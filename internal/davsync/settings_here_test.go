@@ -331,3 +331,56 @@ func TestProviderSettingsStayOnEachComputer(t *testing.T) {
 		t.Fatalf("a after b's key:\n%v\nwant\n%v", strings.Join(got, "\n"), strings.Join(wantA, "\n"))
 	}
 }
+
+func TestLocalModelPicksDoNotRevertSharedNames(t *testing.T) {
+	for _, order := range []string{"A first", "B first"} {
+		t.Run(order, func(t *testing.T) {
+			s := newSyncedPair(t)
+			s.b.use(t)
+			cfg := s.cfg
+			cfg.ProviderSettingsHere = true
+			if err := Configure(cfg); err != nil {
+				t.Fatal(err)
+			}
+			s.sync(t, s.b)
+			find := func(id string) *provider.Provider {
+				t.Helper()
+				p, err := provider.Find(id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return p
+			}
+			rename := func(id, name string) {
+				t.Helper()
+				p := find(id)
+				p.Name = name
+				if err := provider.Save(*p); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s.a.use(t)
+			rename("relay", "Relay new")
+			s.b.use(t)
+			pick(t, "relay", "o3")
+			rename("office", "Office new") // make B sync the providers part
+
+			first, second := s.a, s.b
+			if order == "B first" {
+				first, second = second, first
+			}
+			s.sync(t, first)
+			s.sync(t, second)
+			s.sync(t, first)
+			for c, model := range map[computer]string{s.a: "gpt-5", s.b: "o3"} {
+				c.use(t)
+				if p := find("relay"); p.Name != "Relay new" || !slices.Equal(p.Models, []string{model}) {
+					t.Errorf("%s: relay = %q %v, want Relay new [%s]", c, p.Name, p.Models, model)
+				}
+				if got := find("office").Name; got != "Office new" {
+					t.Errorf("%s: office = %q, want Office new", c, got)
+				}
+			}
+		})
+	}
+}

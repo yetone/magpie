@@ -165,6 +165,10 @@ export const FakePlugin = async ({ client, magpie }) => ({
     // Google AI Studio plugin gives them all (@ai-sdk/google), so it has
     // no OpenAI-compatible model
     if (process.env.FAKE_GOOGLE) cfg.provider[ID].npm = "@ai-sdk/google"
+    // $FAKE_GEMINI_BASE: a Gemini 3 model on Gemini's API, which the
+    // loader says goes to that base, as the GCP AI plugin's goes to the
+    // project's Vertex AI endpoint (its fetch sends it on to $FAKE_BASE)
+    if (process.env.FAKE_GEMINI_BASE) cfg.provider[ID].models["gemini-3.8-flash"] = { name: "Gemini 3.8 Flash", provider: { npm: "@ai-sdk/google" }, limit: { context: 3000, output: 300 } }
     // $FAKE_VIDEO: a video model, as a Gemini plugin lists Veo: it says it
     // gives video, nothing else
     if (process.env.FAKE_VIDEO) cfg.provider[ID].models["veo-3.1-generate-preview"] = { name: "Veo 3.1", modalities: { input: ["text", "image"], output: ["video"] }, limit: { context: 1000, output: 100 } }
@@ -316,8 +320,9 @@ export const FakePlugin = async ({ client, magpie }) => ({
       if (process.env.FAKE_LOAD_WAIT) await new Promise((r) => setTimeout(r, Number(process.env.FAKE_LOAD_WAIT)))
       return {
       apiKey: "dummy",
-      baseURL: process.env.FAKE_SPLIT ? "" : process.env.FAKE_BASE,
+      baseURL: process.env.FAKE_SPLIT ? "" : process.env.FAKE_GEMINI_BASE || process.env.FAKE_BASE,
       async fetch(url, init) {
+        if (process.env.FAKE_GEMINI_BASE) url = String(url).replace(process.env.FAKE_GEMINI_BASE, process.env.FAKE_BASE)
         let a = await getAuth()
         // "r-revoked": the vendor turned the refresh away, said as Zed's says it
         if (a.type === "oauth" && a.refresh === "r-revoked") throw Object.assign(new Error("FakeCo turned the sign-in away"), { signIn: "expired" })
@@ -443,7 +448,7 @@ export const FakePlugin = async ({ client, magpie }) => ({
               { id: "fifth", label: "Fifth" },
             ]
           : undefined,
-        resets: full ? { count: 3, byWindow: true, fiveHour: 2, weekly: 1, team: true, each: [{ window: "weekly" }, { until: "2031-01-02T00:00:00Z", window: "fiveHour" }, { until: 1924992000, window: "fiveHour" }] } : undefined,
+        resets: full ? { count: 3, byWindow: true, fiveHour: 2, weekly: 1, team: true, each: [{ id: " " + "x".repeat(201) + " ", window: "weekly" }, { id: "  card-later  ", until: "2031-01-02T00:00:00Z", window: "fiveHour" }, { id: "card-soon", until: 1924992000, window: "fiveHour" }] } : undefined,
         windows: [
           { name: "5 hours", used: full ? 100 : 25, resetsAt: born + 3600e3, span: 5 * 3600, models: ["fake-claude"] },
           // 80 of its credits are lost in two days, after it resets (#2265)
@@ -504,8 +509,11 @@ export const FakePlugin = async ({ client, magpie }) => ({
     // account's name/uid, so two of one name tell apart), and the
     // answer said by the key: ck-claim gives 50 on a 3-day streak, ck-done
     // is in already, ck-captcha is asked a captcha, ck-throw can't reach
-    // the vendor, ck-odd answers no outcome magpie knows, and ck-until
-    // answers what the test wrote to <FAKE_CHECKIN>.until ({outcome, until})
+    // the vendor, ck-odd answers no outcome magpie knows, ck-until
+    // answers what the test wrote to <FAKE_CHECKIN>.until ({outcome, until}),
+    // and ck-action has a claim only the user can finish, said as
+    // action_required where magpie.checkinActionRequired says the host
+    // takes it, inactive where it doesn't (#9960)
     ...(process.env.FAKE_CHECKIN
       ? {
           checkin: async (getAuth) => {
@@ -540,6 +548,10 @@ export const FakePlugin = async ({ client, magpie }) => ({
                 return { outcome: "done", signIn: "renewed" }
               case "ck-odd":
                 return { outcome: "yes", message: "the daily credits were refreshed" }
+              case "ck-action":
+                return magpie?.checkinActionRequired === true
+                  ? { outcome: "action_required", message: "pick a billing account and accept the terms at https://fake.example/credits" }
+                  : { outcome: "inactive", message: "credits to claim at https://fake.example/credits" }
               case "ck-until":
                 return JSON.parse(fs.readFileSync(process.env.FAKE_CHECKIN + ".until", "utf8"))
             }

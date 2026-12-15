@@ -2081,10 +2081,13 @@ func copilotToken(ctx context.Context, app copilotApp) (copilotSession, error) {
 			// the account's use, not its token: held, not signed out
 			return copilotSession{}, copilotToSHeld(github, res.Header, res.Status, b)
 		}
-		err := errors.New("Copilot is signed out (" + APIError(b, res.Status) + "); sign in to Copilot again")
-		if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
-			copilotRefuseSaying(github, res.StatusCode, err)
+		// only GitHub refusing the token signs it out; a 429, a 5xx or a
+		// reply that can't be read is a trade to try again, the sign-in kept
+		if res.StatusCode != http.StatusUnauthorized && res.StatusCode != http.StatusForbidden {
+			return copilotSession{}, errors.New("Copilot couldn't renew its session (" + APIError(b, res.Status) + "); magpie tries again on the next request")
 		}
+		err := errors.New("Copilot is signed out (" + APIError(b, res.Status) + "); sign in to Copilot again")
+		copilotRefuseSaying(github, res.StatusCode, err)
 		return copilotSession{}, err
 	}
 	copilotSessions[github] = s
@@ -2301,7 +2304,13 @@ func copilotModels(ctx context.Context, app copilotApp) ([]catalog.Model, error)
 			// the prompt this account's Copilot takes for the model (936K
 			// for gemini-4-carbon), not models.dev's window for the id
 			// (1048576): over it Copilot answers 400 (codealc on X)
-			Context: catalog.Window(m.Capabilities.Limits.Prompt)}
+			Context: catalog.Window(m.Capabilities.Limits.Prompt),
+			// whether the model takes temperature at all: Copilot's list
+			// says nothing of it, and its Responses API refuses the whole
+			// request with one ("Unsupported parameter: 'temperature' is
+			// not supported with this model"), so models.dev's word for
+			// the id decides (#6388, Suaig)
+			Temperature: copilotTemperature(m.ID)}
 		if m.Billing != nil {
 			m.Billing.Prices.apply(&mm)
 		}
@@ -2317,6 +2326,18 @@ func copilotModels(ctx context.Context, app copilotApp) ([]catalog.Model, error)
 	copilotPicks[app.Token] = picks
 	copilotTermsMu.Unlock()
 	return out, nil
+}
+
+// copilotTemperature is models.dev's word on whether Copilot's model takes
+// temperature and top_p: nil when it says nothing of the id, so a model
+// it doesn't know is left as Copilot listed it (#6388).
+func copilotTemperature(model string) *bool {
+	for _, m := range catalog.ProviderShared("github-copilot") {
+		if m.ID == model {
+			return m.Temperature
+		}
+	}
+	return nil
 }
 
 // forgetClaudeStatus drops what `claude auth status` said; tests use it.

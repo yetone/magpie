@@ -95,9 +95,14 @@ func noteMaskedUntil(r *http.Request, what string, h maskHits, sent string, rout
 		rec.Agent, rec.Session = callerOf(r).agent, sessionOf(r.Header)
 	}
 	rec.Values = valuesOf(h.hits)
-	rec.Snips = snipsOf(sent, h.hits)
 	rec.Took = h.took.Microseconds()
-	rec.Sent = sent
+	// Show request content off (request_text.go): the record keeps
+	// neither the text around a value nor the request as sent, which the
+	// Masking page would show of what requests said
+	if !HidesRequestText() {
+		rec.Snips = snipsOf(sent, h.hits)
+		rec.Sent = sent
+	}
 	rec, done := maskrec.Hold(rec)
 	if h.key != nil {
 		*h.key = rec.Key

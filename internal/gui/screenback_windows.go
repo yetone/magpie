@@ -126,9 +126,11 @@ func screenBackFrom(msg uint32, wParam, lParam uintptr) string {
 // front or off the taskbar after a long while behind others, and one
 // coming up sooner has its page shown if it was left hidden (frontMsg),
 // and the screens are read
-// (screensWndProc). None keeps a message from Wails but the screens' and
-// the main window's frame (mainFrameCalc).
+// (screensWndProc), again too when a maximised window would be fitted to a
+// work area Wails kept from before (freshWorkArea). None keeps a message
+// from Wails but the screens' and the main window's frame (mainFrameCalc).
 var appWndProc = func(hwnd uintptr, msg uint32, wParam, lParam uintptr) (uintptr, bool) {
+	freshWorkArea(hwnd, msg, wParam, lParam)
 	if r, ok := mainFrameCalc(hwnd, msg, wParam, lParam); ok {
 		return r, true
 	}

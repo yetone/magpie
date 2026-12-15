@@ -86,7 +86,7 @@ func heapCmd(args []string) error {
 // to be gzip, and the runtime's numbers beside it.
 func fetchHeap(base string) ([]byte, gateway.HeapStats, error) {
 	var st gateway.HeapStats
-	c := &http.Client{Timeout: heapWait}
+	c := gateway.SelfClient(heapWait)
 	res, err := c.Get(base + gateway.HeapPath)
 	if err != nil {
 		return nil, st, fmt.Errorf("no magpie answers at %s, so there is nothing to profile: is magpie running? (%v)", base, err)

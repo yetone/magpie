@@ -47,6 +47,7 @@ function serve(lang, posts) {
     if (url.pathname === "/api/groups/saved") return json({}); // what every group saved, over the page (saved.js)
     // the editor's dry plan of where requests would go: a read, not a save
     if (url.pathname === "/api/groups/plan") return json({});
+    if (url.pathname === "/api/groups/patterns") return json({}); // the editor asks how the gateway reads its patterns: a read, not a save
     if (url.pathname.startsWith("/api/groups/")) {
       posts.push({ path: url.pathname, body: JSON.parse(r.request().postData() || "{}") });
       return json(groups());

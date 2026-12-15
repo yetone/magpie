@@ -211,6 +211,16 @@ func ReadNow[T any](kind, path string, parse func([]byte) (T, error)) (T, error)
 	return read(kind, path, parse, false)
 }
 
+// cast converts a cached value back to T without panicking when T is an
+// interface type (such as any) and parse returned (nil, nil) (#10238).
+func cast[T any](v any) T {
+	if v == nil {
+		var zero T
+		return zero
+	}
+	return v.(T)
+}
+
 func read[T any](kind, path string, parse func([]byte) (T, error), held bool) (T, error) {
 	var zero T
 	key := memoKey{kind, path}
@@ -223,7 +233,7 @@ func read[T any](kind, path string, parse func([]byte) (T, error), held bool) (T
 	}
 	if ok && held && holds > 0 && e.raw == nil && e.gen == gen && time.Since(e.checked) < heldFor {
 		mu.Unlock()
-		return e.v.(T), nil
+		return cast[T](e.v), nil
 	}
 	if m, ok := missing[path]; ok && held && holds > 0 && m.gen == gen && time.Since(m.checked) < heldFor {
 		mu.Unlock()
@@ -249,7 +259,7 @@ func read[T any](kind, path string, parse func([]byte) (T, error), held bool) (T
 			seen[key] = e
 		}
 		mu.Unlock()
-		return e.v.(T), nil
+		return cast[T](e.v), nil
 	}
 	if ok && e.raw != nil && e.mod.Equal(fi.ModTime()) && e.size == fi.Size() {
 		// written just now and the same size and time: most often the
@@ -277,7 +287,7 @@ func read[T any](kind, path string, parse func([]byte) (T, error), held bool) (T
 			}
 			mu.Unlock()
 			settle(key, e)
-			return e.v.(T), nil
+			return cast[T](e.v), nil
 		}
 		// the buffer was this read's alone: it is what was parsed now
 		return parsed(key, fi, b, parse, g)
@@ -288,7 +298,7 @@ func read[T any](kind, path string, parse func([]byte) (T, error), held bool) (T
 	}
 	if ok && e.mod.Equal(fi.ModTime()) && bytes.Equal(b, e.raw) {
 		settle(key, e)
-		return e.v.(T), nil
+		return cast[T](e.v), nil
 	}
 	return parsed(key, fi, b, parse, g)
 }

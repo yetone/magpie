@@ -1,7 +1,6 @@
 package guard
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
@@ -10,9 +9,11 @@ import (
 	"hash/maphash"
 	"math/bits"
 	"os"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+	"unsafe"
 
 	"github.com/clipperhouse/uax29/v2/graphemes"
 )
@@ -80,45 +81,56 @@ func loadTokenizer(path string, size int) (*tokenizer, error) {
 			} `json:"pretokenizers"`
 		} `json:"pre_tokenizer"`
 		Model struct {
-			Type  string               `json:"type"`
-			UnkID int                  `json:"unk_id"`
-			Vocab [][2]json.RawMessage `json:"vocab"`
+			Type  string    `json:"type"`
+			UnkID int       `json:"unk_id"`
+			Vocab vocabSpan `json:"vocab"`
 		} `json:"model"`
 	}
 	if err := json.Unmarshal(b, &f); err != nil {
 		return nil, err
 	}
-	if f.Model.Type != "Unigram" || len(f.Model.Vocab) != size {
-		return nil, fmt.Errorf("a %s model of %d pieces", f.Model.Type, len(f.Model.Vocab))
+	if f.Model.Type != "Unigram" {
+		return nil, fmt.Errorf("a %s model", f.Model.Type)
 	}
-	t := &tokenizer{scores: make([]float64, size), unk: f.Model.UnkID}
-	least := 0.0
+	t := &tokenizer{scores: make([]float64, 0, size), unk: f.Model.UnkID}
+	// the pieces' text is made in one string of its size, held for the
+	// life of the tokenizer: a JSON string's text is no longer than it
 	room := 0
-	for _, v := range f.Model.Vocab {
-		room += max(len(v[0])-2, 0) // a JSON string's text is no longer than it
+	if err := f.Model.Vocab.each(false, func(piece []byte, _ bool, _ float64) error {
+		room += len(piece)
+		return nil
+	}); err != nil {
+		return nil, err
 	}
-	b = nil // f has copies of what is still needed of the file
 	var text strings.Builder
 	text.Grow(room)
 	starts := make([]uint32, 1, size+1)
-	for i, v := range f.Model.Vocab {
-		raw := v[0]
-		if len(raw) >= 2 && raw[0] == '"' && raw[len(raw)-1] == '"' && !bytes.ContainsAny(raw[1:len(raw)-1], "\\\"") && utf8.Valid(raw) {
-			text.Write(raw[1 : len(raw)-1])
-		} else {
+	least := 0.0
+	err = f.Model.Vocab.each(true, func(piece []byte, quoted bool, score float64) error {
+		if quoted {
 			var p string
-			if err := json.Unmarshal(raw, &p); err != nil {
-				return nil, err
+			if err := json.Unmarshal(piece, &p); err != nil {
+				return err
 			}
 			text.WriteString(p)
+		} else {
+			text.Write(piece)
 		}
 		starts = append(starts, uint32(text.Len()))
-		if err := json.Unmarshal(v[1], &t.scores[i]); err != nil {
-			return nil, err
-		}
-		t.maxLen = max(t.maxLen, int(starts[i+1]-starts[i]))
-		least = min(least, t.scores[i])
+		n := len(starts) - 1
+		t.maxLen = max(t.maxLen, int(starts[n]-starts[n-1]))
+		t.scores = append(t.scores, score)
+		least = min(least, score)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
+	if len(t.scores) != size {
+		return nil, fmt.Errorf("a %s model of %d pieces", f.Model.Type, len(t.scores))
+	}
+	b = nil // f.Model.Vocab was the file's; what is needed of it is copied
+	f.Model.Vocab = nil
 	t.pieces = newPieceIndex(text.String(), starts)
 	t.unkCost = least - 10
 	for _, a := range f.AddedTokens {
@@ -146,6 +158,102 @@ func loadTokenizer(path string, size int) (*tokenizer, error) {
 	}
 	t.norm = raw[4+n:]
 	return t, nil
+}
+
+// vocabSpan is a tokenizer.json's model.vocab, [["piece", score], ...],
+// as the file's own bytes: decoded as [][2]json.RawMessage it was each
+// piece's pair copied, in a list grown 250,002 entries long, 136 MB
+// allocated to load the embedder's 16 MB file.
+type vocabSpan []byte
+
+// UnmarshalJSON keeps the list's bytes, which are the file's: no copy.
+func (v *vocabSpan) UnmarshalJSON(b []byte) error {
+	*v = b
+	return nil
+}
+
+// each gives every entry's piece and score in order: the piece's text
+// as it is in the file, or, when quoted says so, the JSON string (quotes
+// and escapes) for the caller to decode. Without scores, each score is
+// skipped, not read, and given as 0.
+func (v vocabSpan) each(scores bool, f func(piece []byte, quoted bool, score float64) error) error {
+	b := []byte(v)
+	i := 0
+	ws := func() {
+		for i < len(b) && (b[i] == ' ' || b[i] == '\n' || b[i] == '\r' || b[i] == '\t') {
+			i++
+		}
+	}
+	bad := func() error { return fmt.Errorf("model.vocab: unexpected byte at %d", i) }
+	expect := func(c byte) bool {
+		ws()
+		if i < len(b) && b[i] == c {
+			i++
+			return true
+		}
+		return false
+	}
+	if !expect('[') {
+		return bad()
+	}
+	if expect(']') {
+		return nil
+	}
+	for {
+		if !expect('[') || !expect('"') {
+			return bad()
+		}
+		start, escaped := i, false
+		for i < len(b) && b[i] != '"' {
+			if b[i] == '\\' {
+				escaped = true
+				i++
+			}
+			i++
+		}
+		if i >= len(b) {
+			return bad()
+		}
+		piece := b[start:i]
+		i++
+		quoted := escaped || !utf8.Valid(piece)
+		if quoted {
+			piece = b[start-1 : i]
+		}
+		if !expect(',') {
+			return bad()
+		}
+		ws()
+		end := i
+		for end < len(b) && strings.IndexByte("+-.0123456789eE", b[end]) >= 0 {
+			end++
+		}
+		score := 0.0
+		if scores {
+			var err error
+			// read in place: a string of each would be 250,002 more
+			// allocations; the error is made into text of its own
+			if end == i {
+				return bad()
+			}
+			if score, err = strconv.ParseFloat(unsafe.String(&b[i], end-i), 64); err != nil {
+				return fmt.Errorf("model.vocab: a score: %v", err)
+			}
+		}
+		i = end
+		if !expect(']') {
+			return bad()
+		}
+		if err := f(piece, quoted, score); err != nil {
+			return err
+		}
+		if expect(']') {
+			return nil
+		}
+		if !expect(',') {
+			return bad()
+		}
+	}
 }
 
 // encode is text's tokens, without <s> and </s>.

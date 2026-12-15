@@ -39,6 +39,7 @@ var unsaidPresets = map[string]bool{
 	"nvidia": true, "longcat": true, "commandcode": true, "synthetic": true,
 	"typesafe": true, "vercel-jev": true, "cloudflare-jev": true, "aigocode": true,
 	"bailian-decision": true, "qwen-decision": true, "volcengine-decision": true,
+	"perplexity-decision": true,
 }
 
 // regionBilling is what a preset's region's name says of its billing:

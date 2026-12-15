@@ -25,7 +25,6 @@ import (
 	"github.com/yetone/magpie/internal/agentplug"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/edit"
-	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/update"
@@ -287,7 +286,7 @@ func (f pluggedFile) wired(id string, st pluggedStash) bool {
 		return true
 	}
 	v, _ := f.get(st.Mark)
-	return v == st.Value || ourKey(v) || v == gateway.TokenFor(id) || st.picked(v)
+	return v == st.Value || givenKey(v, id) || st.picked(v)
 }
 
 // modelMark is the prefix magpie writes before a model where st's mark

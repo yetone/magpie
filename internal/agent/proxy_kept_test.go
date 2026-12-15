@@ -83,6 +83,9 @@ func reverseProxyIsStillMagpie(t *testing.T, proxy string) {
 		}
 		var key, want string
 		for _, g := range a.Fields {
+			if g.Options == nil { // a text setting (Codex's account name)
+				continue
+			}
 			for _, o := range g.Options(a.Values()) {
 				if want == "" && (o.Ref == "fake/m1" || o.Value == magpieID) {
 					key, want = g.Key, o.Value

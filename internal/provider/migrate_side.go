@@ -139,7 +139,7 @@ func init() {
 
 	movers[CommandCodePlanID] = &mover{
 		pkg:    "@magpie-community/opencode-commandcode-auth",
-		min:    "0.1.27", // 0.1.27: the 12 models Command Code runs the web search tool for (#1590) say searchTool, so a client's web_search reaches them as sent (plugins#1836); the reasons for earlier mins are in this line's git history
+		min:    "0.1.31", // 0.1.31: speak as command-code 1.96.1 with x-cli-surface: cli and /v1/* CLI routes so Go keys pass Command Code's >= 1.96.0 gate (plugins#2531); earlier mins in git history
 		agents: []string{CommandCodePlanID},
 		out: func() ([]Moving, error) {
 			var out []Moving
@@ -210,7 +210,7 @@ func init() {
 	// the plugin reads cursor-agent's token as the built-in does.
 	movers["cursor"] = &mover{
 		pkg:    "@magpie-community/opencode-cursor-auth",
-		min:    "0.2.78", // 0.2.78: an image a tool returns stays on that tool's result, so Read's or a parallel batch's images no longer start a new Run (plugins#2200); the reasons for earlier mins are in this line's git history
+		min:    "0.2.85", // 0.2.85: don't shrink Cursor's model list to 4 Auto entries when GetUsableModels / scope:3 times out or fails, and honor { refresh: true } (kurobaRemu on X); the reasons for earlier mins are in this line's git history
 		agents: []string{"cursor"},
 		out: func() ([]Moving, error) {
 			if CursorExecutable() == "" || cursorSignedOut() {

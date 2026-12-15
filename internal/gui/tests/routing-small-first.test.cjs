@@ -78,8 +78,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     test(`${engine} ${lang}: the smallest that holds it says its window`, async (t) => {
       const { page, errors, say, why } = await open(t, engine, lang, "smallest");
       assert.equal(await why(), await say("Small context first: {who}'s {n} context window is the smallest that holds this request.", { who: "cursor", n: "200K" }));
-      assert.equal((await page.locator(".rt-mode").textContent()).trim(),
-        await say("Small context first: each request goes to the member with the smallest context window that holds it, so the big ones are kept for long requests; one whose window it is longer than is left out."));
+      // one short line, the whole of it its title (Dark_Modest on Discord)
+      assert.equal((await page.locator(".rt-mode").textContent()).trim(), await say("Each request goes to the smallest context window that holds it."));
+      assert.equal(await page.locator(".rt-mode").getAttribute("title"), await say("Small context first: each request goes to the member with the smallest context window that holds it, so the big ones are kept for long requests; one whose window it is longer than is left out."));
       if (lang !== "en") assert.notEqual(await say("Small context first"), "Small context first", `${lang} names Small context first`);
       assert.deepEqual(errors, []);
     });

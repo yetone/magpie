@@ -19,6 +19,8 @@
 // Bun.spawnSync (exec and execFile, their Sync forms and spawn), so these
 // two see them all.
 
+import http from "node:http"
+import https_ from "node:https"
 import path from "node:path"
 
 const self = import.meta.path
@@ -180,11 +182,162 @@ function checked(argv) {
   return withPreload(argv)
 }
 
-// refused counts the commands turned away, and emptyOpen is there for a
-// test to ask, both under one symbol: {refused, emptyOpen}
+// While magpie asks a key of this computer's apps too (Settings ›
+// Network and sharing › Advanced › Require a key on this computer), the
+// host is told it (plugin.HostKey) as MAGPIE_LOCAL_KEY, and as MAGPIE_KEY
+// unless the user's env has one of its own, beside MAGPIE_ADDR, the
+// gateway's address. Most plugins read only MAGPIE_ADDR and call the
+// gateway with no key, or with magpie's bare token as agents once were
+// (chat, fingerprint, window-warmup, agent-console), and every one of
+// those calls was refused (mrchi110108 on X, #10253). So this file, in
+// the host and in every Bun program it and its plugins start, gives such
+// a call the key: one to the gateway's port on this computer's loopback
+// that names no key of its own gets the local key, and one that names the
+// bare token ("magpie", or "magpie-<agent>") gets the local key in its
+// place, with the agent after it. A call that carries a key of its own,
+// and every call to another address or port, is sent as it was.
+const gwKey = /^local-[0-9a-f]{48}$/.test(String(process.env.MAGPIE_LOCAL_KEY ?? "").trim()) ? String(process.env.MAGPIE_LOCAL_KEY).trim() : ""
+const gwPort = String(process.env.MAGPIE_ADDR ?? "").trim().match(/:(\d+)$/)?.[1] ?? ""
+const bareToken = /^magpie(-[\w.@:-]+)?$/
+
+function loopbackName(h) {
+  h = String(h ?? "").replace(/^\[|\]$/g, "").toLowerCase()
+  return h === "localhost" || h === "::1" || /^127\.\d+\.\d+\.\d+$/.test(h) || /^::ffff:127\./.test(h)
+}
+
+// toGateway says u, a URL, is the gateway's on this computer's loopback.
+function toGateway(u) {
+  if (!gwKey || !gwPort) return false
+  try {
+    u = u instanceof URL ? u : new URL(String(u))
+  } catch {
+    return false
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return false
+  return (u.port || (u.protocol === "https:" ? "443" : "80")) === gwPort && loopbackName(u.hostname)
+}
+
+// keyedHeaders is the headers of a call to the gateway (get and set over
+// whatever holds them) with the key put on: true when one was.
+function keyedHeaders(get, set, query) {
+  if (query) return false
+  const auth = String(get("authorization") ?? "").trim()
+  const xk = String(get("x-api-key") ?? "").trim()
+  const gk = String(get("x-goog-api-key") ?? "").trim()
+  if (!auth && !xk && !gk) {
+    set("authorization", "Bearer " + gwKey)
+    return true
+  }
+  let put = false
+  const bearer = /^bearer\s+(.*)$/i.exec(auth)
+  const swap = (v) => {
+    const m = bareToken.exec(v)
+    return m ? gwKey + (m[1] ?? "") : ""
+  }
+  if (bearer && swap(bearer[1].trim())) {
+    set("authorization", "Bearer " + swap(bearer[1].trim()))
+    put = true
+  }
+  for (const [name, v] of [
+    ["x-api-key", xk],
+    ["x-goog-api-key", gk],
+  ]) {
+    if (v && swap(v)) {
+      set(name, swap(v))
+      put = true
+    }
+  }
+  return put
+}
+
+// keyedFetch is fetch's arguments with the key put on a call to the
+// gateway that needs it, or as they were.
+export function keyedFetch(input, init) {
+  const req = typeof Request !== "undefined" && input instanceof Request
+  let u
+  try {
+    u = new URL(req ? input.url : input instanceof URL ? input.href : String(input))
+  } catch {
+    return [input, init]
+  }
+  if (!toGateway(u)) return [input, init]
+  const h = new Headers(init?.headers !== undefined ? init.headers : req ? input.headers : undefined)
+  if (!keyedHeaders((k) => h.get(k), (k, v) => h.set(k, v), u.searchParams.has("key"))) return [input, init]
+  return [input, { ...init, headers: h }]
+}
+
+// keyedRequest is node:http's request arguments (url, options, callback
+// in any of its forms) with the key put on a call to the gateway that
+// needs it, or as they were.
+export function keyedRequest(args, https) {
+  const a = [...args]
+  const at = typeof a[0] === "string" || a[0] instanceof URL ? 0 : -1
+  const oi = at === 0 ? (a[1] && typeof a[1] === "object" ? 1 : -1) : a[0] && typeof a[0] === "object" ? 0 : -1
+  const o = oi >= 0 ? a[oi] : {}
+  let u
+  try {
+    if (at === 0) u = new URL(a[0] instanceof URL ? a[0].href : a[0])
+    else {
+      const host = o.hostname ?? String(o.host ?? "localhost").replace(/:\d+$/, "")
+      const proto = o.protocol ?? (https ? "https:" : "http:")
+      const port = o.port ?? o.defaultPort ?? (proto === "https:" ? 443 : 80)
+      u = new URL(`${proto}//${String(host).includes(":") && !String(host).startsWith("[") ? `[${host}]` : host}:${port}${o.path ?? "/"}`)
+    }
+    if (at === 0 && oi >= 0 && (o.port || o.hostname || o.host)) return args
+  } catch {
+    return args
+  }
+  if (!toGateway(u)) return args
+  // raw [name, value, …] headers are left as they are
+  if (Array.isArray(o.headers)) return args
+  const headers = { ...o.headers }
+  const find = (k) => Object.keys(headers).find((n) => n.toLowerCase() === k)
+  const get = (k) => {
+    const n = find(k)
+    return n === undefined ? "" : Array.isArray(headers[n]) ? headers[n].join(", ") : headers[n]
+  }
+  const set = (k, v) => {
+    const n = find(k)
+    if (n !== undefined) delete headers[n]
+    headers[k] = v
+  }
+  if (!keyedHeaders(get, set, u.searchParams.has("key"))) return args
+  const next = { ...o, headers }
+  if (oi >= 0) a[oi] = next
+  else if (at === 0) a.splice(1, 0, next)
+  else a.unshift(next)
+  return a
+}
+
+// refused counts the commands turned away, and emptyOpen, keyedFetch and
+// keyedRequest are there for a test to ask, all under one symbol
 const refused = [0]
 if (!globalThis[Symbol.for("magpie.opens")]) {
-  globalThis[Symbol.for("magpie.opens")] = { refused: () => refused[0], emptyOpen }
+  globalThis[Symbol.for("magpie.opens")] = { refused: () => refused[0], emptyOpen, keyedFetch, keyedRequest }
+  if (gwKey && gwPort) {
+    const f = globalThis.fetch
+    globalThis.fetch = Object.assign(function fetch(input, init) {
+      ;[input, init] = keyedFetch(input, init)
+      return f.call(this, input, init)
+    }, f)
+    for (const [mod, https] of [
+      [http, false],
+      [https_, true],
+    ]) {
+      // node:http is what some plugins' servers call with; a module that
+      // can't be changed keeps its own, fetch still keyed
+      try {
+        const request = mod.request
+        const get = mod.get
+        mod.request = function (...args) {
+          return request.apply(this, keyedRequest(args, https))
+        }
+        mod.get = function (...args) {
+          return get.apply(this, keyedRequest(args, https))
+        }
+      } catch {}
+    }
+  }
   for (const name of ["spawn", "spawnSync"]) {
     const run = Bun[name]
     Bun[name] = function (a, b) {

@@ -151,3 +151,95 @@ func TestRunStatusNoFile(t *testing.T) {
 		t.Fatal("made the file")
 	}
 }
+
+// What Claude Code 2.1.346 hands its status line on an account signed in
+// by a setup-token (CLAUDE_CODE_OAUTH_TOKEN) once a reply came with
+// anthropic-ratelimit-unified-5h-utilization 0.4217 and -7d- 0.137
+// (captured against a stand-in Anthropic, paths cut).
+const statusLimitsJSON = `{"session_id":"cb9ac56b-181f-428a-aede-0d7c77197f86","transcript_path":"/x/cb9ac56b.jsonl","cwd":"/x","prompt_id":"40942269","model":{"id":"claude-sonnet-4-5","display_name":"Sonnet 4.5"},"workspace":{"current_dir":"/x","project_dir":"/x","added_dirs":[]},"version":"2.1.346","output_style":{"name":"default"},"cost":{"total_cost_usd":0.00003,"total_duration_ms":9716,"total_api_duration_ms":42,"total_lines_added":0,"total_lines_removed":0},"context_window":{"total_input_tokens":5,"total_output_tokens":1,"context_window_size":200000,"current_usage":{"input_tokens":5,"output_tokens":1,"cache_creation_input_tokens":0,"cache_read_input_tokens":0},"used_percentage":0,"remaining_percentage":100},"exceeds_200k_tokens":false,"prompt_cache":{"warm":false,"caching_observed":false,"ttl":"1h","expires_at":null,"requests":1,"misses":0,"expected_rebuilds":0,"hit_ratio":0,"cache_write_tokens":0,"miss_recache_tokens":0,"last_miss_at":null,"last_miss_cause":null,"miss_causes":{},"recache_tokens_if_cold":5},"fast_mode":false,"thinking":{"enabled":true},"rate_limits":{"five_hour":{"used_percentage":42.2,"resets_at":1797070461},"seven_day":{"used_percentage":13.7,"resets_at":1797326061}}}`
+
+// DD on Discord (#5012): without the tap (#9445) a setup-token account's
+// allowance went untold. The status line's rate_limits are told the
+// bridge in a rate_limit_event's form, each window once as it changes:
+// the line drawn again with the same windows tells nothing, as a reading
+// told again would be an old one told as new.
+func TestStatusLineTellsAllowance(t *testing.T) {
+	line, ok := statusLine([]byte(statusLimitsJSON))
+	if !ok {
+		t.Fatal("not read")
+	}
+	var got struct {
+		Limits map[string]struct {
+			Utilization float64 `json:"utilization"`
+			ResetsAt    int64   `json:"resetsAt"`
+		} `json:"limits"`
+	}
+	if err := json.Unmarshal(line, &got); err != nil {
+		t.Fatal(err)
+	}
+	if w := got.Limits["five_hour"]; w.Utilization < 0.4219 || w.Utilization > 0.4221 || w.ResetsAt != 1797070461 {
+		t.Fatalf("five_hour %+v: %s", w, line)
+	}
+	if w := got.Limits["seven_day"]; w.Utilization < 0.1369 || w.Utilization > 0.1371 || w.ResetsAt != 1797326061 {
+		t.Fatalf("seven_day %+v: %s", w, line)
+	}
+	// before any reply there are none, and a window with no share or a
+	// name that isn't one is left out
+	for _, js := range []string{statusJSON, `{"rate_limits":{"five_hour":{"resets_at":5},"x\"y":{"used_percentage":3,"resets_at":5}}}`} {
+		if line, _ := statusLine([]byte(js)); strings.Contains(string(line), "limits") {
+			t.Fatalf("limits told: %s", line)
+		}
+	}
+
+	dir := t.TempDir()
+	st, _ := newStatus(dir, "/opt/magpie/magpie", []string{"--settings", `{}`})
+	if st == nil {
+		t.Fatal("no status line")
+	}
+	defer st.drop()
+	f, err := os.OpenFile(st.path, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	write := func(js string) {
+		t.Helper()
+		l, ok := statusLine([]byte(js))
+		if !ok {
+			t.Fatalf("not read: %s", js)
+		}
+		f.Write(l)
+	}
+	told := func(o *statusOut) []map[string]any {
+		var out []map[string]any
+		for _, l := range o.lines {
+			if l["rate_limit_info"] != nil {
+				out = append(out, l["rate_limit_info"].(map[string]any)["unifiedWindows"].(map[string]any))
+			}
+		}
+		return out
+	}
+	o := &statusOut{}
+	write(`{"context_window":{"current_usage":null}}`)
+	write(statusLimitsJSON)
+	write(statusLimitsJSON) // drawn again
+	st.read(o)
+	if l := told(o); len(l) != 1 || len(l[0]) != 2 || o.lines[len(o.lines)-1]["subtype"] != StatusSubtype {
+		t.Fatalf("told %v", o.lines)
+	}
+	// a later reply moved the five hours only: that window is told
+	o = &statusOut{}
+	write(strings.Replace(statusLimitsJSON, `"used_percentage":42.2`, `"used_percentage":43`, 1))
+	st.read(o)
+	if l := told(o); len(l) != 1 || len(l[0]) != 1 || l[0]["five_hour"] == nil {
+		t.Fatalf("told %v", o.lines)
+	}
+	// the five hours renewed and left the line: the week, as it was, is
+	// not told again
+	o = &statusOut{}
+	write(strings.Replace(statusLimitsJSON, `"five_hour":{"used_percentage":42.2,"resets_at":1797070461},`, ``, 1))
+	st.read(o)
+	if l := told(o); len(l) != 0 {
+		t.Fatalf("told %v", o.lines)
+	}
+}

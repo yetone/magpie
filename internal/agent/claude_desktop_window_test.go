@@ -575,3 +575,36 @@ func TestClaudeDesktopMidWindowRunsPast200K(t *testing.T) {
 		t.Fatalf("w/gpt-6 (%s) compacts at %q, want 872000: %s", gateway.DesktopID(e), v, readFile(path))
 	}
 }
+
+// #10077: a 500K routing group led by Claude gets the "[1m]" suffix on its
+// group alias and its own 500000 autoCompactWindow in Claude Code's settings.
+func TestClaudeDesktopMidWindowGroupClaudeFirst(t *testing.T) {
+	home, path := desktopWindowSandbox(t)
+	if err := provider.Save(provider.Provider{
+		ID: "w", Name: "W", Key: "k", Anthropic: "http://127.0.0.1:1",
+		Models: []string{"claude-sonnet-5-5", "gpt-6"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SaveGroup(provider.Group{
+		ID: "mix500k", Name: "Mix 500K", Routing: provider.Ordered,
+		Members: []string{"w/claude-sonnet-5-5", "w/gpt-6"}, Context: 500000,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := claudeDesktop(home).Field("provider").Set("magpie"); err != nil {
+		t.Fatal(err)
+	}
+	var e provider.Entry
+	for _, x := range provider.Catalog() {
+		if x.ID == "group/mix500k" {
+			e = x
+		}
+	}
+	if e.Context != 500000 || !gateway.DesktopListed1M(e) {
+		t.Fatalf("group/mix500k at %d, listed by its [1m] id: %v", e.Context, gateway.DesktopListed1M(e))
+	}
+	if v, _ := edit.GetJSON(path, budgetPath(gateway.DesktopID(e))); v != "500000" {
+		t.Fatalf("group/mix500k (%s) compacts at %q, want 500000: %s", gateway.DesktopID(e), v, readFile(path))
+	}
+}

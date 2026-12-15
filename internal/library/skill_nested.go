@@ -1,6 +1,8 @@
 package library
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -176,25 +178,141 @@ func skillEntry(t *Target, name string) string {
 	return p
 }
 
-// hermesBundled are the skills Hermes put in its folder itself, from its
-// .bundled_manifest (tools/skills_sync.py: "name:hash" lines, or names
-// alone from an older Hermes). Hermes updates each of them in place
-// while the user hasn't changed it, and never puts back one deleted:
-// they are Hermes's own, as LiveAgent's built-ins are, and not offered as
-// the user's.
-func hermesBundled(skills string) map[string]bool {
-	b, err := os.ReadFile(filepath.Join(skills, ".bundled_manifest"))
-	if err != nil {
-		return nil
-	}
-	out := map[string]bool{}
-	for _, line := range strings.Split(string(b), "\n") {
-		n, _, _ := strings.Cut(strings.TrimSpace(line), ":")
-		if n = strings.TrimSpace(n); n != "" {
-			out[n] = true
+// Hermes's own skills (windy on Discord): Hermes fills its skills folder
+// with its own, about a hundred, which are Hermes's to update and of no
+// use to another agent. They are not found as the user's (foundSkills),
+// as LiveAgent's built-ins aren't; what the user wrote, had Hermes write
+// (skill_manage), linked in or installed from a community hub is. Hermes
+// itself tells them apart the same way (tools/skill_usage.py,
+// is_agent_created: neither bundled nor from the hub), from:
+//
+//   - .bundled_manifest: the skills it copied from its own skills/
+//     (tools/skills_sync.py), "name:hash" lines, or names alone from an
+//     older Hermes. The name is the skill's front matter's, which an
+//     older copy had differ from its folder's (fine-tuning-with-trl in
+//     mlops/training/trl-fine-tuning).
+//   - .curator_suppressed: those of them its curator pruned, a name a
+//     line, "#" a comment.
+//   - .hub/lock.json: what its hub installed, by name, with its
+//     install_path in the folder. Only source "official" is Hermes's:
+//     its optional-skills/, shipped with it and installed on asking
+//     (hermes skills install official/<category>/<skill>, and the
+//     backfill of a built-in moved there, tools/skills_sync_optional.py).
+//     Another source's is the user's pick.
+//   - Its own source, <HERMES_HOME>/hermes-agent (the profiles' root's for
+//     a profile), where the installer puts it: a skill at the place one of
+//     its skills/ or optional-skills/ is copied to. A manifest written
+//     before a sync failed, or missing, leaves shipped ones unlisted (a
+//     real ~/.hermes had 17 of skills/ and 8 of optional-skills/ so). The
+//     place is the category and the skill's folder: Hermes moved some
+//     within a category (mlops/vllm to mlops/inference/vllm).
+//
+// A link is never Hermes's own: Hermes copies; a link is the user's or
+// magpie's. hermesOwn is read once for a look through the folder.
+type hermesOwn struct {
+	names map[string]bool // by front matter or folder name
+	paths map[string]bool // by place in the folder, slash separated
+	src   map[string]bool // srcKey of each skill in Hermes's own source
+}
+
+// hermesOwnIn reads what says which of the skills in Hermes's skills
+// folder skills are Hermes's own.
+func hermesOwnIn(skills string) *hermesOwn {
+	h := &hermesOwn{names: map[string]bool{}, paths: map[string]bool{}, src: map[string]bool{}}
+	for _, f := range []string{".bundled_manifest", ".curator_suppressed"} {
+		b, _ := os.ReadFile(filepath.Join(skills, f))
+		for _, line := range strings.Split(string(b), "\n") {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "#") {
+				continue
+			}
+			if f == ".bundled_manifest" {
+				line, _, _ = strings.Cut(line, ":")
+			}
+			if line = strings.TrimSpace(line); line != "" {
+				h.names[line] = true
+			}
 		}
 	}
-	return out
+	if b, err := os.ReadFile(filepath.Join(skills, ".hub", "lock.json")); err == nil {
+		var lock struct {
+			Installed map[string]struct {
+				Source      string `json:"source"`
+				InstallPath string `json:"install_path"`
+			} `json:"installed"`
+		}
+		if json.Unmarshal(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), &lock) == nil {
+			for name, e := range lock.Installed {
+				if e.Source != "official" {
+					continue
+				}
+				h.names[name] = true
+				if p := strings.Trim(filepath.ToSlash(e.InstallPath), "/"); p != "" {
+					h.paths[p] = true
+				}
+			}
+		}
+	}
+	if src := hermesSource(skills); src != "" {
+		for _, d := range []string{"skills", "optional-skills"} {
+			root := filepath.Join(src, d)
+			es, _ := os.ReadDir(root)
+			for _, e := range es {
+				if fi, err := os.Stat(filepath.Join(root, e.Name(), "SKILL.md")); err == nil && !fi.IsDir() {
+					h.src[e.Name()] = true
+				}
+			}
+			for _, n := range nestedIn(root, false) {
+				if rel, err := filepath.Rel(root, n.path); err == nil {
+					h.src[srcKey(rel)] = true
+				}
+			}
+		}
+	}
+	return h
+}
+
+// hermesSource is Hermes's own source beside its skills folder skills:
+// <HERMES_HOME>/hermes-agent, or for a profile's
+// (<root>/profiles/<name>/skills) the root's; "" when there is none, as
+// for a Hermes installed by pip.
+func hermesSource(skills string) string {
+	home := filepath.Dir(filepath.Clean(skills))
+	homes := []string{home}
+	if filepath.Base(filepath.Dir(home)) == "profiles" {
+		homes = append(homes, filepath.Dir(filepath.Dir(home)))
+	}
+	for _, h := range homes {
+		src := filepath.Join(h, "hermes-agent")
+		if fi, err := os.Stat(filepath.Join(src, "tools", "skills_sync.py")); err == nil && !fi.IsDir() {
+			return src
+		}
+	}
+	return ""
+}
+
+// srcKey is a skill's place, rel below a skills folder, as Hermes's own
+// source and its copy are matched: its category and its folder's name.
+func srcKey(rel string) string {
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	if len(parts) == 1 {
+		return parts[0]
+	}
+	return parts[0] + "/" + parts[len(parts)-1]
+}
+
+// own is whether the skill at p in Hermes's skills folder skills, whose
+// front matter calls it name ("" when it says none), is Hermes's own.
+func (h *hermesOwn) own(skills, p, name string) bool {
+	if h == nil || linked(p) {
+		return false
+	}
+	rel, err := filepath.Rel(skills, p)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return false
+	}
+	rel = filepath.ToSlash(rel)
+	return h.names[filepath.Base(p)] || name != "" && h.names[name] || h.paths[rel] || h.src[srcKey(rel)]
 }
 
 // homeEntry is where the library's skill s goes in the agent t when it

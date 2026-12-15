@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // Which of Codex's own models magpie serves on the user's ChatGPT account
@@ -51,15 +51,18 @@ func TestCodexServedKeptWhileCatalogStays(t *testing.T) {
 	if served("m-1") {
 		t.Fatal("a relay's model marked as served on the account")
 	}
+	if a, b := servedOnCodex.shared("", codexServedModels), servedOnCodex.shared("", codexServedModels); len(a) == 0 || &a[0] != &b[0] {
+		t.Fatal("the set magpie serves on Codex was found again while the catalog stayed")
+	}
+	// Every look takes StampNow, whose environSum copies os.Environ, and
+	// on Unix that copy holds every slot a t.Setenv of the package's
+	// earlier tests left: ~8,800 on CI, 140 KB a look, which a found set
+	// was bounded against (#10243, as #5435 and #7032). Compacted, the
+	// look is the call's own few KB.
+	testenv.CompactEnv(t)
 	bytesPer := func(f func()) uint64 {
 		f()
-		var a, b runtime.MemStats
-		runtime.ReadMemStats(&a)
-		for range 20 {
-			f()
-		}
-		runtime.ReadMemStats(&b)
-		return (b.TotalAlloc - a.TotalAlloc) / 20
+		return leastBytes(20, f)
 	}
 	built := bytesPer(func() { codexServedModels() })
 	kept := bytesPer(func() { served("gpt-5.5") })

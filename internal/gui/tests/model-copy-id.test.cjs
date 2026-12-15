@@ -5,8 +5,10 @@
 // puts that model's id — a prefixed one and one picked by hand alike — on the
 // clipboard through magpie (/api/copy), says so in the footer, tests nothing,
 // neither picks nor unpicks the chip and leaves the page where it is. It is
-// there where the model can't be tested too. In English and Chinese,
-// Chromium and WebKit.
+// there where the model can't be tested too. Beside it, "Copy full ID" puts
+// the id the gateway takes for the model, its provider's id before it
+// (relay/zai/glm-5.3-flash), which an agent or app connected to magpie asks
+// by (ywxzm03 on X, #9993). In every language, Chromium and WebKit.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -69,12 +71,15 @@ function serve(lang, copies, tests) {
 }
 
 const words = {
-  en: { copy: "Copy model ID", test: "Test this model", said: (id) => `Model ID ${id} copied` },
-  zh: { copy: "复制模型 ID", test: "测试此模型", said: (id) => `已复制模型 ID ${id}` },
+  en: { copy: "Copy model ID", test: "Test this model", said: (id) => `Model ID ${id} copied`, full: "Copy full ID", fullSaid: (id) => `Full ID ${id} copied` },
+  zh: { copy: "复制模型 ID", test: "测试此模型", said: (id) => `已复制模型 ID ${id}`, full: "复制完整 ID", fullSaid: (id) => `已复制完整 ID ${id}` },
+  "zh-TW": { copy: "複製模型 ID", test: "測試此模型", said: (id) => `已複製模型 ID ${id}`, full: "複製完整 ID", fullSaid: (id) => `已複製完整 ID ${id}` },
+  ja: { copy: "モデル ID をコピー", test: "このモデルをテスト", said: (id) => `モデル ID ${id} をコピーしました`, full: "フル ID をコピー", fullSaid: (id) => `フル ID ${id} をコピーしました` },
+  de: { copy: "Modell-ID kopieren", test: "Dieses Modell testen", said: (id) => `Modell-ID ${id} kopiert`, full: "Vollständige ID kopieren", fullSaid: (id) => `Vollständige ID ${id} kopiert` },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  for (const lang of ["en", "zh"]) {
+  for (const lang of Object.keys(words)) {
     const w = words[lang];
     test(`${engine} ${lang}: a chip's right-click copies the model's id`, async (t) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
@@ -96,11 +101,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator(".row.provider", { hasText: "Relay" }).click();
       await page.locator(".editor .mchips .mchip").first().waitFor();
       const chip = (text) => page.locator(".editor .mchips .mchip", { hasText: text });
+      // with models picked the editor draws the picks alone (Picked only,
+      // 9b538a3f3e): let the unpicked gpt-5.1 out, as a reader would (#6096)
+      await page.locator(".editor .mchips .mchips-rest").click();
+      await chip("gpt-5.1").waitFor();
       const menu = page.locator(".pop.row-menu");
       const picked = () => page.locator(".editor .mchips .mchip.on").count();
       const wait = async (n) => { for (let i = 0; i < 60 && copies.length < n; i++) await page.waitForTimeout(50); };
 
-      const copyOf = async (text) => {
+      const copyOf = async (text, item = w.copy) => {
         const c = chip(text);
         await c.scrollIntoViewIfNeeded();
         await page.waitForTimeout(150);
@@ -113,8 +122,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const names = await menu.getByRole("menuitem").allTextContents();
         assert.equal(names[0], w.test, "testing stays first");
         assert(names.includes(w.copy), `the menu has ${w.copy}: ${names}`);
+        // the full id right under the bare one
+        assert.equal(names[names.indexOf(w.copy) + 1], w.full, `${w.full} follows ${w.copy}: ${names}`);
         const n = copies.length;
-        await menu.getByRole("menuitem", { name: w.copy }).click();
+        await menu.getByRole("menuitem", { name: item, exact: true }).click();
         await wait(n + 1);
         await menu.waitFor({ state: "detached" });
         assert.equal(await picked(), on, "copying doesn't pick");
@@ -132,6 +143,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await copyOf("gpt-5.1"), "gpt-5.1");
       // one picked by hand, which the vendor's list doesn't have
       assert.equal(await copyOf("by-hand/model-x"), "by-hand/model-x");
+      // the full id, as the gateway takes it: the provider's id, then the
+      // model's own, a slash in it or not; said in the footer
+      assert.equal(await copyOf("GLM 5.3 Flash", w.full), "relay/zai/glm-5.3-flash");
+      await page.waitForFunction((s) => document.querySelector("#status").textContent === s, w.fullSaid("relay/zai/glm-5.3-flash")).catch(() => {});
+      assert.equal(await page.locator("#status").textContent(), w.fullSaid("relay/zai/glm-5.3-flash"));
+      assert.equal(await copyOf("gpt-5.1", w.full), "relay/gpt-5.1");
+      assert.equal(await copyOf("by-hand/model-x", w.full), "relay/by-hand/model-x");
       assert.equal(tests.length, 0, "copying tests nothing");
 
       // no left-border accent on the menu
@@ -152,8 +170,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const copyItem = menu.getByRole("menuitem", { name: w.copy });
       assert(await copyItem.isEnabled(), "Copy model ID is on");
       await copyItem.click();
-      await wait(5);
+      await wait(8);
       assert.equal(copies.at(-1), "acct/model-a");
+      await chip("Model A").click({ button: "right" });
+      await menu.waitFor();
+      await menu.getByRole("menuitem", { name: w.full, exact: true }).click();
+      await wait(9);
+      assert.equal(copies.at(-1), "acct/acct/model-a");
       assert.deepEqual(errors, []);
     });
   }

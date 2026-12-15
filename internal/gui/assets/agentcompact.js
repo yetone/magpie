@@ -246,6 +246,20 @@ function compactPctRow(a) {
   return row;
 }
 
+// magpie's own rows of an agent's that are seldom changed, under its
+// sheet's Advanced (ownFieldsFold), open while set away from their default
+const AGENT_PREFS_FOLDED = { codexImagesRow: (s) => !!s.codexImages };
+
+// drawCodexImages: where Codex's own image tool draws (kaitalinq on
+// Discord): the ChatGPT accounts, the conversation's provider, or an
+// image model; drawn with drawCodexAsync, which app.js imports this for
+function drawCodexImages(s) {
+  $("#codexImagesRow .who").title = t("Where Codex’s image tool draws; same as the session, on the conversation’s provider when it has an image model, sent as Codex sends it, else on the ChatGPT accounts");
+  codexPick(s, "codexImages", "Codex image generation", "codex-images", [
+    { value: "", label: t("ChatGPT accounts"), icon: "openai", reset: true },
+    { value: "session", label: t(SAME_SESSION), icon: "generic" }], s.imageGenModels || []);
+}
+
 // The user's own settings of the agent's (agent.Field.Own: Claude Code's
 // permission mode, EricChenChannel on X), seldom changed, so folded under
 // Advanced after the sheet's list; written in the agent's own config, never
@@ -254,13 +268,20 @@ function compactPctRow(a) {
 function ownFieldsFold(list, a) {
   const own = (a.own || []).filter((f) => !f.setting || f.setting.advanced);
   const pct = compactPctRow(a);
-  if (!own.length && !pct) return;
+  // magpie's own rows of the agent's that are seldom changed (Codex's
+  // image generation), first in it
+  const folded = (agentPrefsOf(a) || []).filter((id) => AGENT_PREFS_FOLDED[id]);
+  if (!own.length && !pct && !folded.length) return;
   // built at once where the list is placed already (Details measures its
   // height right after), else once the sheet has placed it
   const build = () => {
     if (!list.parentNode) return;
+    // in the list, which may not be in the page yet
+    const rows = folded.map((id) => list.querySelector(`:scope > #${id}`) || document.getElementById(id)).filter(Boolean);
     list.parentNode.querySelector(":scope > .own-fields")?.remove();
-    const [fold, inner] = advFold({ cls: "own-fields", inner: "list prefs" });
+    const set = !!prefs && folded.some((id) => AGENT_PREFS_FOLDED[id](prefs));
+    const [fold, inner] = advFold({ cls: "own-fields", inner: "list prefs", open: set });
+    inner.append(...rows);
     if (pct) inner.append(pct);
     for (const f of own) {
       if (f.setting) {
@@ -318,12 +339,14 @@ function settingRow(a, f) {
   who.append(el("div", "name", label));
   const hint = inLang(s.hints, s.hint);
   if (hint) who.append(el("div", "sub", hint));
-  who.title = t("Written in {file}: {keys}", { file: s.file, keys: s.path });
+  // one with no file is magpie's own (Orca's Codex as Codex TUI), which
+  // the gateway reads on the next request, the agent left running
+  if (s.file) who.title = t("Written in {file}: {keys}", { file: s.file, keys: s.path });
   row.append(who, val);
   const write = (v, back) => api("set", { agent: a.id, field: f.key, value: v }).then((ns) => {
     state = ns;
     f.value = v;
-    status(t("Takes effect when {agent} next starts", { agent: a.name }), "ok");
+    status(s.file ? t("Takes effect when {agent} next starts", { agent: a.name }) : t("Saved"), "ok", s.file ? undefined : 1500);
   }, (err) => { status(t(err.message), "err"); back(); });
   const draw = () => {
     const cur = f.value || s.default;
@@ -383,7 +406,7 @@ function settingRow(a, f) {
 // those (compactFill).
 window.compactOwnLines = function (box, s) {
   box.querySelectorAll(".compact-own").forEach((l) => l.remove());
-  for (const [kind, name] of [["codex", "Codex"], ["claude", "Claude Code"], ["grok", "Grok Build"]]) {
+  for (const [kind, name] of [["codex", "Codex"], ["claude", "Claude Code"], ["grok", "Grok Build CLI"]]) {
     const own = (s.agentCompacts || {})[kind];
     if (!own) continue;
     const what = own.full ? t(own.default ? "Default window" : "Full window") : t("Compact at {n}", { n: contextsText({ "*": own.at || 272000 }).toUpperCase() });
@@ -408,6 +431,7 @@ window.agentCompactFill = function (list, a, ids) {
 // written where magpie routes Codex (codex_async.go). app.js imports this
 // when it draws the row, out of the core script.
 window.drawCodexAsync = function (s) {
+  drawCodexImages(s);
   const setAsync = (body) => prefWrite(api("settings/codex-async-compact", body));
   const asyncSegs = segs([["off", t("Off")], ["on", t("On")]], s.codexAsyncCompact ? "on" : "off", (v) => setAsync({ on: v === "on" }));
   const asyncNum = input(s.codexAsyncCompactPercent ? s.codexAsyncCompactPercent + "%" : "", "65%");

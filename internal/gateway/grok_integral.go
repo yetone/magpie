@@ -177,27 +177,24 @@ func wholeResult(res Result, named map[string]nsTool) Result {
 type intTidy struct {
 	proto provider.Protocol
 	sse   bool
-	buf   []byte
+	buf   stageBuf
 	calls map[string]*wholeNums // a streamed call's arguments so far, by its index or item id
 }
 
 func (t *intTidy) write(b []byte) []byte {
-	t.buf = append(t.buf, b...)
+	held := t.buf.add(b)
 	if !t.sse {
 		return nil
 	}
-	i := bytes.LastIndexByte(t.buf, '\n')
+	i := bytes.LastIndexByte(held, '\n')
 	if i < 0 {
 		return nil
 	}
-	out := t.lines(t.buf[:i+1])
-	t.buf = append(t.buf[:0], t.buf[i+1:]...)
-	return out
+	return t.lines(t.buf.give(i + 1))
 }
 
 func (t *intTidy) flush() []byte {
-	b := t.buf
-	t.buf = nil
+	b := t.buf.take()
 	if !t.sse {
 		// every model's whole reply comes here now: one with no call in
 		// it is said as it came, without being decoded
@@ -227,30 +224,23 @@ func (t *intTidy) carries(b []byte) bool {
 
 func (t *intTidy) lines(b []byte) []byte {
 	if !t.carries(b) {
-		return append([]byte(nil), b...)
+		return b
 	}
-	var out []byte
-	for len(b) > 0 {
-		line := b
-		if i := bytes.IndexByte(b, '\n'); i >= 0 {
-			line, b = b[:i+1], b[i+1:]
-		} else {
-			b = nil
-		}
+	var out lineEdits
+	for at := 0; at < len(b); {
+		line := nextLine(b[at:])
 		body := bytes.TrimRight(line, "\r\n")
-		data, ok := bytes.CutPrefix(body, []byte("data:"))
-		if !ok || !t.carries(data) {
-			out = append(out, line...)
-			continue
+		if data, ok := bytes.CutPrefix(body, []byte("data:")); ok && t.carries(data) {
+			if nb, ok := t.event(data); ok {
+				out.data(b, at, nb, line[len(body):])
+				at += len(line)
+				continue
+			}
 		}
-		nb, ok := t.event(data)
-		if !ok {
-			out = append(out, line...)
-			continue
-		}
-		out = append(append(append(out, "data: "...), nb...), line[len(body):]...)
+		out.same(line)
+		at += len(line)
 	}
-	return out
+	return out.or(b)
 }
 
 // event is an event, or a whole reply, with its calls' arguments' zero

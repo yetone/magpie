@@ -168,3 +168,28 @@ func TestProviderListPreviewsAudioModels(t *testing.T) {
 		t.Fatal("previewing audio models saved the provider")
 	}
 }
+
+func TestProviderInfoListsCodexDictation(t *testing.T) {
+	sandboxHome(t)
+	p := provider.Provider{
+		ID:        "codex",
+		Name:      "ChatGPT",
+		Responses: provider.CodexBase,
+		Account:   &provider.Account{Agent: "codex", User: "me@example.com"},
+	}
+	b, err := json.Marshal(providerInfo(p, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		TranscribeIDs []string          `json:"transcribeIds"`
+		AudioNames    map[string]string `json:"audioNames"`
+		APIModels     bool              `json:"apiModels"`
+	}
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.TranscribeIDs, []string{provider.CodexTranscriber}) || got.AudioNames[provider.CodexTranscriber] != "Dictation" || !got.APIModels {
+		t.Fatalf("providerInfo(codex) = %s, want codex-transcribe (Dictation) and apiModels=true", b)
+	}
+}

@@ -9,12 +9,12 @@
 // imports this as either draws them (retrievalRows), so it weighs nothing
 // on the core.
 window.retrievalField = function (p, inline) {
-  return [["Embedding models", p.embedIds, "/v1/embeddings"], ["Rerank models", p.rerankIds, "/v1/rerank"], ["Speech to text", p.transcribeIds, "/v1/audio/transcriptions", p.audioNames], ["Text to speech", p.speechIds, "/v1/audio/speech", p.audioNames]].flatMap(([l, ids, path, names]) => {
+  return [["Embedding models", p.embedIds, "/v1/embeddings", null, "embedding"], ["Rerank models", p.rerankIds, "/v1/rerank", null, "rerank"], ["Speech to text", p.transcribeIds, "/v1/audio/transcriptions", p.audioNames, "transcription"], ["Text to speech", p.speechIds, "/v1/audio/speech", p.audioNames, "speech"]].flatMap(([l, ids, path, names, kind]) => {
     if (!ids?.length) return [];
     const how = p.id ? t("Call them on {path}, e.g. as {model}", { path, model: p.id + "/" + ids[0] }) : t("Call them on {path}", { path });
-    // a model's right-click says what an image or video one makes; these
-    // are what their list says
-    if (!inline && self.mediaChips) return field(t(l), mediaChips("mchips apimodels", ids, "hiddenApiModels", { ...p, marksKinds: false }, names), how);
+    // a model's right-click copies its id, and tests an embedding or rerank
+    // one; what it makes isn't asked, as their list says it
+    if (!inline && self.mediaChips) return field(t(l), mediaChips("mchips apimodels", ids, "hiddenApiModels", { ...p, marksKinds: false }, names, kind), how);
     const d = el("div", "mchips still");
     d.append(...ids.map((id) => {
       const c = el("span", "mchip", names?.[id] || id);

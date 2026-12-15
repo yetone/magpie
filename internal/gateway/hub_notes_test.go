@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -237,4 +238,92 @@ func TestHubRelayNeverBlocks(t *testing.T) {
 	h.end()
 	// after the end nothing more is sent
 	h.note("notifications/progress", json.RawMessage(`{"progressToken":"magpie-1","progress":2}`))
+}
+
+// A server reporting notifications/progress keeps its hub call alive past
+// hubCallWait (zhDoveLie on X), up to hubProgressCap; a silent call still
+// times out at hubCallWait.
+func TestHubProgressResetsCallTimeout(t *testing.T) {
+	fresh(t)
+	wasWait, wasCap := hubCallWait, hubProgressCap
+	hubCallWait = 120 * time.Millisecond
+	hubProgressCap = 450 * time.Millisecond
+	t.Cleanup(func() {
+		hubCallWait = wasWait
+		hubProgressCap = wasCap
+	})
+
+	mode := "keepalive"
+	f := &fakeHub{
+		on:    true,
+		tools: map[string][]HubTool{"claude": {{Server: "s", Tool: "wait", Spec: hubSpec("wait")}}},
+		call: func(ctx context.Context, server, tool string) (json.RawMessage, error) {
+			n, _ := HubNoteOf(ctx)
+			switch mode {
+			case "keepalive":
+				for i := 1; i <= 6; i++ {
+					select {
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					case <-time.After(45 * time.Millisecond):
+						if n != nil {
+							n("notifications/progress", json.RawMessage(`{"progressToken":"s1","progress":`+strconv.Itoa(i)+`}`))
+						}
+					}
+				}
+				return json.RawMessage(`{"content":[{"type":"text","text":"woke up"}]}`), nil
+			case "runaway":
+				tick := time.NewTicker(40 * time.Millisecond)
+				defer tick.Stop()
+				for i := 1; ; i++ {
+					select {
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					case <-tick.C:
+						if n != nil {
+							n("notifications/progress", json.RawMessage(`{"progressToken":"s1","progress":`+strconv.Itoa(i)+`}`))
+						}
+					}
+				}
+			default: // silent
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(time.Second):
+					return json.RawMessage(`{"content":[{"type":"text","text":"late"}]}`), nil
+				}
+			}
+		},
+	}
+	withHub(t, f)
+	h := lanGuard(New().Handler())
+
+	// 1. Periodic progress heartbeats carry the call past 120ms to 270ms.
+	evs := noteEvents(t, hubPost(h, "claude", here, hubCallWithToken("s__wait", `{}`, `"p1"`)))
+	if len(evs) < 4 {
+		t.Fatalf("keepalive: got %d events %v, want progress + result", len(evs), evs)
+	}
+	last := evs[len(evs)-1]
+	if string(last["id"]) != "3" || !strings.Contains(string(last["result"]), "woke up") {
+		t.Fatalf("keepalive: final event %v, want woke up", last)
+	}
+
+	// 2. Hard cap still ends an infinitely pulsing server.
+	mode = "runaway"
+	evs = noteEvents(t, hubPost(h, "claude", here, hubCallWithToken("s__wait", `{}`, `"p2"`)))
+	last = evs[len(evs)-1]
+	if !strings.Contains(string(last["result"]), `"isError":true`) || !strings.Contains(string(last["result"]), "didn't answer") {
+		t.Fatalf("runaway: final event %v, want timeout error at cap", last)
+	}
+
+	// 3. A silent hang still ends at hubCallWait even with a progressToken.
+	mode = "silent"
+	start := time.Now()
+	w := hubPost(h, "claude", here, hubCallWithToken("s__wait", `{}`, `"p3"`))
+	if elapsed := time.Since(start); elapsed >= 350*time.Millisecond {
+		t.Fatalf("silent: waited %s, want timeout near hubCallWait (%s)", elapsed, hubCallWait)
+	}
+	if !strings.Contains(w.Body.String(), `"isError":true`) {
+		t.Fatalf("silent: %s, want timeout error", w.Body.String())
+	}
 }

@@ -23,14 +23,29 @@ const models = [
 const members = ["an/claude-opus-5-5", "or/a:free", "or/c:free"];
 const groups = () => ({
   models, pools: [],
-  groups: [{ id: "free", name: "Free", members, match: ["or/*:free", "nope/*"], matched: ["or/a:free", "or/c:free"], fast: [], off: [], routing: "order", ready: true,
-    patterns: [{ pattern: "or/*:free", models: 2 }, { pattern: "nope/*", models: 0 }],
+  groups: [{ id: "free", name: "Free", members, match: ["or/*:free", "nope/*", "b*"], matched: ["or/a:free", "or/c:free"], fast: [], off: [], routing: "order", ready: true,
+    patterns: [{ pattern: "or/*:free", models: 2 }, { pattern: "nope/*", models: 0 }, { pattern: "b*", models: 0, meant: "*/b*" }],
     memberInfo: members.map((id) => ({ id, ready: true })) }],
 });
 
 const words = {
-  en: { edit: "Edit", save: "Save", add: "Add pattern", remove: "Remove", two: "or/*:free · 2 models", none: "nope/* · matches nothing now", by: "by pattern" },
-  zh: { edit: "编辑", save: "保存", add: "添加模式", remove: "移除", two: "or/*:free · 2 个模型", none: "nope/* · 目前没有匹配的模型", by: "按模式匹配" },
+  en: { edit: "Edit", save: "Save", add: "Add pattern", remove: "Remove", two: "or/*:free · 2 models", none: "nope/* · matches nothing now", by: "by pattern", one: "1 model", meant: (a, b) => `Patterns match the whole provider/model id, so ${a} matched nothing; added as ${b}` },
+  zh: { edit: "编辑", save: "保存", add: "添加模式", remove: "移除", two: "or/*:free · 2 个模型", none: "nope/* · 目前没有匹配的模型", by: "按模式匹配", one: "1 个模型", meant: (a, b) => `模式匹配的是完整的 provider/model ID，所以 ${a} 没有匹配到任何模型；已按 ${b} 添加` },
+};
+// what the gateway makes of a pattern typed (groups/patterns, as Go reads
+// it): Go's syntax JS refuses ((?i) past the start) or reads otherwise
+// ([[:alpha:]]), an id after magpie/, and one JS takes but Go refuses
+// (\1 with no group, an octal escape to JS). Any other gets no word,
+// and the editor's own reading stands.
+const said = {
+  "re:or/(?i)B": { clean: "re:or/(?i)B", models: ["or/b"] },
+  "re:or/[[:alpha:]]": { clean: "re:or/[[:alpha:]]", models: ["or/b"] },
+  "magpie/or/b*": { clean: "or/b*", models: ["or/b"] },
+  "re:or/b\\1": { refused: "regexp", error: "reference to undefined group number 1", models: [] },
+  // one that matches no whole provider/model id, with the one its writer
+  // most likely meant (provider.PatternMeant: justforlxz on X)
+  "b*": { clean: "b*", models: [], meant: "*/b*", meantModels: ["or/b"] },
+  "re:^b": { clean: "re:^b", models: [], meant: "re:.*/b.*", meantModels: ["or/b"] },
 };
 
 function serve(lang, posts) {
@@ -48,6 +63,10 @@ function serve(lang, posts) {
     }
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
     if (url.pathname === "/api/groups") return json(groups());
+    if (url.pathname === "/api/groups/patterns") {
+      const asked = JSON.parse(r.request().postData() || "{}").patterns || [];
+      return json({ patterns: asked.filter((p) => said[p]).map((p) => ({ pattern: p, ...said[p] })) });
+    }
     if (url.pathname.startsWith("/api/groups/")) {
       posts.push({ path: url.pathname, body: JSON.parse(r.request().postData() || "{}") });
       return json(groups());
@@ -76,8 +95,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const card = page.locator(".rt-group", { hasText: "Free" });
       await card.waitFor();
       const pats = (await card.locator(".mem.pat").allTextContents()).map((x) => x.trim());
-      assert.deepEqual(pats, [w.two, w.none], "each pattern with its count");
-      assert.equal(await card.locator(".mem.pat.none").count(), 1, "the one matching nothing stands out");
+      assert.deepEqual(pats, [w.two, w.none, w.none.replace("nope/*", "b*")], "each pattern with its count");
+      assert.equal(await card.locator(".mem.pat.none").count(), 2, "those matching nothing stand out");
 
       await card.locator("button", { hasText: w.edit }).click();
       const ed = page.locator(".rt-gedit");
@@ -91,7 +110,28 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await row("claude-opus-5-5").locator("button", { hasText: w.remove }).count(), 1);
 
       const pbox = ed.locator(".rt-pats");
+      const exact = (p) => new RegExp("^" + p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$");
+      const patRow = (p) => pbox.locator(".fbrow", { has: page.locator("code", { hasText: exact(p) }) });
+      assert.equal(await pbox.locator(".fbrow").count(), 3);
+      // a saved one that matches nothing offers the one meant, in its
+      // place at a click
+      await patRow("b*").locator("button", { hasText: "*/b*" }).click();
+      await patRow("*/b*").locator("small", { hasText: w.one }).waitFor();
+      assert.equal(await patRow("b*").count(), 0);
+      assert.deepEqual(await names(), ["claude-opus-5-5", "a:free", "b", "c:free"]);
+      await patRow("*/b*").locator("button", { hasText: w.remove }).click();
+      assert.deepEqual(await names(), ["claude-opus-5-5", "a:free", "c:free"]);
       assert.equal(await pbox.locator(".fbrow").count(), 2);
+      // one typed that matches nothing is added as the one meant, and
+      // the status line says so
+      await pbox.locator("input").fill("re:^b");
+      await pbox.locator("button", { hasText: w.add }).click();
+      await patRow("re:.*/b.*").locator("small", { hasText: w.one }).waitFor();
+      assert.equal(await patRow("re:^b").count(), 0, "kept as meant");
+      await page.getByText(w.meant("re:^b", "re:.*/b.*")).first().waitFor();
+      assert.deepEqual(await names(), ["claude-opus-5-5", "a:free", "b", "c:free"]);
+      await patRow("re:.*/b.*").locator("button", { hasText: w.remove }).click();
+      assert.deepEqual(await names(), ["claude-opus-5-5", "a:free", "c:free"]);
       // a pattern added brings its models, after those already in
       await pbox.locator("input").fill("*-free");
       await pbox.locator("button", { hasText: w.add }).click();
@@ -109,6 +149,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await pbox.locator(".fbrow", { has: page.locator("code", { hasText: new RegExp("^" + p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$") }) }).locator("button", { hasText: w.remove }).click();
       }
       assert.deepEqual(await names(), ["claude-opus-5-5", "a:free", "c:free", "d-free"]);
+      // the gateway's reading stands over the editor's own: Go's syntax
+      // matches what the saved group will route to, kept as it keeps it
+      for (const p of ["re:or/(?i)B", "re:or/[[:alpha:]]", "magpie/or/b*"]) {
+        await pbox.locator("input").fill(p);
+        await pbox.locator("button", { hasText: w.add }).click();
+        const prow = pbox.locator(".fbrow", { has: page.locator("code", { hasText: exact(said[p].clean) }) });
+        await prow.locator("small", { hasText: w.one }).waitFor();
+        assert.deepEqual(await names(), ["claude-opus-5-5", "a:free", "b", "c:free", "d-free"], p);
+        assert.equal(await pbox.locator("input").inputValue(), "", p);
+        await prow.locator("button", { hasText: w.remove }).click();
+        assert.deepEqual(await names(), ["claude-opus-5-5", "a:free", "c:free", "d-free"], p);
+      }
+      // one the editor read but the gateway refuses is taken back, and
+      // what was typed is back in the box
+      await pbox.locator("input").fill("re:or/b\\1");
+      await pbox.locator("button", { hasText: w.add }).click();
+      await page.waitForFunction(() => document.querySelector(".rt-pats input").value === "re:or/b\\1");
+      assert.equal(await pbox.locator(".fbrow", { has: page.locator("code", { hasText: "or/b\\1" }) }).count(), 0, "refused, not kept");
+      assert.equal(await pbox.locator(".fbrow").count(), 3);
+      assert.deepEqual(await names(), ["claude-opus-5-5", "a:free", "c:free", "d-free"]);
+      await pbox.locator("input").fill("");
       // one that is no pattern is refused, the box keeping it
       await pbox.locator("input").fill("or/b");
       await pbox.locator("button", { hasText: w.add }).click();
@@ -136,6 +197,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         "No model magpie serves matches this pattern now",
         "In the group by a pattern: switch it off to send it nothing",
         "A pattern has a * in it, or starts with re:",
+        "Patterns match the whole provider/model id, so {typed} matched nothing; added as {kept}",
         "{pattern} is not a regular expression magpie can read",
         "Every model a pattern matches is in the group, now and as providers list new ones, after the models above: * is any run of characters in provider/model, re: starts a regular expression.",
       ].filter((k) => !I18N.zh[k]));

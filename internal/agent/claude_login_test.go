@@ -355,3 +355,113 @@ func TestWSLClaudeStoppedEfforts(t *testing.T) {
 		t.Fatal("opus offers no model")
 	}
 }
+
+// mrchi110108 on X, #10253: Claude Code keeping its claude.ai sign-in
+// through magpie was given the local key in its place once a key was
+// asked on this computer too (Settings › Network and sharing › Advanced),
+// which signs it out of claude.ai, and had to be reconnected after it was
+// turned off. The key goes in its address instead (keyPathAt), which the
+// gateway takes off at its door, so its own sign-in stays its bearer and
+// its requests go upstream as before: the setting turned on and off
+// leaves it signed in, connected and not drifted, and every later write
+// keeps it so. Its sign-in set back to magpie's key sends that key, at
+// the bare address.
+func TestClaudeKeepsItsSignInWhileAKeyIsAskedHere(t *testing.T) {
+	t.Setenv("MAGPIE_ADDR", "")
+	home, path := claudeSettings(t, `{"theme":"dark"}`)
+	saveDeepseek(t)
+	env := func(k string) (string, bool) { return edit.GetJSON(path, "env."+k) }
+	a := claude(home)
+	if err := a.Apply("model", "deepseek/pro"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Apply("login", "claudeai"); err != nil {
+		t.Fatal(err)
+	}
+	kept := func(when, base string) {
+		t.Helper()
+		if tok, has := env("ANTHROPIC_AUTH_TOKEN"); !has || tok != "" {
+			t.Fatalf("%s: ANTHROPIC_AUTH_TOKEN %q (set %v), want empty:\n%s", when, tok, has, readFile(path))
+		}
+		if u, _ := env("ANTHROPIC_BASE_URL"); u != base {
+			t.Fatalf("%s: base URL %q, want %q", when, u, base)
+		}
+		if v := a.Values()["login"]; v != "claudeai" {
+			t.Fatalf("%s: sign-in %q", when, v)
+		}
+		if o := a.Field("login").Options(a.Values()); len(o) != 2 {
+			t.Fatalf("%s: sign-ins offered %v", when, o)
+		}
+		if !a.Wired() {
+			t.Fatalf("%s: not wired", when)
+		}
+		if d := a.Drift(); d != nil {
+			t.Fatalf("%s: drift %+v", when, d)
+		}
+		if c := a.Check(); c != "" {
+			t.Fatalf("%s: check %q", when, c)
+		}
+	}
+	kept("before", gateway.URL())
+
+	if rekeyed, err := SetKeyHere(true); err != nil || rekeyed != nil {
+		t.Fatalf("on: %v, %v", err, rekeyed)
+	}
+	k := gateway.LocalKeyMade()
+	if !gateway.KeyHere() || !gateway.LocalKeySegment(k) {
+		t.Fatalf("on: KeyHere %v, key %q", gateway.KeyHere(), k)
+	}
+	keyed := gateway.URL() + "/" + k
+	kept("on", keyed)
+	for _, s := range [][2]string{{"model", "deepseek/flash"}, {"haiku", "deepseek/pro"}, {"subagent", "deepseek/flash"}} {
+		if err := a.Apply(s[0], s[1]); err != nil {
+			t.Fatal(err)
+		}
+		kept("on, "+s[0]+" "+s[1], keyed)
+	}
+	if err := a.Reapply(); err != nil {
+		t.Fatal(err)
+	}
+	kept("on, reapplied", keyed)
+	// the key taken out of the address by hand is said: the gateway
+	// would refuse it now
+	if err := edit.SetJSON(path, edit.KV{Path: "env.ANTHROPIC_BASE_URL", Value: gateway.URL()}); err != nil {
+		t.Fatal(err)
+	}
+	if c := a.Check(); !strings.Contains(c, "ANTHROPIC_BASE_URL") {
+		t.Fatalf("on, key gone from the address: check %q", c)
+	}
+	if err := a.Reapply(); err != nil {
+		t.Fatal(err)
+	}
+	kept("on, reapplied over the bare address", keyed)
+
+	if rekeyed, err := SetKeyHere(false); err != nil || rekeyed != nil {
+		t.Fatalf("off: %v, %v", err, rekeyed)
+	}
+	kept("off", gateway.URL())
+	if strings.Contains(readFile(path), k) {
+		t.Fatalf("off: the local key is left:\n%s", readFile(path))
+	}
+
+	// on again, then back to magpie's key: the local key in its token, at
+	// the bare address
+	if rekeyed, err := SetKeyHere(true); err != nil || rekeyed != nil {
+		t.Fatalf("on again: %v, %v", err, rekeyed)
+	}
+	kept("on again", keyed)
+	if err := a.Apply("login", ""); err != nil {
+		t.Fatal(err)
+	}
+	u, _ := env("ANTHROPIC_BASE_URL")
+	if tok, _ := env("ANTHROPIC_AUTH_TOKEN"); tok != gateway.OwnKey() || u != gateway.URL() || a.Values()["login"] != "" || a.Drift() != nil {
+		t.Fatalf("magpie's key: token %q, base %q, values %v, drift %+v", tok, u, a.Values(), a.Drift())
+	}
+	if err := a.Apply("login", "claudeai"); err != nil {
+		t.Fatal(err)
+	}
+	kept("claude.ai again", keyed)
+	if v, _ := edit.GetJSON(path, "theme"); v != "dark" {
+		t.Fatal("theme lost")
+	}
+}

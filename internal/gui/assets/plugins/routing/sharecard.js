@@ -27,7 +27,7 @@
     const c = getComputedStyle(document.body), v = (k, or) => c.getPropertyValue(k).trim() || or;
     return {
       bg: v("--bg", "#f4f4f6"), card: v("--card", "#ffffff"), line: v("--line", "#e3e3e8"), line2: v("--line-2", "#ececf0"),
-      fg: v("--fg", "#1c1c21"), fg2: v("--fg-2", "#4b4b53"), muted: v("--muted", "#85858d"), faint: v("--faint", "#b9b9c2"),
+      fg: v("--fg", "#1c1c21"), fg2: v("--fg-2", "#4b4b53"), muted: v("--muted", "#68686f"), faint: v("--faint", "#6e6e76"),
       green: v("--green", "#189a58"), greenSoft: v("--green-soft", "#e4f6ec"),
       font: c.fontFamily || "-apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
     };

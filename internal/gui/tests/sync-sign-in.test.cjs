@@ -55,6 +55,48 @@ const words = {
 const base = { on: true, kind: "webdav", url: "https://dav.example.invalid/dav/", user: "me", passwordSet: true, passphraseSet: true, keys: true, agents: true, library: true, usage: true, last: new Date(Date.now() - 60000).toISOString() };
 const imported = { Added: 3, Replaced: 0, Profiles: 0, Agents: 0, NeedKey: ["Acme"], SignIn: ["claude", "cursor"], Plugins: ["@magpie-community/opencode-cursor-auth"], PluginErrors: { "github:x/y": "no such repository" } };
 
+// #9861 (Flandern on Discord): a sign-in that works on one computer at a
+// time stays on the computer it came from; the sync names it here.
+const stayWords = {
+  en: "MiniMax Code, Qoder: signed in on another computer and not synced",
+  zh: "MiniMax Code, Qoder：在另一台电脑上登录，不会同步过来",
+  "zh-TW": "MiniMax Code, Qoder：在另一台電腦上登入，不會同步過來",
+  ja: "MiniMax Code, Qoder：別のコンピューターでサインインしていて、同期されません。",
+  de: "MiniMax Code, Qoder: auf einem anderen Computer angemeldet und nicht synchronisiert",
+};
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: the sign-ins that stayed on another computer are named`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const lang of Object.keys(stayWords)) {
+      for (const width of [1100, 420]) {
+        const page = await (await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: "reduce" })).newPage();
+        const errors = [];
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.route("**/*", serve(lang, { ...base, signIns: true, signInsStay: ["MiniMax Code", "Qoder"] }, imported));
+        page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
+        await page.goto("http://magpie.test/");
+        await page.locator("#prefs").click();
+        await openPart(page, "sync");
+        const first = page.locator("#syncList .row.pref").first();
+        await first.waitFor({ state: "visible" });
+        const line = first.locator(".sync-sign-in-stay");
+        assert.equal(await line.count(), 1, `${lang} ${width}px: the sync names the sign-ins that stayed`);
+        const said = await line.textContent();
+        assert.ok(said.startsWith(stayWords[lang]), `${lang}: ${said}`);
+        const fit = await line.evaluate((e) => ({ sw: e.scrollWidth, cw: e.clientWidth, right: e.getBoundingClientRect().right }));
+        assert.ok(fit.sw <= fit.cw + 1 && fit.right <= width, `${lang} ${width}px: the line is shown whole: ${JSON.stringify(fit)}`);
+        const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert.ok(over <= 0, `no sideways scroll: ${over}`);
+        assert.deepEqual(errors, []);
+        await page.close();
+      }
+    }
+  });
+}
+
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of Object.keys(words)) {
     for (const width of [1100, 900, 440, 420]) {
@@ -87,6 +129,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.ok(said.startsWith(w.sync), said);
           const fit = await line.evaluate((e) => ({ sw: e.scrollWidth, cw: e.clientWidth, right: e.getBoundingClientRect().right }));
           assert.ok(fit.sw <= fit.cw + 1 && fit.right <= width, `the line is shown whole: ${JSON.stringify(fit)}`);
+          assert.equal(await first.locator(".sync-sign-in-stay").count(), 0, "no stay line when no sign-in stayed elsewhere");
 
           // the import's result: Import is the last of Sync's own rows,
           // Back up by itself's come after it

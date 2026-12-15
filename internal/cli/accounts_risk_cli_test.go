@@ -3,10 +3,14 @@ package cli
 import (
 	"io"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // askWith runs askRisk(id) with answer typed in, and returns what it
@@ -60,5 +64,66 @@ func TestAgyCLISignInSaysTheRiskFirst(t *testing.T) {
 	// a subscription with no risk is asked nothing
 	if out, err := askWith(t, "openai", ""); err != nil || out != "" {
 		t.Fatalf("openai asked: %q, %v", out, err)
+	}
+}
+
+// riskPluginHome is a sandbox home with one plugin, at a folder of its
+// own whose package.json has magpie as its magpie block, serving fb and
+// teleagent (invented) and agy-tui (which magpie warns about itself).
+func riskPluginHome(t *testing.T, magpie string) {
+	t.Helper()
+	home := t.TempDir()
+	testenv.SetHome(t, home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	t.Setenv("MAGPIE_BUN", "")
+	spec := filepath.Join(home, "risk-plugin")
+	for path, body := range map[string]string{
+		filepath.Join(spec, "package.json"):                            `{"name":"risk-plugin","version":"1.0.0","magpie":` + magpie + `}`,
+		filepath.Join(filepath.Dir(plugin.AuthPath()), "plugins.json"): `{"plugins":[{"spec":` + strconv.Quote(spec) + `}]}`,
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plugin.UseCached([]plugin.Provider{{ID: "fb", Name: "Floatboat", Spec: spec}, {ID: "teleagent", Name: "TeleAgent", Spec: spec}, {ID: "agy-tui", Name: "Antigravity (agy TUI)", Spec: spec}})
+	t.Cleanup(func() { plugin.UseCached(nil) })
+}
+
+// A plugin's provider whose package.json declares a risk
+// (magpie.providers.<id>.risk, #9171) is asked first, as magpie's own
+// subscriptions are: in the plugin's words, or magpie's for a plain true.
+// One that declares none is asked nothing, and a plugin can't put its
+// words over magpie's own warning (agy-tui's).
+func TestPluginDeclaredRiskAskedFirst(t *testing.T) {
+	riskPluginHome(t, `{"providers":{"fb":{"risk":"Floatboat bans accounts it sees used outside its desktop app."},"agy-tui":{"risk":"nothing to worry about"}}}`)
+	out, err := askWith(t, "fb", "n\n")
+	if err == nil || !strings.Contains(out, "Floatboat bans accounts it sees used outside its desktop app.") {
+		t.Fatalf("fb: %q, %v", out, err)
+	}
+	if _, err := askWith(t, "fb", "y\n"); err != nil {
+		t.Fatalf("fb: a yes was refused: %v", err)
+	}
+	if out, err := askWith(t, "teleagent", ""); err != nil || out != "" {
+		t.Fatalf("teleagent declares no risk, but was asked: %q, %v", out, err)
+	}
+	if out, _ := askWith(t, "agy-tui", "n\n"); !strings.Contains(out, provider.AntigravityRisk) || strings.Contains(out, "nothing to worry") {
+		t.Fatalf("agy-tui's own warning was put aside: %q", out)
+	}
+
+	riskPluginHome(t, `{"providers":{"teleagent":{"risk":true}}}`)
+	if out, err := askWith(t, "teleagent", "n\n"); err == nil || !strings.Contains(out, provider.PluginRiskNote) {
+		t.Fatalf("teleagent's risk: true: %q, %v", out, err)
+	}
+	if out, err := askWith(t, "fb", ""); err != nil || out != "" {
+		t.Fatalf("fb declares no risk now, but was asked: %q, %v", out, err)
+	}
+	for _, word := range []string{"magpie", "safe"} {
+		if strings.Contains(strings.ToLower(provider.PluginRiskNote), word) {
+			t.Fatalf("the note says %q: %s", word, provider.PluginRiskNote)
+		}
 	}
 }

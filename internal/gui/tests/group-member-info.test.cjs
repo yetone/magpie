@@ -4,7 +4,8 @@
 // whether it sees images — which member a picture would reach was found out by
 // sending one. Each member now carries the same chips the Gateway page's model
 // list says a model in (modelInfo): its reasoning levels, whether it sees
-// images and the window it holds. A member whose list says nothing of images
+// images, video and audio, and the window it holds (ZtqLoXBN9yuE on X: a
+// model that takes audio said images and text only). A member whose list says nothing of images
 // is marked unknown, not "text only": magpie counts it text-only for a
 // describer (gateway.blindTo), which is not its list saying it takes none. In
 // English and Chinese, Chromium and WebKit.
@@ -21,7 +22,7 @@ const assets = path.resolve(__dirname, "../assets");
 // only a model nothing was read of carries imagesUnknown, and it is sent only
 // when true — which is what the page reads as unknown.
 const models = [
-  { id: "p/eye", name: "Eye", providerName: "P", icon: "generic", context: 1048576, efforts: ["low", "medium", "high"], images: true },
+  { id: "p/eye", name: "Eye", providerName: "P", icon: "generic", context: 1048576, efforts: ["low", "medium", "high"], images: true, inputs: ["audio"] },
   { id: "p/text", name: "Text", providerName: "P", icon: "generic", context: 200000 },
   { id: "p/mystery", name: "Mystery", providerName: "P", icon: "generic", context: 128000, imagesUnknown: true },
 ];
@@ -30,13 +31,13 @@ const group = {
   members: models.map((m) => m.id),
   memberInfo: models.map((m) => ({
     id: m.id, ready: true, name: m.name, provider: "p", model: m.id, icon: "generic", context: m.context,
-    ...(m.images ? { images: true } : {}), ...(m.imagesUnknown ? { imagesUnknown: true } : {}),
+    ...(m.images ? { images: true } : {}), ...(m.imagesUnknown ? { imagesUnknown: true } : {}), ...(m.inputs ? { inputs: m.inputs } : {}),
   })),
 };
 
 const words = {
   en: {
-    images: "Accepts images", text: "Text only", unknown: "Images: not known", levels: "low–high",
+    images: "Accepts images", audio: "Accepts audio", groupAudio: "Accepts audio (one of its models does)", text: "Text only", unknown: "Images: not known", levels: "low–high",
     // the group member's chips say these are its models', not its own
     groupImages: "Accepts images (one of its models does)",
     groupLevels: "the levels every model in it has",
@@ -47,7 +48,7 @@ const words = {
     followsOn: "on Inner's own card",
   },
   zh: {
-    images: "支持图片输入", text: "仅文本", unknown: "图片：未知", levels: "低–高",
+    images: "支持图片输入", audio: "支持音频输入", groupAudio: "支持音频输入（组内有一个模型支持）", text: "仅文本", unknown: "图片：未知", levels: "低–高",
     groupImages: "支持图片输入（组内有一个模型支持）",
     groupLevels: "组内每个模型都有的档位",
     groupContext: "组内模型中最大的",
@@ -65,7 +66,7 @@ const inner = {
   id: "g2", name: "Inner", routing: "", ready: true, hidden: false,
   members: ["p/eye", "p/text"],
   memberInfo: [
-    { id: "p/eye", ready: true, name: "Eye", provider: "p", model: "p/eye", icon: "generic", context: 1048576, efforts: ["low", "medium", "high"], images: true },
+    { id: "p/eye", ready: true, name: "Eye", provider: "p", model: "p/eye", icon: "generic", context: 1048576, efforts: ["low", "medium", "high"], images: true, inputs: ["audio"] },
     { id: "p/text", ready: true, name: "Text", provider: "p", model: "p/text", icon: "generic", context: 200000 },
   ],
 };
@@ -77,7 +78,7 @@ const outer = {
     { id: "p/text", ready: true, name: "Text", provider: "p", model: "p/text", icon: "generic", context: 200000 },
     // what agents are told of the group: the largest window of its models,
     // images because one of them sees, and the levels they all have
-    { id: "group/g2", ready: true, name: "Inner", icon: "generic", group: true, on: 2, context: 1048576, efforts: ["low", "medium", "high"], images: true },
+    { id: "group/g2", ready: true, name: "Inner", icon: "generic", group: true, on: 2, context: 1048576, efforts: ["low", "medium", "high"], images: true, inputs: ["audio"] },
   ],
 };
 
@@ -114,6 +115,7 @@ const rows = (page) => page.locator(".rt-gedit .fbrow").evaluateAll((rs) => rs.m
     badges: info ? [...info.querySelectorAll(".badge")].map((b) => b.textContent.trim() || "img") : [],
     title: info ? info.title : "",
     img: !!(info && info.querySelector(".mi-img")),
+    media: info ? [...info.querySelectorAll(".mi-media")].map((c) => c.classList[2]) : [],
     follows: inner ? inner.textContent.trim() : "",
     followsTitle: inner ? inner.title : "",
   };
@@ -170,6 +172,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // what it sees: the badge on the one that sees, and no badge on the others
       assert(seen[0].img, "the member that sees images carries the image chip");
       assert(!seen[1].img && !seen[2].img, "a member that does not see carries none");
+      // and what else it takes: audio, on the one whose list says so only
+      assert.deepEqual(seen.map((r) => r.media), [["mi-audio"], [], []], "the member that takes audio carries the audio chip, the others none");
+      assert(seen[0].title.includes(w.audio), `the member that takes audio says so: ${seen[0].title}`);
+      assert(!seen[1].title.includes(w.audio), "a member that doesn't take audio doesn't say it does");
 
       // and the same said in words, in the tooltip
       assert(seen[0].title.includes(w.images), `the seeing member says so: ${seen[0].title}`);
@@ -229,6 +235,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // and it says they are its models', not its own, in the tooltip
       assert(groupRow.title.includes(w.groupImages), `the group member says so: ${groupRow.title}`);
+      assert.deepEqual(groupRow.media, ["mi-audio"], "the group member takes audio (one of its models does)");
+      assert(groupRow.title.includes(w.groupAudio), `and says it is one of its models': ${groupRow.title}`);
       assert(groupRow.title.includes(w.groupLevels), `the group's levels are said to be its models': ${groupRow.title}`);
       assert(groupRow.title.includes(w.groupContext), `the window is said to be the largest of its models': ${groupRow.title}`);
 

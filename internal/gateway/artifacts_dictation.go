@@ -41,8 +41,8 @@ func (s *Server) artifactDictation(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
-	if !local(r) || !loopbackHost(r.Host) {
-		artifactAPIError(w, http.StatusForbidden, "unavailable", "an artifact takes dictation in a browser on this computer, at "+URL())
+	if !artifactViewerOK(r) {
+		artifactAPIError(w, http.StatusForbidden, "unavailable", "an artifact takes dictation in "+artifactViewerWhere())
 		return
 	}
 	id, n, ok := ArtifactRef(r.PathValue("ref"))

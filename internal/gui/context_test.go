@@ -356,3 +356,36 @@ func TestContextTextAPI(t *testing.T) {
 		t.Fatalf("no such item: %d", code)
 	}
 }
+
+// near-full is told of a session that took most of its own model's
+// window, never of one measured against the window magpie falls back to
+// when the model's isn't known (Dark_Modest on Discord: Pi's card, a
+// 276K prompt on a 1.05M window, said it ran near full), nor of a prompt
+// far over the window it was read with.
+func TestContextNearFullIsOfAKnownWindow(t *testing.T) {
+	var routes []gateway.Route
+	id := int64(0)
+	add := func(session string, window int, chats ...int) {
+		for _, chat := range chats {
+			id++
+			routes = append(routes, ctxRoute(id, "pi", session, 8000, chat, window, 0))
+		}
+	}
+	add("unknown", 0, 100000, 268000)     // 276K of a window never read
+	add("big", 1050000, 100000, 292000)   // 300K of 1.05M
+	add("misread", 128000, 20000, 192000) // 200K of 128K: the wrong model's
+	a := contextOf(routes, 7).Agents[0]
+	if slices.Contains(tagKeys(a), "near-full") || a.PeakFill > 0.3 {
+		t.Fatalf("tags %v peak fill %.2f, want no near-full", tagKeys(a), a.PeakFill)
+	}
+
+	add("tight", 272000, 100000, 242000) // 250K of 272K
+	a = contextOf(routes, 7).Agents[0]
+	i := slices.IndexFunc(a.Tags, func(tg ctxTag) bool { return tg.Key == "near-full" })
+	if i < 0 {
+		t.Fatalf("tags %v, want near-full", tagKeys(a))
+	}
+	if tg := a.Tags[i]; tg.Value < 0.91 || tg.Value > 0.92 {
+		t.Fatalf("near-full %+v, want 250K of 272K", tg)
+	}
+}

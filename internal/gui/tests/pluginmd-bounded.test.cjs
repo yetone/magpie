@@ -31,6 +31,7 @@ const cases = {
   "tags left open": "<a ".repeat(33000),
   "web links left open": "<http://".repeat(12000),
   "comments left open": "<!--".repeat(24990),
+  "many comments before style": "<!--x-->".repeat(20000) + "<style>body{}</style>",
   "scripts left open": "<script>".repeat(12000),
   "badges left open": "[![".repeat(33000),
   // math (KaCli on Discord): $ and $$ look a bounded way ahead too. The
@@ -89,6 +90,11 @@ for (const [name, launcher] of Object.entries(engines)) {
         window.pluginMarkdown("**a $x^*$ b** $$y$$").innerHTML,
         window.pluginMarkdown("$$\na < b\n$$").innerHTML,
         window.pluginMarkdown("$HOME/$USER costs $x$", { literal: true }).innerHTML,
+        // #10223: comments, scripts, styles, and badges inside fenced code blocks stay verbatim
+        window.pluginMarkdown("```html\n<!doctype html>\n<!-- bridge script -->\n<style>body { color: red; }</style>\n<script src=\"_magpie/bridge.js\"></script>\n[![badge](https://img.example/a.svg)](https://example.com)\n```").querySelector("pre code")?.textContent,
+        window.pluginMarkdown("~~~html\n<script>1</script>\n~~~").querySelector("pre code")?.textContent,
+        window.pluginMarkdown("````markdown\n```html\n<script>nested()</script>\n```\n````").querySelector("pre code")?.textContent,
+        window.pluginMarkdown("<!--\n```html\n-->\n<script>gone()</script>kept").innerHTML,
       ]);
       assert.equal(html[0], '<h3 data-slug="a">A</h3><p><strong>b</strong> <a href="https://d">c</a>  f</p>');
       assert.equal(html[1], "<p>gh</p>");
@@ -104,6 +110,10 @@ for (const [name, launcher] of Object.entries(engines)) {
       assert.equal(html[7], '<p><strong>a <span class="pm-math" data-tex="x^*" data-src="$x^*$">$x^*$</span> b</strong> <span class="pm-math display" data-tex="y" data-src="$$y$$">$$y$$</span></p>');
       assert.equal(html[8], '<span class="pm-math display" data-tex="\na &lt; b\n" data-src="$$\na &lt; b\n$$">$$\na &lt; b\n$$</span>');
       assert.equal(html[9], "<p>$HOME/$USER costs $x$</p>");
+      assert.equal(html[10], '<!doctype html>\n<!-- bridge script -->\n<style>body { color: red; }</style>\n<script src="_magpie/bridge.js"></script>\n[![badge](https://img.example/a.svg)](https://example.com)');
+      assert.equal(html[11], "<script>1</script>");
+      assert.equal(html[12], "```html\n<script>nested()</script>\n```");
+      assert.equal(html[13], "<p>kept</p>");
     } finally {
       await browser.close();
     }

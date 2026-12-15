@@ -102,7 +102,8 @@ func TestSpansJoinedWordsOnce(t *testing.T) {
 			}
 		}
 		got := joined(sp, words, 1)[0]
-		if !slices.Equal(got, truth) {
+		same := func(a, b Word) bool { return a.Text == b.Text && a.Box == b.Box && a.Space == b.Space }
+		if !slices.EqualFunc(got, truth, same) {
 			for i := range max(len(got), len(truth)) {
 				var g, w Word
 				if i < len(got) {
@@ -111,7 +112,7 @@ func TestSpansJoinedWordsOnce(t *testing.T) {
 				if i < len(truth) {
 					w = truth[i]
 				}
-				if g != w {
+				if !same(g, w) {
 					t.Fatalf("shift %d: word %d is %q %v %v, want %q %v %v (%d words, want %d)", shift, i, g.Text, g.Box, g.Space, w.Text, w.Box, w.Space, len(got), len(truth))
 				}
 			}

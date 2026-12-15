@@ -93,6 +93,26 @@ func TestSessionsPage(t *testing.T) {
 	}
 }
 
+// runsHint says the view's resume hint is the command, or its start cut
+// to the line: the command holds the fixture's temp folder, which on
+// macOS (/var/folders/…/T/…) is longer than the line (#10117).
+func runsHint(view, resume string) bool {
+	full := "↵ runs " + resume
+	for _, line := range strings.Split(view, "\n") {
+		i := strings.Index(line, "↵ runs ")
+		if i < 0 {
+			continue
+		}
+		hint := strings.TrimRight(line[i:], " ")
+		if hint == full {
+			return true
+		}
+		cut, ok := strings.CutSuffix(hint, "…")
+		return ok && len(cut) > len("↵ runs ") && strings.HasPrefix(full, cut)
+	}
+	return false
+}
+
 // The page opens on the sessions themselves, the latest first, narrowed
 // by the range, model and folder as the stats are; ↑↓ pick one, whose
 // resume command is shown.
@@ -108,13 +128,16 @@ func TestSessionsList(t *testing.T) {
 	if len(shown) == 0 {
 		t.Fatalf("no sessions:\n%s", v)
 	}
-	for _, want := range []string{"sessions · stats", "▸ ", "↑↓ session", "↵ resume", "s stats", "↵ runs " + shown[0].Resume} {
+	for _, want := range []string{"sessions · stats", "▸ ", "↑↓ session", "↵ resume", "s stats"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("missing %q in\n%s", want, v)
 		}
 	}
+	if !runsHint(v, shown[0].Resume) {
+		t.Errorf("no hint for %q in\n%s", shown[0].Resume, v)
+	}
 	m = press(t, m, "down")
-	if len(shown) > 1 && (m.ssel != 1 || !strings.Contains(m.View(), "↵ runs "+shown[1].Resume)) {
+	if len(shown) > 1 && (m.ssel != 1 || !runsHint(m.View(), shown[1].Resume)) {
 		t.Errorf("down: sel %d\n%s", m.ssel, m.View())
 	}
 	m = press(t, m, "up", "up")

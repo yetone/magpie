@@ -136,12 +136,9 @@ func planVideomaker(p provider.Provider, model string) bool {
 // OfferedDrawers are of its image models: the video models a list offers to
 // pick from and Automatic picks among. A request that names a hidden one
 // still makes its video (bareVideomaker and videosCreate read Videomakers).
+// One disabled in Settings › Models is left out too (offeredOf).
 func OfferedVideomakers(p provider.Provider) []catalog.Model {
-	ms := Videomakers(p)
-	if len(p.HiddenVideomakers) == 0 {
-		return ms
-	}
-	return slices.DeleteFunc(slices.Clone(ms), func(m catalog.Model) bool { return p.VideomakerHidden(m.ID) })
+	return offeredOf(p, Videomakers(p), p.VideomakerHidden)
 }
 
 // customVideomakers are the video models of a provider set up with a base
@@ -1168,11 +1165,16 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, provider.Chat, code, msg)
 		s.record(call)
 	}
+	// refuse is fail before any provider is asked: magpie's own refusal
+	refuse := func(code int, msg string) {
+		call.refused = true
+		fail(code, msg)
+	}
 	named := f.Model != "" // a gateway key's models hold one the caller names (#882)
 	if f.Model == "" {
 		m, ok := videomaker()
 		if !ok {
-			fail(400, "no model to make videos with: sign in to a Grok subscription or set up a provider that makes videos (a MiniMax API key makes them with MiniMax-H3), and leave Settings → Models → Images → Image generation on, or name one")
+			refuse(400, "no model to make videos with: sign in to a Grok subscription or set up a provider that makes videos (a MiniMax API key makes them with MiniMax-H3), and leave Settings → Models → Images → Image generation on, or name one")
 			return
 		}
 		f.Model, call.Model = m, m
@@ -1186,10 +1188,10 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if !ok {
 		if off, isOff := provider.SwitchedOff(f.Model); isOff && nameTold(r, f.Model) {
-			fail(404, switchedOff(off, f.Model))
+			refuse(404, switchedOff(off, f.Model))
 			return
 		}
-		fail(404, fmt.Sprintf("magpie knows no model %q to make videos with", f.Model))
+		refuse(404, fmt.Sprintf("magpie knows no model %q to make videos with", f.Model))
 		return
 	}
 	g, ms, isGroup := mediaMembers(f.Model, provider.KindVideo)
@@ -1206,14 +1208,14 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 		// a group's limit spent is its image (video) members', which a
 		// chat's FindGroup leaves out (provider.MakesOnly)
 		if isGroup && !groupBarred(keyWho, g) {
-			fail(keyGroupRefusal(w, keyWho, f.Model, ms))
+			refuse(keyGroupRefusal(w, keyWho, f.Model, ms))
 			return
 		}
-		fail(keyModelRefusal(w, keyWho, f.Model))
+		refuse(keyModelRefusal(w, keyWho, f.Model))
 		return
 	}
 	if msg, off := modelOff(p, model, f.Model); off { // disabled by the user (#1867)
-		fail(403, msg)
+		refuse(403, msg)
 		return
 	}
 	// the models to start the video on, the next asked while one fails: a
@@ -1223,7 +1225,7 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 	if isGroup {
 		var paused []provider.Paused
 		if ms, paused = provider.PausedOut(g.Live(), ms, ruleAgentOf(r), "", ruleClock()); len(ms) == 0 && len(paused) > 0 {
-			fail(503, pausedError(f.Model, paused))
+			refuse(503, pausedError(f.Model, paused))
 			return
 		}
 		var keeps map[string]bool
@@ -1232,7 +1234,7 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		t := s.drawingTries(keyRouted(access.Caller(r.Context()), g), ms, keeps, servesKind(provider.KindVideo))
 		if len(t) == 0 && keeps != nil {
-			fail(keyGroupRefusal(w, keyWho, f.Model, ms))
+			refuse(keyGroupRefusal(w, keyWho, f.Model, ms))
 			return
 		}
 		if len(t) > 0 {
@@ -1254,7 +1256,7 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 			err = maskStrings(r.Context(), f.Extra, &extra)
 		}
 		if err != nil { // fails closed
-			fail(maskStatus(err), err.Error())
+			refuse(maskStatus(err), err.Error())
 			return
 		}
 	}
@@ -1330,8 +1332,12 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	side.end(p, model, call.Status, err, Usage{})
+	var cost *float64 // by the seconds asked, at the resolution (tmr11235 on X)
+	if err == nil {
+		cost = mediaCost(p, model, start, filmUse(model, f))
+	}
 	appendUsage(r, usage.Record{RouteID: side.id(), Operation: "generate_content", Time: start, Agent: call.Agent, Via: call.Via, Provider: p.ID, Host: p.Where(), Model: model, Requested: call.Model, ProviderAccount: accountOf(p),
-		Millis: call.Millis, Status: call.Status, Session: sessionOf(r.Header)})
+		Millis: call.Millis, Status: call.Status, Session: sessionOf(r.Header), OwnCost: cost})
 	if err != nil {
 		call.Error = err.Error()
 		s.record(call)

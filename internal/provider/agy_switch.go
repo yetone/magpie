@@ -70,8 +70,35 @@ var agyBusyWindow = time.Minute
 
 var agyHomeIDRe = lazyre.New(`^[a-z0-9]{8,32}$`)
 
+const (
+	// agyStateDir is the agy-cli plugin's state folder since 0.1.258
+	// (account.mjs STATE_DIR); older versions and Windows runs where the
+	// rename was blocked by an open handle keep accounts under agyOldStateDir.
+	agyStateDir    = "agy-bridge"
+	agyOldStateDir = "magpie-agy-bridge"
+)
+
+// agyStateRoot is the agy-cli plugin's state folder under base: agy-bridge
+// when it exists or neither exists yet, and magpie-agy-bridge when only the
+// pre-0.1.258 folder is present (matching account.mjs stateDir).
+func agyStateRoot(base string) string {
+	dir := filepath.Join(base, agyStateDir)
+	if _, err := os.Stat(dir); err == nil {
+		return dir
+	}
+	old := filepath.Join(base, agyOldStateDir)
+	if _, err := os.Stat(old); err == nil {
+		return old
+	}
+	return dir
+}
+
 // agyAccountHome is the home of the agy-cli account whose sign-in names
-// id (the plugin's account.mjs homeOf), "" when id isn't one.
+// id (the plugin's account.mjs homeOf), "" when id isn't one. Since
+// agy-cli 0.1.258 renamed magpie-agy-bridge to agy-bridge on first use,
+// an account whose sign-in moved lives under agy-bridge/accounts/<id>
+// while pre-0.1.258 or rename-blocked runs still keep it under
+// magpie-agy-bridge/accounts/<id> (JerryZ18909 on X).
 func agyAccountHome(id string) string {
 	if !agyHomeIDRe.MatchString(id) {
 		return ""
@@ -84,7 +111,21 @@ func agyAccountHome(id string) string {
 		}
 		base = filepath.Join(home, ".local", "state")
 	}
-	return filepath.Join(base, "magpie-agy-bridge", "accounts", id)
+	cur := filepath.Join(base, agyStateDir, "accounts", id)
+	if agySignedInAt(cur) {
+		return cur
+	}
+	old := filepath.Join(base, agyOldStateDir, "accounts", id)
+	if agySignedInAt(old) {
+		return old
+	}
+	if _, err := os.Stat(cur); err == nil {
+		return cur
+	}
+	if _, err := os.Stat(old); err == nil {
+		return old
+	}
+	return filepath.Join(agyStateRoot(base), "accounts", id)
 }
 
 // agyStored is a sign-in as agy stores it, decoded.
@@ -125,6 +166,9 @@ func (s agyStored) expiry() time.Time {
 // the sign-in with the new token in it. Google turning the refresh token
 // away means the account is signed out; failing to reach Google, the
 // sign-in is taken as it is while its access token has a while to run.
+// A sign-in of agy 1.5.30's unified track is taken as it is: it was
+// given to another client than Antigravity's, which Google refuses to
+// renew it through, and agy renews it itself (plugins#2578, #10326).
 func agyRenew(ctx context.Context, raw string) (string, error) {
 	var m map[string]any
 	if err := json.Unmarshal([]byte(raw), &m); err != nil {
@@ -133,6 +177,9 @@ func agyRenew(ctx context.Context, raw string) (string, error) {
 	s, err := agyParse(raw)
 	if err != nil || s.refreshToken() == "" {
 		return "", errors.New("its sign-in can't be renewed: sign in to it again")
+	}
+	if agyUnified(raw) {
+		return raw, nil
 	}
 	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {s.refreshToken()},
 		"client_id": {antigravityApp.clientID}, "client_secret": {antigravityApp.clientSecret}}
@@ -144,7 +191,7 @@ func agyRenew(ctx context.Context, raw string) (string, error) {
 	err = postToken(ctx, googleTokenURL, "application/x-www-form-urlencoded", []byte(form.Encode()), &fresh)
 	var refused *tokenRefused
 	switch {
-	case errors.As(err, &refused) && refused.status >= 400 && refused.status < 500:
+	case signInRefused(err) && errors.As(err, &refused):
 		return "", fmt.Errorf("Google no longer takes its sign-in (%s): sign in to it again", refused.msg)
 	case err != nil || fresh.AccessToken == "":
 		if e := s.expiry(); !e.IsZero() && time.Until(e) > 5*time.Minute {
@@ -480,7 +527,7 @@ func switchAgyLogin(pp plugin.Provider, user string) error {
 	if err != nil {
 		return err
 	}
-	file := agyFileStore{path: agyTokenFile(home)}
+	file := agyFileSlots(home)
 	cur, err := file.Read()
 	if err != nil {
 		return fmt.Errorf("%s's sign-in can't be read; sign in to it again", user)
@@ -715,12 +762,13 @@ func agySettleOwn(agent string) (bool, error) {
 			}
 			id := agyNewHomeID()
 			home := agyAccountHome(id)
-			kept := agyTokenFile(agyAccountHome(agyKeptID(email)))
-			if b, rerr := os.ReadFile(kept); rerr != nil {
+			keptHome := agyAccountHome(agyKeptID(email))
+			kept := agyTokenFile(keptHome)
+			if b, rerr := agyFileSlots(keptHome).Read(); rerr != nil {
 				log.Printf("agy: %s, listed as agy's own while agy is signed in to %s, has no sign-in kept (%v); it is listed with none, to be signed in to again", email, on, rerr)
-			} else if s, perr := agyParse(agyDecode(string(b))); perr != nil || !strings.EqualFold(s.Email, email) {
+			} else if s, perr := agyParse(agyDecode(b)); perr != nil || !strings.EqualFold(s.Email, email) {
 				log.Printf("agy: %s, listed as agy's own while agy is signed in to %s, has no sign-in of its own kept in %s; it is listed with none, to be signed in to again", email, on, kept)
-			} else if werr := (agyFileStore{path: agyTokenFile(home)}).Write(agyDecode(string(b))); werr != nil {
+			} else if werr := agyFileSlots(home).Write(agyDecode(b)); werr != nil {
 				return false, fmt.Errorf("magpie couldn't give %s a home of its own; nothing was changed (%v)", email, werr)
 			}
 			var a map[string]any

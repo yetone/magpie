@@ -77,7 +77,24 @@ func TestAccountConcurrencyCmd(t *testing.T) {
 	if p, _ = provider.Find("relay"); p.QueueLimit != 0 || p.QueueWait != 30 {
 		t.Fatalf("off: queue %d, wait %d", p.QueueLimit, p.QueueWait)
 	}
-	for _, bad := range [][]string{{"-3"}, {"20000"}, {"2", "4000"}, {"x"}} {
+	// refuse: none waits (hxy920830 on X), the length and wait kept for
+	// when a queue is set again, which turns it off
+	if err := providerCmd([]string{"provider", "queue", "relay", "3"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := providerCmd([]string{"provider", "queue", "relay", "refuse"}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ = provider.Find("relay"); !p.NoQueue || p.QueueLimit != 3 || p.QueueWait != 30 {
+		t.Fatalf("refuse: no queue %v, queue %d, wait %d", p.NoQueue, p.QueueLimit, p.QueueWait)
+	}
+	if err := providerCmd([]string{"provider", "queue", "relay", "4"}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ = provider.Find("relay"); p.NoQueue || p.QueueLimit != 4 {
+		t.Fatalf("a queue set again: no queue %v, queue %d", p.NoQueue, p.QueueLimit)
+	}
+	for _, bad := range [][]string{{"-3"}, {"20000"}, {"2", "4000"}, {"x"}, {"refuse", "3"}} {
 		if err := providerCmd(append([]string{"provider", "queue", "relay"}, bad...)); err == nil {
 			t.Fatalf("%v taken", bad)
 		}

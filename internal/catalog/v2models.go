@@ -63,12 +63,13 @@ func v2Source() string {
 // answered or not (labsTried).
 var v2Tried atomic.Bool
 
-// v2URL is v2's embedding and decision models beside the provider
+// v2URL is v2's embedding and decision models, and its media models
+// (media.go), beside the provider
 // catalog modelsDevURL names, or "" when it names none (a test's own
 // server root). models.dev takes the kinds as one list.
 func v2URL() string {
 	if base, ok := strings.CutSuffix(modelsDevURL, "/api.json"); ok {
-		return base + "/experimental/v2.0/api.json?type=" + strings.Join(v2Kinds, ",")
+		return base + "/experimental/v2.0/api.json?type=" + strings.Join(append(slices.Clone(v2Kinds), v2MediaKinds...), ",")
 	}
 	return ""
 }
@@ -96,12 +97,42 @@ type v2Model struct {
 		Context int `json:"context"`
 		Output  int `json:"output"`
 	} `json:"limit"`
-	Cost *struct {
-		Text *struct {
-			Input  *v2Part `json:"input"`
-			Output *v2Part `json:"output"`
-		} `json:"text"`
-	} `json:"cost"`
+	Cost *v2Cost `json:"cost"`
+}
+
+// v2Cost is a model's price by modality (text, image, audio, video), each
+// part priced as it goes in and as it comes out; text's is the one read
+// as a price by the token, the rest a media model's (media.go).
+type v2Cost struct {
+	Text *v2IO
+	all  map[string]v2IO
+}
+
+type v2IO struct {
+	Input  *v2Part `json:"input"`
+	Output *v2Part `json:"output"`
+}
+
+func (c *v2Cost) UnmarshalJSON(b []byte) error {
+	var by map[string]json.RawMessage
+	if json.Unmarshal(b, &by) != nil {
+		return nil
+	}
+	for k, raw := range by {
+		var io v2IO
+		// multipliers (batch, a service tier) are a list: passed over
+		if json.Unmarshal(raw, &io) != nil || io.Input == nil && io.Output == nil {
+			continue
+		}
+		if c.all == nil {
+			c.all = map[string]v2IO{}
+		}
+		c.all[k] = io
+	}
+	if t, ok := c.all["text"]; ok {
+		c.Text = &t
+	}
+	return nil
 }
 
 // v2Part is one part's price: its price a million tokens, what reading
@@ -356,12 +387,12 @@ func syncV2(ctx context.Context) (bool, error) {
 }
 
 // v2Missing is labsMissing for the v2 models: a catalog kept before
-// magpie read them, or kept with v2's embedding models alone, has them
-// fetched at once, not a day later.
+// magpie read them, or kept with v2's embedding models alone, or without
+// its media models (media.go), has them fetched at once, not a day later.
 func v2Missing() bool {
 	if v2Tried.Load() || v2URL() == "" || Source() != CachePath() {
 		return false
 	}
-	_, err := os.Stat(V2Path())
-	return err != nil
+	st, err := os.Stat(V2Path())
+	return err != nil || !v2HasMedia(st)
 }

@@ -11,6 +11,13 @@
 // And 「脱敏这块字体……瘦长的比较别扭」: Insights › Masking's big number
 // was SF Pro Display at weight 100; it is the interface font at the weight
 // and tracking the app's other big numbers have.
+// 258a14 on X: the line under Usage › Context's "Tuned for you" was hard
+// to read over a light background image. The light theme's --faint was
+// #b9b9c2, 1.77:1 on the page; now both themes' quiet text reads at 4.5:1
+// on every ground of its theme, and over a picture appearance.go inks the
+// text again for the picture's own light or dark end (wallInkCSS,
+// look-wall-ink.json), so the line reads at 4.5:1 over a white, a light,
+// a mid-grey, a dark and a black picture, in light and dark.
 // Both engines, every language, 1100 and 420px. The API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -20,6 +27,11 @@ const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const langs = ["zh", "en", "zh-TW", "ja", "de"];
+// the look appearance.go draws for a picture at magpie's own share, and
+// the text it inks again for each picture (wallpaper_show_test.go and
+// wallink_test.go keep both theirs)
+const WALL = require("./fixtures/look-wallpaper.json");
+const INK = require("./fixtures/look-wall-ink.json");
 
 // how much of the theme's background appearance.go lays over the picture:
 // all but magpie's own share of the picture (settings.WallpaperShowSelf)
@@ -50,7 +62,7 @@ function serve(lang, theme, opts = {}) {
     const json = (data) => route.fulfill({ json: data });
     if (url.pathname === "/boot.js") {
       // the look appearance.go's lookCSS draws for a background image
-      const look = opts.wall ? `html:not(.omarchy) body:not(.panel){--wall-veil:${opts.veil};background:linear-gradient(var(--wall-veil),var(--wall-veil)),url("/api/appearance/wallpaper?v=1") center/cover no-repeat var(--bg)}\nhtml:not(.omarchy) body:not(.panel) .sidebar{background:transparent}` : "";
+      const look = opts.ink ? WALL[16] + INK[opts.wall] : opts.wall ? `html:not(.omarchy) body:not(.panel){--wall-veil:${opts.veil};background:linear-gradient(var(--wall-veil),var(--wall-veil)),url("/api/appearance/wallpaper?v=1") center/cover no-repeat var(--bg)}\nhtml:not(.omarchy) body:not(.panel) .sidebar{background:transparent}` : "";
       return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"${theme}",web:${!!opts.web}};` +
         (look ? `{const s=document.createElement("style");s.textContent=${JSON.stringify(look)};document.head.append(s);}` : "") });
     }
@@ -67,6 +79,12 @@ function serve(lang, theme, opts = {}) {
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/groups") return json({ groups: [], models: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
+    if (url.pathname === "/api/tune") return json({ days: 7, agents: [{ agent: "claude", calls: 12, advice: [] }] });
+    if (url.pathname === "/api/context") return json({ days: 7, agents: [], sessions: [] });
+    if (url.pathname === "/api/gateway/trace") {
+      if (url.searchParams.get("wait")) return new Promise(() => {});
+      return json({ mine: true, now: new Date().toISOString(), seq: 0, totals: { requests: 0, rerouted: 0, errors: 0 }, routes: [] });
+    }
     if (url.pathname.startsWith("/api/")) return json({});
     if (url.host !== "magpie.test") return route.fulfill({ status: 404, body: "" });
     const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
@@ -86,7 +104,7 @@ const tokens = (page) => page.evaluate(() => {
   const out = {};
   const probe = document.createElement("i");
   document.body.append(probe);
-  for (const k of ["fg", "fg-2", "muted", "faint", "bg", "card", "card-2", "pop-bg"]) {
+  for (const k of ["fg", "fg-2", "muted", "faint", "tk-c", "bg", "card", "card-2", "pop-bg"]) {
     probe.style.color = `var(--${k})`;
     out[k] = getComputedStyle(probe).color;
   }
@@ -100,7 +118,7 @@ async function launch(engine) {
 
 async function open(browser, lang, theme, width, where, opts = {}) {
   const ctx = await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: "reduce", colorScheme: theme });
-  await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); } catch {} });
+  await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.usageTab", "context"); } catch {} });
   const page = await ctx.newPage();
   page.setDefaultTimeout(8000);
   page.setDefaultNavigationTimeout(60000);
@@ -120,16 +138,17 @@ const shot = async (page, name) => {
 const sideways = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  test(`${engine}: the dark theme's quiet text reads at 4.5:1 on every dark ground, below the text above it`, async (t) => {
+  test(`${engine}: each theme's quiet text reads at 4.5:1 on every ground of its own, below the text above it`, async (t) => {
     const browser = await launch(engine);
     t.after(() => browser.close());
-    for (const where of ["?view=library", "?mode=panel"]) {
-      const { ctx, page, errors } = await open(browser, "en", "dark", where === "?mode=panel" ? 360 : 1100, where);
-      await page.waitForFunction((panel) => panel ? document.body.classList.contains("panel") : !!document.querySelector("#view-library .lib-aside"), where === "?mode=panel");
+    for (const theme of ["dark", "light"]) for (const at of ["?view=library", "?mode=panel"]) {
+      const where = `${theme} ${at}`;
+      const { ctx, page, errors } = await open(browser, "en", theme, at === "?mode=panel" ? 360 : 1100, at);
+      await page.waitForFunction((panel) => panel ? document.body.classList.contains("panel") : !!document.querySelector("#view-library .lib-aside"), at === "?mode=panel");
       const k = await tokens(page);
       const bg = rgb(k.bg);
       const grounds = { bg, card: over(rgb(k.card), bg), "card-2": over(rgb(k["card-2"]), bg), "pop-bg": over(rgb(k["pop-bg"]), over(rgb(k.card), bg)) };
-      for (const tok of ["faint", "muted"]) {
+      for (const tok of ["faint", "muted", "tk-c"]) {
         for (const [g, c] of Object.entries(grounds)) {
           const r = ratio(rgb(k[tok]), c);
           assert.ok(r >= 4.5, `${where}: --${tok} ${k[tok]} on --${g} reads at ${r.toFixed(2)}:1`);
@@ -180,6 +199,47 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.ok(await sideways(page) <= 0, `${where}: sideways scroll`);
           assert.deepEqual(errors, [], where);
           await ctx.close();
+        }
+      }
+    }
+  });
+
+  test(`${engine}: Usage › Context's line under "Tuned for you" reads at 4.5:1 in light and dark, over a picture too`, async (t) => {
+    const browser = await launch(engine);
+    t.after(() => browser.close());
+    const veilPct = +INK.veil;
+    for (const theme of ["light", "dark"]) {
+      for (const wall of [null, "#ffffff", "#f2f2f2", "#808080", "#262626", "#000000"]) {
+        for (const lang of langs) {
+          for (const width of [1100, 420]) {
+            const where = `${theme} ${wall || "no picture"} ${lang} ${width}px`;
+            const { ctx, page, errors } = await open(browser, lang, theme, width, "?view=usage", { wall, ink: !!wall, web: width < 800 });
+            const note = page.locator("#view-usage .ctx-tune-note");
+            await note.waitFor();
+            await page.waitForFunction(() => { const e = document.querySelector("#view-usage .ctx-tune-note"); for (let x = e; x; x = x.parentElement) if (getComputedStyle(x).opacity !== "1") return false; return true; });
+            if (lang === "zh" && width === 1100) await shot(page, `${engine}-context-tune-${theme}-${wall ? wall.slice(1) : "plain"}`);
+            const k = await tokens(page);
+            const bg = rgb(k.bg);
+            const ground = wall ? [0, 1, 2].map((i) => bg[i] * veilPct / 100 + hex(wall)[i] * (1 - veilPct / 100)) : bg;
+            if (wall) assert.ok((await page.evaluate(() => getComputedStyle(document.body).backgroundImage)).includes("api/appearance/wallpaper"), `${where}: the picture is drawn`);
+            // every note on the tab that sits on the page: the line under
+            // the heading and the one under it
+            const seen = await page.locator("#view-usage .usage-note").evaluateAll((es) => es.filter((e) => e.offsetParent).map((e) => {
+              let op = 1;
+              for (let x = e; x; x = x.parentElement) op *= parseFloat(getComputedStyle(x).opacity);
+              const onPage = (() => { for (let x = e; x && x !== document.body; x = x.parentElement) { const c = getComputedStyle(x).backgroundColor.match(/[\d.]+/g).map(Number); if ((c[3] ?? 1) > 0.05) return false; } return true; })();
+              return { text: e.textContent.trim().slice(0, 30), color: getComputedStyle(e).color, op, onPage, tune: e.classList.contains("ctx-tune-note") };
+            }));
+            assert.ok(seen.some((s) => s.tune && s.onPage), `${where}: the line under the heading sits on the page`);
+            for (const s of seen.filter((s) => s.onPage)) {
+              const c = rgb(s.color);
+              const r = ratio(over([c[0], c[1], c[2], c[3] * s.op], ground), ground);
+              assert.ok(r >= 4.5, `${where}: "${s.text}" ${s.color} reads at ${r.toFixed(2)}:1`);
+            }
+            assert.ok(await sideways(page) <= 0, `${where}: sideways scroll`);
+            assert.deepEqual(errors, [], where);
+            await ctx.close();
+          }
         }
       }
     }

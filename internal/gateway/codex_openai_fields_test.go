@@ -79,10 +79,12 @@ func TestCodexOpenAIFieldsStayWithOpenAI(t *testing.T) {
 		}
 	}
 
-	// OpenAI's own API and the ChatGPT backend take them
+	// OpenAI's own API, the ChatGPT backend and another magpie take them
+	// (the remote magpie applies forVendor against its own upstream, #10256)
 	for _, p := range []provider.Provider{
 		{Responses: "https://api.openai.com/v1"},
 		{Account: &provider.Account{Agent: "codex"}},
+		{Preset: provider.RemoteMagpiePreset, Responses: "https://remote.example/v1"},
 	} {
 		if got := forVendor(p, []byte(sent), false); string(got) != sent {
 			t.Errorf("%+v: %s", p, got)

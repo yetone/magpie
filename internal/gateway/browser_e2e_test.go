@@ -342,7 +342,7 @@ func realBrowser(t *testing.T) (srv, site *httptest.Server) {
 	t.Helper()
 	srv, site, _ = realBrowserFrom(t, func(srv *httptest.Server) string {
 		ext := t.TempDir()
-		if err := browserext.Write(ext, srv.URL); err != nil {
+		if err := browserext.Write(ext, srv.URL, ""); err != nil {
 			t.Fatal(err)
 		}
 		return ext
@@ -752,7 +752,7 @@ func TestBrowserOlderExtensionsFolderWritten(t *testing.T) {
 	realBrowserFrom(t, func(srv *httptest.Server) string {
 		t.Setenv("MAGPIE_ADDR", srv.Listener.Addr().String())
 		dir := browserext.Dir()
-		if err := browserext.Write(dir, srv.URL); err != nil {
+		if err := browserext.Write(dir, srv.URL, ""); err != nil {
 			t.Fatal(err)
 		}
 		man = filepath.Join(dir, "manifest.json")

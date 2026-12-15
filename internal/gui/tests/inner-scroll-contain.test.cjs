@@ -142,7 +142,6 @@ for (const engine of engines) {
       "rt-reqs": `<div class="rt-reqs" data-box>${rows(40)}</div>`,
       "call-pre": `<div class="call-body"><pre data-box>${lines(60)}</pre></div>`,
       "sess-talk": `<div class="sess-talk" data-box>${rows(60)}</div>`,
-      "add-models-list": `<div class="add-models-list" data-box>${rows(30)}</div>`,
       "mnames": `<div class="mnames" data-box>${rows(30)}</div>`,
       "mchips": `<div class="mchips" data-box>${rows(40, "span")}</div>`,
       "lib-picks": `<div class="lib-picks" data-box>${rows(30)}</div>`,

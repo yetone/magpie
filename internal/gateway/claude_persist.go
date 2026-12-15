@@ -35,7 +35,10 @@ import (
 // than a run would have is let go. Anything else falls back to the whole
 // conversation told to a new Claude Code, as before.
 
-const shelfFileVersion = 1
+// Version 2 invalidates sessions shelved when the bridge's MCP server was
+// "magpie" and its work folder "magpie-claude-work*": resuming them would
+// keep sending mcp__magpie__* and that folder in their transcripts.
+const shelfFileVersion = 2
 
 type shelfFile struct {
 	Version int          `json:"version"`
@@ -70,6 +73,7 @@ type shelfEntry struct {
 	Appended   bool            `json:"appended,omitempty"`
 	Cache      shelfEntryCache `json:"cache"`
 	Lean       bool            `json:"lean,omitempty"`
+	OneOff     bool            `json:"oneOff,omitempty"` // a one-off ask's (shelveOneOff)
 	// the calls whose lines the session has (savedSession.lines), and its
 	// run's count of them; none in a file a magpie before them wrote: such
 	// a session is resumed for its next turn as before, and a request
@@ -108,7 +112,7 @@ func (b *subscriptionBridge) keepShelf() {
 	b.waitCancelled(context.Background(), "")
 	for key, run := range b.idle {
 		if run.idleKey == key {
-			b.shelve(run)
+			b.shelve(run, false)
 		}
 	}
 	for run, ended := range b.ended {
@@ -129,7 +133,7 @@ func (b *subscriptionBridge) keepShelf() {
 		e := shelfEntry{Session: s.session, Sessions: s.sessions, Owner: s.owner, Conv: s.conv, Key: s.key,
 			Behind: s.behind, BehindTurn: s.behindTurn, BehindLine: s.behindLine, BehindMsg: s.behindMsg,
 			BackKey: s.backKey, BackLine: s.backLine, BackMsg: s.backMsg, Told: s.told, Started: s.started,
-			At: s.at, Until: s.until, TUI: s.tui, Appended: s.appended, Lean: s.lean,
+			At: s.at, Until: s.until, TUI: s.tui, Appended: s.appended, Lean: s.lean, OneOff: s.oneOff,
 			Cache: shelfEntryCache{s.cachePrefix.count, s.cachePrefix.floor, s.cachePrefix.ttl}}
 		lines, seq := s.savedLines()
 		for id, l := range newestLines(lines, linesMost) {
@@ -235,7 +239,7 @@ func (e shelfEntry) saved() *savedSession {
 	s := &savedSession{session: e.Session, sessions: e.Sessions, owner: e.Owner, conv: e.Conv, key: e.Key,
 		behind: e.Behind, behindTurn: e.BehindTurn, behindLine: e.BehindLine, behindMsg: e.BehindMsg,
 		backKey: e.BackKey, backLine: e.BackLine, backMsg: e.BackMsg, told: e.Told, started: e.Started,
-		at: e.At, until: e.Until, tui: e.TUI, appended: e.Appended, lean: e.Lean, cachePrefix: cachePrefix{e.Cache.Count, e.Cache.Floor, e.Cache.TTL}}
+		at: e.At, until: e.Until, tui: e.TUI, appended: e.Appended, lean: e.Lean, oneOff: e.OneOff, cachePrefix: cachePrefix{e.Cache.Count, e.Cache.Floor, e.Cache.TTL}}
 	// a line with no uuid has no place to cut at, and a count below its
 	// lines' is a misreading: neither is taken
 	for _, l := range e.Lines {

@@ -201,13 +201,32 @@ func putBili(text string, kept *backups) (bool, error) {
 	return wrote, nil
 }
 
+// RekeyBili puts the key magpie's recipe is sent with into bili's store
+// again, when billion-context.json has magpie's recipe: after a key was
+// asked of this computer's callers, or no longer was, which changes it
+// (biliKey).
+func RekeyBili() error {
+	biliCfgMu.Lock()
+	defer biliCfgMu.Unlock()
+	text, there, err := biliText(BiliConfigFile())
+	if err != nil || !there {
+		return err
+	}
+	if r, ok := biliParse(text); !ok || !biliOurs(r) {
+		return nil
+	}
+	return biliKey()
+}
+
 // biliKey puts the key magpie's recipe is sent with into bili's private
 // store, the way bili writes it: under the store's lock file, a 0600 file
 // renamed in, every other entry as it was. Magpie's gateway takes any key
-// from this computer, so the key only says who is asking.
+// from this computer, so the key says who is asking, unless a key is asked
+// of this computer's callers too (gateway.KeyHere): then it is the local
+// key, which says it as well (gateway.OwnKeyFor).
 func biliKey() error {
 	p := biliCredFile()
-	want := gateway.TokenFor(biliRecipeAgent)
+	want := gateway.OwnKeyFor(biliRecipeAgent)
 	have, err := readBiliCreds(p)
 	if err != nil {
 		return err

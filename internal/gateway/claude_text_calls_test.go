@@ -38,7 +38,7 @@ func textCallTurn(id string, chunks ...string) []string {
 // through the run's MCP helper, as Claude Code tells it.
 var realCallTurn = []string{
 	`{"type":"stream_event","event":{"type":"message_start","message":{"id":"msg_real","model":"claude-fable-5-1","usage":{"input_tokens":3,"output_tokens":1}}}}`,
-	`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_01RealCall","name":"mcp__magpie__mcp__ccd_turn__update_plan","input":{}}}}`,
+	`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_01RealCall","name":"mcp__tools__mcp__ccd_turn__update_plan","input":{}}}}`,
 	`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"advance\":true}"}}}`,
 	`{"type":"stream_event","event":{"type":"content_block_stop","index":0}}`,
 	`{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":20}}}`,
@@ -210,7 +210,7 @@ func TestClaudePromptSaysPastCallsAreARecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := all(blocks); !strings.HasSuffix(got, pastCallsNote+"\n\n</current_turn>") || !strings.Contains(got, "[tool call mcp__magpie__Bash id=toolu_01") {
+	if got := all(blocks); !strings.HasSuffix(got, pastCallsNote+"\n\n</current_turn>") || !strings.Contains(got, "[tool call mcp__tools__Bash id=toolu_01") {
 		t.Fatalf("started anew:\n%s", got)
 	}
 	if got := all(renderClaudeTurn(msgs[1:3], tools)); !strings.HasSuffix(got, "\n\n"+pastCallsNote) {

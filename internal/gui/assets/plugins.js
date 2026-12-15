@@ -27,6 +27,7 @@
   const busy = new Map(); // package → "add" | "remove" | "upgrade" | "off"
   let editing = null;    // { pkg, text, error }: a middleware's options being edited in its row
   let asking = null;     // { pkg, op }: a remove or switch-off waiting on the user's yes
+  let idleAsk = null;    // { op, pick }: batch disable/remove of 30d-idle plugins waiting on yes
   let checking = false;  // Check for updates: npm being asked now (a spec: that plugin's own Check)
   let checked = null;    // ...and what it said: { at, by: spec → check }
   let upProg = 0;        // Update all: the share of its plugins done (watchUpdate)
@@ -76,8 +77,8 @@
   // package's name, which another repository can give too (#3685)
   const ghRepo = (spec) => { const m = /^(?:github:|(?:git\+)?(?:https?|ssh|git):\/\/(?:[^@/\s]+@)?(?:www\.|ssh\.)?github\.com(?::\d+(?=\/))?[/:])([^/#\s]+\/[^/#\s]+?)(?:\.git)?(?:[/#].*)?$/i.exec(spec) || (isGit(spec) && /^([^:/#]+\/[^:/#]+)(?:#.*)?$/.exec(spec)); return m ? m[1].toLowerCase() : ""; };
   const entryOf = (pkg) => {
-    const g = (tagged || []).find((x) => x.package === pkg)?.github;
-    return mine?.plugins?.find((e) => name(e.spec) === pkg || (g && ghRepo(e.spec) === g.repo.toLowerCase()));
+    const gr = (tagged || []).find((x) => x.package === pkg)?.github?.repo.toLowerCase() || ghRepo(pkg);
+    return mine?.plugins?.find((e) => name(e.spec) === pkg || (gr && ghRepo(e.spec) === gr));
   };
   // npm has the versions of a package: not a folder's, nor a git one's
   const onNPM = (spec) => !isPath(spec) && !isGit(spec);
@@ -121,12 +122,13 @@
   const KINDS = {
     pv: [PLUG, "Provider", "Signs in to a subscription and serves its models"],
     mw: [PIPE, "Middleware", "Runs in magpie's gateway on the requests your agents send and on the replies"],
+    pm: [SHIELD, "Privacy", "Runs in magpie's privacy filter on the prompts and replies it masks"],
     ag: [TERM, "Agent", "Adds an agent magpie has no setup of its own for: pick its model on the Agents page and it goes through magpie"],
     tl: [TOOL, "Tools", "Gives every agent tools of its own, through magpie's MCP server"],
     pg: [PAGE, "Page", "Adds a page of its own to the sidebar. It runs shut off from the rest of magpie and can read only what its row lists"],
     pn: [PAGE, "Panels", "Adds panels to magpie's own pages. They run shut off from the rest of magpie and can read only what its row lists"],
   };
-  const kindOf = (l) => ({ middleware: "mw", hooks: "mw", agent: "ag", tools: "tl", page: "pg" })[l.kind] || "pv";
+  const kindOf = (l) => ({ middleware: "mw", hooks: "mw", agent: "ag", tools: "tl", page: "pg", privacy: "pm" })[l.kind] || "pv";
   function kindChip(kind, name) {
     const [d, word, tip] = KINDS[kind];
     const c = el("span", "pm-chip kind " + kind);
@@ -137,7 +139,7 @@
   function logo(ic, big, kind) {
     const box = el("span", "pm-logo" + (big ? " big" : ""));
     if (ic) box.append(icon(ic, !big));
-    else box.append(glyph({ mw: PIPE, ag: TERM, tl: TOOL, pg: PAGE }[kind] || PUZZLE, big ? 22 : 17, 1.4));
+    else box.append(glyph({ mw: PIPE, pm: SHIELD, ag: TERM, tl: TOOL, pg: PAGE }[kind] || PUZZLE, big ? 22 : 17, 1.4));
     return box;
   }
 
@@ -249,20 +251,24 @@
     window.renderPluginDot?.();
   }
 
+  let loadCore = null, loadTaggedP = null;
   async function load() {
     backAt = performance.now();
     window.pmPartners?.again();
     if (!mine && !listings) draw();
     const mineIn = loadMine().then(() => { draw(); window.renderPluginDot?.(); });
     const listed = loadListings().then(draw);
+    const taggedIn = loadTagged().then(drawBody);
+    loadCore = Promise.all([mineIn, listed]);
+    loadTaggedP = Promise.all([mineIn, listed, taggedIn]);
     // npm is asked of the listings and what is installed, never of
     // GitHub's list: it doesn't wait for it (the week did, ~20s on a
     // first look: the owner, 11-27)
-    Promise.all([mineIn, listed]).then(() => askNPM());
+    loadCore.then(() => askNPM());
     const parts = [
       mineIn,
       listed,
-      loadTagged().then(drawBody),
+      taggedIn,
       loadBuiltins(),
       providers ? null : loadProviders().then(drawBody, () => {}),
     ];
@@ -291,7 +297,7 @@
   // an action or a check running, an editor or a question open, a menu or
   // a dialog up, a field of the page being typed in.
   let backAt = 0;
-  const midway = (f = document.activeElement) => busy.size || checking || editing || asking || !$("#modal").hidden ||
+  const midway = (f = document.activeElement) => busy.size || checking || editing || asking || idleAsk || !$("#modal").hidden ||
     $(".pop:not([hidden])") || page.contains(f) && f.matches("input,textarea,[contenteditable]");
   window.pluginsBack = async () => {
     if (!mine || performance.now() - backAt < 15e3 || midway()) return;
@@ -432,6 +438,7 @@
       if (done) done();
     } catch (e) {
       busy.delete(pkg);
+      if (op === "batch-off" || op === "batch-remove") await refresh().catch(() => {});
       draw();
       statusErr(e);
     }
@@ -625,7 +632,7 @@
       return b;
     }
     if (!e) {
-      if (listed && !listed.github && !listed.npm?.version && !listed.npm.u) {
+      if (listed && !listed.github && !isGit(pkg) && !listed.npm?.version && !listed.npm.u) {
         b.textContent = t("Coming soon");
         b.disabled = true;
         b.title = t("Not on npm yet");
@@ -725,7 +732,7 @@
     }
     c.append(top, sum, meta);
     c.onclick = () => detail(l);
-    c.onkeydown = (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); detail(l); } };
+    c.onkeydown = (ev) => { if (ev.target === c && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); detail(l); } };
     return c;
   }
 
@@ -788,9 +795,9 @@
   // week's picks: one a day, the most used and the most liked. Both are
   // counted in magpie, not npm's downloads (any npm user's) or GitHub's
   // stars (a repository's, which a plugin in a starred one inherits).
-  const ORDER = ["pv", "mw", "ag", "tl", "pg"];
-  const SHELVES = { pv: "Subscriptions", mw: "Gateway middleware", ag: "Agents", tl: "Tools for agents", pg: "Pages" };
-  const SHORT = { pv: "Subscriptions", mw: "Middleware", ag: "Agents", tl: "Tools", pg: "Pages" };
+  const ORDER = ["pv", "mw", "pm", "ag", "tl", "pg"];
+  const SHELVES = { pv: "Subscriptions", mw: "Gateway middleware", pm: "Privacy", ag: "Agents", tl: "Tools for agents", pg: "Pages" };
+  const SHORT = { pv: "Subscriptions", mw: "Middleware", pm: "Privacy", ag: "Agents", tl: "Tools", pg: "Pages" };
   const SHELF_N = { pv: 6 };
   const SOURCES = [["", "All sources"], ["ours", "magpie community"], ["third", "Other authors"], ["gh", "Unofficial, on GitHub"]];
   const SORTS = [["hot", "Most popular"], ["liked", "Most liked"], ["name", "Name"]];
@@ -1144,7 +1151,9 @@
     const scroll = page.scrollTop;
     // the body is made once, so the GitHub section's field stays in the page
     body = body || el("div", "lib-body pm-body");
-    replaceKeeping(page, [head(), body]);
+    // the listings' translation asked for first, over them (abouts.js)
+    const ask = window.translateAskLine?.("plugins");
+    replaceKeeping(page, ask ? [head(), ask, body] : [head(), body]);
     shelfKept = false;
     drawBody();
     if (!shelfKept) page.scrollTop = scroll;
@@ -1368,27 +1377,9 @@
     // what the sidebar's dot is about, said where it's acted on: which
     // plugins have a newer version, and one press to update them all
     const outdated = es.filter((e) => (e.latest && e.version && newer(e.latest, e.version)) || (gitBehind(e) && !e.off));
-    if (outdated.length) {
-      const bar = el("div", "pm-updates");
-      const names = outdated.map(shownName).join(t(", "));
-      bar.append(el("span", "pm-dot"), el("span", "grow", outdated.length === 1
-        ? t("A newer version of {name} is out", { name: names })
-        : t("Newer versions of {n} plugins are out: {names}", { n: outdated.length, names })));
-      const up = el("button", "pm-act pm-up", busy.has("*") ? t("Updating…") : t("Update all ({n})", { n: outdated.length }));
-      up.type = "button";
-      up.disabled = busy.size > 0 || checking;
-      up.onclick = () => act("*", "update", {}, () => status(t("Plugins updated"), "ok"));
-      bar.append(up);
-      if (busy.get("*") === "update") {
-        const prog = el("span", "pm-prog"), f = el("i");
-        f.style.transform = `scaleX(${upProg})`;
-        prog.append(f);
-        bar.append(prog);
-      }
-      body.append(bar);
-      const ns = outdated.filter((e) => onNPM(e.spec)).map((e) => name(e.spec));
-      if (ns.length) cload().then(() => window.pmChanges?.ask(ns)).then((f) => f && drawBody());
-    }
+    if (window.pmUpdates) pmUpdates(body, { outdated, shownName, busy, checking, act, upProg, onNPM, name, cload, drawBody });
+    // provider plugins idle for 30+ days: batch disable or remove (plugininstalled.js)
+    if (window.pmIdle) pmIdle(body, { es, shownName, busy, checking, idleAsk, setIdleAsk: (v) => { idleAsk = v; drawBody(); }, act, SUBS });
     // narrowed by Discover's kinds and origins (plugininstalled.js), the
     // list drawn whole until that has come
     const f = window.pmInstalled ? pmInstalled({ es, st: inst, everything, entryOf, kindOf, srcOf, name, isGit, ORDER, SOURCES, kindStrip, originButton, drawBody }) : (iload(), { shown: es });
@@ -1482,6 +1473,7 @@
       if (names) c.title = t("{names} runs on this plugin in place of the built-in", { names });
       nm.append(c);
     }
+    if (e.idle && window.pmIdleChip) nm.append(pmIdleChip(e.idle));
     // gateway middleware runs in magpie's gateway, not as a subscription:
     // the row says so, and how it is doing, on a line of its own
     const mw = e.middleware;
@@ -1491,6 +1483,7 @@
     const ownOpts = !e.isMiddleware && !e.isGateway && !!(e.options || e.optionsExample);
     if (mw || e.isMiddleware) nm.append(kindChip("mw"));
     if (gw || e.isGateway) nm.append(kindChip("mw", "Request hook"));
+    if (e.isPrivacy) nm.append(kindChip("pm"));
     if (ag || e.isAgent) nm.append(kindChip("ag"));
     // a plugin of tools alone signs in to nothing: no Provider chip
     const toolsOnly = !!e.tools?.length && !e.providers?.length;
@@ -1533,7 +1526,7 @@
         else if (!x.signedIn && subs.some((y) => y.signedIn)) s.title = t("{name} is a subscription of its own; {other} works without it", { name: nx, other: subName(subs.find((y) => y.signedIn)) });
         sub.append(s);
       }
-    } else if ((mw || ag || gw || e.isGateway || toolsOnly || pg) && !e.providers.length) {
+    } else if ((mw || ag || gw || e.isGateway || e.isPrivacy || toolsOnly || pg) && !e.providers.length) {
       // only middleware, a request hook, an agent, tools, a page or panels: its own line says what it does
     } else if (clashes.length && !e.providers.length) {
       // its own line below says whose it is
@@ -1557,7 +1550,7 @@
     if (!ask && onNPM(e.spec) && e.latest && newer(e.latest, e.version)) who.append(window.pmChanges?.fold(pkg, e.version, e.latest, newer) || "");
     // the plugin's own picture (package.json's magpie.icon) before its
     // first provider's, which a plugin of several gives each its own (#1775)
-    r.append(logo(l?.icon || l?.npm?.icon || e.icon || subs[0]?.icon || ag?.icon, false, e.middlewareOnly ? "mw" : e.isAgent && !e.isMiddleware && !e.providers.length ? "ag" : pg && !e.isAgent && !e.isMiddleware ? "pg" : toolsOnly && !e.page && !mw && !ag ? "tl" : ""), who);
+    r.append(logo(l?.icon || l?.npm?.icon || e.icon || subs[0]?.icon || ag?.icon, false, e.middlewareOnly ? "mw" : e.isPrivacy && !e.isAgent && !e.isMiddleware && !e.providers.length && !pg && !toolsOnly ? "pm" : e.isAgent && !e.isMiddleware && !e.providers.length ? "ag" : pg && !e.isAgent && !e.isMiddleware ? "pg" : toolsOnly && !e.page && !mw && !ag ? "tl" : ""), who);
     const val = el("div", "val");
     const b = busy.get(pkg) || busy.get(e.spec);
     // npm's newer version, or a git one's repository at a newer commit
@@ -1995,7 +1988,7 @@
   function mdLoad() { return import("./pluginmd.js").catch(() => {}); }
   function markdown(src, o) { return window.pluginMarkdown ? window.pluginMarkdown(src, o) : el("div", "pm-md", src); }
   async function detail(l) {
-    await mdLoad();
+    const [pl] = await Promise.all([import("./pluginlink.js").catch(() => null), mdLoad()]);
     // a folder plugin: what it is comes from the folder, not from npm; a
     // git one's from the folder it was installed to
     const local = isPath(l.package) || isGit(l.package);
@@ -2050,10 +2043,12 @@
     };
     // npm is where a package's page is; a folder on this computer has none
     if (!local) link("npm", "https://www.npmjs.com/package/" + l.package);
-    link(l.github ? "GitHub" : t("Source"), l.npm?.repository);
+    link(l.github || l.package.startsWith("github:") ? "GitHub" : t("Source"), l.npm?.repository);
     if (l.npm?.homepage && l.npm.homepage !== l.npm.repository && !l.npm.homepage.startsWith(l.npm.repository + "#")) link(t("Homepage"), l.npm.homepage);
     const like = local ? null : window.pmCounts?.like(l.package, () => { const e = entryOf(l.package); return !!e && !e.off; });
     if (like) links.append(like);
+    const share = pl?.shareButton(l.package);
+    if (share) links.append(share);
     main.append(links);
     if (l.github) {
       const w = el("p", "pm-note warn");
@@ -2124,16 +2119,19 @@
     } catch (e) {
       if (had) return;
       upd.textContent = "—";
-      fill(el("p", "pm-note", t(l.github && isGit(l.package) && !entryOf(l.package) ? "GitHub didn't answer: {error}" : local ? "Couldn't read the folder's README: {error}" : "npm didn't answer: {error}", { error: e.message })));
+      fill(el("p", "pm-note", t(isGit(l.package) && !entryOf(l.package) ? "GitHub didn't answer: {error}" : local ? "Couldn't read the folder's README: {error}" : "npm didn't answer: {error}", { error: e.message })));
     }
   }
 
   // opened on the Plugins tab (?view=plugins): app.js showed it before
   // this file was here to load it
   if (view === "plugins") load();
-  // a package's sheet over the page the reader is on, for a plugin page's
+  // a plugin's sheet over the page the reader is on, for a plugin page's
   // magpie.openPlugin, or the window opened by a magpie://plugin link
   // (?plugin=): pluginlink.js
-  window.pluginOpen = (n) => import("./pluginlink.js").then((m) => m.open(n, async () => (mine && listings || await load(), [[listings, tagged], npm, detail])));
+  window.pluginOpen = (n) => import("./pluginlink.js").then((m) => m.open(n, async () => {
+    if (!mine || !listings) await (loadCore || load());
+    return [listings, async () => (tagged || await (loadTaggedP || load()), tagged), npm, detail];
+  }));
   if (params.has("plugin")) pluginOpen(params);
 })();

@@ -500,6 +500,10 @@ const T = {
   en: {
     open: "Open in magpie", download: "Don’t have magpie? Download it", by: "by {}", models: "Models", matches: "Matches", routing: "Routing", rules: "Rules",
     when: "When", otherwise: "Always", tokens: "≥ {} tokens", images: "with images", effort: "reasoning ≥ {}", anyEffort: "any reasoning", compact: "compacting",
+    tokensOp: "{op} {n} tokens", effortLte: "reasoning ≤ {}", effortOn: "reasoning on", effortOff: "reasoning is off", effortIs: "reasoning is {}", effortNot: "reasoning is not {}",
+    notAgent: "not {}", subagent: "sent by a subagent", notSubagent: "not sent by a subagent", inFolders: "in {}", notInFolders: "not in {}",
+    textCond: { message: "message {op} “{text}”", system: "system prompt {op} “{text}”", last: "last user message {op} “{text}”" },
+    textOps: { contains: "contains", excludes: "doesn’t have", starts: "starts with", matches: "matches" },
     uses: "{} using it", likes: "{} likes", text: "Copy as text", copy: "Copy", copied: "Copied", report: "Report", like: "Like",
     fine: "magpie shows what it adds, and which of these models you have, before it adds anything.",
     more: "More routing groups", gone: "This routing group isn’t shared any more.",
@@ -510,6 +514,10 @@ const T = {
   zh: {
     open: "在 magpie 中打开", download: "还没有 magpie？下载", by: "作者 {}", models: "模型", matches: "匹配", routing: "路由", rules: "规则",
     when: "当", otherwise: "总是", tokens: "≥ {} tokens", images: "带图片", effort: "推理 ≥ {}", anyEffort: "任意推理", compact: "压缩对话时",
+    tokensOp: "{op} {n} tokens", effortLte: "推理 ≤ {}", effortOn: "推理开启", effortOff: "推理关闭", effortIs: "推理是 {}", effortNot: "推理不是 {}",
+    notAgent: "不是 {}", subagent: "子代理发出", notSubagent: "不是子代理发出", inFolders: "在 {} 中", notInFolders: "不在 {} 中",
+    textCond: { message: "消息{op}“{text}”", system: "系统提示词{op}“{text}”", last: "最后一条用户消息{op}“{text}”" },
+    textOps: { contains: "包含", excludes: "不包含", starts: "开头是", matches: "匹配" },
     uses: "{} 人在用", likes: "{} 赞", text: "复制为文字", copy: "复制", copied: "已复制", report: "举报", like: "赞",
     fine: "magpie 会先列出要添加的内容，以及其中哪些模型你已经有了，再添加。",
     more: "更多路由组", gone: "这个路由组已不再分享。",
@@ -520,6 +528,10 @@ const T = {
   ja: {
     open: "magpie で開く", download: "magpie をお持ちでない方はダウンロード", by: "作成者 {}", models: "モデル", matches: "マッチ", routing: "ルーティング", rules: "ルール",
     when: "条件", otherwise: "常に", tokens: "≥ {} トークン", images: "画像あり", effort: "推論 ≥ {}", anyEffort: "推論あり", compact: "会話の圧縮時",
+    tokensOp: "{op} {n} トークン", effortLte: "推論 ≤ {}", effortOn: "推論オン", effortOff: "推論オフ", effortIs: "推論が {}", effortNot: "推論が {} 以外",
+    notAgent: "{} 以外", subagent: "サブエージェントから", notSubagent: "サブエージェント以外から", inFolders: "{} 内", notInFolders: "{} 以外",
+    textCond: { message: "メッセージが「{text}」{op}", system: "システムプロンプトが「{text}」{op}", last: "最後のユーザーメッセージが「{text}」{op}" },
+    textOps: { contains: "を含む", excludes: "を含まない", starts: "で始まる", matches: "にマッチ" },
     uses: "{} 人が使用中", likes: "{} いいね", text: "テキストとしてコピー", copy: "コピー", copied: "コピーしました", report: "報告", like: "いいね",
     fine: "magpie は追加する前に、内容とお持ちのモデルを表示します。",
     more: "他のルーティンググループ", gone: "このルーティンググループは共有されていません。",
@@ -576,7 +588,7 @@ export function langOf(req) {
 }
 
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const fill = (s, v) => s.replace("{}", v);
+const fill = (s, v) => s.replace("{}", () => String(v));
 
 // chain is the members in order, with arrows when the group goes down them
 // in order, or dots when it spreads over them
@@ -635,25 +647,96 @@ function gist(s) {
   return m ? [m[1], s.slice(m[0].length)] : [s, ""];
 }
 
+const TOKEN_OPS = { gte: "≥", gt: ">", lt: "<", lte: "≤" };
+const MAX_WHERE_TEXT = 48;
+
+function clipText(s, max) {
+  const chars = [...s];
+  return chars.length > max ? chars.slice(0, max).join("") + "…" : s;
+}
+
+// whereText formats one condition from r.where as [short, full]; full is
+// non-empty only when a long text or regex was folded so opening the row
+// shows it whole (#10283).
+function whereText(c, t) {
+  if (!c || typeof c !== "object") return ["", ""];
+  const field = typeof c.field === "string" ? c.field.trim().toLowerCase() : "";
+  const op = typeof c.op === "string" ? c.op.trim().toLowerCase() : "";
+  const val = c.value == null ? "" : String(c.value).trim();
+  if (!field && !op && !val) return ["", ""];
+  switch (field) {
+    case "tokens": {
+      const num = val !== "" ? Number(val) : NaN;
+      const n = Number.isFinite(num) ? num.toLocaleString("en") : val;
+      if (!n) break;
+      return [t.tokensOp.replace("{op}", () => TOKEN_OPS[op] || op).replace("{n}", () => n), ""];
+    }
+    case "effort": {
+      const v = val.toLowerCase();
+      if (!v) break;
+      if (op === "gte") return [fill(t.effort, v), ""];
+      if (op === "lte") return [fill(t.effortLte, v), ""];
+      if (v === "off" || v === "on") return [(op === "not") === (v === "on") ? t.effortOff : t.effortOn, ""];
+      return [fill(op === "not" ? t.effortNot : t.effortIs, v), ""];
+    }
+    case "agent": {
+      const agents = val.split(/[,|\s]+/).filter(Boolean).join(" / ");
+      if (!agents) break;
+      return [op === "not" ? fill(t.notAgent, agents) : agents, ""];
+    }
+    case "subagent":
+      return [op === "not" ? t.notSubagent : t.subagent, ""];
+    case "message":
+    case "system":
+    case "last": {
+      if (!val) break;
+      const fmt = (text) => t.textCond[field].replace("{op}", () => t.textOps[op] || op).replace("{text}", () => text);
+      const short = clipText(val, MAX_WHERE_TEXT);
+      return short !== val ? [fmt(short), fmt(val)] : [fmt(val), ""];
+    }
+  }
+  const raw = [field, op, val].filter(Boolean).join(" ");
+  const short = clipText(raw, MAX_WHERE_TEXT);
+  return short !== raw ? [short, raw] : [raw, ""];
+}
+
 // row is a rule as a row of the stage: its number, what the turn is, and
 // the model it goes to first; the rest of its intent and the models after
 // it show when the row is opened. data-turn is what the demo says of a
 // turn it takes, data-m the model it names.
 function row(r, n, t) {
   const when = [];
+  const fullWhere = [];
   if (Number.isFinite(r.tokens) && r.tokens > 0) when.push(fill(t.tokens, r.tokens.toLocaleString("en")));
   if (r.images === true) when.push(t.images);
   if (typeof r.effort === "string" && r.effort) when.push(r.effort === "on" ? t.anyEffort : fill(t.effort, r.effort));
-  if (Array.isArray(r.agents) && r.agents.length) when.push(r.agents.filter((a) => typeof a === "string").join(", "));
+  if (Array.isArray(r.agents)) {
+    const agents = r.agents.filter((a) => typeof a === "string" && a);
+    if (agents.length) when.push(agents.join(", "));
+  }
   if (r.compact === true) when.push(t.compactTurn);
   if (r.time && typeof r.time === "object" && typeof r.time.from === "string" && typeof r.time.to === "string")
     when.push(`${r.time.from}–${r.time.to}` + (Array.isArray(r.time.days) && r.time.days.length ? ` ${r.time.days.join(" ")}` : ""));
+  if (Array.isArray(r.folders)) {
+    const folders = r.folders.filter((p) => typeof p === "string" && p);
+    if (folders.length) when.push(fill(t.inFolders, folders.join(" / ")));
+  }
+  if (Array.isArray(r.exceptFolders)) {
+    const folders = r.exceptFolders.filter((p) => typeof p === "string" && p);
+    if (folders.length) when.push(fill(t.notInFolders, folders.join(" / ")));
+  }
+  const where = Array.isArray(r.where) ? r.where : r.where && typeof r.where === "object" ? [r.where] : [];
+  for (const c of where) {
+    const [short, full] = whereText(c, t);
+    if (short) when.push(short);
+    if (full) fullWhere.push(full);
+  }
   const intent = typeof r.intent === "string" ? r.intent.trim() : "";
   const [lead, rest] = intent ? gist(intent) : ["", ""];
   const said = [lead.replace(/[.。]$/, ""), ...when].filter(Boolean).join(" · ");
   const to = [r.use, ...(Array.isArray(r.more) ? r.more : [])].filter((m) => typeof m === "string" && m);
   const then = to.slice(1).map((m) => split(m).name);
-  const more = [rest, then.length ? fill(t.then, then.join(", ")) : ""].filter(Boolean).join(" ");
+  const more = [rest, ...fullWhere, then.length ? fill(t.then, then.join(", ")) : ""].filter(Boolean).join(" ");
   const kind = !said ? "always" : intent ? "intent" : "when";
   return {
     always: !said,

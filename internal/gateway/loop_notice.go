@@ -3,6 +3,7 @@ package gateway
 import (
 	"fmt"
 	"strings"
+	"sync"
 )
 
 // loopGuardSaid begins the English notice, recognized as a local error
@@ -111,24 +112,31 @@ func (t loopTrip) message(lang string) string {
 // peer's English one, or a newer one in any language. Neither is an
 // upstream failure.
 func loopGuardMessage(msg string) bool {
-	if strings.Contains(msg, "magpie ended this reply") {
-		return true
-	}
-	for _, n := range loopNotices {
-		// the blank form names no channel, only its count
-		if before, _, _ := strings.Cut(n.blank, "%d"); strings.Contains(msg, n.prefix+n.colon+before) {
+	for _, needle := range loopNeedles() {
+		if strings.Contains(msg, needle) {
 			return true
 		}
+	}
+	return false
+}
+
+// loopNeedles are what loopGuardMessage finds a notice by, made once: every
+// failed reply, and every error event of a stream, is asked whether it is
+// one, and making them on each ask was about 120 allocations a request.
+var loopNeedles = sync.OnceValue(func() []string {
+	needles := []string{"magpie ended this reply"}
+	for _, n := range loopNotices {
+		// the blank form names no channel, only its count
+		before, _, _ := strings.Cut(n.blank, "%d")
+		needles = append(needles, n.prefix+n.colon+before)
 		for _, form := range []string{n.lines, n.runOn, n.cycle} {
 			// the prefix alone can open a vendor's quota error too, so
 			// the whole loop sentence up to its count is needed
 			before, _, _ := strings.Cut(form, "%d")
 			for _, channel := range []string{n.reasoning, n.text} {
-				if strings.Contains(msg, n.prefix+n.colon+fmt.Sprintf(before, channel)) {
-					return true
-				}
+				needles = append(needles, n.prefix+n.colon+fmt.Sprintf(before, channel))
 			}
 		}
 	}
-	return false
-}
+	return needles
+})

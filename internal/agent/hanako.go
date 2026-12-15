@@ -49,6 +49,7 @@ import (
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/filememo"
 )
 
 // hanakoProbe gives up quickly, as OpenHanako's own liveness probe does:
@@ -255,25 +256,36 @@ func hanakoProvider() hanakoProviderEntry {
 
 func hanakoPlugin(dir string) string { return filepath.Join(dir, "provider-plugins", magpieID) }
 
+// hanakoPluginProvider is magpie's provider as OpenHanako's plugin file
+// has it.
+type hanakoPluginProvider struct {
+	DisplayName string `json:"displayName"`
+	BaseURL     string `json:"defaultBaseUrl"`
+	API         string `json:"defaultApi"`
+	Models      []any  `json:"models"`
+}
+
+// hanakoPluginParse is the plugin file parsed, kept by filememo until the
+// file changes: the Agents page asks hanakoCurrent at each poll (Joined,
+// Check), and each read the file, every model of magpie's catalog in it
+// (59 KB, 292 models on a live magpie), and decoded it whole again.
+func hanakoPluginParse(b []byte) (hanakoPluginProvider, error) {
+	var p hanakoPluginProvider
+	err := json.Unmarshal(b, &p)
+	return p, err
+}
+
 // hanakoCurrent is magpie's provider as OpenHanako sees it: the definition
 // in its plugin file, if it has moved there, under what the catalog says.
 func hanakoCurrent(dir string) (map[string]any, bool) {
 	cur := map[string]any{}
 	found := false
-	if b, err := os.ReadFile(filepath.Join(hanakoPlugin(dir), "providers", magpieID+".json")); err == nil {
-		var p struct {
-			DisplayName string `json:"displayName"`
-			BaseURL     string `json:"defaultBaseUrl"`
-			API         string `json:"defaultApi"`
-			Models      []any  `json:"models"`
+	if p, err := filememo.Read("hanako plugin provider", filepath.Join(hanakoPlugin(dir), "providers", magpieID+".json"), hanakoPluginParse); err == nil {
+		cur["display_name"], cur["base_url"], cur["api"] = p.DisplayName, p.BaseURL, p.API
+		if p.Models != nil {
+			cur["models"] = p.Models // shared with every reader, read only
 		}
-		if json.Unmarshal(b, &p) == nil {
-			cur["display_name"], cur["base_url"], cur["api"] = p.DisplayName, p.BaseURL, p.API
-			if p.Models != nil {
-				cur["models"] = p.Models
-			}
-			found = true
-		}
+		found = true
 	}
 	if raw, ok := edit.GetJSON(filepath.Join(dir, "provider-catalog.json"), "providers."+magpieID); ok {
 		var o map[string]any

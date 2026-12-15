@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -204,18 +203,5 @@ func deepseekTokenField(p provider.Provider, to provider.Protocol, body []byte) 
 	if !bodyHas(body, `"max_completion_tokens"`) || topGet(body, "max_tokens").Exists() {
 		return body
 	}
-	v := topGet(body, "max_completion_tokens")
-	if !v.Exists() || v.Index <= 0 {
-		return body
-	}
-	// the key is the last string before its value: only a colon and
-	// spaces lie between them
-	key := bytes.LastIndex(body[:v.Index], []byte(`"max_completion_tokens"`))
-	if key < 0 || strings.Trim(string(body[key+len(`"max_completion_tokens"`):v.Index]), " \t\r\n:") != "" {
-		return body
-	}
-	out := make([]byte, 0, len(body))
-	out = append(out, body[:key]...)
-	out = append(out, `"max_tokens"`...)
-	return append(out, body[key+len(`"max_completion_tokens"`):]...)
+	return withTopKeyRenamed(body, "max_completion_tokens", "max_tokens")
 }

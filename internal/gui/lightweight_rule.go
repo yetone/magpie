@@ -34,10 +34,14 @@ func lightStep(on, shown bool, ticks int) (int, bool) {
 
 // panelOnFirstOpen says whether the tray panel is made the first time it is
 // opened rather than as magpie starts: on the Mac, where a hidden panel's
-// page kept a WebContent process of its own (~67 MB) for nothing.
-func panelOnFirstOpen(goos string) bool { return goos == "darwin" }
+// page kept a WebContent process of its own (~67 MB) for nothing, and on
+// Windows, where it kept a WebView2 renderer of its own (~37 MB private,
+// ~77 MB working set) the same way (Ben_hard on Discord, ~500 MB in all).
+// There the made-again path is lightweight mode's, run on Windows since
+// #7944, shown once its page has come (whenLoaded).
+func panelOnFirstOpen(goos string) bool { return goos == "darwin" || goos == "windows" }
 
-// panelAhead says whether the Mac's panel is made a moment after magpie
+// panelAhead says whether the panel is made a moment after magpie
 // starts all the same, before the click that opens it: once it has been
 // opened on this computer (used), while the icon opens the panel, not the
 // window (tray), and lightweight mode is off (light). Made by the click,

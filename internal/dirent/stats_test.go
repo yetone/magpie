@@ -44,8 +44,8 @@ func TestStatsAsLstat(t *testing.T) {
 	check := func(dir string, want int) {
 		got, ok := Stats(dir)
 		if !ok {
-			if runtime.GOOS == "darwin" {
-				t.Fatalf("%s: Stats read nothing on macOS", dir)
+			if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+				t.Fatalf("%s: Stats read nothing on %s", dir, runtime.GOOS)
 			}
 			return
 		}
@@ -100,8 +100,8 @@ func TestStatsAsLstat(t *testing.T) {
 // A listing given back (Done) is the next one's room, and holds nothing of
 // its folder: a smaller folder read into it has its own entries only.
 func TestStatsAfterDone(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("listed in one call a folder on macOS only")
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+		t.Skip("listed in one call a folder on macOS and Windows only")
 	}
 	big, small := t.TempDir(), t.TempDir()
 	for i := range 40 {
@@ -134,8 +134,8 @@ func TestStatsAfterDone(t *testing.T) {
 // for the next folder (#2278). A folder's next read takes the names it had
 // where they are the same, and the room of the read before.
 func TestListingKeptAcrossCollections(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("listed in one call a folder on macOS only")
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+		t.Skip("listed in one call a folder on macOS and Windows only")
 	}
 	listings.Lock()
 	listings.last, listings.spare, listings.room, listings.entries = nil, nil, nil, 0 // what tests before kept
@@ -188,8 +188,8 @@ func TestListingKeptAcrossCollections(t *testing.T) {
 // room: a room shared between them went from a small folder to a large
 // one and was grown again on every poll (#2278).
 func TestListingsOfDifferentSizesMadeOnce(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("listed in one call a folder on macOS only")
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+		t.Skip("listed in one call a folder on macOS and Windows only")
 	}
 	listings.Lock()
 	listings.last, listings.spare, listings.room, listings.entries = nil, nil, nil, 0

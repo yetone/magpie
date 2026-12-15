@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,7 +13,9 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/agentenv"
+	"github.com/yetone/magpie/internal/backup"
 	"github.com/yetone/magpie/internal/davsync"
+	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -236,5 +239,67 @@ func TestWebdavCmd(t *testing.T) {
 	}
 	if len(second.file()) == 0 {
 		t.Fatal("off took the file off the server")
+	}
+}
+
+// The CLI's preview and sync result name a rotating sign-in that stays on
+// the computer it came from (#9861), without copying its token.
+func TestWebdavCmdReportsRotatingSignInStay(t *testing.T) {
+	webdavHome(t)
+	server := newDAVServer(t, "pw")
+	if err := plugin.EditAuth(func(m map[string]json.RawMessage) (bool, error) {
+		m["minimax-code"] = json.RawMessage(`{"type":"oauth","access":"mini-a","refresh":"mini-r","expires":5000,"accountId":"a@x.com"}`)
+		return true, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	piped(t, "pw", "correct horse")
+	if _, err := stdoutOf(t, func() error {
+		return webdavCmd([]string{"on", server.url, "user=me", "sign-ins=yes"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	webdavHome(t)
+	cfg := davsync.Config{URL: server.url, User: "me", Password: "pw", Passphrase: "correct horse", SignIns: true}
+	if err := davsync.Configure(cfg); err != nil {
+		t.Fatal(err)
+	}
+	preview, err := stdoutOf(t, func() error { return webdavCmd([]string{"preview"}) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(preview, "minimax-code") || !strings.Contains(preview, "stay") {
+		t.Fatalf("the preview doesn't report the sign-in that stays on the other computer:\n%s", preview)
+	}
+	t.Logf("preview output:\n%s", preview)
+	result, err := stdoutOf(t, func() error { return webdavCmd([]string{"now"}) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(result, "minimax-code") || !strings.Contains(result, "stay") {
+		t.Fatalf("the sync result doesn't report the sign-in that stays on the other computer:\n%s", result)
+	}
+	t.Logf("sync result output:\n%s", result)
+	again, err := stdoutOf(t, func() error { return webdavCmd([]string{"preview"}) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(again, "minimax-code") || !strings.Contains(again, "stay") {
+		t.Fatalf("an unchanged preview stopped reporting the sign-in that stays elsewhere:\n%s", again)
+	}
+	b, err := backup.Open(server.file(), cfg.Passphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.SignIns == nil || b.SignIns.Stay["minimax-code"] == "" {
+		t.Fatalf("the synced bundle lost the Stay information: %+v", b.SignIns)
+	}
+	auth, err := plugin.AuthEntries()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := auth["minimax-code"]; ok {
+		t.Fatal("the rotating sign-in was copied to the second computer")
 	}
 }

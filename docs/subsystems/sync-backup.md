@@ -119,6 +119,16 @@ clone a working tree or synchronize arbitrary files.
 - [`backup.go`](../../internal/gui/backup.go), the Settings form in
   [`app.js`](../../internal/gui/assets/app.js) and
   [`webdav_cli.go`](../../webdav_cli.go) reach the same sync operations.
+- Every server (WebDAV, S3, Azure, Google Drive and its sign-in's token
+  exchange, GitHub) is reached through `syncClient`, whose
+  [`stallTransport`](../../internal/davsync/stall.go) applies Sync and
+  backup's own proxy, Settings › Network and sharing › Sync and backup
+  (`settings.SyncProxy`, `magpie settings set syncProxy <url|direct|@id>`;
+  yue_chen_0218 on X): "" follows the global proxy as sync always did,
+  `direct` uses none, an address or a saved proxy's `@id` is used over the
+  global one. A request whose context already names a proxy keeps it.
+  `TestSyncTakesItsOwnProxy`, `TestSyncProxySaved`,
+  `settings-sync-proxy.test.cjs`.
 
 ## What stays on each computer
 
@@ -127,7 +137,7 @@ one computer. [`Settings.KeepOwn`](../../internal/settings/settings.go) puts
 those back from this computer's settings whenever a sync, a join, a Restore,
 an Undo or a backup file brings settings in, and `hashes` blanks them, so
 changing one is no change to push. They are: the window's size, whether it
-was maximised and whether it is kept on top (`OnTop`), the fonts, the proxy, the gateway's port, sharing on the local
+was maximised and whether it is kept on top (`OnTop`), the fonts, the proxy (and Sync and backup's own, `SyncProxy`), the gateway's port, sharing on the local
 network (`LAN`) and the addresses let in to it (`AllowIPs`), the private
 hosts magpie may download from (`FetchPrivate`), the Dock, gateway
 mode, keeping awake, lightweight windows, WSL lookups, account discovery, when
@@ -320,6 +330,29 @@ neither counted nor said to hold nothing of its own.
 Subsequent syncs compare each part with the hashes from the previous sync:
 local-only changes go up, remote-only changes come down, and a part changed
 on both sides keeps the newer version while retaining the replaced copy.
+The providers part changed on both sides is joined item by item instead
+(`joinProviders`, `join.go`), against the server's file as the last sync
+left it (the cached copy, `lastSeen`; without it, or when it isn't the
+file `state.Remote` hashed, after a blind write, the whole part goes by
+time as before). Each provider goes by `Provider.Edited`, when the user
+last changed it on any computer: `store` stamps a provider its write
+changes, keeps the stamp on magpie's own writes (`stampKept`: a list
+fetched setting a gone pick aside, a rule's new picks, a value learned,
+a timed stop ended, a Remote magpie found at a new address, a one-time
+carry) and keeps the incoming one on `mirror` (`stampGiven`). A provider
+edited on one side is that side's, on both the one edited last, on
+neither the server's when it changed there. Routing groups, search APIs,
+saved proxies and plugins changed on one side only are that side's
+(removed included), and the part's time decides one changed on both; the
+orders go the same way whole, and the icons are both sides'. The notice
+names providers only when a user's edit gave way to a newer one. Before
+(Luxzinw on X, two computers on one Remote magpie), the computer whose
+timed fetch of the list set a pick aside had the newer providers.json,
+and its sync put its older picks over the ones made by hand on the other.
+`Edited` is not hashed (`syncedProviders`), so a bundle from before it
+hashes as it did (`TestListFetchedNeverReplacesPicksMadeByHand`,
+`TestEditsOfTwoProvidersBothStay`, `TestLastEditOfAProviderStays`,
+`TestEditedOnlyByTheUser`).
 A conditional write refused because another computer committed in between
 is retried through this same merge.
 
@@ -827,6 +860,38 @@ switch that anyone with the file and the passphrase can use those accounts.
   nothing left to move. Imported on two computers, the two race as a copy
   would, which the done line warns of. A sync and an automatic backup
   never move.
+- **Kept on the server for one computer, when picked** (migken,
+  plugins#2476): Sync's Advanced has a tick under Sign-ins
+  (`Config.SignInsPark`, `sign-ins-park` in the CLI), this computer's
+  own choice and never in the setup text. With it, the sync's file
+  carries this computer's sign-ins of `Stay`'s kind (`provider.Parkable`:
+  rotating, not app-taken, not left out by `SignInsExcept`) in
+  `SignIns.Parked`, by computer id with its name and when the set last
+  changed, sent again whenever one renews ([`park.go`](../../internal/davsync/park.go),
+  [`signins_park.go`](../../internal/provider/signins_park.go)). Nothing
+  puts a parked set in by itself, since two computers holding one
+  refresh token race as a copy would. Another computer is offered it even before Sign-ins sync is turned on
+  there (`View.Parked`, a line under the sync's status with **Take them
+  here…**, `magpie <kind> status`; a freshly reinstalled computer doesn't
+  have to re-enable Sign-ins sync first to see or claim its parked set) and
+  takes it only when asked (`davsync.TakeParked`, `take-parked` on
+  `/api/davsync`, `magpie <kind> take <computer>`): in a sync, put in as
+  `Moved` is, the set taken out of
+  the file and a `SignIns.Taken` record left with the taken sign-ins'
+  hashes. The computer they came from, at its next sync, lets go of each
+  still as taken (`provider.LetGoTaken`: `plugin.StartMove`, their tokens
+  on the moved list) and marks the record done; one renewed there since
+  stays, and the copy taken is spent. The taker keeps its record
+  (`state.Took`) and puts it back while not done, so an older magpie
+  syncing meanwhile, which drops both maps, doesn't lose it; a record goes
+  after 30 days (`TakenKept`). A computer that follows the server can't
+  take, as it writes nothing the other would read. What is left is the
+  window from the take to that next sync, which the confirmation names:
+  take only from a computer that is gone or no longer used
+  (`TestParkedSignInsTakenAndLetGo`, `TestParkedSignInRenewedSinceTakeStays`,
+  `TestParkedSignInsOnlyWhenChosen`, `TestParkedSignInsOfferedAndTakenWithoutSignInsSync`,
+  `sync-parked.test.cjs`). An automatic
+  backup and an export don't park.
 - **Taken from the vendor's app: never moved.** A sign-in that CodeArts'
   "Use the CodeArts Agent/Desktop on this machine" took from the vendor's
   app here (its access names `source` `codearts-agent-ide` or
@@ -867,13 +932,24 @@ switch that anyone with the file and the passphrase can use those accounts.
   only when that side still has it as of the last sync; otherwise the side
   that changed since wins, this computer when both did. `ApplySignIns`
   checks each row's hash again before it writes, so a renewal in between
-  is kept. A computer with the tick off sends no sign-ins, so the others
-  remove nothing for it; turning it off, a Restore or a replaced server
-  file clears the record of the last sync. An account used on two computers
-  can be signed out on one when the other renews its refresh token, and the
-  form says so (`TestMergeSignInsTheLaterRenewedStays`,
+  is kept. The bundle keeps `Stay` and `Local` from both computers, and the
+  CLI's preview, the sync result and the GUI's sync row
+  (`sync-sign-in-stay`) name the `Stay` and `Local` subscriptions that
+  aren't signed in here, so a sign-in left on its original computer is not
+  mistaken for a successful copy (#9861, Flandern on Discord). Each sync
+  records the ids this computer kept (`state.SignInsKept`); one it no
+  longer keeps (signed out, or now carried) is taken out of the server's
+  `Stay` and `Local` (`SignIns.LetGo`), so the others stop being told
+  about it (`TestSignInsLetGo`). A computer with the tick off
+  sends no sign-ins, so the others remove nothing for it; turning it off,
+  a Restore or a replaced server file clears the record of the last sync.
+  An account used on two computers can be signed out on one when the other
+  renews its refresh token, and the form says so
+  (`TestMergeSignInsTheLaterRenewedStays`,
   `TestMergeSignInsRemovedOnlyWhenTheOtherSideRemovedIt`,
-  `TestApplySignInsKeepsWhatChangedSinceTheMerge`, `sync-signins.test.cjs`).
+  `TestApplySignInsKeepsWhatChangedSinceTheMerge`,
+  `TestSyncKeepsRotatingSignInStay`, `sync-signins.test.cjs`,
+  `sync-sign-in.test.cjs`).
 - **Left out here** (`Config.SignInsExcept`, provider ids; Ethereal499 on
   X): under the Sign-ins tick, **Not synced** picks subscriptions whose
   sign-ins stay on this computer. [`SignIns.Except`](../../internal/provider/signins_except.go)

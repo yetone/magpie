@@ -16,7 +16,7 @@ import (
 // written again only where it changed.
 func TestWritePointsAtTheGateway(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "ext")
-	if err := Write(dir, "http://127.0.0.1:3425"); err != nil {
+	if err := Write(dir, "http://127.0.0.1:3425", ""); err != nil {
 		t.Fatal(err)
 	}
 	cfg, _ := os.ReadFile(filepath.Join(dir, "config.js"))
@@ -36,7 +36,7 @@ func TestWritePointsAtTheGateway(t *testing.T) {
 	old := time.Now().Add(-time.Hour)
 	bg := filepath.Join(dir, "background.js")
 	os.Chtimes(bg, old, old)
-	if err := Write(dir, "http://127.0.0.1:4000/"); err != nil {
+	if err := Write(dir, "http://127.0.0.1:4000/", ""); err != nil {
 		t.Fatal(err)
 	}
 	cfg, _ = os.ReadFile(filepath.Join(dir, "config.js"))
@@ -46,7 +46,7 @@ func TestWritePointsAtTheGateway(t *testing.T) {
 	if fi, _ := os.Stat(bg); !fi.ModTime().Equal(old) {
 		t.Fatal("background.js was written again unchanged")
 	}
-	if Write(dir, "ftp://x") == nil {
+	if Write(dir, "ftp://x", "") == nil {
 		t.Fatal("took an address that isn't http")
 	}
 }
@@ -119,7 +119,7 @@ func TestRefreshWritesOnlyWrittenFolders(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	if Refresh("http://127.0.0.1:3425") {
+	if Refresh("http://127.0.0.1:3425", "") {
 		t.Fatal("wrote a folder no one had")
 	}
 	if _, err := os.Stat(Dir()); !os.IsNotExist(err) {
@@ -127,7 +127,7 @@ func TestRefreshWritesOnlyWrittenFolders(t *testing.T) {
 	}
 	os.MkdirAll(Dir(), 0o755)
 	os.WriteFile(filepath.Join(Dir(), "manifest.json"), []byte(`{"version": "0.1.0"}`), 0o644)
-	if !Refresh("http://127.0.0.1:3425") {
+	if !Refresh("http://127.0.0.1:3425", "") {
 		t.Fatal("didn't write the written folder")
 	}
 	b, _ := os.ReadFile(filepath.Join(Dir(), "manifest.json"))

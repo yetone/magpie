@@ -82,7 +82,7 @@ func avibe(home string) *Agent {
 			if c == nil {
 				return nil
 			}
-			if avibeMoved(src.BaseURL) {
+			if avibeMoved(src.BaseURL) || sealedStale(avibeStash(dir)+sealedKey, "avibe") {
 				return avibeWire(c, dir, src, true)
 			}
 			avibeKeep(dir, src.ID)
@@ -108,7 +108,7 @@ func avibe(home string) *Agent {
 				if v == "" && !there {
 					return nil
 				}
-				if v != "" && there && strings.TrimSuffix(src.BaseURL, "/") == gatewayV1() {
+				if v != "" && there && strings.TrimSuffix(src.BaseURL, "/") == gatewayV1() && !sealedStale(avibeStash(dir)+sealedKey, "avibe") {
 					avibeKeep(dir, src.ID)
 					return nil
 				}
@@ -120,7 +120,7 @@ func avibe(home string) *Agent {
 					if err := c.confirmed("delete_source", map[string]any{"source_id": src.ID}); err != nil {
 						return err
 					}
-					forget(avibeStash(dir))
+					forget(avibeStash(dir), avibeStash(dir)+sealedKey)
 					return nil
 				}
 				return avibeWire(c, dir, src, there)
@@ -134,8 +134,9 @@ func avibe(home string) *Agent {
 
 // avibeWire adds magpie's source to the Avibe c serves, in place of src
 // when there is one: its key is sealed in the Model Hub and goes with the
-// gateway's address, so a source on an old address is made again rather
-// than patched.
+// gateway's address, so a source on an old address, or with a key magpie
+// gives no longer (a key asked here turned on or off, sealedStale), is
+// made again rather than patched.
 func avibeWire(c *avibeClient, dir string, src avibeSource, there bool) error {
 	if there {
 		if err := c.confirmed("delete_source", map[string]any{"source_id": src.ID}); err != nil {
@@ -147,6 +148,7 @@ func avibeWire(c *avibeClient, dir string, src avibeSource, there bool) error {
 		return err
 	}
 	stash(map[string]string{avibeStash(dir): id})
+	sealedNote(avibeStash(dir)+sealedKey, "avibe")
 	return nil
 }
 

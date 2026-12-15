@@ -366,6 +366,12 @@ func readAdvised(body []byte, clientMarks, facts, advised bool) (*Request, error
 // built for a Messages upstream, what the IR has no words for kept as it
 // came (Request.asSent, #9906).
 func readAnthropicOpts(body []byte, clientMarks, facts, advised, keepServer, asSent bool) (*Request, error) {
+	if !asSent && !facts && bodyHas(body, `"tool_definition"`) {
+		// a tool Claude Code defines inline, in a tool_addition or in
+		// ToolSearch's answer, joins the tools: its block is dropped
+		// below, and the model was never offered it
+		body = withoutDeferredTools(body)
+	}
 	decode := decodeJSON
 	if facts {
 		decode = decodeJSONFacts
@@ -427,6 +433,14 @@ func readAnthropicOpts(body []byte, clientMarks, facts, advised, keepServer, asS
 	// the cards magpie showed, sent back as the client's own calls
 	// (ownCardCall): nothing, as the cards are, with their results
 	var cardsGone map[string]bool
+	// a message's text, decoded into: declared once, as a string a
+	// decoder fills lives on the heap, and declared in the loop it was
+	// one allocation for every message of every request
+	var s string
+	// a message's blocks, and each as the client sent it: declared once
+	// for the same reason, as each was an allocation for every message
+	var blocks []aBlock
+	var raws []json.RawMessage
 	for mi, m := range a.Messages {
 		msg := Message{Role: m.Role}
 		cards := 0 // the blocks of such cards in this message
@@ -434,7 +448,7 @@ func readAnthropicOpts(body []byte, clientMarks, facts, advised, keepServer, asS
 			r.Messages = append(r.Messages, msg)
 			continue
 		}
-		var s string
+		s = ""
 		trimmed := trimJSON(m.Content)
 		if facts && len(trimmed) > 0 && trimmed[0] == '"' {
 			if sv, ok := factStringView(trimmed); ok {
@@ -457,11 +471,14 @@ func readAnthropicOpts(body []byte, clientMarks, facts, advised, keepServer, asS
 				msg.Parts = append(msg.Parts, Part{Kind: Text, Text: s})
 			}
 		} else {
-			var blocks []aBlock
+			blocks, raws = nil, nil
 			if err := decode(m.Content, &blocks); err != nil {
 				return nil, fmt.Errorf("invalid message content: %v", err)
 			}
-			var raws []json.RawMessage // each block as the client sent it
+			// a Part for each block, made once: appended one by one, a
+			// message of n blocks grew through log2(n) arrays of ~390-byte
+			// Parts
+			msg.Parts = make([]Part, 0, len(blocks))
 			for i, b := range blocks {
 				before := len(msg.Parts)
 				switch b.Type {
@@ -583,6 +600,9 @@ func readAnthropicOpts(body []byte, clientMarks, facts, advised, keepServer, asS
 						}
 					}
 				}
+			}
+			if len(msg.Parts) == 0 {
+				msg.Parts = nil // none, as before
 			}
 		}
 		if cards > 0 && len(msg.Parts) == 0 {
@@ -2003,6 +2023,12 @@ type anthropicDecoder struct {
 }
 
 func (d *anthropicDecoder) decode(data string, emit func(Event)) error {
+	if d.plain() && !strings.Contains(data, "content_block_start") && !strings.Contains(data, `\u`) {
+		// no block of the server's or with its input whole is open, and
+		// this is no block's start: nothing below would act on it, and
+		// reading it here was a second whole decode of every delta
+		return decodeAnthropic(data, emit)
+	}
 	var ev struct {
 		Type         string `json:"type"`
 		Index        int    `json:"index"`
@@ -2141,6 +2167,22 @@ func (d *anthropicDecoder) decode(data string, emit func(Event)) error {
 	return decodeAnthropic(data, emit)
 }
 
+// plain is whether no open block needs this decoder: none is the
+// server's own, none had its input whole at its start.
+func (d *anthropicDecoder) plain() bool {
+	for _, on := range d.server {
+		if on {
+			return false
+		}
+	}
+	for _, on := range d.whole {
+		if on {
+			return false
+		}
+	}
+	return true
+}
+
 // fullInput says whether a tool_use start's input is the call's own: an
 // object with something in it.
 func fullInput(in json.RawMessage) bool {
@@ -2150,6 +2192,15 @@ func fullInput(in json.RawMessage) bool {
 
 // decodeAnthropic turns an Anthropic event stream into events.
 func decodeAnthropic(data string, emit func(Event)) error {
+	if e, ok := anthropicDeltaInPlace(data); ok {
+		emit(e)
+		return nil
+	}
+	return decodeAnthropicDecoded(data, emit)
+}
+
+// decodeAnthropicDecoded is decodeAnthropic by decoding the event whole.
+func decodeAnthropicDecoded(data string, emit func(Event)) error {
 	var ev struct {
 		Type    string `json:"type"`
 		Message struct {

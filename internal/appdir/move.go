@@ -414,6 +414,10 @@ func undoMove(renamed bool, cur, to string) {
 	}
 }
 
+// CopyTree is copyTree for other packages: Claude Desktop's extensions
+// carried into its 3p userData (internal/agent).
+func CopyTree(from, to string) error { return copyTree(from, to) }
+
 // copyTree copies the folder from into to, which isn't there: folders,
 // files with their modes and times, links as links. Anything else (a
 // socket a process listened on) is left.

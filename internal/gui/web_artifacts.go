@@ -2,11 +2,13 @@ package gui
 
 import (
 	"crypto/subtle"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
 
+	"github.com/yetone/magpie/internal/artifact"
 	"github.com/yetone/magpie/internal/gateway"
 )
 
@@ -22,9 +24,20 @@ import (
 // plugin's page's is (pluginPagePrefix).
 //
 // The token is this run's: an HMAC of the artifact's id (one artifact,
-// every version of it) under pageSecret. It opens that artifact's files
-// and nothing else, and a restart makes it worthless: a tab still on an
-// old one is sent back to /a/, through the sign-in.
+// every version of it) under pageSecret. It opens that artifact and
+// nothing else, and a restart makes it worthless: a tab still on an old
+// one is sent back to /a/, through the sign-in.
+//
+// With the gateway in this process (served: `magpie web`, `magpie serve`
+// in the Docker image, the app's page port), what the token opens is the
+// artifact as this computer's browser has it (gateway's
+// ServeArtifactSignedIn): the viewer shell, the page's runtime with its
+// token, and the runtime's calls under _api/, each of which asks the
+// page's or the shell's token as well. Served by another magpie's gateway
+// (toGateway), the page is read only, a shared copy's runtime, as before.
+// A browser that has only the artifact's link, and no sign-in, never gets
+// the token, and reads the page from the gateway as a shared copy
+// (onePort), when magpie is on the network, or not at all.
 
 // webArtifactPrefix is where magpie web serves an artifact's files:
 // <token>/<id>[@<version>]/<file>.
@@ -36,19 +49,15 @@ const webArtifactPrefix = "/_magpie/a/"
 func webArtifactToken(id string) string { return pageToken("artifact\x00" + id) }
 
 // webArtifactPages serves webArtifactPrefix ahead of webGuard: with the
-// artifact's token, its files, read only; with a wrong one, a navigation
-// is sent to the artifact's address (through the sign-in) and anything
-// else gets nothing.
+// artifact's token, the artifact with its runtime (or its files, read
+// only, when another magpie serves the gateway); with a wrong one, a
+// navigation is sent to the artifact's address (through the sign-in) and
+// anything else gets nothing.
 func webArtifactPages(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		rest, ok := strings.CutPrefix(r.URL.Path, webArtifactPrefix)
 		if !ok {
 			next.ServeHTTP(rw, r)
-			return
-		}
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			rw.Header().Set("Allow", "GET, HEAD")
-			http.Error(rw, "an artifact is read only here", http.StatusMethodNotAllowed)
 			return
 		}
 		tok, rest, _ := strings.Cut(rest, "/")
@@ -69,16 +78,65 @@ func webArtifactPages(next http.Handler) http.Handler {
 			http.NotFound(rw, r)
 			return
 		}
+		if gw := served.Load(); gw != nil {
+			gw.ServeArtifactSignedIn(rw, r, webArtifactViewer(r, webArtifactPrefix+tok+"/"), ref, name)
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			rw.Header().Set("Allow", "GET, HEAD")
+			http.Error(rw, "an artifact is read only here", http.StatusMethodNotAllowed)
+			return
+		}
 		gateway.ServeArtifactElsewhere(rw, r, webArtifactPrefix+tok+"/", ref, name)
 	})
+}
+
+// webArtifactViewer is where the artifact folders under base are served
+// to r's browser: base behind the proxy's mount path, at the origin the
+// browser opened the page at.
+func webArtifactViewer(r *http.Request, base string) gateway.ArtifactViewer {
+	return gateway.ArtifactViewer{Base: base, At: webMountPath() + base, Origin: webOrigin(r)}
+}
+
+// webOrigin is the origin r's browser opened the page at: PageAt's, when
+// r names its host (a proxy that passes the name on, and ends TLS), else
+// r's own.
+func webOrigin(r *http.Request) string {
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	if u, err := url.Parse(PageAt()); err == nil && u.Host != "" && strings.EqualFold(u.Hostname(), strings.Trim(host, "[]")) {
+		return u.Scheme + "://" + u.Host
+	}
+	if r.TLS != nil {
+		return "https://" + r.Host
+	}
+	return "http://" + r.Host
+}
+
+// webArtifactTab: r opens an artifact's address in a tab, a read that
+// webArtifactLinks hands its token to.
+func webArtifactTab(r *http.Request) bool {
+	m := r.Header.Get("Sec-Fetch-Mode")
+	return (r.Method == http.MethodGet || r.Method == http.MethodHead) && (m == "" || m == "navigate") && strings.HasPrefix(r.URL.Path, gateway.ArtifactPagePath)
 }
 
 // webArtifactLinks, behind webGuard, sends a browser signed in that opens
 // an artifact's address (<base>/a/<id>/…) on to its files with their
 // token. Only a navigation is sent on: a script's request, which another
-// page of the same site could make with the cookie, gets no token.
+// page of the same site could make with the cookie, gets no token. It
+// serves the signed-in browser an artifact's assets (artifact.BlobPath),
+// with the gateway in this process: a tab opening one, and a frame whose
+// browser sends the cookie with its images (Safari does, Chrome doesn't).
 func webArtifactLinks(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, artifact.BlobPath) {
+			if gw := served.Load(); gw != nil {
+				gw.ServeArtifactBlobSignedIn(rw, r, webArtifactViewer(r, ""))
+				return
+			}
+		}
 		rest, ok := strings.CutPrefix(r.URL.Path, gateway.ArtifactPagePath)
 		if !ok {
 			next.ServeHTTP(rw, r)

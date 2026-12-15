@@ -193,6 +193,15 @@ type Key struct {
 	// have it, as Admin (memoryOf). Agents on this computer use memory
 	// whatever it says.
 	Memory bool `json:"memory,omitempty"`
+	// Library lets the key write the Library's instructions and skills
+	// through the management API's /library/ routes, and nothing else
+	// there (new_niu_ma on X): AdminLocal from this computer only,
+	// AdminAny from the network too; "" for none. A key that manages
+	// magpie doesn't get it with Admin, nor this one Admin with it: the
+	// instructions go into every agent's prompt here and a skill is what
+	// an agent runs, which managing providers and keys doesn't give. Only
+	// a key the user made themselves can have it, as Admin (libraryOf).
+	Library string `json:"library,omitempty"`
 	// Kinds lets the key's /v1/models list image, video, embedding and
 	// rerank models too without asking for them with ?kind=, as Cherry
 	// Studio is listed: for an app that can't ask and tells them from its
@@ -214,6 +223,10 @@ type Key struct {
 	// queue and go out in order, as over a provider's MaxConcurrency.
 	// 0 for no limit.
 	MaxConcurrency int `json:"maxConcurrency,omitempty"`
+	// NoQueue has none of the key's requests wait over its MaxConcurrency
+	// (hxy920830 on X: an agent's limit without the queue): one more is
+	// turned away at once with a 429.
+	NoQueue bool `json:"noQueue,omitempty"`
 	// MaxSessions is how many of the key's conversations may be active
 	// at once (gakiclin1 on X): one that had a request in the last
 	// SessionIdle. A request that would open one more is refused; one of
@@ -345,6 +358,8 @@ type Identity struct {
 	Admin string
 	// Memory is Key.Memory, false for a key that can't have it (memoryOf).
 	Memory bool
+	// Library is Key.Library, "" for a key that can't have it (libraryOf).
+	Library string
 	// Kinds is Key.Kinds.
 	Kinds bool
 	// sum is the SHA-256 of the secret the request came with, so a
@@ -362,6 +377,9 @@ type Identity struct {
 	// (Key.MaxConcurrency), 0 for none; an issued key is held to its
 	// issuer's too (Issuer.MaxConcurrency).
 	MaxConcurrency int
+	// NoQueue turns away at once a request past MaxConcurrency, rather
+	// than have it wait (Key.NoQueue).
+	NoQueue bool
 	// MaxSessions is the key's own cap on conversations active at once
 	// (Key.MaxSessions), 0 for none; an issued key is held to its
 	// issuer's too.
@@ -596,6 +614,8 @@ type Change struct {
 	Admin string `json:"admin,omitempty"`
 	// Memory is what "memory-key" sets (Key.Memory).
 	Memory bool `json:"memory,omitempty"`
+	// Library is what "library-key" sets (CleanAdmin's levels, Key.Library).
+	Library string `json:"library,omitempty"`
 	// Kinds is what "kinds-key" sets (Key.Kinds).
 	Kinds bool `json:"kinds,omitempty"`
 	// Issues is what "issuer-key" sets: the key may issue short-lived
@@ -604,6 +624,9 @@ type Change struct {
 	// MaxConcurrency is what "concurrency-key" sets: how many requests
 	// the key may have in flight at once, 0 for no limit.
 	MaxConcurrency int `json:"maxConcurrency,omitempty"`
+	// NoQueue is what "concurrency-key" sets beside it (Key.NoQueue);
+	// nil keeps it as it is.
+	NoQueue *bool `json:"noQueue,omitempty"`
 	// MaxSessions is what "sessions-key" sets: how many conversations
 	// the key may have active at once, 0 for no limit.
 	MaxSessions int `json:"maxSessions,omitempty"`
@@ -802,6 +825,9 @@ func Update(action string, in Change) (string, error) {
 				return "", fmt.Errorf("Requests at once: a whole number from 0 to %d", MaxKeyConcurrency)
 			}
 			keys[i].MaxConcurrency = in.MaxConcurrency
+			if in.NoQueue != nil {
+				keys[i].NoQueue = *in.NoQueue
+			}
 		case "sessions-key":
 			if in.MaxSessions < 0 || in.MaxSessions > MaxKeySessions {
 				return "", fmt.Errorf("Sessions at once: a whole number from 0 to %d", MaxKeySessions)
@@ -850,6 +876,7 @@ func Update(action string, in Change) (string, error) {
 			if in.ReadOnly {
 				keys[i].Admin = ""
 				keys[i].Memory = false
+				keys[i].Library = ""
 			}
 		case "admin-key":
 			// the management API changes providers, accounts and keys, so
@@ -884,6 +911,25 @@ func Update(action string, in Change) (string, error) {
 				}
 			}
 			keys[i].Memory = in.Memory
+		case "library-key":
+			// the instructions go into every agent's prompt here, and a
+			// skill is what an agent runs: only a key the user made for it
+			// can write them
+			level, err := CleanAdmin(in.Library)
+			if err != nil {
+				return "", err
+			}
+			if level != "" {
+				switch {
+				case defaultKey:
+					return "", errors.New("The sharing key is the one magpie gives agents that reach it from elsewhere, so it can't write the Library: add a key of its own for that")
+				case keys[i].Browser || keys[i].ReadOnly:
+					return "", errors.New("A read-only key, or the Magpie Browser extension's, can't write the Library: add another key for that")
+				case keys[i].Issuer != "" || !keys[i].Expires.IsZero():
+					return "", errors.New("An issued key can't write the Library: let a key of yours do it")
+				}
+			}
+			keys[i].Library = level
 		case "on-key", "off-key":
 			keys[i].Off = action == "off-key"
 		case "remove-key":
@@ -907,7 +953,7 @@ func Update(action string, in Change) (string, error) {
 		default:
 			return "", fmt.Errorf("unknown key action %q", action)
 		}
-		if defaultKey && action != "remove-key" && action != "rename-key" && action != "limit-key" && action != "reset-limit-key" && action != "models-key" && action != "aliases-key" && action != "accounts-key" && action != "mcp-key" && action != "quotas-key" && action != "kinds-key" && action != "concurrency-key" && action != "sessions-key" && action != "tier-key" && action != "routing-key" && action != "redact-key" && action != "access-key" && action != "issuer-key" && action != "admin-key" && action != "memory-key" && action != "move-key" {
+		if defaultKey && action != "remove-key" && action != "rename-key" && action != "limit-key" && action != "reset-limit-key" && action != "models-key" && action != "aliases-key" && action != "accounts-key" && action != "mcp-key" && action != "quotas-key" && action != "kinds-key" && action != "concurrency-key" && action != "sessions-key" && action != "tier-key" && action != "routing-key" && action != "redact-key" && action != "access-key" && action != "issuer-key" && action != "admin-key" && action != "memory-key" && action != "library-key" && action != "move-key" {
 			mirror = &keys[i]
 		}
 	}
@@ -1185,6 +1231,15 @@ func adminOf(k Key) string {
 		return ""
 	}
 	return k.Admin
+}
+
+// libraryOf is the level a key really may write the Library at through
+// the management API: none for a key that can't hold it, as adminOf.
+func libraryOf(k Key) string {
+	if k.Issuer != "" || k.ReadOnly || k.Browser || !k.Expires.IsZero() || k.LAN {
+		return ""
+	}
+	return k.Library
 }
 
 // memoryOf is whether a key really may use Magpie Memory from another

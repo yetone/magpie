@@ -700,11 +700,11 @@ func genFiles(run *genRun) ([]GenFile, error) {
 // genClean checks nothing of this computer's is in the files: the run's
 // own address, key or home left in them (a spelling of them the agent
 // writes that wasn't put back), this magpie's own address or a key of its
-// own (the sharing key, WSL's, the gateway's token) that isn't the
+// own (the sharing key, WSL's, the local key, the gateway's token) that isn't the
 // caller's.
 func genClean(files []GenFile, run *genRun, gw string, req GenRequest) error {
 	var secrets []string
-	for _, s := range []string{access.LANSecret(), gateway.WSLKeyMade(), gateway.Token} {
+	for _, s := range []string{access.LANSecret(), gateway.WSLKeyMade(), gateway.LocalKeyMade(), gateway.Token} {
 		if len(s) >= 8 && s != req.Key {
 			secrets = append(secrets, s)
 		}

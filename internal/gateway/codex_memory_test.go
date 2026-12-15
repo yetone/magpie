@@ -180,3 +180,50 @@ func TestCodexMemoryOnAQualifiedModelKeepsIt(t *testing.T) {
 		t.Fatalf("the provider picked for the memories got %d requests", len(reqs))
 	}
 }
+
+// Ben_hard on Discord, with magpie as Codex's provider: a memory call on
+// one of Codex's own bare names that the conversation's provider serves
+// too goes to that provider on the model asked for, not on the
+// conversation's model, and no move is said. A provider without it still
+// moves the call (TestCodexMemoryOnACollidingBareNameFollowsTheSession).
+func TestCodexMemoryOnV1StaysOnTheModelItsProviderServes(t *testing.T) {
+	fresh(t)
+	conv := &relayOfChatGPT{}
+	up := httptest.NewServer(conv)
+	t.Cleanup(up.Close)
+	if err := provider.Save(provider.Provider{ID: "fourth", Name: "FOURTH", Key: "sk-fourth", Models: []string{"gpt-6-astra", "gpt-6-luna"}, Responses: up.URL + "/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	was := CodexSideSet
+	CodexSideSet = func(string) bool { return false }
+	t.Cleanup(func() { CodexSideSet = was })
+	s := New()
+	if rec := codexCall(t, s, "fourth/gpt-6-astra", ""); rec.Code != 200 {
+		t.Fatalf("the turn: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := codexCall(t, s, "gpt-6-luna", "memory_consolidation"); rec.Code != 200 {
+		t.Fatalf("memory: %d %s", rec.Code, rec.Body.String())
+	}
+	reqs := conv.requests()
+	if len(reqs) != 2 || modelOf([]byte(reqs[1])) != "gpt-6-luna" {
+		t.Fatalf("the conversation's provider got %d requests, the last on %q", len(reqs), modelOf([]byte(reqs[len(reqs)-1])))
+	}
+	if r := lastRoute(s); r.Moved != nil || r.Provider != "fourth" {
+		t.Fatalf("trace: model %q provider %q moved %+v", r.Model, r.Provider, r.Moved)
+	}
+
+	// the model switched off for the user: magpie doesn't serve it, and
+	// the call goes on the conversation's, as before
+	if err := provider.DisableModels("fourth/gpt-6-luna"); err != nil {
+		t.Fatal(err)
+	}
+	if rec := codexCall(t, s, "gpt-6-luna", "memory_consolidation"); rec.Code != 200 {
+		t.Fatalf("memory with the model off: %d %s", rec.Code, rec.Body.String())
+	}
+	if reqs := conv.requests(); len(reqs) != 3 || modelOf([]byte(reqs[2])) != "gpt-6-astra" {
+		t.Fatalf("with the model off the conversation's provider got %d requests, the last on %q", len(reqs), modelOf([]byte(reqs[len(reqs)-1])))
+	}
+	if r := lastRoute(s); r.Moved == nil || *r.Moved != (ModelMove{To: "fourth/gpt-6-astra", Why: movedCodexTurn}) {
+		t.Fatalf("trace with the model off: moved %+v", r.Moved)
+	}
+}

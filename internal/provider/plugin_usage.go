@@ -346,7 +346,7 @@ func quotaOfPlugin(q SubscriptionQuota, u plugin.Usage) SubscriptionQuota {
 			q.Resets.Until = &t
 		}
 		for _, e := range r.Each {
-			c := ResetCard{Window: e.Window}
+			c := ResetCard{Window: e.Window, ID: e.ID}
 			if t, err := time.Parse(time.RFC3339, e.Until); err == nil {
 				c.Until = &t
 			}

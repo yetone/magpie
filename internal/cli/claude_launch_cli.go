@@ -75,6 +75,9 @@ var claudeLetGo = func() {
 func claudeRun(args []string) error {
 	bin := claudeFind()
 	if bin == "" {
+		if claudecode.DownloadOff() {
+			return errors.New("Claude Code isn't installed: " + claudecode.Hint())
+		}
 		return errors.New("Claude Code isn't installed: install it from https://claude.com/claude-code, " + claudecode.InstallHint)
 	}
 	if self, err := os.Executable(); err == nil && sameProgram(self, bin) {

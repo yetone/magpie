@@ -1,6 +1,8 @@
 package provider
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -23,6 +25,9 @@ func TestMain(m *testing.M) {
 	testenv.NoTestLog() // #8401
 	os.Exit(testenv.RunIn(m, func(home string) {
 		testenv.Offline()
+		// nor is Claude Code downloaded for an account a test adds
+		// (FetchClaudeCode), isolated or not
+		downloadClaudeCode = func(context.Context) error { return errors.New("no Claude Code download in tests") }
 		kiroCLIDB = func() string { return filepath.Join(home, "kiro-test", "kiro-cli", "data.sqlite3") }
 		kiroIDEDir = func() string { return filepath.Join(home, "kiro-test", "sso") }
 		askKiroIdentity = func(string, string) (string, string) { return "", "" }

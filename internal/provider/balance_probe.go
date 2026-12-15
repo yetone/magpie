@@ -413,6 +413,13 @@ func askProbe(ctx context.Context, p Provider, raw string) (ok bool, code int, r
 	}
 	q := p
 	q.BalanceURL, q.BalancePath = raw, ""
+	if sub2APIKeyLimits(q) {
+		// a sub2api key on a subscription plan tells its plan, whose
+		// windows are its card, with no subscription running too
+		if _, isPlan, _ := readSub2APIPlan(b, time.Now()); isPlan {
+			return true, res.StatusCode, nil
+		}
+	}
 	amount, err := readBalancePath(b, balancePathOf(q))
 	return err == nil && amount != "", res.StatusCode, nil
 }

@@ -29,19 +29,53 @@
 // (provider/qianfan_plan.go). A key without one keeps the provider's.
 window.keyEdit = (row, p, k, name) => {
   if (row.querySelector(".key-value-in")) return;
+  row.querySelector(".key-note")?.remove();
   const i = input("", t("Paste the key's new value"), "password");
   i.className = "rename-in key-value-in";
   let over = false;
-  const done = (save) => {
+  let ni = null;
+  const done = async (save) => {
     if (over) return;
     over = true;
-    if (save && i.value.trim()) accountAction("keys/replace", { id: p.id, ref: k.id, key: i.value }, t("{key} now uses its new value", { key: keyShown(k) }));
-    else renderProviders();
+    const nextKey = i.value.trim();
+    const nextName = ni ? ni.value.trim() : (k.name || "").trim();
+    const nameChanged = !!ni && nextName !== (k.name || "").trim();
+    if (!save || (!nextKey && !nameChanged)) {
+      renderProviders();
+      return;
+    }
+    if (nextKey && !nameChanged) {
+      accountAction("keys/replace", { id: p.id, ref: k.id, key: nextKey }, t("{key} now uses its new value", { key: keyShown(k) }));
+      return;
+    }
+    if (!nextKey && nameChanged) {
+      accountAction("keys/rename", { id: p.id, ref: k.id, name: nextName });
+      return;
+    }
+    // rename first while ref is still k.id; ReplaceKey keeps the new name
+    try {
+      await api("keys/rename", { id: p.id, ref: k.id, name: nextName });
+    } catch (e) {
+      statusErr(e);
+      renderProviders();
+      return;
+    }
+    accountAction("keys/replace", { id: p.id, ref: k.id, key: nextKey }, t("{key} now uses its new value", { key: nextName || k.masked }));
   };
   const adv = p.keyBalanceAuth ? balanceAuth(p, k, () => done(false))
     : p.keyAccessKey && ((p.keyList || []).length > 1 || k.accessKey) ? accessKey(p, k, () => done(false))
     : p.qianfanPlan && ((p.keyList || []).length > 1 || k.qianfan) ? qianfanSignIn(p, k, () => done(false)) : null;
-  i.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === "Enter") done(true); else if (ev.key === "Escape") done(false); };
+  // also let the pencil edit the key's note/name beside rotating the key
+  // (marovole on X); keep a named row that also opens a tall Advanced fold
+  // compact so narrow viewports don't wrap the fold off-screen
+  if (!adv || !k.name) {
+    ni = input(k.name || "", t("Name (optional), e.g. Team"));
+    ni.className = "rename-in key-name-in";
+    ni.setAttribute("aria-label", t("Rename"));
+  }
+  const onKey = (ev) => { ev.stopPropagation(); if (ev.key === "Enter") done(true); else if (ev.key === "Escape") done(false); };
+  i.onkeydown = onKey;
+  if (ni) ni.onkeydown = onKey;
   // focus going into the fold leaves the box open, and so does a press on
   // its bookmarklet, which WebKit doesn't focus and a drag needs: the
   // focus comes back to the key's field when it ends
@@ -49,7 +83,7 @@ window.keyEdit = (row, p, k, name) => {
   const back = () => {
     if (!held) return;
     held = false;
-    if (i.isConnected && !adv.contains(document.activeElement)) i.focus(NO_SCROLL);
+    if (i.isConnected && document.activeElement !== ni && !adv.contains(document.activeElement)) i.focus(NO_SCROLL);
   };
   adv?.addEventListener("mousedown", (e) => {
     if (!e.target.closest("a.bookmarklet")) return;
@@ -57,10 +91,14 @@ window.keyEdit = (row, p, k, name) => {
     document.addEventListener("mouseup", back, { once: true, capture: true });
   });
   adv?.addEventListener("dragend", back);
-  i.onblur = (ev) => (adv && (held || adv.contains(ev.relatedTarget))) || done(!!i.value.trim());
+  const keepOpen = (t) => t === i || (ni && t === ni) || (adv && (held || adv.contains(t)));
+  const onBlur = (ev) => keepOpen(ev.relatedTarget) || done(!!i.value.trim() || (!!ni && ni.value.trim() !== (k.name || "").trim()));
+  i.onblur = onBlur;
+  if (ni) ni.onblur = onBlur;
   const shown = row.querySelector(".plan.mono");
   if (shown) shown.replaceWith(i);
   else name.after(i);
+  if (ni) i.after(ni);
   if (adv) row.append(adv);
   i.focus(NO_SCROLL);
 };

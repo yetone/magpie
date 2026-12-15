@@ -27,14 +27,21 @@ import (
 // in the page's language, Chinese or English, where a release has them in
 // it (freecss on Discord: they should follow Settings' language).
 //
-// The dialog comes up by itself only on the first start of a version the
-// user didn't ask for from inside magpie (#525: releases come many a day,
-// and a dialog after every "Restart to update" is in the way): a restart
-// into an update leaves a note of the version it installs, and that version
-// starting finds it and keeps quiet; the notes are still a click away in
-// Settings. The dialog's "Don't show again today" keeps it quiet for the
-// rest of the local day, and Settings' "Show what's new after updates"
-// (NoWhatsNew) for good.
+// When the dialog comes up by itself is Settings' "When to show what's
+// new" (WhatsNew, humorce on Discord):
+//   - Before updating, the default: the notes are in the ask before a
+//     restart to update (whatsnew.js), so the restart leaves a note of the
+//     version it installs, and that version's first start finds it and
+//     keeps quiet (#525: releases come many a day, and a dialog after
+//     every "Restart to update" is in the way). An update magpie didn't
+//     put in itself (a package manager, a download) had no ask, and its
+//     first start shows them.
+//   - After updating: no ask, and the first start of a newer version
+//     shows them, after a restart to update too.
+//   - Off: neither.
+//
+// The notes are a click away in Settings whatever it says. The dialog's
+// "Don't show again today" keeps it quiet for the rest of the local day.
 type whatsNew struct {
 	mu      sync.Mutex
 	after   string                   // the version last run, "" for the current one's notes alone
@@ -232,18 +239,21 @@ type whatsNewJSON struct {
 // page showing them says so with seen); asked again (all, from Settings),
 // those or the current version's alone.
 func (n *whatsNew) get(ctx context.Context, all bool, lang string) whatsNewJSON {
-	// Settings' switch: never shown by itself (Alex on Discord); settings
-	// that can't be read may have it off, so nothing is shown then either
-	s, err := settings.LoadChecked()
-	off := err != nil || s.NoWhatsNew
+	// Settings' When to show what's new: never by itself on Off (Alex on
+	// Discord); settings that can't be read may say Off, so nothing is
+	// shown then either
+	when := settings.WhatsNewOff
+	if s, err := settings.LoadChecked(); err == nil {
+		when = s.WhatsNewWhen()
+	}
 	n.mu.Lock()
 	after, pending, shown := n.after, n.pending, n.shown
 	key := notesKey(lang)
 	notes := n.notes[key]
 	again := notes != nil && due(n.again[key])
-	// shown by itself: not after a restart to update, nor on a day it was
-	// asked not to be, nor with Settings' switch off
-	popup := pending && !shown && !n.quiet && !off && !quietToday()
+	// shown by itself: not on Off, nor after a restart to update on Before
+	// updating, whose ask had them, nor on a day it was asked not to be
+	popup := pending && !shown && when != settings.WhatsNewOff && (!n.quiet || when == settings.WhatsNewAfter) && !quietToday()
 	n.mu.Unlock()
 	j := whatsNewJSON{Current: Version, Releases: []update.Note{}}
 	if (!popup && !all) || !update.Released(Version) {

@@ -7,6 +7,12 @@
 // below is the same list in words, and a click on a face goes to that
 // person's row (the id renderWall gave it).
 //
+// Settled faces are packed into shared 2048px sprite atlases (1–2 canvases
+// instead of 2,300+ per-face canvases) and drawn into a CSS-composited
+// <canvas class="rp-layer"> that zooms/pans via GPU transform3d with zero
+// per-frame blit. Only moving overlays (flying newcomers, pulses, rings,
+// threads) touch the top canvas.
+//
 // Also here: a table picture that doesn't load turns into the name's letter.
 (() => {
   // --- the table's pictures ---
@@ -22,7 +28,7 @@
     if (t instanceof HTMLImageElement && t.classList.contains("cw-av")) letter(t);
   }, true);
   const swept = () => document.querySelectorAll("img.cw-av").forEach((i) => { if (i.complete && !i.naturalWidth) letter(i); });
-  if (document.readyState === "complete") swept(); else addEventListener("load", swept);
+  if (document.readyState === "complete") swept(); else addEventListener("load", swept, { once: true });
 
   const root = document.getElementById("replay");
   if (!root || !window.fetch || !window.ResizeObserver) return;
@@ -31,19 +37,19 @@
     en: {
       label: "How magpie was built: everyone credited, release by release",
       play: "Play", pause: "Pause", time: "Time", sound: "Sound", full: "Fill the window", small: "Exit full window",
-      count: (p, r) => `<b>${p}</b> people · <b>${r}</b> releases`,
+      countParts: [" people · ", " releases"],
       who: (n, v) => `${n === 1 ? "1 release" : `${n} releases`} · first in v${v}`,
     },
     zh: {
       label: "magpie 是怎么建起来的：每个版本感谢了谁",
       play: "播放", pause: "暂停", time: "时间", sound: "声音", full: "全屏", small: "退出全屏",
-      count: (p, r) => `<b>${p}</b> 人 · <b>${r}</b> 个版本`,
+      countParts: [" 人 · ", " 个版本"],
       who: (n, v) => `${n} 个版本 · 首次在 v${v}`,
     },
     ja: {
       label: "magpie ができるまで：リリースごとに名前が載った人",
       play: "再生", pause: "一時停止", time: "時間", sound: "サウンド", full: "ウインドウいっぱいに表示", small: "元のサイズに戻す",
-      count: (p, r) => `<b>${p}</b> 人 · <b>${r}</b> リリース`,
+      countParts: [" 人 · ", " リリース"],
       who: (n, v) => `${n} リリース · 初めは v${v}`,
     },
   };
@@ -68,64 +74,118 @@
   const out = (x) => 1 - Math.pow(1 - x, 3.2);
   const TAU = Math.PI * 2;
   const POP = 220, PULSE = 420, FLY = 320; // ms
-  // the clock is music's: 16 bars of sixteenths at 124 BPM, a step each
-  // (contributors-music.js plays the same steps)
   const BPM = 124, STEPS = 256, BARS = STEPS / 16;
   const STEP_MS = 60000 / BPM / 4;
   const MAXPX = 44; // a place's size while there are few, on the page's stage
   const HOLE = 1.6; // the middle (the big bird's eye), kept for the small bird
-  const SPRITE = 48; // device pixels a loaded face is kept at
+  const SPRITE = 48; // pixels a loaded face is kept at in the shared atlas
+  const ATLAS = 2048;
+  const ACOLS = Math.floor(ATLAS / SPRITE); // 42 -> 1,764 circular faces per atlas canvas
+  const APER = ACOLS * ACOLS;
   const KICK = .36; // a bar this intense has a beat (contributors-music.js AT.kick)
 
   // --- the big bird: everyone's place in it ---
-  // Places on a hex lattice inside the outline (img/magpie-small.svg), the
-  // spacing the widest that still holds everyone; the few left over go from
-  // its edge. The eye is the point deepest inside the outline, in the head,
-  // and the places are in lattice steps from it, nearest first. Also each
-  // first n's extent (x0 x1 y0 y1), for the camera.
+  // Fast tight-bbox distance transform + area-estimated binary search (~1.5ms).
   const birdOf = (img, N) => {
-    const R = 8, S = 44 * R; // the viewBox is 44 across
+    const R = 8, S = 44 * R;
     const mc = document.createElement("canvas");
     mc.width = mc.height = S;
     const mg = mc.getContext("2d", { willReadFrequently: true });
     mg.drawImage(img, 0, 0, S, S);
     const a = mg.getImageData(0, 0, S, S).data;
+    const D = new Float32Array(S * S);
+    let minX = S, maxX = 0, minY = S, maxY = 0, areaPx = 0;
+    for (let y = 0; y < S; y++) {
+      const row = y * S;
+      for (let x = 0; x < S; x++) {
+        const i = row + x;
+        if (a[i * 4 + 3] > 127) {
+          D[i] = 1e4;
+          areaPx++;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (!areaPx) return null;
+    const xStart = Math.max(1, minX), xEnd = Math.min(S - 2, maxX);
+    const yStart = Math.max(1, minY), yEnd = Math.min(S - 2, maxY);
+    for (let y = yStart; y <= yEnd; y++) {
+      const row = y * S;
+      for (let x = xStart; x <= xEnd; x++) {
+        const i = row + x;
+        let v = D[i];
+        if (v) {
+          let t = D[i - 1] + 1; if (t < v) v = t;
+          t = D[i - S] + 1; if (t < v) v = t;
+          t = D[i - S - 1] + 1.41; if (t < v) v = t;
+          t = D[i - S + 1] + 1.41; if (t < v) v = t;
+          D[i] = v;
+        }
+      }
+    }
+    let top = 0, topV = 0;
+    for (let y = yEnd; y >= yStart; y--) {
+      const row = y * S;
+      for (let x = xEnd; x >= xStart; x--) {
+        const i = row + x;
+        let v = D[i];
+        if (v) {
+          let t = D[i + 1] + 1; if (t < v) v = t;
+          t = D[i + S] + 1; if (t < v) v = t;
+          t = D[i + S + 1] + 1.41; if (t < v) v = t;
+          t = D[i + S - 1] + 1.41; if (t < v) v = t;
+          D[i] = v;
+          if (v > topV) { topV = v; top = i; }
+        }
+      }
+    }
+    if (!topV) return null;
+    const ex = (top % S) / R, ey = Math.floor(top / S) / R;
+    const bx0 = minX / R, bx1 = maxX / R, by0 = minY / R, by1 = maxY / R;
     const inside = (x, y) => {
       const px = Math.round(x * R), py = Math.round(y * R);
-      return px >= 0 && py >= 0 && px < S && py < S && a[(py * S + px) * 4 + 3] > 127;
+      return px >= minX && py >= minY && px <= maxX && py <= maxY && a[(py * S + px) * 4 + 3] > 127;
     };
-    // the eye: a chamfer distance to the outside, two passes, and its peak
-    const D = new Float32Array(S * S);
-    for (let i = 0; i < S * S; i++) D[i] = a[i * 4 + 3] > 127 ? 1e9 : 0;
-    const pass = (i, j, k) => { if (D[j] + k < D[i]) D[i] = D[j] + k; };
-    for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) {
-      const i = y * S + x;
-      if (D[i]) { pass(i, i - 1, 1); pass(i, i - S, 1); pass(i, i - S - 1, 1.41); pass(i, i - S + 1, 1.41); }
-    }
-    let top = 0;
-    for (let y = S - 2; y > 0; y--) for (let x = S - 2; x > 0; x--) {
-      const i = y * S + x;
-      if (D[i]) { pass(i, i + 1, 1); pass(i, i + S, 1); pass(i, i + S + 1, 1.41); pass(i, i + S - 1, 1.41); }
-      if (D[i] > D[top]) top = i;
-    }
-    if (!D[top]) return null;
-    const ex = (top % S) / R, ey = Math.floor(top / S) / R;
-    // the lattice's places inside, u viewBox units a step, around the eye
+    const countWithin = (u) => {
+      const stepY = 0.8660254 * u, hole = (HOLE * u) ** 2;
+      const r0 = Math.floor((by0 - ey) / stepY), r1 = Math.ceil((by1 - ey) / stepY);
+      let cnt = 0;
+      for (let r = r0; r <= r1; r++) {
+        const y = ey + r * stepY;
+        const off = ex + (r & 1) * 0.5 * u;
+        let x = off + Math.ceil((bx0 - off) / u) * u;
+        const dy2 = (y - ey) ** 2;
+        for (; x <= bx1; x += u) if ((x - ex) ** 2 + dy2 >= hole && inside(x, y)) cnt++;
+      }
+      return cnt;
+    };
     const within = (u) => {
-      const ps = [], r0 = -Math.floor(ey / (.866 * u)), hole = (HOLE * u) ** 2;
-      for (let r = r0; ey + r * .866 * u < 44; r++) {
-        const y = ey + r * .866 * u;
-        let x = ex + (r & 1) * .5 * u;
-        for (x -= Math.floor(x / u) * u; x < 44; x += u) if (inside(x, y) && (x - ex) ** 2 + (y - ey) ** 2 >= hole) ps.push([x, y]);
+      const ps = [], stepY = 0.8660254 * u, hole = (HOLE * u) ** 2;
+      const r0 = Math.floor((by0 - ey) / stepY), r1 = Math.ceil((by1 - ey) / stepY);
+      for (let r = r0; r <= r1; r++) {
+        const y = ey + r * stepY;
+        const off = ex + (r & 1) * 0.5 * u;
+        let x = off + Math.ceil((bx0 - off) / u) * u;
+        const dy2 = (y - ey) ** 2;
+        for (; x <= bx1; x += u) if ((x - ex) ** 2 + dy2 >= hole && inside(x, y)) ps.push([x, y]);
       }
       return ps;
     };
-    let lo = .05, hi = 6;
-    if (within(lo).length < N) return null;
-    for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; if (within(m).length >= N) lo = m; else hi = m; }
+    const areaVB = areaPx / (R * R);
+    const uEst = Math.max(0.08, Math.min(5.5, Math.sqrt(areaVB / (Math.max(1, N) * 0.8660254))));
+    let lo = Math.max(0.05, uEst * 0.72), hi = Math.min(6, uEst * 1.35);
+    while (lo > 0.05 && countWithin(lo) < N) lo = Math.max(0.05, lo * 0.65);
+    if (countWithin(lo) < N) return null;
+    while (hi < 6 && countWithin(hi) >= N) hi = Math.min(6, hi * 1.4);
+    for (let k = 0; k < 14; k++) {
+      const m = (lo + hi) * 0.5;
+      if (countWithin(m) >= N) lo = m; else hi = m;
+    }
     const u = lo;
     let ps = within(u).map(([x, y]) => [(x - ex) / u, (y - ey) / u]);
-    // the ones left over: those with the least of the bird around them
     if (ps.length > N) {
       const round = (x, y) => { let k = 0; for (let j = 0; j < 8; j++) if (inside(ex + (x + Math.cos(j * TAU / 8) * .6) * u, ey + (y + Math.sin(j * TAU / 8) * .6) * u)) k++; return k; };
       ps = ps.map((p) => [p[0], p[1], round(p[0], p[1]), Math.hypot(p[0], p[1])])
@@ -133,10 +193,11 @@
     }
     const cells = ps.map(([x, y]) => ({ x, y, e: Math.hypot(x, y), a: Math.atan2(y, x) })).sort((p, q) => p.e - q.e || p.a - q.a);
     const x0 = new Float32Array(N), x1 = new Float32Array(N), y0 = new Float32Array(N), y1 = new Float32Array(N);
-    cells.forEach((c, n) => {
+    for (let n = 0; n < cells.length; n++) {
+      const c = cells[n];
       x0[n] = Math.min(c.x, n ? x0[n - 1] : 0); x1[n] = Math.max(c.x, n ? x1[n - 1] : 0);
       y0[n] = Math.min(c.y, n ? y0[n - 1] : 0); y1[n] = Math.max(c.y, n ? y1[n - 1] : 0);
-    });
+    }
     return { cells, x0, x1, y0, y1 };
   };
 
@@ -144,19 +205,15 @@
     const N = d.p.length, V = d.v.length;
     const big = img ? birdOf(img, N) : null;
     const END = d.t[V - 1] || 1;
-    // events oldest first: minutes, person, release, and the step they land on
     const evT = [], evP = [], evV = [];
     for (const [vi, ...ps] of d.e) for (const p of ps) if (p >= 0 && p < N) { evT.push(d.t[vi]); evP.push(p); evV.push(vi); }
     const evS = Int16Array.from(evT, (t) => Math.min(STEPS - 1, Math.floor((t / END) * STEPS)));
-    // what a face's card says, from the whole history
     const total = new Uint16Array(N), first = new Int32Array(N).fill(-1);
     for (const [vi, ...ps] of d.e) for (const p of ps) { if (p < 0 || p >= N) continue; total[p]++; if (first[p] < 0) first[p] = vi; }
-    // each step's newcomers and returns, and each bar's intensity: how many
-    // it credits, and how far the history has come
     const hits = Array.from({ length: STEPS }, () => [0, 0]);
     {
-      const seen = new Uint8Array(N);
-      evS.forEach((s, k) => { const p = evP[k]; if (seen[p]) hits[s][1]++; else { seen[p] = 1; hits[s][0]++; } });
+      const seen0 = new Uint8Array(N);
+      evS.forEach((s, k) => { const p = evP[k]; if (seen0[p]) hits[s][1]++; else { seen0[p] = 1; hits[s][0]++; } });
     }
     const act = new Float64Array(BARS);
     hits.forEach(([n, m], s) => { act[s >> 4] += n + m / 2; });
@@ -164,7 +221,6 @@
     const bars = Array.from(act, (a, b) => Math.min(1, .42 * Math.sqrt(a / actPeak) + .62 * (b / (BARS - 1))));
     bars[BARS - 1] = 1;
     const level = (p) => bars[Math.max(0, Math.min(BARS - 1, Math.floor(p / 16)))];
-    // the bar under it: credits per day
     const days = Math.floor(END / 1440) + 1;
     const perDay = new Uint16Array(days);
     for (const t of evT) perDay[Math.min(days - 1, Math.floor(t / 1440))]++;
@@ -172,16 +228,19 @@
 
     const ICON = (cls, body, stroke) => `<svg class="${cls}" viewBox="0 0 16 16" ${stroke ? 'fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"' : 'fill="currentColor"'} aria-hidden="true">${body}</svg>`;
     const SPEAKER = '<path fill="currentColor" stroke="none" d="M2.5 6.4c0-.3.2-.5.5-.5h2.1l3.4-2.6c.3-.2.8 0 .8.4v8.6c0 .4-.5.6-.8.4L5.1 10.1H3a.5.5 0 0 1-.5-.5Z"/>';
-    root.innerHTML = `<div class="rp-stage" role="img"><canvas></canvas><div class="rp-bird"><img class="bird" src="/img/magpie-small.svg" alt="" width="40" height="40"></div><div class="rp-hud"><div><div class="rp-date"></div><div class="rp-ver mono"></div></div><div class="rp-count"></div></div><ol class="rp-feed" aria-hidden="true"></ol><div class="rp-tip" aria-hidden="true"></div></div>` +
-      `<div class="rp-bar"><button class="icon-btn rp-play" type="button">${ICON("i-play", '<path d="M5 3.4v9.2c0 .4.4.6.7.4l7-4.6a.5.5 0 0 0 0-.8l-7-4.6c-.3-.2-.7 0-.7.4Z"/>')}${ICON("i-pause", '<rect x="4" y="3" width="2.6" height="10" rx=".8"/><rect x="9.4" y="3" width="2.6" height="10" rx=".8"/>')}</button>` +
+    root.innerHTML = `<div class="rp-stage" role="img"><canvas class="rp-fx"></canvas><canvas class="rp-layer" aria-hidden="true"></canvas><div class="rp-bird"><img class="bird" src="/img/magpie-small.svg" alt="" width="40" height="40"></div><div class="rp-hud"><div><div class="rp-date"></div><div class="rp-ver mono"></div></div><div class="rp-count"><b>0</b>${W.countParts[0]}<b>0</b>${W.countParts[1]}</div></div><ol class="rp-feed" aria-hidden="true"></ol><div class="rp-tip" aria-hidden="true"></div></div>` +
+      `<div class="rp-bar"><button class="icon-btn rp-play" type="button">${ICON("i-play", '<path d="M5 3.6c0-.45.5-.73.88-.5l7.4 4.4a.58.58 0 0 1 0 1l-7.4 4.4A.58.58 0 0 1 5 12.4Z"/>')}${ICON("i-pause", '<rect x="3.5" y="3" width="3" height="10" rx="1"/><rect x="9.5" y="3" width="3" height="10" rx="1"/>')}</button>` +
       `<div class="rp-hist" role="slider" tabindex="0" aria-valuemin="0"><canvas></canvas></div>` +
-      `<button class="icon-btn rp-sound" type="button" aria-pressed="false">${ICON("i-off", SPEAKER + '<path d="M11.4 6.3l3 3.4M14.4 6.3l-3 3.4"/>', true)}${ICON("i-on", SPEAKER + '<path d="M11.2 5.8a3.2 3.2 0 0 1 0 4.4M12.9 4.2a5.6 5.6 0 0 1 0 7.6"/>', true)}</button>` +
-      `<button class="icon-btn rp-full" type="button" aria-pressed="false">${ICON("i-grow", '<path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9.3 6.7M2.5 13.5l4.2-4.2"/>', true)}${ICON("i-shrink", '<path d="M13.5 6.5h-4v-4M2.5 9.5h4v4M9.5 6.5l4-4M6.5 9.5l-4 4"/>', true)}</button></div>`;
+      `<button class="icon-btn rp-sound" type="button" aria-pressed="false">${ICON("i-off", SPEAKER + '<path d="M11.3 6.2l3.4 3.6M14.7 6.2l-3.4 3.6"/>', true)}${ICON("i-on", SPEAKER + '<path d="M11.3 5.5a3.6 3.6 0 0 1 0 5M13.2 3.7a6.2 6.2 0 0 1 0 8.6"/>', true)}</button>` +
+      `<button class="icon-btn rp-full" type="button" aria-pressed="false">${ICON("i-grow", '<path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/>', true)}${ICON("i-shrink", '<path d="M6 2.5V6H2.5M10 2.5V6h3.5M13.5 10H10v3.5M2.5 10H6v3.5"/>', true)}</button></div>`;
     const stage = root.querySelector(".rp-stage");
     stage.setAttribute("aria-label", W.label);
-    const cv = stage.querySelector("canvas"), ctx = cv.getContext("2d");
+    const cv = stage.querySelector("canvas.rp-fx"), ctx = cv.getContext("2d");
+    const layer = stage.querySelector("canvas.rp-layer"), lg = layer.getContext("2d");
     const bird = stage.querySelector(".rp-bird");
     const elDate = stage.querySelector(".rp-date"), elVer = stage.querySelector(".rp-ver"), elCount = stage.querySelector(".rp-count");
+    const elCountBs = elCount.querySelectorAll("b");
+    const elPeopleN = elCountBs[0], elRelN = elCountBs[1];
     const feed = stage.querySelector(".rp-feed"), tip = stage.querySelector(".rp-tip");
     const btn = root.querySelector(".rp-play"), hist = root.querySelector(".rp-hist"), snd = root.querySelector(".rp-sound"), fullBtn = root.querySelector(".rp-full");
     const hv = hist.querySelector("canvas"), hctx = hv.getContext("2d");
@@ -190,14 +249,21 @@
     snd.setAttribute("aria-label", W.sound);
     snd.title = W.sound;
     root.hidden = false;
-    // the music is its own file, fetched now so a click can start it at once
-    if (window.AudioContext || window.webkitAudioContext) {
+
+    // Load contributors-music.js lazily only when the user hovers/focuses/clicks Sound
+    let musicLoading = false;
+    const ensureMusic = () => {
+      if (musicLoading || window.magpieMusic) return;
+      musicLoading = true;
       const ms = document.createElement("script");
       ms.src = "/contributors-music.js";
       document.head.append(ms);
+    };
+    if (window.AudioContext || window.webkitAudioContext) {
+      snd.addEventListener("pointerenter", ensureMusic, { once: true });
+      snd.addEventListener("focus", ensureMusic, { once: true });
     } else snd.hidden = true;
 
-    // colours, read again when the theme changes
     let C = {};
     const colours = () => {
       const s = getComputedStyle(document.documentElement);
@@ -206,18 +272,27 @@
     };
     colours();
 
-    // --- places: the bird's, or a hex lattice, nearest the middle first,
-    // stretched to the stage ---
+    // --- places & O(1) spatial hash grid for hover ---
     let w = 0, h = 0, dpr = 1, ax = 1, ay = 1, cells = [], cx = 0, cy = 0, maxPx = MAXPX;
+    let grid = null;
+    const gridKey = (gx, gy) => ((gx + 2048) << 12) | (gy + 2048);
+    const buildGrid = () => {
+      grid = new Map();
+      for (let k = 0; k < cells.length; k++) {
+        const key = gridKey(Math.floor(cells[k].x), Math.floor(cells[k].y));
+        let arr = grid.get(key);
+        if (!arr) grid.set(key, (arr = []));
+        arr.push(k);
+      }
+    };
     const layout = () => {
       w = stage.clientWidth; h = stage.clientHeight; dpr = Math.min(2, devicePixelRatio || 1);
       cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
       const hw = hist.clientWidth, hh = hist.clientHeight;
       hv.width = Math.round(hw * dpr); hv.height = Math.round(hh * dpr);
       cx = w / 2; cy = h / 2 + 12;
-      // a stage filling the window lets the first faces grow with it
       maxPx = Math.max(MAXPX, Math.min(72, Math.round(Math.min(w, h) / 9)));
-      if (big) { cells = big.cells; return; }
+      if (big) { cells = big.cells; if (!grid) buildGrid(); return; }
       ax = Math.sqrt(Math.max(.5, w / Math.max(1, h - 24))); ay = 1 / ax;
       const R = Math.sqrt(N * 0.866 / Math.PI) + HOLE + 2;
       const list = [];
@@ -231,42 +306,57 @@
       }
       list.sort((p, q) => p.e - q.e || p.a - q.a);
       cells = list.slice(0, N);
+      buildGrid();
     };
-    // pixels per lattice step that fit everyone placed up to e
     const fit = (e) => Math.min((w / 2 - 12) / ((e + .7) * ax), (h / 2 - 22) / ((e + .7) * ay));
 
-    // --- faces ---
-    // Pictures are asked for in the order the history needs them, a few at
-    // a time, and only once the page has loaded and the replay is near the
-    // screen: until then they would hold up the page's own load and its
-    // table's pictures. Each is decoded off the main thread before it is
-    // drawn.
-    const faces = new Array(N); // a loaded face: { img, sprite, at }
+    // --- faces: shared 2048x2048 circular sprite atlases (1–2 canvases total, never 2,300+) ---
+    const initial = (name) => ((String(name).match(/[\p{L}\p{N}]/u) || ["?"])[0]).toUpperCase();
+    const initials = d.p.map((p) => initial(p[0]));
+    const faces = new Array(N);
+    const atlases = [];
+    let nextTile = 0;
+    const packAvatar = (im, keepHi) => {
+      const s = nextTile++;
+      const pi = Math.floor(s / APER), rem = s - pi * APER;
+      const row = Math.floor(rem / ACOLS), col = rem - row * ACOLS;
+      while (atlases.length <= pi) {
+        const c = document.createElement("canvas");
+        c.width = c.height = ATLAS;
+        atlases.push({ c, g: c.getContext("2d") });
+      }
+      const { c, g } = atlases[pi];
+      const sx = col * SPRITE, sy = row * SPRITE;
+      g.save();
+      g.beginPath(); g.arc(sx + SPRITE / 2, sy + SPRITE / 2, SPRITE / 2, 0, TAU); g.clip();
+      g.drawImage(im, sx, sy, SPRITE, SPRITE);
+      g.restore();
+      return { atlas: c, sx, sy, img: keepHi ? im : null };
+    };
+
     const queue = [];
     let qi = 0, inFlight = 0, open = false;
     const FLIGHTS = 16;
     const pump = () => {
       while (open && inFlight < FLIGHTS && qi < queue.length) {
-        const i = queue[qi++], img = new Image();
+        const i = queue[qi++], im = new Image();
         inFlight++;
-        img.referrerPolicy = "no-referrer";
-        img.decoding = "async";
+        im.referrerPolicy = "no-referrer";
+        im.decoding = "async";
         const done = () => { inFlight--; pump(); };
-        img.onload = () => {
-          (img.decode ? img.decode() : Promise.resolve()).catch(() => {}).then(() => {
-            const sp = document.createElement("canvas");
-            sp.width = sp.height = SPRITE;
-            const g = sp.getContext("2d");
-            g.beginPath(); g.arc(SPRITE / 2, SPRITE / 2, SPRITE / 2, 0, TAU); g.clip();
-            g.drawImage(img, 0, 0, SPRITE, SPRITE);
-            faces[i] = { img, sprite: sp, at: slot[i] >= 0 ? performance.now() : 0 };
+        im.onload = () => {
+          (im.decode ? im.decode() : Promise.resolve()).catch(() => {}).then(() => {
+            // Keep full-res img only for the first ~30 early faces when zoomed > 48px
+            const av = packAvatar(im, slot[i] >= 0 && slot[i] < 32);
+            av.at = slot[i] >= 0 ? performance.now() : 0;
+            faces[i] = av;
             if (kept[i] === 1) fading.push(i);
             wake();
             done();
           });
         };
-        img.onerror = done;
-        img.src = d.p[i][1];
+        im.onerror = done;
+        im.src = d.p[i][1];
       }
       if (qi > 512 && qi === queue.length) { queue.length = 0; qi = 0; }
     };
@@ -276,20 +366,14 @@
       queue.push(i);
       pump();
     };
-    const initial = (name) => ((String(name).match(/[\p{L}\p{N}]/u) || ["?"])[0]).toUpperCase();
 
     // --- the history so far, by step ---
     let pos = 0, T = 0, ei = 0, vi = -1, placed = 0, ahead = 0;
     const slot = new Int32Array(N).fill(-1), order = [], born = new Float64Array(N), lit = new Float64Array(N);
-    // what plays over the faces: rays to the people one release credits,
-    // rings out from the bird on the beat, and a wave across
-    // everyone every four bars once it is loud enough, and at the end
-    // the camera: its scale (pixels a lattice step) and the place in the
-    // middle of the stage (lattice steps from the eye)
-    let threads = [], rings = [], waves = [], cam = MAXPX, panX = 0, panY = 0, feedAt = 0, lastBeat = -1, lastPhrase = -1;
+    let threads = [], rings = [], waves = [], litNow = [], cam = MAXPX, panX = 0, panY = 0, feedAt = 0, lastBeat = -1, lastPhrase = -1;
     const reset = () => {
       pos = 0; T = 0; ei = 0; ahead = 0; vi = -1; placed = 0; slot.fill(-1); order.length = 0; born.fill(-1e9); lit.fill(-1e9);
-      threads = []; rings = []; waves = []; lastBeat = -1; lastPhrase = -1; feed.textContent = "";
+      threads = []; rings = []; waves = []; litNow = []; lastBeat = -1; lastPhrase = -1; feed.textContent = "";
     };
     reset();
     const advance = (p, now, quiet) => {
@@ -311,7 +395,6 @@
       }
       if (!quiet) tie();
       if (quiet || still.matches) { lastBeat = Math.floor(pos / 4); lastPhrase = Math.floor(pos / 64); return; }
-      // the beat: a ring a beat once the kick is in, a ring a bar before
       const beat = Math.floor(pos / 4);
       if (beat !== lastBeat && pos < STEPS) {
         lastBeat = beat;
@@ -334,9 +417,6 @@
       wake();
     };
     const toStep = (t) => (t / END) * STEPS;
-    // The camera holds everyone placed so far: on the lattice, the ring out
-    // to the last; in the bird, the disc out to the last, cut to the bird,
-    // and the stage's middle follows that from the eye to the bird's middle.
     const extent = () => {
       const n = Math.min(placed, cells.length) - 1, e = n >= 0 ? cells[n].e : HOLE + 1, L = N - 1;
       const x0 = Math.min(n >= 0 ? big.x0[n] : 0, Math.max(-e, big.x0[L])), x1 = Math.max(n >= 0 ? big.x1[n] : 0, Math.min(e, big.x1[L]));
@@ -352,7 +432,6 @@
 
     const arrive = (name) => {
       const li = document.createElement("li");
-      // a long name is shortened, so the line stays clear of the faces
       const cut = [...String(name)];
       li.textContent = "+ " + (cut.length > 26 ? cut.slice(0, 25).join("") + "…" : name);
       feed.append(li);
@@ -365,22 +444,20 @@
       }
     };
 
-    // --- drawing ---
-    // what the page shows in words is written only when it changes: the
-    // page's own scripts and anything watching it see one change a day of
-    // history, not one a frame
-    let shown = { date: "", ver: "", count: "" };
+    // --- zero-reflow HUD ---
+    let shown = { date: "", ver: "", p: -1, r: -1 };
     const hud = () => {
       const date = day.format(new Date((d.t0 + T * 60) * 1000));
       const ver = vi >= 0 ? "v" + d.v[vi] : "";
-      const count = W.count(num.format(placed), num.format(vi + 1));
       if (date !== shown.date || ver !== shown.ver) {
         hist.setAttribute("aria-valuenow", String(Math.round(T)));
         hist.setAttribute("aria-valuetext", date + (ver ? " · " + ver : ""));
       }
       if (date !== shown.date) elDate.textContent = shown.date = date;
       if (ver !== shown.ver) elVer.textContent = shown.ver = ver;
-      if (count !== shown.count) elCount.innerHTML = shown.count = count;
+      if (placed !== shown.p) { shown.p = placed; elPeopleN.textContent = num.format(placed); }
+      const rc = vi + 1;
+      if (rc !== shown.r) { shown.r = rc; elRelN.textContent = num.format(rc); }
     };
     let histAt = -1;
     const drawHist = () => {
@@ -390,34 +467,33 @@
       histAt = x;
       hctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       hctx.clearRect(0, 0, hw, hh);
-      const bw = hw / days, now = T / 1440;
+      const bw = hw / days, cur = T / 1440;
       for (let k = 0; k < days; k++) {
         const bh = Math.max(1, (perDay[k] / peak) * (hh - 4));
-        hctx.fillStyle = k < now ? C.ink3 : C.line;
+        hctx.fillStyle = k < cur ? C.ink3 : C.line;
         hctx.fillRect(k * bw + bw * .12, hh - bh, Math.max(1, bw * .76), bh);
       }
       hctx.fillStyle = C.ink;
       hctx.fillRect(Math.min(hw - 1.5, x), 0, 1.5, hh);
     };
-    // a face as it is now: its picture, fading in over its place if it came
-    // after the place was shown, or the empty place with its letter
+
     const fadeOf = (f, now) => (f && f.at ? (now - f.at) / 180 : 1);
     const face = (g, i, x, y, r, now) => {
       const f = faces[i];
       const fade = fadeOf(f, now);
       if (f && fade >= 1) {
-        if (r * 2 * dpr > SPRITE) {
+        if (f.img && r * 2 * dpr > SPRITE) {
           g.save(); g.beginPath(); g.arc(x, y, r, 0, TAU); g.clip();
           g.drawImage(f.img, x - r, y - r, r * 2, r * 2);
           g.restore();
-        } else g.drawImage(f.sprite, x - r, y - r, r * 2, r * 2);
+        } else g.drawImage(f.atlas, f.sx, f.sy, SPRITE, SPRITE, x - r, y - r, r * 2, r * 2);
         return;
       }
       if (f) {
         const a = g.globalAlpha;
         g.fillStyle = C.code; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
         g.globalAlpha = a * out(Math.max(0, fade));
-        g.drawImage(f.sprite, x - r, y - r, r * 2, r * 2);
+        g.drawImage(f.atlas, f.sx, f.sy, SPRITE, SPRITE, x - r, y - r, r * 2, r * 2);
         g.globalAlpha = a;
         busy = true;
         return;
@@ -429,28 +505,19 @@
         g.fillStyle = C.ink3;
         g.font = `600 ${Math.round(r * .9)}px system-ui, sans-serif`;
         g.textAlign = "center"; g.textBaseline = "middle";
-        g.fillText(initial(d.p[i][0]), x, y + r * .05);
+        g.fillText(initials[i], x, y + r * .05);
       }
     };
-    // where a newcomer is q of the way along its flight from the small bird
-    // (at ox, oy): a shallow arc, bending one way or the other by who it is
     const flight = (i, n, s, q, ox, oy) => {
       const ex = cells[n].x * s, ey = cells[n].y * s, bend = (i & 1 ? .2 : -.2) * Math.sin(q * Math.PI);
       return [ox + ex * q - ey * bend, oy + ey * q + ex * bend];
     };
 
-    // Everyone who has settled in their place is drawn once into a layer,
-    // at the camera's scale then (s0), and the layer is drawn each frame
-    // scaled by s / s0 around the middle: every place and size is in
-    // proportion to the scale, so that is the same picture. Only what
-    // moves is drawn again each frame: newcomers, the faces a ring or a wave
-    // is passing, the lit ones and pictures fading in. The layer is drawn
-    // again when the camera has moved more than SNAP from s0.
-    const SNAP = .02, PAD = .08;
-    const layer = document.createElement("canvas"), lg = layer.getContext("2d");
-    let s0 = 0, lw = 0, lh = 0, upTo = 0, lx = 0, ly = 0; // lx, ly: the camera's middle then
-    const kept = new Uint8Array(N); // 0 not in the layer, 1 as its empty place, 2 as its picture
-    let fresh = [], fading = [], glowing = [], litNow = [];
+    // --- CSS-composited static layer + batched rebuild ---
+    const SNAP_MOVE = .14, SNAP_REST = .02, PAD = .08;
+    let s0 = 0, lw = 0, lh = 0, upTo = 0, lx = 0, ly = 0, layerTf = "";
+    const kept = new Uint8Array(N);
+    let fresh = [], fading = [], glowing = [];
     const settle = () => (still.matches ? POP : FLY);
     const keep = (n, now) => {
       const i = order[n], r = s0 * .44;
@@ -458,40 +525,91 @@
       const f = faces[i], whole = !!f && fadeOf(f, now) >= 1;
       if (x < -lw * PAD - r || y < -lh * PAD - r || x > lw * (1 + PAD) + r || y > lh * (1 + PAD) + r) { kept[i] = whole ? 2 : 1; return; }
       if (kept[i] === 1) {
-        // the empty place goes, so its edge doesn't show around the picture
         lg.globalCompositeOperation = "destination-out";
         lg.beginPath(); lg.arc(x, y, r + .75, 0, TAU); lg.fill();
         lg.globalCompositeOperation = "source-over";
       }
       lg.globalAlpha = 1;
-      face(lg, i, x, y, r, whole ? now : -1); // not whole yet: its empty place
+      face(lg, i, x, y, r, whole ? now : -1);
       kept[i] = whole ? 2 : 1;
       if (f && !whole && !fading.includes(i)) fading.push(i);
     };
+    // Batched rebuild: draws all placeholder circles in 1 path fill + 1 stroke,
+    // then blits loaded avatars from the 1–2 shared atlases.
     const rebuild = (now) => {
       s0 = cam; lw = w; lh = h; lx = panX; ly = panY;
-      const lpw = Math.round(w * (1 + 2 * PAD) * dpr), lph = Math.round(h * (1 + 2 * PAD) * dpr);
-      if (layer.width !== lpw || layer.height !== lph) { layer.width = lpw; layer.height = lph; }
+      const cssW = Math.round(w * (1 + 2 * PAD)), cssH = Math.round(h * (1 + 2 * PAD));
+      const lpw = Math.round(cssW * dpr), lph = Math.round(cssH * dpr);
+      if (layer.width !== lpw || layer.height !== lph) {
+        layer.width = lpw; layer.height = lph;
+        layer.style.width = cssW + "px"; layer.style.height = cssH + "px";
+      }
       lg.setTransform(dpr, 0, 0, dpr, w * PAD * dpr, h * PAD * dpr);
       lg.globalCompositeOperation = "source-over";
-      lg.clearRect(-w * PAD, -h * PAD, w * (1 + 2 * PAD), h * (1 + 2 * PAD));
+      lg.globalAlpha = 1;
+      lg.clearRect(-w * PAD, -h * PAD, cssW, cssH);
       kept.fill(0); fresh = []; fading = [];
       const S = settle(), M = Math.min(order.length, cells.length);
-      for (upTo = 0; upTo < M; upTo++) if (now - born[order[upTo]] < S) fresh.push(upTo); else keep(upTo, now);
+      const r = s0 * .44, d2 = r * 2, hiRes = d2 * dpr > SPRITE;
+      const minX = -lw * PAD - r, minY = -lh * PAD - r, maxX = lw * (1 + PAD) + r, maxY = lh * (1 + PAD) + r;
+      const emptyIdx = [];
+      for (upTo = 0; upTo < M; upTo++) {
+        const i = order[upTo];
+        if (now - born[i] < S) { fresh.push(upTo); continue; }
+        const c = cells[upTo];
+        const x = cx + (c.x - lx) * s0, y = cy + (c.y - ly) * s0;
+        const f = faces[i], whole = !!f && fadeOf(f, now) >= 1;
+        if (x < minX || y < minY || x > maxX || y > maxY) { kept[i] = whole ? 2 : 1; continue; }
+        if (whole) {
+          if (hiRes && f.img) {
+            lg.save(); lg.beginPath(); lg.arc(x, y, r, 0, TAU); lg.clip();
+            lg.drawImage(f.img, x - r, y - r, d2, d2);
+            lg.restore();
+          } else {
+            lg.drawImage(f.atlas, f.sx, f.sy, SPRITE, SPRITE, x - r, y - r, d2, d2);
+          }
+          kept[i] = 2;
+        } else {
+          emptyIdx.push(upTo, x, y);
+          kept[i] = 1;
+          if (f) fading.push(i);
+        }
+      }
+      if (emptyIdx.length) {
+        lg.fillStyle = C.code;
+        lg.beginPath();
+        for (let k = 0; k < emptyIdx.length; k += 3) {
+          const x = emptyIdx[k + 1], y = emptyIdx[k + 2];
+          lg.moveTo(x + r, y);
+          lg.arc(x, y, r, 0, TAU);
+        }
+        lg.fill();
+        if (r >= 3) {
+          lg.strokeStyle = C.line;
+          lg.lineWidth = 1;
+          lg.stroke();
+        }
+        if (r >= 9) {
+          lg.fillStyle = C.ink3;
+          lg.font = `600 ${Math.round(r * .9)}px system-ui, sans-serif`;
+          lg.textAlign = "center"; lg.textBaseline = "middle";
+          const yOff = r * .05;
+          for (let k = 0; k < emptyIdx.length; k += 3) {
+            lg.fillText(initials[order[emptyIdx[k]]], emptyIdx[k + 1], emptyIdx[k + 2] + yOff);
+          }
+        }
+      }
     };
     const unkept = () => { s0 = 0; };
-    // the faces whose place is in [e0, e1): cells are nearest the middle first
     const from = (e, hi) => { let lo = 0; while (lo < hi) { const m = (lo + hi) >> 1; if (cells[m].e < e) lo = m + 1; else hi = m; } return lo; };
 
-    let busy = false, seen = true, mark = new Uint32Array(N), stamp = 0;
-    const draw = (now) => {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, w, h);
+    let busy = false, seen = true, mark = new Uint32Array(N), stamp = 0, fxDrawn = false;
+    let birdAt = "";
+
+    const draw = (now, moving) => {
       const k = level(pos);
-      // on the beat everything breathes, a little more the louder it is
       const beat = playing && !still.matches && k >= KICK ? Math.pow(Math.max(0, 1 - (pos % 4) / 1.6), 2) : 0;
       const s = cam * (1 + .01 * beat * k), r = cam * .44;
-      // the eye on the stage: everything is placed from it
       const ox = cx - panX * s, oy = cy - panY * s;
       busy = beat > 0;
       const M = Math.min(order.length, cells.length);
@@ -499,22 +617,19 @@
 
       rings = rings.filter((g) => now - g.at < 1100);
       threads = threads.filter((t) => now - t.at < 700);
-      // how far out each ring is, in places from the middle
       const ringAt = rings.map((g) => { const q = (now - g.at) / 1100; return { q, e: HOLE * .8 + out(q) * reach * 1.15, k: g.k }; });
       waves = waves.filter((v) => now - v.at < v.ms);
       const waveAt = waves.map((v) => ({ e: out((now - v.at) / v.ms) * (reach + 2), k: v.k }));
       busy = busy || rings.length > 0 || threads.length > 0 || waves.length > 0;
       const glowOf = (e) => {
         let glow = 0;
-        for (const v of waveAt) { const dd = v.e - e; if (dd > 0 && dd < 2) glow = Math.max(glow, Math.sin((Math.PI * dd) / 2) * v.k); }
-        // a beat's ring lifts the faces it passes, a little
-        for (const g of ringAt) { const dd = g.e - e; if (dd > 0 && dd < 1.4) glow = Math.max(glow, Math.sin((Math.PI * dd) / 1.4) * g.k * .4 * (1 - g.q)); }
+        for (let j = 0; j < waveAt.length; j++) { const v = waveAt[j], dd = v.e - e; if (dd > 0 && dd < 2) glow = Math.max(glow, Math.sin((Math.PI * dd) * 0.5) * v.k); }
+        for (let j = 0; j < ringAt.length; j++) { const g = ringAt[j], dd = g.e - e; if (dd > 0 && dd < 1.4) glow = Math.max(glow, Math.sin((Math.PI * dd) / 1.4) * g.k * .4 * (1 - g.q)); }
         return glow;
       };
 
-      // the layer: kept up to date, then drawn at this frame's scale
-      // (again when the camera has moved half the layer's margin)
-      if (!s0 || Math.abs(cam / s0 - 1) > SNAP || lw !== w || lh !== h || M < upTo || Math.abs(panX - lx) * cam > w * PAD / 2 || Math.abs(panY - ly) * cam > h * PAD / 2) rebuild(now);
+      const snap = moving ? SNAP_MOVE : SNAP_REST;
+      if (!s0 || Math.abs(cam / s0 - 1) > snap || lw !== w || lh !== h || M < upTo || Math.abs(panX - lx) * cam > w * PAD / 2 || Math.abs(panY - ly) * cam > h * PAD / 2) rebuild(now);
       const S = settle();
       if (fresh.length) {
         const still_ = [];
@@ -530,110 +645,110 @@
         }
         fading = left;
       }
-      const z = s / s0;
-      ctx.globalAlpha = 1;
-      const lox = cx - lx * s0, loy = cy - ly * s0;
-      ctx.drawImage(layer, ox - (lox + w * PAD) * z, oy - (loy + h * PAD) * z, w * (1 + 2 * PAD) * z, h * (1 + 2 * PAD) * z);
 
-      // over it, what moves: first the places a ring or a wave is passing
+      // GPU-composited transform on the static layer: zero per-frame bitmap blit
+      const z = s / s0;
+      const lox = cx - lx * s0, loy = cy - ly * s0;
+      const tx = ox - (lox + w * PAD) * z, ty = oy - (loy + h * PAD) * z;
+      const ltf = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${z.toFixed(5)})`;
+      if (ltf !== layerTf) layer.style.transform = layerTf = ltf;
+
       stamp++;
       glowing = [];
       const band = (e0, e1) => { for (let n = from(e0, M); n < M && cells[n].e < e1; n++) if (mark[n] !== stamp) { mark[n] = stamp; glowing.push(n); } };
       for (const v of waveAt) band(v.e - 2, v.e);
       for (const g of ringAt) band(g.e - 1.4, g.e);
-      const at = (n) => [ox + cells[n].x * s, oy + cells[n].y * s];
-      for (const n of glowing) {
-        const i = order[n];
-        if (now - born[i] < S || kept[i] === 0) continue;
-        const glow = glowOf(cells[n].e);
-        if (glow <= .01) continue;
-        const [x, y] = at(n), rr = r * (1 + .16 * glow);
-        if (x < -rr || y < -rr || x > w + rr || y > h + rr) continue;
-        ctx.globalAlpha = 1;
-        face(ctx, i, x, y, rr, now);
-        if (glow > .02) {
-          ctx.globalAlpha = glow * .55; ctx.strokeStyle = C.ink; ctx.lineWidth = 1;
-          ctx.beginPath(); ctx.arc(x, y, rr + 1.5, 0, TAU); ctx.stroke();
-        }
-      }
-      // pictures that came in after their place was shown, fading in
-      for (const i of fading) {
-        const n = slot[i]; if (n < 0 || n >= M || now - born[i] < S) continue;
-        const [x, y] = at(n), rr = r * (1 + .16 * glowOf(cells[n].e));
-        ctx.globalAlpha = 1;
-        face(ctx, i, x, y, rr, now);
-      }
-      // newcomers just landed (reduced motion: fading in where they are)
-      const flying = [];
-      for (const n of fresh) {
-        const i = order[n], age = now - born[i];
-        if (age < FLY && !still.matches) { flying.push(n); busy = true; continue; }
-        const [x, y] = at(n), glow = glowOf(cells[n].e), rr = r * (1 + .16 * glow);
-        busy = true;
-        ctx.globalAlpha = age < POP ? out(Math.max(0, age) / POP) : 1;
-        face(ctx, i, x, y, rr, now);
-        if (glow > .02) {
-          ctx.globalAlpha = glow * .55; ctx.strokeStyle = C.ink; ctx.lineWidth = 1;
-          ctx.beginPath(); ctx.arc(x, y, rr + 1.5, 0, TAU); ctx.stroke();
-        }
-      }
-      // the ones a release credits again: a ring that opens and goes
       litNow = litNow.filter((i) => now - lit[i] < PULSE);
-      for (const i of litNow) {
-        const n = slot[i]; if (n < 0 || n >= M || now - born[i] < S) continue;
-        const q = (now - lit[i]) / PULSE, [x, y] = at(n), rr = r * (1 + .16 * glowOf(cells[n].e));
-        ctx.globalAlpha = (1 - q) * .7;
-        ctx.strokeStyle = C.ink;
-        ctx.lineWidth = 1.25;
-        ctx.beginPath(); ctx.arc(x, y, rr + 1.5 + (still.matches ? 0 : out(q) * s * .22), 0, TAU); ctx.stroke();
-        busy = true;
-      }
-      // over the faces: the beat's rings, and the threads of one release
-      ctx.strokeStyle = C.ink;
-      for (const g of ringAt) {
-        ctx.globalAlpha = Math.pow(1 - g.q, 2) * (.06 + .2 * g.k);
-        ctx.lineWidth = .75 + .5 * g.k;
-        ctx.beginPath(); ctx.ellipse(ox, oy, g.e * ax * s, g.e * ay * s, 0, 0, TAU); ctx.stroke();
-      }
-      // a release that credits several: a ray from the bird to each, drawn
-      // out and gone again, bowed a little so they read as one gesture
-      ctx.lineWidth = .75;
-      for (const t of threads) {
-        const q = (now - t.at) / 700, head = out(Math.min(1, q * 2.2)), tail = out(Math.max(0, q * 1.6 - .6));
-        ctx.globalAlpha = (1 - q) * (.12 + .28 * t.k);
-        for (const i of t.ps) {
-          const n = slot[i]; if (n < 0 || n >= M) continue;
-          const ex = cells[n].x * s, ey = cells[n].y * s, bx = -ey * .12, by = ex * .12;
-          const at = (u) => [ox + ex * u + bx * 2 * u * (1 - u) * 2, oy + ey * u + by * 2 * u * (1 - u) * 2];
-          ctx.beginPath();
-          for (let j = 0; j <= 8; j++) { const [x, y] = at(tail + ((head - tail) * j) / 8); j ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
-          ctx.stroke();
+
+      const hasFx = glowing.length || fading.length || fresh.length || litNow.length || ringAt.length || threads.length;
+      if (hasFx || fxDrawn) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        fxDrawn = !!hasFx;
+        const atPos = (n) => [ox + cells[n].x * s, oy + cells[n].y * s];
+        for (const n of glowing) {
+          const i = order[n];
+          if (now - born[i] < S || kept[i] === 0) continue;
+          const glow = glowOf(cells[n].e);
+          if (glow <= .01) continue;
+          const [x, y] = atPos(n), rr = r * (1 + .16 * glow);
+          if (x < -rr || y < -rr || x > w + rr || y > h + rr) continue;
+          ctx.globalAlpha = 1;
+          face(ctx, i, x, y, rr, now);
+          if (glow > .02) {
+            ctx.globalAlpha = glow * .55; ctx.strokeStyle = C.ink; ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.arc(x, y, rr + 1.5, 0, TAU); ctx.stroke();
+          }
         }
+        for (const i of fading) {
+          const n = slot[i]; if (n < 0 || n >= M || now - born[i] < S) continue;
+          const [x, y] = atPos(n), rr = r * (1 + .16 * glowOf(cells[n].e));
+          ctx.globalAlpha = 1;
+          face(ctx, i, x, y, rr, now);
+        }
+        const flying = [];
+        for (const n of fresh) {
+          const i = order[n], age = now - born[i];
+          if (age < FLY && !still.matches) { flying.push(n); busy = true; continue; }
+          const [x, y] = atPos(n), glow = glowOf(cells[n].e), rr = r * (1 + .16 * glow);
+          busy = true;
+          ctx.globalAlpha = age < POP ? out(Math.max(0, age) / POP) : 1;
+          face(ctx, i, x, y, rr, now);
+          if (glow > .02) {
+            ctx.globalAlpha = glow * .55; ctx.strokeStyle = C.ink; ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.arc(x, y, rr + 1.5, 0, TAU); ctx.stroke();
+          }
+        }
+        for (const i of litNow) {
+          const n = slot[i]; if (n < 0 || n >= M || now - born[i] < S) continue;
+          const q = (now - lit[i]) / PULSE, [x, y] = atPos(n), rr = r * (1 + .16 * glowOf(cells[n].e));
+          ctx.globalAlpha = (1 - q) * .7;
+          ctx.strokeStyle = C.ink;
+          ctx.lineWidth = 1.25;
+          ctx.beginPath(); ctx.arc(x, y, rr + 1.5 + (still.matches ? 0 : out(q) * s * .22), 0, TAU); ctx.stroke();
+          busy = true;
+        }
+        ctx.strokeStyle = C.ink;
+        for (const g of ringAt) {
+          ctx.globalAlpha = Math.pow(1 - g.q, 2) * (.06 + .2 * g.k);
+          ctx.lineWidth = .75 + .5 * g.k;
+          ctx.beginPath(); ctx.ellipse(ox, oy, g.e * ax * s, g.e * ay * s, 0, 0, TAU); ctx.stroke();
+        }
+        ctx.lineWidth = .75;
+        for (const t of threads) {
+          const q = (now - t.at) / 700, head = out(Math.min(1, q * 2.2)), tail = out(Math.max(0, q * 1.6 - .6));
+          ctx.globalAlpha = (1 - q) * (.12 + .28 * t.k);
+          for (const i of t.ps) {
+            const n = slot[i]; if (n < 0 || n >= M) continue;
+            const ex = cells[n].x * s, ey = cells[n].y * s, bx = -ey * .12, by = ex * .12;
+            const pt = (u) => [ox + ex * u + bx * 4 * u * (1 - u), oy + ey * u + by * 4 * u * (1 - u)];
+            ctx.beginPath();
+            for (let j = 0; j <= 8; j++) { const [x, y] = pt(tail + ((head - tail) * j) / 8); j ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+            ctx.stroke();
+          }
+        }
+        for (const n of flying) {
+          const i = order[n], q = out(Math.max(0, now - born[i]) / FLY);
+          ctx.globalAlpha = (1 - q) * (.12 + .3 * k);
+          ctx.strokeStyle = C.ink3; ctx.lineWidth = 1;
+          ctx.beginPath();
+          for (let j = 0; j <= 6; j++) { const [x, y] = flight(i, n, s, Math.max(0, q - .3) + (Math.min(q, .3) * j) / 6, ox, oy); j ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+          ctx.stroke();
+          const [x, y] = flight(i, n, s, q, ox, oy);
+          ctx.globalAlpha = Math.min(1, q * 2.5);
+          face(ctx, i, x, y, r * (.55 + .45 * q), now);
+        }
+        ctx.globalAlpha = 1;
       }
-      // newcomers in flight, over everyone, each with a fading trail
-      for (const n of flying) {
-        const i = order[n], q = out(Math.max(0, now - born[i]) / FLY);
-        ctx.globalAlpha = (1 - q) * (.12 + .3 * k);
-        ctx.strokeStyle = C.ink3; ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let j = 0; j <= 6; j++) { const [x, y] = flight(i, n, s, Math.max(0, q - .3) + (Math.min(q, .3) * j) / 6, ox, oy); j ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
-        ctx.stroke();
-        const [x, y] = flight(i, n, s, q, ox, oy);
-        ctx.globalAlpha = Math.min(1, q * 2.5);
-        face(ctx, i, x, y, r * (.55 + .45 * q), now);
-      }
-      ctx.globalAlpha = 1;
-      // the small bird, the big one's eye: never wider than its place once
-      // everyone is small
+
       const bs = Math.max(Math.min(18, HOLE * 2 * s * .92), Math.min(40 * maxPx / MAXPX, s * 1.9)) * (1 + .07 * beat);
-      const tf = `translate(${(ox - bs / 2).toFixed(2)}px, ${(oy - bs / 2).toFixed(2)}px) scale(${(bs / 40).toFixed(4)})`;
+      const tf = `translate3d(${(ox - bs / 2).toFixed(2)}px, ${(oy - bs / 2).toFixed(2)}px, 0) scale(${(bs / 40).toFixed(4)})`;
       if (tf !== birdAt) bird.style.transform = birdAt = tf;
       hud();
       drawHist();
     };
-    let birdAt = "";
 
-    // --- the clock: the music's when it plays, the page's otherwise ---
+    // --- the clock ---
     let playing = false, last = 0, raf = 0, sound = false, music = null, actx = null;
     const setBtn = () => {
       btn.classList.toggle("on", playing);
@@ -648,7 +763,6 @@
       last = now;
       if (playing) {
         advance(sound && music && music.playing ? music.pos() : pos + dt / STEP_MS, now, false);
-        // the music rings on past the end by itself
         if (pos >= STEPS) { playing = false; setBtn(); }
       }
       const want = target(), [wx, wy] = aim();
@@ -657,9 +771,9 @@
         const k = 1 - Math.exp(-dt / 380);
         cam += (want - cam) * k; panX += (wx - panX) * k; panY += (wy - panY) * k;
       }
-      if (seen) draw(now);
-      else { busy = false; hud(); }
       const moving = Math.abs(want - cam) > .02 || Math.abs(wx - panX) * cam > .3 || Math.abs(wy - panY) * cam > .3;
+      if (seen) draw(now, moving);
+      else { busy = false; hud(); }
       if (playing || (seen && (busy || moving))) raf = requestAnimationFrame(frame);
     };
     const wake = () => { if (!raf) { last = 0; raf = requestAnimationFrame(frame); } };
@@ -669,13 +783,13 @@
       if (music && sound) on ? music.play(pos) : music.pause();
       wake();
     };
-    let chosen = false; // the reader has played, paused or moved it
+    let chosen = false;
     btn.addEventListener("click", () => { chosen = true; play(!playing); });
-    // sound on: the history from the start, unless it is playing now
     const withMusic = () => {
       if (!sound) return;
+      ensureMusic();
       if (!music) {
-        if (!window.magpieMusic) { setTimeout(withMusic, 100); return; }
+        if (!window.magpieMusic) { setTimeout(withMusic, 80); return; }
         music = window.magpieMusic(actx, { bpm: BPM, steps: STEPS, hits, bars });
       }
       if (playing) music.play(pos);
@@ -684,15 +798,14 @@
     snd.addEventListener("click", () => {
       sound = !sound; setBtn(); chosen = true;
       if (!sound) { if (music) music.pause(); return; }
-      // made and resumed inside the click, or Safari keeps it silent
+      ensureMusic();
       if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
       actx.resume();
       withMusic();
     });
     setBtn();
 
-    // --- the whole browser window, not the screen: the page stays where it
-    // was under it, held by a spacer of the replay's height ---
+    // --- full window ---
     let full = false, spacer = null;
     const setFull = (on) => {
       if (on === full) return;
@@ -709,6 +822,7 @@
       fullBtn.setAttribute("aria-pressed", String(on));
       fullBtn.setAttribute("aria-label", on ? W.small : W.full);
       fullBtn.title = on ? W.small : W.full;
+      stageRect = null;
       showTip(-1);
     };
     fullBtn.setAttribute("aria-label", W.full); fullBtn.title = W.full;
@@ -717,7 +831,7 @@
       if (e.key === "Escape" && full && !e.defaultPrevented) { e.preventDefault(); setFull(false); fullBtn.focus(); }
     });
 
-    // --- the bar: drag or keys to move through time ---
+    // --- timeline scrubber ---
     let dragging = false, was = false;
     const at = (e) => {
       const b = hist.getBoundingClientRect();
@@ -735,8 +849,8 @@
     hist.addEventListener("pointercancel", drop);
     hist.addEventListener("keydown", (e) => {
       if (e.key in { ArrowLeft: 1, ArrowRight: 1, PageDown: 1, PageUp: 1, Home: 1, End: 1, " ": 1 }) chosen = true;
-      const days = { ArrowLeft: -1, ArrowRight: 1, PageDown: -7, PageUp: 7 }[e.key];
-      if (days) seek(toStep(T + days * 1440), performance.now());
+      const daysStep = { ArrowLeft: -1, ArrowRight: 1, PageDown: -7, PageUp: 7 }[e.key];
+      if (daysStep) seek(toStep(T + daysStep * 1440), performance.now());
       else if (e.key === "Home") seek(0, performance.now());
       else if (e.key === "End") seek(STEPS, performance.now());
       else if (e.key === " ") play(!playing);
@@ -744,16 +858,28 @@
       e.preventDefault();
     });
 
-    // --- a face: who it is, and their row on a click ---
-    let tipFor = -1;
+    // --- O(1) spatial hash hover & GPU-positioned tip ---
+    let tipFor = -1, tipW = 0, tipH = 0, stageRect = null;
+    const dropRect = () => { stageRect = null; };
+    addEventListener("scroll", dropRect, { passive: true });
+    addEventListener("resize", dropRect, { passive: true });
     const under = (e) => {
-      const b = stage.getBoundingClientRect();
+      const b = stageRect || (stageRect = stage.getBoundingClientRect());
       const mx = e.clientX - b.left, my = e.clientY - b.top;
       const s = cam, wx = (mx - cx) / s + panX, wy = (my - cy) / s + panY;
       let best = -1, bd = .3;
-      for (let k = 0; k < order.length && k < cells.length; k++) {
-        const dd = (cells[k].x - wx) ** 2 + (cells[k].y - wy) ** 2;
-        if (dd < bd) { bd = dd; best = order[k]; }
+      const gx0 = Math.floor(wx), gy0 = Math.floor(wy), lim = Math.min(order.length, cells.length);
+      if (grid) {
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const bucket = grid.get(gridKey(gx0 + dx, gy0 + dy));
+          if (!bucket) continue;
+          for (let j = 0; j < bucket.length; j++) {
+            const k = bucket[j];
+            if (k >= lim) continue;
+            const dd = (cells[k].x - wx) ** 2 + (cells[k].y - wy) ** 2;
+            if (dd < bd) { bd = dd; best = order[k]; }
+          }
+        }
       }
       return { i: best, mx, my };
     };
@@ -770,12 +896,12 @@
           pic.referrerPolicy = "no-referrer";
           pic.className = "cw-av";
           pic.alt = "";
-          pic.dataset.i = initial(name);
+          pic.dataset.i = initials[i];
           pic.src = url;
         } else {
           pic = document.createElement("span");
           pic.className = "cw-av";
-          pic.textContent = initial(name);
+          pic.textContent = initials[i];
         }
         const text = document.createElement("div");
         const b = document.createElement("b");
@@ -784,33 +910,31 @@
         sub.textContent = W.who(total[i], first[i] >= 0 ? d.v[first[i]] : "");
         text.append(b, sub);
         tip.append(pic, text);
+        tipW = tip.offsetWidth;
+        tipH = tip.offsetHeight;
       }
-      const tw = tip.offsetWidth, th = tip.offsetHeight;
-      const left = mx + 14 + tw > w - 8 ? mx - 14 - tw : mx + 14;
-      const top = Math.max(8, Math.min(h - th - 8, my - th - 10 < 8 ? my + 16 : my - th - 10));
-      tip.style.left = Math.max(8, left) + "px";
-      tip.style.top = top + "px";
+      const left = Math.max(8, mx + 14 + tipW > w - 8 ? mx - 14 - tipW : mx + 14);
+      const top = Math.max(8, Math.min(h - tipH - 8, my - tipH - 10 < 8 ? my + 16 : my - tipH - 10));
+      tip.style.translate = left + "px " + top + "px";
       tip.style.transformOrigin = `${left < mx ? "right" : "left"} ${top < my ? "bottom" : "top"}`;
       tip.classList.add("on");
     };
+    stage.addEventListener("pointerenter", () => { stageRect = stage.getBoundingClientRect(); });
     stage.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") { const u = under(e); showTip(u.i, u.mx, u.my); } });
     stage.addEventListener("pointerleave", () => showTip(-1));
     stage.addEventListener("click", (e) => {
       const u = under(e);
       if (u.i < 0) { showTip(-1); return; }
-      // a tap first says who it is; a second tap on them goes to the row
       if (e.pointerType !== "mouse" && u.i !== tipFor) { showTip(u.i, u.mx, u.my); return; }
       if (d.p[u.i][2]) location.hash = encodeURIComponent(d.p[u.i][2]);
     });
 
-    // --- size, theme, and starting when it is seen ---
-    new ResizeObserver(() => { layout(); cam = target(); [panX, panY] = aim(); unkept(); histAt = -1; wake(); }).observe(stage);
+    // --- size, theme, and starting when seen ---
+    new ResizeObserver(() => { stageRect = null; layout(); cam = target(); [panX, panY] = aim(); unkept(); histAt = -1; wake(); }).observe(stage);
     const recolour = () => { colours(); unkept(); histAt = -1; wake(); };
     new MutationObserver(recolour).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class"] });
     matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", recolour);
     layout();
-    // pictures once the page has loaded and the replay is within a screen
-    // of being seen; frames only while any of it is on the screen
     let loaded = document.readyState === "complete", near = false;
     const gate = () => { if (!open && loaded && near) { open = true; pump(); } };
     if (!loaded) addEventListener("load", () => { loaded = true; gate(); }, { once: true });
@@ -822,33 +946,22 @@
       if (seen) wake();
     }).observe(stage);
     if (still.matches) {
-      // nothing moves: everyone, as it is now
       seek(STEPS, performance.now());
     } else {
       seek(0, performance.now());
-      // The first bars wait for the page to settle: its load, then the
-      // analytics it loads after (PostHog, and its recorder half a second
-      // later), then a run of smooth frames. Each of those is a long task
-      // that, on a slower Mac in Safari, would stall the opening by a
-      // tenth of a second or more. Never longer than SETTLE after load.
-      const SETTLE = 3000, QUIET = 300;
+      const SETTLE = 1500, QUIET = 150;
       let calm = false, seenOnce = false;
       const settle = () => {
-        let since = 0, ph = 0, smooth = 0, prev = 0;
+        let since = 0, smooth = 0, prev = 0;
         const tick = (t) => {
           since ||= t;
-          // PostHog's stub has no __loaded until its own script has run
-          const p = window.posthog;
-          if (p && p.__loaded && !ph) ph = t;
-          const analytics = !p || (ph && ((p.sessionRecording && p.sessionRecording.started) || t - ph > 1200));
           smooth = prev && t - prev < 40 ? smooth + (t - prev) : 0;
           prev = t;
-          if ((analytics && smooth >= QUIET) || t - since > SETTLE) { calm = true; go(); }
+          if (smooth >= QUIET || t - since > SETTLE) { calm = true; go(); }
           else requestAnimationFrame(tick);
         };
         requestAnimationFrame(tick);
       };
-      // not if someone has already played, paused or moved it
       const go = () => { if (calm && seenOnce && !chosen) play(true); };
       if (document.readyState === "complete") settle(); else addEventListener("load", settle, { once: true });
       const io = new IntersectionObserver((es) => {

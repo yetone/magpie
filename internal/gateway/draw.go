@@ -488,13 +488,24 @@ func drawersOf(p provider.Provider) []catalog.Model {
 // (provider.HiddenDrawers, 321sssrt on X): the image models a list offers
 // to pick from and Automatic picks among. A request that names a hidden
 // one still draws with it (resolveDrawing reads Drawers), as does a
-// Settings › Models › Images pick of one made before it was hidden.
+// Settings › Models › Images pick of one made before it was hidden. One
+// disabled in Settings › Models is left out too: the image routes refuse
+// it (#1867), as apiListed leaves out a disabled embedding model.
 func OfferedDrawers(p provider.Provider) []catalog.Model {
-	ms := Drawers(p)
-	if len(p.HiddenDrawers) == 0 {
+	return offeredOf(p, Drawers(p), p.DrawerHidden)
+}
+
+// offeredOf are ms less those hidden says the user unticked and those
+// disabled in magpie (modelOff), a copy only when one goes.
+func offeredOf(p provider.Provider, ms []catalog.Model, hidden func(string) bool) []catalog.Model {
+	gone := func(m catalog.Model) bool {
+		_, off := modelOff(p, m.ID, p.ID+"/"+m.ID)
+		return off || hidden(m.ID)
+	}
+	if !slices.ContainsFunc(ms, gone) {
 		return ms
 	}
-	return slices.DeleteFunc(slices.Clone(ms), func(m catalog.Model) bool { return p.DrawerHidden(m.ID) })
+	return slices.DeleteFunc(slices.Clone(ms), gone)
 }
 
 // DrawerHidden is whether ref (provider/model), a model Settings › Models › Images
@@ -718,6 +729,35 @@ type drawn struct {
 	Revised string // the prompt as an images API rewrote it
 	Input   int
 	Output  int
+	// Tokens are an images API's tokens by part, as a media price counts
+	// them (catalog.MediaPart), when it said them; textIn is its input
+	// tokens when it didn't say what they were of
+	Tokens catalog.MediaUse
+	textIn int
+}
+
+// drawTokens is gpt-image's split of a call's tokens.
+type drawTokens struct {
+	Text  int `json:"text_tokens"`
+	Image int `json:"image_tokens"`
+}
+
+// drawnUse is what a drawing used, as its price counts it: the images it
+// drew and was given to draw from, its tokens by part where its answer
+// said them, at the size asked (a price by the resolution: "2K").
+func drawnUse(d drawing, out drawn) catalog.MediaUse {
+	var u catalog.MediaUse
+	for k, n := range out.Tokens.Of {
+		u.Set(k, n)
+	}
+	if out.textIn > 0 && len(d.Images) == 0 {
+		u.Set(catalog.MediaPart("text", "input", ""), float64(out.textIn))
+		u.Set(catalog.MediaPart("image", "input", ""), 0)
+	}
+	u.Set(catalog.MediaPart("image", "output", catalog.UnitImage), float64(len(out.Images)))
+	u.Set(catalog.MediaPart("image", "input", catalog.UnitImage), float64(len(d.Images)))
+	u.Resolution = d.Size
+	return u
 }
 
 func (s *Server) images(edit bool) http.HandlerFunc {
@@ -745,9 +785,11 @@ func (s *Server) images(edit bool) http.HandlerFunc {
 		who := callerOf(r)
 		call := Call{Time: start, From: provider.Chat, Agent: who.agent, Via: who.via, Model: d.Model, headers: headerLogOf(r.Context())}
 		usage.Saw(agentOf(r))
+		// every fail is before any provider is asked: magpie's own refusal
 		fail := func(code int, msg string) {
 			call.Status, call.Error, call.Millis = code, msg, time.Since(start).Milliseconds()
 			writeError(w, provider.Chat, code, msg)
+			call.refused = true
 			s.record(call)
 		}
 		named := d.Model != "" // a gateway key's models hold one the caller names (#882)
@@ -884,8 +926,12 @@ func (s *Server) images(edit bool) http.HandlerFunc {
 			providerKeyID, providerKeyName = provider.KeyID(p.Key), p.KeyName
 		}
 		side.end(p, model, call.Status, err, Usage{Input: out.Input, Output: out.Output})
+		var cost *float64 // by the image, or its tokens by part (tmr11235 on X)
+		if err == nil {
+			cost = mediaCost(p, model, start, drawnUse(d, out))
+		}
 		appendUsage(r, usage.Record{RouteID: side.id(), Operation: "generate_content", Time: start, Agent: call.Agent, Via: call.Via, Provider: p.ID, Host: p.Where(), Model: model, Requested: call.Model, ProviderKeyID: providerKeyID, ProviderKeyName: providerKeyName, ProviderAccount: accountOf(p),
-			Input: out.Input, Output: out.Output, Millis: call.Millis, Status: call.Status, Session: sessionOf(r.Header)})
+			Input: out.Input, Output: out.Output, Millis: call.Millis, Status: call.Status, Session: sessionOf(r.Header), OwnCost: cost})
 		if err != nil {
 			call.Error = err.Error()
 			s.record(call)
@@ -2057,6 +2103,9 @@ func readImagesAnswer(p provider.Provider, url string, b []byte, code int) (draw
 			Output     int `json:"output_tokens"`
 			Prompt     int `json:"prompt_tokens"`
 			Completion int `json:"completion_tokens"`
+			// gpt-image's split of its tokens into text and image ones
+			InDetails  *drawTokens `json:"input_tokens_details"`
+			OutDetails *drawTokens `json:"output_tokens_details"`
 		} `json:"usage"`
 	}
 	if err := json.Unmarshal(b, &res); err != nil {
@@ -2070,6 +2119,23 @@ func readImagesAnswer(p provider.Provider, url string, b []byte, code int) (draw
 		output = res.Usage.Completion
 	}
 	out := drawn{Input: input, Output: output}
+	// the tokens by part, as gpt-image's price is given (drawnUse): an
+	// answer that counted tokens and didn't split its input counts it as
+	// the prompt's text, unless the call was given images to draw from
+	if input+output > 0 {
+		if d := res.Usage.InDetails; d != nil {
+			out.Tokens.Set(catalog.MediaPart("text", "input", ""), float64(d.Text))
+			out.Tokens.Set(catalog.MediaPart("image", "input", ""), float64(d.Image))
+		} else {
+			out.textIn = input
+		}
+		if d := res.Usage.OutDetails; d != nil {
+			out.Tokens.Set(catalog.MediaPart("text", "output", ""), float64(d.Text))
+			out.Tokens.Set(catalog.MediaPart("image", "output", ""), float64(d.Image))
+		} else {
+			out.Tokens.Set(catalog.MediaPart("image", "output", ""), float64(output))
+		}
+	}
 	for _, e := range res.Data {
 		if e.Revised != "" {
 			out.Revised = e.Revised

@@ -74,3 +74,17 @@ func SetCodexClient(v string) error {
 	s.CodexClient = v
 	return settings.Save(s)
 }
+
+// OrcaCodexAsTUI is settings.OrcaCodexAsTUI: the Codex Orca runs goes
+// upstream under the Codex TUI's name (OrcaCodexTUI).
+func OrcaCodexAsTUI() bool { return heldSettings().OrcaCodexAsTUI }
+
+// SetOrcaCodexAsTUI sets settings.OrcaCodexAsTUI.
+func SetOrcaCodexAsTUI(on bool) error {
+	s := settings.Load()
+	if s.OrcaCodexAsTUI == on {
+		return nil
+	}
+	s.OrcaCodexAsTUI = on
+	return settings.Save(s)
+}

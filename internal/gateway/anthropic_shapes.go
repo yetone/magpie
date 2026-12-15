@@ -3,6 +3,7 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/tidwall/gjson"
@@ -41,8 +42,9 @@ import (
 // message by its index, in any words, where that message as sent
 // (sentShapes) is a system one and no shape below explains it, marks system
 // messages refused; one naming a user or assistant message marks nothing. A
-// provider that refuses one is sent its system messages' text at the end of
-// the top-level system, and an empty one left out.
+// provider that refuses one is sent the text of those before the first
+// reply (Claude Code's environment) at the end of the top-level system,
+// those after it where they stood, and an empty one left out.
 //
 // Command Code's Anthropic endpoint refuses the top-level thinking field
 // with "Invalid input at thinking", naming no part of it: a display other
@@ -106,6 +108,20 @@ import (
 // a deferred block there (or a tool_definition in a tool_result, the newer
 // ToolSearch answer) marks the deferred blocks refused. A message N with
 // neither is over something else, and the 400 goes back as it came.
+//
+// An Anthropic endpoint that bridges to Gemini maps every system block,
+// a {role: "system"} message's too, onto Gemini's systemInstruction, which
+// holds text alone, and refuses any other block there in words that name
+// no message: "GenAI systemInstruction can only represent text system
+// blocks" (angin_Lv on X, two relays, Claude Code's advisor: a system
+// message of its instructions and a tool_addition naming advisor). A
+// refusal saying system blocks are text only, while a system message as
+// sent holds a deferred block, marks the deferred blocks refused
+// (withoutDeferredTools: a definition carried inline joins the tools, the
+// system text stays where it was); one holding another block marks system
+// messages refused, which go on top as their text alone (withSystemOnTop).
+// Such a bridge may answer with a 500 as well as a 400, so a 500 in those
+// words is read too (forward).
 
 // The refusals, remembered in unfit under the provider's id as betas are.
 const (
@@ -142,6 +158,9 @@ var (
 	// any refusal naming a message by its index: "messages.1: system content
 	// must contain at least one block", "messages[1].content…"
 	turnRefused = lazyre.New(`\bmessages(?:\.(\d+)|\[(\d+)\])`)
+	// system blocks refused as other than text, naming no block: "GenAI
+	// systemInstruction can only represent text system blocks"
+	systemTextOnly = lazyre.New(`(?i)\b(?:can only|must|only)\b[^\n{}]{0,40}\btext\b[^\n{}]{0,20}\bsystem\b|\bsystem\b[^\n{}]{0,60}\b(?:can only|must|only)\b[^\n{}]{0,40}\btext\b`)
 )
 
 // knownDisplay is a thinking.display every Anthropic endpoint has taken.
@@ -224,6 +243,17 @@ func (s *Server) refuseShapes(p provider.Provider, errBody, body []byte) bool {
 			mark(shapeDeferred)
 		}
 	}
+	// a system block refused as other than text, in words naming no
+	// message (a Gemini bridge's "GenAI systemInstruction can only
+	// represent text system blocks"): what a system message as sent holds
+	if systemTextOnly.Match(errBody) {
+		deferred, other := systemBlocks(s.sentShapes(p, body))
+		if deferred {
+			mark(shapeDeferred)
+		} else if other {
+			mark(shapeTurnSystem)
+		}
+	}
 	// any other refusal naming a message that is a system one as sent, in
 	// whatever words ("messages.1: system content must contain at least one
 	// block", esc4u_official on X, over the empty one that carries a turn's
@@ -254,6 +284,30 @@ func (s *Server) sentShapes(p provider.Provider, body []byte) []byte {
 		sent = withToolsDeclared(sent)
 	}
 	return sent
+}
+
+// systemBlocks says what of other than text body's system messages hold:
+// a deferred-tool block (deferred), or any other (other).
+func systemBlocks(body []byte) (deferred, other bool) {
+	if !bodyHas(body, `"system"`) {
+		return false, false
+	}
+	getIn(body, "messages").ForEach(func(_, m gjson.Result) bool {
+		if m.Get("role").String() != "system" {
+			return true
+		}
+		m.Get("content").ForEach(func(_, b gjson.Result) bool {
+			switch typ := b.Get("type").String(); {
+			case deferredBlock(typ):
+				deferred = true
+			case typ != "text":
+				other = true
+			}
+			return true
+		})
+		return true
+	})
+	return deferred, other
 }
 
 // msgRefs is a message with a tool_result holding a tool_reference.
@@ -470,10 +524,20 @@ func withTurnEffortAs(body []byte, level string) []byte {
 	return withFields(body, map[string]any{"messages": v.Messages})
 }
 
-// withSystemOnTop is body with no system message inside messages: the text
-// of each goes, in order, at the end of the top-level system, and one with
-// none (a turn's effort alone) is left out. The other messages stay as they
+// withSystemOnTop is body with no system message inside messages. The
+// text of each before the conversation's first reply (Claude Code's
+// environment) goes, in order, at the end of the top-level system; each
+// after it stays where it stood, as text of the user turn it follows in
+// <system-reminder> tags (a user message of its own when it follows none),
+// as responseInstructions says it on a translated route. One with no text
+// (a turn's effort alone) is left out. The other messages stay as they
 // were sent.
+//
+// Claude Code adds a notice after every result and prompt ("<total_tokens>N
+// tokens left</total_tokens>", its total-tokens countdown) and keeps it in
+// later turns. Moved to the top, each turn's new one changed the system, so
+// every turn wrote the whole conversation to the cache again (diufantu on
+// Discord: 0.9% cached, 222,282 of 222,285 with the notices taken out).
 func withSystemOnTop(body []byte) []byte {
 	if !bodyHas(body, `"system"`) {
 		return body
@@ -487,24 +551,41 @@ func withSystemOnTop(body []byte) []byte {
 	}
 	var moved []any // text blocks for the top-level system
 	out := make([]json.RawMessage, 0, len(v.Messages))
+	replied, found := false, false
 	for _, raw := range v.Messages {
-		if topGet(raw, "role").String() != "system" {
+		role := topGet(raw, "role").String()
+		if role == "assistant" {
+			replied = true
+		}
+		if role != "system" {
 			out = append(out, raw)
 			continue
 		}
+		found = true
+		var texts []json.RawMessage // the message's text blocks, as sent
 		c := topGet(raw, "content")
 		switch {
 		case c.Type == gjson.String && c.String() != "":
-			moved = append(moved, map[string]any{"type": "text", "text": c.String()})
+			b, _ := marshalPlain(map[string]any{"type": "text", "text": c.String()})
+			texts = append(texts, b)
 		case c.IsArray():
 			for _, b := range c.Array() {
 				if b.Get("type").String() == "text" && b.Get("text").String() != "" {
-					moved = append(moved, json.RawMessage(b.Raw))
+					texts = append(texts, json.RawMessage(b.Raw))
 				}
 			}
 		}
+		if !replied {
+			for _, b := range texts {
+				moved = append(moved, b)
+			}
+			continue
+		}
+		if len(texts) > 0 {
+			out = withReminders(out, texts)
+		}
 	}
-	if len(out) == len(v.Messages) {
+	if !found {
 		return body
 	}
 	fields := map[string]any{"messages": out}
@@ -525,6 +606,50 @@ func withSystemOnTop(body []byte) []byte {
 		fields["system"] = append(top, moved...)
 	}
 	return withFields(body, fields)
+}
+
+// withReminders is msgs with a system message's text blocks said at its
+// end, each in <system-reminder> tags with its own cache mark: added to
+// the user message msgs ends with, else as a user message of their own.
+// Only that last message changes, and the next turn finds it the same,
+// since what follows it then is the model's reply.
+func withReminders(msgs []json.RawMessage, texts []json.RawMessage) []json.RawMessage {
+	add := make([]any, 0, len(texts))
+	for _, b := range texts {
+		block := map[string]any{"type": "text", "text": "<system-reminder>\n" + gjson.GetBytes(b, "text").String() + "\n</system-reminder>"}
+		if cc := gjson.GetBytes(b, "cache_control"); cc.Exists() {
+			block["cache_control"] = json.RawMessage(cc.Raw)
+		}
+		add = append(add, block)
+	}
+	n := len(msgs)
+	if n > 0 && topGet(msgs[n-1], "role").String() == "user" {
+		var m map[string]json.RawMessage
+		if json.Unmarshal(msgs[n-1], &m) == nil {
+			var content []any
+			c := gjson.ParseBytes(m["content"])
+			switch {
+			case c.Type == gjson.String:
+				if c.String() != "" {
+					content = append(content, map[string]any{"type": "text", "text": c.String()})
+				}
+			case c.IsArray():
+				for _, b := range c.Array() {
+					content = append(content, json.RawMessage(b.Raw))
+				}
+			}
+			if b, err := marshalPlain(append(content, add...)); err == nil {
+				m["content"] = b
+				if joined, err := marshalPlain(m); err == nil {
+					out := slices.Clone(msgs)
+					out[n-1] = joined
+					return out
+				}
+			}
+		}
+	}
+	b, _ := marshalPlain(map[string]any{"role": "user", "content": add})
+	return append(msgs, b)
 }
 
 // emptyContent is a message's content with nothing in it: missing, "", or

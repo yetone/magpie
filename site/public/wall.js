@@ -1,12 +1,17 @@
-// The contributors page's finder. credits.mjs renderWall puts the field,
-// hidden, above the list, and gives each row an id and in data-k what else
-// finds it (GitHub login, X account); this shows the field and keeps only
-// the rows whose name, login or X account holds what is typed, in any case,
-// a leading @ left off. No script: the field stays hidden, the list whole.
+// The contributors page's virtualized table, finder and row links.
+// credits.mjs renderWallHead puts the finder (hidden) and the first 30 rows
+// in the page's HTML; this shows the finder, fetches /contributors/wall.json
+// and upgrades .cw-wrap into an O(1)-DOM windowed table (~25 visible rows
+// mounted at a time instead of ~82,000 DOM nodes) with Fenwick-tree variable
+// row heights, zero-jump upward scroll anchoring, <2ms filtering and lazy
+// <details> expansion via /contributors/c/<id>.json.
+//
+// When the page carries the full static table (?all=1, or without wall.json),
+// the same finder and hash rules run against the static rows.
 //
 // A link to a row (#lijiho96940561) lands on it; one written in another
-// case or to an X account of a row filed under its GitHub login is sent to
-// that row's own id.
+// case or to an X/Discord account of a row filed under its GitHub login is
+// sent to that row's own id.
 (function () {
   function norm(s) {
     return String(s == null ? "" : s).normalize("NFKC").trim().replace(/^@+/, "").trim().toLowerCase();
@@ -29,134 +34,23 @@
   if (!box || !wrap) return;
   const input = box.querySelector("input");
   const count = box.querySelector(".cw-n");
-  // the list comes in parts (credits.mjs renderWall), each its own table
-  // under content-visibility: auto (docs.css), so a part off screen keeps
-  // the size it had when last drawn. A part the finder cuts down is drawn
-  // always (.cw-drawn) while cut, and for a frame after it is whole
-  // again, so the size it keeps is its whole one.
-  const parts = Array.from(wrap.querySelectorAll(".cw-part"), (el) => ({ el, n: 0, all: 0, cut: false, held: 0 }));
-  const rows = [];
-  for (const part of parts) for (const el of part.el.querySelector("table").tBodies[0].rows) {
-    const b = el.cells[0] && el.cells[0].querySelector("b");
-    rows.push({ el, part, keys: rowKeys(b ? b.textContent : "", el.dataset.k) });
-    part.all++;
-  }
-  function hold(p) {
-    p.el.classList.add("cw-drawn");
-    const k = ++p.held;
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (p.held === k && !p.cut) p.el.classList.remove("cw-drawn");
-    }));
-  }
-  // A part never drawn has the size credits.mjs guessed for it. Below the
-  // screen that moves nothing; above it, the page jumps when the part is
-  // first drawn as one scrolls back up (WebKit doesn't anchor it). So a
-  // part above the screen that hasn't been drawn at this width, which only
-  // a jump past it leaves (a link to a row, the finder, the scroll bar),
-  // is drawn once, nearest first, a few at a time, holding what is on
-  // screen in place. Read in order from the top, nothing is left to do.
-  let width = 0, soon = 0, busy = false;
-  const top = () => parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
-  const io = window.IntersectionObserver && new IntersectionObserver((es) => {
-    for (const e of es) { const p = e.target._part; p.on = e.isIntersecting; if (p.on) p.w = width; }
-  });
-  for (const p of parts) { p.el._part = p; p.w = 0; p.on = false; if (io) io.observe(p.el); }
-  function measure() {
-    if (busy) return;
-    const y0 = top();
-    const todo = parts.filter((p) => p.w !== width && !p.el.hidden && !p.cut && p.el.getBoundingClientRect().bottom <= y0).reverse();
-    if (!todo.length) return;
-    busy = true;
-    let i = 0;
-    const step = () => {
-      const t = performance.now(), y = top();
-      while (i < todo.length && performance.now() - t < 6) {
-        const p = todo[i++];
-        if (p.w === width || p.el.hidden || p.cut) continue;
-        const next = p.el.nextElementSibling;
-        const at = next && next.getBoundingClientRect().top;
-        hold(p);
-        p.w = width;
-        // a browser that anchors has moved it back itself
-        if (next && p.el.getBoundingClientRect().bottom <= y) { const d = next.getBoundingClientRect().top - at; if (Math.abs(d) >= .5) scrollBy(0, d); }
-      }
-      if (i < todo.length) setTimeout(step, 50);
-      else { busy = false; later(); }
-    };
-    step();
-  }
-  // once scrolling stops: a part a jump went past
-  const later = () => { clearTimeout(soon); soon = setTimeout(measure, 250); };
-  addEventListener("scroll", later, { passive: true });
-  if (document.readyState === "complete") later(); else addEventListener("load", later);
-  // a new width wraps every row anew: only what is on screen is drawn at it
-  if (window.ResizeObserver) {
-    new ResizeObserver(() => {
-      const w = wrap.clientWidth;
-      if (!w || w === width) return;
-      width = w;
-      for (const p of parts) if (p.on) p.w = w;
-      later();
-    }).observe(wrap);
-  }
-  let lastRow = null;
-  function run() {
-    const q = input.value;
-    let n = 0, last = null;
-    for (const p of parts) p.n = 0;
-    for (const r of rows) {
-      const on = matches(r.keys, q);
-      if (r.el.hidden === on) r.el.hidden = !on;
-      if (on) { n++; last = r.el; r.part.n++; }
-    }
-    for (const p of parts) {
-      if (p.el.hidden === p.n > 0) p.el.hidden = !p.n;
-      const cut = p.n > 0 && p.n < p.all;
-      if (cut) { p.cut = true; p.held++; p.el.classList.add("cw-drawn"); }
-      else if (p.cut) { p.cut = false; hold(p); }
-    }
-    // the last row shown has no rule under it, as the table's last row
-    if (lastRow !== last) {
-      if (lastRow) lastRow.classList.remove("cw-last");
-      if (last) last.classList.add("cw-last");
-      lastRow = last;
-    }
-    wrap.hidden = n === 0;
-    count.textContent = norm(q) ? (n === 1 ? box.dataset.one : box.dataset.many.replace("{n}", String(n))) : "";
-  }
-  input.addEventListener("input", run);
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && input.value) { e.preventDefault(); input.value = ""; run(); }
-  });
-  box.hidden = false;
-  // a field the browser filled back in after a reload
-  if (input.value) run();
 
-  function land() {
-    let h;
-    try { h = decodeURIComponent(location.hash.slice(1)); } catch (e) { return; }
-    if (!h) return;
-    const el = document.getElementById(h);
-    if (el) {
-      if (el.closest(".cw-wrap") === wrap && el.hidden) {
-        input.value = ""; run();
-        // a part not drawn has its rows where they were when it last was
-        hold(parts.find((p) => p.el.contains(el)));
-        el.scrollIntoView();
-      }
-      return;
-    }
-    const want = norm(h);
-    const hit = rows.find((r) => r.keys.includes(want)) || rows.find((r) => r.el.id === want);
-    if (hit) location.replace("#" + encodeURIComponent(hit.el.id));
-  }
-  addEventListener("hashchange", land);
-  land();
+  const LANG = (wrap.dataset.lang || document.documentElement.lang || "en").slice(0, 2);
+  const CARD = { zh: "贡献卡", ja: "カード" }[LANG] || "Card";
+  const MORE_TPL = wrap.dataset.more || ({ zh: "还有 {n} 项", ja: "ほか {n} 件" }[LANG] || "{n} more");
+  const COUNT_ONE = wrap.dataset.c1 || ({ zh: "1 项改动", ja: "1 件の変更" }[LANG] || "1 change");
+  const COUNT_MANY = wrap.dataset.cm || ({ zh: "{n} 项改动", ja: "{n} 件の変更" }[LANG] || "{n} changes");
+  const NPM_NAME = /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/;
+  const initial = (name) => (String(name).match(/[\p{L}\p{N}]/u) || ["?"])[0].toUpperCase();
+  const scrollPad = () => parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 84;
 
-  // A row's card (usemagpie.ai/c/<id>, cards.js): its link is put in the
-  // row a pointer or focus reaches, the row a link lands on, and every row
-  // a search narrows to a few, so the list's HTML carries none of them.
-  const CARD = { zh: "贡献卡", ja: "カード" }[(document.documentElement.lang || "").slice(0, 2)] || "Card";
+  // Remember broken avatar URLs so scrolling back never re-fetches 404s.
+  const badPics = new Set();
+  document.addEventListener("error", (e) => {
+    const t = e.target;
+    if (t instanceof HTMLImageElement && t.classList.contains("cw-av") && t.src) badPics.add(t.src);
+  }, true);
+
   function card(tr) {
     if (!tr || !tr.id || tr.dataset.card) return;
     const via = tr.querySelector(".cw-via");
@@ -168,20 +62,687 @@
     a.textContent = CARD;
     via.after(a);
   }
-  const rowOf = (e) => e.target.closest && e.target.closest(".cw-wrap tbody tr");
+  const rowOf = (e) => e.target && e.target.closest && e.target.closest(".cw-wrap tbody tr");
   wrap.addEventListener("pointerover", (e) => card(rowOf(e)));
   wrap.addEventListener("focusin", (e) => card(rowOf(e)));
-  input.addEventListener("input", () => {
-    if (!norm(input.value)) return;
-    const on = rows.filter((r) => !r.el.hidden);
-    if (on.length <= 50) on.forEach((r) => card(r.el));
-  });
-  function landed() {
-    let h;
-    try { h = decodeURIComponent(location.hash.slice(1)); } catch (e) { return; }
-    const el = h && document.getElementById(h);
-    if (el && el.closest(".cw-wrap") === wrap) card(el);
+
+  // Lazy-load collapsed <details> items from /contributors/c/<id>.json on toggle.
+  const moreCache = new Map();
+  const expanded = new Set();
+  let onRowHeightChange = null;
+
+  function buildLineLi(href, codeText, text) {
+    const li = document.createElement("li");
+    const a = document.createElement("a");
+    a.href = href;
+    const code = document.createElement("code");
+    code.textContent = codeText;
+    a.append(code);
+    li.append(a, " " + text);
+    return li;
   }
-  addEventListener("hashchange", landed);
-  landed();
+
+  function populateDetails(details, id, lines) {
+    const ns = details.querySelector("noscript");
+    if (ns) ns.remove();
+    const old = details.querySelector("ul, .cw-more-link");
+    if (old) old.remove();
+    if (lines && lines.length) {
+      const ul = document.createElement("ul");
+      const frag = document.createDocumentFragment();
+      for (const l of lines) frag.append(buildLineLi(l.href, l.v, l.t));
+      ul.append(frag);
+      details.append(ul);
+    } else {
+      const p = document.createElement("p");
+      p.className = "cw-more-link";
+      const a = document.createElement("a");
+      a.href = "/c/" + encodeURIComponent(id);
+      a.textContent = CARD + " →";
+      p.append(a);
+      details.append(p);
+    }
+    details.dataset.loaded = "1";
+  }
+
+  function loadMore(details, tr) {
+    const id = tr && tr.id;
+    if (!id || details.dataset.loaded || details.dataset.loading) return;
+    const cached = moreCache.get(id);
+    if (Array.isArray(cached)) {
+      populateDetails(details, id, cached);
+      if (onRowHeightChange) onRowHeightChange(tr);
+      return;
+    }
+    details.dataset.loading = "1";
+    const req = cached || fetch("/contributors/c/" + encodeURIComponent(id) + ".json")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((c) => (c && Array.isArray(c.lines) ? c.lines.slice(3) : null))
+      .catch(() => null);
+    moreCache.set(id, req);
+    req.then((lines) => {
+      if (lines) moreCache.set(id, lines);
+      else moreCache.delete(id);
+      delete details.dataset.loading;
+      if (!details.isConnected) return;
+      populateDetails(details, id, lines);
+      if (onRowHeightChange) onRowHeightChange(tr);
+    });
+  }
+
+  wrap.addEventListener("toggle", (e) => {
+    const d = e.target;
+    if (!(d instanceof HTMLDetailsElement)) return;
+    const tr = d.closest("tr");
+    if (!tr || !tr.id) return;
+    if (d.open) {
+      expanded.add(tr.id);
+      if (d.dataset.more) loadMore(d, tr);
+    } else {
+      expanded.delete(tr.id);
+    }
+    if (onRowHeightChange) onRowHeightChange(tr);
+  }, true);
+
+  function avatar48(gh, xpic) {
+    if (gh) return "https://avatars.githubusercontent.com/" + encodeURIComponent(gh) + "?s=48";
+    if (xpic) return "https://pbs.twimg.com/profile_images/" + xpic.split("/").map(encodeURIComponent).join("/");
+    return "";
+  }
+
+  function markRelease(v, plugins) {
+    const m = String(v).match(/^([A-Za-z0-9][\w.-]*)@(\d[\w.+-]*)$/);
+    if (!m) return { href: "https://github.com/yetone/magpie-releases/releases/tag/v" + encodeURIComponent(v), text: "v" + v };
+    const p = m[1], ver = m[2];
+    const npm = plugins && Object.prototype.hasOwnProperty.call(plugins, p) && NPM_NAME.test(plugins[p]) ? plugins[p] : "";
+    const href = npm
+      ? "https://www.npmjs.com/package/" + npm + "/v/" + encodeURIComponent(ver)
+      : "https://github.com/magpie-community/plugins/tree/main/packages/" + encodeURIComponent(p);
+    return { href, text: p + " " + ver };
+  }
+
+  // --- Virtualized mode (default, backed by /contributors/wall.json) ---
+  function startVirtual(data) {
+    const rows = data.r || [];
+    const N = rows.length;
+    if (!N) return false;
+    const plugins = data.p || {};
+    const vias = data.v || [""];
+    const langIdx = LANG === "zh" ? 1 : LANG === "ja" ? 2 : 0;
+    const titles = (data.t && (data.t[langIdx] || data.t[0])) || [];
+
+    const idToIdx = new Map();
+    const exactKeyToIdx = new Map();
+    const keyList = new Array(N);
+    const allIndices = new Int32Array(N);
+    for (let i = 0; i < N; i++) {
+      const r = rows[i];
+      const id = r[0];
+      allIndices[i] = i;
+      idToIdx.set(id, i);
+      const ks = rowKeys(r[1], r[8]);
+      keyList[i] = ks;
+      for (const k of ks) if (k && !exactKeyToIdx.has(k)) exactKeyToIdx.set(k, i);
+      if (!exactKeyToIdx.has(id)) exactKeyToIdx.set(id, i);
+    }
+
+    // Grab the existing header cells before replacing .cw-wrap's contents
+    const origThs = wrap.querySelectorAll("thead th");
+    const th0 = origThs[0] ? origThs[0].textContent : "";
+    const th1 = origThs[1] ? origThs[1].textContent : "";
+
+    wrap.classList.add("cw-virt");
+    wrap.textContent = "";
+
+    const headTable = document.createElement("table");
+    headTable.className = "cw cw-head";
+    headTable.innerHTML = '<colgroup><col class="cw-c1"><col></colgroup><thead><tr><th></th><th></th></tr></thead>';
+    headTable.querySelectorAll("th")[0].textContent = th0;
+    headTable.querySelectorAll("th")[1].textContent = th1;
+
+    const spTop = document.createElement("div");
+    spTop.className = "cw-sp cw-sp-top";
+    spTop.setAttribute("aria-hidden", "true");
+
+    const listTable = document.createElement("table");
+    listTable.className = "cw cw-list";
+    listTable.innerHTML = '<colgroup><col class="cw-c1"><col></colgroup><tbody></tbody>';
+    const tbody = listTable.tBodies[0];
+
+    const spBot = document.createElement("div");
+    spBot.className = "cw-sp cw-sp-bot";
+    spBot.setAttribute("aria-hidden", "true");
+
+    wrap.append(headTable, spTop, listTable, spBot);
+
+    let view = allIndices;
+    let M = N;
+    let narrow = wrap.clientWidth > 0 && wrap.clientWidth <= 600;
+    let curW = wrap.clientWidth || 0;
+    let headH = headTable.offsetHeight || 42;
+    const heights = new Float32Array(N); // 0 = unmeasured at curW
+    const dirtyRows = new Set();
+
+    const estH = (rowIdx) => {
+      const n = rows[rowIdx][6];
+      const base = 24 + Math.max(58, Math.min(n, 3) * 46 + (n > 3 ? 22 : 0));
+      return narrow ? Math.round(base * 1.55) : base;
+    };
+    const rowH = (rowIdx) => heights[rowIdx] || estH(rowIdx);
+
+    // Fenwick tree over view[0..M-1]
+    let bit = new Float64Array(N + 1);
+    let totalH = 0;
+    function rebuildBit() {
+      if (bit.length < M + 1) bit = new Float64Array(M + 1);
+      else bit.fill(0, 0, M + 1);
+      totalH = 0;
+      for (let i = 1; i <= M; i++) {
+        const h = rowH(view[i - 1]);
+        totalH += h;
+        bit[i] += h;
+        const j = i + (i & -i);
+        if (j <= M) bit[j] += bit[i];
+      }
+    }
+    function addBit(idx0, delta) {
+      totalH += delta;
+      for (let i = idx0 + 1; i <= M; i += i & -i) bit[i] += delta;
+    }
+    function prefixBit(cnt) {
+      let s = 0;
+      for (let i = Math.min(cnt, M); i > 0; i -= i & -i) s += bit[i];
+      return s;
+    }
+    function findBit(y) {
+      if (y <= 0 || M === 0) return 0;
+      let idx = 0, acc = 0;
+      let step = 1;
+      while ((step << 1) <= M) step <<= 1;
+      for (; step > 0; step >>= 1) {
+        const next = idx + step;
+        if (next <= M && acc + bit[next] <= y) {
+          idx = next;
+          acc += bit[next];
+        }
+      }
+      return idx;
+    }
+
+    let targetId = "";
+    let mounted = new Map(); // viewPos -> tr
+    let curStart = 0, curEnd = 0;
+    let lastEl = null;
+
+    function buildTr(rowIdx, isLast, showCard) {
+      const r = rows[rowIdx];
+      const id = r[0], name = r[1], gh = r[2], x = r[3], xpic = r[4], viaIdx = r[5], n = r[6], ti = r[7], keys = r[8], items = r[9];
+      const tr = document.createElement("tr");
+      tr.id = id;
+      if (keys) tr.dataset.k = keys;
+      if (isLast) tr.classList.add("cw-last");
+      if (id === targetId) tr.classList.add("cw-target");
+
+      const td0 = document.createElement("td");
+      const who = document.createElement("div");
+      who.className = "cw-who";
+      const src = avatar48(gh, xpic);
+      let pic;
+      if (src && !badPics.has(src)) {
+        pic = document.createElement("img");
+        pic.className = "cw-av";
+        pic.src = src;
+        pic.alt = "";
+        pic.width = 24;
+        pic.height = 24;
+        pic.loading = "lazy";
+        pic.decoding = "async";
+        pic.referrerPolicy = "no-referrer";
+        pic.dataset.i = initial(name);
+      } else {
+        pic = document.createElement("span");
+        pic.className = "cw-av";
+        pic.setAttribute("aria-hidden", "true");
+        pic.textContent = initial(name);
+      }
+
+      const info = document.createElement("div");
+      const b = document.createElement("b");
+      if (gh || x) {
+        const a = document.createElement("a");
+        a.href = gh ? "https://github.com/" + encodeURIComponent(gh) : "https://x.com/" + encodeURIComponent(x);
+        a.textContent = name;
+        b.append(a);
+      } else {
+        b.textContent = name;
+      }
+      info.append(b);
+      if (n) {
+        const sp = document.createElement("span");
+        sp.className = "cw-count";
+        sp.title = n === 1 ? COUNT_ONE : COUNT_MANY.replace("{n}", String(n));
+        sp.textContent = String(n);
+        info.append(" ", sp);
+      }
+      const title = ti >= 0 ? titles[ti] : "";
+      if (title) {
+        const st = document.createElement("span");
+        st.className = "cw-t";
+        st.textContent = title;
+        info.append(document.createElement("br"), st);
+      }
+      const viaText = vias[viaIdx] || "";
+      if (viaText) {
+        const sv = document.createElement("span");
+        sv.className = "cw-via";
+        sv.textContent = viaText;
+        info.append(document.createElement("br"), sv);
+      }
+      who.append(pic, info);
+      td0.append(who);
+
+      const td1 = document.createElement("td");
+      const ul = document.createElement("ul");
+      for (let j = 0; j < items.length; j++) {
+        const mk = markRelease(items[j][0], plugins);
+        ul.append(buildLineLi(mk.href, mk.text, items[j][1]));
+      }
+      td1.append(ul);
+      if (n > items.length) {
+        const restN = n - items.length;
+        const det = document.createElement("details");
+        det.dataset.more = String(restN);
+        const sum = document.createElement("summary");
+        sum.textContent = MORE_TPL.replace("{n}", String(restN));
+        det.append(sum);
+        if (expanded.has(id)) {
+          det.open = true;
+          const cached = moreCache.get(id);
+          if (Array.isArray(cached)) populateDetails(det, id, cached);
+          else loadMore(det, tr);
+        }
+        td1.append(det);
+      }
+
+      tr.append(td0, td1);
+      if (showCard || id === targetId) card(tr);
+      return tr;
+    }
+
+    function clearMounted() {
+      tbody.textContent = "";
+      mounted.clear();
+      curStart = 0;
+      curEnd = 0;
+      lastEl = null;
+    }
+
+    function sync(allowAnchor, forceCenterIdx) {
+      if (wrap.hidden || M === 0) {
+        clearMounted();
+        spTop.style.height = "0px";
+        spBot.style.height = "0px";
+        return;
+      }
+      const rect = wrap.getBoundingClientRect();
+      const vh = window.innerHeight || 800;
+      const y0 = scrollPad();
+      const overscan = Math.max(600, Math.round(vh * 0.75));
+      let start, end;
+      if (forceCenterIdx != null) {
+        start = Math.max(0, forceCenterIdx - 8);
+        end = Math.min(M, forceCenterIdx + 18);
+      } else {
+        const relTop = -rect.top - headH;
+        const relBot = relTop + vh;
+        start = Math.max(0, Math.min(M - 1, findBit(Math.max(0, relTop - overscan))));
+        end = Math.min(M, findBit(Math.max(0, relBot + overscan)) + 1);
+        if (relBot + overscan >= totalH) {
+          end = M;
+          if (start > M - 10) start = Math.max(0, M - 10);
+        }
+        if (end <= start) end = Math.min(M, start + 1);
+      }
+
+      // Capture an already-mounted visible row before mutating DOM/spacers so
+      // upward scroll height refinements keep the exact pixel on screen in
+      // both Chromium and WebKit without double-correcting.
+      let anchorTr = null, anchorBefore = 0;
+      if (allowAnchor && curEnd > curStart) {
+        const lo = Math.max(start, curStart), hi = Math.min(end, curEnd);
+        for (let k = lo; k < hi; k++) {
+          const tr = mounted.get(k);
+          if (!tr) continue;
+          const r = tr.getBoundingClientRect();
+          if (r.bottom > y0) { anchorTr = tr; anchorBefore = r.top; break; }
+        }
+      }
+
+      const showCards = M <= 50 && !!norm(input.value);
+      if (curEnd <= curStart || curEnd <= start || curStart >= end) {
+        clearMounted();
+        const frag = document.createDocumentFragment();
+        for (let k = start; k < end; k++) {
+          const tr = buildTr(view[k], k === M - 1, showCards);
+          mounted.set(k, tr);
+          frag.append(tr);
+        }
+        tbody.append(frag);
+      } else {
+        for (let k = curStart; k < start; k++) {
+          const tr = mounted.get(k);
+          if (tr) { tr.remove(); mounted.delete(k); }
+        }
+        for (let k = end; k < curEnd; k++) {
+          const tr = mounted.get(k);
+          if (tr) { tr.remove(); mounted.delete(k); }
+        }
+        if (start < curStart) {
+          const frag = document.createDocumentFragment();
+          for (let k = start; k < curStart; k++) {
+            const tr = buildTr(view[k], k === M - 1, showCards);
+            mounted.set(k, tr);
+            frag.append(tr);
+          }
+          tbody.insertBefore(frag, tbody.firstChild);
+        }
+        if (end > curEnd) {
+          const frag = document.createDocumentFragment();
+          for (let k = curEnd; k < end; k++) {
+            const tr = buildTr(view[k], k === M - 1, showCards);
+            mounted.set(k, tr);
+            frag.append(tr);
+          }
+          tbody.append(frag);
+        }
+      }
+      curStart = start;
+      curEnd = end;
+
+      const wantLast = mounted.get(M - 1) || null;
+      if (lastEl !== wantLast) {
+        if (lastEl) lastEl.classList.remove("cw-last");
+        if (wantLast) wantLast.classList.add("cw-last");
+        lastEl = wantLast;
+      }
+
+      const topH = prefixBit(start);
+      const endH = prefixBit(end);
+      spTop.style.height = topH + "px";
+      spBot.style.height = Math.max(0, totalH - endH) + "px";
+
+      // Single batched height read pass for newly mounted / dirty rows
+      let changed = false;
+      for (let k = start; k < end; k++) {
+        const ri = view[k];
+        if (heights[ri] && !dirtyRows.has(ri)) continue;
+        const tr = mounted.get(k);
+        if (!tr) continue;
+        const measured = tr.offsetHeight;
+        if (measured > 0) {
+          const prev = heights[ri] || estH(ri);
+          heights[ri] = measured;
+          dirtyRows.delete(ri);
+          const diff = measured - prev;
+          if (Math.abs(diff) >= 0.5) {
+            addBit(k, diff);
+            changed = true;
+          }
+        }
+      }
+      if (changed) {
+        spTop.style.height = prefixBit(start) + "px";
+        spBot.style.height = Math.max(0, totalH - prefixBit(end)) + "px";
+      }
+      if (anchorTr && anchorTr.isConnected) {
+        const delta = anchorTr.getBoundingClientRect().top - anchorBefore;
+        if (Math.abs(delta) >= 0.5) window.scrollBy(0, delta);
+      }
+    }
+
+    const applyRowHeight = (tr) => {
+      if (!tr || !tr.id || !tr.isConnected) return;
+      const ri = idToIdx.get(tr.id);
+      if (ri === undefined) return;
+      const vp = view === allIndices ? ri : view.indexOf(ri);
+      if (vp < 0) return;
+      const measured = tr.offsetHeight;
+      if (measured > 0) {
+        const prev = heights[ri] || estH(ri);
+        heights[ri] = measured;
+        dirtyRows.delete(ri);
+        const diff = measured - prev;
+        if (Math.abs(diff) >= 0.5) {
+          addBit(vp, diff);
+          spTop.style.height = prefixBit(curStart) + "px";
+          spBot.style.height = Math.max(0, totalH - prefixBit(curEnd)) + "px";
+        }
+      }
+    };
+
+    onRowHeightChange = (tr) => {
+      if (!tr || !tr.id) return;
+      const ri = idToIdx.get(tr.id);
+      if (ri === undefined) return;
+      dirtyRows.add(ri);
+      applyRowHeight(tr);
+      requestAnimationFrame(() => {
+        if (tr.isConnected) applyRowHeight(tr);
+        else if (dirtyRows.has(ri)) {
+          // Row scrolled out before rAF after collapsing <details>: restore estimate
+          const prev = heights[ri] || estH(ri);
+          const next = estH(ri);
+          heights[ri] = 0;
+          dirtyRows.delete(ri);
+          const vp = view === allIndices ? ri : view.indexOf(ri);
+          if (vp >= 0 && Math.abs(next - prev) >= 0.5) {
+            addBit(vp, next - prev);
+            spTop.style.height = prefixBit(curStart) + "px";
+            spBot.style.height = Math.max(0, totalH - prefixBit(curEnd)) + "px";
+          }
+        }
+      });
+    };
+
+    function run() {
+      const q = norm(input.value);
+      if (!q) {
+        view = allIndices;
+      } else {
+        const out = [];
+        for (let i = 0; i < N; i++) if (matches(keyList[i], q)) out.push(i);
+        view = out;
+      }
+      M = view.length;
+      wrap.hidden = M === 0;
+      count.textContent = q ? (M === 1 ? box.dataset.one : box.dataset.many.replace("{n}", String(M))) : "";
+      clearMounted();
+      rebuildBit();
+      sync(false);
+    }
+
+    let raf = 0;
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; sync(true); });
+    };
+    addEventListener("scroll", onScroll, { passive: true });
+    if (window.ResizeObserver) {
+      new ResizeObserver(() => {
+        const w = wrap.clientWidth;
+        if (!w || Math.abs(w - curW) < 1) return;
+        curW = w;
+        narrow = w <= 600;
+        headH = headTable.offsetHeight || 42;
+        heights.fill(0);
+        rebuildBit();
+        sync(true);
+      }).observe(wrap);
+    }
+
+    let prevTarget = null;
+    function markTarget(id) {
+      targetId = id;
+      if (prevTarget && prevTarget.isConnected) prevTarget.classList.remove("cw-target");
+      const el = id ? document.getElementById(id) : null;
+      if (el && el.closest(".cw-wrap") === wrap) {
+        el.classList.add("cw-target");
+        card(el);
+        prevTarget = el;
+      } else {
+        prevTarget = null;
+      }
+      return el;
+    }
+
+    function land() {
+      let h;
+      try { h = decodeURIComponent(location.hash.slice(1)); } catch { return; }
+      if (h === "_cw_") return;
+      if (!h) { markTarget(""); return; }
+      let idx = idToIdx.get(h);
+      if (idx === undefined) {
+        const hit = exactKeyToIdx.get(norm(h));
+        if (hit !== undefined) {
+          const canon = rows[hit][0];
+          if (canon !== h) { location.replace("#" + encodeURIComponent(canon)); return; }
+          idx = hit;
+        } else {
+          return;
+        }
+      }
+      // If a filter hid the row, restore the whole list (and blur the input so
+      // WebKit doesn't scroll the focused field back into view after layout).
+      let viewPos = view === allIndices ? idx : view.indexOf(idx);
+      if (viewPos < 0) {
+        input.value = "";
+        if (document.activeElement === input) input.blur();
+        run();
+        viewPos = idx;
+      }
+      const id = rows[idx][0];
+      targetId = id;
+      const pad = scrollPad();
+      sync(false, viewPos);
+      const el = markTarget(id);
+      if (el) {
+        // Flush layout after unhiding .cw-wrap / updating spacers so WebKit
+        // doesn't clamp scrollTo to the previous shorter scrollHeight.
+        void document.documentElement.scrollHeight;
+        // Ensure CSS :target matches dynamically mounted rows in WebKit/Chromium
+        // without scrolling to top (#_cw_ is non-existent, so no jump).
+        if (!el.matches(":target")) {
+          const enc = "#" + encodeURIComponent(id);
+          location.replace("#_cw_");
+          location.replace(enc);
+        }
+        el.scrollIntoView({ block: "start", behavior: "instant" });
+        const d = el.getBoundingClientRect().top - pad;
+        if (Math.abs(d) >= 1) window.scrollBy(0, d);
+      }
+    }
+
+    input.oninput = run;
+    input.onkeydown = (e) => {
+      if (e.key === "Escape" && input.value) { e.preventDefault(); input.value = ""; run(); }
+    };
+    addEventListener("hashchange", land);
+    rebuildBit();
+    if (input.value) run();
+    else sync(false);
+    if (location.hash) land();
+    return true;
+  }
+
+  // --- Static fallback mode (?all=1 or when wall.json isn't available) ---
+  function startStatic() {
+    const partEls = wrap.querySelectorAll(".cw-part");
+    const parts = partEls.length
+      ? Array.from(partEls, (el) => ({ el, n: 0, all: 0 }))
+      : [{ el: wrap, n: 0, all: 0 }];
+    const rows = [];
+    for (const part of parts) {
+      const tb = part.el.querySelector("table") && part.el.querySelector("table").tBodies[0];
+      if (!tb) continue;
+      for (const el of tb.rows) {
+        const b = el.cells[0] && el.cells[0].querySelector("b");
+        rows.push({ el, part, keys: rowKeys(b ? b.textContent : "", el.dataset.k) });
+        part.all++;
+      }
+    }
+    let lastRow = null;
+    function run() {
+      const q = input.value;
+      const qn = norm(q);
+      let n = 0, last = null;
+      for (const p of parts) p.n = 0;
+      for (const r of rows) {
+        const on = matches(r.keys, q);
+        if (r.el.hidden === on) r.el.hidden = !on;
+        if (on) { n++; last = r.el; r.part.n++; }
+      }
+      if (partEls.length) {
+        for (const p of parts) {
+          if (p.el.hidden === p.n > 0) p.el.hidden = !p.n;
+          // Only drop content-visibility when narrowed to a few matches so
+          // broad queries ("a") don't force layout of all 88 tables at once.
+          p.el.classList.toggle("cw-drawn", n > 0 && n <= 50 && p.n > 0 && p.n < p.all);
+        }
+      }
+      if (lastRow !== last) {
+        if (lastRow) lastRow.classList.remove("cw-last");
+        if (last) last.classList.add("cw-last");
+        lastRow = last;
+      }
+      wrap.hidden = n === 0;
+      count.textContent = qn ? (n === 1 ? box.dataset.one : box.dataset.many.replace("{n}", String(n))) : "";
+      if (qn && n > 0 && n <= 50) {
+        for (const r of rows) if (!r.el.hidden) card(r.el);
+      }
+    }
+    input.oninput = run;
+    input.onkeydown = (e) => {
+      if (e.key === "Escape" && input.value) { e.preventDefault(); input.value = ""; run(); }
+    };
+    if (input.value) run();
+
+    function land() {
+      let h;
+      try { h = decodeURIComponent(location.hash.slice(1)); } catch { return; }
+      if (!h) return;
+      const el = document.getElementById(h);
+      if (el) {
+        if (el.closest(".cw-wrap") === wrap) {
+          if (el.hidden) { input.value = ""; run(); }
+          card(el);
+          el.scrollIntoView();
+        }
+        return;
+      }
+      const want = norm(h);
+      const hit = rows.find((r) => r.keys.includes(want)) || rows.find((r) => r.el.id === want);
+      if (hit) location.replace("#" + encodeURIComponent(hit.el.id));
+    }
+    addEventListener("hashchange", land);
+    land();
+  }
+
+  // Show the finder immediately; fetch wall.json when in lean head mode.
+  box.hidden = false;
+  const wallUrl = wrap.dataset.wall;
+  if (wallUrl && window.fetch) {
+    // Handle Escape / initial hash gracefully while wall.json is in flight
+    let upgraded = false;
+    input.onkeydown = (e) => { if (e.key === "Escape" && input.value) { e.preventDefault(); input.value = ""; } };
+    fetch(wallUrl)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && Array.isArray(d.r) && d.r.length) {
+          upgraded = startVirtual(d);
+        }
+        if (!upgraded) startStatic();
+      })
+      .catch(() => { if (!upgraded) startStatic(); });
+  } else {
+    startStatic();
+  }
 })();

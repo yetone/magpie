@@ -27,7 +27,7 @@ func claudeScreens(ctx context.Context) (gateway.ClaudeRuns, error) {
 	if err != nil {
 		return out, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := gateway.SelfClient(0).Do(req)
 	if err != nil {
 		return out, err
 	}

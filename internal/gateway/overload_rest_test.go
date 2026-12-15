@@ -78,6 +78,14 @@ func TestOverloadRestsNoAccount(t *testing.T) {
 // on it.
 func TestOverloadRestClimbsOnItsOwnLadder(t *testing.T) {
 	fresh(t)
+	// the rests at their real length (overloadRest() 30s), not the 30ms
+	// the package's retryPause of 1ms makes them (retry_test.go's init):
+	// "overloaded again while it still rests" is asked right after the
+	// rest is taken, and a 24ms rest could end in between on a loaded
+	// race runner, read as a rest over and climbed (#10138)
+	pause := retryPause
+	retryPause = time.Second
+	t.Cleanup(func() { retryPause = pause })
 	s := New()
 	c := candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{Agent: "codex", User: "me@example.com"}}, model: "gpt-6-sol", rest: "codex@me@example.com"}
 	over := func() {

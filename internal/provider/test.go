@@ -66,6 +66,13 @@ type Result struct {
 	// at, once refused at the one it was tested at (testOtherPlace): the
 	// editor moves the provider there.
 	Region string `json:"region,omitempty"`
+	// Refused: the vendor turned the key away from this model, a 401,
+	// 403 or 404 that isn't a quota's or a rate limit's, or a 400 saying
+	// the model isn't served (keyLacksModel). In TestEveryKey only where
+	// the key answered another model, so a dead key's 401 isn't read as
+	// each model's: the editor narrows a key's own models by it
+	// (RainsFlyToDead on X).
+	Refused bool `json:"refused,omitempty"`
 }
 
 // Test sends the smallest possible request to each endpoint the vendor
@@ -272,12 +279,15 @@ func (p Provider) test(ctx context.Context) []Result {
 // provider part of model's name is asked for the rest of it, as the gateway
 // asks it (GeminiURLModel).
 func tiny(ctx context.Context, q Provider, proto Protocol, model string) (url, body string) {
-	if kind := retrievalOf(model); kind != "" && proto == Chat && q.Account == nil {
+	if kind := q.retrievalOf(model); kind != "" && (proto == Chat || proto == Responses && q.Base(Chat) == "") && q.Account == nil {
 		// an embedding or rerank model chats nowhere: it is asked where
 		// the gateway sends it (retrieve), the OpenAI-style base's
 		// /embeddings or /rerank (heatonz on Discord: a relay serving
-		// only those detected nothing, asked on /chat/completions)
-		return tinyRetrieval(q.OpenAIBase(), kind, model)
+		// only those detected nothing, asked on /chat/completions; #10274:
+		// a Responses-only custom provider uses its Responses base)
+		if base := q.OpenAIBase(); base != "" {
+			return tinyRetrieval(base, kind, model)
+		}
 	}
 	if proto == Gemini && !q.IsVertex() && !q.FactoryGemini() {
 		model = q.GeminiURLModel(q.modelOf(ctx), model) // its URL names it, nothing else
@@ -311,6 +321,24 @@ func retrievalOf(model string) string {
 	switch s := catalog.ServesOf(model); s {
 	case catalog.ServesEmbedding, catalog.ServesRerank:
 		return s
+	}
+	return ""
+}
+
+// retrievalOf is the retrieval API p serves model on: retrievalOf's by
+// its id, else the one its fetched list or plan keeps it apart for
+// (catalog.LiveServing, PlanRetrieval), as the gateway sends it there
+// (RetrievalModels) whatever its id says: a list's "type": "embedding" on
+// an id with no "embed" in it was asked to chat (JonahFu on X: Test on an
+// embedding model's own right-click).
+func (p Provider) retrievalOf(model string) string {
+	if kind := retrievalOf(model); kind != "" {
+		return kind
+	}
+	for _, m := range append(catalog.LiveServing(p.ID, ""), p.PlanRetrieval("")...) {
+		if m.ID == model && (m.Serves == catalog.ServesEmbedding || m.Serves == catalog.ServesRerank) {
+			return m.Serves
+		}
 	}
 	return ""
 }
@@ -434,10 +462,11 @@ func (p Provider) ModelTest() string {
 // wraps it for (ARNO on Discord: cloudflare-jev's models couldn't be
 // tested from their right-click); not Vercel's evaluation models, which
 // name the model in headers of their own. Google's Decisions API, which
-// DecideAsk asks as it takes it, can be too.
+// DecideAsk asks as it takes it, can be too, and Perplexity's and
+// NVIDIA's /v1/decisions.
 func (p Provider) AsksDecideModels() bool {
 	v := p.DecideVia()
-	return p.Decides() && (v == ViaSystemOne || v == ViaVercel || v == ViaCloudflare || v == ViaGoogle)
+	return p.Decides() && (v == ViaSystemOne || v == ViaVercel || v == ViaCloudflare || v == ViaGoogle || v == ViaPerplexity || v == ViaNVIDIA)
 }
 
 // mantleBase is base for model at the prefix Mantle serves it under
@@ -673,6 +702,15 @@ func (p Provider) TestEveryKey(ctx context.Context, models []string) []KeyTest {
 		go func() {
 			defer wg.Done()
 			id, rs := out[i].ID, out[i].Results
+			// a key that answered no model is refused itself, not its
+			// models: its 401 or 403 says nothing of which it may use
+			defer func() {
+				if !slices.ContainsFunc(rs, func(x Result) bool { return x.OK }) {
+					for j := range rs {
+						rs[j].Refused = false
+					}
+				}
+			}()
 			if rs[0] = ask(id, models[0]); !rs[0].OK && rs[0].Status == http.StatusUnauthorized {
 				for j := 1; j < len(rs); j++ {
 					rs[j] = rs[0]
@@ -784,10 +822,12 @@ func (p Provider) testOne(ctx context.Context, model string) Result {
 		proto = clientProto(client, protos)
 	} else if draws {
 		proto = Chat
-	} else if retrievalOf(model) != "" && slices.Contains(protos, Chat) {
+	} else if p.retrievalOf(model) != "" && slices.Contains(protos, Chat) {
 		// an embedding or rerank model, at the OpenAI-style base's
 		// /embeddings or /rerank, where the gateway sends it (tiny)
 		proto = Chat
+	} else if p.retrievalOf(model) != "" && p.OpenAIBase() != "" && slices.Contains(protos, Responses) {
+		proto = Responses
 	} else if apis := p.APIs(model); apis != nil {
 		if i := slices.IndexFunc(protos, func(pr Protocol) bool { return slices.Contains(apis, pr) }); i >= 0 {
 			proto = protos[i]
@@ -834,7 +874,7 @@ func (p Provider) testOne(ctx context.Context, model string) Result {
 			return d
 		}
 	}
-	if !r.OK && r.otherAPI && client != ClientClaudeCode && retrievalOf(model) == "" {
+	if !r.OK && r.otherAPI && client != ClientClaudeCode && p.retrievalOf(model) == "" {
 		// the vendor's word that the model isn't served on that API: it
 		// is asked on the next one that may serve it, as the gateway asks
 		// a request there (usable), and that one's answer is the model's
@@ -1076,7 +1116,7 @@ func (p Provider) testModel(q Provider, proto Protocol, skip ...string) string {
 		// sends it (heatonz on Discord: a provider serving only those)
 		// or one its preset names (Voyage AI, which lists none)
 		for _, m := range append(catalog.LiveServing(p.ID, ""), p.PlanRetrieval("")...) {
-			if retrievalOf(m.ID) != "" && !off(p.ID, m.ID) && sees(m.ID) {
+			if p.retrievalOf(m.ID) != "" && !off(p.ID, m.ID) && sees(m.ID) {
 				return m.ID
 			}
 		}
@@ -1508,6 +1548,7 @@ func probeOnce(ctx context.Context, p Provider, proto Protocol, url string, body
 	r.otherAPI = catalog.WrongEndpoint(res.StatusCode, b)
 	r.Unserved = catalog.APIRefused(res.StatusCode, b)
 	r.modelGone = !r.otherAPI && !r.Unserved && modelUnservedHere(res.StatusCode, b)
+	r.Refused = keyLacksModel(res.StatusCode, b, r.otherAPI, r.Unserved)
 	return r
 }
 

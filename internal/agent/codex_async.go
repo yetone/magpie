@@ -32,11 +32,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 
 	"github.com/pelletier/go-toml/v2"
 
+	"github.com/yetone/magpie/internal/codexcat"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/lazyre"
 )
@@ -180,6 +182,16 @@ func bundledCodexVersion(bundle, id string) (v string, ok bool) {
 	}
 	m := plistIDRe.FindSubmatch(b)
 	return "", m != nil && strings.TrimSpace(string(m[1])) == id
+}
+
+// codexAudioAt says whether every Codex that reads the config at at knows
+// "audio" as a model's input kind (codexcat.TakesAudio, from
+// codexcat.AudioFrom): only then does magpie's catalog say a model takes
+// audio, as a word one Codex doesn't know fails its whole config. None
+// found is unknown, as for codexAsyncBlocked.
+func codexAudioAt(at place) bool {
+	rs := codexReaders(at)
+	return len(rs) > 0 && !slices.ContainsFunc(rs, func(r CodexReader) bool { return !codexcat.TakesAudio(r.Version) })
 }
 
 // codexAsyncBlocked are the readers that keep the table out: one older

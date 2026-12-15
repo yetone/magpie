@@ -3,14 +3,15 @@ package provider
 // A daily check-in, whichever vendor's: WorkBuddy's (workbuddy_checkin.go)
 // and Trae CN's (trae_checkin.go). Each account in use is checked in once
 // a Beijing day, except Qoder's campaigns and ZCode's gift plans,
-// rechecked every 30 minutes but for a captcha or own-app answer, which
-// waits on the user, and an ineligible one, which waits for the day
+// rechecked every 30 minutes but for a captcha, own-app or
+// action_required answer, which waits on the user, and an ineligible one, which waits for the day
 // (plugins#1926), and an answer that may be the vendor's day before
 // (provisional, #3326), asked again every 30 minutes until a claim or an answer from noon on.
 // The loop asks for a day from the time of day the user set on, the
 // check-in's own (settings.CheckinAtOf) or every vendor's
 // (settings.CheckinAt; checkinGate), else as the day turns.
-// A press asks the vendor again for a done, inactive or ineligible one.
+// A press asks the vendor again for a done, inactive or ineligible one,
+// and for an action_required one, which the user may have acted on since.
 // What came of it is kept in the vendor's file by its key for reuse
 // (see workbuddy_checkin.go for when a failure is tried again).
 
@@ -95,9 +96,14 @@ func (c checkiner) checkinNow(ctx context.Context, soon bool) []WorkBuddyCheckin
 	// and an account the user left out is not asked at all, by the loop
 	// or a press (#1902)
 	off := checkinOff()
+	// nor, by Check in all, what the user left out of it (#9907)
+	allOut, keysOut := checkinAllOut(ctx, c.by)
 	gate := checkinGate(now, c.by)
 	for _, a := range c.accounts() {
 		if !a.On || a.key == "" || asked[a.key] || !c.reaches(a.key, off) {
+			continue
+		}
+		if c.only == "" && (allOut || keysOut[a.key]) {
 			continue
 		}
 		// nor, by the loop, one whose provider is switched off or removed
@@ -124,6 +130,12 @@ func (c checkiner) checkinNow(ctx context.Context, soon bool) []WorkBuddyCheckin
 		if soon && prev.unclaimedAnswer() {
 			settled = false
 		}
+		// nor an action_required: the user presses after doing on the
+		// vendor's page what only they can (#9960), so the press asks
+		// the vendor, while the loop leaves it for the day
+		if soon && prev.Outcome == CheckinActionRequired {
+			settled = false
+		}
 		// and the loop asks again an answer that may be the vendor's
 		// day before (#3326), unless the vendor said when its day turns
 		// (ValidUntil, held to in settled)
@@ -131,18 +143,18 @@ func (c checkiner) checkinNow(ctx context.Context, soon bool) []WorkBuddyCheckin
 			settled = now.Sub(prev.At) < wbCheckinEvery
 		}
 		if c.recheck {
-			// a captcha or own-app answer waits on the user, in the
-			// vendor's app, so the loop leaves it for the day: asked
-			// again every 30 minutes, ZCode's claim only answered 3007
-			// again, and the reporter's accounts went on to 3012
-			// (plugins#503). A press still asks.
+			// a captcha, own-app or action_required answer waits on the
+			// user, in the vendor's app or page, so the loop leaves it
+			// for the day: asked again every 30 minutes, ZCode's claim
+			// only answered 3007 again, and the reporter's accounts went
+			// on to 3012 (plugins#503). A press still asks.
 			// An ineligible answer is about the account, not the day's
 			// campaigns, so it waits for the day too, unless its until
 			// (settled) says when to ask again: a free Qoder account
 			// answered ineligible ten times in 4.5 hours (plugins#1926),
 			// and ZCode's plan not offered yet says half an hour.
 			// A failure held to its until waits it out (heldUntil).
-			waits := prev.Outcome == CheckinCaptcha || prev.Outcome == CheckinOwnApp || prev.Outcome == CheckinIneligible || now.Before(prev.heldUntil())
+			waits := prev.Outcome == CheckinCaptcha || prev.Outcome == CheckinOwnApp || prev.Outcome == CheckinActionRequired || prev.Outcome == CheckinIneligible || now.Before(prev.heldUntil())
 			settled = settled && !soon && (waits || now.Sub(prev.At) < wbCheckinEvery)
 			if prev.Checked() && !prev.ValidUntil.IsZero() {
 				settled = settled && now.Before(prev.ValidUntil)

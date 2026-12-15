@@ -172,3 +172,45 @@ func TestOneTextReadOnceAtOnce(t *testing.T) {
 		t.Fatalf("%d reads of one text", n)
 	}
 }
+
+// The first request has its list of missing texts when another finishes
+// reading one of them and releases it. Only the new text is left to claim.
+func TestClaimAfterAnotherRead(t *testing.T) {
+	r := newReader(t, guardChunk)
+	texts := []string{"Alice sent a shared prompt", "a new turn"}
+	units := r.missing(texts, []int{0, 1}, nil)
+	if _, err := r.find(context.Background(), texts[:1]); err != nil {
+		t.Fatal(err)
+	}
+	chunks, _, _, release := r.claim(units)
+	defer release()
+	if len(chunks) != 1 || chunks[0] != texts[1] {
+		t.Fatalf("claimed %q, want only %q", chunks, texts[1])
+	}
+}
+
+// Another request fills the cache after the last lookup and before the
+// model's turn checks what it has left to read.
+func TestReadCompletedBeforeClaim(t *testing.T) {
+	r := newReader(t, guardChunk)
+	r.turn = make(chan struct{}, 2)
+	texts := []string{"Alice sent a shared prompt"}
+	var checks atomic.Int32
+	r.heldBack = func() error {
+		if checks.Add(1) == 2 {
+			_, err := r.find(context.Background(), texts)
+			return err
+		}
+		return nil
+	}
+	out, err := r.find(context.Background(), texts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 1 || len(out[0]) != 1 || out[0][0].Label != "private_person" {
+		t.Fatalf("found %v, want Alice", out)
+	}
+	if _, n := r.bytes(); n != 1 {
+		t.Fatalf("read the same text %d times", n)
+	}
+}

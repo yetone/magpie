@@ -3,6 +3,7 @@ package agent
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/yetone/magpie/internal/gateway"
@@ -103,5 +104,52 @@ func TestCodexStandIn(t *testing.T) {
 	write("model = \"gpt-5.5\"\n")
 	if got := StandIn("codex", "codex-auto-review"); got != "" {
 		t.Errorf("not routed: %q", got)
+	}
+}
+
+// clt00_1 on X: with Claude Code open in several terminals, a /model pick
+// in one moved every other's turns onto it. Claude Code keeps each
+// session's own pick and asks for it by its id; settings.json's "model"
+// says only the last one, and magpie's tiers follow that. A Claude id
+// /model lists (the Claude subscription's bare id, a found group's name)
+// went to its tier, so the other terminals ran on the new pick. A model of
+// /model's list magpie serves is now the session's own; an id the list
+// doesn't give, or one no longer served, still goes to its tier.
+func TestClaudeEachSessionKeepsItsPick(t *testing.T) {
+	syncHome(t)
+	mustSave(t, provider.Provider{ID: "a", Name: "A", Key: "k", Anthropic: "http://127.0.0.1:1/v1", Models: []string{"claude-opus-4-8", "claude-sonnet-5", "gpt-6"}})
+	path := filepath.Join(t.TempDir(), "settings.json")
+	write := func(s string) {
+		if err := os.WriteFile(path, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// terminal A picked claude-opus-4-8 last, and the tiers followed it;
+	// terminal B is still on claude-sonnet-5, picked before
+	settings := func(extra string) string {
+		return `{"model":"claude-opus-4-8[1m]","env":{"ANTHROPIC_BASE_URL":"` + gateway.URL() + `","ANTHROPIC_DEFAULT_OPUS_MODEL":"claude-opus-4-8[1m]","ANTHROPIC_DEFAULT_SONNET_MODEL":"claude-opus-4-8[1m]","ANTHROPIC_DEFAULT_HAIKU_MODEL":"a/gpt-6"` + extra + `},` +
+			`"modelPicker":{"options":[{"model":"claude-opus-4-8[1m]","label":"Opus","description":"via magpie"},{"model":"claude-sonnet-5","label":"Sonnet 5","description":"via magpie"},{"model":"claude-opus-9","label":"Gone","description":"via magpie"},{"model":"a/gpt-6","label":"GPT","description":"via magpie"},{"model":"sonnet","label":"Sonnet tier","description":"via magpie"}]}}`
+	}
+	write(settings(""))
+	for asked, want := range map[string]string{
+		"claude-sonnet-5":     "claude-sonnet-5", // B's own pick
+		"claude-sonnet-5[1m]": "claude-sonnet-5[1m]",
+		"claude-opus-4-8":     "claude-opus-4-8[1m]", // A's, the main model
+		"claude-sonnet-4-6":   "claude-opus-4-8[1m]", // not in /model: its tier
+		"claude-opus-9":       "claude-opus-4-8[1m]", // listed, served no more: its tier
+	} {
+		if got := claudeStandIn(path, asked); got != want {
+			t.Errorf("%s: %q, want %q", asked, got, want)
+		}
+	}
+	// the user's own row in /model is a pick too
+	write(strings.Replace(settings(`,"`+claudeCustomOptionEnv+`":"claude-sonnet-5"`), `{"model":"claude-sonnet-5","label":"Sonnet 5","description":"via magpie"},`, "", 1))
+	if got := claudeStandIn(path, "claude-sonnet-5"); got != "claude-sonnet-5" {
+		t.Errorf("the user's own row: %q", got)
+	}
+	// with no list of magpie's, a Claude id goes to its tier as before
+	write(`{"model":"claude-opus-4-8","env":{"ANTHROPIC_BASE_URL":"` + gateway.URL() + `","ANTHROPIC_DEFAULT_SONNET_MODEL":"claude-opus-4-8"}}`)
+	if got := claudeStandIn(path, "claude-sonnet-5"); got != "claude-opus-4-8" {
+		t.Errorf("no list: %q", got)
 	}
 }

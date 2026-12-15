@@ -48,10 +48,13 @@ endif
 # binary, and the scripts, styles and svgs are a quarter of their size packed.
 # The zip is not kept in git; every release target makes it first. The JSON
 # snapshots a packedassets file embeds as <name>.gz are gzipped beside
-# their tree's copy (build/datapack, ~0.9MB).
+# their tree's copy (build/datapack, ~0.9MB). The chat page's zip goes in
+# with its text as Zstandard and without the fonts no browser loads beside
+# their woff2 (build/chatpack, ~0.6MB).
 assets-pack:
 	@go run ./build/assetpack internal/gui/assets internal/gui/assets.zip
 	@go run ./build/datapack
+	@go run ./build/chatpack internal/gateway/chatpage/chat-demo-v0.1.1.zip internal/gateway/chatpage/chat-demo.packed.zip
 
 # The ConPTY a Windows release carries for Windows before 11 24H2
 # (internal/conptypair, #5205): Microsoft's, from nuget.org, checked against its pinned hashes and
@@ -180,7 +183,7 @@ release-linux: assets-pack
 	@$(LEANDEPS) go build $$M -tags "$(TAGS) packedassets $(LEAN)" -trimpath -ldflags="$(LDFLAGS)" -o dist/magpie-linux-$(shell go env GOARCH) .
 
 clean:
-	rm -rf magpie magpie.exe magpie.app dist .overlay .leandeps internal/gui/assets.zip internal/*/*.json.gz rsrc_windows_*.syso internal/update/launcher-*.com internal/conptypair/amd64 internal/conptypair/arm64
+	rm -rf magpie magpie.exe magpie.app dist .overlay .leandeps internal/gui/assets.zip internal/*/*.json.gz internal/gateway/chatpage/chat-demo.packed.zip rsrc_windows_*.syso internal/update/launcher-*.com internal/conptypair/amd64 internal/conptypair/arm64
 
 # Development: the UI is served from internal/gui/assets and the window
 # reloads itself when a file there is saved. With fswatch installed, the

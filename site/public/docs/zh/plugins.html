@@ -691,6 +691,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <tr><td><code>ineligible</code></td><td>这个账号不能参加。</td></tr>
       <tr><td><code>inactive</code></td><td>当前没有签到活动。</td></tr>
       <tr><td><code>captcha</code></td><td>供应商要求验证码。不要去解：由用户自己完成。在 <code>message</code> 里写明去哪里完成（哪个应用或网页、截止时间），magpie 会用它代替“请在它自己的 App 里签到”。</td></tr>
+      <tr><td><code>action_required</code></td><td>有可领取的东西，但只能由用户在供应商的网页上完成，比如选择结算账号并同意条款。不要替用户去做。在 <code>message</code> 里写明要做什么、去哪里做；magpie 显示“需用户操作”和这段话，不算已签到也不算失败，用户点<em>立即签到</em>时再问一次。只在 <code>magpie?.checkinActionRequired</code> 为 <code>true</code> 时返回它；更早的 magpie 会把它当成 <code>failed</code>，那时请返回 <code>inactive</code>，附上同样的 <code>message</code>。</td></tr>
       <tr><td><code>failed</code></td><td>没成功。magpie 当天稍后会再试。</td></tr>
     </table></div>
     <p><code>streak</code> 是连续天数，<code>message</code> 以纯文本原样显示，最多 300 个字符。抛出异常，或返回的 outcome 不在上表里，都算 <code>failed</code>。它在账号的作用域里运行，所以用 <code>client.auth.set</code> 续期的 token 会存到这个账号。</p>
@@ -784,6 +785,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <tr><td><code>serverUrl</code></td><td>占位值，后面没有 OpenCode 服务端。</td></tr>
       <tr><td><code>magpie.option</code>、<code>.options</code>、<code>.load</code>、<code>.tag</code></td><td>magpie 自己的：用户设置的插件选项，以及<a href="#load">模型负载和 tag</a>。</td></tr>
       <tr><td><code>magpie.cardActions</code></td><td>magpie 显示卡片<a href="#card-actions">操作</a>时为 <code>true</code>。</td></tr>
+      <tr><td><code>magpie.checkinActionRequired</code></td><td>magpie 接受 <code>action_required</code> 这个<a href="#checkin">签到</a>结果时为 <code>true</code>。</td></tr>
     </table></div>
     <p>magpie 调用的钩子是 <code>config</code>、<code>auth</code>（它的 methods、<code>loader</code>、<code>usage</code>、<code>refresh</code>、<code>checkin</code> 和 <code>action</code>）、<code>provider.models</code> 和 <code>chat.headers</code>。插件的其他钩子（<code>tool</code>、<code>event</code>、<code>chat.params</code> 等）不会被调用，工具由 agent 自己运行。</p>
 
@@ -824,7 +826,7 @@ m plugin logout acme</pre>
     <h2 id="publish"><a class="anchor" href="#publish">发布与上架</a></h2>
     <ul>
       <li><b>npm。</b>照常发布。用户可以按名字添加（<code>magpie plugin add opencode-acme-auth</code>），按版本（<code>…@0.2.0</code>），从 git，或从文件夹。</li>
-      <li><b>链接。</b><code>magpie://plugin?name=opencode-acme-auth</code>（带 scope 的名字编码与否都可以：<code>?name=@acme/opencode-auth</code>）会打开 magpie 的<span class="ui">插件</span>页，停在这个包的详情上：README、发布者和<span class="ui">安装</span>按钮，由用户自己点。链接本身不安装任何东西。它只接受 npm 包名，不接受版本、路径、git 或 URL；不在推荐列表里的包会注明 magpie 没有人审核过它。</li>
+      <li><b>链接。</b><code>https://usemagpie.ai/p/opencode-acme-auth</code>、<code>https://usemagpie.ai/p/@acme/opencode-auth</code>、<code>https://usemagpie.ai/p/github/owner/repo</code>（可在插件详情页点<span class="ui">分享</span>直接复制），或直接用 <code>magpie://plugin?name=…</code>，在浏览器里打开就会自动打开 magpie 的<span class="ui">插件</span>页并弹出该插件的详情弹窗：README、发布者和<span class="ui">安装</span>按钮，由用户自己点。链接本身不安装任何东西。它只接受 npm 包名或 <code>github:owner/repo</code>，不接受版本、ref、路径、其他 git 托管或 URL；未收录的插件会注明 magpie 没有人审核过它。</li>
       <li><b>搜索。</b><span class="ui">插件</span>里的搜索会向 npm 查询 <code>&lt;关键词&gt; opencode</code>，显示名字或 keywords 里同时含有 <code>opencode</code> 和 <code>auth</code>、<code>plugin</code>、<code>provider</code> 之一的包。keywords 写成 <code>["opencode", "opencode-plugin", "&lt;厂商&gt;"]</code> 就可以。它还会查询 <code>keywords:pi-package &lt;关键词&gt;</code>，显示名字或 keywords 里提到 <code>auth</code> 或 <code>provider</code> 的 pi 扩展包。</li>
       <li><b>README。</b>插件在 magpie 里的详情页显示它在 npm 上的 README。写清楚它登录什么、怎么登录、登录信息存在哪里、有哪些模型。</li>
       <li><b>推荐列表。</b><span class="ui">插件</span>页推荐的是社区仓库 <a href="https://github.com/magpie-community/plugins/blob/main/registry.json"><code>registry.json</code></a> 里的插件。magpie 最多每六小时拉取一次，并内置一份副本，拉不到时使用。想被收录，就提一个 PR 加上一项：
@@ -847,7 +849,7 @@ m plugin logout acme</pre>
     <h2 id="gateway-request"><a class="anchor" href="#gateway-request">异步网关请求钩子</a></h2>
     <p>插件可以在 Agent 请求路由前等待外部 I/O，例如召回项目上下文。在 package.json 声明 <code>"magpie": { "hooks": "./hooks.js" }</code>，或者添加 <code>*.hooks.js</code> / <code>.mjs</code> / <code>.ts</code> / <code>.mts</code> 文件（Bun 直接运行 TypeScript，无需构建）。导出具名异步 <code>onRequest(body, ctx)</code>。纯网关插件不需要 OpenCode 的 main/exports。</p>
     <p>可选的异步 <code>onResponse(reply, ctx)</code> 在输出完成后接收尽力投递的通知，不修改回复，也不阻塞实时流。工具声明和工具循环由客户端负责。</p>
-    <p>可选的异步 <code>onSignIn(event, ctx)</code> 在订阅账号需要重新登录时收到通知：<code>event</code> 为 <code>{provider, providerName, account, state, endsAt?}</code>，<code>state</code> 是 <code>signed-out</code>，或 Claude 登录三天内到期时的 <code>ending</code>。每次失效只通知一次，直到账号恢复可用，不含任何令牌。钩子文件可以只导出 <code>onSignIn</code>。</p>
+    <p>可选的异步 <code>onSignIn(event, ctx)</code> 在订阅账号需要重新登录时收到通知：<code>event</code> 为 <code>{provider, providerName, account, state, endsAt?}</code>，<code>state</code> 是 <code>signed-out</code>，或 Claude 登录七天内到期时的 <code>ending</code>。每次失效只通知一次，直到账号恢复可用，不含任何令牌。钩子文件可以只导出 <code>onSignIn</code>。</p>
 <p>它在 Bun 中运行，每个 Agent 请求调用一次，位于 JS 网关中间件之前，对所有供应商生效，包括 Codex 自己的 ChatGPT 登录。body 是 Agent API 请求对象；ctx 包含 <code>protocol</code>、<code>model</code>、<code>stream</code>、<code>path</code>、<code>agent</code>、<code>caller</code>、<code>key</code>、<code>session</code>、<code>cwd</code>、<code>query</code>、<code>options</code>、<code>signal</code>。<code>caller</code> 是 <code>{agent, name, via}</code>，与<a href="#middleware">中间件</a>的 <code>ctx.caller</code> 相同，<code>onRequest</code> 和 <code>onResponse</code> 里都有。<code>key</code> 是 <code>{id, name}</code>，请求所用的网关密钥，和网关密钥页列出的一样；没有密钥时不存在，也从不包含密钥本身。请求钩子不能拒绝请求；中间件的 <code>ctx.reject</code> 可以，而且在问任何供应商之前。query 是最后一条用户文本，不含工具结果和图片；缺失身份信息为空，HTTP Authorization 不传入。</p>
 <p>返回对象替换请求，undefined 保留此前请求。改动模型、流式、客户端工具或工具选择的钩子会被回滚，算作失败，这次请求不会调用它的 <code>onResponse</code>。每个钩子收到独立副本，失败或返回 undefined 时丢弃其原地修改。成功修改按启用顺序传给后续插件。每个钩子默认 1 秒；选项 <code>gatewayTimeoutMs</code> 可设为 100 到 30000 毫秒的整数，超出范围时取较近的边界。整条链按预算求和，限制为 2 到 10 秒；若最长的单个钩子超时更长，则以它为准。宿主启动最多 11 秒；启动之后的 RPC 为链预算加 1 秒（至少 11 秒），启动再慢也不占钩子的时间。设置 → 插件提供选项编辑及调用次数、耗时、失败与最近结果。<code>ctx.report(code, bytes)</code> 只接受 ready/empty/unbound/unauthorized/unavailable/invalid/skipped 和字节数；不保存私有文本，重载后统计清零。fetch 应使用 <code>ctx.signal</code>。异常、畸形返回、超时、宿主正忙于启动时保留原请求。Bun 插件具有宿主权限，只安装可信代码。</p>
 <p>用 <code>magpie plugin add ./my-plugin</code> 安装，<code>magpie plugin options my-plugin '&lbrace;"serverUrl":"http://127.0.0.1:8000"&rbrace;'</code> 设置选项。on/off 和选项变更触发宿主重载；仅修改源码需主动触发配置重载。内部标题和分类请求跳过此钩子。</p>

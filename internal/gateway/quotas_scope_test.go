@@ -20,10 +20,10 @@ import (
 // #2216 (Kenoia): a key held to models or accounts on a shared magpie was
 // told no quota at all (#1981), so the remote magpie it was set up on
 // showed none of the providers it may use. A key whose owner turns its
-// quotas on is told the cards of the providers whose every model it may
-// use, of the accounts and keys it may use, and nothing else: not another
-// provider's, not a provider's it may use only some models of, not an
-// account's it may not use.
+// quotas on is told the cards of the providers it may use a model of
+// (Yi_timeL on X: some of them is enough, TestKeyHeldToSomeModelsToldTheirQuotas),
+// of the accounts and keys it may use, and nothing else: not another
+// provider's, not an account's it may not use.
 func TestHeldKeyToldItsOwnQuotas(t *testing.T) {
 	fresh(t)
 	t.Setenv("MAGPIE_ADDR", "")
@@ -56,7 +56,7 @@ func TestHeldKeyToldItsOwnQuotas(t *testing.T) {
 	set("accounts-key", access.Change{Key: keys[3].ID, Accounts: []string{ref("alpha", "Two")}})
 	set("accounts-key", access.Change{Key: keys[4].ID, Accounts: []string{ref("beta", provider.Mask("beta-key"))}})
 	set("limit-key", access.Change{Key: keys[5].ID, Limit: &access.Limit{Period: "day", Tokens: 1_000_000}})
-	set("models-key", access.Change{Key: keys[6].ID, Models: []string{"alpha/m2"}})
+	set("models-key", access.Change{Key: keys[6].ID, Models: []string{"gamma/x"}})
 	for _, k := range append(keys[1:5:5], keys[6]) {
 		set("quotas-key", access.Change{Key: k.ID, Quotas: true})
 	}
@@ -93,7 +93,7 @@ func TestHeldKeyToldItsOwnQuotas(t *testing.T) {
 	every := []string{"alpha:one", "alpha:two", "beta:"}
 	want := map[string][]string{
 		"AlphaAll":  {"alpha:one", "alpha:two"},
-		"AlphaSome": {"beta:"}, // none of alpha's: m2 spends its quota too
+		"AlphaSome": {"alpha:one", "alpha:two", "beta:"}, // m1 is on both of alpha's keys
 		"AlphaTwo":  {"alpha:two"},
 		// beta's key alone and no model: beta's models alone are the
 		// key's (Linka on Discord), so alpha's cards are not its
@@ -187,7 +187,7 @@ func TestHeldKeyToldItsOwnQuotas(t *testing.T) {
 	for _, x := range []struct{ secret, card string }{
 		{secrets[3], "provider=alpha&user=One"},
 		{secrets[3], "provider=beta"},
-		{secrets[2], "provider=alpha&user=Two"},
+		{secrets[4], "provider=alpha&user=Two"},
 		{secrets[1], "provider=beta"},
 	} {
 		if c, b := do("POST", provider.RemoteRefreshPath+"?"+x.card, x.secret); c != http.StatusForbidden || !strings.Contains(b, provider.KeyHeldCode) {
@@ -277,7 +277,7 @@ func TestRemoteMagpieShowsHeldKeyItsQuotas(t *testing.T) {
 	}{
 		{"models-key", access.Change{Key: keys[0].ID, Models: []string{"alpha/*"}}},
 		{"accounts-key", access.Change{Key: keys[0].ID, Accounts: []string{two}}},
-		{"models-key", access.Change{Key: keys[1].ID, Models: []string{"alpha/m2"}}},
+		{"models-key", access.Change{Key: keys[1].ID, Models: []string{"gamma/x"}}},
 		{"quotas-key", access.Change{Key: keys[0].ID, Quotas: true}},
 		{"quotas-key", access.Change{Key: keys[1].ID, Quotas: true}},
 	} {
@@ -338,5 +338,184 @@ func TestHeldKeyToldNoWindowHolds(t *testing.T) {
 	}
 	if qs[0].Windows[0].Holds == nil || qs[0].Windows[1].HoldsWhy == "" {
 		t.Errorf("the caller's windows were written to: %+v", qs[0].Windows)
+	}
+}
+
+// huige545 on X: a provider ticked "Only through routing groups" (Unlisted)
+// has no direct catalog entry, only routing group entries. A held gateway key
+// with Quotas on (e.g. all models + excluded accounts, or naming the group)
+// must still see the provider in quotaProviders and its non-excluded quota
+// cards, while keeping excluded accounts hidden and refusing keys that can use
+// none of the provider's cataloged models or whose group is bound elsewhere.
+func TestHeldKeyQuotasForUnlistedProviderInRoutingGroup(t *testing.T) {
+	fresh(t)
+	t.Setenv("MAGPIE_ADDR", "")
+	seedKeptBalances(t)
+
+	// Mark alpha as "Only through routing groups" and expose it via group/astra.
+	alpha, err := provider.Find("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	alpha.Unlisted = true
+	if err := provider.Save(*alpha); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SaveGroup(provider.Group{
+		Name:    "Astra",
+		Members: []string{"alpha/m1", "alpha/m2"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var oneRef string
+	for _, a := range alpha.AccountIDs() {
+		if a.User == "One" {
+			oneRef = "alpha/!" + a.ID
+		}
+	}
+	if oneRef == "" {
+		t.Fatal("alpha has no One key")
+	}
+
+	keys, secrets := newCaller(t, "AllModelsExcludeOne", "GroupOnlyExcludeOne", "BetaOnly", "OtherKeyBound")
+	set := func(action string, c access.Change) {
+		t.Helper()
+		if _, err := access.Update(action, c); err != nil {
+			t.Fatal(action, err)
+		}
+	}
+	// Key 0: all models, quotas on, excludes alpha's One (huige545's exact setup).
+	set("accounts-key", access.Change{Key: keys[0].ID, Accounts: []string{oneRef}})
+	set("quotas-key", access.Change{Key: keys[0].ID, Quotas: true})
+	// Key 1: restricted to group/astra, quotas on, excludes alpha's One.
+	set("models-key", access.Change{Key: keys[1].ID, Models: []string{"group/astra"}})
+	set("accounts-key", access.Change{Key: keys[1].ID, Accounts: []string{oneRef}})
+	set("quotas-key", access.Change{Key: keys[1].ID, Quotas: true})
+	// Key 2: restricted to beta/* only (cannot use group/astra).
+	set("models-key", access.Change{Key: keys[2].ID, Models: []string{"beta/*"}})
+	set("quotas-key", access.Change{Key: keys[2].ID, Quotas: true})
+	// Key 3: all models + excluded account, used below to check groupBarred.
+	set("accounts-key", access.Change{Key: keys[3].ID, Accounts: []string{oneRef}})
+	set("quotas-key", access.Change{Key: keys[3].ID, Quotas: true})
+
+	h := lanGuard(New().Handler())
+	do := func(path, secret string) (int, string) {
+		r := httptest.NewRequest("GET", path, nil)
+		r.RemoteAddr = "192.168.1.9:5000"
+		r.Header.Set("Authorization", "Bearer "+secret)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code, w.Body.String()
+	}
+	quotaProviders := func(secret string) []string {
+		t.Helper()
+		c, b := do("/v1/magpie/limit", secret)
+		if c != 200 {
+			t.Fatalf("/v1/magpie/limit: %d %s", c, b)
+		}
+		var out struct {
+			QuotaProviders []string `json:"quotaProviders"`
+		}
+		if err := json.Unmarshal([]byte(b), &out); err != nil {
+			t.Fatal(err, b)
+		}
+		return out.QuotaProviders
+	}
+	cards := func(secret string) []string {
+		t.Helper()
+		c, b := do(provider.RemoteCardsPath, secret)
+		if c != 200 {
+			t.Fatalf("%s: %d %s", provider.RemoteCardsPath, c, b)
+		}
+		var out struct {
+			Data []struct{ Provider, User string }
+		}
+		if err := json.Unmarshal([]byte(b), &out); err != nil {
+			t.Fatal(err, b)
+		}
+		var got []string
+		for _, q := range out.Data {
+			if q.Provider == "alpha" || q.Provider == "beta" {
+				got = append(got, q.Provider+":"+strings.ToLower(q.User))
+			}
+		}
+		slices.Sort(got)
+		return got
+	}
+
+	// Key 0 (all models, exclude One): alpha and beta in quotaProviders; alpha:two and beta: shown; alpha:one hidden.
+	if got := quotaProviders(secrets[0]); !slices.Contains(got, "alpha") || !slices.Contains(got, "beta") {
+		t.Fatalf("AllModelsExcludeOne quotaProviders = %v, want alpha and beta", got)
+	}
+	if got := cards(secrets[0]); !slices.Equal(got, []string{"alpha:two", "beta:"}) {
+		t.Fatalf("AllModelsExcludeOne cards = %v, want [alpha:two beta:]", got)
+	}
+
+	// Key 1 (group/astra only, exclude One): alpha in quotaProviders (not beta); alpha:two shown; alpha:one hidden.
+	if got := quotaProviders(secrets[1]); !slices.Equal(got, []string{"alpha"}) {
+		t.Fatalf("GroupOnlyExcludeOne quotaProviders = %v, want [alpha]", got)
+	}
+	if got := cards(secrets[1]); !slices.Equal(got, []string{"alpha:two"}) {
+		t.Fatalf("GroupOnlyExcludeOne cards = %v, want [alpha:two]", got)
+	}
+
+	// Key 2 (beta/* only): must NOT see unlisted alpha.
+	if got := quotaProviders(secrets[2]); slices.Contains(got, "alpha") || !slices.Contains(got, "beta") {
+		t.Fatalf("BetaOnly quotaProviders = %v, want beta without alpha", got)
+	}
+	if got := cards(secrets[2]); !slices.Equal(got, []string{"beta:"}) {
+		t.Fatalf("BetaOnly cards = %v, want [beta:]", got)
+	}
+
+	// Adding a second group exposing another alpha model (m2) while Key 1 only
+	// has a group with m1 still tells Key 1 alpha's accounts that serve m1
+	// (Yi_timeL on X: a key held to some models is told their quotas).
+	if err := provider.SaveGroup(provider.Group{
+		ID:      "astra",
+		Name:    "Astra",
+		Members: []string{"alpha/m1"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SaveGroup(provider.Group{
+		Name:    "Secret",
+		Members: []string{"alpha/m2"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := quotaProviders(secrets[1]); !slices.Equal(got, []string{"alpha"}) {
+		t.Fatalf("GroupOnlyExcludeOne with m1 alone: quotaProviders = %v, want [alpha]", got)
+	}
+	if got := cards(secrets[1]); !slices.Equal(got, []string{"alpha:two"}) {
+		t.Fatalf("GroupOnlyExcludeOne with m1 alone: cards = %v, want [alpha:two]", got)
+	}
+	// Key 0 still has all models (can use both groups), so alpha stays visible.
+	if got := quotaProviders(secrets[0]); !slices.Contains(got, "alpha") {
+		t.Fatalf("AllModelsExcludeOne lost alpha with two groups: %v", got)
+	}
+
+	// Binding both groups to Key 0 bars Key 3 from alpha even though Key 3 has all models.
+	if err := provider.SaveGroup(provider.Group{
+		ID:      "astra",
+		Name:    "Astra",
+		Members: []string{"alpha/m1"},
+		Keys:    []string{keys[0].ID},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SaveGroup(provider.Group{
+		ID:      "secret",
+		Name:    "Secret",
+		Members: []string{"alpha/m2"},
+		Keys:    []string{keys[0].ID},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := quotaProviders(secrets[3]); slices.Contains(got, "alpha") {
+		t.Fatalf("groupBarred key leaked alpha in quotaProviders: %v", got)
+	}
+	if got := quotaProviders(secrets[0]); !slices.Contains(got, "alpha") {
+		t.Fatalf("bound key lost alpha in quotaProviders: %v", got)
 	}
 }

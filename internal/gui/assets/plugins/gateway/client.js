@@ -19,11 +19,13 @@ let decideModel = localStorage.getItem("magpie.decideModel") || ""; // the Syste
 // is set up once and seldom read again (the owner)
 let connectFolded = true;
 try { connectFolded = localStorage.getItem("magpie.gwConnectFolded") !== "0"; } catch {}
+if (gwParams.get("connect") === "1") connectFolded = false;
 const expandedCalls = new Set(); // recent-call ids whose wire bodies are open
 const callBodies = new Map(); // callRow → its bodies, read when it is opened (#1521)
 // Show request content as the bodies were read (llxth1 on X): switched
-// in Settings › Privacy, the bodies read before go
-let hidRead = !!prefs?.hideRequestText;
+// in Settings › Privacy, the bodies read before go; null, read before
+// the settings were, which go once they are (it was on in gateway mode)
+let hidRead = prefs ? !!prefs.requestTextHidden : null;
 const wireOpen = new Set(); // recent-call ids whose HTTP headers are open
 // recent calls drawn a page at a time, as many as the plugin's setting
 // says (callsPage)
@@ -91,6 +93,9 @@ function renderGatewayView() {
   renderGatewayModels();
   readAgentsOff();
   renderActivity();
+  // a gateway that hides the Agents page (a container, --gateway, On)
+  // lists other computers' agents here, under the keys they call with
+  if (gatewayHides("agents")) remoteAgentsAt($("#gatewayKeysBlock"));
 }
 
 // Gateway keys are wanted while shared, and by a web page listed in
@@ -554,27 +559,6 @@ function envSnippet(vars) {
   return vars.map(([k, v]) => (snipWin() ? `$env:${k}=${psHeader(v)}` : `export ${k}=${shQuote(v)}`)).join("\n");
 }
 
-// The row's chips (modelInfo) with video and audio after the image one,
-// when its source listed them (pingqipai3 on X); a group's are any one of
-// its models', as its images are. Their tooltip lines follow the images'
-// one, the second of modelInfo's.
-const MEDIA_GLYPH = { video: "M2 4.5h8.5v7H2zM10.5 7l3.5-2v6l-3.5-2", audio: "M3 6.5v3M5.5 4.5v7M8 2.5v11M10.5 4.5v7M13 6.5v3" };
-function mediaInfo(m) {
-  const box = modelInfo(m);
-  const kinds = ["video", "audio"].filter((k) => m.inputs?.includes(k));
-  if (!kinds.length) return box;
-  const ctx = box.querySelector(".mi-ctx");
-  const lines = box.title.split("\n");
-  for (const k of kinds) {
-    const c = el("span", "badge mi-media mi-" + k);
-    c.append(svg(MEDIA_GLYPH[k], 11, 1.4));
-    box.insertBefore(c, ctx);
-  }
-  lines.splice(2, 0, ...kinds.map((k) => t(k === "video" ? (m.group ? "Accepts video (one of its models does)" : "Accepts video") : m.group ? "Accepts audio (one of its models does)" : "Accepts audio")));
-  box.title = lines.join("\n");
-  return box;
-}
-
 // every exposed model, as the ids agents use
 function gatewayModels() {
   // the routing groups first, as the agents' pickers list them
@@ -596,7 +580,14 @@ function gatewayModels() {
   // levels aren't known (given) offers only those it was given; one sent
   // no reasoning field (reasonless) offers none
   const offered = (m) => m.reasonless ? [] : m.kept?.length || m.given ? m.kept || [] : m.efforts || [];
-  for (const p of providers.providers) { if (p.off) continue; for (const m of p.models) if (m.on) out.push({ id: `${p.id}/${m.id}`, name: m.name, provider: p, context: m.context, output: m.output, efforts: offered(m), images: !!m.images, inputs: m.inputs || [] }); }
+  // a provider kept only for routing groups (p.unlisted) and a model kept
+  // out of standalone lists by a group listing alone (p.keptBy) aren't
+  // listed standalone by /v1/models either (akic404 on Discord)
+  for (const p of providers.providers) {
+    if (p.off || p.unlisted) continue;
+    const keptBy = p.keptBy || {};
+    for (const m of p.models) if (m.on && !keptBy[m.id]?.length) out.push({ id: `${p.id}/${m.id}`, name: m.name, provider: p, context: m.context, output: m.output, efforts: offered(m), images: !!m.images, inputs: m.inputs || [] });
+  }
   return out;
 }
 
@@ -786,15 +777,80 @@ async function setAgentsOff(ids, off) {
 let modelsFolded = false;
 try { modelsFolded = localStorage.getItem("magpie.gwModelsFolded") === "1"; } catch {}
 
+// The kinds of model agents don't chat with, under the chat models, in the
+// provider editor's order and words, each with the route the gateway serves
+// it on (SeraphHsing and tmr11235 on X: an embedding model's route was only
+// in a tooltip in its provider's editor). A kind of more than six starts
+// folded; a fold the user set is kept.
+const MEDIA_KINDS = [["image", "Image models"], ["video", "Video models"], ["embedding", "Embedding models"], ["rerank", "Rerank models"], ["transcription", "Speech to text"], ["speech", "Text to speech"]];
+let kindsFolded = {};
+try { kindsFolded = JSON.parse(localStorage.getItem("magpie.gwKindsFolded") || "{}") || {}; } catch {}
+let modelKind = "";
+
+function gatewayMedia() {
+  const byId = new Map(providers.providers.map((p) => [p.id, p]));
+  return (providers.gateway?.media || []).map((m) => ({ ...m, provider: byId.get(m.provider) || { id: m.provider, name: m.provider } }));
+}
+
+const mediaMatch = (m, words) => {
+  const hay = `${m.id} ${m.name || ""} ${m.provider.name} ${t(MEDIA_KINDS.find(([k]) => k === m.kind)?.[1] || "")}`.toLowerCase();
+  return words.every((w) => hay.includes(w));
+};
+
+function renderGatewayMedia(media, words, hidden, onlyKind = "") {
+  const box = $("#gwMedia");
+  box.replaceChildren();
+  box.hidden = hidden;
+  if (hidden) return;
+  for (const [kind, label] of MEDIA_KINDS) {
+    if (onlyKind && kind !== onlyKind) continue;
+    const all = media.filter((m) => m.kind === kind);
+    const shown = all.filter((m) => mediaMatch(m, words));
+    if (!shown.length) continue;
+    // a search or a picked kind shows its models open, folded or not
+    const open = words.length > 0 || onlyKind === kind;
+    const folded = !open && (kindsFolded[kind] ?? all.length > 6);
+    const head = el("div", "row-head gw-kind");
+    head.dataset.kind = kind;
+    const fold = el("button", "fold");
+    fold.setAttribute("aria-expanded", String(!folded));
+    fold.setAttribute("aria-controls", "gwKind-" + kind);
+    fold.disabled = open;
+    fold.title = t(folded ? "Show the models" : "Fold the models away");
+    fold.append(el("span", "label", t(label)), el("span", "note", String(shown.length)), svg(CHEV_R, 11, 1.6));
+    fold.onclick = () => {
+      kindsFolded[kind] = !folded;
+      try { localStorage.setItem("magpie.gwKindsFolded", JSON.stringify(kindsFolded)); } catch {}
+      renderGatewayModels();
+      backToReader($("#view-gateway"));
+    };
+    const path = all[0].path;
+    head.append(fold, el("code", "gw-route", "POST " + path), copyBtn(path, t("Path")));
+    const list = el("div", "list gw-kind-list");
+    list.id = "gwKind-" + kind;
+    list.hidden = folded;
+    for (const m of shown) {
+      const row = el("div", "row model");
+      const who = el("div", "who");
+      who.append(el("div", "name", m.id), el("div", "sub", m.name && m.name !== m.id.slice(m.provider.id.length + 1) ? `${m.name} · ${m.provider.name}` : m.provider.name));
+      row.append(icon(m.provider.icon || "generic"), who, copyBtn(m.id, t("Model id")));
+      list.append(row);
+    }
+    box.append(head, list);
+  }
+}
+
 function renderGatewayModels() {
   const list = $("#gwModels");
   list.replaceChildren();
   const all = gatewayModels();
+  const media = gatewayMedia();
   const fold = $("#foldModels");
   fold.setAttribute("aria-expanded", String(!modelsFolded));
   fold.title = t(modelsFolded ? "Show the models" : "Fold the models away");
   $("#modelsCount").textContent = all.length ? String(all.length) : "";
-  list.hidden = modelsFolded && all.length > 0;
+  const foldedAll = modelsFolded && all.length + media.length > 0;
+  list.hidden = foldedAll;
   // the search sits in the section head, beside Copy all ids; typing
   // redraws only the list, so it keeps its focus
   let q = $("#findModel");
@@ -806,15 +862,47 @@ function renderGatewayModels() {
     q.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Escape" && q.value) { q.value = modelQuery = ""; renderGatewayModels(); } };
     $("#agentsFor").before(q);
   }
-  q.hidden = all.length < 5 || list.hidden;
+  q.hidden = all.length + media.length < 5 || foldedAll;
   q.title = t("Words match a model's id, name, provider or a group's models");
-  const words = modelQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const models = q.hidden ? all : all.filter((m) => {
+  const words = q.hidden ? [] : modelQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const kinds = [
+    ...(all.length ? [["chat", "Chat models"]] : []),
+    ...MEDIA_KINDS.filter(([k]) => media.some((m) => m.kind === k)),
+  ];
+  if (modelKind && !kinds.some(([k]) => k === modelKind)) modelKind = "";
+  const chatMatched = !words.length ? all : all.filter((m) => {
     const hay = `${m.id} ${m.name || ""} ${m.provider.name} ${(m.members || []).join(" ")}`.toLowerCase();
     return words.every((w) => hay.includes(w));
   });
-  $("#copyModels").hidden = !models.length || list.hidden;
-  $("#copyModels").onclick = () => copy(models.map((m) => m.id).join("\n"), t("Model ids"));
+  const mediaMatched = !words.length ? media : media.filter((m) => mediaMatch(m, words));
+  // filter strip by kind, above the chat list, so speech/image/video/embedding
+  // models are one click away without scrolling past chat models
+  const bar = $("#gwKinds");
+  if (bar) {
+    const showBar = !foldedAll && kinds.length > 1;
+    bar.hidden = !showBar;
+    if (showBar) {
+      const prevScroll = bar.firstElementChild?.scrollLeft || 0;
+      const focused = bar.contains(document.activeElement) ? document.activeElement.dataset?.seg : null;
+      const items = [["", t("All")], ...kinds.map(([k, label]) => [k, t(label)])];
+      const counts = new Map([["", chatMatched.length + mediaMatched.length], ["chat", chatMatched.length]]);
+      for (const m of mediaMatched) counts.set(m.kind, (counts.get(m.kind) || 0) + 1);
+      const pick = segs(items, modelKind, (k) => { modelKind = k; renderGatewayModels(); });
+      pick.setAttribute("role", "group");
+      pick.setAttribute("aria-label", t("Models"));
+      [...pick.querySelectorAll(".opt")].forEach((b, i) => b.append(el("em", "", String(counts.get(items[i][0]) || 0))));
+      bar.replaceChildren(pick);
+      if (prevScroll) pick.scrollLeft = prevScroll;
+      if (focused != null) pick.querySelector(`.opt[data-seg="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+    } else bar.replaceChildren();
+  }
+  renderGatewayMedia(media, words, foldedAll || modelKind === "chat", modelKind === "chat" ? "" : modelKind);
+  const models = !modelKind || modelKind === "chat" ? chatMatched : [];
+  // every id the page shows, the kinds' too, folded or not
+  const mediaShown = modelKind === "chat" ? [] : modelKind ? mediaMatched.filter((m) => m.kind === modelKind) : mediaMatched;
+  const ids = [...models.map((m) => m.id), ...MEDIA_KINDS.flatMap(([k]) => mediaShown.filter((m) => m.kind === k).map((m) => m.id))];
+  $("#copyModels").hidden = !ids.length || foldedAll;
+  $("#copyModels").onclick = () => copy(ids.join("\n"), t("Model ids"));
   // a provider's models are turned off for agents, or on, several at once:
   // those the list shows (narrowed by the search), or every model in a
   // routing group, so agents see the group alone
@@ -825,21 +913,23 @@ function renderGatewayModels() {
   const inGroups = canOff(all.filter((m) => !m.group && all.some((g) => g.group && !g.decides && g.members.includes(m.id))));
   const shownOff = canOff(own), shownOn = own.filter((m) => offs.has(m.id)).map((m) => m.id);
   const fa = $("#agentsFor");
-  fa.hidden = !agentsOff || !own.length || list.hidden;
+  fa.hidden = !agentsOff || !own.length || foldedAll;
   fa.onclick = () => openProtoMenu(fa, [
     ...inGroups.length ? [{ v: "groups", name: t("Turn off the {n} in routing groups", { n: inGroups.length }), literalName: true }] : [],
     { v: "off", name: t("Turn off the {n} shown", { n: shownOff.length }), literalName: true },
     { v: "on", name: t("Turn on the {n} shown", { n: shownOn.length }), literalName: true },
   ].filter((o) => o.v === "groups" || (o.v === "off" ? shownOff : shownOn).length), "", (v) => setAgentsOff(v === "groups" ? inGroups : v === "off" ? shownOff : shownOn, v !== "on"), "For agents", "", "right");
   if (!shownOff.length && !shownOn.length && !inGroups.length) fa.hidden = true;
-  if (!all.length) {
+  if (!all.length && !media.length) {
     const empty = el("div", "empty-state", "");
     empty.append(el("b", "", t("No models exposed yet")), t("Add a provider, or sign in to Codex or Copilot; their models show up here for every agent."));
     list.append(empty);
     return;
   }
   if (!models.length) {
-    list.append(el("div", "none", t("No models match “{q}”", { q: modelQuery.trim() })));
+    // the kinds below may have what was looked for
+    if (!ids.length) list.append(el("div", "none", t("No models match “{q}”", { q: modelQuery.trim() })));
+    else list.hidden = true;
     return;
   }
   for (const m of models) {
@@ -849,7 +939,7 @@ function renderGatewayModels() {
     const name = el("div", "name", m.id);
     if (namedFree(m.id, m.name)) name.append(freeBadge(false));
     who.append(name, el("div", "sub", m.name && m.name !== m.id.split("/")[1] ? `${m.name} · ${m.provider.name}` : m.provider.name));
-    row.append(m.group ? stackIcon(m.icons) : icon(m.provider.icon || "generic"), who, mediaInfo(m));
+    row.append(m.group ? stackIcon(m.icons) : icon(m.provider.icon || "generic"), who, modelInfo(m));
     // listed for agents, or not: a group is what they keep seeing
     if (!m.group && agentsOff) {
       const keep = !off && keeps[m.id];
@@ -914,7 +1004,7 @@ function capHeldSaid(h, who) {
 
 function renderActivity() {
   const g = providers.gateway;
-  if (prefs && !!prefs.hideRequestText !== hidRead) { hidRead = !hidRead; callBodies.clear(); }
+  if (prefs && !!prefs.requestTextHidden !== hidRead) { hidRead = !!prefs.requestTextHidden; callBodies.clear(); }
   // what calls left the ring keep, they let go of
   const ids = new Set(g.calls.map(callRow));
   for (const id of callBodies.keys()) if (!ids.has(id)) callBodies.delete(id);
@@ -1036,7 +1126,9 @@ magpie.plugin("gateway", (ctx) => {
 <div class="row-head"><button class="fold" id="foldConnect" aria-expanded="true" aria-controls="connect"><span class="label" data-t>Connect</span></button><span class="grow"></span><span class="note" id="connectNote"></span></div>
 <section class="list connect" id="connect"></section>
 <div class="row-head"><button class="fold" id="foldModels" aria-expanded="true" aria-controls="gwModels"><span class="label" data-t>Models</span><span class="note" id="modelsCount"></span></button><span class="grow"></span><button class="text" id="agentsFor" hidden data-t>For agents</button><button class="text" id="copyModels" data-t>Copy all ids</button></div>
+<div class="gw-kinds-bar" id="gwKinds" hidden></div>
 <div class="list" id="gwModels"></div>
+<div id="gwMedia"></div>
 <div class="row-head"><span class="label" data-t>Recent calls</span><span class="grow"></span><span class="note" id="callsNote"></span></div>
 <div class="list activity" id="activity"></div>
 <div class="row-head" id="gwOwnHead" hidden><span class="label" data-t>Settings</span></div>
@@ -1088,6 +1180,8 @@ magpie.plugin("gateway", (ctx) => {
       if (was && !$("#view-gateway").classList.contains("loading") && same({ ...was, gateway: { ...was.gateway, calls: 0 } }, { ...providers, gateway: { ...providers.gateway, calls: 0 } })) {
         if (!same(was.gateway.calls, providers.gateway.calls)) renderActivity();
       } else renderGatewayView();
+      // other computers' agents are asked again when drawn the same too
+      if (gatewayHides("agents")) remoteAgentsAt($("#gatewayKeysBlock"));
       // and what each key has used of its limits, read on open only before
       refreshGatewayKeys();
     },
@@ -1096,6 +1190,55 @@ magpie.plugin("gateway", (ctx) => {
       if (view === "gateway" && providers && !$("#view-gateway").classList.contains("loading")) renderActivity();
     },
     open: loadGatewayKeys,
+    // Get started's step 2 (gandli on X): show the gateway URL and local
+    // key right beside the agent chips, and land on Gateway with Connect
+    // open so a new user sees snippets and gateway keys at once.
+    openConnect() {
+      connectFolded = false;
+      if (view !== "gateway") show("gateway");
+      if (providers && !$("#view-gateway").classList.contains("loading")) renderConnect();
+    },
+    guide(body, hasAgents) {
+      const raw = (state?.gateway || state?.settings?.gateway || "").replace(/\/+$/, "");
+      if (!raw) return;
+      const base = raw + "/v1";
+      const remote = !!state?.settings?.onNetwork;
+      const wrap = el("div", "guide-gw");
+      wrap.dataset.feature = "gateway";
+      wrap.append(el("span", "guide-say guide-gw-say",
+        t(hasAgents ? "Or point any app or SDK at this gateway:" : "Or use the gateway directly in any app or SDK:")));
+      const box = el("div", "guide-gw-box");
+      const urlRow = el("div", "guide-gw-row");
+      urlRow.append(
+        el("span", "guide-gw-k", t("Base URL")),
+        el("code", "guide-gw-v", base),
+        copyBtn(base, t("Base URL")),
+      );
+      box.append(urlRow);
+      const keyRow = el("div", "guide-gw-row");
+      keyRow.append(el("span", "guide-gw-k", t(remote ? "Gateway key" : "API key")));
+      if (remote) {
+        keyRow.append(el("span", "guide-gw-note", t("Create a gateway key on the Gateway page")));
+      } else {
+        keyRow.append(
+          el("code", "guide-gw-v guide-gw-key", "magpie"),
+          copyBtn("magpie", t("Key")),
+        );
+      }
+      box.append(keyRow);
+      wrap.append(box);
+      const acts = el("div", "guide-acts");
+      const open = el("button", "text guide-open guide-gw-open", t("Open Gateway"));
+      open.type = "button";
+      open.onclick = (e) => {
+        e.stopPropagation();
+        if (mode === "window") magpie.call("gateway", "openConnect");
+        else api("window/main?view=gateway&connect=1", {}).catch(statusErr);
+      };
+      acts.append(open);
+      wrap.append(acts);
+      body.append(wrap);
+    },
   });
 });
 
@@ -1413,8 +1556,10 @@ function sseBodyPanel(label, raw, truncated, id) {
 }
 
 // hiddenContentNote: a call's bodies with Show request content off
-// (llxth1 on X), which the gateway didn't keep; the way to the switch
+// (llxth1 on X), which the gateway didn't keep; the way to the switch,
+// but in gateway mode, where they are other people's (TuChuan9527 on X)
 function hiddenContentNote() {
+  if (gatewayMode) return el("div", "none call-hidden", t("magpie keeps none of what requests said"));
   const p = el("div", "none call-hidden", t("Show request content is off in Settings › Privacy: magpie keeps none of what requests said"));
   const go = el("button", "text", t("Settings › Privacy"));
   go.type = "button";

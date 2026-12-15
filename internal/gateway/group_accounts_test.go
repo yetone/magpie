@@ -8,9 +8,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/usage"
 )
 
 // keyedUpstream answers chat, messages and count_tokens, each reply
@@ -334,5 +337,145 @@ func TestGroupAccountsSaved(t *testing.T) {
 		if g.Name == "Imported" && len(g.Accounts) != 0 {
 			t.Fatalf("imported with accounts %v", g.Accounts)
 		}
+	}
+}
+
+// Two groups in a group with the same model, each held to accounts of
+// its own (abcd___1 on Discord: A and B on one provider's model, each
+// group's accounts picked apart, the group over them Until used up), are
+// two members: once A's accounts are used up, a request goes on to B's.
+// Folded into one, the model was asked only where A has it, held to A's
+// accounts, and B's were never asked. It holds under every routing, the
+// preview names each account under its own group, and two groups held
+// to the same accounts are still one member, asked once.
+func TestNestedGroupsSameModelOwnAccounts(t *testing.T) {
+	relay, _ := groupAccountsSetup(t)
+	mine, work := "relay/"+provider.KeyID("sk-mine"), "relay/"+provider.KeyID("sk-work")
+	for _, g := range []provider.Group{
+		{Name: "A", Members: []string{"relay/m"}, Accounts: []string{mine}},
+		{Name: "B", Members: []string{"relay/m"}, Accounts: []string{work}},
+		{Name: "C", Members: []string{"relay/m"}, Accounts: []string{mine}},
+	} {
+		if err := provider.SaveGroup(g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := New().Handler()
+	for _, routing := range []string{provider.Drain, provider.Ordered, "", provider.Rotate, provider.Weighted, provider.LeastUsed, provider.PaceDrain} {
+		if err := provider.SaveGroup(provider.Group{ID: "parent", Name: "Parent", Members: []string{"group/a", "group/b"}, Routing: routing}); err != nil {
+			t.Fatal(err)
+		}
+		_, ms, ok := provider.FindGroup("group/parent")
+		if !ok || len(ms) != 2 || ms[0].Path[0] != "group/a" || ms[1].Path[0] != "group/b" {
+			var paths [][]string
+			for _, m := range ms {
+				paths = append(paths, m.Path)
+			}
+			t.Fatalf("%q: members %v, want A's and B's relay/m apart", routing, paths)
+		}
+		g, _, _ := provider.FindGroup("group/parent")
+		// a row's ID is "relay#<the account's id>"
+		under := map[string]string{}
+		for _, r := range PlanGroup(g).Rows {
+			under[strings.Replace(r.ID, "#", "/", 1)] = r.Member
+		}
+		if len(under) != 2 || under[mine] != "group/a" || under[work] != "group/b" {
+			t.Fatalf("%q: the preview has %v, want %s under group/a and %s under group/b", routing, under, mine, work)
+		}
+		// A's one account used up: B's answers
+		relay.refuse = map[string]bool{"sk-mine": true}
+		noRests()
+		sticks.Lock()
+		sticks.m = map[string]stick{}
+		sticks.Unlock()
+		relay.reset()
+		w := askGroup(h, "", "/v1/chat/completions", `{"model":"group/parent","messages":[{"role":"user","content":"hi"}]}`)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "from sk-work") {
+			t.Fatalf("%q: A used up: %d %s (asked %v)", routing, w.Code, w.Body.String(), relay.asked())
+		}
+	}
+	// B's account at the spend cap set on it: the preview leaves it out
+	// under B, the group it is reached through, not under A
+	st := settings.Load()
+	st.ModelPrices = map[string]settings.ModelPrice{"relay/m": {Input: new(1.0), Output: new(1.0), CacheRead: new(0.0), CacheWrite: new(0.0)}}
+	if err := settings.Save(st); err != nil {
+		t.Fatal(err)
+	}
+	rp, err := provider.Find("relay")
+	if err != nil {
+		t.Fatal(err)
+	}
+	since := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	rp.KeySpendCaps = map[string]provider.SpendCap{provider.KeyID("sk-work"): {USD: 1, Period: provider.SpendTotal, Since: since}}
+	if err := provider.Save(*rp); err != nil {
+		t.Fatal(err)
+	}
+	usage.Append(usage.Record{Time: time.Now().Add(-time.Minute), Agent: "codex", Provider: "relay", Model: "m", ProviderKeyID: provider.KeyID("sk-work"), Input: 2e6, Status: 200})
+	noRests()
+	g, _, _ := provider.FindGroup("group/parent")
+	plan := PlanGroup(g)
+	out := map[string]string{}
+	for _, r := range plan.Out {
+		out[strings.Replace(r.ID, "#", "/", 1)] = r.Member
+	}
+	if out[work] != "group/b" {
+		t.Fatalf("B's account at its cap is out under %q, want group/b (out %v, rows %d)", out[work], out, len(plan.Rows))
+	}
+	// the same accounts through two groups: one member, its second place
+	// kept with it
+	if err := provider.SaveGroup(provider.Group{ID: "same", Name: "Same", Members: []string{"group/a", "group/c"}, Routing: provider.Ordered}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ms, _ := provider.FindGroup("group/same"); len(ms) != 1 || len(ms[0].Also) != 1 || ms[0].Also[0].Path[0] != "group/c" {
+		t.Fatalf("the same accounts twice: %d members, want one with C's place in Also", len(ms))
+	}
+}
+
+// A group held to some accounts of a provider previews only those accounts
+// under Advanced → Routing (abcd___1 on Discord): PlanGroup has no live
+// request carrying heldByGroup, so top-level Group.Accounts must hold in
+// planGroupAs, across every routing, without leaking excluded accounts into
+// Rows or Out, and intersecting with a nested group's own hold.
+func TestPlanGroupHoldsToOwnAccounts(t *testing.T) {
+	groupAccountsSetup(t)
+	mine, work := "relay/"+provider.KeyID("sk-mine"), "relay/"+provider.KeyID("sk-work")
+	for _, routing := range []string{"", provider.Ordered, provider.Drain, provider.Rotate, provider.Weighted} {
+		g := provider.Group{ID: "own-" + routing, Name: "A", Members: []string{"relay/m"}, Routing: routing, Accounts: []string{mine}}
+		plan := PlanGroup(g)
+		if len(plan.Rows) != 1 || strings.Replace(plan.Rows[0].ID, "#", "/", 1) != mine {
+			t.Fatalf("%q: rows %+v, want only %s", routing, plan.Rows, mine)
+		}
+		if len(plan.Out) != 0 {
+			t.Fatalf("%q: excluded account leaked into Out: %+v", routing, plan.Out)
+		}
+	}
+	// an excluded account at a spend cap stays omitted from Out too, while
+	// the group's own capped account still shows in Out
+	st := settings.Load()
+	st.ModelPrices = map[string]settings.ModelPrice{"relay/m": {Input: new(1.0), Output: new(1.0), CacheRead: new(0.0), CacheWrite: new(0.0)}}
+	if err := settings.Save(st); err != nil {
+		t.Fatal(err)
+	}
+	rp, err := provider.Find("relay")
+	if err != nil {
+		t.Fatal(err)
+	}
+	since := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	rp.KeySpendCaps = map[string]provider.SpendCap{provider.KeyID("sk-work"): {USD: 1, Period: provider.SpendTotal, Since: since}}
+	if err := provider.Save(*rp); err != nil {
+		t.Fatal(err)
+	}
+	usage.Append(usage.Record{Time: time.Now().Add(-time.Minute), Agent: "codex", Provider: "relay", Model: "m", ProviderKeyID: provider.KeyID("sk-work"), Input: 2e6, Status: 200})
+	plan := PlanGroup(provider.Group{ID: "a", Name: "A", Members: []string{"relay/m"}, Accounts: []string{mine}})
+	if len(plan.Rows) != 1 || strings.Replace(plan.Rows[0].ID, "#", "/", 1) != mine || len(plan.Out) != 0 {
+		t.Fatalf("capped excluded account: rows %+v out %+v, want only %s in rows", plan.Rows, plan.Out, mine)
+	}
+	// outer Group.Accounts intersects with a nested group's Accounts
+	if err := provider.SaveGroup(provider.Group{ID: "sub", Name: "Sub", Members: []string{"relay/m"}, Accounts: []string{work}}); err != nil {
+		t.Fatal(err)
+	}
+	both := PlanGroup(provider.Group{ID: "outer", Name: "Outer", Members: []string{"group/sub"}, Accounts: []string{mine}})
+	if len(both.Rows) != 0 || len(both.Out) != 0 {
+		t.Fatalf("disjoint outer/inner accounts: rows %+v out %+v, want empty", both.Rows, both.Out)
 	}
 }

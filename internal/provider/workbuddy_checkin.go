@@ -24,7 +24,9 @@ package provider
 // reached WorkBuddy (a machine just woken, its network not back yet), a
 // minute later, and twice as long each time it still doesn't.
 //
-// Only the Chinese build has the event: WorkBuddy AI ships with it off.
+// This check-in covers WorkBuddy (China) only. WorkBuddy AI has had the
+// same check-in since its 5.12.5 (2026-12-15), and its plugin presses it
+// itself from 0.2.71 (plugins#2538), through plugin_checkin.go.
 
 import (
 	"cmp"
@@ -76,6 +78,13 @@ const (
 	// CheckinCaptcha is a plugin's check-in the vendor asked a captcha
 	// of: the user checks in in its own app, magpie never solves one
 	CheckinCaptcha = "captcha"
+	// CheckinActionRequired is a plugin's check-in that found something
+	// to claim only the user can finish on the vendor's page (AI
+	// Studio's first monthly credits ask for a billing account and its
+	// terms, which a plugin never takes for them; #9960). Not claimed,
+	// not a failure: it stands for the day until the user, having acted,
+	// presses Check in now.
+	CheckinActionRequired = "action_required"
 	// CheckinOwnApp is a check-in the user is to do in the vendor's own
 	// app: an answer for the day. WorkBuddy's check-in answered 401 while
 	// the sign-in works; Trae CN refused the claim with 9074, which says

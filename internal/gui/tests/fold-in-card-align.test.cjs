@@ -84,14 +84,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", serve(lang, theme, web));
         await page.goto("http://magpie.test/?view=settings&tab=privacy");
-        const sum = page.locator("#pmFolderRow details.prefs-more > summary");
+        const sum = page.locator("#findMoreRow #findMore > summary");
         await sum.waitFor();
+        // the fold is drawn with the local model's rows; the images' rows,
+        // drawn after, go above it: measure once they are there
+        await page.locator("#findMore > #redactImagesStrictRow").waitFor({ state: "attached" });
+        // and once the view's fade-in is over: mid-fade the fold's dimmer
+        // label can be too faint to count as ink (WebKit, dark)
+        await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished.catch(() => {}))));
         await page.mouse.move(0, 0);
-        const card = page.locator("#pmFolderRow").locator("xpath=..");
+        const card = page.locator("#findMoreRow").locator("xpath=..");
         const label = page.locator("#pmScoreRow .name");
         const [fold, text] = await inkLefts(page, card, [sum, label]);
         const shape = await page.evaluate(() => {
-          const box = document.getElementById("pmFolderRow"), s = box.querySelector("summary");
+          const box = document.getElementById("findMoreRow"), s = box.querySelector("summary");
           return { last: box.parentNode.lastElementChild === box, rule: parseFloat(getComputedStyle(box).borderTopWidth), height: s.getBoundingClientRect().height };
         });
         if (process.env.SHOW) console.log(engine, lang, width, web, theme, fold, text, JSON.stringify(shape));
@@ -104,7 +110,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // answers late, with its rows gone: the fold stays where it is
         const kept = await page.evaluate(() => {
           window.pmFolder(document.createElement("div"), document.createElement("div"), { supported: true, folder: "/x" }, () => {});
-          return !!document.getElementById("pmFolderRow");
+          return !!document.getElementById("findMoreRow");
         });
         assert(kept, "a late answer for rows gone took the fold away");
         assert.deepEqual(errors, []);

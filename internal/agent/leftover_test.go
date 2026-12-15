@@ -230,3 +230,45 @@ func TestZCodeFoundByItsApp(t *testing.T) {
 		})
 	}
 }
+
+// PenguinHarness's desktop app registers itself, so since 3283926f71 its
+// ~\.penguin is judged on Windows too, and a penguin CLI its own installer
+// put in <install>\bin is found off PATH: with -NoModifyPath (or
+// --no-modify-path) that folder is on no PATH, and a terminal opened
+// before the install has none either.
+func TestPenguinInstallerFolderHoldsItOnWindows(t *testing.T) {
+	for _, goos := range []string{"windows", "darwin"} {
+		t.Run(goos, func(t *testing.T) {
+			home := syncHome(t)
+			t.Setenv("PATH", t.TempDir())
+			t.Setenv("PENGUIN_HOME", "")
+			t.Setenv("PENGUIN_INSTALL_DIR", "")
+			standApps(t)
+			judgeFor(t, goos)
+			mkdirT(t, filepath.Join(home, ".penguin", "data", "default_project"))
+			a := penguin(home)
+			a.Bin = "magpie-test-gone-penguin"
+			if !a.Detected() || !a.CLIMissing() {
+				t.Fatalf("~/.penguin with no penguin: detected %v, missing %v", a.Detected(), a.CLIMissing())
+			}
+			name := "penguin"
+			if goos == "windows" {
+				name = "penguin.cmd"
+			}
+			writeT(t, filepath.Join(home, ".penguin", "bin", name), "@echo off\r\n")
+			if a.CLIMissing() {
+				t.Fatalf("penguin in ~/.penguin/bin/%s not found", name)
+			}
+			// PENGUIN_INSTALL_DIR moves it
+			other := filepath.Join(home, "tools", "penguin")
+			t.Setenv("PENGUIN_INSTALL_DIR", other)
+			if !a.CLIMissing() {
+				t.Fatal("~/.penguin/bin read with PENGUIN_INSTALL_DIR set elsewhere")
+			}
+			writeT(t, filepath.Join(other, "bin", name), "@echo off\r\n")
+			if a.CLIMissing() {
+				t.Fatal("penguin in PENGUIN_INSTALL_DIR's bin not found")
+			}
+		})
+	}
+}

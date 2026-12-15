@@ -82,7 +82,8 @@ var adminProviderActions = []string{
 	"test", "teststop", "detect", "balance", "models", "list",
 }
 
-// adminKeyActions are access.Update's actions but "admin-key" and "copy-key".
+// adminKeyActions are access.Update's actions but "admin-key",
+// "memory-key", "library-key" and "copy-key".
 var adminKeyActions = []string{
 	"add-key", "rotate-key", "rename-key", "limit-key", "reset-limit-key",
 	"models-key", "aliases-key", "accounts-key", "mcp-key", "quotas-key", "kinds-key",
@@ -99,6 +100,20 @@ func init() { gateway.SetAdminHandler(http.HandlerFunc(serveAdmin)) }
 
 func serveAdmin(w http.ResponseWriter, r *http.Request) {
 	adminOnce.Do(func() { adminMux = adminAPI() })
+	// the gateway decides who reaches which route (gateway's admin); this
+	// holds the same line again, so that no route is let in by one alone:
+	// the Library's routes take a key that carries Library, and a key
+	// that carries Library alone reaches nothing else
+	who := access.Caller(r.Context())
+	if gateway.AdminLibrary(r.URL.Path) {
+		if who.Library == "" {
+			adminError(w, http.StatusForbidden, "this gateway key may not write the Library's instructions and skills")
+			return
+		}
+	} else if who.KeyID != "" && who.Admin == "" {
+		adminError(w, http.StatusForbidden, "this gateway key may not manage magpie")
+		return
+	}
 	adminMux.ServeHTTP(w, r)
 }
 
@@ -108,7 +123,9 @@ func adminAPI() http.Handler {
 	app := http.NewServeMux()
 	providerRoutes(app, nil)
 	callerKeyRoutes(app)
+	libraryRoutes(app, nil)
 	mux := http.NewServeMux()
+	adminLibraryRoutes(mux, app)
 	for _, ar := range adminRoutes {
 		mux.HandleFunc(ar.pattern, func(w http.ResponseWriter, r *http.Request) {
 			if ar.actions != nil && !slices.Contains(ar.actions, r.PathValue("action")) {
@@ -171,7 +188,9 @@ func adminAPI() http.Handler {
 // Admin is set there (admin-key is left out above). So is a key let use
 // Magpie Memory from another computer (access.Key.Memory): its secret
 // reads and writes what goes into every agent's instructions here, which
-// managing magpie doesn't give, and memory-key is left out above too. The
+// managing magpie doesn't give, and memory-key is left out above too; and
+// a key that may write the Library (access.Key.Library), for the same
+// reason, library-key left out as well. The
 // caller's own key stays its to change. The body is read and put back for
 // the handler.
 func adminMayChangeKey(w http.ResponseWriter, r *http.Request) bool {
@@ -203,6 +222,10 @@ func adminMayChangeKey(w http.ResponseWriter, r *http.Request) bool {
 		}
 		if k.ID == in.Key && k.Memory {
 			adminError(w, http.StatusForbidden, "this key may use Magpie Memory from another computer, so the management API doesn't change it: use `magpie gateway-key` or the app")
+			return false
+		}
+		if k.ID == in.Key && k.Library != "" {
+			adminError(w, http.StatusForbidden, "this key may write the Library's instructions and skills, so the management API doesn't change it: use `magpie gateway-key` or the app")
 			return false
 		}
 	}

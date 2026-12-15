@@ -90,7 +90,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const spare = page.locator('.editor .accts .acc[data-account-id="spare@example.com"]');
     await spare.locator("button.text:not(.quiet)").click();
     await page.waitForFunction(() => document.querySelector("#status")?.textContent.includes("spare@example.com"));
-    assert.deepEqual(posts[1], ["/api/login/switch", { agent: "codex", user: "spare@example.com" }]);
+    assert.deepEqual(posts[1], ["/api/login/switch", { agent: "codex", user: "spare@example.com", first: true }]);
     assert.equal(w.autoSwitch, false, "the manual pick leaves the automatic switch off");
     assert.deepEqual(errors, []);
   });

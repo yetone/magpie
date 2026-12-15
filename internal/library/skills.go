@@ -822,7 +822,9 @@ func (l *Library) syncSkills(t *Target, res *Result, all []*Target) {
 	// on X).
 	folder, shared, sharers, holders := skillsSharers(t, all)
 	isShared := folder == shared
-	cp := l.copies(t, sharers)
+	// ~/.agents/skills itself, read by an agent that can't use a link
+	// there (sharedCopies): its entries are copies, whoever's they are
+	cp := l.copies(t, sharers) || isShared && sharedCopies(all)
 	// an agent that reads ~/.agents/skills as well as its own folder finds
 	// a skill magpie put there for another (Kimi Code) already: a link in
 	// its own too would be the skill twice
@@ -843,8 +845,9 @@ func (l *Library) syncSkills(t *Target, res *Result, all []*Target) {
 			return false
 		}
 		// a link there is no skill to an agent that skips a junction
-		// (skipsJunctions): it gets its own copy
-		if skipsJunctions(id) && linked(filepath.Join(sharedSkillsDir(), s.Name)) {
+		// (skipsJunctions) or can't use a link (linkBlind): it gets its
+		// own copy
+		if skipsLinks(id) && linked(filepath.Join(sharedSkillsDir(), s.Name)) {
 			return false
 		}
 		// the library's skill is kept in the shared folder itself (brought
@@ -878,7 +881,7 @@ func (l *Library) syncSkills(t *Target, res *Result, all []*Target) {
 		if l.nameIn(t, sharers, s.Name) != "" {
 			return false
 		}
-		if skipsJunctions(id) && linked(filepath.Join(sharedSkillsDir(), s.Name)) {
+		if skipsLinks(id) && linked(filepath.Join(sharedSkillsDir(), s.Name)) {
 			return false
 		}
 		if !ownToo && fromShared(s) {
@@ -1343,11 +1346,26 @@ func fetch(src Source) (string, error) {
 // and its job is told how far it has come (download.go).
 func fetchPart(ctx context.Context, src Source, name string) (dir string, part bool, err error) {
 	if src.Kind == "git" {
-		dir, err = fetchGit(ctx, src)
-		return dir, false, stopped(ctx, err)
+		dir, err = fetchGit(ctx, src, gitKeep{name: name})
+	} else {
+		dir, err = fetchWhole(ctx, src, name)
 	}
-	dir, err = fetchWhole(ctx, src, name)
 	return dir, tooBig.has(src) && (src.Path != "" || name != ""), stopped(ctx, err)
+}
+
+// fetchFolder is fetch for a caller that needs the folder path of the
+// repository whole, more than the skills in it: a plugin's, or the
+// subagents' a link points to. A git repository too big to fetch whole
+// is fetched only for that folder (fetchGit). One on GitHub is fetch's:
+// skillsOnly says only its skills' folders were (fetchSkillFiles).
+func fetchFolder(src Source, path string) (dir string, skillsOnly bool, err error) {
+	if src.Kind == "git" {
+		src.Path = path
+		dir, err = fetchGit(context.Background(), src, gitKeep{folder: true})
+		return dir, false, err
+	}
+	dir, err = fetch(src)
+	return dir, err == nil && tooBig.has(src), err
 }
 
 // wholeTimeout is how long a repository's whole download may take; a
@@ -1356,12 +1374,20 @@ var wholeTimeout = 2 * time.Minute
 
 func fetchWhole(ctx context.Context, src Source, name string) (string, error) {
 	c := &http.Client{Timeout: wholeTimeout}
+	anon := anonymous(ctx)
 	get := func(u string) (*http.Response, bool, error) {
 		req, _ := http.NewRequestWithContext(ctx, "GET", u, nil)
 		req.Header.Set("User-Agent", "magpie")
+		if anon {
+			resp, err := source.DoOfficial(c, req)
+			return resp, false, err
+		}
 		return doGitHub(req, func(r *http.Request) (*http.Response, error) { return source.DoOfficial(c, r) })
 	}
-	if tooBig.has(src) {
+	// fetchSkillFiles lists and fetches with the user's token: an
+	// anonymous install first has codeload hand the repository out
+	// without one, which it does for a public one only
+	if tooBig.has(src) && !anon {
 		return fetchSkillFiles(ctx, src, name)
 	}
 	resp, _, err := get(tarballURL(src.Repo, src.Ref))
@@ -1369,7 +1395,7 @@ func fetchWhole(ctx context.Context, src Source, name string) (string, error) {
 		return "", fmt.Errorf("couldn't reach GitHub: %w", err)
 	}
 	token := false
-	if resp.StatusCode == 404 {
+	if resp.StatusCode == 404 && !anon {
 		if t, _ := GitHubToken(); t != "" {
 			resp.Body.Close()
 			ref := ""
@@ -1388,6 +1414,9 @@ func fetchWhole(ctx context.Context, src Source, name string) (string, error) {
 		if src.Ref != "" {
 			what = src.Repo + " at " + src.Ref
 		}
+		if anon {
+			return "", fmt.Errorf("GitHub has no public %s: the management API installs only what anyone can download", what)
+		}
 		if !token {
 			return "", fmt.Errorf("GitHub has no %s (a private repository installs with a GitHub token that can read it, set in Settings › Network and sharing)", what)
 		}
@@ -1401,6 +1430,10 @@ func fetchWhole(ctx context.Context, src Source, name string) (string, error) {
 		return "", fmt.Errorf("GitHub is limiting requests from here; try again in a while")
 	case resp.StatusCode != 200:
 		return "", fmt.Errorf("GitHub answered %s", resp.Status)
+	}
+	if anon && tooBig.has(src) {
+		// codeload handed it out to anyone: a public repository
+		return fetchSkillFiles(ctx, src, name)
 	}
 	tmp, err := newDownload()
 	if err != nil {
@@ -1797,7 +1830,9 @@ func cachedProbeFor(ctx context.Context, input, name string) (*Probe, error) {
 	}
 	probes.Unlock()
 	for _, e := range es {
-		if e != nil {
+		// one the user's own token or git fetched may be of a private
+		// repository: an anonymous install fetches it again as anyone
+		if e != nil && !anonymous(ctx) {
 			if _, err := os.Stat(e.tmp); err == nil {
 				return e.p, nil
 			}
@@ -2410,15 +2445,35 @@ type fetched struct {
 
 func (f *fetcher) fetch(src Source) (string, error) {
 	key := src.Repo + "@" + src.Ref
-	g := f.get(key, src)
+	do := func(src Source) (string, bool, error) { return fetchPart(context.Background(), src, "") }
+	g := f.get(key, src, do)
 	if g.part && !inRepoDir(src.Path, g.under) {
-		g = f.get(key+"@"+src.Path, src)
+		g = f.get(key+"@"+src.Path, src, do)
 	}
 	return g.dir, g.err
 }
 
-// get is the fetch kept under key, made from src the first time.
-func (f *fetcher) get(key string, src Source) *fetched {
+// folder is fetch for the folder path of the repository, wanted whole
+// (fetchFolder): a plugin's.
+func (f *fetcher) folder(src Source, path string) (string, error) {
+	if src.Kind != "git" {
+		return f.fetch(src)
+	}
+	src.Path = path
+	key := "folder " + src.Repo + "@" + src.Ref
+	do := func(src Source) (string, bool, error) {
+		dir, _, err := fetchFolder(src, src.Path)
+		return dir, tooBig.has(src) && src.Path != "", err
+	}
+	g := f.get(key, src, do)
+	if g.part && !inRepoDir(path, g.under) {
+		g = f.get(key+"@"+path, src, do)
+	}
+	return g.dir, g.err
+}
+
+// get is the fetch kept under key, made from src by do the first time.
+func (f *fetcher) get(key string, src Source, do func(Source) (string, bool, error)) *fetched {
 	f.mu.Lock()
 	if f.got == nil {
 		f.got = map[string]*fetched{}
@@ -2430,7 +2485,7 @@ func (f *fetcher) get(key string, src Source) *fetched {
 	}
 	f.mu.Unlock()
 	g.once.Do(func() {
-		g.dir, g.part, g.err = fetchPart(context.Background(), src, "")
+		g.dir, g.part, g.err = do(src)
 		g.under = src.Path
 		if g.err == nil {
 			f.mu.Lock()
@@ -3073,7 +3128,9 @@ func foundSkills(l *Library) []FoundSkill {
 	for _, t := range Targets() {
 		// Claude Desktop's are its own, built in or made there, kept in its
 		// manifest: one brought in would leave it a link it can't read from
-		if t.Skills != "" && !t.indexed() {
+		// and an agent the user left out is looked through for none
+		// (FoundSkip)
+		if t.Skills != "" && !t.indexed() && !slices.Contains(l.FoundSkip, t.Agent.ID) {
 			places = append(places, place{dir: t.Skills, agent: t.Agent.ID, nests: nestsSkills(t)})
 		}
 	}
@@ -3087,16 +3144,22 @@ func foundSkills(l *Library) []FoundSkill {
 			ns = append(ns, nestedSkill{e.Name(), filepath.Join(pl.dir, e.Name())})
 		}
 		// Hermes's in category folders (skill_nested.go), after those at
-		// the first level, which go first by a name both have: those
-		// Hermes put there itself are its own
+		// the first level, which go first by a name both have. Those
+		// Hermes put there itself, at either level, are its own
+		// (hermesOwn), and leave the name to another
 		if pl.nests {
-			bundled := hermesBundled(pl.dir)
+			h := hermesOwnIn(pl.dir)
+			mine := func(n nestedSkill) bool {
+				m, _ := readMeta(n.path)
+				return !h.own(pl.dir, n.path, m.Name)
+			}
+			ns = slices.DeleteFunc(ns, func(n nestedSkill) bool { return !mine(n) })
 			had := map[string]bool{}
 			for _, n := range ns {
 				had[n.name] = true
 			}
 			for _, n := range nestedIn(pl.dir, true) {
-				if !had[n.name] && !bundled[n.name] {
+				if !had[n.name] && mine(n) {
 					had[n.name] = true
 					ns = append(ns, n)
 				}
@@ -3409,8 +3472,13 @@ func putBack(s *Skill) (bool, error) {
 		if err := move(lib, h.Dir); err != nil && !errors.As(err, &left) {
 			return false, err
 		}
+	} else if errors.Is(err, fs.ErrNotExist) {
+		// its folder is gone: nothing to give back, so it is removed as
+		// any other is (windy on Discord: the lstat's error was the
+		// removal's, and the skill could never be taken out)
+		return false, nil
 	} else {
-		// its folder is gone: nothing to give back
+		// one that couldn't be looked at isn't known to be gone
 		return false, err
 	}
 	for _, e := range h.Entries {
@@ -3583,10 +3651,13 @@ func copyDir(from, to string) error {
 		rel, _ := filepath.Rel(from, p)
 		dst := filepath.Join(to, rel)
 		if d.IsDir() {
-			if d.Name() == ".git" && p != from {
+			if p != from && SkipInSkill(d.Name()) {
 				return filepath.SkipDir
 			}
 			return os.MkdirAll(dst, 0o755)
+		}
+		if SkipInSkill(d.Name()) {
+			return nil
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
 			if t, err := os.Readlink(p); err == nil {
@@ -3688,10 +3759,9 @@ func setAside(agent, p string) (string, error) {
 }
 
 // sameTree is whether two skill folders (links followed) hold the same
-// files with the same bytes, leaving aside what Finder or version control
-// keeps in one (.DS_Store, .git) and the mark on magpie's own copy.
-// Two folders unchanged since they were last compared aren't read again
-// (treememo.go).
+// files with the same bytes, leaving aside what isn't part of the skill
+// (SkipInSkill). Two folders unchanged since they were last compared
+// aren't read again (treememo.go).
 func sameTree(a, b string) bool { return sameTreeIn(nil, a, b) }
 
 // walked is the folders one pass has walked (treeOf), for a folder
@@ -3778,7 +3848,7 @@ func treeOf(root string) (tree, bool) {
 			}
 			return nil
 		}
-		if n := d.Name(); n == ".DS_Store" || n == marker || n == ".git" {
+		if p != root && SkipInSkill(d.Name()) {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}

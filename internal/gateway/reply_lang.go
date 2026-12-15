@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"strings"
+	"sync/atomic"
 	"unicode"
 
 	"github.com/tidwall/gjson"
@@ -36,6 +37,35 @@ const langSample = 4000
 // in a tag of its own (<system-reminder>, <environment_context>).
 func conversationLang(from provider.Protocol, body []byte) string {
 	return langOf(langWords(from, body))
+}
+
+// convLang is body's conversation language, read the first time it is
+// asked for. The loop guard wants it only for the notice of a loop it
+// found, which most replies never have, and reading it walks the whole
+// request for the user's turns: on every streamed try it was a parse of
+// the conversation and ~55 KB a request (Claude Code's, a 12-230 KB
+// conversation), for a language almost never used.
+type convLang struct {
+	from provider.Protocol
+	body []byte
+	lang string
+	read bool
+}
+
+// convLangReads counts the requests whose language was read, for a test
+// to tell it is read only for a loop.
+var convLangReads atomic.Int64
+
+// get is the language; a nil convLang's is the default's ("").
+func (c *convLang) get() string {
+	if c == nil {
+		return ""
+	}
+	if !c.read {
+		convLangReads.Add(1)
+		c.lang, c.body, c.read = conversationLang(c.from, c.body), nil, true
+	}
+	return c.lang
 }
 
 // langWords is up to langSample runes of the user's words in body, the

@@ -174,10 +174,12 @@ func TestPluginUsage(t *testing.T) {
 		t.Fatalf("full@fake = %+v, resets %+v", q, q.Resets)
 	}
 	// a team plan's resets, and each one's end, soonest first, as the
-	// built-in ZCode's are shown (zcode_team.go)
+	// built-in ZCode's are shown (zcode_team.go); each card's id comes
+	// through trimmed, while an overlong (>200) id is dropped (#10151)
 	if r := LoginUsage(ctx, agent)["full@fake"].Resets; !r.Team || len(r.Each) != 3 ||
-		r.Each[0].Until == nil || r.Each[0].Until.Day() != 1 || r.Each[1].Until.Day() != 2 ||
-		r.Each[2].Until != nil || r.Each[2].Window != "weekly" {
+		r.Each[0].Until == nil || r.Each[0].Until.Day() != 1 || r.Each[0].ID != "card-soon" ||
+		r.Each[1].Until.Day() != 2 || r.Each[1].ID != "card-later" ||
+		r.Each[2].Until != nil || r.Each[2].Window != "weekly" || r.Each[2].ID != "" {
 		t.Fatalf("full@fake's resets %+v, each %+v", r, r.Each)
 	}
 	full := allowanceOf(LoginUsage(ctx, agent)["full@fake"].Windows, time.Now())

@@ -49,7 +49,29 @@ func pinScopeOf(r *http.Request) *pinScope {
 		return &pinScope{name: none, use: use}
 	}
 	scope := newQuotaScope(who, provider.Catalog())
-	return &pinScope{name: func(w Weighed) bool { return scope.provider(w.Provider) && use(w) }, use: use}
+	return &pinScope{name: func(w Weighed) bool { return scope.weighed(w) && use(w) }, use: use}
+}
+
+// weighed says the key may be told w's account or key by name, as the
+// accounts list tells it (quotaScope.account): of a provider it may use
+// some models of alone, only one that serves one of them.
+func (s *quotaScope) weighed(w Weighed) bool {
+	if !s.provider(w.Provider) {
+		return false
+	}
+	if s.every[w.Provider] {
+		return true
+	}
+	p, err := provider.Find(w.Provider)
+	if err != nil || w.Who == "" {
+		return false
+	}
+	for _, a := range p.AccountIDs() {
+		if strings.EqualFold(a.ID, w.Who) || strings.EqualFold(a.User, w.Who) {
+			return s.account(w.Provider, a)
+		}
+	}
+	return false
 }
 
 // pinAllows says who may use w's account or key, as accountAllowed says

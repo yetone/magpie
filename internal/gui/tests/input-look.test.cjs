@@ -38,7 +38,7 @@ const groups = {
 function serve(lang, theme) {
   const settings = {
     theme, lang, tray: "panel", currency: "usd", textSize: 100, version: "test", dir: "/test", gateway: "http://127.0.0.1:3425",
-    proxy: "", proxyNow: "none", proxySource: "none", pluginProxy: "", updateProxy: "", lanURLs: [], visionModels: [], imageGenModels: [],
+    proxy: "", proxyNow: "none", proxySource: "none", pluginProxy: "", updateProxy: "", syncProxy: "", lanURLs: [], visionModels: [], imageGenModels: [],
     titleModels: [], workbuddyCheckins: [], redactWords: [], trayUsageEvery: 3,
     proxies: [{ id: "px1", name: "Office", url: "http://10.0.0.1:8080" }],
   };

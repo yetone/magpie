@@ -189,7 +189,7 @@ func artifactsMCPTools() []any {
 					"id":          map[string]any{"type": "string", "description": "An artifact to update (its id or address); left out, a new one is made"},
 					"files": map[string]any{
 						"type":        "object",
-						"description": "Files beside the page, by the relative path the page references (e.g. \"app.js\", \"img/logo.png\"). Each is a local file's path, {\"text\": \"…\"} or {\"base64\": \"…\"} for content given here, or null to remove the file from an update. A file is at most " + artifactLimits + ".",
+						"description": "By the relative path the page uses (\"app.js\", \"img/logo.png\"): a local file's path, {\"text\": …} or {\"base64\": …}, or null to remove it from an update. A file is at most " + artifactLimits + ".",
 						"additionalProperties": map[string]any{"anyOf": []any{
 							map[string]any{"type": "string"},
 							map[string]any{"type": "object", "properties": map[string]any{"from": map[string]any{"type": "string"}, "text": map[string]any{"type": "string"}, "base64": map[string]any{"type": "string"}}},
@@ -198,21 +198,12 @@ func artifactsMCPTools() []any {
 					},
 					"capabilities": map[string]any{
 						"type": "object",
-						"description": "What the page may do beyond static HTML, as Claude's artifacts declare it: {\"db\": {}, \"user\": {}}. " +
-							"db keeps data outside the page, which the page reads and writes through `await claude.use(\"db\")` (doc, collection, get, set, update, delete, where, orderBy, limit, onSnapshot) and you read and seed with " + artifactDataTool + "; " +
-							"{\"db\": {\"rules\": [{\"path\": \"votes\", \"read\": \"view\", \"write\": \"owner\"}]}} sets who reads and writes where, by levels: view, interact, admin, owner, self. user is who views it, through `await claude.use(\"user\")`. " +
-							"artifact lets the page save itself: `await (await claude.use(\"artifact\")).publish(html)` publishes the whole page, state embedded, as the newest version, and every open view reloads to it; publish({path: content}) saves files and keeps the page running. " +
-							"assets keeps files people add (images, video, PDF, fonts, CSV and text, 20 MiB each): `(await claude.use(\"assets\")).upload(blob)` gives {id, url}; keep the id in db and show it at \"/_blob/\" + id. " +
-							"sample lets the page ask a model: `await (await claude.use(\"sample\"))(input, {onText, tools, modelTier})` gives {text, truncated}, and sample.json(input) a parsed value; {\"sample\": {\"images\": true}} lets it send images too. Each call is memoryless, so send the instructions, data and format with it. " +
-							"comments adds ways into the viewer's comments, which magpie's viewer draws around the page and the viewer can send to you: {\"comments\": {\"composer_only\": true}} gives `(await claude.use(\"comments\")).openComposer({element})`, and {\"comments\": {}} create, reply and sendToClaude too; never build the page's own list of comments. " +
-							"downloads hands the viewer a file the page made, once they say yes: {\"downloads\": true}, then `await (await claude.use(\"downloads\")).save({filename, data})`. " +
-							"tts reads text aloud to the viewer: {\"tts\": {}}, then `await (await claude.use(\"tts\")).speak(text)` on their click, in the voice buttery, airy, glassy or rounded. " +
-							"dictation gives the page the viewer's words as they speak: {\"dictation\": {}}, then `(await claude.use(\"dictation\")).start()` on their click, with onPartial, onFinal and onState. " +
-							"mcp calls the tools of MCP servers in the Library as the viewer, once they allow each server: {\"mcp\": {\"servers\": [{\"server\": \"github\", \"tools\": [\"list_issues\"]}]}}, then `(await claude.use(\"mcp\")).watchTool(server, tool, input, handler)` for data to show and callTool for an action. " +
-							"files reads the files of the folder you publish from, once the viewer allows it: {\"files\": {}}, then `(await claude.use(\"files\")).list({path, recursive})`, read(path) for {bytes, size, revision}, download(path) and asSampleTools(). " +
-							"room reaches whoever has the page open right now, its visitors on usemagpie.ai too: {\"room\": {}}, then `(await claude.use(\"room\"))` emit(topic, data), on(topic, fn), presence(patch), onPeers(fn) and join(name); nothing is kept, so state a late joiner needs goes in db, and {\"room\": {\"topics\": {\"move\": \"interact\"}}} lets signed-in visitors send on move. " +
-							"Any other capability resolves null on the page here, so a page lights it up only when it is there. Left out, an update keeps the version before's; {} clears them. " +
-							"Before writing a page that uses one, read its calls' shapes and answers with " + artifactGuideTool + ".",
+						"description": "What the page may do beyond static HTML, declared as Claude's artifacts do: {\"db\": {}, \"user\": {}}. " +
+							"db: data kept outside the page, which you seed and read with " + artifactDataTool + "; user: who views it; artifact: the page saves itself as a new version; " +
+							"assets: files people add; sample: the page asks a model; comments: ways into the viewer's comments; downloads: hands the viewer a file; " +
+							"tts: reads text aloud; dictation: the viewer's speech as text; mcp: the Library's MCP tools, as the viewer; files: reads the folder you publish from; room: whoever has the page open now. " +
+							"A plain page leaves this out. Before writing a page that uses one, read " + artifactGuideTool + " for how the page calls it and how to declare it. " +
+							"Left out, an update keeps the version before's; {} clears them.",
 					},
 					"label":   map[string]any{"type": "string", "description": "A short name for this version, at most 60 characters"},
 					"version": map[string]any{"type": "integer", "minimum": 1, "description": "The version this publish was built on; a newer one makes it fail instead of being written over"},
@@ -234,8 +225,9 @@ func artifactsMCPTools() []any {
 					"capabilities": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The ones the page uses, e.g. [\"db\", \"user\"]; left out, every one"},
 				},
 			},
+			// not always loaded: only a page that uses a capability needs it,
+			// and publish's capabilities name it for an agent's tool search
 			"annotations": map[string]any{"readOnlyHint": true, "openWorldHint": false},
-			"_meta":       hubAlwaysLoadMeta(),
 		},
 		map[string]any{
 			"name":        artifactReadTool,
@@ -764,8 +756,10 @@ func artifactPublish(c *artifactCaller, a artifactArgs) (string, error) {
 		} else {
 			b.WriteString("It is private: give the user the address, which opens in a browser signed in to magpie web there.")
 		}
-		if len(v.Capabilities) > 0 {
-			b.WriteString(" What it does beyond showing (its data, Claude, files) works in a browser on magpie's own computer only; there it shows without them.")
+		if len(v.Capabilities) > 0 && remoteKeyed() {
+			// the address alone opens it read only; a browser signed in to
+			// magpie web gets its runtime (ServeArtifactSignedIn)
+			b.WriteString(" What it does beyond showing (its data, Claude, files) works in a browser signed in to magpie web; with the address alone it shows without them.")
 		}
 	case sh == nil && c.away():
 		b.WriteString("Give the user the address: a browser that reaches magpie there opens it, without a key.")
@@ -997,8 +991,8 @@ func artifactPageRead(r *http.Request) bool {
 
 // artifactPageAsked: r, from another computer, reads an artifact's page
 // or one of its files, by the address an agent there was given (#7890).
-// lanGuard lets it in without a key while magpie is on the network
-// (remoteKeyed): the page's id, 128 random bits, is what opens it, as a
+// lanGuard lets it in without a key while magpie is on the network, or
+// takes the tunnel it came through in (keyedFrom): the page's id, 128 random bits, is what opens it, as a
 // shared copy's link on usemagpie.ai is. Its store (artifactAPIDir) and
 // assets aren't reached this way.
 func artifactPageAsked(r *http.Request) bool {
@@ -1019,7 +1013,7 @@ func (s *Server) artifactPage(w http.ResponseWriter, r *http.Request) {
 	reader := !local(r)
 	// from this computer, at its own name only: a page rebound to
 	// 127.0.0.1 by its DNS (another Host) reads nothing here
-	if reader && !remoteKeyed() || !reader && !loopbackHost(r.Host) {
+	if reader && !keyedFrom(r) || !reader && !loopbackHost(r.Host) {
 		http.Error(w, "an artifact opens in a browser on this computer, at "+URL(), http.StatusForbidden)
 		return
 	}
@@ -1039,20 +1033,31 @@ func ServeArtifactElsewhere(w http.ResponseWriter, r *http.Request, base, ref, n
 
 // serveArtifact serves the page or file name of the artifact version ref
 // names, in its folder under base; reader: to another computer's
-// browser. s is the gateway serving it, nil for magpie web.
+// browser. s is the gateway serving it, nil for magpie web's read-only
+// copy. A browser signed in to magpie web (signedInViewer) gets this
+// computer's runtime and shell, at the folder magpie web names.
 func serveArtifact(s *Server, w http.ResponseWriter, r *http.Request, base, ref, name string, reader bool) {
 	id, n, ok := ArtifactRef(ref)
 	if !ok || strings.Contains(ref, "/") {
 		http.NotFound(w, r)
 		return
 	}
+	// at: the folders as the browser names them
+	at, viewer := ArtifactPagePath, signedInViewer(r)
+	if viewer != nil {
+		at = viewer.At
+	}
 	if !strings.HasPrefix(r.URL.Path, base+ref+"/") {
 		// the page's relative links are to its own folder
-		http.Redirect(w, r, base+ref+"/", http.StatusFound)
+		to := base + ref + "/"
+		if viewer != nil {
+			to = at + ref + "/"
+		}
+		http.Redirect(w, r, to, http.StatusFound)
 		return
 	}
-	if app, ok := strings.CutPrefix(name, artifactAPIDir); ok && (s == nil || n == 0) {
-		if s == nil {
+	if app, ok := strings.CutPrefix(name, artifactAPIDir); ok && (s == nil || viewer != nil || n == 0) {
+		if s == nil || viewer != nil {
 			// magpie web serves the page's files, none of its _api
 			http.NotFound(w, r)
 			return
@@ -1114,13 +1119,16 @@ func serveArtifact(s *Server, w http.ResponseWriter, r *http.Request, base, ref,
 		if reader {
 			body = artifact.WithRuntime(body, artifact.SharedRuntime(nil)) // no link session there: every capability null
 		} else if artifactRuntimeFor(r) {
-			rt, err := artifact.PageRuntime(art, n, ArtifactPagePath+ref+"/"+strings.TrimSuffix(artifactAPIDir, "/"))
+			rt, err := artifact.PageRuntime(art, n, at+ref+"/"+strings.TrimSuffix(artifactAPIDir, "/"))
 			if err != nil {
 				http.Error(w, "the artifact's runtime can't be made: "+err.Error(), http.StatusInternalServerError)
 				return
 			}
-			rt.Home = ArtifactPagePath + id + "/"
-			rt.Origin = requestOrigin(r)
+			rt.Home = at + id + "/"
+			rt.Origin = viewerOrigin(r)
+			if signedInViewer(r) != nil {
+				rt.Blobs = artifactAssetAt(r)
+			}
 			body = artifact.WithRuntime(body, rt)
 		}
 	}
@@ -1158,21 +1166,27 @@ func (s *Server) artifactShell(w http.ResponseWriter, r *http.Request, art *arti
 	if v := art.Version(n); v != nil {
 		shown = v.N
 	}
-	src := ArtifactPagePath + ref + "/"
+	at, app := ArtifactPagePath, ArtifactPagePath+art.ID+"/"+strings.TrimSuffix(artifactAPIDir, "/")
+	if v := signedInViewer(r); v != nil {
+		// magpie web's: its app (a manifest and a service worker) is
+		// this computer's alone
+		at, app = v.At, ""
+	}
+	src := at + ref + "/"
 	if r.URL.RawQuery != "" {
 		src += "?" + r.URL.RawQuery
 	}
 	page, nonce := artifact.ShellPage(artifact.ShellConfig{
-		API:     ArtifactPagePath + ref + "/" + strings.TrimSuffix(artifactAPIDir, "/"),
+		API:     at + ref + "/" + strings.TrimSuffix(artifactAPIDir, "/"),
 		Token:   tok,
 		ID:      art.ID,
 		Title:   art.Title,
 		Src:     src,
 		Version: shown,
 		Pinned:  n > 0,
-		Origin:  requestOrigin(r),
+		Origin:  viewerOrigin(r),
 		Lang:    settings.Shared().Lang,
-		App:     ArtifactPagePath + art.ID + "/" + strings.TrimSuffix(artifactAPIDir, "/"),
+		App:     app,
 	})
 	h := w.Header()
 	h.Add("Vary", "Sec-Fetch-Mode")
@@ -1250,6 +1264,16 @@ func requestOrigin(r *http.Request) string {
 		return "https://" + r.Host
 	}
 	return "http://" + r.Host
+}
+
+// viewerOrigin is the origin the viewer shell runs at, which the page
+// posts to: magpie web's, as its browser opened it, for one signed in
+// there, else the one r was made to.
+func viewerOrigin(r *http.Request) string {
+	if v := signedInViewer(r); v != nil && v.Origin != "" {
+		return v.Origin
+	}
+	return requestOrigin(r)
 }
 
 // artifactType is the Content-Type a file is served with, by its name.

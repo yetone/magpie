@@ -12,6 +12,8 @@ import (
 	"time"
 
 	_ "embed"
+
+	"github.com/yetone/magpie/internal/zipzstd"
 )
 
 // A release build embeds the UI's files as one zip (build/assetpack, run by
@@ -41,7 +43,12 @@ type packedAssets struct {
 }
 
 func (p *packedAssets) reader() (*zip.Reader, error) {
-	p.once.Do(func() { p.zr, p.err = zip.NewReader(bytes.NewReader(assetsZip), int64(len(assetsZip))) })
+	p.once.Do(func() {
+		if p.zr, p.err = zip.NewReader(bytes.NewReader(assetsZip), int64(len(assetsZip))); p.err == nil {
+			// the scripts, styles and svgs are Zstandard (build/assetpack)
+			zipzstd.Register(p.zr)
+		}
+	})
 	return p.zr, p.err
 }
 

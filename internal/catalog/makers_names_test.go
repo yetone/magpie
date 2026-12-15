@@ -10,7 +10,8 @@ import (
 // rows of the models shangyuan0818 named on X and their kin: kilo's
 // router-style names ("Anthropic: …"), the one place Claude Mythos 5.2
 // is listed, under its dotted id; OpenAI's own list; Volcengine's dated
-// DeepSeek snapshots; and a host that names o3 with its maker's word
+// DeepSeek snapshots; Cerebras' qwen-3.8-27b, which Alibaba writes
+// qwen3.8-27b; and a host that names o3 with its maker's word
 // before it and Claude Sonnet 4.5 as models.dev's alias. The bytes of
 // each row are the cache's, cut to id, name and canonical_model_id.
 const makersCatalog = `{
@@ -31,6 +32,9 @@ const makersCatalog = `{
     "deepseek-v4-1-flash-261017": {"id": "deepseek-v4-1-flash-261017", "name": "DeepSeek V4.1 Flash 1017"},
     "deepseek-v4-1-flash-260910": {"id": "deepseek-v4-1-flash-260910", "name": "DeepSeek V4.1 Flash"}
   }},
+  "cerebras": {"models": {
+    "qwen-3.8-27b": {"id": "qwen-3.8-27b", "name": "Qwen3.8 27B"}
+  }},
   "host": {"models": {
     "o3": {"id": "o3", "name": "OpenAI o3"},
     "claude-sonnet-4.5": {"id": "claude-sonnet-4.5", "name": "Claude Sonnet 4.5 (latest)"}
@@ -43,6 +47,8 @@ const makersLabs = `{
   "anthropic/claude-mythos-5-1": {"id": "anthropic/claude-mythos-5-1", "name": "Claude Mythos 5.1"},
   "anthropic/claude-sonnet-4-5": {"id": "anthropic/claude-sonnet-4-5", "name": "Claude Sonnet 4.5 (latest)"},
   "deepseek/deepseek-v4.1-flash": {"id": "deepseek/deepseek-v4.1-flash", "name": "DeepSeek V4.1 Flash"},
+  "google/gemini-4-hydrogen": {"id": "google/gemini-4-hydrogen", "name": "Gemini 4 Hydrogen"},
+  "alibaba/qwen3.8-27b": {"id": "alibaba/qwen3.8-27b", "name": "Qwen3.8 27B"},
   "openai/gpt-6.2-sol": {"id": "openai/gpt-6.2-sol", "name": "GPT-6.2 Sol"},
   "openai/o3": {"id": "openai/o3", "name": "o3"},
   "mistral/mistral-large-latest": {"id": "mistral/mistral-large-latest", "name": "Mistral Large (latest)"}
@@ -116,11 +122,59 @@ func TestNamedTakesTheMakersSpelling(t *testing.T) {
 		}
 	}
 
-	// two ids whose names are one model's respelled keep their own:
-	// taking the maker's for both would read them as one
+	// two spellings of one model's id are that model: both read by its
+	// name (TestNamedOneModelSpeltApart)
 	two := Named([]Model{{ID: "gpt-6.2-sol", Name: "GPT-6.2-Sol"}, {ID: "openai/gpt-6.2-sol", Name: "gpt 6.2 sol"}})
-	if two[0].Name != "GPT-6.2-Sol" || two[1].Name != "gpt 6.2 sol" {
-		t.Errorf("colliding names: %q %q", two[0].Name, two[1].Name)
+	if two[0].Name != "GPT-6.2 Sol" || two[1].Name != "GPT-6.2 Sol" {
+		t.Errorf("one model spelt apart: %q %q", two[0].Name, two[1].Name)
+	}
+}
+
+// A list that has one model under two spellings of its id reads both by
+// the model's name, where they each showed their id (shangyuan0818 on
+// Discord, 12-14: a relay's deepseek/deepseek-v4.1-flash beside its
+// deepseek-v4.1-flash, Gemini's gemini-4-hydrogen beside
+// google/gemini-4-hydrogen). A name that is an id is no name. Models
+// that are different keep apart as before (#1119): an alias's name is
+// its own, a dated snapshot beside it and a model with a word more keep
+// their ids, and a name a list gives one of them stays with it.
+func TestNamedOneModelSpeltApart(t *testing.T) {
+	useMakersCatalog(t)
+	for _, c := range []struct {
+		in   []Model
+		want []string
+	}{
+		{[]Model{{ID: "deepseek/deepseek-v4.1-flash"}, {ID: "deepseek-v4.1-flash"}},
+			[]string{"DeepSeek V4.1 Flash", "DeepSeek V4.1 Flash"}},
+		{[]Model{{ID: "gemini-4-hydrogen"}, {ID: "google/gemini-4-hydrogen", Name: "google/gemini-4-hydrogen"}},
+			[]string{"Gemini 4 Hydrogen", "Gemini 4 Hydrogen"}},
+		{[]Model{{ID: "deepseek-v4.1-flash"}, {ID: "DeepSeek-V4.1-Flash"}},
+			[]string{"DeepSeek V4.1 Flash", "DeepSeek V4.1 Flash"}},
+		{[]Model{{ID: "qwen-3.8-27b"}, {ID: "qwen3.8-27b"}},
+			[]string{"Qwen3.8 27B", "Qwen3.8 27B"}},
+		// a host's id for its name (Volcengine's own list)
+		{[]Model{{ID: "deepseek-v4-1-flash-260910", Name: "deepseek-v4-1-flash"}},
+			[]string{"DeepSeek V4.1 Flash"}},
+		{[]Model{{ID: "x-flash", Name: "deepseek/deepseek-v4.1-flash"}},
+			[]string{"deepseek/deepseek-v4.1-flash"}},
+		// Claude, named before and still
+		{[]Model{{ID: "claude-opus-5-5"}, {ID: "claude-mythos-5-2", Name: "claude-mythos-5-2"}},
+			[]string{"Claude Opus 5.5", "Claude Mythos 5.2"}},
+		// the alias has its name; its snapshot keeps its id
+		{[]Model{{ID: "claude-haiku-4-5-20251001"}, {ID: "claude-haiku-4-5"}},
+			[]string{"claude-haiku-4-5-20251001", "Claude Haiku 4.5"}},
+		// different models: a word more, or two snapshots, keep apart
+		{[]Model{{ID: "deepseek-v4.1-flash"}, {ID: "deepseek-v4.1-flash-fast", Name: "DeepSeek V4.1 Flash"}},
+			[]string{"deepseek-v4.1-flash", "DeepSeek V4.1 Flash"}},
+		{[]Model{{ID: "claude-haiku-4-5-20251001"}, {ID: "anthropic/claude-haiku-4-5-20251101"}},
+			[]string{"claude-haiku-4-5-20251001", "anthropic/claude-haiku-4-5-20251101"}},
+	} {
+		got := Named(c.in)
+		for i, m := range got {
+			if m.ID != c.in[i].ID || m.Name != c.want[i] {
+				t.Errorf("%v: %s named %q, want %q", c.in, m.ID, m.Name, c.want[i])
+			}
+		}
 	}
 }
 

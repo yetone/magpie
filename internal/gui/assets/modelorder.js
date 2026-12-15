@@ -214,9 +214,14 @@ window.agentGroups = function (models, maker, ordered) {
 
 // modelActs: a model chip's right-click items after Copy model ID, which
 // the editor's menu takes from here as it opens (it weighs nothing on the
-// core): the API it is asked on, its image input, its kind, and its proxy.
+// core): its full id, the API it is asked on, its image input, its kind,
+// and its proxy.
 window.modelActs = function (c, p, id, { apis, apiNow, draw, setImages }) {
   const acts = [], decides = decidesModel(p, id), m = p.models.find((x) => x.id === id) || {};
+  // the id the gateway takes for it, its provider's id before it, for an
+  // agent or app that asks magpie by provider/model (ywxzm03 on X, #9993)
+  const full = p.id + "/" + id;
+  acts.push({ name: "Copy full ID", icon: COPY_ICON, tip: full, run: () => copy(full, full, null, t("Full ID {model} copied", { model: full })) });
   if (apis.length && (!decides || apiNow(id) === "decide")) {
     const now = apiNow(id);
     acts.push({ name: now ? t("Asked on {api}…", { api: apiLabel(now) }) : t("Asked on: Auto…"), icon: "M2.5 5h11M2.5 11h11M10.5 2.5 13.5 5l-3 2.5M5.5 8.5 2.5 11l3 2.5", tip: t("Pick the API this model is asked on"), run: () => modelAPIPick(c, p, id, apis, apiNow, draw) });
@@ -274,11 +279,40 @@ window.modelProxyTag = function (c, p, id) {
   c.append(tag);
 };
 
+// mediaActs: a media chip's right-click, as a chat model's has its
+// (JonahFu on X: an embedding, rerank, audio or image model had none, to
+// test it or copy its id). Test where the provider's test asks that kind
+// as the gateway does (provider.tiny: an image drawn, a text embedded or
+// ranked, on a provider not an account); a video or audio model has no
+// such test, so none is offered. What an image or video model makes,
+// where the provider lets the user say (kindAct).
+function mediaActs(c, p, id, kind, tag) {
+  const acts = [], ed = editorModels?.of === p.id && editorModels.chips?.isConnected && editorModels;
+  if (ed?.test && (kind === "image" || (kind === "embedding" || kind === "rerank") && !p.account)) {
+    acts.push(ed.noTest ? { name: "Test this model", icon: PLAY_ICON, off: true, why: ed.noTest, run() {} } : { name: "Test this model", icon: PLAY_ICON, run: () => ed.test(id) });
+  }
+  acts.push({ name: "Copy model ID", icon: COPY_ICON, tip: id, run: () => copy(id, id, null, t("Model ID {model} copied", { model: id })) });
+  if (tag) acts.push(kindAct(c, p, id, tag));
+  return acts;
+}
+
+// mediaRows: a provider editor's Image models and Video models rows, the
+// ones of it there are (axelburks on Discord for video), here with
+// mediaChips rather than in the core
+window.mediaRows = function (p) {
+  const rows = [];
+  if (p?.drawIds?.length) rows.push(...field(t("Image models"), mediaChips("mchips drawers", p.drawIds, "hiddenDrawers", p, p.drawNames, "image"), p.drawPicks ? t("ChatGPT's image backend picks the GPT Image version itself and doesn't say which; to choose one, use an OpenAI API key") : t("Settings › Models › Images lists the ticked ones. Agents don't chat with these, so they aren't among its models.")));
+  if (p?.filmIds?.length) rows.push(...field(t("Video models"), mediaChips("mchips videomakers", p.filmIds, "hiddenVideomakers", p, null, "video"), t("Only the ticked ones are offered when making a video. Agents don't chat with these, so they aren't among its models.")));
+  return rows;
+};
+
 // mediaChips: a provider editor's image or video models (drawIds,
 // filmIds), each ticked to be offered, a click unticking it into
-// draft[key] (hiddenDrawers, hiddenVideomakers, hiddenApiModels). Here rather than in the
+// draft[key] (hiddenDrawers, hiddenVideomakers, hiddenApiModels), its
+// right-click mediaActs (kind: image, video, embedding, rerank,
+// transcription or speech). Here rather than in the
 // core: the editor waits for this file (advMod), as for its models' order.
-window.mediaChips = function (cls, ids, key, p, names) {
+window.mediaChips = function (cls, ids, key, p, names, kind) {
   const chips = el("div", cls);
   draft[key] ||= [...(p[key] || [])];
   const shows = [];
@@ -298,16 +332,14 @@ window.mediaChips = function (cls, ids, key, p, names) {
     // its right-click says what it makes, as a chat model's does: a
     // video model its id doesn't name sat among the image models with
     // no way to move it (iceloon on X)
-    if (p.marksKinds) {
-      const tag = () => kindTag(c, modelKindNow(p, id));
-      tag();
-      c.oncontextmenu = (e) => {
-        e.preventDefault();
-        const again = agentMenu?.anchor === c || protoMenu?.anchor === c;
-        closeAgentMenu(); closeProtoMenu();
-        again || openRowMenu(c, [kindAct(c, p, id, tag)], { x: e.clientX, y: e.clientY });
-      };
-    }
+    const tag = p.marksKinds && (() => kindTag(c, modelKindNow(p, id)));
+    if (tag) tag();
+    c.oncontextmenu = (e) => {
+      e.preventDefault();
+      const again = agentMenu?.anchor === c || protoMenu?.anchor === c;
+      closeAgentMenu(); closeProtoMenu();
+      again || openRowMenu(c, mediaActs(c, p, id, kind, tag), { x: e.clientX, y: e.clientY });
+    };
     chips.append(c);
   }
   if (ids.length < 2) return chips;

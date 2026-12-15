@@ -1,7 +1,8 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // The model speed ranking on the Usage page's Requests tab (@flying_crp on X:
-// a ranking of how fast each model answers): each model's median speed and
-// first-token wait and its request count, the fastest first, sortable by each
+// a ranking of how fast each model answers): each model's median speed,
+// first-token wait and whole request's time (Jiabubu on Discord) and its
+// request count, the fastest first, sortable by each
 // column, a model with nothing measured always last, in every language, at a
 // phone's width without scrolling sideways, and gone when no request counted.
 // By provider (skingstyle48487 on X, with a dozen relays): each model on each
@@ -28,16 +29,16 @@ const ROWS = [row(0, "glm-fast", 135, 600), row(1, "kimi-slow", 120, 2100), row(
 // the ranking the ledger sends: glm-fast 75 tok/s, kimi-slow 10, and one whose
 // replies came in a burst, a first token and no speed
 const SPEEDS = [
-  { model: "glm-fast", name: "GLM Fast", requests: 28, tps: 75.4, tps_n: 27, ttft_ms: 600 },
-  { model: "kimi-slow", name: "kimi-slow", requests: 3, tps: 10.2, tps_n: 3, ttft_ms: 2100 },
-  { model: "burst-model", name: "burst-model", requests: 5, ttft_ms: 400 },
+  { model: "glm-fast", name: "GLM Fast", requests: 28, tps: 75.4, tps_n: 27, ttft_ms: 600, ms: 5200 },
+  { model: "kimi-slow", name: "kimi-slow", requests: 3, tps: 10.2, tps_n: 3, ttft_ms: 2100, ms: 3400 },
+  { model: "burst-model", name: "burst-model", requests: 5, ttft_ms: 400, ms: 650 },
 ];
 // the same models by provider: glm-fast on two, one of which failed 1 of 4
 // tries and once answered with another model
 const PROV = [
-  { model: "glm-fast", name: "GLM Fast", provider: "zai", provider_name: "Z.ai Coding Plan", requests: 20, tries: 20, tps: 80, tps_n: 20, ttft_ms: 550 },
-  { model: "glm-fast", name: "GLM Fast", provider: "relay9", provider_name: "Relay Nine", requests: 3, tries: 4, failed: 1, swapped: 1, tps: 40, tps_n: 3, ttft_ms: 900 },
-  { model: "kimi-slow", name: "kimi-slow", provider: "relay9", provider_name: "Relay Nine", requests: 3, tries: 3, tps: 10.2, tps_n: 3, ttft_ms: 2100 },
+  { model: "glm-fast", name: "GLM Fast", provider: "zai", provider_name: "Z.ai Coding Plan", requests: 20, tries: 20, tps: 80, tps_n: 20, ttft_ms: 550, ms: 4800 },
+  { model: "glm-fast", name: "GLM Fast", provider: "relay9", provider_name: "Relay Nine", requests: 3, tries: 4, failed: 1, swapped: 1, tps: 40, tps_n: 3, ttft_ms: 900, ms: 9100 },
+  { model: "kimi-slow", name: "kimi-slow", provider: "relay9", provider_name: "Relay Nine", requests: 3, tries: 3, tps: 10.2, tps_n: 3, ttft_ms: 2100, ms: 3400 },
 ];
 const CHECK = {
   provider: "relay9", model: "glm-fast", parts: [
@@ -101,11 +102,11 @@ function server(lang) {
 
 
 const L = {
-  en: { title: "Model speed", heads: ["Model", "Speed", "First token", "Requests"], fast: "75 tok/s", slow: "10 tok/s", wait: "600 ms", by: ["Models", "Providers"], more: ["Failed", "Other model"], check: "Check…", run: "Check", asked: "Expected answer", tokens: "4,200", sum: ["Answers right: 3 of 5", "Right tool calls: 1 of 2"], checked: ["Answers", "Tool calls"], sort: "Sort five words" },
-  zh: { title: "模型速度", heads: ["模型", "速度", "首字耗时", "请求"], fast: "75 token/秒", slow: "10 token/秒", wait: "600 毫秒", by: ["模型", "供应商"], more: ["失败", "其他模型"], check: "检查…", run: "检查", asked: "符合预期", tokens: "4,200", sum: ["答对 3 / 5", "工具调用正确 1 / 2"], checked: ["答对", "工具调用"], sort: "给五个词排序" },
-  "zh-TW": { title: "模型速度", heads: ["模型", "速度", "首字耗時", "請求"], fast: "75 token/秒", slow: "10 token/秒", wait: "600 毫秒", by: ["模型", "供應商"], more: ["失敗", "其他模型"], check: "檢查…", run: "檢查", asked: "符合預期", tokens: "4,200", sum: ["答對 3 / 5", "工具呼叫正確 1 / 2"], checked: ["答對", "工具呼叫"], sort: "為五個詞排序" },
-  ja: { title: "モデルの速度", heads: ["モデル", "速度", "最初のトークン", "リクエスト"], fast: "75", slow: "10", wait: "600", by: ["モデル", "プロバイダ"], more: ["失敗", "別のモデル"], check: "チェック…", run: "チェック", asked: "想定どおり", tokens: "4,200", sum: ["正解 3 / 5", "正しいツール呼び出し 1 / 2"], checked: ["正解", "ツール呼び出し"], sort: "5つの単語を並べ替える" },
-  de: { title: "Modelltempo", heads: ["Modell", "Tempo", "Erstes Token", "Anfragen"], fast: "75", slow: "10", wait: "600", by: ["Modelle", "Anbieter"], more: ["Fehlgeschlagen", "Anderes Modell"], check: "Prüfen…", run: "Prüfen", asked: "Wie erwartet", tokens: "4.200", sum: ["Richtige Antworten: 3 von 5", "Richtige Werkzeugaufrufe: 1 von 2"], checked: ["Richtig", "Tool-Aufrufe"], sort: "Fünf Wörter sortieren" },
+  en: { title: "Model speed", heads: ["Model", "Speed", "First token", "Duration", "Requests"], took: "5.2 s", fast: "75 tok/s", slow: "10 tok/s", wait: "600 ms", by: ["Models", "Providers"], more: ["Failed", "Other model"], check: "Check…", run: "Check", asked: "Expected answer", tokens: "4,200", sum: ["Answers right: 3 of 5", "Right tool calls: 1 of 2"], checked: ["Answers", "Tool calls"], sort: "Sort five words" },
+  zh: { title: "模型速度", heads: ["模型", "速度", "首字耗时", "耗时", "请求"], took: "5.2", fast: "75 token/秒", slow: "10 token/秒", wait: "600 毫秒", by: ["模型", "供应商"], more: ["失败", "其他模型"], check: "检查…", run: "检查", asked: "符合预期", tokens: "4,200", sum: ["答对 3 / 5", "工具调用正确 1 / 2"], checked: ["答对", "工具调用"], sort: "给五个词排序" },
+  "zh-TW": { title: "模型速度", heads: ["模型", "速度", "首字耗時", "耗時", "請求"], took: "5.2", fast: "75 token/秒", slow: "10 token/秒", wait: "600 毫秒", by: ["模型", "供應商"], more: ["失敗", "其他模型"], check: "檢查…", run: "檢查", asked: "符合預期", tokens: "4,200", sum: ["答對 3 / 5", "工具呼叫正確 1 / 2"], checked: ["答對", "工具呼叫"], sort: "為五個詞排序" },
+  ja: { title: "モデルの速度", heads: ["モデル", "速度", "最初のトークン", "所要時間", "リクエスト"], took: "5.2", fast: "75", slow: "10", wait: "600", by: ["モデル", "プロバイダ"], more: ["失敗", "別のモデル"], check: "チェック…", run: "チェック", asked: "想定どおり", tokens: "4,200", sum: ["正解 3 / 5", "正しいツール呼び出し 1 / 2"], checked: ["正解", "ツール呼び出し"], sort: "5つの単語を並べ替える" },
+  de: { title: "Modelltempo", heads: ["Modell", "Tempo", "Erstes Token", "Dauer", "Anfragen"], took: "5.2", fast: "75", slow: "10", wait: "600", by: ["Modelle", "Anbieter"], more: ["Fehlgeschlagen", "Anderes Modell"], check: "Prüfen…", run: "Prüfen", asked: "Wie erwartet", tokens: "4.200", sum: ["Richtige Antworten: 3 von 5", "Richtige Werkzeugaufrufe: 1 von 2"], checked: ["Richtig", "Tool-Aufrufe"], sort: "Fünf Wörter sortieren" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -141,24 +142,30 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // the fastest first; the one with no speed last
         assert.deepEqual(await names(), ["GLM Fast", "kimi-slow", "burst-model"]);
-        assert.deepEqual(await sortOf(), ["none", "descending", "none", "none"]);
+        assert.deepEqual(await sortOf(), ["none", "descending", "none", "none", "none"]);
         const first = await card.locator("tbody tr").first().locator("td").allTextContents();
         assert(first[1].includes(w.fast), "the speed: " + first[1]);
         assert(first[2].includes(w.wait), "the first token: " + first[2]);
-        assert.equal(first[3].trim(), "28");
+        assert(first[3].includes(w.took), "the whole request: " + first[3]);
+        assert.equal(first[4].trim(), "28");
         assert.equal((await card.locator("tbody tr").nth(2).locator("td").nth(1).textContent()).trim(), "—", "burst-model: no speed measured");
 
         // the same column again turns it: slowest first, the unmeasured still last
         await head(1).click();
         assert.deepEqual(await names(), ["kimi-slow", "GLM Fast", "burst-model"]);
-        assert.deepEqual(await sortOf(), ["none", "ascending", "none", "none"]);
+        assert.deepEqual(await sortOf(), ["none", "ascending", "none", "none", "none"]);
         // the first token's wait: shortest first
         await head(2).click();
         assert.deepEqual(await names(), ["burst-model", "GLM Fast", "kimi-slow"]);
-        // the request count: most first
+        // the whole request: shortest first, kimi's slow start with a short
+        // reply ahead of GLM's long one
         await head(3).click();
+        assert.deepEqual(await names(), ["burst-model", "kimi-slow", "GLM Fast"]);
+        assert.deepEqual(await sortOf(), ["none", "none", "none", "ascending", "none"]);
+        // the request count: most first
+        await head(4).click();
         assert.deepEqual(await names(), ["GLM Fast", "burst-model", "kimi-slow"]);
-        assert.deepEqual(await sortOf(), ["none", "none", "none", "descending"]);
+        assert.deepEqual(await sortOf(), ["none", "none", "none", "none", "descending"]);
         // the name: A to Z
         await head(0).click();
         assert.deepEqual(await names(), ["burst-model", "GLM Fast", "kimi-slow"]);
@@ -184,11 +191,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(pheads, [...w.heads, ...w.more, ""]);
         assert.deepEqual(await card.locator("tbody .led-spd-prov").allTextContents(), ["Z.ai Coding Plan", "Relay Nine", "Relay Nine"]);
         const relay = await card.locator("tbody tr").nth(1).locator("td").allTextContents();
-        assert.equal(relay[3].trim(), "4", "tries");
-        assert.equal(relay[4].trim(), "25%", "1 of 4 failed");
-        assert.equal(relay[5].trim(), "1", "one reply named another model");
+        assert(relay[3].includes(w.took.replace("5", "9").replace("2", "1")), "the whole request on the relay: " + relay[3]);
+        assert.equal(relay[4].trim(), "4", "tries");
+        assert.equal(relay[5].trim(), "25%", "1 of 4 failed");
+        assert.equal(relay[6].trim(), "1", "one reply named another model");
         // the failed share sorts, most first
-        await head(4).click();
+        await head(5).click();
         assert.equal((await card.locator("tbody tr").first().locator(".led-spd-prov").textContent()), "Relay Nine");
         await card.locator("thead th").nth(1).locator("button").click();
         const fitsProv = await card.evaluate((e) => ({ card: e.scrollWidth <= e.clientWidth + 1, doc: document.documentElement.scrollWidth <= window.innerWidth + 1 }));
@@ -248,12 +256,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const checkedHeads = async () => (await card.locator("thead th").allTextContents()).map((x) => x.replace(/[↑↓]/g, "").trim());
         assert.deepEqual(await checkedHeads(), [...w.heads, ...w.more, ...w.checked, ""]);
         const cells = (i) => card.locator("tbody tr").nth(i).locator("td").allTextContents();
-        assert.deepEqual((await cells(1)).slice(6, 8).map((x) => x.trim()), ["3/5", "1/2"]);
-        assert.deepEqual((await cells(0)).slice(6, 8).map((x) => x.trim()), ["—", "—"]);
+        assert.deepEqual((await cells(1)).slice(7, 9).map((x) => x.trim()), ["3/5", "1/2"]);
+        assert.deepEqual((await cells(0)).slice(7, 9).map((x) => x.trim()), ["—", "—"]);
         // the checked one first by Answers, the ones not checked last
-        await head(6).click();
+        await head(7).click();
         assert.equal(await card.locator("tbody tr").first().locator(".led-spd-prov").textContent(), "Relay Nine");
-        assert.equal(await card.locator("tbody tr").first().locator("td").nth(6).getAttribute("class"), "n off");
+        assert.equal(await card.locator("tbody tr").first().locator("td").nth(7).getAttribute("class"), "n off");
         if (lang === "en" && process.env.SHOTS) {
           await p.setViewportSize({ width: 1000, height: 3000 });
           await p.waitForTimeout(300);

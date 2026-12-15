@@ -26,3 +26,30 @@ window.amJoin = function (a, joins, me, disarm) {
   };
   return box;
 };
+
+// Claude Code's /model tier entries (opus, sonnet, haiku, fable) appended
+// when its built-in lineup is replaced (sleepy_shibe on Discord): default on.
+window.amTiers = function (a, hidden, me, disarm) {
+  const box = el("label", "am-tiers");
+  const say = el("span", "", t("Show tier rows in /model"));
+  const sw = libSwitch("use-credits", !hidden, say.textContent);
+  box.title = t("Tier entries (Opus, Sonnet, Haiku) added to Claude Code's /model picker when its built-in lineup is replaced. Off: show only the model rows");
+  box.append(sw, say);
+  const show = (on) => { sw.classList.toggle("on", on); sw.setAttribute("aria-checked", String(on)); };
+  sw.onclick = (e) => {
+    e.preventDefault();
+    disarm();
+    hidden = !hidden;
+    show(!hidden);
+    const want = hidden, m = me();
+    m.changed = true;
+    m.saving = m.saving.then(() => api("agent-models/" + encodeURIComponent(a.id), { tierRowsHidden: want }))
+      .catch((err) => {
+        statusErr(err);
+        if (hidden !== want) return;
+        hidden = !want;
+        show(!hidden);
+      });
+  };
+  return box;
+};

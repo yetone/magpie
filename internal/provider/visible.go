@@ -507,6 +507,36 @@ func SetOwnModelsHidden(agent string, on bool) error {
 	return nil
 }
 
+// PickerTiersHidden reports whether agent omits the extra tier rows
+// (opus, sonnet, haiku, fable) from its /model picker when its built-in
+// lineup is replaced (sleepy_shibe on Discord). Default is false (shown).
+func PickerTiersHidden(agent string) bool {
+	return slices.Contains(heldSettings().PickerTiersHidden, strings.ToLower(strings.TrimSpace(agent)))
+}
+
+// SetPickerTiersHidden switches whether agent omits the extra tier rows
+// from its /model picker when its built-in lineup is replaced.
+func SetPickerTiersHidden(agent string, hidden bool) error {
+	agent = strings.ToLower(strings.TrimSpace(agent))
+	if agent == "" {
+		return errors.New("no agent")
+	}
+	s := settings.Load()
+	if slices.Contains(s.PickerTiersHidden, agent) == hidden {
+		return nil
+	}
+	s.PickerTiersHidden = slices.DeleteFunc(s.PickerTiersHidden, func(a string) bool { return a == agent })
+	if hidden {
+		s.PickerTiersHidden = append(s.PickerTiersHidden, agent)
+		slices.Sort(s.PickerTiersHidden)
+	}
+	if err := settings.Save(s); err != nil {
+		return err
+	}
+	catalog.Touched()
+	return nil
+}
+
 // Families are the families providers and groups are tagged with, sorted.
 func Families() []string {
 	var out []string

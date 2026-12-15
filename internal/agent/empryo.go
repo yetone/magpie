@@ -38,7 +38,6 @@ func empryoIn(at place) *Agent { return empryoAt(at) }
 // empryoAt is Empryo with its home at at.home, reaching the gateway as at
 // does.
 func empryoAt(at place) *Agent {
-	gatewayV1 := at.v1
 	dir := at.join(".empryo")
 	path := filepath.Join(dir, "config.json")
 	keyModel := "empryo:" + path + ":" + empryoModel
@@ -80,7 +79,7 @@ func empryoAt(at place) *Agent {
 		if add {
 			mine, _ := json.Marshal(map[string]any{
 				"id": magpieID, "name": "Magpie",
-				"baseURL": gatewayV1(), "modelsAPI": gatewayV1() + "/models",
+				"baseURL": at.keyedV1(), "modelsAPI": at.keyedV1() + "/models",
 			})
 			list = append(list, mine)
 		}
@@ -121,7 +120,7 @@ func empryoAt(at place) *Agent {
 			return wiringOff("Empryo", path, func(k string) (string, bool) {
 				r := gjson.Get(raw, k)
 				return r.String(), r.Exists()
-			}, "baseURL", gatewayV1())
+			}, "baseURL", at.keyedV1())
 		},
 		Fields: []Field{{
 			Key: "model", Label: "model",

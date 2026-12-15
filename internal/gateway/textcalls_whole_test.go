@@ -150,12 +150,14 @@ func TestTextWrittenCallWhole(t *testing.T) {
 		}
 	})
 
-	// a call the model made itself keeps the reply as it came
+	// beside a call the model made itself, none is read out of the text,
+	// and what it wrote of the tool it called goes (#9967: Muse wrote its
+	// call into its text beside the one it made)
 	t.Run("beside a native call", func(t *testing.T) {
 		c, _ := json.Marshal(issueDSML)
 		up := `{"id":"c1","object":"chat.completion","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":` + string(c) + `,"tool_calls":[{"id":"call_9","type":"function","function":{"name":"Bash","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`
 		text, calls, finish, raw := wholeChat(t, ask, "application/json", up)
-		if strOr(text) != issueDSML || len(calls) != 1 || calls[0].ID != "call_9" || finish != "tool_calls" {
+		if text != nil || len(calls) != 1 || calls[0].ID != "call_9" || finish != "tool_calls" {
 			t.Fatalf("text %q calls %+v finish %q\n%s", strOr(text), calls, finish, raw)
 		}
 	})

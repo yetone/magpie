@@ -40,7 +40,7 @@ const (
 func oi(cfg string) *Agent {
 	dir := filepath.Join(cfg, "oi")
 	path := filepath.Join(dir, "config.json")
-	v1 := func() string { return gateway.URL() + "/v1" }
+	v1 := func() string { return keyedV1(gateway.URL()) }
 	keyModel := "oi:" + path + ":model"
 	keyEntry := "oi:" + path + ":entry"
 	// keyNew marks a file magpie made, which goes again once magpie's

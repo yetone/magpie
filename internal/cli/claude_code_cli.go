@@ -20,6 +20,7 @@ import (
 const claudeCodeUsage = "usage: magpie claude-code                  which Claude Code the Claude subscription runs\n" +
 	"       magpie claude-code install [--yes]  download Anthropic's own build of Claude Code for magpie (a server or container without one)\n" +
 	"       magpie claude-code remove           delete the Claude Code magpie downloaded\n" +
+	"       magpie claude-code auto [on|off]    whether magpie downloads Claude Code by itself when there is none (on by default)\n" +
 	"       magpie claude-code runs [N|auto]    the Claude Code processes running for Claude subscriptions, and how many may run at once (auto: what this machine's memory holds)\n" +
 	"       magpie claude-code screen [pid]     what each hidden Claude Code shows on its screen now, to see where a run is stuck"
 
@@ -54,6 +55,8 @@ func claudeCodeCmd(args []string) error {
 		}
 		fmt.Println(green.Render("✓"), "removed Claude Code", v, muted.Render("("+claudecode.Root()+")"))
 		return nil
+	case "auto":
+		return claudeCodeAuto(args[1:])
 	case "runs":
 		return claudeCodeRuns(args[1:])
 	case "screen":
@@ -251,7 +254,7 @@ func runSpan(d time.Duration) string {
 // no Claude Code of magpie's either), or a magpie too old to tell.
 func fetchClaudeRuns(base, query string) (gateway.ClaudeRuns, error) {
 	var out gateway.ClaudeRuns
-	c := &http.Client{Timeout: 10 * time.Second}
+	c := gateway.SelfClient(10 * time.Second)
 	res, err := c.Get(base + gateway.ClaudeRunsPath + query)
 	if err != nil {
 		return out, fmt.Errorf("no magpie answers at %s, so none of its Claude Code is running", base)
@@ -275,12 +278,14 @@ func fetchClaudeRuns(base, query string) (gateway.ClaudeRuns, error) {
 // claudeCode is what the command reads of the machine; tests stand in for it.
 var claudeCode = struct {
 	own        func() string
+	runs       func() string // the one the Claude subscription's runs start
 	downloaded func() (string, string)
 	latest     func(context.Context) (claudecode.Release, error)
 	install    func(context.Context, claudecode.Release, func(int64)) (string, error)
 	gateway    func() string // the running magpie's gateway, asked for its runs
 }{
 	own:        claudecode.Own,
+	runs:       claudecode.ForRuns,
 	downloaded: claudecode.Downloaded,
 	latest:     claudecode.Latest,
 	install:    claudecode.Install,
@@ -291,14 +296,24 @@ func claudeCodeStatus() error {
 	own := claudeCode.own()
 	path, v := claudeCode.downloaded()
 	switch {
+	case own != "" && path != "" && claudeCode.runs() == path:
+		// the machine's own loads no tap (claudecode.ForRuns)
+		fmt.Println(green.Render("●"), "Claude Code", v, muted.Render(path), muted.Render("· downloaded by magpie, which the Claude subscription runs"))
+		fmt.Println(muted.Render("  this machine's own (" + own + ") loads no tap for magpie (#9445): replies would come whole, and auto mode's review wouldn't come back"))
 	case own != "":
 		fmt.Println(green.Render("●"), "Claude Code", muted.Render(own), muted.Render("· this machine's own, which the Claude subscription runs"))
 		if path != "" {
 			fmt.Println(muted.Render("  magpie's download (" + v + ", " + path + ") isn't used while it is here · magpie claude-code remove deletes it"))
 		}
+	case path != "" && claudecode.DownloadOff():
+		fmt.Println(amber.Render("○"), "no Claude Code of yours here: magpie's download ("+v+") isn't run while downloading it is off")
+		fmt.Println(muted.Render("  install it with `" + claudecode.InstallCommand() + "` · magpie claude-code remove deletes the download"))
 	case path != "":
 		fmt.Println(green.Render("●"), "Claude Code", v, muted.Render(path), muted.Render("· downloaded by magpie"))
 		fmt.Println(muted.Render("  magpie keeps it at the newest release while it runs (DISABLE_AUTOUPDATER=1 holds it) · magpie claude-code remove deletes it"))
+	case claudecode.DownloadOff():
+		fmt.Println(amber.Render("○"), "no Claude Code here: a Claude subscription can't be signed in to or answered")
+		fmt.Println(muted.Render("  install it with `" + claudecode.InstallCommand() + "` (magpie downloads none: magpie claude-code auto on)"))
 	default:
 		fmt.Println(amber.Render("○"), "no Claude Code here: a Claude subscription can't be signed in to or answered")
 		fmt.Println(muted.Render("  install it (https://code.claude.com/docs), or magpie claude-code install downloads Anthropic's own build for magpie"))
@@ -306,9 +321,50 @@ func claudeCodeStatus() error {
 	return nil
 }
 
+// claudeCodeAuto: magpie claude-code auto [on|off]. Download Claude Code
+// automatically, as in the Claude subscription's Advanced (Alex on
+// Discord): off, magpie downloads none and runs only one the user
+// installed. Turning it off leaves a download already made; `magpie
+// claude-code remove` deletes it.
+func claudeCodeAuto(args []string) error {
+	if len(args) > 1 {
+		return fmt.Errorf("magpie claude-code auto: one of on or off\n%s", claudeCodeUsage)
+	}
+	if len(args) == 1 {
+		var off bool
+		switch args[0] {
+		case "on":
+		case "off":
+			off = true
+		default:
+			return fmt.Errorf("magpie claude-code auto: unknown %q, on or off\n%s", args[0], claudeCodeUsage)
+		}
+		s, err := settings.LoadChecked()
+		if err != nil {
+			return err
+		}
+		s.ClaudeCodeNoDownload = off
+		if err := settings.Save(s); err != nil {
+			return err
+		}
+	}
+	if !claudecode.DownloadOff() {
+		fmt.Println(green.Render("●"), "magpie downloads Claude Code by itself when this computer has none")
+		return nil
+	}
+	fmt.Println(amber.Render("○"), "magpie downloads no Claude Code: it runs one you installed,", "`"+claudecode.InstallCommand()+"`")
+	if path, v := claudeCode.downloaded(); path != "" {
+		fmt.Println(muted.Render("  its download (" + v + ", " + path + ") isn't run · magpie claude-code remove deletes it"))
+	}
+	return nil
+}
+
 // installClaudeCode downloads the newest Claude Code after saying what,
 // from where and to where, and asking (unless yes).
 func installClaudeCode(yes bool) error {
+	if claudecode.DownloadOff() {
+		return fmt.Errorf("%w; install Claude Code with `%s`, or turn it on with `magpie claude-code auto on`", claudecode.ErrDownloadOff, claudecode.InstallCommand())
+	}
 	ctx, stop := interruptContext()
 	defer stop()
 	lctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -327,7 +383,7 @@ func installClaudeCode(yes bool) error {
 	fmt.Println(muted.Render("  Anthropic's own build, as its installer downloads it; its SHA-256 is checked against Anthropic's manifest"))
 	fmt.Println(muted.Render("  it is Anthropic's software, under Anthropic's terms; magpie runs it for the Claude subscription only"))
 	if own := claudeCode.own(); own != "" {
-		fmt.Println(amber.Render("!"), "this machine has a Claude Code of its own,", own+": it is the one run while it is there")
+		fmt.Println(amber.Render("!"), "this machine has a Claude Code of its own,", own+": it is the one run while it is there, unless it loads no tap for magpie (#9445)")
 	}
 	if !yes {
 		fmt.Print("Download it? [y/N] ")

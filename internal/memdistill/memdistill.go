@@ -17,6 +17,8 @@ package memdistill
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -96,6 +98,14 @@ type State struct {
 	// Done is each read session's last turn when it was read, by
 	// agent/id
 	Done map[string]time.Time `json:"done,omitempty"`
+	// Cursors is, by agent/id as Done, how far each session was read
+	// when its model call went through: the next read sends only what
+	// came after it (Cursor)
+	Cursors map[string]Cursor `json:"cursors,omitempty"`
+	// Skipped is how many of what the last run's model proposed were
+	// left out as the same as a memory the user threw away, in other
+	// words (nearDismissed)
+	Skipped int `json:"skipped,omitempty"`
 	// the last run: when, with which model, how many sessions read, how
 	// many memories proposed, and what stopped it
 	Last      time.Time `json:"last,omitzero"`
@@ -135,6 +145,32 @@ type State struct {
 	Marked int `json:"marked,omitempty"`
 }
 
+// Cursor is where a session's last read ended: the parts numbered below
+// N were sent (sessions.TranscriptAfter's numbering), and Sum is the
+// parts' from N-sumMax (0 at least) to N-1 (partsSum), so a session
+// written again from its start, or shorter, or with its last part the
+// same and another before it, is read again whole. At is when it was
+// set: one of a session never marked done that is no longer listed goes
+// once it is older than keepMarks (runUpTo).
+type Cursor struct {
+	N   int       `json:"n"`
+	Sum string    `json:"sum"`
+	At  time.Time `json:"at,omitzero"`
+}
+
+// sumMax is how many parts before a cursor its Sum covers.
+const sumMax = 8
+
+// partsSum is the fingerprint of the parts before a cursor: each's role,
+// kind and text, each with its length, so no two lists run together.
+func partsSum(ps []sessions.Part) string {
+	h := sha256.New()
+	for _, p := range ps {
+		fmt.Fprintf(h, "%d:%s%d:%s%d:%s", len(p.Role), p.Role, len(p.Kind), p.Kind, len(p.Text), p.Text)
+	}
+	return hex.EncodeToString(h.Sum(nil)[:8])
+}
+
 // Path is distill.json; a variable for tests.
 var Path = func() string { return appdir.Join(appdir.Config(), "distill.json") }
 
@@ -142,6 +178,8 @@ var (
 	now  = time.Now
 	list = listed
 	read = transcriptOf
+	// readAfter reads s from the part after the first n (readFrom)
+	readAfter = readFrom
 	// running is held through a run in this process, and the file lock
 	// across magpies
 	running sync.Mutex
@@ -360,7 +398,7 @@ func runUpTo(ctx context.Context, auto string, complete Complete, limit int) (Re
 	}
 	_, err = change(func(s *State) {
 		s.Last, s.LastModel, s.Read, s.Added, s.Error, s.Left = now().UTC(), model, res.Read, res.Added, "", res.left
-		s.Kept = st.Keep
+		s.Kept, s.Skipped = st.Keep, res.skipped
 		if runErr != nil {
 			s.Error = runErr.Error()
 		}
@@ -371,9 +409,23 @@ func runUpTo(ctx context.Context, auto string, complete Complete, limit int) (Re
 		for k, at := range res.done {
 			s.Done[k] = at
 		}
+		if len(res.cursors) > 0 && s.Cursors == nil {
+			s.Cursors = map[string]Cursor{}
+		}
+		for k, c := range res.cursors {
+			s.Cursors[k] = c
+		}
 		for k, at := range s.Done {
-			if forget(at, s.Since, res.oldest) {
+			if forget(at, res.oldest) {
 				delete(s.Done, k)
+				delete(s.Cursors, k)
+			}
+		}
+		// a cursor of a session read in parts and never marked done: kept
+		// while it is listed or younger than keepMarks
+		for k, c := range s.Cursors {
+			if _, done := s.Done[k]; !done && !res.listed[k] && !res.oldest.IsZero() && now().Sub(c.At) > keepMarks {
+				delete(s.Cursors, k)
 			}
 		}
 	})
@@ -382,12 +434,26 @@ func runUpTo(ctx context.Context, auto string, complete Complete, limit int) (Re
 
 type ran struct {
 	Result
-	done map[string]time.Time
+	done    map[string]time.Time
+	cursors map[string]Cursor
+	// skipped is what was left out as a rejected memory said again
+	skipped int
 	// oldest is the last turn of the oldest session listed, zero when
 	// none was
 	oldest time.Time
 	// left is how many due weren't gone through
 	left int
+	// listed are the sessions listed, by key
+	listed map[string]bool
+}
+
+// cursor sets k's cursor to c, from now.
+func (r *ran) cursor(k string, c Cursor) {
+	if r.cursors == nil {
+		r.cursors = map[string]Cursor{}
+	}
+	c.At = now().UTC()
+	r.cursors[k] = c
 }
 
 // listed are the latest Listed conversations as the Sessions page lists
@@ -417,22 +483,52 @@ func transcriptOf(s sessions.Session) (sessions.Transcript, error) {
 	return sessions.TranscriptOf(s)
 }
 
-// forget says a read session's mark, its last turn at, can go: the
-// session is older than since, so it is never read again, or older than
-// keepMarks and than every session listed (oldest), so it was deleted or
-// fell off the listing, which it comes back to only with a turn after
-// the mark. A mark kept only keepMarks would have a session older than
-// that, inside the range, read again every hour.
-func forget(at, since, oldest time.Time) bool {
-	return at.Before(since) || now().Sub(at) > keepMarks && !oldest.IsZero() && at.Before(oldest)
+// forget says a read session's mark, its last turn at, can go: it is
+// older than keepMarks and than every session listed (oldest), so the
+// session was deleted or fell off the listing, which it comes back to
+// only with a turn after the mark. A mark kept only keepMarks would have
+// a session older than that, inside the range, read again every hour.
+// One older than the range picked is kept: switched off and on, or the
+// range made shorter and then longer again, a session read before isn't
+// read again.
+func forget(at, oldest time.Time) bool {
+	return now().Sub(at) > keepMarks && !oldest.IsZero() && at.Before(oldest)
+}
+
+// readFrom is s from the part after the first n, numbered as
+// sessions.TranscriptAfter numbers them. A session magpie reads from a
+// file of its agent's is read from there, and one the gateway recorded
+// from what it recorded (sessions.GatewayTranscriptAfter), so a part past
+// the first read's transcriptMax is reached too; one with no file (read
+// whole by read) is read whole and its first n parts left out. Its Cut
+// and Tail are left as read: what they mean is readOn's.
+func readFrom(s sessions.Session, n int) (sessions.Transcript, error) {
+	if n > 0 && s.Gateway {
+		return sessions.GatewayTranscriptAfter(s.Agent, s.ID, n)
+	}
+	if n > 0 && s.Path != "" {
+		return sessions.TranscriptAfter(s, n)
+	}
+	t, err := read(s)
+	if err != nil {
+		return t, err
+	}
+	if n <= 0 {
+		return t, nil
+	}
+	n = min(n, len(t.Parts))
+	t.Parts, t.From = t.Parts[n:], t.From+n
+	return t, nil
 }
 
 // due are the sessions to read now, the latest first, and the last turn
 // of the oldest listed.
-func due(st State, t time.Time) ([]sessions.Session, time.Time) {
+func due(st State, t time.Time) ([]sessions.Session, time.Time, map[string]bool) {
 	var out []sessions.Session
 	var oldest time.Time
+	keys := map[string]bool{}
 	for _, s := range list() {
+		keys[key(s)] = true
 		if oldest.IsZero() || s.Last.Before(oldest) {
 			oldest = s.Last
 		}
@@ -448,7 +544,7 @@ func due(st State, t time.Time) ([]sessions.Session, time.Time) {
 		out = append(out, s)
 	}
 	slices.SortStableFunc(out, func(a, b sessions.Session) int { return b.Last.Compare(a.Last) })
-	return out, oldest
+	return out, oldest, keys
 }
 
 func key(s sessions.Session) string { return s.Agent + "/" + s.ID }
@@ -472,17 +568,24 @@ func reread(s *State) {
 		agent, _, _ := strings.Cut(k, "/")
 		if slices.Contains(rereadAgents, agent) {
 			delete(s.Done, k)
+			delete(s.Cursors, k)
 		}
 	}
 	s.Reads = reads
 }
 
+// hops is how many parts of a long session with nothing the user said
+// one run goes past without asking the model, before it leaves the rest
+// for the next run.
+const hops = 20
+
 func run(ctx context.Context, st State, model, effort string, complete Complete, limit int) (ran, error) {
 	r := ran{done: map[string]time.Time{}}
-	ss, oldest := due(st, now())
-	r.oldest = oldest
+	ss, oldest, keys := due(st, now())
+	r.oldest, r.listed = oldest, keys
 	r.left = len(ss)
 	of.Store(int64(len(ss)))
+	var failed []error
 	for _, s := range ss {
 		if r.Read >= limit {
 			break
@@ -492,23 +595,69 @@ func run(ctx context.Context, st State, model, effort string, complete Complete,
 		}
 		r.left--
 		doing.Add(1)
-		tr, err := read(s)
+		k := key(s)
+		c := st.Cursors[k]
+		var sl slicedOf
+		var text string
+		var turns, used int
+		var err error
+		for hop := 0; ; hop++ {
+			if sl, err = slice(s, c); err != nil {
+				break
+			}
+			text, turns, used = upTo(sl.fresh)
+			if used < len(sl.fresh) {
+				sl.more = true // the rest didn't fit in what is sent
+			}
+			if turns > 0 || !sl.more || hop >= hops {
+				break
+			}
+			// nothing the user said in this part of a longer session: on
+			// past it, with no model asked
+			c = sl.cursor(used)
+		}
 		if err != nil {
-			// one that can't be read now is tried again when it changes
-			r.done[key(s)] = s.Last
+			if unreadable(err) {
+				// one with nothing magpie can read (gone, or a kind it
+				// doesn't read) is tried again when it changes
+				r.done[k] = s.Last
+				continue
+			}
+			// a read that failed now (in use, no access, a half-written
+			// file) says nothing of the session: neither its mark nor
+			// its cursor moves, and the next run reads it again
+			log.Printf("memdistill: %s: can't be read now, tried again next run: %v", k, err)
 			continue
 		}
-		text, turns := transcript(tr)
-		if turns < MinTurns {
-			r.done[key(s)] = s.Last
+		if turns == 0 || !sl.more && !sl.on && turns < MinTurns {
+			// nothing the user said since the last read (a line of the
+			// agent's own, a time stamp), or a short session: no model is
+			// asked. With more to read, the cursor moves past what was
+			// gone through and the rest is read next run, never marked
+			// done. At the end it is done: the cursor where the last read
+			// ended, or past the end when this run went on past parts
+			switch {
+			case sl.more:
+				r.cursor(k, sl.cursor(used))
+			case c != st.Cursors[k]:
+				r.cursor(k, sl.cursor(used))
+				r.done[k] = s.Last
+			default:
+				r.done[k] = s.Last
+			}
 			continue
 		}
 		proj := memory.ProjectOf(s.Cwd)
 		// who said what is all keep needs of the transcript: taken now,
 		// the parts (megabytes for a long session) aren't held through
-		// the model call
-		w := said(tr)
-		reply, err := complete(ctx, model, effort, prompt, request(text, known(proj), proj))
+		// the model call. Only what is sent: a quote from what was read
+		// before, or what is left for the next run, is no ground for a
+		// memory
+		w := said(sessions.Transcript{Parts: sl.fresh[:used]})
+		earlier := context1(sl.before)
+		next, more := sl.cursor(used), sl.more
+		sl = slicedOf{} // the parts aren't held through the model call
+		reply, err := complete(ctx, model, effort, prompt, request(text, known(proj), proj, earlier, rejected(proj)))
 		if err != nil {
 			r.left++ // read again next time
 			if ctx.Err() != nil {
@@ -517,22 +666,348 @@ func run(ctx context.Context, st State, model, effort string, complete Complete,
 			return r, fmt.Errorf("%s: %w", model, err)
 		}
 		r.Read++
-		r.done[key(s)] = s.Last
-		r.Added += keep(parse(reply), s, proj, w, st.Keep)
+		fs, err := parse(reply)
+		if err == nil {
+			var added, skipped int
+			added, skipped, err = keep(fs, s, proj, w, st.Keep)
+			r.Added += added
+			r.skipped += skipped
+		}
+		if err != nil {
+			// an answer that can't be read, or what it found not saved:
+			// neither the cursor nor the mark moves, and the part is sent
+			// again next run
+			failed = append(failed, fmt.Errorf("%s: %w", k, err))
+			continue
+		}
+		r.cursor(k, next)
+		if !more {
+			r.done[k] = s.Last
+		}
 	}
-	return r, nil
+	return r, errors.Join(failed...)
 }
 
-// transcript is what was said, user and assistant text alone (no tool
-// calls, results or thinking), each turn named, within budget: the start
-// and the end kept when it is longer. A user turn a program wrote
-// (sessions.Part.By) is the Operator's, never the User's (#9006). turns
-// counts the user turns, either's.
-func transcript(t sessions.Transcript) (string, int) {
+// unreadable says a session's read failed for good, not for now: its
+// file is gone, or it has no conversation magpie reads.
+func unreadable(err error) bool {
+	return errors.Is(err, os.ErrNotExist) || errors.Is(err, sessions.ErrNoTranscript) || errors.Is(err, sessions.ErrNotRead)
+}
+
+// lead is how many parts before a cursor are read again, to check the
+// parts it ends at (sumMax of them) and what was said just before
+const lead = sumMax
+
+// slicedOf is a session as one run reads it: what is new since its
+// cursor (fresh, all of it with none), numbered from from, and, before
+// that, the parts read already that were read again with it. more says
+// the session goes on past what was read (readOn), so it is read on from
+// its cursor next run rather than marked done.
+type slicedOf struct {
+	on            bool
+	before, fresh []sessions.Part
+	from          int
+	more          bool
+}
+
+// cursor is where the cursor goes once the first used of fresh are sent.
+func (sl slicedOf) cursor(used int) Cursor {
+	all := append(slices.Clip(sl.before), sl.fresh[:used]...)
+	return Cursor{N: sl.from + used, Sum: partsSum(all[max(0, len(all)-sumMax):])}
+}
+
+// slice reads s from its cursor c when the parts c ends at are still the
+// ones they were; else, or with no cursor, whole.
+func slice(s sessions.Session, c Cursor) (slicedOf, error) {
+	if c.N > 0 {
+		t, err := readAfter(s, max(0, c.N-lead))
+		i0, i1 := max(0, c.N-sumMax)-t.From, c.N-t.From
+		if err == nil && i0 >= 0 && i1 > i0 && i1 <= len(t.Parts) && partsSum(t.Parts[i0:i1]) == c.Sum {
+			return slicedOf{on: true, before: t.Parts[:i1], fresh: t.Parts[i1:], from: c.N, more: readOn(s, t, i1)}, nil
+		}
+		// shorter, or written again: read whole
+	}
+	t, err := readAfter(s, 0)
+	if err != nil {
+		return slicedOf{}, err
+	}
+	return slicedOf{fresh: t.Parts, from: t.From, more: readOn(s, t, 0)}, nil
+}
+
+// readOn says t, read from s, stops before s's end, so a read from where
+// it ends gives more: a file's read cut at its size (Cut), a gateway
+// session's at transcriptMax (Tail). The gateway's Cut alone is not
+// that: its first turns dropped past the 128 it keeps, a turn cut as it
+// was recorded, or a last line half-written all read the same again.
+// Nothing new read (at) is never more, or a session would be read on
+// forever.
+func readOn(s sessions.Session, t sessions.Transcript, at int) bool {
+	if s.Gateway {
+		return t.Tail && len(t.Parts) > at
+	}
+	return t.Cut && len(t.Parts) > at
+}
+
+// context1 is the last two turns of what was read before, user and
+// assistant text alone, for the model to know what the new part follows.
+func context1(before []sessions.Part) string {
 	var lines []string
-	turns := 0
-	for _, p := range t.Parts {
+	users := 0
+	for i := len(before) - 1; i >= 0 && users < 2; i-- {
+		p := before[i]
 		if p.Kind != "text" || p.Role != "user" && p.Role != "assistant" {
+			continue
+		}
+		who := "Assistant"
+		if p.Role == "user" {
+			who, users = "User", users+1
+			if p.By != "" {
+				who = "Operator"
+			}
+		}
+		lines = append(lines, who+": "+cut(p.Text, 600))
+	}
+	slices.Reverse(lines)
+	return strings.Join(lines, "\n\n")
+}
+
+const (
+	// rejectedMax and rejectedRunes cap what of the memories the user
+	// threw away the model is shown: the newest, each whole
+	rejectedMax   = 40
+	rejectedRunes = 3000
+	// dismissedSimThreshold is how alike (nearDismissed) a memory found
+	// and one the user threw away are to be taken for the same
+	dismissedSimThreshold = 0.6
+	// simMin is the fewest letters and digits each needs for a likeness
+	// to count; shorter ones are compared whole (memory.Save)
+	simMin = 8
+)
+
+// rejected are the newest of the memories the user threw away that are
+// everyone's or proj's (memory.DismissedFor), newest first, within
+// rejectedRunes. Another project's are never shown to a model reading
+// this one's conversation.
+func rejected(proj *memory.Project) []string {
+	ds, err := memory.DismissedFor(proj, rejectedMax)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	n := 0
+	for i := len(ds) - 1; i >= 0; i-- {
+		l := "- " + oneLine(ds[i])
+		c := utf8.RuneCountInString(l) + 1
+		if n+c > rejectedRunes {
+			continue
+		}
+		n += c
+		out = append(out, l)
+	}
+	return out
+}
+
+// bigrams are s's pairs of neighbouring runes.
+func bigrams(s string) map[string]bool {
+	r := []rune(s)
+	out := make(map[string]bool, len(r))
+	for i := 0; i+1 < len(r); i++ {
+		out[string(r[i:i+2])] = true
+	}
+	return out
+}
+
+// alike is how much of a's and b's pairs of runes they share (Jaccard).
+func alike(a, b map[string]bool) float64 {
+	if len(a) == 0 || len(b) == 0 {
+		return 0
+	}
+	both := 0
+	for k := range a {
+		if b[k] {
+			both++
+		}
+	}
+	return float64(both) / float64(len(a)+len(b)-both)
+}
+
+// nearDismissed says text says again, in other words, one of the
+// memories the user threw away (dismissed, as memory keeps them). Only
+// those: one alike a memory waiting or in use is proposed as before,
+// which is what confirms it (memory.Save, #8712). Alike in rune pairs is
+// not enough: the two must also say no as often, name the same numbers
+// and the same side of each pair of opposites (guard), so "doesn't upload
+// to the cloud drive" is never the "uploads to the cloud drive" thrown
+// away, nor port 9090 port 8080, nor English Chinese.
+func nearDismissed(text string, dismissed []string) bool {
+	t := bare(text)
+	if utf8.RuneCountInString(t) < simMin {
+		return false
+	}
+	tb, tg := bigrams(t), guard(text)
+	for _, d := range dismissed {
+		db := bare(d)
+		if utf8.RuneCountInString(db) < simMin {
+			continue
+		}
+		if alike(tb, bigrams(db)) >= dismissedSimThreshold && guard(d) == tg && sameOrder(text, d) {
+			return true
+		}
+	}
+	return false
+}
+
+// negWords are the English words that say no, and negZh the Chinese.
+var (
+	negWords = []string{"not", "no", "never", "none", "nothing", "nobody", "nowhere", "neither", "nor", "without", "cannot", "dont", "doesnt", "didnt", "wont", "isnt", "arent", "cant", "shouldnt"}
+	negZh    = []string{"不", "没", "别", "勿", "未", "无", "非", "莫"}
+)
+
+// opposites are sets of words of which a text naming one says otherwise
+// than one naming another; each set's words are its classes, each class
+// words that say the same.
+var opposites = [][][]string{
+	{{"中文", "汉语", "chinese"}, {"英文", "英语", "english"}, {"日文", "日语", "japanese"}, {"韩文", "韩语", "korean"}},
+	{{"简体"}, {"繁体"}},
+	{{"开启", "打开", "启用", "允许", "enable", "enabled", "allow", "always"}, {"关闭", "禁用", "禁止", "disable", "disabled", "forbid", "never"}},
+	{{"上传", "upload", "uploads"}, {"下载", "download", "downloads"}},
+	{{"添加", "增加", "add"}, {"删除", "移除", "remove", "delete"}},
+	{{"tabs", "tab", "制表符"}, {"spaces", "space", "空格"}},
+	{{"前端", "frontend"}, {"后端", "backend"}},
+	{{"浅色", "亮色", "light"}, {"深色", "暗色", "dark"}},
+	{{"大写", "uppercase"}, {"小写", "lowercase"}},
+	{{"windows"}, {"macos", "mac"}, {"linux"}},
+	{{"true"}, {"false"}},
+}
+
+// guard is what of s two texts alike in their rune pairs must share to
+// say the same (nearDismissed): how often it says no, its numbers in
+// order, and the class of each set of opposites it names, in the order
+// they first come: "允许上传禁止下载" is never "禁止上传允许下载".
+func guard(s string) string {
+	s = strings.ToLower(s)
+	words := strings.FieldsFunc(strings.ReplaceAll(s, "’", "'"), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '\''
+	})
+	latin := latinWords(s)
+	// at is where w first comes in s, -1 when it doesn't: an English
+	// word as a whole word, a Chinese one anywhere
+	at := func(w string) int {
+		if w[0] >= utf8.RuneSelf {
+			return strings.Index(s, w)
+		}
+		for _, l := range latin {
+			if l.w == w {
+				return l.at
+			}
+		}
+		return -1
+	}
+	no := 0
+	for _, w := range words {
+		if strings.HasSuffix(w, "n't") || slices.Contains(negWords, strings.ReplaceAll(w, "'", "")) {
+			no++
+		}
+	}
+	for _, w := range negZh {
+		no += strings.Count(s, w)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d", no)
+	for _, n := range strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsDigit(r) }) {
+		b.WriteString(" " + strings.TrimLeft(n, "0"))
+	}
+	type named struct{ at, set, class int }
+	var found []named
+	for i, set := range opposites {
+		for j, class := range set {
+			first := -1
+			for _, w := range class {
+				if n := at(w); n >= 0 && (first < 0 || n < first) {
+					first = n
+				}
+			}
+			if first >= 0 {
+				found = append(found, named{first, i, j})
+			}
+		}
+	}
+	slices.SortStableFunc(found, func(a, b named) int { return a.at - b.at })
+	for _, f := range found {
+		fmt.Fprintf(&b, " %d.%d", f.set, f.class)
+	}
+	return b.String()
+}
+
+type latinWord struct {
+	w  string
+	at int
+}
+
+// latinWords are s's runs of ASCII letters and digits, in lower case,
+// each with the byte it starts at.
+func latinWords(s string) []latinWord {
+	var out []latinWord
+	start := -1
+	for i := 0; i <= len(s); i++ {
+		in := i < len(s) && ('a' <= s[i] && s[i] <= 'z' || 'A' <= s[i] && s[i] <= 'Z' || '0' <= s[i] && s[i] <= '9')
+		if in && start < 0 {
+			start = i
+		}
+		if !in && start >= 0 {
+			out = append(out, latinWord{strings.ToLower(s[start:i]), start})
+			start = -1
+		}
+	}
+	return out
+}
+
+// sameOrder says the ASCII words each of a and b names once, and both
+// name, come in the same order in both: "从D盘复制到E盘" is never
+// "从E盘复制到D盘", nor "prefer tabs over spaces" "prefer spaces over
+// tabs". A paraphrase that only reorders them is proposed again, which
+// costs the user one more no; a reversal taken for the no would cost
+// them the memory.
+func sameOrder(a, b string) bool {
+	once := func(s string) []string {
+		ws := latinWords(s)
+		n := map[string]int{}
+		for _, w := range ws {
+			n[w.w]++
+		}
+		var out []string
+		for _, w := range ws {
+			if n[w.w] == 1 {
+				out = append(out, w.w)
+			}
+		}
+		return out
+	}
+	wa, wb := once(a), once(b)
+	shared := func(ws, other []string) []string {
+		var out []string
+		for _, w := range ws {
+			if slices.Contains(other, w) {
+				out = append(out, w)
+			}
+		}
+		return out
+	}
+	return slices.Equal(shared(wa, wb), shared(wb, wa))
+}
+
+// upTo is what of parts is sent: user and assistant text alone (no tool
+// calls, results or thinking), each turn named, in order until budget is
+// full. used is how many parts it went through, every one when all fit;
+// one turn alone longer than budget is cut to it, so used is never 0 for
+// parts that aren't. A user turn a program wrote (sessions.Part.By) is
+// the Operator's, never the User's (#9006). turns counts the user turns
+// sent, either's.
+func upTo(parts []sessions.Part) (text string, turns, used int) {
+	var b strings.Builder
+	for i, p := range parts {
+		if p.Kind != "text" || p.Role != "user" && p.Role != "assistant" {
+			used = i + 1
 			continue
 		}
 		who, max := "User", 4000
@@ -541,18 +1016,24 @@ func transcript(t sessions.Transcript) (string, int) {
 			who, max = "Assistant", 1200
 		case p.By != "":
 			who = "Operator"
-			turns++
-		default:
+		}
+		line := who + ": " + cut(p.Text, max)
+		if b.Len() > 0 {
+			line = "\n\n" + line
+		}
+		if b.Len()+len(line) > budget {
+			if b.Len() > 0 {
+				return b.String(), turns, used
+			}
+			line = cutBytes(line[:budget])
+		}
+		b.WriteString(line)
+		if p.Role == "user" {
 			turns++
 		}
-		lines = append(lines, who+": "+cut(p.Text, max))
+		used = i + 1
 	}
-	s := strings.Join(lines, "\n\n")
-	if len(s) > budget {
-		head, tail := budget/3, budget-budget/3
-		s = cutBytes(s[:head]) + "\n\n[…]\n\n" + strings.ToValidUTF8(s[len(s)-tail:], "")
-	}
-	return s, turns
+	return b.String(), turns, len(parts)
 }
 
 func cut(s string, max int) string {
@@ -668,13 +1149,16 @@ Keep the user's hedging in the text ("for now", "maybe", "I think") rather than 
 
 A rule or convention of one project belongs in the project's own instruction files and docs, which the user keeps up to date, not here: leave it out unless it is about how this user works everywhere. Never keep an item that disagrees with what the project's files say in the conversation.
 
-Leave out: the task itself and its progress, anything about this conversation alone, code details visible in the repository, what the project's instruction files or docs say, secrets (keys, tokens, passwords), and anything already in "Already known". When nothing is worth keeping, answer [].
+Leave out: the task itself and its progress, anything about this conversation alone, code details visible in the repository, what the project's instruction files or docs say, secrets (keys, tokens, passwords), and anything already in "Already known" or in "Rejected", in its words or in others. Turns under "Earlier" were read before: they are there only to show what the conversation is about, and nothing is kept from them. When nothing is worth keeping, answer [].
 
 Answer with a JSON array alone, at most 5 items:
 [{"text": "one short sentence, in the language the user wrote in", "kind": "preference", "scope": "global or project", "why": "what in the conversation shows it", "quote": "the user's own words that show it, copied exactly, short"}]
 scope is "project" when it holds only in this project, "global" when it holds for the user everywhere.`
 
-func request(text string, known []string, proj *memory.Project) string {
+// request is what the model is asked: the project, what is known, what
+// the user threw away before (rejected), the last turns read before
+// (earlier, "" for none) and the conversation's new part.
+func request(text string, known []string, proj *memory.Project, earlier string, rejected []string) string {
 	var b strings.Builder
 	if proj != nil {
 		fmt.Fprintf(&b, "Project: %s\n\n", proj.Name)
@@ -685,6 +1169,15 @@ func request(text string, known []string, proj *memory.Project) string {
 	}
 	for _, k := range known {
 		b.WriteString(k + "\n")
+	}
+	if len(rejected) > 0 {
+		b.WriteString("\nRejected by the user before (never propose these or the same meaning in other words):\n")
+		for _, r := range rejected {
+			b.WriteString(r + "\n")
+		}
+	}
+	if earlier != "" {
+		b.WriteString("\nEarlier (already read, context only):\n" + earlier + "\n")
 	}
 	b.WriteString("\nConversation:\n\n")
 	b.WriteString(text)
@@ -700,18 +1193,19 @@ type found struct {
 	Quote string `json:"quote"`
 }
 
-// parse reads the reply's JSON array, in a code fence or after words; a
-// reply without one is nothing found.
-func parse(reply string) []found {
+// parse reads the reply's JSON array, in a code fence or after words. An
+// array that is empty ([]) is nothing found; a reply with none, or one
+// that doesn't read (cut short, not JSON), is an error, never nothing.
+func parse(reply string) ([]found, error) {
 	i, j := strings.Index(reply, "["), strings.LastIndex(reply, "]")
 	if i < 0 || j < i {
-		return nil
+		return nil, fmt.Errorf("the answer holds no JSON array: %.80q", reply)
 	}
 	var out []found
-	if json.Unmarshal([]byte(reply[i:j+1]), &out) != nil {
-		return nil
+	if err := json.Unmarshal([]byte(reply[i:j+1]), &out); err != nil {
+		return nil, fmt.Errorf("the answer's JSON doesn't read: %w", err)
 	}
-	return out
+	return out, nil
 }
 
 // keep saves what was found as candidates, or in use at once with active
@@ -727,8 +1221,16 @@ func parse(reply string) []found {
 // dropped without one: a program's prompt is never the user's profile or
 // rule, nor everyone's. It says what wrote it (Source.By), and memory
 // tags it Automated while a program wrote every source of it.
-func keep(fs []found, s sessions.Session, proj *memory.Project, their words, active bool) int {
-	n := 0
+//
+// One that says again, in other words, what the user threw away before
+// (nearDismissed) isn't saved either, and is counted in skipped.
+//
+// err is a save that failed, or the memories thrown away not read: not
+// one memory.Save turned away as no memory (memory.IsInvalid), which is
+// left out as the model's own mistake.
+func keep(fs []found, s sessions.Session, proj *memory.Project, their words, active bool) (n, skipped int, err error) {
+	var dismissed []string
+	loaded := false
 	for i, f := range fs {
 		if i >= MaxPerSession {
 			break
@@ -739,6 +1241,16 @@ func keep(fs []found, s sessions.Session, proj *memory.Project, their words, act
 		}
 		by, ok := their.whose(bare(f.Quote))
 		if !ok {
+			continue
+		}
+		if !loaded {
+			loaded = true
+			if dismissed, err = memory.Dismissed(0); err != nil {
+				return n, skipped, err
+			}
+		}
+		if nearDismissed(text, dismissed) {
+			skipped++
 			continue
 		}
 		kind := strings.ToLower(strings.TrimSpace(f.Kind))
@@ -774,11 +1286,14 @@ func keep(fs []found, s sessions.Session, proj *memory.Project, their words, act
 			src.Project = proj.Key
 		}
 		_, added, err := memory.Save(memory.Input{Text: &text, Kind: &kind, Scope: &scope, Why: &why, Status: &status}, memory.FromInferred, src, p)
-		if err == nil && added {
+		switch {
+		case err != nil && !memory.IsInvalid(err):
+			return n, skipped, err
+		case err == nil && added:
 			n++
 		}
 	}
-	return n
+	return n, skipped, nil
 }
 
 // Keep runs Run first after first, then every interval, until ctx ends,

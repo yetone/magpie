@@ -92,7 +92,7 @@ func sourceKey(src embed.FS, salt string) string {
 // and read back through: TestRequestDiskNamesTheCodeOfItsRows finds them
 // from its roots, and fails when one is missing or another isn't one.
 //
-//go:embed block_price.go catalog_asks.go client_agents.go codex_actors.go codex_identity.go gateway_alias.go ledger.go request_disk.go request_disk_map_other.go request_disk_map_unix.go request_page.go request_snapshot.go request_spill.go served.go session_provider.go usage.go
+//go:embed block_price.go catalog_asks.go client_agents.go codex_actors.go codex_identity.go gateway_alias.go ledger.go media_billing.go request_disk.go request_disk_map_other.go request_disk_map_unix.go request_page.go request_snapshot.go request_spill.go served.go session_provider.go usage.go
 var rowSource embed.FS
 
 // logSource is the files a log is read into blocks, kept and read back
@@ -485,6 +485,76 @@ func diskEntryPath(b []byte) ([]byte, bool) {
 		return nil, false
 	}
 	return b[k : k+int(n)], true
+}
+
+// sourceKnown records the (size, modified) fingerprint and latest row
+// timestamp of a cached chunk so since-filtered reads can prune unchanged old
+// files accurately even when ModTime stayed behind on Windows NTFS.
+type sourceKnown struct {
+	size, modified, latest int64
+}
+
+func knownOf(c *rowChunk) sourceKnown {
+	var latest int64
+	if !c.Latest.IsZero() {
+		latest = c.Latest.UnixNano()
+	}
+	return sourceKnown{size: c.Source.Size, modified: c.Source.Modified.UnixNano(), latest: latest}
+}
+
+func diskEntryKnown(b []byte) (path []byte, k sourceKnown, ok bool) {
+	take := func() uint64 {
+		n, m := binary.Uvarint(b)
+		if m <= 0 {
+			b = nil
+			return 0
+		}
+		b = b[m:]
+		return n
+	}
+	skip := func() bool {
+		n := take()
+		if b == nil || n > uint64(len(b)) {
+			return false
+		}
+		b = b[n:]
+		return true
+	}
+	n := take()
+	if b == nil || n > uint64(len(b)) {
+		return nil, sourceKnown{}, false
+	}
+	path = b[:n]
+	b = b[n:]
+	if !skip() || !skip() { // key, agent
+		return nil, sourceKnown{}, false
+	}
+	size := int64(take())
+	modified := int64(take())
+	take() // count
+	latest := int64(take())
+	if b == nil {
+		return nil, sourceKnown{}, false
+	}
+	return path, sourceKnown{size: size, modified: modified, latest: latest}, true
+}
+
+// readDiskKnown reads the (size, modified, latest) prefix of every entry in
+// requests-v1.bin matching root and meta without decoding archives.
+func readDiskKnown(root, meta string) map[string]sourceKnown {
+	var known map[string]sourceKnown
+	readDiskEntries(requestDiskPath(), requestDiskBinary(), root, meta, func(raw []byte, _ *diskMapping) bool {
+		path, k, ok := diskEntryKnown(raw)
+		if !ok {
+			return false
+		}
+		if known == nil {
+			known = map[string]sourceKnown{}
+		}
+		known[string(path)] = k
+		return true
+	})
+	return known
 }
 
 // diskEntryArchive is the size and mtime of the source an entry is of, and

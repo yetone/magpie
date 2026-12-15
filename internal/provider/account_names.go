@@ -231,7 +231,8 @@ func SetAccountName(id, ref, name string) error {
 
 // withAccountNames is qs with each account's name of the user's own on
 // its card, else the name of the key plan it stands for (Seat), as
-// Alias; Named when Alias is the user's own name. qs is not changed: it
+// Alias; Named when Alias is the user's own name; and which ChatGPT seats
+// tell one workspace's credits (setCreditsPools). qs is not changed: it
 // is a cache's.
 func withAccountNames(qs []SubscriptionQuota) []SubscriptionQuota {
 	out := withKeyNames(qs)
@@ -242,6 +243,7 @@ func withAccountNames(qs []SubscriptionQuota) []SubscriptionQuota {
 		}
 		out[i] = q
 	}
+	setCreditsPools(out)
 	return out
 }
 

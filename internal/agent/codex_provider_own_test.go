@@ -48,6 +48,7 @@ func TestCodexProviderOwnModelSaysItsPath(t *testing.T) {
 		os.WriteFile(filepath.Join(home, ".codex", "models_cache.json"), cache, 0o644)
 		codexUsedUp = func() bool { return true }
 		cx := codex(home)
+		codexTakesOver(t, cx)
 		if err := cx.Fields[0].Set("fake/m1"); err != nil {
 			t.Fatal(err)
 		}

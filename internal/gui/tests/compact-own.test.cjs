@@ -55,11 +55,11 @@ function server(lang, { gateway = false, posts = [] } = {}) {
 }
 
 const words = {
-  en: { claude: "Claude Code has its own: Compact at 272K", grok: "Grok Build has its own: Compact at 500K", follow: "Follow this one" },
-  zh: { claude: "Claude Code 有自己的设置：272K 时压缩", grok: "Grok Build 有自己的设置：500K 时压缩", follow: "改为跟随这里" },
-  "zh-TW": { claude: "Claude Code 有自己的設定：272K 時壓縮", grok: "Grok Build 有自己的設定：500K 時壓縮", follow: "改為跟隨這裡" },
-  ja: { claude: "Claude Code は独自の設定です：272K で圧縮", grok: "Grok Build は独自の設定です：500K で圧縮", follow: "こちらに従う" },
-  de: { claude: "Claude Code hat eine eigene: Bei 272K komprimieren", grok: "Grok Build hat eine eigene: Bei 500K komprimieren", follow: "Dieser folgen" },
+  en: { claude: "Claude Code has its own: Compact at 272K", grok: "Grok Build CLI has its own: Compact at 500K", follow: "Follow this one" },
+  zh: { claude: "Claude Code 有自己的设置：272K 时压缩", grok: "Grok Build CLI 有自己的设置：500K 时压缩", follow: "改为跟随这里" },
+  "zh-TW": { claude: "Claude Code 有自己的設定：272K 時壓縮", grok: "Grok Build CLI 有自己的設定：500K 時壓縮", follow: "改為跟隨這裡" },
+  ja: { claude: "Claude Code は独自の設定です：272K で圧縮", grok: "Grok Build CLI は独自の設定です：500K で圧縮", follow: "こちらに従う" },
+  de: { claude: "Claude Code hat eine eigene: Bei 272K komprimieren", grok: "Grok Build CLI hat eine eigene: Bei 500K komprimieren", follow: "Dieser folgen" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {

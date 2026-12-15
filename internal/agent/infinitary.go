@@ -249,7 +249,7 @@ func infinitaryProviderJSON(gw string) map[string]any {
 		}
 		ms = append(ms, infinitaryModel(piModelOn(m, gw, false, on)))
 	}
-	return map[string]any{"name": "magpie", "baseUrl": gateway.AgentURL(gw, "infinitary") + "/v1",
+	return map[string]any{"name": "magpie", "baseUrl": keyedAgentURL(gw, "infinitary") + "/v1",
 		"api": api, "models": ms}
 }
 

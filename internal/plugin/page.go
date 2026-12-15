@@ -386,6 +386,9 @@ func FileIn(dir, rel string) (string, bool) {
 // it was; any other (a middleware, an agent, a gateway hook, a provider) is SetOptions, which
 // starts the host again for it.
 func SetPageOptions(spec string, opts map[string]any) error {
+	if err := optionsFit(opts); err != nil {
+		return err
+	}
 	t := Target(spec)
 	if p, _ := PrivacyModels(t); p != nil {
 		return SetOptions(spec, opts)

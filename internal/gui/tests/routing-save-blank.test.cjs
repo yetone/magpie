@@ -95,8 +95,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.goto("http://magpie.test/?view=groups");
       await page.locator(".rt-group[data-id=big]").waitFor();
 
-      // the editor, from the row
-      await page.locator(".rt-group[data-id=big]").click();
+      // the editor, from the row's name (a provider named on the card
+      // opens the provider)
+      await page.locator(".rt-group[data-id=big]").click({ position: { x: 40, y: 12 } });
       const save = page.locator(".rt-gedit button", { hasText: new RegExp(`^${w.save}$`) });
       await save.waitFor();
       const view = page.locator("#view-groups");

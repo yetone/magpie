@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"io"
 	"log"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -147,7 +146,7 @@ var (
 
 // askRestart is the ask itself; a var for the tests.
 var askRestart = func(version string) (gateway.RestartReply, error) {
-	c := &http.Client{Timeout: 10 * time.Second}
+	c := gateway.SelfClient(10 * time.Second)
 	res, err := c.Post(gateway.URL()+gateway.RestartPath, "application/json",
 		strings.NewReader(`{"version":`+strconv.Quote(version)+`}`))
 	if err != nil {

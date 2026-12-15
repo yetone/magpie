@@ -824,7 +824,7 @@ func TestDeepSeekFetchEligibilityAndSwitchIndependence(t *testing.T) {
 					t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 				}
 				toolsRaw := gjson.GetBytes(f.got, "tools").Raw
-				if strings.Contains(toolsRaw, `"name":"web_fetch"`) || strings.Contains(toolsRaw, `"name":"magpie_web_fetch"`) {
+				if strings.Contains(toolsRaw, `"name":"web_fetch"`) || strings.Contains(toolsRaw, `"name":"web_fetch_2"`) || strings.Contains(toolsRaw, `"name":"magpie_web_fetch"`) {
 					t.Fatalf("%s unexpectedly added web_fetch: %s", tc.name, toolsRaw)
 				}
 			})

@@ -81,8 +81,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const { page, errors, say, why } = await open(t, engine, lang, "peakHours");
       const price = await say("{in} in, {out} out a million tokens", { in: "$0.150", out: "$0.600" });
       assert.equal(await why(), await say("Cheapest first: {model} costs least on {who} now — {price}.", { who: "ollama-cloud", model: "deepseek-v4-flash", price }));
-      assert.equal((await page.locator(".rt-mode").textContent()).trim(),
-        await say("Requests go to the member whose model costs least now, by its price a million tokens in and out at this hour — a vendor's peak hours count double where it bills them so, as DeepSeek and Ollama Cloud do — and the cheaper cache read when two cost the same; those that cost the same keep their listed order, and one with no known price goes last."));
+      // one short line, the whole of it its title (Dark_Modest on Discord)
+      assert.equal((await page.locator(".rt-mode").textContent()).trim(), await say("The model that costs least right now goes first."));
+      assert.equal(await page.locator(".rt-mode").getAttribute("title"), await say("Requests go to the member whose model costs least now, by its price a million tokens in and out at this hour — a vendor's peak hours count double where it bills them so, as DeepSeek and Ollama Cloud do — and the cheaper cache read when two cost the same; those that cost the same keep their listed order, and one with no known price goes last."));
       if (lang !== "en") assert.notEqual(await say("Cheapest first"), "Cheapest first", `${lang} names Cheapest first`);
       assert.deepEqual(errors, []);
     });

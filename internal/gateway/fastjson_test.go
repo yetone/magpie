@@ -63,6 +63,25 @@ type fjEmbed struct {
 	Extra string `json:"extra"`
 }
 
+type fjNums struct {
+	I   int      `json:"i"`
+	I8  int8     `json:"i8"`
+	I64 int64    `json:"i64"`
+	U   uint     `json:"u"`
+	U8  uint8    `json:"u8"`
+	F32 float32  `json:"f32"`
+	F   float64  `json:"f"`
+	P   *int     `json:"p"`
+	PF  *float64 `json:"pf"`
+	Arr []int    `json:"arr"`
+	Map map[string]float64
+	In  *struct {
+		N  int     `json:"n"`
+		Up uint16  `json:"up"`
+		F  float64 `json:"f"`
+	} `json:"in"`
+}
+
 type fjNumStr struct {
 	N int `json:"n,string"`
 }
@@ -96,6 +115,13 @@ var fjSeeds = []string{
 	`"a long string with no escapes at all, past eight bytes"`, `"sevené then \"quoted\" \\ and \t past eight"`,
 	"\"a control byte \x1f deep in a long string\"", "\"\x7f\x80 high bytes \xc3\xa9 \xe2\x82\xac in a long string\"",
 	`{"strs":["a",null,"b"]}`, `{"strs":"notarray"}`, `{"metadata":null}`, `{"metadata":[]}`,
+	`{"i":1,"i8":-128,"i64":9223372036854775807,"u":0,"u8":255,"f32":1.5,"f":-0,"p":7,"pf":1e-300,"arr":[1,-2,3],"Map":{"a":1.25,"b":-1e10},"in":{"n":-0,"up":65535,"f":0.1}}`,
+	`{"i8":128}`, `{"i8":-129}`, `{"u8":256}`, `{"u":-1}`, `{"u":-0}`, `{"i":1.5}`, `{"i":1e3}`, `{"i":1E0}`, `{"i":-0.0}`,
+	`{"i64":9223372036854775808}`, `{"i64":-9223372036854775808}`, `{"i64":-9223372036854775809}`, `{"u":18446744073709551615}`, `{"u":18446744073709551616}`,
+	`{"f32":3.5e38}`, `{"f32":3.4028235e38}`, `{"f32":1e-46}`, `{"f":1e309}`, `{"f":-1e309}`, `{"f":2.2250738585072011e-308}`, `{"f":4.9e-324}`, `{"f":1e-400}`,
+	`{"f":0.30000000000000004441}`, `{"f":123456789012345678901234567890}`, `{"f32":16777217}`,
+	`{"i":null,"f":null,"p":null,"pf":null,"arr":null,"in":null}`, `{"i":"1"}`, `{"f":true}`, `{"u8":[]}`, `{"f":{}}`, `{"arr":[1,"2"]}`, `{"arr":[1.5]}`,
+	`{"i":1,"i":2}`, `{"I":3}`, `{"F32":2}`, `{"in":{"N":1,"n":2}}`,
 	`{"modèl":"a non-ASCII key","Ｍodel":"fullwidth","MODEL":"b","Model":"c"}`, "{\"mo\x7fdel\":\"d\",\"mo\x1fdel\":1}",
 }
 
@@ -121,6 +147,11 @@ func fjCompare(t *testing.T, data []byte) {
 		func() any { return new(rArgs) },
 		func() any { return new(fjEmbed) },
 		func() any { return new(fjNumStr) },
+		func() any { return new(fjNums) },
+		func() any { return &fjNums{I: 9, F: 2.5, P: new(int), Arr: []int{4, 5, 6}} },
+		func() any { return new(float64) },
+		func() any { return new(uint8) },
+		func() any { return new([]float32) },
 		func() any { return new(fjClash) },
 		func() any { return new(*fjBody) },
 		func() any {
@@ -233,4 +264,31 @@ func FuzzDecodeJSON(f *testing.F) {
 		f.Add([]byte(s))
 	}
 	f.Fuzz(func(t *testing.T, data []byte) { fjCompare(t, data) })
+}
+
+// TestDecodeJSONSliceAllocatesItsArray: a slice decoded takes one
+// allocation, its array. reflect.MakeSlice boxed its header in a second,
+// and every Chat chunk's choices was such a slice, twice a chunk.
+func TestDecodeJSONSliceAllocatesItsArray(t *testing.T) {
+	type el struct {
+		X int `json:"x"`
+	}
+	type two struct {
+		A []int `json:"a"`
+		B []el  `json:"b"`
+	}
+	b := []byte(`{"a":[1,2,3],"b":[{"x":1},{"x":2}]}`)
+	v := new(two)
+	n := testing.AllocsPerRun(50, func() {
+		*v = two{}
+		if err := decodeJSON(b, v); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !reflect.DeepEqual(*v, two{A: []int{1, 2, 3}, B: []el{{1}, {2}}}) {
+		t.Fatalf("decoded %+v", *v)
+	}
+	if n > 2 {
+		t.Fatalf("two slices took %.0f allocations, want their two arrays", n)
+	}
 }

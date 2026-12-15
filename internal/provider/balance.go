@@ -130,8 +130,9 @@ func balancePathOf(p Provider) string {
 		return "$data.balance"
 	case path == sub2APIKeyUsage:
 		// a sub2api panel's query for a key, asked with the key alone:
-		// what is left, in dollars, whether the wallet's, the key's own
-		// quota or its plan's
+		// what is left, in dollars, the wallet's or the key's own quota;
+		// a subscription plan's "remaining" is no balance, and its
+		// windows are read instead (readSub2APIPlan)
 		return "$remaining"
 	case strings.HasSuffix(path, creditGrants):
 		// OpenAI's old credit query, which relays still answer: dollars
@@ -1873,8 +1874,9 @@ func balanceWithAll(ctx context.Context, p Provider) (amount string, split []Bal
 		// balance to ask, as with no Balance URL
 		return "", nil, false, nil, nil
 	}
-	// a quota group is its own window, not what the key has left
-	ws = slices.DeleteFunc(ws, func(w QuotaWindow) bool { return w.Group })
+	// a quota group is its own window, not what the key has left, and
+	// a plan with no limit (a sub2api one's) has no amount left
+	ws = slices.DeleteFunc(ws, func(w QuotaWindow) bool { return w.Group || w.Unlimited })
 	if err == nil && amount == "" && len(ws) > 0 {
 		left := ws[0].Limit - ws[0].Amount
 		for _, w := range ws[1:] {
@@ -1892,11 +1894,19 @@ func balanceWithAll(ctx context.Context, p Provider) (amount string, split []Bal
 // limits, readSub2APIKeyLimits), and whether what it tells is the
 // account's, the same to each of its keys (wide, balanceAccountWide).
 func balanceRead(ctx context.Context, p Provider) (amount string, parts, split []BalancePart, ws []QuotaWindow, wide, ok bool, err error) {
+	return balanceReadSeen(ctx, p, nil)
+}
+
+// balanceReadSeen is balanceRead, telling seen (when not nil) what was
+// asked and told: a card's plan (KeyBalances).
+func balanceReadSeen(ctx context.Context, p Provider, seen *balanceSeen) (amount string, parts, split []BalancePart, ws []QuotaWindow, wide, ok bool, err error) {
 	if !hasQuotaGroups(p) {
-		return balanceReadMain(ctx, p, nil)
+		return balanceReadMain(ctx, p, seen)
 	}
-	var seen balanceSeen
-	amount, parts, split, ws, wide, ok, err = balanceReadMain(ctx, p, &seen)
+	if seen == nil {
+		seen = &balanceSeen{}
+	}
+	amount, parts, split, ws, wide, ok, err = balanceReadMain(ctx, p, seen)
 	if err != nil && !errors.Is(err, errNoBalance) {
 		// the query failing says nothing of what its groups hold
 		return amount, parts, split, ws, wide, ok, err
@@ -1905,7 +1915,7 @@ func balanceRead(ctx context.Context, p Provider) (amount string, parts, split [
 		// no balance here, still the groups the user named
 		amount, parts, split, ws, wide, err = "", nil, nil, nil, false, nil
 	}
-	gs, err := readQuotaGroups(ctx, p, seen)
+	gs, err := readQuotaGroups(ctx, p, *seen)
 	if err != nil {
 		return "", nil, nil, nil, false, true, err
 	}
@@ -1919,6 +1929,9 @@ type balanceSeen struct {
 	src  balanceSource
 	body []byte
 	set  bool
+	// plan is a sub2api key's subscription plan, when its reply told
+	// one (readSub2APIPlan), for its card's plan and end
+	plan *sub2APIPlan
 }
 
 // balanceReadMain is balanceRead without the quota groups, telling seen
@@ -1979,6 +1992,21 @@ func balanceReadMain(ctx context.Context, p Provider, seen *balanceSeen) (amount
 	if p.BalanceURL != "" {
 		if sub2APIKeyLimits(p) {
 			ws, _ = readSub2APIKeyLimits(b)
+			if plan, isPlan, err := readSub2APIPlan(b, time.Now()); isPlan {
+				// a key on a subscription plan: the plan's windows are
+				// what it has left, and its "remaining" no balance; a
+				// field the user wrote is read beside them
+				if seen != nil {
+					seen.plan = &plan
+				}
+				if sub2APIPlanField(p.BalancePath) {
+					if err != nil {
+						return "", nil, nil, nil, false, true, err
+					}
+					return "", nil, nil, plan.ws, balanceAccountWide(p, src, b), true, nil
+				}
+				ws = plan.ws
+			}
 		}
 		path, ownWide := balancePathOf(p), false
 		if strings.TrimSpace(p.BalancePath) == "" && balanceURLPath(p.BalanceURL) == newAPIKeyUsage {
@@ -2365,7 +2393,13 @@ func KeyBalances(ctx context.Context) []SubscriptionQuota {
 			if j.account {
 				j.p = keyAccountQuery(ctx, j.p)
 			}
-			amount, parts, split, ws, wide, _, err := balanceRead(ctx, j.p)
+			var seen balanceSeen
+			amount, parts, split, ws, wide, _, err := balanceReadSeen(ctx, j.p, &seen)
+			if seen.plan != nil {
+				// a sub2api key's subscription: its name and end in the
+				// card's head, as a plan card has them
+				q.Plan, q.Until = seen.plan.name, seen.plan.until
+			}
 			if errors.Is(err, errNoBalance) {
 				// a reply with no balance for this key, or a relay where
 				// none was found: the balance typed for it, else no card

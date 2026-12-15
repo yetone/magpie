@@ -56,9 +56,14 @@ const MEMORY = {
 const RTK = { path: "/u/.local/bin/rtk", version: "0.51.0", url: "https://www.rtk-ai.app", agents: [{ id: "claude", name: "Claude Code", icon: "", on: true }], gain: { commands: 42, input: 9000, saved: 8000, pct: 88.9 } };
 const CTXMODE = {
   stats: { calls: 2, produced: 8000, returned: 2000, saved: 6000, projects: 1, last: now - 6e4, days: [], agents: { claude: { calls: 2, saved: 6000, last: now - 6e4 } } },
-  node: "24.15.0", nodeMin: "24.15.0", nodeOK: true, url: "https://github.com/mksglu/context-mode",
-  agents: [{ id: "claude", name: "Claude Code", icon: "", on: true }],
+  node: "24.15.0", nodeMin: "24.15.0", nodeOK: true, url: "https://github.com/mksglu/context-mode", latest: "2.2.17",
+  agents: [{ id: "claude", name: "Claude Code", icon: "", on: true, version: "2.2.17" }],
 };
+// the Agents page's Other computers: two devices, an agent and a read-only caller
+const REMOTE = { agents: [
+  { addr: "192.168.1.11", device: "192.168.1.11", agent: "python-httpx", name: "python-httpx", keyName: "memory-svc", last: new Date(now - 3e5).toISOString(), model: "gpt-5-mini", provider: "openai", calls: 4, readOnly: true },
+  { addr: "192.168.1.10", device: "studio", agent: "claude", name: "Claude Code", icon: "claudecode-color", keyName: "team", last: new Date(now - 6e5).toISOString(), model: "claude-opus-4-5", provider: "anthropic", calls: 9 },
+] };
 const DISTILL = { on: false, model: "", auto: "", running: false, efforts: [], effort: "", days: 0, ranges: [7, 30], models: [] };
 const SEMANTIC = { on: false, installed: false, size: 135137323, downloading: false, done: 0, read: 0, of: 0, reading: false };
 
@@ -98,6 +103,7 @@ function server(lang, { folds } = {}) {
     if (url.pathname === "/api/usage/quotas") return json(QUOTAS);
     if (url.pathname === "/api/usage/requests") return json(ledger(url.searchParams.get("period")));
     if (url.pathname === "/api/usage") return json({ calls: 7, errors: 0, input: 23100, output: 859, cache_read: 0, cache_write: 0, reasoning: 0, cost: 0.004, unpriced: 0, accounts, callerKeys: [], agents, models, series: [], bucket: "day", path: "~/.config/magpie/usage.jsonl" });
+    if (url.pathname === "/api/agents/remote") return json(REMOTE);
     if (url.pathname === "/api/library") return json(lib);
     if (folds && url.pathname === "/api/library/bili") return json(BILI);
     if (folds && url.pathname === "/api/library/bili/settings") return json(BILI_SET);

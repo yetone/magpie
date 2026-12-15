@@ -178,8 +178,11 @@ func newCellPass(p Period, f Filter, now time.Time, names bool) *cellPass {
 		c.withoutDay[i] = c.without[i]
 		c.withoutDay[i].Day = ""
 	}
-	_, bucket, _ := timeline(p, now, time.Time{})
+	chartSince, bucket, _ := timeline(p, now, time.Time{})
 	c.hours = bucket == "hour"
+	if c.hours {
+		c.since = chartSince
+	}
 	return c
 }
 

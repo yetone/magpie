@@ -82,6 +82,9 @@ func recordConversation(w http.ResponseWriter, r *http.Request, proto provider.P
 		}
 		turn := conversationTurn(proto, input, output)
 		turn.Agent, turn.Session, turn.Time = usage.AgentOf(callerOf(r).agent), id, at
+		if turn.Kind == "" {
+			turn.Kind = conversationKind(r, proto, body)
+		}
 		turn.Status = sink.status
 		if turn.Status == 0 {
 			turn.Status = http.StatusOK
@@ -130,6 +133,9 @@ func conversationTurn(proto provider.Protocol, input, output []byte) sessions.Ga
 		t.Cut = true
 	} else {
 		t.Model = q.Model
+		if compacting(q) {
+			t.Kind = KindCompact
+		}
 		if q.System != "" {
 			t.Input = append(t.Input, sessions.Part{Role: "system", Kind: "context", Name: "System prompt", Text: q.System})
 		}

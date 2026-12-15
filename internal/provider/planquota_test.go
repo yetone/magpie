@@ -347,6 +347,7 @@ func TestPlanQuotas(t *testing.T) {
 	for _, v := range agentenv.Vars {
 		t.Setenv(v, "")
 	}
+	forgetZhipuFound(t)
 	var unavailable atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if unavailable.Load() {
@@ -361,6 +362,9 @@ func TestPlanQuotas(t *testing.T) {
 			w.Write([]byte(`{"success":true,"data":{"level":"lite","limits":[{"type":"TOKENS_LIMIT","unit":3,"number":5,"percentage":90,"nextResetTime":4102444800000}]}}`))
 		case "open.bigmodel.cn/api/monitor/usage/quota/limit glm-payg":
 			w.Write([]byte(`{"success":true,"data":{"limits":[]}}`))
+		case "open.bigmodel.cn/api/biz/customer/getCustomerInfo glm-payg":
+			// its account lists no team's project (#10141)
+			w.Write([]byte(`{"code":200,"success":true,"data":{"organizations":[{"organizationId":"o","projects":[{"projectId":"p","projectType":1}]}]}}`))
 		case "bigmodel.cn/api/monitor/usage/quota/limit glm-payg":
 			// no plan of its own: asked as a team's key too (#236), and not one
 			if r.URL.Query().Get("type") != "2" {

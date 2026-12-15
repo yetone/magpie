@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/csv"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +43,98 @@ func TestUsageRollingWindow(t *testing.T) {
 	}
 	if s := b.String(); !strings.Contains(s, "last 1 day") || !strings.Contains(s, "1 call") {
 		t.Errorf("summary says neither its window nor its count:\n%s", s)
+	}
+}
+
+// A call stamped ahead of now isn't counted in today, --last 24h or
+// --days 1 (#10031, the reporter's three calls), and all keeps it.
+func TestUsagePeriodsLeaveFutureCallsOut(t *testing.T) {
+	groupsHome(t)
+	now := holdUsageClock(t, time.Date(2026, 9, 30, 12, 0, 0, 0, time.Local))
+	for _, c := range []struct {
+		model string
+		at    time.Time
+	}{
+		{"ten-days-ago", now.AddDate(0, 0, -10)},
+		{"current", now},
+		{"future", now.Add(48 * time.Hour)},
+	} {
+		stats.Append(stats.Record{Time: c.at, Agent: "codex", Provider: "a", Model: c.model, Input: 5, Output: 2, Status: 200})
+	}
+	for _, args := range [][]string{
+		{"usage", "--csv", "today"},
+		{"usage", "--csv", "--last", "24h"},
+		{"usage", "--csv", "--days", "1"},
+	} {
+		var b strings.Builder
+		if err := usageTo(&b, args); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		recs, err := csv.NewReader(strings.NewReader(b.String())).ReadAll()
+		if err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		if len(recs) != 2 || !slices.Contains(recs[1], "current") {
+			t.Errorf("%v: want the header and current:\n%s", args, b.String())
+		}
+	}
+	for _, args := range [][]string{
+		{"usage", "today"},
+		{"usage", "--last", "24h"},
+		{"usage", "--days", "1"},
+	} {
+		var b strings.Builder
+		if err := usageTo(&b, args); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		if s := b.String(); !strings.Contains(s, "7 tokens") || !strings.Contains(s, "1 call ") {
+			t.Errorf("%v: want 7 tokens in 1 call:\n%s", args, s)
+		}
+	}
+	var b strings.Builder
+	if err := usageTo(&b, []string{"usage", "--csv", "all"}); err != nil {
+		t.Fatal(err)
+	}
+	if recs, _ := csv.NewReader(strings.NewReader(b.String())).ReadAll(); len(recs) != 4 {
+		t.Errorf("all: %d rows, want the header and all 3 calls:\n%s", len(recs), b.String())
+	}
+}
+
+// An absent window keeps the default, while an explicitly empty --last or
+// --days is a missing value rather than a request to widen the window.
+func TestUsageRollingWindowAbsentAndEmpty(t *testing.T) {
+	groupsHome(t)
+	now := holdUsageClock(t, time.Date(2026, 9, 30, 12, 0, 0, 0, time.Local))
+	stats.Append(stats.Record{Time: now, Agent: "codex", Provider: "a", Model: "current", Status: 200})
+	stats.Append(stats.Record{Time: now.AddDate(0, 0, -10), Agent: "codex", Provider: "a", Model: "ten-days-ago", Status: 200})
+	stats.Append(stats.Record{Time: now.AddDate(0, 0, -40), Agent: "codex", Provider: "a", Model: "forty-days-ago", Status: 200})
+
+	var b strings.Builder
+	if err := usageTo(&b, []string{"usage", "--csv"}); err != nil {
+		t.Fatal(err)
+	}
+	recs, err := csv.NewReader(strings.NewReader(b.String())).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recs) != 3 { // the header and the two calls inside the default window
+		t.Fatalf("absent window: %d rows, want 3:\n%s", len(recs), b.String())
+	}
+
+	for _, args := range [][]string{
+		{"usage", "--last="},
+		{"usage", "--days="},
+		{"usage", "--last", ""},
+		{"usage", "--days", ""},
+	} {
+		err := usageTo(&strings.Builder{}, args)
+		if err == nil {
+			t.Errorf("%v: no error", args)
+			continue
+		}
+		if !strings.Contains(err.Error(), "takes a value") {
+			t.Errorf("%v: %v, want a missing-value error", args, err)
+		}
 	}
 }
 

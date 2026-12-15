@@ -142,7 +142,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     for (const it of asked) {
       const i = skills.findIndex((s) => s.description === it.text);
       assert.equal(after[i].text, zh(it.text));
-      assert.equal(after[i].title, zh(it.text));
+      // and says on hover it was translated, and where that is turned off
+      assert.equal(after[i].title, zh(it.text) + "\n\n" + "由模型翻译。可在 设置 › 模型 › 高级 › 翻译 关闭。");
       assert.equal(after[i].h, before[i].h, `card ${i} changed height`);
     }
 

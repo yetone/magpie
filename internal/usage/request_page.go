@@ -227,9 +227,10 @@ const (
 	rowCompaction      = 2048
 )
 
-// rowOwnCost marks a reported call that said what it cost (#1874): Cost is
-// that, which the block pricer keeps, and reading the row back gives
-// Record.OwnCost again.
+// rowOwnCost marks a call that has its own cost: a reported call that said
+// what it cost (#1874), or a media call the gateway costed by what it made
+// (tmr11235 on X). Cost is that, which the block pricer keeps, and reading
+// the row back gives Record.OwnCost again.
 const rowOwnCost = 256
 
 // rowCredits marks a call whose reply said what it cost in its plan's
@@ -672,10 +673,12 @@ func (c *rowChunk) row(i int) Row {
 	}
 	if r.Source == SourceReported {
 		r.Record.Source = SourceReported
-		if p.Flags&rowOwnCost != 0 {
-			own := p.Cost
-			r.OwnCost = &own
-		}
+	}
+	if p.Flags&rowOwnCost != 0 {
+		// a reported call's own cost, or a media call's the gateway
+		// costed by what it made (tmr11235 on X)
+		own := p.Cost
+		r.OwnCost = &own
 	}
 	r.Computer = c.Computer
 	if c.codexIdentities != nil {
@@ -965,6 +968,13 @@ type requestIndex struct {
 	unsavedRows int
 	saving      bool
 	savedRows   bool
+	// diskKnown is an immutable snapshot of (size, modified, latest) read once
+	// from requests-v1.bin for (root, meta); evicted holds the same for local
+	// chunks dropped by trim(bound > 0) before the next save. Both clear on
+	// adopt and trim(0) so idle memory stays zero.
+	diskKnown       map[string]sourceKnown
+	diskKnownLoaded bool
+	evicted         map[string]sourceKnown
 }
 
 // heatPage is a heatmap's page, of the gateway log's snapshot version,
@@ -1422,11 +1432,20 @@ func readRequestBlocks(idx *requestIndex, st requestState, p Period, now, settle
 	// ~96 MB of a minute and a third of polls, and the list beside it (#2278)
 	on := make(map[string]bool, len(sources))
 	chunks := make([]*rowChunk, 0, len(sources))
+	if !since.IsZero() && !idx.diskKnownLoaded {
+		for _, s := range sources {
+			if idx.chunks[s.Path] == nil {
+				idx.diskKnown = readDiskKnown(idx.root, idx.meta)
+				idx.diskKnownLoaded = true
+				break
+			}
+		}
+	}
 	// made once a session file is to be read again, shared by the readers:
 	// it is only read after
 	resolver := sync.OnceValue(func() *sessionResolver { return newSessionResolver([]sessions.Call{{}}) })
 	stale := func(s sessions.CallSource) bool {
-		if !since.IsZero() && s.Modified.Before(since) {
+		if !sourceMayHave(idx, s, since) {
 			return false
 		}
 		c := idx.chunks[s.Path]
@@ -1461,7 +1480,7 @@ func readRequestBlocks(idx *requestIndex, st requestState, p Period, now, settle
 	read := prefetchEach(sources, stale, makeChunk)
 	for i, s := range sources {
 		on[s.Path] = true
-		if !since.IsZero() && s.Modified.Before(since) {
+		if !sourceMayHave(idx, s, since) {
 			continue
 		}
 		// kept packed: the page reads a chunk's rows when it reaches them
@@ -1595,6 +1614,9 @@ func (idx *requestIndex) adopt(st requestState) {
 		idx.pageOld = nil
 		idx.pairs = nil
 		idx.key = ""
+		idx.diskKnown = nil
+		idx.diskKnownLoaded = false
+		idx.evicted = nil
 	}
 	if idx.key != st.key {
 		idx.pages = map[pageKey]RequestPage{}
@@ -1644,7 +1666,47 @@ func (c *rowChunk) lastUse() uint64 {
 func (idx *requestIndex) private() *requestIndex {
 	idx.tick++
 	return &requestIndex{root: idx.root, meta: idx.meta, key: idx.key, tick: idx.tick,
-		chunks: maps.Clone(idx.chunks)}
+		chunks:          maps.Clone(idx.chunks),
+		diskKnown:       idx.diskKnown,
+		diskKnownLoaded: idx.diskKnownLoaded,
+		evicted:         maps.Clone(idx.evicted)}
+}
+
+// sourceMayHave reports whether s may hold calls at or after since. Cached
+// metadata matching (Size, Modified) answers from its exact Latest; a change
+// in (Size, Modified) forces a re-read even if Modified stayed frozen; an
+// unseen file falls back to max(Modified, Changed, Latest).
+func sourceMayHave(idx *requestIndex, s sessions.CallSource, since time.Time) bool {
+	if since.IsZero() {
+		return true
+	}
+	sinceNano := since.UnixNano()
+	if c := idx.chunks[s.Path]; c != nil {
+		if c.Source.Size == s.Size && c.Source.Modified.Equal(s.Modified) {
+			return !c.Latest.IsZero() && !c.Latest.Before(since)
+		}
+		return true
+	}
+	if k, ok := idx.evicted[s.Path]; ok {
+		if k.size == s.Size && k.modified == s.Modified.UnixNano() {
+			return k.latest != 0 && k.latest >= sinceNano
+		}
+		return true
+	}
+	if k, ok := idx.diskKnown[s.Path]; ok {
+		if k.size == s.Size && k.modified == s.Modified.UnixNano() {
+			return k.latest != 0 && k.latest >= sinceNano
+		}
+		return true
+	}
+	upper := s.Modified
+	if s.Changed.After(upper) {
+		upper = s.Changed
+	}
+	if s.Latest.After(upper) {
+		upper = s.Latest
+	}
+	return !upper.Before(since)
 }
 
 // keep takes into idx the chunks read into read, its private copy, when
@@ -1654,6 +1716,9 @@ func (idx *requestIndex) private() *requestIndex {
 func (idx *requestIndex) keep(read *requestIndex, on map[string]bool) bool {
 	if idx.root != read.root || idx.meta != read.meta || idx.key != read.key {
 		return false
+	}
+	if !idx.diskKnownLoaded && read.diskKnownLoaded {
+		idx.diskKnown, idx.diskKnownLoaded = read.diskKnown, true
 	}
 	for path, c := range read.chunks {
 		prev := idx.chunks[path]
@@ -1668,10 +1733,18 @@ func (idx *requestIndex) keep(read *requestIndex, on map[string]bool) bool {
 			c = &next
 		}
 		idx.chunks[path] = c
+		if idx.evicted != nil {
+			delete(idx.evicted, path)
+		}
 	}
 	for path := range idx.chunks {
 		if !on[path] {
 			delete(idx.chunks, path)
+		}
+	}
+	for path := range idx.evicted {
+		if !on[path] {
+			delete(idx.evicted, path)
 		}
 	}
 	return true
@@ -1726,12 +1799,16 @@ func (idx *requestIndex) save(on map[string]bool) {
 			savingDisk()
 		}
 		var kept map[string]*rowChunk
-		if toDisk(root, meta, chunks, on) == nil {
+		wrote := toDisk(root, meta, chunks, on) == nil
+		if wrote {
 			kept = onDisk(root, meta, chunks)
 		}
 		idx.Lock()
 		defer idx.Unlock()
 		idx.saving = false
+		if wrote && idx.root == root && idx.meta == meta {
+			idx.diskKnown, idx.diskKnownLoaded, idx.evicted = nil, false, nil
+		}
 		// a read since has copied the chunk with a use of its own: the same
 		// chunk while its serial is
 		for path, c := range kept {
@@ -1802,8 +1879,17 @@ func (idx *requestIndex) trim(bound int64) {
 			break
 		}
 		delete(idx.chunks, c.path)
+		if bound > 0 && c.row.Computer == "" {
+			if idx.evicted == nil {
+				idx.evicted = map[string]sourceKnown{}
+			}
+			idx.evicted[c.path] = knownOf(c.row)
+		}
 		bytes -= c.row.Bytes
 		dropped++
+	}
+	if bound == 0 {
+		idx.diskKnown, idx.diskKnownLoaded, idx.evicted = nil, false, nil
 	}
 	// a map never gives back its table: the forget's trim(0) emptied the
 	// map of a real history and kept its 853 KB for the life of the process
@@ -3305,9 +3391,9 @@ func sessionRowPricer(cfg settings.Settings) func(Record, string) Row {
 			}
 			row.Swapped = s
 		}
-		if pr := price(r); pr != nil && r.Input+r.Output > 0 {
+		if pr := price(r); r.pricedBy(pr) {
 			row.Priced = true
-			row.Cost = r.CostAt(*pr)
+			row.Cost = r.costBy(pr)
 		}
 		row.Agent, row.Client = reportedAs(r.Agent)
 		return row

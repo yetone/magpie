@@ -165,7 +165,10 @@ func (rw *Writer) Write(p []byte) (int, error) {
 		if i < 0 {
 			break
 		}
-		ev := append([]byte(nil), b[:i+n]...)
+		// the event is read where it sits in the buffer: nothing is
+		// written to the buffer before event is done with it, and what
+		// it holds for the next event is copied out
+		ev := b[:i+n]
 		rw.buf.Next(i + n)
 		if err := rw.event(ev); err != nil {
 			return len(p), err
@@ -262,14 +265,23 @@ func (rw *Writer) event(ev []byte) error {
 		_, err := rw.w.Write(rebuild(pre, restoreJSON(data, rw.count(), &rw.missed), post))
 		return err
 	}
-	ctx := name + "|" + eventCtx(data)
+	// ctx is read only when an event is held, or one is: it was a walk
+	// of every event's JSON, beside its type's and the one putting
+	// values back
+	ctx := ""
+	ctxOf := func() string {
+		if ctx == "" {
+			ctx = name + "|" + eventCtx(data)
+		}
+		return ctx
+	}
 	var texts *pieces // read once, if this event goes on with a text or holds one
 	// the starts of placeholders the last event ended in go on here, each
 	// on the string of the text it was cut from
 	var carry map[string]string
 	if p := rw.pending; p != nil {
 		var on map[string]bool
-		if p.ctx == ctx {
+		if p.ctx == ctxOf() {
 			texts = piecesOf(data)
 			for path, t := range texts.on(p.tails) {
 				if carry == nil {
@@ -327,7 +339,10 @@ func (rw *Writer) event(ev []byte) error {
 		_, err := rw.w.Write(full)
 		return err
 	}
-	rw.pending = &held{ctx: ctx, tails: tails, text: text, cuts: cuts, full: full, pre: pre, post: post, data: restored}
+	// pre, post and what was put back may be ev's own bytes, which are
+	// the buffer's until the next write
+	rw.pending = &held{ctx: ctxOf(), tails: tails, text: text, cuts: cuts, full: full,
+		pre: bytes.Clone(pre), post: bytes.Clone(post), data: bytes.Clone(restored)}
 	return nil
 }
 

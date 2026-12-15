@@ -134,6 +134,9 @@ func servingEach(kind string, fn func(ref string) bool) {
 		for _, m := range p.PlanRetrieval(kind) {
 			ids = append(ids, m.ID)
 		}
+		if kind == catalog.ServesTranscription && !p.ListsOff() && p.TranscribesCodex() {
+			ids = append(ids, p.ListedModelID(provider.CodexTranscriber))
+		}
 		for _, id := range ids {
 			if !slices.ContainsFunc(off, func(pat string) bool { return provider.DisabledBy(pat, p.ID, id) }) {
 				if !fn(p.ID + "/" + id) {

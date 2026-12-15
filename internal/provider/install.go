@@ -52,7 +52,7 @@ func cliFor(agent string) (agentCLI, bool) {
 				return "wsl:" + c.wsl.Distro
 			}
 			return c.path
-		}, native: downloadClaudeCode, manual: "magpie claude-code install"}, true
+		}, native: fetchClaudeCode, manual: "magpie claude-code install"}, true
 	case "devin":
 		return agentCLI{Name: "Devin CLI", find: func() string { return DevinExecutable() },
 			sh:    "curl -fsSL https://cli.devin.ai/install.sh | bash",
@@ -63,7 +63,7 @@ func cliFor(agent string) (agentCLI, bool) {
 			sh: "curl https://cursor.com/install -fsS | bash",
 			ps: "irm 'https://cursor.com/install?win32=true' | iex"}, true
 	case "grok":
-		return agentCLI{Name: "Grok Build", find: func() string { return GrokExecutable() },
+		return agentCLI{Name: "Grok Build CLI", find: func() string { return GrokExecutable() },
 			sh:     "curl -fsSL https://x.ai/cli/install.sh | bash",
 			ps:     "irm https://x.ai/cli/install.ps1 | iex",
 			native: installGrokBuild}, true
@@ -72,9 +72,12 @@ func cliFor(agent string) (agentCLI, bool) {
 }
 
 // missingCLI is the CLI an agent's sign-in needs and this machine lacks.
+// Claude Code isn't one while the user turned magpie's download of it off
+// (claudecode.DownloadOff): the sign-in then fails at once, saying to
+// install it (startClaudeSignIn), with nothing downloaded.
 func missingCLI(agent string) (agentCLI, bool) {
 	c, ok := cliFor(agent)
-	if !ok || c.find() != "" {
+	if !ok || c.find() != "" || agent == "claude" && claudecode.DownloadOff() {
 		return agentCLI{}, false
 	}
 	return c, true

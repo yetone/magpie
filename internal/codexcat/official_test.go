@@ -66,6 +66,57 @@ func TestBundledIsCodexOwn(t *testing.T) {
 	if want := codexOwn(t); !reflect.DeepEqual(bundled(), want) {
 		t.Errorf("bundled has %d models' instructions, Codex's models.json %d, or a text differs", len(bundled()), len(want))
 	}
+	// bundledToolMode matches Codex's bundled models.json entry for entry (#10188).
+	b, err := os.ReadFile(codexDir + "models.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Models []struct {
+			Slug     string `json:"slug"`
+			ToolMode string `json:"tool_mode"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(b, &file); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range file.Models {
+		if got := bundledToolMode(m.Slug); got != m.ToolMode {
+			t.Errorf("bundledToolMode(%q) = %q, want %q", m.Slug, got, m.ToolMode)
+		}
+	}
+}
+
+// Models whose official Codex entry sets tool_mode (such as GPT-6.3-Astra's
+// code_mode_only) keep it even when built through madeEntry (no local
+// models_cache.json, or served by a plugin/relay); GPT-5.5, non-OpenAI
+// models, and mixed routing groups leave tool_mode unset (#10188).
+func TestOfficialToolModeInherited(t *testing.T) {
+	v1Home(t, `{"models":[]}`)
+	got := entryBySlug(t, []catalog.Model{
+		{ID: "codex/gpt-6.3-astra", Name: "GPT-6.3-Astra"},
+		{ID: "codex-pure/gpt-6.3-astra", Name: "GPT-6.3-Astra"},
+		{ID: "relay/gpt-5.5", Name: "GPT-5.5"},
+		{ID: "anthropic/claude-opus-5", Name: "Claude Opus 5"},
+		{ID: "group/astra", Name: "Astra", Members: []string{"codex/gpt-6.3-astra", "codex-pure/gpt-6.3-astra"}},
+		{ID: "group/mixed", Name: "Mixed", Members: []string{"codex/gpt-6.3-astra", "anthropic/claude-opus-5"}},
+	})
+	for _, slug := range []string{"codex/gpt-6.3-astra", "codex-pure/gpt-6.3-astra", "group/astra"} {
+		if got[slug]["tool_mode"] != "code_mode_only" {
+			t.Errorf("%s: tool_mode = %v, want code_mode_only", slug, got[slug]["tool_mode"])
+		}
+	}
+	for _, slug := range []string{"relay/gpt-5.5", "anthropic/claude-opus-5", "group/mixed"} {
+		if v, ok := got[slug]["tool_mode"]; ok {
+			t.Errorf("%s: unexpected tool_mode = %v", slug, v)
+		}
+	}
+	// When models_cache.json names a tool_mode for a model, non-codex providers inherit it too.
+	v1Home(t, `{"models":[{"slug":"gpt-6.3-astra","base_instructions":"cached","tool_mode":"code_mode_only"}]}`)
+	cached := entryBySlug(t, []catalog.Model{{ID: "codex-pure/gpt-6.3-astra", Name: "GPT-6.3-Astra"}})
+	if cached["codex-pure/gpt-6.3-astra"]["tool_mode"] != "code_mode_only" {
+		t.Errorf("cached plugin model: tool_mode = %v, want code_mode_only", cached["codex-pure/gpt-6.3-astra"]["tool_mode"])
+	}
 }
 
 func entryBySlug(t *testing.T, ms []catalog.Model) map[string]map[string]any {
@@ -86,9 +137,9 @@ func entryBySlug(t *testing.T, ms []catalog.Model) map[string]map[string]any {
 // A magpie model serving one of OpenAI's (#3759: mycpa/gpt-6-astra; #4008:
 // the auto group's auto/gpt-6.1-sol) carries the instructions official
 // Codex sends that model, matched as Codex matches a slug; any other model
-// carries those Codex sends a model it doesn't know (#4783), and a routing
-// group, which may hand a turn to any model, does too. With no ChatGPT
-// sign-in they come from Codex's bundled catalog.
+// carries those Codex sends a model it doesn't know (#4783), and so does a
+// routing group whose members aren't given (another magpie's list). With
+// no ChatGPT sign-in they come from Codex's bundled catalog.
 func TestThirdPartyModelsTakeCodexOwnInstructions(t *testing.T) {
 	v1Home(t, `{"models":[]}`)
 	own := codexOwn(t)
@@ -116,7 +167,8 @@ func TestThirdPartyModelsTakeCodexOwnInstructions(t *testing.T) {
 		"workbuddy-ai/gpt-6.2-sol":         own["gpt-6.2-sol"],
 		"deepseek/deepseek-v4-pro":         string(unknown),
 		"anthropic/claude-opus-5":          string(unknown),
-		"group/gpt-6.1-sol":                string(unknown),
+		// members not given: officialFor keeps prompt.md (TestGroupTakesItsMembersInstructions)
+		"group/gpt-6.1-sol": string(unknown),
 	} {
 		e := got[slug]
 		if e == nil {
@@ -224,6 +276,94 @@ func TestNewerGPTTakesTheAccountsEntry(t *testing.T) {
 	e := entryBySlug(t, []catalog.Model{{ID: "custom/gpt-6.3-astra", Name: "GPT-6.3-Astra"}})["custom/gpt-6.3-astra"]
 	if e["base_instructions"] != "astra 6.2 from the account" || !reflect.DeepEqual(e["model_messages"], msgs) {
 		t.Errorf("got %v %v", e["base_instructions"], e["model_messages"])
+	}
+}
+
+// #10198: a routing group whose members all resolve to the same official
+// instructions takes them, as the same model picked directly does: a
+// group of one model on two providers runs on that model's text, not
+// prompt.md. A group whose members resolve differently, or one with no
+// member ids (another magpie's), keeps prompt.md.
+func TestGroupTakesItsMembersInstructions(t *testing.T) {
+	v1Home(t, `{"models":[]}`)
+	own := codexOwn(t)
+	unknown, _ := os.ReadFile(codexDir + "prompt.md")
+	got := entryBySlug(t, []catalog.Model{
+		{ID: "custom/gpt-6.3-astra", Name: "GPT-6.3-Astra"},
+		{ID: "group/astra", Name: "Astra", Members: []string{"providerA/gpt-6.3-astra", "providerB/gpt-6.3-astra"}},
+		{ID: "group/sol", Name: "Sol", Members: []string{"providerA/gpt-6.1-sol", "providerB/gpt-6.1-sol"}},
+		{ID: "group/mixed", Name: "Mixed", Members: []string{"providerA/gpt-6.3-astra", "anthropic/claude-opus-5"}},
+		{ID: "group/nomembers", Name: "No members"},
+		{ID: "group/unknown", Name: "Unknown", Members: []string{"deepseek/deepseek-v4-pro", "anthropic/claude-opus-5"}},
+	})
+	if got["custom/gpt-6.3-astra"]["base_instructions"] != own["gpt-6.2-astra"] {
+		t.Fatal("setup: a direct gpt-6.3-astra didn't take its generation's text")
+	}
+	for slug, want := range map[string]string{
+		"group/astra":     own["gpt-6.2-astra"],
+		"group/sol":       own["gpt-6.1-sol"],
+		"group/mixed":     string(unknown),
+		"group/nomembers": string(unknown),
+		"group/unknown":   string(unknown),
+	} {
+		e := got[slug]
+		if e == nil {
+			t.Fatalf("%s: no entry", slug)
+		}
+		if e["base_instructions"] != want {
+			s, _ := e["base_instructions"].(string)
+			t.Errorf("%s: base_instructions start %.60q", slug, s)
+		}
+		if _, ok := e["model_messages"]; ok {
+			t.Errorf("%s: model_messages from the bundled catalog, which an older Codex may not read", slug)
+		}
+	}
+}
+
+// With a ChatGPT sign-in, a group whose members all resolve to one entry
+// of the account's list takes its instructions and model_messages;
+// members that resolve to the same text but different model_messages,
+// or to entries of different texts, keep prompt.md.
+func TestGroupTakesItsMembersCachedEntry(t *testing.T) {
+	msgs := map[string]any{"instructions_template": "astra 6.2 from the account", "persistent_instructions": "keep going"}
+	m, _ := json.Marshal(msgs)
+	other := map[string]any{"instructions_template": "astra 6.2 from the account", "approvals": map[string]any{"on_request": nil}}
+	o, _ := json.Marshal(other)
+	v1Home(t, `{"etag":"W/\"a\"","models":[`+
+		`{"slug":"gpt-6.2-astra","base_instructions":"astra 6.2 from the account","model_messages":`+string(m)+`},`+
+		`{"slug":"gpt-6.2-sol","base_instructions":"astra 6.2 from the account","model_messages":`+string(o)+`},`+
+		`{"slug":"gpt-6.1-sol","base_instructions":"sol from the account"}`+
+		`]}`)
+	got := entryBySlug(t, []catalog.Model{
+		{ID: "group/astra", Name: "Astra", Members: []string{"providerA/gpt-6.3-astra", "providerB/gpt-6.3-astra"}},
+		{ID: "group/blended", Name: "Blended", Members: []string{"providerA/gpt-6.2-astra", "providerB/gpt-6.2-sol"}},
+		{ID: "group/mixed", Name: "Mixed", Members: []string{"providerA/gpt-6.3-astra", "providerB/gpt-6.1-sol"}},
+		{ID: "group/sol", Name: "Sol", Members: []string{"providerA/gpt-6.1-sol", "providerB/gpt-6.1-sol"}},
+	})
+	astra := got["group/astra"]
+	if astra["base_instructions"] != "astra 6.2 from the account" {
+		s, _ := astra["base_instructions"].(string)
+		t.Errorf("group/astra: base_instructions start %.60q", s)
+	}
+	if !reflect.DeepEqual(astra["model_messages"], msgs) {
+		t.Errorf("group/astra: model_messages %v", astra["model_messages"])
+	}
+	if sol := got["group/sol"]; sol["base_instructions"] != "sol from the account" {
+		t.Errorf("group/sol: base_instructions %v", sol["base_instructions"])
+	}
+	unknown, _ := os.ReadFile(codexDir + "prompt.md")
+	for _, slug := range []string{"group/blended", "group/mixed"} {
+		e := got[slug]
+		if e == nil {
+			t.Fatalf("%s: no entry", slug)
+		}
+		if e["base_instructions"] != string(unknown) {
+			s, _ := e["base_instructions"].(string)
+			t.Errorf("%s: base_instructions start %.60q", slug, s)
+		}
+		if _, ok := e["model_messages"]; ok {
+			t.Errorf("%s: model_messages kept for members that differ", slug)
+		}
 	}
 }
 

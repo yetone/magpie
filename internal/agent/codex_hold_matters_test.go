@@ -8,9 +8,10 @@ import (
 
 // What the Codex app holds is read, Codex switched off in magpie or not,
 // while it decides where Codex sends (sherlock_23333 on X): Codex on
-// magpie's models beside its ChatGPT sign-in, or magpie its provider for
-// the held account. Not for a Codex kept on ChatGPT, on magpie's API, or
-// not on magpie at all.
+// magpie's models beside its ChatGPT sign-in with the sign-in ChatGPT,
+// magpie at the limit, or magpie its provider for the held account. Not
+// for a Codex on the sign-in ChatGPT (it is never switched), on magpie's
+// API, or not on magpie at all.
 func TestCodexHoldMatters(t *testing.T) {
 	home, _ := codexHome(t, `{"tokens":{"access_token":"x","id_token":"x.e30.x"}}`, "")
 	t.Cleanup(func() { codexUsedUp = func() bool { return false } })
@@ -21,8 +22,12 @@ func TestCodexHoldMatters(t *testing.T) {
 	if err := cx.Fields[0].Set("fake/m1"); err != nil {
 		t.Fatal(err)
 	}
+	if cx.HoldMatters() {
+		t.Fatal("beside the sign-in, ChatGPT: HoldMatters")
+	}
+	codexTakesOver(t, cx)
 	if !cx.HoldMatters() {
-		t.Fatal("beside the sign-in: not HoldMatters")
+		t.Fatal("beside the sign-in, magpie at the limit: not HoldMatters")
 	}
 	codexUsedUp = func() bool { return true }
 	if err := cx.Sync(); err != nil {
@@ -35,7 +40,7 @@ func TestCodexHoldMatters(t *testing.T) {
 	if provider.CodexHoldMatters == nil {
 		t.Fatal("provider.CodexHoldMatters not set")
 	}
-	for _, v := range []string{"chatgpt", "api"} {
+	for _, v := range []string{"", "chatgpt", "api"} {
 		if err := cx.Field("login").Set(v); err != nil {
 			t.Fatal(err)
 		}

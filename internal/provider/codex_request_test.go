@@ -563,3 +563,25 @@ func TestCodexSignKeepsTheClientsName(t *testing.T) {
 		t.Fatalf("the app set in Settings, a CLI's turn: %v", h)
 	}
 }
+
+// The client's tool_choice reaches the ChatGPT backend as it sent it
+// (accomplish on Discord: required was sent as auto, and the reply said
+// auto); a request that names none is sent auto, as Codex sends one.
+func TestCodexBodyKeepsToolChoice(t *testing.T) {
+	tools := `"tools":[{"type":"function","name":"look","parameters":{"type":"object","properties":{}}}]`
+	for sent, want := range map[string]string{
+		``:                          `"auto"`,
+		`"tool_choice":null,`:       `"auto"`,
+		`"tool_choice":"required",`: `"required"`,
+		`"tool_choice":"none",`:     `"none"`,
+		`"tool_choice":{"type":"function","name":"look"},`: `{"name":"look","type":"function"}`,
+	} {
+		var m struct {
+			ToolChoice json.RawMessage `json:"tool_choice"`
+		}
+		json.Unmarshal(codexBody([]byte(`{"model":"gpt-5.5","input":"hi",`+sent+tools+`}`)), &m)
+		if string(m.ToolChoice) != want {
+			t.Errorf("%s: sent %s, want %s", sent, m.ToolChoice, want)
+		}
+	}
+}

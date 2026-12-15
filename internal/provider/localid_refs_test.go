@@ -12,7 +12,7 @@ func TestModelIDMovesJobReferences(t *testing.T) {
 	localIDHome(t)
 	fields := []string{
 		"Vision", "Translate", "ImageGen", "VideoGen", "SpeechToText", "TextToSpeech", "RedactRouteTo",
-		"CodexTitles", "CodexDescriptions", "CodexPredictions", "CodexSuggestions", "CodexAutoReview",
+		"CodexTitles", "CodexDescriptions", "CodexPredictions", "CodexSuggestions", "CodexAutoReview", "CodexImages",
 		"CodexSubagentModel", "CodexCompactModel", "AgySubagentModel", "DesktopSubagentModel", "DshCompactModel", "GroupDraft",
 	}
 	s := settings.Load()

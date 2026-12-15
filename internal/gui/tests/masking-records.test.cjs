@@ -75,7 +75,7 @@ function serve(lang, sum, asked, opts = {}) {
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
     const json = (data) => route.fulfill({ json: data });
-    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};` });
+    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true${opts.gateway ? ",gateway:true" : ""}};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: [{ id: "claude", name: "Claude Code", icon: "claudecode-color", fields: [] }, { id: "codex", name: "Codex", icon: "codex-color", fields: [] }, { id: "pi", name: "Pi", fields: [] }], profiles: [], settings });
     if (url.pathname === "/api/settings") {
@@ -594,6 +594,103 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   }
 }
 
+// rigentei on X (magpie in Docker): a password read off an ssh card's
+// screenshot was masked in the image, and the details showed neither what
+// it was nor what the vendor got. A value found in an image has no text of
+// the request around it, so it is an item of its own: the value as written
+// here, its placeholder as the vendor got it, and the image as it went.
+const PW = "{{PASSWORD_duypnln2}}";
+// a 1x1 PNG, as an agent sends a screenshot (Anthropic's source.data)
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+const pictured = {
+  records: [{ key: K5, t: ago(60e3), route: "messages", what: "chat", agent: "claude", provider: "anthropic", model: "claude-opus-4-1", n: 1, held: true,
+    values: [{ p: PW, k: "PASSWORD", b: "model", h: "r", l: 5, n: 1, img: true, known: true }] }],
+  sent: { [K5]: JSON.stringify({ model: "claude-opus-4-1", system: "You are Claude Code. " + filler, messages: [
+    { role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: PNG } }, { type: "text", text: "log in to this board" }] }] }) },
+  known: { [PW]: "radxa" },
+};
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) for (const width of lang === "en" ? [1100, 420] : [420]) {
+    test(`${engine} ${lang} ${width}px: a value read off an image shows as written and as the vendor got it`, async (t) => {
+      const { browser, page, errors } = await open(engine, lang, width, summary, "?view=masking&key=" + K5, pictured);
+      t.after(() => browser.close());
+      const one = page.locator("#maskOne"), item = one.locator(".msk-imgmsg");
+      await item.waitFor();
+      assert.equal(await one.locator(".msk-gone").count(), 0, "nothing said gone");
+      const [here, vendor] = await item.locator(".msk-text").all();
+      assert.deepEqual(await here.locator("mark").allTextContents(), ["radxa"], "as written here");
+      assert.deepEqual(await vendor.locator("mark").allTextContents(), [PW], "as the vendor got it");
+      const pic = vendor.locator("img.msk-pic");
+      assert.equal(await pic.count(), 1, "the image as it went");
+      assert.equal(await pic.getAttribute("src"), "data:image/png;base64," + PNG);
+      await page.waitForFunction(() => document.querySelector("#maskOne img.msk-pic")?.complete);
+      assert(await pic.evaluate((i) => i.naturalWidth === 1), "the image drawn");
+      // the image's leaf is not shown again as text, folded or not
+      assert.doesNotMatch(await one.locator(".msk-content").innerText(), /iVBOR/);
+      // picked, the value lights its places in the item
+      await stillClick(page, one.locator(".msk-val").first());
+      assert.equal(await item.locator("mark.lit").count(), 2);
+      await untranslated(page, lang);
+      assert.deepEqual(await wide(page), { page: false, over: [] });
+      await shot(page, `pictured-${engine}-${lang}-${width}`);
+      assert.deepEqual(errors, []);
+    });
+  }
+}
+
+// each protocol's image as it went: Chat's data: URL, and Gemini's
+// inlineData beside its mimeType
+const bodies = {
+  chat: { model: "gpt-5", messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: "data:image/png;base64," + PNG } }, { type: "text", text: "log in to this board" }] }] },
+  gemini: { contents: [{ role: "user", parts: [{ inlineData: { mimeType: "image/png", data: PNG } }, { text: "log in to this board" }] }] },
+};
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const [proto, body] of Object.entries(bodies)) {
+    test(`${engine} ${proto}: the image a value was read off is shown as it went`, async (t) => {
+      const { browser, page, errors } = await open(engine, "en", 1100, summary, "?view=masking&key=" + K5, { ...pictured, sent: { [K5]: JSON.stringify(body) } });
+      t.after(() => browser.close());
+      const pic = page.locator("#maskOne .msk-imgmsg img.msk-pic");
+      await pic.waitFor();
+      assert.equal(await pic.getAttribute("src"), "data:image/png;base64," + PNG);
+      assert.doesNotMatch(await page.locator("#maskOne .msk-content").innerText(), /iVBOR/);
+      assert.deepEqual(errors, []);
+    });
+  }
+}
+
+// Show request content off (in gateway mode, as in Docker, unless turned
+// on) keeps no text and no value of a request: the page says that, not
+// that magpie restarted, and a record of this run says nothing was put
+// back rather than that it can't be known (rigentei on X)
+const hiddenRec = { ...pictured, records: [{ ...pictured.records[0], hidden: true, values: [{ ...pictured.records[0].values[0], known: false }] }], sent: {}, known: {} };
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) for (const gateway of [false, true]) {
+    test(`${engine} ${lang}${gateway ? " gateway mode" : ""}: request content not kept says why, not a restart`, async (t) => {
+      const { browser, page, errors } = await open(engine, lang, 640, summary, "?view=masking&key=" + K5, { ...hiddenRec, gateway });
+      t.after(() => browser.close());
+      const one = page.locator("#maskOne"), gone = one.locator(".msk-gone");
+      await gone.waitFor();
+      assert.equal(await gone.count(), 1);
+      const said = (await gone.innerText()).trim();
+      const restart = await page.evaluate(() => t("Not known after a restart"));
+      const keeps = await page.evaluate(() => t("magpie keeps none of what requests said"));
+      assert(said.includes(keeps), `says no request text is kept: ${said}`);
+      assert(!(await one.innerText()).includes(restart), "a restart said");
+      assert.equal(await one.locator(".msk-imgmsg").count(), 0, "no image item without the image or the value");
+      const go = gone.locator("button");
+      if (gateway) assert.equal(await go.count(), 0, "gateway mode: no setting to go to here");
+      else {
+        assert.equal(await go.count(), 1);
+        await go.click();
+        await page.locator("#hideRequestTextRow").waitFor({ state: "attached" });
+      }
+      await untranslated(page, lang);
+      assert.deepEqual(await wide(page), { page: false, over: [] });
+      assert.deepEqual(errors, []);
+    });
+  }
+}
+
 // Clear records… deletes what masking kept, after a confirm (maxyou2090:
 // strict masking had kept many records): Cancel sends nothing, Clear posts
 // once and the page reads again to nothing; a failed clear says why and
@@ -700,5 +797,28 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await list.locator(".msk-row").first().waitFor();
     assert.equal(await list.locator(".msk-row").count(), 3, "every record still listed");
     assert.deepEqual(errors, []);
+  });
+
+  // #10310: when only one of putBack / notPutBack is non-zero and the other
+  // is omitted from JSON, the stat line must render 0 rather than "undefined".
+  test(`${engine}: omitted zero notPutBack or putBack renders 0, never undefined (#10310)`, async (t) => {
+    for (const [label, patch, want] of [
+      ["only putBack", { putBack: 58, notPutBack: undefined }, ["11", "9", "1", "58", "0"]],
+      ["only notPutBack", { putBack: undefined, notPutBack: 3 }, ["11", "9", "1", "0", "3"]],
+    ]) {
+      const { browser, page, errors } = await open(engine, "zh", 1100, (days) => {
+        const s = { ...summary(days), ...patch };
+        if (s.putBack === undefined) delete s.putBack;
+        if (s.notPutBack === undefined) delete s.notPutBack;
+        return s;
+      });
+      t.after(() => browser.close());
+      const card = page.locator("#maskCard");
+      await card.locator(".msk-stats b").first().waitFor();
+      const nums = await card.locator(".msk-stats b").allTextContents();
+      assert.deepEqual(nums, want, label);
+      assert(!(await card.locator(".msk-stats").innerText()).includes("undefined"), `${label}: rendered undefined`);
+      assert.deepEqual(errors, []);
+    }
   });
 }

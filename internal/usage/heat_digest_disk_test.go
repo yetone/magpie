@@ -161,3 +161,78 @@ func TestDigestTurnsGoWhenIdle(t *testing.T) {
 		t.Fatalf("after idle: hashed %d, key %s, was %s", n, again, first)
 	}
 }
+
+// Two saves of the digests overlap: the Usage page's query saves while
+// another save is writing. The later one encodes more digests and keeps
+// them before the first maps the file it wrote, so what is kept is no
+// longer the first's bytes. Mapping must leave it alone, not index the
+// first's shorter bytes by the kept list's length: that was "index out
+// of range [-106]" and took the whole app down (#7964).
+func TestSourceDigestsSavesOverlap(t *testing.T) {
+	if !mapsFiles {
+		t.Skip("a save maps nothing where files aren't mapped")
+	}
+	pageHome(t)
+	cut := time.Date(2026, 9, 28, 0, 0, 0, 0, time.UTC)
+	d := heatDiskRef{root: "r", meta: "m"}
+	chunk := func(serial uint64) *rowChunk {
+		c := &rowChunk{serial: 1<<63 | serial}
+		c.Source.Agent, c.Source.Key, c.Source.Path = "codex", "k", fmt.Sprint("/s/", serial)
+		c.add(Row{Record: Record{Time: cut.Add(-time.Hour), Agent: "codex", Model: "m", Input: int(serial)}}, "msg", 1, false)
+		return c
+	}
+	sourceDigests.Lock()
+	sourceDigests.by, sourceDigests.last, sourceDigests.made = nil, nil, nil
+	sourceDigestsDisk.path, sourceDigestsDisk.kept, sourceDigestsDisk.mapped = "", nil, nil
+	sourceDigests.Unlock()
+	key := func(cs ...*rowChunk) {
+		if _, ok := heatSettledKey(d, cut, time.Time{}, Filter{}, nil, [3][]*rowChunk{cs}, heatSum{}); !ok {
+			t.Error("not named")
+		}
+	}
+
+	// the first save writes one digest; before it maps the file, a
+	// second save encodes six (as #7964's -106 had: 94 bytes of header
+	// and one digest against six) and waits for the first's write
+	second := make(chan struct{})
+	t.Cleanup(func() { sourceDigestsWritten = nil })
+	sourceDigestsWritten = func() {
+		sourceDigestsWritten = nil
+		sourceDigests.Lock()
+		gen := sourceDigestWrites.made
+		sourceDigests.Unlock()
+		go func() {
+			defer close(second)
+			key(chunk(1), chunk(2), chunk(3), chunk(4), chunk(5), chunk(6))
+		}()
+		for {
+			sourceDigests.Lock()
+			encoded := sourceDigestWrites.made > gen
+			sourceDigests.Unlock()
+			if encoded {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	key(chunk(1))
+	<-second
+
+	// the second save's digests are kept, read from the file it wrote
+	sourceDigests.Lock()
+	m, kept := sourceDigestsDisk.mapped, sourceDigestsDisk.kept
+	sourceDigests.Unlock()
+	if kept.len() != 6 {
+		t.Fatalf("kept %d digests, want the second save's 6", kept.len())
+	}
+	if m == nil || &kept[0] != &m.data[len(m.data)-len(kept)] {
+		t.Fatalf("mapped %v: the second save's digests aren't read from the file it wrote", m != nil)
+	}
+	b, err := os.ReadFile(sourceDigestsPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := decodeSourceDigests(b, requestDiskBinary()); got.len() != 6 {
+		t.Fatalf("the file holds %d digests, want 6", got.len())
+	}
+}

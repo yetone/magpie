@@ -96,6 +96,9 @@ type CtxModeView struct {
 	Restart []string `json:"restart,omitempty"`
 	// Backup is where the files a switch could change were kept first
 	Backup string `json:"backup,omitempty"`
+	// Latest is npm's latest context-mode, when an agent has it on and it
+	// could be read (CheckLatest)
+	Latest string `json:"latest,omitempty"`
 	// Stats are what context-mode kept out, from its own record
 	// (ctxmode_stats.go); StatsErr says why they can't be read, when they
 	// are unknown
@@ -121,26 +124,34 @@ type CtxModeAgent struct {
 	// Get: Claude Code with no claude command here; switching it on
 	// downloads Anthropic's build for magpie first (ctxGetClaude)
 	Get bool `json:"get,omitempty"`
+	// Version is the agent's context-mode's, "" when it is off or its
+	// version can't be read (ZCode's and OpenCode's are their command's)
+	Version string `json:"version,omitempty"`
 }
 
 // ctxLane is how one kind of agent has context-mode: whether a has it
-// on, and switching it.
+// on, switching it, and updating it (ctxmode_update.go).
 type ctxLane struct {
 	on  func(a *agent.Agent) (bool, error)
 	set func(a *agent.Agent, on bool) error
-	// files are those of a's that set may change, kept before it runs
+	// files are those of a's that set or update may change, kept before
+	// it runs
 	files func(a *agent.Agent) []string
+	// update updates a's context-mode with a's own command
+	update func(a *agent.Agent) error
+	// version is a's context-mode's version, "" when it can't be read
+	version func(a *agent.Agent) string
 }
 
 var ctxLanes = map[string]ctxLane{
-	"claude":   {on: ctxClaudeOn, set: ctxClaudeSet, files: ctxClaudeFiles},
-	"codex":    {on: ctxCodexOn, set: ctxCodexSet, files: func(a *agent.Agent) []string { return []string{ctxCodexConfig(a)} }},
-	"gemini":   {on: ctxExtensionOn, set: ctxExtensionSet},
-	"qwen":     {on: ctxExtensionOn, set: ctxExtensionSet},
-	"zcode":    {on: ctxZCodeOn, set: ctxZCodeSet},
-	"opencode": {on: ctxOpenCodeOn, set: ctxOpenCodeSet, files: func(a *agent.Agent) []string { return ctxOpenCodeFiles(a) }},
-	"pi":       {on: ctxPiOn, set: ctxPiSet},
-	"omp":      {on: ctxOmpOn, set: ctxOmpSet},
+	"claude":   {on: ctxClaudeOn, set: ctxClaudeSet, files: ctxClaudeFiles, update: ctxClaudeUpdate, version: ctxClaudeVersion},
+	"codex":    {on: ctxCodexOn, set: ctxCodexSet, files: func(a *agent.Agent) []string { return []string{ctxCodexConfig(a)} }, update: ctxCodexUpdate, version: ctxCodexVersion},
+	"gemini":   {on: ctxExtensionOn, set: ctxExtensionSet, update: ctxExtensionUpdate, version: ctxExtensionVersion},
+	"qwen":     {on: ctxExtensionOn, set: ctxExtensionSet, update: ctxExtensionUpdate, version: ctxExtensionVersion},
+	"zcode":    {on: ctxZCodeOn, set: ctxZCodeSet, update: ctxZCodeUpdate},
+	"opencode": {on: ctxOpenCodeOn, set: ctxOpenCodeSet, files: func(a *agent.Agent) []string { return ctxOpenCodeFiles(a) }, update: ctxOpenCodeUpdate},
+	"pi":       {on: ctxPiOn, set: ctxPiSet, update: ctxPiUpdate, version: ctxPiVersion},
+	"omp":      {on: ctxOmpOn, set: ctxOmpSet, update: ctxOmpUpdate, version: ctxOmpVersion},
 }
 
 // ctxKind is the lane of an agent id: a Claude Code folder's (claude#x)
@@ -154,14 +165,28 @@ func ctxKind(id string) string {
 var ctxMu sync.Mutex
 
 // ctxRun runs bin with args from home, with env over magpie's own and
-// node's folder on PATH (an agent's plugin install may run node). A var
-// for tests.
+// node's folder on PATH (an agent's plugin install may run node), and
+// nothing to answer it. A var for tests.
 var ctxRun = func(bin string, env []string, args ...string) (string, error) {
+	return ctxExec(bin, env, "", args...)
+}
+
+// ctxRunYes is ctxRun answering yes to the one question the command
+// asks: Gemini's and Qwen's `extensions update` ask whether to go on, and
+// the user's click on Update is that yes. A var for tests.
+var ctxRunYes = func(bin string, env []string, args ...string) (string, error) {
+	return ctxExec(bin, env, "y\n", args...)
+}
+
+func ctxExec(bin string, env []string, stdin string, args ...string) (string, error) {
 	const timeout = 5 * time.Minute
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := proc.CommandContext(ctx, bin, args...)
 	cmd.Stdin = nil
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
 	cmd.Dir = home()
 	node, _ := ctxNode()
 	cmd.Env = append(os.Environ(), "PATH="+biliPATH(bin, []string{node}, os.Getenv("PATH")))
@@ -285,6 +310,9 @@ func ReadCtxMode() *CtxModeView {
 			x.Err = err.Error()
 		}
 		x.On = on
+		if on {
+			x.Version = ctxVersionOf(a)
+		}
 		view.Agents = append(view.Agents, x)
 	}
 	if st, err := ReadCtxModeStats(); err != nil {
@@ -319,12 +347,8 @@ func SetCtxMode(id string, on bool) (*CtxModeView, error) {
 		return nil, fmt.Errorf("context-mode is installed with %s's own command, which isn't on this computer: install %s's command line first", a.Name, a.Name)
 	}
 	if on {
-		if _, v := ctxNode(); v == "" || agent.Newer(CtxModeNode, v) {
-			had := "no Node.js was found"
-			if v != "" {
-				had = "Node.js is v" + v
-			}
-			return nil, fmt.Errorf("context-mode needs Node.js %s or newer, and %s: install a newer Node.js first", CtxModeNode, had)
+		if err := ctxNodeErr(); err != nil {
+			return nil, err
 		}
 	}
 	now, err := lane.on(a)
@@ -360,6 +384,19 @@ func SetCtxMode(id string, on bool) (*CtxModeView, error) {
 		pruneBackups()
 	}
 	return v, nil
+}
+
+// ctxNodeErr says why the node agents find can't run context-mode, nil
+// when it can.
+func ctxNodeErr() error {
+	if _, v := ctxNode(); v == "" || agent.Newer(CtxModeNode, v) {
+		had := "no Node.js was found"
+		if v != "" {
+			had = "Node.js is v" + v
+		}
+		return fmt.Errorf("context-mode needs Node.js %s or newer, and %s: install a newer Node.js first", CtxModeNode, had)
+	}
+	return nil
 }
 
 // ---- Claude Code ----

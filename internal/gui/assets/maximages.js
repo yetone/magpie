@@ -12,7 +12,28 @@ window.maxImagesField = function (p) {
   const im = input(was, t("e.g. 8 · or gemini-3-flash=10, comma separated"));
   im.classList.add("max-images");
   im.oninput = () => { if (draft) draft.maxImages = im.value; };
-  return field(t("Images per request"), im, t("The most images one request carries: the oldest are left out first, the latest message's kept; empty leaves it to the vendor"));
+  return [...field(t("Images per request"), im, t("The most images one request carries: the oldest are left out first, the latest message's kept; empty leaves it to the vendor")), ...imageSideField(p)];
+};
+
+// Image size (loved0ln on X: a relay strict about a request's bytes):
+// every image of the conversation fitted to this long edge and written
+// again smaller before it is sent (provider.ImageSide, image_shrink.go),
+// full size by default. A size set by hand from the CLI shows as its own.
+function imageSideField(p) {
+  const cur = String(draft?.imageSide ?? (p?.imageSide || ""));
+  const sides = [["", t("Full size")], ...[2048, 1024, 768].map((n) => [String(n), t("{n} px", { n })])];
+  if (cur && !sides.some(([id]) => id === cur)) sides.push([cur, t("{n} px", { n: cur })]);
+  const seg = segs(sides, cur === "0" ? "" : cur, (v) => { seg.dataset.side = v || "0"; if (draft) draft.imageSide = v || ""; });
+  seg.classList.add("image-side");
+  seg.dataset.side = cur || "0";
+  return field(t("Image size"), seg);
+}
+
+// imageSideOf is the editor's Image size as saved, 0 for full size; with
+// no field drawn it is undefined, and the save keeps what was set
+window.imageSideOf = (ed) => {
+  const seg = ed.querySelector(".segs.image-side");
+  return seg ? Number(seg.dataset.side) || 0 : undefined;
 };
 
 // maxImagesOf is the draft's Images per request as saved, by model id

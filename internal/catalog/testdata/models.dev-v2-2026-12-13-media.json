@@ -1,0 +1,1217 @@
+{
+ "alibaba-cn": {
+  "id": "alibaba-cn",
+  "models": {
+   "wan2.7-videoedit": {
+    "api": {
+     "videos": {
+      "base_url": "https://dashscope.aliyuncs.com",
+      "sdk": {}
+     }
+    },
+    "canonical_id": "alibaba/wan2.7",
+    "capabilities": {
+     "effort_updates": false,
+     "reasoning": {
+      "supported": false
+     },
+     "system_updates": false,
+     "temperature": false,
+     "tools": {
+      "supported": false
+     },
+     "top_k": false,
+     "top_p": false
+    },
+    "cost": {
+     "video": {
+      "input": {
+       "overrides": [
+        {
+         "price": 0.0897,
+         "when": {
+          "resolution": {
+           "equals": "720P"
+          }
+         }
+        }
+       ],
+       "price": 0.1496,
+       "unit": "second"
+      },
+      "output": {
+       "overrides": [
+        {
+         "price": 0.0897,
+         "when": {
+          "resolution": {
+           "equals": "720P"
+          }
+         }
+        }
+       ],
+       "price": 0.1496,
+       "unit": "second"
+      }
+     }
+    },
+    "description": "Video model for text, image and reference to video, with mixed image and video references and voice timbre cloning",
+    "family": "wan",
+    "id": "wan2.7-videoedit",
+    "last_updated": "2026-04-03",
+    "limit": {
+     "context": 0,
+     "output": 0
+    },
+    "modalities": {
+     "input": [
+      "text",
+      "image/jpeg",
+      "image/png",
+      "image/bmp",
+      "image/webp",
+      "video/mp4",
+      "video/quicktime"
+     ],
+     "output": [
+      "video/mp4"
+     ]
+    },
+    "name": "Wan2.7 Video Edit",
+    "open_weights": false,
+    "recommended_api": "videos",
+    "release_date": "2026-04-03",
+    "status": "deprecated",
+    "type": "video"
+   }
+  },
+  "name": "Alibaba (China)"
+ },
+ "cloudflare-ai-gateway": {
+  "id": "cloudflare-ai-gateway",
+  "models": {
+   "alibaba/qwen-image-3.0-pro": {
+    "api": {
+     "workers-ai-run": {
+      "base_url": "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai",
+      "sdk": {
+       "aisdk": "ai-gateway-provider"
+      }
+     }
+    },
+    "canonical_id": "alibaba/qwen-image-3.0-pro",
+    "capabilities": {
+     "effort_updates": false,
+     "reasoning": {
+      "supported": false
+     },
+     "system_updates": false,
+     "temperature": false,
+     "tools": {
+      "supported": false
+     },
+     "top_k": false,
+     "top_p": false
+    },
+    "cost": {
+     "image": {
+      "output": {
+       "overrides": [
+        {
+         "price": 0.07,
+         "when": {
+          "resolution": {
+           "equals": "2k"
+          }
+         }
+        }
+       ],
+       "price": 0.04,
+       "unit": "image"
+      }
+     }
+    },
+    "description": "Higher-quality Qwen-Image-3.0 for complex layouts, small text and photographic detail",
+    "family": "qwen-image-pro",
+    "id": "alibaba/qwen-image-3.0-pro",
+    "last_updated": "2026-08-05",
+    "limit": {
+     "context": 0,
+     "input": 4500,
+     "output": 0
+    },
+    "modalities": {
+     "input": [
+      "text"
+     ],
+     "output": [
+      "image/png"
+     ]
+    },
+    "name": "Qwen-Image-3.0-Pro",
+    "open_weights": false,
+    "recommended_api": "workers-ai-run",
+    "release_date": "2026-08-05",
+    "type": "image"
+   },
+   "black-forest-labs/flux-2-flex": {
+    "api": {
+     "workers-ai-run": {
+      "base_url": "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai",
+      "sdk": {
+       "aisdk": "ai-gateway-provider"
+      }
+     }
+    },
+    "canonical_id": "black-forest-labs/flux-2-flex",
+    "capabilities": {
+     "effort_updates": false,
+     "reasoning": {
+      "supported": false
+     },
+     "system_updates": false,
+     "temperature": false,
+     "tools": {
+      "supported": false
+     },
+     "top_k": false,
+     "top_p": false
+    },
+    "cost": {
+     "image": {
+      "input": {
+       "price": 0.05,
+       "unit": "megapixel"
+      },
+      "output": {
+       "price": 0.05,
+       "unit": "megapixel"
+      }
+     }
+    },
+    "description": "Image generation and editing model with adjustable steps and guidance, tuned for typography",
+    "family": "flux-flex",
+    "id": "black-forest-labs/flux-2-flex",
+    "last_updated": "2025-11-25",
+    "limit": {
+     "context": 0,
+     "output": 0
+    },
+    "modalities": {
+     "input": [
+      "text",
+      "image/png",
+      "image/jpeg",
+      "image/webp"
+     ],
+     "output": [
+      "image/jpeg",
+      "image/png",
+      "image/webp"
+     ]
+    },
+    "name": "FLUX.2 [flex]",
+    "open_weights": false,
+    "recommended_api": "workers-ai-run",
+    "release_date": "2025-11-25",
+    "type": "image"
+   }
+  },
+  "name": "Cloudflare AI Gateway"
+ },
+ "google": {
+  "id": "google",
+  "models": {
+   "gemini-2.5-flash-image": {
+    "api": {
+     "generate-content": {
+      "base_url": "https://generativelanguage.googleapis.com/v1beta",
+      "sdk": {
+       "aisdk": "@ai-sdk/google",
+       "opencodeai": "@opencode/ai/providers/google"
+      }
+     },
+     "images": {
+      "base_url": "https://generativelanguage.googleapis.com/v1beta",
+      "sdk": {
+       "aisdk": "@ai-sdk/google",
+       "opencodeai": "@opencode/ai/providers/google/images"
+      }
+     },
+     "interactions": {
+      "base_url": "https://generativelanguage.googleapis.com/v1beta",
+      "sdk": {
+       "aisdk": "@ai-sdk/google",
+       "opencodeai": "@opencode/ai/providers/google/interactions-images"
+      }
+     }
+    },
+    "canonical_id": "google/gemini-2.5-flash-image",
+    "capabilities": {
+     "batch": true,
+     "cache": false,
+     "effort_updates": false,
+     "reasoning": {
+      "supported": false
+     },
+     "service_tier": [
+      "flex",
+      "priority"
+     ],
+     "system_updates": false,
+     "temperature": true,
+     "tools": {
+      "supported": false
+     },
+     "top_k": true,
+     "top_p": true
+    },
+    "cost": {
+     "image": {
+      "output": {
+       "price": 30
+      }
+     },
+     "multipliers": [
+      {
+       "factor": 1.8,
+       "when": {
+        "service_tier": {
+         "equals": "priority"
+        }
+       }
+      },
+      {
+       "factor": 0.5,
+       "when": {
+        "service_tier": {
+         "equals": "flex"
+        }
+       }
+      },
+      {
+       "factor": {
+        "image": 0.5,
+        "text": 0.5
+       },
+       "when": {
+        "batch": {
+         "equals": true
+        }
+       }
+      }
+     ],
+     "text": {
+      "input": {
+       "price": 0.3
+      },
+      "output": {
+       "price": 2.5
+      }
+     }
+    },
+    "description": "Nano Banana image model for fast generation, edits, and character-consistent assets",
+    "family": "nano-banana",
+    "id": "gemini-2.5-flash-image",
+    "knowledge": "2025-06",
+    "last_updated": "2025-10-02",
+    "limit": {
+     "context": 65536,
+     "output": 32768
+    },
+    "modalities": {
+     "input": [
+      "text",
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+      "image/heic",
+      "image/heif"
+     ],
+     "output": [
+      "text",
+      "image/png",
+      "image/jpeg"
+     ]
+    },
+    "name": "Nano Banana",
+    "open_weights": false,
+    "recommended_api": "images",
+    "release_date": "2025-10-02",
+    "status": "deprecated",
+    "type": "image"
+   }
+  },
+  "name": "Google"
+ },
+ "groq": {
+  "id": "groq",
+  "models": {
+   "whisper-large-v3": {
+    "api": {
+     "transcriptions": {
+      "base_url": "https://api.groq.com/openai/v1",
+      "sdk": {
+       "aisdk": "@ai-sdk/groq",
+       "opencodeai": "@opencode/ai/providers/openai-compatible/transcriptions"
+      }
+     }
+    },
+    "canonical_id": "openai/whisper-large-v3",
+    "capabilities": {
+     "batch": true,
+     "effort_updates": false,
+     "reasoning": {
+      "supported": false
+     },
+     "system_updates": false,
+     "temperature": true,
+     "tools": {
+      "supported": false
+     },
+     "top_k": false,
+     "top_p": false
+    },
+    "cost": {
+     "audio": {
+      "input": {
+       "price": 0.00185,
+       "unit": "minute"
+      }
+     },
+     "multipliers": [
+      {
+       "factor": {
+        "audio": 0.5
+       },
+       "when": {
+        "batch": {
+         "equals": true
+        }
+       }
+      }
+     ]
+    },
+    "description": "Speech transcription model for accurate audio-to-text and captioning workflows",
+    "family": "whisper",
+    "id": "whisper-large-v3",
+    "last_updated": "2023-11-06",
+    "limit": {
+     "context": 448,
+     "output": 448
+    },
+    "modalities": {
+     "input": [
+      "audio/flac",
+      "audio/mpeg",
+      "audio/mp4",
+      "audio/ogg",
+      "audio/wav",
+      "audio/webm"
+     ],
+     "output": [
+      "text"
+     ]
+    },
+    "name": "Whisper",
+    "open_weights": true,
+    "recommended_api": "transcriptions",
+    "release_date": "2023-11-06",
+    "type": "transcription"
+   }
+  },
+  "name": "Groq"
+ },
+ "minimax": {
+  "id": "minimax",
+  "models": {
+   "image-01": {
+    "api": {
+     "images": {
+      "base_url": "https://api.minimax.io/v1",
+      "sdk": {
+       "opencodeai": "@opencode/ai/providers/minimax/images"
+      }
+     }
+    },
+    "canonical_id": "minimax/image-01",
+    "capabilities": {
+     "effort_updates": false,
+     "reasoning": {
+      "supported": false
+     },
+     "system_updates": false,
+     "temperature": false,
+     "tools": {
+      "supported": false
+     },
+     "top_k": false,
+     "top_p": false
+    },
+    "cost": {
+     "image": {
+      "output": {
+       "price": 0.0035,
+       "unit": "image"
+      }
+     }
+    },
+    "description": "MiniMax text-to-image generation model. The API also takes one character (portrait) reference to keep a person consistent, but it cannot edit an input image",
+    "family": "minimax-image",
+    "id": "image-01",
+    "last_updated": "2026-08-25",
+    "limit": {
+     "context": 0,
+     "output": 0
+    },
+    "modalities": {
+     "input": [
+      "text"
+     ],
+     "output": [
+      "image/jpeg"
+     ]
+    },
+    "name": "MiniMax image-01",
+    "open_weights": false,
+    "recommended_api": "images",
+    "release_date": "2025-02-15",
+    "type": "image"
+   },
+   "speech-02-hd": {
+    "api": {
+     "speech": {
+      "base_url": "https://api.minimax.io/v1",
+      "path": "/t2a_v2",
+      "sdk": {}
+     }
+    },
+    "canonical_id": "minimax/speech-02-hd",
+    "capabilities": {
+     "effort_updates": false,
+     "reasoning": {
+      "supported": false
+     },
+     "system_updates": false,
+     "temperature": false,
+     "tools": {
+      "supported": false
+     },
+     "top_k": false,
+     "top_p": false
+    },
+    "cost": {
+     "text": {
+      "input": {
+       "price": 100,
+       "unit": "character"
+      }
+     }
+    },
+    "description": "High-fidelity text-to-speech model with voice cloning",
+    "family": "minimax-speech",
+    "id": "speech-02-hd",
+    "last_updated": "2025-04-02",
+    "limit": {
+     "context": 0,
+     "output": 0
+    },
+    "modalities": {
+     "input": [
+      "text"
+     ],
+     "output": [
+      "audio/mpeg",
+      "audio/pcm",
+      "audio/flac",
+      "audio/wav",
+      "audio/basic",
+      "audio/opus"
+     ]
+    },
+    "name": "Speech 02 HD",
+    "open_weights": false,
+    "recommended_api": "speech",
+    "release_date": "2025-04-02",
+    "type": "speech"
+   }
+  },
+  "name": "MiniMax (minimax.io)"
+ },
+ "nvidia": {
+  "id": "nvidia",
+  "models": {
+   "qwen/qwen-image": {
+    "api": {
+     "chat-completions": {
+      "base_url": "https://integrate.api.nvidia.com/v1",
+      "sdk": {
+       "aisdk": "@ai-sdk/openai-compatible",
+       "opencodeai": "@opencode/ai/providers/openai-compatible"
+      }
+     }
+    },
+    "capabilities": {
+     "effort_updates": false,
+     "reasoning": {
+      "supported": false
+     },
+     "structured_output": false,
+     "system_updates": false,
+     "temperature": false,
+     "tools": {
+      "supported": false
+     }
+    },
+    "cost": {
+     "text": {
+      "input": {
+       "price": 0
+      },
+      "output": {
+       "price": 0
+      }
+     }
+    },
+    "description": "Text-to-image foundation model with multilingual text rendering",
+    "family": "qwen-image",
+    "id": "qwen/qwen-image",
+    "last_updated": "2025-08-07",
+    "limit": {
+     "context": 0,
+     "output": 0
+    },
+    "modalities": {
+     "input": [
+      "text"
+     ],
+     "output": [
+      "image/jpeg"
+     ]
+    },
+    "name": "Qwen Image",
+    "open_weights": false,
+    "recommended_api": "chat-completions",
+    "release_date": "2025-08-07",
+    "type": "image"
+   }
+  },
+  "name": "Nvidia"
+ },
+ "openai": {
+  "id": "openai",
+  "models": {
+   "gpt-4o-mini-tts": {
+    "api": {
+     "speech": {
+      "base_url": "https://api.openai.com/v1",
+      "sdk": {
+       "aisdk": "@ai-sdk/openai",
+       "opencodeai": "@opencode/ai/providers/openai/speech"
+      }
+     }
+    },
+    "canonical_id": "openai/gpt-4o-mini-tts",
+    "capabilities": {
+     "effort_updates": false,
+     "reasoning": {
+      "supported": false
+     },
+     "system_updates": false,
+     "temperature": false,
+     "tools": {
+      "supported": false
+     },
+     "top_k": false,
+     "top_p": false
+    },
+    "cost": {
+     "audio": {
+      "output": {
+       "price": 12
+      }
+     },
+     "text": {
+      "input": {
+       "price": 0.6
+      }
+     }
+    },
+    "description": "Text-to-speech model powered by GPT-4o Mini with steerable voice delivery",
+    "family": "gpt-tts-mini",
+    "id": "gpt-4o-mini-tts",
+    "last_updated": "2025-03-20",
+    "limit": {
+     "context": 2000,
+     "output": 0
+    },
+    "modalities": {
+     "input": [
+      "text"
+     ],
+     "output": [
+      "audio/mpeg",
+      "audio/opus",
+      "audio/aac",
+      "audio/flac",
+      "audio/wav",
+      "audio/pcm"
+     ]
+    },
+    "name": "GPT-4o Mini TTS",
+    "open_weights": false,
+    "recommended_api": "speech",
+    "release_date": "2025-03-20",
+    "status": "deprecated",
+    "type": "speech"
+   },
+   "gpt-4o-transcribe": {
+    "api": {
+     "realtime": {
+      "base_url": "https://api.openai.com/v1",
+      "sdk": {}
+     },
+     "transcriptions": {
+      "base_url": "https://api.openai.com/v1",
+      "sdk": {
+       "aisdk": "@ai-sdk/openai",
+       "opencodeai": "@opencode/ai/providers/openai/transcriptions"
+      }
+     }
+    },
+    "canonical_id": "openai/gpt-4o-transcribe",
+    "capabilities": {
+     "effort_updates": false,
+     "reasoning": {
+      "supported": false
+     },
+     "system_updates": false,
+     "temperature": true,
+     "tools": {
+      "supported": false
+     },
+     "top_k": false,
+     "top_p": false
+    },
+    "cost": {
+     "audio": {
+      "input": {
+       "price": 2.5
+      }
+     },
+     "text": {
+      "input": {
+       "price": 2.5
+      },
+      "output": {
+       "price": 10
+      }
+     }
+    },
+    "description": "Speech-to-text model powered by GPT-4o for accurate transcription",
+    "family": "gpt-transcribe",
+    "id": "gpt-4o-transcribe",
+    "knowledge": "2024-06-01",
+    "last_updated": "2025-03-20",
+    "limit": {
+     "context": 16000,
+     "output": 2000
+    },
+    "modalities": {
+     "input": [
+      "text",
+      "audio/flac",
+      "audio/mpeg",
+      "audio/mp4",
+      "audio/ogg",
+      "audio/wav",
+      "audio/webm",
+      "audio/pcm",
+      "audio/pcmu",
+      "audio/pcma"
+     ],
+     "output": [
+      "text"
+     ]
+    },
+    "name": "GPT-4o Transcribe",
+    "open_weights": false,
+    "recommended_api": "transcriptions",
+    "release_date": "2025-03-20",
+    "status": "deprecated",
+    "type": "transcription"
+   },
+   "gpt-image-2": {
+    "api": {
+     "images": {
+      "base_url": "https://api.openai.com/v1",
+      "sdk": {
+       "aisdk": "@ai-sdk/openai",
+       "opencodeai": "@opencode/ai/providers/openai/images"
+      }
+     }
+    },
+    "canonical_id": "openai/gpt-image-2",
+    "capabilities": {
+     "batch": true,
+     "effort_updates": false,
+     "reasoning": {
+      "supported": false
+     },
+     "system_updates": false,
+     "temperature": false,
+     "tools": {
+      "supported": false
+     },
+     "top_k": false,
+     "top_p": false
+    },
+    "cost": {
+     "image": {
+      "input": {
+       "cache": {
+        "read": 2
+       },
+       "price": 8
+      },
+      "output": {
+       "price": 30
+      }
+     },
+     "multipliers": [
+      {
+       "factor": {
+        "image": 0.5,
+        "text": 0.5
+       },
+       "when": {
+        "batch": {
+         "equals": true
+        }
+       }
+      }
+     ],
+     "text": {
+      "input": {
+       "cache": {
+        "read": 1.25
+       },
+       "price": 5
+      }
+     }
+    },
+    "description": "Image model for prompt-driven generation, editing, and visual design workflows",
+    "family": "gpt-image",
+    "id": "gpt-image-2",
+    "last_updated": "2026-04-21",
+    "limit": {
+     "context": 0,
+     "input": 0,
+     "output": 0
+    },
+    "modalities": {
+     "input": [
+      "text",
+      "image/jpeg",
+      "image/png",
+      "image/webp"
+     ],
+     "output": [
+      "image/png",
+      "image/jpeg",
+      "image/webp"
+     ]
+    },
+    "name": "gpt-image-2",
+    "open_weights": false,
+    "recommended_api": "images",
+    "release_date": "2026-04-21",
+    "status": "deprecated",
+    "type": "image"
+   },
+   "text-embedding-3-small": {
+    "api": {
+     "embeddings": {
+      "base_url": "https://api.openai.com/v1",
+      "sdk": {
+       "aisdk": "@ai-sdk/openai",
+       "opencodeai": "@opencode/ai/providers/openai/embeddings"
+      }
+     }
+    },
+    "capabilities": {
+     "effort_updates": false,
+     "reasoning": {
+      "supported": false
+     },
+     "system_updates": false,
+     "temperature": false,
+     "tools": {
+      "supported": false
+     }
+    },
+    "cost": {
+     "text": {
+      "input": {
+       "price": 0.02
+      },
+      "output": {
+       "price": 0
+      }
+     }
+    },
+    "description": "Embedding model for semantic search, retrieval, clustering, and ranking pipelines",
+    "family": "text-embedding",
+    "id": "text-embedding-3-small",
+    "knowledge": "2024-01",
+    "last_updated": "2024-01-25",
+    "limit": {
+     "context": 8191,
+     "output": 1536
+    },
+    "modalities": {
+     "input": [
+      "text"
+     ],
+     "output": [
+      "text"
+     ]
+    },
+    "name": "text-embedding-3-small",
+    "open_weights": false,
+    "recommended_api": "embeddings",
+    "release_date": "2024-01-25",
+    "type": "embedding"
+   },
+   "tts-1": {
+    "api": {
+     "speech": {
+      "base_url": "https://api.openai.com/v1",
+      "sdk": {
+       "aisdk": "@ai-sdk/openai",
+       "opencodeai": "@opencode/ai/providers/openai/speech"
+      }
+     }
+    },
+    "canonical_id": "openai/tts-1",
+    "capabilities": {
+     "effort_updates": false,
+     "reasoning": {
+      "supported": false
+     },
+     "system_updates": false,
+     "temperature": false,
+     "tools": {
+      "supported": false
+     },
+     "top_k": false,
+     "top_p": false
+    },
+    "cost": {
+     "text": {
+      "input": {
+       "price": 15,
+       "unit": "character"
+      }
+     }
+    },
+    "description": "Text-to-speech model optimized for low latency",
+    "family": "gpt-tts",
+    "id": "tts-1",
+    "last_updated": "2023-11-06",
+    "limit": {
+     "context": 0,
+     "output": 0
+    },
+    "modalities": {
+     "input": [
+      "text"
+     ],
+     "output": [
+      "audio/mpeg",
+      "audio/opus",
+      "audio/aac",
+      "audio/flac",
+      "audio/wav",
+      "audio/pcm"
+     ]
+    },
+    "name": "TTS-1",
+    "open_weights": false,
+    "recommended_api": "speech",
+    "release_date": "2023-11-06",
+    "status": "deprecated",
+    "type": "speech"
+   },
+   "whisper-1": {
+    "api": {
+     "transcriptions": {
+      "base_url": "https://api.openai.com/v1",
+      "sdk": {
+       "aisdk": "@ai-sdk/openai",
+       "opencodeai": "@opencode/ai/providers/openai/transcriptions"
+      }
+     }
+    },
+    "canonical_id": "openai/whisper-1",
+    "capabilities": {
+     "effort_updates": false,
+     "reasoning": {
+      "supported": false
+     },
+     "system_updates": false,
+     "temperature": true,
+     "tools": {
+      "supported": false
+     },
+     "top_k": false,
+     "top_p": false
+    },
+    "cost": {
+     "audio": {
+      "input": {
+       "price": 0.006,
+       "unit": "minute"
+      }
+     }
+    },
+    "description": "General-purpose speech recognition model for transcription and translation",
+    "family": "whisper",
+    "id": "whisper-1",
+    "last_updated": "2023-03-01",
+    "limit": {
+     "context": 0,
+     "output": 0
+    },
+    "modalities": {
+     "input": [
+      "audio/flac",
+      "audio/mpeg",
+      "audio/mp4",
+      "audio/ogg",
+      "audio/wav",
+      "audio/webm"
+     ],
+     "output": [
+      "text"
+     ]
+    },
+    "name": "Whisper",
+    "open_weights": false,
+    "recommended_api": "transcriptions",
+    "release_date": "2023-03-01",
+    "status": "deprecated",
+    "type": "transcription"
+   }
+  },
+  "name": "OpenAI"
+ },
+ "xai": {
+  "id": "xai",
+  "models": {
+   "grok-imagine-image": {
+    "api": {
+     "images": {
+      "base_url": "https://api.x.ai/v1",
+      "sdk": {
+       "aisdk": "@ai-sdk/xai",
+       "opencodeai": "@opencode/ai/providers/xai/images"
+      }
+     }
+    },
+    "canonical_id": "xai/grok-imagine-image",
+    "capabilities": {
+     "batch": true,
+     "effort_updates": false,
+     "reasoning": {
+      "supported": false
+     },
+     "system_updates": false,
+     "temperature": false,
+     "tools": {
+      "supported": false
+     },
+     "top_k": false,
+     "top_p": false
+    },
+    "cost": {
+     "image": {
+      "input": {
+       "price": 0.002,
+       "unit": "image"
+      },
+      "output": {
+       "price": 0.02,
+       "unit": "image"
+      }
+     }
+    },
+    "description": "Image model for prompt-driven generation, editing, and visual design workflows",
+    "family": "grok-imagine-image",
+    "id": "grok-imagine-image",
+    "last_updated": "2026-01-28",
+    "limit": {
+     "context": 16000,
+     "output": 0
+    },
+    "modalities": {
+     "input": [
+      "text",
+      "image/jpeg",
+      "image/png",
+      "image/webp"
+     ],
+     "output": [
+      "image/jpeg",
+      "image/png"
+     ]
+    },
+    "name": "Grok Imagine Image",
+    "open_weights": false,
+    "recommended_api": "images",
+    "release_date": "2026-01-28",
+    "type": "image"
+   },
+   "grok-imagine-video": {
+    "api": {
+     "videos": {
+      "base_url": "https://api.x.ai/v1",
+      "sdk": {
+       "aisdk": "@ai-sdk/xai",
+       "opencodeai": "@opencode/ai/providers/xai/videos"
+      }
+     }
+    },
+    "canonical_id": "xai/grok-imagine-video",
+    "capabilities": {
+     "batch": true,
+     "effort_updates": false,
+     "reasoning": {
+      "supported": false
+     },
+     "system_updates": false,
+     "temperature": false,
+     "tools": {
+      "supported": false
+     },
+     "top_k": false,
+     "top_p": false
+    },
+    "cost": {
+     "image": {
+      "input": {
+       "price": 0.002,
+       "unit": "image"
+      }
+     },
+     "video": {
+      "input": {
+       "price": 0.01,
+       "unit": "second"
+      },
+      "output": {
+       "overrides": [
+        {
+         "price": 0.07,
+         "when": {
+          "resolution": {
+           "equals": "720p"
+          }
+         }
+        }
+       ],
+       "price": 0.05,
+       "unit": "second"
+      }
+     }
+    },
+    "description": "Video model for text-to-video, image-to-video, video editing and extension with native synchronized audio",
+    "family": "grok-imagine-video",
+    "id": "grok-imagine-video",
+    "last_updated": "2026-01-28",
+    "limit": {
+     "context": 0,
+     "output": 0
+    },
+    "modalities": {
+     "input": [
+      "text",
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "video/mp4"
+     ],
+     "output": [
+      "video/mp4"
+     ]
+    },
+    "name": "Grok Imagine Video",
+    "open_weights": false,
+    "recommended_api": "videos",
+    "release_date": "2026-01-28",
+    "type": "video"
+   }
+  },
+  "name": "SpaceXSI"
+ },
+ "zai": {
+  "id": "zai",
+  "models": {
+   "cogview-4-250304": {
+    "api": {
+     "images": {
+      "base_url": "https://api.z.ai/api/paas/v4",
+      "sdk": {
+       "aisdk": "@ai-sdk/openai-compatible",
+       "opencodeai": "@opencode/ai/providers/zai/images"
+      }
+     }
+    },
+    "canonical_id": "zhipuai/cogview-4",
+    "capabilities": {
+     "effort_updates": false,
+     "reasoning": {
+      "supported": false
+     },
+     "system_updates": false,
+     "temperature": false,
+     "tools": {
+      "supported": false
+     },
+     "top_k": false,
+     "top_p": false
+    },
+    "cost": {
+     "image": {
+      "output": {
+       "price": 0.01,
+       "unit": "image"
+      }
+     }
+    },
+    "description": "Open text-to-image model with bilingual Chinese and English prompts, in-image Chinese text rendering and any resolution from 512 to 2048 px",
+    "family": "cogview",
+    "id": "cogview-4-250304",
+    "last_updated": "2025-03-04",
+    "limit": {
+     "context": 1024,
+     "output": 0
+    },
+    "modalities": {
+     "input": [
+      "text"
+     ],
+     "output": [
+      "image"
+     ]
+    },
+    "name": "CogView-4",
+    "open_weights": true,
+    "recommended_api": "images",
+    "release_date": "2025-03-04",
+    "type": "image"
+   }
+  },
+  "name": "Z.AI"
+ }
+}

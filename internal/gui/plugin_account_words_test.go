@@ -10,21 +10,31 @@ import (
 	"github.com/yetone/magpie/internal/plugin"
 )
 
-// The editor calls a plugin provider's accounts Keys only when every saved
-// account is an API key (#7819); an API method on offer says nothing about
-// the OAuth accounts already saved, and no accounts keep Accounts.
+// The editor calls a plugin provider's accounts Keys only when the plugin
+// offers a real API-key method and every saved account is an API key
+// (#7819). An API method on offer says nothing about OAuth accounts already
+// saved, OAuth-only or keyless-only plugins whose callbacks saved OpenCode
+// "api" records keep Accounts, and no accounts keep Accounts.
 func TestPluginSubscriptionsNameOnlyActualKeys(t *testing.T) {
 	t.Cleanup(func() { plugin.UseCached(nil) })
+	apiMethod := []plugin.Method{{Type: "api"}}
 	for _, c := range []struct {
-		name  string
-		types []string
-		keys  bool
+		name    string
+		methods []plugin.Method
+		types   []string
+		keys    bool
 	}{
-		{"keys", []string{"api", "api"}, true},
-		{"oauth", []string{"oauth", "oauth"}, false},
-		{"mixed", []string{"api", "oauth"}, false},
-		{"unknown", []string{"api", ""}, false},
-		{"empty", nil, false},
+		{"keys", apiMethod, []string{"api", "api"}, true},
+		{"keyAsked", []plugin.Method{{Type: "api", KeyAsked: true}}, []string{"api"}, true},
+		{"keylessKeyAsked", []plugin.Method{{Type: "api", Keyless: true, KeyAsked: true}}, []string{"api"}, true},
+		{"mixedMethodsAllAPI", []plugin.Method{{Type: "oauth"}, {Type: "api"}}, []string{"api", "api"}, true},
+		{"oauthOnlyWithAPIAuth", []plugin.Method{{Type: "oauth", Label: "Sign in with Google"}}, []string{"api", "api"}, false},
+		{"keylessOnly", []plugin.Method{{Type: "api", Keyless: true}}, []string{"api"}, false},
+		{"noMethods", nil, []string{"api"}, false},
+		{"oauth", apiMethod, []string{"oauth", "oauth"}, false},
+		{"mixed", apiMethod, []string{"api", "oauth"}, false},
+		{"unknown", apiMethod, []string{"api", ""}, false},
+		{"empty", apiMethod, nil, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cfg := pluginsSandbox(t)
@@ -34,7 +44,7 @@ func TestPluginSubscriptionsNameOnlyActualKeys(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(cfg, "plugins.json"), []byte(`{"plugins":[{"spec":"account-words-fixture"}]}`), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			pp := plugin.Provider{ID: "account-words-fixture", Spec: "account-words-fixture", Methods: []plugin.Method{{Type: "api"}}}
+			pp := plugin.Provider{ID: "account-words-fixture", Spec: "account-words-fixture", Methods: c.methods}
 			auth := map[string]map[string]string{}
 			for i, typ := range c.types {
 				auth[fmt.Sprintf("%s#%d", pp.ID, i)] = map[string]string{"type": typ, "key": "fixture-api-credential"}

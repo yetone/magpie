@@ -3,7 +3,6 @@ package gateway
 import (
 	"context"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/yetone/magpie/internal/access"
@@ -105,19 +104,7 @@ func agentSummaryAsk(body []byte) bool {
 		return false
 	}
 	req, err := parseAnthropic(body)
-	if err != nil || len(req.Messages) == 0 {
-		return false
-	}
-	last := req.Messages[len(req.Messages)-1]
-	if last.Role != "user" || len(last.Parts) == 0 {
-		return false
-	}
-	p := last.Parts[len(last.Parts)-1]
-	if p.Kind != Text {
-		return false
-	}
-	ask := strings.TrimSpace(p.Text)
-	return strings.HasPrefix(ask, "Describe your ") && strings.Contains(ask, " in 3-5 words")
+	return err == nil && agentSummaryReq(req)
 }
 
 func (o *observed) end(call Call, millis int64) {
@@ -144,17 +131,7 @@ func (o *observed) attempt(call Call, attempt Try, providerID, effort string, he
 		Millis: time.Since(attempt.Start).Milliseconds(), Status: attempt.Status, TTFT: attempt.TTFT, FirstText: attempt.FirstText, FirstReasoning: attempt.FirstReasoning, ReasoningHidden: attempt.ReasoningHidden, CallerKeyName: o.keyName}
 	canceledAs(&rec, attempt.Status, attempt.Error)
 	if wanted := usage.ObservedBodies(); wanted != usage.NoBodies {
-		reply, cut := capture.body.text(), capture.body.truncated
-		if !held.passing {
-			data := held.held.Bytes()
-			cut = len(data) > callBodyLimit
-			reply = string(data[:min(len(data), callBodyLimit)])
-		}
-		// Apply the same capture limit and masking to held responses.
-		var body capturedBody
-		body.add([]byte(reply))
 		bodies := call
-		bodies.ResponseBody, bodies.ResponseTruncated = body.text(), cut || body.truncated
 		if wanted == usage.WholeBodies {
 			if !held.passing {
 				bodies.wholeOut = held.held.Bytes()
@@ -164,6 +141,18 @@ func (o *observed) attempt(call Call, attempt Try, providerID, effort string, he
 				if data, err := capture.whole.read(); err == nil {
 					bodies.wholeOut = data
 				}
+			}
+		}
+		// The reply's first callBodyLimit bytes, copied once, unless the
+		// whole reply goes instead: the capture is held to that limit
+		// already, and a held reply is cut to it here. Each went through a
+		// capturedBody again too, three more copies of up to 256 KiB an
+		// attempt, made for a whole body as well and then not sent.
+		if bodies.wholeOut == nil {
+			if held.passing {
+				bodies.ResponseBody, bodies.ResponseTruncated = capture.body.text(), capture.body.truncated
+			} else {
+				bodies.ResponseBody, bodies.ResponseTruncated = captureRequestBody(held.held.Bytes())
 			}
 		}
 		withBodies(&rec, &bodies)

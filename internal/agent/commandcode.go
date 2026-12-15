@@ -31,7 +31,7 @@ func commandCodeIn(at place) *Agent {
 	path := filepath.Join(dir, "settings.json")
 	providers := filepath.Join(dir, "providers.json")
 	// an api the user set on magpie's provider is theirs (protocolKept)
-	ccProviderJSON := protocolKept(providers, "provider."+magpieID, "api", commandCodeServed, func() any { return ccProviderJSONAt(at.v1()) })
+	ccProviderJSON := protocolKept(providers, "provider."+magpieID, "api", commandCodeServed, func() any { return ccProviderJSONAt(at.keyedV1()) })
 	get := func(k string) string { v, _ := edit.GetJSON(path, k); return v }
 	dropMagpie := func() error {
 		if _, err := os.Stat(providers); err != nil {
@@ -62,7 +62,7 @@ func commandCodeIn(at place) *Agent {
 				return "Command Code's modelProvider (settings.json) is " + orDefault(p) + ", so it no longer asks magpie"
 			}
 			return wiringOff("Command Code", providers, func(k string) (string, bool) { return edit.GetJSON(providers, "provider."+magpieID+"."+k) },
-				"baseURL", at.v1())
+				"baseURL", at.keyedV1())
 		},
 		Fields: []Field{{
 			Key: "model", Label: "model",

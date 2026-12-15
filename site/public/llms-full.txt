@@ -76,7 +76,7 @@ Keys live in `~/.config/magpie/providers.json`, readable by you alone. magpie ne
 
 ## 2 · Pick a model for each agent
 
-The Agents tab has a row for each agent installed or configured on this machine. magpie knows Claude Code, Codex, Gemini CLI, OpenCode, MiMo Code, DevEco Code, Pi, Goose, Cursor CLI, Copilot CLI, Crush, DeepSeek Harness, Command Code, omp, OmO, Devin, Hermes Agent, MiniMax Code, Grok Build, ZCode, OpenHanako and Alma.
+The Agents tab has a row for each agent installed or configured on this machine. magpie knows Claude Code, Codex, Gemini CLI, OpenCode, MiMo Code, DevEco Code, Pi, Goose, Cursor CLI, Copilot CLI, Crush, DeepSeek Harness, Command Code, omp, OmO, Devin, Hermes Agent, MiniMax Code, Grok Build CLI, ZCode, OpenHanako and Alma.
 
 - **Click the model.** to open the picker. Models are grouped: the agent’s own, your routing groups, then each provider you added. Type to filter, or type any model id that is not listed.
 - **Reasoning effort.** , where the agent has it (Codex’s *effort*, Pi’s *thinking*), is a slider under the list.
@@ -10851,6 +10851,19 @@ It answers the same as the app’s own pages do, under `/v1/magpie/admin/`: `GET
 
 A key that is read-only, the extension’s, issued or short-lived, or the sharing key, can’t have it. A web page can’t call it, with a key or without (any request with `Origin` or `Sec-Fetch-*` is refused), and nor can a request under another name for this computer. Shared over the network, only a key set to `any` gets in.
 
+A key can be allowed to write the Library’s instructions (what agents are given as their system prompt) and skills, and nothing else, with no Git sync: from the key’s menu in the app, Advanced › Library API, or from the command line. It is apart from the management API: such a key gets `403` on every other route, and a key that manages magpie gets `403` on these.
+
+```
+magpie gateway-key add provision
+magpie gateway-key library <id> any
+B=http://127.0.0.1:3425/v1/magpie/admin/library
+curl -s -X POST $B/instructions/save -H "Authorization: Bearer $KEY" -d '{"shared":"Answer in plain words."}'
+curl -s -X POST $B/skills/install -H "Authorization: Bearer $KEY" -d '{"source":"anthropics/skills"}'
+curl -s -X POST $B/skills/auto-update -H "Authorization: Bearer $KEY" -d '{"on":true}'
+```
+
+Routes: `GET instructions`, `POST instructions/save`, `GET skills`, and `POST skills/{install,update,update-all,remove,auto-update}`. A skill is installed only from a repository over https (GitHub’s `owner/repo` or an `https://` git address), never from a folder on this computer or over SSH. The answers never carry the MCP servers or their keys.
+
 ## Memory from other computers
 
 Magpie Memory answers the agents on this computer. To let an agent on another computer read and save it too, give that agent a gateway key of its own and allow it, from the key’s menu in the app under Advanced › Magpie Memory, or from the command line:
@@ -10970,11 +10983,13 @@ docker exec -it magpie magpie accounts add codex
 
 Open the link it prints, sign in, then paste the address the browser ended on. The browser UI can also import sign-ins from a file.
 
-A Claude subscription is signed in to and answered through Claude Code, which the image doesn’t have. Have magpie download Anthropic’s own build first: it says the version, where it comes from and where it goes, asks, and checks the download’s SHA-256 against Anthropic’s manifest. It is kept in `/config/cache`, on the volume, so a new image keeps it, and magpie keeps it at Claude Code’s newest release by itself: it looks a minute after it starts and every six hours, and downloads a newer one the same way. Nothing needs installing again after an update. To hold a version, set `-e DISABLE_AUTOUPDATER=1`. `magpie accounts add claude` offers it too when Claude Code is missing.
+A Claude subscription is signed in to and answered through Claude Code, which the image doesn’t have. Nothing needs typing for it: the Claude sign-in on Providers downloads it first, then signs in, its address pasted as above. A Claude account added by setup-token or import has it downloaded too, and so does the first request for a Claude account while it is still missing: that request is answered that magpie is downloading it, and a minute or two later the account answers. magpie downloads Anthropic’s own build and checks its SHA-256 against Anthropic’s manifest. It is kept in `/config/cache`, on the volume, so a new image keeps it, and magpie keeps it at Claude Code’s newest release by itself: it looks a minute after it starts and every six hours, and downloads a newer one the same way. Nothing needs installing again after an update. To hold a version, set `-e DISABLE_AUTOUPDATER=1`. From a terminal, this downloads it at once, saying the version, where it comes from and where it goes, and `magpie accounts add claude` offers it too when Claude Code is missing:
 
 ```
 docker exec -it magpie magpie claude-code install
 ```
+
+To have magpie download no Claude Code, turn off Download Claude Code automatically in the Claude subscription’s Advanced, or run `magpie claude-code auto off`. It is on unless you turn it off. Off, magpie runs only a Claude Code you installed, and a sign-in or request without one says to install it; a copy magpie downloaded before is no longer run, and a button beside the switch, or `magpie claude-code remove`, deletes it.
 
 A Grok (SuperGrok) subscription signs in through xAI’s Grok Build CLI, which the image doesn’t have either. Its sign-in, in the browser UI or with `magpie plugin login grok`, installs it first, as xAI’s installer does: the stable version from `x.ai/cli`, kept in `/config/home/.grok`. To use a Grok Build binary you put on the volume yourself, set `GROK_BIN_DIR` to the folder holding it.
 
@@ -11015,7 +11030,7 @@ Everything magpie writes is under `/config`, so a restart, or a new container on
 | --- | --- |
 | `/config/magpie` | magpie’s own files: `settings.json`, providers, gateway keys, routing groups, and Bun, which plugins run on (`runtimes/bun`, downloaded the first time one is used) |
 | `/config/home` | the container’s `HOME`: sign-ins kept where their agent keeps them (`~/.codex`, `~/.claude`…) |
-| `/config/cache` | the model catalog and the Claude Code `magpie claude-code install` downloaded |
+| `/config/cache` | the model catalog and the Claude Code magpie downloaded |
 | `/config/data`, `/config/state` | the rest of what magpie keeps |
 
 A volume made by an older image keeps working: magpie adds the folders it lacks when it starts. Only sign-ins made with that older image, which lived outside the volume, have to be made again.
@@ -11949,6 +11964,7 @@ It answers `{ outcome, credit?, streak?, message? }`:
 | `ineligible` | The account can’t take part. |
 | `inactive` | No check-in is running. |
 | `captcha` | The vendor asks for a captcha. Never solve it: the user answers it. Say where in `message` (the app or page, and by when); magpie shows it in place of “check in in its own app”. |
+| `action_required` | There is something to claim that only the user can finish on the vendor’s page, such as picking a billing account and accepting its terms. Never do it for them. Say what and where in `message`; magpie shows “Needs your action” with it, doesn’t count it as checked in or failed, and asks again when the user presses *Check in now*. Answer it only where `magpie?.checkinActionRequired` is `true`; an older magpie reads it as `failed`, so answer `inactive` with the same `message` there. |
 | `failed` | It didn’t work. magpie asks again later that day. |
 
 `streak` is the days in a row, and `message` is shown as it is, as plain text, up to 300 characters. A hook that throws, or answers no outcome above, is `failed`. It runs in the account’s scope, so a token it renews with `client.auth.set` is saved to that account.
@@ -12049,6 +12065,7 @@ magpie hands a plugin what OpenCode’s `PluginInput` has, as far as it has mean
 | `serverUrl` | A placeholder; no OpenCode server is behind it. |
 | `magpie.option`, `.options`, `.load`, `.tag` | magpie’s own: the plugin’s options as the user set them, and its models’ load and tags. |
 | `magpie.cardActions` | `true` where magpie shows a card’s actions. |
+| `magpie.checkinActionRequired` | `true` where magpie takes the `action_required` check-in outcome. |
 
 The hooks magpie calls are `config`, `auth` (its methods, `loader`, `usage`, `refresh`, `checkin` and `action`), `provider.models` and `chat.headers`. A plugin’s other hooks (`tool`, `event`, `chat.params`, …) are not called. The agent runs its own tools.
 
@@ -12084,7 +12101,7 @@ m plugin logout acme
 ## Publishing and listing
 
 - **npm..** Publish the package as usual. Users add it by name (`magpie plugin add opencode-acme-auth`), by a version (`…@0.2.0`), from git, or from a folder.
-- **Link..** `magpie://plugin?name=opencode-acme-auth` (a scoped name encoded or not: `?name=@acme/opencode-auth`) opens magpie’s Plugins on the package’s sheet: its README, publisher and Install, which the reader presses. The link installs nothing. It takes an npm package’s name only, no version, path, git or URL; a package the list doesn’t have says nobody at magpie has reviewed it.
+- **Link..** `https://usemagpie.ai/p/opencode-acme-auth`, `https://usemagpie.ai/p/@acme/opencode-auth`, `https://usemagpie.ai/p/github/owner/repo` (copied from Share on a plugin’s detail sheet), or directly `magpie://plugin?name=…` opens magpie’s Plugins on the plugin’s sheet: its README, publisher and Install, which the reader presses. The link installs nothing. It takes an npm package’s name or `github:owner/repo` only, no version, ref, path, other git host or URL; a plugin the list doesn’t have says nobody at magpie has reviewed it.
 - **Search..** The search on Plugins asks npm for `<query> opencode`. It shows a package whose name or keywords hold `opencode` and one of `auth`, `plugin` or `provider`. Keywords like `["opencode", "opencode-plugin", "<vendor>"]` do it. It also asks for `keywords:pi-package <query>` and shows a pi package whose name or keywords mention `auth` or `provider`.
 - **README..** A plugin’s page in magpie shows its npm README. Say what it signs in to, how, where the sign-in is kept, and which models it has.
 - **The list..** Plugins suggests the plugins in [`registry.json`](https://github.com/magpie-community/plugins/blob/main/registry.json) of the community repository. magpie fetches it at most every six hours and builds in a copy for when it can’t. To be listed, open a pull request adding an entry: { "package": "opencode-acme-auth", "name": "Acme", "icon": "https://acme.example/icon.svg", "providers": ["acme"], "summary": { "en": "Your Acme Coding Plan.", "zh": "使用你的 Acme Coding Plan。" } } A middleware’s entry has `"kind": "middleware"` and no `providers`; it is listed under Gateway middleware. The other kinds are listed the same way: `"kind": "tools"` under Tools for agents, `"kind": "page"` under Pages and `"kind": "agent"` under Agents. Those sections hold the community’s own packages, whose entries have `"community": true`. A package published from your own repository leaves that out: it isn’t in the sections, the search on Plugins finds it by its name, summary or publisher, and its card shows its npm publisher, not the magpie community badge. `MAGPIE_PLUGIN_MARKET=<url>` points magpie at another list, which is useful to check yours, and `off` keeps to the built-in copy.
@@ -12099,7 +12116,7 @@ A plugin can await I/O before an agent request is routed, for example to recall 
 
 Optional async `onResponse(reply, ctx)` receives a best-effort completion notification after output finishes. It cannot change the reply and never holds the live stream. Client tool declarations and tool loops stay with the client.
 
-Optional async `onSignIn(event, ctx)` hears of a subscription account that has to be signed in again: `event` is `{provider, providerName, account, state, endsAt?}`, `state` `signed-out`, or `ending` for a Claude sign-in within three days of its end. It is told once until the account works again, and carries no token. A hooks file may export only `onSignIn`.
+Optional async `onSignIn(event, ctx)` hears of a subscription account that has to be signed in again: `event` is `{provider, providerName, account, state, endsAt?}`, `state` `signed-out`, or `ending` for a Claude sign-in within seven days of its end. It is told once until the account works again, and carries no token. A hooks file may export only `onSignIn`.
 
 It runs in Bun once per agent request, before the JS gateway middleware, for every provider, Codex's own ChatGPT sign-in included. body is the agent API object. ctx contains `protocol`, `model`, `stream`, `path`, `agent`, `caller`, `key`, `session`, `cwd`, `query`, `options` and `signal`. `caller` is `{agent, name, via}`, as the middleware’s `ctx.caller`, in `onRequest` and `onResponse` alike. `key` is `{id, name}`, the gateway key the request came with, as Gateway keys lists it; it is absent with no key and never holds the secret. A request hook can’t turn a request away; a middleware’s `ctx.reject` can, before any provider is asked. The query is the latest user text, excluding tool results and images. Missing identity fields are empty; authorization headers are never included.
 

@@ -560,11 +560,36 @@ var runNoise = []struct {
 	{`"duration_seconds"`, lazyre.New(`("duration_seconds"\s*:\s*)[0-9.eE+-]+`), "${1}#"},
 }
 
+// benchLine and benchOk are what go test -bench writes of the run itself
+// rather than of what it found, which differs every time the same
+// benchmark runs: the iteration count and every number-with-unit column of
+// a result line, and the package summary's elapsed seconds. The
+// benchmark's name, its status (ok, FAIL) and the package stay, so a
+// benchmark whose code changed is still a different result.
+var (
+	// benchLine is a result line's jittered numbers: "BenchmarkParse-8
+	// 1000 123.4 ns/op 5.1 MB/s 320 B/op 2 allocs/op", a custom metric
+	// (MB/req, B/op-saved) among them. Only a number with a unit Go's
+	// testing writes is taken, so "ns/operations" and prose after the
+	// numbers are left alone.
+	benchLine = lazyre.New(`(?m)^(Benchmark\S*)[ \t]+[0-9]+(?:[ \t]+[0-9.]+ [A-Za-zµ]+/(?:op(?:-[A-Za-z0-9]+)*|s|sec|req|iter|ns|ms|µs))+(\r?)$`)
+	// benchOk is a summary line's elapsed time: Go's cmd/go prints "ok  \t"
+	// (two spaces, a tab) before the package, FAIL a plain tab.
+	benchOk = lazyre.New(`(?m)^(ok|FAIL)([ \t]*\t)([^\t\n]+)[ \t]+[0-9.]+s([ \r]*)$`)
+)
+
 func steadyResult(s string) string {
 	for _, n := range runNoise {
 		if strings.Contains(s, n.mark) {
 			s = n.re.ReplaceAllString(s, n.with)
 		}
+	}
+	// benchmark noise only where the result really is a benchmark's: a
+	// plain TSV whose rows start with ok, or source that mentions ns/op,
+	// is left as it is
+	if strings.Contains(s, "ns/op") && benchLine.MatchString(s) {
+		s = benchLine.ReplaceAllString(s, "${1} #${2}")
+		s = benchOk.ReplaceAllString(s, "${1}${2}${3}\t#${4}")
 	}
 	return s
 }

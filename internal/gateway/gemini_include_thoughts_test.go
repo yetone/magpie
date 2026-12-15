@@ -90,24 +90,50 @@ func TestGeminiThoughtsOnlyWhenIncluded(t *testing.T) {
 	}
 }
 
-// A reply that only thought (its whole say in reasoning, no text) reaches
-// a Gemini client that didn't ask for its thoughts as Google's own does:
-// one candidate of the model's, with no parts to show and its finish, the
-// thoughts counted in usageMetadata. Never an error, and no thought part.
+// A reply that only thought (its whole say in reasoning, no text and no
+// call) and stopped, with its usage counted, is an empty reply for a
+// Gemini client too, as for every other (#7446's chatThoughtEmpty): a 502
+// that is asked again, or goes to the group's next member, whether or not
+// the client asked for its thoughts. Google's own client agrees: gemini-cli
+// takes a STOP with thoughts and no text for an invalid stream
+// (THINKING_ONLY_RESPONSE) and asks again, so a candidate with no parts
+// would only have been asked again by the agent instead (#10314).
+//
+// With no usage counted, #6712's rule holds and the reply goes as it came,
+// as #7949 has it: one candidate of the model's, with no parts to show
+// and its finish, never a thought part to a client that didn't ask.
 func TestGeminiThoughtsOnlyReplyKeepsItsCandidate(t *testing.T) {
-	setup(t, provider.Chat, &fake{t: t, reply: sse(
-		`data: {"id":"c1","model":"m1","choices":[{"delta":{"role":"assistant","reasoning_content":"think"}}]}`,
-		`data: {"id":"c1","choices":[{"delta":{},"finish_reason":"stop"}]}`,
-		`data: {"id":"c1","choices":[],"usage":{"prompt_tokens":10,"completion_tokens":2,"completion_tokens_details":{"reasoning_tokens":2}}}`,
-		`data: [DONE]`)})
-	code, body := post(t, "/v1beta/models/fake/m1:generateContent", `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`)
-	var reply geminiReply
-	if err := json.Unmarshal([]byte(body), &reply); err != nil || code != 200 || len(reply.Candidates) != 1 {
-		t.Fatalf("%d %s (%v)", code, body, err)
-	}
-	if c := reply.Candidates[0]; c.Content.Role != "model" || len(c.Content.Parts) != 0 || c.FinishReason != "STOP" ||
-		reply.UsageMetadata["thoughtsTokenCount"] != float64(2) {
-		t.Errorf("a reply that only thought: %s", body)
+	const usage = `data: {"id":"c1","choices":[],"usage":{"prompt_tokens":10,"completion_tokens":2,"completion_tokens_details":{"reasoning_tokens":2}}}`
+	for _, c := range []struct {
+		name, gen string
+		counted   bool
+	}{
+		{"counted", "", true},
+		{"counted, includeThoughts true", `,"generationConfig":{"thinkingConfig":{"thinkingBudget":-1,"includeThoughts":true}}`, true},
+		{"not counted", "", false},
+	} {
+		frames := []string{
+			`data: {"id":"c1","model":"m1","choices":[{"delta":{"role":"assistant","reasoning_content":"think"}}]}`,
+			`data: {"id":"c1","choices":[{"delta":{},"finish_reason":"stop"}]}`,
+		}
+		if c.counted {
+			frames = append(frames, usage)
+		}
+		setup(t, provider.Chat, &fake{t: t, reply: sse(append(frames, `data: [DONE]`)...)})
+		code, body := post(t, "/v1beta/models/fake/m1:generateContent", `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]`+c.gen+`}`)
+		if c.counted {
+			if code != 502 || !strings.Contains(body, emptyReply) || strings.Contains(body, "candidates") {
+				t.Errorf("%s: a reply that only thought, its usage counted: %d %s", c.name, code, body)
+			}
+			continue
+		}
+		var reply geminiReply
+		if err := json.Unmarshal([]byte(body), &reply); err != nil || code != 200 || len(reply.Candidates) != 1 {
+			t.Fatalf("%s: %d %s (%v)", c.name, code, body, err)
+		}
+		if r := reply.Candidates[0]; r.Content.Role != "model" || len(r.Content.Parts) != 0 || r.FinishReason != "STOP" {
+			t.Errorf("%s: a reply that only thought: %s", c.name, body)
+		}
 	}
 }
 

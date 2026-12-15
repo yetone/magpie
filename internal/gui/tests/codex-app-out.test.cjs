@@ -8,7 +8,7 @@
 // restart the app-server, it says to quit and reopen the app. What is off
 // names browser use, which the Codex app's Chrome control loses with
 // magpie its provider, and the row opened offers Keep on ChatGPT right
-// there, posted as the sign-in's Always ChatGPT (eddie.zhan on Discord:
+// there, posted as the sign-in's ChatGPT (eddie.zhan on Discord:
 // browser use said it had no permission). It names the phone connection
 // too: the Codex app ties "Connect your phone" to its ChatGPT account, which
 // it doesn't read while magpie is the provider (Mugenrikka on X: the phone
@@ -16,8 +16,11 @@
 // that Keep on ChatGPT has them back). Beside it, Always magpie keeps Codex
 // on magpie for good, posted as the sign-in's gateway, so nothing switches
 // at the limit or the reset (#6140, KeJunMao and yrmkejun on X: "how do I
-// make magpie take over all the time"). Every language, both engines,
-// wide and narrow. No backend, the API is faked.
+// make magpie take over all the time"). On the sign-in ChatGPT (usedUp,
+// no takeover) the row stays connected and signed in, and says the
+// allowance is used up and till when; it offers no switch (AGI_on_the_way
+// on X: a used-up account read as signed out). Every language, both
+// engines, wide and narrow. No backend, the API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -26,10 +29,10 @@ const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
 const until = new Date(Date.now() + 3 * 3600e3).toISOString();
-const codex = (appOut) => ({
+const codex = (appOut, usedUp) => ({
   id: "codex", name: "Codex", path: "/fixture/config.toml", wired: true,
   fields: [{ key: "model", label: "model", value: "sub/gpt-6.1-sol", options: [{ value: "sub/gpt-6.1-sol", label: "sub/gpt-6.1-sol", ref: "sub/gpt-6.1-sol" }] }],
-  appOut,
+  appOut, usedUp,
 });
 
 const words = {
@@ -125,7 +128,46 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             }, pick);
             await buttons.nth(pick).click();
             await page.waitForFunction(() => !document.querySelector('.row.agent[data-id="codex"] .ag-app-out'));
-            assert.deepEqual(sets, [{ agent: "codex", field: "login", value: pick ? "gateway" : "chatgpt" }]);
+            assert.deepEqual(sets, [{ agent: "codex", field: "login", value: pick ? "gateway" : "" }]);
+            assert.deepEqual(errors, []);
+            await page.close();
+          });
+        }
+      });
+    }
+  }
+  for (const lang of Object.keys(words)) {
+    const w = words[lang];
+    for (const width of [980, 440]) {
+      test(`${engine} ${lang} ${width}px: used up on the sign-in ChatGPT, the Codex row stays connected and says till when`, async (t) => {
+        const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+        t.after(() => browser.close());
+        for (const [name, usedUp, key] of [
+          ["its reset's time known", { user: "spent@example.com", until }, "Connected · ChatGPT allowance used up until {when}"],
+          ["its reset's time unknown", { user: "spent@example.com" }, "Connected · ChatGPT allowance used up until the reset"],
+        ]) {
+          await t.test(name, async () => {
+            const page = await browser.newPage({ viewport: { width, height: 800 } });
+            page.setDefaultTimeout(5000);
+            page.setDefaultNavigationTimeout(60000);
+            const errors = [], sets = [];
+            page.on("pageerror", (e) => errors.push(e.message));
+            await page.route("**/*", serve(lang, [codex(undefined, usedUp)], sets));
+            await page.goto("http://magpie.test/?view=agents");
+            const st = page.locator(`${row} .ag-st-t`);
+            await st.waitFor();
+            const text = await st.textContent();
+            const want = await page.evaluate(([k, lang]) => lang === "en" ? k : I18N[lang][k], [key, lang]);
+            assert.ok(want, `${key} has its ${lang}`);
+            for (const part of want.split("{when}").filter(Boolean)) assert.ok(text.includes(part), `${JSON.stringify(text)} lacks ${JSON.stringify(part)}`);
+            assert.doesNotMatch(text, /\{\w+\}/);
+            assert.ok(!text.includes(w.until), "says it is on magpie: " + text);
+            const side = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+            assert.ok(side <= 1, "scrolls sideways: " + side);
+            await page.locator(`${row} .ag-link`).click();
+            await page.locator(`${row} .ag-exp`).waitFor();
+            assert.equal(await page.locator(`${row} .ag-app-out`).count(), 0, "offers a switch");
+            assert.deepEqual(sets, []);
             assert.deepEqual(errors, []);
             await page.close();
           });

@@ -17,6 +17,10 @@
 .sm-agent-menu .pm-name { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 .sm-agent-menu .pm-note { flex: none; font-variant-numeric: tabular-nums; }
 .sm-filter { width: 200px; flex: 0 1 200px; min-width: 110px; }
+/* the search's menu, beside it: a narrow button, filled while the search
+   looks only at what the user typed */
+.sm-find-opts { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; padding: 0; margin-left: -4px; }
+.sm-find-opts.on { background: var(--pill); color: var(--fg); }
 .sm-trash-btn { display: inline-flex; align-items: center; gap: 5px; flex: none; }
 .sm-trash-btn.on { background: var(--pill); color: var(--fg); }
 .sm-toset { flex: none; white-space: nowrap; }
@@ -55,6 +59,14 @@ button.row.sm-else-row { width: 100%; gap: 10px; text-align: left; cursor: point
 .sm-folders > .sm-group + .sm-group, .sm-folders > .sm-group + .sm-more-folders,
 .sm-others > .sm-group, .sm-others > .sm-more-folders { border-top: 1px solid var(--line-2); }
 .sm-group > .row.sm-folder + .sm-item { border-top: 1px solid var(--line-2); }
+/* a folder in a folder (folderTree) goes on in it the same way, set in a
+   step under its folder's name with its sessions, --fd steps deep */
+.sm-group { --fd-step: 16px; --fd-in: calc(var(--fd, 0) * var(--fd-step)); }
+.sm-group > .row.sm-folder + .sm-group, .sm-group > .sm-group + .sm-group,
+.sm-group > .sm-group + .sm-item, .sm-group > .sm-group + .sm-more-folders { border-top: 1px solid var(--line-2); }
+.sm-group > .row.sm-folder { padding-left: calc(11px + var(--fd-in)); }
+body.window .sm-group > .row.sm-folder { padding-left: calc(14px + var(--fd-in)); }
+.sm-group > .sm-more-folders { margin-left: calc(11px + var(--fd-in)); }
 .sm-tree .sm-more-folders { margin: 6px 11px; }
 .row.sm-folder, .row.sm-others-row { min-height: 44px; gap: 8px; }
 .row.sm-folder .fold, .row.sm-others-row .fold { flex: 1; min-width: 0; margin: 0 0 0 -4px; padding: 4px 6px 4px 4px; gap: 8px; text-align: left; color: var(--faint); }
@@ -72,11 +84,11 @@ button.row.sm-else-row { width: 100%; gap: 10px; text-align: left; cursor: point
 .sm-folder-more { flex: none; opacity: 0; transition: opacity .12s; }
 .row.sm-folder:hover .sm-folder-more, .row.sm-folder:focus-within .sm-folder-more, .sm-folder-more.open { opacity: 1; }
 @media (hover: none) { .sm-folder-more { opacity: 1; } }
-.sm-group .row.sm-sess { padding-left: 29px; }
-body.window .sm-group .row.sm-sess { padding-left: 32px; }
+.sm-group .row.sm-sess { padding-left: calc(29px + var(--fd-in)); }
+body.window .sm-group .row.sm-sess { padding-left: calc(32px + var(--fd-in)); }
 .sm-others { margin-top: 4px; }
 .row.sm-sess { min-height: 44px; }
-.sm-item .sess-detail { padding-left: 34px; }
+.sm-item .sess-detail { padding-left: calc(34px + var(--fd-in, 0px)); }
 .row.sess .sm-del:hover { color: var(--red); background: var(--red-soft); }
 /* carrying a session on in another agent, and its conversation (#845) */
 .row.sm-sess .sess-carry { height: 24px; color: var(--fg); }
@@ -126,6 +138,7 @@ body.window .sm-group .row.sm-sess { padding-left: 32px; }
 /* narrower still, the title has the first line to itself and what is done
    with the session goes under it, on the right */
 @container sm-tree (max-width: 600px) {
+  .sm-group { --fd-step: 10px; }
   .row.sess.sm-sess { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; padding-top: 7px; padding-bottom: 7px; }
   .row.sm-sess > .who { flex-basis: 100%; }
   .row.sm-sess:has(> .sm-check) > .who { flex-basis: calc(100% - 22px); }
@@ -136,13 +149,14 @@ body.window .sm-group .row.sm-sess { padding-left: 32px; }
 @media (max-width: 420px) {
   /* the search field fills the head's last row here, so the head's own
      margin is the whole space to the list */
-  .sm-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; row-gap: 6px; margin-bottom: var(--find-gap); }
+  .sm-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto auto; row-gap: 6px; margin-bottom: var(--find-gap); }
   .sm-switch { grid-column: 1 / -1; }
   .sm-agent-pick { max-width: 100%; }
   .sm-filter { grid-column: 1; grid-row: 2; width: 100%; min-width: 0; }
-  .sm-select { grid-column: 2; grid-row: 2; }
-  .sm-trash-btn { grid-column: 3; grid-row: 2; justify-self: end; }
-  .sm-toset { grid-column: 4; grid-row: 2; }
+  .sm-find-opts { grid-column: 2; grid-row: 2; margin-left: 0; }
+  .sm-select { grid-column: 3; grid-row: 2; }
+  .sm-trash-btn { grid-column: 4; grid-row: 2; justify-self: end; }
+  .sm-toset { grid-column: 5; grid-row: 2; }
 }
 /* Codex sessions made with another provider, hidden from Codex's history (#887) */
 .row.sm-provider { gap: 10px; min-height: 40px; padding: 8px 11px; height: auto; }
@@ -172,7 +186,7 @@ body.window .sm-group .row.sm-sess { padding-left: 32px; }
 .sm-group .sm-more { margin: 4px 8px 6px; }
 /* a session's subagents, folded under it (#2261): set in by how deep they
    are, never marked off by a stripe */
-.sm-subs { --sub-step: 16px; padding: 0 12px 6px calc(30px + var(--sub-depth, 0) * var(--sub-step)); }
+.sm-subs { --sub-step: 16px; padding: 0 12px 6px calc(30px + var(--fd-in, 0px) + var(--sub-depth, 0) * var(--sub-step)); }
 .sm-subs-fold { font-size: 11.5px; }
 .sm-subs-fold span { font-variant-numeric: tabular-nums; }
 .sm-subs-list { display: flex; flex-direction: column; margin-top: 2px; border: 1px solid var(--line-2); border-radius: 9px; overflow: hidden; background: var(--card); }
@@ -186,7 +200,7 @@ body.window .sm-group .row.sm-sess { padding-left: 32px; }
 body.window .row.sm-sub-row { min-height: 42px; padding-left: calc(14px + var(--sub-in, 0) * var(--sub-step)); }
 .row.sm-sub-row .who { display: flex; flex-direction: column; }
 @media (max-width: 560px) {
-  .sm-subs { --sub-step: 10px; padding-left: calc(12px + var(--sub-depth, 0) * var(--sub-step)); padding-right: 8px; }
+  .sm-subs { --sub-step: 10px; padding-left: calc(12px + var(--fd-in, 0px) + var(--sub-depth, 0) * var(--sub-step)); padding-right: 8px; }
 }
 
 /* the consent (RustCats on X): which agents' sessions may be read, asked
@@ -290,3 +304,9 @@ body.window .row.sm-sub-row { min-height: 42px; padding-left: calc(14px + var(--
 
 /* the rest of a long session, read when asked */
 .sess-talk > .sess-rest { display: block; margin: 12px 0 4px; }
+/* a phone's web page puts the search on the head's last line: its menu
+   stays beside it */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  body.web .sm-head > .sm-filter { flex: 1 1 calc(100% - 40px); }
+  body.web .sm-head > .sm-find-opts { order: 1; margin-left: 0; }
+}

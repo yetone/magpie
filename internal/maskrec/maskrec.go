@@ -82,7 +82,9 @@ type Value struct {
 	// placeholder, N the images)
 	Action string `json:"a,omitempty"`
 	// Image: found in the text of an image the request carried, and
-	// covered there, which nothing puts back
+	// covered there, with its placeholder drawn in the box, which the
+	// answer's restore puts back as it does a text one's (an older
+	// magpie's record: a plain box, which nothing put back)
 	Image bool `json:"img,omitempty"`
 }
 
@@ -386,6 +388,19 @@ func Clear() error {
 	return errors.Join(errs...)
 }
 
+// ForgetText lets go of what memory keeps of the requests' text: each
+// record's snips and the requests as sent. The records stay, with their
+// values' kinds, places and counts (Show request content off,
+// gateway.HidesRequestText).
+func ForgetText() {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	for i := range store.snips {
+		store.snips[i].Snips = nil
+	}
+	store.sent, store.chunks, store.sentBytes = nil, nil, 0
+}
+
 // merged is vs with one Value for each placeholder, its N the sum, in the
 // order they first came. A value found by a finder and later only known
 // (masked before) keeps the finder that found it.
@@ -654,6 +669,15 @@ func Get(key int64) (Record, bool) {
 		}
 	})
 	return got, ok
+}
+
+// Held says memory has the record of key: made since magpie last
+// started, and among the latest it keeps. What its answer put back
+// (Back) is known only for such a one.
+func Held(key int64) bool {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	return at(key) >= 0
 }
 
 // OfRoute is the record of the trace's route id, while memory has it.

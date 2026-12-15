@@ -67,7 +67,7 @@ func TestOwnModelsSayTheirPath(t *testing.T) {
 		"grok-old":{"info":{"id":"grok-old","name":"Old","hidden":true}}}}`), 0o644)
 	os.WriteFile(filepath.Join(g, "config.toml"), []byte("[model.\"my-own\"]\nmodel = \"x\"\nbase_url = \"https://x.example/v1\"\n"), 0o644)
 	got := map[string]Option{}
-	for _, o := range ownOf(grok(home), "Grok Build") {
+	for _, o := range ownOf(grok(home), "Grok Build CLI") {
 		got[o.Value] = o
 	}
 	if o := got["grok-4.7"]; o.Direct != "xAI" || o.Label != "Grok 4.7" {

@@ -86,7 +86,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await sw.click();
           await page.waitForFunction(() => document.querySelector('.row.agent[data-id="kirocrew"] .ag-conn')?.getAttribute("aria-checked") === "true", null, { timeout: 30000 });
           await page.waitForFunction(() => document.querySelector("#status")?.textContent.trim(), null, { timeout: 30000 });
-          const said = (await page.locator("#status").textContent()).trim();
+          // past a short line, the notice is kept in its Details (keshen754041 on X)
+          const more = page.locator("#status .status-act");
+          const said = await more.count() ? (await more.click(), (await page.locator('.row.agent[data-id="kirocrew"] .ag-said p').last().textContent()).trim()) : (await page.locator("#status").textContent()).trim();
           const want = await page.evaluate((n) => tNotice(n), CONNECTED);
           assert.ok(said.endsWith(want), said);
           if (lang !== "en") assert.ok(!said.includes("sessions already open") && !said.includes("magpie connected"), said);

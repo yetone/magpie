@@ -321,3 +321,22 @@ func TestTelemetryNotInAStoppedDistro(t *testing.T) {
 		t.Error("this machine's Codex has none")
 	}
 }
+
+// #10238: an empty 0-byte ~/.pi/agent/settings.json must not panic when Pi's
+// telemetry switch polls jsonTelemetryFile across repeated reads.
+func TestPiTelemetryEmptySettingsFile(t *testing.T) {
+	home, path := telemetryHome(t, ".pi/agent/settings.json", "")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := pi(home)
+	for range 3 {
+		st := telemetryOf(t, a)
+		if st.Off || len(st.Own) != 0 {
+			t.Fatalf("empty settings.json: %+v", st)
+		}
+	}
+}

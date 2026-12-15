@@ -169,8 +169,8 @@ func TestMessagesPairedFastAndUnicodeEscapes(t *testing.T) {
 		{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}
 	]}`)
 	ids := clientToolUseIDs(unpairedEsc)
-	if !ids["t1"] || !ids["t2"] {
-		t.Fatalf("clientToolUseIDs missed unicode-escaped tool_use: %v", ids)
+	if !ids.has("t1") || !ids.has("t2") {
+		t.Fatalf("clientToolUseIDs missed unicode-escaped tool_use: %+v", ids)
 	}
 	if got := toolBlocksPaired(unpairedEsc); bytes.Equal(got, unpairedEsc) {
 		t.Fatalf("toolBlocksPaired missed unicode-escaped unpaired tool_use")

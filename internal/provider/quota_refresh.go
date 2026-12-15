@@ -127,7 +127,7 @@ func RefreshEach(ctx context.Context, cards []SubscriptionQuota) {
 func RefreshReport(ctx context.Context, provider, user string, now time.Time) []Quota {
 	subs, plans, balances := refreshCards(oneCardAsked(ctx), provider, user)
 	plans, subs = seatCards(plans, subs)
-	subs, plans, balances = withAccountNames(subs), withKeyNames(plans), withKeyNames(balances)
+	subs, plans, balances = withSignInEnds(withAccountNames(subs), now), withKeyNames(plans), withKeyNames(balances)
 	return withServed(quotaReport(subs, plans, balances, now), LastServed())
 }
 

@@ -65,6 +65,7 @@ async function loadGatewayKeys() {
     // A fresh list also refreshes a selected credential, which may have rotated.
     connectSecret = null;
     gatewayKeys = out.keys || [];
+    gatewayAccountNames = out.accountNames || gatewayAccountNames;
     gatewayAccountGroups = out.accountGroups || gatewayAccountGroups;
     gatewayKeysErr = "";
     renderGatewayKeys();
@@ -93,11 +94,18 @@ async function refreshGatewayKeys() {
   try { out = await api("caller-keys"); } catch { return; }
   if (read !== gatewayKeysRead || gatewayKeysBusy) return;
   const keys = out.keys || [];
-  if (JSON.stringify(keys) === JSON.stringify(gatewayKeys)) return;
+  const names = out.accountNames || gatewayAccountNames;
+  const groups = out.accountGroups || gatewayAccountGroups;
+  if (
+    JSON.stringify(keys) === JSON.stringify(gatewayKeys) &&
+    JSON.stringify(names) === JSON.stringify(gatewayAccountNames) &&
+    JSON.stringify(groups) === JSON.stringify(gatewayAccountGroups)
+  ) return;
+  if (gatewayKeyDraft !== null || gatewayLimit !== null || $("#gatewayKeys .rename-in")) return;
   gatewayKeys = keys;
-  gatewayAccountNames = out.accountNames || gatewayAccountNames;
-  gatewayAccountGroups = out.accountGroups || gatewayAccountGroups;
-  if (gatewayKeyDraft === null && gatewayLimit === null && !$("#gatewayKeys .rename-in")) renderGatewayKeys();
+  gatewayAccountNames = names;
+  gatewayAccountGroups = groups;
+  renderGatewayKeys();
 }
 // the timer: only while the Gateway page is in sight, as a look with
 // nothing to do wakes the web content process all the same (#3185), and
@@ -239,7 +247,7 @@ function renderGatewayKeys() {
     tick.onclick = () => gatewayKeyAction(k.off ? "on-key" : "off-key", { key: k.id });
     // the copy sits by the key it copies (the owner: stranded among the
     // badges it read as nobody's); Rotate and Remove wait in the row's menu
-    row.append(tick, gatewayRename(k), el("span", "plan mono", k.masked), copyCallerKeyBtn(k), el("span", "grow"), ...(k.browser ? [gatewayBrowserTag()] : k.readOnly ? [gatewayReadOnlyTag()] : k.admin && gatewayKeyCanAdmin(k) ? [gatewayAdminTag(k)] : []), ...(k.memory && gatewayKeyCanAdmin(k) ? [gatewayMemoryTag()] : []), gatewayModelsBadge(k), ...gatewayKeptOutBadge(k), ...gatewayMCPBadge(k), gatewayQuotasBadge(k), ...(k.browser || k.readOnly ? [] : [gatewayConcurrencyBadge(k), ...gatewaySessionsBadge(k), gatewayTierBadge(k), gatewayRoutingBadge(k), gatewayRedactBadge(k)]), gatewayLimitBadge(k), gatewayKeyMore(k));
+    row.append(tick, gatewayRename(k), el("span", "plan mono", k.masked), copyCallerKeyBtn(k), el("span", "grow"), ...(k.browser ? [gatewayBrowserTag()] : k.readOnly ? [gatewayReadOnlyTag()] : k.admin && gatewayKeyCanAdmin(k) ? [gatewayAdminTag(k)] : []), ...(k.memory && gatewayKeyCanAdmin(k) ? [gatewayMemoryTag()] : []), ...(k.library && gatewayKeyCanAdmin(k) ? [gatewayLibraryTag(k)] : []), gatewayModelsBadge(k), ...gatewayKeptOutBadge(k), ...gatewayMCPBadge(k), gatewayQuotasBadge(k), ...(k.browser || k.readOnly ? [] : [gatewayConcurrencyBadge(k), ...gatewaySessionsBadge(k), gatewayTierBadge(k), gatewayRoutingBadge(k), gatewayRedactBadge(k)]), gatewayLimitBadge(k), gatewayKeyMore(k));
     const under = gatewayLimit?.id === k.id ? [gatewayLimitEditor(k)] : [...keyUsed(k).map((u) => gatewayLimitLine(k, u)), ...gatewaySpendLine(k)];
     if (under.length) row.classList.add("with-limit"), row.append(...under);
     list.append(row);
@@ -388,6 +396,7 @@ function gatewayAdvanced(k, anchor) {
   openRowMenu(anchor, [
     ...(!gatewayKeyCanList(k) ? [] : [{ name: "Models listed", icon: LIST_GLYPH, run: () => gatewayKindsPick(k, anchor) }]),
     ...(gatewayKeyCanAdmin(k) ? [{ name: "Management API", icon: ADVANCED_GLYPH, run: () => gatewayAdminPick(k, anchor) }] : []),
+    ...(gatewayKeyCanAdmin(k) ? [{ name: "Library API", icon: LIBRARY_GLYPH, run: () => gatewayLibraryPick(k, anchor) }] : []),
     { name: "Magpie Memory", icon: MEMORY_GLYPH, run: () => gatewayMemoryPick(k, anchor), off: !gatewayKeyCanAdmin(k), why: gatewayMemoryWhyNot(k) },
   ]);
 }
@@ -455,6 +464,29 @@ async function gatewayAdminPick(k, anchor) {
     const out = await gatewayKeyAction("admin-key", { key: k.id, admin: v });
     if (out) status(t(v === "any" ? "{name} can manage magpie from any computer" : v ? "{name} can manage magpie from this computer" : "{name} can't manage magpie", { name: k.name }), "ok");
   }, "Management API", "sess-menu");
+}
+const LIBRARY_GLYPH = "M3 3h3v10H3zM7 3h3v10H7zM11 4.2l2-.5 2 8.3-2 .5z";
+// gatewayLibraryPick sets how the key may write the Library's instructions
+// and skills through the management API's /library/ routes, and nothing
+// else there (new_niu_ma on X): not at all, from this computer, or from any
+function gatewayLibraryPick(k, anchor) {
+  const opts = [
+    { v: "", name: "Off" },
+    { v: "local", name: "From this computer" },
+    { v: "any", name: "From any computer" },
+  ];
+  openProtoMenu(anchor, opts, k.library || "", async (v) => {
+    if (v === (k.library || "")) return;
+    const out = await gatewayKeyAction("library-key", { key: k.id, library: v });
+    if (out) status(t(v === "any" ? "{name} can write the Library's instructions and skills from any computer" : v ? "{name} can write the Library's instructions and skills from this computer" : "{name} can't write the Library", { name: k.name }), "ok");
+  }, "Library API", "sess-menu");
+}
+// a key that can write the Library says so in its row, always: what it
+// writes goes into every agent's instructions and skills here
+function gatewayLibraryTag(k) {
+  const tag = el("span", "amodels key-readonly key-library set", t("Writes the Library"));
+  tag.title = t(k.library === "any" ? "This key can change the Library's instructions and skills through the management API, from any computer" : "This key can change the Library's instructions and skills through the management API, from this computer");
+  return tag;
 }
 // a key that can manage magpie says so in its row, always
 function gatewayAdminTag(k) {
@@ -1051,17 +1083,22 @@ function gatewayQuotasBadge(k) {
 // user's own; more wait in a queue and go in order
 const KEY_CONC = [1, 2, 3, 5, 10];
 function gatewayConcurrencyBadge(k) {
-  const own = k.maxConcurrency || 0;
+  const own = k.maxConcurrency || 0, none = !!(own && k.noQueue);
   const b = el("button", "amodels key-conc" + (own ? " set" : ""));
   b.type = "button";
   b.textContent = own ? t("{n} at once", { n: own }) : t("No limit at once");
-  b.title = own ? t("At most {n} requests of this key at once; more wait in a queue and go in order", { n: own }) : t("No limit on this key's requests at once");
+  b.title = none ? t("At most {n} requests of this key at once; one more is turned away at once", { n: own })
+    : own ? t("At most {n} requests of this key at once; more wait in a queue and go in order", { n: own }) : t("No limit on this key's requests at once");
   b.setAttribute("aria-label", t("Requests at once"));
   b.setAttribute("aria-haspopup", "menu");
   b.setAttribute("aria-expanded", "false");
   const set = async (v) => {
     const out = await gatewayKeyAction("concurrency-key", { key: k.id, maxConcurrency: v });
     if (out) status(v ? t("{who}: at most {n} requests at once", { who: k.name, n: v }) : t("{who}: no limit on requests at once", { who: k.name }), "ok");
+  };
+  const queueNone = async (on) => {
+    const out = await gatewayKeyAction("concurrency-key", { key: k.id, maxConcurrency: own, noQueue: on });
+    if (out) status(on ? t("{who}: one more past the limit is turned away at once", { who: k.name }) : t("{who}: more past the limit wait in a queue", { who: k.name }), "ok");
   };
   // Other…: a number of the user's own, in the badge's place
   const other = () => {
@@ -1090,8 +1127,12 @@ function gatewayConcurrencyBadge(k) {
     const nums = !own || KEY_CONC.includes(own) ? KEY_CONC : [...KEY_CONC, own].sort((x, y) => x - y);
     const opts = [{ v: 0, name: "No limit", note: "Any number at once" }, ...nums.map((n) => ({ v: n, name: String(n), note: "", literalName: true })),
       { v: -1, name: "Other…", note: "A number of your own, up to 1000" }];
+    // beside the number, once there is one: none waits past it
+    // (hxy920830 on X: an agent's limit without the queue)
+    if (own) opts.push({ v: -2, name: "No queue", note: "One more is turned away at once", ticked: none });
     openProtoMenu(b, opts, own, (v) => {
       if (v === -1) return other();
+      if (v === -2) return queueNone(!none);
       if (v !== own) set(v);
     }, "Requests at once", "sess-menu");
   };

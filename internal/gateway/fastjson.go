@@ -572,13 +572,24 @@ func fillJSONIn(raw []byte, v reflect.Value, members []memberSpan, share jsonSha
 			elems = append(elems, el)
 			return true
 		})
-		s := reflect.MakeSlice(t, len(elems), len(elems))
+		if len(elems) == 0 {
+			v.Set(reflect.MakeSlice(t, 0, 0)) // [] is an empty slice, not nil
+			return nil
+		}
+		// grown where it is, the slice takes one allocation, its array:
+		// reflect.MakeSlice boxed its header in another. A failed fill
+		// leaves it part filled; the decode that called zeroes it all
+		// (decodeValid)
+		if !v.IsNil() {
+			v.SetZero()
+		}
+		v.Grow(len(elems))
+		v.SetLen(len(elems))
 		for i, el := range elems {
-			if err := fillJSON(el, s.Index(i), share); err != nil {
+			if err := fillJSON(el, v.Index(i), share); err != nil {
 				return err
 			}
 		}
-		v.Set(s)
 		return nil
 	case reflect.Map:
 		if t.Key() != stringType {
@@ -609,8 +620,44 @@ func fillJSONIn(raw []byte, v reflect.Value, members []memberSpan, share jsonSha
 			return true
 		})
 		return err
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
+		reflect.Float32, reflect.Float64:
+		// a number, as encoding/json's literalStore reads one: null leaves
+		// it as it was, and anything it refuses (a string, a fraction for
+		// an int, a value out of range) is left to encoding/json. Every
+		// usage count, index and sequence number of a reply came here
+		// through encoding/json's whole decode state
+		if null {
+			return nil
+		}
+		if c := raw[0]; c != '-' && (c < '0' || c > '9') {
+			return errSlowJSON
+		}
+		s := unsafe.String(unsafe.SliceData(raw), len(raw)) // read, not kept
+		switch t.Kind() {
+		case reflect.Float32, reflect.Float64:
+			n, err := strconv.ParseFloat(s, t.Bits())
+			if err != nil || v.OverflowFloat(n) {
+				return errSlowJSON
+			}
+			v.SetFloat(n)
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			n, err := strconv.ParseInt(s, 10, 64)
+			if err != nil || v.OverflowInt(n) {
+				return errSlowJSON
+			}
+			v.SetInt(n)
+		default:
+			n, err := strconv.ParseUint(s, 10, 64)
+			if err != nil || v.OverflowUint(n) {
+				return errSlowJSON
+			}
+			v.SetUint(n)
+		}
+		return nil
 	}
-	// numbers, interfaces and the rest
+	// interfaces and the rest
 	return json.Unmarshal(raw, v.Addr().Interface())
 }
 
@@ -953,6 +1000,113 @@ func unquoteJSON(q []byte) (string, bool) {
 	// is b, not a second copy of a long text (a turn's text has escapes,
 	// its newlines at least, and was copied twice on every request)
 	return unsafe.String(unsafe.SliceData(b), len(b)), true
+}
+
+// unquotedLen is len of what unquoteJSON gives for q, without making it:
+// the decoded length of a string with escapes, invalid UTF-8 and lone
+// surrogates counted as U+FFFD.
+func unquotedLen(q []byte) (int, bool) {
+	if len(q) < 2 || q[0] != '"' || q[len(q)-1] != '"' {
+		return 0, false
+	}
+	s := q[1 : len(q)-1]
+	n, r := 0, 0
+	for r < len(s) {
+		if r+8 <= len(s) && !stopsPlainASCII(binary.LittleEndian.Uint64(s[r:])) {
+			r += 8
+			n += 8
+			continue
+		}
+		switch c := s[r]; {
+		case c == '\\':
+			r++
+			if r >= len(s) {
+				return 0, false
+			}
+			switch s[r] {
+			default:
+				return 0, false
+			case '"', '\\', '/', '\'', 'b', 'f', 'n', 'r', 't':
+				n++
+				r++
+			case 'u':
+				r--
+				rr := hex4(s[r:])
+				if rr < 0 {
+					return 0, false
+				}
+				r += 6
+				if utf16.IsSurrogate(rr) {
+					if dec := utf16.DecodeRune(rr, hex4(s[r:])); dec != unicode.ReplacementChar {
+						r += 6
+						n += utf8.RuneLen(dec)
+						break
+					}
+					rr = unicode.ReplacementChar
+				}
+				n += utf8.RuneLen(rr)
+			}
+		case c == '"', c < ' ':
+			return 0, false
+		case c < utf8.RuneSelf:
+			n++
+			r++
+		default:
+			rr, size := utf8.DecodeRune(s[r:])
+			r += size
+			n += utf8.RuneLen(rr)
+		}
+	}
+	return n, true
+}
+
+// jsonFieldIs says whether quoted, a member's key, names the field whose
+// name folds to upper (an ASCII name, upper case), as encoding/json
+// matches them (its foldName): ASCII in any case, and another rune as the
+// smallest of its unicode.SimpleFold orbit, so a Kelvin sign is a K and a
+// long s an S, but a dotless ı is no I.
+func jsonFieldIs(quoted []byte, upper string) bool {
+	in := quoted[1 : len(quoted)-1]
+	if plainASCII(in) {
+		if len(in) != len(upper) {
+			return false
+		}
+		for i, c := range in {
+			if 'a' <= c && c <= 'z' {
+				c -= 'a' - 'A'
+			}
+			if c != upper[i] {
+				return false
+			}
+		}
+		return true
+	}
+	k, ok := unquoteJSON(quoted)
+	if !ok {
+		return false
+	}
+	i := 0
+	for _, r := range k {
+		if r < utf8.RuneSelf {
+			if 'a' <= r && r <= 'z' {
+				r -= 'a' - 'A'
+			}
+		} else {
+			for {
+				r2 := unicode.SimpleFold(r)
+				if r2 <= r {
+					r = r2
+					break
+				}
+				r = r2
+			}
+		}
+		if r >= utf8.RuneSelf || i >= len(upper) || byte(r) != upper[i] {
+			return false
+		}
+		i++
+	}
+	return i == len(upper)
 }
 
 // hex4 is encoding/json's getu4: the rune of the \uXXXX at s, or -1.

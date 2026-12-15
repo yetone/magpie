@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/usage"
 )
 
 // codexFollowSetup is Codex signed in to ChatGPT, its conversation put on
@@ -53,15 +55,52 @@ func TestCodexSubagentKeepsTheModelItWasNamed(t *testing.T) {
 }
 
 // Codex's memories, written on gpt-5.6-luna and -terra whatever the
-// conversation is on, follow it too.
+// conversation is on, follow it too when its provider doesn't serve the
+// model asked for (#742): the relay has gpt-6-astra alone. The trace and
+// the ledger keep the model asked for and say why it went on the
+// conversation's, as on /v1.
 func TestCodexMemoriesFollowTheSession(t *testing.T) {
 	up, relay, s := codexFollowSetup(t, false)
 	codexSide(t, s, "memgen", leadAsk)
 	if got := up.asked(); len(got) != 0 {
 		t.Fatalf("ChatGPT was asked for %v", got)
 	}
-	if reqs := relay.requests(); len(reqs) != 2 {
+	if reqs := relay.requests(); len(reqs) != 2 || modelOf([]byte(reqs[1])) != "gpt-6-astra" {
 		t.Fatalf("the relay got %d requests", len(reqs))
+	}
+	r := lastRoute(s)
+	if r.Model != "gpt-5.5" || r.Moved == nil || *r.Moved != (ModelMove{To: "third/gpt-6-astra", Why: movedCodexFollow}) {
+		t.Fatalf("trace: model %q moved %+v", r.Model, r.Moved)
+	}
+	var last usage.Record
+	for _, u := range usage.Load(time.Time{}) {
+		last = u
+	}
+	if last.Requested != "gpt-5.5" || last.Provider != "third" || !isMemoryKind(last.Kind) {
+		t.Fatalf("the ledger's memory call: requested %q provider %q kind %q", last.Requested, last.Provider, last.Kind)
+	}
+}
+
+// Ben_hard on Discord: the conversation on a ChatGPT account's model in
+// magpie, Codex's memory extraction on gpt-6-luna went on that model
+// (GPT-6.3 Astra), over $0.5 a call, though the account serves
+// gpt-6-luna too. A conversation's provider that serves the model asked
+// for is asked for it, with no move said.
+func TestCodexMemoryStaysOnTheModelItsProviderServes(t *testing.T) {
+	up := codexSubagentSetup(t)
+	was := CodexSideSet
+	CodexSideSet = func(string) bool { return false }
+	t.Cleanup(func() { CodexSideSet = was })
+	s := New()
+	if rec := codexSubTurn(s, "codex/gpt-6-astra", "lead-1", "", leadAsk); rec.Code != 200 {
+		t.Fatalf("lead: %d %s", rec.Code, rec.Body.String())
+	}
+	codexSide(t, s, "memgen", leadAsk)
+	if got := up.asked(); len(got) != 2 || got[0] != "gpt-6-astra" || got[1] != "gpt-5.5" {
+		t.Fatalf("ChatGPT was asked for %v, want the memory on gpt-5.5", got)
+	}
+	if r := lastRoute(s); r.Moved != nil || r.Provider != "codex" {
+		t.Fatalf("trace: model %q provider %q moved %+v", r.Model, r.Provider, r.Moved)
 	}
 }
 

@@ -412,8 +412,9 @@ func (Masker) JSONHitsContext(ctx context.Context, body []byte) ([]byte, []gwmw.
 
 // images is body with the text masking finds in each image it carries
 // covered (imgmask), and each value found added to hits, Image set: a
-// value covered in an image goes as no placeholder, so nothing of it
-// comes back in the answer. An image whose text couldn't be read is told
+// value covered in an image has its placeholder drawn in its box, kept
+// for the replies as a text one's is, so where the answer names it the
+// value comes back (rigentei on X). An image whose text couldn't be read is told
 // as Unread, and goes as written; with st.RedactImagesStrict the request
 // is held back instead (a panic, which the gateway's Safely makes an
 // error). With st.RedactImagesOff images go as written, unread and

@@ -15,22 +15,19 @@ import (
 // instead of translating it). An upstream whose ids already agree goes
 // through as it came.
 type idTidy struct {
-	buf []byte
+	buf stageBuf
 	ids map[int64]idOf // output_index → the item's id and type, as added
 }
 
 type idOf struct{ id, typ string }
 
 func (t *idTidy) write(b []byte) []byte {
-	t.buf = append(t.buf, b...)
-	out, rest := tidyEvents(t.buf, t.event)
-	t.buf = rest
-	return out
+	t.buf.add(b)
+	return tidyEvents(&t.buf, t.event)
 }
 
 func (t *idTidy) flush() []byte {
-	b := t.buf
-	t.buf = nil
+	b := t.buf.take()
 	return b
 }
 

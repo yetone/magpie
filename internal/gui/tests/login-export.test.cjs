@@ -79,6 +79,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await row.click();
       const box = page.locator(".signing.export");
       await box.waitFor();
+      // #10222: leading .mark precedes .tt on the left edge before export
+      const preGeom = await box.evaluate((b) => {
+        const mark = b.querySelector(":scope > .mark");
+        const tt = b.querySelector(":scope > .tt");
+        return {
+          before: mark && tt && mark.compareDocumentPosition(tt) === Node.DOCUMENT_POSITION_FOLLOWING,
+          left: mark && tt && mark.getBoundingClientRect().right <= tt.getBoundingClientRect().left + 1,
+        };
+      });
+      assert.equal(preGeom.before, true, "pre-export .mark should precede .tt in DOM");
+      assert.equal(preGeom.left, true, "pre-export .mark should sit left of .tt");
       assert.match(await box.textContent(), lang === "en" ? /whoever has it is signed in as that account/ : /拿到文件的人/);
       // each account to tick, the first format picked
       assert.equal(await box.locator("input[type=checkbox]").count(), 2);
@@ -86,6 +97,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await box.locator(".segs .opt", { hasText: "CLIProxyAPI" }).click();
       await box.locator("button.primary").click();
       await box.locator(".res.added").waitFor();
+      // #10222: post-export .mark precedes .tt, .res.added wraps .u, and .res rows stack vertically without pill chrome
+      const postGeom = await box.evaluate((b) => {
+        const mark = b.querySelector(":scope > .mark");
+        const tt = b.querySelector(":scope > .tt");
+        const rows = [...b.querySelectorAll(".results .res")];
+        const r0 = rows[0]?.getBoundingClientRect();
+        const r1 = rows[1]?.getBoundingClientRect();
+        const st0 = rows[0] ? getComputedStyle(rows[0]) : null;
+        return {
+          before: mark && tt && mark.compareDocumentPosition(tt) === Node.DOCUMENT_POSITION_FOLLOWING,
+          left: mark && tt && mark.getBoundingClientRect().right <= tt.getBoundingClientRect().left + 1,
+          hasU: Boolean(rows[0]?.querySelector(".u")),
+          stacked: r0 && r1 && r1.top >= r0.bottom - 1,
+          bgTransparent: st0 && (st0.backgroundColor === "rgba(0, 0, 0, 0)" || st0.backgroundColor === "transparent"),
+        };
+      });
+      assert.equal(postGeom.before, true, "post-export .mark should precede .tt in DOM");
+      assert.equal(postGeom.left, true, "post-export .mark should sit left of .tt");
+      assert.equal(postGeom.hasU, true, "exported account should wrap its name in .u");
+      assert.equal(postGeom.stacked, true, "export result rows should stack vertically");
+      assert.equal(postGeom.bgTransparent, true, "export result rows should not use global pill background");
       assert.deepEqual(posted, [{ agent: "codex", format: "cliproxyapi", users: ["live@example.com"] }]);
       assert.match(await box.textContent(), /magpie-sub2api-codex\.json/);
       assert.match(await box.textContent(), /two@example\.com/);

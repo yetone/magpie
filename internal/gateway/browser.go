@@ -199,6 +199,58 @@ func OwnBrowserKey() string {
 	return strings.TrimSpace(string(b))
 }
 
+// BrowserKeyName names the gateway key a downloaded extension connects
+// with.
+const BrowserKeyName = "Magpie Browser"
+
+// BrowserKey is the secret of the gateway key a downloaded extension
+// connects with: the one recorded as the user's own browser's
+// (OwnBrowserKey) while it is on, else a new one, recorded. It is a
+// browser key (access.Key.Browser), which connects the extension and
+// nothing else: the zip it is written into lands in Downloads, and a copy
+// of it must not reach the user's models. One a magpie from before made
+// with full access is held to that first (access.ScopeBrowser). The
+// browser it connects is used by that key's callers, and by this
+// computer's when it connects from this computer, never by another key's.
+func BrowserKey() (string, error) {
+	if id := OwnBrowserKey(); id != "" && access.On(id) && access.ScopeBrowser(id) == nil {
+		if secret, err := access.Update("copy-key", access.Change{Key: id}); err == nil && secret != "" {
+			return secret, nil
+		}
+	}
+	secret, err := access.Update("add-key", access.Change{Name: BrowserKeyName, Browser: true})
+	if err != nil {
+		return "", err
+	}
+	who, ok := access.Authenticate(secret)
+	if !ok {
+		return "", errors.New("the key made for the extension isn't on")
+	}
+	// this computer's agents use the browser that connects with it from
+	// this computer, as they do one on loopback
+	if err := SetOwnBrowserKey(who.KeyID); err != nil {
+		return "", err
+	}
+	return secret, nil
+}
+
+// ExtensionKeyHere is the key the extension magpie writes into a folder on
+// this computer connects with: none while the gateway takes this
+// computer's callers without one, the browser key (BrowserKey) while a key
+// is asked of them too (KeyHere), so the extension keeps connecting and a
+// program that claims the extension's origin doesn't.
+func ExtensionKeyHere() string {
+	if !KeyHere() {
+		return ""
+	}
+	k, err := BrowserKey()
+	if err != nil {
+		log.Printf("Magpie Browser: no key for the extension: %v", err)
+		return ""
+	}
+	return k
+}
+
 // SetOwnBrowserKey records id as the gateway key of the user's own
 // browser (OwnBrowserKey).
 func SetOwnBrowserKey(id string) error {
@@ -511,7 +563,7 @@ func (s *Server) browserExtension(w http.ResponseWriter, r *http.Request) {
 				// to reload itself: an unpacked one that calls
 				// chrome.runtime.reload() doesn't come back (Chrome for
 				// Testing 1234, headless and not, loaded either way).
-				browserext.Refresh(URL())
+				browserext.Refresh(URL(), ExtensionKeyHere())
 			}
 		case m.Type == "ping":
 			c.send(ctx, map[string]string{"type": "pong"})

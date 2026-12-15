@@ -62,14 +62,16 @@ func TestModelSpeedRankIsTheMedianOfFairRequests(t *testing.T) {
 			if len(got) != 3 || got[0].Model != "quick" || got[1].Model != "gpt" || got[2].Model != "burst" {
 				t.Fatalf("ranked %+v, want quick, gpt, burst", got)
 			}
-			if q := got[0]; offBin(q.Speed, 266.7) || offBin(float64(q.TTFT), 300) || q.Requests != 1 {
+			if q := got[0]; offBin(q.Speed, 266.7) || offBin(float64(q.TTFT), 300) || offBin(float64(q.Took), 3300) || q.Requests != 1 {
 				t.Fatalf("quick: %+v", q)
 			}
-			// median of 40, 50, 60.002 and 5,000; of 1, 2, 3 and 4 s
-			if g := got[1]; offBin(g.Speed, 55) || offBin(float64(g.TTFT), 2500) || g.Requests != 4 || g.SpeedN != 4 {
+			// median of 40, 50, 60.002 and 5,000; of 1, 2, 3 and 4 s; and
+			// of the whole requests' 1.4, 12.333, 13 and 14.5 s, the
+			// failed, short and untimed ones' 20 s left out with them
+			if g := got[1]; offBin(g.Speed, 55) || offBin(float64(g.TTFT), 2500) || offBin(float64(g.Took), 12666.5) || g.Requests != 4 || g.SpeedN != 4 {
 				t.Fatalf("gpt: %+v", g)
 			}
-			if b := got[2]; b.Speed != 0 || b.SpeedN != 0 || offBin(float64(b.TTFT), 500) || b.Requests != 1 {
+			if b := got[2]; b.Speed != 0 || b.SpeedN != 0 || offBin(float64(b.TTFT), 500) || offBin(float64(b.Took), 550) || b.Requests != 1 {
 				t.Fatalf("burst: %+v", b)
 			}
 			// the filter narrows what is ranked
@@ -115,7 +117,7 @@ func TestModelSpeedRankMergesAndSurvivesTheFile(t *testing.T) {
 	disk := pageDiskPart(pageDiskEntry{Speeds: part.speeds})
 	for name, rank := range map[string]speedRank{"merged": part.speeds, "file": disk.speeds} {
 		got := rank.result()
-		if len(got) != 1 || got[0].Requests != 3 || got[0].SpeedN != 3 || offBin(got[0].Speed, 50) || offBin(float64(got[0].TTFT), 2000) {
+		if len(got) != 1 || got[0].Requests != 3 || got[0].SpeedN != 3 || offBin(got[0].Speed, 50) || offBin(float64(got[0].TTFT), 2000) || offBin(float64(got[0].Took), 11000) {
 			t.Fatalf("%s: %+v", name, got)
 		}
 	}

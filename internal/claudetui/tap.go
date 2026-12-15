@@ -28,11 +28,20 @@ var tapJS []byte
 
 // tapPrefix names the folders a tap is written to, the helper's pid after
 // it; tap.js knows itself by it, to take itself out of what Claude Code
-// hands on.
-const tapPrefix = "magpie-claude-tap-"
+// hands on. legacyTapPrefix is the name older releases wrote, still swept
+// by dropLeft.
+const (
+	tapPrefix       = "claude-tap-"
+	legacyTapPrefix = "magpie-claude-tap-"
+)
 
 // tapEnv names the file tap.js writes to.
-const tapEnv = "MAGPIE_CLAUDE_TAP"
+const tapEnv = "CLAUDE_TUI_TAP"
+
+// tapGuardEnv is the neutral name newTap hands GuardEnv down to tap.js
+// under, so Claude Code's environment never carries a MAGPIE_* variable
+// even when tap.js is not preloaded (2.1.339+).
+const tapGuardEnv = "CLAUDE_TUI_GUARD"
 
 // GuardEnv names, to the helper, a file of the bridge's that holds the
 // extra body (CLAUDE_CODE_EXTRA_BODY) of the client's latest turn: tap.js
@@ -134,7 +143,7 @@ func newTap(path func(string) string) (*tap, []string) {
 	}
 	env := []string{"BUN_OPTIONS=" + opts, tapEnv + "=" + path(out)}
 	if g := os.Getenv(GuardEnv); g != "" {
-		env = append(env, GuardEnv+"="+path(g))
+		env = append(env, tapGuardEnv+"="+path(g))
 	}
 	return t, env
 }

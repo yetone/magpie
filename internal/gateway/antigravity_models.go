@@ -48,7 +48,7 @@ func antigravityModels(w http.ResponseWriter, r *http.Request) {
 func antigravityList(r *http.Request) []map[string]any {
 	shown := catalogFor(r)
 	labels := provider.LabelsFor(agentOf(r), shown)
-	start := antigravityStartNow()
+	start := antigravityStartFor(r)
 	list := make([]map[string]any, 0, AntigravityMenuMax)
 	for _, p := range antigravityFit(shown, start) {
 		e := shown[p.i]
@@ -66,6 +66,15 @@ func antigravityList(r *http.Request) []map[string]any {
 // (its models.defaultModelId, without the level), "" for none of
 // magpie's: the agent package reads it from the app's file.
 var AntigravityStart func() string
+
+// AntigravityStartWSL is AntigravityStart for the app in WSL mode: the
+// model the config.json of a running distro's language server is set to
+// start on. Read for a catalog asked from WSL, and for one asked from
+// this computer when no file of this computer's says (a mirrored
+// distro's server calls 127.0.0.1): the start model read from Windows'
+// files alone got no levels in WSL mode unless it came early in the list
+// (CyberCaius on Discord).
+var AntigravityStartWSL func() string
 
 // AntigravityMenuMax is how many of a gateway's models Antigravity's app
 // takes: its language server (2.30.0 on Windows, 2.30 and 2.35.1 on
@@ -161,6 +170,28 @@ func antigravityStartNow() string {
 	return AntigravityStart()
 }
 
+// antigravityStartFor is the model the app that asks r is set to start
+// on: a WSL distro's for a request from WSL, else this computer's, else
+// a running distro's.
+func antigravityStartFor(r *http.Request) string {
+	wsl := func() string {
+		if AntigravityStartWSL == nil {
+			return ""
+		}
+		return AntigravityStartWSL()
+	}
+	if fromWSL(r) {
+		if s := wsl(); s != "" {
+			return s
+		}
+		return antigravityStartNow()
+	}
+	if s := antigravityStartNow(); s != "" {
+		return s
+	}
+	return wsl()
+}
+
 // antigravityPick is a model the app's catalog lists, shown[i], and the
 // levels it is listed at, none for once by its id.
 type antigravityPick struct {
@@ -224,7 +255,7 @@ func antigravityEntry(e provider.Entry, id, name string) map[string]any {
 	if e.Context > 0 {
 		m["maxTokens"] = e.Context
 	}
-	if out := e.PublishedOutput(); out > 0 {
+	if out := antigravityOutput(e); out > 0 {
 		m["maxOutputTokens"] = out
 	}
 	if e.Images {
@@ -234,4 +265,24 @@ func antigravityEntry(e provider.Entry, id, name string) map[string]any {
 		m["supportsThinking"] = true
 	}
 	return m
+}
+
+// antigravityOutput is the maxOutputTokens Antigravity is told for e. agy
+// keeps the output free of the window: its checkpoint limit is maxTokens
+// less the larger of maxOutputTokens and 40000, else maxTokens less 40000,
+// and must fit in maxTokens less maxOutputTokens. A vendor's figure as long
+// as the window (Kimi K3's 1048576 beside its 1048576), or a routing
+// group's longest member's output cut to the group's shorter window, left
+// it nothing, and every swarm member failed at start ("上下文窗口 512000 /
+// 最大输出 512000 / 所需上下文预算 472000", 辰林鸭 on Discord). A figure
+// over three quarters of the window is a budget the request and the reply
+// share, and a quarter of the window is told instead; a Max output the
+// user typed, on the model or on the group (Entry.OutputSet), is told as
+// they typed it, within the window.
+func antigravityOutput(e provider.Entry) int {
+	out := e.PublishedOutput()
+	if !e.OutputSet && e.Context > 0 && out > e.Context/4*3 {
+		return e.Context / 4
+	}
+	return out
 }

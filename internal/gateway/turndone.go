@@ -174,7 +174,8 @@ func (ts *turns) end(r *Route, final bool, now time.Time) {
 // agent went away before the reply's last event, Esc or a closed window.
 // None of these is the task done, whatever status the request ends with.
 type toolScan struct {
-	tail  []byte
+	tail  [toolScanTail]byte // the last bytes seen, tail[:tailN]
+	tailN int
 	saw   bool
 	cut   bool            // the reply said it ended unfinished
 	ended bool            // the reply's last event, or a stop reason, went by
@@ -216,78 +217,145 @@ var endMarks = []replyMark{
 // search the backend ran itself doesn't say.
 var clientTool = mark(`"execution"`, `"client"`)
 
+// toolScanTail is how much of a reply a piece is read after: longer than
+// any value with its colon and spaces.
+const toolScanTail = 64
+
 func (s *toolScan) add(p []byte) {
 	if s == nil || len(p) == 0 || s.saw && s.cut {
 		return
 	}
-	b := append(s.tail, p...)
-	s.saw = s.saw || toolIn(b) || marked(b, clientTool)
-	if !s.cut {
-		for _, m := range cutMarks {
-			if marked(b, m) {
-				s.cut, s.ended = true, true
-				break
-			}
-		}
+	// tail and piece are read joined; an event's piece fits on the stack.
+	// Both were copied to the heap on every write, ~2 allocations an event.
+	var buf [1024]byte
+	if s.tailN+len(p) <= len(buf) {
+		b := append(append(buf[:0], s.tail[:s.tailN]...), p...)
+		s.see(scanReply(b), b)
+		s.tailN = copy(s.tail[:], b[len(b)-min(len(b), toolScanTail):])
+		return
+	}
+	// a longer piece is read where it is, and joined to the tail only as
+	// far as a mark begun in the tail reaches: it was copied whole with
+	// the tail into a buffer of its size (~90 KB of a long reply's, and
+	// two copies of each read). Each mark is read in one or the other
+	// with what it is read with joined, its spaces aside.
+	w := append(append(buf[:0], s.tail[:s.tailN]...), p[:2*toolScanTail]...)
+	s.see(scanReply(w), w)
+	s.see(scanReply(p), p)
+	s.tailN = copy(s.tail[:], p[len(p)-toolScanTail:])
+}
+
+// see notes what scanReply found in b, and b's end of the reply.
+func (s *toolScan) see(says replySays, b []byte) {
+	s.saw = s.saw || says&saysTool != 0
+	if !s.cut && says&saysCut != 0 {
+		s.cut, s.ended = true, true
 	}
 	if !s.ended {
-		for _, m := range endMarks {
-			if marked(b, m) {
-				s.ended = true
-				break
-			}
-		}
-		s.ended = s.ended || bodyHas(b, "data: [DONE]") || bodyHas(b, "data:[DONE]") ||
+		s.ended = says&saysEnd != 0 || bodyHas(b, "data: [DONE]") || bodyHas(b, "data:[DONE]") ||
 			bodyHas(b, "event: message_stop") || bodyHas(b, "event:message_stop")
 	}
-	keep := min(len(b), 64) // longer than any value with its colon and spaces
-	s.tail = append(s.tail[:0:0], b[len(b)-keep:]...)
 }
 
-// marked reports whether b holds m's key, a colon and a value starting as
-// m's does, with any spaces between.
-func marked(b []byte, m replyMark) bool {
-	for i := 0; ; {
-		j := bodyIndexBytes(b[i:], m.key)
-		if j < 0 {
-			return false
+// replySays is what scanReply found in a piece of a reply.
+type replySays uint8
+
+const (
+	saysTool replySays = 1 << iota // a tool call (toolValues, geminiCall, clientTool)
+	saysCut                        // one of cutMarks
+	saysEnd                        // one of endMarks
+)
+
+// replyNeedle is one of toolScan's needles, every one a quoted word: a
+// value of toolValues, a call when a colon is before it; Gemini's call
+// key, one when a colon is after it; a mark's key, with what each value
+// after it says.
+type replyNeedle struct {
+	text   []byte
+	id     int
+	value  bool
+	gemini bool
+	marks  []markSays
+}
+
+type markSays struct {
+	value []byte
+	says  replySays
+}
+
+// replyNeedles are the needles by the byte after their quote. A piece was
+// searched for each needle and each mark apart, ~28 times, and "type",
+// in every event, was stopped at by six of them; scanReply looks once at
+// each quote (~13% of a native stream's CPU, BenchmarkScratchLongStream).
+var replyNeedles, replyNeedleCount = func() (t [256][]replyNeedle, n int) {
+	at := func(text []byte) *replyNeedle {
+		for i := range t[text[1]] {
+			if string(t[text[1]][i].text) == string(text) {
+				return &t[text[1]][i]
+			}
 		}
-		i += j + len(m.key)
-		rest := bytes.TrimLeft(b[i:], " \t\r\n")
-		if len(rest) == 0 || rest[0] != ':' {
-			continue
-		}
-		if bytes.HasPrefix(bytes.TrimLeft(rest[1:], " \t\r\n"), m.value) {
-			return true
-		}
+		t[text[1]] = append(t[text[1]], replyNeedle{text: text, id: n})
+		n++
+		return &t[text[1]][len(t[text[1]])-1]
 	}
-}
-
-func toolIn(b []byte) bool {
 	for _, v := range toolValues {
-		for i := 0; ; {
-			j := bodyIndexBytes(b[i:], v)
-			if j < 0 {
-				break
-			}
-			at := i + j
-			if k := bytes.TrimRight(b[:at], " \t\r\n"); len(k) > 0 && k[len(k)-1] == ':' {
-				return true
-			}
-			i = at + 1
+		at(v).value = true
+	}
+	at(geminiCall).gemini = true
+	for _, set := range []struct {
+		marks []replyMark
+		says  replySays
+	}{{cutMarks, saysCut}, {endMarks, saysEnd}, {[]replyMark{clientTool}, saysTool}} {
+		for _, m := range set.marks {
+			k := at(m.key)
+			k.marks = append(k.marks, markSays{m.value, set.says})
 		}
 	}
-	for i := 0; ; {
-		j := bodyIndexBytes(b[i:], geminiCall)
-		if j < 0 {
-			return false
+	return t, n
+}()
+
+// scanReply is what the needles find in b, as searching b for each did:
+// a value is taken wherever it is, and a key (a mark's, Gemini's call)
+// at each place found after the end of the one before.
+func scanReply(b []byte) (says replySays) {
+	var next [32]int // where each key is looked for from
+	for i := 0; i+1 < len(b); {
+		j := bytes.IndexByte(b[i:], '"')
+		if j < 0 || i+j+1 >= len(b) {
+			break
 		}
-		at := i + j + len(geminiCall)
-		if k := bytes.TrimLeft(b[at:], " \t\r\n"); len(k) > 0 && k[0] == ':' {
-			return true
+		at := i + j
+		i = at + 1
+		for k := range replyNeedles[b[at+1]] {
+			n := &replyNeedles[b[at+1]][k]
+			if len(b)-at < len(n.text) || string(b[at:at+len(n.text)]) != string(n.text) {
+				continue
+			}
+			if n.value {
+				if k := bytes.TrimRight(b[:at], " \t\r\n"); len(k) > 0 && k[len(k)-1] == ':' {
+					says |= saysTool
+				}
+			}
+			if (n.gemini || len(n.marks) > 0) && at >= next[n.id] {
+				end := at + len(n.text)
+				next[n.id] = end
+				rest := bytes.TrimLeft(b[end:], " \t\r\n")
+				if len(rest) == 0 || rest[0] != ':' {
+					continue
+				}
+				if n.gemini {
+					says |= saysTool
+				}
+				v := bytes.TrimLeft(rest[1:], " \t\r\n")
+				for _, m := range n.marks {
+					if bytes.HasPrefix(v, m.value) {
+						says |= m.says
+					}
+				}
+			}
 		}
-		i = at
 	}
+	return says
 }
 
 // called reports whether the reply called a tool; false for a nil scan.

@@ -76,6 +76,9 @@ func kiroCrewKey(t *testing.T, path, key string) (any, bool) {
 // members too; Disconnect puts back what the user had, byte for byte, and
 // every other setting stays.
 func TestKiroCrewConnect(t *testing.T) {
+	// The user's app or CLI would make detection succeed before config.json exists.
+	noMacApps(t)
+	t.Setenv("PATH", t.TempDir())
 	_, a := kiroCrewSandbox(t, []string{"codex", "claude"}, []string{"codex", "claude"})
 	if !slices.ContainsFunc(All(), func(x *Agent) bool { return x.ID == "kirocrew" && x.Name == "Kiro Crew" }) {
 		t.Fatal("Kiro Crew is not among the agents")

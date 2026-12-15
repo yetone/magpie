@@ -2,8 +2,44 @@
 // Blob or Google Drive), Export and
 // Import, what putting a file's sign-ins in came to (qianxunji,
 // curtinp118 on Discord), and the asks before a Restore or an Upload
-// (#847, #5720). app.js imports this when one of them opens (syncFile), so
-// it weighs nothing on the core.
+// (#847, #5720), and the lines under Sync's row about sign-ins
+// (syncSignIns). app.js imports this when one of them opens (syncFile) or
+// has a line to say, so it weighs nothing on the core.
+
+// syncSignIns puts Sync's lines about sign-ins under its row (sub): the
+// subscriptions the synced settings use that aren't signed in here, and
+// the ones that stay signed in on another computer
+window.syncSignIns = function (v, sub) {
+  // subscriptions synced with no account here (悠悠哥 on Discord)
+  // with sign-ins synced, it is one no other computer shared
+  if (v.signIn?.length) sub.after(el("div", "sub wraps sync-sign-in", v.signIns
+    ? t("Your synced settings use {names}, which isn't signed in on this computer, and no other computer synced its sign-in. To use it here, sign in in Providers › Add a provider; if you don't, nothing needs doing.", { names: subNames(v.signIn) })
+    : t("Your synced settings use {names}, which isn't signed in on this computer. Sync carries settings, not sign-ins: to use it here, sign in in Providers › Add a provider; if you don't, nothing needs doing.", { names: subNames(v.signIn) })));
+  // sign-ins that work on one computer at a time stay where they are (#9861)
+  if (v.signInsStay?.length) sub.after(el("div", "sub wraps sync-sign-in-stay", t("{names}: signed in on another computer and not synced, since each works on one computer at a time. To use it here, sign in in Providers › Add a provider.", { names: v.signInsStay.join(", ") })));
+  // the ones another computer keeps on the server for itself (migken,
+  // plugins#2476): taken here only when asked, and that computer lets go
+  // of them at its next sync
+  for (const p of [...(v.parked || [])].reverse()) {
+    const line = el("div", "sub wraps sync-parked");
+    const take = el("button", "text sync-parked-take", t("Take them here…"));
+    take.type = "button";
+    take.onclick = async () => {
+      const ok = await confirmAction(t("Take the sign-ins from {computer}?", { computer: p.name }),
+        t("{names} will be signed in here and taken off the server. {computer} lets go of them the next time it syncs; until then both use the same sign-in, and the vendor may sign one of them out. Take them only from a computer that's gone or no longer used.", { names: p.subs.join(", "), computer: p.name }),
+        t("Take them here"));
+      if (!ok) return;
+      take.classList.add("busy");
+      try { renderSync(await api("davsync/take-parked", { computer: p.computer })); } catch (e) {
+        take.classList.remove("busy");
+        line.classList.add("bad");
+        line.replaceChildren(t(e.message));
+      }
+    };
+    line.append(t("{names}: kept on the server for {computer}, updated {when}.", { names: p.subs.join(", "), computer: p.name, when: syncWhen(p.at) }), " ", take);
+    sub.after(line);
+  }
+};
 
 // syncBar ends a Sync form with its error line and its buttons, and gives
 // back what says the error; autobackup.js's passphrase form uses it too
@@ -154,7 +190,12 @@ window.davForm = function (v) {
   exDraw();
   if (!providers) loadProviders().catch(() => {}).then(() => exPick.isConnected && exDraw());
   exL.append(el("span", "", t("Not synced")), exPick);
-  const siShow = () => { siSay.hidden = exL.hidden = !si.checked; };
+  // the ones that work on one computer at a time, kept on the server for
+  // this computer alone (migken, plugins#2476): this computer's choice,
+  // never in the setup text
+  const [pkL, pk] = tick(t("Keep the ones that work on one computer at a time on the server, for this computer"), !!v.signInsPark);
+  pkL.classList.add("sync-sub-tick", "sync-park");
+  const siShow = () => { siSay.hidden = exL.hidden = pkL.hidden = !si.checked; };
   siShow();
   si.onchange = siShow;
   // the agents' own settings files, key by key (library.CollectAgentFiles):
@@ -185,7 +226,7 @@ window.davForm = function (v) {
   const what = el("div", "stack");
   what.append(provL, keysL, setL, agentsL, libL, memL);
   const [adv, advIn] = advFold({ cls: "advanced sync-advanced", editor: true, inner: "stack", open: v.profiles === false || v.skills === false || v.mcp === false || !!v.usage || !!v.signIns || !!v.agentFiles || !!v.providerSettingsHere || !!gh.gitName || !!az.accountKey || !!gdParts?.[2] });
-  advIn.append(commitL, commitSay, azKeyL, gdFolderL, ownL, profL, skL, mcpL, useL, siL, exL, siSay, afL, afSay, el("div", "hint", t("Usage goes as a file a day: times, tokens, models and costs, never what was said. Turn it on on each computer that shares its own.")));
+  advIn.append(commitL, commitSay, azKeyL, gdFolderL, ownL, profL, skL, mcpL, useL, siL, exL, pkL, siSay, afL, afSay, el("div", "hint", t("Usage goes as a file a day: times, tokens, models and costs, never what was said. Turn it on on each computer that shares its own.")));
   const davFields = [...field(t("Address"), url, t("A folder named magpie is made in it.")),
     ...field(t("User"), user),
     ...field(t("Password"), pass)];
@@ -351,7 +392,7 @@ window.davForm = function (v) {
     // so a setup from before the choice is saved as it was
     const outs = {};
     for (const [k, c] of [["providers", prov], ["settings", sets], ["profiles", prof]]) if (!c.checked || v[k] === false) outs[k] = c.checked;
-    return { ...where, passphrase: phrase.value, keys: keys.checked, agents: agents.checked, library: lib.checked, memory: mem.checked, ...outs, ...(!sk.checked || v.skills === false ? { skills: sk.checked } : {}), ...(!mcp.checked || v.mcp === false ? { mcp: mcp.checked } : {}), ...(use.checked || v.usage ? { usage: use.checked } : {}), ...(si.checked || v.signIns ? { signIns: si.checked } : {}), ...(af.checked || v.agentFiles ? { agentFiles: af.checked } : {}), ...(own.checked || v.providerSettingsHere ? { providerSettingsHere: own.checked } : {}), ...(except.length || v.signInsExcept?.length ? { signInsExcept: except } : {}) };
+    return { ...where, passphrase: phrase.value, keys: keys.checked, agents: agents.checked, library: lib.checked, memory: mem.checked, ...outs, ...(!sk.checked || v.skills === false ? { skills: sk.checked } : {}), ...(!mcp.checked || v.mcp === false ? { mcp: mcp.checked } : {}), ...(use.checked || v.usage ? { usage: use.checked } : {}), ...(si.checked || v.signIns ? { signIns: si.checked } : {}), ...(af.checked || v.agentFiles ? { agentFiles: af.checked } : {}), ...(own.checked || v.providerSettingsHere ? { providerSettingsHere: own.checked } : {}), ...(except.length || v.signInsExcept?.length ? { signInsExcept: except } : {}), ...(pk.checked && si.checked || v.signInsPark ? { signInsPark: pk.checked && si.checked } : {}) };
   };
   peek.onclick = async () => {
     if (!(await openPasted())) return;

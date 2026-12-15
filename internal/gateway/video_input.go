@@ -49,6 +49,79 @@ func takesAudio(id, model string) bool {
 	return false
 }
 
+// hearsOn is whether a sound goes as itself to a model of p's that takes
+// audio on proto (Request.audioOn). Messages carries one to a plugin's
+// model only: Anthropic's own API has no audio block, and a vendor or
+// relay speaking Messages may turn one away. Responses carries it as
+// OpenAI's API reads it (its ResponseInputAudioURL), which a Codex account
+// reads too, and Chat Completions as chatAudioOf says p reads it. Mistral's
+// Responses API is left out: nothing says how it reads a sound. Gemini's
+// inlineData carries one whatever the model (buildGemini).
+func hearsOn(p provider.Provider, proto provider.Protocol) bool {
+	switch proto {
+	case provider.Anthropic:
+		return p.IsPlugin()
+	case provider.Responses:
+		return !p.MistralResponses()
+	case provider.Chat:
+		return true
+	}
+	return false
+}
+
+// chatAudioShape is how a Chat Completions API reads an input_audio part.
+type chatAudioShape uint8
+
+const (
+	// chatAudioOpenAI is OpenAI's {"data": base64, "format": "wav"|"mp3"},
+	// which Gemini's OpenAI-compatible API and most relays read too.
+	chatAudioOpenAI chatAudioShape = iota
+	// chatAudioMistral is Mistral's input_audio, the base64 as a string
+	// (its SDK's AudioChunk).
+	chatAudioMistral
+	// chatAudioDashScope is DashScope's, OpenAI's with a data: URL in
+	// data ("data:;base64,…", as Qwen-Omni's docs send a local file).
+	chatAudioDashScope
+)
+
+// chatAudioOf is the input_audio shape p's Chat Completions API reads.
+func chatAudioOf(p provider.Provider) chatAudioShape {
+	switch {
+	case isMistral(p):
+		return chatAudioMistral
+	case dashScope(p):
+		return chatAudioDashScope
+	}
+	return chatAudioOpenAI
+}
+
+// chatAudioPart is a sound given inline as a Chat Completions input_audio
+// in shape.
+func chatAudioPart(p Part, shape chatAudioShape) map[string]any {
+	switch shape {
+	case chatAudioMistral:
+		return map[string]any{"type": "input_audio", "input_audio": p.Data}
+	case chatAudioDashScope:
+		return map[string]any{"type": "input_audio", "input_audio": map[string]any{"data": "data:;base64," + p.Data, "format": audioFormat(p.MediaType)}}
+	}
+	return map[string]any{"type": "input_audio", "input_audio": map[string]any{"data": p.Data, "format": audioFormat(p.MediaType)}}
+}
+
+// audioFormat is a Chat input_audio's format for an audio media type, the
+// reverse of audioType: mp3 for audio/mpeg and audio/mp3, wav for WAV's
+// types, else the subtype (flac, ogg).
+func audioFormat(mediaType string) string {
+	mt, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(mediaType)), ";")
+	sub := strings.TrimPrefix(strings.TrimPrefix(mt, "audio/"), "x-")
+	switch sub {
+	case "mpeg", "mp3", "mpga", "mpeg3":
+		return "mp3"
+	case "wav", "wave", "vnd.wave":
+		return "wav"
+	}
+	return sub
+}
+
 // videoPart is a video by its data: URL, bare base64 or address, with the
 // media type the client named, else the one its data: URL or its name's
 // extension says, else video/mp4; false for one with nothing in it.

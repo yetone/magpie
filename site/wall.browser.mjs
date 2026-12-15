@@ -1,18 +1,20 @@
-// The contributors page's finder and row links in real browsers: Chromium
-// and WebKit, each language, 1280 and 390 wide, and with script off. Not a
-// *.test.mjs, so CI's `node --test site/*.test.mjs` (no browsers there)
-// leaves it out; run it by hand where Playwright is on NODE_PATH, after
+// The contributors page's virtualized table, finder, row links and replay
+// in real browsers: Chromium and WebKit, each language, 1280 and 390 wide,
+// and with script off (?all=1 full static fallback too). Not a *.test.mjs,
+// so CI's `node --test site/*.test.mjs` (no browsers there) leaves it out;
+// run it by hand where Playwright is on NODE_PATH, after
 // `node site/credits-cli.mjs wall` has built public/contributors.json (or
 // with WALL_JSON naming such a file, and REPLAY_JSON the replay's
 // public/contributors/replay.json):
 //   node site/wall.browser.mjs [screenshot-dir]
-// The server puts each language's table (renderWall) into the page's
-// #wall, as worker.js withWall does with the one the deploy rendered.
+// The server puts each language's lean head (renderWallHead) into #wall by
+// default and full static table (renderWall) on ?all=1, plus wall.json and
+// c/<id>.json, matching worker.js withWall + credits-cli.mjs in production.
 import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
-import { renderWall } from "./credits.mjs";
+import { renderWall, renderWallHead, wallData, cards } from "./credits.mjs";
 
 const { chromium, webkit } = createRequire(import.meta.url)("playwright");
 const pub = new URL("./public/", import.meta.url);
@@ -21,18 +23,35 @@ if (shots) await mkdir(shots, { recursive: true });
 const data = JSON.parse(await readFile(process.env.WALL_JSON || new URL("contributors.json", pub), "utf8"));
 const replay = await readFile(process.env.REPLAY_JSON || new URL("contributors/replay.json", pub)).catch(() => null);
 if (!replay) console.log("no replay.json: the replay's checks are left out");
-const tables = Object.fromEntries(["en", "zh", "ja"].map((l) => [l, renderWall(data, l)]));
+const replayObj = replay ? JSON.parse(replay.toString("utf8")) : null;
+const times = replayObj ? Object.fromEntries(replayObj.v.map((v, i) => [v, replayObj.t0 + replayObj.t[i] * 60])) : {};
+const heads = Object.fromEntries(["en", "zh", "ja"].map((l) => [l, renderWallHead(data, l)]));
+const fulls = Object.fromEntries(["en", "zh", "ja"].map((l) => [l, renderWall(data, l)]));
+const wd = wallData(data);
+const wallJson = Buffer.from(JSON.stringify(wd));
+const cardMap = new Map(cards(data.people, times, data.plugins).map((c) => [c.id, JSON.stringify(c)]));
 
-const types = { html: "text/html; charset=utf-8", js: "text/javascript", css: "text/css", json: "application/json", svg: "image/svg+xml", png: "image/png", txt: "text/plain" };
+// Find a contributor deeply down the list (lijiho96940561 or the row that claims it)
+const rowEntry = wd.r.find((r) => r[0] === "lijiho96940561" || r[8].split(" ").includes("lijiho96940561")) || wd.r[Math.floor(wd.r.length * 0.5)];
+const ROW = rowEntry[0];
+const ROW_ALIAS = rowEntry[8].split(" ").includes("lijiho96940561") ? "lijiho96940561" : ROW;
+
+const types = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", json: "application/json", svg: "image/svg+xml", png: "image/png", txt: "text/plain" };
 const server = createServer(async (req, res) => {
-  let p = decodeURIComponent(new URL(req.url, "http://x").pathname).replace(/^\/+/, "");
+  const u = new URL(req.url, "http://x");
+  let p = decodeURIComponent(u.pathname).replace(/^\/+/, "");
   if (p === "contributors/replay.json" && replay) { res.writeHead(200, { "content-type": types.json }); res.end(replay); return; }
+  if (p === "contributors/wall.json") { res.writeHead(200, { "content-type": types.json }); res.end(wallJson); return; }
+  const cm = p.match(/^contributors\/c\/([^/]+)\.json$/);
+  if (cm && cardMap.has(cm[1])) { res.writeHead(200, { "content-type": types.json }); res.end(cardMap.get(cm[1])); return; }
   if (!/\.\w+$/.test(p)) p += ".html";
   try {
     let body = await readFile(new URL(p, pub));
     const m = p.match(/^docs\/(?:(zh|ja)\/)?contributors\.html$/);
     if (m) {
-      body = String(body).replace(/<div id="wall">[\s\S]*?<\/div>/, () => `<div id="wall">${tables[m[1] || "en"]}</div>`);
+      const lang = m[1] || "en";
+      const table = u.searchParams.get("all") === "1" ? fulls[lang] : heads[lang];
+      body = String(body).replace(/<div id="wall">[\s\S]*?<\/div>/, () => `<div id="wall">${table}</div>`);
     }
     res.writeHead(200, { "content-type": types[p.split(".").pop()] || "application/octet-stream" });
     res.end(body);
@@ -45,7 +64,6 @@ await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
 const base = `http://127.0.0.1:${server.address().port}`;
 
 const langs = { en: ["/docs/", "1 person", "Find a name"], zh: ["/docs/zh/", "1 人", "查找名字"], ja: ["/docs/ja/", "1 人", "名前で探す"] };
-const ROW = "lijiho96940561";
 let fails = 0, runs = 0;
 
 const visible = (page, sel) => page.$eval(sel, (el) => {
@@ -65,9 +83,11 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       const errors = [];
       page.on("pageerror", (e) => errors.push(String(e)));
       try {
-        // a link to the row lands on it, under the sticky bar, highlighted
-        await page.goto(base + dir + "contributors#" + ROW, { waitUntil: "load" });
-        await page.waitForTimeout(300);
+        // a link to the row (or its claimed alias) lands on it, under the sticky bar, highlighted
+        await page.goto(base + dir + "contributors#" + ROW_ALIAS, { waitUntil: "load" });
+        await page.waitForSelector(".cw-virt");
+        await page.waitForFunction((id) => location.hash === "#" + id && !!document.getElementById(id), ROW);
+        await page.waitForTimeout(100);
         let r = await visible(page, "#" + ROW);
         assert.ok(r.top >= r.pad - 2 && r.top < r.h / 2, `the linked row isn't in view: ${JSON.stringify(r)}`);
         assert.equal(await page.$eval("#" + ROW, (el) => el.matches(":target")), true, "not the target");
@@ -76,48 +96,57 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
         assert.notEqual(bg, plain, "the linked row isn't highlighted");
         if (shots) await page.screenshot({ path: `${shots}/${ename}-${width}-${lang}-anchor.png` });
 
-        // the field, empty: every row, no count
+        // virtualized DOM budget: >2000 total contributors, but only the visible window is in DOM
         const input = page.locator("#cw-q");
         assert.equal(await input.isVisible(), true, "the field is hidden");
         assert.equal(await input.getAttribute("placeholder"), ph);
-        const all = await page.locator("table.cw tbody tr").count();
-        assert.ok(all > 2000, `only ${all} rows`);
+        const total = Number(await page.locator(".cw-wrap").getAttribute("data-total"));
+        assert.ok(total > 2000, `only ${total} total rows`);
+        const mounted = await page.locator("table.cw tbody tr").count();
+        assert.ok(mounted > 0 && mounted < 80, `expected virtualized window, got ${mounted} mounted rows`);
+        const domNodes = await page.evaluate(() => document.getElementsByTagName("*").length);
+        assert.ok(domNodes < 2500, `DOM node budget blown: ${domNodes}`);
         assert.equal(await page.locator(".cw-n").textContent(), "");
         const fb = await input.boundingBox();
         assert.ok(fb.x >= 0 && fb.x + fb.width <= width, `field off screen: ${JSON.stringify(fb)}`);
 
-        // typing "lijiho" leaves that row, and says how many
+        // typing the alias/name leaves that row, and says how many
         await page.evaluate(() => scrollTo({ top: document.querySelector("#list").offsetTop - 84, behavior: "instant" }));
-        await input.fill("lijiho");
-        const shown = await page.locator("table.cw tbody tr:visible").evaluateAll((rs) => rs.map((r) => r.id));
+        await input.fill(ROW_ALIAS);
+        const shown = await page.locator("table.cw tbody tr:visible").evaluateAll((rs) => rs.map((el) => el.id));
         assert.deepEqual(shown, [ROW]);
         assert.equal(await page.locator(".cw-n").textContent(), one);
-        // the list is in parts (renderWall): only the part holding the row
-        // shows, and the last row shown has no rule under it
-        assert.equal(await page.locator(".cw-part:visible").count(), 1);
         assert.equal(await page.$eval(`#${ROW} > td`, (td) => getComputedStyle(td).borderBottomWidth), "0px");
         // any case, a leading @
-        await input.fill("@LIJIHO96940561");
-        assert.deepEqual(await page.locator("table.cw tbody tr:visible").evaluateAll((rs) => rs.map((r) => r.id)), [ROW]);
+        await input.fill("@" + ROW_ALIAS.toUpperCase());
+        assert.deepEqual(await page.locator("table.cw tbody tr:visible").evaluateAll((rs) => rs.map((el) => el.id)), [ROW]);
         assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, "the page scrolls sideways");
         if (shots) await page.screenshot({ path: `${shots}/${ename}-${width}-${lang}-find.png` });
         // nobody: the table goes, the count says 0
         await input.fill("zzqqxx-nobody");
         assert.equal(await page.locator(".cw-wrap").isVisible(), false);
         assert.match(await page.locator(".cw-n").textContent(), /^0\b/);
-        // Escape gives the whole list back
+        // Escape gives the whole virtualized list back
         await page.keyboard.press("Escape");
         assert.equal(await input.inputValue(), "");
-        assert.equal(await page.locator("table.cw tbody tr:visible").count(), all);
-        // a part's last row, not the list's, keeps its rule
-        assert.equal(await page.$eval(".cw-part:first-child tbody tr:last-child > td", (td) => getComputedStyle(td).borderBottomWidth), "1px");
-        assert.equal(await page.$eval(".cw-part:last-child tbody tr:last-child > td", (td) => getComputedStyle(td).borderBottomWidth), "0px");
+        assert.equal(await page.locator(".cw-wrap").isVisible(), true);
+        // lazy <details> expands on demand from /contributors/c/<id>.json
+        await page.evaluate(() => scrollTo({ top: document.querySelector("#list").offsetTop - 84, behavior: "instant" }));
+        await page.waitForTimeout(100);
+        const det = page.locator("table.cw tbody tr details").first();
+        await det.locator("summary").click();
+        await page.waitForFunction(() => document.querySelectorAll("table.cw tbody tr details[open] ul li").length > 0);
+        await det.locator("summary").click();
+        // scrolling to the bottom mounts the last row with no bottom border
+        await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+        await page.waitForFunction(() => !!document.querySelector(".cw-list tr.cw-last"));
+        assert.equal(await page.$eval(".cw-list tr.cw-last > td", (td) => getComputedStyle(td).borderBottomWidth), "0px");
 
         // a link to a row the filter hid brings the list back and lands on it
         await input.fill("zzqqxx-nobody");
         await page.evaluate(() => { location.hash = ""; });
         await page.evaluate((id) => { location.hash = id; }, ROW);
-        await page.waitForFunction((id) => !document.getElementById(id).hidden, ROW);
+        await page.waitForFunction((id) => !!document.getElementById(id), ROW);
         r = await visible(page, "#" + ROW);
         assert.ok(r.top >= r.pad - 2 && r.top < r.h / 2, `the hidden row wasn't brought into view: ${JSON.stringify(r)}`);
         assert.equal(await input.inputValue(), "");
@@ -147,7 +176,7 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
         }
 
         // another case lands on the row's own id
-        await page.goto(base + dir + "contributors#Lijiho96940561", { waitUntil: "load" });
+        await page.goto(base + dir + "contributors#" + ROW.toUpperCase(), { waitUntil: "load" });
         await page.waitForFunction((id) => location.hash === "#" + id, ROW);
         assert.equal(errors.length, 0, errors.join("\n"));
       } catch (e) {
@@ -156,16 +185,20 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       }
       await ctx.close();
 
-      // no script: the list is whole and the field never shows
+      // no script: lean page shows top rows + link to ?all=1, and ?all=1 holds the whole list
       runs++;
       const off = await browser.newContext({ viewport: { width, height: 800 }, javaScriptEnabled: false });
       const p2 = await off.newPage();
       try {
-        await p2.goto(base + dir + "contributors#" + ROW, { waitUntil: "load" });
+        await p2.goto(base + dir + "contributors", { waitUntil: "load" });
         assert.equal(await p2.locator(".cw-find").isVisible(), false, "the field shows without script");
-        assert.ok((await p2.locator("table.cw tbody tr:visible").count()) > 2000, "rows missing without script");
+        assert.equal(await p2.locator("table.cw tbody tr:visible").count(), 30, "lean SSR rows missing without script");
+        assert.equal(await p2.locator(".cw-all a").getAttribute("href"), "?all=1");
+        await p2.goto(base + dir + "contributors?all=1#" + ROW, { waitUntil: "load" });
+        assert.equal(await p2.locator(".cw-find").isVisible(), false, "the field shows on ?all=1 without script");
+        assert.ok((await p2.locator("table.cw tbody tr:visible").count()) > 2000, "rows missing on ?all=1 without script");
         const r = await visible(p2, "#" + ROW);
-        assert.ok(r.top >= 0 && r.top < r.h, `the linked row isn't in view without script: ${JSON.stringify(r)}`);
+        assert.ok(r.top >= 0 && r.top < r.h, `the linked row isn't in view on ?all=1 without script: ${JSON.stringify(r)}`);
         if (shots) await p2.screenshot({ path: `${shots}/${ename}-${width}-${lang}-noscript.png` });
       } catch (e) {
         fails++;

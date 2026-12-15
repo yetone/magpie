@@ -48,6 +48,8 @@ func (m *model) reloadSessions() {
 	// shown of them. sessions.Limit is the window gateway attribution is
 	// judged over, not a listing's length, so this asks for sessions.All
 	m.slist = sessions.List(sessions.All)
+	// a Claude Code session last run on magpie resumes in claude-magpie
+	usage.ClaudeSides(m.slist)
 	m.ssel = clamp(m.ssel, len(m.sessShown()))
 }
 

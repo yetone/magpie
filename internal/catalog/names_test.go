@@ -39,9 +39,9 @@ func TestNameOf(t *testing.T) {
 	for _, m := range Named(in) {
 		got = append(got, m.ID+"|"+m.Name)
 	}
-	// These exact ids differ, so the shared name would hide that distinction.
-	// NameOf still matches either case; Named keeps each id in this list.
-	want := "glm-5-turbo|glm-5-turbo\nGLM-5-Turbo|GLM-5-Turbo\nglm-5-turbo|Turbo\nplain|plain"
+	// the id in either case is one model, by its one name
+	// (TestNamedOneModelSpeltApart)
+	want := "glm-5-turbo|GLM-5-Turbo\nGLM-5-Turbo|GLM-5-Turbo\nglm-5-turbo|Turbo\nplain|plain"
 	if strings.Join(got, "\n") != want {
 		t.Fatalf("got\n%s\nwant\n%s", strings.Join(got, "\n"), want)
 	}
@@ -63,7 +63,10 @@ func TestNamedAvoidsCollisions(t *testing.T) {
 	}{
 		{"supplemented", []Model{{ID: "flash", Name: "flash"}, {ID: "fast"}}, []Model{{ID: "flash", Name: "flash"}, {ID: "fast", Name: "fast"}}},
 		{"explicit", []Model{{ID: "flash", Name: "Flash"}, {ID: "fast", Name: "fast"}, {ID: "other"}}, []Model{{ID: "flash", Name: "Flash"}, {ID: "fast", Name: "fast"}, {ID: "other", Name: "Other"}}},
-		{"explicit duplicates", []Model{{ID: "flash", Name: "Vendor"}, {ID: "fast", Name: "Vendor"}}, []Model{{ID: "flash", Name: "Vendor"}, {ID: "fast", Name: "Vendor"}}},
+		// different models a list names alike read by their ids, where
+		// their catalog names collide too (clt00_1 on X)
+		{"explicit duplicates", []Model{{ID: "flash", Name: "Vendor"}, {ID: "fast", Name: "Vendor"}}, []Model{{ID: "flash", Name: "flash"}, {ID: "fast", Name: "fast"}}},
+		{"explicit duplicates, one named", []Model{{ID: "other", Name: "Vendor"}, {ID: "fast", Name: "Vendor"}}, []Model{{ID: "other", Name: "Other"}, {ID: "fast", Name: "Flash"}}},
 		{"fallback id", []Model{{ID: "alias"}, {ID: "fast"}}, []Model{{ID: "alias", Name: "alias"}, {ID: "fast", Name: "Flash"}}},
 		{"same id", []Model{{ID: "flash"}, {ID: "flash", Name: "flash"}}, []Model{{ID: "flash", Name: "Flash"}, {ID: "flash", Name: "Flash"}}},
 		{"unknown", []Model{{ID: "unknown", Name: "unknown"}}, []Model{{ID: "unknown", Name: "unknown"}}},

@@ -106,3 +106,49 @@ func backedUp(t *testing.T, text string) bool {
 	})
 	return found
 }
+
+func TestSkillCopyMetadataDoesNotRevertLibrary(t *testing.T) {
+	for _, file := range []string{"desktop.ini", "Thumbs.db", "docs/.DS_Store", "docs/desktop.ini"} {
+		t.Run(file, func(t *testing.T) {
+			h := sandbox(t)
+			src := filepath.Join(h, "src/skills")
+			lib := filepath.Join(src, "pdf")
+			skill(t, lib, "pdf", "Original")
+			write(t, filepath.Join(lib, "docs/forms.md"), "forms")
+			ok(t)(InstallSkills(src, []string{"pdf"}, []string{"claude", "codex"}))
+			ok(t)(SetSkillHow("", HowCopy))
+			cx := filepath.Join(h, ".codex/skills/pdf")
+			paths := []string{lib, cx, filepath.Join(h, ".claude/skills/pdf")}
+
+			// Give the directory a later time than the library edit.
+			touch := func(path string) {
+				at := time.Now().Add(2 * time.Second)
+				if err := os.Chtimes(path, at, at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			skill(t, lib, "pdf", "Updated manually")
+			meta := filepath.Join(cx, file)
+			write(t, meta, "metadata")
+			touch(filepath.Dir(meta))
+			ok(t)(Sync())
+			for _, p := range paths {
+				if got := read(t, filepath.Join(p, "SKILL.md")); !strings.Contains(got, "Updated manually") {
+					t.Errorf("%s reverted: %q", p, got)
+				}
+			}
+
+			// A real deletion also changes only the directory time.
+			if err := os.Remove(filepath.Join(cx, "docs/forms.md")); err != nil {
+				t.Fatal(err)
+			}
+			touch(filepath.Join(cx, "docs"))
+			ok(t)(Sync())
+			for _, p := range paths {
+				if _, err := os.Stat(filepath.Join(p, "docs/forms.md")); !os.IsNotExist(err) {
+					t.Errorf("%s still has forms.md: %v", p, err)
+				}
+			}
+		})
+	}
+}

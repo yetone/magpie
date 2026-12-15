@@ -45,7 +45,7 @@ type Tagged struct {
 	// it as, its version, and whether it is gateway middleware or an agent
 	Package string `json:"package,omitempty"`
 	Version string `json:"version,omitempty"`
-	Kind    string `json:"kind,omitempty"` // "agent" when it adds an agent (a module of its own too or not); "middleware", "page" or "hooks" when that is all it is
+	Kind    string `json:"kind,omitempty"` // "agent" when it adds an agent (a module of its own too or not); "middleware", "page", "hooks" or "privacy" when that is all it is
 	// its package.json's magpie.icon, as an installed plugin gives its
 	// provider one: an https URL or a data:image URI, as it is written
 	Icon string `json:"icon,omitempty"`
@@ -519,6 +519,7 @@ func readTagged(pc context.Context, t Tagged, branch string) (Tagged, bool, bool
 			Page    struct {
 				File string `json:"file"`
 			} `json:"page"`
+			PrivacyModels *PrivacyLauncher `json:"privacyModels"`
 		} `json:"magpie"`
 	}
 	if json.Unmarshal(pb, &pj) != nil || !pkgName.MatchString(pj.Name) {
@@ -561,6 +562,10 @@ func readTagged(pc context.Context, t Tagged, branch string) (Tagged, bool, bool
 	// find (#3821)
 	case !runs && strings.TrimSpace(pj.Magpie.Hooks) != "":
 		t.Kind = "hooks"
+	// a local masking model alone (magpie.privacyModels) runs its
+	// own launcher in magpie with no JS host entry (#10170)
+	case !runs && pj.Magpie.PrivacyModels != nil && strings.TrimSpace(pj.Magpie.PrivacyModels.Command) != "":
+		t.Kind = "privacy"
 	}
 	// published to npm from this repository: npm's copy is the one
 	// built to be installed (a repository often leaves its dist out,
@@ -614,6 +619,8 @@ func readTagged(pc context.Context, t Tagged, branch string) (Tagged, bool, bool
 				entry = pj.Magpie.Page.File
 			case "hooks":
 				entry = pj.Magpie.Hooks
+			case "privacy":
+				entry = ""
 			}
 		}
 		if path.Ext(entry) != "" {

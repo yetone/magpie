@@ -17,6 +17,10 @@ package provider
 // ends where the window starts again: its reset passed, or moved further
 // than the time between two readings (a rolling window's moves with it).
 // A fixed deadline's refill also starts a cycle, even if the reset stays.
+// A reading the next one takes back (a blip: 75% → 100% → 75% left with
+// the reset unchanged, or a reset untold once between two that tell the
+// same) starts none: it is left out as it is read, and from a history
+// kept before, so a break it made heals for every user.
 // Points older than quotaHistKept go, and a window keeps quotaHistMax.
 //
 // Other computers' points come in through the usage sync (davsync), merged
@@ -80,6 +84,9 @@ type QuotaHistory struct {
 	Provider string      `json:"provider"`
 	User     string      `json:"user"`
 	Lines    []QuotaLine `json:"lines"`
+	// Misses are the account's stretches with no new reading and why
+	// (quota_misses.go): given by WithQuotaMisses, for the Usage page.
+	Misses []QuotaMiss `json:"misses,omitempty"`
 }
 
 // quotaHist is the file: account ("provider|user") → window → points.
@@ -103,7 +110,18 @@ func parseQuotaHist(b []byte) (quotaHist, error) {
 		return quotaHist{}, nil
 	}
 	h.monthStarts()
+	h.withoutBlips()
 	return h, nil
+}
+
+// withoutBlips leaves out each window's blips, kept before addPoint left
+// them out as they came.
+func (h quotaHist) withoutBlips() {
+	for _, ws := range h {
+		for name, pts := range ws {
+			ws[name] = withoutBlips(pts)
+		}
+	}
 }
 
 // monthStarts sets each kept month's start a month before its reset, as
@@ -198,12 +216,32 @@ func heldQuotaHist() quotaHist {
 
 var spanWords = lazyre.New(`(?i)(\d+)\s*-?\s*(h|hr|hour|d|day|w|wk|week|month)s?\b`)
 
+// spanWordsCJK is a length told with a number in Chinese or Japanese
+// ("5 小时", "7 天", "1 个月", "5時間"). A bare 日 or 月 after a number
+// is a date ("12月31日"), not a length, so it is left out.
+var spanWordsCJK = lazyre.New(`(\d+)\s*(小时|小時|時間|天|日間|周|週|星期|个月|個月|か月|ヶ月|ヵ月|カ月)`)
+
+// spanBare is a window named for its period alone, with no number:
+// "Month", "Per day", "Hourly", "每月", "本周", "今月" (ilren3km18ao on X:
+// a plugin's month named so had no start, so no Pace).
+var spanBare = lazyre.New(`(?i)\b(hour|hourly|day|week|month)\b|(每小时|每小時|毎時)|(每天|每日|毎日|今日|今天|当日|當日)|(每周|每週|毎週|本周|本週|今週|每星期)|(每月|毎月|本月|今月|当月|當月|月度|月間)`)
+
+// spanUnits are the lengths spanWordsCJK's and spanBare's words say.
+var spanUnits = map[string]time.Duration{
+	"小时": time.Hour, "小時": time.Hour, "時間": time.Hour, "hour": time.Hour, "hourly": time.Hour,
+	"天": 24 * time.Hour, "日間": 24 * time.Hour, "day": 24 * time.Hour,
+	"周": 7 * 24 * time.Hour, "週": 7 * 24 * time.Hour, "星期": 7 * 24 * time.Hour, "week": 7 * 24 * time.Hour,
+	"个月": 30 * 24 * time.Hour, "個月": 30 * 24 * time.Hour, "か月": 30 * 24 * time.Hour, "ヶ月": 30 * 24 * time.Hour,
+	"ヵ月": 30 * 24 * time.Hour, "カ月": 30 * 24 * time.Hour, "month": 30 * 24 * time.Hour,
+}
+
 // WindowSpan is how long w runs, as windowSpan says: for the gateway,
 // which tells a window's length to a reader that asks it by seconds.
 func WindowSpan(w QuotaWindow) time.Duration { return windowSpan(w) }
 
 // windowSpan is how long a window runs: as its vendor said, else as its
-// name says ("5 hours", "7d", "Weekly"), else 0, not known.
+// name says ("5 hours", "7d", "Weekly", "Month", "5 小时", "每月"), else
+// 0, not known.
 func windowSpan(w QuotaWindow) time.Duration {
 	if w.Span > 0 {
 		return w.Span
@@ -223,6 +261,22 @@ func windowSpan(w QuotaWindow) time.Duration {
 	case strings.Contains(n, "monthly"):
 		return 30 * 24 * time.Hour
 	}
+	if m := spanWordsCJK.FindStringSubmatch(w.Name); m != nil {
+		if n, err := strconv.Atoi(m[1]); err == nil && n > 0 {
+			return time.Duration(n) * spanUnits[m[2]]
+		}
+	}
+	if m := spanBare.FindStringSubmatch(w.Name); m != nil {
+		if m[1] != "" {
+			return spanUnits[strings.ToLower(m[1])]
+		}
+		// the group that matched says hour, day, week or month
+		for i, s := range []time.Duration{time.Hour, 24 * time.Hour, 7 * 24 * time.Hour, 30 * 24 * time.Hour} {
+			if m[2+i] != "" {
+				return s
+			}
+		}
+	}
 	return 0
 }
 
@@ -234,7 +288,13 @@ func newCycle(a, b QuotaPoint) bool {
 	if a.ResetsAt == nil || b.ResetsAt == nil { // begun, or over
 		return true
 	}
-	if !a.ResetsAt.After(b.At) { // its reset has passed
+	// its reset has passed, unless b tells that reset still to come, read a
+	// little differently: Codex tells a window's reset up to minutes later
+	// from one reading to the next, Claude at :59:00 and then :00:00, and a
+	// reading between the two is of the same cycle (shangyuan0818 on
+	// Discord: taken for a new one, a 5-hour window's run of readings drew
+	// as a dot and hours of nothing)
+	if !a.ResetsAt.After(b.At) && !(b.ResetsAt.After(b.At) && b.ResetsAt.Sub(*a.ResetsAt).Abs() <= quotaHistSlack) {
 		return true
 	}
 	moved := b.ResetsAt.Sub(*a.ResetsAt)
@@ -246,6 +306,50 @@ func newCycle(a, b QuotaPoint) bool {
 		return true
 	}
 	return moved > b.At.Sub(a.At)+quotaHistSlack || moved < -quotaHistSlack
+}
+
+// blip says whether b, read between a and c, is a reading c took back:
+// b starts a cycle after a with a's reset or none told, but c is of a's
+// cycle (Norethcy on X: Devin's day read 75%, 100%, then 75% left within
+// minutes with its reset unchanged, and WorkBuddy's credits came once
+// with no reset; each broke the curve and the cycle's spend). A refill
+// that stays, a reset moved on and one that stays untold still break, as
+// c is of b's cycle then, not a's. A reset told elsewhere for one reading
+// is no blip: a stale replica's is quota_stale.go's to judge, by vendor.
+// Nor is a rise in a window with no reset: a pool topped up by a grant
+// and spent from goes up and down so (window_spend.go's topUp).
+func blip(a, b, c QuotaPoint) bool {
+	if a.ResetsAt == nil || c.ResetsAt == nil || b.ResetsAt != nil && b.ResetsAt.Sub(*a.ResetsAt).Abs() > quotaHistSlack {
+		return false
+	}
+	return newCycle(a, b) && !newCycle(a, c)
+}
+
+// withoutBlips is pts with each blip left out, judged against the point
+// kept before it; pts itself when there is none.
+func withoutBlips(pts []QuotaPoint) []QuotaPoint {
+	var out []QuotaPoint // made at the first blip
+	for i, p := range pts {
+		if i > 0 && i+1 < len(pts) {
+			prev := pts[i-1]
+			if out != nil {
+				prev = out[len(out)-1]
+			}
+			if blip(prev, p, pts[i+1]) {
+				if out == nil {
+					out = append(make([]QuotaPoint, 0, len(pts)-1), pts[:i]...)
+				}
+				continue
+			}
+		}
+		if out != nil {
+			out = append(out, p)
+		}
+	}
+	if out == nil {
+		return pts
+	}
+	return out
 }
 
 // pointOf is what w, read at at, says, if it is something to draw; a
@@ -289,9 +393,13 @@ func addPoint(pts []QuotaPoint, n QuotaPoint) []QuotaPoint {
 	if k > 0 && !n.At.After(pts[k-1].At) {
 		return pts // not newer than what is kept
 	}
+	if k >= 2 && blip(pts[k-2], pts[k-1], n) {
+		pts, k = pts[:k-1], k-1 // n takes the last reading back
+	}
 	if k >= 2 {
 		p1, p2 := pts[k-2], pts[k-1]
-		if !newCycle(p1, p2) && !newCycle(p2, n) {
+		// p2 goes for n, so p1 and n are of one cycle too
+		if !newCycle(p1, p2) && !newCycle(p2, n) && !newCycle(p1, n) {
 			// a grant that changed the whole changed what is left too
 			flat := math.Abs(n.Left-p2.Left) < 0.05 && math.Abs(p2.Left-p1.Left) < 0.05 && n.Limit == p2.Limit && p2.Limit == p1.Limit
 			if flat || n.At.Sub(p1.At) < quotaHistGap {
@@ -340,6 +448,7 @@ func quotaHistKey(provider, user string) string { return provider + "|" + string
 func noteQuotaHistory(qs []SubscriptionQuota, now time.Time) {
 	quotaHistMu.Lock()
 	defer quotaHistMu.Unlock()
+	noteQuotaMisses(qs, now)
 	path := quotaHistPath()
 	if lastNotedPath != path {
 		// another history file: the noted times say nothing about it
@@ -445,6 +554,8 @@ func mergeQuotaHist(a, b quotaHist) (changed bool) {
 				}
 				out = append(out, p)
 			}
+			// a blip either computer kept, or one between their readings
+			out = withoutBlips(out)
 			if !slices.EqualFunc(old, out, samePoint) {
 				a[key][name] = out
 				changed = true

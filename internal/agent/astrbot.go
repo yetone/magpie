@@ -470,12 +470,20 @@ func astrbotSourceJSON(gw, key string) map[string]any {
 // provider list. Every one is said to take tools: AstrBot drops a model's
 // tools when tool_use isn't in its modalities (modalities.py), and the
 // gateway hands a tool call on whatever the model. Images are what magpie
-// knows the model sees, or describes to it. A window magpie doesn't know is
-// 0, which has AstrBot look it up itself.
+// knows the model sees, or describes to it. Audio is said of a model whose
+// source lists it (InputModalities): AstrBot turns a recording sent to a
+// model without "audio" into a placeholder (sanitize_contexts_by_modalities
+// in modalities.py), and sends one as Chat Completions' input_audio, which
+// the gateway carries to a model that takes it (ZtqLoXBN9yuE on X: GPT-6.3
+// Astra takes audio). Its enum has no video. A window magpie doesn't know
+// is 0, which has AstrBot look it up itself.
 func astrbotModelJSON(m catalog.Model) map[string]any {
 	mods := []string{"text"}
 	if m.Images {
 		mods = append(mods, "image")
+	}
+	if slices.Contains(m.InputModalities, "audio") {
+		mods = append(mods, "audio")
 	}
 	mods = append(mods, "tool_use")
 	return map[string]any{

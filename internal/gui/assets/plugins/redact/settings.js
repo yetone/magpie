@@ -6,6 +6,12 @@
 // shows while anything is masked, after the masked-words rows, and then
 // the providers sent unmasked (unmaskedRow).
 
+// a rule's kind as its placeholders have it (redact.RuleKind)
+function maskRuleKind(k) {
+  const x = String(k || "").trim().toUpperCase().replace(/[ .-]/g, "_").replace(/[^A-Z0-9_]/g, "").replace(/^_+|_+$/g, "");
+  return x || "CUSTOM";
+}
+
 // redactRouteRow: where a request masking would change goes instead
 // (redactRouteTo, jessyoungyu on X): Off masks it as before; a model whose
 // provider the user set to Send requests unmasked (maskRouteModels, on
@@ -176,8 +182,31 @@ function wordList(key, list, ph, label, save, savedNow) {
   const no = el("button", "text", t("Cancel"));
   no.type = "button";
   no.onclick = close;
+  // a file of words (JenrySun on X: one Export wrote, or the user's own)
+  // is read into the box, after what it holds, and imported as a paste
+  // is: added to the list, never in place of it
+  const file = el("input");
+  file.type = "file";
+  file.accept = ".txt,.csv,text/plain,text/csv";
+  file.hidden = true;
+  file.onchange = async () => {
+    const f = file.files[0];
+    file.value = "";
+    if (!f) return;
+    if (f.size > WORDS_FILE_MAX) return void status(t("{name} is too big for a list of words", { name: f.name }), "err");
+    let text;
+    try { text = await f.text(); } catch (e) { return void status(e.message, "err"); }
+    const had = area.value.replace(/\s+$/, "");
+    area.value = had ? had + "\n" + text : text;
+    wordImport = { key, text: area.value };
+    counted();
+    area.focus(NO_SCROLL);
+  };
+  const pick = el("button", "text word-import-file", t("Choose a file…"));
+  pick.type = "button";
+  pick.onclick = () => file.click();
   const bar = el("div", "word-import-bar");
-  bar.append(count, el("span", "grow"), no, bring);
+  bar.append(pick, file, count, el("span", "grow"), no, bring);
   imp.append(area, bar);
   counted();
   box.append(imp);
@@ -191,13 +220,53 @@ function wordList(key, list, ph, label, save, savedNow) {
     imp.hidden = false;
     area.focus(NO_SCROLL);
   };
-  const out = el("button", "text word-copy", t("Copy"));
+  // Export, in the app's menu: Copy, or Save as a file (JenrySun on X), a
+  // word a line either way, as Import… takes it back
+  const out = el("button", "text word-export");
   out.type = "button";
-  out.title = t("Copy the list, one word a line");
+  menuOf(out);
+  out.append(el("span", "", t("Export")), svg(CHEV, 11, 1.6));
   out.disabled = !cur.length;
-  out.onclick = () => copy(cur.map((o) => o.w).join("\n"), "", out, t("Words copied: {n}", { n: cur.length }));
+  out.onclick = (e) => {
+    e.stopPropagation();
+    if (out.classList.contains("open")) return closeProtoMenu();
+    openProtoMenu(out, [
+      { v: "copy", name: "Copy", note: "" },
+      { v: "file", name: "Save as a file", note: "" },
+    ], null, (v) => {
+      out.focus(NO_SCROLL);
+      const text = cur.map((o) => o.w).join("\n");
+      if (v === "copy") copy(text, "", out, t("Words copied: {n}", { n: cur.length }));
+      else saveWords(key, text, out);
+    }, "Export", "word-export-menu", "right");
+  };
   box.tools = [open, out];
   return box;
+}
+// WORDS_FILE_MAX: the most of a file Import… reads, far past any list
+const WORDS_FILE_MAX = 4 << 20;
+// saveWords: a list as a text file, a word a line. In magpie web the
+// browser downloads what the page has; in the app the server writes the
+// saved list to Downloads and the status says where
+async function saveWords(key, text, b) {
+  const name = key === "allow" ? "magpie-never-mask" : "magpie-masked-words";
+  if (web) {
+    const a = el("a");
+    a.href = URL.createObjectURL(new Blob([text + "\n"], { type: "text/plain;charset=utf-8" }));
+    a.download = name + ".txt";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
+    return;
+  }
+  b.disabled = true;
+  try {
+    const r = await api("masking/words/export", { list: key });
+    status(t("Saved to {path}", { path: r.path }), "ok");
+  } catch (err) {
+    status(err.message, "err");
+  } finally {
+    b.disabled = false;
+  }
 }
 // wordRow: the row a wordList sits under, its words above and the list
 // across the row's width
@@ -541,13 +610,11 @@ function renderMaskActions(s) {
 // read on this computer and covered where masking finds a value in it
 // (internal/imgmask), on unless turned off; Unavailable where this system
 // has no reader, so such images go as written. Holding a request back
-// for an image left unread is rare, so it sits under Advanced. While
-// nothing is masked it waits, as the model and the rules do. PP-OCR's
-// row (ocrRow) goes beside it where the system has no reader of its own,
-// else under Advanced.
-let imagesMoreOpen = false;
+// for an image left unread is rare, so it sits under Advanced (findFold),
+// with PP-OCR's row (ocrRow) on every system (rigentei on X: it was
+// beside Text in images in Docker and under Advanced on Windows). While
+// nothing is masked it waits, as the model and the rules do.
 function imageRows(find, s, keep, why) {
-  $("#imageReaderRow")?.remove();
   const onOff = (on, fn) => segs([["off", t("Off")], ["on", t("On")]], on ? "on" : "off", (v) => fn(v === "on"));
   const r = el("div", "row pref");
   r.id = "redactImagesRow";
@@ -562,26 +629,61 @@ function imageRows(find, s, keep, why) {
   }
   r.append(who, val);
   find.append(r);
-  let d = $("#findMore");
-  if (!d) {
-    let inner;
-    [d, inner] = advFold({ open: imagesMoreOpen || !!s.redactImagesStrict, keep: (o) => { imagesMoreOpen = o; }, inner: "list prefs" });
-    d.id = "findMore";
-    inner.id = "findMoreList";
-    find.after(d);
+  if (s.redactImagesOff || why) {
+    clearTimeout(ocrTimer);
+    findFold("ocr", []);
+    return void findFold("img", []);
   }
-  const list = $("#findMoreList");
-  list.replaceChildren();
-  d.hidden = !!s.redactImagesOff || !!why;
-  if (d.hidden) return;
   const h = el("div", "row pref");
   h.id = "redactImagesStrictRow";
   const hw = el("div", "who"), hv = el("div", "val");
   hw.append(el("div", "name", t("Hold back requests with unread images")));
   hv.append(onOff(!!s.redactImagesStrict, (redactImagesStrict) => savePrefs({ ...keep, redactImagesStrict })));
   h.append(hw, hv);
-  list.append(h);
+  // open where nothing reads images yet, so PP-OCR's download, which
+  // makes Unavailable go, is in sight
+  findFold("img", [h], !!s.redactImagesStrict, !s.imageReader);
   ocrRow(s);
+}
+// findFold: How it's found's one Advanced (rigentei on X: the local
+// model's Models folder had an Advanced at the card's foot, and PP-OCR
+// with Hold back another right under it, two folds of model settings one
+// after the other). The card's last line, never between two of its rows
+// (the owner, 11-21), holding each part's rows in the card's order: the
+// local model's (pmfolder.js), PP-OCR's (ocrRow), then the images' own.
+// It goes when no part has a row. A part says whether a value of its
+// isn't its default (open: it opens, as Advanced does elsewhere) and
+// whether it wants it open while the user hasn't chosen (auto: nothing
+// reads images yet); once opened or closed by hand it stays so, a
+// redraw of the page included.
+const FOLD_PARTS = ["pm", "ocr", "img"];
+let findMoreOpen = null;
+function findFold(part, rows, open = false, auto = false) {
+  const find = $("#findList");
+  if (!find) return;
+  let box = $("#findMoreRow"), d = box?.querySelector("#findMore");
+  if (!box) {
+    if (!rows.length) return;
+    (box = el("div", "row-fold")).id = "findMoreRow";
+    [d] = advFold({ inner: false });
+    d.id = "findMore";
+    d.why = {};
+    // a toggle the page made (d.set) is not the user's choice
+    d.ontoggle = () => { if (d.open !== d.set) findMoreOpen = d.set = d.open; };
+    box.append(d);
+  }
+  for (const x of d.querySelectorAll(`:scope > [data-fold="${part}"]`)) x.remove();
+  const next = FOLD_PARTS.slice(FOLD_PARTS.indexOf(part) + 1).map((p) => d.querySelector(`:scope > [data-fold="${p}"]`)).find(Boolean) || null;
+  for (const x of rows) { x.dataset.fold = part; d.insertBefore(x, next); }
+  d.why[part] = rows.length ? [open, auto] : [false, false];
+  if (!d.querySelector(":scope > .row")) return void box.remove();
+  if (find.lastElementChild !== box) find.append(box);
+  const why = Object.values(d.why);
+  // opened of itself, it stays open when what opened it goes (the
+  // download that ends Unavailable is clicked in it)
+  if (findMoreOpen === null && why.some((w) => w[1])) findMoreOpen = true;
+  d.set = !!findMoreOpen || why.some((w) => w[0]);
+  if (d.open !== d.set) d.open = d.set;
 }
 // ocrRow: PP-OCR (rigentei on X), a reader for the text in images that
 // runs on this computer, downloaded once (/api/image-reader, pii's
@@ -592,8 +694,7 @@ let ocrState = null, ocrTimer = 0;
 function ocrRow(s) {
   clearTimeout(ocrTimer);
   const draw = (m, fresh) => {
-    $("#imageReaderRow")?.remove();
-    if (!m?.model || !$("#redactImagesRow")) return;
+    if (!m?.model || !$("#redactImagesRow")) return void findFold("ocr", []);
     if (fresh && s.imageReader !== m.reader) {
       s.imageReader = m.reader;
       const pill = $("#redactImagesRow .static-pill");
@@ -618,15 +719,13 @@ function ocrRow(s) {
     };
     val.append(b);
     r.append(who, val);
-    if (m.system) $("#findMoreList")?.prepend(r);
-    else $("#redactImagesRow").after(r);
+    findFold("ocr", [r]);
     clearTimeout(ocrTimer);
     if (m.downloading) ocrTimer = setTimeout(load, 1000);
   };
   const got = (m) => { ocrState = m; draw(m, true); };
   const load = () => api("image-reader").then(got).catch(() => {});
   const act = (doing) => api("image-reader", { do: doing }).then(got).catch((e) => { statusTErr(e); load(); });
-  if (s.redactImagesOff || $("#findMore")?.hidden) return;
   draw(ocrState);
   load();
 }

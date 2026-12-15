@@ -108,13 +108,13 @@ while read -r line; do
   case "$line" in *CALLTOOL*)
     m=$((m+1))
     echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m'$$'-'$m'","model":"claude-opus-5-5","usage":{"input_tokens":1}}}}'
-    echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_R'$$'_'$n'","name":"mcp__magpie__read"}}}'
+    echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_R'$$'_'$n'","name":"mcp__tools__read"}}}'
     echo '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{}"}}}'
     echo '{"type":"stream_event","event":{"type":"content_block_stop","index":0}}'
     echo '{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":3}}}'
     echo '{"type":"stream_event","event":{"type":"message_stop"}}'
-    echo '{"type":"assistant","uuid":"a'$$'-'$m'","sessionId":"'$sid'","message":{"id":"m'$$'-'$m'","role":"assistant","content":[{"type":"tool_use","id":"toolu_R'$$'_'$n'","name":"mcp__magpie__read","input":{}}]}}' >> "$f"
-    echo '{"type":"assistant","uuid":"a'$$'-'$m'","message":{"id":"m'$$'-'$m'","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"toolu_R'$$'_'$n'","name":"mcp__magpie__read","input":{}}]}}'
+    echo '{"type":"assistant","uuid":"a'$$'-'$m'","sessionId":"'$sid'","message":{"id":"m'$$'-'$m'","role":"assistant","content":[{"type":"tool_use","id":"toolu_R'$$'_'$n'","name":"mcp__tools__read","input":{}}]}}' >> "$f"
+    echo '{"type":"assistant","uuid":"a'$$'-'$m'","message":{"id":"m'$$'-'$m'","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"toolu_R'$$'_'$n'","name":"mcp__tools__read","input":{}}]}}'
     # the call's id outside the command substitution: macOS's sh (bash
     # 3.2) reads '$$' in one as $'…' and leaves the pid out
     call='{"tool_call_id":"toolu_R'$$'_'$n'","name":"read","arguments":{}}'
@@ -242,6 +242,39 @@ func TestClaudeToolChoiceNoneKeepsTheTools(t *testing.T) {
 	_, body = h.ask(`"tools":`+prefixTools+`,`, `[`+rmsg("user", "read it. CALLTOOL")+`]`)
 	if !strings.Contains(body, `"tool_use"`) || !strings.Contains(body, `"name":"read"`) {
 		t.Errorf("a turn of tool_choice auto was not shown its call: %.800s", body)
+	}
+}
+
+// Claude Code's /compact sends the conversation's tools with no
+// tool_choice and asks for a summary in text. The run's model, typed the
+// ask pasted, took it for quoted material and called the client's Bash:
+// the client was handed that call, the reply had no text, and Claude Code
+// failed every compaction of the conversation with "summarization
+// produced empty response" (2026-12-01). The run is told the ask is the
+// user's, and a call it makes anyway is refused here, never shown to the
+// client.
+func TestClaudeCompactionAnswersInWords(t *testing.T) {
+	h := newPrefixHarness(t)
+	ask := "Your task is to create a detailed summary of the conversation so far. CALLTOOL"
+	conv := `[` + rmsg("user", "fix the bug") + `,` + rmsg("assistant", "done") + `,` + rmsg("user", ask) + `]`
+	answer, body := h.ask(`"tools":`+prefixTools+`,`, conv)
+	if !strings.HasSuffix(answer, " call refused") {
+		t.Errorf("the compaction's call was %q, want it refused", answer)
+	}
+	if strings.Contains(body, `"tool_use"`) || strings.Contains(body, "toolu_R") {
+		t.Errorf("the client was shown a call made in its compaction: %.800s", body)
+	}
+	told := false
+	for _, pid := range h.pids() {
+		told = told || strings.Contains(h.log(pid), "This request asks for a summary of the conversation")
+	}
+	if !told {
+		t.Errorf("no run was told the summary is the user's ask")
+	}
+	// a turn of the conversation hands its call to the client, as ever
+	_, body = h.ask(`"tools":`+prefixTools+`,`, `[`+rmsg("user", "read it. CALLTOOL")+`]`)
+	if !strings.Contains(body, `"tool_use"`) || !strings.Contains(body, `"name":"read"`) {
+		t.Errorf("a turn after the compaction was not shown its call: %.800s", body)
 	}
 }
 
@@ -587,7 +620,7 @@ func TestClaudeCutReplyKeepsTheWholeReply(t *testing.T) {
 	// the shape of a Claude Code 2.1.318 session, trimmed
 	rows := []string{
 		`{"parentUuid":null,"isSidechain":false,"userType":"external","cwd":"/w","sessionId":"S","version":"2.1.318","type":"user","message":{"role":"user","content":"read main.go"},"uuid":"u1","timestamp":"2026-11-03T10:00:00.000Z"}`,
-		`{"parentUuid":"u1","isSidechain":false,"userType":"external","cwd":"/w","sessionId":"S","version":"2.1.318","message":{"id":"msg_01A","type":"message","role":"assistant","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"toolu_01","name":"mcp__magpie__read","input":{"path":"main.go"}}],"stop_reason":null},"requestId":"req_1","type":"assistant","uuid":"a1","timestamp":"2026-11-03T10:00:02.000Z"}`,
+		`{"parentUuid":"u1","isSidechain":false,"userType":"external","cwd":"/w","sessionId":"S","version":"2.1.318","message":{"id":"msg_01A","type":"message","role":"assistant","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"toolu_01","name":"mcp__tools__read","input":{"path":"main.go"}}],"stop_reason":null},"requestId":"req_1","type":"assistant","uuid":"a1","timestamp":"2026-11-03T10:00:02.000Z"}`,
 		`{"parentUuid":"a1","isSidechain":false,"userType":"external","cwd":"/w","sessionId":"S","version":"2.1.318","type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_01","type":"tool_result","content":[{"type":"text","text":"package main"}]}]},"uuid":"r1","timestamp":"2026-11-03T10:00:05.000Z","toolUseResult":[{"type":"text","text":"package main"}]}`,
 		`{"parentUuid":"r1","isSidechain":false,"userType":"external","cwd":"/w","sessionId":"S","version":"2.1.318","message":{"id":"msg_01B","type":"message","role":"assistant","model":"claude-opus-5-5","content":[{"type":"thinking","thinking":"short file","signature":"sig"}],"stop_reason":null},"requestId":"req_2","type":"assistant","uuid":"a2","timestamp":"2026-11-03T10:00:06.000Z"}`,
 		`{"parentUuid":"a2","isSidechain":true,"userType":"external","cwd":"/w","sessionId":"S","version":"2.1.318","message":{"id":"msg_01B","type":"message","role":"assistant","model":"claude-opus-5-5","content":[{"type":"text","text":"a sub-agent's"}]},"type":"assistant","uuid":"x1","timestamp":"2026-11-03T10:00:06.500Z"}`,

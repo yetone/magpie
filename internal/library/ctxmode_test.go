@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/testenv"
@@ -46,7 +47,15 @@ func ctxHome(t *testing.T, node string, fake func(name string, args []string) (s
 		}
 		return fake(name, args)
 	}
-	t.Cleanup(func() { ctxNode, ctxRun = n, r })
+	y, ov, ps := ctxRunYes, ctxOpenCodeVersion, ctxPause
+	ctxRunYes = func(bin string, env []string, args ...string) (string, error) {
+		name := strings.TrimSuffix(filepath.Base(bin), ".exe")
+		*ran = append(*ran, name+" "+strings.Join(args, " ")+" <<y")
+		return fake(name, args)
+	}
+	ctxOpenCodeVersion = func(*agent.Agent) string { return "2.4.5" }
+	ctxPause = func(time.Duration) {}
+	t.Cleanup(func() { ctxNode, ctxRun, ctxRunYes, ctxOpenCodeVersion, ctxPause = n, r, y, ov, ps })
 	return h, ran
 }
 
@@ -61,6 +70,15 @@ func ctxAgentsDo(t *testing.T, h string) func(name string, args []string) (strin
 			write(t, filepath.Join(h, ".claude", "plugins", "known_marketplaces.json"), `{"context-mode":{"source":{"source":"github","repo":"mksglu/context-mode"}}}`)
 		case "claude plugin install context-mode@context-mode":
 			write(t, filepath.Join(h, ".claude", "plugins", "installed_plugins.json"), `{"version":2,"plugins":{"context-mode@context-mode":[{"scope":"user","version":"2.2.7"}]}}`)
+		case "claude plugin marketplace update context-mode":
+			write(t, filepath.Join(h, ".claude", "plugins", "marketplaces", "context-mode", "new"), "")
+		case "claude plugin update context-mode@context-mode":
+			// as Claude Code does: the installed version against the
+			// marketplace's copy, an old one saying it is the latest
+			if _, err := os.Stat(filepath.Join(h, ".claude", "plugins", "marketplaces", "context-mode", "new")); err != nil {
+				return "context-mode is already at the latest version (2.2.7).", nil
+			}
+			write(t, filepath.Join(h, ".claude", "plugins", "installed_plugins.json"), `{"version":2,"plugins":{"context-mode@context-mode":[{"scope":"project","version":"2.2.1"},{"scope":"user","version":"2.2.17"}]}}`)
 		case "claude plugin uninstall context-mode@context-mode":
 			write(t, filepath.Join(h, ".claude", "plugins", "installed_plugins.json"), `{"version":2,"plugins":{}}`)
 		case "codex plugin marketplace add mksglu/context-mode":
@@ -68,14 +86,22 @@ func ctxAgentsDo(t *testing.T, h string) func(name string, args []string) (strin
 		case "codex plugin add context-mode@context-mode":
 			b, _ := os.ReadFile(filepath.Join(h, ".codex", "config.toml"))
 			write(t, filepath.Join(h, ".codex", "config.toml"), string(b)+"\n[plugins.\"context-mode@context-mode\"]\nenabled = true\n")
+			write(t, filepath.Join(h, ".codex", "plugins", "cache", "context-mode", "context-mode", "2.2.12", ".codex-plugin", "hooks.json"), "{}")
+		case "codex plugin marketplace upgrade context-mode":
+			write(t, filepath.Join(h, ".codex", "plugins", "cache", "context-mode", "context-mode", "2.2.17", ".codex-plugin", "hooks.json"), "{}")
 		case "codex plugin remove context-mode@context-mode":
 			b, _ := os.ReadFile(filepath.Join(h, ".codex", "config.toml"))
 			s, _, _ := strings.Cut(string(b), "\n[plugins.")
 			write(t, filepath.Join(h, ".codex", "config.toml"), s)
 		case "gemini extensions install https://github.com/mksglu/context-mode --consent":
-			write(t, filepath.Join(h, ".gemini", "extensions", "context-mode", "gemini-extension.json"), "{}")
+			write(t, filepath.Join(h, ".gemini", "extensions", "context-mode", "gemini-extension.json"), `{"name":"context-mode","version":"2.2.12"}`)
 		case "qwen extensions install https://github.com/mksglu/context-mode:context-mode --consent":
-			write(t, filepath.Join(h, ".qwen", "extensions", "context-mode", "qwen-extension.json"), "{}")
+			write(t, filepath.Join(h, ".qwen", "extensions", "context-mode", "qwen-extension.json"), `{"name":"context-mode","version":"2.2.12"}`)
+		case "gemini extensions update context-mode":
+			write(t, filepath.Join(h, ".gemini", "extensions", "context-mode", "gemini-extension.json"), `{"name":"context-mode","version":"2.2.17"}`)
+		case "qwen extensions update context-mode":
+			write(t, filepath.Join(h, ".qwen", "extensions", "context-mode", "qwen-extension.json"), `{"name":"context-mode","version":"2.2.17"}`)
+		case "zcode plugins update context-mode@context-mode", "opencode plugin update context-mode":
 		case "gemini extensions uninstall context-mode":
 			os.RemoveAll(filepath.Join(h, ".gemini", "extensions", "context-mode"))
 		case "qwen extensions uninstall context-mode":

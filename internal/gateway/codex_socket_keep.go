@@ -6,12 +6,16 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/tidwall/gjson"
 )
 
 // A conversation's socket to the ChatGPT backend is kept between its
@@ -36,7 +40,11 @@ import (
 // and stream_options is as the last turn sent it, and its input starts
 // with the last turn's input and then that turn's output items
 // (response.output_item.done, in order), each item compared as codexSocketItem
-// has it. Anything else goes whole on the kept socket, as Codex sends it.
+// has it, or as magpie handed it on (codexRelayedItem): a message the
+// upstream wrote with no phase, which phase.go gives one, and reasoning it
+// wrote as text, which reasoning_content.go makes a summary. Anything else
+// goes whole on the kept socket, as Codex sends it, and the log says why
+// (codexWholeWhy).
 // What is compared is the body as it goes, after masking and every
 // translation, so a turn masked otherwise than the last goes whole.
 //
@@ -71,6 +79,9 @@ type codexKept struct {
 	key    string // "" for a turn that names no conversation
 	host   string
 	header http.Header // the handshake's, as each reply carries them
+	// model is the one its first turn asked for, which the handshake's
+	// openai-model answered (codexSocket.turn)
+	model  string
 	opened time.Time
 	used   time.Time
 	once   sync.Once
@@ -83,7 +94,10 @@ type codexKept struct {
 	// item, and Copilot leaves one out whose Base64 id has + or / in it.
 	// The backend keeps the response's reasoning itself, so a turn that
 	// carries on from it without those items is still a delta.
-	sealed  []bool
+	sealed []bool
+	// relayed is each of output as magpie handed it on, where that isn't
+	// as the upstream wrote it (codexRelayedItem); zero where it is
+	relayed []itemSum
 	replyID string
 	copilot bool // Copilot's socket (copilotCreate)
 	relay   bool // a relay's (provider.SocketRelay)
@@ -291,8 +305,11 @@ func codexShape(body []byte) (*codexTurnShape, bool) {
 
 // codexSocketItem is an item's digest as the backend and Codex both have it:
 // with neither its own id nor status (Codex sends its items back without
-// ids the backend gave), and nothing null, an empty list, annotations or
-// logprobs at any depth (Codex keeps none of them).
+// ids the backend gave), without internal_chat_message_metadata_passthrough
+// (a hop's forVendor strips it before forwarding, #10256), and nothing null,
+// an empty list, annotations or logprobs at any depth (Codex keeps none of
+// them). Only the comparison copy drops these; ordinary metadata, text,
+// arguments, call_id and encrypted_content stay strictly compared.
 func codexSocketItem(raw []byte) (itemSum, bool) {
 	var v any
 	d := json.NewDecoder(bytes.NewReader(raw))
@@ -306,6 +323,7 @@ func codexSocketItem(raw []byte) (itemSum, bool) {
 	}
 	delete(m, "id")
 	delete(m, "status")
+	delete(m, "internal_chat_message_metadata_passthrough")
 	b, err := json.Marshal(codexSocketItemBare(m))
 	if err != nil {
 		return itemSum{}, false
@@ -336,38 +354,53 @@ func codexSocketItemBare(v any) any {
 }
 
 // delta is body as its new input after previous_response_id, when s
-// carries on from k's last turn.
-func (k *codexKept) delta(body []byte, s *codexTurnShape, translated bool) ([]byte, bool) {
-	if k.replyID == "" || k.fields == nil || len(s.fields) != len(k.fields) {
-		return nil, false
+// carries on from k's last turn; else why it doesn't, in words that name
+// fields and item kinds, never what they hold.
+func (k *codexKept) delta(body []byte, s *codexTurnShape, translated bool) ([]byte, string) {
+	if k.replyID == "" || k.fields == nil {
+		return nil, "the last turn left nothing to carry on from"
 	}
+	var changed []string
 	for f, v := range k.fields {
-		if s.fields[f] != v {
-			return nil, false
+		if w, ok := s.fields[f]; !ok || w != v {
+			changed = append(changed, f)
 		}
 	}
+	for f := range s.fields {
+		if _, ok := k.fields[f]; !ok {
+			changed = append(changed, f)
+		}
+	}
+	if len(changed) > 0 {
+		slices.Sort(changed)
+		return nil, "changed request fields (" + strings.Join(changed, ", ") + ")"
+	}
 	if len(s.sums) < len(k.input) {
-		return nil, false
+		return nil, fmt.Sprintf("history mismatch: %d input items, the last turn had %d", len(s.sums), len(k.input))
 	}
 	for i, sum := range k.input {
 		if s.sums[i] != sum {
-			return nil, false
+			return nil, fmt.Sprintf("history mismatch at input item %d of %d (%s)", i+1, len(k.input), codexItemKind(s.input[i]))
 		}
 	}
 	n := len(k.input)
 	for i, sum := range k.output {
-		if n < len(s.sums) && s.sums[n] == sum {
+		if n < len(s.sums) && (s.sums[n] == sum || k.asRelayed(i, s, n)) {
 			n++
 			continue
 		}
 		if (translated || k.copilot) && i < len(k.sealed) && k.sealed[i] {
 			continue
 		}
-		return nil, false
+		there := "nothing"
+		if n < len(s.input) {
+			there = codexItemKind(s.input[n])
+		}
+		return nil, fmt.Sprintf("previous output mismatch: the last reply's item %d of %d is not next in the input (%s is)", i+1, len(k.output), there)
 	}
 	in := topGet(body, "input")
 	if !in.IsArray() || in.Index <= 0 {
-		return nil, false
+		return nil, "its input is not a list"
 	}
 	rest := []byte{'['}
 	for i, it := range s.input[n:] {
@@ -382,7 +415,80 @@ func (k *codexKept) delta(body []byte, s *codexTurnShape, translated bool) ([]by
 	out = append(out, rest...)
 	out = append(out, body[in.Index+len(in.Raw):]...)
 	id, _ := json.Marshal(k.replyID)
-	return withField(out, "previous_response_id", id), true
+	return withField(out, "previous_response_id", id), ""
+}
+
+// asRelayed says s's input item n is k's output item i as magpie handed
+// it on (codexRelayedItem): reasoning made a summary is that summary as it
+// is; a message given a phase is compared without one.
+func (k *codexKept) asRelayed(i int, s *codexTurnShape, n int) bool {
+	if i >= len(k.relayed) || k.relayed[i] == (itemSum{}) {
+		return false
+	}
+	if s.sums[n] == k.relayed[i] {
+		return true
+	}
+	sum, ok := codexUnphasedItem(s.input[n])
+	return ok && sum == k.relayed[i]
+}
+
+// codexRelayedItem is the digest of an upstream's output item as magpie
+// hands it to the client, false for one that goes as the upstream wrote
+// it. The client sends it back so, and the turn still carries on from the
+// reply the upstream holds: an assistant message with no phase is given
+// one (phase.go), compared here without any; reasoning written as text is
+// made into a summary (magpieMadeReasoning), its seal left out. A
+// third-party model writes both (Max on Discord: every Codex turn went to
+// a Responses provider whole, 14 MB of images each time).
+func codexRelayedItem(raw []byte) (itemSum, bool) {
+	it := gjson.ParseBytes(raw)
+	switch it.Get("type").String() {
+	case "message":
+		if it.Get("phase").String() != "" {
+			return itemSum{}, false
+		}
+		return codexUnphasedItem(raw)
+	case "reasoning":
+		var m map[string]any
+		if json.Unmarshal(raw, &m) != nil {
+			return itemSum{}, false
+		}
+		made := magpieMadeReasoning(m)
+		if made == nil {
+			return itemSum{}, false
+		}
+		b, err := json.Marshal(made)
+		if err != nil {
+			return itemSum{}, false
+		}
+		return codexSocketItem(b)
+	}
+	return itemSum{}, false
+}
+
+// codexUnphasedItem is a message item's digest as codexSocketItem has it,
+// without its phase; false for any other item.
+func codexUnphasedItem(raw []byte) (itemSum, bool) {
+	if topGet(raw, "type").String() != "message" {
+		return itemSum{}, false
+	}
+	if !topGet(raw, "phase").Exists() {
+		return codexSocketItem(raw)
+	}
+	return codexSocketItem(withoutTopMember(raw, "phase"))
+}
+
+// codexItemKind is an input item's type (and an assistant's role) for the
+// log, never what it says.
+func codexItemKind(raw []byte) string {
+	typ := topGet(raw, "type").String()
+	if typ == "" {
+		typ = "message"
+	}
+	if role := topGet(raw, "role").String(); typ == "message" && role != "" {
+		return role + " message"
+	}
+	return typ
 }
 
 // withField is body, a JSON object, with key set to raw ahead of the rest.

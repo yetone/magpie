@@ -180,7 +180,8 @@ func CheckQueue(limit, wait int) error {
 }
 
 // SetQueue sets how many requests may wait for each of the provider's keys
-// or accounts, and how long one waits, in seconds; 0 is no bound.
+// or accounts, and how long one waits, in seconds; 0 is no bound. A queue
+// set is one requests wait in again: NoQueue goes off.
 func SetQueue(id string, limit, wait int) error {
 	if err := CheckQueue(limit, wait); err != nil {
 		return err
@@ -189,7 +190,23 @@ func SetQueue(id string, limit, wait int) error {
 	if err != nil {
 		return err
 	}
-	p.QueueLimit, p.QueueWait = limit, wait
+	p.QueueLimit, p.QueueWait, p.NoQueue = limit, wait, false
+	return Save(*p)
+}
+
+// SetNoQueue has a request that finds every slot of the provider's key
+// or account taken turned away at once, to the next one or with a 429,
+// instead of waiting (on), or wait again as its queue says (off). The
+// queue's length and wait are kept.
+func SetNoQueue(id string, on bool) error {
+	p, err := Find(id)
+	if err != nil {
+		return err
+	}
+	if p.NoQueue == on {
+		return nil
+	}
+	p.NoQueue = on
 	return Save(*p)
 }
 
@@ -250,6 +267,23 @@ func normalMaxImages(m map[string]int) map[string]int {
 		out[id] = min(n, MaxImagesLimit)
 	}
 	return out
+}
+
+// ImageSideLeast and ImageSideMost bound Provider.ImageSide: under the
+// least an image says nothing a model can read, and past the most no
+// vendor reads it larger.
+const (
+	ImageSideLeast = 256
+	ImageSideMost  = 8192
+)
+
+// NormalImageSide is an ImageSide as saved: 0 or less is none, the rest
+// held to ImageSideLeast..ImageSideMost.
+func NormalImageSide(n int) int {
+	if n <= 0 {
+		return 0
+	}
+	return min(max(n, ImageSideLeast), ImageSideMost)
 }
 
 // ImageCapOf is the most images one request to model may carry, as the

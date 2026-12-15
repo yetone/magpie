@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+	"unsafe"
 )
 
 // A model can fall into a loop it never leaves: DeepSeek's reasoning went
@@ -186,21 +187,31 @@ func hexDigit(c byte) int {
 
 // feed reads b, the next of the reply as the agent is sent it.
 func (g *loopGuard) feed(b []byte) (loopTrip, bool) {
-	g.pending = append(g.pending, b...)
+	// the events are read where they are, b itself when nothing is left
+	// of the last write: what eventSays gives is read before feed returns
+	// and the runs keep copies, so only an event's part to come is copied
+	// (a copy of every write was an allocation an event of every reply)
+	p, own := b, len(g.pending) > 0
+	if own {
+		g.pending = append(g.pending, b...)
+		p = g.pending
+	}
 	for {
-		end := eventEnd(g.pending)
+		end := eventEnd(p)
 		if end < 0 {
 			break
 		}
-		ev := g.pending[:end]
+		ev := p[:end]
 		think, text, args, raw := eventSays(ev)
-		g.pending = g.pending[end:]
+		p = p[end:]
 		if args != "" && g.args.add(args, !raw) {
+			g.keep(p, own)
 			return loopTrip{blank: true, window: g.args.n}, true
 		}
 		if think != "" {
 			if t, ok := g.think.add(think); ok {
 				t.reasoning = true
+				g.keep(p, own)
 				return t, true
 			}
 		}
@@ -214,23 +225,59 @@ func (g *loopGuard) feed(b []byte) (loopTrip, bool) {
 		}
 		if text != "" {
 			if t, ok := g.text.add(text); ok {
+				g.keep(p, own)
 				return t, true
 			}
 		}
 	}
-	if len(g.pending) == 0 {
-		g.pending = nil
-	} else if len(g.pending) > pendingMost {
-		g.pending = nil
+	if len(p) > pendingMost {
+		p = nil
 	}
+	g.keep(p, own)
 	return loopTrip{}, false
 }
 
+// keep holds p, what is left unread, as pending: its own bytes when own
+// (p is the rest of pending), else a copy of the rest of the write.
+func (g *loopGuard) keep(p []byte, own bool) {
+	switch {
+	case len(p) == 0:
+		g.pending = nil
+	case own:
+		g.pending = p
+	default:
+		g.pending = append([]byte(nil), p...)
+	}
+}
+
+// sseStr is the string raw, a value of a valid event, holds; "" for any
+// other kind of value. One with no escape, valid UTF-8, as nearly every
+// type, text and argument piece is, is raw's own bytes, as unquoteJSON
+// would give them but not copied: what eventSays gives lives as long as
+// its event's bytes stay as they are, and feed reads it before its next
+// write. Every event of every reply is read here, and the copies were
+// ~3.5 allocations an event, two thirds of a native stream's.
 func sseStr(raw []byte) string {
+	if len(raw) >= 2 && raw[0] == '"' && raw[len(raw)-1] == '"' {
+		if in := raw[1 : len(raw)-1]; plainJSONString(in) {
+			return unsafe.String(unsafe.SliceData(in), len(in))
+		}
+	}
 	if s, ok := unquoteJSON(raw); ok {
 		return s
 	}
 	return ""
+}
+
+// plainJSONString says whether in, between a string token's quotes, is
+// its text as written: no escape, quote or control byte, valid UTF-8.
+func plainJSONString(in []byte) bool {
+	for _, c := range in {
+		if c < 0x20 || c == '"' || c == '\\' {
+			return false
+		}
+	}
+	return utf8.Valid(in)
 }
 
 // eventWords is what one event of a reply says, in any protocol: its
@@ -503,7 +550,11 @@ func (r *unitRun) add(s string) (loopTrip, bool) {
 			// a unit this long has had no break: a loop with none in it
 			// ("mcp mcp mcp …", #1489) is never 256 of them before the
 			// reply's limit, so it is read on its own
-			if words, ok := runOnWords(string(r.cur)); ok {
+			if words, ok := runOnWords(bytesStr(r.cur)); ok {
+				// read in place: what it says outlives cur
+				for k := range words {
+					words[k] = strings.Clone(words[k])
+				}
 				if r.runOn++; r.runOn >= runOnUnits {
 					return loopTrip{units: words, window: r.runOn * unitMost, runOn: true}, true
 				}
@@ -528,7 +579,7 @@ func (r *unitRun) end() (loopTrip, bool) {
 		// (a loop broken into lines longer than unitMost)
 		if len(raw) < unitMost/8 {
 			r.runOn = 0
-		} else if _, ok := runOnWords(string(raw)); !ok {
+		} else if _, ok := runOnWords(bytesStr(raw)); !ok {
 			r.runOn = 0
 		}
 	}
@@ -557,7 +608,17 @@ func (r *unitRun) end() (loopTrip, bool) {
 		trimmed := trimSpaceBytes(raw)
 		var text string
 		if utf8.RuneCount(trimmed) > 40 {
-			text = string([]rune(string(trimmed))[:40]) + "…"
+			// its first 40 runes, as []rune would give them, read in
+			// place: the whole unit was turned into runes, four bytes
+			// each (~180 KB of a long reply)
+			var head [40*utf8.UTFMax + len("…")]byte
+			h := head[:0]
+			for range 40 {
+				c, size := utf8.DecodeRune(trimmed)
+				h = utf8.AppendRune(h, c)
+				trimmed = trimmed[size:]
+			}
+			text = string(append(h, "…"...))
 		} else {
 			text = string(trimmed)
 		}
@@ -784,26 +845,94 @@ func runOnWords(s string) ([]string, bool) {
 			return []string{strings.TrimSpace(s[start:end])}, true
 		}
 	}
-	counts := map[string]int{}
-	var order []string
-	words := 0
-	for _, w := range strings.FieldsFunc(strings.ToLower(s), func(c rune) bool {
-		return !unicode.IsLetter(c) && !unicode.IsDigit(c) && c != '_'
-	}) {
+	// the words, lowered, counted as they are read: prose has more than
+	// runOnDistinct of them within a few dozen, and a lowered copy of the
+	// whole unit and a slice of every word in it were made first (~370 KB
+	// of a long reply, BenchmarkScratchLongStream)
+	var seen [runOnDistinct]struct {
+		w string
+		n int
+	}
+	distinct, words := 0, 0
+	for i := 0; i < len(s); {
+		c, size := utf8.DecodeRuneInString(s[i:])
+		if !isWordRune(c) {
+			i += size
+			continue
+		}
+		j := i + size
+		for j < len(s) {
+			c, size := utf8.DecodeRuneInString(s[j:])
+			if !isWordRune(c) {
+				break
+			}
+			j += size
+		}
+		w := s[i:j]
+		i = j
 		words++
-		if counts[w]++; counts[w] == 1 {
-			order = append(order, w)
+		k := 0
+		for k < distinct && !sameLowered(seen[k].w, w) {
+			k++
 		}
-		if len(counts) > runOnDistinct {
-			return nil, false
+		if k == distinct {
+			if distinct == runOnDistinct {
+				return nil, false
+			}
+			seen[k].w = w
+			distinct++
 		}
+		seen[k].n++
 	}
 	if words*32 < len(s) {
 		return nil, false // a few long words: not read as a loop
 	}
-	sort.SliceStable(order, func(i, j int) bool { return counts[order[i]] > counts[order[j]] })
+	// most counted first, ties as first read; an insertion sort of at most
+	// runOnDistinct, where sort.SliceStable moved seen to the heap
+	byCount := seen[:distinct]
+	for k := 1; k < len(byCount); k++ {
+		for j := k; j > 0 && byCount[j].n > byCount[j-1].n; j-- {
+			byCount[j], byCount[j-1] = byCount[j-1], byCount[j]
+		}
+	}
+	order := make([]string, distinct)
+	for k := range order {
+		order[k] = strings.ToLower(byCount[k].w)
+	}
 	return order, true
 }
+
+// sameLowered is whether words a and b are one word lowered, as
+// strings.ToLower(a) == strings.ToLower(b) is, with neither lowered into
+// a copy: a capital in a word was a new string every time it was read.
+func sameLowered(a, b string) bool {
+	for a != "" && b != "" {
+		if a[0] < utf8.RuneSelf && b[0] < utf8.RuneSelf {
+			x, y := a[0], b[0]
+			if 'A' <= x && x <= 'Z' {
+				x += 'a' - 'A'
+			}
+			if 'A' <= y && y <= 'Z' {
+				y += 'a' - 'A'
+			}
+			if x != y {
+				return false
+			}
+			a, b = a[1:], b[1:]
+			continue
+		}
+		x, n := utf8.DecodeRuneInString(a)
+		y, m := utf8.DecodeRuneInString(b)
+		if x != y && unicode.ToLower(x) != unicode.ToLower(y) {
+			return false
+		}
+		a, b = a[n:], b[m:]
+	}
+	return a == b
+}
+
+// isWordRune is whether c is of a word runOnWords counts.
+func isWordRune(c rune) bool { return unicode.IsLetter(c) || unicode.IsDigit(c) || c == '_' }
 
 // runOnDistinct is the most different words a run-on loop has.
 const runOnDistinct = 8

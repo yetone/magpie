@@ -104,6 +104,12 @@ func PageIn(p usage.Period, zone *time.Location) Usage {
 	return stateOf(pageSummary(p, zone))
 }
 
+// PageAllIn is PageIn with this computer's local agent session calls (not
+// through magpie) merged in, matching the Requests tab's scope.
+func PageAllIn(p usage.Period, zone *time.Location) Usage {
+	return stateOf(pageSummaryWith(p, zone, true))
+}
+
 // ZoneOf is the reader's time zone, which the Usage page names in ?tz= (its
 // browser's IANA name, as Intl gives it) for its days and hours to be the
 // reader's: magpie web may be read from another zone than the computer's
@@ -564,6 +570,7 @@ func ledgerOf(p usage.Period, f usage.Filter, offset int, l usage.RequestPage) L
 	}
 	// what each is of: the rows of the filter, or, for the dimension the
 	// filter has picked, of the rows without that pick
+	upstreams := provider.ShownUpstreams()
 	sharesJSON := func(by map[string][]usage.Share) map[string][]Share {
 		out := map[string][]Share{}
 		for _, d := range usage.Dimensions {
@@ -586,6 +593,9 @@ func ledgerOf(p usage.Period, f usage.Filter, offset int, l usage.RequestPage) L
 					prov, model, _ := strings.Cut(s.ID, "/")
 					a := which(prov)
 					ls.Name, ls.Icon = models.or(prov, model)+" · "+a.Name, a.Icon
+					if up := upstreams[s.ID]; up != "" {
+						ls.Name += " › " + up
+					}
 				case "callerKey":
 					// the key's own name, as the key filter says it; the
 					// GUI translates the name of the calls with none

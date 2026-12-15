@@ -150,7 +150,7 @@ func refreshKeyModels(id string, before, now map[string]map[string]bool) int {
 		return 0
 	}
 	q.AccountModels = merged
-	if Save(*q) != nil {
+	if saveKept(*q) != nil { // their lists fetched, not the user's edit
 		return 0
 	}
 	return n

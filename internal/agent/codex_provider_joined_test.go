@@ -37,13 +37,15 @@ func TestCodexProviderIsNotJoined(t *testing.T) {
 		t.Fatal("magpie API: not wired")
 	}
 
-	// the ChatGPT account held by the Codex app: magpie its provider too
+	// the ChatGPT account held by the Codex app, the sign-in ChatGPT, magpie
+	// at the limit: magpie its provider too
 	if err := cx.Field("login").Set(""); err != nil {
 		t.Fatal(err)
 	}
 	if !cx.Joined() {
 		t.Fatal("back beside the sign-in: not joined")
 	}
+	codexTakesOver(t, cx)
 	codexUsedUp = func() bool { return true }
 	t.Cleanup(func() { codexUsedUp = func() bool { return false } })
 	if err := cx.Sync(); err != nil {

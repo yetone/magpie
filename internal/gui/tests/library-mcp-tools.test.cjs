@@ -2,9 +2,12 @@
 // nf1qaz2w on Discord: "mcp现在好像只能看到有几个工具，看不到具体的工具名和描述".
 // A server that listed its tools shows them under its row, by name and what
 // each says it does, when its "N tools" status is clicked: no editor opens,
-// nothing scrolls, the list fits a narrow window, and Check again under it
-// checks that server afresh while the list stays put. A server that listed
-// no tools still checks again on a click. In every language, both engines.
+// nothing scrolls, the list fits a narrow window, and Reconnect server under
+// it connects to that server anew and checks it while the list stays put
+// (zhao_jiaxi_3261 on X: a server's new tools reached the agents only on a
+// restart). A right-click on a row reconnects it too, and a server that
+// listed no tools still checks again on a click. In every language, both
+// engines.
 // No backend: the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -46,6 +49,15 @@ function server(lang, checks) {
     if (url.pathname === "/api/state") return route.fulfill({ json: { agents: [], profiles: [], settings: { lang } } });
     if (url.pathname === "/api/plugins") return route.fulfill({ json: { plugins: [] } });
     if (url.pathname === "/api/library") return route.fulfill({ json: fixture() });
+    if (url.pathname === "/api/library/mcp/reconnect") {
+      const body = req.postDataJSON();
+      let release;
+      const held = new Promise((r) => (release = r));
+      checks.push({ reconnect: body.name, release });
+      await held;
+      if (body.name === "bare") return route.fulfill({ json: { servers: { bare: { state: "ok", tools: 0 } }, error: "bare exited (5)" } });
+      return route.fulfill({ json: { servers: { [body.name]: found(true)[body.name] } } });
+    }
     if (url.pathname === "/api/library/mcp/check") {
       const body = req.postDataJSON();
       let release;
@@ -67,11 +79,11 @@ function server(lang, checks) {
 }
 
 const words = {
-  en: { four: "4 tools", one: "1 tool", none: "0 tools", tip: "It started and listed its tools", see: "Click to see them", hide: "Click to hide them", again: "Click to check again", check: "Check again", more: "1 more not shown" },
-  zh: { four: "4 个工具", one: "1 个工具", none: "0 个工具", tip: "已启动并列出了它的工具", see: "点击查看工具", hide: "点击收起", again: "点击重新检查", check: "重新检测", more: "另有 1 个未显示" },
-  "zh-TW": { four: "4 個工具", one: "1 個工具", none: "0 個工具", tip: "已啟動並列出了它的工具", see: "點選查看工具", hide: "點選收起", again: "點選重新檢查", check: "重新檢測", more: "另有 1 個未顯示" },
-  ja: { four: "4 個のツール", one: "1 個のツール", none: "0 個のツール", tip: "起動してツールを一覧表示しました", see: "クリックしてツールを表示", hide: "クリックして閉じる", again: "クリックして再確認", check: "再確認", more: "ほか 1 個は非表示" },
-  de: { four: "4 Tools", one: "1 Tool", none: "0 Tools", tip: "Gestartet, Tools aufgelistet", see: "Klicken, um die Tools zu zeigen", hide: "Klicken zum Ausblenden", again: "Zum erneuten Prüfen klicken", check: "Erneut prüfen", more: "1 weitere nicht angezeigt" },
+  en: { four: "4 tools", one: "1 tool", none: "0 tools", tip: "It started and listed its tools", see: "Click to see them", hide: "Click to hide them", again: "Click to check again", check: "Reconnect server", more: "1 more not shown" },
+  zh: { four: "4 个工具", one: "1 个工具", none: "0 个工具", tip: "已启动并列出了它的工具", see: "点击查看工具", hide: "点击收起", again: "点击重新检查", check: "重新连接", more: "另有 1 个未显示" },
+  "zh-TW": { four: "4 個工具", one: "1 個工具", none: "0 個工具", tip: "已啟動並列出了它的工具", see: "點選查看工具", hide: "點選收起", again: "點選重新檢查", check: "重新連線", more: "另有 1 個未顯示" },
+  ja: { four: "4 個のツール", one: "1 個のツール", none: "0 個のツール", tip: "起動してツールを一覧表示しました", see: "クリックしてツールを表示", hide: "クリックして閉じる", again: "クリックして再確認", check: "再接続", more: "ほか 1 個は非表示" },
+  de: { four: "4 Tools", one: "1 Tool", none: "0 Tools", tip: "Gestartet, Tools aufgelistet", see: "Klicken, um die Tools zu zeigen", hide: "Klicken zum Ausblenden", again: "Zum erneuten Prüfen klicken", check: "Neu verbinden", more: "1 weitere nicht angezeigt" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -146,22 +158,23 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await list.locator(".lib-tooldesc").first().click();
         assert.equal(await page.evaluate(() => document.querySelector("#modal").classList.contains("lib")), false);
 
-        // Check again checks that one afresh; the list stays while it does.
+        // Reconnect server connects to that one anew and checks it; the list
+        // stays while it does.
         // At 420 in German it is under the window's foot since the Hooks
         // tab came in (e3a497d7a): the reader scrolls down to it
         await reach(page, list.locator(".lib-toolfoot button", { hasText: w.check }));
         const at = await scrollTop(), pillThen = await where();
         await list.locator(".lib-toolfoot button", { hasText: w.check }).click();
         for (let i = 0; i < 50 && checks.length < 2; i++) await page.waitForTimeout(20);
-        assert.deepEqual({ names: checks[1].names, fresh: checks[1].fresh }, { names: ["filesystem"], fresh: true });
+        assert.equal(checks[1].reconnect, "filesystem");
         assert.equal(await list.isVisible(), true, "the list went away while checking");
         assert.equal(await list.locator("li").count(), 3);
         checks[1].release();
         await page.waitForFunction((t) => document.querySelector('.lib-health[data-server="filesystem"]').textContent === t, w.one);
         assert.deepEqual(await list.locator("li").evaluateAll((lis) => lis.map((li) => li.textContent)), ["only_oneThe one left."]);
         assert.equal(await list.locator(".lib-toolfoot .note").count(), 0);
-        assert.equal(await scrollTop(), at, "Check again scrolled the page");
-        assert.equal(await where(), pillThen, "Check again moved the row");
+        assert.equal(await scrollTop(), at, "Reconnect scrolled the page");
+        assert.equal(await where(), pillThen, "Reconnect moved the row");
 
         // a click on the count shuts it again
         await status("filesystem").click();
@@ -173,6 +186,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         for (let i = 0; i < 50 && checks.length < 3; i++) await page.waitForTimeout(20);
         assert.deepEqual({ names: checks[2].names, fresh: checks[2].fresh }, { names: ["bare"], fresh: true });
         checks[2].release();
+        await page.waitForFunction(() => !document.querySelector('.lib-health[data-server="bare"].checking'));
+
+        // a right-click on a row reconnects it from the app's menu, and
+        // why its tools couldn't be listed again is said; no editor opens
+        const row = page.locator('#view-library .lib-server[data-server="bare"]');
+        await reach(page, row);
+        await row.locator(".sub").click({ button: "right" });
+        const item = page.locator(".row-menu .rm-item", { hasText: w.check });
+        await item.waitFor();
+        await item.click();
+        for (let i = 0; i < 50 && checks.length < 4; i++) await page.waitForTimeout(20);
+        assert.equal(checks[3].reconnect, "bare");
+        checks[3].release();
+        await page.locator("#status", { hasText: "bare exited (5)" }).waitFor();
+        assert.equal(await page.evaluate(() => document.querySelector("#modal").classList.contains("lib")), false, "the right-click opened the editor");
         assert.equal(await page.locator("#view-library select").count(), 0);
         assert.deepEqual(errors, []);
         await ctx.close();

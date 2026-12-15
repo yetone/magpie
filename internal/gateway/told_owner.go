@@ -170,7 +170,7 @@ func ownerEasedModels(ctx context.Context, agent, user string) ([]string, bool) 
 	if err != nil {
 		return nil, false
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := selfAsks.Do(req)
 	if err != nil {
 		return nil, false
 	}
@@ -198,7 +198,7 @@ func postTold(ctx context.Context, v map[string]any) {
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
-	res, err := http.DefaultClient.Do(req)
+	res, err := selfAsks.Do(req)
 	if err != nil {
 		return
 	}

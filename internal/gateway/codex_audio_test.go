@@ -144,11 +144,12 @@ func TestCodexAstraNonStreamedAsSent(t *testing.T) {
 		t.Errorf("web_search: %d %s\nsent %s", code, out, sent)
 	}
 
-	// 4. the tier and persistent are sent, and the reply says them
+	// 4. the tier and persistent are sent, and the reply says them:
+	// persistent as Codex sends it, "disabled" (TestPersistentReachesTheResponsesAPI)
 	code, out, sent = one("tier", `{"model":"codex/gpt-6.3-astra","input":"Keep going","service_tier":"priority","reasoning":{"effort":"persistent"}}`)
 	reply.ServiceTier, reply.Reasoning.Effort = "", ""
 	json.Unmarshal([]byte(out), &reply)
-	if code != 200 || !strings.Contains(sent, `"service_tier":"priority"`) || !strings.Contains(sent, `"effort":"persistent"`) || reply.ServiceTier != "priority" || reply.Reasoning.Effort != "persistent" {
+	if code != 200 || !strings.Contains(sent, `"service_tier":"priority"`) || !strings.Contains(sent, `"effort":"disabled"`) || reply.ServiceTier != "priority" || reply.Reasoning.Effort != "disabled" {
 		t.Errorf("tier: %d %s\nsent %s", code, out, sent)
 	}
 }
@@ -224,5 +225,77 @@ func TestCodexAudioShape(t *testing.T) {
 	}
 	if strings.Contains(got, `"input_audio":{`) {
 		t.Errorf("Chat's shape kept: %s", got)
+	}
+}
+
+// accomplish on Discord: the same /v1/responses body to codex/gpt-6.3-astra
+// was a 400 "Unsupported tool type: video_read" streamed, and a 200
+// "completed" with tools [] and tool_choice auto asked for one body, with
+// tool_choice required too. Each is the backend's 400 now, with the tool,
+// its execution, the video's reference and the tool_choice sent as they
+// came, so a client never takes a reply without its tool for success.
+func TestCodexVideoReadAsReporterSent(t *testing.T) {
+	taken := astraBackend(t)
+	asked := `"store":false,"reasoning":{"effort":"max"},"tools":[{"type":"video_read","execution":"client"}],"input":[{"role":"user","content":[{"type":"input_video_reference","execution":"client","video_id":"clip-01"},{"type":"input_text","text":"Inspect clip-01 using video_read. Request metadata first."}]}]}`
+	textOnly := `"tools":[{"type":"video_read","execution":"server"}],"input":"Inspect clip-01 using video_read."}`
+	for _, c := range []struct {
+		name, body string
+		sent       []string
+	}{
+		{"streamed", `{"model":"codex/gpt-6.3-astra","stream":true,` + asked, []string{`"video_id":"clip-01"`, `"input_video_reference"`, `"execution":"client"`}},
+		{"one body", `{"model":"codex/gpt-6.3-astra","stream":false,` + asked, []string{`"video_id":"clip-01"`, `"input_video_reference"`, `"execution":"client"`}},
+		{"one body, required", `{"model":"codex/gpt-6.3-astra","stream":false,"tool_choice":"required",` + asked, []string{`"video_id":"clip-01"`, `"tool_choice":"required"`}},
+		{"text, streamed", `{"model":"codex/gpt-6.3-astra","stream":true,` + textOnly, []string{`"execution":"server"`}},
+		{"text, one body", `{"model":"codex/gpt-6.3-astra","stream":false,` + textOnly, []string{`"execution":"server"`}},
+	} {
+		code, out := post(t, "/v1/responses", c.body)
+		got := taken()
+		if len(got) != 1 {
+			t.Errorf("%s: the backend was asked %d times, want once: %d %s", c.name, len(got), code, out)
+			continue
+		}
+		for _, want := range append(c.sent, `"type":"video_read"`) {
+			if !strings.Contains(got[0], want) {
+				t.Errorf("%s: %s not sent: %s", c.name, want, got[0])
+			}
+		}
+		if code != 400 || !strings.Contains(out, "Unsupported tool type: video_read") {
+			t.Errorf("%s: %d %s, want the backend's 400", c.name, code, out)
+		}
+	}
+}
+
+// gpt666666 on X: Codex sends a recording to a model its catalog says
+// hears, in its own shape (input_audio with a data: URL in audio_url), in a
+// message or a tool's output. Read as the recording it is, it reaches a
+// model of another vendor (Gemini, a plugin's) that hears it; before, the
+// Responses reader had no case for it and the recording was dropped. A
+// file_id alone is OpenAI's, which no other vendor reads, and is left out.
+func TestCodexAudioRead(t *testing.T) {
+	r, err := parseResponses([]byte(`{"model":"m","input":[
+		{"role":"user","content":[{"type":"input_text","text":"What do you hear?"},{"type":"input_audio","audio_url":"data:audio/wav;base64,UklGRiQAAABXQVZF"},{"type":"input_audio","file_id":"file_1"},{"type":"input_audio","input_audio":{"data":"AA","format":"mp3"}}]},
+		{"type":"function_call","call_id":"c","name":"record","arguments":"{}"},
+		{"type":"function_call_output","call_id":"c","output":[{"type":"input_audio","audio_url":"data:audio/flac;base64,BB"}]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var heard []string
+	for _, m := range r.Messages {
+		for _, p := range m.Parts {
+			if p.Kind == File {
+				heard = append(heard, p.MediaType+" "+p.Data)
+			}
+			for _, a := range p.Audio {
+				heard = append(heard, "tool "+a.MediaType+" "+a.Data)
+			}
+		}
+	}
+	want := []string{"audio/wav UklGRiQAAABXQVZF", "audio/mp3 AA", "tool audio/flac BB"}
+	if !slices.Equal(heard, want) {
+		t.Errorf("read %q, want %q", heard, want)
+	}
+	// the reader of a request's facts reads it as the whole reader does
+	if fs := responsesFactParts(json.RawMessage(`[{"type":"input_text","text":"hi"},{"type":"input_audio","audio_url":"data:audio/wav;base64,UklG"}]`)); len(fs) != 2 || fs[1].Kind != File || fs[1].MediaType != "audio/wav" {
+		t.Errorf("facts: %+v", fs)
 	}
 }

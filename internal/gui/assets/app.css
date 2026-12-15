@@ -25,8 +25,14 @@
   --line-2: #ececf0;
   --fg: #1c1c21;
   --fg-2: #4b4b53;
-  --muted: #85858d;
-  --faint: #b9b9c2;
+  /* the quiet text, a help line or a caption: 4.5:1 or better on every
+     light ground it sits on (the page, a card, an editor, a menu, the tray
+     panel's), as the dark theme's; --faint a step under --muted (258a14
+     on X: Usage › Context's line under "Tuned for you" was #b9b9c2,
+     1.77:1). Over a background image appearance.go inks them again for
+     the picture's own dark end (wallInkCSS) */
+  --muted: #68686f;
+  --faint: #6e6e76;
   --accent: #4f46e5;
   --accent-soft: #eeedfd;
   --accent-fg: #ffffff;
@@ -55,7 +61,7 @@
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   --code: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --logo-invert: 0;
-  --tk-s: #1a7f45; --tk-k: #7c3aed; --tk-f: #1d4ed8; --tk-n: #b45309; --tk-v: #0e7490; --tk-o: #a21caf; --tk-c: #85858d;
+  --tk-s: #1a7f45; --tk-k: #7c3aed; --tk-f: #1d4ed8; --tk-n: #b45309; --tk-v: #0e7490; --tk-o: #a21caf; --tk-c: #6e6e76;
   /* what a chart tells apart: providers, agents, models */
   --c1: #2563eb; --c2: #d97706; --c3: #059669; --c4: #db2777; --c5: #0891b2; --c6: #7c3aed; --c7: #64748b;
 }
@@ -83,7 +89,8 @@
     /* the quiet text, a help line or a caption: 4.5:1 or better on every
        dark ground it sits on (the page, a card, an editor, a menu), and on
        the page over a mid-grey background image under appearance.go's
-       veil; --faint a step under --muted (CHENGJIAHEGOXIS on X: Library ›
+       veil, and inked again for a lighter picture (wallInkCSS); --faint
+       a step under --muted (CHENGJIAHEGOXIS on X: Library ›
        MCP's project help was #56565f, 2.39:1) */
     --muted: #9c9ca6;
     --faint: #90909a;
@@ -103,7 +110,7 @@
     --pop-bg: rgba(38, 38, 43, .96);
     --shadow: 0 16px 44px rgba(0, 0, 0, .55), 0 2px 8px rgba(0, 0, 0, .3), 0 0 0 .5px rgba(255, 255, 255, .1);
     --logo-invert: 1;
-    --tk-s: #98d8a4; --tk-k: #c4b5fd; --tk-f: #93c5fd; --tk-n: #f2b544; --tk-v: #67e8f9; --tk-o: #f0abfc; --tk-c: #8b8b94;
+    --tk-s: #98d8a4; --tk-k: #c4b5fd; --tk-f: #93c5fd; --tk-n: #f2b544; --tk-v: #67e8f9; --tk-o: #f0abfc; --tk-c: #90909a;
     --c1: #60a5fa; --c2: #fbbf24; --c3: #34d399; --c4: #f472b6; --c5: #22d3ee; --c6: #a78bfa; --c7: #94a3b8;
   }
 }
@@ -117,7 +124,7 @@
   --pop-bg: rgba(38, 38, 43, .96);
   --shadow: 0 16px 44px rgba(0, 0, 0, .55), 0 2px 8px rgba(0, 0, 0, .3), 0 0 0 .5px rgba(255, 255, 255, .1);
   --logo-invert: 1;
-  --tk-s: #98d8a4; --tk-k: #c4b5fd; --tk-f: #93c5fd; --tk-n: #f2b544; --tk-v: #67e8f9; --tk-o: #f0abfc; --tk-c: #8b8b94;
+  --tk-s: #98d8a4; --tk-k: #c4b5fd; --tk-f: #93c5fd; --tk-n: #f2b544; --tk-v: #67e8f9; --tk-o: #f0abfc; --tk-c: #90909a;
   --c1: #60a5fa; --c2: #fbbf24; --c3: #34d399; --c4: #f472b6; --c5: #22d3ee; --c6: #a78bfa; --c7: #94a3b8;
 }
 /* magpie draws both themes itself. The root says so, as index.html's meta
@@ -221,9 +228,9 @@ body.linux.panel { --panel-tint: var(--bg); }
 }
 :root[data-theme="dark"] body.panel { --bg: #1b1c20; --card: #25262c; --card-2: #212227; --line: rgba(255, 255, 255, .07); --line-2: rgba(255, 255, 255, .06); --pill: #2e2f36; --pill-hover: #383942; --pill-line: rgba(255, 255, 255, .11); --pill-shadow: 0 1px 2px rgba(0, 0, 0, .28); --muted: #9c9ca6; --faint: #90909a; --card-edge: inset 0 0 0 1px rgba(255, 255, 255, .06); }
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) body.panel { --bg: #f2f2f5; --card: #ffffff; --card-2: #f8f8fa; --line: rgba(0, 0, 0, .07); --line-2: rgba(0, 0, 0, .06); --pill: #ffffff; --pill-hover: #f4f4f7; --skel: #eeeef2; --skel-hi: #e2e2e8; --pill-line: rgba(0, 0, 0, .12); --pill-shadow: 0 1px 1px rgba(0, 0, 0, .06); --faint: #9a9aa3; --card-edge: 0 0 0 1px rgba(0, 0, 0, .05), 0 1px 2px rgba(0, 0, 0, .04); }
+  :root:not([data-theme="dark"]) body.panel { --bg: #f2f2f5; --card: #ffffff; --card-2: #f8f8fa; --line: rgba(0, 0, 0, .07); --line-2: rgba(0, 0, 0, .06); --pill: #ffffff; --pill-hover: #f4f4f7; --skel: #eeeef2; --skel-hi: #e2e2e8; --pill-line: rgba(0, 0, 0, .12); --pill-shadow: 0 1px 1px rgba(0, 0, 0, .06); --card-edge: 0 0 0 1px rgba(0, 0, 0, .05), 0 1px 2px rgba(0, 0, 0, .04); }
 }
-:root[data-theme="light"] body.panel { --bg: #f2f2f5; --card: #ffffff; --card-2: #f8f8fa; --line: rgba(0, 0, 0, .07); --line-2: rgba(0, 0, 0, .06); --pill: #ffffff; --pill-hover: #f4f4f7; --skel: #eeeef2; --skel-hi: #e2e2e8; --pill-line: rgba(0, 0, 0, .12); --pill-shadow: 0 1px 1px rgba(0, 0, 0, .06); --faint: #9a9aa3; --card-edge: 0 0 0 1px rgba(0, 0, 0, .05), 0 1px 2px rgba(0, 0, 0, .04); }
+:root[data-theme="light"] body.panel { --bg: #f2f2f5; --card: #ffffff; --card-2: #f8f8fa; --line: rgba(0, 0, 0, .07); --line-2: rgba(0, 0, 0, .06); --pill: #ffffff; --pill-hover: #f4f4f7; --skel: #eeeef2; --skel-hi: #e2e2e8; --pill-line: rgba(0, 0, 0, .12); --pill-shadow: 0 1px 1px rgba(0, 0, 0, .06); --card-edge: 0 0 0 1px rgba(0, 0, 0, .05), 0 1px 2px rgba(0, 0, 0, .04); }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: default; appearance: none; -webkit-appearance: none; text-align: center; }
 /* the text button's base, before any rule naming one: a later .text won over
    .led-spd-check's 0 padding, and 检查… sat low in its 20px */
@@ -248,6 +255,10 @@ code { font: var(--code-style, normal) var(--code-weight, 400) 11.5px var(--code
 .ic { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; }
 .ic img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .ic .mask { width: 100%; height: 100%; background: currentColor; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
+/* a mono logo is its .ic's colour, whatever a page's rule for spans reaches
+   it (a list's `span:last-child` drew pools' logos muted, chen on Discord):
+   tint the .ic, never the mask. mono-icon-colour.test.cjs */
+.ic > .mask { color: inherit !important; }
 /* logos solid to their edges, a tile or a disc: drawn to the box's edges
    they read a size bigger than a line logo beside them, so they are drawn at
    the size Alma's and Cindy's tiles have of their own. icon-tile.test.cjs
@@ -1358,6 +1369,9 @@ body.panel .row.pref.flash { border-radius: 10px; }
 .quota-reset .quota-pace { font-variant-numeric: tabular-nums; }
 .quota-reset .quota-pace.over { color: var(--amber); }
 .quota-reset .quota-lapse.soon { color: var(--amber); }
+.signin-ends { color: var(--amber); white-space: nowrap; }
+.subscription-account .signin-ends { margin-left: auto; flex: none; font-size: 10.5px; }
+.subscription-account .plan + .signin-ends { margin-left: 8px; }
 /* a window's whole (WindowHolds): a line of its own under the reset */
 .quota-reset .quota-holds { flex-basis: 100%; display: flex; flex-wrap: wrap; column-gap: 4px; min-width: 0; }
 .quota-reset .quota-holds > span { white-space: normal; min-width: 0; }
@@ -1440,12 +1454,14 @@ body.panel .row.pref.flash { border-radius: 10px; }
 .qc-line.qc-short { stroke-width: 1.25; opacity: .7; }
 .qc-even { stroke-width: 1; stroke-dasharray: 3 3; opacity: .45; vector-effect: non-scaling-stroke; }
 .qc-now { stroke: var(--faint); stroke-width: 1; stroke-dasharray: 1 2; vector-effect: non-scaling-stroke; }
+.qc-gap { fill: var(--line); opacity: .55; }
 .qc-hot { stroke: var(--muted); stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
 .quota-curve { position: relative; }
 .quota-curve .qc-tip { position: absolute; z-index: 3; min-width: 140px; max-width: 240px; padding: 7px 9px 6px; background: var(--pop-bg); border-radius: 9px; box-shadow: var(--shadow); font-size: 11px; color: var(--fg); pointer-events: none; }
 .quota-curve .qc-tip b { display: block; margin-bottom: 3px; font-weight: calc(600 + var(--ui-shift, 0)); font-variant-numeric: tabular-nums; }
 .quota-curve .qc-tip div { display: flex; align-items: center; gap: 6px; line-height: 1.6; }
 .quota-curve .qc-tip div span { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
+.quota-curve .qc-tip .qc-why { margin: 2px 0 0; color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
 .quota-curve .qc-tip i { width: 7px; height: 7px; border-radius: 2px; flex: none; }
 .quota-curve .qc-tip em { margin-left: auto; padding-left: 10px; font-style: normal; font-variant-numeric: tabular-nums; }
 .quota-head .qt-days { width: 64px; height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); color: var(--fg); font-size: 12px; outline: none; }
@@ -1734,6 +1750,10 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .usage-note { padding: 10px 4px 2px; font-size: 11px; color: var(--faint); user-select: text; -webkit-user-select: text; }
 /* a way to what the note names, read as part of its sentence (#usageScope) */
 .usage-note .link { font-size: inherit; padding: 0; white-space: normal; }
+.usage-scope-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; padding: 10px 4px 2px; }
+.usage-scope-bar[hidden] { display: none; }
+.usage-scope-bar .usage-note { padding: 0; margin: 0; flex: 1 1 240px; min-width: 0; }
+.usage-scope-bar .segs { flex: none; margin-left: auto; }
 .usage-clear { margin: 0; padding: 2px 0 6px; }
 .usage-clear button { font-size: 11px; }
 .usage-pane { display: flex; flex-direction: column; flex: none; }
@@ -1839,6 +1859,16 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .led-spd-by .opt { height: 20px; padding: 0 9px; font-size: 11px; }
 .led-spd .led-spd-prov { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; font-size: 11px; font-weight: calc(400 + var(--ui-shift, 0)); color: var(--muted); }
 .led-spd.by-prov tbody td { vertical-align: top; }
+/* at a phone's width the five columns of figures leave the name room:
+   the heads go onto two lines, each a few letters wide at the least, and
+   the columns sit closer (ja's heads ran past the card by 60px once the
+   whole request's time had its column) */
+#ledSpeed { container-type: inline-size; }
+@container (max-width: 480px) {
+  #ledSpeed .led-spd :is(th, td) { padding-left: 8px; }
+  #ledSpeed .led-spd thead th { white-space: normal; vertical-align: bottom; line-break: strict; }
+  #ledSpeed .led-spd-h { min-width: 3em; }
+}
 .led-spd.by-prov td.nm { min-width: 112px; }
 .led-spd th.act, .led-spd td.act { width: 1px; padding-left: 8px; }
 .led-spd td.off { color: var(--amber); }
@@ -2056,6 +2086,8 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 /* the input, as the whole prompt while the cache columns are left out */
 .led.tight .in-split .in-own { display: none; }
 .led.tight .in-split::after { content: attr(data-all); }
+/* its longer header, the cache included, takes a second line before a column goes */
+.led.tight th.in-all { white-space: normal; word-break: keep-all; }
 .led.tight .model, .led.tight .where { max-width: 160px; }
 .led.tight th, .led.tight td { padding-left: 6px; padding-right: 6px; }
 .led.tighter .price-reference, .led.tight2 .lc-opt2 { display: none; }
@@ -2141,6 +2173,8 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .led-dl dd { margin: 0; min-width: 0; color: var(--fg); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .led-dl dd.bad { color: var(--red); font-weight: calc(600 + var(--ui-shift, 0)); }
 .led-dl dd.said { color: var(--fg); white-space: pre-wrap; }
+/* the setting one of magpie's own requests is set in (ownAsk) */
+.led-dl .led-own.link { padding: 0; font-size: inherit; white-space: normal; text-align: start; }
 .led-dl dd.muted { color: var(--muted); }
 .led-dl .led-route-link { padding: 0; font: inherit; text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; }
 .led-dl .led-name { margin-left: 6px; padding: 0; font: inherit; color: var(--muted); text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; }
@@ -2268,7 +2302,7 @@ details.cx-part[open] > summary .cx-h { margin-bottom: 2px; }
 .sess-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
 .sess-grid[hidden] { display: none; }
 .sess-card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px 10px; min-width: 0; display: flex; flex-direction: column; }
-@container (max-width: 700px) { .sess-grid { grid-template-columns: minmax(0, 1fr); } }
+@container (max-width: 700px) { .sess-grid { grid-template-columns: minmax(0, 1fr); } .sess-card.tall { grid-row: auto; } }
 .sess-card-head { display: flex; align-items: center; gap: 8px; margin: -2px 0 8px; min-height: 20px; }
 .sess-card-head .label { font-size: 11px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
 .sess-card-head .grow { flex: 1; }
@@ -2301,7 +2335,9 @@ details.cx-part[open] > summary .cx-h { margin-bottom: 2px; }
 .sess-hours i:hover { outline: 1px solid var(--fg-2); outline-offset: -1px; }
 .sess-hours .wd { padding-right: 6px; line-height: 14px; white-space: nowrap; }
 .sess-hours .hr { line-height: 1.4; white-space: nowrap; overflow: visible; font-variant-numeric: tabular-nums; }
-.sess-card.wide { grid-column: 1 / -1; }
+/* tool use stands two rows high beside the week by hour and the top
+   sessions, near the top, with no half row left over (Dark_Modest) */
+.sess-card.tall { grid-row: span 2; }
 .sess-card.stale .sess-shape, .sess-card.stale .sess-tools-cols, .sess-card.stale .sess-skills { opacity: .55; transition: opacity .2s; }
 .sess-shape { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; height: 150px; }
 .sess-shape .col { display: flex; flex-direction: column; align-items: stretch; min-width: 0; gap: 4px; }
@@ -2312,8 +2348,7 @@ details.cx-part[open] > summary .cx-h { margin-bottom: 2px; }
 .sess-shape .plot i.none { height: 2px; border-radius: 1px; background: var(--line); }
 .sess-shape .col.peak .plot i, .sess-shape .col:hover .plot i:not(.none) { background: var(--accent); }
 .sess-shape .col span { font-size: 10.5px; color: var(--muted); text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.sess-tools-cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 22px; }
-@container (max-width: 700px) { .sess-tools-cols { grid-template-columns: minmax(0, 1fr); } }
+.sess-tools-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .sess-bar.tool .n { display: flex; align-items: center; gap: 7px; }
 .sess-bar.tool .n span { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 .sess-bar.tool .track i { opacity: .85; }
@@ -2752,6 +2787,17 @@ body.panel .foot { min-height: 0; padding: 5px 8px 7px 14px; border-top: 1px sol
 .profiles .chip { height: 30px; padding: 0 6px 0 13px; font-size: 13px; }
 .profiles .chip .x { width: 20px; height: 20px; font-size: 13px; }
 .profiles .chips .hint { line-height: 30px; }
+
+/* Other computers on the Agents page, and on the Gateway page when a
+   gateway hides Agents (remoteagents.js, #8318): a card per device under
+   its name, a row per agent and key, when it was last seen at its end */
+.remote-agents { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; flex: none; min-width: 0; }
+.remote-agents > .usage-note { margin: 0; }
+.ra-device { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.ra-device + .ra-device { margin-top: 6px; }
+.ra-device-name { padding: 0 4px; font-size: 12px; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ra-row .ra-seen { flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.ra-row[data-readonly] .name { color: var(--fg-2); }
 .row-head { display: flex; align-items: center; height: 26px; }
 .label { font-size: 11px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
 /* several accounts: the button opening the ones in brief, in the head */
@@ -3595,7 +3641,11 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .acc.off .n, .acc.off .plan { opacity: .55; }
 .acc .rename.mono { font-family: var(--code-font, var(--code)); font-size: 11.5px; font-weight: calc(450 + var(--code-shift, 0)); }
 :where(html[data-fonts]) .acc .rename.mono { font-style: var(--code-style, inherit); font-stretch: var(--code-stretch, 100%); }
-.acc .rename-in { height: 24px; padding: 0 7px; font-size: 12.5px; max-width: 220px; }
+.acc .rename-in { height: 24px; padding: 0 7px; font-size: 12.5px; max-width: 220px; min-width: 0; }
+.acc .key-note { flex: none; font-size: 11px; padding: calc(1px + var(--trim, 0px)) 6px; border-radius: 5px; color: var(--muted); background: var(--pill); border: 0; cursor: pointer; white-space: nowrap; transition: background .12s, color .12s; }
+.acc .key-note:hover { background: var(--pill-hover); color: var(--fg); }
+.accts .acc:has(.key-value-in) { flex-wrap: wrap; gap: 4px 6px; }
+.acc .key-value-in, .acc .key-name-in { width: 0; flex: 1 1 56px; min-width: 56px; max-width: 170px; }
 .acc .plan.mono { font-family: var(--code-font, var(--code)); font-size: 10.5px; }
 :where(html[data-fonts]) .acc .plan.mono { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }
 .acc.adding { display: grid; gap: 8px; padding: 10px 10px 8px 11px; background: var(--card-2); }
@@ -3864,6 +3914,8 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 @media (min-width: 521px) { #gatewayKeys .acc:not(:hover) > :is(.key-quotas, .key-conc, .key-tier, .key-routing, .key-redact):not(.set, .open, :focus) { max-width: 0; padding: 0; margin-left: -9px; box-shadow: none; } }
 /* the MCP servers a key held to some may use: cut, and gives way first */
 #gatewayKeys .amodels.key-mcp { display: inline-block; flex: 0 1 auto; min-width: 24px; max-width: 180px; line-height: 20px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
+/* long limit, excluded-account, and session badges shrink and truncate on narrow cards (#10224) */
+#gatewayKeys .amodels:is(.limit, .key-out, .key-sessions) { display: inline-block; flex: 0 1 auto; min-width: 0; max-width: 100%; line-height: 20px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 /* a read-only key's tag, always shown, never a button */
 #gatewayKeys .amodels.key-readonly { display: inline-block; flex: 0 1 auto; min-width: 0; line-height: 20px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; cursor: default; }
 #gatewayKeys .amodels.key-readonly:hover { color: var(--accent); background: var(--accent-soft); }
@@ -3915,6 +3967,20 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
    looks for them hidden (niuniu_8964 on X), not on hover alone */
 .model-account-menu .pm-head { display: flex; align-items: center; gap: 6px; }
 .model-account-menu .pm-head > .acct-eye { margin: -2px -4px -2px auto; opacity: 1; }
+/* each account's answer to a model's test (accttests.js), its dot as a chip's */
+.acct-tests .pm-note { display: flex; align-items: center; gap: 5px; overflow-wrap: anywhere; }
+.acct-tests .pm-note .tdot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--faint); }
+.acct-tests .pm-note .tdot.ok { background: var(--green); }
+.acct-tests .pm-note .tdot.queued { background: var(--amber); }
+.acct-tests .pm-note .tdot.bad { background: var(--red); -webkit-mask: var(--x-mark) center / contain no-repeat; mask: var(--x-mark) center / contain no-repeat; border-radius: 0; transform: scale(1.5); }
+.acct-tests .pm-note .tdot.wait { animation: tdot 1s ease-in-out infinite alternate; }
+.acct-tests .pm-note .tdot.warn { background: var(--amber); }
+/* an account the backend said another model answered, or far off the
+   others' speed (servedcheck.js): a dot and a word, the reason in its title */
+.acc-line > .served-mark { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); white-space: nowrap; cursor: default; }
+.served-mark .sdot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); flex: none; }
+.served-mark.moved { color: var(--amber); }
+.served-mark.moved .sdot { background: var(--amber); }
 .proto-menu .pm-item { display: flex; align-items: flex-start; gap: 7px; width: 100%; padding: 6px 8px 7px; border: 0; border-radius: 7px; background: none; color: var(--fg); font: inherit; text-align: left; cursor: default; outline: none; }
 .proto-menu .pm-item:hover, .proto-menu .pm-item:focus { background: var(--pill); }
 /* a font typed in a browser tab that it can't draw (webfonts.js) */
@@ -4049,6 +4115,9 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .signing.choose > .text { margin: 0; max-width: 100%; white-space: normal; height: auto; min-height: 26px; line-height: 1.3; }
 .signing .acts { display: flex; flex-wrap: wrap; gap: 2px; margin: 2px 0 0 -4px; min-width: 0; }
 .signing .acts .link { color: var(--fg-2); }
+/* Download Claude Code automatically, under Claude's sign-in proxy */
+.signing .claude-dl label.tick { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--fg-2); font-size: 11.5px; cursor: pointer; }
+.signing .claude-dl label.tick input { margin: 0; }
 /* the proxy the sign-in goes through (#1663): a long address ends in an
    ellipsis inside the sheet */
 .signing .acts .via { max-width: 100%; min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
@@ -4080,14 +4149,14 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .signing.import textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 .signing.import .acts { align-items: center; gap: 8px; margin-top: 4px; }
 .signing.import .fname { color: var(--muted); font-size: 11.5px; overflow-wrap: anywhere; }
-.signing.import .why { color: var(--red); }
-.signing.import .results { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
-.signing.import .res { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0; height: auto; padding: 0; border-radius: 0; background: none; color: var(--fg); font-size: 12px; font-variant-numeric: normal; }
-.signing.import .res .u { font-weight: calc(450 + var(--ui-shift, 0)); overflow-wrap: anywhere; }
-.signing.import .res .st { color: var(--muted); font-size: 11.5px; }
-.signing.import .res.added .st, .signing.import .res.updated .st { color: var(--green); }
-.signing.import .res.failed .st { color: var(--red); }
-.signing.import .res .why { flex-basis: 100%; font-size: 11.5px; overflow-wrap: anywhere; }
+.signing:is(.import, .export) .why { color: var(--red); }
+.signing:is(.import, .export) .results { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
+.signing:is(.import, .export) .res { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0; height: auto; padding: 0; border-radius: 0; background: none; color: var(--fg); font-size: 12px; font-variant-numeric: normal; }
+.signing:is(.import, .export) .res .u { font-weight: calc(450 + var(--ui-shift, 0)); overflow-wrap: anywhere; }
+.signing:is(.import, .export) .res .st { color: var(--muted); font-size: 11.5px; }
+.signing:is(.import, .export) .res.added .st, .signing:is(.import, .export) .res.updated .st { color: var(--green); }
+.signing:is(.import, .export) .res.failed .st { color: var(--red); }
+.signing:is(.import, .export) .res .why { flex-basis: 100%; font-size: 11.5px; overflow-wrap: anywhere; }
 .signing .spinner { width: 16px; height: 16px; flex: none; margin-top: 1px; border-radius: 50%; border: 1.75px solid var(--line); border-top-color: var(--fg); animation: spin .8s linear infinite; }
 .signing .mark { width: 16px; height: 16px; flex: none; margin-top: 1px; border-radius: 50%; display: grid; place-items: center; background: var(--fg); color: var(--card); font-size: 11px; font-weight: calc(700 + var(--ui-shift, 0)); }
 .fallback { display: grid; gap: 6px; }
@@ -4209,6 +4278,22 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .sheet .none { padding: 14px 2px; color: var(--muted); font-size: 12px; }
 #gwModels .none { padding: 16px; color: var(--muted); font-size: 12px; text-align: center; }
 #view-gateway .row-head .find { margin-right: 8px; flex: 0 1 160px; min-width: 64px; }
+/* filter strip by kind (All, Chat models, Image models…), above the list */
+.gw-kinds-bar { display: flex; align-items: center; margin: 2px 0 8px; min-width: 0; }
+.gw-kinds-bar[hidden] { display: none; }
+.gw-kinds-bar .segs { flex: none; max-width: 100%; }
+.gw-kinds-bar .segs .opt em { margin-left: 5px; font-style: normal; font-size: 10.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.gw-kinds-bar .segs .opt.on em { color: var(--muted); }
+/* a kind of model agents don't chat with: its name and how many, then the
+   route it is asked on, to copy */
+#view-gateway .row-head.gw-kind { gap: 6px; min-width: 0; }
+#gwModels[hidden] + #gwMedia > .gw-kind:first-child { margin-top: 2px; }
+#view-gateway .gw-kind .fold { flex: none; }
+#view-gateway .gw-kind .fold:disabled { cursor: default; background: none; }
+#view-gateway .gw-kind .gw-route { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px var(--code); color: var(--muted); user-select: text; -webkit-user-select: text; }
+#view-gateway .gw-kind .copy { flex: none; opacity: 0; }
+#view-gateway .gw-kind:hover .copy, #view-gateway .gw-kind .copy:focus-visible, #view-gateway .gw-kind .copy.done { opacity: 1; }
+@media (hover: none) { #view-gateway .gw-kind .copy { opacity: 1; } }
 /* a row of the add sheet: an icon and a name, no frame; a row already
    added has a small green dot after its name rather than fading */
 .tile {
@@ -4308,6 +4393,7 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
 :where(:is(.editor, .modal .editor.framed > .ebody, .editor .more .inner, .connect) > label.by-json:not(.tick)) { padding-top: 8.5px; }
 .editor .ehead { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding-bottom: 8px; margin-bottom: 2px; border-bottom: 1px solid var(--line-2); }
 .editor .ehead .ic { width: 20px; height: 20px; }
+.editor .ehead .eback { flex: none; margin-left: -7px; white-space: nowrap; }
 .editor .icon-pick { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 /* a line of text 30px tall, the icon in its middle: its baseline is a text
    line's, so the field's name sits level with the box's middle */
@@ -4451,6 +4537,8 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
 .editor input::placeholder, .acc input::placeholder { color: var(--faint); }
 .editor .pair { display: flex; gap: 8px; align-items: center; }
 .editor .pair input:first-child { flex: 1; }
+.editor .pair.queue-row { flex-wrap: wrap; gap: 6px 14px; }
+.editor .pair.queue-row input.queue-limit { flex: none; }
 /* the method then the URL; where the column is narrow the URL takes a line of its own */
 .editor .pair.bal-ask, .editor .pair.media-ask { flex-wrap: wrap; }
 .editor .pair.bal-ask input, .editor .pair.media-ask input { flex: 1 1 160px; min-width: 0; }
@@ -4501,7 +4589,9 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
 .editor .extra-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .editor .extra-body .why { font-size: 12px; line-height: 1.45; color: var(--red); overflow-wrap: anywhere; }
 .editor .extra-body .why:empty { display: none; }
-.segs { position: relative; display: inline-flex; padding: 2px; border-radius: 7px; background: var(--pill); align-self: flex-start; }
+/* isolate keeps .opt (z-index: 1 above .thumb) from painting over sticky
+   headers outside the segmented control (#10281) */
+.segs { position: relative; isolation: isolate; display: inline-flex; padding: 2px; border-radius: 7px; background: var(--pill); align-self: flex-start; }
 /* an editor's choices wrap where its sheet is narrow, never pushing the
    sheet into a sideways scroll (German Routing at the 560px window) */
 .editor .segs { max-width: 100%; flex-wrap: wrap; }
@@ -4517,15 +4607,18 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
    capitals and the baseline, the words are what is centred. A box sized by
    its padding gets back what the trim took (--trim), so no box changes
    size; a text button holding more than words (an icon, a count) is let
-   be, and so is an engine without text-box, as before. */
+   be, and so is an engine without text-box, as before. A chip's words are
+   its name (a bare span) and its tell: its test dot and badges are boxes
+   of their own, which the trim and padding drew as an oval and a sliver
+   (CyberCaius on Discord). */
 @supports (text-box: trim-both cap alphabetic) {
-  .opt, .seg button, .cxpick, .text:not(:has(> *)), .mchip > span, .acc .plan, .acc.add > .n, label.tick > span {
+  .opt, .seg button, .cxpick, .text:not(:has(> *)), .mchip > :is(span:not([class]), .mtell), .acc .plan, .acc.add > .n, label.tick > span {
     text-box: trim-both cap alphabetic; --trim: calc((1lh - 1cap) / 2);
   }
   /* its words in a block of their own, which a flex box doesn't give */
   .text.action:not(:has(> *)) { display: inline-block; }
   /* words beside an icon or a box keep their line's height */
-  .mchip > span, .acc.add > .n, label.tick > span { padding-block: var(--trim); }
+  .mchip > :is(span:not([class]), .mtell), .acc.add > .n, label.tick > span { padding-block: var(--trim); }
 }
 /* and the page's own Discover tab, where there is no sidebar (plugindot.js) */
 #view-plugins.partner-new .lib-tabs > .opt[data-seg="discover"]::after { content: ""; position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
@@ -4561,19 +4654,19 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
    filter was only reachable by dragging the page sideways, and Plugins'
    kinds on GitHub, wider than a 420px window in Japanese, and Usage's
    chart metrics, wider than a 375px phone in German (#5869) */
-.segs.regions, .connect .segs, .pm-bar .segs, .led-bar .segs { max-width: 100%; overflow-x: auto; }
+.segs.regions, .connect .segs, .pm-bar .segs, .led-bar .segs, .gw-kinds-bar .segs { max-width: 100%; overflow-x: auto; }
 /* no scrollbar-width here: Chromium (WebView2) then drops every
    ::-webkit-scrollbar rule and draws Windows' classic bar, arrows and all,
    under the strip; the app's thin thumb instead, slimmer still */
-:where(body:not(.mac)) :is(.segs.regions, .connect .segs, .pm-bar .segs, .led-bar .segs)::-webkit-scrollbar { height: 6px; }
-:where(body:not(.mac)) :is(.segs.regions, .connect .segs, .pm-bar .segs, .led-bar .segs)::-webkit-scrollbar-thumb { border-width: 1px; }
+:where(body:not(.mac)) :is(.segs.regions, .connect .segs, .pm-bar .segs, .led-bar .segs, .gw-kinds-bar .segs)::-webkit-scrollbar { height: 6px; }
+:where(body:not(.mac)) :is(.segs.regions, .connect .segs, .pm-bar .segs, .led-bar .segs, .gw-kinds-bar .segs)::-webkit-scrollbar-thumb { border-width: 1px; }
 /* on a Mac they scroll with no bar, as a Mac's own tab strips do: the
    system's overlay bar showed over the options' lower half for a moment
    after each scroll, and a click there went to the bar, which paged the
    strip sideways and picked nothing (#1620) */
-:where(body.mac) :is(.segs.regions, .connect .segs, .pm-bar .segs, .led-bar .segs) { scrollbar-width: none; }
-:where(body.mac) :is(.segs.regions, .connect .segs, .pm-bar .segs, .led-bar .segs)::-webkit-scrollbar { display: none; }
-.segs.regions .opt, .connect .segs .opt, .pm-bar .segs .opt, .led-bar .segs .opt { flex: none; }
+:where(body.mac) :is(.segs.regions, .connect .segs, .pm-bar .segs, .led-bar .segs, .gw-kinds-bar .segs) { scrollbar-width: none; }
+:where(body.mac) :is(.segs.regions, .connect .segs, .pm-bar .segs, .led-bar .segs, .gw-kinds-bar .segs)::-webkit-scrollbar { display: none; }
+.segs.regions .opt, .connect .segs .opt, .pm-bar .segs .opt, .led-bar .segs .opt, .gw-kinds-bar .segs .opt { flex: none; }
 /* a custom provider's five Base URL APIs wrap to a second row where the
    editor is too narrow for them (#1346); the thumb follows the row */
 .segs.base-apis { max-width: 100%; flex-wrap: wrap; }
@@ -4671,7 +4764,9 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
 .add-models .detect-row { flex-wrap: wrap; row-gap: 6px; }
 .add-models .detect-row input { flex: 1 1 160px; min-width: 0; }
 .add-models-acts { display: flex; flex: none; gap: 8px; }
-.add-models-list { max-height: 260px; overflow-y: auto; }
+/* fetched chips and embedding/rerank groups flow inside the dialog's own
+   body instead of nesting scrollers or crushing .mchips next to .rgroup (#10254) */
+.add-models-list .mchips { max-height: none; overflow-y: visible; }
 .add-models-list .hint.err { color: var(--red); }
 /* an embedding or rerank kind under Fetch models: its ids, and the path
    they are asked on (solider1394 on X) */
@@ -4689,7 +4784,9 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
 
 /* model chips: click to expose, click again to hide */
 .models { display: flex; flex-direction: column; gap: 6px; }
-.mbulk { display: flex; align-items: center; gap: 6px; }
+/* wrapped where its buttons don't fit (Working only past a narrow
+   window's edge in German, Keys: working only after it) */
+.mbulk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .mbulk > input { max-width: 260px; flex: 1; }
 /* a long list scrolls on its own, not the editor with it past its ends
    (:where(.holds), only while it overflows: Chromium held the wheel in a
@@ -4776,7 +4873,7 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
 .mnames[hidden] { display: none; }
 .mnames > .hint { font-size: 11px; color: var(--faint); }
 /* its quiet title and Fold, held at the top while the rows scroll (#868) */
-.mnhead { position: sticky; top: -1px; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 2px 8px; background: var(--card); }
+.mnhead { position: sticky; top: -1px; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 2px 8px; background: var(--card); }
 .mnhead b { flex: 1; min-width: 0; font-size: 11.5px; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--muted); }
 .mnhead .text.action { flex: none; padding: calc(2px + var(--trim, 0px)) 7px; font-size: 11.5px; }
 /* a long list's search and Expand (soilzhu80 on X): open, the list is as
@@ -5188,6 +5285,9 @@ input.words.window-in { width: 96px; font-variant-numeric: tabular-nums; }
 /* the address a refused allow list would shut out, added in one click */
 .row.pref.rule-row .who .allow-fix { display: block; max-width: 100%; margin: 4px 0 0 -7px; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; color: var(--accent); }
 .row.pref.cors-origin .name { white-space: normal; overflow-wrap: anywhere; }
+/* Advanced › Answer tunnels on this computer (gateway key required): read
+   whole in a narrow window, its control under it */
+.row.pref.tunnels-row .name { white-space: normal; }
 /* a kind of personal data, under Mask personal data */
 .row.pref.redact-kind .who { padding-left: 14px; min-width: 0; }
 .row.pref.redact-kind .sub { white-space: normal; overflow-wrap: anywhere; line-height: 1.45; }
@@ -5204,7 +5304,7 @@ input.words.window-in { width: 96px; font-variant-numeric: tabular-nums; }
    sends, who the allow list lets in), a line with a button or link in
    it. A touch screen, with no hover, keeps them all. */
 @media (hover: hover) {
-  :is(#view-settings:not(.set-searching), .editor.roomy .prov-prefs) .row.pref > .who > .sub:not(.err, .bad, .say, .proxy-check, .lib-way, .image-gen-hidden, .sync-sign-in, .no-names, .pv-hits, .feat-why, .vision-not-marked, .video-gen-how, .font-note, .acts, [role="status"], #proxySub, :has(> .warn)):not(#otelSessionsRow *, #allowList *, .disabled-model *) {
+  :is(#view-settings:not(.set-searching), .editor.roomy .prov-prefs) .row.pref > .who > .sub:not(.err, .bad, .say, .proxy-check, .lib-way, .image-gen-hidden, .sync-sign-in, .sync-sign-in-stay, .sync-parked, .no-names, .pv-hits, .feat-why, .vision-not-marked, .video-gen-how, .font-note, .acts, [role="status"], #proxySub, :has(> .warn)):not(#otelSessionsRow *, #allowList *, .disabled-model *) {
     --hint: 1; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
   }
   /* the line held out of sight stays in its row's box: placed against the
@@ -5230,7 +5330,7 @@ input.words.window-in { width: 96px; font-variant-numeric: tabular-nums; }
   .editor.roomy .fld, .hint-row > .txt { position: relative; }
   /* Check in now's result comes under its name and the row grows down,
      its button held where it was pressed */
-  :is(#view-settings, .prov-prefs) .ci-now-row { align-items: flex-start; }
+  :is(#view-settings, .prov-prefs) :is(.ci-now-row, .ci-all-row) { align-items: flex-start; }
 }
 /* a field's lead says again, in short, what its hint says: in sight only
    where the hint isn't (above, with a mouse) */
@@ -5439,6 +5539,9 @@ input.words.remote-key { width: 160px; }
 .chips .chip:active { transform: scale(.96); }
 .status { transition: opacity .2s var(--ease); }
 .status.err, .status.warn { user-select: text; -webkit-user-select: text; cursor: text; }
+/* the status line's way to the rest of what it said (agentnote.js) */
+.status-act { margin-left: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+@media (hover: hover) and (pointer: fine) { .status-act:hover { opacity: .75; } }
 
 /* the theme crossfades instead of snapping */
 html.theming, html.theming *, html.theming *::before, html.theming *::after {
@@ -5614,7 +5717,7 @@ body.panel .modal { padding: 16px 12px; }
   body.web .segs .opt { height: 28px; padding: 0 11px; font-size: 13px; }
   body.web .editor .prov-prefs .segs .opt { min-height: 28px; }
   body.web .segs .opt::after { content: ""; position: absolute; left: 0; right: 0; top: -8px; bottom: -8px; }
-  body.web :is(.segs.regions, .connect .segs, .pm-bar .segs, .led-bar .segs, .ctx-contents-head .segs, .editor.importapps .approw .segs) { overflow-y: hidden; }
+  body.web :is(.segs.regions, .connect .segs, .pm-bar .segs, .led-bar .segs, .gw-kinds-bar .segs, .ctx-contents-head .segs, .editor.importapps .approw .segs) { overflow-y: hidden; }
   body.web .text { padding: calc(8px + var(--trim, 0px)) 10px; }
   body.web .copy { min-width: 44px; }
   body.web .fields { width: 100%; grid-template-columns: minmax(0, 1fr) minmax(0, 124px); }
@@ -5983,6 +6086,7 @@ body.window .row.agent .who.with-models { flex-wrap: wrap; row-gap: 0; }
 /* the arrow at the line it grows from */
 .pop.am-pop::before { content: ""; position: absolute; left: calc(var(--ox, 24px) - 6px); top: -5px; width: 12px; height: 12px; background: var(--pop-bg); transform: rotate(45deg); border-radius: 2px 0 0 0; box-shadow: -.5px -.5px 0 color-mix(in srgb, var(--fg) 10%, transparent); }
 .pop.am-pop.up::before { top: auto; bottom: -5px; border-radius: 0 0 2px 0; box-shadow: .5px .5px 0 color-mix(in srgb, var(--fg) 10%, transparent); }
+.pop.am-pop.across::before { display: none; }
 .am-head { padding: 0 12px; }
 /* the title, and by provider or by maker at its right */
 .am-ht { display: flex; align-items: center; gap: 8px; }
@@ -6033,7 +6137,9 @@ body.window .row.agent .who.with-models { flex-wrap: wrap; row-gap: 0; }
 .am-all:focus-visible { opacity: 1; }
 .am-all:hover { background: var(--accent-soft); }
 @media (hover: none) { .am-all { opacity: 1; } }
-/* a provider left out, serving only through routing groups (agentleft.js) */
+/* Why models and providers are missing (agentleft.js) */
+.am-disabled { margin: 6px 12px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.am-mr > .am-tag { flex: none; margin-left: 0; }
 .am-rr.am-lo .am-ri { margin-right: 24px; color: var(--muted); }
 .am-g.am-lo .am-gh { gap: 8px; height: 30px; padding: 0 10px 0 28px; color: var(--muted); font-size: 12px; }
 .am-g.am-lo .am-gh > .ic { width: 14px; height: 14px; flex: none; }
@@ -6082,10 +6188,10 @@ body.window .row.agent .who.with-models { flex-wrap: wrap; row-gap: 0; }
 .am-only > span, .am-join > span { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 .am-foot .am-reset { flex: none; }
 /* the agent's own models, beside magpie's in its picker or not (#1642) */
-.am-own { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 8px; font-size: 12px; color: var(--fg-2); cursor: pointer; }
-.am-own .lib-switch { flex: none; }
-.am-own > span { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
-.pop.am-pop.ordering .am-own { display: none; }
+.am-own, .am-tiers { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 8px; font-size: 12px; color: var(--fg-2); cursor: pointer; }
+.am-own .lib-switch, .am-tiers .lib-switch { flex: none; }
+.am-own > span, .am-tiers > span { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
+.pop.am-pop.ordering .am-own, .pop.am-pop.ordering .am-tiers { display: none; }
 /* Codex's list in the order it shows it (#855): the whole list, dragged by
    any row; its grip shows only on the row under the pointer */
 .pop.am-pop.ordering .am-search, .pop.am-pop.ordering .am-rail, .pop.am-pop.ordering .am-by { display: none; }
@@ -6157,8 +6263,19 @@ body.window .row.agent.gone > .ag-conn { margin-left: auto; }
 .guide-agent:disabled .ic { opacity: .55; }
 .guide-agent.busy { color: var(--fg); }
 .guide-more { color: var(--muted); font-size: 12px; }
+.guide-gw { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; width: 100%; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line-2); }
+.guide-gw-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; max-width: 100%; padding: 6px 8px 6px 10px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--card-2); }
+.guide-gw-row { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.guide-gw-k { flex: none; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.guide-gw-v { min-width: 0; font-family: var(--code-font, var(--code)); font-size: 11.5px; color: var(--fg); overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; user-select: text; -webkit-user-select: text; }
+:where(html[data-fonts]) .guide-gw-v { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }
+.guide-gw-key { flex: none; overflow: visible; }
+.guide-gw-note { font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
+.guide-gw-row .copy { width: 20px; height: 20px; }
+.guide-gw .guide-acts .text { margin-top: 0; }
 body.panel .guide { padding: 10px 12px 4px; border-radius: 10px; }
 body.panel .guide-step { gap: 10px; padding: 8px 0; }
+body.panel .guide-gw-box { gap: 4px 10px; padding: 5px 7px 5px 8px; }
 /* no tab is fit()'s measure, every section shown */
 body.panel[data-ptab]:not([data-ptab="agents"]) #agentsLead { display: none; }
 /* the first line keeps its place opened: a line of its own height, the
@@ -6306,6 +6423,12 @@ details.adv-fold { display: block; }
 .ag-stale-copy .ag-quiet { height: 20px; margin-left: 4px; padding: 0 6px; vertical-align: middle; }
 .ag-stale-copy .ag-quiet.busy { opacity: .6; cursor: progress; }
 .ag-hint { font-size: 12px; color: var(--muted); }
+/* what an agent's last change said past the status line (agentnote.js):
+   words to read at leisure, select and copy */
+.ag-vl.ag-said { display: block; font-size: 12px; line-height: 1.6; color: var(--fg-2); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; cursor: text; }
+.ag-said p { margin: 0 0 4px; }
+.ag-said .ag-quiet { height: 20px; margin-left: -6px; padding: 0 6px; }
+.ag-body > .ag-said { padding-right: 12px; }
 .ag-tier { width: 70px; flex: none; font-size: 12px; color: var(--fg-2); overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .ag-vl .field.ag-pick { width: 220px; justify-content: flex-start; }
 .ag-vl .field.ag-eff { flex: none; }
@@ -6593,3 +6716,9 @@ body.linux .action-confirm::backdrop { -webkit-backdrop-filter: none; backdrop-f
 .claude-folder-name { display: flex; align-items: center; gap: 3px; min-width: 0; }
 .claude-folder-name > input { flex: 1; min-width: 0; }
 .claude-folder-name > span { flex: none; font: 12px var(--code-font, var(--code)); color: var(--muted); }
+
+/* the listings' translation asked for first (abouts.js translateAskLine) */
+.tr-ask { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+.tr-ask[hidden] { display: none; }
+.tr-ask-q { margin-right: 2px; }
+.tr-ask .link { padding: 3px 2px; }

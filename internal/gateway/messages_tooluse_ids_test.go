@@ -461,3 +461,38 @@ func TestMessagesRelayedSharedIDBothAnswered(t *testing.T) {
 		}
 	}
 }
+
+// TestClientToolUseIDsAsAMap: the flat set holds exactly the ids a map of
+// them held: assistant tool_use blocks' ids, escaped ones decoded, and not
+// a tool_result's, a text's, a prefix or a longer id. A request of many
+// calls is read in a handful of allocations, not one or two an id.
+func TestClientToolUseIDsAsAMap(t *testing.T) {
+	var msgs []string
+	for i := range 60 {
+		msgs = append(msgs,
+			fmt.Sprintf(`{"role":"assistant","content":[{"type":"text","text":"tool_use %d"},{"type":"tool_use","id":"toolu_%02d","name":"Bash","input":{}}]}`, i, i),
+			fmt.Sprintf(`{"role":"user","content":[{"type":"tool_result","tool_use_id":"res_%02d","content":"ok"}]}`, i))
+	}
+	msgs = append(msgs, `{"role":"assistant","content":[{"id":"call_esc","type":"tool_use","name":"x","input":{}}]}`)
+	body := []byte(`{"model":"m","messages":[` + strings.Join(msgs, ",") + `]}`)
+	got := clientToolUseIDs(body)
+	for i := range 60 {
+		if id := fmt.Sprintf("toolu_%02d", i); !got.has(id) {
+			t.Errorf("%s not held", id)
+		}
+		if id := fmt.Sprintf("res_%02d", i); got.has(id) {
+			t.Errorf("a result's %s held", id)
+		}
+	}
+	for id, want := range map[string]bool{"call_esc": true, "toolu_0": false, "toolu_000": false, "": false, "toolu": false} {
+		if got.has(id) != want {
+			t.Errorf("has(%q) = %v, want %v", id, !want, want)
+		}
+	}
+	if (*heldIDs)(nil).has("toolu_01") || clientToolUseIDs([]byte(`{"messages":[{"role":"user","content":"hi"}]}`)).has("x") {
+		t.Error("an empty set holds an id")
+	}
+	if n := testing.AllocsPerRun(20, func() { clientToolUseIDs(body) }); n > 20 && !raceOn {
+		t.Errorf("%.0f allocations for 61 ids, want a handful", n)
+	}
+}

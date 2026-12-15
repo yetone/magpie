@@ -62,6 +62,23 @@ func modelIcon(catalogID, modelID string) string {
 	return ""
 }
 
+// ownSubIcons is how a picker of agent's draws a model of the subscription
+// that agent is itself signed in to (provider.Account.Agent: ChatGPT's
+// codex/… in Codex's, Claude Code's claude/… in Claude Code's): with its
+// maker's mark, the one the agent's own list gives the same model, the
+// subscription's logo heading its group in the rail. Drawn with the
+// subscription's logo (the Codex app's), one GPT model showed two marks in
+// Codex's row, its own list's OpenAI one on the model and the Codex app's on
+// the subagent model, and both in the one group of Codex's picker
+// (keshen754041 on X). Any other provider's rows keep its logo; a model of
+// no known maker keeps the subscription's.
+func ownSubIcons(p *provider.Provider, model string) (icon, group string) {
+	if ic := modelIcon("", model); ic != "" {
+		return ic, p.Icon
+	}
+	return p.Icon, ""
+}
+
 // ModelIcon is the logo of a model's maker, known by its id's (or name's)
 // family alone; "" when it isn't one of them.
 func ModelIcon(model string) string { return modelIcon("", model) }

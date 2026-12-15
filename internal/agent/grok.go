@@ -274,7 +274,9 @@ type grokKind struct {
 }
 
 var grokBuild = grokKind{
-	id: "grok", name: "Grok Build", icon: "xai",
+	// Grok Build CLI, not Grok Build: the row configures ~/.grok/config.toml
+	// for xAI's grok CLI, not the official Grok Build desktop app (#10255)
+	id: "grok", name: "Grok Build CLI", icon: "xai",
 	aliases: []string{"grok-build", "grok-cli"},
 	ua:      []string{"grok-shell", "grok-pager", "xai-grok-build"}, // grok-pager: its terminal front end
 	env:     "GROK_HOME", dir: ".grok",
@@ -353,6 +355,58 @@ func grokLikeIn(k grokKind, at place) *Agent {
 		forget(keyWindows, keyPercents)
 		return nil
 	}
+	// keyTitles is the [models] session_summary magpie last wrote, so one
+	// the user set themselves is told from it and kept
+	keyTitles := k.id + ":" + path + ":titles"
+	// titlesFollow has Grok title its sessions with model, the default the
+	// user picked, while that is one of magpie's. Grok asks its
+	// session_summary model, grok-4.6 unless set, for every session's title
+	// at the endpoint of the model it runs, so on magpie's gateway, with
+	// magpie's key: a pick of one model showed grok-4.6's provider on the
+	// Routing page beside it (ShuShu on Discord). Any other default takes
+	// back the line magpie wrote, and a session_summary of the user's own
+	// is never written over.
+	titlesFollow := func(model string) error {
+		cur, err := get("session_summary")
+		if err != nil {
+			return err
+		}
+		wrote := stashShared()[keyTitles]
+		if cur != "" && cur != wrote {
+			if wrote != "" {
+				forget(keyTitles)
+			}
+			return nil
+		}
+		// one of magpie's that has its table: Grok asks no model it has no
+		// table for at magpie's gateway
+		var table map[string]string
+		if strings.HasPrefix(model, magpieID+"/") {
+			if table, err = edit.GetTOMLTable(path, "model."+strconv.Quote(model)); err != nil {
+				return err
+			}
+		}
+		if table == nil {
+			if cur != "" {
+				if err := edit.DelTOMLKey(path, "models", "session_summary"); err != nil {
+					return err
+				}
+			}
+			if wrote != "" {
+				forget(keyTitles)
+			}
+			return nil
+		}
+		if cur != model {
+			if err := edit.SetTOMLKey(path, "models", "session_summary", model); err != nil {
+				return err
+			}
+		}
+		if wrote != model {
+			stash(map[string]string{keyTitles: model})
+		}
+		return nil
+	}
 	// the default model is the user's, not a campaign's
 	ownDefault := func(features map[string]string) error {
 		if features["campaigns"] == "false" {
@@ -390,7 +444,10 @@ func grokLikeIn(k grokKind, at place) *Agent {
 					return err
 				}
 			}
-			return writeMagpie()
+			if err := writeMagpie(); err != nil {
+				return err
+			}
+			return titlesFollow(model)
 		},
 		Notice: func() string {
 			if Running(k.proc) {
@@ -442,6 +499,9 @@ func grokLikeIn(k grokKind, at place) *Agent {
 						if err := edit.DelTOMLKey(path, "features", "campaigns"); err != nil {
 							return err
 						}
+						if err := titlesFollow(""); err != nil {
+							return err
+						}
 						return dropMagpie()
 					}
 					if ref, ok := strings.CutPrefix(v, magpieID+"/"); ok && isMagpie(ref) {
@@ -469,7 +529,10 @@ func grokLikeIn(k grokKind, at place) *Agent {
 					if err := ownDefault(features); err != nil {
 						return err
 					}
-					return edit.SetTOMLKey(path, "models", "default", v)
+					if err := edit.SetTOMLKey(path, "models", "default", v); err != nil {
+						return err
+					}
+					return titlesFollow(v)
 				},
 				Options: func(cur map[string]string) []Option {
 					return k.options(dir, path, cur["model"])
@@ -660,7 +723,7 @@ func grokOwnOptions(dir, path, cur string) []Option {
 	if cur != "" && !seen[cur] && !strings.HasPrefix(cur, magpieID+"/") {
 		out = append([]Option{{Value: cur, Icon: modelIcon("", cur), Direct: "xAI"}}, out...)
 	}
-	return group("Grok Build", out)
+	return group("Grok Build CLI", out)
 }
 
 // what grok says after a change (notice.go)

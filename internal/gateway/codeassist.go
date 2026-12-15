@@ -1639,6 +1639,7 @@ type codeAssistDecoder struct {
 	started bool
 	tools   bool
 	stopped bool
+	partial *geminiPartialCall
 	// searched is a googleSearch's grounding told already: it is given
 	// again with each chunk after it
 	searched bool
@@ -1696,19 +1697,9 @@ func (d *codeAssistDecoder) decode(data string, emit func(Event)) error {
 			switch {
 			case p.FunctionCall != nil:
 				d.flush(emit)
-				id := p.FunctionCall.ID
-				if id == "" {
-					id = "call_" + newID()
+				if err := d.functionCall(p, emit); err != nil {
+					return err
 				}
-				args := p.FunctionCall.Args
-				if len(args) == 0 || string(args) == "null" {
-					args = json.RawMessage("{}")
-				}
-				d.tools = true
-				// its signature rides in the id, and comes back off it
-				// (signedID, unsignCalls), as on chat (#687, #1445)
-				emit(Event{Kind: KToolStart, ID: signedID(id, p.Signature), Name: toolOfCall(p.FunctionCall.Name)})
-				emit(Event{Kind: KToolArgs, Text: string(args)})
 			case p.Thought:
 				d.flush(emit)
 				if p.Text != "" {
@@ -1768,8 +1759,11 @@ func (d *codeAssistDecoder) decode(data string, emit func(Event)) error {
 					}
 				}
 			}
-			d.stopped = true
 			stop := stopFromGemini(cand.FinishReason)
+			if d.partial != nil && stop == "stop" {
+				return errEndedShort
+			}
+			d.stopped = true
 			if d.tools && stop == "stop" {
 				stop = "tool"
 			}

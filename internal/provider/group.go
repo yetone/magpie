@@ -357,6 +357,12 @@ type Group struct {
 	// group carries both its window (Context) and its compaction and no
 	// provider needs either set for it. 0 leaves it to those.
 	Compact int `json:"compact,omitempty"`
+	// Output is the reply limit agents are told for the group, in tokens,
+	// when the user names one: rather than its members' longest, read
+	// beside the group's window (OutputWithin). It is told as typed,
+	// within the window, and asks no member for more than its own (the
+	// gateway lowers each, withMaxOutput). 0 is its members'.
+	Output int `json:"output,omitempty"`
 	// Levels are the reasoning levels agents are offered for the group,
 	// lowest first, when the user names them (#295): rather than those
 	// every member has, so that a member with few doesn't take the rest
@@ -519,9 +525,9 @@ type Member struct {
 	// models are met in its own order.
 	At int
 	// Also are the other places further down the walk that have the same
-	// model at the same effort, which the group asks once, where it was
-	// met first: a rule naming a later group in the group still has it,
-	// in that group's own order (#2361).
+	// model at the same effort, on the same accounts (viaHolds), which
+	// the group asks once, where it was met first: a rule naming a later
+	// group in the group still has it, in that group's own order (#2361).
 	Also []Member
 }
 
@@ -1750,8 +1756,9 @@ func dropFormer(gs []Group, id string) {
 
 // membersIn are a group's models, ready now, in its order: a group in it
 // gives its own there, as deep as they go. A model met again is left
-// where it was first — the same model at another effort is another
-// member — and a group that would be in itself is cut there. A manual
+// where it was first — the same model at another effort, or held to
+// other accounts by a group it is reached through, is another member —
+// and a group that would be in itself is cut there. A manual
 // group has only the member picked (see Manual), however deep.
 func membersIn(entries []Entry, all []Group, g Group) []Member {
 	return membersOff(entries, all, g, disabledNow())
@@ -1815,12 +1822,12 @@ func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(
 			if !ok {
 				p, m, ok = resolveAlso(entries, model, also)
 			}
-			if ok && unpicked(find, p, m) {
+			if ok && (unpicked(find, p, m) || unlistedInLive(find, p, m)) {
 				m = listedSpelling(entries, p.ID, m)
 				entryID = ""
 			}
-			if !ok || unpicked(find, p, m) && (also == nil || !also(p, m)) {
-				continue // none serves it, or the user unchecked it (#3911)
+			if !ok || (unpicked(find, p, m) || unlistedInLive(find, p, m)) && (also == nil || !also(p, m)) {
+				continue // none serves it, the user unchecked it (#3911), or its live list dropped it (#10239)
 			}
 			if also == nil && makesOnlyIn(entries, find, p, m) != "" {
 				continue // an image or video model: no chat goes to it (Sun QAQ on Discord)
@@ -1840,6 +1847,14 @@ func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(
 			}
 			if acct != "" {
 				key = WithMemberAccount(key, acct)
+			}
+			// a group it is reached through that holds its provider to
+			// some accounts (Group.Accounts) makes it another member: two
+			// groups in the group with the same model on accounts of their
+			// own are each asked on theirs, not the second folded into the
+			// first and its accounts never asked (abcd___1 on Discord)
+			if h := viaHolds(via, p.ID); h != "" {
+				key += "\x00" + h
 			}
 			var here []string
 			if len(path) == 0 {
@@ -1874,6 +1889,31 @@ func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(
 	return out
 }
 
+// viaHolds is what the groups via hold provider pid to (Group.Accounts),
+// spelled the same for the same holds: each group's entries of pid's
+// accounts, sorted, "" when none holds it. A group whose accounts name
+// only other providers leaves pid's every account, as AllowsAccount has
+// it, so it holds nothing here.
+func viaHolds(via []Group, pid string) string {
+	pid = strings.ToLower(strings.TrimSpace(pid))
+	var holds []string
+	for _, g := range via {
+		var of []string
+		for _, a := range g.Accounts {
+			a = strings.ToLower(strings.TrimSpace(a))
+			if i := strings.LastIndex(a, "/"); i < 0 || a[:i] == pid {
+				of = append(of, a)
+			}
+		}
+		if len(of) > 0 {
+			slices.Sort(of)
+			holds = append(holds, strings.Join(slices.Compact(of), ","))
+		}
+	}
+	slices.Sort(holds)
+	return strings.Join(slices.Compact(holds), ";")
+}
+
 // resolveAlso resolves a group member that a media route says belongs to p
 // even though Select none keeps p out of resolveIn: its own id still serves
 // the embedding, rerank, speech, transcription, image or video model. also
@@ -1901,16 +1941,52 @@ func resolveAlso(entries []Entry, id string, also func(p Provider, model string)
 // name a model its list lacks; a group's member is the user's pick of a
 // model they now said not to serve, and the Routing page strikes it.
 // A provider with no picks still routes a model its list lacks (#2642),
-// and a decision model, never in the catalog, is still a decision
-// group's.
+// a decision model, never in the catalog, is still a decision group's,
+// and a model the vendor serves that no list can name (servesUnlisted:
+// Codex's codex-auto-review) had no box to uncheck.
 func unpicked(find entryOf, p Provider, m string) bool {
-	if len(p.Models) == 0 || find(p.ID, m) >= 0 || p.DecidesModel(m) {
+	if len(p.Models) == 0 || find(p.ID, m) >= 0 || p.DecidesModel(m) || p.servesUnlisted(m) {
 		return false
 	}
 	// an id a plugin's model was listed by before is that model's
 	// (plugin_former.go)
 	now := p.nowListedAs(m)
 	return now == m || find(p.ID, now) < 0
+}
+
+// unlistedInLive reports whether p has a live model list fetched from its
+// own endpoint (catalog.Live) that does not contain m (#10239). resolveIn
+// accepts any "provider/model" of an enabled provider so a direct request
+// can still ask for an unlisted model (#2642), but in a routing group or
+// fallback a provider whose fetched live list lacks m is already shown as
+// "not served now, skipped" and should not receive routed attempts.
+// A model the vendor serves but never lists (servesUnlisted) is not gone
+// from it: devjia on Discord routed Codex's auto-review through a group
+// of codex/codex-auto-review alone, which the ChatGPT backend lists as
+// hidden and so the fetched list leaves out, and the review fell back to
+// the conversation's model.
+func unlistedInLive(find entryOf, p Provider, m string) bool {
+	if find(p.ID, m) >= 0 || p.DecidesModel(m) || p.servesUnlisted(m) {
+		return false
+	}
+	if p.Account != nil && p.Account.magpieList {
+		return false
+	}
+	live, _, ok := p.live()
+	if !ok || len(live) == 0 {
+		return false
+	}
+	if len(p.liveByID(m)) > 0 {
+		return false
+	}
+	own := p.OwnModelID(m)
+	if slices.ContainsFunc(live, func(x catalog.Model) bool { return strings.EqualFold(x.ID, own) }) {
+		return false
+	}
+	if now := p.nowListedAs(m); now != m && (find(p.ID, now) >= 0 || len(p.liveByID(now)) > 0) {
+		return false
+	}
+	return true
 }
 
 // listedSpelling is provider pid's model m as its list spells it, where
@@ -1946,10 +2022,10 @@ func ResolveRoute(id string) (Provider, string, bool) {
 		}
 		return -1
 	}
-	if ok && unpicked(find, p, m) {
+	if ok && (unpicked(find, p, m) || unlistedInLive(find, p, m)) {
 		m = listedSpelling(entries, p.ID, m)
 	}
-	if !ok || unpicked(find, p, m) {
+	if !ok || unpicked(find, p, m) || unlistedInLive(find, p, m) {
 		return Provider{}, "", false
 	}
 	return p, m, true
@@ -2145,6 +2221,15 @@ func buildGroupEntries(entries []Entry) []Entry {
 		// of them in it, every member at max, offers it too, and the
 		// gateway sends max to the members that have no ultra
 		ultra := false
+		// Codex's Persistent mode (持续模式: keep working on a long task)
+		// is a level of the models whose vendor lists it, GPT-6.3 Astra on
+		// a ChatGPT account; a group with one in it offers it too, as it
+		// does Ultra, and the gateway sends the members that have none
+		// their top level (persistentFor). Left to the members' common
+		// levels, an auto group of a ChatGPT account's and Copilot's
+		// gpt-6.3-astra had no Persistent in Codex (YUZZ, caowuli on
+		// Discord)
+		persistent := false
 		chatgpt := false // a ChatGPT account answers for a member
 		for i, m := range ms {
 			chatgpt = chatgpt || m.Provider.Account != nil && m.Provider.Account.Agent == "codex"
@@ -2270,6 +2355,7 @@ func buildGroupEntries(entries []Entry) []Entry {
 				continue
 			}
 			ultra = ultra || slices.Contains(efforts, "ultra")
+			persistent = persistent || slices.Contains(efforts, PersistentEffort)
 			if !levelled {
 				e.Efforts, levelled = efforts, true
 				continue
@@ -2285,6 +2371,10 @@ func buildGroupEntries(entries []Entry) []Entry {
 		}
 		if ultra && slices.Contains(e.Efforts, "max") && !slices.Contains(e.Efforts, "ultra") {
 			e.Efforts = append(e.Efforts, "ultra")
+		}
+		// not over levels the user gave the group
+		if persistent && len(g.Levels) == 0 && len(e.Efforts) > 0 && !slices.Contains(e.Efforts, PersistentEffort) {
+			e.Efforts = append(e.Efforts, PersistentEffort)
 		}
 		// V2 for Ultra only when no member is a ChatGPT account's: a lead
 		// it answers seals its subagents' tasks (#141)
@@ -2310,6 +2400,9 @@ func buildGroupEntries(entries []Entry) []Entry {
 			if smallest, typed := smallestWindowBy(entries, find, ms); smallest > 0 {
 				e.Context, e.WindowSet = smallest, typed
 			}
+		}
+		if g.Output > 0 {
+			e.Output, e.OutputSet = g.Output, true
 		}
 		e.Family = g.Family
 		out = append(out, e)
@@ -2545,6 +2638,7 @@ func cleanGroup(g Group, f file, whole bool) (Group, error) {
 		g.Context = ContextSmallest
 	}
 	g.Compact = max(g.Compact, 0)
+	g.Output = max(g.Output, 0)
 	// the members it names and its patterns, without what the patterns
 	// matched when it was read: those are found again below, and stored
 	// never

@@ -152,8 +152,8 @@ var CodexNoAccount func() bool
 
 // CodexTakeoverOff is set by the agent package: whether the user has
 // turned off magpie's takeover of Codex's used-up account (AppOutOff):
-// its sign-in set to Always ChatGPT, as the takeover note's Keep on
-// ChatGPT does, or Codex not connected. The takeover ending while it says
+// its sign-in set to anything but ChatGPT, magpie at the limit (ChatGPT,
+// as the takeover note's Keep on ChatGPT does), or Codex not connected. The takeover ending while it says
 // so is the user's change, and the Codex app's app-server is restarted
 // for it as for a Connect, Restart the Codex app to follow off too: the
 // one the takeover started answers account/read with no account, so the

@@ -1,6 +1,7 @@
 package browsermcp
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/gateway"
@@ -643,5 +645,119 @@ func TestArtifactsBridgeReadsWSLPathsFromAWindowsFolder(t *testing.T) {
 		if got := string(args.Files[name]); got != want {
 			t.Errorf("%s = %s, want %s", name, got, want)
 		}
+	}
+}
+
+// serveMailbox asks for Streamable HTTP event streams, writes each
+// notifications/progress event to stdout as it arrives before the final
+// response, and cancels an in-flight wait on notifications/cancelled
+// (zhDoveLie on X).
+func TestServeMailboxStreamsSSEAndCancels(t *testing.T) {
+	gate := make(chan struct{})
+	var closeGate sync.Once
+	unlock := func() { closeGate.Do(func() { close(gate) }) }
+	defer unlock()
+	var accept string
+	cancelled := make(chan struct{}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		accept = r.Header.Get("Accept")
+		var msg struct {
+			ID     json.RawMessage `json:"id"`
+			Params struct {
+				Name string `json:"name"`
+			} `json:"params"`
+		}
+		json.NewDecoder(r.Body).Decode(&msg)
+		if string(msg.ID) == "2" {
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			fl, _ := w.(http.Flusher)
+			io.WriteString(w, "event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progressToken\":\"c\",\"progress\":1}}\n\n")
+			if fl != nil {
+				fl.Flush()
+			}
+			<-r.Context().Done()
+			cancelled <- struct{}{}
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		fl, _ := w.(http.Flusher)
+		io.WriteString(w, "event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progressToken\":\"t\",\"progress\":1}}\n\n")
+		if fl != nil {
+			fl.Flush()
+		}
+		select {
+		case <-gate:
+		case <-r.Context().Done():
+			return
+		}
+		io.WriteString(w, "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"done\"}]}}\n\n")
+		if fl != nil {
+			fl.Flush()
+		}
+	}))
+	defer srv.Close()
+
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		done <- serveMailbox(inR, outW, srv.URL, t.TempDir())
+		outW.Close()
+	}()
+
+	lines := make(chan string, 8)
+	go func() {
+		sc := bufio.NewScanner(outR)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+		close(lines)
+	}()
+
+	// 1. Progress notification arrives on stdout BEFORE the final result is released.
+	io.WriteString(inW, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"wait","arguments":{"channel":"c","timeout":300},"_meta":{"progressToken":"t"}}}`+"\n")
+	select {
+	case l := <-lines:
+		if !strings.Contains(l, `"notifications/progress"`) || !strings.Contains(l, `"progressToken":"t"`) {
+			t.Fatalf("first stdout line: %s, want notifications/progress", l)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("progress notification was not flushed before final response")
+	}
+	if !strings.Contains(accept, "text/event-stream") {
+		t.Fatalf("Accept header %q lacks text/event-stream", accept)
+	}
+	unlock()
+	select {
+	case l := <-lines:
+		if !strings.Contains(l, `"id":1`) || !strings.Contains(l, `"done"`) {
+			t.Fatalf("second stdout line: %s, want final result", l)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("final response did not arrive")
+	}
+
+	// 2. notifications/cancelled cancels the in-flight HTTP request immediately.
+	io.WriteString(inW, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"wait","arguments":{"channel":"c","timeout":300},"_meta":{"progressToken":"c"}}}`+"\n")
+	select {
+	case l := <-lines:
+		if !strings.Contains(l, `"notifications/progress"`) {
+			t.Fatalf("second call first line: %s", l)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("second call progress did not arrive")
+	}
+	io.WriteString(inW, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2}}`+"\n")
+	select {
+	case <-cancelled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("in-flight mailbox wait was not cancelled by notifications/cancelled")
+	}
+
+	inW.Close()
+	if err := <-done; err != nil {
+		t.Fatalf("serveMailbox: %v", err)
 	}
 }

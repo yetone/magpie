@@ -34,9 +34,16 @@ const (
 	mailboxWaitTool   = "wait"
 )
 
-// mailboxWaitMost is the longest a wait waits: under what the hub gives a
-// call (hubCallWait) and an agent's own MCP timeout.
-const mailboxWaitMost = 30 * time.Second
+// mailboxWaitDefault is how long wait waits when timeout is left out.
+// mailboxWaitMost is the longest timeout wait takes: a client that takes
+// an event stream back and gives a _meta.progressToken gets a
+// notifications/progress heartbeat every mailboxProgressEvery while it
+// waits, resetting client and router call timeouts (zhDoveLie on X).
+var (
+	mailboxWaitDefault   = 30 * time.Second
+	mailboxWaitMost      = 300 * time.Second
+	mailboxProgressEvery = 15 * time.Second
+)
 
 const heldMailbox = "this gateway key is held to a budget, models or accounts, so it may not read or post in the agents' mailbox on this computer"
 
@@ -99,13 +106,13 @@ func mailboxMCPTools() []any {
 			"name":  mailboxWaitTool,
 			"title": "Wait for a message",
 			"description": "Waits for a message in a channel after since and gives it as read does, at once when there is one already. With no since it waits for the next message posted. " +
-				"Gives up after timeout seconds (at most 30) with no message, and next to wait again from: use it to wait for another agent's answer or its work to be done.",
+				"Gives up after timeout seconds (default 30, at most 300) with no message, and next to wait again from: use it to wait for another agent's answer or its work to be done.",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"channel": channel,
 					"since":   cursor,
-					"timeout": map[string]any{"type": "integer", "minimum": 1, "maximum": int(mailboxWaitMost / time.Second), "default": int(mailboxWaitMost / time.Second), "description": "Seconds to wait"},
+					"timeout": map[string]any{"type": "integer", "minimum": 1, "maximum": int(mailboxWaitMost / time.Second), "default": int(mailboxWaitDefault / time.Second), "description": "Seconds to wait (default 30, up to 300)"},
 					"limit":   limit,
 				},
 				"required": []string{"channel"},
@@ -193,11 +200,16 @@ func (s *Server) mailboxMCPCall(r *http.Request, m mcpMessage) (any, map[string]
 			if p.Name == mailboxReadTool {
 				page, err = mailbox.Read(a.Channel, since, limit)
 			} else {
-				d := mailboxWaitMost
+				d := mailboxWaitDefault
 				if a.Timeout != nil && *a.Timeout > 0 {
-					d = min(d, time.Duration(*a.Timeout)*time.Second)
+					d = min(mailboxWaitMost, time.Duration(*a.Timeout)*time.Second)
 				}
-				page, err = mailbox.Wait(r.Context(), a.Channel, since, limit, d)
+				var name string
+				if name, err = mailbox.Name(a.Channel); err == nil {
+					stop := startMailboxProgress(r, p.Meta, name, d)
+					page, err = mailbox.Wait(r.Context(), name, since, limit, d)
+					stop()
+				}
 			}
 			if err != nil {
 				return toolResult(err.Error(), true), nil
@@ -211,6 +223,67 @@ func (s *Server) mailboxMCPCall(r *http.Request, m mcpMessage) (any, map[string]
 		}
 	}
 	return nil, map[string]any{"code": -32601, "message": "method not found: " + m.Method}
+}
+
+// startMailboxProgress sends periodic notifications/progress heartbeats on
+// r's Streamable HTTP event stream while wait blocks, when the client takes
+// an event stream back and gave a valid _meta.progressToken. The returned
+// stop function waits for the heartbeat goroutine to exit before the final
+// tool result is written.
+func startMailboxProgress(r *http.Request, rawMeta json.RawMessage, channel string, wait time.Duration) func() {
+	x, _ := r.Context().Value(mcpExchangeKey{}).(*mcpExchange)
+	if x == nil || !x.canStream || len(rawMeta) == 0 || mailboxProgressEvery <= 0 {
+		return func() {}
+	}
+	var meta struct {
+		ProgressToken json.RawMessage `json:"progressToken"`
+	}
+	if json.Unmarshal(rawMeta, &meta) != nil {
+		return func() {}
+	}
+	token := hubProgressToken(meta.ProgressToken)
+	if token == nil {
+		return func() {}
+	}
+	total := int(wait / time.Second)
+	every := mailboxProgressEvery
+	started := time.Now()
+	done := make(chan struct{})
+	exited := make(chan struct{})
+	go func() {
+		defer close(exited)
+		tick := time.NewTicker(every)
+		defer tick.Stop()
+		prev := 0
+		for {
+			select {
+			case <-done:
+				return
+			case <-r.Context().Done():
+				return
+			case <-tick.C:
+				step := max(prev+1, int(time.Since(started)/time.Second))
+				prev = step
+				params := map[string]any{
+					"progressToken": token,
+					"progress":      step,
+					"message":       fmt.Sprintf("waiting for a message in %s", channel),
+				}
+				if total > 0 && step <= total {
+					params["total"] = total
+				}
+				x.send(map[string]any{
+					"jsonrpc": "2.0",
+					"method":  "notifications/progress",
+					"params":  params,
+				})
+			}
+		}
+	}()
+	return func() {
+		close(done)
+		<-exited
+	}
 }
 
 // mailboxCallerOf is the agent a call is from and the folder it works in,

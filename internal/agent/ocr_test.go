@@ -173,3 +173,34 @@ func TestOCRNotOurs(t *testing.T) {
 		}
 	}
 }
+
+// On Windows npm's and bun's `ocr` launchers sit in their own folders
+// (%APPDATA%\npm, ~\.bun\bin), named for no package: npm's ocr.cmd names
+// Open Code Review's script, bun's ocr.exe has it in ocr.bunx beside it
+// (launches), and either is Open Code Review's.
+func TestOCRFoundBehindItsLauncher(t *testing.T) {
+	dir := t.TempDir()
+	cmd := filepath.Join(dir, "npm", "ocr.cmd")
+	writeFile(t, cmd, "@ECHO off\r\n\"%_prog%\"  \"%dp0%\\node_modules\\@alibaba-group\\open-code-review\\bin\\ocr.js\" %*\r\n")
+	if ocrNotOurs(cmd) {
+		t.Fatal("npm's ocr.cmd not taken")
+	}
+	exe := filepath.Join(dir, "bun", "ocr.exe")
+	writeFile(t, exe, "MZ\x90\x00 bun shim")
+	if !ocrNotOurs(exe) {
+		t.Fatal("bun's ocr.exe with no ocr.bunx taken")
+	}
+	var bunx []byte
+	for _, r := range `install\global\node_modules\@alibaba-group\open-code-review\bin\ocr.js"` + "\x00" {
+		bunx = append(bunx, byte(r), byte(r>>8))
+	}
+	writeFile(t, filepath.Join(dir, "bun", "ocr.bunx"), string(bunx))
+	if ocrNotOurs(exe) {
+		t.Fatal("bun's ocr.exe and ocr.bunx not taken")
+	}
+	other := filepath.Join(dir, "other", "ocr.cmd")
+	writeFile(t, other, "@echo off\r\ntesseract %*\r\n")
+	if !ocrNotOurs(other) {
+		t.Fatal("another program's ocr.cmd taken")
+	}
+}

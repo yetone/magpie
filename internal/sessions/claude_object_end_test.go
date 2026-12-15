@@ -1,7 +1,6 @@
 package sessions
 
 import (
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -42,15 +41,8 @@ func TestClaudeReplyDecodesWithoutCopyingTheLine(t *testing.T) {
 	if s.Models.of("m") != (Tokens{Input: 10, Output: 2}) {
 		t.Fatalf("tokens %+v", s.Models.of("m"))
 	}
-	const n = 20
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	for range n {
-		claudeLine(&state{}, line, true)
-	}
-	runtime.ReadMemStats(&after)
 	// the old decoders copied ~1 MiB a block: 2+ MiB a line
-	if per := (after.TotalAlloc - before.TotalAlloc) / n; per > 256<<10 {
+	if per := allocated(20, func() { claudeLine(&state{}, line, true) }); per > 256<<10 {
 		t.Fatalf("a %d KB reply allocated %d KB to read", len(line)>>10, per>>10)
 	}
 }

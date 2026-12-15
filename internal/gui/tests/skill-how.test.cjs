@@ -37,7 +37,9 @@ function server(lang, posts, own = {}) {
     agents: [agent("claude", "Claude Code"), agent("codex", "Codex"), agent("claude-desktop", "Claude Desktop", { how: "copy", mustCopy: true, copyWhy: "desktop" }),
       // reads Codex's very folder: copies when Codex takes them
       agent("kimi", "Kimi Code", how("codex") === "copy" && how("kimi") !== "copy" ? { how: "copy", copyWhy: "shared", copyWith: ["Codex"] } : {}),
-      agent("liveagent", "LiveAgent", { how: "copy", mustCopy: true })],
+      agent("liveagent", "LiveAgent", { how: "copy", mustCopy: true }),
+      // refuses to read a skill through a link, on every system (#9867)
+      agent("agy", "Antigravity CLI", { how: "copy", mustCopy: true, copyWhy: "links" })],
     instructions: { agents: [] }, servers: [], foundServers: [], projects: [], foundSkills: [],
     skills: [
       { name: "pdf", description: "Read PDFs", kind: "", agents: ["claude", "codex"], behind: st.behind.length ? st.behind : undefined },
@@ -99,6 +101,7 @@ const words = {
     synced: "Copies updated", sheet: "How each agent gets its skills", libWay: "Library's way", only: "Only ever takes copies", getsCopies: "Gets copies", getsLinks: "Gets links",
     codexLinks: "Codex gets links to its skills now",
     desktopOnly: "Only ever takes copies: Cowork skips a linked skill",
+    agyOnly: "Only ever takes copies: it won't read a linked skill",
     sharedCodex: "Gets copies: it reads the same folder as Codex, which gets copies",
   },
   zh: {
@@ -109,18 +112,19 @@ const words = {
     synced: "副本已更新", sheet: "各 Agent 的 Skills 启用方式", libWay: "跟随资源库", only: "只能用副本", getsCopies: "用副本", getsLinks: "用符号链接",
     codexLinks: "Codex 现在用的是符号链接",
     desktopOnly: "只能用副本：Cowork 会跳过链接进来的 Skill",
+    agyOnly: "只能用副本：它不读链接进来的 Skill",
     sharedCodex: "用副本：它和 Codex 读同一个文件夹，而 Codex 用副本",
   },
   "zh-TW": {
-    only: "只能用副本", desktopOnly: "只能用副本：Cowork 會跳過連結進來的 Skill",
+    only: "只能用副本", desktopOnly: "只能用副本：Cowork 會跳過連結進來的 Skill", agyOnly: "只能用副本：它不讀連結進來的 Skill",
     sharedCodex: "用副本：它和 Codex 讀同一個資料夾，而 Codex 用副本",
   },
   ja: {
-    only: "コピーのみ", desktopOnly: "コピーのみ：Cowork はリンクされたスキルを読み飛ばします",
+    only: "コピーのみ", desktopOnly: "コピーのみ：Cowork はリンクされたスキルを読み飛ばします", agyOnly: "コピーのみ：リンクされたスキルは読み込みません",
     sharedCodex: "コピー：Codex と同じフォルダーを読み、そちらがコピーを使うため",
   },
   de: {
-    only: "Nimmt nur Kopien", desktopOnly: "Nimmt nur Kopien: Cowork überspringt einen verlinkten Skill",
+    only: "Nimmt nur Kopien", desktopOnly: "Nimmt nur Kopien: Cowork überspringt einen verlinkten Skill", agyOnly: "Nimmt nur Kopien: Einen verlinkten Skill liest es nicht",
     sharedCodex: "Bekommt Kopien: Es liest denselben Ordner wie Codex, das Kopien bekommt",
   },
 };
@@ -194,7 +198,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await sheet.waitFor();
         assert.equal((await sheet.locator(".ehead b").textContent()).trim(), w.sheet);
         const rows = sheet.locator(".lib-how-row");
-        assert.deepEqual(await rows.evaluateAll((r) => r.map((x) => x.dataset.agent)), ["claude", "codex", "claude-desktop", "kimi", "liveagent"]);
+        assert.deepEqual(await rows.evaluateAll((r) => r.map((x) => x.dataset.agent)), ["claude", "codex", "claude-desktop", "kimi", "liveagent", "agy"]);
         const codex = rows.nth(1), desktop = rows.nth(2), kimi = rows.nth(3), live = rows.nth(4);
         assert.equal((await codex.locator(".sub").textContent()).trim(), w.getsCopies);
         assert.deepEqual(await codex.locator(".segs .opt").allTextContents(), [w.libWay, w.links, w.copies]);
@@ -248,8 +252,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
 // Why an agent gets copies (4kT1FohCTP97031 on X: Claude Desktop's bare
 // "只能用副本" read as Claude Code's): Claude Desktop's row says Cowork's
-// reason, an agent reading Codex's folder while Codex takes copies says
-// so, Claude Code keeps links and its switch, in every language.
+// reason, Antigravity's that it won't read a link (#9867), an agent
+// reading Codex's folder while Codex takes copies says so, Claude Code
+// keeps links and its switch, in every language.
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   test(engine + ": the sheet says why an agent gets copies", async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
@@ -283,6 +288,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await row("claude-desktop").locator(".segs").count(), 0);
         assert.equal(await sub("kimi"), w.sharedCodex);
         assert.equal(await sub("liveagent"), w.only);
+        assert.equal(await sub("agy"), w.agyOnly, "Antigravity says it won't read a link");
+        assert.equal(await row("agy").locator(".segs").count(), 0);
         // the longer line wraps inside the sheet at a phone's width
         const over = await sheet.evaluate((s) => [...s.querySelectorAll(".lib-how-row .sub")].filter((e) => e.getBoundingClientRect().right > s.getBoundingClientRect().right + 1).length);
         assert.equal(over, 0, "a reason runs out of the sheet");

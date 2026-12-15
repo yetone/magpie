@@ -10,7 +10,7 @@ import (
 // passed on, in the order forwardedFor reads them: the ones a proxy writes
 // whole (Cloudflare's, Akamai's, nginx's X-Real-IP) before the lists a
 // client can begin itself (X-Forwarded-For, Forwarded).
-var fwdHeaders = []string{"Cf-Connecting-IP", "True-Client-IP", "X-Real-IP", "X-Forwarded-For", "Forwarded"}
+var fwdHeaders = []string{"Cf-Connecting-Ip", "True-Client-Ip", "X-Real-Ip", "X-Forwarded-For", "Forwarded"}
 
 // forwardedFor is the address a proxy says r came from, for showing beside
 // the proxy's own (peer): magpie in a cluster behind an ingress saw every

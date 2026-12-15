@@ -140,7 +140,8 @@ func seeDistroWith(t *testing.T, d *distro, a func(distro) *Agent) {
 // Claude Code, Codex, Antigravity, CodeBuddy or opencode was moved off
 // 192.18.0.0. Every kind magpie wires in a distro is set on the via, the
 // via is let go once the WSL network's address answers, and no file in
-// the distro's home names the via after.
+// the distro's home names the via after, nor Alma's provider, which its
+// API keeps.
 func TestWSLViaLetGoEveryKind(t *testing.T) {
 	root, home := claudeDistroHome(t, "")
 	d := distro{Name: "Debian-Trixie", Root: root, Home: "/home/me", Has: map[string]bool{}, Running: true,
@@ -162,6 +163,27 @@ func TestWSLViaLetGoEveryKind(t *testing.T) {
 	fakeReach(t, map[string]bool{gateway.URL(): true, nat: true, tun: true})
 	fakeVias(t, []string{"192.18.0.0"}, nil, map[string]string{nat: "ok", tun: "ok"})
 	seeDistro(t, &d)
+	// the distro's Alma, wired through its API, not a file: it answers
+	// at Windows' localhost as the distro's (a uid, no device id file)
+	fa := startAlma(t)
+	fa.health = map[string]any{"status": "ok", "uid": 1000}
+	almaWSLFound.Lock()
+	almaWSLFound.at = nil
+	almaWSLFound.Unlock()
+	t.Cleanup(func() {
+		almaWSLFound.Lock()
+		almaWSLFound.at = nil
+		almaWSLFound.Unlock()
+	})
+	almaOn := func() string {
+		for _, p := range fa.providers {
+			if p["name"] == magpieID {
+				u, _ := p["baseURL"].(string)
+				return u
+			}
+		}
+		return ""
+	}
 	// the agents on magpie in the distro, as magpie finds them
 	wslOnGateway = func() []*Agent { return wslOnGatewayOf(wslAgentsOf([]distro{d})) }
 	// what names the via, by file
@@ -201,6 +223,9 @@ func TestWSLViaLetGoEveryKind(t *testing.T) {
 	if len(onTun()) == 0 {
 		t.Fatal("nothing on the via to begin with")
 	}
+	if !strings.Contains(almaOn(), "192.18.") {
+		t.Errorf("Alma's magpie provider not on the via to begin with: %q", almaOn())
+	}
 
 	// as magpie comes to it: a look at Codex asks whether WSL reaches
 	// magpie at the via, and the WSL network's address is asked too
@@ -208,6 +233,12 @@ func TestWSLViaLetGoEveryKind(t *testing.T) {
 	driftSettled(t, wslCodex(d))
 	if left := onTun(); len(left) > 0 {
 		t.Errorf("still naming the via after it was let go: %v", left)
+	}
+	if u := almaOn(); u != nat+"/v1" {
+		t.Errorf("Alma's magpie provider after the via was let go: %q", u)
+	}
+	if n := len(fa.providers); n != 2 {
+		t.Errorf("Alma has %d providers, not its own and magpie's: %v", n, fa.providers)
 	}
 	if v, _ := wslrun.Via(); len(v) != 0 {
 		t.Errorf("via kept: %v", v)

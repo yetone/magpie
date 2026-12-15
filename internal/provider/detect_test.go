@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/agentenv"
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -686,5 +687,54 @@ func TestTestEmbeddingOnly(t *testing.T) {
 	slices.Sort(paths)
 	if !slices.Equal(paths, []string{"/v1/embeddings", "/v1/embeddings", "/v1/rerank"}) {
 		t.Fatalf("asked %v", paths)
+	}
+}
+
+// A model its list says embeds or ranks, its id saying neither
+// ("type": "embedding" on m3e-base), is tested where the gateway sends
+// it, /embeddings or /rerank, not asked to chat (JonahFu on X: Test on
+// an embedding model's right-click).
+func TestTestRetrievalTheListNames(t *testing.T) {
+	detectHome(t)
+	var mu sync.Mutex
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		switch r.Method + " " + r.URL.Path {
+		case "GET /v1/models":
+			io.WriteString(w, `{"data":[{"id":"m3e-base","type":"embedding"},{"id":"gte-ranker","type":"reranking"}]}`)
+		case "POST /v1/embeddings":
+			io.WriteString(w, `{"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.1]}],"model":"m3e-base"}`)
+		case "POST /v1/rerank":
+			io.WriteString(w, `{"results":[{"index":0,"relevance_score":0.9}]}`)
+		default:
+			http.Error(w, `{"error":{"message":"does not support chat"}}`, http.StatusBadRequest)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	if err := Save(Provider{ID: "relay", Name: "Relay", Chat: srv.URL + "/v1", Key: "sk-relay"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SaveLive("relay", srv.URL+"/v1", []catalog.Model{{ID: "m3e-base", Serves: catalog.ServesEmbedding}, {ID: "gte-ranker", Serves: catalog.ServesRerank}}); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := Find("relay")
+	rs := p.TestModels(context.Background(), []string{"m3e-base", "gte-ranker"})
+	if len(rs) != 2 || !rs[0].OK || !rs[1].OK {
+		t.Fatalf("TestModels: %+v", rs)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	var posts []string
+	for _, a := range asked {
+		if strings.HasPrefix(a, "POST ") {
+			posts = append(posts, a)
+		}
+	}
+	slices.Sort(posts) // asked at once
+	if !slices.Equal(posts, []string{"POST /v1/embeddings", "POST /v1/rerank"}) {
+		t.Fatalf("asked %v", posts)
 	}
 }

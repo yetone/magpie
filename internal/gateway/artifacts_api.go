@@ -74,8 +74,8 @@ func artifactAPIOpen(w http.ResponseWriter, r *http.Request, token string, caps 
 	h.Set("Access-Control-Allow-Origin", "*")
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
-	if !local(r) || !loopbackHost(r.Host) {
-		artifactAPIError(w, http.StatusForbidden, "revoked", "an artifact's data is reached from a browser on this computer, at "+URL())
+	if !artifactViewerOK(r) {
+		artifactAPIError(w, http.StatusForbidden, "revoked", "an artifact's data is reached from "+artifactViewerWhere())
 		return nil, 0, false
 	}
 	id, n, ok := ArtifactRef(r.PathValue("ref"))

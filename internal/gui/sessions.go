@@ -182,6 +182,8 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 			// drawn as the agent it ran in: Claude Desktop's Code tab's
 			// sessions are in Claude Code's folder (Session.App)
 			j.Name, j.Icon, j.Via = s.Agent, "generic", viaOf(vias, s)
+			// plain claude's or claude-magpie's, by where its last turn went
+			sessions.ClaudeSide(&j.Session, usage.LastVia(j.Via))
 			if a, ok := agents[cmp.Or(s.App, s.Agent)]; ok {
 				j.Name, j.Icon = a.Shared, a.Icon
 			}
@@ -292,6 +294,7 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 			since = s.Last
 		}
 		j.Via = viaOf(usage.Vias(since.Add(-time.Minute)), s)
+		sessions.ClaudeSide(&j.Session, usage.LastVia(j.Via))
 		j.Path = tilde(j.Path)
 		writeJSON(rw, j)
 	})
@@ -392,6 +395,10 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 			return
 		}
 		s, ok := sessions.Find(in.Agent, in.ID)
+		// the side the page listed it on: plain claude's or claude-magpie's
+		one := []sessions.Session{s}
+		usage.ClaudeSides(one)
+		s = one[0]
 		run := s.Resume
 		if ok && in.In == "" {
 			run = sessions.ResumeNow(s)
@@ -520,6 +527,19 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 			return
 		}
 		c, err := sessions.CarryOver(s, in.To)
+		if errors.Is(err, sessions.ErrCarryFolder) && !isWeb(w) {
+			// Only the native picker supplies a replacement folder. Keep
+			// Crew's own project unchanged and check consent again.
+			var folder string
+			folder, err = w.ChooseFolder("Choose a project")
+			if err == nil && folder == "" {
+				writeJSON(rw, map[string]bool{"canceled": true})
+				return
+			}
+			if err == nil {
+				c, err = sessions.CarryOverInFolder(s, in.To, folder)
+			}
+		}
 		if err != nil {
 			fail(rw, err)
 			return
@@ -749,6 +769,8 @@ func writeOverview(rw http.ResponseWriter, days int, agentID, model, cwd string)
 	overviews.Unlock()
 	if k == nil {
 		overviewsMade.Add(1)
+		// Keep both token rankings in one response: the cache switch
+		// changes the top eight without requesting another overview.
 		k = &overviewKept{out: st.Overview(agentID, model, cwd, 8)}
 		for _, top := range k.out.Top {
 			for i := range top {
@@ -1436,43 +1458,12 @@ func agentLine(a *agent.Agent, launch, goos string) string {
 }
 
 // claudeFolderLine starts claude, bin, on the Claude Code config folder
-// dir, as the user would type it in goos's terminal: the folder under
-// the home folder by ~ (POSIX) or $HOME (PowerShell), any other quoted,
-// and bin as it is when it is a plain name.
+// dir, as the user would type it in goos's terminal
+// (sessions.ClaudeFolderLine, which resuming a session of such a folder
+// shares).
 func claudeFolderLine(dir, bin, home, goos string) string {
-	if goos == "windows" {
-		at := "'" + strings.ReplaceAll(dir, "'", "''") + "'"
-		if rel, ok := underHome(dir, home, `\`); ok {
-			at = `"$HOME\` + rel + `"`
-		}
-		run := bin
-		if !plainBin.MatchString(bin) {
-			run = "& '" + strings.ReplaceAll(bin, "'", "''") + "'"
-		}
-		return "$env:CLAUDE_CONFIG_DIR=" + at + "; " + run
-	}
-	at := shellQuote(dir)
-	if rel, ok := underHome(dir, home, "/"); ok {
-		at = "~/" + rel
-	}
-	if !plainBin.MatchString(bin) {
-		bin = shellQuote(bin)
-	}
-	return "CLAUDE_CONFIG_DIR=" + at + " " + bin
+	return sessions.ClaudeFolderLine(dir, bin, home, goos)
 }
-
-// underHome is dir's name in home when dir is a folder right in it whose
-// name needs no quoting, sep the system's separator.
-func underHome(dir, home, sep string) (string, bool) {
-	if home == "" || !strings.HasPrefix(dir, strings.TrimSuffix(home, sep)+sep) {
-		return "", false
-	}
-	rel := dir[len(strings.TrimSuffix(home, sep)+sep):]
-	return rel, plainName.MatchString(rel)
-}
-
-// plainName is a file name every shell takes unquoted, after ~/ too.
-var plainName = lazyre.New(`^[A-Za-z0-9._-]+$`)
 
 // plainBin is a program name a distro's shell takes as it is.
 var plainBin = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
@@ -1546,12 +1537,7 @@ func openMacTerminal(command, label, choice string) error {
 // viaOf is what the gateway sent a session's calls to, under any key its
 // gateway record can carry (sessions.GatewayKeys: Raft's Pi says it is Pi).
 func viaOf(x usage.ViaIndex, s sessions.Session) []usage.Via {
-	for _, k := range sessions.GatewayKeys(s) {
-		if v := x.Of(k); v != nil {
-			return v
-		}
-	}
-	return nil
+	return x.OfSession(s)
 }
 
 // statsAnswer writes the stats answer to w as an Encoder of

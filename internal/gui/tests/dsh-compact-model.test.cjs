@@ -27,7 +27,7 @@ const fresh = (wired = true) => ({
       { key: "model", label: "model", value: wired ? "magpie/fake/m1" : "", options: wired ? models.map((m) => ({ ...m, value: "magpie/" + m.value })) : [] },
       { key: "compact_model", label: "compaction model", value: "", options: wired ? models.map((m) => ({ ...m, value: "magpie/" + m.value })) : [] },
     ],
-  }],
+  }, { id: "codex", name: "Codex", path: "/test/.codex/config.toml", icon: "codex-color", wired, fields: [] }],
   profiles: [],
 });
 
@@ -41,6 +41,10 @@ const routes = [
     order: [{ ...seat, id: "trae-cn", provider: "trae-cn", name: "Trae CN", model: "deepseek-v4.1-flash" }], tries: [{ id: "trae-cn", model: "deepseek-v4.1-flash", start: at(1), done: true, status: 200, ms: 900 }], done: true, status: 200, ms: 900, tokens: 1200 },
   { id: 3, seq: 3, time: at(2), agent: "dsh", model: "kimi/kimi-for-coding", provider: "zhipu", kind: "compact", moved: { to: "zhipu/glm-5.2", why: "dsh-compact-fits" },
     order: [{ ...seat, id: "zhipu", provider: "zhipu", name: "Zhipu", model: "glm-5.2" }], tries: [{ id: "zhipu", model: "glm-5.2", start: at(2), done: true, status: 200, ms: 900 }], done: true, status: 200, ms: 900, tokens: 1200 },
+  // Codex's compaction on the model set for it, on /v1 under a provider
+  // of its own too (Mahiro on Discord): the same story, Codex's name in it
+  { id: 4, seq: 4, time: at(3), agent: "codex", model: "fake/m1", provider: "fake", kind: "compact", moved: { to: "fake/m2", why: "codex-compact" },
+    order: [{ ...seat, agent: "codex" }], tries: [{ id: "fake", model: "m2", start: at(3), done: true, status: 200, ms: 900 }], done: true, status: 200, ms: 900, tokens: 1200 },
 ];
 
 function server(lang, fixture) {
@@ -59,7 +63,7 @@ function server(lang, fixture) {
     }
     if (url.pathname === "/api/gateway/trace") {
       if (url.searchParams.has("wait")) return new Promise(() => {});
-      return json({ mine: true, now: now.toISOString(), seq: 3, totals: { requests: 3, rerouted: 0, errors: 0 }, routes });
+      return json({ mine: true, now: now.toISOString(), seq: 4, totals: { requests: 4, rerouted: 0, errors: 0 }, routes });
     }
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
     if (url.pathname === "/api/gateway/session-titles") return json({ titles: {} });
@@ -172,8 +176,8 @@ for (const engine of engines) {
 
         fixture.state = fresh();
         await page.goto("http://magpie.test/?view=routing");
-        await page.locator(".rt-req").nth(2).waitFor();
-        for (const why of [w.moved, w.rested, w.fits]) {
+        await page.locator(".rt-req").nth(3).waitFor();
+        for (const why of [w.moved, w.rested, w.fits, w.moved.replace("DeepSeek Harness", "Codex")]) {
           const titles = await page.locator(".rt-req").evaluateAll((es) => es.map((e) => e.getAttribute("title") || ""));
           const i = titles.findIndex((x) => x.includes("\n" + why));
           assert(i >= 0, `no row's title says\n${why}\nin\n${titles.join("\n--\n")}`);

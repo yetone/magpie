@@ -20,6 +20,7 @@ func TestMainURL(t *testing.T) {
 		{mainView(url.Values{"view": {"usage"}, "tab": {"usage"}, "provider": {"codex"}}), "/?view=usage&tab=usage&provider=codex&lang=en"},
 		{mainView(url.Values{"view": {"usage"}, "tab": {"usage"}, "card": {"codex|a+b&c@test"}}), "/?view=usage&tab=usage&card=codex%7Ca%2Bb%26c%40test&lang=en"},
 		{mainView(url.Values{"view": {"plugins"}, "q": {"智谱 glm"}}), "/?view=plugins&q=%E6%99%BA%E8%B0%B1+glm&lang=en"},
+		{mainView(url.Values{"view": {"gateway"}, "connect": {"1"}}), "/?view=gateway&connect=1&lang=en"},
 		{argView("settings"), "/?view=settings&lang=en"},
 		{argView("usage&tab=x"), "/?view=usage%26tab%3Dx&lang=en"},
 	} {

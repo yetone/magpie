@@ -947,6 +947,9 @@ func (s *Server) askChat(wait time.Duration, spare bool, held access.Identity, m
 	}
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("User-Agent", RouterAgent)
+	// its temperature 0 is magpie's, left out where the model refuses it
+	// (zyh6036 on X)
+	r = r.WithContext(OwnSampling(r.Context()))
 	if len(held.Accounts) > 0 {
 		r = r.WithContext(access.WithIdentity(r.Context(), held))
 	}

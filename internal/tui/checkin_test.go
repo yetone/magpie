@@ -242,3 +242,20 @@ func TestCheckinAgainNotShownAsToday(t *testing.T) {
 		t.Errorf("settled cell: %q", c)
 	}
 }
+
+// #9907: the TUI's c is a Check in all, so what the user left out of it
+// stays out (provider.ForCheckinAll).
+func TestCheckinKeyIsCheckInAll(t *testing.T) {
+	stubCheckin(t, []provider.WorkBuddyCheckin{{User: "ann", Outcome: provider.CheckinClaimed}})
+	stubMiniMax(t, nil)
+	old := checkinHere
+	var all bool
+	checkinHere = func(ctx context.Context) []provider.WorkBuddyCheckin {
+		all = provider.InCheckinAll(ctx)
+		return old(ctx)
+	}
+	checkinCmd()
+	if !all {
+		t.Fatal("c's run isn't Check in all's")
+	}
+}

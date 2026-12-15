@@ -253,6 +253,28 @@ const toErr = (...xs) => process.stderr.write(xs.map((x) => (typeof x === "strin
 console.log = console.info = console.debug = console.warn = toErr
 process.stdout.write = (chunk, enc, cb) => process.stderr.write(chunk, enc, cb)
 
+// loadScope tags async work started while one plugin loads, so an unawaited
+// rejection or callback throw names that plugin instead of taking the whole
+// host — and every other provider — down with exit status 1 (#7868, #10291).
+const loadScope = new AsyncLocalStorage()
+
+function reportUnhandled(kind, err) {
+  if (outFail) return
+  let detail
+  try {
+    detail = err?.stack || err?.message || (typeof err === "string" ? err : Bun.inspect(err))
+  } catch {
+    detail = String(err)
+  }
+  const spec = loadScope.getStore()?.spec
+  const msg = spec ? `${spec}: ${kind}: ${detail}` : `plugin host: ${kind}: ${detail}`
+  try { toErr(msg) } catch {}
+  try { send({ event: "log", level: "error", message: msg }) } catch {}
+}
+
+process.on("unhandledRejection", (reason) => reportUnhandled("unhandledRejection", reason))
+process.on("uncaughtException", (err) => reportUnhandled("uncaughtException", err))
+
 // Nor may a program a plugin starts have them: one given the host's stdin
 // reads magpie's messages away (pi-devin-plus runs `devin auth login` with
 // stdio "inherit", which took the next requests as its answer and gave up,
@@ -1802,8 +1824,11 @@ async function loadPlugins(list) {
     // whose only API is chat completions, passing a client's web search on
     // (#9027). searchCards says this magpie decodes top-level magpie_search
     // chunks from a Chat plugin into search cards on translated replies and
-    // strips them on Chat relay.
-    magpie: { option: optionValue, options: optionValues, load: reportLoad, tag: reportTag, usage: reportUsage, account: keyFor, cardActions: true, askedOnlySearches: true, chatSearches: true, searchCards: true },
+    // strips them on Chat relay. checkinActionRequired says this magpie
+    // takes auth.checkin's action_required outcome (#9960), for a plugin
+    // to feature-detect before answering it: an older one turns it into
+    // failed and asks again every half hour.
+    magpie: { option: optionValue, options: optionValues, load: reportLoad, tag: reportTag, usage: reportUsage, account: keyFor, cardActions: true, askedOnlySearches: true, chatSearches: true, searchCards: true, checkinActionRequired: true },
   }
   // pi's packages and extensions are loaded as pi loads them (pi.js)
   let pi
@@ -1844,13 +1869,16 @@ async function loadPlugins(list) {
     }
     if (fns.length === 0 && !gateway) throw new Error("exports no OpenCode plugin function")
     const got = []
-    for (const fn of fns) got.push({ spec: p.spec, target: p.target, hooks: (await fn(input, p.options)) ?? {} })
+    for (const fn of fns) {
+      const res = await fn(input, p.options)
+      got.push({ spec: p.spec, target: p.target, hooks: res && typeof res === "object" ? res : {} })
+    }
     return { got, gateway }
   }
   const results = await Promise.all(list.map((p) => {
     const isPi = pis.includes(p)
     if (isPi && !p.gateway) return null
-    return inTime(() => one(p, isPi), loadWait, "the plugin's load").then((r) => ({ p, isPi, ...r }), (e) => ({ p, isPi, e }))
+    return inTime(() => loadScope.run({ spec: p.spec }, () => one(p, isPi)), loadWait, "the plugin's load").then((r) => ({ p, isPi, ...r }), (e) => ({ p, isPi, e }))
   }))
   for (const r of results) {
     if (!r) continue
@@ -4084,8 +4112,10 @@ async function load({ provider, account, proxy }) {
 //     plan?, user? (the account as the service names it), until?,
 //     renew?: "auto" | "off", balance?, error?,
 //     resets?: { count, until?, byWindow?, fiveHour?, weekly?, team?
-//       (a team plan's, not the person's own), each?: [{ until? (ISO or
-//       ms; none: it never runs out), window? ("fiveHour", "weekly") }]
+//       (a team plan's, not the person's own), each?: [{ id? (the card a
+//       use by hand names; left out when it is longer than 200, because a
+//       cut one would name a different card), until? (ISO or ms; none: it
+//       never runs out), window? ("fiveHour", "weekly") }]
 //       (every reset still to be used) } (the rate-limit resets the
 //       account may spend),
 //     windows?: [{ name, used (percent, 0–100; left out: the plugin didn't
@@ -4190,7 +4220,10 @@ async function usageOf(provider, account, signal, printOnly = false, asked = fal
             fiveHour: num(u.resets.fiveHour), weekly: num(u.resets.weekly), team: !!u.resets.team,
             each: (Array.isArray(u.resets.each) ? u.resets.each : [])
               .filter((r) => r && typeof r === "object")
-              .map((r) => ({ until: when(r.until), window: r.window === "fiveHour" || r.window === "weekly" ? r.window : "" })),
+              .map((r) => {
+                const id = text(r.id).trim()
+                return { id: id.length <= 200 ? id : "", until: when(r.until), window: r.window === "fiveHour" || r.window === "weekly" ? r.window : "" }
+              }),
           }
         : null,
     windows: (Array.isArray(u.windows) ? u.windows : []).map((w) => ({
@@ -4291,7 +4324,11 @@ async function actionOf(provider, account, id, signal) {
 //     outcome: "claimed" (checked in now) | "done" (in already today) |
 //       "ineligible" (the account can't take part) | "inactive" (no
 //       check-in running) | "captcha" (the vendor asks for a captcha: the
-//       user checks in in its own app; never solved) | "failed",
+//       user checks in in its own app; never solved) | "action_required"
+//       (something waits to be claimed that only the user can finish on
+//       the vendor's page, such as picking a billing account and taking
+//       its terms, which a plugin never does for them; message says what
+//       and where; #9960, magpie.checkinActionRequired) | "failed",
 //     credit? (what it gave), streak? (days in a row), message?,
 //     until? (when the vendor's own day turns: an RFC 3339 time or epoch
 //       milliseconds; Qoder's daily credits open at 10:00 UTC+8),
@@ -4300,13 +4337,14 @@ async function actionOf(provider, account, id, signal) {
 //   }
 // magpie asks once a Beijing day per account while the user has it on, and
 // again later that day after a failure, or at until; a hook that throws is
-// a failure.
+// a failure. An action_required stands for the day, as a captcha does,
+// until the user presses Check in now after acting.
 // Run in the account's scope, a token it renews is saved to that account.
 async function checkin({ provider, account, proxy }) {
   return via.run(proxy ?? "", () => checkinOf(provider, account))
 }
 
-const checkinOutcomes = ["claimed", "done", "ineligible", "inactive", "captcha", "failed"]
+const checkinOutcomes = ["claimed", "done", "ineligible", "inactive", "captcha", "action_required", "failed"]
 
 async function checkinOf(provider, account) {
   const a = auths().get(provider)?.auth

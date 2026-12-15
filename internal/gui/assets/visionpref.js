@@ -11,6 +11,7 @@ window.renderImages = function renderImages(s, keep) {
   const models = s.visionModels || [];
   const named = namedIn(models);
   const r = el("div", "row pref");
+  r.id = "visionRow"; // a link to it: an image description's (ownAsk)
   const who = el("div", "who");
   const v = s.vision || "";
   who.append(el("div", "name", t("Image recognition")), el("div", "sub",

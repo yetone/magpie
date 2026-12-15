@@ -40,3 +40,24 @@ func TestClaudeThroughMagpieReadsItsSettings(t *testing.T) {
 		}
 	}
 }
+
+// provider.ClaudeFolderThroughMagpie asks the same of another Claude Code
+// config folder's settings.json (a session's own: a carry to claude-magpie
+// is offered only when plain claude there doesn't go through magpie), not
+// of the one magpie's claude row has.
+func TestClaudeFolderThroughMagpieReadsThatFolder(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	own, desk := filepath.Join(home, ".claude"), filepath.Join(home, ".claude-magpie-desktop")
+	writeFile(t, filepath.Join(own, "settings.json"), `{"env": {"ANTHROPIC_BASE_URL": "https://api.anthropic.com"}}`)
+	writeFile(t, filepath.Join(desk, "settings.json"), `{"env": {"ANTHROPIC_BASE_URL": "`+gateway.URL()+`", "ANTHROPIC_AUTH_TOKEN": "`+gateway.Token+`"}}`)
+	if !provider.ClaudeFolderThroughMagpie(desk) || provider.ClaudeFolderThroughMagpie(own) {
+		t.Fatalf("wired folder %v, own folder %v; want true, false",
+			provider.ClaudeFolderThroughMagpie(desk), provider.ClaudeFolderThroughMagpie(own))
+	}
+	if provider.ClaudeFolderThroughMagpie(filepath.Join(home, ".claude-none")) {
+		t.Fatal("a folder with no settings.json counted routed through magpie")
+	}
+}

@@ -411,6 +411,10 @@ func mainView(q url.Values) string {
 		if id := q.Get("edit"); id != "" && mainName.MatchString(id) {
 			view += "&edit=" + url.QueryEscape(id)
 		}
+	case "gateway":
+		if q.Get("connect") == "1" {
+			view += "&connect=1"
+		}
 	case "routing":
 		if id, err := strconv.ParseInt(q.Get("req"), 10, 64); err == nil && id > 0 {
 			view += "&req=" + strconv.FormatInt(id, 10)
@@ -734,3 +738,7 @@ func traceRoutes(mux *http.ServeMux) {
 // ownerUnrest asks the magpie serving the gateway to lift a rest.
 // Swapped in tests.
 var ownerUnrest = gateway.OwnerUnrest
+
+// ownerReconnect asks the magpie serving the gateway to connect anew to
+// an MCP server it holds. Swapped in tests.
+var ownerReconnect = gateway.OwnerReconnect

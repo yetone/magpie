@@ -135,8 +135,16 @@ type agyFile struct {
 	stashGateway, stashModel, stashList, stashSrc string
 	// gw is the gateway as the language server that reads the file
 	// reaches it: a WSL distro's way to Windows (distro.base) for one
-	// there; nil: gateway.URL
+	// there, or its relay under NAT; nil: gateway.URL
 	gw func() string
+	// key is the key the file gives it; nil: agentKeyAt at gw
+	key func() string
+	// ready makes gw answer before the file names it (a distro's relay),
+	// tried again at once for a pick; nil: nothing to do
+	ready func(pick bool)
+	// unready takes away what ready left in place, as the file leaves
+	// magpie (the relay's start in a distro); nil: nothing to do
+	unready func()
 }
 
 func newAgyFile(path string) agyFile {
@@ -149,7 +157,40 @@ func newAgyFile(path string) agyFile {
 func newAgyFileAt(at place, path string) agyFile {
 	f := newAgyFile(path)
 	f.gw = at.gw
+	if d := at.wsl; d != nil && d.relayed() {
+		// the language server ignores a gateway at an http address
+		// beyond loopback ("uses plain http to a non-loopback host"), and
+		// asks for a Google sign-in: under NAT it is given the relay at
+		// 127.0.0.1 there, with the key Windows' address on the WSL
+		// network takes (wslrelay.go)
+		dd := *d
+		f.gw = func() string { return "http://127.0.0.1:" + gateway.Port() }
+		f.key = func() string { return agentKeyAt("antigravity", dd.base()) }
+		f.ready = func(pick bool) {
+			if dd.live() { // a stopped distro isn't started for it
+				antigravityRelay(dd, pick)
+			}
+		}
+		f.unready = func() { antigravityUnhook(dd) }
+	} else if d != nil {
+		// one moved to mirrored networking reaches the gateway at
+		// 127.0.0.1 itself: the relay's start left there under NAT goes
+		dd := *d
+		f.ready = func(bool) {
+			if dd.live() {
+				antigravityUnhook(dd)
+			}
+		}
+	}
 	return f
+}
+
+// apiKey is the key the file gives the gateway.
+func (f agyFile) apiKey() string {
+	if f.key != nil {
+		return f.key()
+	}
+	return agentKeyAt("antigravity", f.url())
 }
 
 func (f agyFile) url() string {
@@ -161,8 +202,7 @@ func (f agyFile) url() string {
 
 // gateway is magpie's gateway block for the file
 func (f agyFile) gateway() map[string]any {
-	gw := f.url()
-	return map[string]any{"enabled": true, "url": gw, "apiKey": agentKeyAt("antigravity", gw), "wireProtocol": "openai"}
+	return map[string]any{"enabled": true, "url": f.url(), "apiKey": f.apiKey(), "wireProtocol": "openai"}
 }
 
 func (f agyFile) catalog() string { return antigravityCatalogAt(f.url()) }
@@ -221,6 +261,9 @@ func (f agyFile) putRaw(key, raw string) error {
 // magpie's models, "" to leave the model as it is), the user's gateway,
 // model, list and catalog stashed the first time
 func (f agyFile) connect(ref string) error {
+	if f.ready != nil {
+		f.ready(true)
+	}
 	on := f.wired()
 	if !on {
 		g, _ := edit.GetJSONRaw(f.path, "gateway")
@@ -256,6 +299,9 @@ func (f agyFile) connect(ref string) error {
 // leave takes the file off magpie onto v, a model of the user's own, or
 // what they had (""); a file not there is made for v only when always
 func (f agyFile) leave(v string, always bool) error {
+	if f.unready != nil {
+		f.unready()
+	}
 	if f.wired() {
 		// back to what the user had
 		if err := f.putRaw("gateway", unstash(f.stashGateway)); err != nil {
@@ -291,6 +337,9 @@ func (f agyFile) leave(v string, always bool) error {
 // sync brings a wired file's gateway and catalog to the gateway's current
 // address, and the model it starts on to a level the catalog lists
 func (f agyFile) sync() error {
+	if f.ready != nil {
+		f.ready(false)
+	}
 	if err := syncJSON(f.path, "gateway", theirsKept(f.path, "gateway", func() any { return f.gateway() })); err != nil {
 		return err
 	}
@@ -448,8 +497,13 @@ func antigravityIn(at place) *Agent {
 					continue
 				}
 				if s := wiringOff("Antigravity", f.path, func(k string) (string, bool) { return edit.GetJSON(f.path, "gateway."+k) },
-					"url", f.url(), "apiKey", agentKeyAt("antigravity", f.url())); s != "" {
+					"url", f.url(), "apiKey", f.apiKey()); s != "" {
 					return s
+				}
+			}
+			if d := at.wsl; d != nil && d.relayed() {
+				if err := antigravityRelayErr(*d); err != "" {
+					return err
 				}
 			}
 			return ""
@@ -478,12 +532,17 @@ func antigravityIn(at place) *Agent {
 							return err
 						}
 					}
-					return nil
-				}
-				for _, f := range files {
-					if err := f.leave(v, f.path == legacy.path); err != nil {
-						return err
+				} else {
+					for _, f := range files {
+						if err := f.leave(v, f.path == legacy.path); err != nil {
+							return err
+						}
 					}
+				}
+				// the app in WSL mode reads the distro's file, not these
+				// (antigravity_wslmode.go): the pick is made there too
+				if at.spell == nil && !at.gen && antigravityPicked != nil {
+					antigravityPicked(v)
 				}
 				return nil
 			},
@@ -534,6 +593,22 @@ func init() {
 		home, _ := homes()
 		for _, p := range antigravityFiles(home) {
 			if f := newAgyFile(p); f.wired() {
+				return antigravityBase(f.model())
+			}
+		}
+		return ""
+	}
+	// and in WSL mode, the start model of a running distro's server:
+	// a stopped distro is never woken by a read here
+	gateway.AntigravityStartWSL = func() string {
+		if !wslLooks() {
+			return ""
+		}
+		for _, d := range wslKnown() {
+			if d.Home == "" || !d.live() {
+				continue
+			}
+			if f := newAgyFile(d.local(d.Home + "/.gemini/config/config.json")); f.wired() {
 				return antigravityBase(f.model())
 			}
 		}

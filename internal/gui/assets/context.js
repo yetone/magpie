@@ -949,13 +949,20 @@
       drawRows();
 
       // the foot: where it is, and the session's line
-      const foot = el("div", "ctx-foot");
+      // one of magpie's own requests says what it was for and links the
+      // setting that picks its model or turns it off (freefcw on X: a
+      // translation of the listings, and nothing said where it was set):
+      // ownFoot (usage's page.js) names it in the crumbs and gives the link
+      const cr = (opts.crumbs || [agentLabel(r.agent)]).filter(Boolean);
+      const own = globalThis.ownFoot?.(r, cr); // window is the context window here
+      const foot = el("div", "ctx-foot" + (own ? " own" : ""));
       const crumbs = el("code", "ctx-crumbs");
-      crumbs.textContent = (opts.crumbs || [agentLabel(r.agent)]).filter(Boolean).join(" › ");
+      crumbs.textContent = cr.join(" › ");
       const notes = [];
       if (p.held) notes.push(t("Earlier turns are held by the vendor"));
       if (p.turns) notes.push(count(p.turns, "1 turn", "{n} turns"));
       foot.append(crumbs, el("span", "grow"));
+      if (own?.link) foot.append(own.link);
       if (notes.length) foot.append(el("span", "ctx-note", notes.join(" · ")));
       let sp = null;
       if (opts.series && opts.series.length > 1) {
@@ -1031,7 +1038,7 @@
     "file-reader": ["Reads files", (v) => t("Files it read are {pct} of its prompts", { pct: pct(v) })],
     "memory-heavy": ["Memory-heavy", (v) => t("Instruction files and memory are {pct} of its prompts", { pct: pct(v) })],
     "fills-fast": ["Fills fast", (v) => t("A request adds {tokens} to the one before it, the median", { tokens: fmtK(v) })],
-    "near-full": ["Runs near full", (v) => t("A session reached {pct} of its window", { pct: pct(v) })],
+    "near-full": ["A session near full", (v) => t("A session reached {pct} of its model's window", { pct: pct(v) })],
     compacts: ["Compacts", (v) => t("Its context was compacted {n} times", { n: v })],
     steady: ["Steady", () => t("Fewer than 1% of its requests failed")],
     flaky: ["Flaky", (v) => t("{pct} of its requests failed", { pct: pct(v) })],

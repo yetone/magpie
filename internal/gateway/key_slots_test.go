@@ -41,6 +41,9 @@ var keySlotFree = []string{
 	// Try now from a magpie window beside this one: a program on this
 	// computer alone, never with a gateway key (unrestAsked)
 	"POST " + UnrestPath,
+	// an MCP server reconnected from a magpie window beside this one: a
+	// program on this computer alone (mcpReconnectAsked)
+	"POST " + MCPReconnectPath,
 	// a reading's word told by a magpie beside this one, which lets a
 	// rest go as a lifted one does (toldAsked)
 	"GET " + ToldPath,
@@ -390,6 +393,151 @@ func TestKeyConcurrencyChatPage(t *testing.T) {
 	}
 	cancel()
 	<-done
+	<-done
+	within(t, "every key slot given back", func() bool { return len(s.KeyLanes()) == 0 })
+}
+
+// hxy920830 on X ("agent 的并发限制后，能禁止排队吗？"): a gateway key set
+// to queue none has nothing wait past its MaxConcurrency. One more is
+// turned away at once with a 429 that says so, in its API's own shape and
+// with Retry-After, on a route that waits in serve's tries (Chat
+// Completions, Messages) as on one that waits before its handler; nothing
+// is queued and the vendor never sees it. The cap set again with the queue
+// left out keeps it; queue on again, one more waits as before. A key
+// issued under one set so is turned away by its issuer's, named as such.
+func TestKeyNoQueue(t *testing.T) {
+	fresh(t)
+	v := &slowVendor{release: map[string]chan struct{}{}, quit: make(chan struct{})}
+	up := httptest.NewServer(v)
+	t.Cleanup(up.Close)
+	if err := provider.Save(provider.Provider{ID: "slow", Name: "Slow", Key: "k", Models: []string{"m"}, Chat: up.URL + "/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	keys, secrets := newCaller(t, "Team")
+	team := keys[0]
+	on := true
+	if _, err := access.Update("concurrency-key", access.Change{Key: team.ID, MaxConcurrency: 1, NoQueue: &on}); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	gw := lanServer(t, s)
+	t.Cleanup(func() { close(v.quit) })
+	lane := func() Lane { return s.KeyLanes()[team.ID] }
+
+	type reply struct {
+		tag, body string
+		status    int
+		retry     string
+		err       error
+	}
+	replies := make(chan reply, 10)
+	send := func(path, tag string) {
+		body := `{"model":"slow/m","stream":true,"max_tokens":8,"messages":[{"role":"user","content":"` + tag + `"}]}`
+		go func() {
+			req, _ := http.NewRequest("POST", gw.URL+path, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+secrets[0])
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				replies <- reply{tag: tag, err: err}
+				return
+			}
+			b, err := io.ReadAll(res.Body)
+			res.Body.Close()
+			replies <- reply{tag, string(b), res.StatusCode, res.Header.Get("Retry-After"), err}
+		}()
+	}
+	// a reply that queued instead fails here, not at the package's deadline
+	next := func() reply {
+		select {
+		case r := <-replies:
+			return r
+		case <-time.After(30 * time.Second):
+			t.Fatalf("no reply in 30s: the key queued it (lane %+v)", lane())
+			return reply{}
+		}
+	}
+
+	send("/v1/chat/completions", "a")
+	within(t, "a at the vendor", func() bool { return len(v.seen()) == 1 })
+	for _, x := range []struct{ path, tag, shape string }{
+		{"/v1/chat/completions", "b", `"error":{`},
+		{"/v1/messages", "m", `"type":"rate_limit_error"`},
+	} {
+		began := time.Now()
+		send(x.path, x.tag)
+		r := next()
+		if r.tag != x.tag || r.status != http.StatusTooManyRequests || r.retry == "" || time.Since(began) > 2*time.Second {
+			t.Fatalf("%s = %+v after %v, want an immediate 429 with Retry-After", x.tag, r, time.Since(began))
+		}
+		if !strings.Contains(r.body, "queue none") || !strings.Contains(r.body, `\"Team\"`) && !strings.Contains(r.body, `"Team"`) || !strings.Contains(r.body, x.shape) {
+			t.Fatalf("%s's body = %s, want its API's error naming Team and that it queues none", x.tag, r.body)
+		}
+	}
+	if l := lane(); l.Waiting != 0 || l.Busy != 1 {
+		t.Fatalf("key lane = %+v, want a out and none waiting", l)
+	}
+	if got := v.seen(); !slices.Equal(got, []string{"a"}) {
+		t.Fatalf("the vendor saw %v, want a alone", got)
+	}
+
+	// the cap set again, the queue left out: still none
+	if _, err := access.Update("concurrency-key", access.Change{Key: team.ID, MaxConcurrency: 1}); err != nil {
+		t.Fatal(err)
+	}
+	send("/v1/chat/completions", "kept")
+	if r := next(); r.tag != "kept" || r.status != http.StatusTooManyRequests {
+		t.Fatalf("kept = %+v, want turned away still", r)
+	}
+	// queue on again: one more waits its turn
+	off := false
+	if _, err := access.Update("concurrency-key", access.Change{Key: team.ID, MaxConcurrency: 1, NoQueue: &off}); err != nil {
+		t.Fatal(err)
+	}
+	send("/v1/chat/completions", "c")
+	within(t, "c queued", func() bool { return lane().Waiting == 1 })
+	close(v.gate("a"))
+	if r := next(); r.tag != "a" || !strings.Contains(r.body, "[DONE]") {
+		t.Fatalf("a = %+v", r)
+	}
+	within(t, "c at the vendor", func() bool { return slices.Contains(v.seen(), "c") })
+	close(v.gate("c"))
+	if r := next(); r.tag != "c" || !strings.Contains(r.body, "[DONE]") {
+		t.Fatalf("c = %+v", r)
+	}
+	within(t, "every key slot given back", func() bool { return len(s.KeyLanes()) == 0 })
+
+	// issued under a key that queues none: its issuer's refusal
+	hold := make(chan struct{})
+	mux := &routeMux{ServeMux: http.NewServeMux()}
+	mux.HandleFunc("POST /v1/embeddings", func(w http.ResponseWriter, r *http.Request) { <-hold })
+	h := s.keySlots(mux, mux)
+	parent := access.Identity{KeyID: "p", KeyName: "Parent", MaxConcurrency: 1, NoQueue: true}
+	child := access.Identity{KeyID: "c", KeyName: "Child", Issuer: &parent}
+	done := make(chan struct{})
+	go func() {
+		r := httptest.NewRequest("POST", "/v1/embeddings", strings.NewReader("{}"))
+		h.ServeHTTP(httptest.NewRecorder(), r.WithContext(access.WithIdentity(r.Context(), parent)))
+		close(done)
+	}()
+	within(t, "the parent's out", func() bool { return s.KeyLanes()["p"].Busy == 1 })
+	r := httptest.NewRequest("POST", "/v1/embeddings", strings.NewReader("{}"))
+	w := httptest.NewRecorder()
+	served := make(chan struct{})
+	go func() { h.ServeHTTP(w, r.WithContext(access.WithIdentity(r.Context(), child))); close(served) }()
+	select {
+	case <-served:
+	case <-time.After(30 * time.Second):
+		close(hold)
+		t.Fatalf("the issued key's request waited 30s: it queued on its issuer (%+v)", s.KeyLanes()["p"])
+	}
+	if w.Code != http.StatusTooManyRequests || !strings.Contains(w.Body.String(), "issued under") || !strings.Contains(w.Body.String(), "Parent") {
+		t.Fatalf("the issued key's = %d %s, want its issuer's refusal", w.Code, w.Body)
+	}
+	if n := s.KeyLanes()["p"].Waiting; n != 0 {
+		t.Fatalf("%d waiting on the parent", n)
+	}
+	close(hold)
 	<-done
 	within(t, "every key slot given back", func() bool { return len(s.KeyLanes()) == 0 })
 }

@@ -178,7 +178,7 @@ func LearnZhipuCoding(p Provider, from string) {
 				}
 			}
 		}
-		_ = store(f)
+		_ = storeKept(f) // learned, the same on every computer
 		return
 	}
 }

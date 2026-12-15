@@ -111,3 +111,57 @@ func TestAgentOwnModelsHidden(t *testing.T) {
 		t.Fatalf("saved %v", s)
 	}
 }
+
+// Claude Code's model list offers the tierRowsHidden switch (default false);
+// other agents advertise tierRows=false.
+func TestAgentClaudeTierRowsHidden(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	os.MkdirAll(filepath.Join(home, ".claude"), 0o755)
+	os.MkdirAll(filepath.Join(home, ".dsh"), 0o755)
+	if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"m1"}}); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	agentModelsAPI(mux)
+	call := func(id, method, body string) (out struct {
+		TierRows       bool `json:"tierRows"`
+		TierRowsHidden bool `json:"tierRowsHidden"`
+	}) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(method, "/api/agent-models/"+id, strings.NewReader(body)))
+		if w.Code != 200 {
+			t.Fatalf("%s %s %d %s", method, id, w.Code, w.Body)
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	if got := call("dsh", "GET", ""); got.TierRows || got.TierRowsHidden {
+		t.Fatalf("dsh GET: %+v, want tierRows=false", got)
+	}
+	if got := call("claude", "GET", ""); !got.TierRows || got.TierRowsHidden {
+		t.Fatalf("claude GET before: %+v, want tierRows=true tierRowsHidden=false", got)
+	}
+	if got := call("claude", "POST", `{"tierRowsHidden":true}`); !got.TierRowsHidden {
+		t.Fatalf("claude POST true: %+v", got)
+	}
+	if s := settings.Load().PickerTiersHidden; !slices.Equal(s, []string{"claude"}) {
+		t.Fatalf("settings.PickerTiersHidden=%v, want [claude]", s)
+	}
+	if got := call("claude", "GET", ""); !got.TierRows || !got.TierRowsHidden {
+		t.Fatalf("claude GET hidden: %+v", got)
+	}
+	if got := call("claude", "POST", `{"tierRowsHidden":false}`); got.TierRowsHidden {
+		t.Fatalf("claude POST false: %+v", got)
+	}
+	if s := settings.Load().PickerTiersHidden; len(s) != 0 {
+		t.Fatalf("settings.PickerTiersHidden=%v, want empty", s)
+	}
+}

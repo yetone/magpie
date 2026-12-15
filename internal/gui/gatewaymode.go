@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/gatewaymode"
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/sessions"
@@ -122,10 +123,7 @@ func gatewayModeRoutes(mux *http.ServeMux) {
 // (agentsHereKept) rather than gatewayMode's own. When its answer turns,
 // what was read under the other answer is dropped (ownTurned).
 func ownSessionsOff() bool {
-	on := false
-	if webPage.Load() {
-		on, _ = gatewaymode.Decide(WebGateway.Load(), containerKept, agentsHereKept)
-	}
+	on := gatewayModeKept()
 	ownTurned(on)
 	return on
 }
@@ -177,4 +175,19 @@ func init() {
 	// the browser page in gateway mode ticks a skill or the prompts for
 	// no agent: a magpie that uses this one's Library gives them to its own
 	library.NoAgentsShown = func() bool { on, _ := gatewayMode(true); return on }
+	// request content is off by default in gateway mode (TuChuan9527 on
+	// X; gateway/request_text.go)
+	g := gatewayModeKept
+	gateway.InGatewayMode.Store(&g)
+}
+
+// gatewayModeKept is ownSessionsOff without its side effect, for the
+// gateway's request content (gateway.InGatewayMode), asked on each
+// request: settings first, then the look for agents kept a while.
+func gatewayModeKept() bool {
+	if !webPage.Load() {
+		return false
+	}
+	on, _ := gatewaymode.Decide(WebGateway.Load(), containerKept, agentsHereKept)
+	return on
 }

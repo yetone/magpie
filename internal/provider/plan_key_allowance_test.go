@@ -12,10 +12,12 @@ import (
 
 // planKeyServer answers Kimi Code's /usages as #1016's key had them (5
 // hours 49 used, 51 left; the week 45 used), and Zhipu's quota for a
-// pay-as-you-go GLM key: no plan, no windows. It counts the asks of each.
-func planKeyServer(t *testing.T, down *atomic.Bool) (kimi, glm *atomic.Int32) {
+// pay-as-you-go GLM key: no plan, no windows, on no team. It counts the
+// asks of each.
+func planKeyServer(t *testing.T, down *atomic.Bool) (kimi, glm, teams *atomic.Int32) {
 	t.Helper()
-	kimi, glm = &atomic.Int32{}, &atomic.Int32{}
+	forgetZhipuFound(t)
+	kimi, glm, teams = &atomic.Int32{}, &atomic.Int32{}, &atomic.Int32{}
 	five := time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339Nano)
 	week := time.Now().Add(26 * time.Hour).UTC().Format(time.RFC3339Nano)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -33,6 +35,10 @@ func planKeyServer(t *testing.T, down *atomic.Bool) (kimi, glm *atomic.Int32) {
 				glm.Add(1)
 			}
 			w.Write([]byte(`{"success":true,"data":{"limits":[]}}`))
+		case "open.bigmodel.cn/api/biz/customer/getCustomerInfo":
+			// the key's account, on no team (#10141's lookup)
+			teams.Add(1)
+			w.Write([]byte(`{"code":200,"data":{"organizations":[]}}`))
 		default:
 			// a team's quota asked of a key with no plan of its own
 			if !strings.Contains(r.URL.Path, "quota") {
@@ -45,7 +51,7 @@ func planKeyServer(t *testing.T, down *atomic.Bool) (kimi, glm *atomic.Int32) {
 	old := http.DefaultClient.Transport
 	http.DefaultClient.Transport = rewrite{srv}
 	t.Cleanup(func() { http.DefaultClient.Transport = old })
-	return kimi, glm
+	return kimi, glm, teams
 }
 
 var kimiKey = Provider{ID: "kimi-code-cn", Name: "Kimi Code (China)", Preset: "kimi-code-cn", Key: "sk-kimi-a",
@@ -58,7 +64,7 @@ var kimiKey = Provider{ID: "kimi-code-cn", Name: "Kimi Code (China)", Preset: "k
 func TestPlanKeyAllowance(t *testing.T) {
 	keyLimitsHome(t)
 	var down atomic.Bool
-	kimi, _ := planKeyServer(t, &down)
+	kimi, _, _ := planKeyServer(t, &down)
 	if err := Save(kimiKey); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +101,7 @@ func TestPlanKeyAllowanceFromItsCard(t *testing.T) {
 	forgetPlanQuotas()
 	t.Cleanup(forgetPlanQuotas)
 	var down atomic.Bool
-	kimi, _ := planKeyServer(t, &down)
+	kimi, _, _ := planKeyServer(t, &down)
 	if err := Save(kimiKey); err != nil {
 		t.Fatal(err)
 	}
@@ -136,15 +142,15 @@ func TestPlanKeyAllowanceFromItsCard(t *testing.T) {
 func TestPayAsYouGoKeyAskedSeldom(t *testing.T) {
 	keyLimitsHome(t)
 	var down atomic.Bool
-	_, glm := planKeyServer(t, &down)
+	_, glm, teams := planKeyServer(t, &down)
 	p := Provider{ID: "zhipu", Key: "glm-a", Chat: "https://open.bigmodel.cn/api/paas/v4"}
 	if err := Save(p); err != nil {
 		t.Fatal(err)
 	}
 	KeyAllowance(p)
 	waitRead(t)
-	if n := glm.Load(); n != 1 {
-		t.Fatalf("asked %d times", n)
+	if n, m := glm.Load(), teams.Load(); n != 1 || m != 1 {
+		t.Fatalf("asked %d times, its team %d", n, m)
 	}
 	back := func(d time.Duration) {
 		keyAllowances.Lock()
@@ -152,20 +158,26 @@ func TestPayAsYouGoKeyAskedSeldom(t *testing.T) {
 			e.at = time.Now().Add(-d)
 		}
 		keyAllowances.Unlock()
+		zhipuFound.Lock() // and the "no team" its key was found on
+		for id, e := range zhipuFound.m {
+			e.until = e.until.Add(-d)
+			zhipuFound.m[id] = e
+		}
+		zhipuFound.Unlock()
 	}
 	back(2 * time.Minute)
 	if _, ok := KeyAllowance(p); ok {
 		t.Fatal("a key with no windows is known")
 	}
 	waitRead(t)
-	if n := glm.Load(); n != 1 {
-		t.Fatalf("asked again %d times two minutes on", n-1)
+	if n, m := glm.Load(), teams.Load(); n != 1 || m != 1 {
+		t.Fatalf("asked again %d times, its team %d, two minutes on", n-1, m-1)
 	}
 	back(31 * time.Minute)
 	KeyAllowance(p)
 	waitRead(t)
-	if n := glm.Load(); n != 2 {
-		t.Fatalf("asked %d times half an hour on", n)
+	if n, m := glm.Load(), teams.Load(); n != 2 || m != 2 {
+		t.Fatalf("asked %d times, its team %d, half an hour on", n, m)
 	}
 }
 

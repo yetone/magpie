@@ -7,11 +7,9 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"net/url"
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -61,11 +59,13 @@ import (
 // after Dim's <dim-state> messages, and a session keeps them as its first
 // input/message's (Convs, which Routing names a route by).
 //
-// magpie only reads it, through a read-only connection and in one read
-// transaction a session, and never changes, locks or migrates it. A read
-// that fails (busy, locked, mid-write) is not "no sessions": the last
-// listing stands, cold, and so do its parses. Its sessions are listed
-// read only: they are rows Dim's daemon keeps open.
+// magpie only reads it, through a read-only connection and in read
+// transactions (one a listing, one a session's parse), and never changes,
+// locks or migrates it. The listing reads only what Dim wrote since the
+// last one (dim_index.go). A read that fails (busy, locked, mid-write) is
+// not "no sessions": the last listing stands, cold, and so do its parses.
+// Its sessions are listed read only: they are rows Dim's daemon keeps
+// open.
 
 // dimHome is the folder dim-cli's default_home names under the home folder.
 const dimHome = ".dimcode-alpha"
@@ -115,7 +115,7 @@ type dimSession struct {
 	model   string
 }
 
-// dimLast is the last listing read whole, for a read that fails.
+// dimLast is the last listing, for a read that fails.
 var dimLast struct {
 	sync.Mutex
 	path  string
@@ -164,6 +164,9 @@ var dimNeeds = map[string][]string{
 	"session_metadata": {"session_id", "title"},
 	"session_catalog":  {"session_id", "updated_at_ms", "preview", "cwd"},
 	"timeline_events":  {"session_id", "branch_id", "sequence", "last_sequence", "kind", "body"},
+	// each line's head, which Dim moves in the transaction that writes
+	// to the line (timeline.rs' append, a fork's copy)
+	"timeline_branches": {"session_id", "branch_id", "sequence"},
 }
 
 // dimPrompt is the SQL that tells a row is a prompt of the user's: an
@@ -177,7 +180,8 @@ func dimFiles() []file { return dimFilesAt(dimDB()) }
 // dimFilesAt are the sessions in Dim's database at path, one file each:
 // its path the database's and #<session id>, its size the bytes of its
 // events (its members' with them), its time its last activity, and rev
-// all that tells it changed.
+// all that tells it changed. What its lines add up to is kept from pass
+// to pass (dimIdx), so a pass reads only the rows Dim wrote since.
 func dimFilesAt(path string) []file {
 	if !Reads("dim") {
 		return nil
@@ -186,11 +190,20 @@ func dimFilesAt(path string) []file {
 		dimLast.Lock()
 		dimLast.path, dimLast.files = "", nil
 		dimLast.Unlock()
+		dimIdx.Lock()
+		dimIdx.path, dimIdx.lines, dimIdx.rev = "", nil, ""
+		dimIdx.gen++
+		dimIdx.Unlock()
 		return nil
 	}
+	// read before the rows, so a write while they are read moves it
+	rev := dimRevision(path)
 	db := openDB(path)
 	if db == nil {
 		return dimKept(path)
+	}
+	if out, ok := dimUnchanged(path, rev, db); ok {
+		return out
 	}
 	for table, need := range dimNeeds {
 		cols, err := dimColumns(db, table)
@@ -203,7 +216,7 @@ func dimFilesAt(path string) []file {
 			}
 		}
 	}
-	out, err := dimList(db, path)
+	out, err := dimList(db, path, rev)
 	if err != nil {
 		return dimKept(path)
 	}
@@ -211,62 +224,6 @@ func dimFilesAt(path string) []file {
 	dimLast.path, dimLast.files = path, out
 	dimLast.Unlock()
 	return slices.Clone(out)
-}
-
-func dimList(db *sql.DB, path string) ([]file, error) {
-	tx, err := db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	rows, err := tx.Query(`WITH r AS (
-		SELECT session_id AS id, COALESCE(NULLIF(leader_session_id, ''), session_id) AS root FROM agent_sessions),
-	g AS (SELECT r.root, COUNT(*) AS n, SUM(e.last_sequence) AS seq, SUM(octet_length(e.body)) AS size,
-			SUM(CASE WHEN r.id = r.root AND ` + dimPrompt + ` THEN 1 ELSE 0 END) AS prompts
-		FROM timeline_events e JOIN r ON r.id = e.session_id GROUP BY r.root),
-	c AS (SELECT r.root, MAX(c.updated_at_ms) AS up FROM session_catalog c JOIN r ON r.id = c.session_id GROUP BY r.root)
-	SELECT s.session_id, g.n, g.seq, g.size, COALESCE(c.up, 0), s.created_at_ms,
-		COALESCE(m.title, ''), COALESCE(k.cwd, ''), COALESCE(k.preview, ''),
-		COALESCE(CASE WHEN json_valid(s.config) THEN json_extract(s.config, '$.model.modelId') END, '')
-	FROM g JOIN agent_sessions s ON s.session_id = g.root
-	LEFT JOIN c ON c.root = g.root
-	LEFT JOIN session_metadata m ON m.session_id = g.root
-	LEFT JOIN session_catalog k ON k.session_id = g.root
-	WHERE g.prompts > 0 AND COALESCE(s.leader_session_id, '') = ''`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []file{}
-	for rows.Next() {
-		var id, name, cwd, preview, model string
-		var n, seq, size, up, created int64
-		if err := rows.Scan(&id, &n, &seq, &size, &up, &created, &name, &cwd, &preview, &model); err != nil {
-			return nil, err
-		}
-		if id == "" {
-			continue
-		}
-		out = append(out, file{
-			agent:    "dim",
-			key:      "dim:" + id,
-			path:     path + "#" + url.QueryEscape(id),
-			main:     true,
-			size:     size,
-			mod:      modOf(catpawTime(max(up, created))),
-			readOnly: true,
-			more: &fileMore{
-				sid: id,
-				dim: &dimSession{db: db, title: name, cwd: cwd, preview: preview, model: model},
-				rev: strings.Join([]string{strconv.FormatInt(n, 10), strconv.FormatInt(seq, 10), strconv.FormatInt(size, 10),
-					strconv.FormatInt(up, 10), name, cwd}, "|"),
-			},
-		})
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 // dimEach calls each with every event a row's body holds: an event row's

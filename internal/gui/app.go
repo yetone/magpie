@@ -128,6 +128,10 @@ type host struct {
 	mainMake    pendingMain
 	makingPanel bool
 	remoteMake  pendingRemote
+	// mainOpens counts openMain's calls, so a panel made by a click shows
+	// once its page has come only if the window wasn't opened meanwhile
+	// (togglePanelNow); on the main thread
+	mainOpens int
 	// panelUsedOnce writes panelUsed once a run (usedPanel)
 	panelUsedOnce sync.Once
 	// the main window placed as it was last left (placeMain), and so shown
@@ -543,10 +547,11 @@ func Run(version string, showMain bool, link string) error {
 		e.Cancel()
 	})
 
-	// The Mac's panel is made the first time it is opened (panelWin): made
-	// here, its page and WebContent process (~67 MB) sat hidden for as long
-	// as magpie ran, for a user who never opens it too. Elsewhere it is made
-	// now, as the made-again path hasn't been run in a real window there.
+	// The panel is made the first time it is opened (panelWin) on the Mac
+	// and Windows: made here, its page and WebContent process (~67 MB) or
+	// WebView2 renderer (~37 MB) sat hidden for as long as magpie ran, for a
+	// user who never opens it too. On Linux it is made now, as the
+	// made-again path hasn't been run in a real window there.
 	if !panelOnFirstOpen(runtime.GOOS) {
 		h.panel = h.makePanel()
 	} else {
@@ -1090,8 +1095,16 @@ func (h *host) togglePanelNow() {
 		return // being made or loaded, it is shown once its page has come
 	}
 	if _, again := h.panelWin(); again {
-		// made again, with its page to come: shown once it can be
-		h.whenLoaded(h.panel, h.togglePanel)
+		// made again, with its page to come: shown once it can be, unless
+		// the window was opened meanwhile: a double-click on Windows' icon
+		// (trayDoubleClicks), whose first click made the panel, opens the
+		// window, which the panel would then have covered
+		opens := h.mainOpens
+		h.whenLoaded(h.panel, func() {
+			if h.mainOpens == opens {
+				h.togglePanel()
+			}
+		})
 		return
 	}
 	if h.panel == nil {
@@ -1135,6 +1148,7 @@ func (h *host) togglePanelNow() {
 	h.tray.ToggleWindow()
 	if h.panel.IsVisible() {
 		h.tellPanelSide()
+		h.usedPanel() // made ahead from the next start on (panelAhead)
 	}
 }
 

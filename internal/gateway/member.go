@@ -36,8 +36,11 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"unsafe"
 
 	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/provider"
@@ -135,6 +138,9 @@ type memberWriter struct {
 	mode     int // memberUnknown, …
 	buf      bytes.Buffer
 	finished bool
+	// streaming is mode == memberStream, for streamName, which an
+	// encoder asks from wherever it writes
+	streaming atomic.Bool
 }
 
 const (
@@ -198,6 +204,17 @@ func (m *memberWriter) decide(code int, first []byte) {
 	if m.mode != memberAsIs {
 		h.Del("Content-Length") // the name put in isn't as long as the vendor's
 	}
+	m.streaming.Store(m.mode == memberStream)
+}
+
+// streamName is the name this writer puts in a stream's events for their
+// model, "" while it puts none: before the stream's first write, for a
+// reply it passes as it is, or for the vendor's own name.
+func (m *memberWriter) streamName() string {
+	if !m.streaming.Load() {
+		return ""
+	}
+	return m.target()
 }
 
 func (m *memberWriter) WriteHeader(code int) {
@@ -227,25 +244,47 @@ func (m *memberWriter) Write(p []byte) (int, error) {
 		}
 		return m.buf.Write(p)
 	case memberStream:
-		// the whole lines go on in one write, named; the rest waits for
-		// its end
-		m.buf.Write(p)
-		b := m.buf.Bytes()
-		if end := bytes.LastIndexByte(b, '\n'); end >= 0 {
-			_, err := m.w.Write(memberLines(b[:end+1], m.target(), m.paths))
-			m.buf.Next(end + 1)
+		// the whole lines go on named, from where they were written; only
+		// a line a write cuts waits, in buf, for its end. Every write was
+		// copied into buf first, ~70 KB of a long reply's buffer.
+		n, rest := len(p), p
+		target := m.target()
+		if m.buf.Len() > 0 {
+			i := bytes.IndexByte(rest, '\n')
+			if i < 0 {
+				m.buf.Write(rest)
+				return n, m.writeHeld()
+			}
+			m.buf.Write(rest[:i+1])
+			_, err := m.w.Write(memberLines(m.buf.Bytes(), target, m.paths))
+			m.buf.Reset()
 			if err != nil {
-				return len(p), err
+				return n, err
+			}
+			rest = rest[i+1:]
+		}
+		if end := bytes.LastIndexByte(rest, '\n'); end >= 0 {
+			_, err := m.w.Write(memberLines(rest[:end+1], target, m.paths))
+			rest = rest[end+1:]
+			if err != nil {
+				return n, err
 			}
 		}
-		if m.finished && m.buf.Len() > 0 { // no finish is left to write it
-			_, err := m.w.Write(m.buf.Bytes())
-			m.buf.Reset()
-			return len(p), err
-		}
-		return len(p), nil
+		m.buf.Write(rest)
+		return n, m.writeHeld()
 	}
 	return m.w.Write(p)
+}
+
+// writeHeld writes what is held of a cut line once finish has gone by: no
+// finish is left to write it.
+func (m *memberWriter) writeHeld() error {
+	if !m.finished || m.buf.Len() == 0 {
+		return nil
+	}
+	_, err := m.w.Write(m.buf.Bytes())
+	m.buf.Reset()
+	return err
 }
 
 func (m *memberWriter) Flush() {
@@ -279,10 +318,21 @@ var modelKey = []byte(`"model`)
 // memberLines is a run of an event stream's lines with name for the model
 // each line's data names, the same slice when none is changed.
 func memberLines(b []byte, name string, paths []string) []byte {
-	if name == "" || !bodyHasBytes(b, modelKey) {
-		return b
+	if out, ok := appendMemberLines(nil, b, name, paths); ok {
+		return out
 	}
-	var out []byte
+	return b
+}
+
+// appendMemberLines appends b, a run of an event stream's lines, to dst
+// with name for the model each line's data names. When no line is
+// changed it is dst as it came and false: b is written as it is.
+func appendMemberLines(dst, b []byte, name string, paths []string) ([]byte, bool) {
+	if name == "" || !bodyHasBytes(b, modelKey) {
+		return dst, false
+	}
+	var buf [4]modelSpan
+	changed, done := false, 0 // b up to done is in dst
 	for i := 0; i < len(b); {
 		j := bytes.IndexByte(b[i:], '\n')
 		if j < 0 {
@@ -291,22 +341,43 @@ func memberLines(b []byte, name string, paths []string) []byte {
 			j += i + 1
 		}
 		line := b[i:j]
-		named := line
 		if bodyHasBytes(line, modelKey) {
-			named = memberLineAt(line, name, paths)
-		}
-		if out == nil && !bytes.Equal(named, line) {
-			out = append(make([]byte, 0, len(b)+64), b[:i]...)
-		}
-		if out != nil {
-			out = append(out, named...)
+			if at, end, ok := lineData(line); ok {
+				for _, sp := range modelSpans(line[at:end], name, paths, buf[:0]) {
+					if !changed {
+						dst, changed = slices.Grow(dst, len(b)+64), true
+					}
+					dst = append(dst, b[done:i+at+sp.at]...)
+					dst = appendJSONString(dst, name)
+					done = i + at + sp.end
+				}
+			}
 		}
 		i = j
 	}
-	if out == nil {
-		return b
+	if !changed {
+		return dst, false
 	}
-	return out
+	return append(dst, b[done:]...), true
+}
+
+// lineData is where an event stream's data line has a JSON object.
+func lineData(line []byte) (at, end int, ok bool) {
+	if !bytes.HasPrefix(line, []byte("data:")) {
+		return 0, 0, false
+	}
+	at = len("data:")
+	for at < len(line) && line[at] == ' ' {
+		at++
+	}
+	end = len(line)
+	for end > at && (line[end-1] == '\n' || line[end-1] == '\r') {
+		end--
+	}
+	if end == at || line[at] != '{' {
+		return 0, 0, false
+	}
+	return at, end, true
 }
 
 // memberLine is an event stream's line with the member's id for the
@@ -317,28 +388,16 @@ func memberLine(line []byte, id string) []byte {
 
 // memberLineAt is memberLine for the paths a protocol's events have.
 func memberLineAt(line []byte, id string, paths []string) []byte {
-	rest, ok := bytes.CutPrefix(line, []byte("data:"))
+	at, end, ok := lineData(line)
 	if !ok {
 		return line
 	}
-	at := len(line) - len(rest)
-	trimmed := bytes.TrimLeft(rest, " ")
-	at += len(rest) - len(trimmed)
-	end := len(line)
-	for end > at && (line[end-1] == '\n' || line[end-1] == '\r') {
-		end--
-	}
-	data := line[at:end]
-	if len(data) == 0 || data[0] != '{' {
+	var buf [4]modelSpan
+	spans := modelSpans(line[at:end], id, paths, buf[:0])
+	if len(spans) == 0 {
 		return line
 	}
-	named := memberNamedAt(data, id, paths)
-	if len(named) == len(data) && bytes.Equal(named, data) {
-		return line
-	}
-	out := make([]byte, 0, len(line)+len(named)-len(data))
-	out = append(out, line[:at]...)
-	out = append(out, named...)
+	out := appendModelSpans(append(make([]byte, 0, len(line)+len(id)+8), line[:at]...), line[at:end], id, spans)
 	return append(out, line[end:]...)
 }
 
@@ -366,20 +425,52 @@ func memberPathsOf(from provider.Protocol) []string {
 // memberNamedAt is a JSON object with id for the model it names at
 // one of paths.
 func memberNamedAt(b []byte, id string, paths []string) []byte {
-	// a body cut short goes on as it came: nothing is made up in it
-	if id == "" || !bodyHasBytes(b, modelKey) || !json.Valid(b) {
+	var buf [4]modelSpan
+	spans := modelSpans(b, id, paths, buf[:0])
+	if len(spans) == 0 {
 		return b
 	}
-	name, _ := json.Marshal(id)
+	return appendModelSpans(make([]byte, 0, len(b)+len(id)+8), b, id, spans)
+}
+
+// modelSpan is a model's name in a JSON object, its quotes included.
+type modelSpan struct{ at, end int }
+
+// modelSpans are the names of a model other than id at paths in the JSON
+// object b, in the order they come, appended to spans. A body that isn't
+// whole JSON has none: a body cut short goes on as it came, nothing made
+// up in it. A string put in place of one leaves every other path where
+// it was, so each is found in b as it came.
+func modelSpans(b []byte, id string, paths []string, spans []modelSpan) []modelSpan {
+	if id == "" || !bodyHasBytes(b, modelKey) || !json.Valid(b) {
+		return spans
+	}
+	s := unsafe.String(unsafe.SliceData(b), len(b)) // read here, never kept
 	for _, path := range paths {
-		v := gjson.GetBytes(b, path)
+		v := gjson.Get(s, path)
 		if v.Type != gjson.String || v.Index <= 0 || v.Str == id {
 			continue
 		}
-		out := make([]byte, 0, len(b)+len(name))
-		out = append(out, b[:v.Index]...)
-		out = append(out, name...)
-		b = append(out, b[v.Index+len(v.Raw):]...)
+		sp := modelSpan{v.Index, v.Index + len(v.Raw)}
+		k := len(spans)
+		for k > 0 && spans[k-1].at > sp.at {
+			k--
+		}
+		if k > 0 && spans[k-1].at == sp.at {
+			continue // a path given twice
+		}
+		spans = slices.Insert(spans, k, sp)
 	}
-	return b
+	return spans
+}
+
+// appendModelSpans appends b with id, as JSON writes it, at each span.
+func appendModelSpans(dst, b []byte, id string, spans []modelSpan) []byte {
+	done := 0
+	for _, sp := range spans {
+		dst = append(dst, b[done:sp.at]...)
+		dst = appendJSONString(dst, id)
+		done = sp.end
+	}
+	return append(dst, b[done:]...)
 }

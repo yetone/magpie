@@ -22,7 +22,8 @@ import (
 // a user line and an assistant line of its own written to the session's
 // file, and answered with its pid and turn. A run resumed from a session
 // answers at once; the second turn of a run started anew holds mid-reply,
-// as one whose client went away without magpie hearing of it does (#5405).
+// as one whose client went away without magpie hearing of it does (#5405),
+// unless a file named nohold is beside the told log.
 // Run with FAKE_UNPASTE, it fails each turn as one whose message the
 // interactive mode didn't take (tuiUnpastedResult). It says where the
 // per-run logs are, and the log of what it was told.
@@ -75,7 +76,7 @@ while read -r line; do
       echo '{"type":"user","uuid":"cancelled","sessionId":"'$sid'"}' >> "$file"
       continue;;
   esac
-  if [ -z "$resumed" ] && [ $n = 2 ]; then
+  if [ -z "$resumed" ] && [ $n = 2 ] && [ ! -f ` + dir + `/nohold ]; then
     sleep 60
     continue
   fi

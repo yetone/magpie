@@ -15,6 +15,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { saidWhole } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const NOTICE = "Start Codex with codex -p magpie; plain codex keeps its own provider.";
@@ -107,7 +108,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await items.filter({ hasText: w.only }).click();
       await page.waitForFunction(() => /codex -p magpie/.test(document.querySelector("#status")?.textContent || ""));
       assert.deepEqual(posts, [{ agent: "codex", field: "scope", value: "profile" }]);
-      const said = await page.locator("#status").textContent();
+      const said = await saidWhole(page, "codex");
       assert.ok(said.includes(w.only), `status names the choice: ${said}`);
       assert.ok(said.includes(w.notice), `status says how to start Codex now: ${said}`);
       await page.waitForFunction((r) => document.querySelector(r + ' .field[data-key="scope"] .v')?.textContent.trim() !== "", row);

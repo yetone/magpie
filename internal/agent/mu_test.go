@@ -215,3 +215,96 @@ func TestMuNotMaildirUtils(t *testing.T) {
 		t.Fatal("maildir-utils' mu detected as mu")
 	}
 }
+
+// JunOnes1 on X (v0.1.6437): mu installed, and magpie said "CLI not found".
+// Since 3283926f71 an agent whose desktop app registers itself is judged
+// on Windows, mu among them, and the mu its launcher runs was taken for
+// another program's: `bun add -g mu-agent`, which magpie's own install
+// command runs where bun is, makes ~\.bun\bin\mu.exe, one program for every
+// package, with the script it starts in mu.bunx beside it. Volta's
+// launcher and `mu link`'s mu.cmd name no mu.mjs either. Each is mu; with
+// none of them, and no app, mu is still not installed.
+func TestMuFoundBehindItsLauncherOnWindows(t *testing.T) {
+	home := syncHome(t)
+	for _, v := range []string{"MU_AGENT_DIR", "KYRN_AGENT_DIR", "MU_CODING_AGENT_DIR"} {
+		t.Setenv(v, "")
+	}
+	standApps(t)
+	judgeFor(t, "windows")
+	bunBin := filepath.Join(home, ".bun", "bin")
+	mkdirT(t, bunBin)
+	t.Setenv("PATH", bunBin)
+	t.Setenv("BUN_INSTALL", "")
+	writeFile(t, filepath.Join(home, ".mu", "agent", "settings.json"), "{}\n")
+	a := mu(home)
+	if runtime.GOOS != "windows" {
+		// what a Windows PATH lookup of mu gives, found by its own name
+		a.Bin = "mu.exe"
+	}
+	if !a.Detected() || !a.CLIMissing() {
+		t.Fatalf("~\\.mu with no mu and no app: detected %v, missing %v", a.Detected(), a.CLIMissing())
+	}
+
+	// bun's launcher alone names nothing, and is not taken
+	exe := filepath.Join(bunBin, "mu.exe")
+	if err := os.WriteFile(exe, []byte("MZ\x90\x00 bun shim"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !a.CLIMissing() {
+		t.Fatal("a mu.exe with no mu.bunx taken for mu")
+	}
+	// with its mu.bunx (bun's BinLinkingShim: the script's path from bun's
+	// folder, a quote, a nul, the shebang's node, the lengths and flags)
+	bunx := func(script string) []byte {
+		var b []byte
+		u16 := func(s string) {
+			for _, r := range s {
+				b = append(b, byte(r), byte(r>>8))
+			}
+		}
+		u16(script + "\"\x00node\x00")
+		n := 2 * len(script)
+		b = append(b, byte(n), byte(n>>8), 0, 0, 0, 0, 0, 0)
+		flags := 5478<<3 | 0b101
+		return append(b, byte(flags), byte(flags>>8))
+	}
+	if err := os.WriteFile(filepath.Join(bunBin, "mu.bunx"), bunx(`install\global\node_modules\mu-agent\kyrn\bin\mu.mjs`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if a.CLIMissing() || a.ownBin() != exe {
+		t.Fatalf("bun's mu.exe and mu.bunx: missing %v, found %q", a.CLIMissing(), a.ownBin())
+	}
+	// bun's launcher of another package's mu
+	if err := os.WriteFile(filepath.Join(bunBin, "mu.bunx"), bunx(`install\global\node_modules\maildir\bin\mu.js`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !a.CLIMissing() {
+		t.Fatal("bun's launcher of another package's mu taken for mu")
+	}
+
+	// Volta's, on Windows and as its volta-shim on a Mac or Linux: the
+	// package is in tools\user\bins\mu.json
+	volta := filepath.Join(home, "AppData", "Local", "Volta")
+	shim := filepath.Join(volta, "bin", "mu.cmd")
+	writeFile(t, shim, "@echo off\r\nvolta run %~n0 %*\r\n")
+	if !notMuAgent(shim) {
+		t.Fatal("Volta's launcher with no package said taken for mu")
+	}
+	bins := filepath.Join(volta, "tools", "user", "bins", "mu.json")
+	writeFile(t, bins, `{"name":"mu","package":"maildir","version":"1.0.0","platform":{"node":"22.0.0"},"manager":"npm"}`)
+	if !notMuAgent(shim) {
+		t.Fatal("Volta's launcher of another package taken for mu")
+	}
+	writeFile(t, bins, `{"name":"mu","package":"mu-agent","version":"0.3.14","platform":{"node":"22.0.0"},"manager":"npm"}`)
+	if notMuAgent(shim) {
+		t.Fatal("Volta's launcher of mu-agent not taken")
+	}
+
+	// `mu link` on Windows (shimContent in mu.mjs): a clone's kyrn\bin\mu.cmd
+	// named relative to ~\.local\bin
+	link := filepath.Join(home, ".local", "bin", "mu.cmd")
+	writeFile(t, link, "@echo off\r\nrem mu-link-shim: written by `mu link`, removed by `mu unlink`.\r\n\"%~dp0..\\..\\src\\mu\\kyrn\\bin\\mu.cmd\" %*\r\n")
+	if notMuAgent(link) {
+		t.Fatal("`mu link`'s mu.cmd not taken")
+	}
+}

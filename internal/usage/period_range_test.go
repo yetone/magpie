@@ -91,8 +91,13 @@ func TestPickedMinutesArePeriod(t *testing.T) {
 	if s.Calls != 3 || s.Period != p || s.Bucket != "hour" || len(s.Series) != 33 || !s.Series[0].Time.Equal(at(1, 9, 0)) {
 		t.Errorf("Summarize(%s): %d calls, period %q, %d %s points from %v; want 3 calls in 33 hours from 09:00", p, s.Calls, s.Period, len(s.Series), s.Bucket, s.Series[0].Time)
 	}
-	if pg := QueryPage(p, Filter{}, 0, 10); pg.Total != 3 {
+	pg := QueryPage(p, Filter{}, 0, 10)
+	if pg.Total != 3 {
 		t.Errorf("QueryPage(%s): %d rows, want 3", p, pg.Total)
+	}
+	// Oct 1 12:00 must sit in bucket 3 (12:00, aligned to 09:00), matching Summarize.
+	if len(pg.Series) != len(s.Series) || pg.Series[3].Calls != 1 || s.Series[3].Calls != 1 {
+		t.Errorf("QueryPage(%s) series[3] (12:00): page=%d summary=%d, want 1 in both", p, pg.Series[3].Calls, s.Series[3].Calls)
 	}
 	if l := LedgerOf(p, Filter{}); len(l.Rows) != 3 {
 		t.Errorf("LedgerOf(%s): %d rows, want 3", p, len(l.Rows))

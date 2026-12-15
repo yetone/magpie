@@ -10,8 +10,9 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// A ChatGPT account that runs out of its allowance after a magpie model was
-// picked beside its sign-in leaves the Codex app sending nothing, a magpie
+// With the sign-in ChatGPT, magpie at the limit, a ChatGPT account that
+// runs out of its allowance after a magpie model was picked beside its
+// sign-in leaves the Codex app sending nothing, a magpie
 // model's turn included (#540): Sync makes magpie Codex's provider then, as
 // a pick does for an account already out, and puts magpie back beside the
 // sign-in once the allowance is back. A provider the user asked for (api)
@@ -19,6 +20,9 @@ import (
 func TestCodexRunsOutAfterPick(t *testing.T) {
 	home, read := codexHome(t, `{"tokens":{"access_token":"x","id_token":"x.e30.x"}}`, "")
 	cx := codex(home)
+	if err := cx.Field("login").Set("switch"); err != nil {
+		t.Fatal(err)
+	}
 	if err := cx.Fields[0].Set("fake/m1"); err != nil {
 		t.Fatal(err)
 	}
@@ -63,10 +67,14 @@ func TestCodexRunsOutAfterPick(t *testing.T) {
 	}
 }
 
-// Kept on ChatGPT (Always ChatGPT), a ChatGPT account that runs out leaves
-// magpie beside the sign-in: Codex isn't moved to magpie as its provider,
-// by a pick or by Sync, and one moved before the user chose it is put back
-// beside it at once.
+// On the sign-in ChatGPT, the default, a ChatGPT account that runs out of
+// its allowance stays Codex's sign-in: magpie stays beside it, Codex isn't
+// moved to magpie as its provider by a pick or by Sync, and nothing switches
+// the sign-in (AGI_on_the_way on X: a used-up Codex showed as signed out
+// and on magpie's gateway). magpie takes over at the limit only when the
+// user picks ChatGPT, magpie at the limit ("switch"), and one taken over
+// is put back beside the sign-in at once when they pick ChatGPT again. The
+// old Always ChatGPT ("chatgpt") is the same as ChatGPT now.
 func TestCodexKeptOnChatGPT(t *testing.T) {
 	home, read := codexHome(t, `{"tokens":{"access_token":"x","id_token":"x.e30.x"}}`, "")
 	cx := codex(home)
@@ -75,43 +83,63 @@ func TestCodexKeptOnChatGPT(t *testing.T) {
 	}
 	codexUsedUp = func() bool { return true }
 	t.Cleanup(func() { codexUsedUp = func() bool { return false } })
-	if err := cx.Sync(); err != nil {
-		t.Fatal(err)
-	}
-	if cfg := read(); !strings.Contains(cfg, `model_provider = "magpie"`) {
-		t.Fatalf("ChatGPT, used up: magpie its provider:\n%s", cfg)
-	}
-
 	beside := func(when string) {
 		t.Helper()
 		if cfg := read(); strings.Contains(cfg, "model_provider =") || strings.Contains(cfg, "model_catalog_json") ||
 			!strings.Contains(cfg, "openai_base_url") || !strings.Contains(cfg, `model = "fake/m1"`) {
 			t.Fatalf("%s:\n%s", when, cfg)
 		}
+		if cx.AppOut() {
+			t.Fatalf("%s: AppOut", when)
+		}
+		if !cx.AppOutOff() {
+			t.Fatalf("%s: the takeover not off", when)
+		}
+		if got := cx.Field("login").Get(); got != "" {
+			t.Fatalf("%s: login %q", when, got)
+		}
+	}
+	if err := cx.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	beside("ChatGPT, used up, synced")
+	if err := cx.Fields[0].Set("fake/m1"); err != nil {
+		t.Fatal(err)
+	}
+	beside("ChatGPT, used up, picked")
+
+	// asked to take over at the limit, it does while the account is out
+	if err := cx.Field("login").Set("switch"); err != nil {
+		t.Fatal(err)
+	}
+	if cfg := read(); !strings.Contains(cfg, `model_provider = "magpie"`) {
+		t.Fatalf("magpie at the limit, used up:\n%s", cfg)
+	}
+	if !cx.AppOut() || cx.AppOutOff() {
+		t.Fatal("magpie at the limit, used up: not taken over")
+	}
+	if got := cx.Field("login").Get(); got != "switch" {
+		t.Fatalf("login %q", got)
+	}
+
+	// ChatGPT again puts it back beside the sign-in at once
+	if err := cx.Field("login").Set(""); err != nil {
+		t.Fatal(err)
+	}
+	beside("ChatGPT again, used up")
+	if err := cx.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	beside("ChatGPT again, used up, synced")
+
+	// the old Always ChatGPT is ChatGPT
+	if err := cx.Field("login").Set("switch"); err != nil {
+		t.Fatal(err)
 	}
 	if err := cx.Field("login").Set("chatgpt"); err != nil {
 		t.Fatal(err)
 	}
-	beside("kept on ChatGPT, used up")
-	if err := cx.Sync(); err != nil {
-		t.Fatal(err)
-	}
-	beside("kept on ChatGPT, used up, synced")
-	if err := cx.Fields[0].Set("fake/m1"); err != nil {
-		t.Fatal(err)
-	}
-	beside("kept on ChatGPT, used up, picked")
-	if got := cx.Field("login").Get(); got != "chatgpt" {
-		t.Fatalf("login %q", got)
-	}
-
-	// back to ChatGPT, it is moved again while the account is out
-	if err := cx.Field("login").Set(""); err != nil {
-		t.Fatal(err)
-	}
-	if cfg := read(); !strings.Contains(cfg, `model_provider = "magpie"`) {
-		t.Fatalf("ChatGPT again, used up:\n%s", cfg)
-	}
+	beside("Always ChatGPT, used up")
 }
 
 // The same on one of Codex's own models picked beside the sign-in
@@ -130,6 +158,7 @@ func TestCodexOwnModelGoesThroughMagpieWhileUsedUp(t *testing.T) {
 	os.WriteFile(filepath.Join(home, ".codex", "models_cache.json"),
 		[]byte(`{"models":[{"slug":"gpt-a","display_name":"A","priority":1}]}`), 0o644)
 	cx := codex(home)
+	codexTakesOver(t, cx)
 	if ok, err := cx.Join(); err != nil || !ok {
 		t.Fatalf("join: %v %v", ok, err)
 	}
@@ -275,6 +304,7 @@ func TestCodexOwnModelOneSpentAccountTakenOverForOtherModels(t *testing.T) {
 	os.WriteFile(filepath.Join(home, ".codex", "models_cache.json"),
 		[]byte(`{"models":[{"slug":"gpt-a","display_name":"A","priority":1}]}`), 0o644)
 	cx := codex(home)
+	codexTakesOver(t, cx)
 	if ok, err := cx.Join(); err != nil || !ok {
 		t.Fatalf("join: %v %v", ok, err)
 	}
@@ -357,6 +387,7 @@ func TestCodexOwnModelOutThenKeptOnChatGPT(t *testing.T) {
 	os.WriteFile(filepath.Join(home, ".codex", "models_cache.json"),
 		[]byte(`{"models":[{"slug":"gpt-a","display_name":"A","priority":1}]}`), 0o644)
 	cx := codex(home)
+	codexTakesOver(t, cx)
 	if ok, err := cx.Join(); err != nil || !ok {
 		t.Fatalf("join: %v %v", ok, err)
 	}
@@ -406,11 +437,12 @@ func TestCodexOwnModelOutThenKeptOnChatGPT(t *testing.T) {
 
 // Codex wired beside its ChatGPT sign-in by picking a magpie model (codex.beside
 // without codex.joined), after which Codex itself switched back to one of its
-// own models in config.toml: when the ChatGPT account runs out, Sync must still
-// take Codex over onto magpie (via codex/<model> with a fallback, or another
-// provider's model without one), restore the own model and beside state when
-// allowance returns or on Keep on ChatGPT, and take over again at once if
-// login goes back to ChatGPT while still out.
+// own models in config.toml: with the sign-in ChatGPT, magpie at the limit,
+// when the ChatGPT account runs out, Sync must still take Codex over onto
+// magpie (via codex/<model> with a fallback, or another provider's model
+// without one), restore the own model and beside state when allowance
+// returns or on Keep on ChatGPT, and take over again at once if the sign-in
+// goes back to magpie at the limit while still out.
 func TestCodexBesideOwnModelTakenOverWhileUsedUp(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -430,6 +462,7 @@ func TestCodexBesideOwnModelTakenOverWhileUsedUp(t *testing.T) {
 			os.WriteFile(filepath.Join(home, ".codex", "models_cache.json"),
 				[]byte(`{"models":[{"slug":"gpt-a","display_name":"A","priority":1}]}`), 0o644)
 			cx := codex(home)
+			codexTakesOver(t, cx)
 			// picking a magpie model without Join sets codex.beside alone
 			if err := cx.Fields[0].Set("fake/m1"); err != nil {
 				t.Fatal(err)
@@ -489,13 +522,14 @@ func TestCodexBesideOwnModelTakenOverWhileUsedUp(t *testing.T) {
 					cx.AppOut(), cx.AppOutOff(), cx.Beside(), cx.Joined(), cx.Wired())
 			}
 
-			// back to ChatGPT while still out: taken over at once
-			if err := cx.Field("login").Set(""); err != nil {
+			// back to ChatGPT, magpie at the limit while still out: taken
+			// over at once
+			if err := cx.Field("login").Set(codexSwitchLogin); err != nil {
 				t.Fatal(err)
 			}
 			if cfg := read(); !strings.Contains(cfg, `model_provider = "magpie"`) ||
 				!strings.Contains(cfg, `model = "`+tc.wantOut+`"`) || !cx.AppOut() {
-				t.Fatalf("back to ChatGPT while out: AppOut %v\n%s", cx.AppOut(), cfg)
+				t.Fatalf("back to magpie at the limit while out: AppOut %v\n%s", cx.AppOut(), cfg)
 			}
 		})
 	}
@@ -504,13 +538,14 @@ func TestCodexBesideOwnModelTakenOverWhileUsedUp(t *testing.T) {
 // Joined on one of Codex's own models, taken over onto a stand-in model of
 // another provider (no fallback on Codex), then Keep on ChatGPT: Codex goes
 // back to the own model it was on beside its sign-in rather than staying on
-// the stand-in model, and returning sign-in to ChatGPT while still out takes
-// over again at once.
+// the stand-in model, and returning the sign-in to ChatGPT, magpie at the
+// limit while still out takes over again at once.
 func TestCodexOwnModelStandInOutThenKeptOnChatGPT(t *testing.T) {
 	home, read := codexHome(t, `{"tokens":{"access_token":"x","id_token":"x.e30.x"}}`, "model = \"gpt-a\"\n")
 	os.WriteFile(filepath.Join(home, ".codex", "models_cache.json"),
 		[]byte(`{"models":[{"slug":"gpt-a","display_name":"A","priority":1}]}`), 0o644)
 	cx := codex(home)
+	codexTakesOver(t, cx)
 	if ok, err := cx.Join(); err != nil || !ok {
 		t.Fatalf("join: %v %v", ok, err)
 	}
@@ -532,11 +567,11 @@ func TestCodexOwnModelStandInOutThenKeptOnChatGPT(t *testing.T) {
 	if cx.AppOut() || !cx.AppOutOff() || !cx.Joined() {
 		t.Fatalf("kept on ChatGPT: AppOut %v, AppOutOff %v, Joined %v", cx.AppOut(), cx.AppOutOff(), cx.Joined())
 	}
-	if err := cx.Field("login").Set(""); err != nil {
+	if err := cx.Field("login").Set(codexSwitchLogin); err != nil {
 		t.Fatal(err)
 	}
 	if cfg := read(); !strings.Contains(cfg, `model_provider = "magpie"`) || !strings.Contains(cfg, `model = "fake/m1"`) || !cx.AppOut() {
-		t.Fatalf("back to ChatGPT while out:\n%s", cfg)
+		t.Fatalf("back to magpie at the limit while out:\n%s", cfg)
 	}
 }
 
@@ -552,6 +587,7 @@ func TestCodexOwnModelUnlistedFallsBackToOtherModelWhileUsedUp(t *testing.T) {
 	os.WriteFile(filepath.Join(home, ".codex", "models_cache.json"),
 		[]byte(`{"models":[{"slug":"gpt-a","display_name":"A","priority":1}]}`), 0o644)
 	cx := codex(home)
+	codexTakesOver(t, cx)
 	if ok, err := cx.Join(); err != nil || !ok {
 		t.Fatalf("join: %v %v", ok, err)
 	}
@@ -575,5 +611,15 @@ func TestCodexOwnModelUnlistedFallsBackToOtherModelWhileUsedUp(t *testing.T) {
 	}
 	if cfg := read(); strings.Contains(cfg, "model_provider =") || !strings.Contains(cfg, `model = "gpt-unlisted"`) || cx.AppOut() || !cx.Joined() {
 		t.Fatalf("allowance back: AppOut %v, Joined %v\n%s", cx.AppOut(), cx.Joined(), cfg)
+	}
+}
+
+// codexTakesOver sets Codex's sign-in to ChatGPT, magpie at the limit, the
+// one that makes magpie Codex's provider while the Codex app holds its
+// account: the default keeps it on ChatGPT, used up or not.
+func codexTakesOver(t *testing.T, cx *Agent) {
+	t.Helper()
+	if err := cx.Field("login").Set(codexSwitchLogin); err != nil {
+		t.Fatal(err)
 	}
 }

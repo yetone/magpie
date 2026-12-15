@@ -87,7 +87,7 @@ func TestResponsesEventsOutsideTheEnumStayWithCodex(t *testing.T) {
 		says string
 	}{
 		{"", "magpie", false, "a client with no User-Agent"},
-		{"xai-grok-shell/1.0.45", "magpie", false, "Grok Build"},
+		{"xai-grok-shell/1.0.45", "magpie", false, "Grok Build CLI"},
 		{"codex_cli_rs/0.166.0", "magpie", true, "Codex CLI"},
 		{"xai-grok-shell/1.0.45", "magpie-codex", true, "a key owned by the codex agent"},
 	} {

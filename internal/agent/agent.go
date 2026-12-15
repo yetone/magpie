@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"debug/buildinfo"
+	"encoding/json"
 	"fmt"
 	"io"
 	"iter"
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"github.com/yetone/magpie/internal/agentplug"
 	"github.com/yetone/magpie/internal/edit"
@@ -264,8 +266,8 @@ type Agent struct {
 	// its sign-in only as it opens, sends nothing on it till it is opened
 	// again (MasterYi on Discord).
 	AppOut func() bool
-	// AppOutOff reports the user has turned the takeover (AppOut) off:
-	// Codex's sign-in set to Always ChatGPT, or Codex not connected. The
+	// AppOutOff reports the takeover (AppOut) is off: Codex's sign-in set
+	// to anything but ChatGPT, magpie at the limit, or Codex not connected. The
 	// takeover ending so is the user's change, not the reset's, and the
 	// Codex app's app-server is restarted for it (CodexTakeoverOff).
 	AppOutOff func() bool
@@ -279,8 +281,15 @@ type Agent struct {
 	// or can't be read: an app-server started on it is left for a later
 	// naming of the same models (CodexAppDeskList, plugins#1884).
 	DeskList func() string
+	// DeskMissing reports that the Codex app should have magpie's list
+	// (Codex beside its ChatGPT sign-in, with the app here) but its config
+	// doesn't name it, or names a file that is gone: the app's picker
+	// shows ChatGPT's own models alone (hh0592821 on Discord).
+	// CodexDeskMissing has the gateway's loop write it again.
+	DeskMissing func() bool
 	// HoldMatters reports Codex takes magpie's models beside a ChatGPT
-	// sign-in, so that magpie is its provider while the Codex app holds
+	// sign-in set to ChatGPT, magpie at the limit, so that magpie is its
+	// provider while the Codex app holds
 	// the account (out), or is that already: what the app holds is read
 	// for it even with Codex switched off in magpie
 	// (provider.CodexHoldMatters).
@@ -759,6 +768,48 @@ func binsFrom(first, name string) iter.Seq[string] {
 	}
 }
 
+// launches is what the launcher at bin says it starts, for a binNot that
+// tells a package's command from another program of the same name by
+// more than its folder: the first 8KB of the file a link leads to (npm's,
+// pnpm's and yarn's shims and a script name the script they run), then
+// what a package manager keeps beside a launcher that names nothing.
+// `bun add -g` on Windows makes <name>.exe, one program for every package,
+// and <name>.bunx beside it, the script's path in UTF-16 (bun's
+// BinLinkingShim). Volta's launcher is a link to its volta-shim (macOS,
+// Linux) or `volta run %~n0` (Windows), and the package it runs is in
+// <Volta>/tools/user/bins/<name>.json. Taking bun's mu.exe for some other
+// mu had mu "CLI not found" on Windows, once its desktop app made its
+// absence tell there (JunOnes1 on X).
+func launches(bin string) string {
+	var b bytes.Buffer
+	if f, err := os.Open(evalLink(bin)); err == nil {
+		io.Copy(&b, io.LimitReader(f, 8<<10))
+		f.Close()
+	}
+	stem := strings.TrimSuffix(filepath.Base(bin), filepath.Ext(bin))
+	if strings.EqualFold(filepath.Ext(bin), ".exe") {
+		if f, err := os.Open(filepath.Join(filepath.Dir(bin), stem+".bunx")); err == nil {
+			raw, _ := io.ReadAll(io.LimitReader(f, 8<<10))
+			f.Close()
+			u := make([]uint16, len(raw)/2)
+			for i := range u {
+				u[i] = uint16(raw[2*i]) | uint16(raw[2*i+1])<<8
+			}
+			b.WriteByte('\n')
+			b.WriteString(string(utf16.Decode(u)))
+		}
+	}
+	if raw, err := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(bin)), "tools", "user", "bins", stem+".json")); err == nil {
+		var c struct {
+			Package string `json:"package"`
+		}
+		if json.Unmarshal(raw, &c) == nil && c.Package != "" {
+			b.WriteString("\nnode_modules/" + c.Package + "/")
+		}
+	}
+	return b.String()
+}
+
 // agentDir reports whether p is a folder an agent itself made. Skill
 // installers (npx skills and the like) make <folder>/skills for every agent
 // they know, installed or not; a folder holding nothing else is theirs.
@@ -913,6 +964,10 @@ func (a *Agent) Values() map[string]string {
 // (provider.ShownName): by its provider/model id with Model IDs as names
 // on, as the agents' lists name it (#8645).
 func (a *Agent) Picks(f Field, cur map[string]string) []Option {
+	// a field typed in (Codex's account name) offers none
+	if f.Options == nil {
+		return nil
+	}
 	opts := shownLabels(f.Options(cur))
 	if !provider.OwnModelsLeftOut(a.ListsFor()) || !slices.ContainsFunc(opts, func(o Option) bool { return o.Ref != "" }) {
 		return opts
@@ -955,6 +1010,9 @@ func Own(o Option) bool { return o.Ref == "" && o.Value != "" && !o.Served }
 // catalog offers models of the agent's own too, which Picks can leave out.
 func (a *Agent) OwnModels(cur map[string]string) bool {
 	for _, f := range a.Fields {
+		if f.Options == nil {
+			continue
+		}
 		opts := f.Options(cur)
 		if slices.ContainsFunc(opts, func(o Option) bool { return o.Ref != "" }) && slices.ContainsFunc(opts, Own) {
 			return true

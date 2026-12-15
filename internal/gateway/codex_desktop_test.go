@@ -424,10 +424,10 @@ func TestKeepCodexDeskFreshAsksWhenDue(t *testing.T) {
 		}
 		io.WriteString(w, `{"models":[`+slugs+`]}`)
 	}))
-	defer up.Close()
+	t.Cleanup(up.Close)
 	was := provider.CodexBase
 	provider.CodexBase = up.URL + "/backend-api/codex"
-	defer func() { provider.CodexBase = was }()
+	t.Cleanup(func() { provider.CodexBase = was })
 	wasListed := codexDeskListed
 	codexDeskListed = func() ([]string, time.Time, bool) { return nil, time.Time{}, false }
 	t.Cleanup(func() { codexDeskListed = wasListed })

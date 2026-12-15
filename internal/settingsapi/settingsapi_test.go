@@ -243,6 +243,7 @@ func TestRefusedValueWritesNothing(t *testing.T) {
 		"usageAlert":     `101`,
 		"updateChannel":  `"nightly"`,
 		"updateSource":   `"cloudflare"`,
+		"whatsNew":       `"always"`,
 	} {
 		cur := settings.Load()
 		body, err := Body(cur, key, json.RawMessage(value))
@@ -282,6 +283,28 @@ func TestQuitNoAskKeptUnlessSent(t *testing.T) {
 	}
 	if in.QuitNoAsk {
 		t.Error("quitNoAsk sent false left the Quit question off")
+	}
+}
+
+// Sync and backup's proxy is sent by its own row alone, so a save from
+// any other row, or from a page that predates it, keeps it (yue_chen_0218
+// on X).
+func TestSyncProxyKeptUnlessSent(t *testing.T) {
+	cur := settings.Defaults()
+	cur.SyncProxy, cur.SyncProxyCustom = "direct", "http://u:p@10.0.0.4:3128"
+	in, err := Merge([]byte(`{"theme":"dark","proxy":"http://127.0.0.1:7890"}`), cur, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.SyncProxy != "direct" || in.SyncProxyCustom != cur.SyncProxyCustom {
+		t.Errorf("a save that didn't send syncProxy changed it: %q, %q", in.SyncProxy, in.SyncProxyCustom)
+	}
+	in, err = Merge([]byte(`{"theme":"dark","syncProxy":""}`), cur, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.SyncProxy != "" || in.SyncProxyCustom != cur.SyncProxyCustom {
+		t.Errorf("syncProxy sent empty: %q, %q", in.SyncProxy, in.SyncProxyCustom)
 	}
 }
 
@@ -402,6 +425,29 @@ func TestHideRequestTextKeptUnlessSent(t *testing.T) {
 	}
 	if in.HideRequestText {
 		t.Error("hideRequestText sent false left it on")
+	}
+}
+
+// Show request content turned on in gateway mode (TuChuan9527 on X) is
+// the user's own choice: a save that doesn't send showRequestText (the
+// tray panel, a page from before it) keeps it, and one that sends false
+// takes it back.
+func TestShowRequestTextKeptUnlessSent(t *testing.T) {
+	cur := settings.Defaults()
+	cur.ShowRequestText = true
+	in, err := Merge([]byte(`{"theme":"dark"}`), cur, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !in.ShowRequestText {
+		t.Error("a save that didn't send showRequestText hid request content again")
+	}
+	in, err = Merge([]byte(`{"theme":"dark","showRequestText":false}`), cur, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.ShowRequestText {
+		t.Error("showRequestText sent false left it on")
 	}
 }
 
@@ -569,5 +615,69 @@ func TestKeepHeldAfterKeptUnlessSent(t *testing.T) {
 	}
 	if in.KeepHeldAfter == nil || *in.KeepHeldAfter != -1 {
 		t.Errorf("keepHeldAfter sent -1 saved %v", in.KeepHeldAfter)
+	}
+}
+
+// When to show what's new (humorce on Discord) and the switch it took the
+// place of, which a magpie from before it reads: whichever a save changes
+// decides, and the other follows it, from the window as from the CLI
+// (Body, which sends the rest as it is). A value outside its three is
+// refused in TestRefusedValueWritesNothing.
+func TestWhatsNewAndTheOldSwitchFollowEachOther(t *testing.T) {
+	type pair struct {
+		when string
+		off  bool
+	}
+	for _, c := range []struct {
+		name string
+		cur  pair
+		body string
+		want pair
+	}{
+		{"window picks Off", pair{}, `{"whatsNew":"off","noWhatsNew":false}`, pair{"off", true}},
+		{"window picks After over the old switch off", pair{"", true}, `{"whatsNew":"after","noWhatsNew":true}`, pair{"after", false}},
+		{"window picks Before from Off", pair{"off", true}, `{"whatsNew":"before","noWhatsNew":true}`, pair{"before", false}},
+		{"another row's save keeps both", pair{"after", false}, `{"whatsNew":"after","noWhatsNew":false,"theme":"dark"}`, pair{"after", false}},
+		{"another row's save keeps the old switch off", pair{"", true}, `{"noWhatsNew":true,"theme":"dark"}`, pair{"", true}},
+		{"a page from before it turns the switch off", pair{"after", false}, `{"noWhatsNew":true}`, pair{"off", true}},
+		{"a page from before it turns the switch on", pair{"off", true}, `{"noWhatsNew":false}`, pair{"", false}},
+		{"a page from before it turns it on over After", pair{"after", false}, `{"noWhatsNew":false}`, pair{"after", false}},
+		{"neither sent", pair{"after", false}, `{"theme":"dark"}`, pair{"after", false}},
+	} {
+		cur := settings.Defaults()
+		cur.WhatsNew, cur.NoWhatsNew = c.cur.when, c.cur.off
+		got, err := Merge([]byte(c.body), cur, false)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if (pair{got.WhatsNew, got.NoWhatsNew}) != c.want {
+			t.Errorf("%s: whatsNew %q noWhatsNew %v, want %+v", c.name, got.WhatsNew, got.NoWhatsNew, c.want)
+		}
+	}
+	// the CLI: magpie settings set, whose body is the rest as it is
+	for _, c := range []struct {
+		cur        pair
+		key, value string
+		want       pair
+	}{
+		{pair{"after", false}, "noWhatsNew", "true", pair{"off", true}},
+		{pair{"off", true}, "noWhatsNew", "false", pair{"", false}},
+		{pair{"", true}, "whatsNew", `"after"`, pair{"after", false}},
+		{pair{"after", false}, "whatsNew", `"off"`, pair{"off", true}},
+		{pair{"off", true}, "whatsNew", `""`, pair{"", false}},
+	} {
+		cur := settings.Defaults()
+		cur.WhatsNew, cur.NoWhatsNew = c.cur.when, c.cur.off
+		body, err := Body(cur, c.key, json.RawMessage(c.value))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := Merge(body, cur, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (pair{got.WhatsNew, got.NoWhatsNew}) != c.want {
+			t.Errorf("set %s %s over %+v: whatsNew %q noWhatsNew %v, want %+v", c.key, c.value, c.cur, got.WhatsNew, got.NoWhatsNew, c.want)
+		}
 	}
 }

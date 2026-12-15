@@ -15,7 +15,13 @@ import (
 // signed in to it, at <page>/a/<id>/, with the gateway's sandbox and none
 // of the page's store; a browser that isn't signed in, another page's
 // script, a wrong or made-up token, and a write all get nothing.
+//
+// This is magpie web with another magpie's gateway (toGateway): with the
+// gateway in this process, the page gets its runtime
+// (TestWebOnePortOpensAnArtifact).
 func TestWebArtifactsSignedIn(t *testing.T) {
+	prev := served.Swap(nil)
+	t.Cleanup(func() { served.Store(prev) })
 	dir := t.TempDir()
 	was := artifact.Dir
 	artifact.Dir = func() string { return dir }

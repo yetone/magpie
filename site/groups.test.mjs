@@ -518,3 +518,58 @@ test("groups: the worker routes the pages and the API", async () => {
   assert.equal((await worker.fetch(req("GET", "/api/groups"), {}, s.ctx)).status, 503);
   assert.equal((await worker.fetch(req("GET", `/g/${got.id}`), {}, s.ctx)).status, 404);
 });
+
+test("groups: rules with where conditions are shown as conditions, never Always, and fold long patterns (#10283)", async () => {
+  const s = setup();
+  const longRe = "^/(review|audit|security|performance|refactor|migrate|benchmark|explain|docs)$&<tag>";
+  const rules = [
+    { use: "openai/gpt-5.5", where: [{ field: "message", op: "matches", value: "^/review" }] },
+    { use: "anthropic/claude-opus-4-6", where: { field: "system", op: "contains", value: "title" }, images: true },
+    { use: "deepseek/deepseek-v4", where: [{ field: "last", op: "matches", value: longRe }, { field: "tokens", op: "lt", value: "20000" }, { field: "effort", op: "not", value: "off" }, { field: "agent", op: "not", value: "codex,claude" }, { field: "subagent", op: "is" }], folders: ["~/work"], exceptFolders: ["~/work/tmp"] },
+    { use: "openai/gpt-5.5", images: true },
+  ];
+  const got = await share(s, { group: { ...GROUP, group: { ...GROUP.group, rules } } });
+
+  const zh = await (await page(req("GET", `/g/${got.id}`, { lang: "zh-CN" }), s.env)).text();
+  assert.equal(zh.includes('data-k="always"'), false, "no rule without conditions should be marked always");
+  assert.ok(zh.includes('<li data-k="when" data-turn="消息匹配“^/review”" data-m="gpt-5.5"><i class="no">1</i><b>消息匹配“^/review”</b>'));
+  assert.ok(zh.includes('data-k="when" data-turn="带图片 · 系统提示词包含“title”"'));
+  // long regex is folded in the headline/data-turn and expanded in <small>, escaped
+  assert.equal(zh.includes(`data-turn="最后一条用户消息匹配“${longRe}`), false);
+  assert.ok(zh.includes(`最后一条用户消息匹配“${longRe.slice(0, 48)}…”`));
+  assert.ok(zh.includes("$&amp;&lt;tag&gt;”"));
+  assert.ok(zh.includes("&lt; 20,000 tokens"));
+  assert.ok(zh.includes("推理开启"));
+  assert.ok(zh.includes("不是 codex / claude"));
+  assert.ok(zh.includes("子代理发出"));
+  assert.ok(zh.includes("在 ~/work 中"));
+  assert.ok(zh.includes("不在 ~/work/tmp 中"));
+  // because no rule is always, the fallback rest row is still appended
+  assert.ok(zh.includes('<li data-k="rest" data-turn="其他"'));
+
+  const en = await (await page(req("GET", `/g/${got.id}`, { lang: "en-US" }), s.env)).text();
+  assert.ok(en.includes('<li data-k="when" data-turn="message matches “^/review”" data-m="gpt-5.5"><i class="no">1</i><b>message matches “^/review”</b>'));
+  assert.ok(en.includes('<li data-k="rest" data-turn="Anything else"'));
+
+  const ja = await (await page(req("GET", `/g/${got.id}?lang=ja`), s.env)).text();
+  assert.ok(ja.includes('<li data-k="when" data-turn="メッセージが「^/review」にマッチ" data-m="gpt-5.5"><i class="no">1</i><b>メッセージが「^/review」にマッチ</b>'));
+
+  // a genuinely unconditional trailing rule is still marked Always (and no rest row is appended)
+  const withAlways = await share(s, {
+    group: {
+      ...GROUP,
+      group: {
+        ...GROUP.group,
+        rules: [
+          { use: "openai/gpt-5.5", where: [{ field: "message", op: "matches", value: "^/review" }] },
+          { use: "anthropic/claude-opus-4-6", images: true },
+          { use: "deepseek/deepseek-v4" },
+        ],
+      },
+    },
+  }, "198.51.100.11");
+  const zh2 = await (await page(req("GET", `/g/${withAlways.id}`, { lang: "zh-CN" }), s.env)).text();
+  const items = [...zh2.matchAll(/<li data-k="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(items, ["when", "when", "always"]);
+  assert.equal(zh2.includes('data-k="rest"'), false);
+});

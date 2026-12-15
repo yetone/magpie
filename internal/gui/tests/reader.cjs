@@ -437,4 +437,18 @@ function recordNavigationErrors(page, engine, errors, onError = (e) => errors.pu
   });
 }
 
-module.exports = { openPage, openRequest, closeRequest, provPrefsProviders, openProvPrefs, inEditor, settled, scrollStill, inView, reach, wheelTo, click, openPart, openLibTab, watchSettingsReads, settingsDrawn, agentRow, openAgentSettings, pickItem, recordNavigationErrors };
+// saidWhole: what a change to agent id said: the status line's own words,
+// and past a short line the rest, kept in the agent's Details and opened
+// from the status line's Details (agentnote.js; keshen754041 on X).
+async function saidWhole(page, id) {
+  await page.waitForFunction(() => document.querySelector("#status")?.textContent.trim());
+  const line = await page.evaluate(() => [...document.querySelector("#status").childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join("").trim());
+  const more = page.locator("#status .status-act");
+  if (!(await more.count())) return line;
+  await more.click();
+  const note = page.locator(`.row.agent[data-id="${id}"] .ag-said p`);
+  await note.first().waitFor();
+  return line + " " + (await note.allTextContents()).join(" ");
+}
+
+module.exports = { saidWhole, openPage, openRequest, closeRequest, provPrefsProviders, openProvPrefs, inEditor, settled, scrollStill, inView, reach, wheelTo, click, openPart, openLibTab, watchSettingsReads, settingsDrawn, agentRow, openAgentSettings, pickItem, recordNavigationErrors };

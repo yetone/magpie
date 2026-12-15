@@ -41,11 +41,18 @@ func wslBackForget() {
 	wslBack.Unlock()
 }
 
+// reachSettle is how long a test waits for the reach probes out to
+// answer. One Drift over every WSL kind lets a via go and rewrites each
+// kind's config (atomic writes, stats, reads): 1.5–3.3s alone on mote,
+// past a fixed 5s on a loaded one (#10061). It is a bar for a hung
+// probe, not an expected time.
+const reachSettle = time.Minute
+
 // reachForget drops every answer, so the next Drift asks again. A probe
 // still out (one the last Drift started, for an address it was just set
 // at) is waited for first: its answer would be written into no map.
 func reachForget() {
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+	for deadline := time.Now().Add(reachSettle); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 		reach.Lock()
 		busy := false
 		for _, r := range reach.m {
@@ -86,7 +93,7 @@ func TestFakeReachWaitsForAProbeOut(t *testing.T) {
 func driftSettled(t *testing.T, a *Agent) *Drift {
 	t.Helper()
 	a.Drift()
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+	for deadline := time.Now().Add(reachSettle); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 		reach.Lock()
 		busy := false
 		for _, r := range reach.m {

@@ -54,6 +54,31 @@ func TestKeyConcurrency(t *testing.T) {
 		t.Fatal("issued:", who, ok)
 	}
 
+	// queue none (hxy920830 on X): set beside the cap, kept when a save
+	// leaves it out, and the issued key's issuer carries it
+	on, off := true, false
+	if _, err := Update("concurrency-key", Change{Key: id, MaxConcurrency: 3, NoQueue: &on}); err != nil {
+		t.Fatal(err)
+	}
+	if who, _ := Authenticate(secret); !who.NoQueue {
+		t.Fatal("no queue not set")
+	}
+	if _, err := Update("concurrency-key", Change{Key: id, MaxConcurrency: 4}); err != nil {
+		t.Fatal(err)
+	}
+	if keys, _ := List(); !keys[0].NoQueue || keys[0].MaxConcurrency != 4 {
+		t.Fatalf("a cap alone dropped no queue: %+v", keys[0])
+	}
+	if who, _ := Authenticate(child.Key); who.NoQueue || who.Issuer == nil || !who.Issuer.NoQueue {
+		t.Fatal("issued under one that queues none:", who)
+	}
+	if _, err := Update("concurrency-key", Change{Key: id, MaxConcurrency: 3, NoQueue: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if who, _ := Authenticate(secret); who.NoQueue {
+		t.Fatal("no queue not turned off")
+	}
+
 	if _, err := Update("concurrency-key", Change{Key: id}); err != nil {
 		t.Fatal(err)
 	}

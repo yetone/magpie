@@ -47,7 +47,7 @@ func TestWarmClaudeAsksClaudeCodeOnce(t *testing.T) {
 	got := string(b)
 	for _, want := range []string{"[-p]", "[--model][haiku]", "[--tools][]", "[--setting-sources][]", "[--no-session-persistence]",
 		`[--settings][{"disableDeepLinkRegistration":"disable",`,
-		"dir:/saved/account\n", "base:\n", "stdin:hi", "magpie-claude-"} {
+		"dir:/saved/account\n", "base:\n", "stdin:hi", bridgeTempPrefix} {
 		if !strings.Contains(got, want) {
 			t.Errorf("run lacks %q:\n%s", want, got)
 		}

@@ -578,7 +578,14 @@ func codexBodyOf(m map[string]any) []byte {
 	}
 	m["store"] = false
 	m["stream"] = true
-	m["tool_choice"] = "auto"
+	// the client's tool_choice goes as it sent it: made auto, a required
+	// one (accomplish on Discord, with video_read) was answered without a
+	// call and a reply that said auto, and a none let the model call the
+	// tools it was told not to. Codex sends auto, and none for a title;
+	// a request that names none gets auto, as Codex's does
+	if tc, ok := m["tool_choice"]; !ok || tc == nil || tc == "" {
+		m["tool_choice"] = "auto"
+	}
 	declareSearch(m, false)
 	// a call's name the backend refuses, in a history another provider's
 	// model wrote, turned the whole request away (codex_names.go)
@@ -594,11 +601,17 @@ func codexBodyOf(m map[string]any) []byte {
 	}
 
 	// reasoning, and its encrypted content to carry across turns, unless
-	// it is turned off; "ultra" is Codex CLI's name for sending "max"
+	// it is turned off; "ultra" is Codex CLI's name for sending "max",
+	// and "persistent" its name for the backend's "disabled"
+	// (persistent.go), which an agent other than Codex sends as it reads
+	// the level in the account's list
 	reasoning, _ := m["reasoning"].(map[string]any)
 	effort, _ := reasoning["effort"].(string)
-	if effort == "ultra" {
+	switch effort {
+	case "ultra":
 		reasoning["effort"] = "max"
+	case "persistent":
+		reasoning["effort"] = "disabled"
 	}
 	if effort == "none" {
 		delete(m, "include")

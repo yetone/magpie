@@ -1416,6 +1416,18 @@ func SetCodexAutoReview(id string) error {
 	return nil
 }
 
+// SetCodexImages sets settings.CodexImages, where Codex's own image tool
+// draws: "" on the ChatGPT accounts, settings.CodexImagesSession on the
+// conversation's provider, or an image model's id.
+func SetCodexImages(id string) error {
+	s := settings.Load()
+	if s.CodexImages == id {
+		return nil
+	}
+	s.CodexImages = id
+	return settings.Save(s)
+}
+
 // SetCodexAsyncCompact sets Codex's background compaction
 // (settings.CodexAsyncCompact) and the share of a model's window it starts
 // at, 1–100 or 0 for Codex's own, and has Codex's config written again.

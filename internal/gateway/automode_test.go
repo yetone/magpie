@@ -619,13 +619,13 @@ func TestClaudeBridgeSafeguardResults(t *testing.T) {
 				d, _ := json.Marshal(map[string]any{"type": "stream_event", "event": map[string]any{"type": "message_delta", "delta": delta}})
 				lines := []string{
 					`{"type":"stream_event","event":{"type":"message_start","message":{"id":"msg_client","model":"claude-sonnet-5"}}}`,
-					`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_client","name":"mcp__magpie__Bash"}}}`,
+					`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_client","name":"mcp__tools__Bash"}}}`,
 					string(d),
 					`{"type":"stream_event","event":{"type":"message_stop"}}`,
 				}
 				if whole {
 					message := map[string]any{"id": "msg_whole", "model": "claude-sonnet-5", "stop_reason": "tool_use",
-						"content": []any{map[string]any{"type": "tool_use", "id": "toolu_client", "name": "mcp__magpie__Bash", "input": map[string]any{}}}}
+						"content": []any{map[string]any{"type": "tool_use", "id": "toolu_client", "name": "mcp__tools__Bash", "input": map[string]any{}}}}
 					if verdict != "null" {
 						message["safeguard_results"] = json.RawMessage(verdict)
 					}
@@ -853,7 +853,7 @@ func TestClaudeBridgeSafeguardConcurrentHandoff(t *testing.T) {
 	fmt.Fprintln(output, `{"type":"stream_event","event":{"type":"message_start","message":{"id":"m"}}}`)
 	// the message calls the client's tool: one stopping on tool_use with no
 	// call shown goes on, and would hold the segment open (#9441)
-	fmt.Fprintln(output, `{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"c","name":"mcp__magpie__Read","input":{}}}}`)
+	fmt.Fprintln(output, `{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"c","name":"mcp__tools__Read","input":{}}}}`)
 	fmt.Fprintln(output, `{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{}"}}}`)
 	fmt.Fprintln(output, `{"type":"stream_event","event":{"type":"content_block_stop","index":0}}`)
 	fmt.Fprintln(output, `{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"tool_use"}}}`)

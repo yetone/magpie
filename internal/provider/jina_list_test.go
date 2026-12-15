@@ -22,9 +22,7 @@ import (
 func TestOldJinaListFetchedOnce(t *testing.T) {
 	autolistHome(t)
 	t.Cleanup(func() {
-		listsTried.Lock()
-		clear(listsTried.m)
-		listsTried.Unlock()
+		forgetListsTried()
 	})
 	body, err := os.ReadFile("../catalog/testdata/jina-models-2026-11-26.json")
 	if err != nil {
@@ -71,9 +69,7 @@ func TestOldJinaListFetchedOnce(t *testing.T) {
 		slices.ContainsFunc(ids, func(id string) bool { return strings.HasPrefix(id, "jina-ai/") }) {
 		t.Fatalf("embedding models after the fetch: %v", ids)
 	}
-	listsTried.Lock()
-	clear(listsTried.m)
-	listsTried.Unlock()
+	forgetListsTried()
 	if got := refreshDueLists(context.Background(), now.Add(time.Hour)); len(got) != 0 || asked.Load() != 1 {
 		t.Fatalf("a list saved with Jina's ids asked again: %v", got)
 	}

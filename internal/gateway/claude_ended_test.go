@@ -35,7 +35,7 @@ func newEndedFixture(t *testing.T, b *subscriptionBridge, token string) *endedFi
 	lines := []string{
 		`{"type":"user","uuid":"u1","sessionId":"` + sid + `"}`,
 		`{"type":"assistant","uuid":"a-words","sessionId":"` + sid + `","message":{"id":"msg_1","content":[{"type":"text","text":"I will ask."}]}}`,
-		`{"type":"assistant","uuid":"a-call","sessionId":"` + sid + `","message":{"id":"msg_1","content":[{"type":"tool_use","id":"toolu_ask","name":"mcp__magpie__AskUserQuestion"}]}}`,
+		`{"type":"assistant","uuid":"a-call","sessionId":"` + sid + `","message":{"id":"msg_1","content":[{"type":"tool_use","id":"toolu_ask","name":"mcp__tools__AskUserQuestion"}]}}`,
 		`{"type":"cost-state","sessionId":"` + sid + `"}`,
 	}
 	if err := os.WriteFile(filepath.Join(dir, sid+".jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {

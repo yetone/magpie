@@ -209,6 +209,14 @@ var relayCheckTools = json.RawMessage(`[{"type":"function","function":{"name":"g
 // gateway and reads its reply: the text, or the tool calls as
 // name(arguments), and the last answered try's usage record.
 func (s *Server) relayCall(ctx context.Context, ref, prompt string, tools bool) RelayPart {
+	p, _ := s.relayCallRec(ctx, ref, prompt, tools, "")
+	return p
+}
+
+// relayCallRec is relayCall pinned to the account pin names
+// (AccountHeader), none for "", with the answered try's record, nil for
+// none.
+func (s *Server) relayCallRec(ctx context.Context, ref, prompt string, tools bool, pin string) (RelayPart, *usage.Record) {
 	var p RelayPart
 	body := map[string]any{
 		"model":      ref,
@@ -226,6 +234,9 @@ func (s *Server) relayCall(ctx context.Context, ref, prompt string, tools bool) 
 	req.RemoteAddr = "127.0.0.1:0"
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+TokenFor(CheckAgent))
+	if pin != "" {
+		req.Header.Set(AccountHeader, pin)
+	}
 	start := time.Now()
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, req)
@@ -252,10 +263,12 @@ func (s *Server) relayCall(ctx context.Context, ref, prompt string, tools bool) 
 	recs := tap.recs
 	tap.mu.Unlock()
 	p.Tries = len(recs)
+	var answered *usage.Record
 	for _, r := range recs {
 		if r.Failed() || r.Status >= 400 {
 			continue
 		}
+		answered = &r
 		p.By = r.Provider
 		if r.Served != "" {
 			p.Served = r.Served
@@ -269,7 +282,7 @@ func (s *Server) relayCall(ctx context.Context, ref, prompt string, tools bool) 
 	if len(p.Got) > 400 {
 		p.Got = p.Got[:400] + "…"
 	}
-	return p
+	return p, answered
 }
 
 // readChatStream reads a Chat Completions stream: its text, its tool calls

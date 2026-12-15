@@ -5,22 +5,14 @@
 // checked before the old ones go; Move back is magpie's cache.
 // Privacy Filter's GPU sits in the same fold (gunmu0721 on X: it ran on
 // his display's small card): Automatic, each GPU pf-serve lists, or the CPU.
-// privacymodel.js imports this, so it weighs nothing on the core.
-let pmFolderOpen = false;
+// privacymodel.js imports this, so it weighs nothing on the core. Both
+// rows go under How it's found's one Advanced (findFold, in the redact
+// plugin's settings.js), with PP-OCR's and the images' own (rigentei on
+// X: they were two folds one after the other).
 window.pmFolder = function (row, score, m, act) {
-  // last in the card, under Rules too: Advanced closes its card rather than
-  // sitting between two of its rows (the owner, 11-21: 这个高级没有左对齐)
-  let box = document.getElementById("pmFolderRow");
   // a draw the page has since replaced leaves the new one's fold alone
   if (!row.isConnected) return;
-  if (!m?.folder || (!m.supported && !m.installed && !m.folderSet)) return void box?.remove();
-  if (!box) (box = el("div", "row-fold")).id = "pmFolderRow";
-  if (row.parentNode.lastElementChild !== box) row.parentNode.append(box);
-  let d = box.querySelector("details.pm-adv");
-  if (!d) {
-    [d] = advFold({ cls: "pm-adv", keep: (o) => { pmFolderOpen = o; }, inner: false });
-  }
-  d.open = pmFolderOpen || !!m.folderSet || !!m.moving || !!m.moveError || !!m.runOn;
+  if (!m?.folder || (!m.supported && !m.installed && !m.folderSet)) return void findFold("pm", []);
   const r = el("div", "row pref pm-folder");
   const who = el("div", "who"), val = el("div", "val");
   const say = m.moving ? t("Moving the models: {done} of {total}", { done: fmtBytes(m.moveDone || 0), total: fmtBytes(m.moveTotal || 0) }) : m.folder;
@@ -31,8 +23,7 @@ window.pmFolder = function (row, score, m, act) {
   val.append(btn(t("Move…"), () => act("folder", "", 0, "")));
   if (m.folderSet) val.append(btn(t("Move back"), () => act("folder", "", 0, "default")));
   r.append(who, val);
-  d.replaceChildren(d.firstChild, ...[pmDevice(m, act), r].filter(Boolean));
-  if (d.parentNode !== box) box.replaceChildren(d);
+  findFold("pm", [pmDevice(m, act), r].filter(Boolean), !!m.folderSet || !!m.moving || !!m.moveError || !!m.runOn);
 };
 // pmDevice is where Privacy Filter runs (privacy-model's runOn), for it on
 // disk with a GPU to pick, or a pick made: "" is pf-serve's own pick, the

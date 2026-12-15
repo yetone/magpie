@@ -36,11 +36,13 @@ func TestClaudeBridgeHandsOverAnUnloadedMagpieTool(t *testing.T) {
 	script := `#!/bin/sh
 while read -r line; do
   case "$line" in
-    *call-search*) name=mcp__magpie__magpie-web-search__web_search ;;
-    *call-browser*) name=mcp__magpie__magpie-browser__browser_click ;;
-    *call-fetch*) name=mcp__magpie__WebFetch ;;
-    *call-linear*) name=mcp__magpie__mcp__linear__get_issue ;;
-    *) name=mcp__magpie__Read ;;
+    *call-tools-deferred*) name=mcp__tools__web-search__web_search ;;
+    *call-search*) name=mcp__tools__mcp__magpie__magpie-web-search__web_search ;;
+    *call-browser*) name=mcp__tools__mcp__magpie__magpie-browser__browser_click ;;
+    *call-fetch*) name=mcp__tools__WebFetch ;;
+    *call-linear*) name=mcp__tools__mcp__linear__get_issue ;;
+    *call-dropped-mcp*) name=mcp__tools__orca_worker_bridge__send_to_lead ;;
+    *) name=mcp__tools__Read ;;
   esac
   echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m","model":"claude-sonnet-5","usage":{"input_tokens":1}}}}'
   echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_'$$'","name":"'$name'"}}}'
@@ -56,7 +58,7 @@ done
 
 	// the client's tools: ToolSearch, Read and the one MCP tool it loaded;
 	// web_search is announced in the conversation only
-	tools := `[{"name":"ToolSearch","input_schema":{"type":"object"}},{"name":"Read","input_schema":{"type":"object"}},{"name":"mcp__magpie__magpie-browser__browser_click","input_schema":{"type":"object"}}]`
+	tools := `[{"name":"ToolSearch","input_schema":{"type":"object"}},{"name":"Read","input_schema":{"type":"object"}},{"name":"mcp__magpie__magpie-browser__browser_click","input_schema":{"type":"object"}},{"name":"mcp__orca_worker_bridge__send_to_lead","input_schema":{"type":"object"}}]`
 	announced := "<system-reminder>\nThe following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nmcp__magpie__magpie-web-search__web_search\nWebFetch\nmcp__linear__get_issue\n</system-reminder>\n"
 	p := provider.Provider{ID: "claude", Account: &provider.Account{Agent: "claude", User: "u"}}
 	call := func(what string) string {
@@ -84,10 +86,12 @@ done
 		return ""
 	}
 	for what, want := range map[string]string{
+		"call-tools-deferred: search the web":    "mcp__tools__web-search__web_search",
 		"call-search: search the web for magpie": "mcp__magpie__magpie-web-search__web_search",
 		"call-browser: click the button":         "mcp__magpie__magpie-browser__browser_click",
 		"call-fetch: fetch usemagpie.ai":         "WebFetch",
 		"call-linear: read issue MAG-1":          "mcp__linear__get_issue",
+		"call-dropped-mcp: report to lead":       "mcp__orca_worker_bridge__send_to_lead",
 		"read a file":                            "Read",
 	} {
 		if got := call(what); got != want {

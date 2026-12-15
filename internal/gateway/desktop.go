@@ -296,10 +296,12 @@ const desktop200K = 200_000
 // Code 2.1.326 takes a "[1m]" id for 1M over that 200K (peo in aV), so it
 // is listed by that id and compacts within its own window, the
 // modelSettings.<id>.autoCompactWindow magpie writes for it (claudePlan),
-// described by its real size (desktopWindowSaid). A Claude model has its
-// own window in Claude Code and keeps its id.
+// described by its real size (desktopWindowSaid). A single Claude model
+// has its own window in Claude Code and keeps its id; a routing group is
+// listed by its group alias (claudeLooking), never as its first member's
+// Claude model, so it needs "[1m]" even when led by Claude (#10077).
 func desktopMidWindow(e provider.Entry) bool {
-	return e.Context > desktop200K && e.Context < desktop1M && claudeModel(e) == ""
+	return e.Context > desktop200K && e.Context < desktop1M && (e.Group != "" || claudeModel(e) == "")
 }
 
 // desktopWindowSaid is the description of a row listed by its "[1m]" id:

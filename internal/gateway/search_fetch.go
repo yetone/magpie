@@ -67,8 +67,8 @@ type fetchArgs struct {
 
 func bridgeFetchTool(tools []Tool) Tool {
 	name := fetchMCPTool
-	for slices.ContainsFunc(tools, func(t Tool) bool { return t.Name == name }) {
-		name = "magpie_" + name
+	for n := 2; slices.ContainsFunc(tools, func(t Tool) bool { return t.Name == name }); n++ {
+		name = fmt.Sprintf("%s_%d", fetchMCPTool, n)
 	}
 	t := fetchTool()
 	return Tool{

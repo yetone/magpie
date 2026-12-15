@@ -96,6 +96,7 @@ func TestT3CodeCodexInstance(t *testing.T) {
 		"model_providers.magpie.base_url":                  str(gateway.URL() + "/v1"),
 		"model_providers.magpie.wire_api":                  str("responses"),
 		"model_providers.magpie.experimental_bearer_token": str(gateway.Token),
+		"model_providers.magpie.requires_openai_auth":      "false",
 		"model_providers.magpie.http_headers":              `{"x-openai-actor-authorization"="magpie"}`,
 		"model_catalog_json":                               str(cat),
 	}
@@ -221,5 +222,54 @@ func TestT3CodeCodexInstanceAddedOnce(t *testing.T) {
 	}
 	if a.Field("provider").Get() != magpieID || a.Check() != "" {
 		t.Errorf("Codex instance alone: %q %q", a.Field("provider").Get(), a.Check())
+	}
+}
+
+// luckypfu on X: magpie · Codex in T3 Code disconnected with
+// "Codex app-server provider probe failed: workspace routing discovery
+// timed out." When Codex is signed in to ChatGPT, codex.go writes
+// requires_openai_auth = true on [model_providers.magpie] in
+// ~/.codex/config.toml for the Codex app. Without an explicit
+// requires_openai_auth=false -c override, T3's magpie-codex instance
+// inherited it and ran ChatGPT workspace routing discovery on account/read.
+// Both fresh wiring and Sync of an older launchArgs write the bare TOML
+// boolean false.
+func TestT3CodeCodexDisablesOpenAIAuth(t *testing.T) {
+	home := syncHome(t)
+	t.Setenv("T3CODE_HOME", "")
+	path := filepath.Join(home, ".t3", "userdata", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	older := strings.Join([]string{
+		t3Arg("model_provider", t3TOML(magpieID)),
+		t3Arg("model_providers.magpie.name", t3TOML("magpie")),
+		t3CodexBase(gateway.URL()),
+		t3Arg("model_providers.magpie.wire_api", t3TOML("responses")),
+		t3Arg("model_providers.magpie.experimental_bearer_token", t3TOML(gateway.Token)),
+		t3Arg("model_catalog_json", t3TOML(t3CodexCatalog(path))),
+	}, " ")
+	if err := edit.SetJSON(path, edit.KV{
+		Path: t3CodexInstance,
+		Value: map[string]any{
+			"driver":      "codex",
+			"displayName": "magpie · Codex",
+			"enabled":     true,
+			"config":      map[string]any{"launchArgs": older},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a := t3code(home)
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	e, ok := t3CodexRead(t, path)
+	if !ok {
+		t.Fatalf("instance missing after sync: %s", readFile(path))
+	}
+	got := t3Overrides(t, e.Config.LaunchArgs)
+	if v := got["model_providers.magpie.requires_openai_auth"]; v != "false" {
+		t.Fatalf("requires_openai_auth = %q, want bare TOML false; args: %s", v, e.Config.LaunchArgs)
 	}
 }

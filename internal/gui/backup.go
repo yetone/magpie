@@ -276,6 +276,7 @@ func backupRoutes(mux *http.ServeMux, w Windows) {
 		ctx := r.Context()
 		var err error
 		var brought []string
+		var took *provider.SignInsResult
 		switch r.PathValue("action") {
 		case "save": // and sync at once, so a wrong address or password shows now
 			var c davsync.Config
@@ -340,6 +341,14 @@ func backupRoutes(mux *http.ServeMux, w Windows) {
 			if err = json.NewDecoder(r.Body).Decode(&in); err == nil {
 				if err = davsync.SetFollowServer(in.On); err == nil {
 					err = busy(davsync.SyncNow(ctx)) // how it went is in the status
+				}
+			}
+		case "take-parked": // the sign-ins another computer keeps on the server, here (plugins#2476)
+			var in struct{ Computer string }
+			if err = json.NewDecoder(r.Body).Decode(&in); err == nil {
+				var res provider.SignInsResult
+				if res, err = davsync.TakeParked(ctx, in.Computer); err == nil {
+					took = &res
 				}
 			}
 		case "restore": // the server's setup over this computer's, which is kept
@@ -409,6 +418,13 @@ func backupRoutes(mux *http.ServeMux, w Windows) {
 			v.Error = err.Error()
 		case err != nil:
 			fail(rw, err)
+			return
+		}
+		if took != nil { // and what putting them in came to
+			writeJSON(rw, struct {
+				davsync.View
+				Took provider.SignInsResult `json:"took"`
+			}{v, *took})
 			return
 		}
 		if r.PathValue("action") == "restore" { // and what it brought in: nothing when it was the same

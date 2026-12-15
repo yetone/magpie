@@ -219,7 +219,8 @@
     try {
       post(src, { id: m.id, result: await answer(p, m) });
     } catch (err) {
-      post(src, { id: m.id, error: String(err?.message || err) });
+      // with its code, when it has one a page can act on (options_too_large)
+      post(src, { id: m.id, error: String(err?.message || err), ...(typeof err?.code === "string" && { code: err.code }) });
     }
   });
 

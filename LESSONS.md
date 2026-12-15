@@ -170,9 +170,19 @@ content before you rest an account.**
   models were capped too (531dc0aa).
 - 71d2da1f priced Anthropic's 1-hour cache write onto OpenAI models
   (3a30ac87).
+- 46e8212f92 (12-13, v0.1.6350) fixed Antigravity's output figure inside
+  provider.OutputWithin, which every caller shares. A Messages request
+  with no max_tokens was then asked for a quarter of the model's output,
+  OpenRouter's clamp dropped, and dsh, Ante, OpenBot, Kimi, Reasonix and
+  ZCode lost their own rules. It ran "the changed tests" and left the
+  full suite to CI, which went red on five jobs. v0.1.6350 to v0.1.6356
+  shipped it until 6a9b0c266c moved the rule into Antigravity's own list
+  (v0.1.6357).
 - Check the claim about the vendor's behaviour against its source or docs.
   Add a test that another vendor's model is unchanged.
-- Seen 1× (2026-10-05).
+- Before changing a shared helper for one vendor, `grep` its callers and
+  run their packages' tests, not only the tests that changed.
+- Seen 2× (2026-10-05, 2026-12-13).
 
 **A restriction covers every route that reaches the thing it guards.**
 - 46f03154 (#882) held keys to some models. count_tokens and System One's
@@ -192,6 +202,22 @@ content before you rest an account.**
   sub-agent, a decision model), that model goes through keyAllows like the
   first. 0b38eb21c ran `-run` gateway tests only, not the full suite.
 - Seen 2× (2026-10-05, 2026-11-13).
+
+**What a key is let do runs as nobody, not with the user's own sign-ins.**
+- 95308eb6b1 (12-13) let a gateway key install Library skills through
+  the management API. The install ran as the user's own does: the
+  user's GitHub token on every GitHub ask, a probe that token had
+  cached, and git with the user's global config and credential helper.
+  A key, from another computer too, could install the user's private
+  repositories, read their skills back, and send git signed in as the
+  user to any https host this computer reaches. The record listed every
+  route and guard, but not what the work behind the route carries.
+  dc9dce5e59 marks the request anonymous and fetches with no token and
+  an empty git config, red on the old code with a private repository.
+- For a new remote permission, list what the work reaches besides the
+  request: tokens, cached probes, credential helpers, config files.
+  Test it with a private resource the user's own sign-in can read.
+- Seen 1× (2026-12-14).
 
 **Scope a privacy or security exemption by where the value sits in the
 protocol, never by a key's name.**
@@ -320,6 +346,22 @@ switch. No shell is not the same as safe.**
   a crash, not for a file being written now: a reader that acts on the
   file (moves, deletes, sends) waits for it whole.
 - Seen 2× (2026-10-14, 2026-12-05).
+
+**A process is stopped once it has written what the next step reads,
+not when its reply ends.**
+- 74f1ea6683 (12-13, #10046) kept a one-off ask's Claude session for the
+  next turn and stopped the run as soon as the reply's stream ended.
+  Claude Code writes the reply's line into the session file after
+  that, so the run was often stopped first, and the next turn resumed a
+  session holding the ask and no answer. CI's race job read it that
+  way (#10125). The fix shelves the session at once and stops the run
+  once the reply's line is in the file (two seconds at most); a next
+  turn that comes sooner waits for that (a3a70f1aa3).
+- Before stopping, killing or shelving a process whose file something
+  reads next, name its last write and wait for it. Test with a pause
+  injected before that write: the old code goes red, the fix stays
+  green.
+- Seen 1× (2026-12-13).
 
 **A pinned hash or a new download source is checked against the vendor,
 and trusted only as far as who can write it.**
@@ -650,6 +692,22 @@ fail on before it lands.**
   yaml.go is red at 3.6 MB.
 - Break it by hand with the rounds in place, not only with one round.
 - Seen 1× (2026-12-11).
+
+**A bound that rests on a sync.Pool runs -count=20 before it lands.**
+- 9b8a08fcd9 (12-14) bounded a reply's bytes once a pool held the last
+  reply's stage arrays, and it passed on mote. What a P puts first into
+  a sync.Pool sits in that P's private slot, which a goroutine on
+  another P never reads, so the bound held in about half the runs (300
+  rounds: 2 KB x155, 82 KB x145). macOS CI went red (#10158).
+  d2619e9b75 measured on one P and blamed the order arrays come back
+  in; 4b1d81bd85 (#10159) found the private slot, gave the sets to a
+  list every P reads, and measures on every P again. 9b8a08fcd9's
+  record also names "-race -run Stage ok" for a bound skipped under
+  -race.
+- A sync.Pool promises neither which P's items a Get sees nor keeping. Run the bound
+  -count=20, then once with GOMAXPROCS=1 and once with the default, and
+  write both numbers in the body.
+- Seen 1× (2026-12-14).
 
 **A suite's log is kept whole until its reds are named.**
 - 5b12407e8 (10-17) piped a full run through tail, lost which
@@ -1065,7 +1123,17 @@ too.**
 - Reproduce it with the order that fails (the files before it, by
   -run), find the state, then ask what a user's process holds after the
   same calls. Clearing the state in the test alone hides the bug.
-- Seen 1× (2026-12-04).
+- #9470 (12-13): TestReadingKeepsARefusalsRest was red on CI and in the
+  gateway's neighbour run, green alone. Its waitUsed(100) polled
+  Allowances until it said 100, and an earlier test had left 100 there,
+  so it returned before its own reading came back. That reading then
+  saw the next value (80) and weighed it against the 0% another test
+  had left in usedCache.seen, so no renewal was told. c28187541a waits
+  through ReadUsageNow for a reading begun after the ask. A wait helper
+  waits for the event it starts, never for a value: leftover state can
+  already match it. Found by logging the cache's reads in the failing
+  run, not by rerunning.
+- Seen 2× (2026-12-04, 2026-12-13).
 
 **A fake or child process a test starts ends when the test does**, and
 **a timing test leaves room on both sides**, are in the code standards
@@ -1154,6 +1222,16 @@ started under the old one.**
   requestDiskSaves before HOME goes back (bcb683af5).
 - A cleanup registered after `t.TempDir` and `t.Setenv` runs before
   them; that is where a helper waits.
+- 12-14, twice more in internal/agent. fakeWSL reset its listing while
+  a refresh an earlier test's wslDistrosWithin had left in the
+  background was still out; it wrote its empty listing and a fresh time
+  after the reset, so TestWSLAgentIDFound found no distro on macOS CI
+  (#10083, de3f8795ec: the reset waits for it, under the refresh's
+  locks). TestClientsAskNoWSL put wslRun back in one cleanup and let its
+  hung fake go in another registered before it, so wslRun went back
+  while the refresh still read it, a -race red on main (5170ce4cb5).
+  Cleanups run last-first: the one that lets background work go, waits
+  for it, then puts the swapped values back is a single cleanup.
 - Seen 3× (2026-10-17, 2026-11-15, 2026-11-27); moved into the code
   standards' "Whatever a test starts ends when the test does".
 
@@ -1202,6 +1280,20 @@ the row it goes beside.**
 - `grep -ln billion-context internal/gui/tests` finds library-loading.
   A new glyph beside words also runs icon-text-align.
 - Seen 1× (2026-12-07).
+
+**A change to a script runs every test that loads that script by path,
+not only the ones that open its page.**
+- 0bf45b2a2b (12-12) had the routing plugin's client.js make the found
+  groups' fold head as it loads, with `el(...)`. It ran 198 GUI files
+  that open the groups page. group-index and group-search-cache don't
+  open a page: routing-group-source.cjs reads client.js and runs its
+  pieces in a vm, which had no `el`. All three group-index tests threw
+  "el is not defined" for about a day and a half, until b2756449c2
+  (12-14). CI's browserless step runs only three named files, so
+  nothing showed it.
+- `grep -ln 'plugins/routing/client.js' internal/gui/tests` finds the
+  harness; then grep for the harness's own name to find its tests.
+- Seen 1× (2026-12-14).
 - When a cause is suspected for many reds, measure its share (the same
   files with and without it) before saying so on the issue. The
   page-away beacon was first named on #6709 as the likely cause; with
@@ -1369,56 +1461,11 @@ test that reaches it, not only the new feature's own.**
   them where the binary isn't (mote has no opencode).
 - Seen 1× (2026-12-04).
 
-**An allocation budget runs once under -race before it lands, and a run
-promised for after the push is not a run.**
-- 3ae84cf1f6 (12-09) added TestSticksWrittenAConversationAtATime with a
-  2 MB budget. Under -race sync.Pool drops a quarter of what is put back,
-  so json.Encoder's state is made afresh and the write takes 2.6 MB on
-  every run. Its own CI run was cancelled by the next push, and the
-  "full gateway package runs on mote after the push" never came back
-  with a result. The race job was red at 2f1cc94532 until the budget
-  was gated on raceOn, as TestMarshalBodyAllocatesTwoBodies already was.
-- A test that counts bytes or allocations runs with -race once. Anything
-  that goes through a sync.Pool is checked only where raceOn is false.
-- fd9ea28470 (12-09, the plugin request body) said the full gateway
-  package and suite would run after the push, "the result goes on the
-  release". v0.1.5973's notes carry no run, and its own CI run was
-  cancelled by the next push; it was first run whole by 5c0eff209d's
-  CI, green by luck. Run it before the push, or write "not run".
-- Two hours after this lesson was written, ba0ab5f203 and 930558481f
-  added TestChatPromptSizesCopyNoTexts and
-  TestResponsesPromptSizesCopyNoTexts, TotalAlloc budgets of 3/4 the
-  body, with no pool in the path. Under -race the window took 2.2 to
-  2.9 MB against 0.4 and 0.9 (5 of 5 red alone on WSL), and the race
-  job was red at 930558481f until d7db4d6c9d. Neither body ran -race.
-  The cause is not only a pool: -race allocates for itself, so every
-  byte or allocation count needs its one -race run.
-- The same day, a third time: 948db44e76 read request bodies into pooled
-  chunks and added TestRequestBodyChunksCopiedOnce, a budget that needs
-  the pool warm, with no -race run; it was red in the race job. Its
-  body also said "the existing readSized tests pass unchanged" from a
-  `-run` subset on WSL. On CI the pool was empty after a shard's
-  earlier GCs, and TestRequestBodyNotCopiedForItsLastBytes went red on
-  all three gateway jobs (8.59 MB against 8.52). Every push for ~50
-  minutes went out on that red until 1c61ae20fa.
-- A budget whose number depends on a pool or cache holds with it empty,
-  or warms it inside the test. Check it with the pool empty, not only
-  in the order one `-run` happens to give.
-- 12-10: 9430d7a180 added TestDrawersCopyTheListOnce, a TotalAlloc
-  budget of two lists, run on Windows and mote without -race. Under
-  -race Drawers took 138768 B against the plain run's 73232, past the
-  budget's 126400, 20 of 20 red on mote, and CI's Race step runs every
-  gateway test. 6ab44ac858 gates the budget on raceOn.
-- Done right on 12-11: TestRequestBodyChunksCopiedOnce went red again
-  in a loaded full gateway run (4.27 MB for a 2.1 MB body), because two
-  collections between fill and read emptied the pool. 9b5082f62f
-  counts the chunks the pool makes and subtracts them, so the budget
-  bounds the body's copies whatever the collector did. It also checks
-  pool reuse apart, with collections held. The red was reproduced by a
-  goroutine calling runtime.GC() in a loop, and three wrong copies were
-  put back by hand to show the new test goes red. Count what a budget
-  is about; don't raise it, and don't take the least of N.
-- Seen 2× (2026-12-09, 2026-12-10).
+**An allocation budget runs once under -race before it lands** is in
+the code standards since 12-14: seen 12-09, 12-10 and 12-13. A run
+promised for after the push is not a run ("A record is written once
+its run has ended"). See
+[Moved to the code standards](#moved-to-the-code-standards).
 
 **A deferred write keeps the destination it was armed for.**
 - redact's redact-sent save waits 5s on a timer and wrote wherever the
@@ -1713,6 +1760,16 @@ cause:
 - A cancelled run tests nothing. On 10-14 nine pushes in ten minutes
   cancelled each other's runs, and 3c4b4dc97 never had a run of its own;
   its red showed first at 84f14e555.
+  - 12-13: 74f1ea6683 (#10046) began keeping a one-off ask's session,
+    pushed with the full ./internal/gateway suite "queued, not part of
+    this record". TestClaudeSessionFilesAreRemoved, in another file,
+    still said such a session goes with its run ("a one-off ask's
+    session stayed"). Its first run, at 4d54c2e67c, went red on three
+    jobs; the next four were cancelled by later pushes, so main was red
+    unseen until the review (#10107, ca594667a2). A push without the
+    full suite greps the tests for the behaviour it changes (here
+    "one-off") and reads its own commit's run, or the first finished
+    run after it, to the end.
   - 11-15: main's colour is the Test workflow's. The review loop read
     the Docker workflow's green runs and called main green while Test
     was red at 923cc8747 (macOS step cap at 75m, nothing printed after
@@ -2077,6 +2134,27 @@ standards since 10-18, widened to a worktree and its logs. See
 
 ## Moved to the code standards
 
+- **A byte or allocation count runs once under -race before it lands**
+  (12-09, 12-10, 12-13). On 12-13 36f6f507ae added
+  TestWriterStreamAllocates, a TotalAlloc budget of 10 times a 1 MB
+  stream, and ran internal/redact without -race. Under -race it took
+  138 times, red on every finished race job and in halfking's fork's
+  CI, until da6dc9bde4 (#10100). The 12-09 and 12-10 evidence (five
+  budgets, the pool that must be warm, 9b5082f62f's count of what the
+  pool made) is in the code standards' row.
+- **A change runs every package built on what it changes** was missed
+  on 12-14: 2eedb0befd gave every saved provider an Edited stamp, ran
+  provider, davsync and backup, and its body said no other package
+  "compares a provider's JSON whole that I found". internal/gui's
+  TestProviderSaveLocalPresetAtItsURLs did, red on ubuntu and macOS CI
+  until 9532a6a7ca. A new field on a saved struct runs every package
+  that reads the file; a grep for one is not that run.
+- **Chosen tests inside a package miss that package's guards** was
+  missed again on 12-13: d7a85c7896 added the first agent field with no
+  Options, ran internal/agent with a `-run` of its own words, and the
+  every-agent loops in the package's tests panicked on CI until
+  768ac7b437. It fixed the non-test readers of that field and not the
+  tests that read it the same way.
 - **A test that counts days holds every clock it reads** (10-15,
   12-03, 12-12). On 12-12 TestGLM54UsageRowPriced stamped its calls a
   minute before the real now and summed Today; CI reached it at 00:01
@@ -2138,7 +2216,11 @@ standards since 10-18, widened to a worktree and its logs. See
   after 8c00b130f5 took the least of five polls: the extra bytes were
   in every round, from os.Environ() copying ~25,000 slots earlier tests
   left. A profile of the full package run against a lone run found it;
-  00bf1c0852 compacts the environment first.
+  00bf1c0852 compacts the environment first. On 12-14 97c235af37's
+  TestCapturedBodyGrowsToTheLimit read TotalAlloc once, beside the
+  package's own allocBytes (least of three runs), and was 1480 bytes
+  over on macOS CI (#10143, 40eab4564f). Grep the package for its
+  helper before writing a MemStats pair.
 - **A path or rule that differs by OS is tested on each OS** (10-11,
   12-04, 12-05). On 12-05 32a6edd7ae's TestCindyOffReadsNoneOfItsAgyOrCodex
   placed Cindy's files under CindyDirs() and then set XDG_CONFIG_HOME.

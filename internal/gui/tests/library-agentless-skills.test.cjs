@@ -10,6 +10,11 @@
 // every language, both engines, the app with no agents at 1100px and a
 // browser in gateway mode at 420px: no sideways scroll, no native select.
 // No backend: the API is faked here.
+// new_niu_ma on X: in the Docker instance the Skills tab had no Update by
+// themselves. Under the list, Advanced holds it with no agent here too
+// (what it fetches again is what the other magpies take), and none of the
+// agents' settings: how and where they get skills, an agent's own by the
+// same name. Switched on, it posts at once, with no sheet about agents.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -32,6 +37,9 @@ const fixture = (st) => ({
   foundSkills: st.gateway ? [{ name: "agent-own", description: "Own", agents: ["claude"] }] : [],
   projects: st.gateway ? [{ path: `${HOME}/code/app`, skills: { pdf: ["claude"] } }] : [],
   problems: [], foundServers: [], servers: [],
+  autoUpdateSkills: !!st.on,
+  // left from agents this page doesn't show: not counted, not asked about
+  ...st.gateway ? { copySkills: true, skillOwnWay: "", sameNameSkills: [{ name: "pdf", same: false, given: ["claude"], path: `${HOME}/.claude/skills/pdf`, libPath: `${HOME}/.magpie/library/skills/pdf` }] } : {},
 });
 
 let I18N;
@@ -54,6 +62,12 @@ function server(lang, st) {
     if (url.pathname === "/api/library") return json(fixture(st));
     if (url.pathname.startsWith("/api/library/market/")) return json({ items: [] });
     if (url.pathname === "/api/library/skills/check") return json({ ...fixture(st) });
+    if (url.pathname === "/api/library/skills/auto-update") {
+      const body = req.postDataJSON();
+      st.posts.push(body);
+      st.on = body.on;
+      return json({ ...fixture(st), result: { changed: [], updated: [] } });
+    }
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/groups") return json({ groups: [] });
@@ -100,7 +114,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await t.test(`${lang} ${width}px`, async () => {
         const w = (key, vars) => tr(lang, key, vars);
         const web = width < 800;
-        const st = { web, gateway: web };
+        const st = { web, gateway: web, on: false, posts: [] };
         const where = web ? "gateway mode" : "no agents";
         const errors = [];
         const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
@@ -130,6 +144,23 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.ok(await v.locator('.mk[data-market="skills"]').count(), `${where}: no Discover`);
         assert.equal(await page.locator("select").count(), 0);
         assert.deepEqual(await sideways(page), [], `${where}: sideways scroll, skills`);
+
+        // Advanced under the list: Update by themselves, and nothing of agents
+        const more = v.locator(".lib-skillmore");
+        await more.waitFor({ state: "attached" });
+        assert.equal(await more.evaluate((d) => d.open), false, `${where}: Advanced open with the switch off`);
+        await more.locator("> summary").click();
+        const auto = v.locator(".lib-skillauto .lib-row");
+        await auto.waitFor();
+        assert.equal((await auto.locator(".name").textContent()).trim(), w("Update by themselves"), where);
+        for (const gone of ["#lib-skillhow", "#lib-skillwhere", ".lib-ownway"]) assert.equal(await more.locator(gone).count(), 0, `${where}: ${gone} is shown`);
+        assert.deepEqual(await sideways(page), [], `${where}: sideways scroll, Advanced`);
+        const box = await auto.boundingBox();
+        assert.ok(box.x >= 0 && box.x + box.width <= width, `${where}: the switch's row out of the window: ${JSON.stringify(box)}`);
+        await auto.locator('[role="switch"]').click();
+        await page.waitForFunction(() => document.querySelector('#view-library .lib-skillauto [role="switch"]')?.getAttribute("aria-checked") === "true");
+        assert.equal(await page.locator(".lib-ownwayask").count(), 0, `${where}: asked about agents' own skills`);
+        assert.deepEqual(st.posts, [{ on: true }], where);
 
         // Instructions: the sets, who takes them, and no Agents list
         await pick(page, w("Instructions"));

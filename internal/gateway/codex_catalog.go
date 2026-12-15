@@ -68,7 +68,9 @@ func (s *Server) codexCatalog(w http.ResponseWriter, r *http.Request) {
 	// the Codex app reads the first 100 alone (codexcat.AppList): a ChatGPT
 	// account's own models and the ones this key's Codex used are among
 	// them, and kept when the end is cut
-	entries := codexcat.Entries(ms, 0)
+	// audio only to a Codex that knows the word (codexcat.TakesAudio):
+	// one before it fails its whole config on it
+	entries := codexcat.EntriesAudio(ms, 0, codexcat.TakesAudio(r.URL.Query().Get("client_version")))
 	codexcat.FitOwn(entries, usage.CodexUsedBy(access.Caller(r.Context()).KeyID), codexcat.OwnIn(ms))
 	for _, e := range entries {
 		var one bytes.Buffer

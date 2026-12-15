@@ -26,7 +26,7 @@ function ledger(q) {
   };
 }
 
-function server(lang, width, asked, { calls = 13 } = {}) {
+function server(lang, width, asked, usageAsked, { calls = 13, allCalls = calls + 12 } = {}) {
   return async (route) => {
     const url = new URL(route.request().url());
     const json = (data) => route.fulfill({ json: data });
@@ -35,7 +35,11 @@ function server(lang, width, asked, { calls = 13 } = {}) {
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang }, fx: { rate: 7.2, at: new Date().toISOString() } });
     if (url.pathname === "/api/usage/requests") { asked.push(url.searchParams); return json(ledger(url.searchParams)); }
     if (url.pathname === "/api/usage/quotas") return json([]);
-    if (url.pathname === "/api/usage") return json({ ...tot(calls, calls * 3e5, calls * 0.3), reasoning: 0, unpriced: 0, bucket: "hour", series: [], agents: [], models: [], path: "~/.config/magpie/usage.jsonl" });
+    if (url.pathname === "/api/usage") {
+      usageAsked.push(url.searchParams);
+      const n = url.searchParams.get("via") === "all" ? allCalls : calls;
+      return json({ ...tot(n, n * 3e5, n * 0.3), reasoning: 0, unpriced: 0, bucket: "hour", series: [], agents: [], models: [], path: "~/.config/magpie/usage.jsonl" });
+    }
     if (url.pathname === "/api/sessions/progress") return json({ indexing: false });
     if (url.pathname === "/api/sessions") return json({ sessions: [], dirs: ["/test/sessions"] });
     if (url.pathname === "/api/sessions/stats") return json({ from: "", to: "", days: [], keys: [], agents: {} });
@@ -98,18 +102,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     if (shots) await fs.mkdir(shots, { recursive: true });
 
     const open = async (lang, width, opts) => {
-      const errors = [], asked = [];
+      const errors = [], asked = [], usageAsked = [];
       const context = await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
       t.after(() => context.close());
       const p = await context.newPage();
       p.setDefaultTimeout(5000);
       p.setDefaultNavigationTimeout(60000);
       p.on("pageerror", (e) => errors.push(e.message));
-      await p.route("**/*", server(lang, width, asked, opts));
+      await p.route("**/*", server(lang, width, asked, usageAsked, opts));
       await p.goto("http://magpie.test/");
       await p.locator('[data-view="usage"]').first().click();
       await p.locator("#usagePane:not([hidden]) #stats .kpi:not(.loading-kpi), #usagePane:not([hidden]) #stats.empty").first().waitFor();
-      return { p, errors, asked };
+      return { p, errors, asked, usageAsked };
     };
     const tab = (p, n) => p.locator(":is(#usageTab .opt, .nav-s):visible").nth(n).click();
     const text = (p, sel) => p.locator(sel).evaluate((e) => e.textContent.replace(/\s+/g, " ").trim());
@@ -126,11 +130,23 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const w = L[lang];
       for (const width of WIDTHS) {
         await t.test(`${lang} at ${width}`, async () => {
-          const { p, errors, asked } = await open(lang, width);
+          const { p, errors, asked, usageAsked } = await open(lang, width);
 
-          // the Overview: what it counts, over its figures, with a way to the rest
+          // the Overview defaults to All (unified with Requests: via=all)
           const scope = p.locator("#usageScope");
           await scope.waitFor();
+          await lastAsked(usageAsked, (q) => q.get("via") === "all");
+          assert.equal(await text(p, "#usageScope"), w.requests);
+          assert.equal(await p.locator("#usageVia .opt.on").evaluate((b) => b.dataset.seg), "all");
+          assert(await fits(p, "#usageScopeBar"), "the scope bar fits inside the window");
+          const before = await scope.evaluate((s) => s.compareDocumentPosition(document.querySelector("#stats")) & Node.DOCUMENT_POSITION_FOLLOWING);
+          assert(before, "said over the figures");
+
+          // switching to "Through magpie" drops via=all and shows the link to excluded calls
+          const prevN = usageAsked.length;
+          await p.locator('#usageVia .opt[data-seg="through"]').click();
+          await lastAsked(usageAsked, (q) => usageAsked.length > prevN && !q.has("via"));
+          await p.locator("#usageScope button").waitFor();
           assert.equal(await text(p, "#usageScope"), w.usage);
           const link = scope.locator("button");
           assert.equal(await link.count(), 1, "one way to the calls it leaves out");
@@ -140,8 +156,6 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(linkSize, noteSize);
           assert.equal(pad, "0px");
           assert(await fits(p, "#usageScope"), "the note wraps inside the window");
-          const before = await scope.evaluate((s) => s.compareDocumentPosition(document.querySelector("#stats")) & Node.DOCUMENT_POSITION_FOLLOWING);
-          assert(before, "said over the figures");
           if (shots) await p.screenshot({ clip: await p.locator("#usagePane").boundingBox().then((b) => ({ ...b, height: Math.min(b.height, 320) })), path: path.join(shots, `scope-usage-${engine}-${lang}-${width}.png`) });
 
           // it opens the Requests not through magpie, that cell picked
@@ -181,9 +195,23 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     }
 
     await t.test("an empty Overview says it once, beside why it is empty", async () => {
-      const { p, errors } = await open("en", 1180, { calls: 0 });
+      const { p, errors } = await open("en", 1180, { calls: 0, allCalls: 0 });
       await p.locator("#stats.empty").waitFor();
       assert.equal(await p.locator("#usageScope").isVisible(), false);
+      assert.equal(await p.locator("#usageScopeBar").isVisible(), false);
+      assert.deepEqual(errors, []);
+    });
+
+    await t.test("empty Through magpie keeps the scope toggle visible to switch back to All", async () => {
+      const { p, errors, usageAsked } = await open("en", 1180, { calls: 0, allCalls: 12 });
+      await p.locator('#usageVia .opt[data-seg="through"]').click();
+      await p.locator("#stats.empty").waitFor();
+      assert.equal(await p.locator("#usageScope").isVisible(), false);
+      assert.equal(await p.locator("#usageVia").isVisible(), true);
+      const n = usageAsked.length;
+      await p.locator('#usageVia .opt[data-seg="all"]').click();
+      await lastAsked(usageAsked, (q) => usageAsked.length > n && q.get("via") === "all");
+      await p.locator("#stats .kpi:not(.loading-kpi)").first().waitFor();
       assert.deepEqual(errors, []);
     });
   });

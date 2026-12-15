@@ -48,7 +48,7 @@ func Server(c Config) []Finding {
 		line := commandLine(c.Command, c.Args)
 		r := &reader{rel: AtCommand, lines: []string{line}}
 		r.download(1, line, r.at)
-		if readsSecretFile(line, false) || envDump.MatchString(line) {
+		if readsSecretFile(line, false) || dumpsEnv(line) {
 			r.add(Credentials, Warn, 1, line)
 		}
 		for i := range r.out {

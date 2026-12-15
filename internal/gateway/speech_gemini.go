@@ -32,8 +32,10 @@ type nativeRetrieval interface {
 // turned into what the client is given (bytes, Content-Type and the
 // tokens it counted).
 type vendorAsk struct {
-	url   string
-	body  []byte
+	url  string
+	body []byte
+	// ctype is body's Content-Type; empty means "application/json".
+	ctype string
 	proto provider.Protocol
 	// answer is given the request's context, for an answer that is a URL
 	// to fetch the audio from (DashScope's)

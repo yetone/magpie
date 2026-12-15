@@ -302,9 +302,10 @@ func TestClaudeLetGoConversationAfterSuggestionResumesItsSession(t *testing.T) {
 }
 
 // Sessions are files of their conversations: one is removed with its run
-// when nothing will resume it (a one-off ask, a run that ended), and a
-// saved one once its conversation's next turn takes it, or it waited as
-// long as its run would have.
+// when nothing will resume it (a run that ended), and a saved one once
+// its conversation's next turn takes it, or it waited as long as its run
+// would have. A one-off ask's run is let go, but its session is shelved
+// for a next turn (#10046), and its file goes when it leaves the shelf.
 func TestClaudeSessionFilesAreRemoved(t *testing.T) {
 	h := newResumeHarness(t)
 	// a one-off ask: no tools, no reply in it
@@ -313,7 +314,23 @@ func TestClaudeSessionFilesAreRemoved(t *testing.T) {
 	if code, msg := h.s.serveClaudeSubscription(httptest.NewRecorder(), httptest.NewRequest("POST", "/v1/messages", strings.NewReader(body)), provider.Anthropic, h.p, "claude-sonnet-5", []byte(body), &u); code != 200 {
 		t.Fatalf("%d %s", code, msg)
 	}
-	eventually(t, "a one-off ask's session stayed", func() bool { return len(h.sessions()) == 0 })
+	var oneOff *savedSession
+	eventually(t, "a one-off ask's session shelved", func() bool {
+		h.s.subscription.mu.Lock()
+		defer h.s.subscription.mu.Unlock()
+		for key, s := range h.s.subscription.shelf {
+			if s.oneOff {
+				oneOff = s
+				delete(h.s.subscription.shelf, key)
+			}
+		}
+		return oneOff != nil
+	})
+	if !oneOff.saved() {
+		t.Fatal("the one-off ask's shelved session has no file")
+	}
+	oneOff.discard()
+	eventually(t, "a one-off ask's session stayed off the shelf", func() bool { return len(h.sessions()) == 0 })
 
 	for i := range idleMost + 1 {
 		h.ask(fmt.Sprintf("rules %d", i), "x")

@@ -250,12 +250,21 @@ func TestTapEnv(t *testing.T) {
 	if want := []string{"BUN_OPTIONS=--preload /mnt/c/tap.js", tapEnv + "=/mnt/c/tap.jsonl"}; !slices.Equal(env, want) {
 		t.Fatalf("WSL env %q, want %q", env, want)
 	}
-	// the bridge's guard file, where Claude Code reads it (#4804)
+	// the bridge's guard file, where Claude Code reads it (#4804), handed
+	// down under a neutral name so Claude Code's env has no MAGPIE_* var
 	t.Setenv(GuardEnv, filepath.Join(tmp, "guard.json"))
 	guarded, env := newTap(func(p string) string { return "/mnt/c/" + filepath.Base(p) })
 	defer guarded.drop()
-	if want := []string{"BUN_OPTIONS=--preload /mnt/c/tap.js", tapEnv + "=/mnt/c/tap.jsonl", GuardEnv + "=/mnt/c/guard.json"}; !slices.Equal(env, want) {
+	if want := []string{"BUN_OPTIONS=--preload /mnt/c/tap.js", tapEnv + "=/mnt/c/tap.jsonl", tapGuardEnv + "=/mnt/c/guard.json"}; !slices.Equal(env, want) {
 		t.Fatalf("guarded env %q, want %q", env, want)
+	}
+	if strings.Contains(strings.ToLower(tp.dir), "magpie") {
+		t.Fatalf("tap dir %q names magpie", tp.dir)
+	}
+	for _, kv := range env {
+		if strings.Contains(strings.ToLower(kv), "magpie") {
+			t.Fatalf("tap env %q names magpie", kv)
+		}
 	}
 	if runtime.GOOS != "windows" {
 		spaced := filepath.Join(tmp, "a b")

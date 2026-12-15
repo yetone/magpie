@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"sync"
 )
 
 // An upstream's event stream can end with its error written as a JSON
@@ -37,8 +38,18 @@ func bareErrors(r io.Reader) io.Reader {
 type bareErrorReader struct {
 	r   io.Reader
 	in  []byte // read and not yet judged: a line not ended
+	buf []byte // in's buffer, what is read goes in after it
 	out []byte // judged, to hand on
-	err error
+	// view: out is lines of buf as they came, from viewAt on, not yet
+	// handed on; what judge writes itself (a value held, an error event)
+	// goes into own, with out copied there first
+	view   bool
+	viewAt int
+	own    []byte
+	// gone: how much of out was handed on; out's buffer is used again
+	// once all of it was
+	gone int
+	err  error
 	// mid: what went on last stopped inside a line, whose rest goes on
 	// as it comes
 	mid bool
@@ -46,35 +57,99 @@ type bareErrorReader struct {
 	bare []byte
 	// blank: the last line handed on was blank, or none was; an event
 	// written in is set apart from a data line before it otherwise
-	blank   bool
-	scratch []byte
+	blank bool
 }
 
+// bareRead is how much bareErrorReader reads from its stream at a time.
+const bareRead = 32 << 10
+
 func (b *bareErrorReader) Read(p []byte) (int, error) {
-	for len(b.out) == 0 {
+	for b.gone == len(b.out) {
 		if b.err != nil {
 			if len(b.in) > 0 || len(b.bare) > 0 {
 				b.judge(true)
 				continue
 			}
+			b.free()
 			return 0, b.err
 		}
-		if b.scratch == nil {
-			b.scratch = make([]byte, 32<<10)
+		// what is held of a line moves to the front of in's buffer, and
+		// the stream is read into the room after it: a long reply's
+		// every read was copied once more, into an in grown afresh as
+		// judge took lines off its front, and judged into an out made
+		// afresh each time (34 MB of a live magpie's 35 minutes)
+		if len(b.buf)-len(b.in) < bareRead {
+			was := b.buf
+			if was == nil {
+				// a reply's first buffer is the last one's, once that was
+				// read to its end: ~32 KB a reply made afresh
+				b.buf = bareBufs.Get().(*[bareRead]byte)[:]
+			} else {
+				b.buf = make([]byte, max(2*len(b.buf), len(b.in)+bareRead))
+			}
+			b.in = b.buf[:copy(b.buf, b.in)]
+			if cap(was) == bareRead {
+				bareBufs.Put((*[bareRead]byte)(was))
+			}
+		} else {
+			b.in = b.buf[:copy(b.buf, b.in)]
 		}
-		n, err := b.r.Read(b.scratch)
-		b.in = append(b.in, b.scratch[:n]...)
+		n, err := b.r.Read(b.buf[len(b.in):])
+		b.in = b.in[:len(b.in)+n]
 		b.err = err
 		if n > 0 {
 			b.judge(false)
 		}
 	}
-	n := copy(p, b.out)
-	b.out = b.out[n:]
-	if len(b.out) == 0 {
-		b.out = nil
+	n := copy(p, b.out[b.gone:])
+	b.gone += n
+	if b.gone == len(b.out) {
+		b.out, b.gone, b.view = b.own[:0], 0, false
 	}
 	return n, nil
+}
+
+// bareBufs are bareErrorReader's first buffers, given back once a
+// stream was read to its end and all of it handed on.
+var bareBufs = sync.Pool{New: func() any { return new([bareRead]byte) }}
+
+// free gives buf back at the stream's end: all of it was handed on, out
+// is in own, and nothing reads buf again.
+func (b *bareErrorReader) free() {
+	if cap(b.buf) == bareRead {
+		bareBufs.Put((*[bareRead]byte)(b.buf))
+	}
+	b.buf, b.in = nil, nil
+}
+
+// pass hands on x, lines of buf going on as they came: where they are,
+// while they follow what out holds of buf. Every line was copied into
+// out (~170 KB of a long reply, BenchmarkScratchLongStream). buf is read
+// into again only once out is all handed on.
+func (b *bareErrorReader) pass(x []byte) {
+	if len(x) == 0 {
+		return
+	}
+	at := cap(b.buf) - cap(x) // x's place in buf: in and its lines run to buf's end
+	switch {
+	case len(b.out) == 0:
+		b.out, b.view, b.viewAt = x[:len(x):len(x)], true, at
+	case b.view && b.viewAt+len(b.out) == at:
+		b.out = b.buf[b.viewAt : at+len(x) : at+len(x)]
+	default:
+		b.write(x)
+	}
+}
+
+// write hands on x, bytes of judge's own or not following what out
+// holds: copied into own.
+func (b *bareErrorReader) write(x []byte) {
+	if b.view {
+		b.own = append(b.own[:0], b.out...)
+		b.out, b.view = b.own, false
+	}
+	b.out = append(b.out, x...)
+	b.own = b.out
 }
 
 // judge moves what of in can be judged to out; at the body's end
@@ -85,11 +160,11 @@ func (b *bareErrorReader) judge(eof bool) {
 		if b.mid {
 			// the rest of a line that went on already
 			if i < 0 {
-				b.out = append(b.out, b.in...)
+				b.pass(b.in)
 				b.in = b.in[:0]
 				return
 			}
-			b.out = append(b.out, b.in[:i+1]...)
+			b.pass(b.in[:i+1])
 			b.in = b.in[i+1:]
 			b.mid, b.blank = false, false
 			continue
@@ -102,7 +177,7 @@ func (b *bareErrorReader) judge(eof bool) {
 			line, b.in = b.in, b.in[:0]
 		case b.bare == nil && !mayBeBare(b.in):
 			// a line under way that can't be one: on now, as it came
-			b.out = append(b.out, b.in...)
+			b.pass(b.in)
 			b.in = b.in[:0]
 			b.mid = true
 			return
@@ -128,7 +203,7 @@ func (b *bareErrorReader) judge(eof bool) {
 			b.settle()
 			continue
 		}
-		b.out = append(b.out, line...)
+		b.pass(line)
 		b.blank = len(t) == 0
 	}
 }
@@ -150,16 +225,16 @@ func (b *bareErrorReader) settle() {
 		return
 	}
 	if !b.blank {
-		b.out = append(b.out, '\n')
+		b.write([]byte{'\n'})
 	}
-	b.out = append(b.out, "data: "...)
-	b.out = append(b.out, data...)
-	b.out = append(b.out, "\n\n"...)
+	b.write([]byte("data: "))
+	b.write(data)
+	b.write([]byte("\n\n"))
 	b.bare, b.blank = nil, true
 }
 
 func (b *bareErrorReader) release() {
-	b.out = append(b.out, b.bare...)
+	b.write(b.bare)
 	b.blank = len(bytes.TrimSpace(b.bare)) == 0
 	b.bare = nil
 }

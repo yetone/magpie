@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/memory"
 	"github.com/yetone/magpie/internal/sessions"
@@ -163,15 +164,19 @@ func TestReadsQuietSessionsOnce(t *testing.T) {
 	if res, err := Run(context.Background(), "auto/m", sb.complete); err != nil || res.Read != 0 || len(sb.asked) != 1 {
 		t.Fatalf("read again: %+v %v %q", res, err, sb.asked)
 	}
-	// it went on: read again, once quiet, with the model picked; the same
-	// memories aren't added twice
+	// it went on: read again, once quiet, with the model picked, from
+	// where the last read ended (its new turn alone); the same memories
+	// aren't added twice
 	sb.at = sb.at.Add(time.Hour)
 	sb.list[0].Last = sb.at.Add(-40 * time.Minute)
+	tr := sb.trs["quiet"]
+	tr.Parts = append(slices.Clone(tr.Parts), sessions.Part{Role: "user", Kind: "text", Text: "quiet: never use npm here, pnpm only"})
+	sb.trs["quiet"] = tr
 	on(t, "picked/m")
 	if res, err := Run(context.Background(), "auto/m", sb.complete); err != nil || res.Read != 2 || res.Added != 0 {
 		t.Fatalf("%+v %v %q", res, err, sb.asked)
 	}
-	if got := sb.asked[1:]; got[0] != "picked/m User: quiet: we deploy with make ship" || got[1] != "picked/m User: going: one" {
+	if got := sb.asked[1:]; got[0] != "picked/m User: quiet: never use npm here, pnpm only" || got[1] != "picked/m User: going: one" {
 		t.Fatalf("%q", got)
 	}
 	if n := len(memories(t)); n != 3 {
@@ -243,19 +248,29 @@ func TestWhatIsSent(t *testing.T) {
 	}
 }
 
-// A long conversation is cut to its start and end within budget, never
-// mid-rune.
+// A long conversation is sent in order until budget is full, never
+// mid-rune, and used says how far it went; one turn alone longer than
+// budget is cut to it and still counted gone through.
 func TestLongConversationCut(t *testing.T) {
 	var parts []sessions.Part
 	for i := range 200 {
 		parts = append(parts, sessions.Part{Role: "user", Kind: "text", Text: fmt.Sprintf("turn %d 用中文回答", i)}, sessions.Part{Role: "assistant", Kind: "text", Text: strings.Repeat("长", 3000)})
 	}
-	s, turns := transcript(sessions.Transcript{Parts: parts})
-	if turns != 200 || len(s) > budget+20 || !strings.Contains(s, "turn 0 ") || !strings.Contains(s, "turn 199 ") || !strings.Contains(s, "[…]") || !strings.ContainsRune(s, '长') {
-		t.Fatalf("%d %d", turns, len(s))
+	s, turns, used := upTo(parts)
+	if len(s) > budget || used >= len(parts) || used == 0 || turns != (used+1)/2 || !strings.Contains(s, "turn 0 ") || strings.Contains(s, "turn 199 ") || !strings.ContainsRune(s, '长') {
+		t.Fatalf("%d turns, %d used, %d bytes", turns, used, len(s))
 	}
-	if !strings.Contains(s, "…") || strings.ContainsRune(s, '�') {
+	if !strings.Contains(s, "…") || strings.ContainsRune(s, '�') || !utf8.ValidString(s) {
 		t.Fatal("cut badly")
+	}
+	// what is left starts where used ends
+	rest, _, _ := upTo(parts[used:])
+	if strings.Contains(rest, "turn 0 ") || !strings.HasPrefix(rest, "User: turn ") && !strings.HasPrefix(rest, "Assistant: ") {
+		t.Fatalf("%.40q", rest)
+	}
+	long := []sessions.Part{{Role: "user", Kind: "text", Text: strings.Repeat("长", 4000) + strings.Repeat("x", 30000)}}
+	if s, turns, used := upTo(long); len(s) > budget || turns != 1 || used != 1 || !utf8.ValidString(s) {
+		t.Fatalf("%d %d %d", len(s), turns, used)
 	}
 }
 
@@ -720,9 +735,13 @@ func TestSecondConversationPutsItInUse(t *testing.T) {
 			}
 		}
 	}
-	// a goes on and is read again: still one conversation
+	// a goes on, with a turn of the user's, and is read again: still one
+	// conversation
 	sb.at = sb.at.Add(time.Hour)
 	sb.list[0].Last = sb.at.Add(-40 * time.Minute)
+	tr := sb.trs["a"]
+	tr.Parts = append(slices.Clone(tr.Parts), sessions.Part{Role: "user", Kind: "text", Text: "pnpm for now, and tabs, as I said"})
+	sb.trs["a"] = tr
 	if res, err := Run(context.Background(), "a/m", sb.complete); err != nil || res.Read != 1 || res.Added != 0 {
 		t.Fatalf("%+v %v", res, err)
 	}

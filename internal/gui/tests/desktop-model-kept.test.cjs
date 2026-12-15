@@ -113,6 +113,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await box.waitFor();
         const rows = () => box.locator(".am-mr").evaluateAll((es) => es.map((e) => [e.querySelector(".n").textContent, e.getAttribute("aria-checked")]));
         assert.deepEqual(await rows(), [["DeepSeek V4", "true"], ["grok-4.6", "true"], ["Kimi K2.6", "false"], ["GLM-5.1", "false"]]);
+        const tags = box.locator(".am-mr .am-tag");
+        const outside = await page.evaluate(() => t("Outside scope"));
+        assert.deepEqual(await tags.allTextContents(), [outside, outside]);
+        const hint = await page.evaluate(() => t("Outside this agent's visible range. Selecting it expands the range"));
+        assert.equal(await box.locator(".am-mr").nth(2).getAttribute("title"), "opencode-go/kimi-k2.6\n" + hint);
         if (where === "window") {
           assert.deepEqual(await box.locator(".am-rail .am-ri .c").allInnerTexts(), ["2/4", "1/1", "1/1", "0/2"]);
         } else assert.equal(await box.locator(".am-rail .am-ri").count(), 0, "a rail at 420px");
@@ -129,6 +134,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await posted(1);
         assert.deepEqual(fx.posts[0].widen, ["opencode-go/kimi-k2.6"]);
         assert.deepEqual(fx.posts[0].hidden, ["opencode-go/glm-5.1"]);
+        assert.equal(await tags.count(), 0, "GLM is now in range but still unticked");
         const some = await page.evaluate(() => t("Showing {shown} / {listed} models", { shown: 3, listed: 4 }));
         await page.waitForFunction((s) => document.querySelector(".ag-menu .v")?.textContent === s, some);
         // GLM ticked after: listed now, so no widen

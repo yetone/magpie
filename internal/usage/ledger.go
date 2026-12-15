@@ -208,7 +208,7 @@ func (f Filter) keepsRecord(r *Record, codexIdentity bool, subagent, parentAgent
 	if f.RouteID != 0 && r.RouteID != f.RouteID {
 		return false
 	}
-	if f.Model != "" && r.Model != f.Model && !sameGroupModel(r.Model, f.Model) {
+	if f.Model != "" && !strings.EqualFold(r.Model, f.Model) && !sameGroupModel(r.Model, f.Model) {
 		return false
 	}
 	if f.Agent != "" && ReportedAs(r.Agent) != f.Agent {
@@ -497,8 +497,8 @@ func ledgerMatched(since, until time.Time, f Filter, recs []Record, logs []sessi
 		if !f.keepsRow(&row) {
 			return
 		}
-		if pr != nil && r.Input+r.Output > 0 {
-			row.Cost, row.Priced = r.CostAt(*pr), true
+		if r.pricedBy(pr) {
+			row.Cost, row.Priced = r.costBy(pr), true
 		}
 		row.Agent, row.Client = reportedAs(r.Agent)
 		if !r.IsRejected() {
@@ -903,18 +903,24 @@ func timeline(p Period, now, first time.Time) (since time.Time, bucket string, p
 	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	bucket, pts = "day", []Point{}
 	var n, hours int
-	// a rolling window ends now: an hour each of two days or less, else a
-	// day each from when it began (#2075)
+	// a rolling window ends now: clock hours (:00) through now's hour for two
+	// days or less, else calendar days from its first day (#2075). Call
+	// filtering still uses exact p.Since(now) = now-d.
 	if d := p.Last(); d > 0 {
 		since = now.Add(-d)
 		if d <= 48*time.Hour {
 			bucket = "hour"
-			for h := 0; h <= int(d.Hours()); h++ {
-				t := since.Add(time.Duration(h) * time.Hour)
+			floorHour := func(t time.Time) time.Time {
+				return t.Add(-time.Duration(t.Minute())*time.Minute - time.Duration(t.Second())*time.Second - time.Duration(t.Nanosecond()))
+			}
+			since = floorHour(since)
+			end := floorHour(now)
+			for t := since; !t.After(end); t = t.Add(time.Hour) {
 				pts = append(pts, Point{Label: hourLabel(t), Time: t})
 			}
 		} else {
-			n = int(d.Hours())/24 + 1
+			since = time.Date(since.Year(), since.Month(), since.Day(), 0, 0, 0, 0, since.Location())
+			n = calendarDays(since, day) + 1
 			for i := 0; i < n; i++ {
 				t := since.AddDate(0, 0, i)
 				pts = append(pts, Point{Label: t.Format("Jan 2"), Time: t})
@@ -1039,7 +1045,7 @@ func (t *Totals) addRow(r Row) {
 	switch {
 	case r.Priced:
 		t.Cost += r.Cost
-	case r.Input+r.Output > 0:
+	case r.billable():
 		t.Unpriced++
 	}
 }
@@ -1219,7 +1225,7 @@ func (r *Row) key(by string) string {
 	case "agent":
 		return r.Agent
 	case "modelAt":
-		return ModelAtKey(r.Provider, r.Model)
+		return ModelAtKey(r.Provider, strings.ToLower(r.Model))
 	case "callerKey":
 		if r.CallerKeyID == "" {
 			return NoCallerKey
@@ -1231,7 +1237,7 @@ func (r *Row) key(by string) string {
 		}
 		return r.Computer
 	}
-	return r.Model
+	return strings.ToLower(r.Model)
 }
 
 // keyer is Row.key for many rows, made once for each provider and model:
@@ -1251,14 +1257,14 @@ func (m keyer) key(r *Row, by string) string {
 	if by != "modelAt" && by != "model" {
 		return r.key(by)
 	}
-	model := r.Model
-	if m.public != nil {
-		var ok bool
-		model, ok = m.models[r.Model]
-		if !ok {
-			model = m.public(r.Model)
-			m.models[r.Model] = model
+	model, ok := m.models[r.Model]
+	if !ok {
+		model = r.Model
+		if m.public != nil {
+			model = m.public(model)
 		}
+		model = strings.ToLower(model)
+		m.models[r.Model] = model
 	}
 	if by == "model" {
 		return model

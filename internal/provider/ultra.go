@@ -8,6 +8,15 @@ import (
 	"github.com/yetone/magpie/internal/lazyre"
 )
 
+// PersistentEffort is Codex's Persistent mode (持续模式 in its app): a
+// level the ChatGPT backend lists on the models that have it (GPT-6.3
+// Astra), which Codex sends as reasoning effort "disabled" with the
+// entry's persistent_instructions (codex-rs protocol
+// openai_models/reasoning_effort.rs). The Codex app offers it on a model
+// whose entry lists it. Never added to a model whose vendor doesn't list
+// it: only a group with such a member offers it beside the others.
+const PersistentEffort = "persistent"
+
 // Codex's Ultra is not a level an API takes: Codex sends the model its max
 // (or the entry's multi_agent_reasoning_effort) and, on a thread at
 // multi-agent V2, hands parts of the task to agents of its own unasked
@@ -54,5 +63,7 @@ func withUltra(model string, efforts []string) []string {
 	if !slices.Contains(efforts, "max") || slices.Contains(efforts, "ultra") || !OffersUltra(model) {
 		return efforts
 	}
-	return append(slices.Clone(efforts), "ultra")
+	// right after max: Persistent, where a list has it, stays last
+	i := slices.Index(efforts, "max") + 1
+	return slices.Insert(slices.Clone(efforts), i, "ultra")
 }

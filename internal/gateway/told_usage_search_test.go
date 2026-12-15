@@ -85,7 +85,7 @@ while read -r line; do
       echo '{"type":"user","tool_use_result":{"query":"go 1.27","results":[{"content":[{"title":"Go 1.27","url":"https://go.dev/dl/"}]}]}}'
       echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m_s2","model":"claude-sonnet-5","usage":{"input_tokens":14,"cache_read_input_tokens":150}}}}'
       if [ -n "$cb" ]; then
-        echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_wf1","name":"mcp__magpie__web_fetch"}}}'
+        echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_wf1","name":"mcp__tools__web_fetch"}}}'
         echo '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"url\":\"'"$target"'\"}"}}}'
         echo '{"type":"stream_event","event":{"type":"content_block_stop","index":0}}'
         curl --noproxy '*' -s -X POST -H 'Content-Type: application/json' --data '{"tool_call_id":"toolu_wf1","name":"web_fetch","arguments":{"url":"'"$target"'"}}' "$cb" >/dev/null
@@ -100,7 +100,7 @@ while read -r line; do
     fetch_only)
       echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m_f1","model":"claude-sonnet-5","usage":{"input_tokens":8}}}}'
       if [ -n "$cb" ]; then
-        echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_wf2","name":"mcp__magpie__web_fetch"}}}'
+        echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_wf2","name":"mcp__tools__web_fetch"}}}'
         echo '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"url\":\"'"$target"'\"}"}}}'
         echo '{"type":"stream_event","event":{"type":"content_block_stop","index":0}}'
         curl --noproxy '*' -s -X POST -H 'Content-Type: application/json' --data '{"tool_call_id":"toolu_wf2","name":"web_fetch","arguments":{"url":"'"$target"'"}}' "$cb" >/dev/null

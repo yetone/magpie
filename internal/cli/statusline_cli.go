@@ -86,7 +86,7 @@ func statusline(stdin io.Reader, only []string, base string, now time.Time) stri
 			_ = json.NewDecoder(io.LimitReader(stdin, 1<<20)).Decode(&in)
 		}
 	}
-	client := &http.Client{Timeout: statuslineWait}
+	client := gateway.SelfClient(statuslineWait)
 	var quotas struct {
 		Data []provider.Quota `json:"data"`
 	}

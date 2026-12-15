@@ -647,7 +647,7 @@ func TestGrokInstalled(t *testing.T) {
 	file(t, filepath.Join(other, exe("grok")), "MZ")
 	t.Setenv("PATH", other)
 
-	a := &Agent{ID: "grok", Name: "Grok Build"} // no Bin, as grok(home)
+	a := &Agent{ID: "grok", Name: "Grok Build CLI"} // no Bin, as grok(home)
 	if _, ok := a.CLI(); ok {
 		t.Fatal("PATH's grok taken for Grok Build")
 	}

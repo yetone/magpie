@@ -68,7 +68,7 @@ func NewBridge(tools json.RawMessage, onCall func(Call), onDrop func(id string))
 	if err := checkTools(tools); err != nil {
 		return nil, err
 	}
-	dir, err := os.MkdirTemp("", "magpie-tools-")
+	dir, err := os.MkdirTemp("", "tui-tools-")
 	if err != nil {
 		return nil, err
 	}

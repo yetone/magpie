@@ -47,7 +47,7 @@ func readDistill() (*distillView, error) {
 	if err != nil {
 		return nil, err
 	}
-	st.Done = nil // the marks are the run's, not the page's
+	st.Done, st.Cursors = nil, nil // the marks and cursors are the run's, not the page's
 	v := &distillView{State: st, Auto: distillAuto(), Models: []modelRef{}, Running: memdistill.Running() && !memdistill.Dreaming(), Dreaming: memdistill.Dreaming(), Ranges: memdistill.Ranges}
 	// a magpie that doesn't serve the gateway can't read or tidy: its
 	// page says which one does instead of offering buttons that fail (#8204)
@@ -180,13 +180,17 @@ func completeAs(gw *gateway.Server, agent, ua string, ctx context.Context, model
 		case askLeast:
 			body = gateway.WithSideLeast(proto, body, model)
 		}
+		actx := ctx
 		if cool {
 			body, err = withTemperature(body, 0)
 			if err != nil {
 				return "", err
 			}
+			// magpie's own temperature, left out where the model
+			// refuses it (gateway.OwnSampling)
+			actx = gateway.OwnSampling(ctx)
 		}
-		rec, timedOut, err := sendAsk(gw, agent, ua, ctx, proto, path, body)
+		rec, timedOut, err := sendAsk(gw, agent, ua, actx, proto, path, body)
 		if err != nil {
 			return "", err
 		}

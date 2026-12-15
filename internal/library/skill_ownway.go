@@ -251,7 +251,7 @@ func skillFiles(dir string) (map[string][]byte, error) {
 		if err != nil {
 			return err
 		}
-		if p != dir && skipInSkill(d.Name()) {
+		if p != dir && SkipInSkill(d.Name()) {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}

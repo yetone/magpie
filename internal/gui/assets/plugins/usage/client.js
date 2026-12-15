@@ -43,7 +43,7 @@ magpie.plugin("usage", (ctx) => {
     <section class="subscription-usage" id="subscriptionUsage"></section>
     <div class="us-hid" id="quotaHid" hidden><button class="text us-hidline" type="button" aria-expanded="false"></button><div class="list" hidden></div></div>
     <div class="us-hid us-off" id="quotaOff" hidden><button class="text us-hidline" type="button" aria-expanded="false"></button><div class="list" hidden></div></div>
-    <p class="usage-note" id="usageScope"></p>
+    <div class="usage-scope-bar" id="usageScopeBar"><p class="usage-note" id="usageScope"></p><div class="segs sortby" id="usageVia"></div></div>
     <section class="stats" id="stats"></section>
     <section class="chart" id="chart"></section>
     <div class="row-head"><button class="fold" type="button" data-fold="agents" aria-expanded="true" aria-controls="usageAgents"><span class="label" data-t>Agents</span></button></div>
@@ -127,11 +127,11 @@ magpie.plugin("usage", (ctx) => {
     <div class="sess-grid" id="sessGrid" hidden>
       <section class="sess-card" id="sessProjects"></section>
       <section class="sess-card" id="sessModels"></section>
+      <section class="sess-card tall" id="sessTools"></section>
       <section class="sess-card" id="sessHours"></section>
       <section class="sess-card" id="sessTop"></section>
       <section class="sess-card" id="sessShape"></section>
       <section class="sess-card" id="sessSkills"></section>
-      <section class="sess-card wide" id="sessTools"></section>
     </div>
     <div class="row-head" id="sessListHead" hidden>
       <span class="label" data-t>Latest sessions</span>

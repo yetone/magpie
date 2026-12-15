@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unsafe"
 
 	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/provider"
@@ -97,28 +98,83 @@ func upstreamOf(b []byte) string {
 // what the upstream said of it — a relay's "end_turn" after a few words,
 // or nothing at all (蓝猫 on Discord). "" when this one says none.
 func upstreamStop(b []byte) string {
-	if !bodyHas(b, `stop_reason"`) && !bodyHas(b, `finish_reason"`) && !bodyHas(b, `"response.`) {
-		return ""
+	if !mayStop(b) {
+		return "" // v, which escapes to the decode, made only for a stop
 	}
-	var v struct {
-		Type       string `json:"type"`
+	var v stopFacts
+	return upstreamStopIn(b, &v)
+}
+
+// eventBytes is an event's data as bytes for the readers of every event
+// that take them, its own bytes, not a copy: each reads them and none
+// writes them (chatTail.see, searchTally.see, upstreamStop, upstreamOf,
+// upstreamTier). A copy for each was five allocations an event of every
+// translated reply.
+func eventBytes(data string) []byte {
+	return unsafe.Slice(unsafe.StringData(data), len(data))
+}
+
+// mayStop says whether b may name a stop upstreamStop reads, without
+// decoding it: a stop_reason; a Responses event's status (its type starts
+// "response.", but only an event with its response carries one, not each
+// delta); or a finish_reason that is not null (a Chat stream names one,
+// null, in every chunk till the last). Each delta of a Responses or Chat
+// stream was decoded for it, a Responses one by encoding/json, since its
+// "delta" is text where stopFacts reads an object.
+func mayStop(b []byte) bool {
+	if bodyHas(b, `stop_reason"`) || bodyHas(b, `"response.`) && bodyHas(b, `status"`) {
+		return true
+	}
+	const key = `finish_reason"`
+	for i := 0; ; {
+		j := bodyIndex(b[i:], key)
+		if j < 0 {
+			return false
+		}
+		i += j + len(key)
+		k := skipJSONSpace(b, i)
+		if k < len(b) && b[k] == ':' {
+			k = skipJSONSpace(b, k+1)
+		}
+		if !bytes.HasPrefix(b[k:], []byte("null")) {
+			return true
+		}
+	}
+}
+
+// stopFacts is what upstreamStop reads of an event.
+type stopFacts struct {
+	Type       string `json:"type"`
+	StopReason string `json:"stop_reason"`
+	Delta      struct {
 		StopReason string `json:"stop_reason"`
-		Delta      struct {
-			StopReason string `json:"stop_reason"`
-		} `json:"delta"`
-		Choices []struct {
-			FinishReason string `json:"finish_reason"`
-		} `json:"choices"`
-		Response struct {
-			Status            string `json:"status"`
-			IncompleteDetails *struct {
-				Reason string `json:"reason"`
-			} `json:"incomplete_details"`
-		} `json:"response"`
-	}
-	if json.Unmarshal(b, &v) != nil {
+	} `json:"delta"`
+	Choices []struct {
+		FinishReason string `json:"finish_reason"`
+	} `json:"choices"`
+	Response struct {
+		Status            string `json:"status"`
+		IncompleteDetails *struct {
+			Reason string `json:"reason"`
+		} `json:"incomplete_details"`
+	} `json:"response"`
+}
+
+// upstreamStopIn is upstreamStop reading into v, which it zeroes first: a
+// stream's reader keeps one for its events.
+func upstreamStopIn(b []byte, v *stopFacts) string {
+	if !mayStop(b) {
 		return ""
 	}
+	*v = stopFacts{}
+	if decodeJSON(b, v) != nil {
+		return ""
+	}
+	return v.stop()
+}
+
+// stop is the stop an event read into v names.
+func (v *stopFacts) stop() string {
 	switch {
 	case v.Delta.StopReason != "":
 		return v.Delta.StopReason
@@ -162,7 +218,60 @@ func replyEnds(proto provider.Protocol, data, stop string) bool {
 }
 
 // eventType is an event's own "type", "" when it names none.
+//
+// It is read as decoding the event into a struct with a Type field
+// reads it (eventTypeDecoded): any valid JSON object, its member named
+// "type" in any case, the last of them, a string. A translated stream
+// asks it of every event, twice (saidOver, replyEnds), and the decode
+// allocated six times an event; this reads data in place, and a plain
+// type is data's own bytes.
 func eventType(data string) string {
+	if len(data) >= validMemoMin {
+		return eventTypeDecoded(data)
+	}
+	b := unsafe.Slice(unsafe.StringData(data), len(data)) // read, never written
+	if !jsonCheck(b) {
+		return ""
+	}
+	lead := skipJSONSpace(b, 0)
+	if b[lead] != '{' {
+		return ""
+	}
+	v0, v1 := -1, -1
+	eachMemberAt(b[lead:], func(k0, k1, s, e int) bool {
+		if typeKey(b[lead+k0 : lead+k1]) {
+			v0, v1 = lead+s, lead+e
+		}
+		return true
+	})
+	if v0 < 0 || b[v0] != '"' {
+		return "" // none, null, or not a string
+	}
+	if plainASCII(b[v0+1 : v1-1]) {
+		return data[v0+1 : v1-1]
+	}
+	t, _ := unquoteJSON(b[v0:v1])
+	return t
+}
+
+// typeKey tells whether a quoted key names "type" as encoding/json
+// matches a field's name to it: in any case. No rune outside ASCII folds
+// to t, y, p or e.
+func typeKey(quoted []byte) bool {
+	if len(quoted) == 6 {
+		k := quoted[1:5]
+		return k[0]|0x20 == 't' && k[1]|0x20 == 'y' && k[2]|0x20 == 'p' && k[3]|0x20 == 'e'
+	}
+	if bytes.IndexByte(quoted, '\\') < 0 {
+		return false
+	}
+	s, _ := unquoteJSON(quoted)
+	return strings.EqualFold(s, "type")
+}
+
+// eventTypeDecoded is eventType by decoding: a long event's, which the
+// validity memo would remember for nothing.
+func eventTypeDecoded(data string) string {
 	var v struct {
 		Type json.RawMessage `json:"type"`
 	}

@@ -117,7 +117,7 @@ func TestSessionsSearchStopsWhenItsRequestEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	done := make(chan searchJSON, 1)
-	go func() { done <- searchSessions(ctx, "pi", "hello", time.Minute) }()
+	go func() { done <- searchSessions(ctx, "pi", "hello", false, time.Minute) }()
 	select {
 	case got := <-done:
 		if !got.Cut || len(got.Hits) != 0 || got.Total != 3 {
@@ -126,7 +126,7 @@ func TestSessionsSearchStopsWhenItsRequestEnds(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("a cancelled search didn't return")
 	}
-	if got := searchSessions(context.Background(), "pi", "hello", time.Minute); len(got.Hits) != 3 || got.Cut {
+	if got := searchSessions(context.Background(), "pi", "hello", false, time.Minute); len(got.Hits) != 3 || got.Cut {
 		t.Fatalf("the same search, not cancelled: %+v", got)
 	}
 }

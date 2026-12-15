@@ -11,6 +11,7 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -110,6 +111,47 @@ func filled(m image.Image, r image.Rectangle) bool {
 	return true
 }
 
+// paintedOver says r in m is painted over, with its placeholder drawn in it
+// or not: the box cover draws over r (grown as it grows a word's box) is
+// ink at its edges, where no letter of a placeholder reaches but for a
+// pixel or two, and in most of it.
+func paintedOver(m image.Image, r image.Rectangle) bool {
+	g := r.Inset(-max(2, int(float64(r.Dy())*pad+0.5))).Intersect(m.Bounds())
+	edge, inkEdge := 0, 0
+	for y := g.Min.Y; y < g.Max.Y; y++ {
+		for x := g.Min.X; x < g.Max.X; x++ {
+			if y != g.Min.Y && y != g.Max.Y-1 && x != g.Min.X && x != g.Max.X-1 {
+				continue
+			}
+			edge++
+			if dark(m.At(x, y)) {
+				inkEdge++
+			}
+		}
+	}
+	ink := 0
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if dark(m.At(x, y)) {
+				ink++
+			}
+		}
+	}
+	return inkEdge*10 >= edge*9 && ink*2 > r.Dx()*r.Dy()
+}
+
+// light says some pixel of r in m is light: a placeholder's letters.
+func light(m image.Image, r image.Rectangle) bool {
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if r, g, b, _ := m.At(x, y).RGBA(); r > 0xc000 && g > 0xc000 && b > 0xc000 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // untouched says no pixel of r in m is ink.
 func untouched(m image.Image, r image.Rectangle) bool {
 	for y := r.Min.Y; y < r.Max.Y; y++ {
@@ -122,8 +164,8 @@ func untouched(m image.Image, r image.Rectangle) bool {
 	return true
 }
 
-// The words a value is in are covered with solid ink, the words beside
-// them are left, and the image keeps its size and its format: a PNG as a
+// The words a value is in are covered with solid ink (its placeholder
+// drawn in it where it fits), the words beside them are left, and the image keeps its size and its format: a PNG as a
 // PNG, a JPEG as a JPEG, a GIF as a GIF, and a WebP, which nothing here
 // writes, as a PNG under its new media type.
 func TestMaskCoversTheValuesWords(t *testing.T) {
@@ -164,7 +206,7 @@ func TestMaskCoversTheValuesWords(t *testing.T) {
 				t.Errorf("size %v", m.Bounds())
 			}
 			l := f.lines[0]
-			if !filled(m, l[1].Box) {
+			if !paintedOver(m, l[1].Box) {
 				t.Error("the email's word isn't covered")
 			}
 			if !untouched(m, l[0].Box) {
@@ -245,7 +287,7 @@ func TestMaskActions(t *testing.T) {
 // An image sent again (a screenshot each turn of a conversation carries)
 // is read once, and covered once.
 func TestMaskReadsAnImageOnce(t *testing.T) {
-	f := &fake{lines: []Line{words(10, fakeMail)}}
+	f := &fake{lines: []Line{words(10, fakeKey)}}
 	t.Cleanup(SetEngine(f))
 	data := blank(t, "png", 400, 40)
 	first := Mask("image/png", data, both)
@@ -258,14 +300,128 @@ func TestMaskReadsAnImageOnce(t *testing.T) {
 		t.Errorf("read %d times", n)
 	}
 	// told another way (a made-up key of its form, not a placeholder),
-	// the same words are covered from the same read
+	// the same words are covered from the same read, with what they go
+	// as now drawn in them
 	o := both
 	o.Shape = true
-	if r := Mask("image/png", data, o); r.Data != first.Data {
-		t.Error("the same boxes covered differently")
+	if r := Mask("image/png", data, o); r.Data == first.Data || len(r.Hits) != 1 || r.Hits[0].Placeholder == first.Hits[0].Placeholder {
+		t.Errorf("the other way drew the same: %+v", r.Hits)
 	}
 	if n := f.reads.Load(); n != 1 {
 		t.Errorf("read %d times", n)
+	}
+}
+
+// A value is covered and not the rest of the word or line it is in, as
+// tight as the reader tells where its characters are, and the box has
+// the placeholder the value goes as drawn in it, which is kept for the
+// replies: a reply naming it comes back with the value (rigentei on X).
+func TestMaskDrawsThePlaceholder(t *testing.T) {
+	const pre = "key="
+	f := &fake{}
+	t.Cleanup(SetEngine(f))
+	data := blank(t, "png", 600, 80)
+	for _, c := range []struct {
+		name  string
+		edges bool
+	}{{"guessed", false}, {"read", true}} {
+		t.Run(c.name, func(t *testing.T) {
+			purge()
+			l := words(10, "build", "ok", pre+fakeKey)
+			w := &l[2]
+			if c.edges {
+				for i := range len(w.Text) + 1 {
+					w.Edges = append(w.Edges, w.Box.Min.X+9*i)
+				}
+			}
+			f.lines = []Line{l, words(45, "Build", "passed")}
+			r := Mask("image/png", data, both)
+			if len(r.Hits) != 1 || r.Hits[0].Kind != "API_KEY" {
+				t.Fatalf("hits %+v", r.Hits)
+			}
+			ph := r.Hits[0].Placeholder
+			if !strings.HasPrefix(ph, "{{API_KEY_") {
+				t.Fatalf("placeholder %q", ph)
+			}
+			m := decoded64(t, r.Data)
+			key := image.Rect(w.Box.Min.X+9*len(pre), w.Box.Min.Y, w.Box.Max.X, w.Box.Max.Y)
+			// the key= before it: all of it as read, all but its = as guessed
+			// (the box is grown 4px past the key's, and a guessed cut a
+			// character more, 9px, give or take)
+			keep := image.Rect(w.Box.Min.X, w.Box.Min.Y, key.Min.X-4, w.Box.Max.Y)
+			if !c.edges {
+				keep.Max.X -= 9 + 2
+			}
+			if !paintedOver(m, key) {
+				t.Error("the key isn't covered")
+			}
+			if !untouched(m, keep) || !untouched(m, l[0].Box.Union(l[1].Box)) {
+				t.Error("the words beside the key were covered too")
+			}
+			if !untouched(m, image.Rect(0, 40, 600, 80)) {
+				t.Error("the line with nothing in it was covered")
+			}
+			if !light(m, key) {
+				t.Error("no placeholder drawn in the key's box")
+			}
+			if got := redact.Restore("Rotate "+ph+" today", false); got != "Rotate "+fakeKey+" today" {
+				t.Errorf("a reply naming it comes back as %q", got)
+			}
+		})
+	}
+	// a box too small to draw it in legibly is covered all the same, and
+	// the value kept for the replies
+	purge()
+	f.lines = []Line{{{Text: fakeMail, Box: image.Rect(10, 10, 60, 16)}}}
+	r := Mask("image/png", blank(t, "png", 100, 30), both)
+	if len(r.Hits) != 1 {
+		t.Fatalf("hits %+v", r.Hits)
+	}
+	m := decoded64(t, r.Data)
+	if !filled(m, f.lines[0][0].Box) {
+		t.Error("the small box isn't all ink")
+	}
+	if got := redact.Restore(r.Hits[0].Placeholder, false); got != fakeMail {
+		t.Errorf("restored as %q", got)
+	}
+}
+
+// A reader's own edges for its characters are taken when they go left
+// to right across the word, and left for a guess when they don't.
+func TestBadEdgesGuessed(t *testing.T) {
+	box := image.Rect(100, 0, 160, 10)
+	// edges that leave a character no width are a reader's slip, not
+	// where it is: the guess covers it
+	w := Word{Text: "abcd", Box: box, Edges: []int{100, 160, 160, 160, 160}}
+	if r := w.part("abcd", 3, 4); r.Empty() || r.Min.X > 145 || r.Max.X != 160 {
+		t.Errorf("a reader's bad edges taken: %v", r)
+	}
+}
+
+// A guessed cut never leaves a character of the value outside its box,
+// in the monospace text a terminal or an editor shows: a long name in
+// capitals before the value (or after it) was guessed wider than it is,
+// and the cut put inside the value.
+func TestGuessedCutLeavesNoneOfTheValue(t *testing.T) {
+	const cw = 9
+	for _, c := range []struct{ pre, val, post string }{
+		{"MY_VERY_LONG_PRODUCTION_DATABASE_PASSWORD=", "q7x2m9k4w1z8p3v6n5b0c7y2t4r8s1d6f3g9h2j5k8l1a4e7u0", ""},
+		{"AWS_SECRET_ACCESS_KEY=", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", ""},
+		{"pw:", "q7x2m9k4w1z8p3v6", ";EXPORTED_FOR_THE_PRODUCTION_ENVIRONMENT"},
+		{"key=", "sk-0123456789abcdefghij", ""},
+	} {
+		typed := c.pre + c.val + c.post
+		n := len(typed)
+		w := Word{Text: typed, Box: image.Rect(100, 0, 100+n*cw, 20)}
+		r := w.part(typed, len(c.pre), len(c.pre)+len(c.val))
+		start, end := 100+len(c.pre)*cw, 100+(len(c.pre)+len(c.val))*cw
+		if r.Min.X > start || r.Max.X < end {
+			t.Errorf("%s…: box %d to %d, value at %d to %d", c.pre, r.Min.X, r.Max.X, start, end)
+		}
+		// and the name before it stays mostly in sight
+		if c.pre != "" && r.Min.X < start-2*cw {
+			t.Errorf("%s…: box starts at %d, %d characters before the value", c.pre, r.Min.X, (start-r.Min.X)/cw)
+		}
 	}
 }
 
@@ -299,7 +455,7 @@ func TestMaskReadsAsTyped(t *testing.T) {
 		t.Fatalf("hits %+v", r.Hits)
 	}
 	m := decoded64(t, r.Data)
-	if !filled(m, f.lines[0][1].Box) || !filled(m, f.lines[1][0].Box) || !untouched(m, f.lines[0][0].Box) {
+	if !paintedOver(m, f.lines[0][1].Box) || !paintedOver(m, f.lines[1][0].Box) || !untouched(m, f.lines[0][0].Box) {
 		t.Error("covered the wrong words")
 	}
 }
@@ -383,8 +539,9 @@ func boxOf(lines []Line, s string) (image.Rectangle, bool) {
 
 // On each real reader, a generated screenshot with a made-up key, an
 // email and a phone number in it goes with all three covered: read
-// again, none of them is there, every pixel of their words is ink, and
-// the line with nothing to mask is still read as it was.
+// again, none of them is there, each is read as its placeholder, and
+// the words beside them and the line with nothing to mask are still
+// read as they were.
 func TestMaskRealScreenshot(t *testing.T) {
 	for _, e := range realReaders(t) {
 		t.Run(e.Name(), func(t *testing.T) {
@@ -422,15 +579,37 @@ func TestMaskRealScreenshot(t *testing.T) {
 					t.Errorf("as %s %v", r.Type, out.Bounds())
 				}
 				for _, v := range []string{"sk-proj-", fakeMail, fakePhone} {
-					box, ok := boxOf(lines, v)
-					if !ok {
+					if _, ok := boxOf(lines, v); !ok {
 						t.Fatalf("no word with %q", v)
-					}
-					if !filled(out, box) {
-						t.Errorf("dark %v: %q's box %v isn't all ink", darkTheme, v, box)
 					}
 				}
 				after, _ := readText(t, e, out)
+				// what is drawn over each value is read as its placeholder,
+				// which a reply naming it brings back: but for the letters a
+				// reader takes for one another (Vision reads Go Mono's I as
+				// ] now and then), and for two slips at most (Vision has
+				// read a 3 as } and put a comma after EMAIL)
+				for _, h := range r.Hits {
+					if near(alike(after), alike(strings.Trim(h.Placeholder, "{}"))) > 2 {
+						t.Errorf("dark %v: %s's placeholder %s isn't read in the masked image:\n%s", darkTheme, h.Kind, h.Placeholder, after)
+					}
+				}
+				// and the words it shared a line or a word with still are:
+				// whole where the reader tells where each character is,
+				// and but for the character at the cut where it is guessed
+				// (part). Read as alike, and with no _ or space, since a
+				// reader drops one now and then from a line with a
+				// placeholder in it.
+				name := "OPENAI_API_KEY"
+				if _, ok := e.(ppEngine); !ok {
+					name = "OPENAI_API_K"
+				}
+				bare := strings.NewReplacer("_", "", " ", "")
+				for _, v := range []string{name, "contact:", "phone"} {
+					if !strings.Contains(alike(bare.Replace(after)), alike(bare.Replace(v))) {
+						t.Errorf("dark %v: %q isn't read any more:\n%s", darkTheme, v, after)
+					}
+				}
 				for _, v := range []string{fakeMail, fakePhone, "13912", "northwind", "sk-proj", "Da7aPr3f"} {
 					if strings.Contains(after, v) {
 						t.Errorf("dark %v: %q is read in the masked image:\n%s", darkTheme, v, after)
@@ -442,6 +621,31 @@ func TestMaskRealScreenshot(t *testing.T) {
 			}
 		})
 	}
+}
+
+// near is how few edits make pat out of some part of text.
+func near(text, pat string) int {
+	t, p := []rune(text), []rune(pat)
+	prev := make([]int, len(t)+1) // a match may start anywhere: row 0 is 0
+	for i := 1; i <= len(p); i++ {
+		cur := make([]int, len(t)+1)
+		cur[0] = i
+		for j := 1; j <= len(t); j++ {
+			sub := prev[j-1]
+			if p[i-1] != t[j-1] {
+				sub++
+			}
+			cur[j] = min(sub, prev[j]+1, cur[j-1]+1)
+		}
+		prev = cur
+	}
+	return slices.Min(prev)
+}
+
+// alike is s in lower case with the letters a reader takes for one
+// another made one.
+func alike(s string) string {
+	return strings.NewReplacer("]", "l", "[", "l", "|", "l", "!", "l", "1", "l", "i", "l", "0", "o").Replace(strings.ToLower(s))
 }
 
 // BenchmarkMaskScreenshot is what masking a screenshot costs on each

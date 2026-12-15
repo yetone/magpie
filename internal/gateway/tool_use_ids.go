@@ -52,7 +52,7 @@ func unsaltCallID(id string) (string, bool) {
 // clientToolUseIDs is every tool_use id of a Messages request's assistant
 // turns: what the client holds, and would drop a reply's block over saying
 // again (#4910).
-func clientToolUseIDs(body []byte) map[string]bool {
+func clientToolUseIDs(body []byte) *heldIDs {
 	if !bodyHasBytes(body, toolUseType) {
 		return nil
 	}
@@ -60,7 +60,7 @@ func clientToolUseIDs(body []byte) map[string]bool {
 	if !ok || !found || len(msgs) == 0 || msgs[0] != '[' {
 		return nil
 	}
-	var seen map[string]bool
+	var seen *heldIDs
 	for mi := skipJSONSpace(msgs, 1); mi < len(msgs) && msgs[mi] != ']'; {
 		ms := mi
 		mi = skipJSONValue(msgs, mi)
@@ -100,9 +100,9 @@ func clientToolUseIDs(body []byte) map[string]bool {
 						}
 						if string(typ) == "tool_use" && len(id) > 0 {
 							if seen == nil {
-								seen = map[string]bool{}
+								seen = &heldIDs{}
 							}
-							seen[string(id)] = true
+							seen.add(id)
 						}
 					}
 					bi = skipJSONSpace(content, bi)
@@ -120,6 +120,34 @@ func clientToolUseIDs(body []byte) map[string]bool {
 		mi = skipJSONSpace(msgs, mi+1)
 	}
 	return seen
+}
+
+// heldIDs is a set of call ids kept end to end in one slice. A request
+// holds tens to hundreds of them, and a reply asks only on a tool_use
+// block of its own, if ever: a string and a map entry each came to ~87
+// allocations a 200 KB request, for a set most replies never ask.
+type heldIDs struct {
+	b    []byte
+	ends []int
+}
+
+func (c *heldIDs) add(id []byte) {
+	c.b = append(c.b, id...)
+	c.ends = append(c.ends, len(c.b))
+}
+
+func (c *heldIDs) has(id string) bool {
+	if c == nil {
+		return false
+	}
+	start := 0
+	for _, end := range c.ends {
+		if end-start == len(id) && string(c.b[start:end]) == id {
+			return true
+		}
+		start = end
+	}
+	return false
 }
 
 // saltedCallIDsBack gives a Messages request the ids the upstream made: an
@@ -245,30 +273,30 @@ var toolUseType = []byte(`"tool_use"`)
 // it came; a reply that isn't a stream is held whole and gone through at
 // the end.
 type toolUseIDs struct {
-	seen map[string]bool // the client's, and this reply's own, so far
-	sse  bool
-	buf  []byte
+	client *heldIDs        // the client's
+	seen   map[string]bool // this reply's own, so far
+	sse    bool
+	buf    stageBuf
 }
 
+// said is whether the client holds id or this reply has said it.
+func (t *toolUseIDs) said(id string) bool { return t.seen[id] || t.client.has(id) }
+
 func (t *toolUseIDs) write(b []byte) []byte {
-	t.buf = append(t.buf, b...)
+	t.buf.add(b)
 	if !t.sse {
 		return nil
 	}
-	out, rest := tidyEvents(t.buf, t.event)
-	t.buf = rest
-	return out
+	return tidyEvents(&t.buf, t.event)
 }
 
 func (t *toolUseIDs) flush() []byte {
-	b := t.buf
-	t.buf = nil
 	if !t.sse {
-		return t.whole(b)
+		return t.whole(t.buf.take())
 	}
 	// what events remain go as they came, the reply may end inside one
-	out, rest := tidyEvents(b, t.event)
-	return append(out, rest...)
+	out := tidyEvents(&t.buf, t.event)
+	return append(out, t.buf.take()...)
 }
 
 func (t *toolUseIDs) event(ev []byte) []byte {
@@ -285,7 +313,7 @@ func (t *toolUseIDs) event(ev []byte) []byte {
 	if id == "" {
 		return ev
 	}
-	if !t.seen[id] {
+	if !t.said(id) {
 		if t.seen == nil {
 			t.seen = map[string]bool{}
 		}
@@ -337,7 +365,7 @@ func (t *toolUseIDs) whole(b []byte) []byte {
 		if decodeJSON(cb["id"], &id) != nil || id == "" {
 			continue
 		}
-		if !t.seen[id] {
+		if !t.said(id) {
 			if t.seen == nil {
 				t.seen = map[string]bool{}
 			}

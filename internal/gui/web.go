@@ -619,7 +619,26 @@ func LANAddrs() []string {
 // routes, judged by the gateway (onePort) and never by box, and the page
 // and its API behind the allow list and the key, or box's sign-in.
 func webServed(port, key, where string, box boxSignIn, page http.Handler) http.Handler {
-	return closesWhenDraining(onePort(gateway.AllowGuard(gateway.ClientCertGuard(webHandler(port, key, where, box, page)))))
+	return closesWhenDraining(onePort(webSignedIn("magpie_web_"+port, key, box), gateway.AllowGuard(gateway.ClientCertGuard(webHandler(port, key, where, box, page)))))
+}
+
+// webSignedIn: a request carries the page's sign-in as webGuard takes it,
+// a cookie (named cookie) that holds key, or box's sign-in. onePort asks
+// it only to choose where a tab opening an artifact goes; webGuard judges
+// the request again there.
+func webSignedIn(cookie, key string, box boxSignIn) func(*http.Request) bool {
+	return func(r *http.Request) bool {
+		for _, c := range r.CookiesNamed(cookie) {
+			if subtle.ConstantTimeCompare([]byte(c.Value), []byte(key)) == 1 {
+				return true
+			}
+		}
+		if box != nil {
+			why, _ := box(r)
+			return why == ""
+		}
+		return false
+	}
 }
 
 // closesWhenDraining has each reply the page port gives while this
@@ -802,10 +821,13 @@ func ownWeb(w Windows) bool { _, ok := w.(webHost); return ok }
 // allow list and key. So does an artifact's address (/a/<ref>/) while
 // magpie isn't on the network, where the gateway opens it to no other
 // computer: the browser signed in to the page opens it there
-// (webArtifactLinks, #7665).
-func onePort(page http.Handler) http.Handler {
+// (webArtifactLinks, #7665). On the network (the Docker image), a tab
+// signed in to the page (signedIn) opens it there too, with its runtime
+// (webArtifactPages); one with the link alone reads the gateway's shared
+// copy.
+func onePort(signedIn func(*http.Request) bool, page http.Handler) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		if !gateway.ClientPath(r.URL.Path) || strings.HasPrefix(r.URL.Path, gateway.ArtifactPagePath) && !gateway.ArtifactsOpenAway() {
+		if !gateway.ClientPath(r.URL.Path) || strings.HasPrefix(r.URL.Path, gateway.ArtifactPagePath) && (!gateway.ArtifactsOpenAway() || webArtifactTab(r) && signedIn(r)) {
 			page.ServeHTTP(rw, r)
 			return
 		}

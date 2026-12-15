@@ -255,6 +255,7 @@ func (r *Run) apply(i int, h moejs.Hook, limit time.Duration, data []byte, statu
 			return nil, err
 		}
 	}
+	unsafeInts := scanUnsafeInts(data)
 	v, err := in.rt.ParseJSON(data)
 	if err != nil {
 		return nil, err
@@ -273,7 +274,11 @@ func (r *Run) apply(i int, h moejs.Hook, limit time.Duration, data []byte, statu
 	case !res.IsObject():
 		return nil, errors.New("returned neither an object, null nor undefined")
 	}
-	return in.rt.AppendJSON(nil, res)
+	out, err := in.rt.AppendJSON(nil, res)
+	if err != nil || len(unsafeInts) == 0 {
+		return out, err
+	}
+	return restoreUnsafeInts(out, unsafeInts), nil
 }
 
 // Wrap wraps w so each onEvent sees the reply's stream event by event,

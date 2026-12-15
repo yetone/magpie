@@ -662,18 +662,27 @@ func TestSyncRace(t *testing.T) {
 	if err := Now(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	// providers changed on both since: the newer, here, stays whole, and
-	// the other's is kept aside
-	if got := ids(); !slices.Equal(got, []string{"one=k", "three=k"}) {
+	// providers changed on both since, each a provider of its own: joined,
+	// the other's two here and this one's three on the server (a provider
+	// edited on both sides keeps the newer edit and the other is kept
+	// aside: TestSyncTeraCloudStillSeesOtherWrites, TestLastEditOfAProviderStays)
+	if got := ids(); !slices.Equal(got, []string{"one=k", "three=k", "two=k"}) {
 		t.Fatalf("after the race: %v", got)
 	}
-	if n := Status().Notice; n == nil || !slices.Equal(n.There, []string{"providers"}) {
-		t.Fatalf("notice: %+v", n)
-	}
 	remote, err := backup.Open(fake.files["/dav/magpie/magpie.magpie-backup"], "p")
-	if err != nil || !slices.ContainsFunc(remote.Providers, func(p provider.Provider) bool { return p.ID == "three" }) {
+	if err != nil || !hasProviders(remote, "two", "three") {
 		t.Fatalf("server: %v %+v", err, remote.Providers)
 	}
+}
+
+// hasProviders is whether b holds a provider of each id.
+func hasProviders(b backup.Bundle, ids ...string) bool {
+	for _, id := range ids {
+		if !slices.ContainsFunc(b.Providers, func(p provider.Provider) bool { return p.ID == id }) {
+			return false
+		}
+	}
+	return true
 }
 
 func must[T any](v T, err error) T {

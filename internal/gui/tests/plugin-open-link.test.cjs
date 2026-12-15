@@ -21,10 +21,17 @@ const bridge = path.resolve(process.env.MAGPIE_BRIDGE || path.join(__dirname, ".
 
 const ZED = "@magpie-community/opencode-zed-auth";
 const OTHER = "opencode-someone-else";
+const GH_TAGGED = "github:miaocell/magpie-doubao-work-auth";
+const GH_UNLISTED = "github:someone/unlisted-plugin";
 const listings = [
   { package: ZED, name: "Zed", icon: "zed", providers: ["zed"], community: true,
     summary: { en: "Claude, GPT, Gemini and Grok hosted by Zed, on your Zed plan." },
     npm: { version: "0.1.9", weekly: 120, license: "MIT", repository: "https://github.com/magpie-community/plugins" } },
+];
+const repos = [
+  { spec: GH_TAGGED, repo: "miaocell/magpie-doubao-work-auth", url: "https://github.com/miaocell/magpie-doubao-work-auth",
+    owner: "miaocell", name: "magpie-doubao-work-auth", package: "magpie-doubao-work-auth",
+    version: "0.5.7", stars: 66, description: "Use Doubao Work in magpie." },
 ];
 const TOK = "a".repeat(32);
 const pages = [{ spec: "/x/free-tokens", name: "free-tokens", key: "plugin-free-tokens", title: "Token 羊毛", reads: [], url: `/_magpie/plugin/${TOK}/index.html` }];
@@ -51,7 +58,12 @@ function server(lang, asked) {
     if (url.pathname === "/api/plugin-panels") return json([]);
     if (url.pathname === "/api/plugins") return json({ bun: true, bunVersion: "1.4.2", plugins: [] });
     if (url.pathname === "/api/plugins/listings") return json({ listings });
-    if (url.pathname === "/api/plugins/github") return json({ repos: [] });
+    if (url.pathname === "/api/plugins/github") {
+      // delay slightly so /api/plugins and /api/plugins/listings settle
+      // first, exercising pluginOpen waiting for tagged repos too
+      await new Promise((r) => setTimeout(r, 40));
+      return json({ repos });
+    }
     if (url.pathname === "/api/plugins/npm") {
       const npm = {};
       for (const n of (url.searchParams.get("names") || "").split(",")) if (n === OTHER) npm[n] = { version: "2.0.0", publisher: "someone", license: "MIT", weekly: 3 };
@@ -111,6 +123,26 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await d.locator(".bar button.text").last().click();
         await page.locator("#modal .pm-detail").waitFor({ state: "detached" });
 
+        // a GitHub-tagged plugin opened by link waits for /api/plugins/github
+        // and opens with its full GitHub card metadata (stars, summary, GitHub note)
+        if (lang === "en" || lang === "zh") {
+          await page.goto("http://magpie.test/?view=plugins&plugin=" + encodeURIComponent(GH_TAGGED));
+          d = await sheetOn(page, GH_TAGGED, true, label + " github tagged");
+          assert.ok((await d.locator(".pm-facts").textContent()).includes("66"), `${label}: tagged GitHub stars shown`);
+          const ghWarn = await d.locator(".pm-note.warn").last().textContent();
+          assert.ok(ghWarn.includes("miaocell"), `${label}: tagged GitHub repo gets GitHub warning (${ghWarn})`);
+          assert.ok(!ghWarn.includes(lang === "zh" ? "从链接打开" : "Opened from a link"), `${label}: tagged GitHub repo is not marked unlisted (${ghWarn})`);
+          await d.locator(".bar button.text").last().click();
+          await page.locator("#modal .pm-detail").waitFor({ state: "detached" });
+
+          await page.goto("http://magpie.test/?view=plugins&plugin=" + encodeURIComponent(GH_UNLISTED));
+          d = await sheetOn(page, GH_UNLISTED, true, label + " github unlisted");
+          const unWarn = await d.locator(".pm-note.warn").last().textContent();
+          assert.ok(unWarn.includes(NOTE[lang]) && unWarn.includes(lang === "zh" ? "从链接打开" : "Opened from a link"), `${label}: unlisted GitHub repo says nobody reviewed it (${unWarn})`);
+          await d.locator(".bar button.text").last().click();
+          await page.locator("#modal .pm-detail").waitFor({ state: "detached" });
+        }
+
         // a plugin's page: the sheet comes up over it
         await page.locator("#nav button[data-plugin-page]").waitFor({ state: "attached" });
         await page.evaluate(() => show("plugin-free-tokens"));
@@ -118,9 +150,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         for (let i = 0; i < 100 && !(frame = page.frames().find((x) => x.url().includes(TOK))); i++) await page.waitForTimeout(50);
         assert.ok(frame, `${label}: the page's frame opened`);
         await frame.waitForFunction(() => window.magpie?.theme && window.go);
-        // a name that isn't an npm package's: refused, no sheet (each
-        // try spends the page's turn, so once, not in every layout)
-        for (const bad of lang === "en" && width === 1100 ? ["github:owner/repo", "../../etc", "Zed@latest", "https://evil.test/x.tgz", 42] : []) {
+        // a name that isn't an npm package or github:owner/repo: refused, no sheet
+        // (each try spends the page's turn, so once, not in every layout)
+        for (const bad of lang === "en" && width === 1100 ? ["github:owner/repo#main", "github:owner/repo.git", "gitlab:owner/repo", "../../etc", "Zed@latest", "https://evil.test/x.tgz", 42] : []) {
           const r = await frame.evaluate((n) => window.go(n), bad);
           assert.ok(r.err, `${label}: ${bad} refused (${JSON.stringify(r)})`);
           await page.waitForTimeout(1600); // past the gap, so the name is what's refused

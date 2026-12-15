@@ -187,6 +187,19 @@ counts as in its list, and on `/api/sessions/delete`, a native session is any
 session file the agent keeps, one nothing was said in too, with no limit
 (`sessions.NativeIDs`); one pass over the agents' files (`sessions.Manage`)
 reads only the agent shown and the agents with gateway sessions (#2776).
+The page asks for the agent's newest 500 rows (`?limit=500`), and the next
+500 (`&offset=`) when the reader scrolls to the list's end or clicks Show
+older sessions; `total` is the agent's rows and `more` says there are rows
+after the page. The rows are placed by their last activity first, from what
+is known of them already, and only the page's are given a title, a size and
+their calls (`usage.Vias` from the page's oldest start). One
+`sessions.ReadGatewayRecords` a request indexes the recording store once
+for every title and size: each gateway row's title walked every day folder
+again before, and ~12,000 gateway sessions held the page for minutes
+(choco9527 on Discord). With no limit every row comes, as before; a filter,
+and a session opened from Usage, ask for every one. See
+[`internal/sessions/gateway_records.go`](../../internal/sessions/gateway_records.go),
+`TestSessionsManagePages` and `sessions-manage-older.test.cjs`.
 It answers before a first read of a long history (hey_boyce on X: the page
 stood on its placeholder rows on its first open). A file it would read whole
 (no parse kept, an older index, a file written over, or a Claude Code or
@@ -241,7 +254,7 @@ Gateway projections have no path,
 resume command or terminal action: the agent's own files of them are not on
 this computer. Their rows carry `gateway: true`; the Sessions page groups them
 under "Seen through the gateway" rather than "No folder", and their size is the
-text magpie recorded of them (`sessions.GatewaySizes`), shown only when there
+text magpie recorded of them (`GatewayRecords.Size`), shown only when there
 is some. The overview's top summaries (`MergeExternalStats`) carry
 `gateway: true` too, and Usage › Sessions names such a row "Gateway session"
 where a folder would be, with "(prompt not recorded)" when no text was kept,
@@ -888,6 +901,11 @@ you is left out (`/api/tune` says `gateway: true`, and Use and Undo are
 refused): it replays this computer's agent files, so it said Claude Code
 made 0 requests (`TestTuneInGatewayModeIsLeftOut`,
 `context-tune-gateway.test.cjs`).
+What other computers' requests said is not shown in gateway mode unless
+the admin turned Show request content on there (`ShowRequestText`;
+TuChuan9527 on X): the gateway keeps no call's bodies, and the masking
+records keep no text ([GUI shell](gui-shell.md), `HidesRequestText`).
+Recording their conversations stays its own choice, with its confirm.
 The app's windows are never in gateway mode. Tests:
 `TestGatewayModeListsNoOwnSessions`, `gateway-mode-sessions.test.cjs`.
 
@@ -900,6 +918,31 @@ Codex's newest rollout's last line before magpie restarts Codex
 `TestFreshInstallReadsNoAgentUntilAllowed`,
 `TestSettleReadsKeepsWhatWasThere`, `TestSessionReadsRoutes`,
 `sessions-reads.test.cjs`.
+
+Kiro Crew's conversations ([`kirocrew.go`](../../internal/sessions/kirocrew.go))
+were checked against Kiro Crew 0.15.0 on macOS. Magpie reads
+`sessions/<id>.jsonl` under the [home used for its settings](../../internal/kirocrew/home.go)
+(`KIROCREW_HOME` or `~/.kiro/crew`). The `kirocrew` consent covers this
+store independently of the backend, including KAS. Only regular files
+with a Crew metadata header and persistent memory mode are listed. Missing
+and null modes mean legacy persistent. Incognito, temporary, unknown and
+malformed modes also block transcript reads, search and conversion through
+an older row. A rewrite may preserve both size and mtime, so discovery,
+summary and search use the file's change time or, while the clock can
+still repeat that stamp or when unavailable, a digest of the file.
+The conversation list skips files without a prompt or reply, even when
+already named. The title falls back to the first prompt, then the first
+reply for a session without a prompt. The transcript and search use
+user and assistant text, leaving out tools, instructions and status events.
+Crew escapes non-ASCII text in JSON, so a search with non-ASCII words
+matches decoded text without requiring those bytes in the file.
+Crew's files stay read only, with no in-place resume, deletion or calls
+reader. A conversation with a confirmed human prompt can be
+[copied to another agent](#carrying-a-session-on-in-another-agent).
+Crew credits are not token counts or a USD cost.
+Tests include `TestKiroCrewPrivacy`, `TestKiroCrewHumanTurns`,
+`TestKiroCrewPreservedMtime` and `TestKiroCrewCarry` in
+[`kirocrew_test.go`](../../internal/sessions/kirocrew_test.go).
 
 LiveAgent's sessions (#6741,
 [`liveagent.go`](../../internal/sessions/liveagent.go)) are K-brain's
@@ -1019,6 +1062,22 @@ transaction on a read-only connection; magpie never writes, locks or
 migrates the file. A read that fails (Dim's daemon holding it) is
 "unknown", not "no sessions": the last listing stands, cold, and so does
 each parse (`parseDim` is a grow parser and gives back the last one).
+The listing never adds up every event (seconds a pass, under `mu`, over
+millions of them; yyhhyyyyyy on X). What each line of a session adds
+up to (rows, their `last_sequence`s, bytes, prompts: what the session's
+`rev` is made of) is kept in `dimIdx` ([`dim_index.go`](../../internal/sessions/dim_index.go)),
+and a pass reads `timeline_branches`' heads, which Dim moves in the
+transaction that writes the line, then only the lines whose head moved,
+from their last row counted on (a key range; Dim grows a line's last row
+in place, so that row is read again, and a line gone back is read
+whole). Nothing is read while the database's files stand as they were
+(`dimRevision`, never while a rollback journal is there). More than
+`dimInline` sequences to read (the first pass over a large store) are
+read behind, on a connection of their own and outside `mu`; meanwhile the
+pass lists the last listing's sessions, and those Dim's own
+`timeline_events_users` index has a prompt of, cold, so their parses
+stand. A body Dim rewrites in place without writing its line (an image
+upgrade's migration) keeps its old size until the line is written again.
 Dim sends no session header and no `prompt_cache_key` (its session and
 request ids stay in its own recording), so its requests are matched to
 these sessions by the first prompt typed in the session: every request
@@ -1042,7 +1101,10 @@ source's first prompt, so its requests and its source's name neither
 once both are listed; a member's requests (its task) and Dim's own
 title and suggestion calls are not matched. Read only, no resume or
 delete. Tests: `TestDimSessions`, `TestDimTranscript`,
-`TestDimBusyKeepsLastRead`, `TestDimDir` (rows made from Dim's own
+`TestDimBusyKeepsLastRead`, `TestDimListReadsWhatChanged` (each pass
+equals adding up every event, and reads only what changed),
+`TestDimReadsBehindOutsideMu`, `TestDimScale` (with
+`MAGPIE_DIM_SCALE_HOME`: a generated store's pass times), `TestDimDir` (rows made from Dim's own
 CREATE statements and event types), `TestDimSessionConvIsItsFirstPrompt`
 and the gateway's `TestDimRequestsAreKeyedByTheirFirstPrompt` and
 `TestDimRoutesCarryTheirFirstPrompt` (the rows and requests real dim
@@ -1142,6 +1204,19 @@ before the next append; complete earlier lines remain available. No headers are
 stored. Known secrets and secret-named JSON
 fields are scrubbed, but arbitrary sensitive text is not guaranteed removable.
 Response capture uses an 8 MiB temporary spool; input is bounded to 8 MiB too.
+Each direction of a turn keeps 64 KiB of parts
+([`gatewayBound`](../../internal/sessions/gateway.go)). The input's budget
+goes first to the request's own user text, the text parts of the user
+message it ends on (`gatewayAsked`), shared evenly when they are over it;
+a request that ends on a tool's result asks nothing new and reserves
+nothing, so its question isn't shown again as new. What is
+left goes to the system prompt, tool list and history in request order. Kept
+parts stay in request order. A system prompt and tool list over the budget
+would otherwise leave a short new question out of the recording, so it
+could be neither read nor searched (#6541). Every message is the end of the request
+sent right after it, so each is recorded at least once; history
+dropped from a later turn is not repeated in the transcript. The output's
+budget is spent in order, from the reply's start.
 Normalized turns are bounded to 1 MiB on disk, individual parts to 64 KiB,
 and each daily session file to 256 MiB, or the store's limit when that is
 lower. A full daily session file rejects further recording that day. Hourly
@@ -1349,6 +1424,41 @@ for the line filter), `TestContainsFold`, `TestMayHoldSkipsAFileWithoutTheWords`
 `TestGatewayTitleAndSearch`, `TestSessionsSearch*`; browser
 `sessions-search.test.cjs`.
 
+With `only=typed` (on `/api/sessions/search` and `/api/sessions/said`) only
+what the user typed in each turn is searched (choco9527 on Discord: a team's
+12.7k gateway sessions all matched a word their system prompt, or the history
+sent again with every request, held). The page's search field has a menu
+button beside it whose "Only what I typed" turns it on; the choice is kept in
+`localStorage` (`magpie.sessionsOwnWords`) and the button is marked while it
+is on. In a native file it is the user messages' text parts and the commands
+they ran (`<command-name>` as `/name args`), each read as routing reads the
+user's words (`sessions.UserWords`, set to the gateway's `userWords`: system
+reminders, `<environment_context>` and other text the agent puts in are
+dropped), and not Claude Code's compaction summary or a command's output
+(`notTyped`). In a gateway session every turn recorded in the days kept is
+read, not only the ones the transcript shows, and of each turn only its own
+request's trailing user text (`gatewayAsked`; a WorkBuddy or Cursor block's
+`<user_query>` apart from its context): never the history before it, a tool's
+result that carries a turn on, system or developer messages, tools or a
+reply. A turn the agent made for itself is skipped by its
+`sessions.GatewayTurn.Kind`, which the gateway records
+(`conversationKind`): Codex's `X-Openai-Subagent` calls (title, guardian,
+memories, compaction), a compaction, Claude Code's auto mode check and
+AgentSummary, a Claude Code subagent's turn (`X-Claude-Code-Agent-Id`, kind
+`subagent`) and a Claude Code call with no tools and a small `max_tokens` (a
+title or suggestion, under any key: `claudeCodeAsks`). A turn recorded before
+turns had a Kind is judged by its content (`sessions.GatewayAside`,
+`asideTurn`): a compaction, auto mode or AgentSummary, and a Claude Code turn
+with no tools. An old record's Codex title and guardian calls and Claude Code
+subagent turns can't be told apart, and are searched as the user's. A word
+only in history whose own turn wasn't recorded isn't found.
+Implementation: [`internal/sessions/search_typed.go`](../../internal/sessions/search_typed.go),
+[`internal/gateway/conversation_kind.go`](../../internal/gateway/conversation_kind.go).
+Verification: `TestTypedSearchFindsOnlyWhatTheUserTyped` (Claude Messages,
+Codex Responses, Gemini, OpenAI Chat and legacy turns),
+`TestSearchSessionTypedFindsOnlyTheUsersWords`, `TestGatewayTypedIsTheTurnsOwnAsk`;
+browser `sessions-search-typed.test.cjs`.
+
 ### What was said in every agent's sessions
 
 The same search over every agent at once (cryingLiu on X) can't read the
@@ -1455,12 +1565,41 @@ and `TestGatewayConversationClientRequestPrefixedSession` for the two rules abov
 A session row's Continue in (`carryPick` in the Sessions plugin's
 `client.js`) lists the other agents that can go on from it, from
 `Session.Carry` (`carries` in
-[`internal/sessions/carry.go`](../../internal/sessions/carry.go)). Nothing is
-offered for a read-only or WSL session, or one with no file or folder. There
-are two kinds:
+[`internal/sessions/carry.go`](../../internal/sessions/carry.go)). Sessions
+in WSL and sessions without a local file have no carry. Kiro Crew is the
+only read-only source and the only one that can ask for a missing project.
+Other sessions need a folder. There are two kinds:
 
 - **From the file as it is.** oh-my-pi forks a Pi session: `Carry.Command`
-  is `omp --fork <file>` run in the session's folder (#845).
+  is `omp --fork <file>` run in the session's folder (#845). A Claude Code
+  session goes on between plain `claude` and `claude-magpie`
+  ([`carry_claude.go`](../../internal/sessions/carry_claude.go), baranwang
+  on X): both read the same file, so the line is the other one's
+  `--resume <id>` in the session's folder. `claude --resume` finds a
+  session only under the config folder it was made with, so `Resume` and
+  this carry name that folder
+  ([`claude_folder.go`](../../internal/sessions/claude_folder.go):
+  `CLAUDE_CONFIG_DIR=~/.claude-work claude --resume <id>`, PowerShell's
+  `$env:CLAUDE_CONFIG_DIR=…;`), every folder but `~/.claude` while magpie
+  runs with no `CLAUDE_CONFIG_DIR` (v0.1.6371 named none, and a session
+  of Claude Magpie's `~/.claude-magpie-desktop` answered "No conversation
+  found"). claude-magpie hands claude the shell's environment, its
+  `--settings` over that folder's own. A session converted into Claude
+  Code is written to `ClaudeDir` and named the same way. Offered only
+  while magpie's `claude-magpie` launcher is beside the magpie command a
+  terminal runs (`update.Launcher`) and plain claude on the session's
+  folder isn't wired to the gateway itself
+  (`provider.ClaudeFolderThroughMagpie`, that folder's settings.json),
+  checked at most every 30s a folder. Listed, it is claude-magpie's carry; `sessions.ClaudeSide` turns a
+  session whose last call through the gateway (the gateway's `Via`) came
+  within 5 minutes of its last turn around: `Resume` is claude-magpie's
+  line and the carry plain claude's. The list, `sessions/one`,
+  `sessions/manage`, `sessions/terminal` (`usage.ClaudeSides`) and the
+  TUI's list turn it the same way. The page names each by its command,
+  under Claude Code's logo. Thinking another model wrote is left to Claude
+  Code (it strips thinking signed by another model and, on a signature
+  refusal, strips it all and retries) and to the gateway
+  (`withoutForeignThinking`).
 - **Converted** (`Carry.Convert`, no command). Claude Code, Codex,
   OpenCode, Grok Build, Pi and omp sessions each go on in any of the other
   five (`convertsTo`; OpenCode, Grok Build, Pi and omp from @Crayon_CN on
@@ -1477,6 +1616,21 @@ are two kinds:
   a **new** session in the target's own store and returns `{agent, id,
   command}`, the target's resume line. The page copies it, or with `open`
   (macOS app only) opens it in the session terminal.
+
+For **Kiro Crew**, Continue in offers Codex, Claude Code and Pi for a
+conversation with at least one prompt marked `meta.human: true`.
+The preview still shows unmarked questions from older files. Scheduled
+jobs can use the same role, so only confirmed human turns and their
+replies go to the new agent. A relay, a retracted steer or an unmarked
+user row ends the preceding turn. Tools, injected context, status
+messages and attachments stay behind. Reading the list creates no files
+in the target. The desktop asks for a local project when the executor is
+remote (even for a matching local path) or the folder is missing or
+unavailable. Cancel returns `{canceled: true}` and leaves the clipboard
+and terminal alone. After a pick the server checks consent, the current
+header and the presence of human turns again. The chosen
+folder applies only to the copy. See `TestKiroCrewCarryAPI` in
+[`sessions_kirocrew_test.go`](../../internal/gui/sessions_kirocrew_test.go).
 
 What a conversion carries:
 
@@ -1569,9 +1723,11 @@ What it writes:
 
 The source file is only read. The new file is written to a temp file
 beside it, synced and renamed, and is never written over an existing path.
-`CarryOver` keeps the result per source path, target, size and mtime while
-the new file exists, so asking twice for an unchanged session gives the
-same one.
+`CarryOver` keeps the result in memory per source path, target, size and
+mtime. Crew uses the destination project and a SHA-256 digest of the
+complete message rows read on each click in place of size and mtime.
+While the new file exists, asking twice for an unchanged session in
+the same project gives the same one.
 
 Not converted: Kimi, Cursor and the other agents, and sessions in WSL. Grok Build's sessions still have no transcript (`TranscriptOf`).
 
@@ -1659,17 +1815,32 @@ them (`TestTraceNamesCallerKey`, `routing-by-key.test.cjs`).
 `TestHeldKeyToldNoAccounts` covers every one of these from loopback and
 the LAN, for a key held each of the three ways and one held to nothing.
 A held key whose owner set `access.Key.Quotas` (#2216) is told the four
-quota routes through `scopeQuotas` (`quotas_scope.go`) instead: cards of
-providers whose every catalog model `modelAllowed` lets it use, and of
-those only accounts `AllowsAccount` lets it use, matched by the card's
-`User` against `AccountIDs` (a name two accounts share must be allowed
-both; a card no account is known by, only where the list names none of
-the provider's). Remote cards (`From`) are never told. A refresh of a
-card outside the scope is refused, one naming none reads the scope's
-cards only, and a scope with no card answers the cards routes as held.
-`TestHeldKeyToldItsOwnQuotas` covers each route for a provider-wide key,
-a key with some of a provider's models, an account-held key, a provider's
-only key, and a key told nothing, each red when its check is removed.
+quota routes, the accounts list and a pin's 404 through `scopeQuotas`
+(`quotas_scope.go`) instead: cards of providers with a catalog model
+`modelAllowed` lets it use, or a member of a routing group `groupAllowed`
+lets it use, so a provider ticked "Only through routing groups", which
+is in the catalog through its groups alone, is told too (huige545 on X),
+as is a key held to one model (Yi_timeL on X; the rule was every model
+of the provider, direct entries only). For a provider whose every
+model it may use, every account; for one it may use some models of, an
+account only when it serves one of them (`AccountServes`) on the
+accounts the group it is reached through is held to (`Group.Accounts`,
+`Member.Account`, `memberAccounts`). Of those, only accounts
+`AllowsAccount` lets it use, matched by the card's `User` against
+`AccountIDs` (a name two accounts share must be allowed both; a card no
+account is known by, only where the list names none of the provider's
+and the key may use every model, or one on every account). Remote cards
+(`From`) are never told. A refresh of a card outside the scope is
+refused, one naming none reads the scope's cards only, and a scope with
+no card answers the cards routes as held. `TestHeldKeyToldItsOwnQuotas`
+covers each route for a provider-wide key, a key with some of a
+provider's models, an account-held key, a provider's only key, and a key
+told nothing; `TestKeyHeldToSomeModelsToldTheirQuotas` a key held to one
+model, to one an account doesn't serve, to another provider's, to a
+group held to an account, and to a model with its own account list;
+`TestHeldKeyQuotasForUnlistedProviderInRoutingGroup` a provider reached
+through groups alone, with an account left out and a group bound to
+another key.
 
 ### Bandwidth
 
@@ -2139,8 +2310,9 @@ however old, so a client's history can be backfilled.
   without `served` says nothing of what answered, so it is never filled
   from `model`. `TestUsageIngestRequestedAndServed`.
 - **Pricing:** a record with `cost` keeps it (`Record.OwnCost`, the
-  `rowOwnCost` flag on a packed row). Without one it is priced at magpie's
-  own prices, like a gateway row.
+  `rowOwnCost` flag on a packed row), as a gateway media call's own cost
+  is (providers-accounts.md, "A media model's price"). Without one it is
+  priced at magpie's own prices, like a gateway row.
 - **Speed:** `first_text_ms` and `flow_ms` (#2637) mean what they do in
   `usage.jsonl` (`Record.FirstText`, `Record.Flow`), so a reported row's
   speed is `usage.DecodeOf`'s, as a gateway row's is, on the server
@@ -2310,7 +2482,8 @@ for: `provider_test`, `api_detect` or `model_list`
   all leaves them out.
 - **A model list answered is no row:** magpie fetches lists by itself
   (start-up's `FetchNew`, the panel's and the Providers page's, and
-  `KeepListsFresh`, which asks a Remote magpie every 10 minutes, and
+  `KeepListsFresh`, which asks a Remote magpie every 10 minutes and
+  any other fetched list every 6 hours, and
   `KeepRemoteListsFollowed`, as soon as its list changes there), so a
   `model_list` row with a 2xx/3xx status and no error is neither written
   (`usage`'s `probelog.Sink`) nor read back from an older log
@@ -2494,6 +2667,12 @@ gone, `MoveCodexProvider` moves it to the one Codex is on first (its files
 in magpie's trash), and it resumes there (mrten_95615 on Discord). A WSL
 distro's Codex session is as listed. `TestCodexResumeOnItsProvider`; both
 cases were resumed by a real Codex 0.166.0 in a sandbox `CODEX_HOME`.
+`codex resume <id>` looks only in its own home's `sessions`, so a
+session of another Codex home (`~/.codex-work`, `CodexDirs`) is listed as
+`CODEX_HOME=~/.codex-work codex resume <id>`, every home but `~/.codex`
+while magpie runs with no `CODEX_HOME`, as a Claude Code session names its
+config folder ([`claude_folder.go`](../../internal/sessions/claude_folder.go),
+`TestCodexSessionResumedInItsHome`); `ResumeNow` keeps that prefix.
 
 The Sessions page draws only main sessions on top. A session's subagents are
 folded under its row ("2 subagents"); unfolded, each is a row of its task and

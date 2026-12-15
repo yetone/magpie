@@ -157,7 +157,12 @@ func TestClaudeBridgePromptsArentBypass(t *testing.T) {
 	at := time.Now().Add(-5 * time.Minute).UnixMilli()
 	var lines string
 	for _, project := range []string{
-		"/private/var/folders/xz/6c5sgg_n3sgdlpc209dpp2n80000gn/T/magpie-claude-work-501", // the reporter's Mac
+		"/private/var/folders/xz/6c5sgg_n3sgdlpc209dpp2n80000gn/T/claude-work-501",
+		"/tmp/claude-work-1000/",
+		`C:\\Users\\me\\AppData\\Local\\Temp\\claude-work`,
+		"C:/Users/me/AppData/Local/Temp/claude-work",
+		"/mnt/c/Users/me/AppData/Local/Temp/claude-work",
+		"/private/var/folders/xz/6c5sgg_n3sgdlpc209dpp2n80000gn/T/magpie-claude-work-501", // legacy, reporter's Mac
 		"/tmp/magpie-claude-work-1000/",
 		`C:\\Users\\me\\AppData\\Local\\Temp\\magpie-claude-work`,
 		"C:/Users/me/AppData/Local/Temp/magpie-claude-work",
@@ -236,6 +241,9 @@ func TestDriftUnwiredEveryAgent(t *testing.T) {
 			var f Field
 			want := ""
 			for _, g := range a.Fields {
+				if g.Options == nil { // a text setting (Codex's account name)
+					continue
+				}
 				for _, o := range g.Options(a.Values()) {
 					if o.Ref == "fake/m1" && want == "" {
 						f, want = g, o.Value
@@ -244,6 +252,9 @@ func TestDriftUnwiredEveryAgent(t *testing.T) {
 			}
 			// or the one that puts it on magpie as a whole (Claude Desktop)
 			for _, g := range a.Fields {
+				if g.Options == nil { // a text setting (Codex's account name)
+					continue
+				}
 				for _, o := range g.Options(a.Values()) {
 					if o.Value == magpieID && want == "" {
 						f, want = g, o.Value

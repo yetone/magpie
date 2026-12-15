@@ -816,8 +816,8 @@ func (s *Server) imageMCPFile(w http.ResponseWriter, r *http.Request) {
 	// the key that had it made is still on: revoking a key takes its
 	// links with it (read outside the store's lock: it reads a file)
 	tokened = tokened && (f.key == "" || access.On(f.key))
-	if !local(r) && !sharedWith(r) && !(tokened && remoteKeyed()) {
-		if remoteKeyed() && len(callerKeys(r)) == 0 {
+	if !local(r) && !sharedWith(r) && !(tokened && keyedFrom(r)) {
+		if keyedFrom(r) && len(callerKeys(r)) == 0 {
 			// lanGuard let a token through that opens nothing: refused
 			// as a request without a key is
 			writeError(w, provider.Chat, http.StatusUnauthorized, refusedKey(""))

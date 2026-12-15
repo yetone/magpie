@@ -672,13 +672,39 @@ func TestGatewayKeyConcurrencyCLI(t *testing.T) {
 	if keys, _ = access.List(); keys[0].MaxConcurrency != 3 {
 		t.Fatalf("a refused call changed it: %d", keys[0].MaxConcurrency)
 	}
+	// no-queue (hxy920830 on X): past the cap one more is turned away at
+	// once; the cap stays as it is, or is set beside it, and queue turns
+	// the queue back on
+	if got, err := call("concurrency", id, "no-queue"); err != nil || got != "Team: at most 3 requests at once, one more is turned away at once (no queue)\n" {
+		t.Fatal(got, err)
+	}
+	if keys, _ = access.List(); keys[0].MaxConcurrency != 3 || !keys[0].NoQueue {
+		t.Fatalf("no-queue = %+v", keys[0])
+	}
+	if got, err := call("concurrency", id, "2"); err != nil || got != "Team: at most 2 requests at once, one more is turned away at once (no queue)\n" {
+		t.Fatal("a cap alone dropped no-queue:", got, err)
+	}
+	if got, err := call("concurrency", id, "4", "queue"); err != nil || got != "Team: at most 4 requests at once, the rest wait their turn\n" {
+		t.Fatal(got, err)
+	}
+	if got, err := call("concurrency", id, "no-queue", "3"); err != nil || got != "Team: at most 3 requests at once, one more is turned away at once (no queue)\n" {
+		t.Fatal(got, err)
+	}
+	for _, args := range [][]string{{"concurrency", id, "no-queue", "queue"}, {"concurrency", id, "3", "no-queue", "x"}, {"concurrency", id, "03"}} {
+		if _, err := call(args...); err == nil {
+			t.Error("accepted", args)
+		}
+	}
+	if got, err := call("concurrency", id, "queue"); err != nil || got != "Team: at most 3 requests at once, the rest wait their turn\n" {
+		t.Fatal(got, err)
+	}
 	if got, err := call("concurrency", id, "off"); err != nil || got != "Team: no concurrency limit\n" {
 		t.Fatal(got, err)
 	}
 	if keys, _ = access.List(); keys[0].MaxConcurrency != 0 {
 		t.Fatal("not turned off")
 	}
-	if help := helpFor([]string{"gateway-key", "concurrency", "--help"}); !strings.Contains(help, "gateway-key concurrency <id> [<n>|off]") {
+	if help := helpFor([]string{"gateway-key", "concurrency", "--help"}); !strings.Contains(help, "gateway-key concurrency <id> [<n>|off] [no-queue|queue]") {
 		t.Fatal(help)
 	}
 }

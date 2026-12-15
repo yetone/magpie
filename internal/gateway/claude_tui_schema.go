@@ -59,7 +59,7 @@ func compileAnswerSchema(raw json.RawMessage) (*jsonschema.Schema, error) {
 	c := jsonschema.NewCompiler()
 	c.DefaultDraft(jsonschema.Draft7)
 	c.UseLoader(noSchemaLoads{})
-	const loc = "magpie:answer.json"
+	const loc = "urn:answer.json"
 	if err := c.AddResource(loc, doc); err != nil {
 		return nil, fmt.Errorf("the JSON schema can't be used: %v", err)
 	}

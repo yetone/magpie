@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/tidwall/gjson"
+
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -242,8 +244,9 @@ func (v *commandCodeAPI) all() []map[string]any {
 
 // #1407: Command Code answered Claude Code's system message inside messages
 // with 400 "Invalid input at messages.1.role". magpie asks again with its
-// text at the end of the top-level system and an empty one (a turn's effort
-// alone) left out, and sends it that way from then on.
+// text at the end of the top-level system (one after the first reply said
+// where it stood) and an empty one (a turn's effort alone) left out, and
+// sends it that way from then on.
 func TestSystemMessageRefusedGoesOnTop(t *testing.T) {
 	fresh(t)
 	up := &commandCodeAPI{}
@@ -313,8 +316,95 @@ func TestSystemMessageRefusedGoesOnTop(t *testing.T) {
 	if r := roles(got); r != "user,assistant,user" {
 		t.Errorf("roles = %s", r)
 	}
-	if sys, _ := marshalPlain(got["system"]); string(sys) != `[{"cache_control":{"type":"ephemeral"},"text":"You are Claude Code.","type":"text"},{"text":"# Environment <cwd>","type":"text"}]` {
-		t.Errorf("system = %s, want the agent's own, then the environment", sys)
+	if sys, _ := marshalPlain(got["system"]); string(sys) != `[{"cache_control":{"type":"ephemeral"},"text":"You are Claude Code.","type":"text"}]` {
+		t.Errorf("system = %s, want the agent's own alone", sys)
+	}
+	// after the first reply, a system message stays where it stood
+	last, _ := marshalPlain(got["messages"].([]any)[2])
+	if string(last) != `{"content":[{"text":"Reply OK.","type":"text"},{"text":"<system-reminder>\n# Environment <cwd>\n</system-reminder>","type":"text"}],"role":"user"}` {
+		t.Errorf("last message = %s, want the system message's text said after the prompt", last)
+	}
+}
+
+// diufantu on Discord: Claude Code adds "<total_tokens>N tokens left
+// </total_tokens>" as a system message after every result and prompt, and
+// keeps the old ones in later turns. Sent on top, each turn's new one went
+// at the end of the system, so the system changed every turn and nothing
+// of the conversation read from the cache (0.9%; 222,282 of 222,285 with
+// the notices taken out). Two turns of that shape to a provider that
+// learned system messages refused: the first's system and messages, as
+// sent, are a byte-exact prefix of the second's.
+func TestSystemMessagesRefusedKeepTheCachePrefix(t *testing.T) {
+	fresh(t)
+	var mu sync.Mutex
+	var bodies [][]byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		bodies = append(bodies, b)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		for i, m := range gjson.GetBytes(b, "messages").Array() {
+			if m.Get("role").String() == "system" {
+				w.WriteHeader(400)
+				fmt.Fprintf(w, `{"type":"error","error":{"type":"invalid_request_error","message":"Invalid input at messages.%d.role"}}`, i)
+				return
+			}
+		}
+		io.WriteString(w, `{"model":"claude-sonnet-5-5","id":"msg_1","type":"message","role":"assistant","content":[{"type":"text","text":"OK."}],"stop_reason":"end_turn","usage":{"input_tokens":20,"output_tokens":5}}`)
+	}))
+	t.Cleanup(srv.Close)
+	if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Key: "k", Anthropic: srv.URL,
+		Models: []string{"claude-sonnet-5-5"}}); err != nil {
+		t.Fatal(err)
+	}
+	h := New().Handler() // one gateway, which learns
+	post := func(msgs ...string) []byte {
+		t.Helper()
+		body := `{"model":"relay/claude-sonnet-5-5","max_tokens":32,` +
+			`"system":[{"type":"text","text":"You are Claude Code.","cache_control":{"type":"ephemeral"}}],` +
+			`"tools":[{"name":"Bash","description":"Run a command.","input_schema":{"type":"object","properties":{"command":{"type":"string"}}}}],` +
+			`"messages":[` + strings.Join(msgs, ",") + `]}`
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(body)))
+		if rec.Code != 200 {
+			t.Fatalf("status %d: %s", rec.Code, rec.Body)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		return bodies[len(bodies)-1]
+	}
+	turn1 := []string{
+		`{"role":"user","content":[{"type":"text","text":"List the files."}]}`,
+		`{"role":"system","content":"# Environment <cwd>\n<total_tokens>15000000 tokens left</total_tokens>"}`,
+		`{"role":"system","content":"<total_tokens>14995210 tokens left</total_tokens>"}`,
+		`{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"ls"}}]}`,
+		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"a.go"}]}`,
+		`{"role":"system","content":"<total_tokens>14990122 tokens left</total_tokens>"}`,
+	}
+	turn2 := append(slices.Clone(turn1),
+		`{"role":"assistant","content":[{"type":"tool_use","id":"toolu_2","name":"Bash","input":{"command":"ls -a"}}]}`,
+		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_2","content":".git a.go"}]}`,
+		`{"role":"system","content":"<total_tokens>14984377 tokens left</total_tokens>"}`,
+	)
+	one, two := post(turn1...), post(turn2...)
+	if s1, s2 := gjson.GetBytes(one, "system").Raw, gjson.GetBytes(two, "system").Raw; s1 != s2 {
+		t.Errorf("the system changed between turns:\n%s\n%s", s1, s2)
+	}
+	m1, m2 := gjson.GetBytes(one, "messages").Array(), gjson.GetBytes(two, "messages").Array()
+	if len(m1) == 0 || len(m2) <= len(m1) {
+		t.Fatalf("messages went as %d then %d", len(m1), len(m2))
+	}
+	for i := range m1 {
+		if m1[i].Raw != m2[i].Raw {
+			t.Errorf("message %d changed between turns:\n%s\n%s", i, m1[i].Raw, m2[i].Raw)
+		}
+	}
+	// nothing the client sent was dropped: every notice is still there once
+	for _, n := range []string{"15000000", "14995210", "14990122", "14984377"} {
+		if c := strings.Count(string(two), n+" tokens left"); c != 1 {
+			t.Errorf("notice %s went %d times, want once", n, c)
+		}
 	}
 }
 
@@ -458,8 +548,11 @@ func TestEmptySystemMessageRefusedGoesOnTop(t *testing.T) {
 	if r := roles(got); r != "user,assistant,user" {
 		t.Errorf("roles = %s, want the system messages out of messages", r)
 	}
-	if sys, _ := marshalPlain(got["system"]); string(sys) != `[{"text":"You are Claude Code.","type":"text"},{"text":"# Environment <cwd>","type":"text"}]` {
-		t.Errorf("system = %s, want the agent's own, then the environment", sys)
+	if sys, _ := marshalPlain(got["system"]); string(sys) != `[{"text":"You are Claude Code.","type":"text"}]` {
+		t.Errorf("system = %s, want the agent's own alone", sys)
+	}
+	if last, _ := marshalPlain(got["messages"].([]any)[2]); string(last) != `{"content":[{"text":"Reply OK.","type":"text"},{"text":"<system-reminder>\n# Environment <cwd>\n</system-reminder>","type":"text"}],"role":"user"}` {
+		t.Errorf("last message = %s, want the environment said after the prompt", last)
 	}
 	if oc, _ := marshalPlain(got["output_config"]); string(oc) != `{"effort":"medium"}` {
 		t.Errorf("output_config = %s, want the request's own kept", oc)

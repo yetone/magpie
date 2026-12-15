@@ -55,6 +55,11 @@ type ctxSession struct {
 	Latest   *gateway.Prompt `json:"latest"` // the newest request's prompt
 	LatestID int64           `json:"latestId"`
 	Points   []ctxPoint      `json:"points"` // its requests' prompts, oldest first
+	// fill is the most of its own model's window a request's prompt took,
+	// of windows known only: Window falls back to defaultWindow, and a
+	// 276K prompt on a model whose window wasn't read was told 138% of a
+	// window it never had, on a card whose window is 1.05M
+	fill float64
 }
 
 // ctxScore is one of what makes an agent's score: its points of most.
@@ -543,7 +548,7 @@ func contextOfRecsFor(routes []ctxRec, days int, only string) ctxJSON {
 		parts                   map[string]int
 		models                  map[string]int
 		sessions                map[string]bool
-		fills                   []float64
+		fill                    float64 // its sessions' most fill
 	}
 	agents := map[string]*agentAcc{}
 	sess := map[string]*ctxSession{}
@@ -648,6 +653,13 @@ func contextOfRecsFor(routes []ctxRec, days int, only string) ctxJSON {
 		s.Last, s.Latest, s.LatestID, s.Model = r.Time, r.Prompt, r.ID, r.Model
 		s.Peak = max(s.Peak, r.Tokens)
 		s.Window = max(s.Window, window)
+		if r.Window > 0 {
+			// a prompt well over its window was read against the wrong
+			// model's, so it tells nothing of how full that one ran
+			if f := float64(r.Tokens) / float64(r.Window); f <= 1.1 && f > s.fill {
+				s.fill = min(f, 1)
+			}
+		}
 	}
 	// the sessions, the latest first
 	slices.SortFunc(order, func(a, b string) int { return sess[b].Last.Compare(sess[a].Last) })
@@ -661,8 +673,8 @@ func contextOfRecsFor(routes []ctxRec, days int, only string) ctxJSON {
 		if only != "" && sk != only {
 			continue
 		}
-		if acc := agents[s.Agent]; acc != nil && s.Requests > 1 {
-			acc.fills = append(acc.fills, float64(s.Peak)/float64(s.Window))
+		if acc := agents[s.Agent]; acc != nil && s.Requests > 1 && s.fill > acc.fill {
+			acc.fill = s.fill
 		}
 		if len(out.Sessions) < ctxSessions {
 			if len(s.Points) > keep {
@@ -737,9 +749,7 @@ func contextOfRecsFor(routes []ctxRec, days int, only string) ctxJSON {
 		if acc.counted > 0 {
 			a.Cache = float64(acc.cached) / float64(acc.counted)
 		}
-		for _, f := range acc.fills {
-			a.PeakFill = math.Max(a.PeakFill, f)
-		}
+		a.PeakFill = acc.fill
 		total := 0
 		for _, n := range acc.parts {
 			total += n

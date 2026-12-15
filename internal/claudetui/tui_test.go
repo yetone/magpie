@@ -814,7 +814,7 @@ func TestShimTurnsInteractive(t *testing.T) {
 			t.Errorf("the interactive Claude Code was given %s: %q", no, got)
 		}
 	}
-	for _, yes := range []string{"--no-chrome", "mcp__magpie,WebSearch", "--session-id", "high"} {
+	for _, yes := range []string{"--no-chrome", "mcp__" + MCPServer + ",WebSearch", "--session-id", "high"} {
 		if !slices.Contains(got, yes) {
 			t.Errorf("the interactive Claude Code wasn't given %s: %q", yes, got)
 		}
@@ -1283,7 +1283,7 @@ func TestShimNeverPrints(t *testing.T) {
 func TestShimFirstMessageWaitsForTools(t *testing.T) {
 	listed := filepath.Join(t.TempDir(), "listed")
 	cfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
-		"magpie": map[string]any{"command": "magpie", "args": []string{MCPCommand, "callback", "tools.json", listed}},
+		MCPServer: map[string]any{"command": "magpie", "args": []string{MCPCommand, "callback", "tools.json", listed}},
 	}})
 	args := slices.Clone(pArgs)
 	args[slices.Index(args, "--mcp-config")+1] = string(cfg)
@@ -1666,25 +1666,24 @@ func TestShimPastesTheMiddleOfAHugeMessage(t *testing.T) {
 func TestPasteable(t *testing.T) {
 	for _, c := range []struct {
 		in   string
-		busy bool
 		want string
 	}{
-		{"hello", false, "hello"},
-		{"/help", false, "\n/help"},
-		{"  !ls", false, "\n!ls"},
-		{"# note", true, userMark + "# note"},
-		{"a\r\nb\x1b[201~c", false, "a\nb[201~c"},
-		{"x / y", true, "x / y"},
-		{"\u200f/help", false, "\n/help"},
-		{"\u061c!run", false, "\n!run"},
-		{"\u202a# note\u202c", false, "\n# note"},
-		{"\u2067&task\u2069", false, "\n&task"},
-		{"a\u200bb 👩\u200d💻", false, "a\u200bb 👩\u200d💻"},
-		{"a\u0085b\u009bc", false, "abc"},
-		{"a\u2028b\u2029c", false, "a\nb\nc"},
+		{"hello", "hello"},
+		{"/help", userMark + "/help"},
+		{"  !ls", userMark + "!ls"},
+		{"# note", userMark + "# note"},
+		{"a\r\nb\x1b[201~c", "a\nb[201~c"},
+		{"x / y", "x / y"},
+		{"\u200f/help", userMark + "/help"},
+		{"\u061c!run", userMark + "!run"},
+		{"\u202a# note\u202c", userMark + "# note"},
+		{"\u2067&task\u2069", userMark + "&task"},
+		{"a\u200bb 👩\u200d💻", "a\u200bb 👩\u200d💻"},
+		{"a\u0085b\u009bc", "abc"},
+		{"a\u2028b\u2029c", "a\nb\nc"},
 	} {
-		if got := pasteable(c.in, c.busy); got != c.want {
-			t.Errorf("pasteable(%q, %v) = %q, want %q", c.in, c.busy, got, c.want)
+		if got := pasteable(c.in); got != c.want {
+			t.Errorf("pasteable(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}
 }
@@ -1733,7 +1732,7 @@ func TestTranslatorAPIError(t *testing.T) {
 func TestTranslatorTellsTheRowsUUID(t *testing.T) {
 	l := &lines{}
 	tr := newTranslator(l)
-	tr.row([]byte(`{"type":"assistant","uuid":"row-1","message":{"id":"m","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"toolu_1","name":"mcp__magpie__Read","input":{}}]}}`))
+	tr.row([]byte(`{"type":"assistant","uuid":"row-1","message":{"id":"m","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"toolu_1","name":"mcp__tools__Read","input":{}}]}}`))
 	if len(l.out) != 1 || l.out[0]["uuid"] != "row-1" {
 		t.Fatalf("got %v", l.out)
 	}

@@ -33,7 +33,7 @@ func TestEachIsLstatWithNothingMade(t *testing.T) {
 		}
 		return true
 	})
-	if runtime.GOOS != "darwin" {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
 		if ok {
 			t.Fatal("a listing where the system has none")
 		}

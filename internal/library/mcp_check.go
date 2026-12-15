@@ -1158,6 +1158,14 @@ func remoteHeaders(ctx context.Context, s *Server) (http.Header, *ServerHealth) 
 		}
 		h.Set("Authorization", "Bearer "+tok)
 	}
+	// a server this magpie's gateway serves (a plugin's tools,
+	// pluginURL) is asked with the key while one is asked of this
+	// computer's apps too, or it answers 401 (mrchi110108 on X, #10253)
+	if h.Get("Authorization") == "" && h.Get("x-api-key") == "" && gateway.OwnURL(s.URL) {
+		if k := gateway.OwnKey(); k != gateway.Token {
+			h.Set("Authorization", "Bearer "+k)
+		}
+	}
 	return h, nil
 }
 

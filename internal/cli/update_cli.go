@@ -343,7 +343,7 @@ var restartRunning = func(base, version string) string { return restartAsk(base,
 // that has to wait is bounded by the magpie itself (gateway.RestartReply
 // Drain), so the old version never runs on for good (ljlwlcz on X).
 func restartAsk(base, version string, force bool) string {
-	c := &http.Client{Timeout: 10 * time.Second}
+	c := gateway.SelfClient(10 * time.Second)
 	res, err := c.Post(base+gateway.RestartPath, "application/json", strings.NewReader(`{"version":`+strconv.Quote(version)+`,"force":`+strconv.FormatBool(force)+`}`))
 	if err != nil {
 		return "magpie isn't running; it starts as " + version + " next time"

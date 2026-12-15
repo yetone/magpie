@@ -36,10 +36,11 @@ type (
 )
 
 var (
-	usageState   = usageapi.PageIn
-	ledgerPage   = usageapi.LedgerPage
-	periodOf     = usageapi.PeriodOf
-	ledgerFilter = usageapi.FilterIn
+	usageState    = usageapi.PageIn
+	usageStateAll = usageapi.PageAllIn
+	ledgerPage    = usageapi.LedgerPage
+	periodOf      = usageapi.PeriodOf
+	ledgerFilter  = usageapi.FilterIn
 )
 
 func init() {
@@ -207,7 +208,12 @@ func usageUnread(rw http.ResponseWriter, err error) bool {
 func usageRoutes(mux *http.ServeMux, w Windows) {
 	mux.HandleFunc("GET /api/usage", coldTurn(func(rw http.ResponseWriter, r *http.Request) {
 		// the days and hours of the reader's zone, which the page names
-		writeJSON(rw, usageState(periodOf(r.URL.Query().Get("period")), usageapi.ZoneOf(r)))
+		p, zone := periodOf(r.URL.Query().Get("period")), usageapi.ZoneOf(r)
+		if r.URL.Query().Get("via") == "all" {
+			writeJSON(rw, usageStateAll(p, zone))
+			return
+		}
+		writeJSON(rw, usageState(p, zone))
 	}))
 	// the providers a deleted one's calls can be merged into: those there
 	// are now and shown, by name
@@ -306,9 +312,10 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		writeJSON(rw, trafficNow())
 	})
 	// the heatmap (#1369): the last 53 weeks a day each, of the requests the
-	// page's filters keep, read from the same index as the page
+	// page's filters keep, read from the same index as the page, coalesced
+	// and kept briefly while the log is actively written (#10229)
 	mux.HandleFunc("GET /api/usage/heatmap", coldTurn(func(rw http.ResponseWriter, r *http.Request) {
-		h, err := usage.HeatmapOfContext(r.Context(), ledgerFilter(r))
+		h, err := usageapi.HeatmapContext(r.Context(), ledgerFilter(r))
 		if usageUnread(rw, err) {
 			return
 		}
@@ -571,7 +578,9 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 	// (#651); ?days= back
 	mux.HandleFunc("GET /api/usage/quotas/history", func(rw http.ResponseWriter, r *http.Request) {
 		days := r.URL.Query().Get("days")
-		hs := provider.QuotaHistories(provider.QuotaHistorySince(days, time.Now()), "", "")
+		since := provider.QuotaHistorySince(days, time.Now())
+		// with why a stretch has no readings, where this computer knows
+		hs := provider.WithQuotaMisses(provider.QuotaHistories(since, "", ""), since)
 		// and a remote magpie's, for its cards (office/codex)
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()

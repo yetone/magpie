@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -282,5 +283,134 @@ func TestKeySessionsHoldEveryRoute(t *testing.T) {
 	}
 	if w := keysCall(h, "POST", NativePath+"ses/chat/completions", fromThere, secrets[0], body, "x-session-id", "n1"); w.Code == http.StatusTooManyRequests {
 		t.Fatalf("the native conversation's next turn: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// heldVendor answers "from <key>" at once, but holds a request whose
+// message says "hold" until release is closed.
+type heldVendor struct {
+	mu      sync.Mutex
+	asked   []string
+	release chan struct{}
+}
+
+func (v *heldVendor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	b, _ := io.ReadAll(r.Body)
+	k := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	v.mu.Lock()
+	v.asked = append(v.asked, k)
+	v.mu.Unlock()
+	if strings.Contains(string(b), "hold") {
+		<-v.release
+	}
+	w.Header().Set("Content-Type", "application/json")
+	fmt.Fprintf(w, `{"id":"x","object":"chat.completion","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"from %s"},"finish_reason":"stop"}]}`, k)
+}
+
+func (v *heldVendor) n() int { v.mu.Lock(); defer v.mu.Unlock(); return len(v.asked) }
+
+// Under Sessions at once, a conversation with a request out on an account
+// sends its next one there too (WhiCCX on X: one conversation an
+// account, one request at a time, a new conversation on the next
+// account): with Requests at once 1 it waits for that account's slot,
+// not given way to a free account, and whatever the routing it isn't
+// sent to another one. Before, it went to the free account and held it
+// too, and a new conversation was turned away with an account free.
+func TestBusyConversationStaysOnItsAccount(t *testing.T) {
+	for _, tc := range []struct {
+		routing string
+		atOnce  int
+	}{{"", 1}, {provider.Ordered, 1}, {provider.Rotate, 1}, {provider.LeastUsed, 1}, {provider.Rotate, 0}, {provider.LeastUsed, 0}} {
+		t.Run(fmt.Sprintf("routing=%q,at once=%d", tc.routing, tc.atOnce), func(t *testing.T) {
+			fresh(t)
+			sessionClockHeld(t)
+			v := &heldVendor{release: make(chan struct{})}
+			up := httptest.NewServer(v)
+			t.Cleanup(up.Close)
+			released := false
+			release := func() {
+				if !released {
+					released = true
+					close(v.release)
+				}
+			}
+			t.Cleanup(release)
+			p := provider.Provider{ID: "ses", Name: "Ses", Key: "k1", Keys: []provider.KeyAccount{{Key: "k2"}, {Key: "k3"}}, Models: []string{"m"}, Chat: up.URL + "/v1",
+				Routing: tc.routing, MaxSessions: 1}
+			if tc.atOnce > 0 {
+				p.MaxConcurrency = &tc.atOnce
+			}
+			if err := provider.Save(p); err != nil {
+				t.Fatal(err)
+			}
+			s := New()
+			h := lanGuard(s.Handler())
+			call := func(session, text string) (int, string) {
+				w := keysCall(h, "POST", "/v1/chat/completions", fromHere, "", `{"model":"ses/m","messages":[{"role":"user","content":"`+text+`"}]}`, "x-session-id", session)
+				if w.Code != http.StatusOK {
+					return w.Code, w.Body.String()
+				}
+				_, from, _ := strings.Cut(w.Body.String(), "from ")
+				return w.Code, from[:2]
+			}
+			code, k2 := call("s2", "hi")
+			if code != http.StatusOK {
+				t.Fatalf("s2: %d %s", code, k2)
+			}
+			// s1 opens, held at the vendor
+			type answer struct {
+				code int
+				from string
+			}
+			first, second := make(chan answer, 1), make(chan answer, 1)
+			go func() { c, f := call("s1", "hold"); first <- answer{c, f} }()
+			for v.n() < 2 {
+				time.Sleep(5 * time.Millisecond)
+			}
+			v.mu.Lock()
+			k1 := v.asked[1]
+			v.mu.Unlock()
+			if k1 == k2 {
+				t.Fatalf("s1 went to s2's account %s", k2)
+			}
+			go func() { c, f := call("s1", "and then"); second <- answer{c, f} }()
+			if tc.atOnce > 0 {
+				// it waits in s1's account's lane, nowhere else
+				for waiting := 0; waiting == 0; {
+					select {
+					case a := <-second:
+						t.Fatalf("s1's second request, while its first is out: %d %s, want it to wait for %s", a.code, a.from, k1)
+					default:
+					}
+					waiting = 0
+					for _, ln := range s.Lanes() {
+						waiting += ln.Waiting
+					}
+					time.Sleep(5 * time.Millisecond)
+				}
+				if n := v.n(); n != 2 {
+					t.Fatalf("the vendor was asked %d times, want 2: s1's second request went on beside its first", n)
+				}
+			} else {
+				a := <-second
+				if a.code != http.StatusOK || a.from != k1 {
+					t.Fatalf("s1's second request, while its first is out on %s: %d %s", k1, a.code, a.from)
+				}
+			}
+			// the third account is free for a new conversation
+			code, k3 := call("s3", "hi")
+			if code != http.StatusOK || k3 == k1 || k3 == k2 {
+				t.Fatalf("s3 with an account free: %d %s", code, k3)
+			}
+			release()
+			if a := <-first; a.code != http.StatusOK || a.from != k1 {
+				t.Fatalf("s1's held request: %d %s", a.code, a.from)
+			}
+			if tc.atOnce > 0 {
+				if a := <-second; a.code != http.StatusOK || a.from != k1 {
+					t.Fatalf("s1's second request: %d %s, want %s", a.code, a.from, k1)
+				}
+			}
+		})
 	}
 }

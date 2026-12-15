@@ -1303,7 +1303,8 @@ var (
 // already today, or why not. A shared magpie's accounts are checked in
 // on that magpie, from its own app, TUI or CLI.
 func checkinCmd() tea.Msg {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	// Check in all's: what the user left out of it stays out (#9907)
+	ctx, cancel := context.WithTimeout(provider.ForCheckinAll(context.Background()), 2*time.Minute)
 	defer cancel()
 	var parts []string
 	failed := 0
@@ -1407,6 +1408,9 @@ func checkinWords(r provider.WorkBuddyCheckin) string {
 		return trf("%s asks for a captcha: check in in its own app", who) + checkinWhy(r)
 	case provider.CheckinOwnApp:
 		return who + ": " + ownAppWords(r)
+	case provider.CheckinActionRequired:
+		// to finish on the vendor's page, in the plugin's words (#9960)
+		return trf("%s needs your action", who) + checkinWhy(r)
 	}
 	msg := r.Msg
 	if msg == "" {
@@ -1418,10 +1422,11 @@ func checkinWords(r provider.WorkBuddyCheckin) string {
 // checkinWhy is why an inactive or ineligible check-in had nothing to
 // claim, in the vendor's or plugin's own words, set after its label: a
 // bare "no check-in event now" left the user guessing (plugins#304). A
-// captcha's says where to answer it (plugins#2220).
+// captcha's says where to answer it (plugins#2220), an action_required's
+// what the user is to do on the vendor's page (#9960).
 func checkinWhy(r provider.WorkBuddyCheckin) string {
 	switch r.Outcome {
-	case provider.CheckinInactive, provider.CheckinIneligible, provider.CheckinCaptcha:
+	case provider.CheckinInactive, provider.CheckinIneligible, provider.CheckinCaptcha, provider.CheckinActionRequired:
 		if m := strings.TrimSpace(r.Msg); m != "" {
 			return " · " + m
 		}
@@ -1484,6 +1489,23 @@ func whyHint(r provider.WorkBuddyCheckin) string {
 // checkinCell is a WorkBuddy (China) or Trae CN account's check-in on its
 // line: today's
 // done, with the credits, or not yet; empty for an account without one.
+// signInEndCell is a Claude account's "sign-in ends in N days", or "sign-in
+// ran out", as its card in the app says it: within a week of the end
+// (SignInEnds); "" otherwise, and on a card that tells an error already.
+func signInEndCell(q provider.SubscriptionQuota, now time.Time) string {
+	if q.SignInEnds == nil || q.Error != "" {
+		return ""
+	}
+	switch n := provider.SignInEndDays(*q.SignInEnds, now); n {
+	case 0:
+		return sBad.Render(tr("sign-in ran out"))
+	case 1:
+		return sBad.Render(tr("sign-in ends in 1 day"))
+	default:
+		return sBad.Render(trf("sign-in ends in %d days", n))
+	}
+}
+
 func checkinCell(q provider.SubscriptionQuota, now time.Time) string {
 	if !q.Checkins {
 		return ""
@@ -1518,6 +1540,9 @@ func checkinCell(q provider.SubscriptionQuota, now time.Time) string {
 			return sMuted.Render(tr("签到 needs a captcha") + whyHint(*r))
 		}
 		return sMuted.Render(tr("签到 needs a captcha · check in in its app"))
+	case provider.CheckinActionRequired:
+		// what to do is long: c says it, and asks again once done
+		return sMuted.Render(tr("签到 needs your action") + whyHint(*r))
 	case provider.CheckinOwnApp:
 		if r.By == "trae" {
 			return sMuted.Render(tr("签到 refused by Trae CN (9074) · check in in its app"))
@@ -1878,6 +1903,10 @@ func quotaLines(qs []provider.SubscriptionQuota, asked, left bool, width int, no
 		ci := checkinCell(q, now)
 		if ci != "" {
 			ci = "   " + ci
+		}
+		// a Claude account's sign-in that ends within a week (DIYgod on X)
+		if s := signInEndCell(q, now); s != "" {
+			ci = "   " + s + ci
 		}
 		// and the buttons a plugin's card names, a lists them
 		if len(q.Actions) > 0 {

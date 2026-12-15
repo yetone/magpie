@@ -2,9 +2,12 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/yetone/magpie/internal/browserext"
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -70,6 +73,43 @@ func Rekey(as []*Agent) (moved []string, err error) {
 	return moved, joinErrs(errs)
 }
 
+// SetKeyHere asks a key of this computer's own callers too, or no longer
+// does (settings.LocalKey, Settings → Network and sharing → Advanced;
+// mrchi110108 on X), and sets again every agent magpie connected
+// (RekeyHere), so each sends the key it is asked now, and the extension's
+// folder (Magpie Browser) with it. The local key is made before the
+// setting is turned on, so the gateway never asks a key no agent could
+// be given. err is the setting's; rekeyed what setting an agent again
+// failed with, after the setting was saved.
+func SetKeyHere(on bool) (rekeyed, err error) {
+	as := OnGateway()
+	if on && gateway.LocalKey() == "" {
+		return nil, errors.New("magpie couldn't make the key for this computer's apps in its folder")
+	}
+	if err := settings.SetLocalKey(on); err != nil {
+		return nil, err
+	}
+	_, rekeyed = RekeyHere(as)
+	browserext.Refresh(gateway.URL(), gateway.ExtensionKeyHere())
+	return rekeyed, nil
+}
+
+// RekeyHere sets again every one of as, taken by OnGateway before a key
+// was asked of this computer's callers too, or no longer was
+// (settings.LocalKey, mrchi110108 on X): one on this computer sends the
+// local key while one is asked, the gateway's token while not (keyAt), so
+// each agent magpie connected has the key it sends written anew, and keeps
+// working. One beyond loopback is set again too, as Rekey sets it; its key
+// didn't change, and setting it again writes the same.
+func RekeyHere(as []*Agent) (moved []string, err error) {
+	moved, errs := setAgain(as)
+	KeepCursorLocalEnv(context.Background())
+	if trouble := dshWiredOnce(); trouble != "" {
+		errs = append(errs, fmt.Errorf("%s", trouble))
+	}
+	return moved, joinErrs(errs)
+}
+
 // setAgain sets each agent's wiring again, keeping what it had before
 // magpie, and says the names of those it set and what one failed with.
 func setAgain(as []*Agent) (moved []string, errs []error) {
@@ -80,9 +120,10 @@ func setAgain(as []*Agent) (moved []string, errs []error) {
 		// for switching it off to put back
 		was := stashLoad()
 		e := reset(a)
-		// the address magpie wrote follows it (wiredAt)
+		// the address magpie wrote follows it (wiredAt), and the key it
+		// sealed where it can't be read back (sealedKey)
 		for k, v := range stashLoad() {
-			if strings.HasSuffix(k, wiredAt) {
+			if strings.HasSuffix(k, wiredAt) || strings.HasSuffix(k, sealedKey) {
 				was[k] = v
 			}
 		}

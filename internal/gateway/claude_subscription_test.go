@@ -573,13 +573,18 @@ func TestSweepBridgeProjectsTakesOnlyTheBridgesFolders(t *testing.T) {
 	claudeDir := filepath.Join(base, "claude")
 	projects := filepath.Join(claudeDir, "projects")
 	gone := []string{
+		claudeProjectName(filepath.Join(real, "claude-run-1097091858")),
+		claudeProjectName(filepath.Join(link, "T", "claude-run-42")),
 		claudeProjectName(filepath.Join(real, "magpie-claude-1097091858")),
 		claudeProjectName(filepath.Join(link, "T", "magpie-claude-42")),
 	}
 	kept := []string{
+		claudeProjectName(filepath.Join(real, "claude-run-")),
+		claudeProjectName(filepath.Join(real, "claude-run-12-x")),
 		claudeProjectName(filepath.Join(real, "magpie-claude-")),
 		claudeProjectName(filepath.Join(real, "magpie-claude-12-x")),
 		claudeProjectName(filepath.Join(real, "other")),
+		claudeProjectName("/Users/me/code/claude-run-7"),
 		claudeProjectName("/Users/me/code/magpie-claude-7"),
 	}
 	for _, d := range append(append([]string{}, gone...), kept...) {
@@ -626,9 +631,18 @@ func TestBridgeTempsSwept(t *testing.T) {
 		}
 		return dir
 	}
-	gone := []string{mk("magpie-claude-1097091858", true), mk("magpie-claude-42", true)}
+	gone := []string{
+		mk("claude-run-1097091858", true),
+		mk("claude-run-42", true),
+		mk("magpie-claude-1097091858", true),
+		mk("magpie-claude-42", true),
+	}
 	kept := []string{
-		mk("magpie-claude-777", false), // a run still going
+		mk("claude-run-777", false), // a run still going
+		mk("claude-work-501", true),
+		mk("claude-run-", true),
+		mk("claude-run-12-x", true),
+		mk("magpie-claude-777", false), // legacy run still going
 		mk("magpie-claude-work-501", true),
 		mk("magpie-claude-", true),
 		mk("magpie-claude-12-x", true),
@@ -797,8 +811,8 @@ func TestClaudePromptTellsPastCallsByTheRunsNames(t *testing.T) {
 	}
 	check := func(what, got string) {
 		t.Helper()
-		if !strings.Contains(got, "[tool call mcp__magpie__Bash id=toolu_1 ") || strings.Contains(got, "[tool call Bash ") {
-			t.Errorf("%s: a call of the caller's Bash isn't told as the run's mcp__magpie__Bash: %q", what, got)
+		if !strings.Contains(got, "[tool call mcp__tools__Bash id=toolu_1 ") || strings.Contains(got, "[tool call Bash ") {
+			t.Errorf("%s: a call of the caller's Bash isn't told as the run's mcp__tools__Bash: %q", what, got)
 		}
 		if !strings.Contains(got, "[tool call team_sync id=toolu_2 ") {
 			t.Errorf("%s: a call of a tool the caller doesn't offer lost its name: %q", what, got)
@@ -812,7 +826,7 @@ func TestClaudePromptTellsPastCallsByTheRunsNames(t *testing.T) {
 	check("next turn", text(renderClaudeTurn(msgs[1:], tools)))
 
 	blocks, _ = renderClaudePrompt(&Request{Messages: msgs[:1], Tools: tools, ToolChoice: "name:Read"})
-	if got := text(blocks); !strings.Contains(got, "You must call the mcp__magpie__Read tool.") {
+	if got := text(blocks); !strings.Contains(got, "You must call the mcp__tools__Read tool.") {
 		t.Errorf("a forced tool is named as the caller has it, not as the run can call it: %q", got)
 	}
 }

@@ -17,8 +17,10 @@ import (
 //
 // Only a stream is counted: a whole JSON reply arrives at once and has
 // nothing to show while it is out, and counting it would hold a copy of
-// it. An event is decoded and dropped; only its content's length stays.
-// What isn't known counts 0.
+// it. An event is decoded and dropped; only its content's length stays,
+// so it is decoded by decodeJSONFacts, which reads a plain string in
+// place: every event of every stream is read here, and json.Unmarshal
+// cost a Chat chunk ~16 allocations. What isn't known counts 0.
 
 // liveLineMost is the longest SSE line kept across writes: one longer is
 // not counted rather than held.
@@ -160,12 +162,185 @@ type liveChatToolCall struct {
 }
 
 func liveChatContent(b []byte) int {
+	if !jsonCheck(b) {
+		return 0
+	}
+	if n, ok := liveChatInPlace(b); ok {
+		return n
+	}
+	return liveChatDecoded(b)
+}
+
+// liveChatInPlace counts a Chat chunk read in place, as liveChatDecoded
+// would, when every key it reads is its field's own name, written once
+// in its object, with a value of its field's kind: a chunk as vendors
+// write it. ok is false for anything else (a key in other case or
+// escaped, one given twice, a value of another kind), which the decode
+// settles as encoding/json does. b is valid JSON. Decoded, a chunk was
+// a reflect walk and a slice an event of every Chat reply.
+func liveChatInPlace(b []byte) (n int, ok bool) {
+	ok = true
+	var seen uint8
+	eachMember(b, func(k, v []byte) bool {
+		if string(k) != `"choices"` {
+			ok = liveOtherKey(k)
+			return ok
+		}
+		if ok = seen == 0 && (v[0] == '[' || v[0] == 'n'); !ok {
+			return false
+		}
+		seen = 1
+		if v[0] == '[' {
+			eachElement(v, func(el []byte) bool {
+				ok = liveChatChoice(el, &n)
+				return ok
+			})
+		}
+		return ok
+	})
+	return n, ok
+}
+
+// liveOtherKey is whether a key no field is named by is sure to name
+// none: plain ASCII with no capital and no escape, so no field's name
+// folds to it.
+func liveOtherKey(k []byte) bool {
+	for _, c := range k[1 : len(k)-1] {
+		if c >= 0x80 || c == '\\' || 'A' <= c && c <= 'Z' {
+			return false
+		}
+	}
+	return true
+}
+
+// liveChatChoice adds a choice's delta to *n, in place: null is nothing.
+func liveChatChoice(el []byte, n *int) bool {
+	switch el[0] {
+	case 'n':
+		return true
+	case '{':
+	default:
+		return false
+	}
+	ok, seen := true, false
+	eachMember(el, func(k, v []byte) bool {
+		if string(k) != `"delta"` {
+			ok = liveOtherKey(k)
+			return ok
+		}
+		if ok = !seen && (v[0] == '{' || v[0] == 'n'); !ok || v[0] == 'n' {
+			seen = true
+			return ok
+		}
+		seen = true
+		var seenDelta uint8
+		eachMember(v, func(k, v []byte) bool {
+			var bit uint8
+			switch string(k) {
+			case `"content"`:
+				bit = 1
+			case `"reasoning_content"`:
+				bit = 2
+			case `"reasoning"`:
+				bit = 4
+			case `"reasoning_text"`:
+				bit = 8
+			case `"tool_calls"`:
+				bit = 16
+			default:
+				ok = liveOtherKey(k)
+				return ok
+			}
+			if ok = seenDelta&bit == 0; !ok {
+				return false
+			}
+			seenDelta |= bit
+			switch bit {
+			case 1:
+				*n += liveContentLen(v)
+			case 16:
+				ok = liveChatToolCalls(v, n)
+			default:
+				var l int
+				if ok = jsonStringLen(v, &l); ok {
+					*n += l
+				}
+			}
+			return ok
+		})
+		return ok
+	})
+	return ok
+}
+
+// liveChatToolCalls adds the names and arguments of a delta's tool calls
+// to *n, in place.
+func liveChatToolCalls(v []byte, n *int) bool {
+	switch v[0] {
+	case 'n':
+		return true
+	case '[':
+	default:
+		return false
+	}
+	ok := true
+	eachElement(v, func(el []byte) bool {
+		switch el[0] {
+		case 'n':
+			return true
+		case '{':
+		default:
+			ok = false
+			return false
+		}
+		seen := false
+		eachMember(el, func(k, v []byte) bool {
+			if string(k) != `"function"` {
+				ok = liveOtherKey(k)
+				return ok
+			}
+			if ok = !seen && (v[0] == '{' || v[0] == 'n'); !ok || v[0] == 'n' {
+				seen = true
+				return ok
+			}
+			seen = true
+			var seenFn uint8
+			eachMember(v, func(k, v []byte) bool {
+				var bit uint8
+				switch string(k) {
+				case `"name"`:
+					bit = 1
+				case `"arguments"`:
+					bit = 2
+				default:
+					ok = liveOtherKey(k)
+					return ok
+				}
+				if ok = seenFn&bit == 0; !ok {
+					return false
+				}
+				seenFn |= bit
+				var l int
+				if ok = jsonStringLen(v, &l); ok {
+					*n += l
+				}
+				return ok
+			})
+			return ok
+		})
+		return ok
+	})
+	return ok
+}
+
+// liveChatDecoded is liveChatContent by decoding the chunk whole.
+func liveChatDecoded(b []byte) int {
 	var v struct {
 		Choices []struct {
 			Delta liveChatDelta `json:"delta"`
 		} `json:"choices"`
 	}
-	if json.Unmarshal(b, &v) != nil {
+	if decodeJSONFacts(b, &v) != nil {
 		return 0
 	}
 	n := 0
@@ -190,15 +365,14 @@ func liveContentLen(raw json.RawMessage) int {
 	}
 	switch raw[0] {
 	case '"':
-		var s string
-		if json.Unmarshal(raw, &s) == nil {
+		if s, ok := factStringView(raw); ok && jsonCheck(raw) {
 			return len(s)
 		}
 	case '[':
 		var parts []struct {
 			Text string `json:"text"`
 		}
-		if json.Unmarshal(raw, &parts) == nil {
+		if decodeJSONFacts(raw, &parts) == nil {
 			n := 0
 			for _, p := range parts {
 				n += len(p.Text)
@@ -220,7 +394,7 @@ func liveResponsesContent(b []byte) int {
 			Name string `json:"name"`
 		} `json:"item"`
 	}
-	if json.Unmarshal(b, &v) != nil {
+	if decodeJSONFacts(b, &v) != nil {
 		return 0
 	}
 	if strings.HasSuffix(v.Type, ".delta") {
@@ -236,26 +410,101 @@ func liveResponsesContent(b []byte) int {
 // liveAnthropicContent counts content_block_delta's text, thinking and
 // tool input, and a tool_use block's name.
 func liveAnthropicContent(b []byte) int {
-	var v struct {
-		Type  string `json:"type"`
-		Delta struct {
-			Text        string `json:"text"`
-			Thinking    string `json:"thinking"`
-			PartialJSON string `json:"partial_json"`
-		} `json:"delta"`
-		ContentBlock struct {
-			Type string `json:"type"`
-			Name string `json:"name"`
-		} `json:"content_block"`
-	}
-	if json.Unmarshal(b, &v) != nil {
+	// read in place, as decoding into
+	//	struct {
+	//		Type  string
+	//		Delta struct{ Text, Thinking, PartialJSON string }
+	//		ContentBlock struct{ Type, Name string }
+	//	}
+	// reads it: keys in any case, a later member over an earlier one, a
+	// null leaving what was read, any other kind of value failing it all.
+	// Decoded, it was an allocation an event of every native reply.
+	if !jsonCheck(b) {
 		return 0
 	}
-	n := len(v.Delta.Text) + len(v.Delta.Thinking) + len(v.Delta.PartialJSON)
-	if v.ContentBlock.Type == "tool_use" {
-		n += len(v.ContentBlock.Name)
+	lead := skipJSONSpace(b, 0)
+	if b[lead] != '{' {
+		return 0 // null decodes to nothing; anything else fails
+	}
+	var text, think, partial, name int
+	tool, ok := false, true
+	eachMember(b[lead:], func(k, v []byte) bool {
+		switch {
+		case jsonFieldIs(k, "TYPE"):
+			ok = v[0] == '"' || v[0] == 'n'
+		case jsonFieldIs(k, "DELTA"):
+			ok = jsonStructMembers(v, func(k, v []byte) bool {
+				switch {
+				case jsonFieldIs(k, "TEXT"):
+					return jsonStringLen(v, &text)
+				case jsonFieldIs(k, "THINKING"):
+					return jsonStringLen(v, &think)
+				case jsonFieldIs(k, "PARTIAL_JSON"):
+					return jsonStringLen(v, &partial)
+				}
+				return true
+			})
+		case jsonFieldIs(k, "CONTENT_BLOCK"):
+			ok = jsonStructMembers(v, func(k, v []byte) bool {
+				switch {
+				case jsonFieldIs(k, "TYPE"):
+					switch v[0] {
+					case 'n':
+					case '"':
+						tool = sseStrEq(v, "tool_use")
+					default:
+						return false
+					}
+				case jsonFieldIs(k, "NAME"):
+					return jsonStringLen(v, &name)
+				}
+				return true
+			})
+		}
+		return ok
+	})
+	if !ok {
+		return 0
+	}
+	n := text + think + partial
+	if tool {
+		n += name
 	}
 	return n
+}
+
+// jsonStructMembers reads v, a member's valid value, as a struct field
+// does: null is nothing, an object each of its members, anything else
+// fails. f says whether a member's value fits its field.
+func jsonStructMembers(v []byte, f func(k, v []byte) bool) bool {
+	switch v[0] {
+	case 'n':
+		return true
+	case '{':
+		ok := true
+		eachMember(v, func(k, v []byte) bool {
+			ok = f(k, v)
+			return ok
+		})
+		return ok
+	}
+	return false
+}
+
+// jsonStringLen sets *n to the decoded length of v, a valid string value,
+// as a string field takes it; null leaves *n. Anything else fails.
+func jsonStringLen(v []byte, n *int) bool {
+	switch v[0] {
+	case 'n':
+		return true
+	case '"':
+		l, ok := unquotedLen(v)
+		if ok {
+			*n = l
+		}
+		return ok
+	}
+	return false
 }
 
 // liveGeminiContent counts a chunk's parts, each new.
@@ -273,7 +522,7 @@ func liveGeminiContent(b []byte) int {
 			} `json:"content"`
 		} `json:"candidates"`
 	}
-	if json.Unmarshal(b, &v) != nil {
+	if decodeJSONFacts(b, &v) != nil {
 		return 0
 	}
 	n := 0

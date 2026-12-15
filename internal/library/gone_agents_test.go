@@ -133,3 +133,105 @@ func TestGoneAgentWithOnlySyncedTicksIsNotListed(t *testing.T) {
 		t.Errorf("the server's ticks were changed: %v", got)
 	}
 }
+
+// windy on Discord: agents uninstalled with their folders deleted stayed
+// on a skill's row, and a sync wrote at them. What magpie gave an agent
+// no longer installed is held only while it is still on disk: Codex
+// uninstalled with ~/.codex taken away holds none of its skills, server,
+// hook or variable, so it isn't listed, a sync makes nothing of it and
+// names it nowhere, and its ticks stay for the day it is back. Hermes,
+// its skills folder gone and its config kept, is listed for its server
+// only.
+func TestGoneAgentWithItsFolderGoneIsNotListed(t *testing.T) {
+	h := sandbox(t)
+	t.Setenv("LOCALAPPDATA", filepath.Join(h, "AppData", "Local"))
+	hh := appdir.HermesHome()
+	write(t, filepath.Join(hh, "config.yaml"), "")
+	holdCLI(t, h, "hermes")
+	write(t, filepath.Join(h, ".claude/settings.json"), "{}")
+	write(t, filepath.Join(h, ".codex/config.toml"), "")
+	src := filepath.Join(h, "src/skills")
+	skill(t, filepath.Join(src, "pdf"), "pdf", "Read PDFs")
+	who := []string{"claude", "codex", "hermes"}
+	ok(t)(InstallSkills(src, []string{"pdf"}, who))
+	ok(t)(SaveServer("", Server{Name: "fs", Transport: "stdio", Command: "npx", Args: []string{"-y", "@mcp/fs"}, Agents: who}))
+	ok(t)(SaveHook("", Hook{Name: "bark", Event: "turn-end", Command: "say done", Agents: []string{"claude", "codex"}}))
+	ok(t)(SaveEnv("", EnvVar{Name: "FOO", Value: "magpie", Agents: []string{"claude", "codex"}}))
+	codex := filepath.Join(h, ".codex")
+	if !ours(filepath.Join(codex, "skills/pdf"), "pdf") || !strings.Contains(read(t, filepath.Join(codex, "config.toml")), "@mcp/fs") {
+		t.Fatal("codex wasn't given the skill and the server")
+	}
+	if !ours(filepath.Join(hh, "skills/pdf"), "pdf") {
+		t.Fatal("hermes wasn't given the skill")
+	}
+
+	// uninstalled: Codex's CLI and its whole folder; Hermes's CLI and its
+	// skills folder, its config kept
+	for _, n := range []string{"codex", "codex.exe", "hermes", "hermes.exe"} {
+		os.Remove(filepath.Join(h, "bin", n))
+	}
+	if err := os.RemoveAll(codex); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(hh, "skills")); err != nil {
+		t.Fatal(err)
+	}
+	listed := func() map[string]AgentView {
+		t.Helper()
+		v, err := Read(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := map[string]AgentView{}
+		for _, a := range v.Agents {
+			m[a.ID] = a
+		}
+		return m
+	}
+	check := func(when string) {
+		t.Helper()
+		m := listed()
+		if a, in := m["codex"]; in {
+			t.Errorf("%s: codex, its folder gone, is listed: %+v", when, a)
+		}
+		if a := m["hermes"]; !a.Gone || a.Skills != "" || a.MCP == "" || !slices.Equal(a.Holds, []string{"mcp"}) {
+			t.Errorf("%s: hermes should be listed gone for its server only: %+v", when, a)
+		}
+		if _, err := os.Lstat(codex); !os.IsNotExist(err) {
+			t.Errorf("%s: codex's folder was made again: %v", when, err)
+		}
+		if _, err := os.Lstat(filepath.Join(hh, "skills")); !os.IsNotExist(err) {
+			t.Errorf("%s: hermes's skills folder was made again: %v", when, err)
+		}
+	}
+	check("read")
+	for i := range 2 {
+		res, err := Sync()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.Contains(res.Changed, "codex") || slices.Contains(res.Changed, "hermes") {
+			t.Errorf("sync %d says it wrote into an agent not installed: %v", i, res.Changed)
+		}
+		check("sync")
+	}
+	// the ticks are the user's, kept
+	v, err := Read(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v.Skills[0].Agents; !slices.Contains(got, "codex") || !slices.Contains(got, "hermes") {
+		t.Errorf("the skill's ticks were changed: %v", got)
+	}
+	if got := v.Servers[0].Agents; !slices.Contains(got, "codex") {
+		t.Errorf("the server's ticks were changed: %v", got)
+	}
+
+	// Codex installed again is given its skill and server back
+	holdCLI(t, h, "codex")
+	write(t, filepath.Join(codex, "config.toml"), "")
+	ok(t)(Sync())
+	if !ours(filepath.Join(codex, "skills/pdf"), "pdf") || !strings.Contains(read(t, filepath.Join(codex, "config.toml")), "@mcp/fs") {
+		t.Errorf("codex installed again wasn't given its skill and server back:\n%s", read(t, filepath.Join(codex, "config.toml")))
+	}
+}

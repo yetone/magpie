@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -509,7 +510,15 @@ func eachEditedLine(ctx context.Context, path string, edit func(line []byte, pag
 		return false, err
 	}
 	defer in.Close()
-	br := bufio.NewReaderSize(in, 64<<10)
+	br := portReaders.Get().(*bufio.Reader)
+	br.Reset(in)
+	defer func() { br.Reset(nil); portReaders.Put(br) }()
+	// a line longer than br's buffer is gathered in one buffer the whole
+	// read shares, taken from the long-line pool and given back grown:
+	// edit keeps no line past its call, and w is written before the next
+	var hold *[]byte
+	var long []byte
+	defer func() { giveLong(hold, long) }()
 	changed := false
 	paged, metaSeen := false, false
 	for n := 0; ; n++ {
@@ -518,8 +527,10 @@ func eachEditedLine(ctx context.Context, path string, edit func(line []byte, pag
 		}
 		line, err := br.ReadSlice('\n')
 		if errors.Is(err, bufio.ErrBufferFull) {
-			var long []byte
-			long, err = readLongLine(br, line)
+			if hold == nil {
+				hold, long = takeLong(2 * len(line))
+			}
+			long, err = readLongLine(br, append(long[:0], line...))
 			line = long
 		}
 		if len(line) > 0 {
@@ -546,13 +557,23 @@ func eachEditedLine(ctx context.Context, path string, edit func(line []byte, pag
 	}
 }
 
-// readLongLine is the rest of a line longer than br's buffer, after its
-// start: ReadSlice's, which the next read writes over, so it is copied.
-func readLongLine(br *bufio.Reader, start []byte) ([]byte, error) {
-	line := append([]byte{}, start...)
-	rest, err := br.ReadBytes('\n')
-	return append(line, rest...), err
+// readLongLine is line, the start of a line longer than br's buffer
+// copied out of it, with the rest of the line appended. Each pass, every
+// ten minutes, read the rollouts Codex was writing whole, and each long
+// line (a tool's output, a pasted image) was copied three times into
+// new memory: ~150 MB a pass on a live magpie.
+func readLongLine(br *bufio.Reader, line []byte) ([]byte, error) {
+	for {
+		frag, err := br.ReadSlice('\n')
+		line = append(line, frag...)
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return line, err
+		}
+	}
 }
+
+// portReaders hold the readers a pass reads rollouts through, 64 KiB each.
+var portReaders = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 64<<10) }}
 
 // Codex keeps places in a rollout by byte: a fork's or a revert's
 // rollout names where its parent's history ends (session_meta's

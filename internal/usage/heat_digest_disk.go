@@ -28,6 +28,11 @@ var sourceDigestsDisk struct {
 	path  string     // where kept was read from
 	kept  digestList // as read: no map of 17k entries beside sourceDigests'
 	dirty bool       // a digest was made that isn't on disk
+	// saved is the save (sourceDigestWrites' generation) whose encoding
+	// kept is, 0 when kept was read from the file. Two saves overlap: a
+	// later one encodes and keeps its own list while the first is
+	// writing, and the first's bytes are no longer what is kept (#7964).
+	saved int
 	// mapped holds the file kept is read from, where the system maps
 	// files: its pages are the file's, not the heap's, and a lookup
 	// touches a few of them. The file is 40 bytes a digest, up to
@@ -85,7 +90,7 @@ func sourceDigestsLoad() {
 		return
 	}
 	sourceDigestsDisk.path, sourceDigestsDisk.kept, sourceDigestsDisk.dirty = p, nil, false
-	sourceDigestsDisk.mapped = nil
+	sourceDigestsDisk.mapped, sourceDigestsDisk.saved = nil, 0
 	if m, ok := mapDiskFile(p); ok {
 		if l := decodeSourceDigests(m.data, requestDiskBinary()); l != nil {
 			sourceDigestsDisk.kept, sourceDigestsDisk.mapped = l, m
@@ -99,11 +104,12 @@ func sourceDigestsLoad() {
 	sourceDigestsDisk.kept = decodeSourceDigests(b, requestDiskBinary())
 }
 
-// keepMapped reads kept again from p as just written, mapped: the bytes
-// encoded are let go of. Kept as encoded when the file isn't b (another
-// write since) or can't be mapped. Under sourceDigests' lock.
-func keepMapped(p string, b []byte) {
-	if sourceDigestsDisk.path != p || len(sourceDigestsDisk.kept) == 0 || &sourceDigestsDisk.kept[0] != &b[len(b)-len(sourceDigestsDisk.kept)] {
+// keepMapped reads kept again from p as just written by save gen,
+// mapped: the bytes encoded are let go of. Kept as encoded when kept is
+// another save's since (one that began while gen wrote), when the file
+// isn't b or can't be mapped. Under sourceDigests' lock.
+func keepMapped(p string, gen int, b []byte) {
+	if sourceDigestsDisk.path != p || sourceDigestsDisk.saved != gen || len(sourceDigestsDisk.kept) == 0 {
 		return // kept is no longer what b holds
 	}
 	m, ok := mapDiskFile(p)
@@ -111,7 +117,7 @@ func keepMapped(p string, b []byte) {
 		return
 	}
 	sourceDigestsDisk.kept = decodeSourceDigests(m.data, requestDiskBinary())
-	sourceDigestsDisk.mapped = m
+	sourceDigestsDisk.mapped, sourceDigestsDisk.saved = m, 0
 }
 
 // decodeSourceDigests is b's digests when b was written for code, nil
@@ -204,13 +210,13 @@ func sourceDigestsSave() {
 	// two turns' worth are made
 	code := requestDiskBinary()
 	b := encodeSourceDigests(code, 2*sourceDigestsKept, sourceDigestsDisk.kept, d.made, d.by, d.last)
-	// what is written is what is kept: the digests made are in it
-	sourceDigestsDisk.kept = decodeSourceDigests(b, code)
-	d.made = nil
-	p := sourceDigestsDisk.path
 	w := &sourceDigestWrites
 	w.made++
 	gen := w.made
+	// what is written is what is kept: the digests made are in it
+	sourceDigestsDisk.kept, sourceDigestsDisk.saved = decodeSourceDigests(b, code), gen
+	d.made = nil
+	p := sourceDigestsDisk.path
 	d.Unlock()
 	w.Lock()
 	defer w.Unlock()
@@ -221,10 +227,17 @@ func sourceDigestsSave() {
 	if !writeFileRenamed(p, b) || !mapsFiles {
 		return
 	}
+	if sourceDigestsWritten != nil {
+		sourceDigestsWritten()
+	}
 	d.Lock()
-	keepMapped(p, b)
+	keepMapped(p, gen, b)
 	d.Unlock()
 }
+
+// sourceDigestsWritten, when set, runs after a save's write and before it
+// maps the file: a test starts another save there.
+var sourceDigestsWritten func()
 
 // writeFileRenamed writes b to p through a temp file renamed over it.
 // It reports whether p is b now.

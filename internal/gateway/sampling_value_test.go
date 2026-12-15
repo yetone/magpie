@@ -83,8 +83,10 @@ func TestOutOfRangeTemperatureNotRemembered(t *testing.T) {
 						t.Errorf("turn %d: temperature %v not sent as asked: %s", turn+1, temp, f.got)
 					}
 				}
-				if !srv.fits("fake", samplingFieldRefused("temperature", "m1"), proto) {
-					t.Errorf("temperature remembered unfit for the model")
+				for _, class := range []string{"none", "default", "on"} {
+					if !srv.fits("fake", samplingFieldRefused("temperature", "m1", class), proto) {
+						t.Errorf("temperature remembered unfit for the model at %s", class)
+					}
 				}
 			})
 		}

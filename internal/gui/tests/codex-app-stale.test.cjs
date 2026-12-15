@@ -82,7 +82,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.goto("http://magpie.test/?view=providers");
         await page.locator(".row.provider", { hasText: "Codex" }).first().click();
         const box = page.locator(".editor .signing.daemon");
-        await box.waitFor();
+        await box.waitFor({ timeout: 60000 }); // drawn by codexswitched.js, a module the first open fetches
         const text = await box.textContent();
         assert.match(text, /spent@example\.com/);
         if (lang === "en") assert.match(text, /Quit it and open it again/);
@@ -116,7 +116,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.goto("http://magpie.test/?view=providers");
         await page.locator(".row.provider", { hasText: "Codex" }).first().click();
         const box = page.locator(".editor .signing.daemon");
-        await box.waitFor();
+        await box.waitFor({ timeout: 60000 }); // drawn by codexswitched.js, a module the first open fetches
         const go = box.locator("button.primary");
         assert.equal((await go.textContent()).trim(), await page.evaluate((l) => (l === "en" ? "Restart" : I18N[l].Restart), lang));
         const ask = page.locator("dialog.action-confirm[open]");
@@ -148,7 +148,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.goto("http://magpie.test/?view=providers");
       await page.locator(".row.provider", { hasText: "Codex" }).first().click();
       const box = page.locator(".editor .signing.daemon");
-      await box.waitFor();
+      await box.waitFor({ timeout: 60000 }); // drawn by codexswitched.js, a module the first open fetches
       await box.locator("button.primary").click();
       await page.locator("dialog.action-confirm[open] button.primary").click();
       const said = page.locator(".editor .editor-error");

@@ -578,20 +578,38 @@ func signReply(data []byte, by string) ([]byte, bool) {
 
 // signersNoted is dec with each signature in its events noted as provider
 // by's: a tool call's, which rides in its id (signedID), and a text's.
+// Like the decoders it wraps it reads one stream, an event at a time.
 func signersNoted(dec func(string, func(Event)) error, by string) func(string, func(Event)) error {
-	return func(data string, emit func(Event)) error {
-		return dec(data, func(ev Event) {
-			switch ev.Kind {
-			case KToolStart:
-				if _, sig := unsignedID(ev.ID); sig != "" {
-					noteSigner(sig, by)
-				}
-			case KTextSig:
-				noteSigner(ev.Text, by)
-			}
-			emit(ev)
-		})
+	n := &signerNoter{dec: dec, by: by}
+	n.see = n.note
+	return n.decode
+}
+
+// signerNoter is signersNoted's decoder. What it gives dec to emit to is
+// made once: a closure over each event's emit was an allocation an
+// event of every reply.
+type signerNoter struct {
+	dec  func(string, func(Event)) error
+	by   string
+	emit func(Event) // the event being decoded's
+	see  func(Event) // note, made once
+}
+
+func (n *signerNoter) decode(data string, emit func(Event)) error {
+	n.emit = emit
+	return n.dec(data, n.see)
+}
+
+func (n *signerNoter) note(ev Event) {
+	switch ev.Kind {
+	case KToolStart:
+		if _, sig := unsignedID(ev.ID); sig != "" {
+			noteSigner(sig, n.by)
+		}
+	case KTextSig:
+		noteSigner(ev.Text, n.by)
 	}
+	n.emit(ev)
 }
 
 // ownSignatures is req for provider by with no signature another provider

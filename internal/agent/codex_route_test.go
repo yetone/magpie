@@ -151,10 +151,12 @@ func TestCodexSignedOutUsesProvider(t *testing.T) {
 }
 
 // A ChatGPT account that has used its allowance up keeps the Codex app from
-// sending, so magpie is a provider of Codex's then, as when signed out.
+// sending, so magpie is a provider of Codex's then, with the sign-in
+// ChatGPT, magpie at the limit.
 func TestCodexUsedUpUsesProvider(t *testing.T) {
 	home, read := codexHome(t, `{"tokens":{"access_token":"x","id_token":"x.e30.x"}}`, "")
 	codexUsedUp = func() bool { return true }
+	codexTakesOver(t, codex(home))
 	if err := codex(home).Fields[0].Set("fake/m1"); err != nil {
 		t.Fatal(err)
 	}

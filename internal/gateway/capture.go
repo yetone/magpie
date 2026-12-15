@@ -1,10 +1,10 @@
 package gateway
 
 import (
-	"bytes"
 	"io"
 	"net/http"
 	"os"
+	"sync"
 	"unsafe"
 
 	"github.com/yetone/magpie/internal/redact"
@@ -21,24 +21,79 @@ const callBodyLimit = 256 << 10
 // export wants uncut (#538).
 const wholeBodyLimit = -1
 
+// capturedBody is a reply's first callBodyLimit bytes. They are written
+// into pages from a pool and joined once, into a string of their size,
+// when text asks for them; the pages then go back. A buffer doubled from
+// 4 KiB to the limit allocated ~510 KiB for a long reply on its way to the
+// 256 KiB it kept, and a short reply's text was copied out of it again
+// (BenchmarkScratchLongStream).
 type capturedBody struct {
-	buf       bytes.Buffer
+	pages [callBodyLimit / capturePage]*[capturePage]byte
+	n     int
+	// joined: what text gave, the first n bytes; the pages are back in
+	// the pool once it is
+	joined    string
+	released  bool
 	truncated bool
 }
 
+const capturePage = 32 << 10
+
+var capturePages = sync.Pool{New: func() any { return new([capturePage]byte) }}
+
 func (c *capturedBody) add(p []byte) {
-	if c.buf.Len() >= callBodyLimit {
+	if c.n >= callBodyLimit {
 		c.truncated = c.truncated || len(p) > 0
 		return
 	}
-	n := min(len(p), callBodyLimit-c.buf.Len())
-	_, _ = c.buf.Write(p[:n])
-	if n < len(p) {
-		c.truncated = true
+	if len(p) > callBodyLimit-c.n {
+		p, c.truncated = p[:callBodyLimit-c.n], true
+	}
+	if len(p) == 0 {
+		return
+	}
+	if c.released {
+		// added to after text: on from a copy of what it gave, which
+		// stays as it was
+		was := c.joined
+		c.n, c.released = 0, false
+		c.fill(unsafe.Slice(unsafe.StringData(was), len(was)))
+	}
+	c.fill(p)
+}
+
+func (c *capturedBody) fill(p []byte) {
+	for len(p) > 0 {
+		pg, off := c.n/capturePage, c.n%capturePage
+		if off == 0 {
+			c.pages[pg] = capturePages.Get().(*[capturePage]byte)
+		}
+		k := copy(c.pages[pg][off:], p)
+		c.n += k
+		p = p[k:]
 	}
 }
 
-func (c *capturedBody) text() string { return c.buf.String() }
+// bytes is what was captured, to read only.
+func (c *capturedBody) bytes() []byte {
+	t := c.text()
+	return unsafe.Slice(unsafe.StringData(t), len(t))
+}
+
+// text is what was captured, joined once; the pages go back to the pool.
+func (c *capturedBody) text() string {
+	if c.released || c.n == 0 {
+		return c.joined
+	}
+	b := make([]byte, c.n)
+	for i := 0; i*capturePage < c.n; i++ {
+		copy(b[i*capturePage:], c.pages[i][:min(capturePage, c.n-i*capturePage)])
+		capturePages.Put(c.pages[i])
+		c.pages[i] = nil
+	}
+	c.joined, c.released = unsafe.String(unsafe.SliceData(b), len(b)), true
+	return c.joined
+}
 
 // captureRequestBody is a request's first callBodyLimit bytes, copied once:
 // through a capturedBody it was copied into a buffer and then again into
@@ -243,7 +298,14 @@ func bodyForExport(body string, cut bool) string {
 	if body == "" {
 		return ""
 	}
-	body = string(redact.ScrubJSON([]byte(body)))
+	// ScrubJSON only reads what it is given, and gives it back when it
+	// takes nothing out: the body is read in place and kept as it is
+	// then, not copied to bytes and back to a string (two copies of up
+	// to 256 KiB for each body of each attempt an observer is told).
+	in := unsafe.Slice(unsafe.StringData(body), len(body))
+	if out := redact.ScrubJSON(in); len(out) != len(in) || unsafe.SliceData(out) != unsafe.SliceData(in) {
+		body = string(out)
+	}
 	if cut {
 		body += usage.BodyCut
 	}

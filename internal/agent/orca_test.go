@@ -395,3 +395,44 @@ func TestOrcaClaudeConfigs(t *testing.T) {
 		}
 	}
 }
+
+// "Send Codex requests as Codex TUI" (ALL on Discord) is a switch of
+// magpie's own under Advanced in Orca's Settings, off until the user
+// turns it on, read by the gateway on each request: `magpie orca
+// codex_as_tui true` and the row set it, and Orca's Disconnect leaves it.
+func TestOrcaCodexAsTUISwitch(t *testing.T) {
+	a, _, _ := orcaSandbox(t)
+	f := a.Field("codex_as_tui")
+	if f == nil || !f.Own || !f.Live || f.CLI || f.Setting == nil || f.Setting.Type != "toggle" || !f.Setting.Advanced || f.Setting.DefaultText() != "false" || f.Setting.File != "" {
+		t.Fatalf("the switch is %+v", f)
+	}
+	for _, lang := range []string{"zh", "zh-TW", "ja", "de"} {
+		if f.Setting.Labels[lang] == "" {
+			t.Errorf("no %s label", lang)
+		}
+	}
+	if v := a.Values()["codex_as_tui"]; v != "" || provider.OrcaCodexAsTUI() {
+		t.Fatalf("off by default, read %q", v)
+	}
+	if err := f.Set("maybe"); err == nil {
+		t.Fatal("took maybe")
+	}
+	if err := f.Set("true"); err != nil {
+		t.Fatal(err)
+	}
+	if v := a.Values()["codex_as_tui"]; v != "true" || !provider.OrcaCodexAsTUI() {
+		t.Fatalf("set on, read %q", v)
+	}
+	if err := a.Disconnect(); err != nil && !errors.As(err, new(*FollowsError)) {
+		t.Fatal(err)
+	}
+	if !provider.OrcaCodexAsTUI() {
+		t.Fatal("Orca's Disconnect turned it off")
+	}
+	if err := f.Set("false"); err != nil {
+		t.Fatal(err)
+	}
+	if provider.OrcaCodexAsTUI() {
+		t.Fatal("set off, still on")
+	}
+}

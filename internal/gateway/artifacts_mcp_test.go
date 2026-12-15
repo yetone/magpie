@@ -423,9 +423,10 @@ func TestArtifactsShareTool(t *testing.T) {
 	}
 }
 
-// The guide is a tool of its own, loaded with the server, read-only: it
-// gives the capabilities a list or a declaration names, and publish's
-// capabilities point an agent to it.
+// The guide is a tool of its own, read-only and left to an agent's tool
+// search (czr on Discord: always loaded, it cost every turn of every
+// session): it gives the capabilities a list or a declaration names, and
+// publish's capabilities name each capability and point an agent to it.
 func TestArtifactsGuideTool(t *testing.T) {
 	h := artifacts(t)
 	var guide, publish map[string]any
@@ -437,11 +438,21 @@ func TestArtifactsGuideTool(t *testing.T) {
 			publish = m
 		}
 	}
-	if guide == nil || guide["annotations"].(map[string]any)["readOnlyHint"] != true || guide["_meta"].(map[string]any)["anthropic/alwaysLoad"] != true {
+	if guide == nil || guide["annotations"].(map[string]any)["readOnlyHint"] != true {
 		t.Fatalf("the guide tool: %v", guide)
 	}
-	if b, _ := json.Marshal(publish["inputSchema"]); !strings.Contains(string(b), artifactGuideTool) || !strings.Contains(string(b), "view, interact, admin, owner, self") {
-		t.Fatalf("publish's capabilities don't name the guide or the levels: %s", b)
+	if _, ok := guide["_meta"]; ok {
+		t.Fatalf("the guide is always loaded: %v", guide["_meta"])
+	}
+	caps := publish["inputSchema"].(map[string]any)["properties"].(map[string]any)["capabilities"].(map[string]any)["description"].(string)
+	if !strings.Contains(caps, artifactGuideTool) {
+		t.Fatalf("publish's capabilities don't name the guide: %s", caps)
+	}
+	for _, n := range artifact.GuideNames() {
+		// permissions is built in, never declared
+		if n != "permissions" && !strings.Contains(caps, n+": ") {
+			t.Errorf("publish's capabilities don't name %s: %s", n, caps)
+		}
 	}
 	for _, args := range []map[string]any{{"capabilities": []string{"db"}}, {"capabilities": map[string]any{"db": map[string]any{}}}} {
 		said, isErr := artifactsCall(t, h, artifactGuideTool, args)
@@ -454,6 +465,37 @@ func TestArtifactsGuideTool(t *testing.T) {
 	}
 	if said, isErr := artifactsCall(t, h, artifactGuideTool, map[string]any{"capabilities": []string{"speech"}}); !isErr || !strings.Contains(said, "speech") {
 		t.Fatalf("speech: %v %s", isErr, said)
+	}
+}
+
+// Claude Code and Antigravity load an always-loaded tool whole into every
+// turn of every session, one that never publishes a page too (czr on
+// Discord: ~2.4K tokens a turn, most of it publish's capabilities, which
+// told every page call the guide tells). Publish alone is always loaded
+// (owner, 11-24), and its tools/list entry stays small: the page calls
+// are the guide's. 6458 bytes before, 3836 after.
+func TestArtifactsAlwaysLoadedStaySmall(t *testing.T) {
+	var loaded []string
+	for _, x := range artifactsMCPTools() {
+		m := x.(map[string]any)
+		meta, _ := m["_meta"].(map[string]any)
+		if meta[hubAlwaysClaude] != true && meta[hubAlwaysAgy] != true {
+			continue
+		}
+		name := m["name"].(string)
+		loaded = append(loaded, name)
+		var b strings.Builder
+		enc := json.NewEncoder(&b)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(m); err != nil {
+			t.Fatal(err)
+		}
+		if n := len(strings.TrimSpace(b.String())); n > 4000 {
+			t.Errorf("%s's tools/list entry is %d bytes, over 4000", name, n)
+		}
+	}
+	if strings.Join(loaded, " ") != artifactPublishTool {
+		t.Fatalf("always loaded: %v", loaded)
 	}
 }
 

@@ -47,6 +47,13 @@ type Method struct {
 // magpie's asking: keyless, or its prompts ask the key.
 func (m Method) NoKey() bool { return m.Keyless || m.KeyAsked }
 
+// TakesAPIKey is whether an "api" method asks the user for an API key
+// (directly or through its prompts, as KeyAsked does), rather than being
+// a keyless public sign-in or an OAuth flow.
+func (m Method) TakesAPIKey() bool {
+	return m.Type == "api" && (!m.Keyless || m.KeyAsked)
+}
+
 // KeyTitle is what an "api" method's key is asked as: its label, as
 // OpenCode's dialog titles it, unless that only says "API key" (or
 // nothing), when it is name's API key.
@@ -279,6 +286,15 @@ type Provider struct {
 	// asking for more accounts at once); 0 for none said. The user's
 	// setting on the provider goes over it.
 	MaxAccounts int `json:"maxAccounts,omitempty"`
+}
+
+// TakesAPIKey is whether any of the provider's sign-in methods takes an
+// API key from the user. A plugin whose methods are all OAuth (e.g.
+// agy-tui, agy-cli) or keyless public access (e.g. OpenCode Zen Free)
+// returns false, even when its callback saves an OpenCode "api" record
+// holding an opaque handle or token instead of a refresh token.
+func (p Provider) TakesAPIKey() bool {
+	return slices.ContainsFunc(p.Methods, Method.TakesAPIKey)
 }
 
 // Option is a switch a plugin declares for its provider (auth.options,
@@ -1282,6 +1298,43 @@ func Settle() {
 	SetEfficiencyMode(false)
 }
 
+// CachedBySpec returns the last known providers for every plugin in
+// plugins.json, including plugins currently switched off, with sign-ins
+// refreshed from plugin-auth.json and without starting the host.
+func CachedBySpec() map[string][]Provider {
+	checkList()
+	l := list()
+	if len(l.Plugins) == 0 {
+		return nil
+	}
+	provMu.Lock()
+	ps := provCache
+	provMu.Unlock()
+	if ps == nil {
+		ps = savedProviders()
+	}
+	have := map[string]bool{}
+	for _, e := range l.Plugins {
+		have[e.Spec] = true
+	}
+	auth := readAuth()
+	out := map[string][]Provider{}
+	for _, p := range ps {
+		if !have[p.Spec] {
+			continue
+		}
+		p.Accounts = accountsOf(auth, p.ID)
+		p.SignedIn = len(p.Accounts) > 0
+		p.AuthType = ""
+		if p.SignedIn {
+			p.AuthType = p.Accounts[0].Type
+			p.AccountID = p.Accounts[0].AccountID
+		}
+		out[p.Spec] = append(out[p.Spec], p)
+	}
+	return out
+}
+
 // Cached is the plugins' providers as last asked, without starting the
 // host: what is known of them when magpie has only just started. A
 // provider's sign-in is read afresh from plugin-auth.json.
@@ -2001,6 +2054,9 @@ type UsageResets struct {
 	Weekly   int    `json:"weekly"`
 	Team     bool   `json:"team"` // a team plan's, not the person's own
 	Each     []struct {
+		// ID is the vendor's own id of that card, which a use by hand
+		// names; "": the plugin did not say.
+		ID     string `json:"id"`
 		Until  string `json:"until"` // RFC 3339, "": it never runs out
 		Window string `json:"window"`
 	} `json:"each"`
@@ -2058,7 +2114,7 @@ type UsageWindow struct {
 
 // Checkin is what came of an account's daily check-in, as the plugin's
 // auth.checkin said: Outcome is one of claimed, done, ineligible,
-// inactive, captcha and failed. Until (RFC 3339, "" when not told) is when
+// inactive, captcha, action_required and failed. Until (RFC 3339, "" when not told) is when
 // the vendor's own day turns and the answer stops holding: Qoder's daily
 // credits open at 10:00 UTC+8, not at Beijing midnight.
 type Checkin struct {

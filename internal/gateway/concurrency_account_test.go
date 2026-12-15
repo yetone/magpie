@@ -203,6 +203,103 @@ func TestQueueFullAndWaitedOut(t *testing.T) {
 	within(t, "every slot given back", func() bool { return len(g.s.Lanes()) == 0 })
 }
 
+// NoQueue (hxy920830 on X) has none wait for a slot: past the limit a
+// request goes to the provider's next key at once, then to the next
+// member of a group, and with no slot anywhere it gets a 429 at once
+// saying so, though QueueLimit and QueueWait would have it wait. Nothing
+// is left queued and the vendor is never asked for the one turned away.
+func TestNoQueueMovesOnThenRefuses(t *testing.T) {
+	fresh(t)
+	v, up := slowUp(t)
+	v2, up2 := slowUp(t)
+	one := 1
+	if err := provider.Save(provider.Provider{ID: "slow", Name: "Slow", Key: "k1", Keys: []provider.KeyAccount{{Key: "k2"}}, Models: []string{"m"}, Chat: up + "/v1", Anthropic: up,
+		Routing: provider.Ordered, MaxConcurrency: &one, QueueLimit: 5, QueueWait: 60, NoQueue: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.Save(provider.Provider{ID: "other", Name: "Other", Key: "k3", Models: []string{"m"}, Chat: up2 + "/v1", MaxConcurrency: &one, NoQueue: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SaveGroup(provider.Group{ID: "pair", Name: "Pair", Members: []string{"slow/m", "other/m"}, Routing: provider.Ordered}); err != nil {
+		t.Fatal(err)
+	}
+	g := newLaneRig(t)
+	lane := func(id, key string) Lane { return g.s.Lanes()[id+"#"+provider.KeyID(key)] }
+	waiting := func() int {
+		n := 0
+		for _, l := range g.s.Lanes() {
+			n += l.Waiting
+		}
+		return n
+	}
+
+	g.send(context.Background(), "/v1/chat/completions", "slow/m", "a")
+	within(t, "a on k1", func() bool { return lane("slow", "k1").Busy == 1 && len(v.seen()) == 1 })
+	// k1 full: b goes to k2 at once rather than wait for k1
+	g.send(context.Background(), "/v1/chat/completions", "slow/m", "b")
+	within(t, "b on k2", func() bool { return lane("slow", "k2").Busy == 1 && len(v.seen()) == 2 })
+	if n := waiting(); n != 0 {
+		t.Fatalf("%d waiting, want none", n)
+	}
+	// both keys full: through the group, c goes to its next member
+	g.send(context.Background(), "/v1/chat/completions", "group/pair", "c")
+	within(t, "c at other", func() bool { return slices.Contains(v2.seen(), "c") })
+
+	// nothing free anywhere: d is turned away at once, in OpenAI's shape
+	for _, model := range []string{"slow/m", "group/pair"} {
+		began := time.Now()
+		g.send(context.Background(), "/v1/chat/completions", model, "d")
+		r := g.reply()
+		var oe struct {
+			Error struct{ Message, Type string } `json:"error"`
+		}
+		if r.tag != "d" || r.status != 429 || r.header.Get("Retry-After") == "" || time.Since(began) > 900*time.Millisecond {
+			t.Fatalf("d for %s = %+v after %v, want an immediate 429 with Retry-After", model, r, time.Since(began))
+		}
+		if json.Unmarshal([]byte(r.body), &oe) != nil || !strings.Contains(oe.Error.Message, "queue none") || oe.Error.Type == "" {
+			t.Fatalf("d's body for %s = %s, want OpenAI's error saying it queues none", model, r.body)
+		}
+	}
+	// and in Anthropic's on its Messages
+	g.send(context.Background(), "/v1/messages", "slow/m", "e")
+	r := g.reply()
+	var ae struct {
+		Type  string                         `json:"type"`
+		Error struct{ Type, Message string } `json:"error"`
+	}
+	if r.status != 429 || json.Unmarshal([]byte(r.body), &ae) != nil || ae.Type != "error" || ae.Error.Type != "rate_limit_error" || !strings.Contains(ae.Error.Message, "queue none") {
+		t.Fatalf("e = %d %s, want Anthropic's rate_limit_error", r.status, r.body)
+	}
+	if n := waiting(); n != 0 {
+		t.Fatalf("%d waiting, want none", n)
+	}
+	if got := v.seen(); !slices.Equal(got, []string{"a", "b"}) {
+		t.Fatalf("slow saw %v, want a and b alone", got)
+	}
+	if got := v2.seen(); !slices.Equal(got, []string{"c"}) {
+		t.Fatalf("other saw %v, want c alone", got)
+	}
+
+	// k1 free again: the next request is served there
+	close(v.gate("a"))
+	if r := g.reply(); r.tag != "a" || !strings.Contains(r.body, "[DONE]") {
+		t.Fatalf("a = %+v", r)
+	}
+	within(t, "k1 free", func() bool { return lane("slow", "k1").Busy == 0 })
+	g.send(context.Background(), "/v1/chat/completions", "slow/m", "f")
+	within(t, "f on k1", func() bool { return lane("slow", "k1").Busy == 1 && slices.Contains(v.seen(), "f") })
+	for _, x := range []struct {
+		v   *slowVendor
+		tag string
+	}{{v, "b"}, {v2, "c"}, {v, "f"}} {
+		close(x.v.gate(x.tag))
+		if r := g.reply(); r.tag != x.tag || !strings.Contains(r.body, "[DONE]") {
+			t.Fatalf("%s = %+v", x.tag, r)
+		}
+	}
+	within(t, "every slot given back", func() bool { return len(g.s.Lanes()) == 0 })
+}
+
 // A slot is given back when the vendor fails the request, and the next
 // one waiting is sent.
 func TestLaneReleasedOnFailure(t *testing.T) {

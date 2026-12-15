@@ -54,8 +54,11 @@ func lastQuotasPath() string { return filepath.Join(filepath.Dir(Path()), "quota
 // after agy last ran), agy is still reading past magpie's wait, and agy's
 // read ran out of time and is asked again (usage.mjs's DUE_FOR_RENEWAL,
 // STILL_READING and its timeouts). Its quota showed nothing at all an
-// hour after a chat (punk2sang on X).
-var passing = lazyre.New(`(?i)ClinePass limits couldn't be read|is due to be renewed|is still reading|asked again in a minute|not read yet|a setup-token can't read|doesn't read a saved account|rate.?limit|too many requests|429|internal server error|bad gateway|service unavailable|gateway timeout|deadline exceeded|timeout|timed out|connection (refused|reset)|no such host|network is unreachable|EOF|asks again|fetch failed|unable to connect|ECONN[A-Z]+|ENOTFOUND|EAI_AGAIN|socket hang up|HTTP 5\d\d`)
+// hour after a chat (punk2sang on X). A connection the path dropped is
+// out of reach in Go's words too: "server closed idle connection" (one
+// closed as it was dialled, before the request went out), a broken pipe,
+// "transport connection broken".
+var passing = lazyre.New(`(?i)ClinePass limits couldn't be read|is due to be renewed|is still reading|asked again in a minute|not read yet|a setup-token can't read|doesn't read a saved account|rate.?limit|too many requests|429|internal server error|bad gateway|service unavailable|gateway timeout|deadline exceeded|timeout|timed out|connection (refused|reset)|server closed idle connection|broken pipe|transport connection broken|no such host|network is unreachable|EOF|asks again|fetch failed|unable to connect|ECONN[A-Z]+|ENOTFOUND|EAI_AGAIN|socket hang up|HTTP 5\d\d`)
 
 // keyTag names a key's card among the last readings, by what it is (a
 // plan's windows, a balance) and a digest of the key, never the key: a
@@ -153,12 +156,12 @@ func hadReading(provider, user string) bool {
 }
 
 // readDeferred is whether err says no read was made this time (allowances
-// read only when asked, a Claude account's /usage not run) rather than a
-// read that failed. A read held back by holdUnasked fails inside the
-// vendor's HTTP call, so its error carries errNotAsked wrapped: "Get
-// \"https://…\": not read yet: …".
+// read only when asked, agy-cli's and agy-tui's alike, a Claude account's
+// /usage not run) rather than a read that failed. A read held back by
+// holdUnasked fails inside the vendor's HTTP call, so its error carries
+// errNotAsked wrapped: "Get \"https://…\": not read yet: …".
 func readDeferred(err string) bool {
-	for _, e := range []error{errNotAsked, errClaudeNotAsked, errClaudeSaved, errLeftAlone, errAgyNotAsked} {
+	for _, e := range []error{errNotAsked, errClaudeNotAsked, errClaudeSaved, errLeftAlone, errAgyNotAsked, errAgyTUINotAsked} {
 		if strings.Contains(err, e.Error()) {
 			return true
 		}

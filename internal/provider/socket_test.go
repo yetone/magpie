@@ -64,8 +64,9 @@ func TestSocketKeptAsSet(t *testing.T) {
 
 // KawaiiZapic on X: OpenAI's own API takes the Responses WebSocket, as
 // Codex's built-in OpenAI provider speaks it, so with Socket unset its
-// turns go there (auto); set off they don't, and any other host, a
-// signed-in account or plain http stays HTTP alone unless set.
+// turns go there (auto); set off they don't, and any other host (a relay,
+// #10309), a signed-in account or plain http stays HTTP alone unless set.
+// A relay set auto is held to a relay's rules.
 func TestSocketByDefaultOnOpenAI(t *testing.T) {
 	turn := func(p Provider, u string) (bool, bool) {
 		t.Helper()
@@ -93,11 +94,11 @@ func TestSocketByDefaultOnOpenAI(t *testing.T) {
 		t.Errorf("set on: %v %v", ok, shun)
 	}
 	for _, p := range []Provider{
-		{ID: "relay", Key: "k", Responses: "https://relay.example/v1"},
-		{ID: "lookalike", Key: "k", Responses: "https://api.openai.com.example/v1"},
+		{ID: "relay", Key: "k", Responses: "https://relay.example/v1", Socket: SocketAuto},
+		{ID: "lookalike", Key: "k", Responses: "https://api.openai.com.example/v1", Socket: SocketAuto},
 	} {
 		if p.SocketMode() != SocketAuto {
-			t.Errorf("%s: %q by default, want auto", p.ID, p.SocketMode())
+			t.Errorf("%s: %q set auto, want auto", p.ID, p.SocketMode())
 		}
 		u := strings.TrimSuffix(p.Responses, "/") + "/responses"
 		req, err := http.NewRequestWithContext(p.Via(context.Background()), "POST", u, nil)
@@ -116,12 +117,45 @@ func TestSocketByDefaultOnOpenAI(t *testing.T) {
 		t.Error("OpenAI's own API held to a relay's rules")
 	}
 	for _, p := range []Provider{
+		{ID: "relay", Key: "k", Responses: "https://relay.example/v1"},
+		{ID: "lookalike", Key: "k", Responses: "https://api.openai.com.example/v1"},
 		{ID: "plain", Key: "k", Responses: "http://relay.example/v1"},
 		{ID: "acct", Responses: "https://api.openai.com/v1", Account: &Account{}},
 		{ID: "remote", Key: "k", Responses: "https://magpie.example/v1", Preset: RemoteMagpiePreset},
 	} {
 		if p.SocketMode() != "" || p.SocketByDefault() {
 			t.Errorf("%s: %q by default, want HTTP alone", p.ID, p.SocketMode())
+		}
+	}
+}
+
+// #10309 (pdzebkbd0701 on Discord): a New API relay's socket reported no
+// cached tokens where its HTTP route did. A relay's turns with Socket
+// unset go over HTTP, not its socket; ticked (auto) they go there, and
+// set off or on they stay as set.
+func TestRelaySocketUnsetGoesOverHTTP(t *testing.T) {
+	for _, u := range []string{"https://newapi.example/v1", "https://relay.example:8443/v1", "https://openai.example.com/v1"} {
+		p := Provider{ID: "relay", Key: "k", Responses: u}
+		if p.SocketByDefault() || p.SocketMode() != "" {
+			t.Errorf("%s unset: by default %v, mode %q, want HTTP alone", u, p.SocketByDefault(), p.SocketMode())
+		}
+		req, err := http.NewRequestWithContext(p.Via(context.Background()), "POST", strings.TrimSuffix(u, "/")+"/responses", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ok, _ := SocketTurn(req); ok {
+			t.Errorf("%s unset: its turn went to the socket", u)
+		}
+		for set, want := range map[string]string{SocketAuto: SocketAuto, SocketOn: SocketOn, SocketOff: ""} {
+			p.Socket = set
+			if got := p.SocketMode(); got != want {
+				t.Errorf("%s set %s: %q, want %q", u, set, got, want)
+			}
+		}
+	}
+	for _, u := range []string{"https://api.openai.com/v1", "https://API.OpenAI.com:443/v1"} {
+		if p := (Provider{ID: "openai", Key: "sk", Responses: u}); p.SocketMode() != SocketAuto {
+			t.Errorf("%s unset: %q, want auto", u, p.SocketMode())
 		}
 	}
 }

@@ -92,7 +92,7 @@ func unnamedClient(r *http.Request, as string) string {
 // (pageSiteOf). "" when it sends neither, or one that would read as
 // another's (clientWord).
 func appHeaderOf(r *http.Request) string {
-	for _, h := range []string{"X-Title", "X-OpenRouter-Title"} {
+	for _, h := range []string{"X-Title", "X-Openrouter-Title"} {
 		v := strings.TrimSpace(r.Header.Get(h))
 		if strings.Contains(v, "%") {
 			if d, err := url.PathUnescape(v); err == nil {
@@ -106,7 +106,7 @@ func appHeaderOf(r *http.Request) string {
 			return n
 		}
 	}
-	ref := strings.TrimSpace(r.Header.Get("HTTP-Referer"))
+	ref := strings.TrimSpace(r.Header.Get("Http-Referer"))
 	if ref != "" && !strings.Contains(ref, "://") {
 		ref = "https://" + ref // a bare site, as some apps send it
 	}

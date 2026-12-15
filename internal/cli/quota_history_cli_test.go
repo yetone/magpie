@@ -85,4 +85,11 @@ func TestQuotaHistoryCmd(t *testing.T) {
 	if _, err := stdoutOf(t, func() error { return quotaCmd([]string{"quota", "history", "--days", "x"}) }); err == nil {
 		t.Error("--days x wasn't an error")
 	}
+	// an empty value is a mistake, not the default window (#10030)
+	for _, args := range [][]string{{"--days="}, {"--days", ""}} {
+		_, err := stdoutOf(t, func() error { return quotaCmd(append([]string{"quota", "history"}, args...)) })
+		if err == nil || !strings.Contains(err.Error(), "--days takes a number of days") {
+			t.Errorf("%q: %v, want --days' error", args, err)
+		}
+	}
 }

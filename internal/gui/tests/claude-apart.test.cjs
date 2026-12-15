@@ -113,7 +113,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const box = await l.boundingBox();
         assert.ok(box.x >= 0 && box.x + box.width <= width, `the tick fits across ${width}`);
         await l.locator("input").click();
-        await page.waitForFunction((s) => [...document.querySelectorAll(s)].some((e) => e.querySelector("input").checked), tickSel);
+        // Advanced has Download Claude Code automatically's tick too, ticked by default: only this one counts
+        await page.waitForFunction(([s, w]) => [...document.querySelectorAll(s)].some((e) => e.textContent.includes(w) && e.querySelector("input").checked), [tickSel, label[lang]]);
         assert.deepEqual(posts, [{ id: "claude", isolated: true }]);
         // kept apart, nothing moves Claude Code's sign-in, once redrawn
         await page.locator(".editor .accts .switch-only").waitFor({ state: "detached" });
@@ -122,7 +123,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const use = await page.evaluate(() => t("Use"));
         assert.equal(await page.locator(".editor .accts .acc button").filter({ hasText: new RegExp(`^${use}$`) }).count(), 0, "no Use");
         await page.locator(tickSel, { hasText: label[lang] }).locator("input").click();
-        await page.waitForFunction((s) => ![...document.querySelectorAll(s)].some((e) => e.querySelector("input").checked), tickSel);
+        await page.waitForFunction(([s, w]) => ![...document.querySelectorAll(s)].some((e) => e.textContent.includes(w) && e.querySelector("input").checked), [tickSel, label[lang]]);
         assert.deepEqual(posts, [{ id: "claude", isolated: true }, { id: "claude", isolated: false }]);
         await page.locator(".editor .accts .switch-only").waitFor();
         assert.deepEqual(errors, []);

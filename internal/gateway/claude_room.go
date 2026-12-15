@@ -53,9 +53,10 @@ type claudeFull struct {
 const claudeNoRoomSaid = "Claude Code processes are running, as many as may run at once"
 
 // claudeNoRoom says whether a failed reply is the bridge's 503 for a full
-// claudeRoom.
+// claudeRoom, or for no Claude Code on this computer (claudeMissing): either
+// is the same for every Claude account.
 func claudeNoRoom(status int, body []byte) bool {
-	return status == 503 && bodyHas(body, claudeNoRoomSaid)
+	return status == 503 && (bodyHas(body, claudeNoRoomSaid) || bodyHas(body, claudeMissingSaid))
 }
 
 func (e *claudeFull) Error() string {
@@ -282,7 +283,7 @@ func letGoForRoom(most int) bool {
 			b.mu.Unlock()
 			return true // taken meanwhile: the room is looked at again
 		}
-		b.shelve(idle)
+		b.shelve(idle, false)
 		delete(b.idle, idleKey)
 		if idle.idleKey == idleKey {
 			idle.idleKey = ""
