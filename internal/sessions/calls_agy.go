@@ -72,7 +72,9 @@ func AgyDir() string {
 // conversations/<id>.db under antigravity-acp), and its requests go to
 // Google, not through magpie, so they are counted from those files
 // (zzzkl on X: agy's calls in T3 Code weren't on Usage → Requests, a
-// plain agy's were).
+// plain agy's were), and listed on Sessions, read only, so Memory reads
+// what was said in them too (SSNQT on X: T3 Code's Antigravity chats
+// never reached Memory).
 func t3AgyDirs() []string {
 	home, _ := os.UserHomeDir()
 	return t3AgyDirsIn(appdir.T3Code(home))
@@ -96,24 +98,28 @@ func t3AgyDirsIn(base string) []string {
 // agySource is an agy data folder the Sessions page lists: whether its
 // conversations are read only, the prefix their ids take, and the folder
 // the page names for it when not dir itself (one of Orca's chats' slots
-// goes by the folder of them all).
+// goes by the folder of them all, and one of T3 Code's profiles by the
+// folder of its instances').
 type agySource struct {
 	dir, prefix, shown string
 	readOnly           bool
 }
 
 // agySources are the folders whose conversations the Sessions page
-// lists: agy's own (AgyDir), each isolated account Cindy gives agy
-// (cindyAgyDirs) and each folder Orca runs agy in for its chats
-// (orcaAgyDirs). Cindy's and Orca's are read only: their account state
-// belongs to the app, and agy's usual --conversation would open its own
-// folder. Cindy's are read only while Cindy's sessions are read too, as
-// what is in them is Cindy's (cindyRan), and their ids take a prefix of
-// the account's, as Cindy copies one conversation into several accounts.
-// Orca's keep agy's own ids: Orca moves a conversation into the folder
-// of the chat that resumes it, and finds it again by that id.
+// lists, and Memory reads: agy's own (AgyDir), the folder its ACP server
+// keeps them in for an editor that asks for antigravity-acp (Android
+// Studio's, #8355), each isolated account Cindy gives agy
+// (cindyAgyDirs), each folder Orca runs agy in for its chats
+// (orcaAgyDirs) and each profile T3 Code runs agy on (t3AgyDirs). All
+// but agy's own are read only: their account state belongs to the app,
+// and agy's usual --conversation would open its own folder. Cindy's are
+// read only while Cindy's sessions are read too, as what is in them is
+// Cindy's (cindyRan), and their ids take a prefix of the account's, as
+// Cindy copies one conversation into several accounts. The others keep
+// agy's own ids: Orca moves a conversation into the folder of the chat
+// that resumes it, and finds it again by that id.
 func agySources() []agySource {
-	out := []agySource{{dir: AgyDir()}}
+	out := []agySource{{dir: AgyDir()}, {dir: agyAcpDir(), readOnly: true}}
 	if Reads("cindy") {
 		for _, d := range cindyAgyDirs() {
 			out = append(out, agySource{dir: d, prefix: cindyAgyPrefix(d), readOnly: true})
@@ -122,11 +128,25 @@ func agySources() []agySource {
 	for _, d := range orcaAgyDirs() {
 		out = append(out, agySource{dir: d, shown: orcaAgyShown(d), readOnly: true})
 	}
+	for _, d := range t3AgyDirs() {
+		out = append(out, agySource{dir: d, shown: t3AgyShown(d), readOnly: true})
+	}
 	return out
 }
 
-// agySessionDirs are the folders of agySources.
-func agySessionDirs() []string {
+// agyAcpDir is the folder agy's ACP server keeps conversations in for
+// an editor that runs it with --app-data-dir antigravity-acp beside
+// agy's own (Android Studio's Google Antigravity, #8355); `agy acp`'s
+// own default is agy's folder.
+func agyAcpDir() string { return filepath.Join(filepath.Dir(AgyDir()), "antigravity-acp") }
+
+// t3AgyShown is the folder of T3 Code's Antigravity instances that the
+// profile dir (<instance>/antigravity-acp) is in.
+func t3AgyShown(dir string) string { return filepath.Dir(filepath.Dir(dir)) }
+
+// agyDataDirs are the folders agy keeps conversations in on this
+// computer, those of agySources.
+func agyDataDirs() []string {
 	src := agySources()
 	out := make([]string, len(src))
 	for i, s := range src {
@@ -134,17 +154,6 @@ func agySessionDirs() []string {
 	}
 	return out
 }
-
-// agyCallOnlyDirs are ACP folders outside the CLI's resumable sessions:
-// the default ACP server's folder (#8355) and each T3 Code profile's
-func agyCallOnlyDirs() []string {
-	dirs := []string{filepath.Join(filepath.Dir(AgyDir()), "antigravity-acp")}
-	return append(dirs, t3AgyDirs()...)
-}
-
-// agyDataDirs are the folders agy keeps conversations in on this computer:
-// those the Sessions page lists (agySessionDirs) and its ACP call sources
-func agyDataDirs() []string { return append(agySessionDirs(), agyCallOnlyDirs()...) }
 
 // agyCallFiles are each conversation's transcript_full.jsonl, in every
 // folder agy keeps them in (agyDataDirs). A file's size and time take in
@@ -163,9 +172,6 @@ func agyCallFiles() []file {
 			}
 		}
 		out = append(out, fs...)
-	}
-	for _, d := range agyCallOnlyDirs() {
-		out = append(out, agyTranscripts(d)...)
 	}
 	for i := range out {
 		agyCallStat(&out[i])
