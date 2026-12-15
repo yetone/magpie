@@ -1,6 +1,7 @@
 package maskrec
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -134,6 +135,33 @@ func TestRestoredCountsSurviveRestart(t *testing.T) {
 	store.mu.Unlock()
 	if sum := Sum(7); sum.PutBack != 2 || sum.NotPutBack != 3 {
 		t.Fatalf("after restart: %d put back, %d not put back", sum.PutBack, sum.NotPutBack)
+	}
+}
+
+// A summary with one restored counter non-zero and the other zero must still
+// serialize the zero counter in JSON so the GUI never displays "undefined" (#10310).
+func TestSumJSONKeepsZeroRestoredCounter(t *testing.T) {
+	now := time.Date(2026, 12, 15, 18, 0, 0, 0, time.Local)
+	sandbox(t, now)
+	resetChecked()
+	t.Cleanup(resetChecked)
+	const p = "{{API_KEY_aaaa3333}}"
+	rec, done := Hold(Record{Time: now, N: 1, Values: []Value{{Placeholder: p, Kind: "API_KEY", By: "rule", Len: 16}}})
+	done("openai", "m1")
+	Restored(rec.Key, map[string]int{p: 58}, 0)
+	b, err := json.Marshal(Sum(7))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := got["putBack"]; !ok || v != float64(58) {
+		t.Fatalf("putBack = %v (present=%v), want 58; json=%s", v, ok, b)
+	}
+	if v, ok := got["notPutBack"]; !ok || v != float64(0) {
+		t.Fatalf("notPutBack = %v (present=%v), want 0; json=%s", v, ok, b)
 	}
 }
 

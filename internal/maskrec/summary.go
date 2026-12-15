@@ -132,8 +132,8 @@ type Summary struct {
 	Warned     int            `json:"warned,omitempty"`  // places a value went as written, the user told
 	Unread     int            `json:"unread,omitempty"`  // images sent as written, their text not read
 	Blocked    int            `json:"blocked,omitempty"` // requests held back
-	PutBack    int            `json:"putBack,omitempty"`
-	NotPutBack int            `json:"notPutBack,omitempty"`
+	PutBack    int            `json:"putBack"`
+	NotPutBack int            `json:"notPutBack"`
 	Hours      [24]int        `json:"hours"` // places, by the hour of the day
 	Kinds      []Count        `json:"kinds"`
 	By         map[string]int `json:"by"` // different values by the finder that found each

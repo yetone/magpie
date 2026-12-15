@@ -168,8 +168,8 @@ function drawMaskCard() {
   stat(t("Requests"), sum.requests);
   if (sum.blocked) stat(t("Held back"), sum.blocked, "held");
   if (sum.putBack || sum.notPutBack) {
-    stat(t("Put back"), sum.putBack);
-    stat(t("Not put back"), sum.notPutBack, sum.notPutBack ? "held" : "");
+    stat(t("Put back"), sum.putBack ?? 0);
+    stat(t("Not put back"), sum.notPutBack ?? 0, sum.notPutBack ? "held" : "");
   }
   nums.append(stats);
   const days = el("div", "msk-days");

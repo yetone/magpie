@@ -798,4 +798,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(await list.locator(".msk-row").count(), 3, "every record still listed");
     assert.deepEqual(errors, []);
   });
+
+  // #10310: when only one of putBack / notPutBack is non-zero and the other
+  // is omitted from JSON, the stat line must render 0 rather than "undefined".
+  test(`${engine}: omitted zero notPutBack or putBack renders 0, never undefined (#10310)`, async (t) => {
+    for (const [label, patch, want] of [
+      ["only putBack", { putBack: 58, notPutBack: undefined }, ["11", "9", "1", "58", "0"]],
+      ["only notPutBack", { putBack: undefined, notPutBack: 3 }, ["11", "9", "1", "0", "3"]],
+    ]) {
+      const { browser, page, errors } = await open(engine, "zh", 1100, (days) => {
+        const s = { ...summary(days), ...patch };
+        if (s.putBack === undefined) delete s.putBack;
+        if (s.notPutBack === undefined) delete s.notPutBack;
+        return s;
+      });
+      t.after(() => browser.close());
+      const card = page.locator("#maskCard");
+      await card.locator(".msk-stats b").first().waitFor();
+      const nums = await card.locator(".msk-stats b").allTextContents();
+      assert.deepEqual(nums, want, label);
+      assert(!(await card.locator(".msk-stats").innerText()).includes("undefined"), `${label}: rendered undefined`);
+      assert.deepEqual(errors, []);
+    }
+  });
 }
