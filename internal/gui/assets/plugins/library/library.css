@@ -1522,3 +1522,23 @@ button.lib-scanat { cursor: pointer; transition: color .15s ease; }
 .lib-scanunder { margin: 0 6px 6px 32px; }
 .mk-scan { margin-top: 2px; }
 @media (prefers-reduced-motion: reduce) { .lib-scannotes .chev { transition: none; } }
+
+/* the servers with no call through the router in 30+ days (gandli on X):
+   one quiet banner over the list, and its checklist */
+.lib-unused { display: flex; flex-direction: column; gap: 8px; margin: 0 0 12px; padding: 9px 10px 9px 12px; border-radius: 10px; background: var(--card-2); border: 1px solid var(--line-2); font-size: 12px; line-height: 1.35; }
+.lib-unused[hidden] { display: none; }
+.lib-unused-top { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
+.lib-unused-top .grow { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; color: var(--fg-2); }
+.lib-unused-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+.lib-unused-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.lib-unused-ask { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line-2); }
+.lib-unused-list { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; }
+.lib-unused-item { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 7px; cursor: pointer; }
+@media (hover: hover) and (pointer: fine) { .lib-unused-item:hover { background: var(--card); } }
+.lib-unused-item input { flex: none; margin: 0; }
+.lib-unused-who { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; min-width: 0; flex: 1; }
+.lib-unused-name { font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg); overflow-wrap: anywhere; }
+.lib-unused-meta { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.lib-unused-says { margin: 0; color: var(--fg-2); overflow-wrap: anywhere; }
+.lib-unused-foot { display: flex; align-items: center; gap: 6px; }
+.lib-unused-foot .grow { flex: 1; }

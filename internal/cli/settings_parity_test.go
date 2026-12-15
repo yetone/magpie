@@ -481,6 +481,7 @@ var notYet = map[string]string{
 	"GET /api/library/plugin-tags":               L,  // library.go: the newer release tags a pinned plugin is offered; plugins have no update command yet
 	"GET /api/library/mcp-signin/{id}":           L,  // library.go
 	"GET /api/library/omp":                       L,  // library.go
+	"GET /api/library/servers/unused":            L,  // library_unused.go: the MCP page's 30-day line; `magpie library mcp off` turns one off
 	"GET /api/library/pi":                        L,  // library.go
 	"GET /api/library/rtk":                       L,  // library.go
 	"GET /api/library/share/state":               L,  // library_share.go: what is shared from here; the market has no command yet

@@ -16,24 +16,48 @@ import (
 func ServerOn(name string, on bool) (*Result, error) {
 	// turned off and on, it is checked again if it had failed
 	defer forgetFailed(name)
+	return changeMCP(func(l *Library) error { return serverOn(l, name, on) })
+}
+
+// ServersOn turns the servers named off, or on again, each as ServerOn
+// does, in one write: the Library's servers with no call in 30 days,
+// switched off at once (UnusedServers, gandli on X).
+func ServersOn(names []string, on bool) (*Result, error) {
+	if len(names) == 0 {
+		return nil, fmt.Errorf("no servers to turn on or off")
+	}
+	defer func() {
+		for _, n := range names {
+			forgetFailed(n)
+		}
+	}()
 	return changeMCP(func(l *Library) error {
-		s := l.server(name)
-		if s == nil {
-			return fmt.Errorf("no server called %s", name)
-		}
-		if !on {
-			if !s.Hidden {
-				s.Hidden, s.Paused, s.Agents = true, s.Agents, []string{}
+		for _, n := range names {
+			if err := serverOn(l, n, on); err != nil {
+				return err
 			}
-			return nil
 		}
-		if !s.Hidden {
-			return nil
-		}
-		if len(s.Agents) == 0 {
-			s.Agents = slices.Compact(slices.Sorted(slices.Values(s.Paused)))
-		}
-		s.Hidden, s.Paused = false, nil
 		return nil
 	})
+}
+
+func serverOn(l *Library, name string, on bool) error {
+	s := l.server(name)
+	if s == nil {
+		return fmt.Errorf("no server called %s", name)
+	}
+	if !on {
+		if !s.Hidden {
+			s.Hidden, s.Paused, s.Agents = true, s.Agents, []string{}
+		}
+		return nil
+	}
+	if !s.Hidden {
+		return nil
+	}
+	if len(s.Agents) == 0 {
+		s.Agents = slices.Compact(slices.Sorted(slices.Values(s.Paused)))
+	}
+	s.Hidden, s.Paused = false, nil
+	return nil
 }

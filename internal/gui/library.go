@@ -275,6 +275,7 @@ func revealable(v *library.View) []string {
 
 func libraryRoutes(mux *http.ServeMux, w Windows) {
 	libShareRoutes(mux)
+	libraryUnusedRoutes(mux)
 	browserRoutes(mux, w)
 	memoryRoutes(mux)
 	memoryDistillRoutes(mux)
@@ -1330,6 +1331,9 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 			// address, kept with its settings, or on again as it was
 			// (swang20201 on X)
 			res, err = library.ServerOn(in.Name, in.On)
+		case "servers/on-some":
+			// those with no call in 30 days, off at once (gandli on X)
+			res, err = library.ServersOn(in.Names, in.On)
 		case "servers/forget-remote":
 			// an agent on another computer off the lists now, its servers
 			// with it, until it connects again (五斤二十一 on Discord)

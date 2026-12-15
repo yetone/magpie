@@ -4255,6 +4255,10 @@ magpie.plugin("library", (ctx) => {
   const reaches = (s) => (a) => !a || throughHub(s, a) || directReach(s, a);
 
   let serversOffFolded = true; // the servers turned off, folded below the ones on
+  // the servers with no call through the router in 30 days (gandli on X):
+  // the answer, read once a minute at most, and the checklist open (op is
+  // "off" or "remove", pick the names ticked)
+  let unusedSrv = null, unusedAsking = null, unusedAsk = null;
   try { serversOffFolded = localStorage.getItem("magpie.offServersOpen") !== "1"; } catch {}
   function renderServers(body) {
     body.append(intro(agentless()
@@ -4327,6 +4331,10 @@ magpie.plugin("library", (ctx) => {
       // one heading over the list, with what the skills' has (#1027): the
       // order, Select, every server on or off for every agent shown, one
       // agent's (#475, or out of a hidden one) and every server out
+      const unused = el("div", "lib-unused");
+      body.append(unused);
+      drawUnused(unused);
+      queueMicrotask(loadUnused);
       const many = lib.servers.length > 1, by = byAgentRows("servers").length;
       if (many || by) {
         const rh = el("div", "row-head lib-serverhead");
@@ -4650,6 +4658,83 @@ magpie.plugin("library", (ctx) => {
   // the rows count the last 7 days: read once a minute at most, and drawn
   // in place, so a server row never moves for it
   const weekCalls = () => mcpUse.get("7d")?.data;
+  // Servers with no call through the router in 30+ days, and none added
+  // since: magpie sees every call of those alone (library.UnusedServers),
+  // so a server an agent runs from its own entry is never one. A banner
+  // over the list offers to turn them off or remove them, each after a
+  // checklist, through the page's own paths (servers/on, Remove's sheet).
+  function loadUnused(fresh) {
+    if (!fresh && unusedSrv && Date.now() - unusedSrv.at < 60000) return;
+    if (unusedAsking) return;
+    unusedAsking = api("library/servers/unused")
+      .then((v) => { if (Array.isArray(v?.servers)) unusedSrv = { at: Date.now(), list: v.servers }; })
+      .catch(() => {})
+      .finally(() => {
+        unusedAsking = null;
+        for (const box of page.querySelectorAll(".lib-unused")) drawUnused(box);
+      });
+  }
+  function drawUnused(box) {
+    const list = (unusedSrv?.list || []).map((u) => ({ u, s: lib.servers.find((s) => s.name === u.name) })).filter((x) => x.s && !x.s.hidden);
+    box.replaceChildren();
+    box.hidden = !list.length || !!picking;
+    if (box.hidden) { unusedAsk = null; return; }
+    const top = el("div", "lib-unused-top");
+    top.append(el("span", "lib-unused-dot"), el("span", "grow", list.length === 1
+      ? t("{name} has had no calls for 30+ days", { name: list[0].s.name })
+      : t("{n} servers have had no calls for 30+ days", { n: list.length })));
+    const ask = (op) => {
+      unusedAsk = unusedAsk?.op === op ? null : { op, pick: new Set(list.map((x) => x.s.name)) };
+      drawUnused(box);
+    };
+    const off = button(t("Turn off unused servers ({n})", { n: list.length }), "action lib-unused-off", () => ask("off"));
+    const rm = button(t("Remove unused servers ({n})", { n: list.length }), "action danger lib-unused-rm", () => ask("remove"));
+    for (const [b, op] of [[off, "off"], [rm, "remove"]]) b.setAttribute("aria-expanded", String(unusedAsk?.op === op));
+    const acts = el("div", "lib-unused-acts");
+    acts.append(off, rm);
+    top.append(acts);
+    box.append(top);
+    if (!unusedAsk) return;
+    const names = new Set(list.map((x) => x.s.name));
+    for (const n of [...unusedAsk.pick]) if (!names.has(n)) unusedAsk.pick.delete(n);
+    const panel = el("div", "lib-unused-ask"), rows = el("div", "lib-unused-list");
+    for (const { u, s } of list) {
+      const row = el("label", "lib-unused-item"), cb = el("input");
+      cb.type = "checkbox";
+      cb.checked = unusedAsk.pick.has(s.name);
+      cb.onchange = () => { if (cb.checked) unusedAsk.pick.add(s.name); else unusedAsk.pick.delete(s.name); syncGo(); };
+      const who = el("span", "lib-unused-who");
+      who.append(el("span", "lib-unused-name", s.name), el("span", "lib-unused-meta", u.lastUsed
+        ? t("Last call {n} days ago", { n: u.days })
+        : t("No calls in {n} days", { n: u.days })));
+      row.append(cb, who);
+      rows.append(row);
+    }
+    panel.append(rows);
+    // what each does, before it is done
+    if (unusedAsk.op === "off") panel.append(el("p", "lib-unused-says", t("Turned off, a server is given to no agent, project or app. Its settings are kept, and it can be turned on again.")));
+    const foot = el("div", "lib-unused-foot"), go = button("", "action" + (unusedAsk.op === "remove" ? " danger" : ""), async () => {
+      const chosen = list.filter((x) => unusedAsk.pick.has(x.s.name)).map((x) => x.s);
+      if (!chosen.length) return;
+      if (unusedAsk.op === "remove") { confirmRemoveEveryServer(chosen); return; }
+      const n = chosen.length;
+      unusedAsk = null;
+      if (await change("servers/on-some", { names: chosen.map((x) => x.name), on: false },
+        n === 1 ? t("{name} is off; its settings are kept", { name: chosen[0].name }) : t("{n} servers are off; their settings are kept", { n }))) loadUnused(true);
+    });
+    const syncGo = () => {
+      const n = unusedAsk.pick.size;
+      go.disabled = !n;
+      go.textContent = unusedAsk.op === "off"
+        ? (n === 1 ? t("Turn off 1 server") : t("Turn off {n} servers", { n }))
+        : (n === 1 ? t("Remove 1 server…") : t("Remove {n} servers…", { n }));
+    };
+    syncGo();
+    foot.append(el("span", "grow"), button(t("Cancel"), "", () => { unusedAsk = null; drawUnused(box); }), go);
+    panel.append(foot);
+    box.append(panel);
+  }
+
   function loadWeekCalls() {
     mcpCalls("7d").then(paintCalls, () => {});
   }
