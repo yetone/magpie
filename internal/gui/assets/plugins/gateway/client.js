@@ -19,6 +19,7 @@ let decideModel = localStorage.getItem("magpie.decideModel") || ""; // the Syste
 // is set up once and seldom read again (the owner)
 let connectFolded = true;
 try { connectFolded = localStorage.getItem("magpie.gwConnectFolded") !== "0"; } catch {}
+if (gwParams.get("connect") === "1") connectFolded = false;
 const expandedCalls = new Set(); // recent-call ids whose wire bodies are open
 const callBodies = new Map(); // callRow → its bodies, read when it is opened (#1521)
 // Show request content as the bodies were read (llxth1 on X): switched
@@ -1189,6 +1190,55 @@ magpie.plugin("gateway", (ctx) => {
       if (view === "gateway" && providers && !$("#view-gateway").classList.contains("loading")) renderActivity();
     },
     open: loadGatewayKeys,
+    // Get started's step 2 (gandli on X): show the gateway URL and local
+    // key right beside the agent chips, and land on Gateway with Connect
+    // open so a new user sees snippets and gateway keys at once.
+    openConnect() {
+      connectFolded = false;
+      if (view !== "gateway") show("gateway");
+      if (providers && !$("#view-gateway").classList.contains("loading")) renderConnect();
+    },
+    guide(body, hasAgents) {
+      const raw = (state?.gateway || state?.settings?.gateway || "").replace(/\/+$/, "");
+      if (!raw) return;
+      const base = raw + "/v1";
+      const remote = !!state?.settings?.onNetwork;
+      const wrap = el("div", "guide-gw");
+      wrap.dataset.feature = "gateway";
+      wrap.append(el("span", "guide-say guide-gw-say",
+        t(hasAgents ? "Or point any app or SDK at this gateway:" : "Or use the gateway directly in any app or SDK:")));
+      const box = el("div", "guide-gw-box");
+      const urlRow = el("div", "guide-gw-row");
+      urlRow.append(
+        el("span", "guide-gw-k", t("Base URL")),
+        el("code", "guide-gw-v", base),
+        copyBtn(base, t("Base URL")),
+      );
+      box.append(urlRow);
+      const keyRow = el("div", "guide-gw-row");
+      keyRow.append(el("span", "guide-gw-k", t(remote ? "Gateway key" : "API key")));
+      if (remote) {
+        keyRow.append(el("span", "guide-gw-note", t("Create a gateway key on the Gateway page")));
+      } else {
+        keyRow.append(
+          el("code", "guide-gw-v guide-gw-key", "magpie"),
+          copyBtn("magpie", t("Key")),
+        );
+      }
+      box.append(keyRow);
+      wrap.append(box);
+      const acts = el("div", "guide-acts");
+      const open = el("button", "text guide-open guide-gw-open", t("Open Gateway"));
+      open.type = "button";
+      open.onclick = (e) => {
+        e.stopPropagation();
+        if (mode === "window") magpie.call("gateway", "openConnect");
+        else api("window/main?view=gateway&connect=1", {}).catch(statusErr);
+      };
+      acts.append(open);
+      wrap.append(acts);
+      body.append(wrap);
+    },
   });
 });
 

@@ -411,6 +411,10 @@ func mainView(q url.Values) string {
 		if id := q.Get("edit"); id != "" && mainName.MatchString(id) {
 			view += "&edit=" + url.QueryEscape(id)
 		}
+	case "gateway":
+		if q.Get("connect") == "1" {
+			view += "&connect=1"
+		}
 	case "routing":
 		if id, err := strconv.ParseInt(q.Get("req"), 10, 64); err == nil && id > 0 {
 			view += "&req=" + strconv.FormatInt(id, 10)

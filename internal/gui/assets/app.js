@@ -1937,7 +1937,7 @@ function guideCard(g) {
   x.setAttribute("aria-label", x.title);
   x.append(svg(GUIDE_X, 12, 1.6));
   x.disabled = guideBusy === "hide";
-  x.onclick = (e) => { e.stopPropagation(); hideGuide(); };
+  x.onclick = (e) => { e.stopPropagation(); guideDo("hideGuide"); };
   head.append(x);
   card.append(head);
   const list = el("ol", "guide-steps");
@@ -1980,6 +1980,7 @@ function guideCard(g) {
     if (found.length > GUIDE_CHIPS) chips.append(el("span", "guide-more", t("+{n} more below", { n: found.length - GUIDE_CHIPS })));
     two.body.append(chips);
   }
+  if (!g.agent) magpie.call("gateway", "guide", two.body, found.length > 0);
   list.append(two.li);
 
   // 3, optional: a routing group of the user's own models
@@ -1999,7 +2000,7 @@ function guideCard(g) {
       add.dataset.kind = tp.kind;
       add.title = t(GUIDE_TEMPLATE_SAYS[tp.kind] || "") + "\n" + tp.group.members.join(" → ");
       add.disabled = !!guideBusy;
-      add.onclick = (e) => { e.stopPropagation(); guideTemplate(tp, name); };
+      add.onclick = (e) => { e.stopPropagation(); guideDo("guideTemplate", tp, name); };
       acts.append(add);
     }
     const open = el("button", "text guide-open", t("Open routing groups"));
@@ -2062,40 +2063,7 @@ async function guideConnect(a, ev) {
   }
 }
 
-async function guideTemplate(tp, name) {
-  if (guideBusy) return;
-  guideBusy = "template";
-  guideRedraw();
-  try {
-    guideGroups = await api("groups/template", { kind: tp.kind, name });
-    guideBusy = "";
-    status(t("Added {name}", { name }), "ok");
-    // the agents' pickers list the new group
-    state = await api("state");
-    renderAgents();
-  } catch (err) {
-    guideBusy = "";
-    guideRedraw();
-    status(t(err.message), "err");
-  }
-}
-
-async function hideGuide() {
-  if (guideBusy) return;
-  guideBusy = "hide";
-  guideRedraw();
-  try {
-    prefs = await writingPrefs(api("settings/guide", { hidden: true }));
-    state.settings = prefs;
-    guideBusy = "";
-    renderAgents();
-    status(t("Get started hidden; Settings › General brings it back"), "ok");
-  } catch (err) {
-    guideBusy = "";
-    guideRedraw();
-    status(t(err.message), "err");
-  }
-}
+const guideDo = (f, ...a) => import("./guideback.js").then(() => window[f](...a), statusErr);
 
 async function addProviderFromAgents() {
   if (!await show("providers")) return;

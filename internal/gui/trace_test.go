@@ -52,6 +52,10 @@ func TestMainView(t *testing.T) {
 		{url.Values{"view": {"providers"}, "edit": {"0-onaiproxy-2"}}, "providers&edit=0-onaiproxy-2"},
 		{url.Values{"view": {"providers"}, "edit": {"x&view=settings"}}, "providers"},
 		{url.Values{"view": {"settings"}, "edit": {"relay"}}, "settings"},
+		{url.Values{"view": {"gateway"}}, "gateway"},
+		{url.Values{"view": {"gateway"}, "connect": {"1"}}, "gateway&connect=1"},
+		{url.Values{"view": {"gateway"}, "connect": {"1&view=settings"}}, "gateway"},
+		{url.Values{"view": {"settings"}, "connect": {"1"}}, "settings"},
 	} {
 		if got := mainView(c.q); got != c.want {
 			t.Errorf("%v: %q, want %q", c.q, got, c.want)

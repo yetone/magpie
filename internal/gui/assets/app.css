@@ -6259,8 +6259,19 @@ body.window .row.agent.gone > .ag-conn { margin-left: auto; }
 .guide-agent:disabled .ic { opacity: .55; }
 .guide-agent.busy { color: var(--fg); }
 .guide-more { color: var(--muted); font-size: 12px; }
+.guide-gw { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; width: 100%; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line-2); }
+.guide-gw-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; max-width: 100%; padding: 6px 8px 6px 10px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--card-2); }
+.guide-gw-row { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.guide-gw-k { flex: none; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.guide-gw-v { min-width: 0; font-family: var(--code-font, var(--code)); font-size: 11.5px; color: var(--fg); overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; user-select: text; -webkit-user-select: text; }
+:where(html[data-fonts]) .guide-gw-v { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }
+.guide-gw-key { flex: none; overflow: visible; }
+.guide-gw-note { font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
+.guide-gw-row .copy { width: 20px; height: 20px; }
+.guide-gw .guide-acts .text { margin-top: 0; }
 body.panel .guide { padding: 10px 12px 4px; border-radius: 10px; }
 body.panel .guide-step { gap: 10px; padding: 8px 0; }
+body.panel .guide-gw-box { gap: 4px 10px; padding: 5px 7px 5px 8px; }
 /* no tab is fit()'s measure, every section shown */
 body.panel[data-ptab]:not([data-ptab="agents"]) #agentsLead { display: none; }
 /* the first line keeps its place opened: a line of its own height, the
