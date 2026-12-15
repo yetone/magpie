@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"sync"
@@ -164,14 +165,16 @@ func (l *codexLeads) sideOf(r *http.Request, body []byte, beside bool) string {
 }
 
 // codexFollowTo is the model a Codex side call that asked for one of
-// Codex's own models goes on instead: the session's, when it is one of
-// magpie's and nothing is set for that call. "" leaves the call as it
-// came: another call, a model of magpie's asked for, a model set for it, a
-// conversation on one of Codex's own models, or a session model magpie
-// can't serve it on now.
-func (s *Server) codexFollowTo(r *http.Request, agent, kind, asked string, body []byte) string {
+// Codex's own models goes on instead, with nothing set for that call:
+// the one asked for from the session's provider, when the session is on
+// one of magpie's models and its provider serves the model asked for too
+// (codexMemoryOn), else the session's own model, why saying so
+// (movedCodexFollow). "" leaves the call as it came: another call, a
+// model of magpie's asked for, a model set for it, a conversation on one
+// of Codex's own models, or a session model magpie can't serve it on now.
+func (s *Server) codexFollowTo(r *http.Request, agent, kind, asked string, body []byte) (to, why string) {
 	if agent != "codex" && !fromCodex(r.Header) || asked == "" || strings.Contains(asked, "/") {
-		return ""
+		return "", ""
 	}
 	// A subagent isn't one of them (mengxiao on Discord): Codex starts a
 	// spawn that names no model on its lead's (codex-rs core/src/agent/
@@ -182,19 +185,36 @@ func (s *Server) codexFollowTo(r *http.Request, agent, kind, asked string, body 
 	// own pick ("use GPT-6.1 Terra for the subagent"); only the model set
 	// for Codex's subagents in magpie moves one (codexSubagentPick).
 	if !isMemoryKind(kind) {
-		return ""
+		return "", ""
 	}
 	// the user's own pick in Codex's config is kept; read before the
 	// session, which a memory call may wait on
 	if CodexSideSet == nil || CodexSideSet("memories") {
-		return ""
+		return "", ""
 	}
 	// started with a turn, maybe the first after a switch
-	to := s.codexMemorySession(r, body)
+	to = s.codexMemorySession(r, body)
 	if to == "" || to == asked {
-		return ""
+		return "", ""
 	}
-	return to
+	return s.codexMemoryOn(r, to, asked, movedCodexFollow)
+}
+
+type memoryMovedKey struct{}
+
+// memoryMoved is the model a Codex memory call asked for on the ChatGPT
+// backend's route, put on its conversation's model there (codexFollowTo),
+// and why, carried to serve, so the trace and the ledger keep what it
+// asked and why it went elsewhere, as on /v1 (codexMemoryStandIn).
+type memoryMoved struct{ asked, why string }
+
+func withMemoryMoved(r *http.Request, asked, why string) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), memoryMovedKey{}, memoryMoved{asked, why}))
+}
+
+func memoryMovedOf(r *http.Request) (asked, why string) {
+	m, _ := r.Context().Value(memoryMovedKey{}).(memoryMoved)
+	return m.asked, m.why
 }
 
 // codexSideSession is the model of magpie's the Codex app's own side

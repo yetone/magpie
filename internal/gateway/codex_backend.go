@@ -183,7 +183,12 @@ func (s *Server) codexBackend(w http.ResponseWriter, r *http.Request) {
 			// Codex's own through its sign-in too (codexSubagentPick)
 			if !strings.Contains(model, "/") || provider.CodexSubagentModel() == provider.CodexSubagentLead {
 				pick := s.codexSubagentPick(r, agentOf(r), kind, model, body, true)
-				if to := s.codexFollowTo(r, agentOf(r), kind, model, body); to != "" {
+				if to, why := s.codexFollowTo(r, agentOf(r), kind, model, body); to != "" {
+					// the model asked for kept for the trace, with why it
+					// went on the conversation's instead (serve)
+					if why != "" {
+						r = withMemoryMoved(r, model, why)
+					}
 					body, model = withModel(body, to), to
 				}
 				r = withSubagentPick(r, pick)
