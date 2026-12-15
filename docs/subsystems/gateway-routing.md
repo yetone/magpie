@@ -778,7 +778,13 @@ when the first field is absent. The default stays off. `tool_choice`
 still decides the mode and allowed names. Only a streamed request to
 Vertex AI or a custom Gemini relay (never Google AI Studio or Code Assist)
 with a supported model (Gemini 3 or later, except 3.1 Flash-Lite) gets
-the flag.
+the flag. A plugin's Gemini model (`@ai-sdk/google`, sent as Code
+Assist's envelope) gets it only when the plugin's loader sends it to a
+Vertex AI host, as the GCP AI plugin does (`provider.WithStreamedArgs`,
+`withStreamedArgs` in `plugins.go`); a plugin sending to Google's Gemini
+API, Antigravity or another relay never does
+(`TestPluginGeminiStreamsArgumentsOnVertex`). Responses and Anthropic
+clients have no field to ask for it, so their requests never carry it.
 
 [Google's streamed arguments](https://docs.cloud.google.com/gemini/platform/models/tools/function-calling)
 can span several `functionCall` parts. `gemini_partial.go` sends the

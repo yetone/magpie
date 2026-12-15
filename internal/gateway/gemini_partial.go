@@ -32,6 +32,16 @@ type geminiPathSeg struct {
 	index int
 }
 
+// streamsGeminiArgs is a request to model asking Google for its function
+// call arguments in pieces: its client opted in (#9072), and the model is
+// Gemini 3 or later but not 3.1 Flash-Lite, which Google says hasn't it.
+// Where it goes is the caller's to judge: Vertex AI takes the field, and
+// Google's Gemini API and Code Assist don't.
+func streamsGeminiArgs(r *Request, model string) bool {
+	return r.streamFunctionCallArguments && geminiGeneration(model) >= 3 &&
+		!strings.Contains(strings.ToLower(model), "gemini-3.1-flash-lite")
+}
+
 var errGeminiArgument = errors.New("invalid streamed Gemini function argument")
 
 func emptyGeminiArgs(raw json.RawMessage) bool {

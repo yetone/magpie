@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"slices"
 	"strconv"
@@ -877,6 +878,46 @@ func WithEffort(ctx context.Context, effort string) context.Context {
 	return context.WithValue(ctx, effortKey{}, effort)
 }
 
+type streamedArgsKey struct{}
+
+// WithStreamedArgs is ctx saying a plugin's Gemini request (Code Assist's
+// envelope, sent on as Gemini's own request) is from a client that asked
+// for its function call arguments in pieces (#9072). pluginFetch adds
+// streamFunctionCallArguments when the plugin sends it to Vertex AI, the
+// one API of Google's that takes it: Google's Gemini API, Code Assist and
+// Antigravity don't.
+func WithStreamedArgs(ctx context.Context) context.Context {
+	return context.WithValue(ctx, streamedArgsKey{}, true)
+}
+
+// vertexAPIHost is a host Vertex AI serves its API at (vertexHost).
+func vertexAPIHost(h string) bool {
+	if s, _, err := net.SplitHostPort(h); err == nil {
+		h = s
+	}
+	return h == "aiplatform.googleapis.com" || strings.HasSuffix(h, "-aiplatform.googleapis.com") ||
+		strings.HasPrefix(h, "aiplatform.") && strings.HasSuffix(h, ".rep.googleapis.com")
+}
+
+// withStreamedArgs is a Gemini request asking for its function call
+// arguments in pieces, in the functionCallingConfig it has; a request
+// without one (no tools, or tool_choice none) is left as it is. The rest
+// of the body keeps its bytes.
+func withStreamedArgs(body []byte) []byte {
+	fc := gjson.GetBytes(body, "toolConfig.functionCallingConfig")
+	if !fc.IsObject() || fc.Get("streamFunctionCallArguments").Exists() || fc.Index <= 0 || body[fc.Index] != '{' {
+		return body
+	}
+	field := `"streamFunctionCallArguments":true`
+	if len(fc.Map()) > 0 {
+		field += ","
+	}
+	out := make([]byte, 0, len(body)+len(field))
+	out = append(out, body[:fc.Index+1]...)
+	out = append(out, field...)
+	return append(out, body[fc.Index+1:]...)
+}
+
 // pluginFetch sends a request the gateway made for a plugin's provider
 // through the plugin: to the base URL its loader gave (else the model's,
 // the provider's, the AI SDK package's), with what the loader adds.
@@ -931,6 +972,9 @@ func pluginFetch(pp plugin.Provider, account string, req *http.Request) (*http.R
 	switch {
 	case codeAssist:
 		url = base + "/models/" + GeminiModelPath(api) + ":streamGenerateContent?alt=sse"
+		if on, _ := ctx.Value(streamedArgsKey{}).(bool); on && vertexAPIHost(HostOf(base)) {
+			body = withStreamedArgs(body)
+		}
 	case strings.HasPrefix(rest, "/v1/"):
 		// chat, responses and Anthropic's messages: the AI SDK's base
 		// ends where magpie's /v1 does

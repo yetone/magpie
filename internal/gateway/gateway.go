@@ -11473,6 +11473,12 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 			// thinkingConfig can, and loses minimal and xhigh
 			fctx = provider.WithEffort(ctx, req.Effort)
 		}
+		if p.IsPlugin() && to == provider.CodeAssist && !p.AsksWhole() && streamsGeminiArgs(sent, model) {
+			// the client asked for its call arguments in pieces (#9072):
+			// the plugin's fetch knows where its Gemini request goes, and
+			// asks for them only of Vertex AI (gcp-ai's project endpoint)
+			fctx = provider.WithStreamedArgs(fctx)
+		}
 		// the name it goes out as, for ${modelProvider} and ${modelName}
 		// in the user's headers (modelparts.go)
 		fctx = provider.WithSentName(fctx, p.ID, wire)

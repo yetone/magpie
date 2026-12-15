@@ -167,8 +167,7 @@ func geminiRequest(r *Request, model, agent string) (map[string]any, error) {
 		delete(si, "role")
 	}
 	delete(wrap.Request, "stream")
-	if r.streamFunctionCallArguments && geminiGeneration(model) >= 3 &&
-		!strings.Contains(strings.ToLower(model), "gemini-3.1-flash-lite") {
+	if streamsGeminiArgs(r, model) {
 		if tc, ok := wrap.Request["toolConfig"].(map[string]any); ok {
 			if fc, ok := tc["functionCallingConfig"].(map[string]any); ok {
 				fc["streamFunctionCallArguments"] = true
