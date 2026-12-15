@@ -3,6 +3,7 @@ package sessions
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -91,6 +92,7 @@ func kiroCrewFiles() []file {
 // search. An incomplete last line waits for Crew to finish writing it.
 func readKiroCrew(path string, keep func([]byte) bool, add func(kirocrew.Message) bool) (kirocrew.Header, error) {
 	var header kirocrew.Header
+	var dialogue kirocrew.Dialogue
 	first := true
 	_, err := scanAt(path, 0, nil, func(b []byte, _, _ int64) bool {
 		if first {
@@ -102,7 +104,7 @@ func readKiroCrew(path string, keep func([]byte) bool, add func(kirocrew.Message
 		if keep != nil && !keep(b) {
 			return true
 		}
-		m, ok := kirocrew.ParseMessage(b)
+		m, ok := dialogue.ParseMessage(b)
 		return !ok || add(m)
 	})
 	return header, err
@@ -118,6 +120,9 @@ func parseKiroCrew(f file) *state {
 		d := s.day(dateOf(m.At))
 		if m.Role == "user" {
 			d.Prompts++
+			if m.Carry {
+				s.own().CrewHasPrompt = true
+			}
 			if s.Title == "" {
 				s.Title = title(m.Text)
 			}
@@ -152,6 +157,35 @@ func parseKiroCrew(f file) *state {
 		s.Models.at(model)
 	}
 	return s
+}
+
+// Read the source on every click, including retries after a folder
+// pick. Validate privacy and authorship before looking up any copy.
+// Fingerprint the very rows read here, not a second open of the file.
+func kiroCrewCarryItems(path string, key *carryKey) (kirocrew.Header, []carryItem, error) {
+	var items []carryItem
+	hash := sha256.New()
+	h, err := readKiroCrew(path, func(b []byte) bool {
+		hash.Write(b)
+		hash.Write([]byte{'\n'})
+		return true
+	}, func(m kirocrew.Message) bool {
+		if m.Carry {
+			items = append(items, carryItem{Kind: m.Role, Text: m.Text, Time: m.At})
+		}
+		return true
+	})
+	if err != nil {
+		return h, nil, err
+	}
+	if h.Type == "" {
+		return h, nil, ErrNotRead
+	}
+	if len(items) == 0 {
+		return h, nil, errors.New("no confirmed human prompt in this Kiro Crew session")
+	}
+	key.crew = [sha256.Size]byte(hash.Sum(nil))
+	return h, items, nil
 }
 
 func kiroCrewTranscript(path string, keep func([]byte) bool, add func(bool, Part) bool) error {

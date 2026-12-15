@@ -46,6 +46,21 @@ function serve(lang, calls, oc) {
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true } });
+    if (url.pathname === "/api/sessions/manage" && oc === "crew") {
+      const found = [
+        { agent: "codex", name: "Codex", icon: "codex" },
+        { agent: "claude", name: "Claude Code", icon: "claude" },
+        { agent: "pi", name: "Pi", icon: "pi" },
+      ];
+      return json({
+        agents: [{ agent: "kirocrew", count: 1, deletable: false, name: "Kiro Crew", icon: "generic" }],
+        agent: "kirocrew", terminal: true, trash: [], trashDir: "~/trash", reads: { asked: true, found },
+        sessions: [sess("kirocrew", "crew-1", "Review", 2, {
+          resume: "", read_only: true, deletable: false, path: "~/.kiro/crew/sessions/crew-1.jsonl",
+          carry: found.map(({ agent }) => ({ agent, convert: true })),
+        })],
+      });
+    }
     if (url.pathname === "/api/sessions/manage" && oc) {
       return json({
         agents: [
@@ -70,6 +85,7 @@ function serve(lang, calls, oc) {
     }
     if (url.pathname === "/api/sessions/carry") {
       calls.push({ path: "carry", body: route.request().postDataJSON() });
+      if (oc === "crew") return json({ canceled: true });
       if (oc === "pi") return json({ agent: "codex", id: "01a17137-db85-7b7d-9a5c-2df13858b071", command: RESUME });
       if (oc) return json({ agent: "omp", id: "01a23333-09fc-7e30-800a-b2111821588c", command: OMP });
       return json({ agent: "codex", id: "01a17137-db85-7b7d-9a5c-2df13858b071", command: RESUME });
@@ -94,6 +110,32 @@ const words = {
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const lang of ["en", "zh"]) {
+    test(`${engine} ${lang}: Kiro Crew offers copies without in-place resume and honors a canceled folder picker`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      const page = await browser.newPage({ reducedMotion: "reduce" });
+      page.setDefaultTimeout(8000);
+      const calls = [], errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.route("**/*", serve(lang, calls, "crew"));
+      await page.goto("http://magpie.test/?view=providers");
+      await page.locator("#nav").getByRole("button", { name: words[lang].nav, exact: true }).click();
+      const row = page.locator('.row.sm-sess[data-id="crew-1"]');
+      await row.waitFor();
+      assert.equal(await row.locator(".sess-resume, .sm-del").count(), 0);
+      await row.locator(".sess-carry").click();
+      const menu = page.locator(".proto-menu.sess-carry-menu");
+      await menu.waitFor();
+      assert.deepEqual(await menu.locator(".pm-item .pm-name").allTextContents(), ["Codex", "Codex", "Claude Code", "Claude Code", "Pi", "Pi"]);
+      assert.deepEqual(calls, []);
+      await Promise.all([page.waitForResponse("**/api/sessions/carry"), menu.locator(".pm-item").first().click()]);
+      await page.waitForTimeout(200);
+      assert.deepEqual(calls, [{ path: "carry", body: { agent: "kirocrew", id: "crew-1", to: "codex", open: false } }]);
+      assert.equal(await page.locator("#status", { hasText: words[lang].copied }).count(), 0);
+      assert.deepEqual(errors, []);
+    });
+  }
   for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
     test(`${engine} ${lang}: a Claude Code session is converted for Codex only when it is picked`, async (t) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));

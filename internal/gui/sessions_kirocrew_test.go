@@ -88,3 +88,84 @@ func TestKiroCrewSessionAPI(t *testing.T) {
 		t.Fatalf("transcript after revocation: %d %s", w.Code, w.Body)
 	}
 }
+
+// The desktop picker supplies a missing or removed project. Only the
+// server can choose the destination, even if a request includes a path.
+func TestKiroCrewCarryAPI(t *testing.T) {
+	home := sandboxHome(t)
+	dir := filepath.Join(home, ".kiro", "crew", "sessions")
+	for _, p := range []string{dir, filepath.Join(home, ".codex")} {
+		if err := os.MkdirAll(p, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for id, project := range map[string]string{"missing": "", "gone": filepath.Join(home, "gone"), "remote": home} {
+		executor := ""
+		if id == "remote" {
+			executor = `"executor":"remote",`
+		}
+		chat := `{"_type":"metadata",` + executor + `"project":` + jsonString(project) + "}\n" + `{"role":"user","content":"你好","meta":{"human":true}}` + "\n"
+		if err := os.WriteFile(filepath.Join(dir, id+".jsonl"), []byte(chat), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sessions.Reset()
+	t.Cleanup(sessions.Reset)
+	if err := sessions.SetReads(nil, map[string]bool{"kirocrew": true}); err != nil {
+		t.Fatal(err)
+	}
+	pick := &pickFolder{}
+	mux := http.NewServeMux()
+	sessionRoutes(mux, pick)
+	sessionManageRoutes(mux, pick)
+	post := func(id string) *httptest.ResponseRecorder {
+		t.Helper()
+		w := httptest.NewRecorder()
+		body := `{"agent":"kirocrew","id":"` + id + `","to":"codex","cwd":` + jsonString(home) + "}"
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/sessions/carry", strings.NewReader(body)))
+		return w
+	}
+	list := httptest.NewRecorder()
+	mux.ServeHTTP(list, httptest.NewRequest("GET", "/api/sessions/manage?agent=kirocrew", nil))
+	var data struct{ Sessions []sessions.Managed }
+	if err := json.Unmarshal(list.Body.Bytes(), &data); err != nil || len(data.Sessions) != 3 {
+		t.Fatalf("manage: %v %s", err, list.Body)
+	}
+	for _, row := range data.Sessions {
+		if len(row.Carry) == 0 || row.Carry[0].Agent != "codex" || !row.Carry[0].Convert || row.Resume != "" || row.Deletable {
+			t.Fatalf("row: %+v", row)
+		}
+	}
+	w := post("missing")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"canceled":true`) {
+		t.Fatalf("cancel: %d %s", w.Code, w.Body)
+	}
+	if w := post("remote"); w.Code != 200 || !strings.Contains(w.Body.String(), `"canceled":true`) {
+		t.Fatalf("remote project silently reused a local path: %d %s", w.Code, w.Body)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".codex", "sessions")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected write before selection: %v", err)
+	}
+	convert := func(id, folder string) string {
+		t.Helper()
+		pick.dir = folder
+		w := post(id)
+		var r sessions.CarryResult
+		if err := json.Unmarshal(w.Body.Bytes(), &r); err != nil || w.Code != 200 || r.ID == "" || !strings.Contains(r.Command, folder) || !strings.Contains(r.Command, "codex resume "+r.ID) {
+			t.Fatalf("carry: %d %s", w.Code, w.Body)
+		}
+		return r.ID
+	}
+	a, b := t.TempDir(), t.TempDir()
+	if convert("missing", a) == convert("missing", b) {
+		t.Fatal("reused the copy in another project")
+	}
+	convert("gone", a)
+	convert("remote", b)
+	if err := sessions.SetReads(nil, map[string]bool{"kirocrew": false}); err != nil {
+		t.Fatal(err)
+	}
+	if w := post("gone"); w.Code == 200 {
+		t.Fatalf("carry after revocation: %s", w.Body)
+	}
+}

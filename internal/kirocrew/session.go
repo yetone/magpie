@@ -82,11 +82,19 @@ type Message struct {
 	Text  string
 	At    time.Time
 	Model string
+	Carry bool // a confirmed human prompt or a reply in that turn
+}
+
+// Dialogue follows user turns in file order. An unmarked user row
+// can be a legacy question or a scheduled job (history_schema.py).
+// It remains readable, but only an explicit human marker starts a copy.
+type Dialogue struct {
+	humanTurn bool
 }
 
 // ParseMessage skips Crew's injected instructions, tools and status
 // lines, including notices stored under the assistant role.
-func ParseMessage(b []byte) (Message, bool) {
+func (d *Dialogue) ParseMessage(b []byte) (Message, bool) {
 	// Tool results make up most of the bytes. Skip the common spelling
 	// before decoding content, which can include entire files.
 	if bytes.HasPrefix(b, []byte(`{"role": "tool",`)) {
@@ -108,7 +116,11 @@ func ParseMessage(b []byte) (Message, bool) {
 		} `json:"meta"`
 	}
 	if err := json.Unmarshal(b, &row); err != nil {
+		d.humanTurn = false
 		return Message{}, false
+	}
+	if row.Role == "user" {
+		d.humanTurn = false
 	}
 	if strings.TrimSpace(row.Content) == "" {
 		return Message{}, false
@@ -122,8 +134,11 @@ func ParseMessage(b []byte) (Message, bool) {
 			(row.Meta.Human == nil && strings.HasPrefix(strings.TrimSpace(m.Text), "[sent by session ")) {
 			return Message{}, false
 		}
+		d.humanTurn = row.Meta.Human != nil && *row.Meta.Human
+		m.Carry = d.humanTurn
 		return m, true
 	case "assistant":
+		m.Carry = d.humanTurn
 		m.Model = strings.TrimSpace(row.Meta.Stats.Model)
 		return m, row.Meta.Kind == "" && len(row.Meta.Notice) == 0
 	}

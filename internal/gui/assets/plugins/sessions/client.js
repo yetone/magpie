@@ -1825,7 +1825,9 @@ magpie.plugin("sessions", (ctx) => {
   // by its id
   // iconItems gives each agent in the menu just opened its icon, as its button has
   const iconItems = (opts) => document.querySelectorAll(".proto-menu .pm-item").forEach((b, i) => opts[i]?.icon && b.firstChild.after(icon(opts[i].icon)));
-  const agentOf = (id) => data?.agents.find((x) => x.agent === id) || { agent: id, name: id, icon: id };
+  // A carry target may have no tab when only the source can be read.
+  const agentOf = (id) => data?.agents.find((x) => x.agent === id)
+    || data?.reads?.found?.find((x) => x.agent === id) || { agent: id, name: id, icon: id };
   // carryAgent is the agent a carry goes to, as its menu and details name
   // it: a Claude Code session goes on between plain claude and
   // claude-magpie, the same Claude Code, so each goes by the command that
@@ -1878,6 +1880,7 @@ magpie.plugin("sessions", (ctx) => {
   function carryOver(s, to, open, btn) {
     const agent = agentOf(to).name;
     api("sessions/carry", { agent: s.agent, id: s.id, to, open }).then((r) => {
+      if (r.canceled) return;
       if (open) status(t("Made a new {agent} session from this one, opening in session terminal", { agent }), "ok");
       else copy(r.command, t("Command"), btn, t("Made a new {agent} session from this one, and copied the command that opens it", { agent }));
     }, (err) => status(err.message, "err"));

@@ -527,6 +527,19 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 			return
 		}
 		c, err := sessions.CarryOver(s, in.To)
+		if errors.Is(err, sessions.ErrCarryFolder) && !isWeb(w) {
+			// Only the native picker supplies a replacement folder. Keep
+			// Crew's own project unchanged and check consent again.
+			var folder string
+			folder, err = w.ChooseFolder("Choose a project")
+			if err == nil && folder == "" {
+				writeJSON(rw, map[string]bool{"canceled": true})
+				return
+			}
+			if err == nil {
+				c, err = sessions.CarryOverInFolder(s, in.To, folder)
+			}
+		}
 		if err != nil {
 			fail(rw, err)
 			return

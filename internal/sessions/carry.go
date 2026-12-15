@@ -45,7 +45,16 @@ var ompThere = func() bool {
 
 // carries are the other agents a session can be carried on in.
 func carries(s Session) []Carry {
-	if s.ReadOnly || s.WSL != "" || s.Path == "" || s.Cwd == "" {
+	if s.WSL != "" || s.Path == "" || s.Gateway {
+		return nil
+	}
+	// Crew can only be copied, never resumed in place. The desktop
+	// asks for a project at conversion time if Crew saved none.
+	if s.Agent == "kirocrew" {
+		if !s.crewHasPrompt {
+			return nil
+		}
+	} else if s.ReadOnly || s.Cwd == "" {
 		return nil
 	}
 	// plain claude's and claude-magpie's the same file (carry_claude.go)

@@ -38,6 +38,7 @@ func TestCrewHome(t *testing.T) {
 }
 
 func TestCrewMessages(t *testing.T) {
+	var dialogue Dialogue
 	h, ok := ParseHeader([]byte(`{"_type": "metadata", "project": "/work", "title": "A", "created_at": "2026-12-10T10:20:15.123456+08:00"}`))
 	if !ok || h.Project != "/work" || h.Title != "A" || h.Created.Time().UTC().Hour() != 2 {
 		t.Fatalf("header %+v", h)
@@ -52,11 +53,11 @@ func TestCrewMessages(t *testing.T) {
 		`{"role": "user", "content": "\u767b\u5f55", "meta": {"human": true}}`,
 		`{"role": "user", "content": "登录"}`,
 	} {
-		if m, ok := ParseMessage([]byte(row)); !ok || m.Text != "登录" || m.Role != "user" {
+		if m, ok := dialogue.ParseMessage([]byte(row)); !ok || m.Text != "登录" || m.Role != "user" {
 			t.Errorf("prompt %+v", m)
 		}
 	}
-	reply, ok := ParseMessage([]byte(`{"role":"assistant","content":"Ready","ts":"2026-12-10T10:20:16.123456+08:00","meta":{"turn_stats":{"model":"m1","credits":1.25}}}`))
+	reply, ok := dialogue.ParseMessage([]byte(`{"role":"assistant","content":"Ready","ts":"2026-12-10T10:20:16.123456+08:00","meta":{"turn_stats":{"model":"m1","credits":1.25}}}`))
 	if !ok || reply.Model != "m1" || reply.Text != "Ready" || reply.At.Sub(h.Created.Time()) != time.Second {
 		t.Errorf("reply %+v", reply)
 	}
@@ -70,7 +71,7 @@ func TestCrewMessages(t *testing.T) {
 		`{"role":"assistant","content":"  "}`,
 		`{"role":"assistant","content":`,
 	} {
-		if _, ok := ParseMessage([]byte(row)); ok {
+		if _, ok := dialogue.ParseMessage([]byte(row)); ok {
 			t.Errorf("unexpected message from %s", row)
 		}
 	}

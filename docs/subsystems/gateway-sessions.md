@@ -926,7 +926,7 @@ were checked against Kiro Crew 0.15.0 on macOS. Magpie reads
 store independently of the backend, including KAS. Only regular files
 with a Crew metadata header and persistent memory mode are listed. Missing
 and null modes mean legacy persistent. Incognito, temporary, unknown and
-malformed modes also block transcript reads and search through
+malformed modes also block transcript reads, search and conversion through
 an older row. A rewrite may preserve both size and mtime, so discovery,
 summary and search use the file's change time or, while the clock can
 still repeat that stamp or when unavailable, a digest of the file.
@@ -937,9 +937,11 @@ user and assistant text, leaving out tools, instructions and status events.
 Crew escapes non-ASCII text in JSON, so a search with non-ASCII words
 matches decoded text without requiring those bytes in the file.
 Crew's files stay read only, with no in-place resume, deletion or calls
-reader. Crew credits are not token counts or a USD cost.
-Tests include `TestKiroCrewPrivacy`, `TestKiroCrewSessions` and
-`TestKiroCrewPreservedMtime` in
+reader. A conversation with a confirmed human prompt can be
+[copied to another agent](#carrying-a-session-on-in-another-agent).
+Crew credits are not token counts or a USD cost.
+Tests include `TestKiroCrewPrivacy`, `TestKiroCrewHumanTurns`,
+`TestKiroCrewPreservedMtime` and `TestKiroCrewCarry` in
 [`kirocrew_test.go`](../../internal/sessions/kirocrew_test.go).
 
 LiveAgent's sessions (#6741,
@@ -1563,9 +1565,10 @@ and `TestGatewayConversationClientRequestPrefixedSession` for the two rules abov
 A session row's Continue in (`carryPick` in the Sessions plugin's
 `client.js`) lists the other agents that can go on from it, from
 `Session.Carry` (`carries` in
-[`internal/sessions/carry.go`](../../internal/sessions/carry.go)). Nothing is
-offered for a read-only or WSL session, or one with no file or folder. There
-are two kinds:
+[`internal/sessions/carry.go`](../../internal/sessions/carry.go)). Sessions
+in WSL and sessions without a local file have no carry. Kiro Crew is the
+only read-only source and the only one that can ask for a missing project.
+Other sessions need a folder. There are two kinds:
 
 - **From the file as it is.** oh-my-pi forks a Pi session: `Carry.Command`
   is `omp --fork <file>` run in the session's folder (#845). A Claude Code
@@ -1613,6 +1616,21 @@ are two kinds:
   a **new** session in the target's own store and returns `{agent, id,
   command}`, the target's resume line. The page copies it, or with `open`
   (macOS app only) opens it in the session terminal.
+
+For **Kiro Crew**, Continue in offers Codex, Claude Code and Pi for a
+conversation with at least one prompt marked `meta.human: true`.
+The preview still shows unmarked questions from older files. Scheduled
+jobs can use the same role, so only confirmed human turns and their
+replies go to the new agent. A relay, a retracted steer or an unmarked
+user row ends the preceding turn. Tools, injected context, status
+messages and attachments stay behind. Reading the list creates no files
+in the target. The desktop asks for a local project when the executor is
+remote (even for a matching local path) or the folder is missing or
+unavailable. Cancel returns `{canceled: true}` and leaves the clipboard
+and terminal alone. After a pick the server checks consent, the current
+header and the presence of human turns again. The chosen
+folder applies only to the copy. See `TestKiroCrewCarryAPI` in
+[`sessions_kirocrew_test.go`](../../internal/gui/sessions_kirocrew_test.go).
 
 What a conversion carries:
 
@@ -1705,9 +1723,11 @@ What it writes:
 
 The source file is only read. The new file is written to a temp file
 beside it, synced and renamed, and is never written over an existing path.
-`CarryOver` keeps the result per source path, target, size and mtime while
-the new file exists, so asking twice for an unchanged session gives the
-same one.
+`CarryOver` keeps the result in memory per source path, target, size and
+mtime. Crew uses the destination project and a SHA-256 digest of the
+complete message rows read on each click in place of size and mtime.
+While the new file exists, asking twice for an unchanged session in
+the same project gives the same one.
 
 Not converted: Kimi, Cursor and the other agents, and sessions in WSL. Grok Build's sessions still have no transcript (`TranscriptOf`).
 

@@ -119,6 +119,9 @@ type CodexIdentity struct {
 // Session is one agent session.
 type Session struct {
 	ReadOnly bool `json:"read_only,omitempty"`
+	// Crew also saves reports with only assistant messages. Conversion
+	// needs a prompt, which the listing already counted.
+	crewHasPrompt bool
 	// Gateway: seen only through magpie's gateway, with no file of the
 	// agent's on this computer (external.go)
 	Gateway       bool          `json:"gateway,omitempty"`
@@ -267,6 +270,7 @@ type state struct {
 // through more() and a write through own(), as a nil one has no fields.
 type StateMore struct {
 	DBRevision            string            `json:"db_revision,omitempty"`
+	CrewHasPrompt         bool              `json:"crew_has_prompt,omitempty"`
 	CodexIdentityConflict bool              `json:"codex_identity_conflict,omitempty"`
 	CodexNickname         string            `json:"codex_nickname,omitempty"`
 	CodexSpawnNames       map[string]string `json:"codex_spawn_names,omitempty"`
@@ -437,7 +441,7 @@ func moreOf(m StateMore) *StateMore {
 
 // zero: m holds nothing a state would keep (TestStateMoreZeroKnowsEveryField).
 func (m *StateMore) zero() bool {
-	return m == nil || m.DBRevision == "" && !m.CodexIdentityConflict && m.CodexNickname == "" &&
+	return m == nil || m.DBRevision == "" && !m.CrewHasPrompt && !m.CodexIdentityConflict && m.CodexNickname == "" &&
 		len(m.CodexSpawnNames) == 0 && len(m.CodexSpawnConflicts) == 0 && len(m.CodexAgentIDs) == 0 &&
 		len(m.CodexAgentConflicts) == 0 && m.Named == "" && m.Custom == "" && m.First == "" && !m.ForkHead &&
 		len(m.Convs) == 0 && len(m.ResponseIDs) == 0 && len(m.SeedConvs) == 0 && len(m.TurnConvs) == 0 &&
@@ -2551,6 +2555,9 @@ func assembleListed(fs []file, price func(string) *catalog.Price, codexTitle fun
 				models[name] = m
 			}
 			m.add(t)
+		}
+		if s.Agent == "kirocrew" {
+			s.crewHasPrompt = st.more().CrewHasPrompt
 		}
 		for _, d := range st.Days.all() {
 			if d != nil && d.Peaks != nil {
