@@ -3193,7 +3193,19 @@ text over it (`cutTip`). The windows line under the bar (`.wins`) leaves
 out the window the card's own words say (`mine`, `fig`), not the one a
 request's words put there in their place, so a failure or "kept on
 another" said on the card doesn't bring a window onto that line and take
-it off again. A card a failure tagged (`.lift`, drawn whole for the tag
+it off again. Each window on that line has a short bar of its own
+(`winBar`, `.wb`, 28px as the Accounts list's), between its name and
+its figure, as does each of a fold's merged windows: a ChatGPT Plus
+seat's week was a bar and its 5 hours only words (LongC24 on Discord).
+The card's bar, each `.wb` and each bar of the Accounts list's windows
+carry the Providers page's tick of how much of the window's time has
+gone by (`paceAt`, which draws app.js's `elapsedMark` once and then
+moves it in place, to a step: 0.1 of the card's bar, 0.5 of a `.wb`, 1
+of the list's, which is drawn again each second and kept by `patch`
+only when it is the same). The card's bar has the tick of its window
+(`planSeat`'s `usedWindow`, the only one when unnamed). A window whose
+start isn't known (no `startsAt`), a fold's merged windows and a kept
+day have none. See `routing-window-pace.test.cjs`. A card a failure tagged (`.lift`, drawn whole for the tag
 over its edge) goes back to `content-visibility: auto` only once it is
 out of sight (`unlift`, an IntersectionObserver), and every card keeps
 its size remembered (`contain-intrinsic-size: auto`): one in sight that

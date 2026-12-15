@@ -206,6 +206,9 @@
 .rt-accts li > .wins { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 11px; line-height: 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .rt-accts li > .wins:empty { display: none; }
 .rt-accts li > .wins b { font-weight: calc(450 + var(--ui-shift, 0)); color: var(--fg-2); }
+/* each of those windows' own short bar, as the accounts list's (.wq .b),
+   between its name and what is used (LongC24 on Discord) */
+.rt-accts li > .wins .wb { display: inline-block; width: 28px; height: var(--px3); margin: 0 2px; vertical-align: middle; }
 /* what the card the request was picked for did with it (answering,
    answered, the session's title), on a line of its own under its windows,
    one line cut short; only that card says it, and it keeps it while
