@@ -1941,10 +1941,11 @@ func resolveAlso(entries []Entry, id string, also func(p Provider, model string)
 // name a model its list lacks; a group's member is the user's pick of a
 // model they now said not to serve, and the Routing page strikes it.
 // A provider with no picks still routes a model its list lacks (#2642),
-// and a decision model, never in the catalog, is still a decision
-// group's.
+// a decision model, never in the catalog, is still a decision group's,
+// and a model the vendor serves that no list can name (servesUnlisted:
+// Codex's codex-auto-review) had no box to uncheck.
 func unpicked(find entryOf, p Provider, m string) bool {
-	if len(p.Models) == 0 || find(p.ID, m) >= 0 || p.DecidesModel(m) {
+	if len(p.Models) == 0 || find(p.ID, m) >= 0 || p.DecidesModel(m) || p.servesUnlisted(m) {
 		return false
 	}
 	// an id a plugin's model was listed by before is that model's
@@ -1959,8 +1960,13 @@ func unpicked(find entryOf, p Provider, m string) bool {
 // can still ask for an unlisted model (#2642), but in a routing group or
 // fallback a provider whose fetched live list lacks m is already shown as
 // "not served now, skipped" and should not receive routed attempts.
+// A model the vendor serves but never lists (servesUnlisted) is not gone
+// from it: devjia on Discord routed Codex's auto-review through a group
+// of codex/codex-auto-review alone, which the ChatGPT backend lists as
+// hidden and so the fetched list leaves out, and the review fell back to
+// the conversation's model.
 func unlistedInLive(find entryOf, p Provider, m string) bool {
-	if find(p.ID, m) >= 0 || p.DecidesModel(m) {
+	if find(p.ID, m) >= 0 || p.DecidesModel(m) || p.servesUnlisted(m) {
 		return false
 	}
 	if p.Account != nil && p.Account.magpieList {
