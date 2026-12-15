@@ -72,6 +72,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           for (const where of ["library", "settings › usage", "library › memory", "library › skills"]) {
             assert.ok(seen[where] >= 2, `${where}: only ${seen[where]} cards were found`);
           }
+          // the page's card, a card for each of two WSL distros, the agents
+          for (const where of ["library › rtk", "library › bili"]) {
+            assert.ok(seen[where] >= 4, `${where}: only ${seen[where]} cards were found`);
+          }
           assert.deepEqual(bad, [], `${bad.length} pairs of cards touch`);
           assert.deepEqual(errors, []);
         });

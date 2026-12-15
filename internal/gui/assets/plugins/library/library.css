@@ -179,6 +179,10 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 
 /* cards: the shared text, the skill finder */
 .lib-card { display: flex; flex-direction: column; }
+/* RTK's and billion-context's card for each WSL distro, under the page's
+   own card: a .list has no margin, so each sat on the one above
+   (Guanran928 on X) */
+.lib-body > :is(.lib-rtk-wsl, .lib-bili-wsl) { margin-top: 8px; }
 .lib-cardhead { display: flex; align-items: center; gap: 9px; padding: 9px 12px 0; }
 .lib-cardhead b { font-weight: calc(600 + var(--ui-shift, 0)); font-size: 13px; }
 .lib-cardhead .note { font-size: 11px; color: var(--faint); }
