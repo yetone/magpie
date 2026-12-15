@@ -447,6 +447,7 @@ var notYet = map[string]string{
 	"GET /api/groups/draft":                      W,  // group_draft.go: how far a Smart create draft under way has got, polled while it waits
 	"POST /api/groups/replay":                    W,  // group_draft.go: Smart create's "Try on recent requests", a draft run over the routing history; saves nothing
 	"POST /api/groups/plan":                      W,  // group_draft.go: a group editor's preview of where requests would go now under the routing picked, a dry plan; saves and moves nothing
+	"POST /api/groups/patterns":                  W,  // group_draft.go: what the gateway makes of the patterns typed into a group's editor, kept form or refusal and the models each matches now; `magpie group add` refuses and keeps them the same way
 	"GET /api/groups/saved":                      U,  // group_savings.go: what every group saved over a period, in the sidebar, the tray panel and over the Routing groups page
 	"GET /api/groups/saved/proof":                U,  // group_savings.go: how one group's saved figure was worked out, unfolded under its row on the Routing groups page
 	"GET /api/importapps":                        P,  // importapps.go

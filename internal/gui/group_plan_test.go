@@ -2,6 +2,7 @@ package gui
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -112,5 +113,63 @@ func TestGroupPlanRouteAccounts(t *testing.T) {
 	}
 	if len(got.Rows) != 1 || strings.Replace(got.Rows[0].ID, "#", "/", 1) != two || len(got.Out) != 0 {
 		t.Fatalf("draft accounts preview: rows %+v out %+v, want only %s", got.Rows, got.Out, two)
+	}
+}
+
+// groups/patterns reads what is typed into a group's editor as the
+// gateway reads a saved group's patterns: Go's regexp syntax the editor's
+// JavaScript reads otherwise or refuses, and an id after "magpie/", match
+// what the saved group routes to; a model's id and a regexp magpie can't
+// read are refused, each saying which.
+func TestGroupPatternsRoute(t *testing.T) {
+	sandboxHome(t)
+	if err := provider.Save(provider.Provider{ID: "acme", Name: "Acme", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"Big", "free-a", "free-b"}}); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	groupRoutes(mux)
+	ask := []string{"magpie/acme/free-*", " re:acme/(?i)BIG ", "re:(?P<p>acme)/free-a", "re:acme/[[:alpha:]]+", "re:\\Aacme/free-b\\z", "acme/Big", "re:acme/[bad", "re:acme/Big\\1", "nobody/*"}
+	b, _ := json.Marshal(map[string]any{"patterns": ask})
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/groups/patterns", strings.NewReader(string(b))))
+	if w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	var got struct{ Patterns []patternSaid }
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []patternSaid{
+		{Pattern: "magpie/acme/free-*", Clean: "acme/free-*", Models: []string{"acme/free-a", "acme/free-b"}},
+		{Pattern: " re:acme/(?i)BIG ", Clean: "re:acme/(?i)BIG", Models: []string{"acme/Big"}},
+		{Pattern: "re:(?P<p>acme)/free-a", Clean: "re:(?P<p>acme)/free-a", Models: []string{"acme/free-a"}},
+		{Pattern: "re:acme/[[:alpha:]]+", Clean: "re:acme/[[:alpha:]]+", Models: []string{"acme/Big"}},
+		{Pattern: "re:\\Aacme/free-b\\z", Clean: "re:\\Aacme/free-b\\z", Models: []string{"acme/free-b"}},
+		{Pattern: "acme/Big", Refused: "id"},
+		{Pattern: "re:acme/[bad", Refused: "regexp"},
+		{Pattern: "re:acme/Big\\1", Refused: "regexp"}, // the editor's JavaScript reads \1 as an octal escape
+		{Pattern: "nobody/*", Clean: "nobody/*", Models: []string{}},
+	}
+	if len(got.Patterns) != len(want) {
+		t.Fatalf("%s", w.Body)
+	}
+	for i, g := range got.Patterns {
+		if g.Refused != "" && g.Error == "" {
+			t.Errorf("%q refused without saying why", g.Pattern)
+		}
+		g.Error = ""
+		if g.Refused != "" {
+			g.Models = nil
+		}
+		if gb, wb := fmt.Sprint(g), fmt.Sprint(want[i]); gb != wb {
+			t.Errorf("%q:\n got %s\nwant %s", ask[i], gb, wb)
+		}
+		// as a group saved with it is read and routed
+		if g.Clean != "" {
+			grp := provider.AsRead(provider.Group{ID: "g", Name: "g", Match: []string{g.Clean}})
+			if fmt.Sprint(grp.Matched) != fmt.Sprint(g.Models) && len(g.Models) > 0 {
+				t.Errorf("%q: the editor says %v, the group is read with %v", ask[i], g.Models, grp.Matched)
+			}
+		}
 	}
 }

@@ -207,22 +207,52 @@ func compileRule(p string) (rule, error) {
 func CleanPatterns(in []string) ([]string, error) {
 	var out []string
 	for _, p := range in {
-		p = strings.TrimPrefix(strings.TrimSpace(p), "magpie/")
-		if scope, ok := strings.CutPrefix(p, FreePrefix); ok {
-			p = FreePrefix + strings.TrimPrefix(strings.TrimSpace(scope), "magpie/")
+		p, err := CleanPattern(p)
+		if err != nil {
+			return nil, err
 		}
 		if p == "" || slices.Contains(out, p) {
 			continue
 		}
-		if !IsPattern(p) {
-			return nil, fmt.Errorf("%q is a model's id, not a pattern: a pattern has a * in it, or starts with %s or %s", p, RegexpPrefix, FreePrefix)
-		}
-		if _, err := compileRule(p); err != nil {
-			return nil, err
-		}
 		out = append(out, p)
 	}
 	return out, nil
+}
+
+// NotPatternError is CleanPattern's error for a model's id typed where a
+// pattern goes.
+type NotPatternError struct{ ID string }
+
+func (e NotPatternError) Error() string {
+	return fmt.Sprintf("%q is a model's id, not a pattern: a pattern has a * in it, or starts with %s or %s", e.ID, RegexpPrefix, FreePrefix)
+}
+
+// CleanPattern is one pattern as a group keeps it: trimmed, a "magpie/"
+// before the id taken off, as an agent lists magpie's models; "" for
+// none. Its error is a NotPatternError for a model's id, else why
+// magpie can't read it. The group editor asks it of what is typed
+// (groups/patterns), so it reads a pattern as the gateway will.
+func CleanPattern(p string) (string, error) {
+	p = strings.TrimPrefix(strings.TrimSpace(p), "magpie/")
+	if scope, ok := strings.CutPrefix(p, FreePrefix); ok {
+		p = FreePrefix + strings.TrimPrefix(strings.TrimSpace(scope), "magpie/")
+	}
+	if p == "" {
+		return "", nil
+	}
+	if !IsPattern(p) {
+		return "", NotPatternError{p}
+	}
+	if _, err := compileRule(p); err != nil {
+		return "", err
+	}
+	return p, nil
+}
+
+// PatternModels are the models served now one clean pattern matches, in
+// the catalog's order, as a group's patterns find them (matchesIn).
+func PatternModels(p string) []string {
+	return matchesIn(providerEntries(), Group{Match: []string{p}})
 }
 
 // PatternMatches reports whether a pattern matches a "provider/model" id.

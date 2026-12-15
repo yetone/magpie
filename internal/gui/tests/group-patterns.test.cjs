@@ -29,8 +29,19 @@ const groups = () => ({
 });
 
 const words = {
-  en: { edit: "Edit", save: "Save", add: "Add pattern", remove: "Remove", two: "or/*:free · 2 models", none: "nope/* · matches nothing now", by: "by pattern" },
-  zh: { edit: "编辑", save: "保存", add: "添加模式", remove: "移除", two: "or/*:free · 2 个模型", none: "nope/* · 目前没有匹配的模型", by: "按模式匹配" },
+  en: { edit: "Edit", save: "Save", add: "Add pattern", remove: "Remove", two: "or/*:free · 2 models", none: "nope/* · matches nothing now", by: "by pattern", one: "1 model" },
+  zh: { edit: "编辑", save: "保存", add: "添加模式", remove: "移除", two: "or/*:free · 2 个模型", none: "nope/* · 目前没有匹配的模型", by: "按模式匹配", one: "1 个模型" },
+};
+// what the gateway makes of a pattern typed (groups/patterns, as Go reads
+// it): Go's syntax JS refuses ((?i) past the start) or reads otherwise
+// ([[:alpha:]]), an id after magpie/, and one JS takes but Go refuses
+// (\1 with no group, an octal escape to JS). Any other gets no word,
+// and the editor's own reading stands.
+const said = {
+  "re:or/(?i)B": { clean: "re:or/(?i)B", models: ["or/b"] },
+  "re:or/[[:alpha:]]": { clean: "re:or/[[:alpha:]]", models: ["or/b"] },
+  "magpie/or/b*": { clean: "or/b*", models: ["or/b"] },
+  "re:or/b\\1": { refused: "regexp", error: "reference to undefined group number 1", models: [] },
 };
 
 function serve(lang, posts) {
@@ -48,6 +59,10 @@ function serve(lang, posts) {
     }
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
     if (url.pathname === "/api/groups") return json(groups());
+    if (url.pathname === "/api/groups/patterns") {
+      const asked = JSON.parse(r.request().postData() || "{}").patterns || [];
+      return json({ patterns: asked.filter((p) => said[p]).map((p) => ({ pattern: p, ...said[p] })) });
+    }
     if (url.pathname.startsWith("/api/groups/")) {
       posts.push({ path: url.pathname, body: JSON.parse(r.request().postData() || "{}") });
       return json(groups());
@@ -109,6 +124,28 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await pbox.locator(".fbrow", { has: page.locator("code", { hasText: new RegExp("^" + p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$") }) }).locator("button", { hasText: w.remove }).click();
       }
       assert.deepEqual(await names(), ["claude-opus-5-5", "a:free", "c:free", "d-free"]);
+      // the gateway's reading stands over the editor's own: Go's syntax
+      // matches what the saved group will route to, kept as it keeps it
+      const exact = (p) => new RegExp("^" + p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$");
+      for (const p of ["re:or/(?i)B", "re:or/[[:alpha:]]", "magpie/or/b*"]) {
+        await pbox.locator("input").fill(p);
+        await pbox.locator("button", { hasText: w.add }).click();
+        const prow = pbox.locator(".fbrow", { has: page.locator("code", { hasText: exact(said[p].clean) }) });
+        await prow.locator("small", { hasText: w.one }).waitFor();
+        assert.deepEqual(await names(), ["claude-opus-5-5", "a:free", "b", "c:free", "d-free"], p);
+        assert.equal(await pbox.locator("input").inputValue(), "", p);
+        await prow.locator("button", { hasText: w.remove }).click();
+        assert.deepEqual(await names(), ["claude-opus-5-5", "a:free", "c:free", "d-free"], p);
+      }
+      // one the editor read but the gateway refuses is taken back, and
+      // what was typed is back in the box
+      await pbox.locator("input").fill("re:or/b\\1");
+      await pbox.locator("button", { hasText: w.add }).click();
+      await page.waitForFunction(() => document.querySelector(".rt-pats input").value === "re:or/b\\1");
+      assert.equal(await pbox.locator(".fbrow", { has: page.locator("code", { hasText: "or/b\\1" }) }).count(), 0, "refused, not kept");
+      assert.equal(await pbox.locator(".fbrow").count(), 3);
+      assert.deepEqual(await names(), ["claude-opus-5-5", "a:free", "c:free", "d-free"]);
+      await pbox.locator("input").fill("");
       // one that is no pattern is refused, the box keeping it
       await pbox.locator("input").fill("or/b");
       await pbox.locator("button", { hasText: w.add }).click();

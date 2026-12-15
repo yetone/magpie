@@ -172,3 +172,52 @@ func groupPlanRoute(mux *http.ServeMux) {
 		writeJSON(rw, gateway.PlanGroup(provider.AsRead(g)))
 	})
 }
+
+// patternSaid is what the gateway makes of a pattern typed into a group's
+// editor: Pattern as typed, Clean as the group keeps it, Refused "id"
+// (a model's id, no pattern) or "regexp" (one magpie can't read, Error
+// says why), and the models it matches now.
+type patternSaid struct {
+	Pattern string   `json:"pattern"`
+	Clean   string   `json:"clean,omitempty"`
+	Refused string   `json:"refused,omitempty"`
+	Error   string   `json:"error,omitempty"`
+	Models  []string `json:"models"`
+}
+
+// groupPatternsRoute reads patterns typed into a group's editor as the
+// gateway reads a saved group's (provider.CleanPattern, PatternModels).
+// The editor's own RegExp reads some of Go's syntax otherwise — (?P<n>…),
+// a (?i) past the start, [[:alpha:]], \pL, \A…\z — and it kept an id's
+// "magpie/", so it showed matching nothing, or refused, a pattern the
+// group then saved and routed by.
+func groupPatternsRoute(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/groups/patterns", func(rw http.ResponseWriter, r *http.Request) {
+		var ask struct {
+			Patterns []string `json:"patterns"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&ask); err != nil {
+			fail(rw, err)
+			return
+		}
+		out := make([]patternSaid, 0, len(ask.Patterns))
+		for _, p := range ask.Patterns {
+			s := patternSaid{Pattern: p, Models: []string{}}
+			clean, err := provider.CleanPattern(p)
+			var id provider.NotPatternError
+			switch {
+			case errors.As(err, &id):
+				s.Refused, s.Error = "id", err.Error()
+			case err != nil:
+				s.Refused, s.Error = "regexp", err.Error()
+			case clean != "":
+				s.Clean = clean
+				if m := provider.PatternModels(clean); m != nil {
+					s.Models = m
+				}
+			}
+			out = append(out, s)
+		}
+		writeJSON(rw, map[string]any{"patterns": out})
+	})
+}
