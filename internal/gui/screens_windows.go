@@ -47,15 +47,7 @@ func rereadScreens(hwnd uintptr, msg uint32, wParam, lParam uintptr) (uintptr, b
 	if !screensChanged(msg, wParam) || w32.GetWindowText(hwnd) != wailsMainThread {
 		return 0, false
 	}
-	screens, err := allScreens()
-	if err == nil {
-		err = layoutScreens(screens)
-	}
-	if err != nil {
-		// Wails hands its own failure to the app's error handler, which
-		// logs it; the screens it had stay
-		log.Printf("screens: %v", err)
-	}
+	readScreens()
 	// What Wails answers after its read: WM_DISPLAYCHANGE goes on to
 	// DefWindowProc, and every WM_SETTINGCHANGE is answered 0 (its other
 	// use, ImmersiveColorSet, never comes with SPI_SETWORKAREA).
@@ -63,6 +55,71 @@ func rereadScreens(hwnd uintptr, msg uint32, wParam, lParam uintptr) (uintptr, b
 		return w32.DefWindowProc(hwnd, msg, wParam, lParam), true
 	}
 	return 0, true
+}
+
+// readScreens reads the screens and hands them to Wails; on the main
+// thread. A read that fails keeps the screens Wails had, as Wails' own does
+// (it hands its failure to the app's error handler, which logs it).
+func readScreens() {
+	screens, err := allScreens()
+	if err == nil {
+		err = layoutScreens(screens)
+	}
+	if err != nil {
+		log.Printf("screens: %v", err)
+	}
+}
+
+// screensNow reads the screens again before the main window is placed
+// (placeAt), so where it goes back to, the room it is fitted to, and the
+// work area Wails maximises it into are the screens' as they are now, not
+// as the last display change left them.
+func screensNow() { readScreens() }
+
+// A maximised frameless window, the main window, is fitted by Wails to the
+// work area of the screen nearest its rect in Wails' own copy of the
+// screens (its WM_NCCALCSIZE), and that copy is read again only on
+// WM_DISPLAYCHANGE and on WM_SETTINGCHANGE for the work area
+// (screensWndProc). One read while the taskbar wasn't on its monitor yet,
+// as when two monitors come back after the display was off, keeps a work
+// area as tall as the monitor; Windows itself maximises the window into the
+// work area it has now, so the page ran under the taskbar until the window
+// was resized by hand (chenxiang on Discord, two monitors, lightweight
+// mode making the window again after the display had been off).
+// freshWorkArea, asked first for a maximised window's WM_NCCALCSIZE, holds
+// the work area Windows gives now for the monitor of the window's new rect
+// against Wails' copy, and reads the screens again when they differ, before
+// Wails answers from it. It never answers the message itself.
+func freshWorkArea(hwnd uintptr, msg uint32, wParam, lParam uintptr) {
+	if msg != w32.WM_NCCALCSIZE || wParam == 0 || hwnd == 0 || lParam == 0 || !w32.IsZoomed(hwnd) {
+		return
+	}
+	r := *(**w32.RECT)(unsafe.Pointer(&lParam)) // rgrc[0], first in NCCALCSIZE_PARAMS
+	info := w32.MONITORINFO{CbSize: uint32(unsafe.Sizeof(w32.MONITORINFO{}))}
+	mon := w32.MonitorFromRect(r, w32.MONITOR_DEFAULTTONEAREST)
+	if mon == 0 || !w32.GetMonitorInfo(mon, &info) {
+		return // nothing known now to hold Wails' copy against
+	}
+	now := application.Rect{X: int(info.RcWork.Left), Y: int(info.RcWork.Top), Width: int(info.RcWork.Right - info.RcWork.Left), Height: int(info.RcWork.Bottom - info.RcWork.Top)}
+	kept, ok := keptWorkArea(application.Rect{X: int(r.Left), Y: int(r.Top), Width: int(r.Right - r.Left), Height: int(r.Bottom - r.Top)})
+	if !ok || kept == now {
+		return
+	}
+	log.Printf("screens: a maximised window's work area was %+v in Wails' copy, %+v now; reading them again", kept, now)
+	readScreens()
+}
+
+// keptWorkArea is the work area Wails' WM_NCCALCSIZE would fit a
+// maximised window with rect r into, in pixels; ok is false with no app.
+var keptWorkArea = func(r application.Rect) (application.Rect, bool) {
+	if application.Get() == nil {
+		return application.Rect{}, false
+	}
+	s := application.ScreenNearestPhysicalRect(r)
+	if s == nil {
+		return application.Rect{}, true // no screens kept: read them
+	}
+	return s.PhysicalWorkArea, true
 }
 
 // The one EnumDisplayMonitors callback, and what it reads into, under

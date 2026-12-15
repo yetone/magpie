@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"runtime"
 	"testing"
+	"unsafe"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/w32"
@@ -91,5 +92,73 @@ func TestDisplayChangesAreReadOnWailsWindowOnly(t *testing.T) {
 func TestAppReadsDisplayChangesItself(t *testing.T) {
 	if windowsOptions().WndProcInterceptor == nil {
 		t.Fatal("the app doesn't take display changes before Wails does")
+	}
+}
+
+// chenxiang on Discord (two monitors, lightweight mode): the main window,
+// maximised, came back after the display had been off with its foot under
+// the taskbar. Wails fits a maximised frameless window to the work area in
+// its own copy of the screens, and a copy read while the taskbar was away
+// is as tall as the monitor. The app's interceptor, asked before Wails for
+// a maximised window's WM_NCCALCSIZE, reads the screens again when that
+// copy isn't the work area Windows has now, and only then.
+func TestMaximisedWindowIsNotFittedToAStaleWorkArea(t *testing.T) {
+	runtime.LockOSThread() // the window's messages come on its thread
+	defer runtime.UnlockOSThread()
+	// appWndProc would hook this thread's activations (hookNoActivate)
+	hooked := noActivateHooked.Swap(true)
+	defer noActivateHooked.Store(hooked)
+	laid := 0
+	wasLayout, wasKept := layoutScreens, keptWorkArea
+	t.Cleanup(func() { layoutScreens, keptWorkArea = wasLayout, wasKept })
+	layoutScreens = func([]*application.Screen) error { laid++; return nil }
+
+	hwnd := framelessTestWindow(t)
+	w32.ShowWindow(hwnd, w32.SW_MAXIMIZE)
+	if !w32.IsZoomed(hwnd) {
+		t.Fatal("the test window didn't maximise")
+	}
+	r := w32.GetWindowRect(hwnd)
+	info := w32.MONITORINFO{CbSize: uint32(unsafe.Sizeof(w32.MONITORINFO{}))}
+	if !w32.GetMonitorInfo(w32.MonitorFromRect(r, w32.MONITOR_DEFAULTTONEAREST), &info) {
+		t.Fatal("GetMonitorInfo failed")
+	}
+	now := application.Rect{X: int(info.RcWork.Left), Y: int(info.RcWork.Top), Width: int(info.RcWork.Right - info.RcWork.Left), Height: int(info.RcWork.Bottom - info.RcWork.Top)}
+	stale := now
+	stale.Height += 48 // the taskbar's room, kept as the monitor's
+
+	calc := func(wParam uintptr) {
+		rc := *r // rgrc[0] of NCCALCSIZE_PARAMS: the window's new rect
+		appWndProc(hwnd, w32.WM_NCCALCSIZE, wParam, uintptr(unsafe.Pointer(&rc)))
+	}
+	for _, c := range []struct {
+		name   string
+		kept   application.Rect
+		ok     bool
+		wParam uintptr
+		read   int
+	}{
+		{"kept from before the taskbar came back", stale, true, 1, 1},
+		{"kept as it is now", now, true, 1, 0},
+		{"no app", stale, false, 1, 0},
+		{"no rects to work out", stale, true, 0, 0},
+	} {
+		laid = 0
+		keptWorkArea = func(application.Rect) (application.Rect, bool) { return c.kept, c.ok }
+		calc(c.wParam)
+		if laid != c.read {
+			t.Errorf("%s: screens read %d times, want %d", c.name, laid, c.read)
+		}
+	}
+
+	w32.ShowWindow(hwnd, w32.SW_RESTORE)
+	if w32.IsZoomed(hwnd) {
+		t.Fatal("the test window didn't restore")
+	}
+	laid = 0
+	keptWorkArea = func(application.Rect) (application.Rect, bool) { return stale, true }
+	calc(1)
+	if laid != 0 {
+		t.Errorf("a window not maximised read the screens %d times; Wails fits only a maximised one to the work area", laid)
 	}
 }

@@ -500,6 +500,7 @@ func (h *host) placeAt(w *application.WebviewWindow) (maximise bool) {
 	if h.placed.Swap(w) == w {
 		return false
 	}
+	screensNow() // as they are now, not as the last display change left them
 	// where it was left, on a screen there now (putBack)
 	put := h.putBack(w)
 	if runtime.GOOS == "linux" || w.IsMaximised() {
