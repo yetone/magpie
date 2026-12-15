@@ -177,12 +177,18 @@ func countReasoningDelta(path, body string) int {
 }
 
 // Every other reader of a Chat reply's reasoning takes reasoning_text too:
-// a whole reply with only thoughts in it isn't an empty one, a streamed
-// thought is live content, and the loop guard reads it as reasoning.
+// a whole reply with only thoughts in it is judged as one with
+// reasoning_content is (an empty reply when it stopped, #7446; not when
+// cut at its length), a streamed thought is live content, and the loop
+// guard reads it as reasoning.
 func TestReasoningTextReadEverywhereReasoningIs(t *testing.T) {
-	whole := []byte(`{"choices":[{"index":0,"message":{"role":"assistant","content":"","reasoning_text":"` + copilotReasoningText + `"},"finish_reason":"stop"}]}`)
-	if _, _, empty := readWhole(whole); empty {
-		t.Errorf("a whole reply with reasoning_text read as empty")
+	for _, fin := range []string{"stop", "length"} {
+		for _, field := range []string{"reasoning_text", "reasoning_content", "reasoning"} {
+			whole := []byte(`{"choices":[{"index":0,"message":{"role":"assistant","content":"","` + field + `":"` + copilotReasoningText + `"},"finish_reason":"` + fin + `"}]}`)
+			if _, _, empty := readWhole(whole); empty != (fin == "stop") {
+				t.Errorf("a whole reply with only %s, finish %s: empty %v", field, fin, empty)
+			}
+		}
 	}
 	chunk := []byte(`{"choices":[{"delta":{"reasoning_text":"` + copilotReasoningText + `"}}]}`)
 	if n := liveContentOf(provider.Chat, chunk); n != len(copilotReasoningText) {
