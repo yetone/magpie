@@ -171,6 +171,10 @@ func (c checkiner) checkinNow(ctx context.Context, soon bool) []WorkBuddyCheckin
 		// global proxy was refused there (#2777)
 		r := a.do(ViaLogin(ctx, a.provider, a.User))
 		r.Day, r.At = day, now
+		// and how the days before ended, kept for the card's week
+		if seen {
+			r.Past = prev.pastBefore(day)
+		}
 		if r.Offline && seen && prev.Day == day && prev.Offline {
 			r.Tries = prev.Tries + 1
 		}

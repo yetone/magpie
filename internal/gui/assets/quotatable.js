@@ -186,7 +186,8 @@ function quotaTable(subs) {
     const row = checkinRow(sub, !switched.has(by), subs);
     switched.add(by);
     if (alone) {
-      row.querySelector(".ci-say")?.remove();
+      for (const e of row.querySelectorAll(".ci-say, .ci-days, .ci-past")) e.remove();
+      row.classList.remove("ci-open");
       if (!row.childElementCount) return null;
     }
     return row;

@@ -18485,6 +18485,8 @@ function checkinRow(q, first, subs) {
   say.append(el("i", "ci-dot" + (kind ? " " + kind : "")), el("span", "", text));
   say.title = [t(vendor.say), r?.msg].filter(Boolean).join("\n");
   row.append(say);
+  // the week before today, when a day before it is known (checkindays.js)
+  if (r && (r.day && r.day < today || r.past?.length)) modDraw("checkinDays", () => import("./checkindays.js"), () => checkinDays(row, say, q, kind, today));
   if (!first) return row;
   const auto = el("button", "text ci-auto" + (on ? " on" : ""), t("Auto check-in"));
   auto.type = "button";
