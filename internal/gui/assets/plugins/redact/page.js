@@ -861,7 +861,10 @@ function drawMaskOne() {
 function maskSteps(r, o) {
   const ol = el("ol", "msk-steps");
   ol.setAttribute("aria-label", t("What happened"));
-  const memory = o.sent || o.vals.size || Object.keys(r.snips || {}).length;
+  // held: this run's memory has the record, so what its answer put back
+  // is known, none included, though Show request content keeps no text
+  // of it (masking.go)
+  const memory = o.sent || o.vals.size || Object.keys(r.snips || {}).length || r.held;
   const back = Object.values(r.back || {}).reduce((a, n) => a + n, 0);
   const by = [...new Set((r.values || []).map((x) => maskByName(x.b)))].join(", ");
   const a = maskWho(r.agent, "agent").name, p = r.provider ? maskWho(r.provider, "provider").name : t("A vendor");
@@ -1012,7 +1015,12 @@ function maskContent(r, o, info) {
   // (brianeee2 on X, in Docker). A request held back sent nothing, and its
   // card says so.
   const snips = o.leaves || o.sent === undefined ? null : maskSnipTexts(r);
+  // Show request content off (in gateway mode unless turned on) keeps
+  // none of it: said as the context card says it (ctxtext.js), never as
+  // a restart (rigentei on X, magpie in Docker)
+  const hidden = !!r.hidden && !known && !r.blocked;
   const gone = !snips || r.blocked ? ""
+    : hidden ? (gatewayMode ? t("magpie keeps none of what requests said") : t("Show request content is off in Settings › Privacy: magpie keeps none of what requests said"))
     : o.unread && !known ? t("magpie couldn't read this request's text or its values just now, so only what the vendor saw can be shown.")
     : snips.length ? (o.vals.size
       ? t("This request's whole text is no longer in memory: magpie keeps it for the newest requests only. The lines around each value are still here.")
@@ -1026,13 +1034,32 @@ function maskContent(r, o, info) {
   sec.append(head);
   const view = known || o.sent === undefined ? o.view : "vendor";
   if (o.sent === undefined) return sec.append(el("div", "msk-none", t("Loading…"))), sec;
-  if (gone) sec.append(el("p", "msk-gone", gone));
+  if (gone) {
+    const p = sec.appendChild(el("p", "msk-gone", gone));
+    if (hidden && !gatewayMode) {
+      const go = el("button", "text", t("Settings › Privacy"));
+      go.type = "button";
+      go.onclick = (e) => openSettingsAt(e, "privacy", "#hideRequestTextRow");
+      p.append(" ", go);
+    }
+  }
 
+  // the values read off an image the request carried: no text of it has
+  // their placeholders, which were drawn in the image's boxes, so they are
+  // one item of their own, each as written here and as the vendor got
+  // it, beside the images as they went (rigentei on X)
+  const imgPs = (r.values || []).filter((x) => x.img && x.p && x.a !== "warn" && x.a !== "unread").map((x) => x.p);
+  const pics = imgPs.length && o.leaves ? maskPics(o.leaves) : new Map();
+  const imgItem = imgPs.length && (known || pics.size) ? { img: imgPs, pics: [...pics.values()] } : null;
   let items;
   if (o.leaves) {
     items = [];
     let fold = null;
     for (const l of o.leaves) {
+      if (pics.has(l)) {
+        if (imgItem && !items.includes(imgItem)) { fold = null; items.push(imgItem); }
+        continue;
+      }
       const changed = [...maskMatches(l.text, info)].some((m) => info.has(m[0]));
       if (changed) { fold = null; items.push({ leaf: l }); continue; }
       if (!fold) items.push(fold = { fold: [] });
@@ -1043,6 +1070,7 @@ function maskContent(r, o, info) {
     // record: the request's whole text was in memory, and is no longer
     items = snips.map((text) => ({ leaf: { path: "", role: "", text } }));
   }
+  if (imgItem && !items.includes(imgItem)) items.unshift(imgItem);
   const list = el("div", "msk-msgs" + (view === "both" ? " both" : ""));
   if (view === "both") {
     const cols = el("div", "msk-cols");
@@ -1071,6 +1099,7 @@ function maskContent(r, o, info) {
       }
       return list.append(f);
     }
+    if (it.img) return list.append(maskImageItem(it, view, o, info));
     const l = it.leaf, m = el("div", "msk-msg");
     const n = [...maskMatches(l.text, info)].filter((x) => info.has(x[0])).length;
     const mh = el("div", "msk-mhead");
@@ -1104,6 +1133,57 @@ function maskContent(r, o, info) {
   return sec;
 }
 
+// maskPics: the images among a request's leaves, each as the data: URL
+// to show it by: one written as such (Chat, Responses), or the base64 of
+// Anthropic's source.data and Gemini's inlineData.data with its type
+// beside it
+const MASK_PIC = /^data:image\/(png|jpeg|gif|webp);base64,/;
+function maskPics(leaves) {
+  const out = new Map(), byPath = new Map(leaves.map((l) => [l.path, l.text]));
+  for (const l of leaves) {
+    if (MASK_PIC.test(l.text)) { out.set(l, l.text); continue; }
+    const m = /^(.*\.(?:source|inlineData|inline_data))\.data$/.exec(l.path);
+    if (!m || l.text.length < 64) continue;
+    const type = byPath.get(m[1] + ".media_type") || byPath.get(m[1] + ".mimeType") || byPath.get(m[1] + ".mime_type") || "";
+    if (/^image\/(png|jpeg|gif|webp)$/.test(type)) out.set(l, "data:" + type + ";base64," + l.text);
+  }
+  return out;
+}
+// maskImageItem: the values found in images, as written here and as the
+// vendor got them, its placeholders drawn where each value was, with the
+// images as they went under the vendor's side
+function maskImageItem(it, view, o, info) {
+  const m = el("div", "msk-msg msk-imgmsg");
+  const mh = el("div", "msk-mhead");
+  mh.append(el("span", "msk-role", t("Text in images")), el("span", "grow"), el("span", "msk-count", t(it.img.length === 1 ? "1 value" : "{n} values", { n: fmtN(it.img.length) })));
+  m.append(mh);
+  const col = (here) => {
+    const c = el("div", "msk-text");
+    it.img.forEach((p, i) => {
+      if (i) c.append(document.createTextNode("  "));
+      maskInk(c, p, here, o, info);
+    });
+    if (!here && it.pics.length) {
+      const row = el("div", "msk-pics");
+      for (const src of it.pics.slice(0, 4)) {
+        const img = el("img", "msk-pic");
+        img.alt = t("Image");
+        img.decoding = "async";
+        img.src = src;
+        row.append(img);
+      }
+      if (it.pics.length > 4) row.append(el("span", "msk-gap", t("{n} more", { n: fmtN(it.pics.length - 4) })));
+      c.append(row);
+    }
+    return c;
+  };
+  const body = el("div", "msk-mbody");
+  if (view === "both") body.append(col(true), col(false));
+  else body.append(col(view === "here"));
+  m.append(body);
+  return m;
+}
+
 // maskHow: each value, what it became, who found it, where it was, and
 // how often the answer had it put back; picked, its places light up
 function maskHow(r, o, info) {
@@ -1118,7 +1198,7 @@ function maskHow(r, o, info) {
     w.add(l.path);
     where.set(m[0], w);
   }
-  const memory = o.sent || o.vals.size;
+  const memory = o.sent || o.vals.size || r.held;
   for (const x of vs) {
     const b = el("button", "msk-val");
     b.type = "button";

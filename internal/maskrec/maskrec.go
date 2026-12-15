@@ -671,6 +671,15 @@ func Get(key int64) (Record, bool) {
 	return got, ok
 }
 
+// Held says memory has the record of key: made since magpie last
+// started, and among the latest it keeps. What its answer put back
+// (Back) is known only for such a one.
+func Held(key int64) bool {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	return at(key) >= 0
+}
+
 // OfRoute is the record of the trace's route id, while memory has it.
 func OfRoute(id int64) (Record, bool) {
 	store.mu.Lock()

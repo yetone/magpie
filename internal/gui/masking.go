@@ -30,6 +30,12 @@ type maskedRecord struct {
 	// Key is a string, as gateway.Masked's: a JS number rounds it
 	Key    int64         `json:"key,string"`
 	Values []maskedValue `json:"values,omitempty"`
+	// Held: memory has the record (maskrec.Held), so what its answer put
+	// back is known, nothing put back included, whatever text is kept
+	Held bool `json:"held,omitempty"`
+	// Hidden: Show request content is off (hidesMaskedText), which is
+	// why no text or value of it is shown, not a restart
+	Hidden bool `json:"hidden,omitempty"`
 	// Hits are the placeholders whose values the search found, for the
 	// row to say which of its values it was listed for
 	Hits []string `json:"hits,omitempty"`
@@ -63,7 +69,7 @@ func shownRecord(r maskrec.Record, t gwmw.Teller, hide bool) maskedRecord {
 	if hide {
 		r.Snips = nil
 	}
-	out := maskedRecord{Record: r, Key: r.Key}
+	out := maskedRecord{Record: r, Key: r.Key, Held: maskrec.Held(r.Key), Hidden: hide}
 	for _, v := range r.Values {
 		mv := maskedValue{Value: v}
 		if t != nil {

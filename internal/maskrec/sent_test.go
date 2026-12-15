@@ -126,3 +126,25 @@ func TestSentKeptCompressed(t *testing.T) {
 		t.Fatalf("SentOf: %d bytes, %v; want %d", len(got), ok, len(body))
 	}
 }
+
+// Held says the record is this run's and among those memory keeps, the
+// ones whose answer's put-back counts are known, while after a restart
+// it isn't, though disk still lists it (rigentei on X: a record of this
+// run said its answer couldn't be known after a restart).
+func TestHeldOnlyWhileInMemory(t *testing.T) {
+	now := time.Date(2026, 12, 14, 9, 0, 0, 0, time.Local)
+	sandbox(t, now)
+	rec := Add(Record{Time: now, What: "chat", N: 1, Values: []Value{{Placeholder: "{{PASSWORD_aaaa2222}}", Kind: "PASSWORD", By: "model", Len: 5, Image: true}}})
+	if !Held(rec.Key) {
+		t.Fatal("a record of this run isn't held")
+	}
+	store.mu.Lock()
+	store.snips, store.days = nil, nil // after a restart: what disk has
+	store.mu.Unlock()
+	if _, ok := Get(rec.Key); !ok {
+		t.Fatal("after a restart: the record is gone from disk")
+	}
+	if Held(rec.Key) {
+		t.Fatal("after a restart: held")
+	}
+}

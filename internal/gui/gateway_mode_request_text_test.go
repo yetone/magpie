@@ -149,6 +149,19 @@ func TestGatewayModeKeepsRequestContentFromThePage(t *testing.T) {
 		t.Fatalf("gateway mode: the masking record keeps the text: %+v %q", rs[0], sent)
 	}
 	shows("gateway mode", now, false)
+	// and the page is told why, so it says so and not that magpie
+	// restarted, and that this run holds the record, so what its answer
+	// put back is known (rigentei on X, in Docker)
+	record := func(what string, hidden bool) {
+		t.Helper()
+		rs, _ := maskrec.List(0, 1, maskrec.Filter{})
+		_, b := do("GET", "/api/masking/record?key="+strconv.FormatInt(rs[0].Key, 10), "")
+		var r struct{ Held, Hidden bool }
+		if err := json.Unmarshal([]byte(b), &r); err != nil || !r.Held || r.Hidden != hidden {
+			t.Errorf("%s: record %+v (%v), want held, hidden %v: %.300s", what, r, err, hidden, b)
+		}
+	}
+	record("gateway mode", true)
 	var calls []gateway.Call
 	for _, c := range s.Recent() {
 		if c.Route == now {
@@ -171,6 +184,7 @@ func TestGatewayModeKeepsRequestContentFromThePage(t *testing.T) {
 		t.Fatal("turned on: request content hidden")
 	}
 	shows("turned on in gateway mode", ask("the third secret question"), true)
+	record("turned on in gateway mode", false)
 
 	// and off again
 	if code, b := do("POST", "/api/settings", `{"hideRequestText":true,"showRequestText":false}`); code != http.StatusOK {

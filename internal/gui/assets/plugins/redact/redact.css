@@ -223,6 +223,8 @@ body.window .msk-onebar::before { inset: -6px calc(var(--bar, 0px) - 16px) -6px 
 .msk-msgs.both .msk-text + .msk-text { border-left: 1px solid var(--line); }
 .msk-text { padding: 9px 12px; font-family: var(--code-font, var(--code)); font-size: 12px; line-height: 1.75; color: var(--fg-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 :where(html[data-fonts]) .msk-text { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }
+.msk-pics { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; white-space: normal; }
+.msk-pic { display: block; max-width: min(100%, 320px); max-height: 220px; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); background: var(--card); }
 .msk-gap { color: var(--faint); }
 .msk-ph, .msk-orig { --k: var(--accent); padding: 1px 4px; border-radius: 4px; font: inherit; color: var(--fg); background: color-mix(in srgb, var(--k) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 30%, transparent); outline: none; cursor: default; transition: opacity .15s, box-shadow .15s; }
 .msk-ph:hover, .msk-ph:focus-visible, .msk-orig:hover, .msk-orig:focus-visible { background: color-mix(in srgb, var(--k) 26%, transparent); }
