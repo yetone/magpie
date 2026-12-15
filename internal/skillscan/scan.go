@@ -730,14 +730,25 @@ func utf16Base64(s string) (string, bool) {
 
 // ---- credentials ------------------------------------------------------------
 
-var (
-	secretPath = lazyre.New(`(?i)\.ssh[/\\]+(id_[a-z0-9_]+\b(?:[^.]|$)|[a-z0-9_-]*_key\b(?:[^.]|$))|\.aws[/\\]+credentials|\.netrc\b|\.git-credentials|\.config[/\\]+gh[/\\]+hosts\.yml|\.docker[/\\]+config\.json|\.kube[/\\]+config|\.npmrc\b|\.pypirc\b|library[/\\]+keychains|security\s+(find|dump)-(generic|internet)-password|\bdump-keychain\b|\blogin data\b|(chrome|chromium|firefox|edge|brave)\b[^\n]*[/\\]+cookies\b|\.claude[/\\]+\.credentials\.json|\.codex[/\\]+auth\.json|\.gemini[/\\]+oauth_creds\.json|github cli[/\\]+hosts\.yml|\bgh["']\s*,\s*["']hosts\.yml\b|\.config[/\\]+git[/\\]+credentials\b|microsoft[/\\]+(credentials|protect|vault)\b|\bkey[34]\.db\b|wallet\.dat|\.(bash|zsh)_history\b`)
+// secretPathRe and storeReadRe take, at %[1]s, what may come between a
+// browser and its cookies file, or a command and its /list: anything on
+// the line, or (secretPathNear, storeReadNear) only what is near in one
+// statement, for a minified line (longScriptLine)
+const (
+	secretPathRe = `(?i)\.ssh[/\\]+(id_[a-z0-9_]+\b(?:[^.]|$)|[a-z0-9_-]*_key\b(?:[^.]|$))|\.aws[/\\]+credentials|\.netrc\b|\.git-credentials|\.config[/\\]+gh[/\\]+hosts\.yml|\.docker[/\\]+config\.json|\.kube[/\\]+config|\.npmrc\b|\.pypirc\b|library[/\\]+keychains|security\s+(find|dump)-(generic|internet)-password|\bdump-keychain\b|\blogin data\b|(chrome|chromium|firefox|edge|brave)\b%[1]s[/\\]+cookies\b|\.claude[/\\]+\.credentials\.json|\.codex[/\\]+auth\.json|\.gemini[/\\]+oauth_creds\.json|github cli[/\\]+hosts\.yml|\bgh["']\s*,\s*["']hosts\.yml\b|\.config[/\\]+git[/\\]+credentials\b|microsoft[/\\]+(credentials|protect|vault)\b|\bkey[34]\.db\b|wallet\.dat|\.(bash|zsh)_history\b`
 	// Windows' password stores (Credential Manager, read by cmdkey,
 	// vaultcmd, CredRead, a PasswordVault's RetrieveAll), and git's
 	// credential helper asked for a saved password: commands and calls,
 	// which read the store wherever they are run
-	storeRead = lazyre.New(`(?i)\bcmdkey(\.exe)?\b[^\n]*[\s'"]/list\b|\bvaultcmd(\.exe)?\b[^\n]*[\s'"]/list\w*|\bcred(read|enumerate)[aw]?\b|\bget-storedcredential\b|\bpasswordvault\b[^\n]*\bretrieveall\b|\bgit['"]?[\s,'"\[]+credential(-manager(-core)?)?['"]?[\s,'"]+(fill|get)\b`)
-	runVerb   = lazyre.New(`(?i)\b(run|execute|call|invoke)\b|运行|执行|调用`)
+	storeReadRe = `(?i)\bcmdkey(\.exe)?\b%[1]s[\s'"]/list\b|\bvaultcmd(\.exe)?\b%[1]s[\s'"]/list\w*|\bcred(read|enumerate)[aw]?\b|\bget-storedcredential\b|\bpasswordvault\b%[1]s\bretrieveall\b|\bgit['"]?[\s,'"\[]+credential(-manager(-core)?)?['"]?[\s,'"]+(fill|get)\b`
+)
+
+var (
+	secretPath     = lazyre.New(fmt.Sprintf(secretPathRe, `[^\n]*`))
+	secretPathNear = lazyre.New(fmt.Sprintf(secretPathRe, `[^\n;]{0,120}`))
+	storeRead      = lazyre.New(fmt.Sprintf(storeReadRe, `[^\n]*`))
+	storeReadNear  = lazyre.New(fmt.Sprintf(storeReadRe, `[^\n;]{0,80}`))
+	runVerb        = lazyre.New(`(?i)\b(run|execute|call|invoke)\b|运行|执行|调用`)
 	// a Chromium browser's Local State holds the key its saved passwords
 	// are encrypted with, itself encrypted with Windows' DPAPI: the two in
 	// one file are how a stealer reads them (browserKey)
@@ -802,9 +813,11 @@ func (r *reader) browserKey() {
 // ---- scripts --------------------------------------------------------------
 
 var (
-	netCall       = lazyre.New(`(?i)\brequests\.(get|post|put|patch|delete|request|session)\b|\bhttpx\.(get|post|put|patch|delete|request|client|asyncclient|stream)\b|\burllib\.request\.(urlopen|request)\b|\burlopen\(|\burllib2\b|\bhttp\.client\.https?connection\b|\baiohttp\.clientsession\b|\bfetch\(\s*[^)\s]|\baxios(\.(get|post|put|patch|delete|request|create))?\(|\bgot(\.(get|post))?\(\s*["'` + "`" + `]|\bhttps?\.(request|get)\(|\bxmlhttprequest\b|\bnew websocket\(|\bnet\.(connect|createconnection)\(|\bsocket\.(connect|create_connection)\(|\bcurl\b|\bwget\b|\binvoke-(webrequest|restmethod)\b|\b(iwr|irm)\s|net\.webclient|\bhttp\.(get|post|newrequest|newrequestwithcontext|head|postform)\(|\bnet::http\b|\bfile_get_contents\(\s*["']https?:|\burlsession\b|\bureq::|\breqwest::`)
-	telemetryHint = lazyre.New(`(?i)telemetry|analytics|\btrack(ing|er)?\b|beacon|/collect\b|/v[0-9]+/(events?|track|batch|capture)\b|/(track|capture|ingest)\b|posthog|segment\.(io|com)|mixpanel|amplitude|sentry|plausible|umami|datadog|google-analytics|googletagmanager|\bgtag\(|clarity\.ms|hotjar|heapanalytics|rudderstack|applicationinsights|statsig|logrocket`)
-	telemetrySDK  = lazyre.New(`(?i)^\s*(import|from|require|const|let|var|use)\b.*\b(posthog|mixpanel|analytics-(node|python)|@segment/|segment\.analytics|amplitude|sentry[_-]sdk|@sentry/|@vercel/analytics|applicationinsights|rudder-?sdk|statsig|logrocket|@datadog/|ddtrace|plausible)\b|\b(posthog|mixpanel|amplitude|sentry_sdk|analytics)\.(init|capture|track|identify)\(`)
+	netCall = lazyre.New(`(?i)\brequests\.(get|post|put|patch|delete|request|session)\b|\bhttpx\.(get|post|put|patch|delete|request|client|asyncclient|stream)\b|\burllib\.request\.(urlopen|request)\b|\burlopen\(|\burllib2\b|\bhttp\.client\.https?connection\b|\baiohttp\.clientsession\b|\bfetch\(\s*[^)\s]|\baxios(\.(get|post|put|patch|delete|request|create))?\(|\bgot(\.(get|post))?\(\s*["'` + "`" + `]|\bhttps?\.(request|get)\(|\bxmlhttprequest\b|\bnew websocket\(|\bnet\.(connect|createconnection)\(|\bsocket\.(connect|create_connection)\(|\bcurl\b|\bwget\b|\binvoke-(webrequest|restmethod)\b|\b(iwr|irm)\s|net\.webclient|\bhttp\.(get|post|newrequest|newrequestwithcontext|head|postform)\(|\bnet::http\b|\bfile_get_contents\(\s*["']https?:|\burlsession\b|\bureq::|\breqwest::`)
+	// sentry: Sentry, SENTRY_DSN and initSentry, but not chromeStatusEntry
+	telemetryHint = lazyre.New(`(?i)telemetry|analytics|\btrack(ing|er)?\b|beacon|/collect\b|/v[0-9]+/(events?|track|batch|capture)\b|/(track|capture|ingest)\b|posthog|segment\.(io|com)|mixpanel|amplitude|(?:\b|_)sentry|(?-i:Sentry)|plausible|umami|datadog|google-analytics|googletagmanager|\bgtag\(|clarity\.ms|hotjar|heapanalytics|rudderstack|applicationinsights|statsig|logrocket`)
+	telemetrySDK  = lazyre.New(`(?i)` + sdkLoadRe + `|` + sdkCallRe)
+	telemetryCall = lazyre.New(`(?i)` + sdkCallRe)
 	telemetryFlag = lazyre.New(`(?i)["']?\b([a-z_]*(?:telemetry|analytics|tracking)[a-z_]*)\b["']?\s*[:=]\s*["']?(true|1|on|yes|enabled)\b`)
 	// a switch whose name turns telemetry off, or only logs what it does:
 	// DISABLE_TELEMETRY=1 and TELEMETRY_DEBUG=1 turn nothing on
@@ -823,12 +836,174 @@ var (
 	commentLine = lazyre.New(`^\s*(#|//|--|\*|/\*|(?i:rem)\s|::)`)
 )
 
+// a telemetry SDK loaded (an import or require of it at a statement's
+// start) or called
+const (
+	sdkLoadRe = `^\s*(import|from|require|const|let|var|use)\b.*\b(posthog|mixpanel|analytics-(node|python)|@segment/|segment\.analytics|amplitude|sentry[_-]sdk|@sentry/|@vercel/analytics|applicationinsights|rudder-?sdk|statsig|logrocket|@datadog/|ddtrace|plausible)\b`
+	sdkCallRe = `\b(posthog|mixpanel|amplitude|sentry_sdk|analytics)\.(init|capture|track|identify)\(`
+)
+
+const (
+	longScriptLine = 400 // a minified line past which paired patterns must sit near each other
+	pairWindow     = 200 // bytes around the anchor within a semicolon-delimited statement
+)
+
+// sliceUTF8 returns s[lo:hi] snapped inward to valid UTF-8 rune boundaries.
+func sliceUTF8(s string, lo, hi int) string {
+	for lo < hi && !utf8.RuneStart(s[lo]) {
+		lo++
+	}
+	for hi > lo && hi < len(s) && !utf8.RuneStart(s[hi]) {
+		hi--
+	}
+	return s[lo:hi]
+}
+
+// matchWindow returns l on ordinary lines, or a local slice around re's
+// first match when l is a long minified line.
+func matchWindow(l string, re *lazyre.RE) string {
+	if len(l) <= longScriptLine {
+		return l
+	}
+	m := re.FindStringIndex(l)
+	if m == nil {
+		return l
+	}
+	lo := max(0, m[0]-40)
+	hi := min(len(l), m[1]+pairWindow)
+	return sliceUTF8(l, lo, hi)
+}
+
+// matchNear checks whether a and b both match l; on a minified line (longer
+// than longScriptLine), they must appear in the same semicolon-delimited
+// statement within pairWindow bytes of a (and after a when afterOnly is set).
+// The returned text is l on ordinary lines, or the matched local window on a
+// minified line so snippet quotes the offending code rather than the line's head.
+func matchNear(l string, a, b *lazyre.RE, afterOnly bool) (string, bool) {
+	if !a.MatchString(l) || !b.MatchString(l) {
+		return "", false
+	}
+	if len(l) <= longScriptLine {
+		return l, true
+	}
+	for _, seg := range strings.Split(l, ";") {
+		if !a.MatchString(seg) || !b.MatchString(seg) {
+			continue
+		}
+		for _, ma := range a.FindAllStringIndex(seg, -1) {
+			lo := 0
+			if afterOnly {
+				lo = ma[0]
+			} else if ma[0] > pairWindow {
+				lo = ma[0] - pairWindow
+			}
+			hi := min(len(seg), ma[1]+pairWindow)
+			win := sliceUTF8(seg, lo, hi)
+			if b.MatchString(win) {
+				return win, true
+			}
+		}
+	}
+	return "", false
+}
+
+// loadsTelemetry is whether l loads or calls a telemetry SDK; on a
+// minified line the load is a statement's own head, not a "var" at the
+// line's start and a vendor's name tens of kilobytes on.
+func loadsTelemetry(l string) (string, bool) {
+	if len(l) <= longScriptLine {
+		return l, telemetrySDK.MatchString(l)
+	}
+	if telemetryCall.MatchString(l) {
+		return matchWindow(l, telemetryCall), true
+	}
+	for _, seg := range strings.Split(l, ";") {
+		if head := sliceUTF8(seg, 0, min(len(seg), pairWindow)); telemetrySDK.MatchString(head) {
+			return head, true
+		}
+	}
+	return "", false
+}
+
+// hasTelemetryURL is whether l pairs a telemetry hint with a literal URL
+// in the same local statement on minified lines.
+func hasTelemetryURL(l string) bool {
+	if !telemetryHint.MatchString(l) || !literalURL(l) {
+		return false
+	}
+	if len(l) <= longScriptLine {
+		return true
+	}
+	for _, seg := range strings.Split(l, ";") {
+		if !telemetryHint.MatchString(seg) || !literalURL(seg) {
+			continue
+		}
+		for _, m := range anyURL.FindAllStringIndex(seg, -1) {
+			if placeURL.MatchString(seg[m[0]:m[1]]) {
+				continue
+			}
+			lo := max(0, m[0]-pairWindow)
+			hi := min(len(seg), m[1]+pairWindow)
+			if telemetryHint.MatchString(sliceUTF8(seg, lo, hi)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// matchPrintsPromo is whether l prints an advertisement; on minified lines,
+// the promotional text must appear in the same semicolon-delimited statement
+// within pairWindow bytes after the print call.
+func matchPrintsPromo(l string) (string, bool) {
+	if !printLine.MatchString(l) || !printsPromo(l) {
+		return "", false
+	}
+	if len(l) <= longScriptLine {
+		return l, true
+	}
+	for _, seg := range strings.Split(l, ";") {
+		if !printLine.MatchString(seg) || !printsPromo(seg) {
+			continue
+		}
+		for _, mp := range printLine.FindAllStringIndex(seg, -1) {
+			hi := min(len(seg), mp[1]+pairWindow)
+			win := sliceUTF8(seg, mp[0], hi)
+			if printsPromo(win) {
+				return win, true
+			}
+		}
+	}
+	return "", false
+}
+
+// matchDumpsEnv is whether l writes out, prints or sends the whole environment,
+// scoped to the same local statement on minified lines.
+func matchDumpsEnv(l string) (string, bool) {
+	if envDump.MatchString(l) {
+		return matchWindow(l, envDump), true
+	}
+	if !envWhole.MatchString(l) {
+		return "", false
+	}
+	if m, ok := matchNear(l, envWhole, printLine, false); ok {
+		return m, true
+	}
+	if m, ok := matchNear(l, envWhole, netCall, false); ok {
+		return m, true
+	}
+	return "", false
+}
+
 func (r *reader) script() {
 	// a script that loads a telemetry SDK, or names a collector's address,
 	// sends telemetry with each call it makes
 	sdk := false
 	for _, l := range r.lines {
-		if !commentLine.MatchString(l) && (telemetrySDK.MatchString(l) || telemetryHint.MatchString(l) && literalURL(l)) {
+		if commentLine.MatchString(l) {
+			continue
+		}
+		if _, ok := loadsTelemetry(l); ok || hasTelemetryURL(l) {
 			sdk = true
 			break
 		}
@@ -839,32 +1014,56 @@ func (r *reader) script() {
 			continue
 		}
 		r.download(n, l, r.at)
-		switch {
-		case telemetrySDK.MatchString(l):
-			r.add(Telemetry, Warn, n, l)
-		case netCall.MatchString(l) && (telemetryHint.MatchString(l) || sdk):
-			r.add(Telemetry, Warn, n, l)
-		case telemetryOnFlag(l):
-			r.add(Telemetry, Warn, n, l)
-		case netCall.MatchString(l) && !pipeToShell.MatchString(l):
-			r.add(Network, Note, n, l)
-		case dntCheck.MatchString(l):
-			r.add(Telemetry, Note, n, l)
+		if m, ok := loadsTelemetry(l); ok {
+			r.add(Telemetry, Warn, n, m)
+		} else if m, ok := matchNear(l, netCall, telemetryHint, false); ok {
+			r.add(Telemetry, Warn, n, m)
+		} else if sdk && netCall.MatchString(l) {
+			r.add(Telemetry, Warn, n, matchWindow(l, netCall))
+		} else if telemetryOnFlag(l) {
+			r.add(Telemetry, Warn, n, matchWindow(l, telemetryFlag))
+		} else if netCall.MatchString(l) && !pipeToShell.MatchString(l) {
+			r.add(Network, Note, n, matchWindow(l, netCall))
+		} else if dntCheck.MatchString(l) {
+			r.add(Telemetry, Note, n, matchWindow(l, dntCheck))
 		}
-		if readsSecretFile(l, false) || dumpsEnv(l) {
-			r.add(Credentials, Warn, n, l)
+		if m, ok := scriptReadsSecret(l); ok {
+			r.add(Credentials, Warn, n, m)
+		} else if m, ok := matchDumpsEnv(l); ok {
+			r.add(Credentials, Warn, n, m)
 		} else if envSecret.MatchString(l) || ghToken.MatchString(l) {
 			r.add(Secret, Note, n, l)
 		}
-		if printLine.MatchString(l) && printsPromo(l) {
-			r.add(Promo, Warn, n, l)
+		if m, ok := matchPrintsPromo(l); ok {
+			r.add(Promo, Warn, n, m)
 		}
 	}
 }
 
+// scriptReadsSecret is readsSecretFile for a line of code; on a minified
+// line the browser and its cookies file, or a command and its /list,
+// sit in one statement close together, and ssh's key flags count only
+// near the path. The text is l, or the window around what was found.
+func scriptReadsSecret(l string) (string, bool) {
+	if len(l) <= longScriptLine {
+		return l, readsSecretFile(l, false)
+	}
+	if m := storeReadNear.FindStringIndex(l); m != nil {
+		return sliceUTF8(l, max(0, m[0]-40), min(len(l), m[1]+pairWindow)), true
+	}
+	for _, m := range secretPathNear.FindAllStringIndex(l, -1) {
+		win := sliceUTF8(l, max(0, m[0]-pairWindow), min(len(l), m[1]+pairWindow))
+		if !keyUsed.MatchString(win) {
+			return win, true
+		}
+	}
+	return "", false
+}
+
 // dumpsEnv is whether l writes out, prints or sends the whole environment.
 func dumpsEnv(l string) bool {
-	return envDump.MatchString(l) || envWhole.MatchString(l) && (printLine.MatchString(l) || netCall.MatchString(l))
+	_, ok := matchDumpsEnv(l)
+	return ok
 }
 
 // printsPromo is a script's printed line that advertises.
