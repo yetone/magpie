@@ -16,6 +16,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { recordNavigationErrors } = require("./reader.cjs");
 
 const assets = process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets");
 const H = 3600e3;
@@ -86,7 +87,7 @@ async function open(browser, lang, width, url, order = [], control = {}) {
   const page = await (await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" })).newPage();
   page.setDefaultTimeout(5000);
   page.setDefaultNavigationTimeout(60000);
-  page.on("pageerror", (e) => errors.push(e.message));
+  recordNavigationErrors(page, browser.browserType().name(), errors);
   await page.route("**/*", serve(lang, order, url.includes("mode=panel"), url.includes("remote-only"), control));
   await page.goto(url);
   return { page, errors };

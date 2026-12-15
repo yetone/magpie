@@ -12,6 +12,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { recordNavigationErrors } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const now = Date.now();
@@ -122,7 +123,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const p = await ctx.newPage();
         p.setDefaultTimeout(5000);
         p.setDefaultNavigationTimeout(60000);
-        p.on("pageerror", (e) => errors.push(e.message));
+        recordNavigationErrors(p, engine, errors);
         await p.route("**/*", server(lang, OVERVIEW));
         await p.goto("http://magpie.test/?view=usage");
         await p.locator("#usageAccounts .row").first().waitFor();
@@ -161,7 +162,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const p = await ctx.newPage();
         p.setDefaultTimeout(5000);
         p.setDefaultNavigationTimeout(60000);
-        p.on("pageerror", (e) => errors.push(e.message));
+        recordNavigationErrors(p, engine, errors);
         await p.route("**/*", server(lang));
         await p.goto("http://magpie.test/");
         await p.locator('[data-view="usage"]').first().click();
@@ -227,7 +228,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const p = await ctx.newPage();
         p.setDefaultTimeout(5000);
         p.setDefaultNavigationTimeout(60000);
-        p.on("pageerror", (e) => errors.push(e.message));
+        recordNavigationErrors(p, engine, errors);
         await p.route("**/*", server(lang));
         await p.goto("http://magpie.test/");
         await p.locator('[data-view="usage"]').first().click();

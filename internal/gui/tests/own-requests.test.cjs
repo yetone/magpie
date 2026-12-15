@@ -152,7 +152,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           page.setDefaultTimeout(5000);
           page.setDefaultNavigationTimeout(60000);
           const errors = [];
-          page.on("pageerror", (e) => errors.push(e.message));
+          reader.recordNavigationErrors(page, engine, errors);
           await page.route("**/*", serveUsage(lang));
           try {
             await page.goto("http://magpie.test/?view=usage");
@@ -231,7 +231,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           page.setDefaultTimeout(5000);
           page.setDefaultNavigationTimeout(60000);
           const errors = [];
-          page.on("pageerror", (e) => errors.push(e.message));
+          reader.recordNavigationErrors(page, engine, errors);
           await page.route("**/*", serveRouting(lang));
           try {
             const open = async (i) => {
