@@ -212,6 +212,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await view.locator(".ctx-vi").count(), 1);
         await view.locator(".ctx-view-all", { hasText: w.all }).click();
         assert.equal(await view.locator(".ctx-vi").count(), 2);
+        // Interrupt the exit animation while the dialog still owns the backdrop
+        await modal.evaluate((m) => {
+          const observer = new MutationObserver(() => {
+            if (!m.classList.contains("out")) return;
+            observer.disconnect();
+            m.getAnimations()[0].cancel();
+          });
+          observer.observe(m, { attributes: true, attributeFilter: ["class"] });
+        });
         await close();
 
         // a cell: the system prompt, 300,000 characters a stretch at a time
