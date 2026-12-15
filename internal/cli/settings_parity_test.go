@@ -289,6 +289,7 @@ var notYet = map[string]string{
 	"GET /api/agents/cli":                        A,  // api.go
 	"GET /api/agents/install":                    A,  // api.go
 	"GET /api/agents/preview/{id}":               A,  // api.go
+	"GET /api/agents/remote":                     U,  // remote_agents.go: other computers' callers, read from the usage log `magpie usage` lists
 	"GET /api/cli":                               A,  // api.go
 	"GET /api/drift":                             A,  // api.go
 	"GET /api/notices":                           W,  // api.go

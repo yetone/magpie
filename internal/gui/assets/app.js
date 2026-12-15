@@ -904,6 +904,7 @@ function renderAgents() {
   paintUpdateAll();
   paintInstalls();
   renderProfiles();
+  if (view === "agents") remoteAgentsAt(list);
   fit(0, agentsGlide);
   agentsGlide = null;
 }
@@ -2777,6 +2778,10 @@ function paintUpdateAll(fresh = false) {
 // Update all updates every agent behind in turn (updateAllNow, in
 // agentsupdateall.js, loaded when it is clicked)
 const updateAllCLIs = () => import("./agentsupdateall.js").then(() => updateAllNow(), statusErr);
+// the agents that called this gateway from other computers, after at
+// (remoteagents.js, #8318): the window's and a browser's, not the panel's,
+// asked while Agents is the page open (renderAgents, show)
+const remoteAgentsAt = (at) => mode === "panel" || import("./remoteagents.js").then(() => remoteAgents(at), () => {});
 
 // ---------- installing the agents not here (#727) ----------
 // Under the list, the agents magpie knows that aren't on this machine, each
@@ -22479,6 +22484,7 @@ async function show(v) {
   quotasInSight();
   if (v === "settings") (settingsLoad = loadSettings()).then(back, settingsUnread);
   if (v === "plugins") window.loadPlugins?.()?.then(back);
+  if (v === "agents") remoteAgentsAt($("#agents"));
   // Agents opened from another page reads them again when the last read is
   // over 15 s old, or a plugin was added or removed since (agentsStale): the
   // same read the window's focus makes, never a rescan

@@ -3034,3 +3034,35 @@ saves, narrow layouts and all five languages in Chromium and WebKit.
 - The Gateway page's card opens DeepSeek's chat page (Chat page, `gw-chat` in `plugins/gateway/client.js`) at the gateway's address, or `MAGPIE_PUBLIC_URL`'s on a page other machines open, through `/api/open`, while the gateway runs and isn't paused. It sits with Restart gateway in one `.gw-acts`, so a narrow card wraps the two together. See [gateway routing](gateway-routing.md#deepseeks-chat-page) and `gateway-chat-page.test.cjs`.
 - A gateway port another program holds names that program (pluoki on X). `gateway.NoteHeld` reads the holder with `proc.PortHolder` (lsof on the Mac, /proc on Linux, Get-NetTCPConnection on Windows) and, when the daemon is root's and unreadable, falls back to `tailscale serve status --json` for the port. Tailscale's line carries `tailscale serve --https=<other> http://127.0.0.1:<port>`. The sentence (`PortHeld.Sentence`) goes to the `magpie serve` standby line and bind error, the app's log, `gatewayHeld` in `/api/state` (Gateway page) and Start's `taken` answer. A holder that can't be read says nothing, and the old wording stands. Nothing is killed or touched. See `TestWhoHolds`, `TestListenErrorNamesTheHolder`, `TestPortHolderNamesTheProgram` and `gateway-port-holder.test.cjs`.
 - A port Windows reserves (a Hyper-V, WSL, Docker or winnat excluded range) is said as that, not as another program (Shen Bao on Discord: netstat showed nothing on 3425). bind answers WSAEACCES (10013) with no holder, and `proc.PortReserved` is the one check for it, shared by the gateway's listen (`listenHeld` in `portbusy.go`: `PortHeld.Reserved`, Start's `reserved` answer), Settings' port (`errPortBlocked`), the app's page in a browser (`busySays`, `StartWeb`), the MCP OAuth callback and the sign-in callback (`callbackBlocked`). A program bound with SO_EXCLUSIVEADDRUSE gets the same errno, so the holder is still asked first, once per reserved port while the GUI retries. The line names another port in Settings and `net stop winnat` / `net start winnat` as administrator. magpie never moves to another port by itself: agents, scripts and remote magpies are pointed at the one set. See `TestPortReserved`, `TestListenErrorSaysWindowsReservesThePort`, `TestGatewayStartSaysAReservedPort`, `TestReservedPortsAreNotCalledTaken` and the reserved cases in `gateway-port-holder.test.cjs` and `gateway-port.test.cjs`.
+
+### Agents on other computers
+
+The Agents page lists, under Other computers, who called this gateway from
+another computer in the last 30 days (#8318, phase 1; AGI_on_the_way on X,
+wangtx-wtx, sandro1123). It reads `GET /api/agents/remote`
+(`remote_agents.go`), which folds the usage log (`usage.RemoteCallers`,
+memoized over the log's full blocks as `ProviderLastUsed` is): one row per
+device, agent and gateway key, with its key's newest name, when it was last
+seen and the model and provider of its newest answered call. A failed call
+moves last seen but not the model. The agent is the gateway's own judgement
+of each call (`agentOf`: the client's User-Agent and headers); a caller that
+is no agent magpie knows (a script, a service) is read-only, with no agent's
+icon. A call is another computer's when another magpie passed it on (`Via`),
+a proxy here named the client (`ClientFwd`), or its address isn't loopback;
+this computer's own LAN addresses are left out (`gateway.ClientName`).
+Turned-away, reported, probe and magpie's own calls, and rows kept before
+the address was, are not counted; another computer's own calls, brought
+here by sync, are kept apart from the log and never reach it. The device is `Via`, else the
+proxy's client ("{client} via {proxy}"), else the name the gateway's lookup
+found for the address (`clientNames`, as the Routing page's agent nodes),
+else the address; #2966's per-computer identity doesn't exist yet. A log
+that is there but can't be read says so in one line, never "none". The
+section is drawn by `remoteagents.js`, imported once Agents is the page
+open in the window or a browser (`remoteAgentsAt`, from `renderAgents`
+and `show`; never the panel, never while another page is open), asking
+at most every 30s; it isn't there while no other computer has called. A gateway
+that hides the Agents page (`gatewayHides`) draws it on the Gateway page
+under Gateway keys. It is read-only: nothing is asked of or written on the
+other computer, and like the rest of `/api` a gateway key never reaches it.
+See `TestRemoteCallersByDeviceAgentAndKey`, `TestRemoteAgentsByDevice` and
+`remote-agents.test.cjs`.

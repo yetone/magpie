@@ -2783,6 +2783,17 @@ body.panel .foot { min-height: 0; padding: 5px 8px 7px 14px; border-top: 1px sol
 .profiles .chip { height: 30px; padding: 0 6px 0 13px; font-size: 13px; }
 .profiles .chip .x { width: 20px; height: 20px; font-size: 13px; }
 .profiles .chips .hint { line-height: 30px; }
+
+/* Other computers on the Agents page, and on the Gateway page when a
+   gateway hides Agents (remoteagents.js, #8318): a card per device under
+   its name, a row per agent and key, when it was last seen at its end */
+.remote-agents { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; flex: none; min-width: 0; }
+.remote-agents > .usage-note { margin: 0; }
+.ra-device { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.ra-device + .ra-device { margin-top: 6px; }
+.ra-device-name { padding: 0 4px; font-size: 12px; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ra-row .ra-seen { flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.ra-row[data-readonly] .name { color: var(--fg-2); }
 .row-head { display: flex; align-items: center; height: 26px; }
 .label { font-size: 11px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
 /* several accounts: the button opening the ones in brief, in the head */
