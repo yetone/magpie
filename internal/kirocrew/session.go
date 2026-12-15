@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
 // SessionID is the name Crew gave a transcript. A member's name may
@@ -52,18 +53,37 @@ type Header struct {
 	Updated    stamp   `json:"updated_at"`
 }
 
+// HeaderMax is the most of a first line Crew reads for its memory mode
+// (history_derivation.py's TRANSCRIPT_HEADER_MAX_BYTES). A longer one is
+// unknown to Crew, so it is unknown here too.
+const HeaderMax = 64 * 1024
+
 // ParseHeader distinguishes Crew's own transcripts from other JSONL.
 func ParseHeader(b []byte) (Header, bool) {
 	var h Header
-	if json.Unmarshal(b, &h) != nil || h.Type != "metadata" {
+	if len(b) > HeaderMax || json.Unmarshal(b, &h) != nil || h.Type != "metadata" {
 		return Header{}, false
 	}
 	// history_derivation.py treats absent and null as legacy persistent.
 	// Unknown modes, like private modes, must stay out of other sessions.
-	if h.MemoryMode != nil && !strings.EqualFold(strings.TrimSpace(*h.MemoryMode), "persistent") {
+	if h.MemoryMode != nil && !persistent(*h.MemoryMode) {
 		return Header{}, false
 	}
 	return h, true
+}
+
+// persistent is Crew's strip().lower() == "persistent". Go's Unicode case
+// rules take more than Python's lower() does ("perſistent" is EqualFold
+// to it, "PERSİSTENT" lowers to it; neither does in Python), so only ASCII
+// is folded.
+func persistent(mode string) bool {
+	mode = strings.TrimSpace(mode)
+	for i := 0; i < len(mode); i++ {
+		if mode[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return strings.ToLower(mode) == "persistent"
 }
 
 // LocalProject is empty for a remote executor even if its project

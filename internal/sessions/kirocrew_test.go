@@ -359,6 +359,17 @@ func TestKiroCrewHumanTurns(t *testing.T) {
 	if !ok || len(s.Carry) != 3 {
 		t.Fatal("missing human turns")
 	}
+	// Crew's relayed and machine rows are its own input, not the
+	// conversation: the preview leaves them out too
+	tr, err := TranscriptOf(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range tr.Parts {
+		if p.Text == "relay instruction" || p.Text == "machine" {
+			t.Errorf("the transcript shows Crew's own input %q", p.Text)
+		}
+	}
 	for _, to := range []string{"codex", "claude", "pi"} {
 		r, err := CarryOver(s, to)
 		if err != nil {

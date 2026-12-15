@@ -3,6 +3,7 @@ package kirocrew
 import (
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -82,9 +83,23 @@ func TestCrewMemoryMode(t *testing.T) {
 		`null`: true, `"persistent"`: true, `" Persistent "`: true,
 		`"incognito"`: false, `" Temporary "`: false, `"future"`: false,
 		`""`: false, `123`: false, `{}`: false,
+		// Python's lower() leaves these apart from "persistent"
+		`"PERSİSTENT"`: false, `"perſistent"`: false, `"PERSISTENT"`: true,
+		`"\u00a0persistent\u2003"`: true,
 	} {
 		if _, ok := ParseHeader([]byte(`{"_type":"metadata","memory_mode":` + mode + `}`)); ok != want {
 			t.Errorf("mode %s accepted = %t, want %t", mode, ok, want)
 		}
+	}
+	// a first line past Crew's 64 KiB is unknown to Crew, whatever it says
+	pad := func(n int) []byte {
+		head := `{"_type":"metadata","title":"`
+		return []byte(head + strings.Repeat("a", n-len(head)-2) + `"}`)
+	}
+	if _, ok := ParseHeader(pad(HeaderMax)); !ok {
+		t.Error("a header of exactly 64 KiB is refused")
+	}
+	if _, ok := ParseHeader(pad(HeaderMax + 1)); ok {
+		t.Error("a header past 64 KiB is read")
 	}
 }
