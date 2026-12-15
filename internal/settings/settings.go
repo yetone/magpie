@@ -398,6 +398,13 @@ type Settings struct {
 	// such an image goes as written and the request's record says so.
 	RedactImagesOff    bool `json:"redactImagesOff,omitempty"`
 	RedactImagesStrict bool `json:"redactImagesStrict,omitempty"`
+	// ImageReaderSystem reads images with this system's own reader
+	// (Vision, Windows OCR, Tesseract; none in Docker) while a local one
+	// (PP-OCR, pii.DownloadOCR) is on disk: Settings › Privacy's "Read
+	// images with a local model" turned off (rigentei on X). Off, the
+	// default, a downloaded local model reads them, as it did before
+	// there was a switch. This computer's, as the download is.
+	ImageReaderSystem bool `json:"imageReaderSystem,omitempty"`
 	// RedactActions is what is done with a value of a kind (redact.Hit's
 	// Kind: API_KEY, EMAIL, a rule's own…) other than masking it, where
 	// the user chose: redact.Warn sends it as written and records it,
@@ -2578,6 +2585,7 @@ func (s *Settings) KeepOwn(cur Settings) {
 	s.RedactModelOff, s.RedactModelAuto = cur.RedactModelOff, cur.RedactModelAuto
 	s.RedactModelDir = cur.RedactModelDir       // a folder of this computer's
 	s.RedactModelDevice = cur.RedactModelDevice // a GPU of this computer's
+	s.ImageReaderSystem = cur.ImageReaderSystem // as PP-OCR's download is
 	s.ClaudeRunsMost = cur.ClaudeRunsMost
 	s.ClaudeCodeNoDownload = cur.ClaudeCodeNoDownload
 	s.RequestArchiveLocal, s.RequestArchiveLocalMB = cur.RequestArchiveLocal, cur.RequestArchiveLocalMB
@@ -3423,6 +3431,15 @@ func SetRedactModelDevice(device string) error {
 	defer lockFile()()
 	s := load()
 	s.RedactModelDevice = device
+	return save(s, false)
+}
+
+// SetImageReaderSystem keeps whether images are read by this system's
+// own reader while a local one is on disk (ImageReaderSystem).
+func SetImageReaderSystem(on bool) error {
+	defer lockFile()()
+	s := load()
+	s.ImageReaderSystem = on
 	return save(s, false)
 }
 

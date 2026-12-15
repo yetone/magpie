@@ -21,9 +21,10 @@ const { chromium, webkit } = require("playwright");
 const { watchSettingsReads, settingsDrawn } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
-const adv = { en: "Advanced", zh: "高级", "zh-TW": "進階", ja: "詳細設定", de: "Erweitert" };
+const adv = { en: "Advanced", zh: "高级", "zh-TW": "進階", ja: "詳細設定", de: "Erweitert", ko: "고급" };
 const pm = { model: "astrlink-guard", name: "AstrLink Guard", supported: true, installed: true, on: true, running: true, size: 39e6, defaultScore: 0.8, minScore: 0.8, managedWeights: true, folder: "/root/.cache/magpie/pii" };
-const ocr = { model: "pp-ocr", name: "PP-OCRv6", managedWeights: true, supported: true, installed: true, size: 31190469, reader: "PP-OCRv6", system: "" };
+const ocr = { model: "pp-ocr", name: "PP-OCRv6", managedWeights: true, supported: true, installed: true, on: true, size: 31190469, reader: "PP-OCRv6", system: "" };
+ocr.models = [{ ...ocr }];
 
 function serve(lang, gateway, sessionsOff) {
   const settings = {

@@ -673,12 +673,27 @@ function privacyFold(part, rows, open = false, auto = false) {
   d.set = !!privacyMoreOpen || why.some((w) => w[0]);
   if (d.open !== d.set) d.open = d.set;
 }
-// ocrRow: PP-OCR (rigentei on X), a reader for the text in images that
-// runs on this computer, downloaded once (/api/image-reader, pii's
-// ocr.go); once it is on disk images are read by it in place of the
-// system's own. Its state is read on each draw, and each second while it
-// downloads; when the reader changes, Text in images' Unavailable follows.
+// ocrRow: Read images with a local model (rigentei on X), PP-OCR, a
+// reader for the text in images that runs on this computer, downloaded
+// once (/api/image-reader, pii's ocr.go). On, images are read by it in
+// place of the system's own; off, by the system's (Vision, Windows OCR,
+// Tesseract), or by nothing where it has none, which the row says. Its
+// controls are Find with a local model's (privacymodel.js's pmVal): the
+// model picked by the app's menu, PP-OCR alone so far, and Off and On,
+// as rigentei asked. Its state is read on each draw, and each second
+// while it downloads; when the reader changes, Text in images'
+// Unavailable follows.
 let ocrState = null, ocrTimer = 0;
+function ocrSub(m) {
+  const size = fmtBytes(m.size);
+  if (m.downloading) return t("Downloading the model: {done} of {total}", { done: fmtBytes(m.done || 0), total: fmtBytes(m.total || m.size) });
+  if (m.error) return t("The download stopped: {error}", { error: m.error });
+  if (m.on) return t("Reads text in images ({size} on disk)", { size });
+  if (m.system) return m.installed ? t("Off: images are read by {reader}. The model is downloaded ({size})", { reader: m.system, size }) : t("Off: images are read by {reader}. Turning it on downloads {size} once", { reader: m.system, size });
+  return m.installed ? t("Off: nothing on this computer reads images. The model is downloaded ({size})", { size }) : t("Off: nothing on this computer reads images. Turning it on downloads {size} once", { size });
+}
+// a model for images in the picker: its size, and whether it is downloaded
+const ocrOption = (x) => ({ v: x.model, name: x.name || x.model, literalName: true, note: fmtBytes(x.size) + (x.installed ? " · " + t("downloaded") : "") });
 function ocrRow(s) {
   clearTimeout(ocrTimer);
   const draw = (m, fresh) => {
@@ -689,33 +704,24 @@ function ocrRow(s) {
       if (m.reader) pill?.remove();
       else if (!pill && !s.redactImagesOff) $("#redactImagesRow .val").prepend(el("span", "static-pill", t("Unavailable")));
     }
+    if (!window.pmVal) return;
     const r = el("div", "row pref");
     r.id = "imageReaderRow";
-    const who = el("div", "who"), val = el("div", "val");
-    let sub;
-    if (m.downloading) sub = t("Downloading the model: {done} of {total}", { done: fmtBytes(m.done || 0), total: fmtBytes(m.total || m.size) });
-    else if (m.error) sub = t("The download stopped: {error}", { error: m.error });
-    else if (m.installed) sub = t("Reads text in images ({size} on disk)", { size: fmtBytes(m.size) });
-    else sub = m.system ? t("Reads text in images in place of {reader}: {size}, downloaded once", { reader: m.system, size: fmtBytes(m.size) }) : t("Reads text in images on this computer: {size}, downloaded once", { size: fmtBytes(m.size) });
-    who.append(el("div", "name", m.name), el("div", m.downloading || m.error ? "sub say" : "sub", sub));
-    const b = el("button", "text", m.downloading ? t("Cancel") : m.installed ? t("Delete model") : t("Download"));
-    b.onclick = async () => {
-      if (m.downloading) return act("cancel");
-      if (!m.installed) return act("download");
-      const after = m.system ? t("Images are read by {reader} again.", { reader: m.system }) : t("Text in images can't be read on this computer until it is downloaded again.");
-      if (await confirmAction(t("Delete the model?"), after, t("Delete"))) act("remove");
-    };
-    val.append(b);
-    r.append(who, val);
+    const who = el("div", "who");
+    who.append(el("div", "name", t("Read images with a local model")), el("div", m.downloading || m.error || !m.on && !m.system ? "sub say" : "sub", ocrSub(m)));
+    r.append(who, pmVal(m, act, { pick: true, option: ocrOption }));
     privacyFold("ocr", [r]);
     clearTimeout(ocrTimer);
     if (m.downloading) ocrTimer = setTimeout(load, 1000);
   };
   const got = (m) => { ocrState = m; draw(m, true); };
   const load = () => api("image-reader").then(got).catch(() => {});
-  const act = (doing) => api("image-reader", { do: doing }).then(got).catch((e) => { statusTErr(e); load(); });
+  const act = (doing, model) => api("image-reader", { do: doing, model }).then(got).catch((e) => { statusTErr(e); load(); });
   draw(ocrState);
-  load();
+  // its controls are privacymodel.js's, which Find with a local model's
+  // row imports too (one module, by its address)
+  if (window.pmVal) load();
+  else import("../../privacymodel.js").then(load, () => {});
 }
 {
   const draw = renderRedact;

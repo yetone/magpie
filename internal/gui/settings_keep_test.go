@@ -312,6 +312,7 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 	was.GroupDraft = "p/d"                            // Settings > Models' Advanced › Group drafting and Smart create's "Drafted by", sent by those alone
 	was.RedactModelDir = "/Volumes/models"            // Privacy's Advanced › models folder, moved by its own route
 	was.RedactModelDevice = "1"                       // Privacy's Advanced › the GPU the model runs on, set by its own route
+	was.ImageReaderSystem = true                      // Privacy's Advanced › Read images with a local model turned off, image-reader
 	was.Name = "Tokyo box"                            // Network and sharing's Advanced › Name, sent by its own row alone
 	was.Tunnels = true                                // Network and sharing's Advanced › Answer tunnels on this computer, settings/tunnels
 	was.LocalKey = true                               // Network and sharing's Advanced › Require a key on this computer, settings/localkey

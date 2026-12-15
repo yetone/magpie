@@ -14,24 +14,9 @@ window.pmFill = function (r, name) {
   let tries = 0;
   const draw = (m) => {
     if (!r.isConnected) return;
-    const who = el("div", "who"), val = el("div", "val");
+    const who = el("div", "who");
     who.append(name(), el("div", m && (m.on || m.installed || !m.supported || pmBusy(m) || m.error || m.models?.some((x) => x.error)) ? "sub say" : "sub", pmSub(m)));
-    if (m?.supported || m?.installed || m?.managedWeights === false) {
-      if (m.models?.length > 1) val.append(pmPick(m, (id) => act("pick", id)));
-      if (pmBusy(m)) {
-        const c = el("button", "text", t("Cancel"));
-        c.onclick = () => act("cancel");
-        val.append(c);
-      } else if (m.installed && !m.on && m.managedWeights !== false) {
-        const x = el("button", "text", t("Delete model"));
-        x.onclick = async () => {
-          if (await confirmAction(t("Delete the model?"), t("Turning it on again downloads {size} again.", { size: fmtBytes(m.size) }), t("Delete"))) act("remove");
-        };
-        val.append(x);
-      }
-      val.append(segs([["off", t("Off")], ["on", t("On")]], m.on || m.downloading ? "on" : "off", (v) => act(v)));
-    }
-    r.replaceChildren(who, val);
+    r.replaceChildren(who, m?.supported || m?.installed || m?.managedWeights === false ? pmVal(m, act) : el("div", "val"));
     if (m && (m.supported || m.installed) && m.defaultScore) {
       const sw = el("div", "who");
       sw.append(el("div", "name", t("Confidence threshold")), el("div", "sub", t("What the model is less sure of goes as written. Higher masks less, with fewer false alarms")));
@@ -52,12 +37,36 @@ window.pmFill = function (r, name) {
   draw(pmState);
   load();
 };
+// pmVal is a local model row's controls, Find with a local model's and
+// Read images with a local model's (the redact plugin's ocrRow; rigentei
+// on X asked for that row to look like this one): the model picked by
+// the app's menu (where there is more than one, or o.pick), Cancel while
+// it downloads, Delete model while it is off and on disk, then Off and
+// On. act(do, model) is the row's own route's; o.option is a model in
+// the menu (pmModelOption, the masking models').
+const pmVal = window.pmVal = function (m, act, o = {}) {
+  const val = el("div", "val");
+  if (o.pick || m.models?.length > 1) val.append(pmPick(m, (id) => act("pick", id), o.option));
+  if (pmBusy(m)) {
+    const c = el("button", "text", t("Cancel"));
+    c.onclick = () => act("cancel");
+    val.append(c);
+  } else if (m.installed && !m.on && m.managedWeights !== false) {
+    const x = el("button", "text", t("Delete model"));
+    x.onclick = async () => {
+      if (await confirmAction(t("Delete the model?"), t("Turning it on again downloads {size} again.", { size: fmtBytes(m.size) }), t("Delete"))) act("remove");
+    };
+    val.append(x);
+  }
+  val.append(segs([["off", t("Off")], ["on", t("On")]], m.on || m.downloading ? "on" : "off", (v) => act(v)));
+  return val;
+};
 // the local models to pick from (pii.Models), by the app's menu: what
 // each is, its size and whether it is downloaded
 const PM_MODELS = window.PM_MODELS = { "astrlink-guard": ["AstrLink Guard", "Chinese and English, few false alarms in code"], "privacy-filter": ["Privacy Filter", "OpenAI's, masks more ordinary values in code"] };
 // pmBusy is the model downloading (the one picked while another masks, too)
 const pmBusy = (m) => (m?.models || []).find((x) => x.downloading) || (m?.downloading ? m : null);
-function pmPick(m, pick) {
+function pmPick(m, pick, option = pmModelOption) {
   const b = el("button", "sess-pick pm-model");
   b.type = "button";
   menuOpener(b);
@@ -66,7 +75,7 @@ function pmPick(m, pick) {
   b.onclick = (e) => {
     e.stopPropagation();
     if (b.classList.contains("open")) return closeProtoMenu();
-    const opts = (m.models || []).map(pmModelOption);
+    const opts = (m.models || []).map(option);
     openProtoMenu(b, opts, m.model, (v) => v !== m.model && pick(v), "The local model", "sess-menu", "right");
   };
   return b;

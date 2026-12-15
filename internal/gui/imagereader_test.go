@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/pii"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // /api/image-reader is PP-OCR's state with the reader images are read by
@@ -72,6 +73,72 @@ func TestImageReaderRoutes(t *testing.T) {
 	}
 	if strings.Join(did, " ") != "download cancel remove" {
 		t.Errorf("ran %v", did)
+	}
+}
+
+// "Read images with a local model": on downloads PP-OCR where it isn't
+// on disk and keeps nothing turned off; off stops a download and keeps
+// images on the system's reader with PP-OCR on disk (settings'
+// ImageReaderSystem), which on gives back without a download; pick takes
+// the one model there is and refuses another. With nothing saved, a
+// PP-OCR on disk is on, as it was before there was a switch.
+func TestImageReaderOnOff(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	var did []string
+	st := pii.Status{Model: "pp-ocr", Name: pii.OCRName, Supported: true, ManagedWeights: true, Size: 31190469}
+	was := []any{ocrStatus, downloadOCR, cancelOCR, readerNow, systemReader}
+	t.Cleanup(func() {
+		ocrStatus, downloadOCR, cancelOCR = was[0].(func() pii.Status), was[1].(func(func()) error), was[2].(func())
+		readerNow, systemReader = was[3].(func() string), was[4].(func() string)
+	})
+	ocrStatus = func() pii.Status { return st }
+	downloadOCR = func(func()) error { did = append(did, "download"); st.Downloading = true; return nil }
+	cancelOCR = func() { did = append(did, "cancel"); st.Downloading = false }
+	readerNow = func() string { return "" }
+	systemReader = func() string { return "Vision" }
+	srv := webPageHandler(t, webHost{func() {}}, nil)
+	do := func(method, body string, want int) imageReaderJSON {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(method, "/api/image-reader", strings.NewReader(body)))
+		if rec.Code != want {
+			t.Fatalf("%s %s: %d %s", method, body, rec.Code, rec.Body)
+		}
+		var out imageReaderJSON
+		json.Unmarshal(rec.Body.Bytes(), &out)
+		return out
+	}
+	if got := do("GET", "", 200); got.On || len(got.Models) != 1 || got.Models[0].Model != "pp-ocr" || got.Models[0].Name != pii.OCRName {
+		t.Fatalf("not downloaded: %+v", got)
+	}
+	if got := do("POST", `{"do":"on"}`, 200); !got.On || !got.Downloading {
+		t.Fatalf("on: %+v", got)
+	}
+	if got := do("POST", `{"do":"off"}`, 200); got.On || got.Downloading || !settings.Load().ImageReaderSystem {
+		t.Fatalf("off while downloading: %+v, saved %v", got, settings.Load().ImageReaderSystem)
+	}
+	st.Installed = true
+	if got := do("GET", "", 200); got.On {
+		t.Fatalf("turned off, on disk: %+v", got)
+	}
+	if got := do("POST", `{"do":"on"}`, 200); !got.On || settings.Load().ImageReaderSystem {
+		t.Fatalf("on again: %+v", got)
+	}
+	do("POST", `{"do":"pick","model":"pp-ocr"}`, 200)
+	do("POST", `{"do":"pick","model":"tesseract"}`, http.StatusBadRequest)
+	if strings.Join(did, " ") != "download cancel" {
+		t.Errorf("ran %v: on with PP-OCR on disk downloads nothing", did)
+	}
+	// a user who downloaded PP-OCR before there was a switch
+	if err := settings.Save(settings.Settings{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := do("GET", "", 200); !got.On {
+		t.Fatalf("nothing saved, on disk: %+v", got)
 	}
 }
 

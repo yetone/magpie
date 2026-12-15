@@ -1,14 +1,18 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings › Privacy's PP-OCR (rigentei on X): a reader for the text in
-// images that runs on this computer, downloaded once. Its row is under
-// Advanced on every system (it was beside "Text in images" in Docker and
-// under Advanced on Windows): where the system has no reader of its own
-// Advanced is open, and Text in images' Unavailable goes once PP-OCR is
-// downloaded and comes back once it is deleted; where the system has
-// one, Advanced is folded.
-// Download shows its progress, read each second, then Delete model,
-// which asks first. Nothing it does moves the page. In every language,
-// Chromium and WebKit, in a wide window and a narrow one.
+// Settings › Privacy's Read images with a local model (rigentei on X: it
+// was a row named PP-OCRv6 with Download and Delete model; asked to look
+// like Find with a local model): PP-OCR, a reader for the text in images
+// that runs on this computer, picked in the app's menu (PP-OCRv6 alone so
+// far) beside Off and On. On downloads it once, its progress read each
+// second, and has images read by it; off has them read by the system's
+// own reader (Vision here), or by nothing where it has none (Docker),
+// which the row says and Text in images' Unavailable shows; off with it on
+// disk offers Delete model, which asks first. A PP-OCR downloaded before
+// there was a switch is on. The row is under Advanced on every system:
+// open where nothing reads images yet, folded where the system does.
+// Nothing it does moves the page. In every language, Chromium and
+// WebKit, in a wide window and a narrow one; `MAGPIE_ASSETS` selects older
+// assets to see it fail, `BROWSER` narrows a run.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -16,22 +20,39 @@ const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { reach, watchSettingsReads, settingsDrawn } = require("./reader.cjs");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const words = {
-  en: { none: "Unavailable", download: "Download", del: "Delete model", ok: "Delete", offer: "Reads text in images on this computer:", instead: "Reads text in images in place of Vision:", on: "Reads text in images (", downloading: "Downloading the model:" },
-  zh: { none: "不可用", download: "下载", del: "删除模型", ok: "删除", offer: "在这台电脑上识别图片中的文字：", instead: "代替 Vision 识别图片中的文字：", on: "正在识别图片中的文字（", downloading: "正在下载模型：" },
-  "zh-TW": { none: "無法使用", download: "下載", del: "刪除模型", ok: "刪除", offer: "在這台電腦上辨識圖片中的文字：", instead: "代替 Vision 辨識圖片中的文字：", on: "正在辨識圖片中的文字（", downloading: "正在下載模型：" },
-  ja: { none: "利用不可", download: "ダウンロード", del: "モデルを削除", ok: "削除", offer: "このコンピュータで画像内の文字を読み取ります：", instead: "Vision の代わりに画像内の文字を読み取ります：", on: "画像内の文字を読み取っています（", downloading: "モデルをダウンロード中：" },
-  de: { none: "Nicht verfügbar", download: "Herunterladen", del: "Modell löschen", ok: "Löschen", offer: "Liest Text in Bildern auf diesem Computer:", instead: "Liest Text in Bildern anstelle von Vision:", on: "Liest Text in Bildern (", downloading: "Modell wird geladen:" },
+  en: { name: "Read images with a local model", none: "Unavailable", del: "Delete model", ok: "Delete", cancel: "Cancel", off: "Off", on: "On",
+    offNone: "Off: nothing on this computer reads images. Turning it on downloads", offNoneGot: "Off: nothing on this computer reads images. The model is downloaded", offVision: "Off: images are read by Vision. Turning it on downloads", reading: "Reads text in images (", downloading: "Downloading the model:" },
+  zh: { name: "用本地模型识别图片", none: "不可用", del: "删除模型", ok: "删除", cancel: "取消", off: "关闭", on: "开启",
+    offNone: "已关闭，这台电脑无法识别图片。开启后会下载一次", offNoneGot: "已关闭，这台电脑无法识别图片。模型已下载", offVision: "已关闭，图片由 Vision 识别。开启后会下载一次", reading: "正在识别图片中的文字（", downloading: "正在下载模型：" },
+  "zh-TW": { name: "用本機模型辨識圖片", none: "無法使用", del: "刪除模型", ok: "刪除", cancel: "取消", off: "關閉", on: "開啟",
+    offNone: "已關閉，這台電腦無法辨識圖片。開啟後會下載一次", offNoneGot: "已關閉，這台電腦無法辨識圖片。模型已下載", offVision: "已關閉，圖片由 Vision 辨識。開啟後會下載一次", reading: "正在辨識圖片中的文字（", downloading: "正在下載模型：" },
+  ja: { name: "ローカルモデルで画像を読み取る", none: "利用不可", del: "モデルを削除", ok: "削除", cancel: "キャンセル", off: "オフ", on: "オン",
+    offNone: "オフ。このコンピュータでは画像を読み取れません。オンにすると", offNoneGot: "オフ。このコンピュータでは画像を読み取れません。モデルはダウンロード済み", offVision: "オフ。画像は Vision で読み取ります。オンにすると", reading: "画像内の文字を読み取っています（", downloading: "モデルをダウンロード中：" },
+  de: { name: "Bilder mit lokalem Modell lesen", none: "Nicht verfügbar", del: "Modell löschen", ok: "Löschen", cancel: "Abbrechen", off: "Aus", on: "An",
+    offNone: "Aus. Dieser Computer kann keine Bilder lesen. Einschalten lädt einmalig", offNoneGot: "Aus. Dieser Computer kann keine Bilder lesen. Das Modell ist geladen", offVision: "Aus. Bilder liest Vision. Einschalten lädt einmalig", reading: "Liest Text in Bildern (", downloading: "Modell wird geladen:" },
+  ko: { name: "로컬 모델로 이미지 읽기", none: "사용할 수 없음", del: "모델 삭제", ok: "삭제", cancel: "취소", off: "끔", on: "켬",
+    offNone: "끔. 이 컴퓨터에서는 이미지를 읽을 수 없어요. 켜면", offNoneGot: "끔. 이 컴퓨터에서는 이미지를 읽을 수 없어요. 모델은 다운로드되어 있어요", offVision: "끔. 이미지는 Vision에서 읽어요. 켜면", reading: "이미지 속 텍스트를 읽어요(", downloading: "모델 다운로드 중:" },
 };
 const SIZE = 31190469;
 
-// serve answers as magpie does: the reader images are read by is PP-OCR
-// once it is downloaded, else the system's; a download is done after two
-// reads of its state.
-function serve(lang, system, did) {
-  const ocr = { model: "pp-ocr", name: "PP-OCRv6", managedWeights: true, supported: true, installed: false, size: SIZE, reader: system, system };
-  let settings = { lang, theme: "light", redact: true, redactPersonal: true, imageReader: system };
+// serve answers as magpie does: on is PP-OCR on disk (or downloading)
+// and not turned off; the reader images are read by is PP-OCR while it is
+// on and on disk, else the system's; a download is done after two reads
+// of its state. installed starts it on disk with nothing saved, as for a
+// user who downloaded it before there was a switch.
+function serve(lang, system, did, installed = false) {
+  const ocr = { model: "pp-ocr", name: "PP-OCRv6", managedWeights: true, supported: true, installed, size: SIZE, system };
+  let turnedOff = false;
+  const now = () => {
+    ocr.on = !turnedOff && (ocr.installed || !!ocr.downloading);
+    ocr.reader = ocr.on && ocr.installed ? "PP-OCRv6" : system;
+    const { models, ...one } = ocr;
+    ocr.models = [one];
+    return ocr;
+  };
+  let settings = { lang, theme: "light", redact: true, redactPersonal: true, imageReader: now().reader };
   const state = { agents: [], profiles: [], settings };
   return async (r) => {
     const url = new URL(r.request().url());
@@ -41,20 +62,28 @@ function serve(lang, system, did) {
     if (url.pathname === "/api/state") return json(state);
     if (url.pathname === "/api/settings") {
       if (r.request().method() === "POST") settings = JSON.parse(r.request().postData());
-      return json({ ...settings, imageReader: ocr.reader });
+      return json({ ...settings, imageReader: now().reader });
     }
     if (url.pathname === "/api/image-reader") {
       if (r.request().method() === "POST") {
-        const { do: doing } = JSON.parse(r.request().postData());
-        did.push(doing);
-        if (doing === "download") Object.assign(ocr, { downloading: true, done: 0, total: SIZE });
-        if (doing === "remove") Object.assign(ocr, { installed: false, reader: system });
+        const { do: doing, model } = JSON.parse(r.request().postData());
+        did.push(model ? `${doing} ${model}` : doing);
+        if (doing === "on") {
+          turnedOff = false;
+          if (!ocr.installed) Object.assign(ocr, { downloading: true, done: 0, total: SIZE });
+        }
+        if (doing === "off") turnedOff = true;
+        if (doing === "off" || doing === "cancel") Object.assign(ocr, { downloading: false, done: 0, total: 0 });
+        if (doing === "remove") ocr.installed = false;
       } else if (ocr.downloading) {
         ocr.done += SIZE / 2;
-        if (ocr.done >= SIZE) Object.assign(ocr, { downloading: false, done: 0, total: 0, installed: true, reader: "PP-OCRv6" });
+        if (ocr.done >= SIZE) Object.assign(ocr, { downloading: false, done: 0, total: 0, installed: true });
       }
-      return json(ocr);
+      return json(now());
     }
+    // Find with a local model, on as by default, whose controls the row's
+    // are compared with
+    if (url.pathname === "/api/privacy-model") return json({ ...findModel, models: [findModel] });
     if (url.pathname === "/api/groups") return json({ models: [], groups: [], pools: [] });
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true, url: "http://127.0.0.1:3999" } });
     if (url.pathname.startsWith("/api/")) return json({});
@@ -64,14 +93,14 @@ function serve(lang, system, did) {
   };
 }
 
-async function open(engine, lang, width, system, did) {
+async function open(engine, lang, width, system, did, installed) {
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
   const page = await (await browser.newContext({ viewport: { width, height: 1400 } })).newPage();
   page.setDefaultTimeout(5000);
   page.setDefaultNavigationTimeout(60000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.route("**/*", serve(lang, system, did));
+  await page.route("**/*", serve(lang, system, did, installed));
   await watchSettingsReads(page);
   await page.goto("http://magpie.test/?view=settings&tab=privacy");
   await page.locator("#redactList .row").first().waitFor();
@@ -82,65 +111,97 @@ async function open(engine, lang, width, system, did) {
 const look = (page) => page.evaluate(() => {
   const r = document.querySelector("#imageReaderRow");
   if (!r) return null;
-  const list = r.parentElement.getBoundingClientRect(), b = r.getBoundingClientRect(), btn = r.querySelector("button.text").getBoundingClientRect();
+  const list = r.parentElement.getBoundingClientRect(), b = r.getBoundingClientRect();
+  const val = r.querySelector(".val"), find = document.querySelector("#privacyModelRow .val");
   return {
-    name: r.querySelector(".name").textContent,
-    sub: r.querySelector(".sub").textContent,
-    button: r.querySelector("button.text").textContent,
+    name: r.querySelector(".name")?.textContent,
+    sub: r.querySelector(".sub")?.textContent,
+    pick: r.querySelector(".val > button.sess-pick.pm-model")?.textContent || "",
+    seg: r.querySelector(".val .segs .opt.on")?.textContent || "",
+    buttons: [...r.querySelectorAll(".val > button.text")].map((x) => x.textContent),
+    // its controls, by kind, in order: Find with a local model's are a
+    // picker in the app's menu, then Off and On
+    like: find && val ? [...val.children].map((x) => x.className.replace(/\s*\bopen\b/, "")).join("|") : "",
     afterImages: r.previousElementSibling?.id === "redactImagesRow",
     inAdvanced: r.parentElement.id === "privacyMoreList",
-    inside: b.left >= list.left - 1 && b.right <= list.right + 1 && btn.right <= b.right + 1,
+    inside: !!val && b.left >= list.left - 1 && b.right <= list.right + 1 && [...val.children].every((x) => x.getBoundingClientRect().right <= b.right + 1),
     wide: document.documentElement.scrollWidth > document.documentElement.clientWidth,
     pill: document.querySelector("#redactImagesRow .static-pill")?.textContent || "",
     rows: document.querySelectorAll("#imageReaderRow").length,
   };
 });
-const where = (page) => page.evaluate(() => [scrollX, scrollY, document.querySelector("#view-settings").scrollTop]);
+const findModel = { model: "astrlink-guard", name: "AstrLink Guard", supported: true, installed: true, on: true, running: true, size: 39e6, defaultScore: 0.8, minScore: 0.8, managedWeights: true, folder: "/root/.cache/magpie/pii" };
+// where the page is scrolled, and how far the view can scroll
+const where = (page) => page.evaluate(() => {
+  const v = document.querySelector("#view-settings");
+  return { x: scrollX, y: scrollY, top: v.scrollTop, end: v.scrollHeight - v.clientHeight };
+});
+// nothing moved the page: where the view was, unless the row's shorter
+// line took that place away at the page's foot, then the foot
+const unmoved = (now, before, why) => assert.deepEqual([now.x, now.y, now.top], [before.x, before.y, Math.min(before.top, now.end)], why);
+const sub = (page, s, timeout) => page.waitForFunction((s) => document.querySelector("#imageReaderRow .sub")?.textContent.startsWith(s), s, timeout ? { timeout } : undefined);
+const seg = (page, v) => page.locator("#imageReaderRow .segs .opt", { hasText: new RegExp(`^${v}$`) });
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const [lang, w] of Object.entries(words)) {
     for (const width of [1100, 640]) {
-      test(`${engine} ${lang} ${width}px: PP-OCR downloaded where the system has no reader, and deleted`, async (t) => {
+      test(`${engine} ${lang} ${width}px: turned on where the system has no reader, off, and deleted`, async (t) => {
         const did = [];
         const { browser, page, errors } = await open(engine, lang, width, "", did);
         t.after(() => browser.close());
         await page.locator("#imageReaderRow").waitFor();
         await reach(page, page.locator("#imageReaderRow"));
         let m = await look(page);
-        assert.equal(m.name, "PP-OCRv6");
+        assert.equal(m.name, w.name);
         assert(m.inAdvanced && !m.afterImages, "under Advanced");
         assert.equal(await page.locator("#privacyMore").evaluate((d) => d.open), true, "open, with nothing to read images yet");
-        assert(m.sub.startsWith(w.offer), m.sub);
-        assert.equal(m.button, w.download);
+        assert.equal(m.pick, "PP-OCRv6", "the model, picked in the app's menu");
+        assert.equal(m.seg, w.off);
+        assert.deepEqual(m.buttons, []);
+        assert(m.sub.startsWith(w.offNone), m.sub);
         assert.equal(m.pill, w.none);
         assert(m.inside && !m.wide, "inside the page");
 
-        // the row ends the page: the button is wheeled clear of the view's
-        // floating ends too, as a reader would
-        await reach(page, page.locator("#imageReaderRow button.text"));
+        // the row is near the page's foot: On is wheeled clear of the
+        // view's floating ends too, as a reader would
+        await reach(page, seg(page, w.on));
         const before = await where(page);
-        await page.locator("#imageReaderRow button.text").click();
-        await page.waitForFunction((s) => document.querySelector("#imageReaderRow .sub")?.textContent.startsWith(s), w.downloading);
-        // read again each second until it is on disk
-        await page.waitForFunction((s) => document.querySelector("#imageReaderRow .sub")?.textContent.startsWith(s), w.on, { timeout: 6000 });
+        await seg(page, w.on).click();
+        await sub(page, w.downloading);
         m = await look(page);
-        assert.equal(m.button, w.del);
+        assert.equal(m.seg, w.on);
+        assert.deepEqual(m.buttons, [w.cancel], "Cancel while it downloads");
+        // read again each second until it is on disk
+        await sub(page, w.reading, 6000);
+        m = await look(page);
+        assert.equal(m.seg, w.on);
+        assert.deepEqual(m.buttons, [], "no Delete model while it is on");
         assert.equal(m.pill, "", "read on this computer now");
         assert.equal(m.rows, 1);
-        assert.deepEqual(await where(page), before, "the download moved nothing");
+        unmoved(await where(page), before, "the download moved nothing");
 
-        await page.locator("#imageReaderRow button.text").click();
-        await page.locator("dialog.action-confirm button", { hasText: new RegExp(`^${w.ok}$`) }).click();
-        await page.waitForFunction((s) => document.querySelector("#imageReaderRow button.text")?.textContent === s, w.download);
+        await seg(page, w.off).click();
+        await sub(page, w.offNoneGot);
         m = await look(page);
-        assert.equal(m.pill, w.none, "unread again once it is deleted");
+        assert.equal(m.seg, w.off);
+        assert.equal(m.pill, w.none, "unread again, turned off");
+        assert.deepEqual(m.buttons, [w.del]);
+        assert(m.inside && !m.wide, "inside the page with Delete model too");
+
+        await reach(page, page.locator("#imageReaderRow .val > button.text"));
+        await page.locator("#imageReaderRow .val > button.text").click();
+        await page.locator("dialog.action-confirm button", { hasText: new RegExp(`^${w.ok}$`) }).click();
+        await sub(page, w.offNone);
+        m = await look(page);
+        assert.deepEqual(m.buttons, []);
+        assert.equal(m.pill, w.none);
         assert.equal(await page.locator("#privacyMore").evaluate((d) => d.open), true, "still open");
-        assert.deepEqual(did, ["download", "remove"]);
+        assert.deepEqual(did, ["on", "off", "remove"]);
         assert.deepEqual(errors, []);
       });
     }
 
-    test(`${engine} ${lang}: PP-OCR under Advanced where the system reads images`, async (t) => {
+    test(`${engine} ${lang}: under Advanced where the system reads images, off till turned on`, async (t) => {
       const did = [];
       const { browser, page, errors } = await open(engine, lang, 640, "Vision", did);
       t.after(() => browser.close());
@@ -148,16 +209,44 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       let m = await look(page);
       assert(m.inAdvanced && !m.afterImages, "under Advanced");
       assert.equal(await page.locator("#privacyMore").evaluate((d) => d.open), false, "folded");
+      await reach(page, page.locator("#privacyMore > summary"));
       await page.locator("#privacyMore > summary").click();
       await reach(page, page.locator("#imageReaderRow"));
       m = await look(page);
-      assert(m.sub.startsWith(w.instead), m.sub);
+      assert.equal(m.name, w.name);
+      assert(m.sub.startsWith(w.offVision), m.sub);
+      assert.equal(m.seg, w.off);
       assert.equal(m.pill, "");
       assert(m.inside && !m.wide, "inside the page");
       assert.deepEqual(did, []);
       assert.deepEqual(errors, []);
     });
   }
+
+  test(`${engine}: a PP-OCR downloaded before there was a switch is on, its model in the app's menu`, async (t) => {
+    const did = [];
+    const { browser, page, errors } = await open(engine, "en", 1100, "Vision", did, true);
+    t.after(() => browser.close());
+    await page.locator("#imageReaderRow").waitFor({ state: "attached" });
+    await reach(page, page.locator("#privacyMore > summary"));
+    await page.locator("#privacyMore > summary").click();
+    await reach(page, page.locator("#imageReaderRow"));
+    await sub(page, words.en.reading);
+    const m = await look(page);
+    assert.equal(m.seg, "On");
+    assert.deepEqual(m.buttons, []);
+    await page.locator("#privacyModelRow .val .segs").waitFor();
+    assert.equal(m.like, "sess-pick pm-model|segs", "the same controls as Find with a local model's");
+    await reach(page, page.locator("#imageReaderRow .pm-model"));
+    await page.locator("#imageReaderRow .pm-model").click();
+    const item = page.locator(".sess-menu .pm-item", { hasText: "PP-OCRv6" });
+    await item.waitFor();
+    assert.equal(await page.locator(".sess-menu .pm-item").count(), 1, "PP-OCRv6 alone so far");
+    assert.match(await item.textContent(), /downloaded/);
+    await page.keyboard.press("Escape");
+    assert.deepEqual(did, [], "nothing turned off or downloaded by drawing it");
+    assert.deepEqual(errors, []);
+  });
 
   test(`${engine}: Advanced closed by hand stays closed`, async (t) => {
     const { browser, page, errors } = await open(engine, "en", 1100, "", []);
@@ -177,7 +266,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.deepEqual(errors, []);
   });
 
-  test(`${engine}: images turned off take PP-OCR's row away`, async (t) => {
+  test(`${engine}: images turned off take the row away`, async (t) => {
     const { browser, page, errors } = await open(engine, "en", 1100, "", []);
     t.after(() => browser.close());
     await page.locator("#imageReaderRow").waitFor();

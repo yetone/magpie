@@ -20,17 +20,19 @@ const { reach, watchSettingsReads, settingsDrawn } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const words = {
-  en: { adv: "Advanced", folder: "Models folder", strict: "Hold back requests with unread images" },
-  zh: { adv: "高级", folder: "模型文件夹", strict: "图片无法识别时拦截请求" },
-  "zh-TW": { adv: "進階", folder: "模型資料夾", strict: "圖片無法辨識時攔截請求" },
-  ja: { adv: "詳細設定", folder: "モデルのフォルダー", strict: "読み取れない画像を含むリクエストを止める" },
-  de: { adv: "Erweitert", folder: "Modellordner", strict: "Anfragen mit ungelesenen Bildern zurückhalten" },
+  en: { adv: "Advanced", folder: "Models folder", ocr: "Read images with a local model", strict: "Hold back requests with unread images" },
+  zh: { adv: "高级", folder: "模型文件夹", ocr: "用本地模型识别图片", strict: "图片无法识别时拦截请求" },
+  "zh-TW": { adv: "進階", folder: "模型資料夾", ocr: "用本機模型辨識圖片", strict: "圖片無法辨識時攔截請求" },
+  ja: { adv: "詳細設定", folder: "モデルのフォルダー", ocr: "ローカルモデルで画像を読み取る", strict: "読み取れない画像を含むリクエストを止める" },
+  de: { adv: "Erweitert", folder: "Modellordner", ocr: "Bilder mit lokalem Modell lesen", strict: "Anfragen mit ungelesenen Bildern zurückhalten" },
+  ko: { adv: "고급", folder: "모델 폴더", ocr: "로컬 모델로 이미지 읽기", strict: "읽지 못한 이미지가 있는 Request 차단" },
 };
 const model = { model: "astrlink-guard", name: "AstrLink Guard", supported: true, installed: true, on: true, running: true, size: 39e6, defaultScore: 0.8, minScore: 0.8, managedWeights: true, folder: "/root/.cache/magpie/pii" };
 
 function serve(lang, system) {
   const settings = { lang, theme: "light", redact: true, redactPersonal: true, imageReader: system };
-  const ocr = { model: "pp-ocr", name: "PP-OCRv6", managedWeights: true, supported: true, installed: true, size: 31190469, reader: "PP-OCRv6", system };
+  const ocr = { model: "pp-ocr", name: "PP-OCRv6", managedWeights: true, supported: true, installed: true, on: true, size: 31190469, reader: "PP-OCRv6", system };
+  ocr.models = [{ ...ocr }];
   return async (r) => {
     const url = new URL(r.request().url());
     const json = (data) => r.fulfill({ json: data });
@@ -92,7 +94,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const [f] = m.folds;
           assert.equal(f.label, w.adv);
           assert(f.last, "Advanced is the page's last line");
-          assert.deepEqual(f.rows, [w.folder, "PP-OCRv6", w.strict, ...keep], "the local model's, PP-OCR's, the images' own, then the gateway's");
+          assert.deepEqual(f.rows, [w.folder, w.ocr, w.strict, ...keep], "the local model's, the local image reader's, the images' own, then the gateway's");
           assert.equal(f.open, !system, system ? "folded where the system reads images" : "open where nothing reads images");
           if (system) {
             const sum = page.locator("#privacyMore > summary");

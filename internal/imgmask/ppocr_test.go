@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/ppocr"
+	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // ppTestFiles are PP-OCR's files for the tests that read with it, from
@@ -40,15 +42,16 @@ func usePPTestFiles(t testing.TB) {
 // fakePP has PP-OCR on disk or not, its files at files, for the test.
 func fakePP(t testing.TB, on bool, files func() (string, string, string)) {
 	t.Helper()
-	wasOn, wasFiles := ppInstalled, ppFiles
+	wasOn, wasFiles, wasWanted := ppInstalled, ppFiles, ppWanted
 	ppInstalled = func() bool { return on }
+	ppWanted = func() bool { return true }
 	if files != nil {
 		ppFiles = files
 	}
 	ppUnload()
 	purge()
 	t.Cleanup(func() {
-		ppInstalled, ppFiles = wasOn, wasFiles
+		ppInstalled, ppFiles, ppWanted = wasOn, wasFiles, wasWanted
 		ppUnload()
 		purge()
 	})
@@ -97,6 +100,55 @@ func TestPPOCRWhenDownloaded(t *testing.T) {
 	pp.mu.Unlock()
 	if loaded != nil || idle != nil {
 		t.Error("PP-OCR stayed loaded after its files went")
+	}
+}
+
+// Settings › Privacy's "Read images with a local model" turned off has
+// images read by the system's own reader with PP-OCR on disk, and lets a
+// loaded PP-OCR go; turned on, PP-OCR reads them again. It is off only
+// where the user turned it off: with nothing saved, a downloaded PP-OCR
+// reads images, as before there was a switch.
+func TestPPOCRTurnedOff(t *testing.T) {
+	// The settings it saves go to a home of its own. Only this test's:
+	// the package's others read images with the system's real reader,
+	// and Vision fails in a home with nothing in it.
+	home := t.TempDir()
+	testenv.SetHome(t, home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	fakePP(t, true, nil)
+	ppWanted = func() bool { return !settings.Shared().ImageReaderSystem }
+	sys := system()
+	if _, ok := engine().(ppEngine); !ok {
+		t.Fatalf("nothing saved: read by %T, want PP-OCR", engine())
+	}
+	pp.mu.Lock()
+	pp.r, pp.idle = &ppocr.Reader{}, time.AfterFunc(time.Hour, func() {})
+	pp.mu.Unlock()
+	if err := settings.SetImageReaderSystem(true); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { settings.SetImageReaderSystem(false) })
+	if got := engine(); got != sys {
+		t.Fatalf("turned off: read by %T, want the system's %T", got, sys)
+	}
+	want := ""
+	if sys != nil {
+		want = sys.Name()
+	}
+	if got := Available(); got != want {
+		t.Fatalf("turned off: Available = %q, want %q", got, want)
+	}
+	pp.mu.Lock()
+	loaded := pp.r
+	pp.mu.Unlock()
+	if loaded != nil {
+		t.Error("PP-OCR stayed loaded after it was turned off")
+	}
+	if err := settings.SetImageReaderSystem(false); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := engine().(ppEngine); !ok || Available() != "PP-OCRv6" {
+		t.Fatalf("turned on again: read by %v (%q)", engine(), Available())
 	}
 }
 

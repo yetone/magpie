@@ -9,6 +9,7 @@ import (
 
 	"github.com/yetone/magpie/internal/pii"
 	"github.com/yetone/magpie/internal/ppocr"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // PP-OCR, downloaded from Settings → Privacy (pii.DownloadOCR), reads
@@ -17,10 +18,13 @@ import (
 // and the Docker image has none. It is loaded on the first image read and
 // let go after ppIdle with none, as the masking models are.
 
-// ppInstalled and ppFiles are pii's; vars for tests.
+// ppInstalled and ppFiles are pii's, ppWanted Settings › Privacy's
+// "Read images with a local model" (off: settings.ImageReaderSystem);
+// vars for tests.
 var (
 	ppInstalled = pii.OCRInstalled
 	ppFiles     = pii.OCRFiles
+	ppWanted    = func() bool { return !settings.Shared().ImageReaderSystem }
 )
 
 // ppIdle is how long PP-OCR stays loaded with no image to read.
@@ -100,10 +104,10 @@ func ppUnload() {
 }
 
 // current is the engine images are read by now: PP-OCR while it is on
-// disk, else the system's own (nil when it has none). Deleting PP-OCR
-// lets it go.
+// disk and not turned off, else the system's own (nil when it has none).
+// Deleting PP-OCR, or turning it off, lets it go.
 func current() Engine {
-	if ppInstalled() {
+	if ppInstalled() && ppWanted() {
 		return ppEngine{}
 	}
 	pp.mu.Lock()
