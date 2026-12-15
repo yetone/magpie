@@ -25,6 +25,7 @@ func TestTaggedReposFromTheBuiltList(t *testing.T) {
 		{Spec: "github:a/few", Repo: "a/few", Package: "few", Stars: 2, Icon: "data:image/svg+xml;base64,AAAA"},
 		{Spec: "github:b/many", Repo: "b/many", Package: "many", Stars: 90, Kind: "page"},
 		{Spec: "mine", Repo: "c/mine", Package: "mine", Stars: 5},
+		{Spec: "github:g/priv", Repo: "g/priv", Package: "priv", Stars: 1, Kind: "privacy"},
 		{Spec: "https://evil.example/x.tgz", Repo: "d/evil", Package: "evil", Stars: 999},
 		{Spec: "github:e/odd", Repo: "e/odd", Package: "odd", Kind: "shell", Stars: 999},
 		{Spec: "github:f/bad", Repo: "f/bad", Package: "Not A Name", Stars: 999},
@@ -68,11 +69,14 @@ func TestTaggedReposFromTheBuiltList(t *testing.T) {
 	for _, x := range l {
 		got = append(got, x.Repo)
 	}
-	if strings.Join(got, " ") != "b/many c/mine a/few" {
+	if strings.Join(got, " ") != "b/many c/mine a/few g/priv" {
 		t.Fatalf("listed %v", got)
 	}
 	if l[2].Icon == "" {
 		t.Error("the icon the file kept was dropped")
+	}
+	if l[3].Kind != "privacy" {
+		t.Errorf("privacy kind %q, want privacy", l[3].Kind)
 	}
 	if gh.Load() != 0 {
 		t.Fatalf("GitHub was asked %d times with the list at hand", gh.Load())
@@ -91,7 +95,7 @@ func TestTaggedReposFromTheBuiltList(t *testing.T) {
 	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(file(time.Now(), good...)) }))
 	defer srv2.Close()
 	catalogURLs = []string{"http://127.0.0.1:1", srv2.URL}
-	if l, err := TaggedRepos(context.Background()); err != nil || len(l) != 3 {
+	if l, err := TaggedRepos(context.Background()); err != nil || len(l) != 4 {
 		t.Fatalf("second address: %d, %v", len(l), err)
 	}
 

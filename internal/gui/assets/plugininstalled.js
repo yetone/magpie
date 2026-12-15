@@ -13,7 +13,7 @@ window.pmInstalled = function ({ es, st, everything, entryOf, kindOf, srcOf, nam
   const sorted = es.map((e) => {
     const l = card.get(e);
     if (l) return { e, kind: kindOf(l), src: srcOf(l) };
-    const kind = e.middleware || e.isMiddleware || e.gateway || e.isGateway ? "mw" : e.agent || e.isAgent ? "ag" : e.tools?.length && !e.providers?.length ? "tl" : e.page && !e.providers?.length ? "pg" : "pv";
+    const kind = e.middleware || e.isMiddleware || e.gateway || e.isGateway ? "mw" : e.isPrivacy ? "pm" : e.agent || e.isAgent ? "ag" : e.tools?.length && !e.providers?.length ? "tl" : e.page && !e.providers?.length ? "pg" : "pv";
     return { e, kind, src: isGit(e.spec) ? "gh" : name(e.spec).startsWith("@magpie-community/") ? "ours" : "third" };
   });
   const kinds = ORDER.filter((k) => sorted.some((x) => x.kind === k));

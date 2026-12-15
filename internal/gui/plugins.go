@@ -188,6 +188,9 @@ type pluginEntryJSON struct {
 	// (plugin.SaysPage): a page whose module of its own, if any, is its
 	// page's service, so its row is a page's and not a provider's
 	IsPage bool `json:"isPage,omitempty"`
+	// IsPrivacy is whether its package declares a local masking model
+	// launcher (magpie.privacyModels), said of one switched off too (#10170)
+	IsPrivacy bool `json:"isPrivacy,omitempty"`
 	// Page is the page it adds to the window (magpie.page), said of one
 	// switched off too: what the row shows before it is turned on, with
 	// what the page may read of magpie's
@@ -414,6 +417,7 @@ func pluginsState(ctx context.Context, w Windows) pluginsJSON {
 		// background and the button would come and go with them
 		j.OptionsExample = plugin.OptionsExample(plugin.Target(e.Spec))
 		if p, _ := plugin.PrivacyModels(plugin.Target(e.Spec)); p != nil {
+			j.IsPrivacy = true
 			j.InMagpieOnly = plugin.InMagpieOnly(plugin.Target(e.Spec))
 			if j.InMagpieOnly {
 				j.Named = false
