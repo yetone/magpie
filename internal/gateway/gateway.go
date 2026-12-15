@@ -9283,6 +9283,9 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			// away, as the thinking part it takes (#494)
 			body = mistralThinking(body)
 			body = mistralImageLimit(body)
+			// and without the OpenAI fields its schema has no room for,
+			// store first (CyberCaius on Discord, DeepSeek Harness)
+			body = mistralChatFit(body)
 		}
 		if isKimi(p, proto) {
 			// another vendor's reasoning_details (MiMo's, with a stream's
@@ -11388,6 +11391,7 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 			// extra_forbidden (#4906)
 			body = mistralThinking(body)
 			body = mistralImageLimit(body)
+			body = mistralChatFit(body)
 		}
 		if to == provider.Responses && !keepsLoneNone(p) {
 			// the "none" buildResponses keeps for a request that turned
@@ -12222,6 +12226,14 @@ var leadingRejectedOptionalField = lazyre.New("(?i)^\\s*([a-z_]+)\\s+is\\s+(?:un
 // another field's value named so is that value's refusal (#9114).
 var valueRejectedForField = lazyre.New("(?i)['\"\\x60][^'\"\\x60]{0,64}['\"\\x60]\\s+is\\s+(?:unsupported|not supported)\\s+for\\s+['\"\\x60]([a-z_]+)['\"\\x60]")
 
+// extraInputsField is a field named before Pydantic's "Extra inputs are
+// not permitted", as a line of its own: Mistral's "store: Extra inputs are
+// not permitted" (code 3051, CyberCaius on Discord), a "body.store: …", or
+// Pydantic's own "store\n  Extra inputs are not permitted [type=…]". Only
+// a bare name at a line's start, or after a "; " between errors, so a
+// nested field's ("messages.1.store: …") is not taken for the top-level one.
+var extraInputsField = lazyre.New("(?im)(?:^|;)\\s*(?:body\\.)?([a-z_]+)(?:[ \\t]*:[ \\t]*|[ \\t]*\\r?\\n[ \\t]*)extra inputs are not permitted\\b")
+
 // unsupportedFieldList is a vendor naming one or more fields it won't take
 // after a colon: Poe's "This bot does not support these request fields:
 // google" (#7821), or NVIDIA NIM's "Unsupported parameter(s)" (#6132).
@@ -12305,6 +12317,11 @@ func unsupportedOptionalField(fault any, field string) bool {
 		if match := leadingRejectedOptionalField.FindStringSubmatch(v); match != nil && match[1] == field {
 			return true
 		}
+		for _, match := range extraInputsField.FindAllStringSubmatch(v, -1) {
+			if match[1] == field {
+				return true
+			}
+		}
 	case []any:
 		for _, item := range v {
 			if unsupportedOptionalField(item, field) {
@@ -12325,6 +12342,7 @@ func unsupportedOptionalField(fault any, field string) bool {
 			return false
 		}
 		param, _ := v["param"].(string)
+		param = strings.TrimPrefix(param, "body.")
 		if param != "" && param != field {
 			return false
 		}
