@@ -763,6 +763,9 @@ func saidSessions() []saidSession {
 			}
 		}
 		ss.sig = strconv.FormatInt(size, 10) + "/" + strconv.FormatInt(int64(mod), 10)
+		if s.Agent == "kirocrew" {
+			ss.sig += "/" + fs[0].m().rev
+		}
 		ss.grow = saidGrows(s)
 		out = append(out, ss)
 	}

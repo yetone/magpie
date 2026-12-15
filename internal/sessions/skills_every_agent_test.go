@@ -38,6 +38,7 @@ var skillsCounted = map[string]struct {
 	"alma":           {test: "TestAlmaSessions"},
 	"droid":          {test: "TestDroidToolsAndSkills"},
 	"liveagent":      {test: "TestLiveAgentSessions"},
+	"kirocrew":       {none: "the Crew reader takes only the words exchanged, not tool activity from its backend"},
 
 	"opencode":     {test: "TestOpenCodeToolsAndSkills"},
 	"cline":        {test: "TestClineToolsAndSkills"},

@@ -919,6 +919,29 @@ Codex's newest rollout's last line before magpie restarts Codex
 `TestSettleReadsKeepsWhatWasThere`, `TestSessionReadsRoutes`,
 `sessions-reads.test.cjs`.
 
+Kiro Crew's conversations ([`kirocrew.go`](../../internal/sessions/kirocrew.go))
+were checked against Kiro Crew 0.15.0 on macOS. Magpie reads
+`sessions/<id>.jsonl` under the [home used for its settings](../../internal/kirocrew/home.go)
+(`KIROCREW_HOME` or `~/.kiro/crew`). The `kirocrew` consent covers this
+store independently of the backend, including KAS. Only regular files
+with a Crew metadata header and persistent memory mode are listed. Missing
+and null modes mean legacy persistent. Incognito, temporary, unknown and
+malformed modes also block transcript reads and search through
+an older row. A rewrite may preserve both size and mtime, so discovery,
+summary and search use the file's change time or, while the clock can
+still repeat that stamp or when unavailable, a digest of the file.
+The conversation list skips files without a prompt or reply, even when
+already named. The title falls back to the first prompt, then the first
+reply for a session without a prompt. The transcript and search use
+user and assistant text, leaving out tools, instructions and status events.
+Crew escapes non-ASCII text in JSON, so a search with non-ASCII words
+matches decoded text without requiring those bytes in the file.
+Crew's files stay read only, with no in-place resume, deletion or calls
+reader. Crew credits are not token counts or a USD cost.
+Tests include `TestKiroCrewPrivacy`, `TestKiroCrewSessions` and
+`TestKiroCrewPreservedMtime` in
+[`kirocrew_test.go`](../../internal/sessions/kirocrew_test.go).
+
 LiveAgent's sessions (#6741,
 [`liveagent.go`](../../internal/sessions/liveagent.go)) are K-brain's
 `<root>/sessions/<project>/<id>/session.jsonl` (older ones right under

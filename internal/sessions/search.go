@@ -399,6 +399,11 @@ func searchSession(ctx context.Context, s Session, needle string, typed bool) (H
 		return Hit{}, false, ErrNoTranscript
 	}
 	raw := rawNeedle(needle)
+	// Crew writes non-ASCII text as JSON escapes. Neither the file nor
+	// the line can be ruled out by looking for a literal Chinese word.
+	if s.Agent == "kirocrew" && len(needle) != utf8.RuneCountInString(needle) {
+		raw = ""
+	}
 	if linesFile(s) && !mayHold(ctx, s.Path, raw) {
 		return Hit{}, false, nil
 	}
