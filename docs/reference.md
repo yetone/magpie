@@ -4321,7 +4321,9 @@ The release targets and `make app` pack the UI's files into one zip first
 (`make assets-pack`, `build/assetpack`; embedded by `-tags packedassets`),
 which takes about 6 MB off each binary, and gzip the JSON snapshots the
 library's market and Codex's catalog ship with (`build/datapack`), about
-0.9 MB more. `make build`, `make cli` and the tests embed the tree as it is.
+0.9 MB more. The chat page's zip goes in with its text as Zstandard and
+without the KaTeX .woff and .ttf fonts no browser loads beside their .woff2
+(`build/chatpack`), about 0.6 MB more. `make build`, `make cli` and the tests embed the tree as it is.
 
 Linux needs `libgtk-3-dev` and `libwebkit2gtk-4.1-dev` for the app build
 (the Makefile adds the `gtk3` tag; with plain `go build`, pass `-tags gtk3`);

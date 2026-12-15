@@ -26,7 +26,7 @@ import (
 // whose sha256 the release has, its one API origin is magpie's own path,
 // and magpie.js (served as chatPageScript) is loaded before its script.
 func TestChatPageIsTheRelease(t *testing.T) {
-	sum := sha256.Sum256(chatDemoZip)
+	sum := sha256.Sum256(chatDemoRelease(t))
 	if hex.EncodeToString(sum[:]) != chatDemoSHA256 {
 		t.Fatal("the embedded chat-demo zip isn't v0.1.1's")
 	}
