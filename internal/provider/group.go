@@ -286,6 +286,20 @@ type Group struct {
 	// PatienceOff gives the agent the last one's error once each has been
 	// asked.
 	Patience int `json:"patience,omitempty"`
+	// WaitFull keeps a request on the member routing picked when that
+	// member's key or account is only full — its requests at once
+	// (MaxConcurrency) all out, or its minute's (MaxRPM) sent — rather
+	// than handing it to the next member with room (Goodwu on Discord:
+	// ZCode at three at once with 90% of its quota left, and the three
+	// more sent together spent the Codex quota kept for other work). It
+	// waits in that one's queue, within its QueueLimit and QueueWait;
+	// the next member is asked once those run out, or the member fails,
+	// rests or runs out of quota. Another key or account of the same
+	// provider with room still takes it. A member with no limit never
+	// waits. Off, the default, a full member gives way (laneMate,
+	// waitMate in the gateway). Every routing but Manual, which has one
+	// member to send to.
+	WaitFull bool `json:"waitFull,omitempty"`
 	// Off are the members switched off: kept where they are in the
 	// order, with their rules, but sent nothing until switched on again,
 	// so trying a group without one doesn't mean taking it out.

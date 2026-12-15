@@ -214,6 +214,15 @@ type lane struct {
 // behind its long turns, in every routing, until its own were cut by hand.
 // A kept request within a turn instead waits on its own account, still
 // bounded by QueueLimit and QueueWait (staysWithin, #9058).
+//
+// A group that waits for a full member (Group.WaitFull, Goodwu on
+// Discord) gives way only as a provider asked by itself does: to another
+// key or account of the full one's provider, never to another member's,
+// whose quota the user keeps for other work. The request waits in the
+// full one's queue, bounded as above, and goes to the next member only
+// once turned away from it or once it fails; one that rests while the
+// request waits (failed, out of quota) gives way to any member with
+// room, as in any group.
 
 // errQueueFull and errQueueWait turn a request away from a lane: its queue
 // at its bound, or the request waited as long as it may.
@@ -387,7 +396,8 @@ func (l *lanes) free(who string, limit int) bool {
 
 // laneMate is where, after i, the first candidate is with a slot free now
 // and room in its minute — another key or account of cands[i]'s provider,
-// or in a routing group any member — when cands[i]'s key or account is
+// or with group (a routing group that doesn't wait for a full member,
+// Group.WaitFull) any member — when cands[i]'s key or account is
 // full, or has sent its MaxRPM in the last minute; -1 when it isn't
 // full, gave way once already, or none has room. A reserve is never one
 // (keepAtOnce): it is held back for its provider not to be used from more
@@ -430,7 +440,7 @@ func restedUntil(c candidate) (time.Time, bool) {
 // waitMate is, for a request waiting in the full lane of cands[i], the
 // first other candidate in routing's order that would take it now, with
 // its slot taken for it (release): another key or account of cands[i]'s
-// provider, or in a routing group any member, not tried yet by this
+// provider, or with group any member (as laneMate), not tried yet by this
 // request, not one that gave way (gave), not resting, with a slot free and
 // room in its minute, and not held back as a reserve as its provider's
 // accounts stand now (keepAtOnce over them as the rests are now, so a

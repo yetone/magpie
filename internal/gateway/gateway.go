@@ -4799,6 +4799,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		streams = strings.Contains(r.URL.Path, "streamGenerateContent")
 	}
 	gaveWay := map[string]bool{} // keys and accounts that gave way, full, to one free (laneMate, waitMate)
+	// a full member gives way to another member of the group with room,
+	// unless the group waits for it (Group.WaitFull, Goodwu on Discord):
+	// then only another key or account of its own provider takes it, as
+	// for a provider asked by itself
+	spill := isGroup && !g.WaitFull
 	// the slot a request waiting in a full lane took of the key or account
 	// it went to instead (waitMate), for that one's try; given back if it
 	// isn't the one tried next, or when serve ends with it unused
@@ -5038,7 +5043,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			cands = slices.Insert(slices.Delete(slices.Clone(cands), busyAt, busyAt+1), i, m)
 			i--
 			continue
-		} else if j := s.laneMate(cands, i, isGroup, gaveWay); j > i {
+		} else if j := s.laneMate(cands, i, spill, gaveWay); j > i {
 			// its key or account is full, and another of its provider's,
 			// or of its group, has a slot free: that one is asked first,
 			// this one keeps its place after it (#892)
@@ -5946,7 +5951,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				var move func() (bool, time.Time)
 				if !staysWithin(aff, c) && !busyHere {
 					move = func() (bool, time.Time) {
-						m, rel, next, ok := s.waitMate(cands, i, isGroup, gaveWay, all)
+						// in a group that waits for a full member, one
+						// that rests meanwhile (failed, out of quota) is no
+						// longer only full: the request may go to any
+						// member with room, as in any group
+						spills := spill
+						if isGroup && !spills {
+							_, spills = restedUntil(c)
+						}
+						m, rel, next, ok := s.waitMate(cands, i, spills, gaveWay, all)
 						if !ok {
 							return false, next
 						}

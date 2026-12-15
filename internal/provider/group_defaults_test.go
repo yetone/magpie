@@ -49,15 +49,16 @@ func TestGroupDefaultsUnlessItsOwn(t *testing.T) {
 		t.Fatalf("after refusals: %s", none.Waits())
 	}
 
-	// Wait, a minute and Keeps its place are kept as the group's own
+	// Wait, a minute, Keeps its place and Waits for a full member are kept
+	// as the group's own
 	if err := Save(Provider{ID: "a", Name: "a", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"x"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveGroup(Group{Name: "Own", Members: []string{"a/x"}, Routing: Ordered, FirstToken: FirstTokenWait, Patience: PatienceDefault, NoSink: true}); err != nil {
+	if err := SaveGroup(Group{Name: "Own", Members: []string{"a/x"}, Routing: Ordered, FirstToken: FirstTokenWait, Patience: PatienceDefault, NoSink: true, WaitFull: true}); err != nil {
 		t.Fatal(err)
 	}
 	g, _, _ := FindGroup("group/own")
-	if g.FirstToken != FirstTokenWait || g.Patience != PatienceDefault || !g.NoSink {
+	if g.FirstToken != FirstTokenWait || g.Patience != PatienceDefault || !g.NoSink || !g.WaitFull {
 		t.Fatalf("saved: %+v", g)
 	}
 	// Sink and NoSink both: Sink
