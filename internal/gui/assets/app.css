@@ -4726,7 +4726,9 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
 .add-models .detect-row { flex-wrap: wrap; row-gap: 6px; }
 .add-models .detect-row input { flex: 1 1 160px; min-width: 0; }
 .add-models-acts { display: flex; flex: none; gap: 8px; }
-.add-models-list { max-height: 260px; overflow-y: auto; }
+/* fetched chips and embedding/rerank groups flow inside the dialog's own
+   body instead of nesting scrollers or crushing .mchips next to .rgroup (#10254) */
+.add-models-list .mchips { max-height: none; overflow-y: visible; }
 .add-models-list .hint.err { color: var(--red); }
 /* an embedding or rerank kind under Fetch models: its ids, and the path
    they are asked on (solider1394 on X) */

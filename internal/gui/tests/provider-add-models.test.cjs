@@ -17,8 +17,9 @@ const { chromium, webkit } = require("playwright");
 const assets = path.resolve(__dirname, "../assets");
 const URL_ = "https://relay.example.com/v1";
 const listed = Array.from({ length: 30 }, (_, i) => ({ id: i < 3 ? ["gpt-5.5", "claude-sonnet-5", "deepseek-v4"][i] : `m-${String(i).padStart(2, "0")}`, ...(i === 1 ? { name: "Claude Sonnet 5" } : {}) }));
+const embedListed = Array.from({ length: 8 }, (_, i) => `embed-vision-25121${i}`);
 
-function serve(lang, posts, refuse) {
+function serve(lang, posts, refuse, extraList = {}) {
   const providers = { providers: [{ id: "anthropic", name: "Anthropic", icon: "anthropic", preset: "anthropic", models: [], agents: [], key: { set: true, masked: "sk-…ab12" } }], presets: [], excluded: [], gateway: { running: true, window: true } };
   return async (route) => {
     const url = new URL(route.request().url());
@@ -30,7 +31,7 @@ function serve(lang, posts, refuse) {
     if (url.pathname === "/api/groups") return json({ groups: [], pools: [] });
     if (url.pathname.startsWith("/api/provider/")) {
       posts.push({ path: url.pathname, body: route.request().postDataJSON() });
-      if (url.pathname === "/api/provider/list") return refuse() ? json({ error: "401 · invalid api key" }, 400) : json({ models: listed });
+      if (url.pathname === "/api/provider/list") return refuse() ? json({ error: "401 · invalid api key" }, 400) : json({ models: listed, ...extraList });
       return json(providers);
     }
     if (url.pathname.startsWith("/api/")) return json({});
@@ -147,6 +148,59 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert(save, "Add posts provider/save");
       assert.deepEqual(save.body.models, ["own-model", ...listed.map((m) => m.id).filter((id) => id !== "m-29")]);
       assert.equal(posts.filter((p) => p.path === "/api/provider/list").length, 2, "nothing else asks the vendor");
+      assert.deepEqual(errors, []);
+    });
+
+    // fxzer on #10254: fetching many chat models alongside embedding models
+    // nested scrollers (.add-models-list + .mchips inside .ebody) and crushed
+    // .mchips to ~2 rows. Only .ebody scrolls; the fetched list and its chips
+    // render at full height with overflow-y: visible.
+    test(`${engine} ${lang}: fetched models with embedding group do not nest scroll or crush chips`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" }));
+      const page = await (await browser.newContext({ viewport: { width: 1200, height: 800 }, reducedMotion: "reduce" })).newPage();
+      t.after(() => browser.close());
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.route("**/*", serve(lang, [], () => false, { embedIds: embedListed, apiModels: true }));
+      await page.goto("http://magpie.test/?view=providers");
+      await page.locator("#addProvider").click();
+      await page.locator("#addSheet .row-head .custom").click();
+      const ed = page.locator(".editor.new");
+      await ed.locator(".add-models").waitFor();
+      await ed.locator('input[type="url"][placeholder="https://…/v1"]').first().fill(URL_);
+      await ed.locator('input[type="password"]').first().fill("sk-typed");
+      await ed.locator(".add-models .fetch-models").click();
+      await ed.locator(".add-models-list .rgroup .mchip").first().waitFor();
+      const layout = await ed.evaluate((root) => {
+        const eb = root.querySelector(".ebody");
+        const list = root.querySelector(".add-models-list");
+        const chat = list.querySelector(":scope > .mchips");
+        const embed = list.querySelector(".rgroup .mchips");
+        const box = (el) => ({
+          overflowY: getComputedStyle(el).overflowY,
+          clientH: el.clientHeight,
+          scrollH: el.scrollHeight,
+        });
+        return {
+          ebody: box(eb),
+          list: box(list),
+          chat: box(chat),
+          embed: box(embed),
+          chatCount: chat.querySelectorAll(".mchip").length,
+          embedCount: embed.querySelectorAll(".mchip").length,
+        };
+      });
+      assert.equal(layout.chatCount, listed.length);
+      assert.equal(layout.embedCount, embedListed.length);
+      assert.equal(layout.list.overflowY, "visible", `add-models-list should not scroll: ${JSON.stringify(layout.list)}`);
+      assert.equal(layout.chat.overflowY, "visible", `chat .mchips should not scroll inside add form: ${JSON.stringify(layout.chat)}`);
+      assert.equal(layout.embed.overflowY, "visible", `embed .mchips should not scroll inside add form: ${JSON.stringify(layout.embed)}`);
+      assert(layout.list.scrollH <= layout.list.clientH + 1, `add-models-list clipped: ${JSON.stringify(layout.list)}`);
+      assert(layout.chat.scrollH <= layout.chat.clientH + 1, `chat .mchips crushed/clipped: ${JSON.stringify(layout.chat)}`);
+      assert(layout.embed.scrollH <= layout.embed.clientH + 1, `embed .mchips clipped: ${JSON.stringify(layout.embed)}`);
+      assert(layout.ebody.scrollH > layout.ebody.clientH, `dialog .ebody handles overflow: ${JSON.stringify(layout.ebody)}`);
       assert.deepEqual(errors, []);
     });
   }
