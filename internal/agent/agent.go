@@ -486,6 +486,10 @@ type Agent struct {
 	// the gateway behind a proxy's prefix ("" for the gateway itself):
 	// Hermes's, through billion-context's /bili/ (HermesThrough)
 	through func(prefix string) error
+	// offSeen, while set, has setUp look past the user's switch-off
+	// (Disconnected): Apply asks whether a value the user picked by hand
+	// put the agent on magpie again
+	offSeen bool
 	// dirShared says Dir is a folder another agent keeps its files in too
 	// (omp's, when PI_CODING_AGENT_DIR points it at Pi's): that it is there
 	// says nothing of this agent.

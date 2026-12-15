@@ -154,9 +154,15 @@ func (a *Agent) Apply(key, v string) error {
 		}
 	}
 	// magpie picked in by the user's own hand (magpie model, a pick in
-	// the CLI) connects it again
-	if a.Wired() {
-		forget(a.ID + disconnectedKey)
+	// the CLI) connects it again: whether it did is asked past the
+	// switch-off, which would otherwise say it didn't (setUp)
+	if a.Disconnected() {
+		a.offSeen = true
+		on := a.Wired()
+		a.offSeen = false
+		if on {
+			forget(a.ID + disconnectedKey)
+		}
 	}
 	return nil
 }
@@ -593,7 +599,16 @@ func (a *Agent) forgetSetUp() {
 // magpie set to one of its models or to itself (applied.json, which Keep
 // keeps an entry in). A field set in magpie to a model of the agent's own,
 // or its thinking level, doesn't set it up.
+//
+// The user's switch-off (Disconnected) says it isn't, whatever those
+// records still say: a Disconnect whose writes failed partway left them
+// both, and the sync and dsh's round then took a provider the user named
+// magpie themselves for magpie's route, and wrote magpie's over it at
+// every start (chen on Discord, Windows: the switch was off).
 func (a *Agent) setUp() bool {
+	if !a.offSeen && a.Disconnected() {
+		return false
+	}
 	if stashShared()[a.ID+".connect.was"] != "" {
 		return true
 	}
@@ -991,7 +1006,16 @@ func (a *Agent) Disconnect() (err error) {
 		// nothing of magpie's in its config, but what magpie remembers
 		// setting would still show it changed outside magpie, among those
 		// connected: that goes, as at the end of a Disconnect (Alex on
-		// Discord: Disconnect said done and Nowledge Mem stayed there)
+		// Discord: Disconnect said done and Nowledge Mem stayed there).
+		// So does what it was on at Connect, which alone still read as
+		// magpie having set it up (setUp): a provider the user then
+		// named magpie in its config was taken for magpie's route and
+		// written over (chen on Discord). One magpie had set up is the
+		// user's switch-off, kept as a Disconnect keeps it.
+		if a.setUp() {
+			stash(map[string]string{a.ID + disconnectedKey: "1"})
+		}
+		unstash(a.ID + ".connect.was")
 		a.forgetSetUp()
 		return nil
 	}
