@@ -5454,7 +5454,7 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 		rest, ok := strings.CutPrefix(name, bridgeMCPPrefix)
 		r.mu.Lock()
 		called := name
-		name = declaredName(r.names, rest)
+		name = resolveBridgeTool(r.names, r.tools, rest)
 		search := r.search != nil && name == r.searchName || r.fetchNames[name] ||
 			r.answerName != "" && name == r.answerName ||
 			r.advice != nil && name == advisorTool
@@ -7095,6 +7095,25 @@ func declaredName(names map[string]string, name string) string {
 	return name
 }
 
+// resolveBridgeTool maps a bridge-stripped tool name rest back to the
+// caller's declared tool name. Beyond declaredName, if the run's model
+// dropped the middle "mcp__" from a client MCP tool and called
+// mcp__tools__<server>__<tool> while the client offered mcp__<server>__<tool>
+// (and not bare <server>__<tool>), recover that declared tool (#10312).
+func resolveBridgeTool(names map[string]string, tools map[string]bool, rest string) string {
+	name := declaredName(names, rest)
+	if name == rest && tools != nil && !tools[rest] && bridgeServerTool(rest) {
+		mcp := "mcp__" + rest
+		if tools[mcp] {
+			return mcp
+		}
+		if orig := declaredName(names, mcp); orig != mcp && tools[orig] {
+			return orig
+		}
+	}
+	return name
+}
+
 // bridgeServerTool says whether rest, a name the run's agent called with
 // bridgeMCPPrefix cut off, is a tool of a client MCP server sharing
 // bridgeMCPServer's name: <server>__<tool>. Claude Code's built-ins
@@ -8070,7 +8089,7 @@ func (b *subscriptionBridge) mcpCall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	run.mu.Lock()
-	call.Name = declaredName(run.names, call.Name)
+	call.Name = resolveBridgeTool(run.names, run.tools, call.Name)
 	search, searchName, answerName := run.search, run.searchName, run.answerName
 	fetch, ownFetch, fetchFor := run.fetch, run.fetchNames[call.Name], run.fetchFor
 	advice, asker := run.advice, run.asker
