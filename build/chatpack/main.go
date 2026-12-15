@@ -17,10 +17,10 @@ import (
 	"io"
 	"os"
 	"path"
-	"regexp"
 	"sort"
 	"strings"
 
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/zipzstd"
 )
 
@@ -69,8 +69,8 @@ func read(name string) ([]string, map[string][]byte, error) {
 // hashed is a bundler's font name, <font>.<8 hex>.<ext>; fontFace is one
 // @font-face rule of a minified style.
 var (
-	hashed   = regexp.MustCompile(`^(.+)\.[0-9a-f]{8}\.(woff|ttf|woff2)$`)
-	fontFace = regexp.MustCompile(`@font-face\{[^}]*\}`)
+	hashed   = lazyre.New(`^(.+)\.[0-9a-f]{8}\.(woff|ttf|woff2)$`)
+	fontFace = lazyre.New(`@font-face\{[^}]*\}`)
 )
 
 // unloaded lists the .woff and .ttf files no browser that reads woff2
