@@ -188,6 +188,12 @@ function usageZone() {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { return ""; }
 }
 const usageZoneQ = () => (usageZone() ? "&tz=" + encodeURIComponent(usageZone()) : "");
+// Whether the Overview counts local agents' own session-file calls (not through
+// magpie) beside gateway calls, aligning with the Requests tab (ming_li52905 on X).
+const USAGE_VIAS = [["all", "All"], ["through", "Through magpie"]];
+let usageVia = "all";
+try { const v = localStorage.getItem("magpie.usageVia"); if (v === "all" || v === "through") usageVia = v; } catch {}
+const usageViaQ = () => (usageVia === "all" ? "&via=all" : "");
 
 // asked: the reader opened the page, so a Claude account's usage is read
 // at once, by running Claude Code's own /usage, rather than when its last
@@ -217,15 +223,15 @@ async function loadUsage(asked, range) {
   // a range picked reads its own figures alone: the allowances go by
   // each provider's own periods
   if (!asked && !(range && quotas)) loadQuotas();
-  const p = period, k = usageKey(), read = ++usageRead;
-  const next = await readOnce("usage?period=" + encodeURIComponent(p) + usageZoneQ());
-  if (read !== usageRead || view !== "usage" || usageTab !== "usage" || period !== p) return;
+  const p = period, v = usageVia, k = usageKey(), read = ++usageRead;
+  const next = await readOnce("usage?period=" + encodeURIComponent(p) + usageViaQ() + usageZoneQ());
+  if (read !== usageRead || view !== "usage" || usageTab !== "usage" || period !== p || usageVia !== v) return;
   usage = next; usageFor = k;
   renderUsage();
 }
-// usageFor: the period and zone the figures on hand (usage) were read for
+// usageFor: the period, scope and zone the figures on hand (usage) were read for
 let usageFor = "";
-const usageKey = () => period + usageZoneQ();
+const usageKey = () => period + usageViaQ() + usageZoneQ();
 // A read past a moment shows as one: the refresh turns (on the Overview each
 // card's with it), and nothing on the page is taken out (jiabubu on Discord)
 const readingN = new WeakMap();
@@ -1310,7 +1316,10 @@ function renderUsage() {
   const stats = $("#stats");
   stats.replaceChildren();
   const empty = !u.calls;
-  // an empty period says the same itself, beside why it is empty
+  // an empty period says the same itself, beside why it is empty; keep the
+  // scope toggle visible when narrowed to "Through magpie" so the reader can
+  // switch back to All even with 0 gateway calls
+  $("#usageScopeBar").hidden = empty && usageVia === "all";
   $("#usageScope").hidden = empty;
   $("#chart").hidden = empty;
   for (const id of ["usageAgents", "usageModels"]) $("#" + id).hidden = empty;
@@ -1322,7 +1331,10 @@ function renderUsage() {
   if (empty) {
     stats.classList.add("empty");
     const none = noCallsIn(period);
-    stats.append(el("div", "none", t(none, { n: periodHours(period) }) + " " + t("Calls through magpie are counted here. Agents' own calls are under Requests › not through magpie.")));
+    const why = usageVia === "all"
+      ? t("Calls through magpie and agents' own session files are counted here.")
+      : t("Calls through magpie are counted here. Agents' own calls are under Requests › not through magpie.");
+    stats.append(el("div", "none", t(none, { n: periodHours(period) }) + " " + why));
     readsNote(stats);
     $("#usageNote").textContent = "";
     $("#usageClear").hidden = true;
@@ -1417,7 +1429,7 @@ function renderUsage() {
     const own = id === "usageKeys" || id === "usageAccounts" && !!g.account && !!accountNameOf(provById(g.provider), g.account);
     who.append(el("div", "name" + (g.name ? own ? " own-name" : "" : " faint"), g.name || t("account not recorded")));
     const sub = [];
-    if (g.sub) sub.push(g.sub);
+    if (g.sub) sub.push(g.provider === "session-unknown" && g.sub === "Local session" ? t("Local session") : g.sub);
     sub.push(t(g.calls === 1 ? "{n} call" : "{n} calls", { n: g.calls }));
     // what the calls cost in their plan's credits, as the replies said
     // (WorkBuddy's 积分): an account's, a model's, an agent's (lcyksp
@@ -1581,7 +1593,9 @@ function renderUsage() {
   });
   list("usageAccounts", usageSorted(u.accounts || [], "accounts"));
   list("usageKeys", usageSorted(u.callerKeys || [], "keys"));
-  $("#usageNote").textContent = t("Counted from the providers' own usage reports on every call through the gateway · {path}", { path: u.path });
+  $("#usageNote").textContent = t(usageVia === "all"
+    ? "Counted from gateway usage reports and agents' own session files · {path}"
+    : "Counted from the providers' own usage reports on every call through the gateway · {path}", { path: u.path });
   const clear = $("#usageClear");
   clear.hidden = false;
   clear.onclick = () => clearUsage();
@@ -1601,7 +1615,7 @@ async function clearUsage(g) {
   const ok = await confirmAction(
     g ? t("Clear the usage of {model}?", { model: g.name || g.model }) : t("Clear all usage?"),
     (g
-      ? t("Every call to {model} at {provider} so far stops being counted on the Usage page: its requests, tokens, cost, speed and cache, in every period, on this computer and those it syncs with.", { model: g.name || g.model, provider: (g.sub || g.provider || "").split(" · ")[0] })
+      ? t("Every call to {model} at {provider} so far stops being counted on the Usage page: its requests, tokens, cost, speed and cache, in every period, on this computer and those it syncs with.", { model: g.name || g.model, provider: ((g.provider === "session-unknown" && g.sub === "Local session" ? t("Local session") : g.sub) || g.provider || "").split(" · ")[0] })
       : t("Every call so far stops being counted on the Usage page: the requests, tokens, cost, speed and cache of every agent and model, in every period, on this computer and those it syncs with."))
       + " " + t("Gateway keys' spending limits and the allowances still count these calls. This can't be undone."),
     t("Clear"),
@@ -5267,15 +5281,37 @@ let sessTopOpen = ""; // the top session opened to its details
 let sessListOpen = ""; // with the Sessions page switched off, the listed session opened here to its details (#2311)
 const sessFull = new Map(); // a top session's key → the session read whole, or "…" while it is read
 
-// What the Overview counts, said where its figures begin, with a way to
-// the calls it leaves out: the three tabs count differently by design, and
-// a reader comparing them took it for a bug (Langanpaibian on X)
+// What the Overview counts, said where its figures begin, with a switch
+// between all calls (including local agents' own session files, matching
+// Requests: ming_li52905 on X) and calls through magpie alone (Langanpaibian on X)
 function renderUsageScope() {
-  const [pre, post] = t("Calls through magpie, and those reported by apps. Agents' own calls are under {link}. Local rejections are excluded from totals.").split("{link}");
-  const go = el("button", "link", t("Requests") + " › " + t("not through magpie"));
-  go.type = "button";
-  go.onclick = openNotThrough;
-  $("#usageScope").replaceChildren(pre, go, post || "");
+  const scope = $("#usageScope");
+  if (usageVia === "all") {
+    scope.textContent = t("Calls through magpie or not; local rejections excluded from totals.");
+  } else {
+    const [pre, post] = t("Calls through magpie, and those reported by apps. Agents' own calls are under {link}. Local rejections are excluded from totals.").split("{link}");
+    const go = el("button", "link", t("Requests") + " › " + t("not through magpie"));
+    go.type = "button";
+    go.onclick = openNotThrough;
+    scope.replaceChildren(pre, go, post || "");
+  }
+  const seg = $("#usageVia");
+  if (!seg) return;
+  seg.replaceChildren();
+  for (const [id, name] of USAGE_VIAS) {
+    const b = el("button", "opt" + (id === usageVia ? " on" : ""), t(name));
+    b.type = "button";
+    b.dataset.seg = id;
+    b.onclick = () => {
+      if (id === usageVia) return;
+      usageVia = id;
+      try { localStorage.setItem("magpie.usageVia", id); } catch {}
+      renderUsageScope();
+      loadUsage(false, true).catch((e) => status(e.message, "err"));
+    };
+    seg.append(b);
+  }
+  slide(seg, "usageVia");
 }
 // the Requests not through magpie over the same period, the filter lent
 // so it goes once the Requests are left, as a click in their chart's does
@@ -6736,9 +6772,9 @@ function refreshUsage(now = false) {
         if (want) { quotasAsked = performance.now(); q = loadQuotas("all"); }
         else if (usage && performance.now() - quotasAsked > 60e3) { quotasAsked = performance.now(); loadQuotas(); }
         if (usage) {
-          const p = period, k = usageKey(), read = ++usageRead;
-          const u = await readOnce("usage?period=" + encodeURIComponent(p) + usageZoneQ());
-          if (read === usageRead && view === "usage" && usageTab === "usage" && p === period) {
+          const p = period, v = usageVia, k = usageKey(), read = ++usageRead;
+          const u = await readOnce("usage?period=" + encodeURIComponent(p) + usageViaQ() + usageZoneQ());
+          if (read === usageRead && view === "usage" && usageTab === "usage" && p === period && v === usageVia) {
             usageFor = k;
             if (JSON.stringify(u) !== JSON.stringify(usage)) { usage = u; renderUsage(); }
             // this read claimed the newest one: a pick it superseded had put the

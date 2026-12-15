@@ -104,6 +104,12 @@ func PageIn(p usage.Period, zone *time.Location) Usage {
 	return stateOf(pageSummary(p, zone))
 }
 
+// PageAllIn is PageIn with this computer's local agent session calls (not
+// through magpie) merged in, matching the Requests tab's scope.
+func PageAllIn(p usage.Period, zone *time.Location) Usage {
+	return stateOf(pageSummaryWith(p, zone, true))
+}
+
 // ZoneOf is the reader's time zone, which the Usage page names in ?tz= (its
 // browser's IANA name, as Intl gives it) for its days and hours to be the
 // reader's: magpie web may be read from another zone than the computer's

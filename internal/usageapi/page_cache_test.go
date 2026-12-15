@@ -311,3 +311,32 @@ func TestHeatmapCacheContextCancellation(t *testing.T) {
 		}
 	})
 }
+
+func TestPageAllInSeparatesCacheFromPageIn(t *testing.T) {
+	stubPageSummary(t, func() string { return "same" })
+	clearPageSummaries()
+	t.Cleanup(clearPageSummaries)
+	oldAll := summarizePageAll
+	t.Cleanup(func() { summarizePageAll = oldAll })
+
+	gwCalls, allCalls := 0, 0
+	summarizePage = func(usage.Period, int, *time.Location) usage.Summary {
+		gwCalls++
+		return usage.Summary{Totals: usage.Totals{Calls: 2}}
+	}
+	summarizePageAll = func(usage.Period, int, *time.Location) usage.Summary {
+		allCalls++
+		return usage.Summary{Totals: usage.Totals{Calls: 5}}
+	}
+
+	g1 := PageIn(usage.Today, time.UTC)
+	a1 := PageAllIn(usage.Today, time.UTC)
+	g2 := PageIn(usage.Today, time.UTC)
+	a2 := PageAllIn(usage.Today, time.UTC)
+	if g1.Calls != 2 || g2.Calls != 2 || a1.Calls != 5 || a2.Calls != 5 {
+		t.Fatalf("calls gw=(%d,%d) all=(%d,%d), want (2,2) and (5,5)", g1.Calls, g2.Calls, a1.Calls, a2.Calls)
+	}
+	if gwCalls != 1 || allCalls != 1 {
+		t.Fatalf("cache builds gw=%d all=%d, want 1 each", gwCalls, allCalls)
+	}
+}

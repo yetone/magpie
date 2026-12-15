@@ -1746,6 +1746,10 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .usage-note { padding: 10px 4px 2px; font-size: 11px; color: var(--faint); user-select: text; -webkit-user-select: text; }
 /* a way to what the note names, read as part of its sentence (#usageScope) */
 .usage-note .link { font-size: inherit; padding: 0; white-space: normal; }
+.usage-scope-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; padding: 10px 4px 2px; }
+.usage-scope-bar[hidden] { display: none; }
+.usage-scope-bar .usage-note { padding: 0; margin: 0; flex: 1 1 240px; min-width: 0; }
+.usage-scope-bar .segs { flex: none; margin-left: auto; }
 .usage-clear { margin: 0; padding: 2px 0 6px; }
 .usage-clear button { font-size: 11px; }
 .usage-pane { display: flex; flex-direction: column; flex: none; }

@@ -319,6 +319,8 @@ magpie.strings({
     "Quota model": "额度模型",
     "The agent spoke {from}; sent upstream as {to}": "agent 用 {from} 协议请求；以 {to} 协议发往上游",
     "Sent upstream as {to}, as the agent spoke it": "以 {to} 协议发往上游，与 agent 所用协议相同",
+    "Calls through magpie and agents' own session files are counted here.": "这里统计经过 magpie 的调用，以及各 agent 自己会话文件里的调用。",
+    "Counted from gateway usage reports and agents' own session files · {path}": "统计自网关用量记录与各 agent 自己的会话文件 · {path}",
   },
   "zh-TW": {
     "as of {at}": "截至 {at}",
@@ -638,6 +640,8 @@ magpie.strings({
     "Quota model": "額度模型",
     "The agent spoke {from}; sent upstream as {to}": "agent 用 {from} 協議請求；以 {to} 協議發往上游",
     "Sent upstream as {to}, as the agent spoke it": "以 {to} 協議發往上游，與 agent 所用協議相同",
+    "Calls through magpie and agents' own session files are counted here.": "這裡統計經過 magpie 的呼叫，以及各 agent 自己會話檔案裡的呼叫。",
+    "Counted from gateway usage reports and agents' own session files · {path}": "統計自閘道用量記錄與各 agent 自己的會話檔案 · {path}",
   },
   ja: {
     "as of {at}": "{at} 時点",
@@ -957,6 +961,8 @@ magpie.strings({
     "Quota model": "クォータのモデル",
     "The agent spoke {from}; sent upstream as {to}": "エージェントは {from} で要求し、上流へは {to} で送信",
     "Sent upstream as {to}, as the agent spoke it": "エージェントと同じ {to} で上流へ送信",
+    "Calls through magpie and agents' own session files are counted here.": "ここでは magpie 経由の呼び出しと各エージェント自身のセッションファイルの呼び出しを集計します。",
+    "Counted from gateway usage reports and agents' own session files · {path}": "ゲートウェイの使用量レポートと各エージェント自身のセッションファイルから集計 · {path}",
   },
   de: {
     "as of {at}": "Stand {at}",
@@ -1276,5 +1282,7 @@ magpie.strings({
     "Quota model": "Kontingent-Modell",
     "The agent spoke {from}; sent upstream as {to}": "Der Agent sprach {from}; an den Upstream als {to} gesendet",
     "Sent upstream as {to}, as the agent spoke it": "An den Upstream als {to} gesendet, wie der Agent es sprach",
+    "Calls through magpie and agents' own session files are counted here.": "Hier werden Aufrufe über magpie und die eigenen Sitzungsdateien der Agenten gezählt.",
+    "Counted from gateway usage reports and agents' own session files · {path}": "Aus Gateway-Nutzungsberichten und den eigenen Sitzungsdateien der Agenten gezählt · {path}",
   },
 });

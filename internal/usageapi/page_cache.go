@@ -23,6 +23,7 @@ type usagePageSummaryKey struct {
 	root   string
 	period usage.Period
 	zone   *time.Location
+	direct bool
 	// state is usage.SummaryStateKey at the read
 	state string
 }
@@ -76,9 +77,10 @@ var heatmaps heatmapCache
 
 // summarizePage, heatmapOf and summaryState are usage's, apart for the cache's tests.
 var (
-	summarizePage = usage.SummarizeTopIn
-	heatmapOf     = usage.HeatmapOfContext
-	summaryState  = usage.SummaryStateKey
+	summarizePage    = usage.SummarizeTopIn
+	summarizePageAll = usage.SummarizeAllTopIn
+	heatmapOf        = usage.HeatmapOfContext
+	summaryState     = usage.SummaryStateKey
 )
 
 // HeatmapContext returns the last 53 weeks' daily heatmap for f, coalescing
@@ -182,8 +184,15 @@ func (c *heatmapCache) get(ctx context.Context, key heatmapCacheKey, work func(c
 // tray panel and their polls each folded the period again: readers that
 // come together share one summary, and it stands for two seconds.
 func pageSummary(p usage.Period, zone *time.Location) usage.Summary {
-	key := usagePageSummaryKey{root: usage.Path(), period: p, zone: zone, state: summaryState(zone)}
+	return pageSummaryWith(p, zone, false)
+}
+
+func pageSummaryWith(p usage.Period, zone *time.Location, direct bool) usage.Summary {
+	key := usagePageSummaryKey{root: usage.Path(), period: p, zone: zone, direct: direct, state: summaryState(zone)}
 	return usage.CloneSummary(pageSummaries.get(key, func() usage.Summary {
+		if direct {
+			return summarizePageAll(p, PageSessions, zone)
+		}
 		return summarizePage(p, PageSessions, zone)
 	}))
 }
