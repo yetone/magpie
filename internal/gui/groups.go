@@ -463,12 +463,18 @@ func groupAccounts(gs []provider.Group) map[string][]keyModelJSON {
 		if len(refs) < 2 && !named[strings.ToLower(p.ID)] {
 			continue
 		}
-		name := cmp.Or(p.Name, p.ID)
 		for _, a := range refs {
-			out[p.ID] = append(out[p.ID], keyModelJSON{ID: p.ID + "/" + a.ID, Name: a.Shown(p), Provider: p.ID, ProviderName: name, Account: !a.Key, Key: a.Key, Plan: a.Plan})
+			out[p.ID] = append(out[p.ID], groupAccount(p, a))
 		}
 	}
 	return out
+}
+
+// groupAccount is p's account or key a as groupAccounts lists it: its
+// User as its plan card names it, which the Routing page ties the card to
+// it by (abcd___1 on Discord)
+func groupAccount(p provider.Provider, a provider.AccountRef) keyModelJSON {
+	return keyModelJSON{ID: p.ID + "/" + a.ID, Name: a.Shown(p), Provider: p.ID, ProviderName: cmp.Or(p.Name, p.ID), Account: !a.Key, Key: a.Key, Plan: a.Plan, User: a.User}
 }
 
 func groupsState() groupsJSON {
