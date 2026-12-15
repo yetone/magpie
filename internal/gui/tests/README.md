@@ -1370,6 +1370,18 @@ subscription still opens its card until the panel is put away, and the Usage
 page keeps the hidden card in the same order. It runs in English, Chinese,
 Japanese and German on Chromium and WebKit, with a mocked API.
 
+`usage-drag-long.test.cjs` gives the Usage page a provider with a long
+unbroken name and forty windows, a card taller than the window (kokodayoxie
+on X). Nothing runs out of a card or the page sideways, the name ends in an
+ellipsis with the whole of it in its tooltip, and held at the view's foot
+the card scrolls the page to its end and stops there, then back to the top.
+The long card and its neighbours, dragged up and down past each other with
+the edge carrying them, land in the slot shown and leave the rest where
+they were shown, with the page where they were let go. A Remote magpie's long provider box, and the panel's
+Allowances rows when arranged, stop at the edge too. Chromium and WebKit,
+every language, at 1100px and 420px; `MAGPIE_ASSETS` runs it on older
+assets, and `BROWSER`, `LANGS` and `WIDTHS` narrow a run.
+
 `TestTrayCellClickReleasedPanel` (darwin, cgo, GUI) runs a separate AppKit
 process with an isolated config and a minimal page: a quota click recreates
 the released panel, queued ExecJS selects the account once Wails is ready,

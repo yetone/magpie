@@ -3048,15 +3048,42 @@ function dragAgent(e, handle, row) {
     });
 }
 
-// dragScroll: the box a drag scrolls, and how fast a pointer at y scrolls it
+// dragScroll: the box a drag scrolls, how fast a pointer at y scrolls it,
+// and by(px), which scrolls it no further than its end when the drag
+// began: what is held, moved by a transform, makes room for itself past
+// the end, and a card taller than the view (kokodayoxie on X: a provider
+// with long information) took the page on into that room for as long as
+// it was held at the edge
 function dragScroll(list) {
   let scroll = list.parentElement;
   while (scroll && !/(auto|scroll)/.test(getComputedStyle(scroll).overflowY)) scroll = scroll.parentElement;
   scroll ||= document.scrollingElement;
-  const bounds = scroll.getBoundingClientRect(), edge = 36;
+  const bounds = scroll.getBoundingClientRect(), edge = 36, end = scroll.scrollHeight - scroll.clientHeight;
   // an edge scrolls once the pointer has left it
   let up = false, down = false;
-  return { scroll, scroll0: scroll.scrollTop, speedAt: (y) => {
+  const view = scroll.classList?.contains("view") ? scroll : null;
+  const by = (px) => {
+    const top = Math.max(0, Math.min(end, scroll.scrollTop + px));
+    if (Math.abs(top - scroll.scrollTop) < .01) return false;
+    scroll.scrollTop = top;
+    // where the edge took the page is where the reader is, as a wheel's scroll
+    if (view) readerLeaves(view);
+    return true;
+  };
+  // drop(done): what done draws anew (the commit, and what waited for the
+  // drag) comes back to where the page was let go, as the cards the reader
+  // moved: no part is kept in place (keepInView's), till the reader
+  // scrolls again. Emptied to be drawn again, the page was clamped short,
+  // and the drag's own moves made that the reader's: a card let go down
+  // the page landed up to a scroll's length off its slot
+  const drop = (done) => {
+    if (!view) return done();
+    pinAt.delete(view);
+    readerAt.set(view, view.scrollTop);
+    done();
+    backToReader(view);
+  };
+  return { scroll, scroll0: scroll.scrollTop, by, drop, speedAt: (y) => {
     if (y >= bounds.top + edge) up = true;
     if (y <= bounds.bottom - edge) down = true;
     return up && y < bounds.top + edge ? -Math.min(1, (bounds.top + edge - y) / edge)
@@ -3097,17 +3124,18 @@ function dragRows(e, handle, row, list, rows, commit, start = () => {}, idle = (
   if (from < 0) return false;
   const base = () => list.getBoundingClientRect().top - list.scrollTop - rows[0].offsetTop;
   const lift = rows[0].getBoundingClientRect().top - base() - rows[0].offsetTop, grab = e.clientY - row.getBoundingClientRect().top;
-  const { scroll, speedAt } = dragScroll(list);
+  const { by, drop, speedAt } = dragScroll(list);
   let dragging = false, ended = false, to = from, y = e.clientY, frame = 0, lastTime = 0;
   const y0 = y, x0 = e.clientX, t0 = performance.now(), pointer = e.pointerId;
-  const paint = (time) => {
+  // letting go paints where it is let go (still): it scrolls nothing more
+  const paint = (time, still) => {
     frame = 0;
     if (!rows.every((r) => r.isConnected)) return finish(false);
     if (!dragging) return;
     const dt = Math.min(32, lastTime ? time - lastTime : 16);
     lastTime = time;
-    const speed = speedAt(y);
-    if (speed) scroll.scrollTop += speed * dt * .6;
+    const speed = still ? 0 : speedAt(y);
+    if (speed) by(speed * dt * .6);
     const b = base() + lift, tops = rows.map((r) => b + r.offsetTop), heights = rows.map((r) => r.offsetHeight), h = heights[from];
     const lo = tops[0] - tops[from], hi = tops.at(-1) + heights.at(-1) - h - tops[from];
     const d = Math.max(lo, Math.min(hi, y - grab - tops[from]));
@@ -3149,7 +3177,7 @@ function dragRows(e, handle, row, list, rows, commit, start = () => {}, idle = (
     if (save && dragging && ev) {
       y = ev.clientY;
       cancelAnimationFrame(frame);
-      paint(performance.now());
+      paint(performance.now(), true);
     }
     if (ended) return;
     ended = true;
@@ -3159,8 +3187,10 @@ function dragRows(e, handle, row, list, rows, commit, start = () => {}, idle = (
     list.classList.remove("sorting");
     row.classList.remove("dragging");
     rows.forEach((r) => { r.style.transform = ""; });
-    if (save && dragging && to !== from) commit(to);
-    idle();
+    // idle draws what waited for the drag (the commit's own redraw too,
+    // put off while it was held): both come back to where it was let go
+    const done = () => { if (save && dragging && to !== from) commit(to); idle(); };
+    if (dragging) drop(done); else done();
     // The click dispatched after pointerup must not rename, toggle or remove
     // (a tap-like press lets it through).
     dragDone(handle, ev);
@@ -3183,18 +3213,18 @@ function dragCards(e, handle, card, list, cards, commit, idle = () => {}, layout
     return at;
   });
   const orderTo = (to) => { const o = cards.map((_, i) => i); o.splice(to, 0, ...o.splice(from, 1)); return o; };
-  const { scroll, scroll0, speedAt } = dragScroll(list);
+  const { scroll, scroll0, by, drop, speedAt } = dragScroll(list);
   let dragging = false, ended = false, to = from, x = e.clientX, y = e.clientY, frame = 0, lastTime = 0, slot = null;
   const x0 = x, y0 = y, t0 = performance.now(), pointer = e.pointerId;
   const r0 = rects[from], box = list.getBoundingClientRect();
-  const paint = (time) => {
+  // letting go paints where it is let go (still): it scrolls nothing more
+  const paint = (time, still) => {
     frame = 0;
     if (!card.isConnected) return finish(false);
     if (!dragging) return;
     const dt = Math.min(32, lastTime ? time - lastTime : 16);
     lastTime = time;
-    const speed = speedAt(y);
-    if (speed) scroll.scrollTop += speed * dt * .6;
+    const speed = still ? 0 : speedAt(y), scrolled = speed && by(speed * dt * .6);
     const dx = x - x0, dy = y - y0 + scroll.scrollTop - scroll0;
     card.style.transform = `translate(${dx}px, ${dy}px)`;
     // the order shown is kept until another is clearly nearer
@@ -3219,7 +3249,8 @@ function dragCards(e, handle, card, list, cards, commit, idle = () => {}, layout
     }
     slot.style.transform = `translate(${at[from].left - box.left - list.clientLeft}px, ${at[from].top - box.top - list.clientTop}px)`;
     if (fresh) list.prepend(slot);
-    if (speed) frame = requestAnimationFrame(paint);
+    // on while the edge scrolls it, until the page's end
+    if (scrolled) frame = requestAnimationFrame(paint);
   };
   const move = (ev) => {
     if (ev.pointerId !== pointer) return;
@@ -3245,7 +3276,7 @@ function dragCards(e, handle, card, list, cards, commit, idle = () => {}, layout
       x = ev.clientX;
       y = ev.clientY;
       cancelAnimationFrame(frame);
-      paint(performance.now());
+      paint(performance.now(), true);
     }
     if (ended) return;
     ended = true;
@@ -3256,8 +3287,10 @@ function dragCards(e, handle, card, list, cards, commit, idle = () => {}, layout
     card.classList.remove("dragging");
     slot?.remove();
     cards.forEach((c) => { c.style.transform = ""; });
-    if (save && dragging && to !== from) commit(to);
-    idle();
+    // idle draws what waited for the drag (the commit's own redraw too,
+    // put off while it was held): both come back to where it was let go
+    const done = () => { if (save && dragging && to !== from) commit(to); idle(); };
+    if (dragging) drop(done); else done();
     dragDone(handle, ev);
   };
   const off = dragListen(handle, move, finish);

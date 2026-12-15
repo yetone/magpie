@@ -99,6 +99,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const ex = to[0] + to[2] / 2, ey = to[1] + 20;
         for (let i = 1; i <= 12; i++) await page.mouse.move(h.x + (ex - h.x) * i / 12, h.y + (ey - h.y) * i / 12);
         await page.waitForTimeout(400);
+        // held in the scroll edge, the page goes on to its end at the edge's
+        // speed: the slot is read once the page is still
+        for (let last = -1, at = await scrollTop(); at !== last; at = await scrollTop()) { last = at; await page.waitForTimeout(150); }
         await check?.();
         assert.equal(await page.locator("#subscriptionUsage > .drag-slot").count(), 1, "a slot shows where the card lands");
         const slot = await box("#subscriptionUsage > .drag-slot");
