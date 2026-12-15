@@ -677,6 +677,10 @@ export const FakePlugin = async ({ client, magpie }) => ({
       // $FAKE_DECIDE: one more decision model, marked on the list the hook
       // gives, as a plugin that reads its vendor's list marks one
       if (process.env.FAKE_DECIDE) p.models["fake-judge"] = { ...p.models["fake-1"], id: "fake-judge", name: "Fake Judge", api: { ...p.models["fake-1"].api, id: "fake-judge" }, free: false, decides: true }
+      // and fake-kev as magpie-bohr 0.3.3's models hook lists its vendor's
+      // dp-kev (#10344): a "/systemone" url, no text out, no limit
+      if (process.env.FAKE_DECIDE) p.models["fake-kev"] = { id: "fake-kev", name: "Fake Kev", api: { id: "fake-kev", url: "/systemone", npm: "@ai-sdk/openai-compatible" },
+        capabilities: { reasoning: false, toolcall: false, input: { text: true }, output: { text: false } }, decides: true }
       // $FAKE_FAST=tier: as Cursor's plugin 0.2.x lists a model, once per
       // context size, and from 0.2.2 says fast on the sizes Cursor has a
       // fast variant at (Opus 5.5's 300k, not its 1m); no -fast model

@@ -11642,7 +11642,7 @@ The reply goes back to the agent as your `fetch` returns it; magpie only reads i
 
 A plugin can serve TypeSafe’s System One API for its provider, so its models can be a [routing group’s classifier](https://usemagpie.ai/docs/intent). Set `decide: true` on the provider in the `config` hook, and `decides: true` on each model that answers questions rather than a conversation, in the `config` hook or on the `models` hook’s list. magpie then posts each question as `POST {baseURL}/systemone` through your loader’s `fetch`, with the account’s sign-in, as it sends any other request. The body is `{"model", "questions", "state"}`; answer `{"model", "answers": {"<question>": {"choice", "score", "confidence"}}}`.
 
-A marked model, and one named `jev-*`, is offered as a classifier and kept from agents: a chat request to it is refused. Without `decide: true` on the provider, `decides` is ignored and every model stays one to chat with.
+A marked model, and one named `jev-*`, is offered as a classifier and kept from agents: a chat request to it is refused. Without `decide: true` on the provider, `decides` is ignored and every model stays one to chat with; `/v1/systemone` and `/v1/decisions` answer a marked model with a 400 that says `decide: true` is missing. A decision model may say it gives no text (`output: {text: false}`): with `decide` it is still one.
 
 ### The API a model speaks
 

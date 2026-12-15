@@ -122,10 +122,14 @@ func TestPluginServesSystemOne(t *testing.T) {
 }
 
 // A plugin that marks models without saying decide has no decision API:
-// its models stay ones to chat with, as before #1514.
+// its models stay ones to chat with, as before #1514. Asked on System
+// One or the Decisions API, such a model is told what its plugin leaves
+// out (#10344, magpie-bohr 0.3.3), not that only OpenAI, Azure, Vercel
+// and another magpie serve OpenAI's Decisions API, and nothing is sent.
 func TestPluginMarksWithoutDecide(t *testing.T) {
 	t.Setenv("FAKE_DECIDE", "models")
-	pid := besideFake(t, "fakeco", &decideUp{})
+	up := &decideUp{}
+	pid := besideFake(t, "fakeco", up)
 	p, err := provider.Find(pid)
 	if err != nil {
 		t.Fatal(err)
@@ -142,6 +146,84 @@ func TestPluginMarksWithoutDecide(t *testing.T) {
 		if !offered(pid + "/" + m) {
 			t.Errorf("%s isn't offered to agents", m)
 		}
+	}
+	s := New()
+	// fake-kev is marked as magpie-bohr lists dp-kev, saying it gives no
+	// text; fake-clef in the config hook; fake-judge on the models list
+	for _, m := range []string{"fake-kev", "fake-clef", "fake-judge"} {
+		for _, ask := range []struct{ path, body string }{
+			{"/v1/systemone", bohrSystemOne(pid + "/" + m)},
+			{"/v1/decisions", intentDecision(pid + "/" + m)},
+		} {
+			code, out := sendTo(s, ask.path, ask.body)
+			if code != 400 || !strings.Contains(out, `decide: true on the provider`) || !strings.Contains(out, `cfg.provider[\"fakeco\"].decide = true`) || strings.Contains(out, "Decisions API") {
+				t.Errorf("%s %s: %d %s", ask.path, m, code, out)
+			}
+		}
+	}
+	// a model it doesn't mark is not told of decide
+	if code, out := sendTo(s, "/v1/systemone", bohrSystemOne(pid+"/fake-1")); strings.Contains(out, "decide: true") {
+		t.Errorf("systemone fake-1: %d %s", code, out)
+	}
+	if seen := up.seen(); len(seen) > 0 {
+		t.Fatalf("the vendor was asked %v", seen)
+	}
+}
+
+// bohrSystemOne is a System One request as baijiu666 sent magpie-bohr's
+// dp-kev (#10344): a state and a choice whose criteria are an object.
+func bohrSystemOne(model string) string {
+	return `{"model":"` + model + `","state":"I was charged twice for one order","questions":{"intent":{"type":"choice","instructions":"Which team takes it?","criteria":{"bug":"something is broken","feature":"a new ask"}}}}`
+}
+
+// intentDecision is the same question on OpenAI's Decisions API.
+func intentDecision(model string) string {
+	return `{"model":"` + model + `","input":"I was charged twice for one order","questions":[{"type":"choice","name":"intent","instructions":"Which team takes it?","choices":[{"value":"bug","description":"something is broken"},{"value":"feature","description":"a new ask"}]}]}`
+}
+
+// A plugin that says decide on its provider has its decision models asked
+// through its fetch on both of magpie's routes (#10344, baijiu666): at
+// /v1/systemone as sent, and at /v1/decisions translated to System One.
+// fake-kev is listed as magpie-bohr 0.3.3 lists its vendor's dp-kev, a
+// "/systemone" url and output {text: false}; such a model was dropped
+// with the models that don't talk, so it was "not a model" of its
+// provider and /v1/decisions refused it as OpenAI's API.
+func TestPluginDecisionModelOnBothRoutes(t *testing.T) {
+	t.Setenv("FAKE_DECIDE", "1")
+	up := &decideUp{}
+	pid := besideFake(t, "fakeco", up)
+	deciders := map[string]bool{}
+	for _, e := range provider.Deciders() {
+		deciders[e.ID] = true
+	}
+	if !deciders[pid+"/fake-kev"] {
+		t.Errorf("fake-kev is no classifier: %v", deciders)
+	}
+	if offered(pid + "/fake-kev") {
+		t.Error("fake-kev is offered to agents")
+	}
+	s := New()
+	if code, out := postAs(t, s, "", `{"model":"`+pid+`/fake-kev","messages":[{"role":"user","content":"hi"}]}`); code != 400 || !strings.Contains(out, "only decides") {
+		t.Fatalf("chat to a decision model: %d %s", code, out)
+	}
+	for _, m := range []string{"fake-kev", "fake-judge"} {
+		code, out := sendTo(s, "/v1/systemone", bohrSystemOne(pid+"/"+m))
+		if code != 200 || !strings.Contains(out, `"choice":"bug"`) {
+			t.Errorf("systemone %s: %d %s", m, code, out)
+		}
+		code, out = sendTo(s, "/v1/decisions", intentDecision(pid+"/"+m))
+		if code != 200 || !strings.Contains(out, `"name":"intent"`) || !strings.Contains(out, `"choice":"bug"`) {
+			t.Errorf("decisions %s: %d %s", m, code, out)
+		}
+		// System One's own body at /v1/decisions, as Perplexity's SDK sends
+		code, out = sendTo(s, "/v1/decisions", bohrSystemOne(pid+"/"+m))
+		if code != 200 || !strings.Contains(out, `"choice":"bug"`) {
+			t.Errorf("decisions, System One's body, %s: %d %s", m, code, out)
+		}
+	}
+	want := []string{"/v1/systemone fake-kev Bearer k1", "/v1/systemone fake-judge Bearer k1"}
+	if got := slices.Compact(up.seen()); !slices.Equal(got, want) {
+		t.Fatalf("the plugin's vendor was asked %v, want %v", got, want)
 	}
 }
 

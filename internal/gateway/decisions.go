@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
@@ -66,7 +67,29 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 		s.decideBySystemOne(w, r, req, asked, ts)
 		return
 	}
+	// a model its plugin marks without saying decide (#10344) is told
+	// what the plugin leaves out, not that the Decisions API isn't served
+	if msg := pluginDecideUnsaid(asked); msg != "" && nameTold(r, asked) {
+		writeError(w, provider.Chat, http.StatusBadRequest, msg)
+		return
+	}
 	s.serveRetrieval(w, r, "/decisions", "decisions", start, asked, &decisionRequest{jsonRetrieval{req: req}})
+}
+
+// pluginDecideUnsaid is the 400's message for a model its plugin marks a
+// decision model without saying decide on its provider
+// (provider.PluginDecideUnsaid, #10344), "" for any other model.
+func pluginDecideUnsaid(asked string) string {
+	if p, model, ok := provider.Resolve(asked); ok {
+		return p.PluginDecideUnsaid(model)
+	}
+	// a model the plugin says gives no text is in no list Resolve reads
+	if pid, model, ok := strings.Cut(strings.TrimSpace(asked), "/"); ok && model != "" {
+		if p, err := provider.Find(pid); err == nil {
+			return p.PluginDecideUnsaid(model)
+		}
+	}
+	return ""
 }
 
 // systemOneShaped reports whether a /v1/decisions body is System One's
