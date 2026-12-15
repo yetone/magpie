@@ -94,7 +94,22 @@ downloaded once, and `Downloaded` passes over a listed version while one
 that loads the tap is there. A later release that loads it again is
 taken as before. A probe that couldn't run, or took over 30s, changes
 nothing. The machine's own Claude Code is not held back: it updates
-itself, and one on 2.1.339 or later still tells replies whole (#9445).
+itself, and one on 2.1.339 or later loads no tap (#9445). The runs
+don't start it then (`claudecode.ForRuns`, `claudeFind`): when its
+version, read where it is installed without running it, is newer than
+`lastLoading` and the probe finds it doesn't load the tap, the version
+is listed and the runs start magpie's download, while that one loads
+it; `KeepCurrent` downloads `lastLoading` for such a machine with none
+downloaded (`keepFor`). Without the tap, auto mode's review never came
+back: Anthropic answers it in the stream's `message_delta`
+(`safeguard_results`), the transcript's message doesn't carry it, and
+Claude Code as the client, finding a reply with none, turned the
+server's check off for the session ("Auto mode server: Disabled (no
+result came back)", 時壹 on Discord; `TestClaudeTUIRealSafeguardResults`
+with a real 2.1.337 and 2.1.347). The user's own interactive Claude Code
+and the sign-in still run `Find`'s. With the download off, or an own
+build whose version can't be read, the own one still runs, and replies
+come whole with no review (Claude Code then classifies locally).
 
 When the machine has more than one `claude` (`proc.FindTools`: every
 folder of PATH, then where installers put it), `claudecode.Own` runs the

@@ -278,12 +278,14 @@ func fetchClaudeRuns(base, query string) (gateway.ClaudeRuns, error) {
 // claudeCode is what the command reads of the machine; tests stand in for it.
 var claudeCode = struct {
 	own        func() string
+	runs       func() string // the one the Claude subscription's runs start
 	downloaded func() (string, string)
 	latest     func(context.Context) (claudecode.Release, error)
 	install    func(context.Context, claudecode.Release, func(int64)) (string, error)
 	gateway    func() string // the running magpie's gateway, asked for its runs
 }{
 	own:        claudecode.Own,
+	runs:       claudecode.ForRuns,
 	downloaded: claudecode.Downloaded,
 	latest:     claudecode.Latest,
 	install:    claudecode.Install,
@@ -294,6 +296,10 @@ func claudeCodeStatus() error {
 	own := claudeCode.own()
 	path, v := claudeCode.downloaded()
 	switch {
+	case own != "" && path != "" && claudeCode.runs() == path:
+		// the machine's own loads no tap (claudecode.ForRuns)
+		fmt.Println(green.Render("●"), "Claude Code", v, muted.Render(path), muted.Render("· downloaded by magpie, which the Claude subscription runs"))
+		fmt.Println(muted.Render("  this machine's own (" + own + ") loads no tap for magpie (#9445): replies would come whole, and auto mode's review wouldn't come back"))
 	case own != "":
 		fmt.Println(green.Render("●"), "Claude Code", muted.Render(own), muted.Render("· this machine's own, which the Claude subscription runs"))
 		if path != "" {
@@ -377,7 +383,7 @@ func installClaudeCode(yes bool) error {
 	fmt.Println(muted.Render("  Anthropic's own build, as its installer downloads it; its SHA-256 is checked against Anthropic's manifest"))
 	fmt.Println(muted.Render("  it is Anthropic's software, under Anthropic's terms; magpie runs it for the Claude subscription only"))
 	if own := claudeCode.own(); own != "" {
-		fmt.Println(amber.Render("!"), "this machine has a Claude Code of its own,", own+": it is the one run while it is there")
+		fmt.Println(amber.Render("!"), "this machine has a Claude Code of its own,", own+": it is the one run while it is there, unless it loads no tap for magpie (#9445)")
 	}
 	if !yes {
 		fmt.Print("Download it? [y/N] ")

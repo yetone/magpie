@@ -30,9 +30,12 @@ var keep = struct {
 // volume) would otherwise stay at the version first installed, image
 // update after image update (alextjy on Discord). It does nothing when
 // magpie downloaded none, when the machine has a Claude Code of its own
-// (that one is run, and updates itself), when DISABLE_AUTOUPDATER is set
-// for magpie: Claude Code's own way of holding a version, or when the
-// user turned magpie's download off (DownloadOff).
+// that loads the helper's tap (that one is run, and updates itself), when
+// DISABLE_AUTOUPDATER is set for magpie: Claude Code's own way of holding
+// a version, or when the user turned magpie's download off (DownloadOff).
+// A machine whose own Claude Code doesn't load the tap (2.1.339 and
+// later) has one downloaded, which the subscription's runs start
+// (ForRuns), even when magpie downloaded none before.
 func KeepCurrent(ctx context.Context) {
 	t := time.NewTimer(keepFirst)
 	defer t.Stop()
@@ -58,8 +61,18 @@ func KeepCurrent(ctx context.Context) {
 // is listed and replaced by the newest that does, and a newer release that
 // doesn't is listed, removed and never downloaded again.
 func keepOnce(ctx context.Context) (string, error) {
+	if os.Getenv("DISABLE_AUTOUPDATER") != "" || DownloadOff() {
+		return "", nil
+	}
 	path, v := Downloaded()
-	if path == "" || keep.own() != "" || os.Getenv("DISABLE_AUTOUPDATER") != "" || DownloadOff() {
+	if mine := keep.own(); mine != "" {
+		if !ignoresTap(mine) {
+			return "", nil
+		}
+		if path == "" {
+			return keepFor(ctx, mine)
+		}
+	} else if path == "" {
 		return "", nil
 	}
 	prune(v)
@@ -94,4 +107,24 @@ func keepOnce(ctx context.Context) (string, error) {
 		return fmt.Sprintf("Claude Code: %s doesn't load magpie's tap (#9445), so magpie's download stays at %s", r.Version, now), nil
 	}
 	return fmt.Sprintf("Claude Code: magpie's download updated from %s to %s", v, r.Version), nil
+}
+
+// keepFor downloads a Claude Code that loads the helper's tap for the
+// subscription's runs, as the machine's own at mine doesn't (ForRuns), and
+// says so.
+func keepFor(ctx context.Context, mine string) (string, error) {
+	lctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	r, err := keep.latest(lctx)
+	cancel()
+	if err != nil {
+		return "", err
+	}
+	if _, err := installLoading(ctx, r, nil); err != nil {
+		return "", fmt.Errorf("Claude Code %s: %w", r.Version, err)
+	}
+	if p := loadingDownload(); p != "" {
+		_, now := Downloaded()
+		return fmt.Sprintf("Claude Code: this machine's own (%s) doesn't load magpie's tap (#9445), so the Claude subscription's replies came whole and auto mode's review never came back; magpie downloaded %s, which its runs start", mine, now), nil
+	}
+	return fmt.Sprintf("Claude Code: this machine's own (%s) doesn't load magpie's tap (#9445), and no release that does could be had, so the Claude subscription's replies come whole", mine), nil
 }

@@ -303,3 +303,130 @@ os.execve(real, [real] + args, env)
 	t.Logf("calls told by themselves: %d; given up on: %d", strings.Count(logs.String(), "before writing its message"),
 		strings.Count(logs.String(), notInMessage))
 }
+
+// A real Claude Code in the interactive mode, run as a turn of the bridge
+// runs it, for a client in auto mode that asks Anthropic to review its
+// actions: the turn's safeguards reach the stand-in for Anthropic, and the
+// review's safeguard_results come back to the client in the reply, where
+// Claude Code reads them ("Auto mode server: Disabled (no result came
+// back)" when they don't, 時壹 on Discord). Run only when asked, as
+// TestClaudeTUIRealClaudeCode is.
+func TestClaudeTUIRealSafeguardResults(t *testing.T) {
+	real, helper := os.Getenv("MAGPIE_REAL_CLAUDE"), os.Getenv("MAGPIE_REAL_HELPER")
+	if real == "" || helper == "" {
+		t.Skip("MAGPIE_REAL_CLAUDE and MAGPIE_REAL_HELPER name a real Claude Code and magpie")
+	}
+	logs := keepLog(t)
+	h := newScriptHarness(t, "ok", "")
+	claudeTUIRuns = true
+	t.Cleanup(func() { claudeTUIRuns = false })
+	claudeTUIHelper = helper
+	t.Cleanup(func() { claudeTUIHelper = "" })
+
+	var mu sync.Mutex
+	var sent []string // what each request to the stand-in carried
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		if strings.Contains(r.URL.Path, "count_tokens") {
+			fmt.Fprint(w, `{"input_tokens":10}`)
+			return
+		}
+		var req struct {
+			Stream     bool            `json:"stream"`
+			Safeguards json.RawMessage `json:"safeguards"`
+		}
+		_ = json.Unmarshal(raw, &req)
+		asked := len(req.Safeguards) > 0 && string(req.Safeguards) != "[]"
+		mu.Lock()
+		sent = append(sent, fmt.Sprintf("class=%s stream=%v safeguards=%v beta=%v", r.Header.Get("x-claude-code-request-class"), req.Stream, asked, strings.Contains(r.Header.Get("anthropic-beta"), "dangerous-tool-use-")))
+		mu.Unlock()
+		delta := map[string]any{"stop_reason": "end_turn"}
+		if asked {
+			delta["safeguard_results"] = json.RawMessage(reviewed)
+		}
+		id := fmt.Sprintf("msg_sg%d", time.Now().UnixNano())
+		if !req.Stream {
+			reply := map[string]any{"id": id, "type": "message", "role": "assistant", "model": "claude-sonnet-5",
+				"content": []any{map[string]any{"type": "text", "text": "ok"}}, "stop_reason": "end_turn", "usage": map[string]any{"input_tokens": 5, "output_tokens": 1}}
+			if asked {
+				reply["safeguard_results"] = json.RawMessage(reviewed)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(reply)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		ev := func(name string, d any) {
+			b, _ := json.Marshal(d)
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, b)
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+		}
+		ev("message_start", map[string]any{"type": "message_start", "message": map[string]any{"id": id, "type": "message", "role": "assistant", "model": "claude-sonnet-5",
+			"content": []any{}, "stop_reason": nil, "usage": map[string]any{"input_tokens": 5, "output_tokens": 0}}})
+		ev("content_block_start", map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "text", "text": ""}})
+		ev("content_block_delta", map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": "ok"}})
+		ev("content_block_stop", map[string]any{"type": "content_block_stop", "index": 0})
+		ev("message_delta", map[string]any{"type": "message_delta", "delta": delta, "usage": map[string]any{"output_tokens": 1}})
+		ev("message_stop", map[string]any{"type": "message_stop"})
+	}))
+	t.Cleanup(fake.Close)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST "+claudeMCPPath+"{token}", h.s.subscription.mcpCall)
+	back := httptest.NewServer(mux)
+	t.Cleanup(back.Close)
+	t.Setenv("MAGPIE_ADDR", strings.TrimPrefix(back.URL, "http://"))
+
+	const key = "sk-ant-api03-fake-0123456789abcdefghijklmnop"
+	bin := t.TempDir()
+	exe, _ := os.Executable()
+	testenv.Program(t, filepath.Join(bin, "claude"), `#!/usr/bin/env python3
+import os, sys
+exe, mag, real = `+strconv.Quote(exe)+`, `+strconv.Quote(helper)+`, `+strconv.Quote(real)+`
+args = [a.replace(exe, mag) for a in sys.argv[1:]]
+env = dict(os.environ)
+env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
+env.update(ANTHROPIC_BASE_URL=`+strconv.Quote(fake.URL)+`, ANTHROPIC_API_KEY=`+strconv.Quote(key)+`, DISABLE_AUTOUPDATER="1", CLAUDE_CODE_GATEWAY_HINT_HEADERS="1")
+os.execve(real, [real] + args, env)
+`)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	state, _ := json.Marshal(map[string]any{"hasCompletedOnboarding": true, "theme": "dark",
+		"customApiKeyResponses": map[string]any{"approved": []string{key[len(key)-20:]}, "rejected": []string{}}})
+	if err := os.MkdirAll(h.config, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(h.config, ".claude.json"), state, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	body := `{"model":"claude-sonnet-5","max_tokens":1000,"system":"rules","safeguards":` + reviewAsked + `,
+	  "tools":[{"name":"Bash","input_schema":{"type":"object","properties":{"command":{"type":"string"}}}}],
+	  "messages":[{"role":"user","content":"say ok"}]}`
+	r := httptest.NewRequest("POST", "/v1/messages", strings.NewReader(body))
+	r.Header.Set("anthropic-beta", reviewBetas)
+	rec := httptest.NewRecorder()
+	var u Usage
+	code, why := h.s.serveClaudeSubscription(rec, r, provider.Anthropic, h.p, "claude-sonnet-5", []byte(body), &u)
+	mu.Lock()
+	t.Logf("asked Anthropic: %v", sent)
+	mu.Unlock()
+	if code != 200 {
+		t.Fatalf("%d %s\n%s", code, why, logs.String())
+	}
+	var reply struct {
+		SafeguardResults json.RawMessage `json:"safeguard_results"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
+		t.Fatalf("%v: %s", err, rec.Body.String())
+	}
+	if !sameReview(reply.SafeguardResults, []byte(reviewed)) {
+		t.Errorf("the reply carries no safeguard_results (Claude Code: \"no result came back\"): %s", rec.Body.String())
+		for _, l := range strings.Split(logs.String(), "\n") {
+			if !strings.Contains(l, "screen|") {
+				t.Log(l)
+			}
+		}
+	}
+}

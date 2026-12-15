@@ -871,12 +871,14 @@ type claudeCLI struct {
 	wsl  *wslrun.Tool
 }
 
-// claudeFind is claudecode.Find, a var so tests can keep their lookup from
-// comparing a machine's Claude Code with their stand-ins.
-var claudeFind = claudecode.Find
+// claudeFind is claudecode.ForRuns, a var so tests can keep their lookup
+// from comparing a machine's Claude Code with their stand-ins.
+var claudeFind = claudecode.ForRuns
 
 // claudeBinary is this machine's Claude Code, or the one magpie downloaded
-// for it (claudecode.Find), else one in WSL.
+// for it (claudecode.ForRuns: in place of the machine's own when that one
+// loads no tap, which the replies' stream and auto mode's review come
+// through), else one in WSL.
 func claudeBinary() (claudeCLI, error) {
 	if p := claudeFind(); p != "" {
 		return claudeCLI{path: p}, nil

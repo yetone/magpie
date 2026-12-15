@@ -41,7 +41,9 @@ import (
 // Code's settings unless every model Claude Code can reach through magpie
 // is one whose results surely come back (AutoModeAnswered: Anthropic's own
 // API, or the Claude subscription, whose bridge hands the review to Claude
-// Code's own binary). A relay may pass the field through or drop it, and
+// Code's own binary and copies the results back through the helper's tap:
+// claudecode.ForRuns starts a build that loads it, as one that doesn't
+// loses them, #9445). A relay may pass the field through or drop it, and
 // /model can take a session from a reviewed model to one that isn't, so
 // either turns the review off; Claude Code's environment, the shell's
 // included, can't be read from here to tell whether it would fall back.
