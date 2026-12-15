@@ -17940,7 +17940,7 @@ function panelQuotaCard(q, first = false) {
   card.append(who);
   card.title = [q.name, quotaShown(q).own && quotaShown(q).text, planName(q.plan), q.until ? planTerm(q) : "", q.signInEnds && !q.error && signInEndText(q.signInEnds), q.balance && t("Balance") + " " + q.balance].filter(Boolean).join(" · ");
   if (q.error) {
-    card.classList.add("err");
+    card.classList.add("err", "norings");
     const l = pqLine(quotaError(q.error, q), q, " err", q.error);
     card.append(l);
     quotaFixAt(q, l.firstChild);
@@ -17956,6 +17956,7 @@ function panelQuotaCard(q, first = false) {
   const says = (f) => q.windows.filter(f).map((w) => winName(w) + " " + quotaText(w)).join(" · ");
   const tx = says((w) => quotaNoShare(w) && !w.notReadSince), wallets = says((w) => w.balance != null);
   if (!fam.length && (tx || q.windows.some((w) => w.unlimited))) {
+    card.classList.add("norings");
     card.append(pqLine(tx || t("Unlimited"), q));
     if (balance) card.append(balance);
     return card;

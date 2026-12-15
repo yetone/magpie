@@ -2607,6 +2607,10 @@ body.panel .profiles #save { height: 25px; } /* the field's: the line keeps its 
 @media (prefers-reduced-motion: reduce) { .pq-mode.flash { animation: none; } }
 .pq-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 10px 12px; border-radius: 11px; background: var(--card); box-shadow: var(--card-edge); }
 .pq-who { display: flex; align-items: center; gap: 2px; min-width: 0; }
+/* a card with no rings (its allowance can't be read, or has no share to
+   ring) is one column: its line went beside the name, into the rings'
+   column, took the card's width and left the name none (Guanran928 on X) */
+.pq-card.norings { grid-template-columns: minmax(0, 1fr); }
 .pq-user { flex: 0 1 auto; min-width: 0; font-size: 12.5px; color: var(--fg); overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 .pq-sub { font-size: 11px; color: var(--muted); overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* an account's own counted allowance under its rings: the whole line, wrapped
