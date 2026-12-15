@@ -741,14 +741,27 @@ func pageSetAllowed(spec string, now time.Time) bool {
 func pageRead(read string, params map[string]any) (any, error) {
 	switch read {
 	case "providers:list":
-		// a name and an id each: no key, no account, no address
+		// a name, an id and the logo the Providers page draws each: no key,
+		// no account, no address. The logo is a data: picture (pageIconOf),
+		// a page's only kind, and none for a provider with no logo of its
+		// own (chen on Discord: page-chat's model menu drew a letter for
+		// every built-in logo, which its service can't read out of magpie)
 		type prov struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
+			ID   string    `json:"id"`
+			Name string    `json:"name"`
+			Icon *pageIcon `json:"icon,omitempty"`
 		}
 		out := []prov{}
+		icons := map[string]*pageIcon{}
 		for _, p := range provider.All() {
-			out = append(out, prov{ID: p.ID, Name: p.Name})
+			ic, seen := icons[p.Icon]
+			if !seen {
+				if got, ok := pageIconOf(p.Icon); ok {
+					ic = &got
+				}
+				icons[p.Icon] = ic
+			}
+			out = append(out, prov{ID: p.ID, Name: p.Name, Icon: ic})
 		}
 		return out, nil
 	case "usage:day":

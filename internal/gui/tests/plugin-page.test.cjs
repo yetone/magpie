@@ -383,7 +383,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await glance.waitFor();
         const tr = (k, v) => page.evaluate(([k, v]) => t(k, v), [k, v]);
         assert.deepEqual((await glance.locator(".pm-chip.kind").allInnerTexts()).map((x) => x.trim()), [await tr("Page")], where);
-        const reads = [await tr("your usage totals, by model"), await tr("your providers' names")].join(await tr(", "));
+        const reads = [await tr("your usage totals, by model"), await tr("your providers' names and logos")].join(await tr(", "));
         assert.equal((await glance.locator(".pm-page").innerText()).trim(), await tr("Adds a page to the sidebar, which can read {reads}", { reads }), where);
         if (lang !== "en") assert.ok(!(await glance.locator(".pm-page").innerText()).includes("Adds a page"), `${where}: translated`);
         const served = row("schedule-resume");
