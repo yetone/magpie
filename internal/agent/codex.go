@@ -525,6 +525,17 @@ func codexIn(at place) *Agent {
 		}
 		return false
 	}
+	// deskMissing: the list is wanted for the Codex app and not in place,
+	// no model_catalog_json or one naming magpie's list with the file
+	// gone. A model_catalog_json of the user's own is theirs, never
+	// missing. The cheap reads first: deskWanted looks for the app, and
+	// every Agents poll asks this (Check).
+	deskMissing := func() bool {
+		if c := get("model_catalog_json"); c != "" && !(deskCatalog(c) && deskGone()) {
+			return false
+		}
+		return deskWanted()
+	}
 	// deskList writes the list for the Codex app again, or takes it out
 	// where it isn't wanted: the key, and the file. A list not known now
 	// (the backend not asked yet, or not answering) leaves the file as it
@@ -2234,6 +2245,7 @@ func codexIn(at place) *Agent {
 			}
 			return deskNames(b)
 		},
+		DeskMissing: deskMissing,
 		HoldMatters: func() bool {
 			return stashShared()[at.key("codex.login")] == "" && chatGPT() &&
 				(viaBase() || asProvider() && stashShared()[at.key("codex.out")] == "1")
@@ -2508,6 +2520,14 @@ func codexIn(at place) *Agent {
 			case viaBase():
 				if u := get("openai_base_url"); strings.TrimSuffix(u, "/") != at.codexURL() {
 					return "Codex's openai_base_url is " + gateway.HideLocalKey(u) + ", not magpie's gateway at " + gateway.HideLocalKey(at.codexURL())
+				}
+				// the base URL alone gives the CLI magpie's models; the
+				// Codex app shows them only from the list magpie names for
+				// it. Taken out, the row said connected while the app's
+				// picker had ChatGPT's own models alone (hh0592821 on
+				// Discord)
+				if deskMissing() {
+					return "Codex's config names no model list of magpie's for the Codex app (model_catalog_json, " + deskPath + "), so the app shows ChatGPT's own models alone"
 				}
 			default:
 				return "Codex's config no longer sends its model through magpie (no openai_base_url or model_provider of magpie's), so Codex asks OpenAI for a model OpenAI doesn't have"

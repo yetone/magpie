@@ -138,6 +138,7 @@ func KeepCodexDeskFresh(ctx context.Context) {
 			return
 		case <-beat.Next(codexDeskLook):
 		}
+		codexDeskMend()
 		codexDesk.Lock()
 		wanted := codexDesk.want != ""
 		codexDesk.Unlock()
@@ -156,6 +157,33 @@ func KeepCodexDeskFresh(ctx context.Context) {
 }
 
 func init() { WhileServing = append(WhileServing, KeepCodexDeskFresh) }
+
+// CodexDeskMissing says the Codex app is to have magpie's list beside
+// Codex's ChatGPT sign-in and Codex's config doesn't name it, or names a
+// file that is gone (agent's DeskMissing).
+var CodexDeskMissing func() bool
+
+// codexDeskMend has the list written again (CodexDesktopChanged) when it
+// is missing and known. Only a change of magpie's models or the backend's
+// list wrote it before, so a list taken out (the app not found for a
+// moment while it updated, a sign-in read that said nothing, another
+// tool) stayed out: the Agents page said connected, and the app's picker
+// had ChatGPT's own models alone until Codex was disconnected and
+// connected again and the app restarted (hh0592821 on Discord). Looked at
+// whether the list was wanted before or not: a magpie started in such a
+// moment never asked for it.
+func codexDeskMend() {
+	if CodexDeskMissing == nil || CodexDesktopChanged == nil || !CodexDeskMissing() {
+		return
+	}
+	// not known yet: the ask this starts tells CodexDesktopChanged once
+	// it is, and a list magpie can't name would be looked at in vain
+	if _, ok := CodexDesktopCatalog(); !ok {
+		return
+	}
+	log.Println("codex: the Codex app's model list is no longer named in Codex's config; writing it again")
+	CodexDesktopChanged()
+}
 
 // CodexDesktopCatalog is the list a Codex beside its ChatGPT sign-in is
 // handed (/backend-api/codex/models), as a file Codex reads with

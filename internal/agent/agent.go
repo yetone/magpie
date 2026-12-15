@@ -281,6 +281,12 @@ type Agent struct {
 	// or can't be read: an app-server started on it is left for a later
 	// naming of the same models (CodexAppDeskList, plugins#1884).
 	DeskList func() string
+	// DeskMissing reports that the Codex app should have magpie's list
+	// (Codex beside its ChatGPT sign-in, with the app here) but its config
+	// doesn't name it, or names a file that is gone: the app's picker
+	// shows ChatGPT's own models alone (hh0592821 on Discord).
+	// CodexDeskMissing has the gateway's loop write it again.
+	DeskMissing func() bool
 	// HoldMatters reports Codex takes magpie's models beside a ChatGPT
 	// sign-in, so that magpie is its provider while the Codex app holds
 	// the account (out), or is that already: what the app holds is read
