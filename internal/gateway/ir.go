@@ -357,6 +357,8 @@ type Request struct {
 	// (render). A stream still carries them: the loop guard reads a
 	// stream as the client is sent it, and would miss a loop it isn't sent.
 	hideThoughts bool
+	// A streaming Chat client asking Gemini for argument fragments (#9072).
+	streamFunctionCallArguments bool
 
 	// strictSaid has a Chat request's tools say strict as each is set,
 	// false included, as OpenCode's own do: Zen's free tier

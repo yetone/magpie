@@ -767,6 +767,26 @@ rule. This changes the trace, not the candidates' routing order.
 `TestTraceSharedGroupKeepsItsNestedRulePath` and
 `TestRuleNamingARotateGroupKeepsItsTurns` hold these boundaries.
 
+### Streaming Gemini function arguments on Chat
+
+A streaming `/v1/chat/completions` client with function tools can set
+`toolConfig.functionCallingConfig.streamFunctionCallArguments` to `true`
+(#9072). `readChat` also reads
+`extra_body.google.tool_config.function_calling_config.stream_function_call_arguments`
+when the first field is absent. The default stays off. `tool_choice`
+still decides the mode and allowed names. Only a streamed request to
+Vertex AI or a custom Gemini relay (never Google AI Studio or Code Assist)
+with a supported model (Gemini 3 or later, except 3.1 Flash-Lite) gets
+the flag.
+
+[Google's streamed arguments](https://docs.cloud.google.com/gemini/platform/models/tools/function-calling)
+can span several `functionCall` parts. `gemini_partial.go` sends the
+name and signed id once, then the JSON pieces as they arrive on that
+same Chat tool index. A string can end with a path alone and a call with
+`functionCall: {}`. A normal stop while more pieces are promised is an
+incomplete reply. `TestVertexChatArgumentStream` and
+`TestGeminiPartialArgumentsCutShort` cover both ends of the stream.
+
 ## Constraints and failure behavior
 
 - A request `serve` answers itself before routing it (`turnedAway`: an unknown or switched-off model, a paused key, an account outside a key's accounts, every account held at its usage cap, a sealed subagent task and the rest) gets a finished row on the Routing page with its status and reason (`turnedAwayRoute` in [`turned_away_route.go`](../../internal/gateway/turned_away_route.go)) beside its usage row. Before, it had the usage row only. A Codex compaction held at the cap set in magpie answered "You've hit your usage limit" every turn, and the Routing page showed nothing (canlee886 on X; `TestTurnedAwayRequestHasARoute`, `TestCodexPathCappedLeavingModelCompactsLocally`).
