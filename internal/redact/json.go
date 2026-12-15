@@ -1839,18 +1839,34 @@ func heldIn(b []byte) bool {
 		}
 		i += j + 1
 		z := i + 8
-		if z > len(b) || z < len(b) && isWordByte(b[z]) || !base32Lower(b[i:z]) {
+		if z > len(b) || z < len(b) && isWordByte(b[z]) || !lettersDigits(b[i:z]) {
 			continue
 		}
-		hash := strings.ToLower(string(b[i:z]))
-		for k := range kinds {
-			if n := len(k); i-1 >= n && strings.EqualFold(string(b[i-1-n:i-1]), k) {
-				if _, ok := values["{{"+strings.ToUpper(k)+"_"+hash+"}}"]; ok {
-					return true
+		if base32Lower(b[i:z]) {
+			hash := strings.ToLower(string(b[i:z]))
+			for k := range kinds {
+				if n := len(k); i-1 >= n && strings.EqualFold(string(b[i-1-n:i-1]), k) {
+					if _, ok := values["{{"+strings.ToUpper(k)+"_"+hash+"}}"]; ok {
+						return true
+					}
 				}
 			}
 		}
+		// as a model read it off an image: a 1 for an l (lookalike)
+		if lookHeld(b, i) {
+			return true
+		}
 	}
+}
+
+// lettersDigits says b is letters and digits only.
+func lettersDigits(b []byte) bool {
+	for _, c := range b {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
+			return false
+		}
+	}
+	return true
 }
 
 // base32Lower says b is of the letters a placeholder's hash has, in
