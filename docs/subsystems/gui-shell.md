@@ -2405,6 +2405,24 @@ not had within 1.5 s, the notes are drawn as before. The dialog after an
 update, Settings' and the update's ask all do it. See
 `whats-new-focus.test.cjs`.
 
+### What magpie sends, told once
+
+The window shows every user, new or upgraded, one quiet card of what magpie
+sends (coldin04, Lovislexus and niyezaimenglima on X), with Settings ›
+Privacy's Count me as a user (`noStats`) and Share the agents, providers,
+models and plugins I use (`noUsageStats`) in it. It changes nothing that is
+sent. `/api/state`'s `privacyNotice` is set by `privacyNotice` in
+[`privacynotice.go`](../../internal/gui/privacynotice.go): not dismissed
+(`Settings.PrivacyNoticeSeen`) and `stats.Sends(Version)`, so a build from
+source, `DO_NOT_TRACK`, `MAGPIE_NO_STATS` or Count me as a user off never
+shows it, and the GUI tests' faked state, without the field, never does.
+`load()` in app.js then imports `pnote.js`, in the window only.
+Its switches and Got it post `/api/settings/privacy-notice`, which changes
+only the fields sent, under `settings.Edit`; `settingsapi.Merge` keeps
+`privacyNoticeSeen` through every other save. Got it and Privacy settings
+dismiss it for good. See `TestPrivacyNoticeOnceWhereSomethingIsSent` and
+`privacy-notice.test.cjs`.
+
 ### When an update downloads
 
 With downloads automatic (`NoAutoDownload` off, the default), a version

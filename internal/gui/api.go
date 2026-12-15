@@ -412,6 +412,10 @@ type stateJSON struct {
 	// follow updates (#531's lesson). "" when it's the link or absent, or
 	// the advice was dismissed for this version.
 	CLIBehind string `json:"cliBehind,omitempty"`
+	// PrivacyNotice: the window shows, once, what magpie sends and the
+	// switches over it (privacynotice.go); false once dismissed, and where
+	// nothing is sent
+	PrivacyNotice bool `json:"privacyNotice,omitempty"`
 	// ConfigBlocked is the folder this user can't write that keeps magpie
 	// from saving its files (a ~/.config sudo left root's), which the
 	// window offers to make theirs again; "" when magpie can save
@@ -2161,6 +2165,7 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 	updateRoutes(mux, w)
 	whatsNewRoutes(mux)
 	cliBehindRoutes(mux)
+	privacyNoticeRoutes(mux)
 	configRepairRoutes(mux, !isWeb(w))
 	gatewayFixRoutes(mux)
 	gatewayPauseRoutes(mux)
@@ -4479,6 +4484,7 @@ func state() stateJSON {
 	s.KeptToAgent = keptModels()
 	s.Fetching = provider.PluginListsComing()
 	s.CLIBehind = cliBehind()
+	s.PrivacyNotice = privacyNotice(s.Settings)
 	s.ConfigBlocked = configBlocked()
 	s.Gateway = gateway.URL()
 	if served.Load() == nil {

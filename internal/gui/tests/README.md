@@ -3252,6 +3252,19 @@ stays shown; on Settings › Privacy, turning Mask personal data on turns Hide
 accounts on, and Privacy's own Hide accounts row says so and turns it off,
 without scrolling. English and Chinese, Chromium and WebKit.
 
+`privacy-notice.test.cjs` checks the one-time card of what magpie sends
+(coldin04, Lovislexus and niyezaimenglima on X): when `/api/state` says
+`privacyNotice`, the window shows it in its corner with Privacy's Count me
+as a user and Share the agents, providers, models and plugins I use, each
+posting its own setting alone to `/api/settings/privacy-notice`, the second
+gone while the first is off. Got it posts `seen` and takes the card away
+for good; Privacy settings does too and opens Privacy at Count me as a user.
+It is whole in sight above the phone layout's tab bar, nothing over its
+buttons, with no sideways scroll; it comes in with the strong ease-out under
+300ms. Without the field, and in the panel, there is no card. Every
+language, Chromium and WebKit, 1100 and 420px; `MAGPIE_ASSETS` selects
+older assets to see it fail, `BROWSER`, `LANGS` and `WIDTHS` narrow a run.
+
 `cli-path.test.cjs` checks Settings › About › Command line (PAMI on Discord):
 it says what `magpie` in a new terminal runs, with a dot for each shell (no
 left border, no native select); Add to PATH posts `/api/cli` with no shell and
