@@ -145,6 +145,9 @@ body:not(.side-nav) :is(#view-library, #view-plugins) { scroll-padding-top: calc
 .lib-hubinfo:hover, .lib-hubinfo[aria-expanded="true"] { color: var(--accent); }
 .lib-hubwhy { margin: 0; padding: 0 12px 10px 44px; margin-top: -4px; font-size: 12px; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
 button.row.lib-hubfolded { width: 100%; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+/* a button's border is cleared, and with it the line every row under
+   another has (Guanran928 on X) */
+.row + button.row.lib-hubfolded { border-top: 1px solid var(--line-2); }
 button.row.lib-hubfolded:hover { background: var(--pill); }
 .lib-hubfolded .lib-foldmark { color: var(--faint); }
 .lib-hubfolded .name { flex: 1; min-width: 0; }

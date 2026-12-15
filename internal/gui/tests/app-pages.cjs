@@ -170,4 +170,4 @@ async function visitPages(page, each) {
     await each(view);
   }
 }
-module.exports = { server, PAGES, visitPages };
+module.exports = { server, PAGES, visitPages, BILI, RTK, CTXMODE };
