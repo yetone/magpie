@@ -1514,6 +1514,20 @@ See `usage-quota-table.test.cjs`, `usage-table-groups.test.cjs`,
 `usage-table-lengths.test.cjs`, `usage-table-checkin.test.cjs` and
 `TestWithWindowPeriods`.
 
+A check-in line has its week after its words (`checkinDays` in
+`checkindays.js`, imported when the account's record has a day before
+today): a dot a day for the six days before today and today, the oldest
+left (checked in, failed as an x, an answer that is neither, a hollow dot
+for a day not tried), each day in its tooltip. A click folds out the days
+before today under the line, newest first, each with its reason, kept open
+through redraws. The days come from the record's `past`: when the check-in
+loop writes a new day's answer, the record it replaces and the days it kept
+become `past`, at most seven days back (`pastBefore` in
+`internal/provider/workbuddy_checkin.go`), so a late check-in time still
+shows how yesterday went (Jiabubu on Discord). The table's vendor row,
+which has only the switch, has no week. See `checkin-days.test.cjs` and
+`TestCheckinKeepsTheDaysBefore`.
+
 ### The Sessions page's folders
 
 The Sessions page lists an agent's project folders as one list, newest

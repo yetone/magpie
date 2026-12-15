@@ -5465,7 +5465,8 @@ The gateway and usage:
 - `usage-alerts.json` — the usage alerts already shown, so a restart
   doesn't show them again
 - `client-shapes.json` — the headers the gateway last let through for each
-  client, for a test from the CLI
+  client, and the `client_metadata` of Codex's last Responses body, for a
+  test asked as that client (from the CLI too)
 - `gateway-sessions-hidden.json` — gateway sessions you deleted
 - `kept-calls/` — what the calls of sessions you deleted, or whose files
   went, spent, numbers only, so Usage still counts them

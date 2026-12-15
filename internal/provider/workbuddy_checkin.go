@@ -148,6 +148,47 @@ type WorkBuddyCheckin struct {
 	// the vendor again later that day. Worked out when shown, never
 	// kept.
 	Again bool `json:"again,omitempty"`
+	// Past is how each of the checkinPastDays days before Day ended, the
+	// newest first; a day magpie didn't ask is not in it. The Usage card
+	// shows the week from it (Jiabubu on Discord: whether yesterday's and
+	// the day before's check-in went through, with a late check-in time).
+	Past []CheckinPast `json:"past,omitempty"`
+}
+
+// CheckinPast is an account's check-in on an earlier day (Beijing): the
+// last answer that day.
+type CheckinPast struct {
+	Day     string  `json:"day"`
+	Outcome string  `json:"outcome"`
+	Credit  float64 `json:"credit,omitempty"`
+	Msg     string  `json:"msg,omitempty"`
+}
+
+// checkinPastDays is how many days before its own a record keeps.
+const checkinPastDays = 7
+
+// pastBefore is r's days before day, for the record of day that replaces
+// r: r itself when it is of an earlier day, then what it kept, those
+// within checkinPastDays before day, newest first.
+func (r WorkBuddyCheckin) pastBefore(day string) []CheckinPast {
+	d, err := time.ParseInLocation("2006-01-02", day, beijing)
+	if err != nil {
+		return nil
+	}
+	from := d.AddDate(0, 0, -checkinPastDays).Format("2006-01-02")
+	all := r.Past
+	if r.Day != "" && r.Day < day {
+		all = append([]CheckinPast{{Day: r.Day, Outcome: r.Outcome, Credit: r.Credit, Msg: r.Msg}}, all...)
+	}
+	var out []CheckinPast
+	for _, p := range all {
+		// newest first, each day once
+		if p.Day >= day || p.Day < from || len(out) > 0 && p.Day >= out[len(out)-1].Day {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 // checkinSureHour is the Beijing hour from which a done, inactive or

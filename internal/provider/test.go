@@ -199,7 +199,8 @@ func (p Provider) test(ctx context.Context) []Result {
 		}
 		sent := UpstreamName(p, model)
 		url, body := tiny(ctx, q, proto, sent)
-		ctx, b := q.tested(p.loggedAs(ctx, q), sent, url, asClient(client, proto, body, q.AsksWhole()))
+		ctx, body = asClient(ctx, client, proto, body, q.AsksWhole())
+		ctx, b := q.tested(p.loggedAs(ctx, q), sent, url, body)
 		return []Result{probe(ctx, q, proto, url, b, model, testWait)}
 	}
 	if p.isClaudeAccount() {
@@ -1021,7 +1022,7 @@ func (p Provider) loggedAs(ctx context.Context, q Provider) context.Context {
 func (p Provider) testOn(ctx context.Context, client string, proto Protocol, model, upstream string) Result {
 	url, body := tiny(ctx, p, proto, upstream)
 	if client != "" {
-		body = asClient(client, proto, body, p.AsksWhole())
+		ctx, body = asClient(ctx, client, proto, body, p.AsksWhole())
 	}
 	ctx, b := p.tested(ctx, upstream, url, body)
 	return probe(ctx, p, proto, url, b, model, testWait)
@@ -1401,7 +1402,7 @@ func probeOnce(ctx context.Context, p Provider, proto Protocol, url string, body
 		KiloClient(req.Header, p.Key, "")
 	}
 	if client := testClient(ctx); client != "" {
-		clientHeaders(client, req.Header)
+		clientHeaders(ctx, client, req.Header)
 	}
 	if p.IsPlugin() {
 		// a model its vendor has queued is said so at once, not waited

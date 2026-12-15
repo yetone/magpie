@@ -1531,6 +1531,21 @@ body.panel .row.pref.flash { border-radius: 10px; }
 .wb-checkin .text { flex: none; font-size: 11px; padding: calc(2px + var(--trim, 0px)) 7px; }
 .wb-checkin .ci-auto { margin-left: auto; }
 .subscription-card.several > .wb-checkin { margin-bottom: 6px; }
+/* the week before today (checkindays.js): a dot a day, a click folds out each */
+.wb-checkin .ci-days { flex: none; display: inline-flex; align-items: center; gap: 3px; margin: -4px -2px; padding: 4px 2px; border: 0; border-radius: 4px; background: none; transition: background-color .15s ease; }
+@media (hover: hover) and (pointer: fine) { .wb-checkin .ci-days:hover { background: var(--pill); } }
+.wb-checkin .ci-days[aria-expanded="true"] { background: var(--pill); }
+.wb-checkin .ci-day { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
+.wb-checkin .ci-day.ok { background: var(--green); }
+.wb-checkin .ci-day.bad { background: var(--red); -webkit-mask: var(--x-mark) center / contain no-repeat; mask: var(--x-mark) center / contain no-repeat; border-radius: 0; transform: scale(1.5); }
+.wb-checkin .ci-day.wait { background: var(--amber); }
+.wb-checkin .ci-day.none { background: none; box-shadow: inset 0 0 0 1px var(--faint); }
+.wb-checkin.ci-open { flex-wrap: wrap; }
+.wb-checkin .ci-past { flex: 1 0 100%; box-sizing: border-box; display: grid; gap: 3px; padding-left: 13px; }
+.wb-checkin .ci-past > div { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.wb-checkin .ci-past .ci-day { align-self: center; }
+.wb-checkin .ci-past-day { flex: none; min-width: 44px; color: var(--fg-2); }
+.wb-checkin .ci-past > div > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .wb-checkin .ci-auto.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
 .quota-balance { display: flex; align-items: baseline; gap: 6px; font-size: 10.5px; color: var(--muted); }
 .quota-windows + .quota-balance { margin-top: 9px; }
@@ -5762,6 +5777,7 @@ body.panel .modal { padding: 16px 12px; }
   body.web .foot .status { min-width: 0; overflow-wrap: anywhere; }
   body.web .row-head { height: auto; min-height: 40px; flex-wrap: wrap; gap: 4px; }
   body.web .text, body.web .field, body.web .copy { min-height: 44px; }
+  body.web .wb-checkin .ci-days { min-height: 44px; }
   /* A choice of options is drawn at iOS's segmented height, 32px, and
      taken at a finger's 44: its options drawn 44px tall made every strip
      a fat block on a phone. The tap's room is each option's own ::after,
