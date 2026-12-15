@@ -149,3 +149,89 @@ func TestClaudeDesktopLongestOnly(t *testing.T) {
 		}
 	}
 }
+
+// #10077: an ordered routing group with an explicit 500K window whose first
+// available member is Claude (directly or via a nested subgroup) is shown to
+// Claude Desktop under its group alias, not a native Claude model id. Without
+// "[1m]" Claude Code clamped it to Desktop's 200K cap. A 200K group and a
+// single Claude model stay unchanged, and both the "[1m]" alias and the bare
+// alias route to the group's first member.
+func TestClaudeDesktopMidWindowGroupWithClaudeFirst(t *testing.T) {
+	f := &fake{reply: sse(
+		`event: message_start`+"\n"+`data: {"type":"message_start","message":{"id":"m","type":"message","role":"assistant","model":"x","content":[],"usage":{"input_tokens":1,"output_tokens":0}}}`,
+		`event: message_stop`+"\n"+`data: {"type":"message_stop"}`)}
+	up := setup(t, provider.Anthropic, f)
+	p := provider.Provider{
+		ID: "vend", Name: "Vend", Key: "k", Anthropic: up.URL,
+		Models:   []string{"claude-sonnet-5-5", "gpt-6"},
+		Contexts: map[string]int{"claude-sonnet-5-5": 500_000, "gpt-6": 500_000},
+	}
+	if err := provider.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range []provider.Group{
+		{ID: "claude-first", Name: "Claude First", Routing: provider.Ordered, Members: []string{"vend/claude-sonnet-5-5", "vend/gpt-6"}, Context: 500_000},
+		{ID: "non-claude-first", Name: "Non-Claude First", Routing: provider.Ordered, Members: []string{"vend/gpt-6", "vend/claude-sonnet-5-5"}, Context: 500_000},
+		{ID: "sub-claude", Name: "Sub Claude", Routing: provider.Ordered, Members: []string{"vend/claude-sonnet-5-5"}, Context: 500_000},
+		{ID: "nested-claude", Name: "Nested Claude", Routing: provider.Ordered, Members: []string{"group/sub-claude", "vend/gpt-6"}, Context: 500_000},
+		{ID: "claude-200k", Name: "Claude 200K", Routing: provider.Ordered, Members: []string{"vend/claude-sonnet-5-5", "vend/gpt-6"}, Context: 200_000},
+	} {
+		if err := provider.SaveGroup(g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	type row struct {
+		ID       string `json:"id"`
+		MaxInput int    `json:"max_input_tokens"`
+		Said     string `json:"description"`
+	}
+	req := httptest.NewRequest("GET", "/v1/models?limit=1000", nil)
+	req.Header.Set("x-api-key", TokenFor("claude-desktop"))
+	rec := httptest.NewRecorder()
+	New().Handler().ServeHTTP(rec, req)
+	var out struct{ Data []row }
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]row{}
+	for _, d := range out.Data {
+		got[DesktopCatalogID(strings.TrimSuffix(d.ID, "[1m]"))] = d
+	}
+
+	for _, id := range []string{"group/claude-first", "group/non-claude-first", "group/nested-claude"} {
+		r, ok := got[id]
+		if !ok {
+			t.Fatalf("%s missing from /v1/models: %v", id, got)
+		}
+		if !strings.HasSuffix(r.ID, "[1m]") {
+			t.Errorf("%s listed as %q, want [1m] suffix", id, r.ID)
+		}
+		if r.MaxInput != 500_000 || r.Said != "500K context window" {
+			t.Errorf("%s: max_input=%d desc=%q, want 500000 and %q", id, r.MaxInput, r.Said, "500K context window")
+		}
+	}
+	for _, id := range []string{"group/claude-200k", "vend/claude-sonnet-5-5"} {
+		r, ok := got[id]
+		if !ok {
+			t.Fatalf("%s missing from /v1/models: %v", id, got)
+		}
+		if strings.HasSuffix(r.ID, "[1m]") {
+			t.Errorf("%s listed as %q, want no [1m] suffix", id, r.ID)
+		}
+	}
+
+	// Both the [1m] group alias and the bare alias route to the first member.
+	cf := got["group/claude-first"].ID
+	bare := strings.TrimSuffix(cf, "[1m]")
+	for _, id := range []string{cf, bare} {
+		f.calls = 0
+		req := httptest.NewRequest("POST", "/v1/messages", strings.NewReader(`{"model":"`+id+`","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`))
+		req.Header.Set("x-api-key", TokenFor("claude-desktop"))
+		rec := httptest.NewRecorder()
+		New().Handler().ServeHTTP(rec, req)
+		var sent struct{ Model string }
+		if rec.Code != 200 || f.calls != 1 || json.Unmarshal(f.got, &sent) != nil || sent.Model != "claude-sonnet-5-5" {
+			t.Fatalf("%s: %d %s, %d calls, sent %s", id, rec.Code, rec.Body, f.calls, f.got)
+		}
+	}
+}
