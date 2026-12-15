@@ -1,10 +1,14 @@
 package usage
 
 import (
+	"fmt"
+	"maps"
 	"os"
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/provider"
 )
 
 func TestProviderLastUsed(t *testing.T) {
@@ -53,4 +57,43 @@ func TestProviderLastUsedUnreadLogIsUnknown(t *testing.T) {
 	if m, ok := ProviderLastUsed(); ok {
 		t.Fatalf("an unreadable log answered %v as known", m)
 	}
+}
+
+// The newest call of each provider, walked on from the log's full blocks
+// walked before, is the one walked afresh: as calls come in over a
+// block's edge, and when the log is written over. The Plugins page asks
+// on its 15 s poll, and walking a whole log again for one new call was
+// the cost.
+func TestProviderLastUsedCountedOnIsAfresh(t *testing.T) {
+	pageHome(t)
+	now := holdClock(t, time.Date(2026, 9, 30, 12, 0, 0, 0, time.Local))
+	writeFoldLog(t, now, 3*logBlockRows+100)
+	check := func(step string) {
+		t.Helper()
+		got, ok := ProviderLastUsed()
+		want := map[string]time.Time{}
+		foldLast(readLogSnapshot().blocks, provider.UsageRenames(), want)
+		if !ok || len(got) == 0 || !maps.EqualFunc(got, want, time.Time.Equal) {
+			t.Fatalf("%s: walked on %v (%v), afresh %v", step, got, ok, want)
+		}
+	}
+	check("first")
+	before := lastFolds
+	for i := 0; i < logBlockRows+50; i++ {
+		r := foldRecord(now, i)
+		r.Time = now.Add(time.Duration(i) * time.Second)
+		if i%2 == 0 {
+			r.Provider = "late"
+		}
+		Append(r)
+		if i == 0 || i == 600 {
+			check(fmt.Sprint("appended ", i+1))
+		}
+	}
+	check("appended a block")
+	if lastFolds-before < 2 {
+		t.Fatalf("only %d answers walked on from the blocks walked before", lastFolds-before)
+	}
+	writeFoldLog(t, now, 2*logBlockRows+7)
+	check("written over")
 }
