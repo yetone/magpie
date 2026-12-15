@@ -14828,6 +14828,17 @@ async function setQuotaLeft(on) {
   }
 }
 
+// noResetText: what a window that runs in cycles (period) but has no
+// reset time says in the reset's place (DD on Discord: a Claude five hours
+// not started and one whose reset wasn't read said the same nothing).
+// With nothing used it hasn't started; with some, its reset isn't known.
+// "" for a window with a reset, no cycle, or no share (one not read since
+// its reset says so in quotaText).
+function noResetText(w) {
+  if (w.resetsAt || !(w.period > 0) || w.unlimited || quotaNoShare(w)) return "";
+  return w.used > 0 ? t("Reset time not known") : t("Not started");
+}
+
 // resetClock: "14:30", "tomorrow 09:00", "Thu 14:30", else "Oct 12 08:05" (#181).
 function resetClock(at, now = new Date()) {
   const time = dateFmt({ hour: "2-digit", minute: "2-digit", ...hourClock() }).format(at);
@@ -18021,7 +18032,7 @@ function panelQuotaCard(q, first = false) {
     const two = ringParts(w), rn = el("span", "pq-rn" + (two ? " pq-rn2" : ""), two ? void 0 : ringName(w));
     two?.forEach((x) => rn.append(el("span", "", x)));
     r.append(dial, rn);
-    r.title = winName(w) + " · " + quotaText(w) + (w.resetsAt ? "\n" + resetTip(at) + (at > Date.now() ? " · " + untilText(at) : "") : "")
+    r.title = winName(w) + " · " + quotaText(w) + (w.resetsAt ? "\n" + resetTip(at) + (at > Date.now() ? " · " + untilText(at) : "") : noResetText(w) && "\n" + noResetText(w))
       + (elapsedTip(w) && "\n" + elapsedTip(w))
       + (w.tiers ? "\n\n" + tiersText(w) + "\n" : "")
       + (w.members ? "\n\n" + poolTip(w) + "\n" : "")
@@ -18947,6 +18958,7 @@ function quotaWindows(sub) {
       quota.append(r);
       quota.title = sub.history ? t("Last reading {when}", { when: quotaCycleDate(w.recordedAt) }) : resetTip(at);
     }
+    else if (!sub.history && noResetText(w)) quota.append(r = el("div", "quota-reset", noResetText(w)));
     // how far it is from an even pace through the window, as a number
     // (fflake33 on Discord), on the reset's line
     const pace = !sub.history && r && !cardHide.includes("pace") ? paceLine(w) : null;
