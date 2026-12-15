@@ -36,15 +36,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           return base({ request: () => req, fulfill: (o) => route.fulfill(o.json ? { ...o, json: { ...o.json, log: logPath } } : o) });
         });
         await page.goto("http://magpie.test/");
-        await page.locator("#prefs").click();
+        await page.locator("#prefs").click({ timeout: 30000 });
         await openPart(page, "about");
         const row = page.locator("#logRow");
         await row.waitFor();
         assert.equal(await row.locator(".who").first().textContent().then((s) => s.trim().startsWith(words[lang][0])), true, "the row is named " + words[lang][0]);
         assert.equal(await row.locator("code").textContent(), logPath);
-        const opened = page.waitForRequest((r) => r.url().includes("/api/settings/log/reveal"));
-        await row.locator("button.text", { hasText: words[lang][1] }).click();
-        assert.equal((await opened).method(), "POST");
+        const [opened] = await Promise.all([
+          page.waitForRequest("**/api/settings/log/reveal", { timeout: 30000 }),
+          row.locator("button.text", { hasText: words[lang][1] }).click({ timeout: 30000 }),
+        ]);
+        assert.equal(opened.method(), "POST");
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "About wider than the window");
         assert.deepEqual(errors, []);
       });
