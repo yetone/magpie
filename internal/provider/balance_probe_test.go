@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -293,5 +294,34 @@ func TestHostOfKept(t *testing.T) {
 	}
 	if h := hostOf("http://[::1"); h != "" {
 		t.Errorf("an unparsable URL's host = %q", h)
+	}
+}
+
+// A sub2api key on a subscription plan whose account has none running
+// tells no "remaining": its /v1/usage is still the query found, so its
+// card says why, rather than no balance query found at all.
+func TestHandAddedSub2APIPlanFound(t *testing.T) {
+	probeSandbox(t)
+	b, err := os.ReadFile("testdata/sub2api_usage_plan_none.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/usage" && r.Header.Get("Authorization") == "Bearer sk-relay" {
+			w.Write(b)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	p := Provider{ID: "plan-relay", Name: "plan relay", Chat: srv.URL + "/v1", Anthropic: srv.URL, Key: "sk-relay"}
+	if err := Save(p); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := Balance(context.Background(), p); !ok || err == nil || !strings.Contains(err.Error(), "no subscription") {
+		t.Fatalf("balance = %v %v", ok, err)
+	}
+	if u, _, _ := BalanceFound(p); u != srv.URL+"/v1/usage" {
+		t.Fatalf("found = %q", u)
 	}
 }

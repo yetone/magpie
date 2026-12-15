@@ -716,3 +716,166 @@ func TestAccountQueryWithoutTokenAsksTheKey(t *testing.T) {
 		t.Fatalf("own Authorization: %v, asked %d", err, withKey.Load())
 	}
 }
+
+// sub2apiPlan is a sub2api key's /v1/usage when the key's group is a
+// subscription's, as sub2api's usageUnrestricted writes it (gin.H, so its
+// keys sorted): "plan", a $50 day and a $200 week, no month, $12.50 and
+// $80.25 spent; "unlimited", JiYiice on X's, a group with no limit at
+// all, whose "remaining" is -1; "none", a subscription group's key whose
+// account has no subscription running. The week started on 12-12 at
+// 09:03 (+08:00), or at week when it isn't zero.
+func sub2apiPlan(t *testing.T, kind string, week time.Time) []byte {
+	t.Helper()
+	name := "testdata/sub2api_usage_plan.json"
+	if kind != "plan" {
+		name = "testdata/sub2api_usage_plan_" + kind + ".json"
+	}
+	b, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !week.IsZero() {
+		b = bytes.Replace(b, []byte("2026-12-12T09:03:11.204+08:00"), []byte(week.Format(time.RFC3339Nano)), 1)
+	}
+	return b
+}
+
+// A key on a subscription plan is told the plan's windows, never its
+// "remaining", which is the least they have left or -1 for no limit.
+func TestReadSub2APIPlan(t *testing.T) {
+	at := func(s string) time.Time {
+		v, err := time.Parse(time.RFC3339Nano, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	now := at("2026-12-15T12:00:00+08:00")
+	plan, ok, err := readSub2APIPlan(sub2apiPlan(t, "plan", time.Time{}), now)
+	if !ok || err != nil || plan.name != "ChatGPT pro200x" || plan.until == nil || !plan.until.Equal(at("2027-01-12T10:24:31.418516+08:00")) || len(plan.ws) != 2 {
+		t.Fatalf("plan = %+v, %v, %v", plan, ok, err)
+	}
+	day, week := plan.ws[0], plan.ws[1]
+	if day.Name != "1 day" || day.Span != 24*time.Hour || day.Amount != 12.5 || day.Limit != 50 || day.Used != 25 || day.Unit != "USD" || day.ResetsAt != nil || day.Unlimited {
+		t.Fatalf("day = %+v", day)
+	}
+	if week.Name != "7 days" || week.Span != 7*24*time.Hour || week.Amount != 80.25 || week.Limit != 200 || week.Used != 40.125 ||
+		week.ResetsAt == nil || !week.ResetsAt.Equal(at("2026-12-19T09:03:11.204+08:00")) {
+		t.Fatalf("week = %+v", week)
+	}
+
+	// past its week's end, nothing was spent in the new one yet: /v1/usage
+	// renews no window, and still says the old week's
+	if plan, _, _ = readSub2APIPlan(sub2apiPlan(t, "plan", time.Time{}), at("2026-12-20T12:00:00+08:00")); len(plan.ws) != 2 ||
+		plan.ws[1].Used != 0 || plan.ws[1].Amount != 0 || plan.ws[1].ResetsAt != nil || plan.ws[0].Amount != 12.5 {
+		t.Fatalf("a week past = %+v", plan.ws)
+	}
+
+	// a month's limit is a 30 days window
+	b := bytes.Replace(sub2apiPlan(t, "plan", time.Time{}), []byte(`"monthly_limit_usd":null`), []byte(`"monthly_limit_usd":500`), 1)
+	if plan, _, _ = readSub2APIPlan(b, now); len(plan.ws) != 3 || plan.ws[2].Name != "30 days" || plan.ws[2].Amount != 130.75 || plan.ws[2].Limit != 500 {
+		t.Fatalf("with a month = %+v", plan.ws)
+	}
+
+	// no limit at all: the plan is unlimited, and -1 no amount
+	plan, ok, err = readSub2APIPlan(sub2apiPlan(t, "unlimited", time.Time{}), now)
+	if !ok || err != nil || plan.name != "ChatGPT pro200x" || plan.until == nil || len(plan.ws) != 1 || plan.ws[0].Name != "Plan" || !plan.ws[0].Unlimited || plan.ws[0].Limit != 0 {
+		t.Fatalf("unlimited = %+v, %v, %v", plan, ok, err)
+	}
+
+	// no subscription running: said, never a balance
+	plan, ok, err = readSub2APIPlan(sub2apiPlan(t, "none", time.Time{}), now)
+	if !ok || err == nil || !strings.Contains(err.Error(), "ChatGPT pro200x") || !strings.Contains(err.Error(), "no subscription") || plan.ws != nil {
+		t.Fatalf("none = %+v, %v, %v", plan, ok, err)
+	}
+
+	// the wallet's reply, a key's own limits and another relay's are no plan
+	for _, b := range [][]byte{
+		[]byte(`{"balance":7.25,"isValid":true,"mode":"unrestricted","planName":"钱包余额","remaining":7.25,"unit":"USD"}`),
+		sub2apiUsage(t, true),
+		[]byte(`{"remaining":10472.14,"unit":"USD"}`),
+		[]byte(`not json`),
+	} {
+		if plan, ok, err := readSub2APIPlan(b, now); ok || err != nil || plan.ws != nil {
+			t.Fatalf("%s = %+v, %v, %v", b[:min(40, len(b))], plan, ok, err)
+		}
+	}
+}
+
+// The card of a key on a subscription plan (JiYiice on X: "ChatGPT
+// pro200x $-1.00") has the plan's name, end and windows, and no balance;
+// an unlimited plan says so, and a plan with no subscription running says
+// that. A field the user wrote is still read, beside the windows.
+func TestSub2APIPlanOnItsCard(t *testing.T) {
+	keyLimitsHome(t)
+	var body atomic.Pointer[[]byte]
+	set := func(b []byte) { body.Store(&b) }
+	week := time.Now().Add(-24 * time.Hour).Truncate(time.Second)
+	// the reporter's: no "$-1.00", the plan unlimited
+	set(sub2apiPlan(t, "unlimited", week))
+	srv, _ := sub2apiServer(t, func() ([]byte, int) { return *body.Load(), 200 })
+	p := sub2apiKey(t, srv)
+	if err := Save(p); err != nil {
+		t.Fatal(err)
+	}
+	card := func() SubscriptionQuota {
+		ForgetBalances()
+		for _, q := range KeyBalances(context.Background()) {
+			if q.Provider == p.ID {
+				return q
+			}
+		}
+		t.Fatal("no card for the key")
+		return SubscriptionQuota{}
+	}
+	q := card()
+	if q.Error != "" || q.Balance != "" || q.Plan != "ChatGPT pro200x" || q.Until == nil ||
+		len(q.Windows) != 1 || !q.Windows[0].Unlimited || q.Windows[0].Name != "Plan" {
+		t.Fatalf("unlimited card = %+v", q)
+	}
+	if amount, ok, err := Balance(context.Background(), p); err != nil || !ok || amount != "" {
+		t.Fatalf("unlimited Balance = %q %v %v", amount, ok, err)
+	}
+
+	set(sub2apiPlan(t, "plan", week))
+	q = card()
+	if q.Error != "" || q.Balance != "" || q.Plan != "ChatGPT pro200x" || q.Until == nil || q.Until.Year() != 2027 ||
+		len(q.Windows) != 2 || q.Windows[0].Name != "1 day" || q.Windows[0].Used != 25 ||
+		q.Windows[1].Name != "7 days" || q.Windows[1].ResetsAt == nil || !q.Windows[1].ResetsAt.Equal(week.Add(7*24*time.Hour)) {
+		t.Fatalf("card = %+v", q)
+	}
+	// checked from its editor, or magpie provider show: the least its
+	// windows have left, $50 - $12.50
+	if amount, ok, err := Balance(context.Background(), p); err != nil || !ok || amount != "$37.50" {
+		t.Fatalf("Balance = %q %v %v", amount, ok, err)
+	}
+	// routing weighs the key by the same windows
+	if a := waitAllowance(t, p, func(a Allowance) bool { return len(a) == 2 }); a == nil {
+		t.Fatal("no allowance")
+	}
+
+	set(sub2apiPlan(t, "none", time.Time{}))
+	if q = card(); !strings.Contains(q.Error, "no subscription") || q.Balance != "" || q.Plan != "ChatGPT pro200x" || len(q.Windows) != 0 {
+		t.Fatalf("no subscription card = %+v", q)
+	}
+
+	// "remaining", the field the editor names for the query and its Use
+	// puts there, is the plan too
+	set(sub2apiPlan(t, "unlimited", week))
+	p.BalancePath = "$remaining"
+	if err := Save(p); err != nil {
+		t.Fatal(err)
+	}
+	if q = card(); q.Error != "" || q.Balance != "" || len(q.Windows) != 1 || !q.Windows[0].Unlimited {
+		t.Fatalf("with $remaining = %+v", q)
+	}
+	// a field of the user's own is read, beside the plan
+	set(sub2apiPlan(t, "plan", week))
+	p.BalancePath = "usage.total.actual_cost"
+	if err := Save(p); err != nil {
+		t.Fatal(err)
+	}
+	if q = card(); q.Error != "" || q.Balance != "192.33" || q.Plan != "ChatGPT pro200x" || len(q.Windows) != 2 {
+		t.Fatalf("with a field: %+v", q)
+	}
+}
