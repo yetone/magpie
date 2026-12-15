@@ -8465,6 +8465,15 @@ magpie.plugin("library", (ctx) => {
         e?.stopPropagation?.();
         btn.disabled = true;
         btn.classList.add("busy");
+        // its text warns (the skill check, libshare.Item.Check): the sheet
+        // with what was found, whose Import takes it
+        let p = null;
+        try { p = await libPage(kind, c); } catch {}
+        if (p?.scan?.findings?.some((f) => f.level === "warn")) {
+          btn.disabled = false;
+          btn.classList.remove("busy");
+          return openLibItem(kind, c);
+        }
         // a rule waits in its editor, which Cancel can close
         const ok = await importShared(kind, c);
         if ((!ok || kind === "rules") && btn.isConnected) { btn.disabled = false; btn.classList.remove("busy"); }
@@ -8501,6 +8510,9 @@ magpie.plugin("library", (ctx) => {
     head.append(ic, who, libLike(c));
     ed.append(head);
     if (c.description) ed.append(el("p", "mk-about", c.description));
+    // what the skill check found in its text (gandli on X)
+    const check = el("div", "lib-scanbox");
+    ed.append(check);
     const paths = el("div", "mono lib-mktpaths");
     const text = el("pre", "lib-mkttext", "…");
     if (kind === "rules") ed.append(...field(t("Only for files"), paths));
@@ -8541,6 +8553,7 @@ magpie.plugin("library", (ctx) => {
         else paths.replaceWith(el("span", "note", t("Every conversation")));
         shown(r.body);
       } else shown(p.item.instructions.text);
+      if (p.scan) withCheck((k) => { const x = k.section(p.scan); if (x && check.isConnected) check.replaceChildren(x); });
     } catch (e) { text.textContent = e.message; }
   }
 

@@ -39,6 +39,7 @@ import (
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/skillscan"
 )
 
 // The kinds shared, as usemagpie.ai's paths name them.
@@ -467,6 +468,9 @@ type Page struct {
 	// Free: for a rule, a name it can be added under here, its own or
 	// its own with -2, -3… (filled in by the page's API)
 	Free string `json:"free,omitempty"`
+	// Scan: what the skill check found in its text (Item.Check), nil
+	// when nothing (filled in by Fetch)
+	Scan *skillscan.Report `json:"scan,omitempty"`
 }
 
 func kindOK(kind string) bool { return kind == Rules || kind == Instructions }
@@ -495,6 +499,7 @@ func Fetch(ctx context.Context, kind, id string) (Page, error) {
 	p.Kind = kind
 	st := Now()
 	mark(st, p.ID, &p.Liked, &p.Imported, &p.Mine)
+	p.Scan = p.Item.Check()
 	return p, nil
 }
 

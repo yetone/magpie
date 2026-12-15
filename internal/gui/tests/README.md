@@ -3807,3 +3807,9 @@ row that warns and the reminder once, the findings in its editor, none
 in a clean one's, and the tag and reminder on the picks found in a
 folder or in the agents, in Chromium and WebKit, every language, 420
 wide.
+
+`library-market-check.test.cjs` checks the skill check on the Rules and
+Instructions markets (gandli on X): a card's Import whose text warns opens
+its sheet with the findings and imports nothing, Import there takes it, a
+clean card's sheet has none and its Import goes on as before, in Chromium
+and WebKit, every language, 420 wide.

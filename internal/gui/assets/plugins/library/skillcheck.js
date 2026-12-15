@@ -331,6 +331,9 @@
     // job names its download, for the page to watch and stop (download.go)
     market: (x, job) => api("library/check/market", { source: x.source, id: x.skillId, job }),
     warns: (r) => warns(r).length,
+    // a report given with what it is of (a shared rule's or set's
+    // text, libshare.Item.Check): its findings, or nothing
+    section: (r, how) => section(r, how),
     // download, when given, shows the files coming, with × and Try again
     // (client.js); stopped, the box is left empty. checked is a check made
     // already (the card's Add), drawn before the sheet opens without fetching
