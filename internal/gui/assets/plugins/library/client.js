@@ -9536,6 +9536,7 @@ magpie.plugin("library", (ctx) => {
     const every = withGone(all, lib.skills.flatMap((s) => s.agents || []), "skills");
     box._handCols = handOf(every, profileFamilies(every)).length;
     box.style.setProperty("--lib-hand-cols", box._handCols);
+    box.classList.toggle("picking", !!picking);
     const groups = skillGroups();
     const q = skillQuery.trim().toLowerCase(), narrow = !!(q || skillAgent);
     if (drawn?.box !== box) drawn = { box, lists: new Map() };
@@ -9552,6 +9553,8 @@ magpie.plugin("library", (ctx) => {
       let w = drawn.lists.get(g.key);
       if (!folded) {
         if (!w) drawn.lists.set(g.key, (w = windowed()));
+        w.el.classList.toggle("parted", !!g.parts);
+        w.el.classList.toggle("has-logo", hits.some((s) => !!s.icon));
         w.set(groupItems(g, hits, all, narrow, redraw));
       }
       // from one place only: its list with no heading over it
