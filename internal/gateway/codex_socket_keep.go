@@ -302,8 +302,11 @@ func codexShape(body []byte) (*codexTurnShape, bool) {
 
 // codexSocketItem is an item's digest as the backend and Codex both have it:
 // with neither its own id nor status (Codex sends its items back without
-// ids the backend gave), and nothing null, an empty list, annotations or
-// logprobs at any depth (Codex keeps none of them).
+// ids the backend gave), without internal_chat_message_metadata_passthrough
+// (a hop's forVendor strips it before forwarding, #10256), and nothing null,
+// an empty list, annotations or logprobs at any depth (Codex keeps none of
+// them). Only the comparison copy drops these; ordinary metadata, text,
+// arguments, call_id and encrypted_content stay strictly compared.
 func codexSocketItem(raw []byte) (itemSum, bool) {
 	var v any
 	d := json.NewDecoder(bytes.NewReader(raw))
@@ -317,6 +320,7 @@ func codexSocketItem(raw []byte) (itemSum, bool) {
 	}
 	delete(m, "id")
 	delete(m, "status")
+	delete(m, "internal_chat_message_metadata_passthrough")
 	b, err := json.Marshal(codexSocketItemBare(m))
 	if err != nil {
 		return itemSum{}, false

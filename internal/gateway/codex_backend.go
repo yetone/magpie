@@ -4088,11 +4088,12 @@ var keepsSeal = map[string]bool{`"reasoning"`: true, `"compaction"`: true, `"com
 // as the system ones they are (developerItemsAsSystem) — Codex's own turns
 // keep the role, which a relay may be checking them by (#350, #1758).
 // A relay that checks it is Codex's turned the lot away ("invalid codex
-// request", #292), and Copilot the include (echo_ts). OpenAI's API and the
-// ChatGPT backend get it as it came; so does anything else, byte for byte,
-// when none of them is in it.
+// request", #292), and Copilot the include (echo_ts). OpenAI's API, the
+// ChatGPT backend and another magpie (for non-compaction turns: the remote
+// magpie runs forVendor against its own upstream, #10256) get it as it came;
+// so does anything else, byte for byte, when none of them is in it.
 func forVendor(p provider.Provider, body []byte, compaction bool) []byte {
-	if p.Account != nil && p.Account.Agent == "codex" || strings.HasSuffix(p.VendorHost(), "openai.com") {
+	if p.Account != nil && p.Account.Agent == "codex" || strings.HasSuffix(p.VendorHost(), "openai.com") || !compaction && p.IsRemoteMagpie() {
 		return body
 	}
 	if compaction {
