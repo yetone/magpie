@@ -209,7 +209,7 @@ func saysItsEnd(p provider.Provider, proto provider.Protocol, model string) bool
 // whole is read through it too, for whether it said anything (said), and
 // a stream for whether it carried anything at all (void).
 type chatTail struct {
-	usage, calls, text, thought bool
+	usage, hasUsage, calls, text, thought bool
 	// chunk and choice are where see decodes each chunk and each of its
 	// choices: one of each for the stream, not one on the heap a chunk
 	chunk  chatTailChunk
@@ -237,8 +237,14 @@ type chatTailChoice struct {
 		ReasoningDetails []json.RawMessage `json:"reasoning_details"`
 	} `json:"delta"`
 	Message struct {
-		Content   string            `json:"content"`
-		ToolCalls []json.RawMessage `json:"tool_calls"`
+		Content          string            `json:"content"`
+		Refusal          string            `json:"refusal"`
+		ToolCalls        []json.RawMessage `json:"tool_calls"`
+		FunctionCall     json.RawMessage   `json:"function_call"`
+		ReasoningContent json.RawMessage   `json:"reasoning_content"`
+		Reasoning        json.RawMessage   `json:"reasoning"`
+		ReasoningText    json.RawMessage   `json:"reasoning_text"`
+		ReasoningDetails []json.RawMessage `json:"reasoning_details"`
 	} `json:"message"`
 }
 
@@ -267,10 +273,12 @@ func (t *chatTail) see(data []byte) {
 				ok = false
 				return false
 			}
-			d := &c.Delta
-			calls = calls || len(d.ToolCalls) > 0 || rawSays(d.FunctionCall) || len(c.Message.ToolCalls) > 0
-			text = text || d.Content != "" || d.Refusal != "" || c.Message.Content != ""
-			thought = thought || rawSays(d.ReasoningContent) || rawSays(d.Reasoning) || rawSays(d.ReasoningText) || len(d.ReasoningDetails) > 0
+			d, m := &c.Delta, &c.Message
+			calls = calls || len(d.ToolCalls) > 0 || rawSays(d.FunctionCall) || len(m.ToolCalls) > 0 || rawSays(m.FunctionCall)
+			text = text || d.Content != "" || d.Refusal != "" || m.Content != "" || m.Refusal != ""
+			thought = thought ||
+				rawSays(d.ReasoningContent) || rawSays(d.Reasoning) || rawSays(d.ReasoningText) || len(d.ReasoningDetails) > 0 ||
+				rawSays(m.ReasoningContent) || rawSays(m.Reasoning) || rawSays(m.ReasoningText) || len(m.ReasoningDetails) > 0
 			return true
 		})
 		if !ok {
@@ -278,6 +286,7 @@ func (t *chatTail) see(data []byte) {
 		}
 	}
 	t.usage = v.Usage != nil && (v.Usage.PromptTokens > 0 || v.Usage.CompletionTokens > 0)
+	t.hasUsage = t.hasUsage || t.usage
 	t.calls, t.text, t.thought = calls, text, thought
 }
 
@@ -658,6 +667,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 		failed, failedCode, failedStatus, cut, serr = "", "", 0, false, nil
 		errNamed, failedVendor, spent = 0, "", false
 		var held func() // what a textCallSee of this try holds back
+		var tail chatTail
 		req := request
 		if cont.resume {
 			req = cont.request(request)
@@ -735,8 +745,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 					t := &textCallSee{names: names, aliases: zen.textCallAliases(names), see: see}
 					attemptSee, held = t.event, t.release
 				}
-				ended := false // the upstream said its reply ended
-				var tail chatTail
+				ended := false        // the upstream said its reply ended
 				var found searchTally // the searches it ran by itself
 				// the client is kept alive while the upstream says
 				// nothing at all, its first event yet to come too: the
@@ -836,7 +845,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 			if held != nil {
 				held()
 			}
-			if (empty || counts && uncounted(this) || voids && stop == "") && !said && answersNothing(stop) {
+			if (empty || counts && uncounted(this) || voids && stop == "" || chatThoughtEmpty(actual, tail.thought, tail.hasUsage, stop)) && !said && answersNothing(stop) {
 				if empties < emptyRetries(w, r.Context()) && r.Context().Err() == nil && !p.PassesErrors() {
 					// asked again here first, for the agent to have the
 					// answer rather than the error: Gemini on a long
