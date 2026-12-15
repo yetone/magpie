@@ -184,9 +184,13 @@ var arkPlanModels = []string{"ark-code-latest", "doubao-seed-evolving", "doubao-
 // Coding Plan's page doesn't name, so the plans' lists are apart; the
 // rest are the Coding Plan's. Its table leaves kimi-k3 out of the Small
 // tier, and its note marks kimi-k3 即将下线; it stays until it goes.
+// deepseek-v4.1-flash-1214 came on 12-15 from the Agent Plan's model page
+// in Ark's console, before 套餐概览 named it (XYenon's screenshot): the
+// vendor's own word, not a catalog's. Its card says 尝鲜版, Large tier and
+// up; Ark refuses it to a smaller plan. Nothing says the Coding Plan has it.
 var arkAgentPlanModels = []string{"ark-code-latest", "doubao-seed-2.0-mini", "doubao-seed-2.1-lite", "deepseek-v4-flash", "glm-5.3-flash",
 	"doubao-seed-2.1-pro", "doubao-seed-evolving", "minimax-m4", "glm-5.4", "glm-5.3", "kimi-k2.8-preview", "deepseek-v4-pro",
-	"kimi-k3", "kimi-k3.1-pro", "deepseek-v4.1-flash", "deepseek-v4.1-flash-economy"}
+	"kimi-k3", "kimi-k3.1-pro", "deepseek-v4.1-flash", "deepseek-v4.1-flash-economy", "deepseek-v4.1-flash-1214"}
 
 // arkPlanImages are which of the plans' models (arkPlanModels and
 // arkAgentPlanModels) take images, as Ark's plan docs say (Coding Plan
@@ -200,9 +204,11 @@ var arkAgentPlanModels = []string{"ark-code-latest", "doubao-seed-2.0-mini", "do
 // kimi-k3, kimi-k2.8-preview and the Agent Plan's minimax-m4 (文本、图片);
 // 文本 alone for glm-5.3, deepseek-v4-flash and deepseek-v4-pro.
 // ark-code-latest's is "以实际调用模型为准", so it is left to models.dev.
+// The Agent Plan's deepseek-v4.1-flash-1214 takes 图片、视频, as its card
+// in Ark's console says (12-15, XYenon).
 var arkPlanImages = map[string]bool{
 	"doubao-seed-evolving": true, "doubao-seed-2.1-pro": true, "doubao-seed-2.1-lite": true, "doubao-seed-2.0-mini": true,
-	"glm-5.4": true, "glm-5.3-flash": true, "deepseek-v4.1-flash": true, "deepseek-v4.1-flash-economy": true,
+	"glm-5.4": true, "glm-5.3-flash": true, "deepseek-v4.1-flash": true, "deepseek-v4.1-flash-economy": true, "deepseek-v4.1-flash-1214": true,
 	"kimi-k3.1-pro": true, "kimi-k3": true, "kimi-k2.8-preview": true, "minimax-m4": true,
 	"glm-5.3": false, "deepseek-v4-flash": false, "deepseek-v4-pro": false,
 }
@@ -516,6 +522,12 @@ var presets = []PresetDef{
 				Speakers: []string{"doubao-seed-tts-2.0"}, Transcribers: []string{"doubao-seed-asr-2.0"}},
 			{ID: "api", Name: "Pay as you go", Chat: "https://ark.cn-beijing.volces.com/api/v3", Responses: "https://ark.cn-beijing.volces.com/api/v3", Lists: true, Catalog: "volcengine"},
 		},
+		// deepseek-v4.1-flash-1214's card in Ark's console (12-15, XYenon):
+		// 上下文窗口 1049K, 最大输出 384K, images and video. Neither Ark
+		// catalog of models.dev names it, and the other vendors' rows for
+		// it disagree (Venice's 1,000,000 and 262,144), so the window is
+		// Ark's own; 384,000 is the plans' deepseek-v4.1-flash's.
+		Facts:  map[string]PlanFact{"deepseek-v4.1-flash-1214": {Context: 1_048_576, Output: 384_000, Images: true}},
 		NoList: true},
 	{ID: "qwen", Name: "Qwen", Icon: "qwen-color", Kind: KindVendor, Catalog: "alibaba",
 		Chat: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", Anthropic: "https://dashscope-intl.aliyuncs.com/apps/anthropic",
