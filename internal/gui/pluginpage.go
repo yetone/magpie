@@ -665,8 +665,8 @@ func pluginPageRoutes(mux *http.ServeMux, web bool) {
 			Spec    string          `json:"spec"`
 			Options json.RawMessage `json:"options"`
 		}
-		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 64<<10)).Decode(&in); err != nil {
-			fail(rw, err)
+		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, optionsBody)).Decode(&in); err != nil {
+			fail(rw, optionsRead(err))
 			return
 		}
 		if _, _, ok := windowOf(in.Spec); !ok {
@@ -702,6 +702,22 @@ func pluginPageRoutes(mux *http.ServeMux, web bool) {
 		}
 		writeJSON(rw, map[string]any{})
 	})
+}
+
+// optionsBody is how much a request that sets a plugin's options may
+// carry: plugin.MaxOptions, and room for the rest of the request.
+const optionsBody = plugin.MaxOptions + 64<<10
+
+// optionsRead is a request's read error, the request one that sets a
+// plugin's options: one cut off at optionsBody is options over the limit,
+// said as such (413, options_too_large), never Go's "http: request body
+// too large" (#5688).
+func optionsRead(err error) error {
+	var cut *http.MaxBytesError
+	if errors.As(err, &cut) {
+		return &plugin.OptionsTooLargeError{}
+	}
+	return err
 }
 
 var pageSets = struct {

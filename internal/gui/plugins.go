@@ -1036,7 +1036,12 @@ func pluginRoutes(mux *http.ServeMux, w Windows) {
 			// autoupdate's: "on", "off", or "" for magpie's default
 			Value string
 		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil && err != io.EOF {
+		// options' Options weigh up to plugin.MaxOptions, as a page's do
+		// (#5688): a 64 KiB cut gave the editor "unexpected EOF"
+		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, optionsBody)).Decode(&in); err != nil && err != io.EOF {
+			if r.PathValue("op") == "options" {
+				err = optionsRead(err)
+			}
 			fail(rw, err)
 			return
 		}

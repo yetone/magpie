@@ -66,6 +66,9 @@ const PROBE_JS = `(async () => {
   try { out.top = String(parent.document.title); } catch (e) { out.top = "refused"; }
   try { await magpie.read("usage:summary"); out.read = "given"; } catch (e) { out.read = e.message; }
   try { await magpie.read("providers:list"); out.read2 = "given"; } catch (e) { out.read2 = e.message; }
+  // options over plugin.MaxOptions: the server's code and words, not Go's
+  // "http: request body too large" (#5688)
+  try { await magpie.options.set({ blob: "a".repeat(1100000) }); out.big = "given"; } catch (e) { out.big = [e.code, e.message]; }
   // a picture it drew, saved and copied through the window; what isn't a
   // PNG is refused there
   const c = document.createElement("canvas");
@@ -121,6 +124,8 @@ function server(lang, seen, plugins) {
     }
     if (url.pathname === "/api/plugin-pages/options") {
       const b = req.postDataJSON();
+      // what fail() answers for options over plugin.MaxOptions
+      if (b.options?.blob?.length > 1 << 20) return route.fulfill({ status: 413, json: { error: "a plugin's options can be at most 1 MiB, and these are 1.0 MiB", code: "options_too_large", said: "A plugin's options can be at most {limit}, and these are more", limit: "1 MiB" } });
       if (b.options) { seen.options.push(b); seen.saved = b.options; }
       return json(seen.saved || {});
     }
@@ -230,6 +235,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(probe.top, "refused", `${where}: no reach into the window`);
           assert.equal(probe.read, "Probe doesn't ask to read usage:summary", where);
           assert.equal(probe.read2, "Probe doesn't ask to read providers:list", where);
+          assert.deepEqual(probe.big, ["options_too_large", "A plugin's options can be at most 1 MiB, and these are more"], `${where}: options over the limit, said with their code`);
           assert.equal(seen.api.length, 0, `${where}: nothing reached /api`);
           assert.equal(seen.reads.length, 1, `${where}: an undeclared read never reached the server`);
           assert.deepEqual(probe.save, { path: "~/Downloads/card 1.png" }, `${where}: image.save`);

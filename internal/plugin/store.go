@@ -998,9 +998,49 @@ func RegisterOptionsValidator(check func(target string, opts map[string]any) err
 	optionsValidators = append(optionsValidators, check)
 }
 
+// MaxOptions is the most a plugin's options may weigh, as compact JSON.
+// Every way of setting them takes the same (a page's options.set, the
+// Plugins page's Options editor, `magpie plugin options`, a backup put
+// back), so none saves what another refuses. A page has no other place to
+// keep what it is set up with, and 64 KiB was too little for a few long
+// prompts (#5688).
+const MaxOptions = 1 << 20
+
+// OptionsTooLargeError is options over MaxOptions. Size is how much they
+// weigh, 0 when the request bringing them was cut off unread.
+type OptionsTooLargeError struct{ Size int }
+
+func (e *OptionsTooLargeError) Error() string {
+	if e.Size > 0 {
+		return fmt.Sprintf("a plugin's options can be at most 1 MiB, and these are %.1f MiB", float64(e.Size)/(1<<20))
+	}
+	return "a plugin's options can be at most 1 MiB"
+}
+
+// optionsFit is whether opts are within MaxOptions, weighed as they are
+// sent: compact, with < > & as written.
+func optionsFit(opts map[string]any) error {
+	if len(opts) == 0 {
+		return nil
+	}
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(opts); err != nil {
+		return err
+	}
+	if n := b.Len() - 1; n > MaxOptions { // Encode ends with a newline
+		return &OptionsTooLargeError{Size: n}
+	}
+	return nil
+}
+
 // SetOptions sets the options a plugin is handed (a middleware's
 // ctx.options); nil takes them away.
 func SetOptions(name string, opts map[string]any) error {
+	if err := optionsFit(opts); err != nil {
+		return err
+	}
 	listFileMu.Lock()
 	listMu.Lock()
 	defer listMu.Unlock()
