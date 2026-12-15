@@ -168,7 +168,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // not saved without hours, days or agents
       const saveBtn = ed.locator("button.primary", { hasText: w.save });
-      await press(page, saveBtn);
+      await saveBtn.click();
       // the refusal itself is waited for: a wait that times out says so, and
       // never leaves an empty line to compare. The line goes after a few
       // seconds, its title stays: the two tell a line gone by from none said
@@ -183,7 +183,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await tm2.locator("input").nth(0).fill("09:00");
       await tm2.locator("input").nth(1).fill("12:00");
       await tm2.locator("input").nth(1).blur();
-      await press(page, saveBtn);
+      await saveBtn.click();
       await page.waitForFunction(() => !document.querySelector(".rt-gedit"));
       const save = posts.find((p) => p.path === "/api/groups/save");
       assert(save, `saved: ${JSON.stringify(posts)}`);
