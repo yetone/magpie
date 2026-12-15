@@ -7191,8 +7191,21 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			i--
 			continue
 		}
-		if hw.failed() && !hw.passing && len(unlisted) > 0 && unservedTry(c, hw.code(), hw.errBody()) {
-			unservedBy[c.p.ID+"/"+c.model] = true
+		if hw.failed() && !hw.passing && unservedTry(c, hw.code(), hw.errBody()) {
+			// it doesn't serve the model: remembered, for it to go behind
+			// those that may (lacking)
+			noteLacks(c, time.Now())
+			if len(unlisted) > 0 {
+				unservedBy[c.p.ID+"/"+c.model] = true
+			}
+			if last && len(strictLeft) > 0 && hw.mayAskAgain() {
+				// the one a strict conversation is kept on doesn't serve
+				// the model at all: what it cached is no use to a model it
+				// can't answer, and the others Strict left out are asked,
+				// as for a refusal, rather than the agent told its 404
+				cands, strictLeft = append(slices.Clip(cands), strictLeft...), nil
+				last = false
+			}
 		}
 		if key := c.p.ID + "/" + c.model; unservedBy[key] && hw.failed() && !hw.passing && !hw.turnedAway && !hw.refused && !outgrew &&
 			!slices.ContainsFunc(cands[i+1:], func(x candidate) bool { return x.p.ID+"/"+x.model == key }) {
@@ -7523,6 +7536,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			if wait := time.Until(heldBack); wait > 0 {
 				w.Header().Set("Retry-After", strconv.Itoa(int((wait+time.Second-1)/time.Second)))
 			}
+		}
+		if last && !hw.passing && hw.failed() && (hw.code() == http.StatusNotFound || unservedTry(c, hw.code(), hw.errBody())) {
+			// a 404 the agent is told, with the reason no one else was
+			// asked (DD on Discord: two, and nothing in app.log said why)
+			log.Printf("gateway: %s answered %s %d, and it went to the agent: %s", c.label(), cmp.Or(c.model, "(no model)"), hw.code(), notPassedOn(cands[:i+1], all, strictLeft, len(pl.left), time.Now()))
 		}
 		if hw.refused && !hw.passing && from == provider.Anthropic && hw.handBack() {
 			// nobody is left, and the agent speaks Anthropic's Messages:

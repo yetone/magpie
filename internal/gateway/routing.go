@@ -250,6 +250,7 @@ func clearRest(key string) {
 	delete(restingUntil.note, key)
 	delete(restingUntil.askedResting, key) // back, it is handed requests again
 	restingUntil.Unlock()
+	forgetLacks(key, false) // it answered the model (lacking)
 	if kept {
 		saveRests() // its rung starts over after a restart too
 	}
@@ -1499,6 +1500,7 @@ func (s *Server) Unrest(key string) bool {
 	delete(restingUntil.note, key)
 	liftedLocked(key, time.Now())
 	restingUntil.Unlock()
+	forgetLacks(key, true) // asked again, its models too (lacking)
 	saveDropped()
 	if kept {
 		saveRests()
@@ -1526,6 +1528,7 @@ func (s *Server) UnrestAll(key string) int {
 	}
 	liftedLocked(key, now)
 	restingUntil.Unlock()
+	forgetLacks(key, true)
 	// and the notices of its models whose rests ended already
 	for _, n := range LimitNoticesUnder(key + "/") {
 		if dropNotice(n.Key) {

@@ -1640,7 +1640,8 @@ func asideOf(cs []candidate, q provider.Provider, fallback bool, from provider.P
 
 // restLast moves those resting after a recent failure behind the rest,
 // and a Codex account set to spend its credits last that has gone onto
-// them (creditsLast) behind both, those in their own order. Ahead of the
+// them (creditsLast) behind both, and one known to lack its model
+// (lacking) behind all, those in their own order. Ahead of the
 // resting, a model its plugin says is busier than the user's
 // settings.BusyLoad (busyOf) goes behind the ready ones: it answers, only
 // after a wait in its vendor's queue (axelburks on Discord).
@@ -1654,8 +1655,8 @@ func restLast(out []candidate, pl planned) ([]candidate, planned) {
 	}
 	now := time.Now()
 	over := settings.Shared().BusyLoad
-	var ready, busy, resting, last []candidate
-	var wReady, wBusy, wResting, wLast []Weighed
+	var ready, busy, resting, last, lack, lackResting []candidate
+	var wReady, wBusy, wResting, wLast, wLack, wLackResting []Weighed
 	for i, c := range out {
 		r, isResting := restingOf(c)
 		if isResting {
@@ -1663,6 +1664,13 @@ func restLast(out []candidate, pl planned) ([]candidate, planned) {
 		}
 		load, isBusy := busyOf(c, over, now)
 		switch {
+		case lacksModel(c, now) && isResting:
+			// of those, the resting go last too: when every candidate
+			// lacks the model, each is asked (and rested) in turn, not
+			// the same last one every time (#1235)
+			lackResting, wLackResting = append(lackResting, c), append(wLackResting, pl.order[i])
+		case lacksModel(c, now):
+			lack, wLack = append(lack, c), append(wLack, pl.order[i])
 		case c.creditsLast(now):
 			pl.order[i].CreditsLast = true
 			last, wLast = append(last, c), append(wLast, pl.order[i])
@@ -1675,8 +1683,8 @@ func restLast(out []candidate, pl planned) ([]candidate, planned) {
 			ready, wReady = append(ready, c), append(wReady, pl.order[i])
 		}
 	}
-	pl.order = append(append(append(wReady, wBusy...), wResting...), wLast...)
-	return append(append(append(ready, busy...), resting...), last...), pl
+	pl.order = slices.Concat(wReady, wBusy, wResting, wLast, wLack, wLackResting)
+	return slices.Concat(ready, busy, resting, last, lack, lackResting), pl
 }
 
 // busyOf is the load c's plugin last reported for its model on c's own
@@ -1719,6 +1727,14 @@ func probeOne(cs []candidate) []candidate {
 func probeLeft(cs []candidate) (asked, left []candidate) {
 	if len(cs) < 2 {
 		return cs, nil
+	}
+	// one known to lack its model isn't asked while one that may have it
+	// is there, resting or not (lacking): its 404 told the agent, and the
+	// one that has the model never asked, was DD's on Discord
+	cs, lack := lackersApart(cs, time.Now())
+	if len(lack) > 0 {
+		asked, left = probeLeft(cs)
+		return asked, append(left, lack...)
 	}
 	soonest := -1
 	var until time.Time
@@ -1775,10 +1791,11 @@ func briefLeftOf(left []candidate) []candidate {
 		if !ok && c.restID() != c.restKey() {
 			r, ok = restOf(c.restID())
 		}
-		if !ok || r.Why != failRate && r.Why != failOther && r.Why != failSlow || r.there || vendorTimed(r) || overloadRested(r) {
+		if !ok || r.Why != failRate && r.Why != failOther && r.Why != failSlow || r.there || vendorTimed(r) || overloadRested(r) || lacksModel(c, time.Now()) {
 			// (nor one its vendor said is overloaded: asked through its
 			// rest, a ChatGPT account answering 529 was asked again on
-			// every request, 希莉綾 on Discord; restOverload)
+			// every request, 希莉綾 on Discord; restOverload; nor one that
+			// lacks the model, lacking)
 			continue
 		}
 		hs = append(hs, held{c, r.Until})

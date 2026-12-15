@@ -19,6 +19,7 @@ const (
 	sayMagpie   = "magpie"  // another magpie's refusal, as it tells its agent
 	sayFiltered = "filter"  // the vendor's safety filter ending the reply with nothing said
 	sayLimited  = "limited" // a rate limit: the account's own
+	sayUnserved = "404"     // the model isn't one it serves (modelRefused)
 )
 
 // magpieRefused is what a magpie answers a Chat client when its member's
@@ -68,6 +69,10 @@ func (m *refusedMember) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(providerHeader, "a")
 		w.WriteHeader(http.StatusBadRequest)
 		io.WriteString(w, map[bool]string{false: magpieRefused, true: magpieRefusedMessages}[messages])
+		return
+	case sayUnserved:
+		w.WriteHeader(http.StatusNotFound)
+		io.WriteString(w, `{"error":{"message":"The model `+"`m`"+` does not exist or you do not have access to it.","type":"invalid_request_error","code":"model_not_found"}}`)
 		return
 	case sayLimited:
 		w.WriteHeader(http.StatusTooManyRequests)
@@ -211,6 +216,31 @@ func TestStrictConversationRefusedGoesToTheOthers(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// The member a Strict conversation is kept on answering that it doesn't
+// serve the model at all (an account without it, as DD's on Discord) has
+// nothing cached the model can use: the members Strict left out are
+// asked, as for a refusal, rather than the agent told the 404.
+func TestStrictConversationModelUnservedGoesToTheOthers(t *testing.T) {
+	for _, proto := range []provider.Protocol{provider.Chat, provider.Anthropic} {
+		t.Run(string(proto), func(t *testing.T) {
+			fresh(t)
+			ms := refusedGroup(t, proto, provider.Ordered, provider.AffinityStrict)
+			s := New()
+			c := &conversation{s: s, proto: proto}
+			if code, out := c.next("hi"); code != http.StatusOK {
+				t.Fatalf("first turn: %d %s", code, out)
+			}
+			kept := answerer(t, ms)
+			ms[kept].set(sayUnserved)
+			code, out := c.next("go on")
+			r := lastRoute(s)
+			if code != http.StatusOK || len(r.Tries) != 2 || r.Tries[0].ID != kept {
+				t.Fatalf("turn after the model went: %d %.300s\ntries %+v", code, out, r.Tries)
+			}
+		})
 	}
 }
 

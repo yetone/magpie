@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -264,5 +265,94 @@ func TestAnthropicModelNoAccessIsTheModels(t *testing.T) {
 		if modelRefused(404, []byte(body)) {
 			t.Errorf("read as the model's: %s", body)
 		}
+	}
+}
+
+// restAccount rests a Claude account as a whole until, as a failure of
+// its own (an overload, a 5xx) would have.
+func restAccount(user string, until time.Time) {
+	key := "claude@" + user
+	restingUntil.Lock()
+	defer restingUntil.Unlock()
+	restingUntil.m[key] = until
+	restingUntil.note[key] = Rest{Why: failOther, Status: 500, Key: key, Until: until}
+}
+
+// DD on Discord: of two Claude accounts, the one without Claude Mythos 5.2
+// was asked it first, and its 404 passed on to the one that has it. Twenty
+// seconds later that one rested a moment for something of its own, and
+// of the two resting only the one back soonest was asked (probeOne): the
+// one without the model, whose 404 went to Claude Code, the other never
+// asked. The account that lacks the model is remembered so: never the one
+// resting member asked in its place, and behind it once its rest is over.
+func TestClaudeAccountLackingTheModelIsNotAskedInPlaceOfOneWithIt(t *testing.T) {
+	asks := claudeMythosAccounts(t, false)
+	s := New()
+	t.Cleanup(s.subscription.abortAll)
+	if code, got := claudeAsk(t, s, "claude-mythos-5-2"); code != 200 || got != "tok-b claude-mythos-5-2" {
+		t.Fatalf("Mythos 5.2: %d %q", code, got)
+	}
+	// B, which has the model, rests longer than A for Mythos (ten minutes at most)
+	restAccount("b@example.com", time.Now().Add(30*time.Minute))
+	for i := range 2 {
+		if code, got := claudeAsk(t, s, "claude-mythos-5-2"); code != 200 || got != "tok-b claude-mythos-5-2" {
+			t.Fatalf("Mythos 5.2 with B resting, ask %d: %d %q", i+1, code, got)
+		}
+	}
+	if n := asksOf(t, asks, "tok-a claude-mythos-5-2"); n != 1 {
+		t.Errorf("A, without Mythos 5.2, asked %d times, want 1", n)
+	}
+	// A's rest for the model over, it still goes behind B
+	noRestsKeepingLacks()
+	if code, got := claudeAsk(t, s, "claude-mythos-5-2"); code != 200 || got != "tok-b claude-mythos-5-2" {
+		t.Fatalf("Mythos 5.2 after A's rest: %d %q", code, got)
+	}
+	if n := asksOf(t, asks, "tok-a claude-mythos-5-2"); n != 1 {
+		t.Errorf("A asked Mythos 5.2 first again once its rest ended: %d asks", n)
+	}
+	// and A's other models are A's as ever
+	if code, got := claudeAsk(t, s, "claude-sonnet-5"); code != 200 || got != "tok-a claude-sonnet-5" {
+		t.Errorf("Sonnet 5: %d %q", code, got)
+	}
+	// "Try now" on A's row asks it again first
+	s.UnrestAll("claude@a@example.com")
+	claudeAsk(t, s, "claude-mythos-5-2")
+	if n := asksOf(t, asks, "tok-a claude-mythos-5-2"); n != 2 {
+		t.Errorf("A not asked Mythos 5.2 after Try now: %d asks, want 2", n)
+	}
+}
+
+// noRestsKeepingLacks ends every rest, and keeps what is remembered of
+// the accounts that lack a model (lacking).
+func noRestsKeepingLacks() {
+	lacking.Lock()
+	kept := maps.Clone(lacking.m)
+	lacking.Unlock()
+	noRests()
+	lacking.Lock()
+	lacking.m = kept
+	lacking.Unlock()
+}
+
+// A 404 the agent is told says in app.log why nobody else was asked (DD
+// on Discord: two such, and nothing there said).
+func TestClaudeModelNotFoundSaysWhyNotPassedOn(t *testing.T) {
+	asks := claudeMythosAccounts(t, false)
+	s := New()
+	t.Cleanup(s.subscription.abortAll)
+	claudeAsk(t, s, "claude-mythos-5-2")
+	// B is taken for one that lacks it too, and rests longer than A
+	noteLacks(candidate{p: provider.Provider{ID: "claude", Account: &provider.Account{Agent: "claude", User: "b@example.com"}}, model: "claude-mythos-5-2"}, time.Now())
+	restAccount("b@example.com", time.Now().Add(30*time.Minute))
+	logs := keepLog(t)
+	if code, _ := claudeAsk(t, s, "claude-mythos-5-2"); code != 404 {
+		t.Fatalf("status %d, want A's 404 (B taken for lacking it); rests %v\n%s", code, rests(), logs.String())
+	}
+	if n := asksOf(t, asks, "tok-a claude-mythos-5-2"); n != 2 {
+		t.Fatalf("A asked %d times, want 2", n)
+	}
+	got := logs.String()
+	if !strings.Contains(got, "claude-mythos-5-2 404, and it went to the agent") || !strings.Contains(got, "b@example.com") || !strings.Contains(got, "doesn't serve before") {
+		t.Errorf("app.log doesn't say why B wasn't asked:\n%s", got)
 	}
 }
