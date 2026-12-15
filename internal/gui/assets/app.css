@@ -4746,7 +4746,9 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
 
 /* model chips: click to expose, click again to hide */
 .models { display: flex; flex-direction: column; gap: 6px; }
-.mbulk { display: flex; align-items: center; gap: 6px; }
+/* wrapped where its buttons don't fit (Working only past a narrow
+   window's edge in German, Keys: working only after it) */
+.mbulk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .mbulk > input { max-width: 260px; flex: 1; }
 /* a long list scrolls on its own, not the editor with it past its ends
    (:where(.holds), only while it overflows: Chromium held the wheel in a
