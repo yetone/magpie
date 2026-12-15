@@ -193,8 +193,7 @@ func (p Provider) refsOn() []string {
 // google/gemini-decision-1 was a 403 telling the user to add it to a
 // key's models, which no editor could (bunnybit0121 on X, #7788).
 func (p Provider) decisionUnlisted(model string) bool {
-	m, ok := vendorDecision(p.Decide)
-	return ok && model == m.ID && p.bailianApart() && p.OnlyDecides(model)
+	return vendorDecides(p.Decide, model) && p.bailianApart() && p.OnlyDecides(model)
 }
 
 // codexOwnHidden says model is one a Codex account serves that its list

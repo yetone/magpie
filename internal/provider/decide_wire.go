@@ -23,6 +23,12 @@ func DecideAsk(via, model string, body []byte) []byte {
 	if via == ViaGoogle {
 		return googleAsk(q, body)
 	}
+	if via == ViaPerplexity {
+		return perplexityAsk(q, body)
+	}
+	if via == ViaNVIDIA {
+		return nvidiaAsk(q, body)
+	}
 	if via == ViaOpenAI {
 		req, _, err := SystemOneAsDecisions(body)
 		if err != nil {
@@ -129,6 +135,70 @@ func DecideAnswer(via, model string, b []byte) []byte {
 		return out
 	}
 	return b
+}
+
+// perplexityAsk is a System One request (q, as body) as Perplexity's
+// /v1/decisions takes it (docs.perplexity.ai/docs/decisions): System
+// One's own, but an image goes in the state, as an image_url part of a
+// list ("state": ["Which color is the square?", {"type": "image_url",
+// ...}]), and a field it doesn't know is a 400. So magpie's "images"
+// (data: URLs, as a Clef takes them) are parts after the state: its text
+// as it is, an object or list as its JSON text. Everything else goes as
+// it is, for Perplexity to refuse what it has no place for.
+func perplexityAsk(q map[string]any, body []byte) []byte {
+	raw, has := q["images"]
+	if !has {
+		return body
+	}
+	imgs, list := raw.([]any)
+	if raw != nil && !list {
+		return body // not a list: as it is, for Perplexity to name
+	}
+	if len(imgs) > 0 {
+		// a state already given as Perplexity's list of parts is added to
+		parts, ok := q["state"].([]any)
+		if !ok {
+			parts = []any{stateText(q["state"])}
+		}
+		for _, u := range imgs {
+			s, ok := u.(string)
+			if !ok {
+				return body
+			}
+			parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": s}})
+		}
+		q["state"] = parts
+	}
+	delete(q, "images")
+	b, _ := json.Marshal(q)
+	return b
+}
+
+// nvidiaAsk is a System One request (q, as body) as NVIDIA NIM's hosted
+// /v1/decisions takes it: "The hosted API accepts a text state" (its
+// model card), so an object or list state, as magpie's own classifiers
+// ask theirs, goes as its JSON text. Everything else goes as it is.
+func nvidiaAsk(q map[string]any, body []byte) []byte {
+	st, ok := q["state"]
+	if !ok {
+		return body
+	}
+	if _, text := st.(string); text {
+		return body
+	}
+	q["state"] = stateText(st)
+	b, _ := json.Marshal(q)
+	return b
+}
+
+// stateText is a System One state as text: a string as it is, anything
+// else as its JSON text.
+func stateText(st any) string {
+	if t, ok := st.(string); ok {
+		return t
+	}
+	b, _ := json.Marshal(st)
+	return string(b)
 }
 
 // googleAsk is a System One request (q, as body) as Google's Decisions

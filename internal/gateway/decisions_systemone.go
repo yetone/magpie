@@ -70,9 +70,10 @@ type systemOneTarget struct {
 
 // takesImages is whether the model takes a System One request's images:
 // a Clef on Workers AI does, Google's gemini-decision-1 does (as image
-// blocks of its input), and another magpie passes them on.
+// blocks of its input), Perplexity's deciders do (as image_url parts of
+// their state), and another magpie passes them on.
 func (t systemOneTarget) takesImages() bool {
-	if t.p.IsRemoteMagpie() || t.p.DecideVia() == provider.ViaGoogle {
+	if via := t.p.DecideVia(); t.p.IsRemoteMagpie() || via == provider.ViaGoogle || via == provider.ViaPerplexity {
 		return true
 	}
 	return t.p.DecideVia() == provider.ViaCloudflare && provider.CloudflareClef(t.model)

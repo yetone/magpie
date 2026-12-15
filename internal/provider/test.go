@@ -452,10 +452,11 @@ func (p Provider) ModelTest() string {
 // wraps it for (ARNO on Discord: cloudflare-jev's models couldn't be
 // tested from their right-click); not Vercel's evaluation models, which
 // name the model in headers of their own. Google's Decisions API, which
-// DecideAsk asks as it takes it, can be too.
+// DecideAsk asks as it takes it, can be too, and Perplexity's and
+// NVIDIA's /v1/decisions.
 func (p Provider) AsksDecideModels() bool {
 	v := p.DecideVia()
-	return p.Decides() && (v == ViaSystemOne || v == ViaVercel || v == ViaCloudflare || v == ViaGoogle)
+	return p.Decides() && (v == ViaSystemOne || v == ViaVercel || v == ViaCloudflare || v == ViaGoogle || v == ViaPerplexity || v == ViaNVIDIA)
 }
 
 // mantleBase is base for model at the prefix Mantle serves it under

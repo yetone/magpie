@@ -2697,6 +2697,12 @@ func normalize(p Provider) Provider {
 	if p.Decide == "" {
 		p.Decide = p.googleDecisions()
 	}
+	// one asked at NVIDIA NIM's hosted API, the nvidia preset's or a
+	// custom one at its host, answers Perplexity's decider at its
+	// /v1/decisions on the same key (#9634)
+	if p.Decide == "" {
+		p.Decide = p.nvidiaDecisions()
+	}
 	if p.Routing != Ordered && p.Routing != Rotate && p.Routing != LeastUsed && p.Routing != Pace && p.Routing != Weighted && p.Routing != FreeFirst && p.Routing != Fastest && p.Routing != Drain && p.Routing != PaceDrain && !PluginRouting(p.Routing) {
 		p.Routing = ""
 	}

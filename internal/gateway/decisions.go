@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -42,6 +43,14 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 		writeError(w, provider.Chat, 400, "the body isn't a JSON object")
 		return
 	}
+	// System One's own body, a state and a map of questions (leon38998 on
+	// Discord, #4157): Perplexity's and NVIDIA's /v1/decisions take it as
+	// it is, and their SDKs send it here. It is a System One request, not
+	// one to translate; OpenAI's has an input and a list of questions
+	if systemOneShaped(req) {
+		s.serveSystemOneBody(w, r, body)
+		return
+	}
 	var asked string
 	json.Unmarshal(req["model"], &asked)
 	if asked == "" {
@@ -58,6 +67,21 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.serveRetrieval(w, r, "/decisions", "decisions", start, asked, &decisionRequest{jsonRetrieval{req: req}})
+}
+
+// systemOneShaped reports whether a /v1/decisions body is System One's
+// (model, state, questions as a map by name) rather than OpenAI's (model,
+// input, questions as a list): it has no input, and a state or its
+// questions as an object.
+func systemOneShaped(req map[string]json.RawMessage) bool {
+	if _, ok := req["input"]; ok {
+		return false
+	}
+	if _, ok := req["state"]; ok {
+		return true
+	}
+	q := bytes.TrimSpace(req["questions"])
+	return len(q) > 0 && q[0] == '{'
 }
 
 // decisionRequest is a Decisions API body: a JSON object, sent only to

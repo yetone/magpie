@@ -561,6 +561,32 @@ on Vercel's host is still its `/typesafe` System One API, as a user may
 have set it. The dedicated `vercel-jev` preset uses that API. `TestVercelDecisionsDiscovery`,
 `TestVercelDecisionsSavedPreset`.
 
+Perplexity's deciders, `pplx-decider-v1.3` and `pplx-decider-flash-v1.3`
+(`PerplexityDecision`, `PerplexityDecisionFlash`), are the decision-only
+preset `perplexity-decision` (#4157, leon38998 on Discord): a Perplexity API
+key as a Bearer token, asked at `https://api.perplexity.ai/v1/decisions`
+(`ViaPerplexity`; a bare host or `/v1` base is given `/v1/decisions`) with
+System One's body, and answered in System One's shape. Perplexity lists no
+models, so `vendorDecisions` gives both (256K window, images) and its key is
+checked by asking the first (`AsksDecideModels`). Perplexity refuses a
+top-level field it doesn't know, so `perplexityAsk` moves a request's
+`images` into the state as `image_url` parts after its text (a state given
+as Perplexity's list of parts is added to). NVIDIA NIM serves the same
+decider as `perplexity-ai/pplx-decider-v1.3` at
+`integrate.api.nvidia.com/v1/decisions` on its chat key (#9634), so a
+provider asked there gets that base on load (`nvidiaDecisions` in
+`normalize`; not an account, a remote magpie, Vertex or a plugin; a URL the
+user gave is kept), with its decider kept apart from its chat models
+(`bailianApart`, `decisionUnlisted`). NVIDIA's hosted API takes a text state
+only, so `nvidiaAsk` sends an object state, as magpie's classifiers ask, as
+its JSON text (`ViaNVIDIA`); images aren't offered there. Any System One URL
+whose path ends in `/systemone` or `/decisions` is asked as it is
+(`decideEndpoint`), its models listed under what is before that
+(`decideRoot`); before, `/systemone` was added after it, so a URL given as
+the endpoint itself was a 404. `TestDecideURLGivenAsEndpoint`,
+`TestPerplexityDecisionPreset`, `TestNVIDIADecides`,
+`TestPerplexityAndNVIDIAAsk`.
+
 A Remote magpie's agents' models are followed here (KoiLx0 on X: several
 computers on one remote magpie, each setting every agent's models again by
 hand, and again after each change there). The remote tells, for each agent

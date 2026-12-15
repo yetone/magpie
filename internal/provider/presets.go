@@ -905,6 +905,13 @@ var presets = []PresetDef{
 		Decide:  "https://ark.cn-beijing.volces.com/api/v1",
 		Note:    "routes groups · picks model and effort",
 		Website: "https://www.volcengine.com/product/ark", KeysURL: "https://ark.volcengine.com/region:cn-beijing/apikey"},
+	// Perplexity's deciders (leon38998 on Discord, #4157): Perplexity
+	// Decider v1.3 and its Flash, at POST /v1/decisions with System One's
+	// body, on a Perplexity API key (ViaPerplexity)
+	{ID: "perplexity-decision", Name: "Perplexity Decider", Short: "Perplexity Decider", Icon: "perplexity-color", Kind: KindVendor,
+		Decide:  "https://api.perplexity.ai/v1",
+		Note:    "routes groups · picks model and effort",
+		Website: "https://docs.perplexity.ai/docs/decisions/decisions", KeysURL: "https://console.perplexity.ai"},
 	// its decision models (Nimble, Clef, Tev …), served at /v1/systemone
 	// since 0.35.0, are the ones its /api/tags gives the "decision"
 	// capability (ollama_decide.go)

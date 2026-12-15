@@ -1312,6 +1312,16 @@ the `ark-beta-systemone-api: true` header magpie adds on Ark's host, and its
 one decision model `doubao-seed-2-1-lite-260915`. The Coding and Agent
 Plans' paths don't serve it, so it bills as pay as you go.
 
+Perplexity's deciders are `perplexity-decision`: a Perplexity API key (made
+at console.perplexity.ai), asked at `https://api.perplexity.ai/v1/decisions`
+with `pplx-decider-v1.3` or `pplx-decider-flash-v1.3`. `/v1/systemone` sends
+them the state, the questions and `images` (as image parts of the state).
+An NVIDIA NIM provider (`integrate.api.nvidia.com`) decides with
+`perplexity-ai/pplx-decider-v1.3` on its own key with nothing to set; it
+takes text only, so an object state goes as its JSON text. A System One URL
+you give ending in `/systemone` or `/decisions` is asked as it is; any other
+has `/systemone` added.
+
 A Google Gemini provider with an AI Studio key (the `google` preset) decides
 with `google/gemini-decision-1` on Google's Decisions API, on the same keys.
 `/v1/systemone` sends it the state, the questions, and `images` and `audio`,
@@ -1464,6 +1474,9 @@ model isn't a Clef, a tool call or its output, another field such as
 `reasoning`) is refused with a 400 that names it, and nothing is sent. The
 other way, `/v1/systemone` with a model only the Decisions API serves
 (`openai/gpt-6-luna`) is asked there and answered as System One answers.
+A body in System One's shape (`state` and a map of `questions`, as
+Perplexity's SDK sends) is taken at `/v1/decisions` too, and answered as
+`/v1/systemone` answers it.
 
 ```sh
 curl localhost:3425/v1/decisions -H "Authorization: Bearer $MAGPIE_KEY" \
