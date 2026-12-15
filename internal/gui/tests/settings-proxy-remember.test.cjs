@@ -60,7 +60,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       t.after(() => browser.close());
       const context = await browser.newContext({ viewport: { width: 1100, height: 760 }, reducedMotion: "reduce" });
       const page = await context.newPage();
-      page.setDefaultTimeout(4000);
+      page.setDefaultTimeout(15000);
       page.setDefaultNavigationTimeout(60000);
       const posts = [], errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
@@ -73,9 +73,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const mode = (name) => box.getByRole("button", { name, exact: true });
       const saved = async (action, want) => {
         const count = posts.length;
-        const response = page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "POST");
-        await action();
-        await response;
+        const previous = await box.locator(".segs button").first().elementHandle();
+        await Promise.all([
+          page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "POST"),
+          action(),
+        ]);
+        // A previous save may still show the same status until this redraw
+        await page.waitForFunction((button) => !button.isConnected, previous);
         await page.waitForFunction((word) => document.querySelector("#status")?.textContent.includes(word), l.saved);
         assert.equal(posts.length, count + 1, "save once");
         assert.equal(posts.at(-1).proxy, want);

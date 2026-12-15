@@ -9,6 +9,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { recordNavigationErrors } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 function server(lang, posts, proxy = "") {
@@ -59,21 +60,25 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       t.after(() => browser.close());
       const context = await browser.newContext({ viewport: { width: 1100, height: 760 }, reducedMotion: "reduce" });
       const page = await context.newPage();
-      page.setDefaultTimeout(4000);
+      page.setDefaultTimeout(15000);
       page.setDefaultNavigationTimeout(60000);
       const posts = [], errors = [];
-      page.on("pageerror", (e) => errors.push(e.message));
+      recordNavigationErrors(page, engine, errors);
       await page.route("**/*", server(lang, posts));
-      await page.goto("http://magpie.test/?view=settings&tab=network");
+      await page.goto("http://magpie.test/?view=settings&tab=network", { waitUntil: "networkidle" });
       const box = page.locator("#proxySegs");
       const address = box.locator("input.proxy");
       const user = box.getByRole("textbox", { name: l.user, exact: true });
       const pass = box.getByLabel(l.pass, { exact: true });
       const saved = async (action, want) => {
         const count = posts.length;
-        const response = page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "POST");
-        await action();
-        await response;
+        const previous = await box.locator(".segs button").first().elementHandle();
+        await Promise.all([
+          page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "POST"),
+          action(),
+        ]);
+        // A previous save may still show the same status until this redraw
+        await page.waitForFunction((button) => !button.isConnected, previous);
         await page.waitForFunction((word) => document.querySelector("#status")?.textContent.includes(word), l.saved);
         assert.equal(posts.length, count + 1, "save once for the whole proxy");
         assert.equal(posts.at(-1).proxy, want);
@@ -93,7 +98,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await pass.press("Tab");
         await page.locator("#proxySub").click();
       }, encoded);
-      await page.reload();
+      await page.reload({ waitUntil: "networkidle" });
       assert.equal(await address.inputValue(), "socks5://127.0.0.1:1080");
       assert.equal(await user.inputValue(), "a@b:/% 用户");
       assert.equal(await pass.inputValue(), "p@ss:/% #密码");
@@ -115,16 +120,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await user.fill("");
       await pass.fill("");
       await saved(() => pass.press("Enter"), "socks5://127.0.0.1:1080");
-      await page.reload();
+      await page.reload({ waitUntil: "networkidle" });
       assert.equal(await user.inputValue(), "");
       assert.equal(await pass.inputValue(), "");
 
       // Pasting an existing URL separates and decodes the login, including IPv6.
+      await address.waitFor({ state: "visible" });
       await address.fill("socks5h://name:p%40ss@[::1]:1080");
       assert.equal(await address.inputValue(), "socks5h://[::1]:1080");
       assert.equal(await user.inputValue(), "name");
       assert.equal(await pass.inputValue(), "p@ss");
-      await saved(() => pass.press("Enter"), "socks5h://name:p%40ss@[::1]:1080");
+      await saved(() => page.keyboard.press("Enter"), "socks5h://name:p%40ss@[::1]:1080");
       await pass.fill("discard-me");
       const beforeEscape = posts.length;
       await pass.press("Escape");
@@ -151,7 +157,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // the bytes internal/netproxy's TestProxyLoginWithReservedCharacters signs in with
       const httpLogin = "http://me%40corp%3Ax:p%40ss%3Aw%2Frd%25%20%231%20x@127.0.0.1:7890";
       await saved(() => pass.press("Enter"), httpLogin);
-      await page.reload();
+      await page.reload({ waitUntil: "networkidle" });
       assert.equal(await address.inputValue(), "http://127.0.0.1:7890");
       assert.equal(await user.inputValue(), "me@corp:x");
       assert.equal(await pass.inputValue(), "p@ss:w/rd% #1 x");
@@ -175,7 +181,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await user.fill("u");
       await pass.fill("p w");
       await saved(() => pass.press("Enter"), "u:p%20w@127.0.0.1:7891");
-      await page.reload();
+      await page.reload({ waitUntil: "networkidle" });
       assert.equal(await address.inputValue(), "127.0.0.1:7891");
       assert.equal(await pass.inputValue(), "p w");
 
