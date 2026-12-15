@@ -72,10 +72,14 @@ func desktopGateway() string {
 // reaches Windows' address on the WSL network through the relay there,
 // where the gateway takes no key every computer knows: a Docker
 // container on that network could send it too (CyberCaius on Discord:
-// every turn 403 "magpie isn't shared on the local network").
+// every turn 403 "magpie isn't shared on the local network"). So it is
+// while a key is asked on this computer too (gateway.KeyHere), where it
+// would be the local key's form: that one is never taken from WSL, and
+// those sessions were refused (mrchi110108 on X, #10253), while the
+// gateway takes the WSL key's form on loopback as a key all the same.
 func desktopKey(gw string) string {
 	k := agentKeyAt("claude-desktop", gw)
-	if desktopdir.OS == "windows" && k == gateway.TokenFor("claude-desktop") {
+	if desktopdir.OS == "windows" && (k == gateway.TokenFor("claude-desktop") || localForm(k, "claude-desktop")) {
 		if wk := gateway.WSLKey(); wk != "" {
 			return wk + "-claude-desktop"
 		}
@@ -83,14 +87,22 @@ func desktopKey(gw string) string {
 	return k
 }
 
+// localForm says k is the local key's form of the key naming agent.
+func localForm(k, agent string) bool {
+	lk := gateway.LocalKeyMade()
+	return lk != "" && k == lk+"-"+agent
+}
+
 // desktopKeyShared says v, the key a Desktop profile holds, is the shared
-// token where want, magpie's key for it, is the WSL key's form of the
-// same (desktopKey): the gateway takes it on loopback, not from WSL, so
-// it is written over (desktopKeyApplied) and meanwhile not called changed.
+// token, or the local key's form of it (written while a key was asked here
+// before Desktop was given the WSL key's then), where want, magpie's key
+// for it, is the WSL key's form of the same (desktopKey): the gateway
+// takes it on loopback, not from WSL, so it is written over
+// (desktopKeyApplied) and meanwhile not called changed.
 func desktopKeyShared(v, want string) bool {
 	wk := gateway.WSLKeyMade()
 	id, ok := strings.CutPrefix(want, wk+"-")
-	return wk != "" && ok && id != "" && v == gateway.TokenFor(id)
+	return wk != "" && ok && id != "" && (v == gateway.TokenFor(id) || localForm(v, id))
 }
 
 // desktopSeedSSH puts Desktop's sshHostAllowlist in the profile, seeded once with every

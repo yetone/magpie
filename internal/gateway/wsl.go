@@ -349,6 +349,21 @@ func wslKeyOnLoopback(r *http.Request) *http.Request {
 	return r2
 }
 
+// wslKeyHere says r, on this computer's loopback, carries this computer's
+// WSL key (in any place a key is read): a key only magpie hands out, as
+// the local key is, so it gets in while a key is asked here too
+// (KeyHere). Claude Desktop on Windows holds one form of its key for its
+// own chats here and its Code tab's WSL sessions alike (agent.desktopKey),
+// and only the WSL key's form passes in WSL: given the local key's, those
+// sessions were refused from WSL (#10253).
+func wslKeyHere(r *http.Request) bool {
+	if !slices.ContainsFunc(callerKeys(r), func(v string) bool { return strings.HasPrefix(v, wslKeyPrefix) }) {
+		return false
+	}
+	k := wslKeyHeld()
+	return k != "" && slices.ContainsFunc(callerKeys(r), func(v string) bool { return wslToken(v, k) != "" })
+}
+
 // wslKeysAsTokens puts the token each WSL key r carries stands for
 // (wslToken) in its place, in every place a key is read. r is a clone of
 // the caller's own.

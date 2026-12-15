@@ -736,7 +736,9 @@ func lanGuard(next http.Handler) http.Handler {
 			r = asFromLoopback(r)
 		} else if local(r) {
 			// and the WSL key from this computer itself is its token
-			// too: Claude Desktop sends one here and from WSL alike
+			// too: Claude Desktop sends one here and from WSL alike, so
+			// it is a key while one is asked here too (wslKeyHere)
+			wslKeyed = wslKeyHere(r)
 			r = wslKeyOnLoopback(r)
 		}
 		// the allow list comes before the key: one that leaked is of no
