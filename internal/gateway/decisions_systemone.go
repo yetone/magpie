@@ -18,7 +18,7 @@ import (
 // OpenAI's Decisions API (/v1/decisions) and System One (/v1/systemone)
 // ask the same thing in two shapes, so a request at either reaches a
 // model that answers only the other (wudi_boy on Discord): a Decisions
-// request to Bailian's decision-model-preview, Ark's, a Jev, a Clef, a
+// request to Bailian's decision-model, Ark's, a Jev, a Clef, a
 // plugin's decision model or a group of them is asked as System One, and
 // a System One request to gpt-6-luna as Decisions; each answer comes back
 // in the shape it was asked in.

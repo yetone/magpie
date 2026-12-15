@@ -59,7 +59,7 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// a decision model that answers System One, not this API (Bailian's
-	// decision-model-preview, Ark's, a Jev, a Clef, a plugin's, or a
+	// decision-model, Ark's, a Jev, a Clef, a plugin's, or a
 	// group of them): asked there, the request and its answer
 	// translated (decisions_systemone.go). One that serves this API
 	// itself (another magpie) is asked here, as it was.

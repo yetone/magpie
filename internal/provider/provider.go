@@ -2603,6 +2603,11 @@ func normalize(p Provider) Provider {
 	p.Match = cleanMatch(p.Match)
 	if p.picking() {
 		p.NoModels = false // a pick is no longer Select none
+		if p.DecideOnly() {
+			// Bailian's decision model picked by the id it had before
+			// 12-15 is the one it has now (DecideModelSent)
+			p.Models = p.currentPicks(p.Models)
+		}
 	}
 	if p.picking() || p.NoModels {
 		p.BestInFamily = false // nor Best in family

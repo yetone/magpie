@@ -1301,10 +1301,16 @@ provider's editor is given the Alibaba Cloud account's AccessKey ID and Secret
 Chat Completions at `/compatible-mode/v1` and Anthropic Messages at
 `/apps/anthropic`, and carry the plans' documented text models for when the
 host lists none. Bailian's also answers its decision model,
-`decision-model-preview`, on System One at `/compatible-mode/v1/systemone`
+`decision-model`, on System One at `/compatible-mode/v1/systemone`
 with the same key, so a routing group can pick it as its classifier. The
 same model on the Qwen AI platform's pay as you go is `qwen-decision`
-(`maas.qianwenaiapi.com`), and on a Bailian workspace `bailian-decision`.
+(`maas.qianwenaiapi.com`), and on a Bailian workspace `bailian-decision`,
+at `https://<workspace id>.<region>.maas.aliyuncs.com/compatible-mode/v1`
+for each region Bailian's decision API doc lists (Beijing, Singapore,
+Virginia, Frankfurt, Tokyo, Hong Kong). Its preview id,
+`decision-model-preview`, which magpie asked until 2026-12-15 and the doc
+no longer names (a Test of it answered 404), is read as `decision-model` where it is still saved (a
+provider's picked models, its fetched list, a group's classifier).
 Neither plan has an API for its credits: the console's subscription page
 shows them, so magpie shows no plan usage for these keys.
 
@@ -1465,7 +1471,7 @@ magpie. Any other provider is refused with a 400 that says so. Only input
 tokens are counted, cached ones apart.
 
 A decision model that answers System One instead (Qwen's
-`decision-model-preview`, Ark's, a Jev, a Clef, a plugin's, or a decision
+`decision-model`, Ark's, a Jev, a Clef, a plugin's, or a decision
 group) is asked there: a predicate goes as a `noul` question, a choice's
 values as its criteria, a score's levels as its criteria least first, and
 `input` as the state (a string as it is, messages as
@@ -2452,7 +2458,7 @@ a whole provider for groups, use its **Only through routing groups** switch
 instead.
 
 A group can also be of decision models alone (Jev and the like: TypeSafe's,
-Bailian's `decision-model-preview`, a plugin's marked models) — never mixed
+Bailian's `decision-model`, a plugin's marked models) — never mixed
 with models that hold a conversation. It is not offered to agents; it is asked
 at `POST /v1/systemone` with `"model":"group/<id>"` (or its id or name), and a
 chat group can take it as its classifier. Each of its models' keys and
@@ -2462,7 +2468,7 @@ key) rests and the next is asked, and the Routing page's Requests list shows
 every try. It takes no patterns, rules, classifier, effort or fast mode.
 
 ```sh
-magpie group add Jevs models=typesafe/jev-latest,bailian-token-plan/decision-model-preview routing=order
+magpie group add Jevs models=typesafe/jev-latest,bailian-token-plan/decision-model routing=order
 curl -s localhost:3425/v1/systemone -H 'Authorization: Bearer magpie' \
   -d '{"model":"group/jevs","state":{"message":"fix the login bug"},"questions":{"intent":{"type":"choice","choices":["bug","feature"]}}}'
 ```

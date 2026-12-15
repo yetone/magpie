@@ -37,7 +37,7 @@ func TestQwenTokenPlan(t *testing.T) {
 // and Anthropic messages as token-plan-team-quickstart gives them, and its
 // decision model on System One beside them, as token-plan-decision-model's
 // curl asks it (POST …/compatible-mode/v1/systemone, Bearer sk-sp-…,
-// "model": "decision-model-preview"). The host is a stand-in serving those
+// "model": "decision-model"). The host is a stand-in serving those
 // docs' bytes: no real Bailian Token Plan key was tried.
 func TestBailianTokenPlan(t *testing.T) {
 	isolate(t)
@@ -137,7 +137,7 @@ func TestBailianTokenPlan(t *testing.T) {
 }
 
 // The decision model on the Qwen AI platform's pay as you go (#1506), at
-// maas.qianwenaiapi.com as decision-model-preview's page gives it, apart
+// maas.qianwenaiapi.com as the decision model's page gives it, apart
 // from Bailian's, which shows Bailian's icon.
 func TestQwenDecisionPreset(t *testing.T) {
 	p, err := FromPreset("qwen-decision")

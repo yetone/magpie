@@ -553,7 +553,7 @@ var presets = []PresetDef{
 		Website: "https://platform.qianwenai.com/docs/token-plan/overview", KeysURL: "https://platform.qianwenai.com/home/analytics/token-plan/individual",
 		Models:  alibabaPlanModels,
 		Drawers: alibabaPlanDrawers, Videos: alibabaPlanVideos, Speakers: alibabaPlanSpeakers, Transcribers: alibabaPlanTranscribers},
-	// Bailian's also answers its decision model, decision-model-preview, on
+	// Bailian's also answers its decision model, decision-model, on
 	// System One at /compatible-mode/v1/systemone with the same key
 	// (token-plan-decision-model; the personal plan only), so a routing
 	// group can be classified by it
@@ -899,16 +899,26 @@ var presets = []PresetDef{
 			{ID: "cn-beijing", Name: "Workspace · Beijing", Decide: bailianWorkspace("cn-beijing")},
 			{ID: "ap-southeast-1", Name: "Workspace · Singapore", Decide: bailianWorkspace("ap-southeast-1"),
 				KeysURL: "https://modelstudio.console.alibabacloud.com/?tab=playground#/api-key"},
+			// the rest of the decision model's regions, as its API doc
+			// lists them (help.aliyun.com/zh/model-studio/decision-model-api):
+			// 美国（弗吉尼亚）, 德国（法兰克福）, 日本（东京）, 中国香港
+			{ID: "us-east-1", Name: "Workspace · Virginia", Decide: bailianWorkspace("us-east-1"),
+				KeysURL: "https://modelstudio.console.alibabacloud.com/?tab=playground#/api-key"},
+			{ID: "eu-central-1", Name: "Workspace · Frankfurt", Decide: bailianWorkspace("eu-central-1"),
+				KeysURL: "https://modelstudio.console.alibabacloud.com/?tab=playground#/api-key"},
+			{ID: "ap-northeast-1", Name: "Workspace · Tokyo", Decide: bailianWorkspace("ap-northeast-1"),
+				KeysURL: "https://modelstudio.console.alibabacloud.com/?tab=playground#/api-key"},
+			{ID: "cn-hongkong", Name: "Workspace · Hong Kong", Decide: bailianWorkspace("cn-hongkong")},
 			{ID: "token-plan", Name: "Token Plan · Beijing", Decide: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
 				KeysURL: "https://bailian.console.aliyun.com/cn-beijing/subscription/token-plan/personal"},
 		},
-		Website: "https://help.aliyun.com/zh/model-studio/decision-model-preview", KeysURL: "https://bailian.console.aliyun.com/?tab=model#/api-key"},
+		Website: "https://help.aliyun.com/zh/model-studio/decision-model-api", KeysURL: "https://bailian.console.aliyun.com/?tab=model#/api-key"},
 	// the same decision model on the Qwen AI platform's pay as you go
 	// (#1506), at maas.qianwenaiapi.com with a key of that platform's
 	{ID: "qwen-decision", Name: "Qwen Decision Model", Short: "Qwen Decision", Icon: "qwen-color", Kind: KindVendor,
 		Decide:  "https://maas.qianwenaiapi.com/compatible-mode/v1",
 		Note:    "routes groups · picks model and effort",
-		Website: "https://www.qianwenai.com/models/decision-model-preview", KeysURL: "https://platform.qianwenai.com/home/api-keys"},
+		Website: "https://www.qianwenai.com/models/decision-model", KeysURL: "https://platform.qianwenai.com/home/api-keys"},
 	// Volcengine Ark's System One API, in beta (axelburks on Discord): its
 	// pay-as-you-go /api/v1/systemone, behind the ark-beta-systemone-api
 	// header, answers with doubao-seed-2-1-lite-260915 (ArkDecision) on an

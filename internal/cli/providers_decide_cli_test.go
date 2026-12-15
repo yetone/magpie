@@ -30,6 +30,16 @@ func TestProviderDecidePairs(t *testing.T) {
 	if p.Decide != "https://ws-2.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1" {
 		t.Fatalf("Singapore: %s", p.Decide)
 	}
+	// each region Bailian's decision API doc lists, at its own host
+	for _, region := range []string{"us-east-1", "eu-central-1", "ap-northeast-1", "cn-hongkong"} {
+		p, _ = provider.FromPreset("bailian-decision")
+		if err := applyPairs(&p, []string{"region=" + region, "workspace=ws-4"}); err != nil {
+			t.Fatalf("%s: %v", region, err)
+		}
+		if p.Decide != "https://ws-4."+region+".maas.aliyuncs.com/compatible-mode/v1" || p.Jev() != "decision-model" {
+			t.Fatalf("%s: %s asked as %s", region, p.Decide, p.Jev())
+		}
+	}
 	p, _ = provider.FromPreset("bailian-decision")
 	if err := applyPairs(&p, []string{"plan=token-plan"}); err != nil {
 		t.Fatal(err)

@@ -12,7 +12,7 @@ import (
 )
 
 // Bailian's decision model (#647): a preset at the host of the key's
-// workspace or the Token Plan's, asked as decision-model-preview.
+// workspace or the Token Plan's, asked as decision-model.
 func TestBailianDecisionPreset(t *testing.T) {
 	h := t.TempDir()
 	t.Setenv("HOME", h)
@@ -38,6 +38,10 @@ func TestBailianDecisionPreset(t *testing.T) {
 	want := []string{
 		"cn-beijing https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
 		"ap-southeast-1 https://{WorkspaceId}.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+		"us-east-1 https://{WorkspaceId}.us-east-1.maas.aliyuncs.com/compatible-mode/v1",
+		"eu-central-1 https://{WorkspaceId}.eu-central-1.maas.aliyuncs.com/compatible-mode/v1",
+		"ap-northeast-1 https://{WorkspaceId}.ap-northeast-1.maas.aliyuncs.com/compatible-mode/v1",
+		"cn-hongkong https://{WorkspaceId}.cn-hongkong.maas.aliyuncs.com/compatible-mode/v1",
 		"token-plan https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
 	}
 	if !slices.Equal(plans, want) {

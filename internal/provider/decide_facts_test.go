@@ -62,7 +62,7 @@ func TestDecideModelsKnowWindowAndImages(t *testing.T) {
 	cf.Decide = "https://api.cloudflare.com/client/v4/accounts/acc7/ai/run"
 	check("cloudflare", cf.Available(), map[string][2]any{CloudflareJev: {32000, false}, CloudflareClefModel: {65536, true}, CloudflareClefFlash: {65536, true}})
 	bl := Provider{ID: "bailian-s1", Decide: "https://ws-1.cn-beijing.maas.aliyuncs.com/api/v1"}
-	check("bailian", bl.Available(), map[string][2]any{BailianDecision: {65536, false}})
+	check("bailian", bl.Available(), map[string][2]any{BailianDecision: {268288, false}})
 	ts := Provider{ID: "typesafe", Decide: "https://api.typesafe.ai/v1"}
 	check("typesafe", ts.Available(), map[string][2]any{JevLatest: {32000, false}, "jev-preview": {32000, false}})
 
