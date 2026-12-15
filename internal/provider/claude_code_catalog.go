@@ -133,11 +133,42 @@ func claudeCatalogOf(profile, org, account string) (claudeCatalog, bool) {
 // token runs there (ClaudeDirToken); of its copies (a token added again),
 // the one fetched last. Claude Code's own folder, which keeps every
 // token's that ran there, is not.
+//
+// Claude Code may keep only tok-<hex>-cc.badges.json there, the same
+// envelope with each model's id and section and nothing else (DD again:
+// no tok-<hex>-cc.json at all, so nothing was read). Its ids are read
+// too: when it was fetched after the full catalog, or there is none, its
+// list is the account's, each model with what the full catalog says of
+// it, when it says anything.
 func claudeTokenCatalog(profile string) (claudeCatalog, bool) {
 	if profile == claudeProfilePath() {
 		return claudeCatalog{}, false
 	}
-	names, _ := filepath.Glob(filepath.Join(filepath.Dir(profile), "cache", "model-catalog", "tok-*-cc.json"))
+	dir := filepath.Join(filepath.Dir(profile), "cache", "model-catalog")
+	full, hasFull := lastCatalog(filepath.Join(dir, "tok-*-cc.json"))
+	ids, hasIDs := lastCatalog(filepath.Join(dir, "tok-*-cc.badges.json"))
+	switch {
+	case !hasIDs:
+		return full, hasFull
+	case !hasFull:
+		return ids, true
+	case ids.at <= full.at:
+		return full, true
+	}
+	out := claudeCatalog{at: ids.at, models: make([]claudeExtra, 0, len(ids.models))}
+	for _, m := range ids.models {
+		if i := slices.IndexFunc(full.models, func(f claudeExtra) bool { return f.id == m.id }); i >= 0 {
+			m = full.models[i]
+		}
+		out.models = append(out.models, m)
+	}
+	return out, true
+}
+
+// lastCatalog is, of the Claude Code catalogs matching pattern, the one
+// fetched last.
+func lastCatalog(pattern string) (claudeCatalog, bool) {
+	names, _ := filepath.Glob(pattern)
 	var best claudeCatalog
 	found := false
 	for _, f := range names {

@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -121,5 +122,78 @@ func TestClaudeUnlistedModelGoesToTheSubscription(t *testing.T) {
 		if pid, _, ok := unlisted(id); ok {
 			t.Errorf("%q went to %q", id, pid)
 		}
+	}
+}
+
+// DD on Discord, the setup-token account's catalog folder had only
+// tok-<hex>-cc.badges.json, each model's id and section in the same
+// envelope (the shape below is Claude Code's, from a real file), so
+// nothing was read. Its ids are read now, and when it is newer than the
+// full catalog its list is the account's, with the full one's details.
+func TestClaudeSetupTokenBadgesCatalog(t *testing.T) {
+	home := claudeHome(t)
+	claudeSignIn(t, home, time.Now().Add(time.Hour))
+	claudeBase = "http://127.0.0.1:1" // asked nothing
+	fableCatalogs(t, home)
+	forgetAccountCaches()
+	rememberLogins(true)
+	user, err := AddClaudeSetupToken(testSetupToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := claudeSavedDir(user); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(claudeAccountDir(user), "cache", "model-catalog")
+	os.MkdirAll(dir, 0o755)
+	put := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		filememo.Forget()
+		ForgetAccounts()
+	}
+	badges := func(at int64) string {
+		return fmt.Sprintf(`{"version":2,"fetchedAt":%d,"staleAt":%d,"catalog":{"surface":"cc","config":{"id":"cc","models":[{"id":"claude-opus-5-5","section":"main"},{"id":"claude-mythos-5-2","section":"main"},{"id":"claude-fable-5-2","section":"main"},{"id":"claude-haiku-4-5-20251001","section":"overflow"}]}}}`, at, at+3723199)
+	}
+	extra := func(id string) (claudeExtra, bool) {
+		cm, ok := claudeModelsOf(user)
+		if !ok {
+			t.Fatalf("claudeModelsOf(%s) unknown", user)
+		}
+		i := slices.IndexFunc(cm.extra, func(x claudeExtra) bool { return x.id == id })
+		if i < 0 {
+			return claudeExtra{}, false
+		}
+		return cm.extra[i], true
+	}
+	if _, ok := extra("claude-mythos-5-2"); ok {
+		t.Fatal("baseline lists Mythos 5.2")
+	}
+
+	// only the badges: its ids are the account's
+	put("tok-abcdef012345-cc.badges.json", badges(1796044474981))
+	if _, ok := extra("claude-mythos-5-2"); !ok {
+		t.Fatal("the badges catalog's Mythos 5.2 not read")
+	}
+	if has, ok := claudeLists(user, "claude-mythos-5-2"); !ok || !has {
+		t.Errorf("claudeLists(setup-token) = %v %v", has, ok)
+	}
+
+	// an older full catalog beside it lends its details, the list the
+	// badges'
+	put("tok-abcdef012345-cc.json", fableCatalog) // fetched 1763100000000
+	if _, ok := extra("claude-mythos-5-2"); !ok {
+		t.Error("an older full catalog took Mythos 5.2 away")
+	}
+	if f, ok := extra("claude-fable-5-2"); !ok || f.name != "Fable 5.2" || f.context != 1000000 {
+		t.Errorf("Fable 5.2 without the full catalog's details: %+v %v", f, ok)
+	}
+
+	// a full catalog fetched after the badges is the account's whole
+	put("tok-abcdef012345-cc.badges.json", badges(1700000000000))
+	if _, ok := extra("claude-mythos-5-2"); ok {
+		t.Error("an older badges catalog's Mythos 5.2 listed over the newer full one")
 	}
 }
