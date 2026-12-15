@@ -23,6 +23,7 @@ func TestCodexAppRouteOutAsTheAgentSays(t *testing.T) {
 	os.WriteFile(filepath.Join(home, ".codex", "models_cache.json"),
 		[]byte(`{"models":[{"slug":"gpt-a","display_name":"A","priority":1}]}`), 0o644)
 	cx := codex(home)
+	codexTakesOver(t, cx)
 	t.Cleanup(func() { codexUsedUp = func() bool { return false } })
 	check := func(when string, want bool) {
 		t.Helper()

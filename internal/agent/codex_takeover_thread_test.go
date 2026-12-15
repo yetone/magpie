@@ -54,6 +54,7 @@ func TestCodexTakeoverThreadComesBackOnceQuiet(t *testing.T) {
 	home, read := codexHome(t, `{"tokens":{"access_token":"x","id_token":"x.e30.x"}}`, "")
 	dir := filepath.Join(home, ".codex")
 	cx := codex(home)
+	codexTakesOver(t, cx)
 	if err := cx.Fields[0].Set("fake/m1"); err != nil {
 		t.Fatal(err)
 	}
@@ -156,6 +157,7 @@ func TestCodexOpenThreadFollowsMagpieOnceLetGo(t *testing.T) {
 	}()
 
 	cx := codex(home)
+	codexTakesOver(t, cx)
 	if err := cx.Fields[0].Set("fake/m1"); err != nil {
 		t.Fatal(err)
 	}

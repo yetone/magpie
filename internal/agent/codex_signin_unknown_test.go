@@ -70,6 +70,7 @@ func TestCodexHalfWrittenAuthKeepsOut(t *testing.T) {
 	const signedIn = `{"tokens":{"access_token":"x","id_token":"x.e30.x"}}`
 	home, read := codexHome(t, signedIn, "")
 	cx := codex(home)
+	codexTakesOver(t, cx)
 	codexUsedUp = func() bool { return true }
 	if err := cx.Fields[0].Set("fake/m1"); err != nil {
 		t.Fatal(err)

@@ -231,3 +231,69 @@ func TestRevokedSignInNotCompactedOnAgain(t *testing.T) {
 		}
 	}
 }
+
+// A ChatGPT account whose allowance is used up (AGI_on_the_way on X: the
+// Codex sign-in showed as signed out on a 429) stays signed in: ChatGPT's
+// 429 usage_limit_reached rests it till its reset and passes the turn on,
+// and nothing marks its sign-in. A 401 token_revoked on the same account
+// still does.
+func TestUsedUpAccountStaysSignedIn(t *testing.T) {
+	codexSignedIn(t, "spare@example.com")
+	mine := codexAccessToken(t)
+	var mu sync.Mutex
+	status, body := http.StatusTooManyRequests,
+		`{"error":{"type":"usage_limit_reached","message":"The usage limit has been reached","plan_type":"plus","resets_in_seconds":7200}}`
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		mu.Lock()
+		st, b := status, body
+		mu.Unlock()
+		if r.Header.Get("Authorization") == "Bearer "+mine {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(st)
+			io.WriteString(w, b)
+			return
+		}
+		io.WriteString(w, sse(
+			`data: {"type":"response.created","response":{"id":"r1","model":"gpt-5.5"}}`,
+			`data: {"type":"response.output_text.delta","delta":"pong"}`,
+			`data: {"type":"response.completed","response":{"id":"r1","usage":{"input_tokens":7,"output_tokens":1}}}`))
+	}))
+	t.Cleanup(up.Close)
+	was := provider.CodexBase
+	provider.CodexBase = up.URL + "/backend-api/codex"
+	t.Cleanup(func() { provider.CodexBase = was })
+	rests := func() int {
+		restingUntil.Lock()
+		defer restingUntil.Unlock()
+		return len(restingUntil.m)
+	}
+
+	if rec := codexPostTo(New(), `{"model":"gpt-5.5","stream":true,"input":"ping"}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), "pong") {
+		t.Fatalf("used up: status %d: %s", rec.Code, rec.Body.String())
+	}
+	if got := codexLapsed(t, "me@example.com"); got != "" {
+		t.Fatalf("a used-up account is said signed out: %q", got)
+	}
+	if rests() == 0 {
+		t.Fatal("the used-up account doesn't rest")
+	}
+	provider.ForgetAccounts()
+	if got := codexLapsed(t, "me@example.com"); got != "" {
+		t.Fatalf("a used-up account is said signed out after a restart: %q", got)
+	}
+
+	// the same account's sign-in revoked: said signed out
+	mu.Lock()
+	status, body = http.StatusUnauthorized, `{"error":{"message":"Encountered invalidated oauth token for user, failing request","code":"token_revoked"},"status":401}`
+	mu.Unlock()
+	restingUntil.Lock()
+	clear(restingUntil.m)
+	restingUntil.Unlock()
+	if rec := codexPostTo(New(), `{"model":"gpt-5.5","stream":true,"input":"another"}`); rec.Code != 200 {
+		t.Fatalf("revoked: status %d: %s", rec.Code, rec.Body.String())
+	}
+	if got := codexLapsed(t, "me@example.com"); !strings.Contains(got, "sign in again") {
+		t.Fatalf("a revoked account isn't said signed out: %q", got)
+	}
+}

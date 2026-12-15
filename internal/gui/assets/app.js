@@ -1551,6 +1551,13 @@ function connectLine(a, kind) {
     line.append(appRestart(a));
     return line;
   }
+  // its ChatGPT account used up, kept signed in to it: said, never
+  // switched (AGI_on_the_way on X)
+  if (a.usedUp) {
+    const o = a.usedUp;
+    say(o.until ? t("Connected · ChatGPT allowance used up until {when}", { when: resetClock(new Date(o.until)) }) : t("Connected · ChatGPT allowance used up until the reset"), "wait");
+    return line;
+  }
   if (staleNow(a)) {
     if (kindOf(a) === "claude") say(t("Connected · new sessions take it"));
     else {
@@ -2192,7 +2199,7 @@ function appOutSaid(a) {
     : t("{agent}'s ChatGPT allowance is used up, so magpie serves its turns until it resets.", { agent: a.name });
   s += " " + t("Till then the {agent} app's ChatGPT side is off: its ChatGPT chats and projects, browser use (its Chrome control), cloud tasks, its phone connection, its account, its usage meter and Log out. They come back after the reset, once the app's app-server restarts: this row offers the restart then.", { agent: a.name });
   if (o.stuck) s += " " + t("magpie couldn't restart the {agent} app's app-server: quit the app and open it again to send.", { agent: a.name });
-  s += " " + t("Keep on ChatGPT (its sign-in's Always ChatGPT) leaves {agent} on its ChatGPT account instead: it shows its own limit message till the reset, and magpie no longer takes it over.", { agent: a.name });
+  s += " " + t("Keep on ChatGPT (its sign-in's ChatGPT) leaves {agent} on its ChatGPT account instead: it shows its own limit message till the reset, and magpie no longer takes it over.", { agent: a.name });
   return s + " " + t("Always magpie keeps {agent} on magpie for good (its sign-in's Always magpie): nothing switches at the limit or the reset, and its ChatGPT accounts in magpie still serve it through magpie's models and routing groups.", { agent: a.name });
 }
 
@@ -2223,7 +2230,7 @@ function appBackRestart() {
 // Discord), or (alwaysMagpie) Codex kept on magpie for good, its sign-in's
 // Always magpie, so nothing switches at the limit or the reset (#6140)
 function keepChatGPT(a) {
-  return loginButton(a, t("Keep on ChatGPT"), "chatgpt");
+  return loginButton(a, t("Keep on ChatGPT"), "");
 }
 
 function alwaysMagpie(a) {

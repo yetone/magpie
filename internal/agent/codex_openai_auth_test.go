@@ -79,6 +79,7 @@ func TestCodexMagpieProviderKeepsChatGPTAccount(t *testing.T) {
 	t.Run("ChatGPT, taken over", func(t *testing.T) {
 		home, read := codexHome(t, `{"tokens":{"access_token":"x","id_token":"x.e30.x"}}`, "")
 		cx := codex(home)
+		codexTakesOver(t, cx)
 		codexUsedUp = func() bool { return true }
 		if err := cx.Fields[0].Set("fake/m1"); err != nil {
 			t.Fatal(err)

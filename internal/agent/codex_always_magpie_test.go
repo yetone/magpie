@@ -18,6 +18,7 @@ func TestCodexTakeoverIntoAlwaysMagpieKeepsTheRoute(t *testing.T) {
 	_, read := codexHome(t, `{"tokens":{"access_token":"x","id_token":"x.e30.x"}}`, "model = \"gpt-a\"\n")
 	home, _ := homes()
 	cx := codex(home)
+	codexTakesOver(t, cx)
 	if err := cx.Fields[0].Set("fake/m1"); err != nil {
 		t.Fatal(err)
 	}

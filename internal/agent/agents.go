@@ -86,7 +86,7 @@ func init() {
 	// no ChatGPT account: the app-server goes by none
 	provider.CodexNoAccount = codexNoAccount
 	// and whether the takeover was turned off by the user rather than
-	// ended by the reset (Keep on ChatGPT, Always ChatGPT, a Disconnect)
+	// ended by the reset (Keep on ChatGPT, the sign-in ChatGPT, a Disconnect)
 	// and when magpie's list is named for the Codex app after its
 	// app-servers started, which list Codex's models alone till then
 	provider.CodexAppDesk = func() time.Time {

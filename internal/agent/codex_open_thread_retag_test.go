@@ -68,6 +68,7 @@ func TestCodexOpenThreadsMoveBeforeAppServerEnds(t *testing.T) {
 			defer filelock.Unlock(lf)
 
 			cx := codex(home)
+			codexTakesOver(t, cx)
 			if err := cx.Fields[0].Set("fake/m1"); err != nil {
 				t.Fatal(err)
 			}

@@ -266,8 +266,8 @@ type Agent struct {
 	// its sign-in only as it opens, sends nothing on it till it is opened
 	// again (MasterYi on Discord).
 	AppOut func() bool
-	// AppOutOff reports the user has turned the takeover (AppOut) off:
-	// Codex's sign-in set to Always ChatGPT, or Codex not connected. The
+	// AppOutOff reports the takeover (AppOut) is off: Codex's sign-in set
+	// to anything but ChatGPT, magpie at the limit, or Codex not connected. The
 	// takeover ending so is the user's change, not the reset's, and the
 	// Codex app's app-server is restarted for it (CodexTakeoverOff).
 	AppOutOff func() bool
@@ -288,7 +288,8 @@ type Agent struct {
 	// CodexDeskMissing has the gateway's loop write it again.
 	DeskMissing func() bool
 	// HoldMatters reports Codex takes magpie's models beside a ChatGPT
-	// sign-in, so that magpie is its provider while the Codex app holds
+	// sign-in set to ChatGPT, magpie at the limit, so that magpie is its
+	// provider while the Codex app holds
 	// the account (out), or is that already: what the app holds is read
 	// for it even with Codex switched off in magpie
 	// (provider.CodexHoldMatters).
