@@ -145,7 +145,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await input.waitFor();
         let n = posts.length;
         await input.fill("lots");
-        await input.press("Enter");
+        await page.keyboard.press("Enter");
         await statusIs(page, w.bad);
         assert.equal(posts.length, n, "a bad amount was posted");
         // again, an amount: the Enter refused can open the menu again on
@@ -157,7 +157,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await menu.locator(".pm-item").first().click();
         await input.waitFor();
         await input.fill("12");
-        await input.press("Enter");
+        await page.keyboard.press("Enter");
         for (let i = 0; i < 60 && posts.length === n; i++) await page.waitForTimeout(50);
         assert.deepEqual(posts.at(-1), { action: "budget", body: { id: "ds", period: "week", spend: { usd: 12 } } });
         await statusIs(page, w.set);
