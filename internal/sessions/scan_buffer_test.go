@@ -22,20 +22,16 @@ func TestScanOfASmallFileTakesASmallBuffer(t *testing.T) {
 	}
 	const scans = 200
 	lines := 0
-	var before, after runtime.MemStats
-	runtime.GC()
-	runtime.ReadMemStats(&before)
-	for range scans {
+	per := allocated(scans, func() {
 		if _, err := scanAt(p, 0, nil, func(b []byte, _, _ int64) bool { lines++; return true }); err != nil {
 			t.Fatal(err)
 		}
-	}
-	runtime.ReadMemStats(&after)
-	if lines != 2*scans {
-		t.Fatalf("read %d lines, want %d", lines, 2*scans)
+	})
+	if lines != 2*(scans+1) {
+		t.Fatalf("read %d lines, want %d", lines, 2*(scans+1))
 	}
 	// 16 KiB each, with room for the file handles and anything else
-	if per := (after.TotalAlloc - before.TotalAlloc) / scans; per > 64<<10 {
+	if per > 64<<10 {
 		t.Fatalf("a scan of a two-line file allocated %d bytes", per)
 	}
 }
@@ -97,16 +93,9 @@ func TestReadersOfASmallFileTakeASmallBuffer(t *testing.T) {
 		{"search", func() { mayHold(context.Background(), plain, "absent") }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			const reads = 50
-			c.read() // anything a first read sets up once
-			var before, after runtime.MemStats
-			runtime.GC()
-			runtime.ReadMemStats(&before)
-			for range reads {
-				c.read()
-			}
-			runtime.ReadMemStats(&after)
-			if per := (after.TotalAlloc - before.TotalAlloc) / reads; per > 256<<10 {
+			// allocated reads once first, for anything a first read
+			// sets up once
+			if per := allocated(50, c.read); per > 256<<10 {
 				t.Fatalf("a read of a two-line file allocated %d bytes", per)
 			}
 		})
@@ -184,18 +173,13 @@ func TestScansShareTheirBuffers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	scan()
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	for range scans {
-		scan()
-	}
-	runtime.ReadMemStats(&after)
+	per := allocated(scans, scan)
 	if lines != 600*(scans+1) {
 		t.Fatalf("read %d lines", lines)
 	}
-	// a GC between scans may let a pooled buffer go: room for a few
-	if per := (after.TotalAlloc - before.TotalAlloc) / scans; per > 128<<10 {
+	// the least of the scans: a GC between scans may let a pooled
+	// buffer go
+	if per > 128<<10 {
 		t.Fatalf("a scan of a 2.4 MB file allocated %d bytes", per)
 	}
 }

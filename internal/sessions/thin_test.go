@@ -238,14 +238,9 @@ func TestThinnedLineReadAgainAllocatesLittle(t *testing.T) {
 	if got != len(line) {
 		t.Fatalf("read a line of %d bytes, want %d", got, len(line))
 	}
-	const n = 10
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	for range n {
-		read()
-	}
-	runtime.ReadMemStats(&after)
-	if per := (after.TotalAlloc - before.TotalAlloc) / n; per > 256<<10 {
+	// the least of 10 reads: another test's leftover work (#10303) lands
+	// on the reads it overlaps, the line allocated anew on every one
+	if per := allocated(10, read); per > 256<<10 {
 		t.Fatalf("a thinned line read again allocated %d bytes a read", per)
 	}
 }

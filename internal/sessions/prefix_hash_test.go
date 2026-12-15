@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 )
 
@@ -60,18 +59,9 @@ func TestPrefixHashUnchangedAndUnbuffered(t *testing.T) {
 		}
 	}
 
-	prefixHash(path, 1<<20)
-	var a, z runtime.MemStats
-	runtime.GC()
-	runtime.ReadMemStats(&a)
-	const runs = 50
-	for i := 0; i < runs; i++ {
-		prefixHash(path, 1<<20)
-	}
-	runtime.ReadMemStats(&z)
 	// io.CopyN's buffers came to 65 KB a call. Under -race the pool drops
 	// some of what it is given (13 KB a call), so the bar sits between.
-	if per := (z.TotalAlloc - a.TotalAlloc) / runs; per > 24<<10 {
+	if per := allocated(50, func() { prefixHash(path, 1<<20) }); per > 24<<10 {
 		t.Fatalf("hashing a long log allocated %d KB", per>>10)
 	}
 }

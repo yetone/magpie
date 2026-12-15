@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -725,15 +724,7 @@ func TestPortPassGathersLongLinesInPlace(t *testing.T) {
 			t.Fatalf("changed %v, %v", changed, err)
 		}
 	}
-	read()
-	var a, b runtime.MemStats
-	runtime.ReadMemStats(&a)
-	const n = 5
-	for range n {
-		read()
-	}
-	runtime.ReadMemStats(&b)
-	if per := (b.TotalAlloc - a.TotalAlloc) / n; per > 512<<10 {
+	if per := allocated(5, read); per > 512<<10 {
 		t.Fatalf("reading a 12 MB rollout again allocated %d bytes", per)
 	}
 }

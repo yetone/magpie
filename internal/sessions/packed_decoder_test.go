@@ -112,6 +112,8 @@ func dshPacked(t testing.TB, dir string, size int) (string, int64) {
 // a first one. TotalAlloc counts every goroutine in the process, so
 // another test's leftover work lands on whichever call it overlaps; a
 // decoder made anew lands on every call, and the least still shows it.
+// An average over the calls took that work in: a thinned line read again
+// measured 609903 bytes a read on CI, 464 alone (#10303).
 func allocated(n int, fn func()) uint64 {
 	fn()
 	least := ^uint64(0)
