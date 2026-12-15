@@ -32,12 +32,12 @@ func TestCodexCatalogRelaysKnownModelsLevels(t *testing.T) {
 	catalog.Reset()
 	t.Cleanup(catalog.Reset)
 	s := settings.Load()
-	s.ModelSameAs = map[string]string{"relay/sol-of-mine": "gpt-6.1-sol"}
+	s.ModelSameAs = map[string]string{"relay/sol-of-mine": "gpt-6.1-sol", "relay/luna-of-mine": "gpt-6-luna"}
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
 	}
 	ids := []string{"gpt-6.1-sol", "gpt-6.1-sol-2026-09-29", "codex-gpt-6.1-sol", "[A] gpt-6.1-sol", "sol-of-mine",
-		"gpt-6-luna-2026-09-22", "glm-5.3-flash", "model-x-2026-01-01"}
+		"gpt-6-luna-2026-09-22", "luna-of-mine", "glm-5.3-flash", "model-x-2026-01-01"}
 	if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: ids}); err != nil {
 		t.Fatal(err)
 	}
@@ -66,6 +66,8 @@ func TestCodexCatalogRelaysKnownModelsLevels(t *testing.T) {
 		"relay/sol-of-mine":            sol,
 		// Codex's own catalog stops Luna at max
 		"relay/gpt-6-luna-2026-09-22": {"none", "low", "medium", "high", "xhigh", "max"},
+		// and so does a rename the user said is Luna: no Ultra added
+		"relay/luna-of-mine": {"none", "low", "medium", "high", "xhigh", "max"},
 		// another vendor's model is offered Ultra after its own levels,
 		// which Codex sends as its top one (pingqipai3 on X), and
 		// Persistent last with a window of 128K or more (AGI_on_the_way

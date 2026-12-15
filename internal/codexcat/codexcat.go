@@ -883,7 +883,8 @@ func LevelsOf(ms []catalog.Model, id string) []string {
 // ultraHere reports whether magpie's entry for m offers Codex's Ultra
 // beside its levels: a model that reasons, of a vendor other than OpenAI.
 // An OpenAI model has Ultra where OpenAI's own catalog gives it
-// (provider.OffersUltra), never added here: GPT-6 Luna stops at max there.
+// (provider.OffersUltra), never added here: GPT-6 Luna stops at max there,
+// a relay's rename the user said is gpt-6-luna too (openAIModelAs).
 // Nor a model whose lead seals its subagents' tasks, which V2 Ultra needs
 // to read (a ChatGPT account's, a group one is in, a relay of the ChatGPT
 // backend: Fast, Seals, #141).
@@ -891,7 +892,7 @@ func ultraHere(m catalog.Model) bool {
 	if len(m.Efforts) == 0 || slices.Contains(m.Efforts, "ultra") || m.Fast || m.Seals || strings.HasPrefix(m.ID, "codex/") {
 		return false
 	}
-	return !openAIModel(m.ID)
+	return !openAIModelAs(m.ID)
 }
 
 // persistentWindow is the least context window a model is offered Codex's
