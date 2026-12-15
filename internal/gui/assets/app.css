@@ -377,6 +377,25 @@ body.panel .seg { display: none; }
    WebKit turns a whole svg on a layer snapped to the pixel grid, so off a
    whole pixel its ring circles about a point a pixel or so off its centre */
 .icon.spin svg > * { transform-box: view-box; transform-origin: 50% 50%; animation: spin .9s linear infinite; }
+/* a plugin's page at work that the reader left (pluginpages.js
+   renderBusy): a quiet pill before the header's icons, in the header's
+   own greys, that takes them back to it. Fades only: in with the strong
+   ease-out, out quicker */
+.page-busy {
+  align-self: center; display: inline-flex; align-items: center; gap: 6px;
+  max-width: 16em; height: 22px; margin-right: 6px; padding: 0 9px 0 8px; border-radius: 999px;
+  font-size: 11.5px; white-space: nowrap; color: var(--fg-2); background: var(--pill);
+  opacity: 0; transition: opacity .12s var(--ease-out), background .15s ease, color .15s ease, transform .12s var(--ease-out);
+}
+.page-busy[hidden] { display: none; }
+.page-busy.in { opacity: 1; transition-duration: .2s, .15s, .15s, .12s; }
+.page-busy span { overflow: hidden; text-overflow: ellipsis; }
+.page-busy-spin { width: 9px; height: 9px; flex: none; border-radius: 50%; border: 1.5px solid var(--line); border-top-color: currentColor; animation: spin .8s linear infinite; }
+@media (hover: hover) and (pointer: fine) { .page-busy:hover { background: var(--pill-hover); color: var(--fg); } }
+.page-busy:active { transform: scale(.97); }
+.top.tight .page-busy { width: 22px; padding: 0; justify-content: center; margin-right: 4px; }
+.top.tight .page-busy span { display: none; }
+@media (prefers-reduced-motion: reduce) { .page-busy-spin { animation: none; } .page-busy:active { transform: none; } }
 /* a newer magpie is ready: a quiet pill before the header's icons. It
    opens from nothing, so the title bar's tools beside the sidebar (app.js
    tools) slide over to make room, not jump 80px at once (#4057) */

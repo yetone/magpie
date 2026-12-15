@@ -153,6 +153,17 @@ Chromium and WebKit. It covers hooks, service, both and pure pages, with
 and without reads, in the sidebar and replacing a built-in page. All APIs
 are fixtures; no plugin host or local service runs.
 
+`plugin-page-busy.test.cjs` checks the header pill for a plugin page at work
+that the reader left (chen on Discord: a chat left mid-answer). The page
+says it is busy with the bare `busy` message page-chat sends, or through the
+bridge's `magpie.busy`. The pill shows only on other pages, names the page in
+the window's language, sits whole in the header, and takes the reader back
+on a click. A page at work keeps its frame past the 10 idle minutes, and is
+let go once done. German runs with reduced motion: the pill still fades and
+its spinner stands still. All five languages, at 1100px and 420px in the
+desktop window and 390px in a phone's browser, on Chromium and WebKit, with a
+fake clock and API. `MAGPIE_ASSETS` selects older assets to see it fail.
+
 `routing-shared-groups.test.cjs` renders actual Handler trace fixtures for
 #7221's four groups, whose Review group shares all its models with earlier
 siblings, and a nested rule through Outer → Review → Inner. It checks all

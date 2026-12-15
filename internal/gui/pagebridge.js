@@ -60,6 +60,11 @@
 //                                 10 minutes is let go, and loads again
 //                                 when next opened, unless package.json
 //                                 says magpie.page.keepAlive
+//   magpie.busy(on)              says the page is at work (the chat page
+//                                 while it answers): while it is, the
+//                                 window keeps its frame, and on its other
+//                                 pages shows a pill in the header that
+//                                 takes the reader back to it
 //
 // A panel (magpie.panels) is as tall as what it draws: the window is told
 // its height as it changes.
@@ -225,6 +230,9 @@
     read: (name, params) => call("read", { name, params }),
     openPlugin: (name) => call("plugin.open", { name }),
     copy: (text) => call("text.copy", { text }),
+    // nothing answers: an older magpie, which has no pill, says it has no
+    // such call to an id no one waits on
+    busy: (on) => parent.postMessage({ magpie: 1, method: "busy", params: { busy: !!on } }, "*"),
     image: {
       copy: (png) => call("image.copy", { png }),
       save: (png, name) => call("image.save", { png, name }),

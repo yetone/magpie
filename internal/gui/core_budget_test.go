@@ -19,7 +19,7 @@ import (
 // change (#5918).
 const (
 	appScriptBudget  = 1_020_715 // app.js alone
-	coreScriptBudget = 1_216_578 // every core script, app.js included
+	coreScriptBudget = 1_216_649 // every core script, app.js included
 )
 
 // codeBytes is how many bytes of b are code: its blank lines, its lines
