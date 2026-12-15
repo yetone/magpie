@@ -8,7 +8,10 @@ package provider
 //   - RefreshEvery: the gateway fetches the list again once it is that old
 //     (KeepListsFresh), exactly as Fetch models or `magpie provider refresh`
 //     does (Refetch), so a model the vendor drops leaves the picks as it does
-//     there.
+//     there. With none set, a list fetched once is fetched again every
+//     KeptListEvery (RefreshSchedule): a model the vendor took off stayed
+//     ticked, and offered to every agent and routing group, until Fetch
+//     models was pressed by hand (Masiluna on Discord, DeepSeek's).
 //   - AutoInclude: patterns over a model's id. A model a fetch lists that
 //     the list before it didn't, and that a pattern matches, joins the
 //     picks (takeMatching); setting the patterns takes the matches of the
@@ -89,12 +92,26 @@ const RemoteMagpieEvery = "10m"
 // <id> off) asks it only when told, as before.
 const LiveFilterEvery = "6h"
 
+// KeptListEvery is how often, as RefreshEvery writes it, the gateway
+// fetches the list of any other provider of the user's own whose list was
+// fetched before, when its user set no RefreshEvery. A pick the vendor no
+// longer lists was offered to agents and routing groups, and sent to the
+// vendor, which refused it, until the user pressed Fetch models and
+// unticked it (Masiluna on Discord). Fetched again, such a pick is set
+// aside (Delisted) and comes back when the vendor lists it again; a pick
+// typed by hand, and every pick on a read that fails or lists nothing,
+// stays. A vendor's list changes over days; four times a day is one small
+// request each time. "off" (magpie provider refresh-every <id> off) asks
+// it only when told.
+const KeptListEvery = "6h"
+
 // RefreshSchedule is the schedule the provider's list is fetched on, as
 // written: its user's, or else a Remote magpie's default
 // (RemoteMagpieEvery), a live filter's (LiveFilterEvery), an OpenCode
-// Go or Zen provider's (OpenCodeListEvery) or one whose list holds the
-// window its user set (HeldListEvery, list_holds_window.go); "" for only
-// when asked.
+// Go or Zen provider's (OpenCodeListEvery), one whose list holds the
+// window its user set (HeldListEvery, list_holds_window.go) or any other
+// whose list was fetched (KeptListEvery). "off" as its user set it, and
+// "" with no list fetched yet to keep, are fetched only when asked.
 func (p Provider) RefreshSchedule() string {
 	if !p.ownList() {
 		return ""
@@ -109,9 +126,32 @@ func (p Provider) RefreshSchedule() string {
 			return OpenCodeListEvery
 		case p.ListHoldsWindow():
 			return HeldListEvery
+		case p.hasList():
+			return KeptListEvery
 		}
 	}
 	return p.RefreshEvery
+}
+
+// ListFollowed says the provider's list is fetched again in the
+// background, with no one asking: a Remote magpie's, a plugin's, or one
+// on a schedule (RefreshInterval). A pick it sets aside there is still
+// held by an editor opened before, whose Save or Fetch models must not
+// pick it again (goneKeptAside).
+func (p Provider) ListFollowed() bool {
+	return p.IsRemoteMagpie() || p.IsPlugin() || p.RefreshInterval() > 0
+}
+
+// hasList says the provider's list was fetched and is kept, or picks it
+// set aside wait for it to list them again: there is a list to keep
+// fresh. One never fetched (its models typed by hand, its list off, a
+// preset that lists nothing) is asked only when told.
+func (p Provider) hasList() bool {
+	if len(p.Delisted) > 0 && p.lists() {
+		return true
+	}
+	_, _, ok := p.live()
+	return ok
 }
 
 // followsByRule says the models p serves are the vendor's list narrowed
@@ -161,15 +201,11 @@ func SetRefreshEvery(id, every string) error {
 	if !p.ownList() {
 		return errNotOwnList(*p)
 	}
-	p.RefreshEvery = ""
+	// off is kept as said: none set is a schedule of magpie's for every
+	// provider with a list (RefreshSchedule), KeptListEvery at least
+	p.RefreshEvery = "off"
 	if d > 0 {
 		p.RefreshEvery = strings.ToLower(strings.TrimSpace(every))
-	} else if p.IsRemoteMagpie() || p.followsByRule() || p.openCodeCatalog() != "" || p.Contexts["*"] > 0 {
-		// kept as said: none set is RemoteMagpieEvery for a Remote magpie,
-		// LiveFilterEvery under Free only or Best in family,
-		// OpenCodeListEvery at OpenCode Go or Zen, HeldListEvery while
-		// the list holds a window set for all its models
-		p.RefreshEvery = "off"
 	}
 	return Save(*p)
 }
@@ -292,8 +328,41 @@ var listsTried = struct {
 }{m: map[string]time.Time{}}
 
 // listRetry is how long a scheduled fetch that failed waits to be tried
-// again (less when the provider's RefreshEvery is shorter).
+// again (less when the provider's RefreshEvery is shorter), twice as long
+// after each one after it that fails too, up to its schedule: a vendor
+// down for a day, or a key it turns away, is asked a few times, not
+// every quarter hour.
 var listRetry = 15 * time.Minute
+
+// listsFailed counts the scheduled fetches of each provider that failed
+// in a row, which listRetry doubles by.
+var listsFailed = struct {
+	sync.Mutex
+	m map[string]int
+}{m: map[string]int{}}
+
+// retryAfter is how long a provider whose scheduled fetches failed fails
+// times in a row waits for the next, on a schedule of every.
+func retryAfter(every time.Duration, fails int) time.Duration {
+	d := listRetry
+	for i := 1; i < fails && d < every; i++ {
+		d *= 2
+	}
+	return min(every, d)
+}
+
+// asideAgain is how soon a list whose scheduled fetch set picks aside is
+// fetched again: a list short for a while (a relay restarting, a pool
+// down, an answer by where it was asked from) gives them back within it,
+// not one schedule later. Asked once: a pick still gone stays aside, and
+// the list waits its schedule again.
+var asideAgain = 15 * time.Minute
+
+// listsAside are the providers whose last scheduled fetch set picks aside.
+var listsAside = struct {
+	sync.Mutex
+	m map[string]bool
+}{m: map[string]bool{}}
 
 // listsEvery is how often KeepListsFresh looks for a list that is due.
 var listsEvery = time.Minute
@@ -347,12 +416,20 @@ func refreshDueLists(ctx context.Context, now time.Time) []string {
 		if every == 0 && !once || p.Off || !p.lists() {
 			continue
 		}
-		if fetched && !once && now.Sub(at) < every && !heldSinceEdit(p, at) {
+		due := every
+		listsAside.Lock()
+		if listsAside.m[p.ID] {
+			due = min(every, asideAgain)
+		}
+		listsAside.Unlock()
+		if fetched && !once && now.Sub(at) < due && !heldSinceEdit(p, at) {
 			continue
 		}
 		listsTried.Lock()
 		tried, ok := listsTried.m[p.ID]
-		retry := min(every, listRetry)
+		listsFailed.Lock()
+		retry := retryAfter(every, listsFailed.m[p.ID])
+		listsFailed.Unlock()
 		if !once && ok && now.Sub(tried) < retry {
 			listsTried.Unlock()
 			continue
@@ -367,9 +444,32 @@ func refreshDueLists(ctx context.Context, now time.Time) []string {
 		fctx, cancel := context.WithTimeout(ctx, time.Minute)
 		ms, dropped, taken, err := p.RefetchTaking(fctx)
 		cancel()
+		// a list that answered no model at all is waited on as one that
+		// failed: it changed no pick (refetch), and is asked less often
+		_, listed := p.Fetched()
+		if err == nil || !errors.Is(err, context.Canceled) {
+			listsFailed.Lock()
+			if err != nil || !listed {
+				listsFailed.m[p.ID]++
+			} else {
+				delete(listsFailed.m, p.ID)
+			}
+			listsFailed.Unlock()
+		}
+		if err == nil && listed {
+			listsAside.Lock()
+			if len(dropped) > 0 {
+				listsAside.m[p.ID] = true
+			} else {
+				delete(listsAside.m, p.ID)
+			}
+			listsAside.Unlock()
+		}
 		switch {
 		case err != nil && !errors.Is(err, context.Canceled):
-			again := "tried again in " + retry.String()
+			listsFailed.Lock()
+			again := "tried again in " + retryAfter(every, listsFailed.m[p.ID]).String()
+			listsFailed.Unlock()
 			if every == 0 {
 				again = "tried again on the next start or Refresh"
 			}

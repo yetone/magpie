@@ -132,9 +132,7 @@ func TestOpenCodeListFetchedOnSchedule(t *testing.T) {
 	autolistHome(t)
 	modelsDevOpenCode(t)
 	t.Cleanup(func() {
-		listsTried.Lock()
-		clear(listsTried.m)
-		listsTried.Unlock()
+		forgetListsTried()
 	})
 	g := newGoModels(t)
 	if err := catalog.SaveLive("go", OpenCodeGoChat, []catalog.Model{{ID: "glm-5.3"}, {ID: "hungerg-free"}, {ID: "hy4-flash-free"}}); err != nil {

@@ -65,7 +65,7 @@ func TestRefreshEveryAndAutoIncludeCmds(t *testing.T) {
 	if err := providerCmd([]string{"provider", "refresh-every", "relay", "off"}); err != nil {
 		t.Fatal(err)
 	}
-	if p := find(); len(p.AutoInclude) != 0 || p.RefreshEvery != "" || !slices.Equal(p.Models, []string{"gpt-6", "gpt-6-mini", "glm-5"}) {
+	if p := find(); len(p.AutoInclude) != 0 || p.RefreshEvery != "off" || !slices.Equal(p.Models, []string{"gpt-6", "gpt-6-mini", "glm-5"}) {
 		t.Fatalf("after none and off: rules %v, every %q, picks %v", p.AutoInclude, p.RefreshEvery, p.Models)
 	}
 }

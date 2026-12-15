@@ -3,8 +3,8 @@ package provider
 // A window the user set for all of a provider's models ("*", Contexts) is
 // no larger than the window the provider's own fetched list gives a
 // model (windowIn, #2112). That list is the vendor's word only as of when
-// it was fetched, and a provider of the user's own is fetched only when
-// asked (autolist.go): qzcn2 on X set their relay to 393216 for all its
+// it was fetched, and a provider of the user's own was fetched only when
+// asked (autolist.go; every KeptListEvery since): qzcn2 on X set their relay to 393216 for all its
 // models once its server took 393216, while its list, fetched when the
 // server still said 262144, held every model, and so OpenCode's
 // limit.context and every agent's window, at 262144 until the list was

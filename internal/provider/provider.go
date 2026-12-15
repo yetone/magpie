@@ -1974,7 +1974,9 @@ func delistedWith(p Provider, was *Provider) []string {
 //
 // A plugin's list is followed in the background too: the listing after a
 // sign-out sets aside the picks of models gone with the account
-// (plugin.OnRelisted), and an editor open meanwhile still holds them.
+// (plugin.OnRelisted), and an editor open meanwhile still holds them. So
+// is any list fetched on a schedule (KeepListsFresh), a vendor's list of
+// a provider of keys by default (KeptListEvery).
 func goneKeptAside(p Provider, was *Provider) ([]string, []string) {
 	if was == nil || len(was.Delisted) == 0 || len(p.Models) == 0 {
 		return p.Models, p.Delisted
@@ -1982,10 +1984,10 @@ func goneKeptAside(p Provider, was *Provider) ([]string, []string) {
 	plugged := false
 	if !p.IsRemoteMagpie() {
 		q, err := Find(p.ID)
-		if err != nil || !q.IsPlugin() {
+		if err != nil || !q.ListFollowed() {
 			return p.Models, p.Delisted
 		}
-		plugged = true
+		plugged = q.IsPlugin()
 	}
 	now := liveIDs(p.ID)
 	if plugged {

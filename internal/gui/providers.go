@@ -4357,13 +4357,14 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			if q, err := provider.Find(p.ID); err == nil {
 				p = q
 			}
-			if p.IsRemoteMagpie() || p.IsPlugin() {
+			if p.ListFollowed() {
 				// and those set aside before it: another magpie's list
 				// is followed in the background, so an editor opened
 				// before still holds a pick that list dropped, and its
 				// Save put it back (CryptoSarom on X); so is a plugin's,
 				// whose listing after a sign-out sets aside the models
-				// only the removed account listed
+				// only the removed account listed, and any list fetched
+				// on a schedule (provider.KeptListEvery)
 				for _, m := range p.Delisted {
 					if !slices.Contains(dropped, m) {
 						dropped = append(dropped, m)

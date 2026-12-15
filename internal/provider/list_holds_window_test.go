@@ -91,13 +91,19 @@ func fetchedThen(t *testing.T, id string) time.Time {
 	return at
 }
 
-// forgetListsTried forgets when each list was last asked for, as a
-// gateway started again would; the test's own times run ahead of the
-// clock.
+// forgetListsTried forgets when each list was last asked for, how many
+// fetches failed in a row and which set picks aside, as a gateway started
+// again would; the test's own times run ahead of the clock.
 func forgetListsTried() {
 	listsTried.Lock()
 	clear(listsTried.m)
 	listsTried.Unlock()
+	listsFailed.Lock()
+	clear(listsFailed.m)
+	listsFailed.Unlock()
+	listsAside.Lock()
+	clear(listsAside.m)
+	listsAside.Unlock()
 }
 
 // qzcn2 on X: a relay's list, fetched while its server said 262144, held
@@ -105,9 +111,10 @@ func forgetListsTried() {
 // in every agent's window, once the server took 393216, until the list
 // was fetched again by hand. A list that holds the window its user set is
 // fetched again by the gateway at once when the window was set after it,
-// and every 6 hours while it still holds it; a list that holds nothing,
-// one the user set to "off" and a window set for the model itself make
-// nothing due, and a fetch that fails keeps the last list.
+// and every 6 hours while it still holds it; a list that holds nothing is
+// on the schedule every fetched list has (KeptListEvery), one the user set
+// to "off" and a window set for the model itself make nothing due, and a
+// fetch that fails keeps the last list.
 func TestListHoldingTheUsersWindowIsFetchedAgain(t *testing.T) {
 	autolistHome(t)
 	t.Cleanup(forgetListsTried)
@@ -145,13 +152,14 @@ func TestListHoldingTheUsersWindowIsFetchedAgain(t *testing.T) {
 	if got := servedWindows(t, "strata"); !allWindows(got, 393216) {
 		t.Fatalf("after the fetch: %v", got)
 	}
-	// the window the user set is had: no schedule of its own any more
+	// the window the user set is had: no schedule of its own any more,
+	// the one every fetched list has (KeptListEvery), from this fetch
 	p, _ = Find("strata")
-	if p.ListHoldsWindow() || p.RefreshSchedule() != "" {
+	if p.ListHoldsWindow() || p.RefreshSchedule() != KeptListEvery {
 		t.Fatalf("still holds %v, schedule %q", p.ListHoldsWindow(), p.RefreshSchedule())
 	}
-	if got := refreshDueLists(context.Background(), now.Add(7*time.Hour)); len(got) != 0 {
-		t.Fatalf("a list that holds nothing was asked: %v", got)
+	if got := refreshDueLists(context.Background(), now.Add(5*time.Hour)); len(got) != 0 {
+		t.Fatalf("a list that holds nothing was asked before its 6 hours: %v", got)
 	}
 
 	// the user sets more than the server takes: fetched once for the edit,
@@ -229,7 +237,7 @@ func TestListHoldingTheUsersWindowIsFetchedAgain(t *testing.T) {
 		}
 	}
 	p, _ = Find("strata")
-	if p.ListHoldsWindow() || p.RefreshSchedule() != "" {
+	if p.ListHoldsWindow() || p.RefreshInterval() != 0 {
 		t.Fatalf("a window set per model holds %v, schedule %q", p.ListHoldsWindow(), p.RefreshSchedule())
 	}
 	if got := servedWindows(t, "strata"); !allWindows(got, 2000000) {
