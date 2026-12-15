@@ -879,6 +879,16 @@ func (e *tokenRefused) Error() string {
 	return fmt.Sprintf("the sign-in was refused (%d): %s", e.status, e.msg)
 }
 
+// signInRefused says err is a token endpoint turning the sign-in itself
+// away (revoked, expired, a client it no longer knows): a 4xx, but not a
+// 408 or a 429, which say to ask again later. A 5xx, a network failure or
+// a reply that can't be read is unknown, never signed out.
+func signInRefused(err error) bool {
+	var r *tokenRefused
+	return errors.As(err, &r) && r.status >= 400 && r.status < 500 &&
+		r.status != http.StatusRequestTimeout && r.status != http.StatusTooManyRequests
+}
+
 // claudeLogin is a Claude sign-in as magpie keeps it.
 func claudeLogin(c claudeCredentials, acct map[string]any) (savedLogin, error) {
 	email, _ := acct["emailAddress"].(string)

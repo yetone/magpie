@@ -185,7 +185,7 @@ func agyRenew(ctx context.Context, raw string) (string, error) {
 	err = postToken(ctx, googleTokenURL, "application/x-www-form-urlencoded", []byte(form.Encode()), &fresh)
 	var refused *tokenRefused
 	switch {
-	case errors.As(err, &refused) && refused.status >= 400 && refused.status < 500:
+	case signInRefused(err) && errors.As(err, &refused):
 		return "", fmt.Errorf("Google no longer takes its sign-in (%s): sign in to it again", refused.msg)
 	case err != nil || fresh.AccessToken == "":
 		if e := s.expiry(); !e.IsZero() && time.Until(e) > 5*time.Minute {

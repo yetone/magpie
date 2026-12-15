@@ -2081,10 +2081,13 @@ func copilotToken(ctx context.Context, app copilotApp) (copilotSession, error) {
 			// the account's use, not its token: held, not signed out
 			return copilotSession{}, copilotToSHeld(github, res.Header, res.Status, b)
 		}
-		err := errors.New("Copilot is signed out (" + APIError(b, res.Status) + "); sign in to Copilot again")
-		if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
-			copilotRefuseSaying(github, res.StatusCode, err)
+		// only GitHub refusing the token signs it out; a 429, a 5xx or a
+		// reply that can't be read is a trade to try again, the sign-in kept
+		if res.StatusCode != http.StatusUnauthorized && res.StatusCode != http.StatusForbidden {
+			return copilotSession{}, errors.New("Copilot couldn't renew its session (" + APIError(b, res.Status) + "); magpie tries again on the next request")
 		}
+		err := errors.New("Copilot is signed out (" + APIError(b, res.Status) + "); sign in to Copilot again")
+		copilotRefuseSaying(github, res.StatusCode, err)
 		return copilotSession{}, err
 	}
 	copilotSessions[github] = s
