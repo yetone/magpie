@@ -213,8 +213,11 @@ func readKeyPeak(providerID, keyID string) *keyRatePeak {
 
 // KeyRatesKey names the group rates read so far by what they are, for a
 // cache of costs to be built again when one changes: a read that found
-// the same rates leaves it as it was.
-func KeyRatesKey() string {
+// the same rates leaves it as it was. The models a model is priced like
+// are in it too (priceLinksKey), as they price calls the same way.
+func KeyRatesKey() string { return groupRatesKey() + priceLinksKey() }
+
+func groupRatesKey() string {
 	keyRates.Lock()
 	defer keyRates.Unlock()
 	m := keyRatesLocked()
