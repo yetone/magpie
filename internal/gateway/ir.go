@@ -928,11 +928,11 @@ type Result struct {
 // know what the reply contained so far.
 type collector struct {
 	res  Result
-	args strings.Builder // arguments of the open tool call
+	args textRope // arguments of the open tool call
 	// text is what the part at textAt-1 has had added to its text since,
 	// written into the part by flush: adding each delta to the part's
 	// string copied the whole reply so far every time
-	text   strings.Builder
+	text   textRope
 	textAt int
 	// fresh: a KThinkStart said the next reasoning is a block of its own
 	fresh bool
@@ -978,7 +978,7 @@ func (c *collector) grow(i int, s string) {
 func (c *collector) flush() {
 	if c.textAt > 0 {
 		c.res.Parts[c.textAt-1].Text = c.text.String()
-		c.text = strings.Builder{}
+		c.text.Reset()
 		c.textAt = 0
 	}
 }

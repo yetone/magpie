@@ -416,12 +416,12 @@ func chatPrefill(host, model string) string {
 // cut reply's next try asks the model to go on from there and only what
 // is new goes to the client.
 type continuation struct {
-	think, text strings.Builder // thinking and text the client has
-	tools       bool            // a tool call was begun: the reply can't go on
-	mode        string          // how the upstream goes on from a prefill (prefillHow), "" where it can't
-	resume      bool            // this try is a continuation
-	echo        string          // the text it was prefilled with: a full echo of it is dropped
-	seen        string          // what of a possible echo has come
+	think, text textRope // thinking and text the client has
+	tools       bool     // a tool call was begun: the reply can't go on
+	mode        string   // how the upstream goes on from a prefill (prefillHow), "" where it can't
+	resume      bool     // this try is a continuation
+	echo        string   // the text it was prefilled with: a full echo of it is dropped
+	seen        string   // what of a possible echo has come
 }
 
 // possible says whether the reply can go on: the upstream goes on from a
