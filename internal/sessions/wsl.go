@@ -133,25 +133,36 @@ func wslScan(h WSLHome) []file {
 	return out
 }
 
-// wslT3Agy are the transcripts of agy run by T3 Code in a distro, in each
-// profile under the distro's ~/.t3 (t3AgyDirs): T3 Code run in WSL keeps
-// them there, and agy's requests go to Google, not through magpie
+// wslT3Agy are the conversations of agy run by T3 Code in a distro, in
+// each profile under the distro's ~/.t3 (t3AgyDirs): T3 Code run in WSL
+// keeps them there, and agy's requests go to Google, not through magpie
 // (tovelo on Discord: Antigravity in T3 Code in WSL Ubuntu wasn't on
-// Usage, a plain agy there was). They are call sources alone, as this
+// Usage, a plain agy there was). They are listed read only, as this
 // computer's are: a conversation of T3 Code's isn't resumed with agy.
-// T3CODE_HOME set in the distro can't be read from Windows.
-func wslT3Agy(h WSLHome) []file {
+// Each goes with the folder Dirs names for it, the distro's folder of
+// T3 Code's instances (in Home's terms). T3CODE_HOME set in the distro
+// can't be read from Windows.
+func wslT3Agy(h WSLHome) []wslEntry {
 	base := filepath.Join(h.Home, ".t3")
 	if h.Open != nil {
 		base = h.Open(base)
 	}
 	own := t3AgyDirs()
-	var out []file
+	var out []wslEntry
 	for _, d := range t3AgyDirsIn(base) {
 		if slices.ContainsFunc(own, func(o string) bool { return sameDir(d, o) }) {
 			continue // a link to this computer's own, read as this computer's
 		}
-		out = append(out, agyTranscripts(d)...)
+		shown := t3AgyShown(d)
+		if rel, err := filepath.Rel(base, shown); err == nil {
+			shown = filepath.Join(h.Home, ".t3", rel)
+		}
+		for _, f := range agyFilesIn(d, "linux") {
+			f.readOnly = true
+			e := wslEntryOf(f)
+			e.Dir = shown
+			out = append(out, e)
+		}
 	}
 	return out
 }
@@ -175,8 +186,14 @@ type wslEntry struct {
 	// conversation's database taken in (agyCallStat); nil for a file that
 	// isn't one (a conversation listed from its row alone)
 	Calls *wslStat `json:"calls,omitempty"`
-	// CallsOnly: a call source that isn't listed as a session (wslT3Agy)
+	// CallsOnly: a call source that isn't listed as a session, as
+	// T3 Code's agy conversations were kept before they were listed
+	// (wslT3Agy); one kept so is still read so until the distro is
+	// listed again
 	CallsOnly bool `json:"callsOnly,omitempty"`
+	// Dir is the folder Dirs names for the file when it isn't its
+	// agent's own in wslAgents (T3 Code's agy profiles: wslT3Agy)
+	Dir string `json:"dir,omitempty"`
 }
 
 // wslStat is a file's size and time.
@@ -351,11 +368,7 @@ func wslList(gen uint64, done chan struct{}) {
 		for _, f := range wslScan(h) {
 			l.Files = append(l.Files, wslEntryOf(f))
 		}
-		for _, f := range wslT3Agy(h) {
-			e := wslEntryOf(f)
-			e.CallsOnly = true
-			l.Files = append(l.Files, e)
-		}
+		l.Files = append(l.Files, wslT3Agy(h)...)
 		lists[h.Distro] = l
 	}
 	// with no distros said and no answer from wsl.exe every listing is
@@ -437,7 +450,14 @@ func wslDirs() []string {
 	for _, l := range wslSess.lists {
 		for _, e := range l.Files {
 			if e.CallsOnly {
-				continue // T3 Code's agy, not a sessions folder here either
+				continue // T3 Code's agy as kept before it was listed
+			}
+			if e.Dir != "" {
+				if !seen[e.Dir] {
+					seen[e.Dir] = true
+					out = append(out, e.Dir)
+				}
+				continue
 			}
 			for _, a := range wslAgents {
 				if d := filepath.Join(l.Home, a.dir); a.agent == e.Agent && !seen[d] {

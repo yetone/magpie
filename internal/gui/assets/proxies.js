@@ -131,7 +131,13 @@ window.renderSavedProxies = function (s) {
     const r = el("div", "row pref");
     const add = el("button", "text", t("Add proxy"));
     add.onclick = () => { proxyForm = { id: "", kind: "proxy", name: "", url: "", user: "", hasPass: false }; renderSettings(); };
-    r.append(el("div", "who", ""), el("div", "val"));
+    // with none saved, the row's left says so, never blank beside its
+    // button (Guanran928 on X); under saved ones it is the list's end
+    const who = el("div", "who");
+    // a state, so .say: shown, not held for the pointer as a hint is
+    if (!s.proxies?.length) who.append(el("div", "sub say", t("None yet")));
+    r.classList.add("proxy-add");
+    r.append(who, el("div", "val"));
     r.lastChild.append(add);
     box.append(r);
   }

@@ -8,7 +8,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 
 function serve(lang) {
   const state = { agents: [], profiles: [], settings: { lang, theme: "light" } };
@@ -34,6 +34,17 @@ const words = {
   ja: ["サイドバーを非表示", "サイドバーを表示"],
   de: ["Seitenleiste ausblenden", "Seitenleiste einblenden"],
 };
+// a tab with a name of its own flies from its place in one layout to its
+// place in the other, so it has a picture in both: one drawn in one layout
+// alone faded where it ends while the rest moved (Guanran928 on X)
+function pairs(anims, way) {
+  const tabs = new Set(anims.map((a) => a.match(/^::view-transition-(?:old|new|group)\((nav-[^)]+)\)$/)?.[1]).filter(Boolean));
+  assert.ok(tabs.size >= 6, `tabs fly ${way}: ${anims}`);
+  for (const n of tabs) {
+    const old = anims.includes(`::view-transition-old(${n})`), now = anims.includes(`::view-transition-new(${n})`);
+    assert.ok(old && now, `${n} flies ${way}, from one place to the other (old ${old}, new ${now})`);
+  }
+}
 const frame = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 const side = (page) => page.evaluate(() => document.body.classList.contains("side-nav"));
 // the header's row: the button, the tabs and the icons apart, in the window
@@ -220,6 +231,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.ok(names.some(([v]) => v === "masking"), "the fixture draws the masking tab");
       for (const [v, n] of names) assert.ok(n && n !== "none", `${v} has a view-transition-name while morphing`);
       assert.equal(new Set(names.map(([, n]) => n)).size, names.length, `each name differs: ${JSON.stringify(names)}`);
+      pairs(p.anims, "to the header");
       // off from rest and settling, in a third of a second, as a Mac's
       // sidebar: a curve leaving at speed made a frame the webview drops at
       // the start a visible jerk (wangye1644294 on X), and every piece, the
@@ -241,6 +253,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator("#sideToggle").click();
       p = await playing();
       assert.ok(p.anims.includes("::view-transition-new(side)"), `the sidebar slides in: ${p.anims}`);
+      pairs(p.anims, "to the sidebar");
+      // the sidebar's own tabs, drawn in it alone, come in with it
+      const own = await page.evaluate(() => ["artifacts", "groups"].map((v) => {
+        const b = document.querySelector(`#nav button[data-view="${v}"]`);
+        return [v, b.getClientRects().length > 0, getComputedStyle(b).viewTransitionName];
+      }));
+      for (const [v, drawn, n] of own) {
+        assert.ok(drawn, `the fixture draws ${v} in the sidebar`);
+        assert.equal(n, "none", `${v} rides with the sidebar`);
+      }
       await page.waitForFunction(() => !document.documentElement.classList.contains("nav-morph"));
       assert.ok(await side(page));
       assert.ok(await page.locator("#side .side-scroll #nav").isVisible());

@@ -88,7 +88,7 @@ const look = (page) => page.evaluate(() => {
     sub: r.querySelector(".sub").textContent,
     button: r.querySelector("button.text").textContent,
     afterImages: r.previousElementSibling?.id === "redactImagesRow",
-    inAdvanced: r.parentElement.id === "findMore",
+    inAdvanced: r.parentElement.id === "privacyMoreList",
     inside: b.left >= list.left - 1 && b.right <= list.right + 1 && btn.right <= b.right + 1,
     wide: document.documentElement.scrollWidth > document.documentElement.clientWidth,
     pill: document.querySelector("#redactImagesRow .static-pill")?.textContent || "",
@@ -109,12 +109,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         let m = await look(page);
         assert.equal(m.name, "PP-OCRv6");
         assert(m.inAdvanced && !m.afterImages, "under Advanced");
-        assert.equal(await page.locator("#findMore").evaluate((d) => d.open), true, "open, with nothing to read images yet");
+        assert.equal(await page.locator("#privacyMore").evaluate((d) => d.open), true, "open, with nothing to read images yet");
         assert(m.sub.startsWith(w.offer), m.sub);
         assert.equal(m.button, w.download);
         assert.equal(m.pill, w.none);
         assert(m.inside && !m.wide, "inside the page");
 
+        // the row ends the page: the button is wheeled clear of the view's
+        // floating ends too, as a reader would
+        await reach(page, page.locator("#imageReaderRow button.text"));
         const before = await where(page);
         await page.locator("#imageReaderRow button.text").click();
         await page.waitForFunction((s) => document.querySelector("#imageReaderRow .sub")?.textContent.startsWith(s), w.downloading);
@@ -131,7 +134,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction((s) => document.querySelector("#imageReaderRow button.text")?.textContent === s, w.download);
         m = await look(page);
         assert.equal(m.pill, w.none, "unread again once it is deleted");
-        assert.equal(await page.locator("#findMore").evaluate((d) => d.open), true, "still open");
+        assert.equal(await page.locator("#privacyMore").evaluate((d) => d.open), true, "still open");
         assert.deepEqual(did, ["download", "remove"]);
         assert.deepEqual(errors, []);
       });
@@ -144,8 +147,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator("#imageReaderRow").waitFor({ state: "attached" });
       let m = await look(page);
       assert(m.inAdvanced && !m.afterImages, "under Advanced");
-      assert.equal(await page.locator("#findMore").evaluate((d) => d.open), false, "folded");
-      await page.locator("#findMore > summary").click();
+      assert.equal(await page.locator("#privacyMore").evaluate((d) => d.open), false, "folded");
+      await page.locator("#privacyMore > summary").click();
       await reach(page, page.locator("#imageReaderRow"));
       m = await look(page);
       assert(m.sub.startsWith(w.instead), m.sub);
@@ -160,9 +163,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const { browser, page, errors } = await open(engine, "en", 1100, "", []);
     t.after(() => browser.close());
     await page.locator("#imageReaderRow").waitFor();
-    await reach(page, page.locator("#findMore > summary"));
-    await page.locator("#findMore > summary").click();
-    await page.waitForFunction(() => document.querySelector("#findMore")?.open === false);
+    await reach(page, page.locator("#privacyMore > summary"));
+    await page.locator("#privacyMore > summary").click();
+    await page.waitForFunction(() => document.querySelector("#privacyMore")?.open === false);
     for (const v of ["Off", "On"]) {
       const opt = page.locator("#redactImagesRow .segs .opt", { hasText: v });
       await reach(page, opt);
@@ -170,7 +173,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.waitForFunction((v) => document.querySelector("#redactImagesRow .segs .opt.on")?.textContent === v, v);
     }
     await page.locator("#imageReaderRow").waitFor({ state: "attached" });
-    assert.equal(await page.locator("#findMore").evaluate((d) => d.open), false);
+    assert.equal(await page.locator("#privacyMore").evaluate((d) => d.open), false);
     assert.deepEqual(errors, []);
   });
 

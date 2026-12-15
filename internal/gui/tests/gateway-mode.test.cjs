@@ -17,7 +17,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { watchSettingsReads, agentRow, openAgentSettings } = require("./reader.cjs");
+const { watchSettingsReads, agentRow, openAgentSettings, reach } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 
@@ -113,12 +113,20 @@ async function noSelectNoBorder(page, where) {
   assert.deepEqual(bad, [], where);
 }
 
-// clicks what at, and says the page didn't move
+// clicks what at, and says the page didn't move. Gateway mode is in
+// General's second group, under the look's (Guanran928 on X): it is
+// wheeled to first, as a reader would, so the click's own scroll is what
+// is measured, not Playwright's
 async function clickStill(page, at, where) {
+  await reach(page, page.locator(at));
   const before = await page.evaluate(() => { const v = [...document.querySelectorAll("main.view")].find((x) => !x.hidden); return [v.id, v.scrollTop, scrollY]; });
   await page.locator(at).click();
   await page.waitForTimeout(250);
-  const after = await page.evaluate((id) => [id, document.getElementById(id).scrollTop, scrollY], before[0]);
+  const after = await page.evaluate((id) => { const v = document.getElementById(id); return [id, v.getClientRects().length ? v.scrollTop : null, scrollY]; }, before[0]);
+  // a view the click put away (Settings, when the Agents tab is clicked)
+  // reads 0 in either engine once hidden: where it was is not seen, so only
+  // the window's own scroll is held to then
+  if (after[1] === null) after[1] = before[1];
   assert.deepEqual(after, before, `${where}: the click scrolled`);
 }
 

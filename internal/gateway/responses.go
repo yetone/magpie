@@ -133,7 +133,9 @@ func customDescription(t rTool) string {
 }
 
 // customInput is the free-form input of a call the model made to a custom
-// tool offered as a function: its input argument, else what it gave.
+// tool offered as a function: its input argument, else its only argument
+// when that is a string (a relay that named the function's parameter
+// otherwise), else what it gave.
 func customInput(args string) string {
 	var a struct {
 		Input *string `json:"input"`
@@ -144,6 +146,14 @@ func customInput(args string) string {
 	var str string
 	if decodeJSON([]byte(args), &str) == nil {
 		return str
+	}
+	var one map[string]json.RawMessage
+	if decodeJSON([]byte(args), &one) == nil && len(one) == 1 {
+		for _, v := range one {
+			if decodeJSON(v, &str) == nil {
+				return str
+			}
+		}
 	}
 	return args
 }

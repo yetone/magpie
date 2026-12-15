@@ -9246,11 +9246,11 @@ magpie.plugin("library", (ctx) => {
   const SPLIT = 8;   // a group bigger than this is split by folder, or by name
   // Heights the rows are held to (library.css): a list's room is known
   // without drawing it.
-  const ROW_H = 51, ROW_SRC_H = 67, SUB_H = 36;
+  const ROW_H = 51, SUB_H = 36;
   // and a skill off on this computer has its tag on a line of its own
   // under the name (Tao on Discord: its description and path were cut off)
   const HERE_H = 23;
-  const skillH = (s) => (s.source ? ROW_SRC_H : ROW_H) + (s.offHere ? HERE_H : 0);
+  const skillH = (s) => ROW_H + (s.offHere ? HERE_H : 0);
 
   // By source (the groups, as they always were) or one flat list of every
   // skill by name, A→Z or Z→A (#481)
@@ -9536,6 +9536,7 @@ magpie.plugin("library", (ctx) => {
     const every = withGone(all, lib.skills.flatMap((s) => s.agents || []), "skills");
     box._handCols = handOf(every, profileFamilies(every)).length;
     box.style.setProperty("--lib-hand-cols", box._handCols);
+    box.classList.toggle("picking", !!picking);
     const groups = skillGroups();
     const q = skillQuery.trim().toLowerCase(), narrow = !!(q || skillAgent);
     if (drawn?.box !== box) drawn = { box, lists: new Map() };
@@ -9552,6 +9553,8 @@ magpie.plugin("library", (ctx) => {
       let w = drawn.lists.get(g.key);
       if (!folded) {
         if (!w) drawn.lists.set(g.key, (w = windowed()));
+        w.el.classList.toggle("parted", !!g.parts);
+        w.el.classList.toggle("has-logo", hits.some((s) => !!s.icon));
         w.set(groupItems(g, hits, all, narrow, redraw));
       }
       // from one place only: its list with no heading over it
@@ -12193,7 +12196,7 @@ magpie.plugin("library", (ctx) => {
   }
 
   function skillRow(s, all) {
-    const row = el("div", "row lib-row click lib-skill" + (s.missing ? " missing" : "") + (s.source ? " src" : "") + (s.offHere ? " offhere" : ""));
+    const row = el("div", "row lib-row click lib-skill" + (s.missing ? " missing" : "") + (s.offHere ? " offhere" : ""));
     const who = el("div", "who");
     const nm = withPlugin(el("div", "name", s.name), s, "skills");
     const c = s.check;
@@ -12266,31 +12269,9 @@ magpie.plugin("library", (ctx) => {
     const sub = el("div", "sub", s.missing ? t("Its folder is gone from the library") : s.description || "");
     sub.title = s.description || "";
     who.append(s.missing ? sub : noteSub(s.note, sub, s.description || ""));
-    if (s.source) {
-      const src = el("div", "lib-src");
-      if (s.kind === "github") {
-        const a = el("a", "lib-srclink", s.source.replace(/^https:\/\/github\.com\//, ""));
-        a.href = s.source;
-        a.onclick = (e) => { e.preventDefault(); e.stopPropagation(); browse(s.source); };
-        src.append(a);
-      } else if (s.kind === "git" && /^https?:\/\//.test(s.source)) {
-        const a = el("a", "lib-srclink", s.source.replace(/^https:\/\//, ""));
-        a.href = s.source;
-        a.onclick = (e) => { e.preventDefault(); e.stopPropagation(); browse(s.source); };
-        src.append(a);
-      } else if (s.kind === "git") {
-        // an SSH address (git@host:path) or a file:// one: no page to open
-        const a = el("span", "lib-srclink", s.source);
-        a.title = s.source;
-        src.append(a);
-      } else {
-        src.append(el("span", "", t("linked from")), pathLink(s.source));
-      }
-      // kept in ~/.agents/skills, which some agents read themselves: moved
-      // into the library, each of them can be turned off (tnt1223)
-      if (s.shared) src.append(handOverButton([s]));
-      who.append(src);
-    }
+    // where it came from is in its sheet, and in the row's tooltip: a
+    // third line on every row, a path or a link mostly naming the group
+    // or part it sits under, made the list hard to read (YujunT46308 on X)
     const acts = el("div", "lib-rowacts");
     // one its source no longer has has nothing to update from: Update all,
     // or a check, finds it there again if it comes back
@@ -12345,8 +12326,44 @@ magpie.plugin("library", (ctx) => {
     row.append(mark(s.icon, GLYPH.skill), who, acts, agentChips(withGone(all, s.agents, "skills"), s.agents, ownFirst(s.name, chipsChange("skills/agents", s.name, "skills", (x) => skillRow(x, all))), { problems: s.problems, via: viaFor(s), all: true, always: alwaysFor(s) }));
     if (picking) return pickRow(row, s.name);
     row.onclick = (e) => { if (!(lib.skills.length > 1 && skillAgents().length && modPick(e, "skills", s.name))) viewSkill(s); };
-    row.title = t("Read {name}'s SKILL.md", { name: s.name });
+    row.title = t("Read {name}'s SKILL.md", { name: s.name }) + (s.source ? "\n" + sourceSaid(s) : "");
     return row;
+  }
+
+  // Where a library skill came from, in its sheet: its repository's page,
+  // a git address, or the folder it is linked from, a click away, and
+  // Manage in magpie for one kept in ~/.agents/skills
+  function skillSource(s) {
+    if (!s.source) return null;
+    const src = el("div", "lib-src");
+    if (s.kind === "github") {
+      const a = el("a", "lib-srclink", s.source.replace(/^https:\/\/github\.com\//, ""));
+      a.href = s.source;
+      a.onclick = (e) => { e.preventDefault(); e.stopPropagation(); browse(s.source); };
+      src.append(a);
+    } else if (s.kind === "git" && /^https?:\/\//.test(s.source)) {
+      const a = el("a", "lib-srclink", s.source.replace(/^https:\/\//, ""));
+      a.href = s.source;
+      a.onclick = (e) => { e.preventDefault(); e.stopPropagation(); browse(s.source); };
+      src.append(a);
+    } else if (s.kind === "git") {
+      // an SSH address (git@host:path) or a file:// one: no page to open
+      const a = el("span", "lib-srclink", s.source);
+      a.title = s.source;
+      src.append(a);
+    } else {
+      src.append(el("span", "", t("linked from")), pathLink(s.source));
+    }
+    // kept in ~/.agents/skills, which some agents read themselves: moved
+    // into the library, each of them can be turned off (tnt1223)
+    if (s.shared) src.append(handOverButton([s]));
+    return src;
+  }
+  // the same, as a line of the row's tooltip
+  function sourceSaid(s) {
+    if (s.kind === "github") return s.source.replace(/^https:\/\/github\.com\//, "");
+    if (s.kind === "git") return s.source.replace(/^https:\/\//, "");
+    return t("linked from") + " " + tilde(s.source);
   }
 
   // A skill its source no longer has (スライム on Discord): an update or a
@@ -12444,8 +12461,11 @@ magpie.plugin("library", (ctx) => {
   // agents that read them there are ticked, and keep them till unticked.
   function handOverButton(skills) {
     const one = skills.length === 1;
-    const b = button(one ? t("Manage in magpie") : t("Manage {n} in magpie", { n: skills.length }), one ? "lib-handover" : "action lib-updall lib-handover", (e) => {
+    const b = button(one ? t("Manage in magpie") : t("Manage {n} in magpie", { n: skills.length }), one ? "lib-handover" : "action lib-updall lib-handover", async (e) => {
       e.stopPropagation();
+      // from a skill's sheet, whose SKILL.md may be half edited: its ask
+      // takes the sheet's place
+      if (modal?.dirty?.() && !(await confirmDiscard())) return;
       confirmHandOver(skills);
     });
     b.title = one ? t("Move it out of ~/.agents/skills into magpie's library, so you choose which agents get it")
@@ -12579,7 +12599,9 @@ magpie.plugin("library", (ctx) => {
     const noteRow = el("div", "lib-skillnote");
     noteRow.append(...field(t("Note"), noteIn, noteHint()));
     const check = el("div", "lib-scanbox");
-    ed.append(head, noteRow, check, body, bar);
+    const src = skillSource(s);
+    if (src) src.classList.add("lib-skillsrc");
+    ed.append(head, ...src ? [src] : [], noteRow, check, body, bar);
     let cur = null, ta = null;
     const lf = (x) => x.replace(/\r\n?/g, "\n");
     const fileDirty = () => !!(ta && cur && ta.value !== lf(cur.text));

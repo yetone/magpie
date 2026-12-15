@@ -157,7 +157,7 @@ func (p Provider) hasList() bool {
 // followsByRule says the models p serves are the vendor's list narrowed
 // by a rule, Free only or Best in family, with none picked.
 func (p Provider) followsByRule() bool {
-	return len(p.Models) == 0 && !p.NoModels && (p.FreeOnly || p.BestInFamily)
+	return !p.picking() && !p.NoModels && (p.FreeOnly || p.BestInFamily)
 }
 
 // RefreshInterval is how often the gateway fetches the provider's list by

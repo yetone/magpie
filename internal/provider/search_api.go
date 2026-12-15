@@ -268,12 +268,39 @@ func MaskSearchKey(k string) string {
 	return Mask(k)
 }
 
-// Name is the vendor's name.
+// Name is the vendor's name. A plugin's API that no plugin on gives now
+// (switched off, removed or withdrawn, as the Antigravity plugin's) is
+// named for its plugin, its id's part before the colon: the whole id
+// ("antigravity:antigravity") said the one name twice (Guanran928 on X).
 func (a SearchAPI) Name() string {
 	if v, ok := SearchVendorOf(a.Vendor); ok {
 		return v.Name
 	}
+	if short, _, ok := strings.Cut(a.Vendor, ":"); ok && short != "" {
+		return short
+	}
 	return a.Vendor
+}
+
+// SearchPluginGone says a plugin's search API (an id "short:id") has no
+// plugin that is on to give it: its plugin is switched off, removed or
+// withdrawn, so nothing asks it. A plugins list that can't be read says
+// not gone: unknown, never gone.
+func SearchPluginGone(id string) bool {
+	short, _, ok := strings.Cut(id, ":")
+	if !ok {
+		return false
+	}
+	l, err := plugin.LoadNow()
+	if err != nil {
+		return false
+	}
+	for _, e := range l.Plugins {
+		if !e.Off && plugin.SearchShort(e.Spec) == short {
+			return false
+		}
+	}
+	return true
 }
 
 // Base is the address it is asked at, without a slash at its end, nor

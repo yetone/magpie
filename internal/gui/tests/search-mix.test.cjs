@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings › Models › Web search › Advanced (#2845's mix, heyiwei5 on X):
+// Settings › Models › Advanced (#2845's mix, heyiwei5 on X):
 // "Ask the search APIs" in order, or all at once with their results merged.
 // The fold shows only with two or more APIs on, closed while none is mixed;
 // All at once names every API on (POST /api/settings/search-api {mix}), In
@@ -82,7 +82,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       test(`${engine} ${lang} ${width}px: the search APIs are asked all at once from Advanced, and in order again`, async (t) => {
         const posts = [];
         const { page, errors } = await open(engine, t, lang, [API.tavily, API.brave], posts, width);
-        const more = page.locator("#searchMore");
+        const more = page.locator("#modelsMore");
         await reach(page, more.locator("summary"));
         assert.equal(await more.evaluate((d) => d.open), false, "closed while none is mixed");
         if (adv) assert.equal((await more.locator("summary").textContent()).trim(), adv);
@@ -117,13 +117,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     test(`${engine} ${lang}: one search API has nothing to mix; a mix of some names them`, async (t) => {
       {
         const { page, errors } = await open(engine, t, lang, [API.tavily, { ...API.brave, off: true }], [], 560);
-        await press(page, page.locator("#searchMore summary"));
+        await press(page, page.locator("#modelsMore summary"));
         assert.equal(await page.locator("#searchMixRow").count(), 0, "nothing to mix with one on");
         assert.deepEqual(errors, []);
       }
       const { page, errors } = await open(engine, t, lang, [{ ...API.tavily, mix: true }, API.exa, { ...API.brave, mix: true }], [], 560);
       const row = page.locator("#searchMixRow");
-      assert.equal(await page.locator("#searchMore").evaluate((d) => d.open), true);
+      assert.equal(await page.locator("#modelsMore").evaluate((d) => d.open), true);
       await reach(page, row);
       assert.equal(await row.locator(".segs button.on").count(), 0, "neither choice is what is set");
       const sub = await row.locator(".sub").innerText();

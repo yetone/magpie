@@ -2073,25 +2073,35 @@ slot. agy's chunked transcripts (`logs/chunks/transcript_full/*.jsonl`,
 which Orca's own reader also reads) are not read here or anywhere else in
 magpie: such a conversation is listed from its summaries row alone.
 Verification: `TestOrcaAgySessions`, `TestOrcaAgyDirsOnEachSystem`.
-agy's calls and discovery also include the default ACP server's
-`~/.gemini/antigravity-acp` folder, beside the CLI's folder
-(`agyCallOnlyDirs`, [`calls_agy.go`](../../internal/sessions/calls_agy.go);
+agy's sessions, calls and discovery also include the folder agy's ACP
+server keeps an editor's conversations in when it asks for
+`--app-data-dir antigravity-acp` (Android Studio's Google Antigravity;
+`agy acp`'s own default is the CLI's folder), `~/.gemini/antigravity-acp`
+(`agyAcpDir`, [`calls_agy.go`](../../internal/sessions/calls_agy.go);
 #8355, `TestAgyCallsInDefaultFolders`, using agy 1.5.10's ACP output).
-This folder is a call source alone: resuming with `agy --conversation`
-would look in the CLI's folder.
-agy's calls are also read from the profile T3 Code gives each of its
+They are also read from the profile T3 Code gives each of its
 Antigravity instances (`t3AgyDirs`): T3 Code runs `agy acp --gemini-dir
 <profile> --app-data-dir antigravity-acp` on the instance's own Google
 sign-in, the profile under `<T3 Code's folder>/userdata/providers/antigravity/`
 (or `dev/…` for its dev server; the folder is `$T3CODE_HOME` or `~/.t3`,
 `appdir.T3Code`), and those requests go to Google, not through the gateway
 (zzzkl on X; `TestAgyCallsInT3Code`, on what agy 1.5.10 wrote run that way).
-`Found` lists agy for those folders too. The Sessions page doesn't list
-them: `agy --conversation` would look in agy's own folder. T3 Code run in
-a WSL distro keeps its profiles under the distro's `~/.t3`, read with the
-distro's listing as call sources alone (`wslT3Agy`, entries marked
-`callsOnly`; tovelo on Discord, `TestWSLAgyCallsInT3Code`); a
-`$T3CODE_HOME` set in the distro can't be read from Windows.
+Both are `agySources`, listed read only with agy's own ids and no resume
+(`agy --conversation` would look in agy's own folder), so Memory reads
+them as it reads every listed conversation (SSNQT on X: T3 Code's
+Antigravity chats never reached Memory; `TestT3CodeAgySessions`,
+memdistill's `TestT3CodeAgyChatsRead`). Each conversation and its calls
+come from one folder, once. `Dirs` names T3 Code's folder of its
+instances once (`t3AgyShown`), not each profile. T3 Code's other
+providers keep their own folders (Claude Code's, Codex's through a shadow
+home linked to `~/.codex`, Pi's `~/.pi/agent`), read already; T3 Code's
+own copy of a thread (`statev2.sqlite`) is not read. T3 Code run in a WSL
+distro keeps its profiles under the distro's `~/.t3`, listed read only
+with the distro's listing (`wslT3Agy`; each entry's `dir` is what `Dirs`
+names; tovelo on Discord, `TestWSLAgyCallsInT3Code`). An entry a listing
+kept on disk before marks `callsOnly` is read for its calls alone until
+the distro is listed again. A `$T3CODE_HOME` set in the distro can't be
+read from Windows, and a distro's `~/.gemini/antigravity-acp` isn't read.
 Verification: `TestAgySessions`, `TestAgyTitleLater`, `TestAgyGrows`,
 `TestAgyTranscript`, `TestAgyFolder`, `TestAgyRowOnly`, on conversations agy 1.3.5 and 1.4.7
 wrote in a sandbox.

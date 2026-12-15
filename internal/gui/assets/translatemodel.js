@@ -44,15 +44,15 @@ window.translateFill = function (box, s, keep) {
   } }, b, ev);
   val.append(b);
   r.append(who, val);
-  // drawn again over its own two rows: the box holds Codex's auto-review too
-  box.querySelectorAll(":scope > #translateRow, :scope > #groupDraftRow").forEach((x) => x.remove());
-  box.prepend(r, groupDraftRow(s, keep));
   // gateway mode has no Codex sheet, yet the other computers' Codex reads its
   // auto-review model from this one (codexcat's list), so this fold holds the
-  // row then (devjia on Discord); Codex's sheet takes it back by id
+  // row then (devjia on Discord); Codex's sheet takes it back by id. The
+  // rows are the fold's "models" part, after Web search's and Routing's
   const review = document.getElementById("codexAutoReviewRow");
-  if (gatewayMode) box.append(review);
-  else if (review.parentElement === box) document.getElementById("agentPrefRows").append(review);
+  moreRows(box, "models", [r, groupDraftRow(s, keep), ...gatewayMode ? [review] : []]);
+  if (gatewayMode) return;
+  delete review.dataset.part;
+  if (!review.parentElement) document.getElementById("agentPrefRows").append(review);
 };
 
 // groupDraftRow is Group drafting's row: Automatic is the model

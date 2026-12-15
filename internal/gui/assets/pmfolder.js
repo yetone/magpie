@@ -6,13 +6,14 @@
 // Privacy Filter's GPU sits in the same fold (gunmu0721 on X: it ran on
 // his display's small card): Automatic, each GPU pf-serve lists, or the CPU.
 // privacymodel.js imports this, so it weighs nothing on the core. Both
-// rows go under How it's found's one Advanced (findFold, in the redact
-// plugin's settings.js), with PP-OCR's and the images' own (rigentei on
-// X: they were two folds one after the other).
+// rows go under the Privacy page's one Advanced (privacyFold, in the
+// redact plugin's settings.js), with PP-OCR's, the images' own and the
+// gateway's recorded conversations (rigentei on X, devjia on Discord:
+// they were folds one after the other).
 window.pmFolder = function (row, score, m, act) {
   // a draw the page has since replaced leaves the new one's fold alone
   if (!row.isConnected) return;
-  if (!m?.folder || (!m.supported && !m.installed && !m.folderSet)) return void findFold("pm", []);
+  if (!m?.folder || (!m.supported && !m.installed && !m.folderSet)) return void privacyFold("pm", []);
   const r = el("div", "row pref pm-folder");
   const who = el("div", "who"), val = el("div", "val");
   const say = m.moving ? t("Moving the models: {done} of {total}", { done: fmtBytes(m.moveDone || 0), total: fmtBytes(m.moveTotal || 0) }) : m.folder;
@@ -23,7 +24,7 @@ window.pmFolder = function (row, score, m, act) {
   val.append(btn(t("Move…"), () => act("folder", "", 0, "")));
   if (m.folderSet) val.append(btn(t("Move back"), () => act("folder", "", 0, "default")));
   r.append(who, val);
-  findFold("pm", [pmDevice(m, act), r].filter(Boolean), !!m.folderSet || !!m.moving || !!m.moveError || !!m.runOn);
+  privacyFold("pm", [pmDevice(m, act), r].filter(Boolean), !!m.folderSet || !!m.moving || !!m.moveError || !!m.runOn);
 };
 // pmDevice is where Privacy Filter runs (privacy-model's runOn), for it on
 // disk with a GPU to pick, or a pick made: "" is pf-serve's own pick, the

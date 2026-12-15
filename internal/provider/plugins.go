@@ -450,7 +450,10 @@ func pluginTierOn(provider string, m plugin.Model, tier string) bool {
 func pluginCatalog(pp plugin.Provider) []catalog.Model {
 	out := make([]catalog.Model, 0, len(pp.Models))
 	for _, m := range pp.Models {
-		if !pluginTalks(m) {
+		// a decision model gives answers, not text (magpie-bohr's dp-kev
+		// says output {text: false}, #10344): kept where its provider
+		// serves a decision API, as a decision model, never one to talk with
+		if !pluginTalks(m) && !(pp.Decide && m.Decides) {
 			continue
 		}
 		c := catalog.Model{

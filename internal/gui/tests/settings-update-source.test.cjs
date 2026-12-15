@@ -67,12 +67,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", server(lang, posts));
         await page.goto("http://magpie.test/?view=settings&tab=about");
-        const row = page.locator("#about > #updateSourceRow");
+        const row = page.locator("#about #updateSourceRow");
         await row.getByText(l.row, { exact: true }).waitFor();
         // Download source and the menu button are filled in once
         // updatesource.js is in, after the page's first draw: the rows
         // are read once they are (#8061)
-        await page.locator("#about > .update-mirror-row + #updateSourceRow #updateSourcePick > span").waitFor();
+        await page.locator("#about .update-mirror-row + #updateSourceRow #updateSourcePick > span").waitFor();
         assert.equal(await page.locator("#updateSourceRow").count(), 1, "one Update source row");
         assert.equal(await page.locator("#setPage-network #updateSourceRow, #setPage-network #updateSourcePick").count(), 0, "not on Network");
         assert(await row.evaluate((r) => r.previousElementSibling?.classList.contains("update-mirror-row")), "right under Download source");

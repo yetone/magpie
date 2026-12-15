@@ -15,7 +15,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const midnight = new Date();
 midnight.setHours(0, 0, 0, 0);
 
@@ -152,9 +152,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await p.locator("#panelUsage .pu-tot").waitFor();
       assert(await p.locator("#panelUsage").isVisible());
       assert.equal(await p.locator("#panelUsage > .usage-note").textContent(), lang === "zh" ? "统计经过与不经过 magpie 的调用；本地拒绝的请求不计入汇总。" : "Calls through magpie or not; local rejections excluded from totals.");
-      // read again on asking (#546), and as the panel is opened again
-      const refresh = p.locator("#panelUsage .pu-again");
-      assert.equal(await refresh.getAttribute("aria-label"), lang === "zh" ? "立即刷新" : "Refresh now");
+      // read again on asking (#546), and as the panel is opened again: the
+      // header's refresh asks, the tab has none of its own beside it
+      // (Guanran928 on X: two refreshes, one job)
+      assert.equal(await p.locator("#panelUsage button.icon").count(), 0, "one refresh, the header's");
+      const refresh = p.locator("#sync");
+      assert.equal(await refresh.getAttribute("aria-label"), lang === "zh" ? "立即重新读取请求" : "Read the requests again now");
       let n = asked.length;
       await refresh.click();
       for (let i = 0; i < 60 && asked.length === n; i++) await new Promise((r) => setTimeout(r, 40));
@@ -388,7 +391,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const narrow = await p.locator("#panelUsage .led-chart svg").boundingBox(), card = await p.locator("#panelUsage .pu-card").boundingBox();
       assert(narrow.x + narrow.width <= card.x + card.width + 1, "the chart fits at 320");
       // nothing is cut off at the panel's edge: every control of the bar is whole, and the totals two to a row
-      const edge = await p.evaluate(() => [...document.querySelectorAll("#panelUsage .pu-bar > *")].filter((e) => e.getBoundingClientRect().right > innerWidth - 4).length);
+      const edge = await p.evaluate(() => [...document.querySelectorAll("#panelUsage :is(.pu-bar, .pu-tools) > *")].filter((e) => e.getBoundingClientRect().right > innerWidth - 4).length);
       assert.equal(edge, 0, "a control of the bar runs out of the panel");
       assert.equal(await p.locator("#panelUsage .pu-tot").evaluate((k) => getComputedStyle(k).gridTemplateColumns.split(" ").length), 2, "two totals to a row when narrow");
 

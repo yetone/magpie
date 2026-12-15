@@ -776,13 +776,16 @@ body:not(.side-nav) .side-toggle .st-pane { opacity: 0; }
 .nav-morph #sideToggle { view-transition-name: side-toggle; }
 .nav-morph .top .actions { view-transition-name: actions; }
 .nav-morph .view:not([hidden]) { view-transition-name: page; }
+/* a tab flies only if it is drawn in both layouts. Artifacts and Routing
+   groups are tabs of the sidebar alone (display: none in the header), so
+   a name of their own gave each one picture, faded in place while every
+   other tab moved (Guanran928 on X): unnamed, they are the sidebar's and
+   slide in and out with it */
 .nav-morph #nav button[data-view="agents"] { view-transition-name: nav-agents; }
 .nav-morph #nav button[data-view="sessions"] { view-transition-name: nav-sessions; }
 .nav-morph #nav button[data-view="library"] { view-transition-name: nav-library; }
-.nav-morph #nav button[data-view="artifacts"] { view-transition-name: nav-artifacts; }
 .nav-morph #nav button[data-view="providers"] { view-transition-name: nav-providers; }
 .nav-morph #nav button[data-view="routing"] { view-transition-name: nav-routing; }
-.nav-morph #nav button[data-view="groups"] { view-transition-name: nav-groups; }
 .nav-morph #nav button[data-view="gateway"] { view-transition-name: nav-gateway; }
 .nav-morph #nav button[data-view="usage"] { view-transition-name: nav-usage; }
 .nav-morph #nav button[data-view="masking"] { view-transition-name: nav-masking; }
@@ -1747,6 +1750,35 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .quota-head .us-ciall { font-variant-numeric: tabular-nums; }
 .quota-head .us-ciall:disabled { color: var(--muted); }
 .row.stat.hid > :not(.us-unhide) { opacity: .55; }
+/* a Usage list's bars start at one place and are one width, as a bar
+   chart's do (Guanran928 on X): each row is a grid of the logo, the name's
+   column, the bar, the figures, the cost and the actions, the figures'
+   columns as wide as the list's widest (usageLineUp). Laid out by flex,
+   each bar ended where its own row's figures began, the Other row's began
+   by its chevron, and the rows opened under Other were indented with
+   their bars */
+.row.us-bars { --us-who: 180px; display: grid; grid-template-columns: 16px var(--us-who) minmax(5em, 1fr) var(--us-num, auto) var(--us-cost, auto) var(--us-act, auto); }
+.row.us-bars > * { grid-row: 1; }
+.row.us-bars > :first-child { grid-column: 1; }
+.row.us-bars > .who { grid-column: 2; min-width: 0; }
+.row.us-bars > .share { grid-column: 3; }
+.row.us-bars > .num { grid-column: 4; }
+.row.us-bars > .cost { grid-column: 5; }
+.row.us-bars > :is(.us-more, .us-unhide) { grid-column: 6; margin: 0; }
+/* where a pointer hovers, the actions show over the bar's end, as before */
+@media (hover: hover) { .row.us-bars > .us-more { grid-column: 3; justify-self: end; } }
+/* the rows under Other are indented: their name's column gives it back */
+.us-folded > .row.us-bars { --us-who: 168px; }
+/* a list with no room for a bar beside the name, and magpie web on a
+   phone: the figures and the bar go under the name, the bar the row's
+   width */
+.us-stack .row.us-bars { grid-template-columns: 20px minmax(0, 1fr) auto auto; gap: 6px 8px; }
+.us-stack .row.us-bars > .cost { grid-column: 3; }
+.us-stack .row.us-bars > :is(.us-more, .us-unhide) { grid-column: 4; justify-self: auto; }
+.us-stack .row.us-bars > .num { grid-column: 2 / -1; grid-row: 2; min-width: 0; align-items: flex-start; }
+.us-stack .row.us-bars > .num small { max-width: 100%; white-space: normal; }
+.us-stack .row.us-bars > .share { grid-column: 2 / -1; grid-row: 3; margin: 0; }
+.us-stack .us-folded > .row.us-bars > .share { margin-left: -12px; }
 .usage-note { padding: 10px 4px 2px; font-size: 11px; color: var(--faint); user-select: text; -webkit-user-select: text; }
 /* a way to what the note names, read as part of its sentence (#usageScope) */
 .usage-note .link { font-size: inherit; padding: 0; white-space: normal; }
@@ -1756,6 +1788,9 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .usage-scope-bar .segs { flex: none; margin-left: auto; }
 .usage-clear { margin: 0; padding: 2px 0 6px; }
 .usage-clear button { font-size: 11px; }
+/* its words start where the note's above do: the note is inset 4px, a
+   .text button's words 7px (Guanran928 on X) */
+.usage-clear button.text { margin-left: -3px; }
 .usage-pane { display: flex; flex-direction: column; flex: none; }
 .usage-pane[hidden] { display: none; }
 
@@ -2253,11 +2288,12 @@ details.cx-part[open] > summary .cx-h { margin-bottom: 2px; }
 .sess-pick.model-btn > .ic, .sess-pick.model-btn > .ic-stack { flex: none; overflow: visible; }
 .sess-pick.model-btn > .ic { width: 14px; height: 14px; }
 .sess-pick.model-btn > .ic svg { opacity: 1; }
-.pop.proto-menu.sess-menu { width: 300px; max-height: min(360px, 70vh); overflow-y: auto; overscroll-behavior: contain; }
+.pop.proto-menu.sess-menu { width: 340px; max-height: min(360px, 70vh); overflow-y: auto; overscroll-behavior: contain; display: block; background: var(--card); }
+.pop.proto-menu.sess-menu:has(> .sc-top:first-child) { padding-top: 0; }
+.sess-menu > .pm-item + .pm-item { margin-top: 1px; }
 .sess-menu .pm-name, .sess-menu .pm-note { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
-.pop.proto-menu.sess-menu { width: 340px; padding-top: 0; display: block; background: var(--card); }
 .sess-menu .sc-top { position: sticky; top: 0; z-index: 1; padding: 4px 0 6px; background: var(--card); }
-.sess-menu .sc-q { display: block; width: 100%; box-sizing: border-box; height: 28px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--pill); color: var(--fg); font: inherit; font-size: 12.5px; outline: none; }
+.sess-menu .sc-q { display: block; width: 100%; box-sizing: border-box; height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--pill); color: var(--fg); font: inherit; font-size: 12.5px; outline: none; }
 .sess-menu .sc-q:focus { border-color: var(--accent, var(--fg)); }
 .sess-menu .sc-list { display: grid; gap: 1px; }
 .sess-menu .sc-none, .sess-menu .sc-more { padding: 8px 8px 6px; font-size: 11px; color: var(--muted); }
@@ -2610,6 +2646,10 @@ body.panel .profiles #save { height: 25px; } /* the field's: the line keeps its 
 @media (prefers-reduced-motion: reduce) { .pq-mode.flash { animation: none; } }
 .pq-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 10px 12px; border-radius: 11px; background: var(--card); box-shadow: var(--card-edge); }
 .pq-who { display: flex; align-items: center; gap: 2px; min-width: 0; }
+/* a card with no rings (its allowance can't be read, or has no share to
+   ring) is one column: its line went beside the name, into the rings'
+   column, took the card's width and left the name none (Guanran928 on X) */
+.pq-card.norings { grid-template-columns: minmax(0, 1fr); }
 .pq-user { flex: 0 1 auto; min-width: 0; font-size: 12.5px; color: var(--fg); overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 .pq-sub { font-size: 11px; color: var(--muted); overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* an account's own counted allowance under its rings: the whole line, wrapped
@@ -2776,7 +2816,7 @@ body.panel .foot { min-height: 0; padding: 5px 8px 7px 14px; border-top: 1px sol
 #view-agents.loading .panel-quota { visibility: hidden; }
 
 /* ---- profiles ------------------------------------------------------------- */
-.profiles { display: flex; align-items: center; gap: 10px; padding: 10px 4px 2px; min-height: 36px; flex: none; }
+.profiles { display: flex; align-items: center; gap: 10px; padding: 10px 2px 2px; min-height: 36px; flex: none; }
 .profiles .label { flex: none; }
 .profiles .chips { flex: 1 1 0; min-width: 0; padding: 0; min-height: 0; }
 .profiles #save { margin-left: auto; flex: none; }
@@ -2793,9 +2833,13 @@ body.panel .foot { min-height: 0; padding: 5px 8px 7px 14px; border-top: 1px sol
    its name, a row per agent and key, when it was last seen at its end */
 .remote-agents { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; flex: none; min-width: 0; }
 .remote-agents > .usage-note { margin: 0; }
+/* its head, each device's name and Profiles' after it start on one line,
+   the one every section's head over its card keeps (Guanran928 on X: the
+   head sat on the card's edge, the names 4px in) */
+.remote-agents > .row-head { padding: 0 2px; }
 .ra-device { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .ra-device + .ra-device { margin-top: 6px; }
-.ra-device-name { padding: 0 4px; font-size: 12px; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ra-device-name { padding: 0 2px; font-size: 12px; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ra-row .ra-seen { flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .ra-row[data-readonly] .name { color: var(--fg-2); }
 .row-head { display: flex; align-items: center; height: 26px; }
@@ -3981,7 +4025,7 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .served-mark .sdot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); flex: none; }
 .served-mark.moved { color: var(--amber); }
 .served-mark.moved .sdot { background: var(--amber); }
-.proto-menu .pm-item { display: flex; align-items: flex-start; gap: 7px; width: 100%; padding: 6px 8px 7px; border: 0; border-radius: 7px; background: none; color: var(--fg); font: inherit; text-align: left; cursor: default; outline: none; }
+.proto-menu .pm-item { display: flex; align-items: flex-start; gap: 7px; width: 100%; padding: 6px 8px; border: 0; border-radius: 7px; background: none; color: var(--fg); font: inherit; text-align: left; cursor: default; outline: none; }
 .proto-menu .pm-item:hover, .proto-menu .pm-item:focus { background: var(--pill); }
 /* a font typed in a browser tab that it can't draw (webfonts.js) */
 .proto-menu .pm-item:disabled { background: none; }
@@ -4004,7 +4048,7 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .nav-pages-list { position: relative; display: grid; gap: 1px; }
 .nav-pages-menu .pm-item { align-items: center; }
 .nav-pages-menu .pm-words { flex: 1; min-width: 0; }
-.nav-pages-menu .grip { flex: none; display: grid; place-items: center; align-self: stretch; width: 26px; margin: -6px -8px -7px 0; touch-action: none; cursor: var(--grab); opacity: 0; transition: opacity .15s ease; }
+.nav-pages-menu .grip { flex: none; display: grid; place-items: center; align-self: stretch; width: 26px; margin: -6px -8px -6px 0; touch-action: none; cursor: var(--grab); opacity: 0; transition: opacity .15s ease; }
 .nav-pages-menu .grip::before { content: ""; width: 6px; height: 11px; background: radial-gradient(circle, var(--muted) .9px, transparent 1.2px) 0 0 / 3px 3.75px; }
 .nav-pages-menu .pm-item:is(:hover, .dragging) .grip { opacity: 1; }
 /* apart: Safari before 15.4 drops a whole selector list with :focus-visible in it */
@@ -4022,9 +4066,10 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .proto-menu .pm-group { margin-top: 3px; }
 .proto-menu .pm-group .pm-name { font-size: 11px; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--muted); }
 .proto-menu .pm-group.mixed .pm-tick::before { content: ""; width: 8px; height: 1.5px; border-radius: 1px; background: currentColor; }
-.proto-menu .pm-words { display: grid; gap: 1px; min-width: 0; }
-.proto-menu .pm-name { font-size: 12.5px; font-weight: calc(500 + var(--ui-shift, 0)); line-height: 16px; }
-.proto-menu .pm-note { font-size: 11px; color: var(--muted); line-height: 15px; }
+.proto-menu .pm-words { display: grid; gap: 1px; flex: 1; min-width: 0; }
+.proto-menu .pm-name { display: block; font-size: 12.5px; font-weight: calc(500 + var(--ui-shift, 0)); line-height: 16px; }
+.proto-menu .pm-note { margin: 0; padding: 0; font-size: 11px; color: var(--muted); line-height: 15px; }
+.proto-menu .pm-note:empty { display: none; }
 /* Usage's days of the reader's own (#1492): the periods' last opt, and the
    menu it opens, a few spans and a month of days */
 .range-opt { display: inline-flex; align-items: center; gap: 5px; }
@@ -5051,6 +5096,9 @@ body:not(.side-nav) #view-settings .set-head.stuck::before { opacity: 1; box-sha
 /* what the words are about, found when nothing has them (finder.js): a line over the parts */
 .set-none.set-near { margin: 2px 2px 10px; text-align: start; }
 .set-page > .list:not(:last-child) { margin-bottom: 8px; }
+/* About's two groups, the version and its updates, then the rest (Guanran928
+   on X), are cards of the page as the others are */
+#about > .list:not(:last-child), .set-page > #about:not(:last-child) { margin-bottom: 8px; }
 /* what the search finds on the other pages (finder.js): a part per page
    after Settings' own, named by it; the place Open goes to is lit there */
 .set-else { display: contents; }
@@ -5117,13 +5165,18 @@ body.panel #find { display: none; }
 #maskActList .mask-act .who .sub.act-warn { color: var(--amber); }
 #maskActList .mask-act .who .sub.act-block { color: var(--red); }
 .mask-allow { width: min(320px, 100%); }
-.mask-try { flex-wrap: wrap; row-gap: 10px; }
+/* the space between its parts goes with each part: its line rests out of
+   sight where a pointer can hover (settingshints.js), and the row's gap
+   (.row.pref's 14px, set later: this row's own 10px never applied) kept
+   for that empty line put the box 14px lower than the row's padding,
+   farther from the top than from the bottom (Guanran928 on X) */
+#maskTryList > .mask-try { flex-wrap: wrap; row-gap: 0; }
 .mask-try > .who { flex: 1 1 100%; }
-.mask-try > .who .sub { white-space: normal; }
+.mask-try > .who .sub { white-space: normal; margin-bottom: 10px; }
 .mask-try-in { flex: 1 1 100%; width: 100%; box-sizing: border-box; min-height: 68px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); outline: none; font-family: var(--code-font, var(--code)); font-size: 12px; line-height: 1.5; resize: vertical; transition: border-color .12s, box-shadow .12s; }
 :where(html[data-fonts]) .mask-try-in { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }
 .mask-try-in:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
-.mask-try-out { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.mask-try-out { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 .mask-try-text { padding: 9px 11px; border-radius: 8px; border: 1px solid var(--line); font-family: var(--code-font, var(--code)); font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg-2); }
 :where(html[data-fonts]) .mask-try-text { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }
 .mask-try-hits { display: flex; flex-direction: column; }
@@ -5210,7 +5263,6 @@ img.nav-ic { border-radius: 3px; object-fit: contain; }
 #fallbackFontRow .pick span { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
 #fallbackFontRow .pick svg { flex: none; }
 .pop.font-menu { width: min(330px, calc(100vw - 16px)); max-width: calc(100vw - 16px); }
-.font-menu .sc-top { top: -4px; }
 .font-menu .pm-head { white-space: normal; }
 .font-menu .pm-name { white-space: normal; overflow-wrap: anywhere; }
 /* Keep export consent readable, and give collector URLs their own line. */
@@ -5385,6 +5437,9 @@ input.words.remote-key { width: 160px; }
    asked in (#2286); its grip shows only under the pointer, and one
    switched off is dimmed but for its switch */
 .row + .search-unit, .search-unit + .search-unit, .search-unit + .row { border-top: 1px solid var(--line-2); }
+/* an API and its keys are one item: a line between them, as between two
+   APIs, made "Keys of …" read as an item of the list (Guanran928 on X) */
+.search-unit > .row.search-api + .row.search-keys { border-top: 0; padding-top: 0; }
 .search-unit { position: relative; background: var(--card); cursor: var(--grab); }
 .search-unit:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .search-unit > .grip { position: absolute; left: 4px; top: 50%; translate: 0 -50%; width: 6px; height: 11px; background: radial-gradient(circle, var(--muted) .9px, transparent 1.2px) 0 0 / 3px 3.75px; opacity: 0; transition: opacity .15s; pointer-events: none; }
@@ -5719,6 +5774,7 @@ body.panel .modal { padding: 16px 12px; }
   body.web .segs .opt::after { content: ""; position: absolute; left: 0; right: 0; top: -8px; bottom: -8px; }
   body.web :is(.segs.regions, .connect .segs, .pm-bar .segs, .led-bar .segs, .gw-kinds-bar .segs, .ctx-contents-head .segs, .editor.importapps .approw .segs) { overflow-y: hidden; }
   body.web .text { padding: calc(8px + var(--trim, 0px)) 10px; }
+  body.web .usage-clear button.text { margin-left: -6px; } /* its words under the note's (Guanran928 on X) */
   body.web .copy { min-width: 44px; }
   body.web .fields { width: 100%; grid-template-columns: minmax(0, 1fr) minmax(0, 124px); }
   body.web .row.agent { flex-wrap: wrap; }
@@ -6024,10 +6080,11 @@ body.panel .modal { padding: 16px 12px; }
 .panel-usage { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 2px 2px 6px; }
 .pu-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 24px; }
 .pu-bar .grow { flex: 1; }
+.pu-tools { flex: 1 1 auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pu-tools .sess-pick { flex: 0 1 auto; } /* narrower, not out of the panel */
 .pu-bar .segs .opt { height: 22px; padding: 0 9px; font-size: 11.5px; }
 .pu-bar .sess-pick { min-width: 0; max-width: 150px; }
 .pu-bar .text { flex: none; font-size: 12px; }
-.pu-bar .pu-again { width: 22px; height: 22px; flex: none; }
 .pu-tot { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-radius: 11px; background: var(--card); box-shadow: var(--card-edge); }
 .pu-tot .blk { min-width: 0; padding: 8px 10px 8px; }
 .pu-tot .blk + .blk { border-left: 1px solid var(--line-2); }
@@ -6407,16 +6464,6 @@ details.adv-fold { display: block; }
 .prefs-more { margin: 10px 0 0; }
 .prefs-more > summary { margin-left: 2px; }
 .prefs-more > .list { margin-top: 6px; }
-/* an Advanced fold inside a card (Privacy's Models folder): a line of the
-   card's own, ruled like its rows, its label's ink on the other labels'
-   left edge (a row's label 14px in, its first letter's ink a little more;
-   the chevron follows the label, as every fold's does) */
-.list > .row-fold { border-top: 1px solid var(--line-2); }
-.list > .row-fold > .prefs-more { margin: 0; }
-.list > .row-fold > .prefs-more > summary { display: flex; margin: 0; padding: 13px 12px 13px 14px; border-radius: 0; }
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) { body.web .list > .row-fold > .prefs-more > summary { padding-left: 12.25px; } } /* the rows' 12px there */
-.list > .row-fold > .prefs-more > summary:focus-visible { outline-offset: -2px; }
-.list > .row-fold > .prefs-more > .row { border-top: 1px solid var(--line-2); }
 /* which copy is left on the old list: a sentence that wraps as one, under the warning's words */
 .ag-vl.ag-stale-copy { display: block; padding-left: 14px; font-size: 12px; line-height: 1.6; color: var(--fg-2); }
 /* Codex's daemon: restarted from its line, a button that sits in the sentence */

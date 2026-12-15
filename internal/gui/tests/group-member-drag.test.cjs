@@ -3,8 +3,9 @@
 // one step a click). In the editor a named member's number is its handle,
 // with a grip beside it drawn only while the row is under the pointer;
 // dragging it moves the model, Alt+↑/↓ moves it from the keyboard, which
-// stays on it, and Up and Down stay beside it. A pattern's members are
-// moved the same way (usrname1833 on Discord), among the named ones too.
+// stays on it, and no redundant Up/Down buttons sit beside it (Guanran928
+// on X). A pattern's members are moved the same way (usrname1833 on
+// Discord), among the named ones too.
 // Saved, the order of them all goes as placed. No click
 // or drag moves the page. In English and Chinese, Chromium and WebKit.
 const assert = require("node:assert/strict");
@@ -13,7 +14,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets");
 const models = [
   { id: "a/one", name: "one", providerName: "A", icon: "generic" },
   { id: "a/two", name: "two", providerName: "A", icon: "generic" },
@@ -84,11 +85,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // every member has a handle with its number, a pattern's too
       assert.deepEqual(await ed.locator(".fbrow .rt-mhandle").allTextContents(), ["1", "2", "3", "4"]);
       assert.equal(await handle("two").getAttribute("aria-label"), w.move);
-      // Up on all but the first, Down on all but the last
+      // no redundant Up/Down buttons: each row already has a drag handle and Alt+↑/↓
       const btns = async (name) => row(name).locator("button.text").allTextContents();
-      assert(!(await btns("one")).includes(w.up) && (await btns("one")).includes(w.down));
-      assert((await btns("three")).includes(w.up) && (await btns("three")).includes(w.down));
-      assert((await btns("free:free")).includes(w.up) && !(await btns("free:free")).includes(w.down));
+      for (const name of ["one", "two", "three", "free:free"]) {
+        const b = await btns(name);
+        assert(!b.includes(w.up) && !b.includes(w.down), `${name} has redundant reorder buttons: ${b.join(", ")}`);
+      }
 
       // the grip shows on the row under the pointer only
       await page.mouse.move(1, 1);
@@ -119,11 +121,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // past a pattern's too
       await page.keyboard.press("Alt+ArrowDown");
       assert.deepEqual(await order(), ["three", "two", "free:free", "one"]);
-      // Down and Up still move it a step
-      await row("three").locator("button.text", { hasText: w.down }).click();
+      // Alt+↑ moves it back up a step too, keeping focus on its handle
+      await handle("three").focus();
+      await page.keyboard.press("Alt+ArrowDown");
       assert.deepEqual(await order(), ["two", "three", "free:free", "one"]);
-      await row("one").locator("button.text", { hasText: w.up }).click();
+      await handle("one").focus();
+      await page.keyboard.press("Alt+ArrowUp");
       assert.deepEqual(await order(), ["two", "three", "one", "free:free"]);
+      assert.equal(await page.evaluate(() => document.activeElement?.closest(".fbrow")?.querySelector(".n > span")?.textContent), "one", "the keyboard left the moved model");
       // a pattern's dragged to the top
       const hf = await handle("free:free").boundingBox(), first = await row("two").boundingBox();
       await page.mouse.move(hf.x + hf.width / 2, hf.y + hf.height / 2);
@@ -146,7 +151,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(sent.body.members, ["a/two", "b/three", "a/one"]);
       assert.deepEqual(sent.body.placed, ["c/free:free", "a/two", "b/three", "a/one"], "the order, a pattern's among them");
 
-      const missing = await page.evaluate(() => ["Down", "Move {name}", "Drag to reorder · Alt+↑/↓ to move"].filter((k) => !I18N.zh[k] || !I18N.ja[k] || !I18N.de[k]));
+      const missing = await page.evaluate(() => ["Move {name}", "Drag to reorder · Alt+↑/↓ to move"].filter((k) => !I18N.zh[k] || !I18N.ja[k] || !I18N.de[k]));
       assert.deepEqual(missing, [], "every string has its Chinese, Japanese and German");
       assert.deepEqual(errors, []);
     });

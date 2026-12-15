@@ -1,8 +1,10 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings › Models › Routing › Advanced (#1421, LoneFireBlossom: an agent
+// Settings › Models › Advanced (#1421, LoneFireBlossom: an agent
 // that retries and fails over by itself reads a failure's status, which a
 // held stream it was sent the 200 of can't give it): "Start a held stream
-// after" lives in a fold under Routing, closed while it is magpie's 3 s.
+// after" lives in Models' one Advanced, after Web search's rows and before
+// Translation (devjia on Discord: it had a fold of its own under Routing),
+// closed while it is magpie's 3 s.
 // Opened, it offers 3 s, 10 s, 30 s and Never with 3 s pressed; Never saves
 // keepHeldAfter -1 with the rest of the settings kept, and 3 s again saves
 // null (magpie's own), never 3. One set opens the fold with its value
@@ -71,8 +73,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await settingsDrawn(page);
       const w = await page.evaluate((ks) => Object.fromEntries(ks.map((k) => [k, t(k)])), [...strings, "Advanced"]);
       const secs = (n) => page.evaluate((n) => t("{n} s", { n }), n);
-      const fold = page.locator("#routeMore");
-      const row = page.locator("#routeMoreList #keepHeldAfterRow");
+      const fold = page.locator("#modelsMore");
+      const row = page.locator("#modelsMoreList #keepHeldAfterRow");
       await row.waitFor({ state: "attached" });
       // by its whole name: "3 s" is in "30 s"
       const btn = (name) => row.locator(".segs").getByRole("button", { name, exact: true });
@@ -95,7 +97,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       }
       assert.equal(await fold.evaluate((d) => d.open), false, "the fold stays closed while it is magpie's own");
       assert.equal(await fold.locator(":scope > summary").textContent(), w.Advanced);
-      assert.equal(await page.locator("#routeMore").evaluate((d) => d.previousElementSibling.id), "routeList", "under Routing");
+      assert.equal(await page.locator("#setPage-models details.adv-fold").count(), 1, "one Advanced");
+      await page.locator("#modelsMoreList #translateRow").waitFor({ state: "attached" });
+      assert.equal(await row.evaluate((r) => r.nextElementSibling?.id), "translateRow", "before Translation");
       await reach(page, fold.locator(":scope > summary"));
       await fold.locator(":scope > summary").click();
       await row.waitFor();

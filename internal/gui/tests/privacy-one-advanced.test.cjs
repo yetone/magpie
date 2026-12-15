@@ -1,10 +1,11 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings › Privacy › How it's found has one Advanced (rigentei on X: the
-// local model's Models folder had an Advanced at the card's foot, and
-// PP-OCRv6 with "Hold back requests with unread images" had another right
-// under it, two folds of model settings one after the other). The one fold
-// is the card's last line and holds, in the card's order, the local
-// model's Models folder, PP-OCRv6 and Hold back. Where nothing reads
+// Settings › Privacy has one Advanced (rigentei on X: the local model's
+// Models folder had an Advanced at How it's found's foot, and PP-OCRv6
+// with "Hold back requests with unread images" had another right under
+// it; devjia on Discord: How it's found's Advanced and the page's own were
+// two on one page). The one fold is the page's last line and holds, in the
+// page's order, the local model's Models folder, PP-OCRv6, Hold back and
+// how long recorded gateway conversations are kept. Where nothing reads
 // images (Docker) it is open of itself; where the system reads them it is
 // folded, and opening it shows all three. In every language, in a wide
 // window and a narrow one, on Chromium and WebKit; `MAGPIE_ASSETS` selects
@@ -48,21 +49,17 @@ function serve(lang, system) {
   };
 }
 
-// every Advanced from How it's found's head to the next section's, with the
-// names of the rows each holds, and the open ones' rows in sight
+// every Advanced on the Privacy page that shows, with the names of the
+// rows each holds, and whether it is the page's last line
 const folds = (page) => page.evaluate(() => {
-  const find = document.querySelector("#findList");
-  const out = [];
-  for (let n = find.previousElementSibling.nextElementSibling; n && !n.matches(".row-head"); n = n.nextElementSibling) {
-    for (const d of n.matches("details.adv-fold") ? [n] : n.querySelectorAll("details.adv-fold")) {
-      out.push({
-        label: d.querySelector(":scope > summary").textContent.trim(),
-        open: d.open,
-        rows: [...d.querySelectorAll(".row .name")].map((x) => x.textContent.trim()),
-        last: find.lastElementChild === d.parentElement,
-      });
-    }
-  }
+  const pg = document.querySelector("#setPage-privacy");
+  const shown = [...pg.children].filter((n) => n.getClientRects().length);
+  const out = [...pg.querySelectorAll("details.adv-fold")].filter((d) => d.getClientRects().length).map((d) => ({
+    label: d.querySelector(":scope > summary").textContent.trim(),
+    open: d.open,
+    rows: [...d.querySelectorAll(".row .name")].map((x) => x.textContent.trim()),
+    last: shown.at(-1) === d,
+  }));
   return { folds: out, wide: document.documentElement.scrollWidth > document.documentElement.clientWidth };
 });
 
@@ -71,7 +68,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const w = words[lang];
     for (const width of [1100, 420]) {
       for (const system of ["", "Vision"]) {
-        test(`${engine} ${lang} ${width}px ${system || "no reader"}: How it's found has one Advanced`, async (t) => {
+        test(`${engine} ${lang} ${width}px ${system || "no reader"}: Privacy has one Advanced`, async (t) => {
           const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
           t.after(() => browser.close());
           const page = await (await browser.newContext({ viewport: { width, height: 1400 } })).newPage();
@@ -88,25 +85,34 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.locator("#imageReaderRow").waitFor({ state: "attached" });
           await page.locator(".pm-folder").waitFor({ state: "attached" });
           await page.locator("#redactImagesStrictRow").waitFor({ state: "attached" });
+          await page.locator("#gatewayKeepMBRow").waitFor({ state: "attached" });
+          const keep = await page.evaluate(() => [t("Keep recorded gateway conversations"), t("Disk space for recorded gateway conversations")]);
           let m = await folds(page);
           assert.equal(m.folds.length, 1, `one Advanced, not ${JSON.stringify(m.folds)}`);
           const [f] = m.folds;
           assert.equal(f.label, w.adv);
-          assert(f.last, "Advanced is the card's last line");
-          assert.deepEqual(f.rows, [w.folder, "PP-OCRv6", w.strict], "the local model's, PP-OCR's, then the images' own");
+          assert(f.last, "Advanced is the page's last line");
+          assert.deepEqual(f.rows, [w.folder, "PP-OCRv6", w.strict, ...keep], "the local model's, PP-OCR's, the images' own, then the gateway's");
           assert.equal(f.open, !system, system ? "folded where the system reads images" : "open where nothing reads images");
           if (system) {
-            const sum = page.locator("#findMore > summary");
+            const sum = page.locator("#privacyMore > summary");
             await reach(page, sum);
             await sum.click();
-            await page.waitForFunction(() => document.querySelector("#findMore")?.open);
+            await page.waitForFunction(() => document.querySelector("#privacyMore")?.open);
           }
           await reach(page, page.locator("#redactImagesStrictRow"));
           m = await folds(page);
           assert(!m.wide, "nothing wider than the window");
+          // a draw replaced before its model was read (settings read again)
+          // answers late, with its rows gone: the fold keeps its rows
+          const kept = await page.evaluate(() => {
+            window.pmFolder(document.createElement("div"), document.createElement("div"), { supported: true, folder: "/x" }, () => {});
+            return document.querySelectorAll("#privacyMoreList > .pm-folder").length;
+          });
+          assert.equal(kept, 1, "a late answer for rows gone changed the fold");
           if (process.env.ARTIFACT_DIR) {
             await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
-            await page.locator("#findList").screenshot({ path: path.join(process.env.ARTIFACT_DIR, `one-advanced-${engine}-${lang}-${width}-${system || "none"}.png`) });
+            await page.locator("#setPage-privacy").screenshot({ path: path.join(process.env.ARTIFACT_DIR, `one-advanced-${engine}-${lang}-${width}-${system || "none"}.png`) });
           }
           assert.deepEqual(errors, []);
         });

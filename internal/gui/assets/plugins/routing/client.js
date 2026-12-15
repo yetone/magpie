@@ -3614,7 +3614,15 @@ function routingPage(part) {
     for (const [w, ks] of byWay) for (const k of ks) {
       for (const x of seated(latest.get(k))) { const id = seatRow(latest.get(k), x); if (!has.has(id)) { has.add(id); ids.push(id); wayAt.set(id, w); } }
     }
-    for (const r of rs) for (const w of [...r.order, ...(r.left || [])]) { wOf.set(seatRow(r, w), w); rOf.set(seatRow(r, w), r.id); }
+    // each row is the one seated drew: in order, else left as itself, never
+    // the same account left again as held by another group in the group,
+    // whose via names that group (abcd___1 on Discord: A组, B组 and C组
+    // in one group each had their account under the last group's heading)
+    for (const r of rs) {
+      const mine = new Map(), left = r.left || [];
+      for (const w of [...r.order, ...left.filter((x) => !x.held), ...left.filter((x) => x.held)]) if (!mine.has(seatRow(r, w))) mine.set(seatRow(r, w), w);
+      for (const [id, w] of mine) { wOf.set(id, w); rOf.set(id, r.id); }
+    }
     // where each was, of those on the stage: a key folded away was nowhere
     const before = new Map([...[...rows].map(([id, row]) => [id, row.li]), ...[...folds].map(([k, f]) => ["\u0001" + k, f.li])]
       .filter(([, li]) => li.isConnected).map(([id, li]) => [id, li.getBoundingClientRect().top]));
@@ -8928,7 +8936,7 @@ function routingPage(part) {
     const routed = routedMembers(g), seen = new Set(), lines = [];
     for (const i of g.memberInfo || []) {
       if (!barMember(g, i, routed)) continue;
-      const { key, subs } = memberCards(i);
+      const { key, subs } = memberCards(i, g);
       if (seen.has(key)) continue;
       seen.add(key);
       if (!subs.length) continue;
@@ -9000,16 +9008,34 @@ function routingPage(part) {
   // MiniMax Code account with no credits batch live, CryptoSarom on X) is
   // one of them all the same, its balance added up with theirs; keys with
   // balances alone have no bar
-  function memberCards(i) {
+  // With g, a local provider's cards are those of the accounts g may send
+  // it through (heldCards)
+  function memberCards(i, g) {
     const read = (q) => q.error || q.windows?.length;
     // an account turned off or paused (off) is none the group can use (蛋仔 on Discord)
     const of = (list) => list.some(read) ? list.filter((q) => !q.off && (read(q) || q.balance)) : [];
-    if (!i.cards) return { key: i.provider, subs: of(quotas.filter((q) => !q.from && q.provider === i.provider)) };
+    if (!i.cards) return { key: i.provider, subs: of(heldCards(g, i.provider, quotas.filter((q) => !q.from && q.provider === i.provider))) };
     for (let k = i.cards; k.length > i.provider.length && k.includes("/"); k = k.slice(0, k.lastIndexOf("/"))) {
       const subs = of(quotas.filter((q) => q.from && q.provider === k));
       if (subs.length) return { key: k, subs };
     }
     return { key: i.cards, subs: [] };
+  }
+  // heldCards: of cards, provider pid's, those of the accounts g may
+  // send it through, as the gateway holds it (abcd___1 on Discord: a group
+  // held to one of a provider's accounts had a bar of all of them): one
+  // its accounts allow (groupAllows), and, when each member of pid it
+  // sends to is pinned to an account (memberAccount), one of those. A
+  // card tied to no account groups.accounts lists stays: which it is
+  // isn't known
+  function heldCards(g, pid, cards) {
+    const list = g && groups?.accounts?.[pid];
+    if (!list?.length) return cards;
+    const lc = (x) => String(x || "").trim().toLowerCase();
+    const pins = routedMembers(g).filter((id) => memberInfoOf(g, id)?.provider === pid).map(memberAccount);
+    const only = pins.length && pins.every(Boolean) ? new Set(pins.map((a) => lc(a.id))) : null;
+    const idOf = (q) => (q.key && list.find((a) => a.key && lc(a.id) === lc(pid + "/" + q.key)) || q.user && list.find((a) => !a.key && lc(a.user) === lc(q.user)))?.id;
+    return cards.filter((q) => { const a = idOf(q); return !a || groupAllows(g.accounts, a) && (!only || only.has(lc(a))); });
   }
   // windowHours: how long a window runs, from its name ("5 hours", "7
   // days · Opus", "Weekly", "Month"); Infinity when it doesn't say (a
@@ -9243,7 +9269,7 @@ function routingPage(part) {
       if (!g.members.includes(i.id) || i.group || !i.provider) continue;
       if (i.providerOff || (g.off || []).includes(i.id)) { if (g.routing !== "manual") out.off.push(i); continue; }
       if (!barMember(g, i, routed)) continue;
-      const { key, subs } = memberCards(i);
+      const { key, subs } = memberCards(i, g);
       if (seen.has(key) || !subs.length) continue;
       seen.add(key);
       const rate = gTokens?.rates?.[g.id]?.[i.provider], cost = gTokens?.costs?.[g.id]?.[i.provider];
@@ -12841,10 +12867,10 @@ function routingPage(part) {
       if (keep) list.querySelector(`.rt-mhandle[data-at="${to}"]`)?.focus({ preventScroll: true });
     };
     // memberHandle is a member's place in the order, which is also
-    // its handle (PAMI on Discord: only Up, one step a click): drag it to
-    // move the model, or Alt+↑/↓ from the keyboard; Up and Down stay
-    // beside it. The grip that says so shows only on hover, as on the
-    // groups' cards.
+    // its handle (PAMI on Discord: only Up, one step a click): drag it or
+    // the row to move the model, or Alt+↑/↓ from the keyboard (Guanran928
+    // on X: with a drag handle, Up and Down buttons beside it were noise).
+    // The grip that says so shows only on hover, as on the groups' cards.
     const memberHandle = (id, i, row) => {
       const b = el("button", "i ag-handle rt-mhandle", String(i + 1));
       b.type = "button";
@@ -13260,8 +13286,6 @@ function routingPage(part) {
           row.title = skipsChatWords();
           n.append(el("small", "rt-nochat", t("chats skip it")));
         }
-        if (i) { const up = el("button", "text", t("Up")); up.onclick = () => moveMember(i, i - 1); row.append(up); }
-        if (i < d.members.length - 1) { const down = el("button", "text", t("Down")); down.onclick = () => moveMember(i, i + 1); row.append(down); }
         if (matched) {
           // a pattern's: it follows the catalog, so it is switched off
           // rather than taken out — the pattern would find it again

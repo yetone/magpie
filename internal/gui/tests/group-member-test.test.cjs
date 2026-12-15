@@ -51,9 +51,9 @@ const groups = (routing = "order") => ({
 });
 
 const words = {
-  en: { edit: "Edit", down: "Down", test: "Test", testing: "Testing…", group: "A group in the group: open Inner's card to test its models there",
+  en: { edit: "Edit", test: "Test", testing: "Testing…", group: "A group in the group: open Inner's card to test its models there",
     own: "Cursor is reached through its own API, which magpie translates each agent request for, so a test request can't be sent to it on its own. Ask the model from an agent to try it." },
-  zh: { edit: "编辑", down: "下移", test: "测试", testing: "测试中…", group: "组里套组：到「Inner」的卡片上测试它的模型",
+  zh: { edit: "编辑", test: "测试", testing: "测试中…", group: "组里套组：到「Inner」的卡片上测试它的模型",
     own: "Cursor 使用自有接口，由 magpie 转换 Agent 的请求，无法单独发测试请求。请在 Agent 中使用该模型测试。" },
 };
 
@@ -233,7 +233,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // its answer is kept while the group is edited: a reordering redraws
       // the rows and the dot stays on its model
-      await row("gpt-6.1-sol").locator("button", { hasText: w.down }).click();
+      await row("gpt-6.1-sol").locator(".rt-mhandle").focus();
+      await page.keyboard.press("Alt+ArrowDown");
       assert.equal(await btn("gpt-6.1-sol").locator(".tdot.bad").count(), 1);
 
       if (process.env.ARTIFACT_DIR) await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-group-member-test-wide.png`) });

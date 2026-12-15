@@ -75,11 +75,12 @@ body:not(.side-nav) :is(#view-library, #view-plugins) { scroll-padding-top: calc
 .lib-aside.center { text-align: center; margin-top: 14px; }
 /* the MCP hub's switch, under the servers (#2679) */
 .lib-hublist { margin-top: 16px; }
+.lib-intro + .lib-hublist { margin-top: 4px; }
 /* a router over a tab's list (the Skill router, the MCP router) keeps the
    same room under it, before the card that follows: a .list has no margin,
    so the install card sat on the router's (the owner, 11-23). The room
    goes under the router's last piece, its row or the last why under it */
-.lib-hublist:not(:has(+ .lib-hub-why)), .lib-hub-why:not(:has(+ .lib-hub-why)) { margin-bottom: 16px; }
+.lib-hublist:not(:has(+ .lib-hub-why)), .lib-hub-why:not(:has(+ .lib-hub-why)) { margin-bottom: 12px; }
 .lib-hub .lib-switch { align-self: center; }
 /* its switch stays beside its text in a narrow window, as a setting's does */
 .lib-list .row.lib-hub { flex-wrap: nowrap; }
@@ -145,6 +146,9 @@ body:not(.side-nav) :is(#view-library, #view-plugins) { scroll-padding-top: calc
 .lib-hubinfo:hover, .lib-hubinfo[aria-expanded="true"] { color: var(--accent); }
 .lib-hubwhy { margin: 0; padding: 0 12px 10px 44px; margin-top: -4px; font-size: 12px; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
 button.row.lib-hubfolded { width: 100%; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+/* a button's border is cleared, and with it the line every row under
+   another has (Guanran928 on X) */
+.row + button.row.lib-hubfolded { border-top: 1px solid var(--line-2); }
 button.row.lib-hubfolded:hover { background: var(--pill); }
 .lib-hubfolded .lib-foldmark { color: var(--faint); }
 .lib-hubfolded .name { flex: 1; min-width: 0; }
@@ -179,6 +183,10 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 
 /* cards: the shared text, the skill finder */
 .lib-card { display: flex; flex-direction: column; }
+/* RTK's and billion-context's card for each WSL distro, under the page's
+   own card: a .list has no margin, so each sat on the one above
+   (Guanran928 on X) */
+.lib-body > :is(.lib-rtk-wsl, .lib-bili-wsl) { margin-top: 8px; }
 .lib-cardhead { display: flex; align-items: center; gap: 9px; padding: 9px 12px 0; }
 .lib-cardhead b { font-weight: calc(600 + var(--ui-shift, 0)); font-size: 13px; }
 .lib-cardhead .note { font-size: 11px; color: var(--faint); }
@@ -243,8 +251,10 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 .lib-src > .lib-path, .lib-src > .lib-srclink { flex: 0 1 auto; min-width: 0; }
 .lib-srclink { font: var(--code-style, normal) var(--code-weight, 400) 11px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--muted); text-decoration: none; white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
 .lib-srclink:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 2px; }
-/* kept in ~/.agents/skills: moved into the library on a click (tnt1223) */
-.lib-src > .lib-handover { flex: 0 2 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; height: auto; border: 0; background: none; font-size: 11px; color: var(--accent); padding: 0 2px; margin-left: 4px; border-radius: 3px; white-space: nowrap; }
+/* kept in ~/.agents/skills: moved into the library on a click (tnt1223).
+   Not trimmed to its capitals like other .text: with no padding and
+   overflow hidden that cut off g, p and 理's foot */
+.lib-src > .lib-handover { text-box: normal; flex: 0 2 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; height: auto; border: 0; background: none; font-size: 11px; color: var(--accent); padding: 0 2px; margin-left: 4px; border-radius: 3px; white-space: nowrap; }
 /* a native row's plugin or package: shows only what it declares */
 .lib-srcpick { font: inherit; color: var(--muted); background: none; border: 0; padding: 0; height: auto; border-radius: 3px; cursor: pointer; }
 @media (hover: hover) and (pointer: fine) { .lib-srcpick:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 2px; } }
@@ -614,6 +624,8 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-skillbody { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; overscroll-behavior: contain; }
 .lib-skillbody > :is(.lib-mdview, .lib-md, .lib-text.lib-skilltext) { flex: 1; width: 100%; min-width: 0; height: 100%; max-height: none; min-height: 0; overscroll-behavior: contain; resize: none; }
 .lib-skillfile .ehead { min-width: 0; }
+/* where the skill came from, under its name: in the sheet, not on its row */
+.lib-skillfile .lib-skillsrc { flex: none; align-self: stretch; margin: 0 0 10px; }
 .lib-filepick { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 50%; height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg-2); font: inherit; font-size: 12px; cursor: pointer; }
 .lib-filepick span { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .lib-filepick:hover { color: var(--fg); border-color: var(--line-2); }
@@ -656,7 +668,6 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-mkttitle { min-width: 0; font-size: 14px; white-space: nowrap; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 .lib-mkthead .pm-pop { flex: none; }
 .lib-mkthead .pm-pop + .pm-pop { margin-left: -4px; }
-.proto-menu.lib-sharemenu .pm-note:empty { display: none; }
 .lib-mktcard .mk-desc { white-space: pre-line; }
 .lib-like { display: inline-flex; align-items: center; gap: 3px; flex: none; padding: 2px 4px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; cursor: pointer; transition: color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
 .lib-like:active { transform: scale(.97); }
@@ -881,7 +892,7 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 
 /* the library's skills: a card for each GitHub repository they came from,
    and one for those on this computer, folded to its heading line */
-.lib-groups { display: flex; flex-direction: column; gap: 8px; }
+.lib-groups { display: flex; flex-direction: column; gap: 10px; }
 /* a group's head is its card's title, not one more skill (#936): shaded,
    its repository in bold, its chips cut out of the shade */
 .lib-row.lib-grouphead { background: var(--card-2); }
@@ -891,10 +902,11 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-grouphead > .lib-agents .lib-ag:not(:focus-visible) { outline-color: var(--card-2); }
 .lib-grouphead .sub { font-size: 11px; }
 .lib-grouphead > .lib-logo, .lib-grouphead > .lib-glyph { align-self: center; margin-top: 0; }
+.lib-grouphead > .lib-tags:empty { display: none; }
 .lib-grouphead .lib-updall { height: 24px; padding: 0 9px; font-size: 12px; }
 /* a group's chip whose agent has some of its skills: half lit */
-.lib-row > .lib-agents .lib-ag.some { border-style: dashed; border-color: var(--line); }
-.lib-ag.some .ic { filter: none; opacity: .55; }
+.lib-row > .lib-agents .lib-ag.some { border-style: dashed; border-color: var(--line); border-color: color-mix(in srgb, var(--fg) 18%, transparent); background: var(--card); }
+.lib-ag.some .ic { filter: none; opacity: .6; }
 .lib-ag.some .ic.baked > img:not(.grey) { display: block; }
 .lib-ag.some .ic.baked > img.grey { display: none; }
 /* the skills' heading has the most on it: in a narrow window it goes on
@@ -903,7 +915,22 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
    26px and two began at the top, so a click that unwrapped it (German's
    Select turned Fertig) moved the button 1px, and the page was scrolled to
    hold it there */
-#view-library .row-head.lib-skillshead, #view-library .row-head.lib-serverhead { flex-wrap: wrap; row-gap: 6px; padding-block: 1px; }
+#view-library .row-head.lib-skillshead, #view-library .row-head.lib-serverhead { flex-wrap: wrap; gap: 6px 8px; padding-block: 1px; }
+#view-library .row-head.lib-skillshead { margin-top: 12px; }
+/* narrow web toolbar: match .segs and .sess-pick's 32px height (with a 44px
+   hit target via ::before, leaving .lib-select[data-alt]::after intact),
+   and keep Select + ⋯ paired at the trailing edge so ⋯ never wraps alone */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  body.web #view-library .row-head:is(.lib-skillshead, .lib-serverhead) { gap: 8px 6px; }
+  body.web #view-library .row-head:is(.lib-skillshead, .lib-serverhead) > .grow { display: none; }
+  body.web #view-library .row-head.lib-skillshead:has(> .lib-skillq) > .grow { display: block; flex: 1 0 100%; height: 0; margin: -4px 0; }
+  body.web #view-library .row-head:is(.lib-skillshead, .lib-serverhead) input.lib-skillq { min-height: 0; height: 32px; padding: 0 9px; border-radius: 8px; flex: 1 1 130px; max-width: none; }
+  body.web #view-library .row-head:is(.lib-skillshead, .lib-serverhead) .lib-updall { position: relative; min-height: 0; height: 32px; padding: 0 10px; border-radius: 8px; font-size: 13px; }
+  body.web #view-library .row-head:is(.lib-skillshead, .lib-serverhead) .lib-barmore { padding: 0 8px; }
+  body.web #view-library .row-head:is(.lib-skillshead, .lib-serverhead) .lib-updall::before { content: ""; position: absolute; left: 0; right: 0; top: -6px; bottom: -6px; }
+  body.web #view-library .row-head:is(.lib-skillshead, .lib-serverhead) > .lib-select,
+  body.web #view-library .row-head:is(.lib-skillshead, .lib-serverhead):not(:has(> .lib-select)) > .lib-barmore { margin-left: auto; }
+}
 /* Select is as wide as the Done it turns into, and Done as Select: in a
    heading on two lines the narrower word fitted on the first, and the
    button left the pointer for the line above (German at 420) */
@@ -953,28 +980,57 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-vl > .row { border-top: 1px solid var(--line-2); overflow: hidden; flex-wrap: nowrap; contain: layout paint style; }
 .lib-vl.scrolling > .row .lib-rowacts { transition: none; }
 .lib-vl.bare > .row.first { border-top: 0; }
-.lib-vl > .row.lib-skill { height: 51px; min-height: 0; padding: 7px 10px 7px 12px; gap: 11px; }
-.lib-vl > .row.lib-skill.src { height: 67px; }
+.lib-vl > .row.lib-skill { height: 51px; min-height: 0; padding: 7px 10px 7px 14px; gap: 11px; --lib-row-bg: var(--card); }
+.lib-vl > .row.lib-skill.click:hover { --lib-row-bg: var(--card-2); }
 /* the "Off on this computer" tag's line (.lib-hereline: 20px and 3px
    above it) is room the list counts too (library.js, HERE_H) */
 .lib-vl > .row.lib-skill.offhere { height: 74px; }
-.lib-vl > .row.lib-skill.src.offhere { height: 90px; }
 .lib-vl > .lib-skill .sub { display: block; white-space: nowrap; -webkit-line-clamp: none; }
-.lib-vl > .lib-skill .lib-src { margin-top: 2px; }
-/* a part of a group: the folder its skills sit in, or the start of their names */
-.lib-vl > .row.lib-subhead { height: 36px; min-height: 0; padding: 0 10px 0 14px; gap: 8px; }
-.lib-subhead { background: var(--card-2); }
-.lib-subhead .name { font-size: 12px; color: var(--fg-2); }
-.lib-subhead .name.mono { font: var(--code-style, normal) calc(500 + var(--code-shift, 0)) 11.5px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); }
+/* drop the repetitive grey-boxed default icon on skill rows: a group head
+   already carries the repo avatar or folder mark, and flat lists with no
+   custom avatars read cleaner without 30+ identical document boxes */
+.lib-group:not([data-group^="my:"]) .lib-vl > .row.lib-skill > :is(.lib-glyph, .lib-logo) { display: none; }
+.lib-groups .lib-vl:not(.has-logo) > .row.lib-skill > .lib-glyph { display: none; }
+.lib-groups .lib-vl > .row.lib-skill > .lib-glyph { background: none; color: var(--faint); }
+/* align skills in a parted group directly under their subhead's label */
+.lib-group .lib-vl.parted > .row.lib-skill { padding-left: 30px; }
+.lib-groups.picking .lib-group .lib-vl.parted > .row.lib-skill { padding-left: 14px; }
+@media (max-width: 560px) {
+  .lib-groups .lib-vl > .row.lib-skill > .who { max-width: none; }
+}
+/* a part of a group: midway between the group head (--card-2) and its rows (--card) */
+.lib-vl > .row.lib-subhead { height: 36px; min-height: 0; padding: 0 10px 0 14px; gap: 6px; --lib-row-bg: color-mix(in srgb, var(--card-2) 45%, var(--card)); }
+.lib-subhead { background: var(--card-2); background: color-mix(in srgb, var(--card-2) 45%, var(--card)); }
+.lib-subhead .name { font-size: 11.5px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--muted); }
+.lib-subhead .name.mono { font: var(--code-style, normal) calc(500 + var(--code-shift, 0)) 11.5px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--muted); }
 .lib-subhead .sub { margin: 0; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .lib-subhead .lib-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
-.lib-row.lib-subhead:hover { background: color-mix(in srgb, var(--card-2) 70%, var(--pill)); }
+.lib-row.lib-subhead:hover { background: var(--pill); background: color-mix(in srgb, var(--card-2) 70%, var(--pill)); --lib-row-bg: color-mix(in srgb, var(--card-2) 70%, var(--pill)); }
+.lib-subhead > .lib-agents .lib-ag:not(:focus-visible) { outline-color: var(--card-2); outline-color: color-mix(in srgb, var(--card-2) 45%, var(--card)); }
+.lib-row.lib-subhead:hover > .lib-agents .lib-ag:not(:focus-visible) { outline-color: var(--pill); outline-color: color-mix(in srgb, var(--card-2) 70%, var(--pill)); }
+/* hover actions take no width at rest so descriptions stay full width and
+   align evenly across GitHub and local skills; on hover they sit cleanly
+   over the trailing edge of the row on its solid surface */
+.lib-groups .lib-vl > .row > .lib-rowacts { width: 0; margin-left: -11px; overflow: visible; justify-content: flex-end; align-items: center; z-index: 2; isolation: isolate; }
+.lib-groups .lib-vl > .row.lib-subhead > .lib-rowacts { margin-left: -6px; }
+.lib-groups .lib-vl > .row > .lib-rowacts > .lib-icon { position: relative; flex: none; background: var(--lib-row-bg); }
+.lib-groups .lib-vl > .row > .lib-rowacts > .lib-icon::before { content: ""; position: absolute; inset: -28px -3px; background: var(--lib-row-bg); z-index: -1; pointer-events: none; }
+.lib-groups .lib-vl > .row > .lib-rowacts > .lib-icon:first-child::before { left: -10px; }
+.lib-groups .lib-vl > .row > .lib-rowacts > .lib-icon:hover { background: var(--pill); }
+.lib-groups .lib-vl > .row > .lib-rowacts > .lib-icon.danger:hover { background: var(--red-soft); }
+@media (hover: none) {
+  .lib-groups .lib-vl > .row > .lib-rowacts:not(:focus-within):not(.busy) { pointer-events: none; }
+}
 /* no color-mix() before Safari 16.2 (#220): the sticky head stays opaque */
-@supports not (color: color-mix(in srgb, red 50%, blue)) { .lib-head::before { background: var(--bg); } }
+@supports not (color: color-mix(in srgb, red 50%, blue)) {
+  .lib-head::before { background: var(--bg); }
+  .lib-vl > .row.lib-subhead { --lib-row-bg: var(--card-2); }
+  .lib-row.lib-subhead:hover { --lib-row-bg: var(--pill); }
+}
 /* skills picked to turn on or off together (#791): a box on each row and
    heading, and a bar that stays in view under the list while it's long */
 .lib-pickbox { margin: 0; flex: none; }
-.lib-vl > .row.lib-skill.picked { background: var(--accent-soft); }
+.lib-vl > .row.lib-skill.picked { background: var(--accent-soft); --lib-row-bg: var(--accent-soft); }
 .lib-list > .row.lib-server.picked { background: var(--accent-soft); }
 .lib-list > .row.lib-found.picked, .lib-list > .row.lib-foundserver.picked { background: var(--accent-soft); }
 .lib-list > .row.lib-subagent.picked { background: var(--accent-soft); }
@@ -1012,6 +1068,27 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-group .lib-vl > .row > .lib-agents { margin-right: var(--lib-chev-room); }
 .lib-group > .row.lib-grouphead { position: relative; padding-right: calc(10px + var(--lib-chev-room)); }
 .lib-group > .row.lib-grouphead > .chev { position: absolute; inset-block: 0; right: 12px; width: 11px; height: 11px; margin-block: auto; }
+/* quiet right column in the skills list: borderless All (whisper-quiet at
+   rest, revealed on hover with fine pointers) and recessed inactive chips
+   so active agents stand out at a glance without a wall of tiny boxes */
+.lib-groups .lib-row > .lib-agents > .lib-ag.all { background: transparent; border-color: transparent; outline-color: transparent; box-shadow: none; color: var(--muted); }
+.lib-groups .lib-row > .lib-agents > .lib-ag.all.on { background: var(--pill); color: var(--fg-2); }
+.lib-groups .lib-row > .lib-agents > .lib-ag.all:hover { background: var(--pill); color: var(--fg); }
+.lib-groups .lib-row > .lib-agents > .lib-ag.all.on:hover { background: var(--pill-hover); color: var(--fg); }
+@media (hover: hover) and (pointer: fine) {
+  .lib-groups .lib-vl > .row > .lib-agents > .lib-ag.all:not(.on) { opacity: 0; transition: opacity .14s ease, background .14s, color .14s; }
+  .lib-groups .lib-vl > .row:is(:hover, :focus-within) > .lib-agents > .lib-ag.all:not(.on) { opacity: 1; }
+  .lib-groups .lib-grouphead > .lib-agents > .lib-ag.all:not(.on) { opacity: .72; transition: opacity .14s ease, background .14s, color .14s; }
+  .lib-groups .lib-grouphead:is(:hover, :focus-within) > .lib-agents > .lib-ag.all:not(.on) { opacity: 1; }
+  .lib-vl.scrolling > .row > .lib-agents > .lib-ag.all { transition: none; }
+}
+.lib-groups .lib-row > .lib-agents .lib-ag:not(.on):not(.some):not(.all):not(.more) { background: var(--card-2); border-color: transparent; }
+.lib-groups .lib-row:is(.lib-grouphead, .lib-subhead) > .lib-agents .lib-ag:not(.on):not(.some):not(.all):not(.more) { background: var(--bg); }
+.lib-groups .lib-row > .lib-agents .lib-ag:not(.on):not(.some):not(.all):not(.more) .ic { opacity: .22; }
+.lib-groups .lib-row > .lib-agents .lib-ag:not(.on):not(.some):not(.all):not(.more):hover .ic { opacity: .7; }
+.lib-groups .lib-row > .lib-agents:is(:hover, :focus-within) .lib-ag:not(.on):not(.some):not(.all):not(.more) { border-color: var(--line-2); }
+.lib-groups .lib-row > .lib-agents .lib-ag.on:not(.all) { background: var(--card); border-color: var(--line); border-color: color-mix(in srgb, var(--fg) 18%, var(--line)); box-shadow: 0 1px 2px rgba(0, 0, 0, .07); }
+.lib-groups .lib-row > .lib-agents:is(:hover, :focus-within) .lib-ag.on:not(.all) { box-shadow: none; }
 .lib-pickbar .lib-groupname { flex: 1 1 140px; min-width: 100px; max-width: 240px; margin: 0; }
 .lib-grouphead .lib-grouprename-in { height: 24px; margin: 0; max-width: 260px; font-weight: calc(500 + var(--ui-shift, 0)); }
 

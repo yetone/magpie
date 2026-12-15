@@ -13,7 +13,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { wheelTo, watchSettingsReads, settingsDrawn } = require("./reader.cjs");
+const { wheelTo, watchSettingsReads, settingsDrawn, reach } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const size = 1637572192;
@@ -92,9 +92,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const posts = [], model = { ...pf(), listing: true };
         const { browser, page, errors } = await open(engine, lang, width, model, posts);
         t.after(() => browser.close());
-        const box = page.locator("#findMoreRow");
+        const box = page.locator("#privacyMore");
         await wheelTo(page, box, 300);
-        const fold = box.locator("#findMore");
+        const fold = box;
         await fold.waitFor();
         assert.equal(await fold.evaluate((d) => d.open), false, "closed with nothing picked");
         await box.locator("summary").click();
@@ -106,6 +106,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal((await pick.textContent()).trim(), w.auto);
         const inside = await row.evaluate((r) => { const b = r.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth; });
         assert(inside, "the row is inside the window");
+        // the fold ends the page: the button wheeled to, as a reader does,
+        // before the picks that must move nothing
+        await reach(page, pick);
         const before = await page.evaluate(view);
         // the GPUs come with the page's next read, a second on: until
         // then the menu has Automatic and the CPU
@@ -155,9 +158,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const model = { ...pf(), devices: gpus, runOn: "Vulkan5" };
         const { browser, page, errors } = await open(engine, lang, width, model, []);
         t.after(() => browser.close());
-        const row = page.locator("#findMoreRow .pm-device");
+        const row = page.locator("#privacyMoreList .pm-device");
         await row.waitFor();
-        assert.equal(await page.locator("#findMore").evaluate((d) => d.open), true, "open with a pick made");
+        assert.equal(await page.locator("#privacyMore").evaluate((d) => d.open), true, "open with a pick made");
         assert.equal((await row.locator("button.pm-device-pick").textContent()).trim(), "Vulkan5");
         assert.equal(await row.locator(".pm-device-gone").textContent(), w.gone);
         const cut = await row.locator(".pm-device-gone").evaluate((e) => e.scrollWidth > e.clientWidth + 1);
@@ -170,8 +173,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       for (const model of [{ ...pf(), model: "astrlink-guard", name: "AstrLink Guard", devices: undefined, runOn: undefined }, { ...pf(), installed: false, running: false, on: false }]) {
         const { browser, page, errors } = await open(engine, lang, 1100, model, []);
         try {
-          await page.locator("#findMore").waitFor({ state: "attached" });
-          assert.equal(await page.locator("#findMoreRow .pm-device").count(), 0, `${model.model} installed=${model.installed}`);
+          await page.locator("#privacyMore").waitFor({ state: "attached" });
+          assert.equal(await page.locator("#privacyMoreList .pm-device").count(), 0, `${model.model} installed=${model.installed}`);
           assert.deepEqual(errors, []);
         } finally {
           await browser.close();

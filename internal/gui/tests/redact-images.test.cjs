@@ -65,7 +65,7 @@ async function open(engine, lang, width, saved, reader) {
 
 const look = (page) => page.locator("#redactImagesRow").evaluate((r) => {
   const list = document.querySelector("#findList").getBoundingClientRect(), b = r.getBoundingClientRect();
-  const more = document.querySelector("#findMore");
+  const more = document.querySelector("#redactImagesStrictRow")?.closest("details");
   return {
     name: r.querySelector(".name").textContent,
     sub: !!r.querySelector(".sub"),
@@ -73,7 +73,7 @@ const look = (page) => page.locator("#redactImagesRow").evaluate((r) => {
     pill: r.querySelector(".static-pill")?.textContent || "",
     inside: b.left >= list.left - 1 && b.right <= list.right + 1,
     wide: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-    more: more ? { hidden: more.hidden, open: more.open, last: document.querySelector("#findList").lastElementChild === more.parentElement } : null,
+    more: more ? { hidden: more.hidden, open: more.open, last: more.id === "privacyMore" && document.querySelector("#setPage-privacy").lastElementChild === more } : null,
     strict: document.querySelector("#redactImagesStrictRow .name")?.textContent || "",
   };
 });
@@ -93,7 +93,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(m.pill, "", "read on this computer");
         assert(!m.sub, "no secondary words");
         assert(m.inside && !m.wide, "inside the page");
-        assert.deepEqual(m.more, { hidden: false, open: false, last: true }, "the strict choice is folded under Advanced, the card's last line");
+        assert.deepEqual(m.more, { hidden: false, open: false, last: true }, "the strict choice is folded under Privacy's Advanced, the page's last line");
         assert.equal(m.strict, w.strict);
 
         const before = await page.evaluate(() => [scrollX, scrollY, document.querySelector("#view-settings").scrollTop]);
@@ -133,7 +133,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(saved[0].redactImagesOff, false);
     m = await look(page);
     assert.equal(m.more.open, true, "the fold stays open after the save");
-    assert.equal(await page.locator("#findMore").count(), 1, "one fold");
+    assert.equal(await page.locator("#setPage-privacy details.adv-fold").count(), 1, "one fold");
     assert.deepEqual(errors, []);
   });
 }

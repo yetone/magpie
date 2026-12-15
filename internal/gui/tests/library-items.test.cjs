@@ -1,7 +1,8 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // The Library's items, three reports: #257, a skill with a long name, link
-// and description kept inside its row ("linked from" on one line, the row's
-// name not pushed out of it), light and dark, wide and narrow; what the last
+// and description kept inside its row (the row's name not pushed out of
+// it) and its sheet ("linked from" on one line: the source line is there
+// since YujunT46308 on X, and a line of the row's tooltip), light and dark, wide and narrow; what the last
 // change couldn't write listed above the tabs' content — which agent, what,
 // why — Try again posting all/sync with nothing moved, and a chip's write
 // changing the list in place, the row clicked where it was; and an agent's
@@ -46,6 +47,7 @@ function server(lang, theme, posts, opts = {}) {
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return route.fulfill({ json: { agents: [], profiles: [], settings: { lang, theme } } });
     if (url.pathname === "/api/library") return route.fulfill({ json: { ...base(), problems } });
+    if (url.pathname === "/api/library/skill") return route.fulfill({ json: { file: "SKILL.md", files: ["SKILL.md"], text: "# x\n", path: `${HOME}/.magpie/library/skills/x` } });
     if (url.pathname === "/api/library/all/sync") {
       posts.push(url.pathname);
       return route.fulfill({ json: { ...base(), result: { changed: ["claude"], problems: [] } } });
@@ -141,8 +143,23 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const long = page.locator("#view-library .lib-row:not(.lib-hub)").filter({ hasText: LONG });
           await long.waitFor();
           assert.deepEqual(await fits(page), [], `${theme}, ${width}px`);
-          const label = long.locator(".lib-src > span");
-          assert.equal(await label.textContent(), lang === "zh" ? "链接自" : "linked from");
+          const from = lang === "zh" ? "链接自" : "linked from";
+          assert.equal((await long.getAttribute("title")).split("\n")[1], from + " " + skills[0].source);
+          // its sheet: the label on one line, the path inside the sheet
+          // it starts below the fold at 560px, and a click scrolled to it
+          // could land on another row while the list redrew (WebKit, under
+          // load); this is about the sheet, so the row gets its click as is
+          await long.locator(".name").dispatchEvent("click");
+          const sheet = page.locator("#modal .lib-skillfile");
+          await sheet.locator(".lib-mdview").waitFor();
+          const label = sheet.locator(".lib-skillsrc > span");
+          assert.equal(await label.textContent(), from);
+          assert.deepEqual(await sheet.evaluate((ed) => {
+            const bad = [], r = ed.getBoundingClientRect(), label = ed.querySelector(".lib-skillsrc > span");
+            for (const e of ed.querySelectorAll(".lib-skillsrc, .lib-skillsrc > *")) if (e.getBoundingClientRect().right > r.right + 0.5) bad.push(e.className + " outside the sheet");
+            if (label.getBoundingClientRect().height > parseFloat(getComputedStyle(label).lineHeight || "16") * 1.5 + 2) bad.push("its label wraps");
+            return bad;
+          }), [], `the sheet, ${theme}, ${width}px`);
           await page.close();
         }
       });

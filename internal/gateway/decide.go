@@ -772,6 +772,12 @@ func (s *Server) serveSystemOneBody(w http.ResponseWriter, r *http.Request, body
 		// no decision model by that name, but one OpenAI's Decisions
 		// API serves: asked there, the request and its answer
 		// translated (decisions_systemone.go)
+		// a model its plugin marks without saying decide on its
+		// provider (#10344): told so, not sent to the Decisions API
+		if msg := pluginDecideUnsaid(q.Model); msg != "" && decideTold(r, q.Model) {
+			writeError(w, provider.Chat, http.StatusBadRequest, msg)
+			return
+		}
 		if st := provider.DecideRouteStatus(err); st == http.StatusNotFound && s.systemOneByDecisions(w, r, body, q.Model) {
 			return
 		}

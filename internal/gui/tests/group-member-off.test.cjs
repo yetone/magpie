@@ -26,8 +26,8 @@ const groups = () => ({
 });
 
 const words = {
-  en: { edit: "Edit", save: "Save", off: "glm-5 (off)", up: "Up" },
-  zh: { edit: "编辑", save: "保存", off: "glm-5 (关闭)", up: "上移" },
+  en: { edit: "Edit", save: "Save", off: "glm-5 (off)" },
+  zh: { edit: "编辑", save: "保存", off: "glm-5 (关闭)" },
 };
 
 function serve(lang, posts) {

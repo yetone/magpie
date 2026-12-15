@@ -7,6 +7,9 @@
 // Every line of a row, the tag's too, sits inside the row's padding: with
 // and without a source, on and off here, in every language the tag is in,
 // in Chromium and WebKit, wide and narrow. No backend: the API is faked.
+// Since YujunT46308 on X found the list hard to read, a row has no path
+// line: one from a repository is as tall as one without, and the path is
+// a line of its tooltip.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -90,7 +93,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             return { line: e.className, top: b.top - top, over: b.bottom - bottom, h: b.height };
           });
         });
-        for (const [n, want] of [["grill-me", ["name", "sub", "lib-src"]], ["handoff", ["name", "lib-hereline", "sub", "lib-src"]], ["notes", ["name", "lib-hereline", "sub"]], ["plain", ["name", "sub"]]]) {
+        for (const [n, want] of [["grill-me", ["name", "sub"]], ["handoff", ["name", "lib-hereline", "sub"]], ["notes", ["name", "lib-hereline", "sub"]], ["plain", ["name", "sub"]]]) {
           const got = await lines(n);
           assert.deepEqual(got.map((l) => l.line), want, `${n}'s lines`);
           // 2px of room: Linux's Japanese font sets a row without the tag
@@ -102,10 +105,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             assert(l.over <= 2, `${n}'s ${l.line} is cut off at the row's bottom by ${l.over.toFixed(1)}px at ${width}px`);
           }
         }
-        // the path line reads whole: the text the reporter lost
-        const src = row("handoff").locator(".lib-srclink");
-        assert.equal((await src.textContent()).trim(), "mattpocock/skills/tree/HEAD/skills/handoff");
-        assert(await src.isVisible());
+        // a row from a repository is no taller than one without: no third
+        // line of a path on every row
+        // (within half a pixel: a row's box is placed at a fraction of one)
+        const h = async (n) => (await row(n).boundingBox()).height;
+        const same = async (a, b, what) => { const [x, y] = [await h(a), await h(b)]; assert(Math.abs(x - y) < 0.5, `${what}: ${x} vs ${y}`); };
+        await same("grill-me", "plain", "a skill with a source has a taller row");
+        await same("handoff", "notes", "a skill off here with a source has a taller row");
+        // the path the reporter lost reads whole in the row's tooltip
+        assert.equal((await row("handoff").getAttribute("title")).split("\n")[1], "mattpocock/skills/tree/HEAD/skills/handoff");
         await ctx.close();
       });
     }

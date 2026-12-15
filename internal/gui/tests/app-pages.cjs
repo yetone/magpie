@@ -41,7 +41,10 @@ const FOLD_LIB = {
   rules: [{ name: "api", paths: ["src/api/**"], body: "Keep handlers small.", agents: ["claude"], files: ["/u/.claude/rules/api.md"] }],
   ruleAgents: [{ id: "claude", dir: "/u/.claude/rules", paths: true }],
 };
-const BILI = { path: "/u/.local/bin/bili", version: "0.1.213", url: "https://github.com/ranxianglei/billion-context", agents: [{ id: "claude", name: "Claude Code", icon: "", on: true }] };
+// a distro's own copy, and one in a distro that isn't running: a card each
+// under the page's own (Guanran928 on X: they touched it)
+const WSL = (path, version) => [{ name: "Ubuntu", path, version }, { name: "NixOS", asleep: true }];
+const BILI = { path: "/u/.local/bin/bili", version: "0.1.213", url: "https://github.com/ranxianglei/billion-context", agents: [{ id: "claude", name: "Claude Code", icon: "", on: true }], wsl: WSL("/home/u/.local/bin/bili", "0.1.213") };
 const BILI_SET = {
   path: "/u/.config/billion-context/billion-context.json", growth: 0, nudge: false, summary: false, targets: [], recipes: ["claude/claude-haiku"],
   philosophy: "", risk: false, markers: true, running: 1, models: [{ id: "gpt-5.4-mini", name: "GPT-5.4 mini", provider: "codex", providerName: "Codex" }],
@@ -53,7 +56,7 @@ const MEMORY = {
   suggestions: [{ key: "skill:m1", to: "skill", ids: ["m1"], text: "Use pnpm, never npm, in this repo", uses: 6 }],
 };
 // RTK's and context-mode's tabs (card-gap)
-const RTK = { path: "/u/.local/bin/rtk", version: "0.51.0", url: "https://www.rtk-ai.app", agents: [{ id: "claude", name: "Claude Code", icon: "", on: true }], gain: { commands: 42, input: 9000, saved: 8000, pct: 88.9 } };
+const RTK = { path: "/u/.local/bin/rtk", version: "0.51.0", url: "https://www.rtk-ai.app", agents: [{ id: "claude", name: "Claude Code", icon: "", on: true }], gain: { commands: 42, input: 9000, saved: 8000, pct: 88.9 }, wsl: WSL("/home/u/.local/bin/rtk", "0.51.0") };
 const CTXMODE = {
   stats: { calls: 2, produced: 8000, returned: 2000, saved: 6000, projects: 1, last: now - 6e4, days: [], agents: { claude: { calls: 2, saved: 6000, last: now - 6e4 } } },
   node: "24.15.0", nodeMin: "24.15.0", nodeOK: true, url: "https://github.com/mksglu/context-mode", latest: "2.2.17",
@@ -167,4 +170,4 @@ async function visitPages(page, each) {
     await each(view);
   }
 }
-module.exports = { server, PAGES, visitPages };
+module.exports = { server, PAGES, visitPages, BILI, RTK, CTXMODE };

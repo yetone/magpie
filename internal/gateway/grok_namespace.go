@@ -80,6 +80,16 @@ type nsTidy struct {
 	back map[string]string
 	sse  bool
 	buf  []byte
+	// open is a stream's function calls made custom (callTo), by output
+	// index, with what of the input their arguments have given
+	// (customStream): their argument events go as the custom tool's input
+	// events
+	open map[string]*customStream
+	// held is an event: line naming a call's arguments, held for the data
+	// line after it, which may say another type
+	held []byte
+	// heldAs is the type the data line after held was given, if another
+	heldAs string
 }
 
 func (t *nsTidy) write(b []byte) []byte {
@@ -105,7 +115,18 @@ func (t *nsTidy) flush() []byte {
 		}
 		return b
 	}
-	return t.lines(b)
+	return append(t.lines(b), t.release()...)
+}
+
+// release is the held event: line, named for the type its data line was
+// given if another, and leaves nothing held.
+func (t *nsTidy) release() []byte {
+	h, as := t.held, t.heldAs
+	t.held, t.heldAs = nil, ""
+	if h == nil || as == "" {
+		return h
+	}
+	return []byte("event: " + as + string(h[len(bytes.TrimRight(h, "\r\n")):]))
 }
 
 func (t *nsTidy) lines(b []byte) []byte {
@@ -121,12 +142,19 @@ func (t *nsTidy) lines(b []byte) []byte {
 			b = nil
 		}
 		body := bytes.TrimRight(line, "\r\n")
-		data, ok := bytes.CutPrefix(body, []byte("data:"))
-		if !ok || !t.carries(data) {
-			out = append(out, line...)
+		if name, ok := bytes.CutPrefix(body, []byte("event:")); ok && t.open != nil && bodyHas(name, "function_call_arguments") {
+			out = append(out, t.release()...)
+			t.held = append([]byte(nil), line...)
 			continue
 		}
+		data, ok := bytes.CutPrefix(body, []byte("data:"))
+		if !ok || !t.carries(data) {
+			out = append(append(out, t.release()...), line...)
+			continue
+		}
+		t.heldAs = ""
 		nb, ok := t.restore(data)
+		out = append(out, t.release()...)
 		if !ok {
 			out = append(out, line...)
 			continue
@@ -146,8 +174,22 @@ func (t *nsTidy) restore(data []byte) ([]byte, bool) {
 		return nil, false
 	}
 	changed := false
+	typ, _ := ev["type"].(string)
+	if typ == "response.function_call_arguments.delta" || typ == "response.function_call_arguments.done" {
+		return t.argsEvent(ev, typ)
+	}
 	if it, _ := ev["item"].(map[string]any); t.call(it) {
 		changed = true
+		if t.sse && typ == "response.output_item.added" && it["type"] == "custom_tool_call" {
+			if t.open == nil {
+				t.open = map[string]*customStream{}
+			}
+			t.open[openKey(ev, it, "id")] = &customStream{}
+		}
+	}
+	if typ == "response.output_item.done" && t.open != nil {
+		it, _ := ev["item"].(map[string]any)
+		delete(t.open, openKey(ev, it, "id"))
 	}
 	res, _ := ev["response"].(map[string]any)
 	if res == nil && ev["object"] == "response" {
@@ -171,10 +213,51 @@ func (t *nsTidy) restore(data []byte) ([]byte, bool) {
 	return nb, true
 }
 
+// argsEvent is a function call's arguments event, for a call made custom,
+// as the custom tool's input event: a piece of the arguments as the
+// piece of the input it gives, the whole as the input.
+func (t *nsTidy) argsEvent(ev map[string]any, typ string) ([]byte, bool) {
+	c := t.open[openKey(ev, nil, "item_id")]
+	if c == nil {
+		return nil, false
+	}
+	if typ == "response.function_call_arguments.delta" {
+		d, _ := ev["delta"].(string)
+		typ, ev["delta"] = "response.custom_tool_call_input.delta", c.feed(d)
+	} else {
+		a, _ := ev["arguments"].(string)
+		delete(ev, "arguments")
+		typ, ev["input"] = "response.custom_tool_call_input.done", customInput(a)
+	}
+	ev["type"] = typ
+	nb, err := marshalPlain(ev)
+	if err != nil {
+		return nil, false
+	}
+	t.heldAs = typ
+	return nb, true
+}
+
+// openKey is the key open has a stream's call under: its output index,
+// else its id (it[id], or ev[id] when it is nil).
+func openKey(ev, it map[string]any, id string) string {
+	if n, ok := ev["output_index"].(json.Number); ok {
+		return "#" + n.String()
+	}
+	src := ev
+	if it != nil {
+		src = it
+	}
+	s, _ := src[id].(string)
+	return s
+}
+
 // carries reports whether b may hold a call restore names again: a
-// function call, or a custom tool's to one renamed.
+// function call, or a custom tool's to one renamed, or the arguments of
+// a call made custom.
 func (t *nsTidy) carries(b []byte) bool {
-	return bodyHas(b, `"function_call"`) || t.back != nil && bodyHas(b, `"custom_tool_call"`)
+	return bodyHas(b, `"function_call"`) || t.back != nil && bodyHas(b, `"custom_tool_call"`) ||
+		t.open != nil && bodyHas(b, "function_call_arguments") || t.held != nil
 }
 
 // call names a function_call to a namespaced function by its name and

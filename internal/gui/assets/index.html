@@ -230,20 +230,6 @@
         <div class="who"><div class="name" data-t>Routing savings</div></div>
         <div id="savingsSegs"></div>
       </div>
-      <div class="row pref">
-        <div class="who"><div class="name" data-t>Language</div></div>
-        <button type="button" id="langPick" class="sess-pick pref-pick" aria-label="Language" aria-haspopup="menu" aria-expanded="false"></button>
-      </div>
-      <div class="row pref" id="gatewayModeRow" hidden>
-        <div class="who"><div class="name" data-t>Gateway mode</div><div class="sub" id="gatewayModeSub"></div></div>
-        <div id="gatewayModeSegs"></div>
-      </div>
-      <div class="row pref" id="navPagesRow" hidden>
-        <div class="who"><div class="name" data-t>Sidebar pages</div></div>
-      </div>
-      <div class="row pref" id="guideBackRow" hidden>
-        <div class="who"><div class="name" data-t>Get started</div></div>
-      </div>
       <div class="row pref" id="textSizeRow">
         <div class="who"><div class="name" data-t>Text size</div></div>
         <div id="textSizeSegs"></div>
@@ -263,6 +249,23 @@
           <button type="button" class="proto pick font-style" aria-haspopup="menu" aria-expanded="false"></button>
           <div class="font-preview">Aa 0123 · 中文</div>
         </div>
+      </div>
+    </div>
+    <!-- the look in one group, the rest in another (Guanran928 on X) -->
+    <div class="list prefs">
+      <div class="row pref">
+        <div class="who"><div class="name" data-t>Language</div></div>
+        <button type="button" id="langPick" class="sess-pick pref-pick" aria-label="Language" aria-haspopup="menu" aria-expanded="false"></button>
+      </div>
+      <div class="row pref" id="gatewayModeRow" hidden>
+        <div class="who"><div class="name" data-t>Gateway mode</div><div class="sub" id="gatewayModeSub"></div></div>
+        <div id="gatewayModeSegs"></div>
+      </div>
+      <div class="row pref" id="navPagesRow" hidden>
+        <div class="who"><div class="name" data-t>Sidebar pages</div></div>
+      </div>
+      <div class="row pref" id="guideBackRow" hidden>
+        <div class="who"><div class="name" data-t>Get started</div></div>
       </div>
       <div class="row pref app-only">
         <div class="who"><div class="name" data-t>Click the tray icon to</div></div>
@@ -420,31 +423,6 @@
       </div>
       <div id="provPrefLinks"></div>
     </div>
-    <details class="adv-fold prefs-more" id="usageMore">
-      <summary data-t>Advanced</summary>
-      <div class="list prefs">
-        <div class="row pref" id="quotaEveryRow">
-          <div class="who"><div class="name" data-t>Background refresh</div></div>
-          <div id="quotaEveryPick"></div>
-        </div>
-        <div class="row pref app-only" id="trayCurrencyRow">
-          <div class="who"><div class="name" data-t>Menu bar currency</div></div>
-          <div id="trayCurrencySegs"></div>
-        </div>
-        <div class="row pref" id="cardDetailsRow">
-          <div class="who"><div class="name" data-t>Allowance card details</div></div>
-          <div id="cardDetailsPick"></div>
-        </div>
-        <div class="row pref" id="inUncachedRow">
-          <div class="who"><div class="name" data-t>In without cache</div><div class="sub" data-t>Requests' In counts only input the cache didn't read or write, also where the cache columns are left out</div></div>
-          <div id="inUncachedSegs"></div>
-        </div>
-        <div class="row pref" id="timeZoneRow">
-          <div class="who"><div class="name" data-t>Time zone</div></div>
-          <div class="val" id="timeZoneVal"></div>
-        </div>
-      </div>
-    </details>
     <div class="row-head" id="alertHead"><span class="label" data-t>Alerts</span></div>
     <div class="list prefs" id="alertList">
       <div class="row pref" id="usageAlertRow">
@@ -492,9 +470,29 @@
         <div id="barkDailySegs" class="warm-at"></div>
       </div>
     </div>
-    <details class="adv-fold prefs-more" id="alertMore">
+    <details class="adv-fold prefs-more" id="usageMore">
       <summary data-t>Advanced</summary>
       <div class="list prefs">
+        <div class="row pref" id="quotaEveryRow">
+          <div class="who"><div class="name" data-t>Background refresh</div></div>
+          <div id="quotaEveryPick"></div>
+        </div>
+        <div class="row pref app-only" id="trayCurrencyRow">
+          <div class="who"><div class="name" data-t>Menu bar currency</div></div>
+          <div id="trayCurrencySegs"></div>
+        </div>
+        <div class="row pref" id="cardDetailsRow">
+          <div class="who"><div class="name" data-t>Allowance card details</div></div>
+          <div id="cardDetailsPick"></div>
+        </div>
+        <div class="row pref" id="inUncachedRow">
+          <div class="who"><div class="name" data-t>In without cache</div><div class="sub" data-t>Requests' In counts only input the cache didn't read or write, also where the cache columns are left out</div></div>
+          <div id="inUncachedSegs"></div>
+        </div>
+        <div class="row pref" id="timeZoneRow">
+          <div class="who"><div class="name" data-t>Time zone</div></div>
+          <div class="val" id="timeZoneVal"></div>
+        </div>
         <div class="row pref" id="telegramApiRow">
           <div class="who"><div class="name" data-t>Telegram API server</div></div>
           <div id="telegramApiBox" class="bark-box"></div>
@@ -558,10 +556,6 @@
     <div class="list prefs" id="speechList"></div>
     <div class="row-head"><span class="label" data-t>Web search</span></div>
     <div class="list prefs" id="searchList"></div>
-    <details class="adv-fold prefs-more" id="searchMore" hidden>
-      <summary data-t>Advanced</summary>
-      <div class="list prefs" id="searchMoreList"></div>
-    </details>
     <div class="row-head"><span class="label" data-t>Quick check</span><span class="grow"></span><button type="button" class="text" id="pipeCheckAll" title="One real call each, at the provider's price" data-t data-tt>Test all</button></div>
     <div class="list prefs" id="pipeCheckList"></div>
     <div class="row-head"><span class="label" data-t>Replies</span></div>
@@ -577,15 +571,11 @@
         <div class="val" id="contextCapVal"></div>
       </div>
     </div>
-    <details class="adv-fold prefs-more" id="routeMore">
-      <summary data-t>Advanced</summary>
-      <div class="list prefs" id="routeMoreList"></div>
-    </details>
     <div class="row-head"><span class="label" data-t>Disabled models</span></div>
     <div class="list prefs" id="disabledModelsList"></div>
     <details class="adv-fold prefs-more" id="modelsMore">
       <summary data-t>Advanced</summary>
-      <div class="list prefs" id="modelsMoreList"></div>
+      <div class="list prefs" id="modelsMoreList" data-parts="search route models"></div>
     </details>
   </section>
   <section class="set-page" id="setPage-privacy" role="tabpanel" aria-labelledby="setTab-privacy">
@@ -605,9 +595,9 @@
     <div class="list prefs" id="signInOpenList"></div>
     <div class="row-head"><span class="label" data-t>Agents' session history</span></div>
     <div class="list prefs" id="sessionReadsList"></div>
-    <details class="adv-fold prefs-more" id="privacyMore" data-feature="sessions">
+    <details class="adv-fold prefs-more" id="privacyMore" hidden>
       <summary data-t>Advanced</summary>
-      <div class="list prefs" id="gatewayKeepList"></div>
+      <div class="list prefs" id="privacyMoreList" data-parts="pm ocr img keep"></div>
     </details>
   </section>
   <section class="set-page" id="setPage-otel" role="tabpanel" aria-labelledby="setTab-otel" data-feature="otel">
@@ -620,7 +610,7 @@
     <div class="plugin-slot" data-slot="settings" hidden></div>
   </section>
   <section class="set-page" id="setPage-about" role="tabpanel" aria-labelledby="setTab-about">
-    <div class="list prefs" id="about"></div>
+    <div class="about-groups" id="about"></div>
   </section>
 </main>
 

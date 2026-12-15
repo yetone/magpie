@@ -71,6 +71,51 @@ func customIn(raw []byte) (found bool) {
 	return found
 }
 
+// customsIn adds to named the custom tools a Responses body declares, a
+// namespace's by its flat name, for a relayed reply's calls to them
+// (nsTidy). A relay that offers its model a custom tool as a function, as
+// magpie's translation does, hands the call back as a function_call with
+// {"input": …}: a client that sent the tool as custom reads that as a
+// call of another kind, and Pi's codemode, given {"input"} where it reads
+// {"code"}, threw "Grammar tool call \"codemode\" requires argument
+// \"code\" to be a string" on its next turn (fylcr on Discord). named
+// is given back, made when it was nil and there is one.
+func customsIn(named map[string]nsTool, body []byte) map[string]nsTool {
+	if !bodyHas(body, `"custom"`) {
+		return named
+	}
+	raw, found, ok := topMember(body, "tools")
+	if !found || !ok || !customIn(raw) {
+		return named
+	}
+	var tools []rTool
+	if json.Unmarshal(raw, &tools) != nil {
+		return named
+	}
+	add := func(flat string, q nsTool) {
+		if q.Name == "" {
+			return
+		}
+		if named == nil {
+			named = map[string]nsTool{}
+		}
+		named[flat] = q
+	}
+	for _, t := range tools {
+		switch t.Type {
+		case "custom":
+			add(t.Name, nsTool{Name: t.Name, Custom: true})
+		case "namespace":
+			for _, nt := range t.Tools {
+				if nt.Type == "custom" && t.Name != "" && t.Name != liteNamespace {
+					add(flatName(t.Name, nt.Name), nsTool{Namespace: t.Name, Name: nt.Name, Custom: true})
+				}
+			}
+		}
+	}
+	return named
+}
+
 // customStream gives a custom tool's input as its call's arguments come,
 // a piece at a time: the text of the input string in {"input":"…"} (or of
 // a lone JSON string), unescaped, as the custom_tool_call_input deltas a

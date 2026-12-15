@@ -45,6 +45,11 @@ type keyModelJSON struct {
 	Account bool     `json:"account,omitempty"` // a signed-in account the key may be held to (#905)
 	Key     bool     `json:"key,omitempty"`     // one of a provider's keys, by its KeyID
 	Plan    string   `json:"plan,omitempty"`    // the account's subscription, for the menu's note
+	// User is, on a routing group's account (groupAccounts), the user its
+	// plan card names (SubscriptionQuota.User): the Routing page draws a
+	// group's plan bar from the cards of the accounts it may use alone
+	// (abcd___1 on Discord)
+	User string `json:"user,omitempty"`
 	// Decides marks a decision model (Jev, Clef…), which no agent lists:
 	// a key held to some models reaches it at /v1/systemone, and another
 	// magpie lists it, only when it is picked (Kautism on Discord)

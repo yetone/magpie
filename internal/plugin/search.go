@@ -50,8 +50,13 @@ type PluginSearch struct {
 // providers.json: the plugin's short name and its own id, so no plugin's
 // id can take a built-in's place or another plugin's.
 func (p PluginSearch) VendorID() string {
-	short := strings.Trim(unsafeVendorChars.ReplaceAllString(strings.ToLower(ShortName(Name(p.Spec))), "-"), "-")
-	return short + ":" + p.ID
+	return SearchShort(p.Spec) + ":" + p.ID
+}
+
+// SearchShort is the part of a search API's VendorID that names the
+// plugin of spec.
+func SearchShort(spec string) string {
+	return strings.Trim(unsafeVendorChars.ReplaceAllString(strings.ToLower(ShortName(Name(spec))), "-"), "-")
 }
 
 // unsafeVendorChars are what a vendor id leaves out: the CLI lowercases it

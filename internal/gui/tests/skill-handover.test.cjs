@@ -1,8 +1,10 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // tnt1223 on Discord: skills kept in ~/.agents/skills, which some agents
-// read themselves whatever is ticked, are handed over to the library. A
-// row of one says "Manage in magpie" in its source line; the skills'
-// heading moves all of them at once. Each asks first, in the page, saying
+// read themselves whatever is ticked, are handed over to the library. The
+// sheet of one says "Manage in magpie" in its source line, under its name
+// (not on the row: YujunT46308 on X found the list's third lines hard to
+// read); the skills' heading moves all of them at once. With SKILL.md half
+// edited in the sheet it asks before its ask takes the sheet's place. Each asks first, in the page, saying
 // where the folder goes (or that only a link goes), who keeps it and how
 // to put it back; Cancel posts nothing; the move posts
 // skills/hand-over once with the names. A row not kept there has no
@@ -42,6 +44,7 @@ function server(lang, posts, st) {
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return route.fulfill({ json: { agents: [], profiles: [], settings: { lang, theme: "light" } } });
     if (url.pathname === "/api/library") return route.fulfill({ json: lib(st) });
+    if (url.pathname === "/api/library/skill") return route.fulfill({ json: { file: "SKILL.md", files: ["SKILL.md"], text: "---\nname: x\n---\n# x\n", path: `${HOME}/.magpie/library/skills/x` } });
     if (url.pathname.startsWith("/api/library/skills/")) {
       const what = url.pathname.split("/").pop(), body = req.postDataJSON();
       posts.push({ what, body });
@@ -62,15 +65,15 @@ function server(lang, posts, st) {
 const scrolls = (page) => page.evaluate(() => [...document.querySelectorAll("*")].filter((e) => e.scrollTop).map((e) => (e.id || e.className) + ":" + e.scrollTop).concat("doc:" + document.scrollingElement.scrollTop).join(" "));
 
 const words = {
-  en: { one: "Manage in magpie", all: "Manage 2 in magpie", ask: "Manage orca in magpie?", askAll: "Manage 2 skills in magpie?", go: "Move into the library", cancel: "Cancel",
+  en: { close: "Close", one: "Manage in magpie", all: "Manage 2 in magpie", ask: "Manage orca in magpie?", askAll: "Manage 2 skills in magpie?", go: "Move into the library", cancel: "Cancel",
     where: "~/.agents/skills/orca", lib: "~/.magpie/library/skills/orca", link: "~/aimer/grill", done: "orca is in magpie's library now", doneAll: "2 skills are in magpie's library now" },
-  zh: { one: "交给 magpie 管理", all: "将 2 个交给 magpie 管理", ask: "将 orca 交给 magpie 管理？", askAll: "将 2 个技能交给 magpie 管理？", go: "移入资源库", cancel: "取消",
+  zh: { close: "关闭", one: "交给 magpie 管理", all: "将 2 个交给 magpie 管理", ask: "将 orca 交给 magpie 管理？", askAll: "将 2 个技能交给 magpie 管理？", go: "移入资源库", cancel: "取消",
     where: "~/.agents/skills/orca", lib: "~/.magpie/library/skills/orca", link: "~/aimer/grill", done: "orca 已交给 magpie 的资源库管理", doneAll: "2 个技能已交给 magpie 的资源库管理" },
-  "zh-TW": { one: "交給 magpie 管理", all: "將 2 個交給 magpie 管理", ask: "將 orca 交給 magpie 管理？", askAll: "將 2 個技能交給 magpie 管理？", go: "移入資源庫", cancel: "取消",
+  "zh-TW": { close: "關閉", one: "交給 magpie 管理", all: "將 2 個交給 magpie 管理", ask: "將 orca 交給 magpie 管理？", askAll: "將 2 個技能交給 magpie 管理？", go: "移入資源庫", cancel: "取消",
     where: "~/.agents/skills/orca", lib: "~/.magpie/library/skills/orca", link: "~/aimer/grill", done: "orca 已交給 magpie 的資源庫管理", doneAll: "2 個技能已交給 magpie 的資源庫管理" },
-  ja: { one: "magpie で管理", all: "2 件を magpie で管理", ask: "orca を magpie で管理しますか？", askAll: "2 件のスキルを magpie で管理しますか？", go: "ライブラリへ移す", cancel: "キャンセル",
+  ja: { close: "閉じる", one: "magpie で管理", all: "2 件を magpie で管理", ask: "orca を magpie で管理しますか？", askAll: "2 件のスキルを magpie で管理しますか？", go: "ライブラリへ移す", cancel: "キャンセル",
     where: "~/.agents/skills/orca", lib: "~/.magpie/library/skills/orca", link: "~/aimer/grill", done: "orca は magpie のライブラリで管理されています", doneAll: "2 件のスキルが magpie のライブラリで管理されています" },
-  de: { one: "In magpie verwalten", all: "2 in magpie verwalten", ask: "orca in magpie verwalten?", askAll: "2 Skills in magpie verwalten?", go: "In die Bibliothek verschieben", cancel: "Abbrechen",
+  de: { close: "Schließen", one: "In magpie verwalten", all: "2 in magpie verwalten", ask: "orca in magpie verwalten?", askAll: "2 Skills in magpie verwalten?", go: "In die Bibliothek verschieben", cancel: "Abbrechen",
     where: "~/.agents/skills/orca", lib: "~/.magpie/library/skills/orca", link: "~/aimer/grill", done: "orca wird jetzt in der Bibliothek von magpie verwaltet", doneAll: "2 Skills werden jetzt in der Bibliothek von magpie verwaltet" },
 };
 
@@ -98,23 +101,38 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const row = (n) => v.locator(".lib-skill", { has: page.locator(".name", { hasText: new RegExp("^" + n) }) });
         await row("orca").waitFor();
 
-        // only the rows kept in ~/.agents/skills have it, in their source line
-        const one = row("orca").locator(".lib-src button.lib-handover");
-        assert.equal((await one.textContent()).trim(), w.one);
-        assert.equal(await row("grill").locator(".lib-src button.lib-handover").count(), 1);
-        assert.equal(await row("pdf").locator(".lib-handover").count(), 0, "a skill not kept there has the button");
-        // it stays inside its row, at every width
-        const rb = await row("orca").boundingBox(), bb = await one.boundingBox();
-        assert(bb.x >= rb.x && bb.x + bb.width <= rb.x + rb.width + 1, `the button overflows its row at ${width}px`);
-        // and the path beside it still shows
-        const pb = await row("orca").locator(".lib-src .lib-path").boundingBox();
-        assert(pb.width > 40, `the path gave way to the button at ${width}px: ${pb.width}px`);
+        // no row has it, or its source line: both are in the skill's sheet
+        assert.equal(await v.locator(".lib-skill .lib-handover, .lib-skill .lib-src").count(), 0, "a row still has its source line");
+        const sheet = page.locator("#modal .lib-editor");
+        const src = sheet.locator(".lib-skillsrc");
+        const one = src.locator("button.lib-handover");
+        const open = async (n) => {
+          await row(n).locator(".name").click();
+          await sheet.locator(".lib-mdview").waitFor();
+        };
+        const close = async () => {
+          await sheet.locator(".bar button", { hasText: w.close }).click();
+          await sheet.waitFor({ state: "detached" });
+        };
         const before = await scrolls(page);
+        // only the sheets of skills kept in ~/.agents/skills have it
+        await open("pdf");
+        assert.match(await src.textContent(), /~\/skills\/pdf/);
+        assert.equal(await one.count(), 0, "a skill not kept there has the button");
+        await close();
+        await open("orca");
+        assert.equal((await one.textContent()).trim(), w.one);
+        // it stays inside the sheet, at every width, and isn't cut off
+        const rb = await sheet.boundingBox(), bb = await one.boundingBox();
+        assert(bb.x >= rb.x && bb.x + bb.width <= rb.x + rb.width + 1, `the button overflows its sheet at ${width}px`);
+        assert.equal(await one.evaluate((b) => b.scrollHeight - b.clientHeight), 0, "the button's words are cut off at their foot");
+        // and the path beside it still shows
+        const pb = await src.locator(".lib-path").boundingBox();
+        assert(pb.width > 40, `the path gave way to the button at ${width}px: ${pb.width}px`);
 
         // it asks first, saying where it goes and how to put it back
         await one.click();
-        const sheet = page.locator("#modal .lib-editor");
-        await sheet.waitFor();
+        await sheet.locator(".lib-confirm").first().waitFor();
         assert.equal((await sheet.locator(".ehead b").textContent()).trim(), w.ask);
         const said = (await sheet.locator(".lib-confirm").allTextContents()).join(" ");
         for (const x of [w.where, w.lib, "Codex", "Gemini CLI", "magpie library skill hand-back orca"]) assert(said.includes(x), `the sheet doesn't say ${x}: ${said}`);
@@ -123,8 +141,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(posts, [], "Cancel posts nothing");
 
         // the link-only one says the folder stays
-        await row("grill").locator(".lib-handover").click();
-        await sheet.waitFor();
+        await open("grill");
+        await one.click();
+        await sheet.locator(".lib-confirm").first().waitFor();
         assert((await sheet.locator(".lib-confirm").first().textContent()).includes(w.link), "the link's folder isn't named");
         await sheet.locator(".bar button", { hasText: w.cancel }).click();
         await sheet.waitFor({ state: "detached" });
@@ -137,8 +156,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.reload();
           await page.locator('button[data-view="library"]').click();
           await row("orca").waitFor();
-          await row("orca").locator(".lib-handover").click();
-          await sheet.waitFor();
+          await open("orca");
+          await one.click();
+          await sheet.locator(".lib-confirm").first().waitFor();
           assert.match((await sheet.locator(".lib-confirm").allTextContents()).join(" "), /That setting goes off: magpie's links there are taken away/);
           await sheet.locator(".bar button", { hasText: w.cancel }).click();
           await sheet.waitFor({ state: "detached" });
@@ -148,16 +168,41 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await row("orca").waitFor();
         }
 
-        // moved: one post, the row's button gone, and said
+        // SKILL.md half edited: it asks before the edit is lost, and
+        // keeping it keeps the sheet as it was
+        if (lang === "en") {
+          await open("orca");
+          await sheet.locator(".bar button", { hasText: "Edit" }).click();
+          await sheet.locator("textarea.lib-skilltext").fill("# changed\n");
+          await one.click();
+          const ask = page.locator("dialog.action-confirm");
+          await ask.waitFor();
+          await ask.locator("button", { hasText: /^Cancel$/ }).click();
+          await ask.waitFor({ state: "detached" });
+          assert.equal(await sheet.locator("textarea.lib-skilltext").inputValue(), "# changed\n", "the edit was lost");
+          assert.equal(await sheet.locator(".lib-confirm").count(), 0, "it asked to move it over the edit");
+          await one.click();
+          await ask.waitFor();
+          await ask.locator("button.primary").click();
+          await sheet.locator(".lib-confirm").first().waitFor();
+          await sheet.locator(".bar button", { hasText: w.cancel }).click();
+          await sheet.waitFor({ state: "detached" });
+          assert.deepEqual(posts, [], "Cancel posts nothing");
+        }
+
+        // moved: one post, its sheet's button gone, and said
+        await open("orca");
         await one.click();
-        await sheet.waitFor();
+        await sheet.locator(".lib-confirm").first().waitFor();
         const go = sheet.locator(".bar button.primary");
         assert.equal((await go.textContent()).trim(), w.go);
         await go.click();
         await sheet.waitFor({ state: "detached" });
         assert.deepEqual(posts, [{ what: "hand-over", body: { names: ["orca"] } }]);
-        await row("orca").locator(".lib-handover").waitFor({ state: "detached" });
         assert.equal((await page.locator("#status").textContent()).trim(), w.done);
+        await open("orca");
+        assert.equal(await one.count(), 0, "a moved skill still has the button");
+        await close();
         assert.equal(await scrolls(page), before, "the clicks scrolled the page");
         await ctx.close();
       });

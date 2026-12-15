@@ -694,7 +694,7 @@ func (m *model) openProviderModels(id string) {
 				return nil, err.Error(), false
 			}
 			ids := p.Picks()
-			if len(ids) == 0 {
+			if !p.Picking() {
 				for _, x := range p.Exposed() {
 					ids = append(ids, x.ID)
 				}

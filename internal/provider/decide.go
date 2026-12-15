@@ -370,6 +370,18 @@ func (p Provider) pluginMarks(model string) bool {
 	return ok && m.Decides
 }
 
+// PluginDecideUnsaid is why a System One or Decisions request for model
+// on p gets no answer, when p's plugin marks it a decision model but
+// doesn't say decide on its provider (#10344): the mark is ignored, as the
+// plugin docs say, so the request is told what is missing rather than
+// that OpenAI's Decisions API isn't served. "" for any other model.
+func (p Provider) PluginDecideUnsaid(model string) string {
+	if !p.IsPlugin() || p.Decides() || !p.pluginMarks(model) {
+		return ""
+	}
+	return fmt.Sprintf("%s's plugin marks %s a decision model (decides: true), but its config hook doesn't say decide: true on the provider (cfg.provider[%q].decide = true), so magpie has no System One to ask it on. The plugin sets it, and magpie asks POST {baseURL}/systemone through its fetch", p.Name, model, p.PluginProvider())
+}
+
 // pluginDecisions are the decision models a plugin's account lists, in
 // its order: the ones it marks, and Jev's by name.
 func (p Provider) pluginDecisions() []catalog.Model {
@@ -1041,16 +1053,20 @@ func deciders(keep func(id string) bool) []Entry {
 		// whose decideModels are offered instead, it was its whole list
 		// decorated for nothing, twice a load of the Routing page
 		var ms []catalog.Model
-		if p.DecideOnly() || !(len(p.Models) == 0 || p.listsDecisions() || p.bailianApart() || p.IsRemoteMagpie() || p.IsPlugin()) {
+		if p.DecideOnly() || !(!p.picking() || p.listsDecisions() || p.bailianApart() || p.IsRemoteMagpie() || p.IsPlugin()) {
 			ms = p.Exposed()
 		} else {
 			ms = p.decideModels() // the conversation picker's limit does not hide Jev
 			// a vendor's own one decision model (Bailian's, Ark's) is no
 			// list to pick from: its chat models picked, it is offered
 			// still, as nothing in the picks says it isn't wanted
-			if keep != nil && len(p.Models) > 0 && !p.bailianApart() {
+			if keep != nil && p.picking() && !p.bailianApart() {
+				chosen := p.Models
+				if len(p.Match) > 0 {
+					chosen = append(slices.Clone(p.Models), p.MatchedOf(ms, p.Models)...)
+				}
 				ms = slices.DeleteFunc(ms, func(m catalog.Model) bool { // decideModels' own list
-					return !slices.Contains(p.Models, m.ID) && !keep(p.ID+"/"+m.ID)
+					return !slices.Contains(chosen, m.ID) && !keep(p.ID+"/"+m.ID)
 				})
 			}
 		}
