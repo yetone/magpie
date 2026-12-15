@@ -2809,7 +2809,7 @@ body.panel .foot { min-height: 0; padding: 5px 8px 7px 14px; border-top: 1px sol
 #view-agents.loading .panel-quota { visibility: hidden; }
 
 /* ---- profiles ------------------------------------------------------------- */
-.profiles { display: flex; align-items: center; gap: 10px; padding: 10px 4px 2px; min-height: 36px; flex: none; }
+.profiles { display: flex; align-items: center; gap: 10px; padding: 10px 2px 2px; min-height: 36px; flex: none; }
 .profiles .label { flex: none; }
 .profiles .chips { flex: 1 1 0; min-width: 0; padding: 0; min-height: 0; }
 .profiles #save { margin-left: auto; flex: none; }
@@ -2826,9 +2826,13 @@ body.panel .foot { min-height: 0; padding: 5px 8px 7px 14px; border-top: 1px sol
    its name, a row per agent and key, when it was last seen at its end */
 .remote-agents { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; flex: none; min-width: 0; }
 .remote-agents > .usage-note { margin: 0; }
+/* its head, each device's name and Profiles' after it start on one line,
+   the one every section's head over its card keeps (Guanran928 on X: the
+   head sat on the card's edge, the names 4px in) */
+.remote-agents > .row-head { padding: 0 2px; }
 .ra-device { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .ra-device + .ra-device { margin-top: 6px; }
-.ra-device-name { padding: 0 4px; font-size: 12px; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ra-device-name { padding: 0 2px; font-size: 12px; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ra-row .ra-seen { flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .ra-row[data-readonly] .name { color: var(--fg-2); }
 .row-head { display: flex; align-items: center; height: 26px; }

@@ -8,7 +8,10 @@
 // gateway that hides the Agents page (in a container) has it on the
 // Gateway page. Every language, Chromium and WebKit, wide and narrow; no
 // sideways scroll, no two cards touching, no native <select>, no left
-// border. No backend, the API is faked here.
+// border. The section's head, each device's name and the Profiles after it
+// start their words on one line, 2px in from the card's edge as every
+// section's head is (Guanran928 on X: the head sat on the card's edge, the
+// names 4px in). No backend, the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -16,7 +19,7 @@ const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { cardsTouching } = require("./card-cramp.cjs");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const now = Date.now();
 const ago = (m) => new Date(now - m * 60e3).toISOString();
 const REMOTE = {
@@ -70,6 +73,23 @@ const asksDuring = (page, fn) => page.evaluate(async (src) => {
 
 // the section drew the answer it was given (paintRemote), shown or not
 const answered = (page) => page.waitForFunction(() => document.querySelector("#agents + .remote-agents")?._said);
+
+// where the words of the section's head, each device's name and the label
+// after the section (Profiles) start, against the card's edge
+const starts = (page, at) => page.evaluate((at) => {
+  const sec = document.querySelector(at + " + .remote-agents");
+  const words = (e) => { const r = document.createRange(); r.selectNodeContents(e); return +r.getClientRects()[0].left.toFixed(1); };
+  const card = +sec.querySelector(".ra-device .list").getBoundingClientRect().left.toFixed(1);
+  const out = [["head", words(sec.querySelector(".row-head .label"))], ...[...sec.querySelectorAll(".ra-device-name")].map((d) => ["device " + d.textContent, words(d)])];
+  const after = sec.nextElementSibling?.matches(".profiles") ? sec.nextElementSibling.querySelector(".label") : null;
+  if (after?.getClientRects().length) out.push(["Profiles", words(after)]);
+  return { card, out };
+}, at);
+const lineUp = async (page, at) => {
+  const { card, out } = await starts(page, at);
+  for (const [what, left] of out) assert.ok(Math.abs(left - (card + 2)) <= 0.6, `${what} starts at ${left}, not 2px in from the card's edge (${card}): ${JSON.stringify(out)}`);
+  return out;
+};
 
 // what the page says of the section: its heading, then each device and its rows
 const read = (page, at) => page.evaluate((at) => {
@@ -148,6 +168,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             }
             const cramp = await page.evaluate(`(${cardsTouching.toString()})(document.body)`);
             assert.deepEqual(cramp.out, [], "no two cards touch");
+            const lined = await lineUp(page, "#agents");
+            assert.ok(lined.some(([w]) => w === "Profiles"), "Profiles follows the section");
             // drawn again, the page asks no more than every 30s
             assert.equal(await asksDuring(page, () => { renderAgents(); renderAgents(); }), 0, "asked again within 30s");
             assert.equal(asked.n, 1, "asked once");
@@ -217,6 +239,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator("#gatewayKeysBlock + .remote-agents .ra-row").first().waitFor();
         const got = await read(page, "#gatewayKeysBlock");
         assert.deepEqual(got.devices.map((d) => d.rows.length), [2, 1, 1]);
+        await lineUp(page, "#gatewayKeysBlock");
         const cramp = await page.evaluate(`(${cardsTouching.toString()})(document.body)`);
         assert.deepEqual(cramp.out, [], "no two cards touch");
         assert.deepEqual(errors, []);
