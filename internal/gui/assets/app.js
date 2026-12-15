@@ -23713,6 +23713,9 @@ window.noteAccounts = noteAccounts;
   const page = (() => {
     const view = document.body;
     const tipWrote = new WeakMap(); // an element → the tooltip it was given here
+    // masked nodes kept off-document (e.g. folded Routing rows, #10305)
+    const kept = new Set(), gc = new FinalizationRegistry((r) => kept.delete(r));
+    const keep = (e, r = new WeakRef(e)) => (kept.add(r), gc.register(e, r), e);
     function mask(root = view) {
       const all = finder(), reOf = (e) => e?.closest(NAMELESS) || e?.closest?.(LABELS) ? lean : all;
       const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), found = [];
@@ -23727,7 +23730,7 @@ window.noteAccounts = noteAccounts;
         let last = 0;
         for (const m of hits(n.data, reOf(n.parentElement), n.parentElement)) {
           if (m.index > last) bits.push(n.data.slice(last, m.index));
-          const s = el("span", "pii", dots(m[0]));
+          const s = keep(el("span", "pii", dots(m[0])));
           s.dataset.raw = m[0];
           bits.push(s);
           last = m.index + m[0].length;
@@ -23736,7 +23739,7 @@ window.noteAccounts = noteAccounts;
         if (last < n.data.length) bits.push(n.data.slice(last));
         // one piece still, where the text was: in a flex row each would
         // otherwise stand as an item of its own
-        if (bits.length > 1) { const run = el("span", "pii-run"); run.append(...bits); n.replaceWith(run); }
+        if (bits.length > 1) { const run = keep(el("span", "pii-run")); run.append(...bits); n.replaceWith(run); }
         else n.replaceWith(...bits);
       }
       // a tooltip, and a field's placeholder: a key's "sk-…abcd · paste a
@@ -23757,13 +23760,15 @@ window.noteAccounts = noteAccounts;
         e.dataset[d] = v;
         e.setAttribute(a, out + v.slice(last));
         tipWrote.set(e, { ...tipWrote.get(e), [a]: e.getAttribute(a) });
+        keep(e);
       }
     }
     function unmask() {
-      for (const s of view.querySelectorAll(".pii")) s.replaceWith(s.dataset.raw);
-      for (const r of view.querySelectorAll(".pii-run")) r.replaceWith(r.textContent);
-      view.normalize();
-      for (const e of view.querySelectorAll("[data-pii-title], [data-pii-placeholder]")) for (const [a, d] of PII_ATTRS) if (d in e.dataset) { e.setAttribute(a, e.dataset[d]); delete e.dataset[d]; }
+      const live = [...kept].map((r) => r.deref()).filter(Boolean), norm = new Set([view]);
+      kept.clear();
+      for (const k of ["pii", "pii-run"]) for (const e of live) if (e.classList.contains(k) && e.parentNode) { if (!e.isConnected) norm.add(e.parentNode); e.replaceWith(k === "pii" ? e.dataset.raw : e.textContent); }
+      for (const p of norm) p.normalize();
+      for (const e of live) for (const [a, d] of PII_ATTRS) if (d in e.dataset) { const w = tipWrote.get(e)?.[a]; if (w == null || e.getAttribute(a) === w) e.setAttribute(a, e.dataset[d]); delete e.dataset[d]; }
     }
     // only what changed is looked through again, not the whole window on
     // each tick of Routing's live view
