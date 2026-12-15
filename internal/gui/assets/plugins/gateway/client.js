@@ -781,6 +781,7 @@ try { modelsFolded = localStorage.getItem("magpie.gwModelsFolded") === "1"; } ca
 const MEDIA_KINDS = [["image", "Image models"], ["video", "Video models"], ["embedding", "Embedding models"], ["rerank", "Rerank models"], ["transcription", "Speech to text"], ["speech", "Text to speech"]];
 let kindsFolded = {};
 try { kindsFolded = JSON.parse(localStorage.getItem("magpie.gwKindsFolded") || "{}") || {}; } catch {}
+let modelKind = "";
 
 function gatewayMedia() {
   const byId = new Map(providers.providers.map((p) => [p.id, p]));
@@ -792,23 +793,25 @@ const mediaMatch = (m, words) => {
   return words.every((w) => hay.includes(w));
 };
 
-function renderGatewayMedia(media, words, hidden) {
+function renderGatewayMedia(media, words, hidden, onlyKind = "") {
   const box = $("#gwMedia");
   box.replaceChildren();
   box.hidden = hidden;
   if (hidden) return;
   for (const [kind, label] of MEDIA_KINDS) {
+    if (onlyKind && kind !== onlyKind) continue;
     const all = media.filter((m) => m.kind === kind);
     const shown = all.filter((m) => mediaMatch(m, words));
     if (!shown.length) continue;
-    // a search shows what it found, folded or not
-    const folded = !words.length && (kindsFolded[kind] ?? all.length > 6);
+    // a search or a picked kind shows its models open, folded or not
+    const open = words.length > 0 || onlyKind === kind;
+    const folded = !open && (kindsFolded[kind] ?? all.length > 6);
     const head = el("div", "row-head gw-kind");
     head.dataset.kind = kind;
     const fold = el("button", "fold");
     fold.setAttribute("aria-expanded", String(!folded));
     fold.setAttribute("aria-controls", "gwKind-" + kind);
-    fold.disabled = words.length > 0;
+    fold.disabled = open;
     fold.title = t(folded ? "Show the models" : "Fold the models away");
     fold.append(el("span", "label", t(label)), el("span", "note", String(shown.length)), svg(CHEV_R, 11, 1.6));
     fold.onclick = () => {
@@ -842,7 +845,8 @@ function renderGatewayModels() {
   fold.setAttribute("aria-expanded", String(!modelsFolded));
   fold.title = t(modelsFolded ? "Show the models" : "Fold the models away");
   $("#modelsCount").textContent = all.length ? String(all.length) : "";
-  list.hidden = modelsFolded && all.length + media.length > 0;
+  const foldedAll = modelsFolded && all.length + media.length > 0;
+  list.hidden = foldedAll;
   // the search sits in the section head, beside Copy all ids; typing
   // redraws only the list, so it keeps its focus
   let q = $("#findModel");
@@ -854,17 +858,46 @@ function renderGatewayModels() {
     q.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Escape" && q.value) { q.value = modelQuery = ""; renderGatewayModels(); } };
     $("#agentsFor").before(q);
   }
-  q.hidden = all.length + media.length < 5 || list.hidden;
+  q.hidden = all.length + media.length < 5 || foldedAll;
   q.title = t("Words match a model's id, name, provider or a group's models");
   const words = q.hidden ? [] : modelQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  renderGatewayMedia(media, words, list.hidden);
-  const models = q.hidden ? all : all.filter((m) => {
+  const kinds = [
+    ...(all.length ? [["chat", "Chat models"]] : []),
+    ...MEDIA_KINDS.filter(([k]) => media.some((m) => m.kind === k)),
+  ];
+  if (modelKind && !kinds.some(([k]) => k === modelKind)) modelKind = "";
+  const chatMatched = !words.length ? all : all.filter((m) => {
     const hay = `${m.id} ${m.name || ""} ${m.provider.name} ${(m.members || []).join(" ")}`.toLowerCase();
     return words.every((w) => hay.includes(w));
   });
+  const mediaMatched = !words.length ? media : media.filter((m) => mediaMatch(m, words));
+  // filter strip by kind, above the chat list, so speech/image/video/embedding
+  // models are one click away without scrolling past chat models
+  const bar = $("#gwKinds");
+  if (bar) {
+    const showBar = !foldedAll && kinds.length > 1;
+    bar.hidden = !showBar;
+    if (showBar) {
+      const prevScroll = bar.firstElementChild?.scrollLeft || 0;
+      const focused = bar.contains(document.activeElement) ? document.activeElement.dataset?.seg : null;
+      const items = [["", t("All")], ...kinds.map(([k, label]) => [k, t(label)])];
+      const counts = new Map([["", chatMatched.length + mediaMatched.length], ["chat", chatMatched.length]]);
+      for (const m of mediaMatched) counts.set(m.kind, (counts.get(m.kind) || 0) + 1);
+      const pick = segs(items, modelKind, (k) => { modelKind = k; renderGatewayModels(); });
+      pick.setAttribute("role", "group");
+      pick.setAttribute("aria-label", t("Models"));
+      [...pick.querySelectorAll(".opt")].forEach((b, i) => b.append(el("em", "", String(counts.get(items[i][0]) || 0))));
+      bar.replaceChildren(pick);
+      if (prevScroll) pick.scrollLeft = prevScroll;
+      if (focused != null) pick.querySelector(`.opt[data-seg="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+    } else bar.replaceChildren();
+  }
+  renderGatewayMedia(media, words, foldedAll || modelKind === "chat", modelKind === "chat" ? "" : modelKind);
+  const models = !modelKind || modelKind === "chat" ? chatMatched : [];
   // every id the page shows, the kinds' too, folded or not
-  const ids = [...models.map((m) => m.id), ...MEDIA_KINDS.flatMap(([k]) => media.filter((m) => m.kind === k && mediaMatch(m, words)).map((m) => m.id))];
-  $("#copyModels").hidden = !ids.length || list.hidden;
+  const mediaShown = modelKind === "chat" ? [] : modelKind ? mediaMatched.filter((m) => m.kind === modelKind) : mediaMatched;
+  const ids = [...models.map((m) => m.id), ...MEDIA_KINDS.flatMap(([k]) => mediaShown.filter((m) => m.kind === k).map((m) => m.id))];
+  $("#copyModels").hidden = !ids.length || foldedAll;
   $("#copyModels").onclick = () => copy(ids.join("\n"), t("Model ids"));
   // a provider's models are turned off for agents, or on, several at once:
   // those the list shows (narrowed by the search), or every model in a
@@ -876,7 +909,7 @@ function renderGatewayModels() {
   const inGroups = canOff(all.filter((m) => !m.group && all.some((g) => g.group && !g.decides && g.members.includes(m.id))));
   const shownOff = canOff(own), shownOn = own.filter((m) => offs.has(m.id)).map((m) => m.id);
   const fa = $("#agentsFor");
-  fa.hidden = !agentsOff || !own.length || list.hidden;
+  fa.hidden = !agentsOff || !own.length || foldedAll;
   fa.onclick = () => openProtoMenu(fa, [
     ...inGroups.length ? [{ v: "groups", name: t("Turn off the {n} in routing groups", { n: inGroups.length }), literalName: true }] : [],
     { v: "off", name: t("Turn off the {n} shown", { n: shownOff.length }), literalName: true },
@@ -1089,6 +1122,7 @@ magpie.plugin("gateway", (ctx) => {
 <div class="row-head"><button class="fold" id="foldConnect" aria-expanded="true" aria-controls="connect"><span class="label" data-t>Connect</span></button><span class="grow"></span><span class="note" id="connectNote"></span></div>
 <section class="list connect" id="connect"></section>
 <div class="row-head"><button class="fold" id="foldModels" aria-expanded="true" aria-controls="gwModels"><span class="label" data-t>Models</span><span class="note" id="modelsCount"></span></button><span class="grow"></span><button class="text" id="agentsFor" hidden data-t>For agents</button><button class="text" id="copyModels" data-t>Copy all ids</button></div>
+<div class="gw-kinds-bar" id="gwKinds" hidden></div>
 <div class="list" id="gwModels"></div>
 <div id="gwMedia"></div>
 <div class="row-head"><span class="label" data-t>Recent calls</span><span class="grow"></span><span class="note" id="callsNote"></span></div>

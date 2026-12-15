@@ -59,11 +59,11 @@ function serve(lang) {
 // the kinds' heads, in each language's words (i18n.js), and a word of the
 // rerank kind's to search by
 const words = {
-  en: { heads: ["Image models", "Video models", "Embedding models", "Rerank models", "Speech to text", "Text to speech"], rerank: "rerank models", none: "No models match “zzz”" },
-  zh: { heads: ["图像模型", "视频模型", "嵌入模型", "重排序模型", "语音转文字", "文字转语音"], rerank: "重排序", none: "没有和“zzz”匹配的模型" },
-  "zh-TW": { heads: ["影像模型", "影片模型", "嵌入模型", "重排序模型", "語音轉文字", "文字轉語音"], rerank: "重排序", none: "沒有和「zzz」匹配的模型" },
-  ja: { heads: ["画像モデル", "動画モデル", "埋め込みモデル", "リランクモデル", "音声からテキスト", "テキストから音声"], rerank: "リランク", none: "「zzz」に一致するモデルはありません" },
-  de: { heads: ["Bildmodelle", "Videomodelle", "Embedding-Modelle", "Rerank-Modelle", "Sprache zu Text", "Text zu Sprache"], rerank: "rerank-modelle", none: "Keine Modelle passen zu „zzz“" },
+  en: { all: "All", chat: "Chat models", heads: ["Image models", "Video models", "Embedding models", "Rerank models", "Speech to text", "Text to speech"], rerank: "rerank models", none: "No models match “zzz”" },
+  zh: { all: "全部", chat: "对话模型", heads: ["图像模型", "视频模型", "嵌入模型", "重排序模型", "语音转文字", "文字转语音"], rerank: "重排序", none: "没有和“zzz”匹配的模型" },
+  "zh-TW": { all: "全部", chat: "對話模型", heads: ["影像模型", "影片模型", "嵌入模型", "重排序模型", "語音轉文字", "文字轉語音"], rerank: "重排序", none: "沒有和「zzz」匹配的模型" },
+  ja: { all: "すべて", chat: "チャットモデル", heads: ["画像モデル", "動画モデル", "埋め込みモデル", "リランクモデル", "音声からテキスト", "テキストから音声"], rerank: "リランク", none: "「zzz」に一致するモデルはありません" },
+  de: { all: "Alle", chat: "Chat-Modelle", heads: ["Bildmodelle", "Videomodelle", "Embedding-Modelle", "Rerank-Modelle", "Sprache zu Text", "Text zu Sprache"], rerank: "rerank-modelle", none: "Keine Modelle passen zu „zzz“" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -145,17 +145,82 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await find.fill("");
         await listOf("speech").waitFor();
 
-        // folding Models folds the kinds with it
+        // kind filter strip above the chat list jumps straight to any kind
+        const strip = page.locator("#gwKinds");
+        assert(await strip.isVisible(), "kind filter strip shows when multiple kinds exist");
+        const tab = (k) => strip.locator(`.opt[data-seg="${k}"]`);
+        assert.deepEqual(await strip.locator(".opt").evaluateAll((bs) => bs.map((b) => b.firstChild.textContent)), [w.all, w.chat, ...w.heads]);
+        assert.deepEqual(await strip.locator(".opt em").allTextContents(), ["16", "2", "2", "1", "8", "1", "1", "1"]);
+        assert.equal(await tab("").getAttribute("aria-pressed"), "true");
+
+        // picking Text to speech hides chat models and other kinds, showing speech right under the strip
+        await tab("speech").click();
+        assert.equal(await tab("speech").getAttribute("aria-pressed"), "true");
+        assert(await page.locator("#gwModels").isHidden(), "chat list hides when filtering to speech");
+        assert.deepEqual(await heads.locator(".fold .label").allTextContents(), [w.heads[5]]);
+        assert.deepEqual(await page.locator("#gwMedia .row.model .name").allTextContents(), ["acme/gpt-4o-mini-tts"]);
+
+        // picking Embedding models (currently folded) opens all 8 immediately without changing saved fold
+        await tab("embedding").click();
+        assert(await listOf("embedding").isVisible(), "picking a folded kind shows its models open");
+        assert.equal(await listOf("embedding").locator(".row.model").count(), 8);
+        assert.equal(await kind("embedding").locator(".fold").isDisabled(), true);
+
+        // combining kind filter + search narrows within that kind and updates counts across all tabs
+        await find.fill("gpt");
+        assert.deepEqual(await strip.locator(".opt em").allTextContents(), ["3", "1", "1", "0", "0", "0", "0", "1"]);
+        await page.locator("#gwModels .none").waitFor();
+        assert.equal(await page.locator("#gwMedia .gw-kind").count(), 0);
+        await tab("speech").click();
+        assert(await page.locator("#gwModels").isHidden());
+        assert.deepEqual(await page.locator("#gwMedia .row.model .name").allTextContents(), ["acme/gpt-4o-mini-tts"]);
+        await find.fill("");
+
+        // picking Chat models hides #gwMedia and shows chat models alone
+        await tab("chat").click();
+        assert(await page.locator("#gwModels").isVisible());
+        assert.equal(await page.locator("#gwModels .row.model").count(), 2);
+        assert(await page.locator("#gwMedia").isHidden());
+
+        // returning to All restores every kind and keeps embedding folded as saved
+        await tab("").click();
+        assert(await page.locator("#gwMedia").isVisible());
+        assert.equal(await heads.count(), 6);
+        assert(await listOf("embedding").isHidden(), "saved fold stays when back on All");
+
+        // folding Models folds the strip and kinds with it
         await page.locator("#foldModels").click();
+        assert(await strip.isHidden());
         assert(await page.locator("#gwMedia").isHidden());
         await page.locator("#foldModels").click();
+        assert(await strip.isVisible());
         assert(await page.locator("#gwMedia").isVisible());
 
-        // nothing runs past the page's edge
-        const over = await page.evaluate(() => [...document.querySelectorAll("#gwMedia .gw-kind, #gwMedia .row.model")].filter((e) => e.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5).map((e) => e.textContent));
+        // nothing runs past the page's edge (strip scrolls inside itself on narrow widths)
+        const over = await page.evaluate(() => [...document.querySelectorAll("#gwKinds, #gwKinds .segs, #gwMedia .gw-kind, #gwMedia .row.model")].filter((e) => e.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5).map((e) => e.textContent));
         assert.deepEqual(over, []);
         assert.deepEqual(errors, []);
       });
     }
   }
+
+  test(`${engine}: kind filter strip stays hidden with chat models alone`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" }));
+    const context = await browser.newContext({ viewport: { width: 900, height: 800 }, reducedMotion: "reduce" });
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const chatOnly = { ...providers, gateway: { ...providers.gateway, media: [] } };
+    await page.route("**/*", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/api/providers") return route.fulfill({ json: chatOnly });
+      return serve("en")(route);
+    });
+    t.after(() => browser.close());
+    await page.goto("http://magpie.test/?view=gateway&lang=curl");
+    await page.locator("#gwModels .row.model").first().waitFor();
+    assert(await page.locator("#gwKinds").isHidden(), "no kind strip when only chat models exist");
+    assert.deepEqual(errors, []);
+  });
 }
