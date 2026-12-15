@@ -48,6 +48,8 @@ func TestKeyHereRekeysEveryAgent(t *testing.T) {
 	os.MkdirAll(filepath.Join(home, ".astrbot", "data"), 0o755)
 	os.WriteFile(filepath.Join(home, ".astrbot", "data", "cmd_config.json"), []byte(astrbotConfig), 0o644)
 	qwenpawFixture(t, home)
+	// Open DeepTutor, once it has made its model catalog
+	deeptutorFixture(t, home)
 	setPort(t, 3591)
 	var wired []*Agent
 	for _, a := range All() {

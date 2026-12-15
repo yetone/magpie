@@ -122,6 +122,16 @@ func deeptutorSandbox(t *testing.T, body string) (home, path string) {
 	return home, path
 }
 
+// deeptutorFixture puts Open DeepTutor's model catalog, as it writes it
+// at its first start, where this OS's Open DeepTutor keeps it under home
+// (the config folder All() reads), so the every-agent tests can connect
+// it: before that file is there, its Apply refuses (errDeepTutorFirst).
+func deeptutorFixture(t *testing.T, home string) {
+	t.Helper()
+	_, cfg := homes()
+	writeFile(t, filepath.Join(deeptutorHome(home, cfg), "data", "user", "settings", "model_catalog.json"), deeptutorUser)
+}
+
 func deeptutorAgent(home string) *Agent {
 	return deeptutor(home, filepath.Join(home, ".config"))
 }

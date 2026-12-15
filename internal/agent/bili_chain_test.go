@@ -32,6 +32,8 @@ func TestBiliChainIsStillMagpie(t *testing.T) {
 	t.Setenv("ASTRBOT_ROOT", "")
 	writeFile(t, filepath.Join(home, ".astrbot", "data", "cmd_config.json"), astrbotConfig)
 	qwenpawFixture(t, home)
+	// Open DeepTutor, once it has made its model catalog
+	deeptutorFixture(t, home)
 	setPort(t, 3592)
 	const gw = "http://127.0.0.1:3592"
 	const lane = "http://127.0.0.1:18787/bili/"
