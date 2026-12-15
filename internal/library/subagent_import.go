@@ -225,11 +225,11 @@ func findSubagentsAt(input string) (p *SubagentProbe, tmp string, err error) {
 		}
 		p.root, p.src = dir, Source{Kind: "folder", Dir: realDir(dir)}
 	} else {
-		root, t, src, err := fetchSourceRoot(input)
+		root, t, src, skillsOnly, err := fetchSourceRoot(input)
 		if err != nil {
 			return nil, "", err
 		}
-		if tooBig.has(src) {
+		if skillsOnly {
 			// only its skills' folders were fetched (skilltree.go)
 			os.RemoveAll(t)
 			return nil, "", fmt.Errorf("%s is too big to download whole: paste the link to the folder its subagents are in", src.Repo)

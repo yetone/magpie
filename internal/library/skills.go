@@ -1346,11 +1346,26 @@ func fetch(src Source) (string, error) {
 // and its job is told how far it has come (download.go).
 func fetchPart(ctx context.Context, src Source, name string) (dir string, part bool, err error) {
 	if src.Kind == "git" {
-		dir, err = fetchGit(ctx, src)
-		return dir, false, stopped(ctx, err)
+		dir, err = fetchGit(ctx, src, gitKeep{name: name})
+	} else {
+		dir, err = fetchWhole(ctx, src, name)
 	}
-	dir, err = fetchWhole(ctx, src, name)
 	return dir, tooBig.has(src) && (src.Path != "" || name != ""), stopped(ctx, err)
+}
+
+// fetchFolder is fetch for a caller that needs the folder path of the
+// repository whole, more than the skills in it: a plugin's, or the
+// subagents' a link points to. A git repository too big to fetch whole
+// is fetched only for that folder (fetchGit). One on GitHub is fetch's:
+// skillsOnly says only its skills' folders were (fetchSkillFiles).
+func fetchFolder(src Source, path string) (dir string, skillsOnly bool, err error) {
+	if src.Kind == "git" {
+		src.Path = path
+		dir, err = fetchGit(context.Background(), src, gitKeep{folder: true})
+		return dir, false, err
+	}
+	dir, err = fetch(src)
+	return dir, err == nil && tooBig.has(src), err
 }
 
 // wholeTimeout is how long a repository's whole download may take; a
@@ -2430,15 +2445,35 @@ type fetched struct {
 
 func (f *fetcher) fetch(src Source) (string, error) {
 	key := src.Repo + "@" + src.Ref
-	g := f.get(key, src)
+	do := func(src Source) (string, bool, error) { return fetchPart(context.Background(), src, "") }
+	g := f.get(key, src, do)
 	if g.part && !inRepoDir(src.Path, g.under) {
-		g = f.get(key+"@"+src.Path, src)
+		g = f.get(key+"@"+src.Path, src, do)
 	}
 	return g.dir, g.err
 }
 
-// get is the fetch kept under key, made from src the first time.
-func (f *fetcher) get(key string, src Source) *fetched {
+// folder is fetch for the folder path of the repository, wanted whole
+// (fetchFolder): a plugin's.
+func (f *fetcher) folder(src Source, path string) (string, error) {
+	if src.Kind != "git" {
+		return f.fetch(src)
+	}
+	src.Path = path
+	key := "folder " + src.Repo + "@" + src.Ref
+	do := func(src Source) (string, bool, error) {
+		dir, _, err := fetchFolder(src, src.Path)
+		return dir, tooBig.has(src) && src.Path != "", err
+	}
+	g := f.get(key, src, do)
+	if g.part && !inRepoDir(path, g.under) {
+		g = f.get(key+"@"+path, src, do)
+	}
+	return g.dir, g.err
+}
+
+// get is the fetch kept under key, made from src by do the first time.
+func (f *fetcher) get(key string, src Source, do func(Source) (string, bool, error)) *fetched {
 	f.mu.Lock()
 	if f.got == nil {
 		f.got = map[string]*fetched{}
@@ -2450,7 +2485,7 @@ func (f *fetcher) get(key string, src Source) *fetched {
 	}
 	f.mu.Unlock()
 	g.once.Do(func() {
-		g.dir, g.part, g.err = fetchPart(context.Background(), src, "")
+		g.dir, g.part, g.err = do(src)
 		g.under = src.Path
 		if g.err == nil {
 			f.mu.Lock()
