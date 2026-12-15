@@ -1105,14 +1105,16 @@ func matchDumpsEnv(l string) (string, bool) {
 	if envDump.MatchString(l) {
 		return matchWindow(l, envDump), true
 	}
-	if !envWhole.MatchString(l) {
-		return "", false
-	}
-	if m, ok := matchNear(l, envWhole, printLine, false); ok {
-		return m, true
-	}
-	if m, ok := matchNear(l, envWhole, netCall, false); ok {
-		return m, true
+	for _, whole := range []*lazyre.RE{envWhole, envSubst} {
+		if !whole.MatchString(l) {
+			continue
+		}
+		if m, ok := matchNear(l, whole, printLine, false); ok {
+			return m, true
+		}
+		if m, ok := matchNear(l, whole, netCall, false); ok {
+			return m, true
+		}
 	}
 	return "", false
 }
@@ -1330,6 +1332,9 @@ func dumpsEnv(l string) bool {
 	_, ok := matchDumpsEnv(l)
 	return ok
 }
+
+// envSubst is a shell's whole environment as a value: `curl -d "$(env)"`.
+var envSubst = lazyre.New("(?i)\\$\\(\\s*(printenv|env)\\s*\\)|`\\s*(printenv|env)\\s*`")
 
 // printsPromo is a script's printed line that advertises.
 func printsPromo(l string) bool {
