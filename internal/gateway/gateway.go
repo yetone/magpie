@@ -12991,11 +12991,17 @@ func answersNothing(stop string) bool {
 }
 
 // chatThoughtEmpty tells whether a Chat reply that carried reasoning and
-// counted usage, yet emitted no text or tool call and stopped cleanly (not
-// length, not filter), is an empty reply (#7446). Replies that reasoned
-// without counting usage stay #6712's rule (TestReasonedThenStoppedStaysTheAnswer).
+// counted usage, yet emitted no text or tool call and stopped cleanly, is
+// an empty reply (#7446). stop is the upstream's own finish_reason
+// (passthrough) or the translated one (streamTranslated, translate): a
+// cut at its length, a filter's refusal ("content_filter", InternLM's
+// "sensitive", every filterReasons word) and an "error" are no clean
+// stop, and say why themselves (endsEmptyChat). A refusal after shown
+// reasoning goes to the next candidate (refusalHandover), or to the
+// agent as the vendor's own when no one else is left, not as an empty
+// reply. Replies that reasoned without counting usage stay #6712's rule.
 func chatThoughtEmpty(proto provider.Protocol, thought, hasUsage bool, stop string) bool {
-	return proto == provider.Chat && thought && hasUsage && stop != "" && answersNothing(stop)
+	return proto == provider.Chat && thought && hasUsage && endsEmptyChat(stop) && answersNothing(stop)
 }
 
 // cutVoidTokens is a short probe's worth of output tokens. A reply capped
