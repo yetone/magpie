@@ -242,6 +242,7 @@ var cliForRoute = map[string]string{
 	"GET /api/library/native":              "magpie library native",
 	"POST /api/library/{what}/{action}":    "magpie library",
 	"POST /api/library/skills/diff":        "magpie library skill diff",
+	"POST /api/memory/digest":              "magpie library instructions memory",
 	"GET /api/plugins":                     "magpie plugin",
 	"POST /api/plugins/{op}":               "magpie plugin",
 	"GET /api/login/usage":                 "magpie quota",
@@ -525,7 +526,6 @@ var notYet = map[string]string{
 	"GET /api/memory":                            L,  // memory.go
 	"POST /api/memory":                           L,  // memory.go
 	"GET /api/memory/stats":                      L,  // memory.go
-	"POST /api/memory/digest":                    L,  // memory.go
 	"POST /api/memory/remove":                    L,  // memory.go
 	"POST /api/memory/status":                    L,  // memory.go
 	"GET /api/memory/distill":                    L,  // memory_distill.go

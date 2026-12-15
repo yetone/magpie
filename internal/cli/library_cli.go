@@ -13,6 +13,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/yetone/magpie/internal/library"
+	"github.com/yetone/magpie/internal/memory"
 )
 
 const libraryUsage = `magpie library                     what the library gives each agent: instructions, MCP servers, skills
@@ -20,6 +21,12 @@ const libraryUsage = `magpie library                     what the library gives 
   magpie library instructions        print the shared instructions
   magpie library instructions set <file|->   replace them with a file's text (- for stdin)
   magpie library instructions agents <a,b…|none>   the agents that get them
+  magpie library instructions extra [--json]   the agents that get instructions of their own besides them
+  magpie library instructions extra <agent> [--json]   what that agent gets besides them
+  magpie library instructions extra <agent> <text…>|--file <f>|-|none   set it ("" or none takes it out; a text
+                                     with a word starting with - goes after --); agents reading one file share it
+  magpie library instructions memory [on|off]   whether memory's summary goes into the instructions too
+  magpie library instructions memory why [on|off]   whether that summary gives each memory's why
   magpie library mcp add <name> <url | command args…> [agents=a,b…] [header=K=V…] [env=K=V…] [timeout=SECS] [call-timeout=SECS] [idle=SECS|never] [--local]
                                      header= is for a URL, env= for a command; the program's own words go after --
   magpie library mcp set <name> header=K=V | header-=K | env=K=V | env-=K | timeout=SECS | call-timeout=SECS | idle=SECS|never   change one setting of a server
@@ -106,6 +113,12 @@ func libraryCmd(args []string) error {
 				fmt.Println()
 			}
 			return nil
+		}
+		switch rest[0] {
+		case "extra":
+			return instrExtraCmd(rest[1:])
+		case "memory":
+			return instrMemoryCmd(rest[1:])
 		}
 		switch {
 		case rest[0] == "set" && len(rest) == 2:
@@ -960,4 +973,298 @@ func printSkillDiff(name, path string) error {
 		}
 	}
 	return nil
+}
+
+func libraryUsageErr() error { return fmt.Errorf("usage:\n  %s", libraryUsage) }
+
+// instrExtraCmd is magpie library instructions extra …: what one agent
+// gets besides the shared instructions, listed, shown, set or taken out.
+// Agents reading one file (Same) are one row, and the text is kept for
+// the row's agent, whose part the file holds.
+func instrExtraCmd(args []string) error {
+	// --json, before a "--" that ends the options, asks for JSON, and only
+	// a form that changes nothing takes it
+	end := slices.Index(args, "--")
+	if end < 0 {
+		end = len(args)
+	}
+	head := slices.DeleteFunc(slices.Clone(args[:end]), func(a string) bool { return a == "--json" })
+	asJSON := len(head) < end
+	args = append(head, args[end:]...)
+	if asJSON && len(args) > 1 {
+		return errors.New("--json goes only with what shows them (instructions extra --json, instructions extra <agent> --json): nothing was changed")
+	}
+	if len(args) > 0 && strings.HasPrefix(args[0], "-") {
+		return libraryUsageErr()
+	}
+	v, err := library.ReadInstructions()
+	if err != nil {
+		return err
+	}
+	if len(args) == 0 {
+		return listInstrExtra(v, asJSON)
+	}
+	row, err := instrRow(v, args[0])
+	if err != nil {
+		return err
+	}
+	if len(args) == 1 {
+		if asJSON {
+			e := json.NewEncoder(os.Stdout)
+			e.SetIndent("", "  ")
+			return e.Encode(extraJSON(row))
+		}
+		if row.Extra == "" {
+			fmt.Println(muted.Render("Nothing for " + row.Agent + " besides the shared instructions · magpie library instructions extra " + row.Agent + " <text…>"))
+			return nil
+		}
+		fmt.Println(bold.Render(row.Name), muted.Render(row.Path))
+		if !row.On {
+			fmt.Println(amber.Render("!"), muted.Render("not switched on for instructions, so not written into its file · magpie library instructions agents …"))
+		}
+		fmt.Println(row.Extra)
+		return nil
+	}
+	text, err := instrTextArg(args[1:], true, libraryUsageErr)
+	if err != nil {
+		return err
+	}
+	// a twin's own text is taken out with this one set only when it is
+	// the same text, or the row stood in with it and is emptied; one that
+	// differs refuses the change (library's twinExtrasToDrop). Said so
+	// when what went had held something else.
+	had := map[string]string{}
+	for _, s := range row.Same {
+		had[s] = library.ExtraText(s)
+	}
+	res, err := library.SaveInstructions(library.InstructionsChange{Extra: map[string]*string{row.Agent: &text}})
+	if err != nil {
+		return err
+	}
+	for _, s := range row.Same {
+		if x := had[s]; x != "" && x != strings.TrimSpace(text) && library.ExtraText(s) == "" {
+			fmt.Println(amber.Render("!"), muted.Render(s+" reads the same file and its own text, which the row showed, was taken out with it (kept in the backup)"))
+		}
+	}
+	if !strings.EqualFold(args[0], row.Agent) && slices.ContainsFunc(row.Same, func(s string) bool { return strings.EqualFold(s, args[0]) }) {
+		fmt.Println(muted.Render(args[0] + " reads the file of " + row.Agent + " (" + row.Path + "): it was kept for " + row.Agent + ", the file's owner, and both read it"))
+	}
+	if strings.TrimSpace(text) == "" {
+		fmt.Println(green.Render("✓"), row.Agent, "gets nothing besides the shared instructions now")
+	} else {
+		fmt.Println(green.Render("✓"), row.Agent, "gets this besides the shared instructions")
+	}
+	if !row.On {
+		fmt.Println(amber.Render("!"), row.Agent, "isn't switched on for instructions, so nothing is written into its file till it is:")
+		fmt.Println(muted.Render("  magpie library instructions agents <a,b…>  (the agents on now, and " + row.Agent + ")"))
+	}
+	return printInstrResult(res)
+}
+
+// instrTextArg reads the text argument(s) of instructions extra: a plain
+// phrase, -- followed by a non-empty phrase (so a word starting with - isn't
+// mistaken for a switch), --file <f>, - (stdin), "" or (when allowNone) none.
+// Bare "--" and unknown switches are refused so nothing is written or cleared
+// by mistake.
+func instrTextArg(rest []string, allowNone bool, usage func() error) (string, error) {
+	if len(rest) == 0 {
+		return "", usage()
+	}
+	dash := func(a string) bool { return strings.HasPrefix(a, "-") }
+	switch {
+	case rest[0] == "--":
+		if len(rest) == 1 {
+			return "", errors.New("give the text after -- (or use \"\" or none to take it out): nothing was changed")
+		}
+		return strings.Join(rest[1:], " "), nil
+	case len(rest) == 1 && rest[0] == "-":
+		b, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			return "", err
+		}
+		return string(b), nil
+	case len(rest) == 2 && rest[0] == "--file":
+		b, err := os.ReadFile(rest[1])
+		if err != nil {
+			return "", err
+		}
+		return string(b), nil
+	case len(rest) == 1 && (rest[0] == "" || allowNone && rest[0] == "none"):
+		return "", nil
+	case slices.ContainsFunc(rest, func(a string) bool { return a == "--help" || a == "-h" }):
+		return "", usage()
+	case slices.ContainsFunc(rest, dash):
+		return "", fmt.Errorf("%s isn't an option here: a text with a word starting with - goes after --, or in --file <f> or - (standard input); nothing was changed", rest[slices.IndexFunc(rest, dash)])
+	default:
+		return strings.Join(rest, " "), nil
+	}
+}
+
+// printInstrResult prints what was written and what wasn't, and is an
+// error when anything wasn't: a project or agent left as it was is not
+// done, and a script told it succeeded would go on as if it were.
+func printInstrResult(res *library.Result) error {
+	if res == nil {
+		return nil
+	}
+	if len(res.Changed) > 0 {
+		fmt.Println(green.Render("✓"), "written into", strings.Join(res.Changed, ", "))
+	}
+	if len(res.Problems) == 0 {
+		return nil
+	}
+	var names []string
+	for _, p := range res.Problems {
+		fmt.Println(amber.Render("!"), p.Agent, muted.Render(p.What+":"), p.Error)
+		if !slices.Contains(names, p.Agent) {
+			names = append(names, p.Agent)
+		}
+	}
+	return fmt.Errorf("not written everywhere: %s left as they were (see above)", strings.Join(names, ", "))
+}
+
+// instrRow is the Instructions page's row of the agent named a: its own
+// row, or one it shares a file in (Same), by id, or by name through
+// library.Takes. An agent with no row is refused: nothing is written.
+func instrRow(v *library.InstructionsView, a string) (library.AgentInstructions, error) {
+	find := func(id string) (library.AgentInstructions, bool) {
+		for _, r := range v.Agents {
+			if strings.EqualFold(r.Agent, id) || slices.ContainsFunc(r.Same, func(s string) bool { return strings.EqualFold(s, id) }) {
+				return r, true
+			}
+		}
+		return library.AgentInstructions{}, false
+	}
+	if r, ok := find(a); ok {
+		return r, nil
+	}
+	if id, err := library.Takes(a, "instructions"); err == nil {
+		if r, ok := find(id); ok {
+			return r, nil
+		}
+	}
+	return library.AgentInstructions{}, fmt.Errorf("magpie writes no instructions file for %s here (magpie library instructions extra lists the agents that have one): nothing was changed", a)
+}
+
+func extraJSON(r library.AgentInstructions) map[string]any {
+	same := r.Same
+	if same == nil {
+		same = []string{}
+	}
+	return map[string]any{"agent": r.Agent, "name": r.Name, "same": same, "on": r.On, "path": r.Path, "text": r.Extra}
+}
+
+// listInstrExtra prints the rows that get something besides the shared
+// instructions.
+func listInstrExtra(v *library.InstructionsView, asJSON bool) error {
+	out := []map[string]any{}
+	var rows []library.AgentInstructions
+	for _, r := range v.Agents {
+		if r.Extra != "" {
+			rows = append(rows, r)
+			out = append(out, extraJSON(r))
+		}
+	}
+	if asJSON {
+		e := json.NewEncoder(os.Stdout)
+		e.SetIndent("", "  ")
+		return e.Encode(out)
+	}
+	if len(rows) == 0 {
+		fmt.Println(muted.Render("No agent gets anything besides the shared instructions · magpie library instructions extra <agent> <text…>"))
+		return nil
+	}
+	for _, r := range rows {
+		on := green.Render("on")
+		if !r.On {
+			on = amber.Render("off")
+		}
+		ids := r.Agent
+		if len(r.Same) > 0 {
+			ids += " (with " + strings.Join(r.Same, ", ") + ")"
+		}
+		fmt.Println(bold.Render(ids), on, muted.Render(r.Path))
+		fmt.Println(" ", strings.ReplaceAll(r.Extra, "\n", "\n  "))
+	}
+	return nil
+}
+
+// instrMemoryCmd is magpie library instructions memory …: whether
+// memory's summary goes into the instructions, and whether it gives each
+// memory's why, as the Memory page's switches (POST /api/memory/digest).
+func instrMemoryCmd(args []string) error {
+	why := len(args) > 0 && args[0] == "why"
+	if why {
+		args = args[1:]
+	}
+	if len(args) > 1 || len(args) == 1 && args[0] != "on" && args[0] != "off" {
+		return libraryUsageErr()
+	}
+	if len(args) == 0 {
+		on, agents, err := library.MemoryInInstructions()
+		if err != nil {
+			return err
+		}
+		omit, err := memory.DigestOmitWhy()
+		if err != nil {
+			return err
+		}
+		if why {
+			fmt.Println("each memory's why:", onOff(!omit))
+			return nil
+		}
+		fmt.Println("memory's summary in the instructions:", onOff(on))
+		if len(agents) == 0 {
+			fmt.Println(muted.Render("  no agent is switched on for instructions · magpie library instructions agents <a,b…>"))
+		} else {
+			fmt.Println(muted.Render("  for " + strings.Join(agents, ", ")))
+		}
+		fmt.Println(muted.Render("  each memory's why: " + onOff(!omit)))
+		return nil
+	}
+	on := args[0] == "on"
+	var res *library.Result
+	var err error
+	if why {
+		res, err = library.SetMemoryDigestOmitWhy(!on)
+	} else {
+		res, err = library.SetMemoryInInstructions(on)
+		if err == nil && on {
+			// the summary the agents get is the one last published: one
+			// never published yet is published now
+			var r2 *library.Result
+			if r2, err = library.PublishMemory(false); r2 != nil {
+				res = mergeResults(res, r2)
+			}
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if why {
+		fmt.Println(green.Render("✓"), "each memory's why:", onOff(on))
+	} else {
+		fmt.Println(green.Render("✓"), "memory's summary in the instructions:", onOff(on))
+	}
+	return printInstrResult(res)
+}
+
+func mergeResults(a, b *library.Result) *library.Result {
+	if a == nil {
+		return b
+	}
+	for _, c := range b.Changed {
+		if !slices.Contains(a.Changed, c) {
+			a.Changed = append(a.Changed, c)
+		}
+	}
+	a.Problems = append(a.Problems, b.Problems...)
+	return a
+}
+
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+	return "off"
 }
