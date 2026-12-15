@@ -88,7 +88,7 @@ const look = (page) => page.evaluate(() => {
     sub: r.querySelector(".sub").textContent,
     button: r.querySelector("button.text").textContent,
     afterImages: r.previousElementSibling?.id === "redactImagesRow",
-    inAdvanced: r.parentElement.id === "findMoreList",
+    inAdvanced: r.parentElement.id === "findMore",
     inside: b.left >= list.left - 1 && b.right <= list.right + 1 && btn.right <= b.right + 1,
     wide: document.documentElement.scrollWidth > document.documentElement.clientWidth,
     pill: document.querySelector("#redactImagesRow .static-pill")?.textContent || "",

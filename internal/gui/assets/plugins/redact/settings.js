@@ -610,16 +610,11 @@ function renderMaskActions(s) {
 // read on this computer and covered where masking finds a value in it
 // (internal/imgmask), on unless turned off; Unavailable where this system
 // has no reader, so such images go as written. Holding a request back
-// for an image left unread is rare, so it sits under Advanced. While
-// nothing is masked it waits, as the model and the rules do. PP-OCR's
-// row (ocrRow) is under Advanced too, on every system (rigentei on X: it
-// was beside Text in images in Docker and under Advanced on Windows),
-// which opens of itself where nothing reads images yet, so the download
-// that makes Unavailable go is in sight; once opened or closed by hand,
-// it stays so.
-let imagesMoreOpen = null;
+// for an image left unread is rare, so it sits under Advanced (findFold),
+// with PP-OCR's row (ocrRow) on every system (rigentei on X: it was
+// beside Text in images in Docker and under Advanced on Windows). While
+// nothing is masked it waits, as the model and the rules do.
 function imageRows(find, s, keep, why) {
-  $("#imageReaderRow")?.remove();
   const onOff = (on, fn) => segs([["off", t("Off")], ["on", t("On")]], on ? "on" : "off", (v) => fn(v === "on"));
   const r = el("div", "row pref");
   r.id = "redactImagesRow";
@@ -634,26 +629,61 @@ function imageRows(find, s, keep, why) {
   }
   r.append(who, val);
   find.append(r);
-  let d = $("#findMore");
-  if (!d) {
-    let inner;
-    [d, inner] = advFold({ open: (imagesMoreOpen ?? !s.imageReader) || !!s.redactImagesStrict, keep: (o) => { imagesMoreOpen = o; }, inner: "list prefs" });
-    d.id = "findMore";
-    inner.id = "findMoreList";
-    find.after(d);
+  if (s.redactImagesOff || why) {
+    clearTimeout(ocrTimer);
+    findFold("ocr", []);
+    return void findFold("img", []);
   }
-  const list = $("#findMoreList");
-  list.replaceChildren();
-  d.hidden = !!s.redactImagesOff || !!why;
-  if (d.hidden) return;
   const h = el("div", "row pref");
   h.id = "redactImagesStrictRow";
   const hw = el("div", "who"), hv = el("div", "val");
   hw.append(el("div", "name", t("Hold back requests with unread images")));
   hv.append(onOff(!!s.redactImagesStrict, (redactImagesStrict) => savePrefs({ ...keep, redactImagesStrict })));
   h.append(hw, hv);
-  list.append(h);
+  // open where nothing reads images yet, so PP-OCR's download, which
+  // makes Unavailable go, is in sight
+  findFold("img", [h], !!s.redactImagesStrict, !s.imageReader);
   ocrRow(s);
+}
+// findFold: How it's found's one Advanced (rigentei on X: the local
+// model's Models folder had an Advanced at the card's foot, and PP-OCR
+// with Hold back another right under it, two folds of model settings one
+// after the other). The card's last line, never between two of its rows
+// (the owner, 11-21), holding each part's rows in the card's order: the
+// local model's (pmfolder.js), PP-OCR's (ocrRow), then the images' own.
+// It goes when no part has a row. A part says whether a value of its
+// isn't its default (open: it opens, as Advanced does elsewhere) and
+// whether it wants it open while the user hasn't chosen (auto: nothing
+// reads images yet); once opened or closed by hand it stays so, a
+// redraw of the page included.
+const FOLD_PARTS = ["pm", "ocr", "img"];
+let findMoreOpen = null;
+function findFold(part, rows, open = false, auto = false) {
+  const find = $("#findList");
+  if (!find) return;
+  let box = $("#findMoreRow"), d = box?.querySelector("#findMore");
+  if (!box) {
+    if (!rows.length) return;
+    (box = el("div", "row-fold")).id = "findMoreRow";
+    [d] = advFold({ inner: false });
+    d.id = "findMore";
+    d.why = {};
+    // a toggle the page made (d.set) is not the user's choice
+    d.ontoggle = () => { if (d.open !== d.set) findMoreOpen = d.set = d.open; };
+    box.append(d);
+  }
+  for (const x of d.querySelectorAll(`:scope > [data-fold="${part}"]`)) x.remove();
+  const next = FOLD_PARTS.slice(FOLD_PARTS.indexOf(part) + 1).map((p) => d.querySelector(`:scope > [data-fold="${p}"]`)).find(Boolean) || null;
+  for (const x of rows) { x.dataset.fold = part; d.insertBefore(x, next); }
+  d.why[part] = rows.length ? [open, auto] : [false, false];
+  if (!d.querySelector(":scope > .row")) return void box.remove();
+  if (find.lastElementChild !== box) find.append(box);
+  const why = Object.values(d.why);
+  // opened of itself, it stays open when what opened it goes (the
+  // download that ends Unavailable is clicked in it)
+  if (findMoreOpen === null && why.some((w) => w[1])) findMoreOpen = true;
+  d.set = !!findMoreOpen || why.some((w) => w[0]);
+  if (d.open !== d.set) d.open = d.set;
 }
 // ocrRow: PP-OCR (rigentei on X), a reader for the text in images that
 // runs on this computer, downloaded once (/api/image-reader, pii's
@@ -664,8 +694,7 @@ let ocrState = null, ocrTimer = 0;
 function ocrRow(s) {
   clearTimeout(ocrTimer);
   const draw = (m, fresh) => {
-    $("#imageReaderRow")?.remove();
-    if (!m?.model || !$("#redactImagesRow")) return;
+    if (!m?.model || !$("#redactImagesRow")) return void findFold("ocr", []);
     if (fresh && s.imageReader !== m.reader) {
       s.imageReader = m.reader;
       const pill = $("#redactImagesRow .static-pill");
@@ -690,14 +719,13 @@ function ocrRow(s) {
     };
     val.append(b);
     r.append(who, val);
-    $("#findMoreList")?.prepend(r);
+    findFold("ocr", [r]);
     clearTimeout(ocrTimer);
     if (m.downloading) ocrTimer = setTimeout(load, 1000);
   };
   const got = (m) => { ocrState = m; draw(m, true); };
   const load = () => api("image-reader").then(got).catch(() => {});
   const act = (doing) => api("image-reader", { do: doing }).then(got).catch((e) => { statusTErr(e); load(); });
-  if (s.redactImagesOff || $("#findMore")?.hidden) return;
   draw(ocrState);
   load();
 }

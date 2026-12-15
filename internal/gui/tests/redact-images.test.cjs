@@ -73,7 +73,7 @@ const look = (page) => page.locator("#redactImagesRow").evaluate((r) => {
     pill: r.querySelector(".static-pill")?.textContent || "",
     inside: b.left >= list.left - 1 && b.right <= list.right + 1,
     wide: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-    more: more ? { hidden: more.hidden, open: more.open, after: document.querySelector("#findList").nextElementSibling === more } : null,
+    more: more ? { hidden: more.hidden, open: more.open, last: document.querySelector("#findList").lastElementChild === more.parentElement } : null,
     strict: document.querySelector("#redactImagesStrictRow .name")?.textContent || "",
   };
 });
@@ -93,7 +93,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(m.pill, "", "read on this computer");
         assert(!m.sub, "no secondary words");
         assert(m.inside && !m.wide, "inside the page");
-        assert.deepEqual(m.more, { hidden: false, open: false, after: true }, "the strict choice is folded under Advanced");
+        assert.deepEqual(m.more, { hidden: false, open: false, last: true }, "the strict choice is folded under Advanced, the card's last line");
         assert.equal(m.strict, w.strict);
 
         const before = await page.evaluate(() => [scrollX, scrollY, document.querySelector("#view-settings").scrollTop]);
@@ -108,8 +108,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(saved[0].redactWords, ["Nightjar"]);
         assert.deepEqual(await page.evaluate(() => [scrollX, scrollY, document.querySelector("#view-settings").scrollTop]), before, "the click moved nothing");
         m = await look(page);
-        assert.equal(m.more.hidden, true, "nothing to hold back while images are off");
-        assert.equal(await page.locator("#findMore").count(), 1, "one fold");
+        assert.equal(m.more, null, "nothing to hold back while images are off");
         assert.deepEqual(errors, []);
       });
     }
