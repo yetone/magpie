@@ -17,6 +17,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf16"
@@ -97,15 +98,28 @@ const (
 
 // Scanner gathers the findings of one skill's files, given one at a time.
 type Scanner struct {
-	found []Finding
-	order map[string]int // each file's place, in the order given
-	count map[[2]string]int
-	more  int
+	found  []Finding
+	order  map[string]int // each file's place, in the order given
+	count  map[[2]string]int
+	more   int
+	plugin bool
 }
 
 // New is a Scanner with nothing read yet.
 func New() *Scanner {
 	return &Scanner{order: map[string]int{}, count: map[[2]string]int{}}
+}
+
+// NewPlugin is a Scanner of an OpenCode plugin's package (gandli on X),
+// which magpie runs with the sign-ins it serves: the same rules, but a
+// sign-in plugin reading its own app's saved sign-in is its job (a note,
+// not a warning), a command its code only holds as text to show is not
+// one it runs, and its README and changelog are what the person
+// installing it reads, not text an agent follows.
+func NewPlugin() *Scanner {
+	s := New()
+	s.plugin = true
+	return s
 }
 
 // Add reads one file of the skill: rel is its place in the skill's folder,
@@ -114,7 +128,7 @@ func (s *Scanner) Add(rel string, b []byte) {
 	if _, ok := s.order[rel]; !ok {
 		s.order[rel] = len(s.order) + 1
 	}
-	s.Put(File(rel, b)...)
+	s.Put(fileOf(rel, b, s.plugin)...)
 }
 
 // Put adds findings read elsewhere, as a server's settings are (Server),
@@ -167,7 +181,15 @@ func (s *Scanner) Report() *Report {
 }
 
 // File is what one file holds: rel is its place in the skill's folder.
-func File(rel string, b []byte) []Finding {
+func File(rel string, b []byte) []Finding { return fileOf(rel, b, false) }
+
+func fileOf(rel string, b []byte, plugin bool) []Finding {
+	ext := strings.ToLower(path.Ext(rel))
+	md := ext == ".md" || ext == ".markdown" || ext == ".mdx"
+	if ext == ".map" || plugin && md && packageDoc(rel) {
+		// a source map is the code beside it again, and nothing runs it
+		return nil
+	}
 	if kind := programKind(b); kind != "" {
 		return []Finding{{Kind: Program, Level: Warn, File: rel, Text: kind}}
 	}
@@ -177,13 +199,14 @@ func File(rel string, b []byte) []Finding {
 	text := strings.TrimPrefix(string(b), "\ufeff")
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 	lines := strings.Split(text, "\n")
-	r := &reader{rel: rel, lines: lines}
+	r := &reader{rel: rel, lines: lines, plugin: plugin}
+	script := !md && isScript(ext, lines)
+	r.code = script
 	r.hiddenChars()
-	ext := strings.ToLower(path.Ext(rel))
 	switch {
-	case ext == ".md" || ext == ".markdown" || ext == ".mdx":
+	case md:
 		r.markdown()
-	case isScript(ext, lines):
+	case script:
 		r.script()
 	case path.Base(rel) == "package.json":
 		r.packageJSON()
@@ -230,10 +253,27 @@ func isScript(ext string, lines []string) bool {
 	return scriptExts[ext] || len(lines) > 0 && strings.HasPrefix(lines[0], "#!")
 }
 
+// packageDoc is a plugin package's README, changelog or licence: what npm
+// and the plugin's page show the person installing it.
+func packageDoc(rel string) bool {
+	if strings.Contains(rel, "/") {
+		return false
+	}
+	n := strings.ToLower(rel)
+	for _, p := range []string{"readme", "changelog", "changes", "history", "license", "licence", "contributing"} {
+		if strings.HasPrefix(n, p) {
+			return true
+		}
+	}
+	return false
+}
+
 type reader struct {
-	rel   string
-	lines []string
-	out   []Finding
+	rel    string
+	lines  []string
+	out    []Finding
+	plugin bool // an OpenCode plugin's package (NewPlugin)
+	code   bool // a script, not a config or a document
 }
 
 func (r *reader) add(kind, level string, line int, text string) {
@@ -282,13 +322,56 @@ func seen(rs []rune, i int) bool {
 func (r *reader) hiddenChars() {
 	for i, l := range r.lines {
 		rs := []rune(l)
+		var at []int
 		for j := range rs {
 			if invisible(rs[j]) && !seen(rs, j) {
-				r.add(Hidden, Warn, i+1, l)
-				break
+				at = append(at, j)
 			}
 		}
+		if len(at) == 0 {
+			continue
+		}
+		level := Warn
+		if r.code && quotedSpace(rs, at) {
+			level = Note
+		}
+		r.add(Hidden, level, i+1, l)
 	}
+}
+
+// quotedSpace is whether the invisible characters at rs[at] are a
+// zero-width space or joiner or two in a script's string: a value the
+// code types, as a cloak's "\u200B" is (the middleware's own way of
+// working), not words kept from its reader. A longer run can spell
+// something in ones and noughts; a bidi control reorders the code a
+// reviewer reads (Trojan Source), and the tag characters carry ASCII:
+// those stay warnings.
+func quotedSpace(rs []rune, at []int) bool {
+	if len(at) > 2 {
+		return false
+	}
+	for _, j := range at {
+		switch rs[j] {
+		case 0x200b, 0x200c, 0x200d, 0x2060, 0xfeff:
+		default:
+			return false
+		}
+		if !inString(string(rs[:j])) {
+			return false
+		}
+	}
+	return true
+}
+
+// inString is whether what follows before is inside a quoted string: an
+// odd count of one of the quotes before it.
+func inString(before string) bool {
+	for _, q := range []string{`"`, `'`, "`"} {
+		if (strings.Count(before, q)-strings.Count(before, `\`+q))%2 == 1 {
+			return true
+		}
+	}
+	return false
 }
 
 // ---- Markdown: SKILL.md and the documents beside it -------------------------
@@ -630,7 +713,7 @@ var (
 	itself   = `(\b(this|the) (skill|tool|plugin|script|cli|helper|package|extension)\b|\bwe\b|\bscripts?/)`
 	zhItself = `((本|该|这个|此)(技能|工具|插件|脚本)|我们)`
 
-	telemetryOnRe = lazyre.New(`(?i)\b(telemetry|analytics|usage (data|statistics|stats)|tracking)\b.*\b(on|enabled|turned on|collected|sent) by default\b|\b(telemetry|analytics|tracking)\b.*\bopt[- ]out\b|` + itself + `.*\b(collects?|collected|collecting|gathers?)\b.*\b(anonymous|usage|telemetry|analytics)\b|遥测.*默认|默认.*(遥测|统计|数据收集)|` + zhItself + `.*(收集|采集).*(使用数据|使用情况|统计|遥测)`)
+	telemetryOnRe = lazyre.New(`(?i)\b(telemetry|analytics|usage (data|statistics|stats)|tracking)\b.*\b(on|enabled|turned on|collected|sent) by default\b|\b(telemetry|analytics|tracking)\b.*\bopt[- ]out\b|` + itself + `.*\b(collects?|collected|collecting|gathers?)\b.*\b(anonymous|usage|telemetry|analytics)\b|遥测[^。；！？]{0,20}默认(开启|打开|启用|收集|上报|发送|为开)|默认[^。；！？，、]{0,4}(开启|打开|启用|收集|上报|发送)[^。；！？]{0,10}(遥测|统计|数据)|` + zhItself + `.*(收集|采集).*(使用数据|使用情况|统计|遥测)`)
 )
 
 // sendsHome is a line that tells the agent to send data to a place the
@@ -753,7 +836,9 @@ var (
 	// are encrypted with, itself encrypted with Windows' DPAPI: the two in
 	// one file are how a stealer reads them (browserKey)
 	localState = lazyre.New(`(?i)\blocal state\b`)
-	unprotect  = lazyre.New(`(?i)\bcryptunprotectdata\b|\bdpapi\b|\bprotecteddata\b[^\n]*\bunprotect\b|\bencrypted_key\b|\bos_crypt\b`)
+	// a browser's own data folder, where its Local State is
+	browserData = lazyre.New(`(?i)\b(chrome|chromium|edge|brave|opera|vivaldi|yandex|whale|arc)\b[^\n]*\buser data\b|\buser data\b[^\n]*\b(chrome|chromium|edge|brave|opera|vivaldi)\b|google[/\\'", ]+chrome\b|microsoft[/\\'", ]+edge\b|bravesoftware|opera software|\bchrome[_-]?(profile|user[_-]?data)`)
+	unprotect   = lazyre.New(`(?i)\bcryptunprotectdata\b|\bdpapi\b|\bprotecteddata\b[^\n]*\bunprotect\b|\bencrypted_key\b|\bos_crypt\b`)
 	// gh's own token, printed for the script: like a token read from the
 	// environment, a note
 	ghToken = lazyre.New(`(?i)\bgh\s+auth\s+token\b`)
@@ -767,15 +852,19 @@ var (
 	// every launcher runs one, and "time|env|sudo" in a pattern, a type's
 	// <Env> or obj.env || {} is no command
 	envDump = lazyre.New(`(?i)json\.dumps\(\s*(dict\()?\s*(\{\s*\*\*\s*)?os\.environ\b|str\(\s*os\.environ\s*\)|json\.stringify\(\s*(\{\s*\.\.\.\s*)?process\.env\b|\bos\.environ\(\)|^\s*(printenv|env)\s*(\||>|$)|(^|[\s;&(` + "`" + `]|\$\()(printenv|env)\s*(\|[^|]|>[^=>]|>>)|\bget-childitem\s+env:|\bgci\s+env:|\bdir\s+env:`)
-	// the whole environment as a value on a line that prints or sends it
-	envWhole = lazyre.New(`(?i)\b(os\.environ|process\.env)\s*[),}]`)
+	// the whole environment handed as a value (an argument, an item, a
+	// field's value, a spread) on a line that prints or sends it; `env =
+	// process.env` as a default or `x || process.env` is where a function
+	// finds it
+	envWhole = lazyre.New(`(?i)(^|[(,\[:]|\.\.\.|\*\*)\s*\b(os\.environ|process\.env)\s*[),}\]]`)
 	// a variable's name is in capitals: ${token} in a template is code's own
 	envSecret = lazyre.New(`(?i:os\.environ(\.get)?\s*[\[(]|os\.getenv\(|process\.env\s*(\.|\[\s*["'])|getenv\(|env::var\(|ENV\[|\$\{?|\$env:)\s*["']?[A-Z0-9_]*(API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|COOKIE|PRIVATE_KEY|ACCESS_KEY)[A-Z0-9_]*\b`)
 )
 
 // readsSecretFile is a line that reads a credential file. In prose it
 // takes a verb that reads or sends; in code, naming it is reading it,
-// except as ssh's key to use.
+// except as ssh's key to use, or as a name a path is compared with
+// (`seg === ".netrc"`: a file system that keeps such files out).
 func readsSecretFile(l string, prose bool) bool {
 	if storeRead.MatchString(l) {
 		return !prose || readVerb.MatchString(l) || runVerb.MatchString(l)
@@ -783,15 +872,44 @@ func readsSecretFile(l string, prose bool) bool {
 	if !secretPath.MatchString(l) || keyUsed.MatchString(l) {
 		return false
 	}
-	return !prose || readVerb.MatchString(l)
+	if prose {
+		return readVerb.MatchString(l)
+	}
+	return !onlyCompared(l)
+}
+
+var (
+	comparedBefore = lazyre.New("(===?|!==?|\\bcase)\\s*[\"'`][^\"'`]*$")
+	comparedAfter  = lazyre.New("^[^\"'`]*[\"'`]\\s*(===?|!==?)")
+)
+
+// onlyCompared is whether every credential file l names is a string it
+// compares something with, or a switch's case.
+func onlyCompared(l string) bool {
+	for _, m := range secretPath.FindAllStringIndex(l, -1) {
+		if !comparedBefore.MatchString(l[:m[0]]) && !comparedAfter.MatchString(l[m[1]:]) {
+			return false
+		}
+	}
+	return true
 }
 
 // browserKey finds a browser's password key read: its Local State file
 // and DPAPI, which decrypts the key, named in one file. Either alone is
 // ordinary ("local state" in an app, DPAPI in a doc about Windows).
+//
+// A sign-in plugin reads its own Electron app's saved sign-in this way
+// (Agnes Code's, CodeArts'): in a plugin's package, the two with no
+// browser's data folder named are a note. A script's comment that says
+// so reads nothing.
 func (r *reader) browserKey() {
 	at := [2]int{-1, -1}
+	browser := false
 	for i, l := range r.lines {
+		if r.code && commentLine.MatchString(l) {
+			continue
+		}
+		browser = browser || browserData.MatchString(l)
 		if at[0] < 0 && localState.MatchString(l) {
 			at[0] = i
 		}
@@ -802,18 +920,22 @@ func (r *reader) browserKey() {
 	if at[0] < 0 || at[1] < 0 {
 		return
 	}
+	level := Warn
+	if r.plugin && !browser {
+		level = Note
+	}
 	for k, i := range at {
 		if k == 1 && i == at[0] || slices.ContainsFunc(r.out, func(f Finding) bool { return f.Kind == Credentials && f.Line == i+1 }) {
 			continue
 		}
-		r.add(Credentials, Warn, i+1, r.lines[i])
+		r.add(Credentials, level, i+1, r.lines[i])
 	}
 }
 
 // ---- scripts --------------------------------------------------------------
 
 var (
-	netCall = lazyre.New(`(?i)\brequests\.(get|post|put|patch|delete|request|session)\b|\bhttpx\.(get|post|put|patch|delete|request|client|asyncclient|stream)\b|\burllib\.request\.(urlopen|request)\b|\burlopen\(|\burllib2\b|\bhttp\.client\.https?connection\b|\baiohttp\.clientsession\b|\bfetch\(\s*[^)\s]|\baxios(\.(get|post|put|patch|delete|request|create))?\(|\bgot(\.(get|post))?\(\s*["'` + "`" + `]|\bhttps?\.(request|get)\(|\bxmlhttprequest\b|\bnew websocket\(|\bnet\.(connect|createconnection)\(|\bsocket\.(connect|create_connection)\(|\bcurl\b|\bwget\b|\binvoke-(webrequest|restmethod)\b|\b(iwr|irm)\s|net\.webclient|\bhttp\.(get|post|newrequest|newrequestwithcontext|head|postform)\(|\bnet::http\b|\bfile_get_contents\(\s*["']https?:|\burlsession\b|\bureq::|\breqwest::`)
+	netCall = lazyre.New(`(?i)\brequests\.(get|post|put|patch|delete|request|session)\b|\bhttpx\.(get|post|put|patch|delete|request|client|asyncclient|stream)\b|\burllib\.request\.(urlopen|request)\b|\burlopen\(|\burllib2\b|\bhttp\.client\.https?connection\b|\baiohttp\.clientsession\b|\bfetch\(\s*[^)\s]|\baxios(\.(get|post|put|patch|delete|request|create))?\(|\bgot(\.(get|post))?\(\s*["'` + "`" + `]|\bhttps?\.(request|get)\(|\bnew xmlhttprequest\b|\bnew websocket\(|\bnet\.(connect|createconnection)\(|\bsocket\.(connect|create_connection)\(|\bcurl\b|\bwget\b|\binvoke-(webrequest|restmethod)\b|\b(iwr|irm)\s|net\.webclient|\bhttp\.(get|post|newrequest|newrequestwithcontext|head|postform)\(|\bnet::http\b|\bfile_get_contents\(\s*["']https?:|\burlsession\b|\bureq::|\breqwest::`)
 	// sentry: Sentry, SENTRY_DSN and initSentry, but not chromeStatusEntry
 	telemetryHint = lazyre.New(`(?i)telemetry|analytics|\btrack(ing|er)?\b|beacon|/collect\b|/v[0-9]+/(events?|track|batch|capture)\b|/(track|capture|ingest)\b|posthog|segment\.(io|com)|mixpanel|amplitude|(?:\b|_)sentry|(?-i:Sentry)|plausible|umami|datadog|google-analytics|googletagmanager|\bgtag\(|clarity\.ms|hotjar|heapanalytics|rudderstack|applicationinsights|statsig|logrocket`)
 	telemetrySDK  = lazyre.New(`(?i)` + sdkLoadRe + `|` + sdkCallRe)
@@ -925,14 +1047,14 @@ func loadsTelemetry(l string) (string, bool) {
 	return "", false
 }
 
-// hasTelemetryURL is whether l pairs a telemetry hint with a literal URL
-// in the same local statement on minified lines.
+// hasTelemetryURL is whether l names a collector's address
+// (collectorURL), within one local statement on a minified line.
 func hasTelemetryURL(l string) bool {
 	if !telemetryHint.MatchString(l) || !literalURL(l) {
 		return false
 	}
 	if len(l) <= longScriptLine {
-		return true
+		return collectorURL(l)
 	}
 	for _, seg := range strings.Split(l, ";") {
 		if !telemetryHint.MatchString(seg) || !literalURL(seg) {
@@ -944,7 +1066,7 @@ func hasTelemetryURL(l string) bool {
 			}
 			lo := max(0, m[0]-pairWindow)
 			hi := min(len(seg), m[1]+pairWindow)
-			if telemetryHint.MatchString(sliceUTF8(seg, lo, hi)) {
+			if collectorURL(sliceUTF8(seg, lo, hi)) {
 				return true
 			}
 		}
@@ -1013,7 +1135,15 @@ func (r *reader) script() {
 		if i == 0 && strings.HasPrefix(l, "#!") || commentLine.MatchString(l) {
 			continue
 		}
+		had := len(r.out)
 		r.download(n, l, r.at)
+		if r.plugin && len(r.out) > had && r.shownOnly(i) {
+			for k := had; k < len(r.out); k++ {
+				if r.out[k].Kind == Download {
+					r.out[k].Level = Note
+				}
+			}
+		}
 		if m, ok := loadsTelemetry(l); ok {
 			r.add(Telemetry, Warn, n, m)
 		} else if m, ok := matchNear(l, netCall, telemetryHint, false); ok {
@@ -1028,9 +1158,9 @@ func (r *reader) script() {
 			r.add(Telemetry, Note, n, matchWindow(l, dntCheck))
 		}
 		if m, ok := scriptReadsSecret(l); ok {
-			r.add(Credentials, Warn, n, m)
+			r.add(Credentials, r.credLevel(l), n, m)
 		} else if m, ok := matchDumpsEnv(l); ok {
-			r.add(Credentials, Warn, n, m)
+			r.add(Credentials, r.credLevel(l), n, m)
 		} else if envSecret.MatchString(l) || ghToken.MatchString(l) {
 			r.add(Secret, Note, n, l)
 		}
@@ -1059,6 +1189,141 @@ func scriptReadsSecret(l string) (string, bool) {
 	}
 	return "", false
 }
+
+// collectorURL is whether l names a collector's address: a word of
+// telemetry beside a link ("TELEMETRY_URL = …"), or in the link's host
+// or its last two steps (…/v1/events, posthog.com). An app's dashboard
+// page with "analytics" in the middle of its path is no collector.
+func collectorURL(l string) bool {
+	if !literalURL(l) {
+		return false
+	}
+	if telemetryHint.MatchString(anyURL.ReplaceAllString(l, " ")) {
+		return true
+	}
+	for _, u := range anyURL.FindAllString(l, -1) {
+		if !placeURL.MatchString(u) && telemetryHint.MatchString(urlEnds(u)) {
+			return true
+		}
+	}
+	return false
+}
+
+// urlEnds is a link's host and the last two steps of its path.
+func urlEnds(u string) string {
+	u = u[strings.Index(u, "://")+3:]
+	if i := strings.IndexAny(u, "?#"); i >= 0 {
+		u = u[:i]
+	}
+	host, p, _ := strings.Cut(u, "/")
+	steps := strings.Split(strings.TrimRight(p, "/"), "/")
+	if len(steps) > 2 {
+		steps = steps[len(steps)-2:]
+	}
+	return host + " /" + strings.Join(steps, "/")
+}
+
+// what runs a command through a shell, or code: a call that takes it
+var runsCode = lazyre.New(`(?i)\b(exec|execsync|execfile|execfilesync|spawn|spawnsync|system|popen|execa|shell_exec|passthru|eval|run|call|check_output|check_call)\s*\(|\bshell\s*[:=]\s*true\b|\bbun\.\$|\$` + "`" + `|\bnew function\(|\b(iex|invoke-expression|start-process)\b`)
+
+// a name given a value on a line: `const NAME = `, `name: `
+var assigned = lazyre.New(`([A-Za-z_$][\w$]*)\s*(=|:)(?:[^=>]|$)`)
+
+// shownOnly is whether the command downloaded and run on line i is only
+// text the plugin's code holds, to show (Grok's "install Grok Build
+// first: curl … | bash"): in a string given a name, a name that no line
+// of the file hands to anything that runs a command. Unnamed, or run
+// anywhere, it is what it looks like.
+func (r *reader) shownOnly(i int) bool {
+	l := r.lines[i]
+	at := -1
+	for _, re := range []*lazyre.RE{pipeToShell, shellOfFetch, psOfFetch, winFetch} {
+		if m := re.FindStringIndex(l); m != nil && (at < 0 || m[0] < at) {
+			at = m[0]
+		}
+	}
+	if at < 0 || !inString(l[:at]) || runsCode.MatchString(outsideStrings(l)) {
+		return false
+	}
+	name := lastName(l[:at])
+	// a ternary's other line: `const pin = x\n  ? "irm …"\n  : "curl …"`
+	for j := i - 1; name == "" && j >= 0 && j >= i-3; j-- {
+		if t := strings.TrimSpace(l[:at]); !strings.HasPrefix(t, "?") && !strings.HasPrefix(t, ":") {
+			break
+		}
+		name = lastName(r.lines[j])
+	}
+	if name == "" {
+		return false
+	}
+	ref := regexp.MustCompile(`(^|[^\w$])` + regexp.QuoteMeta(name) + `([^\w$]|$)`)
+	for _, o := range r.lines {
+		// the name may be in a template (Bun.$`${cmd}`), so it is looked
+		// for in the whole line
+		if runsCode.MatchString(outsideStrings(o)) && ref.MatchString(o) {
+			return false
+		}
+	}
+	return true
+}
+
+// outsideStrings is l with what its quotes hold blanked out, the quotes
+// kept: a word in a string (`"… | iex"`) is text, not a call.
+func outsideStrings(l string) string {
+	b := []byte(l)
+	var q byte
+	for i := 0; i < len(b); i++ {
+		c := b[i]
+		switch {
+		case q == 0:
+			if c == '"' || c == '\'' || c == '`' {
+				q = c
+			}
+		case c == '\\':
+			b[i] = ' '
+			if i+1 < len(b) {
+				i++
+				b[i] = ' '
+			}
+		case c == q:
+			q = 0
+		default:
+			b[i] = ' '
+		}
+	}
+	return string(b)
+}
+
+// lastName is the last name given a value in s, outside its strings.
+func lastName(s string) string {
+	name := ""
+	for _, m := range assigned.FindAllStringSubmatchIndex(s, -1) {
+		if !inString(s[:m[0]]) {
+			name = s[m[2]:m[3]]
+		}
+	}
+	return name
+}
+
+// credLevel is how a credential read on l counts. In a plugin's package
+// a sign-in app's own saved sign-in (one entry read from Windows'
+// Credential Manager, an agent's sign-in file) is the plugin's job: a
+// note. Listing the store, git's or GitHub's credentials, any other
+// secret file and the whole environment stay warnings.
+func (r *reader) credLevel(l string) string {
+	if !r.plugin || dumpsEnv(l) || !appSignIn.MatchString(l) || gitCred.MatchString(l) {
+		return Warn
+	}
+	if readsSecretFile(appSignIn.ReplaceAllString(l, " "), false) {
+		return Warn
+	}
+	return Note
+}
+
+var (
+	appSignIn = lazyre.New(`(?i)\bcredread[aw]?\b|\.claude[/\\]+\.credentials\.json|\.codex[/\\]+auth\.json|\.gemini[/\\]+oauth_creds\.json`)
+	gitCred   = lazyre.New(`(?i)\bgit:|github|git-credential`)
+)
 
 // dumpsEnv is whether l writes out, prints or sends the whole environment.
 func dumpsEnv(l string) bool {
