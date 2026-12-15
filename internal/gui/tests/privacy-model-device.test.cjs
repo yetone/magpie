@@ -13,7 +13,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { wheelTo, watchSettingsReads, settingsDrawn } = require("./reader.cjs");
+const { wheelTo, watchSettingsReads, settingsDrawn, reach } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const size = 1637572192;
@@ -106,6 +106,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal((await pick.textContent()).trim(), w.auto);
         const inside = await row.evaluate((r) => { const b = r.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth; });
         assert(inside, "the row is inside the window");
+        // the fold ends the page: the button wheeled to, as a reader does,
+        // before the picks that must move nothing
+        await reach(page, pick);
         const before = await page.evaluate(view);
         // the GPUs come with the page's next read, a second on: until
         // then the menu has Automatic and the CPU
