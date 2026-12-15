@@ -636,7 +636,7 @@ type providerJSON struct {
 	PriceRate float64     `json:"priceRate,omitempty"`
 	Models    []modelJSON `json:"models"`            // everything the vendor lists, exposed ones flagged
 	Exposed   int         `json:"exposed"`           // how many reach the agents
-	Draws     int         `json:"draws,omitempty"`   // how many of its models draw images (gateway.Drawers)
+	Draws     int         `json:"draws,omitempty"`   // how many of its ticked models draw images (gateway.Drawers less HiddenDrawers)
 	DrawIDs   []string    `json:"drawIds,omitempty"` // those models' ids, listed apart in its editor
 	// the names those are shown by where one isn't its id: a ChatGPT
 	// account's gpt-image-2 is its one GPT Image, whichever model its
@@ -1872,13 +1872,13 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 			out.DrawNames[m.ID] = m.Name
 		}
 	}
-	out.Draws = len(out.DrawIDs)
-	out.DrawPicks = out.Draws > 0 && gateway.VendorPicksDrawer(p)
 	for _, id := range out.DrawIDs {
 		if p.DrawerHidden(id) {
 			out.HiddenDrawers = append(out.HiddenDrawers, id)
 		}
 	}
+	out.Draws = len(out.DrawIDs) - len(out.HiddenDrawers)
+	out.DrawPicks = len(out.DrawIDs) > 0 && gateway.VendorPicksDrawer(p)
 	// its video models likewise (axelburks on Discord: an Ark key's
 	// Seedance had nowhere to be ticked)
 	for _, m := range gateway.VideomakersOf(p, func() []catalog.Model { return ls.Available }) {
