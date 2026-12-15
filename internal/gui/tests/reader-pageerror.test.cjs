@@ -11,10 +11,14 @@ for (const engine of ["webkit", "chromium"]) {
 
     page.emit("pageerror", { message: "Fetch API cannot load http://magpie.test/api/settings due to access control checks" });
     page.emit("pageerror", { message: "Fetch API cannot load http://magpie.test/api/settings: failed" });
+    const external = "Fetch API cannot load https://other.test/api/settings due to access control checks.";
+    page.emit("pageerror", { message: external });
+    page.emit("pageerror", { message: "/magpie.test/api/groups/saved?period=30d due to access control checks." });
 
     const cutOff = "Fetch API cannot load http://magpie.test/api/settings due to access control checks";
     const failed = "Fetch API cannot load http://magpie.test/api/settings: failed";
-    assert.deepEqual(errors, engine === "webkit" ? [failed] : [cutOff, failed]);
+    const saved = "/magpie.test/api/groups/saved?period=30d due to access control checks.";
+    assert.deepEqual(errors, engine === "webkit" ? [failed, external] : [cutOff, failed, external, saved]);
   });
 
   // Playwright's WebKit can carry the text past the message's start, or in

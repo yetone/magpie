@@ -13,6 +13,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { recordNavigationErrors } = require("./reader.cjs");
 const { cardsTouching } = require("./card-cramp.cjs");
 const { server, visitPages } = require("./app-pages.cjs");
 
@@ -32,7 +33,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           page.setDefaultTimeout(10000);
           page.setDefaultNavigationTimeout(60000);
           const errors = [];
-          page.on("pageerror", (e) => errors.push(e.message));
+          recordNavigationErrors(page, engine, errors);
           await page.route("**/*", server(lang, { folds: true }));
           const bad = [], seen = {};
           const check = async (where) => {

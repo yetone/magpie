@@ -1,8 +1,8 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { recordNavigationErrors, openPart, reach } = require("./reader.cjs");
 const { fixture } = require("./fixtures/caller-keys.cjs");
-const { openPart, reach } = require("./reader.cjs");
 
 // coeo91 on Discord: the LAN address picked as Gateway's Base URL went back
 // to 127.0.0.1 after a restart or an update. The address and the gateway key
@@ -21,7 +21,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.setDefaultTimeout(6000);
         page.setDefaultNavigationTimeout(60000);
         const errors = [];
-        page.on("pageerror", (e) => errors.push(e.message));
+        recordNavigationErrors(page, engine, errors);
         const lanURLs = ["http://192.168.1.10:3999", "http://10.0.0.10:3999"];
         await page.route("**/*", fixture(lang, "light", [], { lan: true, lanURLs }));
         const pick = async (button, text) => {
@@ -70,7 +70,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await reach(page, page.locator("#lanList .lan-interface"));
         await pick("#lanList .lan-interface", "10.0.0.10");
         await page.reload();
-        await page.locator("#prefs").click();
+        // Reload can restore Settings. Clicking its active sidebar item folds the tabs away.
+        await page.locator("#view-settings:visible, #view-gateway:visible").first().waitFor();
+        if (!(await page.locator("#view-settings").isVisible())) await page.locator("#prefs").click();
         await openPart(page, "network");
         await page.locator("#lanList .lan-address-row").waitFor();
         assert.match(await shown("#lanList .lan-interface"), /10\.0\.0\.10:3999/);
