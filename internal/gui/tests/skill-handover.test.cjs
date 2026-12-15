@@ -122,9 +122,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await close();
         await open("orca");
         assert.equal((await one.textContent()).trim(), w.one);
-        // it stays inside the sheet, at every width
+        // it stays inside the sheet, at every width, and isn't cut off
         const rb = await sheet.boundingBox(), bb = await one.boundingBox();
         assert(bb.x >= rb.x && bb.x + bb.width <= rb.x + rb.width + 1, `the button overflows its sheet at ${width}px`);
+        assert.equal(await one.evaluate((b) => b.scrollHeight - b.clientHeight), 0, "the button's words are cut off at their foot");
         // and the path beside it still shows
         const pb = await src.locator(".lib-path").boundingBox();
         assert(pb.width > 40, `the path gave way to the button at ${width}px: ${pb.width}px`);
