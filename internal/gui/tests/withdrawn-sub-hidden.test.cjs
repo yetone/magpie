@@ -68,7 +68,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.route("**/*", serve(lang, rows));
         await page.goto("http://magpie.test/?view=providers");
         await page.locator('.row.provider[data-id="agy-cli"]').waitFor({ timeout: 60000 });
-        await page.locator(".after-list button").first().click();
+        await page.locator("#addProvider").click();
         await page.locator('#addSheet .tile[data-pick="Grok"]').waitFor();
         assert.equal(await under(page, w.subs, "Gemini CLI"), 1, "Gemini CLI isn't under Subscriptions");
         assert.equal(await under(page, w.subs, "Grok"), 1, "Grok, moved, isn't under Subscriptions");

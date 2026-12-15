@@ -71,6 +71,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator("#providers .row").nth(9).waitFor();
         await page.locator("#addProvider").click();
         await page.waitForTimeout(900);
+        // the sheet opens at the page's top now (chen on Discord): the tile
+        // is found as a reader finds one below the fold, by its search
+        await page.locator("#addSheet .find").fill("Qoder");
         await page.locator("#addSheet .tiles button", { hasText: lang === "zh" ? "Qoder 中国版" : "Qoder CN" }).first().click();
         // its risk said, the sign-in asked for
         await page.locator("#addSheet .signing button.primary").first().click();
@@ -84,15 +87,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         const view = page.locator("#view-providers");
         assert.equal(await page.locator("#view-providers > .view-room").count(), 0, "no room may be left under the list");
-        // the list, its new account and Add provider are on the page, which
-        // ends where they do: no empty page under them
+        // the list and its new account are on the page, which ends where
+        // the list does: no empty page under it (Add provider is in the
+        // page's head, so the list's last row marks the end)
         const at = await view.evaluate((v) => {
-          const b = v.getBoundingClientRect(), add = v.querySelector("#addProvider").getBoundingClientRect();
+          const b = v.getBoundingClientRect(), rows = [...v.querySelectorAll("#providers .row")].filter((r) => r.offsetParent);
           const row = v.querySelector('#providers .row[data-id="qoder-cn"]').getBoundingClientRect();
-          return { gap: b.bottom - add.bottom, row: row.top - b.top, rowBottom: row.bottom - b.top, height: b.height };
+          return { gap: b.bottom - rows.at(-1).getBoundingClientRect().bottom, top: v.scrollTop, row: row.top - b.top, rowBottom: row.bottom - b.top, height: b.height };
         });
         assert(at.row >= 0 && at.rowBottom <= at.height, `the new account's row must be in sight (${Math.round(at.row)}..${Math.round(at.rowBottom)} of ${Math.round(at.height)})`);
-        assert(at.gap < 150, `the page left ${Math.round(at.gap)}px empty under Add provider`);
+        assert(at.top === 0 || at.gap < 150, `the page left ${Math.round(at.gap)}px empty under the list, scrolled ${at.top}`);
         await page.context().close();
       });
     }

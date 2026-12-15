@@ -23,7 +23,7 @@ window.acctModelsBox = function (box, p, ref, isKey, name, own) {
     chips.replaceChildren();
     const tells = modelTells(ids.map((id) => p.models.find((x) => x.id === id) || { id }));
     for (const id of ids) {
-      const m = p.models.find((x) => x.id === id) || { id, name: p.drawNames?.[id] };
+      const m = p.models.find((x) => x.id === id) || { id, name: p.drawNames?.[id] || p.filmNames?.[id] };
       const on = acctModels.chosen.includes(id);
       const c = el("button", "mchip pick" + (on ? " on" : ""));
       c.append(el("span", "", m?.name && m.name !== id ? m.name : id));

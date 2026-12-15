@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -135,12 +136,16 @@ func TestPiConnectedBeforeStaysConnected(t *testing.T) {
 	}
 }
 
+// handWiredIDs are the agents whose magpie is a provider of their own
+// config, spelled magpie (Spelled), Aside's connected natively.
+var handWiredIDs = []string{"agy", "opencode", "openchamber", "mimocode", "deveco", "pi", "aside", "omo", "prime-agent", "mu", "feynman", "goose", "zed", "vscode",
+	"crush", "dsh", "ds-bot", "commandcode", "fx", "omp", "hermes", "morph", "kimi", "empryo", "oi", "nanobot", "miniq", "paimon", "craft-agents", "minimax-code", "droid",
+	"qoder", "qoder-cn", "grok", "kigi", "atomcode", "cline", "snow", "tuanjie-cowork", "open-code-review"}
+
 // Every agent whose magpie is a provider of its own config (Spelled) holds
 // a provider magpie didn't put there as the user's, as Pi does.
 func TestHandWiredMagpieProviderSiblings(t *testing.T) {
-	ids := []string{"agy", "opencode", "openchamber", "mimocode", "deveco", "pi", "aside", "omo", "prime-agent", "mu", "feynman", "goose", "zed", "vscode",
-		"crush", "dsh", "ds-bot", "commandcode", "fx", "omp", "hermes", "morph", "kimi", "empryo", "oi", "nanobot", "miniq", "paimon", "craft-agents", "minimax-code", "droid",
-		"qoder", "qoder-cn", "grok", "kigi", "atomcode", "cline", "snow", "tuanjie-cowork", "open-code-review"}
+	ids := handWiredIDs
 	for _, id := range ids {
 		t.Run(id, func(t *testing.T) {
 			if id == "aside" {
@@ -219,10 +224,103 @@ func TestHandWiredMagpieProviderSiblings(t *testing.T) {
 }
 
 // setUpInMagpie marks agents as connected in magpie, as Connect leaves them
-// (its connect.was stash), for a test that writes a connected agent's files
-// itself.
+// (its connect.was stash, and no switch-off of an earlier Disconnect), for
+// a test that writes a connected agent's files itself.
 func setUpInMagpie(ids ...string) {
 	for _, id := range ids {
+		forget(id + disconnectedKey)
 		stash(map[string]string{id + ".connect.was": "{}"})
 	}
+}
+
+// chen on Discord: an agent switched off whose Disconnect stopped partway
+// (a write that failed after the user's say was kept) still had magpie's
+// records of setting it up, so a start's sync, the provider moves and
+// dsh's round took the provider named magpie in its config for magpie's
+// and wrote it again, the user's own of that name too. The switch-off is
+// the user's say whatever those records still hold: for each agent of the
+// kind, nothing magpie does by itself writes its folder.
+func TestSwitchedOffStaysOffWithStaleRecords(t *testing.T) {
+	for _, id := range handWiredIDs {
+		if id == "aside" { // connected natively: its own Disconnect
+			continue
+		}
+		t.Run(id, func(t *testing.T) {
+			syncHome(t)
+			a, err := Find(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if id == "cline" {
+				hanakoWrite(t, a.Path, `{"version":1,"modes":{},"providers":{},"lastUsedProvider":"openrouter"}`, 0o600)
+			}
+			if id == "craft-agents" {
+				hanakoWrite(t, a.Path, craftUser, 0o644)
+			}
+			if err := a.Connect(); err != nil {
+				t.Fatal(err)
+			}
+			if !a.Wired() || !a.setUp() {
+				t.Fatalf("not connected after Connect: %v", a.Values())
+			}
+			// a Disconnect that kept the user's say and then failed: what
+			// magpie recorded of connecting it is all still there
+			stash(map[string]string{a.ID + disconnectedKey: "1"})
+			if a = mustFind(t, id); a.Wired() {
+				t.Error("switched off, it reads as connected")
+			}
+			if d := a.Drift(); d != nil {
+				t.Errorf("switched off, it drifts: %+v", d)
+			}
+			dir := a.Dir
+			if dir == "" {
+				dir = filepath.Dir(a.Path)
+			}
+			was := filesUnder(t, dir)
+			// a model added in magpie: a sync of a connected agent writes it
+			// into the agent's list
+			if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"glm-4.6", "glm-5"}}); err != nil {
+				t.Fatal(err)
+			}
+			SyncCatalog()
+			dshWiredOnce()
+			if _, err := Reseat(func() error { return provider.SetOff("relay", true) }); err != nil {
+				t.Fatal(err)
+			}
+			now := filesUnder(t, dir)
+			for p, b := range now {
+				if was[p] != b {
+					t.Errorf("switched off, %s was written:\n%s", p, b)
+				}
+			}
+			for p := range was {
+				if _, ok := now[p]; !ok {
+					t.Errorf("switched off, %s was taken out", p)
+				}
+			}
+			// and connecting it again takes it on
+			provider.SetOff("relay", false)
+			if err := mustFind(t, id).Connect(); err != nil {
+				t.Fatal(err)
+			}
+			if a := mustFind(t, id); !a.Wired() || a.Disconnected() {
+				t.Errorf("connected again: wired %v, disconnected %v", a.Wired(), a.Disconnected())
+			}
+		})
+	}
+}
+
+// filesUnder is every file under dir by its path, with what it holds.
+func filesUnder(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		b, _ := os.ReadFile(p)
+		out[p] = string(b)
+		return nil
+	})
+	return out
 }

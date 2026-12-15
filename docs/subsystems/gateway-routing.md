@@ -5017,7 +5017,11 @@ unticked one is saved in `provider.HiddenVideomakers`, kept and cleared as
 `hiddenDrawers` is. `gateway.OfferedVideomakers` is `Videomakers` less the
 hidden ones, read by `AutoVideomaker`, `videomakerObjects` and
 `mediaModels(true)`. A hidden one still makes its video when named:
-`bareVideomaker`, `videosCreate` and `arkFilms` read `Videomakers`.
+`bareVideomaker`, `videosCreate` and `arkFilms` read `Videomakers`. Each
+is shown by its name where it has one (`filmNames`, Model IDs as names
+followed as for `drawNames`), with the id as the chip's tooltip, in the
+editor, a key's or account's model picker (`acctmodels.js`) and the
+Gateway page (`gatewayMedia`); baijiu on Discord, as the chips showed ids.
 
 Embedding, rerank, speech-to-text and text-to-speech models are ticked
 the same way, in their own rows of the editor (`retrievalrows.js` through

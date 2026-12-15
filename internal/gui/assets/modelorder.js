@@ -302,7 +302,7 @@ function mediaActs(c, p, id, kind, tag) {
 window.mediaRows = function (p) {
   const rows = [];
   if (p?.drawIds?.length) rows.push(...field(t("Image models"), mediaChips("mchips drawers", p.drawIds, "hiddenDrawers", p, p.drawNames, "image"), p.drawPicks ? t("ChatGPT's image backend picks the GPT Image version itself and doesn't say which; to choose one, use an OpenAI API key") : t("Settings › Models › Images lists the ticked ones. Agents don't chat with these, so they aren't among its models.")));
-  if (p?.filmIds?.length) rows.push(...field(t("Video models"), mediaChips("mchips videomakers", p.filmIds, "hiddenVideomakers", p, null, "video"), t("Only the ticked ones are offered when making a video. Agents don't chat with these, so they aren't among its models.")));
+  if (p?.filmIds?.length) rows.push(...field(t("Video models"), mediaChips("mchips videomakers", p.filmIds, "hiddenVideomakers", p, p.filmNames, "video"), t("Only the ticked ones are offered when making a video. Agents don't chat with these, so they aren't among its models.")));
   return rows;
 };
 

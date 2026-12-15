@@ -1611,17 +1611,32 @@ with those built-ins deleted, the panel's tabs and the window's pages are
 drawn with no page error. It cannot run an old engine, so syntax is judged
 by the parse, not by running it.
 
-`add-button.test.cjs` keeps the Providers page's "Add provider" at the
-view's foot over a long list, at the top and at the end alike; one click
-with the list scrolled to its end opens the sheet under the list and takes
-the view down to it (in WebKit too); the button steps aside while the sheet's
-head is in sight and, scrolled back up, takes the view to the sheet again; a
-dialog opened and closed over the page keeps every logo it drew rather than
-making them afresh; and the sheet closed by its Close, twice over, or by
-Escape leaves no blank under the list, the focus back on "Add provider"
-(#433 made it a dialog over the list for that blank; it unrolls under the
-list again, the editor being the only layer over the page); in English and
-Chinese.
+`add-button.test.cjs` puts the Providers page's "Add provider" at the right
+end of the page's head, a filled button as Routing's "New group" is, in one
+place whatever the list's length and with no provider at all (chen on
+Discord); scrolled down, the head's tools (the search, Select, Hide
+accounts, Add provider) show in the title bar beside the sidebar and stay at
+the view's top in a narrow window, and the search still finds from there;
+one click glides to the top and unrolls the sheet under the head; a dialog
+opened and closed over the page keeps every logo it drew; and the sheet
+closed by its Close, twice over, or by Escape leaves no blank under the
+list, the focus back on "Add provider"; in both engines, English and
+Chinese, wide, app-sized and narrow.
+
+`provider-back.test.cjs` is the way back from what opens under Providers
+(chen on Discord): beside the sidebar the header's path names the Add sheet
+or the provider whose editor is open, and its "Providers" closes it; the
+editor's head leads "‹ Providers" back to the list, or "‹ Add a provider"
+back to the sheet it was picked in; Back (Command-[ or Alt+←) closes the
+sheet; in both engines, every language, wide and narrow.
+
+`provider-foot-add.test.cjs` is Settings › General › Advanced's "Add
+button under the provider list" (chen on Discord): off, as it starts,
+Providers has the head's Add provider alone; on, the list's foot has its
+own as well, which unrolls the Add sheet under the list with the view
+going down to it, Close giving it the focus back, and the head's button
+still opens the sheet under the head; boot.js keeps it across a reload,
+and Off takes it away; in both engines, every language, wide and narrow.
 
 `usage-ledger.test.cjs` opens the Usage page's Requests, a row per request
 from a faked `/api/usage/requests`: the columns, the model asked for, the

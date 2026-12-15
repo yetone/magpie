@@ -69,7 +69,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // its editor is titled ChatGPT
       await plan.click();
       await page.waitForFunction(() => !document.querySelector("#modal").hidden);
-      const title = await page.locator("#modal").evaluate((m) => m.innerText.split("\n").map((s) => s.trim()).find(Boolean));
+      // (after its "‹ Providers", the way back to the list)
+      const title = await page.locator("#modal").evaluate((m) => m.innerText.split("\n").map((s) => s.trim()).find((s) => s && !s.startsWith("‹ ")));
       assert.equal(title, "ChatGPT", `${at}: the editor's title`);
       await page.keyboard.press("Escape");
       await page.locator("#modal").waitFor({ state: "hidden" });

@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -33,7 +34,7 @@ func TestVideoModelsHidden(t *testing.T) {
 	}
 	const base = `"id":"films","name":"Films","key":"sk-f","chat":"https://films.example/v1","icon":"generic"`
 	post(`{` + base + `,"new":true}`)
-	if err := catalog.SaveLive("films", "https://films.example/v1", []catalog.Model{{ID: "text"}, {ID: "img-a", Draws: true}, {ID: "vid-a", Films: true}, {ID: "vid-b", Films: true}}); err != nil {
+	if err := catalog.SaveLive("films", "https://films.example/v1", []catalog.Model{{ID: "text"}, {ID: "img-a", Name: "Image A", Draws: true}, {ID: "vid-a", Name: "Video A", Films: true}, {ID: "vid-b", Films: true}, {ID: "vid-c", Name: "vid-c", Films: true}}); err != nil {
 		t.Fatal(err)
 	}
 	info := func() providerJSON {
@@ -48,8 +49,22 @@ func TestVideoModelsHidden(t *testing.T) {
 		}
 		return out
 	}
-	if got := info(); !slices.Equal(got.FilmIDs, []string{"vid-a", "vid-b"}) || !slices.Equal(got.DrawIDs, []string{"img-a"}) {
+	// each is shown by its name where it has one other than its id, as an
+	// image model is (baijiu on Discord: the video chips showed ids), and
+	// the Gateway page's Video models row names it too (gatewayMedia)
+	if got := info(); !slices.Equal(got.FilmIDs, []string{"vid-a", "vid-b", "vid-c"}) || !slices.Equal(got.DrawIDs, []string{"img-a"}) {
 		t.Fatalf("editor's video models %v, image models %v", got.FilmIDs, got.DrawIDs)
+	} else if !maps.Equal(got.FilmNames, map[string]string{"vid-a": "Video A"}) || got.DrawNames["img-a"] != "Image A" {
+		t.Fatalf("editor's video names %v, image names %v", got.FilmNames, got.DrawNames)
+	} else {
+		p, _ := provider.Find("films")
+		named := map[string]string{}
+		for _, m := range gatewayMedia(*p, got) {
+			named[m.ID] = m.Name
+		}
+		if want := map[string]string{"films/img-a": "Image A", "films/vid-a": "Video A", "films/vid-b": "", "films/vid-c": ""}; !maps.Equal(named, want) {
+			t.Fatalf("the Gateway page names %v, want %v", named, want)
+		}
 	}
 
 	post(`{` + base + `,"from":"films","models":[],"headers":{},"hiddenVideomakers":["vid-a"],"hiddenDrawers":["img-a"]}`)

@@ -10,10 +10,10 @@
 // Save, before the provider's (#2862, LoKi): a Save that closed the editor
 // without them said saved and kept the account's old list. A picker with
 // every model unpicked holds that Save with a warning. A key is offered the
-// provider's image and video models too (#7642). Each Save sends what the
-// picker offered beside the picks, so a model the vendor adds later isn't
-// taken for one the user left out (xybioinfo on X). In English and
-// Chinese.
+// provider's image and video models too (#7642), by their names (baijiu on
+// Discord). Each Save sends what the picker offered beside the picks, so a
+// model the vendor adds later isn't taken for one the user left out
+// (xybioinfo on X). In English and Chinese.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -52,7 +52,7 @@ const fresh = () => ({
     id: "qwen", name: "Qwen relay", icon: "generic", chat: "https://qwen.example.com/v1", responses: "", anthropic: "", catalog: "",
     models: [{ id: "qwen-max", name: "", on: true }], agents: [], fallback: [], headers: {},
     drawIds: ["Qwen-Image-2.1", "Qwen-Image-1"], drawNames: { "Qwen-Image-2.1": "Qwen Image 2.1" }, hiddenDrawers: ["Qwen-Image-1"],
-    filmIds: ["wan-video"],
+    filmIds: ["wan-video"], filmNames: { "wan-video": "Wan Video" },
     key: { set: true, masked: "sk-…one" }, balanceToken: { takes: false, set: false }, proxy: "",
     keyList: [{ id: "cccccccccc", name: "", masked: "sk-…one", on: true, active: true }, { id: "dddddddddd", name: "", masked: "sk-…two", on: true }],
     accountModels: { cccccccccc: ["qwen-max"] },
@@ -239,7 +239,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     test(`${engine} ${lang}: a key's picker offers the provider's image and video models`, async (t) => {
       const { page, errors, posts } = await open(t, "Qwen relay", ".editor .accts .acc .amodels.set");
       await pill(page, "cccccccccc").click();
-      assert.deepEqual(await chips(page, "cccccccccc"), ["qwen-max*", "Qwen Image 2.1", "wan-video"], "one turned off in the editor isn't offered");
+      assert.deepEqual(await chips(page, "cccccccccc"), ["qwen-max*", "Qwen Image 2.1", "Wan Video"], "one turned off in the editor isn't offered; image and video models by their names");
       await panel(page, "cccccccccc").locator(".mchip", { hasText: "Qwen Image 2.1" }).click();
       const n = posts.length;
       await panel(page, "cccccccccc").getByRole("button", { name: w.save, exact: true }).click();
