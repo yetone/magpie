@@ -2558,6 +2558,8 @@ type anthropicEncoder struct {
 	// req is the client's request, whose estimated prompt message_start
 	// tells when the upstream counted none by then (startUsage)
 	req *Request
+	// out is the buffer deltaOf writes each delta into, kept for the next
+	out []byte
 }
 
 // anthropicID is a reply's id as Anthropic's API gives one, msg_…: an
@@ -2678,12 +2680,45 @@ func (e *anthropicEncoder) thinking() {
 	// signed empty where it starts, as Anthropic's own stream starts one:
 	// its signature_delta, if any, comes before the block's stop, and a
 	// client that reads the field as required (Grok Build) turns a block
-	// without it away (thinking_signature.go)
-	e.openBlock(Thinking, map[string]any{"thinking": "", "signature": ""})
+	// without it away (thinking_signature.go). The block's map is made
+	// only to open one: made for every piece, it was garbage at once.
+	if e.open != Thinking {
+		e.openBlock(Thinking, map[string]any{"thinking": "", "signature": ""})
+	}
+}
+
+// openText makes the open block a text block, as openBlock does, with
+// the block's map made only when one opens.
+func (e *anthropicEncoder) openText() {
+	if e.open != Text {
+		e.openBlock(Text, map[string]any{"text": ""})
+	}
 }
 
 func (e *anthropicEncoder) delta(d map[string]any) {
 	e.w.event("content_block_delta", map[string]any{"type": "content_block_delta", "index": e.index, "delta": d})
+}
+
+// deltaOf is delta of {field: text, "type": kind}, written as json.Marshal
+// writes those maps (keys in order) into a buffer the encoder keeps: a
+// reply's every piece of text, thinking or tool arguments made two maps
+// and a Marshal of them, sorting their keys by reflection.
+func (e *anthropicEncoder) deltaOf(field, kind, text string) {
+	const head = "event: content_block_delta\ndata: {\"delta\":{\""
+	const tail = `,"type":"content_block_delta"}` + "\n\n"
+	b := slices.Grow(e.out[:0], len(head)+len(field)+2+jsonStringSize(text)+
+		len(`,"type":""},"index":`)+len(kind)+20+len(tail))
+	b = append(b, head...)
+	b = append(b, field...)
+	b = append(b, '"', ':')
+	b = appendJSONString(b, text)
+	b = append(b, `,"type":"`...)
+	b = append(b, kind...)
+	b = append(b, `"},"index":`...)
+	b = strconv.AppendInt(b, int64(e.index), 10)
+	b = append(b, tail...)
+	e.out = b
+	e.w.raw(b)
 }
 
 // sayCited says a line of text after a search (citer): a line that cites
@@ -2705,10 +2740,10 @@ func (e *anthropicEncoder) sayCited(text string, cites []map[string]any, tail bo
 		if e.cited {
 			e.close()
 		}
-		e.openBlock(Text, map[string]any{"text": ""})
+		e.openText()
 		e.cited = false
 	}
-	e.delta(map[string]any{"type": "text_delta", "text": text})
+	e.deltaOf("text", "text_delta", text)
 }
 
 func (e *anthropicEncoder) event(ev Event) {
@@ -2732,8 +2767,8 @@ func (e *anthropicEncoder) event(ev Event) {
 			e.cite.feed(ev.Text, e.sayCited)
 			break
 		}
-		e.openBlock(Text, map[string]any{"text": ""})
-		e.delta(map[string]any{"type": "text_delta", "text": ev.Text})
+		e.openText()
+		e.deltaOf("text", "text_delta", ev.Text)
 	case KThinkStart:
 		// opened with what it says first: one that says nothing isn't
 		e.fresh = true
@@ -2752,16 +2787,16 @@ func (e *anthropicEncoder) event(ev Event) {
 			return
 		}
 		e.thinking()
-		d := map[string]any{"type": "thinking_delta", "thinking": ev.Text}
-		if ev.Estimated != nil {
-			d["estimated_tokens"] = *ev.Estimated
+		if ev.Estimated == nil {
+			e.deltaOf("thinking", "thinking_delta", ev.Text)
+			break
 		}
-		e.delta(d)
+		e.delta(map[string]any{"type": "thinking_delta", "thinking": ev.Text, "estimated_tokens": *ev.Estimated})
 	case KSig:
 		// a block signed with no text goes as it came, signed (#1445)
 		if e.open == Thinking || e.fresh {
 			e.thinking()
-			e.delta(map[string]any{"type": "signature_delta", "signature": ev.Text})
+			e.deltaOf("signature", "signature_delta", ev.Text)
 		}
 	case KSealed:
 		if ev.Name == sealAnthropic {
@@ -2781,7 +2816,7 @@ func (e *anthropicEncoder) event(ev Event) {
 	case KToolArgs:
 		if e.open == ToolCall && ev.Text != "" {
 			e.args = true
-			e.delta(map[string]any{"type": "input_json_delta", "partial_json": ev.Text})
+			e.deltaOf("partial_json", "input_json_delta", ev.Text)
 		}
 	case KSearch:
 		// as Anthropic's own web search tells it, which Claude Code's
