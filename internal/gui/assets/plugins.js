@@ -1170,13 +1170,14 @@
       const rec = recSection(all);
       if (rec) out.push(rec);
       out.push(...market(all));
-      // a kind picked keeps the week's picks; pluginglide.js glides the bar up
-      if (window.pmGlide) out.push(pmGlide.room(kindPick, page));
       out.push(manual(), footer());
       if (mine?.registry) {
         out.push(regBox = regBox || el("div", "pm-registry"));
         import("./registry.js").then(() => pmRegistry(regBox, mine, askNPM), statusTErr);
       }
+      // a kind picked keeps the week's picks; pluginglide.js glides the bar
+      // up, its room at the end, never between the cards and the install bar
+      if (window.pmGlide) out.push(pmGlide.room(kindPick, page));
       const at = shelfInSight();
       replaceKeeping(body, out);
       keepShelf(at);
