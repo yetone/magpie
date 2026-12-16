@@ -1834,7 +1834,7 @@ function switchEntry(a) {
       else if (v === "manage" || l?.lapsed) pn ? api("window/main?view=providers", {}).catch(statusErr) : openProvider(a.id);
       // agy's alone, in switchticks.js
       else if (l && held) import("./switchticks.js").then(() => switchTurningOn(a, p, l.user, ag), statusErr);
-      else if (l && l.user !== cur) switchAccountTo(a, p, l.user);
+      else if (l && l.user !== cur) import("./switchticks.js").then(() => switchAccountTo(a, p, l.user), statusErr);
     }, "Switch accounts only", "sess-menu", "right");
   }, held && "Switch accounts only", p) };
 }
@@ -1866,14 +1866,6 @@ function whoButton(a, cur, open, none, p) {
     b.classList.contains("open") ? closeProtoMenu() : open(b);
   };
   return b;
-}
-
-async function switchAccountTo(a, p, user) {
-  const said = t("{agent} is now signed in as {user}. New {agent} sessions use this account; one already open keeps its account until it is started again.", { agent: a.name, user: shownText(p, user) });
-  // kept signed in to one of the user's choosing (#524): that choice moves
-  if (!await (keptLogin(p) ? accountAction("provider/keeplogin", { id: p.id, keepLogin: true, keepLoginAs: user }, said) : accountAction("login/switch", { agent: switchesVia(a), user }, said))) return;
-  accountSwitched = { agent: a.id, user, at: performance.now() };
-  renderAgents();
 }
 
 // the panel's list for it and the Usage tab's: the kept one, a fresh read

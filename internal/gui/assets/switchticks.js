@@ -3,7 +3,8 @@
 // Switch automatically under it (#1908), and Restart the Codex app.
 // renderAccounts imports this when one of them applies, so it weighs
 // nothing on the core for everyone else; so does agy's switch with Only
-// switch off (switchEntry), for switchTurningOn.
+// switch off (switchEntry), for switchTurningOn, and any pick of another
+// account in the switch menu, for switchAccountTo.
 
 // switchTicks(a, p, several): the rows to put under a's account list.
 window.switchTicks = function (a, p, several) {
@@ -85,4 +86,14 @@ window.switchTurningOn = async function (a, p, user, ag) {
   if (!await accountAction("provider/switchonly", { id: p.id, switchOnly: true }, "")) return;
   const on = switchable(a);
   if (on?.switchOnly) switchAccountTo(a, on, user);
+};
+
+// switchAccountTo signs a in to user, p's account: a pick in the switch
+// menu (app.js's switchEntry) or agy's once Only switch is on
+window.switchAccountTo = async function (a, p, user) {
+  const said = t("{agent} is now signed in as {user}. New {agent} sessions use this account; one already open keeps its account until it is started again.", { agent: a.name, user: shownText(p, user) });
+  // kept signed in to one of the user's choosing (#524): that choice moves
+  if (!await (keptLogin(p) ? accountAction("provider/keeplogin", { id: p.id, keepLogin: true, keepLoginAs: user }, said) : accountAction("login/switch", { agent: switchesVia(a), user }, said))) return;
+  accountSwitched = { agent: a.id, user, at: performance.now() };
+  renderAgents();
 };
