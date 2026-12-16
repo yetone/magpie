@@ -2775,6 +2775,8 @@ async function info(id, key, strict, limit, quiet, signal, refresh) {
       ...(Array.isArray(m.also) ? { also: m.also } : was?.also !== undefined ? { also: was.also } : {}),
       // and the ids it was listed by before (Model.Former)
       ...(Array.isArray(m.former) ? { former: m.former } : was?.former !== undefined ? { former: was.former } : {}),
+      // and the longest window its vendor offers above limit.context (Model.MaxContext)
+      ...(Number.isSafeInteger(m.maxContext) && m.maxContext > 0 ? { maxContext: m.maxContext } : was?.maxContext !== undefined ? { maxContext: was.maxContext } : {}),
     }
   }
   const server = auths().get(id)?.spec
@@ -3377,6 +3379,9 @@ function rowOf(id, a, keys, stored, p, own) {
         url: m.api?.url ?? "",
         apiId: m.api?.id ?? m.id,
         context: m.limit?.context ?? 0,
+        // the longest window the vendor offers above context when asked for
+        // (MiniMax Code's DeepSeek-Flash: 400K default, 1M at higher usage)
+        maxContext: Number.isSafeInteger(m.maxContext) && m.maxContext > 0 ? m.maxContext : 0,
         input: m.limit?.input ?? 0,
         output: m.limit?.output ?? 0,
         reasoning: !!m.capabilities?.reasoning,

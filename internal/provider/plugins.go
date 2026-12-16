@@ -487,6 +487,9 @@ func pluginCatalog(pp plugin.Provider) []catalog.Model {
 				c.Context = n
 			}
 		}
+		if most := catalog.Window(m.MaxContext); c.Context > 0 && most > c.Context {
+			c.MaxContext = most
+		}
 		if c.Name == "" {
 			c.Name = m.ID
 		}

@@ -136,3 +136,44 @@ func TestGroupOfAPluginModelToldTheWindowSetOnIt(t *testing.T) {
 		t.Errorf("alone %d, in its group %d: want 1000000 both", alone, group)
 	}
 }
+
+// CryptoSarom on X: a plugin model whose default window is 400K and whose
+// vendor offers 1M at higher usage (MiniMax Code's DeepSeek-Flash, m.maxContext)
+// keeps 400K by default, carries MaxContext 1M, and lets the provider's "*"
+// raise it to 1M instead of clamping to 400K. A MaxContext at or below Context
+// is ignored.
+func TestPluginModelMaxContext(t *testing.T) {
+	pp := plugin.Provider{ID: "minimax", Models: []plugin.Model{
+		{ID: "DeepSeek-Flash", Name: "DeepSeek-Flash", Context: 400_000, MaxContext: 1_000_000, Output: 128_000},
+		{ID: "MiniMax-M4", Name: "MiniMax-M4", Context: 1_048_536, MaxContext: 1_000_000, Output: 262_144},
+		{ID: "tiny", Name: "Tiny", Context: 200_000, MaxContext: 200_000, Output: 32_000},
+	}}
+	got := map[string]catalog.Model{}
+	for _, m := range pluginCatalog(pp) {
+		got[m.ID] = m
+	}
+	ds := got["DeepSeek-Flash"]
+	if ds.Context != 400_000 || ds.MaxContext != 1_000_000 {
+		t.Fatalf("DeepSeek-Flash: context %d maxContext %d, want 400000 / 1000000", ds.Context, ds.MaxContext)
+	}
+	if m4 := got["MiniMax-M4"]; m4.Context != 1_048_536 || m4.MaxContext != 0 {
+		t.Fatalf("MiniMax-M4: context %d maxContext %d, want 1048536 / 0", m4.Context, m4.MaxContext)
+	}
+	if tiny := got["tiny"]; tiny.MaxContext != 0 {
+		t.Fatalf("tiny: maxContext %d, want 0", tiny.MaxContext)
+	}
+	p := Provider{ID: "minimax"}
+	if w := p.WindowIn(ds, settings.Settings{}); w != 400_000 {
+		t.Fatalf("default window = %d, want 400000", w)
+	}
+	p.Contexts = map[string]int{"*": 1_000_000}
+	if w := p.WindowIn(ds, settings.Settings{}); w != 1_000_000 {
+		t.Fatalf("with * = 1M: window = %d, want 1000000", w)
+	}
+	// Full window tells agents up to MaxContext too (withFullWindows)
+	entries := []Entry{{ID: "minimax/DeepSeek-Flash", Context: 400_000, MaxContext: 1_000_000}}
+	full := withFullWindows(settings.Settings{FullContext: true}, "codex", entries)
+	if full[0].Context != 1_000_000 {
+		t.Fatalf("Full window = %d, want 1000000", full[0].Context)
+	}
+}
