@@ -171,16 +171,21 @@ func (w QuotaWindow) countsAs(ws []QuotaWindow, model string, ids localIDs) bool
 
 // cardModels are the models of q's account, p's: every one the provider
 // lists or the user picked (all), and which of them it serves: picked for
-// the provider, when the user picked (Models, Select none), and for the
+// the provider, when the user picked (Models, Match), and for the
 // account, when the user narrowed it (AccountServes). ok is false when it
-// serves every model, or the card's account can't be told.
+// serves every model, when it is Usage only (ServesNone: kept for its
+// balance and usage alone, so none of its windows is left out — TonyRL on
+// Discord), or when the card's account can't be told.
 func cardModels(p Provider, q SubscriptionQuota) (all []string, serves func(string) bool, ok bool) {
+	if p.ServesNone() {
+		return nil, nil, false
+	}
 	ref, ok := cardAccount(p, q)
 	if !ok {
 		return nil, nil, false
 	}
 	own := p.AccountModels[accountKey(ref)]
-	picked := (p.picking() || p.ServesNone()) && !p.waitsForPicks()
+	picked := p.picking()
 	if len(own) == 0 && !picked {
 		return nil, nil, false
 	}
@@ -204,7 +209,7 @@ func cardModels(p Provider, q SubscriptionQuota) (all []string, serves func(stri
 	var exposed map[string]bool
 	// picks whose models the listing hasn't read yet name none: not
 	// known, so they leave nothing out
-	if picked && (len(l.Exposed) > 0 || p.ServesNone()) {
+	if picked && len(l.Exposed) > 0 {
 		exposed = map[string]bool{}
 		for _, m := range l.Exposed {
 			exposed[m.ID] = true

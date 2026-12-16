@@ -5,6 +5,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/catalog"
 )
 
 // Axel Burks on Discord: an account's windows on the Overview and in the
@@ -276,5 +278,75 @@ func TestModelsOffKeepsAPoolAMemberStaysIn(t *testing.T) {
 	// every window off: the provider is drawn whole (keepEachProvider)
 	if len(shown) != len(known.Windows) {
 		t.Errorf("with no member left unknown: %q, want the card whole", shown)
+	}
+}
+
+// TonyRL on Discord: a provider set to Usage only (Select none, NoModels)
+// serves no model on purpose, while its balance and usage are still read
+// and shown (Provider.NoModels). Treating ServesNone as every model
+// unchecked hid Claude Code's 7 days · Fable (and Opus / Sonnet) from the
+// Overview and menu bar while 5 hours and 7 days stayed to keep the card
+// from being drawn whole by keepEachProvider.
+func TestWithModelsOffKeepsUsageOnly(t *testing.T) {
+	foldHome(t)
+	avail := []catalog.Model{
+		{ID: "claude-opus-5-5"},
+		{ID: "claude-sonnet-5-5"},
+		{ID: "claude-fable-5-2"},
+	}
+	usageOnly := Provider{
+		ID:            "cc",
+		Name:          "Claude",
+		Key:           "k1",
+		KeyName:       "me",
+		Chat:          "https://cc.example.invalid/v1",
+		NoModels:      true,
+		AccountModels: map[string][]string{keyID("k1"): {"claude-sonnet-5-5"}},
+	}
+	picked := Provider{
+		ID:      "cc-picked",
+		Name:    "Claude picked",
+		Key:     "k2",
+		KeyName: "me",
+		Chat:    "https://cc-picked.example.invalid/v1",
+		Models:  []string{"claude-sonnet-5-5"},
+	}
+	saveAll(t, usageOnly, picked)
+	if err := catalog.SaveLive(usageOnly.ID, usageOnly.Chat, avail); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SaveLive(picked.ID, picked.Chat, avail); err != nil {
+		t.Fatal(err)
+	}
+	windows := func() []QuotaWindow {
+		return []QuotaWindow{
+			{Name: "5 hours"},
+			{Name: "7 days"},
+			{Name: "7 days · Opus", Model: "opus"},
+			{Name: "7 days · Sonnet", Model: "sonnet"},
+			{Name: "7 days · Fable", Model: "fable"},
+		}
+	}
+	qs := []SubscriptionQuota{
+		{Provider: usageOnly.ID, Windows: windows()},
+		{Provider: picked.ID, Windows: windows()},
+	}
+	off := func(q SubscriptionQuota) (names []string) {
+		for _, w := range q.Windows {
+			if w.ModelsOff {
+				names = append(names, w.Name)
+			}
+		}
+		return names
+	}
+	out := WithModelsOff(qs)
+	if got := off(out[0]); got != nil {
+		t.Errorf("usage-only provider marked windows off: %v, want none", got)
+	}
+	if got := len(ModelsShown(qs)[0].Windows); got != 5 {
+		t.Errorf("usage-only ModelsShown kept %d windows, want all 5", got)
+	}
+	if got, want := off(out[1]), []string{"7 days · Opus", "7 days · Fable"}; !slices.Equal(got, want) {
+		t.Errorf("picked provider off %v, want %v", got, want)
 	}
 }
