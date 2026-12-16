@@ -110,3 +110,48 @@ func TestBailianDecisionAskedAsTheDocSays(t *testing.T) {
 		t.Fatalf("the classifier asked %v", up.asked)
 	}
 }
+
+// decision-model disabled in magpie (#1867): a request naming the preview
+// id, which magpie sends as decision-model, is refused at /v1/systemone
+// and by a routing group's classifier, and Bailian is never asked.
+func TestBailianDecisionPreviewIdHeldToTheDisabledList(t *testing.T) {
+	fresh(t)
+	p, err := provider.FromPreset("bailian-decision")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Key, p.Decide, p.Models = "sk-ws", "https://ws-1.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", []string{"decision-model-preview"}
+	if err := provider.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetDisabledModels([]string{p.ID + "/decision-model"}); err != nil {
+		t.Fatal(err)
+	}
+	up := &bailianSystemOne{answer: bailianIntentAnswer}
+	s := New()
+	s.client.Transport = up
+	// AskSystemOne posts through http.DefaultClient: Bailian is the fake
+	// there too, so the old code's ask never leaves the test
+	old := http.DefaultTransport
+	http.DefaultTransport = up
+	t.Cleanup(func() { http.DefaultTransport = old })
+	for _, model := range []string{"bailian-decision/decision-model", "bailian-decision/decision-model-preview"} {
+		ask := strings.Replace(bailianDocAsk, `"model":"decision-model"`, `"model":"`+model+`"`, 1)
+		if code, out := sendTo(s, "/v1/systemone", ask); code == 200 {
+			t.Fatalf("%s: answered %d %s", model, code, out)
+		}
+	}
+	saved, err := provider.Find(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err := s.askDecider(5*time.Second, access.Identity{}, *saved, "decision-model-preview", []string{"code"}, before{}, false, "fix the failing test"); err == nil && v.Intent == "code" {
+		t.Fatalf("the classifier was answered %+v", v)
+	}
+	if err := saved.AskSystemOne(t.Context(), "decision-model-preview"); err == nil || !strings.Contains(err.Error(), "disabled") {
+		t.Fatalf("AskSystemOne: %v", err)
+	}
+	if len(up.asked) != 0 {
+		t.Fatalf("Bailian was asked %v", up.asked)
+	}
+}

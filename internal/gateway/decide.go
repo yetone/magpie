@@ -675,6 +675,12 @@ func (s *Server) postDecideSent(ctx context.Context, p provider.Provider, model 
 	// a routing group saved before 12-15 names it, is asked as the id
 	// Bailian's doc gives (hoky on X: decision-model-preview had 404)
 	if sent := p.DecideModelSent(model); sent != model {
+		// the id it goes as is held to the user's disabled list too: a
+		// pattern for decision-model holds back a request naming the
+		// preview id
+		if msg, off := modelOff(p, sent, p.ID+"/"+sent); off {
+			return decided{off: true}, errors.New(msg)
+		}
 		model, body = sent, withModel(body, sent)
 	}
 	ctx = s.metered(p.Via(ctx), p, "") // counted against its MaxRPM (rpm.go)
