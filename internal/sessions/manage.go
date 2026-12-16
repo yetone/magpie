@@ -63,6 +63,10 @@ type Managed struct {
 	Deletable bool  `json:"deletable"`
 	// Forget: Delete takes it off the list, its agent's files untouched
 	Forget bool `json:"forget,omitempty"`
+	// Permanent: Delete runs the agent's own command (e.g. `opencode session
+	// delete`) to remove the session permanently rather than moving files to
+	// magpie's trash, so Trash cannot restore it.
+	Permanent bool `json:"permanent,omitempty"`
 	// Undeletable: why a session of an agent whose sessions can be deleted
 	// can't be: "cursor-editor", a chat Cursor's editor keeps in its own
 	// database, or "read-only" (rowDeletable). The page says it on the
@@ -91,6 +95,11 @@ func Deletable(agent string) bool {
 	switch agent {
 	case "claude", "qoder", "qoder-cn", "workbuddy", "workbuddy-ai", "codebuddy", "codex", "pi", "raft", "cindy", "stepcode", "omp", "cursor", "dsh", "droid", "agy", "grok":
 		return true
+	case "opencode":
+		// OpenCode keeps sessions in opencode.db; delete runs its own CLI
+		// (`opencode session delete <id>`) while installed, and falls back to
+		// Forget when uninstalled (uninstalled.go).
+		return !cliGone("opencode")
 	}
 	return false
 }
@@ -417,6 +426,7 @@ func listAgentWith(agent string, all []file, quick bool) []Managed {
 		m := Managed{Session: s, Files: len(fs)}
 		m.Deletable, m.Undeletable = rowDeletable(agent, s, fs)
 		m.Forget = !Deletable(agent) && Forgettable(agent)
+		m.Permanent = agent == "opencode" && m.Deletable && !m.Forget
 		m.Deletable = m.Deletable || m.Forget
 		for _, f := range fs {
 			m.Size += f.size
@@ -595,6 +605,9 @@ func DeleteSeen(agent, id string, seen func(key string) bool) (Trashed, error) {
 			return Trashed{}, errors.New("Cursor's editor keeps this chat in its own database: delete it in Cursor")
 		}
 		return Trashed{}, errors.New("this session is read only")
+	}
+	if agent == "opencode" {
+		return deleteOpenCode(id, fs, s, seen)
 	}
 	paths := sessionPaths(agent, id, fs)
 	// the copies of its conversation go with it: they were listed as

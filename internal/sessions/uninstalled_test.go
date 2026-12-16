@@ -29,7 +29,7 @@ func TestUninstalledAgentSessionsAreForgotten(t *testing.T) {
 		t.Fatal("no OpenCode session")
 		return Managed{}
 	}
-	if m := row(); m.Resume == "" || m.Deletable {
+	if m := row(); m.Resume == "" || !m.Deletable || !m.Permanent || m.Forget {
 		t.Fatalf("installed: %+v", m)
 	}
 	if _, err := Forget("opencode", ocMain); err == nil {
@@ -40,8 +40,8 @@ func TestUninstalledAgentSessionsAreForgotten(t *testing.T) {
 	if oc := find(t, List(0), "opencode", ocMain); oc.Resume != "" {
 		t.Fatalf("resume offered with opencode gone: %q", oc.Resume)
 	}
-	if m := row(); m.Resume != "" || !m.Deletable || !m.Forget {
-		t.Fatalf("uninstalled: resume %q deletable %v forget %v", m.Resume, m.Deletable, m.Forget)
+	if m := row(); m.Resume != "" || !m.Deletable || !m.Forget || m.Permanent {
+		t.Fatalf("uninstalled: resume %q deletable %v forget %v permanent %v", m.Resume, m.Deletable, m.Forget, m.Permanent)
 	}
 	m := row()
 	tr, err := Forget("opencode", ocMain)

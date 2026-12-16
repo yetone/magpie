@@ -37,6 +37,7 @@ func TestManageDeleteOfAnUninstalledAgentTakesItOffTheList(t *testing.T) {
 			Resume    string `json:"resume"`
 			Deletable bool   `json:"deletable"`
 			Forget    bool   `json:"forget"`
+			Permanent bool   `json:"permanent"`
 		} `json:"sessions"`
 		Trash []struct {
 			Key    string `json:"key"`
@@ -54,8 +55,9 @@ func TestManageDeleteOfAnUninstalledAgentTakesItOffTheList(t *testing.T) {
 		return m
 	}
 	m := call("GET", "/api/sessions/manage?agent=opencode", "")
-	// the fixtures' two: one with a conversation, one nothing was said in
-	if len(m.Sessions) != 2 || m.Sessions[0].Deletable || m.Sessions[0].Resume == "" {
+	// the fixtures' two: one with a conversation, one nothing was said in;
+	// installed OpenCode deletes via `opencode session delete` (permanent, not Forget)
+	if len(m.Sessions) != 2 || !m.Sessions[0].Deletable || !m.Sessions[0].Permanent || m.Sessions[0].Forget || m.Sessions[0].Resume == "" {
 		t.Fatalf("installed: %+v", m.Sessions)
 	}
 	id := m.Sessions[0].ID
@@ -63,7 +65,7 @@ func TestManageDeleteOfAnUninstalledAgentTakesItOffTheList(t *testing.T) {
 
 	t.Cleanup(sessions.ForceCLIGone("opencode"))
 	m = call("GET", "/api/sessions/manage?agent=opencode", "")
-	if len(m.Sessions) != 2 || !m.Sessions[0].Deletable || !m.Sessions[0].Forget || m.Sessions[0].Resume != "" || !m.Agents[0].Deletable {
+	if len(m.Sessions) != 2 || !m.Sessions[0].Deletable || !m.Sessions[0].Forget || m.Sessions[0].Permanent || m.Sessions[0].Resume != "" || !m.Agents[0].Deletable {
 		t.Fatalf("uninstalled: %+v %+v", m.Agents, m.Sessions)
 	}
 	call("POST", "/api/sessions/delete", `{"agent":"opencode","ids":["`+id+`"]}`)
