@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -545,5 +546,39 @@ func TestUsageIngestAccountIsALabel(t *testing.T) {
 	}
 	if after := holds(); after != before {
 		t.Fatalf("a reported call naming a key moved the account's week:\n%s\n%s", before, after)
+	}
+}
+
+// A reported call's account is a label in the served-model check too:
+// another app's rows naming a ChatGPT account never stand in the
+// account's "which model it served" numbers, which are of magpie's own
+// calls on it, so a reported call can't mark the account moved.
+func TestUsageIngestAccountNotInServedStats(t *testing.T) {
+	do := ingestServer(t)
+	resetServed := func() {
+		servedStatsMemo.Lock()
+		servedStatsMemo.at, servedStatsMemo.out = nil, nil
+		servedStatsMemo.Unlock()
+	}
+	resetServed()
+	t.Cleanup(resetServed)
+	now := time.Now()
+	usage.Append(usage.Record{Time: now.Add(-time.Hour), Agent: "codex", Provider: "codex", ProviderAccount: "own@example.com", Model: "gpt-5.5", Output: 300, Millis: 5000, Status: 200})
+	at := now.Add(-time.Hour).UTC().Format(time.RFC3339Nano)
+	var recs []string
+	for i := range 4 {
+		recs = append(recs, `{"t":"`+at+`","agent":"my-app","provider":"codex","model":"gpt-5.5","served":"gpt-5.2","in":10,"out":300,"ms":5000,"status":200,"rid":"r-served-`+strconv.Itoa(i)+`","providerAccount":"dee@example.com"}`)
+	}
+	if c, out, b := do("127.0.0.1:5000", "["+strings.Join(recs, ",")+"]"); c != 200 || out.Accepted != 4 {
+		t.Fatal(c, b)
+	}
+	res := ServedStats("codex")
+	for _, a := range res.Accounts {
+		if strings.EqualFold(a.Account, "dee@example.com") {
+			t.Fatalf("a reported call stands in the account's served-model numbers: %+v", a)
+		}
+	}
+	if len(res.Accounts) != 1 || res.Accounts[0].Account != "own@example.com" {
+		t.Fatalf("magpie's own call on its account: %+v", res.Accounts)
 	}
 }

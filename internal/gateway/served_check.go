@@ -184,8 +184,10 @@ func ServedStats(providerID string) ServedStatsResult {
 	}
 	servedStatsMemo.Unlock()
 	var recs []usage.Record
+	// magpie's own calls only: a reported call's account is a label its
+	// app wrote, never a call magpie saw the account serve
 	usage.Visit(time.Now().Add(-servedWithin), func(r usage.Record) {
-		if r.Provider == providerID && r.ProviderAccount != "" && r.Model != "" && !r.Failed() && r.Status < 400 {
+		if r.Provider == providerID && r.ProviderAccount != "" && r.Model != "" && !r.IsReported() && !r.Failed() && r.Status < 400 {
 			recs = append(recs, r)
 		}
 	})
