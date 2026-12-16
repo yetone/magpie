@@ -105,7 +105,7 @@ func TestKeepCodexDeskFreshMendsAMissingList(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	ended := make(chan struct{})
 	go func() { KeepCodexDeskFresh(ctx); close(ended) }()
-	t.Cleanup(func() { cancel(); <-ended })
+	t.Cleanup(func() { cancel(); <-ended; codexDeskDrain() })
 
 	select {
 	case <-written:

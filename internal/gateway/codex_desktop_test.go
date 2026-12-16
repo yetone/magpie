@@ -19,26 +19,43 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
+// codexDeskDrain waits for any background codexDeskRefresh goroutine to finish
+// before a test tears down globals or its test server.
+func codexDeskDrain() {
+	for {
+		codexDesk.Lock()
+		done := codexDesk.done
+		codexDesk.Unlock()
+		if done == nil {
+			return
+		}
+		<-done
+		codexDesk.Lock()
+		same := codexDesk.done == done
+		codexDesk.Unlock()
+		if same {
+			return
+		}
+	}
+}
+
 // codexDeskReset forgets the backend's list for the Codex app, before the
 // test and after it.
 func codexDeskReset(t *testing.T) {
 	t.Helper()
 	reset := func() {
-		codexDesk.Lock()
-		done := codexDesk.done
-		codexDesk.Unlock()
-		if done != nil {
-			<-done
-		}
+		codexDeskDrain()
 		codexDesk.Lock()
 		codexDesk.body, codexDesk.got, codexDesk.tried, codexDesk.asking, codexDesk.done, codexDesk.revoked, codexDesk.failed = nil, time.Time{}, time.Time{}, false, nil, false, false
 		codexDesk.who, codexDesk.asked, codexDesk.want = "", "", ""
 		codexDesk.Unlock()
 	}
 	reset()
-	t.Cleanup(reset)
 	was := CodexDesktopChanged
-	t.Cleanup(func() { CodexDesktopChanged = was })
+	t.Cleanup(func() {
+		reset()
+		CodexDesktopChanged = was
+	})
 }
 
 // codexDeskAsked waits for the ask CodexDesktopCatalog started.
@@ -448,7 +465,7 @@ func TestKeepCodexDeskFreshAsksWhenDue(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	ended := make(chan struct{})
 	go func() { KeepCodexDeskFresh(ctx); close(ended) }()
-	t.Cleanup(func() { cancel(); <-ended })
+	t.Cleanup(func() { cancel(); <-ended; codexDeskDrain() })
 
 	CodexDesktopCatalog()
 	waitChange("the first list")
