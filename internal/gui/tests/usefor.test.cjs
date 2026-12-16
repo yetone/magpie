@@ -15,7 +15,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = process.env.MAGPIE_ASSETS ? path.resolve(process.env.MAGPIE_ASSETS) : path.resolve(__dirname, "../assets");
 const langs = process.env.LANGS ? process.env.LANGS.split(",") : ["en", "zh", "zh-TW", "ja", "de", "ko"];
 
 // usefor.go's pages by pick, and those every pick has
@@ -98,6 +98,73 @@ const inNav = (page) => page.evaluate(() => [...document.querySelectorAll("#nav 
 const ALL = ["agents", "sessions", "library", "artifacts", "providers", "routing", "groups", "gateway", "usage", "masking", "plugins"];
 const goalsOn = (page) => page.locator(".uf-goal.on").evaluateAll((bs) => bs.map((b) => b.dataset.goal));
 
+// The sheet borrows .editor's framed dialog, so its body must stay one
+// column rather than inherit .editor's 2-column form grid (which put
+// .uf-sub beside .uf-base and stacked every card into a narrow left strip),
+// fill the dialog's full width, put the 6 paired goals in 2 equal columns
+// on desktop (1 column when narrow), and keep every card and button inside.
+async function checkSheetLayout(page, { cols = 2 } = {}) {
+  const m = await page.evaluate(() => {
+    const dlg = document.querySelector("#modal .dialog");
+    const sheet = document.querySelector(".uf-sheet");
+    const body = sheet.querySelector(":scope > .ebody");
+    const sub = sheet.querySelector(".uf-sub");
+    const base = sheet.querySelector(".uf-base");
+    const goals = sheet.querySelector(".uf-goals");
+    const cards = [...sheet.querySelectorAll(".uf-goal")];
+    const bar = sheet.querySelector(":scope > .bar");
+    const rect = (e) => {
+      const r = e.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+    };
+    const over = [...sheet.querySelectorAll(".uf-goal, .bar button")].filter((e) => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > sheet.getBoundingClientRect().right + 1).map((e) => e.textContent);
+    const pad = getComputedStyle(body);
+    const innerW = body.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
+    return {
+      dlg: rect(dlg),
+      sheet: rect(sheet),
+      bodyOverflowX: body.scrollWidth - body.clientWidth,
+      innerW,
+      sub: rect(sub),
+      base: rect(base),
+      goals: rect(goals),
+      bar: rect(bar),
+      cards: cards.map((c) => ({ id: c.dataset.goal, ...rect(c) })),
+      over,
+    };
+  });
+  assert.deepEqual(m.over, [], "no card or footer button overflows");
+  assert.ok(m.bodyOverflowX <= 1, `sheet body overflows horizontally by ${m.bodyOverflowX}px`);
+  assert.ok(Math.abs(m.sheet.width - m.dlg.width) <= 1, `sheet width ${m.sheet.width} fills dialog ${m.dlg.width}`);
+  assert.ok(Math.abs(m.bar.right - m.dlg.right) <= 1, `bar right ${m.bar.right} meets dialog right ${m.dlg.right}`);
+  // .uf-sub, .uf-base and .uf-goals stack vertically at full body width
+  assert.ok(m.sub.width >= m.innerW - 2, `sub width ${m.sub.width} spans body ${m.innerW}`);
+  assert.ok(m.base.width >= m.innerW - 2, `base width ${m.base.width} spans body ${m.innerW}`);
+  assert.ok(m.goals.width >= m.innerW - 2, `goals width ${m.goals.width} spans body ${m.innerW}`);
+  assert.ok(m.sub.bottom <= m.base.top + 1, `sub (${m.sub.bottom}) sits above base (${m.base.top})`);
+  assert.ok(m.base.bottom <= m.goals.top + 1, `base (${m.base.bottom}) sits above goals (${m.goals.top})`);
+  // Featured first card spans full width; the 6 paired goals form cols columns
+  const [own, ...rest] = m.cards;
+  assert.equal(own.id, "own");
+  assert.ok(own.width >= m.goals.width - 2, `own card ${own.width} spans goals ${m.goals.width}`);
+  if (cols === 2) {
+    assert.equal(rest.length, 6);
+    for (let i = 0; i < rest.length; i += 2) {
+      const a = rest[i], b = rest[i + 1];
+      assert.ok(Math.abs(a.top - b.top) <= 1, `pair ${a.id}/${b.id} shares a row (${a.top} vs ${b.top})`);
+      assert.ok(Math.abs(a.height - b.height) <= 1, `pair ${a.id}/${b.id} shares height (${a.height} vs ${b.height})`);
+      assert.ok(Math.abs(a.width - b.width) <= 2, `pair ${a.id}/${b.id} shares width (${a.width} vs ${b.width})`);
+      assert.ok(b.left > a.right, `pair ${a.id}/${b.id} sits side by side`);
+      assert.ok(Math.abs(b.right - m.goals.right) <= 2, `${b.id} right ${b.right} meets grid right ${m.goals.right}`);
+    }
+  } else {
+    for (let i = 0; i < rest.length; i++) {
+      assert.ok(rest[i].width >= m.goals.width - 2, `${rest[i].id} width ${rest[i].width} spans narrow grid ${m.goals.width}`);
+      if (i > 0) assert.ok(rest[i - 1].bottom <= rest[i].top + 1, `${rest[i - 1].id} sits above ${rest[i].id}`);
+    }
+  }
+}
+
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   test(`${engine}: a new user picks what they use magpie for, and the sidebar keeps those pages`, async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
@@ -120,9 +187,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await page.locator(".uf-goal").count(), 7);
       // nothing has changed while it asks
       assert.deepEqual(await inNav(page), ALL);
-      // no card wider than the sheet, no word cut off
-      const over = await page.locator(".uf-sheet").evaluate((s) => [...s.querySelectorAll(".uf-goal, .bar button")].filter((e) => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > s.getBoundingClientRect().right + 1).map((e) => e.textContent));
-      assert.deepEqual(over, []);
+      await checkSheetLayout(page, { cols: 2 });
 
       // pool off, masking on, then started
       await page.locator('.uf-goal[data-goal="pool"]').click();
@@ -212,6 +277,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       if (lang === "zh") assert.equal(await hint.locator(".uf-hint-t").innerText(), "magpie 现在能按你的用法精简侧边栏。");
       await hint.locator(".primary").click();
       await page.locator(".uf-sheet").waitFor();
+      await checkSheetLayout(page, { cols: 2 });
       assert.deepEqual(await goalsOn(page), ["own", "mask"]);
       const why = await page.locator('.uf-goal[data-goal="mask"] .uf-why').innerText();
       // the reason is the feature's own line, in the reader's language
@@ -275,6 +341,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.ok(!tabs.includes("art") && !tabs.includes("stats"), JSON.stringify(tabs));
       assert.ok(tabs.includes("routing"), JSON.stringify(tabs));
       assert.equal(await page.locator(".uf-sheet, .uf-hint").count(), 0);
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
+
+    await t.test("a narrow sheet stacks into one full-width column without overflow", async () => {
+      const w = newWorld();
+      const { context, page, errors } = await opened(browser, "zh", w, { width: 420 });
+      await page.locator(".uf-sheet").waitFor();
+      await checkSheetLayout(page, { cols: 1 });
       assert.deepEqual(errors, []);
       await context.close();
     });

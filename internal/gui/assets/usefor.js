@@ -95,7 +95,7 @@ window.useForSheet = async function (from) {
       const x = on.has(g.id);
       r.classList.toggle("on", x);
       r.setAttribute("aria-pressed", String(x));
-      tick.replaceChildren(...(x ? [svg(CHECK, 12, 2)] : []));
+      tick.replaceChildren(...(x ? [svg(CHECK, 11, 2.1)] : []));
     };
     r.onclick = () => { on.has(g.id) ? on.delete(g.id) : on.add(g.id); draw(); };
     draw();
@@ -125,6 +125,7 @@ window.useForSheet = async function (from) {
   bar.append(el("span", "grow"), all, ok);
   ed.append(bar);
   openModal(ed);
+  ok.focus(NO_SCROLL);
   // Escape puts it away, as the scrim does
   const esc = (e) => {
     if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || !ed.isConnected) return;
@@ -326,22 +327,40 @@ self.useForLoad = async function (again) {
 
 const st = document.createElement("style");
 st.textContent = `
-.uf-sheet { max-width: 560px; }
-.uf-sheet .uf-sub { margin: 2px 0 12px; color: var(--muted); }
-.uf-base { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; font-size: 12px; color: var(--muted); }
-.uf-chip { padding: 2px 8px; border-radius: 999px; background: var(--pill); color: var(--fg-2); }
-.uf-goals { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
-.uf-goal { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 10px 12px; border-radius: 10px; text-align: left; background: var(--card-2); box-shadow: inset 0 0 0 1px var(--line); transition: box-shadow .15s ease, background-color .15s ease; }
+.uf-sheet { grid-template-columns: minmax(0, 1fr); }
+.modal .editor.framed.uf-sheet > .ebody { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; align-items: start; gap: 10px; padding-top: 12px; padding-bottom: 14px; }
+.uf-sheet .ehead b { font-size: 14px; letter-spacing: -.01em; }
+.uf-sheet .uf-sub { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--fg-2); }
+.uf-base { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 4px; font-size: 12px; color: var(--muted); }
+.uf-chip { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; background: var(--pill); color: var(--fg-2); font-size: 11.5px; line-height: 1.35; }
+.uf-goals { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 8px; }
+.uf-goal { display: flex; align-items: flex-start; align-self: stretch; gap: 9px; width: 100%; min-width: 0; padding: 10px 11px; border-radius: 10px; text-align: left; background: var(--card-2); box-shadow: inset 0 0 0 1px var(--line); transition: box-shadow .15s ease, background-color .15s ease; }
 .uf-goal.uf-own { grid-column: 1 / -1; }
-.uf-goal.on { box-shadow: inset 0 0 0 1.5px var(--accent); background: var(--accent-soft); }
+.uf-goal.on { box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  .uf-goal.on { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+}
 .uf-goal:active { transform: scale(.99); }
-.uf-tick { flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin-top: 1px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px var(--line-2); color: var(--accent-fg); }
+.uf-tick { flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin-top: 1px; border-radius: 5px; background: var(--card); box-shadow: inset 0 0 0 1px var(--faint); color: var(--accent-fg); transition: background-color .15s ease, box-shadow .15s ease; }
 .uf-goal.on .uf-tick { background: var(--accent); box-shadow: none; }
-.uf-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.uf-words b { font-weight: calc(600 + var(--ui-shift, 0)); color: var(--fg); }
-.uf-say { font-size: 12px; color: var(--muted); }
-.uf-why { font-size: 12px; color: var(--green); }
-.uf-sheet .bar { margin-top: 14px; }
+.uf-words { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.uf-words b { font-size: 13px; line-height: 1.38; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--fg); }
+.uf-say { font-size: 11.5px; line-height: 1.45; color: var(--muted); }
+.uf-why { display: flex; align-items: flex-start; gap: 6px; margin-top: 3px; font-size: 11.5px; line-height: 1.4; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--green); }
+.uf-why::before { content: ""; flex: none; width: 5px; height: 5px; margin-top: 5.5px; border-radius: 50%; background: currentColor; }
+@media (hover: hover) and (pointer: fine) {
+  .uf-goal:hover { background: var(--pill); }
+  .uf-goal:hover .uf-tick { box-shadow: inset 0 0 0 1px var(--muted); }
+  .uf-goal.on:hover { background: var(--sel); }
+  .uf-goal.on:hover .uf-tick { box-shadow: none; }
+}
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  @media (hover: hover) and (pointer: fine) {
+    .uf-goal.on:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent); }
+  }
+}
+.modal .editor.framed.uf-sheet > .bar { min-height: 48px; padding: 8px 18px; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.uf-sheet .bar .text { padding: calc(5px + var(--trim, 0px)) 11px; }
 .uf-hint { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 8px 8px 8px 14px; border-radius: 10px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
 .uf-hint-t { flex: 1; min-width: 0; color: var(--fg-2); }
 .uf-x { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--faint); }
