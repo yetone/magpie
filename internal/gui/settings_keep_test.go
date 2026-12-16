@@ -275,7 +275,6 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 		RedactRouteTo:           "fake/m1",
 	}
 	was.RedactModelOff, was.RedactModelAuto = true, true
-	was.PrivacyNoticeSeen = true // the window's privacy notice dismissed, settings/privacy-notice
 	was.DesktopSubagentEffort = "high"
 	was.DesktopIsolatedClaude, was.DesktopIsolatedClaudeChosen = true, true
 	was.ReplyModel = settings.ReplyMember // memberModel, its mirror, is kept with it

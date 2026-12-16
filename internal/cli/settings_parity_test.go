@@ -318,7 +318,6 @@ var notYet = map[string]string{
 	"POST /api/agents/telemetry/{id}":            A,  // api.go
 	"POST /api/cli":                              A,  // api.go
 	"POST /api/cli-behind/quiet":                 W,  // api.go
-	"POST /api/settings/privacy-notice":          W,  // privacynotice.go: the window's one-time card; its switches are `magpie settings set noStats|noUsageStats`
 	"POST /api/gateway/held/reveal":              W,  // api.go
 	"POST /api/profile/{action}":                 A,  // api.go
 	"POST /api/proxy/check":                      S2, // api.go

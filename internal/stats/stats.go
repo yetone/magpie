@@ -55,22 +55,11 @@ func Off() bool {
 	return settings.Shared().NoStats
 }
 
-// runs reports whether version sends the day's event at all: a release
-// does, a build from source doesn't, unless MAGPIE_STATS_HOST is set.
-func runs(version string) bool {
-	return update.Released(version) || os.Getenv("MAGPIE_STATS_HOST") != ""
-}
-
-// Sends reports whether this magpie, at version, sends the day's event:
-// it runs (a release), and the user didn't turn it off. The window's
-// one-time privacy notice is shown only then.
-func Sends(version string) bool { return runs(version) && !Off() }
-
 // Run sends the day's event while magpie runs, as what ("app", "serve"): at
 // start, and then whenever a new day (UTC) has begun. Only releases send
 // it, unless MAGPIE_STATS_HOST is set.
 func Run(version, what string) {
-	if !runs(version) {
+	if !update.Released(version) && os.Getenv("MAGPIE_STATS_HOST") == "" {
 		return
 	}
 	for {
