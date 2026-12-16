@@ -440,6 +440,10 @@ and a `prompt_feedback.block_reason` with no answers is a 400 saying why
 decision list. `TestGoogleDecideWire`, `TestGoogleKeyDecides`,
 `TestGoogleSystemOne`, `TestGoogleDecisionsTakesImages`,
 `TestGoogleDecisionKeyLists`, `TestSystemOneAudio`.
+A chat model AI Studio lists as `models/<id>` is reached by its bare
+`<id>` too, when no provider lists that id itself (`resolveInRef`):
+before, an agent's bare `gemini-3.5-flash` was a 404 (xjdata on X;
+`TestGeminiBareChatID`, `TestGeminiBareChatIDServed`).
 Google takes a question key of 1 to 64 of `[A-Za-z0-9_-]` and a choice's
 option id of 1 to 128 characters (512 UTF-8 bytes) with no leading or
 trailing space, control character or non-ASCII space, and turns a longer
