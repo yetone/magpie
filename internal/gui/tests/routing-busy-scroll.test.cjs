@@ -161,6 +161,36 @@ const moves = (rec) => {
 
 const engines = process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"];
 const langs = process.env.LANGS ? process.env.LANGS.split(",") : ["zh", "en", "zh-TW", "ja", "de"];
+for (const engine of engines) {
+  test(`${engine}: a burst keeps at most 24 magpies on the Routing stage`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" }));
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+    await page.addInitScript(() => localStorage.setItem("magpie.routingDepth", "accounts"));
+    const f = feeder();
+    const prior = mk(f, 1, Date.now() - 10000, accts[0]);
+    Object.assign(prior, { done: true, status: 200, ms: 400, tries: [{ id: accts[0].id, model: accts[0].model, start: prior.time, done: true, status: 200 }] });
+    f.put(prior);
+    await page.route("**/*", serve("en", f));
+    await page.goto("http://magpie.test/?view=routing");
+    await page.waitForFunction(() => document.querySelectorAll(".rt-accts > li").length >= 40, null, { timeout: 20000 });
+    await page.locator("#view-routing .rt-sky").evaluate((sky) => {
+      const observer = new MutationObserver(() => {
+        const packets = sky.querySelectorAll(".pkt").length;
+        if (packets < 30) return;
+        observer.disconnect();
+        window.stageBurst = { packets, stage: sky.querySelectorAll(".rt-flier").length, aloft: sky.querySelectorAll(".rt-flier:not(.away)").length };
+      });
+      observer.observe(sky, { childList: true });
+    });
+    // The next trace poll delivers all the new requests in one answer:
+    // new flights are admitted before the departing birds' timers run.
+    for (let i = 0; i < 30; i++) f.put(mk(f, 1000 + i, Date.now(), accts[i]));
+    const burst = await page.waitForFunction(() => window.stageBurst, null, { timeout: 12000 });
+    assert.deepEqual(await burst.jsonValue(), { packets: 30, stage: 24, aloft: 8 });
+  });
+}
+
 for (const engine of engines) for (const lang of langs) for (const width of [1280, 560]) {
   test(`${engine} ${lang} ${width}px: many accounts open and many requests at once, the page keeps few magpies aloft and holds still under the reader`, async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" }));

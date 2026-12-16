@@ -4139,7 +4139,9 @@ frame's. At most eight magpies
 request's sends the oldest off (`away(b, true)`, its `.away` fade), so
 the newest request always gets one, and none sets off within 300 ms of
 a scroll of the page or its request list (`scrollAt`); a request
-without one still flies its dot. A tick on an
+without one still flies its dot. The stage keeps at most 24 magpies
+including fades: a burst cuts short only the oldest departing fade,
+not a bird still carrying a request. A tick on an
 agent or a row (`rerun`) plays on instead of rewinding, since rewinding
 asked the page for its animations (`getAnimations`) and that worked out
 the whole page's style again. With many accounts open and many requests
