@@ -477,5 +477,20 @@ async function confirmUpdate(u, go, b) {
   ok.focus(NO_SCROLL);
 }
 
+// wnOpen: Settings' way back to the notes, up to the waiting update;
+// last: the range picked (wnRange); a failed ask keeps the last shown
+let wnKept = null;
+async function wnOpen(b, last = "") {
+  if (b) { b.disabled = true; b.classList.add("busy"); }
+  const w = await api(updatePath("whatsnew?all=1" + (last && "&last=" + last))).catch(() => null);
+  if (b) { b.disabled = false; b.classList.remove("busy"); }
+  let list = w?.releases || [], failed = !w || !!w.error;
+  if (!failed) wnKept = list;
+  else if (!list.length && wnKept) list = wnKept;
+  if (!list.length && !w?.current) return status(t("Couldn't load the release notes"), "err");
+  showWhatsNew(list, false, { failed, current: w?.current, url: w?.url, last, retry: () => wnOpen(null, last) });
+}
+
 window.wnShow = showWhatsNew;
+window.wnOpen = wnOpen;
 window.wnConfirm = confirmUpdate;
