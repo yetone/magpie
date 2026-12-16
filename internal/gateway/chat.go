@@ -2119,6 +2119,12 @@ func chatChoiceIndex(raw json.RawMessage) (string, bool) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return "", false
 	}
+	// nearly every chunk says 0: a lone digit is its own index, where
+	// the decodes below made an error, a number and a string of it on
+	// every chunk of a reply
+	if len(raw) == 1 && raw[0] >= '0' && raw[0] <= '9' {
+		return string(raw), true // one byte: a static string, no allocation
+	}
 	var text string
 	if decodeJSON(raw, &text) == nil {
 		raw = json.RawMessage(text)

@@ -246,7 +246,14 @@ func (s *spool) read() ([]byte, error) {
 	if _, err := s.f.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
-	return io.ReadAll(io.LimitReader(s.f, s.kept))
+	// kept is what the file holds: read into one buffer of that size,
+	// where ReadAll grew one by doubling, to about twice the reply
+	b := make([]byte, s.kept)
+	n, err := io.ReadFull(s.f, b)
+	if err == io.ErrUnexpectedEOF || err == io.EOF {
+		err = nil
+	}
+	return b[:n], err
 }
 
 // discard removes the file: nothing is kept.

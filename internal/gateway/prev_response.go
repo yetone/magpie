@@ -586,6 +586,9 @@ func prevReply(ctype string, reply []byte) (id string, output []json.RawMessage,
 	if strings.Contains(ctype, "event-stream") || bytes.HasPrefix(reply, []byte("event:")) || bytes.HasPrefix(reply, []byte("data:")) {
 		items := map[int]json.RawMessage{}
 		readSSE(bytes.NewReader(reply), func(event, data string) error {
+			if !prevEventKept(event, data) {
+				return nil
+			}
 			var e struct {
 				Type        string          `json:"type"`
 				Response    json.RawMessage `json:"response"`
@@ -625,6 +628,19 @@ func prevReply(ctype string, reply []byte) (id string, output []json.RawMessage,
 		return "", nil, false
 	}
 	return r.ID, r.Output, true
+}
+
+// prevEventKept is whether an event of a streamed reply may be one
+// prevReply keeps: an item done or the reply's end, by its name or its
+// type. Every delta was decoded to be dropped, thousands in a long reply.
+// A type written with \u escapes is decoded to be sure.
+func prevEventKept(event, data string) bool {
+	switch event {
+	case "response.output_item.done", "response.completed", "response.incomplete":
+		return true
+	}
+	return strings.Contains(data, "response.output_item.done") || strings.Contains(data, "response.completed") ||
+		strings.Contains(data, "response.incomplete") || strings.Contains(data, `\u`)
 }
 
 // prevDelta is body, a Responses request magpie gave its conversation
