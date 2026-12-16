@@ -122,6 +122,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const waitRows = async (n) => page.waitForFunction((n) => document.querySelectorAll("#ledWrap tbody tr.led-row").length === n, n);
       await page.goto("http://magpie.test/?view=usage&tab=requests");
       await waitRows(100);
+      // Codex's commit and PR text and thread summary are named, not
+      // "Unrecognized request purpose" (CyberCaius on Discord)
+      assert.deepEqual(await page.evaluate(() => purposeOptions(["kind:commit_message", "kind:thread_summary"]).map((o) => [o.name, o.note])),
+        lang === "zh" ? [["提交与 PR 说明", ""], ["摘要", ""]] : [["Commit & PR text", ""], ["Summary", ""]]);
       await choose("#ledPurpose", "kind:thread_title");
       await page.waitForFunction(() => document.querySelector("#ledSum").textContent.startsWith("104"));
       assert.equal(asked.at(-1).get("purpose"), "kind:thread_title");

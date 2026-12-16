@@ -16,6 +16,7 @@ func TestPurposeFilter(t *testing.T) {
 		{"kind:memory_consolidation", []string{"memory_consolidation", "memgen", "memory"}},
 		{"kind:collab_spawn", []string{"collab_spawn", "thread_spawn", "agent_job"}},
 		{"kind:ambient_suggestions", []string{"ambient_suggestions", "ambient_suggestion_safety"}},
+		{"kind:commit_message", []string{"commit_message", "pull_request_message", "commit_pull_request_message"}},
 		{"kind:future_kind", []string{"future_kind"}},
 		{"kind:unmarked", []string{"unmarked"}},
 		{"unmarked", []string{""}},
@@ -43,6 +44,22 @@ func TestDescriptionPurposeLabel(t *testing.T) {
 	p := PurposeKinds()["thread_description"]
 	if p.Purpose != "kind:thread_description" || p.Name != "Description" {
 		t.Fatalf("description purpose: %+v", p)
+	}
+}
+
+// TestCodexSidePurposeLabels: the Codex app's thread summary and its
+// commit and pull request text are named, not "Unrecognized request
+// purpose" (CyberCaius on Discord)
+func TestCodexSidePurposeLabels(t *testing.T) {
+	for kind, want := range map[string]PurposeKind{
+		"thread_summary":              {"kind:thread_summary", "Summary"},
+		"commit_message":              {"kind:commit_message", "Commit & PR text"},
+		"pull_request_message":        {"kind:commit_message", "Commit & PR text"},
+		"commit_pull_request_message": {"kind:commit_message", "Commit & PR text"},
+	} {
+		if p := PurposeKinds()[kind]; p != want {
+			t.Errorf("%s: %+v, want %+v", kind, p, want)
+		}
 	}
 }
 

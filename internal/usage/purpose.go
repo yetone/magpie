@@ -24,6 +24,10 @@ var purposeKinds = func() map[string]PurposeKind {
 	add("Memory", "memory_consolidation", "memgen", "memory")
 	add("Title", "thread_title", "thread_title_reconsideration", "title_generation", "title")
 	add("Description", "thread_description")
+	add("Summary", "thread_summary") // the Codex app's line under a thread's title
+	// the Codex app's commit message, pull request text, or both at once:
+	// one purpose, as they are one button's work (CyberCaius on Discord)
+	add("Commit & PR text", "commit_message", "pull_request_message", "commit_pull_request_message")
 	add("Prediction", "composer_predictions")
 	add("Subagent", "collab_spawn", "thread_spawn", "agent_job")
 	add("Luna Reserve", "luna_reserve")

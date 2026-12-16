@@ -534,6 +534,10 @@ side turns of the same kind, each asked for in a schema of its own
 (`{"message"}`, `{"title","body"}`). A model behind the Chat or Anthropic API
 never sees the schema, so `codexCommit` hands its plain text back in that
 shape (`commitJSON`, the first line of `message` cut to 72 characters).
+On the Usage page these three are one purpose, *Commit & PR text*, and
+`thread_summary` is *Summary*: every kind in the gateway's Codex side-kind
+lists (`codexCommitKinds` and its siblings in `session_parent.go`) is named
+in `purposeKinds` (`TestCodexSideKindsNamed`).
 
 The Codex app asks for titles, descriptions and one-line thread summaries
 (`thread_summary`, after each message) on a model of its own (`gpt-6-luna`),
