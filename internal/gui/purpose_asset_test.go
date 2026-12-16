@@ -10,7 +10,7 @@ import (
 )
 
 func TestPurposeAssetMatchesUsage(t *testing.T) {
-	b, err := assets.ReadFile("assets/purposes.js")
+	b, err := assets.ReadFile("assets/plugins/routing/purposes.js")
 	if err != nil {
 		t.Fatal(err)
 	}

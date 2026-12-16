@@ -2,7 +2,7 @@ package usage
 
 import "maps"
 
-//go:generate go run ../gui/genpurposes -out ../gui/assets/purposes.js
+//go:generate go run ../gui/genpurposes -out ../gui/assets/plugins/routing/purposes.js
 
 // PurposeKind is the shared filtering key and untranslated display name of a kind.
 type PurposeKind struct {
