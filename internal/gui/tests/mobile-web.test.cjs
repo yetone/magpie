@@ -128,7 +128,8 @@ async function open(browser, lang, width, { original = false, touch = true, open
   }, at);
   await page.route("http://magpie.test/**", server(lang, original, opened));
   await page.goto("http://magpie.test/");
-  await page.locator("#nav button").first().waitFor();
+  // Group-fold buttons can be present but hidden on phones.
+  await page.locator("#nav button[data-view]:visible").first().waitFor();
   return page;
 }
 
@@ -214,11 +215,10 @@ async function agentsFit(page) {
         await page.locator("#pop").waitFor();
       } catch (e) { throw new Error(`${agent.id} ${key} open: ${e.message.split("\n")[0]}`); }
       assert.equal(await page.locator("#pop").isVisible(), true, agent.name + ": " + key + " opens");
-      // shut by a tap on the header's name: a picker opened low in a tall
+      // Shut by a tap on the brand in the header or sidebar: a picker opened low in a tall
       // row (Codex's holds its own settings) can cover the phone's tab bar,
       // and the page's lead line can be scrolled under the header's tabs
-      const brand = await page.locator("header.top .brand").boundingBox();
-      await page.mouse.click(brand.x + brand.width / 2, brand.y + brand.height / 2);
+      await page.locator(":is(header.top, .side-top) .brand:visible").click();
       try { await page.locator("#pop").waitFor({ state: "hidden" }); }
       catch (e) { throw new Error(`${agent.id} ${key} shut: ${e.message.split("\n")[0]}`); }
     }
