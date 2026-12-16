@@ -65,10 +65,11 @@ func bareModel(m string) string {
 // is the member another magpie's routing group sent it to (GroupRouted),
 // nor a vendor's own name for the deployment serving the model
 // (ServingName), nor the model a relay sold under a name of its own
-// (RelayRenamed), nor the model at a region's deployment (RegionTail).
+// (RelayRenamed), nor the model at a region's deployment (RegionTail),
+// nor the OpenUncensored build answered under its base name (UncensoredTail).
 func Swapped(sent, served string) bool {
 	a, b := bareModel(sent), bareModel(served)
-	return a != "" && b != "" && squash(a) != squash(b) && a != "auto" && squash(bareModel(provider.EffortFamily(a))) != squash(b) && !GroupRouted(sent, served) && !ServingName(sent, served) && !RelayRenamed(sent, served) && !VendorAlias(sent, served) && !RegionTail(sent, served)
+	return a != "" && b != "" && squash(a) != squash(b) && a != "auto" && squash(bareModel(provider.EffortFamily(a))) != squash(b) && !GroupRouted(sent, served) && !ServingName(sent, served) && !RelayRenamed(sent, served) && !VendorAlias(sent, served) && !RegionTail(sent, served) && !UncensoredTail(sent, served)
 }
 
 // regionTail is a region a vendor's id names its deployment of a model
@@ -89,6 +90,25 @@ func RegionTail(sent, served string) bool {
 	}
 	ra, rb := regionTail.ReplaceAllString(a, ""), regionTail.ReplaceAllString(b, "")
 	return (ra != a) != (rb != b) && ra != "" && squash(ra) == squash(rb)
+}
+
+// uncensoredTail is the word OpenUncensored puts after the model it tuned
+// (OpenUncensored/DeepSeek-V4.1-Flash-1214-Uncensored). A vLLM deployment
+// serves that build under the aliases its served-model-name names, one of
+// them the repo's name and one the base model's own (DeepSeek-V4.1-Flash-1214),
+// so a reply under the base name is the same model asked for, not a swap.
+var uncensoredTail = lazyre.New(`[-_](?:uncensored)$`)
+
+// UncensoredTail reports whether one of sent and served is the other with
+// -uncensored after it: the same model, not another swapped in. A qualifier
+// that names a model of its own (-thinking, -fast) is not this.
+func UncensoredTail(sent, served string) bool {
+	a, b := bareModel(sent), bareModel(served)
+	if a == "" || b == "" {
+		return false
+	}
+	ua, ub := uncensoredTail.ReplaceAllString(a, ""), uncensoredTail.ReplaceAllString(b, "")
+	return (ua != a) != (ub != b) && ua != "" && squash(bareModel(ua)) == squash(bareModel(ub))
 }
 
 // vendorAlias is a vendor's own alias for one of its models, as the

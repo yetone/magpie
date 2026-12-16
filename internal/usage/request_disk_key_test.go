@@ -11,7 +11,7 @@ import "testing"
 // bodies said so. Media calls priced by what they made (tmr11235 on X,
 // 12-13) moved it on purpose: the sums that skipped a call of no tokens
 // are in these files.
-const rowSourceKey = "source c35e1b04cae48e4b36d93a6f7cb82ee0a76c0e5de999eec632ac9b54e25fbda4"
+const rowSourceKey = "source 666a7c7afe788070f6b1b7868056357ef4151fa119a5e6757a7b82201b383c91"
 
 // When this is red, the change touched a file in rowSource's go:embed.
 // Move the change out of it if it can live elsewhere (log_index.go and
