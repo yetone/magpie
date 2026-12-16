@@ -348,8 +348,6 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 	was.TranslateOK = true    // the listings' Translate, and Translation's Automatic, each sent alone (freefcw on X)
 	// the Claude subscription's Advanced › Download Claude Code automatically, settings/claude-code-download
 	was.ClaudeCodeNoDownload = true
-	// General's Advanced Add button under the provider list, settings/providers-foot-add
-	was.ProvidersFootAdd = true
 	if err := settings.Save(was); err != nil {
 		t.Fatal(err)
 	}

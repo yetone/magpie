@@ -91,7 +91,7 @@ for (const engine of engines) {
       await page.locator("#addSheet").getByRole("button", { name: lang === "zh" ? "关闭" : "Close", exact: true }).click();
       assert.equal(await page.locator("#providerDiscoveryCount").textContent(), lang === "zh" ? "发现 2 项本地供应商配置" : "Found 2 local provider configurations");
       assert.equal(await page.locator("#providerDiscoverySources").textContent(), "Codex");
-      assert.equal(await page.locator("#pvFoot #providerDiscovery.compact").count(), 1);
+      assert.equal(await page.locator(".after-list #providerDiscovery.compact").count(), 1);
       assert.equal(await page.locator("#providerDiscovery .who").isHidden(), true);
       assert.equal(await page.locator("#reviewProviderDiscovery").textContent(), lang === "zh" ? "导入本地配置（2）…" : "Import local configurations (2)…");
       assert.equal(control.reads, 0, "automatic discovery does not load provider details");

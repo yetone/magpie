@@ -3157,7 +3157,7 @@ body .foot .status.lift { white-space: normal; overflow-wrap: anywhere; text-ove
 .pv-sk-name { width: 112px; height: 11px; }
 .pv-sk-sub { width: min(260px, 64%); height: 8px; }
 .pv-sk-key { width: 64px; height: 18px; border-radius: 9px; flex: none; }
-#view-providers.loading :is(.pv-foot, .pv-acts) { visibility: hidden; }
+#view-providers.loading .after-list { visibility: hidden; }
 /* the agents' rows while they are first read: the icon, the name and the two setting columns */
 .ag-sk-icon { width: 18px; height: 18px; border-radius: 5px; flex: none; }
 body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
@@ -3276,46 +3276,12 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 /* Providers' search (#1614): a toolbar field over the list, at its right
    edge as Settings' is; across the page when the window is narrow. While
    searching, the Turned off fold stays open on the ones that match. */
-/* as tall as its search, so Add provider sits where it does when the
-   search is hidden (no providers yet) */
-#view-providers .pv-head { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 26px; margin: 0 0 var(--find-gap); flex: none; }
-/* Add provider: the page's one filled button, at its head's right end, as
-   Routing's groups' add button is (chen on Discord: at the list's foot it read as
-   a heading, and it moved with the list's length). The head's tools are
-   one group (pv-acts), which never leaves sight (chen again): scrolled
-   away beside the sidebar it shows in the title bar's empty right (app.js
-   pvActsFloat), as Routing's groups' buttons do; in a narrow window the
-   head stays at the top of the page */
-#view-providers .pv-acts { display: contents; }
-#view-providers .pv-add { display: inline-flex; align-items: center; gap: 4px; flex: none; margin-left: 4px; white-space: nowrap; order: 3; }
-#view-providers .pv-add svg { flex: none; }
-body.side-nav #view-providers .pv-acts.afloat {
-  display: flex; align-items: center; justify-content: flex-end; position: fixed; z-index: 11; top: 0;
-  left: var(--tools-l, 50%); right: var(--tools-r, 64px); height: var(--top-h, 46px); margin: 0; gap: 8px;
-  pointer-events: none; --wails-draggable: drag;
-}
-body.side-nav.mac #view-providers .pv-acts.afloat { padding-top: calc(2px / var(--zoom, 1)); }
-body.side-nav #view-providers .pv-acts.afloat > * { pointer-events: auto; --wails-draggable: no-drag; margin: 0; }
-body.side-nav.tools-tight #view-providers .pv-acts.afloat .rt-mask > span { display: none; }
-/* a narrow window has no room in its bar: the head stays at the top over
-   the rows, frosted once they are under it, as Routing's groups' head is;
-   not while the add sheet's own head or the Select bar holds that place */
-body:not(.side-nav) #view-providers:not(.pv-picking):not(.pv-adding) .pv-head { position: sticky; top: 0; z-index: 5; }
-body.window:not(.side-nav) #view-providers:not(.pv-picking):not(.pv-adding) .pv-head { top: -2px; }
-body:not(.side-nav) #view-providers:not(.pv-picking):not(.pv-adding) .pv-head::before {
-  content: ""; position: absolute; z-index: -1; pointer-events: none;
-  top: -6px; bottom: -6px; left: -6px; right: -6px; border-radius: 0 0 13px 13px;
-  background: var(--frost, color-mix(in srgb, var(--bg) 92%, transparent));
-  -webkit-backdrop-filter: saturate(1.6) blur(16px); backdrop-filter: saturate(1.6) blur(16px);
-  box-shadow: 0 1px 0 transparent; opacity: 0; transition: opacity .18s var(--ease-out), box-shadow .18s var(--ease);
-}
-body:not(.side-nav) #view-providers:not(.pv-picking):not(.pv-adding) .pv-head.stuck::before { opacity: 1; box-shadow: 0 1px 0 var(--line-2); }
-@supports not (color: color-mix(in srgb, red 50%, blue)) { body:not(.side-nav) #view-providers .pv-head::before { background: var(--bg); } }
+#view-providers .pv-head { display: flex; justify-content: flex-end; gap: 8px; margin: 0 0 var(--find-gap); flex: none; }
 /* Hide accounts, on Routing, Usage and (its own switch) Providers. On, it
    says so in its struck eye and its words, a shade darker: a page tool,
    not a banner */
 .rt-mask { display: inline-flex; align-items: center; gap: 5px; }
-#view-providers .pv-head .rt-mask { flex: none; }
+#view-providers .pv-head > .rt-mask { flex: none; }
 .rt-mask svg { width: 13px; height: 13px; flex: none; }
 .rt-mask[aria-pressed="true"] { color: var(--fg-2); }
 #view-providers .pv-q { flex: 0 1 220px; min-width: 120px; }
@@ -3328,7 +3294,7 @@ body:not(.side-nav) #view-providers:not(.pv-picking):not(.pv-adding) .pv-head.st
 #view-providers .pv-sel input, #view-providers .pv-pickbox { margin: 0; flex: none; accent-color: var(--fg); }
 #view-providers .row.pv-pick { cursor: default; user-select: none; -webkit-user-select: none; }
 #view-providers .row.pv-pick.picked { background: var(--card-2); }
-#view-providers.pv-picking :is(.pv-foot, #addProvider, #addSheet, #providerDiscovery) { display: none; }
+#view-providers.pv-picking .after-list, #view-providers.pv-picking #addSheet, #view-providers.pv-picking #providerDiscovery { display: none; }
 /* a confirmation's list of what it removes, by name */
 .action-confirm .confirm-names { margin: 12px 0 0; padding: 8px 12px; max-height: 168px; overflow-y: auto; list-style: none; border-radius: 8px; background: var(--card-2); color: var(--fg); font-size: 12.5px; line-height: 1.7; white-space: normal; }
 .action-confirm .confirm-names li { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
@@ -3378,12 +3344,7 @@ body:not(.side-nav) #view-providers:not(.pv-picking):not(.pv-adding) .pv-head.st
 #view-providers .pv-ghead.pv-drop .fold { background: var(--pill); color: var(--muted); }
 #view-providers .pv-slot { min-height: 0; padding: 0; border: 0; box-sizing: border-box; background: none; box-shadow: none; pointer-events: none; }
 #view-providers .pv-sel .pv-move { flex: none; }
-/* phone-wide: the buttons on the head's first line, Add provider at its
-   right end as everywhere, the search the whole of the next */
-@media (max-width: 520px) {
-  #view-providers .pv-head { flex-wrap: wrap; align-content: flex-start; row-gap: 8px; min-height: 0; }
-  #view-providers .pv-head .pv-q { order: 4; flex: 1 1 100%; }
-}
+@media (max-width: 520px) { #view-providers .pv-q { flex: 1 1 100%; } }
 /* the Models head folds the list away: the label, how many, then the chevron (the owner, 12-02: 带旋转的 icon 放在文字后面) */
 .fold { display: inline-flex; align-items: center; gap: 5px; margin-left: -6px; padding: 3px 6px; border-radius: 6px; color: var(--faint); transition: background .12s, color .12s; }
 .fold:hover { background: var(--pill); color: var(--muted); }
@@ -4294,26 +4255,22 @@ body:not(.side-nav) #view-providers:not(.pv-picking):not(.pv-adding) .pv-head.st
 .fbrow > svg { flex: none; color: var(--muted); }
 .fallback .mchips:empty { display: none; }
 .after-list { display: flex; align-items: center; gap: 8px; padding: 8px 4px 0; flex: none; }
-/* the Providers page's foot holds the import hint (renderProviderDiscovery):
-   Add provider is at the page's head */
-#view-providers .pv-foot { padding: 12px 4px 0; }
-/* and Add provider too while Settings › General › Advanced's Add button
-   under the provider list is on (pvFootAdd), staying at the view's foot
-   over a long list as it did before; its fade reaches 12px past each side
-   from a ::before, the bar's own box in the content box (a negative
-   margin-end was sideways scroll in macOS 15's WebKit: see .lib-head,
-   #1236) */
-#view-providers .pv-foot-add { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-#view-providers .pv-foot-add svg { flex: none; }
-#view-providers.pv-foot-add .pv-foot { position: sticky; bottom: -8px; z-index: 2; margin: 0 0 -8px; padding: 14px 4px 12px; transition: opacity .18s ease, visibility 0s; }
-#view-providers.pv-foot-add .pv-foot::before { content: ""; position: absolute; z-index: -1; inset: 0 calc(var(--bar, 0px) - 12px) 0 -12px; pointer-events: none; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 12px); mask-image: linear-gradient(to bottom, transparent, #000 12px); } /* the bar's room is out of the padding */
+/* the Providers page's add button stays at the view's foot over a long list,
+   filled in the theme accent so it stands out; its fade reaches 12px past
+   each side from a ::before, the bar's own box in the content box (a
+   negative margin-end was sideways scroll in macOS 15's WebKit: see
+   .lib-head, #1236) */
+#view-providers .pv-add { display: inline-flex; align-items: center; gap: 4px; flex: none; white-space: nowrap; }
+#view-providers .pv-add svg { flex: none; }
+#view-providers .after-list { position: sticky; bottom: -8px; z-index: 2; margin: 0 0 -8px; padding: 14px 4px 12px; transition: opacity .18s ease, visibility 0s; }
+#view-providers .after-list::before { content: ""; position: absolute; z-index: -1; inset: 0 calc(var(--bar, 0px) - 12px) 0 -12px; pointer-events: none; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 12px); mask-image: linear-gradient(to bottom, transparent, #000 12px); } /* the bar's room is out of the padding */
 /* the fade is there only while rows are under the stuck bar (app.js marks
-   it .over): at the list's end the bar is the label alone, with or without
+   it .over): at the list's end the bar is the button alone, with or without
    a picture, never a band of its own (Antony Starr on Discord) */
-#view-providers.pv-foot-add .pv-foot.over::before { background: var(--ground); }
+#view-providers .after-list.over::before { background: var(--ground); }
 /* stepping aside it fades, then goes; back, it is there at once, so the
    focus can go to it as the sheet closes */
-#view-providers.pv-foot-add .pv-foot.away { opacity: 0; visibility: hidden; transition: opacity .18s ease, visibility 0s .18s; }
+#view-providers .after-list.away { opacity: 0; visibility: hidden; transition: opacity .18s ease, visibility 0s .18s; }
 #movable { margin: 0 0 10px; }
 /* a built-in subscription a community plugin can run: an outlined amber
    word, apart from the filled "sponsored" */
@@ -5905,7 +5862,7 @@ body.panel .modal { padding: 16px 12px; }
   body.web .usage-head .usage-refresh .sess-pick::after, body.web .usage-range-menu::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; bottom: auto; height: 44px; transform: translateY(-50%); }
   /* the filters under a tab: the search and Export CSV share the last line */
   body.web .sess-filter { order: 1; flex: 1 1 100%; width: 100%; }
-  body.web .pv-head .rt-mask { order: 2; }
+  body.web .pv-head > .rt-mask { order: 2; }
   body.web #ledgerPane .sess-tools > .sess-filter { flex: 1 1 50%; width: auto; min-width: 0; }
   body.web #ledgerPane .sess-tools > #ledExport { order: 2; padding: 8px 2px 8px 6px; }
   body.web #ledgerPane .sess-tools .segs .opt { height: 28px; }
@@ -5992,7 +5949,7 @@ body.panel .modal { padding: 16px 12px; }
 .provider-discovery b { font-size: 12.5px; font-weight: calc(500 + var(--ui-shift, 0)); }
 .provider-discovery .who > span { font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
 .provider-discovery .actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 12px; margin-left: auto; }
-#view-providers .pv-foot { flex-wrap: wrap; }
+#view-providers .after-list { flex-wrap: wrap; }
 .provider-discovery.compact { padding: 0; margin: 0 0 0 auto; border: 0; background: none; }
 .provider-discovery.compact .who { display: none; }
 .editor.importapps { grid-template-columns: minmax(0, 1fr); }
@@ -6793,7 +6750,6 @@ body .row.agent .ag-prefs .row.pref .who { display: block; }
    or a dim, so the blur is barely seen; the Linux app draws without it. */
 body.linux .modal, body.linux .pop, body.linux.panel .profiles.open,
 body.linux:not(.side-nav) #view-settings .set-head::before,
-body.linux:not(.side-nav) #view-providers .pv-head::before,
 body.linux .action-confirm::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
 /* what syncs (#6428): the keys' tick under Providers; a preview's items */
 .editor.sync-form .sync-sub-tick { padding-left: 22px; }

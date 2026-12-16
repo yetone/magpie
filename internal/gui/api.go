@@ -1553,11 +1553,6 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		if s.NoGroupTokens {
 			boot["noGroupTokens"] = true
 		}
-		// and Providers' Add provider at the list's foot, there at the
-		// first paint
-		if s.ProvidersFootAdd {
-			boot["providersFootAdd"] = true
-		}
 		// and Routing's names left plain words, so the first drawing has
 		// no underline to take back (routing/client.js nameLinks)
 		if s.NoNameLinks {
@@ -2615,31 +2610,6 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			return
 		}
 		s.NoGroupTokens = !*in.On
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// whether Providers' list has an Add provider at its foot as well as
-	// at its head (ProvidersFootAdd, chen on Discord, 12-16): Settings ›
-	// General › Advanced's Add button under the provider list
-	mux.HandleFunc("POST /api/settings/providers-foot-add", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ On *bool }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if in.On == nil {
-			http.Error(rw, `send "on"`, http.StatusBadRequest)
-			return
-		}
-		s, err := settings.LoadChecked()
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		s.ProvidersFootAdd = *in.On
 		if err := settings.Save(s); err != nil {
 			fail(rw, err)
 			return

@@ -3,20 +3,18 @@
 // letting it through, the Providers page's "+ Add provider" bar was a
 // dark band over it, and a plugin's page (the daily usage card) a black
 // sheet. The bar painted the theme's --bg to hide the rows scrolling
-// under it; what hides them now, the head that stays at the top of a
-// narrow window with Add provider in it, paints the page's ground
-// (--frost, which is --ground, the picture under its veil, fixed to the
-// window as the page's is). A plugin's page is
+// under it; it paints the page's ground now (--ground, the picture under
+// its veil, fixed to the window as the page's is). A plugin's page is
 // told a picture is behind it (theme.wall), and the bridge leaves its
 // html and body clear, whatever ground the page gave itself.
 //
 // In both engines, every language, 900 and 420px, with the API faked and
 // the look drawn as appearance.go draws it (look-wallpaper.json), over a
 // picture of many cells (so a ground drawn to the bar's own box, not the
-// window, shows too): the pixels of the head, with rows under it, are the
+// window, shows too): the pixels of the bar, with rows under it, are the
 // pixels of the page with nothing on it; so are pixels of the plugin's
 // frame where the page draws nothing. With the picture taken away the
-// frame's page has its own ground again. At the page's top the head paints
+// frame's page has its own ground again. At the list's end the bar paints
 // nothing at all, and a field the bridge styles on a plugin's page is
 // see-through over the picture (theme.tokens.pane), the card without one.
 const assert = require("node:assert/strict");
@@ -122,7 +120,7 @@ async function open(browser, lang, width, wall, view) {
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   const launch = () => (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
 
-  test(`${engine}: the providers head and a plugin's page are the page's ground over a picture`, async (t) => {
+  test(`${engine}: the add bar and a plugin's page are the page's ground over a picture`, async (t) => {
     const browser = await launch();
     t.after(() => browser.close());
     for (const lang of langs) {
@@ -135,58 +133,38 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await page.waitForFunction(() => !document.querySelector("#view-providers").classList.contains("loading"));
             await page.waitForTimeout(300);
             if (wall) assert.ok((await page.evaluate(() => getComputedStyle(document.body).backgroundImage)).includes("/api/appearance/wallpaper"), `${where}: the picture is drawn`);
-            // scrolled by the reader's wheel, the head stays at the top over the rows (chen on
-            // Discord: the toolbar went away under the list), frosted
-            const vr = await page.locator("#view-providers").boundingBox();
-            await page.mouse.move(vr.x + vr.width / 2, vr.y + vr.height / 3);
-            await page.mouse.wheel(0, 400);
-            await page.waitForFunction(() => document.querySelector("#pvHead").classList.contains("stuck"));
-            await page.waitForTimeout(250);
-            // points of the head left of its tools, at their middle and
-            // just under them, each with a row under it
+            // points of the bar beside its button, at its middle and low
+            // in it, each with a row under it
             const at = await page.evaluate(() => {
-              const v = document.querySelector("#view-providers"), h = v.querySelector("#pvHead").getBoundingClientRect();
-              const b = v.querySelector("#addProvider").getBoundingClientRect();
-              const tools = [...v.querySelectorAll("#pvActs > *")].map((e) => e.getBoundingClientRect()).filter((r) => r.width && Math.abs(r.top - b.top) < 4);
-              const from = h.left + 8, to = Math.min(...tools.map((r) => r.left)) - 16;
-              // (a language whose tools fill a narrow head leaves no room
-              // there: its search is on a line of its own under them)
+              const v = document.querySelector("#view-providers"), b = v.querySelector("#addProvider").getBoundingClientRect();
+              const vr = v.getBoundingClientRect(), from = b.right + 16, to = vr.right - 24;
               const pts = [];
-              if (to - from >= 40) for (let i = 0; i < 6; i++) for (const y of [b.top + b.height / 2, b.bottom + 3]) pts.push([Math.round(from + ((to - from) * i) / 5), Math.round(y)]);
-              // and across its whole width just under its foot, in the
-              // frost's overhang, over many of the picture's cells
-              for (let i = 0; i < 8; i++) pts.push([Math.round(h.left + 8 + ((h.width - 16) * i) / 7), Math.round(h.bottom + 3)]);
+              for (let i = 0; i < 6; i++) for (const y of [b.top + b.height / 2, b.bottom + 2]) pts.push([Math.round(from + ((to - from) * i) / 5), Math.round(y)]);
               return { pts, over: pts.every(([x, y]) => document.elementsFromPoint(x, y).some((e) => e.closest("#providers .row"))), room: to - from };
             });
-            assert.ok(at.over && (at.room > 60 || (width === 420 && ["ja", "de"].includes(lang))), `${where}: rows under the head at ${JSON.stringify(at.pts)} (room ${at.room})`);
+            assert.ok(at.over && at.room > 60, `${where}: rows under the bar at ${JSON.stringify(at.pts)}`);
             if (width === 900 && lang === "en") await shot(page, `${engine}-providers-${wall ? "picture" : "plain"}`);
             const bar = await pixels(page, at.pts);
             const ground = await bare(page, at.pts, "#view-providers *");
-            // over a picture the frost is the ground itself; with none it is
-            // the theme's own at 92%, as Routing's groups' head is, so a
-            // row's words under it show faintly through (8% of them), never
-            // a band of another colour
-            if (wall) assert.ok(near(bar, ground), `${where}: the head is the page's ground (${JSON.stringify(bar)} against ${JSON.stringify(ground)})`);
-            else {
-              const off = bar.map((p, i) => Math.max(...p.map((v, j) => Math.abs(v - ground[i][j]))));
-              assert.ok(Math.max(...off) <= 21 && off.filter((d) => d <= 3).length >= off.length * 0.75, `${where}: the head is the page's ground, frosted (${JSON.stringify(bar)} against ${JSON.stringify(ground)})`);
-            }
+            assert.ok(near(bar, ground), `${where}: the bar is the page's ground (${JSON.stringify(bar)} against ${JSON.stringify(ground)})`);
             // over the picture the points are not all one colour: a ground
-            // drawn to the head's own box would show
-            if (wall) assert.ok(new Set(ground.map(String)).size > 2, `${where}: the picture's cells under the head: ${JSON.stringify(ground)}`);
-            await page.addStyleTag({ content: "#view-providers * { visibility: inherit !important; }" });
-            // back at the top nothing is under the head, and it paints
-            // nothing: its tools alone, never a band of their own (Antony
-            // Starr after v0.1.5753: his window drew the fixed picture to
-            // the bar's own box)
+            // drawn to the bar's own box would show
+            if (wall) assert.ok(new Set(ground.map(String)).size > 2, `${where}: the picture's cells under the bar: ${JSON.stringify(ground)}`);
+            // at the list's end nothing is under the bar, and it paints
+            // nothing: the button alone, never a band of its own (Antony
+            // Starr again after v0.1.5753: his window drew the fixed
+            // picture to the bar's own box)
             const surface = () => page.evaluate(() => {
-              const e = document.querySelector("#pvHead");
-              return { stuck: e.classList.contains("stuck"), opacity: getComputedStyle(e, "::before").opacity };
+              const e = document.querySelector("#view-providers .after-list"), s = getComputedStyle(e, "::before");
+              return { over: e.classList.contains("over"), image: s.backgroundImage, color: s.backgroundColor };
             });
+            assert.equal((await surface()).over, true, `${where}: rows under the bar`);
+            // the reader's own wheel: magpie puts back a scroll nobody asked for
+            const vr = await page.locator("#view-providers").boundingBox();
             await page.mouse.move(vr.x + vr.width / 2, vr.y + vr.height / 3);
-            for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -600);
-            await page.waitForFunction(() => !document.querySelector("#pvHead").classList.contains("stuck"));
-            assert.deepEqual(await surface(), { stuck: false, opacity: "0" }, `${where}: the head at the page's top is its tools alone`);
+            for (let i = 0; i < 6; i++) await page.mouse.wheel(0, 600);
+            await page.waitForFunction(() => !document.querySelector("#view-providers .after-list").classList.contains("over"));
+            assert.deepEqual(await surface(), { over: false, image: "none", color: "rgba(0, 0, 0, 0)" }, `${where}: the bar at the list's end is the button alone`);
             assert.deepEqual(errors, [], where);
             await ctx.close();
           }

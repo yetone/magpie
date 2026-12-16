@@ -155,22 +155,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await page.evaluate(() => localStorage.getItem("magpie.maskEmails")), "1");
         assert.equal(await page.evaluate(() => localStorage.getItem("magpie.maskProviders")), null);
 
-        // placed as Routing's: in the page's head row, after the search,
-        // with Add provider last; in a narrow window the tools are a row
-        // and the search a line of its own under them, across the page
-        // (German's "Konten verborgen" leaves Add provider a line of its
-        // own, under the rest, at the right)
+        // placed as Routing's: in the page's head row, at its right end
         const box = await page.locator("#pvMask").boundingBox(), q = await page.locator("#pvQ").boundingBox();
-        const add = await page.locator("#addProvider").boundingBox();
-        const row = Math.abs((box.y + box.height / 2) - (add.y + add.height / 2)) < 4;
-        if (width > 900 || lang !== "de") assert.ok(row, `beside Add provider: ${JSON.stringify([box, add])}`);
-        if (row) assert.ok(box.x + box.width <= add.x + 1, `before Add provider: ${JSON.stringify([box, add])}`);
-        else assert.ok(add.y >= box.y + box.height - 1 && add.x + add.width >= width - 24, `Add provider under it, at the right: ${JSON.stringify([box, add])}`);
-        if (width > 900) {
-          assert.ok(Math.abs((box.y + box.height / 2) - (q.y + q.height / 2)) < 4, `beside the search box: ${JSON.stringify([box, q])}`);
-          assert.ok(box.x >= q.x + q.width - 1, `after the search box: ${JSON.stringify([box, q])}`);
-        } else assert.ok(q.y >= Math.max(box.y + box.height, add.y + add.height) - 1, `the search under the tools: ${JSON.stringify([box, add, q])}`);
-        assert.ok(add.x + add.width <= width, "inside the window");
+        assert.ok(Math.abs((box.y + box.height / 2) - (q.y + q.height / 2)) < 4, `beside the search box: ${JSON.stringify([box, q])}`);
+        assert.ok(box.x >= q.x + q.width - 1, `at the right end: ${JSON.stringify([box, q])}`);
+        assert.ok(box.x + box.width <= width, "inside the window");
 
         assert.equal(await page.locator("select").count(), 0, "no native select");
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, `no sideways scroll at ${width}px`);
