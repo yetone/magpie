@@ -4328,6 +4328,14 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			} else {
 				w.Quit()
 			}
+		case "askupdate":
+			// the panel's Update on Before updating: the window asks
+			// (updateask.go); a page with no window to open restarts
+			if a, ok := w.(updateAsker); ok {
+				go a.AskUpdate()
+				writeJSON(rw, map[string]bool{"asked": true})
+				return
+			}
 		case "fit":
 			if h, g, ok := parseFit(r.URL.Query()); ok {
 				w.FitPanel(h, g)

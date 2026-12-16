@@ -2402,7 +2402,15 @@ the click and restarts once it is in; on Before updating the ask comes
 when it is in, before that restart (`pulling` "ask" in
 `renderUpdateBadge`, 噜噜噜~ on Discord). Later leaves the pill as Update,
 and a restart asked already that downloads a newer version first isn't
-asked again (`update-found-asks.test.cjs`). The window and magpie
+asked again (`update-found-asks.test.cjs`). The tray has no room for the
+ask: on Before updating the panel's Update (`confirmUpdate`, once a found
+version is in) posts `window/askupdate`, and the tray menu's Restart to
+Update on a downloaded update (`trayAsksFirst`, not while a restart waits
+for the gateway or after one failed) calls `host.AskUpdate`; either opens
+the window on `/?ask=update`, or runs `window.askUpdate()` in one open,
+which makes the pill's click there, so the ask is the window's
+(`updateask.go`, `update-ask-window.test.cjs`, Kelen_Yc on X). A page
+with no window to open (204) restarts as before. The window and magpie
 web's page both follow `show`, and asks with `all` (the What's new row's
 Open) have the notes whatever the setting. Settings that can't be read
 count as Off. `settingsapi.Merge` keeps the two keys in step: a save that

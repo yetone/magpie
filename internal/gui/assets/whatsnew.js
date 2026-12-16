@@ -426,6 +426,12 @@ async function confirmUpdate(u, go, b) {
     return go();
   }
   if (wnAsking) return b?.classList.remove("busy");
+  // the panel has no room for it: the window comes up and asks
+  // (updateask.go); a page with no window restarts
+  if (mode === "panel") {
+    b?.classList.remove("busy");
+    return api("window/askupdate", {}).then((a) => a?.asked || go(), go);
+  }
   wnAsking = true;
   // the notes' answer asks the feed again first, and names a release out
   // since the one downloaded (#910), which the restart then waits for

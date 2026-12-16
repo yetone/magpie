@@ -603,6 +603,12 @@ func Run(version string, showMain bool, link string) error {
 			}()
 			return
 		}
+		// on Before updating, what changed comes first, in the window
+		// (updateask.go)
+		if waiting, _ := updates.waitingFor(); trayAsksFirst(updates.json(), waiting, settings.Shared().WhatsNewWhen()) {
+			go h.AskUpdate()
+			return
+		}
 		now := func() bool {
 			if restartToUpdate(false, h.MainShown(), "") {
 				leave(h.app.Quit)
