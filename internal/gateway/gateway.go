@@ -6354,7 +6354,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		sentMs, ownMs, retriedMs, queuedMs = 0, 0, 0, 0
 		if at := wrote.Load(); at > 0 && call.TTFT > 0 {
 			sentMs = min(max(time.Unix(0, at).Sub(start).Milliseconds(), 1), call.TTFT)
-			ownMs, retriedMs, queuedMs = splitSent(sentMs, start, firstBegan, began, asked.Load(), queued)
+			ownMs, retriedMs, queuedMs = splitSent(sentMs, start, firstBegan, began, asked.Load(), queued, try.Net)
 		}
 		if r.Context().Err() != nil && !hw.ended {
 			// the agent went away: nobody failed, and nobody else is asked
@@ -15463,7 +15463,7 @@ var paceWords = lazyre.New(`(?i)rate.?limit|per (minute|hour|day)|\bTP[MD]\b|ple
 // after it is connecting and sending the body, which is neither. #1532:
 // OpenCode Go held a try ~100 s before its 503, and the detail called the
 // whole of it magpie's.
-func splitSent(sent int64, start, firstBegan, began time.Time, asked, queued int64) (own, retried, waited int64) {
+func splitSent(sent int64, start, firstBegan, began time.Time, asked, queued int64, timing *TryNet) (own, retried, waited int64) {
 	retried = min(max(began.Sub(firstBegan).Milliseconds(), 0), sent)
 	waited = min(max(queued, 0), sent-retried)
 	own = sent - retried - waited
@@ -15471,6 +15471,13 @@ func splitSent(sent int64, start, firstBegan, began time.Time, asked, queued int
 		// before the first try, and in this one up to its going out
 		before := firstBegan.Sub(start) + time.Unix(0, asked).Sub(began)
 		own = min(max(before.Milliseconds()-waited, 0), own)
+		// asked is the last GetConn. Time from the first to the last
+		// includes the vendor's wait before a resend in this same try.
+		if timing != nil && timing.Before > 0 {
+			earlier := min(int64(timing.Before), own)
+			own -= earlier
+			retried += earlier
+		}
 	}
 	if own < 1 {
 		// under a ms, still known: a record with none has no split

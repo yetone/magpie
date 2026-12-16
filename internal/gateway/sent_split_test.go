@@ -88,9 +88,57 @@ func TestSplitSent(t *testing.T) {
 		if c.asked >= 0 {
 			asked = at(c.asked).UnixNano()
 		}
-		own, retried, waited := splitSent(c.sent, start, at(c.first), at(c.began), asked, c.queued)
+		own, retried, waited := splitSent(c.sent, start, at(c.first), at(c.began), asked, c.queued, nil)
 		if own != c.own || retried != c.retried || waited != c.waited {
 			t.Errorf("%s: own %d retried %d waited %d, want %d %d %d", c.name, own, retried, waited, c.own, c.retried, c.waited)
 		}
+	}
+}
+
+func TestSplitSentAfterFallbackAndResend(t *testing.T) {
+	start := time.Unix(1000, 0)
+	at := func(ms int64) time.Time { return start.Add(time.Duration(ms) * time.Millisecond) }
+	// 30 ms before routing, 400 on A, then 100 queued, 20 preparing,
+	// 300 before B accepted a resend and 50 uploading it.
+	own, retried, waited := splitSent(900, start, at(30), at(430), at(850).UnixNano(), 100, &TryNet{Before: 300, Asks: 2})
+	if own != 50 || retried != 700 || waited != 100 {
+		t.Fatalf("own %d retried %d waited %d", own, retried, waited)
+	}
+}
+
+func TestSentTellsMagpieFromResend(t *testing.T) {
+	fresh(t)
+	const hold = 250 * time.Millisecond
+	var calls atomic.Int32
+	slowOn(t, "a", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		first := calls.Add(1) == 1
+		if strings.Contains(string(body), `"store"`) != first {
+			t.Errorf("expected store only on the first send: %s", body)
+		}
+		if first {
+			time.Sleep(hold)
+			http.Error(w, `{"error":{"message":"The property 'store' is not supported","type":"invalid_request_error"}}`, http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, chatStreamOK)
+	}))
+	s := New()
+	code, body := postAs(t, s, "", `{"model":"a/m","stream":true,"store":false,"messages":[{"role":"user","content":"hi"}]}`)
+	if code != 200 || !strings.Contains(body, "from b") || calls.Load() != 2 {
+		t.Fatalf("%d %s (calls %d)", code, body, calls.Load())
+	}
+	tries := lastRoute(s).Tries
+	if len(tries) != 1 || tries[0].Net == nil || tries[0].Net.Asks != 2 {
+		t.Fatalf("want two sends in one try: %+v", tries)
+	}
+	recs := usage.Load(time.Time{})
+	if len(recs) != 1 {
+		t.Fatalf("got %d records", len(recs))
+	}
+	r := recs[0]
+	if r.Retried < 200 || r.Retried != int64(tries[0].Net.Before) || r.Own+r.Retried+r.Queued > r.Sent+1 || r.Sent > r.TTFT {
+		t.Fatalf("own %d retried %d queued %d sent %d ttft %d", r.Own, r.Retried, r.Queued, r.Sent, r.TTFT)
 	}
 }

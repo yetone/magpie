@@ -836,6 +836,13 @@ same Chat tool index. A string can end with a path alone and a call with
 incomplete reply. `TestVertexChatArgumentStream` and
 `TestGeminiPartialArgumentsCutShort` cover both ends of the stream.
 
+A single routing try can send more than one HTTP request, for example
+when a vendor refuses an optional field. For a streamed reply, `splitSent`
+counts the span from the first to the last GetConn (`TryNet.Before`) in
+`retried_ms` along with earlier tries and their pauses. This keeps the
+vendor's wait out of `own_ms` without adding a routing try.
+See `TestSentTellsMagpieFromResend`.
+
 ## Constraints and failure behavior
 
 - A request `serve` answers itself before routing it (`turnedAway`: an unknown or switched-off model, a paused key, an account outside a key's accounts, every account held at its usage cap, a sealed subagent task and the rest) gets a finished row on the Routing page with its status and reason (`turnedAwayRoute` in [`turned_away_route.go`](../../internal/gateway/turned_away_route.go)) beside its usage row. Before, it had the usage row only. A Codex compaction held at the cap set in magpie answered "You've hit your usage limit" every turn, and the Routing page showed nothing (canlee886 on X; `TestTurnedAwayRequestHasARoute`, `TestCodexPathCappedLeavingModelCompactsLocally`).
