@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
@@ -156,6 +157,62 @@ func TestOCROwnPick(t *testing.T) {
 	}
 	if err := a.Apply("model", "nowhere/x"); err == nil {
 		t.Fatal("a provider OCR hasn't set up was written")
+	}
+}
+
+// Open Code Review has no reasoning effort setting in config.json (Hexguu on X):
+// its row picks one kept in magpie (provider.AgentEffort "open-code-review"),
+// offered only while wired to magpie, without touching ~/.opencodereview/config.json.
+func TestOCREffort(t *testing.T) {
+	syncHome(t)
+	if err := provider.Save(provider.Provider{ID: "think", Name: "Think", Chat: "https://think.test/v1", Key: "key", Models: []string{"gemini-3.8-flash"}}); err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755)
+	os.WriteFile(catalog.CachePath(), []byte(`{"google":{"models":{"gemini-3.8-flash":{"reasoning":true,"reasoning_options":[{"type":"effort","values":["low","high"]}]}}}}`), 0o644)
+	catalog.Reset()
+	t.Cleanup(catalog.Reset)
+
+	a, err := Find(ocrID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hanakoWrite(t, a.Path, ocrOwnConfig, 0o600)
+	f := a.Field("effort")
+	if f == nil {
+		t.Fatal("no effort field on Open Code Review")
+	}
+	values := func() []string {
+		var out []string
+		for _, o := range f.Options(a.Values()) {
+			out = append(out, o.Value)
+		}
+		return out
+	}
+	if got := values(); len(got) != 0 {
+		t.Fatalf("effort offered while on user's own provider: %q", got)
+	}
+	if err := a.Apply("model", "magpie/think/gemini-3.8-flash"); err != nil {
+		t.Fatal(err)
+	}
+	if got := values(); !slices.Equal(got, []string{"", "low", "high"}) {
+		t.Fatalf("offered %q", got)
+	}
+	before, _ := os.ReadFile(a.Path)
+	if err := f.Set("high"); err != nil {
+		t.Fatal(err)
+	}
+	if got, kept := f.Get(), provider.AgentEffort(ocrID); got != "high" || kept != "high" {
+		t.Fatalf("picked high: shown %q, kept %q", got, kept)
+	}
+	if after, _ := os.ReadFile(a.Path); string(after) != string(before) {
+		t.Errorf("the pick touched config.json:\n%s\nwas\n%s", after, before)
+	}
+	if err := f.Set("hard"); err == nil {
+		t.Fatal("a word that isn't a level was kept")
+	}
+	if err := f.Set(""); err != nil || provider.AgentEffort(ocrID) != "" {
+		t.Fatalf("back to default: %v, kept %q", err, provider.AgentEffort(ocrID))
 	}
 }
 

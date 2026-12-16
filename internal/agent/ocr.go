@@ -196,7 +196,11 @@ func ocrIn(at place) *Agent {
 			Options: func(c map[string]string) []Option {
 				return withVia(ocrOwnModels(path, c["model"]), ocrID, magpieID+"/")
 			},
-		}},
+		},
+			// how hard Open Code Review's model reasons, kept in magpie and
+			// applied by the gateway (provider.AgentEffort, Hexguu on X)
+			effortField(ocrID, func() bool { return !at.cold && get("provider") == magpieID }),
+		},
 	})
 }
 
