@@ -850,7 +850,9 @@ function routingPage(part) {
   // until the time it named (Rest.Rate), says rate limited: WorkBuddy's
   // per-model "频率限制" read as the account's quota used up, its credits
   // left (taoxiaoxin on Discord)
-  const failWord = (why, rest) => t(why === "quota" && rest?.rate ? FAIL.rate : FAIL[why] || "failed");
+  // and a rest the vendor's overload set (Rest.By "overloaded") says
+  // servers overloaded, not "529 · failed" (DongMou85990 on X)
+  const failWord = (why, rest) => t(why === "quota" && rest?.rate ? FAIL.rate : why === "other" && rest?.by === "overloaded" ? FAIL.overloaded : FAIL[why] || "failed");
   // a resting row: a failure that names no kind says the status it
   // answered, and the vendor's own words are over it (restTip), as
   // "failed · back in 16s" alone said nothing of why (GanHei37443 on X)
