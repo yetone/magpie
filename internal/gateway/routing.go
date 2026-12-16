@@ -27,6 +27,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/egress"
 	"github.com/yetone/magpie/internal/lazyre"
@@ -1973,6 +1974,9 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 	// says that status where the rest is shown — first among equals the
 	// one its stream's error frame named outright (#4855)
 	status = failedNamed(header, carriedStatus(status, body))
+	// the wait its body carries counts as one its headers said: the
+	// ChatGPT backend's overload says it there (#9332)
+	header = withCarriedWait(header, body)
 	now := time.Now()
 	d := fallbackCooldown
 	why := failureOf(c, status, body)
@@ -2868,7 +2872,8 @@ func restSlow(c candidate, now time.Time) (Rest, bool) {
 // how many overloads in a row that makes: overloadRest() the first time,
 // twice as long for each one after, up to 20 times that (10 minutes),
 // each a fifth longer or shorter at random; never shorter than the vendor's
-// Retry-After, up to overloadRestMost. Overloaded again while it still
+// Retry-After, or the one its body carries (withCarriedWait), up to
+// overloadRestMost. Overloaded again while it still
 // rests (asked all the same, as the last one left, or by another request
 // that took it before the rest) keeps the count where it is, so one
 // request's tries don't climb it; it climbs once a rest is over and the
@@ -3338,6 +3343,64 @@ func resetsNoted(h http.Header, now time.Time) time.Duration {
 		return 0
 	}
 	return time.Unix(n, 0).Sub(now)
+}
+
+// carriedWaitHeaders are the headers a failure's body may carry its wait
+// in (withCarriedWait).
+var carriedWaitHeaders = []string{"Retry-After-Ms", "Retry-After"}
+
+// withCarriedWait is header with the wait a failure's body carries in a
+// headers object of its own, when the reply's headers say none: the
+// ChatGPT backend's server_is_overloaded says how long to stay away
+// there, {"error":{"code":"server_is_overloaded",…,"headers":
+// {"retry-after":"371","retry-after-ms":"371000"}}}, over HTTP, in a
+// stream's response.failed (whose failure body is that error object,
+// eventOf) and beside an error event's error. Codex waits it out before
+// it asks again (codex-rs sse/responses_error.rs, retry_after_header),
+// and a WebSocket's error frame had its headers read so already
+// (codexSocketError). Unread, an overloaded seat rested 30s, 60s, 120s
+// and was asked again in each of its 5 or 6 minutes, and answered 529
+// every time (DongMou85990 on X, #9332). header itself when the body
+// carries nothing, or the reply said a wait of its own.
+func withCarriedWait(header http.Header, body []byte) http.Header {
+	for _, k := range carriedWaitHeaders {
+		if header.Get(k) != "" {
+			return header
+		}
+	}
+	b := bytes.TrimSpace(body)
+	if len(b) == 0 || b[0] != '{' || !bytes.Contains(b, []byte(`"headers"`)) {
+		return header
+	}
+	// the first value alone: a stream's failure says its message after
+	// the error object (eventOf)
+	var first json.RawMessage
+	if json.NewDecoder(bytes.NewReader(b)).Decode(&first) != nil {
+		return header
+	}
+	var out http.Header
+	for _, path := range []string{"error.headers", "response.error.headers", "headers"} {
+		gjson.GetBytes(first, path).ForEach(func(k, v gjson.Result) bool {
+			for _, name := range carriedWaitHeaders {
+				if strings.EqualFold(k.String(), name) && (v.Type == gjson.String || v.Type == gjson.Number) {
+					if out == nil {
+						out = header.Clone()
+						if out == nil {
+							out = http.Header{}
+						}
+					}
+					if out.Get(name) == "" {
+						out.Set(name, v.String())
+					}
+				}
+			}
+			return true
+		})
+	}
+	if out == nil {
+		return header
+	}
+	return out
 }
 
 // retryAfter is when a vendor says to try again: Retry-After, in seconds

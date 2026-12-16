@@ -116,6 +116,7 @@ func codexOverKey(who, model string) string {
 // is overloaded (vendorOverloaded) and the turn's retries were spent, on
 // the accounts loop's ladder for it (restOverload): overloadRest() the
 // first time, doubling each time after its rest, a Retry-After honoured
+// (the one its body carries too, withCarriedWait, #9332)
 // up to overloadRestMost. Overloaded again while it still rests keeps
 // the step. Before, Codex's one account was asked again every turn, up
 // to 1+lastRetries times each, for as long as the overload lasted
@@ -139,7 +140,7 @@ func noteCodexOverload(who, model string, status int, header http.Header, body [
 	run := codexHolds.over[key]
 	overloadStep(&run, resting, now)
 	codexHolds.over[key] = run
-	until := onWall(now.Add(overloadRestFor(run, header, now)))
+	until := onWall(now.Add(overloadRestFor(run, withCarriedWait(header, body), now)))
 	if resting && h.until.After(until) {
 		return // a longer hold stands
 	}

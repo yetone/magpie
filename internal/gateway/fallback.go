@@ -3144,7 +3144,9 @@ func passing(status int, header http.Header, body []byte, again int) (time.Durat
 		return 0, false
 	}
 	wait := retryPause << again
-	if d := retryAfter(header, time.Now()); d > 0 {
+	// a wait the body carries too (withCarriedWait): an overloaded
+	// ChatGPT seat that says "371s" isn't asked again in a second (#9332)
+	if d := retryAfter(withCarriedWait(header, body), time.Now()); d > 0 {
 		wait = d
 	}
 	switch {
@@ -5324,6 +5326,7 @@ func eventOf(name string, data []byte) (kind, status int, msg string) {
 		Error    json.RawMessage `json:"error"`
 		Message  json.RawMessage `json:"message"` // a Responses error's; an Anthropic start's is the message
 		Code     json.RawMessage `json:"code"`    // a Responses error event's own
+		Headers  json.RawMessage `json:"headers"` // an error event's, its wait among them (withCarriedWait)
 		Response struct {
 			Error             json.RawMessage `json:"error"`
 			Status            string          `json:"status"`
@@ -5362,7 +5365,7 @@ func eventOf(name string, data []byte) (kind, status int, msg string) {
 		typ = name
 	}
 	errOf := func(raw json.RawMessage) (int, int, string) {
-		msg := string(raw)
+		msg := string(withEventHeaders(raw, v.Headers))
 		var m string
 		if json.Unmarshal(v.Message, &m) == nil && m != "" {
 			msg += " " + m
@@ -6216,6 +6219,26 @@ func textStatus(msg string) int {
 // no failure of the account that answered (#4855).
 func magpieSaid(msg string) bool {
 	return loopGuardMessage(msg) || strings.Contains(msg, emptyReply) || strings.Contains(msg, reloopedError)
+}
+
+// withEventHeaders is an error event's error with the headers the event
+// says beside it, {"type":"error","error":{…},"headers":{"retry-after":…}}
+// as Codex reads them (codex-rs sse/responses.rs, parse_error_event), for
+// the wait among them to be read from the failure's body
+// (withCarriedWait). raw as it is when it has headers of its own, isn't
+// an object, or the event says none.
+func withEventHeaders(raw, headers json.RawMessage) json.RawMessage {
+	h := bytes.TrimSpace(headers)
+	r := bytes.TrimSpace(raw)
+	if len(h) == 0 || h[0] != '{' || len(r) < 2 || r[0] != '{' || r[len(r)-1] != '}' || gjson.GetBytes(r, "headers").Exists() {
+		return raw
+	}
+	inner := bytes.TrimSpace(r[1 : len(r)-1])
+	out := append([]byte(`{"headers":`), h...)
+	if len(inner) > 0 {
+		out = append(append(out, ','), inner...)
+	}
+	return append(out, '}')
 }
 
 // streamStatus is the status an error in a stream stands for, as a vendor
