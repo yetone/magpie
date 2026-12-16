@@ -9007,6 +9007,8 @@ function morphFrom(from, to) {
 // folding back into its row was all but gone halfway there; the backdrop
 // fades by itself instead.
 const VEIL_OFF = { backgroundColor: "rgba(0, 0, 0, 0)", backdropFilter: "blur(0px) saturate(1)", webkitBackdropFilter: "blur(0px) saturate(1)" };
+const VEIL_OFF_FLAT = { backgroundColor: "rgba(0, 0, 0, 0)" };
+const veilOff = () => (document.body.classList.contains("linux") || document.documentElement.classList.contains("omarchy") || document.documentElement.classList.contains("win") && !document.body.classList.contains("web")) ? VEIL_OFF_FLAT : VEIL_OFF;
 const unveil = (m) => { for (const p of ["opacity", "background-color", "backdrop-filter", "-webkit-backdrop-filter"]) m.style.removeProperty(p); };
 let modalReturnFocus = null, modalFormBase = "";
 function formValues(box) {
@@ -9343,7 +9345,7 @@ function openModal(content, quiet) {
   modalDone = null;
   modalOrigin = pressed && performance.now() - pressed.time < 1000 ? pressed : null;
   pressed = null;
-  m.animate([{ ...VEIL_OFF, offset: 0 }], { duration: 280, easing: "ease-out" });
+  m.animate([{ ...veilOff(), offset: 0 }], { duration: 280, easing: "ease-out" });
   if (calm()) { d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160 }); return; }
   const to = d.getBoundingClientRect(), from = originRect(modalOrigin);
   const grow = d.animate(from ? [morphFrom(from, to), { transform: "none", clipPath: MORPH_REST }] : [{ transform: "translateY(24px) scale(.94)" }, { transform: "none" }], { duration: 440, easing: SPRING });
@@ -9403,7 +9405,7 @@ function closeModal() {
   const clip = d.style.clipPath || MORPH_REST;
   const shape = { duration: from ? 300 : 200, easing: IOS_EASE, fill: "forwards" };
   const moves = [
-    m.animate([VEIL_OFF], { ...shape, easing: "ease-out" }),
+    m.animate([veilOff()], { ...shape, easing: "ease-out" }),
     calm() ? d.animate([{ opacity: 0 }], { duration: 140, fill: "forwards" })
       : d.animate(from ? [{ transform: was || "none", clipPath: clip }, morphFrom(from, to)] : [{ transform: "translateY(14px) scale(.95)" }], shape),
   ];

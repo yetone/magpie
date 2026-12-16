@@ -6797,14 +6797,14 @@ body .row.agent .ag-prefs .row.pref .who { display: block; }
 /* a Remote magpie's Update row (remotemagpie.js) */
 .push-update { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
 .push-update .push-go.busy { pointer-events: none; opacity: .6; }
-/* WebKitGTK draws without accelerated compositing (webkit_linux.go), so a
-   backdrop blur is redone by the CPU for its whole box on every frame: a
-   full-window modal took 25ms a frame where the same page took 16ms with none
-   (lagging scroll, Lsheng2012 on X, KDE). Each of these grounds is 92% opaque
-   or a dim, so the blur is barely seen; the Linux app draws without it. */
-body.linux .modal, body.linux .pop, body.linux.panel .profiles.open,
-body.linux:not(.side-nav) #view-settings .set-head::before,
-body.linux .action-confirm::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* WebKitGTK draws without accelerated compositing (webkit_linux.go), or on
+   integrated GPUs where every backdrop blur repaints its whole box on every
+   frame (Lsheng2012 on X, KDE; xiy1591077 on X, Linux iGPU): a full-window
+   modal took 25ms a frame against 16ms with none, and sticky headers, tooltips
+   (.set-hint), scroll capsules (.view-ends) and plugin bars (.lib-savebar,
+   .msk-onebar) all paid the same blur cost. Every ground is already 86-92%
+   opaque or a dim, so the Linux desktop app disables backdrop-filter globally. */
+body.linux *, body.linux *::before, body.linux *::after, body.linux ::backdrop { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 /* what syncs (#6428): the keys' tick under Providers; a preview's items */
 .editor.sync-form .sync-sub-tick { padding-left: 22px; }
 .editor.sync-form .sync-except { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; }
