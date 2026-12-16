@@ -6530,8 +6530,13 @@ function renderProviders(quiet) {
   // reader's to answer: a redraw closes only what Providers drew. Every
   // ask opens in #modal, which empties once shut, so connected is open
   if (dialog) openModal(dialog, quiet); else if (!confirmAsk?.isConnected) closeModal();
+  self.pvAddedSync?.();
   navSubs(); // the header's path names the editor or the sheet (pvSub)
 }
+// pvIds / pvMarkAdded: diff providers before and after an add so the newly
+// added row(s) are revealed and flashed once the modal closes (pvadded.js).
+const pvIds = () => new Set((providers?.providers || []).map((p) => p.id));
+const pvMarkAdded = (w) => { const ids = [...pvIds()].filter((id) => !w.has(id)); ids.length && import("./pvadded.js").then(() => pvAddedQueue(ids), () => {}); };
 
 // providerHandle is an on row's logo and its handle (#499): drag, or
 // Alt+↑/↓, sets the order providers are tried in; a click opens the row.
@@ -12926,6 +12931,7 @@ function signInProxyOf(agent, user) {
 
 // signedIn: a sign-in done — the account opened in the editor.
 async function signedIn(st) {
+  const was = pvIds();
   signing = null;
   justAdded = st.user;
   delete loginUsage[st.agent]; // what was fetched before has nothing on the new account
@@ -12933,6 +12939,7 @@ async function signedIn(st) {
   const p = providers.providers.find((x) => x.account?.agent === st.agent);
   if (p) { editing = p.id; draft = null; adding = false; presetQuery = ""; }
   renderProviders();
+  if (p) pvMarkAdded(was);
   const who = (p && st.user && shownText(p, st.user)) || st.user || subOf(st.agent)?.name || st.agent;
   // signed in but listed nowhere (#155): say so rather than "added"
   if (!p) status(t("{user} signed in, but magpie can't list it — please report this", { user: who }), "err");
@@ -15683,6 +15690,7 @@ async function providerAction(action, body, okMsg, base = "provider/") {
     "Its saved configuration will be removed. Agents using it may switch to another provider or their default model.")) return false;
   try {
     const was = editing;
+    const wasIds = (action == "save" ? body.new || (!body.from && !was) : /^(show|keychain-retry)$/.test(action)) && pvIds();
     providers = await api(base + action, body);
     // a saved one's models are seen: none of them new once saved (modelsSeen)
     if (action === "save") self.seeModels?.((providers.providers || []).filter((x) => x.id === body.id), true);
@@ -15693,6 +15701,7 @@ async function providerAction(action, body, okMsg, base = "provider/") {
     adding = false;
     presetQuery = "";
     renderProviders();
+    if (wasIds) pvMarkAdded(wasIds);
     state = await api("state");
     renderAgents();
     // a provider saved at the region its key is of (providers.placed, the

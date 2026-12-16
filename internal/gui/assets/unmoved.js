@@ -16,9 +16,11 @@ window.unmovedLine = function (p) {
     unmovedSaid[p.id] = { busy: t("Installing the plugin and checking each account…") };
     renderMovable();
     try {
+      const was = pvIds();
       providers = await api("provider/move", { id: p.id });
       delete unmovedSaid[p.id];
       renderProviders();
+      pvMarkAdded(was);
       await movedSay(p);
     } catch (e) {
       unmovedSaid[p.id] = { why: moveWhy({ why: e.why, error: e.message }, p) };

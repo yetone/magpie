@@ -3521,6 +3521,27 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .provider .name > .nm { overflow: var(--line-clip, hidden); text-overflow: ellipsis; min-width: 0; }
 .badge { font-size: 9.5px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: .04em; text-transform: uppercase; padding: 1px 5px; border-radius: 4px; background: var(--amber-soft); color: var(--amber); vertical-align: 1px; }
 .provider.selected { background: var(--card-2); }
+/* newly added provider row (pvadded.js): a rounded accent outline pulses twice
+   inside the list's inner radius so the user sees where it landed without
+   shifting the row or clipping its corners; calm static outline under reduced motion */
+.row.provider.pv-added { position: relative; }
+.row.provider.pv-added::before {
+  content: ""; position: absolute; inset: 0; border-radius: 11px; pointer-events: none; z-index: 1;
+  box-shadow: inset 0 0 0 2px var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  opacity: 0;
+  animation: pv-added-ring 1.6s ease-out var(--pv-added-delay, 0s) 1 both;
+}
+body.panel .row.provider.pv-added::before { border-radius: 10px; }
+@keyframes pv-added-ring {
+  0% { opacity: 0; }
+  12% { opacity: 1; }
+  28% { opacity: .25; }
+  46% { opacity: 1; }
+  68% { opacity: .8; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .row.provider.pv-added::before { animation: none; opacity: 1; } }
 /* switched off (#163): kept, dimmed, and said so by its name */
 .provider.off > .ic, .provider.off .who .sub, .provider.off .uses, .provider.off .key { opacity: .45; }
 .provider.off .name { color: var(--muted); }

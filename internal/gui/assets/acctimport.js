@@ -142,6 +142,7 @@ async function runImport(agent) {
   signing = { agent, state: "importing", names, behind, accessOnly };
   renderProviders();
   try {
+    const was = pvIds();
     const r = await api("signin/import", accessOnly ? { agent, files, accessOnly } : { agent, files });
     if (signing?.agent !== agent) return;
     providers = r.providers;
@@ -155,6 +156,7 @@ async function runImport(agent) {
       setTimeout(() => { justAdded = ""; }, 2000);
     }
     renderProviders();
+    if (p && added.length) pvMarkAdded(was);
     const failed = r.results.filter((x) => x.status === "failed").length;
     status(t("{n} added, {m} not added", { n: added.length, m: failed }), added.length || !failed ? "ok" : "err");
     state = await api("state");

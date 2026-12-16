@@ -3769,3 +3769,15 @@ left out that isn't shown stays left out, and Advanced opens by itself while
 one is. Every language at 980px and 420px on Chromium and WebKit, with no
 click moving the page; `MAGPIE_ASSETS` selects older assets to see it fail,
 `BROWSER` and `LANGS` narrow a run.
+
+`provider-added-flash.test.cjs` checks that adding a provider on the
+Providers page reveals the new row and flashes a rounded accent outline
+around it once the editor or import dialog closes: a long list scrolls the
+new row into view, an already-visible row flashes without scrolling even
+when the server assigns another id, a hiding search filter is cleared and a
+folded group that collects the new row is unfolded, Import from other apps
+flashes every newly imported row, a newly signed-in subscription waits for
+its editor to close before flashing, editing an existing provider does not
+flash, and system or Settings Reduce motion keeps a static outline with no
+animation. In English (1100px) and Chinese (420px) on Chromium and WebKit;
+`MAGPIE_ASSETS` selects older assets to see it fail.

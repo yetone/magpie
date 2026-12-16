@@ -31,12 +31,14 @@ window.agyMoveLine = function () {
     agySaid = { busy: t("Installing agy and checking each account…") };
     renderMovable();
     try {
+      const was = pvIds();
       providers = await api("provider/toagy", {});
       const res = providers.agyMoved || [];
       const failed = res.filter((r) => r.status === "failed");
       const ok = res.length - failed.length;
       agySaid = failed.length ? { why: failed.map((r) => t("{user}: {error}", { user: r.user, error: r.error })).join(" · ") } : null;
       renderProviders();
+      pvMarkAdded(was);
       if (ok) status(t("{n} moved to Antigravity (local agy CLI)", { n: ok }), failed.length ? "warn" : "ok");
     } catch (e) {
       agySaid = { why: e.message };
