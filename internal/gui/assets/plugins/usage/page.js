@@ -5522,7 +5522,7 @@ function sessWatchIndex() {
 // sessIndexHero is the show put on while the session files are read: the
 // words and how far it has got on the left, on the right a field of dots, the
 // heatmap's cells, that light up as the files land, a wave running through
-// them; a hairline along the foot. Still with reduced motion.
+// them. Still with reduced motion.
 const SESS_TIPS = [
   "Read once, kept: after this the page opens from the index in a blink",
   "Only what changed is read again, from where it was left",
@@ -5545,10 +5545,7 @@ function sessIndexHero() {
   const line = el("div", "si-line", t("Looking for session files…"));
   const tip = el("div", "si-tip", t(SESS_TIPS[0]));
   words.append(head, pct, line, tip);
-  const bar = el("div", "si-bar");
-  const fill = el("i", "");
-  bar.append(fill);
-  hero.append(words, field, bar);
+  hero.append(words, field);
 
   const reduced = calm();
   let frac = 0, shown = 0, known = false, tipAt = Date.now(), tipI = 0, rate = 0, last = null;
@@ -5560,7 +5557,6 @@ function sessIndexHero() {
       if (!done) {
         done = true;
         frac = 1;
-        fill.style.width = "100%";
         hero.classList.add("done");
         line.textContent = t("Indexed · putting the page together…");
       }
@@ -5577,7 +5573,6 @@ function sessIndexHero() {
     if (known) last = { read: p.read, at: Date.now() };
     frac = Math.max(frac, f);
     hero.classList.toggle("known", known);
-    fill.style.width = known ? (frac * 100).toFixed(1) + "%" : "";
     if (known) {
       line.textContent = t("{done} of {files} files · {read} of {bytes}", { done: fmtN(p.done), files: fmtN(p.files), read: fmtBytes(p.read), bytes: fmtBytes(p.bytes) });
       const left = rate > 0 ? (p.bytes - p.read) / rate : 0;

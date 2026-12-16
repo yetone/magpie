@@ -11,7 +11,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const iso = (d) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 const to = new Date(2026, 8, 28);
 const back = (i) => { const d = new Date(to); d.setDate(d.getDate() - i); return d; };
@@ -349,7 +349,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         ctl.delay = 2200;
         ctl.progress = () => { const f = Math.min(1, (Date.now() - at) / 2000); return { indexing: f < 1, files: 300, done: Math.round(300 * f), bytes: 4e9, read: 4e9 * f }; };
         await page.locator("#sessRange .opt").nth(4).click();
-        await page.locator("#sessStats .sess-indexing").waitFor();
+        // no accent progress bar or extra border along the hero's foot
+        const heroFoot = await page.waitForFunction(() => {
+          const h = document.querySelector("#sessStats .sess-indexing");
+          if (!h) return null;
+          const r = h.getBoundingClientRect();
+          const strips = [...h.querySelectorAll("*")].filter((e) => {
+            const b = e.getBoundingClientRect();
+            return b.width >= r.width * 0.5 && b.height > 0 && b.height <= 6 && Math.abs(b.bottom - r.bottom) <= 1.5;
+          }).map((e) => e.className || e.tagName);
+          return { bar: h.querySelectorAll(".si-bar").length, borderBottom: getComputedStyle(h).borderBottomWidth, strips };
+        }).then((h) => h.jsonValue());
+        assert.deepEqual(heroFoot, { bar: 0, borderBottom: "0px", strips: [] });
         await page.waitForFunction(() => document.querySelectorAll("#sessChart .sess-cal i").length === 200, null, { timeout: 8000 });
         assert.equal(await page.evaluate(() => window.heroes), 1);
         delete ctl.delay;

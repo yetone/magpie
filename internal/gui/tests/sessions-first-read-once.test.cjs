@@ -15,7 +15,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const today = new Date().toISOString().slice(0, 10);
 const at = today + "T08:00:00Z";
 const session = (agent, id, name) => ({ agent, id, name, title: name + " work", cwd: "/work", start: at, last: at, models: [], input: 10, output: 1, cost: 0, resume: "", path: "/test/" + id });
@@ -32,7 +32,7 @@ function fake(lang, seen, opts) {
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/sessions/progress") {
       seen.progress++;
-      return json({ indexing: true, files: 8, done: 3, bytes: 20 << 20, read: 8 << 20 });
+      return json(opts.done ? { indexing: false, files: 8, done: 8, bytes: 20 << 20, read: 20 << 20 } : { indexing: true, files: 8, done: 3, bytes: 20 << 20, read: 8 << 20 });
     }
     if (url.pathname === "/api/sessions") {
       seen.sessions++;
@@ -89,6 +89,23 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const looks = seen.progress;
       await wait(1400);
       assert.ok(seen.progress - looks <= 5, `the indexing was watched more than once: ${seen.progress - looks} looks in 1.4 s`);
+      // no bottom hairline/progress bar while indexing or once done
+      const checkNoBottomBar = () => page.locator(".sess-indexing").evaluate((h) => {
+        const r = h.getBoundingClientRect();
+        const strips = [...h.querySelectorAll("*")].filter((e) => {
+          const b = e.getBoundingClientRect();
+          return b.width >= r.width * 0.5 && b.height > 0 && b.height <= 6 && Math.abs(b.bottom - r.bottom) <= 1.5;
+        }).map((e) => e.className || e.tagName);
+        return { bar: h.querySelectorAll(".si-bar").length, borderBottom: getComputedStyle(h).borderBottomWidth, strips };
+      });
+      assert.deepEqual(await checkNoBottomBar(), { bar: 0, borderBottom: "0px", strips: [] });
+      opts.done = true;
+      await page.locator(".sess-indexing.done").waitFor();
+      assert.deepEqual(await checkNoBottomBar(), { bar: 0, borderBottom: "0px", strips: [] });
+      if (process.env.ARTIFACT_DIR) {
+        await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
+        await page.locator("#sessStats").screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${width}.png`) });
+      }
       for (const answer of opts.held.splice(0)) answer();
       await page.waitForFunction(() => document.querySelectorAll("#sessList .row.sess").length === 2);
       assert.deepEqual(errors, []);
