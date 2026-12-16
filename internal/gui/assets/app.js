@@ -4099,7 +4099,13 @@ function codexSubSaid(a, f) {
   const old = a.fields.find((x) => x.label === "subagents")?.value;
   const name = f.value === CODEX_SUB_LEAD ? t(SAME_AS_LEAD) : f.value ? opt?.label || f.value : t(LEADS_PICK);
   const line = f.value === CODEX_SUB_LEAD ? (lead ? t(SUB_MODEL_LEAD, { model: lead }) : t(SUB_MODEL_LEAD_PLAIN))
-    : f.value ? t(SUB_MODEL_SET) : (lead ? t(SUB_MODEL_UNSET, { model: lead }) : t(SUB_MODEL_UNSET_PLAIN)) + (old ? "\n" + t(SUB_MODEL_OLD, { model: optionFor(a.fields.find((x) => x.label === "subagents"), old)?.label || old }) : "");
+    // a GPT lead's task is sealed with Codex subagents on any model off, and
+    // the gateway then puts its subagent only on a ChatGPT account's model
+    // (codexSubagentPick, the option's opens): one of another provider's
+    // takes them only with the switch on, said where it is picked
+    // (zhb10087 on X: nothing said how the two rows go together)
+    : f.value ? t(SUB_MODEL_SET) + (prefs && !prefs.codexAgentsV1 && opt && !opt.opens ? " " + t("A GPT lead's subagents run on it only with “Codex subagents on any model” on.") : "")
+    : (lead ? t(SUB_MODEL_UNSET, { model: lead }) : t(SUB_MODEL_UNSET_PLAIN)) + (old ? "\n" + t(SUB_MODEL_OLD, { model: optionFor(a.fields.find((x) => x.label === "subagents"), old)?.label || old }) : "");
   return { name, line, old, lead };
 }
 const extra = (f) => f.key === "tiers" || FOLLOWS_MODEL.includes(f.label) || f.label === "sign-in" || toggled(f) || f.label === SUB_EFFORT || f.label === SUB_MODEL || f.label === AUTO_MODE || f.label === ADVISOR || f.label === MEMORIES || f.label === COMPACT_MODEL;
@@ -20810,7 +20816,10 @@ function notifyWarn(s) {
 
 // AGENT_PREFS: an agent's own settings rows, by its id (openAgentPrefs)
 const AGENT_PREFS = {
-  codex: ["codexAgentsV1Row", "codexOpenRow", "codexSubagentModelRow", "codexServiceTierRow", "codexClientRow", "fullContextRow", "codexAsyncRow", "codexTitlesRow", "codexDescriptionsRow", "codexPredictionsRow", "codexSuggestionsRow", "codexAutoReviewRow", "codexMemoriesRow", "codexImagesRow"],
+  // the subagents' switch and their model side by side: the model of
+  // another provider's takes a GPT lead's subagents only with it on
+  // (zhb10087 on X)
+  codex: ["codexAgentsV1Row", "codexSubagentModelRow", "codexOpenRow", "codexServiceTierRow", "codexClientRow", "fullContextRow", "codexAsyncRow", "codexTitlesRow", "codexDescriptionsRow", "codexPredictionsRow", "codexSuggestionsRow", "codexAutoReviewRow", "codexMemoriesRow", "codexImagesRow"],
   claude: ["fullContextRow"],
   grok: ["fullContextRow"],
 };

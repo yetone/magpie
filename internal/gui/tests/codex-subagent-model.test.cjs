@@ -26,8 +26,8 @@ const { recordNavigationErrors } = require("./reader.cjs");
 const assets = path.resolve(__dirname, "../assets");
 const own = [{ value: "gpt-5.5", label: "GPT-5.5", ref: "openai/gpt-5.5" }];
 const chatgpt = [
-  { value: "codex/gpt-6-astra", label: "GPT-6 Astra", note: "me@example.com · via magpie", group: "ChatGPT", ref: "codex/gpt-6-astra", icon: "openai" },
-  { value: "codex/gpt-5.5", label: "GPT-5.5", note: "me@example.com · via magpie", group: "ChatGPT", ref: "codex/gpt-5.5", icon: "openai" },
+  { value: "codex/gpt-6-astra", label: "GPT-6 Astra", note: "me@example.com · via magpie", group: "ChatGPT", ref: "codex/gpt-6-astra", icon: "openai", opens: true },
+  { value: "codex/gpt-5.5", label: "GPT-5.5", note: "me@example.com · via magpie", group: "ChatGPT", ref: "codex/gpt-5.5", icon: "openai", opens: true },
   // #1633: another provider's model, a lead on it wanting its subagents there too
   { value: "token/gpt-6.1-sol", label: "GPT-6.1 Sol", note: "Token · via magpie", group: "Token", ref: "token/gpt-6.1-sol" },
 ];

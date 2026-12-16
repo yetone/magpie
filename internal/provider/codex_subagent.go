@@ -129,3 +129,10 @@ func CodexAccountModel(id string) bool {
 	p, err := Find(pid)
 	return err == nil && p.Account != nil && p.Account.Agent == "codex"
 }
+
+// CodexAccountEntry is CodexAccountModel for an entry magpie lists, with
+// its provider at hand: a model of a ChatGPT account's, never a routing
+// group, which may hand a request to any model.
+func CodexAccountEntry(e Entry) bool {
+	return e.Group == "" && (e.Provider.ID == "codex" || e.Provider.Account != nil && e.Provider.Account.Agent == "codex")
+}

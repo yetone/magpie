@@ -2686,7 +2686,8 @@ func codexIn(at place) *Agent {
 							note = e.Provider.AccountShown(a.User) + " · via magpie"
 						}
 						o := Option{Value: e.ID, Label: e.Name, Note: note, Icon: e.Provider.Icon,
-							Group: e.Provider.Name, Ref: e.ID, Context: e.Context, Whole: wholeOf(e.ID, e.Context)}
+							Group: e.Provider.Name, Ref: e.ID, Context: e.Context, Whole: wholeOf(e.ID, e.Context),
+							Opens: provider.CodexAccountEntry(e)}
 						if codexOwnSub(e) {
 							o.Icon, o.GroupIcon = ownSubIcons(e.Provider, e.Model)
 						}

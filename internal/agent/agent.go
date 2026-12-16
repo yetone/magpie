@@ -101,6 +101,11 @@ type Option struct {
 	// is on (provider.IsUltraPick)
 	UltraOK bool `json:"ultraOk,omitempty"`
 	Ultra   bool `json:"ultra,omitempty"`
+	// Opens: a model for Codex's subagents that opens a task a lead on
+	// the ChatGPT backend sealed (provider.CodexAccountEntry), so a GPT
+	// lead's subagents go on it with "Codex subagents on any model" off;
+	// on any other they go only with it on (zhb10087 on X)
+	Opens bool `json:"opens,omitempty"`
 
 	// own: served on the agent's own sign-in (viaMagpie), for Same
 	own bool
