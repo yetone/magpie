@@ -212,6 +212,17 @@ var cliSpecs = map[string]cliSpec{
 			}
 			return nil
 		}},
+	// ante: install.sh puts its own binary in ~/.ante/bin, which ante
+	// update replaces from the channel's manifest; brew install
+	// antigmalabs/tap/ante is the tap's ante formula (docs.antigma.ai,
+	// start/update)
+	"ante": {latest: anteLatest, brew: []string{"ante"},
+		self: func(bin, real string) []string {
+			if strings.Contains(strings.ToLower(real), "/.ante/bin/") {
+				return []string{bin, "update"}
+			}
+			return nil
+		}},
 	"pi": {npm: []string{"@earendil-works/pi-coding-agent", "@mariozechner/pi-coding-agent"}, brew: []string{"pi-coding-agent"}},
 	// omp: bun's global, or omp.sh's -Binary install, a binary of its own
 	// in ~/.local/bin (install, PI_INSTALL_DIR aside) or
@@ -779,6 +790,59 @@ func grokLatest() string {
 		}
 		return "", err
 	})
+}
+
+// anteReleases is where Ante's install.sh and ante update read a channel's
+// manifest (<base><channel>/manifest.json); a var so tests can serve one.
+var anteReleases = "https://download.ante.run/channels/"
+
+// anteLatest is the newest Ante of the channel it follows, as ante update
+// reads it: "channel" in its settings.json, stable when empty, missing or
+// the retired "latest" (docs.antigma.ai, start/update). Nightly's versions
+// are builds (v20261215-0724-014006c), not numbers a release can be told
+// newer than, so its newest is left unknown, as is any other channel's.
+func anteLatest() string {
+	dir := appdir.Getenv("ANTE_HOME")
+	if dir == "" {
+		home, _ := os.UserHomeDir()
+		dir = filepath.Join(home, ".ante")
+	}
+	channel, _ := edit.GetJSON(filepath.Join(dir, "settings.json"), "channel")
+	switch strings.TrimSpace(channel) {
+	case "", "stable", "latest":
+	default:
+		return ""
+	}
+	return latests.get("ante:stable", "", latestFresh, 15*time.Minute, func() (string, error) {
+		return manifestVersion(anteReleases + "stable/manifest.json")
+	})
+}
+
+// manifestVersion is the version a release manifest names:
+// {"version":"v0.4.9","binaries":{…}}.
+func manifestVersion(url string) (string, error) {
+	c := &http.Client{Timeout: 8 * time.Second}
+	req, _ := http.NewRequest("GET", url, nil)
+	req.Header.Set("User-Agent", "magpie")
+	resp, err := source.Do(c, req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return "", fmt.Errorf("%s answered %s", url, resp.Status)
+	}
+	var m struct {
+		Version string `json:"version"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&m); err != nil {
+		return "", fmt.Errorf("%s: %w", url, err)
+	}
+	v := strings.TrimSpace(m.Version)
+	if v == "" || parseVersion(" "+v) != strings.TrimPrefix(v, "v") {
+		return "", fmt.Errorf("%s: no version", url)
+	}
+	return strings.TrimPrefix(v, "v"), nil
 }
 
 // channelVersion is the version a release channel's pointer file names.
