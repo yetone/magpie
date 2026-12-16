@@ -214,7 +214,9 @@ func TestReasonedThenStoppedGoesToTheNextMember(t *testing.T) {
 					t.Fatalf("%s %d times: %s", end, n, body)
 				}
 			}
-			if strings.Contains(body, "811") {
+			// a's numbers as a JSON value: the reply's own ids are random
+			// hex, which spell "811" now and then (rs_…03811…)
+			if strings.Contains(body, ":811") || strings.Contains(body, ":50811") || strings.Contains(body, ":50000") {
 				t.Fatalf("a's usage reached the agent: %s", body)
 			}
 			if b.n != 1 || c.n != 0 {
