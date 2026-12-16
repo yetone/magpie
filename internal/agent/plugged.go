@@ -680,12 +680,27 @@ func plugged(at place, p *agentplug.Agent) *Agent {
 		}
 	}
 	icon := pluggedIcon(p)
+	website, desc, descs := d.Website, d.Description, d.Descriptions
+	if !hasBuiltinAbout(id) {
+		if website == "" {
+			website = d.PkgWebsite
+		}
+		if desc == "" {
+			desc = d.PkgDescription
+		}
+		if len(descs) == 0 {
+			descs = d.PkgDescriptions
+		}
+	}
 	a := &Agent{
 		ID: id, Name: d.Name, Icon: icon, Spelled: prefixed,
 		UA:  d.UA,
 		Bin: d.Bin, Path: f.path,
-		Plugin:  p.Spec,
-		Aliases: slices.Clone(d.Aliases),
+		Plugin:       p.Spec,
+		Website:      website,
+		Description:  desc,
+		Descriptions: descs,
+		Aliases:      slices.Clone(d.Aliases),
 		Notice: func() string {
 			if l == nil {
 				return d.Notice

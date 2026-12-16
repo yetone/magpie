@@ -246,11 +246,14 @@ type chosenInJSON struct {
 }
 
 type agentJSON struct {
-	ID     string      `json:"id"`
-	Name   string      `json:"name"`
-	Icon   string      `json:"icon"`
-	Path   string      `json:"path"`
-	Fields []fieldJSON `json:"fields"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Icon         string            `json:"icon"`
+	Path         string            `json:"path"`
+	Website      string            `json:"website,omitempty"`
+	Description  string            `json:"description,omitempty"`
+	Descriptions map[string]string `json:"descriptions,omitempty"`
+	Fields       []fieldJSON       `json:"fields"`
 	// Own: the user's own settings of the agent's (agent.Field.Own,
 	// Claude Code's permission mode), apart from Fields so no picker on
 	// its row draws them: agentcompact.js folds them under Advanced
@@ -4500,7 +4503,12 @@ func state() stateJSON {
 		}
 		vals := a.Values()
 		now[a.ID] = vals
-		aj := agentJSON{ID: a.ID, Name: a.Name, Icon: a.Icon, Path: tilde(a.Path), Fields: agentFields(a, vals), Own: ownFields(a, vals)}
+		ab := a.About()
+		aj := agentJSON{
+			ID: a.ID, Name: a.Name, Icon: a.Icon, Path: tilde(a.Path),
+			Website: ab.Website, Description: ab.Description, Descriptions: ab.Descriptions,
+			Fields: agentFields(a, vals), Own: ownFields(a, vals),
+		}
 		aj.Models = agentModelCount(a, aj.Fields)
 		aj.Menu = a.ListsModels
 		aj.NoNames = a.NoNames

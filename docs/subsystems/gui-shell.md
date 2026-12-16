@@ -35,8 +35,8 @@ three.
 
 ## Agent installation
 
-The Agents page reads `GET /api/agents/install` as an object with `agents`
-and `packageManager` (#4122). `agent.Installs` chooses the first installed
+The Agents page reads `GET /api/agents/install` as an object with `agents`,
+`catalog` and `packageManager` (#4122). `agent.Installs` chooses the first installed
 manager in the order bun, Yarn Classic, pnpm, npm. Yarn 2 and later are
 passed over because they have no global install command. Each package
 command uses that manager and the install script permission already used
@@ -50,8 +50,20 @@ commands are offered as before.
 When no manager is found, `packageManager` is empty and the commands use
 npm. One note asks the user to install Node.js from nodejs.org first.
 The page only offers commands to copy into a terminal.
-See `internal/agent/install.go`, `loadInstalls` and `installNoteFor` in
-`internal/gui/assets/app.js`, and `TestInstallPackageManagerSelection`.
+Every agent in `GET /api/state` and `GET /api/agents/install` (`agents` for
+uninstalled CLIs with install commands, `catalog` for uninstalled desktop/IDE
+agents without one) carries `website` (tagged with
+`utm_source=magpie&utm_medium=app&utm_campaign=agents` via `agent.ReferralURL`),
+`description` and optional plugin `descriptions`, resolved by `Agent.About`
+(`internal/agent/about.go`, with `agentplug.Desc` and `plugin.PackageAbout`
+fallbacks for third-party agent plugins). In the window, Details opens on
+installed rows (connected or not) and uninstalled rows alike, showing About
+and Website (`internal/gui/assets/agentabout.js`).
+See `internal/agent/about.go`, `internal/agent/install.go`, `loadInstalls` in
+`internal/gui/assets/app.js`, `internal/gui/assets/agentabout.js`,
+`TestInstallPackageManagerSelection`, `TestEveryAgentHasAbout`,
+`TestAgentsStateAndInstallIncludeAboutAndCatalog`, and
+`internal/gui/tests/agent-about-website.test.cjs`.
 
 For a reverse proxy serving `magpie web` under a path such as `/magpie/`,
 set `MAGPIE_WEB_URL=https://example.com/magpie` and strip `/magpie` when

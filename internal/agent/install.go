@@ -44,20 +44,37 @@ type InstallCmd struct {
 
 // Install is an agent not on this machine, and how to install it.
 type Install struct {
-	ID       string       `json:"id"`
-	Name     string       `json:"name"`
-	Icon     string       `json:"icon,omitempty"`
-	Commands []InstallCmd `json:"commands"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Icon         string            `json:"icon,omitempty"`
+	Website      string            `json:"website,omitempty"`
+	Description  string            `json:"description,omitempty"`
+	Descriptions map[string]string `json:"descriptions,omitempty"`
+	Commands     []InstallCmd      `json:"commands"`
 	// Missing: the agent's settings are here but its CLI isn't (CLIMissing),
 	// so it is listed on the Agents page and offered here again too
 	Missing bool `json:"missing,omitempty"`
 }
 
+// CatalogAgent is a supported agent not on this machine that has no terminal
+// install command here (desktop apps, IDE integrations, or CLIs installed
+// from their vendor's site), shown with its introduction and official website.
+type CatalogAgent struct {
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Icon         string            `json:"icon,omitempty"`
+	Website      string            `json:"website,omitempty"`
+	Description  string            `json:"description,omitempty"`
+	Descriptions map[string]string `json:"descriptions,omitempty"`
+}
+
 // InstallSet is what the Agents page gets: the agents not on this machine
-// with their install commands, and the Node.js package manager their
-// commands run with here.
+// with their install commands, the other supported agents not on this
+// machine (Catalog), and the Node.js package manager their commands run
+// with here.
 type InstallSet struct {
-	Agents []Install `json:"agents"`
+	Agents  []Install      `json:"agents"`
+	Catalog []CatalogAgent `json:"catalog,omitempty"`
 	// PackageManager is the Node.js package manager the agents' commands
 	// run with here, the first of packageManagers that is (packageManager):
 	// bun, yarn, pnpm or npm; "" when none is, and the commands are npm's
@@ -274,7 +291,12 @@ func toolNames(name, goos string) []string {
 // their commands run with here.
 func Installs() InstallSet {
 	pm, path := findPackageManager()
-	set := InstallSet{Agents: installsOf(All(), runtime.GOOS, pmWord(pm, path, runtime.GOOS)), PackageManager: pm}
+	all := All()
+	set := InstallSet{
+		Agents:         installsOf(all, runtime.GOOS, pmWord(pm, path, runtime.GOOS)),
+		Catalog:        catalogOf(all, runtime.GOOS),
+		PackageManager: pm,
+	}
 	if pm == "npm" && adminNPM {
 		npmNeedsAdmin(set.Agents, npmGlobalPrefix())
 	}
@@ -345,7 +367,32 @@ func installsOf(all []*Agent, goos, pm string) []Install {
 		if len(cmds) == 0 {
 			continue
 		}
-		out = append(out, Install{ID: a.ID, Name: a.Name, Icon: a.Icon, Commands: cmds, Missing: missing})
+		ab := a.About()
+		out = append(out, Install{
+			ID: a.ID, Name: a.Name, Icon: a.Icon,
+			Website: ab.Website, Description: ab.Description, Descriptions: ab.Descriptions,
+			Commands: cmds, Missing: missing,
+		})
+	}
+	return out
+}
+
+// catalogOf returns supported agents in all that are not on this machine and
+// have no terminal install command on goos (so they are not in installsOf).
+func catalogOf(all []*Agent, goos string) []CatalogAgent {
+	out := []CatalogAgent{}
+	for _, a := range all {
+		if a.WSL != "" || a.Nested || strings.Contains(a.ID, "#") || a.Detected() {
+			continue
+		}
+		if len(installCommands(a.ID, goos, "")) > 0 {
+			continue
+		}
+		ab := a.About()
+		out = append(out, CatalogAgent{
+			ID: a.ID, Name: a.Name, Icon: a.Icon,
+			Website: ab.Website, Description: ab.Description, Descriptions: ab.Descriptions,
+		})
 	}
 	return out
 }

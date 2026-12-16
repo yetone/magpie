@@ -185,8 +185,13 @@ type Agent struct {
 	// Plugin is the spec of the plugin that adds this agent (plugged.go),
 	// "" for magpie's own
 	Plugin string
-	Fields []Field
-	Native *NativeConnection
+	// Website, Description and Descriptions are optional metadata supplied
+	// by an agent plugin (built-in agents resolve from agentAbouts via About).
+	Website      string
+	Description  string
+	Descriptions map[string]string
+	Fields       []Field
+	Native       *NativeConnection
 	// Notice, if set, is advice worth showing after a change: agents that
 	// read their config once at start-up need a restart to see it.
 	Notice func() string

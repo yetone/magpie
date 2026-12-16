@@ -168,6 +168,19 @@ type Desc struct {
 	// Notice is advice shown after a change, as a built-in agent's is
 	// (an agent that reads its config at start-up needs a restart)
 	Notice string `json:"notice"`
+	// Website is the agent's official homepage URL (http/https), shown in
+	// Details with magpie's referral parameters.
+	Website string `json:"website"`
+	// Description is a short summary of the agent for Details; Descriptions
+	// holds translations keyed by language ("zh", "zh-TW", "ja", "de", "ko").
+	Description  string            `json:"description"`
+	Descriptions map[string]string `json:"descriptions,omitempty"`
+	// PkgWebsite, PkgDescription and PkgDescriptions are read once from the
+	// plugin's package.json at Compile time as fallbacks when neither the
+	// agent export nor a built-in agent entry supplies them.
+	PkgWebsite      string            `json:"-"`
+	PkgDescription  string            `json:"-"`
+	PkgDescriptions map[string]string `json:"-"`
 	// Library is where the agent reads the Library's instructions, MCP
 	// servers and skills
 	Library Places `json:"library"`
@@ -488,6 +501,7 @@ func Compile(spec, file string) (*Agent, error) {
 	if err := a.Desc.check(); err != nil {
 		return nil, err
 	}
+	a.Desc.PkgWebsite, a.Desc.PkgDescription, a.Desc.PkgDescriptions = plugin.PackageAbout(plugin.Target(spec))
 	for _, h := range [][]string{{"connect"}, {"default", "connect"}} {
 		if hk, err := mod.Hook(h[0], h[1:]...); err == nil {
 			if ok, _ := a.rt.Has(hk); ok {
@@ -576,6 +590,26 @@ func (d *Desc) check() error {
 	}
 	for i, u := range d.UA {
 		d.UA[i] = strings.ToLower(u)
+	}
+	if w := strings.TrimSpace(d.Website); strings.HasPrefix(w, "https://") || strings.HasPrefix(w, "http://") {
+		d.Website = w
+	} else {
+		d.Website = ""
+	}
+	d.Description = strings.TrimSpace(d.Description)
+	if len(d.Descriptions) > 0 {
+		clean := make(map[string]string, len(d.Descriptions))
+		for lang, text := range d.Descriptions {
+			l, v := strings.TrimSpace(lang), strings.TrimSpace(text)
+			if l != "" && v != "" {
+				clean[l] = v
+			}
+		}
+		if len(clean) > 0 {
+			d.Descriptions = clean
+		} else {
+			d.Descriptions = nil
+		}
 	}
 	if l := d.Launch; l != nil {
 		l.Model = strings.TrimSpace(l.Model)

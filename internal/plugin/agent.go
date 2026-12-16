@@ -40,6 +40,43 @@ func Agent(target string) (file string, only bool) {
 	return file, pkg.Main == "" && len(pkg.Exports) == 0
 }
 
+// PackageAbout reads optional website (homepage or repository) and summary
+// metadata from a plugin directory's package.json, used as a fallback for
+// agent plugins that don't declare website/description on their agent export.
+func PackageAbout(target string) (website, description string, descriptions map[string]string) {
+	st, err := statAt(target, target)
+	if err != nil || !st.IsDir() {
+		return "", "", nil
+	}
+	b, err := readAt(target, filepath.Join(target, "package.json"))
+	if err != nil {
+		return "", "", nil
+	}
+	var pkg struct {
+		Description string `json:"description"`
+		Homepage    string `json:"homepage"`
+		Repository  any    `json:"repository"`
+		Magpie      struct {
+			Summary json.RawMessage `json:"summary"`
+		} `json:"magpie"`
+	}
+	if json.Unmarshal(b, &pkg) != nil {
+		return "", "", nil
+	}
+	if h := strings.TrimSpace(pkg.Homepage); strings.HasPrefix(h, "https://") || strings.HasPrefix(h, "http://") {
+		website = h
+	} else {
+		website = repoURL(pkg.Repository)
+	}
+	descriptions = ownSummary(pkg.Magpie.Summary)
+	if en := descriptions["en"]; en != "" {
+		description = en
+	} else {
+		description = strings.TrimSpace(pkg.Description)
+	}
+	return website, description, descriptions
+}
+
 // InMagpieOnly is whether everything a plugin at target has runs in
 // magpie's own process, its gateway middleware, its agent and what it adds
 // to the window, or a privacy model launcher, so the host has nothing of it to load.
