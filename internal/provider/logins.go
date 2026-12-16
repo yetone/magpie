@@ -24,6 +24,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -914,40 +915,51 @@ func savedButSignedOut() []Exclusion {
 				continue
 			}
 		}
-		n := "1 account is"
+		// in sentences the GUI has words for (Exclusion.Say), with the
+		// count and the paths in slots: built whole here, a Chinese window
+		// showed it in English (saddestasianman on X)
+		lead := Words{Text: "1 account is saved in magpie, and it is only offered beside the account Codex is signed in to."}
 		if saved[a] > 1 {
-			n = fmt.Sprintf("%d accounts are", saved[a])
+			lead = Words{"{n} accounts are saved in magpie, and they are only offered beside the account Codex is signed in to.", map[string]string{"n": strconv.Itoa(saved[a])}}
 		}
 		_, _, err := readCodexLogin(codexHome(), false)
+		say := []Words{lead, codexSignedOutWhy()}
 		out = append(out, Exclusion{Agent: a, SignedOut: true, Users: users[a], Retry: codexKeychainUnread(err),
-			Why: fmt.Sprintf("%s saved in magpie, and they are only offered beside the account Codex is signed in to. %s", n, codexSignedOutWhy())})
+			Why: say[0].String() + " " + say[1].String(), Say: say})
 	}
 	return out
 }
 
 // codexSignedOutWhy says why magpie sees no Codex sign-in: none where
 // Codex's config.toml keeps it, or one kept where magpie couldn't read it
-// (#2312, #2367, Dony2050), and what to do.
-func codexSignedOutWhy() string {
+// (#2312, #2367, Dony2050), and what to do. Each is a sentence of its own
+// in i18n.js (TestSignedOutWhySaidInEveryLanguage).
+func codexSignedOutWhy() Words {
 	_, _, err := readCodexLogin(codexHome(), false)
 	var se *codexStoreError
 	if !errors.As(err, &se) {
-		where := codexAuthPath()
+		vars := map[string]string{"file": codexAuthPath()}
 		if s, serr := readCodexStoreSetting(codexHome()); serr == nil && s.keychainItem() {
-			where = fmt.Sprintf("the keychain item %q for %s", codexKeychainService, codexHome())
+			vars["item"], vars["home"] = strconv.Quote(codexKeychainService), codexHome()
 			if s.Mode == "auto" {
-				where += " nor " + codexAuthPath()
+				return Words{"Codex isn't signed in here (nothing in the keychain item {item} for {home} nor {file}). Sign in (codex login) with this HOME.", vars}
 			}
+			delete(vars, "file")
+			return Words{"Codex isn't signed in here (nothing in the keychain item {item} for {home}). Sign in (codex login) with this HOME.", vars}
 		}
-		return fmt.Sprintf("Codex isn't signed in here (nothing in %s). Sign in (codex login) with this HOME.", where)
+		return Words{"Codex isn't signed in here (nothing in {file}). Sign in (codex login) with this HOME.", vars}
 	}
+	w := se.words()
 	switch {
 	case se.Setting.Mode == "ephemeral":
-		return se.Error() + ". Set cli_auth_credentials_store = \"file\" there and sign in again (codex login)."
+		w.Text += ". Set cli_auth_credentials_store = \"file\" there and sign in again (codex login)."
 	case se.Cause != nil:
-		return se.Error() + ". Allow magpie when macOS asks for the keychain (\"Always Allow\" lets /usr/bin/security read that item from then on, so macOS stops asking each time Codex changes it), or set cli_auth_credentials_store = \"file\" there and sign in again (codex login)."
+		w.Text += ". Allow magpie when macOS asks for the keychain (\"Always Allow\" lets /usr/bin/security read that item from then on, so macOS stops asking each time Codex changes it), or set cli_auth_credentials_store = \"file\" there and sign in again (codex login)."
+	default:
+		w.Text += ": here it reads only {file}. Set cli_auth_credentials_store = \"file\" there and sign in again (codex login)."
+		w.Vars["file"] = codexAuthPath()
 	}
-	return se.Error() + fmt.Sprintf(": here it reads only %s. Set cli_auth_credentials_store = \"file\" there and sign in again (codex login).", codexAuthPath())
+	return w
 }
 
 // liveLogin reads the account an agent is signed in to now.

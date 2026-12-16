@@ -396,6 +396,29 @@ type Exclusion struct {
 	// answer, or its prompt still up); Try again asks it once more
 	// (RetryCodexKeychain, #2367).
 	Retry bool `json:"retry,omitempty"`
+	// Say is Why in sentences the GUI says in its reader's language: a
+	// SignedOut reason is built from a count, paths and the store Codex
+	// keeps its sign-in in, so no table has it whole (saddestasianman on
+	// X: a Chinese window showed it in English).
+	Say []Words `json:"say,omitempty"`
+}
+
+// Words is a sentence for the GUI to say: Text is its English, with
+// {slots}, which i18n.js translates, and Vars fill the slots. A value the
+// GUI has words for (the keychain magpie couldn't read, why) is said in
+// its language too; a path reads as given.
+type Words struct {
+	Text string            `json:"text"`
+	Vars map[string]string `json:"vars,omitempty"`
+}
+
+// String is the sentence in English, its slots filled in one pass.
+func (w Words) String() string {
+	var pairs []string
+	for k, v := range w.Vars {
+		pairs = append(pairs, "{"+k+"}", v)
+	}
+	return strings.NewReplacer(pairs...).Replace(w.Text)
 }
 
 // Excluded lists sign-ins magpie detects but leaves out: the accounts the

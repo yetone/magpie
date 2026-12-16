@@ -31,6 +31,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"sync"
 	"time"
 
@@ -259,14 +260,21 @@ type codexStoreError struct {
 	Cause   error // nil: a store magpie doesn't read on this system
 }
 
-func (e *codexStoreError) Error() string {
+func (e *codexStoreError) Error() string { return e.words().String() }
+
+// words is Error as Words, for the GUI to say in its language
+// (codexSignedOutWhy): the store and the cause are slots of their own.
+func (e *codexStoreError) words() Words {
+	vars := map[string]string{"config": e.Config}
 	if e.Setting.Mode == "ephemeral" {
-		return fmt.Sprintf("Codex keeps its sign-in in its own memory (cli_auth_credentials_store = \"ephemeral\" in %s), which no other program can read", e.Config)
+		return Words{"Codex keeps its sign-in in its own memory (cli_auth_credentials_store = \"ephemeral\" in {config}), which no other program can read", vars}
 	}
+	vars["store"], vars["mode"] = e.Setting.where(), strconv.Quote(e.Setting.Mode)
 	if e.Cause != nil {
-		return fmt.Sprintf("Codex keeps its sign-in in %s (cli_auth_credentials_store = %q in %s), and %v", e.Setting.where(), e.Setting.Mode, e.Config, e.Cause)
+		vars["cause"] = e.Cause.Error()
+		return Words{"Codex keeps its sign-in in {store} (cli_auth_credentials_store = {mode} in {config}), and {cause}", vars}
 	}
-	return fmt.Sprintf("Codex keeps its sign-in in %s (cli_auth_credentials_store = %q in %s), which magpie doesn't read", e.Setting.where(), e.Setting.Mode, e.Config)
+	return Words{"Codex keeps its sign-in in {store} (cli_auth_credentials_store = {mode} in {config}), which magpie doesn't read", vars}
 }
 
 // codexStore is where a Codex sign-in was read from, so that a refresh

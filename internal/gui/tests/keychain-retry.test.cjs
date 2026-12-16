@@ -3,7 +3,8 @@
 // keychain didn't give it to magpie (the prompt denied, or answered too
 // late). The Providers page's line that says so has Try again, which posts
 // provider/keychain-retry once; the line goes when the read gets it, and a
-// line with no keychain to ask has no Try again. In English and Chinese,
+// line with no keychain to ask has no Try again. The reason is said in the
+// reader's language (saddestasianman on X). In English and Chinese,
 // Chromium and WebKit.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -13,13 +14,22 @@ const { expectStatus } = require("./reader.cjs");
 const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
-const why = "1 account is saved in magpie, and they are only offered beside the account Codex is signed in to. Codex keeps its sign-in in the macOS keychain (cli_auth_credentials_store = \"auto\" in /Users/me/.codex/config.toml), and macOS's keychain prompt was denied or cancelled. Allow magpie when macOS asks for the keychain (\"Always Allow\" lets /usr/bin/security read that item from then on, so macOS stops asking each time Codex changes it), or set cli_auth_credentials_store = \"file\" there and sign in again (codex login).";
+// the reason as magpie sends it (Exclusion.Say): sentences i18n.js has,
+// with the paths, the store and the cause in slots, and Why, the same in
+// English, for an older window (saddestasianman on X: a Chinese window
+// showed the reason in English)
+const say = [
+  { text: "1 account is saved in magpie, and it is only offered beside the account Codex is signed in to." },
+  { text: "Codex keeps its sign-in in {store} (cli_auth_credentials_store = {mode} in {config}), and {cause}. Allow magpie when macOS asks for the keychain (\"Always Allow\" lets /usr/bin/security read that item from then on, so macOS stops asking each time Codex changes it), or set cli_auth_credentials_store = \"file\" there and sign in again (codex login).",
+    vars: { store: "the macOS keychain", mode: "\"auto\"", config: "/Users/me/.codex/config.toml", cause: "macOS's keychain prompt was denied or cancelled" } },
+];
+const why = "1 account is saved in magpie, and it is only offered beside the account Codex is signed in to. Codex keeps its sign-in in the macOS keychain (cli_auth_credentials_store = \"auto\" in /Users/me/.codex/config.toml), and macOS's keychain prompt was denied or cancelled. Allow magpie when macOS asks for the keychain (\"Always Allow\" lets /usr/bin/security read that item from then on, so macOS stops asking each time Codex changes it), or set cli_auth_credentials_store = \"file\" there and sign in again (codex login).";
 
 function serve(lang, posts, retry) {
   let read = false;
   const providers = () => ({
     providers: [], presets: [], gateway: { running: true, window: true },
-    excluded: read ? [] : [{ agent: "codex", agentName: "Codex", agentIcon: "codex-color", signedOut: true, why, users: ["me@example.com"], retry }],
+    excluded: read ? [] : [{ agent: "codex", agentName: "Codex", agentIcon: "codex-color", signedOut: true, why, say, users: ["me@example.com"], retry }],
   });
   const state = { agents: [], profiles: [], settings: { lang, theme: "light" } };
   return async (route) => {
@@ -50,8 +60,8 @@ function serve(lang, posts, retry) {
 }
 
 const words = {
-  en: { line: "Codex's saved accounts aren't offered.", again: "Try again", remove: "Remove", title: "Ask the macOS keychain for Codex's sign-in again", done: "Codex's sign-in was read from the keychain" },
-  zh: { line: "Codex 保存的账号没有提供出来。", again: "重试", remove: "移除", title: "再向 macOS 钥匙串读取 Codex 的登录", done: "已从钥匙串读到 Codex 的登录" },
+  en: { said: why, line: "Codex's saved accounts aren't offered.", again: "Try again", remove: "Remove", title: "Ask the macOS keychain for Codex's sign-in again", done: "Codex's sign-in was read from the keychain" },
+  zh: { said: "magpie 保存了 1 个账号，它只和 Codex 当前登录的账号一起提供。Codex 把登录保存在 macOS 钥匙串（/Users/me/.codex/config.toml 中的 cli_auth_credentials_store = \"auto\"），但没有读到：macOS 的钥匙串提示被拒绝或取消了。macOS 询问钥匙串时请允许 magpie（选「始终允许」后，/usr/bin/security 以后都能读取这个项目，Codex 每次改动它时 macOS 就不会再问），或者在那里设置 cli_auth_credentials_store = \"file\"，然后重新登录（codex login）。", line: "Codex 保存的账号没有提供出来。", again: "重试", remove: "移除", title: "再向 macOS 钥匙串读取 Codex 的登录", done: "已从钥匙串读到 Codex 的登录" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -75,7 +85,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     test(`${engine} ${lang}: a keychain read refused has Try again, which reads once`, async (t) => {
       const posts = [];
       const { page, errors, line } = await open(t, posts, true);
-      assert.match(await line.textContent(), /"Always Allow"/);
+      // the reason in the reader's language, paths and settings as written
+      assert.ok((await line.textContent()).includes(w.said), await line.textContent());
       const again = line.getByRole("button", { name: w.again, exact: true });
       assert.equal(await again.getAttribute("title"), w.title);
       // the link style its neighbours have, before Remove
