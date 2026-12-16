@@ -5383,7 +5383,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		// on a new one. Not when a group's walk has less than that left
 		lastCut := firstToken > 0 && last && streams && !pass && !lastCutDone &&
 			(!isGroup || groupBudget-time.Since(walkBegan) >= time.Duration(firstToken)*time.Second)
-		hw := newHoldWriter(w, kept.sent || !pass && (!last || lastCut || len(briefLeft) > 0 || len(strictLeft) > 0 || again < max(lastRetries, rateRetries) || other != nil || autoPicks(c) && repicked < 2 ||
+		// (held for as many asks again as the user's count has, #10287)
+		hw := newHoldWriter(w, kept.sent || !pass && (!last || lastCut || len(briefLeft) > 0 || len(strictLeft) > 0 || again < max(lastRetries, rateRetries, rulesOf(c.p).count) || other != nil || autoPicks(c) && repicked < 2 ||
 			patience > 0 && rounds < replanRounds && (waitFrom.IsZero() || time.Since(waitFrom) < patience) || wantWhole || reviewed))
 		// a compaction's summary is held to its end, for a cut or an
 		// error halfway to go to the next candidate (#2274)
@@ -7010,7 +7011,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			unreachedAsked[route]++
 			// (none on a provider set never to be asked again in place,
 			// provider.RetryInPlaceOff)
-			if unreachedAsked[route] <= lastRetries && !c.p.RetryInPlaceOff && hw.mayAskAgain() {
+			// (and as often as the user's count says, at a status they
+			// leave to be asked again, #10287)
+			if rr := hw.retryRules(); unreachedAsked[route] <= rr.most(lastRetries) && !rr.leftOut(hw.code()) && !c.p.RetryInPlaceOff && hw.mayAskAgain() {
 				if other == nil {
 					other = &Try{Status: call.Status, Error: call.Error, errType: call.Usage.ErrType}
 				}
@@ -7084,7 +7087,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// after it, whose usage limit the agent would be told
 			cands, last = cands[:i+1], true
 		}
-		if wait, ok := passing(hw.code(), hw.header, hw.errBody(), again); ok && !c.p.RetryInPlaceOff && !protected && !last && !overTry && hw.failed() && spentAfter(cands[i+1:]) {
+		if wait, ok := passingFor(c, hw.code(), hw.header, hw.errBody(), again); ok && !protected && !last && !overTry && hw.failed() && spentAfter(cands[i+1:]) {
 			// the others left are out of their allowance (Discord, waroy: a
 			// Codex account run out, Grok busy a moment): this one is the
 			// last that may answer, and is tried again as the last is
@@ -7328,9 +7331,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				other = &Try{Status: call.Status, Error: call.Error, errType: call.Usage.ErrType}
 			}
 			var rest Rest
-			if hw.modelState {
+			if hw.modelState || hw.listedOnly() {
 				// WorkBuddy's 400 11133, its code gone from the body
-				// told in the agent's shape: nobody rests (wbModelState)
+				// told in the agent's shape: nobody rests (wbModelState);
+				// nor for a status asked again only at the user's word
+				// (RetryCodes, #10287)
 				rest = modelMoment(failureOf(c, hw.code(), hw.errBody()), hw.code(), time.Now())
 			} else {
 				rest = s.restAfterMarked(c, hw.code(), hw.header, hw.errBody(), hw.sharedPool)
@@ -7343,7 +7348,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			}
 			skipped = append(skipped, c.label()+": "+call.Error)
 			if waitsOf(c.patience, patienceFallback) > 0 && !hw.turnedAway && busyFor(c, hw.code(), hw.errBody()) && !routedThere(hw.header) && !overSpent {
-				busyNow = noteBusy(busyNow, c, hw.header)
+				busyNow = noteBusy(busyNow, c, hw.code(), hw.header)
 			}
 			continue
 		}
@@ -7361,7 +7366,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		// (spentAfter) and the agent is told theirs
 		lastSpent := last && isGroup && len(busyNow) > 0 && !hw.passing && hw.failed() && !busyFor(c, hw.code(), hw.errBody()) &&
 			slices.Contains([]string{failQuota, failCredit}, failure(hw.code(), hw.errBody())) && !spentAfter([]candidate{c})
-		if _, same := passingFor(c, hw.code(), hw.header, hw.errBody(), again); last && patience > 0 && !protected && !sameRefusal && !signInLost && !hw.turnedAway && !hw.refused && hw.failed() && (busyFor(c, hw.code(), hw.errBody()) && (!routedThere(hw.header) || len(busyNow) > 0) || lastSpent) &&
+		// (with a count of the user's, a round asks again as one of it,
+		// #10287)
+		if _, same := passingFor(c, hw.code(), hw.header, hw.errBody(), again); last && patience > 0 && (hw.retryRules().count < 0 || again+rounds < hw.retryRules().count) && !protected && !sameRefusal && !signInLost && !hw.turnedAway && !hw.refused && hw.failed() && (busyFor(c, hw.code(), hw.errBody()) && (!routedThere(hw.header) || len(busyNow) > 0) || lastSpent) &&
 			(isGroup || !codexReset(hw.code(), hw.errBody())) &&
 			(len(busyNow) > 0 || waitsOf(c.patience, patienceFallback) > 0 && (!same || overTry)) {
 			// every member has failed, each in a way that passes — busy,
@@ -7389,7 +7396,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			if waitsOf(c.patience, patienceFallback) > 0 && !lastSpent && !routedThere(hw.header) && !overSpent {
 				// (another magpie's routed answer isn't asked again:
 				// its own patience had its turn, routedThere)
-				busyNow = noteBusy(busyNow, c, hw.header)
+				busyNow = noteBusy(busyNow, c, hw.code(), hw.header)
 			}
 			// nor once Codex would hang up in the pause, for want of an
 			// event (agentQuietMost): it has the error instead

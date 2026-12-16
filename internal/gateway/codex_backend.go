@@ -1291,7 +1291,16 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 	}
 	streams := streamOf(body)
 	kept := &keptAlive{proto: provider.Responses, told: start, streams: streams}
-	busyAgain := 0     // times the turn was asked again for an overload
+	busyAgain := 0 // times the turn was asked again for an overload
+	// as often as the user's count says, at a status they leave to be
+	// asked again (retryRules, #10287): Codex's own sign-in's are
+	// Settings', a provider's its own
+	var ruled provider.Provider
+	if on != nil {
+		ruled = *on
+	}
+	busyRules := rulesOf(ruled)
+	busyMost := busyRules.most(lastRetries)
 	var tried []string // what each of those said, for the request log
 	// a turn goes in the Routing view's live trace as the others do, to
 	// the one it can go to: Codex's own sign-in, or its key
@@ -1597,7 +1606,7 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 			}
 			if err != nil {
 				msg := "OpenAI: " + err.Error()
-				if overload && busyAgain < lastRetries && droppedUnanswered(r.Context(), err) {
+				if overload && busyAgain < busyMost && !busyRules.leftOut(502) && droppedUnanswered(r.Context(), err) {
 					// the connection closed with nothing of a reply (a
 					// proxy's or ChatGPT's front's "EOF" on a fresh
 					// connection, which Go doesn't send again by itself):
@@ -1678,13 +1687,13 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 					}
 				}
 			}
-			if overload && busyAgain < lastRetries && res.StatusCode >= 400 {
+			if overload && busyAgain < busyMost && res.StatusCode >= 400 {
 				// the backend too busy for the turn, said as its status
 				msg, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 				res.Body.Close()
 				res.Body = io.NopCloser(bytes.NewReader(msg))
 				if codexBusy(res.StatusCode, msg) {
-					if wait, ok := passing(res.StatusCode, res.Header, msg, busyAgain); ok {
+					if wait, ok := busyRules.asksAgain(res.StatusCode, res.Header, msg, busyAgain, func(n int) (time.Duration, bool) { return passing(res.StatusCode, res.Header, msg, n) }); ok {
 						if !askAgain(res.StatusCode, provider.APIError(msg, res.Status), wait) {
 							return
 						}
@@ -1814,7 +1823,7 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 		// come, an error before them held for the turn to be asked again
 		out := w
 		var hw *holdWriter
-		if overload && streams && (busyAgain < lastRetries || kept.sent || s.codexFallsBack(r, body)) {
+		if overload && streams && (busyAgain < busyMost || kept.sent || s.codexFallsBack(r, body)) {
 			hw = newHoldWriter(w, true)
 			hw.alive, hw.streams, hw.ctx, hw.stop = kept, true, r.Context(), cancel
 			// reasoning goes to Codex at once, as it always went
@@ -1889,7 +1898,7 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 			// the backend too busy for the turn, said on its stream before
 			// any of the reply (#1418)
 			said := "OpenAI: " + string(hw.errBody())
-			if wait, ok := passing(hw.failure, res.Header, hw.errBody(), busyAgain); ok {
+			if wait, ok := busyRules.asksAgain(hw.failure, res.Header, hw.errBody(), busyAgain, func(n int) (time.Duration, bool) { return passing(hw.failure, res.Header, hw.errBody(), n) }); ok {
 				res.Body.Close()
 				if !askAgain(hw.failure, said, wait) {
 					return

@@ -10,7 +10,9 @@
 // rests for a limit at all. "Ask again in place" (provider.RetryInPlaceOff,
 // #1421), ticked by default: unticked, the last one left isn't asked again
 // after a 429, a busy moment or a dropped connection, and the agent is
-// told at once. Offered to a provider of the user's and a plugin's, a
+// told at once; under it, its own retry rules over Settings' (#10287):
+// how many times, at which statuses, and which go to the agent at once.
+// Offered to a provider of the user's and a plugin's, a
 // moved built-in's among them (provider.TakesLimitRestOff). app.js
 // imports this when it draws the editor, so it weighs nothing on the core.
 window.limitRestRow = function ({ draft, at }) {
@@ -29,5 +31,25 @@ window.limitRestRow = function ({ draft, at }) {
   atk.classList.add("retry-in-place");
   acb.onchange = () => { draft.retryInPlaceOff = !acb.checked; };
   const again = field(t("Retries"), atk, t("Off: when it is the last one left, a 429, a busy moment or a dropped connection goes to the agent at once, with no pause and no second try."));
-  at.replaceWith(...rests, ...most, ...again);
+  // its own retry rules over Settings' (provider.RetryCount, RetryCodes,
+  // PassCodes; #10287): each unset is Settings'
+  const n = draft.retryCount == null ? "" : String(draft.retryCount);
+  const counts = [["", t("As in Settings")], ...[0, 1, 3, 5].map((v) => [String(v), String(v)])];
+  if (n && !counts.some(([id]) => id === n)) counts.push([n, n]); // set by hand
+  const cseg = segs(counts, n, (v) => { draft.retryCount = v === "" ? null : Number(v); });
+  cseg.classList.add("retry-count");
+  const count = field(t("Times"), cseg);
+  const showCount = () => { for (const e of count) e.style.display = acb.checked ? "" : "none"; };
+  acb.onchange = () => { draft.retryInPlaceOff = !acb.checked; showCount(); };
+  showCount();
+  const codes = (key, label, help) => {
+    const f = input(draft[key] || "", (prefs || state?.settings)?.[key] || t("As in Settings"));
+    f.className = "words codes " + key;
+    f.spellcheck = false;
+    f.oninput = () => { draft[key] = f.value.trim(); };
+    return field(label, f, help);
+  };
+  const retryOn = codes("retryCodes", t("Retry on"), t("Status codes asked again, such as 429, 500-599. Empty: as in Settings"));
+  const passOn = codes("passCodes", t("Pass to the agent"), t("Status codes the agent gets at once, never asked again or sent on"));
+  at.replaceWith(...rests, ...most, ...again, ...count, ...retryOn, ...passOn);
 };

@@ -3487,6 +3487,10 @@ type holdWriter struct {
 	failMsg    string
 	sharedPool bool // an OpenRouter upstream pool rejected this attempt
 
+	// the user's retry rules for p (retryRules), read once
+	rules     retryRules
+	rulesOnce sync.Once
+
 	// turnedAway: the account is asked with the system prompt Antigravity
 	// answers with a 429 whatever quota it has left — Claude Code's, its
 	// Agent SDK's — so the account isn't at fault and doesn't rest (#666)
@@ -4676,12 +4680,36 @@ func (h *holdWriter) settleLegal() {
 	}
 }
 
-// failed reports a held error another provider could answer instead.
+// failed reports a held error another provider could answer instead:
+// not one at a status the user has go to the agent at once (PassCodes),
+// and one at a status they listed to retry (RetryCodes) that is no
+// refusal of the request or the account (userMayRetry, #10287).
 func (h *holdWriter) failed() bool {
-	if h.refused {
-		return !h.passing
+	if h.passing {
+		return false
 	}
-	return !h.passing && h.code() >= 400 && (retryable(h.code(), h.errBody()) || h.modelState || wbModelState(h.p, h.code(), h.errBody()))
+	if code := h.code(); code >= 400 && h.retryRules().passes(code) {
+		return false
+	}
+	if h.refused {
+		return true
+	}
+	return h.code() >= 400 && (retryable(h.code(), h.errBody()) || h.modelState || wbModelState(h.p, h.code(), h.errBody()) || h.listedOnly())
+}
+
+// listedOnly says a held error is asked again only at the user's word:
+// its status is one they listed to retry, magpie's own would hand it to
+// the agent, and it is no refusal a second ask can't change. Nobody
+// rests for it: it says nothing of the account.
+func (h *holdWriter) listedOnly() bool {
+	code, body := h.code(), h.errBody()
+	return code >= 400 && h.retryRules().listed(code) && !retryable(code, body) && userMayRetry(code, body)
+}
+
+// retryRules are h's provider's (rulesOf), read once a try.
+func (h *holdWriter) retryRules() retryRules {
+	h.rulesOnce.Do(func() { h.rules = rulesOf(h.p) })
+	return h.rules
 }
 
 // mayAskAgain tells whether a failure now is still held, for the request

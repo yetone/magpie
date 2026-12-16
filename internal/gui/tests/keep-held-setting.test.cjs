@@ -99,7 +99,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await fold.locator(":scope > summary").textContent(), w.Advanced);
       assert.equal(await page.locator("#setPage-models details.adv-fold").count(), 1, "one Advanced");
       await page.locator("#modelsMoreList #translateRow").waitFor({ state: "attached" });
-      assert.equal(await row.evaluate((r) => r.nextElementSibling?.id), "translateRow", "before Translation");
+      // after it, the retry rules (#10287), then Translation
+      assert.equal(await row.evaluate((r) => r.nextElementSibling?.id), "retryCountRow", "before Retries");
+      assert.equal(await page.locator("#modelsMoreList #passCodesRow").evaluate((r) => r.nextElementSibling?.id), "translateRow", "the retry rules before Translation");
       await reach(page, fold.locator(":scope > summary"));
       await fold.locator(":scope > summary").click();
       await row.waitFor();

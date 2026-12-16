@@ -2803,6 +2803,20 @@ busy moment or a dropped connection before its error reaches the agent;
 for an agent that retries and fails over by itself. A provider you added
 has both in its editor's Advanced fold (#1421).
 
+**How often, and at which errors.** Settings › Models › Advanced
+has *Retries*: how many times a failed request is asked again before its
+agent is told (Default is magpie's own, two for a busy moment, three for a
+429), *Retry on*: the status codes asked again, single codes or ranges as
+`429, 500-599` (empty: magpie's own), and *Pass to the agent*: codes the
+agent gets at once, never asked again nor sent on to another provider.
+While retries remain the agent sees no error; only the last one goes back.
+A 429 never waits less than magpie's own pause or its Retry-After, and a
+refusal of the request's content or policy, or of the account, is never
+asked again, whatever is listed. A provider you added has its own in its
+editor's Advanced fold, over Settings' (empty: as in Settings);
+`magpie provider retries <id> count=3 on=429,500-599 pass=400-403` sets
+them from the terminal, `default` giving each back (#10287).
+
 **When the safety filter refuses.** A reply the vendor's safety filter
 refuses before any of it is said rests nobody: it is about what was asked,
 not the account. By default the same request is asked of the model's other

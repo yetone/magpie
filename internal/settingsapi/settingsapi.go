@@ -45,7 +45,7 @@ var Keys = []string{
 	"codexWarmup", "claudeWarmup", "codexWarmAt", "claudeWarmAt", "codexWarmAts", "claudeWarmAts",
 	"workbuddyCheckin", "traeCheckin", "minimaxCheckin", "qoderCheckin", "checkinAt",
 	// models: replies, vision, images, search
-	"replyModel", "conciseOutput", "noLoopGuard", "claudeLeanPrompt", "claudeNoExtraUsage", "claudeRegionHold", "claudeWaysOut", "claudePrintMode", "refusalRetries", "retryAfterCap", "keepHeldAfter",
+	"replyModel", "conciseOutput", "noLoopGuard", "claudeLeanPrompt", "claudeNoExtraUsage", "claudeRegionHold", "claudeWaysOut", "claudePrintMode", "refusalRetries", "retryAfterCap", "keepHeldAfter", "retryCount", "retryCodes", "passCodes",
 	"vision", "visionEffort", "imageGen", "videoGen", "speechToText", "textToSpeech", "imageTimeout", "imageResolution", "classifyTimeout", "translate", "translateOK", "groupDraft",
 	// what every routing group does that says nothing of its own, and
 	// where every provider's requests go on to after its own fallbacks
@@ -199,6 +199,17 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	// nor how long a held stream waits before its 200 (#1421)
 	if _, sent := fields["keepHeldAfter"]; !sent {
 		in.KeepHeldAfter = cur.KeepHeldAfter
+	}
+	// nor how often a failed request is asked again, nor the codes that
+	// are or go straight to the agent (#10287)
+	if _, sent := fields["retryCount"]; !sent {
+		in.RetryCount = cur.RetryCount
+	}
+	if _, sent := fields["retryCodes"]; !sent {
+		in.RetryCodes = cur.RetryCodes
+	}
+	if _, sent := fields["passCodes"]; !sent {
+		in.PassCodes = cur.PassCodes
 	}
 	// nor whether updates download by themselves (#2296)
 	if _, sent := fields["noAutoDownload"]; !sent {

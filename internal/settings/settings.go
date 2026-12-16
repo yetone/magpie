@@ -825,6 +825,21 @@ type Settings struct {
 	// reaches the agent as a status. Past it a failure reaches the agent
 	// as the stream's error.
 	KeepHeldAfter *int `json:"keepHeldAfter,omitempty"`
+	// RetryCount is how many more times a request that failed is asked
+	// again in place, of the last account or member left, before its
+	// error goes to the agent (#10287, HeavenZhi on X). Unset is magpie's
+	// own: twice for a busy vendor, three times for a 429. A provider's
+	// own (provider.RetryCount) wins over it. However many, a 429 waits
+	// at least magpie's own pause and its Retry-After, and a refusal for
+	// what the request says is never asked again.
+	RetryCount *int `json:"retryCount,omitempty"`
+	// RetryCodes are the statuses asked again, in place and of the next
+	// account or member, as ParseCodes reads them ("429, 500-599"); any
+	// other goes to the agent. "" leaves it to magpie (retryable).
+	RetryCodes string `json:"retryCodes,omitempty"`
+	// PassCodes are statuses that go to the agent at once, never asked
+	// again, of this one or another: over RetryCodes and magpie's own.
+	PassCodes string `json:"passCodes,omitempty"`
 	// NoAccountDiscovery leaves every agent's sign-in unread (#1535,
 	// MaxHaiCom): no credential file, Keychain item or agent CLI is asked
 	// who is signed in, and no subscription is offered; API-key providers
@@ -3532,6 +3547,9 @@ func saveOwn(s Settings, recording, reads bool) error {
 	}
 	if !slices.Contains(Trays, s.Tray) {
 		return fmt.Errorf("tray must be one of %v, not %q", Trays, s.Tray)
+	}
+	if err := RetryRulesOK(s.RetryCount, s.RetryCodes, s.PassCodes); err != nil {
+		return err
 	}
 	if s.SessionTerminal != "" && s.SessionTerminal != "system" && !validTerminalBundleID.MatchString(s.SessionTerminal) {
 		return fmt.Errorf("session terminal must be an app bundle id or system, not %q", s.SessionTerminal)

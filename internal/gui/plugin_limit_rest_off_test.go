@@ -85,4 +85,13 @@ func TestPluginProviderSaveLimitRestOff(t *testing.T) {
 	if off() {
 		t.Fatal("ticked again, still never rests")
 	}
+
+	// its own retry rules (#10287, HeavenZhi on X) are saved on the
+	// plugin's provider as on one of the user's, and kept by a Save that
+	// leaves them out
+	post(edit + `,"retryCount":2,"retryCodes":"429","passCodes":"400"}`)
+	post(edit + `}`)
+	if p, err := provider.Find(id); err != nil || p.RetryCount == nil || *p.RetryCount != 2 || p.RetryCodes != "429" || p.PassCodes != "400" {
+		t.Fatalf("the plugin's provider's retries: %+v %v", p, err)
+	}
 }

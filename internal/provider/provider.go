@@ -357,6 +357,14 @@ type Provider struct {
 	// (noteBusy): the agent is told, or the group's other members are
 	// asked (#1421). Off, the default, it is asked again as before.
 	RetryInPlaceOff bool `json:"retryInPlaceOff,omitempty"`
+	// RetryCount, RetryCodes and PassCodes are its own of Settings' (how
+	// many more times a failed request is asked again in place, the
+	// statuses asked again and those that go straight to the agent,
+	// #10287), each over the one in Settings when set. RetryInPlaceOff
+	// asks it again in place no matter the count.
+	RetryCount *int   `json:"retryCount,omitempty"`
+	RetryCodes string `json:"retryCodes,omitempty"`
+	PassCodes  string `json:"passCodes,omitempty"`
 
 	// PriceRate is what the provider charges against the official price
 	// (ITea312, #819): a relay that bills 0.8× or 1.5× of it. It scales the
@@ -1386,6 +1394,10 @@ func (p Provider) clone() Provider {
 		v := *p.MaxAccounts
 		p.MaxAccounts = &v
 	}
+	if p.RetryCount != nil {
+		v := *p.RetryCount
+		p.RetryCount = &v
+	}
 	if p.ZhipuTeam != nil {
 		v := *p.ZhipuTeam
 		p.ZhipuTeam = &v
@@ -1555,6 +1567,8 @@ func accountSettings(a, pk Provider) Provider {
 	// and the most they rest for a limit, and whether one is asked again
 	// in place (#1421)
 	a.LimitRestCap, a.RetryInPlaceOff = pk.LimitRestCap, pk.RetryInPlaceOff
+	// and how often and on what it is asked again (#10287)
+	a.RetryCount, a.RetryCodes, a.PassCodes = pk.RetryCount, pk.RetryCodes, pk.PassCodes
 	// what it bills against the official price (#819): an account's editor
 	// sets it as a key provider's does (PaulT on Discord, Codex)
 	a.PriceRate = pk.PriceRate

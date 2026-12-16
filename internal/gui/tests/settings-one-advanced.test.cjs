@@ -87,7 +87,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.goto("http://magpie.test/?view=settings&tab=models");
           await settingsDrawn(page);
           // every part of every fold drawn
-          const want = ["searchMixRow", "searchFetchRow", "keepHeldAfterRow", "translateRow", "groupDraftRow", ...gateway ? ["codexAutoReviewRow"] : []];
+          const want = ["searchMixRow", "searchFetchRow", "keepHeldAfterRow", "retryCountRow", "retryCodesRow", "passCodesRow", "translateRow", "groupDraftRow", ...gateway ? ["codexAutoReviewRow"] : []];
           for (const id of want) await page.locator(`#setPage-models #${id}`).waitFor({ state: "attached" });
           for (const sel of [".pm-folder", "#imageReaderRow", "#redactImagesStrictRow", "#gatewayKeepMBRow"]) await page.locator(sel).waitFor({ state: "attached" });
 
@@ -106,7 +106,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           }
           assert.deepEqual(bad, [], "each page's one Advanced");
 
-          // Models: Web search's rows, Routing's, then the page's own
+          // Models: Web search's rows, Routing's (the held stream, then the
+          // retry rules, #10287), then the page's own
           // (Codex's auto-review in gateway mode), under Disabled models
           const models = await page.evaluate(() => [...document.querySelectorAll("#modelsMoreList > .row")].map((r) => r.id));
           assert.deepEqual(models, want, "Models' Advanced in the page's order");

@@ -2200,7 +2200,10 @@ func keptAgain(aff *Affinity, c candidate, hw *holdWriter, asked bool) (time.Dur
 	if !hw.failed() || hw.turnedAway || hw.refused || hw.code() == http.StatusTooManyRequests || !busy(hw.code(), hw.errBody()) {
 		return 0, false
 	}
-	return passing(hw.code(), hw.header, hw.errBody(), 0)
+	// nor once the user's rules ask nothing again in place (#10287)
+	return hw.retryRules().asksAgain(hw.code(), hw.header, hw.errBody(), 0, func(n int) (time.Duration, bool) {
+		return passing(hw.code(), hw.header, hw.errBody(), n)
+	})
 }
 
 // staysWithin keeps a tool-result request on the account holding its turn
