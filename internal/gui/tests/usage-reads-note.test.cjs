@@ -63,6 +63,7 @@ function serve(lang, store, posts) {
 }
 
 const ASK = "magpie reads no agent's session files until you allow it, so {names} calls aren't counted yet.";
+const BOTH = "Calls through magpie and agents' own session files are counted here.";
 const OWN = "Calls through magpie are counted here. Agents' own calls are under Requests › not through magpie.";
 const LANGS = [["en", 900], ["zh", 420], ["zh-TW", 420], ["ja", 420], ["de", 390]];
 
@@ -78,6 +79,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.on("pageerror", (e) => errors.push(e.message));
       const store = { asked: false }, posts = [];
       await page.route("**/*", serve(lang, store, posts));
+      // Keep coverage of Through magpie without reloading a heavy page;
+      // most cases use the default All scope.
+      const through = lang === "ja" || lang === "de";
+      if (through) await page.addInitScript(() => localStorage.setItem("magpie.usageVia", "through"));
       await page.goto("http://magpie.test/?view=usage");
       const names = "Claude Code, Codex";
       const ask = await page.evaluate(([s, n]) => t(s, { names: n }), [ASK, names.replace(", ", await page.evaluate(() => t(", ")))]);
@@ -88,11 +93,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await note.locator("p").textContent(), ask);
       // not worded as if a provider were needed
       assert.ok(!/catalog model/i.test(await page.locator("#stats").textContent()));
-      // the Overview leaves agents' own calls out and says where they are
-      // (an Antigravity user on X read the old line as agy's calls being
-      // counted nowhere)
-      const where = await page.evaluate((s) => t(s), OWN);
-      if (lang !== "en") assert.notEqual(where, OWN, "translated");
+      // The empty page explains its scope and asks before reading any
+      // local files. Through magpie still points to direct calls on Requests.
+      const scope = through ? OWN : BOTH;
+      const where = await page.evaluate((s) => t(s), scope);
+      if (lang !== "en") assert.notEqual(where, scope, "translated");
       assert.ok((await page.locator("#stats .none").textContent()).endsWith(where));
       const over = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
       assert.equal(over, false, "no sideways scroll");
