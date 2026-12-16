@@ -163,6 +163,11 @@ type CompactOpts struct {
 	// Current is the window it runs with now; 0 when nothing sets one,
 	// and tune takes it from where its compactions were made
 	Current int
+	// Default is the window the agent defaults to under auto-compaction
+	// when Current is 0 and fewer than 3 compactions have been observed
+	// (e.g. Claude Code's 400K auto-compact default on native 1M models).
+	// When 0, Compact falls back to Window (or Max).
+	Default int
 	// Window is the model's whole window, the most a setting can give; 0
 	// when it isn't known, and then nothing short of Max caps a setting
 	// (zhemu on Discord: a 1M model magpie had no window for was offered
@@ -366,6 +371,8 @@ func Compact(cs []Call, o CompactOpts) *Compaction {
 		switch {
 		case f.Compacts >= 3:
 			cur = roundTo(f.Peak+o.Reserve, o.Step)
+		case o.Default > 0:
+			cur = o.Default
 		case o.Window > 0:
 			cur = o.Window
 		default:

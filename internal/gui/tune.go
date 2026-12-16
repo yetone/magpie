@@ -113,6 +113,7 @@ type tuneTarget interface {
 type tuneClaude interface {
 	tuneTarget
 	TuneCacheHere() []agent.TuneKnob
+	Tune1MDisabled() bool
 }
 
 // hostCodex is this computer's Codex, under home ("" for the user's).
@@ -148,6 +149,7 @@ func (h hostClaude) TuneApply(knob, model, value string) error {
 func (h hostClaude) TuneUndo(knob, model string) error {
 	return agent.TuneUndo(string(h), "claude", knob, model)
 }
+func (h hostClaude) Tune1MDisabled() bool { return agent.Claude1MDisabled(string(h)) }
 
 // tuneWSLClaudes are the Claude Codes in WSL distros running now; a var
 // for tests.
@@ -292,17 +294,35 @@ func adviseOf(by map[string][]tune.Call, days int, home string) tuneState {
 				if err != nil {
 					continue
 				}
-				// a model asked for with [1m], or seen past 200K, has the
-				// whole 1M; another the 200K Claude Code's own models start with
-				window := 200000
+				// Claude Code (v2.1.334+) gives native 1M models (Fable,
+				// Sonnet 5+, Haiku 5.5+, Opus 4.7+) a 1M window by default
+				// and auto-compacts near 400K unless CLAUDE_CODE_DISABLE_1M_CONTEXT
+				// caps them to 200K (royce on Discord). Older models (Opus/
+				// Sonnet 4.6) reach 1M only with [1m] or prompts seen past 200K.
+				const claudeAuto1MCompact = 400000
+				disable1M := claude.Tune1MDisabled()
+				window, def := 200000, 0
+				if agent.ClaudeNative1M(m) && !disable1M {
+					window = 1000000
+					def = claudeAuto1MCompact
+				}
+				maxPrompt := 0
 				for _, c := range mc {
-					if c.Long || c.Prompt > window {
+					if c.Prompt > maxPrompt {
+						maxPrompt = c.Prompt
+					}
+					if c.Prompt > 200000 || (c.Long && !disable1M) {
 						window = 1000000
-						break
 					}
 				}
+				if def > 0 && maxPrompt > def {
+					// Observed prompts already went past 400K without compacting
+					// (e.g. Claude Code < v2.1.334, resumed >400K session, or
+					// raised window): don't report 400K as Now.
+					def = 0
+				}
 				cur, _ := strconv.Atoi(s.Value)
-				o := tune.CompactOpts{Min: 100000, Max: 1000000, Step: 10000, Reserve: 33000, Window: window, Current: cur, Weigh: weigh}
+				o := tune.CompactOpts{Min: 100000, Max: 1000000, Step: 10000, Reserve: 33000, Window: window, Current: cur, Default: def, Weigh: weigh}
 				if r := tune.Compact(mc, o); r != nil {
 					ta.Advice = append(ta.Advice, tuneAdvice{Knob: agent.TuneCompact, Model: m, Setting: s, Compact: r})
 				}

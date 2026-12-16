@@ -888,6 +888,21 @@ func (settings ClaudeSettings) Cache(knob string) (TuneSetting, error) {
 	return tuneReadAt(spot, "claude", knob, "")
 }
 
+// Claude1MDisabled reports whether CLAUDE_CODE_DISABLE_1M_CONTEXT is turned
+// on for this computer's Claude Code (in settings.json env or the process
+// environment), capping native 1M models to 200K.
+func Claude1MDisabled(home string) bool {
+	return localClaudeSettings(home).Tune1MDisabled()
+}
+
+// Tune1MDisabled reports whether CLAUDE_CODE_DISABLE_1M_CONTEXT is turned on
+// for this Claude Code install.
+func (settings ClaudeSettings) Tune1MDisabled() bool {
+	p := tunePlace{path: settings.path, remote: settings.distro != nil, id: settings.id}
+	v := strings.TrimSpace(p.envOf("CLAUDE_CODE_DISABLE_1M_CONTEXT"))
+	return v == "1" || strings.EqualFold(v, "true")
+}
+
 // TuneRead is the package's TuneRead for this Claude Code: how its own
 // settings.json, and magpie's Long conversations where Sync wrote it
 // there, have a setting tune advises.

@@ -297,6 +297,31 @@ func claudeName(model string) string {
 	return name
 }
 
+// ClaudeNative1M reports whether model is a Claude model that Claude Code
+// runs with a native 1M context window by default without a [1m] suffix
+// (Fable models, Sonnet 5+, Haiku 5.5+, and Opus 4.7+). Opus 4.6 and
+// Sonnet 4.6 reach 1M only through [1m] and return false here.
+func ClaudeNative1M(model string) bool {
+	m := claudeNameRe.FindStringSubmatch(strings.ToLower(provider.ClaudeDashed(model)))
+	if m == nil {
+		return false
+	}
+	major, _ := strconv.Atoi(m[2])
+	minor, _ := strconv.Atoi(m[3])
+	switch m[1] {
+	case "fable":
+		return true
+	case "sonnet":
+		return major >= 5
+	case "haiku":
+		return major > 5 || (major == 5 && minor >= 5)
+	case "opus":
+		return major > 4 || (major == 4 && minor >= 7)
+	default:
+		return false
+	}
+}
+
 // claudeEffortsFor is the levels Claude Code sends a model at, as 2.1.285
 // sends them: Opus 4.5 takes up to high, Opus and Sonnet 4.6 skip xhigh, the
 // Haiku and older Claude models none; any higher level runs as the highest
