@@ -22,7 +22,7 @@ func TestDshKeepsMaxTokensOnEveryRoute(t *testing.T) {
 	providers := &yaml.Node{Kind: yaml.MappingNode}
 	put := func() {
 		t.Helper()
-		if err := dshPutProviders(providers, true, models, "http://127.0.0.1:1"); err != nil {
+		if err := dshPutProviders(providers, true, models, "http://127.0.0.1:1", dshNames{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -80,7 +80,7 @@ func TestDshDropsItsOwnMaxTokensOnly(t *testing.T) {
 	providers := &yaml.Node{Kind: yaml.MappingNode}
 	put := func() {
 		t.Helper()
-		if err := dshPutProviders(providers, true, models, "http://127.0.0.1:1"); err != nil {
+		if err := dshPutProviders(providers, true, models, "http://127.0.0.1:1", dshNames{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -140,7 +140,7 @@ func TestDshRegroupKeepsHandSetModelValues(t *testing.T) {
 	providers := &yaml.Node{Kind: yaml.MappingNode}
 	put := func(models []catalog.Model) {
 		t.Helper()
-		if err := dshPutProviders(providers, true, models, "http://127.0.0.1:1"); err != nil {
+		if err := dshPutProviders(providers, true, models, "http://127.0.0.1:1", dshNames{}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -78,8 +78,8 @@ func TestDshKeepPickUsesEffectiveStartEntry(t *testing.T) {
 	if len(items) <= i {
 		t.Fatalf("effective dsh pick: index %d, entries %d", i, len(items))
 	}
-	if got := dshConfig(items[i]); dshOurs(items[i]) || got["model"] != "dsh-saved-model" {
-		t.Fatalf("effective dsh pick: index %d, ours %v, config %v", i, dshOurs(items[i]), got)
+	if got := dshConfig(items[i]); dshOurs(items[i], dshNames{}) || got["model"] != "dsh-saved-model" {
+		t.Fatalf("effective dsh pick: index %d, ours %v, config %v", i, dshOurs(items[i], dshNames{}), got)
 	}
 	if strings.Join(items[0].lines, "\n") != strings.TrimSuffix(first, "\n") {
 		t.Fatalf("the earlier duplicate changed: %v", items[0].lines)
@@ -156,7 +156,7 @@ func TestDshEffectiveEffortAndRouteSkipDecoys(t *testing.T) {
 	if got := dshEffortOf(items); got != "high" {
 		t.Fatalf("effective effort = %q, want high", got)
 	}
-	items = dshStartOnItsRoute(items, []catalog.Model{{ID: "auto/pro"}})
+	items = dshStartOnItsRoute(items, []catalog.Model{{ID: "auto/pro"}}, dshNames{})
 	if got := dshConfig(items[1]); got["model"] != "auto/pro" {
 		t.Fatalf("effective route migration = %v", got)
 	}

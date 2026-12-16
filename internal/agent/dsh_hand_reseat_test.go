@@ -34,7 +34,9 @@ func TestDshHandAddedRouteOutlivesARemovedProvider(t *testing.T) {
 		"- id: agent-default-model\n  config:\n    provider: magpie\n    model: x/m1\n"
 	os.WriteFile(desk, []byte(own), 0o644)
 	read := func() string { b, _ := os.ReadFile(desk); return string(b) }
-	if a := dsh(home); a.Wired() || a.Field("model").Get() != magpieID+"/x/m1" {
+	// the route is told from magpie's by its key name (chen on Discord), so
+	// the start on it is the user's own model, not one of magpie's
+	if a := dsh(home); a.Wired() || strings.HasPrefix(a.Field("model").Get(), magpieID+"/") {
 		t.Fatalf("fixture: wired %v, model %q", a.Wired(), a.Field("model").Get())
 	}
 

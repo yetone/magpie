@@ -664,7 +664,7 @@ func TestBiliDshThroughPrefix(t *testing.T) {
 	}
 	web := filepath.Join(h, ".dsh/profiles/web/cordis.patch.yml")
 	gw := gateway.URL() + "/v1"
-	write(t, web, "# mine\n- id: llm-pi-ai\n  name: \"@deepseek-ai/dsh-llm-pi-ai\"\n  config:\n    providers:\n      magpie:\n        displayName: Magpie\n        apiKeyEnv: MAGPIE_API_KEY\n        api: openai-completions\n        baseURL: "+gw+"\n        models:\n          - id: deepseek/pro\n            name: pro\n- id: agent-default-model\n  config:\n    provider: magpie\n    model: deepseek/pro\n")
+	write(t, web, "# mine\n- id: llm-pi-ai\n  name: \"@deepseek-ai/dsh-llm-pi-ai\"\n  config:\n    providers:\n      magpie:\n        displayName: Magpie\n        apiKeyEnv: MAGPIE_GATEWAY_KEY\n        api: openai-completions\n        baseURL: "+gw+"\n        models:\n          - id: deepseek/pro\n            name: pro\n- id: agent-default-model\n  config:\n    provider: magpie\n    model: deepseek/pro\n")
 
 	serving, served, stopped := false, 0, 0
 	was := []any{biliServe, biliStop, biliServing}
