@@ -554,3 +554,47 @@ func TestAskShellRealFishAutostart(t *testing.T) {
 		}
 	}
 }
+
+// ErEbus on Discord: a CLI installed under ~/.local/share/pnpm/bin or a
+// custom PNPM_HOME is found by FindTool / UserBinDirs without duplicating
+// directories when PNPM_HOME points at a default pnpm location.
+func TestUserBinDirsPnpm(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("PATH", t.TempDir())
+
+	pnpmBinDir := filepath.Join(home, ".local", "share", "pnpm", "bin")
+	os.MkdirAll(pnpmBinDir, 0o755)
+	pi := filepath.Join(pnpmBinDir, "pi")
+	testenv.Program(t, pi, "#!/bin/sh\n")
+
+	custom := filepath.Join(home, "my-pnpm")
+	os.MkdirAll(filepath.Join(custom, "bin"), 0o755)
+	piCustom := filepath.Join(custom, "pi-custom")
+	piCustomBin := filepath.Join(custom, "bin", "pi-custom-bin")
+	testenv.Program(t, piCustom, "#!/bin/sh\n")
+	testenv.Program(t, piCustomBin, "#!/bin/sh\n")
+
+	t.Setenv("PNPM_HOME", custom)
+	if got := FindTool("pi"); got != pi {
+		t.Errorf("FindTool(pi) = %q, want %q", got, pi)
+	}
+	if got := FindTool("pi-custom"); got != piCustom {
+		t.Errorf("FindTool(pi-custom) = %q, want %q", got, piCustom)
+	}
+	if got := FindTool("pi-custom-bin"); got != piCustomBin {
+		t.Errorf("FindTool(pi-custom-bin) = %q, want %q", got, piCustomBin)
+	}
+
+	// PNPM_HOME matching ~/.local/share/pnpm must not produce duplicate entries.
+	t.Setenv("PNPM_HOME", filepath.Join(home, ".local", "share", "pnpm"))
+	dirs := UserBinDirs()
+	seen := map[string]int{}
+	for _, d := range dirs {
+		seen[d]++
+		if seen[d] > 1 {
+			t.Errorf("UserBinDirs() duplicated %q: %v", d, dirs)
+		}
+	}
+}

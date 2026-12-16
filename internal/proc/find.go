@@ -142,6 +142,15 @@ func bunBin() string {
 	return ""
 }
 
+// pnpmBin is the folder `pnpm add -g` puts programs in when PNPM_HOME says
+// where pnpm lives; "" without it.
+func pnpmBin() string {
+	if d := os.Getenv("PNPM_HOME"); filepath.IsAbs(d) {
+		return d
+	}
+	return ""
+}
+
 // FindTools is every program for the command-line tool name this machine
 // has, in the order FindTool ranks them: each of PATH's folders, then the
 // folders a user's tools are installed in. One program found twice (a

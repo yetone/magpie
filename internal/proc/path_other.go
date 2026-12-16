@@ -193,8 +193,11 @@ func userDirs(everyNode, unmade bool) []string {
 	if d := bunBin(); d != "" {
 		known = append(known, d)
 	}
+	if d := pnpmBin(); d != "" {
+		known = append(known, d, filepath.Join(d, "bin"))
+	}
 	own := map[string]bool{}
-	for _, d := range []string{".local/bin", ".npm-global/bin", ".npm/bin", ".bun/bin", ".volta/bin", ".asdf/shims", ".local/share/mise/shims", ".cargo/bin", ".deno/bin", "Library/pnpm"} {
+	for _, d := range []string{".local/bin", ".npm-global/bin", ".npm/bin", ".bun/bin", ".volta/bin", ".asdf/shims", ".local/share/mise/shims", ".cargo/bin", ".deno/bin", "Library/pnpm", "Library/pnpm/bin", ".local/share/pnpm", ".local/share/pnpm/bin"} {
 		known = append(known, filepath.Join(home, d))
 		own[filepath.Join(home, d)] = unmade && filepath.IsAbs(home)
 	}
@@ -212,7 +215,7 @@ func userDirs(everyNode, unmade bool) []string {
 		}
 	}
 	if everyNode {
-		known = append(known, filepath.Join(home, ".local/share/pnpm"), npmPrefix(home))
+		known = append(known, npmPrefix(home))
 		known = append(known, nodeBins(filepath.Join(home, ".local/share/mise/installs/node"))...)
 		fnm := []string{filepath.Join(home, ".local/share/fnm"), filepath.Join(home, "Library/Application Support/fnm")}
 		if d := os.Getenv("FNM_DIR"); filepath.IsAbs(d) {
@@ -225,8 +228,11 @@ func userDirs(everyNode, unmade bool) []string {
 	known = append(known, SystemDirs("/opt/homebrew/bin", "/usr/local/bin")...)
 	var have []string
 	for _, d := range known {
+		if d == "" || slices.Contains(have, d) {
+			continue
+		}
 		st, err := os.Stat(d)
-		if d != "" && (err == nil && st.IsDir() || own[d] && errors.Is(err, fs.ErrNotExist)) {
+		if err == nil && st.IsDir() || own[d] && errors.Is(err, fs.ErrNotExist) {
 			have = append(have, d)
 		}
 	}
