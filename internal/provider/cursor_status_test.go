@@ -2,6 +2,7 @@ package provider
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -104,6 +105,41 @@ func TestAskCursorStatus(t *testing.T) {
 		u, _, ok, err := askCursorStatus()
 		if u != c.user || ok != (c.user != "") || (err == nil) != c.sure {
 			t.Errorf("%s: %q %v %v", c.name, u, ok, err)
+		}
+	}
+}
+
+// cursor-agent 2026.12 keeps its sign-in in the system's secret store on
+// Windows and Linux, and auth.json says only that (plugins#2598): that is
+// signed in, as far as the file says, until it says signedOut.
+func TestCursorStoredInOS(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Setenv("APPDATA", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	file := cursorAuthFile()
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, body string
+		want       bool
+	}{
+		{"none", "", false},
+		{"in the store", `{"storedIn":"os-secret-store"}`, true},
+		{"signed out", `{"storedIn":"os-secret-store","signedOut":true}`, false},
+		{"a token of its own", `{"accessToken":"a","refreshToken":"r"}`, false},
+		{"half-written", `{"storedIn":"os-sec`, false},
+	} {
+		os.Remove(file)
+		if c.body != "" {
+			if err := os.WriteFile(file, []byte(c.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := cursorStoredInOS(); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
 }

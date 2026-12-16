@@ -170,7 +170,27 @@ func parseCursorAbout(out []byte) (user, plan string, said bool) {
 
 // cursorSignedOut is cursor-agent keeping no token, which is signed out
 // whatever about said; a var so tests can fake it.
-var cursorSignedOut = func() bool { return readCursorToken() == "" }
+var cursorSignedOut = func() bool { return readCursorToken() == "" && !cursorStoredInOS() }
+
+// cursorStoredInOS is cursor-agent keeping its sign-in in the system's
+// secret store (Windows' DPAPI-sealed auth.dpapi or Credential Manager,
+// Linux's Secret Service), which magpie doesn't read: auth.json then says
+// only where it is, and isn't signed out until it says so (plugins#2598).
+// About says who is signed in.
+func cursorStoredInOS() bool {
+	b, err := readAccountFile(cursorAuthFile())
+	if err != nil {
+		return false
+	}
+	var a struct {
+		StoredIn  string `json:"storedIn"`
+		SignedOut bool   `json:"signedOut"`
+	}
+	if json.Unmarshal(b, &a) != nil {
+		return false
+	}
+	return a.StoredIn != "" && !a.SignedOut
+}
 
 var ansi = lazyre.New(`\x1b\[[0-9;?]*[A-Za-z]`)
 
