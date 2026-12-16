@@ -28,7 +28,7 @@ func TestAgentsStateAndInstallIncludeAboutAndCatalog(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(codexDir, "config.toml"), []byte("model = \"gpt-5\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	h := Handler(webHost{}, nil)
+	h := webPageHandler(t, webHost{}, nil)
 
 	// 1. /api/state returns website (with UTM referral) + description for installed agent
 	stRec := httptest.NewRecorder()
