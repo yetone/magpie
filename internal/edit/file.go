@@ -200,10 +200,10 @@ func writeAtomic(path string, data []byte) (string, bool, error) {
 	if cur, err := os.ReadFile(path); err == nil && bytes.Equal(cur, data) {
 		return path, false, nil
 	}
-	// read again, where a request holds it; a file left alone above keeps
-	// what was held of every file (a catalog sync writes each agent's
-	// files each round, almost always as they are)
-	defer filememo.Forget()
+	// Only invalidate filememo once the target file is actually modified
+	// (either by writeInPlace or a successful rename). A failed write
+	// leaves the file untouched and must not wake filememo.Written() loops
+	// into a self-waking spin (#10459).
 	if hardLinked(path) {
 		f, err := os.OpenFile(path, os.O_WRONLY, 0)
 		if err == nil {
@@ -282,6 +282,7 @@ func writeAtomic(path string, data []byte) (string, bool, error) {
 		}
 		return path, false, err
 	}
+	filememo.Forget()
 	return path, true, nil
 }
 
@@ -327,6 +328,7 @@ func writeInPlace(f *os.File, data []byte) error {
 	// fails to parse. Written over, a text no longer than the old also
 	// needs no more room on the disk.
 	_, err = f.Write(data)
+	filememo.Forget()
 	if err == nil {
 		err = f.Truncate(int64(len(data)))
 	}

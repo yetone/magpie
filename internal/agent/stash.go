@@ -102,8 +102,10 @@ func stashReadChecked(read func(kind, path string, parse func([]byte) (map[strin
 // aside first. The caller holds stashMu.
 func stashWrite(m map[string]string) error {
 	// a generation's values (gen.go) are never written: they live in
-	// memory for the run, and stash.json is left as it was
-	if m = withoutGen(m); maps.Equal(m, stashRead(filememo.ReadNow[map[string]string])) && genStashHeld() {
+	// memory for the run, and stash.json is left as it was. Skip rewriting
+	// whenever valid stash.json on disk already matches m (#10459).
+	m = withoutGen(m)
+	if cur, err := stashReadChecked(filememo.ReadNow[map[string]string]); (err == nil || (errors.Is(err, fs.ErrNotExist) && genStashHeld())) && maps.Equal(m, cur) {
 		return nil
 	}
 	b, err := json.MarshalIndent(m, "", "  ")

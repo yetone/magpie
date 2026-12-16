@@ -1,6 +1,7 @@
 package edit
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,5 +92,31 @@ func TestUnchangedWriteKeepsWhatIsHeld(t *testing.T) {
 	}
 	if filememo.Gen() == g {
 		t.Fatal("a write that changed the file kept what was held")
+	}
+}
+
+// A failed WriteAtomic leaves the target untouched and must not call
+// filememo.Forget() or close filememo.Written() — otherwise a background
+// watcher whose check writes a file spins in a tight self-waking loop on
+// write failure (#10459).
+func TestWriteAtomicFailureDoesNotWakeFilememo(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "stash.json")
+	writeAged(t, path, `{"a": "1"}`, time.Now().Add(-time.Hour))
+	oldRename := rename
+	rename = func(string, string) error { return errors.New("simulated lock") }
+	t.Cleanup(func() { rename = oldRename })
+
+	g := filememo.Gen()
+	written := filememo.Written()
+	if err := WriteAtomic(path, []byte(`{"a": "2"}`)); err == nil {
+		t.Fatal("expected WriteAtomic error")
+	}
+	if filememo.Gen() != g {
+		t.Fatalf("failed WriteAtomic bumped filememo.Gen() from %d to %d", g, filememo.Gen())
+	}
+	select {
+	case <-written:
+		t.Fatal("failed WriteAtomic closed filememo.Written()")
+	default:
 	}
 }
