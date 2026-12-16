@@ -2382,7 +2382,13 @@ update (`confirmUpdate` in whatsnew.js, which reads the same rule as
 restart's `updated-in-app` marker keeps `whatsNew.get`'s `show` false on
 the new version's first start, while an update put in outside magpie
 still shows them then. After updating restarts at once and shows them on
-that first start, marker or not. Off does neither. The window and magpie
+that first start, marker or not. Off does neither. The header's Update
+pill on a version only found (Download automatically off) downloads it on
+the click and restarts once it is in; on Before updating the ask comes
+when it is in, before that restart (`pulling` "ask" in
+`renderUpdateBadge`, 噜噜噜~ on Discord). Later leaves the pill as Update,
+and a restart asked already that downloads a newer version first isn't
+asked again (`update-found-asks.test.cjs`). The window and magpie
 web's page both follow `show`, and asks with `all` (the What's new row's
 Open) have the notes whatever the setting. Settings that can't be read
 count as Off. `settingsapi.Merge` keeps the two keys in step: a save that

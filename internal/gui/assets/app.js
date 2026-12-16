@@ -4649,11 +4649,17 @@ async function renderUpdateBadge() {
     setTimeout(renderUpdateBadge, 700);
     return;
   }
+  // asks: a click on a found version (#2296) downloaded it, and the notes
+  // come before its restart as for one downloaded already (噜噜噜~ on
+  // Discord); a restart asked already, then downloading a newer one, isn't
+  // asked again
+  let asks = false;
   if (pulling && u.state === "ready") {
+    asks = b.dataset.pulling === "ask" && !u.error;
     delete b.dataset.pulling;
     // the click's restart, armed in the app while the feed was asked or
     // the newer version downloaded, is made there: shown as waiting
-    if (!u.waiting) return restart();
+    if (!u.waiting && !asks) return restart();
     b.classList.remove("busy");
   } else if (pulling) {
     b.title = label.textContent = downloadingText(u);
@@ -4699,7 +4705,7 @@ async function renderUpdateBadge() {
     if (u.state === "ready") return u.error ? restart() : confirmUpdate(u, restart, b);
     // found (#2296) or failed: a click downloads it, and restarts once it's in
     if (u.state === "error" || u.state === "found") {
-      b.dataset.pulling = "1";
+      b.dataset.pulling = "ask";
       b.classList.add("busy");
       label.textContent = t("Downloading…");
       return api("update/install", {}).then(renderUpdateBadge, renderUpdateBadge);
@@ -4707,6 +4713,7 @@ async function renderUpdateBadge() {
     if (web && u.url) return window.open(u.url, "_blank", "noopener");
     api("update/install", {}).catch(() => {});
   };
+  if (asks) confirmUpdate(u, restart, b, true);
 }
 
 // downloadingText: the pill's percent (none for an unknown size, inaction on
@@ -4818,8 +4825,10 @@ async function openWhatsNew(b, last = "") {
 // whatsnew.js, loaded when one opens; the tray's panel restarts as before.
 const notesJS = () => import("./whatsnew.js");
 const showWhatsNew = (...a) => notesJS().then(() => window.wnShow(...a));
-async function confirmUpdate(u, go, b) {
-  if (mode === "panel" || !$("#modal").hidden) return go();
+// held: clicked before a download; a dialog opened since holds the ask
+// (whatsnew.js), not the restart under it
+async function confirmUpdate(u, go, b, held) {
+  if (mode === "panel" || !held && !$("#modal").hidden) return go();
   b?.classList.add("busy");
   try { await notesJS(); } catch { b?.classList.remove("busy"); return go(); }
   return window.wnConfirm(u, go, b);
