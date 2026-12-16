@@ -6835,7 +6835,7 @@ function accountPlan(a) {
   // the editor only). Another's reading names its plan in words of its
   // own; with none read, the sign-in's. A ChatGPT API account's reading is
   // its Codex twin's (samePlanReadings), the plan now as on the Codex row.
-  const agent = a.builtin || a.agent, q = /^(claude|codex|chatgpt-api)$/.test(agent) && !a.lapsed && loginUsage[agent]?.data?.[a.user], plan = (q && !q.error && q.plan) || a.plan;
+  const agent = a.builtin || a.agent, q = !a.lapsed && loginUsage[a.agent]?.data?.[a.user], plan = (q && q.plan && (!q.error || !/^(claude|codex|chatgpt-api)$/.test(agent))) ? q.plan : a.plan;
   const cap = (s) => s[0].toUpperCase() + s.slice(1);
   // "Xiaomi MiMo" and "MiMo 高阶" overlap in "MiMo": said once
   const named = (name, plan) => {
@@ -6847,20 +6847,20 @@ function accountPlan(a) {
     return name + " " + plan;
   };
   if (agent === "codex" || agent === "chatgpt-api") return named("ChatGPT", plan && cap(planName(plan)));
-  if (agent === "copilot") return named("GitHub", a.plan && cap(a.plan));
+  if (agent === "copilot") return named("GitHub", plan && cap(plan));
   if (agent === "claude") return named("Claude", plan && cap(plan));
-  if (agent === "cursor") return named("Cursor", a.plan && cap(a.plan));
-  if (agent === "grok") return a.plan || "Grok";
-  if (agent === "gemini" || agent === "antigravity") return a.plan || "Google";
-  if (agent === "zcode") return a.plan || "GLM Coding Plan";
-  if (agent === "workbuddy") return a.plan || "WorkBuddy";
-  if (agent === "workbuddy-ai") return a.plan || "WorkBuddy AI";
-  if (agent === "commandcode-plan") return named("Command Code", a.plan && t(a.plan));
-  if (agent === "qoder") return named("Qoder", a.plan && t(a.plan));
-  if (agent === "qoder-cn") return named("Qoder CN", a.plan && t(a.plan));
-  if (agent === "zed") return named("Zed", a.plan && t(a.plan));
-  if (agent === "mimo-app") return named("Xiaomi MiMo", a.plan && t(a.plan));
-  return a.plan || t("signed in");
+  if (agent === "cursor") return named("Cursor", plan && cap(plan));
+  if (agent === "grok") return plan || "Grok";
+  if (agent === "gemini" || agent === "antigravity") return plan || "Google";
+  if (agent === "zcode") return plan || "GLM Coding Plan";
+  if (agent === "workbuddy") return plan || "WorkBuddy";
+  if (agent === "workbuddy-ai") return plan || "WorkBuddy AI";
+  if (agent === "commandcode-plan") return named("Command Code", plan && t(plan));
+  if (agent === "qoder") return named("Qoder", plan && t(plan));
+  if (agent === "qoder-cn") return named("Qoder CN", plan && t(plan));
+  if (agent === "zed") return named("Zed", plan && t(plan));
+  if (agent === "mimo-app") return named("Xiaomi MiMo", plan && t(plan));
+  return plan || t("signed in");
 }
 
 // ---------- gateway view ----------
@@ -10427,7 +10427,7 @@ function drawEditor(p, presetID) {
   // them (keyReads), with nothing to sign in to but a sign-in kept from
   // before, to sign out; else only to a StepFun sign-in
   const sp = p?.stepPlan;
-  if (sp && (!sp.keyReads || sp.signedIn)) ed.append(...field(t("Step Plan allowances"), renderStepPlan(sp, p.id), !sp.keyReads && t("A key tells only the balance. The Step Plan's 5-hour, weekly and credit windows are told only to a StepFun sign-in: bring yours here once and magpie keeps it (for 30 days), used for nothing else.")));
+  if (sp && (!sp.keyReads || sp.signedIn)) { const at = el("span"); ed.append(at); import("./qianfanplan.js").then(() => at.replaceWith(...stepPlanField(p)), () => {}); }
   // a Baidu Qianfan Token Plan's to a console sign-in (qianfanplan.js), and
   // a Qwen AI platform plan's to a sign-in there (qianwenplan.js)
   if (p?.qianfanPlan) { const at = el("span"); ed.append(at); import("./qianfanplan.js").then(() => at.replaceWith(...qianfanPlanField(p)), () => {}); }
@@ -12896,7 +12896,11 @@ async function followSignIn(id) {
       if (signing.state === "installing" && st.state === "waiting" && st.url && !st.opened && !signing.linkOnly) {
         signInPage(st.url, id);
       }
-      if (signing.state !== st.state || signing.url !== st.url || signing.code !== st.code) { signing = { ...st, ...signingKept() }; renderProviders(); copyCodeOnce(); }
+      if (signing.state !== st.state || signing.url !== st.url || signing.code !== st.code) {
+        signing = { ...st, ...signingKept(), callbackURL: signing.callbackURL, callbackSubmitting: signing.callbackSubmitting, callbackSubmitted: signing.callbackSubmitted, callbackError: signing.callbackError };
+        renderProviders();
+        copyCodeOnce();
+      }
       continue;
     }
     if (st.state === "done") return signedIn(st);
@@ -13092,6 +13096,7 @@ function renderPluginAsk(sub) {
   inp.disabled = !!flow.busy;
   const go = el("button", "text primary", t(key ? "Sign in" : "Next"));
   go.type = "submit";
+  if (flow.busy) saving(go, t("Signing in…"));
   go.disabled = !!flow.busy;
   inp.onkeydown = (e) => e.stopPropagation();
   const submit = (e) => {
@@ -13109,64 +13114,6 @@ function renderPluginAsk(sub) {
   return box;
 }
 
-// renderStepPlan: StepFun's platform sign-in by bookmarklet, per provider
-// id; n names another vendor's sign-in brought the same way (Baidu Qianfan's)
-function renderStepPlan(sp, id, n) {
-  n ||= { route: "stepfun", bm: "magpie · StepFun", state: t("Signed in · the Usage page shows the Step Plan"),
-    open: t("Sign in to StepFun in your browser ↗"), ok: t("Signed in to StepFun") };
-  const box = el("div", "stepplan");
-  if (sp.signedIn) {
-    const row = el("div", "pair");
-    const side = el("div", "side");
-    const out = el("button", "text", t("Sign out"));
-    out.onclick = async () => {
-      try { providers = await api(n.route + "/" + encodeURIComponent(id) + "/signout", {}); renderProviders(); } catch (e) { statusErr(e); }
-    };
-    side.append(out);
-    row.append(el("span", "state", n.state), side);
-    box.append(row);
-    return box;
-  }
-  const steps = el("ol", "steps");
-  const s1 = el("li");
-  const open = el("button", "link", n.open);
-  open.onclick = () => api("open", { url: sp.url });
-  s1.append(open);
-  const s2 = el("li");
-  // dragged to the bookmarks bar it is a bookmark; a click here does nothing
-  const bm = el("a", "bookmarklet", n.bm);
-  bm.href = sp.bookmarklet;
-  bm.onclick = (e) => e.preventDefault();
-  const cp = el("button", "link", t("copy it"));
-  cp.onclick = () => copy(sp.bookmarklet, t("Bookmarklet"), cp);
-  s2.append(document.createTextNode(t("Drag ")), bm, document.createTextNode(t(" to the bookmarks bar (or ")), cp, document.createTextNode(t(" as a bookmark's URL), then click it on the signed-in page")));
-  const s3 = el("li");
-  const pair = el("div", "pair");
-  const paste = input("", t("paste what it copied"), "password");
-  const go = el("button", "text", t("Save"));
-  const save = async () => {
-    if (!paste.value.trim()) return;
-    go.disabled = paste.disabled = true;
-    try {
-      providers = await api(n.route + "/" + encodeURIComponent(id) + "/session", { text: paste.value });
-      renderProviders();
-      status(n.ok, "ok");
-    } catch (e) {
-      go.disabled = paste.disabled = false;
-      statusErr(e);
-    }
-  };
-  go.onclick = save;
-  paste.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") save(); };
-  paste.onpaste = () => setTimeout(save);
-  const side = el("div", "side");
-  side.append(go);
-  pair.append(paste, side);
-  s3.append(pair);
-  steps.append(s1, s2, s3);
-  box.append(steps);
-  return box;
-}
 
 function cancelSignIn() {
   stopSignIn();
@@ -13381,29 +13328,40 @@ function renderSigning(sub) {
     const url = input(flow.callbackURL || "", what, flow.pasteKey ? "password" : "text");
     url.setAttribute("aria-label", what);
     url.autocomplete = "off";
-    url.disabled = !!flow.callbackSubmitted || !!flow.callbackSubmitting;
+    const busy = !!flow.callbackSubmitted || !!flow.callbackSubmitting;
+    url.disabled = busy;
     const submit = el("button", "text primary", t("Finish sign-in"));
     submit.type = "submit";
-    submit.disabled = url.disabled || !url.value.trim();
+    if (busy) saving(submit, t("Signing in…"));
+    submit.disabled = busy || !url.value.trim();
     const why = el("span", "s why", flow.callbackError || "");
     url.oninput = () => { flow.callbackURL = url.value; submit.disabled = url.disabled || !url.value.trim(); };
     const finish = async (e) => {
       e.preventDefault();
       if (flow.callbackSubmitted || flow.callbackSubmitting || signing !== flow) return;
       flow.callbackSubmitting = true;
+      flow.callbackError = "";
+      saving(submit, t("Signing in…"));
       submit.disabled = true;
       url.disabled = true;
       why.textContent = "";
       try {
         await api("signin/" + flow.id + "/callback", { url: url.value });
         flow.callbackSubmitted = true;
+        if (signing?.id === flow.id && signing?.agent === flow.agent) signing.callbackSubmitted = true;
       } catch (err) {
-        if (signing !== flow) return;
-        flow.callbackError = why.textContent = err.message;
+        flow.callbackSubmitting = false;
+        if (signing?.id !== flow.id || signing?.agent !== flow.agent || signing.state !== "waiting") return;
+        signing.callbackSubmitting = false;
+        signing.callbackError = err.message;
+        if (!submit.isConnected) return renderProviders();
+        why.textContent = err.message;
+        doneSaving(submit);
         url.disabled = false;
         submit.disabled = !url.value.trim();
       } finally {
         flow.callbackSubmitting = false;
+        if (signing?.id === flow.id && signing?.agent === flow.agent) signing.callbackSubmitting = false;
       }
     };
     form.onsubmit = finish;

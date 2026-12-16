@@ -1527,6 +1527,11 @@ function whoOf(a) {
   return a?.accountId ?? a?.metadata?.email ?? a?.email ?? ""
 }
 
+function planOf(a) {
+  const p = a?.metadata?.plan ?? a?.plan
+  return typeof p === "string" ? p.trim() : ""
+}
+
 // hintOf tells an account with no id from another: the end of its key.
 function hintOf(a) {
   return a?.type === "api" && typeof a.key === "string" && a.key.length >= 12 ? a.key.slice(-4) : ""
@@ -3286,7 +3291,13 @@ async function providers({ proxies, off, only, with: also, ask, refresh, typed }
       // told to have, as a built-in account whose fetch failed keeps its own.
       Promise.all(keys.slice(1).map((k) => via.run(through(k), () => info(id, k, true, listWait, false, signal, refreshing.has(id))).then((q) => (keep(k, q, gens.get(k)), q)).catch((e) => ({ failed: true, listError: e?.message ?? String(e) })))),
     ]))
-    return rowOf(id, a, keys, stored, p, own)
+    // models hooks may backfill account metadata (email, plan) via
+    // client.auth.set during listing: read fresh auth so the returned
+    // account rows carry what the hook just saved.
+    const fresh = readAuth()
+    const current = { ...stored }
+    for (const k of keys) if (fresh[k]) current[k] = fresh[k]
+    return rowOf(id, a, keys, current, p, own)
   }
   return Promise.all([...auths()].map(row))
 }
@@ -3351,6 +3362,7 @@ function rowOf(id, a, keys, stored, p, own) {
       key: k,
       type: stored[k]?.type ?? "",
       accountId: whoOf(stored[k]),
+      plan: planOf(stored[k]),
       hint: hintOf(stored[k]),
       models: own.length === 0 ? undefined : i === 0 ? ids(p) : own[i - 1]?.models ? ids(own[i - 1]) : undefined,
       fellBack: i === 0 ? !!p.fellBack : !!(own[i - 1]?.fellBack || own[i - 1]?.failed),

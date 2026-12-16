@@ -387,6 +387,9 @@ func keptAgyTUIUsage(ls []Login) map[string]SubscriptionQuota {
 // keptAgyTUIReading is keptAgyReading of an agy-tui account.
 func keptAgyTUIReading(l Login) SubscriptionQuota {
 	q := keepLast(cutShort(l, errAgyTUINotAsked), l.User)
+	if l.Plan != "" {
+		q.Plan = l.Plan
+	}
 	q.ReadWhenAsked = q.AsOf != nil
 	return q
 }

@@ -64,3 +64,37 @@ func TestPluginReadingPlanReplacesAKeptOne(t *testing.T) {
 		t.Fatalf("row plan %q after the reading; want Fake Pro", got)
 	}
 }
+
+func TestPluginAuthMetadataPlanSyncsWithoutClobberingUsage(t *testing.T) {
+	claudeHome(t)
+	pp := func(plan string) plugin.Provider {
+		return plugin.Provider{
+			ID:       "agy-tui",
+			Name:     "Antigravity (agy TUI)",
+			SignedIn: true,
+			Accounts: []plugin.Account{{Key: "agy-tui", Type: "api", AccountID: "alice@example.com", Plan: plan}},
+		}
+	}
+	planOf := func(ls []pluginLogin) string {
+		if len(ls) != 1 {
+			t.Fatalf("got %d logins, want 1", len(ls))
+		}
+		return ls[0].Plan
+	}
+
+	// 1. New account inherits plan from plugin-auth.json metadata.plan immediately.
+	if got := planOf(pluginLogins(pp("Google AI Pro"))); got != "Google AI Pro" {
+		t.Fatalf("initial plan = %q, want Google AI Pro", got)
+	}
+
+	// 2. A newer plan kept from a usage reading is not clobbered by stale metadata.plan.
+	keepPluginPlan(pp("Google AI Pro"), "agy-tui", "Google AI Ultra")
+	if got := planOf(pluginLogins(pp("Google AI Pro"))); got != "Google AI Ultra" {
+		t.Fatalf("plan after usage reading = %q, want Google AI Ultra", got)
+	}
+
+	// 3. When plugin-auth.json metadata.plan changes (e.g. model refresh), the row updates.
+	if got := planOf(pluginLogins(pp("Google AI Pro · Trial"))); got != "Google AI Pro · Trial" {
+		t.Fatalf("plan after metadata change = %q, want Google AI Pro · Trial", got)
+	}
+}

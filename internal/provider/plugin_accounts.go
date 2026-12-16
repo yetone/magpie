@@ -50,8 +50,8 @@ func publicLogins(pp plugin.Provider) []pluginLogin {
 	agent, labels := pluginAgent(pp), pluginLabels(pp, nil)
 	var out []pluginLogin
 	for _, a := range pp.Accounts {
-		saved := savedLogin{Agent: agent, User: labels[a.Key], Home: a.Key, On: true}
-		out = append(out, pluginLogin{sideLogin{Login{Agent: agent, User: saved.User, On: true}, saved}, a})
+		saved := savedLogin{Agent: agent, User: labels[a.Key], Plan: a.Plan, Home: a.Key, On: true}
+		out = append(out, pluginLogin{sideLogin{Login{Agent: agent, User: saved.User, Plan: saved.Plan, On: true}, saved}, a})
 	}
 	if len(out) > 0 {
 		out[0].Active = true
@@ -243,13 +243,19 @@ func pluginLogins(pp plugin.Provider) []pluginLogin {
 		for i, l := range ls {
 			drop, edit := false, false
 			if l.Agent == agent {
-				if _, ok := byKey[l.Home]; !ok || have[l.Home] {
+				if acct, ok := byKey[l.Home]; !ok || have[l.Home] {
 					drop = true // signed out, or listed twice
 				} else {
 					have[l.Home] = true
 					renamed := l.User != labels[l.Home]
 					if renamed {
 						l.User, edit = labels[l.Home], true
+					}
+					if acct.Plan != "" && acct.Plan != l.AuthPlan {
+						if l.Plan == "" || l.AuthPlan != "" {
+							l.Plan = acct.Plan
+						}
+						l.AuthPlan, edit = acct.Plan, true
 					}
 					// the agent's own, hidden, shows again once the agent signs
 					// in anew: told by its sign-in's mark, else by another account
@@ -273,7 +279,7 @@ func pluginLogins(pp plugin.Provider) []pluginLogin {
 				if !changed {
 					ls, changed = slices.Clone(ls), true
 				}
-				ls = append(ls, savedLogin{Agent: agent, User: labels[a.Key], Home: a.Key, On: true, Seen: time.Now().UTC().Truncate(time.Second)})
+				ls = append(ls, savedLogin{Agent: agent, User: labels[a.Key], Plan: a.Plan, AuthPlan: a.Plan, Home: a.Key, On: true, Seen: time.Now().UTC().Truncate(time.Second)})
 			}
 		}
 		return ls, changed

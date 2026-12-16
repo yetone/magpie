@@ -702,6 +702,25 @@ lands on another account never goes over it. `TestPluginSameAccountRenamedByItsV
 `TestPluginAgainWithoutSameKeepsApart`, `TestPluginSignInAgainKeepsItsRow`,
 `TestPluginLoginToAnAccountRenamed` (the fake plugin's `FAKE_SAME`).
 
+### Account subscription plan from auth metadata
+
+A plugin may record an account's subscription plan in `plugin-auth.json` as
+`metadata.plan` (or top-level `plan`), either from its sign-in callback or by
+backfilling via `client.auth.set` during a `models` / `usage` / `loader` hook.
+[`host.js`](../../internal/plugin/host.js) reads `planOf` (re-reading
+`plugin-auth.json` after `models` hooks complete in `providers()`) and exposes it
+as `Account.Plan` alongside [`accountsOf`](../../internal/plugin/providers.go).
+[`pluginLogins`](../../internal/provider/plugin_accounts.go) copies `Account.Plan`
+into `savedLogin.Plan` and tracks the last synced metadata value in
+`savedLogin.AuthPlan` so a stale sign-in plan never clobbers a newer plan kept
+by `keepPluginPlan` from a usage reading, while a changed `metadata.plan` still
+propagates. The GUI's `accountPlan` in [`app.js`](../../internal/gui/assets/app.js)
+also prefers a live `loginUsage[a.agent].data[a.user].plan` reading over the
+saved row plan so quota refreshes show the updated plan immediately.
+Tests: `TestPluginAccountPlanFromAuthMetadataAndModelsBackfill`,
+`TestPluginAuthMetadataPlanSyncsWithoutClobberingUsage`,
+`tests/signin-loading-and-plan.test.cjs`.
+
 ### Accounts from a file
 
 A plugin may declare magpie-only `auth.import(texts, { signal })`, which

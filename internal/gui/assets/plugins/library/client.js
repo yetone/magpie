@@ -6128,6 +6128,7 @@ magpie.plugin("library", (ctx) => {
         };
         const go = button(t("Finish sign-in"), "action", finish);
         go.type = "submit";
+        if (sg.cbBusy) saving(go, t("Signing in…"));
         go.disabled = !(sg.cbURL || "").trim() || !!sg.cbBusy;
         u.oninput = () => { sg.cbURL = u.value; go.disabled = !u.value.trim() || !!sg.cbBusy; };
         u.onkeydown = (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter") finish(e); };

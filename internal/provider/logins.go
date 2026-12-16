@@ -109,10 +109,15 @@ type savedLogin struct {
 	ID string `json:"id,omitempty"`
 	// Order is the user-arranged routing order within this agent. Zero keeps
 	// the original alphabetical order for accounts not arranged yet.
-	Order     int       `json:"order,omitempty"`
-	Agent     string    `json:"agent"`
-	User      string    `json:"user"`
-	Plan      string    `json:"plan,omitempty"`
+	Order int    `json:"order,omitempty"`
+	Agent string `json:"agent"`
+	User  string `json:"user"`
+	Plan  string `json:"plan,omitempty"`
+	// AuthPlan is the last plan copied from plugin-auth.json (metadata.plan
+	// or plan), so an older sign-in plan never overwrites a newer plan kept
+	// from a usage reading (keepPluginPlan), while an updated metadata.plan
+	// still propagates.
+	AuthPlan  string    `json:"authPlan,omitempty"`
 	AccessSKU string    `json:"accessSku,omitempty"`
 	Seen      time.Time `json:"seen"`
 	// On puts the account in use beside the one the agent is signed in to:

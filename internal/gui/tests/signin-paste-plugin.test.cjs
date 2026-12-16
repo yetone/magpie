@@ -17,8 +17,8 @@ const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
 const words = {
-  en: { field: "Callback URL", finish: "Finish sign-in", hint: /copy its whole address and paste it here/, key: "Use an API key instead", apiKey: "API key", keys: "Open the keys page" },
-  zh: { field: "回调 URL", finish: "完成登录", hint: /请复制其完整地址粘贴到这里/, key: "改用 API 密钥", apiKey: "API 密钥", keys: "打开密钥页面" },
+  en: { field: "Callback URL", finish: "Finish sign-in", signingIn: "Signing in…", hint: /copy its whole address and paste it here/, key: "Use an API key instead", apiKey: "API key", keys: "Open the keys page" },
+  zh: { field: "回调 URL", finish: "完成登录", signingIn: "正在登录…", hint: /请复制其完整地址粘贴到这里/, key: "改用 API 密钥", apiKey: "API 密钥", keys: "打开密钥页面" },
 };
 const pasted = "http://localhost:51052/callback?state=s&code=good";
 
@@ -84,7 +84,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.waitForFunction(() => signing.callbackSubmitted);
       assert.equal(posted, value);
       assert(await input.isDisabled());
-      for (const b of [await input.boundingBox(), await submit.boundingBox()]) {
+      const busySubmit = page.locator(".callback-form button[type=submit]");
+      assert.equal(await busySubmit.getAttribute("aria-busy"), "true");
+      assert.equal((await busySubmit.textContent()).trim(), w.signingIn);
+      assert.equal(await busySubmit.locator("svg").count(), 1);
+      for (const b of [await input.boundingBox(), await busySubmit.boundingBox()]) {
         assert(b.x >= 0 && b.x + b.width <= 360, "the paste field overflowed the narrow window");
       }
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= 360), true, "the page scrolls sideways");
