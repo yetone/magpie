@@ -17659,7 +17659,8 @@ function renderPanelQuota(lazy) {
       n.title = t("{n} accounts", { n: qs.length });
       head.append(n);
     } else {
-      const note = el("span", "pq-gnote" + (qs[0].renew === "off" ? " ends" : ""), [planName(qs[0].plan), qs[0].until ? planTerm(qs[0]) : ""].filter(Boolean).join(" · "));
+      const endsSoon = qs[0].renew === "off" && !(Date.parse(qs[0].until) - Date.now() > 7 * 864e5);
+      const note = el("span", "pq-gnote" + (endsSoon ? " ends" : ""), [planName(qs[0].plan), qs[0].until ? planTerm(qs[0]) : ""].filter(Boolean).join(" · "));
       note.title = note.textContent;
       head.append(note);
     }
