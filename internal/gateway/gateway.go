@@ -13319,6 +13319,11 @@ func buildFor(p provider.Provider, proto provider.Protocol, r *Request, model st
 		}
 		r = &c
 	}
+	if chatPDFOn(p, proto) && anyPart(r, isPDF) && takesPDF(p.ID, model) {
+		c := *r
+		c.pdfOn = true
+		r = &c
+	}
 	if proto == provider.Anthropic && !r.serverBlocks && isDeepSeekOwnAnthropic(p, proto) && anyPart(r, isServerBlock) {
 		c := *r
 		c.serverBlocks = true
