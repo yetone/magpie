@@ -3945,9 +3945,30 @@ magpie.plugin("library", (ctx) => {
     if (text !== x.text) tags.append(tag(t("Not saved yet"), "warn"));
     const sh = sharedOf("instructions", x.id);
     if (sh) tags.append(tag(t(sh.public ? "In the market" : "Shared"), "", sh.url));
+    const removeSet = () => {
+      removingSet = null;
+      delete texts[x.id];
+      if (openSet === x.id) openSet = null;
+      change("instructions/save", { remove: x.id }, t("{name} removed", { name: setName(x) }));
+    };
+    const quickRm = [];
+    if (x.id !== "default") {
+      if (removingSet === x.id) {
+        const sure = button(t("Remove"), "primary danger-fill lib-set-sure", removeSet);
+        sure.title = x.file ? t("Remove {name} — the file stays", { name: setName(x) }) : t("Remove {name} and its text", { name: setName(x) });
+        const cancel = button(t("Cancel"), "action lib-set-cancel", () => { removingSet = null; render(); });
+        quickRm.push(sure, cancel);
+      } else {
+        const rm = button("", "lib-icon danger lib-rm lib-set-rm", () => { removingSet = x.id; render(); });
+        rm.append(svg(GLYPH.trash, 13, 1.4));
+        rm.title = t("Remove {name}", { name: setName(x) });
+        rm.setAttribute("aria-label", rm.title);
+        quickRm.push(rm);
+      }
+    }
     const chev = el("span", "chev");
     chev.append(svg(CHEV_R, 11, 1.7));
-    row.append(who, tags, ...forSome, sw, chev);
+    row.append(who, tags, ...forSome, ...quickRm, sw, chev);
     row.onclick = () => { openSet = isOpen ? null : x.id; removingSet = null; render(); };
     if (!isOpen) return [row];
 
