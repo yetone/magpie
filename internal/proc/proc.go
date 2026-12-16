@@ -32,6 +32,13 @@ func Command(name string, args ...string) *exec.Cmd {
 // CommandContext is exec.CommandContext, with no window of its own on
 // Windows.
 func CommandContext(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd, _ := commandContext(ctx, name, args...)
+	return cmd
+}
+
+// commandContext builds cmd and returns the resolved program or batch
+// script path before batch() wraps .cmd/.bat files in cmd.exe.
+func commandContext(ctx context.Context, name string, args ...string) (*exec.Cmd, string) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	wslOff(cmd, name)
 	// the context ending kills the command, but not what it started: a CLI
@@ -41,9 +48,9 @@ func CommandContext(ctx context.Context, name string, args ...string) *exec.Cmd 
 	cmd.WaitDelay = waitDelay
 	// on Windows what it started is killed with it (#2341)
 	cancelTree(cmd)
-	batch(cmd)
+	target := batch(cmd)
 	hide(cmd)
-	return cmd
+	return cmd, target
 }
 
 var waitDelay = 2 * time.Second

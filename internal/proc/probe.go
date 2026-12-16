@@ -19,10 +19,13 @@ import (
 func ProbeContext(ctx context.Context, name string, args ...string) *exec.Cmd {
 	ctx, cancel := context.WithCancel(ctx)
 	p := &probe{cancel: cancel, killing: make(chan struct{}), ended: make(chan struct{})}
-	cmd := CommandContext(ctx, name, args...)
+	cmd, target := commandContext(ctx, name, args...)
 	// a probe never opens an app: asked its version, an app's own program
-	// puts its window up instead (appMain on a Mac, guiExe on Windows)
-	if cmd.Err == nil && (appMain(cmd.Path) || guiExe(cmd.Path)) {
+	// puts its window up instead (appMain on a Mac, guiExe on Windows —
+	// including a .cmd/.bat shim that launches a GUI .exe without
+	// ELECTRON_RUN_AS_NODE=1, checked on target before batch() wraps it in
+	// cmd.exe)
+	if cmd.Err == nil && (appMain(target) || guiExe(target)) {
 		cmd.Err = errAppMain
 	}
 	probeGroup(cmd, p)

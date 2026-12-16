@@ -25,21 +25,22 @@ import (
 // the command. A doubled " is read back as one by programs built with
 // Microsoft's C runtime since 2008, node among them; Go's own parser reads
 // it the older way.
-func batch(cmd *exec.Cmd) {
+func batch(cmd *exec.Cmd) string {
 	if cmd.Err != nil || cmd.Path == "" {
-		return
+		return cmd.Path
 	}
 	if strings.EqualFold(filepath.Ext(cmd.Path), ".ps1") {
 		powerShellScript(cmd)
 	}
+	target := cmd.Path
 	switch strings.ToLower(filepath.Ext(cmd.Path)) {
 	case ".cmd", ".bat":
 	default:
-		return
+		return target
 	}
 	if strings.ContainsAny(cmd.Path, "\"\r\n") {
 		cmd.Err = errBatchArg
-		return
+		return target
 	}
 	var b strings.Builder
 	b.WriteString(`/d /e:ON /v:OFF /s /c ""`)
@@ -48,7 +49,7 @@ func batch(cmd *exec.Cmd) {
 	for _, a := range cmd.Args[1:] {
 		if strings.ContainsAny(a, "\r\n\x00") {
 			cmd.Err = errBatchArg
-			return
+			return target
 		}
 		b.WriteByte(' ')
 		quoteBatchArg(&b, a)
@@ -61,6 +62,7 @@ func batch(cmd *exec.Cmd) {
 	cmd.SysProcAttr.CmdLine = `"` + shell + `" ` + b.String()
 	cmd.Args = append([]string{shell, "/d", "/e:ON", "/v:OFF", "/s", "/c", cmd.Path}, cmd.Args[1:]...)
 	cmd.Path = shell
+	return target
 }
 
 var errBatchArg = errors.New("cmd.exe can't be handed a batch file with a quote in its path, or a line break or NUL in an argument")
