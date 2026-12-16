@@ -419,8 +419,8 @@ A provider asked at the Gemini Developer API with an AI Studio key
 base or a native Gemini base; not Vertex, a signed-in account or another
 magpie) gets its System One at `AIStudioGemini` too (`googleDecisions`):
 Google's Decisions API (`POST /v1beta/decisions`, `ViaGoogle`) serves
-`gemini-decision-1` on the same key, which goes as `x-goog-api-key`
-(`DecideProtocol`), never as a Bearer token. Google takes System One's
+`gemini-decision-2` and `gemini-decision-1` on the same key, which goes
+as `x-goog-api-key` (`DecideProtocol`), never as a Bearer token. Google takes System One's
 questions as they are, with a choice's undescribed option as `""` and a
 noul's `true`/`false` criteria as Google's `true_description` and
 `false_description` (google-genai's `NoulCriteria`; #7789); the state goes
@@ -437,7 +437,17 @@ and Ark's alike; #7788). The answer's usage
 (`total_input_tokens`/`total_output_tokens`) comes back as System One's,
 and a `prompt_feedback.block_reason` with no answers is a 400 saying why
 (`DecideResult`). Before, `google/gemini-decision-1` fell to OpenRouter's
-decision list. `TestGoogleDecideWire`, `TestGoogleKeyDecides`,
+decision list. Google's model list names its decision models beside its
+chat models, as `models/gemini-decision-<n>`: any `gemini-decision-<n>`,
+one Google lists after a release of magpie too, is a decision model of
+such a provider (`vendorNamesDecision`, NVIDIA's `pplx-decider-<version>`
+alike), offered among its deciders once the list is fetched
+(`listedDecisions`), kept out of its chat models, and sent by its bare
+id with or without `models/` (`DecideModelSent`), with Google's limit of
+262,144 tokens and images (`decideFactOf`). Before,
+`google/gemini-decision-2` and `google/models/gemini-decision-2` were 400s
+"not a model of Google Gemini" (xjdata on X). `TestGoogleListedDecisions`,
+`TestGoogleSystemOneListed`, `TestGoogleDecideWire`, `TestGoogleKeyDecides`,
 `TestGoogleSystemOne`, `TestGoogleDecisionsTakesImages`,
 `TestGoogleDecisionKeyLists`, `TestSystemOneAudio`.
 A chat model AI Studio lists as `models/<id>` is reached by its bare

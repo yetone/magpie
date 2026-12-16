@@ -53,9 +53,17 @@ const bailianDecisionPreview = "decision-model-preview"
 // sent as the id their docs give (BailianDecision); any other as it is.
 // A dated snapshot or a fine-tune of it is the user's own id, and goes as
 // written.
+//
+// Google's decision model named as AI Studio's model lists name it,
+// models/gemini-decision-2, is sent by its bare id, as the Decisions API's
+// reference gives it (xjdata on X: google/models/gemini-decision-2 was
+// refused by magpie as no model of Google's).
 func (p Provider) DecideModelSent(model string) string {
 	if strings.EqualFold(strings.TrimSpace(model), bailianDecisionPreview) && bailianDecides(p.Decide) {
 		return BailianDecision
+	}
+	if bare, ok := strings.CutPrefix(model, "models/"); ok && googleDecides(p.Decide) && googleDecisionID(bare) {
+		return bare
 	}
 	return model
 }
@@ -64,7 +72,7 @@ func (p Provider) DecideModelSent(model string) string {
 // model (DecideModelSent), once: a list saved before 12-15 names the one
 // it lists now.
 func (p Provider) currentDecisions(ms []catalog.Model) []catalog.Model {
-	if !bailianDecides(p.Decide) || !slices.ContainsFunc(ms, func(m catalog.Model) bool { return p.DecideModelSent(m.ID) != m.ID }) {
+	if !bailianDecides(p.Decide) && !googleDecides(p.Decide) || !slices.ContainsFunc(ms, func(m catalog.Model) bool { return p.DecideModelSent(m.ID) != m.ID }) {
 		return ms
 	}
 	out := make([]catalog.Model, 0, len(ms))
@@ -161,6 +169,23 @@ func (p Provider) arkSystemOne() string {
 // questions, as System One asks them, over an input (Google's docs,
 // aistudio.google.com/docs/decisions-api, 2026-11-11).
 const GoogleDecision = "gemini-decision-1"
+
+// GoogleDecision2 is Google's later decision model, on the same API
+// ("Model ID (gemini-decision-2 or gemini-decision-1)", its docs on
+// 12-16; "Latest multimodal decision model" in its models list), with
+// the same limit of 262,144 tokens and the same inputs.
+const GoogleDecision2 = "gemini-decision-2"
+
+// googleDecisionID reports whether model, as Google names it (models/
+// before it, as AI Studio's lists do, or not), is one of its decision
+// models: gemini-decision-<n>, a later one too, so one Google lists after
+// a release of magpie is asked on its Decisions API once the provider's
+// list is fetched again (xjdata on X: gemini-decision-2, listed by Google,
+// was no model of the provider's in magpie).
+func googleDecisionID(model string) bool {
+	rest, ok := strings.CutPrefix(strings.ToLower(strings.TrimPrefix(strings.TrimSpace(model), "models/")), "gemini-decision-")
+	return ok && rest != "" && !strings.Contains(rest, "/")
+}
 
 // googleDecides reports whether base is the Gemini Developer API's,
 // generativelanguage.googleapis.com, AI Studio keys' host: the one host
@@ -275,12 +300,14 @@ func (p Provider) OpenAIDecider(model string) (Provider, bool) {
 
 // vendorDecisions are the decision models of the vendor whose decision
 // API base is, Bailian's, Ark's, Google's, Perplexity's or NVIDIA's, which
-// its model list never names (Google's and NVIDIA's: their chat list is
-// the chat models'; Perplexity serves none). nil for any other base.
+// its model list may not name (Bailian's and Ark's list their chat models
+// alone; Perplexity serves none). nil for any other base. Google's and
+// NVIDIA's lists name theirs beside their chat models, and a later one
+// of the same family is one of them too (vendorNamesDecision).
 func vendorDecisions(base string) []catalog.Model {
 	switch {
 	case googleDecides(base):
-		return []catalog.Model{{ID: GoogleDecision, Name: "Gemini Decision 1"}}
+		return []catalog.Model{{ID: GoogleDecision, Name: "Gemini Decision 1"}, {ID: GoogleDecision2, Name: "Gemini Decision 2"}}
 	case bailianDecides(base):
 		return []catalog.Model{{ID: BailianDecision, Name: bailianDecisionName}}
 	case arkDecides(base):
@@ -296,12 +323,32 @@ func vendorDecisions(base string) []catalog.Model {
 
 // vendorDecides reports whether model is one of vendorDecisions(base).
 // Bailian's preview id, which a routing group saved before 12-15 names,
-// is its decision model too.
+// is its decision model too, and so is one its vendor's list names by its
+// family (vendorNamesDecision).
 func vendorDecides(base, model string) bool {
 	if bailianDecides(base) && strings.EqualFold(strings.TrimSpace(model), bailianDecisionPreview) {
 		return true
 	}
-	return slices.ContainsFunc(vendorDecisions(base), func(m catalog.Model) bool { return m.ID == model })
+	return vendorNamesDecision(base, model) || slices.ContainsFunc(vendorDecisions(base), func(m catalog.Model) bool { return m.ID == model })
+}
+
+// vendorNamesDecision reports whether model is a decision model of the
+// vendor whose decision API base is by its family's name, as the vendor's
+// own model list names it beside its chat models: Google's
+// gemini-decision-<n> (models/gemini-decision-<n> in AI Studio's lists),
+// NVIDIA's perplexity-ai/pplx-decider-<version> (its /v1/models lists
+// perplexity-ai/pplx-decider-v1.3). A later model of the family is one,
+// asked on the vendor's decision API once its list names it, and never
+// offered to an agent as a chat model.
+func vendorNamesDecision(base, model string) bool {
+	switch {
+	case googleDecides(base):
+		return googleDecisionID(model)
+	case nvidiaDecides(base):
+		rest, ok := strings.CutPrefix(strings.ToLower(strings.TrimSpace(model)), "perplexity-ai/pplx-decider-")
+		return ok && rest != "" && !strings.Contains(rest, "/")
+	}
+	return false
 }
 
 // DecideHeaders sets on h what p's decision API needs besides its key:
@@ -334,9 +381,39 @@ func (p Provider) ownDecideModels() []catalog.Model {
 		}
 	}
 	if len(out) == 0 {
-		out = vendorDecisions(p.Decide)
+		out = append(vendorDecisions(p.Decide), p.listedDecisions()...)
 	}
 	return p.currentDecisions(out)
+}
+
+// listedDecisions are the decision models p's own fetched list names by
+// their family (vendorNamesDecision) that vendorDecisions doesn't: a
+// later one of Google's or NVIDIA's, as the vendor lists it.
+func (p Provider) listedDecisions() []catalog.Model {
+	if p.DecideOnly() || !googleDecides(p.Decide) && !nvidiaDecides(p.Decide) {
+		return nil
+	}
+	live, _, ok := catalog.LiveShared(p.ID) // only read
+	if !ok {
+		return nil
+	}
+	known := vendorDecisions(p.Decide)
+	var out []catalog.Model
+	for _, m := range live {
+		if !vendorNamesDecision(p.Decide, m.ID) {
+			continue
+		}
+		id := p.DecideModelSent(m.ID)
+		if slices.ContainsFunc(known, func(v catalog.Model) bool { return v.ID == id }) {
+			continue // magpie knows it already
+		}
+		if m.Name == "" || m.Name == m.ID {
+			m.Name = id
+		}
+		m.ID, m.Decides = id, true
+		out = append(out, m)
+	}
+	return out
 }
 
 // ChatsToo reports whether model, a decision model of p's, is one of its
@@ -782,9 +859,11 @@ func decideFactOf(id string) (decideFact, bool) {
 		// it reads images at the top of a request (image, images), which
 		// magpie's System One carries to no Bailian model yet
 		return decideFact{context: 268_288}, true
-	case last == GoogleDecision:
+	case googleDecisionID(last):
 		// "up to 262,144 tokens" of text, images, video, audio and PDFs
-		// (its model page)
+		// (gemini-decision-1's model page); the Decisions API's limit
+		// of 262,144 tokens and its inputs are the same for every one of
+		// them (its docs on 12-16 name gemini-decision-2 too)
 		return decideFact{context: 262_144, images: true}, true
 	case strings.HasPrefix(strings.ToLower(id), "perplexity-ai/"):
 		// Perplexity's decider as NVIDIA NIM hosts it: "the hosted
@@ -1302,7 +1381,10 @@ func resolveDecideModel(p Provider, name string) (string, bool) {
 			return name, true
 		}
 	}
-	if name == p.Jev() || p.openRouterVariant(name) {
+	if name == p.Jev() || p.openRouterVariant(name) || vendorNamesDecision(p.Decide, name) {
+		// a later decision model of Google's family, asked by its name
+		// before the provider's list is fetched again, is Google's to
+		// answer
 		return name, true
 	}
 	// a gateway lists one Jev, named its own way; jev-latest is that model

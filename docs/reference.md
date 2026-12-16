@@ -1331,7 +1331,9 @@ you give ending in `/systemone` or `/decisions` is asked as it is; any other
 has `/systemone` added.
 
 A Google Gemini provider with an AI Studio key (the `google` preset) decides
-with `google/gemini-decision-1` on Google's Decisions API, on the same keys.
+with `google/gemini-decision-2` or `google/gemini-decision-1` on Google's
+Decisions API, on the same keys; a later `gemini-decision-<n>` Google lists
+is one of its decision models once the provider's models are fetched again.
 `/v1/systemone` sends it the state, the questions, and `images` and `audio`,
 each a list of data: URLs or URLs. A decision model that can't take audio
 is refused a request with audio, with a 400 that says so.

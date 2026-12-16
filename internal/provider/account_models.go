@@ -193,7 +193,7 @@ func (p Provider) refsOn() []string {
 }
 
 // decisionUnlisted says model is the decision model a vendor serves on
-// the same key beside its chat models (Google's gemini-decision-1,
+// the same key beside its chat models (Google's gemini-decision-<n>,
 // Bailian's and Ark's, vendorDecision) that holds no conversation. A
 // key's own list is picked from the chat models, which never name it
 // (Google lists it for createDecision alone, and magpie keeps the

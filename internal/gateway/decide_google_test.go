@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
 )
@@ -413,5 +414,62 @@ func TestGoogleClassifierLongIntents(t *testing.T) {
 	}
 	if _, ok := turn["intent"].(map[string]any)["criteria"].(map[string]any)[noIntent]; !ok {
 		t.Fatalf("%q renamed: %v", noIntent, turn["intent"])
+	}
+}
+
+// xjdata on X: with the google preset's list fetched, Google names its
+// models as models/<id>, gemini-decision-2 among them, and
+// google/gemini-decision-2 and google/models/gemini-decision-2 were both
+// 400 "is not a model of Google Gemini" on /v1/systemone. Each of
+// Google's decision models, one magpie has never heard of (-3) too, is
+// asked on Google's Decisions API by its bare id, with or without
+// models/, and the decision models are offered as deciders that take
+// images, never as chat models.
+func TestGoogleSystemOneListed(t *testing.T) {
+	fresh(t)
+	up := &googleListUp{googleDecisionsUp: &googleDecisionsUp{reply: googleChoiceReply}}
+	s := googleKey(t, up.googleDecisionsUp)
+	http.DefaultClient.Transport, s.client = up, &http.Client{Transport: up}
+	if err := catalog.SaveLive("google", provider.AIStudioChat, []catalog.Model{
+		{ID: "models/gemini-3.5-flash"}, {ID: "models/gemini-decision-1"}, {ID: "models/gemini-decision-2"}, {ID: "models/gemini-decision-3"}}); err != nil {
+		t.Fatal(err)
+	}
+	ask := `,"state":{"message":"The export crashes."},"questions":{"ticket_route":{"type":"choice","instructions":"Route it.","criteria":{"billing":"b","technical_support":"t"}}}}`
+	for model, sent := range map[string]string{
+		"google/gemini-decision-2":        "gemini-decision-2",
+		"google/models/gemini-decision-2": "gemini-decision-2",
+		"google/models/gemini-decision-1": "gemini-decision-1",
+		"google/gemini-decision-3":        "gemini-decision-3",
+		"google/gemini-decision-4":        "gemini-decision-4", // listed by none yet: Google's to answer
+	} {
+		up.googleDecisionsUp.mu.Lock()
+		up.asked, up.bodies = nil, nil
+		up.googleDecisionsUp.mu.Unlock()
+		code, out := sendTo(s, "/v1/systemone", `{"model":"`+model+`"`+ask)
+		if code != 200 || !strings.Contains(out, `"choice":"technical_support"`) {
+			t.Fatalf("%s: %d %s", model, code, out)
+		}
+		if asked, bodies := up.got(); len(asked) != 1 || asked[0] != "/v1beta/decisions key=AIza-test auth=" || bodies[0]["model"] != sent {
+			t.Fatalf("%s: Google asked %q with %v, want %s", model, asked, bodies, sent)
+		}
+	}
+	deciders := map[string]bool{}
+	for _, e := range provider.Deciders() {
+		deciders[e.ID] = e.Images
+	}
+	for _, id := range []string{"google/gemini-decision-1", "google/gemini-decision-2", "google/gemini-decision-3"} {
+		if images, ok := deciders[id]; !ok || !images {
+			t.Errorf("decider %s: offered %v, images %v (all: %v)", id, ok, images, deciders)
+		}
+	}
+	for id := range deciders {
+		if strings.HasPrefix(id, "google/models/") {
+			t.Errorf("decider %s offered under Google's list name", id)
+		}
+	}
+	for _, e := range provider.Catalog() {
+		if strings.Contains(e.ID, "gemini-decision") {
+			t.Errorf("an agent is offered %s as a chat model", e.ID)
+		}
 	}
 }

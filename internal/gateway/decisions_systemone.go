@@ -69,7 +69,7 @@ type systemOneTarget struct {
 }
 
 // takesImages is whether the model takes a System One request's images:
-// a Clef on Workers AI does, Google's gemini-decision-1 does (as image
+// a Clef on Workers AI does, Google's gemini-decision-<n> do (as image
 // blocks of its input), Perplexity's deciders do (as image_url parts of
 // their state), and another magpie passes them on.
 func (t systemOneTarget) takesImages() bool {
@@ -88,7 +88,7 @@ func SystemOneTakesImages(p provider.Provider, model string) bool {
 
 // takesAudio is whether the model takes a System One request's audio
 // (its "audio", data: URLs or URLs, beside "images"): Google's
-// gemini-decision-1 does, as audio blocks of its input (#7790), and
+// gemini-decision-<n> do, as audio blocks of its input (#7790), and
 // another magpie passes it on. No other decision API has a place for it.
 func (t systemOneTarget) takesAudio() bool {
 	return t.p.IsRemoteMagpie() || t.p.DecideVia() == provider.ViaGoogle
@@ -113,7 +113,7 @@ func systemOneAudio(body []byte) (bool, string) {
 // noAudioError is the 400 a System One request with audio gets from
 // magpie, sent nowhere, when the model it asked can't take audio.
 func noAudioError(asked string) string {
-	return fmt.Sprintf("%s can't take audio: magpie's System One carries \"audio\" only to Google's gemini-decision-1 (and to another magpie). Ask that model, or send the request without audio", asked)
+	return fmt.Sprintf("%s can't take audio: magpie's System One carries \"audio\" only to Google's decision models (gemini-decision-2, gemini-decision-1) and to another magpie. Ask one of those, or send the request without audio", asked)
 }
 
 func (t systemOneTarget) String() string { return t.p.ID + "/" + t.model }
@@ -334,7 +334,7 @@ func decisionsState(input json.RawMessage, ts []systemOneTarget, images *[]strin
 		content, refusal, err := decisionsText(it["content"], fmt.Sprintf("input[%d].content", i), func(where, url string) error {
 			for _, t := range ts {
 				if !t.takesImages() {
-					return untranslated("%s is an image (input_image), which %s can't take: System One takes images only for Cloudflare's Clef and Google's gemini-decision-1", where, t)
+					return untranslated("%s is an image (input_image), which %s can't take: System One takes images only for Cloudflare's Clef and Google's decision models (gemini-decision-2, gemini-decision-1)", where, t)
 				}
 			}
 			if !strings.HasPrefix(url, "data:") {

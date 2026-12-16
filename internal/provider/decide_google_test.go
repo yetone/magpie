@@ -200,7 +200,8 @@ func TestGoogleKeyDecides(t *testing.T) {
 	if p.DecideVia() != ViaGoogle || p.Jev() != GoogleDecision || !p.DecidesModel(GoogleDecision) || p.DecidesModel("gemini-3.5-flash") {
 		t.Fatalf("google: via %s, asked with %s", p.DecideVia(), p.Jev())
 	}
-	if ms := p.decideModels(); len(ms) != 1 || ms[0].Context != 262_144 || ms[0].ImageInput == nil || !*ms[0].ImageInput {
+	if ms := p.decideModels(); len(ms) != 2 || ms[0].ID != GoogleDecision || ms[1].ID != GoogleDecision2 ||
+		slices.ContainsFunc(ms, func(m catalog.Model) bool { return m.Context != 262_144 || m.ImageInput == nil || !*m.ImageInput }) {
 		t.Fatalf("decision models: %+v", ms)
 	}
 	if u, _ := p.DecideURL(context.Background()); u != "https://generativelanguage.googleapis.com/v1beta/decisions" {
@@ -242,6 +243,86 @@ func TestGoogleKeyDecides(t *testing.T) {
 	}
 	if d := (Provider{Preset: VertexPreset, Gemini: AIStudioGemini}).googleDecisions(); d != "" {
 		t.Fatalf("vertex: %q", d)
+	}
+}
+
+// xjdata on X: Google's list names its decision models beside its chat
+// models, as models/gemini-decision-<n>, and magpie knew
+// gemini-decision-1 alone, so gemini-decision-2, which Google listed, was
+// no model of the provider's. Every gemini-decision-<n> is Google's
+// decision model, by its bare id or its list name, a later one its list
+// names offered among the deciders with Google's limit and images, and
+// none of them a chat model. NVIDIA's list, which names its decider
+// beside its chat models too, is read alike.
+func TestGoogleListedDecisions(t *testing.T) {
+	arkHome(t)
+	up := fakeGoogleDecisions(t)
+	g, err := FromPreset("google")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.Key = "AIza-test"
+	nv := Provider{ID: "nv", Name: "NVIDIA", Chat: "https://integrate.api.nvidia.com/v1", Key: "nvapi-1"}
+	for _, p := range []Provider{g, nv} {
+		if err := Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := catalog.SaveLive("google", AIStudioChat, []catalog.Model{{ID: "models/gemini-3.5-flash"},
+		{ID: "models/gemini-decision-1", Name: "Gemini Decision 1"}, {ID: "models/gemini-decision-2"}, {ID: "models/gemini-decision-3"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SaveLive("nv", nv.Chat, []catalog.Model{{ID: "meta/llama-4"}, {ID: NVIDIADecision}, {ID: "perplexity-ai/pplx-decider-v2"}}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Find("google")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, m := range p.decideModels() {
+		ids = append(ids, m.ID)
+		if m.Context != 262_144 || m.ImageInput == nil || !*m.ImageInput {
+			t.Errorf("%s: window %d, images %v", m.ID, m.Context, m.ImageInput)
+		}
+	}
+	if !slices.Equal(ids, []string{GoogleDecision, GoogleDecision2, "gemini-decision-3"}) {
+		t.Fatalf("decision models: %q", ids)
+	}
+	for model, want := range map[string]bool{
+		"gemini-decision-2": true, "models/gemini-decision-2": true, "gemini-decision-3": true, "Gemini-Decision-7": true,
+		"gemini-3.5-flash": false, "models/gemini-3.5-flash": false, "gemini-decision-": false, "gemini-decision-2/x": false,
+	} {
+		if got := p.DecidesModel(model); got != want {
+			t.Errorf("DecidesModel(%q) = %v, want %v", model, got, want)
+		}
+	}
+	for asked, want := range map[string]string{"google/models/gemini-decision-2": GoogleDecision2, "google/gemini-decision-3": "gemini-decision-3"} {
+		if got, m, err := RouteDecider(asked); err != nil || got.ID != "google" || m != want {
+			t.Fatalf("%s routed to %s %s %v", asked, got.ID, m, err)
+		}
+	}
+	if err := p.AskSystemOne(context.Background(), "models/gemini-decision-3"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(up.body), `"model":"gemini-decision-3"`) {
+		t.Fatalf("Google was asked %s", up.body)
+	}
+	// NVIDIA's later decider is its decision model, its chat model is not
+	n, err := Find("nv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !n.DecidesModel("perplexity-ai/pplx-decider-v2") || n.DecidesModel("meta/llama-4") {
+		t.Fatal("NVIDIA's list read wrong")
+	}
+	if !slices.ContainsFunc(n.decideModels(), func(m catalog.Model) bool { return m.ID == "perplexity-ai/pplx-decider-v2" }) {
+		t.Fatalf("NVIDIA's deciders: %+v", n.decideModels())
+	}
+	for _, e := range providerEntries() {
+		if strings.Contains(e.ID, "gemini-decision") || strings.Contains(e.ID, "pplx-decider") {
+			t.Errorf("an agent is offered %s as a chat model", e.ID)
+		}
 	}
 }
 
