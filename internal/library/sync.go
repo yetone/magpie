@@ -121,6 +121,7 @@ func (l *Library) syncMCPOnly() *Result {
 		b = newBackups()
 	}
 	all := Targets()
+	l.carryCovered(all) // a plugin's agent that is a client listed already (one_client.go)
 	l.twinsWhole(all)
 	for _, t := range all {
 		func() {
@@ -180,7 +181,8 @@ func syncSteps(all, gone []*Target, b *backups, res *Result) []func(*Library) {
 	// get the moved one (skill_moved.go)
 	// an edit made in a subagent's own file too (subagent_file.go)
 	steps := []func(*Library){func(l *Library) {
-		l.twinsWhole(all) // agents reading one folder or file (twins.go)
+		l.carryCovered(all) // a plugin's agent that is a client listed already (one_client.go)
+		l.twinsWhole(all)   // agents reading one folder or file (twins.go)
 		l.followMovedSkills()
 		l.markDangling()
 		l.dropRemovedByCLI()
@@ -596,9 +598,13 @@ type AgentView struct {
 	// one choice
 	SameSkills []string `json:"sameSkills,omitempty"`
 	SameMCP    []string `json:"sameMCP,omitempty"`
-	Note       string   `json:"note,omitempty"`
-	NoSSE      bool     `json:"noSSE,omitempty"`
-	NoRemote   bool     `json:"noRemote,omitempty"`
+	// Covers are the agents plugins add that are this very client
+	// (one_client.go), which the page lists no more: one of them hidden
+	// on the Agents page hides this one
+	Covers   []string `json:"covers,omitempty"`
+	Note     string   `json:"note,omitempty"`
+	NoSSE    bool     `json:"noSSE,omitempty"`
+	NoRemote bool     `json:"noRemote,omitempty"`
 	// CommandsOnly: it runs only a server it starts as a command, and
 	// keeps every remote one in a store of its own that magpie doesn't
 	// write (Claude Science, science.go)
@@ -989,7 +995,7 @@ func readView(problems []Problem, kind readKind) (*View, error) {
 	}
 	for _, t := range targets {
 		av := AgentView{ID: t.Agent.ID, Name: t.Agent.Name, Icon: t.Agent.Icon, Instructions: t.Instructions, Skills: t.Skills,
-			SkillsAlso: t.SkillsAlso, SameSkills: t.SameSkills, SameMCP: t.SameMCP, Note: t.Note, MCPVia: t.MCPVia, ProjectSkills: ProjectSkillsDir(t.Agent.ID), ProjectMCP: ProjectMCPFile(t.Agent.ID), ProjectSubagents: ProjectSubagentsDir(t.Agent.ID), ProjectHooks: ProjectHooksFile(t.Agent.ID),
+			SkillsAlso: t.SkillsAlso, SameSkills: t.SameSkills, SameMCP: t.SameMCP, Covers: t.Covers, Note: t.Note, MCPVia: t.MCPVia, ProjectSkills: ProjectSkillsDir(t.Agent.ID), ProjectMCP: ProjectMCPFile(t.Agent.ID), ProjectSubagents: ProjectSubagentsDir(t.Agent.ID), ProjectHooks: ProjectHooksFile(t.Agent.ID),
 			ProjectInstructions: ProjectInstrFile(t.Agent.ID),
 			ProjectOff:          slices.Contains(projectOffAgents, t.Agent.ID), ProjectSkillOff: slices.Contains(projectSkillOffAgents, t.Agent.ID),
 			ProjectNoSSE: ProjectNoSSE(t.Agent.ID)}

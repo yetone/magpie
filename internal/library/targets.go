@@ -52,6 +52,12 @@ type Target struct {
 	// gives it to all or none (twins.go, ggbr on Discord).
 	SameSkills []string
 	SameMCP    []string
+	// Covers are the agents plugins add that are this very client
+	// (one_client.go): magpie-agent-trae's trae-local is TRAE CN. They
+	// are no targets of their own; this one is given what they were, and
+	// covered holds them as they would have been.
+	Covers  []string
+	covered []*Target
 	// MCPVia is the extension the agent reads its MCP servers through, for
 	// one that has none of its own.
 	MCPVia string
@@ -1426,6 +1432,7 @@ func targetsLooked(gone bool) ([]*Target, []*agent.Agent, []string) {
 			out = append(out, t)
 		}
 	}
+	out = oneClient(out)
 	agySharedBoth(out)
 	readsWith(out)
 	sameWith(out)
@@ -1447,6 +1454,11 @@ func (l *Library) held(have []*Target) []*Target {
 	in := map[string]bool{}
 	for _, t := range have {
 		in[t.Agent.ID] = true
+		// a plugin's agent another covers is no agent gone: what was
+		// given to it is the other's (one_client.go)
+		for _, id := range t.Covers {
+			in[id] = true
+		}
 	}
 	// what magpie wrote here, not a tick: one a synced library brought from
 	// another computer for an agent this one never had is nothing to take
@@ -1782,6 +1794,13 @@ func Takes(q, kind string) (string, error) {
 			return "", err
 		}
 	}
+	// a plugin's agent that is a client magpie knows itself is given it
+	// as that client (one_client.go): TRAE CN for trae-local
+	if a.Plugin != "" && a.WSL == "" {
+		if by := coveredBy(a.ID); by != nil {
+			return Takes(by.Agent.ID, kind)
+		}
+	}
 	what := map[string]string{"instructions": "instructions", "mcp": "MCP servers", "skills": "skills"}[kind]
 	// one on another computer using the router (remote_agents.go) takes
 	// its servers there, while it isn't on this one: an app found by its
@@ -1813,6 +1832,13 @@ func Takes(q, kind string) (string, error) {
 		agent.WSLRunsAsked(a.WSL)
 	}
 	t := targetOf(a)
+	// one covering a plugin's agent has that agent's place for a kind it
+	// has none of its own for (one_client.go)
+	if a.WSL == "" {
+		if x := targetByID(a.ID); x != nil && len(x.Covers) > 0 {
+			t = x
+		}
+	}
 	var has bool
 	if t == nil && isAsleep(a) {
 		// one magpie saw it give instructions, MCP servers or skills a

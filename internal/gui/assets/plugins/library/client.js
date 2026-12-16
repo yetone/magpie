@@ -53,7 +53,14 @@ window.agentEnvActs = (a) => a.env && !gatewayMode && !featuresOff.has("library"
   ? [{ name: t("Add environment variable"), literal: true, icon: "M5.5 3.5h-1.5v9h1.5 M10.5 3.5h1.5v9h-1.5 M6.5 8h3", sep: !agentPrefsOf(a) && !a.fields.length, run: async () => { if (await show("library") !== false) magpie.call("library", "env", a.id); } }]
   : [];
 
+// libHidden: an entry is hidden on the Library's pages with the plugin's
+// agent it covers, the same client (TRAE CN with trae-local,
+// one_client.go), as with its own id
+const libHidden = (a) => isHidden(a) || !!a.covers?.some((id) => isHidden({ id }));
+
 magpie.plugin("library", (ctx) => {
+  // every check of the plugin's below is libHidden's
+  const isHidden = libHidden;
   let page = null;
   let loading = null;    // the read open started, which server waits for
 
@@ -215,11 +222,12 @@ magpie.plugin("library", (ctx) => {
   }
   // one the Agents page lists and doesn't have in view: never one of
   // another computer's, or one the page doesn't list. A profile
-  // (hermes#coder) goes with its agent, twins with each other
+  // (hermes#coder) goes with its agent, twins with each other, and an
+  // entry with the plugin's agent it covers (TRAE CN with trae-local)
   function unchosen(a) {
     const c = chosen();
     if (!c || a.elsewhere || a.remote) return false;
-    const ids = [a.id, ...(a.twins || [])].flatMap((id) => [id, familyOf(id)]);
+    const ids = [a.id, ...(a.twins || []), ...(a.covers || [])].flatMap((id) => [id, familyOf(id)]);
     return ids.some((id) => c.listed.has(id)) && !ids.some((id) => c.ids.has(id));
   }
   // what a new item starts with: the agents chosen, or all when none is
