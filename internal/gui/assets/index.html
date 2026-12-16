@@ -72,8 +72,8 @@
   <button type="button" class="icon nav-back" id="navBack" hidden data-tt data-back style="--wails-draggable:no-drag"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M10 3.25 5.25 8 10 12.75" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   <div class="crumb" id="crumb" aria-hidden="true" hidden></div>
   <nav class="seg" id="nav" aria-label="Main navigation" data-ta style="--wails-draggable:no-drag">
-    <span class="nav-gl" data-gl="work" data-t>Work</span>
-    <button data-gl="work" data-view="agents" class="on" aria-current="page"><svg class="nav-ic" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4-4 4M10 14h6"/></g></svg><span data-t>Agents</span></button>
+    <button data-view="agents" class="on" aria-current="page"><svg class="nav-ic" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4-4 4M10 14h6"/></g></svg><span data-t>Agents</span></button>
+    <span class="nav-gl" data-gl="work" data-t>My data</span>
     <button data-gl="work" data-view="sessions" data-feature="sessions"><svg class="nav-ic" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5h12v8H9l-4 3v-3H4z"/></g></svg><span data-t>Sessions</span></button>
     <button data-gl="work" data-view="library" data-feature="library"><svg class="nav-ic" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3.5h9v13H5a1.5 1.5 0 0 1 0-3h9"/></g></svg><span data-t>Library</span></button>
     <button data-gl="work" data-view="artifacts" data-feature="library"><svg class="nav-ic" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="12" rx="2.5"/><path d="M3 8h14M7.5 11.5l-1.5 1 1.5 1M12.5 11.5l1.5 1-1.5 1"/></g></svg><span data-t>Artifacts</span></button>
@@ -261,6 +261,9 @@
       <div class="row pref" id="gatewayModeRow" hidden>
         <div class="who"><div class="name" data-t>Gateway mode</div><div class="sub" id="gatewayModeSub"></div></div>
         <div id="gatewayModeSegs"></div>
+      </div>
+      <div class="row pref" id="useForRow" hidden>
+        <div class="who"><div class="name" data-t>I use magpie to</div></div>
       </div>
       <div class="row pref" id="navPagesRow" hidden>
         <div class="who"><div class="name" data-t>Sidebar pages</div></div>

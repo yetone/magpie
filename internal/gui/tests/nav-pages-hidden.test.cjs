@@ -13,6 +13,18 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { reach } = require("./reader.cjs");
+
+// a menu item scrolled into the menu first: the menu scrolls inside itself
+// once Settings' "I use magpie to" row (usefor.js) puts the picker lower,
+// and Playwright's own scroll moves the view under it, which closes it
+async function pick(page, item) {
+  await item.evaluate((e) => {
+    const m = e.closest(".nav-pages-menu"), r = e.getBoundingClientRect(), q = m.getBoundingClientRect();
+    m.scrollTop += r.bottom > q.bottom ? r.bottom - q.bottom : r.top < q.top ? r.top - q.top : 0;
+  });
+  await item.click();
+}
 
 const assets = path.resolve(__dirname, "../assets");
 const BASE = "http://magpie.test/";
@@ -60,9 +72,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.waitForSelector("#navPagesRow:not([hidden]) .nav-pages-pick");
     assert.deepEqual(await hidden(), [], "all shown at first");
     assert.match(await page.locator(".nav-pages-pick").innerText(), /All shown/);
+    await reach(page, page.locator(".nav-pages-pick"));
     await page.locator(".nav-pages-pick").click();
-    await page.locator(".pm-item", { hasText: /^Agents/ }).click();
-    await page.locator(".pm-item", { hasText: /^Library/ }).click();
+    await pick(page, page.locator(".pm-item", { hasText: /^Agents/ }));
+    await pick(page, page.locator(".pm-item", { hasText: /^Library/ }));
     await page.keyboard.press("Escape");
     assert.deepEqual((await hidden()).sort(), ["agents", "library"]);
     assert.match(await page.locator(".nav-pages-pick").innerText(), /2 hidden/);
@@ -88,8 +101,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     // and put back
     await page.goto(BASE + "?view=settings");
     await page.waitForSelector(".nav-pages-pick");
+    await reach(page, page.locator(".nav-pages-pick"));
     await page.locator(".nav-pages-pick").click();
-    await page.locator(".pm-item", { hasText: /^Agents/ }).click();
+    await pick(page, page.locator(".pm-item", { hasText: /^Agents/ }));
     await page.keyboard.press("Escape");
     assert.deepEqual(await hidden(), ["library"]);
     assert.deepEqual(errors, []);
@@ -113,9 +127,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await tabsIn();
     await page.waitForSelector("#navPagesRow:not([hidden]) .nav-pages-pick");
     assert.deepEqual(await hidden(), [], "all shown at first");
+    await reach(page, page.locator(".nav-pages-pick"));
     await page.locator(".nav-pages-pick").click();
-    await page.locator('.nav-pages-menu .pm-item[data-v="plugin-alpha"]').click();
-    await page.locator('.nav-pages-menu .pm-item[data-v="sessions"]').click();
+    await pick(page, page.locator('.nav-pages-menu .pm-item[data-v="plugin-alpha"]'));
+    await pick(page, page.locator('.nav-pages-menu .pm-item[data-v="sessions"]'));
     await page.keyboard.press("Escape");
     assert.deepEqual(await hidden(), ["plugin-alpha", "sessions"], "hidden at once");
     // a reload: the plugin's tab is made again, after the window's start
@@ -141,8 +156,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     // put back, it is in the sidebar again
     await page.goto(BASE + "?view=settings");
     await tabsIn();
+    await reach(page, page.locator(".nav-pages-pick"));
     await page.locator(".nav-pages-pick").click();
-    await page.locator('.nav-pages-menu .pm-item[data-v="plugin-alpha"]').click();
+    await pick(page, page.locator('.nav-pages-menu .pm-item[data-v="plugin-alpha"]'));
     await page.keyboard.press("Escape");
     assert.deepEqual(await hidden(), ["sessions"]);
     await page.goto(BASE);

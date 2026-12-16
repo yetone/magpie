@@ -34,11 +34,11 @@ function serve(lang, reads, gateway = { url: "http://127.0.0.1:3425", running: t
 
 // each language's group names, and Settings' Models tab
 const words = {
-  en: { groups: ["Work", "Models", "Insights", "Extend"], settings: "Settings", models: "Models" },
-  zh: { groups: ["使用", "模型", "观测", "扩展"], settings: "设置", models: "模型" },
-  "zh-TW": { groups: ["使用", "模型", "觀測", "擴充"], settings: "設定", models: "模型" },
-  ja: { groups: ["利用", "モデル", "観測", "拡張"], settings: "設定", models: "モデル" },
-  de: { groups: ["Arbeit", "Modelle", "Einblick", "Zusätze"], settings: "Einstellungen", models: "Modelle" },
+  en: { groups: ["My data", "Models", "Insights", "Extend"], settings: "Settings", models: "Models" },
+  zh: { groups: ["我的资料", "模型", "观测", "扩展"], settings: "设置", models: "模型" },
+  "zh-TW": { groups: ["我的資料", "模型", "觀測", "擴充"], settings: "設定", models: "模型" },
+  ja: { groups: ["マイデータ", "モデル", "観測", "拡張"], settings: "設定", models: "モデル" },
+  de: { groups: ["Meine Daten", "Modelle", "Einblick", "Zusätze"], settings: "Einstellungen", models: "Modelle" },
 };
 const frame = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 

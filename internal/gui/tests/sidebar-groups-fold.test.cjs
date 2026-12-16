@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// The sidebar's groups, Work, Models, Insights and Extend, fold under their
+// The sidebar's groups, My data, Models, Insights and Extend, fold under their
 // headings as Plugins does (chen in #help, 12-06): the heading's word is a
 // button (a click, Enter) saying whether its group is open (aria-expanded),
 // with a chevron after the word only while folded, and the empty width
@@ -25,12 +25,12 @@ const pages = [entry("alpha"), { ...entry("dash"), replaces: "usage" }];
 const langs = process.env.LANGS ? process.env.LANGS.split(",") : ["en", "zh", "zh-TW", "ja", "de"];
 const GROUPS = ["work", "models", "insights", "extend", "plugins"];
 const words = {
-  en: ["Work", "Models", "Insights", "Extend", "Plugins"],
-  zh: ["使用", "模型", "观测", "扩展", "插件"],
-  "zh-TW": ["使用", "模型", "觀測", "擴充", "外掛"],
-  ja: ["利用", "モデル", "観測", "拡張", "プラグイン"],
-  de: ["Arbeit", "Modelle", "Einblick", "Zusätze", "Erweiterungen"],
-  ko: ["작업", "모델", "인사이트", "확장", "플러그인"],
+  en: ["My data", "Models", "Insights", "Extend", "Plugins"],
+  zh: ["我的资料", "模型", "观测", "扩展", "插件"],
+  "zh-TW": ["我的資料", "模型", "觀測", "擴充", "外掛"],
+  ja: ["マイデータ", "モデル", "観測", "拡張", "プラグイン"],
+  de: ["Meine Daten", "Modelle", "Einblick", "Zusätze", "Erweiterungen"],
+  ko: ["내 데이터", "모델", "인사이트", "확장", "플러그인"],
 };
 
 // magpie's side: settings.json's folds, shared by every context
@@ -87,8 +87,9 @@ async function opened(browser, lang, kept, { width = 1200, layout = "", reducedM
 const head = (page, g) => page.locator(g === "plugins" ? "#nav .nav-gl[data-plugin-pages] > button.nav-gl-fold" : `#nav .nav-gl[data-gl="${g}"] > button.nav-gl-fold`);
 // the pages each group shows, by heading, in the sidebar's order
 const shown = (page) => page.evaluate(() => {
-  const out = {};
-  let g = null;
+  // Agents, over every group, under "top"
+  const out = { top: [] };
+  let g = "top";
   for (const n of document.querySelector("#nav").children) {
     if (n.matches(".nav-gl")) out[g = n.dataset.gl || "plugins"] = [];
     else if (g && n.matches("button[data-view]") && n.offsetParent) out[g].push(n.dataset.view);
@@ -117,7 +118,7 @@ const away = (page, open) => page.evaluate((open) => {
 const settled = (page) => page.waitForFunction(() => [...document.querySelectorAll("#nav > button")].every((r) => !r.getAnimations().length));
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  test(`${engine}: the sidebar's Work, Models, Insights and Extend fold under their headings, kept by magpie`, async (t) => {
+  test(`${engine}: the sidebar's My data, Models, Insights and Extend fold under their headings, kept by magpie`, async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());
     for (const lang of langs) for (const [width, layout] of [[1200, ""], [900, "side"]]) await t.test(`${lang} ${width}px`, async () => {
@@ -163,8 +164,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await head(page, "insights").getAttribute("aria-expanded"), "false");
       assert.ok(await page.evaluate(() => document.activeElement?.closest(".nav-gl")?.dataset.gl === "insights"), "the focus stays on the heading");
 
-      // every group folded: the open page's row (Agents) stays under Work,
-      // and the folded headings are as far apart as each other
+      // every group folded: Agents, over the groups, stays with the open
+      // page's row, and the folded headings are as far apart as each other
       // one at a time, as a reader does: a fold's end moves the headings
       // under it up, so a press sent while it ends lands on the row below
       for (const g of ["work", "extend", "plugins"]) {
@@ -172,7 +173,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await settled(page);
         assert.equal(await head(page, g).getAttribute("aria-expanded"), "false", g);
       }
-      assert.deepEqual(await shown(page), { work: ["agents"], models: [], insights: [], extend: [], plugins: [] });
+      assert.deepEqual(await shown(page), { top: ["agents"], work: [], models: [], insights: [], extend: [], plugins: [] });
       assert.deepEqual(kept.folded.slice().sort(), GROUPS.slice().sort());
       const tops = await page.evaluate(() => ["models", "insights", "extend"].map((g) => document.querySelector(`#nav .nav-gl[data-gl="${g}"]`).getBoundingClientRect().top).concat(document.querySelector("#nav .nav-gl[data-plugin-pages]").getBoundingClientRect().top));
       const gaps = tops.slice(1).map((y, i) => y - tops[i]);
@@ -182,7 +183,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // a page opened in a folded group shows its own row there
       await page.evaluate(() => window.show("providers"));
-      await page.waitForFunction(() => document.querySelector('#nav button[data-view="providers"]').offsetParent && !document.querySelector('#nav button[data-view="agents"]').offsetParent);
+      await page.waitForFunction(() => document.querySelector('#nav button[data-view="providers"]').offsetParent);
       assert.deepEqual((await shown(page)).models, ["providers"]);
       assert.deepEqual((await shown(page)).work, []);
       await page.evaluate(() => window.show("agents"));
@@ -198,7 +199,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator('#nav button[data-view="plugin-alpha"]').waitFor({ state: "attached" });
       await page.waitForTimeout(500);
       assert.deepEqual(await page.evaluate(() => window.__drawnFolded), [], "no folded group's page drawn");
-      assert.deepEqual(await shown(page), { work: ["agents"], models: [], insights: [], extend: [], plugins: [] });
+      assert.deepEqual(await shown(page), { top: ["agents"], work: [], models: [], insights: [], extend: [], plugins: [] });
       for (const g of GROUPS) assert.equal(await head(page, g).getAttribute("aria-expanded"), "false", g);
       assert.equal(kept.posts.length, posts);
 
@@ -248,7 +249,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.evaluate(() => { localStorage.removeItem("magpie.navOrder"); window.navArrange(); });
       await head(page, "models").waitFor();
       assert.equal((await head(page, "models").innerText()).trim(), "模型");
-      assert.equal((await head(page, "work").innerText()).trim(), "使用");
+      assert.equal((await head(page, "work").innerText()).trim(), "我的资料");
       assert.equal(await head(page, "models").getAttribute("aria-expanded"), "false");
       assert.equal(await page.locator('#nav button[data-view="routing"]').isVisible(), false, "folded again");
       assert.ok(await page.locator('#nav button[data-view="sessions"]').isVisible());

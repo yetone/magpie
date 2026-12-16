@@ -54,6 +54,12 @@ const gatewayHides = (v) => gatewayMode && gatewayWhy !== "no-agents" && GATEWAY
 // boot.js says which before paint, applyFeatures after. data-feature-off is
 // there only while off: where a page says what went (bigbenniu).
 let featuresOff = new Set(window.bootPrefs?.featuresOff || []);
+// What the user does with magpie (usefor.go): the pages their picks leave
+// out of the sidebar and the panel's tabs, by the server's word (boot.js,
+// then /api/settings); usefor.js redraws on a change, and draws the rest
+let useForOff = new Set(window.bootPrefs?.useForHidden || []);
+const USEFOR_TABS = { art: "artifacts", stats: "usage", routing: "routing" };
+const useForApply = (s) => import("./usefor.js").then(() => self.useForSet(s), () => {});
 const featureSel = () => [...featuresOff].map((id) => `[data-feature~="${id}"]`).join(",");
 const featureHides = (n) => { const sel = featureSel(); return !!sel && !!n?.closest(sel); };
 function featureStyle() {
@@ -1882,15 +1888,6 @@ function agentsLead(list) {
 
 // ---------- Get started (wangye1644294 on X): three steps, each ticked from what is so ----------
 
-// the templates offered as a starter, most harmless first: each behind
-// the other changes no model the agent asked for until one fails
-const GUIDE_TEMPLATES = ["steady", "thrifty", "smart"];
-const GUIDE_TEMPLATE_NAMES = { smart: "Hard to strong, easy to cheap", thrifty: "Cheap first", steady: "Never stuck" };
-const GUIDE_TEMPLATE_SAYS = {
-  smart: "A hard task goes to the strongest model, an easy one and compaction to a cheap one",
-  thrifty: "A cheap model first; the strongest for high reasoning, or when the cheap ones fail",
-  steady: "The strongest model of each provider, each behind the other: one down doesn't stop the agent",
-};
 const GUIDE_X = "M4.5 4.5l7 7M11.5 4.5l-7 7";
 const GUIDE_CHIPS = 6; // agents named on the card; the rest are in the list under it
 // guideGroups: /api/groups as the card last read it, and for which served
@@ -1940,9 +1937,10 @@ function guideCard(g) {
   card.append(head);
   const list = el("ol", "guide-steps");
 
-  // 1: a model source
-  const one = guideStep(1, g.source, t("Add a model source"),
-    g.source ? t("{n} models ready to use", { n: state.served || 0 }) : t("A subscription you already pay for, a provider, or an API key"));
+  // 1: a model source; a subscription first when that is what the user
+  // came for (usefor.js)
+  const [title, say] = self.useForSource?.() || ["Add a model source", "A subscription you already pay for, a provider, or an API key"];
+  const one = guideStep(1, g.source, t(title), g.source ? t("{n} models ready to use", { n: state.served || 0 }) : t(say));
   one.li.dataset.step = "source";
   if (!g.source) {
     const add = el("button", "text primary guide-go", t("Add a provider"));
@@ -1981,7 +1979,12 @@ function guideCard(g) {
   if (!g.agent) magpie.call("gateway", "guide", two.body, found.length > 0);
   list.append(two.li);
 
-  // 3, optional: a routing group of the user's own models
+  // 3, optional: a routing group of the user's own models, unless the
+  // picks left routing out; then the steps the picks add (usefor.js)
+  if (self.useForSteps?.(list, 3, true)) {
+    card.append(list);
+    return card;
+  }
   const three = guideStep(3, g.routing, t("Set up routing (optional)"),
     g.routing ? g.own.map((x) => x.name || x.id).join(", ") : t("A routing group sends each request to the right model, and to the next one when a model fails"));
   three.li.dataset.step = "routing";
@@ -1990,17 +1993,6 @@ function guideCard(g) {
   if (!g.routing && g.source) {
     guideLoadGroups();
     const acts = el("div", "guide-acts");
-    const tp = GUIDE_TEMPLATES.map((k) => guideGroups?.templates?.find((x) => x.kind === k && !x.need && x.group?.members?.length)).find(Boolean);
-    if (tp) {
-      const name = t(GUIDE_TEMPLATE_NAMES[tp.kind] || tp.group.name);
-      const add = el("button", "text primary guide-go guide-tpl", t("Add “{name}”", { name }));
-      add.type = "button";
-      add.dataset.kind = tp.kind;
-      add.title = t(GUIDE_TEMPLATE_SAYS[tp.kind] || "") + "\n" + tp.group.members.join(" → ");
-      add.disabled = !!guideBusy;
-      add.onclick = (e) => { e.stopPropagation(); guideDo("guideTemplate", tp, name); };
-      acts.append(add);
-    }
     const open = el("button", "text guide-open", t("Open routing groups"));
     open.type = "button";
     open.dataset.feature = "routing";
@@ -2011,21 +2003,24 @@ function guideCard(g) {
     };
     acts.append(open);
     three.body.append(acts);
-    if (tp) three.body.append(el("span", "guide-say guide-tpl-say", t(GUIDE_TEMPLATE_SAYS[tp.kind] || "")));
+    // a template to start from, by the groups read (guideback.js)
+    self.guideOffer?.(acts, three.body);
   }
   list.append(three.li);
+  self.useForSteps?.(list, 4);
   card.append(list);
   return card;
 }
 
 // guideLoadGroups reads the groups and templates for step 3, once for
-// each count of models served, and draws the card again with them
+// each count of models served, and draws the card again with them and
+// the code that offers a template (guideback.js)
 function guideLoadGroups(again) {
   const key = String(state.served || 0);
   if (guideGroupsBusy || (!again && guideGroupsFor === key)) return;
   guideGroupsBusy = true;
   guideGroupsFor = key;
-  api("groups").then((gs) => { guideGroups = gs; }, () => { /* the step links to Routing still */ })
+  api("groups").then((gs) => { guideGroups = gs; return import("./guideback.js"); }).catch(() => { /* the step links to Routing still */ })
     .finally(() => { guideGroupsBusy = false; if (view === "agents" || mode === "panel") guideRedraw(); });
 }
 
@@ -4546,6 +4541,9 @@ async function load(again) {
   if (state?.configBlocked && !configBlockedAsked && $("#modal").hidden) configBlockedAsk(state.configBlocked);
   whatsNewOnce();
   recoveredOnce();
+  // what the user does with magpie: picks changed in another window, the
+  // question, the sidebar's More (usefor.js)
+  if (!gatewayMode) import("./usefor.js").then(() => self.useForLoad?.(again), () => {});
 }
 
 // recoveredOnce tells, once each, of a file of magpie's own a crash left
@@ -17294,7 +17292,7 @@ function setPanelTab(tab) {
   // no usage to show, no tab for it (nor for profiles: they open from the
   // foot), nor for a page a built-in plugin switched off (Routing)
   const b = tabs.querySelector(`[data-ptab="${tab}"]`);
-  if (!b || b.hidden || featureHides(b)) tab = "agents";
+  if (!b || b.hidden || featureHides(b) || useForOff.has(USEFOR_TABS[tab])) tab = "agents";
   closeProfiles();
   if (tab !== "usage") panelPeek = "";
   panelTab = tab;
@@ -17415,6 +17413,7 @@ if (mode === "panel") {
   tabs.setAttribute("role", "tablist");
   for (const b of tabs.querySelectorAll("button")) {
     b.setAttribute("role", "tab");
+    b.classList.toggle("uf-off", useForOff.has(USEFOR_TABS[b.dataset.ptab]));
     // Allowances picked is the reader opening them (#1588)
     b.onclick = () => { setPanelTab(b.dataset.ptab); if (panelTab === "usage") quotasOpened(); };
   }
@@ -19717,6 +19716,7 @@ async function loadSettings() {
   // the state's copy too, which the other pages draw from (#1433)
   prefs = state.settings = s;
   applyFeatures(s.builtins);
+  useForApply(s);
   // the WebDAV setup can have been changed from outside the window (magpie
   // webdav at the terminal): the page's copy of it is dropped, so the page
   // is drawn from a fresh read. Coming back to the window is safe with a
@@ -22483,7 +22483,7 @@ function navHides() {
   if (mode !== "window") return;
   // the reader's own order (navorder.js), imported only once there is one
   window.navArrange ? navArrange() : navList("Order").length && import("./navorder.js").then(navHides, () => {});
-  for (const b of $("#nav").querySelectorAll("button[data-view]")) b.hidden = gatewayHides(b.dataset.view) || featureHides(b) || navMine().includes(b.dataset.view);
+  for (const b of $("#nav").querySelectorAll("button[data-view]")) b.hidden = gatewayHides(b.dataset.view) || featureHides(b) || navMine().includes(b.dataset.view) || useForOff.has(b.dataset.view);
 }
 function applyFeatures(list) {
   if (!Array.isArray(list)) return;

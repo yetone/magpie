@@ -9,6 +9,7 @@
 // nothing on the core.
 import "./navorder.js";
 import "./guideback.js";
+import "./usefor.js"; // the row over these, drawn with them
 const navPagesOf = (nav) => [...nav.querySelectorAll(":scope > button[data-view]")]
   .filter((b) => !gatewayHides(b.dataset.view) && !featureHides(b))
   .map((b) => ({ v: b.dataset.view, name: (b.querySelector("span[data-t]") || b.querySelector("span"))?.textContent || b.textContent.trim(), plugin: "pluginPage" in b.dataset }));
@@ -110,6 +111,8 @@ function navPagesMenu(anchor) {
 
 window.renderNavPages = function () {
   window.guideBack(); // Get started, beside these (guideback.js)
+  // what the user does with magpie, over these (usefor.js)
+  window.useForRowDraw(); // not useForRow: that is the row's own id
   window.panelArtBack?.(); // the panel's artifacts, by the tray's options (plugins/library/panelart.js)
   const row = $("#navPagesRow"), nav = $("#nav");
   if (!row) return;

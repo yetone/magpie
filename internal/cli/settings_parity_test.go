@@ -369,6 +369,9 @@ var notYet = map[string]string{
 	"POST /api/settings/full-context":            S2, // api.go
 	"POST /api/settings/github-token":            S2, // api.go
 	"POST /api/settings/guide":                   W,  // api.go
+	"POST /api/usefor":                           W,  // usefor.go: the sidebar's pages, by what the user does with magpie
+	"POST /api/usefor/hint":                      W,  // usefor.go: the Agents page's offer put away
+	"POST /api/usefor/show":                      W,  // usefor.go: a page brought back to the sidebar
 	"POST /api/settings/join":                    S2, // join.go: the join password, set or turned off
 	"POST /api/settings/log/reveal":              W,  // api.go
 	"POST /api/settings/login":                   S2, // api.go

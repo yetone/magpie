@@ -1419,6 +1419,23 @@ type Settings struct {
 	// Discord); Settings › General brings it back. Shown by default
 	// (@WJaunita45604 on X asked for them).
 	PanelArtHidden bool `json:"panelArtHidden,omitempty"`
+	// UseFor is what the user picked in "What do you want to do with
+	// magpie?" (usefor.go): the sidebar shows the pages those need, and
+	// the rest wait under More. "all" shows every page. It changes which
+	// pages show and nothing else: a built-in's switch in plugins.yml is
+	// never touched. Kept here, not in the page's storage, so the window,
+	// the tray panel and magpie web agree.
+	UseFor []string `json:"useFor,omitempty"`
+	// UseForChosen: the user picked (UseFor may be empty, the base pages
+	// alone). Until then every page shows, as it always has.
+	UseForChosen bool `json:"useForChosen,omitempty"`
+	// UseForShown are pages brought back to the sidebar after the pick:
+	// opened from More and kept, or come back by themselves once the user
+	// started using them (one toast each). A new pick starts it again.
+	UseForShown []string `json:"useForShown,omitempty"`
+	// UseForHintOff: a user from before the pick put away the Agents
+	// page's line that offers it.
+	UseForHintOff bool `json:"useForHintOff,omitempty"`
 	// CompactAt is the window told for a longer one when FullContext is
 	// off, in tokens: 0 is WorkingWindow (#876: 272K was the only one).
 	// A provider's or a model's own (ModelCompacts) comes before it.

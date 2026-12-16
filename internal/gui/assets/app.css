@@ -2511,7 +2511,7 @@ body.panel .view { padding-top: var(--ring-room); }
 .ptabs button { position: relative; z-index: 1; flex: 1; display: flex; align-items: center; justify-content: center; gap: 3px; height: 26px; border-radius: 7px; font-size: 12px; color: var(--muted); transition: color .15s, background-color .15s; }
 .ptabs button:hover:not(.on) { color: var(--fg-2); }
 .ptabs button.on { color: var(--mark); font-weight: calc(550 + var(--ui-shift, 0)); }
-.ptabs button[hidden] { display: none; }
+.ptabs button[hidden], .ptabs button.uf-off { display: none; }
 .ptabs em { font-style: normal; font-weight: calc(400 + var(--ui-shift, 0)); color: var(--faint); font-variant-numeric: tabular-nums; }
 body.panel[data-ptab="usage"] :is(#agents, #panelArt, #panelRouting, #panelUsage),
 body.panel[data-ptab="stats"] :is(#agents, #panelArt, #panelRouting, #panelQuota),

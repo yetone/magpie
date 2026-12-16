@@ -13,6 +13,18 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { reach } = require("./reader.cjs");
+
+// a menu item scrolled into the menu first: the menu scrolls inside itself
+// once Settings' "I use magpie to" row (usefor.js) puts the picker lower,
+// and Playwright's own scroll moves the view under it, which closes it
+async function pick(page, item) {
+  await item.evaluate((e) => {
+    const m = e.closest(".nav-pages-menu"), r = e.getBoundingClientRect(), q = m.getBoundingClientRect();
+    m.scrollTop += r.bottom > q.bottom ? r.bottom - q.bottom : r.top < q.top ? r.top - q.top : 0;
+  });
+  await item.click();
+}
 
 const assets = path.resolve(__dirname, "../assets");
 const BASE = "http://magpie.test/";
@@ -84,6 +96,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(await order(page), HOME, "home order at first");
       const homeGroups = await groups(page);
       assert.equal(homeGroups.length, 4, "the sidebar's groups are named");
+      await reach(page, page.locator(".nav-pages-pick"));
       await page.locator(".nav-pages-pick").click();
       await page.waitForSelector(".nav-pages-menu");
       assert.deepEqual(await menuOrder(page), HOME, "the menu lists every page, Providers too, in their order");
@@ -112,7 +125,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await page.locator('.nav-pages-menu [data-v="providers"]').getAttribute("aria-checked"), "true", "a drag ticks nothing off");
       assert.deepEqual(await kept(page), want, "kept");
       // hiding a page still works beside the order
-      await page.locator('.nav-pages-menu [data-v="sessions"]').click();
+      await pick(page, page.locator('.nav-pages-menu [data-v="sessions"]'));
       assert.equal(await page.locator('#nav button[data-view="sessions"]').isHidden(), true);
       await page.keyboard.press("Escape");
       assert.equal(await page.locator(".nav-pages-menu").count(), 0);
@@ -170,8 +183,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await arranged(page, ["routing", "groups", "providers", "agents", "sessions", "library", "artifacts", "gateway", "usage", "masking", "plugins"]);
 
       // Default order puts the pages and their groups back
+      await reach(page, page.locator(".nav-pages-pick"));
       await page.locator(".nav-pages-pick").click();
-      await page.locator(".nav-pages-reset").click();
+      await pick(page, page.locator(".nav-pages-reset"));
       assert.equal(await page.locator(".nav-pages-reset").isVisible(), false);
       assert.equal(await page.locator(".nav-pages-reset").innerText().catch(() => RESET[lang]), RESET[lang]);
       assert.deepEqual(await order(page), HOME);
