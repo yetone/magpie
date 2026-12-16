@@ -4445,12 +4445,12 @@ func (s *Server) codexCompact(w http.ResponseWriter, r *http.Request, body []byt
 		// format cannot let its compaction request through.
 		compactLocally()
 	} else if first := rec.status; lacksEndpoint(first) || itemNotFound(rec) || inputKindRefused(rec, err) || roleRefused(rec, err) || protectionRefused(first, rec.body.Bytes()) ||
-		summaryTooLarge(rec) || err != nil && protectionWords.MatchString(err.Error()) {
+		summaryTooLarge(rec) || summaryConnReset(body, rec, err) || err != nil && protectionWords.MatchString(err.Error()) {
 		who, msg := compactFailure(body, rec)
 		if err != nil {
 			msg = "broken off: " + err.Error()
 		}
-		log.Printf("codex compaction: %s answered %d (%s); asking again with the conversation as text", who, first, msg)
+		log.Printf("codex compaction: %s answered %d (%s, %d bytes); asking again with the conversation as text", who, first, msg, len(body))
 		rec, res, err = ask(r, plainCompact(body))
 		if late() {
 			local = lateSummary()
@@ -4685,16 +4685,48 @@ var systemRefusedWords = lazyre.New(`(?i)system messages are not allowed`)
 
 // summaryTooLarge is a summary request refused for its size: past the
 // vendor's byte cap (413; DeepSeek's "Failed to buffer the request body:
-// length limit exceeded", celestial_eagle_99230 on Discord) or past the
-// model's window. Codex's remote compaction asks nothing smaller after
-// either (it trims only by its token estimate against the catalog's
+// length limit exceeded", celestial_eagle_99230 on Discord), past the
+// model's window (overflowed), or a vendor's input-length 400/422 such as
+// "Check the input length and parameters" (AGI_on_the_way on X, a 900k-token
+// persistent Codex session). Codex's remote compaction asks nothing smaller
+// after either (it trims only by its token estimate against the catalog's
 // window, and a 1M window holds more bytes than the cap takes), so told
 // of it, Codex could neither compact nor go on. The summary is asked
 // again as text, its images left out and long outputs cut
 // (plainCompact), and compacted without a model when that is refused
 // too.
 func summaryTooLarge(rec *recorder) bool {
-	return rec.status == http.StatusRequestEntityTooLarge || overflowed(rec.status, rec.body.Bytes())
+	if rec.status == http.StatusRequestEntityTooLarge || overflowed(rec.status, rec.body.Bytes()) {
+		return true
+	}
+	return (rec.status == http.StatusBadRequest || rec.status == http.StatusUnprocessableEntity) &&
+		summaryInputLengthWords.Match(wordsOf(rec.body.Bytes()))
+}
+
+var summaryInputLengthWords = lazyre.New(`(?i)\b(?:check (?:the )?)?input length\b|request (?:body |payload )?(?:is )?too large|payload too large|entity too large|body too large`)
+
+// summaryConnResetMin is the smallest summary request body that falls back to
+// plainCompact when the upstream or proxy drops the connection mid-flight.
+// Small requests experiencing a transient network blip stay 502 so Codex can
+// retry them without degrading to a lossy local summary.
+const summaryConnResetMin = 256 << 10
+
+// summaryResetWords matches a confirmed TCP/socket drop or reset (not an
+// offline host or refused port), as a proxy or upstream closes a connection
+// carrying a multi-megabyte compaction payload (AGI_on_the_way on X: 900k-token
+// persistent session hitting ECONNRESET and deadlocking the thread).
+var summaryResetWords = lazyre.New(`(?i)\b(?:ECONNRESET|ECONNABORTED|EPIPE|ConnectionClosed)\b|connection (?:was )?(?:reset|aborted|closed)|forcibly closed|broken pipe|unexpected EOF|http2: (?:client connection lost|client connection force closed|server sent GOAWAY)`)
+
+// summaryConnReset is a large summary request whose connection was reset or
+// closed unexpectedly while sending or waiting for the summary.
+func summaryConnReset(body []byte, rec *recorder, err error) bool {
+	if len(body) < summaryConnResetMin {
+		return false
+	}
+	if rec.status == http.StatusBadGateway {
+		return summaryResetWords.Match(wordsOf(rec.body.Bytes()))
+	}
+	return err != nil && summaryResetWords.MatchString(err.Error())
 }
 
 func summaryTurnLimited(status int, body []byte) bool {

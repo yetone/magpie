@@ -374,6 +374,57 @@ func TestCodexBusy(t *testing.T) {
 	}
 }
 
+// Codex requests carrying a Codex User-Agent/originator under a custom named
+// key still count in CodexBusy and update codexDone so KeepCodexAppOnItsProvider
+// does not restart the Codex app's app-server mid-turn.
+func TestCodexBusyCustomKey(t *testing.T) {
+	fresh(t)
+	started, release := make(chan struct{}, 1), make(chan struct{})
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, `data: {"id":"c","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":"ok"}}]}`+"\n\n")
+		w.(http.Flusher).Flush()
+		started <- struct{}{}
+		<-release
+		io.WriteString(w, `data: {"id":"c","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+	}))
+	defer up.Close()
+	if err := provider.Save(provider.Provider{ID: "up", Name: "Up", Key: "k", Chat: up.URL + "/v1", Models: []string{"m"}}); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	gw := httptest.NewServer(s.Handler())
+	defer gw.Close()
+	var hold sync.WaitGroup
+	hold.Add(1)
+	go func() {
+		defer hold.Done()
+		req, _ := http.NewRequest("POST", gw.URL+"/v1/chat/completions", strings.NewReader(`{"model":"up/m","stream":true,"messages":[{"role":"user","content":"hi"}]}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+Token+"-custom-key")
+		req.Header.Set("User-Agent", "codex_cli_rs/0.177.0")
+		res, err := http.DefaultClient.Do(req)
+		if err == nil {
+			io.Copy(io.Discard, res.Body)
+			res.Body.Close()
+		}
+	}()
+	<-started
+	if n, _ := s.CodexBusy(); n != 1 {
+		t.Fatalf("Codex with custom key in flight: %d, want 1", n)
+	}
+	close(release)
+	hold.Wait()
+	deadline := time.Now().Add(5 * time.Second)
+	for s.Busy().Requests != 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n, last := s.CodexBusy(); n != 0 || time.Since(last) > 5*time.Second {
+		t.Fatalf("after custom-key Codex request: %d %v", n, last)
+	}
+}
+
 // Keep awake holds sleep off for as long as other computers reach the
 // gateway, idle or not (eachg0 on X: a Mac sharing its gateway slept once
 // its agents had been idle past the grace, and a request from another

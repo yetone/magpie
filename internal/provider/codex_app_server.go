@@ -1071,9 +1071,46 @@ const sessionTurnTail = 512 << 10
 
 // sessionTurnMarks are the session lines that start and end a turn.
 var (
+	sessionEventMsg    = []byte(`"type":"event_msg"`)
 	sessionTurnStarted = []byte(`"type":"task_started"`)
 	sessionTurnEnds    = [][]byte{[]byte(`"type":"task_complete"`), []byte(`"type":"turn_aborted"`)}
 )
+
+// isSessionTurnEvent reports whether the mark at file offset off sits inside an
+// actual event_msg rollout line (not inside another rollout line's payload).
+// Reading only the line's prefix before off avoids truncating on huge
+// last_agent_message fields that follow the mark.
+func isSessionTurnEvent(f *os.File, off int64) bool {
+	const before = 512
+	from := max(off-before, 0)
+	var buf [before]byte
+	b := buf[:off-from]
+	n, err := f.ReadAt(b, from)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return false
+	}
+	b = b[:n]
+	if nl := bytes.LastIndexByte(b, '\n'); nl >= 0 {
+		b = b[nl+1:]
+	}
+	return bytes.Contains(b, sessionEventMsg)
+}
+
+// lastSessionMark finds the last index in b of mark that belongs to an
+// event_msg rollout line in f (where b starts at file offset from).
+func lastSessionMark(f *os.File, from int64, b, mark []byte) int {
+	for end := len(b); end > 0; {
+		i := bytes.LastIndex(b[:end], mark)
+		if i < 0 {
+			return -1
+		}
+		if isSessionTurnEvent(f, from+int64(i)) {
+			return i
+		}
+		end = i
+	}
+	return -1
+}
 
 // sessionTurnOpen is whether the session file at path ends inside a turn
 // started at since or later. A file that can't be read, or a turn whose
@@ -1108,10 +1145,10 @@ func sessionTurnOpen(path string, since time.Time) bool {
 		if _, err := f.ReadAt(b, from); err != nil && !errors.Is(err, io.EOF) {
 			return true
 		}
-		started := bytes.LastIndex(b, sessionTurnStarted)
+		started := lastSessionMark(f, from, b, sessionTurnStarted)
 		ended := -1
 		for _, m := range sessionTurnEnds {
-			ended = max(ended, bytes.LastIndex(b, m))
+			ended = max(ended, lastSessionMark(f, from, b, m))
 		}
 		switch {
 		case started < 0 && ended < 0:

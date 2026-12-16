@@ -148,6 +148,29 @@ func TestCodexAppServerWaitsForATurnTheFallbackServes(t *testing.T) {
 	}
 }
 
+// A non-event_msg rollout line (such as a tool output or nested object)
+// containing the raw bytes `"type":"task_complete"` or `"type":"turn_aborted"`
+// must not falsely end an active turn.
+func TestCodexTurnOpenIgnoresNonEventMarks(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, "sessions", "2026", "12", "17")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	stamp := `{"timestamp":"` + now.UTC().Format(time.RFC3339Nano) + `",`
+	body := stamp + `"type":"event_msg","payload":{"type":"task_started","turn_id":"1"}}` + "\n" +
+		stamp + `"type":"response_item","payload":{"type":"function_call_output","raw":{"type":"task_complete"}}}` + "\n" +
+		stamp + `"type":"response_item","payload":{"type":"function_call_output","raw":{"type":"turn_aborted"}}}` + "\n"
+	p := filepath.Join(dir, "rollout-non-event.jsonl")
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !codexTurnOpen(home, now, now.Add(-time.Minute)) {
+		t.Fatal("non-event_msg line with task_complete/turn_aborted falsely ended active turn")
+	}
+}
+
 // A request Codex begins while the step looked for an open turn and moved
 // the open chats (CodexBeforeAppEnd) holds the end to the next look: the
 // in-flight count read before them is out of date by then.
