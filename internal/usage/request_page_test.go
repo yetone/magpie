@@ -319,6 +319,37 @@ func TestRequestPageRanksModelAtEachProvider(t *testing.T) {
 			}
 		})
 	}
+	// Filtering by provider alone keeps only that provider's models in modelAt
+	// (not every other provider or local sessions). Filtering by model alone
+	// compares that model across providers.
+	for _, tc := range []struct {
+		name string
+		f    Filter
+		want []string
+	}{
+		{"provider only", Filter{Provider: "zcode"}, []string{ModelAtKey("zcode", "glm-5.3"), ModelAtKey("zcode", "kimi-k3")}},
+		{"model only", Filter{Model: "glm-5.3"}, []string{ModelAtKey("zhipu", "glm-5.3"), ModelAtKey("zcode", "glm-5.3")}},
+	} {
+		for path, page := range map[string]RequestPage{
+			"compact": buildRequestPage(Today, tc.f, 0, 100, gateway, nil),
+			"ledger":  pageFromLedger(Today, tc.f, 0, 100, all),
+		} {
+			t.Run(tc.name+"/"+path, func(t *testing.T) {
+				got := map[string]bool{}
+				for _, s := range page.By["modelAt"] {
+					got[s.ID] = true
+				}
+				if len(got) != len(tc.want) {
+					t.Fatalf("modelAt = %+v, want keys %v", page.By["modelAt"], tc.want)
+				}
+				for _, k := range tc.want {
+					if !got[k] {
+						t.Fatalf("modelAt missing %q: %+v", k, page.By["modelAt"])
+					}
+				}
+			})
+		}
+	}
 }
 
 // A Claude message written again in another file (a resumed or forked

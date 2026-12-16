@@ -1206,7 +1206,12 @@ func (f Filter) Without(d string) Filter {
 	case "model":
 		f.Model = ""
 	case "modelAt":
-		f.Model, f.Provider = "", ""
+		// A "Model · provider" pick sets both provider and model; a filter on
+		// provider alone (or model alone) still narrows this breakdown so
+		// filtering by one provider doesn't list every other provider beside it.
+		if f.Provider != "" && f.Model != "" {
+			f.Model, f.Provider = "", ""
+		}
 	case "callerKey":
 		f.CallerKey = ""
 	}
