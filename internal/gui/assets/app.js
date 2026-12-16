@@ -13709,7 +13709,13 @@ function renderAccounts(a, p) {
     const until = l.until || !l.lapsed && quota?.[l.user]?.until;
     if (until) aq.append(Object.assign(planSpan({ until }), { className: "aq-until" }));
     // a Claude sign-in about to end, or ended, while not signed out yet
-    if (l.signInEnds && !l.lapsed) aq.append(signInEndSpan(l.signInEnds, "aq-until"));
+    if (l.signInEnds && !l.lapsed) {
+      aq.append(signInEndSpan(l.signInEnds, "aq-until"));
+      const again = el("button", "text aq-until aq-again", t("Sign in again"));
+      again.type = "button";
+      again.onclick = () => l.token ? startClaudeToken() : startSignIn(a.agent, false, undefined, { user: l.user });
+      aq.append(again);
+    }
     // Check in now (xwoffice_91592)
     const ci = !l.lapsed && quota?.[l.user];
     if (ci?.checkinKey && checkinDue(ci)) {
