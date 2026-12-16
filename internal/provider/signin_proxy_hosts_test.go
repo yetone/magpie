@@ -109,6 +109,8 @@ func TestClaudeProxySaid(t *testing.T) {
 	for _, c := range []struct{ line, choice, want string }{
 		{ccProxyEnded, p, ccProxyEnded + " — the proxy http://10.0.0.1:7890 hung up when asked for platform.claude.com: it may block that site, need a login, or not be an HTTP proxy. Test it, or sign in through another proxy"},
 		{"Couldn't log in: read ECONNRESET", p, "Couldn't log in: read ECONNRESET — the proxy http://10.0.0.1:7890 hung up when asked for platform.claude.com: it may block that site, need a login, or not be an HTTP proxy. Test it, or sign in through another proxy"},
+		{"Login failed: Socket is closed", p, "Login failed: Socket is closed — the proxy http://10.0.0.1:7890 hung up when asked for platform.claude.com: it may block that site, need a login, or not be an HTTP proxy. Test it, or sign in through another proxy"},
+		{"Couldn't log in: The socket connection was closed unexpectedly", p, "Couldn't log in: The socket connection was closed unexpectedly — the proxy http://10.0.0.1:7890 hung up when asked for platform.claude.com: it may block that site, need a login, or not be an HTTP proxy. Test it, or sign in through another proxy"},
 		{"Couldn't log in: proxy refused the connection", p, "Couldn't log in: proxy refused the connection — the proxy http://10.0.0.1:7890 refused to connect to platform.claude.com: it may block that site or need a login. Test it, or sign in through another proxy"},
 		{"Couldn't log in: Request failed with status code 400", p, "Couldn't log in: Request failed with status code 400"},
 		{ccProxyEnded, "direct", ccProxyEnded},

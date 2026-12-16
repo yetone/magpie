@@ -52,7 +52,10 @@ func SignInHosts(agent, site string) []string {
 // version), or answered it with anything but 200 (Claude Code's words).
 func proxyBroke(line string) (hungUp, refused bool) {
 	switch {
-	case strings.Contains(line, "Proxy connection ended before receiving CONNECT response"), strings.Contains(line, "ECONNRESET"):
+	case strings.Contains(line, "Proxy connection ended before receiving CONNECT response"),
+		strings.Contains(line, "ECONNRESET"),
+		strings.Contains(line, "Socket is closed"),
+		strings.Contains(line, "socket connection was closed"):
 		return true, false
 	case strings.Contains(line, "proxy refused the connection"):
 		return false, true
