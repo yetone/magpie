@@ -40,6 +40,7 @@ func TestCallTimeoutKeys(t *testing.T) {
 		{&mcpFile{Format: fmtCline}, "timeout", 900},
 		{&mcpFile{Format: fmtKimi}, "toolTimeoutMs", 900000},
 		{&mcpFile{Format: fmtKiro}, "timeout", 900000},
+		{&mcpFile{Format: fmtAnte}, "timeout", 900000},
 		{&mcpFile{Format: fmtGrok}, "tool_timeout_sec", 900},
 		{&mcpFile{Format: fmtOpenClaw}, "requestTimeoutMs", 900000},
 		{&mcpFile{Format: fmtPiNative}, "timeout", 900},

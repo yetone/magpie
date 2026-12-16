@@ -190,6 +190,11 @@ func (f *mcpFile) refsOf() envSyntax {
 		// (#1435): the server got the token, and with the variable unset
 		// dsh left the server out, saying its config is invalid.
 		return envSyntax{refDsh, refDsh}
+	case fmtAnte:
+		// Ante fills ${NAME} and ${NAME:-default} in command, each of args,
+		// env and headers values and url as a server connects, and fails a
+		// server with one unset and no default (docs.antigma.ai, extend/mcp)
+		return envSyntax{refDollar, refDollar}
 	case fmtKiro:
 		// Kiro expands ${VARIABLE_NAME} in mcp.json as it reads it
 		// (kiro.dev/docs/mcp/configuration), the ones its Mcp Approved Env

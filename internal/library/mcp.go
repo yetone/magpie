@@ -441,6 +441,12 @@ const (
 	// fmtFx is fx's ~/.fx/mcp.json (fx.go): a command with no type, a url
 	// with type http or sse, under "mcp" or mcpServers (key)
 	fmtFx
+	// fmtAnte is Ante's ~/.ante/mcp.json ($ANTE_HOME/mcp.json), the file
+	// shared by every profile that Ante reads and never writes: mcpServers
+	// of command/args/env or url/headers, no type or transport (v0.4 says
+	// to remove them), a url streamable HTTP and legacy SSE unsupported
+	// (docs.antigma.ai, extend/mcp)
+	fmtAnte
 )
 
 // mcpFile is the file an agent keeps its user-wide MCP servers in.
@@ -536,7 +542,7 @@ func (f *mcpFile) supports(s *Server) error {
 			return errDesktopURL
 		}
 	}
-	if s.Transport == "sse" && (f.Format == fmtCodex || f.Format == fmtGoose || f.Format == fmtDsh || f.Format == fmtPiNative || f.Format == fmtGrok || f.Format == fmtCommandCode || f.Format == fmtZed || f.Format == fmtKiro || f.Format == fmtTrae || f.Format == fmtLiveAgent || f.Format == fmtPIDesktop || f.Format == fmtOi || f.Format == fmtFreehand) {
+	if s.Transport == "sse" && (f.Format == fmtCodex || f.Format == fmtGoose || f.Format == fmtDsh || f.Format == fmtPiNative || f.Format == fmtGrok || f.Format == fmtCommandCode || f.Format == fmtZed || f.Format == fmtKiro || f.Format == fmtTrae || f.Format == fmtLiveAgent || f.Format == fmtPIDesktop || f.Format == fmtOi || f.Format == fmtFreehand || f.Format == fmtAnte) {
 		return errNoSSE
 	}
 	if f.Format == fmtOi {
@@ -905,6 +911,9 @@ var callKeys = map[mcpFormat]callKey{
 	// request's (amazon-q-developer-cli custom_tool.rs, 120000 unless
 	// set)
 	fmtKiro: {key: "timeout", per: 1000},
+	// docs.antigma.ai extend/mcp: timeout, in milliseconds, how long one
+	// tool call may run (ten minutes when unset or 0)
+	fmtAnte: {key: "timeout", per: 1000},
 	// fx's operation_timeout_ms: how long a request may go without an
 	// answer, in milliseconds (mcp_host/config.zig idle_ms, five minutes
 	// unless set)
@@ -1318,11 +1327,12 @@ func (f *mcpFile) encode(s *Server) ordered {
 				add("env", oiRefs(s.Env))
 			}
 		}
-	case fmtKiro, fmtTrae, fmtFreehand:
+	case fmtKiro, fmtTrae, fmtFreehand, fmtAnte:
 		// as the docs show them: command/args/env, or url/headers — no
 		// type, the entry's shape saying which (kiro.dev/docs/mcp/
 		// configuration); an SSE server never comes this far. FreeHand's
-		// own example writes the same keys (freehand/mcp.py)
+		// own example writes the same keys (freehand/mcp.py), and Ante's
+		// docs (docs.antigma.ai, extend/mcp)
 		if s.Remote() {
 			add("url", s.URL)
 			optional("headers", s.Headers)
@@ -1729,11 +1739,12 @@ func (f *mcpFile) decode(name string, m map[string]any) (*Server, bool) {
 		} else {
 			local(str(m, "command"), m["args"], env)
 		}
-	case fmtKiro, fmtTrae, fmtFreehand:
+	case fmtKiro, fmtTrae, fmtFreehand, fmtAnte:
 		// a url is streamable HTTP: the docs give no way to name SSE
 		// (kiro.dev/docs/mcp/configuration), so no transport in the entry
 		// is read as one; FreeHand speaks streamable HTTP to a url too
-		// (freehand/mcp.py)
+		// (freehand/mcp.py), and so does Ante, which ignores a type or
+		// transport (docs.antigma.ai, extend/mcp)
 		if u := str(m, "url"); u != "" {
 			remote("http", u, m["headers"])
 		} else {
@@ -2093,6 +2104,10 @@ var owned = map[mcpFormat][]string{
 	// FreeHand reads neither a type nor a transport: the entry's shape
 	// says which, and a url is streamable HTTP (freehand/mcp.py)
 	fmtFreehand: {"url", "headers", "command", "args", "env"},
+	// enabled_tools and a timeout magpie didn't write (callKeys) are the
+	// user's; Ante ignores a type or transport, and its v0.4 notes say to
+	// remove them (docs.antigma.ai, start/update)
+	fmtAnte: {"type", "transport", "url", "headers", "command", "args", "env"},
 	// description and oauth are the user's; a type or transport names
 	// only SSE to oi, which it refuses
 	fmtOi: {"type", "transport", "url", "headers", "command", "args", "env"},

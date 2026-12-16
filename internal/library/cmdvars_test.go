@@ -46,6 +46,7 @@ func TestCmdVarsPerAgent(t *testing.T) {
 		{"grok", mcpFile{Format: fmtGrok}, keep(dollar)},
 		{"gemini", mcpFile{Format: fmtGemini}, keep(dollar)},
 		{"omp, qoder, atomcode", mcpFile{Format: fmtOmp}, keep(dollar)},
+		{"ante", mcpFile{Format: fmtAnte}, keep(dollar)},
 		{"opencode", mcpFile{Format: fmtOpenCode}, keep(func(n string) string { return "{env:" + n + "}" })},
 		{"cursor", mcpFile{Format: fmtCursor}, keep(func(n string) string { return "${env:" + n + "}" })},
 		{"codex", mcpFile{Format: fmtCodex}, put},

@@ -811,6 +811,16 @@ func targetOf(a *agent.Agent) *Target {
 		t.Instructions = filepath.Join(d, "steering", "AGENTS.md")
 		t.MCP = &mcpFile{Path: filepath.Join(d, "settings", "mcp.json"), Format: fmtKiro}
 		t.Skills = filepath.Join(d, "skills")
+	case "ante":
+		// Ante reads the servers in mcp.json in its folder (a.Dir: ANTE_HOME,
+		// else ~/.ante) under mcpServers, shared by every profile, and never
+		// writes that file: ante mcp add writes settings.json, whose
+		// mcp_servers and a project's .mcp.json replace a server of the same
+		// name (docs.antigma.ai, extend/mcp). Its skills and AGENTS.md are
+		// left alone: it loads ~/.claude/skills and ~/.agents/skills, and an
+		// ~/.ante/AGENTS.md, even an empty one, would stop it falling back
+		// to ~/.claude/CLAUDE.md
+		t.MCP = &mcpFile{Path: filepath.Join(a.Dir, "mcp.json"), Format: fmtAnte}
 	case "juggler":
 		// Juggler reads its MCP servers from mcp.json in its config folder
 		// (agent.jugglerDir: JUGGLER_CONFIG_DIR, else ~/.juggler on macOS
@@ -1227,6 +1237,7 @@ var ownFolder = map[string]bool{
 	"hermes": true, "omp": true, "opencode": true, "mimocode": true, "droid": true,
 	"grok": true, "kigi": true, "commandcode": true, "atomcode": true, "qoder": true, "qoder-cn": true,
 	"minimax-code": true, "fx": true, "dsh": true, "qwen": true, "openclaw": true,
+	"ante": true,
 }
 
 // wslOwnFolder is the target of a, an agent in a running WSL distro that
