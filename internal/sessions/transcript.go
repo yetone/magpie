@@ -29,8 +29,8 @@ type Transcript struct {
 	TurnsBefore int `json:"turnsBefore,omitempty"`
 	// Tail is, for a gateway session (GatewayTranscriptAfter), its read
 	// stopped at transcriptMax: a read from Next gives more. Its Cut
-	// also says turns were dropped before the ones kept.
-	Tail  bool `json:"-"`
+	// also says a recorded part or partial line was clipped on disk.
+	Tail  bool `json:"tail,omitempty"`
 	size  int  // characters of Parts' text, kept up as they are added
 	whole bool
 }
@@ -39,6 +39,12 @@ type Transcript struct {
 // From, TranscriptAfter's n), when t stops before the session's end; 0
 // when it reaches it.
 func (t Transcript) Next() int {
+	if t.Source == "gateway" {
+		if !t.Tail {
+			return 0
+		}
+		return t.From + len(t.Parts)
+	}
 	if !t.Cut {
 		return 0
 	}

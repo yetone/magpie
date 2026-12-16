@@ -40,8 +40,8 @@ func TestGatewayConversationManyTurnsShareFile(t *testing.T) {
 		t.Fatalf("one session should use one file: %d %v", len(entries), err)
 	}
 	tr, err := GatewayTranscript("pi", "s")
-	if err != nil || tr.Captured != gatewayReadMax || !tr.Cut || tr.Parts[len(tr.Parts)-1].Text != "4199" {
-		t.Fatalf("recent turns missing: %+v %v", tr, err)
+	if err != nil || tr.Captured != 4200 || tr.Cut || tr.Tail || len(tr.Parts) != 4200 || tr.Parts[0].Text != "0" || tr.Parts[len(tr.Parts)-1].Text != "4199" {
+		t.Fatalf("all 4200 turns should be kept: captured=%d cut=%v tail=%v len=%d err=%v", tr.Captured, tr.Cut, tr.Tail, len(tr.Parts), err)
 	}
 }
 

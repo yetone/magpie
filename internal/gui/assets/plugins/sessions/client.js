@@ -1927,7 +1927,10 @@ magpie.plugin("sessions", (ctx) => {
       const after = (got.tr.from || 0) + got.tr.parts.length;
       api("sessions/transcript?agent=" + encodeURIComponent(s.agent) + "&id=" + encodeURIComponent(s.id) + (sub ? "&sub=" + encodeURIComponent(sub) : "") + "&after=" + after).then((more) => {
         if (talks.get(k) !== got) return;
-        got.tr = { ...got.tr, parts: [...got.tr.parts, ...(more?.parts || [])], cut: !!more?.cut && (more?.parts || []).length > 0 };
+        const moreParts = more?.parts || [];
+        const cut = got.tr.source === "gateway" ? !!more?.cut : !!more?.cut && moreParts.length > 0;
+        const tail = !!more?.tail && moreParts.length > 0;
+        got.tr = { ...got.tr, parts: [...got.tr.parts, ...moreParts], cut, tail };
         for (const currentBox of document.querySelectorAll(".sess-talk")) {
           if (currentBox.dataset.talk === k) drawTalk(currentBox, s, sub, find);
         }
@@ -2050,10 +2053,11 @@ magpie.plugin("sessions", (ctx) => {
     const fold = found?.closest(".sess-steps");
     if (fold) fold.open = true;
     if (found?.classList.contains("brief")) found.classList.add("full");
-    // a long session is read a part at a time: the rest of the agent's
-    // file is read when asked, never left out unsaid (usrname1833 on
-    // Discord). What the gateway kept has no rest to read.
-    if (got.tr?.cut && got.tr?.source !== "gateway") out.push(restButton(box, k, s, sub, find));
+    // a long session is read a part at a time: the rest is read when asked,
+    // never left out unsaid (usrname1833 on Discord). For gateway sessions,
+    // tail says more recorded turns follow; cut alone says a part was clipped
+    // when saved and has no next page.
+    if (got.tr?.source === "gateway" ? got.tr?.tail : got.tr?.cut) out.push(restButton(box, k, s, sub, find));
     else if (got.tr?.cut) out.push(el("p", "cx-none", t("There was more than is shown here")));
     out.push(el("p", "cx-src", t(got.tr?.source === "gateway" ? "Recorded gateway traffic only; earlier, expired or uncaptured content may be missing" : "Read from the agent's session file; magpie keeps no copy")));
     box.replaceChildren(...out);

@@ -306,10 +306,23 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 		s, ok := sessions.Find(q.Get("agent"), q.Get("id"))
 		if !ok {
 			if _, found := usage.GatewaySessionByID(q.Get("agent"), q.Get("id"), nil); found {
-				t, err := sessions.GatewayTranscript(q.Get("agent"), q.Get("id"))
+				a, id := q.Get("agent"), q.Get("id")
+				after, _ := strconv.Atoi(q.Get("after"))
+				var (
+					t   sessions.Transcript
+					err error
+				)
+				if find := sessions.NeedleOf(q.Get("find")); find != "" && after <= 0 {
+					t, err = sessions.GatewayTranscriptAt(a, id, find)
+				} else {
+					t, err = sessions.GatewayTranscriptAfter(a, id, after)
+				}
 				if err != nil {
 					fail(rw, err)
 					return
+				}
+				if after <= 0 {
+					t, _ = sessions.GatewayCounted(a, id, t)
 				}
 				writeJSON(rw, t)
 				return
@@ -574,14 +587,10 @@ func keptOf(only string) sessions.Kept {
 
 func sessionMarkdown(agentID, id string, keep sessions.Kept) (stem string, md []byte, err error) {
 	s, ok := sessions.Find(agentID, id)
-	var t sessions.Transcript
 	if !ok {
 		g, found := usage.GatewaySessionByID(agentID, id, nil)
 		if !found {
 			return "", nil, errors.New("no such session")
-		}
-		if t, err = sessions.GatewayTranscript(agentID, id); err != nil {
-			return "", nil, err
 		}
 		s = gatewaySession(g)
 	}
@@ -595,7 +604,7 @@ func sessionMarkdown(agentID, id string, keep sessions.Kept) (stem string, md []
 	if ok {
 		err = sessions.WriteMarkdownKept(&b, s, wslName(name, s), keep)
 	} else {
-		err = sessions.WriteGatewayMarkdownKept(&b, s, name, t, keep)
+		err = sessions.WriteGatewaySessionMarkdownKept(&b, s, name, keep)
 	}
 	if err != nil {
 		return "", nil, err

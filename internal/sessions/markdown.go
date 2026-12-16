@@ -6,6 +6,7 @@ package sessions
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"fmt"
 	"io"
@@ -76,8 +77,28 @@ func WriteGatewayMarkdownKept(w io.Writer, s Session, name string, t Transcript,
 	})
 }
 
-func writeMarkdown(w io.Writer, s Session, name, fromKey, from string, cut bool, keep Kept, parts func(func(Part) bool) error) error {
+// WriteGatewaySessionMarkdownKept streams the whole conversation magpie's
+// gateway recorded for s without transcriptMax or per-part display cuts.
+func WriteGatewaySessionMarkdownKept(w io.Writer, s Session, name string, keep Kept) error {
+	var body bytes.Buffer
+	cut := false
+	err := writeMarkdownBody(&body, keep, func(each func(Part) bool) error {
+		var readErr error
+		_, cut, readErr = readGatewayParts(s.Agent, s.ID, func(_ bool, p Part) bool { return each(p) })
+		return readErr
+	})
+	if err != nil {
+		return err
+	}
 	b := bufio.NewWriter(w)
+	writeMarkdownHead(b, s, name, "Recorded by", "magpie's gateway", cut, keep)
+	if _, err := body.WriteTo(b); err != nil {
+		return err
+	}
+	return b.Flush()
+}
+
+func writeMarkdownHead(b *bufio.Writer, s Session, name, fromKey, from string, cut bool, keep Kept) {
 	title := strings.TrimSpace(s.Title)
 	if title == "" {
 		title = "(no prompt)"
@@ -106,6 +127,19 @@ func writeMarkdown(w io.Writer, s Session, name, fromKey, from string, cut bool,
 		b.WriteString("\n*Only what the user and the agent said: thinking and tool calls are left out.*\n")
 	}
 	b.WriteString("\n---\n")
+}
+
+func writeMarkdown(w io.Writer, s Session, name, fromKey, from string, cut bool, keep Kept, parts func(func(Part) bool) error) error {
+	b := bufio.NewWriter(w)
+	writeMarkdownHead(b, s, name, fromKey, from, cut, keep)
+	if err := writeMarkdownBody(b, keep, parts); err != nil {
+		return err
+	}
+	return b.Flush()
+}
+
+func writeMarkdownBody(w io.Writer, keep Kept, parts func(func(Part) bool) error) error {
+	b := bufio.NewWriter(w)
 	who := ""
 	said := false
 	err := parts(func(p Part) bool {

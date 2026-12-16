@@ -25,10 +25,10 @@ import (
 )
 
 const gatewayTurnMax = 1 << 20
-const gatewayReadMax = 128
 
-// gatewaySessionMax is the most one session's turns of a day take, and
-// the largest such file read back, whatever the store may hold.
+// gatewaySessionMax is the default store limit (256 MiB), kept for quota tests.
+// A session's own day file follows settings.GatewayKeepBytes() rather than
+// staying capped at this default when the user raises or removes the limit.
 const gatewaySessionMax = settings.GatewayKeepMBDefault << 20
 
 // gatewayCutoff is the oldest a recorded turn may be at now, as the user
@@ -279,12 +279,8 @@ func saveGatewayTurn(turn GatewayTurn, generation uint64) error {
 	if err != nil {
 		return err
 	}
-	// and no more than the whole store may take, when that is less
-	most := int64(gatewaySessionMax)
-	if store, ok := settings.Shared().GatewayKeepBytes(); ok {
-		most = min(most, store)
-	}
-	if end+int64(len(b))+1 > most {
+	// no more than the store limit the user set; unlimited (-1) has no cap
+	if most, ok := settings.Shared().GatewayKeepBytes(); ok && end+int64(len(b))+1 > most {
 		return errors.New("gateway session exceeds storage limit")
 	}
 	// A process interrupted mid-append must not poison all later turns.
@@ -469,28 +465,23 @@ func gatewayHistoryMatch(kept, previous []Part) bool {
 }
 
 // gatewayEach tells fn each turn recorded of agent's session id since
-// cutoff, file by file in the order the days are listed, until fn returns
-// false; cut when a file ended on a line not yet whole. gatewayMu is held.
+// cutoff, file by file newest day first, until fn returns false; cut when a
+// file ended on a line not yet whole. gatewayMu is held.
 func gatewayEach(agent, id string, cutoff time.Time, fn func(GatewayTurn) bool) (cut bool, err error) {
+	return gatewayEachOrder(agent, id, cutoff, true, fn)
+}
+
+// gatewayEachOrder streams recorded turns for agent/id since cutoff either
+// newest day first (newestFirst) or chronologically (oldest day first, with
+// any legacy per-turn .json files merged in timestamp order with turns.jsonl).
+// gatewayMu is held.
+func gatewayEachOrder(agent, id string, cutoff time.Time, newestFirst bool, fn func(GatewayTurn) bool) (cut bool, err error) {
 	days, err := gatewayDays(gatewayDir(), cutoff)
 	if err != nil {
 		return false, err
 	}
-	var paths []string
-	for _, day := range days {
-		dir := filepath.Join(gatewayDir(), day, gatewayIdentity(agent, id))
-		entries, err := os.ReadDir(dir)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return cut, err
-		}
-		for _, e := range entries {
-			if e.Type().IsRegular() && (strings.HasSuffix(e.Name(), ".json") || e.Name() == "turns.jsonl") {
-				paths = append(paths, filepath.Join(dir, e.Name()))
-			}
-		}
+	if !newestFirst {
+		slices.Reverse(days)
 	}
 	more := true
 	keep := func(turn GatewayTurn) {
@@ -498,27 +489,66 @@ func gatewayEach(agent, id string, cutoff time.Time, fn func(GatewayTurn) bool) 
 			more = fn(turn)
 		}
 	}
-	for _, path := range paths {
+	ident := gatewayIdentity(agent, id)
+	for _, day := range days {
 		if !more {
 			break
 		}
-		f, err := os.Open(path)
+		dir := filepath.Join(gatewayDir(), day, ident)
+		entries, err := os.ReadDir(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return cut, err
 		}
-		if strings.HasSuffix(path, ".jsonl") {
-			var info os.FileInfo
-			info, err = f.Stat()
+		var legacyPaths []string
+		var jsonlPath string
+		for _, e := range entries {
+			if !e.Type().IsRegular() {
+				continue
+			}
+			switch {
+			case e.Name() == "turns.jsonl":
+				jsonlPath = filepath.Join(dir, e.Name())
+			case strings.HasSuffix(e.Name(), ".json"):
+				legacyPaths = append(legacyPaths, filepath.Join(dir, e.Name()))
+			}
+		}
+		var legacy []GatewayTurn
+		for _, path := range legacyPaths {
+			f, err := os.Open(path)
+			if err != nil {
+				return cut, err
+			}
+			data, err := io.ReadAll(io.LimitReader(f, gatewayTurnMax+1))
+			f.Close()
+			var turn GatewayTurn
+			if err == nil && (len(data) > gatewayTurnMax || json.Unmarshal(data, &turn) != nil) {
+				err = errors.New("unreadable gateway conversation")
+			}
+			if err != nil {
+				return cut, err
+			}
+			if turn.Agent == agent && turn.Session == id && !turn.Time.Before(cutoff) {
+				legacy = append(legacy, turn)
+			}
+		}
+		if !newestFirst && len(legacy) > 1 {
+			sort.SliceStable(legacy, func(i, j int) bool { return legacy[i].Time.Before(legacy[j].Time) })
+		}
+		li := 0
+		if jsonlPath != "" {
+			f, err := os.Open(jsonlPath)
+			if err != nil {
+				return cut, err
+			}
+			info, err := f.Stat()
 			if err != nil {
 				f.Close()
 				return cut, err
 			}
-			if info.Size() > gatewaySessionMax {
-				f.Close()
-				return cut, errors.New("gateway session exceeds storage limit")
-			}
-			var end int64
-			end, err = gatewayCompleteSize(f, info.Size())
+			end, err := gatewayCompleteSize(f, info.Size())
 			if err != nil {
 				f.Close()
 				return cut, err
@@ -532,88 +562,44 @@ func gatewayEach(agent, id string, cutoff time.Time, fn func(GatewayTurn) bool) 
 					f.Close()
 					return cut, errors.New("unreadable gateway conversation")
 				}
+				if !newestFirst {
+					for more && li < len(legacy) && !turn.Time.Before(legacy[li].Time) {
+						keep(legacy[li])
+						li++
+					}
+				}
 				keep(turn)
 			}
 			err = scan.Err()
-		} else {
-			// Read the original per-turn files until their retention expires.
-			var data []byte
-			data, err = io.ReadAll(io.LimitReader(f, gatewayTurnMax+1))
-			var turn GatewayTurn
-			if err == nil && (len(data) > gatewayTurnMax || json.Unmarshal(data, &turn) != nil) {
-				err = errors.New("unreadable gateway conversation")
-			}
-			if err == nil {
-				keep(turn)
+			f.Close()
+			if err != nil {
+				return cut, err
 			}
 		}
-		f.Close()
-		if err != nil {
-			return cut, err
+		for more && li < len(legacy) {
+			keep(legacy[li])
+			li++
 		}
 	}
 	return cut, nil
 }
 
-// GatewayTranscript reads recent captured exchanges. Remove only matching
-// history prefixes, never equal text found elsewhere in a chat.
-func GatewayTranscript(agent, id string) (Transcript, error) {
-	return GatewayTranscriptAfter(agent, id, 0)
-}
-
-// GatewayTranscriptAfter is GatewayTranscript from the part after the
-// first after it keeps, numbered as TranscriptAfter numbers a file's
-// parts, and From says after: the rest of a session whose read stopped
-// at transcriptMax. Tail says that read stopped there, so a read from
-// Next gives more; Cut says only that more was recorded than is kept,
-// its first turns dropped past the gatewayReadMax kept too, which no
-// read from further on gives back.
-func GatewayTranscriptAfter(agent, id string, after int) (Transcript, error) {
-	out := Transcript{Parts: []Part{}, Source: "gateway", From: max(0, after)}
-	i := 0
-	emit := func(in bool, p Part) bool {
-		if _, ok := keep(p); !ok {
-			return true
-		}
-		i++
-		if i <= after {
-			return true
-		}
-		if !out.add(in, p) {
-			out.Tail = true
-			return false
-		}
-		return true
-	}
+// readGatewayParts streams every part recorded of agent's session id in
+// chronological order, deduplicating replayed history prefixes, until fn
+// returns false. It does not drop older turns or cap total characters, so
+// pagination, search, turn counting and Markdown export all read the whole
+// recorded conversation.
+func readGatewayParts(agent, id string, fn func(in bool, p Part) bool) (captured int, cut bool, err error) {
 	if agent == "" || id == "" {
-		return out, errors.New("no such session")
+		return 0, false, errors.New("no such session")
 	}
 	cutoff := gatewayCutoff(settings.Shared(), time.Now())
 	gatewayMu.Lock()
 	defer gatewayMu.Unlock()
-	var turns []GatewayTurn
-	cut, err := gatewayEach(agent, id, cutoff, func(turn GatewayTurn) bool {
-		turns = append(turns, turn)
-		if len(turns) > gatewayReadMax*2 {
-			sort.SliceStable(turns, func(i, j int) bool { return turns[i].Time.Before(turns[j].Time) })
-			turns = slices.Clone(turns[len(turns)-gatewayReadMax:])
-			out.Cut = true
-		}
-		return true
-	})
-	out.Cut = out.Cut || cut
-	if err != nil {
-		return out, err
-	}
-	sort.SliceStable(turns, func(i, j int) bool { return turns[i].Time.Before(turns[j].Time) })
-	if len(turns) > gatewayReadMax {
-		turns = turns[len(turns)-gatewayReadMax:]
-		out.Cut = true
-	}
 	var previous, system []Part
-	for _, turn := range turns {
-		out.Captured++
-		out.Cut = out.Cut || turn.Cut
+	fileCut, err := gatewayEachOrder(agent, id, cutoff, false, func(turn GatewayTurn) bool {
+		captured++
+		cut = cut || turn.Cut
 		// Context is kept independently because it is repeated before every
 		// request's conversation, rather than being a new conversational turn.
 		var context, input []Part
@@ -626,8 +612,8 @@ func GatewayTranscriptAfter(agent, id string, after int) (Transcript, error) {
 		}
 		if !slices.Equal(context, system) {
 			for _, p := range context {
-				if !emit(true, p) {
-					return out, nil
+				if !fn(true, p) {
+					return false
 				}
 			}
 			system = context
@@ -651,14 +637,14 @@ func GatewayTranscriptAfter(agent, id string, after int) (Transcript, error) {
 				}
 			}
 			for _, p := range parts {
-				if !emit(true, p) {
-					return out, nil
+				if !fn(true, p) {
+					return false
 				}
 			}
 		}
 		for _, p := range turn.Output {
-			if !emit(false, p) {
-				return out, nil
+			if !fn(false, p) {
+				return false
 			}
 		}
 		if matched {
@@ -666,6 +652,113 @@ func GatewayTranscriptAfter(agent, id string, after int) (Transcript, error) {
 		} else {
 			previous = append(slices.Clone(input), turn.Output...)
 		}
+		return true
+	})
+	return captured, cut || fileCut, err
+}
+
+// GatewayTranscript reads captured exchanges in chronological order. Remove
+// only matching history prefixes, never equal text found elsewhere in a chat.
+func GatewayTranscript(agent, id string) (Transcript, error) {
+	return GatewayTranscriptAfter(agent, id, 0)
+}
+
+// GatewayTranscriptAfter is GatewayTranscript from the part after the
+// first after it keeps, numbered as TranscriptAfter numbers a file's
+// parts, and From says after: the rest of a session whose read stopped
+// at transcriptMax. Tail says that read stopped there, so a read from
+// Next gives more; Cut is also true when a recorded part or partial line
+// was clipped on disk.
+func GatewayTranscriptAfter(agent, id string, after int) (Transcript, error) {
+	out := Transcript{Parts: []Part{}, Source: "gateway", From: max(0, after)}
+	i := 0
+	captured, cut, err := readGatewayParts(agent, id, func(in bool, p Part) bool {
+		if _, ok := keep(p); !ok {
+			return true
+		}
+		i++
+		if i <= after {
+			return true
+		}
+		if !out.add(in, p) {
+			out.Tail = true
+			return false
+		}
+		return true
+	})
+	out.Captured = captured
+	out.Cut = out.Cut || cut
+	return out, err
+}
+
+// GatewayTranscriptAt is TranscriptAt for a session magpie's gateway recorded,
+// starting near the first part matching needle when it falls past transcriptMax.
+func GatewayTranscriptAt(agent, id, needle string) (Transcript, error) {
+	if needle == "" {
+		return GatewayTranscript(agent, id)
 	}
-	return out, nil
+	at, saidAt, n, size, sizeAt, saidSize := -1, -1, 0, 0, 0, 0
+	if _, _, err := readGatewayParts(agent, id, func(_ bool, p Part) bool {
+		p, ok := keep(p)
+		if !ok {
+			return true
+		}
+		if searched(p) {
+			if _, hit := hitIn(p, needle); hit {
+				if at < 0 {
+					at, sizeAt = n, size
+				}
+				if said(p) && saidAt < 0 {
+					saidAt, saidSize = n, size
+				}
+			}
+		}
+		n++
+		size += len(p.Text)
+		return saidAt < 0
+	}); err != nil {
+		return Transcript{Parts: []Part{}, Source: "gateway"}, err
+	}
+	if saidAt >= 0 {
+		at, sizeAt = saidAt, saidSize
+	}
+	if at < 0 || sizeAt < transcriptMax {
+		return GatewayTranscript(agent, id)
+	}
+	return GatewayTranscriptAfter(agent, id, max(0, at-transcriptLead))
+}
+
+// GatewayTurnsOf counts user turns across the whole recorded gateway session,
+// and those among the first before parts kept (mirroring TurnsOf).
+func GatewayTurnsOf(agent, id string, before int) (all, inBefore int, err error) {
+	i := 0
+	_, _, err = readGatewayParts(agent, id, func(_ bool, p Part) bool {
+		p, ok := keep(p)
+		if !ok {
+			return true
+		}
+		if turn(p) {
+			all++
+			if i < before {
+				inBefore++
+			}
+		}
+		i++
+		return true
+	})
+	return all, inBefore, err
+}
+
+// GatewayCounted fills Turns and TurnsBefore when t holds only part of a
+// recorded gateway session (it stopped at Tail or starts past From).
+func GatewayCounted(agent, id string, t Transcript) (Transcript, error) {
+	if !t.Tail && t.From <= 0 {
+		return t, nil
+	}
+	all, before, err := GatewayTurnsOf(agent, id, t.From)
+	if err != nil {
+		return t, err
+	}
+	t.Turns, t.TurnsBefore = all, before
+	return t, nil
 }
