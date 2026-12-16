@@ -1259,9 +1259,9 @@ func parse(reply string) ([]found, error) {
 // (State.Keep), each from s, and counts the new ones. Each rests on words
 // written in a user turn (their, as bare gives them): one without is the
 // assistant's own instructions or notes said back, or made up, and is
-// dropped. A kind not known is a fact; a project scope
-// without a project is everyone's, and a scope not said is the kind's
-// (memory.DefaultScope).
+// dropped. A kind not known is a fact; a project scope without a project
+// folder is left out, never everyone's (#10450), and a scope not said is
+// the kind's (memory.DefaultScope).
 //
 // One whose words a program wrote, not the user (#9006), is one of
 // programKinds or dropped, and its project's whatever the model said, or
@@ -1314,9 +1314,13 @@ func keep(fs []found, s sessions.Session, proj *memory.Project, their words, act
 		switch strings.ToLower(strings.TrimSpace(f.Scope)) {
 		case "global":
 		case "project":
-			if proj != nil {
-				scope = "project:" + proj.Key
+			if proj == nil {
+				// no folder to keep it for: a project's memory isn't
+				// everyone's (#10450)
+				log.Printf("memdistill: %s/%s: a project memory has no project folder, left out", s.Agent, s.ID)
+				continue
 			}
+			scope = "project:" + proj.Key
 		default:
 			// none said: by kind, as memory_save keeps it
 			scope = memory.DefaultScope(kind, proj)

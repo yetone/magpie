@@ -210,6 +210,49 @@ func TestUnsaidScopeFollowsKind(t *testing.T) {
 	}
 }
 
+// #10450: a finding that says scope project in a session with no folder
+// to keep it for (no cwd, or a relative one) is left out, never saved as
+// everyone's; an explicit global stays everyone's.
+func TestExplicitProjectWithoutFolderIsDropped(t *testing.T) {
+	for _, keep := range []bool{false, true} {
+		for _, cwd := range []string{"", "relative/dir"} {
+			t.Run(fmt.Sprintf("keep=%v cwd=%q", keep, cwd), func(t *testing.T) {
+				sb := newSandbox(t)
+				on(t, "")
+				if _, err := SetKeep(keep); err != nil {
+					t.Fatal(err)
+				}
+				sb.session("s", time.Hour, "本项目的集成测试端口固定为 5439", "好的").Cwd = cwd
+				sb.reply = func(string) (string, error) {
+					return `[{"text":"本项目的集成测试端口固定为 5439","kind":"fact","scope":"project","quote":"本项目的集成测试端口固定为 5439"}]`, nil
+				}
+				r, err := Run(context.Background(), "auto/m", sb.complete)
+				if err != nil || r.Read != 1 || r.Added != 0 {
+					t.Fatalf("%+v %v", r, err)
+				}
+				if ms := memories(t); len(ms) != 0 {
+					t.Fatalf("a project memory with no folder was kept as %s: %+v", ms[0].Scope, ms[0])
+				}
+			})
+		}
+	}
+	t.Run("explicit global", func(t *testing.T) {
+		sb := newSandbox(t)
+		on(t, "")
+		sb.session("s", time.Hour, "回答用中文", "好").Cwd = ""
+		sb.reply = func(string) (string, error) {
+			return `[{"text":"回答用中文","kind":"preference","scope":"global","quote":"回答用中文"}]`, nil
+		}
+		r, err := Run(context.Background(), "auto/m", sb.complete)
+		if err != nil || r.Read != 1 || r.Added != 1 {
+			t.Fatalf("%+v %v", r, err)
+		}
+		if ms := memories(t); len(ms) != 1 || ms[0].Scope != memory.Global {
+			t.Fatalf("kept %+v", ms)
+		}
+	})
+}
+
 // What the model is sent: the user's and the assistant's words, not
 // thinking or tool calls; the memories already known; and instructions
 // that name neither the app nor a vendor.

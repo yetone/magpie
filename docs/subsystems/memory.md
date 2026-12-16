@@ -75,7 +75,10 @@ A new memory given no scope goes where `DefaultScope` says: everywhere for
 and everywhere when there is none (`TestDefaultScopeByKind`). `memory_save`
 (where a save naming no kind holds everywhere), memdistill (a finding that
 says neither global nor project, `TestUnsaidScopeFollowsKind`) and the
-Memory tab's Add all default this way (nonamelane, #8188).
+Memory tab's Add all default this way (nonamelane, #8188). A memdistill
+finding that says scope `project` when the conversation has no project
+folder is left out, never saved as everyone's
+(`TestExplicitProjectWithoutFolderIsDropped`, #10450).
 `Forget` archives; `Remove` deletes.
 
 ## Runtime paths
