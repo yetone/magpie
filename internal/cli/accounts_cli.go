@@ -36,7 +36,7 @@ func accountsCmd(args []string) error {
 	if len(args) > 1 && args[1] == "discovery" {
 		return accountsDiscoveryCmd(args[2:])
 	}
-	const usage = "usage: magpie accounts [claude|codex|grok|copilot|gemini|antigravity|zed|factory|mimo|<plugin>] [--json] | magpie accounts add <claude|codex|gemini|antigravity|zed|factory|mimo|<plugin>> | magpie accounts add copilot [--host <name>.ghe.com] | magpie accounts import <codex|claude|antigravity|factory|<plugin>> <file>... [--yes] | magpie accounts import codex <file>... --access-only [--yes] | magpie accounts access-only codex <email> [on|off] | magpie accounts refresh [--json] | magpie accounts checkin [--json] | magpie accounts switch|forget <claude|codex|gemini|antigravity|zed|factory|mimo|<plugin>> <email> | magpie accounts switch <claude|codex> next | magpie accounts switch|forget copilot <login>[@<name>.ghe.com] [--host <name>.ghe.com] | magpie accounts project <gemini|antigravity> <email> <gcp-project-id> | magpie accounts alias <agent|<plugin>> <email> [<name>|--clear] | magpie accounts switch-only <codex|claude|agy-cli> [on|off] | magpie accounts auto-switch <codex|claude|agy-cli> [on|off] | magpie accounts apart claude [on|off] | magpie accounts signin <workbuddy|workbuddy-ai> [switch|forget <name>]"
+	const usage = "usage: magpie accounts [claude|codex|grok|copilot|gemini|antigravity|zed|factory|mimo|<plugin>] [--json] | magpie accounts add <claude|codex|gemini|antigravity|zed|factory|mimo|<plugin>> | magpie accounts add copilot [--host <name>.ghe.com] | magpie accounts import <codex|claude|antigravity|factory|<plugin>> <file>... [--yes] | magpie accounts import codex <file>... --access-only [--yes] | magpie accounts access-only codex <email> [on|off] | magpie accounts pi [<email>|off] | magpie accounts refresh [--json] | magpie accounts checkin [--json] | magpie accounts switch|forget <claude|codex|gemini|antigravity|zed|factory|mimo|<plugin>> <email> | magpie accounts switch <claude|codex> next | magpie accounts switch|forget copilot <login>[@<name>.ghe.com] [--host <name>.ghe.com] | magpie accounts project <gemini|antigravity> <email> <gcp-project-id> | magpie accounts alias <agent|<plugin>> <email> [<name>|--clear] | magpie accounts switch-only <codex|claude|agy-cli> [on|off] | magpie accounts auto-switch <codex|claude|agy-cli> [on|off] | magpie accounts apart claude [on|off] | magpie accounts signin <workbuddy|workbuddy-ai> [switch|forget <name>]"
 	agentID := func(s string) (string, error) {
 		switch strings.ToLower(s) {
 		case "claude", "cc":
@@ -149,6 +149,9 @@ func accountsCmd(args []string) error {
 	}
 	if len(args) > 1 && args[1] == "access-only" {
 		return accessOnlyCmd(args[2:])
+	}
+	if len(args) > 1 && args[1] == "pi" {
+		return piLoginCmd(args[2:])
 	}
 	if len(args) > 1 && args[1] == "refresh" {
 		return refreshAccounts(len(args) > 2 && args[2] == "--json")
@@ -1355,6 +1358,48 @@ func accessOnlyCmd(args []string) error {
 	} else {
 		fmt.Println(green.Render("✓"), "magpie renews", who+"'s sign-in again; the place it came from is signed out of it at the next renewal")
 	}
+	return nil
+}
+
+// piLoginCmd is `magpie accounts pi [<email>|off]`: pi's own ChatGPT
+// login signed in to one of magpie's saved ChatGPT accounts, as Codex is
+// switched between them (ErEbus on Discord), or out of it. With neither
+// it says which account pi uses.
+func piLoginCmd(args []string) error {
+	const usage = "usage: magpie accounts pi [<email>|off]"
+	if len(args) > 1 {
+		return fmt.Errorf("%s", usage)
+	}
+	cur, here := provider.PiLogin()
+	if !here {
+		return fmt.Errorf("Pi isn't set up on this computer")
+	}
+	if len(args) == 0 {
+		if cur == "" {
+			fmt.Println("Pi uses none of magpie's ChatGPT accounts")
+		} else {
+			fmt.Println(shownAccount("codex", cur))
+		}
+		return nil
+	}
+	if strings.EqualFold(args[0], "off") {
+		if cur == "" {
+			return nil
+		}
+		if err := provider.SetPiLogin(cur, false); err != nil {
+			return err
+		}
+		fmt.Println(green.Render("✓"), "Pi is signed out of", shownAccount("codex", cur))
+		return nil
+	}
+	user, err := accountNamed("codex", args[0])
+	if err != nil {
+		return err
+	}
+	if err := provider.SetPiLogin(user, true); err != nil {
+		return err
+	}
+	fmt.Println(green.Render("✓"), "Pi is signed in to", shownAccount("codex", user)+"; Pi renews it, and Codex isn't switched to it meanwhile")
 	return nil
 }
 

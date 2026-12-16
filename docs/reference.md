@@ -2885,6 +2885,18 @@ auto-switch <codex|claude> off`) turns magpie's own move off: the agent
 stays on the account you sign it in to, even once that is used up, till
 you pick another (xiaoyumuxi on Discord). It is on till you turn it off.
 
+Pi's own ChatGPT login (its `openai-codex` entry in `auth.json` under
+`PI_CODING_AGENT_DIR`, else `~/.pi/agent`) can be signed in to a saved
+ChatGPT account too (ErEbus on Discord): tick *Use in Pi* under ⋯ on its
+row under Providers › ChatGPT (or `magpie accounts pi <email>`; `off`
+signs Pi out of it again). It is off till you pick an account, and magpie
+writes no other entry of Pi's file. OpenAI renews an account's sign-in
+with a new token each time, so the account Pi uses is renewed in Pi's
+file, under Pi's own lock: magpie reads Pi's renewals back into its copy,
+and when both want a fresh token at once, the one that takes the lock
+second finds the other's and spends nothing. Codex isn't switched to that
+account meanwhile, and it isn't kept to an access token.
+
 *Only switch agy's sign-in* under Providers › Antigravity CLI (or
 `magpie accounts switch-only agy-cli on`) does the same for agy (#1908):
 magpie serves no request on those accounts, and using one signs agy in

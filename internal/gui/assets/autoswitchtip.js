@@ -74,7 +74,7 @@ window.autoSwitchBox = function (a, p, ls, kept) {
     if (say) box.append(el("div", "sign-in-moves", say));
   } else if (!autoOnly) {
     const opts = [{ v: "", name: t("the first account"), note: "", literalName: true }];
-    for (const l of ls) if (!l.lapsed && !l.accessOnly) opts.push({ v: l.user, name: shownText(p, l.user), note: "", literalName: true });
+    for (const l of ls) if (!l.lapsed && !l.accessOnly && !l.pi) opts.push({ v: l.user, name: shownText(p, l.user), note: "", literalName: true });
     const as = el("button", "sess-pick keep-as" + (keepAs ? " set" : ""));
     as.type = "button";
     as.title = t("The account {agent} stays signed in to", { agent: a.agentName });

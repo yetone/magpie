@@ -4490,6 +4490,16 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			change = func() error {
 				return provider.SetLoginAccessOnly(in.Agent, in.User, r.PathValue("action") == "access-only")
 			}
+		case "pi", "pi-off":
+			// pi's own ChatGPT login signed in to this account, or out of
+			// it (ErEbus on Discord)
+			if in.Agent != "codex" {
+				http.Error(rw, "only a ChatGPT account signs pi in", http.StatusBadRequest)
+				return
+			}
+			change = func() error {
+				return provider.SetPiLogin(in.User, r.PathValue("action") == "pi")
+			}
 		default:
 			http.NotFound(rw, r)
 			return

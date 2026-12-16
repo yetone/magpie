@@ -78,6 +78,10 @@ type Login struct {
 	// (codex_access_only.go): magpie never renews its sign-in, nor signs
 	// Codex in to it.
 	AccessOnly bool `json:"accessOnly,omitempty"`
+	// Pi is the ChatGPT account pi's own login uses, which the user
+	// picked (pi_login.go): renewed in pi's auth.json, and not one to
+	// switch Codex to while pi has it.
+	Pi bool `json:"pi,omitempty"`
 	// OffUntil is when an account the user stopped using for a while is
 	// used again by itself (login_off_until.go); nil for one that is on,
 	// or off until turned on again.
@@ -138,6 +142,10 @@ type savedLogin struct {
 	// is never refreshed, which would sign out the place it came from
 	// (codex_access_only.go).
 	AccessOnly bool `json:"accessOnly,omitempty"`
+	// Pi: the user signed pi's own ChatGPT login in to this account
+	// (pi_login.go). Its sign-in lives in pi's auth.json then, renewed
+	// there, and this copy follows it.
+	Pi bool `json:"pi,omitempty"`
 	// Refused is the Claude credential Anthropic refused (its version, in
 	// claude_auth.go): Lapsed holds while the account has that one, and
 	// says nothing of the one it is refreshed or signed in to next.
@@ -1198,6 +1206,11 @@ func rememberLogins(force bool) {
 		ls = upsertLogin(ls, l)
 		changed = true
 	}
+	// the account pi's own login uses, brought up to the tokens pi
+	// renewed it to (pi_login.go)
+	if piReadBack(ls) {
+		changed = true
+	}
 	// every magpie run from a terminal is a new process, which the 30
 	// seconds above don't hold for: one that would only move Seen on, and
 	// that recently, writes nothing (#1674)
@@ -1435,6 +1448,9 @@ func loginsNow(agent string) []Login {
 		if !using {
 			if l.Agent != "claude" {
 				lg.Lapsed = l.Lapsed
+			}
+			if l.Agent == "codex" && l.Pi {
+				lg.Pi = true
 			}
 			if l.Agent == "codex" && l.AccessOnly {
 				lg.AccessOnly = true
@@ -1705,6 +1721,10 @@ func switchSavedLogin(agent, user string) (from string, _ error) {
 	if agent == "codex" && target.AccessOnly {
 		return "", fmt.Errorf(errCodexAccessOnlySwitch, target.User)
 	}
+	if agent == "codex" && piHolds(*target) {
+		// one refresh token, one holder: Codex and pi would each spend it
+		return "", fmt.Errorf(errPiHolds, target.User)
+	}
 	if agent == "claude" {
 		// as Claude Code keeps it, if it has run on the account beside the
 		// one it is signed in to; never one that can't be used, which
@@ -1952,8 +1972,8 @@ func nextOnForget(agent, user string) string {
 // Claude setup-token one, which Claude Code is switched to by the user
 // alone (claude_token_env.go: its allowance can't be read, so magpie
 // can't tell when to move off or back), nor a ChatGPT account Codex
-// keeps in another folder (codexHeldIn).
-func switchable(l Login) bool { return !l.Token && !l.AccessOnly && l.home == "" }
+// keeps in another folder (codexHeldIn), nor one pi uses (pi_login.go).
+func switchable(l Login) bool { return !l.Token && !l.AccessOnly && !l.Pi && l.home == "" }
 
 func forgetLogin(agent, user string) (signedOut bool, err error) {
 	loginsMu.Lock()

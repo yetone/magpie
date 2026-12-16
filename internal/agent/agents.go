@@ -154,6 +154,14 @@ func init() {
 	// Claude Code's own sign-in is left where the user put it while its
 	// requests go through the gateway, which moves them to an account with
 	// room by itself (oreoft on Discord)
+	// pi's auth.json, where its own ChatGPT login is (provider/pi_login.go)
+	provider.PiAuthPath = func() string {
+		home, _ := homes()
+		if home == "" {
+			return ""
+		}
+		return filepath.Join(PiDir(home), "auth.json")
+	}
 	provider.ClaudeThroughMagpie = func() bool {
 		home, _ := homes()
 		at := here(home)

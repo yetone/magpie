@@ -107,6 +107,9 @@ func SetLoginAccessOnly(agent, user string, on bool) error {
 		if home := codexHeldIn(l); home != "" {
 			return fmt.Errorf("%s is signed in to Codex in %s, which renews its sign-in itself as it runs", l.User, home)
 		}
+		if l.Pi {
+			return fmt.Errorf(errPiHolds, l.User)
+		}
 	}
 	if l.AccessOnly == on {
 		return nil

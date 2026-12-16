@@ -332,6 +332,14 @@ func renewSaved(ctx context.Context, agent, user string, force bool, stale strin
 		}
 		return tok, codexOwnWorkspace(*l, accountID), nil
 	}
+	if agent == "codex" && l.Pi {
+		// the account pi is signed in to: renewed in pi's auth.json, as
+		// pi renews it, never in a copy whose refresh token would sign
+		// pi out (pi_login.go)
+		if tok, accountID, held, err := piRenew(ctx, *l, force, stale); held {
+			return tok, accountID, err
+		}
+	}
 	var auth []byte
 	switch agent {
 	case "codex":

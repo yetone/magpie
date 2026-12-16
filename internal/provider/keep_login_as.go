@@ -119,6 +119,9 @@ func SetKeepLoginAs(id, user string) error {
 	if to.AccessOnly {
 		return fmt.Errorf(errCodexAccessOnlySwitch, to.User)
 	}
+	if to.Pi {
+		return fmt.Errorf(errPiHolds, to.User)
+	}
 	if !p.KeepLogin || p.KeepLoginAs == "" {
 		// the order the gateway goes by now — the one signed in to
 		// first — is kept as the accounts' own, before the sign-in moves
