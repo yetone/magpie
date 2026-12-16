@@ -87,8 +87,13 @@ const (
 	// refuses the reasoning the first sealed (invalid_encrypted_content;
 	// npikng161274 on X).
 	stickKeep = 30 * 24 * time.Hour
-	// sticksKept is how many conversations, the latest, are kept on disk.
+	// sticksKept is how many conversations, the latest, are kept on disk,
+	// and what each in-memory stickKeep map trims back to past sticksMost.
 	sticksKept = 4096
+	// sticksMost bounds the in-memory stickKeep maps: past it, entries
+	// older than stickKeep go, and then the oldest down to sticksKept, so
+	// eviction runs at most once every sticksKept new conversations (#10395).
+	sticksMost = sticksKept * 2
 )
 
 // coldAfter is how long p's vendor keeps a prompt cached without it being
@@ -519,6 +524,35 @@ func stickOrder(t time.Time) int64 {
 		return math.MaxInt64
 	}
 	return t.UnixNano()
+}
+
+// trimByAge drops entries older than stickKeep once m passes most, and when
+// more than keep remain drops the oldest by stickOrder down to keep.
+func trimByAge[V any](m map[string]V, now time.Time, most, keep int, at func(V) time.Time) {
+	if len(m) <= most {
+		return
+	}
+	for k, v := range m {
+		if t := at(v); t.IsZero() || now.Sub(t) > stickKeep {
+			delete(m, k)
+		}
+	}
+	if len(m) <= keep {
+		return
+	}
+	ks := make([]keptStick, 0, len(m))
+	for k, v := range m {
+		ks = append(ks, keptStick{k, stickOrder(at(v))})
+	}
+	slices.SortFunc(ks, func(a, b keptStick) int {
+		if c := cmp.Compare(b.at, a.at); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.key, b.key)
+	})
+	for _, k := range ks[keep:] {
+		delete(m, k.key)
+	}
 }
 
 // writeSticks writes the conversations ks names to path as one JSON
@@ -978,13 +1012,12 @@ func strictStick(scope string, in http.Header, key string, written []byte) (stic
 		} else if pst, ok := stickOf(from); !ok || time.Since(pst.at) > stickKeep {
 			sticks.forks[at] = key // the one it was is gone
 		}
-		if len(sticks.forks) > 4096 {
-			for h, k := range sticks.forks {
-				if pst, ok := sticks.m[k]; !ok || time.Since(pst.at) > stickKeep {
-					delete(sticks.forks, h)
-				}
+		trimByAge(sticks.forks, time.Now(), sticksMost, sticksKept, func(k string) time.Time {
+			if pst, ok := sticks.m[k]; ok {
+				return pst.at
 			}
-		}
+			return time.Time{}
+		})
 		return st, had, false
 	}
 	from, ok := sticks.forks[at]
@@ -1900,13 +1933,7 @@ func answeredStanding(key string, c candidate, turn int, u Usage, stoodIn, withi
 	hour = hour.after(u, now)
 	sticks.m[key] = stick{rest: c.rest, who: c.who(), model: c.model, effort: c.effort, turn: turn, at: now, cacheRead: cacheRead, cacheWrite: cacheWrite, hour: hour, stoodIn: stoodIn, probed: probed, pin: pinOf(c.p), turnFor: max(now.Sub(asked), 0)}
 	delete(sticks.opening, key)
-	if len(sticks.m) > 4096 {
-		for k, st := range sticks.m {
-			if now.Sub(st.at) > stickKeep {
-				delete(sticks.m, k)
-			}
-		}
-	}
+	trimByAge(sticks.m, now, sticksMost, sticksKept, func(st stick) time.Time { return st.at })
 	sticks.Unlock()
 	noteSticks()
 }
@@ -2061,13 +2088,7 @@ func noteRefused(key, who string, ss [][sha256.Size]byte) {
 	}
 	r.at = now
 	refusedSeals.m[k] = r
-	if len(refusedSeals.m) > 4096 {
-		for k, r := range refusedSeals.m {
-			if now.Sub(r.at) > stickKeep {
-				delete(refusedSeals.m, k)
-			}
-		}
-	}
+	trimByAge(refusedSeals.m, now, sticksMost, sticksKept, func(r sealsRefused) time.Time { return r.at })
 }
 
 // withoutRefused takes out of a Responses request what who already
@@ -2368,19 +2389,15 @@ func noteOverflow(key string, c candidate, size int) {
 		overflowLearned.m[key] = m
 	}
 	m[c.p.ID+"\x00"+c.model] = refusedLong{at: now, bytes: size}
-	if len(overflowLearned.m) > 4096 {
-		for k, m := range overflowLearned.m {
-			old := true
-			for _, r := range m {
-				if now.Sub(r.at) <= stickKeep {
-					old = false
-				}
-			}
-			if old {
-				delete(overflowLearned.m, k)
+	trimByAge(overflowLearned.m, now, sticksMost, sticksKept, func(m map[string]refusedLong) time.Time {
+		var latest time.Time
+		for _, r := range m {
+			if r.at.After(latest) {
+				latest = r.at
 			}
 		}
-	}
+		return latest
+	})
 }
 
 // forgetOverflow drops what was remembered of c's model refusing this

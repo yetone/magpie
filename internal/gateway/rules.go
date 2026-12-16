@@ -259,6 +259,13 @@ type turnRule struct {
 	reqs, upAt, downAt int
 }
 
+func (tr turnRule) lastAt() time.Time {
+	if tr.answered.After(tr.at) {
+		return tr.answered
+	}
+	return tr.at
+}
+
 var turnRules = struct {
 	sync.Mutex
 	m map[string]turnRule // group|conversation → what its turn's rule was
@@ -679,6 +686,7 @@ func ruleIn(key string, g provider.Group, ms []provider.Member, req *Request, ag
 		if grown, ok := outgrown(g, ctx, hit, q); ok {
 			hit = grown
 			turnRules.m[key] = turnRule{turn: turn, said: tr.said, nth: tr.nth, use: hit.Use, n: hit.N, at: now, input: tr.input, intent: q.Intent, by: tr.by, effort: tr.effort, wanted: tr.wanted, answered: tr.answered, size: size, hour: tr.hour, cold: tr.cold, down: tr.down, reqs: tr.reqs + 1, upAt: tr.upAt, downAt: tr.downAt}
+			trimByAge(turnRules.m, now, sticksMost, sticksKept, turnRule.lastAt)
 			return hit
 		}
 		if up, ok := stepUp(g, ctx, tr, hit, q, steps); ok {
@@ -870,18 +878,8 @@ func ruleIn(key string, g provider.Group, ms []provider.Member, req *Request, ag
 		input, answered, hour, cold, by = cur.input, cur.answered, cur.hour, cur.cold, cur.by
 	}
 	turnRules.m[key] = turnRule{turn: turn, said: said, nth: nth, use: hit.Use, n: hit.N, at: now, input: input, intent: q.Intent, ruleIntent: ruleIntent, by: by, effort: hit.Pick, wanted: hit.Wanted, answered: answered, size: size, hour: hour, cold: cold, reqs: 1}
-	if len(turnRules.m) > 4096 {
-		for k, tr := range turnRules.m {
-			if now.Sub(tr.at) > stickKeep {
-				delete(turnRules.m, k)
-			}
-		}
-		for k, c := range turnRules.compacted {
-			if now.Sub(c.at) > stickKeep {
-				delete(turnRules.compacted, k)
-			}
-		}
-	}
+	trimByAge(turnRules.m, now, sticksMost, sticksKept, turnRule.lastAt)
+	trimByAge(turnRules.compacted, now, sticksMost, sticksKept, func(c compaction) time.Time { return c.at })
 	return hit
 }
 
