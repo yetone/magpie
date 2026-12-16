@@ -28,9 +28,11 @@ package gateway
 
 import (
 	"bufio"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -388,11 +390,11 @@ func saveSticks() {
 	ks := make([]keptStick, 0, len(sticks.m))
 	for k, st := range sticks.m {
 		if now.Sub(st.at) <= stickKeep {
-			ks = append(ks, keptStick{k, st.at})
+			ks = append(ks, keptStick{k, stickOrder(st.at)})
 		}
 	}
 	sticks.Unlock()
-	slices.SortFunc(ks, func(a, b keptStick) int { return b.at.Compare(a.at) })
+	slices.SortFunc(ks, func(a, b keptStick) int { return cmp.Compare(b.at, a.at) })
 	ks = ks[:min(len(ks), sticksKept)]
 	path := sticksPath()
 	if os.MkdirAll(filepath.Dir(path), 0o700) != nil {
@@ -420,10 +422,30 @@ func saveSticks() {
 }
 
 // keptStick is a conversation a write of the file keeps, and when it was
-// answered, to sort by.
+// answered, to sort by: as stickOrder gives it, 8 bytes where a time.Time
+// is 24, 74 KB less a write of 4,596 conversations.
 type keptStick struct {
 	key string
-	at  time.Time
+	at  int64
+}
+
+// stickOrderMaxSec is the first Unix second whose every nanosecond an
+// int64 no longer holds.
+const stickOrderMaxSec = math.MaxInt64 / 1_000_000_000
+
+// stickOrder is t to sort conversations by, newest first: its Unix
+// nanoseconds, or the largest for a time past what they hold (the year
+// 2262), so a time a hand-edited file holds there still sorts newest, as
+// Time.Compare sorts it. A time before 1678 never reaches it: stickKeep
+// leaves out what is more than 30 days old. The wall clock is compared,
+// not the monotonic reading Time.Compare uses when both times have one;
+// the two differ only after the clock is set, and then only in which
+// conversations of the same few seconds sort first.
+func stickOrder(t time.Time) int64 {
+	if t.Unix() >= stickOrderMaxSec {
+		return math.MaxInt64
+	}
+	return t.UnixNano()
 }
 
 // writeSticks writes the conversations ks names to path as one JSON
