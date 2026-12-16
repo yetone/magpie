@@ -13713,12 +13713,11 @@ function renderAccounts(a, p) {
       const c = creditsRow({ provider: "codex", user: l.user, windows: quota?.[l.user]?.windows }, "acc-credits");
       if (c) tools.append(c);
     }
+    // Access token only (codexticks.js), on the line once ticked
     if (a.agent === "codex" && !sub?.plugin && !l.active && (l.accessOnly || !l.lapsed)) {
-      const [ao, cb] = tick(t("Access token only"), !!l.accessOnly);
-      ao.classList.add("acc-access-only");
-      ao.title = t("magpie never renews this sign-in, so another computer signed in to it stays signed in. Once its access token expires, import it again.");
-      cb.onchange = () => accountAction("login/" + (cb.checked ? "access-only" : "renewed"), { agent: a.agent, user: l.user });
-      (l.accessOnly ? line : tools).append(ao);
+      const at = el("span");
+      at.hidden = 1, (l.accessOnly ? line : tools).append(at);
+      modDraw("codexTicks", () => import("./codexticks.js"), () => codexTicks(a, l, at));
     }
     const held = capHeldOf(quota?.[l.user], capFor);
     if (held) line.append(capHeldNote(held, held.cap, several, direct, !p?.capStop && p?.fallback?.length));

@@ -174,6 +174,7 @@ test("compat.js is the first of the page's own scripts", async () => {
   // plugincounts.js (Discover's counts) when the Plugins page loads;
   // navicons.js (the sidebar lists' marks) with the first list drawn;
   // autoswitchtip.js when a provider's accounts draw their switch;
+  // codexticks.js when a provider's accounts draw a Codex account not in use;
   // codexprojects.js when the open Codex app shows fewer projects;
   // pipecheck.js when Settings draws Models; relaycheck.js on Usage › Model
   // speed's first Check… press;
