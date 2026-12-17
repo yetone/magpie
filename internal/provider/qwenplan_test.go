@@ -51,8 +51,25 @@ func TestBailianTokenPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	const root = "https://token-plan.cn-beijing.maas.aliyuncs.com"
-	if p.Chat != root+"/compatible-mode/v1" || p.Anthropic != root+"/apps/anthropic" || p.Responses != "" || p.Decide != root+"/compatible-mode/v1" || p.DecideOnly() {
+	if p.Chat != root+"/compatible-mode/v1" || p.Anthropic != root+"/apps/anthropic" || p.Responses != root+"/compatible-mode/v1" || p.Decide != root+"/compatible-mode/v1" || p.DecideOnly() {
 		t.Fatalf("endpoints: %+v", p)
+	}
+	if got := p.Native("qwen4-max"); got != Chat {
+		t.Fatalf("native protocol %q, want %q", got, Chat)
+	}
+	for _, tc := range []struct {
+		name string
+		in   Provider
+		want string
+	}{
+		{"saved before", Provider{ID: "b", Preset: "bailian-token-plan", Key: "sk-sp-1", Chat: bailianTokenPlanBase}, bailianTokenPlanBase},
+		{"trailing slash", Provider{ID: "b", Preset: "bailian-token-plan", Key: "sk-sp-1", Chat: bailianTokenPlanBase + "/"}, bailianTokenPlanBase},
+		{"custom chat", Provider{ID: "b", Preset: "bailian-token-plan", Key: "sk-sp-1", Chat: "https://proxy.example/v1"}, ""},
+		{"custom responses", Provider{ID: "b", Preset: "bailian-token-plan", Key: "sk-sp-1", Chat: bailianTokenPlanBase, Responses: "https://proxy.example/v1"}, "https://proxy.example/v1"},
+	} {
+		if got := normalize(tc.in).Responses; got != tc.want {
+			t.Fatalf("%s: responses %q, want %q", tc.name, got, tc.want)
+		}
 	}
 	if u, err := p.DecideModelURL(context.Background(), BailianDecision); err != nil || u != root+"/compatible-mode/v1/systemone" {
 		t.Fatalf("asked at %q %v", u, err)

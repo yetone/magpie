@@ -239,6 +239,10 @@ var (
 	alibabaPlanTranscribers = []string{"qwen-audio-3.0-asr-flash"}
 )
 
+// bailianTokenPlanBase is Bailian Token Plan's OpenAI-compatible base, shared
+// by Chat Completions, Responses (#9203) and System One (Decide).
+const bailianTokenPlanBase = "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+
 // presets are ordered as they appear in the picker.
 var presets = []PresetDef{
 	{ID: "anthropic", Name: "Anthropic", Icon: "claude-color", Kind: KindVendor, Catalog: "anthropic",
@@ -553,13 +557,15 @@ var presets = []PresetDef{
 		Website: "https://platform.qianwenai.com/docs/token-plan/overview", KeysURL: "https://platform.qianwenai.com/home/analytics/token-plan/individual",
 		Models:  alibabaPlanModels,
 		Drawers: alibabaPlanDrawers, Videos: alibabaPlanVideos, Speakers: alibabaPlanSpeakers, Transcribers: alibabaPlanTranscribers},
-	// Bailian's also answers its decision model, decision-model, on
+	// Bailian's also serves the OpenAI Responses API at the same
+	// /compatible-mode/v1 base (Codex guide sets wire_api = "responses",
+	// #9203), and answers its decision model, decision-model, on
 	// System One at /compatible-mode/v1/systemone with the same key
 	// (token-plan-decision-model; the personal plan only), so a routing
 	// group can be classified by it
 	{ID: "bailian-token-plan", Name: "Bailian Token Plan", Short: "Bailian Plan", Icon: "bailian-color", Kind: KindVendor, Catalog: "alibaba-token-plan-cn, alibaba",
-		Chat: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", Anthropic: "https://token-plan.cn-beijing.maas.aliyuncs.com/apps/anthropic",
-		Decide:  "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+		Chat: bailianTokenPlanBase, Responses: bailianTokenPlanBase, Anthropic: "https://token-plan.cn-beijing.maas.aliyuncs.com/apps/anthropic",
+		Decide:  bailianTokenPlanBase,
 		Note:    "Alibaba Cloud Bailian · subscription",
 		Website: "https://help.aliyun.com/zh/model-studio/token-plan-overview", KeysURL: "https://bailian.console.aliyun.com/cn-beijing/subscription/token-plan/personal",
 		Models:  alibabaPlanModels,
