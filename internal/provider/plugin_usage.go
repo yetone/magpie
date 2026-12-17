@@ -201,6 +201,11 @@ func pluginLoginQuota(ctx context.Context, l Login) SubscriptionQuota {
 		q.Error = "no such plugin provider"
 		return q
 	}
+	// asked through the account's own proxy, whoever called: loginQuota
+	// sets it for its own reads, and a refresh of agy-tui's or agy-cli's
+	// card (agyTUICardFetches, agyAskedCard) and Switch automatically's
+	// read come here with the provider's alone (#10413)
+	ctx = ViaLogin(ctx, PluginID(pp.ID), l.User)
 	asked := readWhenAsked(pp.ID) && isAgyAsked(ctx)
 	autoOnly := pp.ID == agyCLIID && isAgyAutoReadCtx(ctx)
 	if usageWithheld[pp.ID] && !isAgySwitchReading(ctx) && !autoOnly && !asked {

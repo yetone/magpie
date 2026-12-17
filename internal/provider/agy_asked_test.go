@@ -60,7 +60,11 @@ func agyAskedWorldHow(t *testing.T) (ctx context.Context, on, other string, read
 		fmt.Fprintf(w, `{"plan":"Antigravity Pro","windows":[{"name":"7 days","used":40,"resetsAt":%q,"span":604800,"pool":"Gemini"}]}`, resets)
 	}))
 	t.Cleanup(vendor.Close)
-	t.Setenv("FAKE_USAGE", vendor.URL)
+	usageURL := vendor.URL
+	if agyFakeUsageHost != "" {
+		usageURL = "http://" + agyFakeUsageHost + "/usage"
+	}
+	t.Setenv("FAKE_USAGE", usageURL)
 	t.Cleanup(plugin.Settle)
 	forget := func() {
 		loginUsageCache.Lock()
@@ -120,6 +124,11 @@ func agyAskedWorldHow(t *testing.T) (ctx context.Context, on, other string, read
 			return append([]string(nil), gotUsageCmdOnly...)
 		}
 }
+
+// agyFakeUsageHost, when set, is the name agyAskedWorld's plugin reads usage
+// from in place of its local vendor: one no request reaches but through a
+// proxy that answers for it (a loopback address is never sent through one).
+var agyFakeUsageHost string
 
 // agyFakeReply, when set, answers agyAskedWorld's usage reads in place of
 // its 40% Gemini week.
@@ -589,5 +598,40 @@ func TestAgyCLIManualRefreshPerAccount(t *testing.T) {
 	}
 	if len(subs) != 1 || !strings.Contains(subs[0].Error+subs[0].ReadError, "older than "+agyPrintOnlyMin) {
 		t.Fatalf("old agy-cli refresh = %+v", subs)
+	}
+}
+
+// A refresh of agy's card read the account's usage through the provider's
+// proxy alone: loginQuota sets the account's own (accountProxies), but
+// agy-tui's and agy-cli's refresh and Switch automatically's read call
+// pluginLoginQuota directly (#10413).
+func TestAgyRefreshReadsThroughTheAccountsOwnProxy(t *testing.T) {
+	for _, k := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"} {
+		t.Setenv(k, "")
+	}
+	agyFakeUsageHost = "vendor.invalid"
+	t.Cleanup(func() { agyFakeUsageHost = "" })
+	ctx, on, other, _ := agyAskedWorld(t)
+	card := PluginID(agyCLIID)
+	own, ownSaw := recordingProxy(t)
+	setProxies(t, card, "", map[string]string{accountKey(on): own.URL})
+
+	// the account with a proxy of its own is read through it: the proxy
+	// answers for the vendor, whom no one reaches direct
+	RefreshUsage(ctx, card, "")
+	if got := ownSaw(); len(got) != 1 {
+		t.Fatalf("a refresh of %s went through its own proxy %d times (%q), want once", on, len(got), got)
+	}
+
+	// Switch automatically's read of it is magpie's own, and goes the same way
+	someLoginUsage(agySwitchReading(ctx), agyCLIID, on)
+	if got := ownSaw(); len(got) != 2 {
+		t.Fatalf("Switch automatically's read of %s went through its proxy %d times (%q), want twice in all", on, len(got), got)
+	}
+
+	// an account with none is not sent through it
+	RefreshUsage(ctx, card, other)
+	if got := ownSaw(); len(got) != 2 {
+		t.Fatalf("a refresh of %s went through %s's proxy: %q", other, on, got)
 	}
 }
