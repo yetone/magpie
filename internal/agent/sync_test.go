@@ -199,8 +199,8 @@ func TestMaxTokensWithinContextWindow(t *testing.T) {
 		// dsh reserves a listed maxTokens out of its window before
 		// compacting, and none for a model listed without one, which then
 		// asks the route's defaultMaxTokens (dshRouteMaxTokens)
-		if strings.Contains(string(dshRoute), "maxTokens: ") || !strings.Contains(string(dshRoute), "defaultMaxTokens: 32768") {
-			t.Errorf("dsh: want no maxTokens and the route's defaultMaxTokens for %d/%d in %s", window, want, dshRoute)
+		if strings.Contains(string(dshRoute), "maxTokens: ") || !strings.Contains(string(dshRoute), "defaultMaxTokens: "+n) {
+			t.Errorf("dsh: want no maxTokens and defaultMaxTokens: %s for %d/%d in %s", n, window, want, dshRoute)
 		}
 		snowTold := n
 		if !strings.Contains(limit, "context") {

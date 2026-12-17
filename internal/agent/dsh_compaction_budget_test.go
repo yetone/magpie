@@ -67,8 +67,12 @@ func TestDshOutputLeavesCompactionRoom(t *testing.T) {
 				if got.MaxTokens != tc.route || got.ContextWindow != tc.model.Context {
 					t.Fatalf("%s: contextWindow %d, maxTokens %d; want %d, %d", k.key, got.ContextWindow, got.MaxTokens, tc.model.Context, tc.route)
 				}
-				if r.DefaultMaxTokens != dshDefaultOutput {
-					t.Fatalf("%s: defaultMaxTokens %d, want %d", k.key, r.DefaultMaxTokens, dshDefaultOutput)
+				wantDefault := dshDefaultOutput
+				if tc.route == 0 && !tc.model.OutputSet {
+					wantDefault = max(wantDefault, maxTokens(tc.model))
+				}
+				if r.DefaultMaxTokens != wantDefault {
+					t.Fatalf("%s: defaultMaxTokens %d, want %d", k.key, r.DefaultMaxTokens, wantDefault)
 				}
 			}
 			lines := strings.Join(dshProviderLines("high", []catalog.Model{tc.model}, "http://127.0.0.1:3425"), "\n")

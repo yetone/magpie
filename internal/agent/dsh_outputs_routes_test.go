@@ -122,10 +122,72 @@ func TestDshDropsItsOwnMaxTokensOnly(t *testing.T) {
 	if v := yamlKey(model(chat, "relay/chat-model"), "maxTokens"); v == nil || v.Value != "16000" {
 		t.Errorf("relay/chat-model: maxTokens %v typed after magpie listed none, want 16000 kept", v)
 	}
-	for route, want := range map[string]string{chat: "32768", msgs: "8192"} {
+	for route, want := range map[string]string{chat: "100000", msgs: "8192"} {
 		if v := yamlKey(yamlKey(providers, route), "defaultMaxTokens"); v == nil || v.Value != want {
 			t.Errorf("route %s: defaultMaxTokens %v, want %s", route, v, want)
 		}
+	}
+}
+
+// Upgrading from the fixed defaultMaxTokens: 32768 magpie previously wrote
+// raises each route to its largest omitted model (#9522, #10288), tracks later
+// route changes in both directions, and keeps a non-32768 value the user typed
+// either before or after upgrade.
+func TestDshUpgradesOwnDefaultMaxTokensOnly(t *testing.T) {
+	syncHome(t)
+	gw := "http://127.0.0.1:1"
+	providers := &yaml.Node{Kind: yaml.MappingNode}
+	put := func(models []catalog.Model) {
+		t.Helper()
+		if err := dshPutProviders(providers, true, models, gw, dshNames{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defOf := func(route string) string {
+		t.Helper()
+		if v := yamlKey(yamlKey(providers, route), "defaultMaxTokens"); v != nil {
+			return v.Value
+		}
+		return ""
+	}
+	base := []catalog.Model{
+		{ID: "ollama/flash", Name: "Flash", Context: 1000000, Output: 384000},
+		{ID: "google/gemini", Name: "Gemini", Context: 1048576, Output: 65536},
+		{ID: "anth/opus", Name: "Opus", Context: 1000000, Output: 128000, APIs: []string{"anthropic"}},
+	}
+	// Seed pre-upgrade routes with no "dsh:defaults" stash entry yet: magpie's
+	// old 32768 on chat, and a user-typed 8192 on anthropic.
+	seedRoute := func(key, api, val string) {
+		n := &yaml.Node{Kind: yaml.MappingNode}
+		yamlSetKey(n, "api", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: api})
+		yamlSetKey(n, "baseURL", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: gw + "/v1"})
+		yamlSetKey(n, "apiKeyEnv", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: dshKeyRef})
+		yamlSetKey(n, "defaultMaxTokens", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: val})
+		yamlSetKey(providers, key, n)
+	}
+	seedRoute(dshRoute, "openai-completions", "32768")
+	seedRoute(dshRoute+"-anthropic", "anthropic-messages", "8192")
+	put(base)
+	if got := defOf(dshRoute); got != "384000" {
+		t.Fatalf("chat pre-upgrade 32768 -> %q, want 384000", got)
+	}
+	if got := defOf(dshRoute + "-anthropic"); got != "8192" {
+		t.Fatalf("anthropic pre-upgrade user 8192 -> %q, want 8192 kept", got)
+	}
+	// A larger omitted model raises magpie's value; dropping back lowers it.
+	put(append(base, catalog.Model{ID: "wb/flash", Name: "WB", Context: 1000000, Output: 393216}))
+	if got := defOf(dshRoute); got != "393216" {
+		t.Fatalf("chat with 393216 model -> %q, want 393216", got)
+	}
+	put([]catalog.Model{base[1]})
+	if got := defOf(dshRoute); got != "65536" {
+		t.Fatalf("chat after dropping larger models -> %q, want 65536", got)
+	}
+	// A hand edit after sync stays on later syncs.
+	yamlSetKey(yamlKey(providers, dshRoute), "defaultMaxTokens", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: "24576"})
+	put(base)
+	if got := defOf(dshRoute); got != "24576" {
+		t.Fatalf("chat after user edit -> %q, want 24576 kept", got)
 	}
 }
 
