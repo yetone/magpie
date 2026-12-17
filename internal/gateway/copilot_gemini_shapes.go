@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -290,18 +291,8 @@ func mergeUnion(s map[string]any, key string, alts []any, top map[string]any) bo
 			switch k {
 			case "properties":
 				props, _ := merged[k].(map[string]any)
-				if props == nil {
-					props = map[string]any{}
-				}
 				pm, _ := v.(map[string]any)
-				for n, pv := range pm {
-					if have, has := props[n]; !has {
-						props[n] = pv
-					} else {
-						props[n] = joinEnums(have, pv)
-					}
-				}
-				merged[k] = props
+				merged[k] = mergeProperties(props, pm)
 			case "enum":
 				es, _ := merged[k].([]any)
 				for _, e := range asList(v) {
@@ -333,6 +324,28 @@ func mergeUnion(s map[string]any, key string, alts []any, top map[string]any) bo
 	}
 	delete(s, key)
 	for k, v := range merged {
+		if k == "properties" {
+			if pm, ok := v.(map[string]any); ok {
+				// Keep both sibling properties and merged branch properties
+				// so an outer "properties": {} never drops branch fields
+				// while leaving commonRequired orphaned (#10473).
+				props, _ := s[k].(map[string]any)
+				s[k] = mergeProperties(props, pm)
+				continue
+			}
+		}
+		if k == "required" {
+			if have, ok := s[k]; ok {
+				req := slices.Clone(asList(have))
+				for _, r := range asList(v) {
+					if !slices.ContainsFunc(req, func(x any) bool { return reflect.DeepEqual(x, r) }) {
+						req = append(req, r)
+					}
+				}
+				s[k] = req
+				continue
+			}
+		}
 		if _, has := s[k]; !has {
 			s[k] = v
 		}
@@ -348,6 +361,20 @@ func mergeUnion(s map[string]any, key string, alts []any, top map[string]any) bo
 		s[key] = []any{inner, map[string]any{"type": "null"}}
 	}
 	return true
+}
+
+func mergeProperties(dst, src map[string]any) map[string]any {
+	if dst == nil {
+		dst = map[string]any{}
+	}
+	for n, pv := range src {
+		if have, has := dst[n]; !has {
+			dst[n] = pv
+		} else {
+			dst[n] = joinEnums(have, pv)
+		}
+	}
+	return dst
 }
 
 func commonRequired(typed []map[string]any) []any {

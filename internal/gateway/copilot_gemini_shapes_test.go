@@ -141,3 +141,88 @@ func TestAntigravitySchemaArrayEnumMovesToItems(t *testing.T) {
 		t.Errorf("%+v", v)
 	}
 }
+
+// #10473: mergeUnion keeps branch properties when the parent object already
+// carries a sibling properties map (empty or non-empty) and merges required
+// keys without duplicating them.
+func TestMergeUnionKeepsSiblingProperties(t *testing.T) {
+	in := `{
+		"type": "object",
+		"properties": {
+			"filter": {
+				"type": "object",
+				"properties": {},
+				"anyOf": [
+					{"type": "object", "properties": {"mode": {"type": "string", "enum": ["summary"]}, "limit": {"type": "integer"}}, "required": ["mode"]},
+					{"type": "object", "properties": {"mode": {"type": "string", "enum": ["detail"]}, "cursor": {"type": "string"}}, "required": ["mode"]}
+				]
+			},
+			"extra": {
+				"type": "object",
+				"properties": {"id": {"type": "string"}, "kind": {"type": "string", "enum": ["a"]}},
+				"required": ["id"],
+				"anyOf": [
+					{"type": "object", "properties": {"kind": {"type": "string", "enum": ["b"]}, "x": {"type": "integer"}}, "required": ["kind", "id"]},
+					{"type": "object", "properties": {"kind": {"type": "string", "enum": ["c"]}, "y": {"type": "string"}}, "required": ["kind"]}
+				]
+			},
+			"opt": {
+				"type": "object",
+				"properties": {},
+				"anyOf": [
+					{"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]},
+					{"type": "object", "properties": {"b": {"type": "string"}}, "required": ["a"]},
+					{"type": "null"}
+				]
+			}
+		}
+	}`
+	body := `{"model":"gemini-4-neon","tools":[{"type":"function","function":{"name":"t","parameters":` + in + `}}]}`
+	shaped := copilotGeminiToolShapes(provider.Provider{Account: &provider.Account{Agent: "copilot"}}, provider.Chat, []byte(body))
+	var got struct {
+		Tools []struct {
+			Function struct {
+				Parameters struct {
+					Properties map[string]map[string]any `json:"properties"`
+				} `json:"parameters"`
+			} `json:"function"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(shaped, &got); err != nil {
+		t.Fatal(err)
+	}
+	props := got.Tools[0].Function.Parameters.Properties
+	f := props["filter"]
+	fprops, _ := f["properties"].(map[string]any)
+	for _, k := range []string{"mode", "limit", "cursor"} {
+		if _, ok := fprops[k]; !ok {
+			t.Fatalf("filter missing %q: %#v", k, f)
+		}
+	}
+	if mode, _ := fprops["mode"].(map[string]any); len(asList(mode["enum"])) != 2 {
+		t.Fatalf("filter.mode.enum = %#v, want 2 merged values", mode)
+	}
+	e := props["extra"]
+	eprops, _ := e["properties"].(map[string]any)
+	for _, k := range []string{"id", "kind", "x", "y"} {
+		if _, ok := eprops[k]; !ok {
+			t.Fatalf("extra missing %q: %#v", k, e)
+		}
+	}
+	if req, _ := e["required"].([]any); len(req) != 2 {
+		t.Fatalf("extra required = %#v, want 2 unique keys", req)
+	}
+	if kind, _ := eprops["kind"].(map[string]any); len(asList(kind["enum"])) != 3 {
+		t.Fatalf("extra.kind.enum = %#v, want 3 merged values", kind)
+	}
+	o := props["opt"]
+	alts, _ := o["anyOf"].([]any)
+	if len(alts) != 2 {
+		t.Fatalf("opt anyOf = %#v", o)
+	}
+	inner, _ := alts[0].(map[string]any)
+	oprops, _ := inner["properties"].(map[string]any)
+	if oprops["a"] == nil || oprops["b"] == nil {
+		t.Fatalf("nullable opt missing properties: %#v", inner)
+	}
+}
