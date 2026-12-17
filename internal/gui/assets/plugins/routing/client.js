@@ -8115,7 +8115,9 @@ function routingPage(part) {
     if (!gView().hidden) return;
     gFrom = null;
     gView().classList.remove("rt-gfrom");
+    stopSlotMorphs();
   }).observe(gView(), { attributes: true, attributeFilter: ["hidden"] });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) stopSlotMorphs(); });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.defaultPrevented || e.repeat || !gShown() || !gBack.getClientRects().length) return;
     if (gEdit || gImport || gSel || !$("#modal")?.hidden || e.target.closest?.("input, textarea, select, [contenteditable]")) return;
@@ -9863,6 +9865,22 @@ function routingPage(part) {
   // gFolded: the slot whose fold keeps itself in sight, as groupAction
   // would after a Save
   let gMorph = null, gSaved = null, gFolded = null;
+  // active slotMorph animations and their clipped slots, cancelled if the
+  // Routing groups view hides mid-morph so returning never sees a paused
+  // height animation holding the list at the editor's height (#10485)
+  const gMorphAnims = new Set(), gMorphNodes = new Set();
+  function trackSlotMorph(a, n) {
+    gMorphAnims.add(a);
+    if (n) gMorphNodes.add(n);
+    const done = () => { gMorphAnims.delete(a); if (n) { gMorphNodes.delete(n); n.style.overflow = ""; } };
+    a.finished.then(done, done);
+  }
+  function stopSlotMorphs() {
+    for (const a of [...gMorphAnims]) a.cancel();
+    gMorphAnims.clear();
+    for (const n of gMorphNodes) n.style.overflow = "";
+    gMorphNodes.clear();
+  }
   const slotKey = (n) => n.dataset?.gslot;
   function slotsOf() {
     const m = new Map(), vt = gView().getBoundingClientRect().top;
@@ -9920,7 +9938,7 @@ function routingPage(part) {
     // in at the foot about a second late)
     n.style.overflow = CSS.supports("overflow", "clip") ? "clip" : "hidden";
     const grow = n.animate([{ height: from + "px" }, { height: to + "px" }], shape);
-    grow.finished.then(() => { n.style.overflow = ""; }, () => { n.style.overflow = ""; });
+    trackSlotMorph(grow, n);
     if (!opening && top < 0) foldInSight(n, grow, from, to, top);
     if (opening) {
       // its parts come in from just above, one after another; those past
@@ -9931,11 +9949,11 @@ function routingPage(part) {
       let i = 0;
       for (const c of n.children) {
         if (pinned && c.classList.contains("bar")) continue;
-        c.animate([{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "none" }],
-          { duration: 420, delay: 40 + Math.min(i++, 12) * 18, easing: IOS_EASE, fill: "backwards" });
+        trackSlotMorph(c.animate([{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "none" }],
+          { duration: 420, delay: 40 + Math.min(i++, 12) * 18, easing: IOS_EASE, fill: "backwards" }));
       }
     } else {
-      for (const c of n.children) c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: 90, easing: "ease-out", fill: "backwards" });
+      for (const c of n.children) trackSlotMorph(c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: 90, easing: "ease-out", fill: "backwards" }));
     }
   }
   // foldInSight: an editor folded from its foot (Save and Cancel are there)
@@ -9952,7 +9970,7 @@ function routingPage(part) {
     let s0, target;
     const step = () => {
       if (s0 === undefined) { s0 = view.scrollTop; target = s0 + top; }
-      if (!n.isConnected) return;
+      if (!n.isConnected || !gShown() || grow.playState === "idle") return;
       const p = grow.playState === "finished" ? 1 : Math.min(1, Math.max(0, (from - n.getBoundingClientRect().height) / (from - to)));
       view.scrollTop = s0 + (target - s0) * p;
       if (p < 1 && grow.playState === "running") requestAnimationFrame(step);

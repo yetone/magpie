@@ -162,4 +162,31 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.locator(".rt-gedit button", { hasText: /^Cancel$/ }).click();
     assert.equal((await slotMotion(page)).from, null, "none folding");
   });
+
+  test(`${engine}: leaving Routing groups mid-fold cancels the height animation (#10485)`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const page = await (await browser.newContext({ viewport: { width: 640, height: 900 } })).newPage();
+    page.setDefaultTimeout(5000);
+    page.setDefaultNavigationTimeout(60000);
+    await page.route("**/*", serve("en", Promise.resolve()));
+    await page.goto("http://magpie.test/?view=groups");
+    const row = page.locator(".rt-group[data-id=b]");
+    await row.waitFor();
+    const rowH = (await row.boundingBox()).height;
+    await reach(page, row);
+    await page.locator(".rt-gedit").waitFor();
+    await page.waitForFunction(() => !document.querySelector(".rt-gedit").getAnimations().length);
+    await reach(page, page.locator(".rt-gedit button", { hasText: /^Cancel$/ }).last());
+    assert.ok((await slotMotion(page)).running, "fold animation starts");
+    await page.evaluate(() => window.show("routing"));
+    await page.evaluate(() => window.show("groups"));
+    const after = await page.evaluate(() => {
+      const n = document.querySelector('#view-groups [data-gslot="b"]');
+      return { h: n.getBoundingClientRect().height, overflow: n.style.overflow, anims: n.getAnimations({ subtree: true }).length };
+    });
+    assert.equal(after.anims, 0, "no morph animation left after returning");
+    assert.equal(after.overflow, "", "inline overflow cleared");
+    assert.ok(Math.abs(after.h - rowH) < 1.5, `row immediately back to ${rowH}px, got ${after.h}px`);
+  });
 }
