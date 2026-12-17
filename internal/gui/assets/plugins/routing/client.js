@@ -8593,8 +8593,9 @@ function routingPage(part) {
   const memberOut = (accounts, id) => { const a = memberAccount(id); return a && !groupAllows(accounts, a.id) ? a : null; };
   // a decision model (Jev) is a member of a group of decision models only,
   // asked at /v1/systemone (provider/decide_group.go): it is in
-  // groups.deciders, not groups.models
-  const deciderOf = (id) => groupIndexOf().deciders.get(splitMember(id)[0]);
+  // groups.deciders, not groups.models; memberInfo.decides keeps it
+  // recognised when its provider is off or the model is unexposed (#10483)
+  const deciderOf = (id, g) => (g && memberInfoOf(g, id)?.decides) || groupIndexOf().deciders.get(splitMember(id)[0]);
   // an image model (jzw690 on X) is in groups.drawers: a group holding it
   // draws on it at the images API, and it takes no reasoning
   const drawerOf = (id) => groupIndexOf().drawers.get(id);
@@ -13225,7 +13226,7 @@ function routingPage(part) {
         // (blank), or one of its own whatever the agent asks. A group in
         // it reasons as it says.
         // a decision model reasons at no level of the group's or its own
-        if (!s && !deciderOf(id) && !makesOf(id, g)) {
+        if (!s && !deciderOf(id, g) && !makesOf(id, g)) {
           const [model, fixed, acct] = splitMember(id);
           // the member at a level ("" the group's), on its own account still
           const at = (v) => memberId(model, v, acct);
@@ -13450,7 +13451,7 @@ function routingPage(part) {
       // conversations (provider.cleanDecisionGroup): one holding either
       // is offered more of the same, an empty one both. A group of
       // decision models is never in another: it holds no conversation
-      const decides = d.members.some((m) => !subOf(m) && deciderOf(m)), chats = d.members.some((m) => subOf(m) || !deciderOf(m));
+      const decides = d.members.some((m) => !subOf(m) && deciderOf(m, g)), chats = d.members.some((m) => subOf(m) || !deciderOf(m, g));
       const subs = decides ? [] : groups.groups.filter((x) => !x.hidden && !x.decides && x.id !== g?.id && !(g && x.holds?.includes(g.id)))
         .map((x) => ({ value: "group/" + x.id, label: x.name, note: noted("group/" + x.id, "group/" + x.id), icons: groupIcons(x), group: ROUTING_GROUPS, ref: "group/" + x.id }));
       // free: the vendor's word, zero: listed at $0 there (jiangguochao666 on X)

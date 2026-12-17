@@ -33,6 +33,8 @@ function serve(lang) {
       { id: "g", name: "G", members: ["a/one"], off: [], routing: "order", ready: true, memberInfo: [{ id: "a/one", ready: true }] },
       { id: "other", name: "Other", members: ["a/two"], off: [], routing: "order", ready: true, memberInfo: [{ id: "a/two", ready: true }] },
       { id: "jevs", name: "Jevs", decides: true, members: ["ja/jev-latest"], off: [], routing: "order", ready: true, memberInfo: [{ id: "ja/jev-latest", ready: true }] },
+      { id: "jevs-off", name: "Jevs Off", decides: true, members: ["ja/jev-latest", "jc/jev-latest"], off: [], routing: "order", ready: true, memberInfo: [{ id: "ja/jev-latest", ready: true, decides: true }, { id: "jc/jev-latest", ready: false, providerOff: true, offWhy: "off", name: "JC", model: "jev-latest", provider: "jc", decides: true }] },
+      { id: "jevs-only-off", name: "Jevs Only Off", decides: true, members: ["jc/jev-latest"], off: [], routing: "order", ready: false, memberInfo: [{ id: "jc/jev-latest", ready: false, providerOff: true, offWhy: "off", name: "JC", model: "jev-latest", provider: "jc", decides: true }] },
     ],
   });
   const state = { agents: [{ id: "codex", name: "Codex", path: "/test/codex", fields: [] }], profiles: [], settings: { lang, theme: "light" } };
@@ -90,6 +92,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const row = jevs.ed.locator(".fbl").first().locator(".fbrow").first();
       assert.equal(await row.locator(".rt-fixed").count(), 0, "a decision model has a reasoning picker");
       assert.equal(await row.evaluate((r) => r.classList.contains("off")), false, "a decision model's row says no provider serves it");
+      await page.reload();
+      await card("g").waitFor();
+
+      // #10483: a decision group holding a member from a switched-off provider
+      // (absent from groups.deciders) still offers decision models alone and
+      // puts no reasoning picker on the off member's row.
+      const jevsOff = await offered("jevs-off");
+      assert.deepEqual(jevsOff.names.sort(), ["jev-a", "jev-b"], "decision group with an off member did not offer decision models");
+      assert.equal(await jevsOff.ed.locator(".fbl").first().locator(".fbrow .rt-fixed").count(), 0, "off decision member has a reasoning picker");
+      await page.reload();
+      await card("g").waitFor();
+
+      const jevsOnlyOff = await offered("jevs-only-off");
+      assert.deepEqual(jevsOnlyOff.names.sort(), ["jev-a", "jev-b"], "decision group with only an off member did not offer decision models");
+      assert.equal(await jevsOnlyOff.ed.locator(".fbl").first().locator(".fbrow .rt-fixed").count(), 0, "only-off decision member has a reasoning picker");
       await page.reload();
       await card("g").waitFor();
 

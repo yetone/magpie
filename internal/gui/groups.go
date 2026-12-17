@@ -238,6 +238,11 @@ type memberJSON struct {
 	// chat (provider.MakesOnly): "image" or "video". A chat sent to the
 	// group never reaches it, which the Routing page says on its row.
 	Makes string `json:"makes,omitempty"`
+	// Decides is true when this member is a decision model (System One /
+	// Decisions API), kept on memberInfo so a member whose provider is
+	// switched off or whose model is unexposed is still recognised as a
+	// decider by the Routing page's editor (#10483).
+	Decides bool `json:"decides,omitempty"`
 	// Of is the model's id without the effort the member is fixed at, and
 	// Effort that effort ("provider/model:low"); "" for one without
 	Of     string `json:"of,omitempty"`
@@ -694,6 +699,7 @@ func groupsState() groupsJSON {
 					}
 				}
 				m.Makes = provider.MakesOnly(p, model, outputs)
+				m.Decides = effort == "" && p.DecidesModel(model) && (gj.Decides || !p.ChatsToo(model))
 				gj.Ready = gj.Ready || !g.IsOff(id)
 			} else if drawn, ok := draws[of]; ok && effort == "" {
 				p := *drawn
@@ -707,10 +713,13 @@ func groupsState() groupsJSON {
 				m.Makes = cmp.Or(provider.MakesOnly(p, model, nil), provider.KindImage)
 				gj.Ready = gj.Ready || !g.IsOff(id)
 			} else if pid, model, ok := strings.Cut(of, "/"); ok {
-				if p, err := provider.Find(pid); err == nil && !p.On() {
-					m.ProviderOff, m.Provider, m.Name, m.Icon, m.Model = true, p.ID, p.Name, p.Icon, model
-					m.OffWhy, m.KeptTo = offWhy(*p)
-					m.ModelTest = testWhyOf(*p, model)
+				if p, err := provider.Find(pid); err == nil {
+					m.Decides = effort == "" && p.DecidesModel(model) && (gj.Decides || !p.ChatsToo(model))
+					if !p.On() {
+						m.ProviderOff, m.Provider, m.Name, m.Icon, m.Model = true, p.ID, p.Name, p.Icon, model
+						m.OffWhy, m.KeptTo = offWhy(*p)
+						m.ModelTest = testWhyOf(*p, model)
+					}
 				}
 			}
 			gj.Info = append(gj.Info, m)
