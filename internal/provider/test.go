@@ -838,6 +838,21 @@ func (p Provider) testOne(ctx context.Context, model string) Result {
 	}
 	// a key made for that endpoint, else one made for any, that sees it
 	q, ok := p.keySeeing(proto, model)
+	if !ok && client == "" && !draws && p.retrievalOf(model) == "" {
+		// When every key is pinned to another API the provider speaks and the
+		// model may use (matching gateway usable and the retry loop below,
+		// #10474), test on that API instead of reporting no key sees it.
+		apis := p.APIs(model)
+		for _, next := range protos {
+			if next == proto || !(apis == nil && !p.NamedOnlyOn(next) || slices.Contains(apis, next)) {
+				continue
+			}
+			if q2, ok2 := p.keySeeing(next, model); ok2 {
+				proto, q, ok = next, q2, true
+				break
+			}
+		}
+	}
 	if !ok {
 		why := "no key that's on sees this model"
 		if p.keysBarred(model) {
