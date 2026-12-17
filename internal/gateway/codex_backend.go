@@ -1835,10 +1835,21 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 				out.Header()[k] = vs
 			}
 		}
-		if hw != nil && res.StatusCode < 400 && res.Header.Get("Content-Type") == "" {
-			// the ChatGPT backend streams without saying so: held as the
-			// stream it is
+		if r.Method == http.MethodPost && rest == "/responses" && streams && base == provider.CodexBase && res.StatusCode < 400 && res.Header.Get("Content-Type") == "" {
+			// the ChatGPT backend (and codexSocket over it) streams without
+			// saying so: keep text/event-stream even without holdWriter
+			// (RetryCount=0, or the final retry with no fallback), or
+			// socketTurnWriter buffers the whole SSE stream and answers 502
+			// (WaiooT on X)
 			out.Header().Set("Content-Type", "text/event-stream")
+		}
+		if res.StatusCode < 400 && strings.Contains(out.Header().Get("Content-Type"), "event-stream") {
+			if out.Header().Get("Cache-Control") == "" {
+				out.Header().Set("Cache-Control", "no-cache")
+			}
+			if out.Header().Get("X-Accel-Buffering") == "" {
+				out.Header().Set("X-Accel-Buffering", "no")
+			}
 		}
 		modelsEtag(out.Header())
 		out.WriteHeader(res.StatusCode)
