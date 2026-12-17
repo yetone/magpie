@@ -446,7 +446,7 @@ alike), offered among its deciders once the list is fetched
 id with or without `models/` (`DecideModelSent`), with Google's limit of
 262,144 tokens and images (`decideFactOf`). Before,
 `google/gemini-decision-2` and `google/models/gemini-decision-2` were 400s
-"not a model of Google Gemini" (xjdata on X). `TestGoogleListedDecisions`,
+"not a model of Google Gemini" (xjdata on X). The provider editor (`providerInfoWith` in [`internal/gui/providers.go`](../../internal/gui/providers.go)) folds such `models/gemini-decision-<n>` (and Bailian `decision-model-preview`) aliases in `Available` onto their canonical `DecisionModels` entry (including any picked alias in `chosen` and `exposed`) so no duplicate chip is shown outside `deciders`, and unsaved model tests honor staged `modelPrefs[id].api` via `Provider.WithModelAPIs` (Anotiaww on X; `TestProviderInfoFoldsDecisionAliases`, `TestProviderTestUsesStagedModelAPI`). `TestGoogleListedDecisions`,
 `TestGoogleSystemOneListed`, `TestGoogleDecideWire`, `TestGoogleKeyDecides`,
 `TestGoogleSystemOne`, `TestGoogleDecisionsTakesImages`,
 `TestGoogleDecisionKeyLists`, `TestSystemOneAudio`.

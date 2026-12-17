@@ -1800,13 +1800,49 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 	if p.IsRemoteMagpie() {
 		deciders = []string{}
 	}
+	var deciderSet map[string]bool
 	var unlisted []catalog.Model // decision models the vendor list lacks
 	for _, m := range p.DecisionModels() {
 		deciders = append(deciders, m.ID)
+		if deciderSet == nil {
+			deciderSet = map[string]bool{}
+		}
+		deciderSet[m.ID] = true
 		if !seen[m.ID] {
 			seen[m.ID] = true
 			unlisted = append(unlisted, m)
 		}
+	}
+	// Fold a vendor's decision-model alias in avail (Google's
+	// models/gemini-decision-<n>, Bailian's decision-model-preview) onto the
+	// canonical id in DecisionModels so the editor does not draw a duplicate
+	// chip outside deciders (Anotiaww on X).
+	var skipAlias map[string]string
+	if deciderSet != nil {
+		for _, m := range avail {
+			if sent := p.DecideModelSent(m.ID); sent != m.ID && deciderSet[sent] && p.DecidesModel(m.ID) && !p.ChatsToo(m.ID) {
+				if skipAlias == nil {
+					skipAlias = map[string]string{}
+				}
+				skipAlias[m.ID] = sent
+				if exposed[m.ID] {
+					exposed[sent] = true
+					delete(exposed, m.ID)
+				}
+			}
+		}
+	}
+	if skipAlias != nil && slices.ContainsFunc(out.Chosen, func(id string) bool { return skipAlias[id] != "" }) {
+		folded := make([]string, 0, len(out.Chosen))
+		for _, id := range out.Chosen {
+			if sent := skipAlias[id]; sent != "" {
+				id = sent
+			}
+			if !slices.Contains(folded, id) {
+				folded = append(folded, id)
+			}
+		}
+		out.Chosen = folded
 	}
 	// picks the vendor list does not know go first, so they are visible,
 	// the last one picked foremost
@@ -1834,12 +1870,15 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 			}
 		}
 	}
-	out.Models = make([]modelJSON, 0, len(front)+len(avail)+len(unlisted))
+	out.Models = make([]modelJSON, 0, len(front)+len(avail)-len(skipAlias)+len(unlisted))
 	refs = make([]string, 0, cap(out.Models))
 	for i := len(front) - 1; i >= 0; i-- {
 		out.Models = append(out.Models, named(front[i], true))
 	}
 	for _, m := range avail {
+		if skipAlias != nil && skipAlias[m.ID] != "" {
+			continue
+		}
 		out.Models = append(out.Models, named(m, exposed[m.ID]))
 	}
 	for _, m := range unlisted {
@@ -4122,6 +4161,23 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			if req.Typed {
 				q := withCerts(typed(*p, in, req.Proxy, req.InsecureTLS, req.HTTP1), p, req.ClientCert, req.ClientKey, req.ServerCA, req.ServerPin, req.Resolve, req.Addresses)
 				p = &q
+			}
+			// Staged per-model API picks (right-click Asked on or Model settings)
+			// apply to unsaved tests without writing settings (Anotiaww on X).
+			if (req.Typed || req.New) && len(req.ModelPrefs) > 0 {
+				var apis map[string]provider.Protocol
+				for id, pref := range req.ModelPrefs {
+					if pref.API != nil {
+						if apis == nil {
+							apis = make(map[string]provider.Protocol, len(req.ModelPrefs))
+						}
+						apis[id] = provider.Protocol(strings.ToLower(strings.TrimSpace(*pref.API)))
+					}
+				}
+				if len(apis) > 0 {
+					q := p.WithModelAPIs(apis)
+					p = &q
+				}
 			}
 			if len(req.Test) > 0 {
 				// an image model's test draws a picture, which takes longer;

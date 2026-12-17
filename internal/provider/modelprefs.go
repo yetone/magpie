@@ -570,9 +570,24 @@ func (p Provider) decideSetModels() []catalog.Model {
 	return out
 }
 
+// WithModelAPIs returns a copy of p whose per-model API overrides take
+// precedence over saved settings for in-memory probes (testing a model in the
+// editor after changing its API and before clicking Save). An empty protocol
+// clears a saved override back to Auto.
+func (p Provider) WithModelAPIs(apis map[string]Protocol) Provider {
+	if len(apis) == 0 {
+		return p
+	}
+	p.modelAPIs = maps.Clone(apis)
+	return p
+}
+
 // apiSet is the API the user set model to be asked on, false with
 // none.
 func (p Provider) apiSet(model string) (Protocol, bool) {
+	if proto, ok := p.modelAPIs[model]; ok {
+		return proto, proto != ""
+	}
 	proto := Protocol(heldSettings().ModelAPIs[p.ID+"/"+model])
 	return proto, proto != ""
 }

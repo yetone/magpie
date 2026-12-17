@@ -807,6 +807,10 @@ type Provider struct {
 	// keyPeak is the peak hours read with the key's rate (#7286), set by
 	// atKeyRate alone when it prices at that rate
 	keyPeak *keyRatePeak
+	// modelAPIs holds unsaved per-model API overrides for one in-memory
+	// operation (such as testing a model in the editor before Save); set by
+	// WithModelAPIs alone. An empty protocol clears a saved override to Auto.
+	modelAPIs map[string]Protocol
 
 	// BalanceURL, when set, is where the vendor tells what is left on a
 	// key, asked with the key the way a chat request carries it; BalancePath
