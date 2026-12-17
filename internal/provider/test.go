@@ -197,21 +197,30 @@ func (p Provider) test(ctx context.Context) []Result {
 		if model == "" && q.zenPublic() {
 			return []Result{{Protocol: proto, Error: zenPublicNone}}
 		}
-		sent := UpstreamName(p, model)
-		url, body := tiny(ctx, q, proto, sent)
-		ctx, body = asClient(ctx, client, proto, body, q.AsksWhole())
-		ctx, b := q.tested(p.loggedAs(ctx, q), sent, url, body)
-		return []Result{probe(ctx, q, proto, url, b, model, testWait)}
+		ask := func(a Provider) Result {
+			sent := UpstreamName(p, model)
+			url, body := tiny(ctx, a, proto, sent)
+			actx, body := asClient(ctx, client, proto, body, a.AsksWhole())
+			actx, b := a.tested(p.loggedAs(actx, a), sent, url, body)
+			return probe(actx, a, proto, url, b, model, testWait)
+		}
+		r := ask(q)
+		if len(p.KeysOn()) == 0 {
+			r = p.retryQuotaAccounts(ctx, model, q, r, ask)
+		}
+		return []Result{r}
 	}
 	if p.isClaudeAccount() {
 		model := p.testModel(p, Anthropic)
 		q := p.routedTo(model)
-		return []Result{q.testClaude(p.loggedAs(ctx, q), model)}
+		r := q.testClaude(p.loggedAs(ctx, q), model)
+		return []Result{p.retryQuotaAccounts(ctx, model, q, r, func(a Provider) Result { return a.testClaude(p.loggedAs(ctx, a), model) })}
 	}
 	if p.testsTranslated() {
 		model := p.testModel(p, CodeAssist)
 		q := p.routedTo(model)
-		return []Result{q.testTranslated(p.loggedAs(ctx, q), model)}
+		r := q.testTranslated(p.loggedAs(ctx, q), model)
+		return []Result{p.retryQuotaAccounts(ctx, model, q, r, func(a Provider) Result { return a.testTranslated(p.loggedAs(ctx, a), model) })}
 	}
 	var out []Result
 	for _, proto := range p.Speaks() {
@@ -231,10 +240,14 @@ func (p Provider) test(ctx context.Context) []Result {
 			// of its models, which is no fault of the key's
 			continue
 		}
-		sent := UpstreamName(p, model)
-		url, body := tiny(ctx, q, proto, sent)
-		ctx, b := q.tested(p.loggedAs(ctx, q), sent, url, body)
-		r := probe(ctx, q, proto, url, b, model, testWait)
+		cur := model
+		ask := func(a Provider, m string) Result {
+			sent := UpstreamName(p, m)
+			url, body := tiny(ctx, a, proto, sent)
+			actx, b := a.tested(p.loggedAs(ctx, a), sent, url, body)
+			return probe(actx, a, proto, url, b, m, testWait)
+		}
+		r := ask(q, cur)
 		// a model the vendor lists and serves this key on no account
 		// (sub2api's 404 "… is not supported by any configured account in
 		// this group") says nothing of the key: the next model it sees is
@@ -245,13 +258,14 @@ func (p Provider) test(ctx context.Context) []Result {
 				break
 			}
 			tried = append(tried, next)
+			cur = next
 			if len(p.KeysOn()) == 0 {
 				q = p.routedTo(next)
 			}
-			sent := UpstreamName(p, next)
-			url, body := tiny(ctx, q, proto, sent)
-			ctx, b := q.tested(p.loggedAs(ctx, q), sent, url, body)
-			r = probe(ctx, q, proto, url, b, next, testWait)
+			r = ask(q, cur)
+		}
+		if len(p.KeysOn()) == 0 {
+			r = p.retryQuotaAccounts(ctx, cur, q, r, func(a Provider) Result { return ask(a, cur) })
 		}
 		if le := (*catalog.ListError)(nil); model == "" && errors.As(listErr, &le) && le.Status == http.StatusUnauthorized {
 			// no model to ask, the list having refused the key: the
@@ -769,25 +783,39 @@ func (p Provider) testOne(ctx context.Context, model string) Result {
 	// (AccountsFor; #4992, scutken: a newapi pool's grok-4.7, served by
 	// its third account alone, was asked of the first and failed 503 "no
 	// available channel" while real requests were answered)
-	var acct Provider
-	if ref := testOnRef(ctx); ref != "" && p.Account != nil {
-		// the account the user picked to test (TestOn)
-		var found bool
-		if acct, found = p.accountNamed(ref); !found {
-			return Result{Model: model, Error: fmt.Sprintf("no account %q", ref)}
+	if ref := testOnRef(ctx); ref != "" {
+		if p.Account != nil {
+			// the account the user picked to test (TestOn)
+			acct, found := p.accountNamed(ref)
+			if !found {
+				return Result{Model: model, Error: fmt.Sprintf("no account %q", ref)}
+			}
+			return p.testOneOn(ctx, client, model, acct)
 		}
-	} else if ref != "" {
-		var found bool
-		if p, found = p.keyNamed(ref); !found {
+		keyed, found := p.keyNamed(ref)
+		if !found {
 			return Result{Model: model, Error: "no such key"}
 		}
-		acct = p
-	} else {
-		var ok bool
-		if acct, ok = p.accountFor(model); !ok {
-			return Result{Model: model, Error: AccountsBarred}
+		return keyed.testOneOn(ctx, client, model, keyed)
+	}
+	accts := p.accountsForTest(model)
+	if len(accts) == 0 {
+		return Result{Model: model, Error: AccountsBarred}
+	}
+	var first Result
+	for i, acct := range accts {
+		r := p.testOneOn(ctx, client, model, acct)
+		if i == 0 {
+			first = r
+		}
+		if r.OK || p.Account == nil || !testAccountQuotaError(r) || ctx.Err() != nil {
+			return r
 		}
 	}
+	return first
+}
+
+func (p Provider) testOneOn(ctx context.Context, client, model string, acct Provider) Result {
 	ctx, p = p.loggedAs(ctx, acct), acct
 	if p.isClaudeAccount() {
 		return p.testClaude(ctx, model)
@@ -998,14 +1026,61 @@ func (p Provider) testWith(proto Protocol) (Provider, string, bool) {
 // goes to first (AccountsFor); ok is false when the user set every one
 // not to serve it. A provider of keys is left as it is.
 func (p Provider) accountFor(model string) (Provider, bool) {
+	if accts := p.accountsForTest(model); len(accts) > 0 {
+		return accts[0], true
+	}
+	return p, false
+}
+
+// accountsForTest returns every account of p eligible to serve model in
+// routing order (AccountsFor). A provider of keys returns itself alone.
+func (p Provider) accountsForTest(model string) []Provider {
 	if p.Account == nil {
-		return p, true
+		return []Provider{p}
 	}
 	out, _, _ := p.AccountsFor(model, nil)
-	if len(out) == 0 {
-		return p, false
+	ps := make([]Provider, len(out))
+	for i, a := range out {
+		ps[i] = a.Provider
 	}
-	return out[0].Provider, true
+	return ps
+}
+
+// testAccountQuotaError reports whether a probe failure says the tried account
+// is out of quota, balance, or rate-limited (#10470), so an unpinned pool test
+// should try the next eligible account before failing.
+func testAccountQuotaError(r Result) bool {
+	if r.OK || r.Status == 0 {
+		return false
+	}
+	if r.Status == http.StatusTooManyRequests || r.Status == http.StatusPaymentRequired {
+		return true
+	}
+	return (r.Status == http.StatusForbidden || r.Status == http.StatusBadRequest) && QuotaWords.MatchString(r.Error)
+}
+
+// retryQuotaAccounts retries an unpinned subscription probe across the
+// remaining eligible accounts in routing order when first fails with a quota,
+// balance, or rate-limit error (#10470). Returns the first passing result,
+// the first non-quota failure, or first when every account is exhausted.
+func (p Provider) retryQuotaAccounts(ctx context.Context, model string, tried Provider, first Result, ask func(Provider) Result) Result {
+	if p.Account == nil || testOnRef(ctx) != "" || model == "" || !testAccountQuotaError(first) || ctx.Err() != nil {
+		return first
+	}
+	triedAcct := tried.testedAccount()
+	for _, next := range p.accountsForTest(model) {
+		if triedAcct != "" && strings.EqualFold(next.testedAccount(), triedAcct) {
+			continue
+		}
+		if ctx.Err() != nil {
+			return first
+		}
+		r := ask(next)
+		if r.OK || !testAccountQuotaError(r) {
+			return r
+		}
+	}
+	return first
 }
 
 // routedTo is q, the key or account an endpoint's test goes with, as the
