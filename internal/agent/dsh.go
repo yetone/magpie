@@ -1773,6 +1773,7 @@ func dshSettingsRoute(dir string, on bool, models []catalog.Model, gw string) er
 			return err
 		}
 		dshProfilesCompat(dir, providers)
+		dshProfilesEfforts(dir, providers, gw)
 		if err := dshKeepImported(dir); err != nil {
 			return err
 		}
@@ -1800,6 +1801,7 @@ func dshSettingsRoute(dir string, on bool, models []catalog.Model, gw string) er
 			return err
 		}
 		dshProfilesCompat(dir, providers)
+		dshProfilesEfforts(dir, providers, gw)
 		return edit.SetYAML(path, edit.KV{Path: dshPiRow + ".providers", Value: providers})
 	}
 	if pi.Kind != yaml.MappingNode {
@@ -1815,6 +1817,7 @@ func dshSettingsRoute(dir string, on bool, models []catalog.Model, gw string) er
 			return false, false
 		}
 		dshProfilesCompat(dir, providers)
+		dshProfilesEfforts(dir, providers, gw)
 		if !on && len(providers.Content) == 0 {
 			yamlDelKey(n, "providers")
 		}
@@ -2095,8 +2098,8 @@ func dshPutRoute(items []dshItem, on bool, models []catalog.Model, gw string, na
 
 // dshPutProviders puts magpie's routes for models into providers, a
 // llm-pi-ai config's providers mapping, or with on false takes them out. The
-// user's own routes there stay, and so do the protocol and compat switches
-// picked for magpie's in dsh's Models page. A route of the user's under one
+// user's own routes there stay, and so do the protocol, compat switches and
+// reasoningEfforts picked for magpie's in dsh's Models page. A route of the user's under one
 // of magpie's keys is never written over or taken out: magpie's goes under
 // the key names gives it (dshNames.key).
 func dshPutProviders(providers *yaml.Node, on bool, models []catalog.Model, gw string, names dshNames) error {
@@ -2171,20 +2174,23 @@ func dshPutProviders(providers *yaml.Node, on bool, models []catalog.Model, gw s
 	}
 	dshOutputsKept(cfgs, prev, gw)
 	dshDefaultOutputsKept(keys, cfgs, curs, gw)
-	for _, r := range routes {
-		var route yaml.Node
-		cfg, cur := r.cfg, r.cur
-		if err := route.Encode(cfg); err != nil {
+	encoded := make([]yaml.Node, len(routes))
+	for i := range routes {
+		if err := encoded[i].Encode(routes[i].cfg); err != nil {
 			return err
 		}
+	}
+	dshEffortsKept(encoded, curs, prev, gw)
+	for i, r := range routes {
+		route, cur := &encoded[i], r.cur
 		// the compat switches of the route's own models first, then of
 		// a model that was on another route of the same protocol
 		if cur != nil && cur.Kind == yaml.MappingNode {
-			dshKeepCompat(cur, &route)
+			dshKeepCompat(cur, route)
 		}
 		for _, p := range prev {
 			if p != cur {
-				dshKeepCompat(p, &route)
+				dshKeepCompat(p, route)
 			}
 		}
 		// what dsh's Models page added to it (a default level, headers)
@@ -2197,7 +2203,7 @@ func dshPutProviders(providers *yaml.Node, on bool, models []catalog.Model, gw s
 				yamlSetKey(cur, route.Content[j].Value, route.Content[j+1])
 			}
 		} else {
-			yamlSetKey(providers, r.key, &route)
+			yamlSetKey(providers, r.key, route)
 		}
 	}
 	if canon[0].key != dshRoute {

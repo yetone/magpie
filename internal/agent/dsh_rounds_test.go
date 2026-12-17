@@ -7,8 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"gopkg.in/yaml.v3"
 )
 
 // dshSettled is a profile with magpie's route, and keepDshWired's rounds
@@ -161,15 +163,18 @@ func TestDshRoundBuildsTheCatalogOnce(t *testing.T) {
 	if err := provider.Save(provider.Provider{ID: "deepseek", Name: "DeepSeek", Chat: "https://api.deepseek.com/v1", Key: "k", Models: []string{"pro", "flash", "max"}}); err != nil {
 		t.Fatal(err)
 	}
-	// what magpie wants for each model's maxTokens recorded already: a
-	// model's first record is a write of magpie's stash, after which the
-	// catalog is built again once (filememo), as for any model with a
-	// known output
+	// what magpie wants for each model's maxTokens and reasoningEfforts
+	// recorded already: a model's first record is a write of magpie's stash,
+	// after which the catalog is built again once (filememo), as for any
+	// model with a known output
 	want := map[string]int{}
 	for _, m := range magpieModels("dsh") {
 		want[m.ID] = 0
 	}
 	outputsKept("dsh:routes", want, nil)
+	if err := dshPutProviders(&yaml.Node{Kind: yaml.MappingNode}, true, dshAsked(dshHome(), magpieModels("dsh")), gateway.URL(), dshNames{}); err != nil {
+		t.Fatal(err)
+	}
 	before := provider.EntriesBuilt()
 	r.once()
 	if !dshListed(web, "deepseek/max") {
