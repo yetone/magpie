@@ -16,6 +16,17 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outl
 .bar button.on{background:var(--accent);color:#fff}
 @media (hover:hover) and (pointer:fine){.bar button:not(.on):hover{background:var(--fill)}}
 .bar svg,.icon svg{width:18px;height:18px;display:block}
+.bar button.ver{width:auto;min-width:34px;padding:0 8px 0 10px;display:inline-flex;align-items:center;gap:2px;font-size:12px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar button.ver svg{width:13px;height:13px;color:var(--mute)}
+.bar button.ver.on svg{color:#fff}
+.menu.ver-menu{min-width:210px;max-width:min(300px,calc(100vw - 24px));max-height:min(320px,calc(100vh - 80px));overflow:auto}
+.menu.ver-menu .mi{align-items:flex-start}
+.menu.ver-menu .mi .tick{margin-top:2px}
+.mi-body{min-width:0;flex:1;display:grid;gap:1px}
+.mi-title{display:flex;align-items:center;gap:6px;min-width:0}
+.mi-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mi-tag{flex:none;font-size:10px;font-weight:600;color:var(--accent)}
+.mi-note{font-size:11px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .count{position:absolute;top:2px;right:1px;min-width:15px;height:15px;padding:0 4px;border-radius:999px;background:var(--accent);color:#fff;font-size:10px;font-weight:600;line-height:15px;text-align:center}
 .bar button.on .count{background:#fff;color:var(--accent)}
 .hover{position:fixed;border:2px solid var(--accent);border-radius:4px;background:rgba(10,132,255,.06)}

@@ -44,7 +44,7 @@ func TestArtifactSignedInViewer(t *testing.T) {
 	// app to install
 	w := do("GET", "", "", "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "document")
 	shell := w.Body.String()
-	if w.Code != 200 || !strings.Contains(shell, v.At+a.ID+"/") || strings.Contains(shell, ArtifactPagePath+a.ID) || strings.Contains(shell, `"shared":true`) || strings.Contains(shell, artifact.AppManifest) {
+	if w.Code != 200 || !strings.Contains(shell, v.At+a.ID+"/") || !strings.Contains(shell, `"base":"`+v.At+`"`) || strings.Contains(shell, ArtifactPagePath+a.ID) || strings.Contains(shell, `"shared":true`) || strings.Contains(shell, artifact.AppManifest) {
 		t.Fatalf("the tab: %d %.600s", w.Code, shell)
 	}
 	stok, err := artifact.ShellToken(a.ID)

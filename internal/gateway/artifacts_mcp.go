@@ -1186,6 +1186,7 @@ func (s *Server) artifactShell(w http.ResponseWriter, r *http.Request, art *arti
 		Pinned:  n > 0,
 		Origin:  viewerOrigin(r),
 		Lang:    settings.Shared().Lang,
+		Base:    at,
 		App:     app,
 	})
 	h := w.Header()

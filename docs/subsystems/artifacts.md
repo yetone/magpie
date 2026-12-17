@@ -523,7 +523,18 @@ The viewer shell:
   ⌘↩ posts, ⌘⇧↩ sends to the agent picked.
 - `<page>/_api/shell?t=<shell token>` is its stream: `{"comments":true}`
   when threads change, in this process or another, and `{"version":n}`
-  when one is published, so a shell on the newest loads it.
+  when one is published, so a shell on the newest loads it and reloads
+  its list (which also carries `versions`, newest first, with `n`, `at`,
+  `label`, `agent` and `agentName` — no local paths).
+- Version switcher (requested on X): when an artifact has more than one
+  version (or is opened at a pinned version), the bar shows a `v<n>`
+  button beside Comments (after Add comments and Comments, before
+  Install as app). Its menu lists every version newest first with a
+  Latest tag on the newest, label, agent name (or "Saved from the page")
+  and relative time; picking an older version navigates to
+  `<base><id>@<n>/` and picking the newest navigates to `<base><id>/`
+  (unpinned, following future publishes), using `ShellConfig.Base`
+  (`/a/` locally, or `ArtifactViewer.At` when signed in to `magpie web`).
 
 The store and API:
 
