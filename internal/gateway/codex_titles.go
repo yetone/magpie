@@ -321,7 +321,7 @@ func sideTools(ctx context.Context) (keep string, ok bool) {
 // to its sign-in is sent as Codex would send it; OpenAI's models answer a
 // title in text with them.
 func sideToolsKept(p provider.Provider, in http.Header, model string) bool {
-	return liteKept(p, provider.Responses, fromCodex(in), model)
+	return liteKept(p, provider.Responses, codexSentTurn(p, in), model)
 }
 
 // codexSideBody is body, one of Codex's hidden side turns, offering only

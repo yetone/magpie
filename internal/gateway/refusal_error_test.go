@@ -300,3 +300,26 @@ func TestHighRiskErrorSplitAfterContent(t *testing.T) {
 		})
 	}
 }
+
+func TestLateInvalidPromptKeepsCode(t *testing.T) {
+	for _, client := range []provider.Protocol{provider.Anthropic, provider.Chat} {
+		t.Run(string(client), func(t *testing.T) {
+			fresh(t)
+			const msg = "Invalid prompt: your prompt was flagged as potentially violating our usage policy."
+			body := sse(`data: {"type":"response.output_text.delta","delta":"partial text","output_index":0,"content_index":0}`,
+				`data: {"type":"response.failed","response":{"status":"failed","error":{"code":"invalid_prompt","message":"`+msg+`"}}}`)
+			a := &scripted{replies: []reply{{200, "text/event-stream", body}}}
+			scriptedOn(t, "a", provider.Responses, a)
+			refusalGroup(t, "a/m")
+			s := New()
+			path, ask := refusalErrorAsk(client)
+			code, out := sendRefusalError(t, s, path, ask)
+			if code != 200 || !strings.Contains(out, "partial text") || !strings.Contains(out, `"code":"invalid_prompt"`) || !strings.Contains(out, msg) {
+				t.Fatalf("translated error: %d %s", code, out)
+			}
+			if r := lastRoute(s); len(r.Tries) != 1 || r.Tries[0].Fail != failRefused || r.Tries[0].Rest != nil {
+				t.Fatalf("late refusal: %+v", r.Tries)
+			}
+		})
+	}
+}

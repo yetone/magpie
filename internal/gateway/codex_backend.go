@@ -4214,7 +4214,7 @@ func keepsAccessPrograms(p provider.Provider, in http.Header) bool {
 	return p.Account != nil && p.Account.Agent == "codex" ||
 		strings.HasSuffix(p.VendorHost(), "openai.com") ||
 		p.IsRemoteMagpie() ||
-		p.CodexAsSent && p.Account == nil && fromCodex(in)
+		codexAsSent(p, in)
 }
 
 // withoutAccessPrograms is body without its top-level access_programs, the
