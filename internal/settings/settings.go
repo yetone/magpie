@@ -1448,6 +1448,12 @@ type Settings struct {
 	// opened from More and kept, or come back by themselves once the user
 	// started using them (one toast each). A new pick starts it again.
 	UseForShown []string `json:"useForShown,omitempty"`
+	// UseForLeft are pages in use when the user picked that the picks
+	// left out. Leaving them out was the user's own call, so they wait
+	// under More like the rest instead of coming back by themselves; only
+	// a page that comes into use after the pick does. A new pick starts
+	// it again.
+	UseForLeft []string `json:"useForLeft,omitempty"`
 	// UseForHintOff: a user from before the pick put away the Agents
 	// page's line that offers it.
 	UseForHintOff bool `json:"useForHintOff,omitempty"`

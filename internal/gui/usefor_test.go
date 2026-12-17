@@ -40,9 +40,10 @@ func TestUseForPicksShowTheirPages(t *testing.T) {
 	}
 }
 
-// a page whose built-in is in use is never hidden, picked or not: what
-// the user made there would go on working with nowhere to see it
-func TestUseForNeverHidesWhatIsInUse(t *testing.T) {
+// a page whose built-in comes into use after the pick comes back by
+// itself, said once: what the user made there would otherwise go on
+// working with only More to find it
+func TestUseForBringsBackWhatComesIntoUse(t *testing.T) {
 	s := settings.Settings{UseForChosen: true, UseFor: []string{"sub"}}
 	list := []builtinJSON{
 		{ID: "routing", On: true, InUse: 2},
@@ -66,6 +67,50 @@ func TestUseForNeverHidesWhatIsInUse(t *testing.T) {
 	s.UseForShown = b
 	if _, b2 := useForHidden(s, list); len(b2) != 0 {
 		t.Fatalf("said again: %v", b2)
+	}
+}
+
+// a page in use when the user picks goes where the picks say: leaving it
+// out is the user's call (the owner ticked only their data, and the
+// sidebar kept every page they use, so nothing changed). One that comes
+// into use after the pick still comes back by itself.
+func TestUseForPickLeavesOutWhatIsInUse(t *testing.T) {
+	list := []builtinJSON{
+		{ID: "routing", On: true, InUse: 2},
+		{ID: "gateway", On: true, InUse: 1},
+		{ID: "warmups", On: true, InUse: 4},
+		{ID: "library", On: true, InUse: 3},
+	}
+	var s settings.Settings
+	useForPick(&s, []string{"own"}, list)
+	h, b := useForHidden(s, list)
+	if len(b) != 0 {
+		t.Fatalf("pages the pick left out came back: %v", b)
+	}
+	for _, p := range []string{"routing", "groups", "gateway", "usage", "masking"} {
+		if !slices.Contains(h, p) {
+			t.Fatalf("%s left out by the pick, yet shown: hidden %v", p, h)
+		}
+	}
+	for _, p := range []string{"sessions", "library", "artifacts"} {
+		if slices.Contains(h, p) {
+			t.Fatalf("%s picked, yet hidden: %v", p, h)
+		}
+	}
+	// masking comes into use after the pick: back, said once
+	list = append(list, builtinJSON{ID: "redact", On: true, InUse: 1})
+	if h, b := useForHidden(s, list); !slices.Equal(b, []string{"masking"}) || slices.Contains(h, "masking") {
+		t.Fatalf("masking came into use after the pick: hidden %v, back %v", h, b)
+	}
+	// a pick again starts over: what is in use then and left out stays out
+	useForPick(&s, []string{"own", "share"}, list)
+	if h, b := useForHidden(s, list); len(b) != 0 || !slices.Contains(h, "masking") || slices.Contains(h, "gateway") {
+		t.Fatalf("picked again: hidden %v, back %v", h, b)
+	}
+	// "all" leaves nothing out
+	useForPick(&s, []string{useForAll}, list)
+	if h, b := useForHidden(s, list); len(h)+len(b)+len(s.UseForLeft) != 0 {
+		t.Fatalf("all: hidden %v, back %v, left %v", h, b, s.UseForLeft)
 	}
 }
 

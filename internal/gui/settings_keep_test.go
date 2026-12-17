@@ -264,6 +264,7 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 		UseFor:                  []string{"own", "route"},
 		UseForChosen:            true,
 		UseForShown:             []string{"usage"},
+		UseForLeft:              []string{"masking"},
 		UseForHintOff:           true,
 		GatewayMode:             "off",
 		QuotaReads:              "asked",

@@ -5,7 +5,8 @@
 // under "More features" at its foot, each a click from coming back. A user
 // from before is offered it on the Agents page, with what they use ticked,
 // and nothing changes until they answer. Settings › General says the picks
-// and changes them. A page left out that comes into use comes back by
+// and changes them. A page in use when the user picks goes where the
+// picks say; one left out that comes into use later comes back by
 // itself, said once. The panel's tabs follow the picks too. Both engines,
 // a wide and a narrow window, every language. No backend: the API is
 // faked here, the server's choice of pages with it.
@@ -52,6 +53,8 @@ function server(lang, w, posts, { ask = true } = {}) {
       w.chosen = true;
       w.hintOff = true;
       w.shown = [];
+      // what is in use now and the picks leave out stays out (UseForLeft)
+      w.back = [];
       return json(settings());
     }
     if (url.pathname === "/api/usefor/show") {
@@ -289,6 +292,34 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(posts, [["/api/usefor", { goals: ["all"] }]]);
       await hint.waitFor({ state: "detached" });
       assert.deepEqual(await inNav(page), ALL);
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
+
+    // the owner ticked only their data in Settings › General and the
+    // sidebar kept every page they use: a pick is the user's call
+    for (const lang of ["en", "zh"]) await t.test(`a pick puts away pages in use it leaves out (${lang})`, async () => {
+      const w = newWorld({ hintOff: true, served: 3, wired: true, back: ["routing", "groups", "gateway", "usage", "masking"] });
+      const { context, page, errors, posts } = await opened(browser, lang, w);
+      await page.locator("#nav button.on").waitFor();
+      assert.deepEqual(await inNav(page), ALL);
+      await page.evaluate(() => window.show("settings"));
+      await page.locator("#useForRow:not([hidden]) button").click();
+      await page.locator(".uf-sheet").waitFor();
+      for (const g of ["sub", "pool"]) await page.locator(`.uf-goal[data-goal="${g}"]`).click();
+      assert.deepEqual(await goalsOn(page), ["own"]);
+      await page.locator(".uf-sheet .bar .primary").click();
+      await page.locator(".uf-sheet").waitFor({ state: "detached" });
+      await page.waitForFunction(() => !document.querySelector('#nav button[data-view="routing"]').offsetParent);
+      assert.deepEqual(await inNav(page), ["agents", "sessions", "library", "artifacts", "providers", "plugins"]);
+      assert.equal(await page.locator(".uf-more .uf-more-h em").innerText(), "5");
+      // nothing comes back by itself, and no "back in the sidebar"
+      await page.waitForTimeout(400);
+      assert.deepEqual(posts, [["/api/usefor", { goals: ["own"] }]]);
+      assert.doesNotMatch(await page.locator("#status").innerText(), /back in the sidebar/);
+      await page.reload();
+      await page.locator(".uf-more").waitFor();
+      assert.deepEqual(await inNav(page), ["agents", "sessions", "library", "artifacts", "providers", "plugins"]);
       assert.deepEqual(errors, []);
       await context.close();
     });

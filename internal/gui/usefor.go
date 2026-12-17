@@ -12,8 +12,10 @@ import (
 // each pick adds the sidebar pages it needs, and the pages no pick needs
 // wait under the sidebar's More. Agents, Providers, Plugins and Settings
 // always show. A pick changes which pages show and nothing else: the
-// built-ins' switches (plugins.yml) are never touched, and a page whose
-// built-in is in use (pluginrt's InUse) is never hidden.
+// built-ins' switches (plugins.yml) are never touched. A page whose
+// built-in is in use (pluginrt's InUse) when the user picks goes where the
+// picks say: leaving it out is the user's call, and it is a click away
+// under More. One that comes into use after the pick comes back by itself.
 
 // useForGoals are the picks, by id, and the pages each adds; "sub" (a
 // subscription already paid for) adds none, only a step to Get started
@@ -47,9 +49,11 @@ var useForKeeps = map[string][]string{
 }
 
 // useForHidden says which pages the sidebar leaves out, and back, the
-// pages the picks leave out that show because they are in use and the
-// user hasn't been told yet (the window says so once, and keeps them,
-// through /api/usefor/show). Nothing is hidden until the user picked.
+// pages the picks leave out that show because they came into use after
+// the pick and the user hasn't been told yet (the window says so once,
+// and keeps them, through /api/usefor/show). Pages in use at the pick
+// that it left out (UseForLeft) stay out. Nothing is hidden until the
+// user picked.
 func useForHidden(s settings.Settings, list []builtinJSON) (hidden, back []string) {
 	if !s.UseForChosen || slices.Contains(s.UseFor, useForAll) {
 		return nil, nil
@@ -62,6 +66,10 @@ func useForHidden(s settings.Settings, list []builtinJSON) (hidden, back []strin
 	}
 	for _, p := range s.UseForShown {
 		keep[p] = true
+	}
+	left := map[string]bool{}
+	for _, p := range s.UseForLeft {
+		left[p] = true
 	}
 	used := map[string]bool{}
 	for _, b := range list {
@@ -76,13 +84,21 @@ func useForHidden(s settings.Settings, list []builtinJSON) (hidden, back []strin
 	for _, p := range useForPages {
 		switch {
 		case keep[p]:
-		case used[p]:
+		case used[p] && !left[p]:
 			back = append(back, p)
 		default:
 			hidden = append(hidden, p)
 		}
 	}
 	return hidden, back
+}
+
+// useForPick is the sheet's answer: the picks, with the pages in use now
+// that they leave out put away as the user chose (UseForLeft), not
+// brought back as pages that came into use later are
+func useForPick(s *settings.Settings, goals []string, list []builtinJSON) {
+	s.UseFor, s.UseForChosen, s.UseForShown, s.UseForHintOff, s.UseForLeft = goals, true, nil, true, nil
+	_, s.UseForLeft = useForHidden(*s, list)
 }
 
 func useForRoutes(mux *http.ServeMux) {
@@ -111,7 +127,7 @@ func useForRoutes(mux *http.ServeMux) {
 			fail(rw, err)
 			return
 		}
-		s.UseFor, s.UseForChosen, s.UseForShown, s.UseForHintOff = goals, true, nil, true
+		useForPick(&s, goals, builtinsState())
 		if err := settings.Save(s); err != nil {
 			fail(rw, err)
 			return
@@ -141,6 +157,7 @@ func useForRoutes(mux *http.ServeMux) {
 			if !slices.Contains(s.UseForShown, p) {
 				s.UseForShown = append(s.UseForShown, p)
 			}
+			s.UseForLeft = slices.DeleteFunc(s.UseForLeft, func(l string) bool { return l == p })
 		}
 		if err := settings.Save(s); err != nil {
 			fail(rw, err)
