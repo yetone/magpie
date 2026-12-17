@@ -633,7 +633,10 @@ func hubSecs(d time.Duration) string {
 	return d.String()
 }
 
-const hubBody = 4 << 20
+// hubBody matches the largest built-in server reachable through the hub
+// (artifactsMCPBody for 64 MiB inline publishes, #10471; visionMCPBody for
+// 32 MiB inline images).
+const hubBody = artifactsMCPBody
 
 const errHubOff = "magpie's MCP hub is off, so it runs no server's tools: turn it on in magpie's Library → MCP"
 
@@ -648,7 +651,7 @@ func (s *Server) hubMCP(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get(RouterHeader) != "" {
 		via := routerVia(r)
 		if routerLoop(via) {
-			serveMCP(w, r, "magpie's MCP hub", "magpie", hubBody, func(_ *http.Request, m mcpMessage) (any, map[string]any) {
+			serveMCP(w, r, "magpie's MCP hub", "magpie", 4<<20, func(_ *http.Request, m mcpMessage) (any, map[string]any) {
 				return hubLoopCall(m)
 			})
 			return
