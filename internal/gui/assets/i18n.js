@@ -46,7 +46,8 @@ const I18N = {
     "Turn masking on": "打开脱敏",
     "Secrets become placeholders before a request leaves": "请求发出前把密钥换成占位符",
     "You use {page} now, so it is back in the sidebar.": "你正在用「{page}」，已经放回侧边栏。",
-    "My data": "我的资料",
+    "My data": "我的数据",
+    "My models": "我的模型",
     "Sign in to a subscription you pay for": "登录你已付费的订阅",
     "Once signed in, every agent can use the plan's models": "登录后，套餐里的模型所有 agent 都能用",
     // Agents › Details › About & Website (agentabout.js)
@@ -6812,6 +6813,7 @@ const I18N = {
     "Secrets become placeholders before a request leaves": "請求送出前把金鑰換成佔位符",
     "You use {page} now, so it is back in the sidebar.": "你正在用「{page}」，已經放回側邊欄。",
     "My data": "我的資料",
+    "My models": "我的模型",
     "Sign in to a subscription you pay for": "登入你已付費的訂閱",
     "Once signed in, every agent can use the plan's models": "登入後，方案裡的模型所有 agent 都能用",
     // Agents › Details › About & Website (agentabout.js)
@@ -13561,6 +13563,7 @@ const I18N = {
     "Secrets become placeholders before a request leaves": "リクエスト送信前に秘密をプレースホルダーに置き換え",
     "You use {page} now, so it is back in the sidebar.": "「{page}」を使い始めたので、サイドバーに戻しました。",
     "My data": "マイデータ",
+    "My models": "マイモデル",
     "Sign in to a subscription you pay for": "契約中のサブスクにサインイン",
     "Once signed in, every agent can use the plan's models": "サインインすると、プランのモデルをすべての agent で使えます",
     // Agents › Details › About & Website (agentabout.js)
@@ -20312,6 +20315,7 @@ const I18N = {
     "Secrets become placeholders before a request leaves": "Geheimnisse werden vor dem Senden zu Platzhaltern",
     "You use {page} now, so it is back in the sidebar.": "Du nutzt {page} jetzt, darum ist es zurück in der Seitenleiste.",
     "My data": "Meine Daten",
+    "My models": "Meine Modelle",
     "Sign in to a subscription you pay for": "Bei einem bezahlten Abo anmelden",
     "Once signed in, every agent can use the plan's models": "Nach der Anmeldung kann jeder Agent die Modelle des Plans nutzen",
     // Agents › Details › About & Website (agentabout.js)
@@ -27063,6 +27067,7 @@ const I18N = {
     "Secrets become placeholders before a request leaves": "요청을 보내기 전에 비밀을 자리표시자로 바꿈",
     "You use {page} now, so it is back in the sidebar.": "{page}을(를) 쓰고 있어서 사이드바에 다시 넣었습니다.",
     "My data": "내 데이터",
+    "My models": "내 모델",
     "Sign in to a subscription you pay for": "결제한 구독에 로그인",
     "Once signed in, every agent can use the plan's models": "로그인하면 요금제의 모델을 모든 agent가 쓸 수 있습니다",
     // Agents › Details › About & Website (agentabout.js)

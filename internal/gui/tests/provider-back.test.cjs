@@ -2,7 +2,7 @@
 // The ways back to Providers' list from what opens under it (chen on
 // Discord: 增加两个返回上一页的入口; 点击路径中的供应商 能跳转到上一页).
 // Beside the sidebar, the header's path names the Add sheet or the
-// provider whose editor is open ("Models / Providers / Add a provider"),
+// provider whose editor is open ("My models / Providers / Add a provider"),
 // and its "Providers" is a button back to the list, as Routing groups'
 // gallery's path is. A provider's editor has "‹ Providers" at its head's
 // leading edge, and one picked in the Add sheet "‹ Add a provider", back
@@ -22,11 +22,11 @@ const providers = Array.from({ length: 6 }, (_, i) => ({
   models: [{ id: "m", name: "", on: true }], agents: [], fallback: [], headers: {}, keyList: [], key: { set: true, masked: "sk-…ab12" },
 }));
 const words = {
-  en: { group: "Models", tab: "Providers", add: "Add a provider" },
-  zh: { group: "模型", tab: "供应商", add: "添加供应商" },
-  "zh-TW": { group: "模型", tab: "供應商", add: "新增供應商" },
-  ja: { group: "モデル", tab: "プロバイダ", add: "プロバイダを追加" },
-  de: { group: "Modelle", tab: "Anbieter", add: "Anbieter hinzufügen" },
+  en: { group: "My models", tab: "Providers", add: "Add a provider" },
+  zh: { group: "我的模型", tab: "供应商", add: "添加供应商" },
+  "zh-TW": { group: "我的模型", tab: "供應商", add: "新增供應商" },
+  ja: { group: "マイモデル", tab: "プロバイダ", add: "プロバイダを追加" },
+  de: { group: "Meine Modelle", tab: "Anbieter", add: "Anbieter hinzufügen" },
 };
 
 function server(lang, width) {

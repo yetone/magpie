@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// The sidebar's groups, My data, Models, Insights and Extend, fold under their
+// The sidebar's groups, My data, My models, Insights and Extend, fold under their
 // headings as Plugins does (chen in #help, 12-06): the heading's word is a
 // button (a click, Enter) saying whether its group is open (aria-expanded),
 // with a chevron after the word only while folded, and the empty width
@@ -25,12 +25,12 @@ const pages = [entry("alpha"), { ...entry("dash"), replaces: "usage" }];
 const langs = process.env.LANGS ? process.env.LANGS.split(",") : ["en", "zh", "zh-TW", "ja", "de"];
 const GROUPS = ["work", "models", "insights", "extend", "plugins"];
 const words = {
-  en: ["My data", "Models", "Insights", "Extend", "Plugins"],
-  zh: ["我的资料", "模型", "观测", "扩展", "插件"],
-  "zh-TW": ["我的資料", "模型", "觀測", "擴充", "外掛"],
-  ja: ["マイデータ", "モデル", "観測", "拡張", "プラグイン"],
-  de: ["Meine Daten", "Modelle", "Einblick", "Zusätze", "Erweiterungen"],
-  ko: ["내 데이터", "모델", "인사이트", "확장", "플러그인"],
+  en: ["My data", "My models", "Insights", "Extend", "Plugins"],
+  zh: ["我的数据", "我的模型", "观测", "扩展", "插件"],
+  "zh-TW": ["我的資料", "我的模型", "觀測", "擴充", "外掛"],
+  ja: ["マイデータ", "マイモデル", "観測", "拡張", "プラグイン"],
+  de: ["Meine Daten", "Meine Modelle", "Einblick", "Zusätze", "Erweiterungen"],
+  ko: ["내 데이터", "내 모델", "인사이트", "확장", "플러그인"],
 };
 
 // magpie's side: settings.json's folds, shared by every context
@@ -118,7 +118,7 @@ const away = (page, open) => page.evaluate((open) => {
 const settled = (page) => page.waitForFunction(() => [...document.querySelectorAll("#nav > button")].every((r) => !r.getAnimations().length));
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  test(`${engine}: the sidebar's My data, Models, Insights and Extend fold under their headings, kept by magpie`, async (t) => {
+  test(`${engine}: the sidebar's My data, My models, Insights and Extend fold under their headings, kept by magpie`, async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());
     for (const lang of langs) for (const [width, layout] of [[1200, ""], [900, "side"]]) await t.test(`${lang} ${width}px`, async () => {
@@ -248,8 +248,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // back to the home order
       await page.evaluate(() => { localStorage.removeItem("magpie.navOrder"); window.navArrange(); });
       await head(page, "models").waitFor();
-      assert.equal((await head(page, "models").innerText()).trim(), "模型");
-      assert.equal((await head(page, "work").innerText()).trim(), "我的资料");
+      assert.equal((await head(page, "models").innerText()).trim(), "我的模型");
+      assert.equal((await head(page, "work").innerText()).trim(), "我的数据");
       assert.equal(await head(page, "models").getAttribute("aria-expanded"), "false");
       assert.equal(await page.locator('#nav button[data-view="routing"]').isVisible(), false, "folded again");
       assert.ok(await page.locator('#nav button[data-view="sessions"]').isVisible());

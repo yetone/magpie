@@ -1,5 +1,5 @@
 // The sidebar's groups fold under their headings, as a Mac sidebar's
-// sections do: My data, Models, Insights and Extend (chen in #help, 12-06),
+// sections do: My data, My models, Insights and Extend (chen in #help, 12-06),
 // and the plugins' own pages under Plugins (chen on Discord, 12-05). Open
 // by default; a chevron after the heading's word only while folded, and
 // only the word and its chevron fold, not the row's empty width (chen:
