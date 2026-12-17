@@ -201,7 +201,7 @@ func (p Provider) test(ctx context.Context) []Result {
 			sent := UpstreamName(p, model)
 			url, body := tiny(ctx, a, proto, sent)
 			actx, body := asClient(ctx, client, proto, body, a.AsksWhole())
-			actx, b := a.tested(p.loggedAs(actx, a), sent, url, body)
+			actx, b := a.tested(p.askedAs(actx, a), sent, url, body)
 			return probe(actx, a, proto, url, b, model, testWait)
 		}
 		r := ask(q)
@@ -213,14 +213,14 @@ func (p Provider) test(ctx context.Context) []Result {
 	if p.isClaudeAccount() {
 		model := p.testModel(p, Anthropic)
 		q := p.routedTo(model)
-		r := q.testClaude(p.loggedAs(ctx, q), model)
-		return []Result{p.retryQuotaAccounts(ctx, model, q, r, func(a Provider) Result { return a.testClaude(p.loggedAs(ctx, a), model) })}
+		r := q.testClaude(p.askedAs(ctx, q), model)
+		return []Result{p.retryQuotaAccounts(ctx, model, q, r, func(a Provider) Result { return a.testClaude(p.askedAs(ctx, a), model) })}
 	}
 	if p.testsTranslated() {
 		model := p.testModel(p, CodeAssist)
 		q := p.routedTo(model)
-		r := q.testTranslated(p.loggedAs(ctx, q), model)
-		return []Result{p.retryQuotaAccounts(ctx, model, q, r, func(a Provider) Result { return a.testTranslated(p.loggedAs(ctx, a), model) })}
+		r := q.testTranslated(p.askedAs(ctx, q), model)
+		return []Result{p.retryQuotaAccounts(ctx, model, q, r, func(a Provider) Result { return a.testTranslated(p.askedAs(ctx, a), model) })}
 	}
 	var out []Result
 	for _, proto := range p.Speaks() {
@@ -244,7 +244,7 @@ func (p Provider) test(ctx context.Context) []Result {
 		ask := func(a Provider, m string) Result {
 			sent := UpstreamName(p, m)
 			url, body := tiny(ctx, a, proto, sent)
-			actx, b := a.tested(p.loggedAs(ctx, a), sent, url, body)
+			actx, b := a.tested(p.askedAs(ctx, a), sent, url, body)
 			return probe(actx, a, proto, url, b, m, testWait)
 		}
 		r := ask(q, cur)
@@ -796,7 +796,7 @@ func (p Provider) testOne(ctx context.Context, model string) Result {
 		if !found {
 			return Result{Model: model, Error: "no such key"}
 		}
-		return keyed.testOneOn(ctx, client, model, keyed)
+		return p.testOneOn(ctx, client, model, keyed)
 	}
 	accts := p.accountsForTest(model)
 	if len(accts) == 0 {
@@ -816,7 +816,7 @@ func (p Provider) testOne(ctx context.Context, model string) Result {
 }
 
 func (p Provider) testOneOn(ctx context.Context, client, model string, acct Provider) Result {
-	ctx, p = p.loggedAs(ctx, acct), acct
+	ctx, p = p.askedAs(ctx, acct), acct
 	if p.isClaudeAccount() {
 		return p.testClaude(ctx, model)
 	}
@@ -888,6 +888,7 @@ func (p Provider) testOneOn(ctx context.Context, client, model string, acct Prov
 		}
 		return Result{Protocol: proto, Model: model, Error: why}
 	}
+	qctx := p.askedAs(ctx, q)
 	if draws {
 		// as the gateway does, one the images API doesn't serve is tried
 		// in chat, and only its answer said when that fails too. Both go
@@ -897,24 +898,24 @@ func (p Provider) testOneOn(ctx context.Context, client, model string, acct Prov
 		// the way a real one is made — a name the vendor serves drawings
 		// by is not one magpie sends them as
 		url, body := tinyDrawing(q, model)
-		r := probe(ctx, q, proto, url, []byte(body), model, drawWait)
+		r := probe(qctx, q, proto, url, []byte(body), model, drawWait)
 		if !r.OK && q.Account == nil && ((r.Status == 404 || r.Status == 405) && HostOf(q.Chat) != "openrouter.ai" || r.Status == 400 && catalog.PointsToChat(r.Error)) {
-			url, body := tiny(ctx, q, proto, model)
-			ctx, b := q.tested(ctx, model, url, body)
-			if c := probe(ctx, q, proto, url, b, model, testWait); c.OK {
+			url, body := tiny(qctx, q, proto, model)
+			qctx, b := q.tested(qctx, model, url, body)
+			if c := probe(qctx, q, proto, url, b, model, testWait); c.OK {
 				return c
 			}
 		}
 		return r
 	}
-	r := q.testOn(ctx, client, proto, model, UpstreamName(p, model))
+	r := q.testOn(qctx, client, proto, model, UpstreamName(p, model))
 	if !r.OK && client == "" && proto == Chat && r.Status == 400 && catalog.DrawsID(model) && catalog.PointsToImagesAPI(r.Error) {
 		// an image model its name doesn't place on the images API
 		// (agnes-image-2.5-flash, #1837), which the vendor turns away in
 		// chat naming that API: the gateway draws with it there, so it is
 		// tested there
 		url, body := tinyDrawing(q, model)
-		if d := probe(ctx, q, proto, url, []byte(body), model, drawWait); d.OK {
+		if d := probe(qctx, q, proto, url, []byte(body), model, drawWait); d.OK {
 			return d
 		}
 	}
@@ -936,7 +937,7 @@ func (p Provider) testOneOn(ctx context.Context, client, model string, acct Prov
 			if !ok {
 				continue
 			}
-			if n := q.testOn(ctx, client, next, model, UpstreamName(p, model)); n.OK || !n.otherAPI {
+			if n := q.testOn(p.askedAs(ctx, q), client, next, model, UpstreamName(p, model)); n.OK || !n.otherAPI {
 				return n
 			}
 		}
@@ -1097,10 +1098,16 @@ func (q Provider) routedTo(model string) Provider {
 	return q
 }
 
-// loggedAs is ctx with its test's row in the request log named for q,
-// the account the test asked, when that is another of p's than p (the
-// row says who answered, as the gateway's rows do).
-func (p Provider) loggedAs(ctx context.Context, q Provider) context.Context {
+// askedAs is ctx for a test that asks q, one of p's accounts or keys,
+// when that is another than p: its requests go through q's own proxy
+// (AccountProxies), as the gateway's do, not through the first account's
+// or key's that Test and TestModels set for p, and its row in the request
+// log is named for q (the row says who answered, as the gateway's rows do)
+// (#10484).
+func (p Provider) askedAs(ctx context.Context, q Provider) context.Context {
+	if q.ProxyChoice() != p.ProxyChoice() {
+		ctx = q.Via(ctx)
+	}
 	if q.Account == nil || p.Account != nil && q.Account.User == p.Account.User {
 		return ctx
 	}
