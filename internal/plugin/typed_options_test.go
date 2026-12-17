@@ -54,7 +54,7 @@ func TestFetchListsByTypedOptions(t *testing.T) {
 	if got := settings.Load().PluginOptions["optco"]; got["beta"] {
 		t.Errorf("the settings say %v after the fetch", got)
 	}
-	if got, err := Validate(ctx, "optco", 0, "probe", ""); err != nil || got != `[{"auto-claim":true,"beta":false,"long":false,"o0":false,"o1":false,"o2":false,"o3":false,"o4":false,"o5":false,"o6":false,"o7":false,"o8":false,"o9":false,"o10":false,"o11":false,"o12":false},false,false]` {
+	if got, err := Validate(ctx, "optco", 0, "probe", ""); err != nil || got != `[{"auto-claim":true,"beta":false,"desktopPhotons":true,"long":false,"o0":false,"o1":false,"o2":false,"o3":false,"o4":false,"o5":false,"o6":false,"o7":false,"o8":false,"o9":false,"o10":false,"o11":false},false,false]` {
 		t.Errorf("after the fetch the plugin read %s (%v)", got, err)
 	}
 	// only the user's fetch of that provider goes by them

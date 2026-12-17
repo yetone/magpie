@@ -54,12 +54,15 @@ func TestPluginOptions(t *testing.T) {
 		Labels: map[string]string{"zh": "测试版模型", "de": "Beta-Modelle"}, Confirms: map[string]string{"zh": "测试版模型可能会下线。"}}); !reflect.DeepEqual(opts[1], want) {
 		t.Errorf("second = %+v", opts[1])
 	}
-	if o := opts[2]; o.Key != "long" || len([]rune(o.Label)) > 60 || len([]rune(o.Description)) > 300 || o.Default || o.FiltersModels || o.Placement != "" || o.Labels != nil ||
+	if o := opts[2]; o.Key != "desktopPhotons" || o.Label != "Desktop photons" || !o.Default {
+		t.Errorf("camelCase key = %+v", o)
+	}
+	if o := opts[3]; o.Key != "long" || len([]rune(o.Label)) > 60 || len([]rune(o.Description)) > 300 || o.Default || o.FiltersModels || o.Placement != "" || o.Labels != nil ||
 		len([]rune(o.Descriptions["zh"])) != 300 || len(o.Confirms) != 16 {
 		t.Errorf("long = %q (%d), %d, default %v, filters %v, placement %q, labels %v, %d, %d confirms", o.Key, len([]rune(o.Label)), len([]rune(o.Description)), o.Default, o.FiltersModels, o.Placement, o.Labels, len([]rune(o.Descriptions["zh"])), len(o.Confirms))
 	}
-	if opts[15].Key != "o12" {
-		t.Errorf("last = %q, want o12", opts[15].Key)
+	if opts[15].Key != "o11" {
+		t.Errorf("last = %q, want o11", opts[15].Key)
 	}
 	read := func() string {
 		t.Helper()
@@ -72,10 +75,10 @@ func TestPluginOptions(t *testing.T) {
 			t.Fatalf("the plugin read %q", got)
 		}
 		m, _ := v[0].(map[string]any)
-		return strings.Join([]string{jsonOf(m["auto-claim"]), jsonOf(m["beta"]), jsonOf(m["long"]), jsonOf(v[1]), jsonOf(v[2])}, " ")
+		return strings.Join([]string{jsonOf(m["auto-claim"]), jsonOf(m["beta"]), jsonOf(m["desktopPhotons"]), jsonOf(m["long"]), jsonOf(v[1]), jsonOf(v[2])}, " ")
 	}
 	// the user's off over the default's on; the rest their defaults
-	if got := read(); got != "false false false false false" {
+	if got := read(); got != "false false true false false false" {
 		t.Errorf("at start the plugin read %s", got)
 	}
 	s = settings.Load()
@@ -86,10 +89,10 @@ func TestPluginOptions(t *testing.T) {
 	if err := SetProviderOptions(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(); got != "true true false true false" {
+	if got := read(); got != "true true true false true false" {
 		t.Errorf("after a change the plugin read %s", got)
 	}
-	if !OptionOn(s.PluginOptions, "optco", opts[0]) || !OptionOn(s.PluginOptions, "optco", opts[1]) || OptionOn(s.PluginOptions, "optco", opts[2]) {
+	if !OptionOn(s.PluginOptions, "optco", opts[0]) || !OptionOn(s.PluginOptions, "optco", opts[1]) || !OptionOn(s.PluginOptions, "optco", opts[2]) || OptionOn(s.PluginOptions, "optco", opts[3]) {
 		t.Error("OptionOn doesn't take the user's value, else the default")
 	}
 	// a models hook may list by a switch (WorkBuddy's "Free models only",

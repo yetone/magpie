@@ -2914,7 +2914,7 @@ const shown = (v, n) => (typeof v === "string" ? v.trim().slice(0, n) : "")
 // magpie shows each as an Off/On switch in the provider's editor and keeps
 // what the user sets; the plugin reads it with input.magpie.option(provider,
 // key). A switch is kept and handed over, and the models listed again (one
-// may go by it); nothing else is run. Keys are [a-z0-9_-], 1–40 long, the
+// may go by it); nothing else is run. Keys are [A-Za-z0-9_-], 1–40 long, the
 // first of a key kept; at most MAX_OPTIONS; one without a key or a label is
 // left out. labels, descriptions and confirms are the same words in the
 // window's other languages ({"zh": "…", "zh-TW": "…", "ja": "…", "de":
@@ -2926,7 +2926,7 @@ const shown = (v, n) => (typeof v === "string" ? v.trim().slice(0, n) : "")
 // plugin (#5269); anything else, or none, keeps it under the models, where
 // an older magpie draws it.
 const MAX_OPTIONS = 16
-const OPTION_KEY = /^[a-z0-9_-]{1,40}$/
+const OPTION_KEY = /^[A-Za-z0-9_-]{1,40}$/
 // inLanguages are words by language, each capped at n, at most 16, without
 // the empty ones; undefined for none or for what isn't an object
 function inLanguages(m, n) {
