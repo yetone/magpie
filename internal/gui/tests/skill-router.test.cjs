@@ -7,12 +7,14 @@
 // through the router", and the same button lists it again. An agent that
 // keeps its own skills is named under the row with why, and one whose
 // router description has no room for every name with how many are only in
-// its list. Under Advanced, below it, one field names the router's skill
-// in place of magpie-skills (skills/router-name, qingnianxiaozhe on X):
-// shut while the user gave it no name, its name in the row's words once
-// given, a name magpie refuses said and nothing redrawn, "" for the
-// default again. In every language, both engines, wide and narrow: no
-// sideways scroll.
+// its list. Under the tab's single Advanced fold (below the list, #9872),
+// one field names the router's skill in place of magpie-skills
+// (skills/router-name, qingnianxiaozhe on X): shut while the user gave it
+// no name, its name in the row's words once given, a name magpie refuses
+// said and nothing redrawn, "" for the default again. With two or more
+// skills, a heading picker filters All / Through the router / Not through
+// the router (direct and manual-only), with counts. In every language,
+// both engines, wide and narrow: no sideways scroll.
 // No backend: the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -94,7 +96,7 @@ const sideways = (page) => page.evaluate(() => {
   const over = [];
   const w = document.documentElement.clientWidth;
   if (document.documentElement.scrollWidth > w) over.push("page " + document.documentElement.scrollWidth);
-  for (const e of document.querySelectorAll("#view-library .lib-skillrouter, #view-library .lib-skillrouter .lib-switch, #view-library .lib-hub-why, #view-library .lib-direct, #view-library .lib-routedirect, #view-library .lib-routermore, #view-library .lib-routername")) {
+  for (const e of document.querySelectorAll("#view-library .lib-skillrouter, #view-library .lib-skillrouter .lib-switch, #view-library .lib-hub-why, #view-library .lib-direct, #view-library .lib-routedirect, #view-library .lib-skillmore, #view-library .lib-routername, #view-library .lib-skillroute")) {
     const r = e.getBoundingClientRect();
     if (r.width && (r.right > w + 0.5 || r.left < -0.5)) over.push(e.className + " " + Math.round(r.left) + "–" + Math.round(r.right));
   }
@@ -171,7 +173,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await sw.getAttribute("aria-checked"), "false");
         assert.equal(await v.locator(".lib-routedirect").count(), 0);
         assert.equal(await v.locator(".lib-hub-why").count(), 0);
-        assert.equal(await v.locator(".lib-routermore").count(), 0, "off, no Advanced fold for the router");
+        assert.equal(await v.locator(".lib-routermore").count(), 0, "no separate router Advanced fold");
+        assert.equal(await v.locator(".lib-routername").count(), 0, "off, no router name field");
+        assert.equal(await v.locator(".lib-skillroute").count(), 0, "off, no router filter");
+        assert.equal(await v.locator("details.adv-fold").count(), 1, "one Advanced fold");
         assert.equal((await row.locator(".sub").first().textContent()).trim(), w("Give each agent one skill, {name}, that lists its skills, in place of each one: its prompt carries one description instead of every skill's.", { name: "magpie-skills" }));
         assert.deepEqual(await sideways(page), []);
         { const c = await crowded(page); assert.ok(c.n > 2, "the body is measured"); assert.deepEqual(c.out, [], "cards apart, off"); }
@@ -207,18 +212,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         { const c = await crowded(page); assert.ok(c.n > 2, "the body is measured"); assert.deepEqual(c.out, [], "cards apart, on"); }
         await shot(page, `${engine}-${lang}-${width}-on`);
 
-        // the router's name, under Advanced: shut while magpie's is used
-        const more = v.locator(".lib-routermore");
+        // the router's name, inside the tab's single Advanced fold (#9872)
+        assert.equal(await v.locator(".lib-routermore").count(), 0, "no duplicate router Advanced fold");
+        assert.equal(await v.locator("details.adv-fold").count(), 1, "one Advanced fold when router is on");
+        const more = v.locator(".lib-skillmore");
         assert.equal(await more.count(), 1);
         assert.equal(await more.evaluate((d) => d.open), false, "no name given: Advanced is shut");
-        assert.equal((await more.locator("summary").textContent()).trim(), w("Advanced"));
-        await press(more.locator("summary"));
+        assert.equal((await more.locator("> summary").textContent()).trim(), w("Advanced"));
+        await press(more.locator("> summary"));
         const field = more.locator("input.lib-routername");
         await field.waitFor();
         assert.equal(await field.inputValue(), "");
         assert.equal(await field.getAttribute("placeholder"), "magpie-skills");
         assert.equal(await field.getAttribute("aria-label"), w("Skill router name"));
-        assert.equal((await more.locator(".lib-routername-row .name").textContent()).trim(), w("Name"));
+        assert.equal((await more.locator(".lib-routername-row .name").textContent()).trim(), w("Skill router name"));
+        assert.equal((await more.locator(".lib-skillauto .name").textContent()).trim(), w("Update by themselves"));
         assert.deepEqual(await sideways(page), []);
         await field.fill("skills-hub");
         await field.press("Enter");
@@ -226,7 +234,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(st.sent.shift(), ["name", { name: "skills-hub" }]);
         assert.equal((await row.locator(".sub").first().textContent()).trim(), w("Each agent is given one skill, {name}, that lists its skills. It reads a skill when a task fits it, so its prompt carries one description instead of every skill's. Restart an agent for it to read the change.", { name: "skills-hub" }));
         assert.equal((await page.locator("#status").textContent()).trim(), w("The agents' router skill is called {name} now — restart them to use it", { name: "skills-hub" }));
-        assert.equal(await v.locator(".lib-routermore").evaluate((d) => d.open), true, "a name given: Advanced is open");
+        assert.equal(await v.locator(".lib-skillmore").evaluate((d) => d.open), true, "a name given: Advanced is open");
         assert.equal(await v.locator("input.lib-routername").inputValue(), "skills-hub");
         assert.deepEqual(await sideways(page), []);
         { const c = await crowded(page); assert.deepEqual(c.out, [], "cards apart, named"); }
@@ -245,23 +253,54 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(st.sent.shift(), ["name", { name: "" }]);
         assert.equal(await v.locator("input.lib-routername").inputValue(), "");
 
-        // pdf kept out of the router
-        await press(pdf.locator(".lib-routedirect"));
-        await v.locator(".lib-tag.lib-direct").waitFor();
+        // router filter picker: All (2), Through the router (1: pdf), Not through (1: deploy, manual)
+        const rpick = v.locator(".lib-skillroute");
+        await rpick.waitFor();
+        assert.equal((await rpick.textContent()).trim(), w("Skill router"));
+        const skillNames = () => v.locator(".lib-groups .lib-row.lib-skill .name").evaluateAll((ns) => ns.map((n) => n.firstChild.textContent.trim()));
+        const pickRoute = async (idx) => {
+          await press(v.locator(".lib-skillroute"));
+          const items = page.locator(".lib-routemenu .pm-item");
+          await items.nth(idx).waitFor();
+          const notes = await items.locator(".pm-note").allTextContents();
+          await items.nth(idx).click();
+          return notes.map((s) => s.trim());
+        };
+        assert.deepEqual(await pickRoute(2), ["2", "1", "1"], "counts before marking pdf direct");
+        assert.deepEqual(await skillNames(), ["deploy"], "Not through the router shows manual-only deploy");
+        assert.equal((await rpick.textContent()).trim(), w("Not through the router"));
+        assert.equal(await rpick.evaluate((e) => e.classList.contains("set")), true);
+        assert.deepEqual(await sideways(page), []);
+        // inverse: Through the router shows pdf alone
+        assert.deepEqual(await pickRoute(1), ["2", "1", "1"]);
+        assert.deepEqual(await skillNames(), ["pdf"], "Through the router shows pdf alone");
+        assert.equal((await rpick.textContent()).trim(), w("Through the router"));
+
+        // pdf kept out of the router while filtered to Through the router -> empty state
+        await press(v.locator(".lib-routedirect").first());
+        await v.locator(".lib-groups .lib-none").waitFor();
         assert.deepEqual(st.sent.shift(), ["direct", { name: "pdf", on: true }]);
+        assert.equal((await v.locator(".lib-groups .lib-none").textContent()).trim(), w("No skill goes through the router."));
+        // switch to Not through the router -> both pdf and deploy shown
+        assert.deepEqual(await pickRoute(2), ["2", "0", "2"], "counts after marking pdf direct");
+        assert.deepEqual((await skillNames()).sort(), ["deploy", "pdf"]);
         assert.equal((await v.locator(".lib-tag.lib-direct").textContent()).trim(), w("Not through the router"));
         assert.equal(await v.locator(".lib-routedirect.on").getAttribute("aria-pressed"), "true");
         assert.deepEqual(await sideways(page), []);
         await shot(page, `${engine}-${lang}-${width}-direct`);
 
-        // the same button lists it again
+        // the same button lists pdf again; while filtered to direct, only deploy remains
         await press(v.locator(".lib-routedirect.on"));
         await v.locator(".lib-tag.lib-direct").waitFor({ state: "detached" });
         assert.deepEqual(st.sent.shift(), ["direct", { name: "pdf", on: false }]);
+        assert.deepEqual(await skillNames(), ["deploy"]);
 
-        // off again: no router buttons
+        // off again: no router buttons, no filter, and filter resets so both return
         await press(v.locator(".lib-skillrouter .lib-switch"));
-        await v.locator(".lib-routedirect").first().waitFor({ state: "detached" });
+        await v.locator(".lib-skillroute").waitFor({ state: "detached" });
+        assert.equal(await v.locator(".lib-routedirect").count(), 0);
+        assert.equal(await v.locator(".lib-routername").count(), 0);
+        assert.deepEqual((await skillNames()).sort(), ["deploy", "pdf"]);
         assert.deepEqual(st.sent.shift(), ["router", { on: false }]);
         assert.deepEqual(st.sent, []);
         assert.deepEqual(errors, []);
@@ -306,9 +345,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         }), true, "the Skill router row is above the install card");
         assert.deepEqual(await sideways(page), []);
         await shot(page, `${engine}-${lang}-${width}-empty`);
+        assert.equal(await v.locator("details.adv-fold").count(), 0, "empty and off: no Advanced fold");
         await row.locator(".lib-switch").click();
         await row.locator('.lib-switch[aria-checked="true"]').waitFor();
         assert.deepEqual(st.sent.shift(), ["router", { on: true }]);
+        assert.equal(await v.locator("details.adv-fold").count(), 1, "empty and on: single Advanced fold for router name");
+        await press(v.locator(".lib-skillmore > summary"));
+        await v.locator(".lib-skillmore input.lib-routername").waitFor();
+        assert.equal(await v.locator(".lib-skillauto").count(), 0, "empty: no Update by themselves row");
+        assert.equal(await v.locator("#lib-skillhow").count(), 0, "empty: no Give skills as row");
 
         // the MCP tab, agents and no server: its router row is there too,
         // over "No servers in the library yet"

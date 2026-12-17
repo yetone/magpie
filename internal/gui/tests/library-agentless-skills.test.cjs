@@ -38,6 +38,7 @@ const fixture = (st) => ({
   projects: st.gateway ? [{ path: `${HOME}/code/app`, skills: { pdf: ["claude"] } }] : [],
   problems: [], foundServers: [], servers: [],
   autoUpdateSkills: !!st.on,
+  skillRouter: !!st.router,
   // left from agents this page doesn't show: not counted, not asked about
   ...st.gateway ? { copySkills: true, skillOwnWay: "", sameNameSkills: [{ name: "pdf", same: false, given: ["claude"], path: `${HOME}/.claude/skills/pdf`, libPath: `${HOME}/.magpie/library/skills/pdf` }] } : {},
 });
@@ -67,6 +68,10 @@ function server(lang, st) {
       st.posts.push(body);
       st.on = body.on;
       return json({ ...fixture(st), result: { changed: [], updated: [] } });
+    }
+    if (url.pathname === "/api/library/skills/router") {
+      st.router = req.postDataJSON().on;
+      return json({ ...fixture(st), result: { changed: [] } });
     }
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
@@ -161,6 +166,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction(() => document.querySelector('#view-library .lib-skillauto [role="switch"]')?.getAttribute("aria-checked") === "true");
         assert.equal(await page.locator(".lib-ownwayask").count(), 0, `${where}: asked about agents' own skills`);
         assert.deepEqual(st.posts, [{ on: true }], where);
+
+        // With Skill router on too, still one Advanced fold holding both rows (#9872)
+        await v.locator('.lib-skillrouter [role="switch"]').evaluate((e) => { e.scrollIntoView({ block: "center" }); e.click(); });
+        await more.locator("input.lib-routername").waitFor();
+        assert.equal(await v.locator("details.adv-fold").count(), 1, `${where}: one Advanced fold with router on`);
+        assert.equal(await v.locator(".lib-routermore").count(), 0, `${where}: no duplicate router fold`);
+        const nb = await more.locator(".lib-routername-list").boundingBox();
+        const ab = await more.locator(".lib-skillauto").boundingBox();
+        assert.ok(ab.y - (nb.y + nb.height) >= 10, `${where}: gap between router name and auto-update cards: ${ab.y - (nb.y + nb.height)}`);
+        for (const gone of ["#lib-skillhow", "#lib-skillwhere", ".lib-ownway"]) assert.equal(await more.locator(gone).count(), 0, `${where}: ${gone} is shown with router on`);
+        assert.deepEqual(await sideways(page), [], `${where}: sideways scroll, Advanced with router on`);
 
         // Instructions: the sets, who takes them, and no Agents list
         await pick(page, w("Instructions"));

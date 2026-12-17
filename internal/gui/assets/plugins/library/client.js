@@ -1737,7 +1737,6 @@ magpie.plugin("library", (ctx) => {
   let memRemoving = null; // the memory whose Delete was clicked once
   let memMore = false;   // the Advanced fold under the card, opened by the user
   let mcpMore = null;    // the MCP tab's Advanced fold, as the user left it
-  let routerMore = false; // the skill router's Advanced fold, opened by the user
   let skillMore = null;  // the Skills tab's Advanced fold, as the user left it
   // Select (RealZeroP27 on X): a box on each memory shown, and a bar that
   // keeps, archives, restores or deletes the ones picked at once
@@ -9075,6 +9074,8 @@ magpie.plugin("library", (ctx) => {
       if (lib.skills.length > 8) rh.append(skillFilter(box, all));
       else skillQuery = "";
       if (all.length > 1) rh.append(skillAgentPick(all));
+      if (lib.skillRouter && lib.skills.length > 1) rh.append(skillRoutePick());
+      else skillRoute = "";
       const fresh = lib.skills.filter((s) => s.kind === "github" || s.kind === "git" || s.origin);
       rh.append(el("span", "grow"));
       if (lib.skills.length > 1) rh.append(sortBy("libSkills", SKILL_SORTS(), () => { if (box.isConnected) drawSkills(box, all); }));
@@ -9170,10 +9171,13 @@ magpie.plugin("library", (ctx) => {
       if (checkNames.length) withCheck((c) => c.listHint(lib, scanHint, checkNames));
       drawSkills(box, all);
       body.append(box);
-      // under the list, so the skills stay where they were above it
-      body.append(skillMorePart());
-      if (picking) body.append(pickBar(all));
+    } else {
+      skillRoute = "";
     }
+    // one Advanced fold for the whole Skills tab (under the list, or under the
+    // install card while empty and the router is on; #9872)
+    if (lib.skills.length || lib.skillRouter) body.append(skillMorePart());
+    if (lib.skills.length && picking) body.append(pickBar(all));
     if (lib.newSkills?.length) renderNewSkills(body);
     // no agent here: nothing of agents' own skills, projects or folders
     if (agentless()) { body.append(discover("skills")); return; }
@@ -9519,6 +9523,13 @@ magpie.plugin("library", (ctx) => {
   // folder. The list narrows as the filter's does; nothing is given or
   // taken. Kept while the window is open, as the filter is.
   let skillAgent = "";
+  // While the skill router is on, filter by whether a skill goes through it
+  // (new_niu_ma on X): "" all, "routed" listed in it, "direct" kept out of it
+  // (marked direct or manual-only, matching routable() in skill_router.go).
+  let skillRoute = "";
+  const skillDirect = (s) => s.router === "direct" || !!s.manual;
+  const skillRouteMatch = (s) => !skillRoute || (skillRoute === "direct" ? skillDirect(s) : !skillDirect(s));
+  const skillNarrowed = (q) => !!(q || skillAgent || skillRoute);
   const hasSkill = (s, id) => (s.agents || []).includes(id) || !!s.always?.includes(id)
     || (agentOf(id)?.skillsAlso || []).some((o) => (s.agents || []).includes(o));
   const foundHas = (f, id) => f.agents.includes(id) || !!f.copies?.includes(id);
@@ -9552,11 +9563,30 @@ magpie.plugin("library", (ctx) => {
   // What a group shows: its skills the filter matches, and whether it's
   // folded. While filtering a group is open unless folded since the filter
   // changed; else as the user last left it, or folded when there are many.
+  function skillRoutePick() {
+    const direct = lib.skills.filter(skillDirect).length;
+    const opts = [
+      { v: "", name: t("All"), note: String(lib.skills.length), literalName: true },
+      { v: "routed", name: t("Through the router"), note: String(lib.skills.length - direct), literalName: true },
+      { v: "direct", name: t("Not through the router"), note: String(direct), literalName: true },
+    ];
+    const cur = skillRoute ? opts.find((o) => o.v === skillRoute) : null;
+    const b = menuButton(cur ? cur.name : t("Skill router"), "lib-skillroute" + (cur ? " set" : ""), () => {
+      if (b.classList.contains("open")) return closeProtoMenu();
+      openProtoMenu(b, opts, skillRoute, (v) => { skillRoute = v; unfiltered.clear(); render(); }, "Skill router", "lib-routemenu");
+    });
+    b.title = cur ? cur.name : "";
+    return b;
+  }
+
   // the filter matches a skill's plugin too (#7280), and a plugin's tag
   // picked shows only what it brought
   const skillHits = (g, q) => {
-    const b = bundleOnly.skills, a = skillAgent;
-    return q || b || a ? g.skills.filter((s) => (!b || s.bundle === b) && (!a || hasSkill(skillNamed(s.name) || s, a)) && (!q || g.text.get(s).includes(q))) : g.skills;
+    const b = bundleOnly.skills, a = skillAgent, r = skillRoute;
+    return q || b || a || r ? g.skills.filter((s) => {
+      const full = a || r ? skillNamed(s.name) || s : s;
+      return (!b || s.bundle === b) && (!a || hasSkill(full, a)) && (!r || skillRouteMatch(full)) && (!q || g.text.get(s).includes(q));
+    }) : g.skills;
   };
   const groupFolded = (g, q) => (q ? unfiltered.has(g.key) : folds[g.key] ?? lib.skills.length > MANY);
 
@@ -9604,7 +9634,7 @@ magpie.plugin("library", (ctx) => {
   let foldAllBtn = null;
   function foldAllButton(box, all) {
     const b = button("", "lib-updall lib-foldall", () => {
-      const q = skillQuery.trim().toLowerCase(), narrow = !!(q || skillAgent);
+      const q = skillQuery.trim().toLowerCase(), narrow = skillNarrowed(q);
       const shown = skillGroups().filter((g) => skillHits(g, q).length);
       if (shown.length < 2) return;
       const fold = shown.some((g) => !groupFolded(g, narrow));
@@ -9644,7 +9674,7 @@ magpie.plugin("library", (ctx) => {
     box.style.setProperty("--lib-hand-cols", box._handCols);
     box.classList.toggle("picking", !!picking);
     const groups = skillGroups();
-    const q = skillQuery.trim().toLowerCase(), narrow = !!(q || skillAgent);
+    const q = skillQuery.trim().toLowerCase(), narrow = skillNarrowed(q);
     if (drawn?.box !== box) drawn = { box, lists: new Map() };
     const hitsOf = (g) => skillHits(g, q);
     const cards = [];
@@ -9671,7 +9701,14 @@ magpie.plugin("library", (ctx) => {
         cards.push(card);
       } else cards.push(groupCard(g, hits, all, folded, narrow, w, redraw));
     }
-    if (!cards.length) cards.push(el("div", "list lib-none", q ? t("No skill matches “{q}”.", { q: skillQuery.trim() }) : t("{agent} has none of the library's skills.", { agent: nameOf(skillAgent) })));
+    if (!cards.length) {
+      const msg = q ? t("No skill matches “{q}”.", { q: skillQuery.trim() })
+        : skillAgent && skillRoute ? t("No skill matches the current filter.")
+        : skillRoute === "direct" ? t("No skill is kept out of the router.")
+        : skillRoute === "routed" ? t("No skill goes through the router.")
+        : t("{agent} has none of the library's skills.", { agent: nameOf(skillAgent) });
+      cards.push(el("div", "list lib-none", msg));
+    }
     box.replaceChildren(...cards);
     paintFoldAll(shown, narrow);
     if (box.isConnected) { syncLists(); if (picking) syncPicks(); } // the bar's All counts what the filter shows
@@ -10030,7 +10067,7 @@ magpie.plugin("library", (ctx) => {
   // the library's skills in the order they are drawn, in the groups and
   // parts open now: the list draws only the rows in sight (windowed)
   function skillOrder() {
-    const groups = skillGroups(), q = skillQuery.trim().toLowerCase(), narrow = !!(q || skillAgent), single = groups.length === 1, out = [];
+    const groups = skillGroups(), q = skillQuery.trim().toLowerCase(), narrow = skillNarrowed(q), single = groups.length === 1, out = [];
     for (const g of groups) {
       const hits = skillHits(g, q);
       if (!hits.length || (!single && groupFolded(g, narrow))) continue;
@@ -10087,7 +10124,7 @@ magpie.plugin("library", (ctx) => {
     const bar = el("div", "row lib-row lib-pickbar");
     const servers = picking === "servers", hooks = picking === "hooks", subs = picking === "subagents";
     const own = servers ? lib.servers : hooks ? lib.hooks || [] : subs ? lib.subagents || [] : lib.skills;
-    const shown = servers || hooks || subs ? own : shownSkills(), q = !servers && !hooks && !subs && (skillQuery.trim() || skillAgent || bundleOnly.skills);
+    const shown = servers || hooks || subs ? own : shownSkills(), q = !servers && !hooks && !subs && (skillQuery.trim() || skillAgent || skillRoute || bundleOnly.skills);
     const every = el("label", "lib-pickall");
     every.append(pickAll(shown), el("span", "", q ? t("All {n} that match", { n: shown.length }) : t("All {n}", { n: shown.length })));
     every.onclick = (e) => e.stopPropagation();
@@ -11276,12 +11313,37 @@ magpie.plugin("library", (ctx) => {
   // updating by themselves is left: the skills it fetches again are the
   // ones the magpies that use this one take. How, where and an agent's own
   // by the same name are about agents on this computer.
+  function skillRouterNamePart() {
+    const name = lib.skillRouterName || "magpie-skills";
+    const list = el("div", "list lib-list lib-routername-list");
+    const nr = el("div", "row lib-row lib-routername-row");
+    const nw = el("div", "who");
+    nw.append(el("div", "name", t("Skill router name")));
+    const field = input(lib.skillRouterNamed ? name : "", "magpie-skills");
+    field.className = "lib-setname lib-routername";
+    field.setAttribute("aria-label", t("Skill router name"));
+    const was = field.value;
+    field.onchange = () => {
+      const v = field.value.trim();
+      if (v === was) return;
+      change("skills/router-name", { name: v }, t("The agents' router skill is called {name} now — restart them to use it", { name: v || "magpie-skills" }));
+    };
+    const keys = field.onkeydown;
+    field.onkeydown = (e) => { keys(e); if (e.key === "Enter") field.blur(); };
+    nr.append(nw, el("span", "grow"), field);
+    list.append(nr);
+    return list;
+  }
+
   function skillMorePart() {
-    const agents = skillAgents().length > 0;
-    const changed = !!(lib.autoUpdateSkills || agents && (lib.copySkills || lib.sharedSkills || lib.skillOwnWay && lib.skillOwnWay !== "ask" || skillAgents().some((a) => a.howOwn) || lib.foundSkip?.length));
+    const hasSkills = lib.skills.length > 0;
+    const agents = hasSkills && skillAgents().length > 0;
+    const named = !!(lib.skillRouter && lib.skillRouterNamed);
+    const changed = !!(named || hasSkills && lib.autoUpdateSkills || agents && (lib.copySkills || lib.sharedSkills || lib.skillOwnWay && lib.skillOwnWay !== "ask" || skillAgents().some((a) => a.howOwn) || lib.foundSkip?.length));
     const [more] = advFold({ cls: "lib-skillmore", open: skillMore ?? changed, keep: (o) => { skillMore = o; }, inner: false });
+    if (lib.skillRouter) more.append(skillRouterNamePart());
     if (agents) more.append(skillHowBar(), skillWhereBar(), ownWayBar(), foundSkipBar());
-    more.append(...skillAutoPart());
+    if (hasSkills) more.append(...skillAutoPart());
     return more;
   }
 
@@ -11571,26 +11633,6 @@ magpie.plugin("library", (ctx) => {
       p.dataset.why = "unnamed";
       out.push(p);
     }
-    // what few change, folded under Advanced below the card: the one
-    // skill's name. Open while the user gave it one, or keeps it open.
-    const [more, adv] = advFold({ cls: "lib-routermore", open: routerMore || !!lib.skillRouterNamed, keep: (o) => { routerMore = o; }, inner: "list lib-list" });
-    const nr = el("div", "row lib-row lib-routername-row");
-    const nw = el("div", "who");
-    nw.append(el("div", "name", t("Name")));
-    const field = input(lib.skillRouterNamed ? name : "", "magpie-skills");
-    field.className = "lib-setname lib-routername";
-    field.setAttribute("aria-label", t("Skill router name"));
-    const was = field.value;
-    field.onchange = () => {
-      const v = field.value.trim();
-      if (v === was) return;
-      change("skills/router-name", { name: v }, t("The agents' router skill is called {name} now — restart them to use it", { name: v || "magpie-skills" }));
-    };
-    const keys = field.onkeydown;
-    field.onkeydown = (e) => { keys(e); if (e.key === "Enter") field.blur(); };
-    nr.append(nw, el("span", "grow"), field);
-    adv.append(nr);
-    out.push(more);
     return out;
   }
 
