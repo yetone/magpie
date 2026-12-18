@@ -1,9 +1,12 @@
 package provider
 
 import (
+	"encoding/json"
 	"net/http"
 	"os"
+	"path/filepath"
 	"testing"
+	"time"
 )
 
 // Two Codex windows each send their own X-Codex-Window-Id. Taken as part
@@ -81,5 +84,65 @@ func TestClientShapeParsedOnceUntilWritten(t *testing.T) {
 	SawClient(ClientClaudeCode, http.Header{"User-Agent": {"claude-cli/2.2.0 (external, cli)"}}, nil)
 	if got := clientShape(ClientClaudeCode).Get("User-Agent"); got != "claude-cli/2.2.0 (external, cli)" {
 		t.Fatalf("after a write: %q", got)
+	}
+}
+
+// Two computers on two Claude Code versions using one gateway (a `magpie
+// serve` on 0.0.0.0) differ in their User-Agent, so each request after the
+// other's wrote client-shapes.json, fsynced and renamed, again: 627 times
+// a minute at 20 requests a second (abcd___1 on Discord, 303 GB written in
+// 17 days). What is noted waits clientShapesWindow, this process reads it
+// meanwhile, and FlushClientShapes writes it, over the file's other
+// clients only.
+func TestClientShapesWrittenBehind(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if clientShapesWindow < time.Minute {
+		t.Fatalf("client-shapes.json written every %v while two versions alternate", clientShapesWindow)
+	}
+	clientShapes.Lock()
+	clientShapes.written = nil
+	clientShapes.Unlock()
+	was := clientShapesFlushAfter
+	clientShapesFlushAfter = clientShapesWindow // as outside a test binary
+	t.Cleanup(func() { FlushClientShapes(); clientShapesFlushAfter = was })
+	// another client's, in the file already
+	if err := os.MkdirAll(filepath.Dir(clientShapesPath()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(clientShapesPath(), []byte(`{"codex":{"User-Agent":["codex_exec/0.162.1"]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(clientShapesPath())
+	cc := func(v string) http.Header {
+		return http.Header{"User-Agent": {"claude-cli/" + v + " (external, cli)"}, "X-App": {"cli"}}
+	}
+	for i := range 100 {
+		v := "2.1.0"
+		if i%2 == 1 {
+			v = "2.2.0"
+		}
+		SawClient(ClientClaudeCode, cc(v), nil)
+		if got := clientShape(ClientClaudeCode).Get("User-Agent"); got != "claude-cli/"+v+" (external, cli)" {
+			t.Fatalf("request %d: this process reads %q, not the shape just noted", i, got)
+		}
+	}
+	if b, _ := os.ReadFile(clientShapesPath()); string(b) != string(before) {
+		t.Fatalf("client-shapes.json written within the window:\n%s", b)
+	}
+	FlushClientShapes()
+	b, err := os.ReadFile(clientShapesPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]http.Header
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m[ClientClaudeCode].Get("User-Agent") != "claude-cli/2.2.0 (external, cli)" || m[ClientCodex].Get("User-Agent") != "codex_exec/0.162.1" {
+		t.Fatalf("after the flush the file is %s", b)
+	}
+	FlushClientShapes() // nothing waits: not written again
+	if b2, _ := os.ReadFile(clientShapesPath()); string(b2) != string(b) {
+		t.Fatal("written again with nothing waiting")
 	}
 }

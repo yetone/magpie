@@ -363,6 +363,7 @@ func exit(code int) {
 	plugin.EndHosts()
 	provider.FlushQuotaHistory()                    // readings a command noted, not yet written
 	provider.FlushServed()                          // and the answers a gateway it ran noted
+	provider.FlushClientShapes()                    // and the headers its agents' requests went with
 	applog.Ended(fmt.Sprintf("exit code %d", code)) // the app's run, when this is one
 	endProcess(code)
 }

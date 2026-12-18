@@ -114,14 +114,31 @@ func (p Provider) TestsAs(client string) string {
 // clientShapes are the headers the gateway last let through for each
 // client, kept in client-shapes.json beside the providers so a test from
 // the CLI has them too, and the client_metadata Codex's last Responses
-// body went on with (codexMetadataEntry). written is the part of each that is the
-// same on every request of the client's (shapeKey), as it was last
-// written there, so a request that differs from the last only in its
-// conversation writes nothing (#3394).
+// body went on with (codexMetadataEntry). written is the part of each that
+// is the same on every request of the client's (shapeKey), as it was last
+// noted, so a request that differs from the last only in its conversation
+// writes nothing (#3394). waiting is what was noted and not yet written,
+// for path: this process reads it from there (clientShape).
 var clientShapes struct {
 	sync.Mutex
 	written map[string]string // by path and client
+	path    string
+	waiting map[string]http.Header // by client, nil when nothing waits
+	timer   *time.Timer
 }
+
+// clientShapesFlushAfter is how long a shape noted waits before the file
+// is written: what is noted meanwhile goes in the same write. Two of a
+// client's computers, or versions, using one gateway (a `magpie serve` on
+// 0.0.0.0) differ in their User-Agent or Codex's installation, so each
+// request after the other's wrote the file, fsynced and renamed, again
+// (abcd___1 on Discord: 303 GB written in 17 days). A test from the CLI
+// asks with them up to a minute late; FlushClientShapes, as the gateway
+// ends, loses nothing. 0 in a test binary, the file written at once.
+var clientShapesFlushAfter = writeBehind(clientShapesWindow)
+
+// clientShapesWindow is clientShapesFlushAfter outside a test binary.
+const clientShapesWindow = time.Minute
 
 func clientShapesPath() string {
 	return filepath.Join(filepath.Dir(Path()), "client-shapes.json")
@@ -204,22 +221,87 @@ func SawClient(client string, h http.Header, meta []byte) {
 	if w, ok := clientShapes.written[hk]; ok && w == hs && (body == nil || clientShapes.written[bk] == bs) {
 		return
 	}
-	m := readClientShapes(path)
-	m[client] = shape
+	if clientShapes.path != path {
+		// what waited for another folder (a test's HOME before this
+		// one's) isn't written: that isn't magpie's now
+		clientShapes.path, clientShapes.waiting = path, nil
+	}
+	if clientShapes.waiting == nil {
+		clientShapes.waiting = map[string]http.Header{}
+	}
+	clientShapes.waiting[client] = shape
 	if body != nil {
-		m[codexMetadataEntry] = body
+		clientShapes.waiting[codexMetadataEntry] = body
+	}
+	clientShapes.written[hk] = hs
+	if body != nil {
+		clientShapes.written[bk] = bs
+	}
+	if clientShapesFlushAfter <= 0 {
+		flushClientShapesLocked()
+		return
+	}
+	if clientShapes.timer == nil {
+		clientShapes.timer = time.AfterFunc(clientShapesFlushAfter, func() { flushClientShapesAt(path) })
+	}
+}
+
+// FlushClientShapes writes the shapes noted and not yet written: as the
+// gateway ends, so the CLI and the next start have them.
+func FlushClientShapes() {
+	clientShapes.Lock()
+	defer clientShapes.Unlock()
+	flushClientShapesLocked()
+}
+
+// flushClientShapesAt is the flush set for the file at path: one set for
+// another folder writes nothing here.
+func flushClientShapesAt(path string) {
+	clientShapes.Lock()
+	defer clientShapes.Unlock()
+	if clientShapes.path == path {
+		flushClientShapesLocked()
+	}
+}
+
+// flushClientShapesLocked writes what waits into the file, over what the
+// file holds of the same clients only; called under clientShapes. A write
+// that fails is tried again as the next shape is noted.
+func flushClientShapesLocked() {
+	if clientShapes.timer != nil {
+		clientShapes.timer.Stop() // this is the write it was set for
+		clientShapes.timer = nil
+	}
+	path, waiting := clientShapes.path, clientShapes.waiting
+	clientShapes.waiting = nil
+	if len(waiting) == 0 || path != clientShapesPath() {
+		return
+	}
+	m := readClientShapes(path)
+	for k, h := range waiting {
+		m[k] = h
 	}
 	b, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return
 	}
 	os.MkdirAll(filepath.Dir(path), 0o700)
-	if writeFileAtomic(path, b) == nil {
-		clientShapes.written[hk] = hs
-		if body != nil {
-			clientShapes.written[bk] = bs
+	if writeFileAtomic(path, b) != nil {
+		for k := range waiting {
+			delete(clientShapes.written, path+"\x00"+k) // noted again, and written, at its next request
 		}
 	}
+}
+
+// waitingShape is client's shape noted and not yet written to the file at
+// path, nil when none waits.
+func waitingShape(path, client string) http.Header {
+	clientShapes.Lock()
+	defer clientShapes.Unlock()
+	if clientShapes.path != path {
+		return nil
+	}
+	return clientShapes.waiting[client].Clone()
 }
 
 // metadataShape is Codex's client_metadata, the JSON object meta, as
@@ -297,7 +379,11 @@ var shapeParses atomic.Int64
 // sixth of the list's CPU. A copy goes out, as a request's headers take
 // it.
 func clientShape(client string) http.Header {
-	m, err := filememo.Read("client-shapes", clientShapesPath(), func(b []byte) (map[string]http.Header, error) {
+	path := clientShapesPath()
+	if h := waitingShape(path, client); h != nil {
+		return h // newer than the file's
+	}
+	m, err := filememo.Read("client-shapes", path, func(b []byte) (map[string]http.Header, error) {
 		shapeParses.Add(1)
 		m := map[string]http.Header{}
 		json.Unmarshal(b, &m)
