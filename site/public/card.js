@@ -126,17 +126,30 @@
     const ringSeed = (side) => seeded(c.id + (side ? "/back" : "") + "/rosette");
 
     // microprint, as a banknote's: a hairline that is words when you look
-    // close. Card units, so on a card 500px wide it is ~3px tall
+    // close. Card units, so on a card 500px wide it is ~3px tall. As many
+    // whole repeats as fit from margin to margin, the room left over spread
+    // evenly between every letter, so it starts and ends on a whole word at
+    // both margins in any font and for any id (cxzlw: it ran off the right
+    // edge, sometimes a sliver of a letter)
     function micro(x, py, ink) {
-      const s = `MAGPIE CONTRIBUTOR NO.${no} USEMAGPIE.AI/C/${c.id.toUpperCase()} \u00b7 `;
+      const one = `MAGPIE CONTRIBUTOR NO.${no} USEMAGPIE.AI/C/${c.id.toUpperCase()}`, sep = " \u00b7 ";
       x.save();
       x.beginPath();
-      x.rect(M, py - 6, W - 2 * M, 8);
+      x.rect(M - 2, py - 6, W - 2 * M + 4, 8);
       x.clip();
       x.font = `500 5.4px ${MONO}`;
       x.fillStyle = ink;
-      const sw = x.measureText(s).width;
-      for (let at = M; at < W - M && sw > 0; at += sw) x.fillText(s, at, py);
+      x.textAlign = "left";
+      const room = W - 2 * M, uw = x.measureText(one).width, gw = x.measureText(sep).width;
+      if (uw > 0) {
+        const n = Math.max(1, Math.floor((room + gw) / (uw + gw)));
+        const chars = Array.from(Array(n).fill(one).join(sep)), width = {};
+        for (const ch of chars) if (!(ch in width)) width[ch] = x.measureText(ch).width;
+        const used = chars.reduce((a, ch) => a + width[ch], 0);
+        const track = chars.length > 1 ? (room - used) / (chars.length - 1) : 0;
+        let at = M;
+        for (const ch of chars) { if (ch !== " ") x.fillText(ch, at, py); at += width[ch] + track; }
+      }
       x.restore();
     }
 
