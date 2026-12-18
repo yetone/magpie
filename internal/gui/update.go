@@ -54,6 +54,10 @@ type updater struct {
 	// the start of its download (updateNow); how far behind the newest it
 	// can be is counted from it (givesWay)
 	stagedFound time.Time
+	// stagedIn: when staged's download came in (updateNow); with downloads
+	// on a click it gives way to a newer version only freshAfter after it
+	// (lapsed)
+	stagedIn time.Time
 	// channel: the channel latest was found on, Settings' Stable or Daily
 	// ("" every version); newest, the newest release on every version when
 	// that is newer than this one and the channel has nothing newer
@@ -587,13 +591,18 @@ func (u *updater) asking() bool {
 // that shows the update before it is put in.
 const freshAfter = 5 * time.Minute
 
-// freshen asks the feed again when a version downloaded waits and the
-// feed was last asked over freshAfter ago (#910), for the notes. recheck
-// leaves the one waiting, which is what the dialog then names and the
-// restart goes into (canlee886, sakamotokurome on X).
+// freshen asks the feed again when a version downloaded waits, or one
+// is found (downloads on a click), and the feed was last asked over
+// freshAfter ago (#910), for the notes. recheck leaves the one waiting,
+// which is what the dialog then names and the restart goes into
+// (canlee886, sakamotokurome on X), unless downloads are on a click and a
+// newer one is out (lapsed): the dialog names that one, found, and its
+// Restart to update downloads it. A found one is the newest the feed
+// names, which the dialog asks about before anything is downloaded
+// (噜噜噜~ on Discord).
 func (u *updater) freshen() {
 	u.mu.Lock()
-	stale := u.state == "ready" && u.staged != "" && time.Since(u.asked) >= freshAfter
+	stale := (u.state == "ready" && u.staged != "" || u.state == "found") && time.Since(u.asked) >= freshAfter
 	u.mu.Unlock()
 	if stale {
 		// the dialog asks for nothing to be downloaded; it names the one
@@ -737,6 +746,20 @@ func (u *updater) run() {
 	// Discord: "能否先重启用已经下载好的版本…除非相差 > 3 天").
 	newer := err == nil && u.latest != nil && update.Newer(rel.Version, u.latest.Version)
 	held := u.staged != "" && newer && !hold && !wait && !u.keep && !(u.waiting && !u.restarting) && !u.givesWay(rel)
+	// With downloads on a click (hold), a version downloaded and left
+	// there (the ask's Later, or Settings' Download update and no restart)
+	// gives way to a newer one out since, as found: nothing is downloaded,
+	// and the pill and the ask name the newest, which a click then
+	// downloads. It was the one restarted into, by the ask's check too
+	// (keep), while newer ones came out, so each update left the user one
+	// more to do (噜噜噜~ on Discord). It stays while a restart waits to go
+	// into it, and for freshAfter after it came in: a click's download
+	// restarts into it at once, and a check that came meanwhile (again)
+	// isn't to take it away.
+	lapsed := hold && newer && u.staged != "" && !u.waiting && !updateNow().Before(u.stagedIn.Add(freshAfter))
+	if lapsed {
+		u.staged = ""
+	}
 	if held {
 		// an urgent release between the one waiting and the newest isn't
 		// in the newest's notes: once one is known (u.behind.Urgent) the next
@@ -839,7 +862,7 @@ func (u *updater) run() {
 		u.state, u.err, u.retry, u.mirror, u.network = "error", err.Error(), true, update.MirrorOf(err), update.Network(err)
 		return
 	}
-	u.state, u.staged, u.stagedFound = "ready", staged, found
+	u.state, u.staged, u.stagedFound, u.stagedIn = "ready", staged, found, updateNow()
 	if u.restarting {
 		u.restartGot = rel.Version // the restart goes into it as it is
 	}

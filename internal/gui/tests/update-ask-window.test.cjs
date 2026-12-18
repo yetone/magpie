@@ -4,13 +4,15 @@
 // skipped the question, having no room for it. Now on Before updating,
 // and with nothing chosen, the panel's Update asks the app to bring the
 // window up on the question (POST /api/window/askupdate) and restarts
-// nothing itself (a found version is downloaded first, as the window's
-// pill does); After updating and Off restart (or download, then restart)
+// nothing itself (a found version isn't downloaded first: the window asks
+// before its download, 噜噜噜~ on Discord); After updating and Off restart
+// (or download, then restart)
 // as before, and so does a panel whose app can't open the window. The
 // window opened on the question (/?ask=update, or window.askUpdate() in
 // one already open, which the tray's Restart to Update uses too) makes
 // the pill's click there: what changed, with Later and Restart to update,
-// for an update downloaded, and for one only found once it is in. Every
+// for an update downloaded, and for one only found before it is
+// downloaded. Every
 // language, both engines; no backend, the API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -105,7 +107,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
               for (let i = 0; i < 100 && !ctl.asks; i++) await page.waitForTimeout(50);
               await page.waitForTimeout(300);
               assert.equal(ctl.asks, 1, "the window was asked to show what changed");
-              assert.deepEqual(ctl.installs, state === "found" ? ["found"] : [], "the panel restarted nothing itself");
+              assert.deepEqual(ctl.installs, [], "the panel downloaded or restarted nothing itself");
               assert.equal(await page.locator("#modal .update-ask").count(), 0, "no question in the panel");
               await pillSays(page, tr(lang, "Update"));
             } else {
@@ -130,7 +132,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await ask.waitFor();
           assert.equal(await ask.locator(".ehead b").textContent(), tr(lang, "Update to {v}", { v: "v0.1.605" }));
           assert.match(await ask.locator(".wn-list").textContent(), /Five: asked in the window/);
-          assert.deepEqual(ctl.installs, state === "found" ? ["found"] : [], "no restart before the question is answered");
+          assert.deepEqual(ctl.installs, [], "no download or restart before the question is answered");
           if (how === "opened") assert.equal(new URL(page.url()).searchParams.get("ask"), null, "a reload doesn't ask again");
           const box = await ask.boundingBox();
           assert.ok(box.x >= 0 && box.x + box.width <= width + 0.5, `the ask ${box.x}+${box.width} past ${width}`);
@@ -141,7 +143,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await ask.locator(".bar button", { hasText: new RegExp("^" + tr(lang, "Later") + "$") }).click();
           await page.locator("#modal").waitFor({ state: "hidden" });
           await page.waitForTimeout(300);
-          assert.deepEqual(ctl.installs, state === "found" ? ["found"] : [], "Later sends nothing");
+          assert.deepEqual(ctl.installs, [], "Later sends nothing");
 
           await page.evaluate(() => window.askUpdate());
           await ask.waitFor();

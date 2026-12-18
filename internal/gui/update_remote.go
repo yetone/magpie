@@ -124,7 +124,7 @@ func (u *updater) TakePush(ctx context.Context, rel *update.Release) error {
 		return err
 	}
 	u.latest, u.notesIn, u.channel = rel, "", channel
-	u.state, u.staged, u.stagedFound = "ready", staged, updateNow()
+	u.state, u.staged, u.stagedFound, u.stagedIn = "ready", staged, updateNow(), updateNow()
 	if u.onReady != nil {
 		go u.onReady(rel.Version)
 	}

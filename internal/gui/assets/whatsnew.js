@@ -387,7 +387,9 @@ function noteLink(text, url) {
 // confirmUpdate shows what changed before an update downloaded is put in
 // (Hu9956, #844: every update came unseen, its notes three clicks away in
 // Settings › About): every release's notes after this one up to it, newest
-// first, with Restart to update and Later. go restarts. The tray's panel,
+// first, with Restart to update and Later. go restarts; for one only
+// found, it downloads it and then restarts, so nothing is downloaded
+// before the ask (噜噜噜~ on Discord). The tray's panel,
 // with no room for a dialog, restarts as before.
 // The sheet opens once, with the whole list. It used to open on the
 // update's own notes and swap in the releases between seconds later, which

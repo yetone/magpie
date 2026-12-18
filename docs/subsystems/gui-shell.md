@@ -2424,14 +2424,20 @@ restart's `updated-in-app` marker keeps `whatsNew.get`'s `show` false on
 the new version's first start, while an update put in outside magpie
 still shows them then. After updating restarts at once and shows them on
 that first start, marker or not. Off does neither. The header's Update
-pill on a version only found (Download automatically off) downloads it on
-the click and restarts once it is in; on Before updating the ask comes
-when it is in, before that restart (`pulling` "ask" in
-`renderUpdateBadge`, 噜噜噜~ on Discord). Later leaves the pill as Update,
-and a restart asked already that downloads a newer version first isn't
-asked again (`update-found-asks.test.cjs`). The tray has no room for the
-ask: on Before updating the panel's Update (`confirmUpdate`, once a found
-version is in) posts `window/askupdate`, and the tray menu's Restart to
+pill on a version only found (Download automatically off) downloads it
+and restarts once it is in. On Before updating the ask comes first, before
+anything is downloaded, and names the newest its notes' check finds
+(`freshen` asks a found one's feed again too); its Restart to update
+downloads that and restarts once it is in, with no second ask (`pulling`
+"1" in `renderUpdateBadge`). Downloaded first and asked after, as from
+#2296 to this change, a Later left that version to put in while newer
+ones came out (噜噜噜~ on Discord). Later downloads nothing and leaves the
+pill as Update, whose next click asks again; a failed download's click
+downloads again and asks once it is in (`pulling` "ask"), and a restart
+asked already that downloads a newer version first isn't asked again
+(`update-found-asks.test.cjs`). The tray has no room for the
+ask: on Before updating the panel's Update (`confirmUpdate`) posts
+`window/askupdate`, and the tray menu's Restart to
 Update on a downloaded update (`trayAsksFirst`, not while a restart waits
 for the gateway or after one failed) calls `host.AskUpdate`; either opens
 the window on `/?ask=update`, or runs `window.askUpdate()` in one open,
@@ -2485,6 +2491,19 @@ one is downloaded and waiting replaces it. Only these leave the waiting
 copy as it is: the update dialog's check (`keep`, `freshen`), which names
 it; the clock's check while a restart waits for the gateway to go idle
 (`waiting`); and downloads on a click.
+
+With downloads on a click, a copy downloaded and left there (the ask's
+Later, or Settings' Download update with no restart) gives way to a newer
+version out since (`lapsed` in `run`): the copy is dropped, the state is
+`found` with the newest, and nothing is downloaded until a click asks for
+it. Before, the copy stayed `ready`, the dialog's check kept it (`keep`)
+and the restart went into it, so each update left the user one more to do
+(噜噜噜~ on Discord). It stays while a restart waits to go into it
+(`waiting`), and for `freshAfter` after it came in (`stagedIn`), so a
+check that came during a click's download (`again`) doesn't take it from
+the restart that follows. Downloads automatic are unchanged: their copy
+gives way by `givesWay` and one unclicked download a day. See
+`TestLaterGivesWayToTheNewest`.
 
 Every restart asks the feed first (`recheck`, `restarting`): the page's
 Restart to update, the tray's, and the restart Settings' AutoRestart or a

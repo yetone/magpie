@@ -2,14 +2,17 @@
 // 噜噜噜~ on Discord: with Download updates automatically off, a newer
 // version is only found, and the header's Update pill downloads it on a
 // click and restarts once it is in. On Before updating (Settings' When to
-// show what's new) that restart went ahead without the notes' ask, which a
-// version downloaded already gets. Now the download's end asks, with the
-// notes, and Later leaves the pill as Update, whose next click asks again;
-// After updating and Off restart at once, and the tray's panel too. A
-// restart asked already that finds a newer version and downloads it first
-// isn't asked twice. Every language, Chromium and WebKit, 900 and 420 wide;
-// the API is faked. MAGPIE_ASSETS runs it on other assets, BROWSER, LANGS
-// and WIDTHS narrow a run.
+// show what's new) the notes now come first, before anything is
+// downloaded, and name the newest the notes' answer says (they ask the
+// feed again): downloaded first and asked after, a Later left that version
+// to put in while newer ones came out. Later downloads nothing and leaves
+// the pill as Update, whose next click asks again; Restart to update
+// downloads it and restarts once it is in, with no second ask. After
+// updating and Off download and restart at once, and the tray's panel
+// with no window to ask in too. A restart asked already that finds a
+// newer version and downloads it first isn't asked twice. Every language,
+// Chromium and WebKit, 900 and 420 wide; the API is faked. MAGPIE_ASSETS
+// runs it on other assets, BROWSER, LANGS and WIDTHS narrow a run.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -23,6 +26,8 @@ const widths = process.env.WIDTHS ? process.env.WIDTHS.split(",").map(Number) : 
 // ctl.state: what /api/update says; a click's download (install on found)
 // is in on the read after next. ctl.newer: the restart's install finds a
 // newer version and downloads it first (what update/install answers then).
+// ctl.found: the version /api/update names while found, older than the
+// one the notes' answer names (the feed asked again).
 function serve(lang, ctl) {
   const out = { current: "0.1.6541", latest: "0.1.6603", notes: "- Six six oh three." };
   const settings = () => ({
@@ -42,8 +47,9 @@ function serve(lang, ctl) {
     if (url.pathname === "/api/settings") return json(settings());
     if (url.pathname === "/api/update") {
       if (ctl.state === "downloading" && ++ctl.reads > 1) ctl.state = "ready";
-      return json({ ...out, state: ctl.state, ...(ctl.state === "found" ? { size: 52400000 } : {}), ...(ctl.state === "downloading" ? { done: 1e6, total: 52400000 } : {}) });
+      return json({ ...out, state: ctl.state, ...(ctl.state === "found" ? { size: 52400000, latest: ctl.found || out.latest } : {}), ...(ctl.state === "downloading" ? { done: 1e6, total: 52400000 } : {}) });
     }
+    if (url.pathname === "/api/update/notes") ctl.notes = (ctl.notes || 0) + 1;
     if (url.pathname === "/api/update/notes") return json({ latest: "0.1.6603", releases: [{ version: "0.1.6603", notes: "- Six six oh three." }, { version: "0.1.6602", notes: "- Six six oh two." }] });
     if (url.pathname === "/api/update/install") {
       if (ctl.state === "found") {
@@ -78,7 +84,7 @@ const until = async (page, ok, what) => {
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of langs) for (const width of widths) {
-    test(`${engine} ${lang} ${width}px: a found update's click asks before its restart on Before updating`, async (t) => {
+    test(`${engine} ${lang} ${width}px: a found update's click asks before its download on Before updating`, async (t) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       t.after(() => browser.close());
       const open = async (ctl, mode = "") => {
@@ -105,28 +111,40 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await scrolls(page), before, "the click must not scroll the page");
       };
 
-      // Before updating (never chosen, and chosen): the download's end asks
+      // Before updating (never chosen, and chosen): the click asks first,
+      // about the newest, and downloads nothing until it is answered
       for (const whatsNew of ["", "before"]) {
-        const ctl = { state: "found", reads: 0, downloads: 0, restarts: 0, whatsNew };
+        const ctl = { state: "found", found: "0.1.6600", reads: 0, downloads: 0, restarts: 0, whatsNew };
         const { page, pill, errors, tr } = await open(ctl);
-        await download(page, pill, ctl);
+        const before = await scrolls(page);
+        await pill.click();
         await ask(page).waitFor();
+        assert.equal(await scrolls(page), before, "the click must not scroll the page");
         assert.equal((await ask(page).locator(".ehead b").textContent()).trim(), await tr("Update to {v}", { v: "v0.1.6603" }));
         await page.waitForFunction(() => document.querySelectorAll("#modal .update-ask .wn-merged li").length === 2);
+        assert.equal(ctl.notes, 1, "the ask didn't ask the feed for the newest");
+        assert.equal(ctl.downloads, 0, "downloaded before the ask was answered");
         assert.equal(ctl.restarts, 0, "restarted before the ask was answered");
-        // Later: nothing restarts, the pill says Update, its click asks again
+        // Later: nothing downloads or restarts, the pill says Update, its
+        // click asks again
         await ask(page).getByRole("button", { name: await tr("Later"), exact: true }).click();
         await page.locator("#modal").waitFor({ state: "hidden" });
         await page.waitForTimeout(300);
+        assert.equal(ctl.downloads, 0, "Later downloaded");
         assert.equal(ctl.restarts, 0, "Later restarted");
         assert.equal((await pill.locator("span").textContent()).trim(), await tr("Update"));
         assert.equal(await pill.evaluate((e) => e.classList.contains("busy")), false, "the pill stays busy");
         await pill.click();
         await ask(page).waitFor();
-        assert.equal(ctl.restarts, 0);
+        assert.equal(ctl.notes, 2, "the second ask didn't ask the feed again");
+        assert.equal(ctl.downloads + ctl.restarts, 0);
+        // Restart to update: the download, then the restart once it is in
         await ask(page).locator(".bar button.primary").click();
-        await until(page, () => ctl.restarts === 1, "the ask's Restart to update didn't restart");
+        await page.locator("#modal").waitFor({ state: "hidden" });
+        await until(page, () => ctl.downloads === 1, "the ask's Restart to update didn't download");
+        await until(page, () => ctl.restarts === 1, "the download's end didn't restart");
         await page.waitForTimeout(300);
+        assert.equal(await ask(page).count(), 0, "asked again once it was in");
         assert.equal(ctl.restarts, 1, "restarted twice");
         assert.equal(ctl.downloads, 1);
         const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -146,7 +164,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.context().close();
       }
 
-      // the tray's panel restarts as before
+      // the tray's panel, with no window to ask in, downloads and restarts
       {
         const ctl = { state: "found", reads: 0, downloads: 0, restarts: 0, whatsNew: "before" };
         const { page, pill, errors } = await open(ctl, "panel");
