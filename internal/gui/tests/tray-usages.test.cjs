@@ -1,8 +1,8 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // Settings → Allowances in the menu bar picks any number of the Usage page's
 // cards, shown side by side beside the tray icon: the menu keeps open as
-// each is ticked or unticked, and posts the ticked ones once, as it closes,
-// in the menu's order; Off unticks them all; the pill says how many; a save
+// each is ticked or unticked, and saves each tick as it is made, the ticked
+// ones in the menu's order; Off unticks them all; the pill says how many; a save
 // of another setting keeps them; no click moves the page. A key's plan and
 // its balance are one row, as on the Usage page. English and Chinese; no
 // backend, the API is faked here.
@@ -99,6 +99,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const pill = page.locator("#trayUsagePick button");
         await pill.waitFor();
         await page.waitForFunction(() => document.querySelector("#trayUsagePick button").textContent.trim() === "Copilot");
+        // the pill is drawn for a tick at once; its saves go one after
+        // another, each sent once the one before is answered
+        const saved = async (n) => { for (let i = 0; i < 100 && posts.length < n; i++) await page.waitForTimeout(50); };
         assert.equal(await page.locator("#trayEveryRow").isVisible(), true, "the refresh row shows with a card picked");
 
         // scrolled down with a real wheel, the pill still in sight
@@ -124,20 +127,24 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // no coloured stripe down a ticked row's side
         assert.equal(await items.nth(3).evaluate((b) => getComputedStyle(b).borderLeftWidth), "0px");
 
-        // ticking two more keeps it open and sends nothing yet
+        // ticking two more keeps it open, and each tick is saved as it is
+        // made, in the menu's order, so the menu bar shows it at once
+        // (cxzlw: a tick took seconds to show; tray-tick-live.test.cjs)
         await items.nth(2).click();
         await items.nth(1).click();
         assert.equal(await menu.isVisible(), true, "the menu stays open while ticking");
         assert.deepEqual(await checked(), ["false", "true", "true", "true"]);
-        assert.equal(posts.length, 0, "nothing is saved till the menu closes");
+        await page.waitForFunction((s) => document.querySelector("#trayUsagePick button").textContent.trim() === s, three);
+        await saved(2);
+        assert.equal(posts.length, 2, "each tick saved as it is made");
+        assert.deepEqual(posts[1].trayUsages, ["claude|a@b.c", "codex|x@y.z", "copilot"]);
         assert.equal(await view(page), before, "ticking must not scroll the page");
 
-        // closing it saves them once, in the menu's order
+        // closing it saves nothing more
         await page.keyboard.press("Escape");
-        await page.waitForFunction((s) => document.querySelector("#trayUsagePick button").textContent.trim() === s, three);
-        assert.equal(posts.length, 1);
-        assert.deepEqual(posts[0].trayUsages, ["claude|a@b.c", "codex|x@y.z", "copilot"]);
+        await menu.waitFor({ state: "detached" });
         await page.waitForTimeout(300);
+        assert.equal(posts.length, 2, "closing the menu saves nothing more");
         assert.equal(await view(page), before, "saving must not scroll the page");
 
         // opened and closed with nothing changed: nothing sent
@@ -145,13 +152,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await menu.waitFor();
         await pill.click();
         await menu.waitFor({ state: "detached" });
-        assert.equal(posts.length, 1, "an unchanged pick sends nothing");
+        assert.equal(posts.length, 2, "an unchanged pick sends nothing");
 
         // one unticked, then a click elsewhere: the other two
         await pill.click();
         await items.nth(3).click();
         await page.locator("#trayUsageRow .name").click();
         await page.waitForFunction((s) => document.querySelector("#trayUsagePick button").textContent.trim() === s, two);
+        await saved(3);
         assert.deepEqual(posts.at(-1).trayUsages, ["claude|a@b.c", "codex|x@y.z"]);
 
         // another setting saved keeps them
@@ -167,6 +175,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await items.nth(0).click();
         await menu.waitFor({ state: "detached" });
         await page.waitForFunction((s) => document.querySelector("#trayUsagePick button").textContent.trim() === s, off);
+        await saved(5);
         assert.deepEqual(posts.at(-1).trayUsages, []);
         assert.equal(await page.locator("#trayEveryRow").isVisible(), false, "no refresh row with none picked");
         await page.waitForTimeout(300);

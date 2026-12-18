@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -22,15 +23,29 @@ import (
 // today's total in the tooltip while there are none (trayIdleTip).
 func (h *host) watchTrayUsage() {
 	wake := make(chan struct{}, 1)
-	onTrayUsage = func() {
+	woken := func() {
 		select {
 		case wake <- struct{}{}:
 		default:
 		}
 	}
+	paint := &trayPaint{h: h}
+	// a card ticked or unticked in Settings, or another of its choices:
+	// drawn at once from the last reading (trayPickedNow), then read again
+	onTrayUsage = func() {
+		go func() {
+			<-h.ready
+			s := settings.Load()
+			lang := trayLang(s.Lang, systemLang)
+			if cards, ok := trayPickedNow(lang, s.TrayUsages); ok {
+				paint.put(s, lang, cards, false)
+			}
+		}()
+		woken()
+	}
 	// a card read while stale is refreshed behind it: read it again once
 	// that lands, not a tick later, so the menu bar says what the panel does
-	provider.OnSubscriptionUsage(onTrayUsage)
+	provider.OnSubscriptionUsage(woken)
 	// another account answering, or the agent switched to another: a card
 	// following the account in use reads it (#1516), paced (trayServedWait)
 	moved := make(chan struct{}, 1)
@@ -42,20 +57,19 @@ func (h *host) watchTrayUsage() {
 	})
 	// the Claude accounts' way out moved into, or out of, a region
 	// Anthropic doesn't list: the tooltip says so at once
-	egress.OnChange(onTrayUsage)
+	egress.OnChange(woken)
 	// the taskbar turned dark or light: the figure in its colour
 	if runtime.GOOS == "windows" {
-		h.app.Event.OnApplicationEvent(events.Windows.SystemThemeChanged, func(*application.ApplicationEvent) { onTrayUsage() })
+		h.app.Event.OnApplicationEvent(events.Windows.SystemThemeChanged, func(*application.ApplicationEvent) { woken() })
 	}
 	// Schedule native cell clicks on the application thread after startup.
 	onTrayCellClick = func(id string) {
 		h.whenReady(func() { application.InvokeAsync(func() { h.trayCellClick(id) }) })
 	}
 	go func() {
-		<-h.ready // the tray is made once the app runs
-		shown, drawn, numbered := "", false, false
-		served, drawnAs := false, "" // woken by another account answering; the cells last put up
-		waiting := true              // no figure yet: the vendors read as ever
+		<-h.ready       // the tray is made once the app runs
+		served := false // woken by another account answering
+		waiting := true // no figure yet: the vendors read as ever
 		for {
 			ran := time.Now()
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -64,83 +78,15 @@ func (h *host) watchTrayUsage() {
 				// and the background refresh (provider.ReadEvery)
 				ctx = provider.ReadEvery(ctx, trayUsageEvery())
 			}
+			trayReadCards(ctx, settings.Load().TrayUsages)
+			cancel()
+			// what is ticked now, a tick made during the read too (a card
+			// ticked then is read again on the wake the tick left)
 			s := settings.Load()
 			// in magpie's language, as the tray menu is (yi_time)
 			lang := trayLang(s.Lang, systemLang)
-			cells, label, tip := trayCardsView(lang, trayUsageCards(ctx, lang, s.TrayUsages), time.Now(), s.QuotaLeft, s.TrayPace, s.TrayWindows)
-			cancel()
-			if s.TrayNoLogos {
-				cells = trayPlain(cells)
-			} else if s.TrayAnthropicMark {
-				cells = trayAnthropic(cells)
-			}
-			if tip == "" {
-				currency, rate := trayCurrency()
-				tip = trayIdleTip(lang, trayMoney(trayTotalSum(usage.Today), s.TrayNoCost), currency, rate)
-			}
-			if w := trayEgressTip(lang, trayEgress()); w != "" {
-				tip = w + "\n" + tip
-			}
-			// Windows' tray shows no text: the first card's figure is its
-			// icon instead (traynumber.go), drawn for the taskbar's size and
-			// colour
-			fig, figKey := trayIconFigure(runtime.GOOS, s.TrayNoNumber, cells), ""
-			if fig != "" {
-				figKey = fmt.Sprint(fig, "@", trayIconSize(), trayTaskbarDark())
-			}
-			if runtime.GOOS != "darwin" {
-				cells = nil
-			} else if label != "" {
-				// the menu bar sets the text hard against the icon
-				label = " " + label
-			}
-			// what is shown, to set it again only when it changes
-			now := label + "\x00" + tip + "\x00" + figKey
-			for _, c := range cells {
-				now += "\x00" + c.Letter + strings.Join(c.Rows, "\x01")
-				if c.Plain {
-					now += "\x02"
-				}
-			}
-			if now != shown {
-				shown = now
-				// the Mac's cells as an image, the text where it can't be
-				if len(cells) > 0 {
-					h.tray.SetLabel("")
-				} else {
-					if drawn {
-						drawn = false
-						trayImageHide()
-						h.tray.SetTemplateIcon(trayIcon)
-					}
-					h.tray.SetLabel(label)
-				}
-				if runtime.GOOS == "windows" {
-					numbered = h.setTrayNumber(fig, numbered)
-				}
-				h.tray.SetTooltip(tip)
-				// Wails' is a no-op on Linux; until the tray is up, again next time
-				if !setTrayTip(h.tray, tip) {
-					shown = ""
-				}
-			}
-			// Reapply even unchanged cells: a system menu-bar rebuild can
-			// replace the composed image with Wails' bird icon. Not for
-			// another account answering, which wakes it many times a
-			// second when nothing shown has changed (trayServedGap).
-			if len(cells) > 0 && (!served || now != drawnAs) {
-				drawnAs = now
-				bird := trayIcon
-				if s.TrayNoBird {
-					bird = nil // the cards alone
-				}
-				if trayImageShow(cells, bird) {
-					drawn = true
-				} else {
-					h.tray.SetLabel(label)
-					shown, drawnAs = "", "" // and try again next time
-				}
-			}
+			cards, _ := trayPickedNow(lang, s.TrayUsages)
+			label := paint.put(s, lang, cards, served)
 			// the first answer can take a while; look again soon after it
 			next := trayUsageEvery()
 			if waiting = label == "" && len(s.TrayUsages) > 0; waiting {
@@ -170,6 +116,98 @@ func (h *host) watchTrayUsage() {
 			}
 		}
 	}()
+}
+
+// trayPaint puts the cards up beside the tray icon: from the loop after
+// a read, and from a tick in Settings at once, one at a time.
+type trayPaint struct {
+	h               *host
+	mu              sync.Mutex
+	shown, drawnAs  string // what was last set; the cells last put up
+	drawn, numbered bool
+}
+
+// put draws cards as s says, and gives the menu bar's text; served: woken
+// by another account answering.
+func (p *trayPaint) put(s settings.Settings, lang string, cards []provider.SubscriptionQuota, served bool) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	h := p.h
+	cells, label, tip := trayCardsView(lang, cards, time.Now(), s.QuotaLeft, s.TrayPace, s.TrayWindows)
+	if s.TrayNoLogos {
+		cells = trayPlain(cells)
+	} else if s.TrayAnthropicMark {
+		cells = trayAnthropic(cells)
+	}
+	if tip == "" {
+		currency, rate := trayCurrency()
+		tip = trayIdleTip(lang, trayMoney(trayTotalSum(usage.Today), s.TrayNoCost), currency, rate)
+	}
+	if w := trayEgressTip(lang, trayEgress()); w != "" {
+		tip = w + "\n" + tip
+	}
+	// Windows' tray shows no text: the first card's figure is its
+	// icon instead (traynumber.go), drawn for the taskbar's size and
+	// colour
+	fig, figKey := trayIconFigure(runtime.GOOS, s.TrayNoNumber, cells), ""
+	if fig != "" {
+		figKey = fmt.Sprint(fig, "@", trayIconSize(), trayTaskbarDark())
+	}
+	text := label
+	if runtime.GOOS != "darwin" {
+		cells = nil
+	} else if label != "" {
+		// the menu bar sets the text hard against the icon
+		label = " " + label
+	}
+	// what is shown, to set it again only when it changes
+	now := label + "\x00" + tip + "\x00" + figKey
+	for _, c := range cells {
+		now += "\x00" + c.Letter + strings.Join(c.Rows, "\x01")
+		if c.Plain {
+			now += "\x02"
+		}
+	}
+	if now != p.shown {
+		p.shown = now
+		// the Mac's cells as an image, the text where it can't be
+		if len(cells) > 0 {
+			h.tray.SetLabel("")
+		} else {
+			if p.drawn {
+				p.drawn = false
+				trayImageHide()
+				h.tray.SetTemplateIcon(trayIcon)
+			}
+			h.tray.SetLabel(label)
+		}
+		if runtime.GOOS == "windows" {
+			p.numbered = h.setTrayNumber(fig, p.numbered)
+		}
+		h.tray.SetTooltip(tip)
+		// Wails' is a no-op on Linux; until the tray is up, again next time
+		if !setTrayTip(h.tray, tip) {
+			p.shown = ""
+		}
+	}
+	// Reapply even unchanged cells: a system menu-bar rebuild can
+	// replace the composed image with Wails' bird icon. Not for
+	// another account answering, which wakes it many times a
+	// second when nothing shown has changed (trayServedGap).
+	if len(cells) > 0 && (!served || now != p.drawnAs) {
+		p.drawnAs = now
+		bird := trayIcon
+		if s.TrayNoBird {
+			bird = nil // the cards alone
+		}
+		if trayImageShow(cells, bird) {
+			p.drawn = true
+		} else {
+			h.tray.SetLabel(label)
+			p.shown, p.drawnAs = "", "" // and try again next time
+		}
+	}
+	return text
 }
 
 // setTrayNumber makes Windows' tray icon fig (trayNumberIcon), or the

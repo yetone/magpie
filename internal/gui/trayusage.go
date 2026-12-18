@@ -473,14 +473,59 @@ func until(lang string, d time.Duration) string {
 // Overview hides, as are the rows it hides (trayShown). The vendors aren't
 // asked when only totals are named.
 func trayUsageCards(ctx context.Context, lang string, ids []string) []provider.SubscriptionQuota {
+	return trayUsagePicked(lang, ids, trayReadCards(ctx, ids))
+}
+
+// trayAsk is the vendors' cards as the Usage page's Overview has them,
+// less the windows of models the account doesn't serve (Axel Burks on
+// Discord); a var for tests.
+var trayAsk = func(ctx context.Context) []provider.SubscriptionQuota {
+	return provider.ModelsShown(provider.Quotas(ctx))
+}
+
+// trayKept is what trayAsk gave last, so a card ticked or unticked in
+// Settings reaches the menu bar at once, drawn from it (trayPickedNow),
+// not once every vendor has answered again: that took seconds, up to
+// the read's 15, and waited for a read under way to end first.
+var trayKept struct {
+	sync.Mutex
+	all []provider.SubscriptionQuota
+	ok  bool
+}
+
+// trayReadCards asks the vendors when ids names a card of theirs, and
+// keeps what they said (trayKept); nil when it names only magpie's own
+// totals, which ask nobody.
+func trayReadCards(ctx context.Context, ids []string) []provider.SubscriptionQuota {
+	if !slices.ContainsFunc(ids, func(id string) bool { return !strings.HasPrefix(id, trayTotal) }) {
+		return nil
+	}
+	all := slices.Clip(trayAsk(ctx)) // appended to below: never into the cache's array
+	trayKept.Lock()
+	trayKept.all, trayKept.ok = all, true
+	trayKept.Unlock()
+	return all
+}
+
+// trayPickedNow is the cards Settings ticks now, from what the vendors
+// said last, asking none of them; false when nothing was read yet and a
+// ticked card needs a reading.
+func trayPickedNow(lang string, ids []string) ([]provider.SubscriptionQuota, bool) {
+	trayKept.Lock()
+	all, ok := trayKept.all, trayKept.ok
+	trayKept.Unlock()
+	return trayUsagePicked(lang, ids, all), ok || !slices.ContainsFunc(ids, func(id string) bool { return !strings.HasPrefix(id, trayTotal) })
+}
+
+// trayUsagePicked is the cards ids names among all, the vendors' cards
+// (nil when none were asked for), with magpie's own totals.
+func trayUsagePicked(lang string, ids []string, all []provider.SubscriptionQuota) []provider.SubscriptionQuota {
 	if len(ids) == 0 {
 		return nil
 	}
 	var cards []provider.SubscriptionQuota
 	if slices.ContainsFunc(ids, func(id string) bool { return !strings.HasPrefix(id, trayTotal) }) {
-		// less the windows of models the account doesn't serve, as the
-		// Overview leaves them out (Axel Burks on Discord)
-		cards = slices.Clip(provider.ModelsShown(provider.Quotas(ctx))) // appended to below: never into the cache's array
+		cards = slices.Clip(all)
 	}
 	var currency string
 	var rate float64
@@ -1141,7 +1186,8 @@ func svgNumber(d string, i int) int {
 }
 
 // onTrayUsage brings the tray's text up to date at once, when the Settings
-// page changes which card it shows; set by the process that has the tray.
+// page changes which card it shows: drawn from the last reading at once
+// (trayPickedNow), then read again; set by the process that has the tray.
 var onTrayUsage func()
 
 // onTrayCellClick receives the stable card ID from the native image.
