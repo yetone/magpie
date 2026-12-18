@@ -213,8 +213,13 @@ func reasonedHeard(thread, key string, said *bool) {
 // all: a Responses request of Codex's, to anything but a ChatGPT account,
 // whose backend says it itself.
 func reasonedFor(r *http.Request, agent string, from provider.Protocol, p provider.Provider) bool {
-	return from == provider.Responses && (agent == "codex" || fromCodex(r.Header)) &&
-		(p.Account == nil || p.Account.Agent != "codex")
+	return codexAsked(r, agent, from) && (p.Account == nil || p.Account.Agent != "codex")
+}
+
+// codexAsked is whether a request is a Responses request of Codex's, the
+// only one whose conversation reasoning-included.json keeps.
+func codexAsked(r *http.Request, agent string, from provider.Protocol) bool {
+	return from == provider.Responses && (agent == "codex" || fromCodex(r.Header))
 }
 
 // claimReasoning puts the header on a Codex try's reply when the
@@ -236,6 +241,12 @@ func claimReasoning(hw *holdWriter, r *http.Request, agent string, from provider
 // translated one's nothing. A conversation's own turn (ownTurn) notes
 // the model it went to, and the socket it came on what magpie says now.
 func heardReasoning(r *http.Request, agent, kind string, from provider.Protocol, c candidate, to provider.Protocol, u Usage) {
+	// another client's conversation is none of Codex's: each new one,
+	// noted, wrote the whole file again, and a gateway serving agents that
+	// send a session header wrote it on nearly every request
+	if !codexAsked(r, agent, from) {
+		return
+	}
 	thread := ""
 	if ownTurn(kind) {
 		thread = codexThreadOf(r.Header)

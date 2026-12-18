@@ -5540,7 +5540,10 @@ upgrade's (a new conversation's first turn, a model switched to or from
 such a relay) closes the socket once it has ended, and Codex opens another
 for its next request (its `is_closed`), whose upgrade says it as it is now.
 Only a conversation's own turns (its main thread's, and `collab_spawn`)
-note the model it went to. `TestReasoningIncludedLearnedFromReply`,
+note the model it went to, and only Codex's Responses requests note a
+conversation at all (`codexAsked`): another client's were noted with no model,
+which wrote the whole file for each new conversation (abcd___1 on Discord,
+`TestReasoningIncludedNotWrittenForOtherClients`). `TestReasoningIncludedLearnedFromReply`,
 `TestReasoningIncludedLearnedFromLargeReply`,
 `TestReasoningIncludedNotOnChatGPT`, `TestReasoningIncludedOnSocketUpgrade`.
 

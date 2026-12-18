@@ -193,6 +193,38 @@ func TestReasoningIncludedLearnedFromReply(t *testing.T) {
 	}
 }
 
+// Another client's conversations are none of Codex's: each new one was
+// noted, and reasoning-included.json written whole for it. Under 20
+// requests a second of OpenAI's Python client, each with a session_id,
+// that was ~1200 writes a minute (abcd___1 on Discord measured a gateway
+// writing 303 GB in 17 days). Nothing is noted, nothing written.
+func TestReasoningIncludedNotWrittenForOtherClients(t *testing.T) {
+	fresh(t)
+	var ctx atomic.Value
+	ctx.Store("all_turns")
+	sockUp(t, reasonedUp(&ctx))
+	for i := range 5 {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/v1/responses", strings.NewReader(`{"model":"fake/m1","stream":true,"input":"hi"}`))
+		req.Header.Set("User-Agent", "OpenAI/Python 1.40.0")
+		req.Header.Set("session_id", fmt.Sprintf("conv-%d", i))
+		New().Handler().ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("%d %s", rec.Code, rec.Body.String())
+		}
+	}
+	if b, err := os.ReadFile(reasonedPath()); err == nil {
+		t.Fatalf("requests that aren't Codex's wrote reasoning-included.json: %s", b)
+	}
+	reasoned.Lock()
+	reasonedLoad() // this HOME's, not a test's before
+	n := len(reasoned.f.Threads)
+	reasoned.Unlock()
+	if n != 0 {
+		t.Fatalf("%d conversations of another client noted", n)
+	}
+}
+
 // A ChatGPT account's turns are as they were: magpie says nothing of
 // their reasoning, whatever the backend's reply names.
 func TestReasoningIncludedNotOnChatGPT(t *testing.T) {
