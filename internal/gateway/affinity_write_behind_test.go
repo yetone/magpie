@@ -16,7 +16,7 @@ import (
 func TestSticksWrittenBehind(t *testing.T) {
 	fresh(t)
 	was := sticksFlushAfter
-	sticksFlushAfter = 2 * time.Second // as outside a test binary
+	sticksFlushAfter = sticksWindow // as outside a test binary
 	t.Cleanup(func() { flushSticks(); sticksFlushAfter = was })
 	sticks.Lock()
 	sticks.m = map[string]stick{}
@@ -59,9 +59,19 @@ func TestSticksWrittenBehind(t *testing.T) {
 	}
 }
 
+// A busy gateway always has a write of affinity.json waiting (each answer
+// moves its conversation's time), so the window is how often the whole
+// file is written: at 2s a gateway keeping 812 KB of conversations wrote
+// ~24 MB a minute (abcd___1 on Discord). Written at most once a minute.
+func TestSticksWindowAMinute(t *testing.T) {
+	if sticksWindow < time.Minute {
+		t.Fatalf("affinity.json written every %v while a gateway is busy: %d times a minute", sticksWindow, int(time.Minute/sticksWindow))
+	}
+}
+
 func BenchmarkAnswered(b *testing.B) {
 	was := sticksFlushAfter
-	sticksFlushAfter = 2 * time.Second // as outside a test binary
+	sticksFlushAfter = sticksWindow // as outside a test binary
 	b.Cleanup(func() { flushSticks(); sticksFlushAfter = was })
 	sticks.Lock()
 	sticks.m = map[string]stick{}

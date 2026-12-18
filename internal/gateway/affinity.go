@@ -244,16 +244,26 @@ var sticksSaving sync.Mutex
 // file is written: what is answered meanwhile goes in the same write, so a
 // gateway answering many requests a second writes it once in a while, not
 // once a request (up to 512 conversations marshalled, written and renamed
-// on every answer, each after the last). A crash loses the last moment's;
-// flushSticks, as the gateway ends, loses nothing. In a test binary it is
-// 0, the file written at once, as it was: a write left waiting would
-// outlive the test and write into its temp folder as it is removed.
+// on every answer, each after the last). A crash loses the last
+// sticksWindow's; flushSticks, as the gateway ends, loses nothing. In a
+// test binary it is 0, the file written at once, as it was: a write left
+// waiting would outlive the test and write into its temp folder as it is
+// removed.
 var sticksFlushAfter = func() time.Duration {
 	if testing.Testing() {
 		return 0
 	}
-	return 2 * time.Second
+	return sticksWindow
 }()
+
+// sticksWindow is sticksFlushAfter outside a test binary. Every answer
+// moves its conversation's time, so a busy gateway has a write waiting
+// always, and the window is how often the whole file is written: at two
+// seconds, a gateway keeping 812 KB of conversations wrote it 30 times a
+// minute, about 24 MB (abcd___1 on Discord: 303 GB written in 17 days).
+// A conversation answered in the last minute before a crash may go to
+// another key after the restart: one cache built again, not lost answers.
+const sticksWindow = time.Minute
 
 // sticksFlush is the write noteSticks has waiting, for the file at path.
 var sticksFlush struct {
