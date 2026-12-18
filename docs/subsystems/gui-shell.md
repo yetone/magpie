@@ -1247,8 +1247,11 @@ The ×, Hide, and a group line's or Tokens row's Hide this line say where
 it comes back at the press, the write still out: the server answers it
 with the whole settings state, which took seconds with many routing
 groups (chen on Discord, 12-18, "已隐藏这个面板…" 3s and more after the
-press). A write that fails brings back what went and says why
-(`holdWrite` in `tests/held-write.cjs` holds the write in
+press). Each also marks its setting in `state.settings` at once, which
+`load` keeps while a write overlaps, so a state read or saved.js's
+`sync()` landing while the write is out doesn't draw what went again from
+the old settings. A write that fails puts the setting back, brings back
+what went and says why (`holdWrite` in `tests/held-write.cjs` holds the write in
 `routing-saved-hide.test.cjs`, `routing-group-save-hide.test.cjs` and
 `routing-group-tokens-hide.test.cjs`).
 Settings opened from that status line while the write is still out is

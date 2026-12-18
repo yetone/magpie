@@ -562,6 +562,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await write.asked();
         await said(page, w.panel);
         assert.equal(await shown(page, "#view-groups .sv-hero"), false, "the panel gone at the press");
+        // a state read's sync() while the write is out leaves it gone
+        await page.evaluate(() => window.routingSavedShown());
+        assert.equal(await shown(page, "#view-groups .sv-hero"), false, "the panel still gone after a sync while the write is out");
         assert.equal(write.count(), 1);
         assert.equal(log.filter(([k]) => k === "savings").length, 0, "the write still held");
         if (fails) {
@@ -593,6 +596,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await write.asked();
         await said(page, w.note);
         assert.equal(await shown(page, "#side .sv-sidebox"), false, "the card gone at the press");
+        // a state read's sync() while the write is out leaves it gone
+        await page.evaluate(() => window.routingSavedShown());
+        assert.equal(await shown(page, "#side .sv-sidebox"), false, "the card still gone after a sync while the write is out");
         assert.equal(log.filter(([k]) => k === "savings").length, 0, "the write still held");
         if (fails) {
           write.fail("disk full");

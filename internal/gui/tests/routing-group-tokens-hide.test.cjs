@@ -192,6 +192,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await write.asked();
       await page.waitForFunction((s) => document.querySelector("#status")?.textContent === s, w.said);
       assert.equal(await shown(page, "#view-groups .rt-gtok"), false, "the rows gone at the press");
+      // a state read's sync() while the write is out leaves it gone
+      await page.evaluate(() => window.routingSavedShown());
+      assert.equal(await shown(page, "#view-groups .rt-gtok"), false, "the rows still gone after a sync while the write is out");
       assert.deepEqual(log, [], "the write still held");
       if (fails) {
         write.fail("disk full");

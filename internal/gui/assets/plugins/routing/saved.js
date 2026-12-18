@@ -225,7 +225,9 @@
   // (chen, 12-05), and the status line says where they come back. Said
   // with the card gone, not once the setting is written: that waited
   // seconds (chen, 12-18); a write that fails brings the card back and
-  // says why over it
+  // says why over it. The setting is marked in state.settings at once, so
+  // a state read or a tick's sync() while the write is out (it keeps
+  // state.settings while a write overlaps) doesn't draw the card again
   function closer(box) {
     const x = el("button", "icon sv-x");
     x.type = "button";
@@ -234,16 +236,20 @@
     x.append(svg(CROSS, 12));
     x.onclick = async (e) => {
       e.stopPropagation();
+      const was = state.settings?.noSavingsCard;
       box.hidden = true;
+      state.settings = { ...state.settings, noSavingsCard: true };
       window.fit?.();
       status(t("Card hidden; Routing savings in Settings › General brings it back"), "ok", 6000);
       try {
         prefs = await writingPrefs(api("settings/savings", { card: false }));
         state.settings = prefs;
       } catch (err) {
+        state.settings = { ...state.settings, noSavingsCard: was };
         box.hidden = false;
         window.fit?.();
         statusTErr(err);
+        sync();
         return;
       }
       sync();
@@ -257,19 +263,24 @@
   // comes back, as the ×'s does. Only on the open panel's row: folded,
   // the row is the sum and the chevron, and Hide comes and goes with the
   // periods and Share as the panel folds (chen, 12-06). Said with the
-  // panel gone, as the ×'s is (chen, 12-18)
+  // panel gone, and marked in state.settings at once, as the ×'s is
+  // (chen, 12-18)
   function hider() {
     const b = el("button", "text sv-hide", t("Hide"));
     b.type = "button";
     b.onclick = async () => {
+      const was = state.settings?.noSavingsPanel;
       hero.hidden = true;
+      state.settings = { ...state.settings, noSavingsPanel: true };
       status(t("Panel hidden; Routing savings in Settings › General brings it back"), "ok", 6000);
       try {
         prefs = await writingPrefs(api("settings/savings", { panel: false }));
         state.settings = prefs;
       } catch (err) {
+        state.settings = { ...state.settings, noSavingsPanel: was };
         drawHero();
         statusTErr(err);
+        sync();
         return;
       }
       sync();

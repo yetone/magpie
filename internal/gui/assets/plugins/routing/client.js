@@ -9166,14 +9166,19 @@ function routingPage(part) {
     openRowMenu(e.currentTarget, [{ name: "Hide this line", icon: EYE_OFF, run: hideSavingLines }], { x: e.clientX, y: e.clientY });
   }
   async function hideSavingLines() {
-    const root = document.documentElement.dataset;
+    const root = document.documentElement.dataset, was = state.settings?.noGroupSavings;
     root.groupSavings = "off";
-    // said with the lines gone, not once the write lands (chen, 12-18)
+    // said with the lines gone, not once the write lands (chen, 12-18),
+    // and marked in state.settings at once: a state read or saved.js's
+    // sync() while the write is out would draw them again from the old
+    // settings (app.js keeps state.settings while a write overlaps)
+    state.settings = { ...state.settings, noGroupSavings: true };
     status(t("Line hidden; Savings on group cards in Settings › General › Advanced brings it back"), "ok", 6000);
     try {
       prefs = await writingPrefs(api("settings/savings", { groups: false }));
       state.settings = prefs;
     } catch (err) {
+      state.settings = { ...state.settings, noGroupSavings: was };
       delete root.groupSavings;
       statusTErr(err);
       return;
@@ -9551,14 +9556,16 @@ function routingPage(part) {
     openRowMenu(e.currentTarget, [{ name: "Hide this line", icon: EYE_OFF, run: hideTokenLines }], { x: e.clientX, y: e.clientY });
   }
   async function hideTokenLines() {
-    const root = document.documentElement.dataset;
+    const root = document.documentElement.dataset, was = state.settings?.noGroupTokens;
     root.groupTokens = "off";
-    // said with the rows gone, not once the write lands (chen, 12-18)
+    // said with the rows gone and marked at once, as hideSavingLines'
+    state.settings = { ...state.settings, noGroupTokens: true };
     status(t("Tokens hidden; Tokens on group cards in Settings › General › Advanced brings them back"), "ok", 5000);
     try {
       prefs = await writingPrefs(api("settings/group-tokens", { on: false }));
       state.settings = prefs;
     } catch (err) {
+      state.settings = { ...state.settings, noGroupTokens: was };
       delete root.groupTokens;
       statusTErr(err);
     }
