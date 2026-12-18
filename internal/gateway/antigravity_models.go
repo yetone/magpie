@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/usage"
 )
 
 // AntigravityFormat is the /v1/models format Antigravity's app reads as its
@@ -50,7 +51,7 @@ func antigravityList(r *http.Request) []map[string]any {
 	labels := provider.LabelsFor(agentOf(r), shown)
 	start := antigravityStartFor(r)
 	list := make([]map[string]any, 0, AntigravityMenuMax)
-	for _, p := range antigravityFit(shown, start) {
+	for _, p := range antigravityFit(shown, start, antigravityFavoured()) {
 		e := shown[p.i]
 		if len(p.levels) == 0 {
 			list = append(list, antigravityEntry(e, e.ID, labels[p.i]))
@@ -86,51 +87,98 @@ var AntigravityStartWSL func() string
 const AntigravityMenuMax = 32
 
 // antigravityFit is which of shown the app's catalog lists, and at which
-// levels: the first AntigravityMenuMax models, each once, and the levels
-// of each (antigravityLevels) as far as the entries left fit, shared so
-// that as many models as there is room for get two (an effort menu)
-// before any gets a third. A model left without them is listed once by
-// its id, and asked at the level picked for the app
+// levels: AntigravityMenuMax entries, each model once or once a level
+// (antigravityLevels). Which models, and which get levels, goes by what
+// the user uses (antigravityFavoured): the model the app starts on with
+// every level, then up to antigravityFavouredMax of the models the app's
+// tiers name and it asked for lately, a pair each (an effort menu), then
+// the rest in list order, each once. The entries left over are shared so
+// that as many models as there is room for get two before any gets a
+// third, the favoured first each time round. A model left without levels
+// is listed once by its id, and asked at the level picked for the app
 // (provider.AgentEffort). The upstream's protocol plays no part: the app
 // asks every model on Chat Completions, and the gateway sends the level
-// as each upstream takes it.
+// as each upstream takes it. The list keeps magpie's order.
 //
-// start, the model the app starts on, comes first: its levels are
-// listed whatever else fits, the models after the 32nd it leaves room for
-// left out, and it takes the last place when it is past the others. In
-// list order alone, a model late in a long list was cut at the 32nd
+// In list order alone, a model late in a long list was cut at the 32nd
 // entry, Gemini 4 Neon with its Low and Medium only and no High or Extra
-// (leslie_luo on Discord), and once the levels went only to whole models
-// while they fit, the model in use got none.
-func antigravityFit(shown []provider.Entry, start string) []antigravityPick {
+// (leslie_luo on Discord); once the levels went only to whole models
+// while they fit, the model in use got none; and with 32 models or more,
+// one entry each, no model but the start one had a menu, the ones the
+// user picks every day included (memory on Discord, two relays of GPT
+// models). A favoured model's pair now takes the place of the last
+// models of the list.
+func antigravityFit(shown []provider.Entry, start string, favoured []string) []antigravityPick {
 	s, own := antigravityOwn(shown, start)
 	extra := max(len(own)-1, 0)
-	picks := make([]antigravityPick, min(len(shown), AntigravityMenuMax-extra))
-	for k := range picks {
-		picks[k].i = k
+	// the order models get a place in: the start, the favoured, the rest
+	order := make([]int, 0, len(shown))
+	seen := make([]bool, len(shown))
+	take := func(i int) {
+		if i >= 0 && !seen[i] {
+			seen[i] = true
+			order = append(order, i)
+		}
 	}
-	if s >= len(picks) {
-		picks[len(picks)-1].i = s
+	take(s)
+	var paired []int // the favoured that get a pair whatever else fits
+	at := make(map[string]int, len(shown))
+	for i, e := range shown {
+		if _, ok := at[e.ID]; !ok {
+			at[e.ID] = i
+		}
 	}
-	room := AntigravityMenuMax - len(picks) - extra
+	for _, id := range favoured {
+		i, ok := at[id]
+		if !ok || seen[i] {
+			continue
+		}
+		take(i)
+		if len(paired) < antigravityFavouredMax && len(antigravityLevels(shown[i].Efforts)) > 0 {
+			paired = append(paired, i)
+		}
+	}
+	for i := range shown {
+		take(i)
+	}
+	order = order[:min(len(order), AntigravityMenuMax-extra-len(paired))]
+	picks := make([]antigravityPick, len(order))
+	for k, i := range order {
+		picks[k].i = i
+	}
+	slices.SortFunc(picks, func(a, b antigravityPick) int { return a.i - b.i })
+	room := AntigravityMenuMax - len(picks) - extra - len(paired)
 	// the room goes round the models, one level each time round: first a
 	// pair each, then a third each, and so on. Given whole, in list order,
 	// the first models took every level and the ones after them none, so
 	// a provider late in the list (memory on Discord: a Responses one and
 	// Claude Code, after the Chat ones) had no effort in the app at all
 	wants := make([][]string, len(picks))
+	got := make([]int, len(picks))
+	var round []int // the picks in the order each round goes: favoured first
 	for k := range picks {
-		if picks[k].i == s {
+		i := picks[k].i
+		if i == s {
 			picks[k].levels = own
-		} else {
-			wants[k] = antigravityWanted(antigravityLevels(shown[picks[k].i].Efforts))
+			continue
+		}
+		wants[k] = antigravityWanted(antigravityLevels(shown[i].Efforts))
+		if slices.Contains(paired, i) {
+			got[k] = 2
 		}
 	}
-	got := make([]int, len(picks))
+	for _, i := range paired {
+		round = append(round, slices.IndexFunc(picks, func(p antigravityPick) bool { return p.i == i }))
+	}
+	for k := range picks {
+		if !slices.Contains(round, k) {
+			round = append(round, k)
+		}
+	}
 	for n := 2; room > 0; n++ {
 		grew := false
-		for k := range picks {
-			if room > 0 && len(wants[k]) >= n {
+		for _, k := range round {
+			if room > 0 && len(wants[k]) >= n && got[k] < n {
 				got[k], room, grew = n, room-1, true
 			}
 		}
@@ -144,6 +192,43 @@ func antigravityFit(shown []provider.Entry, start string) []antigravityPick {
 		}
 	}
 	return picks
+}
+
+// antigravityFavouredMax is how many models besides the start one are
+// given a pair (an effort menu) ahead of listing the others
+// (antigravityFit): a quarter of the app's entries, so with a long list
+// the models in use have their menu and the list loses no more than 8
+// of its last models for them.
+const antigravityFavouredMax = 8
+
+// AntigravityTiers are the models of magpie's the app's tiers name (its
+// models.tiers, without a level), set by the agent package: the app
+// asks them for its own work, so they are favoured (antigravityFit),
+// and the entry a tier names stays one the catalog lists.
+var AntigravityTiers func() []string
+
+// antigravityFavoured are the models antigravityFit gives a pair first,
+// by id: the ones the app's tiers name, then the ones it asked for in the
+// last 30 days, the latest first (usage.AntigravityUsed), each without
+// the level it was asked at.
+func antigravityFavoured() []string {
+	var out []string
+	if AntigravityTiers != nil {
+		out = append(out, AntigravityTiers()...)
+	}
+	for _, id := range usage.AntigravityUsed() {
+		out = append(out, antigravityUnleveled(id))
+	}
+	return out
+}
+
+// antigravityUnleveled is id without a level of the app's picker after
+// it ("kt/gpt-6.3-astra:high" is kt/gpt-6.3-astra).
+func antigravityUnleveled(id string) string {
+	if i := strings.LastIndex(id, ":"); i > 0 && antigravityLevelNames[strings.ToLower(id[i+1:])] != "" {
+		return id[:i]
+	}
+	return id
 }
 
 // antigravityLevelsWanted is the order a model's levels get room in when
@@ -180,9 +265,15 @@ func antigravityOwn(shown []provider.Entry, start string) (int, []string) {
 
 // AntigravityMenuModels is how many models the app's menu takes:
 // AntigravityMenuMax, less the entries the levels of the model it starts
-// on take beyond its first (antigravityFit).
+// on and the pairs of the favoured take beyond their first
+// (antigravityFit).
 func AntigravityMenuModels() int {
 	shown, _ := provider.CatalogFor("antigravity")
+	n := len(antigravityFit(shown, antigravityStartNow(), antigravityFavoured()))
+	if n < len(shown) {
+		return n
+	}
+	// every model fits: what it would take with more of them
 	_, own := antigravityOwn(shown, antigravityStartNow())
 	return AntigravityMenuMax - max(len(own)-1, 0)
 }
@@ -195,7 +286,7 @@ func AntigravityMenuModels() int {
 func AntigravityUnleveled() []string {
 	shown, _ := provider.CatalogFor("antigravity")
 	var out, labels []string
-	for _, p := range antigravityFit(shown, antigravityStartNow()) {
+	for _, p := range antigravityFit(shown, antigravityStartNow(), antigravityFavoured()) {
 		if len(p.levels) > 0 || antigravityLevels(shown[p.i].Efforts) == nil {
 			continue
 		}
@@ -280,7 +371,8 @@ func AntigravityModel(ref, want string) string { return AntigravityListed(ref, r
 func AntigravityListed(ref, start, want string) string {
 	shown, _ := provider.CatalogFor("antigravity")
 	var levels []string
-	for _, p := range antigravityFit(shown, start) {
+	// the model a tier is set to is favoured from then on (AntigravityTiers)
+	for _, p := range antigravityFit(shown, start, append([]string{ref}, antigravityFavoured()...)) {
 		if shown[p.i].ID == ref {
 			levels = p.levels
 		}

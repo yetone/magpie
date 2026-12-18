@@ -775,6 +775,24 @@ func init() {
 		}
 		return ""
 	}
+	// the models the app's tiers name get their effort menu before the
+	// last of the others get a place (gateway.antigravityFit), so the
+	// entry a tier names stays one the catalog lists
+	gateway.AntigravityTiers = func() []string {
+		home, _ := homes()
+		for _, p := range antigravityFiles(home) {
+			if f := newAgyFile(p); f.wired() {
+				var out []string
+				for _, t := range antigravityTierFields {
+					if b := antigravityBase(f.tier(t.path)); b != "" {
+						out = append(out, b)
+					}
+				}
+				return out
+			}
+		}
+		return nil
+	}
 	// and in WSL mode, the start model of a running distro's server:
 	// a stopped distro is never woken by a read here
 	gateway.AntigravityStartWSL = func() string {

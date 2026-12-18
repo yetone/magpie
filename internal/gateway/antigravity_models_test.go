@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -652,5 +653,162 @@ func TestAntigravityLevelsReachEveryProtocol(t *testing.T) {
 	}
 	if err := json.Unmarshal(an.got, &ab); err != nil || an.path != "/v1/messages" || ab.Model != "claude-opus-5-5" || ab.OutputConfig.Effort != "high" {
 		t.Errorf("Anthropic upstream got %s %s (%v)", an.path, an.got, err)
+	}
+}
+
+// relayCatalog is models.dev's openai, deepseek and anthropic entries for
+// the models memo's relays serve, as the shipped copy
+// (bundled/api.json.gz, 2026-12-02) has them, cut to the fields magpie
+// reads. gpt-6.3-astra and deepseek-v4.1-flash are newer than it.
+const relayCatalog = `{"openai": {"id": "openai", "models": {"gpt-6.2-astra": {"id": "gpt-6.2-astra", "name": "GPT-6.2 Astra", "family": "gpt-astra", "reasoning": true, "reasoning_options": [{"type": "effort", "values": ["low", "medium", "high", "xhigh", "max"]}], "release_date": "2026-11-17", "limit": {"context": 1050000, "input": 922000, "output": 128000}, "modalities": {"input": ["text", "image", "pdf"], "output": ["text"]}}, "gpt-6-astra": {"id": "gpt-6-astra", "name": "GPT-6 Astra", "family": "gpt-astra", "reasoning": true, "reasoning_options": [{"type": "effort", "values": ["low", "medium", "high", "xhigh", "max"]}], "release_date": "2026-09-04", "limit": {"context": 1050000, "input": 922000, "output": 128000}, "modalities": {"input": ["text", "image", "pdf"], "output": ["text"]}}, "gpt-6.1-sol": {"id": "gpt-6.1-sol", "name": "GPT-6.1 Sol", "family": "gpt-sol", "reasoning": true, "reasoning_options": [{"type": "effort", "values": ["low", "medium", "high", "xhigh", "max"]}], "release_date": "2026-09-29", "limit": {"context": 1050000, "input": 922000, "output": 128000}, "modalities": {"input": ["text", "image", "pdf"], "output": ["text"]}}, "gpt-6-sol": {"id": "gpt-6-sol", "name": "GPT-6 Sol", "family": "gpt-sol", "reasoning": true, "reasoning_options": [{"type": "effort", "values": ["none", "low", "medium", "high", "xhigh", "max"]}], "release_date": "2026-09-22", "limit": {"context": 1050000, "input": 922000, "output": 128000}, "modalities": {"input": ["text", "image", "pdf"], "output": ["text"]}}, "gpt-5.6-sol": {"id": "gpt-5.6-sol", "name": "GPT-5.6 Sol", "family": "gpt-sol", "reasoning": true, "reasoning_options": [{"type": "effort", "values": ["none", "low", "medium", "high", "xhigh", "max"]}], "release_date": "2026-07-09", "limit": {"context": 1050000, "input": 922000, "output": 128000}, "modalities": {"input": ["text", "image", "pdf"], "output": ["text"]}}, "gpt-5.6-terra": {"id": "gpt-5.6-terra", "name": "GPT-5.6 Terra", "family": "gpt-terra", "reasoning": true, "reasoning_options": [{"type": "effort", "values": ["none", "low", "medium", "high", "xhigh", "max"]}], "release_date": "2026-07-09", "limit": {"context": 1050000, "input": 922000, "output": 128000}, "modalities": {"input": ["text", "image", "pdf"], "output": ["text"]}}}}, "deepseek": {"id": "deepseek", "models": {"deepseek-v4-flash": {"id": "deepseek-v4-flash", "name": "DeepSeek V4 Flash", "family": "deepseek-flash", "reasoning": true, "reasoning_options": [{"type": "toggle"}, {"type": "effort", "values": ["low", "high", "max"]}], "release_date": "2026-10-17", "limit": {"context": 1048576, "output": 393216}, "modalities": {"input": ["text", "image"], "output": ["text"]}}}}, "anthropic": {"id": "anthropic", "models": {"claude-opus-5-5": {"id": "claude-opus-5-5", "name": "Claude Opus 5.5", "family": "claude-opus", "reasoning": true, "reasoning_options": [{"type": "effort", "values": ["low", "medium", "high", "xhigh", "max"]}], "release_date": "2026-09-22", "limit": {"context": 1000000, "output": 128000}, "modalities": {"input": ["text", "image", "pdf"], "output": ["text"]}}, "claude-sonnet-5": {"id": "claude-sonnet-5", "name": "Claude Sonnet 5", "family": "claude-sonnet", "reasoning": true, "reasoning_options": [{"type": "toggle"}, {"type": "effort", "values": ["low", "medium", "high", "xhigh", "max"]}], "release_date": "2026-06-29", "limit": {"context": 1000000, "output": 128000}, "modalities": {"input": ["text", "image", "pdf"], "output": ["text"]}}}}}`
+
+// antigravityMenus is the effort menus the app's picker makes of list, as
+// its main.js (2.30) gathers entries: by a label ending in a level in
+// brackets, a menu for a base name with two or more; by base name.
+func antigravityMenus(list []struct{ ModelID, DisplayName string }) map[string][]string {
+	level := regexp.MustCompile(`(?i)^(.*?)\s*\((low|medium|high|xhigh|max)(?:\s+thinking)?\)\s*$`)
+	by := map[string][]string{}
+	for _, m := range list {
+		if g := level.FindStringSubmatch(m.DisplayName); g != nil {
+			by[g[1]] = append(by[g[1]], strings.ToLower(g[2]))
+		}
+	}
+	for base, ls := range by {
+		if len(ls) < 2 {
+			delete(by, base)
+		}
+	}
+	return by
+}
+
+// memory on Discord (v0.1.6666): with relays added by hand, 流畅 and
+// kt猫, Antigravity's picker had an effort menu (思考强度) on the Chat
+// Completions models and none on the Responses and Anthropic ones
+// ("依旧还是chat有思考 res和anth没有思考"), or none at all. The models
+// all had levels (borrowed from models.dev's makers, the newer ones from
+// their line), but the app takes 32 entries, one a level: the models
+// came first, once each, and the room left went round in list order, so
+// it ran out on the first (Chat) provider's, or there was none. The
+// models the app asked for lately, and the ones its tiers name, now get
+// a pair (Medium and High under one name) before the last models of the
+// list get a place.
+func TestAntigravityUsedModelsHaveEffortMenus(t *testing.T) {
+	for _, filler := range []int{14, 30} { // 27 models, a few entries left over; 43, none
+		t.Run(fmt.Sprint(filler), func(t *testing.T) { antigravityUsedHaveMenus(t, filler) })
+	}
+}
+
+func antigravityUsedHaveMenus(t *testing.T, filler int) {
+	t.Cleanup(provider.AntigravityBuiltinForTest()) // the retired built-in route
+	setup(t, provider.Chat, &fake{})
+	writeCatalog(t, relayCatalog)
+	t.Cleanup(func() { AntigravityStart, AntigravityTiers = nil, nil })
+	AntigravityStart = func() string { return "" }
+	var tiers []string
+	AntigravityTiers = func() []string { return tiers }
+	chat := httptest.NewServer(&fake{t: t, ctype: "application/json", reply: chatOK})
+	t.Cleanup(chat.Close)
+	resp := httptest.NewServer(&fake{t: t, ctype: "application/json", reply: `{"id":"r1","object":"response","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}]}`})
+	t.Cleanup(resp.Close)
+	anth := httptest.NewServer(&fake{t: t, ctype: "application/json", reply: `{"id":"msg","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn"}`})
+	t.Cleanup(anth.Close)
+	liu := []string{"gpt-6.3-astra", "deepseek-v4.1-flash"}
+	for i := range filler {
+		liu = append(liu, fmt.Sprintf("liu-m%02d", i))
+	}
+	// the reporter's providers: a Chat one first, then a Responses and an
+	// Anthropic one, each typed in by hand with its /v1/models' bare ids
+	for _, p := range []provider.Provider{
+		{ID: "liu", Name: "流畅", Key: "k", Chat: chat.URL + "/v1", Models: liu},
+		{ID: "kt", Name: "kt猫", Key: "k", Responses: resp.URL + "/v1", Models: []string{"gpt-6.3-astra", "gpt-6.2-astra", "gpt-5.6-terra", "gpt-6-sol", "gpt-5.6-sol", "gpt-6.1-sol", "gpt-6-astra"}},
+		{ID: "ka", Name: "kt猫 Claude", Key: "k", Anthropic: anth.URL, Models: []string{"claude-opus-5-5", "claude-sonnet-5"}},
+	} {
+		if err := provider.Save(p); err != nil {
+			t.Fatal(err)
+		}
+		var ms []catalog.Model
+		for _, id := range p.Models {
+			ms = append(ms, catalog.Model{ID: id})
+		}
+		if err := catalog.SaveLive(p.ID, p.Chat+p.Responses+p.Anthropic, ms); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shown, _ := provider.CatalogFor("antigravity")
+	for _, e := range shown {
+		if (strings.HasPrefix(e.ID, "kt/") || strings.HasPrefix(e.ID, "ka/")) && len(antigravityLevels(e.Efforts)) < 2 {
+			t.Fatalf("%s has levels %v: not the reporter's case", e.ID, e.Efforts)
+		}
+	}
+	type entry = struct{ ModelID, DisplayName string }
+	list := func() []entry {
+		t.Helper()
+		req := httptest.NewRequest("GET", "/v1/models?format="+AntigravityFormat, nil)
+		req.Header.Set("Authorization", "Bearer "+TokenFor("antigravity"))
+		rec := httptest.NewRecorder()
+		New().Handler().ServeHTTP(rec, req)
+		var got struct{ List []entry }
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		if len(got.List) > AntigravityMenuMax {
+			t.Fatalf("%d entries; the app takes %d", len(got.List), AntigravityMenuMax)
+		}
+		return got.List
+	}
+	ask := func(model string) {
+		t.Helper()
+		body := `{"model":"` + model + `","stream":false,"messages":[{"role":"user","content":"hi"}]}`
+		req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+TokenFor("antigravity"))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		New().Handler().ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("%s: %d %s", model, rec.Code, rec.Body)
+		}
+	}
+	last := fmt.Sprintf("liu/liu-m%02d", filler-1)
+	// picked in the app: a Responses model by its id as listed, an
+	// Anthropic one from a menu at its level, another Responses one, and
+	// the last of the Chat provider's, with no levels
+	ask("kt/gpt-6.1-sol")
+	ask("ka/claude-opus-5-5:high")
+	ask("kt/gpt-6-sol:high")
+	ask(last)
+	tiers = []string{"kt/gpt-5.6-terra"}
+	got := list()
+	menus := antigravityMenus(got)
+	ids := map[string]bool{}
+	for _, m := range got {
+		ids[m.ModelID] = true
+	}
+	for _, c := range []struct{ ref, name string }{
+		{"kt/gpt-6.1-sol", "GPT-6.1 Sol · kt猫"},
+		{"ka/claude-opus-5-5", "Claude Opus 5.5 · kt猫 Claude"},
+		{"kt/gpt-6-sol", "GPT-6 Sol · kt猫"},
+		{"kt/gpt-5.6-terra", "GPT-5.6 Terra · kt猫"}, // a tier's
+	} {
+		if ls := menus[c.name]; !slices.Contains(ls, "medium") || !slices.Contains(ls, "high") {
+			t.Errorf("%s (%s): menu %v, want Medium and High\n%v", c.name, c.ref, ls, got)
+		}
+		if ids[c.ref] {
+			t.Errorf("%s listed once as well, by its id", c.ref)
+		}
+	}
+	if !ids[last] {
+		t.Errorf("the used %s isn't listed\n%v", last, got)
+	}
+	// the tier names an entry the list has, at a level
+	if l := AntigravityListed("kt/gpt-5.6-terra", "", "high"); !ids[l] || l != "kt/gpt-5.6-terra:high" {
+		t.Errorf("the tier is written as %s, which the list has: %v", l, ids[l])
+	}
+	// the Agents row counts the models the menu takes as the list has them
+	models := map[string]bool{}
+	for _, m := range got {
+		models[antigravityUnleveled(m.ModelID)] = true
+	}
+	if n, all := AntigravityMenuModels(), len(models); n != all && (all < len(shown) || n < all) {
+		t.Errorf("AntigravityMenuModels() = %d; the list has %d models of %d", n, all, len(shown))
 	}
 }
