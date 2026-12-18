@@ -4669,9 +4669,11 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
 .editor .pair.queue-row input.queue-limit { flex: none; }
 /* the method then the URL; where the column is narrow the URL takes a line of its own */
 .editor .pair.bal-ask, .editor .pair.media-ask { flex-wrap: wrap; }
-.editor .pair.bal-ask input, .editor .pair.media-ask input { flex: 1 1 160px; min-width: 0; }
+.editor .pair.bal-ask > input, .editor .pair.media-ask > input { flex: 1 1 160px; min-width: 0; }
 .editor .pair.bal-ask .segs, .editor .pair.media-ask .segs { flex: none; align-self: center; }
 .editor .pair.bal-ask > .tick { flex-basis: 100%; }
+/* a tick's checkbox in a row of fields keeps its own size: the rows' input rules match it too */
+.editor .pair label.tick > input { flex: none; }
 /* a custom provider's Quota groups (quotagroups.js): a card each, apart */
 .editor .qgs { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .editor .qg { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; min-width: 0; }

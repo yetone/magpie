@@ -3,6 +3,7 @@
 // (provider/balance_probe.go). The editor says where, under the Balance URL,
 // so an amount read at the wrong query can be put right: Use copies the
 // query into the fields. A check that found nothing says where it looked.
+// Its Auto-detect switch is a checkbox's size, beside its words.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -45,7 +46,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());
     for (const width of [900, 420]) {
-      for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
+      for (const lang of ["en", "zh", "zh-TW", "ja", "de", "ko"]) {
         await t.test(`${width}px ${lang}`, async () => {
           const context = await browser.newContext({ viewport: { width, height: 760 }, reducedMotion: "reduce" });
           const page = await context.newPage();
@@ -106,6 +107,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           if (lang !== "en") assert.notEqual(await line.locator("span").textContent(), "Not detected", "translated");
           const tickBox = page.locator(".editor .bal-ask label.tick input");
           assert(await tickBox.isChecked(), "Auto-detect is on");
+          // a checkbox's own size, its words beside it, not a bar across
+          // the row (hh0592821 on Discord: the URL's flex rule took it too)
+          const box = await tickBox.evaluate((e) => {
+            const r = e.getBoundingClientRect(), w = e.nextElementSibling.getBoundingClientRect(), u = document.querySelector(".editor .bal-url").getBoundingClientRect();
+            return { w: r.width, h: r.height, gap: w.left - r.right, url: u.width };
+          });
+          assert(box.w <= 24 && Math.abs(box.w - box.h) <= 2, `Auto-detect is a checkbox, not ${box.w}x${box.h}`);
+          assert(box.gap >= 0 && box.gap <= 16, `its words sit beside it, ${box.gap}px off`);
+          assert(box.url >= 160 || width < 500, `the URL keeps the row, ${box.url}px`);
           const asked = page.waitForRequest((r) => r.url().endsWith("/api/provider/balance"));
           await line.getByRole("button", { name: await tr("Detect again"), exact: true }).click();
           assert.equal(JSON.parse((await asked).postData()).noBalanceProbe, false);
