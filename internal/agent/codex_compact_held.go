@@ -55,6 +55,21 @@ func CodexCompactHeld(home string) []CodexCompactHold {
 	return out
 }
 
+// CodexCompactKeysText names those keys as Long conversations shows them,
+// each with its profile and value: "[profiles.p] key = value, ...". The
+// app's row and the CLI say the same (#9079).
+func CodexCompactKeysText(hs []CodexCompactHold) string {
+	var b []string
+	for _, h := range hs {
+		k := h.Key + " = " + h.Value
+		if h.Profile != "" {
+			k = "[profiles." + h.Profile + "] " + k
+		}
+		b = append(b, k)
+	}
+	return strings.Join(b, ", ")
+}
+
 // DropCodexCompactHolds takes those keys out of the config, so Codex
 // compacts where Long conversations says.
 func DropCodexCompactHolds(home string) error {

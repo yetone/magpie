@@ -1061,18 +1061,8 @@ func tokensSize(n int) string {
 }
 
 // codexKeysText names Codex's config keys as the Long conversations row
-// shows them, each with its profile and value.
-func codexKeysText(hs []agent.CodexCompactHold) string {
-	var b []string
-	for _, h := range hs {
-		k := h.Key + " = " + h.Value
-		if h.Profile != "" {
-			k = "[profiles." + h.Profile + "] " + k
-		}
-		b = append(b, k)
-	}
-	return strings.Join(b, ", ")
-}
+// shows them, each with its profile and value (agent.CodexCompactKeysText).
+func codexKeysText(hs []agent.CodexCompactHold) string { return agent.CodexCompactKeysText(hs) }
 
 // codexWindowUnder is model's window when Long conversations' threshold
 // doesn't come below it, so Codex compacts at 90% of the window instead
