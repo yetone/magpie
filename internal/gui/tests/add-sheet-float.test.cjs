@@ -45,13 +45,15 @@ function server(lang) {
   };
 }
 
-// a wheel step over the view, landed before the next look
+// a wheel step over the view, landed before the next look; a loaded
+// WebKit can take seconds to land one, so a step is given 5s before it
+// counts as the end (#10643)
 async function wheel(page, dy) {
   const was = await page.evaluate(() => document.getElementById("view-providers").scrollTop);
   const v = await page.locator("#view-providers").boundingBox();
   await page.mouse.move(v.x + v.width / 2, v.y + v.height / 2);
   await page.mouse.wheel(0, dy);
-  return page.waitForFunction((was) => document.getElementById("view-providers").scrollTop !== was, was, { timeout: 1000 }).then(() => true, () => false);
+  return page.waitForFunction((was) => document.getElementById("view-providers").scrollTop !== was, was, { timeout: 5000 }).then(() => true, () => false);
 }
 
 // where the tools are: in the title bar, or in the sheet's head
@@ -71,6 +73,13 @@ const where = (page) => page.evaluate(() => {
   };
 });
 
+// the tools' state settled: in the bar or not (app.css .afloat), and
+// two frames for any scroll a change sets off
+const settled = async (page, up) => {
+  await page.waitForFunction((up) => !!document.querySelector("#addSheet .add-tools.afloat") === up, up, { timeout: 15000 });
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+};
+
 const shown = (page) => page.locator("#addSheet .tile .n").evaluateAll((ns) => ns.filter((n) => n.getClientRects().length).map((n) => n.textContent));
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -83,7 +92,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await t.test(`${lang} ${width}px`, async () => {
           const context = await browser.newContext({ viewport: { width, height: 700 } });
           const page = await context.newPage();
-          page.setDefaultTimeout(8000);
+          page.setDefaultTimeout(15000); // room for the boot on a loaded machine (#9917)
           page.setDefaultNavigationTimeout(60000);
           const errors = [];
           page.on("pageerror", (e) => errors.push(e.message));
@@ -115,7 +124,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             if (h < 0) break;
             if (!(await wheel(page, 100))) break;
           }
-          await page.waitForTimeout(250);
+          await settled(page, side);
           w = await where(page);
           assert.equal(w.finds, 1, "one search");
           if (side) {
@@ -139,12 +148,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           // a click on it moves nothing, and typing there finds
           const before = w.scroll;
           await sheet.locator(".find").click();
-          await page.waitForTimeout(150);
+          await page.waitForFunction(() => document.activeElement === document.querySelector("#addSheet .find"), null, { timeout: 15000 });
+          await settled(page, side);
           w = await where(page);
           assert.equal(w.scroll, before, "nothing scrolled on the click");
           assert(w.focused, "the search has the focus");
           await page.keyboard.type("Relay 2");
-          await page.waitForTimeout(250);
+          await page.waitForFunction(() => {
+            const ns = [...document.querySelectorAll("#addSheet .tile .n")].filter((n) => n.getClientRects().length);
+            return ns.length > 0 && ns.every((n) => n.textContent.includes("Relay 2"));
+          }, null, { timeout: 15000 }).catch(() => {});
           const names = await shown(page);
           assert(names.length > 0 && names.every((n) => n.includes("Relay 2")), "the list found: " + names.join(", "));
           w = await where(page);
@@ -155,7 +168,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           for (let i = 0; i < 80 && (await page.evaluate(() => document.getElementById("view-providers").scrollTop)) > 0; i++) {
             if (!(await wheel(page, -200))) break;
           }
-          await page.waitForTimeout(250);
+          await settled(page, false);
           w = await where(page);
           assert(!w.afloat, "in their row once scrolled back");
           assert(w.find.top >= w.head.top - 1 && w.find.bottom <= w.head.bottom + 1, "back in the sheet's head");
