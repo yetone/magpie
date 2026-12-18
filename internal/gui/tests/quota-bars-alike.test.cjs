@@ -2,9 +2,10 @@
 // normalcoder_ on X: the Routing page's quota bars were grey and black while
 // the Usage overview's are blue, and in a Usage card with several accounts
 // one account ran into the next. Routing's bars are Usage's .quota-track,
-// the same track in light and dark, alike for every account; their fill is
-// neutral grey, as the same account's meters on Providers (chen on Discord:
-// a colour there reads as something a request did); and in Usage every account
+// the same track in light and dark, alike for every account; a row's long
+// bar is filled Usage's blue, and only the short bars of its windows are
+// the light grey of the Groups page's plan bars (chen on Discord: 长的进度条
+// 不变，蓝色；短的灰色, and not nearly black); and in Usage every account
 // after the first has a hairline over it, whatever the one before ends
 // with (here a check-in row, which no list of row kinds named). Every
 // language, wide and narrow; no backend, the API is faked here.
@@ -58,23 +59,26 @@ function serve(lang, theme) {
   };
 }
 
-// each bar's track and fill colours, beside the Usage overview's .quota-track
-// and a Providers account meter's fill (.acc .aq-track) drawn on the same page
+// each bar's track, and its fill as colour @ opacity, beside the Usage
+// overview's .quota-track and the Groups page's plan bar (.rt-gplan
+// .rt-pbar) drawn on the same page; a full short bar is --fg at that bar's
+// opacity
 const bars = (page, sel) => page.evaluate((sel) => {
+  const fillOf = (i) => { const s = getComputedStyle(i); return `${s.backgroundColor} @ ${s.opacity}`; };
   const probe = document.createElement("div");
   probe.className = "quota-track";
   probe.append(document.createElement("i"));
   document.body.append(probe);
-  const usage = { track: getComputedStyle(probe).backgroundColor, fill: getComputedStyle(probe.firstChild).backgroundColor };
+  const usage = { track: getComputedStyle(probe).backgroundColor, fill: fillOf(probe.firstChild) };
   probe.remove();
-  const acc = document.createElement("div");
-  acc.className = "acc";
-  acc.innerHTML = '<span class="aq-w"><span class="aq-track"><i></i></span></span><span class="aq-w full"><span class="aq-track"><i></i></span></span>';
-  document.body.append(acc);
-  const [grey, full] = [...acc.querySelectorAll("i")].map((i) => getComputedStyle(i).backgroundColor);
-  acc.remove();
+  const plan = document.createElement("div");
+  plan.className = "rt-gplan";
+  plan.innerHTML = '<span class="rt-pbar"><i></i></span><span class="rt-pbar"><i style="background: var(--fg)"></i></span>';
+  document.body.append(plan);
+  const [grey, full] = [...plan.querySelectorAll("i")].map(fillOf);
+  plan.remove();
   const seen = [...document.querySelectorAll(sel)].filter((b) => b.offsetParent).map((b) => ({
-    track: getComputedStyle(b).backgroundColor, fill: getComputedStyle(b.querySelector("i")).backgroundColor, full: b.classList.contains("full"),
+    track: getComputedStyle(b).backgroundColor, fill: fillOf(b.querySelector("i")), full: b.classList.contains("full"),
   }));
   return { usage, grey, full, seen };
 }, sel);
@@ -124,12 +128,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.goto("http://magpie.test/?view=routing");
         await page.locator(".rt-act .bar").first().waitFor();
         for (const sel of [".rt-accts li:not(.nobar) > .bar", ".rt-act > .bar", ".rt-accts .wins .quota-track", ".rt-act .wq .quota-track"]) {
-          const r = await bars(page, sel);
-          if (sel.includes("> .bar")) assert.ok(r.seen.length > 0, `${at}: Routing draws ${sel}`);
+          const r = await bars(page, sel), isLong = sel.includes("> .bar");
+          if (isLong) assert.ok(r.seen.length > 0, `${at}: Routing draws ${sel}`);
           assert.notEqual(r.grey, r.usage.fill, `${at}: the probe tells grey from Usage's fill`);
           for (const b of r.seen) {
-            assert.equal(b.track, r.usage.track, `${at}: Routing's ${sel} has Usage's track`);
-            assert.equal(b.fill, b.full ? r.full : r.grey, `${at}: Routing's ${sel} is filled neutral grey, as Providers' meters`);
+            if (isLong) assert.deepEqual({ track: b.track, fill: b.fill }, r.usage, `${at}: Routing's long ${sel} is coloured as Usage's bars`);
+            else {
+              assert.equal(b.track, r.usage.track, `${at}: Routing's ${sel} has Usage's track`);
+              assert.equal(b.fill, b.full ? r.full : r.grey, `${at}: Routing's short ${sel} is filled the Groups page's plan-bar grey`);
+            }
           }
         }
         // the account that answered is told by its frame and dot, its bar
