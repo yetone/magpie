@@ -314,9 +314,10 @@ func TestAntigravityModelLineNamesModelsWithoutEfforts(t *testing.T) {
 	if err := catalog.SaveLive("casa", "http://127.0.0.1:1/v1", models); err != nil {
 		t.Fatal(err)
 	}
-	// 20 models and 12 entries over: the first six have their levels
+	// 20 models and 12 entries over: the room goes a pair at a time, so
+	// the first twelve have medium and high and the last eight none
 	var want []string
-	for i := 6; i < 20; i++ {
+	for i := 12; i < 20; i++ {
 		want = append(want, fmt.Sprintf("Gemini 4 M%02d", i))
 	}
 	for id, named := range map[string]bool{"antigravity": true, "codex": false} {

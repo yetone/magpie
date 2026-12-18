@@ -419,11 +419,11 @@ func TestAntigravityStartInWSLKeepsItsLevels(t *testing.T) {
 // Neo on Discord: in Antigravity's picker some models had an effort menu
 // and later ones, with the same efforts on in magpie, had none. Each
 // effort is an entry of the app's 32, so with 23 models, 20 of them at
-// three levels, the first four get theirs and the other sixteen are
-// listed once. AntigravityUnleveled names exactly the models the catalog
-// lists once though they have levels, by the names the app shows; one
-// dragged to the front gets its levels, and with models taken out every
-// one has its levels and none is named.
+// three levels, the nine entries left give the first nine a pair each
+// and the other eleven are listed once. AntigravityUnleveled names
+// exactly the models the catalog lists once though they have levels, by
+// the names the app shows; one dragged to the front gets its levels, and
+// with models taken out every one has its levels and none is named.
 func TestAntigravityUnleveledAreTheModelsListedOnce(t *testing.T) {
 	t.Cleanup(provider.AntigravityBuiltinForTest()) // the retired built-in route
 	setup(t, provider.Anthropic, &fake{})
@@ -491,13 +491,14 @@ func TestAntigravityUnleveledAreTheModelsListedOnce(t *testing.T) {
 		}
 	}
 	// the setup's own model is listed too: n models, and the room left
-	// over after one entry each goes two entries a model, in list order
+	// over after one entry each goes one entry a model, a pair each, in
+	// list order
 	shown, _ := provider.CatalogFor("antigravity")
 	n := len(shown)
 	if n < 22 || n > 24 {
 		t.Fatalf("%d models listed", n)
 	}
-	k := (AntigravityMenuMax - n) / 2
+	k := AntigravityMenuMax - n
 	check(fmt.Sprintf("%d models", n), names(k, 19))
 
 	// dragged to the front, M19 takes the levels of the last one before
@@ -509,13 +510,13 @@ func TestAntigravityUnleveledAreTheModelsListedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// with models taken out, the room left over grows: with nine out, the
-	// last of the eleven left are listed once; with twelve out, every one
+	// with models taken out, the room left over grows: with three out, the
+	// last of the seventeen left are listed once; with nine out, every one
 	// has its levels
 	for _, c := range []struct {
 		out  int
 		want []string
-	}{{9, names((AntigravityMenuMax-n+9)/2, 10)}, {12, nil}} {
+	}{{3, names(AntigravityMenuMax-n+3, 16)}, {9, nil}} {
 		var hide []string
 		for i := range c.out {
 			hide = append(hide, fmt.Sprintf("casa/gemini-4-m%02d", 19-i))
@@ -524,5 +525,132 @@ func TestAntigravityUnleveledAreTheModelsListedOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 		check(fmt.Sprintf("%d taken out", c.out), c.want)
+	}
+}
+
+// memory on Discord: in Antigravity's picker the models of a Chat
+// Completions provider had an effort menu, and those of a Responses one
+// (GPT-6.1 Sol · lulu) and of Claude Code (Anthropic) had none, with as
+// many levels in magpie. The protocol had no part in it: the room the
+// app's 32 entries leave went to the first models in the list, every
+// level of each, so a provider after a long one had none. Now each model
+// gets a pair before any gets a third, and the level picked reaches the
+// upstream as it takes it: reasoning.effort on Responses, Anthropic's
+// effort on Messages.
+func TestAntigravityLevelsReachEveryProtocol(t *testing.T) {
+	t.Cleanup(provider.AntigravityBuiltinForTest()) // the retired built-in route
+	setup(t, provider.Chat, &fake{})
+	t.Cleanup(func() { AntigravityStart = nil })
+	AntigravityStart = func() string { return "" }
+	all := []string{"low", "medium", "high", "xhigh", "max"}
+	var ids []string
+	var models []catalog.Model
+	for i := range 8 {
+		id := fmt.Sprintf("gpt-6-%02d", i)
+		ids = append(ids, id)
+		models = append(models, catalog.Model{ID: id, Efforts: all})
+	}
+	if err := provider.Save(provider.Provider{ID: "cc", Name: "cc", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: ids}); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SaveLive("cc", "http://127.0.0.1:1/v1", models); err != nil {
+		t.Fatal(err)
+	}
+	lu := &fake{t: t, ctype: "application/json", reply: `{"id":"r1","object":"response","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}]}`}
+	luUp := httptest.NewServer(lu)
+	t.Cleanup(luUp.Close)
+	an := &fake{t: t, ctype: "application/json", reply: `{"id":"msg","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn"}`}
+	anUp := httptest.NewServer(an)
+	t.Cleanup(anUp.Close)
+	for _, p := range []struct {
+		pr provider.Provider
+		id string
+	}{
+		{provider.Provider{ID: "lulu", Name: "lulu", Key: "k", Responses: luUp.URL + "/v1", Models: []string{"gpt-6.1-sol"}}, "gpt-6.1-sol"},
+		{provider.Provider{ID: "an", Name: "an", Key: "k", Anthropic: anUp.URL, Models: []string{"claude-opus-5-5"}}, "claude-opus-5-5"},
+	} {
+		if err := provider.Save(p.pr); err != nil {
+			t.Fatal(err)
+		}
+		if err := catalog.SaveLive(p.pr.ID, p.pr.Responses+p.pr.Anthropic, []catalog.Model{{ID: p.id, Efforts: all}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	req := httptest.NewRequest("GET", "/v1/models?format="+AntigravityFormat, nil)
+	req.Header.Set("Authorization", "Bearer "+TokenFor("antigravity"))
+	rec := httptest.NewRecorder()
+	New().Handler().ServeHTTP(rec, req)
+	var got struct {
+		List []struct{ ModelID, DisplayName string } `json:"list"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if len(got.List) > AntigravityMenuMax {
+		t.Fatalf("%d entries; the app takes %d", len(got.List), AntigravityMenuMax)
+	}
+	names := map[string]string{}
+	for _, m := range got.List {
+		names[m.ModelID] = m.DisplayName
+	}
+	// every model with levels has an effort menu: the medium and high
+	// the app's picker starts on, under one name
+	for _, ref := range []string{"cc/gpt-6-00", "cc/gpt-6-07", "lulu/gpt-6.1-sol", "an/claude-opus-5-5"} {
+		for _, l := range []string{"medium", "high"} {
+			n, ok := names[ref+":"+l]
+			if !ok || !strings.HasSuffix(n, " ("+antigravityLevelNames[l]+")") {
+				t.Errorf("%s:%s listed as %q (%v): no effort menu\n%v", ref, l, n, ok, names)
+			}
+		}
+		if _, ok := names[ref]; ok {
+			t.Errorf("%s listed once, by its id", ref)
+		}
+	}
+	if u := AntigravityUnleveled(); len(u) != 0 {
+		t.Errorf("AntigravityUnleveled() = %v with room for a pair each", u)
+	}
+	// a flash tier naming one of them names an entry the catalog lists
+	// (models.tiers, AntigravityListed): the model at a level, not its
+	// bare id, which the list no longer has
+	for _, c := range []struct{ ref, level, want string }{
+		{"lulu/gpt-6.1-sol", "high", "lulu/gpt-6.1-sol:high"},
+		{"an/claude-opus-5-5", "", "an/claude-opus-5-5:medium"},
+	} {
+		if got := AntigravityListed(c.ref, "cc/gpt-6-00", c.level); got != c.want {
+			t.Errorf("AntigravityListed(%s, %q) = %s, want %s", c.ref, c.level, got, c.want)
+		}
+	}
+
+	// the entry picked reaches each upstream at its level, asked as the
+	// app asks every model: Chat Completions, with its own effort beside
+	ask := func(model string) {
+		t.Helper()
+		body := `{"model":"` + model + `","stream":false,"reasoning_effort":"low","messages":[{"role":"user","content":"hi"}]}`
+		req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+TokenFor("antigravity"))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		New().Handler().ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Errorf("%s: %d %s", model, rec.Code, rec.Body)
+		}
+	}
+	ask("lulu/gpt-6.1-sol:high")
+	var rb struct {
+		Model     string
+		Reasoning struct{ Effort string }
+	}
+	if err := json.Unmarshal(lu.got, &rb); err != nil || lu.path != "/v1/responses" || rb.Model != "gpt-6.1-sol" || rb.Reasoning.Effort != "high" {
+		t.Errorf("Responses upstream got %s %s (%v)", lu.path, lu.got, err)
+	}
+	ask("an/claude-opus-5-5:high")
+	var ab struct {
+		Model        string
+		OutputConfig struct{ Effort string } `json:"output_config"`
+		Thinking     struct{ Type string }
+	}
+	if err := json.Unmarshal(an.got, &ab); err != nil || an.path != "/v1/messages" || ab.Model != "claude-opus-5-5" || ab.OutputConfig.Effort != "high" {
+		t.Errorf("Anthropic upstream got %s %s (%v)", an.path, an.got, err)
 	}
 }

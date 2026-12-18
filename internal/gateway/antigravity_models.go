@@ -86,10 +86,14 @@ var AntigravityStartWSL func() string
 const AntigravityMenuMax = 32
 
 // antigravityFit is which of shown the app's catalog lists, and at which
-// levels: the first AntigravityMenuMax models, each once, and each
-// model's levels (antigravityLevels) while the entries they add still
-// fit. A model whose levels don't is listed once by its id, and asked at
-// the level picked for the app (provider.AgentEffort).
+// levels: the first AntigravityMenuMax models, each once, and the levels
+// of each (antigravityLevels) as far as the entries left fit, shared so
+// that as many models as there is room for get two (an effort menu)
+// before any gets a third. A model left without them is listed once by
+// its id, and asked at the level picked for the app
+// (provider.AgentEffort). The upstream's protocol plays no part: the app
+// asks every model on Chat Completions, and the gateway sends the level
+// as each upstream takes it.
 //
 // start, the model the app starts on, comes first: its levels are
 // listed whatever else fits, the models after the 32nd it leaves room for
@@ -109,15 +113,56 @@ func antigravityFit(shown []provider.Entry, start string) []antigravityPick {
 		picks[len(picks)-1].i = s
 	}
 	room := AntigravityMenuMax - len(picks) - extra
+	// the room goes round the models, one level each time round: first a
+	// pair each, then a third each, and so on. Given whole, in list order,
+	// the first models took every level and the ones after them none, so
+	// a provider late in the list (memory on Discord: a Responses one and
+	// Claude Code, after the Chat ones) had no effort in the app at all
+	wants := make([][]string, len(picks))
 	for k := range picks {
 		if picks[k].i == s {
 			picks[k].levels = own
-		} else if l := antigravityLevels(shown[picks[k].i].Efforts); len(l) > 0 && len(l)-1 <= room {
-			picks[k].levels = l
-			room -= len(l) - 1
+		} else {
+			wants[k] = antigravityWanted(antigravityLevels(shown[picks[k].i].Efforts))
+		}
+	}
+	got := make([]int, len(picks))
+	for n := 2; room > 0; n++ {
+		grew := false
+		for k := range picks {
+			if room > 0 && len(wants[k]) >= n {
+				got[k], room, grew = n, room-1, true
+			}
+		}
+		if !grew {
+			break
+		}
+	}
+	for k := range picks {
+		if got[k] > 0 {
+			picks[k].levels = antigravityLevels(wants[k][:got[k]])
 		}
 	}
 	return picks
+}
+
+// antigravityLevelsWanted is the order a model's levels get room in when
+// not every model's fit: the pair the app's picker starts on and the one
+// above it, medium and high, then low, then xhigh and max. A model cut
+// short keeps the levels most picked, never Low and Medium alone
+// (leslie_luo on Discord).
+var antigravityLevelsWanted = []string{"medium", "high", "low", "xhigh", "max"}
+
+// antigravityWanted is levels (antigravityLevels) in the order they get
+// room in (antigravityLevelsWanted).
+func antigravityWanted(levels []string) []string {
+	var out []string
+	for _, l := range antigravityLevelsWanted {
+		if slices.Contains(levels, l) {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // antigravityOwn is where start is in shown, -1 for nowhere, and the
