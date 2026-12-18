@@ -85,6 +85,9 @@ func TestGLMEffortInOutputConfig(t *testing.T) {
 	for model, want := range map[string]bool{
 		"GLM-5.3": true, "glm-5.3-flash": true, "GLM-5.2": true, "zai/glm-5.3": true,
 		"GLM-5-Turbo": false, "glm-5.1": false, "glm-5.30": false, "claude-opus-5-5": false,
+		// MiniMax-M4 (its docs) and GLM-5.4 (5.3's levels), xMopf7RF on X
+		"GLM-5.4": true, "zai/glm-5.4-flash": true, "MiniMax-M4": true, "MiniMax-M4-Highspeed": true,
+		"glm-5.40": false, "MiniMax-M40": false, "MiniMax-M3.1": false,
 	} {
 		if got := effortInOutputConfig.MatchString(model); got != want {
 			t.Errorf("effortInOutputConfig(%q) = %v", model, got)

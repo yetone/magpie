@@ -1441,13 +1441,18 @@ func AdaptiveThinking(model string) bool { return adaptiveOnly(model) }
 // -Preview, which think at low…max (MiniMax Code's catalog: forced_on),
 // are asked the same way as MiniMax Code asks them: a budget alone gave
 // medium to max one budget under an 8192 cap, so the level was lost
-// (shin4 on plugins#316).
+// (shin4 on plugins#316). MiniMax-M4 takes it there too, at low…max, max
+// its default (platform.minimax.io/docs/guides/text-generation: the
+// Anthropic API's effort is output_config.effort), and GLM-5.4 is GLM-5.3's
+// successor on the same reasoning levels (max, high, low), so a title or
+// an auto mode check asked at the least reaches them at it, not at their
+// default max (xMopf7RF on X).
 //
 // GPT models are asked so too, on whatever Messages endpoint serves them (a
 // relay the user set up): a relay that maps Messages onto OpenAI reads the
 // level from output_config.effort, and a budget alone left every request at
 // its default, medium (zxz8009195489 on Discord, 2026-11-04).
-var effortInOutputConfig = lazyre.New(`(?i)glm-5\.[23](?:$|[-.:/\[])|minimax-m3\.1-flash(?:$|[-.:/\[])|(?:^|[^a-z0-9])gpt-\d`)
+var effortInOutputConfig = lazyre.New(`(?i)glm-5\.[2-4](?:$|[-.:/\[])|minimax-m(?:3\.1-flash|4)(?:$|[-.:/\[])|(?:^|[^a-z0-9])gpt-\d`)
 
 // deepseekHost is DeepSeek's own API, whose Anthropic endpoint
 // (api.deepseek.com/anthropic) takes the effort in output_config.
@@ -1509,7 +1514,8 @@ func AsksAdaptively(model string) bool {
 	return adaptiveOnly(model) || AdaptiveWithEffort(model) || geminiGeneration(strings.ToLower(model)) >= 3
 }
 
-// glmOutputEffort is effortInOutputConfig's Z.ai half.
+// glmOutputEffort is effortInOutputConfig's Z.ai half that takes
+// thinking adaptive: GLM-5.4 isn't, until it is tried.
 var glmOutputEffort = lazyre.New(`(?i)glm-5\.[23](?:$|[-.:/\[])`)
 
 // withOutputEffort is body asking, in output_config.effort, for the level

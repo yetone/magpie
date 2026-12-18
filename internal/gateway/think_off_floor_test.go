@@ -223,3 +223,28 @@ func TestChatReasoningOffKeptWhereTaken(t *testing.T) {
 		t.Fatalf("%d, reasoning_effort sent %v", rec.Code, sent)
 	}
 }
+
+// A title Claude Code sends MiniMax-M4 with no effort of its own: refused
+// thinking off, it is asked again at its least in output_config.effort,
+// where M4 reads it, not left to its default max (xMopf7RF on X).
+func TestCantTurnOffAskedLeastWhereNoEffortSent(t *testing.T) {
+	f := &fake{t: t, ctype: "application/json", reply: `{"id":"msg","type":"message","content":[]}`}
+	f.refuse = func(b []byte) (int, string) {
+		if bytes.Contains(b, []byte(`"disabled"`)) {
+			return 400, m4Refusal
+		}
+		return 0, ""
+	}
+	up := setup(t, provider.Anthropic, f)
+	if err := provider.Save(provider.Provider{ID: "fake", Name: "Fake", Key: "k", Models: []string{"MiniMax-M4"}, Anthropic: up.URL}); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	New().Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(`{"model":"MiniMax-M4","max_tokens":64,"thinking":{"type":"disabled"},"messages":[{"role":"user","content":"title?"}]}`)))
+	if rec.Code != 200 || f.calls != 2 {
+		t.Fatalf("%d %s after %d calls", rec.Code, rec.Body, f.calls)
+	}
+	if bytes.Contains(f.got, []byte(`"thinking"`)) || !bytes.Contains(f.got, []byte(`"output_config":{"effort":"low"}`)) {
+		t.Errorf("sent %s, want no thinking and output_config.effort low", f.got)
+	}
+}
