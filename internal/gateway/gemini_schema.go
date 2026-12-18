@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	"github.com/tidwall/gjson"
+
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // geminiToolTypes is body with a type written into each schema of its
@@ -56,7 +58,9 @@ func geminiToolJSON(body []byte) []byte {
 // (anyOf or oneOf) without the type written beside it: Copilot's Gemini
 // turns the request away over `type: string` next to a nullable
 // `anyOf: [string, null]` (#4374, isolated by one field in a live request),
-// whatever the union's branches say, so a union goes as its client wrote it.
+// and so does Poe's, whose own mapping of a Gemini bot's tools answers
+// the same shape 502 internal server error (#10591), whatever the
+// union's branches say, so a union goes as its client wrote it.
 // Its branches are typed as ever.
 func geminiTypes(body []byte, keepUnions bool) []byte {
 	if !geminiNamed(topGet(body, "model").String()) {
@@ -90,6 +94,21 @@ func geminiNamed(id string) bool {
 	}
 	id = strings.ToLower(id)
 	return strings.HasPrefix(id, "gemini") || strings.Contains(id, ".gemini-")
+}
+
+// poeGemini is whether body goes to Poe, whose OpenAI-compatible API maps
+// a Gemini bot's tools to Google's own and turns a request away over the
+// type written beside a nullable anyOf, as Copilot's Gemini does
+// (#4374): poe/gemini-4-hydrogen answered web_run's q, an anyOf of array
+// and null with the type beside it, 502 "Internal server error" seven
+// times over, and took the same anyOf without the type, one field
+// changed against Poe's own /v1/chat/completions (Benson-mk, #10591).
+// The union's branches are typed as ever, so a schema that names more
+// than one type was sent untyped before this and goes as it came; the
+// type beside a union is the only shape that changes. Poe is known by
+// its endpoint's host, as OpenRouter is (toolOneOfAsAnyOf).
+func poeGemini(p provider.Provider, to provider.Protocol) bool {
+	return provider.HostOf(p.Base(to)) == "api.poe.com"
 }
 
 // collectGeminiUntyped adds, for node, a schema of the tool schema r reads,
