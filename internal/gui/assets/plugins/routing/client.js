@@ -841,9 +841,10 @@ function routingPage(part) {
   // the window the share is of before it, when the account has more than
   // one (Weighed.UsedWindow): its fullest, which sets it aside under every
   // routing, In turn's too: "7d 41% used", not a bare 41% read as its
-  // five hours (Wing8Aqua on X)
-  const quota = (w, used, left, vars) => w.balance != null ? t(left, { n: balText(w), ...vars }) + lapses(w)
-    : (w.usedWindow ? shortWindow(w.usedWindow) + " " : "") + (w.limit > 0 ? quotaCount(w) + " · " : "") + t(quotaLeft ? left : used, { n: pct(share(w)), ...vars });
+  // five hours (Wing8Aqua on X). model: the model the row's chip names,
+  // which the window's name doesn't say again (modelLed)
+  const quota = (w, used, left, vars, model = "") => w.balance != null ? t(left, { n: balText(w), ...vars }) + lapses(w)
+    : (w.usedWindow ? usedShort(w, model) + " " : "") + (w.limit > 0 ? quotaCount(w) + " · " : "") + t(quotaLeft ? left : used, { n: pct(share(w)), ...vars });
   const fill = (w) => Math.max(0, Math.min(100, share(w))) + "%";
   const FAIL = { rate: "rate limited", credit: "out of credit", quota: "quota used up", other: "failed", auth: "sign-in required", canceled: "canceled", foreign: "another account's reasoning", floor: "reply too short", verify: "needs verification", refused: "refused (safety filter)", shape: "request not understood", sight: "images not taken", proxy: "proxy not reachable", unreached: "no reply from its host", offline: "network down", overloaded: "servers overloaded", effort: "reasoning effort not in its plan", overflow: "too long for its model", room: "reply asked past the window left", slow: "slow to start", prompt: "agent's prompt turned away", restricted: "account restricted by the vendor", suspended: "suspended by the vendor" };
   // a refusal the vendor called a rate limit, resting as out of quota
@@ -4175,6 +4176,10 @@ function routingPage(part) {
       const r = src().get(row.rid) || pinned || cur, { answered, rests, gave, went } = findings(r);
       const active = trying.get(id);
       const w = row.w, rest = rests.get(w.id) || rests.get(w.id + "\u0000" + (w.model || "")), resting = rest && at(rest.until) > n;
+      // its figure's window named without the model its chip names (chen
+      // on Discord: "deepseek-v4.1-flash" beside "deepseek-v4.1-flash
+      // tokens (est.)"), as every window on the row (modelLed)
+      const rowQuota = (x, used, left, vars) => quota(x, used, left, vars, w.model);
       // v: w as its bar says it, the plan's window (planSeat); f: the
       // window its words say, v but where routing held it back by its own
       leadTo(row.nameEl, w, true);
@@ -4233,12 +4238,12 @@ function routingPage(part) {
       // the log's, the intent is on its line (p)
       else if (!p && gave.has(id)) s = t("{status} · {fail} · passed to {agent}", { status: gave.get(id).status, fail: failWord(gave.get(id).fail, gave.get(id).rest), agent: agentName(r.agent) });
       else if (!p && went.has(id)) s = wentSay(went.get(id));
-      else if (!p && spreadPast(r, w)) s = w.known ? (figure = v, quota(v, "{n} used · other sessions on it · a new one went to one with fewer", "{n} left · other sessions on it · a new one went to one with fewer")) : t("other sessions on it · a new one went to one with fewer");
+      else if (!p && spreadPast(r, w)) s = w.known ? (figure = v, rowQuota(v, "{n} used · other sessions on it · a new one went to one with fewer", "{n} left · other sessions on it · a new one went to one with fewer")) : t("other sessions on it · a new one went to one with fewer");
       else if (w.noURL) s = noURLWord(w);
       else if (w.reserve) s = t("in reserve · {n} at once", { n: w.reserve });
       else if (sunkNow) s = t("rate limited at {time} · at the back", { time: clock(w.sunk) });
       // in its plan's peak hours, behind the same model on another plan
-      else if (w.planPeak && !p) s = w.known ? (figure = v, quota(v, "{n} used · peak hours till {time}", "{n} left · peak hours till {time}", { time: clock(w.planPeak) })) : t("peak hours till {time} · after the others", { time: clock(w.planPeak) });
+      else if (w.planPeak && !p) s = w.known ? (figure = v, rowQuota(v, "{n} used · peak hours till {time}", "{n} left · peak hours till {time}", { time: clock(w.planPeak) })) : t("peak hours till {time} · after the others", { time: clock(w.planPeak) });
       // the row smart routing's intent put first says the intent instead
       else if (!p && said) s = said;
       // a model its vendor serves at no cost is no share of the account's
@@ -4254,21 +4259,21 @@ function routingPage(part) {
         if ((w.creditsLast && !r.order[0]?.creditsLast) || (tiered(w) && group(w) !== "fine")) f = w;
         figure = f;
         const soon = usedRenews(f);
-        s = w.creditsLast && !r.order[0]?.creditsLast ? quota(f, "{n} used · on credits · after the others", "{n} left · on credits · after the others")
-          : tiered(w) && group(w) === "spent" && w.credits ? quota(f, "{n} used · on credits", "{n} left · on credits")
-          : tiered(w) && group(w) === "spent" ? quota(f, "{n} used · all but used up", "{n} left · all but used up")
-          : tiered(w) && group(w) === "low" ? quota(f, "{n} used · kept for last", "{n} left · kept for last")
-          : (b = behindWhy(r, w)) === "kept" ? quota(f, "{n} used · conversation kept on another", "{n} left · conversation kept on another")
-          : b === "sooner" && soon ? quota(f, "{n} used · renews in {d} · one renewing sooner goes first", "{n} left · renews in {d} · one renewing sooner goes first", { d: dur(soon - n) })
-          : b === "expires" && soon ? quota(f, "{n} used · renews in {d} · one whose credits expire sooner goes first", "{n} left · renews in {d} · one whose credits expire sooner goes first", { d: dur(soon - n) })
-          : b === "sooner" ? quota(f, "{n} used · one renewing sooner goes first", "{n} left · one renewing sooner goes first")
-          : b === "own" ? quota(f, "{n} used · behind by its provider's own routing ({mode})", "{n} left · behind by its provider's own routing ({mode})", { mode: t(modeOf(w.routing)[0]) })
-          : soon ? quota(f, "{n} used · renews in {d}", "{n} left · renews in {d}", { d: dur(soon - n) }) : quota(f, "{n} used", "{n} left");
-      } else if (w.kind === "account") s = (!day && (winParts(w, card)[0]?.line || cardBalance(w) && t("{n} left", { n: cardBalance(w) }))) || (!day && cardError(w) ? t("Allowance unavailable — hover for why") : t("what's left not known yet"));
+        s = w.creditsLast && !r.order[0]?.creditsLast ? rowQuota(f, "{n} used · on credits · after the others", "{n} left · on credits · after the others")
+          : tiered(w) && group(w) === "spent" && w.credits ? rowQuota(f, "{n} used · on credits", "{n} left · on credits")
+          : tiered(w) && group(w) === "spent" ? rowQuota(f, "{n} used · all but used up", "{n} left · all but used up")
+          : tiered(w) && group(w) === "low" ? rowQuota(f, "{n} used · kept for last", "{n} left · kept for last")
+          : (b = behindWhy(r, w)) === "kept" ? rowQuota(f, "{n} used · conversation kept on another", "{n} left · conversation kept on another")
+          : b === "sooner" && soon ? rowQuota(f, "{n} used · renews in {d} · one renewing sooner goes first", "{n} left · renews in {d} · one renewing sooner goes first", { d: dur(soon - n) })
+          : b === "expires" && soon ? rowQuota(f, "{n} used · renews in {d} · one whose credits expire sooner goes first", "{n} left · renews in {d} · one whose credits expire sooner goes first", { d: dur(soon - n) })
+          : b === "sooner" ? rowQuota(f, "{n} used · one renewing sooner goes first", "{n} left · one renewing sooner goes first")
+          : b === "own" ? rowQuota(f, "{n} used · behind by its provider's own routing ({mode})", "{n} left · behind by its provider's own routing ({mode})", { mode: t(modeOf(w.routing)[0]) })
+          : soon ? rowQuota(f, "{n} used · renews in {d}", "{n} left · renews in {d}", { d: dur(soon - n) }) : rowQuota(f, "{n} used", "{n} left");
+      } else if (w.kind === "account") s = (!day && (winParts(w, card, w.model)[0]?.line || cardBalance(w) && t("{n} left", { n: cardBalance(w) }))) || (!day && cardError(w) ? t("Allowance unavailable — hover for why") : t("what's left not known yet"));
       // another computer's magpie not weighed here: its card as the Usage
       // page read it from there, or why it couldn't (Yi_timeL on X: its
       // ChatGPT said "one key" under a Claude with its week)
-      else if (!day && (far = remoteWinsOf(w)).length) s = far[0].text;
+      else if (!day && (far = remoteWinsOf(w, w.model)).length) s = far[0].text;
       else if (w.routing === "usage") s = t("{n} tokens lately", { n: tokens(w.tokens || 0) });
       else if (w.aside) s = t("{api} only · after the others", { api: API[w.speaks] || w.speaks || t("any API") });
       else if (w.speaks) s = t("{api} only", { api: API[w.speaks] || w.speaks });
@@ -4282,7 +4287,7 @@ function routingPage(part) {
       // month's, the 5 hours used up holds it now), and not listed again
       const cw = !resting && !w.unlisted && w.known && !w.free && card ? familyWindows(stopping(card).windows) || [] : [];
       const said1 = f.usedWindow || barWindow(cw)?.name, gone = cw.filter((x) => usedUp(x) && x.name !== said1);
-      if (gone.length) s += " · " + gone.map(spentSay).join(" · ");
+      if (gone.length) s += " · " + gone.map((x) => spentSay(x, w.model)).join(" · ");
       if (!resting && !w.unlisted && w.known && !w.free) {
         const soon = usedRenews(f), renew = soon > n ? t("renews in {d}", { d: dur(soon - n) }) : "";
         if (renew && !s.includes(renew)) s += " · " + renew;
@@ -4320,7 +4325,7 @@ function routingPage(part) {
       // a request has it say in their place: with a failure said there, the
       // figure's window came onto this line and went again, request by
       // request, and the card grew and shrank (unscientific-9 on Discord)
-      const all = day || w.balance != null ? [] : winParts(w, card);
+      const all = day || w.balance != null ? [] : winParts(w, card, w.model);
       const fig = figure || (mine && w.known ? v : null);
       const told = fig && (fig.usedWindow || (all.length === 1 ? all[0].x.name : ""));
       const lead = mine && !out && !w.known && w.kind === "account" && !day;
@@ -4438,7 +4443,7 @@ function routingPage(part) {
       // folded, a fold of accounts on one plan says what they have left
       // together, and its bar shows it (chen2652 on Discord); open, each
       // account's own row does, and the fold says nothing of it
-      const sum = f.w.kind === "account" && !f.open && !day ? foldQuota(ms) : null;
+      const sum = f.w.kind === "account" && !f.open && !day ? foldQuota(ms, f.w.model) : null;
       f.li.classList.toggle("nobar", !sum?.bar);
       const fill = sum?.bar ? quotaFill(sum.bar) + "%" : "0";
       if (f.bi.style.width !== fill) f.bi.style.width = fill;
@@ -6461,9 +6466,9 @@ function routingPage(part) {
   // spentSay: a window used up, named with when it is back ("5h used up
   // · back in 3 h"), where the bar is the plan's longer window: the bar
   // alone would hide what holds the member now (chen on Discord)
-  function spentSay(w) {
+  function spentSay(w, model = "") {
     const at = Date.parse(w.resetsAt || w.firstReset || ""), n = now();
-    return shortWindow(w.name) + " " + t("used up") + (at > n ? " · " + t("back in {d}", { d: dur(at - n) }) : "");
+    return shortWindow(modelLed(w.name, w, model) || w.name) + " " + t("used up") + (at > n ? " · " + t("back in {d}", { d: dur(at - n) }) : "");
   }
   // winsSay: windows in one short run, the shortest first, the word said
   // once ("5h 80% · 7d 55% · Month 64% left", chen on Discord): a share
@@ -6510,7 +6515,7 @@ function routingPage(part) {
   // (magpie.routingGroupPlans) is that page's own and leaves this alone
   // (#6861, chen2652: clicked once, it took every fold's bar away here
   // for good, with no word of why)
-  function foldQuota(ms) {
+  function foldQuota(ms, model = "") {
     if (ms.length < 2 || ms.some((m) => m.w.free)) return null;
     const all = ms.map((m) => cardFor(m.w)).filter(Boolean);
     if (new Set(all).size !== all.length) return null;
@@ -6545,7 +6550,7 @@ function routingPage(part) {
     const same = (w) => w.name === top.name && (w.pool || "") === (top.pool || "");
     // (its figure by the window's short name, as every row: winLine; its
     // whole name on hover)
-    const line = (w) => winName(w) + " " + quotaText(w) + noData(w), said = (w) => winShort(w) + " " + quotaText(w);
+    const line = (w) => winName(w) + " " + quotaText(w) + noData(w), said = (w) => winShort(w, model) + " " + quotaText(w);
     const soon = ws.map((w) => w.firstReset).filter(Boolean).sort()[0];
     // when the figure's window starts again, the soonest of the accounts',
     // as an account's own row says it
@@ -6565,7 +6570,7 @@ function routingPage(part) {
     const part = (w) => {
       const at = Date.parse(w.firstReset || w.resetsAt || ""), up = usedUp(w), v = up ? t("used up") : quotaText(w);
       const r = !(at > now()) ? "" : up ? t("back in {d}", { d: dur(at - now()) }) : resetInText(new Date(at));
-      return { x: w, k: winShort(w), v, r, tip: tipLines(winName(w) + " " + v + (r ? " · " + r : ""), w.accounts > 1 && t(w.how === "p" ? "The mean of {n} accounts on one plan" : w.how === "u" ? "Unlimited on each of {n} accounts" : "Added up over {n} accounts", { n: w.accounts }),
+      return { x: w, k: winShort(w, model), v, r, tip: tipLines(winName(w) + " " + v + (r ? " · " + r : ""), w.accounts > 1 && t(w.how === "p" ? "The mean of {n} accounts on one plan" : w.how === "u" ? "Unlimited on each of {n} accounts" : "Added up over {n} accounts", { n: w.accounts }),
         w.without && t("{n} more have no data for it: left out", { n: w.without })) };
     };
     const wins = [...gone, ...more, ...others.filter((w) => !gone.includes(w))].sort((x, y) => windowHours(x) - windowHours(y)).map(part);
@@ -6590,24 +6595,54 @@ function routingPage(part) {
   // winShort: a window's short name, the one every row on the page names it
   // by (5h, 7d, 7d · Opus), as a weighed row's figure and the windows line
   // under the bar do: a pool's by the pool and its span ("Gemini · 5h"),
-  // a group's as the user named it, never shortened or translated (winName)
-  function winShort(x) { return x.group ? x.name : x.pool && x.window ? x.pool + " · " + shortWindow(x.window) : shortWindow(x.name); }
+  // a group's as the user named it, never shortened or translated (winName).
+  // model: the model the row's chip names, left out of the name (modelLed)
+  function winShort(x, model = "") {
+    if (x.group) return x.name;
+    if (x.pool && x.window) return x.pool + " · " + shortWindow(x.window);
+    return shortWindow(modelLed(x.name, x, model) || x.name);
+  }
+  // modelLed: a window's name less the model it starts with, when the row
+  // it is said on names that model already in its chip, "" else. chen on
+  // Discord: WorkBuddy AI's fold of deepseek-v4.1-flash read
+  // "deepseek-v4.1-flash" and then "deepseek-v4.1-flash tokens (est.) …",
+  // the model twice on one row; it says "tokens (est.) …" now. A model the
+  // window counts (forModels) is the row's too when the row's model is one
+  // of them, so a row of its alias (deepseek-v4.1-flash-sg) is the same.
+  // The accounts' list, the groups page and the Usage page name no model
+  // beside the window, and keep its whole name; so does every hover
+  function modelLed(name, x, model) {
+    const s = String(name || ""), sp = s.indexOf(" ");
+    if (!model || sp <= 0) return "";
+    const lc = (v) => String(v || "").toLowerCase(), m = lc(model), lead = lc(s.slice(0, sp));
+    const counts = (k) => (x?.forModels || []).some((f) => lc(f) === k);
+    if (lead !== m && !(counts(m) && counts(lead))) return "";
+    return s.slice(sp + 1).replace(/^[\s·:]+/, "");
+  }
+  // usedShort: the short name of the window a row's figure is of
+  // (Weighed.UsedWindow), less the model its chip names: the card's
+  // window of that name says which models it counts
+  function usedShort(w, model) {
+    const x = model ? (cardOf(w)?.windows || []).find((y) => y.name === w.usedWindow) : null;
+    return shortWindow(modelLed(w.usedWindow, x, model) || w.usedWindow);
+  }
   // winLine: one window of a card in parts: its short name (k), what is
   // used or left (v), when it resets (r); line as a row says it ("7d 40%
   // used · resets in 2h"; Yi_timeL on X: a remote's ChatGPT said "7 天"
   // under a Claude that said "7d"), text and tip by its whole name, for
   // hover
-  function winLine(x) {
-    const at = x.resetsAt ? new Date(x.resetsAt) : null, v = quotaText(x), k = winShort(x), r = at ? resetInText(at) : "";
+  function winLine(x, model = "") {
+    const at = x.resetsAt ? new Date(x.resetsAt) : null, v = quotaText(x), k = winShort(x, model), r = at ? resetInText(at) : "";
     return { x, k, v, r, line: k + " " + v + (r ? " · " + r : ""),
       text: winName(x) + " " + v + (r ? " · " + r : ""),
       tip: winName(x) + " " + v + (at ? " · " + resetText(at) : "") };
   }
   // winParts: the same windows in parts, for the accounts' list to lay out
   // alike on every row (zwm_vincent on X: one row said its 5 hours, the
-  // next its week). q: the card, cardOf(w) unless a seat's (seatCard)
-  function winParts(w, q = cardOf(w)) {
-    return q ? (familyWindows(q.windows) || []).map((x) => ({ ...winLine(x), q })) : [];
+  // next its week). q: the card, cardOf(w) unless a seat's (seatCard);
+  // model: the one the row's chip names (winShort)
+  function winParts(w, q = cardOf(w), model = "") {
+    return q ? (familyWindows(q.windows) || []).map((x) => ({ ...winLine(x, model), q })) : [];
   }
   // paceAt: the Usage and Providers pages' tick of how much of a window's
   // time has gone by (app.js elapsedMark, fysly on X) on one of the
@@ -6663,7 +6698,7 @@ function routingPage(part) {
     }
     return own;
   }
-  function remoteWinsOf(w) {
+  function remoteWinsOf(w, model = "") {
     if (w.preset !== "remote-magpie" || w.kind === "account" || !Array.isArray(quotas)) return [];
     const mine = quotas.filter((q) => q.from && (q.provider === w.provider || q.provider.startsWith(w.provider + "/")));
     const fam = remoteFamily(w, mine), ofFam = (q) => q.provider !== w.provider && (fam ? q.provider === fam : q.kind === "subscription");
@@ -6679,7 +6714,7 @@ function routingPage(part) {
     for (const q of cards) {
       const who = cards.length > 1 && q.user ? quotaShown(q).text + ": " : "";
       for (const x of familyWindows(q.windows) || []) {
-        const p = winLine(x);
+        const p = winLine(x, model);
         out.push({ text: who + p.line, tip: who + p.text });
       }
     }
