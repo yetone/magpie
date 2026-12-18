@@ -5270,9 +5270,13 @@ body.panel #find { display: none; }
    it, its padding out to the left; one after a word or a warning keeps it
    (every word a line starts with is an element: plugins/search/settings.js) */
 .feat-go > .link:first-child { margin-left: -4px; }
-/* the local model's row says a download, a device or an error in full */
-#privacyModelRow .val { gap: 8px; }
-#privacyModelRow .sub { white-space: normal; overflow-wrap: anywhere; }
+/* a local model row's controls (privacymodel.js's pmVal: Find with a
+   local model's and Read images with a local model's), the model's menu
+   held apart from Off and On. By the controls, not a row's id: the
+   images row reuses them and had .prefs .val's 2px (rigentei on X). Each
+   row's line, a download, a device or an error, wraps whole by
+   .row.pref .sub */
+.prefs .row.pref > .val.pm-val { gap: 8px; }
 /* Privacy › how it's found: the rules, always on while anything is masked,
    and the local model, which says why it can't be used while nothing is */
 .static-pill { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 7px; font-size: 12px; color: var(--muted); background: var(--pill); white-space: nowrap; }

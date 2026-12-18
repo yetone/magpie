@@ -45,7 +45,7 @@ window.pmFill = function (r, name) {
 // On. act(do, model) is the row's own route's; o.option is a model in
 // the menu (pmModelOption, the masking models').
 const pmVal = window.pmVal = function (m, act, o = {}) {
-  const val = el("div", "val");
+  const val = el("div", "val pm-val");
   if (o.pick || m.models?.length > 1) val.append(pmPick(m, (id) => act("pick", id), o.option));
   if (pmBusy(m)) {
     const c = el("button", "text", t("Cancel"));

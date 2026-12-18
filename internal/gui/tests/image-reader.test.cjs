@@ -10,8 +10,10 @@
 // disk offers Delete model, which asks first. A PP-OCR downloaded before
 // there was a switch is on. The row is under Advanced on every system:
 // open where nothing reads images yet, folded where the system does.
-// Nothing it does moves the page. In every language, Chromium and
-// WebKit, in a wide window and a narrow one; `MAGPIE_ASSETS` selects older
+// Nothing it does moves the page. Its model's menu sits as far from Off
+// and On as Find with a local model's (rigentei on X: it sat against
+// them). In every language, Chromium and WebKit, in a wide window and a
+// narrow one; `MAGPIE_ASSETS` selects older
 // assets to see it fail, `BROWSER` narrows a run.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -42,7 +44,7 @@ const SIZE = 31190469;
 // on and on disk, else the system's; a download is done after two reads
 // of its state. installed starts it on disk with nothing saved, as for a
 // user who downloaded it before there was a switch.
-function serve(lang, system, did, installed = false) {
+function serve(lang, system, did, installed = false, find = [findModel]) {
   const ocr = { model: "pp-ocr", name: "PP-OCRv6", managedWeights: true, supported: true, installed, size: SIZE, system };
   let turnedOff = false;
   const now = () => {
@@ -83,7 +85,7 @@ function serve(lang, system, did, installed = false) {
     }
     // Find with a local model, on as by default, whose controls the row's
     // are compared with
-    if (url.pathname === "/api/privacy-model") return json({ ...findModel, models: [findModel] });
+    if (url.pathname === "/api/privacy-model") return json({ ...findModel, models: find });
     if (url.pathname === "/api/groups") return json({ models: [], groups: [], pools: [] });
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true, url: "http://127.0.0.1:3999" } });
     if (url.pathname.startsWith("/api/")) return json({});
@@ -93,14 +95,14 @@ function serve(lang, system, did, installed = false) {
   };
 }
 
-async function open(engine, lang, width, system, did, installed) {
+async function open(engine, lang, width, system, did, installed, find) {
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
   const page = await (await browser.newContext({ viewport: { width, height: 1400 } })).newPage();
   page.setDefaultTimeout(5000);
   page.setDefaultNavigationTimeout(60000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.route("**/*", serve(lang, system, did, installed));
+  await page.route("**/*", serve(lang, system, did, installed, find));
   await watchSettingsReads(page);
   await page.goto("http://magpie.test/?view=settings&tab=privacy");
   await page.locator("#redactList .row").first().waitFor();
@@ -131,6 +133,17 @@ const look = (page) => page.evaluate(() => {
   };
 });
 const findModel = { model: "astrlink-guard", name: "AstrLink Guard", supported: true, installed: true, on: true, running: true, size: 39e6, defaultScore: 0.8, minScore: 0.8, managedWeights: true, folder: "/root/.cache/magpie/pii" };
+// Find with a local model with a second model to pick, so its row shows
+// the model's menu beside Off and On as the images row does
+const twoFind = [findModel, { model: "privacy-filter", name: "Privacy Filter", supported: true, installed: false, size: 1.3e9 }];
+// how each row's controls sit (rigentei on X: the images row's model menu
+// sat against Off and On, Find with a local model's a gap apart): the
+// space between the menu and Off and On, and how the row's line wraps
+const spacing = (page) => page.evaluate(() => Object.fromEntries(["#privacyModelRow", "#imageReaderRow"].map((id) => {
+  const r = document.querySelector(id), p = r.querySelector(".val > .pm-model").getBoundingClientRect(), s = r.querySelector(".val > .segs").getBoundingClientRect();
+  const sub = getComputedStyle(r.querySelector(".who .sub")), b = r.getBoundingClientRect();
+  return [id, { gap: Math.round((s.left - p.right) * 10) / 10, wrap: `${sub.whiteSpace} ${sub.overflowWrap}`, inside: s.right <= b.right + 1 && p.left >= b.left - 1, level: Math.abs((p.top + p.bottom) / 2 - (s.top + s.bottom) / 2) <= 1 }];
+})));
 // where the page is scrolled, and how far the view can scroll
 const where = (page) => page.evaluate(() => {
   const v = document.querySelector("#view-settings");
@@ -219,6 +232,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(m.pill, "");
       assert(m.inside && !m.wide, "inside the page");
       assert.deepEqual(did, []);
+      assert.deepEqual(errors, []);
+    });
+  }
+
+  for (const lang of Object.keys(words)) {
+    test(`${engine} ${lang}: the model's menu sits as far from Off and On as Find with a local model's, wide and narrow`, async (t) => {
+      const { browser, page, errors } = await open(engine, lang, 1100, "", [], false, twoFind);
+      t.after(() => browser.close());
+      await page.locator("#imageReaderRow .val > .pm-model").waitFor();
+      await page.locator("#privacyModelRow .val > .pm-model").waitFor();
+      for (const width of [1100, 640]) {
+        await page.setViewportSize({ width, height: 1400 });
+        await reach(page, page.locator("#imageReaderRow"));
+        const m = await spacing(page), find = m["#privacyModelRow"], img = m["#imageReaderRow"];
+        assert.equal(img.gap, find.gap, `${width}px: the images row's menu and Off/On as far apart as Find with a local model's`);
+        assert(find.gap >= 6, `${width}px: a gap, not touching (${find.gap})`);
+        assert.equal(img.wrap, find.wrap, `${width}px: the row's line wraps as Find with a local model's`);
+        assert.equal(img.wrap, "normal anywhere", `${width}px: a download or an error read in full`);
+        for (const [id, x] of Object.entries(m)) assert(x.inside && x.level, `${width}px: ${id}'s controls inside the row, on one line: ${JSON.stringify(m)}`);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), false, `${width}px: no sideways scroll`);
+      }
       assert.deepEqual(errors, []);
     });
   }
