@@ -168,6 +168,9 @@ func writeQuotaHist(h quotaHist) {
 	if writeFileAtomic(path, b) != nil {
 		return
 	}
+	if quotaHistWaiting.path == path {
+		quotaHistWaiting.h = nil // this write is the one that waited
+	}
 	if fi, err := os.Stat(path); err == nil {
 		quotaHistOwn = quotaHistMine{path, fi, h}
 	}
@@ -205,13 +208,136 @@ func quotaHistWrote(path string) (bool, quotaHist) {
 }
 
 // heldQuotaHist is the history to change and write back, under
-// quotaHistMu: the one this process wrote while the file is still it,
-// else the file's.
+// quotaHistMu: the one waiting to be written, else the one this process
+// wrote while the file is still it, else the file's.
 func heldQuotaHist() quotaHist {
-	if ok, h := quotaHistWrote(quotaHistPath()); ok {
+	path := quotaHistPath()
+	if h := waitingQuotaHist(path); h != nil {
+		return h
+	}
+	if ok, h := quotaHistWrote(path); ok {
 		return h
 	}
 	return readQuotaHist()
+}
+
+// quotaHistFlushAfter is how long a changed history waits in memory before
+// the file is written: what changes meanwhile goes in the same write.
+// Every reading of every account's windows (each source's batch a minute
+// apart, each card read again on its own) wrote the whole file, fsynced,
+// and a history kept 45 days of many accounts is megabytes: abcd___1 on
+// Discord measured 303 GB written in 17 days by a `magpie serve`, its
+// 4.2 MB quota-history.json about three times a minute. The history is
+// drawn at quotaHistGap's points, so a crash loses a point or two of the
+// curve; FlushQuotaHistory, as magpie ends, loses nothing. In a test
+// binary it is 0, the file written at once, as it was (writeBehind).
+var quotaHistFlushAfter = writeBehind(10 * time.Minute)
+
+// quotaHistWaiting is the history noted and not yet written, and whether
+// quota-misses.json waits too, under quotaHistMu: what this process reads
+// meanwhile (QuotaHistories, QuotaHistoryData, the next reading) is it.
+var quotaHistWaiting quotaHistLate
+
+type quotaHistLate struct {
+	path   string
+	h      quotaHist   // nil when no history waits
+	base   os.FileInfo // the file h was read from or written as, nil when none was
+	misses bool        // quotaMisses has stretches not yet written
+	timer  *time.Timer // the flush set to run, nil when none is
+}
+
+// waitingQuotaHist is the history waiting to be written to path, or nil;
+// called under quotaHistMu.
+func waitingQuotaHist(path string) quotaHist {
+	if w := &quotaHistWaiting; w.path == path {
+		return w.h
+	}
+	return nil
+}
+
+// keepQuotaHist has h, changed, written to the file within
+// quotaHistFlushAfter; called under quotaHistMu.
+func keepQuotaHist(h quotaHist) {
+	if quotaHistFlushAfter <= 0 {
+		writeQuotaHist(h)
+		return
+	}
+	path := quotaHistPath()
+	w := quotaHistLater(path)
+	if w.h == nil {
+		// h is the file's, read or written by this process, as it is now
+		w.base, _ = os.Stat(path)
+	}
+	w.h = h
+}
+
+// quotaHistLater is what waits for the files beside path, with a flush set
+// to write it; called under quotaHistMu. What waited for another folder (a
+// test's HOME before this one's) isn't written: that isn't magpie's now.
+func quotaHistLater(path string) *quotaHistLate {
+	w := &quotaHistWaiting
+	if w.path != path {
+		flushQuotaHistLocked()
+		w.path = path
+	}
+	if w.timer == nil {
+		w.timer = time.AfterFunc(quotaHistFlushAfter, func() { flushQuotaHistAt(path) })
+	}
+	return w
+}
+
+// sameQuotaHistFile is whether fi is still the file base was, as read or
+// written: no other process wrote it since.
+func sameQuotaHistFile(base, fi os.FileInfo) bool {
+	return base != nil && os.SameFile(base, fi) && base.ModTime().Equal(fi.ModTime()) && base.Size() == fi.Size()
+}
+
+// FlushQuotaHistory writes the history and the stretches with no reading
+// that wait to be written: as magpie ends, so the next start, the usage
+// sync and a backup have them.
+func FlushQuotaHistory() {
+	quotaHistMu.Lock()
+	defer quotaHistMu.Unlock()
+	flushQuotaHistLocked()
+}
+
+// flushQuotaHistAt is the flush set for the files beside path: one set for
+// another folder writes nothing here.
+func flushQuotaHistAt(path string) {
+	quotaHistMu.Lock()
+	defer quotaHistMu.Unlock()
+	if quotaHistWaiting.path == path {
+		flushQuotaHistLocked()
+	}
+}
+
+// flushQuotaHistLocked writes what waits; called under quotaHistMu. A file
+// another process wrote since this one's last write (a CLI command beside
+// the app) has the waiting history merged into it, not written over.
+func flushQuotaHistLocked() {
+	w := &quotaHistWaiting
+	if w.timer != nil {
+		w.timer.Stop() // this is the write it was set for
+		w.timer = nil
+	}
+	if w.path == "" || w.path != quotaHistPath() {
+		w.h, w.misses = nil, false
+		return
+	}
+	if h := w.h; h != nil {
+		if fi, err := os.Stat(w.path); err == nil && !sameQuotaHistFile(w.base, fi) {
+			on := readQuotaHist()
+			mergeQuotaHist(on, h)
+			h = on
+			h.prune(time.Now())
+		}
+		writeQuotaHist(h)
+		w.h, w.base = nil, nil
+	}
+	if w.misses {
+		w.misses = false
+		writeQuotaMisses(time.Now())
+	}
 }
 
 var spanWords = lazyre.New(`(?i)(\d+)\s*-?\s*(h|hr|hour|d|day|w|wk|week|month)s?\b`)
@@ -533,7 +659,7 @@ func noteQuotaHistory(qs []SubscriptionQuota, now time.Time) {
 		return
 	}
 	h.prune(now)
-	writeQuotaHist(h)
+	keepQuotaHist(h)
 }
 
 // mergeQuotaHist puts b's points into a: the union of both, a point within
@@ -575,6 +701,11 @@ func samePoint(x, y QuotaPoint) bool {
 func QuotaHistoryData() []byte {
 	quotaHistMu.Lock()
 	defer quotaHistMu.Unlock()
+	if h := waitingQuotaHist(quotaHistPath()); h != nil {
+		if b, err := marshalQuotaHist(h); err == nil {
+			return slices.Clone(b) // marshalQuotaHist's buffer is used again
+		}
+	}
 	b, _ := os.ReadFile(quotaHistPath())
 	return b
 }
@@ -594,7 +725,7 @@ func MergeQuotaHistory(data []byte, now time.Time) error {
 		return nil
 	}
 	h.prune(now)
-	writeQuotaHist(h)
+	keepQuotaHist(h)
 	return nil
 }
 
@@ -602,10 +733,23 @@ func MergeQuotaHistory(data []byte, now time.Time) error {
 // accounts and windows in name order; provider and user, when given, pick
 // one provider's, or one account's.
 func QuotaHistories(since time.Time, provider, user string) []QuotaHistory {
+	// the history waiting to be written is the newest: read under the lock
+	// its next reading changes it under
+	quotaHistMu.Lock()
+	if h := waitingQuotaHist(quotaHistPath()); h != nil {
+		defer quotaHistMu.Unlock()
+		return quotaHistories(h, since, provider, user)
+	}
+	quotaHistMu.Unlock()
 	h, err := filememo.Read("quota-history", quotaHistPath(), parseQuotaHist)
 	if err != nil {
 		return []QuotaHistory{}
 	}
+	return quotaHistories(h, since, provider, user)
+}
+
+// quotaHistories is QuotaHistories of the history h.
+func quotaHistories(h quotaHist, since time.Time, provider, user string) []QuotaHistory {
 	out := []QuotaHistory{}
 	for _, key := range slices.Sorted(maps.Keys(h)) {
 		p, u, _ := strings.Cut(key, "|")

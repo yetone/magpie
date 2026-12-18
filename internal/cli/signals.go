@@ -61,9 +61,10 @@ func finishSignalGateway(s os.Signal) {
 		g.stop(s)
 	}
 	proc.EndProbes()
-	provider.FlushServed() // a gateway's last answers, noted and not yet written
-	gateway.FlushSticks()  // and who answered which conversation
-	redact.FlushSent()     // and how each text it sent was masked
+	provider.FlushServed()       // a gateway's last answers, noted and not yet written
+	provider.FlushQuotaHistory() // and the accounts' readings since the last write
+	gateway.FlushSticks()        // and who answered which conversation
+	redact.FlushSent()           // and how each text it sent was masked
 	// and the session index, or the next start reads every
 	// file a scan read since the last save again
 	savedWithin(sessionsSaved, saveOnSignal)

@@ -1292,9 +1292,10 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		}
 		s.subscription.abortAll()
 		close(s.sessionsSaved)
-		provider.FlushServed() // what answered last, kept for the next start and the CLI
-		flushSticks()          // who answered which conversation, for the next start or the magpie handed over to
-		redact.FlushSent()     // how each text sent was masked, so the next start sends it the same
+		provider.FlushServed()       // what answered last, kept for the next start and the CLI
+		provider.FlushQuotaHistory() // the accounts' readings since the last write
+		flushSticks()                // who answered which conversation, for the next start or the magpie handed over to
+		redact.FlushSent()           // how each text sent was masked, so the next start sends it the same
 		// the MCP servers the hub started end with the gateway
 		StopHub()
 	}()

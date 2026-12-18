@@ -1124,6 +1124,20 @@ it; multiple resets between readings and refills hidden by subsequent
 spending cannot be recovered. Sampling compression and sync merging keep
 readings on both sides of detected boundaries.
 
+Both files are written behind, at most once every ten minutes
+(`quotaHistFlushAfter`), not on each batch of readings: every batch wrote
+the whole history, fsynced, and a `magpie serve` whose history had grown
+to 4.2 MB wrote about 12 MB a minute (303 GB in 17 days, abcd___1 on
+Discord). Readings meanwhile are held in memory, and `QuotaHistories`,
+`QuotaHistoryData` (sync, backup) and the next reading read them there.
+The gateway's end, a signal, `exit` and a handover to an updated magpie
+write what waits (`FlushQuotaHistory`); a crash loses at most the
+window's readings. A file another process wrote meanwhile (a CLI command
+beside the app) has the waiting readings merged into it, not written
+over. Another process reading the file sees it up to the window late
+(`TestQuotaHistoryWrittenOncePerWindow`,
+`TestQuotaHistoryWaitingMergedIntoAnothersWrite`).
+
 Whole-window estimates in [`window_holds.go`](../../internal/usage/window_holds.go)
 leave out a window whose calls fall in one of the account's dry runs, since a
 call answered there may have been paid from credits or extra usage (#2010,

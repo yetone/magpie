@@ -14,6 +14,7 @@ import (
 
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/handoff"
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/update"
@@ -206,6 +207,7 @@ func (ho *handover) run() {
 	// new one sends a conversation's earlier turns as they went
 	gateway.FlushSticks()
 	redact.FlushSent()
+	provider.FlushQuotaHistory() // the accounts' readings, which the new one goes on from
 	// the tool calls of this one's Claude Code runs, which their helper
 	// sends to the port the new one will serve, come back here
 	cbSock := filepath.Join(ho.offer.Dir(), "cb")
