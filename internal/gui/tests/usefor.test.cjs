@@ -279,6 +279,29 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await context.close();
     });
 
+    await t.test("a backdrop click discards the picks in Settings before Providers has opened", async () => {
+      const w = newWorld({ chosen: true, goals: ["own", "sub", "pool"], served: 3, wired: true });
+      const { context, page, errors, posts } = await opened(browser, "zh", w);
+      await page.locator("#nav button.on").waitFor();
+      await page.evaluate(() => window.show("settings"));
+      const change = page.locator("#useForRow:not([hidden]) button");
+      await change.click();
+      await page.locator(".uf-own").click();
+      assert.deepEqual(await goalsOn(page), ["sub", "pool"]);
+      await page.mouse.click(5, 400);
+      await page.waitForFunction(() => document.querySelector("#modal").hidden || document.querySelector("#status.err"));
+      assert.deepEqual(await page.locator("#status.err").allTextContents(), []);
+      assert.deepEqual(posts, []);
+      await change.click();
+      await page.locator(".uf-sheet").waitFor();
+      assert.deepEqual(await goalsOn(page), w.goals);
+      await page.keyboard.press("Escape");
+      await page.locator(".uf-sheet").waitFor({ state: "detached" });
+      assert.deepEqual(posts, []);
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
+
     await t.test("closed without an answer, a new user isn't asked again", async () => {
       const w = newWorld();
       const { context, page, errors, posts } = await opened(browser, "en", w);
