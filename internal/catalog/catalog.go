@@ -227,6 +227,12 @@ type Model struct {
 	// groups" and "" for a routing group; both empty in every other list.
 	Heading    string `json:"-"`
 	HeadingKey string `json:"-"`
+	// APIsSet is the API the user set the model to be asked on (its
+	// provider's ModelAPI), and for a routing group the ones set on the
+	// members it names, as "provider/model=api" joined by ","; "" where none
+	// is set. dsh keeps a model on the route it was first written to until
+	// this changes (agent's dshStays).
+	APIsSet string `json:"-"`
 	// DynamicTools is set on a model its vendor's list says loads tools
 	// mid-conversation: Kimi Code's supports_dynamic_tools
 	// (tools.dynamic_load). Kimi Code is told dynamically_loaded_tools.

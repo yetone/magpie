@@ -3036,23 +3036,25 @@ func dshLevelsOn(efforts []string, api string) ([]string, *dshPiLevels) {
 // dshLevels are the thinking levels dsh offers for a catalog model of list
 // on the route it goes on where Gemini's API is not spoken (dshAsked).
 func dshLevels(list, ref string) []string {
-	return dshLevelsWith(list, ref, false, "")
+	return dshLevelsWith(list, ref, false, "", dshStays{})
 }
 
 // dshLevelsAt are the thinking levels dsh offers for a catalog model in
 // the dsh home holding path, on the route it goes on there.
 func dshLevelsAt(path, ref string) []string {
-	return dshLevelsWith(dshListFor(path), ref, dshSpeaksGemini(path), dshProtocolPick(path))
+	return dshLevelsWith(dshListFor(path), ref, dshSpeaksGemini(path), dshProtocolPick(path), dshStaysAt(path))
 }
 
 // dshLevelsWith is dshLevelsAt for a dsh of list that speaks Gemini's API
-// or doesn't, with the protocol pick picked for it ("" for none).
-func dshLevelsWith(list, ref string, gemini bool, pick string) []string {
+// or doesn't, with the protocol pick picked for it ("" for none) and the
+// routes kept there.
+func dshLevelsWith(list, ref string, gemini bool, pick string, kept dshStays) []string {
 	for _, m := range sharedModels(list) {
 		if m.ID != ref {
 			continue
 		}
 		asked := dshAskedOne(m, gemini)
+		sig := m.APIsSet
 		if m.Heading != "" {
 			// on its provider's one route (dshOneAPIPerHeading)
 			var same []catalog.Model
@@ -3061,7 +3063,11 @@ func dshLevelsWith(list, ref string, gemini bool, pick string) []string {
 					same = append(same, dshAskedOne(o, gemini))
 				}
 			}
-			asked.APIs = dshHeadingAPIs(same)
+			asked.APIs, sig = dshHeadingAPIs(same), dshStaySig(same)
+		}
+		// on the route kept for it (dshOnStays)
+		if r, ok := kept.of(dshStayKey(m), sig); ok && (gemini || r.API != string(provider.Gemini)) {
+			asked.APIs = dshStayAPIs(r.API)
 		}
 		// on the route of the protocol picked (dshOnPick)
 		if apis, ok := dshPickAPIs(pick); ok {
@@ -3186,10 +3192,24 @@ func dshAskedOne(m catalog.Model, gemini bool) catalog.Model {
 }
 
 // dshAsked is models (a copy of magpie's list, written in place) as the
-// dsh home holding path is given them (dshAskedOne), on the protocol
-// picked for it (dshOnPick).
+// dsh home holding path is given them (dshAskedOne), each on the route
+// kept for it there (dshStays), on the protocol picked for it
+// (dshOnPick).
 func dshAsked(path string, models []catalog.Model) []catalog.Model {
-	return dshOnPick(dshAskedAll(models, dshSpeaksGemini(path)), dshProtocolPick(path))
+	gemini := dshSpeaksGemini(path)
+	lost := map[string]bool{}
+	if !gemini {
+		for _, m := range models {
+			if slices.Contains(m.APIs, string(provider.Gemini)) {
+				lost[dshStayKey(m)] = true
+			}
+		}
+	}
+	models = dshAskedAll(models, gemini)
+	// each model on the route kept for it (dshOnStays) before the pick,
+	// and the routes found to keep that aren't yet kept
+	dshStay(path, dshOnStays(models, dshStaysAt(path), gemini, lost))
+	return dshOnPick(models, dshProtocolPick(path))
 }
 
 // dshAskedAll is models (written in place) as a dsh is given them: each

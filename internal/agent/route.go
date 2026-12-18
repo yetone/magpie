@@ -421,6 +421,8 @@ func buildModels(agent string) []catalog.Model {
 		_, ms, _ := find(id)
 		return ms
 	}
+	// the APIs set on models, read once a list (apisSet)
+	modelAPIsSet := sync.OnceValue(func() map[string]string { return settings.Load().ModelAPIs })
 	// the models Codex's accounts offer Ultrafast on, read once a list
 	ultra := sync.OnceValue(provider.UltraModels)
 	// dsh's picker heads its models by route, so with Provider before
@@ -477,6 +479,10 @@ func buildModels(agent string) []catalog.Model {
 		// APIs is the preferred client protocol, preserving the vendor's
 		// own content where possible (entryAPIs)
 		m.APIs, m.AsksAdaptively = entryAPIs(agent, e, members)
+		if agent == "dsh" || agent == dsbotID {
+			// what moves a model off the route dsh has it on (dshStays)
+			m.APIsSet = apisSet(e, find, modelAPIsSet())
+		}
 		// the service tiers Codex is offered on it, as the gateway's own
 		// lists offer them: Fast in the Codex CLI magpie writes
 		// magpie-models.json for (#1530)
@@ -549,6 +555,47 @@ func entryAPIs(agent string, e provider.Entry, members func(string) []provider.M
 		return dshGroupAPIs(members(e.ID))
 	}
 	return nil, false
+}
+
+// apisSet is catalog.Model.APIsSet for e: the API the user set its model
+// to be asked on (Provider.ModelAPI); for a group, the ones set on each
+// member it names (set, settings' ModelAPIs), whether found now or not, so
+// a member whose provider is off or out of keys doesn't change it, or for
+// a group magpie found, its members'. "" where none is set.
+func apisSet(e provider.Entry, find func(string) (provider.Group, []provider.Member, bool), set map[string]string) string {
+	if e.Group == "" {
+		if e.Provider == nil {
+			return ""
+		}
+		if api, ok := e.Provider.ModelAPI(e.Model); ok {
+			return string(api)
+		}
+		return ""
+	}
+	g, ms, _ := find(e.ID)
+	var out []string
+	add := func(s string) {
+		if !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	for _, ref := range g.Members {
+		ref, _ = provider.MemberAccount(ref)
+		for k, api := range set {
+			if api != "" && (ref == k || strings.HasPrefix(ref, k+":")) {
+				add(k + "=" + api)
+			}
+		}
+	}
+	if len(g.Members) == 0 {
+		for _, m := range ms {
+			if api, ok := m.Provider.ModelAPI(m.Model); ok {
+				add(m.Provider.ID + "/" + m.Model + "=" + string(api))
+			}
+		}
+	}
+	slices.Sort(out)
+	return strings.Join(out, ",")
 }
 
 // modelAPIs are a model's APIs in an agent's list (catalog.Model.APIs):
