@@ -150,6 +150,7 @@ var maskKinds = map[string][6]string{
 	"BIRTHDAY":    {"Birthdays", "生日", "生日", "誕生日", "Geburtstage", "생년월일"},
 	"MAC":         {"MAC addresses", "MAC 地址", "MAC 位址", "MAC アドレス", "MAC-Adressen", "MAC 주소"},
 	"SERIAL":      {"Serial numbers", "序列号", "序號", "シリアル番号", "Seriennummern", "일련번호"},
+	"USCC":        {"China's Unified Social Credit Codes", "统一社会信用代码", "統一社會信用代碼", "中国の統一社会信用コード", "Chinesische Unternehmenskennnummern (USCC)", "중국 통일사회신용코드"},
 	"USERNAME":    {"User names", "用户名", "使用者名稱", "ユーザー名", "Benutzernamen", "사용자 이름"},
 	"HOSTNAME":    {"Computer names", "电脑名", "電腦名稱", "コンピュータ名", "Computernamen", "컴퓨터 이름"},
 	"IP":          {"IP addresses", "IP 地址", "IP 位址", "IP アドレス", "IP-Adressen", "IP 주소"},

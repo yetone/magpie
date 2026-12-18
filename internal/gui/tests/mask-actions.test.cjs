@@ -85,7 +85,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await wheelTo(page, more, 300); // under the masking card, a long wheel down at 640px
         await more.click();
         await acts.locator('.mask-act[data-kind="EMAIL"]').waitFor();
-        assert.equal(await acts.locator(".mask-act").count(), 22, "every personal kind shown");
+        assert.equal(await acts.locator(".mask-act").count(), 23, "every personal kind shown");
 
         // Block on API_KEY is saved as its choice and said under it
         const key = acts.locator('.mask-act[data-kind="API_KEY"]');

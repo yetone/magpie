@@ -548,6 +548,8 @@ function maskSetRow(s, sel) {
 // with each kind found (redactActions), drawn by renderRedact; moved here
 // from app.js, which carries none of the redact page
 let maskActAll = false;
+// the personal kinds, which wait behind "Show all kinds" (redact.Categories)
+const MASK_PERSONAL_KINDS = ["EMAIL", "PHONE", "ID_CARD", "BANK_CARD", "PERSON", "ADDRESS", "ACCOUNT", "SSN", "PASSPORT", "IBAN", "BIRTHDAY", "MAC", "SERIAL", "USCC", "USERNAME", "HOSTNAME", "IP", "BUCKET"];
 function maskActKinds(s) {
   const acts = s.redactActions || {}, first = [], rest = [];
   const add = (k, front) => {

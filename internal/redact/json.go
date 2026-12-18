@@ -1704,6 +1704,7 @@ func MaskJSON(body []byte, o Options) ([]byte, int) {
 		}
 		so := o
 		so.args = flags&flagArgs != 0 || key == "arguments"
+		so.usccField = so.args && o.covers("uscc") && usccKey(key)
 		t, n := mask(s, so, put, asJSON(key, ""))
 		total += n
 		return t

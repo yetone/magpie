@@ -46,6 +46,7 @@ var Categories = []Category{
 	{ID: "birthday", Kinds: []string{"BIRTHDAY"}, On: true},
 	{ID: "mac", Kinds: []string{"MAC"}, On: true},
 	{ID: "serial", Kinds: []string{"SERIAL"}, On: true},
+	{ID: "uscc", Kinds: []string{"USCC"}},
 	{ID: "home", Kinds: []string{"USERNAME"}},
 	{ID: "userhost", Kinds: []string{"USERNAME", "HOSTNAME"}},
 	{ID: "ip", Kinds: []string{"IP"}},
@@ -112,6 +113,9 @@ var moreRules = []rule{
 		re: lazyre.New(`(?i:\bserial[ \t_-]?(?:number|num|no\.?|#)?|\bs/n|\bsn)(?:[ \t]*\([^)\n]{1,20}\))?["']?[ \t]*[:#=：][ \t]*["']?([A-Za-z0-9][A-Za-z0-9-]{4,39})` +
 			`|(?:序列号|序列號|シリアル番号|(?i:seriennummer))[ \t]*[:：=]?[ \t]*["']?([A-Za-z0-9][A-Za-z0-9-]{4,39})`),
 		fold: []string{"serial", "s/n", "sn", "序列", "シリアル", "seriennummer"}, back: 8, ahead: 80},
+
+	{kind: "USCC", cat: "uscc", re: usccText, bound: tokenCh, ok: usccOK,
+		fold: []string{"统一社会信用代码", "統一社會信用代碼", "unified", "uscc"}, back: 8, ahead: 96},
 
 	// the user's name in a home folder: /Users/<name>, /home/<name>,
 	// C:\Users\<name>; the rest of the path stays

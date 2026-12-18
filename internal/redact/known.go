@@ -612,6 +612,8 @@ func standsAlone(kind, s string, a, b int) bool {
 	switch kind {
 	case "PHONE", "BANK_CARD", "ID_CARD", "IBAN", "SSN", "PASSPORT", "SERIAL":
 		return !is(before, alnum) && !is(after, alnum)
+	case "USCC":
+		return !is(before, tokenCh) && !is(after, tokenCh)
 	case "IP", "MAC":
 		// not a piece of a longer address or a version: 1.2.3.45, 1.2.3.4.5
 		if is(before, alnum+".:") || is(after, alnum+":") {

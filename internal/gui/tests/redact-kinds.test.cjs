@@ -14,9 +14,9 @@ const { chromium, webkit } = require("playwright");
 const { watchSettingsReads, settingsDrawn } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
-const ids = ["ssn", "passport", "iban", "birthday", "mac", "serial", "home", "userhost", "ip", "bucket"];
+const ids = ["ssn", "passport", "iban", "birthday", "mac", "serial", "uscc", "home", "userhost", "ip", "bucket"];
 // the user turned SSNs off and IP addresses on; the rest are as by default
-const want = { ssn: "off", passport: "on", iban: "on", birthday: "on", mac: "on", serial: "on", home: "off", userhost: "off", ip: "on", bucket: "off" };
+const want = { ssn: "off", passport: "on", iban: "on", birthday: "on", mac: "on", serial: "on", uscc: "off", home: "off", userhost: "off", ip: "on", bucket: "off" };
 // the names and words in English, read from app.js, to see each is translated
 const kinds = (() => {
   const src = require("node:fs").readFileSync(path.join(assets, "app.js"), "utf8");
@@ -116,9 +116,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(m.after, onWord, "under Mask personal data, which is on");
         assert(!m.wide, "nothing runs off the page");
 
-        // Buckets turned on: that kind is saved, the user's other choices
+        // USCC turned on: that kind is saved, the user's other choices
         // and the rest of the settings as they were; nothing moves
-        const row = page.locator('#redactList .row.redact-kind[data-redact="bucket"]');
+        const row = page.locator('#redactList .row.redact-kind[data-redact="uscc"]');
         // the way a reader does: a phone-width page doesn't let a script scroll it
         await page.mouse.move(width / 2, 300);
         for (let i = 0; i < 20 && (await row.boundingBox()).y > 900; i++) {
@@ -129,10 +129,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const before = await page.evaluate(() => [scrollX, scrollY, document.querySelector("#view-settings").scrollTop]);
         const b = await row.locator(".segs .opt", { hasText: w.on }).boundingBox();
         await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
-        await page.waitForFunction(() => document.querySelector('#redactList .row.redact-kind[data-redact="bucket"] .segs .opt.on')?.textContent === t("On"));
+        await page.waitForFunction(() => document.querySelector('#redactList .row.redact-kind[data-redact="uscc"] .segs .opt.on')?.textContent === t("On"));
         await new Promise((r) => setTimeout(r, 300));
         assert.equal(saved.length, 1, "one save");
-        assert.deepEqual(saved[0].redactKinds, { ssn: false, ip: true, bucket: true });
+        assert.deepEqual(saved[0].redactKinds, { ssn: false, ip: true, uscc: true });
         assert.equal(saved[0].redactPersonal, true);
         assert.equal(saved[0].redact, true);
         assert.deepEqual(saved[0].redactWords, ["Nightjar"]);

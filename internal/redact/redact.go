@@ -131,6 +131,8 @@ type Options struct {
 	// args is masking a tool call's arguments (MaskJSON): the model's
 	// one-word name there is never taken for an app's (thingNamed)
 	args bool
+	// usccField is a string value under an explicit tool-owned USCC key.
+	usccField bool
 	// sent is masking for a vendor (Mask, MaskJSON): a text masked
 	// before on Route has the model's finds and the known values it had
 	// then (sentSpans)
@@ -1442,6 +1444,9 @@ func mask(raw string, o Options, put func(kind, v string) string, escaped bool) 
 		}
 	}
 	found = append(found, ruleSpans(s, o)...)
+	if o.usccField && usccOK(s) {
+		found = append(found, span{0, len(s), "USCC", ByRule, 0, false, knownByUnknown, ""})
+	}
 	// after the rules', so where a rule finds the same value it keeps the
 	// kind it has always had
 	if o.sent {
