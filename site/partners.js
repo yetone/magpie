@@ -178,7 +178,7 @@ export const PARTNERS = [
     id: "simular",
     name: "box by Simular",
     plugin: "@simular-ai/tools-simular-box",
-    website: "https://box.simular.ai",
+    website: "https://box.simular.ai/?utm_source=magpie&utm_medium=plugin",
     iconUrl: "https://usemagpie.ai/img/partner-simular.svg",
     notes: {
       en: "Give your agents a computer",
