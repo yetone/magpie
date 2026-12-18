@@ -3933,11 +3933,18 @@ body.panel .row.provider.pv-added::before { border-radius: 10px; }
    a 240px row) the button's own words end in an ellipsis, last of all */
 .acc-line > :is(.using, .text:not(.quiet)) { flex-shrink: .001; min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 .acc-line > .acct-who, .acc-line > .n { min-width: 4.5em; }
+/* "{models} at its cap" names as many models as are held, any length: it
+   gives way as the name does, down to its ellipsis, its whole text in its
+   title */
+.acc-line > .using.acap-held { flex-shrink: 1; }
 /* a signed-out account keeps both ways out on its line: where they don't
    fit beside the name they wrap under it, Remove still at the right end */
 .acc.signed-out .acc-line { flex-wrap: wrap; row-gap: 4px; }
 .acc.signed-out .acc-line > .text.quiet:last-child { margin-left: auto; }
 .acc-line > :is(.amodels, .acap, .alane) { flex-shrink: .01; min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
+/* a set pill keeps its words (chen on Discord: a long model name beside
+   it squeezed 上限 50% down to its first letter) */
+.acc-line > :is(.amodels, .acap, .alane).set { flex-shrink: 0; }
 /* the pills sit closer to one another than to the name */
 .acc-line > :is(.amodels, .acap, .alane) + :is(.amodels, .acap, .alane) { margin-left: -4px; }
 /* a pill set when the row was drawn that is no longer (requests running
@@ -4202,6 +4209,10 @@ body.panel .row.provider.pv-added::before { border-radius: 10px; }
 /* its refresh always shown, after its plan on the line that never wraps: on the readings' line it added a line where the meters filled it (the owner asked for a button here) */
 .acc-line > .quota-refresh { width: 14px; margin: 0 0 0 -5px; opacity: 1; }
 .acc .aq-w { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; max-width: 100%; white-space: nowrap; }
+/* a window named for a long model ends in an ellipsis inside the row,
+   its meter and its own cap wrapping under it whole (chen on Discord) */
+.acc :is(.aq, .aq-w) { min-width: 0; }
+.acc .aq-n { min-width: 0; max-width: 100%; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 .acc .aq-until { white-space: nowrap; }
 .acc .aq > .aq-again { flex: none; margin: -2px 0 -2px -10px; padding: 1px 6px; font-size: 10.5px; color: var(--accent); }
 /* an account's own Check in now, at its usage line's end (xwoffice_91592) */
