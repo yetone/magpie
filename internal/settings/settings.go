@@ -1568,6 +1568,12 @@ type Settings struct {
 	// headings, by name: work, models, insights, extend (chen in #help,
 	// 12-06). Kept here for the same reason; Plugins' stays above.
 	NavFolded []string `json:"navFolded,omitempty"`
+	// GatewayKeysUsageHidden leaves each gateway key's usage line (today,
+	// this month and in all) off the Gateway page's list, so it reads
+	// clean (chen on Discord). Only that page's: a key's limits, the
+	// Usage page and the key's own page still count and show it. Kept
+	// here for the same reason as the folds above.
+	GatewayKeysUsageHidden bool `json:"gatewayKeysUsageHidden,omitempty"`
 	// ProviderGroups are the groups the user made on the Providers page to
 	// tidy a long list (#7230), each folded or open as it was left. They
 	// change how that page shows the list and nothing else: routing, the

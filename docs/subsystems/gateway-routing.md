@@ -2057,6 +2057,18 @@ Requests ledger's Gateway key split count a key's own calls
 `TestCallerKeysListSpendWithoutALimit` in `internal/gui`,
 `gateway-key-spend.test.cjs`.
 
+The Gateway keys header's Hide usage, before Account groups (chen on
+Discord), leaves those lines off every row so the list reads clean, and
+Show usage brings them back; a key's limit line stays. It shows only
+while a key has a line to hide. The choice is magpie's, not the
+browser's: `POST /api/settings/gateway-key-usage` (`{hidden}`) keeps
+`GatewayKeysUsageHidden` in settings.json (`/config` in Docker), which a
+save of the Settings page leaves as it is, and `/api/caller-keys` says it
+as `usageHidden`, so it holds over a restart, an update and a Docker
+image pulled again, and in another browser (`gatewayUsageButton` in
+`plugins/gateway/keys.js`). Tests: `TestGatewayKeysUsageHidden` in
+`internal/gui`, `gateway-key-usage-hide.test.cjs`.
+
 A key's `MaxConcurrency` (young02036 on Discord; `access.Key`, set by the
 `concurrency-key` action, the key row's "at once" badge or `magpie
 gateway-key concurrency <id> <n>|off`, 0 to 1000, 0 or unset for no limit)

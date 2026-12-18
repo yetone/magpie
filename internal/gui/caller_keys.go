@@ -97,7 +97,33 @@ func callerKeyRoutes(mux *http.ServeMux) {
 			// is waited for here
 			go remoteAccountsJSON(context.Background())
 		}
-		writeJSON(w, map[string]any{"keys": withLimits(keys), "accountNames": provider.AccountNames(), "accountGroups": accountGroupsJSON()})
+		writeJSON(w, map[string]any{"keys": withLimits(keys), "accountNames": provider.AccountNames(), "accountGroups": accountGroupsJSON(), "usageHidden": settings.Load().GatewayKeysUsageHidden})
+	})
+	// the keys' usage lines hidden on the Gateway page, or shown again
+	// (GatewayKeysUsageHidden, chen on Discord): kept in settings.json, so
+	// it holds over an update, a Docker image pulled again on the same
+	// /config, and in another browser
+	mux.HandleFunc("POST /api/settings/gateway-key-usage", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Hidden *bool `json:"hidden"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in); err != nil {
+			fail(w, err)
+			return
+		}
+		if in.Hidden == nil {
+			http.Error(w, `send "hidden"`, http.StatusBadRequest)
+			return
+		}
+		if err := settings.Edit(func(s *settings.Settings) error {
+			s.GatewayKeysUsageHidden = *in.Hidden
+			return nil
+		}); err != nil {
+			fail(w, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, map[string]any{"usageHidden": *in.Hidden})
 	})
 	// the subscription accounts' windows a key's limit can follow
 	// (ljayic on X): each one's 5 hours, week or month, from the cards as

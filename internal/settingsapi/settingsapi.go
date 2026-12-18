@@ -515,6 +515,8 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	in.ProviderGroups = cur.ProviderGroups       // the Providers page's own groups (providers/groups)
 	// and where its Ungrouped goes among them, folded or not (the same route)
 	in.ProviderUngroupedAt, in.ProviderUngroupedFolded = cur.ProviderUngroupedAt, cur.ProviderUngroupedFolded
+	// and the Gateway page's keys' usage lines hidden, set there (gateway-key-usage)
+	in.GatewayKeysUsageHidden = cur.GatewayKeysUsageHidden
 	// and what the tray panel's Allowances tab leaves out, set there
 	in.PanelUsageHidden = cur.PanelUsageHidden
 	// and the clients the Usage page's Agents list leaves out, set there

@@ -23,6 +23,9 @@ function fixture(lang, theme, events, options = {}) {
   let serial = 0;
   let lan = !!options.lan;
   let accountGroups = structuredClone(options.accountGroups || []);
+  // the Gateway page's Hide usage, as settings.json keeps it
+  // (gateway-key-usage); options.refuseUsage: it can't be saved
+  let usageHidden = !!options.usageHidden;
   let lanKeyID = "", rotations = 0, lanSecret = "";
   const secrets = new Map([["laptop", "fixture-laptop"], ["server", "fixture-server"], ["work", "fixture-work"]]);
   // options.lanURLs is the test's own list, so it can take the network away
@@ -114,7 +117,14 @@ function fixture(lang, theme, events, options = {}) {
     }
     // options.keysError: the list can't be read
     if (url.pathname === "/api/caller-keys" && options.keysError) return route.fulfill({ status: 500, json: { error: options.keysError } });
-    if (url.pathname === "/api/caller-keys") return json({ keys, accountGroups });
+    if (url.pathname === "/api/caller-keys") return json({ keys, accountGroups, usageHidden });
+    if (url.pathname === "/api/settings/gateway-key-usage") {
+      const body = req.postDataJSON();
+      events.push({ action: "gateway-key-usage", body });
+      if (options.refuseUsage) return route.fulfill({ status: 500, json: { error: options.refuseUsage } });
+      usageHidden = !!body.hidden;
+      return json({ usageHidden });
+    }
     // options.accountGroups: named sets of accounts a key's list names as
     // "@<id>" or "!@<id>" (LeiWang_2000 on X), saved and removed as
     // access.SaveAccountGroup and RemoveAccountGroup do

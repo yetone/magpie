@@ -4453,6 +4453,10 @@ body.panel .row.provider.pv-added::before { border-radius: 10px; }
 .sheet .none { padding: 14px 2px; color: var(--muted); font-size: 12px; }
 #gwModels .none { padding: 16px; color: var(--muted); font-size: 12px; text-align: center; }
 #view-gateway .row-head .find { margin-right: 8px; flex: 0 1 160px; min-width: 64px; }
+/* the Gateway keys header's buttons (Hide usage, Account groups, Add
+   gateway key) go onto a second line, at the right, when a narrow window
+   or a long language has no room for them beside the title */
+#gatewayKeysBlock > .row-head { flex-wrap: wrap; justify-content: flex-end; height: auto; min-height: 26px; row-gap: 2px; }
 /* filter strip by kind (All, Chat models, Image models…), above the list */
 .gw-kinds-bar { display: flex; align-items: center; margin: 2px 0 8px; min-width: 0; }
 .gw-kinds-bar[hidden] { display: none; }

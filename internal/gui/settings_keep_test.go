@@ -27,6 +27,7 @@ func TestSettingsSaveKeepsCorruptFile(t *testing.T) {
 		{"/api/nav/fold", `{"group":"models","folded":true}`},
 		{"/api/providers/groups", `{"groups":[{"id":"g1","name":"Relays","members":["relay"]}]}`},
 		{"/api/providers/groups/fold", `{"id":"g1","folded":true}`},
+		{"/api/settings/gateway-key-usage", `{"hidden":true}`},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			h := t.TempDir()
@@ -351,6 +352,8 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 	was.OpenInTray = true     // General's Advanced Show window when magpie opens, settings/open-window
 	was.NoNameLinks = true    // General's Advanced Names open their settings, settings/name-links
 	was.TranslateOK = true    // the listings' Translate, and Translation's Automatic, each sent alone (freefcw on X)
+	// the Gateway page's Hide usage, settings/gateway-key-usage
+	was.GatewayKeysUsageHidden = true
 	// the Claude subscription's Advanced › Download Claude Code automatically, settings/claude-code-download
 	was.ClaudeCodeNoDownload = true
 	if err := settings.Save(was); err != nil {
@@ -458,5 +461,48 @@ func TestPanelArtHidden(t *testing.T) {
 	}
 	if s := settings.Load(); s.PanelArtHidden || s.Theme != "dark" {
 		t.Fatalf("shown again: hidden %v theme %q", s.PanelArtHidden, s.Theme)
+	}
+}
+
+// The Gateway page's Hide usage is kept in settings.json, so it holds over
+// an update and a Docker image pulled again on the same /config, and in
+// every browser (chen on Discord): the keys' list says it, a save of the
+// Settings page leaves it, and Show usage takes it off.
+func TestGatewayKeysUsageHidden(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	call := func(method, path, body string) string {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		Handler(nil, nil).ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", method, path, rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	if body := call("GET", "/api/caller-keys", ""); !strings.Contains(body, `"usageHidden":false`) {
+		t.Fatalf("hidden before anyone hid it: %s", body)
+	}
+	if body := call("POST", "/api/settings/gateway-key-usage", `{"hidden":true}`); !strings.Contains(body, `"usageHidden":true`) {
+		t.Fatalf("the answer doesn't say it is hidden: %s", body)
+	}
+	call("POST", "/api/settings", `{"theme":"dark"}`)
+	if s := settings.Load(); !s.GatewayKeysUsageHidden || s.Theme != "dark" {
+		t.Fatalf("after a save of the Settings page: hidden %v theme %q", s.GatewayKeysUsageHidden, s.Theme)
+	}
+	if body := call("GET", "/api/caller-keys", ""); !strings.Contains(body, `"usageHidden":true`) {
+		t.Fatalf("the keys' list doesn't say it: %s", body)
+	}
+	call("POST", "/api/settings/gateway-key-usage", `{"hidden":false}`)
+	if settings.Load().GatewayKeysUsageHidden {
+		t.Fatal("still hidden after Show usage")
+	}
+	rec := httptest.NewRecorder()
+	Handler(nil, nil).ServeHTTP(rec, httptest.NewRequest("POST", "/api/settings/gateway-key-usage", strings.NewReader(`{}`)))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("no hidden: %d %s", rec.Code, rec.Body)
 	}
 }
