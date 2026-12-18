@@ -34,7 +34,7 @@ func TestKeyPlansEachToItsOwnEndpoint(t *testing.T) {
 		key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		w.Header().Set("Content-Type", "application/json")
 		if strings.HasSuffix(r.URL.Path, "/models") {
-			io.WriteString(w, `{"data":[{"id":"kimi-k3"},{"id":"deepseek-v3-250324"}]}`)
+			io.WriteString(w, `{"data":[{"id":"kimi-k3.1-pro"},{"id":"deepseek-v3-250324"}]}`)
 			return
 		}
 		var req struct {
@@ -61,7 +61,7 @@ func TestKeyPlansEachToItsOwnEndpoint(t *testing.T) {
 	defer up.Close()
 	p := provider.Provider{ID: "volc", Name: "Volc", Preset: "volcengine",
 		Chat: up.URL + "/api/coding/v3", Responses: up.URL + "/api/coding/v3", Anthropic: up.URL + "/api/coding",
-		Models: []string{"kimi-k3", "deepseek-v3-250324"},
+		Models: []string{"kimi-k3.1-pro", "deepseek-v3-250324"},
 		Key:    "k-coding", KeyName: "Coding",
 		Keys: []provider.KeyAccount{{Name: "API", Key: "k-api", Plan: "api"}, {Name: "Agent", Key: "k-agent", Plan: "agent"}}}
 	if err := provider.Save(p); err != nil {
@@ -80,7 +80,7 @@ func TestKeyPlansEachToItsOwnEndpoint(t *testing.T) {
 		return rec.Code, rec.Body.String(), append([]string(nil), seen...)
 	}
 	// the plan's own key, at the plan's endpoint
-	if code, body, tried := send("kimi-k3"); code != 200 || !strings.Contains(body, "from-k-coding") || strings.Join(tried, ",") != "k-coding /api/coding/v3 kimi-k3" {
+	if code, body, tried := send("kimi-k3.1-pro"); code != 200 || !strings.Contains(body, "from-k-coding") || strings.Join(tried, ",") != "k-coding /api/coding/v3 kimi-k3.1-pro" {
 		t.Fatalf("first: %d %s, tried %v", code, body, tried)
 	}
 	// a model pay as you go alone has: its key alone, at /api/v3
@@ -91,15 +91,15 @@ func TestKeyPlansEachToItsOwnEndpoint(t *testing.T) {
 	mu.Lock()
 	limited["k-coding"] = true
 	mu.Unlock()
-	if code, body, tried := send("kimi-k3"); code != 200 || !strings.Contains(body, "from-k-api") ||
-		strings.Join(tried, ",") != "k-coding /api/coding/v3 kimi-k3,k-api /api/v3 kimi-k3" {
+	if code, body, tried := send("kimi-k3.1-pro"); code != 200 || !strings.Contains(body, "from-k-api") ||
+		strings.Join(tried, ",") != "k-coding /api/coding/v3 kimi-k3.1-pro,k-api /api/v3 kimi-k3.1-pro" {
 		t.Fatalf("failover: %d %s, tried %v", code, body, tried)
 	}
 	// and on to the Agent Plan's
 	mu.Lock()
 	limited["k-api"] = true
 	mu.Unlock()
-	code, body, tried := send("kimi-k3")
+	code, body, tried := send("kimi-k3.1-pro")
 	if code != 200 || !strings.Contains(body, "from-k-agent") {
 		t.Fatalf("second failover: %d %s, tried %v", code, body, tried)
 	}

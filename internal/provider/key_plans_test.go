@@ -77,8 +77,8 @@ func TestKeyPlanServing(t *testing.T) {
 	for model, want := range map[string]string{
 		"deepseek-v3-250324":  "k-api",                  // pay as you go's alone
 		"doubao-seedance-2.0": "k-api,k-agent",          // Agent Plan's video, and the open list
-		"kimi-k3":             "k-coding,k-api,k-agent", // every plan
-		"Kimi-K3":             "k-coding,k-api,k-agent",
+		"kimi-k3.1-pro":       "k-coding,k-api,k-agent", // every plan
+		"Kimi-K3.1-Pro":       "k-coding,k-api,k-agent",
 	} {
 		if got := serves(model); got != want {
 			t.Errorf("%s: %s, want %s", model, got, want)
@@ -185,7 +185,7 @@ func TestKeyPlanModelList(t *testing.T) {
 		mu.Lock()
 		asked = append(asked, r.Header.Get("Authorization")+" "+r.URL.Path)
 		mu.Unlock()
-		_, _ = w.Write([]byte(`{"data":[{"id":"deepseek-v3-250324"},{"id":"kimi-k3"}]}`))
+		_, _ = w.Write([]byte(`{"data":[{"id":"deepseek-v3-250324"},{"id":"kimi-k3.1-pro"}]}`))
 	}))
 	defer srv.Close()
 	p := Provider{ID: "volc", Name: "Volc", Preset: "volcengine", Chat: srv.URL + "/api/coding/v3", Responses: srv.URL + "/api/coding/v3", Anthropic: srv.URL + "/api/coding",
@@ -201,13 +201,13 @@ func TestKeyPlanModelList(t *testing.T) {
 	for _, m := range ms {
 		have[m.ID] = true
 	}
-	if !have["deepseek-v3-250324"] || !have["ark-code-latest"] || !have["kimi-k3"] {
+	if !have["deepseek-v3-250324"] || !have["ark-code-latest"] || !have["kimi-k3.1-pro"] {
 		t.Fatalf("models %v", have)
 	}
 	if p.Serves(p.first(), "deepseek-v3-250324") || !p.Serves(p.Keys[0], "deepseek-v3-250324") {
 		t.Error("pay as you go's model served by the Coding Plan key")
 	}
-	if !p.Serves(p.first(), "kimi-k3") || !p.Serves(p.Keys[0], "kimi-k3") {
+	if !p.Serves(p.first(), "kimi-k3.1-pro") || !p.Serves(p.Keys[0], "kimi-k3.1-pro") {
 		t.Error("a model both plans have")
 	}
 }

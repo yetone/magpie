@@ -171,36 +171,39 @@ func TestVolcengineModelLists(t *testing.T) {
 }
 
 // The plans' models are their docs' (套餐概览 1925114 and 2366394, read
-// 12-11): kimi-k3.1-pro and deepseek-v4.1-flash-economy came and
-// doubao-seed-2.1-turbo and kimi-k2.7-code went (10-29), glm-5.4 came and
-// minimax-m3 went (12-04, XYenon), minimax-m4 came to the Agent Plan
-// only (12-10, XYenon), and deepseek-v4.1-flash-1214 to the Agent Plan
-// only, from its page in Ark's console (12-15, XYenon), kimi-k3 stays
-// until it goes offline, and the
-// Agent Plan draws with Seedream 5.0 Flash too. A user's own pick of a
-// model the plan dropped is still theirs.
+// 12-18), each in its table's order: kimi-k3.1-pro and
+// deepseek-v4.1-flash-economy came and doubao-seed-2.1-turbo and
+// kimi-k2.7-code went (10-29), glm-5.4 came and minimax-m3 went (12-04,
+// XYenon), minimax-m4 came to the Agent Plan only (12-10, XYenon), and on
+// 12-18 (XYenon) kimi-k3 went and deepseek-v4.1-flash's row became
+// deepseek-v4.1-flash-1214 in both plans. The Agent Plan draws with
+// Seedream 5.0 Flash too. A user's own pick of a model the plan dropped
+// is still theirs.
 func TestVolcenginePlanModelsAsDocumented(t *testing.T) {
 	pr := Preset("volcengine")
 	coding, agent := pr.Regions[0], pr.Regions[1]
-	for _, r := range []Region{coding, agent} {
-		for _, id := range []string{"kimi-k3.1-pro", "deepseek-v4.1-flash-economy", "glm-5.4", "kimi-k3", "deepseek-v4.1-flash"} {
-			if !slices.Contains(r.Models, id) {
-				t.Errorf("%s: %s missing from %v", r.ID, id, r.Models)
-			}
+	for _, c := range []struct {
+		r    Region
+		want []string
+	}{
+		{coding, []string{"ark-code-latest", "doubao-seed-evolving", "doubao-seed-2.1-pro", "doubao-seed-2.1-lite", "doubao-seed-2.0-mini",
+			"glm-5.4", "glm-5.3-flash", "glm-5.3", "deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-economy", "deepseek-v4-flash",
+			"deepseek-v4-pro", "kimi-k3.1-pro", "kimi-k2.8-preview"}},
+		{agent, []string{"ark-code-latest", "doubao-seed-2.0-mini", "doubao-seed-2.1-lite", "deepseek-v4-flash", "glm-5.3-flash",
+			"doubao-seed-2.1-pro", "doubao-seed-evolving", "minimax-m4", "glm-5.4", "glm-5.3", "kimi-k2.8-preview", "deepseek-v4-pro",
+			"kimi-k3.1-pro", "deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-economy"}},
+	} {
+		if !slices.Equal(c.r.Models, c.want) {
+			t.Errorf("%s: %v, its 套餐概览 lists %v", c.r.ID, c.r.Models, c.want)
 		}
-		for _, id := range []string{"doubao-seed-2.1-turbo", "kimi-k2.7-code", "minimax-m3"} {
-			if slices.Contains(r.Models, id) {
-				t.Errorf("%s: %s is offline but listed", r.ID, id)
+		for _, id := range []string{"doubao-seed-2.1-turbo", "kimi-k2.7-code", "minimax-m3", "kimi-k3", "deepseek-v4.1-flash"} {
+			if slices.Contains(c.r.Models, id) {
+				t.Errorf("%s: %s left the plan's table but is listed", c.r.ID, id)
 			}
 		}
 	}
-	for _, id := range []string{"minimax-m4", "deepseek-v4.1-flash-1214"} {
-		if !slices.Contains(agent.Models, id) {
-			t.Errorf("agent: %s missing from %v", id, agent.Models)
-		}
-		if slices.Contains(coding.Models, id) {
-			t.Errorf("coding: %s listed, but only the Agent Plan's page names it: %v", id, coding.Models)
-		}
+	if slices.Contains(coding.Models, "minimax-m4") {
+		t.Errorf("coding: minimax-m4 listed, but only the Agent Plan's page names it: %v", coding.Models)
 	}
 	// The Agent Plan's image and video models, as its 套餐概览 lists them
 	// (read 11-22; doubao-seedream-5.5 reported by yuushabu_buyinn on X).
@@ -263,17 +266,17 @@ func arkPlanProvider(t *testing.T, region string) Provider {
 	return p
 }
 
-// XYenon: Ark's plan docs say glm-5.3-flash, deepseek-v4.1-flash,
-// -economy and kimi-k3 take images, and the Agent Plan's minimax-m4 (12-10)
-// and deepseek-v4.1-flash-1214 (12-15, its console card) too, so each is
-// sent the image itself, not marked text-only from the plans' /models
-// (#1216: not the plans' list).
+// XYenon: Ark's plan docs say glm-5.3-flash, deepseek-v4.1-flash-1214
+// (12-18; deepseek-v4.1-flash before), -economy, kimi-k3.1-pro and
+// kimi-k2.8-preview take images, and the Agent Plan's minimax-m4 (12-10)
+// too, so each is sent the image itself, not marked text-only from the
+// plans' /models (#1216: not the plans' list).
 func TestArkPlanModelsSeeAsTheDocsSay(t *testing.T) {
-	sees := []string{"glm-5.4", "glm-5.3-flash", "deepseek-v4.1-flash", "deepseek-v4.1-flash-economy", "kimi-k3", "kimi-k2.8-preview"}
+	sees := []string{"glm-5.4", "glm-5.3-flash", "deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-economy", "kimi-k3.1-pro", "kimi-k2.8-preview"}
 	for _, c := range []struct {
 		region string
 		sees   []string
-	}{{"coding", sees}, {"agent", append(slices.Clone(sees), "minimax-m4", "deepseek-v4.1-flash-1214")}} {
+	}{{"coding", sees}, {"agent", append(slices.Clone(sees), "minimax-m4")}} {
 		ms := map[string]catalog.Model{}
 		for _, m := range arkPlanProvider(t, c.region).planModels(nil) {
 			ms[m.ID] = m
@@ -291,12 +294,12 @@ func TestArkPlanModelsSeeAsTheDocsSay(t *testing.T) {
 	}
 }
 
-// The Agent Plan's deepseek-v4.1-flash-1214 holds 1049K tokens and replies
-// with up to 384K, as its card in Ark's console says (12-15, XYenon).
-// Neither Ark catalog of models.dev names it, and other vendors' rows for
-// it say less (Venice's 1,000,000 and 262,144, as fetched on 12-15), so
-// the window agents are told is Ark's. A window and Max output the user
-// set still win.
+// Both plans' deepseek-v4.1-flash-1214 holds 1024K tokens and replies with
+// up to 384K, as their 套餐概览 say (12-18; its console card on 12-15,
+// XYenon). Neither Ark catalog of models.dev named it on 12-15, and other
+// vendors' rows for it say less (Venice's 1,000,000 and 262,144, as
+// fetched on 12-15), so the window agents are told is Ark's. A window and
+// Max output the user set still win.
 func TestArkAgentPlanFlash1214Window(t *testing.T) {
 	isolateFetchHome(t)
 	isolate(t)
@@ -308,17 +311,19 @@ func TestArkAgentPlanFlash1214Window(t *testing.T) {
 	    "modalities": {"input": ["text", "image", "video"], "output": ["text"]}, "limit": {"context": 1048576, "output": 393216}}}}}`), 0o644)
 	catalog.Reset()
 	t.Cleanup(catalog.Reset)
-	var got *catalog.Model
-	for _, m := range arkPlanProvider(t, "agent").planModels(nil) {
-		if m.ID == "deepseek-v4.1-flash-1214" {
-			got = &m
+	for _, region := range []string{"coding", "agent"} {
+		var got *catalog.Model
+		for _, m := range arkPlanProvider(t, region).planModels(nil) {
+			if m.ID == "deepseek-v4.1-flash-1214" {
+				got = &m
+			}
 		}
-	}
-	if got == nil {
-		t.Fatal("deepseek-v4.1-flash-1214 isn't an Agent Plan model")
-	}
-	if got.Context != 1_048_576 || got.Output != 384_000 || !got.Images {
-		t.Fatalf("context %d, output %d, images %v; want 1048576, 384000, true", got.Context, got.Output, got.Images)
+		if got == nil {
+			t.Fatalf("deepseek-v4.1-flash-1214 isn't a %s plan model", region)
+		}
+		if got.Context != 1_048_576 || got.Output != 384_000 || !got.Images {
+			t.Fatalf("%s: context %d, output %d, images %v; want 1048576, 384000, true", region, got.Context, got.Output, got.Images)
+		}
 	}
 
 	p := arkPlanProvider(t, "agent")

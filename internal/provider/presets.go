@@ -170,46 +170,47 @@ func bailianWorkspace(region string) string {
 // 12-04 (XYenon) both plans' tables had glm-5.4 and no longer had
 // minimax-m3, which had been marked 即将下线 since 11-02. glm-5.4 came in
 // only once these pages named it: models.dev listed it on 11-29, and a
-// catalog is not a vendor's documentation (#8169). kimi-k3 is marked
-// 即将下线 and stays until it goes, as the accounts that have it are still
-// served it. Until 12-10 the Agent Plan listed the same models; see
+// catalog is not a vendor's documentation (#8169). On 12-18 (XYenon,
+// both pages updated 12-18 14:15 +08:00) kimi-k3, marked 即将下线 until
+// then, left both tables, and deepseek-v4.1-flash's row became
+// deepseek-v4.1-flash-1214 ("deepseek-v4.1-flash 已更新至1214版本"), in
+// both plans and every Agent Plan tier. The pages' notes still name
+// deepseek-v4.1-flash, so a user's own pick of it is still asked as
+// written. Until 12-10 the Agent Plan listed the same models; see
 // arkAgentPlanModels.
 var arkPlanModels = []string{"ark-code-latest", "doubao-seed-evolving", "doubao-seed-2.1-pro", "doubao-seed-2.1-lite",
-	"doubao-seed-2.0-mini", "glm-5.4", "glm-5.3-flash", "glm-5.3", "deepseek-v4.1-flash", "deepseek-v4.1-flash-economy", "deepseek-v4-flash", "deepseek-v4-pro",
-	"kimi-k3.1-pro", "kimi-k3", "kimi-k2.8-preview"}
+	"doubao-seed-2.0-mini", "glm-5.4", "glm-5.3-flash", "glm-5.3", "deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-economy", "deepseek-v4-flash", "deepseek-v4-pro",
+	"kimi-k3.1-pro", "kimi-k2.8-preview"}
 
 // arkAgentPlanModels are the Agent Plan's text models, as its 套餐概览
 // (docs/82379/2366394) lists them, in its table's order, ark-code-latest
 // first. Since 12-10 (XYenon, read 12-11) it has minimax-m4, which the
 // Coding Plan's page doesn't name, so the plans' lists are apart; the
-// rest are the Coding Plan's. Its table leaves kimi-k3 out of the Small
-// tier, and its note marks kimi-k3 即将下线; it stays until it goes.
-// deepseek-v4.1-flash-1214 came on 12-15 from the Agent Plan's model page
-// in Ark's console, before 套餐概览 named it (XYenon's screenshot): the
-// vendor's own word, not a catalog's. Its card says 尝鲜版, Large tier and
-// up; Ark refuses it to a smaller plan. Nothing says the Coding Plan has it.
+// rest are the Coding Plan's. deepseek-v4.1-flash-1214 came on 12-15 from
+// the Agent Plan's model page in Ark's console (XYenon's screenshot,
+// Large tier and up then); since 12-18 both 套餐概览 tables name it, in
+// every tier, in place of deepseek-v4.1-flash (see arkPlanModels).
 var arkAgentPlanModels = []string{"ark-code-latest", "doubao-seed-2.0-mini", "doubao-seed-2.1-lite", "deepseek-v4-flash", "glm-5.3-flash",
 	"doubao-seed-2.1-pro", "doubao-seed-evolving", "minimax-m4", "glm-5.4", "glm-5.3", "kimi-k2.8-preview", "deepseek-v4-pro",
-	"kimi-k3", "kimi-k3.1-pro", "deepseek-v4.1-flash", "deepseek-v4.1-flash-economy", "deepseek-v4.1-flash-1214"}
+	"kimi-k3.1-pro", "deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-economy"}
 
 // arkPlanImages are which of the plans' models (arkPlanModels and
 // arkAgentPlanModels) take images, as Ark's plan docs say (Coding Plan
-// 套餐概览 docs/82379/1925114, Agent Plan 2366394, read 12-11), never the
+// 套餐概览 docs/82379/1925114, Agent Plan 2366394, read 12-18), never the
 // plans' /models: its input_modalities aren't the plans' models (#1216),
 // and 10c85e1fe took them from it and marked glm-5.3-flash and
 // deepseek-v4.1-flash(-economy) text-only, so their images went to another
 // model to be described (XYenon). Both tables give each model's 输入模态,
 // and where both name a model they agree: 图片 for the Doubao Seed models,
-// glm-5.4, glm-5.3-flash, deepseek-v4.1-flash and -economy, kimi-k3.1-pro,
-// kimi-k3, kimi-k2.8-preview and the Agent Plan's minimax-m4 (文本、图片);
-// 文本 alone for glm-5.3, deepseek-v4-flash and deepseek-v4-pro.
-// ark-code-latest's is "以实际调用模型为准", so it is left to models.dev.
-// The Agent Plan's deepseek-v4.1-flash-1214 takes 图片、视频, as its card
-// in Ark's console says (12-15, XYenon).
+// glm-5.4, glm-5.3-flash, deepseek-v4.1-flash-1214 and -economy,
+// kimi-k3.1-pro, kimi-k2.8-preview and the Agent Plan's minimax-m4
+// (文本、图片); 文本 alone for glm-5.3, deepseek-v4-flash and
+// deepseek-v4-pro. ark-code-latest's is "以实际调用模型为准", so it is
+// left to models.dev, as are the models the tables no longer name.
 var arkPlanImages = map[string]bool{
 	"doubao-seed-evolving": true, "doubao-seed-2.1-pro": true, "doubao-seed-2.1-lite": true, "doubao-seed-2.0-mini": true,
-	"glm-5.4": true, "glm-5.3-flash": true, "deepseek-v4.1-flash": true, "deepseek-v4.1-flash-economy": true, "deepseek-v4.1-flash-1214": true,
-	"kimi-k3.1-pro": true, "kimi-k3": true, "kimi-k2.8-preview": true, "minimax-m4": true,
+	"glm-5.4": true, "glm-5.3-flash": true, "deepseek-v4.1-flash-1214": true, "deepseek-v4.1-flash-economy": true,
+	"kimi-k3.1-pro": true, "kimi-k2.8-preview": true, "minimax-m4": true,
 	"glm-5.3": false, "deepseek-v4-flash": false, "deepseek-v4-pro": false,
 }
 
@@ -526,11 +527,12 @@ var presets = []PresetDef{
 				Speakers: []string{"doubao-seed-tts-2.0"}, Transcribers: []string{"doubao-seed-asr-2.0"}},
 			{ID: "api", Name: "Pay as you go", Chat: "https://ark.cn-beijing.volces.com/api/v3", Responses: "https://ark.cn-beijing.volces.com/api/v3", Lists: true, Catalog: "volcengine"},
 		},
-		// deepseek-v4.1-flash-1214's card in Ark's console (12-15, XYenon):
-		// 上下文窗口 1049K, 最大输出 384K, images and video. Neither Ark
-		// catalog of models.dev names it, and the other vendors' rows for
-		// it disagree (Venice's 1,000,000 and 262,144), so the window is
-		// Ark's own; 384,000 is the plans' deepseek-v4.1-flash's.
+		// deepseek-v4.1-flash-1214, as both plans' 套餐概览 give it since
+		// 12-18 (上下文窗口 1024K, 最大输出 384K, 文本、图片、视频; its card
+		// in Ark's console said 1049K on 12-15, XYenon). Neither Ark
+		// catalog of models.dev named it on 12-15, and the other vendors'
+		// rows for it disagree (Venice's 1,000,000 and 262,144), so the
+		// window is Ark's own; 384,000 is the plans' deepseek-v4.1-flash's.
 		Facts:  map[string]PlanFact{"deepseek-v4.1-flash-1214": {Context: 1_048_576, Output: 384_000, Images: true}},
 		NoList: true},
 	{ID: "qwen", Name: "Qwen", Icon: "qwen-color", Kind: KindVendor, Catalog: "alibaba",
