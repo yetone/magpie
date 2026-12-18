@@ -154,7 +154,7 @@
 .rt-accts li.rt-sub i { margin-left: auto; font-style: normal; font-size: 10.5px; font-weight: calc(560 + var(--ui-shift, 0)); padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--fg-2); white-space: nowrap; }
 /* it folds from its heading (Aiirobyte on Discord): folded, it says what
    it routes to together on a line of its own */
-.rt-accts li.rt-sub { flex-wrap: wrap; row-gap: 4px; cursor: pointer; user-select: none; }
+.rt-accts li.rt-sub { flex-wrap: wrap; row-gap: 4px; cursor: pointer; }
 .rt-accts li.rt-sub .n { white-space: nowrap; }
 .rt-accts li.rt-sub .n:empty, .rt-accts li.rt-sub em:empty, .rt-accts li.rt-sub i:empty { display: none; }
 /* a route's heading, when more than one route is on the stage: its provider's logo */
@@ -282,7 +282,7 @@
 .rt-accts li.tagged .tag { opacity: 1; transform: none; }
 /* a provider's keys for one model, folded into one row (#1319): it opens
    to head them, as a group in the group heads its models */
-.rt-accts li.rt-fold { grid-template-columns: 10px minmax(0, max-content) minmax(min(14em, 40%), 1fr) auto; cursor: pointer; user-select: none; }
+.rt-accts li.rt-fold { grid-template-columns: 10px minmax(0, max-content) minmax(min(14em, 40%), 1fr) auto; cursor: pointer; }
 .rt-accts li.rt-fold em { text-align: right; }
 /* its bar runs from its name to the row's end, as its accounts' do. It
    stopped short of the chevron, and held to the name's column
@@ -823,7 +823,7 @@ button.rt-session { cursor: pointer; }
 .rt-act .bar { height: var(--px2); margin: 2px 0 -4px; }
 .rt-act:has(> .bar) { padding-bottom: 8px; }
 /* a provider's keys summed up in one row (#1319), opened to each */
-.rt-act.rt-keys { cursor: pointer; user-select: none; }
+.rt-act.rt-keys { cursor: pointer; }
 .rt-act.rt-keys .chev { display: inline-flex; align-self: center; margin-left: auto; color: var(--muted); transition: transform .2s; }
 .rt-act.rt-keys:hover .chev { color: var(--fg); }
 .rt-act.rt-keys.open .chev { transform: rotate(180deg); }
@@ -1835,7 +1835,7 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 .rt-gf .rt-src b::before { content: none; }
 .rt-gf-rows { position: relative; z-index: 1; min-width: 0; list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .rt-gf-rows li { position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; row-gap: 6px; padding: 7px 8px 7px 9px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; font-size: 12.5px; transition: border-color .2s ease, background-color .2s ease, opacity .3s ease; }
-.rt-gf:not(.sim) .rt-gf-rows li { cursor: pointer; user-select: none; }
+.rt-gf:not(.sim) .rt-gf-rows li { cursor: pointer; }
 .rt-gf-rows .no { width: 18px; height: 18px; box-sizing: border-box; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; font-style: normal; font-size: 10.5px; font-weight: calc(560 + var(--ui-shift, 0)); color: var(--muted); font-variant-numeric: tabular-nums; transition: background-color .2s ease, color .2s ease, border-color .2s ease; }
 .rt-gf-rows li > b { min-width: 0; font-weight: calc(500 + var(--ui-shift, 0)); overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 .rt-gf-rows li > em { min-width: 0; max-width: 220px; display: flex; justify-content: flex-end; font-style: normal; font-size: 11.5px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }

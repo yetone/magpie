@@ -30,6 +30,22 @@ function keep(k, v) { try { localStorage.setItem("magpie." + k, JSON.stringify(v
 // The panel stays attached to the tray; on Linux it is dragged by its
 // header, as KWin places a Wayland window with no title bar (#1283, #1430).
 if (mode === "panel" && !document.body.classList.contains("linux")) $("header.top").style.setProperty("--wails-draggable", "no-drag");
+// wordsDragged: words dragged across (or double-clicked) in a row or card
+// that opens on a click are being selected to copy (tmr11235 on X), so
+// the click that ends the drag opens nothing. A click with words selected
+// elsewhere, or that only clears a selection, still opens; a button, a link
+// and a field keep their clicks. One listener for every row, before theirs.
+// The selection is read only when it changed since the press: reading it
+// lays the page out, and laid out on every click it moved the panel's
+// profiles a pixel as their details closed (profile-details.test.cjs).
+let selMoved = 0;
+document.addEventListener("selectionchange", () => selMoved = 1);
+addEventListener("pointerdown", () => selMoved = 0, true);
+addEventListener("click", function wordsDragged(e) {
+  if (!selMoved || !e.detail) return;
+  const s = getSelection(), at = e.target;
+  if (("" + s).trim() && at.contains?.(s.focusNode) && !at.closest("button, a[href], input, textarea, label, summary, [role=switch], [role=tab], [role=menuitem], [role=option], [contenteditable]")) e.stopPropagation();
+}, true);
 // `magpie web`: the page in a browser tab, with no window of the app's
 // around it — it opens links itself, and what is the desktop's is left out
 const web = !!window.bootPrefs?.web;
@@ -1629,8 +1645,8 @@ function connectLine(a, kind) {
 const hasAgentAbout = (a) => !!(a && (/^https?:\/\//i.test((a.website || "").trim()) || a.description || (a.descriptions && Object.keys(a.descriptions).length)));
 function bindDisclose(row, link) {
   row.onclick = (ev) => {
+    // a click that ends a text selection never gets here (wordsDragged)
     if (ev.target.closest("button, a, input, label, [role], .ag-exp, .ag-handle")) return;
-    if (!getSelection()?.isCollapsed) return; // words being selected
     link.click();
   };
 }

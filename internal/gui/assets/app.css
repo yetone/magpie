@@ -203,14 +203,22 @@ body {
 }
 /* What the window shows can be selected and copied: what a request and
    its vendor said, a conversation, an error, a hint, a value in a detail
-   (Outvi V on Discord: a bug report needs the text). Its controls can't,
-   as in a Mac app (HIG): buttons, tabs, menus, grips, labels. Both at no
-   specificity, so a view's own rule (a list being sorted, a blurred value)
-   still decides; a field typed into stays a field. An account's or a key's
-   name is text, though a click renames it (`.acc .rename`). */
+   (Outvi V on Discord: a bug report needs the text), and every name,
+   version, id, path and status line (tmr11235 on X: names, versions and
+   errors could not be selected). So a page, a dialog and the status pill
+   are text as a whole, and the chrome around them (the title bar, which
+   drags the window, the sidebar, menus, tooltips) is not. Inside them the
+   controls aren't either, as in a Mac app (HIG): buttons, tabs, menus,
+   grips, labels, switches, segments, a row made of a button. A drag
+   across words in a row that opens on a click selects them and opens
+   nothing (wordsDragged in app.js). All at no specificity, so a view's own
+   rule (a list being sorted, a blurred value) still decides; a field typed
+   into stays a field. An account's or a key's name is text, though a click
+   renames it (`.acc .rename`). */
+:where(main.view, #modal .dialog, #status) { user-select: text; -webkit-user-select: text; }
 :where(p, pre, code, kbd, samp, dd, td, .hint, .note, .why, .err, .error, [class*="-err "], [class$="-err"], [class*="-error"], .bad, .warn, .warnbox, [class*="-warn"], [class*="-bad"], [class*="-fail"], .res, .bal-res, .empty-state, .sess-talk, .rt-log, .rt-steps, .rt-time) { user-select: text; -webkit-user-select: text; }
-:where(button, label, summary, select, nav, menu, [role="tab"], [role="menu"], [role="menuitem"], [role="option"], [role="switch"], [draggable="true"], .pop, .seg, .opt, .grip),
-:where(button, label, summary, select, nav, menu, [role="tab"], [role="menu"], [role="menuitem"], [role="option"], [role="switch"], [draggable="true"], .pop, .seg, .opt, .grip) * { user-select: none; -webkit-user-select: none; }
+:where(button, label, summary, select, nav, menu, [role="tab"], [role="tablist"], [role="menu"], [role="menuitem"], [role="option"], [role="switch"], [role="slider"], [role="separator"], [draggable="true"], [class*="grip"], [class*="handle"], .pop, .seg, .segs, .opt, svg),
+:where(button, label, summary, select, nav, menu, [role="tab"], [role="tablist"], [role="menu"], [role="menuitem"], [role="option"], [role="switch"], [role="slider"], [role="separator"], [draggable="true"], [class*="grip"], [class*="handle"], .pop, .seg, .segs, .opt, svg) * { user-select: none; -webkit-user-select: none; }
 :where(input, textarea, [contenteditable="true"], [contenteditable=""]) { user-select: text; -webkit-user-select: text; }
 /* The tray panel sits on a frosted NSVisualEffectView, so its own paint is thin. */
 body.panel { --panel-tint: color-mix(in srgb, var(--bg) 93%, transparent); background: var(--panel-tint); border-radius: 12px; }
