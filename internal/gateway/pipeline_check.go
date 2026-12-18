@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
@@ -93,9 +94,18 @@ func ServingAll(kind string) []string {
 	return refs
 }
 
+// servingLists counts the lists servingEach went through, every
+// provider's models judged again each time (ServingLists).
+var servingLists atomic.Int64
+
+// ServingLists is how many times every provider's models were judged for
+// an API (servingEach): a test counts what one answer cost with it.
+func ServingLists() int64 { return servingLists.Load() }
+
 // servingEach calls fn with each model of kind's API a provider that is
 // on lists, in FirstServing's order, until fn says to stop.
 func servingEach(kind string, fn func(ref string) bool) {
+	servingLists.Add(1)
 	off := provider.DisabledModels()
 	for _, p := range provider.All() {
 		if !p.On() || p.DecideOnly() || p.ServesNone() {

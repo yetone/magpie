@@ -18,7 +18,8 @@ import (
 func audioRefs(kind, picked string) []modelRef {
 	out := []modelRef{}
 	names := map[string]map[string]string{}
-	for _, ref := range gateway.ServingAll(kind) {
+	serving := gateway.ServingAll(kind)
+	for _, ref := range serving {
 		pid, id, _ := strings.Cut(ref, "/")
 		p, err := provider.Find(pid)
 		if err != nil || p.APIModelHidden(id) && ref != picked {
@@ -32,8 +33,10 @@ func audioRefs(kind, picked string) []modelRef {
 		}
 		out = append(out, modelRef{ID: ref, Name: cmp.Or(names[pid][id], id), Provider: p.ID, PName: p.Name, Icon: p.Icon})
 	}
+	// judged against the one list above, not one listed again a group
+	audio := gateway.AudioGroupsIn(kind, serving)
 	for _, g := range provider.Groups() {
-		if ref := g.Ref(); !g.Hidden && !g.Disabled && gateway.AudioGroup(kind, ref) {
+		if ref := g.Ref(); !g.Hidden && !g.Disabled && audio(ref) {
 			out = append(out, modelRef{ID: ref, Name: cmp.Or(g.Name, g.ID), PName: g.ID})
 		}
 	}

@@ -5162,7 +5162,14 @@ text is off" / "Text to speech is off". A save of a model that doesn't
 serve that API is refused (settingsapi), and a renamed provider's pick
 follows it (`rename_refs.go`). The lists (`speechToTextModels`,
 `textToSpeechModels`, `audioRefs` in `internal/gui/speech_models.go`)
-are `ServingAll` in its order, then the groups with such a member; the
+are `ServingAll` in its order, then the groups with such a member,
+each judged against that one list (`AudioGroupsIn`), not a list made
+again for each group: with 30 providers of 200 models and the groups
+magpie finds among them, that was most of every settings write's
+answer (the settings state took 3.1s before, 0.75 to 1.2s after, on a
+loaded mote; chen on Discord, 12-18;
+`TestSpeechChoicesListServingOnce` counts the lists through
+`ServingLists`, `BenchmarkSettingsStateManyGroups` times them); the
 rows are drawn by `visionpref.js` (`renderSpeech`).
 `TestSpeechPickServesEveryRoute`, `TestSpeechPickServesPages`,
 `TestSpeechPickOff`, `TestSpeechPickMissing`, `TestSpeechPickGroup`,

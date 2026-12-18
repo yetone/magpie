@@ -90,10 +90,27 @@ func audioMissing(kind, v string) string {
 // gateway tries its members in its routing's order (serveRetrieval).
 func AudioGroup(kind, ref string) bool {
 	_, ms, ok := mediaMembers(ref, kind)
-	if !ok {
-		return false
+	return ok && audioMember(kind, ms, ServingAll(kind))
+}
+
+// AudioGroupsIn is AudioGroup for one group after another, with serving
+// as ServingAll(kind) gave it: what serves kind's API is listed once, not
+// once a group. Settings › Models › Speech judged every group with
+// AudioGroup, and each listed every provider's models again: with 30
+// providers of 200 models and the groups magpie finds among them, that
+// was most of a settings write's 4 to 5 seconds (chen on Discord,
+// 12-18: a panel's Hide said so that late).
+func AudioGroupsIn(kind string, serving []string) func(ref string) bool {
+	return func(ref string) bool {
+		_, ms, ok := mediaMembers(ref, kind)
+		return ok && audioMember(kind, ms, serving)
 	}
-	serves, serving := servesKind(kind), ServingAll(kind)
+}
+
+// audioMember is whether one of ms serves kind's API: listed in serving
+// (ServingAll), or served as servesKind judges it.
+func audioMember(kind string, ms []provider.Member, serving []string) bool {
+	serves := servesKind(kind)
 	return slices.ContainsFunc(ms, func(m provider.Member) bool {
 		return slices.Contains(serving, m.Provider.ID+"/"+m.Model) || serves(m.Provider, m.Model)
 	})
