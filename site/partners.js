@@ -160,4 +160,18 @@ export const PARTNERS = [
     from: "2026-10-26T00:00:00+08:00",
     until: "2026-12-26T00:00:00+08:00",
   },
+  {
+    id: "gray",
+    name: "Gray",
+    plugin: "@gray-ai/magpie",
+    website: "https://gray.ai",
+    iconUrl: "https://usemagpie.ai/img/partner-gray.svg",
+    notes: {
+      en: "Lower-cost frontier models, verifiable privacy",
+      zh: "一站式保真、隐私、省钱的主流模型通道",
+      "zh-TW": "一站式保真、隱私、省錢的主流模型通道",
+    },
+    from: "2026-12-18T00:00:00+08:00",
+    until: "2027-03-19T00:00:00+08:00",
+  },
 ];
