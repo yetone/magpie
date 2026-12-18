@@ -178,7 +178,10 @@ func noteScores(s string, found []span) {
 			sc = f.score
 		}
 		if old, ok := scores[v]; !ok || sc > old {
-			scores[v] = sc
+			// v is a cut of s, the text the value was found in: a clone
+			// is kept as the key, so the whole text is not held for as
+			// long as the score is (#9996)
+			scores[strings.Clone(v)] = sc
 		}
 	}
 }

@@ -896,6 +896,10 @@ func placeholder(kind, v string) string {
 	mu.Lock()
 	if _, ok := values[p]; !ok {
 		makeRoom()
+		// v is a cut of the string it was found in (apply), and the cut
+		// holds the whole decoded string it came in: a clone is kept, so
+		// a string no request still has is let go (#9996)
+		v = strings.Clone(v)
 		values[p] = v
 		kinds[kind] = true
 		addKnown(p, v)

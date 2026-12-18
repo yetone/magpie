@@ -183,6 +183,10 @@ func shaped(kind, v string) string {
 	have, taken := values[f]
 	if !taken {
 		makeRoom()
+		// k is a cut of the value (splitName), the value a cut of the
+		// string it was found in: a clone is kept, so the whole decoded
+		// string is not held for as long as the key is (#9996)
+		k = strings.Clone(k)
 		values[f] = k
 		kinds[kind] = true
 		shapes[f] = kind
@@ -539,6 +543,10 @@ func ipStandIn(v string) (string, bool) {
 		return "", false
 	}
 	makeRoom()
+	// v is a cut of the string it was found in (apply): a clone is kept,
+	// so the whole decoded string is not held for as long as the
+	// stand-in is (#9996)
+	v = strings.Clone(v)
 	values[free] = v
 	kinds["IP"] = true
 	shapes[free] = "IP"
@@ -569,6 +577,10 @@ func standIn(put func(kind, v string) string) func(kind, v string) string {
 		have, taken := values[f]
 		if !taken {
 			makeRoom()
+			// v is a cut of the string it was found in (apply): a clone
+			// is kept, so the whole decoded string is not held for as
+			// long as the name is (#9996)
+			v = strings.Clone(v)
 			values[f] = v
 			kinds[kind] = true
 			shapes[f] = kind
