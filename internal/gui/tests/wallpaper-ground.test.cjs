@@ -38,6 +38,9 @@ const providers = Array.from({ length: 22 }, (_, i) => ({
   id: "p" + i, name: "Provider " + i, icon: ["openai", "deepseek", "claude"][i % 3], preset: "", host: "api.example.com",
   models: [], agents: [], key: { set: true, masked: "sk-…ab12" },
 }));
+const presets = Array.from({ length: 48 }, (_, i) => ({
+  id: "v" + i, name: "Vendor " + i, icon: "openai", kind: "vendor", chat: `https://api.v${i}.example.com/v1`, added: false,
+}));
 const pages = [{
   spec: "/x/glance", name: "glance", key: "plugin-glance", title: "Usage glance", reads: ["usage:summary"],
   url: `/_magpie/plugin/${TOK}/index.html`, icon: "",
@@ -55,7 +58,7 @@ function serve(lang, wall) {
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "dark", wallpaper: wall ? 1 : 0, wallpaperShow: 32 } });
     if (url.pathname === "/api/appearance/css") return json({ css: wall ? WALL[32] : "", key: "," + (wall ? 1 : "") });
     if (url.pathname === "/api/appearance/wallpaper") return r.fulfill({ contentType: "image/svg+xml", body: PIC });
-    if (url.pathname === "/api/providers") return json({ providers, presets: [], excluded: [], gateway: { running: true, window: true }, plugins: [] });
+    if (url.pathname === "/api/providers") return json({ providers, presets, excluded: [], gateway: { running: true, window: true }, plugins: [] });
     if (url.pathname === "/api/groups") return json({ groups: [], pools: [] });
     if (url.pathname === "/api/plugin-pages") return json(pages);
     if (url.pathname === "/api/plugin-pages/read") return json({ period: "today", calls: 12, errors: 0, input: 1000, output: 234, cost: 0.5, models: [] });
@@ -133,38 +136,37 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await page.waitForFunction(() => !document.querySelector("#view-providers").classList.contains("loading"));
             await page.waitForTimeout(300);
             if (wall) assert.ok((await page.evaluate(() => getComputedStyle(document.body).backgroundImage)).includes("/api/appearance/wallpaper"), `${where}: the picture is drawn`);
-            // points of the bar beside its button, at its middle and low
-            // in it, each with a row under it
-            const at = await page.evaluate(() => {
-              const v = document.querySelector("#view-providers"), b = v.querySelector("#addProvider").getBoundingClientRect();
-              const vr = v.getBoundingClientRect(), from = b.right + 16, to = vr.right - 24;
-              const pts = [];
-              for (let i = 0; i < 6; i++) for (const y of [b.top + b.height / 2, b.bottom + 2]) pts.push([Math.round(from + ((to - from) * i) / 5), Math.round(y)]);
-              return { pts, over: pts.every(([x, y]) => document.elementsFromPoint(x, y).some((e) => e.closest("#providers .row"))), room: to - from };
-            });
-            assert.ok(at.over && at.room > 60, `${where}: rows under the bar at ${JSON.stringify(at.pts)}`);
-            if (width === 900 && lang === "en") await shot(page, `${engine}-providers-${wall ? "picture" : "plain"}`);
-            const bar = await pixels(page, at.pts);
-            const ground = await bare(page, at.pts, "#view-providers *");
-            assert.ok(near(bar, ground), `${where}: the bar is the page's ground (${JSON.stringify(bar)} against ${JSON.stringify(ground)})`);
-            // over the picture the points are not all one colour: a ground
-            // drawn to the bar's own box would show
-            if (wall) assert.ok(new Set(ground.map(String)).size > 2, `${where}: the picture's cells under the bar: ${JSON.stringify(ground)}`);
-            // at the list's end nothing is under the bar, and it paints
-            // nothing: the button alone, never a band of its own (Antony
-            // Starr again after v0.1.5753: his window drew the fixed
-            // picture to the bar's own box)
-            const surface = () => page.evaluate(() => {
-              const e = document.querySelector("#view-providers .after-list"), s = getComputedStyle(e, "::before");
-              return { over: e.classList.contains("over"), image: s.backgroundImage, color: s.backgroundColor };
-            });
-            assert.equal((await surface()).over, true, `${where}: rows under the bar`);
-            // the reader's own wheel: magpie puts back a scroll nobody asked for
+            // In list mode there is no sticky foot bar band at all
+            assert.equal(await page.evaluate(() => document.querySelector("#view-providers .after-list").hidden), true, `${where}: no sticky foot bar over list`);
+            // In Add mode, the sticky #addSheet > .row-head is transparent at top,
+            // and once scrolled paints the page's --ground over the wallpaper
+            await page.locator("#addProvider").click();
+            await page.locator("#addSheet .tile").first().waitFor();
+            assert.equal(await page.evaluate(() => document.querySelector("#addSheet > .row-head").classList.contains("stuck")), false, `${where}: Add head not stuck at top`);
             const vr = await page.locator("#view-providers").boundingBox();
-            await page.mouse.move(vr.x + vr.width / 2, vr.y + vr.height / 3);
-            for (let i = 0; i < 6; i++) await page.mouse.wheel(0, 600);
-            await page.waitForFunction(() => !document.querySelector("#view-providers .after-list").classList.contains("over"));
-            assert.deepEqual(await surface(), { over: false, image: "none", color: "rgba(0, 0, 0, 0)" }, `${where}: the bar at the list's end is the button alone`);
+            await page.mouse.move(vr.x + vr.width / 2, vr.y + vr.height / 2);
+            for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 180);
+            await page.waitForFunction(() => document.querySelector("#addSheet > .row-head")?.classList.contains("stuck"));
+            await page.waitForTimeout(250);
+            if (width === 900 && lang === "en") await shot(page, `${engine}-providers-${wall ? "picture" : "plain"}`);
+            if (wall) {
+              // Sample the open space in the stuck head beside #pvBack (between #pvBack and .add-tools on wide, or right of #pvBack on narrow)
+              const at = await page.evaluate(() => {
+                const h = document.querySelector("#addSheet > .row-head").getBoundingClientRect();
+                const b = document.querySelector("#pvBack").getBoundingClientRect();
+                const tools = document.querySelector("#addSheet .add-tools").getBoundingClientRect();
+                const sameLine = Math.abs(tools.top - b.top) < 10;
+                const from = b.right + 12, to = (sameLine ? tools.left : h.right) - 12;
+                const pts = [];
+                for (let i = 0; i < 5; i++) pts.push([Math.round(from + ((to - from) * i) / 4), Math.round(b.top + b.height / 2)]);
+                return { pts, room: to - from };
+              });
+              assert.ok(at.room > 40, `${where}: open strip in stuck Add head: ${JSON.stringify(at)}`);
+              const bar = await pixels(page, at.pts);
+              const ground = await bare(page, at.pts, "#view-providers *");
+              assert.ok(near(bar, ground), `${where}: stuck Add head paints the wallpaper ground (${JSON.stringify(bar)} against ${JSON.stringify(ground)})`);
+              assert.ok(new Set(ground.map(String)).size >= 2, `${where}: wallpaper cells visible under stuck head: ${JSON.stringify(ground)}`);
+            }
             assert.deepEqual(errors, [], where);
             await ctx.close();
           }

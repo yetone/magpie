@@ -2924,7 +2924,7 @@ body.panel .foot { min-height: 0; padding: 5px 8px 7px 14px; border-top: 1px sol
 /* a partner listed since the add sheet last showed them (markNewPartners) */
 #addProvider.has-new::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 0 0 5px; border-radius: 50%; background: var(--accent); vertical-align: 6px; box-shadow: 0 0 0 0 var(--accent); animation: new-dot-in .3s cubic-bezier(.3, 1.6, .5, 1), new-dot-ring 2.4s ease-out .3s 2; }
 /* on the filled button the dot is in its words' colour, the accent its ground */
-#addProvider.primary.has-new::after { margin: 0 0 0 1px; align-self: flex-start; background: currentColor; --ring: currentColor; }
+#addProvider.primary.has-new::after { margin: 4px 0 0 1px; align-self: flex-start; background: currentColor; --ring: currentColor; }
 @keyframes new-dot-in { from { opacity: 0; transform: scale(.5); } }
 @keyframes new-dot-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ring, var(--accent)) 45%, transparent); } 70%, 100% { box-shadow: 0 0 0 5px transparent; } }
 /* and on the tile of each partner new when the sheet showed it, until it is opened (partnerTile) */
@@ -3302,10 +3302,11 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 /* providers switched off, folded below the ones on */
 #view-providers .off-head { margin: 14px 0 6px; padding: 0 2px; flex: none; }
 #view-providers .off-head .note { font-size: 11px; color: var(--faint); }
-/* Providers' search (#1614): a toolbar field over the list, at its right
-   edge as Settings' is; across the page when the window is narrow. While
-   searching, the Turned off fold stays open on the ones that match. */
-#view-providers .pv-head { display: flex; justify-content: flex-end; gap: 8px; margin: 0 0 var(--find-gap); flex: none; }
+/* Providers' toolbar: search, Select, Hide accounts, and the accent Add
+   provider button at top-right. Entering Add mode swaps the page in place
+   (.pv-adding) so only one search box is ever on screen. */
+#view-providers .pv-head { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: 0 0 var(--find-gap); flex: none; }
+#view-providers.pv-adding > :is(#movable, #pvHead, #pvSel, #pvNone, #providers, #pvGroups, #offHead, #offProviders, #excluded, .after-list) { display: none; }
 /* Hide accounts, on Routing, Usage and (its own switch) Providers. On, it
    says so in its struck eye and its words, a shade darker: a page tool,
    not a banner */
@@ -3323,7 +3324,7 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 #view-providers .pv-sel input, #view-providers .pv-pickbox { margin: 0; flex: none; accent-color: var(--fg); }
 #view-providers .row.pv-pick { cursor: default; user-select: none; -webkit-user-select: none; }
 #view-providers .row.pv-pick.picked { background: var(--card-2); }
-#view-providers.pv-picking .after-list, #view-providers.pv-picking #addSheet, #view-providers.pv-picking #providerDiscovery { display: none; }
+#view-providers.pv-picking .after-list, #view-providers.pv-picking #addSheet, #view-providers.pv-picking #providerDiscovery, #view-providers.pv-picking #addProvider { display: none; }
 /* a confirmation's list of what it removes, by name */
 .action-confirm .confirm-names { margin: 12px 0 0; padding: 8px 12px; max-height: 168px; overflow-y: auto; list-style: none; border-radius: 8px; background: var(--card-2); color: var(--fg); font-size: 12.5px; line-height: 1.7; white-space: normal; }
 .action-confirm .confirm-names li { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
@@ -3373,7 +3374,11 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 #view-providers .pv-ghead.pv-drop .fold { background: var(--pill); color: var(--muted); }
 #view-providers .pv-slot { min-height: 0; padding: 0; border: 0; box-sizing: border-box; background: none; box-shadow: none; pointer-events: none; }
 #view-providers .pv-sel .pv-move { flex: none; }
-@media (max-width: 520px) { #view-providers .pv-q { flex: 1 1 100%; } }
+@media (max-width: 600px) {
+  #view-providers .pv-head { flex-wrap: wrap; row-gap: 6px; justify-content: flex-start; }
+  #view-providers .pv-head > .pv-q { order: 2; flex: 1 1 100%; width: 100%; }
+  #view-providers .pv-head > .pv-add { margin-left: auto; }
+}
 /* the Models head folds the list away: the label, how many, then the chevron (the owner, 12-02: 带旋转的 icon 放在文字后面) */
 .fold { display: inline-flex; align-items: center; gap: 5px; margin-left: -6px; padding: 3px 6px; border-radius: 6px; color: var(--faint); transition: background .12s, color .12s; }
 .fold:hover { background: var(--pill); color: var(--muted); }
@@ -4333,22 +4338,10 @@ body.panel .row.provider.pv-added::before { border-radius: 10px; }
 .fbrow > svg { flex: none; color: var(--muted); }
 .fallback .mchips:empty { display: none; }
 .after-list { display: flex; align-items: center; gap: 8px; padding: 8px 4px 0; flex: none; }
-/* the Providers page's add button stays at the view's foot over a long list,
-   filled in the theme accent so it stands out; its fade reaches 12px past
-   each side from a ::before, the bar's own box in the content box (a
-   negative margin-end was sideways scroll in macOS 15's WebKit: see
-   .lib-head, #1236) */
-#view-providers .pv-add { display: inline-flex; align-items: center; gap: 4px; flex: none; white-space: nowrap; }
+/* Add provider sits at the top-right of #pvHead in the theme accent, matching
+   #pvQ's 26px height so the toolbar aligns cleanly and keeps --find-gap. */
+#view-providers .pv-add { display: inline-flex; align-items: center; gap: 4px; flex: none; height: 26px; padding: 0 10px; border-radius: 7px; white-space: nowrap; }
 #view-providers .pv-add svg { flex: none; }
-#view-providers .after-list { position: sticky; bottom: -8px; z-index: 2; margin: 0 0 -8px; padding: 14px 4px 12px; transition: opacity .18s ease, visibility 0s; }
-#view-providers .after-list::before { content: ""; position: absolute; z-index: -1; inset: 0 calc(var(--bar, 0px) - 12px) 0 -12px; pointer-events: none; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 12px); mask-image: linear-gradient(to bottom, transparent, #000 12px); } /* the bar's room is out of the padding */
-/* the fade is there only while rows are under the stuck bar (app.js marks
-   it .over): at the list's end the bar is the button alone, with or without
-   a picture, never a band of its own (Antony Starr on Discord) */
-#view-providers .after-list.over::before { background: var(--ground); }
-/* stepping aside it fades, then goes; back, it is there at once, so the
-   focus can go to it as the sheet closes */
-#view-providers .after-list.away { opacity: 0; visibility: hidden; transition: opacity .18s ease, visibility 0s .18s; }
 #movable { margin: 0 0 10px; }
 /* a built-in subscription a community plugin can run: an outlined amber
    word, apart from the filled "sponsored" */
@@ -4393,10 +4386,10 @@ body.panel .row.provider.pv-added::before { border-radius: 10px; }
 .excluded .ic { width: 16px; height: 16px; margin-top: 1px; opacity: .7; }
 .excluded b { font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg-2); }
 
-/* the add sheet: presets as tiles, one key away */
-.sheet { padding: 6px 0 8px; flex: none; }
-.sheet .row-head { padding: 0 2px; gap: 6px; }
-.sheet .find, #view-gateway .find { height: 24px; width: 160px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); font-size: 12px; outline: none; transition: border-color .12s; }
+/* the add sheet: takes the Providers page's place from the top, one search away */
+.sheet { padding: 0 0 8px; flex: none; }
+.sheet .row-head { padding: 0 2px; gap: 8px; }
+.sheet .find, #view-gateway .find { height: 26px; width: 160px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); font-size: 12px; outline: none; appearance: none; -webkit-appearance: none; transition: border-color .12s; }
 .sheet .find:focus, #view-gateway .find:focus { border-color: var(--accent); }
 .sheet .find::placeholder, #view-gateway .find::placeholder { color: var(--faint); }
 .sheet .kind { display: flex; align-items: baseline; gap: 8px; padding: 22px 8px 6px; font-size: 12px; }
@@ -4491,47 +4484,50 @@ body.panel .row.provider.pv-added::before { border-radius: 10px; }
 .sheet .grid:has(> .tile.two) { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 12px; }
 .tile .have { flex: none; width: 6px; height: 6px; border-radius: 3px; background: var(--green); }
 .tile .cnt { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Back to added providers pill at the Add sheet's leading edge */
+#addSheet .pv-back {
+  display: inline-flex; align-items: center; gap: 5px; flex: none;
+  height: 26px; padding: 0 8px 0 6px; border: 1px solid var(--line); border-radius: 7px;
+  background: var(--card); color: var(--fg-2); font-size: 12px; font-weight: calc(500 + var(--ui-shift, 0));
+  box-shadow: 0 1px 1px rgba(0, 0, 0, .04); white-space: nowrap;
+}
+#addSheet .pv-back svg { flex: none; color: var(--muted); transition: transform .15s var(--ease-out), color .12s; }
+#addSheet .pv-back:hover { border-color: var(--muted); background: var(--card-2); color: var(--fg); }
+#addSheet .pv-back:hover svg { color: var(--fg); transform: translateX(-1px); }
+#addSheet .pv-back .pv-back-cnt {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 17px; height: 16px; padding: 0 5px; border-radius: 999px;
+  background: var(--pill); color: var(--muted); font-size: 10.5px; font-weight: calc(500 + var(--ui-shift, 0));
+  font-variant-numeric: tabular-nums; line-height: 1;
+}
+@media (prefers-reduced-motion: reduce) { #addSheet .pv-back svg { transition: none; } #addSheet .pv-back:hover svg { transform: none; } }
 .sheet .row-head .custom { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); }
 .sheet .row-head .custom:hover, .sheet .row-head .custom.on { color: var(--accent); background: var(--accent-soft); }
-.sheet .add-tools { display: flex; align-items: center; gap: 6px; min-width: 0; }
-/* the search as wide as its hint (app.js wholeHint) */
-#addSheet .add-tools > .find { width: var(--hint-w, 160px); max-width: 100%; }
-/* narrow: the tools on a line of their own */
+.sheet .add-tools { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; }
+.sheet .add-tools > button { flex: none; }
+/* the search as wide as its hint (app.js wholeHint), shrinking smoothly when squeezed */
+#addSheet .add-tools > .find { flex: 0 1 var(--hint-w, 160px); width: var(--hint-w, 160px); min-width: min(100%, var(--hint-s, 110px)); max-width: 100%; }
+/* narrow: the tools on a line of their own under Back to added */
 @media (max-width: 760px) {
   .sheet .row-head { flex-wrap: wrap; height: auto; row-gap: 8px; }
   .sheet .row-head::after { content: ""; order: 1; flex-basis: 100%; }
-  .sheet .add-tools { order: 2; flex: 1 1 100%; }
-  .sheet .row-head .find { flex: 1; width: auto; min-width: 0; }
+  .sheet .add-tools { order: 2; flex: 1 1 100%; flex-wrap: wrap; row-gap: 8px; }
+  #addSheet .add-tools > .find { flex: 1 1 var(--hint-s, 0px); width: auto; min-width: min(100%, var(--hint-s, 0px)); }
 }
-/* phone-wide: the search keeps room for its short hint (app.js wholeHint),
-   and Import… goes to the next line rather than cut it */
-@media (max-width: 760px) {
-  #addSheet .add-tools:not(.afloat) { flex-wrap: wrap; row-gap: 8px; }
-  #addSheet .add-tools:not(.afloat) > .find { min-width: min(100%, var(--hint-s, 0px)); }
-}
-/* scrolled out of sight beside the sidebar, the tools show in the title
-   bar's empty right, where Settings' search is (app.js addToolsFloat) */
-body.side-nav #addSheet .add-tools.afloat {
-  position: fixed; z-index: 11; top: 0; left: var(--tools-l, 50%); right: var(--tools-r, 64px);
-  height: var(--top-h, 46px); margin: 0; justify-content: flex-end; gap: 10px;
-  pointer-events: none; --wails-draggable: drag;
-}
-body.side-nav.mac #addSheet .add-tools.afloat { padding-top: calc(2px / var(--zoom, 1)); }
-body.side-nav #addSheet .add-tools.afloat > * { pointer-events: auto; --wails-draggable: no-drag; flex: none; }
-body.side-nav #addSheet .add-tools.afloat > .find { flex: 0 1 var(--hint-w, 180px); min-width: 120px; }
-/* a narrow window has no room in its bar: the sheet's head stays at the
-   top while the sheet is under it, as Settings' does */
-body:not(.side-nav) #addSheet > .row-head { position: sticky; top: 0; z-index: 5; }
-body.window:not(.side-nav) #addSheet > .row-head { top: -2px; }
-body:not(.side-nav) #addSheet > .row-head::before {
+/* the add sheet's head stays pinned at the top of #view-providers on every
+   width so Back to added and the single search stay within reach while
+   browsing the catalog (addToolsFloat toggles .stuck once tiles scroll under) */
+#addSheet > .row-head { position: sticky; top: 0; z-index: 5; min-height: 26px; }
+body.window #addSheet > .row-head { top: -2px; }
+#addSheet > .row-head::before {
   content: ""; position: absolute; z-index: -1; pointer-events: none;
   top: -6px; bottom: -6px; left: -6px; right: -6px; border-radius: 0 0 13px 13px;
   background: var(--frost, color-mix(in srgb, var(--bg) 92%, transparent));
   -webkit-backdrop-filter: saturate(1.6) blur(16px); backdrop-filter: saturate(1.6) blur(16px);
   box-shadow: 0 1px 0 transparent; opacity: 0; transition: opacity .18s var(--ease-out), box-shadow .18s var(--ease);
 }
-body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow: 0 1px 0 var(--line-2); }
-@supports not (color: color-mix(in srgb, red 50%, blue)) { body:not(.side-nav) #addSheet > .row-head::before { background: var(--bg); } }
+#addSheet > .row-head.stuck::before { opacity: 1; box-shadow: 0 1px 0 var(--line-2); }
+@supports not (color: color-mix(in srgb, red 50%, blue)) { #addSheet > .row-head::before { background: var(--ground); } }
 /* the provider editor, in a dialog */
 /* the label column is as wide as its longest label, so that label starts
    at the padding and the fields end the same way on the right (the
@@ -5948,7 +5944,9 @@ body.panel .modal { padding: 16px 12px; }
   body.web .usage-head .usage-refresh .sess-pick::after, body.web .usage-range-menu::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; bottom: auto; height: 44px; transform: translateY(-50%); }
   /* the filters under a tab: the search and Export CSV share the last line */
   body.web .sess-filter { order: 1; flex: 1 1 100%; width: 100%; }
-  body.web .pv-head > .rt-mask { order: 2; }
+  body.web #view-providers .pv-head { flex-wrap: wrap; row-gap: 6px; justify-content: flex-start; }
+  body.web #view-providers .pv-head > .pv-q { order: 2; flex: 1 1 100%; width: 100%; }
+  body.web #view-providers .pv-head > .pv-add { margin-left: auto; }
   body.web #ledgerPane .sess-tools > .sess-filter { flex: 1 1 50%; width: auto; min-width: 0; }
   body.web #ledgerPane .sess-tools > #ledExport { order: 2; padding: 8px 2px 8px 6px; }
   body.web #ledgerPane .sess-tools .segs .opt { height: 28px; }
@@ -6036,7 +6034,7 @@ body.panel .modal { padding: 16px 12px; }
 .provider-discovery .who > span { font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
 .provider-discovery .actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 12px; margin-left: auto; }
 #view-providers .after-list { flex-wrap: wrap; }
-.provider-discovery.compact { padding: 0; margin: 0 0 0 auto; border: 0; background: none; }
+.provider-discovery.compact { padding: 0; margin: 0; border: 0; background: none; }
 .provider-discovery.compact .who { display: none; }
 .editor.importapps { grid-template-columns: minmax(0, 1fr); }
 .editor.importapps .appnote { font-size: 12px; color: var(--muted); line-height: 1.5; }

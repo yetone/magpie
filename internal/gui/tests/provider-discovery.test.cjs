@@ -88,7 +88,7 @@ for (const engine of engines) {
       control.release();
       await page.waitForFunction(() => !discoveryPending && providerDiscovery.length === 2);
       assert.equal(await page.locator("#addSheet .find").inputValue(), "OpenAI");
-      await page.locator("#addSheet").getByRole("button", { name: lang === "zh" ? "关闭" : "Close", exact: true }).click();
+      await page.locator("#pvBack").click();
       assert.equal(await page.locator("#providerDiscoveryCount").textContent(), lang === "zh" ? "发现 2 项本地供应商配置" : "Found 2 local provider configurations");
       assert.equal(await page.locator("#providerDiscoverySources").textContent(), "Codex");
       assert.equal(await page.locator(".after-list #providerDiscovery.compact").count(), 1);

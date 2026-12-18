@@ -155,11 +155,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await page.evaluate(() => localStorage.getItem("magpie.maskEmails")), "1");
         assert.equal(await page.evaluate(() => localStorage.getItem("magpie.maskProviders")), null);
 
-        // placed as Routing's: in the page's head row, at its right end
-        const box = await page.locator("#pvMask").boundingBox(), q = await page.locator("#pvQ").boundingBox();
-        assert.ok(Math.abs((box.y + box.height / 2) - (q.y + q.height / 2)) < 4, `beside the search box: ${JSON.stringify([box, q])}`);
-        assert.ok(box.x >= q.x + q.width - 1, `at the right end: ${JSON.stringify([box, q])}`);
-        assert.ok(box.x + box.width <= width, "inside the window");
+        // placed in the page's head row: beside the search box on wide windows,
+        // and on the actions line above the full-width search on narrow ones
+        const box = await page.locator("#pvMask").boundingBox(), q = await page.locator("#pvQ").boundingBox(), add = await page.locator("#addProvider").boundingBox();
+        if (width > 600) {
+          assert.ok(Math.abs((box.y + box.height / 2) - (q.y + q.height / 2)) < 4, `beside the search box: ${JSON.stringify([box, q])}`);
+          assert.ok(box.x >= q.x + q.width - 1, `right of the search box: ${JSON.stringify([box, q])}`);
+        } else {
+          assert.ok(box.y + box.height <= q.y + 1, `above the narrow search row: ${JSON.stringify([box, q])}`);
+        }
+        assert.ok(box.x + box.width <= add.x + 1, `before Add provider: ${JSON.stringify([box, add])}`);
+        assert.ok(add.x + add.width <= width, "inside the window");
 
         assert.equal(await page.locator("select").count(), 0, "no native select");
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, `no sideways scroll at ${width}px`);

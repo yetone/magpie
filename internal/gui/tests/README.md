@@ -1646,18 +1646,15 @@ drawn with no page error. It cannot run an old engine, so syntax is judged
 by the parse, not by running it.
 
 `add-button.test.cjs` keeps the Providers page's "Add provider" filled in the
-theme accent at the view's foot over a long list, at the top and at the end
-alike; one click with the list scrolled to its end opens the sheet below the
-list and takes the view down to it (in WebKit too), with only the sheet's
-search in view rather than stacking two search boxes; the button steps aside
-while the sheet's head is in sight and, scrolled back up, takes the view to
-the sheet again; a dialog opened and closed over the page keeps every logo
-it drew rather than making them afresh; the sheet closed by its Close, twice
-over, or by Escape leaves no blank under the list, the focus back on "Add
-provider" (#433 made it a dialog over the list for that blank; it unrolls
-under the list again, the editor being the only layer over the page); and a
-new partner's dot shows in the button's own text colour; in both engines,
-English and Chinese, wide, app-sized and narrow.
+theme accent at the top-right of `#pvHead`; clicking it swaps the page in
+place (`.pv-adding`) to `#addSheet` with a "Back to added" button (`#pvBack`)
+at the leading edge so only one search box is ever on screen; a 0-match list
+search carries into the catalog search; opening and closing an editor keeps
+every logo intact; returning via `#pvBack` or Escape restores the list's
+saved scroll position and focuses "Add provider" with no blank room left;
+first use and removing the last provider open Add mode cleanly without a back
+button; and a new partner's dot shows in the button's text colour; in both
+engines, English and Chinese, wide, app-sized and narrow.
 
 `provider-back.test.cjs` is the way back from what opens under Providers
 (chen on Discord): beside the sidebar the header's path names the Add sheet
