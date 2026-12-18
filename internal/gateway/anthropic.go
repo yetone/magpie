@@ -1006,8 +1006,13 @@ var anthropicModel = lazyre.New(`(?i)(?:^|[/.:-])claude-`)
 // reasoning.effort=none) is not allowed (2013)", and Volcengine Ark's
 // glm-5.3 "thinking.type `disabled` is not supported by this model"
 // (#1141). Kimi Code (China)'s K3.1 answers "…does not support disabled
-// thinking mode" (#3739).
-var alwaysThinks = lazyre.New(`(?i)always engages in thinking|thinking (?:can ?not|can't) be (?:disabled|turned off)|enable_thinking[^"]{0,60}restricted to true|始终(?:支持|开启|启用)?思考|思考[^"]{0,20}(?:不可|无法|不能)关闭|requires adaptive thinking\W+thinking\.type\W+disabled\W+\(including reasoning\.effort=none\) is not allowed|thinking\.type \x60disabled\x60 is not supported by this model|does not support disabled thinking mode`)
+// thinking mode" (#3739). MiniMax-M4 answers its own name and "requires
+// adaptive thinking" alone, on every API, for thinking disabled or effort
+// none (platform.minimax.io/docs/guides/text-generation, Limitations:
+// `model "MiniMax-M4" requires adaptive thinking`; xMopf7RF on X): read
+// only where thinking was asked off, where it can't mean the budget
+// adaptiveNeededRefusal is about.
+var alwaysThinks = lazyre.New(`(?i)always engages in thinking|thinking (?:can ?not|can't) be (?:disabled|turned off)|enable_thinking[^"]{0,60}restricted to true|始终(?:支持|开启|启用)?思考|思考[^"]{0,20}(?:不可|无法|不能)关闭|requires adaptive thinking|thinking\.type \x60disabled\x60 is not supported by this model|does not support disabled thinking mode`)
 
 // refusesThinkingOff is an Anthropic endpoint turning away a request
 // with thinking turned off (thinking.type disabled): a model that always
@@ -1044,6 +1049,35 @@ func withoutThinkingOff(body []byte) ([]byte, bool) {
 	delete(q, "thinking")
 	out, err := marshalJSON(q)
 	return out, err == nil
+}
+
+// withLeastEffort is body, its thinking off taken away for a model that
+// can't stop thinking (withoutThinkingOff) or turned on at the least
+// budget for one that must think (withThinkingEnabled), asking in
+// output_config.effort for the lowest level the model thinks at
+// (onEffort): the nearest it comes to the thinking off the request asked
+// for. Left to itself, such a model thinks at its own default, the
+// highest on GLM-5.4 and MiniMax-M4, for a title or an auto mode check
+// (xMopf7RF on X). Only where the effort is read there: a model that
+// takes it so (outputEffortAt), or a request that carries one already, as
+// Claude Code's titles and auto mode checks do, whose level beside
+// thinking off asked nothing of the thinking.
+func withLeastEffort(p provider.Provider, model string, body []byte) []byte {
+	if !outputEffortAt(p.VendorHost(), model) && !topGet(body, "output_config").Get("effort").Exists() {
+		return body
+	}
+	var v struct {
+		OutputConfig map[string]any `json:"output_config"`
+	}
+	if decodeJSON(body, &v) != nil {
+		return body
+	}
+	oc := v.OutputConfig
+	if oc == nil {
+		oc = map[string]any{}
+	}
+	oc["effort"] = onEffort(p, model)
+	return withFields(body, map[string]any{"output_config": oc})
 }
 
 // claudeVersion finds the family's version in a Claude model id however a
@@ -1304,8 +1338,11 @@ var asksBetweenTools = lazyre.New(`(?i)between_tools\W+instead of|use\W+thinking
 
 // thinkingOffRefused is a Claude refusing thinking turned off at any
 // effort, as Opus 5.5 does: ""thinking.type.disabled" is not supported for
-// this model. Use "thinking.type.adaptive"…".
-var thinkingOffRefused = lazyre.New(`(?i)thinking\.type\.disabled\W+is not supported`)
+// this model. Use "thinking.type.adaptive"…", or a relay saying no more
+// than "unsupported thinking.type" to it (#9833). refusesThinkingOff
+// reads it only for a request that turned thinking off, so the type it
+// names is disabled.
+var thinkingOffRefused = lazyre.New(`(?i)thinking\.type\.disabled\W+is not supported|\bunsupported thinking[._ ]type\b`)
 
 // withBetweenTools is body with its thinking turned off as Sonnet 5.5
 // asks it, at effort high at most; false when body doesn't turn it off.

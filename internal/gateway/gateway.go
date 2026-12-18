@@ -9502,16 +9502,17 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		if !s.fits(p.ID, offRefused(model), proto) {
 			// a model that refused thinking turned off before (below):
 			// left to the model from the start, not refused again on
-			// every request (auto mode's classifier asks on every action)
+			// every request (auto mode's classifier asks on every action),
+			// at its lowest level where it reads one
 			if nb, ok := withoutThinkingOff(body); ok {
-				body = nb
+				body = withLeastEffort(p, model, nb)
 			}
 		}
 		if !s.fits(p.ID, thinkingNeeded(model), proto) {
 			// a model whose upstream said thinking must be enabled (below):
 			// sent thinking from the start, not refused on every request
 			if nb, ok := withThinkingEnabled(body); ok {
-				body = nb
+				body = withLeastEffort(p, model, nb)
 			}
 		}
 	}
@@ -10208,7 +10209,9 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	}
 	if proto == provider.Anthropic && res.StatusCode == http.StatusBadRequest {
 		// a model that always thinks refuses thinking turned off: asked
-		// again with it left to the model, and so from then on
+		// again with it left to the model, at its lowest level where it
+		// reads one (withLeastEffort), and so from then on. The refusal is
+		// of the model and the request, so nobody rests
 		b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 		res.Body.Close()
 		res.Body = io.NopCloser(bytes.NewReader(b))
@@ -10220,7 +10223,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			}
 		} else if nb, ok := withoutThinkingOff(body); ok && refusesThinkingOff(b) {
 			s.markUnfit(p.ID, offRefused(model), proto)
-			if res, err = s.forward(r.Context(), p, proto, model, path, p.Prepare(nb), r.Header); err != nil {
+			if res, err = s.forward(r.Context(), p, proto, model, path, p.Prepare(withLeastEffort(p, model, nb)), r.Header); err != nil {
 				return writeError(w, proto, 502, nameOnce(p, err.Error())), err.Error(), true
 			}
 		} else if nb, ok := withThinkingEnabled(body); ok && thinkingNeededRefusal.Match(b) {
@@ -10229,7 +10232,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			// title): asked again thinking at the least budget, and so
 			// from then on
 			s.markThinkingNeeded(p, proto, model, upstream)
-			if res, err = s.forward(r.Context(), p, proto, model, path, p.Prepare(nb), r.Header); err != nil {
+			if res, err = s.forward(r.Context(), p, proto, model, path, p.Prepare(withLeastEffort(p, model, nb)), r.Header); err != nil {
 				return writeError(w, proto, 502, nameOnce(p, err.Error())), err.Error(), true
 			}
 		} else if nb, ok := withoutSampling(body); ok && samplingDeprecated.Match(b) {
@@ -11519,9 +11522,10 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 		if to == provider.Anthropic && !s.fits(p.ID, thinkingNeeded(model), to) {
 			// a model whose upstream said thinking must be enabled
 			// (thinkingNeededRefusal): a request built thinking off, or
-			// with none (a short one), goes thinking at the least budget
+			// with none (a short one), goes thinking at the least budget,
+			// and its lowest level where it reads one
 			if nb, ok := withThinkingEnabled(body); ok {
-				body = nb
+				body = withLeastEffort(p, model, nb)
 			}
 		}
 		if to == provider.Chat && (p.IsBedrock() || p.IsAzure()) {
