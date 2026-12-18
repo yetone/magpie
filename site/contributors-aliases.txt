@@ -45,3 +45,4 @@ wxkwxk666 wxk66                     # said on X, 12-12, issue #9907 (wxk66 its a
 UHk175F94117434 sdfsjagfdgas                # said on X, 12-14 (2132512033199607963); joins once the profile names the X account
 HeavenZhi HeavenZhi                 # said on X, 12-15 (2132681234140762280); the profile's Twitter username is HeavenZhi
 discord:1364810835544772658 HeavenZhi HeavenZhi  # said in #general, 12-15 (1582240373458079815); the profile's Social accounts list discord.com/users/1364810835544772658 and x.com/HeavenZhi; the message's author is that id (checked in the Discord client), display name HeavenZhi, username heavenzhi
+discord:729569795707502594 cxzlw cxzlw  # said in #feedback, 12-18 (1583471110891110420); the profile's Social accounts list discord.com/users/729569795707502594 and x.com/enocxzlw; the message's author is that id (its avatar URL), display name cxzlw
