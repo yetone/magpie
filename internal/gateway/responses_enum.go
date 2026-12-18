@@ -1,9 +1,6 @@
 package gateway
 
-import (
-	"bytes"
-	"strings"
-)
+import "bytes"
 
 // responsesEnum is the OpenAI Responses stream event enum: the names a typed
 // Responses client knows. Everything the ChatGPT backend says of its own
@@ -116,14 +113,21 @@ func responsesEnumAllowed(ev []byte) bool {
 }
 
 // sseEventName is a frame's `event:` name, else the `type` its data carries,
-// else "".
+// else "". The name is a view of ev, to compare only: each event's lines
+// were split into a slice and its name copied, for a lookup.
 func sseEventName(ev []byte) string {
-	for _, line := range bytes.Split(ev, []byte("\n")) {
+	for rest := ev; len(rest) > 0; {
+		line := rest
+		if i := bytes.IndexByte(rest, '\n'); i >= 0 {
+			line, rest = rest[:i], rest[i+1:]
+		} else {
+			rest = nil
+		}
 		v, ok := bytes.CutPrefix(bytes.TrimRight(line, "\r"), []byte("event:"))
 		if !ok {
 			continue
 		}
-		return strings.TrimSpace(string(v))
+		return bytesStr(bytes.TrimSpace(v))
 	}
 	data := eventData(ev)
 	if len(data) == 0 {

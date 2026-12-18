@@ -1,6 +1,8 @@
 package gateway
 
 import (
+	"strings"
+
 	"github.com/tidwall/gjson"
 )
 
@@ -36,7 +38,9 @@ func (t *idTidy) event(ev []byte) []byte {
 	if len(data) == 0 || !gjson.ValidBytes(data) {
 		return ev
 	}
-	e := gjson.ParseBytes(data)
+	// read in place: what is kept past the event is cloned (an id named
+	// in each event was a copy of every event, the whole reply again)
+	e := gjson.Parse(bytesStr(data))
 	at := e.Get("output_index")
 	switch typ := e.Get("type").String(); {
 	case typ == "response.output_item.added":
@@ -44,7 +48,7 @@ func (t *idTidy) event(ev []byte) []byte {
 			if t.ids == nil {
 				t.ids = map[int64]idOf{}
 			}
-			t.ids[at.Int()] = idOf{id, e.Get("item.type").String()}
+			t.ids[at.Int()] = idOf{strings.Clone(id), strings.Clone(e.Get("item.type").String())}
 		}
 		return ev
 	case typ == "response.completed" || typ == "response.incomplete" || typ == "response.failed":

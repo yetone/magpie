@@ -10494,6 +10494,9 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	}
 	// the stages' arrays go to the next reply's once this one is written
 	defer func() {
+		if made != nil {
+			made.buf.free()
+		}
 		if ints != nil {
 			ints.buf.free()
 		}

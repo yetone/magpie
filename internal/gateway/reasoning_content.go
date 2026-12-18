@@ -97,28 +97,28 @@ func magpieMadeReasoningRaw(raw json.RawMessage, id string) json.RawMessage {
 // their text in it into the items magpie makes, in a reply relayed as it
 // came, its events' sequence numbers and every other line kept as the
 // upstream wrote them. A reply that isn't a stream is gone through whole.
+// Lines with no reasoning item in them go on as a view of the stage: each
+// was copied out of it, the whole reply once more for every reply on
+// Responses, nearly none of which carry such an item.
 type reasoningTidy struct {
 	sse bool
-	buf []byte
+	buf stageBuf
 }
 
 func (t *reasoningTidy) write(b []byte) []byte {
-	t.buf = append(t.buf, b...)
+	held := t.buf.add(b)
 	if !t.sse {
 		return nil
 	}
-	i := bytes.LastIndexByte(t.buf, '\n')
+	i := bytes.LastIndexByte(held, '\n')
 	if i < 0 {
 		return nil
 	}
-	out := t.lines(t.buf[:i+1])
-	t.buf = append(t.buf[:0], t.buf[i+1:]...)
-	return out
+	return t.lines(t.buf.give(i + 1))
 }
 
 func (t *reasoningTidy) flush() []byte {
-	b := t.buf
-	t.buf = nil
+	b := t.buf.take()
 	if !t.sse {
 		if out, ok := t.event(b); ok {
 			return out
@@ -130,30 +130,23 @@ func (t *reasoningTidy) flush() []byte {
 
 func (t *reasoningTidy) lines(b []byte) []byte {
 	if !bodyHas(b, `"reasoning"`) {
-		return append([]byte(nil), b...)
+		return b
 	}
-	var out []byte
-	for len(b) > 0 {
-		line := b
-		if i := bytes.IndexByte(b, '\n'); i >= 0 {
-			line, b = b[:i+1], b[i+1:]
-		} else {
-			b = nil
-		}
+	var out lineEdits
+	for at := 0; at < len(b); {
+		line := nextLine(b[at:])
 		body := bytes.TrimRight(line, "\r\n")
-		data, ok := bytes.CutPrefix(body, []byte("data:"))
-		if !ok || !bodyHas(data, `"reasoning"`) {
-			out = append(out, line...)
-			continue
+		if data, ok := bytes.CutPrefix(body, []byte("data:")); ok && bodyHas(data, `"reasoning"`) {
+			if nb, ok := t.event(data); ok {
+				out.data(b, at, nb, line[len(body):])
+				at += len(line)
+				continue
+			}
 		}
-		nb, ok := t.event(data)
-		if !ok {
-			out = append(out, line...)
-			continue
-		}
-		out = append(append(append(out, "data: "...), nb...), line[len(body):]...)
+		out.same(line)
+		at += len(line)
 	}
-	return out
+	return out.or(b)
 }
 
 // event is an SSE event's data, or a whole reply, with its reasoning items
