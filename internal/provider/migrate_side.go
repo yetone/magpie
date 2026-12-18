@@ -139,7 +139,7 @@ func init() {
 
 	movers[CommandCodePlanID] = &mover{
 		pkg:    "@magpie-community/opencode-commandcode-auth",
-		min:    "0.1.32", // 0.1.32: drop non-empty tools on MUSE Responses when tool_choice is none (plugins#2633); earlier mins in git history
+		min:    "0.1.33", // 0.1.33: CommandCode-Session-Id per conversation, required from 2026-12-23 (plugins#2694); earlier mins in git history
 		agents: []string{CommandCodePlanID},
 		out: func() ([]Moving, error) {
 			var out []Moving
