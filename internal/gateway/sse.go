@@ -112,6 +112,12 @@ type sseWriter struct {
 	f     http.Flusher
 	begun bool
 	wrote time.Time // when the client was last written to
+	// answered: the error status the client was answered with in place
+	// of the stream, nothing of it begun (a Gemini stream's, geminiEncoder),
+	// and answeredSaid the error object it said, which the try is booked
+	// by as a frame's would be (its code and reason with its message)
+	answered     int
+	answeredSaid string
 	// member is the memberWriter beneath w, nil when there is none; an
 	// encoder names its model as it would (modelName)
 	member *memberWriter

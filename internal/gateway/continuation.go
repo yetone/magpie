@@ -18,6 +18,7 @@ package gateway
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -540,6 +541,10 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 	var failedStatus int
 	// failedVendor: the vendor's own code for the error held (VendorCode)
 	var failedVendor string
+	// failedWait, failedResets: the wait the error held named (Wait,
+	// Resets), for the client's error to say too
+	var failedWait time.Duration
+	var failedResets time.Time
 	// errNamed: the status the last try's error event named for itself,
 	// 0 when it named none or the try failed otherwise
 	var errNamed int
@@ -614,6 +619,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 				// held while the reply may yet go on; sent when it can't
 				failed, failedCode, failedStatus, cut = ev.Text, ev.Code, ev.Status, true
 				errNamed, failedVendor = ev.Status, ev.VendorCode
+				failedWait, failedResets = ev.Wait, ev.Resets
 				return
 			}
 			failed, failedCode, failedStatus = ev.Text, ev.Code, ev.Status
@@ -666,6 +672,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 		cutBy, cutCode, cutErr := failed, failedCode, serr
 		failed, failedCode, failedStatus, cut, serr = "", "", 0, false, nil
 		errNamed, failedVendor, spent = 0, "", false
+		failedWait, failedResets = 0, time.Time{}
 		var held func() // what a textCallSee of this try holds back
 		var tail chatTail
 		req := request
@@ -950,7 +957,16 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 		noteSaidStatus(w, errNamed)
 	}
 	if !errSent {
-		enc.event(Event{Kind: KError, Text: failed, Code: failedCode, Status: errNamed, VendorCode: failedVendor})
+		enc.event(Event{Kind: KError, Text: failed, Code: failedCode, Status: errNamed, VendorCode: failedVendor, Wait: failedWait, Resets: failedResets})
+	}
+	if sw.answered != 0 {
+		// a Gemini client answered the error's status, nothing of the
+		// stream begun (geminiEncoder): booked by the error object it
+		// was told, as the same error said in the stream was (the
+		// holdWriter's frame, call.Error), so an insufficient_quota
+		// still fails as out of credit, not as a rate limit by its
+		// message alone
+		return sw.answered, nameOnce(p, cmp.Or(sw.answeredSaid, failed))
 	}
 	return 200, failed
 }

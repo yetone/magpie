@@ -13641,7 +13641,7 @@ func makeEncoder(proto provider.Protocol, w *sseWriter, r *Request) streamEncode
 	case provider.Responses:
 		return &responsesEncoder{w: w, model: model, named: r.Namespaced}
 	case provider.Gemini:
-		return &geminiEncoder{w: w, model: model}
+		return &geminiEncoder{w: w, model: model, opened: time.Now()}
 	}
 	return &anthropicEncoder{w: w, model: model, req: r}
 }
