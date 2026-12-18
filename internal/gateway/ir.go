@@ -851,6 +851,13 @@ func (p *promptCount) fit(u Usage, prompt int) Usage {
 
 func (u *Usage) add(v Usage) {
 	if v.restart {
+		// the same write said again without its split (Anthropic's
+		// message_delta names cache_creation_input_tokens alone) keeps
+		// the hour's part message_start said, or a 1h write is priced
+		// as a 5m one
+		if v.CacheWrite == u.CacheWrite && !v.cacheCreationReported {
+			v.CacheWrite1h = u.CacheWrite1h
+		}
 		u.Input, u.CacheRead, u.CacheWrite, u.CacheWrite1h = v.Input, v.CacheRead, v.CacheWrite, v.CacheWrite1h
 	}
 	if v.Input > 0 {

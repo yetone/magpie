@@ -2242,6 +2242,32 @@ func decodeAnthropic(data string, emit func(Event)) error {
 	return decodeAnthropicDecoded(data, emit)
 }
 
+// deltaCountsPrompt is whether a message_delta, data, with usage u,
+// counts the reply's prompt, so its input, cache reads and writes stand
+// for the reply's in place of message_start's (Usage.restart), a zero
+// among them too. It does when its usage names input_tokens, at 0 too,
+// and its input, cache reads and writes come to more than 0. A
+// message_start may hold another magpie's estimate (startUsage), all of
+// it as input; a message_delta that then counts the prompt as read from
+// the cache, input 0, left the estimate standing as input beside the
+// read: a chained magpie's Chat client was told the estimate and the
+// read as its prompt, near twice the context, and compacted at half its
+// window, and the ledger booked the estimate as input (plugins#2699).
+// One naming no input_tokens (output alone, or the cache alone, as
+// Grok Build's upstream did, start_usage.go) or counting 0 in all three
+// leaves message_start's counts, the estimate too, as they were.
+func deltaCountsPrompt(data []byte, u aUsage) bool {
+	if u.InputTokens+u.CacheReadInputTokens+u.CacheCreationInputTokens == 0 {
+		return false
+	}
+	usage, found, ok := topMember(data, "usage")
+	if !found || !ok {
+		return false
+	}
+	_, named, _ := topMember(usage, "input_tokens")
+	return named
+}
+
 // decodeAnthropicDecoded is decodeAnthropic by decoding the event whole.
 func decodeAnthropicDecoded(data string, emit func(Event)) error {
 	var ev struct {
@@ -2337,7 +2363,9 @@ func decodeAnthropicDecoded(data string, emit func(Event)) error {
 		if r := ev.Delta.SafeguardResults; len(r) > 0 && string(r) != "null" {
 			review = r
 		}
-		emit(Event{Kind: KUsage, Usage: ev.Usage.usage(), SafeguardResults: review, StopDetails: stopDetails(ev.Delta.StopDetails)})
+		u := ev.Usage.usage()
+		u.restart = deltaCountsPrompt([]byte(data), ev.Usage)
+		emit(Event{Kind: KUsage, Usage: u, SafeguardResults: review, StopDetails: stopDetails(ev.Delta.StopDetails)})
 	case "error":
 		code, status, said := filterRefused(data)
 		if status == 0 {
