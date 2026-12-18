@@ -308,3 +308,22 @@ func TestNativeCompactionPoolRefusedSaysWhy(t *testing.T) {
 		}
 	})
 }
+
+// #10669: with native compaction on for the ChatGPT subscription, the
+// writer-gone message says a conversation is held to its ChatGPT
+// accounts, not to the one that compacted it (#7384 lets the others read
+// it); a key's is still held to that key.
+func TestCheckpointErrorSaysTheSubscriptionsAccounts(t *testing.T) {
+	codexSignedIn(t, "spare@example.com")
+	nativeOn(t, "codex")
+	msg := checkpointError("gpt-5.5", checkpointWriter{Who: "codex@gone@example.com", Provider: "codex"})
+	if !strings.Contains(msg, "Native compaction is on for codex, so each conversation it compacts is held to the subscription's ChatGPT accounts, the one that compacted it first;") {
+		t.Errorf("a ChatGPT account's: %s", msg)
+	}
+	if strings.Contains(msg, "held to the account that compacted it") {
+		t.Errorf("says the account alone: %s", msg)
+	}
+	if got := checkpointError("gpt-5.5", checkpointWriter{Who: "codex#k1", Provider: "codex"}); !strings.Contains(got, "held to the key that compacted it;") {
+		t.Errorf("a key's: %s", got)
+	}
+}

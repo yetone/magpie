@@ -583,7 +583,12 @@ func checkpointError(model string, cp checkpointWriter) string {
 		provider.RestShown(cp.Who), what, others, model, why, fix)
 	if p, err := provider.Find(cp.Provider); err == nil {
 		if p.NativeCompaction {
-			msg += fmt.Sprintf(" Native compaction is on for %s, so each conversation it compacts is held to the %s that compacted it; turned off (the provider's Compaction row), magpie summarises instead, which any of them can read.", p.ID, what)
+			held := "the " + what + " that compacted it"
+			if pooled(cp) {
+				// a ChatGPT account's goes on on the others (#7384, #10669)
+				held = "the subscription's ChatGPT accounts, the one that compacted it first"
+			}
+			msg += fmt.Sprintf(" Native compaction is on for %s, so each conversation it compacts is held to %s; turned off (the provider's Compaction row), magpie summarises instead, which any of them can read.", p.ID, held)
 		} else {
 			msg += fmt.Sprintf(" Native compaction is off for %s now, so a compaction magpie routes among its %ss is magpie's summary, which any of them can read.", p.ID, what)
 		}
