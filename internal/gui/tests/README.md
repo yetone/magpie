@@ -721,12 +721,15 @@ why one didn't load, updates one and removes one. The add sheet's
 with the API faked.
 
 `plugin-page-remove.test.cjs` checks a plugin's page tab in the sidebar:
-a right-click opens the row menu with "Remove <plugin>…" (a built-in
-page's tab keeps the browser's own right-click), which asks in the Plugins
-row's dialog and words, a subscription the plugin serves named in it;
-Cancel and Escape remove nothing, Remove calls plugins/remove with that
+a right-click opens the row menu with "View in Plugins" and then "Remove
+<plugin>…" (a built-in page's tab keeps the browser's own right-click).
+View in Plugins opens Plugins on Installed with that plugin's row, out of
+sight below thirty others, scrolled into sight and lit with the app's
+flash, the only row lit, and Back returns to the page. Remove asks in the
+Plugins row's dialog and words, a subscription the plugin serves named in
+it; Cancel and Escape remove nothing, Remove calls plugins/remove with that
 plugin's spec and its tab goes. 1200px and the narrow sidebar (800px),
-English and Chinese, Chromium and WebKit, with the API faked.
+every language, Chromium and WebKit, with the API faked.
 
 `plugin-npm-unknown.test.cjs` checks that a suggested plugin npm said
 nothing of (npm or the dist branch not read in time) offers Install, not

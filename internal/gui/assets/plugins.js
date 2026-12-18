@@ -327,8 +327,10 @@
     askGit(true);
   };
   // the sidebar's dot, followed: Plugins opens on Installed, where the
-  // plugins with an update are named at the top
-  window.pluginTabTo = (id) => { tab = id; };
+  // plugins with an update are named at the top; all: Installed's kind
+  // and origin picks let go, so a row looked for is drawn
+  // (pluginpagemenu.js)
+  window.pluginTabTo = (id, all) => { tab = id; if (all) inst.kind = inst.src = ""; };
   // opened from another page (app.js show): on Installed when an update
   // waits, and the opening counted for its partners (provider.CountPage)
   window.pmOpen = (up) => { if (up) tab = "installed"; api("page", { page: "plugins" }).catch(() => {}); };
@@ -1416,6 +1418,7 @@
     const pkg = name(e.spec);
     const l = (listings || []).find((x) => x.package === pkg);
     const r = el("div", "row pm-row" + (e.off ? " off" : ""));
+    r.dataset.spec = e.spec;
     const who = el("div", "who");
     const nm = el("div", "name");
     nm.append(el("span", "", shownName(e)));

@@ -5192,6 +5192,9 @@ body:not(.side-nav) #view-settings .set-head.stuck::before { opacity: 1; box-sha
 body.web .row.pref.find-row { flex-wrap: nowrap; }
 body.web .row.pref.find-row > .who { flex-basis: auto; min-width: 0; }
 .find-lit { animation: flash 1.2s ease-out; border-radius: 6px; }
+/* a Plugins row looked for from its page's tab (pluginpagemenu.js), its
+   ring rounded as the list is inside its border, as Settings' rows are */
+.pm-row.find-lit { border-radius: 11px; }
 /* the tray panel has Settings' button; the window's header finds */
 body.panel #find { display: none; }
 /* Plugins › Built-in: what the list is over its rows, and a row in use
