@@ -173,7 +173,7 @@
     package: r.spec, name: r.name || r.repo.split("/")[1], kind: r.kind, github: r, icon: r.icon || undefined,
     summary: r.summary || r.description ? { ...(r.description && { en: r.description }), ...r.summary } : undefined,
     own: !!(r.name || r.summary),
-    npm: { version: r.version || "", publisher: r.owner, repository: r.url, license: r.license, weekly: 0 },
+    npm: { version: r.version || "", publisher: r.owner, repository: r.url, homepage: r.homepage, license: r.license, weekly: 0 },
   });
   // A failed ask is said, with why, list or not (till on Discord); a list
   // had before stands. again: Try again, which asks GitHub at once. A list
@@ -2047,7 +2047,9 @@
     // npm is where a package's page is; a folder on this computer has none
     if (!local) link("npm", "https://www.npmjs.com/package/" + l.package);
     link(l.github || l.package.startsWith("github:") ? "GitHub" : t("Source"), l.npm?.repository);
-    if (l.npm?.homepage && l.npm.homepage !== l.npm.repository && !l.npm.homepage.startsWith(l.npm.repository + "#")) link(t("Homepage"), l.npm.homepage);
+    // link leaves out none, so no homepage needs no test of its own
+    const hp = l.npm?.homepage;
+    if (hp !== l.npm?.repository && !hp?.startsWith(l.npm.repository + "#")) link(t("Homepage"), hp);
     const like = local ? null : window.pmCounts?.like(l.package, () => { const e = entryOf(l.package); return !!e && !e.off; });
     if (like) links.append(like);
     const share = pl?.shareButton(l.package);

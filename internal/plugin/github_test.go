@@ -207,6 +207,14 @@ func TestTaggedRepos(t *testing.T) {
 		c.Owner != "griffinmartin" || c.License != "MIT" || c.Stars != 1301 || c.Kind != "" || c.Pushed.IsZero() || c.URL != "https://github.com/griffinmartin/opencode-claude-auth" {
 		t.Fatalf("claude auth: %+v", c)
 	}
+	// the repository's Website, the page's Homepage link: none when it
+	// sets none, or when it is the npm page the page links already
+	if x := byRepo["rynfar/meridian"]; x.Homepage != "" {
+		t.Fatalf("Website is its npm page, yet %q", x.Homepage)
+	}
+	if c.Homepage != "" {
+		t.Fatalf("no Website, yet %q", c.Homepage)
+	}
 	// GitHub's NOASSERTION (a LICENSE file it can't name) is no license,
 	// and package.json's stands in for it; one with neither shows none
 	// (plugins#468)
@@ -862,5 +870,47 @@ func TestTaggedStandingAtOnce(t *testing.T) {
 	}
 	if n := asked.Load(); n != 1 {
 		t.Fatalf("GitHub asked %d times, want once", n)
+	}
+}
+
+// A repository's Website is a link the page opens: http(s) only, a bare
+// host as https, never a script or a word.
+func TestWebPage(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://gray.ai":        "https://gray.ai",
+		" http://x.example/a?b ": "http://x.example/a?b",
+		"gray.ai":                "https://gray.ai",
+		"gray.ai/docs":           "https://gray.ai/docs",
+		"":                       "",
+		"javascript:alert(1)":    "",
+		"file:///etc/passwd":     "",
+		"ftp://x.example":        "",
+		"localhost":              "",
+		"not a site":             "",
+		"https://":               "",
+	} {
+		if got := webPage(in); got != want {
+			t.Errorf("webPage(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A repository's Website that the page links already, as its README or
+// npm page, is no Homepage; a site of its own is (gray-magpie: gray.ai).
+func TestOwnSite(t *testing.T) {
+	gray := Tagged{Spec: "@gray-ai/magpie", URL: "https://github.com/gray-ai-dev/gray-magpie"}
+	for home, want := range map[string]string{
+		"https://gray.ai": "https://gray.ai",
+		"https://github.com/gray-ai-dev/gray-magpie/releases": "https://github.com/gray-ai-dev/gray-magpie/releases",
+		"https://github.com/gray-ai-dev/gray-magpie#readme":   "",
+		"https://github.com/Gray-AI-dev/gray-magpie/":         "",
+		"https://www.npmjs.com/package/@gray-ai/magpie":       "",
+		"https://www.npmjs.com/package/@gray-ai/magpie?x=1":   "",
+		"": "",
+	} {
+		gray.Homepage = home
+		if got := ownSite(gray); got != want {
+			t.Errorf("ownSite(%q) = %q, want %q", home, got, want)
+		}
 	}
 }

@@ -32,7 +32,11 @@ type Tagged struct {
 	Owner       string `json:"owner"` // its owner's login
 	OwnerAvatar string `json:"ownerAvatar,omitempty"`
 	Description string `json:"description,omitempty"`
-	Stars       int    `json:"stars"`
+	// Homepage is the Website its author set on the repository: the
+	// page's Homepage link, as npm's homepage is most often the
+	// repository's README again
+	Homepage string `json:"homepage,omitempty"`
+	Stars    int    `json:"stars"`
 	// License is its SPDX id as GitHub reads its LICENSE file, else as
 	// its package.json says (PkgLicense): a LICENSE GitHub can't match to
 	// one (NOASSERTION: MIT's text with a line of credit added) or none at
@@ -55,6 +59,41 @@ type Tagged struct {
 	// npm's copy says them when the card installs from npm.
 	Name    string            `json:"name,omitempty"`
 	Summary map[string]string `json:"summary,omitempty"`
+}
+
+// webPage is a repository's Website as a link the page may open: an
+// http(s) URL, or a bare host GitHub took as written ("gray.ai"); ""
+// for anything else.
+func webPage(said string) string {
+	s := strings.TrimSpace(said)
+	if s == "" || strings.ContainsAny(s, " \t\n<>\"") {
+		return ""
+	}
+	if !strings.Contains(s, "://") {
+		s = "https://" + s
+	}
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || !strings.Contains(u.Hostname(), ".") {
+		return ""
+	}
+	return u.String()
+}
+
+// ownSite is a repository's Website when it is a page of its own: none
+// when it is the repository again (its README) or the npm page of what
+// Install adds, which the page links already. Many authors set one of
+// those (github.com/<repo>#readme, npmjs.com/package/<name>).
+func ownSite(t Tagged) string {
+	bare := func(u string) string {
+		if i := strings.IndexAny(u, "#?"); i >= 0 {
+			u = u[:i]
+		}
+		return strings.ToLower(strings.TrimRight(u, "/"))
+	}
+	if h := bare(t.Homepage); h == bare(t.URL) || h == bare("https://www.npmjs.com/package/"+t.Spec) {
+		return ""
+	}
+	return t.Homepage
 }
 
 // Where GitHub is asked, moved by tests.
@@ -298,6 +337,7 @@ func askTagged(ctx context.Context, last []Tagged) (l []Tagged, whole bool, miss
 		FullName      string    `json:"full_name"`
 		HTMLURL       string    `json:"html_url"`
 		Description   string    `json:"description"`
+		Homepage      string    `json:"homepage"`
 		Stars         int       `json:"stargazers_count"`
 		DefaultBranch string    `json:"default_branch"`
 		Pushed        time.Time `json:"pushed_at"`
@@ -350,7 +390,7 @@ func askTagged(ctx context.Context, last []Tagged) (l []Tagged, whole bool, miss
 	}
 	// what the search says now, over what is kept of a repository
 	fresh := func(r, t Tagged) Tagged {
-		r.URL, r.Owner, r.OwnerAvatar, r.Description, r.Stars, r.License, r.Pushed = t.URL, t.Owner, t.OwnerAvatar, t.Description, t.Stars, t.License, t.Pushed
+		r.URL, r.Owner, r.OwnerAvatar, r.Description, r.Homepage, r.Stars, r.License, r.Pushed = t.URL, t.Owner, t.OwnerAvatar, t.Description, t.Homepage, t.Stars, t.License, t.Pushed
 		if r.License == "" {
 			r.License = r.PkgLicense
 		}
@@ -376,7 +416,7 @@ func askTagged(ctx context.Context, last []Tagged) (l []Tagged, whole bool, miss
 		}
 		t := Tagged{
 			Spec: "github:" + it.FullName, Repo: it.FullName, URL: it.HTMLURL, Owner: it.Owner.Login, OwnerAvatar: it.Owner.AvatarURL,
-			Description: it.Description, Stars: it.Stars, Pushed: it.Pushed,
+			Description: it.Description, Homepage: webPage(it.Homepage), Stars: it.Stars, Pushed: it.Pushed,
 		}
 		if it.License != nil && it.License.SPDX != "NOASSERTION" {
 			t.License = it.License.SPDX
@@ -460,6 +500,9 @@ func askTagged(ctx context.Context, last []Tagged) (l []Tagged, whole bool, miss
 				gone++
 			}
 		}
+	}
+	for i := range l {
+		l[i].Homepage = ownSite(l[i])
 	}
 	if gone > 0 {
 		mu.Lock()
