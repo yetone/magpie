@@ -505,11 +505,11 @@ func previousResponse(w http.ResponseWriter, r *http.Request, from provider.Prot
 		if sink.status != 0 && sink.status != http.StatusOK || sink.full.cut() {
 			return
 		}
-		reply, err := sink.full.read()
-		if err != nil || len(reply) == 0 {
+		reply, size, err := sink.full.open()
+		if err != nil || size == 0 {
 			return
 		}
-		id, output, ok := prevReply(sink.Header().Get("Content-Type"), reply)
+		id, output, ok := prevReplyIn(sink.Header().Get("Content-Type"), reply, size)
 		if !ok {
 			return
 		}
@@ -579,23 +579,56 @@ func clientWholeHistory(fresh []json.RawMessage) bool {
 	return false
 }
 
+// readFailure reads r, keeping the first error but EOF it gave.
+type readFailure struct {
+	r   io.Reader
+	err error
+}
+
+func (f *readFailure) Read(p []byte) (int, error) {
+	n, err := f.r.Read(p)
+	if err != nil && err != io.EOF && f.err == nil {
+		f.err = err
+	}
+	return n, err
+}
+
 // prevReply is a Responses reply's id and output items, a stream's or a
 // whole body's; ok false for one that didn't complete.
 func prevReply(ctype string, reply []byte) (id string, output []json.RawMessage, ok bool) {
+	return prevReplyIn(ctype, bytes.NewReader(reply), int64(len(reply)))
+}
+
+// prevReplyIn is prevReply of the size bytes r holds, a kept reply's
+// spool. A stream is read an event at a time, each where it lies: it was
+// read back whole into one buffer of its size, ~830 KB for a long reply,
+// and every event of it copied out again as a string to be dropped.
+func prevReplyIn(ctype string, r io.Reader, size int64) (id string, output []json.RawMessage, ok bool) {
+	var head [6]byte
+	n, err := io.ReadFull(r, head[:])
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return "", nil, false
+	}
+	lead := head[:n]
 	var resp json.RawMessage
-	if strings.Contains(ctype, "event-stream") || bytes.HasPrefix(reply, []byte("event:")) || bytes.HasPrefix(reply, []byte("data:")) {
+	if strings.Contains(ctype, "event-stream") || bytes.HasPrefix(lead, readEventField) || bytes.HasPrefix(lead, readDataField) {
 		items := map[int]json.RawMessage{}
-		readSSE(bytes.NewReader(reply), func(event, data string) error {
+		// a reply that can't be read to its end is no reply; one the scanner
+		// stops in (a line past its limit) keeps what came before, as
+		// read whole it did
+		src := &readFailure{r: r}
+		readSSEViews(io.MultiReader(bytes.NewReader(lead), src), func(event string, data []byte) error {
 			if !prevEventKept(event, data) {
 				return nil
 			}
+			// what is kept is copied out of data (RawMessage's own)
 			var e struct {
 				Type        string          `json:"type"`
 				Response    json.RawMessage `json:"response"`
 				Item        json.RawMessage `json:"item"`
 				OutputIndex int             `json:"output_index"`
 			}
-			if json.Unmarshal([]byte(data), &e) != nil {
+			if json.Unmarshal(data, &e) != nil {
 				return nil
 			}
 			if e.Type == "" {
@@ -610,37 +643,49 @@ func prevReply(ctype string, reply []byte) (id string, output []json.RawMessage,
 				resp = e.Response
 			}
 			return nil
-		})
-		if len(resp) == 0 {
+		}, nil)
+		if src.err != nil || len(resp) == 0 {
 			return "", nil, false
 		}
 		resp = withStreamedOutput(resp, items)
 	} else {
-		resp = reply
+		resp = make([]byte, max(size, int64(n)))
+		k := copy(resp, lead)
+		m, err := io.ReadFull(r, resp[k:])
+		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+			return "", nil, false
+		}
+		resp = resp[:k+m]
 	}
-	var r struct {
+	var out struct {
 		ID     string            `json:"id"`
 		Object string            `json:"object"`
 		Status string            `json:"status"`
 		Output []json.RawMessage `json:"output"`
 	}
-	if json.Unmarshal(resp, &r) != nil || r.ID == "" || r.Status == "failed" || r.Status == "cancelled" {
+	if json.Unmarshal(resp, &out) != nil || out.ID == "" || out.Status == "failed" || out.Status == "cancelled" {
 		return "", nil, false
 	}
-	return r.ID, r.Output, true
+	return out.ID, out.Output, true
 }
+
+var prevKeptTypes = [...][]byte{[]byte("response.output_item.done"), []byte("response.completed"), []byte("response.incomplete"), []byte(`\u`)}
 
 // prevEventKept is whether an event of a streamed reply may be one
 // prevReply keeps: an item done or the reply's end, by its name or its
 // type. Every delta was decoded to be dropped, thousands in a long reply.
 // A type written with \u escapes is decoded to be sure.
-func prevEventKept(event, data string) bool {
+func prevEventKept(event string, data []byte) bool {
 	switch event {
 	case "response.output_item.done", "response.completed", "response.incomplete":
 		return true
 	}
-	return strings.Contains(data, "response.output_item.done") || strings.Contains(data, "response.completed") ||
-		strings.Contains(data, "response.incomplete") || strings.Contains(data, `\u`)
+	for _, t := range prevKeptTypes {
+		if bytes.Contains(data, t) {
+			return true
+		}
+	}
+	return false
 }
 
 // prevDelta is body, a Responses request magpie gave its conversation

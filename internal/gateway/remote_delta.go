@@ -382,11 +382,11 @@ func (t *remoteTurn) tee(rc io.ReadCloser, ctype string) (io.ReadCloser, func())
 		if sp.cut() {
 			return
 		}
-		reply, err := sp.read()
-		if err != nil || len(reply) == 0 {
+		reply, size, err := sp.open()
+		if err != nil || size == 0 {
 			return
 		}
-		id, output, ok := prevReply(tr.ctype, reply)
+		id, output, ok := prevReplyIn(tr.ctype, reply, size)
 		if !ok {
 			return
 		}

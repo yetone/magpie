@@ -256,6 +256,19 @@ func (s *spool) read() ([]byte, error) {
 	return b[:n], err
 }
 
+// open is what was kept, to be read from its start, and its size; the
+// caller discards the spool once it is read. A reader that needs only
+// some of it reads it a piece at a time (prevReplyIn), never all at once.
+func (s *spool) open() (io.Reader, int64, error) {
+	if s.f == nil {
+		return nil, 0, nil
+	}
+	if _, err := s.f.Seek(0, io.SeekStart); err != nil {
+		return nil, 0, err
+	}
+	return s.f, s.kept, nil
+}
+
 // discard removes the file: nothing is kept.
 func (s *spool) discard() {
 	if s.f != nil {
