@@ -5,7 +5,9 @@
 // of sight show in the title bar's empty right, left of its buttons, where
 // Settings' search is; scrolled back they are in their row again. They are
 // the same nodes, so there is one search: what was typed and the focus go
-// with it. A narrow window has no room in its bar, so the sheet's head is
+// with it. Close goes up with them, last (chen on Discord: scrolled down
+// the sheet, there was no Close at the top), and closes the sheet from
+// there. A narrow window has no room in its bar, so the sheet's head is
 // held at the top of the page while the sheet is under it. The page is
 // scrolled with the wheel, as a reader does (the app puts back any other
 // scroll), and nothing scrolls on a click. Every language, both engines,
@@ -16,7 +18,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 
 const preset = (id, name, kind) => ({ id, name, icon: "openai", kind, chat: `https://api.${id}.example.com/v1`, added: false });
 // enough rows that the sheet runs far past the window
@@ -64,6 +66,7 @@ const where = (page) => page.evaluate(() => {
     tools: g && r(g), find: f, head: head && r(head), view: r(view), top: r(document.querySelector(".top")),
     actions: r(document.querySelector(".actions")), crumb: r(document.getElementById("crumb")),
     clear: !!hit && (hit === find || find.contains(hit)), scroll: view.scrollTop,
+    close: (() => { const x = document.querySelector("#addSheet [data-back]"); return x && { ...r(x).toJSON(), last: x === head?.lastElementChild }; })(),
     focused: document.activeElement === find, value: find?.value,
   };
 });
@@ -120,11 +123,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             assert(w.find.top >= w.top.top - 1 && w.find.bottom <= w.top.bottom + 1, "in the title bar: " + JSON.stringify([w.find, w.top]));
             assert(w.tools.right <= w.actions.left + 0.5, "left of the bar's buttons: " + JSON.stringify([w.tools, w.actions]));
             assert(w.tools.left >= w.crumb.left, "right of where the reader is");
-            // Custom provider and Import… with it (the two with a title);
-            // Close stays in the sheet
+            // Custom provider and Import… with it (the two with a title),
+            // and Close, last
             const bs = await page.locator("#addSheet .row-head button[title]").evaluateAll((es) => es.map((e) => e.getBoundingClientRect().toJSON()));
             assert.equal(bs.length, 2);
             for (const b of bs) assert(b.top >= w.top.top - 1 && b.bottom <= w.top.bottom + 1, "Custom provider and Import… in the bar too: " + JSON.stringify(b));
+            assert(w.close && w.close.top >= w.top.top - 1 && w.close.bottom <= w.top.bottom + 1, "Close in the bar too: " + JSON.stringify([w.close, w.top]));
+            assert(w.close.left >= Math.max(...bs.map((b) => b.right)) && w.close.right <= w.actions.left + 0.5, "Close last, left of the bar's buttons: " + JSON.stringify([w.close, bs, w.actions]));
           } else {
             assert(!w.afloat, "no room in a narrow bar");
             assert(Math.abs(w.head.top - w.view.top) <= 4, "the head held at the page's top: " + JSON.stringify([w.head, w.view]));
@@ -155,6 +160,26 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert(!w.afloat, "in their row once scrolled back");
           assert(w.find.top >= w.head.top - 1 && w.find.bottom <= w.head.bottom + 1, "back in the sheet's head");
           assert(w.focused && w.value === "Relay 2", "the words and focus kept going back");
+          assert(w.close && w.close.top >= w.head.top - 1 && w.close.bottom <= w.head.bottom + 1 && w.close.last, "Close back at the head's end: " + JSON.stringify([w.close, w.head]));
+
+          // down again, the whole list back: Close, wherever it is now,
+          // closes the sheet
+          // (each step waits on what it is about, not a duration: under a
+          // loaded machine a wheel can land late, and is tried again)
+          await sheet.locator(".find").fill("");
+          await page.waitForFunction(() => document.querySelectorAll("#addSheet .tile").length >= 60, null, { timeout: 15000 });
+          for (let i = 0; i < 60; i++) {
+            const h = await page.evaluate(() => document.querySelector("#addSheet").getBoundingClientRect().top + 60 - document.getElementById("view-providers").getBoundingClientRect().top);
+            if (h < 0) break;
+            await wheel(page, 100);
+          }
+          if (side) {
+            const up = await page.waitForFunction(() => !!document.querySelector("#addSheet .add-tools.afloat > [data-back]"), null, { timeout: 15000 }).then(() => true, () => false);
+            w = await where(page);
+            assert(up && w.close.top >= w.top.top - 1 && w.close.bottom <= w.top.bottom + 1, "Close in the bar again: " + JSON.stringify([w.close, w.top]));
+          }
+          await page.locator("#addSheet [data-back]").click({ timeout: 15000 });
+          await page.waitForFunction(() => document.getElementById("addSheet").hidden, null, { timeout: 15000 });
           assert.deepEqual(errors, []);
           await context.close();
         });

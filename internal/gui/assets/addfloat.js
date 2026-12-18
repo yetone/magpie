@@ -17,6 +17,10 @@ window.addToolsFloat = function (drawn) {
   head.classList.toggle("stuck", !side && h.top - sheet.getBoundingClientRect().top > 6.5);
   if (up === g.classList.contains("afloat")) return;
   g.classList.toggle("afloat", up);
+  // Close goes up with them, last, and back after them in the head (chen
+  // on Discord: scrolled down the sheet, there was no Close at the top)
+  const x = head.querySelector(":scope > [data-back]") || g.querySelector(":scope > [data-back]");
+  if (x) up ? g.append(x) : g.after(x);
   self.sideTools?.();
   if (!drawn) g.animate([{ opacity: 0 }, { opacity: 1 }], { duration: up ? 180 : 140, easing: "cubic-bezier(.23, 1, .32, 1)" });
 };
