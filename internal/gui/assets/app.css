@@ -1528,6 +1528,9 @@ body.panel .row.pref.flash { border-radius: 10px; }
 .qc-key > span { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 .qc-key i { flex: none; width: 7px; height: 7px; border-radius: 50%; }
 .qc-key b { color: var(--fg-2); font-weight: calc(600 + var(--ui-shift, 0)); font-variant-numeric: tabular-nums; }
+/* a window's own pace after its share, the first part cut short when the key is too long */
+.qc-key .qc-pace { flex-shrink: 9; }
+.qc-key .qc-pace::before { content: "· "; }
 /* colorblind mode (#2073): each quota window's line keeps a dash of its own,
    and its legend shows a sample of that line for the dot; the even paces go
    dotted, so no window's dash reads as one. Only drawQuotaPlot and the
