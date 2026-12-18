@@ -3339,19 +3339,12 @@ func priceOf(s settings.Settings, model string) (catalog.Price, bool) {
 	// provider.MakerPrice, the same unified maker catalog Usage and
 	// /api/model-price use (Kelen_Yc on X: Sessions marked hy4 unpriced
 	// while /api/model-price returned its maker price and hid the price
-	// link controls).
+	// link controls). Grok Build's fast variant (grok-4.7-build-fast) is
+	// at twice its model's price there too (TradingLife on Discord).
 	for _, id := range []string{bare, dated.ReplaceAllString(bare, ""), provider.PricedName(bare)} {
 		if pr, ok := provider.MakerPrice(id); ok {
 			pr.Peak = provider.MakerPeak(id, pr)
 			return provider.AgyScoped(m, pr), true
-		}
-	}
-	// Grok Build's fast variant (grok-4.7-build-fast), which only the Grok
-	// CLI names, at twice its model's price, as a Grok account's call on it
-	// is (TradingLife on Discord)
-	if base, ok := provider.GrokBuildFast(bare); ok {
-		if pr, ok := catalog.PricedBy(makers(base), base); ok {
-			return pr.Times(provider.GrokFastTimes), true
 		}
 	}
 	// the model the user said it is priced like from any provider (Usage's

@@ -3202,7 +3202,8 @@ func (p Provider) servedByCursor() bool {
 // cursorFastPrice is Cursor's price for its fast id of a Grok model
 // (cursorFastPrices), on a Cursor account only: elsewhere a "-fast" Grok
 // id is a model of its own (xAI's grok-4-fast is $0.2 / $0.5), not this
-// mode, and Grok Build's grok-4.7-build-fast has no published price.
+// mode, and Grok Build's grok-4.7-build-fast is priced as Grok's
+// (grokFastPrice, MakerPrice).
 func (p Provider) cursorFastPrice(model string) (catalog.Price, bool) {
 	if !p.servedByCursor() {
 		return catalog.Price{}, false
@@ -3277,14 +3278,22 @@ func (p Provider) openDesignSamePrice(model string) (catalog.Price, bool) {
 }
 
 // GrokFastTimes is how many times its model's price xAI sells a Grok
-// model's fast variant at (grokFastPrice).
+// model's fast variant at (grokFastPrice, MakerPrice): xAI's "twice the
+// price" (above), and Grok Build 1.0.112's own model list, which describes
+// grok-4.7-build-fast as "Fast variant. 2x the price." (its
+// models_cache.json, read 2026-12-19). Grok Build doesn't price a call
+// itself: its usage.json's costUsdTicks is what xAI's reply says
+// (cost_in_usd_ticks).
 const GrokFastTimes = 2
 
 // GrokBuildFast is the Grok model id is Grok Build's fast variant of
-// (grok-4.7-build-fast is grok-4.7's), and whether it is one: for a Grok
-// CLI session, which names it bare, priced as grokFastPrice prices it.
+// (grok-4.7-build-fast is grok-4.7's, for any version, at a window and
+// under a vendor's path too), and whether it is one: for a Grok CLI
+// session, which names it bare, priced as grokFastPrice prices it. Only
+// -fast: no other -build suffix has a price xAI or Grok Build gives.
 func GrokBuildFast(id string) (string, bool) {
-	m := grokBuildFast.FindStringSubmatch(strings.ToLower(strings.TrimSpace(id)))
+	id = strings.ToLower(strings.TrimSpace(id))
+	m := grokBuildFast.FindStringSubmatch(id[strings.LastIndexByte(id, '/')+1:])
 	if m == nil {
 		return "", false
 	}
@@ -3413,6 +3422,18 @@ func MakerPrice(model string) (catalog.Price, bool) {
 	}
 	if f, ok := mythosFable(model); ok {
 		return MakerPrice(f)
+	}
+	// Grok Build's fast variant at twice its model's price, as its own
+	// model list says ("Fast variant. 2x the price.") and a Grok account's
+	// call on it is priced (grokFastPrice): a call read from Grok Build's
+	// session file came to Usage with tokens and no cost (lingran7031 on X).
+	// Every name it is priced by, so at an effort too.
+	for _, m := range names {
+		if base, ok := GrokBuildFast(m); ok {
+			if pr, ok := MakerPrice(base); ok {
+				return pr.Times(GrokFastTimes), true
+			}
+		}
 	}
 	return catalog.Price{}, false
 }
@@ -4043,8 +4064,9 @@ var modelWindow = lazyre.New(`^([^@]+)@[0-9]+[km]$`)
 // an effort too), the model it is (grokBuildBase).
 // Other names without catalog prices stay unpriced here (grok-4.7-mini,
 // grok-4.7-fast); a Cursor account's fast ids are priced at
-// Cursor's own fast rate (Provider.cursorFastPrice), and a Grok account's
-// grok-4.7-build-fast at twice grok-4.7's (Provider.grokFastPrice).
+// Cursor's own fast rate (Provider.cursorFastPrice), and
+// grok-4.7-build-fast at twice grok-4.7's (Provider.grokFastPrice on a
+// Grok account, MakerPrice anywhere else).
 // Antigravity's Orchestrator ids are priced as the Gemini model each one
 // is (antigravityRoles).
 func pricedNames(model string) []string { return pricedNamesTo(nil, model) }

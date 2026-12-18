@@ -10,7 +10,9 @@ import (
 )
 
 // A Grok id named at an effort is priced as its model; a fast or mini one
-// no catalog lists stays unpriced (#224).
+// no catalog lists stays unpriced (#224), but for Grok Build's fast
+// variant, which its maker prices at twice its model
+// (TestGrokBuildFastPrice).
 func TestGrokEffortListPrice(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -45,13 +47,19 @@ func TestGrokEffortListPrice(t *testing.T) {
 		}
 	}
 	for _, id := range []string{"grok-4.7-fast", "grok-4.7-low-fast", "grok-4.7-xhigh-fast",
-		"grok-4.7-build-fast", "grok-4.7-mini", "grok-4.7-mini-high", "grok-4.7-max"} {
+		"grok-4.7-mini", "grok-4.7-mini-high", "grok-4.7-max"} {
 		if pr, ok := grok.ListPrice(id); ok {
 			t.Errorf("ListPrice(%q) = %+v; want unpriced", id, pr)
 		}
 		if pr, ok := MakerPrice(id); ok {
 			t.Errorf("MakerPrice(%q) = %+v; want unpriced", id, pr)
 		}
+	}
+	if pr, ok := grok.ListPrice("grok-4.7-build-fast"); ok {
+		t.Errorf("ListPrice(grok-4.7-build-fast) with no Grok account = %+v; want unpriced", pr)
+	}
+	if pr, ok := MakerPrice("grok-4.7-build-fast"); !ok || pr.Input != 4 || pr.Output != 12 {
+		t.Errorf("MakerPrice(grok-4.7-build-fast) = %+v, %v; want twice grok-4.7's, $4/$12", pr, ok)
 	}
 	// an effort is read off any id, not only Grok's
 	// (TestEffortIDPricedAsItsModel)
@@ -118,17 +126,16 @@ func TestCursorGrokFastPrice(t *testing.T) {
 		}
 	}
 	// elsewhere a fast id is not Cursor's fast mode (Grok's own
-	// grok-4.7-build-fast is priced as Grok's, TestGrokBuildFastPrice)
+	// grok-4.7-build-fast is priced as Grok's, by its maker's price too,
+	// TestGrokBuildFastPrice)
 	grok := Provider{ID: "grok", Name: "Grok", Account: &Account{plugin: &plugin.Provider{ID: "grok"}}}
 	for _, id := range []string{"grok-4.7-fast", "grok-4.7-low-fast"} {
 		if pr, ok := grok.ListPrice(id); ok {
 			t.Errorf("grok ListPrice(%q) = %+v; want unpriced", id, pr)
 		}
 	}
-	for _, id := range []string{"grok-4.7-fast", "grok-4.7-build-fast"} {
-		if pr, ok := MakerPrice(id); ok {
-			t.Errorf("MakerPrice(%q) = %+v; want unpriced", id, pr)
-		}
+	if pr, ok := MakerPrice("grok-4.7-fast"); ok {
+		t.Errorf("MakerPrice(grok-4.7-fast) = %+v; want unpriced", pr)
 	}
 }
 
@@ -224,7 +231,10 @@ func TestFactoryFastPrice(t *testing.T) {
 // "a fast variant with twice the output speed at twice the price"),
 // whether the built-in or the Grok plugin serves it: a routing group of
 // Cursor's and Grok's Grok 4.7 fast counted no cost for Grok's calls
-// (TradingLife on Discord). Elsewhere the id stays unpriced.
+// (TradingLife on Discord). Another account's list doesn't have the id;
+// its maker's price (a call read from Grok Build's own session file, a
+// provider removed since: MakerPrice) is twice grok-4.7's too, at a
+// vendor's path, a window and an effort (lingran7031 on X).
 func TestGrokBuildFastPrice(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -262,11 +272,37 @@ func TestGrokBuildFastPrice(t *testing.T) {
 			t.Errorf("ListPrice(grok-4.6-build-fast) = %+v; want unpriced", pr)
 		}
 	}
-	// not a Grok account: not Grok Build's fast variant
+	// not a Grok account: not in its list
 	for _, p := range []Provider{{ID: "grok"}, {ID: "cursor", Account: &Account{Agent: "cursor"}}} {
 		if pr, ok := p.ListPrice("grok-4.7-build-fast"); ok {
 			t.Errorf("%s ListPrice(grok-4.7-build-fast) = %+v; want unpriced", p.ID, pr)
 		}
+	}
+	for _, id := range []string{"grok-4.7-build-fast", "GROK-4.7-Build-Fast", " grok-4.7-build-fast ",
+		"grok-4.7-build-fast@500k", "x-ai/grok-4.7-build-fast", "grok-4.7-build-fast-high"} {
+		pr, ok := MakerPrice(id)
+		if !ok || pr.Input != 4 || pr.Output != 12 || pr.CacheRead != 1 {
+			t.Errorf("MakerPrice(%q) = %+v, %v; want twice grok-4.7's, $4/$12/$1", id, pr, ok)
+			continue
+		}
+		if long := pr.At(300000); long.Input != 8 || long.Output != 24 || long.CacheRead != 2 {
+			t.Errorf("MakerPrice(%q) past 200k = %+v; want $8/$24/$2", id, long)
+		}
+	}
+	// it is not named as the model it is twice of
+	if got := PricedName("grok-4.7-build-fast"); got != "grok-4.7-build-fast" {
+		t.Errorf("PricedName(grok-4.7-build-fast) = %q; want it as it is", got)
+	}
+	// unpriced: a model no catalog prices, a suffix xAI gives no price for,
+	// another vendor's, and a -fast that only ends like one
+	for _, id := range []string{"grok-4.6-build-fast", "grok-4.7-build-mini", "grok-4.7-build-faster",
+		"gpt-5.5-build-fast", "grok-build-fast", "xgrok-4.7-build-fast"} {
+		if pr, ok := MakerPrice(id); ok {
+			t.Errorf("MakerPrice(%q) = %+v; want unpriced", id, pr)
+		}
+	}
+	if pr, ok := MakerPrice("grok-4.7"); !ok || pr.Input != 2 {
+		t.Errorf("MakerPrice(grok-4.7) = %+v, %v; want $2", pr, ok)
 	}
 }
 
