@@ -36,15 +36,16 @@ import (
 // unused, at codexKeepAge (the backend ends a connection at 60 minutes),
 // and the oldest past codexKeepMax.
 //
-// The turn goes as a delta when every field but input, client_metadata
-// and stream_options is as the last turn sent it, and its input starts
+// The turn goes as a delta when every field but input, client_metadata,
+// stream_options and max_output_tokens is as the last turn sent it, and its input starts
 // with the last turn's input and then that turn's output items
 // (response.output_item.done, in order), each item compared as codexSocketItem
 // has it, or as it comes back after magpie handed it on (codexRelayedItem):
 // a message without its phase, which phase.go gives one and a translated
 // turn rebuilds with none, a function call with its arguments as the JSON
 // they say, and reasoning written as text, which reasoning_content.go
-// makes a summary. Anything else
+// makes a summary, or as the same text in any shape magpie carries it
+// in (codexSaid). Anything else
 // goes whole on the kept socket, as Codex sends it, and the log says why
 // (codexWholeWhy).
 // What is compared is the body as it goes, after masking and every
@@ -107,9 +108,12 @@ type codexKept struct {
 	// turnless is each of output without its metadata, where that is a
 	// turn_id alone (codexTurnlessItem); zero where it isn't
 	turnless []codexTurnless
-	replyID  string
-	copilot  bool // Copilot's socket (copilotCreate)
-	relay    bool // a relay's (provider.SocketRelay)
+	// said is what each of output that is reasoning with its text in it
+	// says (codexSaid); zero for any other
+	said    []codexSaid
+	replyID string
+	copilot bool // Copilot's socket (copilotCreate)
+	relay   bool // a relay's (provider.SocketRelay)
 
 	// what tells a live socket from a dead one (codex_socket_alive.go)
 	wire    *codexWire
@@ -293,7 +297,13 @@ func codexShape(body []byte) (*codexTurnShape, bool) {
 	s := &codexTurnShape{fields: map[string]string{}, input: input, sums: make([]itemSum, len(input))}
 	for k, v := range top {
 		switch k {
-		case "input", "client_metadata", "stream_options":
+		// max_output_tokens is this reply's limit, not the conversation's
+		// state: OpenCode lowers it every turn as the prompt grows, and
+		// magpie fills in or lowers it by the prompt's size
+		// (roomedOutput), so a conversation compared on it never went
+		// as a delta (#10640: every turn to opencode.ai whole, 330 KB
+		// growing to 963 KB). The delta still carries the new value.
+		case "input", "client_metadata", "stream_options", "max_output_tokens":
 			continue
 		}
 		var b bytes.Buffer
@@ -394,7 +404,7 @@ func (k *codexKept) delta(body []byte, s *codexTurnShape, translated, rebuilt bo
 	}
 	n := len(k.input)
 	for i, sum := range k.output {
-		if n < len(s.sums) && (s.sums[n] == sum || k.asRelayed(i, s, n) || k.replayedTurnless(i, s, n)) {
+		if n < len(s.sums) && (s.sums[n] == sum || k.asRelayed(i, s, n) || k.replayedTurnless(i, s, n) || k.saidAgain(i, s, n)) {
 			n++
 			continue
 		}
@@ -473,6 +483,109 @@ func (k *codexKept) replayedTurnless(i int, s *codexTurnShape, n int) bool {
 	}
 	t := k.turnless[i]
 	return s.sums[n] == t.sum || codexLooselyIs(t.relayed, s, n)
+}
+
+// saidAgain says s's input item n is k's output item i, a reasoning item
+// that carried its text, come back as the same text in another shape
+// (codexSaid).
+func (k *codexKept) saidAgain(i int, s *codexTurnShape, n int) bool {
+	return i < len(k.said) && codexSaysAgain(k.said[i], s.input[n])
+}
+
+// codexSaid is what a reasoning item an upstream wrote with its text in
+// it says, as that text can come back once magpie has handed it on:
+// a digest of each way it may be written (texts; none for an item with
+// no text, such as one only sealed) and of its seal (zero for none).
+//
+// magpie itself carries such a text over in another shape each time:
+// to a Responses client as one summary of its own (magpieMadeReasoning),
+// from a Chat client's reasoning_content as a reasoning_text part with no
+// summary (the replay rebuild in responses.go), and to an upstream that
+// wants it back with the summary copied into a reasoning_text part
+// (withReasoningText). So the item never came back as the upstream wrote
+// it, and every turn after a DeepSeek reply's reasoning went whole
+// (#10640, opencode-go: "the last reply's item 2 of 4 is not next in the
+// input (reasoning is; …)"). A Chat client is streamed a summary's parts
+// with a blank line between them, so that is one of the ways too.
+type codexSaid struct {
+	texts []itemSum
+	seal  itemSum
+}
+
+// codexReasoningParts is a reasoning item's text parts and seal, false
+// for any other item.
+func codexReasoningParts(raw []byte) (content, summary []rText, seal string, ok bool) {
+	var it struct {
+		Type    string  `json:"type"`
+		Summary []rText `json:"summary"`
+		Content []rText `json:"content"`
+		Seal    string  `json:"encrypted_content"`
+	}
+	if decodeJSONView(raw, &it) != nil || it.Type != "reasoning" {
+		return nil, nil, "", false
+	}
+	return it.Content, it.Summary, it.Seal, true
+}
+
+// codexJoined is parts' text joined by sep, only those of typ if typ
+// isn't empty.
+func codexJoined(parts []rText, typ, sep string) string {
+	var b strings.Builder
+	first := true
+	for _, p := range parts {
+		if typ != "" && p.Type != typ {
+			continue
+		}
+		if !first {
+			b.WriteString(sep)
+		}
+		first = false
+		b.WriteString(p.Text)
+	}
+	return b.String()
+}
+
+// codexSaidOf is raw's codexSaid, zero for an item that isn't reasoning
+// or carries no text.
+func codexSaidOf(raw []byte) codexSaid {
+	content, summary, seal, ok := codexReasoningParts(raw)
+	if !ok {
+		return codexSaid{}
+	}
+	var said codexSaid
+	for _, t := range []string{
+		codexJoined(content, "reasoning_text", ""),
+		codexJoined(summary, "", ""),
+		codexJoined(summary, "", "\n\n"),
+	} {
+		if sum := sha256.Sum256([]byte(t)); t != "" && !slices.Contains(said.texts, sum) {
+			said.texts = append(said.texts, sum)
+		}
+	}
+	if len(said.texts) > 0 && seal != "" {
+		said.seal = sha256.Sum256([]byte(seal))
+	}
+	return said
+}
+
+// codexSaysAgain says raw is a reasoning item whose text, its
+// reasoning_text parts or else its summaries, is one of the ways want's
+// may come back, and whose seal, if it has one, is want's own. An item
+// that carries no text, or another seal, is never taken so: what it
+// holds can't be told.
+func codexSaysAgain(want codexSaid, raw []byte) bool {
+	if len(want.texts) == 0 {
+		return false
+	}
+	content, summary, seal, ok := codexReasoningParts(raw)
+	if !ok || seal != "" && sha256.Sum256([]byte(seal)) != want.seal {
+		return false
+	}
+	t := codexJoined(content, "reasoning_text", "")
+	if t == "" {
+		t = codexJoined(summary, "", "")
+	}
+	return t != "" && slices.Contains(want.texts, sha256.Sum256([]byte(t)))
 }
 
 // codexWithoutTurnID is raw without its metadata, when that metadata is

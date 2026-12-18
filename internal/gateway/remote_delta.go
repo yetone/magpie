@@ -75,6 +75,9 @@ type itemMark struct {
 	// turnless is sum without the item's metadata, where that is a
 	// turn_id alone (codexWithoutTurnID); zero where it isn't
 	turnless itemSum
+	// said is what a reasoning item with its text in it says
+	// (codexSaid), which the client's copy may carry in another shape
+	said codexSaid
 }
 
 // remoteSent is one turn sent a remote magpie and answered.
@@ -88,9 +91,9 @@ type remoteSent struct {
 }
 
 func (t *remoteSent) size() int {
-	n := len(t.input)*sha256.Size + len(t.output)*(64+2*sha256.Size) + len(t.id)
+	n := len(t.input)*sha256.Size + len(t.output)*(64+3*sha256.Size) + len(t.id)
 	for _, m := range t.output {
-		n += len(m.typ) + len(m.id) + len(m.callID)
+		n += len(m.typ) + len(m.id) + len(m.callID) + len(m.said.texts)*sha256.Size
 	}
 	return n
 }
@@ -243,6 +246,7 @@ func markOf(item []byte) itemMark {
 	if bare, ok := codexWithoutTurnID(item); ok {
 		m.turnless, _ = codexSocketItem(bare)
 	}
+	m.said = codexSaidOf(item)
 	return m
 }
 
@@ -271,7 +275,12 @@ func marksMatch(want []itemMark, items []json.RawMessage) bool {
 		if !got.known {
 			return false
 		}
-		if got.sum != w.sum && (w.turnless == (itemSum{}) || got.sum != w.turnless || !codexNoMetadata(items[i])) {
+		// A reasoning item's text comes back in the shape magpie gives
+		// it on each side (codexSaid): to this magpie's client as the
+		// other magpie made it, and to the other magpie with
+		// withReasoningText's copy of it, when its model wants it back.
+		if got.sum != w.sum && (w.turnless == (itemSum{}) || got.sum != w.turnless || !codexNoMetadata(items[i])) &&
+			!codexSaysAgain(w.said, items[i]) {
 			return false
 		}
 	}

@@ -910,10 +910,12 @@ type codexSocketBody struct {
 	shapes []codexItemShape
 	// turnless: output without a turn_id's metadata (codexKept.turnless)
 	turnless []codexTurnless
-	pending  []byte
-	done     bool
-	err      error
-	closed   atomic.Bool
+	// said: what output's reasoning says (codexKept.said)
+	said    []codexSaid
+	pending []byte
+	done    bool
+	err     error
+	closed  atomic.Bool
 }
 
 // frame is the socket's next frame, nil for one the reply leaves out.
@@ -950,6 +952,7 @@ func (b *codexSocketBody) frame() ([]byte, error) {
 				b.relayed = append(b.relayed, relayed)
 				b.shapes = append(b.shapes, codexShapeOf([]byte(it.Raw)))
 				b.turnless = append(b.turnless, codexTurnlessItem([]byte(it.Raw)))
+				b.said = append(b.said, codexSaidOf([]byte(it.Raw)))
 			} else {
 				b.shape = nil
 			}
@@ -961,7 +964,7 @@ func (b *codexSocketBody) frame() ([]byte, error) {
 			// from this one
 			b.k.fields, b.k.input = b.shape.fields, b.shape.sums
 			b.k.output, b.k.sealed, b.k.relayed, b.k.shapes, b.k.replyID = b.output, b.sealed, b.relayed, b.shapes, id
-			b.k.turnless = b.turnless
+			b.k.turnless, b.k.said = b.turnless, b.said
 			codexKeepPut(b.k)
 		} else {
 			b.k.closeNormally()

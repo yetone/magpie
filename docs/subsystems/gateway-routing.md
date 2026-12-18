@@ -5725,7 +5725,15 @@ whole conversation every turn. Codex says `store: false`, so
   (`codexWithoutTurnID`, `codexNoMetadata`; #10297). A `turn_id` that
   differs, `metadata` the input has of its own, or other metadata on the
   reply's item still differ (`TestRemoteOutputNormalizationKeepsContentBoundaries`,
-  `TestTwoHopRemoteMagpieMetadataTurnIDGoesAsDeltas`).
+  `TestTwoHopRemoteMagpieMetadataTurnIDGoesAsDeltas`). A reasoning item
+  with its text in it also matches an item of the same text in another
+  shape, its `reasoning_text` parts or else its summaries, with no seal
+  or the reply's own (`codexSaid`, as on the kept socket): the other
+  magpie hands its reasoning on as one summary, and for a model that
+  wants it back (`replaysReasoning`) this magpie copies the summary into
+  a `reasoning_text` part (`withReasoningText`), so the reasoning never
+  came back as the reply had it (#10640,
+  `TestRemoteTurnTakesReasoningBackAsText`).
   Arguments strings, function names, text and other content still count.
   An unreadable item never matches.
   Anything else goes whole: an edited or shortened history, another
