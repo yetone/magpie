@@ -11,6 +11,7 @@
 // ticks (accountsbox.js).
 import "./modelorder.js";
 import "./accountsbox.js";
+import "./acctfind.js";
 (() => {
   const GROUPS = [
     ["Routing", ["Routing", "Rate limited", "Stays", "Resets", "Warm up", "Check in", "Claude Code", "Fallback", "Rests", "Errors", "Streaming"]],

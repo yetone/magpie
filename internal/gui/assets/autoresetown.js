@@ -11,6 +11,10 @@
 // Avalon on Discord: it was only on the accounts' cards, not in the
 // window's Settings. The row shows while a Codex account is there
 // (codexUsers): one removed has no row, its switch still saved or not.
+
+// each account's rows folded under their count over eight (acctfind.js)
+import "./acctfind.js";
+
 // nextWarmTime: the time a daily warm-up's + adds, 5 hours after the last
 window.nextWarmTime = function (ats) {
   const [h, m] = (ats[ats.length - 1] || "06:00").split(":").map(Number);
@@ -68,7 +72,7 @@ window.autoResetOwnPaint = function (s) {
   warmAtOwnPaint(s);
   const head = $("#codexAutoResetRow");
   const list = head.parentElement;
-  list.querySelectorAll(".ar-own").forEach((r) => r.remove());
+  list.querySelectorAll(".ar-own, .acct-fold").forEach((r) => r.remove());
   const on = s.codexAutoReset || [];
   // the accounts there are, not the ones a switch was saved for: an
   // account removed before its switch went with it (provider's
@@ -127,6 +131,7 @@ window.autoResetOwnPaint = function (s) {
     after.after(r);
     after = r;
   }
+  acctFoldRows([...list.querySelectorAll(".ar-own")], "codexReset");
   renderResetLead(s, head.hidden);
   renderResetDays(s, head.hidden);
   renderResetWait(s, head.hidden);
@@ -321,7 +326,7 @@ function warmAtOwnPaint(s) {
 function warmAtOwnFor(s, agent, listSel, lastSel) {
   const list = $(listSel), last = $(lastSel);
   if (!list || !last) return;
-  list.querySelectorAll(".warm-own").forEach((r) => r.remove());
+  list.querySelectorAll(".warm-own, .acct-fold").forEach((r) => r.remove());
   const own = s[agent + "WarmAtOf"] || {};
   const users = [...(s[agent + "Users"] || [])];
   const allAt = s[agent + "WarmAt"], allAts = s[agent + "WarmAts"];
@@ -363,4 +368,5 @@ function warmAtOwnFor(s, agent, listSel, lastSel) {
     r.append(who, box);
     last.before(r); // Warm up now stays last
   }
+  acctFoldRows([...list.querySelectorAll(".warm-own")], agent + "Warm");
 }

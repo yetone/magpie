@@ -3675,6 +3675,22 @@ body.panel .row.provider.pv-added::before { border-radius: 10px; }
 .login-pick-none { padding: 9px 11px; }
 .login-pick-errors { margin: 0; padding: 8px 11px 8px 26px; border-bottom: 1px solid var(--line-2); overflow-wrap: anywhere; color: var(--fg-2); font-size: 12.5px; }
 .login-pick-errors:empty { display: none; }
+/* a search over many accounts at the box's head, Select at its end, and
+   the first account it leaves unruled under it (acctfind.js) */
+.acct-find .login-pick-start { flex: none; margin: 0; }
+.accts .acc.acct-first { border-top: 0; }
+.accts .acct-find-none + .acc { border-top: 1px solid var(--line-2); }
+/* a list with a line per account folded under its count: a disclosure,
+   its chevron turning as Advanced's does */
+.acct-fold-btn { display: inline-flex; align-items: center; gap: 5px; width: max-content; height: auto; padding: 2px 0; font-size: 12px; line-height: 18px; color: var(--fg-2); background: none; border: 0; font-variant-numeric: tabular-nums; cursor: pointer; transition: color .12s ease; }
+.acct-fold-btn::after { content: ""; flex: none; width: 10px; height: 10px; background: var(--muted); transition: transform .2s var(--ease-out), background-color .12s ease;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3.6 1.6 7 5 3.6 8.4' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3.6 1.6 7 5 3.6 8.4' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
+.acct-fold-btn[aria-expanded="true"]::after { transform: rotate(90deg); }
+@media (hover: hover) and (pointer: fine) { .acct-fold-btn:hover { color: var(--fg); } .acct-fold-btn:hover::after { background: var(--fg-2); } }
+.acct-fold-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+@media (prefers-reduced-motion: reduce) { .acct-fold-btn, .acct-fold-btn::after { transition: none; } }
+.acct-proxies > .acct-fold-btn { justify-self: start; }
 .editor .accts .agy-on { display: flex; align-items: flex-start; gap: 7px; padding: 8px 11px; font-size: 12px; line-height: 18px; border-top: 1px solid var(--line-2); overflow-wrap: anywhere; }
 .editor .accts .agy-on::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); margin-top: 6px; }
 .editor .accts .switch-only, .editor .accts .restart-app, .editor .accts .pool-ends { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 34px; padding: 6px 11px; font-size: 12px; border-top: 1px solid var(--line-2); }
