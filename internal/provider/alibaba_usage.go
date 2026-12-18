@@ -24,7 +24,8 @@ package provider
 // client does, from whichever per<N><Unit> pairs the reply has. Only the
 // personal plan's API is known. The Qwen AI platform's plan is read the
 // same way at its own console, with a sign-in to the platform instead of
-// an access key (qianwen_plan.go); Qwen Cloud's sits behind a console that
+// an access key (qianwen_plan.go), and so is this plan in Beijing, the
+// same service, while its provider has no access key; Qwen Cloud's sits behind a console that
 // takes a browser sign-in, so it has no card (#5829).
 //
 // A RAM user's key is refused by the console (BailianGateway.Team.
@@ -151,7 +152,10 @@ func aliPlanQuotas(ctx context.Context) []SubscriptionQuota {
 			continue
 		}
 		if p.AccessKeyID == "" || p.SecretAccessKey == "" {
-			if AsksAccessKey(p) != "" {
+			// Beijing's is read with a sign-in to the Qwen AI platform
+			// instead, the same service, whose card says what to give
+			// without one (qianwenPlanQuotas)
+			if AsksAccessKey(p) != "" && !QianwenPlan(p) {
 				keyless = append(keyless, job{p, site})
 			}
 			continue

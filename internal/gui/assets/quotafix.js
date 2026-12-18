@@ -6,9 +6,10 @@
 // panel's, full or Minimal, its words turned into the button, so the card
 // keeps its size. A Qwen AI platform plan's sign-in starts at once, the
 // one the editor's link starts (qianwenplan.js), and the card is read
-// again when it ends. A Baidu Cloud console's or a StepFun sign-in is
-// brought by a bookmarklet and pasted in the editor, so those open the
-// provider's editor, in the main window from the panel.
+// again when it ends: a card read with a key's own sign-in
+// (q.signInKey) signs that key in. A Baidu Cloud console's or a StepFun
+// sign-in is brought by a bookmarklet and pasted in the editor, so those
+// open the provider's editor, in the main window from the panel.
 const QWEN = /^(this plan's usage is told only to a sign-in on|signed out of) the Qwen AI platform/;
 const BROUGHT = /^signed out of the Baidu Cloud console|^signed out of StepFun|sign in to StepFun in the provider's settings$/;
 
@@ -45,7 +46,7 @@ window.quotaFix = (q, e, page) => {
   b.title = qwen ? t("Sign in to the Qwen AI platform ↗") : t("Open settings");
   const busy = (on) => page ? (b.disabled = on) : b.setAttribute("aria-disabled", on);
   const wait = () => { busy(true); b.textContent = t("Approve the sign-in in your browser…"); };
-  if (qwen && window.qianwenPending?.(id)) wait();
+  if (qwen && window.qianwenPending?.(id, q.signInKey)) wait();
   b.onclick = async (ev) => {
     ev.stopPropagation();
     if (b.getAttribute("aria-disabled") === "true") return;
@@ -54,7 +55,7 @@ window.quotaFix = (q, e, page) => {
     try {
       await import("./qianwenplan.js");
       // read again when it ends: signed in, the windows; else the notice
-      await qianwenSignIn(id, () => quotaRefresh(q).click());
+      await qianwenSignIn(id, () => quotaRefresh(q).click(), q.signInKey);
       wait();
     } catch (err) {
       busy(false);

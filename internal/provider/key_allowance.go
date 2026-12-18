@@ -149,7 +149,8 @@ func accountPlanWindows(ctx context.Context, q Provider) (keyReading, error) {
 		}
 		c = stepPlanQuota(q.Via(ctx), q, stepPlanSessionFor(q))
 	case "qianwen":
-		if !QianwenSignedIn(q.ID) {
+		// the key's own account's sign-in, else the provider's
+		if _, _, ok := qianwenSessionOf(q); !ok {
 			return keyReading{}, nil
 		}
 		c = qianwenPlanQuota(q.Via(ctx), q)
@@ -380,7 +381,10 @@ func keyCardTag(p Provider) string {
 			}
 			return keyTag("stepfun", p.ID)
 		case "qianwen":
-			return keyTag("qianwen", p.ID)
+			// the sign-in it is read with: its own account's, if it has
+			// one (qianwenPlanQuotas)
+			account, _, _ := qianwenSessionOf(p)
+			return qianwenCardTag(account)
 		case "qianfan":
 			// the sign-in it is read with: its own account's, if it has
 			// one (qianfanPlanQuotas)

@@ -239,9 +239,12 @@ func QianfanEnded(id string) bool {
 }
 
 // KeySignInInfo is a key's own sign-in as its row tells it: that it has
-// one (the cookie never goes to the page), and whether the vendor ended it.
+// one (the cookie or token never goes to the page), whether the vendor
+// ended it, and who it is, where the vendor named them (the Qwen AI
+// platform's email).
 type KeySignInInfo struct {
-	Ended bool `json:"ended,omitempty"`
+	Ended bool   `json:"ended,omitempty"`
+	Who   string `json:"who,omitempty"`
 }
 
 // qianfanKeyInfo is the key's own console sign-in for its row; nil with

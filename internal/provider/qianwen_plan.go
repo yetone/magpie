@@ -26,7 +26,16 @@ package provider
 //     their reset times.
 //
 // The sign-in is kept in qianwen-auth.json beside providers.json, readable
-// by the user alone, one per provider, as StepFun's is (stepfun_plan.go).
+// by the user alone, one per provider, as StepFun's is (stepfun_plan.go),
+// and one for each key that has its own (qianwenKeyEntry): keys of two
+// accounts in one provider, each read with its own account's sign-in, as
+// Baidu Qianfan's are (qianfan_plan.go).
+//
+// Alibaba Cloud Bailian's Token Plan in Beijing (token-plan.cn-beijing.
+// maas.aliyuncs.com) is the same service: one sk-sp- key works at both
+// hosts, and Alibaba's support says so (cxzlw on Discord). Its usage is
+// read with the same sign-in, when its provider has no AccessKey ID and
+// Secret; with them, alibaba_usage.go reads it as before.
 
 import (
 	"bytes"
@@ -44,6 +53,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -63,20 +73,37 @@ const (
 	qianwenUA       = "qianwen-cli/1.10.0"
 	qianwenRegion   = "cn-beijing"
 	qianwenPlanHost = "token-plan.maas.qianwenaiapi.com"
+	// bailianPlanHost is Alibaba Cloud Bailian's Token Plan in Beijing,
+	// the same service under Alibaba Cloud's name
+	bailianPlanHost = "token-plan.cn-beijing.maas.aliyuncs.com"
 )
 
-// QianwenPlan says p is on the Qwen AI platform's Token Plan, whose usage
-// magpie reads with a sign-in to the platform.
+// QianwenPlan says p is on the Qwen AI platform's Token Plan, or Alibaba
+// Cloud Bailian's in Beijing, whose usage magpie reads with a sign-in to
+// the platform.
 func QianwenPlan(p Provider) bool {
 	if p.Account != nil {
 		return false
 	}
 	for _, base := range []string{p.Chat, p.Anthropic, p.Responses} {
-		if hostOf(base) == qianwenPlanHost {
+		if h := hostOf(base); h == qianwenPlanHost || h == bailianPlanHost {
 			return true
 		}
 	}
 	return false
+}
+
+// qianwenOnBailian says p is a QianwenPlan on Alibaba Cloud's host, whose
+// usage its AccessKey ID and Secret read too (alibaba_usage.go).
+func qianwenOnBailian(p Provider) bool {
+	site, ok := aliPlanSite(p)
+	return ok && site.region == qianwenRegion
+}
+
+// QianwenByAccessKey says p's usage is read with its account's access key
+// (aliPlanQuotas), not a sign-in to the platform.
+func QianwenByAccessKey(p Provider) bool {
+	return qianwenOnBailian(p) && p.AccessKeyID != "" && p.SecretAccessKey != ""
 }
 
 // qianwenSession is a sign-in on the platform.
@@ -126,65 +153,213 @@ func saveQianwen(all map[string]qianwenSession) error {
 	return writeFileAtomic(qianwenPath(), b)
 }
 
-// QianwenSignedIn reports whether magpie has a sign-in for the provider,
-// reading the file once until it changes: a provider list asks it on
-// every poll.
-func QianwenSignedIn(id string) bool {
-	s, ok := qianwenSignIn(id)
+// QianwenSignedIn reports whether magpie has a sign-in kept under entry
+// (a provider's id, or QianwenKeyEntry's for a key's own), reading the
+// file once until it changes: a provider list asks it on every poll.
+func QianwenSignedIn(entry string) bool {
+	s, ok := qianwenSignIn(entry)
 	return ok && s.Access != ""
 }
 
-// QianwenAccount is who the provider's sign-in is, as the platform named
-// them: an email, or "" when it gave none.
-func QianwenAccount(id string) string {
-	s, _ := qianwenSignIn(id)
+// QianwenAccount is who the sign-in kept under entry is, as the platform
+// named them: an email, or "" when it gave none.
+func QianwenAccount(entry string) string {
+	s, _ := qianwenSignIn(entry)
 	return s.Email
 }
 
-func qianwenSignIn(id string) (qianwenSession, bool) {
+func qianwenSignIn(entry string) (qianwenSession, bool) {
+	s, ok := qianwenSignIns()[entry]
+	return s, ok
+}
+
+// qianwenSignIns is every sign-in kept, by entry; nil when the file can't
+// be read.
+func qianwenSignIns() map[string]qianwenSession {
 	all, err := filememo.Read("qianwen-auth", qianwenPath(), func(b []byte) (map[string]qianwenSession, error) {
 		m := map[string]qianwenSession{}
 		return m, json.Unmarshal(b, &m)
 	})
 	if err != nil {
-		return qianwenSession{}, false
+		return nil
 	}
-	s, ok := all[id]
-	return s, ok
+	return all
 }
 
-// SignOutQianwen forgets the provider's sign-in, and no other's.
-func SignOutQianwen(id string) error {
-	CancelQianwenSignIn(id)
+// qianwenKeyEntry is where the sign-in of the account key ref (a key's
+// id) belongs to is kept: beside the provider's, under its id and the
+// key's. A provider id has no "#" (Slug).
+func qianwenKeyEntry(id, ref string) string { return id + "#" + strings.ToLower(ref) }
+
+// QianwenKeyEntry is the entry a sign-in for the provider's key ref (its
+// id, or a unique start of it) is kept under, for the GUI to sign it in
+// and out.
+func QianwenKeyEntry(id, ref string) (string, error) {
+	p, err := Find(id)
+	if err != nil {
+		return "", err
+	}
+	r, ok := p.accountRef(ref)
+	if !ok {
+		return "", fmt.Errorf("%s has no key %q", p.Name, ref)
+	}
+	return qianwenKeyEntry(p.ID, r), nil
+}
+
+// qianwenOwns reports whether entry is the provider id's sign-in or one
+// of its keys'.
+func qianwenOwns(id, entry string) bool {
+	rest, ok := strings.CutPrefix(entry, id)
+	return ok && (rest == "" || rest[0] == '#')
+}
+
+// qianwenSame says two sign-ins are one account: the platform's user id
+// when it gave one, else the access token.
+func qianwenSame(a, b qianwenSession) bool {
+	if a.User != "" || b.User != "" {
+		return a.User == b.User
+	}
+	return a.Access == b.Access
+}
+
+// qianwenSessionOf is where the sign-in p's key in use is read with is
+// kept (entry): the key's own, else the provider's; and the account it
+// is, the first entry (the provider's before its keys') of p's holding
+// a sign-in of the same account. Keys whose sign-ins are one account are
+// one card. ok false when neither has one; account is then p's id.
+func qianwenSessionOf(p Provider) (account, entry string, ok bool) {
+	all := qianwenSignIns()
+	var s qianwenSession
+	entry = p.ID
+	if s, ok = all[qianwenKeyEntry(p.ID, keyID(p.Key))]; p.Key != "" && ok && s.Access != "" {
+		entry = qianwenKeyEntry(p.ID, keyID(p.Key))
+	} else if s, ok = all[p.ID]; !ok || s.Access == "" {
+		return p.ID, "", false
+	}
+	account = entry
+	for e, o := range all {
+		if e < account && o.Access != "" && qianwenOwns(p.ID, e) && qianwenSame(o, s) {
+			account = e
+		}
+	}
+	return account, entry, true
+}
+
+// qianwenKeyInfo is the key's own sign-in to the platform for its row;
+// nil with none, or on a provider not on the plan.
+func (p Provider) qianwenKeyInfo(key string) *KeySignInInfo {
+	if key == "" || !QianwenPlan(p) {
+		return nil
+	}
+	s, ok := qianwenSignIn(qianwenKeyEntry(p.ID, keyID(key)))
+	if !ok || s.Access == "" {
+		return nil
+	}
+	return &KeySignInInfo{Who: s.Email}
+}
+
+// SignOutQianwen forgets the sign-in kept under entry (a provider's id,
+// or a key's own), and no other: a provider's keys' own stay.
+func SignOutQianwen(entry string) error { return dropQianwen(entry) }
+
+// dropQianwen forgets the sign-ins kept under entries, and stops a
+// sign-in under way for them.
+func dropQianwen(entries ...string) error {
+	for _, e := range entries {
+		CancelQianwenSignIn(e)
+	}
 	qianwenMu.Lock()
 	all := loadQianwen()
-	_, had := all[id]
-	delete(all, id)
+	had := false
+	for _, e := range entries {
+		if _, ok := all[e]; ok {
+			delete(all, e)
+			had = true
+		}
+	}
 	var err error
 	if had {
 		err = saveQianwen(all)
 	}
 	qianwenMu.Unlock()
-	qianwenForgetToken(id)
+	for _, e := range entries {
+		qianwenForgetToken(e)
+	}
 	forgetPlanQuotas()
+	forgetKeyAllowances()
 	return err
 }
 
-// forgetQianwen drops the provider's sign-in, when it is removed.
-func forgetQianwen(id string) error { return SignOutQianwen(id) }
+// forgetQianwen drops the provider's sign-in, and its keys', when it is
+// removed.
+func forgetQianwen(id string) error {
+	qianwenMu.Lock()
+	gone := []string{id}
+	for e := range loadQianwen() {
+		if e != id && qianwenOwns(id, e) {
+			gone = append(gone, e)
+		}
+	}
+	qianwenMu.Unlock()
+	return dropQianwen(gone...)
+}
 
-// renameQianwen moves the provider's sign-in with it to its new id.
+// forgetQianwenKeys drops the own sign-ins of the provider's keys refs
+// (key ids), when they are removed.
+func forgetQianwenKeys(id string, refs ...string) error {
+	es := make([]string, len(refs))
+	for i, r := range refs {
+		es[i] = qianwenKeyEntry(id, r)
+	}
+	qianwenMu.Lock()
+	all := loadQianwen()
+	has := slices.ContainsFunc(es, func(e string) bool { _, ok := all[e]; return ok })
+	qianwenMu.Unlock()
+	if !has {
+		return nil
+	}
+	return dropQianwen(es...)
+}
+
+// moveQianwenKey moves a key's own sign-in to the key's new id, when its
+// value is replaced (ReplaceKey).
+func moveQianwenKey(id, was, now string) error {
+	if was == now {
+		return nil
+	}
+	qianwenMu.Lock()
+	defer qianwenMu.Unlock()
+	all := loadQianwen()
+	s, ok := all[qianwenKeyEntry(id, was)]
+	if !ok {
+		return nil
+	}
+	delete(all, qianwenKeyEntry(id, was))
+	all[qianwenKeyEntry(id, now)] = s
+	qianwenForgetToken(qianwenKeyEntry(id, was))
+	return saveQianwen(all)
+}
+
+// renameQianwen moves the provider's sign-in, and its keys', with it to
+// its new id.
 func renameQianwen(from, to string) error {
 	qianwenMu.Lock()
 	defer qianwenMu.Unlock()
 	all := loadQianwen()
-	s, ok := all[from]
-	if !ok {
+	var rests []string // the provider's entry (""), its keys' ("#…")
+	for e := range all {
+		if qianwenOwns(from, e) {
+			rests = append(rests, strings.TrimPrefix(e, from))
+		}
+	}
+	if len(rests) == 0 {
 		return nil
 	}
-	delete(all, from)
-	all[to] = s
-	qianwenForgetToken(from)
+	for _, rest := range rests {
+		all[to+rest] = all[from+rest]
+		delete(all, from+rest)
+		qianwenForgetToken(from + rest)
+	}
 	return saveQianwen(all)
 }
 
@@ -250,10 +425,10 @@ func qianwenPost(ctx context.Context, u, contentType string, body []byte, bearer
 	return res.StatusCode, b, err
 }
 
-// StartQianwenSignIn starts a sign-in to the Qwen AI platform for the
-// provider id: the page the user approves it on, in their browser. magpie
-// waits for the approval itself (QianwenSignInState), until the page runs
-// out.
+// StartQianwenSignIn starts a sign-in to the Qwen AI platform kept under
+// id (a provider's id, or QianwenKeyEntry's for a key's own): the page the
+// user approves it on, in their browser. magpie waits for the approval
+// itself (QianwenSignInState), until the page runs out.
 func StartQianwenSignIn(ctx context.Context, id string) (string, error) {
 	clientID := qianwenUUID()
 	verifier, challenge := qianwenPKCE()
@@ -491,6 +666,10 @@ var errQianwenSession = errors.New("signed out of the Qwen AI platform: sign in 
 // qianwenNoSignIn is why a Qwen AI platform plan's card has no windows
 // while magpie has no sign-in for it.
 func qianwenNoSignIn(p Provider) string {
+	if qianwenOnBailian(p) {
+		// Alibaba Cloud's, whose account's access key reads it too
+		return "this plan's usage is told only to a sign-in on the Qwen AI platform or the account's AccessKey ID and Secret: give either in " + p.Name + "'s settings"
+	}
 	return "this plan's usage is told only to a sign-in on the Qwen AI platform: sign in in " + p.Name + "'s settings"
 }
 
@@ -545,13 +724,14 @@ func qianwenConsole() aliConsole {
 	}
 }
 
-// qianwenReadUsage reads the plan's windows with the provider's sign-in: the
-// console token kept for it, made again once when the console says it
+// qianwenReadUsage reads the plan's windows with the sign-in kept under
+// entry (a provider's, or a key's own): the console token kept for it, made again once when the console says it
 // isn't logged in; a fresh one refused is a sign-in ended. The sign-in's
 // expires is not checked here: the platform answers its token past that
 // time (#5829), so only a refusal is signed out, and a read that failed
 // otherwise is an error, never signed out.
 func qianwenReadUsage(ctx context.Context, id string, now func() time.Time) ([]QuotaWindow, error) {
+	// id is the entry: a provider's id, or a key's own (qianwenKeyEntry)
 	s, ok := qianwenSignIn(id)
 	if !ok || s.Access == "" {
 		return nil, errQianwenSession
@@ -590,15 +770,20 @@ func qianwenReadUsage(ctx context.Context, id string, now func() time.Time) ([]Q
 	}
 }
 
-// qianwenPlanQuota is p's plan as a card, read with its sign-in.
+// qianwenPlanQuota is p's plan as a card, read with the sign-in of p's key
+// in use: its own, else the provider's (qianwenSessionOf).
 func qianwenPlanQuota(ctx context.Context, p Provider) SubscriptionQuota {
 	q := SubscriptionQuota{Provider: p.ID, Name: p.Name, Icon: p.Icon, Plan: aliPlanName, Windows: []QuotaWindow{}}
-	if !QianwenSignedIn(p.ID) {
+	_, entry, ok := qianwenSessionOf(p)
+	if !ok {
 		q.Error, q.NeedsAccessKey = qianwenNoSignIn(p), true
 		return q
 	}
-	q.User = QianwenAccount(p.ID)
-	ws, err := qianwenReadUsage(ctx, p.ID, time.Now)
+	if entry != p.ID {
+		q.SignInKey = keyID(p.Key)
+	}
+	q.User = QianwenAccount(entry)
+	ws, err := qianwenReadUsage(ctx, entry, time.Now)
 	if err != nil {
 		q.Error = err.Error()
 		q.NeedsAccessKey = errors.Is(err, errQianwenSession)
@@ -608,30 +793,96 @@ func qianwenPlanQuota(ctx context.Context, p Provider) SubscriptionQuota {
 	return q
 }
 
-// qianwenPlanQuotas is a card for each Qwen AI platform plan in use: one
-// per provider, as two can be two accounts. One magpie has no sign-in for
-// says so, with the way to its settings.
-func qianwenPlanQuotas(ctx context.Context) []SubscriptionQuota {
-	var jobs []Provider
-	for _, p := range All() {
-		if p.Hidden || p.Off || !QianwenPlan(p) || !wantsCard(ctx, p.ID, "") {
+// qianwenAccount is one platform account among a provider's keys: the
+// provider at the first key of it, the entry the account's card goes by
+// (qianwenSessionOf), and the name its card goes by when there are
+// several.
+type qianwenAccount struct {
+	p       Provider
+	account string
+	signed  bool
+	name    string
+}
+
+// qianwenAccounts is the accounts p's keys in use are of, first to last:
+// a key with its own sign-in (qianwenKeyEntry) is that account's, a key
+// without one the provider's sign-in's, or, with none, one card that says
+// to sign in. Keys of one account are one card, read once. A provider
+// whose keys all go by its own sign-in has the one unnamed card it always
+// had.
+func qianwenAccounts(p Provider) []qianwenAccount {
+	keys := p.KeysOn()
+	if len(keys) == 0 {
+		a, _, ok := qianwenSessionOf(p)
+		return []qianwenAccount{{p: p, account: a, signed: ok}}
+	}
+	var out []qianwenAccount
+	seen := map[string]bool{}
+	for _, k := range keys {
+		q := p
+		q.setFirst(k)
+		a, _, ok := qianwenSessionOf(q)
+		if seen[a] {
 			continue
 		}
-		jobs = append(jobs, p)
+		seen[a] = true
+		out = append(out, qianwenAccount{q, a, ok, KeyShown(k.Name, k.Key)})
+	}
+	if len(out) == 1 {
+		out[0].name = ""
+	}
+	return out
+}
+
+// qianwenCardTag is what the card of the account kept under entry is kept
+// on disk by (keepLast): the provider's id, as before keys had their own,
+// else the entry.
+func qianwenCardTag(entry string) string { return keyTag("qianwen", entry) }
+
+// qianwenPlanQuotas is a card for each Qwen AI platform plan in use: one
+// per provider, as two can be two accounts, and one per account among a
+// provider's keys that carry their own sign-in (qianwenAccounts), named
+// for the account's first key. One magpie has no sign-in for says so,
+// with the way to its settings. Alibaba Cloud's plan in Beijing is read
+// here while its provider has no access key; with one, aliPlanQuotas
+// reads it, and a provider with no sign-in says nothing while another has
+// the access key (its card is the account's, as aliPlanQuotas has it).
+func qianwenPlanQuotas(ctx context.Context) []SubscriptionQuota {
+	all := All()
+	keyed := slices.ContainsFunc(all, func(p Provider) bool { return !p.Hidden && !p.Off && QianwenByAccessKey(p) })
+	var jobs []qianwenAccount
+	for _, p := range all {
+		if p.Hidden || p.Off || !QianwenPlan(p) || QianwenByAccessKey(p) {
+			continue
+		}
+		for _, a := range qianwenAccounts(p) {
+			if !a.signed && keyed && qianwenOnBailian(p) {
+				continue
+			}
+			if wantsCard(ctx, p.ID, a.name) {
+				jobs = append(jobs, a)
+			}
+		}
 	}
 	out := make([]SubscriptionQuota, len(jobs))
 	var wg sync.WaitGroup
-	for i, p := range jobs {
+	for i, a := range jobs {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			out[i] = qianwenPlanQuota(p.Via(ctx), p)
+			out[i] = qianwenPlanQuota(a.p.Via(ctx), a.p)
 			if out[i].Error == "" {
 				// what routing goes by, read just now (KeyAllowance)
-				noteKeyAllowance(p, out[i].Windows, time.Now())
+				noteKeyAllowance(a.p, out[i].Windows, time.Now())
 			}
-			if QianwenSignedIn(p.ID) {
-				out[i] = keepReading(ctx, out[i], keyTag("qianwen", p.ID))
+			if a.name != "" {
+				out[i].User = a.name
+			}
+			if a.signed {
+				out[i] = keepReading(ctx, out[i], qianwenCardTag(a.account))
+			}
+			if a.name != "" {
+				out[i].Key = keyID(a.p.Key) // the account's first key, which names it
 			}
 		}()
 	}

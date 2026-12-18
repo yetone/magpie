@@ -176,7 +176,7 @@ func TestQianwenPlanHost(t *testing.T) {
 	for base, want := range map[string]bool{
 		"https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1":        true,
 		"https://token-plan.maas.qianwenaiapi.com/apps/anthropic":            true,
-		"https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1": false,
+		"https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1": true,
 		"https://token-plan.maas.qwencloudapi.com/compatible-mode/v1":        false,
 		"https://dashscope.aliyuncs.com/compatible-mode/v1":                  false,
 	} {
@@ -295,7 +295,7 @@ func TestQianwenPlanQuotas(t *testing.T) {
 		{ID: "qwen-two", Name: "Qwen Two", Chat: base, Key: "sk-sp-key2"},
 		// signed in, but the platform no longer takes the sign-in
 		{ID: "qwen-old", Name: "Qwen Old", Chat: base, Key: "sk-sp-key3"},
-		// Alibaba Cloud's plan: not this one
+		// Alibaba Cloud's plan: read here too (TestQianwenReadsBailianPlan)
 		{ID: "bailian", Name: "Bailian", Chat: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", Key: "sk-sp-key5"},
 	} {
 		if err := Save(p); err != nil {

@@ -403,6 +403,10 @@ type SubscriptionQuota struct {
 	// by the key's name now (KeyShownOf), a rename before the next read
 	// too (quentin_hsu on X). "" on any other card.
 	Key string `json:"key,omitempty"`
+	// SignInKey is, on a card read with a key's own sign-in (the Qwen AI
+	// platform's, qianwen_plan.go), that key's id: signing in again from
+	// the card signs that key in, not the provider. "" on any other card.
+	SignInKey string `json:"signInKey,omitempty"`
 	// GatewayKey is set on the card of a gateway key a remote magpie gave
 	// this computer (#1547, remote_key_limits.go): the limit that magpie
 	// holds the key to, beside the windows that show it.

@@ -27,6 +27,13 @@
 // is in its Token Plan usage field. Posted to qianfan/{id}/session with
 // the key's ref; its plan is read with it, on a card of its own
 // (provider/qianfan_plan.go). A key without one keeps the provider's.
+//
+// And on the Qwen AI platform's Token Plan (p.qianwenPlan, Alibaba Cloud
+// Bailian's in Beijing too), with more than one key, a fold that signs in
+// to the platform as the key's own account (cxzlw on Discord: like
+// Qianfan's), approved in the browser as the provider's is. Started at
+// qianwen/{id}/signin?ref= the key's id; its plan is read with it, on a
+// card of its own (provider/qianwen_plan.go).
 window.keyEdit = (row, p, k, name) => {
   if (row.querySelector(".key-value-in")) return;
   row.querySelector(".key-note")?.remove();
@@ -64,7 +71,8 @@ window.keyEdit = (row, p, k, name) => {
   };
   const adv = p.keyBalanceAuth ? balanceAuth(p, k, () => done(false))
     : p.keyAccessKey && ((p.keyList || []).length > 1 || k.accessKey) ? accessKey(p, k, () => done(false))
-    : p.qianfanPlan && ((p.keyList || []).length > 1 || k.qianfan) ? qianfanSignIn(p, k, () => done(false)) : null;
+    : p.qianfanPlan && ((p.keyList || []).length > 1 || k.qianfan) ? qianfanSignIn(p, k, () => done(false))
+    : p.qianwenPlan && ((p.keyList || []).length > 1 || k.qianwen) ? qianwenKeySignIn(p, k) : null;
   // also let the pencil edit the key's note/name beside rotating the key
   // (marovole on X); keep a named row that also opens a tall Advanced fold
   // compact so narrow viewports don't wrap the fold off-screen
@@ -190,5 +198,44 @@ function qianfanSignIn(p, k, cancel) {
   // bookmarklet takes the press, or it couldn't be dragged (keyEdit keeps
   // the box open through it)
   box.onmousedown = (e) => e.target.closest("input, a.bookmarklet") || e.preventDefault();
+  return box;
+}
+
+function qianwenKeySignIn(p, k) {
+  const a = k.qianwen, who = keyShown(k);
+  const [box, inner] = advFold({ cls: "key-qianwen", editor: true, open: !!a });
+  const fill = () => {
+    inner.replaceChildren();
+    if (a) {
+      const rm = el("button", "text quiet", t("Remove"));
+      rm.onclick = () => accountAction("qianwen/" + encodeURIComponent(p.id) + "/signout", { ref: k.id }, t("{key}'s plan is read with the provider's sign-in", { key: who }));
+      inner.append(el("span", "state", a.who ? t("Signed in as {user}", { user: a.who }) : t("Signed in")), rm);
+      return;
+    }
+    if (window.qianwenPending?.(p.id, k.id)) {
+      const stop = el("button", "text", t("Cancel"));
+      stop.onclick = () => { qianwenCancel(p.id, k.id); fill(); };
+      inner.append(el("span", "state", t("Approve the sign-in in your browser…")), stop);
+      return;
+    }
+    const go = el("button", "link", t("Sign in to the Qwen AI platform ↗"));
+    go.title = t("Sign in as the account this key belongs to: this key's plan usage is read with it");
+    go.onclick = async () => {
+      go.disabled = true;
+      try {
+        // ended without signing in (Cancel, a failure): the fold again
+        await qianwenSignIn(p.id, (r) => r?.state !== "done" && box.isConnected && fill(), k.id);
+        fill();
+      } catch (e) {
+        go.disabled = false;
+        statusErr(e);
+      }
+    };
+    inner.append(go);
+  };
+  if (window.qianwenSignIn) fill();
+  else import("./qianwenplan.js").then(fill, () => {});
+  // as in balanceAuth: a click on the fold keeps the key's box open
+  box.onmousedown = (e) => e.preventDefault();
   return box;
 }
