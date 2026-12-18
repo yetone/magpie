@@ -77,7 +77,7 @@
      "name": "Where do I get a ModelScope key?",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "ModelScope uses your account's access token, made at modelscope.cn/my/myaccesstoken. Paste it into magpie's ModelScope provider."
+      "text": "ModelScope uses your account's access token, made at modelscope.cn/my/myaccesstoken (China) or modelscope.ai/my/myaccesstoken (Global). Paste it into magpie's ModelScope provider."
      }
     },
     {
@@ -184,7 +184,7 @@
 
     <h2 id="add"><a class="anchor" href="#add">Add ModelScope</a></h2>
     <ol class="steps">
-      <li><b>Add the provider</b>On <span class="ui">Providers</span>, click <span class="ui">＋ Add provider</span>, pick <span class="ui">ModelScope</span>, use your ModelScope access token as the key, paste the key and save.</li>
+      <li><b>Add the provider</b>On <span class="ui">Providers</span>, click <span class="ui">＋ Add provider</span>, pick <span class="ui">ModelScope</span> and its region (China for modelscope.cn, Global for modelscope.ai), use your ModelScope access token as the key, paste the key and save.</li>
       <li><b>Pick it for a tool</b>On <span class="ui">Agents</span>, pick a model such as Qwen/Qwen3-Coder-30B-A3B-Instruct on a tool's row.</li>
     </ol>
     <div class="code"><span class="lang">Terminal</span><button class="copy" data-copy="ms-cli">Copy</button><pre id="ms-cli">magpie claude modelscope/Qwen/Qwen3-Coder-30B-A3B-Instruct
@@ -193,11 +193,11 @@ magpie opencode modelscope/Qwen/Qwen3-235B-A22B-Instruct-2507</pre></div>
 
     <h2 id="endpoint"><a class="anchor" href="#endpoint">Endpoint and token</a></h2>
     <div class="table-wrap"><table>
-      <tr><th>API</th><th>Endpoint</th></tr>
-      <tr><td>Chat Completions</td><td><code>https://api-inference.modelscope.cn/v1</code></td></tr>
-      <tr><td>Responses</td><td><code>https://api-inference.modelscope.cn/v1</code></td></tr>
+      <tr><th>Region</th><th>Chat Completions and Responses</th></tr>
+      <tr><td>China</td><td><code>https://api-inference.modelscope.cn/v1</code></td></tr>
+      <tr><td>Global</td><td><code>https://api-inference.modelscope.ai/v1</code></td></tr>
     </table></div>
-    <p>The key is a ModelScope account's access token, made at modelscope.cn/my/myaccesstoken. ModelScope is not Alibaba Cloud's DashScope: a DashScope key goes in the <a href="/docs/qwen">Qwen</a> provider, and neither works on the other. A provider added by hand at api-inference.modelscope.cn is taken as ModelScope too.</p>
+    <p>The key is a ModelScope account's access token, made at modelscope.cn/my/myaccesstoken, or at modelscope.ai/my/myaccesstoken for ModelScope Global, a separate account with its own models and Magicubes. Pick the region the token was made on. ModelScope is not Alibaba Cloud's DashScope: a DashScope key goes in the <a href="/docs/qwen">Qwen</a> provider, and neither works on the other. A provider added by hand at api-inference.modelscope.cn or api-inference.modelscope.ai is taken as ModelScope too.</p>
 
     <h2 id="models"><a class="anchor" href="#models">Models</a></h2>
     <p>ModelScope's model names carry their organisation, written as they are: Qwen/Qwen3-Coder-30B-A3B-Instruct, Qwen/Qwen3-235B-A22B-Instruct-2507, Qwen/Qwen3-235B-A22B-Thinking-2507, ZhipuAI/GLM-4.6, ZhipuAI/GLM-4.5, among others. magpie takes their names and context from models.dev's modelscope catalog. On the command line, write <code>modelscope/</code> then the name.</p>
@@ -219,7 +219,7 @@ magpie opencode modelscope/Qwen/Qwen3-235B-A22B-Instruct-2507</pre></div>
     <h3>How do I use ModelScope in Claude Code?</h3>
     <p>Add ModelScope in magpie with your access token as the key, then pick Qwen/Qwen3-Coder-30B-A3B-Instruct on Claude Code's row, or run magpie claude modelscope/Qwen/Qwen3-Coder-30B-A3B-Instruct. ModelScope has no Anthropic endpoint, so magpie converts to Chat Completions.</p>
     <h3>Where do I get a ModelScope key?</h3>
-    <p>ModelScope uses your account's access token, made at modelscope.cn/my/myaccesstoken. Paste it into magpie's ModelScope provider.</p>
+    <p>ModelScope uses your account's access token, made at modelscope.cn/my/myaccesstoken (China) or modelscope.ai/my/myaccesstoken (Global). Paste it into magpie's ModelScope provider.</p>
     <h3>Is ModelScope the same as Alibaba's DashScope?</h3>
     <p>No. ModelScope's API-Inference is at api-inference.modelscope.cn on a ModelScope access token; DashScope takes an Alibaba Cloud key and is magpie's Qwen provider.</p>
     <h3>Does ModelScope work in Codex?</h3>

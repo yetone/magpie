@@ -77,7 +77,7 @@
      "name": "魔搭的 Key 在哪里拿？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "魔搭用 ModelScope 账号的访问令牌，在 modelscope.cn/my/myaccesstoken 创建，粘贴到 magpie 的 ModelScope 供应商里。"
+      "text": "魔搭用 ModelScope 账号的访问令牌，在 modelscope.cn/my/myaccesstoken（中国）或 modelscope.ai/my/myaccesstoken（国际）创建，粘贴到 magpie 的 ModelScope 供应商里。"
      }
     },
     {
@@ -184,7 +184,7 @@
 
     <h2 id="add"><a class="anchor" href="#add">添加魔搭</a></h2>
     <ol class="steps">
-      <li><b>添加供应商</b>在 <span class="ui">供应商</span> 页点 <span class="ui">＋ 添加供应商</span>，选 <span class="ui">ModelScope</span>，把 ModelScope 的访问令牌当 Key 粘贴 Key 并保存。</li>
+      <li><b>添加供应商</b>在 <span class="ui">供应商</span> 页点 <span class="ui">＋ 添加供应商</span>，选 <span class="ui">ModelScope</span> 和它的区域（modelscope.cn 选中国，modelscope.ai 选国际），把 ModelScope 的访问令牌当 Key 粘贴 Key 并保存。</li>
       <li><b>给工具选上</b>在 <span class="ui">Agent</span> 页给某个工具选 Qwen/Qwen3-Coder-30B-A3B-Instruct 这类模型。</li>
     </ol>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="ms-cli">复制</button><pre id="ms-cli">magpie claude modelscope/Qwen/Qwen3-Coder-30B-A3B-Instruct
@@ -193,11 +193,11 @@ magpie opencode modelscope/Qwen/Qwen3-235B-A22B-Instruct-2507</pre></div>
 
     <h2 id="endpoint"><a class="anchor" href="#endpoint">接口与令牌</a></h2>
     <div class="table-wrap"><table>
-      <tr><th>接口</th><th>地址</th></tr>
-      <tr><td>Chat Completions</td><td><code>https://api-inference.modelscope.cn/v1</code></td></tr>
-      <tr><td>Responses</td><td><code>https://api-inference.modelscope.cn/v1</code></td></tr>
+      <tr><th>区域</th><th>Chat Completions 与 Responses</th></tr>
+      <tr><td>中国</td><td><code>https://api-inference.modelscope.cn/v1</code></td></tr>
+      <tr><td>国际</td><td><code>https://api-inference.modelscope.ai/v1</code></td></tr>
     </table></div>
-    <p>Key 是 ModelScope 账号的访问令牌，在 modelscope.cn/my/myaccesstoken 创建。魔搭不是阿里云百炼的 DashScope：百炼的 Key 用在 <a href="/docs/zh/qwen">通义千问</a> 供应商里，两者互不通用。手动添加、地址是 api-inference.modelscope.cn 的供应商，magpie 也认作魔搭。</p>
+    <p>Key 是 ModelScope 账号的访问令牌，在 modelscope.cn/my/myaccesstoken 创建；ModelScope 国际站（modelscope.ai）是另一个账号，模型和 Magicubes 都是它自己的，令牌在 modelscope.ai/my/myaccesstoken 创建。区域选令牌所在的站点。魔搭不是阿里云百炼的 DashScope：百炼的 Key 用在 <a href="/docs/zh/qwen">通义千问</a> 供应商里，两者互不通用。手动添加、地址是 api-inference.modelscope.cn 或 api-inference.modelscope.ai 的供应商，magpie 也认作魔搭。</p>
 
     <h2 id="models"><a class="anchor" href="#models">模型</a></h2>
     <p>魔搭的模型名带组织前缀，原样写：Qwen/Qwen3-Coder-30B-A3B-Instruct、Qwen/Qwen3-235B-A22B-Instruct-2507、Qwen/Qwen3-235B-A22B-Thinking-2507、ZhipuAI/GLM-4.6、ZhipuAI/GLM-4.5 等。magpie 用 models.dev 的 modelscope 目录给出名字和上下文长度。命令行里写成 <code>modelscope/</code> 加模型名。</p>
@@ -219,7 +219,7 @@ magpie opencode modelscope/Qwen/Qwen3-235B-A22B-Instruct-2507</pre></div>
     <h3>魔搭 ModelScope 怎么接入 Claude Code？</h3>
     <p>在 magpie 里添加 ModelScope，把访问令牌当 Key 粘贴，在 Claude Code 那一行选 Qwen/Qwen3-Coder-30B-A3B-Instruct 这类模型，或运行 magpie claude modelscope/Qwen/Qwen3-Coder-30B-A3B-Instruct。魔搭没有 Anthropic 接口，magpie 把请求转换成 Chat Completions。</p>
     <h3>魔搭的 Key 在哪里拿？</h3>
-    <p>魔搭用 ModelScope 账号的访问令牌，在 modelscope.cn/my/myaccesstoken 创建，粘贴到 magpie 的 ModelScope 供应商里。</p>
+    <p>魔搭用 ModelScope 账号的访问令牌，在 modelscope.cn/my/myaccesstoken（中国）或 modelscope.ai/my/myaccesstoken（国际）创建，粘贴到 magpie 的 ModelScope 供应商里。</p>
     <h3>魔搭和阿里云百炼 DashScope 是一回事吗？</h3>
     <p>不是。魔搭 API-Inference 在 api-inference.modelscope.cn，用 ModelScope 访问令牌；百炼 DashScope 用阿里云的 Key，在 magpie 里是通义千问供应商。</p>
     <h3>魔搭能在 Codex 里用吗？</h3>

@@ -33,8 +33,9 @@ func TestBalanceReaders(t *testing.T) {
 		{"siliconflow", readSiliconFlow("¥"), `{"code":20000,"data":{"balance":"0.88","totalBalance":"88.88"}}`, "¥88.88"},
 		{"stepfun", readStepFun("¥"), `{"object":"account","type":"prepaid","balance":26.00,"total_cash_balance":0.00,"total_voucher_balance":26.00}`, "¥26.00"},
 		{"stepfun intl", readStepFun("$"), `{"object":"account","type":"prepaid","balance":0.00,"total_cash_balance":0.00,"total_voucher_balance":0.00}`, "$0.00"},
-		{"modelscope", readModelScope, `{"success":true,"data":{"total_balance":1500,"available_balance":1300,"frozen_amount":200},"request_id":"r1"}`, "1300 魔粒"},
-		{"modelscope half", readModelScope, `{"success":true,"data":{"total_balance":249.5,"available_balance":249.5,"frozen_amount":0}}`, "249.5 魔粒"},
+		{"modelscope", readModelScope("魔粒"), `{"success":true,"data":{"total_balance":1500,"available_balance":1300,"frozen_amount":200},"request_id":"r1"}`, "1300 魔粒"},
+		{"modelscope half", readModelScope("魔粒"), `{"success":true,"data":{"total_balance":249.5,"available_balance":249.5,"frozen_amount":0}}`, "249.5 魔粒"},
+		{"modelscope global", readModelScope("Magicubes"), `{"success":true,"data":{"total_balance":100,"available_balance":80,"frozen_amount":20}}`, "80 Magicubes"},
 	} {
 		got, err := c.read([]byte(c.body))
 		if err != nil || got != c.want {
@@ -177,6 +178,7 @@ func TestBalanceSourceByHost(t *testing.T) {
 		"https://api.stepfun.ai/v1":              "https://api.stepfun.ai/v1/accounts",
 		"https://ollama.com/v1":                  "https://ollama.com/api/balance",
 		"https://api-inference.modelscope.cn/v1": "https://modelscope.cn/openapi/v1/magicubes/balance",
+		"https://api-inference.modelscope.ai/v1": "https://modelscope.ai/openapi/v1/magicubes/balance",
 		"http://localhost:11434/v1":              "",
 		"https://relay.example.com/v1":           "",
 		"https://api.deepseek.com.evil/":         "",
@@ -772,6 +774,15 @@ func TestModelScopeBalance(t *testing.T) {
 	status, body = http.StatusUnauthorized, `{"success":false,"code":"InvalidAuthentication","message":"Invalid authentication: authentication required"}`
 	if _, ok, err := Balance(context.Background(), p); !ok || err == nil || !strings.Contains(err.Error(), "Invalid authentication") {
 		t.Errorf("refused: %v %v, want ModelScope's message", ok, err)
+	}
+	// ModelScope Global's, in Magicubes, asked at modelscope.ai
+	g := Provider{ID: "modelscope", Chat: "https://api-inference.modelscope.ai/v1", Responses: "https://api-inference.modelscope.ai/v1", Key: "ms-global"}
+	status, body = http.StatusOK, `{"success":true,"data":{"total_balance":90,"available_balance":90,"frozen_amount":0}}`
+	if got, ok, err := Balance(context.Background(), g); !ok || err != nil || got != "90 Magicubes" {
+		t.Fatalf("global balance: %q %v %v, want 90 Magicubes", got, ok, err)
+	}
+	if auth != "Bearer ms-global" || host != "modelscope.ai" {
+		t.Errorf("asked %s with %q, want modelscope.ai with the token as a Bearer", host, auth)
 	}
 }
 

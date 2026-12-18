@@ -232,3 +232,18 @@ func TestImagesAPINoImageSaysWhy(t *testing.T) {
 		t.Fatalf("%d %s", code, raw)
 	}
 }
+
+// ModelScope Global's API-Inference (devjia on Discord) draws as China's
+// does, by tasks: its host is ModelScope's too; another host is not.
+func TestModelScopeHosts(t *testing.T) {
+	for chat, want := range map[string]bool{
+		"https://api-inference.modelscope.cn/v1": true,
+		"https://api-inference.modelscope.ai/v1": true,
+		"https://api.siliconflow.cn/v1":          false,
+		"https://modelscope.ai.example.com/v1":   false,
+	} {
+		if got := isModelScope(provider.Provider{Chat: chat}); got != want {
+			t.Errorf("%s: isModelScope %v, want %v", chat, got, want)
+		}
+	}
+}

@@ -77,7 +77,7 @@
      "name": "ModelScope のキーはどこで取得しますか？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "ModelScope アカウントのアクセストークンを modelscope.cn/my/myaccesstoken で作り、magpie の ModelScope プロバイダーに貼ります。"
+      "text": "ModelScope アカウントのアクセストークンを modelscope.cn/my/myaccesstoken（中国）か modelscope.ai/my/myaccesstoken（グローバル）で作り、magpie の ModelScope プロバイダーに貼ります。"
      }
     },
     {
@@ -184,7 +184,7 @@
 
     <h2 id="add"><a class="anchor" href="#add">ModelScope を追加</a></h2>
     <ol class="steps">
-      <li><b>プロバイダーを追加</b><span class="ui">プロバイダー</span> で <span class="ui">＋ プロバイダーを追加</span> を押し、<span class="ui">ModelScope</span> を選び、ModelScope のアクセストークンをキーとしてキーを貼り付けて保存します。</li>
+      <li><b>プロバイダーを追加</b><span class="ui">プロバイダー</span> で <span class="ui">＋ プロバイダーを追加</span> を押し、<span class="ui">ModelScope</span> とリージョン（modelscope.cn なら中国、modelscope.ai ならグローバル）を選び、ModelScope のアクセストークンをキーとしてキーを貼り付けて保存します。</li>
       <li><b>ツールで選ぶ</b><span class="ui">エージェント</span> でツールの行に Qwen/Qwen3-Coder-30B-A3B-Instruct などを選びます。</li>
     </ol>
     <div class="code"><span class="lang">ターミナル</span><button class="copy" data-copy="ms-cli">コピー</button><pre id="ms-cli">magpie claude modelscope/Qwen/Qwen3-Coder-30B-A3B-Instruct
@@ -193,11 +193,11 @@ magpie opencode modelscope/Qwen/Qwen3-235B-A22B-Instruct-2507</pre></div>
 
     <h2 id="endpoint"><a class="anchor" href="#endpoint">エンドポイントとトークン</a></h2>
     <div class="table-wrap"><table>
-      <tr><th>API</th><th>エンドポイント</th></tr>
-      <tr><td>Chat Completions</td><td><code>https://api-inference.modelscope.cn/v1</code></td></tr>
-      <tr><td>Responses</td><td><code>https://api-inference.modelscope.cn/v1</code></td></tr>
+      <tr><th>リージョン</th><th>Chat Completions と Responses</th></tr>
+      <tr><td>中国</td><td><code>https://api-inference.modelscope.cn/v1</code></td></tr>
+      <tr><td>グローバル</td><td><code>https://api-inference.modelscope.ai/v1</code></td></tr>
     </table></div>
-    <p>キーは ModelScope アカウントのアクセストークンで、modelscope.cn/my/myaccesstoken で作ります。ModelScope は Alibaba Cloud の DashScope ではありません。DashScope のキーは <a href="/docs/ja/qwen">Qwen</a> プロバイダーで使い、互いに使えません。api-inference.modelscope.cn を手で追加したプロバイダーも ModelScope として扱われます。</p>
+    <p>キーは ModelScope アカウントのアクセストークンで、modelscope.cn/my/myaccesstoken で作ります。ModelScope Global（modelscope.ai）は別のアカウントで、モデルも Magicubes も別です。そのトークンは modelscope.ai/my/myaccesstoken で作ります。トークンを作ったサイトのリージョンを選びます。ModelScope は Alibaba Cloud の DashScope ではありません。DashScope のキーは <a href="/docs/ja/qwen">Qwen</a> プロバイダーで使い、互いに使えません。api-inference.modelscope.cn か api-inference.modelscope.ai を手で追加したプロバイダーも ModelScope として扱われます。</p>
 
     <h2 id="models"><a class="anchor" href="#models">モデル</a></h2>
     <p>ModelScope のモデル名には組織名が付き、そのまま書きます：Qwen/Qwen3-Coder-30B-A3B-Instruct、Qwen/Qwen3-235B-A22B-Instruct-2507、Qwen/Qwen3-235B-A22B-Thinking-2507、ZhipuAI/GLM-4.6、ZhipuAI/GLM-4.5 など。名前とコンテキスト長は models.dev の modelscope カタログから取ります。コマンドラインでは <code>modelscope/</code> の後にモデル名を書きます。</p>
@@ -219,7 +219,7 @@ magpie opencode modelscope/Qwen/Qwen3-235B-A22B-Instruct-2507</pre></div>
     <h3>ModelScope を Claude Code で使うには？</h3>
     <p>magpie に ModelScope を追加してアクセストークンをキーに貼り、Claude Code の行で Qwen/Qwen3-Coder-30B-A3B-Instruct を選ぶか、magpie claude modelscope/Qwen/Qwen3-Coder-30B-A3B-Instruct を実行します。Anthropic エンドポイントがないため magpie が変換します。</p>
     <h3>ModelScope のキーはどこで取得しますか？</h3>
-    <p>ModelScope アカウントのアクセストークンを modelscope.cn/my/myaccesstoken で作り、magpie の ModelScope プロバイダーに貼ります。</p>
+    <p>ModelScope アカウントのアクセストークンを modelscope.cn/my/myaccesstoken（中国）か modelscope.ai/my/myaccesstoken（グローバル）で作り、magpie の ModelScope プロバイダーに貼ります。</p>
     <h3>ModelScope と Alibaba の DashScope は同じですか？</h3>
     <p>違います。ModelScope の API-Inference は api-inference.modelscope.cn で ModelScope のトークンを使い、DashScope は Alibaba Cloud のキーで magpie の Qwen プロバイダーです。</p>
     <h3>ModelScope は Codex で使えますか？</h3>

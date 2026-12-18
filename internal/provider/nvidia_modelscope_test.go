@@ -69,3 +69,57 @@ func TestNvidiaModelScopeLiveList(t *testing.T) {
 		t.Fatalf("the embedding model: %+v", ms)
 	}
 }
+
+// ModelScope Global (devjia on Discord) is modelscope.ai, another account
+// with tokens and Magicubes of its own at api-inference.modelscope.ai: a
+// region of the preset beside China's, its endpoints, key page, docs and
+// balance its own, priced in dollars, and still ModelScope's API (its
+// Responses tell the cache, its images are tasks). A ModelScope provider
+// saved before the regions sits at China's, as it did, and a key may be on
+// the other site's (KeyPlans).
+func TestModelScopeGlobal(t *testing.T) {
+	g, err := ParseImport("magpie://import?preset=modelscope&region=intl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.ID != "modelscope" || g.Chat != "https://api-inference.modelscope.ai/v1" || g.Responses != "https://api-inference.modelscope.ai/v1" ||
+		g.KeysURL != "https://modelscope.ai/my/myaccesstoken" || g.Website != "https://modelscope.ai/docs/model-service/API-Inference/intro" {
+		t.Fatalf("global: %+v", g)
+	}
+	if src, ok := balanceSourceOf(g); !ok || src.url != "https://modelscope.ai/openapi/v1/magicubes/balance" {
+		t.Fatalf("global balance: %+v %v", src, ok)
+	}
+	if g.PricesInYuan() {
+		t.Error("ModelScope Global priced in yuan")
+	}
+	if !g.ResponsesTellsCache() {
+		t.Error("ModelScope Global's Responses don't tell the cache")
+	}
+	pr := Preset("modelscope")
+	if r := g.regionOf(pr); r == nil || r.ID != "intl" {
+		t.Fatalf("global sits at %+v", r)
+	}
+	if !pr.KeyPlans {
+		t.Error("a key can't say it is the other site's")
+	}
+	// one saved before: the preset's endpoints, China's
+	old := Provider{ID: "modelscope", Preset: "modelscope", Chat: "https://api-inference.modelscope.cn/v1", Responses: "https://api-inference.modelscope.cn/v1", Key: "ms-old"}
+	if r := old.regionOf(pr); r == nil || r.ID != "cn" {
+		t.Fatalf("one saved before sits at %+v", r)
+	}
+	if src, ok := balanceSourceOf(old); !ok || src.url != "https://modelscope.cn/openapi/v1/magicubes/balance" {
+		t.Fatalf("China balance: %+v %v", src, ok)
+	}
+	if !old.PricesInYuan() {
+		t.Error("ModelScope China not priced in yuan")
+	}
+	// a Global key on it is asked at the global site
+	if k := old.atKeyPlan("intl"); k.Chat != "https://api-inference.modelscope.ai/v1" || k.Responses != "https://api-inference.modelscope.ai/v1" {
+		t.Fatalf("a Global key at %q %q", k.Chat, k.Responses)
+	}
+	// an entry imported at the global base URL is the preset, at its region
+	im, _ := imported("x", "k", endpoints{chat: "https://api-inference.modelscope.ai/v1/"}, nil)
+	if im.Preset != "modelscope" || im.Chat != "https://api-inference.modelscope.ai/v1" {
+		t.Fatalf("imported: %+v", im)
+	}
+}

@@ -3093,7 +3093,8 @@ func (p Provider) ResponsesFirst(model string) bool {
 // ResponsesTellsCache is a provider whose Responses API says how much of
 // the prompt its cache answered (input_tokens_details.cached_tokens) and
 // what the model reasoned, while its Chat API, served by the same cache,
-// says neither: ModelScope's API-Inference, by its preset or its host
+// says neither: ModelScope's API-Inference, by its preset or its host,
+// China's or the global site's
 // (#1578, sparrowbits: Claude Desktop, translated to Chat, read 0 of 34.9M
 // tokens from cache; Codex on Responses, 94%). A translated request goes
 // there on Responses, and an agent that asks each model on one API is
@@ -3105,7 +3106,14 @@ func (p Provider) ResponsesTellsCache() bool {
 	if p.Responses == "" || p.Chat == "" {
 		return false
 	}
-	return p.Preset == "modelscope" || HostOf(p.Responses) == "api-inference.modelscope.cn"
+	return p.Preset == "modelscope" || IsModelScopeHost(HostOf(p.Responses))
+}
+
+// IsModelScopeHost is ModelScope's API-Inference host, China's
+// (modelscope.cn) or the global site's (modelscope.ai), which serve the
+// same API.
+func IsModelScopeHost(h string) bool {
+	return h == "api-inference.modelscope.cn" || h == "api-inference.modelscope.ai"
 }
 
 // MessagesFirst: a Claude model where the provider has Anthropic's Messages

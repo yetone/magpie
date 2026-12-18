@@ -1782,7 +1782,7 @@ ModelScope's (魔搭) API-Inference takes a ModelScope account's access token as
 
 ## Add ModelScope
 
-1. **Add the provider.** On Providers, click ＋ Add provider, pick ModelScope, use your ModelScope access token as the key, paste the key and save.
+1. **Add the provider.** On Providers, click ＋ Add provider, pick ModelScope and its region (China for modelscope.cn, Global for modelscope.ai), use your ModelScope access token as the key, paste the key and save.
 2. **Pick it for a tool.** On Agents, pick a model such as Qwen/Qwen3-Coder-30B-A3B-Instruct on a tool's row.
 
 ```
@@ -1793,12 +1793,12 @@ magpie opencode modelscope/Qwen/Qwen3-235B-A22B-Instruct-2507
 
 ## Endpoint and token
 
-| API | Endpoint |
+| Region | Chat Completions and Responses |
 | --- | --- |
-| Chat Completions | `https://api-inference.modelscope.cn/v1` |
-| Responses | `https://api-inference.modelscope.cn/v1` |
+| China | `https://api-inference.modelscope.cn/v1` |
+| Global | `https://api-inference.modelscope.ai/v1` |
 
-The key is a ModelScope account's access token, made at modelscope.cn/my/myaccesstoken. ModelScope is not Alibaba Cloud's DashScope: a DashScope key goes in the [Qwen](https://usemagpie.ai/docs/qwen) provider, and neither works on the other. A provider added by hand at api-inference.modelscope.cn is taken as ModelScope too.
+The key is a ModelScope account's access token, made at modelscope.cn/my/myaccesstoken, or at modelscope.ai/my/myaccesstoken for ModelScope Global, a separate account with its own models and Magicubes. Pick the region the token was made on. ModelScope is not Alibaba Cloud's DashScope: a DashScope key goes in the [Qwen](https://usemagpie.ai/docs/qwen) provider, and neither works on the other. A provider added by hand at api-inference.modelscope.cn or api-inference.modelscope.ai is taken as ModelScope too.
 
 ## Models
 
@@ -1825,7 +1825,7 @@ Add ModelScope in magpie with your access token as the key, then pick Qwen/Qwen3
 
 ### Where do I get a ModelScope key?
 
-ModelScope uses your account's access token, made at modelscope.cn/my/myaccesstoken. Paste it into magpie's ModelScope provider.
+ModelScope uses your account's access token, made at modelscope.cn/my/myaccesstoken (China) or modelscope.ai/my/myaccesstoken (Global). Paste it into magpie's ModelScope provider.
 
 ### Is ModelScope the same as Alibaba's DashScope?
 

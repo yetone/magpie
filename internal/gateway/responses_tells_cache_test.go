@@ -202,6 +202,7 @@ func TestModelScopeNativeIsResponses(t *testing.T) {
 		{provider.Provider{Preset: "modelscope", Chat: "http://127.0.0.1:1/v1", Responses: "http://127.0.0.1:1/v1"}, provider.Responses},
 		{provider.Provider{Chat: "https://api-inference.modelscope.cn/v1", Responses: "https://api-inference.modelscope.cn/v1"}, provider.Responses},
 		{provider.Provider{Chat: "https://api-inference.modelscope.cn/v1"}, provider.Chat},
+		{provider.Provider{Chat: "https://api-inference.modelscope.ai/v1", Responses: "https://api-inference.modelscope.ai/v1"}, provider.Responses},
 		{provider.Provider{Preset: "groq", Chat: "https://api.groq.com/openai/v1", Responses: "https://api.groq.com/openai/v1"}, provider.Chat},
 	} {
 		if got := c.p.Native("Qwen/Qwen3.8-Flash-Next"); got != c.want {

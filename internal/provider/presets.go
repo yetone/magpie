@@ -839,11 +839,19 @@ var presets = []PresetDef{
 		Chat:    "https://integrate.api.nvidia.com/v1",
 		Website: "https://build.nvidia.com", KeysURL: "https://build.nvidia.com/settings/api-keys"},
 	// 魔搭's API-Inference (#197), a ModelScope access token as the key; not
-	// DashScope, the Qwen presets' API
+	// DashScope, the Qwen presets' API. Its international site, ModelScope
+	// Global (modelscope.ai), is another account with tokens, models and
+	// Magicubes of its own at api-inference.modelscope.ai (devjia on
+	// Discord); the id stays, so a provider saved before is China's
 	{ID: "modelscope", Name: "ModelScope", Icon: "modelscope-color", Kind: KindRelay, Catalog: "modelscope",
 		Chat: "https://api-inference.modelscope.cn/v1", Responses: "https://api-inference.modelscope.cn/v1",
 		Note:    "魔搭 · API-Inference",
-		Website: "https://modelscope.cn/docs/model-service/API-Inference/intro", KeysURL: "https://modelscope.cn/my/myaccesstoken"},
+		Website: "https://modelscope.cn/docs/model-service/API-Inference/intro", KeysURL: "https://modelscope.cn/my/myaccesstoken",
+		KeyPlans: true, Regions: []Region{
+			{ID: "cn", Name: "China", Chat: "https://api-inference.modelscope.cn/v1", Responses: "https://api-inference.modelscope.cn/v1"},
+			{ID: "intl", Name: "Global", Chat: "https://api-inference.modelscope.ai/v1", Responses: "https://api-inference.modelscope.ai/v1",
+				Website: "https://modelscope.ai/docs/model-service/API-Inference/intro", KeysURL: "https://modelscope.ai/my/myaccesstoken"},
+		}},
 	{ID: "aihubmix", Name: "AiHubMix", Icon: "aihubmix-color", Kind: KindRelay,
 		Chat: "https://aihubmix.com/v1", Anthropic: "https://aihubmix.com",
 		Website: "https://aihubmix.com", KeysURL: "https://console.aihubmix.com/token"},

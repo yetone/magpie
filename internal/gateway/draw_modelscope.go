@@ -21,10 +21,10 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// isModelScope is a provider at ModelScope's API-Inference, a preset's or
-// one added by hand.
+// isModelScope is a provider at ModelScope's API-Inference, China's or
+// the global site's, a preset's or one added by hand.
 var isModelScope = func(p provider.Provider) bool {
-	return provider.HostOf(p.Base(provider.Chat)) == "api-inference.modelscope.cn"
+	return provider.IsModelScopeHost(provider.HostOf(p.Base(provider.Chat)))
 }
 
 var (
