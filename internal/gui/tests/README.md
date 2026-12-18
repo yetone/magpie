@@ -61,6 +61,17 @@ and side-by-side layouts still reach and stay at their foot (#1249), in
 all five languages on Chromium and WebKit. `MAGPIE_ASSETS` selects older
 assets to see the regression fail; `BROWSER`, `LANGS` and `WIDTHS` narrow a run.
 
+`routing-bottom-still.test.cjs` checks that Routing, scrolled to its end
+and left there while requests come and stop, doesn't jump (Jiabubu on
+Discord): in every frame the view's scrollTop never goes back and what is
+above the lists never shrinks, and once requests stop the page doesn't
+move. It also folds the live routing away from Routing's head and reloads:
+the fold is kept and the requests go on filling, and unfolding shows the
+accounts again. Scroll in English and Chinese at 1280px and 560px, the fold
+in every language at 1280px and 420px, on Chromium and WebKit;
+`MAGPIE_ASSETS` selects older assets to see it fail, `BROWSER` narrows a
+run.
+
 `routing-accounts-wide.test.cjs` checks that Routing's "Accounts and keys"
 is not forced into a narrow side column on a wide window (#9175): the
 accounts take a third of a wide page, the requests keep their one-line

@@ -20,7 +20,7 @@ magpie.plugin("routing", (ctx) => {
     key: "routing",
     title: "Routing",
     html: `
-    <div class="row-head"><span class="label" data-t>Routing</span><span class="rt-livedot" aria-hidden="true"></span><span class="note" data-t>live, as the gateway decides</span><span class="grow"></span>
+    <div class="row-head"><button class="fold" type="button" id="rtFold" aria-expanded="true" aria-controls="rt"><span class="label" data-t>Routing</span></button><span class="rt-livedot" aria-hidden="true"></span><span class="note" data-t>live, as the gateway decides</span><span class="grow"></span>
       <button class="text rt-togroups" type="button" id="rtToGroups" data-feature="groups"><span data-t>Routing groups</span> ›</button>
       <button class="text rt-toset" type="button" id="rtToSet"><span data-t>Settings</span> ›</button>
       <button class="text rt-mask" id="rtMask" aria-pressed="false" data-tt="Mask the accounts on every page — email addresses, account names, and the addresses you gave providers — for a screenshot to share"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.9 4.2A10.4 10.4 0 0 1 12 4c6.5 0 10 8 10 8a17.6 17.6 0 0 1-2.2 3.2M6.6 6.6C3.9 8.4 2 12 2 12s3.5 8 10 8a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M2 2l20 20"/></svg><span data-t>Hide accounts</span></button></div>
@@ -15194,10 +15194,80 @@ function routingPage(part) {
   // with the stage in sight at the top, the view stays as it is. The
   // routing groups sat below them until they had a page of their own.
   const rv = $("#view-routing");
-  keepInView(rv, () => {
+  const reading = () => {
     const mid = rv.getBoundingClientRect().top + rv.clientHeight / 2;
     return hist.offsetParent && hist.getBoundingClientRect().top <= mid ? hist : null;
-  });
+  };
+  keepInView(rv, reading);
+  // Kept there, scrolled down to the lists, the page still jumped and
+  // flickered (Jiabubu on Discord): each change of height above them moved
+  // the scroll to keep them in place, a frame late in WebKit, and at the
+  // page's end a list shrinking for a moment pulled the page up to its new
+  // end. While the reader is down at the lists, what is above them and the
+  // lists' own room are held at the tallest they reach, so nothing on the
+  // page moves; they are given back once what is above the lists is out of
+  // sight below (scrolled up to the stage), where it shrinks unseen. What
+  // the reader does to the lists themselves (a filter, Show more, a fold)
+  // takes the room it takes.
+  let roomHeld = false;
+  const roomOf = (e) => {
+    if (e.hidden || !e.offsetParent) return;
+    // min-height is the border box's, as every box's size is here
+    // (box-sizing: border-box), else the content's
+    const cs = getComputedStyle(e);
+    let h = e.getBoundingClientRect().height;
+    if (cs.boxSizing !== "border-box") {
+      h -= (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+    }
+    if (h > (parseFloat(e.style.minHeight) || 0) + .5) e.style.minHeight = h + "px";
+  };
+  const giveRoom = (e) => { if (e.style.minHeight) e.style.minHeight = ""; };
+  const holdRoom = () => {
+    if (!shown()) return;
+    if (!roomHeld && reading()) roomHeld = true;
+    else if (roomHeld && more.getBoundingClientRect().top >= rv.getBoundingClientRect().bottom) { roomHeld = false; giveRoom(box); giveRoom(more); }
+    if (roomHeld) { roomOf(box); roomOf(more); }
+  };
+  rv.addEventListener("scroll", holdRoom, { passive: true });
+  // grown, the room held grows with it: read after the layout, before the
+  // paint, so a part shrinking after never shows
+  const grown = new ResizeObserver(() => { if (roomHeld) holdRoom(); });
+  grown.observe(box);
+  grown.observe(more);
+  addEventListener("resize", () => { if (roomHeld) { giveRoom(box); giveRoom(more); holdRoom(); } });
+  const readerMade = () => {
+    if (!roomHeld) return;
+    giveRoom(more);
+    requestAnimationFrame(() => requestAnimationFrame(holdRoom));
+  };
+  for (const k of ["click", "input", "change", "keydown"]) more.addEventListener(k, readerMade, { passive: true });
+
+  // Routing's head folds the stage, its story and figures away, to read
+  // the requests alone (Jiabubu on Discord), and it stays folded as the
+  // reader left it
+  const foldRt = $("#rtFold");
+  let rtFolded = false;
+  try { rtFolded = localStorage.getItem("magpie.routingStageFolded") === "1"; } catch {}
+  const showFold = () => {
+    if (box.hidden !== rtFolded) box.hidden = rtFolded;
+    foldRt.setAttribute("aria-expanded", String(!rtFolded));
+    const say = rtFolded ? "Show the live routing" : "Fold the live routing away";
+    foldRt.dataset.tt = foldRt.dataset.enTitle = say;
+    foldRt.title = t(say);
+  };
+  if (foldRt) {
+    foldRt.append(svg(CHEV_R, 11, 1.6));
+    showFold();
+    foldRt.onclick = () => {
+      rtFolded = !rtFolded;
+      try { localStorage.setItem("magpie.routingStageFolded", rtFolded ? "1" : "0"); } catch {}
+      roomHeld = false;
+      giveRoom(box); giveRoom(more);
+      showFold();
+      if (!rtFolded) renderAll();
+      backToReader(rv);
+    };
+  }
 
   // ---------- the tray panel's Routing tab ----------
   // The gateway's latest requests, as they come, from the same trace the

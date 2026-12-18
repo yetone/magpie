@@ -2,6 +2,8 @@
 // kernel adds them to i18n.js's (magpie.strings).
 magpie.strings({
   zh: {
+    "Show the live routing": "展开实时路由",
+    "Fold the live routing away": "收起实时路由",
     "The account whose quota renews soonest goes first.": "额度最早重置的账号先用。",
     "The first one answers until it can't, then the next.": "先用第一个，用不了再换下一个。",
     "One takes every request until its quota runs out, then the next.": "一个用到没额度，再换下一个。",
@@ -1109,6 +1111,8 @@ magpie.strings({
     "Reasoning maps": "推理档位映射",
   },
   "zh-TW": {
+    "Show the live routing": "展開即時路由",
+    "Fold the live routing away": "收起即時路由",
     "The account whose quota renews soonest goes first.": "額度最早重置的帳號先用。",
     "The first one answers until it can't, then the next.": "先用第一個，用不了再換下一個。",
     "One takes every request until its quota runs out, then the next.": "一個用到沒額度，再換下一個。",
@@ -2216,6 +2220,8 @@ magpie.strings({
     "Reasoning maps": "推理檔位映射",
   },
   ja: {
+    "Show the live routing": "ライブのルーティングを表示",
+    "Fold the live routing away": "ライブのルーティングを折りたたむ",
     "The account whose quota renews soonest goes first.": "枠が最も早くリセットされるアカウントから使います。",
     "The first one answers until it can't, then the next.": "最初のものが応答できなくなるまで使い、次へ移ります。",
     "One takes every request until its quota runs out, then the next.": "1つを枠がなくなるまで使い、次へ移ります。",
@@ -3323,6 +3329,8 @@ magpie.strings({
     "Reasoning maps": "推論レベルの対応",
   },
   de: {
+    "Show the live routing": "Live-Weiterleitung anzeigen",
+    "Fold the live routing away": "Live-Weiterleitung einklappen",
     "The account whose quota renews soonest goes first.": "Das Konto, dessen Kontingent sich am frühesten erneuert, kommt zuerst.",
     "The first one answers until it can't, then the next.": "Das erste antwortet, bis es nicht mehr kann, dann das nächste.",
     "One takes every request until its quota runs out, then the next.": "Eines nimmt jede Anfrage, bis sein Kontingent aufgebraucht ist, dann das nächste.",
@@ -4430,6 +4438,8 @@ magpie.strings({
     "Reasoning maps": "Reasoning-Zuordnung",
   },
   ko: {
+    "Show the live routing": "실시간 라우팅 표시",
+    "Fold the live routing away": "실시간 라우팅 접기",
     "The account whose quota renews soonest goes first.": "할당량이 가장 먼저 초기화되는 계정을 먼저 써요.",
     "The first one answers until it can't, then the next.": "첫 번째 항목이 응답할 수 없을 때까지 쓰고, 그다음 항목으로 넘어가요.",
     "One takes every request until its quota runs out, then the next.": "할당량이 바닥날 때까지 한 곳이 모든 request를 받고, 그다음으로 넘어가요.",
