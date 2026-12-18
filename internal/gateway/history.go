@@ -292,6 +292,7 @@ func gzipFile(path string) {
 	// at the first route to add, so a day with none leaves the .gz alone
 	tmp := path + ".gz.tmp"
 	var out *os.File
+	var bw *bufio.Writer
 	var z *gzip.Writer
 	fail := func() {
 		if out != nil {
@@ -316,7 +317,11 @@ func gzipFile(path string) {
 				}
 			}
 		}
-		z = gzip.NewWriter(out)
+		// flate hands its writer ~240 bytes at a time: straight to the
+		// file, a busy day's hundreds of MB were a million write calls a
+		// second while the hour's prune ran (abcd___1 on Discord)
+		bw = bufio.NewWriterSize(gzSink(out), 256<<10)
+		z = gzip.NewWriter(bw)
 		if !whole {
 			gzRoutes(old, func(l []byte) { z.Write(l); z.Write(nl) }) // written anew, its whole routes first
 		}
@@ -345,7 +350,7 @@ func gzipFile(path string) {
 		old.Close()
 	}
 	if added {
-		if z.Close() != nil || out.Sync() != nil || out.Close() != nil || steady.Rename(tmp, gzPath) != nil {
+		if z.Close() != nil || bw.Flush() != nil || out.Sync() != nil || out.Close() != nil || steady.Rename(tmp, gzPath) != nil {
 			fail()
 			os.Remove(tmp)
 			return
@@ -353,6 +358,10 @@ func gzipFile(path string) {
 	}
 	os.Remove(path)
 }
+
+// gzSink is what gzipFile's .gz is written to: the file, which a test
+// counts the writes to.
+var gzSink = func(f *os.File) io.Writer { return f }
 
 // routeKey is what a route is remembered by when a day's file is set
 // against its .gz.

@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"compress/gzip"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
@@ -106,5 +107,56 @@ func TestTodayCapped(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, day+".2.jsonl")); err != nil {
 		t.Fatal("the latest file is gone")
+	}
+}
+
+// countedWrites counts the writes that reach a file, and their bytes.
+type countedWrites struct {
+	w        io.Writer
+	n, bytes int
+}
+
+func (c *countedWrites) Write(p []byte) (int, error) {
+	c.n++
+	c.bytes += len(p)
+	return c.w.Write(p)
+}
+
+// A finished day's .gz goes to its file in large writes: flate hands its
+// writer ~240 bytes at a time, and written straight to the file a busy
+// day's hundreds of MB were a million write calls a second while the
+// hour's prune ran (abcd___1 on Discord).
+func TestGzipFileWritesInLargeChunks(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "2026-01-01.jsonl")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 100000 {
+		// a hash a line, so the .gz is megabytes, not a few KB of repeats
+		fmt.Fprintf(f, `{"id":%d,"key":"%x"}`+"\n", i, sha256.Sum256([]byte(fmt.Sprint(i))))
+	}
+	f.Close()
+	var c *countedWrites
+	old := gzSink
+	gzSink = func(f *os.File) io.Writer { c = &countedWrites{w: f}; return c }
+	t.Cleanup(func() { gzSink = old })
+	gzipFile(path)
+	if c == nil || c.bytes < 1<<20 {
+		t.Fatalf("the .gz written = %+v", c)
+	}
+	if most := c.bytes/(64<<10) + 2; c.n > most {
+		t.Fatalf("%d bytes of .gz went to the file in %d writes (%d bytes each), want at most %d", c.bytes, c.n, c.bytes/c.n, most)
+	}
+	g, _ := os.Open(path + ".gz")
+	defer g.Close()
+	z, err := gzip.NewReader(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(z)
+	if n := strings.Count(string(b), "\n"); n != 100000 {
+		t.Fatalf("%d routes in the .gz, want 100000", n)
 	}
 }
