@@ -48,7 +48,7 @@ func TestStalledBodyRetryWaitsForConnectionClose(t *testing.T) {
 			return nil, retryErr
 		}
 		httptrace.ContextClientTrace(r.Context()).GotConn(httptrace.GotConnInfo{Conn: c})
-		go r.Body.(*stallBody).fire()
+		go r.Body.(*stallBody).fire(0)
 		<-r.Context().Done()
 		return nil, r.Context().Err()
 	})}

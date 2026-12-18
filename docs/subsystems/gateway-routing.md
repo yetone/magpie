@@ -200,6 +200,10 @@ close is complete: retrying then can send headers on the old connection
 and count an extra attempt at the vendor. `TestStalledBodyRetryWaitsForConnectionClose`
 holds the close to check this ordering; `TestBodyStalledByFlowControlIsGivenUp`
 checks the two attempts against an HTTP/2 server that never reads the body.
+HTTP/2 can read through EOF before the final chunk has window space to
+leave (#10548). The watch covers that chunk until the transport reports
+a successful write or closes the body. Waiting for response headers then
+uses the separate header timeout (TestStallFinalChunk, TestStallAfterWrite).
 
 OpenAI Images API requests use a dedicated HTTP/2 transport
 (`drawsApart` in [`upstream_transport.go`](../../internal/gateway/upstream_transport.go)).

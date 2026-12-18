@@ -96,7 +96,15 @@ func (g stallGuard) try(r *http.Request) (*http.Response, error) {
 		})
 	}
 	sb := st.watch(r.Body)
-	trace := &httptrace.ClientTrace{GotConn: func(i httptrace.GotConnInfo) { st.setConn(i.Conn) }}
+	trace := &httptrace.ClientTrace{
+		GotConn: func(i httptrace.GotConnInfo) { st.setConn(i.Conn) },
+		WroteRequest: func(i httptrace.WroteRequestInfo) {
+			// A failed write may be followed by a new body from GetBody.
+			if i.Err == nil {
+				st.stop()
+			}
+		},
+	}
 	out := r.WithContext(httptrace.WithClientTrace(ctx, trace))
 	out.Body = sb
 	if r.GetBody != nil {
@@ -196,30 +204,39 @@ type stallBody struct {
 
 	mu    sync.Mutex
 	timer *time.Timer
+	chunk uint64 // callbacks already running when Stop returns belong to the old chunk
 	done  bool
 }
 
 func (b *stallBody) Read(p []byte) (int, error) {
 	b.mu.Lock()
-	if b.timer != nil {
+	held := b.timer != nil
+	if held {
 		b.timer.Stop()
+		b.timer = nil
 	}
+	b.chunk++
+	chunk := b.chunk
 	b.mu.Unlock()
 	n, err := b.ReadCloser.Read(p)
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if err != nil || b.done {
+	if b.done || (err != nil && err != io.EOF) {
 		b.done = true
 		return n, err
 	}
-	// the transport now holds a chunk to send; the next read is due soon
-	b.timer = time.AfterFunc(b.after, b.fire)
+	// HTTP/2 probes EOF after reading the last chunk, before waiting
+	// for window space to write it (#10548). Keep watching that chunk
+	// until WroteRequest or Close. An empty body has nothing to send.
+	if n > 0 || held && err == io.EOF {
+		b.timer = time.AfterFunc(b.after, func() { b.fire(chunk) })
+	}
 	return n, err
 }
 
-func (b *stallBody) fire() {
+func (b *stallBody) fire(chunk uint64) {
 	b.mu.Lock()
-	if b.done {
+	if b.done || chunk != b.chunk {
 		b.mu.Unlock()
 		return
 	}

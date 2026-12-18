@@ -117,7 +117,7 @@ func TestBodySlowButMovingIsNotCut(t *testing.T) {
 }
 
 // The clock runs while the transport holds a chunk, not while the body
-// makes one, and stops at the body's end.
+// makes one, and stops when the write finishes.
 func TestStallBodyClock(t *testing.T) {
 	const after = 30 * time.Millisecond
 	t.Run("a slow source is not a stall", func(t *testing.T) {
@@ -140,6 +140,7 @@ func TestStallBodyClock(t *testing.T) {
 			}
 			// consumed at once
 		}
+		b.halt() // WroteRequest
 		select {
 		case <-fired:
 			t.Fatal("a source that was slow to make its chunks counted as a stall")
@@ -159,7 +160,7 @@ func TestStallBodyClock(t *testing.T) {
 			t.Fatal("a chunk the sender held never ended the try")
 		}
 	})
-	t.Run("the end of the body stops it", func(t *testing.T) {
+	t.Run("finishing the write stops it", func(t *testing.T) {
 		fired := make(chan struct{}, 1)
 		b := &stallBody{ReadCloser: io.NopCloser(strings.NewReader("ab")), after: after, onStall: func() { fired <- struct{}{} }}
 		defer b.Close()
@@ -169,6 +170,7 @@ func TestStallBodyClock(t *testing.T) {
 				break
 			}
 		}
+		b.halt() // WroteRequest
 		select {
 		case <-fired:
 			t.Fatal("a body read to its end was cut afterwards")
