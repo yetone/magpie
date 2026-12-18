@@ -17535,11 +17535,15 @@ function renderPanelUse() {
 function renderPanelQuota(lazy) {
   const box = $("#panelQuota");
   if (mode !== "panel" || !box) return;
-  const drawn = JSON.stringify([quotas, quotaHistV, quotaLeft, quotaRange, [...panelOptsFolded], state?.settings, locale, panelTab, panelPeek, panelArranging, panelZeroOpen, window.panelCompact, usageArranging, panelAcctsKey(), Math.floor(Date.now() / 60e3)]);
+  // the spend caps and budgets after the subscriptions, spendcaps.js's
+  if (!window.spendCapsNow) return void import("./spendcaps.js").catch((e) => { statusErr(e); window.spendCaps = []; window.spendCapsNow = () => []; }).then(() => renderPanelQuota());
+  const caps = spendCapsNow();
+  const drawn = JSON.stringify([quotas, caps, quotaHistV, quotaLeft, quotaRange, [...panelOptsFolded], state?.settings, locale, panelTab, panelPeek, panelArranging, panelZeroOpen, window.panelCompact, usageArranging, panelAcctsKey(), Math.floor(Date.now() / 60e3)]);
   if (lazy && renderPanelQuota.drawn === drawn) return;
   renderPanelQuota.drawn = drawn;
   const subs = byUsageOrder(keyCards(quotas || []).filter((q) => q.balance || q.error || q.windows?.length));
-  const none = !!quotas && !subs.length;
+  // none only once both are read: the tab isn't left while they are
+  const none = !!(quotas && spendCaps) && !subs.length && !caps.length;
   const usageTab = $('#ptabs [data-ptab="usage"]');
   if (usageTab.hidden !== none) {
     usageTab.hidden = none;
@@ -17644,6 +17648,7 @@ function renderPanelQuota(lazy) {
     if (qs.length > 1 && !shut) g.append(usageMore(qs, "pq-more"));
     panelFrom(box, qs[0]).append(g);
   }
+  if (caps.length) panelSpend(box, caps);
   // the way to hide some and move them, and how many are hidden
   const foot = el("div", "pq-foot");
   const arrange = el("button", "pq-more pq-arrange", t("Arrange"));
@@ -20534,8 +20539,8 @@ function renderTrayUsage(s, keep) {
     const card = (quotas || []).find((q) => trayCardID(q) === ids[0] || q.provider + IN_USE === ids[0]);
     const total = TRAY_TOTALS.find(([v]) => v === ids[0]);
     pill.replaceChildren(el("span", "", !ids.length ? t("Off")
-      : ids.length > 1 ? ids.some((id) => TRAY_TOTALS.some(([v]) => v === id)) ? t("{n} shown", { n: ids.length }) : t("{n} subscriptions", { n: ids.length })
-      : total ? t(total[1]) : card ? card.name : ids[0].split("|")[0]), svg(CHEV, 11, 1.6));
+      : ids.length > 1 ? ids.some((id) => /^(usage|spend):/.test(id)) ? t("{n} shown", { n: ids.length }) : t("{n} subscriptions", { n: ids.length })
+      : total ? t(total[1]) : card ? card.name : window.spendCaps?.find((c) => c.id === ids[0])?.name || ids[0].replace("spend:", "").split("|")[0]), svg(CHEV, 11, 1.6));
   };
   paint();
   if (ids.length === 1 && !quotas) loadQuotas().then(paint);
@@ -20543,34 +20548,12 @@ function renderTrayUsage(s, keep) {
     pill.classList.remove("busy");
     paint();
     if (!pill.isConnected) return;
-    // the Usage page's cards (keyCards, #1658), one row an id; not one
-    // whose windows are all text, with no figure to draw (LuckymanJC)
-    const cards = keyCards((quotas || []).filter((q) => !q.error && (q.windows?.some((w) => !w.text) || q.balance)))
-      .filter((q, i, all) => all.findIndex((c) => trayCardID(c) === trayCardID(q)) === i);
-    const opts = [{ v: "", name: "Off", note: "" }];
-    for (const q of cards) {
-      // a subscription with several accounts: the one in use, whichever
-      // it is now, before each by name
-      if (q.user && !opts.some((o) => o.v === q.provider + IN_USE) && cards.filter((c) => c.provider === q.provider).length > 1)
-        opts.push({ v: q.provider + IN_USE, name: q.name, note: "Account in use" });
-      opts.push({ v: trayCardID(q), name: q.name, note: [planName(q.plan), ...new Set([quotaShown(q).text, q.alias, q.user])].filter(Boolean).join(" · ") });
-    }
-    // magpie's own count of every agent's requests, as the Usage page's
-    // Overview has it: tokens over cost (#1984)
-    for (const [v, name] of TRAY_TOTALS) opts.push({ v, name, note: "Calls through magpie or not, as Usage › Requests counts them" });
-    // one ticked that isn't there now stays to be unticked
-    for (const id of ids) if (!opts.some((o) => o.v === id)) {
-      const q = (quotas || []).find((q) => trayCardID(q) === id || q.provider + IN_USE === id);
-      opts.push({ v: id, name: q?.name || id.split("|")[0], note: id.endsWith(IN_USE) ? "Account in use" : id.split("|")[1] || "" });
-    }
-    if (!cards.length) opts.push({ v: "\x00", name: "No subscriptions yet", note: "Sign in to one, or add a plan's key, and it shows on the Usage page" });
-    // each tick saved as it is made, and the pill and the rows under it
-    // drawn for it at once, before the save is answered: the menu bar drew
-    // a tick only once the menu was shut (live)
-    openProtoMenu(pill, opts, ids, (trayUsages) => {
+    // its rows, traywindows.js's: the subscriptions, the spend caps and
+    // budgets, and magpie's own totals
+    import("./traywindows.js").then(() => trayUsageOpts(ids)).then((opts) => pill.isConnected && !pill.classList.contains("open") && openProtoMenu(pill, opts, ids, (trayUsages) => {
       savePrefs({ ...keep, trayUsages });
       renderTrayUsage({ ...s, trayUsages }, keep);
-    }, "Shown beside the icon", "", "left", true);
+    }, "Shown beside the icon", "", "left", true), statusErr);
   };
   if (!held) pill.trayAgain = (now, k) => { ids = now; keep = k; paint(); };
   if (!held) pill.onclick = async (e) => {
@@ -20589,7 +20572,7 @@ function renderTrayUsage(s, keep) {
   // how often it is asked for again, and whether it reads as used or left —
   // the Usage page's choice too (#122); none when allowances are read only
   // when asked and no total is shown: the cards then keep the last reading
-  $("#trayEveryRow").hidden = !ids.length || s.quotaReads === "asked" && !ids.some((id) => id.startsWith("usage:"));
+  $("#trayEveryRow").hidden = !ids.length || s.quotaReads === "asked" && !ids.some((id) => /^(usage|spend):/.test(id));
   $("#trayEverySegs").replaceChildren(segs(TRAY_EVERY.map((m) => [m, t("{n} min", { n: m })]), s.trayUsageEvery || 3,
     (trayUsageEvery) => savePrefs({ ...keep, trayUsageEvery })));
   // only the Mac's menu bar draws the cards, with their logos or without

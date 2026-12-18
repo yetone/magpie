@@ -460,8 +460,9 @@ func mainURL(view, query string) string { return "/?view=" + view + query }
 // restart to update) as ShowMain takes it: a name, never parameters.
 func argView(s string) string { return url.QueryEscape(s) }
 
-// quotaView opens the Usage overview at a provider/account card, or at
-// the period of one of magpie's own totals (trayTotal). Invalid provider
+// quotaView opens the Usage overview at a provider/account card, at
+// the period of one of magpie's own totals (trayTotal), or a spend cap's
+// provider in its editor (traySpend). Invalid provider
 // names fall back to the overview without a target.
 func quotaView(id string) string {
 	view := "usage&tab=usage"
@@ -469,6 +470,13 @@ func quotaView(id string) string {
 		// magpie's own total: the Requests tab at its period, which sums
 		// what the total does (trayTotalSum)
 		return "usage&tab=requests&period=" + string(p)
+	}
+	if c, ok := strings.CutPrefix(id, traySpend); ok {
+		// a spend cap or a budget: the provider's editor, where it is set
+		if pid, _, _ := strings.Cut(c, "|"); mainName.MatchString(pid) {
+			return "providers&edit=" + url.QueryEscape(pid)
+		}
+		return view
 	}
 	provider, _, hasAccount := strings.Cut(id, "|")
 	if mainName.MatchString(provider) {

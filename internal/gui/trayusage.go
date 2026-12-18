@@ -303,6 +303,9 @@ func trayCardText(lang string, q provider.SubscriptionQuota, now time.Time, left
 	if strings.HasPrefix(q.Provider, trayTotal) {
 		return q.Balance, q.Name // trayTotalCard's: its rows, and its tooltip
 	}
+	if strings.HasPrefix(q.Provider, traySpend) {
+		return traySpendText(lang, q, now, left)
+	}
 	q.Name = trayName(q)
 	if q.Error != "" {
 		return "", q.Name + ": " + q.Error
@@ -495,9 +498,9 @@ var trayKept struct {
 
 // trayReadCards asks the vendors when ids names a card of theirs, and
 // keeps what they said (trayKept); nil when it names only magpie's own
-// totals, which ask nobody.
+// totals and spend caps (trayOwn), which ask nobody.
 func trayReadCards(ctx context.Context, ids []string) []provider.SubscriptionQuota {
-	if !slices.ContainsFunc(ids, func(id string) bool { return !strings.HasPrefix(id, trayTotal) }) {
+	if !slices.ContainsFunc(ids, func(id string) bool { return !trayOwn(id) }) {
 		return nil
 	}
 	all := slices.Clip(trayAsk(ctx)) // appended to below: never into the cache's array
@@ -514,17 +517,18 @@ func trayPickedNow(lang string, ids []string) ([]provider.SubscriptionQuota, boo
 	trayKept.Lock()
 	all, ok := trayKept.all, trayKept.ok
 	trayKept.Unlock()
-	return trayUsagePicked(lang, ids, all), ok || !slices.ContainsFunc(ids, func(id string) bool { return !strings.HasPrefix(id, trayTotal) })
+	return trayUsagePicked(lang, ids, all), ok || !slices.ContainsFunc(ids, func(id string) bool { return !trayOwn(id) })
 }
 
 // trayUsagePicked is the cards ids names among all, the vendors' cards
-// (nil when none were asked for), with magpie's own totals.
+// (nil when none were asked for), with magpie's own totals and the spend
+// caps and budgets it names.
 func trayUsagePicked(lang string, ids []string, all []provider.SubscriptionQuota) []provider.SubscriptionQuota {
 	if len(ids) == 0 {
 		return nil
 	}
 	var cards []provider.SubscriptionQuota
-	if slices.ContainsFunc(ids, func(id string) bool { return !strings.HasPrefix(id, trayTotal) }) {
+	if slices.ContainsFunc(ids, func(id string) bool { return !trayOwn(id) }) {
 		cards = slices.Clip(all)
 	}
 	var currency string
@@ -541,6 +545,8 @@ func trayUsagePicked(lang string, ids []string, all []provider.SubscriptionQuota
 		}
 		cards = append(cards, trayTotalCard(lang, id, trayMoney(trayTotalSum(p), noCost), currency, rate))
 	}
+	// and the spend caps and budgets it names, by magpie's count
+	cards = append(cards, traySpendCards(lang, ids, time.Now())...)
 	shown := trayNotAsked(lang, trayShown(cards, ids, time.Now(), settings.Shared()))
 	return append(shown, trayWithheld(lang, ids, shown)...)
 }
@@ -581,7 +587,7 @@ var trayReadWhenAsked = provider.UsageReadWhenAsked
 func trayWithheld(lang string, ids []string, shown []provider.SubscriptionQuota) []provider.SubscriptionQuota {
 	var out []provider.SubscriptionQuota
 	for _, id := range ids {
-		if strings.HasPrefix(id, trayTotal) {
+		if trayOwn(id) {
 			continue
 		}
 		pid, _, _ := strings.Cut(id, "|")

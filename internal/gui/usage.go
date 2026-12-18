@@ -445,6 +445,17 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		}
 		writeJSON(rw, qs)
 	})
+	// The spend caps set on API keys and the providers' budgets, what
+	// magpie counted spent of each and when it renews, for the tray
+	// panel's Allowances tab and Settings' menu bar picks (Goodwu on
+	// Discord); only the ones set, and no vendor is asked.
+	mux.HandleFunc("GET /api/usage/spendcaps", func(rw http.ResponseWriter, r *http.Request) {
+		caps := spendCaps(time.Now(), nil)
+		if caps == nil {
+			caps = []spendCap{}
+		}
+		writeJSON(rw, caps)
+	})
 	// One card read again, from its refresh button (#840): ?provider= and,
 	// of a card with several accounts, &user=; the others are left as they
 	// were read. The answer is every card, as GET's.
