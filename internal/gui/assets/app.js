@@ -2926,7 +2926,7 @@ async function saveArrangement(order, hidden, shown) {
   state.settings = { ...prev, agentOrder: order, agentsHidden: hidden, agentsShown: shown };
   renderAgents();
   try {
-    const s = await api("agents/arrange", { order, hidden, shown });
+    const s = await writingPrefs(api("agents/arrange", { order, hidden, shown }));
     arranged(s);
   } catch (e) {
     state.settings = prev;
@@ -2978,7 +2978,7 @@ const HERE_GLYPH = "M3.5 4.5h9v6h-9zM2 12.5h12";
 const isHere = (a) => !!state.settings?.agentsHere?.includes(a.id);
 async function setAgentHere(a, on) {
   try {
-    const s = await api("agents/here", { agent: a.id, on });
+    const s = await writingPrefs(api("agents/here", { agent: a.id, on }));
     state.settings = { ...state.settings, agentsHere: s.agentsHere || [] };
     renderAgents();
     status(t(on ? "{agent}'s picks stay on this computer" : "{agent}'s picks sync with your other computers again", { agent: a.name }), "ok", 2500);
@@ -16491,8 +16491,15 @@ function byUsageOrder(list) {
   const order = state.settings?.usageOrder || [];
   const rank = (k) => { const i = order.indexOf(k); return i < 0 ? order.length : i; };
   // a Remote magpie's card at the earlier of its own place and its
-  // computer's card's (remoteGroups); on that card, in its own order
-  const at = (q) => q.from ? Math.min(rank(q.provider), rank(q.provider.split("/")[0])) : rank(q.provider);
+  // computer's card's (remoteGroups); on that card, in its own order. One
+  // merged into another (usageBoundTo) likewise at the earlier of its own
+  // and its host's: a card made for a host with none of its own, dragged,
+  // is saved by the host's id, and went back to where the merged one was
+  // (义博Bioinfo on Discord)
+  const at = (q) => {
+    const to = usageBoundTo(q) || q.from && q.provider.split("/")[0];
+    return to ? Math.min(rank(q.provider), rank(to)) : rank(q.provider);
+  };
   return [...list].sort((a, b) => at(a) - at(b) || rank(a.provider) - rank(b.provider));
 }
 
@@ -16544,7 +16551,7 @@ async function moveUsage(key, to) {
   unpin($("#view-usage"));
   renderQuotas();
   try {
-    const s = await api("usage/arrange", { order });
+    const s = await writingPrefs(api("usage/arrange", { order }));
     state.settings = { ...state.settings, usageOrder: s.usageOrder || [] };
   } catch (e) {
     state.settings = prev;

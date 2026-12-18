@@ -1849,7 +1849,7 @@ function lookEditor(r, done) {
     e?.stopPropagation();
     save.disabled = true;
     try {
-      const s = await api("usage/arrange", { look: { client: r.agent, name: name.value, icon: pic } });
+      const s = await writingPrefs(api("usage/arrange", { look: { client: r.agent, name: name.value, icon: pic } }));
       state.settings = { ...state.settings, clientLooks: s.clientLooks || {} };
       const now = s.clientLooks?.[r.agent];
       r.agentName = now?.name || r.agent;
@@ -1884,7 +1884,7 @@ function pickCountAs(anchor, g) {
 // from the ledger read anew: the history is counted the new way too.
 async function countClientAs(client, as) {
   try {
-    const s = await api("usage/arrange", { count: { client, as } });
+    const s = await writingPrefs(api("usage/arrange", { count: { client, as } }));
     state.settings = { ...state.settings, clientAgents: s.clientAgents || {} };
     status(as ? t("{client} is counted as {agent}", { client, agent: (state.clients || []).find((a) => a.id === as)?.name || as }) : t("{client} is counted on its own", { client }), "ok");
     await loadUsage();
@@ -1922,7 +1922,7 @@ async function hideUsageAgent(id, hide) {
   };
   again();
   try {
-    const s = await api("usage/arrange", { agentsHidden });
+    const s = await writingPrefs(api("usage/arrange", { agentsHidden }));
     state.settings = { ...state.settings, usageAgentsHidden: s.usageAgentsHidden || [] };
   } catch (e) {
     state.settings = prev;
@@ -2185,7 +2185,7 @@ async function moveRemoteUsage(keys, key, to) {
   unpin($("#view-usage"));
   renderQuotas();
   try {
-    const s = await api("usage/arrange", { order });
+    const s = await writingPrefs(api("usage/arrange", { order }));
     state.settings = { ...state.settings, usageOrder: s.usageOrder || [] };
   } catch (e) {
     state.settings = { ...state.settings, usageOrder: prev };
@@ -2561,7 +2561,7 @@ async function hideQuotaRows(keys, hide) {
   };
   again();
   try {
-    const s = await api("usage/arrange", { windowsHidden });
+    const s = await writingPrefs(api("usage/arrange", { windowsHidden }));
     state.settings = { ...state.settings, usageWindowsHidden: s.usageWindowsHidden || [] };
   } catch (e) {
     state.settings = prev;
@@ -2587,7 +2587,7 @@ async function hideQuotaCards(keys, hide) {
   };
   again();
   try {
-    const s = await api("usage/arrange", { cardsHidden });
+    const s = await writingPrefs(api("usage/arrange", { cardsHidden }));
     state.settings = { ...state.settings, usageCardsHidden: s.usageCardsHidden || [] };
   } catch (e) {
     state.settings = prev;
@@ -2615,7 +2615,7 @@ async function bindQuotaCard(from, to) {
   state.settings = { ...prev, usageBound };
   renderQuotas();
   try {
-    const s = await api("usage/arrange", { bound: { from, to } });
+    const s = await writingPrefs(api("usage/arrange", { bound: { from, to } }));
     state.settings = { ...state.settings, usageBound: s.usageBound || {} };
   } catch (e) {
     state.settings = prev;

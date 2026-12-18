@@ -1382,6 +1382,16 @@ Allowances rows when arranged, stop at the edge too. Chromium and WebKit,
 every language, at 1100px and 420px; `MAGPIE_ASSETS` runs it on older
 assets, and `BROWSER`, `LANGS` and `WIDTHS` narrow a run.
 
+`usage-order-sticks.test.cjs` checks that a Usage card dragged to a new
+place stays there (义博Bioinfo on Discord: the cards jumped back). A card
+dragged while the window's state read, asked as it came to the front, is
+on its way stays where it was let go when that older read comes in and
+the page is drawn again. The card made for a provider another is merged
+into (Merge into…) lands where it was let go, dragged up and down, and
+stays there drawn again and opened anew. Chromium and WebKit, every
+language, at 1100px and 420px; `MAGPIE_ASSETS` runs it on older assets,
+and `BROWSER`, `LANGS` and `WIDTHS` narrow a run.
+
 `TestTrayCellClickReleasedPanel` (darwin, cgo, GUI) runs a separate AppKit
 process with an isolated config and a minimal page: a quota click recreates
 the released panel, queued ExecJS selects the account once Wails is ready,

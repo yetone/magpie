@@ -85,9 +85,9 @@ window.openAgentsManager = function () {
     try {
       // Commit once, then publish only the arrangement returned by the server.
       // A failed save leaves both the visible list and selection unchanged.
-      const s = await api("agents/arrange", {
+      const s = await writingPrefs(api("agents/arrange", {
         order: state.settings?.agentOrder || [], hidden: [...next], shown: state.settings?.agentsShown || [],
-      });
+      }));
       if (hidden) ids.forEach((id) => unhid.delete(id));
       agentsVisibilityRevision++;
       arranged(s);

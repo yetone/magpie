@@ -184,7 +184,7 @@ function wallShow(s) {
     if (i === saved) return body.removeProperty("--wall-veil");
     saved = i;
     saving = saving.then(async () => {
-      prefs = await api("appearance/wallpaper", { show: SHOWS[i] });
+      prefs = await writingPrefs(api("appearance/wallpaper", { show: SHOWS[i] }));
       if (state) state.settings = prefs;
       await lookPaint();
     }).catch(statusErr).then(() => at === saved && body.removeProperty("--wall-veil"));
@@ -218,7 +218,7 @@ function drawWallpaper(s) {
   file.hidden = true;
   const send = async (body) => {
     try {
-      prefs = await api("appearance/wallpaper", body);
+      prefs = await writingPrefs(api("appearance/wallpaper", body));
       if (state) state.settings = prefs;
       applyPrefs(prefs);
       renderSettings();

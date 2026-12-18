@@ -31,7 +31,7 @@ const pageName = (v) => {
 };
 
 async function post(path, body) {
-  const s = await api(path, body);
+  const s = await writingPrefs(api(path, body));
   prefs = s;
   if (state) state.settings = { ...state.settings, useFor: s.useFor, useForChosen: s.useForChosen, useForShown: s.useForShown, useForHintOff: s.useForHintOff };
   window.bootPrefs = { ...window.bootPrefs, useForAsk: false, useForHidden: s.useForHidden, useForBack: s.useForBack };

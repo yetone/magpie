@@ -72,7 +72,7 @@ async function hidePanelUsage(key, hide, page) {
   };
   again();
   try {
-    const s = await api("usage/arrange", { panelHidden, cardsHidden });
+    const s = await writingPrefs(api("usage/arrange", { panelHidden, cardsHidden }));
     state.settings = { ...state.settings, panelUsageHidden: s.panelUsageHidden || [], usageCardsHidden: s.usageCardsHidden || [] };
   } catch (e) {
     state.settings = prev;
