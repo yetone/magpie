@@ -3,6 +3,7 @@
 // setting up had no guide left). The row shows only while the card is
 // hidden and would show otherwise, so it is seldom there. navpages.js
 // imports this when Settings draws, so it weighs nothing on the core.
+// The card's own seldom-run actions live here too (guideDo in app.js).
 window.guideBack = function () {
   const row = $("#guideBackRow");
   if (!row || !state) return;
@@ -88,6 +89,31 @@ window.hideGuide = async function () {
     guideBusy = "";
     state.settings = { ...state.settings, guideHidden: was };
     renderAgents();
+    status(t(err.message), "err");
+  }
+};
+
+// guideConnect: a chip of the card turns an agent on
+window.guideConnect = async function (a, ev) {
+  if (guideBusy) return;
+  guideBusy = a.id;
+  guideRedraw();
+  try {
+    state = await api("agents/connect/" + a.id, {});
+    guideBusy = "";
+    renderAgents();
+    saidOk(null, 7000, a, state.connected);
+  } catch (err) {
+    guideBusy = "";
+    guideRedraw();
+    // every model taken out of its list: its list opens at its chip, as
+    // at the row's switch (connectSwitch)
+    const chip = err.code === "all_hidden" && document.querySelector(`.guide-agent[data-id="${CSS.escape(a.id)}"]`);
+    if (chip) {
+      noneLeft(a);
+      openAgentModels(a, chip, ev);
+      return;
+    }
     status(t(err.message), "err");
   }
 };
