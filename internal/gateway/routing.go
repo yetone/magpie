@@ -2643,7 +2643,20 @@ func modelLimited(c candidate, why string, body []byte) bool {
 // Resets in 3h22m19s.", which the agy-cli plugin relays) or Code Assist's
 // ("You have exhausted your capacity on this model. Your quota will reset
 // after 3h19m30s.").
-var antigravityPoolQuota = lazyre.New(`(?i)\b(?:individual|third-party) quota reached\b|\bexhausted your capacity on this model\b`)
+//
+// The agy plugins frame each quota refusal of a model as "Antigravity
+// quota reached: …" or "Antigravity quota or rate limit reached: …", and
+// agy words the third-party pool's newer notice by its window ("5-hour
+// third-party usage limit reached. Switch to Gemini models …",
+// plugins#2371). CNYellowMaster on X (magpie 0.1.6650, agy-tui 0.1.86):
+// the 首选账号's Gemini pool at 0%, its "agy-tui: Antigravity quota or rate
+// limit reached: RESOURCE_EXHAUSTED (code 429): Resource has been
+// exhausted (e.g. check quota)." matched none of these, so it rested the
+// whole account, Claude and GPT with 86% left too. Google has no
+// allowance of the whole Antigravity account to run out, so each of them
+// is the model's pool; the one account-wide refusal, AI credits too low,
+// is worded apart and still rests the account.
+var antigravityPoolQuota = lazyre.New(`(?i)\b(?:individual|third-party) quota reached\b|\bexhausted your capacity on this model\b|\bantigravity quota (?:or rate limit )?reached\b|\b\d+-(?:hour|day|week|month) (?:[a-z-]+ ){0,3}usage limit reached\b`)
 
 // antigravityPoolSpent says a quota refusal is Antigravity's for the
 // model's pool, not the account's: Google counts an Antigravity account's
@@ -2683,8 +2696,10 @@ func antigravityPoolSpent(c candidate, why string, body []byte) bool {
 // on ("agy bridge: Antigravity quota reached: Individual quota reached. …
 // Resets in 115h…"), the agy-tui plugin's ("agy-tui: Antigravity quota
 // reached: Third-party quota reached. …", plugins#2093), or Code Assist's,
-// which names the model itself.
-var agyBridgeQuota = lazyre.New(`(?i)\bagy(?: bridge|-tui): antigravity quota reached: (?:individual|third-party) quota reached\b|\bexhausted your capacity on this model\b`)
+// which names the model itself. Each plugin's framing of a model's 429
+// ("… Antigravity quota or rate limit reached: RESOURCE_EXHAUSTED …", or
+// a quota notice in agy's newer words) is the pool's as well.
+var agyBridgeQuota = lazyre.New(`(?i)\bagy(?: bridge|-tui): antigravity quota (?:or rate limit )?reached\b|\bexhausted your capacity on this model\b`)
 
 // modelLimitedBy is modelLimited, and a Claude account's plain rate limit
 // (claudeModelRate) too, which the reply's headers help tell.
