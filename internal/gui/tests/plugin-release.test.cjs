@@ -109,10 +109,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await zed.locator(".sub.ask").waitFor({ state: "detached" });
         assert.deepEqual(asked, [], "nothing sent before a yes");
 
-        // removing asks too; yes removes the plugin, nothing moved back
+        // removing asks too, in the dialog (a double click on the row's
+        // ask removed it); yes removes the plugin, nothing moved back
         await zed.locator("button", { hasText: new RegExp("^" + w.remove + "$") }).click();
-        await zed.locator(".sub.ask", { hasText: w.askRemove }).waitFor();
-        await zed.locator("button.primary", { hasText: w.remove }).click();
+        const ask = page.locator("dialog.action-confirm[open]");
+        await ask.locator("p", { hasText: w.askRemove }).waitFor();
+        await ask.locator("button.primary", { hasText: w.remove }).click();
         await page.waitForFunction(() => document.querySelectorAll("#view-plugins .pm-row").length === 2);
         assert.deepEqual(asked, [["remove", { spec: ZED + "@0.1.2" }]]);
         await page.locator("#status", { hasText: w.removed }).waitFor();

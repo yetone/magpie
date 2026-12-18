@@ -7,6 +7,9 @@
 // with the row's words, and only a yes calls plugins/remove with that
 // plugin's spec; Cancel (or Escape) calls nothing. A plugin a
 // subscription runs on names it in the ask, as the row's own ask does.
+// The dialog opens on Cancel, from the tab and from the Plugins page's
+// rows (that one's too): Enter, or a double click's second click, keeps
+// the plugin.
 // The menu is stepped by the keyboard as the agent rows' is. A built-in
 // page's tab has no such menu. At 1200px and in the narrow sidebar
 // (800px, picked as a reader picks it), in every language, on Chromium and WebKit; `MAGPIE_ASSETS` points at
@@ -194,6 +197,48 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await dialog(page).locator("button", { hasText: w.no }).click();
       await dialog(page).waitFor({ state: "detached" });
       assert.deepEqual(asked, []);
+
+      // the dialog opens on Cancel, so a reflex Enter keeps the plugin
+      // (chen on Discord: "插件被不小心卸载的后果很严重")
+      const focused = () => page.evaluate(() => { const a = document.activeElement; return a?.closest("dialog.action-confirm") ? a.innerText.trim() : a?.tagName; });
+      await fp.click({ button: "right" });
+      await items.last().click();
+      await dialog(page).waitFor();
+      await frames(page);
+      assert.equal(await focused(), w.no, "the sidebar's ask opens on Cancel");
+      await page.keyboard.press("Enter");
+      await dialog(page).waitFor({ state: "detached" });
+      // Plugins › Installed asks in the same dialog, a row a subscription
+      // runs on too: its ask came up in the row, its Remove where the
+      // row's had been, and a double click removed the plugin (WebKit).
+      // Each row's Remove, clicked twice 150ms apart at one point, removes
+      // nothing (the second click meets the dialog, its backdrop cancelling,
+      // not a Remove); clicked once, the dialog opens on Cancel and Enter
+      // cancels
+      await tab(page, "plugin-chat").click({ button: "right" });
+      await menu(page).locator(".rm-item", { hasText: w.view }).click();
+      for (const [spec, name, why] of [["@acme/opencode-chat", "Chat", w.moved], ["@acme/opencode-fingerprint", "Fingerprint", w.plain]]) {
+        const rm = pv.locator(`.pm-row[data-spec="${spec}"]`).locator("button", { hasText: new RegExp("^" + w.yes + "$") });
+        await rm.evaluate((b) => b.scrollIntoView({ block: "center" }));
+        await frames(page);
+        const b = await rm.boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2;
+        await page.mouse.click(x, y);
+        await page.waitForTimeout(150);
+        await page.mouse.click(x, y);
+        await page.waitForTimeout(400);
+        assert.deepEqual(asked, [], name + ": a double click removes nothing");
+        if (await dialog(page).count()) await page.keyboard.press("Escape");
+        await dialog(page).waitFor({ state: "detached" });
+        await rm.click();
+        await dialog(page).waitFor();
+        await frames(page);
+        assert.equal((await dialog(page).locator("h2").innerText()).trim(), w.title(name));
+        assert.equal((await dialog(page).locator("p").innerText()).trim(), why);
+        assert.equal(await focused(), w.no, name + ": the row's ask opens on Cancel");
+        await page.keyboard.press("Enter");
+        await dialog(page).waitFor({ state: "detached" });
+        assert.deepEqual(asked, [], name + ": Enter cancels");
+      }
 
       // yes: that plugin, and only it, is removed, and its tab goes
       await fp.click({ button: "right" });
