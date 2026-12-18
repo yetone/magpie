@@ -9,6 +9,7 @@ package agent
 // the version is shown and nothing offered.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -310,6 +311,9 @@ type updater struct {
 	// wsl is the distro the CLI is in and the update runs in, "" for this
 	// machine's (cliupdate_wsl.go)
 	wsl string
+	// out is told what the update prints as it prints it (the row's last
+	// line, liveOut), nil for none
+	out io.Writer
 }
 
 // shown is the update as a person would type it.
@@ -1207,14 +1211,22 @@ func (e *AdminError) Error() string {
 
 func (e *AdminError) Unwrap() error { return e.Err }
 
-// runUpdate runs an update with nothing to answer it; a var so tests never
-// run a real one.
+// runUpdate runs an update with nothing to answer it, and says what it
+// printed, which u.out is told as it comes; a var so tests never run a
+// real one.
 var runUpdate = func(ctx context.Context, u *updater) ([]byte, error) {
 	cmd := proc.CommandContext(ctx, u.cmd[0], u.cmd[1:]...)
 	cmd.Stdin = nil
 	cmd.Dir, _ = os.UserHomeDir()
 	cmd.Env = updateEnv(u)
-	return cmd.CombinedOutput()
+	var b bytes.Buffer
+	w := io.Writer(&b)
+	if u.out != nil {
+		w = io.MultiWriter(&b, u.out)
+	}
+	cmd.Stdout, cmd.Stderr = w, w
+	err := cmd.Run()
+	return b.Bytes(), err
 }
 
 // npmEnv is env with the npm registry in use told to npm where it
@@ -1307,6 +1319,9 @@ func (a *Agent) UpdateCLI() (CLI, error) {
 			u.cmd = append(u.cmd, v)
 		}
 	}
+	live, done := startLive(a.ID, u.shown())
+	defer done()
+	u.out = live
 	ctx, cancel := context.WithTimeout(context.Background(), updateTimeout)
 	defer cancel()
 	if updateGOOS == "windows" && (u.via == "npm" || u.via == "bun" || u.via == "pnpm") {
@@ -1335,7 +1350,7 @@ func (a *Agent) UpdateCLI() (CLI, error) {
 		if msg == "" || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			msg = strings.TrimSpace(msg + " " + err.Error())
 		}
-		return c, fmt.Errorf("%s: %s", u.shown(), msg)
+		return c, &UpdateError{Command: u.shown(), Output: tail(out), msg: fmt.Sprintf("%s: %s", u.shown(), msg)}
 	}
 	if updateGOOS == "windows" && !isFile(bin) {
 		// npm took the old shims away and stopped before it wrote the new
@@ -1345,7 +1360,7 @@ func (a *Agent) UpdateCLI() (CLI, error) {
 		return c, fmt.Errorf("%s was updated, but %s is gone (a copy of it still running keeps %s from finishing): quit it, and %s", a.Name, bin, u.via, mendHint(u, c.Version))
 	}
 	if c.Update && c.Version == before {
-		return c, fmt.Errorf("%s is still %s after %s; %s is out", a.Name, c.Version, u.shown(), c.Latest)
+		return c, &UpdateError{Command: u.shown(), Output: tail(out), msg: fmt.Sprintf("%s is still %s after %s; %s is out", a.Name, c.Version, u.shown(), c.Latest)}
 	}
 	// the package says its new version, but that isn't the CLI running: npm
 	// leaves out an optional dependency it couldn't fetch and still exits 0,
@@ -1363,6 +1378,7 @@ func (a *Agent) UpdateCLI() (CLI, error) {
 		}
 		again.cmd[len(again.cmd)-1] = u.pkg + "@" + at
 		again.cmd = append(again.cmd, "--include=optional")
+		live.setCommand(again.shown())
 		if _, err := runUpdate(ctx, &again); err == nil {
 			versions.forget(real)
 			shimTargets.forget(bin)

@@ -39,10 +39,14 @@ window.updateAllNow = async function () {
     cliAll.now = a.name;
     paintUpdateAll();
     const err = await updateCLI(a, null, true);
-    if (err) cliAll.failed.push({ name: a.name, msg: err });
+    if (err) cliAll.failed.push({ name: a.name, msg: err, out: cliFails[a.id] });
     cliAll.done++;
   }
   paintUpdateAll();
   if (!cliAll.failed.length) status(updatedSay(), "ok");
-  else status(cliAll.failed.map((f) => f.msg).join(" · "), "err", 12000);
+  else {
+    // what each failed one printed, behind one Details
+    const outs = cliAll.failed.map((f) => f.out).filter(Boolean);
+    status(cliAll.failed.map((f) => f.msg).join(" · "), "err", 12000, outs.length ? cliDetails(outs) : undefined);
+  }
 };

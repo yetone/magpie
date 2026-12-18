@@ -1785,6 +1785,12 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		clis, pending := agent.CLIs(3 * time.Second)
 		writeJSON(rw, map[string]any{"agents": clis, "pending": pending})
 	})
+	// the updates of agents' CLIs running now, by agent id: the command,
+	// the last line it printed and for how long, which a row being
+	// updated asks every second (pota on Discord)
+	mux.HandleFunc("GET /api/agents/cli/running", func(rw http.ResponseWriter, r *http.Request) {
+		writeJSON(rw, agent.UpdatesRunning())
+	})
 	// the agents magpie knows that aren't here, with their vendors' install
 	// commands to copy and the package manager found on this machine (#4122)
 	mux.HandleFunc("GET /api/agents/install", func(rw http.ResponseWriter, r *http.Request) {
@@ -5065,6 +5071,12 @@ func fail(rw http.ResponseWriter, err error) {
 	var un *agent.UninstallError
 	if errors.As(err, &un) {
 		out["code"], out["command"], out["output"] = "uninstall_failed", un.Command, un.Output
+	}
+	// an update whose command failed or left the CLI as it was: what it
+	// printed, for the row's Details
+	var up *agent.UpdateError
+	if errors.As(err, &up) {
+		out["code"], out["command"], out["output"] = "update_failed", up.Command, up.Output
 	}
 	// a bun this Windows or processor can't run at all: said, with what
 	// to do, in the reader's language (zgcwkj on Discord)

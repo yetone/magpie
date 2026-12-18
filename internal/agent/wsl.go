@@ -2,16 +2,19 @@ package agent
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/netip"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -1577,6 +1580,23 @@ var wslRun = func(timeout time.Duration, args ...string) ([]byte, error) {
 	// one that says WSL must be updated isn't run again for hours
 	proc.WSLSaid(out, err)
 	return out, err
+}
+
+// wslRunTo is wslRun, with what wsl.exe prints told to w as it comes.
+func wslRunTo(timeout time.Duration, w io.Writer, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := proc.CommandContext(ctx, "wsl.exe", args...)
+	cmd.Env = append(os.Environ(), "WSL_UTF8=1")
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = io.MultiWriter(&out, w), &errOut
+	err := cmd.Run()
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		ee.Stderr = errOut.Bytes() // as cmd.Output() keeps it
+	}
+	proc.WSLSaid(out.Bytes(), err)
+	return out.Bytes(), err
 }
 
 // wslRootWait is how long wslRoot waits for Windows to open a distro's

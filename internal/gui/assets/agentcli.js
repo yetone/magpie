@@ -12,6 +12,9 @@ window.updateCLINow = async function (a, btn, quiet = false) {
   if (btn) paintCLIButton(btn, cliInfo[a.id] || {}, true); // in place: what was clicked stays
   else paintCLI(a.id);
   paintUpdateAll();
+  delete cliFails[a.id];
+  const command = cliInfo[a.id]?.command;
+  watchRuns();
   try {
     const c = await api("agents/cli/" + encodeURIComponent(a.id), {});
     cliInfo[a.id] = c;
@@ -20,7 +23,9 @@ window.updateCLINow = async function (a, btn, quiet = false) {
       : t("{agent} updated to {v}", { agent: a.name, v: c.version }), "ok");
     return "";
   } catch (e) {
-    if (!quiet) status(e.message, "err", 12000);
+    // what it printed, whole, a click away (pota on Discord)
+    if (e.output) cliFails[a.id] = { name: a.name, command: e.command || command, output: e.output };
+    if (!quiet) status(e.message, "err", 12000, e.output && cliDetails([cliFails[a.id]]));
     cliBusy.delete(a.id);
     await loadCLIs(); // what it is now
     return e.message;
@@ -31,6 +36,73 @@ window.updateCLINow = async function (a, btn, quiet = false) {
   }
 };
 
+
+// While an update runs, its row says for how long, and the last line its
+// command printed, or the command until it prints one: "Updating…" alone
+// sat there for minutes while a download or Homebrew's own update said
+// nothing (pota on Discord). Asked every second while one runs, drawn in
+// place so the row keeps its height; nothing more when none runs.
+let cliRuns = {}, cliWatching = false;
+const runClock = (ms) => { const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+window.cliRunTag = function (id, b, box) {
+  const r = cliRuns[id];
+  if (!r || !b.classList.contains("busy")) return;
+  // after the pill, which keeps its width: the line gets what room is left
+  let log = box.querySelector(".ag-log");
+  if (!log) b.after(log = el("span", "ag-log"));
+  log.replaceChildren(el("span", "ag-t", runClock(r.elapsed)), " · " + (r.line || r.command));
+  log.title = [r.command, r.line].filter(Boolean).join("\n");
+};
+async function watchRuns() {
+  if (cliWatching) return;
+  cliWatching = true;
+  try {
+    while (cliBusy.size) {
+      try { cliRuns = (await api("agents/cli/running")) || {}; } catch { cliRuns = {}; }
+      for (const id of cliBusy) {
+        for (const b of document.querySelectorAll(`#agents .row.agent[data-id="${CSS.escape(id)}"] .ag-up.busy`)) cliRunTag(id, b, b.parentNode);
+      }
+      await new Promise((go) => setTimeout(go, 1000));
+    }
+  } finally { cliWatching = false; cliRuns = {}; }
+}
+
+// what failed updates printed, by agent id, for Details (an Update all
+// gathers its own)
+window.cliFails = {};
+// cliDetails: the status line's Details for failed updates
+window.cliDetails = function (fails) {
+  const b = el("button", "status-act", t("Details"));
+  b.type = "button";
+  b.onclick = (e) => { e.stopPropagation(); updateOutput(fails); };
+  return b;
+};
+// updateOutput: each failed update's command and everything it printed,
+// to select or copy
+function updateOutput(fails) {
+  const ed = el("div", "editor disconnect-ask uninstall-ask update-out");
+  const head = el("div", "ehead");
+  head.append(el("b", "", fails.length > 1 ? t("{n} updates didn't finish", { n: fails.length }) : t("{agent}'s update didn't finish", { agent: fails[0].name })));
+  ed.append(head);
+  for (const f of fails) {
+    if (fails.length > 1) ed.append(el("p", "ag-note", f.name));
+    const out = el("pre", "un-out", f.output);
+    ed.append(el("code", "ag-code un-cmd", f.command || ""), out);
+  }
+  const bar = el("div", "bar");
+  const text = fails.map((f) => [fails.length > 1 && f.name, f.command && "$ " + f.command, f.output].filter(Boolean).join("\n")).join("\n\n");
+  const cp = el("button", "text", t("Copy"));
+  cp.onclick = (e) => { e.stopPropagation(); copy(text, t("Details"), cp); };
+  const close = el("button", "text primary", t("Close"));
+  close.onclick = cancelAsk;
+  bar.append(el("span", "grow"), cp, close);
+  ed.append(bar);
+  confirmAsk = ed;
+  openModal(ed);
+  $("#modal").classList.add("lib");
+  for (const o of ed.querySelectorAll(".un-out")) o.scrollTop = o.scrollHeight; // the end says why
+  close.focus(NO_SCROLL);
+}
 
 // askUninstallNow: the command that runs, the agent's sessions kept unless
 // the user ticks them along, and what the command printed when it fails

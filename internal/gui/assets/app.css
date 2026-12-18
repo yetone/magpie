@@ -1056,6 +1056,14 @@ body.window .row.agent .who .ag-cli { flex: 0 1 auto; overflow: hidden; }
 .ag-up.busy { pointer-events: none; color: var(--muted); }
 .ag-up.busy svg > * { transform-box: view-box; transform-origin: 50% 50%; animation: spin .8s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .ag-up.busy svg > * { animation: none; } }
+/* an update running (agentcli.js): after the pill, for how long and the
+   last line its command printed, cut to what the row has room for */
+.ag-log .ag-t { font-variant-numeric: tabular-nums; }
+/* it takes the room left on the line and never asks for more: sized by
+   its content, a long line pushed the CLI's part under the name */
+.ag-log { flex: 1 1 auto; width: 0; min-width: 0; max-width: 360px; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: var(--line-clip, hidden); text-overflow: ellipsis; cursor: default; }
+body.window .row.agent .who .ag-cli:has(> .ag-log) { flex-grow: 1; }
+@container (max-width: 250px) { body.window .row.agent .ag-log { display: none; } }
 /* Update all (#727): a line above the list once two or more agents' CLIs
    are behind, its pill like a row's */
 .ag-updates { flex: none; display: flex; align-items: center; gap: 10px; margin: 0 2px 10px; min-height: 22px; font-size: 12.5px; color: var(--fg-2); }

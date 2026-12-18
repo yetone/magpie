@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -57,11 +58,15 @@ func TestWSLAgentCLIVersionAndUpdate(t *testing.T) {
 		return probe(d, args...)
 	}
 	var ran []string
+	var during map[string]UpdateRun
 	wslRunUpdate = func(_ time.Duration, u *updater) ([]byte, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		ran = append([]string{u.wsl, u.path}, u.cmd...)
 		version = "0.2.0"
+		// what it prints shows on the row while it runs, as in Windows
+		fmt.Fprint(u.out, "added 1 package\r\n")
+		during = UpdatesRunning()
 		return nil, nil
 	}
 
@@ -94,6 +99,12 @@ func TestWSLAgentCLIVersionAndUpdate(t *testing.T) {
 	want := []string{"Ubuntu", prefix + "/bin", prefix + "/bin/npm", "install", "-g", "--prefix", prefix, "@openai/codex@latest"}
 	if strings.Join(ran, " ") != strings.Join(want, " ") {
 		t.Fatalf("ran %q, want %q", ran, want)
+	}
+	if r := during[a.ID]; !strings.Contains(r.Command, "npm install -g --prefix "+prefix) || r.Line != "added 1 package" {
+		t.Fatalf("while it ran: %+v", during)
+	}
+	if _, still := UpdatesRunning()[a.ID]; still {
+		t.Fatal("still shown as running after it ended")
 	}
 
 	// a distro that isn't running is never asked
