@@ -65,6 +65,9 @@ var Vars = []string{
 	"MOTHX_DIR",
 	// Kiro Crew's CLI search path adds $BUN_INSTALL/bin
 	"BUN_INSTALL",
+	// pnpm's global bin, where `pnpm add -g` puts an agent's CLI and which
+	// its update needs (cliupdate.go)
+	"PNPM_HOME",
 	// the package caches the MCP check reads a runner's server from
 	// (library/mcp_scan.go): npm's (npx), bun's and uv's
 	"NPM_CONFIG_CACHE", "BUN_INSTALL_CACHE_DIR", "UV_CACHE_DIR",
