@@ -2522,6 +2522,11 @@ func (s *Server) models(w http.ResponseWriter, r *http.Request) {
 		openCodeModels(w, r, f == OpenCode2Format)
 		return
 	}
+	// Codex's own list, at its custom provider's base_url (codexAsksList)
+	if codexAsksList(r) {
+		s.codexCatalog(w, r)
+		return
+	}
 	if waitsForList(r) {
 		// another magpie waiting for the list to change (models_wait.go)
 		s.modelsOnceChanged(w, r)
