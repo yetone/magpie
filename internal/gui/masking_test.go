@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/gwmw"
 	"github.com/yetone/magpie/internal/masking"
@@ -430,5 +431,27 @@ func TestMaskWordsSavedAsFile(t *testing.T) {
 	}
 	if read(filepath.Join(downloads(), "magpie-never-mask.txt")) != "ops@company.com\n" {
 		t.Fatal("the route's file isn't the list")
+	}
+}
+
+// A record memory no longer holds is said restarted, with when this
+// magpie started, only when it was made before that; one made since was
+// let go for newer requests, magpie still running (sppp on Discord).
+func TestMaskedRecordRestartedOnlyWhenItWas(t *testing.T) {
+	v := []maskrec.Value{{Placeholder: "{{EMAIL_00000000}}", Kind: "EMAIL", By: redact.ByRule}}
+	old := shownRecord(maskrec.Record{Key: 1, Time: maskrec.Started().Add(-time.Minute), Values: v}, nil, false)
+	if !old.Restarted || !old.Started.Equal(maskrec.Started()) {
+		t.Fatalf("a record from before this magpie: %+v", old)
+	}
+	let := shownRecord(maskrec.Record{Key: 2, Time: time.Now(), Values: v}, nil, false)
+	if let.Held || let.Restarted || !let.Started.IsZero() {
+		t.Fatalf("a record made since, memory without it: %+v", let)
+	}
+	b, err := json.Marshal(let)
+	if err != nil || strings.Contains(string(b), "restarted") || strings.Contains(string(b), "started") {
+		t.Fatalf("a record made since says restarted: %s %v", b, err)
+	}
+	if b, _ := json.Marshal(old); !strings.Contains(string(b), `"restarted":true`) || !strings.Contains(string(b), `"started":"`) {
+		t.Fatalf("a record from before says nothing of it: %s", b)
 	}
 }

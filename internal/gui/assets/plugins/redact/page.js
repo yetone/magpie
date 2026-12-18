@@ -4,9 +4,14 @@
 // them too; Try it uses this page's maskMatches in turn). What a
 // placeholder stood for is in this magpie's memory alone, never on disk,
 // so after a restart it is gone; so is the text a request went out with
-// (/api/masking/sent), kept for the newest requests only.
+// (/api/masking/sent), kept for the newest requests only. A record says
+// restarted only when it was made before this magpie started (masking.go);
+// one let go for newer requests says that instead (sppp on Discord).
 
 const stillMotion = calm;
+// what a value's tip says once memory no longer has it: the core's
+// restart text only where it was masked before this magpie started
+const maskGone = (restarted) => restarted ? t("Not in memory: magpie has restarted since. The value itself is never written to disk") : t("No longer in memory: magpie keeps values for the newest requests only. The value itself is never written to disk");
 // a placeholder magpie sent for a value, {{KIND_xxxx}}; only this page reads it
 const PLACEHOLDER = /\{\{[^{}\s]{1,64}\}\}/g;
 // maskMatches is text's stand-ins as matchAll gives them: its {{…}}
@@ -736,7 +741,7 @@ function maskValueList(box, sum) {
     const kind = el("span", "k");
     kind.append(maskDot(v.kind), el("span", "", maskKindName(v.kind)));
     c.append(el("span", "i", String(i + 1).padStart(2, "0")), el("span", "sh", sh), kind, el("span", "by", maskByName(v.by)), bar, el("span", "x", fmtN(v.n)));
-    maskTipOn(c, { p: v.p, kind: v.kind, by: v.by, meta: t(v.requests === 1 ? "In 1 request, {when}" : "In {n} requests, most recently {when}", { n: fmtN(v.requests), when: ago(v.last) }) });
+    maskTipOn(c, { p: v.p, kind: v.kind, by: v.by, gone: maskGone(v.restarted), meta: t(v.requests === 1 ? "In 1 request, {when}" : "In {n} requests, most recently {when}", { n: fmtN(v.requests), when: ago(v.last) }) });
     c.onclick = () => { maskL.mode = "req"; maskNarrow({ kind: v.kind, facet: "" }); };
     // a right-click opens a request's value menu here too (cxzlw on
     // Discord): Copy it, or put it on Never mask, while this magpie still
@@ -884,7 +889,7 @@ function maskSteps(r, o) {
     r.blocked ? ["none", t("Put back"), t("Nothing was sent")]
       : back ? ["", t(back === 1 ? "Put back 1" : "Put back {n}", { n: fmtN(back) }), t("In the answer, before {agent} got it", { agent: a })]
       : memory ? ["none", t("Nothing to put back"), t("The answer named no placeholder")]
-      : ["none", t("Put back"), t("Not known after a restart")],
+      : ["none", t("Put back"), r.restarted ? t("Not known after a restart") : t("No longer in memory")],
   ];
   steps.forEach(([cls, title, sub], i) => {
     const li = el("li", cls);
@@ -941,8 +946,12 @@ function maskInk(into, text, here, o, info) {
       mark = el("mark", "msk-orig" + (typeof v === "string" ? "" : " gone"), typeof v === "string" ? v : maskShape(x.h, x.l));
       mark.style.setProperty("--k", maskColor(x.k));
       mark.tabIndex = 0;
-      maskTipOn(mark, { p: m[0], kind: x.k, by: x.b });
-    } else mark = maskPlace("msk-ph", m[0], x);
+      maskTipOn(mark, { p: m[0], kind: x.k, by: x.b, gone: maskGone(o.r?.restarted) });
+    } else {
+      // as the core's maskPlace, with this page's word for a value let go
+      mark = maskPlace("msk-ph", m[0], x);
+      maskTipOn(mark, { p: m[0], kind: x.k || m[0].slice(2, -2).replace(/_[^_]*$/, ""), by: x.b || "known", gone: maskGone(o.r?.restarted) });
+    }
     mark.dataset.p = m[0];
     maskActsOn(mark, x, o);
     into.append(mark);
@@ -1032,8 +1041,14 @@ function maskContent(r, o, info) {
     : o.unread && !known ? t("magpie couldn't read this request's text or its values just now, so only what the vendor saw can be shown.")
     : snips.length ? (o.vals.size
       ? t("This request's whole text is no longer in memory: magpie keeps it for the newest requests only. The lines around each value are still here.")
-      : t("What was written is kept in memory only, and magpie has restarted since. Still here: each value's kind, length and first characters, and the line around each placeholder as the vendor got it."))
-    : t("This request's text and the values masked in it were kept in memory only, never on disk, and magpie has restarted since. The record keeps each value's kind, length and first characters.");
+      : r.restarted ? t("What was written is kept in memory only, and magpie has restarted since. Still here: each value's kind, length and first characters, and the line around each placeholder as the vendor got it.")
+      : t("The values masked in this request are no longer in memory: magpie keeps them for the newest requests only. Still here: each value's kind, length and first characters, and the line around each placeholder as the vendor got it."))
+    // restarted only when it was: the server says the record is older
+    // than this magpie, and when it started. Without that, memory let
+    // the request go for newer ones, magpie still running (sppp)
+    : r.restarted ? t("This request's text and the values masked in it were kept in memory only, never on disk, and magpie restarted after it, at {when}. The record keeps each value's kind, length and first characters.", { when: stamp(r.started) })
+    : o.vals.size ? t("This request's text is no longer in memory: magpie keeps it for the newest requests only. The values masked in it are still here.")
+    : t("This request's text and the values masked in it are no longer in memory: magpie keeps them for the newest requests only, never on disk. The record keeps each value's kind, length and first characters.");
   if (!known && o.sent !== undefined) for (const b of sg.querySelectorAll("button")) if (!b.getAttribute("aria-pressed") || b.getAttribute("aria-pressed") === "false") {
     b.disabled = true;
     if (gone) b.title = gone;
@@ -1237,13 +1252,13 @@ function maskHow(r, o, info) {
     if (w.length) add(t("Where"), w[0] + (w.length > 1 ? " +" + (w.length - 1) : ""));
     else if (x.img) add(t("Where"), t("In an image"));
     const n = r.back?.[x.p] || 0;
-    add(t("In the answer"), n ? t(n === 1 ? "Put back 1" : "Put back {n}", { n: fmtN(n) }) : r.blocked ? "—" : memory || r.back ? t("Not named") : t("Not known after a restart"));
+    add(t("In the answer"), n ? t(n === 1 ? "Put back 1" : "Put back {n}", { n: fmtN(n) }) : r.blocked ? "—" : memory || r.back ? t("Not named") : r.restarted ? t("Not known after a restart") : t("No longer in memory"));
     b.append(top, mid, meta);
     b.onclick = () => { o.pick = o.pick === x.p ? "" : x.p; drawMaskOne(); };
     b.oncontextmenu = (e) => { if (typeof o.vals.get(x.p) !== "string") return; e.preventDefault(); maskValueMenu(b, x, o); };
     aside.append(b);
   }
-  aside.append(el("p", "msk-note", t("A value itself is in this computer's memory only: shown while it is pointed at or picked, and gone once magpie restarts. The record on disk keeps its kind, length and first characters.")));
+  aside.append(el("p", "msk-note", t("A value itself is in this computer's memory only, for the newest requests: shown while it is pointed at or picked, and gone once newer requests take its place or magpie restarts. The record on disk keeps its kind, length and first characters.")));
   return aside;
 }
 // a value picked lights its places; the rest fade

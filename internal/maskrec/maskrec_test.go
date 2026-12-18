@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -314,5 +315,44 @@ func TestClearSaysWhatStays(t *testing.T) {
 	}
 	if rs, _ := List(0, 10, Filter{}); len(rs) != 1 {
 		t.Fatalf("the day left isn't listed: %+v", rs)
+	}
+}
+
+// A record memory no longer holds lost its text and values either with
+// the magpie before this one (Before) or to newer records, this magpie
+// still running: only the first is a restart (sppp on Discord, whose
+// record from that afternoon was said to be from before a restart).
+func TestBeforeIsOnlyARestart(t *testing.T) {
+	now := time.Now()
+	sandbox(t, now)
+	old := started
+	started = now.Add(-time.Hour)
+	t.Cleanup(func() { started = old })
+	before := Add(Record{Time: started.Add(-time.Minute), What: "chat", N: 1,
+		Values: []Value{{Placeholder: "{{EMAIL_aaaaaaaa}}", Kind: "EMAIL", By: "rule"}}})
+	since := Add(Record{Time: started.Add(time.Minute), What: "chat", N: 1,
+		Values: []Value{{Placeholder: "{{PASSWORD_bbbbbbbb}}", Kind: "PASSWORD", By: "rule"}}})
+	for i := range keepSnips {
+		Add(Record{Time: started.Add(2*time.Minute + time.Duration(i)*time.Millisecond), What: "chat", N: 1,
+			Values: []Value{{Placeholder: "{{API_KEY_cccccccc}}", Kind: "API_KEY", By: "rule"}}})
+	}
+	if Held(since.Key) {
+		t.Fatal("the record made since is still held: nothing was let go")
+	}
+	if !Before(before) {
+		t.Fatal("a record from before this magpie started isn't Before")
+	}
+	if Before(since) {
+		t.Fatal("a record let go for newer ones, this magpie running, is said to be from before it started")
+	}
+	if Before(Record{}) {
+		t.Fatal("a record with no time is Before")
+	}
+	got := map[string]bool{}
+	for _, v := range Sum(2).Values {
+		got[v.Placeholder] = v.Restarted
+	}
+	if want := map[string]bool{"{{EMAIL_aaaaaaaa}}": true, "{{PASSWORD_bbbbbbbb}}": false, "{{API_KEY_cccccccc}}": false}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("summary's values restarted: %v, want %v", got, want)
 	}
 }

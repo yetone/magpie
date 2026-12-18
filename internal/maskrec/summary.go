@@ -121,6 +121,10 @@ type Seen struct {
 	N           int       `json:"n"`
 	Requests    int       `json:"requests"`
 	Last        time.Time `json:"last"`
+	// Restarted: last masked before this magpie started (Before), so
+	// what it stood for went with the magpie before, not let go for
+	// newer values
+	Restarted bool `json:"restarted,omitempty"`
 }
 
 // Summary is what masking did over some days.
@@ -212,6 +216,7 @@ func Sum(days int) Summary {
 	}
 	out.Distinct = len(vals)
 	for _, s := range vals {
+		s.Restarted = s.Last.Before(started)
 		out.By[s.By]++
 		out.Values = append(out.Values, *s)
 	}
