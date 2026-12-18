@@ -912,9 +912,9 @@ type Hit struct {
 	NPM
 }
 
-// Search asks npm for plugins matching q: OpenCode plugins, and pi
-// packages, which list "pi-package" among their keywords as pi's own
-// gallery asks.
+// Search asks npm for plugins matching q: magpie's own plugins
+// (magpieOnNPM), OpenCode plugins, and pi packages, which list
+// "pi-package" among their keywords as pi's own gallery asks.
 func Search(ctx context.Context, q string) ([]Hit, error) {
 	q = strings.TrimSpace(q)
 	if q == "" {
@@ -923,11 +923,15 @@ func Search(ctx context.Context, q string) ([]Hit, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var (
-		wg       sync.WaitGroup
-		oc, pi   []Hit
-		ocE, piE error
+		wg            sync.WaitGroup
+		mp, oc, pi    []Hit
+		mpE, ocE, piE error
 	)
-	wg.Add(2)
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		mp, mpE = searchMagpie(ctx, q)
+	}()
 	go func() {
 		defer wg.Done()
 		// a plugin, not a tool that mentions OpenCode: its name says so,
@@ -945,11 +949,11 @@ func Search(ctx context.Context, q string) ([]Hit, error) {
 		})
 	}()
 	wg.Wait()
-	if ocE != nil && piE != nil {
+	if mpE != nil && ocE != nil && piE != nil {
 		return nil, ocE
 	}
 	out, seen := []Hit{}, map[string]bool{}
-	for _, h := range append(oc, pi...) {
+	for _, h := range slices.Concat(mp, oc, pi) {
 		if !seen[h.Package] {
 			seen[h.Package] = true
 			out = append(out, h)
@@ -971,7 +975,37 @@ func searchNPM(ctx context.Context, text string, keep func(string, []string) boo
 	if err != nil {
 		return nil, err
 	}
+	found, _, err := npmFound(b)
+	if err != nil {
+		return nil, err
+	}
+	if plain := PlainKeywords(text); len(found) == 0 && plain != text {
+		return searchNPM(ctx, plain, keep)
+	}
+	var out []Hit
+	for _, f := range found {
+		if keep(f.hay, f.keywords) {
+			out = append(out, f.Hit)
+		}
+	}
+	return out, nil
+}
+
+// npmHit is a package npm's search found, with its keywords, and its
+// name and keywords lowercased as one text for a keep to look through.
+type npmHit struct {
+	Hit
+	keywords []string
+	hay      string
+	text     string // hay with its description
+	matched  int    // the words of a search it has (searchMagpie)
+}
+
+// npmFound reads an answer of npm's search: the packages, and how many
+// the search has in all.
+func npmFound(b []byte) ([]npmHit, int, error) {
 	var r struct {
+		Total   int `json:"total"`
 		Objects []struct {
 			Package struct {
 				Name        string   `json:"name"`
@@ -993,23 +1027,192 @@ func searchNPM(ctx context.Context, text string, keep func(string, []string) boo
 		} `json:"objects"`
 	}
 	if err := json.Unmarshal(b, &r); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	if plain := PlainKeywords(text); len(r.Objects) == 0 && plain != text {
-		return searchNPM(ctx, plain, keep)
-	}
-	var out []Hit
+	var out []npmHit
 	for _, o := range r.Objects {
 		p := o.Package
-		if !keep(strings.ToLower(p.Name+" "+strings.Join(p.Keywords, " ")), p.Keywords) {
-			continue
-		}
-		out = append(out, Hit{Package: p.Name, NPM: NPM{
+		hay := strings.ToLower(p.Name + " " + strings.Join(p.Keywords, " "))
+		out = append(out, npmHit{Hit: Hit{Package: p.Name, NPM: NPM{
 			Version: p.Version, Description: p.Description, Publisher: p.Publisher.Username, License: p.License,
 			Homepage: p.Links.Homepage, Repository: repoURL(p.Links.Repository), Weekly: o.Downloads.Weekly,
-		}})
+		}}, keywords: p.Keywords, hay: hay, text: hay + " " + strings.ToLower(p.Description)})
+	}
+	return out, r.Total, nil
+}
+
+// magpieOnNPM is every magpie plugin on npm: each package npm's search
+// finds for "magpie" whose name or keywords say magpie, read whole (four
+// pages of 250 in 2026-12) and kept ten minutes per registry. A plugin
+// published from its author's own repository is found here, with or
+// without a listing: magpie-community/plugins lists only its own
+// packages since 12-19 (plugins 812a8c07), and npm's own ranking of
+// "<words> magpie" put 13 of the 81 plugins it had listed in its first
+// 30 for their names. So the search is the whole set, matched here.
+var (
+	magpieMu   sync.Mutex
+	magpieAll  []npmHit
+	magpieFrom string
+	magpieAt   time.Time
+)
+
+const (
+	magpieTTL   = 10 * time.Minute
+	magpiePage  = 250
+	magpiePages = 12
+)
+
+func magpieOnNPM(ctx context.Context) ([]npmHit, error) {
+	base, _, _ := npmBase("")
+	magpieMu.Lock()
+	defer magpieMu.Unlock()
+	if magpieAll != nil && magpieFrom == base && time.Since(magpieAt) < magpieTTL {
+		return magpieAll, nil
+	}
+	page := func(from int) ([]npmHit, int, error) {
+		v := url.Values{"text": {"magpie"}, "size": {fmt.Sprint(magpiePage)}, "from": {fmt.Sprint(from)}}
+		b, err := fetchNPM(ctx, "", "/-/v1/search?"+v.Encode(), 16<<20)
+		if _, _, official := npmBase(""); err != nil && !official {
+			b, err = fetchJSON(ctx, npmRegistry+"/-/v1/search?"+v.Encode(), 16<<20)
+		}
+		if err != nil {
+			return nil, 0, err
+		}
+		return npmFound(b)
+	}
+	first, total, err := page(0)
+	if err != nil {
+		return nil, err
+	}
+	rest := make([][]npmHit, min(magpieBlocks(total), magpiePages))
+	rest[0] = first
+	var wg sync.WaitGroup
+	var errMu sync.Mutex
+	var restErr error
+	for i := 1; i < len(rest); i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			got, _, err := page(i * magpiePage)
+			if err != nil {
+				errMu.Lock()
+				restErr = err
+				errMu.Unlock()
+				return
+			}
+			rest[i] = got
+		}()
+	}
+	wg.Wait()
+	if restErr != nil {
+		// a page that didn't come is unknown: what came is searched, and
+		// asked again on the next search
+		return magpieKeep(slices.Concat(rest...)), nil
+	}
+	magpieAll, magpieFrom, magpieAt = magpieKeep(slices.Concat(rest...)), base, time.Now()
+	return magpieAll, nil
+}
+
+// magpieBlocks is how many pages of magpiePage hold total packages, one
+// at least.
+func magpieBlocks(total int) int {
+	return max(1, (total+magpiePage-1)/magpiePage)
+}
+
+// magpieKeep is the packages that say they are magpie's: magpie in the
+// name or a keyword, each once.
+func magpieKeep(all []npmHit) []npmHit {
+	out, seen := []npmHit{}, map[string]bool{}
+	for _, h := range all {
+		if strings.Contains(h.hay, "magpie") && !seen[h.Package] {
+			seen[h.Package] = true
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// searchMagpie is the magpie plugins on npm that have each word of q in
+// their name, keywords or description, or when none has, the ones with
+// most of them; the one named q first, then the most downloaded. Words
+// are cut at spaces and at the marks package names join words with, so
+// "layer guard" finds @ztxtech/magpie-layer-guard.
+func searchMagpie(ctx context.Context, q string) ([]Hit, error) {
+	all, err := magpieOnNPM(ctx)
+	if err != nil {
+		return nil, err
+	}
+	words := searchWords(q)
+	if len(words) == 0 {
+		return nil, nil
+	}
+	// each package's count of the words it has; "magpie" is in every one
+	// of them, so it counts for none
+	counted := slices.DeleteFunc(slices.Clone(words), func(w string) bool { return strings.Contains("magpie", w) })
+	var found, partial []npmHit
+	best := 0
+	for _, h := range all {
+		text := strings.Join(searchWords(h.text), " ")
+		joined := strings.ReplaceAll(text, " ", "")
+		has := func(w string) bool { return strings.Contains(text, w) || strings.Contains(joined, w) }
+		if !slices.ContainsFunc(words, func(w string) bool { return !has(w) }) {
+			found = append(found, h)
+			continue
+		}
+		if len(found) > 0 {
+			continue
+		}
+		// none has every word yet: a name in two languages ("Lamplighter
+		// 点灯人") where npm has one of them finds the ones with most
+		n := 0
+		for _, w := range counted {
+			if has(w) {
+				n++
+			}
+		}
+		h.matched = n
+		if n > 0 && n >= best {
+			best = n
+			partial = append(partial, h)
+		}
+	}
+	if len(found) == 0 {
+		for _, h := range partial {
+			if h.matched == best {
+				found = append(found, h)
+			}
+		}
+	}
+	name := strings.ToLower(q)
+	slices.SortStableFunc(found, func(a, b npmHit) int {
+		ea, eb := magpieNamed(a.Package, name), magpieNamed(b.Package, name)
+		if ea != eb {
+			if ea {
+				return -1
+			}
+			return 1
+		}
+		return b.Weekly - a.Weekly
+	})
+	out := []Hit{}
+	for _, h := range found[:min(len(found), 30)] {
+		out = append(out, h.Hit)
 	}
 	return out, nil
+}
+
+// magpieNamed says pkg is the package q names, with or without its scope.
+func magpieNamed(pkg, q string) bool {
+	_, short, _ := strings.Cut(pkg, "/")
+	return pkg == q || short == q
+}
+
+// searchWords is s lowercased, in words cut at spaces and at the marks a
+// package's name joins words with.
+func searchWords(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		return unicode.IsSpace(r) || strings.ContainsRune("-_/@.·,:;()（）&|", r)
+	})
 }
 
 // PlainKeywords is a search's text with each keywords: qualifier as the
