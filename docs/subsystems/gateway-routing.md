@@ -5687,7 +5687,12 @@ included). `previousResponse` in
   (`prevRoute`), with `store` not off, the request goes as the client's
   new input with the provider's own id (`prevDelta`), so images aren't
   uploaded again. A provider that says it doesn't know that id
-  (`prevRefused`) is sent the whole conversation at once.
+  (`prevRefused`) is sent the whole conversation at once. The new input
+  is found by counting back from the end (`prevCut`), and the
+  placeholder reasoning magpie puts ahead of a DeepSeek model's step
+  with none (`withReasoningText`) is not counted, so a reply of a call
+  alone still lets the next turn go as a delta (#10684,
+  `TestRelayCallOnlyPrevGoesAsDelta`, `TestPrevCutPassesPlaceholders`).
 - A Responses relay with an API key (`prevRelay`: no account, no plugin,
   not another magpie, not Mistral's, which stores no response, not one
   of the above) is sent the delta the same
@@ -5785,7 +5790,11 @@ whole conversation every turn. Codex says `store: false`, so
   wants it back (`replaysReasoning`) this magpie copies the summary into
   a `reasoning_text` part (`withReasoningText`), so the reasoning never
   came back as the reply had it (#10640,
-  `TestRemoteTurnTakesReasoningBackAsText`).
+  `TestRemoteTurnTakesReasoningBackAsText`). The placeholder reasoning
+  this magpie puts ahead of a step with none for such a model
+  (`noReasoningItem`) is passed over where the reply's item is not
+  reasoning (`marksTaken`, `placedNoReasoning`), so a reply of a call
+  alone carries on (#10684, `TestRemoteCallOnlyReplayGoesAsDelta`).
   Arguments strings, function names, text and other content still count.
   An unreadable item never matches.
   Anything else goes whole: an edited or shortened history, another

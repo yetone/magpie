@@ -708,10 +708,14 @@ func prevDelta(r *http.Request, p provider.Provider, body []byte) ([]byte, bool)
 		return body, false
 	}
 	items, ok := inputList(q["input"])
-	if !ok || len(items) != a.total || a.fresh > len(items) {
+	if !ok {
 		return body, false
 	}
-	in, err := json.Marshal(items[len(items)-a.fresh:])
+	cut, ok := prevCut(a, items, placedReasoning(r.Context()))
+	if !ok {
+		return body, false
+	}
+	in, err := json.Marshal(items[cut:])
 	if err != nil {
 		return body, false
 	}
@@ -726,6 +730,44 @@ func prevDelta(r *http.Request, p provider.Provider, body []byte) ([]byte, bool)
 		return body, false
 	}
 	return nb, true
+}
+
+// prevCut is where the client's new input starts in items, the
+// conversation magpie gave a.total items as the tries left it: false when
+// they changed it in number. A step withReasoningText gave its
+// placeholder reasoning (placedNoReasoning) has one item more, which
+// neither the client nor the upstream wrote: when placed, those are not
+// counted, and one leading a new item goes with it (#10684: a reply of a
+// call alone otherwise sent every turn after it whole).
+func prevCut(a *prevAsk, items []json.RawMessage, placed bool) (int, bool) {
+	if a.fresh > a.total {
+		return 0, false
+	}
+	if len(items) == a.total {
+		return a.total - a.fresh, true
+	}
+	if !placed || len(items) < a.total {
+		return 0, false
+	}
+	extra := 0
+	for _, it := range items {
+		if placedNoReasoning(it) {
+			extra++
+		}
+	}
+	if len(items)-extra != a.total {
+		return 0, false
+	}
+	cut := len(items)
+	for left := a.fresh; left > 0; cut-- {
+		if !placedNoReasoning(items[cut-1]) {
+			left--
+		}
+	}
+	for cut > 0 && placedNoReasoning(items[cut-1]) {
+		cut--
+	}
+	return cut, true
 }
 
 // prevRefused is an upstream's answer that it doesn't hold the previous
@@ -778,8 +820,13 @@ func prevElsewhere(r *http.Request, p provider.Provider, body []byte, force bool
 		return body
 	}
 	items, ok := inputList(q["input"])
-	if !ok || !a.clientWhole && len(items) != a.total {
+	if !ok {
 		return body
+	}
+	if !a.clientWhole {
+		if n, ok = prevCut(a, items, placedReasoning(r.Context())); !ok {
+			return body
+		}
 	}
 	if a.clientWhole {
 		// the whole conversation is the client's own replay: every item

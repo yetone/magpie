@@ -9335,8 +9335,13 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		body = forArkSearch(p, body)
 		if replay {
 			// its reasoning goes back as text, never left out: DeepSeek
-			// refuses a request without it (#1104)
-			body = withReasoningText(body)
+			// refuses a request without it (#1104); a step given magpie's
+			// own placeholder is marked, so the turn after is matched
+			// against its reply without it (#10684)
+			var placed bool
+			if body, placed = withReasoningText(body); placed {
+				r = r.WithContext(withPlacedReasoning(r.Context()))
+			}
 		} else {
 			if strings.HasSuffix(p.VendorHost(), "openai.com") || p.IsAzure() || !s.fits(p.ID, bareReasoningRefused(model), proto) {
 				// reasoning magpie gave Codex, an id with nothing sealed in

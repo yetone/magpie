@@ -65,14 +65,14 @@ func TestRemoteSentCacheKeepsScopeAndExpiry(t *testing.T) {
 	s.put(turn, nil)
 	items := []json.RawMessage{first, output, tail}
 	sums := []itemSum{sha256.Sum256(first), sha256.Sum256(output), sha256.Sum256(tail)}
-	if got, n := s.match(turn.key, sums, items); got != turn || n != 2 {
+	if got, n := s.match(turn.key, sums, items, false); got != turn || n != 2 {
 		t.Fatalf("same scope did not continue kept turn: got %p, covered %d", got, n)
 	}
-	if got, _ := s.match("route\x00other-scope", sums, items); got != nil {
+	if got, _ := s.match("route\x00other-scope", sums, items, false); got != nil {
 		t.Fatal("another scope reused the turn")
 	}
 	now = now.Add(prevTTL + time.Second)
-	if got, _ := s.match(turn.key, sums, items); got != nil {
+	if got, _ := s.match(turn.key, sums, items, false); got != nil {
 		t.Fatal("expired turn reused")
 	}
 	// Each route remains bounded even when the new content marks are small.

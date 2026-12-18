@@ -301,6 +301,9 @@ func (t codexSocket) overSocket(req *http.Request, shun, relay bool) (*http.Resp
 		send, after := msg, ""
 		translated, _ := req.Context().Value(translatedSocketInputKey{}).(bool)
 		rebuilt, _ := req.Context().Value(rebuiltSocketInputKey{}).(bool)
+		// a step magpie gave its placeholder reasoning: in the input
+		// magpie built, or by withReasoningText (#10684)
+		shape.placed = rebuilt || placedReasoning(req.Context())
 		if relay && codexDeltaLapsed(k.key) {
 			// it answered this conversation's delta not as one lately:
 			// whole on its socket

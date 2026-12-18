@@ -277,6 +277,10 @@ type codexTurnShape struct {
 	fields map[string]string
 	input  []json.RawMessage
 	sums   []itemSum
+	// placed says magpie may have given a step of input its placeholder
+	// reasoning (placedNoReasoning): withReasoningText did, or magpie
+	// built the input itself
+	placed bool
 }
 
 // codexShape is body's shape, false for a body that is not continued
@@ -404,6 +408,12 @@ func (k *codexKept) delta(body []byte, s *codexTurnShape, translated, rebuilt bo
 	}
 	n := len(k.input)
 	for i, sum := range k.output {
+		if k.placedAhead(i, s, n) {
+			// magpie's placeholder ahead of a step the reply made with
+			// no reasoning (a call alone, #10684): the reply never had
+			// it, nor does the delta
+			n++
+		}
 		if n < len(s.sums) && (s.sums[n] == sum || k.asRelayed(i, s, n) || k.replayedTurnless(i, s, n) || k.saidAgain(i, s, n)) {
 			n++
 			continue
@@ -415,7 +425,7 @@ func (k *codexKept) delta(body []byte, s *codexTurnShape, translated, rebuilt bo
 		if n < len(s.input) {
 			there = codexItemKind(s.input[n]) + " is"
 			if i < len(k.shapes) {
-				there += "; " + k.shapes[i].against(s.input[n], rebuilt)
+				there += "; " + k.shapes[i].against(s.input[n], codexInputWhence(s, n, rebuilt))
 			}
 		}
 		return nil, fmt.Sprintf("previous output mismatch: the last reply's item %d of %d is not next in the input (%s)", i+1, len(k.output), there)
@@ -438,6 +448,17 @@ func (k *codexKept) delta(body []byte, s *codexTurnShape, translated, rebuilt bo
 	out = append(out, body[in.Index+len(in.Raw):]...)
 	id, _ := json.Marshal(k.replyID)
 	return withField(out, "previous_response_id", id), ""
+}
+
+// placedAhead says s's input item n is magpie's placeholder reasoning
+// (placedNoReasoning) where k's output item i, which isn't reasoning,
+// would be next: reasonFirst gave the step the reply made with no
+// reasoning one to lead with. A reasoning item of the reply is never
+// passed over so, nor is reasoning magpie didn't put in: what an item
+// says is still compared strictly.
+func (k *codexKept) placedAhead(i int, s *codexTurnShape, n int) bool {
+	return s.placed && n+1 < len(s.input) && i < len(k.sealed) && !k.sealed[i] &&
+		s.sums[n] != k.output[i] && placedNoReasoning(s.input[n])
 }
 
 // asRelayed says s's input item n is k's output item i as magpie handed
@@ -760,11 +781,27 @@ func codexShapeOf(raw []byte) codexItemShape {
 	return sh
 }
 
+// codexInputWhence is, for the log, where s's input item n came from:
+// magpie's placeholder reasoning, an input magpie rebuilt (a translated
+// turn), the client's with placeholders magpie put in, or the client's as
+// it sent it. "As the client sent it" was said of an input magpie had
+// given its placeholder, which read as the client's own (#10684).
+func codexInputWhence(s *codexTurnShape, n int, rebuilt bool) string {
+	switch {
+	case s.placed && placedNoReasoning(s.input[n]):
+		return "the item a placeholder magpie put in, not the client's"
+	case rebuilt:
+		return "the input rebuilt by magpie"
+	case s.placed:
+		return "the client's input with placeholder reasoning magpie put in"
+	}
+	return "the input as the client sent it"
+}
+
 // against says, for the log, how in differs from the output item sh is:
-// the reply's item's kind, the members that differ (by name), and whether
-// the input was rebuilt by magpie (a translated turn) or went as the
-// client sent it.
-func (sh codexItemShape) against(in []byte, rebuilt bool) string {
+// the reply's item's kind, the members that differ (by name), and where
+// the input came from (codexInputWhence).
+func (sh codexItemShape) against(in []byte, whence string) string {
 	other := codexShapeOf(in)
 	var differ []string
 	for k, v := range sh.members {
@@ -782,10 +819,7 @@ func (sh codexItemShape) against(in []byte, rebuilt bool) string {
 	if len(differ) > 0 {
 		what += ", differing in " + strings.Join(differ, ", ")
 	}
-	if rebuilt {
-		return what + "; the input rebuilt by magpie"
-	}
-	return what + "; the input as the client sent it"
+	return what + "; " + whence
 }
 
 // codexUnphasedItem is a message item's digest as codexSocketItem has it,
