@@ -22,6 +22,7 @@ import (
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/filememo"
+	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // A vendor's own /models endpoint is the truth about what it serves today;
@@ -969,24 +970,50 @@ func fetchOne(ctx context.Context, url, key string, anthropic bool, headers map[
 // A caller that has to ask the list itself, for the headers it takes or
 // the shape it reads, pages it here rather than with a rule of its own
 // (provider.kiloModels).
+//
+// A vendor that takes a smaller page than PageLimit is still read to the
+// end: a page refused for the size asked is asked again at a smaller one
+// (smallerPage), and the pages after it at that size (Ledun on X: Ant
+// Digital's MaaS answers limit=1000 "400 limit must be between 1 and
+// 100", and the list was left unread).
 func Paged(list string, page func(at string) (more bool, last string, err error)) error {
 	after := ""
+	size := PageLimit
 	for n := 0; ; n++ {
-		at := list
-		if after != "" {
-			u, err := url.Parse(list)
-			if err != nil {
-				return fmt.Errorf("%s: not a URL to page: %w", list, err)
+		var more bool
+		var last string
+		for {
+			at := list
+			if after != "" {
+				u, err := url.Parse(list)
+				if err != nil {
+					return fmt.Errorf("%s: not a URL to page: %w", list, err)
+				}
+				q := u.Query()
+				q.Set("after_id", after)
+				if size > 0 {
+					q.Set("limit", strconv.Itoa(size))
+				} else {
+					q.Del("limit")
+				}
+				u.RawQuery = q.Encode()
+				at = u.String()
 			}
-			q := u.Query()
-			q.Set("after_id", after)
-			q.Set("limit", strconv.Itoa(PageLimit))
-			u.RawQuery = q.Encode()
-			at = u.String()
-		}
-		more, last, err := page(at)
-		if err != nil {
-			return err
+			var err error
+			more, last, err = page(at)
+			if err == nil {
+				break
+			}
+			// the first page is asked as the list stands, with no size of
+			// magpie's to lower
+			smaller, ok := 0, false
+			if after != "" {
+				smaller, ok = smallerPage(err, size)
+			}
+			if !ok {
+				return err
+			}
+			size = smaller
 		}
 		if !more {
 			return nil
@@ -994,12 +1021,49 @@ func Paged(list string, page func(at string) (more bool, last string, err error)
 		if last == "" || last == after {
 			return fmt.Errorf("%s: only a page of the model list (has_more, last id %q), not the whole list", list, last)
 		}
-		if n+1 >= modelPages {
-			return fmt.Errorf("%s: still paging after %d pages of the model list (last id %q)", list, modelPages, last)
+		// as many models as modelPages pages of PageLimit, at the size
+		// asked now (the vendor's own, when none is, taken as 100 or more)
+		if pages := modelPages * PageLimit / max(size, 100); n+1 >= pages {
+			return fmt.Errorf("%s: still paging after %d pages of the model list (last id %q)", list, pages, last)
 		}
 		after = last
 	}
 }
+
+// smallerPage is the page size to ask a list again at, after a page
+// asked at size (0: no size asked) was refused for it: a vendor whose
+// pages are smaller than magpie asks answers 400 (Ant Digital's MaaS:
+// "limit must be between 1 and 100") or 422, a validator's status. The
+// size the refusal names comes first (the largest number in its words
+// that is under size), then 100, the most OpenAI-style lists take, then
+// no size at all, the vendor's own; ok is false when none is left to try,
+// or the refusal is not one of a page size: another status, or words
+// about something else (Google's 400 "API key not valid" is not asked
+// again three times).
+func smallerPage(err error, size int) (int, bool) {
+	var le *ListError
+	if size <= 0 || !errors.As(err, &le) || (le.Status != http.StatusBadRequest && le.Status != http.StatusUnprocessableEntity) {
+		return 0, false
+	}
+	if m := strings.ToLower(le.Msg); m != "" && !strings.Contains(m, "limit") && !strings.Contains(m, "page") && !strings.Contains(m, "size") {
+		return 0, false
+	}
+	named := 0
+	for _, d := range pageDigits.FindAllString(le.Msg, -1) {
+		if n, err := strconv.Atoi(d); err == nil && n > 1 && n < size && n > named {
+			named = n
+		}
+	}
+	switch {
+	case named > 0:
+		return named, true
+	case size > 100:
+		return 100, true
+	}
+	return 0, true
+}
+
+var pageDigits = lazyre.New(`[0-9]+`)
 
 // fetchPage asks one page of the model list at url, and says whether
 // another page follows, and the id it starts after. The caller bounds the
