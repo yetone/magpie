@@ -74,7 +74,7 @@ func TestKnownModelWordsGoAsWritten(t *testing.T) {
 	p := placeholder("SECRET", "drizzle-orm")
 	placeholder("SECRET", "reflect-metadata")
 	for _, v := range []string{"drizzle-orm", "reflect-metadata"} {
-		noteScores(v, []span{{0, len(v), "SECRET", ByModel, 0.93, false}})
+		noteScores(v, []span{{0, len(v), "SECRET", ByModel, 0.93, false, knownByUnknown, ""}})
 	}
 	o := Options{Secrets: true, Personal: true}
 	if out, n := Mask(dnirayBlock, o); n != 0 || strings.Contains(out, p) {

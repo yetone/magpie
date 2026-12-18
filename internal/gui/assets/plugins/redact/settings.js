@@ -733,6 +733,45 @@ function ocrRow(s) {
     const ssel = sa && [sa.selectionStart, sa.selectionEnd];
     wordsRedrawing = true;
     try { draw(s, keep); } finally { wordsRedrawing = false; }
+    // a plugin's own rules (magpie.privacyRules): one switch a group, one
+    // each kind under it, saved with the built-in kinds in redactKinds
+    if (s.redactPersonal) {
+      const kinds = s.redactKinds || {};
+      const at = $("#redactWordsAnyCaseRow");
+      const put = (r) => { if (at) at.before(r); else $("#redactList").append(r); };
+      for (const g of s.privacyGroups || []) {
+        const head = el("div", "row pref redact-kind");
+        head.dataset.redact = g.id;
+        const who = el("div", "who");
+        if (g.error) {
+          who.append(el("div", "name", g.name), el("div", "sub err", g.error));
+          head.append(who);
+          put(head);
+          continue;
+        }
+        const on = g.categories.some((c) => kinds[c.id] ?? c.on);
+        who.append(el("div", "name", g.name), el("div", "sub", g.summary || g.categories.map((c) => c.name).join(" · ")));
+        const val = el("div", "val");
+        val.append(segsOO(on, (v) => {
+          const next = { ...kinds };
+          for (const c of g.categories) next[c.id] = v;
+          savePrefs({ ...keep, redactKinds: next });
+        }));
+        head.append(who, val);
+        put(head);
+        for (const c of g.categories) {
+          const r = el("div", "row pref redact-kind");
+          r.dataset.redact = c.id;
+          const who = el("div", "who");
+          who.append(el("div", "name", c.name));
+          if (c.summary) who.append(el("div", "sub", c.summary));
+          const val = el("div", "val");
+          val.append(segsOO(kinds[c.id] ?? c.on, (v) => savePrefs({ ...keep, redactKinds: { ...kinds, [c.id]: v } })));
+          r.append(who, val);
+          put(r);
+        }
+      }
+    }
     const wl = wordList("words", s.redactWords || [], t("names, codenames, hosts"), t("Masked words"), (redactWords) => savePrefs({ ...keep, redactWords }), () => prefs?.redactWords);
     const words = wordRow(t("Masked words"), t("Your own words to keep from vendors, one on each row"), wl, ...wl.tools);
     const at = $("#redactWordsAnyCaseRow");

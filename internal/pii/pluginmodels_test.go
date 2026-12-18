@@ -160,6 +160,14 @@ func TestPluginModelRunsItsLauncher(t *testing.T) {
 	if n := countLines(t, logPath, "start "); n != 1 {
 		t.Fatalf("a rename started the launcher again (%d starts)", n)
 	}
+	m2.Stop()
+	if !m2.Installed() {
+		t.Fatal("stopping a model made its installed files unavailable")
+	}
+	find(m2, "again Alice after stopping")
+	if starts := countLines(t, logPath, "start "); starts != 2 {
+		t.Fatalf("resuming the installed model started its launcher %d times in total", starts)
+	}
 
 	w2 := weightsFile(t, "two")
 	setPluginModels(t, dir, false, map[string]any{"id": "v1", "name": "Renamed", "path": w2})

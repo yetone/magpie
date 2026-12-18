@@ -482,7 +482,7 @@ export async function onRequest(body: Body): Promise<Body> { body.note += "-dire
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"magpie":{"hooks":"./src/request.ts"}}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"main":"  ","exports":null,"magpie":{"hooks":"./src/request.ts","privacyRules":{"command":"detect","categories":[{"id":"code","label":"CODE"}]}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "src"), 0o755); err != nil {

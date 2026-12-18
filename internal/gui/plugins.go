@@ -442,13 +442,15 @@ func pluginsState(ctx context.Context, w Windows) pluginsJSON {
 		// one whose providers are known, as those are named in the
 		// background and the button would come and go with them
 		j.OptionsExample = plugin.OptionsExample(plugin.Target(e.Spec))
-		if p, _ := plugin.PrivacyModels(plugin.Target(e.Spec)); p != nil {
+		model, _ := plugin.PrivacyModels(plugin.Target(e.Spec))
+		rulesPack, _ := plugin.PrivacyRules(plugin.Target(e.Spec))
+		if model != nil || rulesPack != nil {
 			j.IsPrivacy = true
 			j.InMagpieOnly = plugin.InMagpieOnly(plugin.Target(e.Spec))
 			if j.InMagpieOnly {
 				j.Named = false
 			}
-			if j.OptionsExample == nil {
+			if j.OptionsExample == nil && model != nil {
 				j.OptionsExample = map[string]any{"models": []any{}}
 			}
 		}

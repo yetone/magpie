@@ -144,3 +144,39 @@ func TestLoadNowWithNoList(t *testing.T) {
 		t.Fatalf("LoadNow with no plugins.json: %v, %v", l.Plugins, err)
 	}
 }
+
+// A plugins.json that is valid JSON of the wrong shape must not be read as
+// an empty list by a safety decision: doing so would retire every rule pack
+// and let requests through without it.
+func TestLoadCheckedRejectsWrongShape(t *testing.T) {
+	unreadSandbox(t, lostSpecs[0])
+	if err := saveUnseen(List{}); err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := LoadChecked(); err != nil || len(saved.Plugins) != 0 {
+		t.Fatalf("empty plugin list did not round trip: %+v, %v", saved, err)
+	}
+	for _, body := range []string{
+		`{"plugins":"bad"}`,
+		`{"plugins":null}`,
+		`{"plugins":[null]}`,
+		`{"plugins":[{"spec":null}]}`,
+		`{"plugins":[{"spec":"x","off":null}]}`,
+		`{"plugins":[{"spec":7}]}`,
+		`{"plugins":[{"off":"yes"}]}`,
+		`[]`,
+	} {
+		if err := os.WriteFile(listPath(), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadChecked(); !errors.Is(err, ErrListUnreadable) {
+			t.Fatalf("LoadChecked(%s): %v, want ErrListUnreadable", body, err)
+		}
+	}
+	if err := os.Remove(listPath()); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := LoadChecked(); err != nil || len(l.Plugins) != 0 {
+		t.Fatalf("LoadChecked with no plugins.json: %v, %v", l.Plugins, err)
+	}
+}

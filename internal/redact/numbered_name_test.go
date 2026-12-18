@@ -86,7 +86,7 @@ func TestKnownNumberedNameGoesAsWritten(t *testing.T) {
 	defer Forget()
 	// as an older magpie remembered it: masked as the model's, at its score
 	p := placeholder("SECRET", "Fail2Ban")
-	noteScores("Fail2Ban", []span{{0, len("Fail2Ban"), "SECRET", ByModel, 0.93, false}})
+	noteScores("Fail2Ban", []span{{0, len("Fail2Ban"), "SECRET", ByModel, 0.93, false, knownByUnknown, ""}})
 	o := Options{Secrets: true, Personal: true, Model: scoredModel()}
 	if out, n := MaskJSON(fail2banBody(), o); n != 0 || strings.Contains(string(out), p) {
 		t.Errorf("as known: %d masked: %s", n, out)

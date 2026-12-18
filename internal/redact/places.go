@@ -15,8 +15,8 @@ type Place struct {
 //
 // The local model doesn't read it (o.Model is left out): the text is a
 // picture's, read on this computer, and its words come with the reader's
-// slips. The rules, the user's own rules and words, and the values masked
-// before find what is there.
+// slips. The rules, the user's own rules and words, the started rule
+// packs, and the values masked before find what is there.
 func Places(text string, o Options) []Place { return places(text, o, tag) }
 
 // Drawn is Places for text that goes to a vendor as a picture, with each
@@ -31,7 +31,10 @@ func Drawn(text string, o Options) []Place { return places(text, o, o.put()) }
 
 func places(text string, o Options, put func(kind, v string) string) []Place {
 	var out []Place
-	o.Model, o.found, o.sent, o.Seen = nil, nil, false, nil
+	o.Model, o.found, o.extra, o.sent, o.Seen, o.modelDone = nil, nil, nil, false, nil, false
+	if len(o.ExtraModels) > 0 {
+		o = withModel(o, []string{text})
+	}
 	o.at = func(start, end int, h Hit) { out = append(out, Place{start, end, h}) }
 	mask(text, o, put, false)
 	return out

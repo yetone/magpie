@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/draw"
 	"image/png"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -14,6 +15,9 @@ import (
 
 	"github.com/yetone/magpie/internal/gwmw"
 	"github.com/yetone/magpie/internal/imgmask"
+	"github.com/yetone/magpie/internal/pii"
+	"github.com/yetone/magpie/internal/plugin"
+	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -27,6 +31,15 @@ func (r *reader) Read(*image.RGBA) ([]imgmask.Line, error) {
 	return []imgmask.Line{{
 		{Text: "mail", Box: image.Rect(4, 4, 40, 24)},
 		{Text: "li.wei@northwind-labs.io", Box: image.Rect(48, 4, 260, 24), Space: true},
+	}}, nil
+}
+
+type textReader struct{ text string }
+
+func (*textReader) Name() string { return "test" }
+func (r *textReader) Read(*image.RGBA) ([]imgmask.Line, error) {
+	return []imgmask.Line{{
+		{Text: r.text, Box: image.Rect(4, 4, 280, 24)},
 	}}, nil
 }
 
@@ -157,5 +170,61 @@ func TestImageValueWarnedOf(t *testing.T) {
 	out, hits := Masker{}.JSONHits(body)
 	if string(out) != string(body) || len(hits) != 2 || hits[0].Action != "warn" || !hits[0].Image {
 		t.Errorf("changed %v, hits %+v", string(out) != string(body), hits)
+	}
+}
+
+// A rule pack runs on OCR text in images, as it does on text.
+func TestImageRunsRulePacks(t *testing.T) {
+	const value = "USCC1234567890AB"
+	imageSettings(t, settings.Settings{})
+	t.Setenv(fakeRuleVar, "1")
+	t.Setenv(fakeRuleValue, value)
+	t.Setenv(fakeRuleLabel, "USCC")
+	dir := rulePackFixture(t, "rules-image-test")
+	writePluginState(t, []plugin.Entry{{Spec: dir}})
+	t.Cleanup(func() {
+		os.Remove(plugin.ListPath())
+		pii.RulePacks()
+	})
+	t.Cleanup(imgmask.SetEngine(&textReader{text: "ID " + value}))
+
+	data := whitePNG(t)
+	out, hits := Masker{}.JSONHits(imageBody(data))
+	if strings.Contains(string(out), data) {
+		t.Fatal("the rule pack's value in the image was not covered")
+	}
+	var found bool
+	for _, h := range hits {
+		if h.Kind == "USCC" && h.By == "plugin" && h.Image && h.Action != gwmw.Unread {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("image hits %+v, want a plugin USCC", hits)
+	}
+}
+
+// A rule pack panic in an image worker is returned to the request
+// goroutine, where the gateway's existing fail-closed recovery handles it
+// instead of the worker panicking and ending the process.
+func TestImageRulePanicReturnsToRequest(t *testing.T) {
+	const cat = "plugin:test:uscc"
+	o := redact.Options{
+		Personal: true, Kinds: map[string]bool{cat: true},
+		PluginKinds: []redact.PluginKind{{Kind: "USCC", Cat: cat}},
+		ExtraModels: []redact.PluginModel{{
+			Kinds: map[string]redact.PluginKind{"USCC": {Kind: "USCC", Cat: cat}},
+			Model: func([]string) [][]redact.Found { panic("rule pack failed") },
+		}},
+	}
+	t.Cleanup(imgmask.SetEngine(&textReader{text: "USCC1234567890AB"}))
+	var hits []gwmw.Hit
+	var recovered any
+	func() {
+		defer func() { recovered = recover() }()
+		images(imageBody(whitePNG(t)), o, settings.Settings{}, &hits)
+	}()
+	if recovered == nil || !strings.Contains(fmt.Sprint(recovered), "rule pack failed") {
+		t.Fatalf("image worker panic reached caller as %v", recovered)
 	}
 }

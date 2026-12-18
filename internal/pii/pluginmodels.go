@@ -127,6 +127,9 @@ func (l externalLaunch) generation(id string) string {
 // Of and Models ask it on every request, so the files are looked at once
 // a second at most.
 func refreshWeights(m *externalModel) *externalModel {
+	if m.launch.Weightless {
+		return m
+	}
 	now := time.Now().UnixNano()
 	if t := m.stamped.Load(); !m.retired.Load() && t != 0 && now-t < int64(time.Second) {
 		return m

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 
 	"github.com/yetone/magpie/internal/pii"
 	"github.com/yetone/magpie/internal/settings"
@@ -30,17 +31,18 @@ func Fingerprint(st settings.Settings) string {
 		Generation string  `json:"generation,omitempty"`
 	}
 	f := struct {
-		Secrets  bool              `json:"secrets"`
-		Personal bool              `json:"personal"`
-		Kinds    map[string]bool   `json:"kinds,omitempty"`
-		Words    []string          `json:"words,omitempty"`
-		AnyCase  bool              `json:"anyCase,omitempty"`
-		Whole    bool              `json:"whole,omitempty"`
-		Rules    any               `json:"rules,omitempty"`
-		Actions  map[string]string `json:"actions,omitempty"`
-		Allow    []string          `json:"allow,omitempty"`
-		Shape    bool              `json:"shape,omitempty"`
-		Model    *modelPart        `json:"model,omitempty"`
+		Secrets   bool              `json:"secrets"`
+		Personal  bool              `json:"personal"`
+		Kinds     map[string]bool   `json:"kinds,omitempty"`
+		Words     []string          `json:"words,omitempty"`
+		AnyCase   bool              `json:"anyCase,omitempty"`
+		Whole     bool              `json:"whole,omitempty"`
+		Rules     any               `json:"rules,omitempty"`
+		Actions   map[string]string `json:"actions,omitempty"`
+		Allow     []string          `json:"allow,omitempty"`
+		Shape     bool              `json:"shape,omitempty"`
+		Model     *modelPart        `json:"model,omitempty"`
+		RulePacks []string          `json:"rulePacks,omitempty"`
 		// Images: "" sent as written, as a magpie from before images
 		// were masked sends them, so a magpie that covers their text
 		// never takes such a one's masking for its own
@@ -57,6 +59,16 @@ func Fingerprint(st settings.Settings) string {
 		if m := chosen(st); m.Installed() {
 			f.Model = &modelPart{ID: m.ID(), Score: pii.Threshold(st.RedactModelScore, m), Generation: m.Generation()}
 		}
+	}
+	if st.RedactPersonal {
+		var parts []string
+		for _, p := range pii.RulePacks() {
+			if p.Covers(st.RedactKinds) {
+				parts = append(parts, p.ID+":"+p.Generation())
+			}
+		}
+		slices.Sort(parts)
+		f.RulePacks = parts
 	}
 	b, err := json.Marshal(f)
 	if err != nil {

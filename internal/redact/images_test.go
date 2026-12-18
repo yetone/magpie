@@ -147,3 +147,42 @@ func TestPlaces(t *testing.T) {
 		t.Errorf("warned: %+v", ps)
 	}
 }
+
+// Text read from an image runs the started rule packs, while the local
+// model is still left out. Drawn remembers the values for Restore; Places
+// does not.
+func TestDrawnRunsRulePacksWithoutLocalModel(t *testing.T) {
+	Forget()
+	t.Cleanup(Forget)
+	const value = "USCC1234567890AB"
+	const cat = "plugin:test:uscc"
+	modelCalls := 0
+	o := Options{
+		Personal: true, Kinds: map[string]bool{cat: true},
+		PluginKinds: []PluginKind{{Kind: "USCC", Cat: cat}},
+		Model: func(texts []string) [][]Found {
+			modelCalls++
+			return make([][]Found, len(texts))
+		},
+		ExtraModels: []PluginModel{pluginFinds("USCC", "USCC", cat, value, 0.9, nil)},
+	}
+	ps := Drawn("id "+value, o)
+	if modelCalls != 0 {
+		t.Fatalf("the local model was asked for image text %d times", modelCalls)
+	}
+	if len(ps) != 1 || ps[0].Hit.Kind != "USCC" || ps[0].Hit.By != ByPlugin || ps[0].Hit.Action != "" {
+		t.Fatalf("Drawn places %+v", ps)
+	}
+	if got, ok := Value(ps[0].Hit.Placeholder); !ok || got != value {
+		t.Fatalf("Drawn did not remember %q behind %q: %q, %v", value, ps[0].Hit.Placeholder, got, ok)
+	}
+
+	Forget()
+	ps = Places("again "+value, o)
+	if modelCalls != 0 || len(ps) != 1 || ps[0].Hit.Kind != "USCC" || ps[0].Hit.By != ByPlugin {
+		t.Fatalf("Places %+v, model calls %d", ps, modelCalls)
+	}
+	if got, ok := Value(ps[0].Hit.Placeholder); ok {
+		t.Fatalf("Places remembered %q as %q", ps[0].Hit.Placeholder, got)
+	}
+}

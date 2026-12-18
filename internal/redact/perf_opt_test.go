@@ -136,28 +136,79 @@ func TestUnquoteJSONStringMatchesStdlib(t *testing.T) {
 func TestSentSpansHeaderMatchesFmt(t *testing.T) {
 	opts := []Options{
 		{Route: "anthropic/claude", Secrets: true, Personal: true},
-		{Route: "quote\"and\nline", Secrets: true, Personal: false, NamesByModel: true, MinScore: 0.725, ModelGeneration: "g2", Kinds: map[string]bool{"EMAIL": true, "PHONE": false, "API_KEY": true}},
+		{
+			Route: "quote\"and\nline", Secrets: true, Personal: false, NamesByModel: true, MinScore: 0.725, ModelGeneration: "g2",
+			Model: func([]string) [][]Found { return nil },
+			ExtraModels: []PluginModel{
+				{Model: func([]string) [][]Found { return nil }},
+				{Model: func([]string) [][]Found { return nil }},
+			},
+			Kinds:       map[string]bool{"EMAIL": true, "PHONE": false, "API_KEY": true},
+			PluginKinds: []PluginKind{{Kind: "USCC", Cat: "plugin:a:uscc", Off: true}, {Kind: "EMAIL", Cat: "plugin:b:email"}, {Kind: "USCC", Cat: "plugin:a:uscc"}},
+			Actions:     map[string]string{"EMAIL": Warn, "USCC": Block},
+			CatOn:       map[string]bool{"plugin:b:email": true, "plugin:a:uscc": false},
+		},
 		{Route: "", Secrets: false, Personal: true, MinScore: 1e-7, ModelGeneration: "v1\t0"},
 	}
 	for _, what := range []byte{sentKnown, sentModel} {
 		for _, o := range opts {
 			var want bytes.Buffer
-			fmt.Fprintf(&want, "%d\x00%q\x00%t\x00%t\x00", what, o.Route, o.Secrets, o.Personal)
-			if what == sentModel {
-				fmt.Fprintf(&want, "%t\x00%t\x00%g\x00%q\x00", o.Model != nil, o.NamesByModel, o.MinScore, o.ModelGeneration)
-			}
+			fmt.Fprintf(&want, "%d\x00%q\x00%t\x00%t\x00%t\x00%d\x00%t\x00%g\x00%q\x00",
+				what, o.Route, o.Secrets, o.Personal, o.Model != nil, len(o.ExtraModels), o.NamesByModel, o.MinScore, o.ModelGeneration)
 			kinds := make([]string, 0, len(o.Kinds))
-			for k, on := range o.Kinds {
-				kinds = append(kinds, fmt.Sprintf("%s=%t", k, on))
+			for k := range o.Kinds {
+				kinds = append(kinds, k)
 			}
 			slices.Sort(kinds)
-			fmt.Fprintf(&want, "%s\x00", strings.Join(kinds, ","))
+			fmt.Fprintf(&want, "%d\x00", len(kinds))
+			for _, k := range kinds {
+				fmt.Fprintf(&want, "%q\x00%t\x00", k, o.Kinds[k])
+			}
+			pks := slices.Clone(o.PluginKinds)
+			slices.SortFunc(pks, func(a, b PluginKind) int {
+				if c := strings.Compare(a.Kind, b.Kind); c != 0 {
+					return c
+				}
+				if c := strings.Compare(a.Cat, b.Cat); c != 0 {
+					return c
+				}
+				return int(boolInt(a.Off) - boolInt(b.Off))
+			})
+			fmt.Fprintf(&want, "%d\x00", len(pks))
+			for _, pk := range pks {
+				fmt.Fprintf(&want, "%q\x00%q\x00%t\x00", pk.Kind, pk.Cat, pk.Off)
+			}
+			actions := make([]string, 0, len(o.Actions))
+			for k := range o.Actions {
+				actions = append(actions, k)
+			}
+			slices.Sort(actions)
+			fmt.Fprintf(&want, "%d\x00", len(actions))
+			for _, k := range actions {
+				fmt.Fprintf(&want, "%q\x00%q\x00", k, o.Actions[k])
+			}
+			catOn := make([]string, 0, len(o.CatOn))
+			for c := range o.CatOn {
+				catOn = append(catOn, c)
+			}
+			slices.Sort(catOn)
+			fmt.Fprintf(&want, "%d\x00", len(catOn))
+			for _, c := range catOn {
+				fmt.Fprintf(&want, "%q\x00%t\x00", c, o.CatOn[c])
+			}
 			got := appendSentHeader(nil, what, o)
 			if !bytes.Equal(got, want.Bytes()) {
 				t.Errorf("what=%d opts=%+v:\n got  %q\n want %q", what, o, got, want.Bytes())
 			}
 		}
 	}
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func BenchmarkRestoreShapes(b *testing.B) {
@@ -442,7 +493,7 @@ func TestWordsAnyCaseMatchesRegexp(t *testing.T) {
 						}
 						continue
 					}
-					wantSpans = append(wantSpans, span{a, b, "TERM", ByWord, 0, false})
+					wantSpans = append(wantSpans, span{a, b, "TERM", ByWord, 0, false, knownByUnknown, ""})
 					i = max(b, a+1)
 				}
 				want, wn := apply(s, wantSpans, tag, Options{Words: []string{w}, WordsAnyCase: true, WordsWhole: whole})

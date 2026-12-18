@@ -573,6 +573,10 @@ type settingsJSON struct {
 	// Builtins are the built-in plugins: each one's switch, whether it
 	// runs and what of it is in use (builtins.go)
 	Builtins []builtinJSON `json:"builtins"`
+	// PrivacyGroups are the rule packs of the plugins that are on:
+	// Settings › Privacy lists each under Mask personal data, with a
+	// switch for every category (pluginrules.go).
+	PrivacyGroups []privacyGroupJSON `json:"privacyGroups,omitempty"`
 	// ImageReader is the reader masking reads the text in images with
 	// on this computer (imgmask.Available); "" when there is none, so
 	// Privacy says images go unread
@@ -1093,6 +1097,7 @@ func settingsState() settingsJSON {
 	s.Log = tilde(applog.Current())
 	s.Builtins = builtinsState()
 	s.UseForHidden, s.UseForBack = useForHidden(s.Settings, s.Builtins)
+	s.PrivacyGroups = privacyGroupsState(privacyLang(s.Lang))
 	s.PanelKeys = panelKeysState()
 	s.OnNetwork = gateway.OnNetwork()
 	s.InContainer = s.OnNetwork && gateway.InContainer()

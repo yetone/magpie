@@ -37,6 +37,8 @@ const (
 	fakeVar = "PII_FAKE_SERVE"
 	// fakeLog is a file the stand-in appends what it did to, a line each
 	fakeLog = "PII_FAKE_LOG"
+	// fakeLabel is the label the stand-in gives each "Alice"
+	fakeLabel = "PII_FAKE_LABEL"
 )
 
 // fakeServe speaks pf-serve's protocol and finds each "Alice" as a
@@ -111,7 +113,7 @@ func fakeServe(mode string) {
 	}
 	logf("model %s", model)
 	_, err := os.Stat(model)
-	if strings.IndexFunc(model, func(r rune) bool { return r > 0x7f }) >= 0 || err != nil || mode == "badmodel" {
+	if !strings.HasPrefix(mode, "rules") && (strings.IndexFunc(model, func(r rune) bool { return r > 0x7f }) >= 0 || err != nil || mode == "badmodel") {
 		json.NewEncoder(os.Stdout).Encode(map[string]string{"error": "failed to read GGUF: " + model})
 		os.Exit(1)
 	}
@@ -122,7 +124,7 @@ func fakeServe(mode string) {
 		json.NewEncoder(os.Stdout).Encode(map[string]string{"error": "can't load " + mode})
 		os.Exit(1)
 	}
-	if mode == "loadhang" || mode == "gpuloadhang" && gpu {
+	if mode == "loadhang" || mode == "rulesloadhang" || mode == "gpuloadhang" && gpu {
 		time.Sleep(time.Hour)
 	}
 	id := device
@@ -141,6 +143,9 @@ func fakeServe(mode string) {
 	for {
 		n, err := u32()
 		if err != nil {
+			if mode == "rulesstubborn" {
+				time.Sleep(time.Hour)
+			}
 			os.Exit(0) // stdin ended: magpie let it go
 		}
 		texts := make([]string, n)
@@ -194,15 +199,26 @@ func fakeServe(mode string) {
 				i += j + 5
 			}
 			put(uint32(len(at)))
+			label := "private_person"
+			if v := os.Getenv(fakeLabel); v != "" {
+				label = v
+			}
 			for _, a := range at {
 				put(int32(a))
 				put(int32(a + 5))
 				put(float32(0.98))
-				put(uint8(len("private_person")))
-				out.WriteString("private_person")
+				put(uint8(len(label)))
+				out.WriteString(label)
 			}
 		}
 		out.Flush()
+		if mode == "rulesonce" {
+			os.Exit(0)
+		}
+		if mode == "rulesoncewait" {
+			time.Sleep(500 * time.Millisecond)
+			os.Exit(0)
+		}
 	}
 }
 

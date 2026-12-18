@@ -171,11 +171,26 @@ func shapeOf(kind, v string) (string, bool) {
 	return f, f != v
 }
 
+func (o Options) shapeOf(kind, v string) (string, bool) {
+	if o.pluginPersonalKind(kind) {
+		return "", false
+	}
+	return shapeOf(kind, v)
+}
+
 // shaped is put for Options.Shape: v as a made-up key of its form where it
 // may go as one, else as its placeholder.
 func shaped(kind, v string) string {
+	return shapedWith(shapeOf, kind, v)
+}
+
+func (o Options) shaped(kind, v string) string {
+	return shapedWith(o.shapeOf, kind, v)
+}
+
+func shapedWith(shape func(string, string) (string, bool), kind, v string) string {
 	name, k := splitName(v)
-	f, ok := shapeOf(kind, k)
+	f, ok := shape(kind, k)
 	if !ok {
 		return placeholder(kind, v)
 	}

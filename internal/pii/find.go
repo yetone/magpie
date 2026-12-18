@@ -97,6 +97,15 @@ type boundedKey struct{}
 // IsBounded says whether ctx is Bounded.
 func IsBounded(ctx context.Context) bool { v, _ := ctx.Value(boundedKey{}).(bool); return v }
 
+// Full is ctx for a caller that needs every text read, not the early
+// answer for what an earlier request sent unread: a rule pack is asked
+// for all of its texts and fails closed if any is left.
+func Full(ctx context.Context) context.Context { return context.WithValue(ctx, fullKey{}, true) }
+
+type fullKey struct{}
+
+func isFull(ctx context.Context) bool { v, _ := ctx.Value(fullKey{}).(bool); return v }
+
 // backlogCap is how much of what was sent unread before a Bounded request
 // reads: one chunk of AstrLink Guard's, so a backlog is still read, a
 // little a request.
@@ -146,6 +155,7 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 	// what a request goes without the model's reading, or with it, is
 	// sent now: what was sent unread before is the backlog
 	lenient := IsBounded(ctx)
+	full := isFull(ctx)
 	var ks [][32]byte
 	for _, u := range b.missing(texts, miss, nil) {
 		ks = append(ks, textSum(u))
@@ -155,7 +165,7 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 	// strict wait) stops waiting once only the backlog is left, and the
 	// backlog is read on after it, to that bound (afterSent)
 	until, early := ctx.Deadline()
-	early = early && !lenient
+	early = early && !lenient && !full
 	answered := false // early, by find's goroutine
 	// how much of the texts this request has left for the model to read
 	left := func(got map[[32]byte][]redact.Found, miss []int, read int) int {

@@ -3,6 +3,7 @@ package plugin
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -198,7 +199,7 @@ func Window(target string) (w *WindowSpec, only bool) {
 			// a service is run by the plugin's host part: a plugin that is
 			// only a page has none, so its sandboxed page can't be handed
 			// a way to some other program's port on this computer
-			if pkg.Main != "" || len(pkg.Exports) > 0 {
+			if hasHostEntry(pkg.Main, pkg.Exports) {
 				p.Service = service(pg.Service)
 			}
 			w.Page = p
@@ -235,7 +236,7 @@ func Window(target string) (w *WindowSpec, only bool) {
 			w.Reads = append(w.Reads, r)
 		}
 	}
-	return w, pkg.Main == "" && len(pkg.Exports) == 0
+	return w, !hasHostEntry(pkg.Main, pkg.Exports)
 }
 
 // pageKeyword is the keyword a page plugin's package.json gives itself.
@@ -345,27 +346,32 @@ func htmlInside(dir, rel string) (string, bool) {
 // 1.23, and a config dir under Scoop's persist junction lost every page
 // (#4265).
 func inside(dir, rel string) (string, bool) {
+	f, _, ok := insideReal(dir, rel)
+	return f, ok
+}
+
+func insideReal(dir, rel string) (string, string, bool) {
 	rel = strings.TrimSpace(rel)
 	if rel == "" || filepath.IsAbs(rel) || strings.HasPrefix(rel, "/") || strings.Contains(rel, `\`) {
-		return "", false
+		return "", "", false
 	}
 	clean := filepath.Clean(filepath.FromSlash(rel))
 	if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-		return "", false
+		return "", "", false
 	}
 	full := filepath.Join(dir, clean)
 	realDir, err := proc.RealPath(dir)
 	if err != nil {
-		return "", false
+		return "", "", false
 	}
 	real, err := proc.RealPath(full)
 	if err != nil {
-		return "", false
+		return "", "", false
 	}
 	if r, err := filepath.Rel(realDir, real); err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
-		return "", false
+		return "", "", false
 	}
-	return full, true
+	return full, real, true
 }
 
 // FileIn is the file at rel among the files served from dir (a page's
@@ -379,6 +385,23 @@ func FileIn(dir, rel string) (string, bool) {
 		return "", false
 	}
 	return f, true
+}
+
+// RealFileIn is FileIn with the symlinks resolved. A launcher kept past
+// the read runs from the resolved path, and is checked again at start.
+func RealFileIn(dir, rel string) (string, bool) {
+	real, err := OnPathFresh(dir, func() (string, error) {
+		_, resolved, ok := insideReal(dir, rel)
+		if !ok {
+			return "", nil
+		}
+		info, err := os.Stat(resolved)
+		if err != nil || !info.Mode().IsRegular() {
+			return "", err
+		}
+		return resolved, nil
+	})
+	return real, err == nil && real != ""
 }
 
 // SetPageOptions sets the options of a plugin from its page or a panel.

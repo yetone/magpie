@@ -34,10 +34,12 @@ import (
 const sentSaveAfter = 5 * time.Second
 
 // sentMagic heads the file. A file of the first version, sentMagicV1,
-// keyed each text by its whole hash; it is read too, its keys cut to the
-// half the memo keeps, so an update goes on with what it remembered.
+// keyed each text by its whole hash; version 2 named kinds and finders by
+// index; version 3 also keeps the rule pack category of a plugin span.
+// Older files are read too, so an update goes on with what it remembered.
 const (
-	sentMagic   = "magpie-sent 2\n"
+	sentMagic   = "magpie-sent 3\n"
+	sentMagicV2 = "magpie-sent 2\n"
 	sentMagicV1 = "magpie-sent 1\n"
 )
 
@@ -406,11 +408,13 @@ func appendSentEntry(b []byte, k *sentKey, pl []sentPlace) []byte {
 	for _, p := range pl {
 		b = binary.AppendUvarint(b, uint64(p.start))
 		b = binary.AppendUvarint(b, uint64(p.end))
-		kind, by := sentNames.list[p.kind], sentNames.list[p.by]
+		kind, by, cat := sentNames.list[p.kind], sentNames.list[p.by], sentNames.list[p.cat]
 		b = binary.AppendUvarint(b, uint64(len(kind)))
 		b = append(b, kind...)
 		b = binary.AppendUvarint(b, uint64(len(by)))
 		b = append(b, by...)
+		b = binary.AppendUvarint(b, uint64(len(cat)))
+		b = append(b, cat...)
 		b = binary.LittleEndian.AppendUint64(b, math.Float64bits(p.score))
 		if p.bare {
 			b = append(b, 1)
@@ -427,7 +431,7 @@ var errSentFile = errors.New("redact: not a file of texts sent")
 // or finder's name is near it.
 const maxSentField = 1 << 30
 
-// decodeSent reads a file of either version into a generation of its
+// decodeSent reads a file of any version into a generation of its
 // own, read in place: no reader, and a name a place gives is looked up,
 // not made, unless it is new. A file that isn't whole is an error, and
 // nothing of it is kept. Called with sentMemo held (sentNames).
@@ -445,12 +449,21 @@ func decodeSent(b []byte) (sentGen, error) {
 func decodeSentAt(whole []byte) (sentGen, int, error) {
 	b := whole
 	keyLen := 16
+	version := 3
 	switch {
 	case bytes.HasPrefix(b, []byte(sentMagic)):
 		b = b[len(sentMagic):]
+	case bytes.HasPrefix(b, []byte(sentMagicV2)):
+		b = b[len(sentMagicV2):]
+		version = 2
 	case bytes.HasPrefix(b, []byte(sentMagicV1)):
 		b, keyLen = b[len(sentMagicV1):], 32
+		version = 1
 	default:
+		return sentGen{}, 0, errSentFile
+	}
+	empty, ok := sentName("")
+	if !ok {
 		return sentGen{}, 0, errSentFile
 	}
 	bad := false
@@ -498,11 +511,15 @@ func decodeSentAt(whole []byte) (sentGen, int, error) {
 		for range c {
 			start, end := num(), num()
 			kind, by := name(), name()
+			cat := empty
+			if version >= 3 {
+				cat = name()
+			}
 			if bad || end < start || end > math.MaxUint32 || len(b) < 9 {
 				return sentGen{}, 0, errSentFile
 			}
 			pl = append(pl, sentPlace{start: uint32(start), end: uint32(end), kind: kind, by: by,
-				score: math.Float64frombits(binary.LittleEndian.Uint64(b)), bare: b[8] == 1})
+				cat: cat, score: math.Float64frombits(binary.LittleEndian.Uint64(b)), bare: b[8] == 1})
 			b = b[9:]
 		}
 		if !g.put(k, pl) {

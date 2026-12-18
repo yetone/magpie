@@ -142,6 +142,7 @@ func TestSentPlacesKeepWhatWasFound(t *testing.T) {
 	sp := []span{
 		{start: 0, end: math.MaxUint32, kind: "MY_OWN_RULE", by: ByRule, score: 0.123456789, bare: true},
 		{start: 7, end: 7, kind: "EMAIL", by: ByModel, score: math.SmallestNonzeroFloat64},
+		{start: 9, end: 18, kind: "USCC", by: ByPlugin, cat: "plugin:test:uscc"},
 	}
 	sentMemo.Lock()
 	pl, ok := sentPlaces(sp)
@@ -158,6 +159,68 @@ func TestSentPlacesKeepWhatWasFound(t *testing.T) {
 	}
 	if far || before || backwards {
 		t.Fatalf("kept a place it can't: past 4 GB %v, before the text %v, backwards %v", far, before, backwards)
+	}
+}
+
+// A plugin span's category survives the on-disk sent cache, so after a
+// restart a replayed find still follows its own pack's switch.
+func TestSentFileKeepsPluginCategory(t *testing.T) {
+	sp := []span{{start: 3, end: 8, kind: "USCC", by: ByPlugin, score: 0.9, cat: "plugin:test:uscc"}}
+	key := sentKey{7}
+	b := encodeSent(map[sentKey][]span{key: sp})
+	got, err := decodeSpans(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got[key], sp) {
+		t.Fatalf("decoded %+v, want %+v", got[key], sp)
+	}
+}
+
+func TestSentFileV2MigratesOnlyWithoutRulePacks(t *testing.T) {
+	const text = "samplecompany"
+	options := Options{Personal: true, Route: "provider/model"}
+	legacy := sentKeyFor(key(), text, sentKnown, options, true)
+	current := sentKeyFor(key(), text, sentKnown, options, false)
+	if legacy == current {
+		t.Fatal("the new key still uses the legacy header")
+	}
+	data := binary.AppendUvarint([]byte(sentMagicV2), 1)
+	data = append(data, legacy[:]...)
+	data = append(data, 1, 0, byte(len(text)))
+	for _, field := range []string{"PERSON", ByKnown} {
+		data = binary.AppendUvarint(data, uint64(len(field)))
+		data = append(data, field...)
+	}
+	data = binary.LittleEndian.AppendUint64(data, math.Float64bits(0.75))
+	data = append(data, 0)
+	path := sentOnDisk(t, nil, nil)
+	SetSentPath("")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetSentPath(path)
+	withPack := options
+	withPack.PluginKinds = []PluginKind{{Kind: "PERSON", Cat: "plugin:pack:person"}}
+	if found := sentSpans(sentKnown, text, withPack, func() []span { return nil }); len(found) != 0 {
+		t.Fatalf("a legacy result was reused for a pack: %+v", found)
+	}
+	want := []span{{end: len(text), kind: "PERSON", by: ByKnown, score: 0.75}}
+	got := sentSpans(sentKnown, text, options, func() []span {
+		t.Fatal("a compatible v2 entry was missed")
+		return nil
+	})
+	if !slices.Equal(got, want) {
+		t.Fatalf("converted v2 spans: %+v", got)
+	}
+	FlushSent()
+	data, err := os.ReadFile(path)
+	if err != nil || !bytes.HasPrefix(data, []byte(sentMagic)) {
+		t.Fatalf("v2 file was not upgraded: %v", err)
+	}
+	migrated, err := decodeSpans(data)
+	if err != nil || !slices.Equal(migrated[current], want) {
+		t.Fatalf("new key has %+v, want %+v: %v", migrated[current], want, err)
 	}
 }
 

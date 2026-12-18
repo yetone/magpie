@@ -18,6 +18,7 @@ func TestTaggedPrivacyModelsAlone(t *testing.T) {
 		"/raw/liuarui/magpie-privacy-cn/main/package.json": `{"name":"magpie-privacy-cn","version":"0.1.4","magpie":{"privacyModels":{"command":"./bin/serve","args":["--stdio"]}}}`,
 		"/raw/someone/privacy-with-main/main/package.json": `{"name":"privacy-with-main","version":"0.1.0","main":"index.mjs","magpie":{"privacyModels":{"command":"./bin/serve"}}}`,
 		"/raw/someone/privacy-with-main/main/index.mjs":    `export default {}`,
+		"/raw/someone/privacy-rules/main/package.json":     `{"name":"privacy-rules","version":"0.2.0","magpie":{"privacyRules":{"command":"./bin/detect","args":["--rules"],"categories":[{"id":"uscc","name":"USCC","label":"USCC"}]}}}`,
 	}
 	var mu sync.Mutex
 	var asked []string
@@ -58,5 +59,16 @@ func TestTaggedPrivacyModelsAlone(t *testing.T) {
 	got, keep, known, err = read("someone/privacy-with-main")
 	if !keep || !known || err != nil || got.Kind != "" {
 		t.Fatalf("privacy models with main: %+v, kept %v, known %v, %v", got, keep, known, err)
+	}
+
+	got, keep, known, err = read("someone/privacy-rules")
+	if !keep || !known || err != nil || got.Kind != "privacy" || got.Package != "privacy-rules" || got.Version != "0.2.0" {
+		t.Fatalf("privacy rules alone: %+v, kept %v, known %v, %v", got, keep, known, err)
+	}
+	mu.Lock()
+	a = slices.Clone(asked)
+	mu.Unlock()
+	if slices.ContainsFunc(a, func(p string) bool { return strings.HasSuffix(p, "/index.js") }) {
+		t.Fatalf("privacy rules plugin should not check index.js: asked %v", a)
 	}
 }

@@ -333,6 +333,9 @@ func listPlugins(ctx context.Context, asJSON bool) error {
 		if p, _ := plugin.PrivacyModels(plugin.Target(e.Spec)); p != nil {
 			fmt.Println("  " + muted.Render("local privacy models"))
 		}
+		if r, _ := plugin.PrivacyRules(plugin.Target(e.Spec)); r != nil {
+			fmt.Println("  " + muted.Render("privacy rules"))
+		}
 		for _, p := range ps {
 			if p.Spec != e.Spec {
 				continue

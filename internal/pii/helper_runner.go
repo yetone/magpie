@@ -34,6 +34,9 @@ type helperRunner struct {
 	lastErr error
 	fails   int
 	retryAt time.Time
+	// ends tracks helpers detached from h whose stop is still running, so
+	// stop can force-kill and wait for them too.
+	ends map[*helper]chan struct{}
 }
 
 // currentRun is the run a request starts on, made the first time.
@@ -51,21 +54,37 @@ func (r *helperRunner) load(run <-chan struct{}, start func(<-chan struct{}) (*h
 	r.startMu.Lock()
 	defer r.startMu.Unlock()
 	r.mu.Lock()
-	switch {
-	case run != r.run:
+	if run != r.run {
 		r.mu.Unlock()
 		return nil, errStopped
-	case r.h != nil:
+	}
+	var gone *helper
+	var goneDone chan struct{}
+	if r.h != nil {
 		h := r.h
-		r.mu.Unlock()
-		return h, nil
+		select {
+		case <-h.exited:
+			gone = r.detachLocked()
+			if gone != nil {
+				goneDone = r.trackEndLocked(gone)
+			}
+		default:
+			r.mu.Unlock()
+			return h, nil
+		}
 	}
 	if err := r.heldBackLocked(); err != nil {
 		r.mu.Unlock()
+		if gone != nil {
+			r.endTracked(gone, goneDone)
+		}
 		return nil, err
 	}
 	r.loading = true
 	r.mu.Unlock()
+	if gone != nil {
+		r.endTracked(gone, goneDone)
+	}
 
 	h, err := start(run)
 	r.mu.Lock()
@@ -74,6 +93,7 @@ func (r *helperRunner) load(run <-chan struct{}, start func(<-chan struct{}) (*h
 		if h != nil {
 			h.kill()
 		}
+		r.loading = false
 		return nil, errStopped
 	}
 	r.loading = false
@@ -94,20 +114,49 @@ func (r *helperRunner) complete(run <-chan struct{}, h *helper, err error) error
 		return errStopped
 	}
 	var gone *helper
+	var goneDone chan struct{}
 	if r.h == h {
 		if err == nil {
 			r.failed, r.lastErr, r.fails, r.retryAt = "", nil, 0, time.Time{}
 			r.resetIdleLocked(h)
 		} else {
 			gone = r.detachLocked()
+			if gone != nil {
+				goneDone = r.trackEndLocked(gone)
+			}
 			r.failLocked(err)
 		}
 	}
 	r.mu.Unlock()
 	if gone != nil {
-		gone.kill()
+		r.killTracked(gone, goneDone)
 	}
 	return err
+}
+
+// retire detaches h without counting it as a failure. A one-shot helper
+// that ended between answering and the next request is replaced, not held
+// back for retryAfter.
+func (r *helperRunner) retire(run <-chan struct{}, h *helper) error {
+	r.mu.Lock()
+	if run != r.run {
+		r.mu.Unlock()
+		return errStopped
+	}
+	var gone *helper
+	var done chan struct{}
+	if r.h == h {
+		gone = r.detachLocked()
+		if gone != nil {
+			done = r.trackEndLocked(gone)
+		}
+		r.failed, r.lastErr, r.fails, r.retryAt = "", nil, 0, time.Time{}
+	}
+	r.mu.Unlock()
+	if gone != nil {
+		r.killTracked(gone, done)
+	}
+	return nil
 }
 
 // stop ends the detector and a load under way at once, and a request on
@@ -115,16 +164,87 @@ func (r *helperRunner) complete(run <-chan struct{}, h *helper, err error) error
 func (r *helperRunner) stop() {
 	r.mu.Lock()
 	h := r.detachLocked()
+	var ownDone chan struct{}
+	if h != nil {
+		ownDone = r.trackEndLocked(h)
+	}
+	type ending struct {
+		h    *helper
+		done chan struct{}
+	}
+	waits := make([]ending, 0, len(r.ends))
+	for eh, done := range r.ends {
+		waits = append(waits, ending{eh, done})
+	}
 	if r.run != nil {
 		close(r.run)
 		r.run = nil
 	}
-	r.loading = false
+	loading := r.loading
 	r.failed, r.lastErr, r.fails, r.retryAt = "", nil, 0, time.Time{}
 	r.mu.Unlock()
-	if h != nil {
-		h.kill()
+	for _, e := range waits {
+		e.h.kill()
 	}
+	if h != nil {
+		r.finishEnd(h, ownDone)
+	}
+	for _, e := range waits {
+		<-e.done
+	}
+	if loading {
+		// A load that was in flight has seen run close by now; wait for it
+		// to let go of whatever it started before stop returns.
+		r.startMu.Lock()
+		r.startMu.Unlock()
+	}
+}
+
+// trackEndLocked registers h as ending and returns the channel closed when
+// its end path finishes. r.mu is held.
+func (r *helperRunner) trackEndLocked(h *helper) chan struct{} {
+	if h == nil {
+		return nil
+	}
+	if done, ok := r.ends[h]; ok {
+		return done
+	}
+	if r.ends == nil {
+		r.ends = make(map[*helper]chan struct{})
+	}
+	done := make(chan struct{})
+	r.ends[h] = done
+	return done
+}
+
+// finishEnd removes h from the ending set and closes done. r.mu is never
+// held here, so stop and end paths cannot deadlock.
+func (r *helperRunner) finishEnd(h *helper, done chan struct{}) {
+	if h == nil || done == nil {
+		return
+	}
+	r.mu.Lock()
+	if r.ends[h] == done {
+		delete(r.ends, h)
+		close(done)
+	}
+	r.mu.Unlock()
+}
+
+func (r *helperRunner) killTracked(h *helper, done chan struct{}) {
+	if h == nil {
+		return
+	}
+	h.kill()
+	r.finishEnd(h, done)
+}
+
+func (r *helperRunner) endTracked(h *helper, done chan struct{}) {
+	if h == nil {
+		return
+	}
+	end(h)
+	r.finishEnd(h, done)
 }
 
 func (r *helperRunner) detachLocked() *helper {
@@ -155,11 +275,15 @@ func (r *helperRunner) resetIdleLocked(h *helper) {
 		defer func() { <-r.turn }()
 		r.mu.Lock()
 		var gone *helper
+		var done chan struct{}
 		if r.h == h && r.idleSeq == seq {
 			gone = r.detachLocked()
+			if gone != nil {
+				done = r.trackEndLocked(gone)
+			}
 		}
 		r.mu.Unlock()
-		end(gone)
+		r.endTracked(gone, done)
 	})
 }
 

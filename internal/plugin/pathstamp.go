@@ -240,6 +240,9 @@ func stampPath(b *strings.Builder, root string) {
 			return nil
 		}
 		if d.Type()&os.ModeSymlink != 0 {
+			if target, err := os.Readlink(p); err == nil {
+				fmt.Fprintf(b, "%s->%s;", p, target)
+			}
 			if t, err := os.Stat(p); err == nil {
 				fi = t
 			}

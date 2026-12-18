@@ -103,7 +103,9 @@ func startRead[T any](g *pathGate, target, key string, read func() (T, error)) (
 	go func() {
 		v, err = read()
 		pathGates.Lock()
-		g.last[key] = answer{v, err}
+		if key != "" {
+			g.last[key] = answer{v, err}
+		}
 		g.busy = nil
 		if g.told {
 			g.told = false
@@ -135,7 +137,7 @@ func lastAnswer[T any](g *pathGate, target, key string) (T, error) {
 		g.told = true
 		log.Printf("plugin %s: %s", target, heldWhy(target))
 	}
-	if a, ok := g.last[key]; ok {
+	if a, ok := g.last[key]; key != "" && ok {
 		v, _ := a.v.(T)
 		return v, a.err
 	}
@@ -205,4 +207,8 @@ func StatAt(target, path string) (fs.FileInfo, error) { return statAt(target, pa
 // one at a time, with key's last answer while one hasn't come back.
 func OnPath[T any](target, key string, read func() (T, error)) (T, error) {
 	return onPath(target, key, read)
+}
+
+func OnPathFresh[T any](target string, read func() (T, error)) (T, error) {
+	return onPath(target, "", read)
 }

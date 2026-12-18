@@ -12,6 +12,8 @@
 // hooks are what the shell asks of it: open, refresh (the window came
 // back), reload (Refresh in the sidebar), leave, and focus (a masked
 // call's badge opens its request).
+// who found a value (redact.By*), named by maskByName in app.js
+const MASK_BY = { rule: "Rules", yours: "Your rules", word: "Your words", model: "Local model", plugin: "Plugin", known: "Seen before" };
 magpie.plugin("redact", (ctx) => {
   ctx.slots.add("page", {
     key: "masking",

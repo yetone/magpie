@@ -1762,6 +1762,10 @@ function readJSON(file) {
   }
 }
 
+function hasHostEntry(pkg) {
+  return (typeof pkg?.main === "string" && pkg.main.trim() !== "") || pkg?.exports != null
+}
+
 // entries are the files a plugin's server side may load from, as
 // OpenCode looks for them: the package's exports["./server"], its main,
 // exports["."], else an index file; a path to a file is that file. A
@@ -1874,7 +1878,7 @@ async function loadPlugins(list) {
     // A gateway-only package needs no OpenCode entry. Mixed packages
     // still load their provider hooks through the usual entry rules.
     const pkg = readJSON(path.join(p.target, "package.json"))
-    const onlyGateway = isPi || (p.gateway && (p.gateway === p.target || (!pkg?.main && !pkg?.exports && !INDEX_FILES.some((f) => fs.existsSync(path.join(p.target, f))))))
+    const onlyGateway = isPi || (p.gateway && (p.gateway === p.target || (!hasHostEntry(pkg) && !INDEX_FILES.some((f) => fs.existsSync(path.join(p.target, f))))))
     for (const file of onlyGateway ? [] : entries(p.target)) {
       fns = servers(await import(pathToFileURL(file).href))
       if (fns.length) break

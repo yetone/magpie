@@ -29,10 +29,10 @@ import (
 // a field's value: alone in a text it may be a student's number.
 
 // noIDs is found without what is in an id of s, but for what the user
-// chose and the credentials named for one.
+// or a rule pack chose explicitly and the credentials named for one.
 func noIDs(s string, found []span) []span {
 	return slices.DeleteFunc(found, func(f span) bool {
-		if f.by == ByWord || f.by == ByYours {
+		if f.by == ByWord || f.yours() || f.plugin() {
 			return false
 		}
 		l, r, ok := idAround(s, f.start, f.end)

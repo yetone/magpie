@@ -64,6 +64,7 @@ func modelSpans(s string, o Options) []span {
 			continue
 		}
 		kind := modelKinds[f.Label]
+		cat := modelCat(kind)
 		if f.Label == "private_url" && o.Secrets {
 			// a link it found goes as written, but for a key in it
 			// (linkKeys): AstrLink Guard calls every link private_url,
@@ -72,7 +73,7 @@ func modelSpans(s string, o Options) []span {
 			out = append(out, linkKeys(s, f.Start, f.End, f.Score)...)
 			continue
 		}
-		if kind == "" || !o.covers(modelCat(kind)) {
+		if kind == "" || !o.covers(cat) {
 			continue
 		}
 		a, b := f.Start, f.End
@@ -97,7 +98,7 @@ func modelSpans(s string, o Options) []span {
 			a, b = zhTrim(s, a, b)
 		}
 		if a < b && utf8.ValidString(s[a:b]) && modelTakes(kind, s[a:b]) && modelFits(s, a, b, kind, o.args) && !(kind == "PERSON" && zhWordNotName(s, a, b)) {
-			out = append(out, span{a, b, kind, ByModel, f.Score, false})
+			out = append(out, span{a, b, kind, ByModel, f.Score, false, knownByUnknown, ""})
 		} else if kind == "SECRET" && a < b {
 			// a link it took for a secret: its pieces written as keys
 			out = append(out, linkKeys(s, a, b, f.Score)...)
@@ -111,6 +112,44 @@ func modelSpans(s string, o Options) []span {
 			}
 		}
 		out = append(out, zhNameSpans(s, person, o.NamesByModel)...)
+	}
+	return out
+}
+
+// pluginSpans are what the started rule packs found in s, each under its
+// own labels: a pack that writes the local model's label (private_person)
+// or another pack's finds nothing, so its spans can't be taken for that
+// switch's. Only a personal category is a plugin's, so only while personal
+// data is masked.
+func pluginSpans(s string, o Options) []span {
+	if !o.Personal || len(o.extra) == 0 {
+		return nil
+	}
+	var out []span
+	for i, pm := range o.ExtraModels {
+		if i >= len(o.extra) {
+			break
+		}
+		for _, f := range o.extra[i][s] {
+			pk, ok := pm.Kinds[f.Label]
+			if !ok || f.Start < 0 || f.End > len(s) || f.Start >= f.End || !o.covers(pk.Cat) {
+				continue
+			}
+			a, b := f.Start, f.End
+			edge := delimiter
+			if pk.Kind == "SECRET" {
+				edge = isSpace
+			}
+			for a < b && edge(s[a]) {
+				a++
+			}
+			for b > a && edge(s[b-1]) {
+				b--
+			}
+			if a < b && utf8.ValidString(s[a:b]) {
+				out = append(out, span{a, b, pk.Kind, ByPlugin, f.Score, false, knownByUnknown, pk.Cat})
+			}
+		}
 	}
 	return out
 }
@@ -260,9 +299,10 @@ var keyHeads = map[string]bool{"sk": true, "rk": true, "pk": true, "whsec": true
 // withModel is o with what o.Model finds in texts, the texts that may be
 // masked: each once, the short ones left out.
 func withModel(o Options, texts []string) Options {
-	if o.Model == nil || !o.Secrets && !o.Personal {
+	if o.Model == nil && len(o.ExtraModels) == 0 || !o.Secrets && !o.Personal || o.modelDone {
 		return o
 	}
+	o.modelDone = true
 	var ask []string
 	seen := map[string]bool{}
 	for _, t := range texts {
@@ -274,12 +314,25 @@ func withModel(o Options, texts []string) Options {
 	if len(ask) == 0 {
 		return o
 	}
-	got := o.Model(ask)
 	o.found = make(map[string][]Found, len(ask))
-	for i, t := range ask {
-		if i < len(got) && len(got[i]) > 0 {
-			o.found[t] = got[i]
+	o.extra = make([]map[string][]Found, len(o.ExtraModels))
+	if o.Model != nil {
+		got := o.Model(ask)
+		for i, t := range ask {
+			if i < len(got) && len(got[i]) > 0 {
+				o.found[t] = append(o.found[t], got[i]...)
+			}
 		}
+	}
+	for i, pm := range o.ExtraModels {
+		got := pm.Model(ask)
+		found := make(map[string][]Found, len(ask))
+		for j, t := range ask {
+			if j < len(got) && len(got[j]) > 0 {
+				found[t] = append(found[t], got[j]...)
+			}
+		}
+		o.extra[i] = found
 	}
 	return o
 }

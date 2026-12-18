@@ -263,7 +263,17 @@ func maskingRoutes(mux *http.ServeMux) {
 		if len(in.Text) > previewMax {
 			in.Text = strings.ToValidUTF8(in.Text[:previewMax], "")
 		}
-		text, hits, off := masking.Preview(in.Text)
+		var hits []gwmw.Hit
+		var off bool
+		text, err := gwmw.Safely(func() string {
+			masked, found, disabled := masking.Preview(in.Text)
+			hits, off = found, disabled
+			return masked
+		})
+		if err != nil {
+			fail(rw, err)
+			return
+		}
 		type hit struct {
 			Kind        string `json:"kind"`
 			By          string `json:"by"`

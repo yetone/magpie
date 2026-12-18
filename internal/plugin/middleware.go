@@ -48,11 +48,15 @@ func Middleware(target string) (file string, only bool) {
 		return "", false
 	}
 	file = filepath.Join(target, filepath.FromSlash(name))
-	return file, pkg.Main == "" && len(pkg.Exports) == 0
+	return file, !hasHostEntry(pkg.Main, pkg.Exports)
 }
 
 // ListStamp changes when plugins.json does.
 func ListStamp() string { return listStamp() }
+
+// SeenStamp changes when plugins.json, what is installed, or a plugin added
+// by its path does.
+func SeenStamp() string { return seenStamp() }
 
 // OptionsExample is the options a plugin at target suggests, from its
 // package.json's magpie.options: what its options editor starts from

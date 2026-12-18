@@ -82,7 +82,7 @@ func TestKnownTypeWidthNameGoesAsWritten(t *testing.T) {
 	Forget()
 	defer Forget()
 	p := placeholder("SECRET", "AtomicU64")
-	noteScores("AtomicU64", []span{{0, len("AtomicU64"), "SECRET", ByModel, 0.93, false}})
+	noteScores("AtomicU64", []span{{0, len("AtomicU64"), "SECRET", ByModel, 0.93, false, knownByUnknown, ""}})
 	o := Options{Secrets: true, Personal: true, Model: scoredModel()}
 	if out, n := MaskJSON(iwinuxBody(), o); n != 0 || strings.Contains(string(out), p) {
 		t.Errorf("as known: %d masked: %s", n, out)

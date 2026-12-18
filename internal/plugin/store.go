@@ -350,6 +350,62 @@ func LoadNow() (List, error) {
 	return cloneList(l), nil
 }
 
+// LoadChecked is LoadNow for a safety decision that must not mistake a
+// list it couldn't fully decode for no plugins: a JSON value of the wrong
+// type is ErrListUnreadable rather than an empty or partial list.
+func LoadChecked() (List, error) {
+	path := listPath()
+	if runtime.GOOS == "windows" {
+		listIOMu.RLock()
+	}
+	b, err := readListFile(path, lastgood.JSON)
+	if runtime.GOOS == "windows" {
+		listIOMu.RUnlock()
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return List{}, nil
+	}
+	if err != nil {
+		return List{}, fmt.Errorf("%w (%w); nothing on it was changed", ErrListUnreadable, err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(b, &fields); err != nil || fields == nil {
+		return List{}, fmt.Errorf("%w (the list isn't a JSON object); nothing on it was changed", ErrListUnreadable)
+	}
+	rawPlugins, ok := fields["plugins"]
+	if !ok {
+		return List{}, fmt.Errorf("%w (it has no plugins field); nothing on it was changed", ErrListUnreadable)
+	}
+	trimmed := bytes.TrimSpace(rawPlugins)
+	if len(trimmed) == 0 || trimmed[0] != '[' {
+		return List{}, fmt.Errorf("%w (its plugins field isn't a list); nothing on it was changed", ErrListUnreadable)
+	}
+	var entries []json.RawMessage
+	if err := json.Unmarshal(trimmed, &entries); err != nil {
+		return List{}, fmt.Errorf("%w (its plugins field isn't a list); nothing on it was changed", ErrListUnreadable)
+	}
+	for i, rawEntry := range entries {
+		var entry map[string]json.RawMessage
+		if err := json.Unmarshal(rawEntry, &entry); err != nil || entry == nil {
+			return List{}, fmt.Errorf("%w (plugin entry %d isn't an object); nothing on it was changed", ErrListUnreadable, i)
+		}
+		rawSpec, ok := entry["spec"]
+		var spec string
+		if !ok || json.Unmarshal(rawSpec, &spec) != nil || strings.TrimSpace(spec) == "" {
+			return List{}, fmt.Errorf("%w (plugin entry %d has no valid spec); nothing on it was changed", ErrListUnreadable, i)
+		}
+		if rawOff, ok := entry["off"]; ok && bytes.Equal(bytes.TrimSpace(rawOff), []byte("null")) {
+			return List{}, fmt.Errorf("%w (plugin entry %d has no valid off value); nothing on it was changed", ErrListUnreadable, i)
+		}
+	}
+	var l List
+	if err := json.Unmarshal(b, &l); err != nil {
+		return List{}, fmt.Errorf("%w (%w); nothing on it was changed", ErrListUnreadable, err)
+	}
+	leaveUsersOut(&l)
+	return cloneList(l), nil
+}
+
 func cloneList(l List) List {
 	return List{Plugins: clonePlugins(l.Plugins), Config: cloneMap(l.Config), Prefer: maps.Clone(l.Prefer), Left: cloneLeft(l.Left)}
 }
@@ -432,6 +488,9 @@ func save(l List) error {
 // A middleware-only write must compare them against the host's old view
 func saveUnseen(l List) error {
 	leaveUsersOut(&l) // never written with a token (#8194)
+	if l.Plugins == nil {
+		l.Plugins = []Entry{}
+	}
 	b, err := json.MarshalIndent(l, "", "  ")
 	if err != nil {
 		return err
@@ -903,7 +962,7 @@ func notPlugin(target string) error {
 	if w, _ := Window(target); w != nil {
 		return nil
 	}
-	if p, _ := PrivacyModels(target); p != nil {
+	if declared, _ := PrivacyDeclared(target); declared {
 		return nil
 	}
 	var pkg struct {
@@ -916,7 +975,7 @@ func notPlugin(target string) error {
 	if err != nil || json.Unmarshal(b, &pkg) != nil {
 		return nil
 	}
-	if strings.TrimSpace(pkg.Main) != "" || len(pkg.Exports) > 0 && string(pkg.Exports) != "null" {
+	if hasHostEntry(pkg.Main, pkg.Exports) {
 		return nil
 	}
 	for _, f := range indexFiles {

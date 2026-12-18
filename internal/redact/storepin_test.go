@@ -56,7 +56,7 @@ func TestScoreStoreOwnsItsBytes(t *testing.T) {
 	const value = "sk-pin0001-scores-0123456789abcdef"
 	s := cutFrom(buf, strings.Repeat("x", 16)+value+strings.Repeat("x", 16))
 	a, z := 16, 16+len(value)
-	noteScores(s, []span{{a, z, "API_KEY", ByRule, 0, false}})
+	noteScores(s, []span{{a, z, "API_KEY", ByRule, 0, false, knownByUnknown, ""}})
 	mu.Lock()
 	defer mu.Unlock()
 	if _, ok := scores[s[a:z]]; !ok {
@@ -124,5 +124,27 @@ func TestUsernameStandInStoreOwnsItsBytes(t *testing.T) {
 	}
 	if inBuf(stored, buf) {
 		t.Errorf("values[f] sits where the name was cut from: it pins the whole decoded string")
+	}
+}
+
+// sources, the finders of each known value, is kept across requests too:
+// its key is the value cut from the text it was found in.
+func TestSourcesStoreOwnsItsBytes(t *testing.T) {
+	buf := make([]byte, 1<<20)
+	const value = "sk-pin0005-sources-0123456789abcdef"
+	s := cutFrom(buf, strings.Repeat("x", 16)+value+strings.Repeat("x", 16))
+	v := s[16 : 16+len(value)]
+	mu.Lock()
+	defer mu.Unlock()
+	defer delete(sources, value)
+	addKnownSourceLocked(v, knownSource{kind: "API_KEY", cat: "plugin:pin:key", by: knownByPlugin, score: 0.9})
+	addKnownSourceLocked(v, knownSource{kind: "API_KEY", by: knownByRule})
+	if len(sources[value]) != 2 {
+		t.Fatalf("sources[v] = %v, want both finders", sources[value])
+	}
+	for k := range sources {
+		if k == value && inBuf(k, buf) {
+			t.Errorf("sources holds the value where it was cut from: it pins the whole text it was found in")
+		}
 	}
 }

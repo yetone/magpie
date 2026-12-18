@@ -65,7 +65,7 @@ func GatewayOnly(target string) bool {
 		Exports json.RawMessage
 	}
 	b, err := readAt(target, filepath.Join(target, "package.json"))
-	if err != nil || json.Unmarshal(b, &pkg) != nil || pkg.Main != "" || len(pkg.Exports) != 0 {
+	if err != nil || json.Unmarshal(b, &pkg) != nil || hasHostEntry(pkg.Main, pkg.Exports) {
 		return false
 	}
 	if file, _ := Agent(target); file != "" {

@@ -66,7 +66,7 @@ func keysInLink(s string, ts, te, a, b int, score float64) []span {
 		}
 		x, y := ts+p, ts+p+j
 		if j > 0 && x < b && y > a && linkKey(s[x:y]) && !publicID(s, x, y) && modelTakes("SECRET", s[x:y]) {
-			out = append(out, span{x, y, "SECRET", ByModel, score, false})
+			out = append(out, span{x, y, "SECRET", ByModel, score, false, knownByUnknown, ""})
 		}
 		p += j + 1
 	}
