@@ -116,12 +116,16 @@ func TestCodexAccountNameField(t *testing.T) {
 		t.Fatalf("the default reads %q", v)
 	}
 
-	// Disconnect leaves the table and the name; the field still sets it
+	// Disconnect takes magpie's table out (Dx25 on Discord) and keeps
+	// the name; the field still sets it, for the next connect
 	if err := cx.Apply("account_name", "Desk"); err != nil {
 		t.Fatal(err)
 	}
 	if err := codex(home).Disconnect(); err != nil && !errors.As(err, new(*FollowsError)) {
 		t.Fatal(err)
+	}
+	if strings.Contains(read(), "[model_providers.magpie]") {
+		t.Fatalf("Disconnect left magpie's table:\n%s", read())
 	}
 	if v := codex(home).Values()["account_name"]; v != "Desk" {
 		t.Fatalf("after Disconnect, read %q", v)
@@ -129,8 +133,14 @@ func TestCodexAccountNameField(t *testing.T) {
 	if err := codex(home).Apply("account_name", "Desk 2"); err != nil {
 		t.Fatal(err)
 	}
+	if v := codex(home).Values()["account_name"]; v != "Desk 2" {
+		t.Fatalf("not set while disconnected, read %q", v)
+	}
+	if err := codex(home).Connect(); err != nil {
+		t.Fatal(err)
+	}
 	if !strings.Contains(read(), `name = "Desk 2"`) {
-		t.Fatalf("not set while disconnected:\n%s", read())
+		t.Fatalf("connected again without the name set while disconnected:\n%s", read())
 	}
 
 	// a field typed in offers no picks: the readers of every field's

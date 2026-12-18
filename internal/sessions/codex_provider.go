@@ -582,6 +582,34 @@ func codexThreadsOn(home, p string) []string {
 	return out
 }
 
+// CodexThreadOn says whether a Codex folder's state databases keep a
+// thread on the provider p. ok is false when one can't be opened or read
+// (no threads table yet included): whether one is there is unknown then.
+// A folder with no state database has none.
+func CodexThreadOn(home, p string) (on, ok bool) {
+	ok = true
+	for _, path := range codexStateDBs(home) {
+		u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "mode=ro&_pragma=busy_timeout(2000)"}
+		if len(u.Path) >= 2 && u.Path[1] == ':' {
+			u.Path = "/" + u.Path
+		}
+		db, err := sql.Open("sqlite", u.String())
+		if err != nil {
+			ok = false
+			continue
+		}
+		var n int
+		switch err := db.QueryRow(`SELECT 1 FROM threads WHERE model_provider = ? LIMIT 1`, p).Scan(&n); {
+		case err == nil:
+			on = true
+		case !errors.Is(err, sql.ErrNoRows):
+			ok = false
+		}
+		db.Close()
+	}
+	return on, ok
+}
+
 // CodexThreadsBy are the threads a Codex folder's state databases keep
 // on the provider p, each id with the client that started it (the
 // threads table's originator: "T3 Code" for T3 Code's, "codex_cli_rs"

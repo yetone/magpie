@@ -86,6 +86,11 @@ func codexProviderName(at place, path, table string) string {
 // for a table written after it: "" for this computer's user's name.
 const codexNameKey = "codex.name"
 
+// codexTableWasKey is where a [model_providers.magpie] of the user's own
+// (the Codex app's custom provider named magpie) is kept, as written,
+// while magpie's is in its place: put back as Codex leaves magpie.
+const codexTableWasKey = "codex.table_was"
+
 // codexNameField is Codex's Account name, under Advanced in its settings
 // (YUZZ on Discord, with Codex on several computers): the name the Codex
 // app shows for magpie's provider, [model_providers.magpie]'s name in
