@@ -32,7 +32,7 @@ func reportedHome(t *testing.T) {
 // forgetReported is a restart, as far as what was reported goes.
 func forgetReported() {
 	reported.ingest.Lock()
-	reported.path, reported.info, reported.off, reported.rids = "", nil, 0, nil
+	reported.path, reported.mark, reported.rids = "", logMark{}, nil
 	reported.ingest.Unlock()
 }
 

@@ -1211,6 +1211,9 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		// and counts the calls those plugins' accounts made outside magpie
 		// (Cursor's editor and cursor-agent) on the Usage page
 		bg.Go("usage.KeepOutsideCallsRead", func() { usage.KeepOutsideCallsRead(ctx) })
+		// and moves usage.jsonl into a gzipped part of the log once it is
+		// long, so a gateway that runs for months doesn't grow it forever
+		bg.Go("usage.KeepLogRotated", func() { usage.KeepLogRotated(ctx) })
 		// and moves the built-in subscriptions being retired onto their plugins
 		bg.Go("provider.KeepRetiringMoved", func() { provider.KeepRetiringMoved(ctx) })
 		// and makes a signed-in plugin's search API the web search's while

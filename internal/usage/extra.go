@@ -22,10 +22,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
-	"errors"
 	"hash/fnv"
-	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
@@ -120,9 +117,8 @@ func AppendWith(r Record, x Extra) {
 // bytes there is read again from the start.
 var extras struct {
 	sync.RWMutex
-	path    string // the log
-	info    os.FileInfo
-	off     int64
+	path    string  // the log
+	mark    logMark // how far it was read, its parts first
 	m       map[uint64]uint32
 	efforts []string // by index-1
 	effort  map[string]uint32
@@ -220,7 +216,7 @@ func ExtraLookup() func(Row) Extra {
 }
 
 func resetExtras(path string) {
-	extras.path, extras.info, extras.off = path, nil, 0
+	extras.path, extras.mark = path, logMark{}
 	extras.m, extras.efforts, extras.effort = map[uint64]uint32{}, nil, map[string]uint32{}
 	extras.savedOff = 0
 }
@@ -232,39 +228,37 @@ func catchUpExtras(path string) {
 		resetExtras(path)
 		extras.loaded = false
 	}
-	f, err := os.Open(path)
+	s, err := statLogStream(path)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			resetExtras(path)
-		}
 		return // unreadable: what was read stands
 	}
-	defer f.Close()
-	info, err := statLogHandle(f)
-	if err != nil {
+	if s.info == nil && len(s.parts) == 0 {
+		resetExtras(path)
 		return
 	}
 	if !extras.loaded {
 		extras.loaded = true
-		loadExtras(path, f, info)
+		loadExtras(path, s)
 	}
-	if extras.info != nil && !sameLogFile(extras.info, info) || info.Size() < extras.off {
+	if !extras.mark.holds(s) {
 		resetExtras(path)
 	}
-	extras.info = info
-	if info.Size() == extras.off {
+	defer extras.mark.at(s)
+	if s.size() == extras.mark.off {
 		return
 	}
-	if _, err := f.Seek(extras.off, io.SeekStart); err != nil {
+	f, err := s.open(extras.mark.off)
+	if err != nil {
 		return
 	}
+	defer f.Close()
 	rd := bufio.NewReaderSize(f, 64<<10)
 	for {
 		line, err := rd.ReadBytes('\n')
 		if err != nil {
 			break // an unfinished last line is read again once it ends
 		}
-		extras.off += int64(len(line))
+		extras.mark.read(line)
 		if !hasExtraMark(line) {
 			continue
 		}
@@ -280,7 +274,7 @@ func catchUpExtras(path string) {
 		}
 		extras.m[extraKey(l.Time, l.RouteID, l.Kind, l.Operation)] = packExtra(l.Extra)
 	}
-	saveExtras(path, f)
+	saveExtras(path, s)
 }
 
 func hasExtraMark(line []byte) bool {
@@ -302,10 +296,10 @@ var extrasMagic = []byte("magpie-usage-extras 1\n")
 
 // extrasSum is the hash of the log's bytes before off (the last 4 KiB),
 // which tells the log the index was read from is still this one.
-func extrasSum(f *os.File, off int64) ([32]byte, bool) {
+func extrasSum(s *logStream, off int64) ([32]byte, bool) {
 	from := max(0, off-4096)
 	b := make([]byte, off-from)
-	if _, err := f.ReadAt(b, from); err != nil && !(errors.Is(err, io.EOF) && len(b) == 0) {
+	if err := s.readAt(b, from); err != nil {
 		return [32]byte{}, false
 	}
 	return sha256.Sum256(b), true
@@ -314,7 +308,7 @@ func extrasSum(f *os.File, off int64) ([32]byte, bool) {
 // loadExtras takes the saved index when it was read from the log f now
 // is: the same path, no longer than it is, the same bytes before where it
 // stopped.
-func loadExtras(path string, f *os.File, info os.FileInfo) {
+func loadExtras(path string, s *logStream) {
 	b, err := os.ReadFile(extrasPath())
 	if err != nil || !bytes.HasPrefix(b, extrasMagic) {
 		return
@@ -327,21 +321,26 @@ func loadExtras(path string, f *os.File, info os.FileInfo) {
 		Efforts []string `json:"efforts"`
 	}
 	n := bytes.IndexByte(b, '\n')
-	if n < 0 || json.Unmarshal(b[:n], &saved) != nil || saved.Path != path || saved.Off <= 0 || saved.Off > info.Size() {
+	if n < 0 || json.Unmarshal(b[:n], &saved) != nil || saved.Path != path || saved.Off <= 0 || saved.Off > s.size() {
 		return
 	}
 	b = b[n+1:]
 	if len(b)%12 != 0 || len(saved.Efforts) > maxExtraEfforts {
 		return
 	}
-	if sum, ok := extrasSum(f, saved.Off); !ok || sum != saved.Sum {
+	if sum, ok := extrasSum(s, saved.Off); !ok || sum != saved.Sum {
 		return
 	}
 	m := make(map[uint64]uint32, len(b)/12)
 	for ; len(b) >= 12; b = b[12:] {
 		m[binary.LittleEndian.Uint64(b)] = binary.LittleEndian.Uint32(b[8:])
 	}
-	extras.m, extras.off, extras.info = m, saved.Off, info
+	extras.m = m
+	// the bytes before saved.Off are the ones it was read from: from
+	// there on, the log is followed as it grows
+	extras.mark = logMark{off: saved.Off}
+	extras.mark.line = tailLine(s, saved.Off)
+	extras.mark.at(s)
 	extras.efforts, extras.effort = saved.Efforts, make(map[string]uint32, len(saved.Efforts))
 	for i, e := range saved.Efforts {
 		extras.effort[e] = uint32(i + 1)
@@ -352,11 +351,11 @@ func loadExtras(path string, f *os.File, info os.FileInfo) {
 // saveExtras writes the index when it has read 1 MiB of log past what
 // was saved, at most each minute, through a temp file renamed over the
 // old one. Nothing is lost when it isn't: the log is read again.
-func saveExtras(path string, f *os.File) {
-	if extras.off-extras.savedOff < 1<<20 || time.Since(extras.savedAt) < time.Minute {
+func saveExtras(path string, s *logStream) {
+	if extras.mark.off-extras.savedOff < 1<<20 || time.Since(extras.savedAt) < time.Minute {
 		return
 	}
-	sum, ok := extrasSum(f, extras.off)
+	sum, ok := extrasSum(s, extras.mark.off)
 	if !ok {
 		return
 	}
@@ -365,7 +364,7 @@ func saveExtras(path string, f *os.File) {
 		Off     int64    `json:"off"`
 		Sum     [32]byte `json:"sum"`
 		Efforts []string `json:"efforts"`
-	}{path, extras.off, sum, extras.efforts})
+	}{path, extras.mark.off, sum, extras.efforts})
 	if err != nil {
 		return
 	}
@@ -387,5 +386,5 @@ func saveExtras(path string, f *os.File) {
 		os.Remove(tmp.Name())
 		return
 	}
-	extras.savedOff, extras.savedAt = extras.off, time.Now()
+	extras.savedOff, extras.savedAt = extras.mark.off, time.Now()
 }

@@ -112,7 +112,11 @@ func writeOutsideMarks(m map[string]time.Time) error {
 // after it: the plugin's own calls are left out only from the version that
 // knows them, so one sent before could be read as made outside.
 func lastThrough(id string) time.Time {
-	f, err := os.Open(Path())
+	s, err := statLogStream(Path())
+	if err != nil {
+		return time.Time{}
+	}
+	f, err := s.open(0)
 	if err != nil {
 		return time.Time{}
 	}

@@ -32,7 +32,7 @@ func extraHome(t *testing.T) {
 // forgetExtras is a restart, as far as the Extras' index goes.
 func forgetExtras() {
 	extras.Lock()
-	extras.m, extras.path, extras.info, extras.off = nil, "", nil, 0
+	extras.m, extras.path, extras.mark = nil, "", logMark{}
 	extras.efforts, extras.effort = nil, nil
 	extras.savedOff, extras.savedAt, extras.loaded = 0, time.Time{}, false
 	extras.Unlock()
@@ -155,7 +155,11 @@ func TestExtrasIndexSurvivesARestart(t *testing.T) {
 	extras.m[extraKey(key(4).Time, 4, "", "")] = packExtra(Extra{AskedEffort: "kept"})
 	extras.savedAt = time.Time{}
 	extras.savedOff = 0
-	saveExtras(Path(), mustOpen(t, Path()))
+	st, err := statLogStream(Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	saveExtras(Path(), st)
 	extras.Unlock()
 	forgetExtras()
 	if x := ExtraLookup()(key(4)); x.AskedEffort != "kept" {
@@ -182,16 +186,6 @@ func TestExtrasIndexSurvivesARestart(t *testing.T) {
 	if x := ExtraLookup()(key(0)); x.AskedEffort != "low" {
 		t.Fatalf("the shorter log's row: %+v", x)
 	}
-}
-
-func mustOpen(t *testing.T, p string) *os.File {
-	t.Helper()
-	f, err := os.Open(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { f.Close() })
-	return f
 }
 
 // replaceLog puts b in the log's place, as another program would.

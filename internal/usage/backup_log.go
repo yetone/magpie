@@ -13,21 +13,22 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
-	"errors"
 	"hash/maphash"
 	"io"
 	"os"
 	"path/filepath"
 )
 
-// LogBackup is usage.jsonl's whole lines, gzipped, and how many there
-// are: none (nil, 0) when there is no log. A line still being written
-// when it is read is left for the next backup.
+// LogBackup is the log's whole lines, its parts in usage-archive/ and
+// then usage.jsonl, gzipped, and how many there are: none (nil, 0) when
+// there is no log. A line still being written when it is read is left
+// for the next backup.
 func LogBackup() ([]byte, int, error) {
-	f, err := os.Open(Path())
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, 0, nil
+	s, err := statLogStream(Path())
+	if err != nil {
+		return nil, 0, err
 	}
+	f, err := s.open(0)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -64,8 +65,9 @@ func LogBackup() ([]byte, int, error) {
 // logLine is a line as MergeLog compares it: without its line ending.
 func logLine(b []byte) []byte { return bytes.TrimRight(b, " \t\r\n") }
 
-// MergeLog adds the lines of a log LogBackup packed that usage.jsonl
-// doesn't have, at its end, and says how many it added. A line the log
+// MergeLog adds the lines of a log LogBackup packed that the log (its
+// parts and usage.jsonl) doesn't have, at usage.jsonl's end, and says how
+// many it added. A line the log
 // has is passed over as often as the log has it, so a restore made twice
 // adds nothing the second time, and two calls that were the same bytes
 // both stay. A line that isn't a JSON object is passed over.
@@ -161,20 +163,19 @@ func MergeLog(gz []byte) (int, error) {
 	return added, nil
 }
 
-// countLines counts the whole lines of the log from off on into have, by
-// their hash, and says where the last whole one ended.
+// countLines counts the whole lines of the log, its parts first, from
+// off on into have, by their hash, and says where the last whole one
+// ended.
 func countLines(path string, off int64, seed maphash.Seed, have map[uint64]int32) (int64, error) {
-	f, err := os.Open(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return off, nil
+	s, err := statLogStream(path)
+	if err != nil {
+		return off, err
 	}
+	f, err := s.open(off)
 	if err != nil {
 		return off, err
 	}
 	defer f.Close()
-	if _, err := f.Seek(off, io.SeekStart); err != nil {
-		return off, err
-	}
 	rd := bufio.NewReaderSize(f, 64<<10)
 	for {
 		raw, err := rd.ReadBytes('\n')

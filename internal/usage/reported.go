@@ -22,8 +22,7 @@ var reported struct {
 	// once must not both find it new.
 	ingest sync.Mutex
 	path   string
-	info   os.FileInfo
-	off    int64
+	mark   logMark // how far the log was read, its parts first
 	rids   map[string]bool
 }
 
@@ -32,37 +31,40 @@ var reported struct {
 var reportedMark = []byte(`"source":"` + SourceReported + `"`)
 
 // catchUpReported reads the lines written to the log since the last look
-// and notes the request ids of the reported calls among them. A log that
-// is now another file, or shorter, is read again from the start. Called
-// with reported.ingest held.
+// and notes the request ids of the reported calls among them, the log's
+// parts (usage-archive/) first. A log that is now another, or shorter, is
+// read again from the start. Called with reported.ingest held.
 func catchUpReported(path string) error {
-	f, err := os.Open(path)
-	if os.IsNotExist(err) {
-		reported.path, reported.info, reported.off, reported.rids = path, nil, 0, map[string]bool{}
+	s, err := statLogStream(path)
+	if err != nil {
+		return err
+	}
+	if s.info == nil && len(s.parts) == 0 {
+		reported.path, reported.mark, reported.rids = path, logMark{}, map[string]bool{}
 		return nil
 	}
+	if reported.rids == nil || reported.path != path || !reported.mark.holds(s) {
+		reported.path, reported.mark, reported.rids = path, logMark{}, map[string]bool{}
+	}
+	defer reported.mark.at(s)
+	if reported.mark.off == s.size() {
+		return nil
+	}
+	f, err := s.open(reported.mark.off)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	info, err := statLogHandle(f)
-	if err != nil {
-		return err
-	}
-	if reported.rids == nil || reported.path != path || reported.info == nil || !sameLogFile(reported.info, info) || info.Size() < reported.off {
-		reported.path, reported.off, reported.rids = path, 0, map[string]bool{}
-	}
-	reported.info = info
-	if _, err := f.Seek(reported.off, io.SeekStart); err != nil {
-		return err
-	}
 	rd := bufio.NewReaderSize(f, 64<<10)
 	for {
 		line, err := rd.ReadBytes('\n')
 		if err != nil {
+			if err != io.EOF {
+				return err // what was read stands; the rest is read next time
+			}
 			break // an unfinished last line is read again once it ends
 		}
-		reported.off += int64(len(line))
+		reported.mark.read(line)
 		if !bytes.Contains(line, reportedMark) {
 			continue
 		}
@@ -156,8 +158,10 @@ func ingestReported(recs []Record) ([]bool, error) {
 	for rid := range batch {
 		reported.rids[rid] = true
 	}
-	if after != nil && reported.info != nil && sameLogFile(reported.info, after) && before != nil && before.Size() == reported.off {
-		reported.info, reported.off = after, after.Size()
+	if m := &reported.mark; after != nil && m.info != nil && sameLogFile(m.info, after) && before != nil && m.off == m.base+before.Size() {
+		m.info, m.off = after, m.base+after.Size()
+		m.line = buf[bytes.LastIndexByte(buf[:len(buf)-1], '\n')+1:]
+		m.at(&logStream{key: m.parts, base: m.base, info: after})
 	}
 	return took, nil
 }

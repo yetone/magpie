@@ -1842,6 +1842,38 @@ group held to an account, and to a model with its own account list;
 through groups alone, with an account left out and a group bound to
 another key.
 
+### The log on disk
+
+`usage.jsonl` is never rewritten, but it no longer grows for as long as a
+gateway runs (abcd___1 on Discord: a systemd `magpie serve` at 476 MB).
+`KeepLogRotated` ([`log_rotate.go`](../../internal/usage/log_rotate.go)),
+two minutes after the gateway starts and every 10 minutes, moves it into
+`usage-archive/usage-NNNNNN.jsonl` once it is past 32 MiB (`logRotateAt`)
+and makes an empty one in its place, under the lock every append holds. A
+part unwritten for a minute (`logPackAfter`; a CLI that opened the log
+before the move writes its last call into the part) is gzipped beside
+itself: the copy is fsynced, read back, and only then renamed to
+`.jsonl.gz` and the plain part removed. Its gzip head's comment holds the
+part's place in the log, its SHA-256 and the running hash of the log at its
+end, so a check of the log's first bytes skips the parts instead of
+reading them. Each step is one rename: a stop between any two leaves a log
+that reads whole (a plain part beside its copy is read once; a missing
+`usage.jsonl` after a move is made again by the next reader).
+
+Every reader of the log reads the parts in order and then `usage.jsonl`, as
+the one file it was ([`log_file.go`](../../internal/usage/log_file.go),
+`statLogStream`): the same bytes at the same offsets, so the log index and
+log-v1.bin, the Extras' index, the reported calls' ids, a backup
+(`LogBackup`) and the plugins' last calls go on across a move without
+reading the log again. A part that can't be listed or read leaves the log
+unknown (the last good read stands; with none, `LogVersion` says it wasn't
+read whole), never shorter. A user's existing log is moved on the first
+tick after the upgrade (one rename) and gzipped on the next (~5 s for
+470 MB, in the background), ~10x smaller on disk.
+`TestLogRotationBoundsUsageJsonl`, `TestLogRotationKeepsExtrasAndReported`,
+`TestLogPartUnreadableIsUnknown`, `TestLogRotationStoppedHalfway`,
+`TestLateWriteToAPartIsKept`.
+
 ### Bandwidth
 
 Each gateway request's row keeps `UpBytes` (the bytes its tries put on the
