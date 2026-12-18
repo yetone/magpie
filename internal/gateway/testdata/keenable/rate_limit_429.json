@@ -1,0 +1,13 @@
+{
+  "error": "Rate limit exceeded",
+  "type": "rate_limit_error",
+  "code": "rate_limit_per_second",
+  "message": "Too many requests: your organization is limited to 10 requests per second. Wait until 2026-11-06T12:00:01.000Z (1s), then retry. For a higher limit, upgrade at https://app.keenable.ai/console/billing?tab=limits.",
+  "fix": "Wait until 2026-11-06T12:00:01.000Z (1s), then retry. Keep under 10 requests per second, shared by all your organization's keys. For a higher limit, upgrade at https://app.keenable.ai/console/billing?tab=limits.",
+  "docs_url": "https://docs.keenable.ai/errors#rate-limit-per-second",
+  "request_id": "0196f0c2-7a51-7c3e-9b0e-2f4d8a1c5e77",
+  "retryable": true,
+  "retry_after_seconds": 1,
+  "retryAfter": 1,
+  "limit": { "scope": "organization", "window": "second", "max": 10, "resets_at": "2026-11-06T12:00:01.000Z" }
+}

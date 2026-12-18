@@ -3875,7 +3875,7 @@ answers as that API does (#1580). Empty is the vendor's own
 takes only an `http://` or `https://` URL with a host and no `?query` or
 `#fragment`, since `askSearchAPI` puts the vendor's path after it
 (`/search`, `/res/v1/web/search`, `/v2/search`, `/v1/tools/search`,
-`/api/web_search`, `/search_api/web_search`, `/SearchPro`, `/v1/web/search`, the root `/` for TinyFish and Jina;
+`/api/web_search`, `/search_api/web_search`, `/SearchPro`, `/v1/web/search`, Keenable's `/v1/search` and keyless `/v1/search/public`, the root `/` for TinyFish and Jina;
 `SearchVendor.Paths`) with the slash at its end trimmed. A URL given ending in that path (`…/search` for Tavily, any
 case) is its base: `SetSearchAPI` saves it without the path, and
 `SearchAPI.Base` drops it from one saved with it before, so it is asked
@@ -3886,9 +3886,11 @@ magpie's proxy settings as the vendor's own address does
 (`TestSearchFollowsTheSearchersProxy`).
 
 The key is sent only to that URL. Go keeps Brave's `X-Subscription-Token`
-and Exa's `x-api-key` across a redirect to another host, so `askSearchAPI`
-doesn't follow one. The 3xx is the error, and it names where the search
-was sent. Every request sent with a provider's credential has the
+and the `x-api-key` of Exa, You.com, TinyFish and Keenable across a
+redirect to another host, so `askSearchAPI` doesn't follow one. The 3xx is
+the error, and it names where the search was sent;
+`TestSearchKeyStaysAtItsBaseURL` asks every built-in API so and fails on
+any header of another host's request that holds the key. Every request sent with a provider's credential has the
 same rule: the gateway's client, `Provider.Do` through whichever client
 it is given (`provider.Keyed`), the provider package's own reads (usage,
 balance, models, sign-in refreshes), the Codex relay and a plugin's
@@ -4103,7 +4105,21 @@ billed. Its results' `markdown` and `highlights` are objects, so
 rest the key as any other API's; a 401 `NOT_FOUND` to a key, which can
 say only that an endpoint wasn't found, says the key is wrong, and a 400's
 `message` list of issues is said as `path: message`
-(`contextDevMessage`, `TestContextDevSearchAPI`). A resting key is not dropped:
+(`contextDevMessage`, `TestContextDevSearchAPI`).
+Keenable (`keenable`, `https://api.keenable.ai`, docs.keenable.ai/
+api-reference/search) is key-optional too: with a key it is asked at
+`POST /v1/search` with the key in `X-API-Key`; with none at its keyless
+twin `POST /v1/search/public`, limited by address and never billed, with
+`X-Keenable-Title: magpie` (the app's name, which that path requires) and
+no key header. The body is `{"query", "max_results", "snippet_max_length"}`
+(the count up to its 50; snippets capped to `pageText`, which otherwise
+run to thousands of characters). The shared reader takes its `results[]`:
+`snippet` is the text (`description` is always empty) and `published_at`
+the page's age. Its errors put a heading in `error` ("Rate limit
+exceeded") and what happened in `message`, so `message` is what is said;
+401 `invalid_api_key`, 402 `insufficient_credits`, 403
+`credentials_forbidden` and 429 rest the key as any other API's
+(`TestKeenableSearchAPI`). A resting key is not dropped:
 it is asked after every key that isn't, the one back soonest first, so a
 search still has every key to fall back on. A key that answers wakes.
 Rests are held by vendor and a hash of the key (`searchKeyID`), never the
@@ -5999,7 +6015,7 @@ go test -tags nogui ./internal/gateway -run 'TestCreditsExhaustedIsOutOfCredit|T
 go test -tags nogui ./internal/gateway ./internal/usage -run 'TestRetriedRequestCountsOnce|TestRequestsCountedOnceWithTheirRetries'
 go test -tags nogui ./internal/gateway -run 'TestRemoteMagpie|TestRedactedKinds|TestKeyLimitTellsOnlyTheCaller'
 go test -tags nogui ./internal/gateway -run 'TestSearchMCP|TestVisionMCP|TestWorkBuddySearchesForItsModels|TestWorkBuddyPluginSearches|TestAutoVisionPassesOverOneOut|TestAutoVisionTierAmongThoseWithAllowance|TestSpentModelAcrossAccounts|TestVisionDoesNotAskSpentDescriber|TestSearcherPassesOverOneOut'
-go test -tags nogui ./internal/gateway ./internal/gui . -run 'TestSearchAPIAtItsOwnBaseURL|TestSearchKeyStaysAtItsBaseURL|TestSearchAPIBaseURLFromSettings|TestSearchCLI|TestJinaSearchAPI|TestContextDevSearchAPI'
+go test -tags nogui ./internal/gateway ./internal/gui . -run 'TestSearchAPIAtItsOwnBaseURL|TestSearchKeyStaysAtItsBaseURL|TestSearchAPIBaseURLFromSettings|TestSearchCLI|TestJinaSearchAPI|TestContextDevSearchAPI|TestKeenableSearchAPI'
 go test -tags nogui ./internal/redact ./internal/gui -run 'TestMoreKinds|TestCategoryDefaults|TestRedactKindsAreRedacts|TestRedactRuleEdit'
 go test -tags nogui ./internal/provider -run 'TestCodexCompressed|TestCodexWarmGoesZstd'
 go test -tags nogui ./internal/gateway -run 'TestCodexAccountTextTurnGoesZstd|TestCodexRelayedTextTurnGoesZstd|TestCodexTurnAskedAgainGoesZstdAgain|TestCodexCompactAndAPIKeyStayPlain|TestKeyProviderTurnStaysPlain|TestCodexResetJudgedByTheBytesSent'

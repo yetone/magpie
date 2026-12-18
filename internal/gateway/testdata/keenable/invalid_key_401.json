@@ -1,0 +1,11 @@
+{
+  "error": "Authentication failed",
+  "type": "authentication_error",
+  "code": "invalid_api_key",
+  "message": "Invalid API key",
+  "fix": "The API key was not accepted. Copy the full key from https://app.keenable.ai/console/api-keys, or create a new one there, and retry with it in the X-API-Key header.",
+  "keyless": "/v1/search/public and /v1/fetch/public work without a key, rate-limited per IP. Name your app in the X-Keenable-Title header (or the keenable_title query parameter); public requests without it get a 400.",
+  "api_keys_url": "https://app.keenable.ai/console/api-keys",
+  "docs_url": "https://docs.keenable.ai/errors#invalid-api-key",
+  "retryable": false
+}

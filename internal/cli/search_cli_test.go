@@ -131,7 +131,7 @@ func TestSearchCLIContextDev(t *testing.T) {
 			t.Errorf("%s doesn't name Context.dev", name)
 		}
 	}
-	if !strings.Contains(searchUsage, "contextdev, searxng") {
+	if !strings.Contains(searchUsage, "contextdev, keenable, searxng") {
 		t.Errorf("search help's apis don't list contextdev")
 	}
 	out, err := stdoutOf(t, func() error { return searchCmd(nil) })
@@ -152,6 +152,43 @@ func TestSearchCLIContextDev(t *testing.T) {
 		t.Fatal(err)
 	}
 	if as := provider.SearchAPIs(); len(as) != 1 || as[0].Key != "ctxt_secret_k" {
+		t.Fatalf("after add with a key %+v", as)
+	}
+}
+
+// Keenable (xMopf7RF on X) is named by both help pages and the empty
+// list; add with no key gives its keyless search, and a key given later
+// is kept.
+func TestSearchCLIKeenable(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	for name, text := range map[string]string{"search help": searchUsage, "root help": usage} {
+		if !strings.Contains(text, "Keenable") {
+			t.Errorf("%s doesn't name Keenable", name)
+		}
+	}
+	if !strings.Contains(searchUsage, "keenable, searxng") {
+		t.Errorf("search help's apis don't list keenable")
+	}
+	out, err := stdoutOf(t, func() error { return searchCmd(nil) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "keenable") {
+		t.Fatalf("the empty list doesn't name keenable:\n%s", out)
+	}
+
+	if err := searchCmd([]string{"add", "keenable"}); err != nil {
+		t.Fatal(err)
+	}
+	if as := provider.SearchAPIs(); len(as) != 1 || !reflect.DeepEqual(as[0], provider.SearchAPI{Vendor: "keenable"}) {
+		t.Fatalf("after keyless add %+v", as)
+	}
+	if err := searchCmd([]string{"add", "keenable", "keen_secret_k"}); err != nil {
+		t.Fatal(err)
+	}
+	if as := provider.SearchAPIs(); len(as) != 1 || as[0].Key != "keen_secret_k" {
 		t.Fatalf("after add with a key %+v", as)
 	}
 }

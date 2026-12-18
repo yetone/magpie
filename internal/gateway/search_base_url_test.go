@@ -83,7 +83,15 @@ func TestSearchKeyStaysAtItsBaseURL(t *testing.T) {
 	var elsewhere []string
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
-		elsewhere = append(elsewhere, r.Header.Get("Authorization")+r.Header.Get("x-api-key")+r.Header.Get("X-Subscription-Token"))
+		var keys []string
+		for name, vs := range r.Header {
+			for _, v := range vs {
+				if strings.Contains(v, "-secret") {
+					keys = append(keys, name+": "+v)
+				}
+			}
+		}
+		elsewhere = append(elsewhere, strings.Join(keys, ", "))
 		mu.Unlock()
 		io.WriteString(w, `{"results":[{"title":"Go downloads","url":"https://go.dev/dl/","content":"Go 1.27.1"}],"web":{"results":[{"title":"Go","url":"https://go.dev/dl/"}]}}`)
 	}))
@@ -95,11 +103,12 @@ func TestSearchKeyStaysAtItsBaseURL(t *testing.T) {
 	}))
 	t.Cleanup(own.Close)
 	s := New()
-	for _, vendor := range []string{"exa", "brave", "tavily"} {
-		a := provider.SearchAPI{Vendor: vendor, Key: vendor + "-secret", URL: own.URL}
+	// every built-in API, each with its own key header
+	for _, v := range provider.SearchVendors {
+		a := provider.SearchAPI{Vendor: v.ID, Key: v.ID + "-secret", URL: own.URL}
 		_, err := s.askSearchAPIKeys(context.Background(), a, "q")
 		if err == nil || !strings.Contains(err.Error(), away) {
-			t.Errorf("%s: %v", vendor, err)
+			t.Errorf("%s: %v", v.ID, err)
 		}
 	}
 	mu.Lock()

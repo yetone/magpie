@@ -1,0 +1,10 @@
+{
+  "error": "Missing app identifier",
+  "type": "invalid_request_error",
+  "code": "missing_app_title",
+  "message": "X-Keenable-Title header is required for token-less requests",
+  "fix": "Name your app in the X-Keenable-Title header (or the keenable_title query parameter) and retry. With an API key, call /v1/search or /v1/fetch instead, which do not need it.",
+  "docs_url": "https://docs.keenable.ai/errors#missing-app-title",
+  "retryable": false,
+  "param": "X-Keenable-Title"
+}

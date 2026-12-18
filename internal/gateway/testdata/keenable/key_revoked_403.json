@@ -1,0 +1,10 @@
+{
+  "error": "Forbidden",
+  "type": "permission_error",
+  "code": "credentials_forbidden",
+  "message": "Key revoked",
+  "fix": "The credentials were recognized but are not allowed, usually because the key was revoked. Retrying with them will not help: create a new key at https://app.keenable.ai/console/api-keys, or ask a human with console access to create one for you.",
+  "api_keys_url": "https://app.keenable.ai/console/api-keys",
+  "docs_url": "https://docs.keenable.ai/errors#credentials-forbidden",
+  "retryable": false
+}

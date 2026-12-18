@@ -1,0 +1,22 @@
+{
+  "query": "post-training quantization LLM",
+  "mode": "pro",
+  "results": [
+    {
+      "title": "Quantization of Large Models with Weight Outliers and Sparsity",
+      "url": "https://arxiv.org/abs/2611.00286",
+      "description": "",
+      "snippet": "inference, it also incurs quantization error that impairs model performance. To compensate for quantization error, the present contribution decomposes the original trained weights into a",
+      "published_at": "2026-10-30T00:00:00Z",
+      "acquired_at": "2026-11-03T08:57:22Z"
+    },
+    {
+      "title": "A Unified Hessian-Guided Framework for Post-Training Quantization",
+      "url": "https://arxiv.org/abs/2610.40345",
+      "description": "",
+      "snippet": "the high computational cost of evaluating their downstream effects.\nIn this work, we derive a Hessian-guided approximation of the output change induced by joint weight and activation quantization.",
+      "published_at": "2026-10-29T00:00:00Z",
+      "acquired_at": "2026-10-30T06:48:50Z"
+    }
+  ]
+}
