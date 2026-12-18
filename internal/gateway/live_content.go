@@ -386,23 +386,70 @@ func liveContentLen(raw json.RawMessage) int {
 // liveResponsesContent counts *.delta events only: *.done says the same
 // text again.
 func liveResponsesContent(b []byte) int {
-	var v struct {
-		Type  string          `json:"type"`
-		Delta json.RawMessage `json:"delta"`
-		Item  struct {
-			Type string `json:"type"`
-			Name string `json:"name"`
-		} `json:"item"`
-	}
-	if decodeJSONFacts(b, &v) != nil {
+	// read in place, as decoding into
+	//	struct {
+	//		Type  string
+	//		Delta json.RawMessage
+	//		Item  struct{ Type, Name string }
+	//	}
+	// reads it: keys in any case, a later member over an earlier one (a
+	// later item merged into the first), a null leaving a string as it
+	// was but being Delta's value, any other kind of value failing it all.
+	// Decoded, it was an allocation an event of every Responses reply.
+	if !jsonCheck(b) {
 		return 0
 	}
-	if strings.HasSuffix(v.Type, ".delta") {
-		return liveContentLen(v.Delta)
+	lead := skipJSONSpace(b, 0)
+	if b[lead] != '{' {
+		return 0 // null decodes to nothing; anything else fails
+	}
+	var typ, delta []byte
+	var name int
+	call, ok := false, true
+	eachMember(b[lead:], func(k, v []byte) bool {
+		switch {
+		case jsonFieldIs(k, "TYPE"):
+			switch v[0] {
+			case 'n':
+			case '"':
+				typ = v
+			default:
+				ok = false
+			}
+		case jsonFieldIs(k, "DELTA"):
+			delta = v
+		case jsonFieldIs(k, "ITEM"):
+			ok = jsonStructMembers(v, func(k, v []byte) bool {
+				switch {
+				case jsonFieldIs(k, "TYPE"):
+					switch v[0] {
+					case 'n':
+					case '"':
+						call = sseStrEq(v, "function_call")
+					default:
+						return false
+					}
+				case jsonFieldIs(k, "NAME"):
+					return jsonStringLen(v, &name)
+				}
+				return true
+			})
+		}
+		return ok
+	})
+	if !ok || typ == nil {
+		return 0
+	}
+	t, sure := factStringView(typ)
+	if !sure {
+		return 0
+	}
+	if strings.HasSuffix(t, ".delta") {
+		return liveContentLen(delta)
 	}
 	// a function call starts with its name; its arguments come as deltas
-	if v.Type == "response.output_item.added" && v.Item.Type == "function_call" {
-		return len(v.Item.Name)
+	if call && t == "response.output_item.added" {
+		return name
 	}
 	return 0
 }

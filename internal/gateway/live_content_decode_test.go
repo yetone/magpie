@@ -143,6 +143,14 @@ func TestLiveContentAsUnmarshalled(t *testing.T) {
 		add(provider.Responses, `{"type":"response.output_text.delta","delta":`+x+`}`)
 		add(provider.Responses, `{"type":"response.output_item.added","item":{"type":"function_call","name":`+x+`}}`)
 		add(provider.Responses, `{"TYPE":"response.reasoning.delta","Delta":`+x+`}`)
+		add(provider.Responses, `{"type":`+x+`,"delta":"abc"}`)
+		add(provider.Responses, `{"delta":"abcd","type":"x.delta","delta":`+x+`}`)
+		add(provider.Responses, `{"type":"response.output_text.delta","type":`+x+`,"delta":"abcde"}`)
+		add(provider.Responses, `{"type":"response.output_item.added","item":{"type":`+x+`,"name":"nm"}}`)
+		add(provider.Responses, `{"type":"response.output_item.added","item":{"type":"function_call","name":"nm"},"item":{"name":`+x+`}}`)
+		add(provider.Responses, `{"type":"response.output_item.added","item":{"type":"function_call","name":"nm"},"item":`+x+`}`)
+		add(provider.Responses, `{"type":"response.output_item.added","Item":{"Type":"function_call","NAME":"nm","type":`+x+`}}`)
+		add(provider.Responses, `{"type":"response.output_text.delta","delta":"abc","item":{"name":`+x+`}}`)
 		add(provider.Gemini, `{"candidates":[{"content":{"parts":[{"text":`+x+`},{"functionCall":{"name":`+x+`,"args":{"a": [1, 2]}}}]}}]}`)
 		add(provider.Anthropic, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":`+x+`}}`)
 		add(provider.Anthropic, `{"type":"content_block_delta","delta":{"thinking":`+x+`,"partial_json":`+x+`,"Text":"q"}}`)
@@ -150,7 +158,11 @@ func TestLiveContentAsUnmarshalled(t *testing.T) {
 	}
 	for _, s := range []string{`{}`, `{"choices":null}`, `{"choices":[null]}`, `{"choices":{}}`, `{"choices":[{"delta":"x"}]}`,
 		`{"choices":[{"delta":{"content":"a"}}]`, `{"choices":[{"delta":{"content":"a"}}]} x`, `{"choices":[{"delta":{"content":"a",}}]}`,
-		`{"choices":[{"delta":{"content":"a"}}],"choices":[{"delta":{"content":"bbb"}}]}`} {
+		`{"choices":[{"delta":{"content":"a"}}],"choices":[{"delta":{"content":"bbb"}}]}`,
+		`null`, `[]`, `"x"`, ` {"type":"response.output_text.delta","delta":"lead"} `, `{"type":"response.output_text.delta","delta":"a","delta":"bb"} x`,
+		`{"type":"response.output_text.\u0064elta","delta":"esc"}`, `{"type":"response.output_item.add\u0065d","item":{"type":"function\u005fcall","name":"n\u00e9"}}`,
+		`{"\u0074ype":"response.output_text.delta","DELTA":"keyesc"}`, `{"type":"response.output_text.delta","delta":["x"]}`,
+		`{"type":"response.output_text.delta","delta":[{"text":"part"}]}`, `{"type":"a.delta"}`, `{"type":"response.output_item.added"}`} {
 		for _, p := range []provider.Protocol{provider.Chat, provider.Responses, provider.Gemini, provider.Anthropic} {
 			add(p, s)
 		}
@@ -174,7 +186,7 @@ func TestLiveContentAsUnmarshalled(t *testing.T) {
 // TestLiveContentAllocations: a plain text event, as nearly every event
 // of a stream is, is counted with the decoded struct its one allocation
 // (and a Chat chunk's choices), where json.Unmarshal took 6 to 16. An
-// Anthropic event, escaped or not, is read in place with none.
+// Anthropic or Responses event is read in place with none.
 func TestLiveContentAllocations(t *testing.T) {
 	for _, c := range []struct {
 		p    provider.Protocol
@@ -184,7 +196,7 @@ func TestLiveContentAllocations(t *testing.T) {
 		{provider.Chat, `{"choices":[{"delta":{"content":"word and more "},"finish_reason":null,"index":0}],"created":1765700000,"id":"chatcmpl-msg_1","model":"m1","object":"chat.completion.chunk","usage":null}`, 2},
 		{provider.Anthropic, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"word and more "}}`, 0},
 		{provider.Anthropic, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"word\tand \"more"}}`, 0},
-		{provider.Responses, `{"type":"response.output_text.delta","item_id":"msg_1","output_index":0,"content_index":0,"delta":"word and more "}`, 1},
+		{provider.Responses, `{"type":"response.output_text.delta","item_id":"msg_1","output_index":0,"content_index":0,"delta":"word and more "}`, 0},
 	} {
 		b := []byte(c.ev)
 		if liveContentOf(c.p, b) != len("word and more ") && liveContentOf(c.p, b) != len("word\tand \"more") {
