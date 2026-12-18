@@ -23,7 +23,7 @@ const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { strings } = require("./strings.cjs");
 // the sidebar's Skills star, as navicons.js draws it
-const SKILLS_STAR = require("node:fs").readFileSync(path.join(__dirname, "../assets/navicons.js"), "utf8").match(/\n    skills: "([^"]+)"/)[1];
+const SKILLS_STAR = require("node:fs").readFileSync(path.join(__dirname, "../assets/navicons.js"), "utf8").match(/\n    skills: \[\["sk", "([^"]+)"/)[1];
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/mg";

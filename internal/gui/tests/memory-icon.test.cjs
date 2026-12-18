@@ -85,7 +85,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForSelector("body.side-nav");
         await page.waitForFunction(() => window.NAV_SUB_IC && document.querySelectorAll('.nav-sub[data-view="library"]:not(.leaving) .nav-s').length >= 8);
         const tabs = await page.evaluate(() => [...document.querySelectorAll('.nav-sub[data-view="library"]:not(.leaving) .nav-s')].map((s) => ({
-          text: s.querySelector(":scope > span")?.textContent, d: s.querySelector(":scope > svg path")?.getAttribute("d") || "",
+          text: s.querySelector(":scope > span")?.textContent, d: [...s.querySelectorAll(":scope > svg path")].map((p) => p.getAttribute("d")).join(" "),
         })));
         const memName = await page.evaluate(() => document.querySelector('[data-seg="memory"]')?.textContent.trim());
         assert.ok(memName, "Library has a Memory tab");

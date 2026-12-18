@@ -11,6 +11,7 @@
 // is as bright as the word's ink would be at the icon's middle, so it
 // lights fully under the pointer and dims as the pointer goes along the
 // word. The gateway's status dot keeps its colour.
+import "./navmotion.js";
 document.documentElement.classList.add("navlamp");
 const lit = new Map(); // a row's word -> how lit it is, 0 to 1
 let at = null, tx = 0, x = 0, raf = 0;

@@ -1,0 +1,223 @@
+/* The sidebar's icons play once as the pointer comes onto their row
+   (navmotion.js adds .nav-play, and takes it off when the last part has
+   finished). Each one acts out what its page is for. A part that shows
+   only while it plays is opacity="0" in its markup, so an icon at rest is
+   the icon as it always was; a part drawn in (.dr) is pathLength="1".
+   Only transform, opacity and a stroke's dash move. Entering and what the
+   user started: strong ease-out; moving on screen: strong ease-in-out;
+   the main action done within 300ms, the whole under 450ms. */
+.nav-play * { transform-box: fill-box; }
+.nav-play .dr, .nav-play .m-ck { stroke-dasharray: 1; }
+
+/* Agents · a bot: the antenna sends a signal, then it blinks */
+.nav-play .a-ball { transform-origin: center; animation: nm-ping 260ms var(--nm-out); }
+.nav-play .a-sl { transform-origin: 100% 50%; animation: nm-sigL 340ms var(--nm-out); }
+.nav-play .a-sr { transform-origin: 0 50%; animation: nm-sigR 340ms var(--nm-out); }
+.nav-play .a-eye { transform-origin: center; animation: nm-blink 200ms ease 170ms; }
+/* Sessions: the bubble pops, three dots type */
+.nav-play .s-bub { transform-origin: 15% 100%; animation: nm-pop 260ms var(--nm-out); }
+.nav-play .s-dot { animation: nm-typing 260ms ease backwards; }
+.nav-play .s-d2 { animation-delay: 30ms; }
+.nav-play .s-d3 { animation-delay: 60ms; }
+/* Library: two pages turn over the spine */
+.nav-play .l-pg { transform-origin: 0 50%; animation: nm-flip 340ms var(--nm-io) backwards; }
+.nav-play .l-pg2 { animation-delay: 70ms; }
+/* Artifacts: the title bar loads, the brackets open, a slash drops in: </> */
+.nav-play .ar-t { animation: nm-draw 220ms var(--nm-out); }
+.nav-play .ar-l { animation: nm-apartL 360ms var(--nm-out); }
+.nav-play .ar-r { animation: nm-apartR 360ms var(--nm-out); }
+.nav-play .ar-s { animation: nm-slashIn 360ms var(--nm-out); }
+/* Providers: the key goes in, turns half a turn, turns back, comes out */
+.nav-play .k-key { animation: nm-kIn 420ms var(--nm-out); }
+.nav-play .k-bit { transform-origin: 50% 0; animation: nm-kTurn 420ms var(--nm-io); }
+.nav-play .k-bow { transform-origin: center; animation: nm-kBow 420ms linear; }
+/* Routing: two requests run the lines, each takes its branch */
+.nav-play .r-dot { animation: nm-rUp 280ms linear backwards; }
+.nav-play .r-d2 { animation-name: nm-rDn; animation-delay: 70ms; }
+.nav-play .r-hd { animation: nm-nudge 150ms var(--nm-out) 230ms; }
+.nav-play .r-h2 { animation-delay: 300ms; }
+/* Routing groups: the plus becomes the fourth block */
+.nav-play .g-plus { transform-origin: center; animation: nm-gPlus 420ms var(--nm-io); }
+.nav-play .g-new { transform-origin: center; animation: nm-gNew 420ms var(--nm-out); }
+/* Gateway: lights flicker, a packet in, a packet out */
+.nav-play .gw-led { animation: nm-ledF 320ms linear backwards; }
+.nav-play .gw-l2 { animation-delay: 100ms; }
+.nav-play .gw-p1 { animation: nm-pkR 280ms linear; }
+.nav-play .gw-p2 { animation: nm-pkL 280ms linear 100ms backwards; }
+/* Usage: the bars fill up from the bottom */
+.nav-play .u-bar { transform-origin: 50% 100%; animation: nm-grow 300ms var(--nm-out) backwards; }
+.nav-play .u2 { animation-delay: 25ms; }
+.nav-play .u3 { animation-delay: 50ms; }
+.nav-play .u4 { animation-delay: 75ms; }
+/* Masking: three characters show, a bar blacks them out */
+.nav-play .m-sh { transform-origin: center; animation: nm-shPulse 420ms var(--nm-out); }
+.nav-play .m-dt { animation: nm-mDot 420ms ease backwards; }
+.nav-play .m-d2 { animation-delay: 30ms; }
+.nav-play .m-d3 { animation-delay: 60ms; }
+.nav-play .m-bar { transform-origin: 0 50%; animation: nm-mBar 420ms var(--nm-out); }
+/* Plugins: the piece lifts out of its slot and clicks back in */
+.nav-play .p-pc { transform-origin: center; animation: nm-pLift 400ms var(--nm-out); }
+.nav-play .p-slot { animation: nm-pSlot 400ms ease; }
+.nav-sub .p-slot { stroke-dasharray: 1.1 1.5; }
+/* Settings: the gear turns one tooth */
+.nav-play .st-g { transform-origin: center; animation: nm-spin60 300ms var(--nm-io); }
+
+/* --- the pages' sub-lists (navicons.js NAV_SUB_IC) --- */
+/* Library · instructions: the two lines are written again */
+.nav-play .i-ln { animation: nm-draw 200ms var(--nm-out) backwards; }
+.nav-play .i-ln2 { animation-delay: 70ms; }
+/* memory: it lights up from the middle out, as if remembering */
+.nav-play .mm-o { transform-origin: center; animation: nm-pulseUp 340ms var(--nm-out); }
+.nav-play .mm-c { animation: nm-draw 180ms var(--nm-out); }
+.nav-play .mm-f { animation: nm-drawR 200ms var(--nm-out) 90ms backwards; }
+.nav-play .mm-f2 { animation-delay: 110ms; }
+.nav-play .mm-f3 { animation-delay: 130ms; }
+.nav-play .mm-f4 { animation-delay: 150ms; }
+/* MCP: the plug goes up into a socket, its prongs in */
+.nav-play .mc-p { animation: nm-mcUp 360ms var(--nm-out); }
+.nav-play .mc-pr { transform-origin: 50% 100%; animation: nm-mcPr 360ms var(--nm-out); }
+.nav-play .mc-c { transform-origin: 50% 100%; animation: nm-mcCord 360ms var(--nm-out); }
+.nav-play .mc-s { animation: nm-mcSock 360ms ease; }
+/* skills: the star turns and glints */
+.nav-play .sk { transform-origin: center; animation: nm-skTw 320ms var(--nm-io); }
+.nav-play .sk-g { transform-origin: center; animation: nm-skG 300ms var(--nm-out) 80ms backwards; }
+/* hooks: the hook drops, catches, is pulled up, from its top */
+.nav-play .hk { transform-box: view-box; transform-origin: 10.5px 1px; animation: nm-hook 360ms var(--nm-out); }
+/* env: the brackets open, a new value is written, they close */
+.nav-play .ev-l { animation: nm-apartL 320ms var(--nm-out); }
+.nav-play .ev-r { animation: nm-apartR 320ms var(--nm-out); }
+.nav-play .ev-v { animation: nm-draw 200ms var(--nm-out) 90ms backwards; }
+/* subagents: a small helper steps out from behind */
+.nav-play .sa-m { animation: nm-nod 300ms var(--nm-out); }
+.nav-play .sa-s { transform-box: view-box; transform-origin: 10px 12.5px; animation: nm-saIn 340ms var(--nm-out); }
+/* slash commands: the key is pressed, a slash is typed */
+.nav-play .cm-g { transform-origin: center; animation: nm-press 280ms var(--nm-out); }
+.nav-play .cm-s { transform-box: view-box; transform-origin: 8px 8px; animation: nm-press 280ms var(--nm-out), nm-draw 180ms var(--nm-out) 100ms backwards; }
+/* rules: the item is checked off */
+.nav-play .ru-c { animation: nm-draw 240ms var(--nm-out) 40ms backwards; }
+/* RTK: the output runs long, then is cut short */
+.nav-play .rt-p { animation: nm-nudge 360ms var(--nm-out); }
+.nav-play .rt-o { transform-origin: 0 50%; animation: nm-rtO 360ms var(--nm-io); }
+/* billion-context: both ends press in toward the line */
+.nav-play .bl-t { animation: nm-blT 340ms var(--nm-io); }
+.nav-play .bl-b { animation: nm-blB 340ms var(--nm-io); }
+.nav-play .bl-l { transform-origin: center; animation: nm-blL 340ms var(--nm-io); }
+/* context-mode: the box lets one line out */
+.nav-play .cx-b { transform-origin: 50% 100%; animation: nm-cxB 340ms var(--nm-out); }
+.nav-play .cx-a { animation: nm-cxA 340ms var(--nm-out); }
+/* another product's logo is never reshaped: only a small hop */
+.nav-s-ic.nav-play > .ic { animation: nm-hop 280ms var(--nm-out); }
+/* Usage · requests: one goes out, the answer comes back */
+.nav-play .rq-1 { animation: nm-rqR 260ms var(--nm-out); }
+.nav-play .rq-2 { animation: nm-rqL 260ms var(--nm-out) 100ms backwards; }
+/* context: the layers stack up, bottom first */
+.nav-play .ct { animation: nm-ctDrop 220ms var(--nm-out) backwards; }
+.nav-play .ct2 { animation-delay: 60ms; }
+.nav-play .ct1 { animation-delay: 120ms; }
+/* Plugins · built-in: the box lands */
+.nav-play .bi { transform-origin: 50% 100%; animation: nm-biDrop 340ms var(--nm-out); }
+/* discover: the compass needle swings and settles */
+.nav-play .ds-n { transform-box: view-box; transform-origin: 8px 8px; animation: nm-dsN 440ms var(--nm-out); }
+/* installed: the arrow drops into the tray */
+.nav-play .in-a { animation: nm-inA 340ms var(--nm-out); }
+.nav-play .in-t { transform-origin: 50% 100%; animation: nm-inT 340ms var(--nm-out); }
+/* Settings · general: both sliders are moved */
+.nav-play .ge-1 { animation: nm-geR 360ms var(--nm-io); }
+.nav-play .ge-2 { animation: nm-geL 360ms var(--nm-io) 60ms backwards; }
+/* allowances: the needle sweeps up to where you are */
+.nav-play .al-n { transform-box: view-box; transform-origin: 8px 10.75px; animation: nm-alN 380ms var(--nm-out); }
+/* network: the globe turns */
+.nav-play .nw-m { transform-origin: center; animation: nm-nwM 380ms var(--nm-io); }
+/* models: the chip powers on */
+.nav-play .md-c { transform-origin: center; animation: nm-press 300ms var(--nm-out); }
+.nav-play .md-t { animation: nm-mdT 300ms var(--nm-out); }
+.nav-play .md-b { animation: nm-mdB 300ms var(--nm-out); }
+.nav-play .md-l { animation: nm-mdL 300ms var(--nm-out); }
+.nav-play .md-r { animation: nm-mdR 300ms var(--nm-out); }
+.nav-play .md-d { animation: nm-flash 300ms ease; }
+/* privacy: the shield takes the hit, a check */
+.nav-play .pv-sh { transform-origin: center; animation: nm-pop2 260ms var(--nm-out); }
+.nav-play .m-ck { animation: nm-check 300ms var(--nm-out); }
+/* observability: a monitor's trace sweeps across */
+.nav-play .ot { animation: nm-draw 340ms linear; }
+/* sync and backup: time winds back one turn */
+.nav-play .sy-a, .nav-play .sy-h { transform-box: view-box; transform-origin: 8px 8.3px; }
+.nav-play .sy-a { animation: nm-backArc 440ms var(--nm-io); }
+.nav-play .sy-h { animation: nm-back360 440ms var(--nm-io); }
+/* about: the i's stem stands up, its dot drops on */
+.nav-play .ab-s { transform-origin: 50% 100%; animation: nm-grow 220ms var(--nm-out); }
+.nav-play .ab-d { animation: nm-dotIn 260ms var(--nm-out) 90ms backwards; }
+
+:root { --nm-out: cubic-bezier(.23, 1, .32, 1); --nm-io: cubic-bezier(.77, 0, .175, 1); }
+@media (prefers-reduced-motion: reduce) { .nav-play, .nav-play * { animation: none !important; } }
+:root[data-motion="reduce"] .nav-play, :root[data-motion="reduce"] .nav-play * { animation: none !important; }
+
+@keyframes nm-ping { 0%, 100% { transform: none; } 30% { transform: scale(1.35); } }
+@keyframes nm-sigL { 0% { opacity: 0; transform: none; } 30% { opacity: 1; transform: translateX(-.5px); } 100% { opacity: 0; transform: translateX(-1.8px) scale(1.15); } }
+@keyframes nm-sigR { 0% { opacity: 0; transform: none; } 30% { opacity: 1; transform: translateX(.5px); } 100% { opacity: 0; transform: translateX(1.8px) scale(1.15); } }
+@keyframes nm-blink { 0%, 100% { transform: none; } 40% { transform: scaleY(.12); } }
+@keyframes nm-spin60 { from { transform: none; } to { transform: rotate(60deg); } }
+@keyframes nm-pop { 0%, 100% { transform: none; } 40% { transform: scale(1.07); } }
+@keyframes nm-pop2 { 0%, 100% { transform: none; } 35% { transform: scale(.9); } }
+@keyframes nm-typing { 0% { opacity: 0; transform: translateY(1px); } 35%, 70% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes nm-flip { 0% { opacity: 0; transform: none; } 12% { opacity: 1; } 50% { transform: scaleX(.12) skewY(-12deg); } 80% { opacity: .9; } 100% { opacity: 0; transform: scaleX(-.42) skewY(-4deg); } }
+@keyframes nm-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes nm-drawR { from { stroke-dashoffset: -1; } to { stroke-dashoffset: 0; } }
+@keyframes nm-apartL { 0%, 100% { transform: none; } 35%, 70% { transform: translateX(-1.4px); } }
+@keyframes nm-apartR { 0%, 100% { transform: none; } 35%, 70% { transform: translateX(1.4px); } }
+@keyframes nm-slashIn { 0% { opacity: 0; transform: translateY(-2px); } 35% { opacity: 1; transform: none; } 72% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes nm-kIn { 0% { transform: none; } 25%, 78% { transform: translateX(1.8px); } 100% { transform: none; } }
+@keyframes nm-kTurn { 0%, 25% { transform: none; } 52%, 66% { transform: scaleY(-1); } 92%, 100% { transform: none; } }
+@keyframes nm-kBow { 0%, 25% { transform: none; } 38% { transform: scaleY(.3); } 52%, 66% { transform: none; } 79% { transform: scaleY(.3); } 92%, 100% { transform: none; } }
+@keyframes nm-rUp { 0% { opacity: 0; transform: none; } 10% { opacity: 1; } 30% { transform: translate(5px, 0); } 69% { transform: translate(9px, -5px); } 88% { opacity: 1; } 100% { opacity: 0; transform: translate(13px, -5px); } }
+@keyframes nm-rDn { 0% { opacity: 0; transform: none; } 10% { opacity: 1; } 30% { transform: translate(5px, 0); } 69% { transform: translate(9px, 5px); } 88% { opacity: 1; } 100% { opacity: 0; transform: translate(13px, 5px); } }
+@keyframes nm-nudge { 0%, 100% { transform: none; } 40% { transform: translateX(1.1px); } }
+@keyframes nm-gPlus { 0% { transform: none; opacity: 1; } 30%, 72% { transform: rotate(90deg) scale(.2); opacity: 0; } 100% { transform: none; opacity: 1; } }
+@keyframes nm-gNew { 0%, 18% { opacity: 0; transform: scale(.5); } 42% { opacity: 1; transform: scale(1.08); } 55%, 72% { opacity: 1; transform: none; } 100% { opacity: 0; transform: scale(.6); } }
+@keyframes nm-ledF { 0%, 40%, 100% { opacity: 1; } 20%, 60% { opacity: .1; } }
+@keyframes nm-pkR { 0% { opacity: 0; transform: none; } 25%, 75% { opacity: 1; } 100% { opacity: 0; transform: translateX(3.5px); } }
+@keyframes nm-pkL { 0% { opacity: 0; transform: none; } 25%, 75% { opacity: 1; } 100% { opacity: 0; transform: translateX(-3.5px); } }
+@keyframes nm-grow { 0% { transform: scaleY(.25); } 65% { transform: scaleY(1.07); } 100% { transform: none; } }
+@keyframes nm-mDot { 0% { opacity: 0; } 18%, 50% { opacity: 1; } 58%, 100% { opacity: 0; } }
+@keyframes nm-mBar { 0%, 28% { opacity: 1; transform: scaleX(0); } 55%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; transform: none; } }
+@keyframes nm-shPulse { 0%, 45% { transform: none; } 62% { transform: scale(.93); } 100% { transform: none; } }
+@keyframes nm-pLift { 0% { transform: none; } 32%, 52% { transform: translate(-2.2px, -2.2px) rotate(-7deg); } 80% { transform: translate(.2px, .2px) scale(.97); } 100% { transform: none; } }
+@keyframes nm-pSlot { 0% { opacity: 0; } 25%, 62% { opacity: .55; } 80%, 100% { opacity: 0; } }
+@keyframes nm-pulseUp { 0%, 100% { transform: none; } 35% { transform: scale(1.06); } }
+@keyframes nm-mcUp { 0%, 100% { transform: none; } 35%, 60% { transform: translateY(-1.5px); } }
+@keyframes nm-mcPr { 0%, 100% { transform: none; } 35%, 60% { transform: translateY(-1.5px) scaleY(.45); } }
+@keyframes nm-mcCord { 0%, 100% { transform: none; } 35%, 60% { transform: scaleY(1.6); } }
+@keyframes nm-mcSock { 0%, 100% { opacity: 0; } 30%, 65% { opacity: 1; } }
+@keyframes nm-skTw { 0% { transform: none; } 45% { transform: rotate(45deg) scale(.78); } 100% { transform: rotate(90deg); } }
+@keyframes nm-skG { 0% { opacity: 0; transform: scale(.4); } 40% { opacity: 1; transform: none; } 100% { opacity: 0; transform: scale(.6) rotate(45deg); } }
+@keyframes nm-hook { 0% { transform: none; } 30% { transform: translateY(1.3px) rotate(7deg); } 58% { transform: translateY(-.9px) rotate(-4deg); } 80% { transform: rotate(1.5deg); } 100% { transform: none; } }
+@keyframes nm-nod { 0%, 100% { transform: none; } 30% { transform: translateY(-.7px); } }
+@keyframes nm-saIn { 0% { opacity: 0; transform: translateX(-3.5px) scale(.5); } 60% { opacity: 1; transform: translateX(.3px) scale(1.05); } 100% { transform: none; } }
+@keyframes nm-press { 0%, 100% { transform: none; } 30% { transform: scale(.9); } }
+@keyframes nm-rtO { 0% { transform: none; } 30% { transform: scaleX(1.9); } 65% { transform: scaleX(.45); } 100% { transform: none; } }
+@keyframes nm-blT { 0%, 100% { transform: none; } 40%, 60% { transform: translateY(1.5px); } }
+@keyframes nm-blB { 0%, 100% { transform: none; } 40%, 60% { transform: translateY(-1.5px); } }
+@keyframes nm-blL { 0%, 100% { transform: none; } 40%, 60% { transform: scaleX(1.18); } }
+@keyframes nm-cxB { 0%, 100% { transform: none; } 20% { transform: scaleY(.92); } }
+@keyframes nm-cxA { 0% { opacity: 0; transform: translateY(-3.2px); } 55% { opacity: 1; transform: translateY(.7px); } 100% { transform: none; } }
+@keyframes nm-hop { 0%, 100% { transform: none; } 35% { transform: translateY(-1.2px); } 65% { transform: translateY(.2px); } }
+@keyframes nm-rqR { 0% { opacity: 0; transform: translateX(-3px); } 60% { opacity: 1; transform: translateX(.4px); } 100% { transform: none; } }
+@keyframes nm-rqL { 0% { opacity: 0; transform: translateX(3px); } 60% { opacity: 1; transform: translateX(-.4px); } 100% { transform: none; } }
+@keyframes nm-ctDrop { 0% { opacity: 0; transform: translateY(-2.5px); } 70% { opacity: 1; transform: translateY(.3px); } 100% { transform: none; } }
+@keyframes nm-biDrop { 0% { opacity: 0; transform: translateY(-3px); } 45% { opacity: 1; transform: translateY(.3px) scaleY(.92); } 70% { transform: scaleY(1.02); } 100% { transform: none; } }
+@keyframes nm-dsN { 0% { transform: none; } 30% { transform: rotate(-75deg); } 60% { transform: rotate(30deg); } 82% { transform: rotate(-9deg); } 100% { transform: none; } }
+@keyframes nm-inA { 0% { opacity: 0; transform: translateY(-3px); } 55% { opacity: 1; transform: translateY(.8px); } 100% { transform: none; } }
+@keyframes nm-inT { 0%, 40% { transform: none; } 60% { transform: scaleY(.75); } 100% { transform: none; } }
+@keyframes nm-geR { 0%, 100% { transform: none; } 40%, 60% { transform: translateX(3.5px); } }
+@keyframes nm-geL { 0%, 100% { transform: none; } 40%, 60% { transform: translateX(-3.5px); } }
+@keyframes nm-alN { 0% { transform: rotate(-125deg); } 70% { transform: rotate(7deg); } 100% { transform: none; } }
+@keyframes nm-nwM { from { transform: none; } to { transform: scaleX(-1); } }
+@keyframes nm-mdT { 0%, 100% { transform: none; } 35% { transform: translateY(-.9px); } }
+@keyframes nm-mdB { 0%, 100% { transform: none; } 35% { transform: translateY(.9px); } }
+@keyframes nm-mdL { 0%, 100% { transform: none; } 35% { transform: translateX(-.9px); } }
+@keyframes nm-mdR { 0%, 100% { transform: none; } 35% { transform: translateX(.9px); } }
+@keyframes nm-flash { 0%, 100% { opacity: 0; } 30% { opacity: 1; } }
+@keyframes nm-check { 0% { opacity: 1; stroke-dashoffset: 1; } 50%, 78% { opacity: 1; stroke-dashoffset: 0; } 100% { opacity: 0; stroke-dashoffset: 0; } }
+@keyframes nm-back360 { from { transform: none; } to { transform: rotate(-360deg); } }
+@keyframes nm-backArc { 0%, 100% { transform: none; } 50% { transform: rotate(-35deg); } }
+@keyframes nm-dotIn { 0% { opacity: 0; transform: translateY(-2.5px); } 60% { opacity: 1; transform: translateY(.4px); } 100% { transform: none; } }
