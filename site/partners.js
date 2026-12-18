@@ -174,4 +174,18 @@ export const PARTNERS = [
     from: "2026-12-18T00:00:00+08:00",
     until: "2027-03-19T00:00:00+08:00",
   },
+  {
+    id: "simular",
+    name: "box by Simular",
+    plugin: "@simular-ai/tools-simular-box",
+    website: "https://box.simular.ai",
+    iconUrl: "https://usemagpie.ai/img/partner-simular.svg",
+    notes: {
+      en: "Give your agents a computer",
+      zh: "给你的智能体一台电脑",
+      "zh-TW": "給你的智能體一台電腦",
+    },
+    from: "2026-12-18T00:00:00+08:00",
+    until: "2027-01-19T00:00:00+08:00",
+  },
 ];
