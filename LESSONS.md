@@ -2118,6 +2118,23 @@ is in the code standards since 12-03. See
 the code standards since 11-13. See
 [Moved to the code standards](#moved-to-the-code-standards).
 
+**A plugin from outside never goes into magpie-community/plugins: not
+into `registry.json`, not into `packages/`.** What that repository holds, it
+distributes under its own name, and a vendor writes to us about it.
+- magpie-bohr (aqiu817, 7e6eab76) reversed Bohrium's private Sigma LLM
+  gateway, took the desktop's session token and forged the
+  x-scix-execution header. It was listed by a merged PR, so DP Technology
+  asked us, not its author, to take it down within 48 hours (d68d7524,
+  12-17).
+- Since 12-19 `registry.json` lists only `packages/` (81 entries from
+  outside moved out), `scripts/check.mjs` fails any other entry, and the
+  pull request's `ours-only` job fails a new folder in `packages/` from
+  anyone but the owner or a collaborator. An outside author lists their
+  plugin themselves with the `magpie-plugin` topic, which shows it as
+  unreviewed under their name. A PR adding one is closed with that
+  pointer, never merged with the check overridden.
+- Seen 1× (2026-12-17).
+
 **A community PR that changes how a page looks is not merged on review
 alone.**
 - #1354 (Nxir) rearranged the Routing page with no issue asking for it. It
