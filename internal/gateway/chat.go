@@ -1900,7 +1900,7 @@ func (d *chatDecoder) decode(data string, emit func(Event)) error {
 	}
 	if d.started {
 		if p, ok := chatDeltaInPlace(data); ok {
-			d.piece(p.index, p.think, p.text, emit)
+			d.piece(p, emit)
 			return nil
 		}
 	}
@@ -2066,11 +2066,19 @@ func (d *chatDecoder) said(think, text string, emit func(Event)) {
 	}
 }
 
-// piece is a chunk chatDeltaInPlace read: one choice of reasoning or text,
-// no call, no finish.
-func (d *chatDecoder) piece(index json.RawMessage, think, text string, emit func(Event)) {
-	if d.ours(index) {
-		d.said(think, text, emit)
+// piece is a chunk chatDeltaInPlace read: one choice of reasoning or
+// text, or a piece of a call's arguments, no finish; given as
+// decodeWhole gives it.
+func (d *chatDecoder) piece(p chatPiece, emit func(Event)) {
+	if !d.ours(p.index) {
+		return
+	}
+	d.said(p.think, p.text, emit)
+	if p.call {
+		d.end(emit)
+		var tc cToolCall
+		tc.Function.Arguments = p.callArgs
+		d.toolCall(p.callAt, tc, emit)
 	}
 }
 
