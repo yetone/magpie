@@ -25,7 +25,10 @@ func TestPriceOfGrokEffort(t *testing.T) {
 	    "grok-4.7":{"id":"grok-4.7","cost":{"input":2,"output":6,"cache_read":0.5}}}}}`), 0o644)
 	catalog.Reset()
 	t.Cleanup(catalog.Reset)
-	for _, m := range []string{"grok-4.7", "grok-4.7-low", "grok-4.7-xhigh", "x-ai/grok-4.7-high"} {
+	// grok-4.7-build: xAI's serving name of grok-4.7, as Grok Build's
+	// usage.json names its calls (lingran7031 on X)
+	for _, m := range []string{"grok-4.7", "grok-4.7-low", "grok-4.7-xhigh", "x-ai/grok-4.7-high",
+		"grok-4.7-build", "Grok-4.7-Build", "grok-4.7-build@500k"} {
 		if pr, ok := priceOf(settings.Load(), m); !ok || pr.Input != 2 || pr.Output != 6 || pr.CacheRead != 0.5 {
 			t.Errorf("priceOf(%q) = %+v, %v; want $2/$6/$0.5", m, pr, ok)
 		}
@@ -35,7 +38,7 @@ func TestPriceOfGrokEffort(t *testing.T) {
 			t.Errorf("priceOf(%q) = %+v, %v; want twice grok-4.7's, $4/$12/$1", m, pr, ok)
 		}
 	}
-	for _, m := range []string{"grok-4.7-build", "grok-4.7-mini", "grok-4.7-low-fast", "grok-4.6-build-fast"} {
+	for _, m := range []string{"grok-4.7-mini", "grok-4.7-low-fast", "grok-4.6-build-fast", "grok-4.6-build", "gpt-5.5-build"} {
 		if pr, ok := priceOf(settings.Load(), m); ok {
 			t.Errorf("priceOf(%q) = %+v; want unpriced", m, pr)
 		}

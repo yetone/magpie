@@ -9,8 +9,8 @@ import (
 	"github.com/yetone/magpie/internal/plugin"
 )
 
-// A Grok id named at an effort is priced as its model; a fast, mini or
-// build one no catalog lists stays unpriced (#224).
+// A Grok id named at an effort is priced as its model; a fast or mini one
+// no catalog lists stays unpriced (#224).
 func TestGrokEffortListPrice(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -33,7 +33,10 @@ func TestGrokEffortListPrice(t *testing.T) {
 		// a model at a window of its own (#1608)
 		"grok-4.7@500k", "grok-4.6@500k",
 		// a relay's name of grok-4.7 (catalog's renamed), at an effort
-		"cursor-grok-4.7-high"} {
+		"cursor-grok-4.7-high",
+		// xAI's serving name of grok-4.7, at a window too
+		// (TestGrokBuildServingNamePrice)
+		"grok-4.7-build", "grok-4.7-build@500k"} {
 		for name, price := range map[string]func(string) (catalog.Price, bool){"MakerPrice": MakerPrice, "ListPrice": grok.ListPrice} {
 			pr, ok := price(id)
 			if !ok || pr.Input != 2 || pr.Output != 6 || pr.CacheRead != 0.5 {
@@ -41,9 +44,8 @@ func TestGrokEffortListPrice(t *testing.T) {
 			}
 		}
 	}
-	for _, id := range []string{"grok-4.7-fast", "grok-4.7-low-fast", "grok-4.7-xhigh-fast", "grok-4.7-build",
-		"grok-4.7-build-fast", "grok-4.7-mini", "grok-4.7-mini-high", "grok-4.7-max",
-		"grok-4.7-build@500k"} {
+	for _, id := range []string{"grok-4.7-fast", "grok-4.7-low-fast", "grok-4.7-xhigh-fast",
+		"grok-4.7-build-fast", "grok-4.7-mini", "grok-4.7-mini-high", "grok-4.7-max"} {
 		if pr, ok := grok.ListPrice(id); ok {
 			t.Errorf("ListPrice(%q) = %+v; want unpriced", id, pr)
 		}
@@ -265,5 +267,77 @@ func TestGrokBuildFastPrice(t *testing.T) {
 		if pr, ok := p.ListPrice("grok-4.7-build-fast"); ok {
 			t.Errorf("%s ListPrice(grok-4.7-build-fast) = %+v; want unpriced", p.ID, pr)
 		}
+	}
+}
+
+// Grok Build's calls are named by xAI's serving name of their model,
+// grok-4.7-build (its usage.json's modelUsage), which no catalog lists, so
+// they had tokens and no cost (lingran7031 on X). Such an id is priced as
+// the model it serves, every tier with it, by any route: the maker's price
+// (a session file's call, the Sessions page), a Grok account's, and a
+// relay's spelling with a path. Grok Build prices them so itself (its
+// costUsdTicks for grok-4.7-build is grok-4.7's $2/$0.5/$6). Another
+// vendor's -build, a -build of a model with no price, and xAI's own
+// grok-build-0.1 are unchanged.
+func TestGrokBuildServingNamePrice(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755)
+	// as models.dev lists them (2026-12-18)
+	os.WriteFile(catalog.CachePath(), []byte(`{
+	  "xai":{"id":"xai","models":{
+	    "grok-4.7":{"id":"grok-4.7","cost":{"input":2,"output":6,"cache_read":0.5,
+	      "tiers":[{"input":4,"output":12,"cache_read":1,"tier":{"type":"context","size":200000}}]}},
+	    "grok-4.5":{"id":"grok-4.5","cost":{"input":2,"output":6,"cache_read":0.3}}}},
+	  "opencode":{"id":"opencode","models":{
+	    "grok-build-0.1":{"id":"grok-build-0.1","cost":{"input":1,"output":2,"cache_read":0.2}}}},
+	  "openai":{"id":"openai","models":{
+	    "gpt-5.5":{"id":"gpt-5.5","cost":{"input":5,"output":30,"cache_read":0.5}}}}}`), 0o644)
+	catalog.Reset()
+	t.Cleanup(catalog.Reset)
+
+	grok := Provider{ID: "grok", Name: "Grok", Account: &Account{plugin: &plugin.Provider{ID: "grok"}}}
+	for _, id := range []string{"grok-4.7-build", "Grok-4.7-Build", " grok-4.7-build ", "x-ai/grok-4.7-build",
+		"grok-4.7-build@500k", "grok-4.7-build-high"} {
+		for name, price := range map[string]func(string) (catalog.Price, bool){"MakerPrice": MakerPrice, "grok ListPrice": grok.ListPrice} {
+			pr, ok := price(id)
+			if !ok || pr.Input != 2 || pr.Output != 6 || pr.CacheRead != 0.5 ||
+				len(pr.Tiers) != 1 || pr.Tiers[0].Above != 200000 || pr.Tiers[0].Input != 4 {
+				t.Errorf("%s(%q) = %+v, %v; want grok-4.7's $2/$6/$0.5, $4 past 200k", name, id, pr, ok)
+			}
+		}
+	}
+	if got := PricedName("grok-4.7-build"); got != "grok-4.7" {
+		t.Errorf("PricedName(grok-4.7-build) = %q; want grok-4.7", got)
+	}
+	if pr, ok := MakerPrice("grok-4.5-build"); !ok || pr.Input != 2 || pr.CacheRead != 0.3 {
+		t.Errorf("MakerPrice(grok-4.5-build) = %+v, %v; want grok-4.5's $2/$0.3", pr, ok)
+	}
+	// the fast variant is still twice its model (TestGrokBuildFastPrice)
+	if pr, ok := grok.ListPrice("grok-4.7-build-fast"); !ok || pr.Input != 4 {
+		t.Errorf("grok ListPrice(grok-4.7-build-fast) = %+v, %v; want $4", pr, ok)
+	}
+	// unchanged: another vendor's -build, a model with no price, an id
+	// that only ends like one, and xAI's grok-build-0.1 at its own price
+	for _, id := range []string{"gpt-5.5-build", "openai/gpt-5.5-build", "grok-4.6-build", "grok-build",
+		"grok-4.7-builder", "grok-4.7-build-mini", "xgrok-4.7-build", "grok-code-build"} {
+		if pr, ok := MakerPrice(id); ok {
+			t.Errorf("MakerPrice(%q) = %+v; want unpriced", id, pr)
+		}
+		if pr, ok := grok.ListPrice(id); ok {
+			t.Errorf("grok ListPrice(%q) = %+v; want unpriced", id, pr)
+		}
+	}
+	if pr, ok := MakerPrice("gpt-5.5"); !ok || pr.Input != 5 || pr.Output != 30 {
+		t.Errorf("MakerPrice(gpt-5.5) = %+v, %v; want $5/$30", pr, ok)
+	}
+	if got := PricedName("gpt-5.5-build"); got != "gpt-5.5-build" {
+		t.Errorf("PricedName(gpt-5.5-build) = %q; want it as it is", got)
+	}
+	if got := PricedName("grok-build-0.1"); got != "grok-build-0.1" {
+		t.Errorf("PricedName(grok-build-0.1) = %q; want it as it is", got)
 	}
 }
