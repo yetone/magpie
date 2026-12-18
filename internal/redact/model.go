@@ -517,10 +517,14 @@ func codeName(v string) bool {
 // (Eiv92wa on X). A number there is one such names have (a digit, or a
 // width or a count as 32, 64, 256 and i18n's 18), with a word after it,
 // and each word written as one: a capital and two lower-case letters at
-// least, an acronym, or a letter after the number (K8s, log4j). What a
-// password is written with is in none of that: a year (Summer2026Prod),
-// digits at its end (Welcome1), digits for letters (P4ssword, Passw0rd),
-// capitals at random (Pw7nK4xQ9rTe).
+// least, an acronym, or a letter after the number (K8s, log4j). A
+// number ends one only as a type's width (widths): after an acronym or a
+// letter (AtomicU64, Rust's in iwinux's `use std::sync::atomic::{AtomicU64,
+// Ordering}` on Discord, which went as {{SECRET_…}}), or after a word
+// that names such a type (ParseInt32, HmacSha256). What a password is
+// written with is in none of that: a year (Summer2026Prod), digits at
+// its end after a word (Welcome1, Password123), digits for letters
+// (P4ssword, Passw0rd), capitals at random (Pw7nK4xQ9rTe).
 func numberedName(v string) bool {
 	upper := func(c byte) bool { return c >= 'A' && c <= 'Z' }
 	lower := func(c byte) bool { return c >= 'a' && c <= 'z' }
@@ -532,7 +536,7 @@ func numberedName(v string) bool {
 		number
 		letter // a lower-case letter after a number: the s of K8s
 	)
-	camel, numbers, prev := false, 0, 0
+	camel, numbers, prev, w := false, 0, 0, 0 // w: where the word before i starts
 	for i := 0; i < len(v); {
 		j := i
 		cur := 0
@@ -541,7 +545,15 @@ func numberedName(v string) bool {
 			for j < len(v) && digit(v[j]) {
 				j++
 			}
-			if i == 0 || j == len(v) || !nameNumbers[v[i:j]] || prev == letter {
+			if i == 0 || !nameNumbers[v[i:j]] || prev == letter {
+				return false
+			}
+			// at its end, only a type's width: after a letter or an
+			// acronym (AtomicU64, NonZeroU32, DecodeH264), or after a
+			// word that names a number's or a text's type (ParseInt32,
+			// HmacSha256, FromUtf8, EncodeBase64); never after another
+			// word (Welcome1, Monkey64)
+			if j == len(v) && !(widths[v[i:j]] && (prev == acronym || prev == capWord && widthWords[v[w:i]])) {
 				return false
 			}
 			numbers++
@@ -589,9 +601,25 @@ func numberedName(v string) bool {
 		default:
 			return false
 		}
-		prev, i = cur, j
+		prev, w, i = cur, i, j
 	}
 	return camel && numbers >= 1 && numbers <= 2
+}
+
+// widths are the numbers a type's name ends with: a width in bits (U64,
+// Int32, Float128, Utf8, Sha256), and a codec's or a standard's (H264,
+// H265, X509).
+var widths = map[string]bool{
+	"8": true, "16": true, "32": true, "64": true, "128": true, "256": true, "384": true, "512": true,
+	"264": true, "265": true, "509": true,
+}
+
+// widthWords are the words a width ends a name after: a number's type,
+// a text's encoding, a hash or a check (Int32, Uint8, Float64, Utf16,
+// Sha512, Base64, Crc32).
+var widthWords = map[string]bool{
+	"Int": true, "Uint": true, "Float": true, "Complex": true, "Decimal": true,
+	"Utf": true, "Sha": true, "Base": true, "Crc": true, "Fnv": true,
 }
 
 // nameNumbers are the numbers a name in camel case is written with:
