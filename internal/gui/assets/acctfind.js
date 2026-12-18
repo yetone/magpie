@@ -44,7 +44,11 @@ function keepsAt(node) {
   return s && p && s.editor === draft ? keeps(p, s) : null;
 }
 
-const refold = () => document.querySelectorAll(".acct-fold").forEach((f) => f.refold?.());
+// every fold drawn again, and the proxies' Select's ticks with them
+const refold = () => {
+  document.querySelectorAll(".acct-fold").forEach((f) => f.refold?.());
+  bulkOf?.sync?.();
+};
 
 window.acctFind = function (list, p, logins, a) {
   if (!p || editing !== p.id || logins.length <= FIND_OVER) return;
@@ -154,13 +158,102 @@ window.acctFoldRows = function (rows, key) {
 // accountProxyPicker: one proxy per account of a subscription holding
 // several (gakki: one Codex account through one proxy, another through
 // another) — the provider's own (the row above), none, or its own address;
-// the lines folded over eight. Here, not in the core: an editor waits for
-// this file (advMod) before it draws.
+// the lines folded over eight, with a Select (acctProxies). Here, not in
+// the core: an editor waits for this file (advMod) before it draws.
 const ACCOUNT_PROXY_HINT = "Each account can go through a proxy of its own; Provider's proxy is the one above";
 window.accountProxyPicker = function (a, p) {
   const ls = [...(a?.logins || [])];
   ls.sort((x, y) => (y.active ? 1 : 0) - (x.active ? 1 : 0));
   const b = proxyLines(ls.map((l) => ({ k: l.user.toLowerCase(), name: accountShownOf(p, l.user), user: l.user })), ACCOUNT_PROXY_HINT);
-  if (b) acctFoldRows([...b.querySelectorAll(":scope > .acct-proxy")], "proxy");
+  if (b) acctProxies(b);
   return b;
+};
+
+// acctProxies: the editor's line per account under Proxy, folded over
+// eight (acctFoldRows), and then a Select at the fold's end that gives
+// one proxy to the ticked accounts at once (zaizai on Discord): a
+// line like each account's, for the ones ticked, and Apply puts it on each.
+// Like every line it is the draft's until Save; the line itself is kept
+// under a key no save reads (not enumerable).
+const BULK = "\u0000selected";
+let bulkOf = null; // the draft whose Select is open, and its ticks
+window.acctProxies = function (box) {
+  const rows = [...box.querySelectorAll(":scope > .acct-proxy")];
+  acctFoldRows(rows, "proxy");
+  if (rows.length <= FOLD_OVER) return;
+  const head = el("div", "acct-proxy-head");
+  const fold = box.querySelector(":scope > .acct-fold");
+  head.append(fold);
+  const start = el("button", "text acct-proxy-start", t("Select"));
+  start.type = "button";
+  head.append(start);
+  box.prepend(head);
+  const ps = draft.accountProxies;
+  const draw = () => {
+    const on = bulkOf?.editor === draft;
+    start.hidden = on;
+    box.querySelector(":scope > .acct-proxy-bulk")?.remove();
+    for (const r of rows) tickOf(r, on);
+    if (!on) return void (bulkOf = null, delete ps[BULK]);
+    if (!Object.hasOwn(ps, BULK)) Object.defineProperty(ps, BULK, { value: { mode: "", url: "" }, writable: true, configurable: true, enumerable: false });
+    const bar = el("div", "acct-proxy-bulk");
+    const all = Object.assign(el("input"), { type: "checkbox" });
+    const allLabel = el("label", "login-pick-all");
+    allLabel.append(all, el("span", "", t("Select all")));
+    const done = Object.assign(el("button", "text", t("Done")), { type: "button" });
+    const top = el("div", "acct-proxy-bulk-top");
+    top.append(allLabel, el("span", "grow"), done);
+    const line = proxyLine({ k: BULK, name: "" });
+    line.classList.add("acct-proxy-for");
+    const apply = Object.assign(el("button", "text acct-proxy-apply", t("Apply")), { type: "button" });
+    line.querySelector(".proxy-row").append(apply);
+    bar.append(top, line);
+    head.after(bar);
+    // the accounts the search leaves are the ones Select counts and Apply
+    // changes: a tick out of sight changes nothing the reader can't see
+    const seen = () => { const keep = keepsAt(box); return rows.filter((r) => !keep || keep(r.dataset.user)); };
+    const sync = () => {
+      const s = seen(), n = s.filter((r) => bulkOf.ticked.has(r.dataset.user)).length;
+      all.checked = n > 0 && n === s.length;
+      all.indeterminate = n > 0 && n < s.length;
+      line.querySelector(".who").textContent = t("{n} selected", { n });
+      apply.disabled = !n;
+      for (const r of rows) { const c = r.querySelector(".acct-proxy-tick"); if (c) c.checked = bulkOf.ticked.has(r.dataset.user); }
+    };
+    bulkOf.sync = sync;
+    all.onchange = () => {
+      for (const r of seen()) all.checked ? bulkOf.ticked.add(r.dataset.user) : bulkOf.ticked.delete(r.dataset.user);
+      sync();
+    };
+    done.onclick = () => { bulkOf = null; draw(); start.focus(NO_SCROLL); };
+    apply.onclick = () => {
+      const v = ps[BULK];
+      for (const r of seen()) {
+        if (!bulkOf.ticked.has(r.dataset.user)) continue;
+        const k = r.dataset.user.toLowerCase();
+        ps[k] = { ...v };
+        // the line drawn again in place, the fold's and the search's hold on it kept
+        r.replaceChildren(...proxyLine({ k, name: r.querySelector(".who").title, user: r.dataset.user }).childNodes);
+        tickOf(r, true);
+      }
+      sync();
+    };
+    sync();
+  };
+  // a tick before each account's name while Select is open
+  const tickOf = (r, on) => {
+    r.querySelector(".acct-proxy-tick")?.remove();
+    if (!on) return;
+    const c = Object.assign(el("input", "acct-proxy-tick"), { type: "checkbox" });
+    c.setAttribute("aria-label", r.querySelector(".who").title);
+    c.onchange = () => { c.checked ? bulkOf.ticked.add(r.dataset.user) : bulkOf.ticked.delete(r.dataset.user); bulkOf.sync?.(); };
+    r.querySelector(".who").prepend(c);
+  };
+  start.onclick = () => {
+    bulkOf = { editor: draft, ticked: new Set() };
+    // the accounts' lines in sight to tick
+    if (!opened.has("proxy")) fold.click();
+    draw();
+  };
+  draw();
 };

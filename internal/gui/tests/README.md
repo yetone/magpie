@@ -3844,3 +3844,12 @@ moving the editor. Eight accounts get neither the search nor the folds;
 nine get the folds only. Runs in every language at 420px, and in English
 and Chinese at 1100px too, on Chromium and WebKit; `BROWSER` narrows a run
 and `ARTIFACT_DIR` keeps a Chinese screenshot.
+
+`account-proxy-select.test.cjs` gives one proxy to several accounts of a
+subscription with 12. Select at the folded proxy lines opens them with a
+tick on each, without moving the editor, and one line with Apply for the
+ticked. Applied lines keep their tick, an account left unticked keeps its
+own, and Select all takes only the accounts the search leaves. Save posts
+each account's proxy and never the Select line's, after Done and with the
+Select still open. Runs in every language at 420px and in English at
+1100px, on Chromium and WebKit.
