@@ -252,6 +252,33 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await context.close();
     });
 
+    await t.test("pressing the words and ticks in Settings leaves the dialog in place", async () => {
+      const w = newWorld({ chosen: true, goals: ["all"], served: 3, wired: true });
+      const { context, page, errors } = await opened(browser, "zh", w);
+      // With reduced motion the cards never scale on press, hiding the drift.
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.locator("#nav button.on").waitFor();
+      await page.evaluate(() => window.show("settings"));
+      await page.locator("#useForRow:not([hidden]) button").click();
+      await page.locator(".uf-sheet").waitFor();
+      await page.waitForFunction(() => !document.querySelector("#modal").getAnimations({ subtree: true }).length);
+      const top = () => page.locator("#modal .dialog").evaluate((d) => d.getBoundingClientRect().top);
+      const start = await top();
+      for (const id of ["own", "pool"]) {
+        const card = page.locator(`.uf-goal[data-goal="${id}"]`);
+        for (const part of [".uf-say", "b", ".uf-tick"]) {
+          // Press twice. The second press doesn't get a fresh focus event.
+          for (const on of [false, true]) {
+            await card.locator(part).click({ delay: 100 });
+            assert.equal(await card.getAttribute("aria-pressed"), String(on));
+            assert.equal(await top(), start, `${id} ${part}: the dialog stays in place`);
+          }
+        }
+      }
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
+
     await t.test("closed without an answer, a new user isn't asked again", async () => {
       const w = newWorld();
       const { context, page, errors, posts } = await opened(browser, "en", w);
