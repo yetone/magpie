@@ -45,24 +45,27 @@ window.pmPartners = function ({ f, all, kindPick, srcPick, onlyNew, entryOf, kin
     const open = r.onclick;
     r.onclick = () => { countPartner("opened", [pa.id]); open(); };
     r.onkeydown = (ev) => { if (ev.target === r && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); r.onclick(); } };
+    // its name with its site beside it, as a host to read (gray.ai ↗),
+    // and its tagline under them (yetone: 这里的样式有点丑; design A)
     const who = el("div", "pm-rwho");
-    who.append(el("b", "", pa.name));
+    const top = el("div", "pm-pname");
+    top.append(el("b", "", pa.name));
+    if (pa.website) {
+      // its site, through usemagpie.ai/go, which counts the visit
+      const site = el("button", "pm-psite");
+      site.type = "button";
+      site.append(el("i", "", pa.siteHost || t("Website")), glyph(OUTL, 10, 1.6));
+      site.title = pa.siteHost || t("Website");
+      site.onclick = (ev) => { ev.stopPropagation(); api("open", { url: pa.website }).catch(() => {}); };
+      site.onkeydown = (ev) => ev.stopPropagation();
+      top.append(site);
+    }
+    who.append(top);
     const note = partnerNote(pa);
     if (note) who.append(el("span", "", note));
     r.title = pa.name + (note ? " · " + note : "") + "\n" + pa.plugin;
     const ic = pa.icon && pa.icon !== "generic" ? pa.icon : l?.icon || l?.npm?.icon;
     r.append(logo(ic, false, l ? kindOf(l) : ""), who);
-    if (pa.website) {
-      // its site, through usemagpie.ai/go, which counts the visit
-      const site = el("button", "pm-psite");
-      site.type = "button";
-      site.append(glyph(OUTL, 12, 1.5));
-      site.setAttribute("aria-label", t("Website"));
-      site.title = pa.siteHost || t("Website");
-      site.onclick = (ev) => { ev.stopPropagation(); api("open", { url: pa.website }).catch(() => {}); };
-      site.onkeydown = (ev) => ev.stopPropagation();
-      r.append(site);
-    }
     r.append(actionFor(pa.plugin, pa.name, l || null));
     return r;
   }
