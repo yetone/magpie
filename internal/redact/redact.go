@@ -105,7 +105,8 @@ type Options struct {
 	MinScore float64
 	// NamesByModel says Model finds Chinese names itself (AstrLink
 	// Guard): beside it only a nickname (小王, 老李) is found by the
-	// words around it (zhNameSpans)
+	// words around it (zhNameSpans), and a name a text declares (姓名是…)
+	// with its repeats in the request (name_context.go)
 	NamesByModel bool
 	// Shape sends a key as a made-up key of its form, not a placeholder
 	// (shape.go)
@@ -125,6 +126,9 @@ type Options struct {
 
 	// found are the spans Model found, by text, for one request's texts
 	found map[string][]Found
+	// names are the Chinese names the request's texts declare (姓名：…),
+	// masked wherever they stand alone in it (requestChineseNameSpans)
+	names map[string]bool
 	// extra are each ExtraModels' spans, by text, apart from found so
 	// that a pack's span is only read under that pack's labels
 	extra []map[string][]Found
