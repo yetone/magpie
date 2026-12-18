@@ -114,7 +114,7 @@ func sameVersion(a, b Group) bool {
 }
 
 func versionBytes(g Group) []byte {
-	g.Disabled, g.Pinned, g.Pick, g.RoutedAt, g.Seen, g.Former, g.Matched = false, false, "", time.Time{}, nil, nil, nil
+	g.Disabled, g.Pinned, g.Pick, g.First, g.RoutedAt, g.Seen, g.Former, g.Matched = false, false, "", "", time.Time{}, nil, nil, nil
 	b, _ := json.Marshal(g)
 	return b
 }
@@ -123,7 +123,7 @@ func versionBytes(g Group) []byte {
 // the state sameVersion leaves out.
 func asVersion(g Group) Group {
 	g = cloneGroup(g)
-	g.Disabled, g.Pinned, g.Pick, g.RoutedAt, g.Seen, g.Former, g.Matched, g.Hidden = false, false, "", time.Time{}, nil, nil, nil, false
+	g.Disabled, g.Pinned, g.Pick, g.First, g.RoutedAt, g.Seen, g.Former, g.Matched, g.Hidden = false, false, "", "", time.Time{}, nil, nil, nil, false
 	return g
 }
 

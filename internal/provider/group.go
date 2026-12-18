@@ -308,6 +308,16 @@ type Group struct {
 	// user picked it on the group's card; "" is its first. It is kept
 	// while the group routes otherwise, for when it is manual again.
 	Pick string `json:"pick,omitempty"`
+	// First is the account a request to the group goes to first, ahead
+	// of the order its routing gives, as "<provider>/<account id>" (an
+	// account's or key's stable id, as Accounts has it): an account the
+	// user clicked on the Routing page to jump the queue (FirstInGroup,
+	// xiaoyumuxi on Discord). The gateway puts it first of what its
+	// routing chose (jumpFirst); the rules that move one behind still
+	// do, so used up, rate limited or resting it goes behind and the
+	// rest go in their own order. "" for none. Only FirstInGroup
+	// changes it: a save keeps it as it was.
+	First string `json:"first,omitempty"`
 	// Review is the member that reviews the group's final answers (an
 	// Advisor Gate, as Switchyard calls it): a reply of any other member
 	// that ends its turn with no tool call is held whole and shown to it
@@ -2581,12 +2591,13 @@ func saveGroup(g Group, whole bool) error {
 	if g, err = cleanGroup(g, f, whole); err != nil {
 		return err
 	}
-	g.Disabled, g.Pinned = false, false
+	g.Disabled, g.Pinned, g.First = false, false, ""
 	dropFormer(f.Groups, g.ID)
 	for i := range f.Groups {
 		if f.Groups[i].ID == g.ID {
 			g.Disabled = f.Groups[i].Disabled && !f.Groups[i].Hidden
 			g.Pinned = f.Groups[i].Pinned && !f.Groups[i].Hidden
+			g.First = f.Groups[i].First
 			if g.RoutedAt = f.Groups[i].RoutedAt; g.Routing != f.Groups[i].Routing {
 				g.RoutedAt = time.Now().UTC()
 			}
@@ -3205,6 +3216,40 @@ func PickGroup(id, pick string) error {
 		return nil
 	}
 	g.Pick = pick
+	return store(f)
+}
+
+// FirstInGroup sends every request to a group of the user's to account
+// first ("<provider>/<account id>", Group.First), ahead of the order its
+// routing gives, from the next request on; "" lets the group's own
+// order go first again. Its conversations are routed anew at their next
+// turn (RoutedAt), as a reorder of a provider's accounts moves them.
+// Nothing else of the group changes: not its version, nor where agents'
+// lists have it. A group magpie found is the catalog's, so changing it
+// first makes it the user's.
+func FirstInGroup(id, account string) error {
+	account = strings.TrimSpace(account)
+	if account != "" {
+		if p, ref, ok := strings.Cut(account, "/"); !ok || strings.TrimSpace(p) == "" || strings.TrimSpace(ref) == "" {
+			return fmt.Errorf("%q names no account: give it as <provider>/<account id>", account)
+		}
+	}
+	f, err := read()
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(f.Groups, func(g Group) bool { return g.ID == id && !g.Hidden })
+	if i < 0 {
+		if g, ok := groupOf(groupsIn(providerEntries()), id); ok && g.Auto {
+			return fmt.Errorf("%s was found by magpie: change it to make it yours, to put an account of it first", g.Name)
+		}
+		return fmt.Errorf("magpie has no group %q", id)
+	}
+	g := &f.Groups[i]
+	if strings.EqualFold(g.First, account) {
+		return nil
+	}
+	g.First, g.RoutedAt = account, time.Now().UTC()
 	return store(f)
 }
 

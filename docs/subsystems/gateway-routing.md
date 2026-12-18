@@ -94,6 +94,28 @@ in its band. Pinning is display only: `GroupOrder`, `Groups()`,
 list never read it; `saveGroup` keeps it, a copy and a share drop it, and
 it is no new version (`TestPinGroup`, `group-pin-found.test.cjs`).
 
+An account of a group of the user's can be put first in it (xiaoyumuxi on
+Discord: an In order group, one account to go to while it has room). A
+click on an account's row on the Routing stage, under a request to that
+group, or on a row of the editor's plan (Advanced → Routing) sends
+`POST /api/groups/first {id, first}` (`provider.FirstInGroup`), with
+`first` the row's `provider/accountId` as the trace names it, or "" to let
+the group's order go first again; a click on the one first sends "". The
+row says so with an arrow after its name (`firstMark`, aria "Used first")
+and its tooltip says what the next click does (`jumpMarks`, `planRow`).
+`Group.First` (`first` in providers.json) is kept by `saveGroup`, dropped
+by a copy and a share, and no new version; setting it sets `RoutedAt`, so
+conversations under the group are routed anew at their next turn. In
+`planGroupAs`, `jumpFirst` moves the candidates on that account (each model
+of it the group has) ahead of the rest under every routing, after
+`standInsOut` and before `peakBehind`, `sinkPlanned` and `restLast`. So an
+account put first that is in its plan's peak hours, rate limited, resting
+or short of credits goes behind as any other, one used up or set aside
+stays aside, and a request it fails goes on to the next as planned. A
+Manual group puts it first among its pick's. An account no candidate is on
+(removed, signed out, off) changes nothing (`TestJumpFirst*`,
+`TestFirstInGroup`, `routing-first-account.test.cjs`).
+
 ## Responsibilities and sources of truth
 
 | Part | Responsibility | Source |

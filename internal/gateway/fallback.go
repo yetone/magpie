@@ -843,6 +843,9 @@ func planGroupAs(g provider.Group, ms []provider.Member, from provider.Protocol,
 	var other bool
 	out, pl.order, pl.left, other = standInsOut(out, pl.order, pl.left, false)
 	asides, wAsides, pl.left, _ = standInsOut(asides, wAsides, pl.left, other)
+	// the account the user put first (Group.First) ahead of the order the
+	// routing chose; the rules below still move it behind
+	out, pl.order = jumpFirst(g.First, out, pl.order)
 	if peaks(g.Routing) {
 		out, pl.order = peakBehind(out, pl.order, peakClock(), 0)
 	}
@@ -856,6 +859,46 @@ func planGroupAs(g provider.Group, ms []provider.Member, from provider.Protocol,
 	placed(ms, out)
 	placed(ms, pl.unlisted)
 	return restLast(out, pl)
+}
+
+// jumpFirst is out, a group's candidates as its routing planned them,
+// with those on account first ("<provider>/<account id>", Group.First)
+// moved ahead of the rest, and order, what the trace says of each, kept
+// with them (xiaoyumuxi on Discord). Every routing's order is so
+// jumped: the user picked the account by hand, over what Smart, a turn
+// or a weight would choose. The others keep their order, and those of
+// account in theirs (a model of each member it serves). It runs before
+// the rules that move one behind (peakBehind, sinkPlanned, restLast)
+// and leaves the used up and set aside where they are, so an account
+// put first that is out of its allowance, rate limited or resting goes
+// behind as any other would, and a request it fails goes on to the
+// next as planned. account "" or of no candidate leaves out as it is.
+func jumpFirst(account string, out []candidate, order []Weighed) ([]candidate, []Weighed) {
+	if account == "" || len(order) < len(out) {
+		return out, order
+	}
+	// matched as the trace names it, which is what the Routing page
+	// sends back (its row's provider and accountId)
+	first := func(i int) bool {
+		w := order[i]
+		return w.AccountID != "" && strings.EqualFold(w.Provider+"/"+w.AccountID, account)
+	}
+	cs, ws := make([]candidate, 0, len(out)), make([]Weighed, 0, len(order))
+	for i, c := range out {
+		if first(i) {
+			cs, ws = append(cs, c), append(ws, order[i])
+		}
+	}
+	if len(cs) == 0 {
+		return out, order
+	}
+	for i, c := range out {
+		if !first(i) {
+			cs, ws = append(cs, c), append(ws, order[i])
+		}
+	}
+	// what the trace says past the candidates stays as it was
+	return cs, append(ws, order[len(out):]...)
 }
 
 // placed sets each of cs's place: where its member is in ms, the group's

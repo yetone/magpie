@@ -78,6 +78,7 @@ func sharedGroup(id string) (SharedGroup, error) {
 	g.Former = nil            // the ids it had here: another magpie's requests never asked them
 	g.ListedAs = ""           // the name this magpie's agents are given for it
 	g.RoutedAt = time.Time{}  // when the user here last changed its routing
+	g.First = ""              // the account here put first: another magpie has its own
 	g.Rules = slices.DeleteFunc(g.Rules, Rule.ByFolder)
 	return SharedGroup{Magpie: ShareMark, Version: ShareVersion, Group: g}, nil
 }
@@ -502,6 +503,7 @@ func planShared(s SharedGroup, use map[string]string, over bool) (Group, Importe
 	g.Template = ""         // the picks as written, made of the sender's models
 	g.Former = nil          // the sender's old ids: a request here asking one means another group
 	g.RoutedAt = time.Time{}
+	g.First = ""              // an account of the sender's put first
 	withoutMemberAccounts(&g) // and a member's own account (a text made before ShareGroup dropped them)
 	entries := providerEntries()
 	all := Groups()
