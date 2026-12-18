@@ -197,7 +197,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await shot("plans-shown");
 
           // hidden: each card as it is with no plans at all
-          await view.locator(".rt-gplans").click();
+          await view.locator(".rt-gplans").click({ timeout: boot }); // a loaded WebKit clicks past 5s (#9917)
           assert.notEqual((await view.locator(".rt-gplans").textContent()).trim(), w.hide, "the button says Show plans");
           for (const l of await lines.all()) assert.equal(await l.isVisible(), false);
           const hidden = await cardsAsDrawn(page);
