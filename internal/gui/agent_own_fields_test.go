@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // Claude Code's permission mode is the user's own setting (EricChenChannel
@@ -63,6 +64,47 @@ func TestPiCompatFieldsNotDrawn(t *testing.T) {
 	for _, f := range append(agentFields(a, vals), ownFields(a, vals)...) {
 		if slices.Contains(keys, f.Key) {
 			t.Errorf("the Agents page gets Pi's %s", f.Key)
+		}
+	}
+}
+
+// Antigravity's flash and flash-lite models (models.tiers) are written
+// only while the app is on magpie: off it they offer nothing and hold
+// nothing, and the Agents page gets neither, so its Advanced has no
+// picker that can't be used; on it, both come as its own settings.
+func TestAntigravityTiersSentOnlyOnMagpie(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	t.Setenv("AGY_LLM_GATEWAY_URL", "")
+	if err := provider.Save(provider.Provider{ID: "anth", Name: "Anth", Key: "k", Anthropic: "http://127.0.0.1:1", Models: []string{"claude-sonnet-5"}}); err != nil {
+		t.Fatal(err)
+	}
+	a, err := agent.Find("antigravity")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := func() []string {
+		var out []string
+		for _, f := range ownFields(a, a.Values()) {
+			out = append(out, f.Key)
+		}
+		return out
+	}
+	if got := keys(); slices.Contains(got, "flash") || slices.Contains(got, "flashlite") {
+		t.Errorf("off magpie, the Agents page gets %q", got)
+	}
+	if err := a.Field("model").Set("magpie/anth/claude-sonnet-5"); err != nil {
+		t.Fatal(err)
+	}
+	if got := keys(); !slices.Contains(got, "flash") || !slices.Contains(got, "flashlite") {
+		t.Errorf("on magpie, the Agents page gets %q", got)
+	}
+	for _, f := range agentFields(a, a.Values()) {
+		if f.Key == "flash" || f.Key == "flashlite" {
+			t.Errorf("%s is among the row's pickers", f.Key)
 		}
 	}
 }

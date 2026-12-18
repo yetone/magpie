@@ -295,7 +295,9 @@ function ownFieldsFold(list, a) {
       who.append(el("div", "name", t(label)));
       row.append(who, val);
       const draw = (cur) => {
-        const opts = [{ v: "", name: "Not set", note: "" }, ...f.options.map((o) => ({ v: o.value, name: o.label || o.value, note: o.note || "" }))];
+        // a model (o.ref: Antigravity's flash model) is named as it is
+        const opts = [{ v: "", name: "Not set", note: "" }, ...f.options.map((o) => ({ v: o.value, name: o.label || o.value, note: o.note || "", literalName: !!o.ref }))];
+        const models = f.options.filter((o) => o.ref).length;
         const known = opts.find((o) => o.v === cur);
         const b = el("button", "sess-pick");
         b.type = "button";
@@ -313,7 +315,7 @@ function ownFieldsFold(list, a) {
               if (row.isConnected) draw(v);
               status(t("Takes effect when {agent} next starts", { agent: a.name }), "ok");
             }, (err) => status(t(err.message), "err"));
-          }, label, "sess-menu", "right");
+          }, label, "sess-menu", "right", false, models > 8 ? "Search models" : "");
         };
         val.replaceChildren(b);
       };

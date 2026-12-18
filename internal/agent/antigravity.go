@@ -48,6 +48,7 @@ package agent
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -63,6 +64,7 @@ const (
 	antigravityModel  = "models.defaultModelId"
 	antigravityList   = "models.list"
 	antigravitySource = "models.listSource"
+	antigravityTiers  = "models.tiers"
 	// agyCLI is Antigravity (local agy CLI)'s provider and agyTUI is
 	// Antigravity (agy TUI)'s: agy, signed in to Google, serves its
 	// account's models through either. agy-tui is the one the notice
@@ -257,6 +259,102 @@ func (f agyFile) putRaw(key, raw string) error {
 	return edit.SetJSON(f.path, edit.KV{Path: key, Value: json.RawMessage(raw)})
 }
 
+// antigravityTier is one of the app's model tiers (models.tiers), which
+// its language server (2.42.0, admincontrols.TieredModelConfig) reads from
+// the user's file as lists of model ids: flashLite, flash and pro. On a
+// gateway (gateway.applyConfiguredModelTiers) a tier set there takes the
+// place of the one the app makes from its catalog
+// (buildResponseFromAdminModelList): the models whose ids say
+// "flash-lite", then those that say "flash", each of the two falling back
+// to the other and then to the model it starts on (defaultModelId, or the
+// catalog's first when that isn't listed). A tier's first id is the one
+// asked (modelutils.modelIDForTier). Conversation and chapter titles,
+// suggested replies and its other small tasks go to flashLite, else flash
+// (modelutils.ResolveUtilityModel), and a subagent that asks for a tier
+// is given that tier's model. Unset here, a tier is the app's own pick;
+// set, it is a model of magpie's, written while the file is on magpie
+// (辰林鸭~ on Discord: computer use ran on the app's flash pick, which
+// they couldn't set).
+type antigravityTier struct{ key, label, path string }
+
+var antigravityTierFields = []antigravityTier{
+	{"flash", "flash model", antigravityTiers + ".flash"},
+	{"flashlite", "flash-lite model", antigravityTiers + ".flashLite"},
+}
+
+func (f agyFile) stashTier(path string) string { return "antigravity:" + f.path + ":" + path }
+
+// tier is the first model of the file's tier at path, the one the app asks
+func (f agyFile) tier(path string) string {
+	raw, _ := edit.GetJSONRaw(f.path, path)
+	var ids []string
+	if json.Unmarshal([]byte(raw), &ids) != nil || len(ids) == 0 {
+		return ""
+	}
+	return ids[0]
+}
+
+// magpieTier is the model of magpie's the file's tier at path names, ""
+// for none: a tier of the user's own, or none at all
+func (f agyFile) magpieTier(path string) string {
+	if b := antigravityBase(f.tier(path)); b != "" && isMagpie(b) {
+		return b
+	}
+	return ""
+}
+
+// tierID is ref as the file's catalog lists it beside the model the file
+// starts on (gateway.AntigravityListed)
+func (f agyFile) tierID(ref string) string {
+	return gateway.AntigravityListed(ref, antigravityBase(f.model()), provider.AgentEffort("antigravity"))
+}
+
+// setTier names ref, one of magpie's models, for the file's tier at path;
+// what the user had there is stashed the first time ("-": nothing)
+func (f agyFile) setTier(path, ref string) error {
+	k := f.stashTier(path)
+	if unstashPeek(k) == "" {
+		raw, _ := edit.GetJSONRaw(f.path, path)
+		if raw == "" || f.magpieTier(path) != "" {
+			raw = "-"
+		}
+		stash(map[string]string{k: raw})
+	}
+	return edit.SetJSON(f.path, edit.KV{Path: path, Value: []string{f.tierID(ref)}})
+}
+
+// untier takes magpie's model out of the file's tier at path and puts
+// back what the user had there. A tier magpie never set, or one the user
+// has written since, is theirs and stays.
+func (f agyFile) untier(path string) error {
+	was := unstash(f.stashTier(path))
+	if was == "" || f.tier(path) != "" && f.magpieTier(path) == "" {
+		return nil
+	}
+	if was == "-" {
+		was = ""
+	}
+	if err := f.putRaw(path, was); err != nil {
+		return err
+	}
+	return antigravityTidy(f.path)
+}
+
+// refitTiers names each tier's model of magpie's as the catalog lists it
+// now: at a level, or by its id alone (tierID)
+func (f agyFile) refitTiers() error {
+	for _, t := range antigravityTierFields {
+		if b := f.magpieTier(t.path); b != "" {
+			if id := f.tierID(b); id != f.tier(t.path) {
+				if err := edit.SetJSON(f.path, edit.KV{Path: t.path, Value: []string{id}}); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // connect puts the file on magpie's gateway, starting on ref (one of
 // magpie's models, "" to leave the model as it is), the user's gateway,
 // model, list and catalog stashed the first time
@@ -303,7 +401,13 @@ func (f agyFile) leave(v string, always bool) error {
 		f.unready()
 	}
 	if f.wired() {
-		// back to what the user had
+		// back to what the user had; magpie's tiers name models of the
+		// gateway's, and go with it
+		for _, t := range antigravityTierFields {
+			if err := f.untier(t.path); err != nil {
+				return err
+			}
+		}
 		if err := f.putRaw("gateway", unstash(f.stashGateway)); err != nil {
 			return err
 		}
@@ -353,8 +457,11 @@ func (f agyFile) sync() error {
 	}
 	// the model it starts on as its catalog lists it now: a model with
 	// levels is listed once a level, and an id the catalog doesn't list
-	// starts the app on its first model instead
-	return f.startOn(f.model(), "")
+	// starts the app on its first model instead; its tiers' models too
+	if err := f.startOn(f.model(), ""); err != nil {
+		return err
+	}
+	return f.refitTiers()
 }
 
 func antigravity(home string) *Agent { return antigravityIn(here(home)) }
@@ -476,6 +583,14 @@ func antigravityIn(at place) *Agent {
 				if err := f.startOn(f.model(), ""); err != nil {
 					return err
 				}
+				// and the tiers magpie names in the wired file
+				for _, t := range antigravityTierFields {
+					if b := w.magpieTier(t.path); b != "" && f.magpieTier(t.path) == "" {
+						if err := f.setTier(t.path, b); err != nil {
+							return err
+						}
+					}
+				}
 			}
 			return nil
 		},
@@ -531,6 +646,10 @@ func antigravityIn(at place) *Agent {
 						if err := f.connect(ref); err != nil {
 							return err
 						}
+						// the levels the catalog lists follow the start
+						if err := f.refitTiers(); err != nil {
+							return err
+						}
 					}
 				} else {
 					for _, f := range files {
@@ -573,6 +692,11 @@ func antigravityIn(at place) *Agent {
 					if err := f.startOn(f.model(), v); err != nil {
 						return err
 					}
+					if f.wired() {
+						if err := f.refitTiers(); err != nil {
+							return err
+						}
+					}
 				}
 				return nil
 			},
@@ -582,7 +706,60 @@ func antigravityIn(at place) *Agent {
 				}
 				return pickedEfforts("antigravity")
 			},
-		}},
+		}, antigravityTierField(antigravityTierFields[0], files, on), antigravityTierField(antigravityTierFields[1], files, on)},
+	}
+}
+
+// antigravityTierField is the model of magpie's the app's tier t asks
+// (antigravityTier), under Advanced in its settings: Own, so no row's
+// picker draws it, and Disconnect leaves it to leave, which takes it out
+// of the file with the gateway. Empty is the app's own pick for the tier,
+// as it is when nothing was ever set here. It is offered only while the
+// app is on magpie, the only time it is written.
+func antigravityTierField(t antigravityTier, files []agyFile, on func() (agyFile, bool)) Field {
+	return Field{
+		Key: t.key, Label: t.label, Quiet: true, Own: true,
+		Get: func() string {
+			f, ok := on()
+			if !ok {
+				return ""
+			}
+			if b := f.magpieTier(t.path); b != "" {
+				return magpieID + "/" + b
+			}
+			return f.tier(t.path)
+		},
+		Set: func(v string) error {
+			v = strings.TrimSpace(v)
+			ref := strings.TrimPrefix(v, magpieID+"/")
+			if v != "" && !isMagpie(ref) {
+				return fmt.Errorf("Antigravity's %s: %q isn't one of magpie's models", t.label, v)
+			}
+			if _, ok := on(); !ok && v != "" {
+				return fmt.Errorf("Antigravity's %s: Antigravity isn't on magpie; pick one of magpie's models for it first", t.label)
+			}
+			for _, f := range files {
+				if !f.wired() {
+					continue
+				}
+				var err error
+				if v == "" {
+					err = f.untier(t.path)
+				} else {
+					err = f.setTier(t.path, ref)
+				}
+				if err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+		Options: func(map[string]string) []Option {
+			if _, ok := on(); !ok {
+				return nil
+			}
+			return withVia(nil, "antigravity", magpieID+"/")
+		},
 	}
 }
 
@@ -645,8 +822,14 @@ func antigravityBase(id string) string {
 	return m
 }
 
-// antigravityTidy takes out a models object magpie left empty.
+// antigravityTidy takes out a models object magpie left empty, and its
+// tiers.
 func antigravityTidy(path string) error {
+	if v, ok := edit.GetJSON(path, antigravityTiers); ok && strings.TrimSpace(v) == "{}" {
+		if err := edit.DelJSON(path, antigravityTiers); err != nil {
+			return err
+		}
+	}
 	if v, ok := edit.GetJSON(path, "models"); ok && strings.TrimSpace(v) == "{}" {
 		return edit.DelJSON(path, "models")
 	}

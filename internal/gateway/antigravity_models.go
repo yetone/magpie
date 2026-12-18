@@ -225,10 +225,17 @@ func antigravityLevels(efforts []string) []string {
 // to the levels the app's picker offers it (antigravityFit), else at the
 // level the picker itself starts it on, medium or its weakest; ref as it
 // is when the picker offers it none, as its catalog lists it so.
-func AntigravityModel(ref, want string) string {
+func AntigravityModel(ref, want string) string { return AntigravityListed(ref, ref, want) }
+
+// AntigravityListed is ref as the app's catalog lists it while the app
+// starts on start (antigravityFit): at want, fitted to the levels it is
+// listed at, else medium or its weakest; by its id alone when it is listed
+// once, or not at all. A model the app's settings name for one of its
+// tiers (models.tiers) is named so, as one of the catalog's entries.
+func AntigravityListed(ref, start, want string) string {
 	shown, _ := provider.CatalogFor("antigravity")
 	var levels []string
-	for _, p := range antigravityFit(shown, ref) {
+	for _, p := range antigravityFit(shown, start) {
 		if shown[p.i].ID == ref {
 			levels = p.levels
 		}

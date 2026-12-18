@@ -899,16 +899,24 @@ var wslKinds = []wslKind{
 	{id: "antigravity", name: "Antigravity", file: ".antigravity-server/bin/*/language_server", in: antigravityIn,
 		restart: newNotice("{agent} in WSL {distro} reads its gateway as its language server starts there — restart Antigravity, still in WSL mode, to use magpie's models."),
 		asleep: func(key string) func(map[string]string) []Option {
-			if key != "effort" {
-				return nil
-			}
-			// the live one's asks the distro's files whether it is wired
-			return func(cur map[string]string) []Option {
-				if !prefixed(cur["model"]) {
-					return nil
+			// the live one's ask the distro's files whether it is wired
+			switch key {
+			case "effort":
+				return func(cur map[string]string) []Option {
+					if !prefixed(cur["model"]) {
+						return nil
+					}
+					return pickedEfforts("antigravity")
 				}
-				return pickedEfforts("antigravity")
+			case "flash", "flashlite":
+				return func(cur map[string]string) []Option {
+					if !prefixed(cur["model"]) {
+						return nil
+					}
+					return withVia(nil, "antigravity", magpieID+"/")
+				}
 			}
+			return nil
 		}},
 	// Block's goose, by its folder alone: a goose command may be pressly's
 	// database migration tool

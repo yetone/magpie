@@ -196,6 +196,12 @@ func fieldsOf(a *agent.Agent, vals map[string]string, own bool) []fieldJSON {
 			continue
 		}
 		opts := a.Picks(f, vals)
+		// a setting of the user's own with nothing to pick and nothing
+		// set is not one now (Antigravity's flash model while it isn't on
+		// magpie, the only time it is written)
+		if own && f.Setting == nil && len(opts) == 0 && vals[f.Key] == "" {
+			continue
+		}
 		if opts == nil {
 			opts = []agent.Option{}
 		}
