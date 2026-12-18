@@ -81,7 +81,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await items.nth(at === "last" ? (await items.count()) - 1 : at).click();
       };
       const openDays = () => item("last");
-      await page.waitForFunction(() => !document.querySelector("#period .opt:disabled"));
+      await page.waitForFunction(() => !document.querySelector("#view-usage.loading"));
       assert.equal(await opt.getAttribute("aria-haspopup"), "dialog");
       const scrollY = () => page.evaluate(() => [scrollY, document.querySelector("#view-usage").scrollTop]);
       const y = await scrollY();
@@ -136,7 +136,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       asked.length = 0;
       await menu.locator(".rm-span", { hasText: w.yesterday }).click();
       await menu.waitFor({ state: "detached" });
-      await page.waitForFunction(() => !document.querySelector("#period .opt:disabled"));
+      await page.waitForFunction(() => !document.querySelector("#view-usage.loading"));
       assert.deepEqual(asked, [dayKey(back(1)) + ".." + dayKey(back(1))]);
       assert.doesNotMatch((await opt.textContent()).trim(), /–/, "one day is named alone");
 

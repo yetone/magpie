@@ -2238,6 +2238,22 @@ did at "8 / 8 files, 99 %". A first read that failed is read
 again by the timer or the reload, which before read only a page already
 drawn. Verification: `sessions-first-read-once.test.cjs`.
 
+A range picked while another is read takes at once (Norethcy on X: on a
+first open the range above Sessions, and the Overview's period, stayed
+greyed until All's reads were over, minutes after an update). The
+pickers are never disabled; each read of a range is given its kind's
+`AbortSignal` (`rangeSignal` in `plugins/usage/page.js`, one each for
+Sessions and the Overview), and a range picked stops the one before's
+reads, the stats and overview of Sessions and the Overview's
+`/api/usage`, so the browser's six calls to magpie aren't held by figures
+no one will see, and `readOnce` forgets a stopped read, so the next ask
+for it asks again. The session list itself isn't stopped: it is the same
+for every range. A stopped read says nothing. On the server the reader's
+going ends its `coldTurn` wait, and one gone by the time its turn comes
+reads nothing (`TestColdTurnGoneReaderReadsNothing`); before, with the
+turn and the going ready at once, half of them were read for no one.
+Verification: `sessions-range-mid-load.test.cjs`.
+
 The calls a Sessions read rides along for an idle Claude Code session
 (not changed within the hour) it reads from the start go to a pack
 (`calls-v15/*.pack`), not to a shard of the session's own: one file for

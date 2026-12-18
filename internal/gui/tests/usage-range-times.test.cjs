@@ -66,7 +66,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const opt = page.locator("#period .range-opt");
       const head = page.locator("#usageRangeMenu");
       await head.waitFor();
-      await page.waitForFunction(() => !document.querySelector("#period .opt:disabled"));
+      await page.waitForFunction(() => !document.querySelector("#view-usage.loading"));
       const openDays = async () => {
         await head.click();
         const items = page.locator(".proto-menu .pm-item");
@@ -115,7 +115,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await day(picked);
       await day(picked);
       await menu.waitFor({ state: "detached" });
-      await page.waitForFunction(() => document.querySelector("#period .range-opt.on") && !document.querySelector("#period .opt:disabled"));
+      await page.waitForFunction(() => document.querySelector("#period .range-opt.on") && !document.querySelector("#view-usage.loading"));
       const want = `${k}T09:30..${k}T18:00`;
       assert.ok(asked.includes(want), `asked for ${JSON.stringify(asked)}, want ${want}`);
       const label = (await opt.textContent()).trim();
@@ -132,7 +132,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await fromT.fill("12:00");
       await fromT.press("Enter");
       await menu.waitFor({ state: "detached" });
-      await page.waitForFunction(() => !document.querySelector("#period .opt:disabled"));
+      await page.waitForFunction(() => !document.querySelector("#view-usage.loading"));
       assert.deepEqual(asked, [`${k}T12:00..${k}`]);
       assert.match((await opt.textContent()).trim(), /12:00 – 24:00$/);
       assert.deepEqual(errors, []);

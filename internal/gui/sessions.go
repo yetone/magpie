@@ -1213,6 +1213,12 @@ func coldTurn(h http.HandlerFunc) http.HandlerFunc {
 			}
 			t.Stop()
 		}
+		// a range picked while this one waited stops its reads (the page's
+		// rangeSignal): a turn that came as the reader went, the two ready
+		// at once, isn't spent reading for nobody
+		if r.Context().Err() != nil {
+			return
+		}
 		h(rw, r)
 	}
 }

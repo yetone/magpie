@@ -67,7 +67,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const asked = [];
       await page.route("**/*", serve(lang, asked));
       const on = () => page.locator("#period .opt.on").textContent();
-      const settle = () => page.waitForFunction(() => document.querySelector("#period .opt") && !document.querySelector("#period .opt:disabled"));
+      const settle = () => page.waitForFunction(() => document.querySelector("#period .opt") && !document.querySelector("#view-usage.loading"));
 
       await page.goto("http://magpie.test/?view=usage");
       await settle();

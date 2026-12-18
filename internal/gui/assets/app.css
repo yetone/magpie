@@ -1675,7 +1675,6 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .loading-kpi { min-height: 67px; justify-content: center; gap: 7px; }
 .loading-kpi .sk-number { width: 54%; height: 17px; }
 .loading-kpi .sk-label { width: 36%; height: 8px; }
-#view-usage.loading .opt { cursor: default; }
 .usage-cost { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; overflow: var(--line-clip, hidden); white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
 .usage-cost b { font-size: 15px; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--fg); }
 /* a tab with no sum leaves the refresh at the content's right edge (a

@@ -85,7 +85,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.goto("http://magpie.test/?view=usage");
         const phone = width < 600;
         const headMenu = page.locator("#usageRangeMenu");
-        const ready = () => page.waitForFunction(() => document.querySelector("#period .opt") && !document.querySelector("#period .opt:disabled"));
+        const ready = () => page.waitForFunction(() => document.querySelector("#period .opt") && !document.querySelector("#view-usage.loading"));
         await ready();
         assert.equal(await page.locator("#period").isVisible(), !phone);
         // the strip's names, as the page shows them: the strip, or a phone's menu of it

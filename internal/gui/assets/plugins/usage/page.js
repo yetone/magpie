@@ -195,6 +195,22 @@ let usageVia = "all";
 try { const v = localStorage.getItem("magpie.usageVia"); if (v === "all" || v === "through") usageVia = v; } catch {}
 const usageViaQ = () => (usageVia === "all" ? "&via=all" : "");
 
+// rangeSignal is the signal of the reads made for a range or period that
+// kind's page shows. The page's pickers stay live while it loads, and a
+// pick of another stops what was read for the one before: over a long
+// history a first All took minutes, its range picker waited for it, and
+// the reads of a range left behind still held the browser's few calls to
+// magpie and magpie's turns at the history (Norethcy on X).
+const rangeCtls = {};
+function rangeSignal(kind, key) {
+  const was = rangeCtls[kind];
+  if (was?.key === key) return was.ctl.signal;
+  was?.ctl.abort();
+  const ctl = new AbortController();
+  rangeCtls[kind] = { key, ctl };
+  return ctl.signal;
+}
+
 // asked: the reader opened the page, so a Claude account's usage is read
 // at once, by running Claude Code's own /usage, rather than when its last
 // reading is due (every 5 to 15 minutes, at random, once Claude Code was used).
@@ -224,7 +240,13 @@ async function loadUsage(asked, range) {
   // each provider's own periods
   if (!asked && !(range && quotas)) loadQuotas();
   const p = period, v = usageVia, k = usageKey(), read = ++usageRead;
-  const next = await readOnce("usage?period=" + encodeURIComponent(p) + usageViaQ() + usageZoneQ());
+  let next;
+  try {
+    next = await readOnce("usage?period=" + encodeURIComponent(p) + usageViaQ() + usageZoneQ(), rangeSignal("usage", k));
+  } catch (e) {
+    if (ledAborted(e)) return; // another period was picked: its read draws
+    throw e;
+  }
   if (read !== usageRead || view !== "usage" || usageTab !== "usage" || period !== p || usageVia !== v) return;
   usage = next; usageFor = k;
   renderUsage();
@@ -253,8 +275,10 @@ function quotaReading(p) {
   if (b) usageReading(p, b);
 }
 
-// the period picker, in the page's head, for the Overview and Requests
-function renderPeriod(loading) {
+// the period picker, in the page's head, for the Overview and Requests;
+// live while the page loads: a pick stops the read of the period before
+// (rangeSignal, ledRead)
+function renderPeriod() {
   const seg = $("#period");
   seg.replaceChildren();
   // the spans shown as tabs go before All; a right-click on the strip
@@ -262,7 +286,6 @@ function renderPeriod(loading) {
   const on = pinOn() ? periodPin : period;
   for (const [id, name] of [...PERIODS.slice(0, -1), ...QUICKS.filter(([id]) => usagePins.includes(id)), PERIODS.at(-1)]) {
     const b = el("button", "opt" + (id === on ? " on" : ""), t(name));
-    b.disabled = !!loading;
     if (quickSpan(id)) b.title = rangeName(quickSpan(id));
     b.onclick = () => { for (const x of seg.querySelectorAll(".opt")) x.classList.toggle("on", x === b); slide(seg, "period"); pickPeriod(id); };
     seg.append(b);
@@ -275,7 +298,6 @@ function renderPeriod(loading) {
   const hours = PERIODS.some(([id]) => id === period) ? 0 : periodHours(period);
   const b = el("button", "opt range-opt" + (range || hours ? " on" : ""));
   b.type = "button";
-  b.disabled = !!loading;
   b.setAttribute("aria-haspopup", "dialog");
   b.setAttribute("aria-expanded", "false");
   b.setAttribute("aria-label", hours ? t("Hours picked: {hours}", { hours: hoursName(hours) }) : range ? t("Days picked: {days}", { days: rangeName(range) }) : t("Pick days"));
@@ -397,7 +419,7 @@ function openPins(anchor) {
       periodOf(hit);
       try { localStorage.setItem("magpie.usagePeriod", hit); } catch {}
     }
-    renderPeriod($("#view-usage").classList.contains("loading"));
+    renderPeriod();
   }, "Show as tabs");
 }
 // typedTime reads a time typed into the range menu, "9:30", "0930" or "09:30",
@@ -654,7 +676,7 @@ function renderUsageLoading() {
   const view = $("#view-usage");
   view.classList.add("loading");
   view.setAttribute("aria-busy", "true");
-  renderPeriod(true);
+  renderPeriod();
   $("#usageCost").replaceChildren(el("span", "skeleton sk-cost"));
   // cards drawn already stay as they are: the read of the allowances that
   // goes with every load (loadQuotas) draws them again once it answers.
@@ -2841,7 +2863,7 @@ function renderLedgerLoading() {
   const view = $("#view-usage");
   view.classList.add("loading");
   view.setAttribute("aria-busy", "true");
-  renderPeriod(true);
+  renderPeriod();
   $("#usageCost").replaceChildren(el("span", "skeleton sk-cost"));
   $("#ledSum").textContent = "";
   $("#ledPager").hidden = true;
@@ -5402,9 +5424,15 @@ async function readSessions() {
   if (first) renderSessionsLoading();
   const range = sessRange, q = sessOverQ();
   const stop = first ? sessWatchIndex() : () => {};
+  // the list is every range's; the stats and overview are this range's,
+  // and a range picked meanwhile stops them (rangeSignal)
+  const signal = rangeSignal("sessions", range);
   let s, st, o;
   try {
-    [s, st, o] = await Promise.all([readOnce("sessions"), readOnce("sessions/stats?days=" + sessDays()), sessOverview(q)]);
+    [s, st, o] = await Promise.all([readOnce("sessions"), readOnce("sessions/stats?days=" + sessDays(), signal), sessOverview(q, signal)]);
+  } catch (e) {
+    if (range !== sessRange || ledAborted(e)) return;
+    throw e;
   } finally { stop(); }
   if (range !== sessRange) return; // another range was picked meanwhile; its load draws
   const fresh = q === sessOverQ(); // no filter changed meanwhile
@@ -5421,19 +5449,23 @@ async function readSessions() {
 // gets that read's answer. Over a long history each read is a long one,
 // and every one held another of the six calls a browser sends to one
 // address at a time.
+// signal, when given, stops the read; a read stopped is no longer one
+// to join, from the moment it is stopped.
 const pageReads = new Map();
-function readOnce(path) {
+function readOnce(path, signal) {
   let read = pageReads.get(path);
   if (!read) {
-    read = api(path).finally(() => pageReads.delete(path));
+    const gone = () => { if (pageReads.get(path) === read) pageReads.delete(path); };
+    read = api(path, undefined, undefined, signal).finally(gone);
     pageReads.set(path, read);
+    signal?.addEventListener("abort", gone, { once: true });
   }
   return read;
 }
 // sessOverview reads a query's overview, once while a read of it is under
 // way: the page's reload, a filter's and a range's each asked for their
 // own (#2278)
-const sessOverview = (q) => readOnce("sessions/overview?" + q);
+const sessOverview = (q, signal) => readOnce("sessions/overview?" + q, signal);
 
 // the overview's query: the range and the filters
 const sessOverQ = () => new URLSearchParams({ days: sessDays(), agent: sessAgent === "all" ? "" : sessAgent, model: sessModel, cwd: sessFolder }).toString();
@@ -5444,13 +5476,13 @@ function loadSessOverview() {
   if (sessOverLoading === q) return;
   sessOverLoading = q;
   const done = () => { if (sessOverLoading === q) sessOverLoading = ""; };
-  sessOverview(q).then((o) => {
+  sessOverview(q, rangeSignal("sessions", sessRange)).then((o) => {
     done();
     if (q !== sessOverQ()) return;
     sessOver = o;
     sessOverAt = q;
     if (view === "usage" && usageTab === "sessions" && sessions && sessStats) renderSessions();
-  }, (e) => { done(); status(e.message, "err"); });
+  }, (e) => { done(); if (!ledAborted(e)) status(e.message, "err"); });
 }
 
 function renderSessionsLoading() {
@@ -5458,7 +5490,7 @@ function renderSessionsLoading() {
   view.classList.add("loading");
   view.setAttribute("aria-busy", "true");
   $("#usageCost").replaceChildren(el("span", "skeleton sk-cost"));
-  renderSessRange(true);
+  renderSessRange();
   $("#sessAgent").hidden = $("#sessModel").hidden = $("#sessFolder").hidden = true;
   $("#sessChart").hidden = true;
   $("#sessGrid").hidden = true;
@@ -5720,13 +5752,13 @@ function sessCost(s) {
   if (!s.models.some((m) => m.priced && (m.input || m.output || m.cache_read || m.cache_write))) return "—";
   return fmtCost({ cost: s.cost, unpriced: s.unpriced });
 }
-// the range picker, in the page's head where the Overview's period is
-function renderSessRange(loading) {
+// the range picker, in the page's head where the Overview's period is;
+// live while the page loads (rangeSignal)
+function renderSessRange() {
   const seg = $("#sessRange");
   seg.replaceChildren();
   for (const [id, name] of SESS_RANGES) {
     const b = el("button", "opt" + (id === sessRange ? " on" : ""), t(name));
-    b.disabled = !!loading;
     b.onclick = () => {
       if (id === sessRange) return;
       sessRange = id;
