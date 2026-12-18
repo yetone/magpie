@@ -69,3 +69,45 @@ func TestCodexInstallPs1Junctions(t *testing.T) {
 		t.Errorf("after the update: %q, want 0.162.0", v)
 	}
 }
+
+// An npm install -g npm can leave its cmd-shim in the global prefix
+// after npm itself is gone. The agent still belongs to that prefix.
+func TestWindowsStaleNPMShim(t *testing.T) {
+	root := t.TempDir()
+	prefix := filepath.Join(root, "global packages")
+	node := filepath.Join(root, "node")
+	const pkg = "@anthropic-ai/claude-code"
+	const target = `node_modules\npm\bin\npm-cli.js`
+	file(t, filepath.Join(prefix, "node_modules", pkg, "cli.js"), "")
+	shim := file(t, filepath.Join(prefix, "claude.cmd"), `"%dp0%\node_modules\@anthropic-ai\claude-code\cli.js" %*`)
+	const script = `"%_prog%" "%dp0%\node_modules\npm\bin\npm-cli.js" %*`
+	local := file(t, filepath.Join(prefix, "npm.cmd"), script)
+	bundled := file(t, filepath.Join(node, "npm.cmd"), "")
+	file(t, filepath.Join(node, "node.exe"), "MZ")
+	file(t, filepath.Join(node, target), "")
+	check := func(want, path string) {
+		t.Helper()
+		u := howInstalled(cliSpecs["claude"], shim)
+		cmd := []string{want, "install", "-g", "--prefix", prefix, "--allow-scripts=" + pkg, pkg + "@latest"}
+		if u == nil || !reflect.DeepEqual(u.cmd, cmd) || u.path != path {
+			t.Errorf("got %+v, want %q with path %q", u, cmd, path)
+		}
+		if r := uninstaller(u); r == nil || !reflect.DeepEqual(r.cmd, []string{want, "uninstall", "-g", "--prefix", prefix, pkg}) {
+			t.Errorf("uninstall: %+v", r)
+		}
+	}
+	t.Setenv("PATH", node)
+	check(bundled, "")
+	t.Setenv("PATH", prefix+";"+node)
+	check(bundled, "")
+	t.Setenv("PATH", prefix)
+	if u := howInstalled(cliSpecs["claude"], shim); u != nil {
+		t.Errorf("only a broken npm: %+v", u)
+	}
+	t.Setenv("PATH", node)
+	file(t, local, `@call "C:\custom\node_modules\npm\bin\npm-cli.js" %*`)
+	check(local, prefix)
+	file(t, local, script)
+	file(t, filepath.Join(prefix, target), "")
+	check(local, prefix)
+}
