@@ -5,7 +5,9 @@
 // Settings › Privacy's Never mask list through /api/masking/allow, so the
 // next request sends it as written. A value already there, or one of the
 // user's own Masked words, says why Never mask is off. A value from
-// before a restart has nothing to copy and opens nothing. A click scrolls
+// before a restart has nothing to copy and opens nothing. The same menu
+// opens on a right-click in By value's Masked most (cxzlw on Discord),
+// without leaving the list. A click scrolls
 // nothing, nothing is left in English, nothing is wider than the window.
 // Every language, Chromium and WebKit, 1100 and 640px; the API is faked.
 const assert = require("node:assert/strict");
@@ -30,6 +32,12 @@ const records = [
   { key: K1, t: ago(300e3), route: "search", what: "search", agent: "codex", provider: "openai", model: "gpt-5", n: 1,
     values: [{ p: NAME, k: "PERSON", b: "model", h: "", l: 3, n: 1 }], snips: { [NAME]: `ask ${NAME} about it` } },
 ];
+// Masked most, on By value: the same three values, ranked
+const summed = [
+  { p: KEY, kind: "API_KEY", by: "rule", head: "sk-p", len: 24, n: 5, requests: 3, last: ago(120e3) },
+  { p: WORD, kind: "WORD", by: "word", head: "N", len: 8, n: 3, requests: 2, last: ago(120e3) },
+  { p: NAME, kind: "PERSON", by: "model", head: "", len: 3, n: 1, requests: 1, last: ago(300e3) },
+];
 
 function serve(lang, asked) {
   const settings = { theme: "light", lang, tray: "panel", currency: "usd", redact: true, redactPersonal: false, redactWords: [NIGHTJAR], redactAllow: ["build-01"] };
@@ -49,7 +57,7 @@ function serve(lang, asked) {
       return json(settings);
     }
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, mine: true, url: "http://127.0.0.1:3999", models: 0, groups: [], calls: [] } });
-    if (url.pathname === "/api/masking/summary") return json({ days: [], requests: 2, n: 3, distinct: 3, blocked: 0, hours: [], kinds: [{ name: "API_KEY", n: 1, distinct: 1 }], by: { rule: 1 }, agents: [], providers: [], values: [], since: ago(7 * 86400e3) });
+    if (url.pathname === "/api/masking/summary") return json({ days: [], requests: 2, n: 3, distinct: 3, blocked: 0, hours: [], kinds: [{ name: "API_KEY", n: 1, distinct: 1 }], by: { rule: 1 }, agents: [], providers: [], values: summed, since: ago(7 * 86400e3) });
     if (url.pathname === "/api/masking/records") return json({ records, more: false });
     if (url.pathname === "/api/masking/record") {
       const r = records.find((r) => r.key === url.searchParams.get("key"));
@@ -61,7 +69,10 @@ function serve(lang, asked) {
       const ps = JSON.parse(req.postData()).ps;
       return json({ values: Object.fromEntries(ps.filter((p) => known[p]).map((p) => [p, known[p]])) });
     }
-    if (url.pathname === "/api/masking/value") return url.searchParams.get("p") === KEY ? json({ value: SECRET }) : route.fulfill({ status: 404, body: "404 page not found" });
+    if (url.pathname === "/api/masking/value") {
+      const v = { [KEY]: SECRET, [WORD]: NIGHTJAR }[url.searchParams.get("p")];
+      return v ? json({ value: v }) : route.fulfill({ status: 404, body: "404 page not found" });
+    }
     if (url.pathname.startsWith("/api/")) return json({});
     const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
     const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];
@@ -158,6 +169,70 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await untranslated(page, lang, ".row-menu");
         assert.deepEqual(await wide(page), { page: false, over: [] });
         await page.keyboard.press("Escape");
+        assert.equal(await menu.count(), 0);
+        assert.equal(asked.filter((a) => a.startsWith("allow")).length, 1, "nothing more was put on the list");
+        assert.deepEqual(errors, []);
+      });
+    }
+  }
+  for (const lang of ["en", "zh", "zh-TW", "ja", "de", "ko"]) {
+    for (const width of [1100, 640]) {
+      test(`${engine} ${lang} ${width}px: a right-click on a value masked most opens its menu`, async (t) => {
+        const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+        t.after(() => browser.close());
+        const page = await (await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: "reduce" })).newPage();
+        page.setDefaultTimeout(8000);
+        page.setDefaultNavigationTimeout(60000);
+        const errors = [], asked = [];
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.route("**/*", serve(lang, asked));
+        await page.goto("http://magpie.test/?view=masking");
+        await page.locator("#maskList .msk-row").first().waitFor();
+        await page.locator("#maskList .msk-bar .segs .opt").nth(1).click();
+        const rows = page.locator("#maskList .msk-vrow");
+        await rows.nth(2).waitFor();
+        await page.evaluate(() => addEventListener("contextmenu", (e) => { window.nativeMenu = !e.defaultPrevented; }));
+        const menu = page.locator(".row-menu");
+        const rightClick = async (row) => {
+          await row.scrollIntoViewIfNeeded();
+          const before = await scrolled(page);
+          await row.click({ button: "right" });
+          await page.waitForTimeout(150);
+          assert.deepEqual(await scrolled(page), before, "no right-click moved the page");
+          assert.equal(await page.evaluate(() => window.nativeMenu), false, "the browser's own menu stays shut");
+        };
+
+        // a key: Copy and Never mask, the list still on By value
+        await rightClick(rows.first());
+        await menu.waitFor();
+        assert.equal(await menu.locator(".rm-item").count(), 2);
+        assert.equal(await menu.locator(".rm-item:disabled").count(), 0, "a key not on the list yet");
+        assert.equal(await rows.count(), 3, "the list stays as it was");
+        await untranslated(page, lang, ".row-menu");
+        assert.deepEqual(await wide(page), { page: false, over: [] });
+        await stillClick(page, menu.locator(".rm-item").first());
+        await until(() => asked.includes("copy " + SECRET));
+        assert.equal(await menu.count(), 0, "the menu closes");
+
+        await rightClick(rows.first());
+        await menu.waitFor();
+        await stillClick(page, menu.locator(".rm-item").nth(1));
+        await until(() => asked.includes("allow " + KEY));
+        if (lang === "en") await page.waitForFunction(() => document.querySelector("#status")?.textContent === "Sent as written in new messages; earlier ones stay masked, so the cache still holds");
+        await untranslated(page, lang, "#status");
+        assert.equal(await rows.count(), 3, "still on By value");
+
+        // one of the user's Masked words: Never mask is off and says why
+        await rightClick(rows.nth(1));
+        await menu.waitFor();
+        assert.equal(await menu.locator(".rm-item:disabled").count(), 1);
+        if (lang === "en") assert.match(await menu.locator(".rm-item:disabled").innerText(), /One of your Masked words/);
+        await untranslated(page, lang, ".row-menu");
+        await page.keyboard.press("Escape");
+        assert.equal(await menu.count(), 0);
+
+        // a value from before a restart: nothing to copy, no menu
+        await rightClick(rows.nth(2));
         assert.equal(await menu.count(), 0);
         assert.equal(asked.filter((a) => a.startsWith("allow")).length, 1, "nothing more was put on the list");
         assert.deepEqual(errors, []);

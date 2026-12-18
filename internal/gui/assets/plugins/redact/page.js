@@ -717,7 +717,8 @@ function maskRecordRow(r) {
 }
 
 // the values masked most, as the summary ranks them: what a facet can
-// narrow them by; one opens the requests with its kind
+// narrow them by; one opens the requests with its kind, and a right-click
+// opens the same menu as a value in one request
 function maskValueList(box, sum) {
   const f = maskL.facet;
   const vs = (sum?.values || []).filter((v) => (!maskL.kind || v.kind === maskL.kind) && (f !== "secret" || MASK_SECRET_KINDS.includes(v.kind)) && (f !== "rule" && f !== "model" || v.by === f) && f !== "blocked");
@@ -737,6 +738,13 @@ function maskValueList(box, sum) {
     c.append(el("span", "i", String(i + 1).padStart(2, "0")), el("span", "sh", sh), kind, el("span", "by", maskByName(v.by)), bar, el("span", "x", fmtN(v.n)));
     maskTipOn(c, { p: v.p, kind: v.kind, by: v.by, meta: t(v.requests === 1 ? "In 1 request, {when}" : "In {n} requests, most recently {when}", { n: fmtN(v.requests), when: ago(v.last) }) });
     c.onclick = () => { maskL.mode = "req"; maskNarrow({ kind: v.kind, facet: "" }); };
+    // a right-click opens a request's value menu here too (cxzlw on
+    // Discord): Copy it, or put it on Never mask, while this magpie still
+    // knows it
+    c.oncontextmenu = (e) => {
+      e.preventDefault();
+      maskValue(v.p).then((s) => { if (typeof s === "string" && c.isConnected) maskValueMenu(c, { p: v.p, b: v.by }, { vals: maskValues }); });
+    };
     list.append(c);
   }
   box.append(head, list);
