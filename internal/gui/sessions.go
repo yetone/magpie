@@ -125,7 +125,7 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 		// told so without the rows being made, encoded and hashed again,
 		// ~60% of an unchanged poll's ~22 MB over ~17k real sessions
 		logV, logKnown := usage.LogVersion()
-		now := listTag{log: logV, drawn: drawn.String(), names: provider.UsageNamesKey() + sessions.HiddenStamp()}
+		now := listTag{log: logV, drawn: drawn.String(), names: provider.UsageNamesKey() + sessions.HiddenStamp(), effort: codexEffortHas(usage.All)}
 		made := -1
 		listTags.Lock()
 		if t, ok := listTags.m[n]; ok && logKnown && t.same(now) && r.Header.Get("X-Magpie-Had") == t.tag {
@@ -165,7 +165,7 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 		})
 		var modelEffort map[string][]sessions.ModelEffort
 		if codex {
-			modelEffort = usage.CodexModelEffort(usage.All)
+			modelEffort = codexEffortNow(usage.All)
 		}
 		since := time.Now()
 		for i := range out.Sessions {
@@ -280,7 +280,7 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 			return
 		}
 		if s.Agent == "codex" {
-			addCodexModelEffort(&s, usage.CodexModelEffort(usage.All))
+			addCodexModelEffort(&s, codexEffortNow(usage.All))
 		}
 		j := sessionJSON{Session: s, Name: s.Agent, Icon: "generic"}
 		for _, a := range looksAll() {
@@ -719,11 +719,14 @@ type listTag struct {
 	log   uint64 // usage.LogVersion
 	drawn string // the agents' names and icons, and the folders
 	names string // usage aliases and found groups' public ids
-	tag   string
+	// Codex's effort was kept: an answer made while its first was built
+	// went without it (codexEffortNow), and the next has it
+	effort bool
+	tag    string
 }
 
 func (t listTag) same(u listTag) bool {
-	return t.log == u.log && t.drawn == u.drawn && t.names == u.names
+	return t.log == u.log && t.drawn == u.drawn && t.names == u.names && t.effort == u.effort
 }
 
 // sameStats is whether a and b would be sent the same: a read again
@@ -795,7 +798,7 @@ func writeOverview(rw http.ResponseWriter, days int, agentID, model, cwd string)
 				period = p
 			}
 		}
-		effort = usage.CodexModelEffort(period)
+		effort = codexEffortNow(period)
 	}
 	body := k.body
 	if body == nil || reflect.ValueOf(effort).UnsafePointer() != reflect.ValueOf(k.effort).UnsafePointer() {

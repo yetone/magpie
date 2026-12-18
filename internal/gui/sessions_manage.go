@@ -262,7 +262,7 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 			}
 			var modelEffort map[string][]sessions.ModelEffort
 			if out.Agent == "codex" {
-				modelEffort = usage.CodexModelEffort(usage.All)
+				modelEffort = codexEffortNow(usage.All)
 			}
 			for i := range list {
 				addCodexModelEffort(&list[i].Session, modelEffort)

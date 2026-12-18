@@ -2217,7 +2217,18 @@ copies of its answer (`sharedCalls`), and reads run one at a time.
 model and effort (`usage.CodexModelEffort`) is built from Codex's calls
 and the gateway's records alone, since only those name a Codex actor.
 It is built once at a time per period, and an ask while it builds gets
-the last answer for the same home. The answer is kept when usage.jsonl is
+the last answer for the same home. A period's first build reads every
+call: after an update that re-keys the call cache (a change to
+`rowSource`'s files) that was minutes of a first Sessions open on a long
+history, since the list, the one session and the overview waited for it
+(Norethcy on X). They don't any more (`codexEffortNow` in
+`internal/gui/sessions_codex.go`): with no answer kept for the period
+(`usage.CodexModelEffortHas`), the warm-up's last step builds All's, and
+past the warm-up the ask begins one build in the background, waits for
+it up to 2 s and answers without `model_effort` after that. The list's
+tag names whether it had the effort, so the page's next ask (the timer or
+a return) is given the list with it, not "the same". Verification:
+`TestSessionsAnswerBeforeCodexEffort`. The answer is kept when usage.jsonl is
 missing or grows during the build, and up to 8 periods are kept. The page
 asks for an overview it is already waiting for only once (`sessOverview`
 in `plugins/usage/page.js`). Before this, each ask during the gateway's
