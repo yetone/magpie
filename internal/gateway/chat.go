@@ -1898,6 +1898,17 @@ func (d *chatDecoder) decode(data string, emit func(Event)) error {
 		d.giveHeld(emit)
 		return nil
 	}
+	if d.started {
+		if p, ok := chatDeltaInPlace(data); ok {
+			d.piece(p.index, p.think, p.text, emit)
+			return nil
+		}
+	}
+	return d.decodeWhole(data, emit)
+}
+
+// decodeWhole is decode by decoding the chunk whole.
+func (d *chatDecoder) decodeWhole(data string, emit func(Event)) error {
 	var ch struct {
 		ID      string `json:"id"`
 		Model   string `json:"model"`
@@ -1976,12 +1987,8 @@ func (d *chatDecoder) decode(data string, emit func(Event)) error {
 		// index. A missing, null, or malformed index says nothing about
 		// which choice this chunk belongs to, so it cannot select or reject
 		// one. Passthrough still relays every choice unchanged.
-		if index, ok := chatChoiceIndex(c.Index); ok {
-			if d.choice == "" {
-				d.choice = index
-			} else if index != d.choice {
-				continue
-			}
+		if !d.ours(c.Index) {
+			continue
 		}
 		// Some relays send the same thought under both names; one is enough.
 		t := c.Delta.ReasoningContent
@@ -2000,19 +2007,11 @@ func (d *chatDecoder) decode(data string, emit func(Event)) error {
 		} else {
 			decodeJSON(c.Delta.Content, &content)
 		}
-		if t != "" {
-			emit(Event{Kind: KThink, Text: t})
-			if !d.thought && d.lead == "" {
-				// a reply whose thinking has a field of its own doesn't
-				// also give it in its text: a <think> there is the
-				// model's words (#2634)
-				d.past = true
-			}
-		}
 		if c.Delta.ExtraContent.Google.Thought {
+			d.said(t, "", emit)
 			d.markedThought(content, emit)
-		} else if content != "" {
-			d.text(content, emit)
+		} else {
+			d.said(t, content, emit)
 		}
 		if len(c.Delta.ToolCalls) > 0 {
 			d.end(emit)
@@ -2034,6 +2033,45 @@ func (d *chatDecoder) decode(data string, emit func(Event)) error {
 		emit(Event{Kind: KUsage, Usage: ch.Usage.streamed(&d.prompt)})
 	}
 	return nil
+}
+
+// ours is whether a choice of this index is the reply's: translation has
+// one reply, the first readable choice index. A missing, null, or
+// malformed index says nothing about which choice a chunk belongs to, so
+// it cannot select or reject one.
+func (d *chatDecoder) ours(index json.RawMessage) bool {
+	if i, ok := chatChoiceIndex(index); ok {
+		if d.choice == "" {
+			d.choice = i
+		} else if i != d.choice {
+			return false
+		}
+	}
+	return true
+}
+
+// said gives a choice's reasoning, then its text.
+func (d *chatDecoder) said(think, text string, emit func(Event)) {
+	if think != "" {
+		emit(Event{Kind: KThink, Text: think})
+		if !d.thought && d.lead == "" {
+			// a reply whose thinking has a field of its own doesn't
+			// also give it in its text: a <think> there is the
+			// model's words (#2634)
+			d.past = true
+		}
+	}
+	if text != "" {
+		d.text(text, emit)
+	}
+}
+
+// piece is a chunk chatDeltaInPlace read: one choice of reasoning or text,
+// no call, no finish.
+func (d *chatDecoder) piece(index json.RawMessage, think, text string, emit func(Event)) {
+	if d.ours(index) {
+		d.said(think, text, emit)
+	}
 }
 
 // heldCall is a tool call whose fragments came by turns with another's,
