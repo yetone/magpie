@@ -1,0 +1,159 @@
+// Run with Node's test runner and Playwright on the module path; see README.md.
+// A plugin's page tab in the sidebar has a right-click menu with Remove
+// (chen on Discord, 12-18): the app's own row menu, its one item naming
+// the plugin. Remove asks in the dialog the Plugins page's row asks in,
+// with the row's words, and only a yes calls plugins/remove with that
+// plugin's spec; Cancel (or Escape) calls nothing. A plugin a
+// subscription runs on names it in the ask, as the row's own ask does.
+// The menu is stepped by the keyboard as the agent rows' is. A built-in
+// page's tab has no such menu. At 1200px and in the narrow sidebar
+// (800px, picked as a reader picks it), in English and Chinese, on Chromium and WebKit; `MAGPIE_ASSETS` points at
+// older assets to see it fail, `BROWSER`, `LANGS` and `WIDTHS` narrow a
+// run. The API is faked.
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { test } = require("node:test");
+const { chromium, webkit } = require("playwright");
+
+const assets = path.resolve(process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets"));
+const langs = process.env.LANGS ? process.env.LANGS.split(",") : ["en", "zh"];
+const widths = process.env.WIDTHS ? process.env.WIDTHS.split(",").map(Number) : [1200, 800];
+
+const W = {
+  en: {
+    item: (n) => `Remove ${n}…`, title: (n) => `Remove ${n}?`, yes: "Remove", no: "Cancel",
+    plain: "Removes the plugin and what it installed; its sign-ins are kept until you sign out",
+    moved: "Cursor stops working until the plugin is installed again. Its accounts are kept.",
+  },
+  zh: {
+    item: (n) => `移除 ${n}…`, title: (n) => `移除 ${n}？`, yes: "移除", no: "取消",
+    plain: "移除插件及其安装的内容；它的登录会保留，直到你退出登录",
+    moved: "Cursor 会停用，直到再次安装插件。它的账号会保留。",
+  },
+};
+
+// two plugins with a page each; the chat one serves Cursor's accounts
+function server(lang, asked) {
+  const installed = [
+    { spec: "@acme/opencode-fingerprint", ownName: "Fingerprint", version: "1.0.0", providers: [] },
+    { spec: "@acme/opencode-chat", ownName: "Chat", version: "2.0.0", providers: ["cursor"], moved: ["cursor"] },
+  ];
+  const pageOf = (e) => {
+    const n = e.ownName.toLowerCase();
+    return { spec: e.spec, name: e.spec, key: "plugin-" + n, title: e.ownName, reads: [], url: `/_magpie/plugin/${"a".repeat(32)}/${n}.html` };
+  };
+  return async (route) => {
+    const req = route.request(), url = new URL(req.url());
+    const json = (data) => route.fulfill({ json: data });
+    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = ${JSON.stringify({ lang, theme: "light", web: true })};` });
+    if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
+    if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light" } });
+    if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true }, plugins: [] });
+    if (url.pathname === "/api/groups") return json({ groups: [], pools: [] });
+    if (url.pathname === "/api/plugins") return json({ bun: true, bunVersion: "1.3.0", plugins: installed });
+    if (url.pathname === "/api/plugins/remove") {
+      const b = req.postDataJSON();
+      asked.push(b);
+      installed.splice(installed.findIndex((e) => e.spec === b.spec), 1);
+      return json({});
+    }
+    if (url.pathname === "/api/plugin-pages") return json(installed.map(pageOf));
+    if (url.pathname === "/api/plugin-panels") return json([]);
+    if (url.pathname.startsWith("/_magpie/plugin/")) return route.fulfill({ contentType: "text/html", body: "<!doctype html><p>page</p>" });
+    if (url.pathname.startsWith("/api/")) return json({});
+    if (url.host !== "magpie.test") return route.fulfill({ status: 404, body: "" });
+    const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
+    const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];
+    try { await route.fulfill({ body: await fs.readFile(file), contentType }); } catch { await route.fulfill({ status: 404, body: "" }); }
+  };
+}
+
+const tab = (page, key) => page.locator(`#nav button[data-view="${key}"]`);
+const menu = (page) => page.locator(".pop.row-menu");
+const dialog = (page) => page.locator("dialog.action-confirm[open]");
+// two frames: what a right-click draws at once is drawn by then
+const frames = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: a plugin's page tab removes its plugin from a right-click`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const lang of langs) for (const width of widths) await t.test(`${lang} ${width}px`, async () => {
+      const w = W[lang], asked = [];
+      const context = await browser.newContext({ viewport: { width, height: 760 } });
+      // under 1000px the sidebar is the reader's pick (the top strip folds
+      // plugin pages under More)
+      if (width < 1000) await context.addInitScript(() => { try { localStorage.setItem("magpie.navLayout", "side"); } catch {} });
+      const page = await context.newPage();
+      page.setDefaultTimeout(8000);
+      page.setDefaultNavigationTimeout(60000);
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.route("**/*", server(lang, asked));
+      await page.goto("http://magpie.test/");
+      await tab(page, "plugin-chat").waitFor();
+      assert.equal(await page.evaluate(() => document.body.classList.contains("side-nav")), true, "the sidebar");
+      // whether the right-click's own menu was kept from showing
+      await page.evaluate(() => document.addEventListener("contextmenu", (e) => { window.cmTaken = e.defaultPrevented; }));
+
+      // a built-in page's tab: no menu of magpie's, the browser's own left alone
+      for (const key of ["agents", "plugins"]) {
+        await tab(page, key).click({ button: "right" });
+        await frames(page);
+        assert.equal(await page.evaluate(() => window.cmTaken), false, key + ": the right-click is left to the browser");
+        assert.equal(await menu(page).count(), 0, key + ": no menu");
+        await page.keyboard.press("Escape");
+      }
+
+      // the menu: one item, naming the plugin, inside the window
+      const fp = tab(page, "plugin-fingerprint");
+      await fp.click({ button: "right" });
+      await menu(page).waitFor();
+      assert.equal(await page.evaluate(() => window.cmTaken), true);
+      const items = menu(page).locator(".rm-item");
+      assert.deepEqual(await items.allInnerTexts(), [w.item("Fingerprint")]);
+      const box = await menu(page).boundingBox();
+      assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= 760, "the menu is in the window");
+      assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("rm-item")), true, "the menu takes the focus, as an agent row's does");
+
+      // Cancel: nothing removed, the tab stays
+      await items.first().click();
+      await dialog(page).waitFor();
+      assert.equal(await menu(page).count(), 0, "the menu closes");
+      assert.equal((await dialog(page).locator("h2").innerText()).trim(), w.title("Fingerprint"));
+      assert.equal((await dialog(page).locator("p").innerText()).trim(), w.plain);
+      assert.deepEqual(await dialog(page).locator(".bar button").allInnerTexts(), [w.no, w.yes]);
+      await dialog(page).locator("button", { hasText: w.no }).click();
+      await dialog(page).waitFor({ state: "detached" });
+      // ...and Escape, from the keyboard: Enter on the menu's focused item
+      await fp.click({ button: "right" });
+      await menu(page).waitFor();
+      await page.keyboard.press("Enter");
+      await dialog(page).waitFor();
+      await page.keyboard.press("Escape");
+      await dialog(page).waitFor({ state: "detached" });
+      assert.deepEqual(asked, [], "nothing is removed without a yes");
+      assert.equal(await fp.count(), 1);
+
+      // a plugin a subscription runs on: the ask names it, as the row's does
+      await tab(page, "plugin-chat").click({ button: "right" });
+      await menu(page).locator(".rm-item", { hasText: w.item("Chat") }).click();
+      await dialog(page).waitFor();
+      assert.equal((await dialog(page).locator("p").innerText()).trim(), w.moved);
+      await dialog(page).locator("button", { hasText: w.no }).click();
+      await dialog(page).waitFor({ state: "detached" });
+      assert.deepEqual(asked, []);
+
+      // yes: that plugin, and only it, is removed, and its tab goes
+      await fp.click({ button: "right" });
+      await menu(page).locator(".rm-item").click();
+      await dialog(page).locator("button", { hasText: w.yes }).click();
+      await fp.waitFor({ state: "detached" });
+      assert.deepEqual(asked, [{ spec: "@acme/opencode-fingerprint" }]);
+      assert.equal(await tab(page, "plugin-chat").count(), 1, "the other plugin's tab stays");
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
+  });
+}

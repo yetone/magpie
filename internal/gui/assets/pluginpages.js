@@ -251,6 +251,8 @@
     b.append(el("span", "", titled(e)));
     b.onclick = () => { if (b.dataset.dragged) return; show(e.key); b.blur(); };
     b.addEventListener("pointerdown", (ev) => hold(b, ev));
+    // its plugin removed from here (chen on Discord): pluginpagemenu.js
+    b.oncontextmenu = (ev) => { ev.preventDefault(); import("./pluginpagemenu.js").then((m) => m.open(b, pages.get(e.key)?.entry || e, ev)).catch(statusErr); };
     return b;
   }
 
