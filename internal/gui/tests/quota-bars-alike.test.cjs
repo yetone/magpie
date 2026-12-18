@@ -2,7 +2,9 @@
 // normalcoder_ on X: the Routing page's quota bars were grey and black while
 // the Usage overview's are blue, and in a Usage card with several accounts
 // one account ran into the next. Routing's bars are Usage's .quota-track,
-// the same track and fill in light and dark; and in Usage every account
+// the same track in light and dark, alike for every account; their fill is
+// neutral grey, as the same account's meters on Providers (chen on Discord:
+// a colour there reads as something a request did); and in Usage every account
 // after the first has a hairline over it, whatever the one before ends
 // with (here a check-in row, which no list of row kinds named). Every
 // language, wide and narrow; no backend, the API is faked here.
@@ -57,7 +59,7 @@ function serve(lang, theme) {
 }
 
 // each bar's track and fill colours, beside the Usage overview's .quota-track
-// drawn on the same page
+// and a Providers account meter's fill (.acc .aq-track) drawn on the same page
 const bars = (page, sel) => page.evaluate((sel) => {
   const probe = document.createElement("div");
   probe.className = "quota-track";
@@ -65,10 +67,16 @@ const bars = (page, sel) => page.evaluate((sel) => {
   document.body.append(probe);
   const usage = { track: getComputedStyle(probe).backgroundColor, fill: getComputedStyle(probe.firstChild).backgroundColor };
   probe.remove();
+  const acc = document.createElement("div");
+  acc.className = "acc";
+  acc.innerHTML = '<span class="aq-w"><span class="aq-track"><i></i></span></span><span class="aq-w full"><span class="aq-track"><i></i></span></span>';
+  document.body.append(acc);
+  const [grey, full] = [...acc.querySelectorAll("i")].map((i) => getComputedStyle(i).backgroundColor);
+  acc.remove();
   const seen = [...document.querySelectorAll(sel)].filter((b) => b.offsetParent).map((b) => ({
-    track: getComputedStyle(b).backgroundColor, fill: getComputedStyle(b.querySelector("i")).backgroundColor,
+    track: getComputedStyle(b).backgroundColor, fill: getComputedStyle(b.querySelector("i")).backgroundColor, full: b.classList.contains("full"),
   }));
-  return { usage, seen };
+  return { usage, grey, full, seen };
 }, sel);
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -111,14 +119,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         }
         const u = await bars(page, "#subscriptionUsage .quota-track");
         assert.ok(u.seen.length > 0, `${at}: Usage draws bars`);
-        for (const b of u.seen) assert.deepEqual(b, u.usage, `${at}: Usage's bars`);
+        for (const b of u.seen) assert.deepEqual({ track: b.track, fill: b.fill }, u.usage, `${at}: Usage's bars`);
 
         await page.goto("http://magpie.test/?view=routing");
         await page.locator(".rt-act .bar").first().waitFor();
-        for (const sel of [".rt-accts li:not(.nobar) > .bar", ".rt-act > .bar"]) {
+        for (const sel of [".rt-accts li:not(.nobar) > .bar", ".rt-act > .bar", ".rt-accts .wins .quota-track", ".rt-act .wq .quota-track"]) {
           const r = await bars(page, sel);
-          assert.ok(r.seen.length > 0, `${at}: Routing draws ${sel}`);
-          for (const b of r.seen) assert.deepEqual(b, r.usage, `${at}: Routing's ${sel} is coloured as Usage's bars`);
+          if (sel.includes("> .bar")) assert.ok(r.seen.length > 0, `${at}: Routing draws ${sel}`);
+          assert.notEqual(r.grey, r.usage.fill, `${at}: the probe tells grey from Usage's fill`);
+          for (const b of r.seen) {
+            assert.equal(b.track, r.usage.track, `${at}: Routing's ${sel} has Usage's track`);
+            assert.equal(b.fill, b.full ? r.full : r.grey, `${at}: Routing's ${sel} is filled neutral grey, as Providers' meters`);
+          }
         }
         // the account that answered is told by its frame and dot, its bar
         // the same as the others'

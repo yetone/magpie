@@ -195,9 +195,13 @@
 /* the session an account answers (connor_yang on Discord): one line cut
    short, also where a narrow stage lets the status wrap */
 .rt-accts :is(em, .pick) .ses { display: inline-block; max-width: 100%; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
-/* an account's bar is Usage's .quota-track (app.css), its colours the
-   same in either theme (normalcoder_ on X: grey and black here, blue
-   there); only its size and place are the stage's */
+/* an account's bar is Usage's .quota-track (app.css), alike for every
+   account and in either theme (normalcoder_ on X: grey, black for the
+   one that answered); only its size, place and fill are the stage's.
+   The fill is neutral grey, as the same account's meters on Providers
+   (.aq-track): here colour tells what a request did (chen on Discord) */
+:is(.rt-accts, .rt-act) .quota-track i { background: var(--fg-2); }
+:is(.rt-accts, .rt-act) .quota-track.full i { background: var(--fg); }
 .rt-accts .bar { grid-column: 2 / 4; height: var(--px3); }
 .rt-accts .bar i { width: 0; transition: width .4s; }
 .rt-accts li.nobar .bar { display: none; }
