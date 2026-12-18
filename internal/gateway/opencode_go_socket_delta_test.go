@@ -153,6 +153,46 @@ func ocgoChatTurns(t *testing.T, f *fakeSocketBackend) {
 	}
 }
 
+// #9501 (dongkid), #10640: OpenCode's gateway takes previous_response_id
+// but never names it in response.created. Held to that echo, its first
+// delta was thrown away and the conversation went whole; at OpenCode a
+// missing echo hands the reply on, while another relay is still held to
+// it (TestRelayDeltaNotAnsweredAsOneGoesWhole).
+func TestOpenCodeDeltaHandedOnWithoutItsEcho(t *testing.T) {
+	f := ocgoRelay(t)
+	reply := f.frames
+	f.frames = func(turn socketTurn) []string {
+		frames := reply(turn)
+		created := gjson.Parse(frames[0])
+		if !created.Get("response.previous_response_id").Exists() {
+			return frames
+		}
+		frames[0] = fmt.Sprintf(`{"type":"response.created","response":{"id":%q,"object":"response","status":"in_progress","output":[]}}`, created.Get("response.id").String())
+		return frames
+	}
+	was := codexEcholess
+	t.Cleanup(func() { codexEcholess = was })
+	codexEcholess = func(host string) bool { return strings.HasPrefix(host, "127.0.0.1:") }
+	ocgoChatTurns(t, f)
+}
+
+func TestCodexEcholessIsOpenCodeOnly(t *testing.T) {
+	for host, want := range map[string]bool{
+		"opencode.ai":         true,
+		"OpenCode.ai":         true,
+		"zen.opencode.ai":     true,
+		"opencode.ai:443":     true,
+		"api.openai.com":      false,
+		"opencode.ai.example": false,
+		"notopencode.ai":      false,
+		"relay.example":       false,
+	} {
+		if got := codexEcholess(host); got != want {
+			t.Errorf("codexEcholess(%q) = %v, want %v", host, got, want)
+		}
+	}
+}
+
 // OpenCode on @ai-sdk/openai: Responses, each turn its history with the
 // reasoning magpie handed it (one summary, nothing sealed) and the calls,
 // and max_output_tokens lowered as the prompt grows.

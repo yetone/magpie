@@ -102,6 +102,21 @@ var (
 	codexNoDelta = map[string]time.Time{}
 )
 
+// codexEcholess says whether host (a host[:port]) answers a delta without
+// naming its previous_response_id in response.created. OpenCode's gateway
+// (opencode.ai and its subdomains) takes the id and answers from the
+// conversation it names, but never echoes it: a plugin on the same
+// endpoint, key and socket asked "remember 4173", then "what number?",
+// then "+1", as deltas, and was answered 4173, then 4174 (dongkid on
+// #9501). Held to the echo, every delta to it was thrown away and its
+// conversation went whole (#9501, #10640). A stale id is still caught:
+// OpenCode answers it with an error frame (previous_response_not_found),
+// and an error frame on a kept socket sends the turn whole on a new one.
+// A package var so a test can name its own host.
+var codexEcholess = func(host string) bool {
+	return provider.OpenCodeURL("https://" + host)
+}
+
 // codexDeltaIgnored notes that k's host answered k's conversation's turn
 // sent after previous_response_id without saying it followed that
 // response, as a relay that drops the field would; that conversation's
@@ -707,7 +722,7 @@ func (t codexSocket) turn(req *http.Request, k *codexKept, msg []byte, shape *co
 				return res, nil
 			}
 		}
-		if after != "" && kind != "codex.rate_limits" && kind != "codex.response.metadata" &&
+		if after != "" && !codexEcholess(k.host) && kind != "codex.rate_limits" && kind != "codex.response.metadata" &&
 			(kind != "response.created" || topGet(frame, "response").Get("previous_response_id").String() != after) {
 			// a relay that answers the new input alone as a whole
 			// conversation: nothing has been handed on, and the turn goes
