@@ -33070,7 +33070,7 @@ const I18N = {
     "Group": "그룹화",
     "{n} couldn't be checked: {error}": "{n}개를 확인하지 못했어요: {error}",
     "Not checked": "확인 안 됨",
-    "Remove {name}?": "{name} 계정을 제거할까요?",
+    "Remove {name}?": "{name}을(를) 제거할까요?",
     "Uninstall…": "설치 제거…",
     "Uninstall magpie": "magpie 설치 제거",
     "Disconnects every agent, putting back what each had, then removes magpie's service and files": "모든 에이전트 연결을 끊고 각자의 원래 설정을 되돌린 뒤, magpie 서비스와 파일을 제거해요",
