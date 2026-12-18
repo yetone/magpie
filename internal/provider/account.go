@@ -174,6 +174,16 @@ func (p Provider) ListedAPIs(model string) []Protocol {
 			return out
 		}
 	}
+	// Model Studio's Anthropic-compatible Messages API serves the models
+	// Alibaba deploys itself (kimi-k3.1-pro, glm-5.4), never those it
+	// forwards to their own vendor, named vendor/model (kimi/kimi-k3.1-pro,
+	// MiniMax/MiniMax-M4, ZHIPU/GLM-5.4): its docs give those on compatible
+	// mode's chat completions alone, and on Messages they are "does not
+	// exist" (#10597, flyyang100). The name goes out as it is either way:
+	// without its prefix it is Alibaba's own deployment, another model.
+	if p.Chat != "" && strings.Contains(model, "/") && p.DashScope() {
+		return []Protocol{Chat}
+	}
 	// the model Copilot's Auto picked may be one it lists for no picker
 	if p.ID == "copilot" {
 		if apis := copilotSeenAPIs(model); len(apis) > 0 {

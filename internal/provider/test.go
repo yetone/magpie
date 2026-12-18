@@ -829,6 +829,17 @@ func (p Provider) testOneOn(ctx context.Context, client, model string, acct Prov
 		b, _ := json.Marshal(map[string]any{"model": model, "prompt": "a dot", "n": 1, "quality": "low"})
 		return probe(ctx, p, Chat, strings.TrimRight(p.Base(Responses), "/")+"/images/generations", b, model, drawWait)
 	}
+	if client == ClientClaudeCode {
+		// a model its vendor serves on no Messages API (DashScope's
+		// kimi/kimi-k3.1-pro, #10597) is what the gateway translates
+		// Claude Code's requests for, onto the API that serves it and
+		// without Claude Code's headers, which go on Messages alone: it is
+		// tested as the gateway asks it, not on Messages, where it is
+		// refused whatever its key
+		if apis := p.APIs(model); apis != nil && !slices.Contains(apis, Anthropic) {
+			client, ctx = "", TestAs(ctx, "")
+		}
+	}
 	if p.testsTranslated() || client == "" && p.pluginTranslated(model) {
 		return p.testTranslated(ctx, model)
 	}
