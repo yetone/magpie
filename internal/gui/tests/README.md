@@ -1,3 +1,17 @@
+# Theme switch in one frame
+
+`theme-one-frame.test.cjs` checks that a change of theme reaches every
+region in the same frame (chen on Discord: the top bar and the sidebar
+around Settings' own pages came tenths of a second after the rest). On
+Settings › General with the sidebar shown, light to dark and back, then
+the system's appearance changing under "System", every shown element has
+its final background, text and border colour in the first frame that
+changed (Chromium gets one more for a system change: it can draw a frame
+of it before the page is told); the sidebar, the top bar and Settings'
+head are among what changed, and a hover's own transition is still there
+after. Chromium and WebKit; `MAGPIE_ASSETS` selects older assets to see it
+fail, `BROWSER` narrows a run.
+
 # Dropdown browser regression
 
 `library-bring-in-pinned.test.cjs` checks that Bring in stays at the foot

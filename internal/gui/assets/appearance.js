@@ -19,8 +19,9 @@ window.lookPaint = async function () {
     if (!st) document.head.append((st = Object.assign(document.createElement("style"), { id: "lookCSS" })));
     st.textContent = r.css || "";
     if (r.mark) markApp(r.mark);
-    // the accent is in the panel's tint and the title bar too
-    if (typeof tintPanel == "function") tintPanel(0);
+    // shown everywhere in one frame (app.js themeSwap), the panel's tint and
+    // the title bar too
+    window.themeSwap?.();
   } catch { /* the look stays as drawn */ }
 };
 
