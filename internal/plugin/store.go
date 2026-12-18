@@ -83,6 +83,74 @@ type List struct {
 	// party's package never takes one from a community plugin (auths in
 	// host.js).
 	Prefer map[string]string `json:"prefer,omitempty"`
+	// Left is what the plugins the user removed had of theirs, set aside
+	// by package (Remove) and put back when that package is installed
+	// again (add), so a plugin removed by mistake costs nothing (chen on
+	// Discord). The leftKeep removed last are kept.
+	Left []Left `json:"left,omitempty"`
+}
+
+// Left is a removed plugin's entry, as the user had it: its options (a
+// page's own among them), on or off, its automatic updates, the provider
+// ids picked for it (Prefer) and its place in the list, which is the
+// sidebar's order of the plugins' pages before any drag. Package is its
+// PackageName, as providers.json's pluginLeft keeps its picks.
+type Left struct {
+	Package    string         `json:"package"`
+	Options    map[string]any `json:"options,omitempty"`
+	Off        bool           `json:"off,omitempty"`
+	AutoUpdate string         `json:"autoUpdate,omitempty"`
+	Prefer     []string       `json:"prefer,omitempty"`
+	At         int            `json:"at"`
+}
+
+// leftKeep is how many removed plugins' entries are kept: each holds a
+// plugin's options, up to MaxOptions.
+const leftKeep = 20
+
+// setLeft sets aside e, at i in l.Plugins, as Left: one set aside before
+// for its package gives way to it.
+func setLeft(l *List, e Entry, i int) {
+	key := PackageName(e.Spec)
+	var ids []string
+	for id, s := range l.Prefer {
+		if s == e.Spec {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	l.Left = slices.DeleteFunc(l.Left, func(x Left) bool { return x.Package == key })
+	l.Left = append(l.Left, Left{Package: key, Options: cloneMap(e.Options), Off: e.Off, AutoUpdate: e.AutoUpdate, Prefer: ids, At: i})
+	if n := len(l.Left) - leftKeep; n > 0 {
+		l.Left = slices.Delete(l.Left, 0, n)
+	}
+}
+
+// takeLeft puts back what was set aside of the package pkg into e, a new
+// entry of spec, and gives the place it had in l.Plugins (len, the end,
+// for none). A provider id picked for another plugin since stays that
+// plugin's. The record is used up: what the user sets after is theirs.
+func takeLeft(l *List, e *Entry, spec, pkg string) int {
+	j := slices.IndexFunc(l.Left, func(x Left) bool { return x.Package == pkg })
+	if j < 0 {
+		return len(l.Plugins)
+	}
+	x := l.Left[j]
+	l.Left = slices.Delete(l.Left, j, j+1)
+	if len(l.Left) == 0 {
+		l.Left = nil
+	}
+	e.Options, e.Off, e.AutoUpdate = x.Options, x.Off, x.AutoUpdate
+	for _, id := range x.Prefer {
+		if _, taken := l.Prefer[id]; taken {
+			continue
+		}
+		if l.Prefer == nil {
+			l.Prefer = map[string]string{}
+		}
+		l.Prefer[id] = spec
+	}
+	return min(max(x.At, 0), len(l.Plugins))
 }
 
 var listMu sync.Mutex
@@ -283,7 +351,22 @@ func LoadNow() (List, error) {
 }
 
 func cloneList(l List) List {
-	return List{Plugins: clonePlugins(l.Plugins), Config: cloneMap(l.Config), Prefer: maps.Clone(l.Prefer)}
+	return List{Plugins: clonePlugins(l.Plugins), Config: cloneMap(l.Config), Prefer: maps.Clone(l.Prefer), Left: cloneLeft(l.Left)}
+}
+
+// cloneLeft copies the entries set aside, their options and picks with
+// them.
+func cloneLeft(ls []Left) []Left {
+	if ls == nil {
+		return nil
+	}
+	out := make([]Left, len(ls))
+	for i, x := range ls {
+		out[i] = x
+		out[i].Options = cloneMap(x.Options)
+		out[i].Prefer = slices.Clone(x.Prefer)
+	}
+	return out
 }
 
 // clonePlugins copies the entries, their options with them.
@@ -780,8 +863,11 @@ func add(ctx context.Context, spec, version string) (Entry, error) {
 		}
 		l.Plugins[i] = e
 	} else {
+		// installed again: what the user had of it when it was removed,
+		// in its old place; the date is this install's
+		at := takeLeft(&l, &e, spec, PackageName(spec))
 		e.AddedAt = time.Now().UTC()
-		l.Plugins = append(l.Plugins, e)
+		l.Plugins = slices.Insert(l.Plugins, at, e)
 	}
 	if err := save(l); err != nil {
 		return Entry{}, err
@@ -952,6 +1038,7 @@ func Remove(ctx context.Context, name string) error {
 		return fmt.Errorf("no plugin %q", name)
 	}
 	e := l.Plugins[i]
+	setLeft(&l, e, i)
 	l.Plugins = slices.Delete(l.Plugins, i, i+1)
 	maps.DeleteFunc(l.Prefer, func(_, s string) bool { return s == e.Spec })
 	err = save(l)

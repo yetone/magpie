@@ -41,6 +41,46 @@ func TestPluginPagesArrangeKept(t *testing.T) {
 	}
 }
 
+// A drag made while a plugin is removed or off, so its page isn't in the
+// sidebar to be sent, keeps that page's place: installed again (chen on
+// Discord) its tab is back after the one it followed, not last.
+func TestPluginPagesArrangeKeepsAbsentPages(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	t.Setenv("APPDATA", filepath.Join(h, "AppData", "Roaming"))
+	t.Setenv("LOCALAPPDATA", filepath.Join(h, "AppData", "Local"))
+	post := func(body string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		Handler(nil, nil).ServeHTTP(rec, httptest.NewRequest("POST", "/api/plugin-pages/arrange", strings.NewReader(body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", body, rec.Code, rec.Body)
+		}
+	}
+	post(`{"order":["plugin-a","plugin-b","plugin-c","plugin-d"]}`)
+	// b removed, d turned off: c dragged to the top, d after it still
+	post(`{"order":["plugin-c","plugin-a"]}`)
+	want := []string{"plugin-c", "plugin-d", "plugin-a", "plugin-b"}
+	if got := settings.Load().PluginPageOrder; !slices.Equal(got, want) {
+		t.Fatalf("order %v, want %v", got, want)
+	}
+	// every page back, and a dragged to the end: what is sent is the order
+	post(`{"order":["plugin-c","plugin-b","plugin-d"," plugin-a"]}`)
+	want = []string{"plugin-c", "plugin-b", "plugin-d", "plugin-a"}
+	if got := settings.Load().PluginPageOrder; !slices.Equal(got, want) {
+		t.Fatalf("order %v, want %v", got, want)
+	}
+	// a page first in the order before, gone, stays first
+	post(`{"order":["plugin-d","plugin-b","plugin-a"]}`)
+	want = []string{"plugin-c", "plugin-d", "plugin-b", "plugin-a"}
+	if got := settings.Load().PluginPageOrder; !slices.Equal(got, want) {
+		t.Fatalf("order %v, want %v", got, want)
+	}
+}
+
 // The sidebar's Plugins group folded under its heading (chen on Discord)
 // is kept in settings.json, where a Docker image pulled again on the same
 // /config, or another browser, finds it: boot.js hands it to the first

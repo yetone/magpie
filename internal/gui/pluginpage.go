@@ -484,6 +484,31 @@ func apiFramed(r *http.Request) bool {
 	return r.Header.Get("Sec-Fetch-Site") == "cross-site" && r.Header.Get("Sec-Fetch-Dest") != "document"
 }
 
+// keepAbsentPages is the sidebar order dragged to, order, with the pages
+// of old it leaves out kept where they were, each after the page it
+// followed. The sidebar sends every page it shows, so those are the pages
+// of a plugin removed or turned off (chen on Discord): installed again or
+// turned back on, it has its page back in its place, a drag made
+// meanwhile or not.
+func keepAbsentPages(old, order []string) []string {
+	out := make([]string, 0, len(order)+len(old))
+	for _, k := range order {
+		if k = strings.TrimSpace(k); k != "" && !slices.Contains(out, k) {
+			out = append(out, k)
+		}
+	}
+	after := -1 // where in out the last page of old that is there sits
+	for _, k := range old {
+		if i := slices.Index(out, k); i >= 0 {
+			after = i
+			continue
+		}
+		after++
+		out = slices.Insert(out, after, k)
+	}
+	return out
+}
+
 // pluginPageRoutes are the routes of the plugins' pages and panels. web is
 // whether the window is a browser's (isWeb): only there is a page's local
 // service served through this server (servePageService), since only there
@@ -530,7 +555,7 @@ func pluginPageRoutes(mux *http.ServeMux, web bool) {
 			fail(rw, err)
 			return
 		}
-		s.PluginPageOrder = in.Order
+		s.PluginPageOrder = keepAbsentPages(s.PluginPageOrder, in.Order)
 		if err := settings.Save(s); err != nil {
 			fail(rw, err)
 			return
