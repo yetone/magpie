@@ -137,19 +137,23 @@ var cliSpecs = map[string]cliSpec{
 	// the latest, which Claude Code tells a brew user to move to
 	"claude": {npm: []string{"@anthropic-ai/claude-code"}, brew: []string{"claude-code", "claude-code@latest"}, scripts: true,
 		self: func(bin, real string) []string {
-			// ~/.local/bin/claude → ~/.local/share/claude/versions/2.1.3;
-			// on Windows the binary itself, in ~/.local/bin
-			if strings.Contains(real, "/.local/share/claude/versions/") || strings.HasSuffix(strings.ToLower(real), "/.local/bin/claude.exe") {
+			// ~/.local/bin/claude → ~/.local/share/claude/versions/2.1.3,
+			// or $XDG_DATA_HOME/claude/versions/…, where Claude Code puts
+			// them with XDG_DATA_HOME set (and how it tells its own native
+			// install: a link into a claude/versions folder); on Windows
+			// the binary itself, in ~/.local/bin
+			if strings.Contains(real, "/claude/versions/") || strings.HasSuffix(strings.ToLower(real), "/.local/bin/claude.exe") {
 				return []string{bin, "update"}
 			}
 			return nil
 		}},
 	"codex": {npm: []string{"@openai/codex"}, brew: []string{"codex"},
 		self: func(bin, real string) []string {
-			// its standalone installer's ~/.codex/packages/standalone/releases/…,
+			// its standalone installer's ~/.codex/packages/standalone/releases/…
+			// ($CODEX_HOME/packages/standalone with CODEX_HOME set),
 			// reached on Windows through install.ps1's junctions
 			// (%LOCALAPPDATA%\Programs\OpenAI\Codex\bin → …\current\bin)
-			if strings.Contains(real, "/.codex/packages/standalone/") {
+			if strings.Contains(real, "/packages/standalone/") {
 				return []string{bin, "update"}
 			}
 			return nil
@@ -452,10 +456,15 @@ func fromNodeModules(pkg string, scripts bool, bin, real string) *updater {
 			}
 		}
 		return &updater{via: "bun", pkg: pkg, cmd: withScripts([]string{bun, "add", "-g"}, "bun", pkg, scripts)}
-	case strings.Contains(lower, "/pnpm/") || strings.Contains(lower, "/.pnpm/"):
+	case strings.Contains(lower, "/pnpm/") || strings.Contains(lower, "/.pnpm/") || modules == "" && shimSays(bin, "/.pnpm/"):
+		// the last: pnpm's shim in a PNPM_HOME of another name
+		// (~/.pnpm-global), naming its store (global/5/.pnpm/…). The pnpm a
+		// terminal runs, else the one pnpm's own installer put beside it.
 		pnpm, err := proc.Look("pnpm")
 		if err != nil {
-			return nil
+			if pnpm = filepath.Join(filepath.Dir(bin), exe("pnpm")); !isFile(pnpm) {
+				return nil
+			}
 		}
 		return &updater{via: "pnpm", pkg: pkg, cmd: withScripts([]string{pnpm, "add", "-g"}, "pnpm", pkg, scripts)}
 	case strings.Contains(lower, "/.volta/") || strings.Contains(lower, "/yarn/") || strings.Contains(lower, "/.yarn/"):
@@ -535,7 +544,11 @@ func bunxNames(bin, pkg string) bool {
 }
 
 // shimNames says whether bin is a small script naming pkg's folder.
-func shimNames(bin, pkg string) bool {
+func shimNames(bin, pkg string) bool { return shimSays(bin, "node_modules/"+pkg+"/") }
+
+// shimSays says whether bin is a small script with what in it, its
+// backslashes read as slashes.
+func shimSays(bin, what string) bool {
 	st, err := os.Stat(bin)
 	if err != nil || st.Size() > 64<<10 {
 		return false
@@ -544,7 +557,7 @@ func shimNames(bin, pkg string) bool {
 	if err != nil {
 		return false
 	}
-	return strings.Contains(strings.ReplaceAll(string(b), `\`, "/"), "node_modules/"+pkg+"/")
+	return strings.Contains(strings.ReplaceAll(string(b), `\`, "/"), what)
 }
 
 func exe(name string) string {
