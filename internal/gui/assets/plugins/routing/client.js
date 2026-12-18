@@ -8479,13 +8479,25 @@ function routingPage(part) {
   }
   // quiet: the window focused again; the same groups aren't drawn again
   async function loadGroups(quiet) {
+    // the groups page's first draw waits a moment for what its plan lines
+    // are made of: the allowances' read that went out with it, and
+    // quotaall.js, which adds a provider's accounts up (groupQuota). So
+    // the lines and Hide plans are in that draw, not in one a moment later
+    // that moves the page down (chen on Discord); a slow read is not
+    // waited for
+    const first = !groups && view === "groups", merge = first && !window.mergeQuotas && quotaAllJS();
     let next;
     try { next = groupsFrom(await api("groups")); } catch { return; }
+    const wait = first && !groups ? [merge, quotas == null && quotasLoading].filter(Boolean) : [];
+    if (wait.length) await Promise.race([Promise.all(wait), new Promise((ok) => setTimeout(ok, 400))]);
     if (quiet === true && groups && JSON.stringify(next) === JSON.stringify(groups)) return;
     groups = next;
     galShareShow(); // after the await, so the gallery's head is made
     if (pBox) renderPanel();
     if (headOf) header(...headOf);
+    // laid out for its width in that first draw too, not a frame later
+    // (byWidth), which moved a narrow page's list up in WebKit
+    if (first && gHome()) markNow(gHome(), gMarks);
     if (!gEdit && !gsec.contains(document.activeElement)) renderGroups(); // not under someone's hands
   }
   const groupDirty = () => !!gEdit && gEdit.was !== undefined &&
