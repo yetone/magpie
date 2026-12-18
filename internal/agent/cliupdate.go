@@ -466,7 +466,15 @@ func fromNodeModules(pkg string, scripts bool, bin, real string) *updater {
 				return nil
 			}
 		}
-		return &updater{via: "pnpm", pkg: pkg, cmd: withScripts([]string{pnpm, "add", "-g"}, "pnpm", pkg, scripts)}
+		u := &updater{via: "pnpm", pkg: pkg, cmd: withScripts([]string{pnpm, "add", "-g"}, "pnpm", pkg, scripts)}
+		if d := filepath.Dir(bin); modules == "" && isDir(filepath.Join(d, "global")) {
+			// the shim's folder is pnpm's global bin (PNPM_HOME, its
+			// store in global/): pnpm add -g refuses to run without it
+			// set and on PATH, and a GUI launch has neither
+			// (ERR_PNPM_NO_GLOBAL_BIN_DIR); updateEnv gives it both
+			u.path = d
+		}
+		return u
 	case strings.Contains(lower, "/.volta/") || strings.Contains(lower, "/yarn/") || strings.Contains(lower, "/.yarn/"):
 		return nil // installed by a manager of its own, which magpie leaves to it
 	}
@@ -1215,8 +1223,9 @@ var npmEnv = plugin.NPMEnv
 
 // updateEnv is the environment an update runs in: the proxy magpie's own
 // requests take (a SOCKS5 one bridged for bun, which can't use it: #1409),
-// npm's and pnpm's registry the one in use (npmEnv, #8233), and u's PATH
-// first.
+// npm's and pnpm's registry the one in use (npmEnv, #8233), u's PATH
+// first, and pnpm's global bin (PNPM_HOME) where the CLI's shim is when
+// magpie wasn't started with one.
 func updateEnv(u *updater) []string {
 	env := netproxy.Env(os.Environ())
 	switch u.via {
@@ -1224,6 +1233,9 @@ func updateEnv(u *updater) []string {
 		env = netproxy.EnvForBun(env)
 	case "npm", "pnpm":
 		env = npmEnv(env)
+	}
+	if u.via == "pnpm" && u.path != "" && os.Getenv("PNPM_HOME") == "" {
+		env = append(env, "PNPM_HOME="+u.path)
 	}
 	if u.path != "" {
 		for i, kv := range env {

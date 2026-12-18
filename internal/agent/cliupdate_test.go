@@ -595,6 +595,55 @@ func TestUpdateCLIUnknownInstall(t *testing.T) {
 	}
 }
 
+// pnpm add -g refuses to run without its global bin dir: with no PNPM_HOME
+// it fails ERR_PNPM_NO_GLOBAL_BIN_DIR, and with PNPM_HOME not on PATH "The
+// configured global bin directory … is not in PATH" (pnpm 10.34.10, run
+// with stdin closed and a bare environment, as a GUI launch has). A pnpm
+// shim's folder holding pnpm's global/ is that dir: the update is given it
+// as PNPM_HOME and first on PATH, unless magpie has a PNPM_HOME already.
+func TestPnpmUpdateGetsItsGlobalBin(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the sh shim; Windows' is TestHowInstalledWindowsShim's kind")
+	}
+	tmp, _ := filepath.EvalSymlinks(t.TempDir())
+	fake := filepath.Join(tmp, "fakebin")
+	t.Setenv("PATH", fake)
+	t.Setenv("PNPM_HOME", "")
+	file(t, filepath.Join(fake, "pnpm"), "#!/bin/sh\n")
+	home := filepath.Join(tmp, ".pnpm-global")
+	shim := file(t, filepath.Join(home, "codex"), strings.ReplaceAll(pnpm10CodexShim, "$PNPM_HOME", home))
+	os.MkdirAll(filepath.Join(home, "global/5/.pnpm"), 0o755)
+	u := howInstalled(cliSpecs["codex"], shim)
+	if u == nil || u.via != "pnpm" || u.path != home {
+		t.Fatalf("pnpm: %+v", u)
+	}
+	env := updateEnv(u)
+	if !slices.Contains(env, "PNPM_HOME="+home) {
+		t.Errorf("no PNPM_HOME=%s in %q", home, env)
+	}
+	for _, kv := range env {
+		if k, v, _ := strings.Cut(kv, "="); k == "PATH" && !strings.HasPrefix(v, home+string(os.PathListSeparator)) {
+			t.Errorf("PATH %q doesn't start with %s", v, home)
+		}
+	}
+	// its uninstall the same
+	if un := uninstaller(u); un == nil || !slices.Contains(updateEnv(un), "PNPM_HOME="+home) {
+		t.Errorf("uninstall: %+v", un)
+	}
+	// a PNPM_HOME magpie was started with stays the one pnpm reads
+	t.Setenv("PNPM_HOME", filepath.Join(tmp, "theirs"))
+	for _, kv := range updateEnv(u) {
+		if k, v, _ := strings.Cut(kv, "="); k == "PNPM_HOME" && v != filepath.Join(tmp, "theirs") {
+			t.Errorf("PNPM_HOME %q over the user's", v)
+		}
+	}
+	// a shim with no global/ beside it says nothing of PNPM_HOME
+	other := file(t, filepath.Join(tmp, "elsewhere/codex"), strings.ReplaceAll(pnpm10CodexShim, "$PNPM_HOME", home))
+	if u := howInstalled(cliSpecs["codex"], other); u == nil || u.path != "" {
+		t.Errorf("no global/: %+v", u)
+	}
+}
+
 // An agent's CLI installed with bun is updated by bun add -g, which can't
 // use a SOCKS5 proxy (#1409): it is given the bridge in front of it. npm,
 // which can, is given the proxy as it is.
