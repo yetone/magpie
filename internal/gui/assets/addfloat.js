@@ -1,15 +1,27 @@
-// addToolsFloat: the add sheet's head (Back to added, the single search,
-// Custom provider, Import…) stays pinned at the top of #view-providers on
-// every width so the back button and search never scroll away; once tiles
-// scroll under it, .stuck fades in its frosted backdrop (app.css).
-// app.js renderAdd imports this as the sheet first opens.
+// addToolsFloat: the Providers page's heads stay pinned at the top of
+// #view-providers on every width (app.css): the list's (#pvHead: the
+// search, Select, Hide accounts, Add provider; chen on Discord) and the
+// add sheet's (Back to added, the single search, Custom provider,
+// Import…), so none of them scrolls away. Once something scrolls under
+// one, .stuck fades in its frosted backdrop. app.js renderProviders
+// imports this as the page first draws.
 window.addToolsFloat = function () {
-  const v = $("#view-providers"), head = v.querySelector("#addSheet:not([hidden]) > .row-head");
-  if (!head) return;
-  head.classList.toggle("stuck", !v.hidden && head.getBoundingClientRect().top - head.parentElement.getBoundingClientRect().top > 2);
+  const v = $("#view-providers");
+  for (const head of v.querySelectorAll("#pvHead, #addSheet > .row-head")) {
+    // where the head stands in the flow: under the last thing drawn before
+    // it, else at the top of its box (the view's own scrolls)
+    let p = head.previousElementSibling;
+    while (p && !p.getClientRects().length) p = p.previousElementSibling;
+    const box = head.parentElement, at = p ? p.getBoundingClientRect().bottom + parseFloat(getComputedStyle(p).marginBottom)
+      : box.getBoundingClientRect().top + box.clientTop + parseFloat(getComputedStyle(box).paddingTop) - (box === v ? v.scrollTop : 0);
+    head.classList.toggle("stuck", !v.hidden && !head.closest("[hidden]") && head.getBoundingClientRect().top - at > 2);
+  }
 };
 $("#view-providers").addEventListener("scroll", () => addToolsFloat(), { passive: true });
 addEventListener("resize", () => addToolsFloat());
+// its height (--head-h) is where the Select bar holds and the room a row
+// brought into view stops under
+headRoom.observe($("#pvHead"));
 
 // wholeHint: the add sheet's search never cuts its hint off (WJaunita45604
 // on X: 输入框里面的提示的字显示不全); app.js calls it as the sheet draws

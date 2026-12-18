@@ -3326,7 +3326,9 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
    that stays in view as it scrolls: all or none, how many, Remove, Done.
    While picking, a row neither opens nor drags, and nothing is added. */
 #view-providers .pv-select { flex: none; }
-#view-providers .pv-sel { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 10px; min-height: 40px; margin: 0 0 8px; padding: 6px 8px 6px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); flex: none; }
+#view-providers .pv-sel { position: sticky; top: calc(var(--head-h, 0px) + var(--find-gap)); z-index: 3; display: flex; align-items: center; gap: 10px; min-height: 40px; margin: 0 0 8px; padding: 6px 8px 6px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); flex: none; }
+/* held under the held head (#pvHead, its height --head-h), where it stands */
+body.window #view-providers .pv-sel { top: calc(var(--head-h, 0px) + var(--find-gap) - 2px); }
 #view-providers .pv-sel .note { font-size: 12px; color: var(--fg-2); white-space: nowrap; overflow: var(--line-clip, hidden); text-overflow: ellipsis; min-width: 0; }
 #view-providers .pv-sel input, #view-providers .pv-pickbox { margin: 0; flex: none; accent-color: var(--fg); }
 #view-providers .row.pv-pick { cursor: default; user-select: none; -webkit-user-select: none; }
@@ -4530,20 +4532,28 @@ body.panel .row.provider.pv-added::before { border-radius: 10px; }
   .sheet .add-tools { order: 2; flex: 1 1 100%; flex-wrap: wrap; row-gap: 8px; }
   #addSheet .add-tools > .find { flex: 1 1 var(--hint-s, 0px); width: auto; min-width: min(100%, var(--hint-s, 0px)); }
 }
-/* the add sheet's head stays pinned at the top of #view-providers on every
-   width so Back to added and the single search stay within reach while
-   browsing the catalog (addToolsFloat toggles .stuck once tiles scroll under) */
-#addSheet > .row-head { position: sticky; top: 0; z-index: 5; min-height: 26px; }
-body.window #addSheet > .row-head { top: -2px; }
-#addSheet > .row-head::before {
+/* the list's head (#pvHead: the search, Select, Hide accounts, Add
+   provider) and the add sheet's (Back to added, the single search, Custom
+   provider, Import…) stay pinned at the top of #view-providers on every
+   width, so neither scrolls away (chen on Discord); addToolsFloat toggles
+   .stuck once something scrolls under */
+:is(#pvHead, #addSheet > .row-head) { position: sticky; top: 0; z-index: 5; }
+#addSheet > .row-head { min-height: 26px; }
+body.window :is(#pvHead, #addSheet > .row-head) { top: -2px; }
+:is(#pvHead, #addSheet > .row-head)::before {
   content: ""; position: absolute; z-index: -1; pointer-events: none;
   top: -6px; bottom: -6px; left: -6px; right: -6px; border-radius: 0 0 13px 13px;
   background: var(--frost, color-mix(in srgb, var(--bg) 92%, transparent));
   -webkit-backdrop-filter: saturate(1.6) blur(16px); backdrop-filter: saturate(1.6) blur(16px);
   box-shadow: 0 1px 0 transparent; opacity: 0; transition: opacity .18s var(--ease-out), box-shadow .18s var(--ease);
 }
-#addSheet > .row-head.stuck::before { opacity: 1; box-shadow: 0 1px 0 var(--line-2); }
-@supports not (color: color-mix(in srgb, red 50%, blue)) { #addSheet > .row-head::before { background: var(--ground); } }
+/* a row, or a field in it, brought into view or reached with Tab stops
+   under the held head (--head-h, app.js headRoom); on the rows, not the
+   view's scroll-padding, which had a click in the head's own search scroll
+   the page */
+#view-providers:not(.pv-adding) :is(#providers, #offProviders) * { scroll-margin-top: calc(var(--head-h, 0px) + 12px); }
+.stuck:is(#pvHead, #addSheet > .row-head)::before { opacity: 1; box-shadow: 0 1px 0 var(--line-2); }
+@supports not (color: color-mix(in srgb, red 50%, blue)) { :is(#pvHead, #addSheet > .row-head)::before { background: var(--ground); } }
 /* the provider editor, in a dialog */
 /* the label column is as wide as its longest label, so that label starts
    at the padding and the fields end the same way on the right (the
