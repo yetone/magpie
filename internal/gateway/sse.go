@@ -121,6 +121,20 @@ type sseWriter struct {
 	// member is the memberWriter beneath w, nil when there is none; an
 	// encoder names its model as it would (modelName)
 	member *memberWriter
+	// out is the event event writes, made again in place for the next:
+	// raw hands it on and nothing beneath keeps it (deltaOf's e.out is
+	// the same). enc marshals into it, without json.Marshal's copy of
+	// every event, and of a done event's whole text.
+	out sseOut
+	enc *json.Encoder
+}
+
+// sseOut is an sseWriter's event, which its encoder appends to.
+type sseOut struct{ b []byte }
+
+func (o *sseOut) Write(p []byte) (int, error) {
+	o.b = append(o.b, p...)
+	return len(p), nil
 }
 
 // modelName is the model a stream's event names: the name the
@@ -196,7 +210,29 @@ func (s *sseWriter) comment(text string) {
 
 // event writes one event; a JSON-marshallable value or a raw string.
 func (s *sseWriter) event(name string, v any) {
-	s.raw(sseBytes(name, v))
+	switch v.(type) {
+	case string, []byte, json.RawMessage:
+		s.raw(sseBytes(name, v))
+		return
+	}
+	b := s.out.b[:0]
+	if name != "" {
+		b = append(b, "event: "...)
+		b = append(b, name...)
+		b = append(b, '\n')
+	}
+	s.out.b = append(b, "data: "...)
+	if s.enc == nil {
+		s.enc = json.NewEncoder(&s.out)
+	}
+	// as json.Marshal writes it, HTML escaped, with the newline Encode
+	// ends it in as the first of the two. A value Marshal fails on was
+	// written as nothing, and Encode writes nothing of one.
+	if s.enc.Encode(v) != nil {
+		s.out.b = append(s.out.b, '\n')
+	}
+	s.out.b = append(s.out.b, '\n')
+	s.raw(s.out.b)
 }
 
 // raw writes one event as sseBytes makes it: its lines and the blank
