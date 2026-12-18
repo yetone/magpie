@@ -2373,11 +2373,17 @@ function routingPage(part) {
   if (!FOLD_ATS.includes(acctsAt)) acctsAt = "";
   const acctsLong = () => acctsAt === "never" ? Infinity : +acctsAt || LONG;
   const acctsAtName = (v) => v === "never" ? t("Never") : t("{n} accounts", { n: +v || LONG });
+  // from how many a provider's accounts (acct) or keys start folded. Keys
+  // start folded from FOLD_AT, or from fewer when the reader picked fewer:
+  // a key is often an account of its own (cxzlw on Discord: 2 picked,
+  // Baidu Qianfan's two keys, each a Baidu account, stayed two rows). A
+  // pick never opens keys that started folded before it.
+  const foldLong = (acct) => acct ? acctsLong() : Math.min(FOLD_AT, acctsLong());
   // a stage fold of n accounts (acct) or keys starts open?
-  const foldStartsOpen = (acct, n) => openTo === "accounts" || !openTo && acct && n < acctsLong();
+  const foldStartsOpen = (acct, n) => openTo === "accounts" || !openTo && n < foldLong(acct);
   // how many side by side fold: two already when only models are shown,
   // or when the reader folds accounts from two
-  const foldAt = (acct) => openTo === "models" ? 2 : acct && !openTo ? Math.min(FOLD_AT, acctsLong()) : FOLD_AT;
+  const foldAt = (acct) => openTo === "models" ? 2 : !openTo ? Math.min(FOLD_AT, foldLong(acct)) : FOLD_AT;
   {
     depthPick.onclick = (e) => {
       e.stopPropagation();
@@ -6918,11 +6924,12 @@ function routingPage(part) {
       }
       // a provider's keys, FOLD_AT or more, under one row that sums them
       // up (#1319), opened to each in place; its accounts too, folded
-      // from Fold accounts from's count (LONG unless picked)
+      // from Fold accounts from's count (LONG unless picked), its keys
+      // from it too when fewer than FOLD_AT (foldLong)
       if (folding(w)) {
         const ks = kin.get(kinOf(w)), acct = w.kind === "account";
-        if (ks.length >= (acct ? Math.min(FOLD_AT, acctsLong()) : FOLD_AT)) {
-          const pk = w.provider + (acct ? "/@" : "/*"), open = isOpen(pk, acct && ks.length < acctsLong());
+        if (ks.length >= Math.min(FOLD_AT, foldLong(acct))) {
+          const pk = w.provider + (acct ? "/@" : "/*"), open = isOpen(pk, ks.length < foldLong(acct));
           // folded, an account to sign in again is still drawn under it:
           // what the reader has to fix is never folded away
           const signIns = !open && ks.some(needsSignIn);

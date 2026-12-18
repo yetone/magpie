@@ -732,7 +732,16 @@ says a share (`barWindow`; its 5 hours, of two alike the fuller) in place
 of its longest. The longest stays the default, so every bar in a group is
 one kind (chen); a week hardly moves while the 5 hours still has all of
 it left, and ferock (X, after v0.1.5620) asked to choose
-(`routing-bar-shortest.test.cjs`).
+(`routing-bar-shortest.test.cjs`). Its last item, "Fold accounts from"
+(`acctsAt`, localStorage `magpie.routingFoldAt`, enocxzlw on X), picks from
+how many of a provider's accounts start folded, on the stage and in
+Accounts and keys: 2 to 6 or Never, 6 (`LONG`) until picked; picking one
+sets Automatic and forgets the reader's folds of accounts. Keys
+start folded from 3 (`FOLD_AT`), or from 2 when 2 is picked (`foldLong`):
+a key is often an account of its own (cxzlw on Discord: Baidu Qianfan's
+two keys, each a Baidu account, stayed two rows with 2 picked). A pick
+never opens keys that started folded. See `routing-fold-from.test.cjs`
+and `routing-fold-keys-from.test.cjs`.
 
 ### Routing account windows
 
