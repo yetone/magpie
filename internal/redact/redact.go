@@ -1442,7 +1442,10 @@ func mask(raw string, o Options, put func(kind, v string) string, escaped bool) 
 	if escaped {
 		found = inStrings(raw, outsideEscapes(raw, found))
 	}
-	found = noNumbers(s, noIDs(s, found))
+	// a document's or a collaboration page's link is an address, not a
+	// secret (doclink.go), after the other finders so that a value known
+	// from elsewhere is no placeholder in a link of it either
+	found = noDocLinks(s, noNumbers(s, noIDs(s, found)))
 	if o.sent {
 		noteScores(raw, found) // what is masked for a vendor, not a preview
 	}
