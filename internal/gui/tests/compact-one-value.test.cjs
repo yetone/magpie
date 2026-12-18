@@ -66,7 +66,7 @@ function serve(lang, posts) {
     if (url.pathname === "/api/settings/full-context") {
       const body = req.postDataJSON();
       posts.push({ path: url.pathname, body });
-      settings = { ...settings, fullContext: body.on, ...(body.at !== undefined ? { compactAt: body.at === 272000 ? 0 : body.at } : {}) };
+      settings = { ...settings, fullContext: body.on, ...(body.at !== undefined ? { compactAt: body.at } : {}) };
       return json(settings);
     }
     if (url.pathname === "/api/settings/agent-compact") {

@@ -227,6 +227,18 @@ func TestClaudeCompactYieldsToOwnSetting(t *testing.T) {
 	must(provider.SetCompactAt(400000))
 	must(a.Sync())
 	expect("typed in magpie", "400000")
+	// 272K typed is typed, not magpie's default (Brian on Discord)
+	must(provider.SetCompactAt(settings.WorkingWindow))
+	must(a.Sync())
+	expect("272K typed in magpie", "272000")
+	// emptied, magpie's default gives way again
+	must(provider.SetCompactAt(0))
+	must(a.Sync())
+	expect("magpie's default again", "")
+	// so does Claude Code's own Compact at, on its Agents page sheet
+	must(provider.SetAgentCompact("claude", &settings.AgentCompact{}))
+	must(a.Sync())
+	expect("Claude Code's own 272K", "272000")
 }
 
 // A routing group made only of Claude models runs as a Claude model does,

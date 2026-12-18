@@ -251,6 +251,8 @@ func SetAgentCompact(agent string, c *settings.AgentCompact) error {
 		delete(s.AgentCompacts, agent)
 	} else {
 		n := *c
+		// an agent's own 0 is 272K as picked (settings.ForAgent), so the
+		// two are one value
 		if n.At == settings.WorkingWindow {
 			n.At = 0
 		}
@@ -308,16 +310,16 @@ func SetAgentCompactPct(agent string, pct int) error {
 }
 
 // SetCompactAt has every model without a threshold of its own compacted at
-// n tokens, Full window turned off; 0 is the working window again
-// (settings.WorkingWindow).
+// n tokens, Full window turned off; 0 is magpie's default again
+// (settings.CompactAt). A typed 272K is kept as 272000, apart from that
+// default: it was kept as 0, and a model the default gives way to (a
+// Remote magpie's GPT-6.1 Sol at the remote's 500K) ran past the 272K the
+// user picked (Brian and cxzlw on Discord).
 func SetCompactAt(n int) error {
 	if n < 0 {
 		return errorf("a compaction threshold is a number of tokens, not %d", n)
 	}
 	s := settings.Load()
-	if n == settings.WorkingWindow {
-		n = 0
-	}
 	if s.CompactAt == n && !s.FullContext && !s.DefaultWindow {
 		return nil
 	}

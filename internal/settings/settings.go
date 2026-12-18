@@ -1458,8 +1458,15 @@ type Settings struct {
 	// page's line that offers it.
 	UseForHintOff bool `json:"useForHintOff,omitempty"`
 	// CompactAt is the window told for a longer one when FullContext is
-	// off, in tokens: 0 is WorkingWindow (#876: 272K was the only one).
-	// A provider's or a model's own (ModelCompacts) comes before it.
+	// off, in tokens (#876: 272K was the only one). A provider's or a
+	// model's own (ModelCompacts) comes before it. 0 is magpie's default,
+	// the user never having typed a size: WorkingWindow, which gives way
+	// to a window Codex's own catalog holds an OpenAI model to
+	// (codexcat.Working), a window the user typed (provider.CompactFor),
+	// another magpie's or a vendor's own limit and an agent's own
+	// setting. A size typed, WorkingWindow's 272000 too, gives way to
+	// none of them (Brian and cxzlw on Discord: 272K picked, a Remote
+	// magpie's GPT-6.1 Sol still compacted at 500K).
 	CompactAt int `json:"compactAt,omitempty"`
 	// ContextCap is the longest context window any model is told, in
 	// tokens, for every model that has no window of its own set by the user
@@ -2451,8 +2458,9 @@ func (s Settings) Working(n int) int {
 }
 
 // AgentCompact is one agent's Long conversations: Full its FullContext,
-// Default its DefaultWindow (with Full), At its CompactAt (0 is
-// WorkingWindow).
+// Default its DefaultWindow (with Full), At its CompactAt. Without Full it
+// is a size the user picked, so an At of 0 is WorkingWindow as typed, not
+// magpie's default (ForAgent).
 type AgentCompact struct {
 	At      int  `json:"at,omitempty"`
 	Full    bool `json:"full,omitempty"`
@@ -2498,6 +2506,11 @@ func AtPercent(n, p int) int {
 // ForAgent is s as the agent of that kind reads Long conversations: its
 // own AgentCompact in CompactAt and FullContext, when it has one.
 //
+// An agent's own Long conversations is the user's choice: Compact at,
+// with no size typed, is WorkingWindow as if typed (CompactAt), not
+// magpie's default, so it holds on a model Codex's own catalog runs
+// longer and over another magpie's limit, as the 272K it says.
+//
 // Grok Build with none of its own, under magpie's default for every agent
 // (no size typed, so WorkingWindow), runs to the whole window, where Grok
 // Build compacts at a percent of its own (GrokOwnCompact). WorkingWindow
@@ -2509,6 +2522,9 @@ func AtPercent(n, p int) int {
 func (s Settings) ForAgent(kind string) Settings {
 	if c, ok := s.AgentCompacts[kind]; ok {
 		s.CompactAt, s.FullContext, s.DefaultWindow = c.At, c.Full, c.Full && c.Default
+		if !c.Full && c.At == 0 {
+			s.CompactAt = WorkingWindow
+		}
 	} else if (kind == "grok" || kind == "kigi") && s.CompactAt == 0 {
 		s.FullContext = true
 	}

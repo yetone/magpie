@@ -85,7 +85,8 @@ func TestModelCompactsSetFromTheEditor(t *testing.T) {
 }
 
 // The threshold for every model can be any size, not 272K alone (#876):
-// typing one turns Full window off, 272K or nothing is the default again.
+// typing one turns Full window off, nothing is the default again, and a
+// typed 272K is kept as typed, apart from that default (Brian on Discord).
 func TestSetCompactAt(t *testing.T) {
 	limitsHome(t)
 	if err := settings.Save(settings.Settings{FullContext: true}); err != nil {
@@ -100,8 +101,14 @@ func TestSetCompactAt(t *testing.T) {
 	if err := SetCompactAt(settings.WorkingWindow); err != nil {
 		t.Fatal(err)
 	}
-	if s := settings.Load(); s.CompactAt != 0 || s.Compact() != settings.WorkingWindow {
+	if s := settings.Load(); s.CompactAt != settings.WorkingWindow || s.Compact() != settings.WorkingWindow {
 		t.Errorf("at 272K: %+v", s)
+	}
+	if err := SetCompactAt(0); err != nil {
+		t.Fatal(err)
+	}
+	if s := settings.Load(); s.CompactAt != 0 || s.Compact() != settings.WorkingWindow {
+		t.Errorf("the default again: %+v", s)
 	}
 	if err := SetCompactAt(-1); err == nil {
 		t.Error("a negative size was accepted")

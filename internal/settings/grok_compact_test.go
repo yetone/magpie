@@ -30,3 +30,24 @@ func TestGrokFollowsItsOwnThresholdByDefault(t *testing.T) {
 		t.Fatalf("codex's own reached grok: %+v", g.Compact())
 	}
 }
+
+// An agent's own Compact at is a size the user picked, 272K with none
+// typed: never magpie's default, which gives way to a window Codex's own
+// catalog or another magpie gives a model (Brian on Discord). Under Full
+// window it is no size at all, and the one for every agent is as stored.
+func TestOwnCompactAtIsPicked(t *testing.T) {
+	s := Settings{AgentCompacts: map[string]AgentCompact{"codex": {}, "claude": {Full: true}}}
+	if a := s.ForAgent("codex"); a.CompactAt != WorkingWindow || a.FullContext {
+		t.Errorf("codex's own Compact at: CompactAt %d, full %v; want %d, false", a.CompactAt, a.FullContext, WorkingWindow)
+	}
+	if a := s.ForAgent("claude"); a.CompactAt != 0 || !a.FullContext {
+		t.Errorf("claude's own Full window: CompactAt %d, full %v", a.CompactAt, a.FullContext)
+	}
+	s.AgentCompacts = map[string]AgentCompact{"codex": {At: 300000}}
+	if a := s.ForAgent("codex"); a.CompactAt != 300000 {
+		t.Errorf("codex's own 300K: %d", a.CompactAt)
+	}
+	if a := (Settings{}).ForAgent("codex"); a.CompactAt != 0 || a.Compact() != WorkingWindow {
+		t.Errorf("never chose: CompactAt %d, compacts at %d", a.CompactAt, a.Compact())
+	}
+}

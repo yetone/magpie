@@ -658,6 +658,16 @@ func TestGrokCompactsAtItsOwnPercentByDefault(t *testing.T) {
 	if big, mid := percents(); big != 27 || mid != 51 {
 		t.Fatalf("272K picked for Grok Build: big %d%%, mid %d%%, want 27 and 51", big, mid)
 	}
+	// and 272K typed for every agent, as Settings and the CLI store it
+	// (provider.SetCompactAt keeps it, apart from the default's 0)
+	save(settings.Settings{})
+	if err := provider.SetCompactAt(settings.WorkingWindow); err != nil {
+		t.Fatal(err)
+	}
+	sync()
+	if big, mid := percents(); big != 27 || mid != 51 {
+		t.Fatalf("272K typed for every agent: big %d%%, mid %d%%, want 27 and 51", big, mid)
+	}
 	// so is a size typed for every agent
 	save(settings.Settings{CompactAt: 900000})
 	sync()

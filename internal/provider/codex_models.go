@@ -882,9 +882,10 @@ func buildCodexListTag(kind string) string {
 	}
 	ms = append(ms, codexWindowsTag()...)
 	// and where a model with no threshold of its own is compacted, when
-	// that isn't the working window
-	if n := settings.Load().ForAgent("codex").Compact(); n != settings.WorkingWindow {
-		ms = append(ms, catalog.Model{ID: "~compact", Context: n})
+	// that isn't magpie's default (a 272K typed is not: it holds where
+	// the default gives way)
+	if a := settings.Load().ForAgent("codex"); a.CompactAt > 0 || a.Compact() != settings.WorkingWindow {
+		ms = append(ms, catalog.Model{ID: "~compact", Context: a.Compact()})
 	}
 	// and the percent of that window Codex compacts at (AgentCompactPcts)
 	if p := settings.Load().CompactPercent("codex"); p > 0 {
