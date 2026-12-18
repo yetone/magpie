@@ -85,8 +85,9 @@ func (e loginUsageEntry) asOf(now time.Time) loginUsageEntry {
 // loginRead is an account's allowance being read: whoever asks for it
 // meanwhile waits for it rather than asking the vendor again.
 type loginRead struct {
-	done chan struct{} // closed once e is in
-	e    loginUsageEntry
+	begun chan struct{} // closed once it has its slot (takeUsageSlot)
+	done  chan struct{} // closed once e is in
+	e     loginUsageEntry
 }
 
 // LoginReadsDone waits, at most till ctx ends, for every account's usage
@@ -390,7 +391,7 @@ func cachedLoginReading(ctx context.Context, l Login) loginUsageEntry {
 		if stale {
 			takeStaleRead(key)
 		}
-		r = &loginRead{done: make(chan struct{})}
+		r = &loginRead{begun: make(chan struct{}), done: make(chan struct{})}
 		if c.pending == nil {
 			c.pending = map[string]*loginRead{}
 		}
@@ -398,10 +399,18 @@ func cachedLoginReading(ctx context.Context, l Login) loginUsageEntry {
 		ctx, _ = quotaReading(ctx)
 		asked := claudeAskGeneration.Load()
 		go func() {
+			// one of usageReadsAtOnce for the vendor's host first, waited
+			// for as long as it takes: each read holds one for its 20s at
+			// most (zaizai on Discord: 400 ChatGPT accounts read at once)
+			sctx, release, _ := takeUsageSlot(context.WithoutCancel(ctx), l)
+			close(r.begun)
 			// read for all who wait for it: no one's ctx cuts it short, but
-			// it is bounded as the Usage page's refresh is
-			rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), subscriptionTimeout)
+			// it is bounded as the Usage page's refresh is, from when it
+			// has its slot. The slot is let go at that bound even when
+			// the read itself doesn't stop.
+			rctx, cancel := context.WithTimeout(sctx, subscriptionTimeout)
 			defer cancel()
+			context.AfterFunc(rctx, release)
 			r.e = entry(keepReading(rctx, readNow(namedFor(l, loginQuota(rctx, l))), l.User))
 			c.Lock()
 			// one dropped meanwhile (StaleAllowance) read too soon, and a
@@ -421,6 +430,15 @@ func cachedLoginReading(ctx context.Context, l Login) loginUsageEntry {
 		}()
 	}
 	c.Unlock()
+	// the time a refresh gives its reads (queueDeadline) doesn't run
+	// while this one waits for its slot
+	resume := queued(ctx)
+	select {
+	case <-r.begun:
+	case <-r.done:
+	case <-ctx.Done():
+	}
+	resume()
 	select {
 	case <-r.done:
 		return r.e

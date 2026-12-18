@@ -364,6 +364,12 @@ func agyTUICardFetches(ctx context.Context, via func(string) context.Context, hi
 			out = append(out, func() SubscriptionQuota {
 				forgetLoginReading(l)
 				rctx := context.WithValue(via(PluginID(pp.ID)), agyAskedKey{}, true)
+				// each its own agy, usageReadsAtOnce at a time, each from
+				// when it has its slot as long as any account's read
+				rctx, release, _ := takeUsageSlot(rctx, l)
+				rctx, cancel := context.WithTimeout(rctx, subscriptionTimeout)
+				defer cancel()
+				context.AfterFunc(rctx, release)
 				q := readNow(namedFor(l, pluginLoginQuota(rctx, l)))
 				agyAskedRoom(pp, l.User, q)
 				return named(keepReading(rctx, q, l.User), l.User)
