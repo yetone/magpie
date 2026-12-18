@@ -311,9 +311,9 @@ var rules = append([]rule{
 		fold: cjkCopulas, back: 24, ahead: 260, at: keyAt, field: true},
 
 	{kind: "EMAIL", re: lazyre.New(`[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}`), markers: []string{"@"}, bound: alnum + "_%+-", ok: realEmail, at: emailAt, cat: catPersonal},
-	{kind: "ID_CARD", re: lazyre.New(`[1-9]\d{5}(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]`), bound: alnum, may: digitRun(17), ok: chineseID, cat: catPersonal},
+	{kind: "ID_CARD", re: lazyre.New(`[1-9]\d{5}(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]`), bound: alnum, may: digitRun(17), ok: chineseID, at: orderIDAt, cat: catPersonal},
 	{kind: "PHONE", re: lazyre.New(`(?:\+?86[- ]?)?1[3-9]\d{9}`), bound: alnum, may: digitRun(11), at: phoneAt, cat: catPersonal},
-	{kind: "BANK_CARD", re: lazyre.New(`[3-6]\d{3}(?:[ -]?\d{4}){2,3}(?:[ -]?\d{1,3})?`), bound: alnum, may: spacedDigits(12), ok: luhn, cat: catPersonal},
+	{kind: "BANK_CARD", re: lazyre.New(`[3-6]\d{3}(?:[ -]?\d{4}){2,3}(?:[ -]?\d{1,3})?`), bound: alnum, may: spacedDigits(12), ok: luhn, at: orderIDAt, cat: catPersonal},
 }, append(moreRules, cryptoRules...)...)
 
 // The rules below have no word to look for, so each ran its pattern
