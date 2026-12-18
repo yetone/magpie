@@ -75,7 +75,7 @@ func lookCSS(s settings.Settings) string {
 	var b strings.Builder
 	if c, ok := parseHex(s.Accent); ok {
 		light := accentVars(c, false) + ";" + tintVars(c, lightSurfaces, false)
-		dark := accentVars(c, true) + ";" + tintVars(c, darkSurfaces, true) + ";" + popVar(c)
+		dark := accentVars(c, true) + ";" + tintVars(c, darkSurfaces, true) + ";" + popVar(c) + ";" + keptVars(darkKept)
 		fmt.Fprintf(&b, "html:not(.omarchy):root{%s}\n", light)
 		fmt.Fprintf(&b, "@media (prefers-color-scheme: dark){html:not(.omarchy):root:not([data-theme=\"light\"]){%s}}\n", dark)
 		fmt.Fprintf(&b, "html:not(.omarchy):root[data-theme=\"dark\"]{%s}\n", dark)
@@ -307,6 +307,15 @@ type surface struct {
 var (
 	lightSurfaces = []surface{{"--bg", lightBg}, {"--card-2", rgb{0xf9, 0xf9, 0xfb}}, {"--pill", rgb{0xf1, 0xf1, 0xf4}}, {"--pill-hover", lightPick}, {"--seg-track", rgb{0xe6, 0xe6, 0xeb}}, {"--line", rgb{0xe3, 0xe3, 0xe8}}, {"--line-2", rgb{0xec, 0xec, 0xf0}}}
 	darkSurfaces  = []surface{{"--bg", darkBg}, {"--card", darkCard}, {"--card-2", rgb{0x1f, 0x1f, 0x23}}, {"--pill", rgb{0x2d, 0x2d, 0x33}}, {"--pill-hover", rgb{0x36, 0x36, 0x3d}}, {"--line", rgb{0x33, 0x33, 0x39}}, {"--line-2", rgb{0x2c, 0x2c, 0x32}}}
+	// darkKept are the tokens the light rule tints that the dark theme
+	// draws translucent, so they take the tinted page's hue as they are:
+	// the dark rules set them back to app.css's own. The light rule is on
+	// :root in both themes, and a token it sets that the dark rules don't
+	// is the light one's in the dark theme too (CNYellowMaster on X: with
+	// an accent picked, Sessions' agent tabs sat on a pale grey strip in
+	// the dark theme). TestDarkRulesSetEveryLightToken holds the two lists
+	// together.
+	darkKept = []kept{{"--seg-track", "rgba(255, 255, 255, .035)"}}
 	// --pop-bg, a menu's ground, is translucent: rgba(38, 38, 43, .96)
 	darkPop            = rgb{38, 38, 43}
 	lightPanelSurfaces = []surface{{"--bg", rgb{0xf2, 0xf2, 0xf5}}, {"--card-2", rgb{0xf8, 0xf8, 0xfa}}, {"--pill-hover", rgb{0xf4, 0xf4, 0xf7}}, {"--skel", rgb{0xee, 0xee, 0xf2}}, {"--skel-hi", rgb{0xe2, 0xe2, 0xe8}}}
@@ -421,6 +430,18 @@ func tintVars(c rgb, surfaces []surface, dark bool) string {
 	parts := make([]string, 0, len(surfaces))
 	for _, s := range surfaces {
 		parts = append(parts, s.name+":"+ground(s.base, c, dark).hex())
+	}
+	return strings.Join(parts, ";")
+}
+
+// kept is a token a theme's rule sets as app.css draws it, untinted.
+type kept struct{ name, value string }
+
+// keptVars are ks as app.css draws them.
+func keptVars(ks []kept) string {
+	parts := make([]string, 0, len(ks))
+	for _, k := range ks {
+		parts = append(parts, k.name+":"+k.value)
 	}
 	return strings.Join(parts, ";")
 }

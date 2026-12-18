@@ -345,6 +345,52 @@ func TestTintBasesAreAppCSS(t *testing.T) {
 	if !strings.Contains(block(`:root[data-theme="dark"]`), "--pop-bg: rgba(38, 38, 43, .96)") {
 		t.Errorf("app.css's dark --pop-bg is not rgba(38, 38, 43, .96)")
 	}
+	// the dark theme's untinted tokens are its own, in both of its blocks
+	for _, sel := range []string{`:root[data-theme="dark"]`, `:root:not([data-theme="light"])`} {
+		for _, k := range darkKept {
+			if !strings.Contains(block(sel), k.name+": "+k.value+";") {
+				t.Errorf("%s: app.css's %s is not %s", sel, k.name, k.value)
+			}
+		}
+	}
+}
+
+// The light rule is on :root in both themes, so every token it sets is
+// set again by the dark theme's rules, or the light theme's value shows
+// in the dark one (CNYellowMaster on X: with an accent picked, Sessions'
+// agent tabs sat on the light theme's pale grey --seg-track in the dark
+// theme, and so did the Agents manager's switches).
+func TestDarkRulesSetEveryLightToken(t *testing.T) {
+	names := func(css, sel string) map[string]bool {
+		i := strings.Index(css, sel+"{")
+		if i < 0 {
+			t.Fatalf("no %s in %s", sel, css)
+		}
+		body := css[i+len(sel)+1:]
+		body = body[:strings.IndexByte(body, '}')]
+		out := map[string]bool{}
+		for _, kv := range strings.Split(body, ";") {
+			if k, _, ok := strings.Cut(kv, ":"); ok {
+				out[k] = true
+			}
+		}
+		return out
+	}
+	for _, a := range []string{"#0d9488", "#7c3aed", "#000000", "#ffffff", "#191047"} {
+		css := lookCSS(settings.Settings{Accent: a, Contrast: settings.ContrastNormal})
+		light := names(css, `html:not(.omarchy):root`)
+		if !light["--seg-track"] {
+			t.Fatalf("%s: the light rule no longer tints --seg-track: %s", a, css)
+		}
+		for _, sel := range []string{`html:not(.omarchy):root[data-theme="dark"]`, `html:not(.omarchy):root:not([data-theme="light"])`} {
+			dark := names(css, sel)
+			for k := range light {
+				if !dark[k] {
+					t.Errorf("%s: %s leaves %s as the light theme's", a, sel, k)
+				}
+			}
+		}
+	}
 }
 
 // The GUI test's stand-in server hands the page lookCSS's own stylesheet
