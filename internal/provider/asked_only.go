@@ -17,9 +17,11 @@ import (
 // `agy usage` (agy_auto_read.go), puts none of its
 // search APIs on the web search's list by itself (AdoptSignedInSearch),
 // and asks its models only on a sign-in to it or the user's Fetch: never
-// at start, in the hourly listing, after another plugin's update or for a
+// at start, in the hourly listing, after a plugin's update or for a
 // request (plugin.ListingAskedOnly, newDue). Its list is the one it told
-// last until then.
+// last until then, but for a plugin that says it makes its list of what
+// it keeps (provider.localModels): magpie's own listings ask it that list,
+// offline, so an update's new capabilities are seen (#10574).
 //
 // The list is short and named on purpose. WorkBuddy's accounts were
 // banned after requests through other agents, not for being idle, and

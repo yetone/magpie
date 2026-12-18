@@ -283,3 +283,191 @@ func TestUserRefreshTellsTheModelsHook(t *testing.T) {
 	step("the user's refresh", listing(UserRefresh(ctx), "fakeco"), true)
 	step("magpie's own listing after it", listing(ctx), false)
 }
+
+// #10574 (ghostg00): agy-tui 0.1.86 said its models take PDFs, and
+// magpie kept sending a PDF as "[attachment application/pdf]" after the
+// update: a provider that acts only when asked was asked nothing in a
+// listing magpie began itself, the one after a plugin's update included,
+// so its models kept the capabilities they were listed with. A plugin
+// that says it makes its list of what it keeps (provider.localModels) is
+// asked that list in every such listing, told local: no sign-in renewed,
+// no fetch let out. One that doesn't say so is asked nothing, as before.
+func TestAskedOnlyListedLocallyAfterAnUpdate(t *testing.T) {
+	sandbox(t)
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		fmt.Fprint(w, "ok")
+	}))
+	defer srv.Close()
+	t.Setenv("LOCALCO_VENDOR", srv.URL+"/models")
+	logf := filepath.Join(t.TempDir(), "localco.log")
+	t.Setenv("LOCALCO_LOG", logf)
+	wasOff, wasAsked := ListingOff, ListingAskedOnly
+	t.Cleanup(func() { ListingOff, ListingAskedOnly = wasOff, wasAsked })
+	ListingOff = nil
+	ListingAskedOnly = func() []string { return []string{"localco"} }
+	every := pathsEvery
+	pathsEvery = 0 // every look walks: the update is seen at once
+	t.Cleanup(func() { pathsEvery = every })
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"name":"opencode-localco-auth","version":"1.0.0","type":"module","main":"index.js"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	index := filepath.Join(dir, "index.js")
+	// write is the plugin at version ver: from 2 its model takes PDFs, it
+	// says it lists locally while local is true, and keeps no list (an
+	// account with no folder yet: none) while empty is
+	write := func(ver int, local, empty bool) {
+		t.Helper()
+		src := `import { appendFileSync } from "node:fs"
+const VER = ` + fmt.Sprint(ver) + `
+const EMPTY = ` + fmt.Sprint(empty) + `
+const log = (s) => appendFileSync(process.env.LOCALCO_LOG, s + "\n")
+export const Localco = async () => ({
+  config: async (cfg) => {
+    cfg.provider ??= {}
+    cfg.provider.localco ??= { name: "Localco", npm: "@ai-sdk/openai-compatible", api: "http://127.0.0.1:9/v1", models: { "loc-1": { name: "Loc 1" } } }
+  },
+  auth: {
+    provider: "localco",
+    methods: [{ type: "api", label: "API key" }],
+    keepAlive: false,
+    refreshLead: 3600e3,
+    async refresh(a) { log("renewed"); return { ...a, access: "new", expires: Date.now() + 60e3 } },
+  },
+  provider: {
+    id: "localco",
+    localModels: ` + fmt.Sprint(local) + `,
+    async models(p, ctx) {
+      if (ctx?.local) {
+        log("local")
+        try { await fetch(process.env.LOCALCO_VENDOR); log("fetched") } catch {}
+        if (EMPTY) return {}
+      } else {
+        log(ctx?.refresh ? "refresh" : "asked")
+        await fetch(process.env.LOCALCO_VENDOR)
+      }
+      return {
+        "loc-1": {
+          id: "loc-1",
+          providerID: "localco",
+          name: "Loc 1",
+          api: { id: "loc-1", url: "http://127.0.0.1:9/v1", npm: "@ai-sdk/openai-compatible" },
+          status: "active",
+          limit: { context: 200000, output: 64000 },
+          capabilities: { reasoning: false, input: { text: true, image: true, pdf: VER >= 2 }, output: { text: true } },
+        },
+      }
+    },
+  },
+})
+`
+		if err := os.WriteFile(index, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		// a later mtime, so the edit is seen however coarse the clock
+		later := time.Now().Add(time.Duration(ver) * time.Minute)
+		if err := os.Chtimes(index, later, later); err != nil {
+			t.Fatal(err)
+		}
+	}
+	logged := func(s string) int {
+		b, _ := os.ReadFile(logf)
+		return strings.Count(string(b), s+"\n")
+	}
+	listed := func() []Provider {
+		t.Helper()
+		Cached()
+		Refreshed()
+		return Cached()
+	}
+	pdf := func(ps []Provider) bool {
+		t.Helper()
+		i := slices.IndexFunc(ps, func(p Provider) bool { return p.ID == "localco" })
+		if i < 0 {
+			t.Fatalf("no localco in %+v", ps)
+		}
+		j := slices.IndexFunc(ps[i].Models, func(m Model) bool { return m.ID == "loc-1" })
+		if j < 0 {
+			t.Fatalf("no loc-1 in %+v", ps[i])
+		}
+		return slices.Contains(ps[i].Models[j].Inputs, "pdf")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	write(1, true, false)
+	if _, err := Add(ctx, index); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Import(ctx, "localco", map[string]any{"type": "oauth", "refresh": "r", "access": "old", "expires": time.Now().Add(time.Minute).UnixMilli(), "accountId": "x@localco"}); err != nil {
+		t.Fatal(err)
+	}
+	// signed in just now: asked as ever
+	ps := listed()
+	if logged("asked") == 0 || hits.Load() == 0 || pdf(ps) {
+		t.Fatalf("signed in: asked %d, hits %d, pdf %v", logged("asked"), hits.Load(), pdf(ps))
+	}
+	checkList() // the plugin as this magpie has seen it
+
+	// updated by another magpie (magpie plugin update in a terminal): the
+	// edit is noticed, and the list made of what the plugin keeps says PDF
+	write(2, true, false)
+	h, asked, renewed := hits.Load(), logged("asked"), logged("renewed")
+	if !checkList() {
+		t.Fatal("the plugin's update wasn't noticed: the test asks nothing")
+	}
+	ps = listed()
+	if logged("local") == 0 {
+		t.Fatal("the plugin's update, its models hook wasn't told local")
+	}
+	if !pdf(ps) {
+		t.Fatalf("the plugin's update, loc-1 takes no PDF: %+v", ps)
+	}
+	if n := hits.Load() - h; n != 0 || logged("fetched") != 0 {
+		t.Fatalf("a local list asked the vendor %d times (fetched %d)", n, logged("fetched"))
+	}
+	if logged("asked") != asked || logged("refresh") != 0 {
+		t.Fatalf("magpie's own listing asked the hook for the vendor's list: asked %d, was %d", logged("asked"), asked)
+	}
+	if n := logged("renewed") - renewed; n != 0 {
+		t.Fatalf("a local list renewed the sign-in %d times", n)
+	}
+
+	// the hourly listing: local again, the vendor asked nothing
+	l := logged("local")
+	if ps, err := Providers(ctx); err != nil || !pdf(ps) || logged("local") == l || hits.Load() != h {
+		t.Fatalf("hourly: %v, local %d → %d, hits %d → %d", err, l, logged("local"), h, hits.Load())
+	}
+
+	// a version that keeps no list (its account's folder gone): the list
+	// told last stands, not an empty one
+	write(3, true, true)
+	l = logged("local")
+	if _, err := Add(ctx, index); err != nil {
+		t.Fatal(err)
+	}
+	ps = listed()
+	if logged("local") == l {
+		t.Fatal("the plugin keeping no list wasn't asked: the test asks nothing")
+	}
+	if !pdf(ps) {
+		t.Fatalf("a local list with nothing kept, the list told last went: %+v", ps)
+	}
+
+	// updated here to a version that no longer says it lists locally:
+	// asked nothing, the list told last kept
+	write(4, false, false)
+	l = logged("local")
+	if _, err := Add(ctx, index); err != nil {
+		t.Fatal(err)
+	}
+	ps = listed()
+	if logged("local") != l || logged("asked") != asked || hits.Load() != h {
+		t.Fatalf("a plugin that doesn't list locally was asked: local %d → %d, asked %d → %d", l, logged("local"), asked, logged("asked"))
+	}
+	if !pdf(ps) {
+		t.Fatalf("a plugin asked nothing, the list told last went: %+v", ps)
+	}
+}

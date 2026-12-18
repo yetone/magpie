@@ -831,13 +831,20 @@ function proxyRefuses(p, input) {
 }
 
 // listing is what a models hook's fetches came to: whether it asked any,
-// and whether the last it asked answered
+// and whether the last it asked answered. One told local (a list made of
+// what its plugin keeps, localModels) is sent nowhere: what its plugin
+// promised, the host holds it to.
 const listing = new AsyncLocalStorage()
 
 function asked(input, init) {
   const l = listing.getStore()
   if (!l) return sent(input, init)
   l.tried = true
+  if (l.local) {
+    l.lastOk = false
+    l.said = "a list made of what the plugin keeps asks no vendor"
+    return Promise.reject(new Error(l.said))
+  }
   return sent(input, init).then(
     (res) => ((l.lastOk = res.ok), (l.said = res.ok ? "" : `HTTP ${res.status}`), res),
     (e) => {
@@ -2683,7 +2690,10 @@ function fromModelsDev(p, m) {
 // lists them for account key (the first when none); strict fails where the
 // plugin's list does, rather than keeping the list it was given.
 // quiet asks no models hook (a provider switched off in magpie): the
-// list is told as fallen back, which keeps the one magpie had. The
+// list is told as fallen back, which keeps the one magpie had. local asks
+// only a hook that makes its list of what its plugin keeps on this
+// computer (localModels), told local: true, with no renewal of the
+// sign-in before it and every fetch it makes refused (listsLocally). The
 // listing's caller may give up (signal), which a hook is told through
 // its own options' signal too (#4678).
 // refusedLists is each account whose models hook said its vendor refused
@@ -2706,7 +2716,7 @@ const listErrorEvery = 6 * 60 * 60 * 1000
 // signInOf is what tells one sign-in of an account from the next.
 const signInOf = (a) => JSON.stringify([a?.access ?? "", a?.refresh ?? "", a?.key ?? ""])
 
-async function info(id, key, strict, limit, quiet, signal, refresh) {
+async function info(id, key, strict, limit, quiet, signal, refresh, local) {
   const md = mdev()[id]
   const cfg = providerConfig(id)
   const out = {
@@ -2787,13 +2797,22 @@ async function info(id, key, strict, limit, quiet, signal, refresh) {
     // a plugin that signs in to id too but doesn't serve it: its list
     // would be asked with the serving plugin's account
     if (server && h.spec !== server && signsIn(h.spec).includes(id)) continue
+    // a list asked of what the plugin keeps, which this one doesn't make
+    // (listsLocally): its hook could reach the vendor, so the list kept
+    // stands, as a quiet one's does
+    if (local && ph.localModels !== true) {
+      out.fellBack = true
+      continue
+    }
     const k = key ?? accountsOf(readAuth(), id)[0] ?? id
     // the wait for a due renewal spends the hook's own budget: one
     // provider then costs one listWait in a listing, not listWait plus
     // the renewal wait — the sum (15s + 20s) took a single provider past
     // refreshDeadline, and the whole listing with it (#4065)
     const began = Date.now()
-    await fresh(id, k)
+    // a renewal asks the vendor: a list made of what is kept here needs
+    // none, and the sign-in is renewed when a request or the user asks
+    if (!local) await fresh(id, k)
     const all = readAuth()
     const held = refusedLists.get(k)
     if (held && all[k] && held.sign === signInOf(all[k]) && Date.now() - held.at < retryAfter(held.n)) {
@@ -2812,8 +2831,9 @@ async function info(id, key, strict, limit, quiet, signal, refresh) {
     else signal?.addEventListener("abort", () => ctl.abort(), { once: true })
     try {
       const given = JSON.parse(JSON.stringify(out))
-      const l = { tried: false, lastOk: false }
-      const ask = () => listing.run(l, () => inScope(id, k, () => ph.models(given, { auth: authCopy(k), signal: ctl.signal, ...(refresh ? { refresh: true } : {}) })))
+      const l = { tried: false, lastOk: false, local: !!local }
+      const told = local ? { local: true } : refresh ? { refresh: true } : {}
+      const ask = () => listing.run(l, () => inScope(id, k, () => ph.models(given, { auth: authCopy(k), signal: ctl.signal, ...told })))
       const next = limit > 0 ? await inTime(ask, Math.max(limit - (Date.now() - began), 0), "the plugin's model list", ctl) : await ask()
       // a hook that asked its vendor, got no list and gave back the one it
       // was given fell back: magpie keeps the list it had, as a built-in
@@ -2821,6 +2841,10 @@ async function info(id, key, strict, limit, quiet, signal, refresh) {
       // says so, handing back a list of its own (Symbol.for("magpie.fellBack")
       // on it: Command Code's Go table, ZCode's models)
       out.fellBack = (next === given.models && l.tried && !l.lastOk) || next?.[Symbol.for("magpie.fellBack")] === true
+      // a list made of what is kept that names no model has nothing kept
+      // (agy-tui's account with no folder of its own yet): the list told
+      // last stands, not an empty one in its place
+      if (local && Object.keys(next ?? {}).length === 0) out.fellBack = true
       // why: the plugin's own words when it says them beside the mark
       // (Symbol.for("magpie.fellBackWhy"): agy-cli's "agy isn't signed
       // in"), else as far as the host saw it. The editor says so rather
@@ -3248,18 +3272,27 @@ function tiersOf(v) {
 // typed are the option values the editor's form holds for a provider whose
 // list the user fetches (Fetch models), before a Save, by provider id:
 // its models hooks read them in place of the saved ones (withTyped).
-async function providers({ proxies, off, only, with: also, ask, refresh, typed } = {}, signal) {
+async function providers({ proxies, off, only, with: also, ask, refresh, typed, local } = {}, signal) {
   const stored = readAuth()
   // a provider switched off in magpie is asked nothing: its models hook
   // (and the sign-in renewal before it) would reach its vendor. It is
   // told as fallen back and quiet, so magpie keeps the list it had. So is
-  // one that acts only when asked (magpie puts it in off), and, when only
+  // one that acts only when asked (magpie names it in local) whose plugin
+  // can't make its list of what it keeps (listsLocally), and, when only
   // names the plugins to ask (one just installed or updated), one of
   // another plugin, unless with names it (the changed plugin served it
   // last) or ask does (signed in just now).
   const asked = new Set([...(Array.isArray(ask) ? ask : []), ...(Array.isArray(also) ? also : [])])
+  // the providers that act only when asked, in a listing magpie began
+  // itself: one whose plugin makes its list of what it keeps is asked
+  // that list alone, so an update's new capabilities (agy-tui's PDF
+  // input) reach magpie without the vendor being asked (#10574). One
+  // with no account has nothing kept to make it of.
+  const fromKept = new Set(Array.isArray(local) ? local : [])
   const quietOf = (id, spec) =>
-    off?.includes?.(id) || (Array.isArray(only) && !only.includes(spec) && !asked.has(id))
+    off?.includes?.(id) ||
+    (fromKept.has(id) && (!listsLocally(id) || accountsOf(stored, id).length === 0)) ||
+    (Array.isArray(only) && !only.includes(spec) && !asked.has(id))
   // the providers the user refreshes the list of (Fetch models, Refresh,
   // magpie sync): their models hooks are told refresh, so one that keeps
   // its list and asks its vendor again only when told (Antigravity's)
@@ -3284,14 +3317,16 @@ async function providers({ proxies, off, only, with: also, ask, refresh, typed }
     // the form's unsaved options, for a provider the user fetches the list
     // of: an info built with them is no request's, so none is kept
     const values = refreshing.has(id) ? typedOf(typed?.[id]) : null
-    const keep = values ? () => {} : keepInfo
+    // nor is one made of what the plugin keeps that had nothing kept: a
+    // request builds its own, as it would have
+    const keep = values ? () => {} : fromKept.has(id) ? (k, q, g) => q.fellBack || keepInfo(k, q, g) : keepInfo
     const [p, own] = await withTyped(id, values, () => Promise.all([
-      via.run(through(), () => info(id, undefined, false, listWait, false, signal, refreshing.has(id))).then((q) => (keep(keys[0] ?? id, q, gens.get(keys[0] ?? id)), q)),
+      via.run(through(), () => info(id, undefined, false, listWait, false, signal, refreshing.has(id), fromKept.has(id))).then((q) => (keep(keys[0] ?? id, q, gens.get(keys[0] ?? id)), q)),
       // each account's own models, as the built-ins read each account's: a
       // plan may serve fewer, or others, than the first account's. One that
       // can't be read is taken to have them all, or the ones it was last
       // told to have, as a built-in account whose fetch failed keeps its own.
-      Promise.all(keys.slice(1).map((k) => via.run(through(k), () => info(id, k, true, listWait, false, signal, refreshing.has(id))).then((q) => (keep(k, q, gens.get(k)), q)).catch((e) => ({ failed: true, listError: e?.message ?? String(e) })))),
+      Promise.all(keys.slice(1).map((k) => via.run(through(k), () => info(id, k, true, listWait, false, signal, refreshing.has(id), fromKept.has(id))).then((q) => (keep(k, q, gens.get(k)), q)).catch((e) => ({ failed: true, listError: e?.message ?? String(e) })))),
     ]))
     // models hooks may backfill account metadata (email, plan) via
     // client.auth.set during listing: read fresh auth so the returned
@@ -3299,9 +3334,30 @@ async function providers({ proxies, off, only, with: also, ask, refresh, typed }
     const fresh = readAuth()
     const current = { ...stored }
     for (const k of keys) if (fresh[k]) current[k] = fresh[k]
-    return rowOf(id, a, keys, current, p, own)
+    const r = rowOf(id, a, keys, current, p, own)
+    // a list made of what is kept that has nothing kept to make it of
+    // tells nothing: magpie keeps what was told last, each account's
+    // state with it, as for a provider asked nothing
+    return fromKept.has(id) && r.fellBack ? { ...r, quiet: true } : r
   }
   return Promise.all([...auths()].map(row))
+}
+
+// listsLocally is whether the plugin serving provider id makes its list
+// of what it keeps on this computer when its models hook is told local:
+// true (provider.localModels), asking neither its vendor nor the vendor's
+// CLI. A provider that acts only when asked is asked that way in a
+// listing magpie begins itself; one whose plugin doesn't say so is asked
+// nothing, as its hook may ask the vendor (an Antigravity account was
+// banned with nothing but magpie's own asks).
+function listsLocally(id) {
+  const server = auths().get(id)?.spec
+  return hooks.some((h) => {
+    const ph = h.hooks.provider
+    if (ph?.id !== id || typeof ph.models !== "function") return false
+    if (server && h.spec !== server && signsIn(h.spec).includes(id)) return false
+    return ph.localModels === true
+  })
 }
 
 // rowOf is the providers row of id (registered as a), its accounts keys
