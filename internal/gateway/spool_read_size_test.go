@@ -29,7 +29,6 @@ func TestSpoolReadsAtItsSize(t *testing.T) {
 		if tc.limit >= 0 && int64(len(want)) > tc.limit {
 			want = want[:tc.limit]
 		}
-		name := s.f.Name()
 		got, err := s.read()
 		if err != nil || !bytes.Equal(got, want) {
 			t.Fatalf("%v: %d bytes, %v; want %d", tc, len(got), err, len(want))
@@ -37,8 +36,8 @@ func TestSpoolReadsAtItsSize(t *testing.T) {
 		if cap(got) != len(want) {
 			t.Fatalf("%v: a buffer of %d for %d bytes", tc, cap(got), len(want))
 		}
-		if s.f != nil {
-			t.Fatalf("%v: %s still open", tc, name)
+		if s.f != nil || s.buf != nil {
+			t.Fatalf("%v: still held after read", tc)
 		}
 	}
 	if got, err := (&spool{}).read(); got != nil || err != nil {

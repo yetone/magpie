@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"os"
@@ -197,19 +198,67 @@ func (w *captureResponseWriter) Write(p []byte) (int, error) {
 // KiB Recent calls holds: in a temporary file, not in memory, up to limit
 // bytes; past that only its size is counted. A negative limit keeps every
 // byte (#538). A file that can't be written leaves what was kept so far, cut.
+//
+// What comes is held in a buffer of spoolBuf first and goes to the file a
+// buffer at a time: each piece written as it came was a system call for
+// every event of a stream, most of the CPU a long reply to a Responses
+// client took (its turn is kept for the next, prev_response.go). A body
+// that fits in the buffer makes no file at all.
 type spool struct {
 	pattern string // empty uses the request archive
 
 	f           *os.File
-	limit, kept int64
-	size        int64 // every byte that came, kept or not
+	buf         *[]byte // what is kept and not in f yet, nil before the first byte
+	limit, kept int64   // kept is written and what buf holds
+	written     int64   // what f holds of what is kept
+	size        int64   // every byte that came, kept or not
 	failed      bool
 }
+
+// spoolBuf is how much a spool holds before it writes to its file.
+const spoolBuf = 16 << 10
+
+// spoolBufs are spools' buffers, back here once a spool is read or
+// discarded.
+var spoolBufs = sync.Pool{New: func() any { b := make([]byte, 0, spoolBuf); return &b }}
 
 func (s *spool) add(p []byte) {
 	s.size += int64(len(p))
 	if s.failed || (s.limit >= 0 && s.kept >= s.limit) || len(p) == 0 {
 		return
+	}
+	n := int64(len(p))
+	if s.limit >= 0 {
+		n = min(n, s.limit-s.kept)
+	}
+	p = p[:n]
+	if s.buf == nil {
+		s.buf = spoolBufs.Get().(*[]byte)
+	}
+	if b := *s.buf; len(b)+len(p) <= cap(b) {
+		*s.buf = append(b, p...)
+		s.kept += n
+		return
+	}
+	if !s.write(*s.buf) {
+		return
+	}
+	*s.buf = (*s.buf)[:0]
+	if len(p) >= spoolBuf {
+		if !s.write(p) {
+			return
+		}
+	} else {
+		*s.buf = append(*s.buf, p...)
+	}
+	s.kept += n
+}
+
+// write puts b in the file, made for the first; one that can't be made or
+// written fails the spool.
+func (s *spool) write(b []byte) bool {
+	if len(b) == 0 {
+		return true
 	}
 	if s.f == nil {
 		pattern := s.pattern
@@ -218,20 +267,30 @@ func (s *spool) add(p []byte) {
 		}
 		f, err := os.CreateTemp("", pattern)
 		if err != nil {
-			s.failed = true
-			return
+			s.fail()
+			return false
 		}
 		s.f = f
 	}
-	n := int64(len(p))
-	if s.limit >= 0 {
-		n = min(n, s.limit-s.kept)
+	if _, err := s.f.Write(b); err != nil {
+		s.fail()
+		return false
 	}
-	if _, err := s.f.Write(p[:n]); err != nil {
-		s.failed = true
-		return
+	s.written += int64(len(b))
+	return true
+}
+
+// fail stops the spool: what the file and the buffer hold stays kept, as
+// every add before the one that failed did when each went to the file.
+func (s *spool) fail() { s.failed = true }
+
+// free gives the buffer back.
+func (s *spool) free() {
+	if s.buf != nil {
+		*s.buf = (*s.buf)[:0]
+		spoolBufs.Put(s.buf)
+		s.buf = nil
 	}
-	s.kept += n
 }
 
 // cut is whether less than the whole body was kept.
@@ -239,43 +298,55 @@ func (s *spool) cut() bool { return s.kept < s.size }
 
 // read is what was kept, the file gone after.
 func (s *spool) read() ([]byte, error) {
-	if s.f == nil {
+	if s.f == nil && s.buf == nil {
 		return nil, nil
 	}
 	defer s.discard()
-	if _, err := s.f.Seek(0, io.SeekStart); err != nil {
-		return nil, err
-	}
-	// kept is what the file holds: read into one buffer of that size,
-	// where ReadAll grew one by doubling, to about twice the reply
+	// kept is what the file and the buffer hold: read into one buffer of
+	// that size, where ReadAll grew one by doubling, to about twice the
+	// reply
 	b := make([]byte, s.kept)
-	n, err := io.ReadFull(s.f, b)
-	if err == io.ErrUnexpectedEOF || err == io.EOF {
-		err = nil
+	if s.f != nil {
+		if n, err := s.f.ReadAt(b[:s.written], 0); n < int(s.written) {
+			if err == io.EOF {
+				err = nil
+			}
+			return b[:n], err
+		}
 	}
-	return b[:n], err
+	if s.buf != nil {
+		copy(b[s.written:], *s.buf)
+	}
+	return b, nil
 }
 
 // open is what was kept, to be read from its start, and its size; the
 // caller discards the spool once it is read. A reader that needs only
 // some of it reads it a piece at a time (prevReplyIn), never all at once.
 func (s *spool) open() (io.Reader, int64, error) {
-	if s.f == nil {
+	var held io.Reader
+	if s.buf != nil && len(*s.buf) > 0 {
+		held = bytes.NewReader(*s.buf)
+	}
+	switch {
+	case s.f == nil && held == nil:
 		return nil, 0, nil
+	case s.f == nil:
+		return held, s.kept, nil
+	case held == nil:
+		return io.NewSectionReader(s.f, 0, s.written), s.kept, nil
 	}
-	if _, err := s.f.Seek(0, io.SeekStart); err != nil {
-		return nil, 0, err
-	}
-	return s.f, s.kept, nil
+	return io.MultiReader(io.NewSectionReader(s.f, 0, s.written), held), s.kept, nil
 }
 
-// discard removes the file: nothing is kept.
+// discard removes the file and gives the buffer back: nothing is kept.
 func (s *spool) discard() {
 	if s.f != nil {
 		s.f.Close()
 		os.Remove(s.f.Name())
 		s.f = nil
 	}
+	s.free()
 }
 
 func (w *captureResponseWriter) Flush() {
