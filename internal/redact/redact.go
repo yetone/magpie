@@ -1523,6 +1523,9 @@ func ruleSpans(s string, o Options) []span {
 				}
 			}
 		}
+		if o.Secrets {
+			found = append(found, harSpans(s)...) // har.go
+		}
 		for _, sp := range split {
 			found = slices.DeleteFunc(found, func(f span) bool {
 				return f.kind == "EMAIL" && f.start == sp.start && f.end <= sp.end
