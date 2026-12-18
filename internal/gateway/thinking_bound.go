@@ -212,7 +212,7 @@ func thinkingSent(ctx context.Context) []byte {
 // any such block was sent, recorded before or not: the next try leaves
 // them out, so asking again goes otherwise.
 func (s *Server) refuseBoundThinking(ctx context.Context, p provider.Provider, errBody, body []byte) (again bool) {
-	if !boundRefusal.Match(errBody) {
+	if !boundRefusal.Match(errBody) && !signatureRefused.Match(wordsOf(errBody)) {
 		return false
 	}
 	sent := thinkingSent(ctx)

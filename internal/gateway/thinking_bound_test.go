@@ -242,3 +242,66 @@ func TestPluginBoundThinkingLeftOut(t *testing.T) {
 		t.Errorf("asked again with %v, want the 11 blocks before the refused one", got)
 	}
 }
+
+// A Gemini-backed Anthropic-compatible relay returns 400 "Invalid thought
+// signature." (without a messages.<m>.content.<b> path) when history holds a
+// foreign thinking block from another model family (#10564). forward leaves
+// out the refused thinking blocks, retries, and remembers them on later turns.
+func TestThoughtSignatureRefusalLeavesOutThinking(t *testing.T) {
+	fresh(t)
+	up := &boundClaude{
+		foreign: []string{"0123456789abcdef0123456789abcdef"},
+		said:    "Invalid thought signature.",
+	}
+	srv := httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	if err := provider.Save(provider.Provider{
+		ID:        "relay",
+		Name:      "Relay",
+		Key:       "k",
+		Anthropic: srv.URL,
+		Models:    []string{"gemini-model"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+
+	raw, err := json.Marshal(map[string]any{
+		"model":      "relay/gemini-model",
+		"max_tokens": 1024,
+		"thinking":   map[string]any{"type": "adaptive"},
+		"messages": []map[string]any{
+			{"role": "user", "content": "what is 3+3?"},
+			{
+				"role": "assistant",
+				"content": []map[string]any{
+					{"type": "thinking", "thinking": "3+3=6", "signature": "0123456789abcdef0123456789abcdef"},
+					{"type": "text", "text": "6"},
+				},
+			},
+			{"role": "user", "content": "answer again"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(raw)
+
+	postProto(t, s, "/v1/messages", body)
+	sent := up.sent()
+	if len(sent) != 2 {
+		t.Fatalf("upstream asked %d times, want 2 (refusal then retry without foreign thinking)", len(sent))
+	}
+	if got := signatures(sent[1]); len(got) != 0 {
+		t.Errorf("retry still carried thinking signatures %v, want none", got)
+	}
+	if got := gjson.Get(sent[1], "messages.1.content.0.text").String(); got != "6" {
+		t.Errorf("retry assistant text = %q, want %q", got, "6")
+	}
+
+	// Next turn remembers the refused signature and succeeds on the first try.
+	postProto(t, s, "/v1/messages", body)
+	if sent = up.sent(); len(sent) != 3 {
+		t.Fatalf("second turn asked %d total times, want 3 (no repeat 400)", len(sent))
+	}
+}
