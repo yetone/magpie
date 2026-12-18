@@ -274,11 +274,12 @@ func TestNativeCompactionFallbackSealStaysWithItsWriter(t *testing.T) {
 	}
 }
 
-// #2517: a conversation compacted natively by an account goes only to it,
-// so when that account is held at its usage cap the request is refused
-// saying so, not as if every account that serves the model were held: the
-// other, with room, wasn't tried for the compaction, and routing can't
-// move it there.
+// #2517, #7384: a conversation compacted natively by an account held at
+// its usage cap goes on on another account of the same ChatGPT
+// subscription, with room, its compaction sent as it is: routing has
+// somewhere to move it. (Before, it went only to the writer and was
+// refused at the writer's cap.) What is said when every account is held,
+// or the other can't read it: TestNativeCompactionPoolRefusedSaysWhy.
 func TestNativeCompactionWriterAtItsCap(t *testing.T) {
 	codexSignedIn(t, "spare@example.com")
 	b := newResetBackend(t)
@@ -297,40 +298,22 @@ func TestNativeCompactionWriterAtItsCap(t *testing.T) {
 	req.Header.Set("chatgpt-account-id", "acct-1")
 	srv.Handler().ServeHTTP(rec, req)
 	code, body := rec.Code, rec.Body.String()
-	if tried, _ := b.seen(); code != 429 || tried != "" {
+	if tried, _ := b.seen(); code != 200 || tried != "acct-2" || !strings.Contains(body, "pong") {
 		t.Fatalf("%d tried %q: %s", code, tried, body)
-	}
-	// the wait is hours away, so Codex is told it as a used-up allowance that ends the turn (far_reset.go)
-	for _, want := range []string{"usage_limit_reached", "one account this conversation can go to", "me@example.com", "past its 70% cap", "compacted natively", "routing mode", "account-cap"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("no %q in %s", want, body)
-		}
-	}
-	for _, not := range []string{"every account", "spare@example.com"} {
-		if strings.Contains(body, not) {
-			t.Errorf("%q in %s", not, body)
-		}
-	}
-	if calls := srv.Recent(); len(calls) == 0 || calls[0].Status != 429 || calls[0].Error != "native compaction's account at its usage cap" {
-		t.Fatalf("request log %+v", calls)
-	}
-
-	// without the compaction, the account with room takes it
-	if code, body := resetPost(t, srv); code != 200 || !strings.Contains(body, "pong") {
-		t.Fatalf("no compaction: %d %s", code, body)
 	}
 }
 
 // A conversation compacted natively by an account whose own list has since
-// dropped the model goes to it still: only it can read the compaction, and
-// an account whose list lacks the model is the last resort tried when none
-// lists it (perKeyBarred). The other account, whose list has the model, is
-// never sent it. (#2642: the request was refused saying the writer is
-// "switched off, removed, or no longer serves" though it is on, and the
-// advice to switch it on again changed nothing.)
+// dropped the model goes to it still, first, as it can serve: the other
+// account of the subscription, whose list has the model, is asked only
+// when the writer can't (#7384), and here couldn't read it anyway.
+// (#2642: the request was refused saying the writer is "switched off,
+// removed, or no longer serves" though it is on, and the advice to switch
+// it on again changed nothing.)
 func TestNativeCompactionWriterWhoseListLacksTheModel(t *testing.T) {
 	codexSignedIn(t, "spare@example.com")
-	b := newResetBackend(t)
+	b := newPoolBackend(t)
+	b.refuses["acct-2"] = poolRefusedCompaction
 	// the spare's plan lists the model; the writer's no longer does
 	if err := catalog.SaveLive("codex@"+provider.KeyID("spare@example.com"), provider.CodexBase, []catalog.Model{{ID: "gpt-5.5"}}); err != nil {
 		t.Fatal(err)
@@ -338,23 +321,20 @@ func TestNativeCompactionWriterWhoseListLacksTheModel(t *testing.T) {
 	if err := catalog.SaveLive("codex@"+provider.KeyID("me@example.com"), provider.CodexBase, []catalog.Model{{ID: "gpt-4.1"}}); err != nil {
 		t.Fatal(err)
 	}
-	wroteCheckpoint("gAAAAB-sealed-by-me", candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{User: "me@example.com"}}})
+	wroteCheckpoint("gAAAAB-pool-me", candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{User: "me@example.com"}}})
 	srv := New()
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest("POST", CodexPath+"/responses", strings.NewReader(`{"model":"gpt-5.5","stream":true,"input":[{"type":"compaction","encrypted_content":"gAAAAB-sealed-by-me"},{"type":"message","role":"user","content":[{"type":"input_text","text":"go on"}]}]}`))
+	req := httptest.NewRequest("POST", CodexPath+"/responses", strings.NewReader(`{"model":"gpt-5.5","stream":true,"input":[{"type":"compaction","encrypted_content":"gAAAAB-pool-me"},{"type":"message","role":"user","content":[{"type":"input_text","text":"go on"}]}]}`))
 	req.Header.Set("Authorization", "Bearer chatgpt-token")
 	req.Header.Set("chatgpt-account-id", "acct-1")
 	srv.Handler().ServeHTTP(rec, req)
 	code, body := rec.Code, rec.Body.String()
-	tried, _ := b.seen()
-	if code != 200 || tried != "acct-1" {
+	tried, carried := b.took()
+	if code != 200 || tried != "acct-1" || !carried {
 		t.Fatalf("%d tried %q: %s", code, tried, body)
 	}
-	if !strings.Contains(body, "pong") {
+	if !strings.Contains(body, "pong from acct-1") {
 		t.Errorf("the writer's answer: %s", body)
-	}
-	if strings.Contains(tried, "acct-2") {
-		t.Errorf("the spare, whose list has the model, was asked: %q", tried)
 	}
 	// tried, its row leaves the routing page's left: not both attempted
 	// and unlisted, skipped
@@ -368,12 +348,13 @@ func TestNativeCompactionWriterWhoseListLacksTheModel(t *testing.T) {
 // The same through a routing group: the conversation's model is the group,
 // whose member is the codex provider, so the plan is planLevel's keys, not
 // plan's add, and the writer whose own list has since dropped the model is
-// tried still, the spare never asked. (#2642: keys kept the left-out
+// tried still, first, as it can serve. (#2642: keys kept the left-out
 // writer's row alone, so a request routed through the group was refused
 // 400 all the same.)
 func TestNativeCompactionWriterThroughAGroupWhoseListLacksTheModel(t *testing.T) {
 	codexSignedIn(t, "spare@example.com")
-	b := newResetBackend(t)
+	b := newPoolBackend(t)
+	b.refuses["acct-2"] = poolRefusedCompaction
 	// the spare's plan lists the model; the writer's no longer does
 	if err := catalog.SaveLive("codex@"+provider.KeyID("spare@example.com"), provider.CodexBase, []catalog.Model{{ID: "gpt-5.5"}}); err != nil {
 		t.Fatal(err)
@@ -385,23 +366,20 @@ func TestNativeCompactionWriterThroughAGroupWhoseListLacksTheModel(t *testing.T)
 	if err := provider.SaveGroup(provider.Group{Name: "G", Members: []string{"codex/gpt-5.5"}, Routing: provider.Ordered}); err != nil {
 		t.Fatal(err)
 	}
-	wroteCheckpoint("gAAAAB-sealed-by-me", candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{User: "me@example.com"}}})
+	wroteCheckpoint("gAAAAB-pool-me", candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{User: "me@example.com"}}})
 	srv := New()
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest("POST", CodexPath+"/responses", strings.NewReader(`{"model":"group/g","stream":true,"input":[{"type":"compaction","encrypted_content":"gAAAAB-sealed-by-me"},{"type":"message","role":"user","content":[{"type":"input_text","text":"go on"}]}]}`))
+	req := httptest.NewRequest("POST", CodexPath+"/responses", strings.NewReader(`{"model":"group/g","stream":true,"input":[{"type":"compaction","encrypted_content":"gAAAAB-pool-me"},{"type":"message","role":"user","content":[{"type":"input_text","text":"go on"}]}]}`))
 	req.Header.Set("Authorization", "Bearer chatgpt-token")
 	req.Header.Set("chatgpt-account-id", "acct-1")
 	srv.Handler().ServeHTTP(rec, req)
 	code, body := rec.Code, rec.Body.String()
-	tried, _ := b.seen()
-	if code != 200 || tried != "acct-1" {
+	tried, carried := b.took()
+	if code != 200 || tried != "acct-1" || !carried {
 		t.Fatalf("%d tried %q: %s", code, tried, body)
 	}
-	if !strings.Contains(body, "pong") {
+	if !strings.Contains(body, "pong from acct-1") {
 		t.Errorf("the writer's answer: %s", body)
-	}
-	if strings.Contains(tried, "acct-2") {
-		t.Errorf("the spare, whose list has the model, was asked: %q", tried)
 	}
 	// tried, its row leaves the routing page's left: not both attempted
 	// and unlisted, skipped
@@ -483,7 +461,8 @@ func TestCodexOwnModelCompactionHonoursTheToggle(t *testing.T) {
 // #2642: a conversation whose native compaction's account can't be asked
 // is told why, as magpie's settings say, and what lets it go on — not
 // "switched off, removed, or no longer serves" of an account that is on.
-// No other account is asked.
+// The subscription's other accounts are asked first (#7384); here none
+// can read it, and the message says so too.
 func TestNativeCompactionWriterGoneSaysWhy(t *testing.T) {
 	ask := func(t *testing.T, enc string) (int, string) {
 		t.Helper()
@@ -527,15 +506,16 @@ func TestNativeCompactionWriterGoneSaysWhy(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			codexSignedIn(t, "spare@example.com")
-			b := newResetBackend(t)
+			b := newPoolBackend(t)
+			b.refuses["acct-1"], b.refuses["acct-2"] = poolRefusedSearch, poolRefusedCompaction
 			c.set(t)
-			enc := "gAAAAB-sealed-" + strings.ReplaceAll(c.name, " ", "-")
+			enc := "gAAAAB-pool-" + strings.ReplaceAll(c.name, " ", "-")
 			wroteCheckpoint(enc, account(c.writer))
 			code, body := ask(t, enc)
-			if tried, _ := b.seen(); code != 400 || tried != "" {
-				t.Fatalf("%d tried %q: %s", code, tried, body)
+			if tried, carried := b.took(); code != 400 || tried == "" || !carried {
+				t.Fatalf("%d tried %q carried %v: %s", code, tried, carried, body)
 			}
-			for _, want := range append(c.want, "compacted natively by "+provider.RestShown("codex@"+c.writer), c.writer, "sealed (encrypted) to that account", "start a new conversation", "Native compaction is off for codex now") {
+			for _, want := range append(c.want, "of the same subscription, was asked in its place and couldn't read the compaction", "compacted natively by "+provider.RestShown("codex@"+c.writer), c.writer, "sealed (encrypted) to that account", "start a new conversation", "Native compaction is off for codex now") {
 				if !strings.Contains(body, want) {
 					t.Errorf("no %q in %s", want, body)
 				}
@@ -549,9 +529,10 @@ func TestNativeCompactionWriterGoneSaysWhy(t *testing.T) {
 	}
 }
 
-// #2639: a turn carrying a native compaction goes only to the account
-// that sealed it, and its route says so (Compaction), for Routing to say
-// that is why no other account was asked, not that it is the only one on.
+// #2639: a turn carrying a native compaction goes to the account that
+// sealed it, and its route says so (Compaction), for Routing to say that
+// is why no other account was asked, not that it is the only one on. The
+// subscription's other accounts follow it (#7384).
 func TestNativeCompactionRouteNamesItsWriter(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -628,7 +609,9 @@ func TestNativeCompactionRouteNamesItsWriter(t *testing.T) {
 		return Route{}
 	}
 	r := ask("sealed-1", `{"model":"codex/gpt-5.5","stream":true,"input":[{"type":"compaction","encrypted_content":"gAAAAB-sealed-by-biz"},{"type":"message","role":"user","content":[{"type":"input_text","text":"go on"}]}]}`)
-	if strings.Join(tried, ",") != "acct-biz" || r.Compaction != "codex@biz@example.com" || len(r.Order) != 1 {
+	// the writer first; the other account of the subscription after it,
+	// as it may read it too (#7384)
+	if strings.Join(tried, ",") != "acct-biz" || r.Compaction != "codex@biz@example.com" || len(r.Order) != 2 || r.Order[0].Who != "biz@example.com" {
 		t.Fatalf("sealed: tried %v, compaction %q, order %+v", tried, r.Compaction, r.Order)
 	}
 	r = ask("plain-1", `{"model":"codex/gpt-5.5","stream":true,"input":"ping"}`)

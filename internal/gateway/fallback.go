@@ -1263,9 +1263,18 @@ func cappedError(model string, ws []Weighed, now time.Time) (string, time.Time) 
 // checkpointCappedError is cappedError for a request whose native
 // compaction only the account that sealed it can read (#1099), when that
 // one is held: the other accounts that serve model weren't tried for it,
-// not because they are held too (#2517).
+// not because they are held too (#2517). A ChatGPT account's may be read
+// by the subscription's other accounts too (poolReader, #7384): those
+// held are named with it.
 func checkpointCappedError(model string, cp checkpointWriter, ws []Weighed, now time.Time) (string, time.Time) {
 	held, soonest := heldReasons(ws, now)
+	if pooled(cp) {
+		which, them, window := "the one account", "it", "that window"
+		if len(held) > 1 {
+			which, them, window = "every account", "them", "a window"
+		}
+		return fmt.Sprintf("usage limit reached on %s this conversation can go to — %s. The conversation was compacted natively by %s, and only that account, or another account of the same subscription, can read the compaction it sealed, so magpie doesn't send it to another provider that serves %q, which would refuse it; the routing mode and how conversations stay don't change that. magpie uses %s again once %s renews; %s, or start a new conversation", which, strings.Join(held, "; "), provider.RestShown(cp.Who), model, them, window, heldAdvice(ws)), soonest
+	}
 	return fmt.Sprintf("usage limit reached on the one account this conversation can go to — %s. The conversation was compacted natively by %s, and only that key or account can read the compaction it sealed, so magpie doesn't send it to another account that serves %q, which would refuse it; the routing mode and how conversations stay don't change that. magpie uses it again once that window renews; %s, or start a new conversation", strings.Join(held, "; "), provider.RestShown(cp.Who), model, heldAdvice(ws)), soonest
 }
 

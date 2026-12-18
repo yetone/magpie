@@ -4772,6 +4772,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	voidFor := ""
 	// the key or subscription account the last try went to (#557)
 	providerKeyID, providerKeyName, providerAccount := "", "", ""
+	// the native compaction's writer's own failure, told when the other
+	// accounts asked in its place couldn't read the compaction (#7384),
+	// and those accounts
+	var writerFailed *Try
+	var poolRefusers []string
 	var other *Try                          // the first failure that wasn't an allowance run out
 	var resort *Try                         // the failure that had the members roomy left out asked after all
 	var forbade []forbidden                 // the plain 403s and 5xx rested so far (forbiddenAlike)
@@ -5394,7 +5399,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			(!isGroup || groupBudget-time.Since(walkBegan) >= time.Duration(firstToken)*time.Second)
 		// (held for as many asks again as the user's count has, #10287)
 		hw := newHoldWriter(w, kept.sent || !pass && (!last || lastCut || len(briefLeft) > 0 || len(strictLeft) > 0 || again < max(lastRetries, rateRetries, rulesOf(c.p).count) || other != nil || autoPicks(c) && repicked < 2 ||
-			patience > 0 && rounds < replanRounds && (waitFrom.IsZero() || time.Since(waitFrom) < patience) || wantWhole || reviewed))
+			patience > 0 && rounds < replanRounds && (waitFrom.IsZero() || time.Since(waitFrom) < patience) || wantWhole || reviewed ||
+			// another account asked a native compaction it didn't seal:
+			// its refusal isn't passed on as it came (#7384)
+			checkpoint != nil && !c.sameVendor(checkpoint.Who, checkpoint.Model)))
 		// a compaction's summary is held to its end, for a cut or an
 		// error halfway to go to the next candidate (#2274)
 		hw.wantWhole = (wantWhole || reviewed) && !pass
@@ -6227,6 +6235,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// the reset spent for it before it was asked
 			try.Reset, resetFirst = resetFirst, nil
 		}
+		if checkpoint != nil && call.Status >= 400 && c.sameVendor(checkpoint.Who, checkpoint.Model) {
+			writerFailed = &Try{Status: call.Status, Error: call.Error, errType: call.Usage.ErrType}
+		}
 		asName := provider.SentNameOnIn(wiresOf(r.Context()), c.p.ID, accountAgent(c.p), c.model, sent)
 		wentAs = wireName(c.model, at.model, asName)
 		try.Wire = wentAs
@@ -6530,6 +6541,40 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				i--
 				continue
 			}
+		}
+		if checkpoint != nil && from == provider.Responses && !hw.passing && hw.code() >= 400 && foreignReasoning.Match(hw.errBody()) && !c.sameVendor(checkpoint.Who, checkpoint.Model) {
+			// another ChatGPT account, asked the native compaction its
+			// writer sealed (poolReader), couldn't read it, with nothing
+			// else sealed left to leave out (#7384). Not its fault: it
+			// doesn't rest, isn't sent that writer's compactions again,
+			// and the compaction is never dropped. The next reader, the
+			// writer among them, is asked; with none left, the agent is
+			// told why, the writer's own failure first
+			notePoolRefused(checkpoint.Who, c.who(), time.Now())
+			try.Fail = failForeign
+			s.trace.update(tr, func(t *Route) { t.Tries[len(t.Tries)-1] = try })
+			skipped = append(skipped, c.label()+": "+call.Error)
+			said := cmp.Or(hw.failMsg, call.Error)
+			poolRefusers = append(poolRefusers, provider.RestShown(c.who()))
+			if i+1 < len(cands) {
+				continue
+			}
+			switch held := checkpointHeld(checkpoint, pl.left, pl); {
+			case writerFailed != nil:
+				call.Status, call.Error, call.Usage.ErrType = writerFailed.Status, writerFailed.Error+".", writerFailed.errType
+			case held != nil:
+				msg, back := checkpointCappedError(call.Model, *checkpoint, held, time.Now())
+				if d := time.Until(back); d > 0 {
+					w.Header().Set("Retry-After", strconv.Itoa(int(d.Seconds())+1))
+				}
+				call.Status, call.Error, call.Usage.ErrType = 429, msg+".", ""
+			default:
+				call.Status, call.Error, call.Usage.ErrType = 400, checkpointError(call.Model, *checkpoint), ""
+			}
+			call.Error += poolRefusedSaid(poolRefusers, said)
+			s.trace.update(tr, func(t *Route) { t.Fail = failForeign })
+			failTo(w, kept, from, call.Status, call.Error)
+			break
 		}
 		if updated && !outgrew && !hw.passing && hw.code() == 400 {
 			// the upstream turned the update items away: asked again as
