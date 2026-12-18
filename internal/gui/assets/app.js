@@ -3957,6 +3957,8 @@ function openRowMenu(anchor, acts, at) {
     b.append(svg(o.icon, 13, 1.5), el("span", "rm-name", o.literal ? o.name : t(o.name)));
     if (o.key) b.append(el("span", "rm-key", o.key));
     if (o.tip) b.title = o.tip;
+    // a name of its own may end in an ellipsis: whole in its title
+    else if (o.literal) b.title = o.name;
     // an item that is off can say why, under its name and as its title
     if (o.why) { b.classList.add("has-why"); b.title = o.why; b.querySelector(".rm-name").append(el("span", "rm-why", o.why)); }
     // the click goes along, so an item that opens something below can

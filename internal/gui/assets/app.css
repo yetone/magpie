@@ -1174,12 +1174,13 @@ body.window .agent-fold-cap { padding: 10px 14px 3px; }
 #providers.sorting .pv-handle, .pv-glist.sorting .pv-handle { cursor: var(--grabbing); }
 #providers > .row.dragging, .pv-glist > .row.dragging { position: relative; z-index: 2; background: var(--card); box-shadow: 0 6px 18px rgba(20, 22, 30, .12), 0 0 0 1px var(--line); border-radius: 8px; transition: none; }
 
-.pop.row-menu { width: auto; min-width: 176px; max-height: none; overflow-y: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--line); display: grid; gap: 1px; }
+.pop.row-menu { width: auto; min-width: 176px; max-width: min(360px, calc(100vw - 16px)); max-height: none; overflow-y: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
 .row-menu .rm-item { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px; border: 0; border-radius: 7px; background: none; color: var(--fg); font: inherit; font-size: 12.5px; text-align: left; cursor: default; outline: none; }
 .row-menu .rm-item svg { flex: none; color: var(--muted); }
 .row-menu .rm-item:not(:disabled):is(:hover, :focus) { background: var(--pill); }
 .row-menu .rm-item:disabled, .row-menu .rm-item:disabled svg { color: var(--faint); }
-.row-menu .rm-name { flex: 1; }
+/* a long name (a plugin's, in its Remove) ends in an ellipsis on its one line */
+.row-menu .rm-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-menu .rm-key { margin-left: 14px; font-size: 11px; color: var(--faint); }
 .row-menu .rm-item.has-why { height: auto; max-width: 280px; padding: 6px 8px; align-items: flex-start; }
 .row-menu .rm-item.has-why svg { margin-top: 2px; }

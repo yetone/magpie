@@ -1406,13 +1406,21 @@
     const pkg = name(e.spec);
     return (listings || []).find((x) => x.package === pkg)?.name || e.ownName || (isGit(e.spec) && e.package) || label(e.spec);
   }
+  // the name Remove asks with: its row's, but a plugin nothing names is
+  // named by its page's title in the window's language, as its tab in the
+  // sidebar says it, before its package's name (chen on Discord: 「移除
+  // @magpie-community/page-fingerprint…」 under a tab that said 模型指纹)
+  function askName(e) {
+    const pg = e.page?.titles || {};
+    return (listings || []).find((x) => x.package === name(e.spec))?.name || e.ownName || pg[locale] || pg[locale.split("-")[0]] || e.page?.title || shownName(e);
+  }
 
   // Remove: a plugin's row asks, and so does its page's tab in the
   // sidebar (pluginpagemenu.js, chen on Discord), in the same dialog,
   // then removes it the same way
   const removeIt = (e, n) => act(name(e.spec), "remove", { spec: e.spec }, () => status(t("{name} removed", { name: n }), "ok"));
   const askRemove = async (e, n, why) => { if (await confirmRemoval(n, why)) removeIt(e, n); };
-  window.pmRemove = { shownName, busy, ask: askRemove };
+  window.pmRemove = { askName, busy, ask: askRemove };
 
   function installedRow(e) {
     const pkg = name(e.spec);
@@ -1614,7 +1622,7 @@
     // in the dialog, as the sidebar's tab asks, Cancel focused: asked in
     // the row, its Remove came up where this one was, and a double click
     // removed the plugin (WebKit, chen on Discord)
-    rm.onclick = () => askRemove(e, shownName(e), moved.length ? t("{names} stops working until the plugin is installed again. Its accounts are kept.", { names }) : rm.title);
+    rm.onclick = () => askRemove(e, askName(e), moved.length ? t("{names} stops working until the plugin is installed again. Its accounts are kept.", { names }) : rm.title);
     val.append(onoff, rm);
     r.append(val);
     r.onclick = (ev) => { if (!ev.target.closest("button, .pm-opts, .pm-chgs")) detail(l || (isGit(e.spec) ? { package: e.spec, name: shownName(e), icon: e.icon, npm: { version: e.version, repository: gitWeb(e.spec) } } : { package: pkg, name: shownName(e), icon: e.icon, npm: { version: e.latest } })); };

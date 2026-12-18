@@ -240,11 +240,14 @@ type pluginToolJSON struct {
 
 // pluginPageInfoJSON is a plugin's page as its row says it.
 type pluginPageInfoJSON struct {
-	Title    string   `json:"title,omitempty"`
-	Replaces string   `json:"replaces,omitempty"` // the built-in page it takes the place of
-	Reads    []string `json:"reads"`
-	Hooks    bool     `json:"hooks,omitempty"`
-	Service  bool     `json:"service,omitempty"`
+	Title string `json:"title,omitempty"`
+	// Titles are its title by the window's language, which the plugin's
+	// name falls back to when nothing else names it, as its tab does
+	Titles   map[string]string `json:"titles,omitempty"`
+	Replaces string            `json:"replaces,omitempty"` // the built-in page it takes the place of
+	Reads    []string          `json:"reads"`
+	Hooks    bool              `json:"hooks,omitempty"`
+	Service  bool              `json:"service,omitempty"`
 }
 
 // pluginPanelInfoJSON is a panel a plugin adds, as its row says it.
@@ -462,7 +465,7 @@ func pluginsState(ctx context.Context, w Windows) pluginsJSON {
 				reads = []string{}
 			}
 			if w.Page != nil {
-				j.Page = &pluginPageInfoJSON{Title: w.Page.Title, Replaces: w.Page.Replaces, Reads: reads, Hooks: w.Hooks, Service: w.Page.Service != nil}
+				j.Page = &pluginPageInfoJSON{Title: w.Page.Title, Titles: w.Page.Titles, Replaces: w.Page.Replaces, Reads: reads, Hooks: w.Hooks, Service: w.Page.Service != nil}
 			}
 			for _, p := range w.Panels {
 				j.Panels = append(j.Panels, pluginPanelInfoJSON{Slot: p.Slot, Title: p.Title})

@@ -9,13 +9,15 @@
 const BIN = "M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 9h6l.5-9";
 const GO = "M9 3.5h3.5V7M12.5 3.5 7 9M11 9.5v3H3.5V5h3";
 
-export async function open(b, page, ev) {
+export async function open(b, page, ev, titled) {
   const at = { x: ev.clientX, y: ev.clientY }, rm = window.pmRemove;
   closeAgentMenu();
   if (!rm) return;
   const e = ((await api("plugins")).plugins || []).find((x) => x.spec === page.spec);
   if (!e || !b.isConnected) return;
-  const n = rm.shownName(e);
+  // named as its tab is (chen on Discord: "移除 @magpie-community/page-
+  // fingerprint…" under a tab that says 模型指纹), in the dialog too
+  const n = titled(page) || rm.askName(e);
   const moved = (e.moved || []).map((id) => SUBS.find((x) => x.agent === id)?.name || id);
   const why = moved.length
     ? t("{names} stops working until the plugin is installed again. Its accounts are kept.", { names: moved.join(t(", ")) })
