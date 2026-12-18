@@ -30,6 +30,12 @@ var servedAt = struct {
 	// by: the ServedID that answered last for each provider (servedOf),
 	// to tell OnServedMoved when that is another one
 	by map[string]string
+	// latest is the ServedID that answered last of all, at latestAt
+	latest   string
+	latestAt time.Time
+	// moveDue is when the last write set for a move was due, for
+	// servedMoveGap
+	moveDue time.Time
 }{m: map[string]time.Time{}, by: map[string]string{}}
 
 // OnServedMoved sets what is told when a provider's requests are answered
@@ -67,6 +73,7 @@ func servedOf(id string) string {
 func ours(path string) map[string]time.Time {
 	if servedAt.path != path {
 		servedAt.path, servedAt.m, servedAt.by = path, map[string]time.Time{}, map[string]string{}
+		servedAt.latest, servedAt.latestAt, servedAt.moveDue = "", time.Time{}, time.Time{}
 		servedFlush.pending = false // what was noted for the other file isn't this one's
 	}
 	return servedAt.m
@@ -97,15 +104,38 @@ func ServedID(p Provider) string {
 	return p.ID
 }
 
-// servedFlushAfter is how long NoteServed waits before it writes the file:
-// what is noted meanwhile goes in the same write, so a gateway answering
-// many requests a second writes it once in a while, not once a request
-// (a read, a write and a rename on every answer). A crash loses what was
-// noted in that last moment; FlushServed, as the gateway ends, loses
-// nothing. In a test binary it is 0, the file written at once, as it
-// was: a write waiting outlived the test that noted it and wrote into its
-// temp folder as the folder was being removed ("directory not empty").
+// servedFlushAfter is how long NoteServed waits before it writes the file
+// when who answered last has changed: another account or key of a
+// provider's, or another of all. What is noted meanwhile goes in the same
+// write, so a gateway answering many requests a second writes it once in a
+// while, not once a request (a read, a write and a rename on every
+// answer). `magpie statusline`, a process of its own that Claude Code runs
+// on every message, stars the account that answered last from the file,
+// so a move is written within moments. A crash loses what was noted in
+// that last moment; FlushServed, as the gateway ends, loses nothing. In a
+// test binary it is 0, the file written at once, as it was: a write
+// waiting outlived the test that noted it and wrote into its temp folder
+// as the folder was being removed ("directory not empty").
 var servedFlushAfter = writeBehind(2 * time.Second)
+
+// servedQuietAfter is how long NoteServed waits when only the time of the
+// one that answered last moved on (servedQuiet; 0 in a test binary).
+var servedQuietAfter = writeBehind(servedQuiet)
+
+// servedQuiet is how often served.json is written while the same account
+// keeps answering. Each answer moves its time, so a busy gateway always
+// had a write waiting, and at servedFlushAfter it wrote, fsynced and
+// renamed the file 30 times a minute (abcd___1 on Discord: a `magpie
+// serve` wrote 303 GB in 17 days). Another process reads the time an
+// account last answered up to a minute late; who answered last it reads
+// within servedFlushAfter.
+const servedQuiet = time.Minute
+
+// servedMoveGap is how far apart two writes for a move are at least: keys
+// a provider rotates over (routing "rotate") take turns on every request,
+// each a move, and were written every servedFlushAfter as before. A move
+// after a quiet while is still written within servedFlushAfter.
+var servedMoveGap = 10 * time.Second
 
 // writeBehind is d, or 0 in a test binary: no timer outlives a test.
 func writeBehind(d time.Duration) time.Duration {
@@ -118,13 +148,18 @@ func writeBehind(d time.Duration) time.Duration {
 // servedFlush is the write NoteServed has waiting, and the one being made.
 var servedFlush struct {
 	sync.Mutex        // one write of the file at a time
-	pending    bool   // a write is waiting (servedAt held to read or set it)
+	pending    bool   // a write is waiting (servedAt held to read or set it, and due and timer)
 	writes     uint64 // the writes made, for tests
+	// due is when the waiting write is set to run, by timer: a move
+	// brings a later one forward
+	due   time.Time
+	timer *time.Timer
 }
 
 // NoteServed records that p just answered a request, at at. The file
-// follows within servedFlushAfter (FlushServed): this process's LastServed
-// has it at once.
+// follows within servedFlushAfter when who answered last changed, else
+// within servedQuietAfter (FlushServed): this process's LastServed has it
+// at once.
 func NoteServed(p Provider, at time.Time) {
 	id := ServedID(p)
 	path := servedPath()
@@ -150,12 +185,37 @@ func NoteServed(p Provider, at time.Time) {
 		moved = true
 		servedAt.by[of] = id
 	}
-	if !servedFlush.pending {
-		servedFlush.pending = true
-		if now = servedFlushAfter <= 0; !now {
-			time.AfterFunc(servedFlushAfter, func() { flushServed(path) })
+	// the one that answered last of all, which a status line stars
+	latest := !at.Before(servedAt.latestAt)
+	switched := latest && servedAt.latest != id
+	if latest {
+		servedAt.latest, servedAt.latestAt = id, at
+	}
+	wait := servedQuietAfter
+	if moved || switched {
+		wait = servedFlushAfter
+	}
+	if wait <= 0 {
+		servedFlush.pending, now = true, true
+		return
+	}
+	due := time.Now().Add(wait)
+	if moved || switched {
+		if gap := servedAt.moveDue.Add(servedMoveGap); due.Before(gap) {
+			due, wait = gap, time.Until(gap)
 		}
 	}
+	if servedFlush.pending && !due.Before(servedFlush.due) {
+		return // the write set already takes this
+	}
+	if moved || switched {
+		servedAt.moveDue = due
+	}
+	if servedFlush.timer != nil {
+		servedFlush.timer.Stop() // brought forward: run or not, a write finds nothing more to do
+	}
+	servedFlush.pending, servedFlush.due = true, due
+	servedFlush.timer = time.AfterFunc(wait, func() { flushServed(path) })
 }
 
 // FlushServed writes what NoteServed noted and hasn't written yet: the

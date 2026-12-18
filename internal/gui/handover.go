@@ -208,6 +208,7 @@ func (ho *handover) run() {
 	gateway.FlushSticks()
 	redact.FlushSent()
 	provider.FlushQuotaHistory() // the accounts' readings, which the new one goes on from
+	provider.FlushServed()       // who answered last, which the new one's status lines star
 	// the tool calls of this one's Claude Code runs, which their helper
 	// sends to the port the new one will serve, come back here
 	cbSock := filepath.Join(ho.offer.Dir(), "cb")

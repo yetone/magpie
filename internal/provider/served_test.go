@@ -207,8 +207,8 @@ func TestNoteServedWritesBehind(t *testing.T) {
 	if err := os.WriteFile(servedPath(), other, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	defer func(d time.Duration) { servedFlushAfter = d }(servedFlushAfter)
-	servedFlushAfter = 2 * time.Second // as outside a test binary
+	defer func(d, q time.Duration) { servedFlushAfter, servedQuietAfter = d, q }(servedFlushAfter, servedQuietAfter)
+	servedFlushAfter, servedQuietAfter = 2*time.Second, servedQuiet // as outside a test binary
 	servedFlush.Lock()
 	writes := servedFlush.writes
 	servedFlush.Unlock()
@@ -242,7 +242,7 @@ func TestNoteServedWritesBehind(t *testing.T) {
 		t.Fatalf("file %s", b)
 	}
 	// and by itself, a moment later
-	servedFlushAfter = time.Millisecond
+	servedFlushAfter, servedQuietAfter = time.Millisecond, time.Millisecond
 	NoteServed(Provider{ID: "dk", Key: "sk-key-0001"}, now.Add(time.Second))
 	for deadline := time.Now().Add(10 * time.Second); ; {
 		if b, _ := os.ReadFile(servedPath()); json.Unmarshal(b, &m) == nil && m[key].Equal(now.Add(time.Second)) {
@@ -252,6 +252,78 @@ func TestNoteServedWritesBehind(t *testing.T) {
 			t.Fatal("never written")
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// The same account answering again only moves its time, and every answer
+// does, so a busy gateway always had a write waiting: at servedFlushAfter's
+// two seconds served.json was written, fsynced and renamed 30 times a
+// minute (abcd___1 on Discord, 303 GB written in 17 days). Its time waits
+// servedQuiet; another account answering, which `magpie statusline` stars
+// from the file in a process of its own, is written within moments.
+func TestServedTimeAloneWaitsAMinute(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if servedQuiet < time.Minute || servedMoveGap < 10*time.Second {
+		t.Fatalf("served.json written every %v while one account answers, every %v while keys take turns", servedQuiet, servedMoveGap)
+	}
+	defer func(d, q time.Duration) { servedFlushAfter, servedQuietAfter = d, q }(servedFlushAfter, servedQuietAfter)
+	servedFlushAfter, servedQuietAfter = 2*time.Second, servedQuiet // as outside a test binary
+	t.Cleanup(FlushServed)
+	due := func() time.Duration {
+		servedFlush.Lock()
+		defer servedFlush.Unlock()
+		servedAt.Lock()
+		defer servedAt.Unlock()
+		if !servedFlush.pending {
+			return 0
+		}
+		return time.Until(servedFlush.due)
+	}
+	a, b := Provider{ID: "dk", Key: "sk-key-0001"}, Provider{ID: "dk", Key: "sk-key-0002"}
+	start := time.Now()
+	NoteServed(a, start) // the first this process sees: moments
+	if d := due(); d <= 0 || d > servedFlushAfter {
+		t.Fatalf("the first answer is written in %v, want within %v", d, servedFlushAfter)
+	}
+	FlushServed()
+	for i := range 600 { // half a minute at 20 a second
+		NoteServed(a, start.Add(time.Duration(i+1)*50*time.Millisecond))
+	}
+	if d := due(); d < servedQuiet-10*time.Second {
+		t.Fatalf("the same account answering again is written in %v, want about %v", d, servedQuiet)
+	}
+	if at := LastServed()["dk#"+KeyID("sk-key-0001")]; !at.Equal(start.Add(600 * 50 * time.Millisecond)) {
+		t.Fatalf("this process isn't told at once: %v", at)
+	}
+	later := func() { // as a quarter hour on, the last move's write long done
+		servedAt.Lock()
+		servedAt.moveDue = time.Time{}
+		servedAt.Unlock()
+	}
+	later()
+	NoteServed(b, start.Add(31*time.Second)) // another key: moments
+	if d := due(); d <= 0 || d > servedFlushAfter {
+		t.Fatalf("another key answering is written in %v, want within %v", d, servedFlushAfter)
+	}
+	FlushServed()
+	// keys taking turns (routing "rotate"): each answer is a move, written
+	// servedMoveGap after the last move's, not every servedFlushAfter
+	NoteServed(a, start.Add(32*time.Second))
+	if d := due(); d < servedMoveGap-servedFlushAfter || d > servedMoveGap+servedFlushAfter {
+		t.Fatalf("keys taking turns are written in %v, want about %v after the last move", d, servedMoveGap)
+	}
+	FlushServed()
+	later()
+	// another provider answering last of all moves the star too
+	NoteServed(Provider{ID: "ds", Key: "sk-key-0003"}, start.Add(33*time.Second))
+	FlushServed()
+	later()
+	NoteServed(a, start.Add(34*time.Second))
+	if d := due(); d <= 0 || d > servedFlushAfter {
+		t.Fatalf("an answer that is last of all again is written in %v, want within %v", d, servedFlushAfter)
 	}
 }
 
