@@ -9168,6 +9168,8 @@ function routingPage(part) {
   async function hideSavingLines() {
     const root = document.documentElement.dataset;
     root.groupSavings = "off";
+    // said with the lines gone, not once the write lands (chen, 12-18)
+    status(t("Line hidden; Savings on group cards in Settings › General › Advanced brings it back"), "ok", 6000);
     try {
       prefs = await writingPrefs(api("settings/savings", { groups: false }));
       state.settings = prefs;
@@ -9177,7 +9179,6 @@ function routingPage(part) {
       return;
     }
     window.routingSavedShown?.();
-    status(t("Line hidden; Savings on group cards in Settings › General › Advanced brings it back"), "ok", 6000);
   }
   // Once the week is read, every group that could route between two or
   // more members has a line, while the switch says On: one that saved
@@ -9552,15 +9553,15 @@ function routingPage(part) {
   async function hideTokenLines() {
     const root = document.documentElement.dataset;
     root.groupTokens = "off";
+    // said with the rows gone, not once the write lands (chen, 12-18)
+    status(t("Tokens hidden; Tokens on group cards in Settings › General › Advanced brings them back"), "ok", 5000);
     try {
       prefs = await writingPrefs(api("settings/group-tokens", { on: false }));
       state.settings = prefs;
     } catch (err) {
       delete root.groupTokens;
       statusTErr(err);
-      return;
     }
-    status(t("Tokens hidden; Tokens on group cards in Settings › General › Advanced brings them back"), "ok", 5000);
   }
   // tokenChart: a group's tokens a day, a bar each, the last 7 days
   // darker than the 7 before; each day's figure on hover

@@ -222,7 +222,10 @@
   // a faint × at the card's top right, there while the pointer is over it
   // or focus is in it, and always on a touch screen (routing.css): it
   // hides the small cards alone, the Routing groups page's panel kept
-  // (chen, 12-05), and the status line says where they come back
+  // (chen, 12-05), and the status line says where they come back. Said
+  // with the card gone, not once the setting is written: that waited
+  // seconds (chen, 12-18); a write that fails brings the card back and
+  // says why over it
   function closer(box) {
     const x = el("button", "icon sv-x");
     x.type = "button";
@@ -233,6 +236,7 @@
       e.stopPropagation();
       box.hidden = true;
       window.fit?.();
+      status(t("Card hidden; Routing savings in Settings › General brings it back"), "ok", 6000);
       try {
         prefs = await writingPrefs(api("settings/savings", { card: false }));
         state.settings = prefs;
@@ -243,7 +247,6 @@
         return;
       }
       sync();
-      status(t("Card hidden; Routing savings in Settings › General brings it back"), "ok", 6000);
     };
     return x;
   }
@@ -253,12 +256,14 @@
   // small cards kept (chen, 12-06), and the status line says where it
   // comes back, as the ×'s does. Only on the open panel's row: folded,
   // the row is the sum and the chevron, and Hide comes and goes with the
-  // periods and Share as the panel folds (chen, 12-06)
+  // periods and Share as the panel folds (chen, 12-06). Said with the
+  // panel gone, as the ×'s is (chen, 12-18)
   function hider() {
     const b = el("button", "text sv-hide", t("Hide"));
     b.type = "button";
     b.onclick = async () => {
       hero.hidden = true;
+      status(t("Panel hidden; Routing savings in Settings › General brings it back"), "ok", 6000);
       try {
         prefs = await writingPrefs(api("settings/savings", { panel: false }));
         state.settings = prefs;
@@ -268,7 +273,6 @@
         return;
       }
       sync();
-      status(t("Panel hidden; Routing savings in Settings › General brings it back"), "ok", 6000);
     };
     return b;
   }

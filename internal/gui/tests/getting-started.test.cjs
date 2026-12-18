@@ -20,6 +20,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { recordNavigationErrors, reach } = require("./reader.cjs");
+const { holdWrite } = require("./held-write.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const shots = process.env.ARTIFACT_DIR;
@@ -329,4 +330,40 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(await page.locator("#foldConnect").getAttribute("aria-expanded"), "true");
     assert.deepEqual(page.errors, []);
   });
+}
+
+// Get started's × takes the card away and says so at the press, the
+// write still held (as the Routing panel's Hide, chen on Discord, 12-18);
+// a write that fails brings the card back and says why instead.
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const fails of [false, true]) {
+    test(`${engine}: Get started's × says so before its write answers${fails ? ", and a failed write brings it back" : ""}`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      const w = newWorld(), posts = [];
+      const { page } = await open(browser, engine, LAYOUTS[0], "en", w, posts);
+      await page.locator("#agentsLead .guide").waitFor();
+      const write = await holdWrite(page, "/api/settings/guide");
+      await page.locator(".guide-x").click();
+      await write.asked();
+      const said = await page.evaluate(() => t("Get started hidden; Settings › General brings it back"));
+      await page.waitForFunction((s) => document.querySelector("#status")?.textContent === s, said);
+      assert.equal(await page.locator(".guide").count(), 0, "the card gone at the press");
+      assert.equal(w.hidden, false, "the write still held");
+      if (fails) {
+        write.fail("disk full");
+        await page.waitForFunction(() => document.querySelector("#status")?.textContent === "disk full");
+        await page.locator("#agentsLead .guide").waitFor();
+        assert.equal(await page.locator(".guide-x").isDisabled(), false, "and can be hidden again");
+        assert.equal(w.hidden, false, "nothing saved");
+      } else {
+        write.go();
+        await page.waitForFunction(() => state.settings?.guideHidden === true && !document.querySelector(".guide"));
+        for (let i = 0; i < 100 && !w.hidden; i++) await page.waitForTimeout(20);
+        assert.equal(w.hidden, true);
+        assert.equal(await page.locator("#status").textContent(), said, "still said once written");
+      }
+      assert.deepEqual(page.errors, []);
+    });
+  }
 }

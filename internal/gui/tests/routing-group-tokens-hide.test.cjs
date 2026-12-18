@@ -15,6 +15,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { holdWrite, until } = require("./held-write.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const now = Date.now();
@@ -127,6 +128,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.waitForFunction(() => document.documentElement.dataset.groupTokens === "off");
           await page.waitForFunction((s) => document.querySelector("#status")?.textContent === s, w.said);
           assert.equal(await page.locator("#status").evaluate((s) => s.classList.contains("ok")), true, "said as done");
+          // said at the press; the write reaches the server after
+          await until(() => log.length);
           assert.deepEqual(log, [{ on: false }]);
           assert.equal(st.noGroupTokens, true);
           assert.equal(await shown(page, ".row-menu"), false, "the menu closed");
@@ -164,4 +167,45 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       });
     }
   });
+}
+
+// Hide this line says where the rows come back at the press, the write
+// still held (as the Routing panel's Hide, chen on Discord, 12-18); a
+// write that fails brings them back and says why instead.
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const fails of [false, true]) {
+    test(`${engine}: a Tokens row's Hide this line says so before its write answers${fails ? ", and a failed write brings the rows back" : ""}`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+      const page = await ctx.newPage();
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      const errors = [], log = [], st = {}, w = words.en;
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.route("**/*", serve("en", st, log));
+      await page.goto("http://magpie.test/?view=groups");
+      await page.locator(row("mix")).waitFor({ timeout: boot });
+      const write = await holdWrite(page, "/api/settings/group-tokens");
+      await page.locator(row("mix")).click({ button: "right" });
+      await page.locator(".row-menu .rm-item").click();
+      await write.asked();
+      await page.waitForFunction((s) => document.querySelector("#status")?.textContent === s, w.said);
+      assert.equal(await shown(page, "#view-groups .rt-gtok"), false, "the rows gone at the press");
+      assert.deepEqual(log, [], "the write still held");
+      if (fails) {
+        write.fail("disk full");
+        await page.waitForFunction(() => document.querySelector("#status")?.textContent === "disk full");
+        await page.locator(row("mix")).waitFor();
+        assert.equal(st.noGroupTokens, undefined, "nothing saved");
+      } else {
+        write.go();
+        await until(() => log.length);
+        assert.deepEqual(log, [{ on: false }]);
+        assert.equal(await page.evaluate(() => document.documentElement.dataset.groupTokens), "off");
+        assert.equal(await page.locator("#status").textContent(), w.said, "still said once written");
+      }
+      assert.deepEqual(errors, []);
+    });
+  }
 }

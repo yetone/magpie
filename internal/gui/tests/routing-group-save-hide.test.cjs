@@ -17,6 +17,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { holdWrite, until } = require("./held-write.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ROUTING_ASSETS || path.join(__dirname, "../assets"));
 const models = [
@@ -149,6 +150,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         await page.waitForFunction(() => document.documentElement.dataset.groupSavings === "off");
         await page.waitForFunction((s) => document.querySelector("#status")?.textContent === s, w.said);
+        // said at the press; the write reaches the server after
+        await until(() => log.some(([k]) => k === "savings"));
         assert.deepEqual(log.filter(([k]) => k === "savings").map(([, b]) => b), [{ groups: false }]);
         assert.equal(st.noGroupSavings, true);
         assert.equal(await shown(page, ".row-menu"), false, "the menu closed");
@@ -199,9 +202,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await menu.waitFor();
       assert.deepEqual(await menu.locator(".rm-item .rm-name").allTextContents(), [words[lang].item]);
       await menu.locator(".rm-item").click();
-      // the save landed (the status line says so after it)
+      // said at the press; the save is in once the server has it
       await page.waitForFunction((s) => document.querySelector("#status")?.textContent === s, words[lang].said);
-      assert.equal(st.noGroupSavings, true);
+      await until(() => st.noGroupSavings === true);
       await page.evaluate(() => window.show("settings"));
       const row = page.locator("#savingsRow");
       // its choices are drawn by the lazy appearance.js
@@ -216,6 +219,73 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.evaluate(() => window.show("groups"));
       await page.locator(line("mix")).waitFor({ timeout: boot });
       await page.locator(line("duo")).waitFor({ timeout: boot });
+      assert.deepEqual(errors, []);
+    });
+  }
+}
+
+// Hide this line says where the lines come back at the press, the write
+// still held (as the panel's Hide, chen on Discord, 12-18); a write that
+// fails brings them back and says why instead.
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const fails of [false, true]) {
+    test(`${engine}: Hide this line says so before its write answers${fails ? ", and a failed write brings the lines back" : ""}`, async (t) => {
+      const st = {}, w = words.en;
+      const { page, errors, log } = await open(t, engine, { st });
+      await page.locator(line("mix")).waitFor({ timeout: boot });
+      const write = await holdWrite(page, "/api/settings/savings");
+      await page.locator(line("mix")).click({ button: "right" });
+      await page.locator(".row-menu .rm-item").click();
+      await write.asked();
+      await page.waitForFunction((s) => document.querySelector("#status")?.textContent === s, w.said);
+      assert.equal(await shown(page, "#view-groups .rt-gsave"), false, "the lines gone at the press");
+      assert.equal(log.filter(([k]) => k === "savings").length, 0, "the write still held");
+      if (fails) {
+        write.fail("disk full");
+        await page.waitForFunction(() => document.querySelector("#status")?.textContent === "disk full");
+        await page.locator(line("mix")).waitFor();
+        assert.equal(st.noGroupSavings, undefined, "nothing saved");
+      } else {
+        write.go();
+        await until(() => log.some(([k]) => k === "savings"));
+        assert.equal(await page.evaluate(() => document.documentElement.dataset.groupSavings), "off");
+        assert.deepEqual(log.filter(([k]) => k === "savings").map(([, b]) => b), [{ groups: false }]);
+        assert.equal(await page.locator("#status").textContent(), w.said, "still said once written");
+      }
+      assert.deepEqual(errors, []);
+    });
+  }
+}
+
+// The status line sends the reader to Settings while the write is still
+// out: Settings opened then is drawn, never left blank. Its read began
+// before the write was in and answered after, so it drew nothing (the
+// write's answer is newer), and this write draws no Settings of its own
+// (chromium on a busy machine, 12-18). Held both ways round: the write in
+// before the read answers, and after
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const writeFirst of [true, false]) {
+    test(`${engine}: Settings opened while Hide this line's write is out is drawn (write in ${writeFirst ? "before" : "after"} the read)`, async (t) => {
+      const st = {}, w = words.en;
+      const { page, errors, log } = await open(t, engine, { st });
+      await page.locator(line("mix")).waitFor({ timeout: boot });
+      const write = await holdWrite(page, "/api/settings/savings");
+      await page.locator(line("mix")).click({ button: "right" });
+      await page.locator(".row-menu .rm-item").click();
+      await write.asked();
+      await page.waitForFunction((s) => document.querySelector("#status")?.textContent === s, w.said);
+      const read = await holdWrite(page, "/api/settings");
+      await page.evaluate(() => window.show("settings"));
+      await read.asked();
+      const answered = (p) => page.waitForResponse((r) => new URL(r.url()).pathname === p);
+      const [first, second] = writeFirst ? [write, read] : [read, write];
+      const firstIn = answered(writeFirst ? "/api/settings/savings" : "/api/settings");
+      first.go();
+      await firstIn;
+      second.go();
+      await page.locator("#savingsRow .opt").nth(1).waitFor({ timeout: boot });
+      assert.equal(await page.locator("#savingsRow .opt.on").count(), 1);
+      assert.deepEqual(log.filter(([k]) => k === "savings").map(([, b]) => b), [{ groups: false }]);
       assert.deepEqual(errors, []);
     });
   }

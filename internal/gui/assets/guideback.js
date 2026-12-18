@@ -70,19 +70,24 @@ window.guideTemplate = async function (tp, name) {
   }
 };
 
+// gone at the press and said so, not once the setting is written, which
+// took seconds (chen on Discord, 12-18, of the Routing panel's Hide); a
+// write that fails brings the card back and says why
 window.hideGuide = async function () {
   if (guideBusy) return;
+  const was = state.settings?.guideHidden;
   guideBusy = "hide";
-  guideRedraw();
+  state.settings = { ...state.settings, guideHidden: true };
+  renderAgents();
+  status(t("Get started hidden; Settings › General brings it back"), "ok");
   try {
     prefs = await writingPrefs(api("settings/guide", { hidden: true }));
     state.settings = prefs;
     guideBusy = "";
-    renderAgents();
-    status(t("Get started hidden; Settings › General brings it back"), "ok");
   } catch (err) {
     guideBusy = "";
-    guideRedraw();
+    state.settings = { ...state.settings, guideHidden: was };
+    renderAgents();
     status(t(err.message), "err");
   }
 };

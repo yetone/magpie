@@ -12,6 +12,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { holdWrite } = require("./held-write.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const arts = Array.from({ length: 3 }, (_, i) => ({
@@ -180,4 +181,42 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.keyboard.press("Escape");
     assert.deepEqual(errors, []);
   });
+}
+
+// Hide in panel takes the tab away and says so at the click, the write
+// still held (as the Routing panel's Hide, chen on Discord, 12-18); a
+// write that fails brings the tab back and says why instead.
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const fails of [false, true]) {
+    test(`${engine}: Hide in panel says so before its write answers${fails ? ", and a failed write brings the tab back" : ""}`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(async () => { await browser.close(); });
+      const w = {};
+      const { page, seen, errors, tr } = await panel(browser, "en", w);
+      await page.waitForFunction(() => document.querySelectorAll("#panelArt .pa-row").length === 3);
+      const tab = page.locator('#ptabs [data-ptab="art"]');
+      const write = await holdWrite(page, "/api/settings/panel-art");
+      await tab.click({ button: "right" });
+      await page.locator(".pop.row-menu .rm-item").click();
+      await write.asked();
+      const said = await tr("Artifacts hidden; Settings › General brings them back");
+      await page.waitForFunction((s) => document.querySelector("#status")?.textContent === s, said);
+      assert.equal(await tab.isVisible(), false, "the tab gone at the click");
+      assert.deepEqual(seen.posts, [], "the write still held");
+      if (fails) {
+        write.fail("disk full");
+        await page.waitForFunction(() => document.querySelector("#status")?.textContent === "disk full");
+        await tab.waitFor();
+        assert.equal(w.hidden, undefined, "nothing saved");
+      } else {
+        write.go();
+        for (let i = 0; i < 100 && !seen.posts.length; i++) await tick(page, 20);
+        assert.deepEqual(seen.posts, [{ hidden: true }]);
+        await tick(page, 100);
+        assert.equal(await tab.isVisible(), false);
+        assert.equal(await page.locator("#status").textContent(), said, "still said once written");
+      }
+      assert.deepEqual(errors, []);
+    });
+  }
 }

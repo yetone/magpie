@@ -19691,7 +19691,13 @@ async function loadSettings() {
   const since = prefsWrites;
   if (fontList === null && !fontListError) loadFonts();
   const s = await api("settings");
-  if (!prefsSettled(since) && prefs) return; // the save draws the page when it's in
+  // a write overlapped this read, so its answer may be older than the
+  // write's: read again in a moment, until a read no write overlapped
+  // draws the page. Returning alone left Settings blank when it was
+  // opened from a Hide's status line while the write was out (chen,
+  // 12-18), as those writes (Routing's Hides, the guide's x) don't draw
+  // Settings themselves
+  if (!prefsSettled(since) && prefs) return void setTimeout(() => loadSettings().catch(settingsUnread), 300);
   // the state's copy too, which the other pages draw from (#1433)
   prefs = state.settings = s;
   applyFeatures(s.builtins);

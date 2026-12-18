@@ -51,14 +51,21 @@
     ev.preventDefault();
     openRowMenu(ev.currentTarget, [{ name: "Hide in panel", icon: EYE_OFF, run: hide }], { x: ev.clientX, y: ev.clientY });
   };
+  // gone at the click and said so, not once the setting is written, which
+  // took seconds (chen on Discord, 12-18, of the Routing panel's Hide); a
+  // write that fails brings the tab back and says why
   async function hide() {
+    const was = state.settings?.panelArtHidden;
+    state.settings = { ...state.settings, panelArtHidden: true };
+    draw();
+    status(t("Artifacts hidden; Settings › General brings them back"), "ok");
     try {
       prefs = await writingPrefs(api("settings/panel-art", { hidden: true }));
       state.settings = prefs;
       arts = [];
-      draw();
-      status(t("Artifacts hidden; Settings › General brings them back"), "ok");
     } catch (err) {
+      state.settings = { ...state.settings, panelArtHidden: was };
+      draw();
       statusTErr(err);
     }
   }

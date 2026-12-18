@@ -938,7 +938,9 @@ the list's head, opens the app's menu (`openRowMenu`) with *Hide in
 panel*, which saves `panelArtHidden` (`POST /api/settings/panel-art`,
 kept through a save of the Settings page by `settingsapi.Merge`,
 `TestPanelArtHidden`). While it is set the tab isn't there and nothing is
-read. The first read waits for the settings: `load()` calls
+read. The tab goes and the status line says so at the click, before the
+write answers (chen on Discord, 12-18, of the Routing panel's Hide); a
+write that fails brings it back and says why. The first read waits for the settings: `load()` calls
 `window.panelArt` once the kept state is drawn and again with the fresh
 one, so a panel opened with it hidden reads nothing, and a show after the
 window brought it back reads again. Settings › General has a row beside
