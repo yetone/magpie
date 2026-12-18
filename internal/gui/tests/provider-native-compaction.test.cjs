@@ -5,6 +5,10 @@
 // provider", is there for such a provider alone, opens as it was saved, and
 // Save posts it. A Chat Completions relay and a Claude account have no such
 // row. In every language, wide and narrow.
+// #10669: since #7384 a ChatGPT account's compaction goes on on the
+// subscription's other ChatGPT accounts, and its row says so; a relay's
+// and a Copilot account's still say it stays with this provider and
+// account.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -34,9 +38,10 @@ const account = (id, name, agent, extra) => ({
 });
 const codex = account("codex", "Codex", "codex", { responses: "https://chatgpt.com/backend-api/codex", carriesCompaction: true, nativeCompaction: true });
 const claude = account("claude", "Claude Code", "claude", { anthropic: "https://api.anthropic.com" });
+const copilot = account("copilot", "GitHub Copilot", "copilot", { responses: "https://api.githubcopilot.com", carriesCompaction: true });
 
 function serve(lang, posts) {
-  const providers = { providers: [relay, chat, codex, claude], presets: [], excluded: [], gateway: { running: true, window: true } };
+  const providers = { providers: [relay, chat, codex, claude, copilot], presets: [], excluded: [], gateway: { running: true, window: true } };
   const state = { agents: [], profiles: [], settings: { lang, theme: "light" } };
   return async (route) => {
     const url = new URL(route.request().url());
@@ -57,16 +62,22 @@ function serve(lang, posts) {
   };
 }
 
-const strings = [
-  "Compaction", "Codex compacts on this provider",
-  "Codex's compaction is asked of this provider as Codex sent it, and the summary it seals goes back to Codex unchanged. Off, magpie writes the summary. A conversation compacted this way continues only on this provider and account: another is refused with an error, never sent without the context.",
-];
+const own = {
+  expl: "Codex's compaction is asked of this provider as Codex sent it, and the summary it seals goes back to Codex unchanged. Off, magpie writes the summary. A conversation compacted this way continues only on this provider and account: another is refused with an error, never sent without the context.",
+  lead: "A conversation compacted this way continues only on this provider and account.",
+};
+const pooled = {
+  expl: "Codex's compaction is asked of this provider as Codex sent it, and the summary it seals goes back to Codex unchanged. Off, magpie writes the summary. A conversation compacted this way continues on the ChatGPT account that compacted it, or on another of your ChatGPT accounts when that one can't: another provider is refused with an error, never sent without the context.",
+  lead: "A conversation compacted this way continues only on your ChatGPT accounts.",
+};
+const strings = ["Compaction", "Codex compacts on this provider", own.expl, own.lead, pooled.expl, pooled.lead];
 const words = {
   en: { tick: "Codex compacts on this provider", save: "Save" },
   zh: { tick: "Codex 在此服务商上原生压缩", save: "保存" },
   "zh-TW": { tick: "Codex 在此服務商上原生壓縮", save: "儲存" },
   ja: { tick: "Codex のコンパクションをこのプロバイダーで行う", save: "保存" },
   de: { tick: "Codex kompaktiert bei diesem Anbieter", save: "Speichern" },
+  ko: { tick: "Codex 컴팩션을 이 provider에서 처리", save: "저장" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -97,6 +108,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       };
       const row = (page) => page.locator(".editor label.tick", { hasText: w.tick });
       const box = (page) => row(page).locator("input");
+      // what the row says under it, the lead and the long one, as shown
+      const said = async (page) => {
+        const fld = page.locator(".editor .fld", { has: page.locator("label.tick", { hasText: w.tick }) });
+        return { lead: await fld.locator(".hint.lead").textContent(), expl: await fld.locator(".hint.expl").textContent() };
+      };
+      const inLang = (page, s) => page.evaluate(([l, k]) => (l === "en" ? k : I18N[l][k]), [lang, s]);
+      const says = async (page, texts) => ({ lead: await inLang(page, texts.lead), expl: await inLang(page, texts.expl) });
       const save = async (page, posts) => {
         const n = posts.length;
         await page.locator(".editor .bar").getByRole("button", { name: w.save, exact: true }).click();
@@ -120,6 +138,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(saved.action, "save");
         assert.equal(saved.body.id, "relay");
         assert.equal(saved.body.nativeCompaction, true);
+        assert.deepEqual(await said(page), await says(page, own), "a relay's compaction stays with it");
         if (lang !== "en") {
           const missing = await page.evaluate(([l, ks]) => ks.filter((k) => !I18N[l][k]), [lang, strings]);
           assert.deepEqual(missing, [], `every string has its ${lang}`);
@@ -130,11 +149,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       test(`${engine} ${lang} ${width}: a ChatGPT account saved compacting natively opens ticked, and is saved off`, async (t) => {
         const { page, errors, posts } = await open(t, "Codex");
         assert.equal(await box(page).isChecked(), true);
+        assert.deepEqual(await said(page), await says(page, pooled), "a ChatGPT account's goes on on the others");
         await box(page).scrollIntoViewIfNeeded();
         await box(page).uncheck();
         const saved = await save(page, posts);
         assert.equal(saved.body.id, "codex");
         assert.equal(saved.body.nativeCompaction, false);
+        assert.deepEqual(errors, []);
+      });
+
+      test(`${engine} ${lang} ${width}: a Copilot account's row says its compaction stays with it`, async (t) => {
+        const { page, errors } = await open(t, "GitHub Copilot");
+        assert.equal(await row(page).isVisible(), true);
+        assert.deepEqual(await said(page), await says(page, own));
         assert.deepEqual(errors, []);
       });
 
