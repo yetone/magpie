@@ -32,9 +32,15 @@ export async function open(b, page, ev, titled) {
 // Plugins › Installed with the plugin's row in sight and lit, as Settings'
 // links light theirs (the flash). The list is drawn again as the plugins
 // are read, so each row drawn for it in the next 3 seconds is lit, and the
-// first one scrolled to: the reader's click asked for that scroll.
+// first one scrolled to: the reader's click asked for that scroll. A
+// second View in Plugins ends the first's watch and puts its light out,
+// so only the plugin asked for last is lit (chen on Discord: two rows lit
+// at once when going on to another plugin).
+let quit = null;
 function view(spec, c) {
+  quit?.();
   const go = scrollOnPurpose(c, 3000), v = $("#view-plugins");
+  v.querySelectorAll(".pm-row.find-lit").forEach((x) => x.classList.remove("find-lit"));
   const lit = new WeakSet();
   let seen = false;
   const light = () => {
@@ -49,7 +55,8 @@ function view(spec, c) {
   };
   const o = new MutationObserver(light);
   o.observe(v, { childList: true, subtree: true });
-  setTimeout(() => o.disconnect(), 3000);
+  const end = setTimeout(() => o.disconnect(), 3000);
+  quit = () => { o.disconnect(); clearTimeout(end); };
   jumpFrom("plugins");
   window.pluginTabTo?.("installed", true);
   show("plugins").then(light);

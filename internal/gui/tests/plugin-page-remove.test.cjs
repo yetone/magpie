@@ -163,10 +163,25 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await page.locator(".find-lit").count(), 1, "one row lit");
       assert.equal(await pv.locator(".lib-tabs .opt.on").getAttribute("data-seg"), "installed");
       assert.ok(await row.evaluate((r) => { const b = r.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; }), "the row is in sight");
-      assert.equal(await row.evaluate((r) => getComputedStyle(r).animationName), "flash", "the app's flash");
+      assert.equal(await row.evaluate((r) => getComputedStyle(r).animationName), "pm-lit", "the plugin row's flash");
+      assert.ok(await row.evaluate((r) => parseFloat(getComputedStyle(r).animationDuration)) >= 2.5, "held long enough to find (chen: 1s was too short)");
       await row.and(page.locator(".find-lit")).waitFor({ state: "detached" });
       await page.locator("#navBack").click();
       await page.waitForFunction((id) => document.querySelector("main.view:not([hidden])")?.id === id, from);
+
+      // View in Plugins for another plugin while the first is still lit
+      // (chen: both rows were lit): only the one asked for last is, and the
+      // first isn't lit again as the list is drawn again
+      await fp.click({ button: "right" });
+      await items.first().click();
+      await row.and(page.locator(".find-lit")).waitFor();
+      await tab(page, "plugin-chat").click({ button: "right" });
+      await menu(page).locator(".rm-item", { hasText: w.view }).click();
+      const chatRow = pv.locator('.pm-row[data-spec="@acme/opencode-chat"]');
+      await chatRow.and(page.locator(".find-lit")).waitFor();
+      assert.equal(await page.locator(".find-lit").count(), 1, "only the last plugin asked for is lit");
+      assert.equal(await row.and(page.locator(".find-lit")).count(), 0, "the first plugin's light is out");
+      await chatRow.and(page.locator(".find-lit")).waitFor({ state: "detached" });
 
       // Cancel: nothing removed, the tab stays
       await fp.click({ button: "right" });

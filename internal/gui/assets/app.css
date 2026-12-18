@@ -5203,7 +5203,10 @@ body.web .row.pref.find-row > .who { flex-basis: auto; min-width: 0; }
 .find-lit { animation: flash 1.2s ease-out; border-radius: 6px; }
 /* a Plugins row looked for from its page's tab (pluginpagemenu.js), its
    ring rounded as the list is inside its border, as Settings' rows are */
-.pm-row.find-lit { border-radius: 11px; }
+.pm-row.find-lit { border-radius: 11px; animation: pm-lit 2.5s ease-out; }
+/* held two seconds before it fades, long enough to find among many rows
+   (chen on Discord: 1s was too short); a colour, so reduced motion keeps it */
+@keyframes pm-lit { 0%, 80% { box-shadow: inset 0 0 0 1px var(--green); background: var(--green-soft); } 100% {} }
 /* the tray panel has Settings' button; the window's header finds */
 body.panel #find { display: none; }
 /* Plugins › Built-in: what the list is over its rows, and a row in use
