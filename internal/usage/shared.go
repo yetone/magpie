@@ -32,9 +32,10 @@ const SharedDays = 90
 
 // SharedDay is one computer's calls of one day, as it puts them on the server.
 type SharedDay struct {
-	Computer string       `json:"computer"` // its id
-	Name     string       `json:"name"`     // what it is called, its host name
-	Day      string       `json:"day"`      // 2006-01-02, the day where it is
+	Computer string       `json:"computer"`       // its id
+	Name     string       `json:"name"`           // what it is called, its host name or hand-set name
+	Host     string       `json:"host,omitempty"` // OS host name up to the first dot, when Name differs (#10790)
+	Day      string       `json:"day"`            // 2006-01-02, the day where it is
 	Calls    []SharedCall `json:"calls"`
 	// Served are the rids of the calls its gateway served through a
 	// plugin that lists its account's calls (auth.calls), the plugin's
@@ -102,6 +103,14 @@ func validID(id string) bool {
 		}
 	}
 	return true
+}
+
+// HostName returns this computer's OS host name up to its first dot
+// (matching gateway's X-Magpie-Via), or "" if unavailable. Swapped in tests.
+var HostName = func() string {
+	h, _ := os.Hostname()
+	h, _, _ = strings.Cut(strings.TrimSpace(h), ".")
+	return strings.TrimSpace(h)
 }
 
 // ValidComputer is whether id can be another computer's id: a folder name

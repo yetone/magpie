@@ -34,6 +34,7 @@ func forgetExtras() {
 	extras.Lock()
 	extras.m, extras.path, extras.mark = nil, "", logMark{}
 	extras.efforts, extras.effort = nil, nil
+	extras.via, extras.vias, extras.viaIdx, extras.viaSnap = nil, nil, nil, nil
 	extras.savedOff, extras.savedAt, extras.loaded = 0, time.Time{}, false
 	extras.Unlock()
 }
@@ -206,5 +207,31 @@ func replaceLog(t *testing.T, b []byte) {
 	}
 	if err := os.Rename(f, Path()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestExtraViaIDPersistsAcrossRestart(t *testing.T) {
+	extraHome(t)
+	at := holdClock(t, time.Date(2026, 12, 20, 6, 0, 0, 0, time.Local))
+	key := func(id int64) Row {
+		return Row{Record: Record{RouteID: id, Time: at.Add(time.Duration(id) * time.Millisecond)}}
+	}
+	for i := range int64(20) {
+		AppendWith(Record{RouteID: i, Time: at.Add(time.Duration(i) * time.Millisecond), Agent: "codex", Via: "100.64.0.9", Provider: "openai", Model: "m", Status: 200, Error: strings.Repeat("x", 64<<10)},
+			Extra{ViaID: "0123456789abcdef", RequestType: RequestStream})
+	}
+	if x := ExtraLookup()(key(7)); x != (Extra{ViaID: "0123456789abcdef", RequestType: RequestStream}) {
+		t.Fatalf("before restart: %+v", x)
+	}
+	rec7 := key(7).Record
+	if got := loadViaIDs().get(&rec7); got != "0123456789abcdef" {
+		t.Fatalf("viaSnap before restart: %q", got)
+	}
+	forgetExtras()
+	if got := loadViaIDs().get(&rec7); got != "0123456789abcdef" {
+		t.Fatalf("viaSnap after restart: %q", got)
+	}
+	if x := ExtraLookup()(key(7)); x != (Extra{ViaID: "0123456789abcdef", RequestType: RequestStream}) {
+		t.Fatalf("after restart: %+v", x)
 	}
 }

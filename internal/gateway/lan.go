@@ -1046,6 +1046,9 @@ func appendUsageWith(r *http.Request, rec usage.Record, x usage.Extra) {
 	// the model the ChatGPT backend's header said ran the call
 	// (served_check.go)
 	servedFromHeader(r.Context(), &rec)
+	if x.ViaID == "" && rec.Via != "" {
+		x.ViaID = callerOf(r).viaID
+	}
 	// a relay check reads its calls' rows (relay_check.go)
 	tapUsage(r, rec)
 	// the session's round average on the Sessions page (session_speed.go)

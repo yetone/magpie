@@ -106,6 +106,11 @@ func shareUsage(ctx context.Context, c Config, st *state, force bool) {
 
 func shareWith(ctx context.Context, c Config, u *usageState, fs files) error {
 	id, name := usage.Computer()
+	host := usage.HostName()
+	nameShort, _, _ := strings.Cut(name, ".")
+	if host != "" && (strings.EqualFold(host, name) || strings.EqualFold(host, nameShort)) {
+		host = ""
+	}
 	now := usage.Clock()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
 	first := today.AddDate(0, 0, 1-usage.SharedDays)
@@ -142,7 +147,7 @@ func shareWith(ctx context.Context, c Config, u *usageState, fs files) error {
 		if day < from {
 			continue
 		}
-		plain, err := json.Marshal(usage.SharedDay{Computer: id, Name: name, Day: day, Calls: calls, Served: served[day]})
+		plain, err := json.Marshal(usage.SharedDay{Computer: id, Name: name, Host: host, Day: day, Calls: calls, Served: served[day]})
 		if err != nil {
 			return err
 		}

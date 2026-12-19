@@ -31,9 +31,14 @@ type clearSet struct {
 	// all is the latest clear of everything, zero for none
 	all time.Time
 	// passed is passedOn's computers: the ones whose days are kept here,
-	// by the names a magpie passing a call on gives them, within each
-	// name's observed period
+	// by the names and OS host names a magpie passing a call on gives them,
+	// within each name's observed period
 	passed passedWindows
+	// passedIDs is passedOn's computers by their stable usage.Computer id,
+	// mapped to each computer's earliest kept call (#10790)
+	passedIDs map[string]time.Time
+	// vias is the lock-free snapshot of this computer's gateway ViaIDs
+	vias *viaMap
 	// held are the session files' calls held back for a twin written from
 	// CC Switch (ccswitch.go)
 	held *ccsHeld
@@ -52,22 +57,27 @@ func readCleared() *clearSet {
 	if len(marks) > 0 {
 		names = provider.UsageNamesKey()
 	}
-	passed := readPassed()
+	passed, passedIDs := readPassed()
+	var vias *viaMap
+	if len(passedIDs) > 0 {
+		vias = loadViaIDs()
+	}
 	held := ccsHeldAs.Load()
-	// P and H are left out when empty, so a key without them is the one
+	// P, I and H are left out when empty, so a key without them is the one
 	// written before they were: a computer that keeps no other's days and
 	// holds back no call builds no cache again
 	b, _ := json.Marshal(struct {
 		M []settings.UsageClear
 		N string
-		P passedWindows `json:",omitempty"`
-		H string        `json:",omitempty"`
-	}{marks, names, passed, held.key()})
+		P passedWindows        `json:",omitempty"`
+		I map[string]time.Time `json:",omitempty"`
+		H string               `json:",omitempty"`
+	}{marks, names, passed, passedIDs, held.key()})
 	key := string(b)
-	if cur := clearedAs.Load(); cur != nil && cur.key == key {
+	if cur := clearedAs.Load(); cur != nil && cur.key == key && cur.vias == vias {
 		return cur
 	}
-	c := &clearSet{marks: marks, passed: passed, held: held, key: key}
+	c := &clearSet{marks: marks, passed: passed, passedIDs: passedIDs, vias: vias, held: held, key: key}
 	if len(marks) > 0 {
 		c.alias = provider.UsageAlias()
 	}
@@ -162,10 +172,20 @@ func (c *clearSet) clearedSince(first time.Time) time.Time {
 
 // passedOn is whether r is a call a computer whose days are kept here
 // passed on to this one, at or after that computer's first call kept here:
-// the agent's computer counts it, in the day it put on the server. Via is
-// that computer's host name up to its first dot (MacBook-Pro, not
-// MacBook-Pro.local), as the passing magpie names itself.
+// the agent's computer counts it, in the day it put on the server. When the
+// row carries the passing magpie's stable computer id (Extra.ViaID, #10790),
+// it is matched by id alone so hand-set computer names and IP-address Via
+// fallbacks still match and unsynced computers sharing a hostname are never
+// dropped; otherwise Via is matched against the kept computer's name and OS
+// host name, whole or up to the first dot.
 func (c *clearSet) passedOn(r *Record) bool {
+	if r.Computer != "" || r.Source != "" {
+		return false
+	}
+	if id := c.vias.get(r); id != "" {
+		from, ok := c.passedIDs[strings.ToLower(id)]
+		return ok && !r.Time.Before(from)
+	}
 	if len(c.passed) == 0 {
 		return false
 	}
@@ -197,6 +217,7 @@ type passedDay struct {
 	first, last time.Time
 	hasCalls    bool
 	name        string
+	host        string
 }
 
 type passedFrom map[string]passedDay
@@ -219,7 +240,12 @@ func (next passedFrom) day(path string, prev *passedFrom) (passedDay, bool) {
 	if !ok {
 		return passedDay{}, false
 	}
-	d := passedDay{size: fi.Size(), mod: fi.ModTime(), name: strings.ToLower(strings.TrimSpace(day.Name))}
+	d := passedDay{
+		size: fi.Size(),
+		mod:  fi.ModTime(),
+		name: strings.ToLower(strings.TrimSpace(day.Name)),
+		host: strings.ToLower(strings.TrimSpace(day.Host)),
+	}
 	for _, c := range day.Calls {
 		if c.Time.IsZero() {
 			continue
@@ -236,15 +262,67 @@ func (next passedFrom) day(path string, prev *passedFrom) (passedDay, bool) {
 	return d, true
 }
 
-func readPassed() passedWindows {
+// spanTracker tracks one label sequence (Name or Host) across a computer's
+// sorted days, closing previous windows on change without assuming midnights.
+type spanTracker struct {
+	label string
+	span  passedWindow
+	last  time.Time
+}
+
+func (s *spanTracker) step(from *passedWindows, label string, d passedDay) {
+	if label != s.label {
+		if !s.span.From.IsZero() {
+			// Until is exclusive. Include the last observed instant
+			// without inferring the sender's midnight from a timestamp.
+			s.span.Until = s.last.Add(time.Nanosecond)
+			if d.hasCalls && d.first.Before(s.span.Until) {
+				s.span.Until = d.first
+			}
+			if *from == nil {
+				*from = make(passedWindows)
+			}
+			from.add(s.label, s.span)
+		}
+		s.label = label
+		s.span = passedWindow{}
+		s.last = time.Time{}
+	}
+	// A blank label or Served-only day can close a previous label,
+	// but cannot start a window of forwarded calls.
+	if s.label == "" || !d.hasCalls {
+		return
+	}
+	if *from == nil {
+		*from = make(passedWindows)
+	}
+	if s.span.From.IsZero() || d.first.Before(s.span.From) {
+		s.span.From = d.first
+	}
+	if d.last.After(s.last) {
+		s.last = d.last
+	}
+}
+
+func (s *spanTracker) flush(from *passedWindows) {
+	if !s.span.From.IsZero() {
+		if *from == nil {
+			*from = make(passedWindows)
+		}
+		from.add(s.label, s.span)
+	}
+}
+
+func readPassed() (passedWindows, map[string]time.Time) {
 	cs, err := os.ReadDir(OthersDir())
 	if err != nil || len(cs) == 0 {
-		return nil
+		return nil, nil
 	}
 	prev := passedAs.Load()
 	next := make(passedFrom)
 	self, _ := Computer()
 	var from passedWindows
+	var byID map[string]time.Time
 	for _, c := range cs {
 		id := c.Name()
 		if !c.IsDir() || !validID(id) || id == self {
@@ -259,49 +337,36 @@ func readPassed() passedWindows {
 		}
 		slices.Sort(days)
 		// The name sidecar labels the computer today. The day files
-		// themselves record which name it used in the past.
-		var name string
-		var span passedWindow
-		var last time.Time
+		// themselves record which name and OS host name it used in the past.
+		var names, hosts spanTracker
+		var firstCall time.Time
 		for _, day := range days {
 			d, ok := next.day(sharedFile(id, day), prev)
 			if !ok {
 				continue
 			}
-			if d.name != name {
-				if !span.From.IsZero() {
-					// Until is exclusive. Include the last observed instant
-					// without inferring the sender's midnight from a timestamp.
-					span.Until = last.Add(time.Nanosecond)
-					if d.hasCalls && d.first.Before(span.Until) {
-						span.Until = d.first
-					}
-					from.add(name, span)
-				}
-				name = d.name
-				span = passedWindow{}
-				last = time.Time{}
+			if d.hasCalls && (firstCall.IsZero() || d.first.Before(firstCall)) {
+				firstCall = d.first
 			}
-			// A blank name or Served-only day can close a previous
-			// name, but cannot start a window of forwarded calls.
-			if name == "" || !d.hasCalls {
-				continue
+			names.step(&from, d.name, d)
+			// Track Host separately when present and distinct from Name so
+			// historical Via rows match even when Name was set by hand (#10790).
+			host := d.host
+			if host == d.name {
+				host = ""
 			}
-			if from == nil {
-				from = make(passedWindows)
-			}
-			if span.From.IsZero() || d.first.Before(span.From) {
-				span.From = d.first
-			}
-			if d.last.After(last) {
-				last = d.last
-			}
+			hosts.step(&from, host, d)
 		}
-		if !span.From.IsZero() {
-			from.add(name, span)
+		names.flush(&from)
+		hosts.flush(&from)
+		if !firstCall.IsZero() {
+			if byID == nil {
+				byID = make(map[string]time.Time)
+			}
+			byID[strings.ToLower(id)] = firstCall
 		}
 	}
 	// Never publish a stale scan over a concurrent KeepShared invalidation.
 	passedAs.CompareAndSwap(prev, &next)
-	return from
+	return from, byID
 }

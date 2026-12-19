@@ -104,10 +104,15 @@ clone a working tree or synchronize arbitrary files.
   from that computer's first call kept here on, so each synced computer
   counts the call once (`clearSet.passedOn` in
   [`cleared.go`](../../internal/usage/cleared.go), rgb_cn on X,
-  `TestUsagePassedOnCountedOnce`). `Via` is the passing magpie's host name
-  up to its first dot, matched against the kept computer's name whole or
-  up to its first dot. The Overview, this computer's alone, still counts
-  the row, and so do a key's limit and the allowances.
+  `TestUsagePassedOnCountedOnce`). The passing magpie sends its stable computer id (`X-Magpie-Via-ID`,
+  stored in `usage.Extra.ViaID` without touching `rowSource`), which
+  matches the kept computer's id directly even when its display name was
+  set by hand or `Via` fell back to the caller's IP address (#10790).
+  `SharedDay.Host` also carries the sender's OS host name when it differs
+  from `Name`, so historical `Via` rows without `ViaID` still match
+  against `Name` or `Host` (whole or up to the first dot). The Overview,
+  this computer's alone, still counts the row, and so do a key's limit
+  and the allowances.
 - [`agents.go`](../../internal/davsync/agents.go) puts this computer's
   agents, with where each keeps its instructions, MCP servers, skills and
   subagents (`library.Mine`), at `usage/<id>.magpie-agents`, gzipped and

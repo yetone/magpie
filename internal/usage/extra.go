@@ -23,8 +23,11 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"hash/fnv"
+	"maps"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -51,6 +54,10 @@ type Extra struct {
 	// RequestType is whether the request asked a streamed reply,
 	// "stream", or a whole one, "sync"
 	RequestType string `json:"request_type,omitempty"`
+	// ViaID is the stable computer id (usage.Computer) of the magpie that
+	// passed this call on (X-Magpie-Via-ID, #10790). Kept in Extra so
+	// Record and rowSource stay untouched and requests-v1.bin never re-keys.
+	ViaID string `json:"via_id,omitempty"`
 }
 
 // RequestType values.
@@ -109,6 +116,23 @@ func AppendWith(r Record, x Extra) {
 	noteLogAppend(path, before, after)
 }
 
+// viaMap is an immutable snapshot of the log's ViaID entries, read lock-free
+// by clearSet.passedOn (#10790).
+type viaMap struct {
+	m    map[uint64]uint16
+	vias []string
+}
+
+func (v *viaMap) get(r *Record) string {
+	if v == nil || len(v.m) == 0 {
+		return ""
+	}
+	if i := v.m[extraKey(r.Time, r.RouteID, r.Kind, r.Operation)]; i > 0 && int(i) <= len(v.vias) {
+		return v.vias[i-1]
+	}
+	return ""
+}
+
 // The index of the log's Extras: each line's packed Extra by its row's
 // key (extraKey), read from the log as it grows, as catchUpReported reads
 // it. It is kept in the cache folder (usage-extras.bin) with how far it
@@ -122,6 +146,11 @@ var extras struct {
 	m       map[uint64]uint32
 	efforts []string // by index-1
 	effort  map[string]uint32
+	// sparse map of forwarded rows' ViaIDs (empty when no call has one)
+	via     map[uint64]uint16
+	vias    []string // by index-1
+	viaIdx  map[string]uint16
+	viaSnap *viaMap
 	// what was saved, and when
 	savedOff int64
 	savedAt  time.Time
@@ -130,7 +159,7 @@ var extras struct {
 
 // extraMarks are the keys a line with an Extra has one of: a line with
 // none is not parsed.
-var extraMarks = [][]byte{[]byte(`"request_type":"`), []byte(`"usage_unknown":true`), []byte(`"upstream_status":`), []byte(`"asked_effort":"`)}
+var extraMarks = [][]byte{[]byte(`"request_type":"`), []byte(`"usage_unknown":true`), []byte(`"upstream_status":`), []byte(`"asked_effort":"`), []byte(`"via_id":"`)}
 
 // extraKey is a row's key in the index: what the line says and the
 // ledger's row keeps as it was, its time to the nanosecond, its route,
@@ -205,19 +234,57 @@ func ExtraLookup() func(Row) Extra {
 		if r.Source != "" || r.Computer != "" {
 			return Extra{}
 		}
+		k := extraKey(r.Time, r.RouteID, r.Kind, r.Operation)
 		extras.RLock()
 		defer extras.RUnlock()
-		v, ok := extras.m[extraKey(r.Time, r.RouteID, r.Kind, r.Operation)]
-		if !ok {
-			return Extra{}
+		var x Extra
+		if v, ok := extras.m[k]; ok {
+			x = unpackExtra(v)
 		}
-		return unpackExtra(v)
+		if i := extras.via[k]; i > 0 && int(i) <= len(extras.vias) {
+			x.ViaID = extras.vias[i-1]
+		}
+		return x
 	}
+}
+
+// loadViaIDs brings the Extras index up to date and returns an immutable
+// snapshot of the log's ViaID map (nil when none).
+func loadViaIDs() *viaMap {
+	extras.Lock()
+	defer extras.Unlock()
+	catchUpExtras(Path())
+	return extras.viaSnap
+}
+
+func internViaID(id string) uint16 {
+	if i, ok := extras.viaIdx[id]; ok {
+		return i
+	}
+	if len(extras.vias) >= math.MaxUint16 {
+		return 0
+	}
+	if extras.viaIdx == nil {
+		extras.viaIdx = map[string]uint16{}
+	}
+	extras.vias = append(extras.vias, id)
+	i := uint16(len(extras.vias))
+	extras.viaIdx[id] = i
+	return i
+}
+
+func publishViaSnap() {
+	if len(extras.via) == 0 {
+		extras.viaSnap = nil
+		return
+	}
+	extras.viaSnap = &viaMap{m: maps.Clone(extras.via), vias: slices.Clone(extras.vias)}
 }
 
 func resetExtras(path string) {
 	extras.path, extras.mark = path, logMark{}
 	extras.m, extras.efforts, extras.effort = map[uint64]uint32{}, nil, map[string]uint32{}
+	extras.via, extras.vias, extras.viaIdx, extras.viaSnap = nil, nil, nil, nil
 	extras.savedOff = 0
 }
 
@@ -253,6 +320,7 @@ func catchUpExtras(path string) {
 	}
 	defer f.Close()
 	rd := bufio.NewReaderSize(f, 64<<10)
+	viaDirty := false
 	for {
 		line, err := rd.ReadBytes('\n')
 		if err != nil {
@@ -272,7 +340,22 @@ func catchUpExtras(path string) {
 		if json.Unmarshal(line, &l) != nil || l.Extra.IsZero() {
 			continue
 		}
-		extras.m[extraKey(l.Time, l.RouteID, l.Kind, l.Operation)] = packExtra(l.Extra)
+		k := extraKey(l.Time, l.RouteID, l.Kind, l.Operation)
+		if v := packExtra(l.Extra); v != 0 {
+			extras.m[k] = v
+		}
+		if l.Extra.ViaID != "" {
+			if idx := internViaID(l.Extra.ViaID); idx != 0 {
+				if extras.via == nil {
+					extras.via = map[uint64]uint16{}
+				}
+				extras.via[k] = idx
+				viaDirty = true
+			}
+		}
+	}
+	if viaDirty {
+		publishViaSnap()
 	}
 	saveExtras(path, s)
 }
@@ -292,7 +375,7 @@ func extrasPath() string {
 
 // extrasMagic heads the index's file; a file of another version is read
 // as none.
-var extrasMagic = []byte("magpie-usage-extras 1\n")
+var extrasMagic = []byte("magpie-usage-extras 2\n")
 
 // extrasSum is the hash of the log's bytes before off (the last 4 KiB),
 // which tells the log the index was read from is still this one.
@@ -315,27 +398,43 @@ func loadExtras(path string, s *logStream) {
 	}
 	b = b[len(extrasMagic):]
 	var saved struct {
-		Path    string   `json:"path"`
-		Off     int64    `json:"off"`
-		Sum     [32]byte `json:"sum"`
-		Efforts []string `json:"efforts"`
+		Path     string   `json:"path"`
+		Off      int64    `json:"off"`
+		Sum      [32]byte `json:"sum"`
+		Efforts  []string `json:"efforts"`
+		Vias     []string `json:"vias,omitempty"`
+		MCount   int      `json:"m"`
+		ViaCount int      `json:"via,omitempty"`
 	}
 	n := bytes.IndexByte(b, '\n')
 	if n < 0 || json.Unmarshal(b[:n], &saved) != nil || saved.Path != path || saved.Off <= 0 || saved.Off > s.size() {
 		return
 	}
 	b = b[n+1:]
-	if len(b)%12 != 0 || len(saved.Efforts) > maxExtraEfforts {
+	if saved.MCount < 0 || saved.ViaCount < 0 || len(saved.Efforts) > maxExtraEfforts || len(saved.Vias) > math.MaxUint16 {
+		return
+	}
+	if int64(len(b)) != int64(saved.MCount)*12+int64(saved.ViaCount)*10 {
 		return
 	}
 	if sum, ok := extrasSum(s, saved.Off); !ok || sum != saved.Sum {
 		return
 	}
-	m := make(map[uint64]uint32, len(b)/12)
-	for ; len(b) >= 12; b = b[12:] {
+	m := make(map[uint64]uint32, saved.MCount)
+	for range saved.MCount {
 		m[binary.LittleEndian.Uint64(b)] = binary.LittleEndian.Uint32(b[8:])
+		b = b[12:]
+	}
+	var via map[uint64]uint16
+	if saved.ViaCount > 0 {
+		via = make(map[uint64]uint16, saved.ViaCount)
+		for range saved.ViaCount {
+			via[binary.LittleEndian.Uint64(b)] = binary.LittleEndian.Uint16(b[8:])
+			b = b[10:]
+		}
 	}
 	extras.m = m
+	extras.via = via
 	// the bytes before saved.Off are the ones it was read from: from
 	// there on, the log is followed as it grows
 	extras.mark = logMark{off: saved.Off}
@@ -345,6 +444,13 @@ func loadExtras(path string, s *logStream) {
 	for i, e := range saved.Efforts {
 		extras.effort[e] = uint32(i + 1)
 	}
+	if len(saved.Vias) > 0 {
+		extras.vias, extras.viaIdx = saved.Vias, make(map[string]uint16, len(saved.Vias))
+		for i, v := range saved.Vias {
+			extras.viaIdx[v] = uint16(i + 1)
+		}
+	}
+	publishViaSnap()
 	extras.savedOff, extras.savedAt = saved.Off, time.Now()
 }
 
@@ -360,19 +466,26 @@ func saveExtras(path string, s *logStream) {
 		return
 	}
 	head, err := json.Marshal(struct {
-		Path    string   `json:"path"`
-		Off     int64    `json:"off"`
-		Sum     [32]byte `json:"sum"`
-		Efforts []string `json:"efforts"`
-	}{path, extras.mark.off, sum, extras.efforts})
+		Path     string   `json:"path"`
+		Off      int64    `json:"off"`
+		Sum      [32]byte `json:"sum"`
+		Efforts  []string `json:"efforts"`
+		Vias     []string `json:"vias,omitempty"`
+		MCount   int      `json:"m"`
+		ViaCount int      `json:"via,omitempty"`
+	}{path, extras.mark.off, sum, extras.efforts, extras.vias, len(extras.m), len(extras.via)})
 	if err != nil {
 		return
 	}
-	b := make([]byte, 0, len(extrasMagic)+len(head)+1+12*len(extras.m))
+	b := make([]byte, 0, len(extrasMagic)+len(head)+1+12*len(extras.m)+10*len(extras.via))
 	b = append(append(append(b, extrasMagic...), head...), '\n')
 	for k, v := range extras.m {
 		b = binary.LittleEndian.AppendUint64(b, k)
 		b = binary.LittleEndian.AppendUint32(b, v)
+	}
+	for k, v := range extras.via {
+		b = binary.LittleEndian.AppendUint64(b, k)
+		b = binary.LittleEndian.AppendUint16(b, v)
 	}
 	p := extrasPath()
 	_ = os.MkdirAll(filepath.Dir(p), 0o700)

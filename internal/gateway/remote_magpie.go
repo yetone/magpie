@@ -34,6 +34,11 @@ import (
 const (
 	AgentHeader = "X-Magpie-Agent"
 	ViaHeader   = "X-Magpie-Via"
+	// ViaIDHeader is the stable usage.Computer id of the magpie that
+	// originated the forwarded request (#10790), so the serving magpie can
+	// deduplicate synced usage even when the sender's display name was set
+	// by hand or Via fell back to the caller's IP address.
+	ViaIDHeader = "X-Magpie-Via-ID"
 	// HopsHeader is how many magpies a request was passed on through
 	// before it came here. Two magpies each the other's remote (cdredfox
 	// on Discord), or one that is its own (a Remote magpie provider sync
@@ -73,9 +78,9 @@ const (
 // header nativeSessionOf takes, by its name), passed on to a remote magpie
 // with the request (#672).
 type caller struct {
-	agent, via string
-	session    string
-	native     [2]string // header, value
+	agent, via, viaID string
+	session           string
+	native            [2]string // header, value
 	// compact is DSH's compaction mark as it came, passed on with the
 	// session so the other magpie records the call as one (#2505)
 	compact string
@@ -177,6 +182,7 @@ func withCaller(next http.Handler) http.Handler {
 		}
 		r.Header.Del(AgentHeader)
 		r.Header.Del(ViaHeader)
+		r.Header.Del(ViaIDHeader)
 		r.Header.Del(SearchingHeader)
 		r.Header.Del(KeepTurnHeader)
 		r.Header.Del(HopsHeader)
@@ -225,6 +231,9 @@ func callerFrom(r *http.Request) caller {
 			c.via = label(r.Header.Get(ViaHeader))
 			if c.via == "" {
 				c.via, _, _ = net.SplitHostPort(r.RemoteAddr)
+			}
+			if id := strings.ToLower(strings.TrimSpace(r.Header.Get(ViaIDHeader))); usage.ValidComputer(id) {
+				c.viaID = id
 			}
 			c.chain = chainOf(r.Header.Get(ViaChainHeader), c.via)
 		}
@@ -368,8 +377,19 @@ func passOnCaller(ctx context.Context, req *http.Request) {
 		return
 	}
 	req.Header.Set(AgentHeader, c.agent)
+	var selfID, selfName string
+	if c.via == "" || hostName() == "" {
+		selfID, selfName = usage.Computer()
+	}
+	viaID := c.viaID
+	if viaID == "" && c.via == "" {
+		viaID = selfID
+	}
+	if viaID != "" {
+		req.Header.Set(ViaIDHeader, viaID)
+	}
 	chain := c.chain
-	if h := hostName(); h != "" {
+	if h := cmp.Or(hostName(), label(selfName)); h != "" {
 		chain = append(slices.Clip(chain), h)
 	}
 	if c.via == "" && len(chain) > 0 {
