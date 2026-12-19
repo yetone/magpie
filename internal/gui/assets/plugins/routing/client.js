@@ -3493,20 +3493,38 @@ function routingPage(part) {
     st.onpointerleave = () => delete st.dataset.cut;
   }
   // An account put first in a routing group (Group.First, xiaoyumuxi on
-  // Discord): a click on its row, on the stage under a group's request or
-  // in the editor's plan, puts it ahead of the group's own order, and on
-  // the one first already lets that order go first again (jumpInGroup).
+  // Discord): a click on the circle at the start of its row, on the stage
+  // under a group's request or in the editor's plan, pins it ahead of the
+  // group's own order, and on the one pinned already lets that order go
+  // first again (jumpInGroup). Only the circle pins: a click anywhere on
+  // the row did, so selecting its text or a stray click pinned it (chen on
+  // Discord). Pinned, the circle shows a pin.
   // planAccount: the account or key a row goes out on, as Group.First
   // names it ("<provider>/<account id>"), "" for none
   function planAccount(w) { return w.accountId && w.provider ? w.provider + "/" + w.accountId : ""; }
   function sameAccount(a, b) { return !!a && !!b && a.toLowerCase() === b.toLowerCase(); }
-  // firstMark: the mark beside the name of the account put first
-  function firstMark() {
-    const m = el("span", "rt-first");
-    m.setAttribute("role", "img");
-    m.setAttribute("aria-label", t("Used first"));
-    m.append(svg("M4 2.5h8M8 13.5V5.5M4.8 8.7 8 5.5l3.2 3.2", 11, 1.6));
-    return m;
+  const PIN = "M6.2 2.5h3.6M6.9 2.5v3.6L5 8.4v1.4h6V8.4L9.1 6.1V2.5M8 9.8v3.7";
+  // pinDot makes a row's circle the pin for it, pinned or not (first);
+  // can: the click is offered (a group of the user's, an account of its
+  // own), else it is only the mark, or the plain circle
+  function pinDot(dot, can, first, onPin) {
+    dot.classList.toggle("pinned", first);
+    if (first && !dot.firstChild) dot.append(svg(PIN, 12, 1.4));
+    else if (!first && dot.firstChild) dot.replaceChildren();
+    dot.classList.toggle("pin", can);
+    if (can) {
+      dot.tabIndex = 0;
+      dot.setAttribute("role", "button");
+      dot.setAttribute("aria-label", t("Pin to use this one first"));
+      dot.setAttribute("aria-pressed", String(first));
+      dot.title = t(first ? "Pinned, used first. Click to unpin" : "Pin to use this one first");
+      dot.onclick = () => onPin();
+      dot.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPin(); } };
+    } else {
+      for (const a of ["tabindex", "role", "aria-pressed", "title"]) dot.removeAttribute(a);
+      if (first) { dot.setAttribute("role", "img"); dot.setAttribute("aria-label", t("Pinned, used first")); } else dot.removeAttribute("aria-label");
+      dot.onclick = dot.onkeydown = null;
+    }
   }
   // jumpInGroup puts acct first in group gid, or, first there already,
   // lets the group's order go first again; true once saved
@@ -3522,8 +3540,8 @@ function routingPage(part) {
     return true;
   }
   // jumpMarks: each row on the stage of a request to a group of the
-  // user's, through an account or key of its own, can be put first in it
-  // (row.jump) and has the mark when it is
+  // user's, through an account or key of its own, can be pinned in it
+  // (row.jump) from its circle, which shows the pin when it is
   function jumpMarks() {
     const all = src();
     for (const row of rows.values()) {
@@ -3531,27 +3549,9 @@ function routingPage(part) {
       const g = gid && !row.w.fallback ? groups?.groups.find((x) => x.id === gid && !x.auto) : null;
       const acct = g ? planAccount(row.w) : "", first = !!acct && sameAccount(acct, g.first);
       row.jump = acct ? { gid, acct } : null;
-      row.li.classList.toggle("jump", !!acct);
-      if (acct) {
-        row.li.tabIndex = 0;
-        row.li.setAttribute("role", "button");
-        row.li.setAttribute("aria-pressed", String(first));
-      } else {
-        row.li.removeAttribute("tabindex");
-        row.li.removeAttribute("role");
-        row.li.removeAttribute("aria-pressed");
-      }
-      // said last in the row's tooltip, which render writes too
-      const was = row.jumpTip || "", tip = acct ? t(first ? "Used first. Click to go back to the group's order" : "Click to use this one first") : "";
-      if (tip !== was) {
-        row.jumpTip = tip;
-        const ls = row.li.title ? row.li.title.split("\n") : [row.w.id];
-        if (was && ls[ls.length - 1] === was) ls.pop();
-        if (tip) ls.push(tip);
-        row.li.title = ls.join("\n");
-      }
-      if (first && !row.mark) { row.mark = firstMark(); row.nameEl.after(row.mark); }
-      else if (!first && row.mark) { row.mark.remove(); row.mark = null; }
+      if (row.pinWas === (acct ? acct + (first ? "!" : "") : "")) continue;
+      row.pinWas = acct ? acct + (first ? "!" : "") : "";
+      pinDot(row.dot, !!acct, first, () => jumpRow(row));
     }
   }
   async function jumpRow(row) {
@@ -3582,13 +3582,11 @@ function routingPage(part) {
     // every window the account has, as Usage reads them (the seat's windows
     // line), then what it did for the request it was picked for (render)
     const wn = el("div", "wins"), pk = el("div", "pick");
-    li.append(el("i", "dot"), b, st, bar, tg, wn, pk);
+    const dot = el("i", "dot");
+    li.append(dot, b, st, bar, tg, wn, pk);
     li.title = w.id;
-    const row = { li, wire: path(), st, bi, tg, wn, pick: pk, w, provEl: prov, subEl: sub, nameEl: name, nameWas: name.textContent };
-    // a provider's or group's name in it opens that instead (leads)
-    li.onclick = (e) => { if (row.jump && !e.target.closest?.(".rt-open")) jumpRow(row); };
-    li.onkeydown = (e) => { if (row.jump && (e.key === "Enter" || e.key === " ") && e.target === li) { e.preventDefault(); jumpRow(row); } };
-    return row;
+    // its circle pins it in its group (jumpMarks), the row itself doesn't
+    return { li, dot, wire: path(), st, bi, tg, wn, pick: pk, w, provEl: prov, subEl: sub, nameEl: name, nameWas: name.textContent };
   }
   // keyLed: a key's row is headed by its provider's name, the key's
   // after it, muted: a key's name is often only its masked secret
@@ -4388,7 +4386,7 @@ function routingPage(part) {
       // an account's windows each, with when they reset, in its tooltip
       // (#1835), as the windows line under the bar says them. Live only, as
       // the list's are (winsOf).
-      const tip = [w.id, ...(day ? [] : [...winsOf(w, card), cardError(w), ...far.map((x) => x.title || x.tip || x.text)].filter(Boolean)), ...(row.jumpTip ? [row.jumpTip] : [])].join("\n");
+      const tip = [w.id, ...(day ? [] : [...winsOf(w, card), cardError(w), ...far.map((x) => x.title || x.tip || x.text)].filter(Boolean))].join("\n");
       if (row.li.title !== tip) row.li.title = tip;
       // every window the account has, each with what it has left (or used,
       // as the Usage page's setting says) and when it starts again, in the
@@ -10763,7 +10761,7 @@ function routingPage(part) {
       if (busy) return;
       busy = true;
       // the keyboard stays on the row after the list is drawn again
-      held = document.activeElement === li ? li.dataset.k : "";
+      held = li.contains(document.activeElement) ? li.dataset.k : "";
       try { if (await jump(r)) refresh(); } finally { busy = false; }
     });
     const show = (g, res) => {
@@ -10781,7 +10779,7 @@ function routingPage(part) {
       const was = !box.hidden;
       box.hidden = false;
       box.replaceChildren(...kids);
-      if (held) { list.querySelector(`li[data-k="${CSS.escape(held)}"]`)?.focus({ preventScroll: true }); held = ""; }
+      if (held) { list.querySelector(`li[data-k="${CSS.escape(held)}"] > .dot.pin`)?.focus({ preventScroll: true }); held = ""; }
       if (still()) return;
       if (!was) { box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: ENTER }); return; }
       // a row that moved slides from where it was
@@ -10833,7 +10831,7 @@ function routingPage(part) {
   };
   function planRow(g, r, i, routing, out, onRow) {
     const acct = planAccount(r), first = sameAccount(acct, g.first);
-    const li = el("li", (i === 0 ? "on" : "") + (out || r.rest || r.paused ? " off" : "") + (first ? " first" : ""));
+    const li = el("li", (i === 0 ? "on" : "") + (out || r.rest || r.paused ? " off" : ""));
     li.dataset.k = (out ? "out:" : "") + (r.id || r.member + "|" + r.provider + "|" + (r.who || ""));
     // who serves it and its model; the account or key it goes out on
     const p = memberParts(g, r.member);
@@ -10845,7 +10843,8 @@ function routingPage(part) {
     const text = (p.pv ? p.pv + " · " : "") + p.mn + inner + (r.kind !== "provider" && r.who ? " · " + whoOnly(r) : "");
     const name = el("span", "mn", text);
     name.title = text;
-    li.append(el("span", "dot"), memberIcon(r.member), name);
+    const dot = el("span", "dot");
+    li.append(dot, memberIcon(r.member), name);
     // signed out (signedOut), what it has left isn't known: no bar
     const used = r.known && r.used >= 0 && !r.rest && !r.paused && !out && !signedOut(r) && ["", "pace", "pace-drain", "usage", "drain"].includes(routing);
     if (used) {
@@ -10854,22 +10853,11 @@ function routingPage(part) {
       bar.append(fill);
       li.append(bar);
     }
-    if (first) {
-      name.after(firstMark());
-    }
     const fact = planFact(r, i, routing, out);
     if (fact) li.append(el("em", "", fact));
-    if (onRow && acct) {
-      // a click puts it first in the group, or, first already, lets the
-      // group's own order go first again
-      li.classList.add("jump");
-      li.tabIndex = 0;
-      li.setAttribute("role", "button");
-      li.setAttribute("aria-pressed", String(first));
-      li.title = first ? t("Used first. Click to go back to the group's order") : t("Click to use this one first");
-      li.onclick = () => onRow(r, li);
-      li.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onRow(r, li); } };
-    }
+    // its circle pins its account first in the group, or, pinned already,
+    // lets the group's own order go first again; the row itself doesn't
+    pinDot(dot, !!(onRow && acct), first, () => onRow(r, li));
     return li;
   }
   // planFact: the one thing that put r where it is in the preview

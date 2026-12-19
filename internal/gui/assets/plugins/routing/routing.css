@@ -166,16 +166,6 @@
 .rt-accts li.rt-sub em { flex: 1 0 100%; min-width: 0; white-space: normal; padding-left: 21px; }
 .rt-accts li.rt-sub:focus { outline: none; }
 .rt-accts li.rt-sub:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
-/* an account's row on a request to a group of the user's: a click puts
-   it first in the group (Group.First), on the one first lets the group's
-   order go first again; the arrow beside its name marks it */
-.rt-accts li.jump { cursor: pointer; }
-.rt-accts li.jump:focus { outline: none; }
-.rt-accts li.jump:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
-@media (hover: hover) and (pointer: fine) {
-  .rt-accts li.jump:hover { border-color: var(--fg-2); }
-}
-.rt-accts b > span.rt-first { display: inline-flex; margin-left: 5px; vertical-align: -1px; color: var(--fg); }
 .rt-accts li.idle { display: block; color: var(--muted); border-style: dashed; text-align: center; }
 .rt-accts b { font-weight: calc(560 + var(--ui-shift, 0)); color: var(--fg); overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 /* a row's and a fold's head: the name and the plan give up their room
@@ -281,6 +271,23 @@
 /* a reply still out with no content for 15s: the dot stops pulsing */
 .rt-accts li.quiet .dot { background: var(--amber); border-color: var(--amber); }
 .rt-accts li.quiet .dot::after { animation: none; }
+/* An account's circle, on a request to a group of the user's (and in the
+   group editor's plan): a click on it pins the account first in the group
+   (Group.First, pinDot in client.js), on the one pinned lets the group's
+   order go first again. Only the circle does, not the row (chen on
+   Discord: selecting a row's text pinned it). Its hit area is 22px round
+   (20px in the plan) without moving the row; pinned, a pin in ink. */
+:is(.rt-accts, .rt-gplan-list) .dot.pin, :is(.rt-accts, .rt-gplan-list) .dot.pinned { position: relative; }
+:is(.rt-accts, .rt-gplan-list) .dot.pin { cursor: pointer; transition: border-color .15s ease, background-color .15s ease, opacity .15s ease; }
+:is(.rt-accts, .rt-gplan-list) .dot.pin::before { content: ""; position: absolute; inset: -7px; border-radius: 50%; }
+:is(.rt-accts, .rt-gplan-list) .dot.pin:focus { outline: none; }
+:is(.rt-accts, .rt-gplan-list) .dot.pin:focus-visible::before { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+.rt-accts li .dot.pinned { border-color: transparent; background: none; }
+:is(.rt-accts, .rt-gplan-list) .dot.pinned > svg { position: absolute; left: 50%; top: 50%; translate: -50% -50%; color: var(--fg); pointer-events: none; }
+@media (hover: hover) and (pointer: fine) {
+  :is(.rt-accts, .rt-gplan-list) li .dot.pin:not(.pinned):hover { border-color: var(--fg); }
+  :is(.rt-accts, .rt-gplan-list) .dot.pin.pinned:hover { opacity: .6; }
+}
 .rt-accts li.rest > :not(.tag) { opacity: .5; }
 .rt-accts li.rest em { color: var(--red); opacity: .85; }
 .rt-accts li.left { border-style: dotted; }
@@ -1685,14 +1692,9 @@ li.rt-gsmart-ghost { position: absolute; box-sizing: border-box; margin: 0; list
 .rt-gplan-list .bar { margin-left: auto; width: 36px; height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .rt-gplan-list .bar > i { display: block; height: 100%; background: var(--muted); }
 .rt-gplan-list em { font-style: normal; color: var(--muted); white-space: nowrap; overflow: var(--line-clip, hidden); text-overflow: ellipsis; min-width: 0; margin-left: auto; padding-left: 8px; font-variant-numeric: tabular-nums; flex-shrink: 1; }
-/* a row whose account a click puts first in the group (Group.First) */
-.rt-gplan-list li.jump { cursor: pointer; margin: 0 -6px; padding: 0 6px; border-radius: 6px; transition: background-color .15s ease; }
-.rt-gplan-list li.jump:focus { outline: none; }
-.rt-gplan-list li.jump:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
-@media (hover: hover) and (pointer: fine) {
-  .rt-gplan-list li.jump:hover { background: var(--pill-hover); }
-}
-.rt-gplan-list .rt-first { display: inline-flex; flex: none; margin-left: -4px; color: var(--fg); }
+/* its circle pins its account first in the group, as the stage's do */
+.rt-gplan-list li .dot.pinned { border-color: transparent; background: none; }
+.rt-gplan-list .dot.pinned > svg { width: 10px; height: 10px; }
 .rt-gplan-list .bar + em { margin-left: 0; }
 .rt-gplan > .hint { margin-top: 6px; }
 @media (max-width: 520px) {

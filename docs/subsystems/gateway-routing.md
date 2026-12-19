@@ -96,13 +96,17 @@ it is no new version (`TestPinGroup`, `group-pin-found.test.cjs`).
 
 An account of a group of the user's can be put first in it (xiaoyumuxi on
 Discord: an In order group, one account to go to while it has room). A
-click on an account's row on the Routing stage, under a request to that
-group, or on a row of the editor's plan (Advanced → Routing) sends
-`POST /api/groups/first {id, first}` (`provider.FirstInGroup`), with
-`first` the row's `provider/accountId` as the trace names it, or "" to let
-the group's order go first again; a click on the one first sends "". The
-row says so with an arrow after its name (`firstMark`, aria "Used first")
-and its tooltip says what the next click does (`jumpMarks`, `planRow`).
+click on the circle at the start of an account's row on the Routing stage,
+under a request to that group, or of a row of the editor's plan (Advanced →
+Routing) pins it: it sends `POST /api/groups/first {id, first}`
+(`provider.FirstInGroup`), with `first` the row's `provider/accountId` as
+the trace names it, or "" to let the group's order go first again; a click
+on the one pinned sends "". Only the circle pins, not the rest of the row
+(chen on Discord: selecting a row's text, or a stray click, pinned it). The
+circle is a toggle button (`pinDot`, aria "Pin to use this one first",
+`aria-pressed`) with a hit area of about 20px, shows a pin in ink while
+pinned, and its tooltip says what the next click does (`jumpMarks`,
+`planRow`).
 `Group.First` (`first` in providers.json) is kept by `saveGroup`, dropped
 by a copy and a share, and no new version; setting it sets `RoutedAt`, so
 conversations under the group are routed anew at their next turn. In
