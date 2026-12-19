@@ -119,10 +119,7 @@ func (w *imgWalker) ws(i int) int {
 
 func (w *imgWalker) push(k string) int {
 	prev := len(w.path)
-	if prev > 0 {
-		w.path = append(w.path, '.')
-	}
-	w.path = append(w.path, k...)
+	w.path = appendKey(w.path, k)
 	return prev
 }
 

@@ -497,11 +497,29 @@ func validLiteral(b []byte) bool {
 
 func (s *byteScanner) pushKey(k string) int {
 	prev := len(s.path)
-	if prev > 0 {
-		s.path = append(s.path, '.')
-	}
-	s.path = append(s.path, k...)
+	s.path = appendKey(s.path, k)
 	return prev
+}
+
+// appendKey is path with the key k after it, a dot between. A dot or a
+// backslash in k goes escaped (\. and \\), so a key spelled like a path
+// (a top-level "messages.0.content.0.thinking") is never the place it
+// spells: read as that place, it took the exemption of what sits there,
+// and its value went to the vendor unmasked.
+func appendKey(path []byte, k string) []byte {
+	if len(path) > 0 {
+		path = append(path, '.')
+	}
+	if strings.IndexByte(k, '.') < 0 && strings.IndexByte(k, '\\') < 0 {
+		return append(path, k...)
+	}
+	for i := 0; i < len(k); i++ {
+		if k[i] == '.' || k[i] == '\\' {
+			path = append(path, '\\')
+		}
+		path = append(path, k[i])
+	}
+	return path
 }
 
 func (s *byteScanner) pushIndex(n int) int {
@@ -1316,10 +1334,7 @@ func (w *flagWalker) value(i int, key string, flags uint8) (int, bool) {
 			}
 			prev := len(w.path)
 			if w.ri.exact != nil {
-				if prev > 0 {
-					w.path = append(w.path, '.')
-				}
-				w.path = append(w.path, k...)
+				w.path = appendKey(w.path, k)
 			}
 			i, ok = w.value(w.ws(i+1), k, flags)
 			w.path = w.path[:prev]
