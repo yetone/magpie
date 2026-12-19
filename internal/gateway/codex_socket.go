@@ -91,9 +91,14 @@ var codexSocketDial = 30 * time.Second
 // for headers before the reply is handed on.
 const codexSocketPrelude = 8
 
+type socketShun struct {
+	until time.Time
+	why   string
+}
+
 var (
 	codexShunMu sync.Mutex
-	codexShun   = map[string]time.Time{}
+	codexShun   = map[string]socketShun{}
 	// codexTooBig is the smallest message a host closed 1009 on, and
 	// until when messages that big go to it over HTTP; under codexShunMu.
 	codexTooBig = map[string]tooBig{}
@@ -190,19 +195,43 @@ func refusedTooBig(host string, size int) {
 func codexShunned(host string) bool {
 	codexShunMu.Lock()
 	defer codexShunMu.Unlock()
-	until, ok := codexShun[host]
-	if ok && time.Now().After(until) {
+	s, ok := codexShun[host]
+	if ok && time.Now().After(s.until) {
 		delete(codexShun, host)
 		return false
 	}
 	return ok
 }
 
-func shunCodexSocket(host string, why string, d time.Duration) {
+// SocketFallback reports whether host is currently in a Responses WebSocket
+// HTTP fallback window (shunCodexSocket), returning when WebSocket will be
+// tried again and the reason it fell back (#10767).
+func SocketFallback(host string) (until time.Time, reason string, ok bool) {
+	if host == "" {
+		return time.Time{}, "", false
+	}
 	codexShunMu.Lock()
-	until, was := codexShun[host]
-	if t := time.Now().Add(d); !was || t.After(until) {
-		codexShun[host] = t
+	defer codexShunMu.Unlock()
+	s, ok := codexShun[host]
+	if !ok {
+		return time.Time{}, "", false
+	}
+	if time.Now().After(s.until) {
+		delete(codexShun, host)
+		return time.Time{}, "", false
+	}
+	return s.until, s.why, true
+}
+
+func shunCodexSocket(host string, why string, d time.Duration) {
+	now := time.Now()
+	codexShunMu.Lock()
+	prev, was := codexShun[host]
+	if was && now.After(prev.until) {
+		was = false
+	}
+	if t := now.Add(d); !was || t.After(prev.until) {
+		codexShun[host] = socketShun{until: t, why: why}
 	}
 	codexShunMu.Unlock()
 	if !was {

@@ -4798,6 +4798,10 @@ body.window :is(#pvHead, #addSheet > .row-head) { top: -2px; }
 .editor .qg-adv { margin: 0; }
 .editor .qg-adv > .qg-in { margin-top: 8px; }
 .editor .qg .sess-pick { max-width: 100%; justify-self: start; }
+.editor .socket-box { min-width: 0; }
+.editor .socket-pick { max-width: 100%; }
+.editor .socket-fallback { margin-top: 4px; font-size: 11.5px; line-height: 1.4; color: var(--amber); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.editor .socket-fallback[hidden] { display: none; }
 .editor .pair.qg-alert input { flex: 0 1 88px; width: 88px; min-width: 0; }
 .editor .qg-pct { color: var(--muted); font-size: 12px; }
 .editor .qgs > .qg-add { align-self: flex-start; }

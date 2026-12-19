@@ -348,9 +348,13 @@ func TestRelayRefusedSocketIsLeftToHTTPForHours(t *testing.T) {
 			if posts, _ := f.counts(); posts != 2 || asked.Load() != 1 {
 				t.Fatalf("%d posts, %d handshakes; want both over HTTP after one refusal", posts, asked.Load())
 			}
-			codexShunMu.Lock()
-			until := codexShun["relay.example"]
-			codexShunMu.Unlock()
+			until, why, ok := SocketFallback("relay.example")
+			if !ok {
+				t.Fatalf("SocketFallback(relay.example) = false, want active fallback")
+			}
+			if !strings.Contains(why, http.StatusText(code)) {
+				t.Errorf("SocketFallback reason = %q, want %q", why, http.StatusText(code))
+			}
 			if left := time.Until(until); left < codexRelayShun-time.Minute {
 				t.Errorf("left to HTTP for %s, want %s", left, codexRelayShun)
 			}
@@ -361,9 +365,10 @@ func TestRelayRefusedSocketIsLeftToHTTPForHours(t *testing.T) {
 		f := &fakeSocketBackend{whole: true, refuse: http.StatusNotFound}
 		openAIAt(t, f, "")
 		relayPost(t, strings.Replace(relayPing, "relay/m1", "oai/m1", 1))
-		codexShunMu.Lock()
-		until := codexShun["api.openai.com"]
-		codexShunMu.Unlock()
+		until, why, ok := SocketFallback("api.openai.com")
+		if !ok || !strings.Contains(why, "404") {
+			t.Fatalf("SocketFallback(api.openai.com) = (%v, %q, %v)", until, why, ok)
+		}
 		if left := time.Until(until); left <= 0 || left > codexSocketShun {
 			t.Errorf("OpenAI left to HTTP for %s, want %s", left, codexSocketShun)
 		}
@@ -504,9 +509,10 @@ func TestRelaySocketErrorGoesOverHTTP(t *testing.T) {
 	if posts, sockets := f.counts(); posts != 2 || sockets != 1 || asked.Load() != 1 {
 		t.Fatalf("%d posts, %d socket turns, %d handshakes; want the socket tried once", posts, sockets, asked.Load())
 	}
-	codexShunMu.Lock()
-	until := codexShun["relay.example"]
-	codexShunMu.Unlock()
+	until, why, ok := SocketFallback("relay.example")
+	if !ok || why == "" {
+		t.Fatalf("SocketFallback(relay.example) = (%v, %q, %v)", until, why, ok)
+	}
 	if left := time.Until(until); left < codexRelayShun-time.Minute {
 		t.Errorf("left to HTTP for %s, want %s", left, codexRelayShun)
 	}
