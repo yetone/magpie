@@ -196,8 +196,11 @@
   // a kind read whole by route: each one's summary by name, the ones
   // with nothing found left out, or one's findings with ?param=name. key
   // is the page's state the rows are drawn from: a new one reads again.
+  // each kind's way to forget what it read (forget, below)
+  const forgets = [];
   function kind(route, param) {
     let forKey = null, sum = null;
+    forgets.push(() => { sum = null; });
     const of = (key) => {
       if (key !== forKey || !sum) {
         forKey = key;
@@ -263,6 +266,13 @@
 
   window.skillCheck = {
     server,
+    // the check was turned on or off (Settings › Privacy & Security ›
+    // Advanced, skillcheckpref.js): every list is read again when next
+    // drawn, not kept from before
+    forget() {
+      summary = servers = null;
+      for (const f of forgets) f();
+    },
     // OpenCode plugins and pi packages on the Plugins page, by spec
     // (library.ScanPackage): their package as installed here
     packages: kind("plugins/scan", "spec"),
@@ -340,7 +350,9 @@
     // the skill a second time (#10234).
     marketSection(x, box, download, checked) {
       const draw = (r) => {
-        if (!r) return box.replaceChildren();
+        // off: the user turned the check off, so nothing was read, not
+        // "nothing found" (Settings › Privacy & Security › Advanced)
+        if (!r || r.off) return box.replaceChildren();
         const s = section(r);
         if (s) return box.replaceChildren(s);
         const ok = el("div", "note lib-scanclean");

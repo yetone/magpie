@@ -668,7 +668,8 @@ function privacyModelRow(box, why) {
 // How it's found's Advanced and the page's own were two on one page).
 // It holds each part's rows in the page's order (moreRows): the local
 // model's (pmfolder.js), PP-OCR's (ocrRow), the images' own, then how
-// long recorded gateway conversations are kept (sessions' settings.js).
+// long recorded gateway conversations are kept (sessions' settings.js),
+// then the skill check's switch (skillcheckpref.js, gandli on X).
 // It goes when no part has a row. A part says whether a value of its
 // isn't its default (open: it opens, as Advanced does elsewhere) and
 // whether it wants it open while the user hasn't chosen (auto: nothing

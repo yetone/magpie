@@ -25,17 +25,22 @@ func scanPackageFolder(root string) *skillscan.Report {
 
 // memoScan is root's report, read again only when a file of it changed.
 func memoScan(key, root string, read func(string) *skillscan.Report) *skillscan.Report {
+	if !skillscan.On() {
+		return offReport()
+	}
 	stamp := folderStamp(root)
 	scanMemo.Lock()
 	e, ok := scanMemo.m[key]
 	scanMemo.Unlock()
-	if ok && e.stamp == stamp {
+	if ok && e.stamp == stamp && !e.report.Off {
 		return e.report
 	}
 	r := read(root)
-	scanMemo.Lock()
-	scanMemo.m[key] = scanEntry{stamp, r}
-	scanMemo.Unlock()
+	if !r.Off { // turned off mid-read: nothing to keep
+		scanMemo.Lock()
+		scanMemo.m[key] = scanEntry{stamp, r}
+		scanMemo.Unlock()
+	}
 	return r
 }
 

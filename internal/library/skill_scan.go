@@ -42,6 +42,9 @@ func scanFolder(root string) *skillscan.Report {
 // addFolder reads root's files into s, each by prefix and its place in
 // root, as long as left (bytes) and files (read so far) are in the caps.
 func addFolder(s *skillscan.Scanner, root, prefix string, left, files *int) {
+	if s.Off() {
+		return
+	}
 	var list []string
 	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || p == root {
@@ -145,19 +148,14 @@ func folderStamp(root string) string {
 }
 
 func scanLibrarySkill(name string) *skillscan.Report {
-	root := realDir(skillDir(name))
-	stamp := folderStamp(root)
-	scanMemo.Lock()
-	e, ok := scanMemo.m[name]
-	scanMemo.Unlock()
-	if ok && e.stamp == stamp {
-		return e.report
-	}
-	r := scanFolder(root)
-	scanMemo.Lock()
-	scanMemo.m[name] = scanEntry{stamp, r}
-	scanMemo.Unlock()
-	return r
+	return memoScan(name, realDir(skillDir(name)), scanFolder)
+}
+
+// offReport is a check's report while the user has it off (gandli on
+// X): nothing read, nothing found, and nothing kept to stand for the
+// check when it is on again.
+func offReport() *skillscan.Report {
+	return skillscan.New().Report()
 }
 
 // ScanSkill is the check of the library's skill by its name.
@@ -213,6 +211,9 @@ func ScanMarketSkill(source, id string) (*skillscan.Report, error) {
 
 // ScanMarketSkillCtx is ScanMarketSkill whose download ctx stops.
 func ScanMarketSkillCtx(ctx context.Context, source, id string) (*skillscan.Report, error) {
+	if !skillscan.On() {
+		return offReport(), nil
+	}
 	p, i, err := marketSkillCandidate(ctx, source, id)
 	if err != nil {
 		return nil, err

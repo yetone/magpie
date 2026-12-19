@@ -24,6 +24,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // The kinds of finding.
@@ -58,6 +59,9 @@ type Finding struct {
 type Report struct {
 	Findings []Finding `json:"findings"`
 	More     int       `json:"more,omitempty"` // findings past the ones listed
+	// Off: the check was turned off, so nothing was read (not "nothing
+	// found").
+	Off bool `json:"off,omitempty"`
 }
 
 // Warns is how many of the findings listed are warnings.
@@ -103,12 +107,24 @@ type Scanner struct {
 	count  map[[2]string]int
 	more   int
 	plugin bool
+	off    bool
 }
 
-// New is a Scanner with nothing read yet.
+// On is whether the check runs: the user can turn it off (gandli on X;
+// Settings.SkillCheckOff). Every check starts at New or NewPlugin, so
+// this is the one place it is asked; a caller asks On (or Scanner.Off)
+// only to leave out reading or downloading what would not be checked.
+func On() bool { return !settings.SkillCheckOff() }
+
+// New is a Scanner with nothing read yet. Made while the check is off,
+// it reads nothing and its Report is empty and says Off.
 func New() *Scanner {
-	return &Scanner{order: map[string]int{}, count: map[[2]string]int{}}
+	return &Scanner{order: map[string]int{}, count: map[[2]string]int{}, off: !On()}
 }
+
+// Off is whether this Scanner was made while the check was off: what it
+// is given is not read, so a caller needn't read the files for it.
+func (s *Scanner) Off() bool { return s.off }
 
 // NewPlugin is a Scanner of an OpenCode plugin's package (gandli on X),
 // which magpie runs with the sign-ins it serves: the same rules, but a
@@ -125,6 +141,9 @@ func NewPlugin() *Scanner {
 // Add reads one file of the skill: rel is its place in the skill's folder,
 // with /.
 func (s *Scanner) Add(rel string, b []byte) {
+	if s.off {
+		return
+	}
 	if _, ok := s.order[rel]; !ok {
 		s.order[rel] = len(s.order) + 1
 	}
@@ -134,6 +153,9 @@ func (s *Scanner) Add(rel string, b []byte) {
 // Put adds findings read elsewhere, as a server's settings are (Server),
 // in the order given, each counted with its file's.
 func (s *Scanner) Put(fs ...Finding) {
+	if s.off {
+		return
+	}
 	for _, f := range fs {
 		if _, ok := s.order[f.File]; !ok {
 			s.order[f.File] = len(s.order) + 1
@@ -151,6 +173,9 @@ func (s *Scanner) Put(fs ...Finding) {
 // Report is what was found: warnings first, SKILL.md's first among them,
 // then by file and line.
 func (s *Scanner) Report() *Report {
+	if s.off {
+		return &Report{Findings: []Finding{}, Off: true}
+	}
 	rank := func(f Finding) int {
 		if f.File == "SKILL.md" {
 			return 0

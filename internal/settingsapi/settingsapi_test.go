@@ -681,3 +681,28 @@ func TestWhatsNewAndTheOldSwitchFollowEachOther(t *testing.T) {
 		}
 	}
 }
+
+// The skill check turned off (gandli on X) is the user's own choice: a
+// save that doesn't send skillCheckOff (the tray panel, a page from
+// before it) leaves it off, and one that sends false turns it back on.
+func TestSkillCheckOffKeptUnlessSent(t *testing.T) {
+	cur := settings.Defaults()
+	cur.SkillCheckOff = true
+	in, err := Merge([]byte(`{"theme":"dark"}`), cur, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !in.SkillCheckOff {
+		t.Error("a save that didn't send skillCheckOff turned the check back on")
+	}
+	in, err = Merge([]byte(`{"theme":"dark","skillCheckOff":false}`), cur, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.SkillCheckOff {
+		t.Error("skillCheckOff sent false left the check off")
+	}
+	if settings.Defaults().SkillCheckOff {
+		t.Error("off by default")
+	}
+}

@@ -40,7 +40,7 @@ var Keys = []string{
 	"proxy", "pluginProxy", "updateProxy", "syncProxy", "updateSource",
 	// privacy
 	"redact", "redactPersonal", "redactKinds", "redactWords", "redactWordsAnyCase", "redactWordsWhole", "redactShape", "redactImagesOff", "redactImagesStrict",
-	"hideRequestText", "showRequestText", "noStats", "noUsageStats", "otel", "gatewayKeepDays", "gatewayKeepMB",
+	"hideRequestText", "showRequestText", "noStats", "noUsageStats", "otel", "gatewayKeepDays", "gatewayKeepMB", "skillCheckOff",
 	// warm-ups and check-ins
 	"codexWarmup", "claudeWarmup", "codexWarmAt", "claudeWarmAt", "codexWarmAts", "claudeWarmAts",
 	"workbuddyCheckin", "traeCheckin", "minimaxCheckin", "qoderCheckin", "checkinAt",
@@ -403,6 +403,11 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 			}
 		}
 		in.MemberModel = false
+	}
+	// nor whether plugins and skills are checked (gandli on X): a page
+	// from before the switch leaves the user's choice as it is
+	if _, sent := fields["skillCheckOff"]; !sent {
+		in.SkillCheckOff = cur.SkillCheckOff
 	}
 	// nor whether a value masked for the first time is told (Must2333)
 	if _, sent := fields["maskAlert"]; !sent {

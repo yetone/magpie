@@ -856,6 +856,13 @@ type Settings struct {
 	// plugin whose own CLI opens its page (Grok Build on macOS and
 	// Windows) still does: magpie can't stop that.
 	SignInLinkOnly bool `json:"signInLinkOnly,omitempty"`
+	// SkillCheckOff turns the skill check off (gandli on X): Settings ›
+	// Privacy & Security › Advanced's "Check plugins and skills". Off,
+	// internal/skillscan reads nothing, so no plugin, skill, MCP server,
+	// subagent, slash command, rule or set of instructions is tagged, and
+	// no install is held back for what it would have found. On, as by
+	// default, they are checked again from what is there then.
+	SkillCheckOff bool `json:"skillCheckOff,omitempty"`
 	// NoStats stops the one event a day that counts magpie's users (see
 	// internal/stats).
 	NoStats bool `json:"noStats,omitempty"`

@@ -368,7 +368,7 @@ func uvCached(r skillscan.Run) (place, bool) {
 // scanServer is s's check: its settings, then the code it runs.
 func scanServer(s *Server) *skillscan.Report {
 	sc := skillscan.New()
-	if s.Plugin != "" || s.Bridge != "" {
+	if sc.Off() || s.Plugin != "" || s.Bridge != "" {
 		return sc.Report()
 	}
 	sc.Put(skillscan.Server(skillscan.Config{Command: s.Command, Args: s.Args, Env: s.Env, URL: s.URL, Headers: s.Headers})...)
@@ -416,17 +416,22 @@ func serverStamp(s *Server) string {
 }
 
 func scanLibraryServer(s *Server) *skillscan.Report {
+	if !skillscan.On() {
+		return offReport()
+	}
 	stamp := serverStamp(s)
 	serverMemo.Lock()
 	e, ok := serverMemo.m[s.Name]
 	serverMemo.Unlock()
-	if ok && e.stamp == stamp {
+	if ok && e.stamp == stamp && !e.report.Off {
 		return e.report
 	}
 	r := scanServer(s)
-	serverMemo.Lock()
-	serverMemo.m[s.Name] = scanEntry{stamp, r}
-	serverMemo.Unlock()
+	if !r.Off {
+		serverMemo.Lock()
+		serverMemo.m[s.Name] = scanEntry{stamp, r}
+		serverMemo.Unlock()
+	}
 	return r
 }
 
