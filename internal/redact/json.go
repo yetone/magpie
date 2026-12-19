@@ -543,7 +543,7 @@ func (s *byteScanner) scanValue(i int, parentKey string, depth int) (int, bool) 
 		}
 		var stack [16]memberSpan
 		members := stack[:0]
-		var typ string
+		var typ, role string
 		var hasThoughtSigCamel, hasThoughtSigSnake, hasSig, hasEnc, hasOpaque, hasReasonText bool
 		var rootDefSeen map[string]bool
 		var rootTextIsObj bool
@@ -613,6 +613,11 @@ func (s *byteScanner) scanValue(i int, parentKey string, depth int) (int, bool) 
 						return v0, false
 					}
 					hasOpaque = val != ""
+				case "role":
+					role, ok = decodeTokenStr(s.in[v0:v1], vEsc)
+					if !ok {
+						return v0, false
+					}
 				default:
 					if vEsc && !validStringEscapes(s.in[v0+1:v1-1]) {
 						return v0, false
@@ -632,6 +637,8 @@ func (s *byteScanner) scanValue(i int, parentKey string, depth int) (int, bool) 
 					hasEnc = false
 				case "reasoning_opaque":
 					hasOpaque = false
+				case "role":
+					role = ""
 				}
 				v1, ok = s.skipValueFast(v0, depth+1)
 				if !ok {
@@ -704,10 +711,23 @@ func (s *byteScanner) scanValue(i int, parentKey string, depth int) (int, bool) 
 						s.path = s.path[:prev]
 						continue
 					}
+					n0 := len(s.signed)
 					if s.in[m.v0] == '{' || s.in[m.v0] == '[' {
 						if _, ok := s.scanValue(m.v0, k, depth+1); !ok {
 							s.path = s.path[:prev]
 							return m.v0, false
+						}
+					}
+					if s.in[m.v0] == '[' && depth == 2 {
+						switch {
+						case k == "content" && parentKey == "messages" && role == "assistant" && s.turnAt("messages."):
+							if s.signedItem(n0) || bytes.Contains(s.in[m.v0:m.v1], []byte(`"redacted_thinking"`)) {
+								s.signTurn(m.v0, false)
+							}
+						case k == "parts" && parentKey == "contents" && role == "model" && s.turnAt("contents."):
+							if s.signedItem(n0) {
+								s.signTurn(m.v0, true)
+							}
 						}
 					}
 					s.path = s.path[:prev]
@@ -771,6 +791,206 @@ func (s *byteScanner) scanDefItems(arrStart int) {
 		}
 		return
 	}
+}
+
+// A turn the vendor signed is checked whole, not only the block that
+// carries the signature. A bridge that serves Gemini through Anthropic's
+// API (anthropic-genai-bridge) holds a model turn's signature to where
+// each of its text parts starts and ends, and a text beside the signed
+// block with a value masked in it, a placeholder of another length, was
+// turned away on that turn and every one after: 500 "Signed GenAI history
+// no longer matches its text Part boundaries", or "contains content
+// outside its Part layout" (#9566, _iryssss on X). So in an assistant
+// message of the request's own messages (Anthropic), or a model turn of
+// its own contents (Gemini), that holds a signed block, the text and the
+// thinking beside it go as the vendor wrote them too. Values masked
+// elsewhere in the request, and secrets masked before, still go as their
+// placeholders there (MaskJSON's signed pass), as the vendor was sent
+// them. Nothing else in the turn does: a tool call's input stays masked,
+// as do a user's turn, a turn with no signed block, and the same shapes
+// deeper in a request.
+
+// turnAt says the scanner's path, less the key it is under now, is the
+// request's own messages or contents at an index: prefix and digits.
+func (s *byteScanner) turnAt(prefix string) bool {
+	p := s.path
+	if i := bytes.LastIndexByte(p, '.'); i >= 0 {
+		p = p[:i]
+	}
+	if !bytes.HasPrefix(p, []byte(prefix)) || len(p) == len(prefix) {
+		return false
+	}
+	for _, c := range p[len(prefix):] {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// signedItem says a path signed since the n-th is an item of the array at
+// the scanner's path: a block of the turn is sealed (or so the scan
+// thought: signTurn reads each by the turn's protocol). An assistant turn
+// with none costs no more than it did.
+func (s *byteScanner) signedItem(n int) bool {
+	for _, p := range s.signed[n:] {
+		if len(p) <= len(s.path)+1 || p[:len(s.path)] != string(s.path) || p[len(s.path)] != '.' {
+			continue
+		}
+		digits := true
+		for _, c := range []byte(p[len(s.path)+1:]) {
+			if c < '0' || c > '9' {
+				digits = false
+				break
+			}
+		}
+		if digits {
+			return true
+		}
+	}
+	return false
+}
+
+// turnBlock is what signTurn reads of a block of a turn.
+type turnBlock struct {
+	typ            string
+	text, thinking bool // a string under that key
+	sealed         bool // signed itself
+	onlyText       bool // a Gemini part with nothing but its text and a thought flag
+}
+
+// signTurn adds to the signed paths the text and thinking of the blocks of
+// a turn (the array at arrStart, at the scanner's path) when one of them
+// is signed: Anthropic's thinking with its signature, or redacted_thinking
+// with its data; a Gemini part with a thought signature (gemini).
+func (s *byteScanner) signTurn(arrStart int, gemini bool) {
+	var blocks []turnBlock
+	signedTurn := false
+	if !s.eachItem(arrStart, func(i int) bool {
+		b := turnBlock{onlyText: s.in[i] == '{'}
+		if s.in[i] == '{' {
+			var sig, data bool
+			if !s.eachMember(i, func(k string, v0, v1 int) bool {
+				str := s.in[v0] == '"'
+				full := str && v1-v0 > 2
+				switch k {
+				case "type":
+					b.onlyText = false
+					if str {
+						b.typ, _ = decodeTokenStr(s.in[v0:v1], bytes.IndexByte(s.in[v0:v1], '\\') >= 0)
+					}
+				case "text":
+					b.text = str
+				case "thinking":
+					b.thinking = str
+					b.onlyText = false
+				case "signature":
+					sig = full
+					b.onlyText = false
+				case "data":
+					data = full
+					b.onlyText = false
+				case "thoughtSignature", "thought_signature":
+					b.sealed = b.sealed || gemini && full
+					b.onlyText = false
+				case "thought":
+				default:
+					b.onlyText = false
+				}
+				return true
+			}) {
+				return false
+			}
+			if !gemini {
+				b.sealed = b.typ == "thinking" && sig || b.typ == "redacted_thinking" && data
+			}
+		}
+		signedTurn = signedTurn || b.sealed
+		blocks = append(blocks, b)
+		return true
+	}) || !signedTurn {
+		return
+	}
+	for n, b := range blocks {
+		var key string
+		switch {
+		case b.sealed:
+			continue // signed whole already
+		case gemini && b.onlyText && b.text:
+			key = "text"
+		case !gemini && b.typ == "text" && b.text:
+			key = "text"
+		case !gemini && b.typ == "thinking" && b.thinking:
+			key = "thinking"
+		default:
+			continue
+		}
+		at := s.pushIndex(n)
+		s.pushKey(key)
+		s.signed = append(s.signed, string(s.path))
+		s.path = s.path[:at]
+	}
+}
+
+// eachItem calls fn with where each item of the array at arrStart starts,
+// while fn says to go on. It says whether it read the array whole.
+func (s *byteScanner) eachItem(arrStart int, fn func(i int) bool) bool {
+	i := s.ws(arrStart + 1)
+	if i < len(s.in) && s.in[i] == ']' {
+		return true
+	}
+	for i < len(s.in) {
+		if !fn(i) {
+			return false
+		}
+		end, ok := s.skipValue(i)
+		if !ok {
+			return false
+		}
+		i = s.ws(end)
+		if i < len(s.in) && s.in[i] == ',' {
+			i = s.ws(i + 1)
+			continue
+		}
+		return i < len(s.in) && s.in[i] == ']'
+	}
+	return false
+}
+
+// eachMember calls fn with each member's key and where its value starts
+// and ends, in the object at objStart, while fn says to go on. It says
+// whether it read the object whole.
+func (s *byteScanner) eachMember(objStart int, fn func(k string, v0, v1 int) bool) bool {
+	i := s.ws(objStart + 1)
+	if i < len(s.in) && s.in[i] == '}' {
+		return true
+	}
+	for i < len(s.in) && s.in[i] == '"' {
+		k1, kEsc, ok := scanStr(s.in, i)
+		if !ok {
+			return false
+		}
+		k, ok := decodeTokenStr(s.in[i:k1], kEsc)
+		if !ok {
+			return false
+		}
+		i = s.ws(k1)
+		if i >= len(s.in) || s.in[i] != ':' {
+			return false
+		}
+		v0 := s.ws(i + 1)
+		v1, ok := s.skipValue(v0)
+		if !ok || !fn(k, v0, v1) {
+			return false
+		}
+		i = s.ws(v1)
+		if i < len(s.in) && s.in[i] == ',' {
+			i = s.ws(i + 1)
+			continue
+		}
+		return i < len(s.in) && s.in[i] == '}'
+	}
+	return false
 }
 
 func (s *byteScanner) directType(objStart int) string {
