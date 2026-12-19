@@ -30,9 +30,12 @@ package gateway
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"image"
+	"maps"
 	"math"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -100,6 +103,140 @@ func ImageTier(arg, size string) (string, error) {
 		return "", nil
 	}
 	return tierOf(settings.Shared().ImageResolution), nil
+}
+
+// codexAskedTier is the tier Codex's own image tool call (its
+// /images/generations and /images/edits at /backend-api/codex) is drawn
+// at: Settings › Images › Resolution's, when the call names neither a size
+// of its own nor a resolution. Codex's tool asks size "auto" every time
+// (codex-rs ext/image-generation), so the setting never reached Codex's
+// images, and GPT Image 2 drew each at its own 1254x1254 (hxy920830 on
+// X). "" leaves the call as it came.
+func codexAskedTier(body []byte) string {
+	q, err := rawObject(body)
+	if err != nil || q == nil {
+		return ""
+	}
+	given := func(k string) (string, bool) {
+		raw, ok := q[k]
+		if !ok || string(bytes.TrimSpace(raw)) == "null" {
+			return "", false
+		}
+		var v string
+		if json.Unmarshal(raw, &v) != nil {
+			return "", true // a value magpie can't read is the caller's
+		}
+		v = strings.TrimSpace(v)
+		return v, v != ""
+	}
+	if _, named := given("resolution"); named {
+		return "" // drawn at it on magpie's images API (settleTier)
+	}
+	if size, named := given("size"); named && !strings.EqualFold(size, "auto") {
+		return ""
+	}
+	return tierOf(settings.Shared().ImageResolution)
+}
+
+// codexTierSize is the size Codex's images call body at tier t goes to
+// OpenAI with (the ChatGPT backend, or OpenAI's API for Codex's own key):
+// the tier's pixels within GPT Image 2's limits, as tierPixels holds them,
+// square for a drawing and at its image's shape for an edit (codexShape);
+// "" for a model whose sizes stop short of a tier (GPT Image 1), asked as
+// Codex asked it.
+func codexTierSize(body []byte, t string) string {
+	model := modelOf(body)
+	if t == "" || fixedSizes(model) {
+		return ""
+	}
+	return tierPixels(t, editShape(codexPictures(body)), true)
+}
+
+// codexPictures is the first image Codex's edit call gives, whose shape
+// its size "auto" would have kept: none for a drawing, or an image that
+// isn't inline.
+func codexPictures(body []byte) []picture {
+	q, err := rawObject(body)
+	if err != nil || q == nil {
+		return nil
+	}
+	if srcs := imageSources(q["images"]); len(srcs) > 0 {
+		if pic, err := pictureOf(srcs[0]); err == nil {
+			return []picture{pic}
+		}
+	}
+	return nil
+}
+
+// editShape is the ratio the first of an edit's images is at, among those a
+// size is read as (aspectOf, none past 21:9, within GPT Image 2's 3:1), so
+// an edit asked at a tier keeps the shape a size of "auto" would have; ""
+// for none, or one that isn't inline or can't be read.
+func editShape(pics []picture) string {
+	if len(pics) == 0 || len(pics[0].Data) == 0 {
+		return ""
+	}
+	return aspectOf(PixelsOf(pics[0].Data))
+}
+
+// withString is body, a JSON object, with key set to the string v; body as
+// it was when it isn't one.
+func withString(body []byte, key, v string) []byte {
+	q, err := rawObject(body)
+	if err != nil || q == nil {
+		return body
+	}
+	q[key], _ = json.Marshal(v)
+	b, err := marshalJSON(q)
+	if err != nil {
+		return body
+	}
+	return b
+}
+
+// tierTry is the reply writer of a call sent with a size a tier set (not
+// the caller): a 400 or 422, which may be that size turned away, is kept
+// from the caller (refused) so the call can be asked again as it came, as
+// tierRefused has draw do; any other reply goes on as it comes.
+type tierTry struct {
+	w       http.ResponseWriter
+	h       http.Header
+	wrote   bool
+	refused bool
+}
+
+func newTierTry(w http.ResponseWriter) *tierTry { return &tierTry{w: w, h: http.Header{}} }
+
+func (t *tierTry) Header() http.Header { return t.h }
+
+func (t *tierTry) WriteHeader(code int) {
+	if t.wrote || t.refused {
+		return
+	}
+	if code == http.StatusBadRequest || code == http.StatusUnprocessableEntity {
+		t.refused = true
+		return
+	}
+	t.wrote = true
+	maps.Copy(t.w.Header(), t.h)
+	t.w.WriteHeader(code)
+}
+
+func (t *tierTry) Write(b []byte) (int, error) {
+	if !t.wrote && !t.refused {
+		t.WriteHeader(http.StatusOK)
+	}
+	if t.refused {
+		return len(b), nil
+	}
+	return t.w.Write(b)
+}
+
+// Flush flushes a reply that goes on, never a refusal held back.
+func (t *tierTry) Flush() {
+	if t.wrote {
+		http.NewResponseController(t.w).Flush()
+	}
 }
 
 // tierEdge is the long side, in pixels, a tier names.
@@ -309,6 +446,11 @@ func imagesAPISize(p provider.Provider, model string, d drawing) string {
 		return d.shape()
 	}
 	r := aspectOf(d.shape())
+	if r == "" {
+		// an edit asked no size of its own: drawn at its image's shape,
+		// as "auto" would have, not the tier's square
+		r = editShape(d.Images)
+	}
 	return tierPixels(d.Tier, r, gptImageAny(model) || drawsCodex(p) || drawsCopilot(p))
 }
 

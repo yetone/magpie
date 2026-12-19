@@ -51,14 +51,32 @@ func (s *Server) codexDrawsWhereSet(w http.ResponseWriter, r *http.Request, rest
 		return false
 	}
 	body = withModel(body, model)
+	// the resolution Settings set, where Codex names no size (it asks
+	// "auto" every time): the images API draws at it, the native route is
+	// asked its size
+	tier := codexAskedTier(body)
 	if nativeKeyed(p) && !nativeHeld(access.Caller(r.Context())) {
 		if raw, ok := codexImagesNativePath(p, rest); ok {
-			s.native(w, codexImagesRequest(r, NativePath+p.ID+"/"+raw, body, func(r2 *http.Request) {
+			at := NativePath + p.ID + "/" + raw
+			set := func(r2 *http.Request) {
 				r2.SetPathValue("provider", p.ID)
 				r2.SetPathValue("path", raw)
-			}))
+			}
+			if size := imagesAPISize(p, model, drawing{Tier: tier, Images: codexPictures(body)}); tier != "" && size != "" {
+				// a provider that turns that size away is asked once more
+				// as Codex asked it (tierTry)
+				try := newTierTry(w)
+				s.native(try, codexImagesRequest(r, at, withString(body, "size", size), set))
+				if !try.refused {
+					return true
+				}
+			}
+			s.native(w, codexImagesRequest(r, at, body, set))
 			return true
 		}
+	}
+	if tier != "" {
+		body = withString(body, "resolution", tier)
 	}
 	r2 := codexImagesRequest(r, "/v1"+rest, withModel(body, p.ID+"/"+model), nil)
 	// magpie's images API is asked as the agent asks it: with Codex's

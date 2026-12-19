@@ -39,6 +39,10 @@ func (s *Server) codexDrawsOnPool(w http.ResponseWriter, r *http.Request, rest s
 		return false
 	}
 	body = withModel(body, "codex/"+model)
+	if t := codexAskedTier(body); t != "" {
+		// drawn at the resolution Settings set, as the image MCP's are
+		body = withString(body, "resolution", t)
+	}
 	r2 := r.Clone(r.Context())
 	r2.URL.Path, r2.URL.RawPath = "/v1"+rest, ""
 	r2.RequestURI = ""

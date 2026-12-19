@@ -1267,6 +1267,15 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 		// matching provider.codexBody on /v1/responses
 		body = codexTierTakenOut(body)
 	}
+	// Codex's own drawing, which asks size "auto" every time, is asked at
+	// the resolution Settings set (codexAskedTier); untiered is the call
+	// as Codex sent it, asked once more should OpenAI turn that size away
+	var untiered []byte
+	if r.Method == http.MethodPost && (rest == "/images/generations" || rest == "/images/edits") {
+		if size := codexTierSize(body, codexAskedTier(body)); size != "" {
+			untiered, body = body, withString(body, "size", size)
+		}
+	}
 	u := base + rest
 	if r.URL.RawQuery != "" {
 		u += "?" + r.URL.RawQuery
@@ -1700,6 +1709,13 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 						continue
 					}
 				}
+			}
+			if untiered != nil && (res.StatusCode == http.StatusBadRequest || res.StatusCode == http.StatusUnprocessableEntity) {
+				// the size the tier asked turned away: asked once more as
+				// Codex asked it, at the model's own (tierRefused)
+				res.Body.Close()
+				body, untiered = untiered, nil
+				continue
 			}
 			if rest != "/responses" || tries >= 3 || (res.StatusCode != 400 && res.StatusCode != 404) {
 				break
