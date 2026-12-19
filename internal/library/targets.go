@@ -700,8 +700,12 @@ func targetOf(a *agent.Agent) *Target {
 		// CLAUDE.md and CLAUDE.MD in its agent folder
 		// ($PRIME_AGENT_CODING_AGENT_DIR, else ~/.prime/agent)
 		// (CONTEXT_FILE_CANDIDATES in crates/pa-core/src/resources/mod.rs,
-		// prime-agent d592d5e7)
+		// prime-agent d592d5e7). Its skills are in skills/ there and in
+		// ~/.agents/skills, a link to a skill's folder followed
+		// (auto.rs in crates/pa-core/src/packages/resolve, skills/loader.rs,
+		// PrimeIntellect-ai/prime-agent a601aa6a)
 		t.Instructions = firstThere(a.Dir, "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD")
+		t.Skills = filepath.Join(a.Dir, "skills")
 	case "stepcode":
 		// StepCode reads AGENTS.override.md in its agent folder
 		// ($STEP_CODING_AGENT_DIR, else agent/ in its config folder) when
@@ -715,6 +719,11 @@ func targetOf(a *agent.Agent) *Target {
 		}
 		t.Instructions = firstThere(d, "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD")
 		t.Override = filepath.Join(d, "AGENTS.override.md")
+		// its skills are in skills/ there, ~/.stepcode/skills,
+		// ~/.agents/skills and ~/.claude/skills, a linked folder followed
+		// and one reached twice loaded once (docs/skills.md "Locations",
+		// stepfun-ai/Step-Code e1f1f19b)
+		t.Skills = filepath.Join(d, "skills")
 	case "jcode":
 		// jcode's own user-wide file is prompt-overlay.md in its folder
 		// ($JCODE_HOME, else ~/.jcode), added to every conversation's
@@ -723,6 +732,18 @@ func targetOf(a *agent.Agent) *Target {
 		// crates/jcode-base/src/prompt.rs, jcode_dir in crates/jcode-storage,
 		// 1jehuang/jcode 0d240f1d)
 		t.Instructions = filepath.Join(a.Dir, "prompt-overlay.md")
+		// its own skills are in skills/ there, a link to a skill's folder
+		// followed; it reads ~/.agents/skills too, but $JCODE_HOME/external's
+		// in its place once JCODE_HOME is set, so it isn't one of
+		// readsShared (load_global and load_from_dir in
+		// crates/jcode-base/src/skill.rs, 1jehuang/jcode df6a9ae9)
+		t.Skills = filepath.Join(a.Dir, "skills")
+		// its own skills are in skills/ there, a link to a skill's folder
+		// followed; it reads ~/.agents/skills too, but $JCODE_HOME/external's
+		// in its place once JCODE_HOME is set, so it isn't one of
+		// readsShared (load_global and load_from_dir in
+		// crates/jcode-base/src/skill.rs, 1jehuang/jcode df6a9ae9)
+		t.Skills = filepath.Join(a.Dir, "skills")
 	case "vibe":
 		// Mistral Vibe reads $VIBE_HOME/AGENTS.md (else ~/.vibe/AGENTS.md)
 		// into its system prompt as the user-level instructions, and loads
@@ -778,6 +799,24 @@ func targetOf(a *agent.Agent) *Target {
 		// MemoryUserDir in internal/contract/config/paths.go, esengine/
 		// DeepSeek-Reasonix d460758e)
 		t.Instructions = filepath.Join(reasonixState(a), "REASONIX.md")
+		// its skills are in skills/ in its home folder (a.Dir: REASONIX_HOME,
+		// else %APPDATA%\reasonix on Windows, ~/.reasonix elsewhere), not
+		// the state folder, a link followed; ~/.agents/skills only while
+		// REASONIX_HOME isn't set, so it isn't one of readsShared
+		// (internal/ext/skill/skill.go, esengine/DeepSeek-Reasonix cd20bb50)
+		t.Skills = filepath.Join(a.Dir, "skills")
+	case "paimon":
+		// Paimon reads skills from ~/.agents/skills and skills/ in its config
+		// folder (a.Dir: $PAIMON_CONFIG_HOME, else ~/.config/paimon), a
+		// linked folder followed (default_skill_dirs in paimon/skills.py,
+		// aisk/paimon 79f708f3)
+		t.Skills = filepath.Join(a.Dir, "skills")
+	case "astrbot":
+		// AstrBot's skills are in skills/ in its data folder (a.Dir:
+		// <root>/data), each one there switched on unless turned off, a
+		// linked folder followed (astrbot/core/skills/skill_manager.py,
+		// astrbot_path.py, AstrBotDevs/AstrBot 4.30.5)
+		t.Skills = filepath.Join(a.Dir, "skills")
 	case "zed":
 		// Zed reads its MCP servers from context_servers in the settings.json
 		// magpie sets its model in (~/.config/zed, $XDG_CONFIG_HOME/zed,
@@ -1654,8 +1693,9 @@ func takesCopies(id string) bool { return id == "trae-cn" || id == "juggler" }
 // 1.4.0 (core/package-manager.ts, qybaihe/mu b71cd18), Feynman's bundled
 // Pi 1.7.0 too (core/package-manager.js). oi reads it
 // before its own folder, a skill there by a name in both giving way
-// (src/skills.zig, egoist/oi 83bb6e91).
-var readsShared = []string{"codex", "gemini", "opencode", "deveco", "crush", "dsh", "ds-bot", "commandcode", "devin", "droid", "cline", "grok", "kigi", "grok-app", "fx", "alma", "kimi", "omo", "zcode", "mu", "feynman", "oi"}
+// (src/skills.zig, egoist/oi 83bb6e91). Prime Agent, StepCode and Paimon
+// read it beside their own (see targetOf).
+var readsShared = []string{"codex", "gemini", "opencode", "deveco", "crush", "dsh", "ds-bot", "commandcode", "devin", "droid", "cline", "grok", "kigi", "grok-app", "fx", "alma", "kimi", "omo", "zcode", "mu", "feynman", "oi", "prime-agent", "stepcode", "paimon"}
 
 // ownFolderToo are the readers of ~/.agents/skills that are read by
 // something else too that reads their own folder alone, so each library
