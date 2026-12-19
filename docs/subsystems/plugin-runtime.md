@@ -330,7 +330,14 @@ starts a Bun host.
   `/api/plugin-pages/read` and `/options`. The bridge
   ([`pagebridge.js`](../../internal/gui/pagebridge.js)) gives it
   `magpie.context` and posts its height (`size`), which the window holds
-  to 0..2400px. A provider editor's panel box clips with `overflow: clip`,
+  to 0..2400px. A panel's frame is drawn at once but loads only once it is
+  laid out with a width (`panelFrame`): in WebKit a frame in a hidden slot
+  has none, so a panel that measures itself by its document's
+  `scrollHeight`, which is never less than the frame's own height, was
+  told each character was a line and stayed that tall once shown (Gray's
+  Settings panel, a card over the whole Plugins tab;
+  `plugin-panel-viewport-size.test.cjs`). A panel in a slot never shown
+  never loads. A provider editor's panel box clips with `overflow: clip`,
   not `hidden` (app.css): a box that clips by `hidden` may shrink to
   nothing in the editor's grid, so when Advanced opened and the body
   started to scroll, the panel's row was squeezed under the rows after it
