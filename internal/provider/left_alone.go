@@ -12,7 +12,12 @@ package provider
 //
 // One read is kept for Codex: the account it is signed in to, while it
 // takes magpie's models, for whether the Codex app holds it
-// (codexHoldReading), which decides where Codex sends at all.
+// (codexHoldReading), which decides where Codex sends at all. The Codex
+// app's model list is not asked of the ChatGPT backend then either
+// (gateway's codexDeskAlone): Codex's own last list stands in. It was
+// asked every hour with Codex's sign-in, which could renew the token,
+// while the user had removed ChatGPT from magpie so that magpie would
+// leave the account alone (AI_Pilot_Neo on X).
 
 // leftAlone says whether magpie leaves provider id alone in the
 // background: switched off, or its account removed from magpie.
@@ -27,3 +32,7 @@ func leftAlone(id string) bool {
 	}
 	return false
 }
+
+// LeftAlone is leftAlone for the gateway: no list is asked for the Codex
+// app with Codex's sign-in while magpie leaves Codex alone.
+func LeftAlone(id string) bool { return leftAlone(id) }
