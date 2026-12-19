@@ -1,13 +1,15 @@
 // The Qwen AI platform's Token Plan, and Alibaba Cloud Bailian's in
-// Beijing, the same service: its usage is told only to a sign-in on the
-// platform, approved in the user's browser and kept per provider id, and
-// per key for a key of another account (ref, the key's id: keyedit.js's
-// fold; qianwen_plan.go). app.js imports this when such a provider's
-// editor opens, and quotafix.js when a card's notice starts the sign-in,
-// so it weighs nothing on the core.
+// Beijing, the same service: its usage is told to a sign-in on the
+// platform (or, for Bailian's, to the account's AccessKey, which makes
+// this field go: alibaba_usage.go), approved in the user's browser and
+// kept per provider id, and per key for a key of another account (ref,
+// the key's id: keyedit.js's fold; qianwen_plan.go). app.js imports this
+// when such a provider's editor opens, and quotafix.js when a card's
+// notice starts the sign-in, so it weighs nothing on the core.
 window.qianwenPlanField = (p) => field(t("Token Plan allowances"), renderQianwenPlan(p), p.qianwenPlan.bailian
-  // Bailian's editor asks for a Qwen sign-in: say why (cxzlw on Discord)
-  ? t("Bailian's Token Plan in Beijing is the Qwen AI platform's, one service: its usage is told only to a sign-in there. magpie keeps it for this and nothing else.")
+  // Bailian's editor: the AccessKey under Advanced reads Bailian's own
+  // console, and the Qwen sign-in is the other way (cxzlw on Discord)
+  ? t("Give the Alibaba Cloud account's AccessKey under Advanced and the plan's usage is read from Bailian's console, as Alibaba's own bl CLI reads it. Or sign in to the Qwen AI platform: in Beijing it is the same service. magpie uses either only to read usage.")
   : t("The plan's usage is told only to a sign-in on the Qwen AI platform. magpie keeps it for this and nothing else."));
 
 // renderQianwenPlan: a sign-in to the Qwen AI platform, approved in the

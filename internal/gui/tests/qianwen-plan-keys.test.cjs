@@ -80,9 +80,9 @@ const words = (page) => page.evaluate(() => ({
   signIn: t("Sign in to the Qwen AI platform ↗"), approve: t("Approve the sign-in in your browser…"), cancel: t("Cancel"), out: t("Sign out"),
   b: t("Signed in as {user}", { user: "b@example.com" }), d: t("Signed in as {user}", { user: "d@example.com" }),
   qwen: t("The plan's usage is told only to a sign-in on the Qwen AI platform. magpie keeps it for this and nothing else."),
-  bailian: t("Bailian's Token Plan in Beijing is the Qwen AI platform's, one service: its usage is told only to a sign-in there. magpie keeps it for this and nothing else."),
+  bailian: t("Give the Alibaba Cloud account's AccessKey under Advanced and the plan's usage is read from Bailian's console, as Alibaba's own bl CLI reads it. Or sign in to the Qwen AI platform: in Beijing it is the same service. magpie uses either only to read usage."),
 }));
-const EN_BAILIAN = "Bailian's Token Plan in Beijing is the Qwen AI platform's, one service: its usage is told only to a sign-in there. magpie keeps it for this and nothing else.";
+const EN_BAILIAN = "Give the Alibaba Cloud account's AccessKey under Advanced and the plan's usage is read from Bailian's console, as Alibaba's own bl CLI reads it. Or sign in to the Qwen AI platform: in Beijing it is the same service. magpie uses either only to read usage.";
 const sideways = (page) => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
 const until = async (page, f) => { for (let i = 0; i < 100 && !f(); i++) await page.waitForTimeout(50); };
 
