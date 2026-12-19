@@ -887,10 +887,12 @@ type searchAPIJSON struct {
 	URL    string `json:"url,omitempty"`
 	Ready  bool   `json:"ready"`
 	// Keys is how many keys it has, Pick how a search picks among them
-	// (provider.SearchPick*), and Quota whether what each has left can be
-	// read (gateway.SearchQuotas)
+	// (provider.SearchPick*), Depth is Tavily's search depth mode
+	// (provider.SearchDepth*, #10799), and Quota whether what each has left
+	// can be read (gateway.SearchQuotas)
 	Keys  int    `json:"keys,omitempty"`
 	Pick  string `json:"pick,omitempty"`
+	Depth string `json:"depth,omitempty"`
 	Quota bool   `json:"quota,omitempty"`
 	// Off: switched off, kept but never asked (#2286)
 	Off bool `json:"off,omitempty"`
@@ -973,7 +975,7 @@ func searchState(s *settingsJSON) {
 		if !a.Off {
 			listed[a.Vendor] = true
 		}
-		j := searchAPIJSON{Vendor: a.Vendor, Name: a.Name(), URL: a.URL, Ready: a.Ready(), Keys: len(a.Keys()), Pick: a.Pick, Quota: gateway.CanReadSearchQuota(a), Off: a.Off, Mix: a.Mix, Gone: provider.SearchPluginGone(a.Vendor)}
+		j := searchAPIJSON{Vendor: a.Vendor, Name: a.Name(), URL: a.URL, Ready: a.Ready(), Keys: len(a.Keys()), Pick: a.Pick, Depth: a.Depth, Quota: gateway.CanReadSearchQuota(a), Off: a.Off, Mix: a.Mix, Gone: provider.SearchPluginGone(a.Vendor)}
 		if a.Key != "" {
 			j.Key = a.MaskedKey()
 		}
@@ -4175,11 +4177,12 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 	// #2845)
 	mux.HandleFunc("POST /api/settings/search-api", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Vendor, Key, URL, Pick string
-			Remove                 bool
-			On                     *bool
-			Arrange                []string
-			Mix                    []string
+			Vendor, Key, Pick, Depth string
+			URL                      *string
+			Remove                   bool
+			On                       *bool
+			Arrange                  []string
+			Mix                      []string
 			// Append: the keys typed for an API added before go after its
 			// own, which stay, rather than in their place
 			Append bool
@@ -4187,6 +4190,17 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			fail(rw, err)
 			return
+		}
+		// an omitted url keeps the saved base URL (pick/depth updates); an
+		// explicit empty url ("") resets it to the vendor's own
+		vendor := strings.ToLower(strings.TrimSpace(in.Vendor))
+		urlVal := ""
+		if in.URL != nil {
+			urlVal = *in.URL
+		} else if as := provider.StoredSearchAPIs(); len(as) > 0 {
+			if i := slices.IndexFunc(as, func(a provider.SearchAPI) bool { return a.Vendor == vendor }); i >= 0 {
+				urlVal = as[i].URL
+			}
 		}
 		var err error
 		switch {
@@ -4198,12 +4212,12 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			err = provider.RemoveSearchAPI(in.Vendor)
 		case in.On != nil:
 			err = provider.SwitchSearchAPI(in.Vendor, *in.On)
-		case in.Append && in.Key != "" && slices.ContainsFunc(provider.StoredSearchAPIs(), func(a provider.SearchAPI) bool { return a.Vendor == in.Vendor }):
-			if err = provider.SetSearchAPI(provider.SearchAPI{Vendor: in.Vendor, URL: in.URL, Pick: in.Pick}); err == nil {
-				_, _, err = provider.AddSearchKeys(in.Vendor, in.Key)
+		case in.Append && in.Key != "" && slices.ContainsFunc(provider.StoredSearchAPIs(), func(a provider.SearchAPI) bool { return a.Vendor == vendor }):
+			if err = provider.SetSearchAPI(provider.SearchAPI{Vendor: in.Vendor, URL: urlVal, Pick: in.Pick, Depth: in.Depth}); err == nil {
+				_, _, err = provider.AddSearchKeys(vendor, in.Key)
 			}
 		default:
-			err = provider.SetSearchAPI(provider.SearchAPI{Vendor: in.Vendor, Key: in.Key, URL: in.URL, Pick: in.Pick})
+			err = provider.SetSearchAPI(provider.SearchAPI{Vendor: in.Vendor, Key: in.Key, URL: urlVal, Pick: in.Pick, Depth: in.Depth})
 		}
 		if err != nil {
 			fail(rw, err)

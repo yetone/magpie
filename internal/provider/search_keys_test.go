@@ -139,3 +139,55 @@ func TestSearchKeysKeyWins(t *testing.T) {
 		t.Fatal("ref")
 	}
 }
+
+// Tavily's search depth mode (#10799): basic is the default (stored as ""),
+// auto/advanced/fast/ultra-fast are kept across key/url/pick updates, "basic"
+// resets to default, and invalid values or non-Tavily vendors are refused.
+func TestSearchAPITavilyDepth(t *testing.T) {
+	claudeHome(t)
+	if err := SetSearchAPI(SearchAPI{Vendor: "tavily", Key: "tvly-a", Depth: "basic"}); err != nil {
+		t.Fatal(err)
+	}
+	if a := storedTavily(t); a.Depth != SearchDepthBasic {
+		t.Fatalf("basic normalized: %+v", a)
+	}
+	for _, want := range []string{SearchDepthAuto, SearchDepthAdvanced, SearchDepthFast, SearchDepthUltraFast} {
+		if err := SetSearchAPI(SearchAPI{Vendor: "tavily", Depth: want}); err != nil {
+			t.Fatalf("depth %q: %v", want, err)
+		}
+		if a := storedTavily(t); a.Depth != want || a.Key != "tvly-a" {
+			t.Fatalf("after depth %q: %+v", want, a)
+		}
+	}
+	// key, url and pick changes with empty Depth keep the saved depth
+	if err := SetSearchAPI(SearchAPI{Vendor: "tavily", URL: "https://t.example.com", Pick: SearchPickOrder}); err != nil {
+		t.Fatal(err)
+	}
+	if a := storedTavily(t); a.Depth != SearchDepthUltraFast || a.URL != "https://t.example.com" || a.Pick != SearchPickOrder {
+		t.Fatalf("lost depth on update: %+v", a)
+	}
+	// WithoutKeys keeps Depth for backup/sync
+	if a := storedTavily(t).WithoutKeys(); a.Depth != SearchDepthUltraFast || a.HasKeys() {
+		t.Fatalf("WithoutKeys: %+v", a)
+	}
+	// "basic" puts default back (omitted from providers.json)
+	if err := SetSearchAPI(SearchAPI{Vendor: "tavily", Depth: "BASIC"}); err != nil {
+		t.Fatal(err)
+	}
+	if a := storedTavily(t); a.Depth != SearchDepthBasic {
+		t.Fatalf("reset to basic: %+v", a)
+	}
+	if b, err := os.ReadFile(Path()); err == nil && strings.Contains(string(b), `"depth"`) {
+		t.Errorf("default depth written to json: %s", b)
+	}
+	// unknown depths and non-Tavily vendors (even "basic") are rejected
+	for _, bad := range []SearchAPI{
+		{Vendor: "tavily", Key: "tvly-a", Depth: "deep"},
+		{Vendor: "exa", Key: "exa-1", Depth: SearchDepthAuto},
+		{Vendor: "exa", Key: "exa-1", Depth: "basic"},
+	} {
+		if err := SetSearchAPI(bad); err == nil {
+			t.Errorf("expected error for %+v", bad)
+		}
+	}
+}

@@ -819,3 +819,108 @@ func TestMixedPagesEncodedSlash(t *testing.T) {
 		t.Errorf("mixed pages = %+v, want both distinct URLs in order", got)
 	}
 }
+
+// Tavily's search depth mode (#10799): basic (default), advanced, fast and
+// ultra-fast send search_depth without auto_parameters; auto sends
+// auto_parameters: true without search_depth so Tavily's auto_parameters is
+// not overridden. Multi-key failover carries the configured depth to every key.
+func TestTavilySearchDepth(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	var mu sync.Mutex
+	var bodies []map[string]any
+	var auths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/search" {
+			http.NotFound(w, r)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		var m map[string]any
+		if err := json.Unmarshal(b, &m); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		auth := r.Header.Get("Authorization")
+		mu.Lock()
+		bodies = append(bodies, m)
+		auths = append(auths, auth)
+		mu.Unlock()
+		if auth == "Bearer tvly-bad" {
+			http.Error(w, `{"detail":{"error":"rate limit"}}`, 429)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"query":"x","results":[{"title":"Go","url":"https://go.dev/","content":"Go docs"}]}`)
+	}))
+	defer srv.Close()
+
+	s := New()
+	cases := []struct {
+		depth     string
+		wantAuto  bool
+		wantDepth string
+	}{
+		{provider.SearchDepthBasic, false, "basic"},
+		{provider.SearchDepthAuto, true, ""},
+		{provider.SearchDepthAdvanced, false, "advanced"},
+		{provider.SearchDepthFast, false, "fast"},
+		{provider.SearchDepthUltraFast, false, "ultra-fast"},
+	}
+	for _, tc := range cases {
+		mu.Lock()
+		bodies = nil
+		mu.Unlock()
+		a := provider.SearchAPI{Vendor: "tavily", Key: "tvly-ok", URL: srv.URL, Depth: tc.depth}
+		pages, err := s.askSearchAPI(context.Background(), a, "latest go")
+		if err != nil || len(pages) != 1 {
+			t.Fatalf("depth %q: pages=%+v err=%v", tc.depth, pages, err)
+		}
+		mu.Lock()
+		got := bodies[0]
+		mu.Unlock()
+		if tc.wantAuto {
+			if v, ok := got["auto_parameters"]; !ok || v != true {
+				t.Errorf("depth=auto: want auto_parameters=true, got %+v", got)
+			}
+			if _, has := got["search_depth"]; has {
+				t.Errorf("depth=auto: must omit search_depth so auto_parameters takes full effect, got %+v", got)
+			}
+		} else {
+			if got["search_depth"] != tc.wantDepth {
+				t.Errorf("depth=%q: search_depth=%v, want %q", tc.depth, got["search_depth"], tc.wantDepth)
+			}
+			if _, has := got["auto_parameters"]; has {
+				t.Errorf("depth=%q: unexpected auto_parameters in %+v", tc.depth, got)
+			}
+		}
+	}
+
+	// multi-key failover preserves depth=auto across keys
+	mu.Lock()
+	bodies, auths = nil, nil
+	mu.Unlock()
+	a := provider.SearchAPI{
+		Vendor: "tavily",
+		Key:    "tvly-bad,tvly-ok",
+		Pick:   provider.SearchPickOrder,
+		URL:    srv.URL,
+		Depth:  provider.SearchDepthAuto,
+	}
+	pages, err := s.askSearchAPIKeys(context.Background(), a, "multi key auto")
+	if err != nil || len(pages) != 1 {
+		t.Fatalf("multi-key auto: pages=%+v err=%v", pages, err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(bodies) != 2 || !slices.Equal(auths, []string{"Bearer tvly-bad", "Bearer tvly-ok"}) {
+		t.Fatalf("failover calls: auths=%v bodies=%+v", auths, bodies)
+	}
+	for i, got := range bodies {
+		if got["auto_parameters"] != true {
+			t.Errorf("attempt %d: want auto_parameters=true, got %+v", i, got)
+		}
+		if _, has := got["search_depth"]; has {
+			t.Errorf("attempt %d: must omit search_depth, got %+v", i, got)
+		}
+	}
+}

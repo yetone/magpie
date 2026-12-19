@@ -402,3 +402,59 @@ func TestSearchCLIPluginShortName(t *testing.T) {
 		t.Fatalf("unknown: %v", err)
 	}
 }
+
+// magpie search add tavily ... depth= sets Tavily's search depth mode (#10799),
+// keeps existing key and custom URL on update, shows non-default depth in the
+// list, resets with depth= or depth=basic, and rejects bad values or other APIs.
+func TestSearchCLITavilyDepth(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if !strings.Contains(searchUsage, "depth=basic|auto|advanced|fast|ultra-fast") {
+		t.Errorf("searchUsage missing depth= help")
+	}
+	if err := searchCmd([]string{"add", "tavily", "tvly-1", "url=https://t.example.com", "depth=auto"}); err != nil {
+		t.Fatal(err)
+	}
+	as := provider.StoredSearchAPIs()
+	if len(as) != 1 || as[0].Depth != provider.SearchDepthAuto || as[0].URL != "https://t.example.com" || as[0].Key != "tvly-1" {
+		t.Fatalf("after add: %+v", as)
+	}
+	out, err := stdoutOf(t, func() error { return searchCmd(nil) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "depth=auto") {
+		t.Fatalf("list missing depth=auto:\n%s", out)
+	}
+	// updating depth alone keeps key and custom URL
+	if err := searchCmd([]string{"add", "tavily", "depth=ultra-fast"}); err != nil {
+		t.Fatal(err)
+	}
+	if as := provider.StoredSearchAPIs(); len(as) != 1 || as[0].Depth != provider.SearchDepthUltraFast || as[0].URL != "https://t.example.com" || as[0].Key != "tvly-1" {
+		t.Fatalf("after depth update: %+v", as)
+	}
+	// depth= resets back to basic (default, omitted from list)
+	if err := searchCmd([]string{"add", "tavily", "depth="}); err != nil {
+		t.Fatal(err)
+	}
+	if as := provider.StoredSearchAPIs(); len(as) != 1 || as[0].Depth != provider.SearchDepthBasic || as[0].URL != "https://t.example.com" {
+		t.Fatalf("after reset: %+v", as)
+	}
+	out, err = stdoutOf(t, func() error { return searchCmd(nil) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "depth=") {
+		t.Fatalf("basic depth should be omitted from list:\n%s", out)
+	}
+	for _, bad := range [][]string{
+		{"add", "tavily", "depth=bogus"},
+		{"add", "exa", "e-1", "depth=auto"},
+		{"add", "exa", "e-1", "depth="},
+	} {
+		if err := searchCmd(bad); err == nil {
+			t.Errorf("expected error for %v", bad)
+		}
+	}
+}

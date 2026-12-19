@@ -487,7 +487,16 @@ func (s *Server) askSearchAPI(ctx context.Context, a provider.SearchAPI, query s
 	get := func(path string, q url.Values) { getAt(a.Base()+path, q) }
 	switch a.Vendor {
 	case "tavily":
-		post("/search", map[string]any{"query": query, "max_results": n, "search_depth": "basic"})
+		body := map[string]any{"query": query, "max_results": n}
+		if a.Depth == provider.SearchDepthAuto {
+			// auto_parameters lets Tavily pick search_depth, topic and
+			// time_range per query (#10799); sending search_depth beside
+			// it would override auto_parameters
+			body["auto_parameters"] = true
+		} else {
+			body["search_depth"] = cmp.Or(a.Depth, "basic")
+		}
+		post("/search", body)
 	case "brave":
 		get("/res/v1/web/search", url.Values{"q": {query}, "count": {fmt.Sprint(n)}})
 	case "exa":

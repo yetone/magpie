@@ -11,6 +11,16 @@
 // runs (SearXNG). They are set on their own; one magpie refuses is said in
 // the row, what was typed kept.
 let searchDraft = { vendor: "tavily", key: "", url: "", err: "" };
+// Tavily's search depth modes (#10799): "auto" sets auto_parameters: true
+// without search_depth so Tavily chooses depth, topic and time range per
+// query; the others send that search_depth ("basic" is the default).
+const TAVILY_DEPTHS = [
+  { v: "basic", name: "Basic", note: "1 credit, balanced (default)" },
+  { v: "auto", name: "Auto", note: "auto_parameters: Tavily picks depth, topic and time range" },
+  { v: "advanced", name: "Advanced", note: "2 credits, deeper snippets" },
+  { v: "fast", name: "Fast", note: "1 credit, lower latency" },
+  { v: "ultra-fast", name: "Ultra-fast", note: "1 credit, lowest latency" },
+];
 // a search API's name: one whose plugin isn't on now (switched off,
 // removed or withdrawn) is no vendor listed, and is named for its plugin's
 // provider as the Add sheet names it, never by its id (Guanran928 on X)
@@ -143,6 +153,24 @@ function renderSearch(s, keep) {
     test.onclick = () => searchTest(a.vendor);
     // nothing asks one whose plugin is gone, so it has no Test
     const tools = a.gone ? [x] : [test, x];
+    if (a.vendor === "tavily" && !a.gone) {
+      const cur = a.depth || "basic";
+      const opt = TAVILY_DEPTHS.find((o) => o.v === cur) || TAVILY_DEPTHS[0];
+      const depth = el("button", "proto pick search-depth" + (a.depth ? " set" : ""));
+      depth.type = "button";
+      menuOpener(depth);
+      depth.setAttribute("aria-label", t("Search depth"));
+      depth.title = t("Search depth");
+      depth.append(el("span", "", t("Depth: {depth}", { depth: t(opt.name) })), svg(CHEV, 11, 1.6));
+      depth.onclick = (e) => {
+        e.stopPropagation();
+        if (depth.classList.contains("open")) return closeProtoMenu();
+        openProtoMenu(depth, TAVILY_DEPTHS, cur,
+          (v) => { if (v !== cur) set({ vendor: a.vendor, depth: v }); },
+          "Search depth", "search-depth-menu", "right");
+      };
+      tools.unshift(depth);
+    }
     // switched off it stays, key and all, and no search asks it (#2286)
     const sw = el("button", "lib-switch use-credits search-on" + (a.off ? "" : " on"));
     sw.type = "button";

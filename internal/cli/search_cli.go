@@ -18,10 +18,12 @@ import (
 
 const searchUsage = `usage:
   magpie search                              the search APIs a model's web search goes to
-  magpie search add <api> <key> [url=<address>] [pick=turns|order]
+  magpie search add <api> <key> [url=<address>] [pick=turns|order] [depth=basic|auto|advanced|fast|ultra-fast]
                                              add one, or give one a new key
                                              (several keys as k1,k2: searches take them in turn,
-                                             or with pick=order the first until it is refused)
+                                             or with pick=order the first until it is refused;
+                                             depth= is for Tavily: auto sets auto_parameters
+                                             without search_depth, basic is the default)
   magpie search add searxng url=<address> [<key>]
   magpie search add you [<key>]              You.com: free with no key (100 searches a day)
   magpie search add contextdev [<key>]       Context.dev: with no key, rate limited and never
@@ -104,6 +106,9 @@ func searchCmd(args []string) error {
 			if len(a.Keys()) > 1 {
 				what += map[bool]string{true: "  in order", false: "  in turn"}[a.Pick == provider.SearchPickOrder]
 			}
+			if a.Depth != "" {
+				what += "  depth=" + a.Depth
+			}
 			line := fmt.Sprintf("  %d. %s  %s", i+1, pad(a.Name(), 14), muted.Render(what))
 			if !a.Ready() {
 				line += "  " + faint.Render("needs its key")
@@ -148,12 +153,16 @@ func searchCmd(args []string) error {
 				if a.Pick = p; p == "" {
 					a.Pick = "turns"
 				}
+			} else if dp, ok := strings.CutPrefix(v, "depth="); ok {
+				if a.Depth = dp; dp == "" {
+					a.Depth = "basic"
+				}
 			} else if isFlag(v) {
 				return fmt.Errorf("%s is a flag, not a key: nothing was changed", v)
 			} else if a.Key == "" {
 				a.Key = v
 			} else {
-				return fmt.Errorf("magpie search add <api> <key> [url=<address>] [pick=turns|order]")
+				return fmt.Errorf("magpie search add <api> <key> [url=<address>] [pick=turns|order] [depth=basic|auto|advanced|fast|ultra-fast]")
 			}
 		}
 		if i := slices.IndexFunc(provider.StoredSearchAPIs(), func(x provider.SearchAPI) bool { return x.Vendor == a.Vendor }); i >= 0 && !urlGiven {

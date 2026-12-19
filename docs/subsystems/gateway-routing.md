@@ -4260,6 +4260,8 @@ it went out as the agent wrote it (lc on Discord); `searchMCPRun` puts the
 values back in what it returns (`redact.Restore`). What a model's own
 web_search finds goes back to its vendor as found, placeholders and all.
 
+Tavily's `depth` (`provider.SearchAPI.Depth`, #10799; `magpie search add tavily … depth=basic|auto|advanced|fast|ultra-fast`, or the depth picker on Tavily's row in Settings › Models › Web search) chooses how `askSearchAPI` calls `POST /search`: `""` (`basic`, default) sends `search_depth: "basic"`, `auto` sends `auto_parameters: true` without `search_depth` so Tavily decides depth, topic and time range per query, and `advanced`, `fast`, `ultra-fast` send that `search_depth`. Other vendors reject a non-empty `depth`; `POST /api/settings/search-api` keeps an existing base URL when `url` is omitted.
+
 What each Tavily key has used is read from `GET /usage` with that key
 ([`search_quota.go`](../../internal/gateway/search_quota.go),
 `readTavilyUsage`): the key's own `limit` when it has one, else its account

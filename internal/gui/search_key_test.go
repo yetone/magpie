@@ -226,3 +226,71 @@ func TestSearchKeyListFromSettings(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 }
+
+// POST /api/settings/search-api sets Tavily's search depth (#10799) and keeps
+// an existing custom URL and keys (including switched-off keys) when url is
+// omitted, while an explicit empty url ("") resets to the vendor's default.
+func TestSearchAPITavilyDepthFromSettings(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	post := func(path, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		Handler(nil, nil).ServeHTTP(rec, httptest.NewRequest("POST", path, strings.NewReader(body)))
+		return rec
+	}
+	if rec := post("/api/settings/search-api", `{"vendor":"tavily","key":"tvly-1,tvly-2","url":"https://t.example.com"}`); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if rec := post("/api/settings/search-keys", `{"vendor":"tavily","ref":"`+provider.SearchKeyRef("tvly-2")+`","on":false}`); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	// depth update omits url and key: keeps custom URL and both keys (including off key)
+	if rec := post("/api/settings/search-api", `{"vendor":"tavily","depth":"auto"}`); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if as := provider.StoredSearchAPIs(); len(as) != 1 || as[0].Depth != provider.SearchDepthAuto || as[0].URL != "https://t.example.com" || len(as[0].SearchKeys()) != 2 {
+		t.Fatalf("after depth=auto: %+v", as)
+	}
+	var s settingsJSON
+	searchState(&s)
+	if len(s.SearchAPIs) != 1 || s.SearchAPIs[0].Depth != "auto" || s.SearchAPIs[0].URL != "https://t.example.com" {
+		t.Fatalf("settings state: %+v", s.SearchAPIs)
+	}
+	// pick update also omits url: keeps custom URL and depth
+	if rec := post("/api/settings/search-api", `{"vendor":"tavily","pick":"order"}`); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if as := provider.StoredSearchAPIs(); as[0].Pick != provider.SearchPickOrder || as[0].Depth != provider.SearchDepthAuto || as[0].URL != "https://t.example.com" {
+		t.Fatalf("after pick=order: %+v", as[0])
+	}
+	// explicit empty url resets URL while keeping depth
+	if rec := post("/api/settings/search-api", `{"vendor":"tavily","url":""}`); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if as := provider.StoredSearchAPIs(); as[0].URL != "" || as[0].Depth != provider.SearchDepthAuto {
+		t.Fatalf("after explicit url clear: %+v", as[0])
+	}
+	// basic resets depth to empty
+	if rec := post("/api/settings/search-api", `{"vendor":"tavily","depth":"basic"}`); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if as := provider.StoredSearchAPIs(); as[0].Depth != "" {
+		t.Fatalf("after basic reset: %+v", as[0])
+	}
+	// invalid depth and non-tavily depth rejected
+	if rec := post("/api/settings/search-api", `{"vendor":"exa","key":"e-1"}`); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	for _, body := range []string{
+		`{"vendor":"tavily","depth":"bogus"}`,
+		`{"vendor":"exa","depth":"auto"}`,
+		`{"vendor":"exa","depth":"basic"}`,
+	} {
+		if rec := post("/api/settings/search-api", body); rec.Code < 400 {
+			t.Errorf("%s: got %d, want 4xx", body, rec.Code)
+		}
+	}
+}
