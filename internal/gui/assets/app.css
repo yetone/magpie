@@ -5820,6 +5820,10 @@ html.theming, html.theming *, html.theming *::before, html.theming *::after { tr
 .action-confirm h2 { margin: 0 0 12px; font-size: 16px; overflow-wrap: anywhere; }
 .action-confirm p { margin: 0 0 20px; color: var(--fg-2); line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
 .action-confirm .bar { display: flex; align-items: center; gap: 10px; margin: 0; }
+/* a page about to open (openKeysPage): its host as the address names it,
+   then the whole address, which the reader checks before Open */
+.action-confirm .link-host { display: block; margin: 0 0 6px; color: var(--fg); font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.action-confirm .link-url { display: block; padding: 8px 10px; border-radius: 8px; background: var(--card-2); color: var(--fg-2); font: var(--code-style, normal) var(--code-weight, 400) 12px/1.5 var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); white-space: normal; overflow-wrap: anywhere; word-break: break-all; user-select: all; -webkit-user-select: all; }
 @media (pointer: coarse) { .action-confirm button { min-height: 44px; min-width: 44px; } }
 /* ---------- modal ---------- */
 .modal {

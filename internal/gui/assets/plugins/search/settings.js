@@ -58,7 +58,9 @@ function renderSearch(s, keep) {
   url.className = "words search-url";
   key.setAttribute("aria-label", t("API key"));
   const get = el("button", "link", t("Get a key ↗"));
-  get.onclick = () => vendor().keysURL && api("open", { url: vendor().keysURL });
+  // a plugin's search API names its own keys page: opened only once the
+  // reader has seen its host (openKeysPage)
+  get.onclick = () => vendor().keysURL && openKeysPage(vendor().keysURL);
   // a plugin's API that signs in as the plugin's provider takes no key: its
   // accounts are the provider's, on Providers
   const signs = el("span", "search-signs");

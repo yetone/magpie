@@ -770,7 +770,9 @@ func pluginProviderServing(pp plugin.Provider, l pluginLogin, keys []string) Pro
 	}
 	a.sign = func(ctx context.Context, req *http.Request, body []byte) error { return nil }
 	a.transport = func(req *http.Request) (*http.Response, error) { return pluginFetch(pp, acct.Key, req) }
-	p := Provider{ID: id, Name: name, Icon: PluginIcon(pp), Website: pp.Website, Account: a}
+	// KeysURL: where the plugin says its API keys are made, which the
+	// page opens only after the user has seen its host (openKeysPage)
+	p := Provider{ID: id, Name: name, Icon: PluginIcon(pp), Website: pp.Website, KeysURL: pp.KeysURL, Account: a}
 	if c, ok := movedCards[pp.ID]; ok && PluginServes(pp.ID) {
 		p.Name, p.Icon, p.Website = c.name, c.icon, c.site // as the built-in was
 		m, _ := MigrationOf(pp.ID)

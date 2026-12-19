@@ -451,7 +451,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     <p>失敗の原因がサインインなら、<code>signIn: "expired"</code> を付けたエラーを投げてください。するとアカウントは再サインインが必要と記録されます（<a href="#signin-state">サインイン状態</a>を参照）。</p>
 
     <h2 id="signin"><a class="anchor" href="#signin">サインイン</a></h2>
-    <p><code>auth</code> フックは <code>{ provider, methods, loader, usage?, refresh?, refreshLead?, checkin?, action?, icon?, maxConcurrency? }</code> です。各メソッドはユーザーが選べるサインイン方法です。アプリではメソッドがボタンになり、ターミナルでは <code>magpie plugin login &lt;id&gt; [&lt;method&gt;]</code> がどれを使うか尋ねます。</p>
+    <p><code>auth</code> フックは <code>{ provider, methods, loader, usage?, refresh?, refreshLead?, checkin?, action?, icon?, keysUrl?, maxConcurrency? }</code> です。各メソッドはユーザーが選べるサインイン方法です。アプリではメソッドがボタンになり、ターミナルでは <code>magpie plugin login &lt;id&gt; [&lt;method&gt;]</code> がどれを使うか尋ねます。</p>
     <h3>API キー</h3>
     <div class="code">
       <span class="lang">api メソッド</span>
@@ -460,6 +460,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     <ul>
       <li><code>label</code> はキー入力欄の見出しです。「API key」とだけ書いたラベルは「Acme API key」と表示されます。</li>
       <li><code>placeholder</code> は magpie 独自のフィールドで、入力欄の中のヒントです。</li>
+      <li><code>auth.keysUrl</code>（magpie 独自のフィールド。<code>config</code> フックのプロバイダの <code>keysUrl</code> でも可）は、ベンダーの API キーを作成するページの http または https URL です。キーの入力欄の横に「キーを取得 ↗」として表示されます。開く前に magpie が確認し、URL の実際の行き先のホストと URL 全体をユーザーに示します。ユーザー名を含む URL（<code>https://vendor.com@elsewhere.net</code>）やその他のスキームは表示されません。</li>
       <li><code>authorize</code> 関数がなければ、キーはそのまま <code>{type: "api", key, metadata?}</code> として保存されます。<code>prompts</code> への回答は <code>metadata</code> に入ります。</li>
       <li><code>authorize(inputs)</code> があれば、プラグイン自身がキーを検証または交換します。戻り値は <code>{type: "success", key, metadata?}</code> または <code>{type: "failed", error?}</code> です。</li>
     </ul>

@@ -278,6 +278,8 @@ export const FakePlugin = async ({ client, magpie }) => ({
   },
   auth: {
     provider: ID,
+    // FAKE_KEYSURL: the page its keys are made on (keysUrl, magpie's own)
+    keysUrl: process.env.FAKE_KEYSURL,
     single: process.env.FAKE_KEYLESS === "1",
     // FAKE_USAGE_CMD_ONLY: the usage hook takes usageCmdOnly, as agy-cli's
     // declares it (#9577)

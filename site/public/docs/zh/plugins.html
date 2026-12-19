@@ -451,7 +451,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     <p>如果失败的原因是登录失效，就抛出带 <code>signIn: "expired"</code> 的错误，这个账号会被标记为需要重新登录（见<a href="#signin-state">登录状态</a>）。</p>
 
     <h2 id="signin"><a class="anchor" href="#signin">登录</a></h2>
-    <p><code>auth</code> 钩子的形式是 <code>{ provider, methods, loader, usage?, refresh?, refreshLead?, checkin?, action?, icon?, maxConcurrency? }</code>。每个 method 是用户可选的一种登录方式。在应用里它们是按钮；在终端里，<code>magpie plugin login &lt;id&gt; [&lt;method&gt;]</code> 会询问选哪个。</p>
+    <p><code>auth</code> 钩子的形式是 <code>{ provider, methods, loader, usage?, refresh?, refreshLead?, checkin?, action?, icon?, keysUrl?, maxConcurrency? }</code>。每个 method 是用户可选的一种登录方式。在应用里它们是按钮；在终端里，<code>magpie plugin login &lt;id&gt; [&lt;method&gt;]</code> 会询问选哪个。</p>
     <h3>API key</h3>
     <div class="code">
       <span class="lang">api 方式</span>
@@ -460,6 +460,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     <ul>
       <li><code>label</code> 是 key 输入框的标题。只写“API key”的会显示成“Acme API key”。</li>
       <li><code>placeholder</code> 是 magpie 自己的字段，显示在输入框里作提示。</li>
+      <li><code>auth.keysUrl</code>（magpie 自己的字段，也可写在 <code>config</code> 钩子里该供应商的 <code>keysUrl</code>）是供应商创建 API 密钥的页面，http 或 https 地址。密钥输入框旁会显示“获取密钥 ↗”。打开前 magpie 会先确认，向用户显示这个地址实际去往的主机和完整地址。带用户名的地址（<code>https://vendor.com@elsewhere.net</code>）或其他协议的地址不会显示。</li>
       <li>没有 <code>authorize</code> 函数时，key 原样保存：<code>{type: "api", key, metadata?}</code>。<code>prompts</code> 的回答放在 <code>metadata</code> 里。</li>
       <li>有 <code>authorize(inputs)</code> 时，由插件自己校验或换取 key，返回 <code>{type: "success", key, metadata?}</code> 或 <code>{type: "failed", error?}</code>。</li>
     </ul>

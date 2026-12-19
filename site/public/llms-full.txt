@@ -11710,7 +11710,7 @@ If what failed was the sign-in, throw an error with `signIn: "expired"` on it. T
 
 ## Signing in
 
-The `auth` hook is `{ provider, methods, loader, usage?, refresh?, refreshLead?, checkin?, action?, icon?, maxConcurrency? }`. Each method is a way to sign in that the user can pick. In the app the methods are buttons; in a terminal, `magpie plugin login <id> [<method>]` asks which one.
+The `auth` hook is `{ provider, methods, loader, usage?, refresh?, refreshLead?, checkin?, action?, icon?, keysUrl?, maxConcurrency? }`. Each method is a way to sign in that the user can pick. In the app the methods are buttons; in a terminal, `magpie plugin login <id> [<method>]` asks which one.
 
 ### An API key
 
@@ -11720,6 +11720,7 @@ The `auth` hook is `{ provider, methods, loader, usage?, refresh?, refreshLead?,
 
 - `label` titles the key’s field. A label that only says “API key” is shown as “Acme API key”.
 - `placeholder` is magpie’s own field, a hint inside the field.
+- `auth.keysUrl` (magpie’s own field, or `keysUrl` on the provider in the `config` hook) is the page where your vendor’s API keys are made, an http or https URL. The key’s field links it as “Get a key ↗”. magpie asks before opening it, showing the user the host the URL goes to and the whole URL. A URL with a user name (`https://vendor.com@elsewhere.net`) or any other scheme isn’t shown.
 - Without an `authorize` function, the key is saved as is: `{type: "api", key, metadata?}`. Answers to `prompts` go in `metadata`.
 - With `authorize(inputs)`, the plugin checks or exchanges the key itself. It returns `{type: "success", key, metadata?}` or `{type: "failed", error?}`.
 

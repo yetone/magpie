@@ -751,6 +751,16 @@ them, and a later question doesn't; the plugin's labels, messages and hints
 show in the window's language when it gives them by language, else as
 written. English and Chinese, Chromium and WebKit, with the API faked.
 
+`plugin-keys-url.test.cjs` checks a plugin's keys page (auth.keysUrl):
+"Get a key ↗" sits in the key's form beside its field, and a click shows
+magpie's own dialog naming the host the address parses to and the whole
+address; only its Open posts /api/open, and Cancel or Escape opens nothing.
+A look-alike IDN host is named as its punycode; an address with a user
+name (vendor@elsewhere) or a javascript: one opens no dialog and nothing,
+and a plugin naming none shows no link.
+English and Chinese, 900 and 440 wide, Chromium and WebKit, with the API
+faked.
+
 `plugin-market.test.cjs` checks the Plugins tab: Discover lists the
 suggested plugins in their two sections, a card installs its plugin and
 then offers its sign-in, which opens in the Providers add sheet; a search
@@ -2573,7 +2583,7 @@ language, Chromium and WebKit, 900 and 420 wide.
 that can't reach magpie (on a server, in Docker), where Command Code's page
 posts its key to magpie unseen and leaves no address to paste. While the
 sign-in waits, the box says to make an API key on Command Code's keys page,
-a link opens that page, and a hidden API key field sits inside the box with
+a link opens that page from magpie's dialog naming its host, and a hidden API key field sits inside the box with
 no left-border accent; Finish sign-in posts the key once to the sign-in's
 callback route. A plugin's browser sign-in offers "Use an API key instead"
 while it waits: the click cancels it and asks the plugin's API key way.

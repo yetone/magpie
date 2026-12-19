@@ -7765,6 +7765,8 @@ function backdropClick(el, on = (e) => e.target === el) {
   return (e) => up && on(e);
 }
 let confirmationPending = null;
+// o.plain: the action takes nothing away (Open), so its button is the
+// usual primary one, not the red of a removal.
 function confirmAction(title, message, action) {
   if (confirmationPending) return Promise.resolve(false);
   const dialog = el("dialog", "action-confirm");
@@ -7833,6 +7835,19 @@ async function uninstallMagpie(btn) {
   } finally {
     if (btn.isConnected) btn.disabled = false;
   }
+}
+// openKeysPage(url, then) opens a page where an API key is made, a preset's,
+// a custom provider's or a plugin's, only once the user has seen where it
+// goes: keyspage.js's dialog, imported on the first click so it weighs
+// nothing on the core. Resolves to whether it was opened.
+const openKeysPage = (url, then) => import("./keyspage.js").then(() => keysPageOpen(url, then), statusErr);
+// keyLink is the "Get a key ↗" button opening url (or what url() gives at
+// the click) through openKeysPage
+function keyLink(url, then, text = t("Get a key ↗")) {
+  const b = el("button", "link get-key", text);
+  b.type = "button";
+  b.onclick = () => openKeysPage(url.call ? url() : url, then);
+  return b;
 }
 function confirmRemoval(name, consequence = "This removes the selected item. Continue?") {
   return confirmAction(t("Remove {name}?", { name }), t(consequence), t("Remove"));
@@ -10148,12 +10163,7 @@ function drawEditor(p, presetID) {
   // the link follows the plan picked: a region's keysUrl goes with its
   // endpoints, and one without falls back to the preset's own page
   if (keysUrl) {
-    const b = el("button", "link", t("Get a key ↗"));
-    b.onclick = () => {
-      if (pr?.kind === "partner") countPartner("keys", [pr.id]);
-      api("open", { url: draft?.keysUrl || pr?.keysUrl || p?.keysUrl });
-    };
-    side.append(b);
+    side.append(keyLink(() => draft?.keysUrl || pr?.keysUrl || p?.keysUrl, () => pr?.kind === "partner" && countPartner("keys", [pr.id])));
   }
   // a Vibe plan's key from a sign-in to Mistral (mistralsignin.js)
   if (pr?.id === "mistral") import("./mistralsignin.js").then(() => mistralSignIn(side, key, save), () => {});
@@ -11100,7 +11110,7 @@ function renderImport(im) {
   key.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") add(); else if (e.key === "Escape") cancelEdit(); };
   const side = el("div", "side");
   side.append(keyEye(key));
-  if (p.keysUrl && !p.key) { const b = el("button", "link", t("Get a key ↗")); b.onclick = () => api("open", { url: p.keysUrl }); side.append(b); }
+  if (p.keysUrl && !p.key) side.append(keyLink(p.keysUrl));
   const keyWrap = el("div", "pair");
   keyWrap.append(key, side);
   ed.append(...field(t("API key"), keyWrap, p.key ? t("From the link. Kept in ~/.config/magpie/providers.json, readable by you alone.") : ""));
@@ -13091,7 +13101,11 @@ function renderPluginAsk(sub) {
   };
   form.onsubmit = submit;
   go.onclick = submit;
-  form.append(inp, go);
+  form.append(inp);
+  // where the plugin says its keys are made (keysUrl), opened only once
+  // the reader has seen its host (openKeysPage)
+  if (key && sub.plugin?.keysUrl) form.append(keyLink(sub.plugin.keysUrl));
+  form.append(go);
   tt.append(form, why);
   box.append(close);
   setTimeout(() => { if (inp.isConnected && !inp.disabled) inp.focus(NO_SCROLL); });
@@ -13295,11 +13309,7 @@ function renderSigning(sub) {
       // can't reach magpie (Docker) has no address to paste, so a key made
       // on the keys page finishes it, as Command Code's CLI takes one
       const s = el("span", "s", t("If the page can't reach magpie (it runs on a server or in Docker), make an API key on {name}'s keys page and paste it here.", { name: sub.name }) + " ");
-      if (flow.keysURL) {
-        const keys = el("button", "link", t("Open the keys page"));
-        keys.onclick = () => api("open", { url: flow.keysURL }).catch(() => {});
-        s.append(keys);
-      }
+      if (flow.keysURL) s.append(keyLink(flow.keysURL, null, t("Open the keys page")));
       tt.append(s);
     } else if (flow.callbackBlocked) {
       // the port the page sends the browser back to couldn't be opened, so
@@ -15138,7 +15148,7 @@ function renderKeyAccounts(p) {
     fields.append(name, keyWrap);
     const proto = protoPicker(p, addingKey.protocol || "", (v) => { addingKey.protocol = v; });
     const bar = el("div", "kb");
-    if (p.keysUrl) { const g = el("button", "link", t("Get a key ↗")); g.onclick = () => api("open", { url: p.keysUrl }); bar.append(g); }
+    if (p.keysUrl) bar.append(keyLink(p.keysUrl));
     const many = el("button", "link", t("Paste several"));
     many.title = t("Add many keys at once, one a line or separated by commas");
     many.onclick = () => { addingKey = { id: p.id, name: "", key: "", protocol: addingKey.protocol, bulk: true }; renderProviders(); };

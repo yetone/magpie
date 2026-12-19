@@ -176,12 +176,18 @@ type Model struct {
 
 // Provider is a provider a plugin signs in to.
 type Provider struct {
-	ID      string   `json:"id"`   // OpenCode's: google, github-copilot
-	Spec    string   `json:"spec"` // the plugin
-	Name    string   `json:"name"`
-	NPM     string   `json:"npm"`
-	API     string   `json:"api"`
-	Website string   `json:"website,omitempty"`
+	ID      string `json:"id"`   // OpenCode's: google, github-copilot
+	Spec    string `json:"spec"` // the plugin
+	Name    string `json:"name"`
+	NPM     string `json:"npm"`
+	API     string `json:"api"`
+	Website string `json:"website,omitempty"`
+	// KeysURL is the page where the provider's API keys are made, as the
+	// plugin names it (the auth hook's keysUrl, else its config's): an
+	// http(s) URL with a host and no user name or password, as the host
+	// checked it (keysUrlOf). The GUI opens it only after the user has
+	// seen its host, never on the plugin's word for whose page it is.
+	KeysURL string   `json:"keysUrl,omitempty"`
 	Methods []Method `json:"methods"`
 	// Icon is the picture the plugin gives the provider, as it said it:
 	// an https URL or a data:image URI (internal/provider keeps it)

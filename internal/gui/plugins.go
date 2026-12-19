@@ -47,6 +47,10 @@ type pluginSubJSON struct {
 	// Accounts.
 	Keys   bool `json:"keys,omitempty"`
 	Models int  `json:"models"`
+	// KeysURL is where the plugin says its API keys are made (auth.keysUrl,
+	// else its config's), linked beside the key's field; the page opens it
+	// only once the user has confirmed its host (openKeysPage)
+	KeysURL string `json:"keysUrl,omitempty"`
 	// Importable says its accounts can be brought in from a file
 	// (auth.import); ImportFrom(s) is which file, as the plugin says it
 	Importable  bool              `json:"importable,omitempty"`
@@ -112,6 +116,7 @@ func pluginSubs() []pluginSubJSON {
 			Methods: pp.Methods, SignedIn: pp.SignedIn, Single: pp.Single, Keys: pp.TakesAPIKey() && len(pp.Accounts) > 0 && !slices.ContainsFunc(pp.Accounts, func(a plugin.Account) bool { return a.Type != "api" }), Models: len(pp.Models), Options: opts,
 			Importable: pp.Importable, ImportFrom: pp.ImportFrom, ImportFroms: pp.ImportFroms,
 			Risk: risk, RiskNote: note,
+			KeysURL: pp.KeysURL,
 		})
 	}
 	return out

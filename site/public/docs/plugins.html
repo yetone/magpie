@@ -451,7 +451,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     <p>If what failed was the sign-in, throw an error with <code>signIn: "expired"</code> on it. The account is then marked as needing a new sign-in (see <a href="#signin-state">Sign-in state</a>).</p>
 
     <h2 id="signin"><a class="anchor" href="#signin">Signing in</a></h2>
-    <p>The <code>auth</code> hook is <code>{ provider, methods, loader, usage?, refresh?, refreshLead?, checkin?, action?, icon?, maxConcurrency? }</code>. Each method is a way to sign in that the user can pick. In the app the methods are buttons; in a terminal, <code>magpie plugin login &lt;id&gt; [&lt;method&gt;]</code> asks which one.</p>
+    <p>The <code>auth</code> hook is <code>{ provider, methods, loader, usage?, refresh?, refreshLead?, checkin?, action?, icon?, keysUrl?, maxConcurrency? }</code>. Each method is a way to sign in that the user can pick. In the app the methods are buttons; in a terminal, <code>magpie plugin login &lt;id&gt; [&lt;method&gt;]</code> asks which one.</p>
     <h3>An API key</h3>
     <div class="code">
       <span class="lang">api method</span>
@@ -460,6 +460,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     <ul>
       <li><code>label</code> titles the key’s field. A label that only says “API key” is shown as “Acme API key”.</li>
       <li><code>placeholder</code> is magpie’s own field, a hint inside the field.</li>
+      <li><code>auth.keysUrl</code> (magpie’s own field, or <code>keysUrl</code> on the provider in the <code>config</code> hook) is the page where your vendor’s API keys are made, an http or https URL. The key’s field links it as “Get a key ↗”. magpie asks before opening it, showing the user the host the URL goes to and the whole URL. A URL with a user name (<code>https://vendor.com@elsewhere.net</code>) or any other scheme isn’t shown.</li>
       <li>Without an <code>authorize</code> function, the key is saved as is: <code>{type: "api", key, metadata?}</code>. Answers to <code>prompts</code> go in <code>metadata</code>.</li>
       <li>With <code>authorize(inputs)</code>, the plugin checks or exchanges the key itself. It returns <code>{type: "success", key, metadata?}</code> or <code>{type: "failed", error?}</code>.</li>
     </ul>

@@ -105,6 +105,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await loc.click();
       return (await posted(page, posts, n, "open"))?.body.url;
     };
+    // a keys page opens only from magpie's own dialog, which names the
+    // host the address goes to (openKeysPage)
+    const opensKey = async (page, posts, loc) => {
+      const n = posts.length;
+      await loc.click();
+      const dlg = page.locator("dialog.action-confirm");
+      await dlg.waitFor();
+      assert.equal(posts.slice(n).some((p) => p.action === "open"), false, "opened before the dialog's Open");
+      const host = await dlg.locator(".link-host").textContent();
+      await dlg.locator("button.primary").click();
+      const url = (await posted(page, posts, n, "open"))?.body.url;
+      assert.equal(host, new URL(url).host);
+      return url;
+    };
 
     test(`${engine} ${lang}: one Tencent Cloud tile, its regions picked with the segmented control`, async (t) => {
       const { page, errors, posts } = await start(t, [relay]);
@@ -124,25 +138,25 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await site(page).textContent(), "cloud.tencent.com ↗");
       assert.equal(await opens(page, posts, site(page)), plan.website);
       const getKey = ed(page).getByRole("button", { name: w.key, exact: true });
-      assert.equal(await opens(page, posts, getKey), plan.keysUrl);
+      assert.equal(await opensKey(page, posts, getKey), plan.keysUrl);
 
       // Global: TokenHub's international endpoints, keys page and docs
       await segs(page).nth(2).click();
       assert.equal(await ed(page).locator(".segs.regions .opt.on").textContent(), w.regions[2]);
       assert.equal(await site(page).textContent(), "www.tencentcloud.com ↗");
       assert.equal(await opens(page, posts, site(page)), intl.website);
-      assert.equal(await opens(page, posts, getKey), intl.keysUrl);
+      assert.equal(await opensKey(page, posts, getKey), intl.keysUrl);
       // the enterprise plan's, in China and Singapore
       await segs(page).nth(3).click();
       assert.equal(await ed(page).locator(".segs.regions .opt.on").textContent(), w.regions[3]);
       assert.equal(await opens(page, posts, site(page)), ent.website);
-      assert.equal(await opens(page, posts, getKey), ent.keysUrl);
+      assert.equal(await opensKey(page, posts, getKey), ent.keysUrl);
       await segs(page).nth(4).click();
-      assert.equal(await opens(page, posts, getKey), entIntl.keysUrl);
+      assert.equal(await opensKey(page, posts, getKey), entIntl.keysUrl);
       // China's pay as you go
       await segs(page).nth(1).click();
       assert.equal(await opens(page, posts, site(page)), cn.website);
-      assert.equal(await opens(page, posts, getKey), cn.keysUrl);
+      assert.equal(await opensKey(page, posts, getKey), cn.keysUrl);
 
       await ed(page).locator("input[type=password]").first().fill("sk-tc-1");
       const n = posts.length;

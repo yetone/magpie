@@ -51,6 +51,18 @@ func TestPluginOwnIconAndKeyHint(t *testing.T) {
 	if lemon.MaxAccounts != 4 || lime.MaxAccounts != 2 {
 		t.Errorf("maxAccounts = %d, %d, want 4, 2", lemon.MaxAccounts, lime.MaxAccounts)
 	}
+	// the page its keys are made on (keysUrl): the auth hook's, trimmed;
+	// else the config hook's, http taken too; a page dressed as another's
+	// (vendor@elsewhere) or a script's is refused
+	if lemon.KeysURL != "https://lemon.example/keys?from=magpie" {
+		t.Errorf("lemon's keysUrl = %q, want the auth hook's", lemon.KeysURL)
+	}
+	if lime.KeysURL != "http://lime.example/keys" {
+		t.Errorf("lime's keysUrl = %q, want the config's in place of the auth hook's user@host one", lime.KeysURL)
+	}
+	if k := by["lychee"].KeysURL; k != "" {
+		t.Errorf("lychee's keysUrl = %q, want none for javascript:", k)
+	}
 	if len(lemon.Methods) != 2 || !reflect.DeepEqual(lemon.Methods[0], Method{Type: "api", Label: "Lemon API key (from lemon.example/keys)", Placeholder: "sk-lemon-…"}) || lemon.Methods[1].Placeholder != "" {
 		t.Fatalf("lemon's methods = %+v", lemon.Methods)
 	}
@@ -68,8 +80,8 @@ func TestPluginOwnIconAndKeyHint(t *testing.T) {
 	}
 	// kept for when magpie has only just started
 	for _, p := range Cached() {
-		if p.ID == "lemon" && p.Icon != lemon.Icon {
-			t.Errorf("cached icon = %.60q", p.Icon)
+		if p.ID == "lemon" && (p.Icon != lemon.Icon || p.KeysURL != lemon.KeysURL) {
+			t.Errorf("cached icon, keysUrl = %.60q, %q", p.Icon, p.KeysURL)
 		}
 	}
 }
