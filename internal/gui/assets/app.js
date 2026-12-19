@@ -21311,21 +21311,6 @@ function renderRedact(s, keep) {
   }
 }
 
-// privacyModelRow: the local masking model (internal/pii); its controls and
-// status live in privacymodel.js, imported when Settings › Privacy draws it.
-function privacyModelRow(box, why) {
-  const r = el("div", "row pref" + (why ? " pm-wait" : ""));
-  r.id = "privacyModelRow";
-  const name = () => { const n = el("div", "name", t("Find with a local model")); n.append(el("span", "badge new", t("New"))); return n; };
-  const who = el("div", "who");
-  who.append(name(), el("div", why ? "sub say" : "sub", why || t("Names, addresses and passwords no rule can find, found by a model that runs on this computer")));
-  r.append(who);
-  box.append(r);
-  if (why) { window.pmStop?.(); return; }
-  if (window.pmFill) pmFill(r, name);
-  else import("./privacymodel.js").then(() => pmFill(r, name), () => {});
-}
-
 // ---------- what masking swapped (maskrec) ----------
 // a placeholder's value is asked only while pointed at (/api/masking/value), in memory alone
 const MASK_KINDS = {
