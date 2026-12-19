@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // Finding an agent stats, opens and lists its files and folders, and an
@@ -55,8 +57,37 @@ type detectRun struct {
 // hasn't answered in time and no look of it has before. Agents are built
 // again for every list, so a look is known by the agent's id and the
 // files it looks at, not by the *Agent.
+//
+// While a request holds the catalog (provider.Held) a look is made once:
+// the window's state, its Providers page and its drift each asked every
+// agent again, and the state asked again in RanBy, each a goroutine, a
+// timer and a few stats an agent, ~150 agents a request. A write of
+// magpie's own (filememo.Forget, provider.Changed) has it looked at
+// again at once, and one made by someone else is seen within heldFor.
 func (a *Agent) answer(what string, f func() bool) (ok, known bool) {
-	key := strings.Join([]string{what, a.ID, a.WSL, a.Path, a.Dir, a.Bin}, "\x00")
+	key := strings.Join([]string{"agent look", what, a.ID, a.WSL, a.Path, a.Dir, a.Bin}, "\x00")
+	r := provider.Held(key, func() *lookAnswer {
+		ok, known := a.look(key, f)
+		return &lookAnswers[b2i(ok)][b2i(known)]
+	})
+	return r.ok, r.known
+}
+
+// lookAnswer is what answer gives, one of lookAnswers: held as a pointer
+// to one of four, it costs no allocation of its own.
+type lookAnswer struct{ ok, known bool }
+
+var lookAnswers = [2][2]lookAnswer{{{false, false}, {false, true}}, {{true, false}, {true, true}}}
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// look is answer's look, made now.
+func (a *Agent) look(key string, f func() bool) (ok, known bool) {
 	detects.Lock()
 	l := detects.out[key]
 	if l == nil {
