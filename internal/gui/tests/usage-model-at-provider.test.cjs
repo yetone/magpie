@@ -28,6 +28,7 @@ const row = (i, provider, providerName) => ({
 const ZHIPU = { id: "zhipu/glm-5.3", name: "glm-5.3 · Zhipu", icon: "zhipu-color", calls: 2, input: 1, output: 1000, cache_read: 0, cache_write: 0, cost: 0.1, timed: 2, ttft_ms: 600, decode_ms: 10000, decode_out: 1000 };
 const ZCODE = { id: "zcode/glm-5.3", name: "glm-5.3 · ZCode", icon: "zcode", calls: 4, input: 1, output: 2000, cache_read: 0, cache_write: 0, cost: 0.2, timed: 4, ttft_ms: 4800, decode_ms: 80000, decode_out: 2000 };
 const MODEL = { id: "glm-5.3", calls: 6, input: 2, output: 3000, cache_read: 0, cache_write: 0, cost: 0.3, timed: 6, ttft_ms: 5400, decode_ms: 90000, decode_out: 3000 };
+const OTHER = { id: "kimi-k3", calls: 1, input: 1, output: 100, cache_read: 0, cache_write: 0, cost: 0.01, timed: 1, ttft_ms: 500, decode_ms: 2000, decode_out: 100 };
 const part = (x) => ({ calls: x.calls, tokens: x.output, cost: x.cost, timed: x.timed, ttft_ms: x.ttft_ms, decode_ms: x.decode_ms, decode_out: x.decode_out });
 const timing = { timed: 6, ttft_ms: 5400, decode_ms: 90000, decode_out: 3000 };
 
@@ -38,7 +39,7 @@ function ledger(q) {
     period: q.get("period"), rows, offset: 0, total: rows.length, calls: 6, errors: 0,
     input: 2, output: 3000, cache_read: 0, cache_write: 0, cost: 0.3, unpriced: 0, ...timing,
     by: {
-      model: [MODEL], modelAt: [ZCODE, ZHIPU],
+      model: [MODEL, OTHER], modelAt: [ZCODE, ZHIPU],
       provider: [{ ...ZCODE, id: "zcode", name: "ZCode" }, { ...ZHIPU, id: "zhipu", name: "Zhipu" }],
     },
     bucket: "hour",
@@ -127,6 +128,51 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await p.waitForFunction(() => !document.querySelector("#ledRank button.rk.on"));
         assert.equal(asked.at(-1).get("provider"), null);
         assert.equal(asked.at(-1).get("model"), null);
+
+        // #10760: a model picked in the Model menu stays when a Model · provider
+        // row is toggled on and off, or when leaving Requests and returning
+        await reader.click(p, p.locator("#ledModel"));
+        await p.locator(".sess-menu .pm-item", { hasText: "glm-5.3" }).click();
+        await p.waitForFunction(() => document.querySelector("#ledModel")?.classList.contains("set"));
+        assert.equal(asked.at(-1).get("model"), "glm-5.3");
+        assert.equal(asked.at(-1).get("provider"), null);
+        assert.equal(await p.locator("#ledQ").inputValue(), "");
+
+        await reader.click(p, p.locator("#ledRank button.rk").filter({ hasText: "glm-5.3 · ZCode" }));
+        await p.waitForFunction(() => document.querySelectorAll("#ledRank button.rk.on").length === 1);
+        assert.equal(asked.at(-1).get("provider"), "zcode");
+        assert.equal(asked.at(-1).get("model"), "glm-5.3");
+        assert.equal(await p.locator("#ledQ").inputValue(), "", "manual model pick does not populate search box");
+
+        // toggling off clears only the temporary provider
+        await reader.click(p, p.locator("#ledRank button.rk.on"));
+        await p.waitForFunction(() => !document.querySelector("#ledRank button.rk.on"));
+        assert.equal(asked.at(-1).get("provider"), null);
+        assert.equal(asked.at(-1).get("model"), "glm-5.3", "manual model stays after toggling off");
+        assert.equal(await p.locator("#ledQ").inputValue(), "");
+
+        // leaving Requests and coming back clears only the temporary provider
+        await reader.click(p, p.locator("#ledRank button.rk").filter({ hasText: "glm-5.3 · ZCode" }));
+        await p.waitForFunction(() => document.querySelectorAll("#ledRank button.rk.on").length === 1);
+        await p.locator(":is(#usageTab .opt, .nav-s):visible").nth(0).click();
+        await p.locator(":is(#usageTab .opt, .nav-s):visible").nth(1).click();
+        await p.waitForFunction(() => !document.querySelector("#ledProvider")?.classList.contains("set"));
+        assert.equal(asked.at(-1).get("provider"), null, "temporary provider cleared on leave");
+        assert.equal(asked.at(-1).get("model"), "glm-5.3", "manual model kept on leave");
+        assert.equal(await p.locator("#ledQ").inputValue(), "");
+
+        // when both provider and model were manually chosen, clicking the
+        // matching row is a no-op (keeps both, no redundant fetch)
+        await reader.click(p, p.locator("#ledProvider"));
+        await reader.click(p, p.locator(".pc-pop [role=option]").filter({ hasText: "ZCode" }).first());
+        await p.waitForFunction(() => document.querySelector("#ledProvider")?.classList.contains("set"));
+        const countBefore = asked.length;
+        await reader.click(p, p.locator("#ledRank button.rk.on"));
+        await p.waitForTimeout(200);
+        assert.equal(asked.length, countBefore, "no redundant request when both filters are manual");
+        assert.equal(await p.locator("#ledProvider").evaluate((b) => b.classList.contains("set")), true);
+        assert.equal(await p.locator("#ledModel").evaluate((b) => b.classList.contains("set")), true);
+
         assert.deepEqual(errors, []);
         await ctx.close();
       });
