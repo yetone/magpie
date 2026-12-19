@@ -97,6 +97,10 @@ more.onclick = () => {
     (k) => { const r = items.find((x) => key(x) === k); if (r) go(r.v, r.sub); }, "More pages", "nav-more-menu", "right");
   const box = document.querySelector(".nav-more-menu");
   if (!box) return;
+  // A scroll behind the fixed bar cannot move More. Keep the menu
+  // under the finger until the touch ends or is cancelled.
+  const touch = (e) => { box.touching = Array.from(e.touches).some((t) => box.contains(t.target)); };
+  for (const type of ["touchstart", "touchend", "touchcancel"]) box.addEventListener(type, touch, { capture: true, passive: true });
   const els = [...box.querySelectorAll(".pm-item")];
   let i = 0;
   for (const r of all) {

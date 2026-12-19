@@ -6402,6 +6402,14 @@ const agentModelPick = () => (agentModelPick.p ||= import("./agentmodelpick.js")
 // list with groups waits for it, so its rows are drawn in their groups
 const pvg = () => (pvg.p ||= import("./pvgroups.js").catch(statusErr).finally(() => (pvg.done = 1)));
 function renderProviders(quiet) {
+  // A refresh can finish under a finger on More, even on another page.
+  // Removing More sends the click to the card below. On iOS, redrawing
+  // the visible list alone can suppress the click. Draw the latest list
+  // once when More closes, whether by a pick or by dismissal.
+  if (protoMenu?.anchor.matches(".nav-more")) {
+    protoMenu.done = () => providers && renderProviders(quiet);
+    return;
+  }
   pasteLoad();
   // an editor waits for advgroups.js, so its rows never move after it draws
   // (#7051), and the rows for agentmodelpick.js, in the same wait: a second
@@ -15365,27 +15373,23 @@ const keyboardMoved = (e) => e.target === document && touchScreen();
 // On a touch screen a resize, or the window scrolled, is a keyboard
 // coming or going, the menu's own field's often: the menu is placed again
 // (box.placed, from placeMenu).
-function holdMenu(box, anchor, own, scroll, done) {
-  const keys = own;
+function holdMenu(box, anchor, keys, scroll, done) {
   const outside = (e) => { if (!box.contains(e.target) && !anchor.contains(e.target)) closeProtoMenu(); };
   const resize = () => touchScreen() && anchor.isConnected ? box.placed?.() : closeProtoMenu();
   const scrolled = (e) => keyboardMoved(e) ? anchor.isConnected && box.placed?.() : scroll(e);
-  document.addEventListener("mousedown", outside, true);
-  document.addEventListener("keydown", keys, true);
-  document.addEventListener("scroll", scrolled, true);
+  const events = [["mousedown", outside], ["keydown", keys], ["scroll", scrolled]];
+  for (const [type, fn] of events) document.addEventListener(type, fn, true);
   addEventListener("resize", resize);
-  protoMenu = { box, anchor, outside, keys, scroll: scrolled, resize, done };
+  protoMenu = { box, anchor, events, resize, done };
 }
 function closeProtoMenu() {
   if (!protoMenu) return;
-  protoMenu.anchor.classList.remove("open");
-  if (protoMenu.anchor.hasAttribute("aria-expanded")) protoMenu.anchor.setAttribute("aria-expanded", "false");
-  protoMenu.box.remove();
-  document.removeEventListener("mousedown", protoMenu.outside, true);
-  document.removeEventListener("keydown", protoMenu.keys, true);
-  document.removeEventListener("scroll", protoMenu.scroll, true);
-  removeEventListener("resize", protoMenu.resize);
-  const done = protoMenu.done;
+  const { anchor, box, events, resize, done } = protoMenu;
+  anchor.classList.remove("open");
+  if (anchor.hasAttribute("aria-expanded")) anchor.setAttribute("aria-expanded", "false");
+  box.remove();
+  for (const [type, fn] of events) document.removeEventListener(type, fn, true);
+  removeEventListener("resize", resize);
   protoMenu = null;
   done?.();
 }
@@ -15522,7 +15526,7 @@ function openProtoMenu(anchor, opts, value, choose, head = "Protocol this key sp
   // A live pick can shrink the list or wrap its heading and clamp the scroll.
   // Only the reader's scroll dismisses it; the click guard holds its anchor.
   const scroll = (e) => {
-    if (box.contains(e.target) || live && !readerTurn()) return;
+    if (box.touching || live && !readerTurn()) return;
     if (scrollCloses(box, e)) closeProtoMenu();
   };
   const keys = (e) => {

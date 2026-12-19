@@ -22,8 +22,12 @@ const HOME = "/Users/me";
 const claude = { id: "claude", name: "Claude Code", icon: "claudecode-color", skills: `${HOME}/.claude/skills`, mcp: `${HOME}/.claude/mcp.json` };
 const lib = { dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME, agents: [claude], instructions: { agents: [], sets: [] }, servers: [], foundServers: [], projects: [], foundSkills: [], skills: [], problems: [], hooks: [] };
 
-function serve(lang) {
-  const providers = { providers: [], presets: [], excluded: [], gateway: { running: true, window: true } };
+function serve(lang, cards) {
+  const demo = { id: "demo", name: "Demo", host: "demo.test", icon: "generic", models: [], agents: [], key: { set: true, masked: "…" } };
+  const providers = { providers: cards ? [demo] : [], presets: [], excluded: [], gateway: { running: true, window: true } };
+  const listings = cards ? [{ package: "demo-auth", name: "Demo", providers: ["demo"], community: true, summary: { en: "Example" } }] : [];
+  const root = "/_magpie/plugin/" + "a".repeat(32) + "/";
+  const office = { spec: "/x/office", name: "office", key: "plugin-office", title: "Agent Office", reads: [], url: root + "index.html" };
   const state = { agents: [], profiles: [], settings: { lang, theme: "light", redact: true } };
   return async (route) => {
     const url = new URL(route.request().url());
@@ -38,7 +42,11 @@ function serve(lang) {
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
-    if (url.pathname === "/api/plugins/market") return json({ listings: [], state: { bun: true, bunVersion: "1.3.0", plugins: [], picker: false } });
+    if (url.pathname === "/api/plugins/market") return json({ listings, state: { bun: true, bunVersion: "1.3.0", plugins: [], picker: false } });
+    if (url.pathname === "/api/plugins/listings") return json({ listings });
+    if (url.pathname === "/api/plugin-pages") return json(cards ? [office] : []);
+    if (url.pathname === office.url) return route.fulfill({ contentType: "text/html", body: '<script src="_magpie/bridge.js"></script><p>Agent Office</p>' });
+    if (url.pathname === root + "_magpie/bridge.js") return route.fulfill({ contentType: "text/javascript", path: path.join(__dirname, "../pagebridge.js") });
     if (url.pathname.startsWith("/api/")) return json({});
     const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
     const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];
@@ -47,14 +55,14 @@ function serve(lang) {
 }
 
 // a touch screen of this size: a phone's, a tablet's
-async function open(browser, lang, width, height, view = "agents") {
+async function open(browser, lang, width, height, view = "agents", cards = false) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: browser.browserType().name() === "chromium", reducedMotion: "reduce" });
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
   page.setDefaultNavigationTimeout(60000);
   page.errors = [];
   page.on("pageerror", (e) => page.errors.push(e.message));
-  await page.route("**/*", serve(lang));
+  await page.route("**/*", serve(lang, cards));
   await page.goto("http://magpie.test/?view=" + view);
   await page.waitForSelector("#view-" + view, { state: "visible" });
   await page.waitForFunction(() => document.querySelector("#nav .nav-more") || document.body.classList.contains("side-nav"));
@@ -82,6 +90,71 @@ async function pick(page, key) {
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   const launch = () => (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+  test(`${engine}: dismissing More reveals the latest provider refresh`, async (t) => {
+    const browser = await launch();
+    t.after(() => browser.close());
+    const page = await open(browser, "en", 320, 480, "providers", true);
+    const name = page.locator("#providers .name").first();
+    await name.waitFor();
+    await openMore(page);
+    await page.evaluate(() => {
+      for (const label of ["First", "Latest"]) {
+        providers.providers[0].name = label;
+        renderProviders();
+      }
+    });
+    assert.ok(await page.locator(".nav-more-menu").isVisible());
+    assert.equal(await name.textContent(), "Demo");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator(".nav-more-menu").count(), 0);
+    assert.equal(await name.textContent(), "Latest");
+    assert.deepEqual(page.errors, []);
+  });
+  for (const [from, to, card] of [["providers", "sessions", ".row.provider"], ["plugins", "plugin-office", ".pm-card"]]) {
+    for (const change of ["refresh", "scroll"]) test(`${engine}: a tap in More over ${from} survives a background ${change}`, async (t) => {
+      const browser = await launch();
+      t.after(() => browser.close());
+      const page = await open(browser, "zh", 390, 664, from, true);
+      await page.locator("#nav [data-view=plugin-office]").waitFor({ state: "attached" });
+      await page.locator(card).first().waitFor();
+      if (change === "refresh") await page.evaluate(() => loadProviders());
+      await openMore(page);
+      // Put the row over a real card. A refresh can finish between the
+      // press and the browser's click, even after leaving Providers.
+      const point = await page.evaluate(({ card, to, change }) => {
+        const box = document.querySelector(".nav-more-menu"), row = box.querySelector(`[data-v="${to}"]`);
+        const under = document.querySelector(card), r = under.getBoundingClientRect();
+        box.scrollTop += row.getBoundingClientRect().top + row.offsetHeight / 2 - (r.top + r.height / 2);
+        const b = row.getBoundingClientRect(), x = Math.round(b.left + b.width / 3);
+        const y = Math.round((Math.max(b.top, r.top) + Math.min(b.bottom, r.bottom)) / 2);
+        const hit = document.elementsFromPoint(x, y);
+        if (!row.contains(hit[0]) || !hit.includes(under)) throw Error("the row must overlap the card");
+        row.addEventListener("touchstart", () => {
+          window.pressedRow = row.dataset.v;
+          if (change === "refresh") {
+            providers.providers[0].name = "Updated";
+            renderProviders();
+            window.nameDuringPress = document.querySelector("#providers .name").textContent;
+          } else document.body.dispatchEvent(new Event("scroll"));
+        }, { once: true });
+        return { x, y };
+      }, { card, to, change });
+      await page.touchscreen.tap(point.x, point.y);
+      assert.equal(await page.evaluate(() => window.pressedRow), to, "touch started on the intended row");
+      await page.waitForSelector(`#view-${to}:visible, #modal:visible`);
+      assert.equal(await page.locator("#modal").isVisible(), false, "the tap opened the card underneath More");
+      assert.ok(await page.locator("#view-" + to).isVisible());
+      if (to === "plugin-office") await page.frameLocator("#view-plugin-office iframe").getByText("Agent Office").waitFor();
+      assert.equal(await page.locator(".nav-more-menu").count(), 0);
+      if (change === "refresh") {
+        // Even with More still open, replacing the visible row during
+        // the press can cost Safari the click after touchend.
+        assert.equal(await page.evaluate(() => window.nameDuringPress), "Demo");
+        assert.equal(await page.locator("#providers .name").first().textContent(), "Updated");
+      }
+      assert.deepEqual(page.errors, []);
+    });
+  }
   for (const lang of LANGS) {
     test(`${engine} ${lang}: More lists every page and each page's tabs, scrolls, and opens a tab`, async (t) => {
       const browser = await launch();
