@@ -348,12 +348,11 @@
     window.renderNavPages?.();
     // a reload of a plugin's page, or the one the window was left on,
     // comes back to it once its tab is there; the one left on not when
-    // it is left out of the sidebar, as a built-in page (start.js)
-    if (view === "agents" && !opened) {
+    // it is left out of the sidebar, as a built-in page (start.js's
+    // startWant, from the page the window started on)
+    if (view === startView && !opened) {
       opened = true;
-      let want = params.get("view") || "";
-      if (!want) { try { want = localStorage.getItem("magpie.lastView") || ""; } catch { /* none kept */ } if (navMine().includes(want)) want = ""; }
-      if (pages.has(want)) show(want);
+      if (pages.has(startWant)) show(startWant);
     }
   }
   let opened = false;
