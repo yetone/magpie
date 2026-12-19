@@ -9526,7 +9526,7 @@ magpie.plugin("library", (ctx) => {
     if (lib.partial) {
       const rh = el("div", "row-head lib-found-wait");
       rh.setAttribute("aria-busy", "true");
-      rh.append(el("span", "grow"), el("span", "note", t("Looking through the agents' skill folders…")));
+      rh.append(el("span", "note", t("Looking through the agents' skill folders…")), el("span", "grow"));
       body.append(rh);
     } else if (found.length || same.length) {
       const fnames = lib.foundSkills.map((f) => f.name);
@@ -9538,7 +9538,8 @@ magpie.plugin("library", (ctx) => {
       // agent pick, and this list is every agent's skills in one (MetalHqa
       // on X found no pick): it sits here instead
       if (!lib.skills.length && all.length > 1) rh.append(skillAgentPick(all));
-      rh.append(el("span", "grow"), el("span", "note", t("not in the library — bring one in to give it to the others")));
+      // the segment names the part: the note leads, the actions at the end
+      rh.append(el("span", "note", t("not in the library — bring one in to give it to the others")), el("span", "grow"));
       // every one at once, rather than a click for each
       if (found.length > 1) {
         const names = found.map((f) => f.name);
