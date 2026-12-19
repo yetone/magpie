@@ -198,7 +198,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // Claude Code has a skill of its own the library lacks: it stays in
         // its prompt, the router can't list it, and the page says so
         const found = v.locator('.lib-hub-why[data-why="found"]');
-        assert.equal((await found.textContent()).trim(), w("{agents} has skills of its own that aren't in the library, so the router doesn't list them: bring them in below.", { agents: "Claude Code" }));
+        assert.equal((await found.textContent()).trim(), w("{agents} has skills of its own that aren't in the library, so the router doesn't list them: bring them in under In your agents.", { agents: "Claude Code" }));
         // the router's description has no room for every name (niuniu_8964
         // on X): how many are only in its list, the agents with the same
         // count on one line

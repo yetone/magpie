@@ -76,6 +76,23 @@ body:not(.side-nav) :is(#view-library, #view-plugins) { scroll-padding-top: calc
 /* the MCP hub's switch, under the servers (#2679) */
 .lib-hublist { margin-top: 16px; }
 .lib-intro + .lib-hublist { margin-top: 4px; }
+/* the MCP servers and Skills tabs' parts (the router with the tab's
+   settings, the library's list, the agents' own, Discover): a segment over
+   the part shown, as Memory's statuses; a narrow window scrolls it
+   sideways rather than wrap one label over two lines */
+.lib-parts { margin: 8px 0 2px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.lib-parts::-webkit-scrollbar { display: none; }
+.lib-parts .opt { flex: none; }
+.lib-parts ~ .lib-hublist { margin-top: 10px; }
+.lib-parts ~ .row-head.lib-foundhead, .lib-parts ~ .row-head.lib-found-wait { margin-top: 6px; }
+/* in a part of its own the note has the room: it wraps, never cut off */
+#view-library .lib-parts ~ .row-head.lib-foundhead > .note, #view-library .lib-parts ~ .row-head.lib-found-wait > .note { white-space: normal; flex: 1 1 200px; }
+/* Discover is a part of its own there: the segment names it, the
+   market's heading keeps only its note */
+.lib-parts ~ .mk > .row-head { margin-top: 10px; }
+.lib-parts ~ .mk > .row-head > .label { display: none; }
+.lib-emptyacts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.lib-tofoundrow { margin-top: 12px; }
 /* a router over a tab's list (the Skill router, the MCP router) keeps the
    same room under it, before the card that follows: a .list has no margin,
    so the install card sat on the router's (the owner, 11-23). The room
