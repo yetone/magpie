@@ -11715,6 +11715,12 @@ function renderModels(p) {
       if (free) c.append(el("span", "badge free", t("free")));
       const rate = rateTag(m.rate, m.rateWas);
       if (rate) c.append(rate);
+      // in its peak hours now, or not (peaktag.js)
+      if (m.peakHours) {
+        const k = c.appendChild(el("span", "badge ctx peak"));
+        k.model = m;
+        import("./peaktag.js").then(() => peakTag(k), () => {});
+      }
       // before a read of loads, the tag as /api/providers had it
       const mt = modelTag(loadsSeen ? tagFor(p.id + "/" + m.id, "tagListed" in m ? m.tagListed : m.tag) : m.tag);
       if (mt) c.append(mt);
@@ -11945,8 +11951,8 @@ function renderModels(p) {
       priceBox.title = m.remoteList
         ? t("What {id} costs, in US dollars per million tokens, as the Usage page counts it; empty: what the other magpie counts it at, shown greyed. A price set here isn't multiplied by the provider's price rate", { id: m.id })
         : t("What {id} costs, in US dollars per million tokens, as the Usage page counts it; empty: its list price, shown greyed. A price set here isn't multiplied by the provider's price rate", { id: m.id });
-      if (m.list?.peak == "ollama") priceBox.title += "\n" + t("Off-peak price, the list's or one set here: the Usage page doubles it from 12:00 to 18:00 UTC, Monday to Friday");
-      else if (m.list?.peak) priceBox.title += "\n" + t("Off-peak price, the list's or one set here: the Usage page doubles it from 01:00 to 04:00 and 06:00 to 10:00 UTC, Monday to Friday{x}", { x: m.list.peak == "deepseek" ? t(", except on Chinese public holidays") : "" });
+      // when it counts double, in the user's own time (peaktag.js)
+      if (m.peakHours) import("./peaktag.js").then(() => { priceBox.title += "\n" + peakPriceWhy(m); }, () => {});
       priceBox.append(el("span", "", t("Price, $ / 1M tokens")));
       const typed = draft.priceTyped?.[id];
       const cell = (value, placeholder, k, label) => {
@@ -18560,6 +18566,7 @@ function readWhen(q, refresh = false) {
 }
 setInterval(() => {
   for (const s of document.querySelectorAll(".quota-ago[data-ago]")) s.textContent = t("Updated {when}", { when: ago(s.dataset.ago) });
+  window.peakTagsAgain?.();
 }, 30000);
 
 // quotaRefresh: a card's own refresh, shown as the card is hovered: that

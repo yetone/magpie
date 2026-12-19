@@ -3612,6 +3612,8 @@ body.panel .row.provider.pv-added::before { border-radius: 10px; }
 .badge.path.via { background: var(--accent-soft); color: var(--accent); }
 .badge.path.direct { background: var(--pill); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
 .badge.ctx { background: var(--pill); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); letter-spacing: .02em; }
+/* in a model's peak hours now, or not (peaktag.js): grey, as a fact to plan by */
+.badge.peak { text-transform: none; white-space: nowrap; }
 /* the few words a plugin gives a model (m.tag, axelburks): written as the
    plugin wrote them, cut short rather than pushing the row wider */
 .badge.mtag { text-transform: none; letter-spacing: 0; max-width: 16em; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }

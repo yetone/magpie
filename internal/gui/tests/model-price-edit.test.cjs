@@ -26,10 +26,10 @@ function serve(lang, posts) {
     // a Remote magpie's: its list price is what that magpie counts it at
     { id: "model-4", name: "Model 4", on: true, efforts: [], images: false, list, remoteList: true },
     // billed by the hour (treeMan on Discord): the list price is off-peak
-    { id: "model-5", name: "Model 5", on: true, efforts: [], images: false, list: { ...list, peak: "deepseek" } },
-    { id: "model-6", name: "Model 6", on: true, efforts: [], images: false, list: { ...list, peak: "weekdays" } },
+    { id: "model-5", name: "Model 5", on: true, efforts: [], images: false, list: { ...list, peak: "deepseek" }, peakHours: { now: false, hours: [[1, 4], [6, 10]] } },
+    { id: "model-6", name: "Model 6", on: true, efforts: [], images: false, list: { ...list, peak: "weekdays" }, peakHours: { now: false, hours: [[1, 4], [6, 10]] } },
     // Ollama Cloud's: its own hours, 12:00 to 18:00 UTC (hayden4608 on Discord)
-    { id: "model-7", name: "Model 7", on: true, efforts: [], images: false, list: { ...list, peak: "ollama" } },
+    { id: "model-7", name: "Model 7", on: true, efforts: [], images: false, list: { ...list, peak: "ollama" }, peakHours: { now: false, hours: [[12, 18]] } },
   ];
   const provider = { id: "relay", name: "Relay", icon: "generic", chat: "https://relay.example/v1", responses: "", anthropic: "", models, agents: [], key: { set: true, masked: "sk-…1234" }, ready: true };
   const providers = { providers: [provider], presets: [], excluded: [], gateway: { running: true, window: true } };
@@ -55,7 +55,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   for (const lang of ["en", "zh"]) {
     test(`${engine} ${lang}: a model's price is set in Model settings, its list price shown`, async (t) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" }));
-      const page = await (await browser.newContext({ viewport: { width: 900, height: 900 }, reducedMotion: "reduce" })).newPage();
+      const page = await (await browser.newContext({ viewport: { width: 900, height: 900 }, reducedMotion: "reduce", timezoneId: "Asia/Shanghai" })).newPage();
       t.after(async () => {
         if (process.env.ARTIFACT_DIR) {
           await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
@@ -87,20 +87,22 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // whose list price it is: models.dev's, or the other magpie's
       assert.match(await row("model-1").locator(".mprice").getAttribute("title"), zh ? /留空即官方价格/ : /empty: its list price/);
       assert.match(await row("model-4").locator(".mprice").getAttribute("title"), zh ? /留空即另一台 magpie 计费用的价格/ : /empty: what the other magpie counts it at/);
-      // an off-peak list price says when it counts double, and that a
-      // price set here does too; DeepSeek's own but for China's public
-      // holidays
+      // an off-peak list price says when it counts double, in the user's
+      // own time (peaktag.js, here Beijing's), and that a price set here
+      // does too; DeepSeek's own but for China's public holidays
       const peak = zh ? /闲时价（官方价格或在此设置的价格）/ : /Off-peak price, the list's or one set here/, holiday = zh ? /节假日除外/ : /Chinese public holidays/;
+      for (const id of ["model-5", "model-6", "model-7"]) await row(id).locator(".mprice").and(page.locator(zh ? '[title*="闲时价"]' : '[title*="Off-peak price"]')).waitFor();
       assert.doesNotMatch(await row("model-1").locator(".mprice").getAttribute("title"), peak);
       assert.match(await row("model-5").locator(".mprice").getAttribute("title"), holiday);
       assert.match(await row("model-6").locator(".mprice").getAttribute("title"), peak);
       assert.doesNotMatch(await row("model-6").locator(".mprice").getAttribute("title"), holiday);
       const ollama = await row("model-7").locator(".mprice").getAttribute("title");
       assert.match(ollama, peak);
-      assert.match(ollama, zh ? /周一至周五 UTC 12:00–18:00/ : /from 12:00 to 18:00 UTC, Monday to Friday/);
-      assert.doesNotMatch(ollama, /01:00/);
+      assert.match(ollama, zh ? /周一至周五 20:00–02:00/ : /20:00–02:00, Monday to Friday/);
+      assert.doesNotMatch(ollama, /09:00|UTC/);
       assert.doesNotMatch(ollama, holiday);
-      assert.doesNotMatch(await row("model-6").locator(".mprice").getAttribute("title"), /12:00/);
+      assert.match(await row("model-6").locator(".mprice").getAttribute("title"), zh ? /周一至周五 09:00–12:00和14:00–18:00/ : /09:00–12:00 and 14:00–18:00, Monday to Friday/);
+      assert.doesNotMatch(await row("model-6").locator(".mprice").getAttribute("title"), /20:00|UTC/);
 
       // a part typed, the others the list's; Restore default drops a price
       const y = await page.evaluate(() => scrollY);

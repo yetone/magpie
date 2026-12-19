@@ -47,16 +47,46 @@ func (k Peak) At(t time.Time) bool {
 	if wd := u.Weekday(); wd == time.Saturday || wd == time.Sunday {
 		return false
 	}
-	h := u.Hour()
-	if k == PeakOllama {
-		return h >= 12 && h < 18
+	in := false
+	for _, w := range k.Hours() {
+		in = in || u.Hour() >= w[0] && u.Hour() < w[1]
 	}
-	if !(h >= 1 && h < 4 || h >= 6 && h < 10) {
+	if !in {
 		return false
 	}
 	// the peak hours are 09:00 to 18:00 in China, so a holiday's date is
 	// the same in UTC
 	return k != PeakDeepSeek || !cnHoliday(u)
+}
+
+// Hours are the peak hours of a weekday, in UTC: each from its first hour
+// to the hour it ends at. Saturday and Sunday have none, and DeepSeek's
+// own (PeakDeepSeek) none on a Chinese public holiday either.
+func (k Peak) Hours() [][2]int {
+	switch k {
+	case "":
+		return nil
+	case PeakOllama:
+		return [][2]int{{12, 18}}
+	}
+	return [][2]int{{1, 4}, {6, 10}}
+}
+
+// Changes are the next n times after t that At changes, from peak to
+// off-peak or back, holidays counted: each on the hour. None for no peak
+// hours, and fewer than n if the next 40 days have fewer.
+func (k Peak) Changes(t time.Time, n int) []time.Time {
+	if k == "" || t.IsZero() {
+		return nil
+	}
+	var out []time.Time
+	was := k.At(t)
+	for h, end := t.Truncate(time.Hour).Add(time.Hour), t.Add(40*24*time.Hour); len(out) < n && !h.After(end); h = h.Add(time.Hour) {
+		if now := k.At(h); now != was {
+			out, was = append(out, h), now
+		}
+	}
+	return out
 }
 
 // In is the price a call made at t is billed at: PeakFactor times this one

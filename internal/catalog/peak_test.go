@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -155,5 +156,60 @@ func TestCNHolidaysCoverThisYear(t *testing.T) {
 				t.Errorf("%d %q: %v", y, d, err)
 			}
 		}
+	}
+}
+
+// Changes are the next times At flips, on the hour, holidays and weekends
+// counted, so the GUI can say when a model's peak hours start or end
+// without a holiday table of its own (yapechan on Discord).
+func TestPeakChanges(t *testing.T) {
+	at := func(s string) time.Time {
+		v, err := time.Parse("2006-01-02 15:04", s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	for _, c := range []struct {
+		k    Peak
+		from string
+		want []string
+	}{
+		// a Thursday's peak, then Friday's, then the weekend
+		{PeakDeepSeek, "2026-10-29 02:30", []string{"2026-10-29 04:00", "2026-10-29 06:00", "2026-10-29 10:00", "2026-10-30 01:00", "2026-10-30 04:00", "2026-10-30 06:00", "2026-10-30 10:00", "2026-11-02 01:00"}},
+		// on the hour a change is made: the next one
+		{PeakDeepSeek, "2026-10-29 04:00", []string{"2026-10-29 06:00"}},
+		// the National Day break: DeepSeek is off-peak till the 8th, the
+		// weekday hours are not
+		{PeakDeepSeek, "2026-10-01 00:00", []string{"2026-10-08 01:00", "2026-10-08 04:00"}},
+		{PeakWeekdays, "2026-10-05 00:00", []string{"2026-10-05 01:00", "2026-10-05 04:00"}},
+		// Ollama's: Friday afternoon, then Monday
+		{PeakOllama, "2026-10-30 13:00", []string{"2026-10-30 18:00", "2026-11-02 12:00", "2026-11-02 18:00"}},
+	} {
+		var got []string
+		for _, ch := range c.k.Changes(at(c.from), len(c.want)) {
+			if c.k.At(ch) == c.k.At(ch.Add(-time.Minute)) {
+				t.Errorf("%s from %s: %s is not a change", c.k, c.from, ch)
+			}
+			got = append(got, ch.UTC().Format("2006-01-02 15:04"))
+		}
+		if strings.Join(got, ",") != strings.Join(c.want, ",") {
+			t.Errorf("%s from %s: changes %v, want %v", c.k, c.from, got, c.want)
+		}
+	}
+	// the same instant written in another zone gives the same changes
+	sh := time.FixedZone("CST", 8*3600)
+	if a, b := PeakDeepSeek.Changes(at("2026-10-29 02:30"), 3), PeakDeepSeek.Changes(at("2026-10-29 02:30").In(sh), 3); len(a) != 3 || len(b) != 3 || !a[0].Equal(b[0]) || !a[2].Equal(b[2]) {
+		t.Errorf("changes depend on the zone: %v %v", a, b)
+	}
+	if Peak("").Changes(at("2026-10-29 02:30"), 3) != nil || PeakDeepSeek.Changes(time.Time{}, 3) != nil {
+		t.Error("no peak hours, or no time, has changes")
+	}
+	// a weekday's hours, in UTC
+	if h := PeakOllama.Hours(); len(h) != 1 || h[0] != [2]int{12, 18} {
+		t.Errorf("ollama hours %v", h)
+	}
+	if h := PeakDeepSeek.Hours(); len(h) != 2 || h[0] != [2]int{1, 4} || h[1] != [2]int{6, 10} {
+		t.Errorf("deepseek hours %v", h)
 	}
 }
