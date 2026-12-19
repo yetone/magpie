@@ -190,6 +190,12 @@ func (a *audioForm) nativeAt(p provider.Provider, model string) (*vendorAsk, str
 	if res := volcSpeechResource(p, model, catalog.ServesTranscription); res != "" {
 		return a.volcTranscription(p, res)
 	}
+	if why := geminiTranscribeRefusal(p, model); why != "" {
+		return nil, why
+	}
+	if base := geminiTranscribeBase(p, model); base != "" {
+		return a.geminiTranscription(model, base)
+	}
 	if xiaomiTranscribes(p, model) {
 		return a.xiaomiTranscription(p, model)
 	}

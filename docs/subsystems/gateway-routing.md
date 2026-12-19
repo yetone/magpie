@@ -2822,6 +2822,35 @@ Covered by `TestAgentPlanNamesItsSpeech`, `TestAgentPlanSpeaks` and
 `TestAgentPlanTranscribes`. The tests run against a fake openspeech server
 and check that nothing reaches Ark.
 
+Google's Gemini Transcribe models (`gemini-transcribe-1`,
+`gemini-3.5-transcribe`; `geminiTranscribes`) are served on the Gemini
+API's Interactions alone: Google's OpenAI-compatible API has no
+`/audio/transcriptions`, so a Google AI Studio key's form sent there was a
+404 (oranguice, #10730). `/v1/audio/transcriptions` for one
+(`audioForm.geminiTranscription` in
+[`transcribe_gemini.go`](../../internal/gateway/transcribe_gemini.go)) is
+asked as `POST <Gemini API base>/interactions`, with `x-goog-api-key`, the
+bare model id, `store: false`, the file as an `audio` input (its type from
+the part, else the name: wav, mp3, aiff, aac, ogg, opus, flac) and
+`generation_config.transcription_config`: `language` as `language_codes`,
+and for verbose_json, srt and vtt `mode` verbatim with
+`timestamp_granularities: ["word"]`, as ai.google.dev's transcription
+guide gives it. The answer's text blocks and their `word_info`
+annotations (`readGeminiTranscript`; one without offsets is a segment's,
+not a word's) are given back as OpenAI's json, text, verbose_json
+(`segments` cut at a sentence's end, a pause of a second or a new block,
+and `words` when `timestamp_granularities[]` asks for them), srt or vtt,
+with the interaction's token usage. Translations, another format and an
+audio type Google doesn't take are 400s before Google is asked; the
+prompt has no field there and isn't sent. The Gemini API base is AI
+Studio's (`geminiTranscribeBase`: the Chat base less `/openai`) or a
+custom provider's with no OpenAI-style base; Vertex AI is told to use an
+AI Studio provider (`geminiTranscribeRefusal`), and a relay, a plugin, an
+account or another magpie is asked as before. Covered by
+`TestGeminiTranscribeVerboseJSON`, `TestGeminiTranscribeFormats` and
+`TestGeminiTranscriptSegments`, against a fake Google that answers its
+`/openai` routes 404.
+
 Vertex AI's Gemini embedding models (`gemini-embedding-001`,
 `gemini-embedding-2`…, `google/` taken off) have no OpenAI-style
 `/embeddings` there, so `/v1/embeddings` for one is asked on the model's
