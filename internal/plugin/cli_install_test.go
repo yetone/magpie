@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -84,9 +85,35 @@ func TestPluginInstallsItsCLI(t *testing.T) {
 		t.Error("the plugin's install never heard it was given up")
 	}
 
+	// what the install says of its download reaches the caller, its
+	// first and last always, nothing that isn't a count of bytes
+	// (tmr11235 on X: OpenCode's 113 MB showed a spinner alone)
 	os.Remove(filepath.Join(home, "cli-mode"))
-	if err := InstallCLI(ctx, "cliinstall"); err != nil {
+	var mu sync.Mutex
+	var told [][2]int64
+	if err := InstallCLIProgress(ctx, "cliinstall", func(done, total int64) {
+		mu.Lock()
+		told = append(told, [2]int64{done, total})
+		mu.Unlock()
+	}); err != nil {
 		t.Fatal(err)
+	}
+	mu.Lock()
+	got := append([][2]int64(nil), told...)
+	mu.Unlock()
+	if len(got) < 2 || got[0] != [2]int64{0, 300} || got[len(got)-1] != [2]int64{300, 300} {
+		t.Fatalf("progress told = %v, want [0 300] first and [300 300] last", got)
+	}
+	for i := 1; i < len(got); i++ {
+		if got[i][0] < got[i-1][0] || got[i][1] != 300 {
+			t.Fatalf("progress told = %v", got)
+		}
+	}
+	cliProgress.Lock()
+	left := len(cliProgress.m)
+	cliProgress.Unlock()
+	if left != 0 {
+		t.Errorf("%d providers still listen for progress after the install", left)
 	}
 	if in, err := CLIInstalled(ctx, "cliinstall"); err != nil || !in {
 		t.Fatalf("after the install: %v, %v", in, err)

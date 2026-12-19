@@ -56,12 +56,25 @@ func TestPluginSignInInstallsItsCLI(t *testing.T) {
 		t.Fatalf("a failed install: %+v", got)
 	}
 
-	os.Remove(filepath.Join(home, "cli-mode"))
+	// while it installs, the sign-in says how far the download is
+	// (tmr11235 on X: OpenCode's 113 MB showed a spinner alone)
+	os.WriteFile(filepath.Join(home, "cli-mode"), []byte("slow"), 0o600)
 	st, err = StartPluginSignIn("cliinstall", 0, nil)
 	if err != nil || st.State != "installing" {
 		t.Fatalf("StartPluginSignIn = %+v, %v", st, err)
 	}
-	if got := settled(st.ID); got.State != "waiting" || got.URL != "https://cliinstall.invalid/login" {
+	var half SignInState
+	for range 500 {
+		if half, _ = SignInStatus(st.ID); half.InstallDone == 150 || half.State != "installing" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if half.State != "installing" || half.InstallDone != 150 || half.InstallTotal != 300 {
+		t.Fatalf("half installed: %+v", half)
+	}
+	os.WriteFile(filepath.Join(home, "cli-go"), []byte("1"), 0o600)
+	if got := settled(st.ID); got.State != "waiting" || got.URL != "https://cliinstall.invalid/login" || got.InstallDone != 0 || got.InstallTotal != 0 {
 		t.Fatalf("after the install: %+v", got)
 	}
 	if _, err := os.Stat(filepath.Join(home, "fake-cli")); err != nil {

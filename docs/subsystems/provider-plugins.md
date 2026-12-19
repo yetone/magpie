@@ -777,6 +777,19 @@ is missing, as before. Where the CLI goes and how it is kept current is
 the plugin's. Tests: `TestPluginInstallsItsCLI`,
 `TestPluginSignInInstallsItsCLI`.
 
+`install` is also given `progress(done, total)`, the bytes downloaded so
+far and the download's size (0 when unknown). OpenCode is over 100 MB,
+and "Installing OpenCode…" over a spinner alone read as stuck (tmr11235
+on X). The host (`cliProgressTo`) sends it as a `cliProgress` event at
+most four times a second, its newest count always and before the
+install's answer, and drops a count that isn't a number. Go hands it to
+`plugin.InstallCLIProgress`'s listener for that provider; the sign-in
+keeps it in `installDone` and `installTotal` while it is `installing`
+(`provider.WithInstallProgress`), the window shows it as "50 MB of 113
+MB downloaded" under the spinner, and `magpie plugin login` prints it
+each tenth. Tests: `TestPluginLoginInstallsItsCLIFirst`,
+`tests/plugin-cli-progress.test.cjs`.
+
 ### Host crash isolation and stderr diagnostics
 
 All enabled plugins share one Bun host (`host.js`), so an unawaited rejected

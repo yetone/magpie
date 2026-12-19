@@ -341,3 +341,11 @@ window.signProxyRow = function (sub, tt, acts = el("span", "acts"), late) {
   const line = signTestLine(sub);
   if (line) tt.append(line);
 };
+
+// cliGot: how far the download of the CLI a sign-in installs first is,
+// under "Installing {cli}…" (tmr11235 on X: OpenCode is 113 MB, and the
+// spinner alone read as stuck)
+window.cliGot = function (tt, st) {
+  const done = fmtBytes(st.installDone), total = fmtBytes(st.installTotal);
+  tt.append(el("span", "s cli-got", st.installTotal > 0 ? t("{done} of {total} downloaded", { done, total }) : t("{done} downloaded", { done })));
+};

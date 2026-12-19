@@ -80,9 +80,14 @@ type SignInState struct {
 	Opened bool `json:"opened,omitempty"`
 	// Installing is the CLI being installed before the sign-in can start
 	Installing string `json:"installing,omitempty"`
-	User       string `json:"user,omitempty"`  // the account, once done
-	Plan       string `json:"plan,omitempty"`  //
-	Using      bool   `json:"using,omitempty"` // the agent was signed in to it too
+	// InstallDone and InstallTotal are how many bytes of it are
+	// downloaded, of how many (0 when unknown), for an installer that
+	// says (a plugin's auth.cli)
+	InstallDone  int64  `json:"installDone,omitempty"`
+	InstallTotal int64  `json:"installTotal,omitempty"`
+	User         string `json:"user,omitempty"`  // the account, once done
+	Plan         string `json:"plan,omitempty"`  //
+	Using        bool   `json:"using,omitempty"` // the agent was signed in to it too
 	// Again is an account listed already: its sign-in was renewed rather
 	// than a new account added (#413)
 	Again bool   `json:"again,omitempty"`
@@ -662,6 +667,15 @@ func WaitSignIn(ctx context.Context, id string) (SignInState, error) {
 	case <-ctx.Done():
 		s.finish(SignInState{State: "canceled"})
 		return s.status(), ctx.Err()
+	}
+}
+
+// installed notes how far the CLI's download is, while it installs.
+func (s *signInFlow) installed(done, total int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.st.State == "installing" {
+		s.st.InstallDone, s.st.InstallTotal = done, total
 	}
 }
 

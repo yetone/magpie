@@ -12888,7 +12888,7 @@ async function followSignIn(id) {
       if (signing.state === "installing" && st.state === "waiting" && st.url && !st.opened && !signing.linkOnly) {
         signInPage(st.url, id);
       }
-      if (signing.state !== st.state || signing.url !== st.url || signing.code !== st.code) {
+      if (signing.state !== st.state || signing.url !== st.url || signing.code !== st.code || signing.installDone !== st.installDone) {
         signing = { ...st, ...signingKept(), callbackURL: signing.callbackURL, callbackSubmitting: signing.callbackSubmitting, callbackSubmitted: signing.callbackSubmitted, callbackError: signing.callbackError };
         renderProviders();
         copyCodeOnce();
@@ -13222,6 +13222,8 @@ function renderSigning(sub) {
   if (signing.state === "installing") {
     tt.append(el("span", "n", t("Installing {cli}…", { cli: signing.installing })),
       el("span", "s", t("{name} is used through its own CLI, which isn't on this computer yet. magpie is installing it with the official installer; the sign-in page opens as soon as it's done.", { name: sub.name })));
+    // how far a plugin's download is, in signsheets.js (tmr11235 on X)
+    if (signing.installDone > 0) import("./signsheets.js").then(() => tt.isConnected && cliGot(tt, signing), () => {});
     box.append(tt);
     const x = el("button", "text", t("Cancel"));
     x.onclick = cancelSignIn;

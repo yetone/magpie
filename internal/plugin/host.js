@@ -3777,9 +3777,11 @@ function importOf(auth) {
 // container above all, gets it from magpie's sign-in rather than a shell:
 //   auth.cli.name: the CLI, as the sign-in names it ("Installing {name}…").
 //   auth.cli.installed(): whether it is on this machine now.
-//   auth.cli.install({ signal }): installs it, resolving once it is there;
-//     magpie's sign-in starts this when installed() is false, then asks
-//     the method's authorize.
+//   auth.cli.install({ signal, progress }): installs it, resolving once it
+//     is there; magpie's sign-in starts this when installed() is false,
+//     then asks the method's authorize. progress(done, total) says how
+//     many bytes of how many (0 when unknown) it has downloaded, which
+//     the sign-in shows.
 //   auth.cli.manual: how a person installs it, told when install fails.
 function cliOf(auth) {
   const c = auth?.cli
@@ -3801,13 +3803,66 @@ async function cliInstalled({ provider }) {
 }
 
 // installCli runs the plugin's installer through the proxy the
-// subscription's requests take (#1663), ended when magpie gives it up
+// subscription's requests take (#1663), ended when magpie gives it up.
+// What it says of its download goes to magpie as {event: "cliProgress",
+// provider, done, total}, four times a second at most, its newest count
+// always, before the install's answer.
 async function installCli({ provider, proxy }, signal) {
   const c = cliHook(provider)
-  const step = via.run(proxy ?? "", () => c.install({ signal }))
-  await (signal ? bounded(Promise.resolve(step), signal) : step)
+  const progress = cliProgressTo(provider, signal)
+  const step = via.run(proxy ?? "", () => c.install({ signal, progress }))
+  try {
+    await (signal ? bounded(Promise.resolve(step), signal) : step)
+  } finally {
+    progress.end()
+  }
   if (signal?.aborted) throw new DOMException("the install was cancelled", "AbortError")
   return null
+}
+
+const cliProgressEvery = 250
+
+// cliProgressTo is the progress(done, total) an install is handed: each
+// count goes to magpie at once, or, within a quarter second of the last
+// one sent, once that quarter second is up, so the newest count always
+// gets there even when the download stalls after it. end() sends what is
+// still held and stops it.
+function cliProgressTo(provider, signal) {
+  let last = 0
+  let sent = -1
+  let held = null
+  let timer = null
+  let ended = false
+  const flush = () => {
+    timer = null
+    if (!held || ended || signal?.aborted) return
+    const [done, total] = held
+    held = null
+    last = Date.now()
+    sent = done
+    send({ event: "cliProgress", provider, done, total })
+  }
+  const tell = (done, total) => {
+    if (ended || signal?.aborted) return
+    const d = Number(done)
+    const n = Number(total)
+    if (!Number.isFinite(d) || d < 0) return
+    held = [Math.floor(d), Number.isFinite(n) && n > 0 ? Math.floor(n) : 0]
+    if (held[0] === sent) {
+      held = null
+      return
+    }
+    if (timer) return
+    const wait = last + cliProgressEvery - Date.now()
+    if (wait <= 0) flush()
+    else timer = setTimeout(flush, wait)
+  }
+  tell.end = () => {
+    if (timer) clearTimeout(timer)
+    flush()
+    ended = true
+  }
+  return tell
 }
 
 async function importFiles({ provider, texts, proxy }, signal) {

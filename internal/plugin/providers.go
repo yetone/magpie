@@ -1825,7 +1825,68 @@ func CLIInstalled(ctx context.Context, provider string) (bool, error) {
 // through the proxy ctx carries; it returns once the plugin says it is
 // there, or why not.
 func InstallCLI(ctx context.Context, provider string) error {
+	return InstallCLIProgress(ctx, provider, nil)
+}
+
+// InstallCLIProgress is InstallCLI, telling progress how much the plugin
+// has downloaded of how much (total 0 when it can't say) while it installs,
+// so a sign-in shows more than a spinner through OpenCode's 113 MB
+// (tmr11235 on X). progress is called on the host's reader: it only notes
+// the numbers.
+func InstallCLIProgress(ctx context.Context, provider string, progress func(done, total int64)) error {
+	if progress != nil {
+		stop := listenCLIProgress(provider, progress)
+		defer stop()
+	}
 	return Call(ctx, "installCli", map[string]any{"provider": provider, "proxy": proxyOf(ctx)}, nil)
+}
+
+// cliProgress are the installs under way that want the host's
+// "cliProgress" events, by provider: two sign-ins to one subscription may
+// wait on one install.
+var cliProgress struct {
+	sync.Mutex
+	next int
+	m    map[string]map[int]func(done, total int64)
+}
+
+func listenCLIProgress(provider string, f func(done, total int64)) (stop func()) {
+	cliProgress.Lock()
+	defer cliProgress.Unlock()
+	if cliProgress.m == nil {
+		cliProgress.m = map[string]map[int]func(done, total int64){}
+	}
+	if cliProgress.m[provider] == nil {
+		cliProgress.m[provider] = map[int]func(done, total int64){}
+	}
+	cliProgress.next++
+	n := cliProgress.next
+	cliProgress.m[provider][n] = f
+	return func() {
+		cliProgress.Lock()
+		defer cliProgress.Unlock()
+		delete(cliProgress.m[provider], n)
+		if len(cliProgress.m[provider]) == 0 {
+			delete(cliProgress.m, provider)
+		}
+	}
+}
+
+// toldCLIProgress hands a "cliProgress" event to each install of
+// provider's that waits on it.
+func toldCLIProgress(provider string, done, total int64) {
+	if done < 0 || total < 0 {
+		return
+	}
+	cliProgress.Lock()
+	fs := make([]func(done, total int64), 0, len(cliProgress.m[provider]))
+	for _, f := range cliProgress.m[provider] {
+		fs = append(fs, f)
+	}
+	cliProgress.Unlock()
+	for _, f := range fs {
+		f(done, total)
+	}
 }
 
 // SignOut forgets one account of the provider's, every one when account

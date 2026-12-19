@@ -206,6 +206,11 @@ func TestPluginLoginInstallsItsCLIFirst(t *testing.T) {
 		installed = append(installed, id)
 		if fail == nil {
 			missing = ""
+			if f := provider.InstallProgress(ctx); f != nil {
+				for _, done := range []int64{0, 50_000_000, 56_000_000, 113_215_689} {
+					f(done, 113_215_689)
+				}
+			}
 		}
 		return fail
 	}
@@ -221,8 +226,14 @@ func TestPluginLoginInstallsItsCLIFirst(t *testing.T) {
 	}
 	fail = nil
 	piped(t, "2", "2", "team", "good")
-	if out, err := said(t, func() error { return pluginCmd([]string{"plugin", "login", "fakeco"}) }); err != nil {
+	out, err := said(t, func() error { return pluginCmd([]string{"plugin", "login", "fakeco"}) })
+	if err != nil {
 		t.Fatalf("%v: %s", err, out)
+	}
+	// how far the download is, a line a tenth (tmr11235 on X: magpie
+	// in Docker, OpenCode's 113 MB)
+	if !strings.Contains(out, "0 B of 113 MB") || !strings.Contains(out, "50 MB of 113 MB") || strings.Contains(out, "56 MB") || !strings.Contains(out, "113 MB of 113 MB") {
+		t.Fatalf("the install's progress isn't told: %s", out)
 	}
 	if len(installed) != 2 || installed[1] != "fakeco" {
 		t.Fatalf("installed %v", installed)

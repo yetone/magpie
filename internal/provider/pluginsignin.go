@@ -44,6 +44,10 @@ func StartPluginSignInWith(id string, method int, inputs map[string]string, o Si
 		// through the proxy the sign-in takes: a plugin's own installer
 		// downloads with the plugin's fetch (plugin.InstallCLI)
 		installing, s.stop = context.WithCancel(s.via(context.Background()))
+		// the plugin's download, shown under "Installing {cli}…": a
+		// spinner alone through OpenCode's 113 MB read as stuck
+		// (tmr11235 on X)
+		installing = WithInstallProgress(installing, s.installed)
 	} else if err := s.pluginBegin(id, method, inputs); err != nil {
 		return SignInState{}, err
 	}
@@ -114,7 +118,7 @@ func ownCLI(id string, c plugin.CLI) agentCLI {
 			}
 			return c.Name
 		},
-		native: func(ctx context.Context) error { return plugin.InstallCLI(ctx, id) },
+		native: func(ctx context.Context) error { return plugin.InstallCLIProgress(ctx, id, InstallProgress(ctx)) },
 		manual: c.Manual,
 	}
 }
@@ -165,7 +169,7 @@ func (s *signInFlow) pluginBegin(id string, method int, inputs map[string]string
 		stop()
 		return nil
 	}
-	s.st.State, s.st.Installing = "waiting", ""
+	s.st.State, s.st.Installing, s.st.InstallDone, s.st.InstallTotal = "waiting", "", 0, 0
 	s.st.URL, s.st.Instructions, s.st.Code, s.st.Opened = a.URL, a.Instructions, codeIn(a.Instructions), a.Opened
 	s.stop = stop
 	if a.Method == "code" {

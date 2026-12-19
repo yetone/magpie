@@ -88,6 +88,11 @@ type message struct {
 	// Usage is a "usage" event's request, one the plugin sent its vendor
 	// on its own (magpie.usage in host.js)
 	Usage *OwnCall `json:"usage"`
+	// Done and Total are a "cliProgress" event's bytes: how much of the
+	// CLI a plugin installs it has downloaded, of how much (0 when its
+	// server doesn't say)
+	Done  int64 `json:"done"`
+	Total int64 `json:"total"`
 }
 
 // OwnCall is a request a plugin sent its vendor on its own, outside any
@@ -1962,6 +1967,8 @@ func (h *host) hostEvent(m message) {
 			u := *m.Usage
 			tell(func() { f(m.Provider, m.Account, u) })
 		}
+	case "cliProgress":
+		toldCLIProgress(m.Provider, m.Done, m.Total)
 	case "toast":
 		log.Printf("plugin: %s %s", m.Title, m.Message)
 	case "log":
