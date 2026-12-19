@@ -71,6 +71,12 @@ type Part struct {
 	// message after a turn's function_call_output items), so turnIn reads
 	// it as the message it was
 	opens bool
+	// starts is on the first part of each user message mergeTurns joined
+	// onto the message before it, so a Chat upstream's string keeps the
+	// messages apart (buildChat): Codex's environment, its user messages
+	// and a compaction's summary after them ran into one another there,
+	// "…SUMMARY-OF-WORKTHIRD-USER-MESSAGE"
+	starts bool
 
 	// tool_result
 	CallID     string

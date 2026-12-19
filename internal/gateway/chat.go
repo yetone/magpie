@@ -716,6 +716,37 @@ func kimiOfficialHost(host string) bool {
 // joinTexts joins text parts once, at their joined size: a long turn
 // is many parts, and a Builder grown part by part copied the turn
 // several times over on every request
+// apartPart stands between two user messages buildChat sends as one: a
+// blank line, written as it is into a string (joinTexts, which copies
+// each text once) and put before the next text in a list of parts
+// (withoutApartParts).
+func apartPart() map[string]any {
+	return map[string]any{"type": "text", "text": "\n\n", apartKey: true}
+}
+
+const apartKey = "\x00apart"
+
+// withoutApartParts is content with each apartPart's blank line at the
+// start of the text part after it, and left out where none follows.
+func withoutApartParts(content []map[string]any) []map[string]any {
+	if !slices.ContainsFunc(content, func(c map[string]any) bool { return c[apartKey] != nil }) {
+		return content
+	}
+	out := make([]map[string]any, 0, len(content))
+	for i, c := range content {
+		if c[apartKey] == nil {
+			out = append(out, c)
+			continue
+		}
+		if i+1 < len(content) && content[i+1]["type"] == "text" {
+			if t, ok := content[i+1]["text"].(string); ok {
+				content[i+1]["text"] = "\n\n" + t
+			}
+		}
+	}
+	return out
+}
+
 func joinTexts(content []map[string]any) string {
 	if len(content) == 1 {
 		return content[0]["text"].(string)
@@ -874,7 +905,7 @@ func buildChat(r *Request, model, host string, rejectTemp bool) []byte {
 			if plain {
 				msgs = append(msgs, map[string]any{"role": "user", "content": joinTexts(content)})
 			} else {
-				msgs = append(msgs, map[string]any{"role": "user", "content": content})
+				msgs = append(msgs, map[string]any{"role": "user", "content": withoutApartParts(content)})
 			}
 			content, plain = nil, true
 		}
@@ -886,6 +917,14 @@ func buildChat(r *Request, model, host string, rejectTemp bool) []byte {
 		for _, p := range m.Parts {
 			switch p.Kind {
 			case Text:
+				if p.starts && p.Text != "" && len(content) > 0 {
+					// a message of its own that the read joined to the one
+					// before (mergeTurns): a blank line between them, as
+					// two messages are apart, or the string runs one into
+					// the next (a compaction's summary into the user's
+					// newest message)
+					content = append(content, apartPart())
+				}
 				content = append(content, map[string]any{"type": "text", "text": p.Text})
 			case File:
 				if isVideo(p) && !r.videoOff {

@@ -17,6 +17,9 @@ func mergeTurnsAppended(msgs []Message) []Message {
 		if n := len(out); n > 0 && out[n-1].Role == m.Role && (m.Role == "user" || m.Role == "assistant") {
 			at := len(out[n-1].Parts)
 			out[n-1].Parts = append(out[n-1].Parts, m.Parts...)
+			if m.Role == "user" && len(m.Parts) > 0 {
+				out[n-1].Parts[at].starts = true
+			}
 			if m.Role == "user" && len(m.Parts) > 0 && !slices.ContainsFunc(m.Parts, isResult) && slices.ContainsFunc(out[n-1].Parts[:at], isResult) {
 				out[n-1].Parts[at].opens = true
 			}

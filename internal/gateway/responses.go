@@ -1192,7 +1192,8 @@ func withoutSearchCalls(body []byte) []byte {
 // message Codex sends next after a turn that ended on its tool results —
 // interrupted, or failed with no answer — is the user's next turn, as a
 // message after a Chat tool message or an Anthropic tool_result message
-// is, and turnIn tells it so.
+// is, and turnIn tells it so. Each user message joined onto the one
+// before it is marked where it begins (starts), for buildChat.
 //
 // Each run of messages it joins gets one slice of its parts' sum, and out
 // is made for the runs: grown an append at a time they were copied again
@@ -1238,8 +1239,11 @@ func mergeTurns(msgs []Message) []Message {
 		for k, m := range msgs[i:j] {
 			at := len(parts)
 			parts = append(parts, m.Parts...)
-			if k > 0 && m.Role == "user" && len(m.Parts) > 0 && !slices.ContainsFunc(m.Parts, isResult) && slices.ContainsFunc(parts[:at], isResult) {
-				parts[at].opens = true
+			if k > 0 && m.Role == "user" && len(m.Parts) > 0 {
+				parts[at].starts = true
+				if !slices.ContainsFunc(m.Parts, isResult) && slices.ContainsFunc(parts[:at], isResult) {
+					parts[at].opens = true
+				}
 			}
 		}
 		out = append(out, Message{Role: msgs[i].Role, Parts: parts})
