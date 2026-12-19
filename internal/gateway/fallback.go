@@ -3213,6 +3213,11 @@ func passing(status int, header http.Header, body []byte, again int) (time.Durat
 			// the request's content, never a passing fault to retry in place
 			return 0, false
 		}
+		if historyRefused(status, body) {
+			// a signed turn the vendor won't take is refused the same on
+			// every ask (#9566)
+			return 0, false
+		}
 		if restrictedSaid(status, body) {
 			// an account its vendor restricted is out till the vendor
 			// lifts it: GitHub's refusal of a Copilot account under its

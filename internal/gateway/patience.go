@@ -72,6 +72,7 @@ func busy(status int, body []byte) bool {
 	case busyStatus(status):
 		_, refused := policyRefusal(body)
 		return failure(status, body) == failOther && !protectionRefused(status, body) && !refused &&
+			!historyRefused(status, body) &&
 			!bodyHas(body, didNotStream) &&
 			!bodyHas(body, cutVoidWords) &&
 			!queued(body)
