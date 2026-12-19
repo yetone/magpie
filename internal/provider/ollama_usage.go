@@ -138,7 +138,11 @@ func readOllamaPlan(b []byte) (string, []QuotaWindow, error) {
 
 // readOllamaCredits is the credits bought on top of the plan, in dollars.
 // A reply that names none has no balance card: the allowance is the plan
-// card's.
+// card's. Ollama names purchased.balance_usd as 0 for a plan with no
+// credits bought too (yapechan on Discord: 59.98 of a $60 month left, and
+// a "$0.00, used up" balance beside it), so none left on a key with a
+// plan is no card either: what the key can spend is the plan card's, and
+// a $0 card under it only reads as the key being out of money.
 func readOllamaCredits(b []byte) (string, error) {
 	r, err := parseOllamaBalance(b)
 	if err != nil {
@@ -153,6 +157,11 @@ func readOllamaCredits(b []byte) (string, error) {
 	v, ok := number(r.Purchased.Balance)
 	if !ok {
 		return "", errNoBalance
+	}
+	if v <= 0 {
+		if _, ws, err := readOllamaPlan(b); err == nil && len(ws) > 0 {
+			return "", errNoBalance
+		}
 	}
 	return money("$", v), nil
 }

@@ -49,6 +49,53 @@ func TestReadOllamaBalance(t *testing.T) {
 	}
 }
 
+// ollamaNoCreditsReply is /api/balance for yapechan's (Discord) month:
+// 59.98 of a $60 allowance left, renewing 2027-01-19 09:22 +08, and no
+// credits bought, which Ollama names as a purchased balance of 0.
+const ollamaNoCreditsReply = `{
+  "included": {
+    "balance_usd": 59.98,
+    "allowance_usd": 60,
+    "period": {
+      "from": "2026-12-19T01:22:00Z",
+      "until": "2027-01-19T01:22:00Z"
+    }
+  },
+  "purchased": {
+    "balance_usd": 0
+  }
+}`
+
+// A plan with no credits bought is its plan card alone: a $0.00 balance
+// beside 59.98 of 60 left read as the key being used up (yapechan on
+// Discord). Credits left are still the balance card, and a reply with no
+// plan still says its $0.
+func TestOllamaNoCreditsNoBalanceCard(t *testing.T) {
+	_, ws, err := readOllamaPlan([]byte(ollamaNoCreditsReply))
+	until := time.Date(2027, 1, 19, 1, 22, 0, 0, time.UTC)
+	if err != nil || len(ws) != 1 || ws[0].Name != "Month" || ws[0].Limit != 60 || math.Abs(ws[0].Amount-0.02) > 1e-9 ||
+		ws[0].Aside || ws[0].ResetsAt == nil || !ws[0].ResetsAt.Equal(until) {
+		t.Fatalf("plan: %v %+v", err, ws)
+	}
+	if got, err := readOllamaCredits([]byte(ollamaNoCreditsReply)); !errors.Is(err, errNoBalance) {
+		t.Errorf("no credits bought reads as %q %v", got, err)
+	}
+	// a legacy plan's limits are a plan too
+	legacy := strings.Replace(ollamaLegacyReply, "25.0", "0", 1)
+	if got, err := readOllamaCredits([]byte(legacy)); !errors.Is(err, errNoBalance) {
+		t.Errorf("legacy plan, no credits, reads as %q %v", got, err)
+	}
+	for body, want := range map[string]string{
+		strings.Replace(ollamaNoCreditsReply, `"balance_usd": 0`, `"balance_usd": 4.5`, 1): "$4.50",
+		`{"included":null,"purchased":{"balance_usd":0}}`:                                  "$0.00",
+		`{"included":{"allowance_usd":0},"purchased":{"balance_usd":"0"}}`:                 "$0.00",
+	} {
+		if got, err := readOllamaCredits([]byte(body)); err != nil || got != want {
+			t.Errorf("%s: %q %v, want %s", body, got, err, want)
+		}
+	}
+}
+
 // What a reply leaves out is unknown, never $0 or used up.
 func TestReadOllamaBalanceMissing(t *testing.T) {
 	window := func(body string) []QuotaWindow {
@@ -116,6 +163,8 @@ func TestOllamaCloudCards(t *testing.T) {
 			w.Write([]byte(ollamaProReply))
 		case "Bearer ok-legacy":
 			w.Write([]byte(ollamaLegacyReply))
+		case "Bearer ok-month":
+			w.Write([]byte(ollamaNoCreditsReply))
 		case "Bearer ok-plain":
 			w.Write([]byte(`{"included":{"balance_usd":19,"allowance_usd":20,"period":{"from":"2026-10-01T00:00:00Z","until":"2026-11-01T00:00:00Z"}}}`))
 		default:
@@ -128,7 +177,7 @@ func TestOllamaCloudCards(t *testing.T) {
 	ollamaBalanceURL = srv.URL + "/api/balance"
 	t.Cleanup(func() { ollamaBalanceURL = old })
 	if err := Save(Provider{ID: "ollama-cloud", Name: "Ollama Cloud", Icon: "ollama", Chat: "https://ollama.com/v1", Anthropic: "https://ollama.com",
-		Key: "ok-pro", KeyName: "pro", Keys: []KeyAccount{{Name: "plain", Key: "ok-plain"}, {Name: "legacy", Key: "ok-legacy"}, {Name: "bad", Key: "ok-bad"}}}); err != nil {
+		Key: "ok-pro", KeyName: "pro", Keys: []KeyAccount{{Name: "plain", Key: "ok-plain"}, {Name: "month", Key: "ok-month"}, {Name: "legacy", Key: "ok-legacy"}, {Name: "bad", Key: "ok-bad"}}}); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
@@ -147,7 +196,10 @@ func TestOllamaCloudCards(t *testing.T) {
 	if q := plans["legacy"]; len(q.Windows) != 2 || q.Windows[0].Name != "Session limit" || q.Windows[0].Used != 25 || q.Windows[1].Used != 60 || q.Error != "" {
 		t.Errorf("legacy's plan: %+v", q)
 	}
-	if _, ok := plans["bad"]; ok || len(plans) != 3 {
+	if q := plans["month"]; len(q.Windows) != 1 || q.Windows[0].Name != "Month" || q.Windows[0].Limit != 60 || q.Windows[0].Aside || q.Error != "" {
+		t.Errorf("month's plan: %+v", q)
+	}
+	if _, ok := plans["bad"]; ok || len(plans) != 4 {
 		t.Errorf("plan cards: %+v", plans)
 	}
 	var lines []string
