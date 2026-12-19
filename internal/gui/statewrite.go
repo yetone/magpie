@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -284,5 +283,5 @@ func sameOption(a, b *agent.Option) bool {
 	if a.Label != b.Label || a.Ref != b.Ref || a.FastFor != b.FastFor || a.Note != b.Note {
 		return false
 	}
-	return reflect.DeepEqual(a, b)
+	return a.Equal(b)
 }

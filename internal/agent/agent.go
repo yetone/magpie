@@ -117,6 +117,22 @@ type Option struct {
 	sub bool
 }
 
+// Equal reports whether o and p are the same option, every field alike:
+// what reflect.DeepEqual said, without walking each field by reflection
+// (the state's option table compares options ~2,000 times a poll, and
+// DeepEqual took 4-6% of its CPU). A field added to Option is added here
+// too; TestOptionEqualSeesEveryField fails until it is.
+func (o *Option) Equal(p *Option) bool {
+	return o.Value == p.Value && o.Label == p.Label && o.Note == p.Note && o.Icon == p.Icon &&
+		slices.Equal(o.Icons, p.Icons) && (o.Icons == nil) == (p.Icons == nil) &&
+		o.Group == p.Group && o.GroupIcon == p.GroupIcon && o.Ref == p.Ref && o.Free == p.Free &&
+		o.Zero == p.Zero && o.Rate == p.Rate && o.RateWas == p.RateWas && o.Tag == p.Tag &&
+		o.Context == p.Context && o.Whole == p.Whole && o.Takes == p.Takes && o.Direct == p.Direct &&
+		o.Via == p.Via && o.Same == p.Same && o.Served == p.Served && o.Alias == p.Alias &&
+		o.FastFor == p.FastFor && o.Fast == p.Fast && o.OwnFast == p.OwnFast && o.UltraOK == p.UltraOK &&
+		o.Ultra == p.Ultra && o.Opens == p.Opens && o.own == p.own && o.sub == p.sub
+}
+
 // Field is one tunable setting of an agent. Set with an empty value puts
 // the field back to the agent's own default: anything magpie wired in (the
 // gateway as a provider, its model catalog) comes out and the key is removed.
