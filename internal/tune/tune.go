@@ -131,7 +131,7 @@ type Facts struct {
 	Timed int `json:"timed,omitempty"`
 }
 
-// Compaction is the window advised for one model of an agent.
+// Compaction is the window advised for an agent's calls.
 type Compaction struct {
 	Model   string  `json:"model"`
 	Current int     `json:"current"` // the window it runs with
@@ -306,33 +306,35 @@ func base(ss [][]Call) int {
 // from where it was. A compaction reads the whole prompt, writes a summary
 // (after less base, as output), the next call writes the summary to the
 // cache, and the calls after it read back rework.
-func replayCompact(ss [][]Call, threshold, after, b, rework int, w Weights, write float64) (float64, int, int) {
+func replayCompact(ss [][]Call, threshold, after, b, rework int, prices map[string]Weights) (float64, int, int) {
 	cost, n, over := 0.0, 0, 0
 	summary := max(0, after-b)
 	for _, s := range ss {
+		w := prices[s[0].Model]
 		ctx := s[0].Prompt
-		cost += float64(ctx)*write + float64(s[0].Out)*w.Out
+		cost += float64(ctx)*w.Write + float64(s[0].Out)*w.Out
 		for i := 1; i < len(s); i++ {
+			w = prices[s[i].Model]
 			d := s[i].Prompt - s[i-1].Prompt
 			if d < 0 || compacted(s[i-1].Prompt, s[i].Prompt) {
 				d = 0
 			}
 			if ctx+d > threshold && ctx > after {
-				cost += float64(ctx)*w.Read + float64(summary)*w.Out + float64(summary+rework)*write
+				cost += float64(ctx)*w.Read + float64(summary)*w.Out + float64(summary+rework)*w.Write
 				ctx = after + rework
 				n++
 			}
 			if ctx+d > threshold {
 				over++
 			}
-			cost += float64(ctx)*w.Read + float64(d)*write + float64(s[i].Out)*w.Out
+			cost += float64(ctx)*w.Read + float64(d)*w.Write + float64(s[i].Out)*w.Out
 			ctx += d
 		}
 	}
 	return cost, n, over
 }
 
-// Compact advises the window to compact at for one model's calls of an
+// Compact advises the window to compact at for the calls of an
 // agent, or nil when there is too little to go on: a few calls, or none
 // that ever came near a window.
 func Compact(cs []Call, o CompactOpts) *Compaction {
@@ -342,17 +344,22 @@ func Compact(cs []Call, o CompactOpts) *Compaction {
 		return nil
 	}
 	model := cs[0].Model
-	w := o.Weigh.of(model)
-	write := w.Write
+	prices := make(map[string]Weights)
 	var wrote, wrote1 int
 	for _, c := range cs {
+		if _, ok := prices[c.Model]; !ok {
+			prices[c.Model] = o.Weigh.of(c.Model)
+		}
 		wrote += c.Wrote
 		wrote1 += c.Wrote1
 	}
 	if wrote > 0 {
 		f.Hour = float64(wrote1) / float64(wrote)
 		if f.Hour > 0.5 {
-			write = w.Write1h
+			for m, w := range prices {
+				w.Write = w.Write1h
+				prices[m] = w
+			}
 		}
 	}
 	b := base(ss)
@@ -397,7 +404,7 @@ func Compact(cs []Call, o CompactOpts) *Compaction {
 	}
 	r := &Compaction{Model: model, Current: cur, Window: o.Window, Facts: f}
 	run := func(v int) Point {
-		c, n, _ := replayCompact(ss, max(after+1, v-o.Reserve), after, b, rework, w, write)
+		c, n, _ := replayCompact(ss, max(after+1, v-o.Reserve), after, b, rework, prices)
 		return Point{Value: v, Cost: c, Compacts: n, Wait: n * f.Took}
 	}
 	now := run(cur)
@@ -450,7 +457,7 @@ func Compact(cs []Call, o CompactOpts) *Compaction {
 	if r.Cost <= 0 || (r.Cost-r.Low)/r.Cost < sameCost {
 		r.Best, r.Low, r.WaitBest = cur, r.Cost, r.Wait
 	}
-	_, _, over := replayCompact(ss, max(after+1, r.Best-o.Reserve), after, b, rework, w, write)
+	_, _, over := replayCompact(ss, max(after+1, r.Best-o.Reserve), after, b, rework, prices)
 	f.Long = float64(over) / float64(max(1, f.Calls))
 	r.Facts = f
 	return r
