@@ -70,6 +70,36 @@ test("every part an icon names moves, within 450ms, never easing in", async () =
   for (const [, body] of css.matchAll(/animation-delay:\s*([\d.]+ms)/g)) assert.ok(parseFloat(body) <= 300, `a delay of ${body}`);
 });
 
+// every icon in the sidebar acts something out on hover, and one added
+// later does too: a page's icon, and each row of every sub-list, glyph or
+// agent logo, is drawn in parts and at least one of them has an animation
+// (Agents' This computer and Other computers sat still, the owner noticed)
+test("every icon in the sidebar has a part that moves", async () => {
+  const css = await fs.readFile(path.join(assets, "navmotion.css"), "utf8");
+  const html = await fs.readFile(path.join(assets, "index.html"), "utf8");
+  const icons = await fs.readFile(path.join(assets, "navicons.js"), "utf8");
+  const moves = (cls) => cls.split(/\s+/).filter(Boolean).some((c) => new RegExp(`\\.${c}\\b[^{]*\\{[^}]*\\banimation:`).test(css));
+  const still = [];
+  const pages = [...html.matchAll(/<button[^>]*data-view="([\w-]+)"[^>]*>\s*<svg class="nav-ic"([\s\S]*?)<\/svg>/g)];
+  assert.ok(pages.length >= 8, `the page icons: ${pages.length}`);
+  for (const [, v, body] of pages) {
+    const classes = [...body.matchAll(/\bclass="([^"]+)"/g)].map((m) => m[1]);
+    // a page icon may play as a whole, its svg's rule naming the view
+    if (!classes.some(moves) && !new RegExp(`data-view="${v}"\\][^{]*\\{[^}]*\\banimation:`).test(css)) still.push(`page ${v}`);
+  }
+  const at = icons.indexOf("window.NAV_SUB_IC = {"), end = icons.indexOf("\n};", at);
+  const subs = Function(`return ${icons.slice(icons.indexOf("{", at), end + 2)}`)();
+  let n = 0;
+  for (const [view, rows] of Object.entries(subs)) for (const [row, ic] of Object.entries(rows)) {
+    n++;
+    const parts = Array.isArray(ic) ? ic : ic?.parts;
+    if (!Array.isArray(parts)) { still.push(`${view}.${row}: not drawn in parts`); continue; }
+    if (!parts.some(([cls]) => moves(cls))) still.push(`${view}.${row}: no part moves`);
+  }
+  assert.ok(n > 30, `the sub-list rows: ${n}`);
+  assert.deepEqual(still, [], "every sidebar icon plays on hover");
+});
+
 // a row's icon at rest: nothing on it plays or is moved, what shows only in
 // play is hidden, a drawn line is whole
 const atRest = (ic) => {

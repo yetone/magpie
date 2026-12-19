@@ -105,8 +105,28 @@
 /* context-mode: the box lets one line out */
 .nav-play .cx-b { transform-origin: 50% 100%; animation: nm-cxB 340ms var(--nm-out); }
 .nav-play .cx-a { animation: nm-cxA 340ms var(--nm-out); }
-/* another product's logo is never reshaped: only a small hop */
-.nav-s-ic.nav-play > .ic { animation: nm-hop 280ms var(--nm-out); }
+/* Agents: this computer's lid opens and a line is written on its screen;
+   the other computer comes out from behind the first, which gives way */
+.nav-play .ag-lid { transform-origin: 50% 100%; animation: nm-agLid 260ms var(--nm-out); }
+.nav-play .ag-kb { transform-origin: center; animation: nm-agKb 260ms var(--nm-out); }
+.nav-play .ag-ln { animation: nm-agLn 280ms var(--nm-out) 150ms; }
+.nav-play .ag-bk { animation: nm-agBk 320ms var(--nm-out); }
+.nav-play .ag-fr { animation: nm-agFr 320ms var(--nm-io); }
+/* an agent's own logo (Library's One agent rows) acts out its own picture
+   and is its file's again at rest. Claude Code's walks: each pair of legs
+   lifts in turn as its body sways, then it blinks */
+.nav-play .cc-l1 { animation: nm-ccStep 150ms var(--nm-io); }
+.nav-play .cc-l2 { animation: nm-ccStep 150ms var(--nm-io) 150ms; }
+.nav-play :is(.cc-b, .cc-a) { animation: nm-ccSway 300ms var(--nm-io); }
+.nav-play .cc-e { transform-origin: 50% 0; animation: nm-ccBlink 150ms var(--nm-out) 290ms; }
+/* Pi: its block slides out and is pushed back into the P's notch, and the
+   P takes the knock: a package going in */
+.nav-play .pi-i { animation: nm-piIn 420ms linear; }
+.nav-play .pi-p { animation: nm-piKnock 420ms var(--nm-out); }
+/* omp: its π written as by hand, the bar, then each leg */
+.nav-play .om-b { transform-origin: 0 50%; animation: nm-omBar 200ms var(--nm-out); }
+.nav-play .om-l { transform-origin: 50% 0; animation: nm-omLeg 200ms var(--nm-out) 120ms both; }
+.nav-play .om-r { transform-origin: 50% 0; animation: nm-omLeg 240ms var(--nm-out) 200ms both; }
 /* Usage · requests: one goes out, the answer comes back */
 .nav-play .rq-1 { animation: nm-rqR 260ms var(--nm-out); }
 .nav-play .rq-2 { animation: nm-rqL 260ms var(--nm-out) 100ms backwards; }
@@ -202,7 +222,23 @@
 @keyframes nm-blL { 0%, 100% { transform: none; } 40%, 60% { transform: scaleX(1.18); } }
 @keyframes nm-cxB { 0%, 100% { transform: none; } 20% { transform: scaleY(.92); } }
 @keyframes nm-cxA { 0% { opacity: 0; transform: translateY(-3.2px); } 55% { opacity: 1; transform: translateY(.7px); } 100% { transform: none; } }
-@keyframes nm-hop { 0%, 100% { transform: none; } 35% { transform: translateY(-1.2px); } 65% { transform: translateY(.2px); } }
+@keyframes nm-agLid { 0% { transform: scaleY(.15); } 70% { transform: scaleY(1.06); } 100% { transform: none; } }
+@keyframes nm-agKb { 0%, 100% { transform: none; } 30% { transform: scaleX(.92); } }
+@keyframes nm-agLn { 0% { opacity: 1; stroke-dashoffset: 1; } 55% { opacity: 1; stroke-dashoffset: 0; } 100% { opacity: 0; stroke-dashoffset: 0; } }
+@keyframes nm-agBk { 0% { opacity: 0; transform: translate(-3px, -2.5px); } 65% { opacity: 1; transform: translate(.4px, .35px); } 100% { opacity: 1; transform: none; } }
+@keyframes nm-agFr { 0%, 100% { transform: none; } 45% { transform: translate(-.6px, -.5px); } }
+@keyframes nm-ccStep { 0%, 100% { transform: none; } 50% { transform: translateY(-2px); } }
+@keyframes nm-ccSway { 0%, 100% { transform: none; } 25% { transform: translateX(-1.2px); } 75% { transform: translateX(1.2px); } }
+@keyframes nm-ccBlink { 0%, 100% { opacity: 1; transform: scaleY(0); } 45% { opacity: 1; transform: none; } }
+@keyframes nm-piIn {
+  0% { transform: none; opacity: 1; animation-timing-function: cubic-bezier(.23, 1, .32, 1); }
+  28% { transform: translateX(6px); opacity: 0; animation-timing-function: cubic-bezier(.77, 0, .175, 1); }
+  72% { transform: translateX(-1px); opacity: 1; animation-timing-function: cubic-bezier(.23, 1, .32, 1); }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes nm-piKnock { 0%, 68% { transform: none; } 80% { transform: translateX(-1px); } 100% { transform: none; } }
+@keyframes nm-omBar { from { transform: scaleX(0); } }
+@keyframes nm-omLeg { from { transform: scaleY(0); } }
 @keyframes nm-rqR { 0% { opacity: 0; transform: translateX(-3px); } 60% { opacity: 1; transform: translateX(.4px); } 100% { transform: none; } }
 @keyframes nm-rqL { 0% { opacity: 0; transform: translateX(3px); } 60% { opacity: 1; transform: translateX(-.4px); } 100% { transform: none; } }
 @keyframes nm-ctDrop { 0% { opacity: 0; transform: translateY(-2.5px); } 70% { opacity: 1; transform: translateY(.3px); } 100% { transform: none; } }

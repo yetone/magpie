@@ -18,9 +18,19 @@ window.navSubIc = (v, b) => {
   if (!ic?.icon) return ic && svg(ic, 14, 1.4);
   const e = el("i", "nav-s-ic"), s = el("span", "ic");
   s.dataset.icon = ic.icon;
-  s.append(maskSpan(`icons/${ic.icon}.svg`));
+  s.append(ic.parts ? logoSvg(ic) : maskSpan(`icons/${ic.icon}.svg`));
   e.append(s);
   return e;
+};
+// a logo in parts, filled in the row's ink as its mask was ([class, path,
+// 0 when it only shows while it plays], as partsSvg's)
+const logoSvg = ({ vb, parts }) => {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", vb);
+  s.setAttribute("aria-hidden", "true");
+  s.classList.add("logo");
+  s.innerHTML = parts.map(([cls, d, shown]) => `<path class="${cls}" d="${d}" fill="currentColor" fill-rule="evenodd"${shown === 0 ? ' opacity="0"' : ""}/>`).join("");
+  return s;
 };
 // A mark in parts, each [its class, its path, 0 when it only shows while
 // the mark plays]: navmotion.js moves the parts on hover, and at rest the
@@ -101,10 +111,12 @@ window.navFold = (v) => {
   return true;
 };
 window.NAV_SUB_IC = {
-  // a laptop, and two screens: this computer, the others
+  // a laptop, and two screens: this computer, the others. The laptop's lid
+  // opens and a line is written on its screen; the other screen comes out
+  // from behind the first
   agents: {
-    here: "M4 4h8v5.5H4z M2.5 11.75h11",
-    others: "M2.5 3h7v5h-7z M6.5 8v2.5h7v-5h-4 M4 12.5h3",
+    here: [["ag-lid", "M4 4h8v5.5H4z"], ["ag-kb", "M2.5 11.75h11"], ["ag-ln dr", "M6.25 6.75h3.5", 0]],
+    others: [["ag-fr", "M2.5 3h7v5h-7z M4 12.5h3"], ["ag-bk", "M6.5 8v2.5h7v-5h-4"]],
   },
   library: {
     instructions: [["", "M4 2.5h5.5L12 5v8.5H4z"], ["", "M9.5 2.5V5H12"], ["i-ln dr", "M6 8h4"], ["i-ln i-ln2 dr", "M6 10.5h3"]],
@@ -113,8 +125,19 @@ window.NAV_SUB_IC = {
     mcp: [["mc-pr", "M6 2.5v3"], ["mc-pr", "M10 2.5v3"], ["mc-p", "M4.5 5.5h7v2a3.5 3.5 0 0 1-7 0z"], ["mc-c", "M8 11v2.5"], ["mc-s", "M4.8 2.6h6.4", 0]],
     skills: [["sk", "M8 3l1.4 3.6 3.6 1.4-3.6 1.4L8 13 6.6 9.4 3 8l3.6-1.4z"], ["sk-g", "M12.6 1.8v2.4 M11.4 3h2.4", 0]],
     // the agent's own logo, as its row on Agents has it, in one ink: the
-    // plugins are Claude Code's, the packages Pi's
-    plugins: { icon: "claudecode-color" },
+    // plugins are Claude Code's, the packages Pi's. Drawn in parts, its
+    // file's shapes cut where they move (each part runs .5 into the one it
+    // meets, so no seam shows): at rest it is the file's picture, and
+    // nav-sub-agent-logos.test.cjs holds it to that (Claude Code's box is
+    // .5 lower, so its picture, 5 to 20 high, sits in the middle). Claude
+    // Code's walks a step on each pair of legs and blinks
+    plugins: { icon: "claudecode-color", vb: "0 .5 24 24", parts: [
+      ["cc-b", "M3 5h18v12.079H3z M6 8.102h1.488v2.847H6z M16.51 8.102H18v2.847h-1.49z"],
+      ["cc-a", "M0 10.95h3.5v3.1H0z M20.5 10.949H24v3.102h-3.5z"],
+      ["cc-l1", "M4.487 16.6H6V20H4.487z M15 16.6h1.513V20H15z"],
+      ["cc-l2", "M7.488 16.6H9V20H7.488z M18 16.6h1.513V20H18z"],
+      ["cc-e", "M6 8.102h1.488v2.847H6z M16.51 8.102H18v2.847h-1.49z", 0],
+    ] },
     hooks: [["hk", "M10.5 3.25v6.5a3 3 0 0 1-6 0V8.25"], ["hk", "M3 9.75l1.5-1.5L6 9.75"]],
     env: [["ev-l", "M5.5 3.5h-1.5v9h1.5"], ["ev-r", "M10.5 3.5h1.5v9h-1.5"], ["ev-v dr", "M6.5 8h3"]],
     subagents: [["sa-m", "M6 3a2.2 2.2 0 1 0 0 4.4A2.2 2.2 0 0 0 6 3z"], ["sa-m", "M2 13c.5-2.2 2-3.4 4-3.4s3.5 1.2 4 3.4"], ["sa-s", "M11.5 7.5a1.5 1.5 0 1 0 0 .01"], ["sa-s", "M10.2 12.5c.3-1.3 1.1-2 2.3-2s1.6.5 1.9 1.4"]],
@@ -127,8 +150,11 @@ window.NAV_SUB_IC = {
     // a box letting one line out: context-mode keeping tool output aside,
     // the mark its card has (the library's client.js GLYPH.sandbox)
     ctxmode: [["cx-b", "M3 2.5h10v7H3z"], ["cx-a", "M8 9.5v4 M6.3 11.8 8 13.5l1.7-1.7"]],
-    pi: { icon: "pi" },
-    omp: { icon: "omp" },
+    // Pi's block slides out and is pushed back into the P's notch: a
+    // package going in
+    pi: { icon: "pi", vb: "0 0 24 24", parts: [["pi-p", "M1 1h16.5v11H12v5.5H6.5V23H1V1zm5.5 5.5V12H12V6.5H6.5z"], ["pi-i", "M17.5 12H23v11h-5.5V12z"]] },
+    // omp's π is written as by hand: the bar, then each leg
+    omp: { icon: "omp", vb: "12 16 40 40", parts: [["om-b", "M14 16h36v8H14z"], ["om-l", "M18 23.5h8V46h-8z"], ["om-r", "M32 23.5h8V56h-8z"]] },
   },
   usage: {
     usage: [["u-bar", "M3.5 12.25V8.25"], ["u-bar u2", "M6.5 12.25V3.75"], ["u-bar u3", "M9.5 12.25v-3"], ["u-bar u4", "M12.5 12.25V6.25"]],

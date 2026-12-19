@@ -683,6 +683,9 @@ body.side-nav #nav .nav-gl-fold:active { transform: none; }
    glyph's strokes reach 2.5 to 13.5 of its 16, so the logo is drawn in the
    middle 11 of the 14px box, not across all of it */
 .nav-s-ic > .ic { display: flex; width: 100%; height: 100%; padding: 1.5px; box-sizing: border-box; }
+/* a logo drawn in parts (navicons.js logoSvg) is its row's ink, as a mask is,
+   whatever rule for svgs reaches it; its parts move past its box in play */
+.nav-s-ic > .ic > svg.logo { display: block; width: 100%; height: 100%; overflow: visible; color: inherit !important; }
 .nav-sub > button > span { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 .nav-sub > button > em { margin-left: auto; font-style: normal; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* an update waiting, in the sidebar's dot colour, as the words the dot means */
