@@ -62,6 +62,10 @@ var CodexOpens = []string{"", "app", "terminal"}
 // default. Each is a client OpenAI makes, and only those.
 var CodexClients = []string{"", "desktop"}
 
+// CodexDaybreaks are the values CodexDaybreak may take, "" (as the
+// request asks) first.
+var CodexDaybreaks = []string{"", "on", "off"}
+
 // CodexServiceTiers are the values CodexServiceTier may take, "" (as
 // Codex asks) first.
 var CodexServiceTiers = []string{"", CodexTierStandard, "priority", "ultrafast"}
@@ -1345,6 +1349,12 @@ type Settings struct {
 	// CLI (originator codex_cli_rs), "desktop" the Codex app (originator
 	// "Codex Desktop"), each with the User-Agent that client sends.
 	CodexClient string `json:"codexClient,omitempty"`
+	// CodexDaybreak is OpenAI's Daybreak on a ChatGPT account's requests
+	// (IcyLiqu1d on X), as Codex's /daybreak sets it: "" as the request
+	// asks (the backend decides when it names no program), "on" the
+	// Daybreak program the account's list offers on the model, "off" its
+	// standard one. A model whose list offers neither is asked as it came.
+	CodexDaybreak string `json:"codexDaybreak,omitempty"`
 	// OrcaCodexAsTUI sends the Codex Orca runs under the name the Codex
 	// TUI gives itself (ALL on Discord): its originator orca_desktop, and
 	// the User-Agent's client name, go upstream as codex-tui. Off, they go
@@ -3864,6 +3874,10 @@ func saveOwn(s Settings, recording, reads bool) error {
 	s.CodexClient = strings.TrimSpace(s.CodexClient)
 	if !slices.Contains(CodexClients, s.CodexClient) {
 		return fmt.Errorf("the Codex client must be one of %q, not %q", CodexClients[1:], s.CodexClient)
+	}
+	s.CodexDaybreak = strings.TrimSpace(s.CodexDaybreak)
+	if !slices.Contains(CodexDaybreaks, s.CodexDaybreak) {
+		return fmt.Errorf("Daybreak must be one of %q, not %q", CodexDaybreaks[1:], s.CodexDaybreak)
 	}
 	s.CodexOpen = strings.TrimSpace(s.CodexOpen)
 	if !slices.Contains(CodexOpens, s.CodexOpen) {

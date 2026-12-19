@@ -3134,6 +3134,20 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		writeJSON(rw, settingsState())
 	})
+	// OpenAI's Daybreak on a ChatGPT account's requests: "" as each asks,
+	// "on" or "off" (IcyLiqu1d on X)
+	mux.HandleFunc("POST /api/settings/codex-daybreak", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct{ Daybreak string }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		if err := provider.SetCodexDaybreak(in.Daybreak); err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, settingsState())
+	})
 	// what Codex opens in from its Agents row menu: "", "app" or
 	// "terminal" (Yink88564391 on X)
 	mux.HandleFunc("POST /api/settings/codex-open", func(rw http.ResponseWriter, r *http.Request) {

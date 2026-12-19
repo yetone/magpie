@@ -369,6 +369,9 @@ func parseCodexModels(b []byte) []catalog.Model {
 			Tiers   []struct {
 				ID string `json:"id"`
 			} `json:"service_tiers"`
+			Programs struct {
+				Cyber []string `json:"cyber"`
+			} `json:"available_access_programs"`
 		} `json:"models"`
 	}
 	if json.Unmarshal(b, &list) != nil {
@@ -397,6 +400,13 @@ func parseCodexModels(b []byte) []catalog.Model {
 		}
 		for _, t := range m.Tiers {
 			mm.Tiers = append(mm.Tiers, t.ID)
+		}
+		// the Cyber programs it offers, those Codex knows only, as Codex
+		// reads them (codex-rs deserialize_known_cyber_access_programs)
+		for _, c := range m.Programs.Cyber {
+			if slices.Contains(cyberPrograms, c) && !slices.Contains(mm.Cyber, c) {
+				mm.Cyber = append(mm.Cyber, c)
+			}
 		}
 		out = append(out, mm)
 	}

@@ -9993,6 +9993,9 @@ function drawEditor(p, presetID) {
       ed.append(...field(t("Account"), acct, t("{agent}'s sign-in, read from its own files. Sign out there and this provider goes away.", { agent: a.agentName })));
     }
     ed.append(...field(t("Models"), renderModels(p), pluginFilterNote(subOf(a.agent))));
+    // OpenAI's Daybreak, as Codex's /daybreak, where an account's list
+    // offers it or a choice is set (IcyLiqu1d on X)
+    if (p.daybreak) ed.append(...field("Daybreak", codexMenuBtn([{ v: "", name: "Automatic" }, { v: "on", name: "On" }, { v: "off", name: "Off" }], "Daybreak", "codexDaybreak", "daybreak", p.daybreak)));
     ed.append(...self.mediaRows?.(p) || []);
     ed.append(...retrievalRows(p));
     // the subscription's own warm-up, check-in and resets first
@@ -10001,7 +10004,7 @@ function drawEditor(p, presetID) {
     if (subOf(a.agent)) advIn.append(...provPrefsField(a.agent, () => !(advanced && advanced.of === of) && provPrefsOn(a.agent) && (adv.open = true)));
     // the Codex client, from Agents › Codex too, which gateway mode has not
     if (a.agent === "codex") {
-      const box = el("div", "codex-client"), draw = () => box.replaceChildren(codexMenuBtn(CODEX_CLIENTS, prefs?.codexClient, "Codex client", "codexClient", "client", draw));
+      const box = el("div", "codex-client"), draw = () => box.replaceChildren(codexMenuBtn(CODEX_CLIENTS, "Codex client", "codexClient", "client"));
       draw();
       if (!prefs) loadSettings().then(draw, () => {});
       advIn.append(...field(t("Codex client"), box, t("Which Codex requests to your ChatGPT accounts say they come from: the CLI or the desktop app")));
@@ -20932,9 +20935,9 @@ function renderAgentPrefs() {
   // Codex's background compaction (#2490) and where its own image tool
   // draws, drawn by agentcompact.js
   modDraw("drawCodexAsync", () => import("./agentcompact.js"), () => drawCodexAsync(s));
-  renderCodexServiceTier(s);
-  renderCodexClient(s);
-  renderCodexOpen(s);
+  codexMenuPick(CODEX_TIERS, "Codex service tier", "codexServiceTier", "tier");
+  codexMenuPick(CODEX_CLIENTS, "Codex client", "codexClient", "client");
+  codexMenuPick(CODEX_OPENS, "Open Codex with", "codexOpen", "open");
   renderCodexTitles(s);
   renderCodexDescriptions(s);
   renderCodexPredictions(s);
@@ -21054,31 +21057,26 @@ const CODEX_TIERS = [
   { v: "priority", name: "Fast", note: "priority" },
   { v: "ultrafast", name: "Ultrafast", note: "ultrafast" },
 ];
-function renderCodexServiceTier(s) { codexMenuPick(CODEX_TIERS, s.codexServiceTier, "Codex service tier", "codexServiceTier", "tier"); }
 
 // a Codex row's button: the choice made, and the app's menu to change it,
 // posted on its own to settings/<path> as {<field>: value}
-function codexMenuPick(opts, v, label, key, field) { $("#" + key + "Pick").replaceChildren(codexMenuBtn(opts, v, label, key, field)); }
-function codexMenuBtn(opts, v, label, key, field, done) {
-  const cur = opts.find((o) => o.v === (v || "")) || opts[0];
-  const b = condButton(label);
-  b.append(t(cur.name));
-  b.setAttribute("aria-haspopup", "menu");
-  b.onclick = (e) => {
-    e.stopPropagation();
-    if (b.classList.contains("open")) return closeProtoMenu();
-    openProtoMenu(b, opts, cur.v, (x) => x !== cur.v && prefWrite(api("settings/" + key.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()), { [field]: x })).then(done), label, "sess-menu");
+function codexMenuPick(opts, label, key, field) { $("#" + key + "Pick").replaceChildren(codexMenuBtn(opts, label, key, field)); }
+// a pick says itself at once: the button is drawn again from what was
+// saved, where it still is (a Settings page drawn again has its own)
+function codexMenuBtn(opts, label, key, field, v = prefs?.[key]) {
+  const cur = opts.find((o) => o.v === v) || opts[0], b = condButton(label);
+  b.append(t(cur.name)), menuOf(b);
+  b.onclick = (e) => { e.stopPropagation(); if (b.classList.contains("open")) return closeProtoMenu();
+    openProtoMenu(b, opts, cur.v, (x) => x !== cur.v && prefWrite(api("settings/" + key.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()), { [field]: x })).then(() => b.replaceWith(codexMenuBtn(opts, label, key, field))), label, "sess-menu");
   };
   return b;
 }
 
 // the Codex magpie presents to ChatGPT (ouhthuo on X)
 const CODEX_CLIENTS = [{ v: "", name: "Codex CLI" }, { v: "desktop", name: "Codex Desktop" }];
-function renderCodexClient(s) { codexMenuPick(CODEX_CLIENTS, s.codexClient, "Codex client", "codexClient", "client"); }
 
 // what Codex's Open button opens (Yink88564391 on X)
 const CODEX_OPENS = [{ v: "", name: "Automatic" }, { v: "app", name: "Codex app" }, { v: "terminal", name: "Terminal" }];
-function renderCodexOpen(s) { codexMenuPick(CODEX_OPENS, s.codexOpen, "Open Codex with", "codexOpen", "open"); }
 
 // Codex's descriptions: as sent, off, or a model
 function renderCodexDescriptions(s) { codexSidePick(s, "codexDescriptions", "Codex thread descriptions", "no description, nothing sent", "codex-descriptions"); }

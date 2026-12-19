@@ -382,7 +382,12 @@ func (p Provider) Explain(msg string, status int, body []byte) string {
 // Prepare adjusts a request body the way the backend wants it.
 func (p Provider) Prepare(body []byte) []byte {
 	if p.Account != nil && p.Account.body != nil {
-		return p.Account.body(body)
+		body = p.Account.body(body)
+		if p.Account.Agent == "codex" && p.Account.plugin == nil {
+			// Daybreak as the user set it, on what this account's list
+			// offers the model (codex_daybreak.go)
+			body = p.Account.withDaybreak(body)
+		}
 	}
 	return body
 }

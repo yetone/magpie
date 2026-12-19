@@ -231,6 +231,7 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 		CodexSubagentModel:      "codex/gpt-6-astra",
 		CodexServiceTier:        "priority",
 		CodexClient:             "desktop",
+		CodexDaybreak:           "on",
 		CodexOpen:               "terminal",
 		DesktopSubagentModel:    "fake/m2",
 		AgySubagentModel:        "fake/m2",

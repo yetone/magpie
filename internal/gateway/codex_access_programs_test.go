@@ -308,3 +308,66 @@ func TestCodexAccountLoadsInPlace(t *testing.T) {
 		t.Fatalf("off, the tool goes in the tools: %s", off.Raw)
 	}
 }
+
+// IcyLiqu1d on X: Daybreak turned on in the codex provider's editor reaches
+// the ChatGPT backend on a model the account's list offers it on, from an
+// agent that sends no access_programs of its own (Responses relayed and
+// Chat made again as Responses alike); turned off, the standard program
+// goes in place of the one the client named; and a model the list offers
+// nothing on is asked as it came.
+func TestCodexDaybreakReachesBackend(t *testing.T) {
+	codexSignedIn(t)
+	var mu sync.Mutex
+	var last []byte
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/models") {
+			io.WriteString(w, `{"models":[
+				{"slug":"gpt-6.3-astra","display_name":"GPT-6.3 Astra","visibility":"list","supported_reasoning_levels":[{"effort":"medium"}],"context_window":272000,"available_access_programs":{"cyber":["standard","daybreak_blue"],"daybreak_availability":"available"}},
+				{"slug":"gpt-6-luna","display_name":"GPT-6 Luna","visibility":"list","supported_reasoning_levels":[{"effort":"medium"}],"context_window":272000,"available_access_programs":{"cyber":["standard"],"daybreak_availability":"unavailable_for_model"}}]}`)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		last = b
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, sse(
+			`data: {"type":"response.created","response":{"id":"r1","model":"gpt-6.3-astra"}}`,
+			`data: {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"OK"}]}}`,
+			`data: {"type":"response.completed","response":{"id":"r1","status":"completed","output":[],"usage":{"input_tokens":5,"output_tokens":1}}}`))
+	}))
+	t.Cleanup(up.Close)
+	was := provider.CodexBase
+	provider.CodexBase = up.URL + "/backend-api/codex"
+	t.Cleanup(func() { provider.CodexBase = was })
+	p, err := provider.Find("codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Fetch(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	sent := func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		return gjson.GetBytes(last, "access_programs").Raw
+	}
+	for _, c := range []struct{ name, choice, path, body, want string }{
+		{"on, responses", "on", "/v1/responses", `{"model":"codex/gpt-6.3-astra","stream":true,"input":"Respond with OK."}`, `{"cyber":"daybreak_blue"}`},
+		{"on, chat", "on", "/v1/chat/completions", `{"model":"codex/gpt-6.3-astra","messages":[{"role":"user","content":"Respond with OK."}]}`, `{"cyber":"daybreak_blue"}`},
+		{"on, a model without it", "on", "/v1/responses", `{"model":"codex/gpt-6-luna","stream":true,"input":"Respond with OK."}`, ``},
+		{"off over the client's", "off", "/v1/responses", `{"model":"codex/gpt-6.3-astra","stream":true,"input":"Respond with OK.","access_programs":{"cyber":"daybreak_blue"}}`, `{"cyber":"standard"}`},
+		{"automatic", "", "/v1/responses", `{"model":"codex/gpt-6.3-astra","stream":true,"input":"Respond with OK."}`, ``},
+	} {
+		if err := provider.SetCodexDaybreak(c.choice); err != nil {
+			t.Fatal(err)
+		}
+		code, out := post(t, c.path, c.body)
+		if code != 200 {
+			t.Fatalf("%s: %d %s", c.name, code, out)
+		}
+		if got := sent(); got != c.want {
+			t.Errorf("%s: the backend got access_programs %q, want %q", c.name, got, c.want)
+		}
+	}
+}

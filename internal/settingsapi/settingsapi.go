@@ -588,6 +588,7 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	in.DesktopGateway = cur.DesktopGateway     // Desktop's address, set in its row
 	in.CodexServiceTier = cur.CodexServiceTier // codex-service-tier
 	in.CodexClient = cur.CodexClient           // codex-client
+	in.CodexDaybreak = cur.CodexDaybreak       // codex-daybreak, the codex provider's editor
 	in.OrcaCodexAsTUI = cur.OrcaCodexAsTUI     // set in Orca's row
 	// and the model DeepSeek Harness compacts on, set in its row
 	in.DshCompactModel = cur.DshCompactModel
