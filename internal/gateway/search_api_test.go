@@ -790,3 +790,32 @@ func TestSearchPlainComparisons(t *testing.T) {
 		}
 	}
 }
+
+func TestPageKeyEncodedSlash(t *testing.T) {
+	const encoded = "https://example.org/docs/a%2Fb"
+	const nested = "https://example.org/docs/a/b"
+	for raw, want := range map[string]string{
+		encoded:                              encoded,
+		nested:                               nested,
+		"http://EXAMPLE.org/docs/a%2Fb/#sec": encoded,
+		"https://example.org/docs/a%2fb":     encoded,
+		"https://example.org/docs/a%2F/":     "https://example.org/docs/a%2F",
+		"https://example.org/docs/a/":        "https://example.org/docs/a",
+	} {
+		if got := pageKey(raw); got != want {
+			t.Errorf("pageKey(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
+func TestMixedPagesEncodedSlash(t *testing.T) {
+	first := foundPage{URL: "https://example.org/docs/a%2Fb"}
+	second := foundPage{URL: "https://example.org/docs/a/b"}
+	got := mixedPages([][]foundPage{
+		{first, {URL: second.URL + "/"}},
+		{second, {URL: "http://EXAMPLE.org/docs/a%2Fb/#sec"}},
+	}, 4)
+	if len(got) != 2 || got[0].URL != first.URL || got[1].URL != second.URL {
+		t.Errorf("mixed pages = %+v, want both distinct URLs in order", got)
+	}
+}

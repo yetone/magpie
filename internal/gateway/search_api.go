@@ -241,7 +241,13 @@ func pageKey(raw string) string {
 		return strings.TrimSpace(raw)
 	}
 	u.Scheme, u.Host, u.Fragment, u.RawFragment = "https", strings.ToLower(u.Host), "", ""
-	u.Path, u.RawPath = strings.TrimSuffix(u.Path, "/"), ""
+	// Only a literal slash ends a path segment; %2F is part of its name.
+	path := u.EscapedPath()
+	if strings.HasSuffix(path, "/") {
+		path = strings.TrimSuffix(path, "/")
+		u.Path = strings.TrimSuffix(u.Path, "/")
+	}
+	u.RawPath = strings.ReplaceAll(path, "%2f", "%2F")
 	return u.String()
 }
 
