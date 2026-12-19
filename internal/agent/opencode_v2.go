@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // OpenCode 2 reads OpenCode 1's config and turns it into its own words as
@@ -20,7 +21,17 @@ import (
 // it writes OpenCode 1's, which every OpenCode reads.
 
 // openCodeVersion is openCodeVersionHere; a var so tests can fake it.
-var openCodeVersion = openCodeVersionHere
+var openCodeVersion = heldOpenCodeVersion
+
+// heldOpenCodeVersion is openCodeVersionHere, looked up once while a
+// request holds the catalog (provider.Held). Each OpenCode-like agent's
+// fields ask it as the window lists them (the protocol picker, where the
+// config goes), and each ask ran opencode on PATH's version look, then
+// stat'ed every app folder's bundles and read opencode-cli.version in
+// each: 8% of a Providers page's CPU.
+func heldOpenCodeVersion() string {
+	return provider.Held("opencode version", openCodeVersionHere)
+}
 
 // openCodeVersionHere is the version of the opencode on PATH, else of the
 // one an OpenCode desktop app runs (OpenCodeDesktopCLIVersion), "" when

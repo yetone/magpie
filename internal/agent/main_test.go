@@ -72,6 +72,7 @@ func TestMain(m *testing.M) {
 	// nor which OpenCode this machine has: an OpenCode 2 on PATH turned
 	// every OpenCode test's file into OpenCode 2's words; the tests about
 	// it say their own (opencode_v2_test.go)
+	realOpenCodeVersion = openCodeVersion
 	openCodeVersion = func() string { return "" }
 	// a desktop app's Restart never quits or opens one of this machine's
 	// (the Codex app, Claude Desktop, WorkBuddy the developer runs); the
