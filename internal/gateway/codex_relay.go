@@ -144,7 +144,7 @@ func relayRefuses(r *http.Request, body []byte) string {
 		return AccountHeader + " names one of magpie's Codex accounts, and magpie isn't running. Open magpie to go on with this thread."
 	}
 	if masking.Wanted(settings.Shared()) {
-		return "magpie isn't running, and Settings › Privacy masks what is sent: this turn is not sent unmasked. Open magpie to go on with this thread."
+		return "magpie isn't running, and Settings › Privacy & Security masks what is sent: this turn is not sent unmasked. Open magpie to go on with this thread."
 	}
 	return ""
 }

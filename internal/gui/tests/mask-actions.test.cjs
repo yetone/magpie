@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings › Privacy says what is done with each kind of value found
+// Settings › Privacy & Security says what is done with each kind of value found
 // (#1977): Mask, Warn or Block, saved as the kind's choice, Mask saved as
 // no choice at all; personal kinds behind Show all kinds; a Never mask
 // list saved whole, a value a row; and Try it, which shows text as the vendor would get

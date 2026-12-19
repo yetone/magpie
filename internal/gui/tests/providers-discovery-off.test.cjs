@@ -1,8 +1,8 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Subscription accounts are turned off in Settings › Privacy, and the
+// Subscription accounts are turned off in Settings › Privacy & Security, and the
 // Providers page, where every subscription then stops working, said nothing
 // of it (the scattered settings audit after netube99 on X). A line over the
-// list now says they are off, with a Settings › Privacy that opens the
+// list now says they are off, with a Settings › Privacy & Security that opens the
 // switch, lit; while they are on, no line. MAGPIE_NO_ACCOUNTS says so
 // instead. Every language, Chromium and WebKit, at 1100 and 420 wide,
 // nothing past the window's edge.
@@ -71,7 +71,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.notEqual(await tr(page, "Subscription accounts are off"), lang === "en" ? "" : "Subscription accounts are off", "translated");
         assert(await fits(page), "fits");
         const go = line.locator("button.action");
-        assert.equal((await go.textContent()).trim(), await tr(page, "Settings › Privacy"));
+        assert.equal((await go.textContent()).trim(), await tr(page, "Settings › Privacy & Security"));
         const gb = await go.boundingBox(), lb = await line.boundingBox();
         assert(gb.x >= lb.x - 1 && gb.x + gb.width <= lb.x + lb.width + 1, "inside the line");
         await go.click();

@@ -11,7 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 )
 
-// y0ngb1n on X: each gateway key says whether Settings › Privacy's masking
+// y0ngb1n on X: each gateway key says whether Settings › Privacy & Security's masking
 // applies to its requests. Off sends them as written, on masks them even
 // where the settings mask nothing, and follow, like a request with no
 // key, does what the settings say.

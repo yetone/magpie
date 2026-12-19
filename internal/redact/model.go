@@ -9,7 +9,7 @@ import (
 	"github.com/yetone/magpie/internal/lazyre"
 )
 
-// A local model (internal/pii, Settings → Privacy's "Find with a local
+// A local model (internal/pii, Settings → Privacy & Security's "Find with a local
 // model") finds what no rule can: a name or an address in free text, a
 // password with no password= before it. Its spans are masked beside the
 // rules', under the same switches: a name, an address, a phone number, an

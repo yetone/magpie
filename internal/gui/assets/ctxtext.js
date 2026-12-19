@@ -21,7 +21,7 @@ const GONE = {
   missing: "Not in the request archive: it is saved just after the call, the oldest are removed past the archive's size, or the save failed (magpie's log says why)",
   cut: "The request archive kept only the start of this request, so it can't be read",
   unread: "The request archive's copy couldn't be read or masked, so none of it is shown",
-  hidden: "Show request content is off in Settings › Privacy: magpie keeps none of what requests said",
+  hidden: "Show request content is off in Settings › Privacy & Security: magpie keeps none of what requests said",
 };
 // gone: why the text isn't here; off by the switch, the way to it
 // (llxth1 on X). In gateway mode it is other people's text, kept by
@@ -30,7 +30,7 @@ const gone = (why, n) => {
   if (why === "hidden" && gatewayMode) return el("p", "ctx-view-gone", t("magpie keeps none of what requests said"));
   const p = el("p", "ctx-view-gone", t(GONE[why] || GONE.off, { n }));
   if (why !== "hidden") return p;
-  const go = el("button", "text", t("Settings › Privacy"));
+  const go = el("button", "text", t("Settings › Privacy & Security"));
   go.type = "button";
   go.onclick = (e) => { e.stopPropagation(); closeConfirmAsk(); openSettingsAt(e, "privacy", "#hideRequestTextRow"); };
   p.append(" ", go);

@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings › Privacy has one Advanced (rigentei on X: the local model's
+// Settings › Privacy & Security has one Advanced (rigentei on X: the local model's
 // Models folder had an Advanced at How it's found's foot, and PP-OCRv6
 // with "Hold back requests with unread images" had another right under
 // it; devjia on Discord: How it's found's Advanced and the page's own were

@@ -1,4 +1,4 @@
-// Package redact is Settings → Privacy's masking: secrets, personal data
+// Package redact is Settings → Privacy & Security's masking: secrets, personal data
 // and the user's own words go to a vendor as placeholders, and come back
 // as they were. While the settings ask for any of it, it stays on.
 //

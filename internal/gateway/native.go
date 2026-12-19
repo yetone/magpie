@@ -30,7 +30,7 @@ package gateway
 //     ".." segment, encoded or not, no scheme, no second host;
 //   - the caller's own auth headers (and its gateway key in ?key=) never
 //     go on; the provider's key goes in as the provider takes it (Sign);
-//   - with Settings › Privacy masking, a JSON body's strings are masked
+//   - with Settings › Privacy & Security masking, a JSON body's strings are masked
 //     (fails closed; another body is refused) and put back in the answer;
 //   - each request is a Requests row and a usage record, with the tokens
 //     its answer says when it says them (usageSniffer).
@@ -411,7 +411,7 @@ func (s *Server) nativeAny(w http.ResponseWriter, r *http.Request, p provider.Pr
 			dec := json.NewDecoder(bytes.NewReader(body))
 			dec.UseNumber() // a seed or an id goes as it came
 			if err := dec.Decode(&v); err != nil || dec.More() {
-				refuse(http.StatusUnsupportedMediaType, "Settings › Privacy masks what goes to a vendor, and magpie masks a JSON body only: this one isn't JSON, so nothing was sent. Send JSON, or set this provider to go unmasked")
+				refuse(http.StatusUnsupportedMediaType, "Settings › Privacy & Security masks what goes to a vendor, and magpie masks a JSON body only: this one isn't JSON, so nothing was sent. Send JSON, or set this provider to go unmasked")
 				return
 			}
 			// the value inside a list, so a lone string is masked as well

@@ -12,13 +12,13 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 )
 
-// PP-OCR, downloaded from Settings → Privacy (pii.DownloadOCR), reads
+// PP-OCR, downloaded from Settings → Privacy & Security (pii.DownloadOCR), reads
 // images on every system once its files are on disk, in place of the
 // system's own reader: Linux has only Tesseract, where it is installed,
 // and the Docker image has none. It is loaded on the first image read and
 // let go after ppIdle with none, as the masking models are.
 
-// ppInstalled and ppFiles are pii's, ppWanted Settings › Privacy's
+// ppInstalled and ppFiles are pii's, ppWanted Settings › Privacy & Security's
 // "Read images with a local model" (off: settings.ImageReaderSystem);
 // vars for tests.
 var (

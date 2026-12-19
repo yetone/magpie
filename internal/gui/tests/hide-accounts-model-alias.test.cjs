@@ -1,7 +1,7 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // A model's alias is no account (TonyRL on Discord): with Mask personal
 // data on, Hide accounts follows it, and claude-opus-4-5 and
-// claude-haiku-4-5 typed into Settings › Privacy's Try it came back
+// claude-haiku-4-5 typed into Settings › Privacy & Security's Try it came back
 // blurred, while the preview said nothing would be masked. /api/state's
 // model options name the alias a dated id is another name of
 // ({value: "claude-opus-4-5-20251101", alias: "claude-opus-4-5"}, #496),

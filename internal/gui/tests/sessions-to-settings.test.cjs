@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Which agents' session history magpie reads is set in Settings › Privacy,
+// Which agents' session history magpie reads is set in Settings › Privacy & Security,
 // and the Sessions page it is about didn't lead there once its first ask was
 // answered (the scattered settings audit after netube99 on X). Its head now
 // has a Settings › that opens Privacy at those rows, lit, with Back to
@@ -52,7 +52,7 @@ const fits = (page) => page.evaluate(() => document.documentElement.scrollWidth 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
     for (const width of [1100, 420]) {
-      test(`${engine} ${lang} ${width}: Sessions leads to Settings › Privacy's session history`, async (t) => {
+      test(`${engine} ${lang} ${width}: Sessions leads to Settings › Privacy & Security's session history`, async (t) => {
         const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
         t.after(() => browser.close());
         const open = async (gateway, platform = "Linux x86_64") => {

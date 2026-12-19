@@ -1866,7 +1866,7 @@ Middleware runs through the built-in plugin `middleware` (Gateway
 middleware in Plugins › Built-in), which stays on while one is on. Turned
 off, no middleware runs and agents' requests go as they came. Privacy
 masking is the built-in plugin `redact` (Privacy masking), on while
-Settings → Privacy asks for any masking; if masking is asked for and it
+Settings → Privacy & Security asks for any masking; if masking is asked for and it
 isn't serving, a request gets a 503 and nothing is sent.
 
 `ctx.options` is the middleware's entry's `options` in `plugins.json`: set
@@ -3195,7 +3195,7 @@ account. A path with a `.` or `..` segment (encoded too), a backslash, a
 leading or encoded slash, or a scheme is refused. It takes the gateway key
 every route does, and a key held to models, accounts or a spend limit is
 refused it. A provider set to Select none is refused its chat models here
-too, while Ark's media paths below still reach it. With Settings › Privacy
+too, while Ark's media paths below still reach it. With Settings › Privacy & Security
 masking on, a JSON body is masked and
 put back in the answer, and a body that isn't JSON is refused. Each
 request is a Requests row and a usage record, with tokens when the
@@ -5647,9 +5647,9 @@ and models to look after first, by magpie's own ids only:
   [site/libshares.js](../site/libshares.js).
 
 No names, base URLs, accounts, keys, prompts or usage go. Turn that part off
-in Settings → Privacy → Share the agents, providers, models and plugins I use; the
+in Settings → Privacy & Security → Share the agents, providers, models and plugins I use; the
 day's event then has the id, version and system only. Turn it all off in
-Settings → Privacy → Count me as a user, or with `DO_NOT_TRACK=1` or
+Settings → Privacy & Security → Count me as a user, or with `DO_NOT_TRACK=1` or
 `MAGPIE_NO_STATS=1`. Builds from source never send it. The code is
 [internal/stats](../internal/stats/stats.go). Deleting `install-id` makes a
 new one at the next send. The [Privacy page](https://usemagpie.ai/docs/privacy)

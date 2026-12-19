@@ -149,7 +149,7 @@
 
     <h2 id="on"><a class="anchor" href="#on">Turn it on</a></h2>
     <ol class="steps">
-      <li><b>Open the page</b>Go to <span class="ui">Settings</span> → <span class="ui">Privacy</span>.</li>
+      <li><b>Open the page</b>Go to <span class="ui">Settings</span> → <span class="ui">Privacy &amp; Security</span>.</li>
       <li><b>Mask secrets</b>Under <span class="ui">What to mask</span>, set <span class="ui">Mask secrets</span> to <span class="ui">On</span>: API keys, private keys, tokens and passwords.</li>
       <li><b>Personal data, if you want it</b>Set <span class="ui">Mask personal data</span> to <span class="ui">On</span> for emails, phone numbers, ID and bank card numbers. Each further kind of personal data then gets its own switch below it.</li>
       <li><b>Your own words</b>In <span class="ui">Masked words</span>, list names, codenames or hosts to keep from vendors, one on each row (several pasted with commas between become a row each). <span class="ui">Masked words in any case</span> makes <em>Nightjar</em> mask <em>NIGHTJAR</em> too. A secret magpie doesn’t know, such as your gateway’s own keys, goes under <span class="ui">Masking rules</span>: what it starts with, or a regular expression.</li>
@@ -212,9 +212,9 @@ length or decoding it fails. If a task needs that, ask for the value to be unmas
 
     <h2 id="check"><a class="anchor" href="#check">Check that it works</a></h2>
     <ul>
-      <li><b>Before:</b> <span class="ui">Try it</span> on <span class="ui">Settings</span> → <span class="ui">Privacy</span> shows the text as the vendor would get it, with each value’s kind.</li>
+      <li><b>Before:</b> <span class="ui">Try it</span> on <span class="ui">Settings</span> → <span class="ui">Privacy &amp; Security</span> shows the text as the vendor would get it, with each value’s kind.</li>
       <li><b>Each request:</b> a shield badge with a count appears on the request in the <span class="ui">Gateway</span> page’s recent calls and in the <span class="ui">Routing</span> log. Point at it for the kinds; click it to open the request’s record.</li>
-      <li><b>Over time:</b> <span class="ui">Insights</span> → <span class="ui">Masking</span> (also <span class="ui">What was masked</span> on the Privacy page) shows the values masked over 7 or 30 days by kind, agent and provider, and each request’s text as the vendor saw it, placeholders marked.</li>
+      <li><b>Over time:</b> <span class="ui">Insights</span> → <span class="ui">Masking</span> (also <span class="ui">What was masked</span> on the Privacy &amp; Security page) shows the values masked over 7 or 30 days by kind, agent and provider, and each request’s text as the vendor saw it, placeholders marked.</li>
     </ul>
     <p>The records are kept in <code>~/.config/magpie/masking</code> for 30 days: the agent, provider, model, and each placeholder’s kind, length and first characters, never the value.</p>
 
@@ -223,7 +223,7 @@ length or decoding it fails. If a task needs that, ask for the value to be unmas
     <ul>
       <li><span class="ui">Mask</span> (the default): sent as a placeholder.</li>
       <li><span class="ui">Warn</span>: sent as written, and the badge counts it in amber.</li>
-      <li><span class="ui">Block</span>: the request is held back with a 400, <em>“magpie held this request back: Settings › Privacy blocks API_KEY, and it has one (sk-…, 33 characters). Nothing was sent.”</em> The message never has the value.</li>
+      <li><span class="ui">Block</span>: the request is held back with a 400, <em>“magpie held this request back: Settings › Privacy &amp; Security blocks API_KEY, and it has one (sk-…, 33 characters). Nothing was sent.”</em> The message never has the value.</li>
     </ul>
     <p>A value the task needs as it is, such as a team address or a test key, goes in <span class="ui">Never mask</span>: it is sent as written wherever it is found whole.</p>
 
@@ -234,7 +234,7 @@ length or decoding it fails. If a task needs that, ask for the value to be unmas
       <li><b>Images and file data are sent as they are.</b> Text inside a screenshot is not masked.</li>
       <li><b>It fails closed.</b> If masking is on and can’t run (the <span class="ui">Privacy masking</span> plugin turned off by hand, or the local model you turned on can’t answer), the request gets a 503 that says nothing was sent. It is never sent unmasked instead. The model on by default that can’t answer leaves the rules to mask alone.</li>
       <li><b>A provider can skip it.</b> <span class="ui">Send requests unmasked</span> on a provider sends its requests as written: a model on this computer or your local network (Ollama, LM Studio), and, if you choose, any other provider, a subscription or a plugin’s provider too. Turned on for one that isn’t local, the editor says its vendor gets your requests unmasked. A request that can fall back to a provider still masked is masked. <code>magpie provider set ollama unmasked=yes</code> does the same.</li>
-      <li><b>Or send what masking would change to one of them.</b> In <span class="ui">Settings › Privacy</span>, <span class="ui">Instead of masking, send to</span> picks such a model. An agent’s request that masking would change then goes to it as written, so it can answer about the real names, and a request with nothing to mask goes where it was going. If that model fails, the request fails: it is never masked and sent to a vendor instead. Off by default.</li>
+      <li><b>Or send what masking would change to one of them.</b> In <span class="ui">Settings › Privacy &amp; Security</span>, <span class="ui">Instead of masking, send to</span> picks such a model. An agent’s request that masking would change then goes to it as written, so it can answer about the real names, and a request with nothing to mask goes where it was going. If that model fails, the request fails: it is never masked and sent to a vendor instead. Off by default.</li>
       <li><b>The model sees placeholders.</b> It can’t read or reason about a masked value; it can only pass it on. Put a value it must read under <span class="ui">Never mask</span>, and tell the agent what a placeholder is (<a href="#agent">above</a>).</li>
       <li><b>Rules find shapes.</b> A phone number in another country’s format or a name in free text needs <span class="ui">Find with a local model</span>, or your own <span class="ui">Masked words</span> and <span class="ui">Masking rules</span>. Try your own text in <span class="ui">Try it</span> first.</li>
     </ul>

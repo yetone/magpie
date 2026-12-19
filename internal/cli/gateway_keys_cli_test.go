@@ -822,7 +822,7 @@ func TestGatewayKeyTierCLI(t *testing.T) {
 }
 
 // y0ngb1n on X: `gateway-key redact <id> [follow|on|off]` shows or sets
-// whether Settings › Privacy's masking applies to a key's requests.
+// whether Settings › Privacy & Security's masking applies to a key's requests.
 func TestGatewayKeyRedactCLI(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", os.Getenv("HOME"))
@@ -840,7 +840,7 @@ func TestGatewayKeyRedactCLI(t *testing.T) {
 	}
 	keys, _ := access.List()
 	id := keys[0].ID
-	for _, c := range [][3]string{{"", "", "follows Settings › Privacy"}, {"off", "", "off"}, {"on", "", "on"}, {"follow", "", "follows Settings › Privacy"}} {
+	for _, c := range [][3]string{{"", "", "follows Settings › Privacy & Security"}, {"off", "", "off"}, {"on", "", "on"}, {"follow", "", "follows Settings › Privacy & Security"}} {
 		args := []string{"redact", id}
 		if c[0] != "" {
 			args = append(args, c[0])

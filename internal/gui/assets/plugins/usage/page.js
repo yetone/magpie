@@ -3212,7 +3212,7 @@ function ledDetail(r) {
   // before they were kept has only the whole
   if (r.ttft_ms && r.sent_ms) {
     const split = r.own_ms != null;
-    // of magpie's own, what went on masking it (Settings → Privacy)
+    // of magpie's own, what went on masking it (Settings → Privacy & Security)
     const masking = split && r.masking_ms > 0 ? Math.min(r.masking_ms, r.own_ms) : 0;
     if (masking) add("Masking", ledTook(masking));
     add("In magpie", ledTook((split ? r.own_ms : r.sent_ms) - masking));
@@ -3311,7 +3311,7 @@ const LED_WHY = {
   session: "No session was named with this request, so its session file can't be found",
   // the agents whose files say what was said in each request, as the server names them
   agent: "magpie reads what was said in a request from the session files of {agents}",
-  off: "Reading this agent's session files is turned off in Settings › Privacy",
+  off: "Reading this agent's session files is turned off in Settings › Privacy & Security",
   missing: "This request isn't in the agent's session files: they may be deleted, moved, or not written yet",
   read: "The session file couldn't be read",
 };

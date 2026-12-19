@@ -395,7 +395,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator("#maskCard .primary").click();
       const none = page.locator("#maskCard .msk-flow-none");
       await none.locator("button").waitFor();
-      if (lang === "en") assert.match(await none.innerText(), /^Only keys, passwords and tokens are masked now.*Mask personal data is on, in Settings › Privacy$/s);
+      if (lang === "en") assert.match(await none.innerText(), /^Only keys, passwords and tokens are masked now.*Mask personal data is on, in Settings › Privacy & Security$/s);
       else for (const w of ["Only keys", "Emails and phone", "A request that carries"]) assert(!(await none.innerText()).includes(w), `${w} left in English`);
       assert.deepEqual(await wide(page), { page: false, over: [] });
       await shot(page, `${engine}-${lang}-secrets-only`);
@@ -409,7 +409,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       t.after(() => browser.close());
       await page.locator("#maskCard .msk-head").waitFor();
       assert.equal(await page.locator("#maskCard.off").count(), 0, "words alone mask, the card says off");
-      // the way off is Settings › Privacy, where the words are: a click
+      // the way off is Settings › Privacy & Security, where the words are: a click
       // here that turned the switches off would leave words masking
       const off = page.locator("#maskCard .msk-head button");
       assert.equal(await off.count(), 1, "one way off, no Turn on masking while words mask");
@@ -481,7 +481,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.goto("http://magpie.test/?view=masking&key=" + K1);
     await page.locator("#maskOne .msk-gone").waitFor();
     assert.equal(new URL(page.url()).searchParams.get("key"), null, "read once");
-    // and Settings › Privacy links to the page
+    // and Settings › Privacy & Security links to the page
     await page.goto("http://magpie.test/?view=settings&tab=privacy");
     await page.locator("#redactList .row", { hasText: "What was masked" }).locator("button").click();
     await page.locator("#maskCard .msk-num").waitFor();

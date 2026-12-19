@@ -116,7 +116,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           // mode leaves out with the Alerts
           const usage = await page.evaluate(() => [...document.querySelectorAll("#usageMore .row")].filter((r) => !r.hidden).map((r) => r.id));
           assert.equal(usage.at(-1) === "telegramApiRow", !gateway, `Telegram's server last in the app only: ${usage}`);
-          // Privacy: the local model's, PP-OCR's, the images', the gateway's
+          // Privacy & Security: the local model's, PP-OCR's, the images', the gateway's
           const parts = await page.evaluate(() => [...document.querySelectorAll("#privacyMoreList > .row")].map((r) => r.dataset.part));
           assert.deepEqual([...new Set(parts)], ["pm", "ocr", "img", "keep"], parts.join(" "));
           assert(!(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)), "nothing wider than the window");

@@ -237,7 +237,7 @@ type Key struct {
 	// X): settings.CodexTierStandard for none, "priority" (Codex's Fast)
 	// or "ultrafast"; "" follows the request.
 	ServiceTier string `json:"serviceTier,omitempty"`
-	// Redact is whether Settings › Privacy's masking applies to the key's
+	// Redact is whether Settings › Privacy & Security's masking applies to the key's
 	// requests (y0ngb1n on X): "" follows the setting, RedactOn masks them
 	// even where the setting masks nothing, RedactOff sends them as they
 	// are, for a device the user trusts. A request with no key (this
@@ -288,7 +288,7 @@ const (
 )
 
 // CleanRedact is a key's masking setting as it is kept: "" to follow
-// Settings › Privacy, RedactOn or RedactOff.
+// Settings › Privacy & Security, RedactOn or RedactOff.
 func CleanRedact(v string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "", "follow", "global", "default", "auto":

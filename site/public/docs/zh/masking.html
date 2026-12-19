@@ -149,7 +149,7 @@
 
     <h2 id="on"><a class="anchor" href="#on">打开它</a></h2>
     <ol class="steps">
-      <li><b>打开页面</b>进入 <span class="ui">设置</span> → <span class="ui">隐私</span>。</li>
+      <li><b>打开页面</b>进入 <span class="ui">设置</span> → <span class="ui">隐私与安全</span>。</li>
       <li><b>脱敏密钥</b>在 <span class="ui">要遮什么</span> 下把 <span class="ui">脱敏密钥</span> 设为 <span class="ui">开启</span>：API Key、私钥、Token 和密码。</li>
       <li><b>个人信息（按需）</b>把 <span class="ui">脱敏个人信息</span> 设为 <span class="ui">开启</span>，邮箱、手机号、身份证号和银行卡号也一并脱敏。打开后，下面会列出其他各类个人信息，每类有自己的开关。</li>
       <li><b>自定义词</b>在 <span class="ui">脱敏词</span> 里填不想让厂商看到的人名、项目代号或主机名，每行一个（粘贴用逗号隔开的几个词，会各占一行）。<span class="ui">脱敏词不区分大小写</span> 打开后，<em>Nightjar</em> 也会遮掉 <em>NIGHTJAR</em>。magpie 不认识的密钥（比如你自己网关的 key）加到 <span class="ui">自定义脱敏规则</span>：填它的开头，或一个正则表达式。</li>
@@ -212,9 +212,9 @@ length or decoding it fails. If a task needs that, ask for the value to be unmas
 
     <h2 id="check"><a class="anchor" href="#check">怎么确认生效</a></h2>
     <ul>
-      <li><b>事前：</b><span class="ui">设置</span> → <span class="ui">隐私</span> 里的 <span class="ui">试一试</span> 会显示厂商收到的文本，以及每个值的类型。</li>
+      <li><b>事前：</b><span class="ui">设置</span> → <span class="ui">隐私与安全</span> 里的 <span class="ui">试一试</span> 会显示厂商收到的文本，以及每个值的类型。</li>
       <li><b>每个请求：</b>在 <span class="ui">网关</span> 页的最近调用和 <span class="ui">路由</span> 日志里，被脱敏的请求会带一个盾牌徽标和数字。鼠标指上去看类型，点开看这个请求的记录。</li>
-      <li><b>一段时间：</b><span class="ui">观测</span> → <span class="ui">脱敏</span>（隐私页的 <span class="ui">脱敏记录</span> 也能进）按类型、Agent、供应商显示 7 天或 30 天里遮掉的值，以及每个请求在厂商眼里的原文，占位符会标出来。</li>
+      <li><b>一段时间：</b><span class="ui">观测</span> → <span class="ui">脱敏</span>（隐私与安全页的 <span class="ui">脱敏记录</span> 也能进）按类型、Agent、供应商显示 7 天或 30 天里遮掉的值，以及每个请求在厂商眼里的原文，占位符会标出来。</li>
     </ul>
     <p>记录保存在 <code>~/.config/magpie/masking</code>，保留 30 天：Agent、供应商、模型，以及每个占位符的类型、长度和开头几个字符，从不保存原值。</p>
 
@@ -223,7 +223,7 @@ length or decoding it fails. If a task needs that, ask for the value to be unmas
     <ul>
       <li><span class="ui">脱敏</span>（默认）：换成占位符发出。</li>
       <li><span class="ui">提醒</span>：原样发出，徽标用琥珀色计数。</li>
-      <li><span class="ui">拦截</span>：请求被拦下，返回 400：<em>“magpie held this request back: Settings › Privacy blocks API_KEY, and it has one (sk-…, 33 characters). Nothing was sent.”</em> 消息里不会出现原值。</li>
+      <li><span class="ui">拦截</span>：请求被拦下，返回 400：<em>“magpie held this request back: Settings › Privacy &amp; Security blocks API_KEY, and it has one (sk-…, 33 characters). Nothing was sent.”</em> 消息里不会出现原值。</li>
     </ul>
     <p>任务必须原样使用的值（团队邮箱、测试用的 key）加进 <span class="ui">从不脱敏</span>：只要整段匹配，就原样发出。</p>
 
@@ -234,7 +234,7 @@ length or decoding it fails. If a task needs that, ask for the value to be unmas
       <li><b>图片和文件数据原样发送。</b>截图里的文字不会被遮。</li>
       <li><b>失败即不发送。</b>脱敏已打开却运行不了（手动关掉了 <span class="ui">隐私遮盖</span> 插件，或你打开的本地模型没响应），请求返回 503，说明什么都没发出，绝不会退回成不脱敏直接发送。默认打开的模型没响应时，只用规则脱敏。</li>
       <li><b>供应商可以跳过。</b>打开供应商的 <span class="ui">请求不脱敏</span>，它的请求就原样发出：本机或局域网的模型（Ollama、LM Studio），以及你选择的任何其他供应商，订阅和插件提供的供应商也可以。对不在本地的供应商打开时，编辑器会提示请求会不脱敏地发给它的服务商。可能回退到仍在脱敏的供应商的请求照样脱敏。命令行是 <code>magpie provider set ollama unmasked=yes</code>。</li>
-      <li><b>也可以把会被脱敏的请求改发给它。</b>在 <span class="ui">设置 › 隐私</span> 的 <span class="ui">命中脱敏时改用</span> 里选一个这样的模型。智能体的请求一旦命中脱敏规则，就原样发给它，它能按真实名称回答；没有要脱敏内容的请求照常发往原来的模型。这个模型失败时请求直接失败，绝不会脱敏后改发给云端厂商。默认关闭。</li>
+      <li><b>也可以把会被脱敏的请求改发给它。</b>在 <span class="ui">设置 › 隐私与安全</span> 的 <span class="ui">命中脱敏时改用</span> 里选一个这样的模型。智能体的请求一旦命中脱敏规则，就原样发给它，它能按真实名称回答；没有要脱敏内容的请求照常发往原来的模型。这个模型失败时请求直接失败，绝不会脱敏后改发给云端厂商。默认关闭。</li>
       <li><b>模型只看到占位符。</b>它无法读懂或推理被遮掉的值，只能原样传递。需要模型读的值放进 <span class="ui">从不脱敏</span>，并告诉 Agent 占位符是什么（见<a href="#agent">上文</a>）。</li>
       <li><b>规则按格式匹配。</b>其他国家格式的电话号码、自由文本里的人名，需要 <span class="ui">用本地模型查找</span>，或者自己的 <span class="ui">脱敏词</span> 和 <span class="ui">自定义脱敏规则</span>。先用 <span class="ui">试一试</span> 测一下你自己的文本。</li>
     </ul>

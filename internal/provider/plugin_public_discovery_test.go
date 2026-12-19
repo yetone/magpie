@@ -13,7 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 )
 
-// lileo0668 on Discord: with Settings → Privacy's subscription accounts
+// lileo0668 on Discord: with Settings → Privacy & Security's subscription accounts
 // off (#1535), OpenCode Zen Free's keyless sign-in went through, the
 // Plugins page said it was signed in, and the providers listed it nowhere
 // ("signed in, but magpie can't list it"). A plugin whose every way in is

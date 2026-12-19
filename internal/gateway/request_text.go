@@ -3,7 +3,7 @@ package gateway
 // Show request content (llxth1 on X): the Routing page showed what the
 // last requests said — the context window card's text and reply, and the
 // Request and response of the last 40 calls, which the Gateway page's
-// Recent calls show too. With Settings › Privacy's Show request content
+// Recent calls show too. With Settings › Privacy & Security's Show request content
 // off (settings' HideRequestText) magpie keeps none of it in memory: the
 // trace keeps no request's body for its text (keepBody), the Recent-calls
 // ring keeps a call's metadata and headers but not its bodies (record),

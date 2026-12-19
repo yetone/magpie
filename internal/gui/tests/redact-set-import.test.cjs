@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings › Privacy's All masking settings (eachg0 on X: magpies on a LAN
+// Settings › Privacy & Security's All masking settings (eachg0 on X: magpies on a LAN
 // that forward through one magpie mask once only when their masking
 // settings match, and only the words could be copied over; Sync & Backup
 // brought every other setting along). Copy puts the whole set, as the

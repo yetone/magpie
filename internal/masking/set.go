@@ -18,7 +18,7 @@ import (
 const SetKind = "magpie-masking"
 
 // Set is every setting Fingerprint covers, and nothing else: what
-// Settings › Privacy's Copy writes and its Import takes (eachg0 on X:
+// Settings › Privacy & Security's Copy writes and its Import takes (eachg0 on X:
 // magpies on a LAN that forward through one magpie mask once only when
 // their fingerprints match, and only the words could be copied over; a
 // whole Sync & Backup import brought every other setting with it). Keys,
@@ -161,7 +161,7 @@ func ParseSet(b []byte) (Set, error) {
 
 // Apply puts s in place of st's masking settings and leaves every other
 // setting as it was. The model on is the user's choice, as turning it on
-// in Settings › Privacy is; one not downloaded here yet is downloaded
+// in Settings › Privacy & Security is; one not downloaded here yet is downloaded
 // when masking first asks it, as then.
 func (s Set) Apply(st *settings.Settings) {
 	st.Redact, st.RedactShape, st.RedactPersonal = s.Secrets, s.Shape, s.Personal

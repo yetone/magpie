@@ -23,7 +23,7 @@ type PrivacyLauncher struct {
 }
 
 // PrivacyRuleCategory is one switch a privacyRules plugin adds under
-// Settings › Privacy: its id in the plugin's list, what it is called, the
+// Settings › Privacy & Security: its id in the plugin's list, what it is called, the
 // label its launcher writes spans with, and the placeholder kind.
 type PrivacyRuleCategory struct {
 	ID      string    `json:"id"`

@@ -1,10 +1,10 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // netube99 on X: masking is switched on in Plugins › Built-in, set in
-// Settings › Privacy and seen on Insights › Masking, and none of the three
+// Settings › Privacy & Security and seen on Insights › Masking, and none of the three
 // leads to the others. A built-in with settings (its manifest's SetAt) now
 // has, under its row, Settings › <tab> and its page while it is on
 // (featGo); its settings, while it is off, say so first and turn it on
-// (featOff); Masking's head goes back to Settings › Privacy, and its row
+// (featOff); Masking's head goes back to Settings › Privacy & Security, and its row
 // says so when nothing is chosen to mask. Settings
 // hidden while their plugin is off (Observability) get no link then.
 // Routing groups on while Routing is off have no page (theirs is
@@ -125,7 +125,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             const { page } = await open(lang, width, "?view=plugins");
             await builtinTab(page);
             const line = featRow(page, "redact").locator(".who .feat-go");
-            assert.equal((await line.textContent()).trim(), w("Settings") + " › " + w("Privacy") + " · " + w("Masking"));
+            assert.equal((await line.textContent()).trim(), w("Settings") + " › " + w("Privacy & Security") + " · " + w("Masking"));
             assert.equal(await wide(page), 0);
             assert.deepEqual(await past(featRow(page, "redact")), []);
             if (!link) shots.push([`${lang}-${width}-builtin`, await featRow(page, "redact").screenshot()]);
@@ -144,7 +144,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await builtinTab(page);
           const line = featRow(page, "redact").locator(".who .feat-go");
           await line.locator(".warn").waitFor();
-          assert.equal((await line.textContent()).trim(), w("Nothing is masked yet") + " · " + w("Settings") + " › " + w("Privacy") + " · " + w("Masking"));
+          assert.equal((await line.textContent()).trim(), w("Nothing is masked yet") + " · " + w("Settings") + " › " + w("Privacy & Security") + " · " + w("Masking"));
           assert.equal(await wide(page), 0);
           assert.deepEqual(await past(featRow(page, "redact")), []);
           assert.deepEqual(page.errors, []);
@@ -169,7 +169,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const { page, posts } = await open(lang, width, "?view=plugins", { redact: false, otel: false });
           await builtinTab(page);
           const line = featRow(page, "redact").locator(".who .feat-go");
-          assert.equal((await line.textContent()).trim(), w("Settings") + " › " + w("Privacy"));
+          assert.equal((await line.textContent()).trim(), w("Settings") + " › " + w("Privacy & Security"));
           // Observability's settings go with it
           assert.equal(await featRow(page, "otel").locator(".feat-go").count(), 0);
           await line.locator("button.link").click();
@@ -194,14 +194,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.deepEqual(page.errors, []);
           await page.context().close();
         });
-        await t.test(`${lang} at ${width}px: Masking's head goes back to Settings › Privacy`, async () => {
+        await t.test(`${lang} at ${width}px: Masking's head goes back to Settings › Privacy & Security`, async () => {
           const { page } = await open(lang, width, "?view=masking");
           const head = page.locator("#maskCard .msk-head");
-          const set = head.locator("button.link", { hasText: w("Settings") + " › " + w("Privacy") });
+          const set = head.locator("button.link", { hasText: w("Settings") + " › " + w("Privacy & Security") });
           await set.waitFor();
           assert.equal(await wide(page), 0);
           assert.deepEqual(await past(head), []);
-          // its alert is in Settings › Privacy now, not on this page
+          // its alert is in Settings › Privacy & Security now, not on this page
           assert.equal(await page.locator("#maskPrefs, #maskAlertRow:visible").count(), 0);
           shots.push([`${lang}-${width}-masking`, await head.screenshot()]);
           await set.click();

@@ -1,5 +1,5 @@
 // Package maskrec keeps the record of what masking swapped for
-// placeholders before a request went to a vendor, for Settings → Privacy
+// placeholders before a request went to a vendor, for Settings → Privacy & Security
 // to show: which kinds, found by which finder, going to whom.
 //
 // A value itself is never written down. A record holds each value's

@@ -287,7 +287,7 @@ type unroutedHold struct {
 	// report: a test waits for it before its temp HOME goes
 	saved chan struct{}
 	// masking counts the maskings under way for it: one held there waits
-	// for Settings → Privacy's local model, and its error says so
+	// for Settings → Privacy & Security's local model, and its error says so
 	masking atomic.Int32
 	// the body as it arrives (waitedBody): the bytes read, when the
 	// first and the last came (unix nanoseconds), whether a read met its
@@ -943,7 +943,7 @@ func stoodSaid(d time.Duration) string {
 }
 
 // unroutedMsg is the error of a request held for held before routing:
-// one held while it was masked, with Settings → Privacy's local model on,
+// one held while it was masked, with Settings → Privacy & Security's local model on,
 // waited for that model (#3682), and is told so, and how to send without
 // waiting for it. Masking's time no longer counts toward unroutedMost,
 // so that is a masking begun as the rest of the wait ran out.
@@ -953,10 +953,10 @@ func unroutedMsg(held time.Duration, masking bool) string {
 		if b := modelBusy(); b != "" {
 			why = " (" + b + ")"
 		}
-		return fmt.Sprintf("magpie held this request for %s waiting for the local masking model (Settings → Privacy) to mask it%s, so it was stopped rather than sent masked by the rules alone. Send it again. To send requests without waiting for the model, turn it off in Settings → Privacy.", held, why)
+		return fmt.Sprintf("magpie held this request for %s waiting for the local masking model (Settings → Privacy & Security) to mask it%s, so it was stopped rather than sent masked by the rules alone. Send it again. To send requests without waiting for the model, turn it off in Settings → Privacy & Security.", held, why)
 	}
 	if masking {
-		return fmt.Sprintf("magpie held this request for %s while masking it (Settings → Privacy), before routing it to any provider, so it was stopped rather than left waiting. Send it again. "+heldSay, held, heldWhere())
+		return fmt.Sprintf("magpie held this request for %s while masking it (Settings → Privacy & Security), before routing it to any provider, so it was stopped rather than left waiting. Send it again. "+heldSay, held, heldWhere())
 	}
 	return fmt.Sprintf("magpie held this request for %s without routing it to any provider, so it was stopped rather than left waiting. Send it again. "+heldSay, held, heldWhere())
 }

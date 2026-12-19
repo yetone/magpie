@@ -55,7 +55,7 @@ func (waitingMasker) Writer(w http.ResponseWriter) (http.ResponseWriter, func())
 	return w, func() {}
 }
 
-// #3682: with Settings → Privacy's local model on, a request the model
+// #3682: with Settings → Privacy & Security's local model on, a request the model
 // was still reading at 2 minutes was answered 504, its work thrown away,
 // and so every time it was sent again (480 KB on an RX 470/580 takes the
 // model 90s, and its turn waits for the requests ahead). Masking's time no

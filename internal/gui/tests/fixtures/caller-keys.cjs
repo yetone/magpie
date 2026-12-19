@@ -49,7 +49,7 @@ function fixture(lang, theme, events, options = {}) {
     ...(container().containerHost ? { lanContainerHost: container().containerHost } : {}),
     ...(lan && options.lazyCat ? { lanLazyCat: options.lazyCat, ...(options.lazyCatBox ? { lanLazyCatBox: true } : {}) } : {}), fx: { rate: 7.2, at: new Date().toISOString() },
     ...(options.publicURL ? { gateway: "http://127.0.0.1:3999", ...publicURL() } : {}),
-    // options.settings: more of settings.json, as Settings › Privacy's masking
+    // options.settings: more of settings.json, as Settings › Privacy & Security's masking
     ...(options.settings || {}) });
   const rows = [
     { callerKeyId: "laptop", callerKeyName: "Laptop", in: 100, out: 10, cost: 0.1 },

@@ -40,7 +40,7 @@ Thanks to [Kimi](https://usemagpie.ai/go/kimi-cn/readme) for supporting magpie a
 - **买过的套餐汇成一池**：你登录着的 Claude、ChatGPT、Copilot、Gemini、Grok 订阅，按 key 卖的 Coding Plan（GLM、Kimi Code、火山方舟、百炼、阶跃星辰），按量付费的 key 和本地模型。每个 Agent 都能用其中任何一个。
 - **任意 Agent 用任意模型**，在一张表里选。magpie 只改 Agent 配置里该改的那一个键。
 - **额度用完也不断**：同一个服务商的下一个账号自动接上，路由组还能换到别的模型或服务商，Agent 看不到报错。只有一个账号又没建路由组时，没有可换的，报错会原样回给 Agent。
-- **密钥不出你的电脑**：在 **设置 → 隐私** 打开脱敏后（默认关闭），提示词里的密钥、密码、邮箱，在请求离开电脑前就在本地脱敏，回复里再换回原值。
+- **密钥不出你的电脑**：在 **设置 → 隐私与安全** 打开脱敏后（默认关闭），提示词里的密钥、密码、邮箱，在请求离开电脑前就在本地脱敏，回复里再换回原值。
 
 如果你用不止一个 Agent、不止一个 provider 或不止一个账号，它就适合你。如果你只用一个 Agent、只用它自家的订阅，而且够用，那就不需要 magpie。
 
@@ -75,7 +75,7 @@ magpie tool generate_image "一只喜鹊，水彩" -o hero.png   # 直接调用 
 magpie tui                                      # 全部功能，在终端里
 ```
 
-magpie 通过读取智能体的登录信息（Claude Code 和 Codex 的文件、钥匙串）找到它们登录的订阅。不想让它读取，可以在 设置 → 隐私 里关闭「订阅账号」，或运行 `magpie accounts discovery off`（`on` 重新开启）。`MAGPIE_NO_ACCOUNTS=1` 只对这一次运行关闭，不改动保存的设置。API Key 服务商不受影响。`MAGPIE_NO_KEYCHAIN=1` 只让这一次运行不碰系统钥匙串（macOS 钥匙串、Linux 的 Secret Service、Windows 凭据管理器）：不读、不写、不删任何条目，保存在文件里的登录（比如 Codex 的 `auth.json`）照常读取。
+magpie 通过读取智能体的登录信息（Claude Code 和 Codex 的文件、钥匙串）找到它们登录的订阅。不想让它读取，可以在 设置 → 隐私与安全 里关闭「订阅账号」，或运行 `magpie accounts discovery off`（`on` 重新开启）。`MAGPIE_NO_ACCOUNTS=1` 只对这一次运行关闭，不改动保存的设置。API Key 服务商不受影响。`MAGPIE_NO_KEYCHAIN=1` 只让这一次运行不碰系统钥匙串（macOS 钥匙串、Linux 的 Secret Service、Windows 凭据管理器）：不读、不写、不删任何条目，保存在文件里的登录（比如 Codex 的 `auth.json`）照常读取。
 
 ## 支持的 Agent
 
@@ -146,7 +146,7 @@ Agent 会把读到的东西放进提示词：一个 `.env`、一份配置、一�
 | **看得见** | **观测 › 脱敏** 列出它改过的每个请求，厂商实际收到了什么，左右对照；设置里的 **试一试** 能看一段文字会变成什么 |
 | **你说了算** | 机密和个人信息各自开关，更细的类型（护照、IBAN、MAC、公网 IP…），自己的词和规则，以及找到值后是 **脱敏**、只 **提醒**，还是 **拦截** |
 
-代价：模型看到的是 `{{API_KEY_…}}` 而不是 key，所以针对值本身的任务（比如这个 token 为什么被拒）没法做，这类值可以加进 **从不脱敏**。规则偶尔会判错，在脱敏页一眼就能看到。默认关闭，在 **设置 → 隐私** 里打开。专门留作示例的域名（`example.com`、`.test`、`.invalid`）下的邮箱不会脱敏。
+代价：模型看到的是 `{{API_KEY_…}}` 而不是 key，所以针对值本身的任务（比如这个 token 为什么被拒）没法做，这类值可以加进 **从不脱敏**。规则偶尔会判错，在脱敏页一眼就能看到。默认关闭，在 **设置 → 隐私与安全** 里打开。专门留作示例的域名（`example.com`、`.test`、`.invalid`）下的邮箱不会脱敏。
 
 ### Provider
 
@@ -295,7 +295,7 @@ magpie plugin options model-map '{"mapping": {"fast": "deepseek/deepseek-chat"}}
 
 ## 隐私
 
-你的提示词、回复、密钥和账号只发给你用的供应商；打开[隐私脱敏](#隐私脱敏)后，其中的密钥连供应商也收不到。`web_fetch` 读取的网页由 magpie 自己读取；如果你在 **设置 → 模型 → 联网搜索 → 网页读取方式** 里选了插件提供的搜索 API，网页的 URL 会发给那个 API 的供应商（只有公网地址的 URL，本机或局域网的地址从不发出）。正式版 magpie 每天告诉我们一次它在用：一个随机 ID、版本和系统，以及用了哪些 agent、供应商和模型，只用 magpie 自己的 ID（你自己添加的供应商只记作 `custom`），装了 Discover 里的哪些插件、用了资源库市场里的哪些 MCP 服务器（只用市场 ID）、导入了 usemagpie.ai 上分享的哪些路由组、规则和指令（只用分享 ID），用于显示每个的在用人数，以及添加供应商页和插件页里排在最前的合作伙伴每天被展示、打开和添加的次数、插件页每天被打开的次数（只有次数）。不发送名称、URL、账号、密钥、提示词和用量。可以在 **设置 → 隐私** 里关掉一部分或全部，也可以设 `DO_NOT_TRACK=1`。magpie 启动的、或写进 agent 配置的 MCP 服务器，会被要求不发送它们自己的遥测：设置 `DO_NOT_TRACK=1`，以及已知服务器各自读取的变量（chrome-devtools-mcp、codegraph 等）；你在服务器上自己设的值会保留，在 **资源库 → MCP → 高级** 里可以关掉。合作伙伴的官网和获取 Key 链接经 `usemagpie.ai/go/…` 跳转并计一次点击，usemagpie.ai 也统计合作伙伴列表的拉取次数；这是服务器本身看到的，不受设置影响，不记录 ID 和 IP。插件、导入链接和库里的图标经 `usemagpie.ai/api/icon` 获取，图标所在的服务器只看到 Cloudflare 的地址，看不到你的 IP；这台服务器只转发图片，不计数也不记录。你分享的 Artifact、路由组、规则或指令会发到 usemagpie.ai，之后的每个版本也会，直到你停止分享；分享的路由组里你自己添加的供应商只记作 `custom`，不含任何密钥。访客在分享的页面上用邮箱登录时，验证码经 Cloudflare Email Service 发送；网站只保存邮箱地址的哈希，不保存地址本身。[隐私页](https://usemagpie.ai/docs/zh/privacy)列出了 magpie 自己发出的所有内容，附示例和每个开关；规则见[参考文档](docs/reference.md#counting-users)。
+你的提示词、回复、密钥和账号只发给你用的供应商；打开[隐私脱敏](#隐私脱敏)后，其中的密钥连供应商也收不到。`web_fetch` 读取的网页由 magpie 自己读取；如果你在 **设置 → 模型 → 联网搜索 → 网页读取方式** 里选了插件提供的搜索 API，网页的 URL 会发给那个 API 的供应商（只有公网地址的 URL，本机或局域网的地址从不发出）。正式版 magpie 每天告诉我们一次它在用：一个随机 ID、版本和系统，以及用了哪些 agent、供应商和模型，只用 magpie 自己的 ID（你自己添加的供应商只记作 `custom`），装了 Discover 里的哪些插件、用了资源库市场里的哪些 MCP 服务器（只用市场 ID）、导入了 usemagpie.ai 上分享的哪些路由组、规则和指令（只用分享 ID），用于显示每个的在用人数，以及添加供应商页和插件页里排在最前的合作伙伴每天被展示、打开和添加的次数、插件页每天被打开的次数（只有次数）。不发送名称、URL、账号、密钥、提示词和用量。可以在 **设置 → 隐私与安全** 里关掉一部分或全部，也可以设 `DO_NOT_TRACK=1`。magpie 启动的、或写进 agent 配置的 MCP 服务器，会被要求不发送它们自己的遥测：设置 `DO_NOT_TRACK=1`，以及已知服务器各自读取的变量（chrome-devtools-mcp、codegraph 等）；你在服务器上自己设的值会保留，在 **资源库 → MCP → 高级** 里可以关掉。合作伙伴的官网和获取 Key 链接经 `usemagpie.ai/go/…` 跳转并计一次点击，usemagpie.ai 也统计合作伙伴列表的拉取次数；这是服务器本身看到的，不受设置影响，不记录 ID 和 IP。插件、导入链接和库里的图标经 `usemagpie.ai/api/icon` 获取，图标所在的服务器只看到 Cloudflare 的地址，看不到你的 IP；这台服务器只转发图片，不计数也不记录。你分享的 Artifact、路由组、规则或指令会发到 usemagpie.ai，之后的每个版本也会，直到你停止分享；分享的路由组里你自己添加的供应商只记作 `custom`，不含任何密钥。访客在分享的页面上用邮箱登录时，验证码经 Cloudflare Email Service 发送；网站只保存邮箱地址的哈希，不保存地址本身。[隐私页](https://usemagpie.ai/docs/zh/privacy)列出了 magpie 自己发出的所有内容，附示例和每个开关；规则见[参考文档](docs/reference.md#counting-users)。
 
 ## 社区
 

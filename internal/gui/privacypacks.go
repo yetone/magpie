@@ -2,7 +2,7 @@ package gui
 
 import "github.com/yetone/magpie/internal/pii"
 
-// privacyGroupJSON is one rule pack's group under Settings › Privacy.
+// privacyGroupJSON is one rule pack's group under Settings › Privacy & Security.
 type privacyGroupJSON struct {
 	ID         string                `json:"id"`
 	Name       string                `json:"name"`

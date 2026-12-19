@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings › Privacy's Masked words are drawn as dots until Show
+// Settings › Privacy & Security's Masked words are drawn as dots until Show
 // (noahhrreion on Discord: a screen share showed the words kept from
 // vendors), as a provider's key is. Each word's row and the add box stay
 // text boxes, so an IME still writes into them; Show reveals them and

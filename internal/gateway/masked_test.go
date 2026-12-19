@@ -17,7 +17,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 )
 
-// A masked request is recorded for Settings → Privacy: each value by its
+// A masked request is recorded for Settings → Privacy & Security: each value by its
 // placeholder, kind and the finder that found it, the text around it as
 // the vendor saw it, and the route and call say how much was masked. The
 // record never holds a value.

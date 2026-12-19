@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings › Privacy's Masked words and Never mask take many words at once
+// Settings › Privacy & Security's Masked words and Never mask take many words at once
 // (acmilan_ on Discord: adding them one by one was slow). Import… opens a
 // box under the list; what is pasted there, a word a line or split at
 // commas, is added after the words the list has, a word already in it or

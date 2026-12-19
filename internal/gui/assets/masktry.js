@@ -1,4 +1,4 @@
-// Settings › Privacy's Try it row (renderMaskTry): text typed here is
+// Settings › Privacy & Security's Try it row (renderMaskTry): text typed here is
 // masked as a request would be now, and shown as the vendor would get it,
 // with what was found and what would be done. It is sent to this magpie
 // only, kept nowhere, and nothing of it is remembered

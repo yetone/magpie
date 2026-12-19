@@ -10,7 +10,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 )
 
-// imageReaderJSON is Settings › Privacy's "Read images with a local
+// imageReaderJSON is Settings › Privacy & Security's "Read images with a local
 // model" (rigentei on X): PP-OCR's state (pii.OCRStatus: on disk, its
 // size, a download under way or the last one's error), whether it is on
 // (on disk, or downloading, and not turned off: settings.ImageReaderSystem),

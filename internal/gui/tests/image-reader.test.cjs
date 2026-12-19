@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings › Privacy's Read images with a local model (rigentei on X: it
+// Settings › Privacy & Security's Read images with a local model (rigentei on X: it
 // was a row named PP-OCRv6 with Download and Delete model; asked to look
 // like Find with a local model): PP-OCR, a reader for the text in images
 // that runs on this computer, picked in the app's menu (PP-OCRv6 alone so

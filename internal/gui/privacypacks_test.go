@@ -12,7 +12,7 @@ import (
 	"github.com/yetone/magpie/internal/plugin"
 )
 
-// A privacyRules plugin's categories reach Settings › Privacy as one group
+// A privacyRules plugin's categories reach Settings › Privacy & Security as one group
 // with a switch each, named in the page's language.
 func TestPrivacyGroupsFromRulePacks(t *testing.T) {
 	sandboxHome(t)

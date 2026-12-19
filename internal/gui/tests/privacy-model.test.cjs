@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings → Privacy's local masking model (#1977): a row under the masking
+// Settings → Privacy & Security's local masking model (#1977): a row under the masking
 // switches, there while either is on. On downloads the model, its progress
 // shown and a Cancel beside it; once it is on, the row says where it runs.
 // Off, a downloaded model can be deleted, after asking. What it says while

@@ -25,7 +25,7 @@ func onPath(t *testing.T, names ...string) {
 	t.Setenv("PATH", bin)
 }
 
-// OipsAnthony on X: Settings › Privacy turns off every agent's telemetry,
+// OipsAnthony on X: Settings › Privacy & Security turns off every agent's telemetry,
 // over each agent's own row, an agent found later too; off again, each
 // agent is back to its own row's choice, and a value of the user's own is
 // never written over.

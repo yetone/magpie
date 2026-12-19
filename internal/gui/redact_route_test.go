@@ -13,7 +13,7 @@ import (
 )
 
 // The model requests masking would change go to instead (jessyoungyu on
-// X) is set on its own: Settings › Privacy lists only models whose every
+// X) is set on its own: Settings › Privacy & Security lists only models whose every
 // route goes unmasked, on this computer or the network; one that would
 // reach a vendor is refused with the reason; Off clears it; and the
 // general save leaves it as it was.

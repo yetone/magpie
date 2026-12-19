@@ -1,4 +1,4 @@
-// Settings › Privacy's Models folder (MetalHqa on X: on Windows both local
+// Settings › Privacy & Security's Models folder (MetalHqa on X: on Windows both local
 // models went onto the C: drive): where they are downloaded, under an
 // Advanced fold since it is set once. Move… picks a folder in the system's
 // picker and the models are moved there in the background, copied and

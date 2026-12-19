@@ -574,7 +574,7 @@ type settingsJSON struct {
 	// runs and what of it is in use (builtins.go)
 	Builtins []builtinJSON `json:"builtins"`
 	// PrivacyGroups are the rule packs of the plugins that are on:
-	// Settings › Privacy lists each under Mask personal data, with a
+	// Settings › Privacy & Security lists each under Mask personal data, with a
 	// switch for every category (pluginrules.go).
 	PrivacyGroups []privacyGroupJSON `json:"privacyGroups,omitempty"`
 	// ImageReader is the reader masking reads the text in images with
@@ -704,13 +704,13 @@ type settingsJSON struct {
 	// (RedactRouteTo): those whose every route is set to go unmasked
 	// (gateway.MaskRoute)
 	MaskRouteModels []modelRef `json:"maskRouteModels"`
-	// every masking setting as Settings › Privacy's Copy writes it
+	// every masking setting as Settings › Privacy & Security's Copy writes it
 	// (masking.ExportText), and its fingerprint (masking.Fingerprint),
 	// which two magpies that mask alike share; "" when nothing is masked
 	MaskingSet   string `json:"maskingSet"`
 	MaskingPrint string `json:"maskingPrint"`
 	// the providers the user set to Send requests unmasked
-	// (provider.SkipsRedaction), listed in Settings › Privacy, each a way
+	// (provider.SkipsRedaction), listed in Settings › Privacy & Security, each a way
 	// to its editor, so the switch is found from where masking is
 	// (CrazyMouse_TT on X)
 	UnmaskedProviders []modelRef `json:"unmaskedProviders"`
@@ -4575,7 +4575,7 @@ func state() stateJSON {
 			aj.TwinCode = true
 		}
 		if a.Telemetry != nil {
-			// Settings › Privacy's switch for every agent reaches one
+			// Settings › Privacy & Security's switch for every agent reaches one
 			// found since as it is seen
 			all := agent.TelemetryAllOff()
 			var allErr error

@@ -1,7 +1,7 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // The masking alert (Must2333 on X: 我还希望能即时的知道发生了替换，但不是
 // 通过随时监控网关的方式) is with masking's other settings: first under
-// Settings › Privacy › When a value is found. It sat in Settings › Usage
+// Settings › Privacy & Security › When a value is found. It sat in Settings › Usage
 // (nb5p on Discord: 这个脱敏提醒被放到额度设置里了，害得我找半天没找到),
 // then on the Masking page, away from every other masking setting (the
 // scattered settings audit after netube99 on X). Off to begin with; On
@@ -86,7 +86,7 @@ async function open(engine, width, lang, posts, featuresOff, t, name, where = "?
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of Object.keys(words)) {
     for (const width of [900, 380]) {
-      test(`${engine} ${lang} ${width}px: the masking alert is turned on and off in Settings › Privacy`, async (t) => {
+      test(`${engine} ${lang} ${width}px: the masking alert is turned on and off in Settings › Privacy & Security`, async (t) => {
         const posts = [];
         const { page, errors } = await open(engine, width, lang, posts, [], t, "mask-alert", "?view=settings&tab=privacy");
         const posted = async (n) => { for (let i = 0; i < 100 && posts.length < n; i++) await page.waitForTimeout(20); assert.equal(posts.length, n, "posts"); return posts[n - 1]; };

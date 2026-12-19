@@ -1,6 +1,6 @@
 package agent
 
-// Every agent's telemetry off, from Settings › Privacy (OipsAnthony on X:
+// Every agent's telemetry off, from Settings › Privacy & Security (OipsAnthony on X:
 // "支持统一关闭所有 Agent 的遥测功能，这个统一管理的地方优先级最高").
 // settings.AgentTelemetryOff is above each agent's own Telemetry row:
 //
@@ -34,11 +34,11 @@ import (
 // from writing one file at once.
 var telemetryAllMu sync.Mutex
 
-// ErrTelemetryAllOff: an agent's own row while Settings › Privacy turns
+// ErrTelemetryAllOff: an agent's own row while Settings › Privacy & Security turns
 // every agent's telemetry off.
-var ErrTelemetryAllOff = errors.New("Settings › Privacy turns off every agent's telemetry; turn that off first")
+var ErrTelemetryAllOff = errors.New("Settings › Privacy & Security turns off every agent's telemetry; turn that off first")
 
-// TelemetryAllOff says whether Settings › Privacy's switch is on, read
+// TelemetryAllOff says whether Settings › Privacy & Security's switch is on, read
 // without a copy (each poll asks).
 func TelemetryAllOff() bool {
 	s, err := settings.SharedChecked()
@@ -76,7 +76,7 @@ func keepTelemetryOff(t *Telemetry) error {
 	return nil
 }
 
-// SetTelemetryAll saves Settings › Privacy's switch and carries it out:
+// SetTelemetryAll saves Settings › Privacy & Security's switch and carries it out:
 // on, every agent found here is turned off; off, each the switch turned
 // off is turned back on. The setting is saved whatever an agent says; the
 // error names each agent that couldn't follow, and why.

@@ -103,7 +103,7 @@ func TestPPOCRWhenDownloaded(t *testing.T) {
 	}
 }
 
-// Settings › Privacy's "Read images with a local model" turned off has
+// Settings › Privacy & Security's "Read images with a local model" turned off has
 // images read by the system's own reader with PP-OCR on disk, and lets a
 // loaded PP-OCR go; turned on, PP-OCR reads them again. It is off only
 // where the user turned it off: with nothing saved, a downloaded PP-OCR

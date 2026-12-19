@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings › Privacy's "Sent unmasked" (CrazyMouse_TT on X wanted masking
+// Settings › Privacy & Security's "Sent unmasked" (CrazyMouse_TT on X wanted masking
 // off for their own model and found no way to): the providers set to Send
 // requests unmasked, each a button that opens its editor, where the switch
 // shows ticked under Advanced; with none, the row says where the switch

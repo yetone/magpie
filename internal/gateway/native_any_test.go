@@ -335,7 +335,7 @@ func TestNativeAnyRefusesPagesWithoutAKey(t *testing.T) {
 	}
 }
 
-// With Settings › Privacy masking, a secret in the body never reaches
+// With Settings › Privacy & Security masking, a secret in the body never reaches
 // the vendor and comes back in the answer; a body that isn't JSON can't
 // be masked, so it isn't sent.
 func TestNativeAnyMasks(t *testing.T) {

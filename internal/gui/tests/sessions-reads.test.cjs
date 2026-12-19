@@ -4,7 +4,7 @@
 // user says (sessions/manage's reads.asked false), the Sessions page shows
 // the consent first: the agents found, each with a switch of its own, off;
 // Allow selected stays off until one is picked and saves those picked,
-// Allow all saves every agent and those found later. Settings › Privacy
+// Allow all saves every agent and those found later. Settings › Privacy & Security
 // has a row for agents found later and one per agent, each saved alone.
 // An agent found after a choice that names its agents (baysonfox on X:
 // Antigravity 2.0 installed after allow selected) is asked about once on
@@ -298,7 +298,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   });
   for (const [lang, width] of [["en", 900], ["zh", 420], ["zh-TW", 420], ["ja", 420], ["de", 390]]) {
     const w = words[lang];
-    test(`${engine} ${lang} ${width}px: Settings › Privacy changes each agent's reading later`, async (t) => {
+    test(`${engine} ${lang} ${width}px: Settings › Privacy & Security changes each agent's reading later`, async (t) => {
       const { page, errors } = await open(engine, width, t);
       const store = { asked: true, all: true, found: found().map((f) => ({ ...f, on: true })), named: {} }, posts = [];
       await page.route("**/*", serve(lang, store, posts));

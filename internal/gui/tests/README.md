@@ -2467,7 +2467,7 @@ with a click, with no left-border accent. The copy button beside it
 says it was copied. Open again is still there, and nothing scrolls. The
 checks run in English and Chinese, in Chromium and WebKit.
 
-`signin-link-only.test.cjs` checks Settings › Privacy › Sign-in pages (max2020
+`signin-link-only.test.cjs` checks Settings › Privacy & Security › Sign-in pages (max2020
 on Discord, who signs in from a separate fingerprint browser). "Open sign-in
 pages in the browser" is On by default, and Off saves signInLinkOnly without
 moving the page or scrolling sideways, at 900px and 360px. A sign-in the
@@ -2921,7 +2921,7 @@ table's row of the provider's accounts is their mean alone. In all five language
 and the Usage page at 1200px and 560px, on Chromium and WebKit, the API
 faked; `MAGPIE_ASSETS` selects older assets to see it fail.
 
-`segs-contrast.test.cjs` reads every Off / On control on Settings › Privacy
+`segs-contrast.test.cjs` reads every Off / On control on Settings › Privacy & Security
 (big_yooooo on X: in the dark theme the chosen side couldn't be told from
 the other). In dark the chosen option's thumb is lighter than its track by
 1.5:1 or more (it was darker, 1.14:1), in light it stands off by its edge,
@@ -3309,7 +3309,7 @@ node --test internal/gui/tests/omp-profile-connect.test.cjs
 hides the accounts on screen too (inaction on Discord): until Hide accounts is
 chosen on a computer it follows the setting, so Usage's email address is
 blurred and its button pressed; an address shown on purpose with the button
-stays shown; on Settings › Privacy, turning Mask personal data on turns Hide
+stays shown; on Settings › Privacy & Security, turning Mask personal data on turns Hide
 accounts on, and Privacy's own Hide accounts row says so and turns it off,
 without scrolling. English and Chinese, Chromium and WebKit.
 

@@ -1,4 +1,4 @@
-// Account discovery off (#1535, MaxHaiCom): with Settings → Privacy's
+// Account discovery off (#1535, MaxHaiCom): with Settings → Privacy & Security's
 // "Subscription accounts" off, `magpie accounts discovery off`, or
 // MAGPIE_NO_ACCOUNTS=1, magpie reads no agent's sign-in — no
 // ~/.claude/.credentials.json, ~/.codex/auth.json, Copilot, Cursor, Kiro,
@@ -26,7 +26,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 )
 
-var errAccountDiscoveryOff = errors.New("subscription accounts are off in magpie (Settings › Privacy, or `magpie accounts discovery on`)")
+var errAccountDiscoveryOff = errors.New("subscription accounts are off in magpie (Settings › Privacy & Security, or `magpie accounts discovery on`)")
 
 // discoveryOff is whether agents' sign-ins are left unread; see above.
 func discoveryOff() bool { return settings.AccountDiscoveryOff() }

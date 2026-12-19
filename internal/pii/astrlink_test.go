@@ -414,7 +414,7 @@ func TestGuardPanicFailsOnlyItsRequest(t *testing.T) {
 	}
 }
 
-// Now says when AstrLink Guard runs under Rosetta, for Settings → Privacy
+// Now says when AstrLink Guard runs under Rosetta, for Settings → Privacy & Security
 // to say why it is slow (cdredfox on Discord: 150% of a core in the Intel
 // build on Apple silicon); Privacy Filter's pf-serve is Apple silicon's
 // there (target), so it says nothing.

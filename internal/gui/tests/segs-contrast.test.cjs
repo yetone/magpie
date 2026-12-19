@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// big_yooooo on X: in the dark theme Settings › Privacy's Off / On controls
+// big_yooooo on X: in the dark theme Settings › Privacy & Security's Off / On controls
 // didn't say which side was chosen. The chosen option's thumb was --card
 // (#232327) on the --pill track (#2d2d33): darker than the option beside
 // it, 1.14:1, so the chosen side read as a hole and the other as the lit

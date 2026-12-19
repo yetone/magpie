@@ -6,7 +6,7 @@
 // accounts, keys, prompts or usage go. With that part, usemagpie.ai is
 // told which of the plugins Discover lists are installed here, for
 // Discover's counts (plugins.go), and which routing groups shared there
-// were imported here, for its gallery's (groupshare.Report). Settings → Privacy turns it off,
+// were imported here, for its gallery's (groupshare.Report). Settings → Privacy & Security turns it off,
 // and so do DO_NOT_TRACK=1 and MAGPIE_NO_STATS=1; a build from source
 // never sends it.
 package stats

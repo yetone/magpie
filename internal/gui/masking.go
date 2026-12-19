@@ -151,7 +151,7 @@ func (s *maskSearcher) takes(v maskrec.Value) bool {
 	return hit
 }
 
-// maskingRoutes are Settings → Privacy's record of what masking swapped:
+// maskingRoutes are Settings → Privacy & Security's record of what masking swapped:
 //   - GET /api/masking/summary?days= is maskrec.Sum;
 //   - GET /api/masking/records?before=&limit=&kind=&by=&agent=&provider=&blocked=&q=
 //     a page of records, newest first (kind may list several, split by
@@ -184,7 +184,7 @@ func (s *maskSearcher) takes(v maskrec.Value) bool {
 // tells what a request said: no value, no snip and no request as sent
 // (teller, hidesMaskedText), as after a restart.
 func maskingRoutes(mux *http.ServeMux) {
-	// Settings › Privacy's Import of every masking setting (masking.Set),
+	// Settings › Privacy & Security's Import of every masking setting (masking.Set),
 	// as another magpie's Copy wrote it: in place of this one's, the rest
 	// of the settings kept, all of it or none (eachg0 on X)
 	mux.HandleFunc("POST /api/masking/import", func(rw http.ResponseWriter, r *http.Request) {
@@ -201,7 +201,7 @@ func maskingRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(rw, settingsState())
 	})
-	// Settings › Privacy's Export › Save as a file (JenrySun on X): Masked
+	// Settings › Privacy & Security's Export › Save as a file (JenrySun on X): Masked
 	// words or Never mask as saved, a word a line, as Import… takes them
 	// back, written to Downloads beside any earlier one
 	mux.HandleFunc("POST /api/masking/words/export", func(rw http.ResponseWriter, r *http.Request) {

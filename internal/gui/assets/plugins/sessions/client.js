@@ -577,7 +577,7 @@ magpie.plugin("sessions", (ctx) => {
     const name = el("span", "sm-record-name", t("Record gateway conversations"));
     name.id = "smRecordName";
     sw.setAttribute("aria-labelledby", name.id);
-    // how long and how much: Settings › Privacy › Advanced (gatewayKeepWords)
+    // how long and how much: Settings › Privacy & Security › Advanced (gatewayKeepWords)
     const keep = gatewayKeepWords(keptAs());
     words.append(name, el("span", "sm-record-sub", t(on
       ? "On: what agents send through the gateway, and the replies, are kept on this computer only, {keep}, to read under each gateway session"
@@ -619,7 +619,7 @@ magpie.plugin("sessions", (ctx) => {
   // sessions magpie may read (data.reads.asked), it reads none of them and
   // this card comes first: the agents found here, each with its own
   // switch, off; Allow selected reads those picked, and Allow all every
-  // agent, those found later too. Settings › Privacy changes it later.
+  // agent, those found later too. Settings › Privacy & Security changes it later.
   // In gateway mode no agent's files here are read (reads.gateway), so
   // there is nothing to ask.
   const consentApplies = () => data?.reads && data.reads.asked === false && !data.reads.gateway;
@@ -635,7 +635,7 @@ magpie.plugin("sessions", (ctx) => {
     card.setAttribute("role", "group");
     card.setAttribute("aria-labelledby", title.id);
     const words = el("div", "sm-consent-words");
-    words.append(title, el("p", "sm-consent-sub", t("magpie reads no agent's session history until you allow it. Pick the agents whose sessions this page may show; what magpie's gateway served is counted either way. You can change this in Settings › Privacy.")));
+    words.append(title, el("p", "sm-consent-sub", t("magpie reads no agent's session history until you allow it. Pick the agents whose sessions this page may show; what magpie's gateway served is counted either way. You can change this in Settings › Privacy & Security.")));
     card.append(words);
     if (found.length) {
       const list = el("div", "sm-consent-list");
@@ -702,7 +702,7 @@ magpie.plugin("sessions", (ctx) => {
   // showed only what came through the gateway): a choice that names its
   // agents reads no other, so the page asks about each such agent once
   // (reads.found[].new). Allow names it on, Keep off names it off; either
-  // way it isn't asked about again, and Settings › Privacy changes it.
+  // way it isn't asked about again, and Settings › Privacy & Security changes it.
   const laterFound = () => data?.reads?.asked && !data.reads.gateway ? (data.reads.found || []).filter((x) => x.new) : [];
   let laterBusy = false;
 
@@ -839,7 +839,7 @@ magpie.plugin("sessions", (ctx) => {
     tr.append(svg(TRASH, 13, 1.4), el("span", "", t("Trash")));
     if (data?.trash.length) tr.append(el("em", "", String(data.trash.length)));
     tr.onclick = () => { trashOn = !trashOn; selecting = false; picked.clear(); draw(); speedsOn(); };
-    // which agents' history is read is Settings › Privacy's (the scattered
+    // which agents' history is read is Settings › Privacy & Security's (the scattered
     // settings audit after netube99 on X); gateway mode reads none there.
     // How long recorded conversations are kept is Privacy's Advanced
     // (wangdepan on X), named wherever the recording card shows. The

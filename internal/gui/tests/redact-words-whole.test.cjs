@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings › Privacy's "Whole words only" (acmilan_ on Discord): a row under
+// Settings › Privacy & Security's "Whole words only" (acmilan_ on Discord): a row under
 // Masked words in any case, Off unless the user turned it on, so an
 // existing user's words are found inside longer ones as before. A click on
 // On saves redactWordsWhole with the words, any case and the rest of the

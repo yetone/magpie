@@ -42,7 +42,7 @@ var (
 )
 
 // RuleCategory is one switch a plugin's rule pack adds under
-// Settings › Privacy, with the id its setting is saved under.
+// Settings › Privacy & Security, with the id its setting is saved under.
 type RuleCategory struct {
 	ID      string
 	Name    plugin.Localized

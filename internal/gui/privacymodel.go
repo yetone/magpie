@@ -11,7 +11,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 )
 
-// privacyModelJSON is Settings → Privacy's local masking model: whether it
+// privacyModelJSON is Settings → Privacy & Security's local masking model: whether it
 // is on (masking.ModelWanted: the user's, or the default), the model masking uses (or would, turned on) with its own status
 // (downloaded, downloading, where it runs) and threshold (the one the
 // user set, else its default), and every model there is to pick, with

@@ -23,7 +23,7 @@ import (
 
 // maskingFor is the masker for a request whose caller is ctx's, and the
 // ctx to mask on. A key's own setting (access.Key.Redact, y0ngb1n on X)
-// holds where Settings › Privacy says otherwise: off sends the key's
+// holds where Settings › Privacy & Security says otherwise: off sends the key's
 // requests as they are, on masks them with the settings' own rules, or the
 // default ones (masking.WithForced) where the settings mask nothing. A
 // request with no key follows the settings. Every place that masks what
@@ -206,7 +206,7 @@ func hitsOf(hits []gwmw.Hit) maskHits {
 }
 
 // maskBlocked is a request held back: it has a value of a kind the user
-// set to block (Settings › Privacy). It names the kind and the value's
+// set to block (Settings › Privacy & Security). It names the kind and the value's
 // hint, never the value.
 type maskBlocked struct{ hit gwmw.Hit }
 
@@ -215,7 +215,7 @@ func (e maskBlocked) Error() string {
 	if e.hit.Head != "" {
 		one = e.hit.Head + "…, " + one
 	}
-	return fmt.Sprintf("magpie held this request back: Settings › Privacy blocks %s, and it has one (%s). Nothing was sent.", e.hit.Kind, one)
+	return fmt.Sprintf("magpie held this request back: Settings › Privacy & Security blocks %s, and it has one (%s). Nothing was sent.", e.hit.Kind, one)
 }
 
 // blocked is the error for hits with a value to hold the request back
@@ -290,7 +290,7 @@ func maskedAsOf(ctx context.Context) string {
 // unmasked is its own.
 //
 // A magpie that sends a request masked by its own model as written
-// (Settings › Privacy's route, maskRouteFor) needs its own pass to know
+// (Settings › Privacy & Security's route, maskRouteFor) needs its own pass to know
 // there was something to mask, so it masks again.
 func maskedBefore(r *http.Request) (string, bool) {
 	c := callerOf(r)

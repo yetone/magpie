@@ -1,7 +1,7 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // When the system blocks magpie's notifications, or can't show them, every
 // row that sets an alert says so beside it: Settings › Usage's alerts did,
-// the Masking alert in Settings › Privacy didn't, and on a computer with
+// the Masking alert in Settings › Privacy & Security didn't, and on a computer with
 // a pointer both were held out of sight with the line explaining the row,
 // for the card the pointer brings. And Bark's row says it gets every
 // notification magpie shows, even while the system's are off, since

@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings › Privacy's "Instead of masking, send to" (jessyoungyu on X:
+// Settings › Privacy & Security's "Instead of masking, send to" (jessyoungyu on X:
 // 「{{百度}}这家公司怎么样」 can't be answered from a placeholder): a row
 // while anything is masked, Off unless the user set it, so every request
 // is masked as before. Its button opens the app menu (never a native

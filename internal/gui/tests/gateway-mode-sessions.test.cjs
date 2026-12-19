@@ -4,7 +4,7 @@
 // this computer's agents' files (ownSessionsOff). The server says so with
 // reads.gateway, so the page never asks which agents' history to read
 // (there is none to read), its empty state speaks of the gateway's
-// sessions, and Settings › Privacy leaves out the rows for agents' session
+// sessions, and Settings › Privacy & Security leaves out the rows for agents' session
 // history. Every language, Chromium and WebKit, a narrow window; the API
 // is faked.
 const assert = require("node:assert/strict");
@@ -104,7 +104,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await fits(page, "#view-sessions");
       assert.deepEqual(errors, []);
     });
-    test(`${engine} ${lang} ${width}px: Settings › Privacy has no rows for this computer's session history in gateway mode`, async (t) => {
+    test(`${engine} ${lang} ${width}px: Settings › Privacy & Security has no rows for this computer's session history in gateway mode`, async (t) => {
       const { page, errors } = await open(engine, width, t);
       const asked = [];
       page.on("request", (r) => { if (new URL(r.url()).pathname === "/api/sessions/reads") asked.push(r.method()); });

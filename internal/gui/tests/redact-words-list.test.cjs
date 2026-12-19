@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings › Privacy's Masked words as a list, a word a row (noahhrreion on
+// Settings › Privacy & Security's Masked words as a list, a word a row (noahhrreion on
 // Discord: many words were hard to keep in one small box). Words saved by
 // the one box before are drawn a row each, untouched until edited; the add
 // box takes a word, or several split at commas as the box did, and keeps

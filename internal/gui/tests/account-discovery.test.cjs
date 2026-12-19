@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings → Privacy → Subscription accounts (#1535, MaxHaiCom): whether
+// Settings → Privacy & Security → Subscription accounts (#1535, MaxHaiCom): whether
 // magpie reads the agents' own sign-ins (Claude Code's and Codex's files,
 // the Keychain) at all. On by default; Off first asks, naming the
 // subscriptions it stops (#1761: a click that didn't mean it left a user with

@@ -50,7 +50,7 @@ type Model struct {
 // HasNPU reports whether this computer has an Intel NPU the model tried to use.
 func (m *Model) HasNPU() bool { return m.hasNPU }
 
-// Backend is what reads the model now, as Settings › Privacy names it:
+// Backend is what reads the model now, as Settings › Privacy & Security names it:
 // via "CoreML" on the device its compute plan puts most of the program
 // on ("Neural Engine", "GPU" or "CPU"; "" where the plan can't be read),
 // via "Level Zero" on an Intel NPU, or bert.go on the CPU (via ""), and

@@ -1,4 +1,4 @@
-// Package masking is Settings → Privacy's masking as the gateway's masker
+// Package masking is Settings → Privacy & Security's masking as the gateway's masker
 // (gwmw.Masker): secrets, personal data and the user's own words go to a
 // vendor as placeholders (internal/redact), and come back as they were.
 // It reads the settings on each call. plugins/redact serves it.
@@ -82,7 +82,7 @@ func optionsCtx(ctx context.Context) redact.Options {
 		// until the model is on disk the rules mask alone, and nothing is
 		// held back for a download (it is started here); a plugin's model
 		// whose plugin is off or whose files are gone is the same, with
-		// nothing to download (Settings → Privacy says so)
+		// nothing to download (Settings → Privacy & Security says so)
 		m := picked(st)
 		if m.Installed() {
 			o.MinScore = pii.Threshold(st.RedactModelScore, m)
@@ -416,7 +416,7 @@ func find(ctx context.Context, m pii.Model, texts []string) ([][]redact.Found, e
 	}
 }
 
-// ModelOn says Settings → Privacy's local model masks requests, as the
+// ModelOn says Settings → Privacy & Security's local model masks requests, as the
 // user turned it on: only then is a request held back for a model that
 // fails, and waited for it strictWait (model's strict).
 func ModelOn() bool { return settings.Shared().RedactModel }
@@ -546,7 +546,7 @@ func images(body []byte, o redact.Options, st settings.Settings, hits *[]gwmw.Hi
 		imgs[i].Type, imgs[i].Data = r.Type, r.Data
 	}
 	if unread != nil && st.RedactImagesStrict {
-		panic(fmt.Errorf("an image's text couldn't be read (%v), and Settings › Privacy holds a request back for that", unread))
+		panic(fmt.Errorf("an image's text couldn't be read (%v), and Settings › Privacy & Security holds a request back for that", unread))
 	}
 	return redact.WithImages(body, imgs)
 }

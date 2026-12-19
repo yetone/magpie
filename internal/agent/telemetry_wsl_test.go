@@ -8,7 +8,7 @@ import (
 
 // #7460 (Nine499): with Claude Code in WSL, its telemetry switches went to
 // Windows' C:\Users\<user>\.claude\settings.json. The WSL agent has its own
-// switch, in the distro's settings.json, and Settings › Privacy's switch
+// switch, in the distro's settings.json, and Settings › Privacy & Security's switch
 // for every agent reaches it there; Windows' file is never made. A distro
 // that stopped is never started for it, and what the switch wrote there is
 // taken out once it runs again.
@@ -65,7 +65,7 @@ func TestTelemetryInWSL(t *testing.T) {
 	}
 	keys("its row on", false)
 
-	// Settings › Privacy's switch for every agent
+	// Settings › Privacy & Security's switch for every agent
 	if err := SetTelemetryAll(true); err != nil {
 		t.Fatal(err)
 	}

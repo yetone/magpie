@@ -129,7 +129,7 @@ func (m *externalModel) unavailable() error {
 	name := m.name
 	m.mu.Unlock()
 	if name == "" {
-		return errors.New("the plugin's local masking model is unavailable: turn its plugin on in Plugins, or pick another model in Settings → Privacy")
+		return errors.New("the plugin's local masking model is unavailable: turn its plugin on in Plugins, or pick another model in Settings → Privacy & Security")
 	}
 	if m.launch.Weightless {
 		return fmt.Errorf("the local masking model %s is unavailable: its launcher is not installed", name)

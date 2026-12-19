@@ -1,7 +1,7 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // Sign-in pages kept out of the default browser (max2020 on Discord: they
 // sign in from a separate, fingerprint browser, and magpie opening the page
-// in the default one shows the vendor that browser). Settings → Privacy →
+// in the default one shows the vendor that browser). Settings → Privacy & Security →
 // Sign-in pages has "Open sign-in pages in the browser", On by default; Off
 // saves signInLinkOnly. A sign-in the server says it kept to its link
 // (linkOnly) opens no page in a browser tab either, says so, and offers its

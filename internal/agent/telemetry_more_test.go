@@ -133,7 +133,7 @@ func TestPiForksHaveNoTelemetry(t *testing.T) {
 	}
 }
 
-// Settings › Privacy reaches them too.
+// Settings › Privacy & Security reaches them too.
 func TestTelemetryAllReachesMoreAgents(t *testing.T) {
 	home, _ := telemetryHome(t, ".config/crush/crush.json", `{}`)
 	onPath(t, "crush", "kimi", "goose", "pi", "cline")

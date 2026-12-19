@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings › Privacy's "Keep a key's form" (Charles Cao on X): a row right
+// Settings › Privacy & Security's "Keep a key's form" (Charles Cao on X): a row right
 // under Mask secrets while secrets are masked, none while they aren't, Off
 // unless the user turned it on, so a key goes as a placeholder as before.
 // A click on On saves redactShape with the rest of the settings as they

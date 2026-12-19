@@ -793,7 +793,7 @@ in the usage plugin's `page.js`: Count / Don't count, the same posts).
 An agent turned off in Settings before `kept` existed has no entry and
 is asked once (`TestSessionReadsUncheckedAgentAskedAgain`,
 `TestSessionReadsTurnedOffNotAskedAgain`).
-Settings › Privacy, *Agents' session history* (`renderSessionReads` in
+Settings › Privacy & Security, *Agents' session history* (`renderSessionReads` in
 the sessions plugin's `settings.js`), has *Agents found later* (`all`, sent with each listed agent
 at the value its row shows) and a row per agent.
 `magpie sessions read [on|off all|<agent>…]` shows and changes the same
@@ -833,7 +833,7 @@ answer turns it resets the sessions' caches and the stats
 (`forgetOwnSessions`), as `POST /api/settings/gateway-mode` does at once.
 `/api/sessions/reads` says `gateway: true` then: the Sessions page asks
 nothing, its empty state says the sessions shown are those of other
-computers' agents that use this gateway, and Settings › Privacy leaves
+computers' agents that use this gateway, and Settings › Privacy & Security leaves
 *Agents' session history* out. A session is listed only when its
 requests name one in a header (`sessionOf`: `X-Magpie-Session`, or the
 agent's own, `sessionHeaders`), under the agent its User-Agent names

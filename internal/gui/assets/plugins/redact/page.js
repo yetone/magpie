@@ -134,23 +134,26 @@ function drawMaskCard() {
   const head = el("div", "msk-head"), words = el("div", "msk-title");
   words.append(el("h2", "", t("Kept from vendors")),
     el("span", "msk-sub", on ? t("Masked on this computer before each request left it, and put back in each answer") : t("Masking is off: requests go to vendors as they are")));
-  head.append(words, el("span", "grow"));
+  // the controls go under the words together, never one beside a
+  // squeezed title and the rest a row lower (Datenschutz & Sicherheit)
+  const acts = el("div", "msk-acts");
+  head.append(words, el("span", "grow"), acts);
   if (!on) {
     const b = el("button", "text", t("Turn on masking"));
     b.type = "button";
     b.onclick = maskTurnOn;
-    head.append(b);
+    acts.append(b);
   } else {
     // back to its settings (netube99 on X), unless Turn off goes there
     if (!maskSettings().redactWords?.length) {
       const set = el("button", "link", t("Settings") + " › " + $("#setTab-privacy").textContent);
       set.type = "button";
       set.onclick = (e) => openSettingsAt(e, "privacy", "#redactList .row");
-      head.append(set);
+      acts.append(set);
     }
-    head.append(maskOffButton());
+    acts.append(maskOffButton());
   }
-  if (sum?.requests || maskDays === 30) head.append(segs([["7", t("7 days")], ["30", t("30 days")]], String(maskDays), (v) => {
+  if (sum?.requests || maskDays === 30) acts.append(segs([["7", t("7 days")], ["30", t("30 days")]], String(maskDays), (v) => {
     maskDays = +v;
     try { localStorage.setItem("magpie.maskDays", v); } catch {}
     maskLoad(true)?.then(() => { drawMaskCard(); drawMaskList(); });
@@ -197,7 +200,7 @@ function maskOffCard(box) {
   b.type = "button";
   b.onclick = maskTurnOn;
   const also = el("span", "msk-also");
-  const link = el("button", "text", t("Settings › Privacy"));
+  const link = el("button", "text", t("Settings › Privacy & Security"));
   link.type = "button";
   link.onclick = (e) => openSettingsAt(e, "privacy");
   also.append(el("span", "", t("You can also change it in")), link);
@@ -216,7 +219,7 @@ function maskNone() {
     return box;
   }
   box.append(el("span", "", t("Only keys, passwords and tokens are masked now, and a request that carries one shows here as it goes. Emails and phone numbers are masked once Mask personal data is on, in")));
-  const link = el("button", "text", t("Settings › Privacy"));
+  const link = el("button", "text", t("Settings › Privacy & Security"));
   link.type = "button";
   link.onclick = (e) => openSettingsAt(e, "privacy");
   box.append(" ", link);
@@ -255,7 +258,7 @@ function maskChecked(sum) {
 }
 // the way off, beside the way on (ZekeXiao on X: "脱敏好像只有一个打开
 // 开关，不能关？"). Both switches go off at once. Your own words mask with neither
-// on, and only Settings › Privacy can take them out, so with words the
+// on, and only Settings › Privacy & Security can take them out, so with words the
 // button opens it there, and says so, rather than leave the page
 // saying off while words still mask
 function maskOffButton() {
@@ -263,7 +266,7 @@ function maskOffButton() {
   const b = el("button", "text", t(words ? "Turn off in Settings" : "Turn off masking"));
   b.type = "button";
   if (words) {
-    b.title = t("Your own masked words still mask until you take them out, in Settings › Privacy");
+    b.title = t("Your own masked words still mask until you take them out, in Settings › Privacy & Security");
     b.onclick = (e) => openSettingsAt(e, "privacy");
     return b;
   }
@@ -977,7 +980,7 @@ function maskActsOn(mark, x, o) {
   };
 }
 // maskValueMenu: Copy puts the value itself on the clipboard; Never mask
-// adds it to Settings › Privacy's list of that name (/api/masking/allow,
+// adds it to Settings › Privacy & Security's list of that name (/api/masking/allow,
 // the same list), so new messages send it as written while the ones sent
 // before stay masked and the vendor's cache of them still matches
 // (redact's allowkept.go, NicoleS76448271 on X). A value of the user's
@@ -1037,7 +1040,7 @@ function maskContent(r, o, info) {
   // a restart (rigentei on X, magpie in Docker)
   const hidden = !!r.hidden && !known && !r.blocked;
   const gone = !snips || r.blocked ? ""
-    : hidden ? (gatewayMode ? t("magpie keeps none of what requests said") : t("Show request content is off in Settings › Privacy: magpie keeps none of what requests said"))
+    : hidden ? (gatewayMode ? t("magpie keeps none of what requests said") : t("Show request content is off in Settings › Privacy & Security: magpie keeps none of what requests said"))
     : o.unread && !known ? t("magpie couldn't read this request's text or its values just now, so only what the vendor saw can be shown.")
     : snips.length ? (o.vals.size
       ? t("This request's whole text is no longer in memory: magpie keeps it for the newest requests only. The lines around each value are still here.")
@@ -1060,7 +1063,7 @@ function maskContent(r, o, info) {
   if (gone) {
     const p = sec.appendChild(el("p", "msk-gone", gone));
     if (hidden && !gatewayMode) {
-      const go = el("button", "text", t("Settings › Privacy"));
+      const go = el("button", "text", t("Settings › Privacy & Security"));
       go.type = "button";
       go.onclick = (e) => openSettingsAt(e, "privacy", "#hideRequestTextRow");
       p.append(" ", go);

@@ -23,7 +23,7 @@ if (gwParams.get("connect") === "1") connectFolded = false;
 const expandedCalls = new Set(); // recent-call ids whose wire bodies are open
 const callBodies = new Map(); // callRow → its bodies, read when it is opened (#1521)
 // Show request content as the bodies were read (llxth1 on X): switched
-// in Settings › Privacy, the bodies read before go; null, read before
+// in Settings › Privacy & Security, the bodies read before go; null, read before
 // the settings were, which go once they are (it was on in gateway mode)
 let hidRead = prefs ? !!prefs.requestTextHidden : null;
 const wireOpen = new Set(); // recent-call ids whose HTTP headers are open
@@ -1561,8 +1561,8 @@ function sseBodyPanel(label, raw, truncated, id) {
 // but in gateway mode, where they are other people's (TuChuan9527 on X)
 function hiddenContentNote() {
   if (gatewayMode) return el("div", "none call-hidden", t("magpie keeps none of what requests said"));
-  const p = el("div", "none call-hidden", t("Show request content is off in Settings › Privacy: magpie keeps none of what requests said"));
-  const go = el("button", "text", t("Settings › Privacy"));
+  const p = el("div", "none call-hidden", t("Show request content is off in Settings › Privacy & Security: magpie keeps none of what requests said"));
+  const go = el("button", "text", t("Settings › Privacy & Security"));
   go.type = "button";
   go.onclick = (e) => { e.stopPropagation(); openSettingsAt(e, "privacy", "#hideRequestTextRow"); };
   p.append(" ", go);

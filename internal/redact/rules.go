@@ -9,7 +9,7 @@ import (
 	"github.com/yetone/magpie/internal/lazyre"
 )
 
-// Rule is one the user added (Settings → Privacy) for a secret magpie's own
+// Rule is one the user added (Settings → Privacy & Security) for a secret magpie's own
 // rules don't know, a gateway's key say (#195): what its placeholders are
 // called, and the prefix its values start with or a pattern for them. Its
 // values are masked with the secrets, as they are: the same placeholder

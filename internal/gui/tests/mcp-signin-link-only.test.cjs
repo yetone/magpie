@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// hkxhkxhkx on X: with Settings › Privacy › "Open sign-in pages in the
+// hkxhkxhkx on X: with Settings › Privacy & Security › "Open sign-in pages in the
 // browser" off (signInLinkOnly), an account's sign-in kept to its link, but
 // an MCP server's OAuth sign-in from the Library still opened the default
 // browser. Now /api/library/mcp-signin answers linkOnly and opens nothing,

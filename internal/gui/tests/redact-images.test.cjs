@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings › Privacy's "Text in images" (rigentei on X): a row under how
+// Settings › Privacy & Security's "Text in images" (rigentei on X): a row under how
 // values are found, On unless the user turned it off, with Unavailable
 // beside it where this computer has no reader for an image's text. A click
 // on Off saves redactImagesOff with the rest of the settings as they were,

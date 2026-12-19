@@ -1,7 +1,7 @@
 // Package imgmask covers what masking finds in the text of an image a
 // request carries: the image's words are read on this computer (PP-OCR
 // once it is downloaded, ppocr.go, else each system's own reader), the
-// values Settings → Privacy masks are found in them by the same rules as
+// values Settings → Privacy & Security masks are found in them by the same rules as
 // in text (redact.Drawn), and each one is painted over with a solid box
 // as tight as the reader tells where its characters are (not the rest of
 // a word or a line it shares), with the placeholder it would go as in

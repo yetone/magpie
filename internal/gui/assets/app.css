@@ -5301,7 +5301,7 @@ body.panel #find { display: none; }
 #privacyModelRow .badge.new { margin-left: 7px; background: var(--accent-soft); color: var(--accent); }
 
 /* masking's shared marks: a kind's dot, a placeholder in its kind's colour,
-   and a label row (Settings › Privacy's Try it, Insights › Masking) */
+   and a label row (Settings › Privacy & Security's Try it, Insights › Masking) */
 .mo-lh { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
 .mo-lh .grow { flex: 1; }
 .mo-dotc { flex: none; width: 7px; height: 7px; border-radius: 50%; }

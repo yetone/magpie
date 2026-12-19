@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings › Privacy › Advanced: where Privacy Filter runs (gunmu0721 on
+// Settings › Privacy & Security › Advanced: where Privacy Filter runs (gunmu0721 on
 // X: it ran on the small card his display is on, filled its memory and
 // lagged). The fold's "Runs the model on" picks, by the app's menu (no
 // native select), Automatic, each GPU pf-serve lists with its memory, or

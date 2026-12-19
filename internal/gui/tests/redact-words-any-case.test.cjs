@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings › Privacy's "Masked words in any case" (ZoeCats on Discord): a row
+// Settings › Privacy & Security's "Masked words in any case" (ZoeCats on Discord): a row
 // under Masked words, Off unless the user turned it on, so an existing
 // user's words are matched as written as before. A click on On saves
 // redactWordsAnyCase with the words and the rest of the settings as they

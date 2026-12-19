@@ -18,7 +18,7 @@ import (
 // Where Privacy Filter runs (gunmu0721 on X: on the small card his
 // display is on, it filled its memory and the screen lagged). The user
 // picks one of the GPUs pf-serve sees (pf-serve --devices), or the CPU, in
-// Settings › Privacy › Advanced; settings.RedactModelDevice keeps it. Left
+// Settings › Privacy & Security › Advanced; settings.RedactModelDevice keeps it. Left
 // unset, pf-serve picks: since serveTag pf-v5 the discrete GPU with the
 // most memory, where before it was the first in Vulkan's order.
 

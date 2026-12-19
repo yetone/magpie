@@ -67,8 +67,8 @@ function server(lang, posts, { web = false, size = 100 } = {}) {
 
 const TABS = ["general", "usage", "network", "models", "privacy", "otel", "sync", "about"];
 const L = {
-  en: ["General", "Allowances", "Network and sharing", "Models", "Privacy", "Observability", "Sync and backup", "About"],
-  zh: ["常规", "额度", "网络与共享", "模型", "隐私", "可观测性", "同步与备份", "关于"],
+  en: ["General", "Allowances", "Network and sharing", "Models", "Privacy & Security", "Observability", "Sync and backup", "About"],
+  zh: ["常规", "额度", "网络与共享", "模型", "隐私与安全", "可观测性", "同步与备份", "关于"],
 };
 const LABEL = { en: "Settings", zh: "设置" };
 // what each part shows: an element of its own rows, drawn by the page

@@ -19,7 +19,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 )
 
-// Settings → Privacy reads what masking swapped: the summary, the records
+// Settings → Privacy & Security reads what masking swapped: the summary, the records
 // newest first, one record, and a value only while the masker remembers
 // it; a placeholder it never made says nothing.
 func TestMaskingRecordsAPI(t *testing.T) {
@@ -254,7 +254,7 @@ func TestMaskingRecordsSearch(t *testing.T) {
 	}
 }
 
-// Try it under Settings › Privacy shows what a request would send: with
+// Try it under Settings › Privacy & Security shows what a request would send: with
 // Keep a key's form on, a made-up key of the same form, not a
 // placeholder.
 func TestMaskingPreviewKeepsKeyForm(t *testing.T) {

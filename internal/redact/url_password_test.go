@@ -73,7 +73,7 @@ func TestURLPasswordWrittenElsewhereGoesAsWritten(t *testing.T) {
 // A password not written elsewhere in its URL is a password still, of
 // whatever look: masked there, and as known wherever it is next. A word
 // that is also a project's name is masked with it then: that is the
-// user's password, and Settings › Privacy's Passwords row (Warn) or
+// user's password, and Settings › Privacy & Security's Passwords row (Warn) or
 // Never mask lets it go.
 func TestURLPasswordStillMasked(t *testing.T) {
 	Forget()

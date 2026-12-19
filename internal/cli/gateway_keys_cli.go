@@ -1129,7 +1129,7 @@ func gatewayKeyRouting(out io.Writer, args []string) error {
 	return err
 }
 
-// gatewayKeyRedact shows or sets whether Settings › Privacy's masking
+// gatewayKeyRedact shows or sets whether Settings › Privacy & Security's masking
 // applies to a key's requests (access.Key.Redact, y0ngb1n on X):
 //
 //	magpie gateway-key redact <id>                      its setting
@@ -1153,7 +1153,7 @@ func gatewayKeyRedact(out io.Writer, args []string) error {
 		return fmt.Errorf("Key not found")
 	}
 	k := keys[i]
-	word := map[string]string{"": "follows Settings › Privacy", access.RedactOn: "on", access.RedactOff: "off"}[k.Redact]
+	word := map[string]string{"": "follows Settings › Privacy & Security", access.RedactOn: "on", access.RedactOff: "off"}[k.Redact]
 	_, err = fmt.Fprintf(out, "%s: masking %s\n", k.Name, word)
 	return err
 }

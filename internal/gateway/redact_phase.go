@@ -7,7 +7,7 @@ import (
 )
 
 // phaseRedact is the phase of a request while it is masked (redactedHits,
-// maskTextHits): the rules, and Settings → Privacy's local model with its
+// maskTextHits): the rules, and Settings → Privacy & Security's local model with its
 // wait for a turn. Its route says it too (Route.Phase), so the Routing
 // page's row says masking, not routing, while it lasts (fremontdango on
 // Discord: a long Claude Code request sat as routing while it was

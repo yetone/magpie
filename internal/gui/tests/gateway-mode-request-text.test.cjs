@@ -2,7 +2,7 @@
 // Show request content in gateway mode (TuChuan9527 on X): on a gateway
 // shared with other people, what their requests said is off until the
 // admin turns it on. The server says so (requestTextHidden, with no
-// hideRequestText saved), and Settings › Privacy's switch reads Off. The
+// hideRequestText saved), and Settings › Privacy & Security's switch reads Off. The
 // Routing page's Request and response, the Gateway page's Recent calls and
 // the context window card's text view say magpie keeps none of it, with no
 // way to the switch, and the Routing page never asks to keep more of them
@@ -170,7 +170,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await item.locator(".call-body").count(), 0);
       assert.deepEqual(await look(item), clean);
 
-      // Settings › Privacy: the switch reads Off, and On is the admin's
+      // Settings › Privacy & Security: the switch reads Off, and On is the admin's
       // own choice
       await page.locator("#prefs").click();
       await openPart(page, "privacy");

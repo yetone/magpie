@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Settings › Privacy's Masking rules take many rules at once (hgk0x on X:
+// Settings › Privacy & Security's Masking rules take many rules at once (hgk0x on X:
 // with many fields to mask, adding rules one by one was slow). Import…
 // beside the row's words opens a box under its fields; what is pasted
 // there, a rule a line (a name, then a tab, =, : or comma, then the

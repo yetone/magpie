@@ -1,4 +1,4 @@
-// Settings › Privacy's Instead of masking, send to, and Masked words and
+// Settings › Privacy & Security's Instead of masking, send to, and Masked words and
 // Never mask as lists, Masked words as dots until Show (the redact
 // plugin's part of Settings). Run after app.js, whose helpers it shares
 // (el, icon, openPicker, modelOpt, prefWrite, api), and before start.js
@@ -544,7 +544,7 @@ function maskSetRow(s, sel) {
     try { area.setSelectionRange(...sel); } catch {}
   }
 }
-// renderMaskActions: Settings › Privacy's Instead of masking, what is done
+// renderMaskActions: Settings › Privacy & Security's Instead of masking, what is done
 // with each kind found (redactActions), drawn by renderRedact; moved here
 // from app.js, which carries none of the redact page
 let maskActAll = false;
@@ -648,7 +648,7 @@ function imageRows(find, s, keep, why) {
   ocrRow(s);
 }
 // privacyModelRow: the local masking model (internal/pii); its controls and
-// status live in privacymodel.js, imported when Settings › Privacy draws it.
+// status live in privacymodel.js, imported when Settings › Privacy & Security draws it.
 function privacyModelRow(box, why) {
   const r = el("div", "row pref" + (why ? " pm-wait" : ""));
   r.id = "privacyModelRow";
@@ -836,7 +836,7 @@ function ocrRow(s) {
 }
 
 // Plugins › Built-in › Masking's own line (featGo): on, with nothing
-// chosen to mask, it says so beside the way to Settings › Privacy, where
+// chosen to mask, it says so beside the way to Settings › Privacy & Security, where
 // what to mask is chosen (the scattered settings audit after netube99 on X)
 featWho.redact = (line, f) => {
   if (!f.on) return;

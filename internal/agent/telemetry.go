@@ -49,7 +49,7 @@ package agent
 // about the agent's vendor, not about magpie.
 //
 // An agent in a WSL distro has its own, in the distro's file (#7460:
-// Claude Code's in WSL had none, and Settings › Privacy's switch wrote
+// Claude Code's in WSL had none, and Settings › Privacy & Security's switch wrote
 // Windows' settings.json instead). Only a distro that runs has it: a
 // stopped one's file isn't read, which would start it (#3896), and one
 // that stopped since is asked first (wslAgent).
@@ -83,7 +83,7 @@ type TelemetryState struct {
 	// Error: why the config couldn't be read, when it couldn't (the
 	// state is then unknown)
 	Error string `json:"error,omitempty"`
-	// All: Settings › Privacy turns every agent's off, which holds this
+	// All: Settings › Privacy & Security turns every agent's off, which holds this
 	// agent's row (telemetry_all.go); AllError why it couldn't here
 	All      bool   `json:"all,omitempty"`
 	AllError string `json:"allError,omitempty"`
@@ -93,7 +93,7 @@ type TelemetryState struct {
 type Telemetry struct {
 	Get func() (TelemetryState, error)
 	Set func(off bool) error
-	// all: the stash key that says Settings › Privacy's switch for every
+	// all: the stash key that says Settings › Privacy & Security's switch for every
 	// agent turned this one off (telemetry_all.go)
 	all string
 }

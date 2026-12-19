@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// A request being masked (Settings → Privacy) says so on the Routing page
+// A request being masked (Settings → Privacy & Security) says so on the Routing page
 // (fremontdango on Discord: a long Claude Code request sat as "routing…"
 // while it was masked): its row says masking while the gateway's route for
 // it has the "redact" phase, and routing once that is over and no try is

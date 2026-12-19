@@ -2,7 +2,7 @@
 // Insights › Masking, a request opened: a masked value in its text, as
 // written here or as the vendor got it, opens a menu (yew_fence on
 // Discord): Copy copies what the value was, and Never mask puts it on
-// Settings › Privacy's Never mask list through /api/masking/allow, so the
+// Settings › Privacy & Security's Never mask list through /api/masking/allow, so the
 // next request sends it as written. A value already there, or one of the
 // user's own Masked words, says why Never mask is off. A value from
 // before a restart has nothing to copy and opens nothing. The same menu

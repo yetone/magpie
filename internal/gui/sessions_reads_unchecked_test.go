@@ -19,7 +19,7 @@ import (
 // nowhere while agy's were. An agent left off in that first choice is asked
 // about once more, on both pages; Show/Count reads it and its calls come
 // into Usage › Requests; an agent turned off on its own (Keep off,
-// Settings › Privacy) is kept off and not asked again. The app's folder is
+// Settings › Privacy & Security) is kept off and not asked again. The app's folder is
 // a real Antigravity 2.30 conversation (testdata/antigravity-2.30-tools).
 func TestSessionReadsUncheckedAgentAskedAgain(t *testing.T) {
 	for _, allow := range []bool{true, false} {
@@ -104,7 +104,7 @@ func TestSessionReadsUncheckedAgentAskedAgain(t *testing.T) {
 	}
 }
 
-// An agent turned off on its own, in Settings › Privacy or by Keep off, is
+// An agent turned off on its own, in Settings › Privacy & Security or by Keep off, is
 // the user's answer: it is not asked about again, under either first choice.
 func TestSessionReadsTurnedOffNotAskedAgain(t *testing.T) {
 	for _, all := range []bool{true, false} {

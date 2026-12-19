@@ -1298,7 +1298,7 @@ function gatewayRoutingBadge(k) {
   return b;
 }
 
-// A key's masking (y0ngb1n on X): as Settings › Privacy says, always on, or
+// A key's masking (y0ngb1n on X): as Settings › Privacy & Security says, always on, or
 // off for a device the user trusts. A request with no key (this
 // computer's own) follows the settings. A key that follows them says what
 // they do now (CNSA0422 on X: a bare "Masking" read as off, while the
@@ -1317,7 +1317,7 @@ function gatewayRedactBadge(k) {
   const s = prefs || state?.settings;
   const now = own || (s ? (s.redact || s.redactPersonal || s.redactWords?.length ? "on" : "off") : "");
   b.textContent = t(now === "on" ? "Masking on" : now === "off" ? "Masking off" : "Masking");
-  b.title = t(own === "on" ? "This key's requests are always masked" : own === "off" ? "This key's requests are never masked" : "This key's requests are masked as Settings › Privacy says");
+  b.title = t(own === "on" ? "This key's requests are always masked" : own === "off" ? "This key's requests are never masked" : "This key's requests are masked as Settings › Privacy & Security says");
   b.setAttribute("aria-label", t("Masking"));
   b.setAttribute("aria-haspopup", "menu");
   b.setAttribute("aria-expanded", "false");

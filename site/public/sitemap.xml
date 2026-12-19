@@ -32,7 +32,7 @@
 <url><loc>https://usemagpie.ai/docs/contributors</loc><lastmod>2026-12-14</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/copilot-cli</loc><lastmod>2026-11-11</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/copilot-jetbrains</loc><lastmod>2026-11-12</lastmod></url>
-<url><loc>https://usemagpie.ai/docs/copilot</loc><lastmod>2026-11-11</lastmod></url>
+<url><loc>https://usemagpie.ai/docs/copilot</loc><lastmod>2026-12-18</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/craft-agents</loc><lastmod>2026-11-11</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/crush</loc><lastmod>2026-11-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/cursor-private-inference</loc><lastmod>2026-11-11</lastmod></url>
@@ -67,7 +67,7 @@
 <url><loc>https://usemagpie.ai/docs/local-models</loc><lastmod>2026-12-05</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/lody</loc><lastmod>2026-11-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/longcat</loc><lastmod>2026-11-11</lastmod></url>
-<url><loc>https://usemagpie.ai/docs/masking</loc><lastmod>2026-12-03</lastmod></url>
+<url><loc>https://usemagpie.ai/docs/masking</loc><lastmod>2026-12-18</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/mcp-router</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/minimax</loc><lastmod>2026-11-11</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/miniq</loc><lastmod>2026-11-12</lastmod></url>
@@ -100,7 +100,7 @@
 <url><loc>https://usemagpie.ai/docs/pi</loc><lastmod>2026-11-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/plugins</loc><lastmod>2026-12-18</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/prime-agent</loc><lastmod>2026-11-12</lastmod></url>
-<url><loc>https://usemagpie.ai/docs/privacy</loc><lastmod>2026-12-04</lastmod></url>
+<url><loc>https://usemagpie.ai/docs/privacy</loc><lastmod>2026-12-18</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/quota</loc><lastmod>2026-12-04</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/qwen-code</loc><lastmod>2026-11-30</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/qwen</loc><lastmod>2026-11-11</lastmod></url>
@@ -113,7 +113,7 @@
 <url><loc>https://usemagpie.ai/docs/shelley</loc><lastmod>2026-11-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/siliconflow</loc><lastmod>2026-11-11</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/snow-cli</loc><lastmod>2026-11-11</lastmod></url>
-<url><loc>https://usemagpie.ai/docs/start</loc><lastmod>2026-12-15</lastmod></url>
+<url><loc>https://usemagpie.ai/docs/start</loc><lastmod>2026-12-18</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/stepcode</loc><lastmod>2026-11-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/stepfun</loc><lastmod>2026-11-29</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/subscriptions</loc><lastmod>2026-12-11</lastmod></url>
@@ -159,7 +159,7 @@
 <url><loc>https://usemagpie.ai/docs/zh/contributors</loc><lastmod>2026-12-14</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/copilot-cli</loc><lastmod>2026-11-11</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/copilot-jetbrains</loc><lastmod>2026-11-12</lastmod></url>
-<url><loc>https://usemagpie.ai/docs/zh/copilot</loc><lastmod>2026-11-11</lastmod></url>
+<url><loc>https://usemagpie.ai/docs/zh/copilot</loc><lastmod>2026-12-18</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/craft-agents</loc><lastmod>2026-11-11</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/crush</loc><lastmod>2026-11-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/cursor-private-inference</loc><lastmod>2026-11-11</lastmod></url>
@@ -194,7 +194,7 @@
 <url><loc>https://usemagpie.ai/docs/zh/local-models</loc><lastmod>2026-12-05</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/lody</loc><lastmod>2026-11-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/longcat</loc><lastmod>2026-11-11</lastmod></url>
-<url><loc>https://usemagpie.ai/docs/zh/masking</loc><lastmod>2026-12-03</lastmod></url>
+<url><loc>https://usemagpie.ai/docs/zh/masking</loc><lastmod>2026-12-18</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/mcp-router</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/minimax</loc><lastmod>2026-11-11</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/miniq</loc><lastmod>2026-11-12</lastmod></url>
@@ -227,7 +227,7 @@
 <url><loc>https://usemagpie.ai/docs/zh/pi</loc><lastmod>2026-11-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/plugins</loc><lastmod>2026-12-18</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/prime-agent</loc><lastmod>2026-11-12</lastmod></url>
-<url><loc>https://usemagpie.ai/docs/zh/privacy</loc><lastmod>2026-12-04</lastmod></url>
+<url><loc>https://usemagpie.ai/docs/zh/privacy</loc><lastmod>2026-12-18</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/quota</loc><lastmod>2026-12-04</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/qwen-code</loc><lastmod>2026-11-30</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/qwen</loc><lastmod>2026-11-11</lastmod></url>
@@ -240,7 +240,7 @@
 <url><loc>https://usemagpie.ai/docs/zh/shelley</loc><lastmod>2026-11-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/siliconflow</loc><lastmod>2026-11-11</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/snow-cli</loc><lastmod>2026-11-11</lastmod></url>
-<url><loc>https://usemagpie.ai/docs/zh/start</loc><lastmod>2026-12-15</lastmod></url>
+<url><loc>https://usemagpie.ai/docs/zh/start</loc><lastmod>2026-12-18</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/stepcode</loc><lastmod>2026-11-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/stepfun</loc><lastmod>2026-11-29</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/zh/subscriptions</loc><lastmod>2026-12-11</lastmod></url>
@@ -286,7 +286,7 @@
 <url><loc>https://usemagpie.ai/docs/ja/contributors</loc><lastmod>2026-12-14</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/copilot-cli</loc><lastmod>2026-11-11</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/copilot-jetbrains</loc><lastmod>2026-11-12</lastmod></url>
-<url><loc>https://usemagpie.ai/docs/ja/copilot</loc><lastmod>2026-11-11</lastmod></url>
+<url><loc>https://usemagpie.ai/docs/ja/copilot</loc><lastmod>2026-12-18</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/craft-agents</loc><lastmod>2026-11-11</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/crush</loc><lastmod>2026-11-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/cursor-private-inference</loc><lastmod>2026-11-11</lastmod></url>
@@ -320,7 +320,7 @@
 <url><loc>https://usemagpie.ai/docs/ja/local-models</loc><lastmod>2026-12-05</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/lody</loc><lastmod>2026-11-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/longcat</loc><lastmod>2026-11-11</lastmod></url>
-<url><loc>https://usemagpie.ai/docs/ja/masking</loc><lastmod>2026-12-03</lastmod></url>
+<url><loc>https://usemagpie.ai/docs/ja/masking</loc><lastmod>2026-12-18</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/mcp-router</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/minimax</loc><lastmod>2026-11-11</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/miniq</loc><lastmod>2026-11-12</lastmod></url>
@@ -353,7 +353,7 @@
 <url><loc>https://usemagpie.ai/docs/ja/pi</loc><lastmod>2026-11-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/plugins</loc><lastmod>2026-12-18</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/prime-agent</loc><lastmod>2026-11-12</lastmod></url>
-<url><loc>https://usemagpie.ai/docs/ja/privacy</loc><lastmod>2026-12-04</lastmod></url>
+<url><loc>https://usemagpie.ai/docs/ja/privacy</loc><lastmod>2026-12-18</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/quota</loc><lastmod>2026-12-04</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/qwen-code</loc><lastmod>2026-11-30</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/qwen</loc><lastmod>2026-11-11</lastmod></url>
@@ -366,7 +366,7 @@
 <url><loc>https://usemagpie.ai/docs/ja/shelley</loc><lastmod>2026-11-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/siliconflow</loc><lastmod>2026-11-11</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/snow-cli</loc><lastmod>2026-11-11</lastmod></url>
-<url><loc>https://usemagpie.ai/docs/ja/start</loc><lastmod>2026-12-15</lastmod></url>
+<url><loc>https://usemagpie.ai/docs/ja/start</loc><lastmod>2026-12-18</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/stepcode</loc><lastmod>2026-11-12</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/stepfun</loc><lastmod>2026-11-29</lastmod></url>
 <url><loc>https://usemagpie.ai/docs/ja/subscriptions</loc><lastmod>2026-12-11</lastmod></url>

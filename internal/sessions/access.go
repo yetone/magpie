@@ -191,7 +191,7 @@ func setReads(all *bool, agents map[string]bool, every bool) error {
 			}
 			r.Agents[a] = on
 			// an agent turned off on its own (all not sent: Keep off,
-			// Settings › Privacy) is kept off and not asked about again;
+			// Settings › Privacy & Security) is kept off and not asked about again;
 			// one left off in the first choice's list is (Kept)
 			switch {
 			case on:
