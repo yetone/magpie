@@ -498,7 +498,11 @@ whether Fast ran or not, so from it those are left empty too. The JSON
 log keeps them as `tier_asked`, `tier_sent` and `tier_served`, and each
 try in `/v1/magpie/route` has `tier` and `tier_served`. A request's row
 on the Requests page shows them as Service tier (asked, sent when it
-differs, answered). Then
+differs, answered), and the list puts a bolt after the model of a
+request sent Fast (`priority`, Claude's `fast`, or a reply that named
+`priority`), two for Ultrafast, after the model served where a narrow
+window leaves Sent out; a Fast only asked for has none (`ledFast` in
+the Usage page's `page.js`). Then
 `upstream_stop`, why the upstream said its reply ended, in its own
 words (`stop`, `tool_calls`, `end_turn`, a Responses reply's
 `completed`), empty when it said none; a request's row on the Requests

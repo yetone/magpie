@@ -2217,6 +2217,13 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 /* its longer header, the cache included, takes a second line before a column goes */
 .led.tight th.in-all { white-space: normal; word-break: keep-all; }
 .led.tight .model, .led.tight .where { max-width: 160px; }
+/* a request sent Fast or Ultrafast: its bolt after the model sent (Moer on
+   Discord), and after the one served while the Sent column is left out.
+   The name takes the ellipsis; the bolt keeps its place and the row its
+   height */
+.led .led-fast { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.led .led-fast > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.led:not(.tight) .led-fast-alt .fast-tag { display: none; }
 .led.tight th, .led.tight td { padding-left: 6px; padding-right: 6px; }
 .led.tighter .price-reference, .led.tight2 .lc-opt2 { display: none; }
 /* the first token, under the duration while its own column is left out */
@@ -3135,8 +3142,8 @@ body .foot .status.lift { white-space: normal; overflow-wrap: anywhere; text-ove
 .pop li .fast:hover { color: var(--accent); background: var(--pill-hover); }
 .pop li .fast.on { color: var(--accent); }
 .pop li .fast.on path { fill: currentColor; }
-.field .fast-tag { display: inline-flex; flex: none; color: var(--accent); }
-.field .fast-tag path { fill: currentColor; }
+:is(.field, .led) .fast-tag { display: inline-flex; flex: none; color: var(--accent); }
+:is(.field, .led) .fast-tag path { fill: currentColor; }
 .ag-open .field .fast-tag { order: 1; }
 /* a model's load by it, as its picker row says it (axelburks on Discord) */
 .field .badge.load { flex: none; padding: 0 4px; font-size: 9px; line-height: 14px; }
@@ -3147,7 +3154,7 @@ body .foot .status.lift { white-space: normal; overflow-wrap: anywhere; text-ove
 /* Ultrafast (#1954): two bolts, overlapped to fit the bolt's place */
 .bolts { display: inline-flex; align-items: center; }
 .bolts svg + svg { margin-left: -8px; }
-.field .fast-tag .bolts svg + svg { margin-left: -6px; }
+:is(.field, .led) .fast-tag .bolts svg + svg { margin-left: -6px; }
 .pop.explained li { height: auto; padding: 7px 8px; white-space: normal; align-items: flex-start; }
 .pop.explained li .option-words { flex-direction: column; align-items: flex-start; gap: 2px; }
 .pop.explained li .n { flex: none; overflow: visible; line-height: 1.4; }
