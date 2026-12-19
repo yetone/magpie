@@ -321,6 +321,13 @@ func usedPast(q SubscriptionQuota, share float64, now time.Time) bool {
 	return false
 }
 
+// claudeUsedUp says a Claude account is used up: Claude Code said it hit
+// its limit (out), or a window of its reading q is at 100% (its "Extra
+// usage" window too: it is spending overage). Codex's never is here.
+func claudeUsedUp(agent string, out, known bool, q SubscriptionQuota, now time.Time) bool {
+	return agent == "claude" && (out || known && q.Error == "" && usedPast(q, 100, now))
+}
+
 // NextLogin is the account agent should be signed in to instead of the
 // one it is on: the account magpie moved it off, once that has room again
 // (back); else, when the one it is on is spent, the first of its other
@@ -439,9 +446,14 @@ func NextLogin(ctx context.Context, agent string) (from, to string, back, ok boo
 	// one the user signed the agent in to themselves stays while it is
 	// spent: moved off at once, their sign-in was undone at the next look
 	// (hey_akie on X). Found with room, it is moved on as any other once
-	// it runs out (sign_in_chosen.go)
-	if !keep && choseSignIn(agent, from) {
-		if !known || q.Error != "" || out || q.Held || usedPast(q, share, now) || capped(from, q) {
+	// it runs out (sign_in_chosen.go). A Claude account used up (a window
+	// at 100%, or Claude Code said it hit its limit) is moved on to one
+	// with room all the same: Claude Code answers nothing on it but "You've
+	// hit your limit", or spends its extra usage, and the user signed in
+	// to it when every account was out was left there a week after another
+	// had room again (the owner). A Codex account goes on on its credits.
+	if !keep && choseSignIn(agent, from) && !claudeUsedUp(agent, out, known, q, now) {
+		if !known || q.Error != "" || q.Held || usedPast(q, share, now) || capped(from, q) {
 			return "", "", false, false
 		}
 		forgetChosenSignIn(agent)

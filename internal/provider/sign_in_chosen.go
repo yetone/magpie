@@ -9,7 +9,11 @@ package provider
 // /login, or Use and switch in magpie — is the user's word, and moving it
 // off at once undid what they had just done. Such an account is moved off
 // only once a look has found it with room since: it runs out again from
-// there, as any other.
+// there, as any other. A Claude account used up (a window at 100%, or
+// Claude Code said it hit its limit) is moved on to one with room at once
+// (claudeUsedUp): Claude Code can do nothing on it, and one signed in to
+// while every account was out was otherwise kept there for a week after
+// another had room again.
 //
 // What the agent was signed in to at the last look is kept (Seen), so a
 // change since that isn't magpie's own switch is told apart. With none
@@ -99,7 +103,11 @@ func noteSignIn(agent string) {
 	changeSignInSeen(agent, func(s *signInSeen) {
 		if s.Seen != "" && !strings.EqualFold(s.Seen, on) {
 			s.Chose = on
-			log.Printf("%s: signed in to %s, not by magpie's switch: magpie leaves it there while it is spent, and moves it on once it has run out after having room", agent, on)
+			if agent == "claude" {
+				log.Printf("%s: signed in to %s, not by magpie's switch: magpie leaves it there while it runs low, and moves it on to an account with room once it is used up", agent, on)
+			} else {
+				log.Printf("%s: signed in to %s, not by magpie's switch: magpie leaves it there while it is spent, and moves it on once it has run out after having room", agent, on)
+			}
 		}
 		s.Seen = on
 	})

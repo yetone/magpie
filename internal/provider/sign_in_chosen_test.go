@@ -167,11 +167,14 @@ func TestSwitchOnAgainMovesOffTheFirst(t *testing.T) {
 	}
 }
 
-// Claude Code too: Claude Code's /login, or Use in magpie, onto a spent
-// account is the user's, and it stays there.
-func TestClaudeOwnSignInToASpentAccountStays(t *testing.T) {
+// spentClaude has Claude Code signed in to a@example.com, with
+// b@example.com saved beside it; used is each account's share of its five
+// hours, noted as Claude Code's reply tells it, and cred its credentials
+// file. switched has the switch look once.
+func spentClaude(t *testing.T) (cred string, used map[string]float64, switched func() string) {
+	t.Helper()
 	home := claudeHome(t)
-	cred := claudeSignIn(t, home, time.Now().Add(time.Hour))
+	cred = claudeSignIn(t, home, time.Now().Add(time.Hour))
 	writeFile(t, filepath.Join(home, ".claude.json"), map[string]any{"oauthAccount": map[string]any{"emailAddress": "a@example.com", "accountUuid": "u-a"}})
 	rememberLogins(true)
 	loginsMu.Lock()
@@ -186,10 +189,10 @@ func TestClaudeOwnSignInToASpentAccountStays(t *testing.T) {
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("usage endpoint read: %s", r.URL)
 	}))
-	defer fake.Close()
+	t.Cleanup(fake.Close)
 	claudeBase = fake.URL // isolate puts it back
-	used := map[string]float64{"a@example.com": 99, "b@example.com": 10}
-	switched := func() string {
+	used = map[string]float64{"a@example.com": 99, "b@example.com": 10}
+	switched = func() string {
 		t.Helper()
 		loginUsageCache.Lock()
 		loginUsageCache.m = nil
@@ -206,6 +209,13 @@ func TestClaudeOwnSignInToASpentAccountStays(t *testing.T) {
 		}
 		return to
 	}
+	return cred, used, switched
+}
+
+// Claude Code too: Claude Code's /login, or Use in magpie, onto a spent
+// account is the user's, and it stays there.
+func TestClaudeOwnSignInToASpentAccountStays(t *testing.T) {
+	cred, _, switched := spentClaude(t)
 	if to := switched(); to != "b@example.com" {
 		t.Fatalf("switched to %q off a spent account", to)
 	}
@@ -220,6 +230,42 @@ func TestClaudeOwnSignInToASpentAccountStays(t *testing.T) {
 	b, _ := os.ReadFile(cred)
 	if strings.Contains(string(b), "sk-ant-ort01-b") {
 		t.Fatalf("Claude Code is signed in to b: %s", b)
+	}
+}
+
+// A Claude account the user signed Claude Code in to that is used up is
+// moved on to one with room all the same: Claude Code answers nothing on it
+// but "You've hit your limit". The owner signed in to one while every
+// account was out, and the switch left Claude Code on it, used up for its
+// week, a day after another account had room again. With none that has
+// room, it stays.
+func TestClaudeOwnSignInUsedUpMovesOn(t *testing.T) {
+	_, used, switched := spentClaude(t)
+	if to := switched(); to != "b@example.com" {
+		t.Fatalf("switched to %q off a spent account", to)
+	}
+	// every account out: the user signs in to a, and there it stays
+	used["a@example.com"], used["b@example.com"] = 100, 100
+	if err := SwitchLogin("claude", "a@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if to := switched(); to != "" {
+		t.Fatalf("switched to %s with no account that has room", to)
+	}
+	// b has room again: a, used up, is moved off
+	used["b@example.com"] = 0
+	if to := switched(); to != "b@example.com" {
+		t.Fatalf("switched to %q off the user's used-up account while b had room", to)
+	}
+
+	// Claude Code said a hit its limit, whatever its last reading says
+	used["a@example.com"] = 50
+	if err := SwitchLogin("claude", "a@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	NoteClaudeOut("a@example.com", time.Now().Add(time.Hour), "You've hit your limit", true)
+	if to := switched(); to != "b@example.com" {
+		t.Fatalf("switched to %q off the user's account Claude Code said was out", to)
 	}
 }
 
