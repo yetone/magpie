@@ -24,7 +24,7 @@ func TestPhaseTidyDeltaAllocatesNothing(t *testing.T) {
 // event, and in an event long enough to be looked into member by member.
 func TestPhaseTidyReadsEveryTypeSpelling(t *testing.T) {
 	long := strings.Repeat("long words ", 4000) // past validMemoMin
-	last := func(ev string) string {           // the type moved to the end
+	last := func(ev string) string {            // the type moved to the end
 		head, rest, _ := strings.Cut(ev, `"type":"`)
 		typ, rest, _ := strings.Cut(rest, `",`)
 		return head + rest[:len(rest)-1] + `,"type":"` + typ + `"}`
