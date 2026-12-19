@@ -39,6 +39,9 @@ func TestMain(m *testing.M) {
 		os.Exit(stateWriteAllocChild())
 	}
 	// started by TestProvidersWriteGrowsNoBufferItsSize, the same way
+	if os.Getenv(presetsWriteAllocEnv) != "" {
+		os.Exit(presetsWriteAllocChild())
+	}
 	if os.Getenv(providersWriteAllocEnv) != "" {
 		os.Exit(providersWriteAllocChild())
 	}
