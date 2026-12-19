@@ -124,7 +124,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const dlg = page.locator("dialog.action-confirm[open]");
       await dlg.waitFor();
       assert.equal(await dlg.locator(".link-host").textContent(), new URL(KEYS).host);
-      assert.deepEqual(await page.evaluate(() => window.opened), [], "opened before Open");
+      // (Sign in anyway opened the sign-in page itself, maybe still on its way)
+      await page.waitForTimeout(150);
+      assert(!(await page.evaluate((u) => window.opened.includes(u), KEYS)), "the keys page opened before Open");
       await dlg.locator("button.primary", { hasText: w.open }).click();
       await dlg.waitFor({ state: "detached" });
       await page.waitForFunction((u) => window.opened.includes(u), KEYS);
