@@ -472,6 +472,25 @@ func (a *Account) CopilotInteractions(ctx context.Context, model string) bool {
 	return a != nil && a.interactions != nil && a.interactions(ctx, model)
 }
 
+// ServesInteractions says the gateway asks model at p on Copilot's own
+// Interactions API when an Interactions request comes for it (gateway's
+// copilotIxServes), as far as the list magpie keeps says: a Copilot
+// account's model whose list named "/interactions"
+// (catalog.Model.Interactions), with no API or extra fields of the
+// user's own for it. What the gateway has been refused there since isn't
+// known here; such a request then goes on chat completions, as any
+// Interactions request magpie translates does. A list kept before
+// Interactions was read from it says nothing until it is read again.
+func (p Provider) ServesInteractions(model string) bool {
+	if p.Account == nil || p.Account.Agent != "copilot" || p.IsPlugin() || len(p.ExtraBody) > 0 {
+		return false
+	}
+	if _, set := p.ModelAPI(model); set {
+		return false
+	}
+	return slices.ContainsFunc(p.liveByID(model), func(m catalog.Model) bool { return m.Interactions })
+}
+
 func copilotSeenAPIs(model string) []Protocol {
 	copilotSeenMu.Lock()
 	defer copilotSeenMu.Unlock()

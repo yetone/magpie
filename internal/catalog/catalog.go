@@ -57,6 +57,14 @@ type Model struct {
 	// key or ChatGPT sign-in is best asked on there, or a routing group
 	// whose members are; "" when it didn't say.
 	Prefers string `json:",omitempty"`
+	// Interactions, on a model of a Copilot account's list, is set when
+	// the list names it on Google's Interactions API ("/interactions" in
+	// its supported_endpoints), where the gateway asks an Interactions
+	// request for it as it came (gateway's copilotIxServes). In magpie's
+	// own models for an agent it is that, for a model alone
+	// (provider.Provider.ServesInteractions): what Pi is given
+	// google-interactions for (wv4kvKSQAWfm4Nq on X).
+	Interactions bool `json:",omitempty"`
 	// Endpoints, in magpie's own models for an agent, are the gateway
 	// paths a request for it is relayed on as it is
 	// (provider.NativeEndpoints, /v1/models' native_endpoints); a group's

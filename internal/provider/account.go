@@ -2356,6 +2356,9 @@ func copilotModels(ctx context.Context, app copilotApp) ([]catalog.Model, error)
 			continue // not the account's to enable: it answers 403
 		}
 		mm := catalog.Model{ID: m.ID, Name: m.Name, Efforts: m.Capabilities.Supports.Efforts, APIs: copilotAPIs(m.Endpoints),
+			// kept with the list, so an agent's models know it before
+			// the gateway is asked (copilotSee keeps it for the gateway)
+			Interactions: slices.Contains(m.Endpoints, "/interactions"),
 			// the prompt this account's Copilot takes for the model (936K
 			// for gemini-4-carbon), not models.dev's window for the id
 			// (1048576): over it Copilot answers 400 (codealc on X)

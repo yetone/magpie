@@ -196,7 +196,7 @@ magpie pi                             # Pi が今使っているモデル</pre><
 
     <h2 id="models"><a class="anchor" href="#models">各モデルに書かれる内容</a></h2>
     <ul>
-      <li><b>そのモデル自身の API</b>各モデルはプロバイダのネイティブ API で呼ばれます：GPT と ChatGPT のモデルは Responses、Claude は Messages、それ以外は Chat Completions。適応的にしか思考しない Claude モデルには <code>forceAdaptiveThinking</code> が付きます。</li>
+      <li><b>そのモデル自身の API</b>各モデルはプロバイダのネイティブ API で呼ばれます：GPT と ChatGPT のモデルは Responses、Claude は Messages、Copilot が Google の Interactions API で提供するモデルは <code>google-interactions</code>（pi 1.9.0 以降で、pi のフォルダを読む Raft がない場合）、それ以外は Chat Completions。適応的にしか思考しない Claude モデルには <code>forceAdaptiveThinking</code> が付きます。</li>
       <li><b>名前、コンテキスト、返答</b>pi に表示される名前、思考するモデルの <code>reasoning</code>、<code>contextWindow</code>、画像を受け取れるモデルの画像入力、<code>maxTokens</code>。自分で入力した <code>maxTokens</code> は残ります。</li>
       <li><b>思考レベル</b>magpie で選んだレベルが <code>defaultThinkingLevel</code> に入り、Pi が用意するレベルの範囲に収められます。</li>
     </ul>

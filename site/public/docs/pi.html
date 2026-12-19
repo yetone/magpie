@@ -196,7 +196,7 @@ magpie pi                             # what Pi runs on now</pre></div>
 
     <h2 id="models"><a class="anchor" href="#models">What each model gets</a></h2>
     <ul>
-      <li><b>Its own API</b>Each model is asked on its provider’s native API: GPT and ChatGPT models on Responses, Claude on Messages, the rest on Chat Completions. A Claude model that thinks only adaptively gets <code>forceAdaptiveThinking</code>.</li>
+      <li><b>Its own API</b>Each model is asked on its provider’s native API: GPT and ChatGPT models on Responses, Claude on Messages, a Copilot model Copilot serves on Google’s Interactions API on <code>google-interactions</code> (pi 1.9.0 or later, and not where Raft also reads pi’s folder), the rest on Chat Completions. A Claude model that thinks only adaptively gets <code>forceAdaptiveThinking</code>.</li>
       <li><b>Name, context and replies</b>The name pi shows, <code>reasoning</code> for models that think, <code>contextWindow</code>, image input where the model takes images, and <code>maxTokens</code>. A <code>maxTokens</code> you typed in yourself stays.</li>
       <li><b>Thinking level</b>The level you pick in magpie goes in <code>defaultThinkingLevel</code>, held to the levels Pi offers.</li>
     </ul>

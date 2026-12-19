@@ -479,6 +479,7 @@ func buildModels(agent string) []catalog.Model {
 		// APIs is the preferred client protocol, preserving the vendor's
 		// own content where possible (entryAPIs)
 		m.APIs, m.AsksAdaptively = entryAPIs(agent, e, members)
+		m.Interactions = entryInteractions(e)
 		if agent == "dsh" || agent == dsbotID {
 			// what moves a model off the route dsh has it on (dshStays)
 			m.APIsSet = apisSet(e, find, modelAPIsSet())
@@ -541,6 +542,13 @@ func entryEfforts(agent string, e provider.Entry) []string {
 // it as it is too (provider.GroupAPI; #1594, ObsidianArch02): Pi, omp,
 // droid and dsh then ask it there, and a GPT group's tool-call arguments
 // stream as the member sends them instead of being held for a Chat answer.
+// entryInteractions says the gateway asks e on Copilot's own Interactions
+// API (provider.Provider.ServesInteractions); never a routing group, whose
+// member is picked per request.
+func entryInteractions(e provider.Entry) bool {
+	return e.Group == "" && e.Provider != nil && e.Provider.ServesInteractions(e.Model)
+}
+
 func entryAPIs(agent string, e provider.Entry, members func(string) []provider.Member) ([]string, bool) {
 	if e.Group == "" {
 		return modelAPIs(e.Provider, e.Model), false

@@ -196,7 +196,7 @@ magpie pi                             # 查看 Pi 当前的模型</pre></div>
 
     <h2 id="models"><a class="anchor" href="#models">每个模型写了什么</a></h2>
     <ul>
-      <li><b>它自己的 API</b>每个模型走它供应商的原生 API：GPT 和 ChatGPT 模型走 Responses，Claude 走 Messages，其余走 Chat Completions。只支持自适应思考的 Claude 模型写入 <code>forceAdaptiveThinking</code>。</li>
+      <li><b>它自己的 API</b>每个模型走它供应商的原生 API：GPT 和 ChatGPT 模型走 Responses，Claude 走 Messages，Copilot 在 Google Interactions API 上提供的模型走 <code>google-interactions</code>（pi 1.9.0 及以上，且这台电脑上没有同样读取 pi 文件夹的 Raft），其余走 Chat Completions。只支持自适应思考的 Claude 模型写入 <code>forceAdaptiveThinking</code>。</li>
       <li><b>名称、上下文和回复</b>pi 显示的名称、会思考的模型写入 <code>reasoning</code>、<code>contextWindow</code>、支持图片的模型写入图片输入，以及 <code>maxTokens</code>。你亲手填的 <code>maxTokens</code> 会保留。</li>
       <li><b>思考档位</b>你在 magpie 里选的档位写入 <code>defaultThinkingLevel</code>，限定在 Pi 提供的档位内。</li>
     </ul>

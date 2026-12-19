@@ -120,12 +120,20 @@ func piStartup(settings, def string) string {
 // list and building the model's whole models.json entry, settings read
 // again under it, 23 MB of what three minutes with the window up
 // allocated with real accounts.
-func piOffered(agentID, model string) []string {
+func piOffered(agentID, model string) []string { return piOfferedIx(agentID, model, false) }
+
+// piOfferedIx is piOffered where ix says the model may be on
+// google-interactions (place.piInteractions), whose levels aren't Chat's.
+func piOfferedIx(agentID, model string, ix bool) []string {
 	ref, ok := strings.CutPrefix(model, magpieID+"/")
 	if !ok {
 		return nil
 	}
-	return builtOffered.shared(agentID+"\x00"+ref, func() []string { return piOfferedNow(agentID, ref) })
+	key := agentID + "\x00" + ref
+	if ix {
+		key = agentID + "\x00ix\x00" + ref
+	}
+	return builtOffered.shared(key, func() []string { return piOfferedOn(agentID, ref, ix) })
 }
 
 var builtOffered stampedLists[string]
@@ -136,7 +144,11 @@ var builtOffered stampedLists[string]
 // which is all piSupported reads. The whole list it was found in was built
 // for it, every model's name, price and Vision's ranking: 74 MB of the 452
 // MB a live magpie allocated in five minutes of the window's polls.
-func piOfferedNow(agentID, ref string) []string {
+func piOfferedNow(agentID, ref string) []string { return piOfferedOn(agentID, ref, false) }
+
+// piOfferedOn is piOfferedNow, the model on google-interactions where ix
+// and its provider serve it there.
+func piOfferedOn(agentID, ref string, ix bool) []string {
 	defer provider.Hold()()
 	e, ok := provider.ShownEntry(agentID, ref)
 	if !ok {
@@ -149,6 +161,7 @@ func piOfferedNow(agentID, ref string) []string {
 	}
 	m := catalog.Model{ID: e.ID, Efforts: entryEfforts(agentID, e), Reasoning: e.Thinks()}
 	m.APIs, _ = entryAPIs(agentID, e, members)
+	m.Interactions = ix && entryInteractions(e)
 	return piSupported(piModelJSON(piAsked(agentID, m), "", true))
 }
 
