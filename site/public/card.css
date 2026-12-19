@@ -90,6 +90,12 @@
 }
 .cc-lit .cc-sheen { opacity: 1; }
 .cc-turning .cc-sheen { opacity: 0; transition-duration: .1s; }
+/* at rest, flat: no perspective and no thickness, so the face shows at
+   the size it was drawn, pixel for pixel (card.js rest). The faces' own
+   visibility (.cc-past) says which side shows */
+.cc-stage.cc-rest { perspective: none; }
+.cc-rest .cc-card, .cc-rest .cc-flip, .cc-rest .cc-face, .cc-rest .cc-sheen { transform: none !important; }
+.cc-rest .cc-edge { display: none; }
 @media (hover: hover) and (pointer: fine) {
   .cc-card:active { transform: rotateX(var(--rx)) rotateY(var(--ry)) scale(.985); }
 }

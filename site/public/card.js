@@ -759,6 +759,20 @@ void main() { vec4 k = texture2D(m, u); gl_FragColor = vec4(foilLight(k, u * siz
     return bz(t, 0, 1);
   };
   let a = 0, tx = RX, ty = RY, anim = 0;
+  // at rest the card lies flat, out of 3D (.cc-rest): lifted by its
+  // thickness under the stage's perspective, the face showed 0.14% wider
+  // than it was drawn, at a subpixel offset, and Chrome resampled the
+  // whole drawing, blurred (cxzlw). It goes 3D again to tilt or turn,
+  // and lies flat once the tilt has eased back (.3s)
+  let resting = 0;
+  function rest(on) {
+    clearTimeout(resting);
+    if (!on) return stage.classList.remove("cc-rest");
+    resting = setTimeout(() => {
+      if (!card.classList.contains("cc-lit") && !card.classList.contains("cc-turning")) stage.classList.add("cc-rest");
+    }, 320);
+  }
+  stage.classList.add("cc-rest");
   function light() {
     const b = (a + ty) * D, x = tx * D;
     // the front's normal under rotateX(x) rotateY(b); the back's is opposite
@@ -796,6 +810,7 @@ void main() { vec4 k = texture2D(m, u); gl_FragColor = vec4(foilLight(k, u * siz
     if (still.matches) { a = to; light(); flip.style.transform = ""; return; }
     const from = a, ms = TURN * Math.max(0.4, Math.abs(to - from) / 180);
     let t0 = 0;
+    rest(false);
     card.classList.add("cc-turning");
     const step = (now) => {
       if (!t0) t0 = now;
@@ -803,7 +818,7 @@ void main() { vec4 k = texture2D(m, u); gl_FragColor = vec4(foilLight(k, u * siz
       a = p < 1 ? from + (to - from) * ease(p) : to;
       pose();
       if (p < 1) anim = requestAnimationFrame(step);
-      else card.classList.remove("cc-turning");
+      else { card.classList.remove("cc-turning"); rest(true); }
     };
     anim = requestAnimationFrame(step);
   }
@@ -828,6 +843,7 @@ void main() { vec4 k = texture2D(m, u); gl_FragColor = vec4(foilLight(k, u * siz
     card.style.setProperty("--ry", `${ty.toFixed(2)}deg`);
     card.style.setProperty("--mx", `${((px + 1) * 50).toFixed(1)}%`);
     card.style.setProperty("--my", `${((py + 1) * 50).toFixed(1)}%`);
+    rest(false);
     card.classList.add("cc-lit");
     light();
   });
@@ -837,6 +853,7 @@ void main() { vec4 k = texture2D(m, u); gl_FragColor = vec4(foilLight(k, u * siz
     card.style.removeProperty("--rx");
     card.style.removeProperty("--ry");
     card.classList.remove("cc-lit");
+    rest(true);
     light();
   });
 
