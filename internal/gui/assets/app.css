@@ -5565,6 +5565,7 @@ input.words.window-in { width: 96px; font-variant-numeric: tabular-nums; }
 .set-hint.on { opacity: 1; transform: none; }
 .set-hint > p { margin: 0; }
 .set-hint > p + p { margin-top: 4px; }
+.set-hint > p.whole { color: var(--fg); font-weight: calc(500 + var(--ui-shift, 0)); }
 @media (prefers-reduced-motion: reduce) { .set-hint { transition: opacity .15s ease; transform: none; } }
 :root[data-motion="reduce"] .set-hint { transition: opacity .15s ease; transform: none; }
 .prefs .val.rule-add { flex: 1 1 100%; max-width: none; margin-left: 0; gap: 6px; }

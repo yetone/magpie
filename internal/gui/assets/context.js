@@ -443,6 +443,8 @@
     grid.setAttribute("role", "img");
     const map = el("div", "ctx-map");
     map.setAttribute("role", "img");
+    // their tip says what each cell and tile is: no browser tooltip over it
+    grid.dataset.ownTip = map.dataset.ownTip = "";
     // the map and the grid in one place, the reader's look shown
     const viz = el("div", "ctx-viz");
     viz.dataset.look = ctxLook;

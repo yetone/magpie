@@ -71,6 +71,7 @@ window.claudeModeDraw = function (box, m) {
     if (box.isConnected) window.claudeModeDraw(box, claudeMode);
   });
   pick.classList.add("cc-pick");
+  pick.dataset.ownTip = ""; // ccTip: no browser tooltip, or editor card, beside it
   pick.classList.toggle("tui", m.tui);
   // Chromium has no onfocusin property: the events are listened for
   pick.onmouseenter = () => ccTip(pick, on);

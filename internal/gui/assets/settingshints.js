@@ -10,7 +10,8 @@
 // the row's line, which says the picked one's (coldin04 on X). The card
 // takes no pointer: a click goes to what is under it.
 // It goes when the pointer or focus leaves the row, the page scrolls, a key
-// is pressed or the row is drawn again. Imported by app.js at start.
+// is pressed, the row is drawn again or another tip shows (ownTip). Imported
+// by app.js at start.
 const ROWS = "#view-settings .row.pref, .editor.roomy .row.pref, .editor.roomy .fld, .hint-row";
 const LINES = ":scope > .who > .sub, :scope > .hint, :scope > .txt > .expl";
 const card = el("div", "set-hint");
@@ -40,6 +41,71 @@ for (const root of [document.getElementById("view-settings"), document.getElemen
 const hints = (r) => [...r.querySelectorAll(LINES)]
   .filter((s) => !s.hidden && getComputedStyle(s).getPropertyValue("--hint").trim() === "1" && s.textContent.trim());
 
+// One tip at a time (chen on Discord: an account's meter showed its reset
+// in the browser's tooltip while the Accounts field's card stayed up, one
+// over the other). The pointer on something with a tooltip of its own, a
+// title (the browser's) or data-own-tip (one the app draws), has the card
+// go and stay away until the pointer is off it; one of the app's tips
+// (role="tooltip") coming up takes the card away too, and while one is up
+// the card doesn't show. A title on a box holding things of its own, an
+// account's line ("Drag to reorder"), is the box's: there the card shows,
+// says it as its last line, and the title is held off (held) while the
+// pointer is in the box, so the browser's tooltip doesn't come up beside
+// the card (the owner, 12-05, wants the card at an account's line).
+const CTRL = "button, [role=button], a[href], input, select, textarea";
+const holds = (t) => !t.matches(CTRL) && !!t.querySelector(CTRL);
+const titled = (n) => n instanceof Element ? n.closest("[title], [data-held-title]") : null;
+const ownTip = (n) => {
+  if (!(n instanceof Element)) return false;
+  if (n.closest("[data-own-tip]")) return true;
+  const t = titled(n);
+  return !!t?.getAttribute("title") && !holds(t);
+};
+let held = null;
+function hold(t) {
+  if (t === held) return;
+  if (held) {
+    if (held.dataset.heldTitle) held.title = held.dataset.heldTitle;
+    delete held.dataset.heldTitle;
+  }
+  held = t;
+  if (t) { t.dataset.heldTitle = t.title; t.removeAttribute("title"); }
+}
+const tipUp = () => [...document.querySelectorAll("body > [role=tooltip]")].some((x) => {
+  const s = getComputedStyle(x);
+  return !x.hidden && s.display !== "none" && s.visibility !== "hidden" && +s.opacity > 0;
+});
+// Text cut short in a row the card explains gets no title of its whole
+// text (app.js, #721): the card says it, over the row's lines, so one tip
+// says both. cutOf: that text, the pointer on it; "" when it fits.
+const cutOf = (n, r) => {
+  for (let i = 0; n instanceof Element && i < 4 && rowOf(n) === r; i++, n = n.parentElement)
+    if (getComputedStyle(n).textOverflow === "ellipsis") return n.scrollWidth > n.clientWidth ? n.textContent.replace(/\s+/g, " ").trim() : "";
+  return "";
+};
+// Text cut short says its whole self on hover (#721), measured then; a
+// title the app wrote itself is never touched (data-full-tip). Where the
+// app draws a tip of its own (data-own-tip: the context map's tiles say
+// their whole names in theirs) a title would show one over it, and a row
+// the card explains says the whole text in its card (cutOf). Here, not in
+// app.js, to keep the core's code in its budget.
+document.addEventListener("mouseover", (e) => {
+  let n = e.target instanceof Element && !e.target.closest("[data-own-tip]") ? e.target : null;
+  for (let i = 0; n && i < 4 && getComputedStyle(n).textOverflow !== "ellipsis"; i++) n = n.parentElement;
+  if (!n || getComputedStyle(n).textOverflow !== "ellipsis") return;
+  const ours = n.hasAttribute("title") && n.getAttribute("title") === n.dataset.fullTip;
+  if (n.hasAttribute("title") && !ours) return;
+  const full = n.textContent.replace(/\s+/g, " ").trim(), r = rowOf(n);
+  if (n.scrollWidth > n.clientWidth && full && !(r && hints(r).length)) {
+    n.title = full;
+    n.dataset.fullTip = full;
+  } else if (ours) {
+    n.removeAttribute("title");
+    n.removeAttribute("data-full-tip");
+  }
+}, { passive: true });
+new MutationObserver((ms) => ms.some((m) => [...m.addedNodes].some((n) => n.getAttribute?.("role") === "tooltip")) && hide())
+  .observe(document.body, { childList: true });
 function hide() {
   clearTimeout(wait);
   row = null;
@@ -65,6 +131,7 @@ function lineOf(r, n, y) {
   return a.getBoundingClientRect();
 }
 function show(r, ptr, again) {
+  if (ptr && ownTip(pt) || tipUp()) return hide();
   const subs = r.isConnected && !r.closest("[hidden]") ? hints(r) : [];
   if (!subs.length) return hide();
   // an option's own words (segsSay) in place of the row's line, the
@@ -72,7 +139,9 @@ function show(r, ptr, again) {
   const o = ptr ? over : document.activeElement?.closest?.(".opt[data-say]");
   const says = subs.map((s, i) => !i && o && r.contains(o) ? o.dataset.say : s.textContent.trim()).filter(Boolean);
   if (!says.length) return hide();
-  card.replaceChildren(...says.map((s) => el("p", "", s)));
+  const whole = ptr && pt ? cutOf(pt, r) : "";
+  const box0 = held?.isConnected && r.contains(held) ? held.dataset.heldTitle : "";
+  card.replaceChildren(...(whole ? [el("p", "whole", whole)] : []), ...says.map((s) => el("p", "", s)), ...(box0 ? [el("p", "", box0)] : []));
   card.hidden = false;
   // a .who the editor lays out as display: contents has no box of its own: its name's stands for it
   const lead = r.querySelector(":scope > .who, :scope > .txt") || r;
@@ -118,6 +187,11 @@ document.addEventListener("pointerover", (e) => {
   // between two options, on their picker's own edge, the last one holds
   const was = over, r = rowOf(e.target), o = e.target.closest?.(".opt[data-say]");
   if (o || !e.target.closest?.(".segs")) over = o || null;
+  // a box's title in the row is held off while the card can show
+  const t = r ? titled(e.target) : null;
+  hold(t && r.contains(t) && t.title && holds(t) ? t : t === held ? t : null);
+  // its own tooltip comes up there: the card gives way
+  if (r && ownTip(e.target)) return hide();
   // the card up already says the option now pointed at
   if (r && r === row && over !== was && !card.hidden) show(r, true, true);
   // along a tall row to another line: the card follows, under it
@@ -125,7 +199,7 @@ document.addEventListener("pointerover", (e) => {
   else point(r);
 });
 // the pointer gone from the window
-document.addEventListener("pointerout", (e) => !e.relatedTarget && hide());
+document.addEventListener("pointerout", (e) => { if (!e.relatedTarget) { hide(); hold(null); } });
 document.addEventListener("pointerdown", () => hide(), true);
 document.addEventListener("focusin", (e) => {
   let key = true;
