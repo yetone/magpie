@@ -1690,8 +1690,11 @@ func unanswered(key string, c candidate) {
 // under a different Azure OpenAI resource; masking may replace Azure with ***.
 // OpenAI-compatible Responses relays also reject foreign reasoning with
 // "invalid encrypted reasoning" (#10206) or "encrypted reasoning was created
-// for a different account or provider" (#10212).
-var foreignReasoning = lazyre.New(`(?i)invalid_encrypted_content|invalid[ _]encrypted[ _](summary|content|reasoning)|encrypted[ _]content.{0,80}could not be (verified|decrypted)|could not (decrypt|verify).{0,40}encrypted[ _]content|encrypted[ _]reasoning.{0,80}created[ _]for[ _]a[ _]different[ _](account|provider|organization)|could not (decode|decrypt).{0,20}compaction[ _]blob|requested[ _]item.{0,80}created[ _]under[ _]a[ _]different[ _](azure|\*\*\*)[ _]openai[ _]resource`)
+// for a different account or provider" (#10212). Mistral, which seals
+// none of its own, refuses every seal: "Reasoning items with
+// encrypted_content are not supported" (jtbbtnt54249 on X); its own API is
+// sent none (mistralPlainReasoning), a relay in front of it is asked again.
+var foreignReasoning = lazyre.New(`(?i)invalid_encrypted_content|reasoning[ _]items[ _]with[ _]encrypted[ _]content[ _]are[ _]not[ _]supported|invalid[ _]encrypted[ _](summary|content|reasoning)|encrypted[ _]content.{0,80}could not be (verified|decrypted)|could not (decrypt|verify).{0,40}encrypted[ _]content|encrypted[ _]reasoning.{0,80}created[ _]for[ _]a[ _]different[ _](account|provider|organization)|could not (decode|decrypt).{0,20}compaction[ _]blob|requested[ _]item.{0,80}created[ _]under[ _]a[ _]different[ _](azure|\*\*\*)[ _]openai[ _]resource`)
 
 // refusedSeals remembers, per conversation and the key or account that
 // refused it, what another one sealed: its reasoning, and the sealed copy
