@@ -532,6 +532,49 @@ func TestCCSwitchAbsent(t *testing.T) {
 	}
 }
 
+// A CC Switch daily rollup sits at local noon, so holding back session-file
+// calls on the earliest rolled-up day must query from local midnight, not
+// noon minus ccsNear (#10806), on both the first read and HoldCCSwitchTwins.
+func TestCCSwitchHoldBackMorningOfEarliestRollupDay(t *testing.T) {
+	now := time.Now().Truncate(time.Second)
+	var logs []sessions.Call
+	path := ccsHome(t, &now, &logs, ccsProvidersTable, ccsLogsTable, ccsDaysTable,
+		`INSERT INTO providers (id, app_type, name, settings_config) VALUES ('p-glm', 'claude', 'Zhipu GLM', '{}')`)
+	d1 := now.AddDate(0, 0, -40).Format(time.DateOnly)
+	dayStart, err := time.ParseInLocation(time.DateOnly, d1, time.Local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ccsExec(t, path, fmt.Sprintf(`INSERT INTO usage_daily_rollups (date, app_type, provider_id, model, request_model, pricing_model, request_count, success_count, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, input_token_semantics, total_cost_usd, avg_latency_ms)
+		VALUES ('%s', 'claude', 'p-glm', 'glm-5.1', '', 'glm-5.1', 2, 2, 1000, 200, 0, 0, 2, '0.10', 1000)`, d1))
+	// Initial import before Sessions reading is turned on: writes 2 rollup
+	// records at d1 12:00:00 and persists state.From = d1 12:00:00.
+	ccsRead(t)
+	if got := ccsWritten(t); len(got) != 2 {
+		t.Fatalf("rollup wrote %d calls, want 2", len(got))
+	}
+	// Enable Sessions reading with both a morning (08:30) and afternoon (15:00)
+	// session-file call on d1; both must be held back so d1 isn't double-counted.
+	logs = []sessions.Call{
+		{Time: dayStart.Add(8*time.Hour + 30*time.Minute), Agent: "claude", Model: "glm-5.1", Session: "s1", RequestID: "morning", Tokens: sessions.Tokens{Input: 400, Output: 80}},
+		{Time: dayStart.Add(15 * time.Hour), Agent: "claude", Model: "glm-5.1", Session: "s1", RequestID: "afternoon", Tokens: sessions.Tokens{Input: 600, Output: 120}},
+	}
+	if err := HoldCCSwitchTwins(); err != nil {
+		t.Fatal(err)
+	}
+	if held := readCCSState().Held; len(held) != 2 {
+		t.Fatalf("HoldCCSwitchTwins held %d calls (%v), want 2 (morning + afternoon)", len(held), held)
+	}
+	if s := SummarizeAllTopIn(All, 0, nil); s.Calls != 2 {
+		t.Fatalf("total calls = %d, want 2 (no double-count of morning session call)", s.Calls)
+	}
+	// Re-reading CC Switch must keep holding both calls too.
+	ccsRead(t)
+	if held := readCCSState().Held; len(held) != 2 {
+		t.Fatalf("ReadCCSwitch held %d calls (%v), want 2", len(held), held)
+	}
+}
+
 func heatCalls(h Heatmap) int {
 	n := 0
 	for _, d := range h.Days {

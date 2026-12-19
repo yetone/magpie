@@ -756,6 +756,16 @@ func ccsHoldBack(from time.Time, logs func(time.Time) []sessions.Call) (held []s
 	}
 	var written []ccsCall
 	days := map[string]bool{} // local date + "\x00" + agent
+	// logSince starts from the earliest time a session-file call could match
+	// a CC Switch record: ccsNear before an individual call, or local
+	// midnight (00:00:00) of a daily rollup whose synthetic record sits at
+	// local noon (#10806).
+	var logSince time.Time
+	needSince := func(t time.Time) {
+		if logSince.IsZero() || t.Before(logSince) {
+			logSince = t
+		}
+	}
 	Visit(since, func(r Record) {
 		if ccsOwn(r.RequestID) && (first.IsZero() || r.Time.Before(first)) {
 			first = r.Time
@@ -764,20 +774,24 @@ func ccsHoldBack(from time.Time, logs func(time.Time) []sessions.Call) (held []s
 		case strings.HasPrefix(r.RequestID, ccsCallRID) && r.Answered():
 			// sem 2: the record's input is fresh already
 			written = append(written, ccsCall{at: r.Time, sem: 2, in: int64(r.Input), out: int64(r.Output), cacheRead: int64(r.CacheRead), cacheWrite: int64(r.CacheWrite)})
+			needSince(r.Time.Add(-ccsNear))
 		case strings.HasPrefix(r.RequestID, ccsDayRID):
+			local := r.Time.Local()
+			y, m, d := local.Date()
+			needSince(time.Date(y, m, d, 0, 0, 0, 0, time.Local))
 			for _, a := range ccsFamily(r.Agent) {
-				days[r.Time.Local().Format(time.DateOnly)+"\x00"+a] = true
+				days[local.Format(time.DateOnly)+"\x00"+a] = true
 			}
 		}
 	})
 	if len(written) == 0 && len(days) == 0 {
 		return nil, first
 	}
-	if since.IsZero() || first.Add(-ccsNear).After(since) {
-		since = first.Add(-ccsNear)
+	if logSince.IsZero() || (!first.IsZero() && first.Add(-ccsNear).Before(logSince)) {
+		logSince = first.Add(-ccsNear)
 	}
 	// the calls the gateway served are its rows' (ownCalls)
-	cs := ownCalls(logs(since))
+	cs := ownCalls(logs(logSince))
 	var seen []ccsSeen
 	var of []int // seen's calls, by their index in cs
 	for i, c := range cs {
