@@ -55,12 +55,18 @@ window.agentEnvActs = (a) => a.env && !gatewayMode && !featuresOff.has("library"
 
 // libHidden: an entry is hidden on the Library's pages with the plugin's
 // agent it covers, the same client (TRAE CN with trae-local,
-// one_client.go), as with its own id
-const libHidden = (a) => isHidden(a) || !!a.covers?.some((id) => isHidden({ id }));
+// one_client.go), with every detected host app that shares its folder
+// when the CLI itself isn't here (GitHub Copilot with VS Code /
+// Copilot (JetBrains), #10798), as with its own id
+const libHidden = (a) => isHidden(a)
+  || !!a.covers?.some((id) => isHidden({ id }))
+  || !!(a.sharedBy?.length && a.sharedBy.every((id) => isHidden({ id })));
 
 magpie.plugin("library", (ctx) => {
-  // every check of the plugin's below is libHidden's
-  const isHidden = libHidden;
+  // every check of the plugin's below is libHidden's; bare { id } checks
+  // (Instructions rows, omp/pi views) look up covers and sharedBy on lib.agents
+  const agentView = (id) => lib?.agents?.find((x) => x.id === id);
+  const isHidden = (a) => libHidden(a?.covers || a?.sharedBy ? a : agentView(a?.id) || a);
   let page = null;
   let loading = null;    // the read open started, which server waits for
 
@@ -251,7 +257,7 @@ magpie.plugin("library", (ctx) => {
   function unchosen(a) {
     const c = chosen();
     if (!c || a.elsewhere || a.remote) return false;
-    const ids = [a.id, ...(a.twins || []), ...(a.covers || [])].flatMap((id) => [id, familyOf(id)]);
+    const ids = [a.id, ...(a.twins || []), ...(a.covers || []), ...(a.sharedBy || [])].flatMap((id) => [id, familyOf(id)]);
     return ids.some((id) => c.listed.has(id)) && !ids.some((id) => c.ids.has(id));
   }
   // what a new item starts with: the agents chosen, or all when none is
@@ -3913,7 +3919,7 @@ magpie.plugin("library", (ctx) => {
     // a hidden agent still reading them is listed, to switch it off (#475);
     // a row of agents reading one file (same) is hidden with all of them
     const rows = iv.agents.filter((a) => !rowHidden(a) || a.on);
-    const [near, far] = splitChosen(rows, "instructions", (a) => a.on, (a) => ({ id: a.agent, twins: a.same, elsewhere: a.elsewhere }));
+    const [near, far] = splitChosen(rows, "instructions", (a) => a.on, (a) => ({ id: a.agent, twins: a.same, sharedBy: a.sharedBy || agentView(a.agent)?.sharedBy, elsewhere: a.elsewhere }));
     for (const a of near) list.append(...instructionsRow(a));
     if (far.length) list.append(foldedRow(far, () => { opened.add("instructions"); render(); }, t("Not set up")));
     if (!rows.length) list.append(el("div", "lib-none", t("None of your agents reads a user-wide instructions file magpie knows.")));
@@ -4115,7 +4121,7 @@ magpie.plugin("library", (ctx) => {
   // the agents an instructions row is for: its own, and those reading the
   // same file (Antigravity's app and agy), shown as one row
   const rowAgents = (a) => [a.agent, ...(a.same || [])];
-  const rowHidden = (a) => rowAgents(a).every((id) => isHidden({ id }));
+  const rowHidden = (a) => rowAgents(a).every((id) => isHidden(id === a.agent && a.sharedBy ? { id, sharedBy: a.sharedBy } : { id }));
   function instructionsRow(a) {
     const isOpen = open.has(a.agent);
     const row = el("div", "row lib-row click" + (isOpen ? " open" : "") + (a.asleep ? " asleep" : "") + (a.elsewhere ? " elsewhere" : ""));

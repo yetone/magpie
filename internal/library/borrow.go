@@ -273,7 +273,7 @@ var givenHere = func(kind string) []string {
 	hidden := settings.Shared().AgentsHidden
 	var out []string
 	for _, t := range Targets() {
-		if slices.Contains(hidden, t.Agent.ID) {
+		if hiddenTarget(t, hidden) {
 			continue
 		}
 		if kind == "skills" && t.Skills != "" || kind == "instructions" && t.Instructions != "" {

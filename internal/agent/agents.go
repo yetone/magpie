@@ -2450,6 +2450,7 @@ func copilot(home, cfg string) *Agent {
 		sharedApp: func() bool {
 			return copilotJBInstalled(home) || vscode(home, cfg).detected() || vscodeInsidersAgent(home, cfg).detected()
 		},
+		sharedApps: []string{copilotJBID, vscodeStable.id, vscodeInsiders.id},
 		// VS Code 1.143 ships a copilot launcher of its own in
 		// bin\copilot-shim in its install folder, which is on the user's
 		// PATH, and running it only asks for the CLI to be installed

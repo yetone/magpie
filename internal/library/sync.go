@@ -601,7 +601,11 @@ type AgentView struct {
 	// Covers are the agents plugins add that are this very client
 	// (one_client.go), which the page lists no more: one of them hidden
 	// on the Agents page hides this one
-	Covers   []string `json:"covers,omitempty"`
+	Covers []string `json:"covers,omitempty"`
+	// SharedBy are the detected host agents that read this agent's shared
+	// folder when the agent itself isn't installed (#10798): hiding every
+	// one of them on the Agents page hides this entry in the Library too
+	SharedBy []string `json:"sharedBy,omitempty"`
 	Note     string   `json:"note,omitempty"`
 	NoSSE    bool     `json:"noSSE,omitempty"`
 	NoRemote bool     `json:"noRemote,omitempty"`
@@ -995,7 +999,7 @@ func readView(problems []Problem, kind readKind) (*View, error) {
 	}
 	for _, t := range targets {
 		av := AgentView{ID: t.Agent.ID, Name: t.Agent.Name, Icon: t.Agent.Icon, Instructions: t.Instructions, Skills: t.Skills,
-			SkillsAlso: t.SkillsAlso, SameSkills: t.SameSkills, SameMCP: t.SameMCP, Covers: t.Covers, Note: t.Note, MCPVia: t.MCPVia, ProjectSkills: ProjectSkillsDir(t.Agent.ID), ProjectMCP: ProjectMCPFile(t.Agent.ID), ProjectSubagents: ProjectSubagentsDir(t.Agent.ID), ProjectHooks: ProjectHooksFile(t.Agent.ID),
+			SkillsAlso: t.SkillsAlso, SameSkills: t.SameSkills, SameMCP: t.SameMCP, Covers: t.Covers, SharedBy: t.SharedBy, Note: t.Note, MCPVia: t.MCPVia, ProjectSkills: ProjectSkillsDir(t.Agent.ID), ProjectMCP: ProjectMCPFile(t.Agent.ID), ProjectSubagents: ProjectSubagentsDir(t.Agent.ID), ProjectHooks: ProjectHooksFile(t.Agent.ID),
 			ProjectInstructions: ProjectInstrFile(t.Agent.ID),
 			ProjectOff:          slices.Contains(projectOffAgents, t.Agent.ID), ProjectSkillOff: slices.Contains(projectSkillOffAgents, t.Agent.ID),
 			ProjectNoSSE: ProjectNoSSE(t.Agent.ID)}
@@ -1377,8 +1381,9 @@ func serversAgents(names, agents []string, on bool) (*Result, error) {
 // supports it, a stopped distro's by what magpie last knew of them, and
 // one on another computer (remote_agents.go) any the router serves.
 type reach struct {
-	mcp    map[string]*mcpFile
-	shapes map[string]*shape
+	mcp     map[string]*mcpFile
+	targets map[string]*Target
+	shapes  map[string]*shape
 	// away are the agents on another computer syncing this library
 	// (elsewhere.go), in shapes: a server kept to this one (Local) never
 	// reaches them
@@ -1389,10 +1394,18 @@ type reach struct {
 	hubReady map[string]bool
 }
 
+func (r reach) hidden(id string, hidden []string) bool {
+	if t := r.targets[id]; t != nil {
+		return hiddenTarget(t, hidden)
+	}
+	return slices.Contains(hidden, id)
+}
+
 func reachNow(l *Library) reach {
-	r := reach{mcp: map[string]*mcpFile{}, shapes: map[string]*shape{}, away: map[string]bool{}, hub: l.MCPHub, hubReady: map[string]bool{}}
+	r := reach{mcp: map[string]*mcpFile{}, targets: map[string]*Target{}, shapes: map[string]*shape{}, away: map[string]bool{}, hub: l.MCPHub, hubReady: map[string]bool{}}
 	ts, asleep := targetsAsleep(false)
 	for _, t := range ts {
+		r.targets[t.Agent.ID] = t
 		if t.MCP != nil {
 			r.mcp[t.Agent.ID] = t.MCP
 			r.order = append(r.order, t.Agent.ID)

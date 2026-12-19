@@ -104,6 +104,7 @@ func codex(home string) *Agent {
 	a.otherCopy = func() bool { return codexOnlyCindys(a, home) }
 	a.shared = a.Name
 	a.sharedApp = cindyCodexHere
+	a.sharedApps = []string{"cindy"}
 	return a
 }
 

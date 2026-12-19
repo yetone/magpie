@@ -519,6 +519,12 @@ type Agent struct {
 	// GitHub Copilot's JetBrains plugin read ~/.copilot's
 	// copilot-instructions.md before anything has made the folder.
 	sharedApp func() bool
+	// sharedApps are the ids of the vendor's other agents on the Agents
+	// page that read the shared folder (e.g. vscode, vscode-insiders and
+	// copilot-jetbrains for copilot; cindy for claude and codex). When this
+	// agent itself isn't installed and is in the Library only for them,
+	// hiding every detected one hides this row in the Library too (#10798).
+	sharedApps []string
 	// pathOwn, when set, says whether the file at Path is this agent's,
 	// not one another tool wrote there first: a JetBrains plugin's
 	// settings.json in Qoder CN's folder (#1495).
@@ -657,6 +663,10 @@ func (a *Agent) SharedReadAnswer() (ok, known bool) {
 	}
 	return a.answer("shared read", a.sharedRead)
 }
+
+// SharedApps are the ids of the vendor's other agents on the Agents page
+// that read this agent's shared folder (sharedApps).
+func (a *Agent) SharedApps() []string { return a.sharedApps }
 
 func (a *Agent) sharedRead() bool {
 	return a.shared != "" && a.WSL == "" && a.Dir != "" && a.sharedApp != nil && !Taken(a.Dir) && a.sharedApp()

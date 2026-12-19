@@ -4,10 +4,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // GitHub Copilot reads ~/.copilot/copilot-instructions.md as the user's own
@@ -176,4 +178,97 @@ func TestCopilotInstructionsFollowCopilotHome(t *testing.T) {
 	if want := filepath.Join(d, "copilot-instructions.md"); c.Instructions != want {
 		t.Errorf("instructions go to %q, want %q", c.Instructions, want)
 	}
+}
+
+// #10798 (LisonFan): with no Copilot CLI installed, GitHub Copilot enters the
+// Library only through its detected host apps (VS Code, VS Code Insiders,
+// Copilot (JetBrains)). SharedBy records those detected hosts so hiding every
+// one of them hides GitHub Copilot in the Library and leaves it out of
+// givenHere, while keeping it visible when any host stays unhidden or when
+// Copilot CLI itself is installed.
+func TestCopilotSharedByHostApps(t *testing.T) {
+	saveHidden := func(t *testing.T, ids []string) {
+		t.Helper()
+		s := settings.Load()
+		s.AgentsHidden = ids
+		if err := settings.Save(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("vscode alone", func(t *testing.T) {
+		h := sandbox(t)
+		noCopilotCLI(t, h)
+		vscodeUser(t, h)
+		c := targetByID("copilot")
+		if c == nil || !slices.Equal(c.SharedBy, []string{"vscode"}) {
+			t.Fatalf("copilot SharedBy = %v, want [vscode]", c)
+		}
+		v, err := Read(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(v.Agents, func(a AgentView) bool { return a.ID == "copilot" })
+		if i < 0 || !slices.Equal(v.Agents[i].SharedBy, []string{"vscode"}) {
+			t.Fatalf("AgentView copilot SharedBy = %+v", v.Agents)
+		}
+		j := slices.IndexFunc(v.Instructions.Agents, func(a AgentInstructions) bool { return a.Agent == "copilot" })
+		if j < 0 || !slices.Equal(v.Instructions.Agents[j].SharedBy, []string{"vscode"}) {
+			t.Fatalf("AgentInstructions copilot SharedBy = %+v", v.Instructions.Agents)
+		}
+		if !slices.Contains(givenHere("instructions"), "copilot") {
+			t.Fatalf("copilot missing from givenHere when vscode is visible")
+		}
+		saveHidden(t, []string{"vscode"})
+		if slices.Contains(givenHere("instructions"), "copilot") || slices.Contains(givenHere("skills"), "copilot") {
+			t.Fatalf("copilot still in givenHere after hiding its only host app vscode")
+		}
+	})
+
+	t.Run("vscode and jetbrains both installed", func(t *testing.T) {
+		h := sandbox(t)
+		noCopilotCLI(t, h)
+		vscodeUser(t, h)
+		jetBrainsCopilot(t, h)
+		c := targetByID("copilot")
+		if c == nil || !slices.Equal(c.SharedBy, []string{"copilot-jetbrains", "vscode"}) {
+			t.Fatalf("copilot SharedBy = %v, want [copilot-jetbrains vscode]", c)
+		}
+		saveHidden(t, []string{"vscode"})
+		if !slices.Contains(givenHere("instructions"), "copilot") {
+			t.Fatalf("hiding only vscode hid copilot while copilot-jetbrains is still visible")
+		}
+		saveHidden(t, []string{"vscode", "copilot-jetbrains"})
+		if slices.Contains(givenHere("instructions"), "copilot") || slices.Contains(givenHere("skills"), "copilot") {
+			t.Fatalf("copilot still in givenHere after hiding all detected host apps")
+		}
+	})
+
+	t.Run("copilot cli installed alongside vscode", func(t *testing.T) {
+		h := sandbox(t)
+		vscodeUser(t, h)
+		c := targetByID("copilot")
+		if c == nil || len(c.SharedBy) != 0 {
+			t.Fatalf("installed copilot CLI got SharedBy = %v, want empty", c.SharedBy)
+		}
+		saveHidden(t, []string{"vscode"})
+		if !slices.Contains(givenHere("instructions"), "copilot") {
+			t.Fatalf("hiding vscode hid an installed copilot CLI")
+		}
+	})
+
+	t.Run("copilot cli uninstalled leaving settings.json beside vscode", func(t *testing.T) {
+		h := sandbox(t)
+		os.Remove(filepath.Join(h, "bin", "copilot"))
+		os.Remove(filepath.Join(h, "bin", "copilot.exe"))
+		vscodeUser(t, h)
+		c := targetByID("copilot")
+		if c == nil || !slices.Equal(c.SharedBy, []string{"vscode"}) {
+			t.Fatalf("uninstalled copilot CLI beside vscode: SharedBy = %v, want [vscode]", c)
+		}
+		saveHidden(t, []string{"vscode"})
+		if slices.Contains(givenHere("instructions"), "copilot") {
+			t.Fatalf("uninstalled copilot CLI still in givenHere after hiding vscode")
+		}
+	})
 }

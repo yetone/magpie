@@ -58,6 +58,12 @@ type Target struct {
 	// covered holds them as they would have been.
 	Covers  []string
 	covered []*Target
+	// SharedBy are the detected host agents on the Agents page that read
+	// this target's shared folder when this agent itself isn't installed
+	// (e.g. copilot-jetbrains, vscode, vscode-insiders for copilot; cindy
+	// for claude and codex). Hiding every host agent in SharedBy hides this
+	// row in the Library too (#10798).
+	SharedBy []string
 	// MCPVia is the extension the agent reads its MCP servers through, for
 	// one that has none of its own.
 	MCPVia string
@@ -1452,12 +1458,17 @@ func targetsLooked(gone bool) ([]*Target, []*agent.Agent, []string) {
 	for _, a := range apps() {
 		own[a.ID] = true
 	}
+	detected := map[string]bool{}
+	cliMissing := map[string]bool{}
 	for _, a := range detectAgents() {
 		// the agents here, and a folder an agent shares with its vendor's
 		// other app when only that app is here: the Cursor editor reads
 		// ~/.cursor's mcp.json and skills with no cursor-agent installed
-		if ok, known := here(a); !ok {
-			if !known {
+		d, dk := a.DetectedAnswer()
+		if d {
+			detected[a.ID] = true
+		} else if sh, sk := a.SharedHereAnswer(); !sh {
+			if !dk || !sk {
 				unknown = append(unknown, a.Name)
 			}
 			continue
@@ -1474,6 +1485,7 @@ func targetsLooked(gone bool) ([]*Target, []*agent.Agent, []string) {
 		// Copilot reads ~/.copilot's copilot-instructions.md with no
 		// Copilot CLI here
 		if !gone && a.CLIMissing() {
+			cliMissing[a.ID] = true
 			if read, known := a.SharedReadAnswer(); !read {
 				if !known {
 					unknown = append(unknown, a.Name)
@@ -1501,6 +1513,16 @@ func targetsLooked(gone bool) ([]*Target, []*agent.Agent, []string) {
 			out = append(out, t)
 		}
 	}
+	for _, t := range out {
+		if detected[t.Agent.ID] && !cliMissing[t.Agent.ID] {
+			continue
+		}
+		for _, id := range t.Agent.SharedApps() {
+			if detected[id] {
+				t.SharedBy = append(t.SharedBy, id)
+			}
+		}
+	}
 	out = oneClient(out)
 	agySharedBoth(out)
 	readsWith(out)
@@ -1511,6 +1533,30 @@ func targetsLooked(gone bool) ([]*Target, []*agent.Agent, []string) {
 		}
 	}
 	return out, asleep, unknown
+}
+
+// hiddenTarget reports whether t is hidden by settings' AgentsHidden:
+// its own id, a plugin agent it covers (one_client.go), or — when it is
+// here only for its vendor's other apps (SharedBy, #10798) — every one
+// of those apps.
+func hiddenTarget(t *Target, hidden []string) bool {
+	if slices.Contains(hidden, t.Agent.ID) {
+		return true
+	}
+	for _, id := range t.Covers {
+		if slices.Contains(hidden, id) {
+			return true
+		}
+	}
+	if len(t.SharedBy) > 0 {
+		for _, id := range t.SharedBy {
+			if !slices.Contains(hidden, id) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // held are the agents not among have (Targets) — uninstalled, or gone for
