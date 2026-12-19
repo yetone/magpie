@@ -1059,10 +1059,14 @@ body:not(.side-nav) #view-groups .rt-gsel { top: calc(var(--rt-ghead, 26px) + 4p
    push button's size (Jiabubu on Discord). The list clips instead of
    hiding its overflow, so the bar can stick. */
 .list.rt-groups { overflow: hidden; overflow: clip; }
-.rt-groups > .rt-gedit { --ged-bg: color-mix(in srgb, var(--accent) 4%, var(--card)); background: var(--ged-bg); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent); }
-.rt-groups > .rt-gedit:first-child { border-radius: 11px 11px 0 0; }
-.rt-groups > .rt-gedit:last-child { border-radius: 0 0 11px 11px; }
-.rt-groups > .rt-gedit:only-child { border-radius: 11px; }
+/* held, the heading's ground resolves it again from its own --card,
+   which a picture behind the pages keeps whole there (wallOpaque) */
+.rt-groups > .rt-gedit, .rt-groups > .rt-gedit > .ehead.stuck { --ged-bg: color-mix(in srgb, var(--accent) 4%, var(--card)); }
+.rt-groups > .rt-gedit { background: var(--ged-bg); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent); }
+/* its ring has the list's rounded corners wherever it is in the list, the
+   middle too, where they were square (chen on Discord); the line between
+   rows over it goes, as it does under it, or it bent round the corners */
+.rt-groups > .rt-gedit { border-radius: 11px; border-top-color: transparent; background-clip: padding-box; }
 .rt-groups > .rt-gedit + * { border-top-color: transparent; }
 /* the editor's Cancel and Add stay in sight, the bar's ground down to the
    window's edge: the view's own foot padding (.view, body.window and the
@@ -1073,6 +1077,23 @@ body.window .rt-gedit > .bar { --vfoot: 8px; }
 .rt-gedit > .bar > button.text:not(.danger) { height: 28px; padding: 0 12px; border-radius: 7px; font-size: 13px; }
 .rt-gedit .ehead.folds { cursor: pointer; }
 .rt-gedit .ehead.folds:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* its heading stays at the top of the window while its rows scroll by,
+   under the held toolbar in a narrow window, and goes with the group's
+   end; clicked there it folds the group as it does in place (chen on
+   Discord). Its ground reaches the ring and the editor's top as it does
+   unscrolled, so held it looks as it did at the top; the heading's own
+   box is every editor's (group-fold.test.cjs). The ground is drawn only
+   held (client.js gStuck): in place the editor's own is behind it. It is
+   square, and a click on it is the heading's. Under Save and Cancel's
+   bar as the group leaves */
+.rt-gedit { --ged-pt: 16px; --ged-px: 18px; }
+.rt-gedit > .ehead { position: sticky; top: calc(var(--ged-pt) - 1.5px); z-index: 2; }
+body:not(.side-nav) #view-groups .rt-gedit > .ehead { top: calc(var(--rt-ghead, 26px) + 4px + var(--ged-pt) - 1.5px); }
+.rt-gedit > .ehead.stuck::before {
+  content: ""; position: absolute; z-index: -1;
+  top: calc(1.5px - var(--ged-pt)); bottom: 0; left: calc(1.5px - var(--ged-px)); right: calc(1.5px - var(--ged-px));
+  background: var(--ged-bg, var(--card));
+}
 .rt-gedit .segs { max-width: 100%; }
 /* its hint as close under the choices as every other row's: 4px */
 .rt-gedit .ctx-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
@@ -1157,7 +1178,7 @@ body.window .rt-gedit > .bar { --vfoot: 8px; }
   body.web .rt-gplan .fig .unk { display: block; }
   body.web .rt-pick { height: auto; min-height: 44px; padding: 8px; font-size: 12.5px; }
   body.web .rt-pick { flex-wrap: wrap; }
-  body.web .rt-gedit { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 12px; }
+  body.web .rt-gedit { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 12px; --ged-pt: 12px; --ged-px: 12px; }
   body.web .rt-gedit label { text-align: left; padding-top: 8px; }
   body.web .rt-gedit .rt-gadv .inner { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   body.web .rt-gedit .segs { flex-wrap: wrap; }

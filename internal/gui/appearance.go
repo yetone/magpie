@@ -144,6 +144,7 @@ var wallOpaque = []string{
 	"#view-providers .pv-sel", "#view-groups .rt-gsel", ".mnhead", ".snip-wrap > .copy", ".cc-tip", ".mask-tip", ".action-confirm",
 	".update-hide", ".status.lift", ".ctx-spark .at", ".ctx-tile", ".lib-pickbar", ".lib-ag.profiles .cnt",
 	".msk-ctip", ".msk-hub", ".xq-divider span", ".xq-box", ".xq-bok", ".rt-gedit > .bar", ".rt-cx",
+	".rt-gedit > .ehead.stuck",
 }
 
 // wallCSS draws s's picture behind the window's pages: under a veil of

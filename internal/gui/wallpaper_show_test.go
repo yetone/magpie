@@ -133,6 +133,7 @@ func TestWallOverlaysStayOpaque(t *testing.T) {
 	rule := regexp.MustCompile(`([^{}]+)\{([^{}]*)\}`)
 	card := regexp.MustCompile(`background(-color)?\s*:[^;]*var\(--(ged-bg, var\(--)?card(-2)?\b`)
 	over := regexp.MustCompile(`position\s*:\s*(absolute|fixed|sticky)`)
+	pseudo := regexp.MustCompile(`::(before|after)$`)
 	found := 0
 	for _, f := range files {
 		if strings.HasSuffix(f, "omarchy.css") {
@@ -149,6 +150,9 @@ func TestWallOverlaysStayOpaque(t *testing.T) {
 			for _, sel := range strings.Split(m[1], ",") {
 				sel = strings.Join(strings.Fields(sel), " ")
 				found++
+				// a ::before or ::after can't be in wallCSS's :is(); it
+				// takes --card from the element it is drawn on
+				sel = pseudo.ReplaceAllString(sel, "")
 				if !slices.Contains(wallOpaque, sel) && !slices.Contains(outside, sel) {
 					t.Errorf("%s: %q is drawn in --card over the page; add it to wallOpaque", f, sel)
 				}

@@ -575,6 +575,27 @@ tags, so that column is `max(--rt-glogos, 32px)` on every row, not
 `auto`, or a group with a switch starts its names further right than a
 found one (#8998, `routing-group-planbars.test.cjs` at 420px).
 
+### Routing group editor's heading and ring
+
+An open group's editor (`.rt-gedit`) is drawn as the selected row: a tint
+and an inset accent ring with the list's 11px corners wherever it is in
+the list, the middle too (chen, 12-19). Its heading (`.ehead`) is sticky:
+scrolled down a long editor it stays at the top of the window, under the
+groups toolbar where that is held (`--rt-ghead`, no sidebar), and goes up
+with the editor's end; Save and Cancel's bar (`.bar`, sticky at the foot)
+paints over it there. The heading's own box is unchanged
+(`group-fold.test.cjs`). `gStuck` marks it `.stuck` while held, and
+only then it has a ground: a `::before` reaching up to the ring by
+`--ged-pt`/`--ged-px`, the editor's padding, square and taking clicks.
+Over a wallpaper that ground is whole: `.rt-gedit > .ehead.stuck` is in
+`wallOpaque`, and `--ged-bg` is declared again on it so it resolves from
+that whole `--card` (a `::before` can't be in `wallCSS`'s `:is()`;
+`TestWallOverlaysStayOpaque` checks one by its element). Clicked while
+held, it folds the group as it does in place, unless something is
+unsaved, and `gFoldTo` makes the fold's scroll (`foldInSight`, or
+`foldTo` without motion) bring the row's top to where the heading was.
+See `group-head-sticky.test.cjs`.
+
 ### Routing key labels
 
 The request list, decision line and request story identify an API key by

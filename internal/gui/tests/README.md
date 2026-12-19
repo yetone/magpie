@@ -61,6 +61,19 @@ English and Chinese at 980px and 420px on Chromium and WebKit, with
 Playwright's clock; `MAGPIE_ASSETS` selects older assets to see it fail,
 `BROWSER`, `LANGS` and `WIDTHS` narrow a run.
 
+`group-head-sticky.test.cjs` checks that an open routing group's heading
+stays in the window and folds the group from there (chen on Discord).
+Scrolled down a long editor, the heading is held at the window's top,
+under the held toolbar in a narrow window, with nothing over it and no
+row showing above it, and Save stays at the foot; at the group's end the
+heading goes up with it. Clicked where it is held it folds the group and
+the row comes to where the heading was, with and without motion; with a
+change it stays open and says to Save or Cancel. In place the heading is
+laid out as before, and the editor's ring has the list's corners in the
+middle of the list too. Desktop and web at 1100px and 420px, in all five
+languages, on Chromium and WebKit; `MAGPIE_ASSETS` selects older assets
+to see it fail, `BROWSER`, `LANGS` and `WIDTHS` narrow a run.
+
 `group-switch-stays.test.cjs` checks that a routing group's switch leaves
 the page where it was (Jiabubu on Discord: the group went to the ones off
 further down and the page followed it). Scrolled to a group among 26, its
