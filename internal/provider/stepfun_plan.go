@@ -1003,10 +1003,12 @@ func stepPlanQuotas(ctx context.Context) []SubscriptionQuota {
 		go func() {
 			defer wg.Done()
 			var q SubscriptionQuota
+			// through the key's own proxy, else the provider's, as
+			// KeyAllowance's read of it goes
 			if j.keyed {
-				q = stepPlanQuota(ctx, j.p, j.session)
+				q = stepPlanQuota(j.p.Via(ctx), j.p, j.session)
 			} else {
-				q = stepPlanSessionQuota(ctx, j.p)
+				q = stepPlanSessionQuota(j.p.Via(ctx), j.p)
 			}
 			q.User = j.user
 			if j.user != "" && q.Error == "this StepFun account has no Step Plan" {

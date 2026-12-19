@@ -93,7 +93,8 @@ func PrefillNewKeys(ctx context.Context, before map[string]map[string]bool, ids 
 				return
 			}
 			defer func() { <-slots }()
-			lists[i] = ownList(ctx, j.p.WithKey(j.k))
+			q := j.p.WithKey(j.k)
+			lists[i] = ownList(q.Via(ctx), q) // through the key's own proxy
 		})
 	}
 	wg.Wait()

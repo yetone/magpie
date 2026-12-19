@@ -1154,10 +1154,11 @@ func PlanQuotas(ctx context.Context) []SubscriptionQuota {
 				noteKeyAllowance(k, ws, time.Now())
 				if strings.HasSuffix(j.src.url, "/api/monitor/usage/quota/limit") && !team { // Zhipu, Z.ai
 					// the plan's term and its resets (#1191), asked together
-					root := zcodeRoot(j.src.url)
+					// asked through the key's proxy, as its windows were
+					root, via := zcodeRoot(j.src.url), j.p.Via(ctx)
 					resets := make(chan *ResetCredits, 1)
-					go func() { resets <- zhipuPersonalResets(ctx, root, j.key) }()
-					q.Until, q.Renew = zhipuTerm(ctx, root, j.key)
+					go func() { resets <- zhipuPersonalResets(via, root, j.key) }()
+					q.Until, q.Renew = zhipuTerm(via, root, j.key)
 					q.Resets = <-resets
 				}
 			}

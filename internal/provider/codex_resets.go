@@ -400,6 +400,11 @@ func codexUserSign(ctx context.Context, user string) (who, tok, accountID string
 	// the one signed in now, read from Codex's own file: the list of those
 	// kept may not have caught up with it yet
 	if live, ok := liveLogin("codex"); user == "" || ok && strings.EqualFold(live.User, user) {
+		if ok {
+			// "" asked for the one signed in: its token read (and
+			// refresh) goes through that account's proxy too
+			ctx = ViaLogin(ctx, "codex", live.User)
+		}
 		tok, accountID, err = codexToken(ctx, codexHome())
 		renew = func(ctx context.Context, stale string) (string, string, error) {
 			return codexTokenRenewing(ctx, codexHome(), stale)
