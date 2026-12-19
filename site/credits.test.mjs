@@ -264,6 +264,12 @@ test("a body paragraph that names who said it with a bracket, a channel, a comma
   // 97e6ac36c: a bracket after the name is an alias; c4d64a70b: an issue's author is on GitHub
   assert.deepEqual(who("elis_pina (LoveEcho1145) on X: some APIs list a model more than once in\ntheir /models, and each copy was a row of its own."), ["elis_pina/X"]);
   assert.deepEqual(who("hatanokokoroyo (#6828) and Nietzsche_Li on X: Codex 0.169 warns on\nevery launch that `disable_response_storage` is ignored."), ["hatanokokoroyo/GitHub", "Nietzsche_Li/X"]);
+  // 82afc2e330, a7112d81fb: a slash parts two names, each where its own bracket
+  // says; one Discord account's names join its GitHub login on the wall
+  // (contributors-aliases.txt), so "cxzlw / cxzlw" is no third person
+  assert.deepEqual(who("cxzlw (Discord) / cxzlw on GitHub: Alibaba Cloud Bailian's Token Plan\nshowed no usage unless the account's AccessKey ID and Secret were given."), ["cxzlw/Discord", "cxzlw/GitHub"]);
+  assert.deepEqual(who("cxzlw (Discord) / cxzlw on GitHub asked to pin a protocol per routing\ngroup or provider."), ["cxzlw/Discord", "cxzlw/GitHub"]);
+  assert.deepEqual(body("usage: Bailian's Beijing Token Plan read as Qwen's", "cxzlw (Discord) / cxzlw on GitHub: Alibaba Cloud Bailian's Token Plan\nshowed no usage."), ["cxzlw/Discord+GitHub"]);
   // 488e20ad9: who asked is in the bracket
   assert.deepEqual(who("Asked on X (@xuanbo1889245): subagents in Library -> Subagents run at\nthe agent's default effort."), ["xuanbo1889245/X"]);
   // 2c5e4e9ee, aa4973c78, 24d315fa8: the platform in a bracket after the name

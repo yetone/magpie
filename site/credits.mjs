@@ -215,17 +215,22 @@ export function parseBody(text) {
       continue;
     }
     const got = [];
-    for (let part of who.split(/,\s*|\s+(?:and|&)\s+/)) {
+    // "cxzlw (Discord) / cxzlw on GitHub:": a slash parts two names, each
+    // credited where its own bracket says (82afc2e330 read one person,
+    // "cxzlw / cxzlw")
+    for (let part of who.split(/,\s*|\s+(?:and|&)\s+|\s+\/\s+/)) {
       // "elis_pina (LoveEcho1145) on X:": a bracket after a name is an
       // alias or a detail, never a second person; "hatanokokoroyo (#6828)
       // and Nietzsche_Li on X:" names an issue's author, on GitHub
       const issue = /\(#\d+[^()]*\)/.test(part);
+      const own = part.match(/\(([^()]*)\)\s*$/);
+      const where = own ? bracketPlatform(own[1]) : null;
       part = part.replace(/\s*\([^()]*\)/g, "");
       // with no colon, "jinpwng on X (v0.1.4599) sets up three machines", a
       // name is one word: "Thanks to Milktea on Discord for …" is no opener
       const name = m[4][0] === ":" ? personName(part) : bodyName(part, false);
       if (!name) { got.length = 0; break; }
-      got.push({ name, via: issue ? "GitHub" : via, sure: true });
+      got.push({ name, via: issue ? "GitHub" : where || via, sure: true });
     }
     // "Reported by gua2100 (ggbdpq) on GitHub, #2197": BODY_BY read the
     // name above, and the opener says where
