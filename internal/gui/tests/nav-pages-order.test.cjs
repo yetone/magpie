@@ -16,7 +16,7 @@ const { chromium, webkit } = require("playwright");
 const { reach } = require("./reader.cjs");
 
 // a menu item scrolled into the menu first: the menu scrolls inside itself
-// once Settings' "I use magpie to" row (usefor.js) puts the picker lower,
+// once Settings' "Features to show" row (usefor.js) puts the picker lower,
 // and Playwright's own scroll moves the view under it, which closes it
 async function pick(page, item) {
   await item.evaluate((e) => {
