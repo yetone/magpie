@@ -59,6 +59,19 @@ button.row.sm-else-row { width: 100%; gap: 10px; text-align: left; cursor: point
 .sm-folders > .sm-group + .sm-group, .sm-folders > .sm-group + .sm-more-folders,
 .sm-others > .sm-group, .sm-others > .sm-more-folders { border-top: 1px solid var(--line-2); }
 .sm-group > .row.sm-folder + .sm-item { border-top: 1px solid var(--line-2); }
+/* a project reads as a section of the list, as a grouped list's header does
+   (zty012x on X: the header was the rows' weight on their ground, and the
+   sessions were parted only by lines as long as the projects'): its row is
+   a shade toward the text, its name larger and bolder; the line between
+   two projects is the list's own, across it; the line between two sessions
+   starts at their titles; and an open project's last session has room under
+   it before the next one */
+.sm-folders > .sm-group + .sm-group, .sm-folders > .sm-group + .sm-more-folders { border-top-color: var(--line); }
+.row.sm-folder, .row.sm-others-row { background: color-mix(in srgb, var(--fg) 4%, var(--card)); }
+.sm-folders > .sm-group > .row.sm-folder ~ :last-child { margin-bottom: 6px; }
+.sm-group > .sm-item + .sm-item { position: relative; border-top: 0; }
+.sm-group > .sm-item + .sm-item::before { content: ""; position: absolute; top: 0; right: 0; left: calc(29px + var(--fd-in)); border-top: 1px solid var(--line-2); pointer-events: none; }
+body.window .sm-group > .sm-item + .sm-item::before { left: calc(32px + var(--fd-in)); }
 /* a folder in a folder (folderTree) goes on in it the same way, set in a
    step under its folder's name with its sessions, --fd steps deep */
 .sm-group { --fd-step: 16px; --fd-in: calc(var(--fd, 0) * var(--fd-step)); }
@@ -71,10 +84,11 @@ body.window .sm-group > .row.sm-folder { padding-left: calc(14px + var(--fd-in))
 .row.sm-folder, .row.sm-others-row { min-height: 44px; gap: 8px; }
 .row.sm-folder .fold, .row.sm-others-row .fold { flex: 1; min-width: 0; margin: 0 0 0 -4px; padding: 4px 6px 4px 4px; gap: 8px; text-align: left; color: var(--faint); }
 .row.sm-folder .fold:hover, .row.sm-others-row .fold:hover { background: none; }
-.row.sm-folder:hover, .row.sm-others-row:hover { background: color-mix(in srgb, var(--pill) 40%, transparent); }
+.row.sm-folder:hover, .row.sm-others-row:hover { background: color-mix(in srgb, var(--fg) 7%, var(--card)); }
 .sm-fwords { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
 .sm-fline { min-width: 0; display: flex; align-items: baseline; gap: 8px; }
-.sm-fline .name, .sm-others-row .name { flex: none; max-width: 60%; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg); }
+.sm-fline .name, .sm-others-row .name { flex: none; max-width: 60%; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.01em; color: var(--fg); }
+.sm-group .sm-group > .row.sm-folder .sm-fline .name, .sm-others .sm-group > .row.sm-folder .sm-fline .name { font-size: 13px; }
 .row.sm-folder .sm-path { flex: 0 1 auto; min-width: 0; margin: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--faint); }
 .sm-latest { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
 .sm-when { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
@@ -189,7 +203,12 @@ body.window .sm-group .row.sm-sess { padding-left: calc(32px + var(--fd-in)); }
 .sm-subs { --sub-step: 16px; padding: 0 12px 6px calc(30px + var(--fd-in, 0px) + var(--sub-depth, 0) * var(--sub-step)); }
 .sm-subs-fold { font-size: 11.5px; }
 .sm-subs-fold span { font-variant-numeric: tabular-nums; }
-.sm-subs-list { display: flex; flex-direction: column; margin-top: 2px; border: 1px solid var(--line-2); border-radius: 9px; overflow: hidden; background: var(--card); }
+.sm-subs-list { display: flex; flex-direction: column; margin-top: 2px; border: 1px solid var(--line-2); border-radius: 9px; overflow: hidden; margin-bottom: 4px; background: var(--card-2); }
+/* a session's subagents are quieter than it: set in a sunken box, their
+   titles smaller and in the second ink, so where its own end and the next
+   session starts is plain (zty012x on X) */
+.sm-subs-list .row.sm-sess > .who > .name, .sm-subs-list .row.sm-sub-row .name { font-size: 12.5px; font-weight: calc(400 + var(--ui-shift, 0)); color: var(--fg-2); }
+.sm-subs-list .row.sm-sess { min-height: 40px; }
 .sm-subs-list > .sess-item .sess-detail { padding-left: 12px; }
 /* set in, a thread's details have less room: a line's buttons go under it */
 .sm-subs-list .sess-line { flex-wrap: wrap; }

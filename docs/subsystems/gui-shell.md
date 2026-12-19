@@ -1671,6 +1671,19 @@ from elsewhere, a relocation, through `openTo`) opens every folder over
 it. A fold toggled from the keyboard keeps the focus. See
 `sessions-folder-tree.test.cjs`.
 
+The list reads in three levels without a card for each (zty012x on X: the
+levels were hard to tell apart). A project's header is a section header:
+a ground a shade toward the text, its name 14px and semibold over a
+session's 13px medium title (a folder in a folder, or under Other folders,
+keeps 13px). The line between two projects is the list's own (`--line`),
+across it; the line between two sessions of one is a `::before` that
+starts at their titles; an open project's last row has 6px under it. A
+session's subagents sit in a box on `--card-2`, their titles 12.5px,
+regular, in `--fg-2`, with 4px under the box before the next session.
+Increase contrast (`contrast.css`) goes further on the same lines and moves
+the session line's start with its wider indent. See
+`sessions-hierarchy.test.cjs` and `increase-contrast.test.cjs`.
+
 ### Routing day tallies
 
 Live, an account's row under Accounts and keys counts its tried, answered

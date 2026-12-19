@@ -11,8 +11,10 @@
 // - on, text reads at 4.5:1 and the edges of lists at 3:1 on the grounds
 //   they are drawn on, in light and dark, in the window and the tray
 //   panel, where magpie's own look gives grey on white (edges 1.2:1);
-// - in Sessions a project's row is heavier, shaded, and its sessions sit
-//   further in, in a lighter weight; projects are parted at 3:1;
+// - in Sessions a project's row is heavier, shaded (magpie's own look
+//   shades it too since zty012x on X), and its sessions sit further in, in
+//   a lighter weight, the line between two of them starting at their
+//   titles; projects are parted at 3:1;
 // - every language, wide and at 420px: the row speaks it and nothing
 //   scrolls sideways.
 const assert = require("node:assert/strict");
@@ -241,6 +243,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             shade: __ratio(fbg, sbg),
             parted: __ratio(edge, card),
             sname: __ratio(__rgb(getComputedStyle(sname).color), sbg),
+            // where the line over the next session starts, off its title
+            inset: (() => {
+              const next = view.querySelector(".sm-folders > .sm-group > .sm-item + .sm-item");
+              const b = getComputedStyle(next, "::before");
+              return next.getBoundingClientRect().left + parseFloat(b.left) - next.querySelector(".row.sm-sess > .who > .name").getBoundingClientRect().left;
+            })(),
           };
         });
         await shot(page, `${engine}-${theme}-contrast-${contrast}-sessions`);
@@ -249,7 +257,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const on = look.more, off = look.normal;
       assert.ok(on.weights[0] >= 600 && on.weights[1] <= 400, `weights ${on.weights}`);
       assert.ok(on.indent >= off.indent + 8, `a session sits ${on.indent}px in, ${off.indent}px without`);
-      assert.ok(on.shade >= 1.05 && off.shade < 1.05, `a project's row is ${on.shade.toFixed(3)}:1 off its sessions'`);
+      assert.ok(on.shade >= 1.05 && off.shade >= 1.05, `a project's row is ${on.shade.toFixed(3)}:1 off its sessions' (${off.shade.toFixed(3)}:1 without)`);
+      assert.ok(Math.abs(on.inset) <= 2 && Math.abs(off.inset) <= 2, `the line between two sessions starts ${on.inset}px off their titles (${off.inset}px without)`);
       assert.ok(on.parted >= 3, `projects are parted at ${on.parted.toFixed(2)}:1`);
       assert.ok(on.sname >= 4.5, `a session's title reads at ${on.sname.toFixed(2)}:1`);
     });

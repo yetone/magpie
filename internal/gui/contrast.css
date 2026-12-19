@@ -63,5 +63,8 @@ html:not(.omarchy) .sm-fline .name, html:not(.omarchy) .sm-others-row .name { fo
 html:not(.omarchy) .row.sm-sess > .who > .name { font-weight: 400; color: var(--fg-2); }
 html:not(.omarchy) .sm-group .row.sm-sess { padding-left: 40px; }
 html:not(.omarchy) body.window .sm-group .row.sm-sess { padding-left: 44px; }
+/* the line between two sessions starts at their titles here too */
+html:not(.omarchy) .sm-group > .sm-item + .sm-item::before { left: 40px; }
+html:not(.omarchy) body.window .sm-group > .sm-item + .sm-item::before { left: 44px; }
 html:not(.omarchy) .sm-folders > .sm-group + .sm-group, html:not(.omarchy) .sm-folders > .sm-group + .sm-more-folders,
 html:not(.omarchy) .sm-others > .sm-group, html:not(.omarchy) .sm-others > .sm-more-folders { border-top-color: var(--line); }
