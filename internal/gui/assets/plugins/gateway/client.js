@@ -1594,3 +1594,62 @@ function callBodyPanel(label, raw, truncated, id, key = id) {
   panel.append(pre);
   return panel;
 }
+
+// modelInfo is the Gateway plugin's (out of the core script); the Routing
+// plugin's group members call it too, once both have loaded.
+// What agents are told of a model on the Gateway list (ARNO on Discord:
+// 支持显示模型或者模型组更多的信息) and on a routing group's members: its
+// reasoning levels, whether it takes images, video and audio, and the
+// context it holds, as small chips at the row's end, and in full in their
+// tooltip; a group's are what its members all have (its images, video and
+// audio any one of its models'), and the tooltip names its models. Video
+// and audio are said when its source listed them (`inputs`, pingqipai3 and
+// ZtqLoXBN9yuE on X).
+const IMAGE_GLYPH = "M2.5 3.5h11v9h-11zM2.5 10.5l3.25-3.25 3 3 2-2 2.75 2.75M10.25 6.75a.75.75 0 1 0 0-.01";
+const MEDIA_GLYPH = { video: "M2 4.5h8.5v7H2zM10.5 7l3.5-2v6l-3.5-2", audio: "M3 6.5v3M5.5 4.5v7M8 2.5v11M10.5 4.5v7M13 6.5v3" };
+function effortSpan(levels) {
+  const say = levels.map((l) => t(l));
+  return say.length > 2 ? `${say[0]}–${say[say.length - 1]}` : say.join(" / ");
+}
+function modelInfo(m) {
+  const box = el("span", "minfo");
+  const lines = [];
+  const levels = m.efforts || [];
+  // a decision model answers a routing group's questions, it doesn't reason
+  if (decideEntry(m)) lines.push(t(m.group ? "Decision group: System One and routing groups ask it, agents never see it" : "Decision model: routing groups ask it, agents never see it"));
+  else if (levels.length) {
+    box.append(el("span", "badge mi-effort", effortSpan(levels)));
+    // a group's levels are not its own: they are the ones every model in it
+    // has, as its images are whichever member's and its window the largest's
+    lines.push(m.group
+      ? t("Reasoning: {levels} (the levels every model in it has)", { levels: levels.map((l) => t(l)).join(", ") })
+      : t("Reasoning: {levels}", { levels: levels.map((l) => t(l)).join(", ") }));
+  } else lines.push(t("Reasoning levels: none known"));
+  // nothing read of its images either way: magpie counts it text-only for a
+  // describer (gateway.blindTo), which is not the same as its list saying so,
+  // so it is not called text-only here either. Only a model that carries the
+  // flag is unknown; one magpie has an answer for carries no such key at all.
+  const imgUnknown = m.imagesUnknown === true;
+  if (m.images) {
+    const c = el("span", "badge mi-img");
+    c.append(svg(IMAGE_GLYPH, 11, 1.4));
+    box.append(c);
+  }
+  lines.push(t(imgUnknown ? "Images: not known" : m.images ? (m.group ? "Accepts images (one of its models does)" : "Accepts images") : "Text only"));
+  for (const k of ["video", "audio"]) if (m.inputs?.includes(k)) {
+    const c = el("span", "badge mi-media mi-" + k);
+    c.append(svg(MEDIA_GLYPH[k], 11, 1.4));
+    box.append(c);
+    lines.push(t(k === "video" ? (m.group ? "Accepts video (one of its models does)" : "Accepts video") : m.group ? "Accepts audio (one of its models does)" : "Accepts audio"));
+  }
+  if (m.context) {
+    box.append(el("span", "badge mi-ctx", ctxShort(m.context)));
+    // a group's is its largest model's unless it follows its smallest
+    // (follows "smallest") or the user named one ("own")
+    lines.push(t(!m.group || m.follows === "own" ? "Context: {n} tokens" : m.follows === "smallest" ? "Context: {n} tokens (the smallest of its models')" : "Context: {n} tokens (the largest of its models')", { n: m.context.toLocaleString(intlLang()) }));
+  }
+  if (m.output) lines.push(t("Output: up to {n} tokens", { n: m.output.toLocaleString(intlLang()) }));
+  if (m.group && m.members?.length) lines.push(t("Models: {models}", { models: m.members.join(", ") }));
+  box.title = lines.join("\n");
+  return box;
+}
