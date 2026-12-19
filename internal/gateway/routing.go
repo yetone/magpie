@@ -901,7 +901,7 @@ func failureOf(c candidate, status int, body []byte) string {
 	if dashScopeRate(c.p, status, body) {
 		return failRate
 	}
-	if grokBalanceOut(c.p, status, body) || copilotQuotaOut(c.p, status, body) {
+	if grokBalanceOut(c.p, status, body) || copilotQuotaOut(c.p, status, body) || vercelPassOut(c.p, status, body) != "" {
 		return failQuota
 	}
 	f := failure(status, body)
@@ -950,6 +950,49 @@ func copilotQuotaOut(p provider.Provider, status int, body []byte) bool {
 	return status == http.StatusPaymentRequired && copilotAccount(p)
 }
 
+// Vercel AI Gateway's refusals of a key scoped to Vercel Token Pass
+// (vercel.com/docs/ai-gateway/token-pass, Errors, as of 2026-12-17):
+// a 429 rate_limit_exceeded "Your Vercel Token Pass 5-hour limit is used
+// up." with the reset time in UTC after it and Retry-After the seconds
+// till then, and a 403 no_providers_available "Your Vercel Token Pass
+// credits are used up until your next billing cycle." Both are the
+// pass's allowance spent, not the key's sign-in, nor a rate (justacati
+// on X).
+var (
+	vercelWindowWords = lazyre.New(`(?i)token pass 5-hour limit is used up`)
+	vercelSpentWords  = lazyre.New(`(?i)token pass credits are used up`)
+)
+
+// vercelWindow is how long a Token Pass's window runs: a Retry-After it
+// sends is trusted up to this, past longestWait's hour.
+const vercelWindow = 5 * time.Hour
+
+// vercelPassOut says p, a key at Vercel AI Gateway, was refused because
+// its Token Pass is used up: "window" for the 5-hour limit (a 429),
+// "month" for the credits until the next billing cycle (a 403); "" for
+// any other reply, or another vendor's same words. Out of quota either
+// way: the window's rests until the time it names, else its Retry-After
+// (up to vercelWindow); the month's names no day the key can read (a
+// scoped key is refused /v1/credits, where the pass's resets_at is told),
+// so it climbs copilotQuotaLadder, asked again at most a day after the
+// cycle renews. Read as out of credit before, the month's rested half an
+// hour "until someone tops it up", which no top-up does for a scoped key;
+// the window's Retry-After was cut to an hour when its words named no
+// time magpie reads, and it was asked again and refused each hour.
+func vercelPassOut(p provider.Provider, status int, body []byte) string {
+	if p.Account != nil || !catalog.VercelGateway(p.Base(provider.Chat)) {
+		return ""
+	}
+	w := wordsOf(body)
+	switch {
+	case status == http.StatusTooManyRequests && vercelWindowWords.Match(w):
+		return "window"
+	case status == http.StatusForbidden && vercelSpentWords.Match(w):
+		return "month"
+	}
+	return ""
+}
+
 // copilotQuotaLadder is how long a Copilot account refused 402 sits out
 // when neither GitHub (Retry-After, a reset) nor its reading (a window
 // full) says when it is back (copilotBackoff): its allowance is a
@@ -959,7 +1002,8 @@ func copilotQuotaOut(p provider.Provider, status int, body []byte) bool {
 var copilotQuotaLadder = []time.Duration{quotaRest, time.Hour, 4 * time.Hour, 12 * time.Hour, 24 * time.Hour}
 
 // copilotBackoff is the rest of c, a Copilot account refused 402 with no
-// time named, and its rung on copilotQuotaLadder: the same rung while
+// time named (or a Vercel key its Token Pass's month used up,
+// vercelPassOut), and its rung on copilotQuotaLadder: the same rung while
 // the last rest still runs, one up once it has ended, kept under the
 // account or its model alike. An answer, or "Try now", starts it over.
 func copilotBackoff(c candidate, now time.Time) (time.Duration, int) {
@@ -2260,6 +2304,17 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 			// asked again every hour, whatever rest the user set)
 			d, r.By = w, "retry-after"
 		}
+		if out := vercelPassOut(c.p, status, body); out == "window" && (r.By == "quota" || r.By == "retry-after") {
+			// the 5-hour window's Retry-After is when it renews: trusted
+			// past the hour a header is held to (vercelPassOut)
+			if w := retryAfterSaid(header, now); w > 0 && own <= w {
+				d, r.By = min(w, vercelWindow), "retry-after"
+			}
+		} else if out == "month" && r.By == "quota" && own <= 0 {
+			// the pass's credits until the next billing cycle, which
+			// the key can't read: the ladder's next rung (vercelPassOut)
+			d, r.Failures = copilotBackoff(c, now)
+		}
 		if r.By == "quota" && own <= 0 && copilotQuotaOut(c.p, status, body) {
 			// GitHub's 402 is the account's allowance spent, for the
 			// month (copilotQuotaOut): no moment's refusal to ask again
@@ -2506,7 +2561,9 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 	if id == c.restID() {
 		r.Model = c.model
 	}
-	r.Rate = rateUntilSaid(why, r.By, body)
+	// Token Pass's 5-hour window used up is its allowance, not a rate,
+	// whatever its type says (vercelPassOut)
+	r.Rate = rateUntilSaid(why, r.By, body) && vercelPassOut(c.p, status, body) == ""
 	r.Probed = probeable(c, r, header, now) && !probeMissed(id, now)
 	restingUntil.Lock()
 	if why == failQuota || why == failCredit {
