@@ -377,3 +377,28 @@ func TestCompactSwitchModelWithinStream(t *testing.T) {
 		t.Fatalf("got %+v, want cost %v", r, want)
 	}
 }
+
+func TestCacheTTLSwitchModelWithinStream(t *testing.T) {
+	cs := session("claude", time.Time{}, 50, 10000, 0, 0, 0, time.Minute, false)
+	for i := 1; i < len(cs); i++ {
+		cs[i].Model = "copilot/claude"
+		cs[i].Time = cs[0].Time.Add(2*time.Hour + time.Duration(i-1)*time.Minute)
+		if i >= 2 {
+			cs[i].Time = cs[i].Time.Add(9 * time.Minute) // one ten-minute gap
+		}
+	}
+	weigh := func(model string) Weights {
+		if model == "copilot/claude" {
+			return Weights{Read: 0.05, Write: 1.25, Write1h: 1.25, Out: 5}
+		}
+		return WeightsFor(model)
+	}
+	if r := CacheTTL(cs, "5m", weigh); r == nil || r.Short != 61000 || r.Hour != 56500 || r.Best != "1h" {
+		t.Fatalf("got %+v, want 5m=61000, 1h=56500, best=1h", r)
+	}
+	// Even inside both TTLs, the new model cannot reuse the old cache.
+	cs[0].Time = cs[1].Time.Add(-time.Minute)
+	if r := CacheTTL(cs, "5m", weigh); r == nil || r.Short != 61000 || r.Hour != 56500 {
+		t.Fatalf("model switch reused a cache: %+v", r)
+	}
+}

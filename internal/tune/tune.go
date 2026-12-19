@@ -500,23 +500,27 @@ type TTL struct {
 }
 
 // replayTTL is what the streams would have cost with the cache kept for
-// ttl, each stream at its own model's weights (an hour's writes at Write1h):
+// ttl, each call at its own model's weights (an hour's writes at Write1h):
 // a call within it of the one before reads what that one sent and writes
-// what it adds; one after it, or after a compaction, writes its whole
+// what it adds; one after it, a model switch or a compaction writes its whole
 // prompt again.
 func replayTTL(ss [][]Call, ttl time.Duration, hour bool, weigh Weigh) float64 {
 	cost := 0.0
 	for _, s := range ss {
-		w := weigh.of(s[0].Model)
-		write := w.Write
-		if hour {
-			write = w.Write1h
-		}
-		cost += float64(s[0].Prompt) * write
-		for i := 1; i < len(s); i++ {
-			p, c := s[i-1].Prompt, s[i].Prompt
+		for i, call := range s {
+			w := weigh.of(call.Model)
+			write := w.Write
+			if hour {
+				write = w.Write1h
+			}
+			c := call.Prompt
+			if i == 0 || call.Model != s[i-1].Model {
+				cost += float64(c) * write
+				continue
+			}
+			p := s[i-1].Prompt
 			switch {
-			case s[i].Time.Sub(s[i-1].Time) > ttl, compacted(p, c):
+			case call.Time.Sub(s[i-1].Time) > ttl, compacted(p, c):
 				cost += float64(c) * write
 			case c >= p:
 				cost += float64(p)*w.Read + float64(c-p)*write
