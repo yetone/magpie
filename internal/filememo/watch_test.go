@@ -110,10 +110,25 @@ func TestFollowTellsItsCallerAlone(t *testing.T) {
 		t.Fatal("Follow woke the loops waiting on magpie's own files")
 	default:
 	}
-	// a file of the folder it doesn't follow is not told
-	for len(told) > 0 {
-		<-told
+	// wait until any second notice of path's write above (on macOS kqueue,
+	// open(O_TRUNC) and write can deliver two events, or a second loop write
+	// can land late) has settled, instead of draining once (#10775)
+	settle := time.NewTimer(150 * time.Millisecond)
+	for quiet := false; !quiet; {
+		select {
+		case <-told:
+			if !settle.Stop() {
+				select {
+				case <-settle.C:
+				default:
+				}
+			}
+			settle.Reset(150 * time.Millisecond)
+		case <-settle.C:
+			quiet = true
+		}
 	}
+	// a file of the folder it doesn't follow is not told
 	os.WriteFile(other, []byte("x: 1\n"), 0o644)
 	os.WriteFile(path+".tmp", []byte("x"), 0o644)
 	select {
@@ -126,4 +141,52 @@ func TestFollowTellsItsCallerAlone(t *testing.T) {
 		t.Fatalf("Follow ended with %v", err)
 	}
 	done <- nil
+}
+
+// follow's seen callback reports only the followed file, even when
+// unfollowed files in the same folder are written between two followed
+// writes (#10775).
+func TestFollowSeenNamesFollowedAlone(t *testing.T) {
+	dir := t.TempDir()
+	path, other := filepath.Join(dir, "cordis.patch.yml"), filepath.Join(dir, "settings.yaml")
+	os.WriteFile(path, []byte("[]\n"), 0o644)
+	seen := make(chan string, 16)
+	begun := make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- follow(ctx, []string{path}, func(p string) { seen <- p }, func() {}, func() { close(begun) })
+	}()
+	defer func() { cancel(); <-done }()
+	select {
+	case <-begun:
+	case <-time.After(10 * time.Second):
+		t.Fatal("follow never began")
+	}
+	os.WriteFile(other, []byte("x: 1\n"), 0o644)
+	os.WriteFile(path+".tmp", []byte("x"), 0o644)
+	os.WriteFile(path, []byte("- id: llm-pi-ai\n"), 0o644)
+	select {
+	case p := <-seen:
+		if p != path {
+			t.Fatalf("follow reported unfollowed file %q, want %q", p, path)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("follow never saw the followed file")
+	}
+	for {
+		select {
+		case p := <-seen:
+			if p != path {
+				t.Fatalf("follow reported unfollowed file %q, want %q", p, path)
+			}
+		case <-time.After(150 * time.Millisecond):
+			cancel()
+			if err := <-done; err != nil {
+				t.Fatalf("follow ended with %v", err)
+			}
+			done <- nil
+			return
+		}
+	}
 }
