@@ -68,8 +68,9 @@ func parseCatalog(b []byte, now time.Time) ([]Tagged, error) {
 		if t.Spec != "github:"+t.Repo && t.Spec != t.Package {
 			continue
 		}
+		// every kind readTagged gives (manifestKind)
 		switch t.Kind {
-		case "", "middleware", "agent", "page", "privacy":
+		case "", "middleware", "agent", "page", "hooks", "privacy":
 		default:
 			continue
 		}

@@ -107,3 +107,41 @@ func TestTaggedReposFromTheBuiltList(t *testing.T) {
 		t.Fatalf("off still read the list: err %v", err)
 	}
 }
+
+// Discover's built list keeps a repository of every kind readTagged gives
+// (manifestKind), hooks alone among them: parseCatalog let through every
+// kind but "hooks", so the repositories of gateway hooks alone CI's
+// tagged.json lists (11 on 12-19) were in Discover only when GitHub was
+// asked from the desktop.
+func TestBuiltListKeepsEveryKind(t *testing.T) {
+	var ps []Tagged
+	kinds := map[string]bool{}
+	for name, magpie := range kindManifests {
+		if magpie == "" {
+			continue
+		}
+		var m manifestKind
+		if err := json.Unmarshal([]byte(`{`+magpie+`}`), &m); err != nil {
+			t.Fatal(name, err)
+		}
+		kinds[m.kind()] = true
+		ps = append(ps, Tagged{Spec: "github:o/" + name, Repo: "o/" + name, Package: name, Kind: m.kind()})
+	}
+	if !kinds["hooks"] || !kinds["privacy"] || !kinds[""] {
+		t.Fatalf("kindManifests gives %v", kinds)
+	}
+	b, _ := json.Marshal(catalogFile{Version: 1, Generated: time.Now().UTC().Format(time.RFC3339), Plugins: ps})
+	l, err := parseCatalog(b, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := map[string]string{}
+	for _, x := range l {
+		kept[x.Package] = x.Kind
+	}
+	for _, p := range ps {
+		if k, ok := kept[p.Package]; !ok || k != p.Kind {
+			t.Errorf("%s of kind %q: kept %v as %q", p.Package, p.Kind, ok, k)
+		}
+	}
+}
