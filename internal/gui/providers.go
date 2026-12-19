@@ -4231,11 +4231,24 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 				defer cancel()
 				if every {
 					if ks := p.TestEveryKey(ctx, req.Test); ks != nil {
+						if !req.New {
+							for _, k := range ks {
+								liftAnswered(saved, *p, k.ID, k.Results)
+							}
+						}
 						writeJSON(rw, map[string]any{"keys": ks})
 						return
 					}
 				}
-				writeJSON(rw, map[string]any{"results": p.TestModels(ctx, req.Test)})
+				rs := p.TestModels(ctx, req.Test)
+				if !req.New {
+					// a model that answered on a key resting or noted for a
+					// limit is let go as a routed answer lets it go
+					// (sidifensen1 on Discord: the 429 line stayed after a
+					// test that answered)
+					liftAnswered(saved, *p, req.Account, rs)
+				}
+				writeJSON(rw, map[string]any{"results": rs})
 				return
 			}
 			ctx, cancel := context.WithTimeout(provider.TestAs(ctx, req.As), 25*time.Second)
@@ -4245,10 +4258,12 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 				writeJSON(rw, map[string]any{"results": p.Test(ctx)})
 				return
 			}
+			rs := p.Test(ctx)
+			liftAnswered(saved, *p, req.Account, rs)
 			writeJSON(rw, struct {
 				Results  []provider.Result `json:"results"`
 				Provider providerJSON      `json:"provider"`
-			}{p.Test(ctx), providerInfo(saved, agentUses(agent.Detected(), provider.GroupFinder()))})
+			}{rs, providerInfo(saved, agentUses(agent.Detected(), provider.GroupFinder()))})
 			return
 		case "detect":
 			// which APIs answer at the URL typed (Model, or one from the
@@ -4734,6 +4749,13 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 		}
 		var err error
 		var moved []agent.Move
+		// the keys it had, so a key added, or removed, has what was kept
+		// of it let go (keysChanged)
+		var before map[string]bool
+		switch r.PathValue("action") {
+		case "add", "import", "remove", "remove-many":
+			before = keyRefs(in.ID)
+		}
 		// the keys it had, so a key added is asked for its own models
 		// (PrefillNewKeys)
 		var held map[string]map[string]bool
@@ -4786,6 +4808,7 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			http.NotFound(rw, r)
 			return
 		}
+		keysChanged(in.ID, before)
 		if err != nil {
 			fail(rw, err)
 			return
