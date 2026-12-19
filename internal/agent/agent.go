@@ -7,8 +7,10 @@ import (
 	"context"
 	"debug/buildinfo"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"iter"
 	"os"
 	"path/filepath"
@@ -17,6 +19,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	syncatomic "sync/atomic"
 	"time"
 	"unicode/utf16"
 
@@ -837,6 +840,11 @@ func agentDir(p string, own ...string) bool {
 func agentDirBut(p string, not func(os.DirEntry) bool) bool {
 	es, err := os.ReadDir(p)
 	if err != nil {
+		// nothing there is no folder: most agents' folders aren't, and a
+		// stat after the failed open told each state poll so again
+		if errors.Is(err, fs.ErrNotExist) {
+			return false
+		}
 		return isDir(p)
 	}
 	if len(es) == 0 {
@@ -859,17 +867,44 @@ var leftover = map[string]bool{"logs": true, "log": true, "debug": true, "diagno
 
 // Taken reports whether something that isn't a folder is where the folder
 // p, or one it is in, would be: nothing can be written under it.
+//
+// What p is in is asked once while a request holds the catalog
+// (provider.Held): every agent's folder missing asked again whether its
+// home was a folder, ~120 stats of the same few folders a state poll.
 func Taken(p string) bool {
-	for d := filepath.Clean(p); ; {
-		if dir, ok := statKind(d); ok {
-			return !dir
-		}
-		up := filepath.Dir(d)
-		if up == d {
-			return false
-		}
-		d = up
+	d := filepath.Clean(p)
+	if dir, ok := statKind(d); ok {
+		return !dir
 	}
+	up := filepath.Dir(d)
+	if up == d {
+		return false
+	}
+	return provider.Held(takenKey(up), func() bool { takenUpLooks.Add(1); return Taken(up) })
+}
+
+// takenUpLooks counts Taken's looks at what a folder is in, for a test.
+var takenUpLooks syncatomic.Int64
+
+// takenKeys are Taken's held keys, by folder, made once each: the folders
+// asked are the same few on every poll.
+var takenKeys struct {
+	sync.Mutex
+	m map[string]string
+}
+
+func takenKey(d string) string {
+	takenKeys.Lock()
+	defer takenKeys.Unlock()
+	k, ok := takenKeys.m[d]
+	if !ok {
+		if takenKeys.m == nil {
+			takenKeys.m = map[string]string{}
+		}
+		k = "agent taken\x00" + d
+		takenKeys.m[d] = k
+	}
+	return k
 }
 
 // goProgram reports whether bin was built by Go: another tool of the same
