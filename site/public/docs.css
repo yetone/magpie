@@ -236,6 +236,8 @@ img.cw-av { box-shadow: 0 0 0 1px var(--line); }
    arriving) is laid out on its own, never with the page's long table */
 .rp-stage { position: relative; height: 400px; touch-action: pan-y; contain: strict; }
 .rp-stage.hit { cursor: pointer; }
+.rp-stage { -webkit-user-select: none; user-select: none; }
+.rp-stage.rp-pan { cursor: grabbing; }
 .rp-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .rp-stage canvas.rp-layer { z-index: 0; inset: auto; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 .rp-stage canvas.rp-fx { z-index: 1; }
@@ -264,7 +266,7 @@ img.cw-av { box-shadow: 0 0 0 1px var(--line); }
 .rp-full:active { transform: scale(.97); }
 /* the whole browser window (contributors-replay.js setFull) */
 .replay.rp-big { position: fixed; inset: 0; z-index: 60; margin: 0; border: 0; border-radius: 0; display: flex; flex-direction: column; animation: rp-big .24s cubic-bezier(.23, 1, .32, 1); }
-.replay.rp-big .rp-stage { flex: 1; height: auto; min-height: 0; }
+.replay.rp-big .rp-stage { flex: 1; height: auto; min-height: 0; touch-action: none; }
 .replay.rp-big .rp-bar { padding-bottom: max(10px, env(safe-area-inset-bottom, 0px)); }
 .replay.rp-big .rp-hud { top: max(12px, env(safe-area-inset-top, 0px)); }
 html.rp-locked { overflow: hidden; }
