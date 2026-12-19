@@ -135,7 +135,36 @@ func TestChunkFrameAllocatesItsBytesOnly(t *testing.T) {
 	if !c.push(message{Event: "chunk", Data: base64.StdEncoding.EncodeToString([]byte("reply"))}) {
 		t.Fatal("a chunk was refused")
 	}
-	if q := c.queue[0]; q.Data != "" || string(q.raw) != "reply" {
+	if q := c.queue[c.qhead]; q.Data != "" || string(q.raw) != "reply" {
 		t.Fatalf("queued %q beside %q", q.Data, q.raw)
+	}
+}
+
+// TestFrameDispatchAllocatesNothing: a chunk frame handed to its call and
+// taken by the reader allocates nothing of its own. dispatch held the
+// whole message on the heap for every frame (an answer's &m, and the
+// host events' closures, shared its parameter), and a queue read empty
+// was dropped and made again for the next frame.
+func TestFrameDispatchAllocatesNothing(t *testing.T) {
+	if raceOn {
+		t.Skip("the race detector allocates")
+	}
+	f := newFakeHost(t)
+	id, c := f.begin(t, true)
+	frame := message{ID: id, Event: "chunk", raw: []byte("a stream's event")}
+	f.host.dispatch(frame) // the queue's array, made once
+	if _, ok := c.pop(); !ok {
+		t.Fatal("the frame was not queued")
+	}
+	// 202 frames of this size are inside the call's window: no credit is
+	// given, so the control loop the credit would wake allocates nothing
+	a := testing.AllocsPerRun(200, func() {
+		f.host.dispatch(frame)
+		if _, ok := c.pop(); !ok {
+			t.Fatal("the frame was not queued")
+		}
+	})
+	if a != 0 {
+		t.Fatalf("a frame dispatched and popped: %.1f allocations, want 0", a)
 	}
 }

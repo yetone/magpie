@@ -136,7 +136,8 @@ type call struct {
 	stream      bool
 	cancellable bool // asynchronous I/O of its own, without a stream slot: an aborted call is told to the host
 	mu          sync.Mutex
-	queue       []message
+	queue       []message     // from qhead on: what is queued
+	qhead       int           // the next one pop takes; the slots before it are spent
 	queued      int           // the queued chunks' decoded bytes
 	over        error         // why the call was given up on
 	stopped     bool          // the call is over for good: nothing more is queued
@@ -310,17 +311,20 @@ func (c *call) rejectFrameLocked() bool {
 }
 
 // pop takes the next chunk queued for the call; false when none is queued.
+// A queue read empty keeps its array for the next frames: a stream whose
+// reader keeps up queues and pops a frame at a time, and made the array
+// again for each one.
 func (c *call) pop() (message, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if len(c.queue) == 0 {
+	if c.qhead == len(c.queue) {
 		return message{}, false
 	}
-	m := c.queue[0]
-	c.queue[0] = message{} // let the chunk's data go with the chunk
-	c.queue = c.queue[1:]
-	if len(c.queue) == 0 {
-		c.queue = nil
+	m := c.queue[c.qhead]
+	c.queue[c.qhead] = message{} // let the chunk's data go with the chunk
+	c.qhead++
+	if c.qhead == len(c.queue) {
+		c.queue, c.qhead = c.queue[:0], 0
 	}
 	c.queued -= len(m.raw)
 	return m, true
@@ -401,7 +405,7 @@ func (c *call) transitionLocked(event callEvent, why error, answer *message) fun
 		if c.state != callDraining && c.over == nil {
 			c.over = why
 		}
-		c.queue, c.queued, c.owed = nil, 0, 0
+		c.queue, c.qhead, c.queued, c.owed = nil, 0, 0, 0
 		if c.terminal == nil && why != nil {
 			m := message{Error: &struct {
 				Message string `json:"message"`
@@ -1719,10 +1723,16 @@ func (h *host) read(out io.Reader) {
 	for {
 		line, err := readLine(r, h.lineLimit())
 		if len(line) > 0 {
+			// a line that isn't a chunk frame is unmarshalled into a message
+			// of its own: one the frames share would be on the heap, made
+			// again for every frame
 			if m, ok := chunkFrame(line); ok {
 				h.dispatch(m)
-			} else if json.Unmarshal(line, &m) == nil {
-				h.dispatch(m)
+			} else {
+				var j message
+				if json.Unmarshal(line, &j) == nil {
+					h.dispatch(j)
+				}
 			}
 		}
 		if errors.Is(err, errLineTooLong) {
@@ -1829,50 +1839,13 @@ func readLine(r *bufio.Reader, max int) ([]byte, error) {
 	}
 }
 
+// dispatch hands a message from the child to its call, or to the host when
+// it is the host's own (ID 0). Neither the host's events nor an answer is
+// in a frame's path: what they keep of m is taken in their own functions
+// and branches, so a frame's message stays off the heap.
 func (h *host) dispatch(m message) {
 	if m.ID == 0 {
-		switch m.Event {
-		case "auth":
-			if m.Again {
-				savedAgain(m.Provider, m.Account)
-			} else {
-				addedOrRemoved(m.Provider, m.Account)
-			}
-		case "recovered":
-			// the host read plugin-auth.json from its last good
-			// generation (#1505): the GUI says so
-			lastgood.Noted(AuthPath(), m.Said)
-		case "renewing":
-			h.renewing.Store(int32(m.Count))
-		case "signIn":
-			onSignInMu.Lock()
-			f := onSignIn
-			onSignInMu.Unlock()
-			if f != nil {
-				// counted, so Told waits for it: it writes the
-				// account's lapse into logins.json (#1935)
-				tell(func() { f(m.Provider, m.Account, m.Said) })
-			}
-		case "load":
-			noteLoads(m.Provider, m.Account, m.Loads, time.Now())
-		case "tag":
-			noteTags(m.Provider, m.Tags)
-		case "usage":
-			onUsageMu.Lock()
-			f := onUsage
-			onUsageMu.Unlock()
-			if f != nil && m.Usage != nil && m.Provider != "" {
-				u := *m.Usage
-				tell(func() { f(m.Provider, m.Account, u) })
-			}
-		case "toast":
-			log.Printf("plugin: %s %s", m.Title, m.Message)
-		case "log":
-			log.Printf("plugin [%s]: %s", m.Level, m.Message)
-		case "heavy":
-			log.Printf("plugin: the host holds %d MiB after a collection; a new one takes the next calls", m.Count)
-			go h.recycle()
-		}
+		h.hostEvent(m)
 		return
 	}
 	h.mu.Lock()
@@ -1887,7 +1860,54 @@ func (h *host) dispatch(m message) {
 		}
 		return
 	}
-	c.transition(callAnswered, nil, &m)
+	answer := m
+	c.transition(callAnswered, nil, &answer)
+}
+
+// hostEvent is a message the host sends of its own, not a call's.
+func (h *host) hostEvent(m message) {
+	switch m.Event {
+	case "auth":
+		if m.Again {
+			savedAgain(m.Provider, m.Account)
+		} else {
+			addedOrRemoved(m.Provider, m.Account)
+		}
+	case "recovered":
+		// the host read plugin-auth.json from its last good
+		// generation (#1505): the GUI says so
+		lastgood.Noted(AuthPath(), m.Said)
+	case "renewing":
+		h.renewing.Store(int32(m.Count))
+	case "signIn":
+		onSignInMu.Lock()
+		f := onSignIn
+		onSignInMu.Unlock()
+		if f != nil {
+			// counted, so Told waits for it: it writes the
+			// account's lapse into logins.json (#1935)
+			tell(func() { f(m.Provider, m.Account, m.Said) })
+		}
+	case "load":
+		noteLoads(m.Provider, m.Account, m.Loads, time.Now())
+	case "tag":
+		noteTags(m.Provider, m.Tags)
+	case "usage":
+		onUsageMu.Lock()
+		f := onUsage
+		onUsageMu.Unlock()
+		if f != nil && m.Usage != nil && m.Provider != "" {
+			u := *m.Usage
+			tell(func() { f(m.Provider, m.Account, u) })
+		}
+	case "toast":
+		log.Printf("plugin: %s %s", m.Title, m.Message)
+	case "log":
+		log.Printf("plugin [%s]: %s", m.Level, m.Message)
+	case "heavy":
+		log.Printf("plugin: the host holds %d MiB after a collection; a new one takes the next calls", m.Count)
+		go h.recycle()
+	}
 }
 
 // enqueue hands one message to the writer goroutine. It waits only for room in
@@ -2848,6 +2868,7 @@ type body struct {
 	buf    []byte        // the chunk in hand, not yet read
 	frame  int           // the frame in hand's overhead, credited when it is done
 	unpaid int           // credit the reader owes the child and hasn't sent (see pay)
+	idle   *time.Timer   // the idle watchdog, made at the body's first wait
 	answer *message      // the call's answer, once it came
 	closed chan struct{} // closed when the body is closed or given up on
 	once   sync.Once
@@ -2862,13 +2883,8 @@ func (b *body) Read(p []byte) (int, error) {
 	// (its socket half-alive on a dead network, #4934) ends the read instead
 	// of holding it for ever. The wait runs only while this Read is the one
 	// waiting, and every pass through the loop waits on a fresh window. A
-	// Read answered from what is in hand, most of them, makes no timer.
-	var idle *time.Timer
-	defer func() {
-		if idle != nil {
-			idle.Stop()
-		}
-	}()
+	// Read answered from what is in hand makes no timer, and a body makes
+	// one timer for all its waits, not one a wait.
 	for {
 		// the end comes first, every time round: a closed body reads
 		// nothing more, and a cancel is not left behind what is queued
@@ -2916,9 +2932,12 @@ func (b *body) Read(p []byte) (int, error) {
 			b.answer = m
 			continue
 		}
-		if idle == nil {
-			idle = time.NewTimer(bodyIdleWait)
+		if b.idle == nil {
+			b.idle = time.NewTimer(bodyIdleWait)
+		} else {
+			b.idle.Reset(bodyIdleWait)
 		}
+		idle := b.idle
 		select {
 		case <-b.c.wake:
 		case m := <-b.c.done:
@@ -2926,24 +2945,20 @@ func (b *body) Read(p []byte) (int, error) {
 			// read first, at the top of the loop
 			b.answer = &m
 		case <-b.closed:
+			idle.Stop()
 			return 0, errBodyClosed
 		case <-b.ctx.Done():
+			idle.Stop()
 			b.giveUp()
 			return 0, b.ctx.Err()
 		case <-b.h.dead:
-			continue
 		case <-idle.C:
 			b.giveUp()
 			return 0, fmt.Errorf("the plugin sent nothing for %s; that fetch was given up on", bodyIdleWait)
 		}
-		// whatever the wait answered, the silence counts afresh from here
-		if !idle.Stop() {
-			select {
-			case <-idle.C:
-			default:
-			}
-		}
-		idle.Reset(bodyIdleWait)
+		// whatever the wait answered, the silence counts afresh from the
+		// next wait (Go 1.23's timers: a stopped one sends nothing stale)
+		idle.Stop()
 	}
 }
 

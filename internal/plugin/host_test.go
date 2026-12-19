@@ -210,7 +210,7 @@ func (f *fakeHost) registered(id int64) bool {
 func (c *call) queuedChunks() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return len(c.queue)
+	return len(c.queue) - c.qhead
 }
 
 // owed is how many decoded bytes the child sent and the reader has not yet
