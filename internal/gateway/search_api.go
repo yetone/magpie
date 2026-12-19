@@ -1107,7 +1107,8 @@ func readYouSearch(b []byte) ([]foundPage, error) {
 	return pages, nil
 }
 
-var searchTags = lazyre.New(`<[^>]*>`)
+// Match common search markup, not comparisons or type parameters.
+var searchTags = lazyre.New(`(?i)</?(?:strong|em|b|i|u|mark|span|code|br|p|div|a|sup|sub|small|s|del|ins|pre|h[1-6]|ul|ol|li|img|blockquote|cite|font)(?:\s+(?:[^<>"']|"[^"]*"|'[^']*')*)?/?>`)
 
 // searchPlain is a search API's text without the tags it marks matches with
 // (Brave's <strong>), on one line.
