@@ -158,17 +158,31 @@ func TestScriptFindsClaudeMoved(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	out := filepath.Join(home, "args")
-	fakeClaude(t, filepath.Join(home, "Applications"), out)
+	// Script checks the system Applications folder before the test home.
+	// Give only the fixture this executable so neither run starts Desktop.
+	app := fakeClaude(t, filepath.Join(home, "Applications"), out)
+	bin := filepath.Join(app, "Contents", "MacOS")
+	exe := "Claude-" + t.Name()
+	if err := os.Rename(filepath.Join(bin, "Claude"), filepath.Join(bin, exe)); err != nil {
+		t.Fatal(err)
+	}
 	dir := filepath.Join(home, "iso-3p")
 	s := filepath.Join(home, "run.sh")
-	os.WriteFile(s, []byte(Script(filepath.Join(home, "Gone", "Claude.app"), "Claude", dir, "")), 0o755)
+	if err := os.WriteFile(s, []byte(Script(filepath.Join(home, "Gone", "Claude.app"), exe, dir, "")), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if b, err := exec.Command(s).CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, b)
+	}
+	if got, _ := os.ReadFile(out + ".exe"); string(got) != filepath.Join(bin, exe) {
+		t.Fatalf("ran %q, want the moved app", got)
 	}
 	if args, _ := os.ReadFile(out); string(args) != "--user-data-dir="+dir+"\n" {
 		t.Fatalf("args %q", args)
 	}
-	os.RemoveAll(filepath.Join(home, "Applications"))
+	if err := os.RemoveAll(app); err != nil {
+		t.Fatal(err)
+	}
 	b, err := exec.Command(s).CombinedOutput()
 	if err == nil || !strings.Contains(string(b), "not installed") {
 		t.Fatalf("no Claude: %v %s", err, b)
