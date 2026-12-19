@@ -945,40 +945,52 @@ func buildChat(r *Request, model, host string, rejectTemp bool) []byte {
 		// tool_calls it answers — a strict upstream (Kimi) refuses the
 		// request otherwise, 400 "tool_call_id is not found".
 		var tools []map[string]any
+		needApart, emptyText := false, false
+		addText := func(text string) {
+			if text == "" {
+				emptyText = true
+				return
+			}
+			if needApart && len(content) > 0 {
+				// a message of its own that the read joined to the one
+				// before (mergeTurns): a blank line between them, as
+				// two messages are apart, or the string runs one into
+				// the next (a compaction's summary into the user's
+				// newest message)
+				content = append(content, apartPart())
+			}
+			needApart = false
+			content = append(content, map[string]any{"type": "text", "text": text})
+		}
 		for _, p := range m.Parts {
+			if p.starts && len(content) > 0 {
+				needApart = true
+			}
 			switch p.Kind {
 			case Text:
-				if p.starts && p.Text != "" && len(content) > 0 {
-					// a message of its own that the read joined to the one
-					// before (mergeTurns): a blank line between them, as
-					// two messages are apart, or the string runs one into
-					// the next (a compaction's summary into the user's
-					// newest message)
-					content = append(content, apartPart())
-				}
-				content = append(content, map[string]any{"type": "text", "text": p.Text})
+				addText(p.Text)
 			case File:
 				if isVideo(p) && !r.videoOff {
-					plain = false
+					plain, needApart = false, false
 					content = append(content, chatVideo(p))
 					break
 				}
 				if r.audioOn && isAudio(p) && p.Data != "" && m.Role == "user" {
-					plain = false
+					plain, needApart = false, false
 					content = append(content, chatAudioPart(p, r.chatAudio))
 					break
 				}
 				if r.pdfOn && isPDF(p) && p.Data != "" && m.Role == "user" {
-					plain = false
+					plain, needApart = false, false
 					content = append(content, chatPDFPart(p))
 					break
 				}
 				// told of, not carried: Chat upstreams' file support is
 				// uneven, and a 400 here loses the whole turn (#934) — the
 				// Responses and Messages tongues carry it whole (#5452)
-				content = append(content, map[string]any{"type": "text", "text": attachmentText(p)})
+				addText(attachmentText(p))
 			case Image:
-				plain = false
+				plain, needApart = false, false
 				content = append(content, chatImage(p))
 			case ToolResult:
 				out := p.Text
@@ -1004,6 +1016,9 @@ func buildChat(r *Request, model, host string, rejectTemp bool) []byte {
 				tools = append(tools, tool)
 				seeLater(p)
 			}
+		}
+		if len(content) == 0 && len(tools) == 0 && len(seen) == 0 && emptyText {
+			content = append(content, map[string]any{"type": "text", "text": ""})
 		}
 		msgs = append(msgs, tools...)
 		afterTool = len(tools) > 0 && len(content) == 0 && len(seen) == 0

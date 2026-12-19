@@ -132,3 +132,94 @@ func TestJoinedMessagesApartInParts(t *testing.T) {
 		t.Fatalf("parts = %#v", c)
 	}
 }
+
+// A merged user message that begins with empty input_text parts or an
+// attachment rendered as text keeps the blank line before it (#10758);
+// a standalone empty user message stays, and empty text ahead of an image
+// leaves no stray empty part behind.
+func TestJoinedMessageLeadingEmptyOrFile(t *testing.T) {
+	msg := func(parts ...map[string]any) map[string]any {
+		return map[string]any{"type": "message", "role": "user", "content": parts}
+	}
+	txt := func(s string) map[string]any { return map[string]any{"type": "input_text", "text": s} }
+	pdf := map[string]any{"type": "input_file", "filename": "a.pdf", "file_data": "data:application/pdf;base64,JVBERg=="}
+	img := map[string]any{"type": "input_image", "image_url": "data:image/png;base64,iVBORw0KGgo="}
+
+	for _, tc := range []struct {
+		name  string
+		input []any
+		want  string
+	}{
+		{
+			name:  "leading empty text",
+			input: []any{msg(txt("FIRST")), msg(txt(""), txt(""), txt("NEXT"))},
+			want:  "FIRST\n\nNEXT",
+		},
+		{
+			name:  "leading pdf fallback",
+			input: []any{msg(txt("FIRST")), msg(pdf, txt("NEXT"))},
+			want:  "FIRST\n\n[attachment application/pdf]NEXT",
+		},
+		{
+			name:  "same message parts stay joined",
+			input: []any{msg(txt("FIRST"), txt("NEXT"))},
+			want:  "FIRSTNEXT",
+		},
+		{
+			name:  "standalone empty user message preserved",
+			input: []any{msg(txt(""))},
+			want:  "",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body, _ := json.Marshal(map[string]any{"model": "m", "input": tc.input})
+			r, err := parseResponses(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out struct {
+				Messages []struct {
+					Role    string `json:"role"`
+					Content any    `json:"content"`
+				} `json:"messages"`
+			}
+			if err := json.Unmarshal(buildChat(r, "m", "", false), &out); err != nil {
+				t.Fatal(err)
+			}
+			if len(out.Messages) != 1 || out.Messages[0].Role != "user" {
+				t.Fatalf("messages = %#v", out.Messages)
+			}
+			got, ok := out.Messages[0].Content.(string)
+			if !ok || got != tc.want {
+				t.Fatalf("content = %#v, want %q", out.Messages[0].Content, tc.want)
+			}
+		})
+	}
+
+	t.Run("leading empty text before image leaves no empty part", func(t *testing.T) {
+		body, _ := json.Marshal(map[string]any{"model": "m", "input": []any{
+			msg(txt("FIRST")),
+			msg(txt(""), img, txt("NEXT")),
+		}})
+		r, err := parseResponses(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out struct {
+			Messages []struct {
+				Role    string           `json:"role"`
+				Content []map[string]any `json:"content"`
+			} `json:"messages"`
+		}
+		if err := json.Unmarshal(buildChat(r, "m", "", false), &out); err != nil {
+			t.Fatal(err)
+		}
+		if len(out.Messages) != 1 || len(out.Messages[0].Content) != 3 {
+			t.Fatalf("messages = %#v, want 3 parts", out.Messages)
+		}
+		c := out.Messages[0].Content
+		if c[0]["text"] != "FIRST" || c[1]["type"] != "image_url" || c[2]["text"] != "NEXT" {
+			t.Fatalf("parts = %#v", c)
+		}
+	})
+}
