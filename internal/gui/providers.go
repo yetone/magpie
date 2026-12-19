@@ -1632,6 +1632,7 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 	// Discord, Windows)
 	set := held
 	noAPI := p.NoAPIListed()
+	fast := provider.FastCheckOf(p)
 	ultraModels := sync.OnceValue(provider.UltraModels)
 	// the provider's catalogs worked out once, and each model priced once
 	// for its list price and whether it is free
@@ -1750,7 +1751,7 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 		j.Upstream = held.ModelUpstreams[ref]
 		j.Proxy = held.ModelProxies[ref]
 		j.EffortBy = held.ModelEffortDeciders[ref]
-		if j.CanFast = provider.CanFast(p, m.ID); j.CanFast {
+		if j.CanFast = fast.Can(p, m.ID); j.CanFast {
 			j.Tier = held.ModelTiers[ref]
 			j.CanUltra = provider.UltraOn(p, m.ID, ultraModels())
 		}

@@ -117,6 +117,60 @@ func CanFast(p Provider, model string) bool {
 	return FastOffered(p, model) || listedFast(p, model)
 }
 
+// FastCheck is CanFast with what it reads of a provider alone read once,
+// for a list of its models: a provider the user added by its address had
+// IsBedrock (a walk of every API's base for its host) asked four times
+// for each model, and the user's Fast settings copied twice.
+type FastCheck struct {
+	// each is CanFast itself: a plugin, another magpie, a subscription
+	each bool
+	// offered are the user's models that serve Fast (FastOffered), nil
+	// where the provider can't be said to
+	offered map[string]bool
+	// none: a cloud (Bedrock) offers no fast mode
+	none bool
+	// on OpenAI's own Responses API, on Anthropic's own API, added by its
+	// address on an OpenAI API other than OpenAI's
+	openAI, anthropic, byAddress bool
+}
+
+// FastCheckOf is a FastCheck of p, for its models' CanFast (Can).
+func FastCheckOf(p Provider) FastCheck {
+	if p.IsPlugin() || p.IsRemoteMagpie() || p.Account != nil {
+		return FastCheck{each: true}
+	}
+	var c FastCheck
+	if FastOfferable(p) {
+		c.offered = heldSettings().ModelFastOffered
+	}
+	if p.IsBedrock() {
+		c.none = true
+		return c
+	}
+	c.openAI = HostOf(p.Responses) == "api.openai.com"
+	c.anthropic = HostOf(p.Anthropic) == "api.anthropic.com"
+	c.byAddress = p.AddedByAddress() && !c.openAI && (p.Responses != "" || p.Chat != "")
+	return c
+}
+
+// Can is CanFast(p, model), p the provider c was made of.
+func (c FastCheck) Can(p Provider, model string) bool {
+	if c.each {
+		return CanFast(p, model)
+	}
+	if model != "" && c.offered[p.ID+"/"+model] {
+		return true
+	}
+	if c.none || !c.openAI && !c.anthropic && !c.byAddress {
+		return false
+	}
+	own := p.OwnModelID(model)
+	if c.openAI && openAIFast.MatchString(own) || c.anthropic && ClaudeFast(own) {
+		return true
+	}
+	return c.byAddress && openAIFast.MatchString(modelSlug(own))
+}
+
 // listedFast is CanFast by what magpie knows of the vendor alone, asked by
 // the id p lists the model by.
 func listedFast(p Provider, model string) bool {
