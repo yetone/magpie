@@ -7,8 +7,9 @@
 // the row pins now: a click on the row's body, or a drag selecting its
 // text, sends nothing. The circle is a toggle button (aria-pressed) whose
 // tooltip says what a click does; pinned, it shows a pin in place of the
-// circle, with no arrow after the name and without moving the row, and
-// a second click, here from the keyboard, sends "". Its hit area reaches
+// circle (filled, leaning as 📌 does, in the text's colour, about a fifth
+// bigger than the outline it was: chen found that one easy to miss), with
+// no arrow after the name and without moving the row, and a second click, here from the keyboard, sends "". Its hit area reaches
 // past the 8px circle. The group editor's plan (Advanced › Routing) has
 // the same circle. A request to a group magpie found offers no pin.
 const assert = require("node:assert/strict");
@@ -86,6 +87,34 @@ const said = {
   zh: { use: "固定：优先使用这个", back: "已固定，优先使用。点击取消固定" },
 };
 const center = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+// inkColour: the page's text colour (--fg) in the theme it shows
+const inkColour = (page) => page.evaluate(() => { const d = document.createElement("i"); d.style.color = "var(--fg)"; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; });
+// glyph draws a pinned circle's pin at 4x and measures its ink: its widest
+// side and area in CSS px, and how it leans: the correlation of its ink's
+// x with its height, 1 for a line from bottom left to top right, 0 upright
+const glyph = (dot) => dot.locator("svg").evaluate(async (s) => {
+  const k = 4, w = Math.round(s.getBoundingClientRect().width), c = document.createElement("canvas");
+  c.width = c.height = w * k;
+  const copy = s.cloneNode(true);
+  copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  copy.setAttribute("width", w * k);
+  copy.setAttribute("height", w * k);
+  copy.setAttribute("style", "color: #000");
+  const img = new Image();
+  img.src = "data:image/svg+xml," + encodeURIComponent(new XMLSerializer().serializeToString(copy));
+  await img.decode();
+  const x = c.getContext("2d");
+  x.drawImage(img, 0, 0);
+  const px = x.getImageData(0, 0, w * k, w * k).data, n = w * k;
+  let x0 = n, x1 = -1, y0 = n, y1 = -1, ink = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+  for (let y = 0; y < n; y++) for (let i = 0; i < n; i++) {
+    if (px[(y * n + i) * 4 + 3] < 128) continue;
+    ink++; sx += i; sy += y; sxx += i * i; syy += y * y; sxy += i * y;
+    x0 = Math.min(x0, i); x1 = Math.max(x1, i); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  const vx = sxx / ink - (sx / ink) ** 2, vy = syy / ink - (sy / ink) ** 2, cxy = sxy / ink - (sx / ink) * (sy / ink);
+  return { side: Math.max(x1 - x0 + 1, y1 - y0 + 1) / k, area: ink / k / k, lean: ink ? Math.round(-cxy / Math.sqrt(vx * vy) * 100) / 100 : 0 };
+});
 // the page's foot bar can cover the editor's last rows, and the app puts
 // back a scroll the reader didn't make (Playwright's own, before a click),
 // so the reader's wheel brings the row up, as they would
@@ -159,11 +188,24 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // and the row hasn't moved
       const [db, pb] = await Promise.all([dot.boundingBox(), dot.locator("svg").boundingBox()]);
       const dc = center(db), pc = center(pb);
-      assert.ok(Math.abs(dc.x - pc.x) < 1.5 && Math.abs(dc.y - pc.y) < 1.5 && pb.width <= 13, JSON.stringify({ db, pb }));
-      const ink = await page.evaluate(() => { const d = document.createElement("i"); d.style.color = "var(--fg)"; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; });
-      assert.equal(await dot.locator("svg").evaluate((s) => getComputedStyle(s).color), ink);
+      assert.ok(Math.abs(dc.x - pc.x) < 1.5 && Math.abs(dc.y - pc.y) < 1.5 && pb.width <= 15, JSON.stringify({ db, pb }));
+      assert.equal(await dot.locator("svg").evaluate((s) => getComputedStyle(s).color), await inkColour(page));
       assert.equal(await page.locator(".rt-accts .rt-first").count(), 0);
       assert.deepEqual(await beta.locator(".who").boundingBox(), whoAt);
+      assert.equal((await beta.boundingBox()).height, b.height, "the row is as tall as before");
+      // chen on Discord: the outline pin, as small as the circles, was
+      // easy to miss. It is filled, a fifth bigger than the 12px outline
+      // was (9.3px at its tallest) and leaning, its head up and right
+      const g = await glyph(dot);
+      console.log(`${engine} ${lang} stage pin: ${JSON.stringify(g)}`);
+      assert.ok(g.side >= 10.8 && g.side <= 13, `the pin's ink is ${g.side}px at its widest`);
+      assert.ok(g.area >= 40, `the pin is filled: ${g.area}px² of ink`);
+      assert.ok(g.lean > 0.4, `the pin leans, head up and right: ${g.lean}`);
+      // in the dark theme too it is the text's colour
+      await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+      assert.equal(await dot.locator("svg").evaluate((s) => getComputedStyle(s).color), await inkColour(page));
+      assert.equal(await dot.locator("svg path").evaluate((p) => getComputedStyle(p).fill), await inkColour(page));
+      await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
 
       // again, from the keyboard: back to the group's own order
       await dot.focus();
@@ -207,6 +249,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await pinned.getAttribute("aria-pressed"), "true");
       assert.equal(await pinned.getAttribute("title"), w.back);
       assert.equal(await pinned.locator("svg").count(), 1);
+      // the plan's pin: filled, a fifth bigger than its 10px outline was
+      const g = await glyph(pinned);
+      console.log(`${engine} ${lang} plan pin: ${JSON.stringify(g)}`);
+      assert.ok(g.side >= 9 && g.area >= 28 && g.lean > 0.4, JSON.stringify(g));
       assert.equal(await page.locator(".rt-gplan-list .rt-first").count(), 0);
       // the keyboard: Enter on the circle unpins, and the circle keeps the focus
       await pinned.focus();

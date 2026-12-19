@@ -276,7 +276,8 @@
    (Group.First, pinDot in client.js), on the one pinned lets the group's
    order go first again. Only the circle does, not the row (chen on
    Discord: selecting a row's text pinned it). Its hit area is 22px round
-   (20px in the plan) without moving the row; pinned, a pin in ink. */
+   (20px in the plan) without moving the row; pinned, a filled pin in ink,
+   14px (12px in the plan), over the circle's place and past it. */
 :is(.rt-accts, .rt-gplan-list) .dot.pin, :is(.rt-accts, .rt-gplan-list) .dot.pinned { position: relative; }
 :is(.rt-accts, .rt-gplan-list) .dot.pin { cursor: pointer; transition: border-color .15s ease, background-color .15s ease, opacity .15s ease; }
 :is(.rt-accts, .rt-gplan-list) .dot.pin::before { content: ""; position: absolute; inset: -7px; border-radius: 50%; }
@@ -1694,7 +1695,7 @@ li.rt-gsmart-ghost { position: absolute; box-sizing: border-box; margin: 0; list
 .rt-gplan-list em { font-style: normal; color: var(--muted); white-space: nowrap; overflow: var(--line-clip, hidden); text-overflow: ellipsis; min-width: 0; margin-left: auto; padding-left: 8px; font-variant-numeric: tabular-nums; flex-shrink: 1; }
 /* its circle pins its account first in the group, as the stage's do */
 .rt-gplan-list li .dot.pinned { border-color: transparent; background: none; }
-.rt-gplan-list .dot.pinned > svg { width: 10px; height: 10px; }
+.rt-gplan-list .dot.pinned > svg { width: 12px; height: 12px; }
 .rt-gplan-list .bar + em { margin-left: 0; }
 .rt-gplan > .hint { margin-top: 6px; }
 @media (max-width: 520px) {

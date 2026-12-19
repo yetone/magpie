@@ -3503,13 +3503,24 @@ function routingPage(part) {
   // names it ("<provider>/<account id>"), "" for none
   function planAccount(w) { return w.accountId && w.provider ? w.provider + "/" + w.accountId : ""; }
   function sameAccount(a, b) { return !!a && !!b && a.toLowerCase() === b.toLowerCase(); }
-  const PIN = "M6.2 2.5h3.6M6.9 2.5v3.6L5 8.4v1.4h6V8.4L9.1 6.1V2.5M8 9.8v3.7";
+  // the pin: a filled pushpin leaning as 📌 does, head up and right, in
+  // the text's colour (chen on Discord: an outline as small as the
+  // circles was easy to miss). Drawn upright, turned 45° about its middle.
+  const PIN = "M5.45 1.2H10.55a.85.85 0 0 1 0 1.7H10.2V6.6L12.6 9.4V10.3H8.7V14.6L8 15.6L7.3 14.6V10.3H3.4V9.4L5.8 6.6V2.9H5.45a.85.85 0 0 1 0-1.7Z";
+  function pinGlyph(size) {
+    const s = svg("", size), p = s.firstChild;
+    p.setAttribute("d", PIN);
+    p.setAttribute("fill", "currentColor");
+    p.setAttribute("stroke", "none");
+    p.setAttribute("transform", "translate(6.92 9.08) rotate(45) scale(1.05) translate(-8 -8.4)");
+    return s;
+  }
   // pinDot makes a row's circle the pin for it, pinned or not (first);
   // can: the click is offered (a group of the user's, an account of its
   // own), else it is only the mark, or the plain circle
   function pinDot(dot, can, first, onPin) {
     dot.classList.toggle("pinned", first);
-    if (first && !dot.firstChild) dot.append(svg(PIN, 12, 1.4));
+    if (first && !dot.firstChild) dot.append(pinGlyph(14));
     else if (!first && dot.firstChild) dot.replaceChildren();
     dot.classList.toggle("pin", can);
     if (can) {
