@@ -684,8 +684,20 @@ func entriesAt(ms []catalog.Model, after int, effort string, audio bool) []any {
 			// magpie last handed Codex (#674)
 			Window(e, m.Context, 0)
 			// and where the user has Codex compact it, at the percent
-			// picked for Codex, as the entries magpie makes say it
-			Compacts(e, settings.AtPercent(m.Compact, work.CompactPercent("codex")), true)
+			// picked for Codex, as the entries magpie makes say it: the
+			// threshold set on the model or its provider, else the Compact
+			// at picked for Codex, which holds on Codex's own models too;
+			// under magpie's default another magpie's model keeps the
+			// limit that magpie gave it, as listedEntry keeps it.
+			// hxy920830 on X: a Remote magpie's codex/gpt-6.2-astra, 872K
+			// window, took this branch from the local Codex's cache and
+			// lost both the remote's 272K and the local 272K picked, so
+			// Codex ran it toward 90% of 872K
+			at := cmp.Or(m.Compact, work.CompactTyped())
+			if at == 0 && !strings.HasPrefix(m.ID, "codex/") {
+				at = listedLimit(m.Codex)
+			}
+			Compacts(e, settings.AtPercent(at, work.CompactPercent("codex")), true)
 			if v1 {
 				Stamp(e)
 			}
@@ -2059,6 +2071,18 @@ func Window(e map[string]any, n, most int) {
 	} else if cur, ok := e["max_context_window"].(int); ok && cur < n {
 		e["max_context_window"] = n
 	}
+}
+
+// listedLimit is the auto_compact_token_limit in raw, another magpie's (or
+// a relay's) entry for a model as it lists it; 0 for none.
+func listedLimit(raw json.RawMessage) int {
+	var e struct {
+		Limit float64 `json:"auto_compact_token_limit"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &e) != nil || e.Limit <= 0 {
+		return 0
+	}
+	return int(e.Limit)
 }
 
 // Compacts has one of Codex's own entries compact at n tokens

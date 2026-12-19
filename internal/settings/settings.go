@@ -2575,6 +2575,18 @@ func (s Settings) FullWindowChosen(kind string) bool {
 	return s.FullContext && !s.DefaultWindow
 }
 
+// CompactTyped is the Compact at the user picked (CompactAt under no
+// FullContext), 0 for magpie's default, which gives way to a model's own
+// limit, and for a whole window. A picked size holds where the default
+// gives way: on Codex's own models (a ChatGPT account's, another magpie's
+// too) as on every other.
+func (s Settings) CompactTyped() int {
+	if s.FullContext {
+		return 0
+	}
+	return s.CompactAt
+}
+
 // Compact is where a conversation on a longer window is compacted when
 // neither its model nor its provider says (ModelCompacts): CompactAt,
 // else WorkingWindow, and 0 under FullContext, the model's whole window.

@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/codexcat"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // ssuuuuooo on X: the codex provider (a ChatGPT sign-in) set to a 1M
@@ -180,4 +181,88 @@ func TestCodexNativeModelsTakeSetCompact(t *testing.T) {
 	if _, l, has := at(entry(catalog.Model{ID: "codex/gpt-6.2-sol", Name: "Sol", Context: 500000})); has {
 		t.Errorf("written catalog, no threshold: auto_compact_token_limit %d (from the cache), want none", l)
 	}
+}
+
+// A Compact at the user picked in Long conversations (272K typed, or
+// Codex's own Long conversations) holds on the ChatGPT account's own
+// models too, as it holds on every other model since 12-18: in the list
+// a ChatGPT sign-in is handed, in a catalog magpie writes from Codex's
+// cache, and in the one another magpie reads. hxy920830 on X set the
+// codex provider to an 872K window with 272K picked, and Codex compacted
+// those models at 90% of the 872K. magpie's default still gives way: with
+// nothing picked, the backend's entry stays as it was.
+func TestCodexNativeModelsTakePickedCompactAt(t *testing.T) {
+	codexSignedIn(t)
+	forgetCodexLists(t)
+	if err := provider.Save(provider.Provider{ID: "codex", Contexts: map[string]int{"*": 872000}}); err != nil {
+		t.Fatal(err)
+	}
+	const backend = `{"models":[
+		{"slug":"gpt-6.2-sol","priority":1,"context_window":500000,"max_context_window":872000,"effective_context_window_percent":95},
+		{"slug":"gpt-6.2-astra","priority":2,"context_window":272000,"max_context_window":872000,"effective_context_window_percent":95}]}`
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", `"v1"`)
+		io.WriteString(w, backend)
+	}))
+	defer up.Close()
+	was := provider.CodexBase
+	provider.CodexBase = up.URL + "/backend-api/codex"
+	defer func() { provider.CodexBase = was }()
+	catalog.SaveLive("codex", provider.CodexBase, []catalog.Model{
+		{ID: "gpt-6.2-sol", Context: 500000, MaxContext: 872000},
+		{ID: "gpt-6.2-astra", Context: 272000, MaxContext: 872000},
+	})
+	backendList := func() map[string]any {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", CodexPath+"/models", nil)
+		req.Header.Set("Authorization", "Bearer chatgpt-token")
+		New().Handler().ServeHTTP(rec, req)
+		codexLists.asking.Wait()
+		var got struct {
+			Models []map[string]any `json:"models"`
+		}
+		json.Unmarshal(rec.Body.Bytes(), &got)
+		out := map[string]any{}
+		for _, m := range got.Models {
+			s, _ := m["slug"].(string)
+			out[s] = m["auto_compact_token_limit"]
+		}
+		return out
+	}
+	check := func(what string, want any) {
+		t.Helper()
+		backendList()
+		got := backendList()
+		for _, slug := range []string{"gpt-6.2-sol", "gpt-6.2-astra"} {
+			if got[slug] != want {
+				t.Errorf("%s, ChatGPT sign-in's list: %s compacts at %v, want %v", what, slug, got[slug], want)
+			}
+			if l := codexEntry(t, "codex/"+slug)["auto_compact_token_limit"]; l != want {
+				t.Errorf("%s, /v1/codex/models: codex/%s compacts at %v, want %v", what, slug, l, want)
+			}
+		}
+	}
+	check("magpie's default", nil)
+	if err := provider.SetCompactAt(settings.WorkingWindow); err != nil {
+		t.Fatal(err)
+	}
+	check("272K picked", float64(272000))
+
+	// Codex's cache on this computer: the catalog's entry for the
+	// account's model is made from it (codexcat.entriesAt's own branch)
+	home, _ := os.UserHomeDir()
+	os.WriteFile(filepath.Join(home, ".codex", "models_cache.json"), []byte(`{"etag":"\"v1\"",`+backend[1:]), 0o644)
+	check("272K picked, from Codex's cache", float64(272000))
+	if err := provider.SetCompactAt(0); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetAgentCompact("codex", &settings.AgentCompact{}); err != nil {
+		t.Fatal(err)
+	}
+	check("Codex's own Compact at", float64(272000))
+	if err := provider.SetAgentCompact("codex", &settings.AgentCompact{Full: true}); err != nil {
+		t.Fatal(err)
+	}
+	check("Codex's own Full window", nil)
 }
