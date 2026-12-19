@@ -109,6 +109,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const tops = () => page.evaluate(() => [scrollY, $("#view-agents").scrollTop]);
 
       // 1. the agent's model list (Pick), the reporter's case
+      // Leave room above Pick for five rows. Otherwise the list spans
+      // the button (#10185) and never opens upward toward the title bar.
+      await row.evaluate((r) => { r.style.marginTop = "160px"; });
       let click = await atFoot(entry, 200);
       let was = await tops();
       await click();
