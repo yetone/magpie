@@ -4935,6 +4935,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	}()
 	nearBehind := map[string]bool{} // accounts near their cap moved behind the rest once
 	var nearInKey time.Duration     // the key's slot waited for before an account's turn near its cap
+	var nearTurn time.Duration      // the account's turn waited for before one near its cap (take, idle), its queue too (#10763)
 	// onWay takes back a turn counted out on its account from its
 	// near-cap check (lanes.plan) once its lane counts it, or it leaves
 	var onWay func()
@@ -5280,7 +5281,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 					// says the turn is queued, not that routing goes on
 					// (tmr11235 on X: "路由中" until the turn before it ended)
 					stopQueue := s.showQueued(r.Context(), tr)
+					turnAt := time.Now()
 					done, err = s.nearCap.take(r.Context(), c.who())
+					nearTurn += time.Since(turnAt)
 					stopQueue()
 					if err != nil {
 						// the agent went away while it waited: nothing was sent
@@ -5295,7 +5298,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 					// they spend, so they end first (yalifesign on X: capped
 					// at 90%, five sessions at once, used to 100%)
 					stopQueue := s.showQueued(r.Context(), tr)
+					idleAt := time.Now()
 					err = s.lanes.idle(r.Context(), c.who(), own)
+					nearTurn += time.Since(idleAt)
 					stopQueue()
 					if err != nil {
 						done()
@@ -5987,6 +5992,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// (key_slots.go): its agent gone meanwhile, nothing is sent
 			inKey, err := keySlot(ctx)
 			inKey, nearInKey = inKey+nearInKey, 0
+			inKey, nearTurn = inKey+nearTurn, 0 // the turn waited for near its cap is queued too (#10763)
 			if err == nil && handed.release != nil {
 				// it left a full lane's queue for this one, whose slot it
 				// took as it did (waitMate): the wait there is its queue

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/usage"
 )
 
 // nearCapBackend is a ChatGPT backend for the near-cap tests: each
@@ -429,6 +430,51 @@ func TestNearCapWaitSaysQueued(t *testing.T) {
 		if r.Phase != "" {
 			t.Fatalf("route %d still says %q", r.ID, r.Phase)
 		}
+	}
+}
+
+// jacpty on GitHub (#10763, v0.1.6677): a turn that waited for the one
+// before it on an account near its usage cap had the wait in its record's
+// own time, and neither the record nor its try row said queued, so a long
+// wait read as magpie being slow. The wait is the try's queue, as a lane's
+// is: the record keeps it as queued_ms, the try row as queued, and own has
+// none of it.
+func TestNearCapWaitIsTheTrysQueue(t *testing.T) {
+	codexSignedIn(t)
+	b := newNearCapBackend(t, map[string]float64{"acct-1": 89}, map[string]float64{"acct-1": 89}, nil)
+	nearCapAccounts(t, 90, 89)
+	srv := New()
+	replies := postAtOnce(t, srv, 2)
+	waitFor(t, "one turn sent, one waiting", func() bool { return len(b.sent()) == 1 && srv.nearCap.waiting() == 1 })
+	// the wait to record, well past a busy machine's noise (#2153)
+	time.Sleep(400 * time.Millisecond)
+	close(b.open)
+	for range 2 {
+		if r := <-replies; r.code != 200 || !strings.Contains(r.body, "pong") {
+			t.Fatalf("%d %s", r.code, r.body)
+		}
+	}
+	// the waiting turn's try row says queued
+	waitFor(t, "a try row says queued", func() bool {
+		for _, r := range srv.Trace(context.Background(), 0, 0).Routes {
+			if len(r.Tries) == 1 && r.Tries[0].Queued > 0 {
+				return true
+			}
+		}
+		return false
+	})
+	// its record keeps the wait as queued_ms, with none of it in own
+	var sayQueued bool
+	for _, rec := range usage.Load(time.Time{}) {
+		if rec.Queued > 0 {
+			sayQueued = true
+			if rec.Own >= rec.Queued {
+				t.Fatalf("record: own %d ms, queued %d ms; the wait for the account's turn is not own's", rec.Own, rec.Queued)
+			}
+		}
+	}
+	if !sayQueued {
+		t.Fatalf("no record says queued_ms (%d records); the wait for the account's turn went into own", len(usage.Load(time.Time{})))
 	}
 }
 

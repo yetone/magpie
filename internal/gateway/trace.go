@@ -694,7 +694,8 @@ type Try struct {
 	// row's kind is that failure's and not the later try's
 	errType string
 	// Queued: ms it waited for one of its key's or account's slots, the
-	// provider's MaxConcurrency out already (concurrency.go)
+	// provider's MaxConcurrency out already (concurrency.go), or for the
+	// account's one turn near its usage cap (cap_near.go, #10763)
 	Queued int64 `json:"queued,omitempty"`
 	// Net: where its time went up to its reply's first byte (TryNet)
 	Net *TryNet `json:"net,omitempty"`
