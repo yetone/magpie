@@ -176,3 +176,76 @@ func agyRead(t *testing.T, path string) string {
 	}
 	return string(b)
 }
+
+// TestAgyToldEachWindow (ALL on Discord, 12-19): with Gemini 4 Neon and
+// the Antigravity CLI row's Context window at 1M, agy's status line read
+// "256K Context": magpie listed its models with no maxTokens, so agy gave
+// each a window of its own and the row reached nothing. Each model is
+// listed at the window magpie tells agents, its thinking levels too, and
+// the agent's own window when one is set; a model with no known window is
+// left to agy's.
+func TestAgyToldEachWindow(t *testing.T) {
+	home, _ := relayWindowSandbox(t)
+	if err := provider.Save(provider.Provider{ID: "nw", Name: "No window", Chat: "http://127.0.0.1:1/v1", Key: "k", Models: []string{"bare"}}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
+	writeFile(t, path, `{"trustedWorkspaces":["/w"]}`)
+	a, err := Find("agy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Apply("model", "magpie/dq/deepseek-v4.1-flash"); err != nil {
+		t.Fatal(err)
+	}
+	over := filepath.Join(filepath.Dir(path), "magpie-settings.json")
+	window := func(key string) any {
+		t.Helper()
+		var m map[string]any
+		if err := json.Unmarshal([]byte(agyRead(t, over)), &m); err != nil {
+			t.Fatal(err)
+		}
+		c, _ := m["customModelsConfig"].(map[string]any)["customModels"].(map[string]any)[key].(map[string]any)
+		if c == nil {
+			t.Fatalf("no %s: %s", key, agyRead(t, over))
+		}
+		return c["maxTokens"]
+	}
+	for key, want := range map[string]any{
+		"magpie/dq/deepseek-v4.1-flash":      1048576.0,
+		"magpie/dq/deepseek-v4.1-flash:high": 1048576.0,
+		"magpie/dq/gpt-5.5":                  400000.0,
+		"magpie/dq/gpt-5.5:low":              400000.0,
+		"magpie/nw/bare":                     nil,
+	} {
+		if got := window(key); got != want {
+			t.Fatalf("%s: maxTokens %v, want %v", key, got, want)
+		}
+	}
+	// the Antigravity CLI row's own window, for every model and for one
+	if err := provider.SetAgentContexts("agy", map[string]int{"*": 300000}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if w, g := window("magpie/dq/deepseek-v4.1-flash"), window("magpie/dq/gpt-5.5:low"); w != 300000.0 || g != 300000.0 {
+		t.Fatalf("300K for every model: deepseek %v gpt %v", w, g)
+	}
+	if err := provider.SetAgentContexts("agy", map[string]int{"dq/gpt-5.5": 1000000}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if w, g := window("magpie/dq/deepseek-v4.1-flash"), window("magpie/dq/gpt-5.5"); w != 1048576.0 || g != 1000000.0 {
+		t.Fatalf("1M for the GPT: deepseek %v gpt %v", w, g)
+	}
+	// given back as it was
+	if err := a.Apply("model", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(over); err == nil {
+		t.Fatal("magpie's settings file left")
+	}
+}

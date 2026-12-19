@@ -56,6 +56,7 @@ import (
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/jsonc"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/fasttools"
 	"github.com/yetone/magpie/internal/gateway"
@@ -308,9 +309,9 @@ func agyIn(at place) *Agent {
 	writeOver := func(model string) error {
 		ms := ownModels()
 		for _, m := range sharedModels("agy") {
-			ms[magpieID+"/"+m.ID] = map[string]string{"apiProvider": "API_PROVIDER_GOOGLE_GEMINI", "modelName": m.ID}
+			ms[magpieID+"/"+m.ID] = agyCustomModel(m, "")
 			for _, l := range agyLevels(m.Efforts) {
-				ms[agyLevelKey(magpieID+"/"+m.ID, l)] = map[string]string{"apiProvider": "API_PROVIDER_GOOGLE_GEMINI", "modelName": m.ID, "thinkingLevel": l}
+				ms[agyLevelKey(magpieID+"/"+m.ID, l)] = agyCustomModel(m, l)
 			}
 		}
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -519,6 +520,26 @@ func agyIn(at place) *Agent {
 			},
 		}, agyEffortField(func() bool { return !at.cold && usesMagpie(get()) }), agySubagentField(func() bool { return !at.cold && usesMagpie(get()) })}, agyFastTools(at)...),
 	}
+}
+
+// agyCustomModel is m as a custom model of agy's, at thinking level (""
+// for the model's own). Its window is maxTokens: without one agy gives
+// every custom model a window of its own choosing (512K in 1.6.1 on an
+// API key), so the Agents row's Context window never reached it and the
+// status line said 256K on a 1M setting (ALL on Discord). agy reads
+// maxTokens as the window alone (its maxOutputTokens stays 65536 either
+// way), and compacts at its own ceiling under it unless
+// AGY_CLI_AUTO_COMPACT_OVERRIDE says otherwise. A model whose window
+// magpie doesn't know is left to agy's.
+func agyCustomModel(m catalog.Model, level string) map[string]any {
+	c := map[string]any{"apiProvider": "API_PROVIDER_GOOGLE_GEMINI", "modelName": m.ID}
+	if level != "" {
+		c["thinkingLevel"] = level
+	}
+	if m.Context > 0 {
+		c["maxTokens"] = m.Context
+	}
+	return c
 }
 
 // agyFastToolsExe is the magpie the fast-tools plugin starts; a var for
