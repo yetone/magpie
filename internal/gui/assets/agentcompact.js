@@ -453,5 +453,8 @@ window.drawCodexAsync = function (s) {
   const held = s.codexAsyncCompact && s.codexAsyncHeld || [], box = el("div");
   box.append(asyncRow);
   if (held.length) box.append(el("div", "hint codex-async-held", codexHeld(held)));
+  // the Codex app's own experiment comes before config.toml in its threads
+  // (agent.CodexAsyncApp, LemonFish233 on X); the CLI follows the row
+  if (s.codexAsyncCompact && s.codexAsyncApp) box.append(el("div", "hint codex-async-app", t("The Codex app can turn background compaction off again with an online experiment of its own; Codex CLI follows this setting.")));
   $("#codexAsyncSegs").replaceChildren(box);
 };

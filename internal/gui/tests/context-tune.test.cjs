@@ -654,15 +654,25 @@ const asyncTune = (as) => ({
   agents: [{ agent: "codex", calls: 2808, advice: [
     { knob: "compact", setting: { value: "384000", source: "config", locked: "model_auto_compact_token_limit" },
       compact: { model: "gpt-5.5", current: 384000, window: 400000, best: 120000, cost: 1.4e9, low: 1.02e9, curve: curve(90000, 400000, 120000), facts },
-      async: { percent: 30, value: 120000, window: 400000, setting: { source: "async", ...as.setting }, ...(as.held ? { held: as.held } : {}) } },
+      async: { percent: 30, value: 120000, window: 400000, setting: { source: "async", ...as.setting }, ...(as.held ? { held: as.held } : {}), ...(as.app ? { app: true } : {}) } },
   ] }],
 });
-const asyncUse = { en: "Use 120K in the background", zh: "在后台用 120K", "zh-TW": "在背景用 120K", ja: "バックグラウンドで 120K を使う", de: "120K im Hintergrund nutzen" };
-const asyncOn = { en: "In the background at 120K", zh: "后台压缩于 120K", "zh-TW": "背景壓縮於 120K", ja: "バックグラウンドで 120K", de: "Im Hintergrund bei 120K" };
-const asyncUndo = { en: "Undo background", zh: "撤销后台压缩", "zh-TW": "復原背景壓縮", ja: "バックグラウンドを取り消す", de: "Hintergrund rückgängig" };
+const asyncUse = { en: "Use 120K in the background", zh: "在后台用 120K", "zh-TW": "在背景用 120K", ja: "バックグラウンドで 120K を使う", de: "120K im Hintergrund nutzen", ko: "백그라운드에서 120K 사용" };
+const asyncOn = { en: "In the background at 120K", zh: "后台压缩于 120K", "zh-TW": "背景壓縮於 120K", ja: "バックグラウンドで 120K", de: "Im Hintergrund bei 120K", ko: "백그라운드: 120K" };
+const asyncUndo = { en: "Undo background", zh: "撤销后台压缩", "zh-TW": "復原背景壓縮", ja: "バックグラウンドを取り消す", de: "Hintergrund rückgängig", ko: "백그라운드 컴팩션 되돌리기" };
 const asyncTip = {
   en: "Codex compacts in the background past 30% of the model's window, about 120K of 400K, while the turn goes on; 384K stays as the foreground limit, for when the background one isn't ready. A Codex feature still under development, 0.163 or later.",
   zh: "对话超过模型窗口的 30%（400K 中约 120K）时，Codex 在后台压缩，当前回合照常进行；384K 仍是前台压缩阈值，后台压缩没完成时兜底。这是 Codex 仍在开发中的功能，需要 0.163 或更新。",
+};
+// the Codex app's own experiment comes before config.toml in its threads
+// (LemonFish233 on X), said under the chip where the app reads the config
+const asyncApp = {
+  en: "The Codex app can turn background compaction off again with an online experiment of its own; Codex CLI follows this setting.",
+  zh: "Codex 应用可能会用自己的线上实验设置把后台压缩关掉；Codex 命令行按这里的设置。",
+  "zh-TW": "Codex 應用程式可能會用自己的線上實驗設定把背景壓縮關掉；Codex 命令列依這裡的設定。",
+  ja: "Codex アプリは独自のオンライン実験でバックグラウンド圧縮をオフに戻すことがあります。Codex CLI はこの設定に従います。",
+  de: "Die Codex-App kann die Hintergrundkomprimierung mit einem eigenen Online-Experiment wieder ausschalten; die Codex CLI folgt dieser Einstellung.",
+  ko: "Codex 앱은 자체 온라인 실험으로 백그라운드 컴팩션을 다시 끌 수 있어요. Codex CLI는 이 설정을 따라요.",
 };
 const asyncLocked = {
   en: "Background compaction: Codex's config.toml sets features.async_compaction.enabled, which comes first",
@@ -670,13 +680,14 @@ const asyncLocked = {
   "zh-TW": "背景壓縮：Codex 的 config.toml 設了 features.async_compaction.enabled，以它為準",
   ja: "バックグラウンド圧縮: Codex の config.toml が features.async_compaction.enabled を設定しており、そちらが優先されます",
   de: "Hintergrundkomprimierung: Codex' config.toml setzt features.async_compaction.enabled, das hat Vorrang",
+  ko: "백그라운드 컴팩션: Codex의 config.toml에 features.async_compaction.enabled 설정이 있어서 그 값이 우선이에요",
 };
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   test(`${engine}: Codex takes the advice in the background, its own limit kept`, async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     const errors = [];
     t.after(() => browser.close());
-    for (const lang of Object.keys(heading)) for (const [width, height] of [[360, 760], [1100, 760]]) {
+    for (const lang of Object.keys(asyncApp)) for (const [width, height] of [[360, 760], [1100, 760]]) {
       await t.test(`${lang}, ${width}x${height}`, async () => {
         const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce" });
         await ctx.addInitScript(() => { try { localStorage.setItem("magpie.usageTab", "context"); } catch {} });
@@ -693,7 +704,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           if (p === "/api/tune/apply" || p === "/api/tune/undo") {
             const b = JSON.parse(r.request().postData());
             posts.push({ path: p, ...b });
-            as = { setting: p.endsWith("apply") ? { value: b.value, ours: true } : { value: "65" } };
+            as = { setting: p.endsWith("apply") ? { value: b.value, ours: true } : { value: "65" }, app: true };
             return r.fulfill({ json: {} });
           }
           return base(r);
@@ -724,6 +735,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(posts, [{ path: "/api/tune/apply", agent: "codex", knob: "async_compact", model: "", value: "30" }]);
         assert.equal(await chip.innerText(), asyncOn[lang]);
         assert.equal(await go.count(), 0);
+        const appLine = row.locator(".ctx-tune-caveat.ctx-tune-async-app");
+        assert.equal(await appLine.innerText(), asyncApp[lang]);
         const undo = row.locator(".ctx-tune-foot button.text", { hasText: asyncUndo[lang] });
         assert.equal(await undo.count(), 1);
         assert.deepEqual(await over(), []);
@@ -731,6 +744,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await go.waitFor();
         assert.deepEqual(posts[1], { path: "/api/tune/undo", agent: "codex", knob: "async_compact", model: "", value: "" });
         assert.equal(await chip.count(), 0);
+        assert.equal(await appLine.count(), 0, "said only while it is on");
+        // on with no Codex app reading the config: nothing to say
+        as = { setting: { value: "30", ours: true } };
+        await page.evaluate(() => window.loadContext());
+        await page.waitForFunction(() => !document.querySelector(".ctx-tune-row .ctx-tune-foot button.ctx-tune-async"));
+        await chip.waitFor();
+        assert.equal(await appLine.count(), 0, "no app, no line");
         // the user's own in config.toml, then a Codex too old for a share:
         // each says why, and there's nothing to click
         as = { setting: { locked: "features.async_compaction.enabled" } };

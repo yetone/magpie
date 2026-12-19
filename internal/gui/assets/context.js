@@ -1486,6 +1486,8 @@
       verdict.after(el("span", "ctx-chip good ctx-tune-async", t("In the background at {value}", { value: fmtK(as.value) })));
       verdict.nextSibling.prepend(el("i"));
       btn(t("Undo background"), () => send("undo", "", "async_compact"));
+      // the Codex app's own experiment comes first in its threads (agent.CodexAsyncApp)
+      if (as.app) row.append(el("p", "ctx-tune-caveat ctx-tune-async-app", t("The Codex app can turn background compaction off again with an online experiment of its own; Codex CLI follows this setting.")));
     // after it, Undo for a share taken over from config.toml
     } else btn(t("Use {value} in the background", { value: fmtK(as.value) }), () => send("apply", as.percent, "async_compact"), " ctx-tune-async").dataset.tt = t("Codex compacts in the background past {pct} of the model's window, about {value} of {window}, while the turn goes on; {now} stays as the foreground limit, for when the background one isn't ready. A Codex feature still under development, 0.163 or later.", { pct: as.percent + "%", value: fmtK(as.value), window: fmtK(as.window), now: show(cur) }), aset.ours && btn(t("Undo background"), () => send("undo", "", "async_compact"));
     row.append(foot);

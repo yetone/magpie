@@ -53,12 +53,15 @@ type tuneAdvice struct {
 // tuneAsync is the advice as Codex's background compaction takes it: a
 // share of the model's window (Percent), about Value tokens of Window.
 // Held are the Codexes here too old for the share, or of no known version.
+// App is whether the Codex app reads the config, whose own experiment can
+// turn it off in its threads (agent.CodexAsyncApp).
 type tuneAsync struct {
 	Percent int                 `json:"percent"`
 	Value   int                 `json:"value"`
 	Window  int                 `json:"window"`
 	Setting agent.TuneSetting   `json:"setting"`
 	Held    []agent.CodexReader `json:"held,omitempty"`
+	App     bool                `json:"app,omitempty"`
 }
 
 // codexAsyncAt is the advice r as a share of the window Codex's
@@ -133,6 +136,7 @@ func (h hostCodex) TuneTakeOver() error { return agent.TuneTakeOver(string(h), "
 func (h hostCodex) TuneAsyncHeld() []agent.CodexReader {
 	return agent.CodexAsyncHeldHere(string(h))
 }
+func (h hostCodex) TuneAsyncApp() bool { return agent.CodexAsyncAppHere(string(h)) }
 
 // hostClaude is this computer's Claude Code, under home ("" for the
 // user's).
@@ -373,6 +377,9 @@ func adviseOf(by map[string][]tune.Call, days int, home string) tuneState {
 						held = h.TuneAsyncHeld()
 					}
 					ad.Async = &tuneAsync{Percent: pct, Value: v, Window: r.Window, Setting: as, Held: held}
+					if h, ok := in.target.(interface{ TuneAsyncApp() bool }); ok {
+						ad.Async.App = h.TuneAsyncApp()
+					}
 				}
 				ta.Advice = append(ta.Advice, ad)
 			}

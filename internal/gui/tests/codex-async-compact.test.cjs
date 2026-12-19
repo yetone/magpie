@@ -71,7 +71,55 @@ const held = {
   de: { old: "Codex CLI 0.162.1, Codex-App: Die Schwelle braucht Codex 0.163 oder neuer; bis zum Update schreibt magpie nur async_compaction = true, bei 65 %", unknown: "Codex-App: Die Schwelle braucht Codex 0.163 oder neuer; bis zum Update schreibt magpie nur async_compaction = true, bei 65 %" },
 };
 
+// LemonFish233 on X: on here and in config.toml, but the Codex app's log
+// had it false. The app sends its own experiment's value in each thread's
+// config, which Codex takes over config.toml, so the row says so where a
+// Codex app reads the config (codexAsyncApp), and only while it is on.
+const appNote = {
+  en: "The Codex app can turn background compaction off again with an online experiment of its own; Codex CLI follows this setting.",
+  zh: "Codex 应用可能会用自己的线上实验设置把后台压缩关掉；Codex 命令行按这里的设置。",
+  "zh-TW": "Codex 應用程式可能會用自己的線上實驗設定把背景壓縮關掉；Codex 命令列依這裡的設定。",
+  ja: "Codex アプリは独自のオンライン実験でバックグラウンド圧縮をオフに戻すことがあります。Codex CLI はこの設定に従います。",
+  de: "Die Codex-App kann die Hintergrundkomprimierung mit einem eigenen Online-Experiment wieder ausschalten; die Codex CLI folgt dieser Einstellung.",
+  ko: "Codex 앱은 자체 온라인 실험으로 백그라운드 컴팩션을 다시 끌 수 있어요. Codex CLI는 이 설정을 따라요.",
+};
+
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: the row says the Codex app can turn it off, only where the app reads it`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" }));
+    t.after(() => browser.close());
+    for (const lang of Object.keys(appNote)) for (const width of [360, 900]) {
+      await t.test(`${lang}, ${width}px`, async () => {
+        for (const [extra, shown] of [[{ codexAsyncCompact: true, codexAsyncApp: true }, true], [{ codexAsyncCompact: true }, false], [{ codexAsyncApp: true }, false]]) {
+          const page = await (await browser.newContext({ viewport: { width, height: 720 }, reducedMotion: "reduce" })).newPage();
+          page.setDefaultTimeout(5000);
+          page.setDefaultNavigationTimeout(60000);
+          const errors = [], posts = [];
+          page.on("pageerror", (e) => errors.push(e.message));
+          await page.route("**/*", serve(lang, posts, extra));
+          await watchSettingsReads(page);
+          await page.goto("http://magpie.test/?view=agents");
+          await openAgentSettings(page);
+          const row = page.locator("#codexAsyncRow");
+          await row.locator("#codexAsyncSegs .compact-at").waitFor();
+          const note = row.locator(".codex-async-app");
+          assert.equal(await note.count(), shown ? 1 : 0, JSON.stringify(extra));
+          if (shown) {
+            assert.equal((await note.textContent()).trim(), appNote[lang]);
+            // the whole line is read: inside the row, nothing cut off or wider than the page
+            const fit = await page.evaluate(() => {
+              const n = document.querySelector("#codexAsyncRow .codex-async-app"), r = n.getBoundingClientRect(), row = n.closest(".row").getBoundingClientRect();
+              const cs = getComputedStyle(n);
+              return { inside: r.left >= row.left - 1 && r.right <= row.right + 1, whole: n.scrollWidth <= n.clientWidth + 1 && cs.textOverflow !== "ellipsis", page: document.documentElement.scrollWidth <= innerWidth + 1 };
+            });
+            assert.deepEqual(fit, { inside: true, whole: true, page: true });
+          }
+          assert.deepEqual(errors, []);
+          await page.close();
+        }
+      });
+    }
+  });
   for (const lang of Object.keys(words)) {
     const w = words[lang];
     test(`${engine} ${lang}: Codex background compaction is turned on with a threshold`, async (t) => {
