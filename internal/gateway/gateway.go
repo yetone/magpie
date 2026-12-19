@@ -3210,6 +3210,17 @@ func (s *Server) handle(from provider.Protocol) http.HandlerFunc {
 		if !ok {
 			return
 		}
+		// a Responses request sent here, as Cursor's agent sends one on
+		// the user's own OpenAI key and base URL: the Chat request it
+		// means, for everything below (chat_responses_body.go)
+		if from == provider.Chat && responsesShaped(body) {
+			b, err := chatFromResponses(body)
+			if err != nil {
+				writeError(w, from, 400, err.Error())
+				return
+			}
+			body = b
+		}
 		// the request as the agent sent it, for a plugin that wants it so
 		// (plugin_as_sent.go), before anything below changes it
 		asSent := keepAsSent(from, body)
@@ -3287,6 +3298,8 @@ func (s *Server) handle(from provider.Protocol) http.HandlerFunc {
 			// a tool in MCP's, Anthropic's or Responses' shape, which
 			// no Chat API takes, in the Chat shape for every route (#2622)
 			body = shapeChatTools(body)
+			// and a tool_choice naming one flat (Cursor's)
+			body = shapeChatChoice(body)
 		}
 		// Claude Code's headers, for a test asked as Claude Code to ask
 		// with (provider.TestAs), whatever serves this model: a

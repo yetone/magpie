@@ -91,3 +91,23 @@ func unshapedChatTool(t gjson.Result) bool {
 	n := t.Get("name")
 	return n.Type == gjson.String && n.String() != ""
 }
+
+// shapeChatChoice is a Chat request whose tool_choice names a function in
+// Responses' flat shape, {"type":"function","name":…} (Cursor's, beside
+// its flat tools), with the name nested as Chat's: OpenAI turns the flat
+// one away, and parseChat read no name from it, so the model was left to
+// choose.
+func shapeChatChoice(body []byte) []byte {
+	if !bodyHas(body, `"tool_choice"`) {
+		return body
+	}
+	c := topGet(body, "tool_choice")
+	if !c.IsObject() || c.Get("type").String() != "function" || c.Get("function").Exists() {
+		return body
+	}
+	name := c.Get("name").String()
+	if name == "" {
+		return body
+	}
+	return withFields(body, map[string]any{"tool_choice": map[string]any{"type": "function", "function": map[string]string{"name": name}}})
+}

@@ -325,7 +325,8 @@ func readChat(body []byte, facts bool) (*Request, error) {
 				Name string `json:"name"`
 			} `json:"function"`
 			// a custom tool's, OpenAI's {"type":"custom","custom":
-			// {"name"}} or flat
+			// {"name"}} or flat, and a function's flat as Responses
+			// names it (Cursor's)
 			Custom struct {
 				Name string `json:"name"`
 			} `json:"custom"`
@@ -335,7 +336,7 @@ func readChat(body []byte, facts bool) (*Request, error) {
 			switch name := cmp.Or(o.Function.Name, o.Custom.Name); {
 			case name != "":
 				r.ToolChoice = "name:" + name
-			case o.Type == "custom" && o.Name != "":
+			case (o.Type == "custom" || o.Type == "function") && o.Name != "":
 				r.ToolChoice = "name:" + o.Name
 			}
 		}
