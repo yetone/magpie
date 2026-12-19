@@ -2,6 +2,8 @@ package agent
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -9,11 +11,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	syncatomic "sync/atomic"
 	"time"
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/proc"
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // An agent that is a desktop app as well as a CLI has the app's version shown
@@ -459,71 +463,154 @@ func macBundles(app desktopApp) []string {
 
 // inAppFolders are the paths names may have in dirs, a Mac's app folders:
 // in each, then in each folder of its one level down that is no bundle
-// itself (/Applications/AI/DeepSeek Harness.app, #2325).
+// itself (/Applications/AI/DeepSeek Harness.app, #2325). A path its
+// folder's listing (appFolder) has no entry for is left out: every desktop
+// app asks on every Agents read, and its callers stat each path they are
+// given, ~120 stats a window's state poll for bundles that aren't there,
+// and as many more for the folders themselves.
 func inAppFolders(dirs []string, names ...string) []string {
 	var out []string
 	for _, dir := range dirs {
+		l := appFolder(dir)
 		for _, name := range names {
-			out = append(out, filepath.Join(dir, name))
+			if l.may(name) {
+				out = append(out, filepath.Join(dir, name))
+			}
 		}
-		for _, sub := range folderSubs(dir) {
+		for _, sub := range l.subs {
+			sl := appFolder(sub)
 			for _, name := range names {
-				out = append(out, filepath.Join(sub, name))
+				if sl.may(name) {
+					out = append(out, filepath.Join(sub, name))
+				}
 			}
 		}
 	}
 	return out
 }
 
-// folderSubs are dir's folders that are no bundle, the ones inAppFolders
-// looks one level down in. Every desktop app asks on every Agents read, and
-// /Applications holds hundreds of entries, so the list is kept while dir's
-// modification time stays: adding, removing or renaming an entry changes
-// it. A time too recent to tell two changes apart is not trusted, as git
-// treats a racily clean index.
-func folderSubs(dir string) []string {
-	mod, _, ok := statStamp(dir)
-	if !ok {
-		return nil
+// appListing is what an app folder has: the names of its entries, folded
+// to lower case (a Mac's and Windows' volumes match a name in any case),
+// and its folders that are no bundle (subs), the ones inAppFolders looks
+// one level down in.
+type appListing struct {
+	read  bool            // names were listed
+	gone  bool            // there is no folder: nothing is under it
+	names map[string]bool // read: every entry, lower case
+	subs  []string
+}
+
+// may reports whether rel, a path under the folder, may be there: its first
+// element is one of the folder's entries, or the folder couldn't be listed.
+// A name that isn't ASCII is always said to be: a Mac's volume matches
+// another normal form of it (é as one or two code points), which a listing
+// gives as it was written.
+func (l *appListing) may(rel string) bool {
+	if l.gone {
+		return false
 	}
+	if !l.read {
+		return true
+	}
+	if i := strings.IndexAny(rel, `/\`); i >= 0 {
+		rel = rel[:i]
+	}
+	var buf [96]byte
+	if len(rel) > len(buf) {
+		return true
+	}
+	b := buf[:len(rel)]
+	for i := 0; i < len(rel); i++ {
+		c := rel[i]
+		if c >= 0x80 {
+			return true
+		}
+		if 'A' <= c && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		b[i] = c
+	}
+	return l.names[string(b)]
+}
+
+// appFolder is dir's listing. Every desktop app asks on every Agents read,
+// and /Applications holds hundreds of entries, so the listing is kept while
+// dir's modification time stays: adding, removing or renaming an entry
+// changes it. A time too recent to tell two changes apart is not trusted,
+// as git treats a racily clean index. While a request holds the catalog
+// (provider.Held) dir is looked at once, not once an app.
+func appFolder(dir string) *appListing {
+	appSubs.Lock()
+	key, ok := appSubs.keys[dir]
+	if !ok {
+		if appSubs.keys == nil {
+			appSubs.keys = map[string]string{}
+		}
+		key = "agent app folder\x00" + dir
+		appSubs.keys[dir] = key
+	}
+	appSubs.Unlock()
+	return provider.Held(key, func() *appListing { return listAppFolder(dir) })
+}
+
+// appFolderLooks counts listAppFolder's looks, for a test.
+var appFolderLooks syncatomic.Int64
+
+// listAppFolder is appFolder's listing, read now or kept.
+func listAppFolder(dir string) *appListing {
+	appFolderLooks.Add(1)
+	st, err := os.Stat(dir)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return &appListing{gone: true}
+		}
+		return &appListing{}
+	}
+	mod := st.ModTime()
 	appSubs.Lock()
 	k, ok := appSubs.m[dir]
 	appSubs.Unlock()
 	if ok && k.mod.Equal(mod) && time.Since(mod) > racyDir {
-		return k.subs
+		return k.l
+	}
+	if !st.IsDir() {
+		return &appListing{gone: true}
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil
+		return &appListing{}
 	}
-	var subs []string
+	l := &appListing{read: true, names: make(map[string]bool, len(entries))}
 	for _, e := range entries {
-		if !e.IsDir() || strings.HasSuffix(e.Name(), ".app") || strings.HasPrefix(e.Name(), ".") {
+		n := e.Name()
+		l.names[strings.ToLower(n)] = true
+		if !e.IsDir() || strings.HasSuffix(n, ".app") || strings.HasPrefix(n, ".") {
 			continue
 		}
-		subs = append(subs, filepath.Join(dir, e.Name()))
+		l.subs = append(l.subs, filepath.Join(dir, n))
 	}
 	appSubs.Lock()
 	if appSubs.m == nil {
-		appSubs.m = map[string]keptSubs{}
+		appSubs.m = map[string]keptListing{}
 	}
-	appSubs.m[dir] = keptSubs{mod: mod, subs: subs}
+	appSubs.m[dir] = keptListing{mod: mod, l: l}
 	appSubs.Unlock()
-	return subs
+	return l
 }
 
-// racyDir is how recent a folder's change may be for folderSubs to list it
+// racyDir is how recent a folder's change may be for appFolder to list it
 // again rather than trust what it kept.
 const racyDir = 2 * time.Second
 
 var appSubs struct {
 	sync.Mutex
-	m map[string]keptSubs
+	m    map[string]keptListing
+	keys map[string]string // appFolder's held key, by folder
 }
 
-type keptSubs struct {
-	mod  time.Time
-	subs []string
+type keptListing struct {
+	mod time.Time
+	l   *appListing
 }
 
 // spotlightApps are the bundles Spotlight has with bundle id id, on a Mac;
@@ -829,7 +916,7 @@ func (app desktopApp) installed() bool {
 		return false
 	}
 	for _, dir := range appFolders() {
-		if isFile(filepath.Join(dir, app.win)) {
+		if appFolder(dir).may(app.win) && isFile(filepath.Join(dir, app.win)) {
 			return true
 		}
 	}
