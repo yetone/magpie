@@ -583,7 +583,7 @@ func (s *Server) systemOne(ctx context.Context, p provider.Provider, model strin
 	case err != nil:
 		rec.Status, rec.Error, out = http.StatusBadGateway, err.Error(), err
 	case status >= 300:
-		rec.Error = provider.APIError(b, fmt.Sprintf("%d %s", status, http.StatusText(status)))
+		rec.Error = p.MaskError(provider.APIError(b, fmt.Sprintf("%d %s", status, http.StatusText(status))))
 		out = decideRefused{errors.New(nameOnce(p, rec.Error)), status, header, b}
 	default:
 		var use struct {

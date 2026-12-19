@@ -1574,7 +1574,7 @@ func probeOnce(ctx context.Context, p Provider, proto Protocol, url string, body
 						t.status = r.Status
 					}
 					if r.Error != "" {
-						t.err = errors.New(r.Error)
+						t.err = errors.New(p.MaskError(r.Error))
 					}
 				}
 				probelog.Note(ctx, t.url, http.MethodPost, t.start, t.status, t.err)

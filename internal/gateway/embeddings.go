@@ -358,6 +358,11 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 		} else {
 			defer cancel() // once the answer is copied
 		}
+		if err != nil {
+			if msg := c.p.MaskError(err.Error()); msg != err.Error() {
+				err = errors.New(msg)
+			}
+		}
 		tried(code, err)
 		call.Millis = time.Since(start).Milliseconds()
 		if err == nil {

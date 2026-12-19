@@ -6309,6 +6309,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// stream's error; logged apart from the vendor's own errors
 			call.Status, call.Error, call.Usage.ErrType = hw.status, c.p.Name+": "+hw.looped, loopErrType
 		}
+		call.Error = c.p.MaskError(call.Error)
 		if wentAt = sent; at.set {
 			wentAt = at.effort
 		}

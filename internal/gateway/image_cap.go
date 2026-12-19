@@ -269,7 +269,7 @@ func (s *Server) refitImageCap(ctx context.Context, p provider.Provider, to prov
 	if _, left, ok := withoutImagesOver(to, body, n); !ok || left == 0 {
 		return res, nil
 	}
-	log.Printf("%s refused a request to %s for its images (HTTP %d: %s); asking again with no more than %d", p.Name, modelOf(body), res.StatusCode, provider.APIError(b, ""), n)
+	log.Printf("%s refused a request to %s for its images (HTTP %d: %s); asking again with no more than %d", p.Name, modelOf(body), res.StatusCode, p.MaskError(provider.APIError(b, "")), n)
 	res.Body.Close()
 	// forwardOnce fits it to the cap just learned
 	return s.forwardOnce(ctx, p, to, path, body, in)

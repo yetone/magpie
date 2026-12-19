@@ -300,7 +300,7 @@ func (s *Server) serveDecideTries(w http.ResponseWriter, r *http.Request, body [
 		errMsg, fail := "", ""
 		var rest *Rest
 		if status >= 300 {
-			errMsg = provider.APIError(b, fmt.Sprintf("%d %s", status, http.StatusText(status)))
+			errMsg = c.p.MaskError(provider.APIError(b, fmt.Sprintf("%d %s", status, http.StatusText(status))))
 		}
 		if status >= 400 {
 			fail, rest = s.decideFailed(c, status, header, b)

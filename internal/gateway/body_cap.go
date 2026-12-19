@@ -317,7 +317,7 @@ func (s *Server) refitOverCap(ctx context.Context, p provider.Provider, to provi
 			}
 			return overCap(res, b, p, len(body), reported, images(to, body), page), nil
 		}
-		log.Printf("%s refused a request of %s (HTTP %d: %s); asking again with the %d oldest images left out (%s)", p.Name, mb(sent), res.StatusCode, provider.APIError(b, ""), left, mb(len(fitted)))
+		log.Printf("%s refused a request of %s (HTTP %d: %s); asking again with the %d oldest images left out (%s)", p.Name, mb(sent), res.StatusCode, p.MaskError(provider.APIError(b, "")), left, mb(len(fitted)))
 		res.Body.Close()
 		cur = fitted
 		if bedrock {
