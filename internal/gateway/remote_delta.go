@@ -404,12 +404,14 @@ func (t *remoteTurn) refused() {
 // read, if it completed.
 func (t *remoteTurn) tee(rc io.ReadCloser, ctype string) (io.ReadCloser, func()) {
 	sp := &spool{limit: prevReplyMax, pattern: "magpie-remoteturn-*"}
-	tr := &teeBody{ReadCloser: rc, sp: sp, ctype: ctype}
+	tr := &teeBody{ReadCloser: rc, ctype: ctype}
+	tr.ev = newReplyEvents(sp, func() string { return tr.ctype })
 	return tr, func() {
 		defer sp.discard()
 		tr.mu.Lock()
 		defer tr.mu.Unlock()
-		if sp.cut() {
+		tr.ev.end()
+		if tr.ev.cut() {
 			return
 		}
 		reply, size, err := sp.open()
@@ -431,14 +433,14 @@ func (t *remoteTurn) tee(rc io.ReadCloser, ctype string) (io.ReadCloser, func())
 type teeBody struct {
 	io.ReadCloser
 	mu    sync.Mutex
-	sp    *spool
+	ev    *replyEvents
 	ctype string
 }
 
 func (b *teeBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
 	b.mu.Lock()
-	b.sp.add(p[:n])
+	b.ev.add(p[:n])
 	b.mu.Unlock()
 	return n, err
 }

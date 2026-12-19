@@ -174,6 +174,8 @@ type captureResponseWriter struct {
 	full *spool
 	// whole: the whole body, for an observer that asks for it uncut (#538)
 	whole *spool
+	// events: what of the body a kept turn reads (reply_events.go)
+	events *replyEvents
 	// tools: whether the reply calls a tool, for a turn's end (turns)
 	tools *toolScan
 	// live: the reply counted for the Routing page while it is out
@@ -190,6 +192,9 @@ func (w *captureResponseWriter) Write(p []byte) (int, error) {
 	}
 	if w.whole != nil {
 		w.whole.add(p)
+	}
+	if w.events != nil {
+		w.events.add(p)
 	}
 	return w.ResponseWriter.Write(p)
 }

@@ -497,15 +497,15 @@ func previousResponse(w http.ResponseWriter, r *http.Request, from provider.Prot
 		// the answer note is wanted for a request naming none too
 		r = r.WithContext(context.WithValue(r.Context(), prevAskKey{}, ask))
 	}
-	sink := &conversationWriter{captureResponseWriter: &captureResponseWriter{
-		ResponseWriter: w, full: &spool{limit: prevReplyMax, pattern: "magpie-prevresp-*"},
-	}}
+	sink := &conversationWriter{captureResponseWriter: &captureResponseWriter{ResponseWriter: w}}
+	sink.events = newReplyEvents(&spool{limit: prevReplyMax, pattern: "magpie-prevresp-*"}, func() string { return sink.Header().Get("Content-Type") })
 	return sink, r, body, func() {
-		defer sink.full.discard()
-		if sink.status != 0 && sink.status != http.StatusOK || sink.full.cut() {
+		defer sink.events.sp.discard()
+		sink.events.end()
+		if sink.status != 0 && sink.status != http.StatusOK || sink.events.cut() {
 			return
 		}
-		reply, size, err := sink.full.open()
+		reply, size, err := sink.events.sp.open()
 		if err != nil || size == 0 {
 			return
 		}
