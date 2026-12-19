@@ -3,8 +3,9 @@
 // own field), and the Add sheet links it beside the plugin's key field as
 // "Get a key ↗". No key page opens on a plugin's word: a click shows
 // magpie's own dialog, which names the host the address itself parses to
-// (an IDN as its punycode, never the plugin's name for the page) and the
-// whole address, and only its Open asks /api/open; Cancel opens nothing.
+// (an IDN as its punycode, never the plugin's name for the page), the
+// whole address and that the page isn't magpie's, so what it says is the
+// user's to check; only its Open asks /api/open; Cancel opens nothing.
 // The plugin host passes on no address that isn't http(s) or that carries
 // a user name (https://vendor@elsewhere is elsewhere's page;
 // TestPluginKeysURL), and should one reach the page anyway its dialog
@@ -52,8 +53,8 @@ function server(lang, opened) {
 }
 
 const L = {
-  en: { get: "Get a key ↗", title: "Open this page in your browser?", open: "Open", cancel: "Cancel", label: "Paste your Gray API key (gray_key_…)" },
-  zh: { get: "获取密钥 ↗", title: "在浏览器中打开这个页面？", open: "打开", cancel: "取消", label: "粘贴你的 Gray API 密钥（gray_key_…）" },
+  en: { get: "Get a key ↗", title: "Open this page in your browser?", open: "Open", cancel: "Cancel", label: "Paste your Gray API key (gray_key_…)", note: "This page isn't magpie's. Check what it says for yourself." },
+  zh: { get: "获取密钥 ↗", title: "在浏览器中打开这个页面？", open: "打开", cancel: "取消", label: "粘贴你的 Gray API 密钥（gray_key_…）", note: "这个页面不是 magpie 官方页面，请自行甄别其中信息的真伪。" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -101,6 +102,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await dlg.locator("h2").textContent(), w.title);
         assert.equal(await dlg.locator(".link-host").textContent(), "console.gray.example");
         assert.equal(await dlg.locator(".link-url").textContent(), "https://console.gray.example/keys?from=magpie");
+        // and says the page isn't magpie's, so what it says is the user's to check
+        assert.equal(await dlg.locator(".link-note").textContent(), w.note);
         assert.equal(await dlg.locator("button.danger-fill").count(), 0, "Open is no removal");
         if (process.env.ARTIFACT_DIR) await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `plugin-keys-url-${engine}-${lang}-${width}.png`) });
         await page.waitForTimeout(150);

@@ -765,8 +765,9 @@ written. English and Chinese, Chromium and WebKit, with the API faked.
 
 `plugin-keys-url.test.cjs` checks a plugin's keys page (auth.keysUrl):
 "Get a key ↗" sits in the key's form beside its field, and a click shows
-magpie's own dialog naming the host the address parses to and the whole
-address; only its Open posts /api/open, and Cancel or Escape opens nothing.
+magpie's own dialog naming the host the address parses to, the whole
+address, and that the page isn't magpie's, so what it says is the user's to
+check; only its Open posts /api/open, and Cancel or Escape opens nothing.
 A look-alike IDN host is named as its punycode; an address with a user
 name (vendor@elsewhere) or a javascript: one opens no dialog and nothing,
 and a plugin naming none shows no link.
