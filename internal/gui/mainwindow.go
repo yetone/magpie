@@ -22,9 +22,10 @@ import (
 func mainMacWindow() application.MacWindow {
 	return application.MacWindow{
 		// no InvisibleTitleBarHeight: that strip drags from anywhere in
-		// it, tabs included; the header marks what drags instead. On
-		// macOS 26 and later its toolbar is taken off once it has placed
-		// the traffic lights (plainTitlebar)
+		// it, tabs included; the header marks what drags instead. In
+		// the design of macOS 26 its toolbar is taken off once it has
+		// placed the traffic lights, and in the earlier one made unified,
+		// which centres them level with the logo (plainTitlebar)
 		TitleBar: application.MacTitleBarHiddenInset,
 		CollectionBehavior: application.MacWindowCollectionBehaviorMoveToActiveSpace |
 			application.MacWindowCollectionBehaviorFullScreenPrimary,

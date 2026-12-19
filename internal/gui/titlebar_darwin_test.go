@@ -9,19 +9,22 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 	"unsafe"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+	"golang.org/x/sys/unix"
 
 	"github.com/yetone/magpie/internal/gui/windowshape"
 )
 
 // titlebarRun is what the separate process measured: the main window, one
 // with a plain title bar and one with the toolbar (the main window's as it
-// was), at each stage, the main window and the toolbar one as AppKit draws
+// was; unified in the earlier design, see insetLights), at each stage, the main window and the toolbar one as AppKit draws
 // a new system appearance, how many window drags a first press Y points
 // below the top of each began, and how far below the top a sheet on each
 // begins.
@@ -48,6 +51,9 @@ const (
 	sdkMacOS26 uint32 = 26 << 16
 )
 
+// The main window's traffic lights are centred 26pt below its top, level
+// with the logo in the page's header and sidebar, in either design: in the
+// earlier one the toolbar's automatic style put them at 19pt (#10714).
 // The main window has the corners of a window with a plain title bar
 // (TextEdit's, an Electron app's), not a toolbar's: in the design of macOS
 // 26 one with a toolbar has larger ones. Its traffic lights, its title bar's
@@ -74,8 +80,25 @@ func TestMainWindowCorners(t *testing.T) {
 
 func checkMainWindowCorners(t *testing.T, sdk uint32) {
 	var run titlebarRun
-	measureWindows(t, sdk, "corners", &run)
+	mode := "corners"
+	if sdk < sdkMacOS26 || macOSMajor(t) < 26 {
+		mode = "corners in the earlier design"
+	}
+	measureWindows(t, sdk, mode, &run)
 	near := func(a, b float64) bool { return math.Abs(a-b) < 0.5 }
+	lights := func(stage string, main, toolbar windowshape.Shape) {
+		t.Helper()
+		for l := range 3 {
+			// app.css centres the logo 26pt below the top (its header is
+			// 50pt with 2pt over it), whatever the toolbar would give
+			if m := main.Lights[l]; math.Abs(m[1]-26) > 0.5 {
+				t.Errorf("%s: traffic light %d is centred %.2fpt below the top; the logo is at 26pt", stage, l+1, m[1])
+			}
+			if m, tb := main.Lights[l], toolbar.Lights[l]; !near(m[0], tb[0]) || !near(m[1], tb[1]) {
+				t.Errorf("%s: traffic light %d at %v (x, y from the top left), the toolbar had it at %v", stage, l+1, m, tb)
+			}
+		}
+	}
 	for _, s := range run.Stages {
 		t.Logf("%s: corners %.2fpt (plain %.2f, toolbar %.2f), lights %v (toolbar %v), title bar %.0fpt (toolbar %.0f), toolbar kept %v, title bar menu %q (toolbar %q)", s.Name,
 			s.Main.Radius, s.Plain.Radius, s.Toolbar.Radius, s.Main.Lights, s.Toolbar.Lights, s.Main.Titlebar, s.Toolbar.Titlebar, s.Main.Toolbar,
@@ -93,11 +116,7 @@ func checkMainWindowCorners(t *testing.T, sdk uint32) {
 			t.Errorf("%s: corners of %.2fpt; a window with a plain title bar has %.2fpt, one with a toolbar %.2fpt",
 				s.Name, s.Main.Radius, s.Plain.Radius, s.Toolbar.Radius)
 		}
-		for l := range 3 {
-			if m, tb := s.Main.Lights[l], s.Toolbar.Lights[l]; !near(m[0], tb[0]) || !near(m[1], tb[1]) {
-				t.Errorf("%s: traffic light %d at %v (x, y from the top left), the toolbar had it at %v", s.Name, l+1, m, tb)
-			}
-		}
+		lights(s.Name, s.Main, s.Toolbar)
 		if !near(s.Main.Titlebar, s.Toolbar.Titlebar) {
 			t.Errorf("%s: a title bar %.0fpt tall, the toolbar's was %.0fpt", s.Name, s.Main.Titlebar, s.Toolbar.Titlebar)
 		}
@@ -121,12 +140,7 @@ func checkMainWindowCorners(t *testing.T, sdk uint32) {
 	}
 	t.Logf("as AppKit draws a new system appearance: lights %v (toolbar %v), title bar %.0fpt", run.Drawn.Main.Lights,
 		run.Drawn.Toolbar.Lights, run.Drawn.Main.Titlebar)
-	for l := range 3 {
-		if m, tb := run.Drawn.Main.Lights[l], run.Drawn.Toolbar.Lights[l]; !near(m[0], tb[0]) || !near(m[1], tb[1]) {
-			t.Errorf("as AppKit draws a new system appearance, traffic light %d is at %v (x, y from the top left); the toolbar had it at %v",
-				l+1, m, tb)
-		}
-	}
+	lights("as AppKit draws a new system appearance", run.Drawn.Main, run.Drawn.Toolbar)
 	for _, p := range run.Presses {
 		t.Logf("a first press %.0fpt below the top, another app in front: %d window drags (plain %d, toolbar %d)", p.Y, p.Main, p.Plain, p.Toolbar)
 		if p.Main < 0 || p.Plain < 0 || p.Toolbar < 0 {
@@ -166,6 +180,21 @@ func TestMainWindowRightToLeft(t *testing.T) {
 	if len(s.Menu) > 0 {
 		t.Errorf("a right-click on the title bar gets a menu: %q", s.Menu)
 	}
+}
+
+// macOSMajor is the running macOS's major version, whatever SDK a program
+// is linked against.
+func macOSMajor(t *testing.T) int {
+	t.Helper()
+	v, err := unix.Sysctl("kern.osproductversion")
+	if err != nil {
+		t.Fatal(err)
+	}
+	major, err := strconv.Atoi(strings.SplitN(v, ".", 2)[0])
+	if err != nil {
+		t.Fatalf("macOS version %q: %v", v, err)
+	}
+	return major
 }
 
 // measureWindows measures the windows in mode in a process of its own, run
@@ -219,10 +248,14 @@ func init() {
 		m.TitleBar = tb
 		return app.Window.NewWithOptions(application.WebviewWindowOptions{URL: "/", Width: 900, Height: 600, Hidden: true, Mac: m})
 	}
-	wins := []*application.WebviewWindow{main, ref(application.MacTitleBarHidden), ref(application.MacTitleBarHiddenInset)}
+	toolbar := application.MacTitleBarHiddenInset
+	if mode == "corners in the earlier design" {
+		toolbar = application.MacTitleBarHiddenInsetUnified
+	}
+	wins := []*application.WebviewWindow{main, ref(application.MacTitleBarHidden), ref(toolbar)}
 	started := make(chan struct{})
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-		plainTitlebar(main) // as Run does, before the window is first shown
+		plainTitlebar(main) // as reveal does, before the window is first shown
 		close(started)
 	})
 	each := func(f func(i int, w *application.WebviewWindow)) {
