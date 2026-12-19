@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	syncatomic "sync/atomic"
 
 	"github.com/yetone/magpie/internal/proc"
 )
@@ -71,6 +72,13 @@ func openCodeDesktopCLIDirs() []string {
 		}
 		if b.win != "" {
 			for _, dir := range appFolders() {
+				// a folder the app folder's listing hasn't (appFolder)
+				// has no version file: on a Mac each build's two
+				// Windows paths were read in each app folder, 28
+				// failed opens a state poll
+				if !appFolder(dir).may(b.win) {
+					continue
+				}
 				d := filepath.Join(dir, filepath.Dir(b.win))
 				dirs = append(dirs, filepath.Join(d, "resources"), d)
 			}
@@ -90,12 +98,17 @@ func openCodeDesktopCLIDirs() []string {
 	return dirs
 }
 
+// openCodeVersionReads counts the version files OpenCodeDesktopCLIVersion
+// tried, for a test.
+var openCodeVersionReads syncatomic.Int64
+
 // OpenCodeDesktopCLIVersion is the version of the opencode CLI an OpenCode
 // desktop app here runs, from the opencode-cli.version its build writes
 // beside it (each app reads it so, rather than run the CLI); "" when none
 // is here. The first one found counts.
 func OpenCodeDesktopCLIVersion() string {
 	for _, d := range openCodeDesktopCLIDirs() {
+		openCodeVersionReads.Add(1)
 		b, err := os.ReadFile(filepath.Join(d, "opencode-cli.version"))
 		if err != nil {
 			continue
