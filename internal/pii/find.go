@@ -122,9 +122,13 @@ func isFull(ctx context.Context) bool { v, _ := ctx.Value(fullKey{}).(bool); ret
 const backlogCap = guardChunk
 
 // sentSet is a set of hashes, the newest sentMax or more of those added.
+// It is kept on disk beside the cache file (saveSent), so a restart
+// doesn't take a history sent unread before it for text a request adds.
 type sentSet struct {
 	mu        sync.Mutex
 	cur, prev map[[32]byte]bool
+	// added says a hash was added since the set was last written
+	added bool
 }
 
 const sentMax = 50000
@@ -140,12 +144,65 @@ func (s *sentSet) mark(ks [][32]byte) map[[32]byte]bool {
 		}
 	}
 	for _, k := range ks {
-		if s.cur == nil || len(s.cur) >= sentMax {
-			s.prev, s.cur = s.cur, map[[32]byte]bool{}
+		if !was[k] {
+			s.added = true
 		}
-		s.cur[k] = true
+		s.add(k)
 	}
 	return was
+}
+
+// add puts k in the newest generation; s.mu is held.
+func (s *sentSet) add(k [32]byte) {
+	if s.cur == nil || len(s.cur) >= sentMax {
+		s.prev, s.cur = s.cur, map[[32]byte]bool{}
+	}
+	s.cur[k] = true
+}
+
+// keep adds ks, read from the file, as sent before.
+func (s *sentSet) keep(ks [][32]byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, k := range ks {
+		s.add(k)
+	}
+}
+
+// take is the set's hashes but those drop says to leave out, the newest
+// generation first and max at most, when any were added since the last
+// take or all is set (ok). The caller holds what drop reads.
+func (s *sentSet) take(drop func([32]byte) bool, max int, all bool) (ks [][32]byte, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.added && !all {
+		return nil, false
+	}
+	s.added = false
+	for k := range s.cur {
+		if len(ks) >= max {
+			return ks, true
+		}
+		if !drop(k) {
+			ks = append(ks, k)
+		}
+	}
+	for k := range s.prev {
+		if len(ks) >= max {
+			return ks, true
+		}
+		if !s.cur[k] && !drop(k) {
+			ks = append(ks, k)
+		}
+	}
+	return ks, true
+}
+
+// again says the set wasn't written after all: the next take writes it.
+func (s *sentSet) again() {
+	s.mu.Lock()
+	s.added = true
+	s.mu.Unlock()
 }
 
 // pf is Privacy Filter's, run by pf-serve.
@@ -171,6 +228,9 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 		ks = append(ks, textSum(u))
 	}
 	backlog := b.sent.mark(ks)
+	if len(backlog) < len(ks) {
+		b.saveSentSoon() // what is new in the set is kept for after a restart
+	}
 	// A request with a bound (masking's waits) or a Bounded one is
 	// answered once all that is left is the backlog, or text of its own
 	// the model hasn't time for before the bound (skip), and the rest is

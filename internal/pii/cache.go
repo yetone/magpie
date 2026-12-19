@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -44,6 +45,7 @@ type diskState struct {
 	mu     sync.Mutex
 	loaded string // the file read into cache, once
 	timer  *time.Timer
+	found  bool // the timer writes the cache file too (saveSoon)
 	saving sync.Mutex
 	// saves counts a timer's write from when it is set until it is
 	// done, so a test's cleanup can wait for one under way.
@@ -59,6 +61,9 @@ type diskState struct {
 	count int
 	size  int64
 	info  os.FileInfo
+	// speed is the model's speed the sent file holds (saveSent), held
+	// under saving
+	speed float64
 }
 
 // The file is written whole again once it holds half as many entries
@@ -78,6 +83,7 @@ func (bk *backend) loadCache() {
 		return
 	}
 	disk.loaded = p
+	bk.loadSent()
 	b, err := os.ReadFile(p)
 	if err != nil {
 		return
@@ -112,18 +118,32 @@ func (bk *backend) loadCache() {
 }
 
 // saveSoon writes the file saveAfter from now, unless a write is due.
-func (bk *backend) saveSoon() {
+func (bk *backend) saveSoon() { bk.saveAfter(true) }
+
+// saveSentSoon writes the sent file saveAfter from now, and the cache
+// file only if saveSoon asked for it meanwhile: a request's mark, before
+// the model read anything of it, doesn't write a cache file with
+// nothing new in it.
+func (bk *backend) saveSentSoon() { bk.saveAfter(false) }
+
+func (bk *backend) saveAfter(found bool) {
 	disk := bk.disk
 	disk.mu.Lock()
 	defer disk.mu.Unlock()
+	disk.found = disk.found || found
 	if disk.timer == nil {
 		disk.saves.Add(1)
 		disk.timer = time.AfterFunc(saveAfter, func() {
 			defer disk.saves.Done()
 			disk.mu.Lock()
 			disk.timer = nil
+			found := disk.found
+			disk.found = false
 			disk.mu.Unlock()
-			bk.saveCache()
+			if found {
+				bk.saveCache()
+			}
+			bk.saveSent()
 		})
 	}
 }
@@ -176,6 +196,81 @@ func (bk *backend) saveCache() error {
 	if info, err := os.Stat(p); err == nil && info.Size() == int64(len(b)) {
 		disk.file, disk.count, disk.size, disk.info = p, n, info.Size(), info
 	}
+	return nil
+}
+
+// What a request sent without the model's reading (the backlog of the
+// requests after it, backend.sent) and the model's speed of late
+// (backend.speed) are kept beside the cache file too, and read with it.
+// Before, a restart forgot both. Each conversation's history sent
+// unread before it was then taken for text its next request adds, and
+// waited for where the model would read it in time, though it goes as
+// it went (redact's sentSpans, kept on disk); and the first requests,
+// with no speed known, waited for every text they added with no plan,
+// to their bound in the queue (MoChou on Discord, 12-19: every request
+// that waited 1.8s or more of 138 came in the 8 minutes after a
+// restart). The file holds sentMagic, the speed (a float64's bits), a
+// count, and the hashes of what is still unread: never a text.
+const sentMagic = "psent001"
+
+// sentKept is how many hashes the sent file holds at most.
+const sentKept = 10000
+
+// sentPath is where bk's sent file is: beside its cache file.
+func (bk *backend) sentPath() string { return strings.TrimSuffix(bk.path(), ".bin") + ".sent" }
+
+// loadSent reads the sent file, the first time Find is asked (with
+// disk.mu held). A file cut short or not ours is read as empty.
+func (bk *backend) loadSent() {
+	b, err := os.ReadFile(bk.sentPath())
+	n := len(sentMagic) + 12
+	if err != nil || len(b) < n || string(b[:len(sentMagic)]) != sentMagic {
+		return
+	}
+	v := math.Float64frombits(binary.LittleEndian.Uint64(b[len(sentMagic):]))
+	count := int(binary.LittleEndian.Uint32(b[len(sentMagic)+8:]))
+	if len(b) != n+count*32 || math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+		return
+	}
+	ks := make([][32]byte, count)
+	for i := range ks {
+		copy(ks[i][:], b[n+i*32:])
+	}
+	bk.sent.keep(ks)
+	if v > 0 && bk.speed.CompareAndSwap(0, math.Float64bits(v)) {
+		bk.disk.saving.Lock()
+		bk.disk.speed = v
+		bk.disk.saving.Unlock()
+	}
+}
+
+// saveSent writes the sent file when a hash was added to the set, or the
+// speed moved by a tenth, since it was last written. What the cache
+// holds (the model read it since) is left out.
+func (bk *backend) saveSent() error {
+	disk := bk.disk
+	disk.saving.Lock()
+	defer disk.saving.Unlock()
+	v := math.Float64frombits(bk.speed.Load())
+	moved := v > 0 && math.Abs(v-disk.speed) > disk.speed/10
+	bk.cache.mu.Lock()
+	ks, ok := bk.sent.take(func(k [32]byte) bool { _, read := bk.cache.m[k]; return read }, sentKept, moved)
+	bk.cache.mu.Unlock()
+	if !ok {
+		return nil
+	}
+	b := make([]byte, 0, len(sentMagic)+12+len(ks)*32)
+	b = append(b, sentMagic...)
+	b = binary.LittleEndian.AppendUint64(b, math.Float64bits(v))
+	b = binary.LittleEndian.AppendUint32(b, uint32(len(ks)))
+	for _, k := range ks {
+		b = append(b, k[:]...)
+	}
+	if err := writeWhole(bk.sentPath(), b); err != nil {
+		bk.sent.again()
+		return err
+	}
+	disk.speed = v
 	return nil
 }
 
