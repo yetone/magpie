@@ -575,6 +575,41 @@ func TestCCSwitchHoldBackMorningOfEarliestRollupDay(t *testing.T) {
 	}
 }
 
+// An errored session-file call carries no answered usage and must not
+// suppress importing that day's CC Switch daily rollup (#10807), while a
+// normal answered session-file call still suppresses it.
+func TestCCSwitchRollupNotSuppressedByErroredSessionCall(t *testing.T) {
+	now := time.Now().Truncate(time.Second)
+	var logs []sessions.Call
+	path := ccsHome(t, &now, &logs, ccsProvidersTable, ccsLogsTable, ccsDaysTable,
+		`INSERT INTO providers (id, app_type, name, settings_config) VALUES ('p-glm', 'claude', 'Zhipu GLM', '{}')`)
+	dErr := now.AddDate(0, 0, -40).Format(time.DateOnly)
+	dOK := now.AddDate(0, 0, -39).Format(time.DateOnly)
+	noon := func(date string) time.Time {
+		d, _ := time.ParseInLocation(time.DateOnly, date, time.Local)
+		return d.Add(12 * time.Hour)
+	}
+	rollup := func(date string, n int) string {
+		return fmt.Sprintf(`INSERT INTO usage_daily_rollups (date, app_type, provider_id, model, request_model, pricing_model, request_count, success_count, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, input_token_semantics, total_cost_usd, avg_latency_ms)
+			VALUES ('%s', 'claude', 'p-glm', 'glm-5.1', '', 'glm-5.1', %d, %d, 10000, 2000, 0, 0, 2, '0.20', 1000)`, date, n, n)
+	}
+	ccsExec(t, path, rollup(dErr, 3), rollup(dOK, 2))
+	logs = []sessions.Call{
+		{Time: noon(dErr), Agent: "claude", Model: "glm-5.1", Error: "rate_limit"},
+		{Time: noon(dOK), Agent: "claude", Model: "glm-5.1", Tokens: sessions.Tokens{Input: 100, Output: 50}},
+	}
+	ccsRead(t)
+	got := ccsWritten(t)
+	if len(got) != 3 {
+		t.Fatalf("written %d calls (%v), want 3 from %s (errored call must not suppress rollup, normal call on %s still does)", len(got), ccsRIDs(got), dErr, dOK)
+	}
+	for _, r := range got {
+		if r.Time.Local().Format(time.DateOnly) != dErr {
+			t.Fatalf("unexpected rollup day %s, want only %s", r.Time.Local().Format(time.DateOnly), dErr)
+		}
+	}
+}
+
 func heatCalls(h Heatmap) int {
 	n := 0
 	for _, d := range h.Days {

@@ -877,6 +877,9 @@ func ccsDaysDue(days []ccsDay, state ccsState, logs func(time.Time) []sessions.C
 		}
 	})
 	for _, c := range logs(since) {
+		if c.Error != "" {
+			continue
+		}
 		note(c.Time, c.Agent)
 	}
 	computer, _ := Computer()
