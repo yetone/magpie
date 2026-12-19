@@ -9345,7 +9345,16 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	var toolSeen *heldIDs  // the call ids the client holds (tool_use_ids.go)
 	advisor := ""          // magpie's id of the advisor model asked for
 	// a model that wants its reasoning text back (#388, #1104)
-	replay := proto == provider.Responses && (replaysReasoning(model, p.VendorHost()) || replaysReasoning(upstream, p.VendorHost()))
+	must := proto == provider.Responses && !p.IsAzure() && (replaysReasoning(model, p.VendorHost()) || replaysReasoning(upstream, p.VendorHost()))
+	// another Responses upstream outside the seal-readers, on no Codex
+	// sign-in, that has refused neither the text nor the unsealed items,
+	// is offered the text of the turns it wrote itself (#10761): what
+	// magpie handed the client of one is a summary alone, which it reads
+	// nothing of, silently
+	offered := proto == provider.Responses && !must && !p.IsAzure() && replaysReasoningOffered(p.VendorHost()) &&
+		(p.Account == nil || p.Account.Agent != "codex") &&
+		s.fits(p.ID, reasoningTextRefused(model), proto) && s.fits(p.ID, bareReasoningRefused(model), proto)
+	replay := must || offered
 	switch proto {
 	case provider.Responses:
 		if codexAsSent(p, r.Header) {
@@ -9389,7 +9398,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			// own placeholder is marked, so the turn after is matched
 			// against its reply without it (#10684)
 			var placed bool
-			if body, placed = withReasoningText(body); placed {
+			if body, placed = withReasoningText(body, must); placed {
 				r = r.WithContext(withPlacedReasoning(r.Context()))
 			}
 		} else {
@@ -9406,14 +9415,14 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 				// that has turned it away before (#1411)
 				body = withoutReasoningText(body)
 			}
-			if strings.HasSuffix(p.VendorHost(), "openai.com") || p.IsAzure() || p.Account != nil && p.Account.Agent == "codex" || !s.fits(p.ID, citationOffsetRefused(model), proto) {
-				// a citation another vendor's reply wrote without the
-				// offsets OpenAI's schema wants (Volcengine Ark's
-				// url_citation, #4921), which the ChatGPT backend
-				// refuses the whole replay over, nor does an upstream
-				// that has turned one away before
-				body = withoutOffsetlessCitations(body)
-			}
+		}
+		if strings.HasSuffix(p.VendorHost(), "openai.com") || p.IsAzure() || p.Account != nil && p.Account.Agent == "codex" || !s.fits(p.ID, citationOffsetRefused(model), proto) {
+			// a citation another vendor's reply wrote without the
+			// offsets OpenAI's schema wants (Volcengine Ark's
+			// url_citation, #4921), which the ChatGPT backend
+			// refuses the whole replay over, nor does an upstream
+			// that has turned one away before
+			body = withoutOffsetlessCitations(body)
 		}
 		if !s.fits(p.ID, idlessReasoningRefused(model), proto) {
 			// a reasoning item without an id, the " " a step leads with
@@ -10091,11 +10100,13 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 				}
 			}
 		}
-		if len(fs) == 0 && len(ms) == 0 && proto == provider.Responses && !replay && refusesReasoningText(res.StatusCode, b, body) {
+		if len(fs) == 0 && len(ms) == 0 && proto == provider.Responses && !must && refusesReasoningText(res.StatusCode, b, body) {
 			// and reasoning with its text in it, which a relay in front
 			// of OpenAI turns away as OpenAI does ("Invalid
 			// 'input[n].content': array too long", #1411): asked once
-			// more without it, and not sent it again
+			// more without it, and not sent it again — the text magpie
+			// offered an upstream outside the seal-readers among it,
+			// withdrawn for good (#10761)
 			if nb := withoutReasoningText(body); !bytes.Equal(nb, body) {
 				refused = append(refused, reasoningTextRefused(model))
 				body = nb
@@ -10113,8 +10124,9 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			// other upstream until one refuses it, and is never asked
 			// without it: that refusal is over something else, and the
 			// mark would leave its reasoning out of every later request
-			// (#1104).
-			if nb := withoutBareReasoning(body); !replay && !bytes.Equal(nb, body) {
+			// (#1104). The text offered an upstream outside the
+			// seal-readers goes with the items it rides (#10761).
+			if nb := withoutBareReasoning(body); !must && !bytes.Equal(nb, body) {
 				refused = append(refused, bareReasoningRefused(model))
 				body = nb
 				if res, err = s.forward(r.Context(), p, proto, model, path, p.Prepare(body), r.Header); err != nil {

@@ -1501,14 +1501,39 @@ func responsesParts(raw json.RawMessage) []Part {
 	return out
 }
 
+// sealReaders are the hosts whose Responses models read only the reasoning
+// they sealed themselves: a summary is all they are shown of a turn, and
+// an item's text, theirs or another vendor's, they take only empty
+// (#1411, #2855).
+var sealReaders = []string{"chatgpt.com", "api.openai.com", "api.x.ai", "api.githubcopilot.com"}
+
+// sealReader is whether host is one of sealReaders', OpenAI's or Azure
+// OpenAI's among them.
+func sealReader(host string) bool {
+	return slices.Contains(sealReaders, host) || provider.OpenAIHost(host) || provider.AzureHost(host)
+}
+
 // replaysReasoning is whether model, served by host's Responses API, wants
 // a turn's reasoning text back between tool calls (DeepSeek: "The
 // reasoning_text in the thinking mode must be passed back", #388). OpenAI's,
 // xAI's, Copilot's and Azure's read only their own sealed reasoning.
 func replaysReasoning(model, host string) bool {
-	return strings.Contains(strings.ToLower(model), "deepseek") &&
-		!slices.Contains([]string{"chatgpt.com", "api.openai.com", "api.x.ai", "api.githubcopilot.com"}, host) &&
-		!strings.HasSuffix(host, ".openai.azure.com")
+	return strings.Contains(strings.ToLower(model), "deepseek") && !sealReader(host)
+}
+
+// replaysReasoningOffered is whether host, a Responses upstream outside
+// the seal-readers, may be given the text of a turn of its own back
+// (#10761). Magpie hands a client an item a Responses upstream wrote with
+// its text in it as one it makes, the text a summary and nothing sealed
+// (#2855), and an upstream that reads raw reasoning — Shale's and Qwen4's
+// do, DeepSeek's refuses their absence — reads nothing of such an item
+// back. The text such an item rides with as a summary is one the
+// upstream itself wrote, so it goes back as reasoning_text; a summary a
+// seal-reader's model wrote is none such, nor is one an item carries
+// beside a seal, which replays to the upstream that sealed it as it came
+// (#1445).
+func replaysReasoningOffered(host string) bool {
+	return !sealReader(host)
 }
 
 // withReasoningText gives each reasoning item in a Responses request that
@@ -1525,7 +1550,15 @@ func replaysReasoning(model, host string) bool {
 // noReasoningItem, which neither the client nor the upstream wrote: a turn
 // that carries on from the last is matched against that reply without
 // them (placedNoReasoning, #10684).
-func withReasoningText(body []byte) (_ []byte, placed bool) {
+//
+// An upstream outside the seal-readers that does not refuse the text's
+// absence is only offered it (required false): the summary an item of the
+// conversation's own rides with is text the upstream itself wrote, the
+// reply tidies having made it a summary (#2855), and it goes back as
+// reasoning_text (#10761). An item that rides a seal, carries its text
+// already, or has no text to give, goes as it came, and no step is given
+// a placeholder.
+func withReasoningText(body []byte, required bool) (_ []byte, placed bool) {
 	if !bodyHas(body, `"reasoning"`) && !bodyHas(body, `_call"`) &&
 		!bodyHas(body, `_output"`) {
 		return body, false
@@ -1546,6 +1579,7 @@ func withReasoningText(body []byte) (_ []byte, placed bool) {
 			Role    string  `json:"role"`
 			Summary []rText `json:"summary"`
 			Content []rText `json:"content"`
+			Enc     string  `json:"encrypted_content"`
 		}
 		if decodeJSONView(raw, &it) != nil {
 			continue
@@ -1555,11 +1589,23 @@ func withReasoningText(body []byte) (_ []byte, placed bool) {
 			slices.ContainsFunc(it.Content, func(c rText) bool { return c.Type == "reasoning_text" && c.Text != "" }) {
 			continue
 		}
+		// the offer stops at an item that rides a seal: it replays to the
+		// upstream that sealed it as it came (#1445), and a summary beside
+		// a seal is no text of the conversation's own
+		if !required && it.Enc != "" {
+			continue
+		}
 		var b strings.Builder
 		for _, s := range it.Summary {
 			b.WriteString(s.Text)
 		}
 		if b.Len() == 0 {
+			if !required {
+				// an item with no text to give goes as it came: no
+				// placeholder is put in for an upstream that reads what
+				// it is given without refusing its absence
+				continue
+			}
 			b.WriteString(noReasoning)
 		}
 		var m map[string]json.RawMessage
@@ -1571,10 +1617,14 @@ func withReasoningText(body []byte) (_ []byte, placed bool) {
 			items[i], changed = nb, true
 		}
 	}
-	none, _ := json.Marshal(noReasoningItem())
-	if led, ok := reasonFirst(items, kinds, json.RawMessage(none)); ok {
-		placed = len(led) > len(items)
-		items, changed = led, true
+	if required {
+		// a step that needs one leads with a reasoning item: DeepSeek
+		// refuses the request over a step without (#1592, #1822)
+		none, _ := json.Marshal(noReasoningItem())
+		if led, ok := reasonFirst(items, kinds, json.RawMessage(none)); ok {
+			placed = len(led) > len(items)
+			items, changed = led, true
+		}
 	}
 	if !changed {
 		return body, false
