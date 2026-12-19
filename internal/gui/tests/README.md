@@ -2112,6 +2112,18 @@ servers isn't offered again once the only one it can reach (not the SSE one)
 is on; the clicks scroll nothing; Chromium and WebKit, in English and
 Chinese, with `/api/plugins` faked.
 
+`library-by-agent-twins.test.cjs` checks that agents reading the very same
+skills folder or MCP file are one row by agent (xMopf7RF on X: Antigravity
+and Antigravity CLI, both on `~/.gemini/config`, were two rows in Skills by
+agent and MCP servers by agent). In both sheets the twins are one row,
+"Antigravity · Antigravity CLI", titled with what its one switch is for,
+counting what the shared file has; Turn all off and Turn all on post both
+ids and say so under the joined name. The MCP router's Connect… sheet lists
+them as one switch posting both ids, counted as one agent. Grok and Grok
+CLI, with files of their own, stay two rows. Every language, Chromium and
+WebKit, at 860px and 420px with no sideways scroll; `MAGPIE_ASSETS` selects
+older assets to see it fail, `BROWSER`, `LANGS` and `WIDTHS` narrow a run.
+
 `remove-all-skills.test.cjs` opens the Library's Skills tab with three
 skills, two kept by magpie and one linked from a folder of the user's
 (#449): Remove all beside Turn all on/off is red, and asks in the page first
