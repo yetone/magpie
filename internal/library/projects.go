@@ -144,10 +144,12 @@ type Project struct {
 // given the shared one. A project folder inside a repository but not at
 // its root isn't read by dsh: run there, it looks in the repository's
 // root (#5172). Bub reads <workspace>/.agents/skills (iter_skill_roots,
-// bub/skills.py 0.6.2). oh-my-pi's native discovery walks project ancestors
-// for .omp/skills (loadSkills, can1357/oh-my-pi e045d0a1); unlike its shared
-// .agents/skills support, the native folder does not need version 11 or
-// skills.enableAgentsProject. MiMo Code, Crush and ZCode say of no project
+// bub/skills.py 0.6.2). Zed reads <worktree>/.agents/skills once the user
+// trusts the worktree (docs/src/ai/skills.md "Project-local Skills and
+// Trust", zed-industries/zed v1.33.0). oh-my-pi's native discovery walks
+// project ancestors for .omp/skills (loadSkills, can1357/oh-my-pi
+// e045d0a1); unlike its shared .agents/skills support, the native folder
+// does not need version 11 or skills.enableAgentsProject. MiMo Code, Crush and ZCode say of no project
 // folder magpie can rely on.
 var projectSkillsDirs = map[string]string{
 	"claude":      ".claude/skills",
@@ -176,6 +178,7 @@ var projectSkillsDirs = map[string]string{
 	"trae-cn":     ".trae/skills",
 	"juggler":     ".juggler/skills",
 	"qwen":        ".qwen/skills",
+	"zed":         ".agents/skills",
 }
 
 // ProjectSkillsDir is the folder, in a project, an agent reads its skills

@@ -64,7 +64,7 @@ func TestInstallSkillsIntoProjectRefused(t *testing.T) {
 		says   string
 	}{
 		{filepath.Join(h, "elsewhere"), []string{"claude"}, "no project"},
-		{proj, []string{"claude", "zed"}, "zed"},
+		{proj, []string{"claude", "crush"}, "crush"},
 		{proj, nil, "no agents"},
 	} {
 		if _, err := InstallSkillsInProjectCtx(t.Context(), src, []string{"xlsx"}, c.dir, c.agents); err == nil || !strings.Contains(err.Error(), c.says) {

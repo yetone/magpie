@@ -784,8 +784,15 @@ func targetOf(a *agent.Agent) *Target {
 		// %APPDATA%\Zed or $MAGPIE_ZED_CONFIG_DIR: agent.zed), and reloads
 		// the file as it changes (crates/settings_content/src/project.rs
 		// ProjectSettingsContent.context_servers, zed-industries/zed
-		// 2c99f547; lc on Discord)
+		// 2c99f547; lc on Discord). Its agent reads skills from
+		// ~/.agents/skills alone, the home folder's on every system
+		// (%USERPROFILE% on Windows), never one in its own folder, and
+		// follows a link to a skill's folder (global_skills_dir in
+		// crates/agent_skills/agent_skills.rs, docs/src/ai/skills.md
+		// "Where Skills Live", zed-industries/zed v1.33.0; xvusrmqj on X:
+		// Zed was in no skill's picker)
 		t.MCP = &mcpFile{Path: a.Path, Format: fmtZed}
+		t.Skills = sharedSkillsDir()
 	case "oi":
 		// oi reads AGENTS.md in its config folder ($XDG_CONFIG_HOME/oi,
 		// else ~/.config/oi: agent.oi's Dir) before the workspace's
