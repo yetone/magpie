@@ -9,7 +9,11 @@
 // (Remove, Done) stays in sight over the groups, and nothing scrolls on
 // the click. A narrow window has no room in its bar, so the toolbar is
 // held at the top of the page. Moving in, the buttons fade and rise a few
-// pixels, 200ms, out in 150ms; reduced motion keeps the fade only. Every
+// pixels, 200ms, out in 150ms; reduced motion keeps the fade only. The
+// filter goes up with them, first (the owner, 12-19: the search should
+// float at the top too): typed into there, the groups that match show
+// from the first and the filter stays up, or comes back down into its
+// row when they are few, keeping the focus and what is typed. Every
 // language, both engines, wide and narrow; no backend, the API is faked.
 // LANGS, WIDTHS and BROWSER narrow a run; MAGPIE_ASSETS selects older
 // assets to see it fail; ARTIFACT_DIR keeps screenshots of each.
@@ -143,8 +147,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         for (const b of w.buttons) assert(b.box.top >= w.head.top - 1 && b.box.bottom <= w.head.bottom + 1, "in the row: " + JSON.stringify([b, w.head]));
         assert.equal(await page.evaluate(() => window.dockMoves.length), 0, "nothing moves on arrival");
 
+        assert.equal(await view.locator(".rt-gfilter").evaluate((q) => !!q.closest(".row-head") && !q.closest(".rt-gacts")), true, "the filter in its row");
         // down with the wheel till the row is out of sight
-        for (let i = 0; i < 60; i++) {
+        const goDown = async () => { for (let i = 0; i < 60; i++) {
           const h = await page.evaluate(() => {
             const head = document.querySelector("#view-groups .rt-gsec > .row-head:first-child"), v = document.getElementById("view-groups");
             return v.scrollTop - head.offsetHeight - 120;
@@ -152,7 +157,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           if (h > 0) break;
           if (!(await wheel(page, 100))) break;
         }
-        await page.waitForTimeout(300);
+        await page.waitForTimeout(300); };
+        await goDown();
         await shot("down");
         w = await where(page);
         assert(w.scroll > 0, "scrolled");
@@ -227,6 +233,64 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await view.locator(".rt-gsmartbtn").click();
         await smart.waitFor({ state: "detached" }).catch(() => {});
 
+        // the filter: up in the title bar with the buttons, at their left,
+        // or held at the top of a narrow page
+        await goDown();
+        const q = view.locator(".rt-gfilter");
+        const qAt = () => page.evaluate(() => {
+          const q = document.querySelector("#view-groups .rt-gfilter"), x = q.getBoundingClientRect(), hit = document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2);
+          const firstBtn = document.querySelector("#view-groups .rt-gplans");
+          return { box: x.toJSON(), up: !!q.closest(".rt-gacts.afloat"), clear: hit === q, focus: document.activeElement === q, value: q.value, btnLeft: firstBtn?.getBoundingClientRect().left };
+        });
+        w = await where(page);
+        let qa = await qAt();
+        assert(qa.clear, "the filter clear to press: " + JSON.stringify(qa));
+        if (side) {
+          assert(qa.up, "the filter up with the buttons");
+          assert(qa.box.top >= w.top.top - 1 && qa.box.bottom <= w.top.bottom + 1, "in the title bar: " + JSON.stringify([qa, w.top]));
+          assert(qa.box.left >= w.crumbRight && qa.box.right <= qa.btnLeft, "between the page's name and the buttons: " + JSON.stringify([qa, w.crumbRight]));
+          assert(qa.box.width >= 100, "wide enough to read: " + qa.box.width);
+        } else {
+          assert(qa.box.top >= w.head.top - 1 && qa.box.bottom <= w.head.bottom + 1, "in the held row: " + JSON.stringify([qa, w.head]));
+        }
+        await q.click();
+        // many match: shown from the first, the filter still up there
+        await page.keyboard.type("Group 1");
+        const names = () => view.locator(".rt-group .nm b").allTextContents();
+        await page.waitForFunction(() => document.querySelectorAll("#view-groups .rt-group").length === 12).catch(async (e) => { throw new Error(e.message + " " + JSON.stringify(await names()) + " " + JSON.stringify(await qAt())); });
+        await page.waitForTimeout(100);
+        qa = await qAt();
+        assert(qa.focus && qa.value === "Group 1", "the focus and the words kept: " + JSON.stringify(qa));
+        if (side) assert(qa.up, "still up while the matches run past the window");
+        // the first match right under the title bar, or the held toolbar
+        const firstAt = async (name) => {
+          const first = await view.locator(".rt-group").first().boundingBox();
+          const under = side ? (await view.boundingBox()).y : await page.locator("#view-groups .rt-gsec > .row-head:first-child").boundingBox().then((b) => b.y + b.height);
+          assert.equal((await view.locator(".rt-group").first().locator(".nm b").textContent()).trim(), name);
+          assert(first.y >= under - 1 && first.y < under + 40, "the first match at the top: " + JSON.stringify([first, under]));
+        };
+        await firstAt("Group 1");
+        await shot("filtered");
+        // one matches: the same, typed on into it
+        await page.keyboard.type("7");
+        await page.waitForFunction(() => document.querySelectorAll("#view-groups .rt-group").length === 1);
+        await page.waitForTimeout(100);
+        qa = await qAt();
+        assert(qa.focus && qa.value === "Group 17", "the focus and the words kept: " + JSON.stringify(qa));
+        // too few to scroll past: the page at its top, the filter in its
+        // row again, the focus with it; else still up
+        const still = await page.evaluate(() => { const v = document.getElementById("view-groups"); return v.scrollHeight > v.clientHeight + 1; });
+        if (side) assert.equal(qa.up, still, "up while the page still scrolls: " + JSON.stringify([qa, still]));
+        if (side && !qa.up) {
+          const first = await view.locator(".rt-group").first().boundingBox(), hd = await page.locator("#view-groups .rt-gsec > .row-head:first-child").boundingBox();
+          assert(first.y >= hd.y + hd.height - 1 && first.y < hd.y + hd.height + 40, "the match under its row: " + JSON.stringify([first, hd]));
+          await page.waitForTimeout(300);
+          assert.equal((await qAt()).up, false, "and stays down");
+        } else await firstAt("Group 17");
+        await page.keyboard.press("Escape");
+        await page.waitForFunction(() => document.querySelectorAll("#view-groups .rt-group").length === 30);
+        assert.equal((await qAt()).focus, true, "the focus kept as the filter is emptied");
+
         // back up: in their row again
         for (let i = 0; i < 80 && (await page.evaluate(() => document.getElementById("view-groups").scrollTop)) > 0; i++) {
           if (!(await wheel(page, -300))) break;
@@ -234,9 +298,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForTimeout(300);
         w = await where(page);
         for (const b of w.buttons) assert(b.box.top >= w.head.top - 1 && b.box.bottom <= w.head.bottom + 1, "back in the row: " + JSON.stringify([b, w.head]));
+        // the filter back in its row, still taking the keys
+        qa = await qAt();
+        assert(!qa.up && qa.focus, "the filter back in its row, the focus kept: " + JSON.stringify(qa));
+        w = await where(page);
+        assert(qa.box.top >= w.head.top - 1 && qa.box.bottom <= w.head.bottom + 1, "in its row: " + JSON.stringify([qa, w.head]));
+        await page.keyboard.type("Group 2");
+        await page.waitForFunction(() => document.querySelector("#view-groups .rt-gfilter").value === "Group 2");
         if (side) {
           const moves = await page.evaluate(() => window.dockMoves);
-          assert.equal(moves.length, 2, "in, then out: " + JSON.stringify(moves));
+          // in and out once for the buttons, once more for the filter
+          assert.equal(moves.length, 4, "in, out, in, out: " + JSON.stringify(moves));
           assert(moves[1].ms < moves[0].ms, "out faster than in");
           assert.equal(moves[1].moves, motion !== "reduce");
         }

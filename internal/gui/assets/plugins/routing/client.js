@@ -8382,7 +8382,12 @@ function routingPage(part) {
       gSeen = seen;
       if (up === gDocked) return;
       gDocked = up;
+      // the row keeps its height while what was in it is up in the bar:
+      // shorter, the page under it would move, and its scroll anchoring
+      // bring the row back into sight and send the filter down again
+      gHead.style.minHeight = up ? gHead.offsetHeight + "px" : "";
       gActs.classList.toggle("afloat", up);
+      gQTo(up);
       self.sideTools?.();
       // into the bar from a little below, back into the row from a little
       // above; reduced motion keeps the fade. Not as the page comes or goes
@@ -8394,6 +8399,31 @@ function routingPage(part) {
     gv.addEventListener("scroll", () => gHead.classList.toggle("stuck", gv.scrollTop > 6), { passive: true });
     // and Select's bar is held under it, however tall it wraps
     new ResizeObserver(([e]) => gv.style.setProperty("--rt-ghead", Math.ceil(e.borderBoxSize?.[0]?.blockSize ?? gHead.offsetHeight) + "px")).observe(gHead);
+  }
+  // gQTo: the filter goes up into the title bar with the buttons, at
+  // their left, and back into its row with them (the owner, 12-19: the
+  // search should float at the top too), the same box, so what is typed
+  // in it stays and so does the focus while it moves
+  function gQTo(up) {
+    const into = up ? gActs : gHead;
+    if (!gQ.isConnected || gQ.parentNode === into) return;
+    const had = document.activeElement === gQ, from = gQ.selectionStart, to = gQ.selectionEnd;
+    if (up) gActs.prepend(gQ);
+    else gHead.insertBefore(gQ, gBack.parentNode === gHead ? gBack.nextSibling : gHead.firstChild);
+    if (!had) return;
+    gQ.focus({ preventScroll: true });
+    try { gQ.setSelectionRange(from, to); } catch {}
+  }
+  // typed into up there, or into the toolbar held at a narrow page's top,
+  // the groups that match are shown from the first: the page goes up till
+  // the list's top meets the title bar, or the held toolbar, so the filter
+  // stays where it is being typed into
+  function gQToList() {
+    const v = gView();
+    if (!v || !gAway()) return;
+    const top = gDocked ? v.getBoundingClientRect().top + v.clientTop : gHead.getBoundingClientRect().bottom;
+    const d = gList.getBoundingClientRect().top - top;
+    if (d < -1) v.scrollTop += d;
   }
   // what a button opens at the list's top, from the title bar or the held
   // toolbar, is brought into sight
@@ -9102,7 +9132,12 @@ function routingPage(part) {
   gQ.type = "search";
   gQ.spellcheck = false;
   gQ.autocomplete = "off";
-  gQ.oninput = () => renderGroups(true);
+  // typed into up in the bar (or the held row), the page goes where the
+  // matches put it, the reader's own move: a click's hold on the filter
+  // (app.js) took its move between the bar and its row, as the list grew
+  // too short to scroll, for the page's and pulled the page down after it,
+  // off the matches, the filter flapping up and down (scrollOnPurpose)
+  gQ.oninput = (e) => { if (gAway()) window.scrollOnPurpose?.(e, 400); renderGroups(true); gQToList(); };
   gQ.onkeydown = (e) => { if (e.key === "Escape" && gQ.value) { e.stopPropagation(); gQ.value = ""; renderGroups(true); } };
   // gImport: Import a group's box (laincatx on X): the text pasted, kept
   // in the page across redraws as gQ is, and what the import added and
@@ -9931,16 +9966,19 @@ function routingPage(part) {
       newBtn.onclick = (e) => newGroup(gAway() ? e : undefined);
       gBack.lastChild.textContent = t("Routing"); // in the language now
       const head = [gBack];
-      if (all.length > 1 || gQ.value) {
+      const withQ = all.length > 1 || !!gQ.value;
+      if (withQ) {
         gQ.placeholder = t("Filter groups and models");
         gQ.setAttribute("aria-label", gQ.placeholder);
-        head.push(gQ);
+        if (!gDocked) head.push(gQ);
       }
       if (all.length) head.push(el("span", "note rt-gcount", t("{n} groups · {m} on", { n: all.length, m: all.filter((g) => !g.disabled).length })));
       head.push(el("span", "grow"));
       // the buttons on the right are one group (gActs), which follows the
       // reader down into the title bar
       const acts = [];
+      // up in the title bar, the filter goes first among them (gQTo)
+      if (withQ && gDocked) acts.push(gQ);
       if (!gSel) acts.push(plansButton());
       // templates: a group for a common need made of the user's own models
       // in a click (provider.Templates). Cards while the user has no group of

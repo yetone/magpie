@@ -513,6 +513,9 @@ body.side-nav #view-groups .rt-gacts.afloat {
 body.side-nav.mac #view-groups .rt-gacts.afloat { padding-top: calc(2px / var(--zoom, 1)); }
 body.side-nav #view-groups .rt-gacts.afloat > * { pointer-events: auto; --wails-draggable: no-drag; }
 body.side-nav.tools-tight #view-groups .rt-gacts.afloat :is(.rt-togallery, .rt-gsmartbtn) > span { display: none; }
+/* the filter goes up with them, first, giving way to them down to a box
+   that still shows what is typed */
+body.side-nav #view-groups .rt-gacts.afloat > .rt-gfilter { flex: 0 1 220px; width: auto; min-width: 110px; margin: 0 6px 0 0; }
 /* a narrow window has no room in its bar: the toolbar stays at the top of
    the page, frosted once the groups pass under it */
 body:not(.side-nav) #view-groups .rt-gsec > .row-head:first-child { position: sticky; top: 0; z-index: 5; }
