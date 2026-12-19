@@ -24,6 +24,7 @@ const sk = (name, agents, more = {}) => ({ name, description: name + " things", 
 
 function server(lang, posts) {
   const st = { serversOff: {}, servers: {}, skillsOff: {}, skills: { pdf: ["codex"] } };
+  const erp = sv("erp", []);
   const novel = sk("novel", ["claude"], { router: "direct" });
   const lib = () => ({
     dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME, skillRouter: true,
@@ -32,9 +33,9 @@ function server(lang, posts) {
       agent("codex", "Codex", { projectSkills: ".agents/skills", projectMCP: ".codex/config.toml", projectOff: true }),
       agent("gemini", "Gemini CLI", { projectSkills: ".agents/skills", projectMCP: ".gemini/settings.json" }),
     ],
-    instructions: { agents: [] }, servers: [sv("search", ["claude", "codex", "gemini"]), sv("erp", [])],
+    instructions: { agents: [] }, servers: [sv("search", ["claude", "codex", "gemini"]), erp],
     skills: [novel, sk("pdf", ["claude"])], foundServers: [], foundSkills: [],
-    projects: [{ dir: DIR, name: "design", copy: false, skills: { ...st.skills }, placed: [], servers: { ...st.servers }, serversOff: { ...st.serversOff }, skillsOff: { ...st.skillsOff }, wrote: {} }],
+    projects: [{ dir: DIR, name: "design", copy: false, problems: st.problems, skills: { ...st.skills }, placed: [], servers: { ...st.servers }, serversOff: { ...st.serversOff }, skillsOff: { ...st.skillsOff }, wrote: {} }],
   });
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
@@ -49,9 +50,16 @@ function server(lang, posts) {
       delete st.skillsOff.novel;
       return route.fulfill({ json: { ...lib(), result: { changed: [], problems: [] } } });
     }
+    if (url.pathname === "/api/library/servers/agents") {
+      const b = req.postDataJSON();
+      assert.equal(b.name, "erp");
+      erp.agents = b.agents;
+      return route.fulfill({ json: { ...lib(), result: { changed: b.agents } } });
+    }
     const kind = { "/api/library/projects/server-off": "serversOff", "/api/library/projects/server": "servers", "/api/library/projects/skill-off": "skillsOff" }[url.pathname];
     if (kind) {
       const b = req.postDataJSON();
+      if (kind === "skillsOff") st.problems = b.name && !b.agents.length ? { novel: "project file conflict" } : {};
       posts.push({ path: url.pathname.slice("/api/library/".length), ...b });
       for (const n of b.names || [b.name]) {
         st[kind] = { ...st[kind], [n]: b.agents };
@@ -136,6 +144,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           { path: "projects/server", dir: DIR, name: "erp", agents: ["claude"] },
         ]);
 
+        // A global tick changes what a click on the open project's chip means.
+        const globalERP = page.locator('.lib-server[data-server="erp"] [data-agent="codex"]');
+        const globalSaved = page.waitForResponse((r) => r.url().endsWith("/servers/agents"));
+        await globalERP.press("Enter");
+        await globalSaved;
+        const projectCodex = row("erp").locator('[data-agent="codex"]');
+        assert.equal(await projectCodex.getAttribute("aria-pressed"), "true");
+        const projectSaved = page.waitForResponse((r) => r.url().includes("/projects/server"));
+        await projectCodex.press("Enter");
+        await projectSaved;
+        assert.deepEqual(posts.at(-1), { path: "projects/server-off", dir: DIR, name: "erp", agents: ["codex"] });
+
         // skills: novel goes direct and can be turned off; pdf goes
         // through the skill router and can't
         posts.length = 0;
@@ -157,13 +177,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await said(page, w.skill);
         await srow("novel").waitFor();
         assert.deepEqual(await lit(srow("novel")), []);
+        const original = await srow("novel").elementHandle();
         await chip(page, srow("novel").locator('.lib-ag[data-agent="claude"]'));
         await said(page, w.back);
         assert.deepEqual(await lit(srow("novel")), ["claude"]);
+        assert.equal(await srow("novel").locator(".sub").textContent(), "project file conflict");
+        assert(await original.evaluate((r) => r.isConnected), "the project row survives the write");
         assert.deepEqual(posts, [
           { path: "projects/skill-off", dir: DIR, names: ["novel"], agents: ["claude"] },
           { path: "projects/skill-off", dir: DIR, name: "novel", agents: [] },
         ]);
+        await chip(page, srow("novel").locator('.lib-ag[data-agent="claude"]'));
+        await said(page, w.skill);
+        assert.equal(await srow("novel").locator(".sub").textContent(), "novel things");
+        await chip(page, srow("novel").locator('.lib-ag[data-agent="claude"]'));
+        await said(page, w.back);
         const menuNovel = menu.locator(".pm-item", { hasText: "novel" });
         const toggleNovel = async () => {
           await card.locator(".lib-projpick").click();

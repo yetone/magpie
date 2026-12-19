@@ -34,8 +34,10 @@ async function wheelTo(page, target) {
 async function clickSaved(page, target) {
   await wheelTo(page, target);
   const old = await target.elementHandle();
+  const saved = page.waitForResponse((r) => r.url().includes('/api/library/projects/') && r.request().method() === 'POST');
   await target.click();
-  await page.waitForFunction((node) => !node.isConnected, old);
+  assert((await saved).ok());
+  assert(await old.evaluate((node) => node.isConnected), 'saving keeps the button under the pointer');
   await old.dispose();
 }
 function server(lang, posts) {
@@ -178,7 +180,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ['chromium',
           assert.equal(posts.length, countAfterPluginRemoval, 'the removed plugin choice cannot be added back');
         } finally {
           posts.hold = null; release(); await answered;
-          await page.waitForFunction((node) => !node.isConnected, oldSaved);
+          assert(await oldSaved.evaluate((node) => node.isConnected), 'saving keeps the removed choice in place');
           await oldSaved.dispose();
         }
         await wheelTo(page, card.locator('.lib-projhead'));

@@ -517,13 +517,10 @@ magpie.plugin("library", (ctx) => {
       handWant.delete(row);
       if (!(w > 0)) continue;
       const at = b && box.closest(".lib-groups") ? b - 24 : w;
-      // A gap changes the words' room beside the chips, and so the row's
-      // height: written in this delivery, WebKit ends it with a loop error
-      // (#8833). A hand already drawn takes the new width on the next
-      // frame (a window being resized); one never drawn with a gap takes it
-      // now, or it would be drawn once with the chips spread, then jump.
-      if (box.style.getPropertyValue("--lib-gap")) handWant.set(row, at);
-      else handGap(box, at);
+      // handFirst measures new rows before paint. Never change the gap in
+      // a delivery, even for a row just revealed: wrapping its text can
+      // change its own height and end WebKit's delivery in a loop (#8833).
+      handWant.set(row, at);
     }
     if (handWant.size && !handFrame) handFrame = requestAnimationFrame(() => {
       handFrame = 0;
@@ -567,6 +564,32 @@ magpie.plugin("library", (ctx) => {
     handSizes.observe(row);
   }
 
+  // Enter through the chips, leave through the whole row. A live profile
+  // menu takes focus outside the row; keep its anchor until the menu closes.
+  const focusSelector = CSS.supports("selector(:focus-visible)") ? ":focus-visible" : ":focus";
+  function holdHand(row, box) {
+    let inside = false;
+    function update() {
+      const focus = document.activeElement;
+      const active = inside || box.querySelector(".profiles.open") || (focus?.parentElement === box && focus.matches(focusSelector));
+      box.classList.toggle("fanned", !!active);
+      if (!active && box._later) {
+        const refresh = box._later;
+        box._later = null;
+        refresh();
+      }
+    }
+    box.onmouseenter = () => { inside = true; update(); };
+    row.onmouseleave = () => { inside = false; update(); };
+    box.addEventListener("focusin", update);
+    box.addEventListener("focusout", () => queueMicrotask(update));
+    for (const c of box.querySelectorAll(".profiles")) {
+      new MutationObserver(update).observe(c, { attributes: true, attributeFilter: ["aria-expanded"] });
+    }
+    if (box.matches(":hover")) box.onmouseenter();
+    else update();
+  }
+
   // Agent chips for a server or a skill: each agent that could have it, lit
   // when it does. A chip whose agent couldn't be given it says why. One that
   // has it whatever is ticked (opts.always: a skill kept in ~/.agents/skills,
@@ -583,6 +606,8 @@ magpie.plugin("library", (ctx) => {
     // chip, +n, while two or more do and one stays; once opened, a row
     // stays open (opts.key, or its change's)
     const key = opts.key || onChange.key;
+    box._binding = onChange.binding;
+    box._key = key;
     // an agent on for any item of the row's list waits on none of its
     // rows: a server turned off or a source no agent has gets the chips
     // and All the rows that have them get, not one chip and +n (ggbr on
@@ -591,15 +616,21 @@ magpie.plugin("library", (ctx) => {
     const asleep = (g) => (g.a ? [g.a] : g.twins || g.members).every((a) => unchosen(a) && !on.includes(a.id) && !used?.has(a.id) && !opts.has?.(a) && !opts.always?.(a) && !a.gone && !a.unseen);
     let folded = (key ? opened.has(key) : onChange.opened) ? [] : shown.filter(asleep);
     if (folded.length < 2 || folded.length === shown.length) folded = [];
-    const near = shown.filter((g) => !folded.includes(g)), count = near.length + (folded.length ? 1 : 0);
+    const near = opts.layout?.near || shown.filter((g) => !folded.includes(g));
+    if (opts.layout) folded = opts.layout.folded;
+    const count = near.length + (folded.length ? 1 : 0);
+    box._layout = { near, folded, all };
+    box._pinned = (layout) => agentChips(layout.all, on, onChange, { ...opts, layout });
     box.style.setProperty("--lib-agent-count", count);
     // the row it is put in says so (.with-agents), for its name's room:
     // Safari before 15.4 has no :has(). Every caller appends it at once.
     queueMicrotask(() => {
       const row = box.parentElement;
-      if (!row?.classList.contains("lib-row")) return;
+      // A row made just to refresh another one's buttons never goes live.
+      if (!row?.isConnected || !row.classList.contains("lib-row")) return;
       row.classList.add("with-agents");
       handRoom(row, box, count);
+      holdHand(row, box);
     });
     for (const [i, g] of near.entries()) {
       if (g.family) { box.append(profileChip(g, i, near.length, all, on, onChange, opts)); continue; }
@@ -660,7 +691,7 @@ magpie.plugin("library", (ctx) => {
         e.stopPropagation();
         const was = e.currentTarget.parentElement;
         if (key) opened.add(key); else onChange.opened = true;
-        const fresh = agentChips(all, [...keptOf(was, all, on), ...litOf(was)], onChange, opts);
+        const fresh = agentChips(all, [...keptOf(was, all, on), ...litOf(was)], onChange, { ...opts, layout: null });
         was.replaceWith(fresh);
         const first = (folded[0].a || (folded[0].twins || folded[0].members)[0]).id;
         [...fresh.children].find((x) => idsOf(x).includes(first))?.focus();
@@ -799,6 +830,10 @@ magpie.plugin("library", (ctx) => {
     const problems = ms.filter((a) => opts.problems?.[a.id]);
     if (problems.length) c.classList.add("warn");
     c.setAttribute("aria-haspopup", "menu");
+    c.setAttribute("aria-expanded", "false");
+    // The menu can outlive a reply. Its second click must compare with
+    // the current group, not with the group that opened the menu.
+    c._choose = (me) => onChange([...keptOf(me.parentElement, all, on), ...litOf(me.parentElement)], me);
     c.title = problems.length ? name + ": " + problems.map((a) => a.name + ": " + opts.problems[a.id]).join("\n") : name;
     c.onclick = (e) => {
       e.stopPropagation();
@@ -810,8 +845,7 @@ magpie.plugin("library", (ctx) => {
       openProtoMenu(me, menu, memberOn(me).filter((id) => !stuck.includes(id)), (next) => {
         const now = [...stuck, ...next.filter((id) => pick.some((a) => a.id === id))];
         paintProfiles(me, now);
-        const litAll = litOf(me.parentElement);
-        onChange([...keptOf(me.parentElement, all, on), ...litAll], me);
+        me._choose(me);
       }, name, "", "left", true);
     };
     return c;
@@ -847,6 +881,7 @@ magpie.plugin("library", (ctx) => {
     if (can.length < 2) return;
     const c = el("button", "lib-ag all", t("All"));
     c.dataset.all = "1";
+    c._can = can;
     c.onclick = (e) => {
       e.stopPropagation();
       const me = e.currentTarget;
@@ -870,77 +905,159 @@ magpie.plugin("library", (ctx) => {
     c.title = full ? t("Every agent that can take it has it — click to take it from all {n}", { n }) : t("Give it to all {n} agents that can take it", { n });
   }
 
-  // A row's chips switched in place: the page isn't drawn again, which
-  // lost the chips' hover (they folded back together and spread again under
-  // the pointer) and blinked their icons (#69). The chip shows the click at
-  // once and the next click needn't wait: a row writes one list at a time,
-  // and clicks made meanwhile are sent together once it's answered, so the
-  // last click is what the agents end up with. What magpie wrote is then
-  // painted onto the same buttons — or, when it couldn't, what it has, which
-  // takes back the clicks it refused. Nothing else on the page is drawn
-  // again for it: the rest is drawn from the new answer when the page next is.
-  const writing = new Map(); // path + name → { list, name, want, box } while a row's agents are written
-  let refused = 0;           // when a row's write last failed, whose error another row's "Written" doesn't cover
-  function chipsChange(path, name, list, rowOf) {
-    const go = async (next, c) => {
-      // All lights or darkens every chip of the row, a chip only itself
-      const every = !!c.dataset.all;
-      for (const x of every ? [...c.parentElement.children].filter((y) => isChip(y) && !y.classList.contains("always")) : [c]) {
-        if (x.dataset.members) {
-          paintProfiles(x, idsOf(x).filter((id) => next.includes(id) && !x.dataset.fixed?.split("\t").includes(id)));
-          continue;
-        }
-        const on = next.includes(x.dataset.agent);
-        x.classList.toggle("on", on);
-        if (on || x === c) x.classList.remove("via");
-        x.setAttribute("aria-pressed", on ? "true" : "false");
+  // A group and one of its rows can write the same skill. Send clicks in
+  // order, replaying only the unanswered ones over the last saved view.
+  // A row POST replaces its entire list, but a click only changes some ids.
+  // Rebuild the list from the confirmed choices when the POST reaches the front.
+  const chipWrites = [];
+  let savedView = null, refused = 0;
+  function chipView() {
+    lib = savedView;
+    if (!chipWrites.length) return;
+    lib = { ...savedView };
+    for (const { list, names, body, apply } of chipWrites) {
+      lib[list] = lib[list].map((x) => {
+        if (body.dir) return x.dir === body.dir ? apply(x) : x;
+        return names.has(x.name) ? { ...x, agents: apply(x) } : x;
+      });
+    }
+  }
+
+  function writeRow(job, c, next, read, update) {
+    const item = (view) => view[job.list].find((x) => job.body.dir ? x.dir === job.body.dir : x.name === job.body.name);
+    const before = read(item(lib)) || [];
+    const changes = new Map();
+    // All acts on its eligible set. A menu click only changes the profiles
+    // it toggled, not the others that were lit when the menu opened.
+    for (const id of c._can || idsOf(c)) {
+      const on = next.includes(id);
+      if (!c.classList.contains("profiles") || before.includes(id) !== on) changes.set(id, on);
+    }
+    function agents(x) {
+      const on = new Set(read(x));
+      for (const [id, lit] of changes) {
+        if (lit) on.add(id); else on.delete(id);
       }
-      paintAll(c.parentElement);
-      const key = path + "\n" + name;
-      const w = writing.get(key);
-      if (w) { w.want = next; w.box = c.parentElement; w.every = every; take(lib); return; }
-      const me = { list, name, want: next, box: c.parentElement, every };
-      writing.set(key, me);
-      take(lib);
-      let sent = null, failed = false;
+      return [...on];
+    }
+    job.changes = changes;
+    job.apply = (x) => update ? update(x, agents(x)) : agents(x);
+    job.resolve = () => agents(item(savedView));
+    return writeChips(job);
+  }
+
+  function writeChips(job) {
+    // Never edit the request on the wire, or merge across an intervening
+    // click on a parent/child. A row sends its final set. In a group the
+    // last on/off for each agent wins, independently of the others.
+    for (let i = chipWrites.length - 1; i > 0 && chipWrites[i].key === job.key; i--) {
+      const prev = chipWrites[i].body;
+      if (job.changes) {
+        for (const [id, on] of chipWrites[i].changes) if (!job.changes.has(id)) job.changes.set(id, on);
+      } else if (prev.on === job.body.on) {
+        job.body.agents = [...new Set([...prev.agents, ...job.body.agents])];
+      } else {
+        prev.agents = prev.agents.filter((id) => !job.body.agents.includes(id));
+        if (prev.agents.length) continue;
+      }
+      chipWrites.splice(i, 1);
+    }
+    chipWrites.push(job);
+    chipView();
+    taken++;
+    refreshChips(job);
+    if (chipWrites.length === 1) return flushChips();
+  }
+
+  async function flushChips() {
+    while (chipWrites.length) {
+      const job = chipWrites[0];
+      let v, recovered;
       try {
-        // clicks that came back to what was sent aren't sent again
-        const same = () => [...sent].sort().join() === [...me.want].sort().join();
-        while (!sent || !same()) {
-          sent = me.want;
-          const v = await api("library/" + path, { name, agents: sent });
-          take(v);
-          if (same() && me.every && Date.now() - refused > 6000) { reportAll(v, me); continue; }
-          if (same() && Date.now() - refused > 6000) report(v.result, null, sent);
-        }
+        if (job.resolve) job.body.agents = job.resolve();
+        v = await api("library/" + job.path, job.body);
       } catch (e) {
-        failed = true;
         refused = Date.now();
-        status(e.message, "err", 6000);
-      }
-      writing.delete(key);
-      syncProblems();
-      // the page held the clicks: what magpie really has is read again
-      if (failed) await api("library").then(take, () => {});
-      const x = lib[list].find((y) => y.name === name);
-      const fresh = x && rowOf(x).querySelector(":scope > .lib-agents");
-      if (!me.box.isConnected) { if (failed) render(); } // drawn again meanwhile, from the clicks
-      // a server turned off and given an agent is on again (Library.save):
-      // its row goes up among those on, its switch with it
-      else if (x && !x.hidden && me.box.closest(".lib-server.off")) render();
-      else if (fresh && !morphChips(me.box, fresh)) me.box.replaceWith(fresh);
-      if (list === "skills" && tab === "skills") {
-        for (const card of page.querySelectorAll(".lib-project[data-dir]")) {
-          const p = lib.projects.find((p) => p.dir === card.dataset.dir);
-          if (p) card.replaceWith(projectCard(p, "skills"));
+        // The server may have committed before the reply failed. Keep the
+        // queue blocked until we know which choices the next click builds on.
+        if (job.anchor?.classList.contains("open")) closeProtoMenu();
+        try { recovered = await api("library"); status(e.message, "err", 6000); }
+        catch (readError) {
+          status(e.message + " — " + readError.message, "err", 8000);
+          const pending = chipWrites.splice(0);
+          chipView();
+          taken++;
+          for (const j of pending) refreshChips(j, true);
+          return;
         }
       }
+      chipWrites.shift();
+      take(v || recovered);
+      const next = chipWrites[0];
+      if (v && next?.key === job.key && next.body.on === job.body.on) {
+        // A double reversal while saving came back to the sent choice.
+        const sent = new Set(job.body.agents);
+        if (next.body.names) {
+          next.body.agents = next.body.agents.filter((id) => !sent.has(id));
+          if (!next.body.agents.length) chipWrites.shift();
+        } else {
+          const ids = next.resolve();
+          if (sent.size === ids.length && ids.every((id) => sent.has(id))) chipWrites.shift();
+        }
+        chipView();
+      }
+      refreshChips(job, true);
+      syncProblems();
+      if (v && Date.now() - refused > 6000 && !chipWrites.length) job.done(v, job.body.agents);
+    }
+  }
+
+  function chipsChange(path, name, list, rowOf) {
+    const go = (next, c) => {
+      const box = c.parentElement;
+      return writeRow({ path, key: go.key, list, names: new Set([name]), body: { name }, anchor: c,
+        done: (v, want) => c.dataset.all ? reportAll(v, { list, name, want, box }) : report(v.result, null, want) },
+      c, next, (x) => x?.agents);
     };
-    go.rows = true; // its chips are a row's: an agent's profiles go into one
+    go.rows = true;
     go.key = path + "\n" + name;
     go.used = () => listUsed(list);
+    go.binding = { list, name, rowOf };
     return go;
   }
+
+  // Only painted rows need work. Virtual rows read the new state when
+  // scrolled into view. Keep the current filter's membership until redraw.
+  function refreshChips(job, settled = false) {
+    const { list, names, body } = job;
+    if (body.dir) return refreshProject(job, settled);
+    const items = new Map(lib[list].map((x) => [x.name, x]));
+    for (const box of page.querySelectorAll(".lib-row > .lib-agents")) {
+      const b = box._binding;
+      if (b?.list !== list) continue;
+      if (b.names) {
+        if (!b.names.some((name) => names.has(name))) continue;
+        const members = b.names.map((name) => items.get(name)).filter(Boolean);
+        patchChips(box, groupChips(members, b.all, b.repo, list, b.key));
+      } else if (names.has(b.name)) {
+        const x = items.get(b.name);
+        if (!x) continue;
+        if (settled && !x.hidden && box.closest(".lib-server.off")) { render(); return; }
+        const fresh = list === "skills" ? skillChips(x, b.all) : b.rowOf(x).querySelector(":scope > .lib-agents");
+        if (fresh) patchChips(box, fresh);
+      }
+    }
+    if (list === "skills" && tab === "skills") refreshProjectSkills(names, settled);
+    if (list === "servers" && tab === "mcp") {
+      for (const row of page.querySelectorAll(".lib-projserver")) {
+        if (!names.has(row._server)) continue;
+        const dir = row.closest(".lib-project").dataset.dir;
+        const p = lib.projects.find((x) => x.dir === dir), s = items.get(row._server);
+        if (p && s) patchChips(row.querySelector(".lib-agents"), scopedChips(p, s, projectMCPAgents(), "server", { blocked: sseBlocked(s) }));
+      }
+    }
+  }
+
   // What All did, said of the item: on for how many of the agents it went
   // to, and which of them couldn't be given it, and why.
   function reportAll(v, me) {
@@ -974,11 +1091,10 @@ magpie.plugin("library", (ctx) => {
     // tags ask again when next drawn. A change to the MCP servers alone
     // moves none
     if (v.part !== "mcp") libSharedAsked = false;
-    // a part of the page, the rest kept as it is: the instructions' (#1624)
-    // or the MCP servers'
+    // A part of the page: the rest stays as last saved, not as previewed.
     if (v.part) {
       const keys = v.part === "mcp" ? MCP_PART : ["instructions"], from = v.part === "mcp" ? v.mcp : v;
-      const p = { ...lib, problems: v.problems, result: v.result };
+      const p = { ...savedView, problems: v.problems, result: v.result };
       for (const k of [...keys, "problems"]) {
         if (k !== "problems") p[k] = from[k];
         partAt[k] = taken + 1;
@@ -994,15 +1110,12 @@ magpie.plugin("library", (ctx) => {
     for (const k of hid) if (!failing.has(k)) hid.delete(k);
     if ([...failing].some((k) => !hid.has(k))) hid.clear();
     const was = lib && shelf();
-    lib = v;
+    savedView = v;
+    chipView();
     taken++;
     if (agentless() !== wasAgentless) {
       wasAgentless = agentless();
       try { localStorage.setItem("magpie.libAgentless", wasAgentless ? "1" : "0"); } catch {}
-    }
-    for (const w of writing.values()) {
-      const x = lib[w.list].find((y) => y.name === w.name);
-      if (x) x.agents = w.want;
     }
     if (!was || shelf() === was) return;
     for (const [kind, list] of [["mcp", lib.servers], ["skills", lib.skills]]) {
@@ -1014,18 +1127,42 @@ magpie.plugin("library", (ctx) => {
       fetchMarket(kind);
     }
   }
+  function patchChips(box, fresh) {
+    box._later = null;
+    if (morphChips(box, fresh)) return;
+    if (!box.classList.contains("fanned")) { box.replaceWith(fresh); return; }
+    // A gone agent or a change behind +n must not move any target until
+    // the reader leaves. Keep even the old All button's set of agents.
+    morphChips(box, fresh._pinned(box._layout));
+    box._later = () => {
+      const row = box.parentElement;
+      if (!row || !box.isConnected) return;
+      box.replaceWith(fresh);
+      handRoom(row, fresh, Number(fresh.style.getPropertyValue("--lib-agent-count")));
+      holdHand(row, fresh);
+    };
+  }
   function morphChips(box, fresh) {
     const was = [...box.children], now = [...fresh.children];
     const key = (c) => c.dataset.agent || c.dataset.members || c.dataset.more;
     if (was.length !== now.length || was.some((c, i) => key(c) !== key(now[i]))) return false;
+    box._binding = fresh._binding;
+    box._layout = fresh._layout;
     was.forEach((c, i) => {
       const n = now[i];
-      if (n.dataset.members) { c.dataset.lit = n.dataset.lit; c.dataset.fixed = n.dataset.fixed; c.querySelector(":scope > .cnt")?.replaceWith(n.querySelector(":scope > .cnt").cloneNode(true)); }
-      c.className = n.className;
+      if (n.dataset.members) {
+        c.dataset.lit = n.dataset.lit;
+        c.dataset.fixed = n.dataset.fixed;
+        const count = c.querySelector(":scope > .cnt");
+        if (count) count.textContent = n.querySelector(":scope > .cnt").textContent;
+      }
+      c.className = n.className + (c.classList.contains("open") ? " open" : "");
       c.title = n.title;
       if (cannot(n)) c.setAttribute("aria-disabled", "true"); else c.removeAttribute("aria-disabled");
-      c.setAttribute("aria-pressed", n.getAttribute("aria-pressed"));
+      if (n.hasAttribute("aria-pressed")) c.setAttribute("aria-pressed", n.getAttribute("aria-pressed"));
       c.onclick = n.onclick;
+      c._choose = n._choose;
+      c._can = n._can;
     });
     return true;
   }
@@ -1063,7 +1200,7 @@ magpie.plugin("library", (ctx) => {
       // one answered with a part of it, newer than this read in that part
       if (taken !== at) {
         if (wholeAt > at) return;
-        for (const k of Object.keys(partAt)) if (partAt[k] > at) v[k] = lib[k];
+        for (const k of Object.keys(partAt)) if (partAt[k] > at) v[k] = savedView[k];
       }
       const was = lib && seen(lib);
       take(v);
@@ -9950,7 +10087,8 @@ magpie.plugin("library", (ctx) => {
   // WardLu: the group's chip went off and its rows stayed lit). An agent
   // that reads every one of them itself is lit and locked, as a row's chip
   // is; one that reads some says how many, before the click and after it.
-  function groupChips(skills, all, repo, kind = "skills") {
+  function groupChips(skills, all, repo, kind = "skills", key = null) {
+    if (kind === "skills") skills = skills.map((s) => skillNamed(s.name) || s);
     const servers = kind === "servers", hooks = kind === "hooks";
     const n = skills.length, names = skills.map((s) => s.name);
     const own = (s, a) => !s.always?.includes(a.id);
@@ -9961,44 +10099,49 @@ magpie.plugin("library", (ctx) => {
     const full = all.filter((a) => reach(a) && count(a) === reach(a)).map((a) => a.id);
     // each agent is sent the names it can be given: a skill it reads
     // itself is left as it is, so a group's agents may go in more than one
-    const send = async (ids, on) => {
+    function send(ids, on, anchor) {
       const by = new Map();
       for (const id of ids) {
         const a = all.find((x) => x.id === id);
         const ns = servers || hooks || !a ? names : skills.filter((s) => own(s, a)).map((s) => s.name);
         const k = ns.join("\n");
-        if (!by.has(k)) by.set(k, { names: ns, agents: [] });
+        if (!by.has(k)) by.set(k, { names: ns, agents: [], on });
         by.get(k).agents.push(id);
       }
-      let v = null;
-      for (const g of by.values()) v = await api("library/" + kind + "/agents-some", { names: g.names, agents: g.agents, on });
-      return v;
-    };
-    const change = async (next) => {
-      const on = next.filter((id) => !full.includes(id)), off = full.filter((id) => !next.includes(id));
-      box.classList.add("busy");
-      try {
-        let v = null;
-        if (on.length) v = await send(on, true);
-        if (off.length) v = await send(off, false);
-        if (!v) return;
-        take(v);
-        const who = (ids) => ids.map(nameOf).join(", ");
-        // taken from an agent that still reads some of them itself: said so
-        const still = off.map((id) => all.find((x) => x.id === id)).filter((a) => a && itself(a));
-        const kept = still.length ? " — " + t("{agent} still reads {n} of them from ~/.agents/skills itself", { agent: still[0].name, n: itself(still[0]) })
-          + (still.length > 1 ? " " + t("(and {n} more)", { n: still.length - 1 }) : "") : "";
-        report(v.result, (repo != null
-          ? (on.length ? t("{repo}'s skills are on for {agents}", { repo, agents: who(on) }) : t("{repo}'s skills are off for {agents}", { repo, agents: who(off) }))
-          : n === 1 ? (on.length ? t("{name} is on for {agents}", { name: names[0], agents: who(on) }) : t("{name} is off for {agents}", { name: names[0], agents: who(off) }))
-          : servers ? (on.length ? t("{n} servers are on for {agents}", { n, agents: who(on) }) : t("{n} servers are off for {agents}", { n, agents: who(off) }))
-          : hooks ? (on.length ? t("{n} hooks are on for {agents}", { n, agents: who(on) }) : t("{n} hooks are off for {agents}", { n, agents: who(off) }))
-          : on.length ? t("{n} skills are on for {agents}", { n, agents: who(on) }) : t("{n} skills are off for {agents}", { n, agents: who(off) })) + kept);
-      } catch (e) {
-        status(e.message, "err", 6000);
+      for (const body of by.values()) {
+        const path = kind + "/agents-some";
+        writeChips({ path, key: path + "\n" + body.names.join("\n"), list: kind, names: new Set(body.names), body, anchor,
+          apply: (x) => {
+            const agents = new Set(x.agents);
+            for (const id of body.agents) {
+              if (!on) agents.delete(id);
+              else if (can(x, all.find((a) => a.id === id))) agents.add(id);
+            }
+            return [...agents];
+          },
+          done: (v) => say(v, on ? body.agents : [], on ? [] : body.agents) });
       }
-      render();
+    }
+    const change = (next, anchor) => {
+      send(next.filter((id) => !full.includes(id)), true, anchor);
+      send(full.filter((id) => !next.includes(id)), false, anchor);
     };
+    function say(v, on, off) {
+      const who = (ids) => ids.map(nameOf).join(", ");
+      // taken from an agent that still reads some of them itself: said so
+      const still = off.map((id) => all.find((x) => x.id === id)).filter((a) => a && itself(a));
+      const kept = still.length ? " — " + t("{agent} still reads {n} of them from ~/.agents/skills itself", { agent: still[0].name, n: itself(still[0]) })
+        + (still.length > 1 ? " " + t("(and {n} more)", { n: still.length - 1 }) : "") : "";
+      report(v.result, (repo != null
+        ? (on.length ? t("{repo}'s skills are on for {agents}", { repo, agents: who(on) }) : t("{repo}'s skills are off for {agents}", { repo, agents: who(off) }))
+        : n === 1 ? (on.length ? t("{name} is on for {agents}", { name: names[0], agents: who(on) }) : t("{name} is off for {agents}", { name: names[0], agents: who(off) }))
+        : servers ? (on.length ? t("{n} servers are on for {agents}", { n, agents: who(on) }) : t("{n} servers are off for {agents}", { n, agents: who(off) }))
+        : hooks ? (on.length ? t("{n} hooks are on for {agents}", { n, agents: who(on) }) : t("{n} hooks are off for {agents}", { n, agents: who(off) }))
+        : on.length ? t("{n} skills are on for {agents}", { n, agents: who(on) }) : t("{n} skills are off for {agents}", { n, agents: who(off) })) + kept);
+    }
+    key ||= "group\n" + kind + "\n" + names.join("\n");
+    change.key = key;
+    change.binding = { list: kind, names, all, repo, key };
     // an agent's profiles are one chip here too (Yanzhongixuy on X: a
     // repository's heading drew an icon for each of twenty Hermes profiles)
     change.rows = true;
@@ -10565,9 +10708,10 @@ magpie.plugin("library", (ctx) => {
       const remove = c.onclick;
       c.onclick = (e) => {
         remove(e);
-        if (c.getAttribute("aria-pressed") === "false") {
-          c.setAttribute("aria-disabled", "true");
-          c.title = why;
+        const me = e.currentTarget;
+        if (me.getAttribute("aria-pressed") === "false") {
+          me.setAttribute("aria-disabled", "true");
+          me.title = why;
         }
       };
     }
@@ -10699,6 +10843,7 @@ magpie.plugin("library", (ctx) => {
     card.append(head);
     if (p.problems?.[""]) card.append(el("div", "lib-err", p.problems[""]));
     if (!isOpen) return card;
+    card.dataset.dir = p.dir;
     projectMainOnly(p, card);
     if (mcp) return projectOwn(p, "servers", projectServers(p, card));
     if (sub) return projectOwn(p, "subagents", projectSubagents(p, card));
@@ -10717,7 +10862,6 @@ magpie.plugin("library", (ctx) => {
       ? t("Copies are made again whenever the library's skill changes; edits made to them are replaced.")
       : t("Links follow the library's skill: an update reaches the project at once.")));
     const all = projectAgents();
-    card.dataset.dir = p.dir;
     const shown = projectShown.get(p.dir) || new Map();
     projectShown.set(p.dir, shown);
     opts.append(projectSkillsPick(p, all));
@@ -10734,20 +10878,9 @@ magpie.plugin("library", (ctx) => {
     if (!listed.length) card.append(el("p", "lib-aside lib-projfoot lib-projnone", t("No skills yet")));
     for (const s of listed) {
       const row = el("div", "row lib-row lib-projskill");
-      const w = el("div", "who");
-      const n = el("div", "name", s.name);
-      const problem = p.problems?.[s.name];
-      if (problem) n.append(tag(t("Not placed"), "warn", problem));
-      else if (skillProblem(s)) n.append(frontmatterTag(s));
-      w.append(n);
-      const sub = el("div", "sub", problem || skillProblem(s) || s.description || "");
-      sub.title = problem || skillProblem(s) || s.description || "";
-      w.append(sub);
-      const on = p.skills[s.name] || [];
-      // an agent reading the same folder as one that has it has it too
-      const via = (a) => { const o = on.find((id) => agentOf(id)?.projectSkills === a.projectSkills); return o ? nameOf(o) : ""; };
-      const blocked = (a) => (s.agents || []).includes(a.id) && !s.hidden ? "" : projectSkillBlocked(p, a);
-      row.append(mark(s.icon, GLYPH.skill), w, projectSkillRemoval(p, on, scopedChips(p, s, all, "skill", { via, cantOff: routedOff, blocked })));
+      row._skill = s.name;
+      const w = projectSkillText(p, s);
+      row.append(mark(s.icon, GLYPH.skill), w, projectSkillChips(p, s, all));
       card.append(row);
     }
     const dirs = [...new Set(all.map((a) => a.projectSkills))];
@@ -10836,6 +10969,7 @@ magpie.plugin("library", (ctx) => {
 
   function projectSkillsPick(p, all, after) {
     const b = menuButton(t("Skills"), "lib-projpick", () => {
+      p = lib.projects.find((x) => x.dir === p.dir) || p;
       // a skill from the Library is ticked while on in the project for
       // an agent that can have it turned off here; unticking turns it off
       const offIds = all.filter((a) => a.projectSkillOff).map((a) => a.id);
@@ -10888,37 +11022,96 @@ magpie.plugin("library", (ctx) => {
     return b;
   }
 
-  // A project row's chip: lit at once, so a second click before magpie has
-  // answered the first counts from it; the clicks are sent one at a time,
-  // the last of them winning, and the page drawn again once they're in.
-  const projectWriting = new Map();
-  function projectChange(path, dir, name, done, offs = false) {
-    const go = async (next, c) => {
-      const on = offs ? !next.includes(c.dataset.agent) : next.includes(c.dataset.agent);
-      c.classList.toggle("on", on);
-      if (on) c.classList.remove("via");
-      c.setAttribute("aria-pressed", on ? "true" : "false");
-      const key = path + "\n" + dir + "\n" + name;
-      const w = projectWriting.get(key);
-      if (w) { w.want = next; return; }
-      const me = { want: next };
-      projectWriting.set(key, me);
-      let sent = null;
-      const same = () => [...sent].sort().join() === [...me.want].sort().join();
-      try {
-        while (!sent || !same()) {
-          sent = me.want;
-          const v = await api("library/" + path, { dir, name, agents: sent });
-          take(v);
-          if (same()) report(v.result, done(sent));
+  function projectSkillText(p, s) {
+    const w = el("div", "who");
+    const n = el("div", "name", s.name);
+    const problem = p.problems?.[s.name];
+    if (problem) n.append(tag(t("Not placed"), "warn", problem));
+    else if (skillProblem(s)) n.append(frontmatterTag(s));
+    w.append(n);
+    const sub = el("div", "sub", problem || skillProblem(s) || s.description || "");
+    sub.title = problem || skillProblem(s) || s.description || "";
+    w.append(sub);
+    return w;
+  }
+
+  function projectSkillChips(p, s, all) {
+    const on = p.skills[s.name] || [];
+    const via = (a) => { const o = on.find((id) => agentOf(id)?.projectSkills === a.projectSkills); return o ? nameOf(o) : ""; };
+    const blocked = (a) => (s.agents || []).includes(a.id) && !s.hidden ? "" : projectSkillBlocked(p, a);
+    return projectSkillRemoval(p, on, scopedChips(p, s, all, "skill", { via, cantOff: routedOff, blocked }));
+  }
+
+  function refreshProjectSkills(names, settled, dir) {
+    for (const card of page.querySelectorAll(".lib-project[data-dir]")) {
+      if (dir && dir !== card.dataset.dir) continue;
+      const p = lib.projects.find((x) => x.dir === card.dataset.dir);
+      if (!p) continue;
+      const all = projectAgents();
+      for (const row of card.querySelectorAll(":scope > .lib-projskill")) {
+        if (!names.has(row._skill)) continue;
+        const s = skillNamed(row._skill);
+        if (!s) continue;
+        // A global change can end an exclusion. A project click alone keeps
+        // its row until the project closes, so a second click reverses it.
+        if (!dir && settled && !p.skills[s.name]?.length && !p.problems?.[s.name] && !projectSkillExcluded(p, s)) {
+          projectShown.get(p.dir)?.delete(s.name);
+          row.remove();
+          if (!card.querySelector(":scope > .lib-projskill")) card.querySelector(".lib-projopts:not(.lib-projmain)")?.after(el("p", "lib-aside lib-projfoot lib-projnone", t("No skills yet")));
+          continue;
         }
-      } catch (e) {
-        status(e.message, "err", 6000);
-        await api("library").then(take, () => {});
+        if (settled) row.querySelector(".who").replaceWith(projectSkillText(p, s));
+        patchChips(row.querySelector(".lib-agents"), projectSkillChips(p, s, all));
       }
-      projectWriting.delete(key);
-      render();
+    }
+  }
+
+  function refreshProject({ path, body: { dir, name }, names, box }, settled) {
+    if (path === "projects/skill" || path === "projects/skill-off") return refreshProjectSkills(names, settled, dir);
+    if (!box.isConnected) return;
+    const p = lib.projects.find((x) => x.dir === dir);
+    if (!p) return;
+    if (path === "projects/server" || path === "projects/server-off") {
+      const s = lib.servers.find((x) => x.name === name);
+      if (s) patchChips(box, scopedChips(p, s, projectMCPAgents(), "server", { blocked: sseBlocked(s) }));
+      return;
+    }
+    // Keep the instructions editor, its draft and its caret in place.
+    const card = box.closest(".lib-project");
+    const fresh = path === "projects/instructions" ? projectInstructionRow(p) : projectCard(p, tab);
+    const row = [...fresh.querySelectorAll(".lib-agents")].find((b) => b._key === box._key);
+    if (!row) return;
+    if (settled) box.parentElement.querySelector(".who").replaceWith(row.parentElement.querySelector(".who"));
+    if (path === "projects/plugin") {
+      const note = card.querySelector(".lib-projhooks-codex"), wanted = fresh.querySelector(".lib-projhooks-codex");
+      if (wanted && !note) card.append(wanted);
+      if (!wanted) note?.remove();
+    }
+    patchChips(box, row);
+  }
+
+  const projectFields = { skill: "skills", "skill-off": "skillsOff", server: "servers", "server-off": "serversOff", plugin: "plugins" };
+  function projectChange(path, dir, name, done) {
+    const kind = path.slice("projects/".length), field = projectFields[kind] || kind;
+    const read = (p) => {
+      if (!p) return [];
+      if (kind === "instructions") return p.instrAgents;
+      if (kind === "claude-plugin") return p.claudePlugins?.includes(name) ? ["claude"] : [];
+      return p[field]?.[name];
     };
+    const update = (p, next) => {
+      if (kind === "instructions") return { ...p, instrAgents: next };
+      if (kind === "claude-plugin") {
+        const installed = new Set(p.claudePlugins);
+        if (next.length) installed.add(name); else installed.delete(name);
+        return { ...p, claudePlugins: [...installed] };
+      }
+      const items = { ...p[field] };
+      if (next.length) items[name] = next; else delete items[name];
+      return { ...p, [field]: items };
+    };
+    const go = (next, c) => writeRow({ path, key: go.key, list: "projects", names: new Set([name]),
+      body: { dir, name }, box: c.parentElement, anchor: c, done: (v, ids) => report(v.result, done(ids)) }, c, next, read, update);
     go.key = path + "\n" + dir + "\n" + name;
     return go;
   }
@@ -10944,7 +11137,7 @@ magpie.plugin("library", (ctx) => {
     const add = projectChange(path, p.dir, item.name, say);
     const off = projectChange(path + "-off", p.dir, item.name, (next) => next.length
       ? t("{item} is off in {name} for {agents}", { item: item.name, name: p.name, agents: next.map(nameOf).join(", ") })
-      : t("{item} is back on in {name}", { item: item.name, name: p.name }), true);
+      : t("{item} is back on in {name}", { item: item.name, name: p.name }));
     const change = (next, c) => {
       if (!global(c.dataset.agent || idsOf(c)[0])) return add(next.filter((id) => !global(id)), c);
       return off(all.filter((a) => global(a.id) && canOff(a) && !next.includes(a.id)).map((a) => a.id), c);
@@ -10968,6 +11161,7 @@ magpie.plugin("library", (ctx) => {
     const all = projectMCPAgents();
     for (const s of lib.servers) {
       const row = el("div", "row lib-row lib-projskill lib-projserver");
+      row._server = s.name;
       const w = el("div", "who");
       const n = el("div", "name mono", s.name);
       const problem = p.problems?.["mcp:" + s.name];
@@ -11202,6 +11396,22 @@ magpie.plugin("library", (ctx) => {
     return (on.length ? on : chosenOf(all)).map((a) => a.id);
   }
 
+  function projectInstructionRow(p) {
+    const all = shownAgents().filter((a) => a.projectInstructions);
+    const on = (p.instrAgents || []).filter((id) => all.some((a) => a.id === id));
+    // an agent reading the same file as one that has them has them too
+    const via = (a) => { const o = on.find((id) => agentOf(id)?.projectInstructions === a.projectInstructions); return o ? nameOf(o) : ""; };
+    const say = (next) => next.length
+      ? t("{name}'s instructions are in its files for {agents}", { name: p.name, agents: next.map(nameOf).join(", ") })
+      : t("{name}'s instructions are taken out of its files", { name: p.name });
+    const row = el("div", "row lib-row lib-projskill lib-projinstr-agents");
+    const w = el("div", "who");
+    const files = p.instrFiles?.length ? p.instrFiles : [...new Set(all.filter((a) => on.includes(a.id)).map((a) => a.projectInstructions))];
+    w.append(el("div", "sub", files.join(", ")));
+    row.append(w, agentChips(all, on, projectChange("projects/instructions", p.dir, "", say), { via }));
+    return row;
+  }
+
   // The project's card, open on the Instructions tab: its own text, saved
   // with the page's Save, and the chips of the agents whose project file
   // it is written into.
@@ -11227,19 +11437,7 @@ magpie.plugin("library", (ctx) => {
     ta.onkeydown = (e) => { e.stopPropagation(); if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); saveInstructions(); } };
     autosize(ta, 110);
     det.append(ta);
-    const all = shownAgents().filter((a) => a.projectInstructions);
-    const on = (p.instrAgents || []).filter((id) => all.some((a) => a.id === id));
-    // an agent reading the same file as one that has them has them too
-    const via = (a) => { const o = on.find((id) => agentOf(id)?.projectInstructions === a.projectInstructions); return o ? nameOf(o) : ""; };
-    const say = (next) => next.length
-      ? t("{name}'s instructions are in its files for {agents}", { name: p.name, agents: next.map(nameOf).join(", ") })
-      : t("{name}'s instructions are taken out of its files", { name: p.name });
-    const row = el("div", "row lib-row lib-projskill lib-projinstr-agents");
-    const w = el("div", "who");
-    const files = p.instrFiles?.length ? p.instrFiles : [...new Set(all.filter((a) => on.includes(a.id)).map((a) => a.projectInstructions))];
-    w.append(el("div", "sub", files.join(", ")));
-    row.append(w, agentChips(all, on, projectChange("projects/instructions", p.dir, "", say), { via }));
-    det.append(row);
+    det.append(projectInstructionRow(p));
     det.onclick = (e) => e.stopPropagation();
     card.append(det);
     const share = projectInstrShare(p);
@@ -12478,6 +12676,12 @@ magpie.plugin("library", (ctx) => {
     return box;
   }
 
+  function skillChips(s, all) {
+    const change = chipsChange("skills/agents", s.name, "skills");
+    change.binding.all = all;
+    return agentChips(withGone(all, s.agents, "skills"), s.agents, ownFirst(s.name, change),
+      { problems: s.problems, via: viaFor(s), all: true, always: alwaysFor(s) });
+  }
   function skillRow(s, all) {
     const row = el("div", "row lib-row click lib-skill" + (s.missing ? " missing" : "") + (s.offHere ? " offhere" : ""));
     const who = el("div", "who");
@@ -12606,7 +12810,7 @@ magpie.plugin("library", (ctx) => {
     rm.append(svg(GLYPH.trash, 13, 1.4));
     rm.title = t("Remove");
     acts.append(rm);
-    row.append(mark(s.icon, GLYPH.skill), who, acts, agentChips(withGone(all, s.agents, "skills"), s.agents, ownFirst(s.name, chipsChange("skills/agents", s.name, "skills", (x) => skillRow(x, all))), { problems: s.problems, via: viaFor(s), all: true, always: alwaysFor(s) }));
+    row.append(mark(s.icon, GLYPH.skill), who, acts, skillChips(s, all));
     if (picking) return pickRow(row, s.name);
     row.onclick = (e) => { if (!(lib.skills.length > 1 && skillAgents().length && modPick(e, "skills", s.name))) viewSkill(s); };
     row.title = t("Read {name}'s SKILL.md", { name: s.name }) + (s.source ? "\n" + sourceSaid(s) : "");
@@ -13146,6 +13350,7 @@ magpie.plugin("library", (ctx) => {
     w.rows = go.rows;
     w.key = go.key;
     w.used = go.used;
+    w.binding = go.binding;
     return w;
   }
 

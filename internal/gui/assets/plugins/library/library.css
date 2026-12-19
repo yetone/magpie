@@ -420,16 +420,13 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
    (agentChips), so it slides k times the difference. Fanning moves only
    translate, which the compositor does on its own, never margins, which
    lay the row out again on every frame; the strip, All and the name beside
-   it never move. The cards are dealt out one after another, the one with
-   the furthest to go first, so none passes over another, and go back
-   together, quicker. Transform stays free for the press. */
+   it never move. All cards start together. Transform stays free for the press. */
 .lib-row > .lib-agents .lib-ag[data-agent], .lib-row > .lib-agents .lib-ag[data-members] { translate: calc(var(--k, 0) * (var(--lib-fan) - var(--lib-stack))) 0; }
-.lib-row > .lib-agents:hover .lib-ag[data-agent], .lib-row > .lib-agents:focus-within .lib-ag[data-agent], .lib-row > .lib-agents:hover .lib-ag[data-members], .lib-row > .lib-agents:focus-within .lib-ag[data-members] { translate: 0 0; transition-delay: 0s, 0s, 0s, 0s, 0s, calc((var(--lib-agent-count, 1) - 1 - var(--k, 0)) * var(--lib-step)); }
-.lib-row > .lib-agents .lib-ag { flex: none; width: 24px; min-width: 0; height: 24px; padding: 0 0 0 4px; justify-content: flex-start; background: var(--card); border-color: var(--line-2); box-shadow: none; transition: background .14s, border-color .14s, transform .14s var(--ease), outline-color .2s, box-shadow .2s, translate .22s cubic-bezier(.32, .72, 0, 1); }
-.lib-row > .lib-agents:hover .lib-ag, .lib-row > .lib-agents:focus-within .lib-ag { transition-duration: .14s, .14s, .14s, .2s, .2s, .3s; transition-timing-function: ease, ease, var(--ease), ease, ease, cubic-bezier(.23, 1, .32, 1); }
-.lib-row > .lib-agents { --lib-step: min(16ms, calc(120ms / max(1, var(--lib-agent-count, 1) - 1))); }
+.lib-row > .lib-agents.fanned .lib-ag[data-agent], .lib-row > .lib-agents.fanned .lib-ag[data-members] { translate: 0 0; }
+.lib-row > .lib-agents .lib-ag { flex: none; width: 24px; min-width: 0; height: 24px; padding: 0 0 0 4px; justify-content: flex-start; background: var(--card); border-color: var(--line-2); box-shadow: none; transition: background .14s, border-color .14s, transform .14s var(--ease), outline-color .14s, box-shadow .14s, translate .14s cubic-bezier(.32, .72, 0, 1); }
+.lib-row > .lib-agents.fanned .lib-ag { transition-duration: .14s, .14s, .14s, .14s, .14s, .16s; transition-timing-function: ease, ease, var(--ease), ease, ease, cubic-bezier(.23, 1, .32, 1); }
 @media (prefers-reduced-motion: reduce) {
-  .lib-row > .lib-agents .lib-ag[data-agent], .lib-row > .lib-agents:hover .lib-ag[data-agent], .lib-row > .lib-agents:focus-within .lib-ag[data-agent], .lib-row > .lib-agents .lib-ag[data-members], .lib-row > .lib-agents:hover .lib-ag[data-members], .lib-row > .lib-agents:focus-within .lib-ag[data-members] { transition-duration: .14s, .14s, .14s, .2s, .2s, 0s; transition-delay: 0s; }
+  .lib-row > .lib-agents .lib-ag[data-agent], .lib-row > .lib-agents .lib-ag[data-members] { transition-duration: .14s, .14s, .14s, .14s, .14s, 0s; }
 }
 .lib-row > .lib-agents .lib-ag .ic { width: 14px; height: 14px; }
 /* the ring in the card's colour that cuts each chip out of the one under
@@ -454,12 +451,12 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 }
 .lib-row > .lib-agents .lib-ag.on { border-color: var(--line); box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
 .lib-row > .lib-agents .lib-ag.via { border-style: dashed; }
-.lib-row > .lib-agents:hover .lib-ag, .lib-row > .lib-agents:focus-within .lib-ag { box-shadow: none; }
-.lib-row > .lib-agents:hover .lib-ag:not(:focus-visible), .lib-row > .lib-agents:focus-within .lib-ag:not(:focus-visible) { outline-color: transparent; }
+.lib-row > .lib-agents.fanned .lib-ag { box-shadow: none; }
+.lib-row > .lib-agents.fanned .lib-ag:not(:focus-visible) { outline-color: transparent; }
 .lib-row > .lib-agents .lib-ag:hover { background: var(--pill); z-index: 1; }
 .lib-row.click:hover > .lib-agents .lib-ag { box-shadow: none; }
 .lib-row.click:hover > .lib-agents .lib-ag:not(:focus-visible) { outline-color: var(--card-2); }
-.lib-row.click:hover > .lib-agents:hover .lib-ag:not(:focus-visible) { outline-color: transparent; }
+.lib-row.click:hover > .lib-agents.fanned .lib-ag:not(:focus-visible) { outline-color: transparent; }
 /* All, ahead of the hand: a word, apart from the chips it lights */
 .lib-row > .lib-agents .lib-ag.all { width: auto; padding: 0 7px; margin-right: 6px; justify-content: center; font-size: 11px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--muted); }
 .lib-row > .lib-agents .lib-ag.all.on { color: var(--fg); }
@@ -1097,9 +1094,9 @@ input.lib-setname.lib-routername { width: min(220px, 100%); }
 .lib-groups .lib-row:is(.lib-grouphead, .lib-subhead) > .lib-agents .lib-ag:not(.on):not(.some):not(.all):not(.more) { background: var(--bg); }
 .lib-groups .lib-row > .lib-agents .lib-ag:not(.on):not(.some):not(.all):not(.more) .ic { opacity: .22; }
 .lib-groups .lib-row > .lib-agents .lib-ag:not(.on):not(.some):not(.all):not(.more):hover .ic { opacity: .7; }
-.lib-groups .lib-row > .lib-agents:is(:hover, :focus-within) .lib-ag:not(.on):not(.some):not(.all):not(.more) { border-color: var(--line-2); }
+.lib-groups .lib-row > .lib-agents.fanned .lib-ag:not(.on):not(.some):not(.all):not(.more) { border-color: var(--line-2); }
 .lib-groups .lib-row > .lib-agents .lib-ag.on:not(.all) { background: var(--card); border-color: var(--line); border-color: color-mix(in srgb, var(--fg) 18%, var(--line)); box-shadow: 0 1px 2px rgba(0, 0, 0, .07); }
-.lib-groups .lib-row > .lib-agents:is(:hover, :focus-within) .lib-ag.on:not(.all) { box-shadow: none; }
+.lib-groups .lib-row > .lib-agents.fanned .lib-ag.on:not(.all) { box-shadow: none; }
 .lib-pickbar .lib-groupname { flex: 1 1 140px; min-width: 100px; max-width: 240px; margin: 0; }
 .lib-grouphead .lib-grouprename-in { height: 24px; margin: 0; max-width: 260px; font-weight: calc(500 + var(--ui-shift, 0)); }
 
@@ -1107,9 +1104,9 @@ input.lib-setname.lib-routername { width: min(220px, 100%); }
    above: there they go by :focus */
 @supports not selector(:focus-visible) {
   .lib-row > .lib-agents .lib-ag:not(:focus) { outline: 1.5px solid var(--card); outline-offset: 0; }
-  .lib-row > .lib-agents:hover .lib-ag:not(:focus), .lib-row > .lib-agents:focus-within .lib-ag:not(:focus) { outline-color: transparent; }
+  .lib-row > .lib-agents.fanned .lib-ag:not(:focus) { outline-color: transparent; }
   .lib-row.click:hover > .lib-agents .lib-ag:not(:focus) { outline-color: var(--card-2); }
-  .lib-row.click:hover > .lib-agents:hover .lib-ag:not(:focus) { outline-color: transparent; }
+  .lib-row.click:hover > .lib-agents.fanned .lib-ag:not(:focus) { outline-color: transparent; }
   .lib-grouphead > .lib-agents .lib-ag:not(:focus) { outline-color: var(--card-2); }
 }
 

@@ -5,8 +5,7 @@
 // cuts each chip out of the one under it gone in one step (the owner: 一点
 // 都不丝滑优雅精致美观，应该像翻起扑克牌一样). The chips are now laid out
 // fanned for good and slid onto each other: fanning moves translate alone,
-// the cards dealt out one after another, the one with furthest to go
-// first, so none passes over another; nothing is laid out again and All
+// the cards moving together so none passes over another; nothing is laid out again and All
 // and the strip stay where they are. Reduced motion fans at once. English,
 // Chinese, Traditional Chinese, Japanese and German; the API is faked.
 const assert = require("node:assert/strict");
@@ -29,6 +28,10 @@ function server(lang, lib) {
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light" } });
     if (url.pathname === "/api/library") return json(lib);
+    if (url.pathname === "/api/library/servers/agents") {
+      lib.servers[0].agents = route.request().postDataJSON().agents;
+      return json(lib);
+    }
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true }, plugins: [] });
     if (url.pathname === "/api/groups") return json({ groups: [], pools: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
@@ -109,7 +112,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.deepEqual([fan.strip, fan.all], [rest.strip, rest.all], JSON.stringify([rest, fan]));
           // nothing laid out again: the same margins and places throughout
           assert.deepEqual([fan.margins, fan.laid], [rest.margins, rest.laid], JSON.stringify([rest, fan]));
-          if (motion === "reduce") return;
+          if (motion === "reduce") {
+            await strip.locator("..").locator(".who").first().hover();
+            await strip.evaluate(() => new Promise(requestAnimationFrame));
+            assert.deepEqual((await strip.evaluate(look)).x, fan.x, "stays open over the rest of the row");
+            await strip.locator(".lib-ag[data-agent]").last().click();
+            await page.mouse.move(5, 5);
+            await strip.evaluate(() => new Promise(requestAnimationFrame));
+            assert.deepEqual((await strip.evaluate(look)).x, rest.x, "a mouse click doesn't pin the hand");
+            await strip.locator(".all").focus();
+            await page.keyboard.press(engine === "webkit" ? "Alt+Tab" : "Tab");
+            await page.waitForFunction(() => document.querySelector(".lib-agents :focus-visible"));
+            await page.waitForFunction(() => getComputedStyle(document.querySelector(".lib-agents [data-agent]")).translate.startsWith("0px"));
+            assert.deepEqual((await strip.evaluate(look)).x, fan.x, "keyboard focus opens the hand");
+            return;
+          }
           await page.waitForFunction(() => window.__frames.at(-1).t >= 700);
           const frames = await page.evaluate(() => window.__frames);
           for (const f of frames) {
@@ -121,7 +138,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const between = frames.filter((f) => f.x[0] < rest.x[0] - 1 && f.x[0] > fan.x[0] + 1);
           assert(between.length >= 3, JSON.stringify(frames.map((f) => [Math.round(f.t), Math.round(f.x[0])])));
           for (let j = 1; j < frames.length; j++) for (let i = 0; i < 6; i++) assert(frames[j].x[i] <= frames[j - 1].x[i] + 0.01, JSON.stringify([frames[j - 1], frames[j]]));
-          // dealt one after another: the bottom card, with furthest to go, is first off
+          // the bottom card, with furthest to go, never starts later
           const moved = (i) => frames.findIndex((f) => f.x[i] < rest.x[i] - 0.5);
           assert(moved(0) >= 0 && moved(0) <= moved(4), JSON.stringify([moved(0), moved(4)]));
           assert.deepEqual(errors, []);

@@ -29,6 +29,7 @@ function server(lang, state, posts) {
     if (url.pathname === "/api/library/skills/agents-some") {
       const b = req.postDataJSON();
       posts.push(b);
+      if (state.reject) return route.fulfill({ status: 500, json: { error: "profile refused" } });
       for (const s of state.lib.skills) {
         if (!b.names.includes(s.name)) continue;
         const kept = s.agents.filter((a) => !b.agents.includes(a));
@@ -107,9 +108,29 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await chip.click();
         const menu = page.locator(".proto-menu");
         await menu.waitFor();
+        const added = page.waitForResponse((r) => r.url().endsWith("/agents-some"));
         await menu.locator(".pm-item", { hasText: "play" }).click();
-        await page.waitForTimeout(150);
+        await added;
         assert.deepEqual(posts.shift(), { names: ["cherry", "mango"], agents: ["hermes#play"], on: true });
+        assert.equal(await chip.getAttribute("aria-expanded"), "true");
+        await page.mouse.move(2, 2);
+        assert(await strip.evaluate((b) => b.classList.contains("fanned")), "menu keeps the hand open");
+        const removal = page.waitForResponse((r) => r.url().endsWith("/agents-some") && !r.request().postDataJSON().on);
+        await menu.locator(".pm-item", { hasText: "play" }).click();
+        assert.equal(await chip.locator(".cnt").textContent(), "2");
+        await removal;
+        await page.mouse.click(2, 2);
+        await menu.waitFor({ state: "detached" });
+        await page.waitForFunction(() => !document.querySelector(".lib-groupchips.fanned"));
+        assert.deepEqual(posts.shift(), { names: ["cherry", "mango"], agents: ["hermes#play"], on: false });
+        // A rejected profile must not still be checked on the next edit.
+        state.reject = true;
+        await chip.click();
+        await menu.locator(".pm-item", { hasText: "play" }).click();
+        await page.locator("#status").filter({ hasText: "profile refused" }).waitFor();
+        await menu.waitFor({ state: "detached" });
+        await chip.click();
+        assert.equal(await menu.locator(".pm-item", { hasText: "play" }).getAttribute("aria-checked"), "false");
         assert.deepEqual(errors, []);
         await ctx.close();
       });

@@ -25,15 +25,26 @@ function server(lang, state, posts) {
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light" } });
     if (url.pathname === "/api/library") return json(state.lib);
+    const saved = (agents) => json({ ...state.lib, result: { changed: agents, problems: state.lib.problems } });
+    if (url.pathname === "/api/library/skills/agents") {
+      const b = req.postDataJSON();
+      posts.push(b);
+      if (state.reject) return route.fulfill({ status: 500, json: { error: "write refused" } });
+      state.lib.skills.find((s) => s.name === b.name).agents = b.agents;
+      return saved(b.agents);
+    }
     if (url.pathname === "/api/library/skills/agents-some") {
       const b = req.postDataJSON();
       posts.push(b);
+      if (state.hold) await state.hold;
+      if (state.rejectGroup) return route.fulfill({ status: 500, json: { error: "group refused" } });
       for (const s of state.lib.skills) {
         if (!b.names.includes(s.name)) continue;
         const kept = s.agents.filter((a) => !b.agents.includes(a));
         s.agents = (b.on ? [...kept, ...b.agents] : kept).sort();
       }
-      return json({ ...state.lib, result: { changed: b.agents } });
+      if (state.lostReply) return route.fulfill({ status: 500, json: { error: "reply lost" } });
+      return saved(b.agents);
     }
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true }, plugins: [] });
     if (url.pathname === "/api/groups") return json({ groups: [], pools: [] });
@@ -95,12 +106,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await chip("codex").getAttribute("title"), w.some);
 
         // Codex is given the rest; the group stays as it was
-        await chip("codex").click();
+        const held = await chip("codex").elementHandle();
+        assert.equal(await held.evaluate((c) => { c.click(); return c.getAttribute("aria-pressed"); }), "true", "lights before the reply");
         await page.locator("#status").filter({ hasText: w.on }).waitFor();
         assert.deepEqual(posts.shift(), { names: ["cherry", "mango"], agents: ["codex"], on: true });
         assert.deepEqual(agentsOf("cherry"), ["claude", "codex"]);
         assert.deepEqual(agentsOf("pear"), [], "another repository's skill is left alone");
         await page.waitForFunction(() => document.querySelector('#view-library .lib-grouphead .lib-groupchips .lib-ag[data-agent="codex"]')?.getAttribute("aria-pressed") === "true");
+        assert(await held.evaluate((c) => c.isConnected), "the reply kept the same button");
         assert.equal(await some("codex"), false);
         assert.equal(await open(), folded, "the click folded the group");
         assert.equal(await head.locator(".lib-groupchips .lib-ag.all").getAttribute("aria-pressed"), "true");
@@ -117,13 +130,84 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator("#status").filter({ hasText: w.all }).waitFor();
         assert.deepEqual(posts.shift(), { names: ["cherry", "mango"], agents: ["claude"], on: true });
         await page.waitForFunction(() => document.querySelector("#view-library .lib-grouphead .lib-groupchips .lib-ag.all")?.getAttribute("aria-pressed") === "true");
+        const allOff = page.waitForResponse((r) => r.url().endsWith("/agents-some") && !r.request().postDataJSON().on);
         await head.locator(".lib-groupchips .lib-ag.all").click();
         await page.waitForFunction(() => document.querySelector("#view-library .lib-grouphead .lib-groupchips .lib-ag.all")?.getAttribute("aria-pressed") === "false");
+        await allOff;
         assert.deepEqual(posts.shift(), { names: ["cherry", "mango"], agents: ["claude", "codex"], on: false });
         assert.deepEqual(agentsOf("mango"), []);
         assert.equal(await open(), folded);
         assert.equal(await head.count(), 1);
 
+        if (!(await open())) await head.locator(".name").click();
+        const cherry = page.locator(".lib-skill").filter({ has: page.locator(".name", { hasText: /^cherry/ }) });
+        const child = cherry.locator('[data-agent="codex"]');
+        const clicked = await child.elementHandle();
+        // Hold one group write. Reversing twice needs no further group
+        // write. These two changes to the same child must
+        // land after it as one write and keep the heading half lit.
+        let release;
+        state.hold = new Promise((resolve) => { release = resolve; });
+        const last = page.waitForResponse((r) => r.url().endsWith("/skills/agents") && r.request().postDataJSON().agents.includes("claude"));
+        await chip("codex").click();
+        assert.equal(await child.getAttribute("aria-pressed"), "true");
+        await chip("codex").click();
+        await chip("codex").click();
+        await child.click();
+        await cherry.locator('[data-agent="claude"]').click();
+        assert.equal(await some("codex"), true);
+        assert.equal(await some("claude"), true);
+        release();
+        await last;
+        assert.deepEqual(posts.splice(0), [
+          { names: ["cherry", "mango"], agents: ["codex"], on: true },
+          { name: "cherry", agents: ["claude"] },
+        ]);
+        assert.equal(await child.getAttribute("aria-pressed"), "false");
+        assert(await clicked.evaluate((c) => c.isConnected));
+        state.reject = true;
+        await child.click();
+        await page.locator("#status").filter({ hasText: "write refused" }).waitFor();
+        assert.equal(await child.getAttribute("aria-pressed"), "false", "refused write rolled back");
+        assert.equal(await some("codex"), true);
+        assert(await clicked.evaluate((c) => c.isConnected));
+        assert.deepEqual(posts.shift(), { name: "cherry", agents: ["claude", "codex"] });
+        state.reject = false;
+        state.lib.skills.find((s) => s.name === "cherry").problems = { codex: "read-only folder" };
+        state.lib.problems = [{ agent: "codex", what: "skill:cherry", error: "read-only folder" }];
+        const saved = page.waitForResponse((r) => r.url().endsWith("/skills/agents") && r.ok());
+        assert.equal(await child.evaluate((c) => {
+          c.click();
+          return c.closest(".lib-group").querySelector('.lib-groupchips [data-agent="codex"]').classList.contains("on");
+        }), true, "clicking one child updates its parent immediately");
+        await saved;
+        await cherry.locator('.warn[data-agent="codex"]').waitFor();
+        assert.match(await child.getAttribute("title"), /read-only folder/);
+        assert.deepEqual(agentsOf("cherry"), ["claude", "codex"]);
+
+        // Both skills have Codex. Hold the group removal while changing
+        // cherry's Claude. Only a removal that actually reached disk may
+        // appear in the later row write, even though both replies failed.
+        for (const saved of [false, true]) {
+          posts.length = 0;
+          state.rejectGroup = !saved;
+          state.lostReply = saved;
+          state.hold = new Promise((resolve) => { release = resolve; });
+          const childSaved = page.waitForResponse((r) => r.url().endsWith("/skills/agents") && r.ok());
+          await chip("codex").click();
+          assert.equal(await child.getAttribute("aria-pressed"), "false");
+          await cherry.locator('[data-agent="claude"]').click();
+          release();
+          await childSaved;
+          await page.locator("#status").filter({ hasText: saved ? "reply lost" : "group refused" }).waitFor();
+          assert.deepEqual(posts, [
+            { names: ["cherry", "mango"], agents: ["codex"], on: false },
+            { name: "cherry", agents: saved ? ["claude"] : ["codex"] },
+          ]);
+          assert.equal(await child.getAttribute("aria-pressed"), String(!saved));
+          assert.equal(await lit("codex"), String(!saved));
+          assert(await clicked.evaluate((c) => c.isConnected));
+        }
         assert.deepEqual(errors, []);
         await ctx.close();
       });
