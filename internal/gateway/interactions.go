@@ -107,6 +107,9 @@ func (s *Server) interactions(w http.ResponseWriter, r *http.Request) {
 		method = "streamGenerateContent"
 	}
 	in := withPath(r, "/v1beta/models/"+model+":"+method)
+	// a Copilot model that lists /interactions is asked there
+	// (copilot_interactions.go)
+	in = in.WithContext(withIxAsked(in.Context()))
 	in.SetPathValue("call", model+":"+method)
 	in.Body, in.ContentLength = io.NopCloser(bytes.NewReader(gbody)), int64(len(gbody))
 	in.Header.Set("Content-Type", "application/json")

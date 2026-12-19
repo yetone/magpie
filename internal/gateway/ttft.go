@@ -746,7 +746,7 @@ func (f *firstToken) flowFor(reasoning int) int64 {
 // vendor may send reasoning_content with no completion_tokens_details. The
 // record's Reasoning stays the vendor's 0, never an estimate.
 func (f *firstToken) hidesReasoning(proto provider.Protocol, counted int) bool {
-	return f.hidden || f.reasoning > 0 && (counted <= 0 || proto == provider.Responses || proto == provider.Gemini || proto == provider.CodeAssist)
+	return f.hidden || f.reasoning > 0 && (counted <= 0 || proto == provider.Responses || proto == provider.Gemini || proto == provider.CodeAssist || proto == ixProto)
 }
 
 // reasoningMs is when the reply first showed it was reasoning, as ms from

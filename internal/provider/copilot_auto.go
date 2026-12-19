@@ -440,6 +440,8 @@ var (
 	copilotSeen   = map[string][]string{}
 	// copilotSeenWS: the models served over the Responses WebSocket
 	copilotSeenWS = map[string]bool{}
+	// copilotSeenIx: the models served on Copilot's /interactions
+	copilotSeenIx = map[string]bool{}
 )
 
 // copilotSee keeps what Copilot said model is served on; under
@@ -447,6 +449,27 @@ var (
 func copilotSee(model string, endpoints []string) {
 	copilotSeen[model] = copilotAPIs(endpoints)
 	copilotSeenWS[model] = slices.Contains(endpoints, "ws:/responses")
+	copilotSeenIx[model] = slices.Contains(endpoints, "/interactions")
+}
+
+// CopilotInteractionsModel says Copilot's list named model served on
+// Google's Interactions API, "/interactions" in its supported_endpoints.
+// The Copilot CLI asks such a model there (1.0.129's runtime,
+// interactions_dispatcher.rs, behind its GEMINI_INTERACTIONS_API
+// experiment), with the headers it sends /chat/completions; VS Code's
+// Copilot Chat has no such endpoint (ModelSupportedEndpoint).
+func CopilotInteractionsModel(model string) bool {
+	copilotSeenMu.Lock()
+	defer copilotSeenMu.Unlock()
+	return copilotSeenIx[model]
+}
+
+// CopilotInteractions says a's Copilot list names model on Copilot's
+// Interactions API (CopilotInteractionsModel), the list asked first when
+// it hasn't been read since magpie started; false for any other account,
+// and when the list can't be read.
+func (a *Account) CopilotInteractions(ctx context.Context, model string) bool {
+	return a != nil && a.interactions != nil && a.interactions(ctx, model)
 }
 
 func copilotSeenAPIs(model string) []Protocol {
@@ -476,7 +499,7 @@ func ForgetCopilotForTest() {
 	copilotTerms, copilotPicks = map[string]map[string]bool{}, map[string][]string{}
 	copilotTermsMu.Unlock()
 	copilotSeenMu.Lock()
-	copilotSeen, copilotSeenWS = map[string][]string{}, map[string]bool{}
+	copilotSeen, copilotSeenWS, copilotSeenIx = map[string][]string{}, map[string]bool{}, map[string]bool{}
 	copilotSeenMu.Unlock()
 	copilotRefusedMu.Lock()
 	copilotRefusedAt = map[string]map[string]time.Time{}

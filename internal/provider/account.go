@@ -107,6 +107,11 @@ type Account struct {
 	// the model it picks for the account (copilot_auto.go).
 	auto func(ctx context.Context) (copilotAutoSession, error)
 
+	// interactions is set on a Copilot account: whether its list names
+	// model on Copilot's Interactions API, asked of the list first when
+	// magpie hasn't read it since it started (CopilotInteractions).
+	interactions func(ctx context.Context, model string) bool
+
 	// retry is asked about a refusal the backend answered to a request for
 	// model: true when the account has put right what it names and the
 	// request is worth sending once more (a Factory org the server can't
@@ -1991,6 +1996,15 @@ func copilotProvider(app copilotApp, plan string) Provider {
 		}
 		return copilotAutoResolve(ctx, app, false)
 	}
+	acct.interactions = func(ctx context.Context, model string) bool {
+		copilotTermsMu.Lock()
+		_, known := copilotTerms[app.Token]
+		copilotTermsMu.Unlock()
+		if !known {
+			copilotModels(ctx, app)
+		}
+		return CopilotInteractionsModel(model)
+	}
 	acct.retry = func(ctx context.Context, model string, status int, body []byte) bool {
 		return copilotRefused(ctx, app, model, status, body)
 	}
@@ -2033,9 +2047,10 @@ func bodyModel(body []byte) string {
 	return v.Model
 }
 
-// lastRole is the role of the last message in a chat, Anthropic or
-// Responses request. Tool results are "tool" in Anthropic's, where they
-// ride in a user message, and have none in Responses.
+// lastRole is the role of the last message in a chat, Anthropic,
+// Responses or Interactions request. Tool results are "tool" in
+// Anthropic's, where they ride in a user message, and have none in
+// Responses or Interactions.
 func lastRole(body []byte) string {
 	var v struct {
 		Messages []struct {
@@ -2071,11 +2086,18 @@ func lastRole(body []byte) string {
 	}
 	var items []struct {
 		Role string `json:"role"`
+		Type string `json:"type"`
 	}
 	if json.Unmarshal(v.Input, &items) != nil || len(items) == 0 {
 		return ""
 	}
-	return items[len(items)-1].Role
+	last := items[len(items)-1]
+	// an Interactions request's steps: the user's input, or the results
+	// of the model's calls, which have no role
+	if last.Role == "" && last.Type == "user_input" {
+		return "user"
+	}
+	return last.Role
 }
 
 func copilotToken(ctx context.Context, app copilotApp) (copilotSession, error) {
