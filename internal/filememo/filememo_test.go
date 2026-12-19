@@ -268,3 +268,33 @@ func TestReadNilInterface(t *testing.T) {
 		}
 	}
 }
+
+// A held read's time, taken by the monotonic clock alone, is trusted only
+// when it is before now: one ahead of it (taken on another clock, a test's
+// synctest bubble's) has the file looked at, not taken as unchanged for
+// however far ahead it is.
+func TestHeldCheckAheadLooksAgain(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "f")
+	os.WriteFile(p, []byte("a"), 0o600)
+	old := time.Now().Add(-time.Minute)
+	os.Chtimes(p, old, old)
+	parse := func(b []byte) (string, error) { return string(b), nil }
+	defer Hold()()
+	if v, _ := Read("ahead", p, parse); v != "a" {
+		t.Fatal(v)
+	}
+	mu.Lock()
+	e := seen[memoKey{"ahead", p}]
+	if e.checked == 0 {
+		mu.Unlock()
+		t.Fatal("a held read kept no time")
+	}
+	e.checked = monoNow() + time.Hour
+	seen[memoKey{"ahead", p}] = e
+	mu.Unlock()
+	os.WriteFile(p, []byte("bb"), 0o600)
+	os.Chtimes(p, old.Add(time.Second), old.Add(time.Second))
+	if v, _ := Read("ahead", p, parse); v != "bb" {
+		t.Fatalf("a time ahead of now taken as just looked: %q", v)
+	}
+}

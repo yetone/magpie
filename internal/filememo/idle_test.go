@@ -39,21 +39,21 @@ func TestUnreadParseLetGo(t *testing.T) {
 		_, ok := seen[memoKey{"idle", p}]
 		return ok
 	}
-	sweep := func(at time.Time) {
+	sweep := func(at time.Duration) {
 		mu.Lock()
 		sweepIdle(at)
 		mu.Unlock()
 	}
 	read(once)
 	read(polled)
-	now := time.Now()
-	sweep(now.Add(idleFor)) // both were read since the last sweep
+	now := monoNow()
+	sweep(now + idleFor) // both were read since the last sweep
 	if !kept(once) || !kept(polled) {
 		t.Fatal("let go of a parse read since the last sweep")
 	}
 	read(polled)
-	sweep(now.Add(time.Minute)) // sooner than idleFor after the last: nothing
-	sweep(now.Add(2 * idleFor))
+	sweep(now + time.Minute) // sooner than idleFor after the last: nothing
+	sweep(now + 2*idleFor)
 	if kept(once) {
 		t.Fatal("a parse unread for idleFor is still kept")
 	}

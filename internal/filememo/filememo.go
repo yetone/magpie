@@ -26,9 +26,9 @@ type entry struct {
 	// again is the buffer the file is read into again while raw is kept,
 	// to be compared with it
 	again []byte
-	// when the file was last found unchanged, while a request held them
-	// (Hold), and in which of Forget's generations
-	checked time.Time
+	// when the file was last found unchanged (monoNow), while a request
+	// held them (Hold), and in which of Forget's generations
+	checked time.Duration
 	gen     uint64
 	// touched says it was read since sweepIdle last looked
 	touched bool
@@ -64,8 +64,8 @@ var (
 	missing = map[string]missingFile{}
 	// stats counts the looks at the disk, for tests
 	stats int
-	// sweptAt is when sweepIdle last ran
-	sweptAt time.Time
+	// sweptAt is when sweepIdle last ran (monoNow)
+	sweptAt time.Duration
 )
 
 // idleFor is how long a parse is kept unread, at least, before it is let
@@ -79,9 +79,9 @@ var (
 const idleFor = 5 * time.Minute
 
 // sweepIdle lets go of the parses not read since it last ran, when that
-// was idleFor ago; mu is held.
-func sweepIdle(now time.Time) {
-	if now.Sub(sweptAt) < idleFor {
+// was idleFor ago; mu is held. now is monoNow.
+func sweepIdle(now time.Duration) {
+	if now-sweptAt < idleFor {
 		return
 	}
 	sweptAt = now
@@ -97,8 +97,26 @@ func sweepIdle(now time.Time) {
 
 type missingFile struct {
 	err     error
-	checked time.Time
+	checked time.Duration
 	gen     uint64
+}
+
+// epoch is a moment an hour before the package was loaded: monoNow is a
+// time since it, which reads the monotonic clock alone, where time.Now
+// reads the wall clock too. A read asked for each model of each provider
+// took both each time, and one more for its check, ~85% of what a read
+// held by a request cost. An hour before, so a time never set (0) is an
+// hour ago and not inside heldFor.
+var epoch = time.Now().Add(-time.Hour)
+
+// monoNow is how long since epoch, by the monotonic clock.
+func monoNow() time.Duration { return time.Since(epoch) }
+
+// within says a time taken by monoNow, at, is less than d before now: a
+// time after now (one taken outside a test's synctest bubble, read in
+// it) is not.
+func within(now, at, d time.Duration) bool {
+	return now >= at && now-at < d
 }
 
 // heldFor is how long a file found unchanged is taken as unchanged, while
@@ -188,8 +206,8 @@ func Look(path string) {
 	mu.Lock()
 	defer mu.Unlock()
 	for k, e := range seen {
-		if k.path == path && !e.checked.IsZero() {
-			e.checked = time.Time{}
+		if k.path == path && e.checked != 0 {
+			e.checked = 0
 			seen[k] = e
 		}
 	}
@@ -225,17 +243,18 @@ func read[T any](kind, path string, parse func([]byte) (T, error), held bool) (T
 	var zero T
 	key := memoKey{kind, path}
 	mu.Lock()
-	sweepIdle(time.Now())
+	now := monoNow()
+	sweepIdle(now)
 	e, ok := seen[key]
 	if ok && !e.touched {
 		e.touched = true
 		seen[key] = e
 	}
-	if ok && held && holds > 0 && e.raw == nil && e.gen == gen && time.Since(e.checked) < heldFor {
+	if ok && held && holds > 0 && e.raw == nil && e.gen == gen && within(now, e.checked, heldFor) {
 		mu.Unlock()
 		return cast[T](e.v), nil
 	}
-	if m, ok := missing[path]; ok && held && holds > 0 && m.gen == gen && time.Since(m.checked) < heldFor {
+	if m, ok := missing[path]; ok && held && holds > 0 && m.gen == gen && within(now, m.checked, heldFor) {
 		mu.Unlock()
 		return zero, m.err
 	}
@@ -246,7 +265,7 @@ func read[T any](kind, path string, parse func([]byte) (T, error), held bool) (T
 		if errors.Is(err, fs.ErrNotExist) {
 			mu.Lock()
 			if holds > 0 && g == gen {
-				missing[path] = missingFile{err, time.Now(), g}
+				missing[path] = missingFile{err, monoNow(), g}
 			}
 			mu.Unlock()
 		}
@@ -255,7 +274,7 @@ func read[T any](kind, path string, parse func([]byte) (T, error), held bool) (T
 	if ok && e.mod.Equal(fi.ModTime()) && e.size == fi.Size() && e.raw == nil {
 		mu.Lock()
 		if holds > 0 && g == gen {
-			e.checked, e.gen = time.Now(), g
+			e.checked, e.gen = monoNow(), g
 			seen[key] = e
 		}
 		mu.Unlock()
@@ -327,7 +346,7 @@ func parsed[T any](key memoKey, fi os.FileInfo, b []byte, parse func([]byte) (T,
 	if time.Since(e.mod) <= settled {
 		e.raw = b
 	} else if holds > 0 && g == gen {
-		e.checked, e.gen = time.Now(), g
+		e.checked, e.gen = monoNow(), g
 	}
 	seen[key] = e
 	mu.Unlock()
