@@ -16,6 +16,22 @@ func statKind(p string) (dir, ok bool) {
 	return uint32(st.Mode)&syscall.S_IFMT == syscall.S_IFDIR, true
 }
 
+// statGone is statKind, and whether nothing at all is at p (no such
+// file), as against a stat that failed for another reason.
+func statGone(p string) (dir, ok, gone bool) {
+	var st syscall.Stat_t
+	for {
+		err := syscall.Stat(p, &st)
+		if err == syscall.EINTR {
+			continue
+		}
+		if err != nil {
+			return false, false, err == syscall.ENOENT
+		}
+		return uint32(st.Mode)&syscall.S_IFMT == syscall.S_IFDIR, true, false
+	}
+}
+
 // statFile is whether p, links followed, is a regular file, as os.Stat's
 // Mode().IsRegular() would say.
 func statFile(p string) bool {

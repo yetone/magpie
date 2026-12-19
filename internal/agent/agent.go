@@ -684,10 +684,14 @@ func (a *Agent) detected() bool {
 	}
 	// a file where the agent keeps its folder is another tool's (a shell's
 	// ~/.dsh), and the agent can't be here: it couldn't make its folder
-	if a.Dir != "" && Taken(a.Dir) {
-		return false
+	gone := false
+	if a.Dir != "" {
+		var taken bool
+		if taken, gone = takenGone(a.Dir); taken {
+			return false
+		}
 	}
-	if a.configHere() && (a.otherCopy == nil || !a.otherCopy()) {
+	if a.configHereGone(gone) && (a.otherCopy == nil || !a.otherCopy()) {
 		return true
 	}
 	if a.sign != nil && a.sign() {
@@ -706,11 +710,21 @@ func (a *Agent) detected() bool {
 
 // configHere reports whether the agent's config file, or a folder it made
 // itself, is here.
-func (a *Agent) configHere() bool {
-	if _, ok := statKind(a.Path); ok && (a.pathOwn == nil || a.pathOwn()) && !a.syncedOnly(a.Path) && !a.integrationOnly(a.Path) {
-		return true
+func (a *Agent) configHere() bool { return a.configHereGone(false) }
+
+// configHereGone is configHere, told that nothing is at Dir (gone): a
+// config file in it isn't looked for, nor is it listed. Most agents'
+// folders aren't on a machine, and each poll looked in each of them
+// twice more after finding it missing.
+func (a *Agent) configHereGone(gone bool) bool {
+	under := gone && len(a.Path) > len(a.Dir) && strings.HasPrefix(a.Path, a.Dir) && os.IsPathSeparator(a.Path[len(a.Dir)])
+	if !under {
+		configLooks.Add(1)
+		if _, ok := statKind(a.Path); ok && (a.pathOwn == nil || a.pathOwn()) && !a.syncedOnly(a.Path) && !a.integrationOnly(a.Path) {
+			return true
+		}
 	}
-	return a.Dir != "" && !a.dirShared && agentDirBut(a.Dir, a.notSign)
+	return a.Dir != "" && !a.dirShared && !gone && agentDirBut(a.Dir, a.notSign)
 }
 
 // notSign reports whether e, an entry in Dir, says nothing of the agent:
@@ -872,16 +886,27 @@ var leftover = map[string]bool{"logs": true, "log": true, "debug": true, "diagno
 // (provider.Held): every agent's folder missing asked again whether its
 // home was a folder, ~120 stats of the same few folders a state poll.
 func Taken(p string) bool {
+	taken, _ := takenGone(p)
+	return taken
+}
+
+// takenGone is Taken, and whether nothing at all is at p: then nothing is
+// under it either.
+func takenGone(p string) (taken, gone bool) {
 	d := filepath.Clean(p)
-	if dir, ok := statKind(d); ok {
-		return !dir
+	dir, ok, gone := statGone(d)
+	if ok {
+		return !dir, false
 	}
 	up := filepath.Dir(d)
 	if up == d {
-		return false
+		return false, gone
 	}
-	return provider.Held(takenKey(up), func() bool { takenUpLooks.Add(1); return Taken(up) })
+	return provider.Held(takenKey(up), func() bool { takenUpLooks.Add(1); return Taken(up) }), gone
 }
+
+// configLooks counts configHere's looks for a config file, for a test.
+var configLooks syncatomic.Int64
 
 // takenUpLooks counts Taken's looks at what a folder is in, for a test.
 var takenUpLooks syncatomic.Int64
