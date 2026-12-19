@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"regexp"
@@ -44,8 +45,12 @@ func TestChunkFrameReadsWithoutJSON(t *testing.T) {
 			if err := json.Unmarshal([]byte(line), &want); err != nil {
 				t.Fatal(err)
 			}
-			if got.ID != want.ID || got.Event != want.Event || got.Data != want.Data {
-				t.Fatalf("read as id %d %q %d bytes, encoding/json reads id %d %q %d bytes", got.ID, got.Event, len(got.Data), want.ID, want.Event, len(want.Data))
+			back, err := base64.StdEncoding.DecodeString(want.Data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.ID != want.ID || got.Event != want.Event || got.Data != "" || !bytes.Equal(got.raw, back) {
+				t.Fatalf("read as id %d %q %d bytes, encoding/json reads id %d %q %d bytes", got.ID, got.Event, len(got.raw), want.ID, want.Event, len(back))
 			}
 		}
 	}
@@ -61,6 +66,8 @@ func TestChunkFrameReadsWithoutJSON(t *testing.T) {
 		`{"id":1,"event":"chunk","data":"` + strings.Repeat("A", 8) + `"}x`,
 		`{"id":12345678901234567890,"event":"chunk","data":"QUFB"}`,
 		`{"event":"chunk","id":1,"data":"QUFB"}`,
+		`{"id":1,"event":"chunk","data":"QUF!"}`, // not base64: push refuses it
+		`{"id":1,"event":"chunk","data":"QUFB="}`,
 	} {
 		if m, ok := chunkFrame([]byte(line)); ok {
 			t.Fatalf("%s read as a chunk frame %+v, want it left to encoding/json", line, m)
@@ -90,5 +97,45 @@ func TestReadBufHoldsAFrame(t *testing.T) {
 		if err != nil || string(got) != want {
 			t.Fatalf("readLine = %d bytes, %v; want %d", len(got), err, len(want))
 		}
+	}
+}
+
+// TestChunkFrameAllocatesItsBytesOnly: a reply's frame read off the wire
+// costs one allocation, its decoded bytes, of exactly their size: the
+// line is the reader's own buffer, and its base64 is never copied out.
+// What push queues holds no base64 beside them.
+func TestChunkFrameAllocatesItsBytesOnly(t *testing.T) {
+	if raceOn {
+		t.Skip("the race detector allocates on its own")
+	}
+	for _, n := range []int{64 << 10, 64<<10 - 1, 64<<10 - 2, 1} {
+		raw := make([]byte, n)
+		for i := range raw {
+			raw[i] = byte(i * 7)
+		}
+		line := []byte(`{"id":7,"event":"chunk","data":"` + base64.StdEncoding.EncodeToString(raw) + "\"}\n")
+		src := bytes.NewReader(line)
+		r := bufio.NewReaderSize(src, readBuf)
+		var m message
+		a := testing.AllocsPerRun(20, func() {
+			src.Reset(line)
+			r.Reset(src)
+			got, err := readLine(r, maxWireLine)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m, _ = chunkFrame(got)
+		})
+		if a != 1 || !bytes.Equal(m.raw, raw) || cap(m.raw) != n {
+			t.Fatalf("a %d-byte frame: %.0f allocations, %d bytes read into %d; want 1 of exactly %d", n, a, len(m.raw), cap(m.raw), n)
+		}
+	}
+	h := &host{calls: map[int64]*call{}}
+	c := &call{h: h, state: callActive}
+	if !c.push(message{Event: "chunk", Data: base64.StdEncoding.EncodeToString([]byte("reply"))}) {
+		t.Fatal("a chunk was refused")
+	}
+	if q := c.queue[0]; q.Data != "" || string(q.raw) != "reply" {
+		t.Fatalf("queued %q beside %q", q.Data, q.raw)
 	}
 }
