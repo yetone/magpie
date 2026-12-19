@@ -139,6 +139,8 @@ type Model struct {
 	// offered them, and a request asking for one reaches the plugin's
 	// fetch with its service_tier (#2514)
 	ServiceTiers []string `json:"serviceTiers,omitempty"`
+	// AgentsV1 asks Codex to hand subagents plain text tasks on this model.
+	AgentsV1 bool `json:"agentsV1,omitempty"`
 	// Decides is set by the plugin on a model that answers System One's
 	// questions rather than a conversation (m.decides: a decision model
 	// not named jev-…, Clef or a vendor's own). It counts only where the

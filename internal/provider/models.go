@@ -4437,6 +4437,8 @@ type Entry struct {
 	// (SetModelReasonless): it is sent none, and as a group's member it
 	// leaves the group the levels the others have
 	Reasonless bool `json:"-"`
+	// AgentsV1 carries a provider plugin's choice for this model.
+	AgentsV1 bool `json:"-"`
 	// AgentsV2 is set on a model offering Codex's Ultra that no ChatGPT
 	// account answers for (a group's: none of its members): Codex is told
 	// multi-agent V2 for it, so Ultra hands work to its agents, whose
@@ -4850,7 +4852,7 @@ func sharedEntry(p *Provider, m catalog.Model, s settings.Settings) Entry {
 	name := cmp.Or(m.Name, m.ID)
 	e := Entry{ID: p.ID + "/" + m.ID, Model: m.ID, Family: p.Family, Name: name, Efforts: effortsOf(m), Provider: p,
 		Images: images, ImageInput: imageInput, Context: ctx, WindowSet: p.ContextOf(m.ID) > 0, MaxContext: m.MaxContext, Output: output, OutputSet: outputOf(s, p.ID, m.ID) > 0, Free: m.Free, Rate: m.Rate, RateWas: m.RateWas, Tag: m.Tag, Tiers: m.Tiers, Released: m.Released,
-		Inputs: InputsOf(m), Outputs: m.OutputModalities, Codex: m.Codex,
+		Inputs: InputsOf(m), Outputs: m.OutputModalities, Codex: m.Codex, AgentsV1: m.AgentsV1,
 		AlwaysThinks: m.AlwaysThinks, DynamicTools: m.DynamicTools, DefaultEffort: m.DefaultEffort}
 	if lv, ok := catalog.CodexLevels(m.Codex); ok {
 		// the levels the vendor lists the model at in Codex's shape are

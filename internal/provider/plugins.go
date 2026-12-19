@@ -467,7 +467,8 @@ func pluginCatalog(pp plugin.Provider) []catalog.Model {
 			// serves a decision API (pp.Decide)
 			Decides: pp.Decide && m.Decides,
 			// the tiers it says its vendor serves the model at (#2514)
-			Tiers: m.ServiceTiers,
+			Tiers:    m.ServiceTiers,
+			AgentsV1: m.AgentsV1,
 		}
 		// a limit under catalog.LeastWindow (512, H20 on Discord) is none:
 		// the other one, or models.dev, answers (ListedWindow)

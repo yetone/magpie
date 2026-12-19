@@ -180,6 +180,9 @@ type Model struct {
 	// is asked of, which OpenCode is offered as fast variants (#2379).
 	// Not kept with a list: it is the provider's, worked out each time.
 	CodexFast bool `json:"-"`
+	// AgentsV1 is a plugin's explicit choice for Codex, ahead of the
+	// version inferred from the model's family or reasoning levels.
+	AgentsV1 bool `json:",omitempty"`
 	// AgentsV2 is set on a model Codex is told multi-agent V2 for, so its
 	// Ultra hands work to Codex's agents: one offering Ultra that no
 	// ChatGPT account answers for (provider.Entry's).
