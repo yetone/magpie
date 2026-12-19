@@ -5,8 +5,9 @@
 // now has it as Magpie Web Search, magpie's own server beside Magpie Image
 // and Magpie Browser, given only to the agents picked for it, and the
 // Settings row says the way there as the Library is: Give agents Magpie
-// Web Search… opens its sheet in the Library, which says where a search
-// goes; with the Library off, Turn on the Library switches it on; gateway
+// Web Search… opens its sheet in the Library, over the MCP tab's "In the
+// library" part, which says where a search goes (one already in the
+// library opens that part with its row and nothing over it); with the Library off, Turn on the Library switches it on; gateway
 // mode, which has no Library, offers neither. Every language, Chromium and
 // WebKit, at 1100 and 420 wide, nothing running off to the side; no
 // backend, the API is faked here.
@@ -133,8 +134,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal((await sheet.locator(".mk-name.big").textContent()).trim(), "Magpie Web Search");
           assert.equal((await sheet.locator(".mk-about").textContent()).trim(), w(ABOUT));
           assert.equal((await sheet.locator(".mk-hint").first().textContent()).trim(), w(HINT));
-          // opt in: no agent is ticked until it is picked
-          assert.equal(await page.locator('#view-library .mk[data-market="mcp"]').count(), 1);
+          // opt in: no agent is ticked until it is picked; the sheet is over
+          // the MCP tab's "In the library" part
+          assert.equal(await page.locator('#view-library .lib-mcpparts .opt[data-seg="servers"][aria-pressed="true"]').count(), 1);
           assert.equal(await wide(page), 0);
           shots.push([`${lang}-${width}-sheet`, await page.screenshot()]);
           assert.deepEqual(page.errors, []);
@@ -155,7 +157,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await t.test(`${lang}: one already in the library opens MCP servers with nothing over it`, async () => {
         const { page } = await open(lang, 1100, { libOn: true, have: true });
         await row(page).locator("button.search-mcp-lib").click();
-        await page.locator('#view-library .mk[data-market="mcp"] .mk-card[data-id="magpie-web-search"]').waitFor();
+        // its row in the tab's "In the library" part, the list it is on
+        await page.locator('#view-library .lib-mcpparts .opt[data-seg="servers"][aria-pressed="true"]').waitFor();
+        await page.locator('#view-library .lib-server[data-server="magpie-web-search"]').waitFor();
         assert.equal(await page.locator("#modal .mk-sheet").count(), 0);
         assert.deepEqual(page.errors, []);
         await page.context().close();

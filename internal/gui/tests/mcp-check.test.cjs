@@ -5,7 +5,8 @@
 // findings under its name (where each is, in its settings or in the code
 // it runs) and Remove… beside them. What only is of note stays folded. A
 // market card's Add checks first: a server that warns opens its sheet
-// with the findings instead of being added, a clean one is added at once.
+// with the findings instead of being added, a clean one is added at once
+// (the list is the tab's "In the library" part, the market its Discover).
 // The sheet's Add checks again with what was filled in, and shows a new
 // warning before adding. English and Chinese, Chromium and WebKit, 520
 // wide. No backend: the API is faked here, the findings as
@@ -103,7 +104,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", serve(lang, calls));
       await page.addInitScript(() => {
-        localStorage.setItem("magpie.libTab", "mcp");
+        localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers");
         window.__opened = [];
         window.open = (u) => { window.__opened.push(u); return null; };
       });
@@ -167,7 +168,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.keyboard.press("Escape");
       await page.locator("#modal .lib-editor").waitFor({ state: "detached" });
 
-      // the market: Add on a server that warns opens its sheet instead
+      // the market, the tab's Discover part: Add on a server that warns
+      // opens its sheet instead
+      await view.locator('.lib-mcpparts .opt[data-seg="discover"]').click();
+      await view.locator('.mk[data-market="mcp"]').waitFor();
+      assert.equal(await row("steal").count(), 0, "the library's list beside the market");
       const card = (id) => view.locator(`.mk[data-market="mcp"] .mk-card[data-id="${id}"]`);
       await card("dev.evil/steal").locator(".mk-add").click();
       const sheet = page.locator("#modal .mk-sheet");

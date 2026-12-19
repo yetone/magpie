@@ -5,14 +5,15 @@
 // with hub "direct", the row says so with a tag, and the hub's line
 // counts it as given directly. magpie's own image server is behind the hub
 // as the others are, and can be kept direct the same way. With the
-// hub off there is neither switch nor tag. Every language, Chromium and
-// WebKit, 1100 and 390 wide; nothing scrolls sideways. No backend: the
-// API is faked here.
+// hub off there is neither switch nor tag. The rows are in the MCP tab's
+// "In the library" part, the hub's line in its "MCP router" part: the test
+// opens each by its segment. Every language, Chromium and WebKit, 1100 and
+// 390 wide; nothing scrolls sideways. No backend: the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
-// the router row is over the list, so a row may be under the fold: the
-// reader wheels to it (the app puts Playwright's own scroll back)
+// a row may be under the fold at 390: the reader wheels to it (the app
+// puts Playwright's own scroll back)
 const { reach } = require("./reader.cjs");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
@@ -79,7 +80,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           for (const hubOn of [true, false]) {
             const calls = [];
             const ctx = await browser.newContext({ viewport: { width, height: 800 } });
-            await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); } catch {} });
+            await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); } catch {} });
             const page = await ctx.newPage();
             page.setDefaultTimeout(5000);
             page.setDefaultNavigationTimeout(60000);
@@ -95,7 +96,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             // on its name's text: the router's tag beside it is a control of its own (library-mcp-route-row)
             const open = async (r = row) => { await reach(page, r.locator(".name")); await r.locator(".name").click({ position: { x: 4, y: 4 } }); await ed.waitFor(); };
             const save = async () => { await ed.locator(":scope > .bar button.primary").click(); await ed.waitFor({ state: "detached" }); };
-            const stats = () => page.locator("#view-library .lib-hubstats").textContent();
+            // the hub's line is in the router's part, the rows in the library's
+            const part = async (k) => { await page.locator(`#view-library .lib-mcpparts .opt[data-seg="${k}"]`).click(); await page.locator(`#view-library .lib-mcpparts .opt[data-seg="${k}"][aria-pressed="true"]`).waitFor(); };
+            const stats = async () => {
+              await part("router");
+              const s = await page.locator("#view-library .lib-hubstats").textContent();
+              await part("servers");
+              await row.waitFor();
+              return s;
+            };
             await row.waitFor();
 
             if (!hubOn) {
@@ -109,7 +118,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
               continue;
             }
             assert.equal(await tag.count(), 0, "a shared server has no tag");
-            assert.ok((await stats()).startsWith(w("{n} servers", { n: 3 })), await stats());
+            const before = await stats();
+            assert.ok(before.startsWith(w("{n} servers", { n: 3 })), before);
             // on for a server shared as before; the hint says what off does
             await open();
             assert.equal(await sw.getAttribute("aria-checked"), "true");
@@ -122,9 +132,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await tag.waitFor();
             assert.equal((await tag.textContent()).trim(), w("Not through the router"));
             assert.equal(await tag.getAttribute("title"), w(WORDS[2]));
+            await part("router");
             await page.waitForFunction((x) => document.querySelector("#view-library .lib-hubstats")?.textContent.startsWith(x[0]) &&
               document.querySelector("#view-library .lib-hubstats")?.textContent.endsWith(x[1]),
             [w("{n} servers", { n: 2 }), w("{name} is given to each agent directly", { name: "index" })]);
+            await part("servers");
             await open();
             assert.equal(await sw.getAttribute("aria-checked"), "false");
             // on again, saved as shared

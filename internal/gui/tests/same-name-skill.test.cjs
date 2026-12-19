@@ -9,7 +9,10 @@
 // library's is given to it); and lighting the chip asks first: Keep posts
 // nothing, Use the library's posts skills/use-library-all (its own set
 // aside with the backups). An agent with no skill of its own by the name is
-// given it at once, as before. Chromium and WebKit, 980px and 420px, en,
+// given it at once, as before. The library's rows are the Skills tab's "In
+// the library" part, the agents' own its "In your agents" part: the test
+// picks Claude Code over the library's list, then opens the other part by
+// its segment. Chromium and WebKit, 980px and 420px, en,
 // zh, zh-TW, ja and de; no click moves the page. No backend: the API is
 // faked here.
 const assert = require("node:assert/strict");
@@ -106,9 +109,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       if (errors.length) console.log(errors);
       await browser.close();
     });
-    const open = async (lang, width, state, posts) => {
+    // part: the Skills tab's part it opens on, the library's list or the
+    // agents' own
+    const open = async (lang, width, state, posts, part = "library") => {
       const ctx = await browser.newContext({ viewport: { width, height: 760 } });
-      await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); } catch {} });
+      await ctx.addInitScript((part) => { try { localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", part); } catch {} }, part);
       const page = await ctx.newPage();
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
@@ -116,7 +121,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.route("**/*", server(lang, state, posts));
       await page.goto("http://magpie.test/");
       await page.locator('button[data-view="library"]').click();
-      await page.locator("#view-library .lib-skill").first().waitFor();
+      await page.locator(part === "found" ? "#view-library .lib-found" : "#view-library .lib-skill").first().waitFor();
       return page;
     };
     const wide = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -137,6 +142,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await menu.locator(".pm-item", { hasText: "Claude Code" }).locator(".pm-note").textContent(), "2");
         await menu.locator(".pm-item", { hasText: "Claude Code" }).click();
         await menu.waitFor({ state: "detached" });
+        await v.locator(".lib-skillagent.set").waitFor();
+        assert.equal(await v.locator(".lib-skill").filter({ has: page.locator(".name", { hasText: /^aside-browser/ }) }).count(), 0, "the library's isn't Claude Code's");
+        assert.equal(await v.locator(".lib-samename").count(), 0, "the agents' own beside the library's list");
+        // its own is in the tab's In your agents part
+        const found = v.locator('.lib-skillparts .opt[data-seg="found"]');
+        assert.equal((await found.textContent()).startsWith(tr(lang, "In your agents")), true, await found.textContent());
+        await found.click();
+        await v.locator('.lib-skillparts .opt[data-seg="found"][aria-pressed="true"]').waitFor();
         const row = v.locator(".lib-samename");
         await row.waitFor();
         assert.equal(await row.count(), 1);
@@ -147,21 +160,23 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // not given the library's: nothing to keep it from, only Use (and
         // Compare, #9872)
         assert.deepEqual(await row.locator("button.action").allTextContents(), [cmp, use]);
-        assert.equal(await v.locator(".lib-foundhead .label").textContent(), tr(lang, "In your agents"));
         assert.ok((await wide(page)) <= 0, "the page runs off sideways");
-        assert.equal(await v.locator(".lib-skill").filter({ has: page.locator(".name", { hasText: /^aside-browser/ }) }).count(), 0, "the library's isn't Claude Code's");
+        assert.equal(await v.locator(".lib-skill").count(), 0, "the library's list beside the agents' own");
         await row.getByRole("button", { name: use, exact: true }).click();
         await page.locator("#status").filter({ hasText: used }).waitFor();
         assert.deepEqual(posts, [{ what: "skills/use-library-all", body: { own: { claude: ["aside-browser"] } } }]);
         await row.waitFor({ state: "detached" });
-        // Claude Code has the library's now, listed as its
+        // Claude Code has the library's now, listed as its: with nothing of
+        // the agents' own left, the tab is back on the library's list
+        await v.locator('.lib-skillparts .opt[data-seg="library"][aria-pressed="true"]').waitFor();
+        assert.equal(await v.locator('.lib-skillparts .opt[data-seg="found"]').count(), 0);
         await v.locator(".lib-skill").filter({ has: page.locator(".name", { hasText: /^aside-browser/ }) }).waitFor();
         await page.context().close();
       });
 
       await t.test(`${lang} ${width}: given the library's, Keep Claude Code's takes it off`, async () => {
         const posts = [], state = { own: true, given: ["codex", "claude"] };
-        const page = await open(lang, width, state, posts);
+        const page = await open(lang, width, state, posts, "found");
         const row = page.locator("#view-library .lib-samename");
         await row.waitFor();
         assert.deepEqual(await row.locator("button.action").allTextContents(), [cmp, use, own]);

@@ -72,7 +72,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const ctx = await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
           // window.open is counted, never followed: a test reaches no network
           await ctx.addInitScript(() => {
-            try { localStorage.setItem("magpie.libTab", "mcp"); } catch {}
+            try { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); } catch {}
             window.__opened = [];
             window.open = (u) => { window.__opened.push(String(u)); return null; };
           });

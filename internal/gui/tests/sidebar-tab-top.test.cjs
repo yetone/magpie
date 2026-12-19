@@ -2,7 +2,9 @@
 // #1844: a tab picked in the sidebar opens at its top (app.js navSubs). A page's
 // tabs share its one scroll: scrolled to the foot of Settings › General and
 // Allowances picked, or of Library › MCP servers and Skills picked, the new
-// tab was shown from where the old one had been left, at its foot. The tab
+// tab was shown from where the old one had been left, at its foot. The
+// Library's tabs open on their lists (the "In the library" parts), long
+// enough to scroll; the routers' parts are short. The tab
 // already open, picked again, leaves the page where it is, and another page
 // and back finds each where it was left. The page's own strip is unchanged.
 // Chromium and WebKit, every language; no backend, the API is faked here.
@@ -80,7 +82,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // 360 high: Allowances still runs past it since its warm-ups and
       // check-in went to the providers' editors
       const context = await browser.newContext({ viewport: { width: 1100, height: 360 }, reducedMotion: "reduce" });
-      await context.addInitScript(() => { try { localStorage.setItem("magpie.settingsTab", "general"); localStorage.setItem("magpie.libTab", "mcp"); } catch {} });
+      await context.addInitScript(() => { try { localStorage.setItem("magpie.settingsTab", "general"); localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); localStorage.setItem("magpie.skillPart", "library"); } catch {} });
       const page = await context.newPage();
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
@@ -152,7 +154,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     t.after(() => browser.close());
     for (const [name, width, layout] of [["sidebar off", 1100, "top"], ["narrow", 900, ""]]) for (const lang of Object.keys(words)) await t.test(`${name}, ${lang}`, async () => {
       const context = await browser.newContext({ viewport: { width, height: 480 }, reducedMotion: "reduce" });
-      await context.addInitScript((layout) => { try { localStorage.setItem("magpie.settingsTab", "general"); localStorage.setItem("magpie.libTab", "mcp"); if (layout) localStorage.setItem("magpie.navLayout", layout); } catch {} }, layout);
+      await context.addInitScript((layout) => { try { localStorage.setItem("magpie.settingsTab", "general"); localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); localStorage.setItem("magpie.skillPart", "library"); if (layout) localStorage.setItem("magpie.navLayout", layout); } catch {} }, layout);
       const page = await context.newPage();
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);

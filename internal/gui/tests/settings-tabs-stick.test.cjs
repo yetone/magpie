@@ -5,7 +5,9 @@
 // of the page now while the part scrolls under them, on a strip the rows
 // don't show through, and a tab there still opens its part. At the page's
 // top nothing moved. The Library's and the Plugins' tabs already stayed
-// (.lib-head); the Library's is checked the same way. With the sidebar the
+// (.lib-head); the Library's is checked the same way, on the MCP tab's
+// list of servers (its "In the library" part, long enough to scroll; the
+// router's part is short). With the sidebar the
 // tabs are in the title bar as before. A control reached with Tab while
 // it lies under one of the three heads comes out from under it, as one
 // brought into view does: the view's scroll-padding-top is the head's
@@ -156,7 +158,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const open = async (lang, width, layout) => {
       const context = await browser.newContext({ viewport: { width, height: 400 }, reducedMotion: "reduce" });
       await context.addInitScript((layout) => {
-        try { localStorage.setItem("magpie.settingsTab", "about"); localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.navLayout", layout); } catch {}
+        try { localStorage.setItem("magpie.settingsTab", "about"); localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); localStorage.setItem("magpie.navLayout", layout); } catch {}
       }, layout);
       const page = await context.newPage();
       page.setDefaultTimeout(5000);

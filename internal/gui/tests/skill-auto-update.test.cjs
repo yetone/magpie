@@ -1,7 +1,8 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // 0xYaCo on X: "skill 能自动化升级吗？". The Skills tab has a switch, Update
-// by themselves, under the list whether or not a skill came from GitHub or
-// git: it posts skills/auto-update and shows the state the library answers.
+// by themselves, under the Advanced of its router part (the tab's settings
+// are there since the tab is in parts), whether or not a skill came from
+// GitHub or git: it posts skills/auto-update and shows the state the library answers.
 // The switch stays after it is off and with no skill to update from GitHub
 // or git (TrongChen, #8487: off, it couldn't be found again). In every
 // language, in Chromium and WebKit. No backend: the API is faked here.
@@ -84,6 +85,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.goto("http://magpie.test/");
         await page.locator('button[data-view="library"]').click();
         const v = page.locator("#view-library");
+        // the Advanced is in the router's part, the one the tab opens on; the list's
+        // ⋯ (Check for updates) in the library's
+        const part = async (k) => {
+          await v.locator(`.lib-skillparts .opt[data-seg="${k}"]`).click();
+          await v.locator(`.lib-skillparts .opt[data-seg="${k}"][aria-pressed="true"]`).waitFor();
+        };
         const row = v.locator(".lib-skillauto .lib-row");
         // under Advanced, folded while it is off (jtbbtnt54249 on X): the
         // page reads simple, and the switch is one click away
@@ -105,9 +112,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction((x) => document.querySelector("#status").textContent.trim() === x, w.on);
         await page.waitForFunction(() => document.querySelector('.lib-skillauto [role="switch"]')?.getAttribute("aria-checked") === "true");
         // a check while it is on says what it updated
+        await part("library");
+        assert.equal(await v.locator(".lib-skillmore").count(), 0, "the router's Advanced in the library's part");
         await v.locator(".lib-skillshead .lib-barmore").click();
         await page.locator(".row-menu .rm-item.lib-check").click();
         await page.waitForFunction((x) => document.querySelector("#status").textContent.trim().startsWith(x), w.check);
+        await part("router");
+        await more.waitFor({ state: "attached" });
+        if (!(await more.evaluate((d) => d.open))) await more.locator("> summary").click();
         await v.locator('.lib-skillauto [role="switch"]').click();
         await page.waitForFunction((x) => document.querySelector("#status").textContent.trim() === x, w.off);
         assert.deepEqual(posts, [{ what: "auto-update", body: { on: true } }, { what: "check", body: {} }, { what: "auto-update", body: { on: false } }]);
@@ -117,7 +129,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         st.github = false;
         await page.reload();
         await page.locator('button[data-view="library"]').click();
-        await v.locator(".lib-skill").first().waitFor();
+        await v.locator('.lib-skillparts .opt[data-seg="router"][aria-pressed="true"]').waitFor();
+        await more.waitFor({ state: "attached" });
         const local = v.locator(".lib-skillauto .lib-row");
         await v.locator(".lib-skillmore > summary").click();
         await local.waitFor();
