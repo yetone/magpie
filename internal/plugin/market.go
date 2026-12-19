@@ -218,6 +218,7 @@ func ReloadInfo() {
 	npmMu.Lock()
 	npmCache = nil
 	npmMu.Unlock()
+	forgetNPMKinds()
 }
 
 // saveNPM writes npmCache to disk; npmMu held.
@@ -906,9 +907,14 @@ func npmOf(l npmLatest) NPM {
 	return info
 }
 
-// Hit is a package npm's search found.
+// Hit is a package npm's search found. Kind is what its version's own
+// package.json says it is, read as a tagged repository's is
+// (manifestKind): "" a provider. KindUnknown is a package.json that
+// couldn't be read, whose kind nobody knows.
 type Hit struct {
-	Package string `json:"package"`
+	Package     string `json:"package"`
+	Kind        string `json:"kind,omitempty"`
+	KindUnknown bool   `json:"kindUnknown,omitempty"`
 	NPM
 }
 
@@ -959,6 +965,9 @@ func Search(ctx context.Context, q string) ([]Hit, error) {
 			out = append(out, h)
 		}
 	}
+	// npm's search says nothing of what a package is to magpie: each
+	// version's own package.json does, read once (npmKinds)
+	npmKinds(ctx, out)
 	return out, nil
 }
 

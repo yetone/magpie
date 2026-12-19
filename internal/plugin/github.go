@@ -526,29 +526,20 @@ func readTagged(pc context.Context, t Tagged, branch string) (Tagged, bool, bool
 		return t, false, false, err
 	}
 	var pj struct {
-		Name    string          `json:"name"`
-		Version string          `json:"version"`
-		Main    string          `json:"main"`
-		Exports json.RawMessage `json:"exports"`
-		License any             `json:"license"`
-		// npm's keywords, any shape: a list that isn't one names none
-		Keywords any `json:"keywords"`
-		Magpie   struct {
-			Middleware string `json:"middleware"`
-			Agent      string `json:"agent"`
-			Hooks      string `json:"hooks"`
-			Icon       string `json:"icon"`
-			Name       string `json:"name"`
+		Name    string `json:"name"`
+		Version string `json:"version"`
+		License any    `json:"license"`
+		Magpie  struct {
+			Icon string `json:"icon"`
+			Name string `json:"name"`
 			// a map of language to sentence, anything else read as none
 			Summary json.RawMessage `json:"summary"`
-			Page    struct {
-				File string `json:"file"`
-			} `json:"page"`
-			PrivacyModels *PrivacyLauncher `json:"privacyModels"`
-			PrivacyRules  *PrivacyRulePack `json:"privacyRules"`
 		} `json:"magpie"`
 	}
-	if json.Unmarshal(pb, &pj) != nil || !pkgName.MatchString(pj.Name) {
+	// what kind of plugin it is, read as npm's copy of a version is
+	// (manifestKind): a package.json either doesn't read is not kept
+	var mk manifestKind
+	if json.Unmarshal(pb, &pj) != nil || json.Unmarshal(pb, &mk) != nil || !pkgName.MatchString(pj.Name) {
 		return t, false, true, nil
 	}
 	t.Package, t.Version = pj.Name, pj.Version
@@ -566,35 +557,8 @@ func readTagged(pc context.Context, t Tagged, branch string) (Tagged, bool, bool
 	// and what it says of itself, shown on its card as its own words
 	// rather than the community's (#3608)
 	t.Name, t.Summary = ownName(pj.Magpie.Name), ownSummary(pj.Magpie.Summary)
-	// runs is whether Bun loads a module of its own (main, exports)
-	runs := hasHostEntry(pj.Main, pj.Exports)
-	privacy := privacyModelsPresent(pj.Magpie.PrivacyModels, pj.Magpie.PrivacyRules) ||
-		privacyRulesPresent(pj.Magpie.PrivacyRules)
-	switch {
-	case !runs && strings.TrimSpace(pj.Magpie.Middleware) != "":
-		t.Kind = "middleware"
-	// a package that adds an agent is an agent plugin, its Bun module
-	// (main) only what keeps the agent working, not a provider
-	// (plugins#737)
-	case strings.TrimSpace(pj.Magpie.Agent) != "":
-		t.Kind = "agent"
-	// a page with a module of its own (the local service its page
-	// talks to, magpie.page.service) is a page when it says so in its
-	// keywords, as every page in the plugins repository does; a
-	// provider or middleware with a page of settings beside it says
-	// "magpie-page" nowhere and stays what it is (plugins#1226)
-	case strings.TrimSpace(pj.Magpie.Page.File) != "" && (!runs || keyword(pj.Keywords, pageKeyword)):
-		t.Kind = "page"
-	// gateway hooks alone (magpie.hooks) need no entry of their
-	// own, as the host loads them: the hooks file is the one to
-	// find (#3821)
-	case !runs && strings.TrimSpace(pj.Magpie.Hooks) != "":
-		t.Kind = "hooks"
-	// a local masking model alone (magpie.privacyModels) runs its
-	// own launcher in magpie with no JS host entry (#10170)
-	case !runs && privacy:
-		t.Kind = "privacy"
-	}
+	runs := mk.runs()
+	t.Kind = mk.kind()
 	// published to npm from this repository: npm's copy is the one
 	// built to be installed (a repository often leaves its dist out,
 	// built only to publish), so it is installed from npm
@@ -633,20 +597,20 @@ func readTagged(pc context.Context, t Tagged, branch string) (Tagged, bool, bool
 	if IsGit(t.Spec) || !npmNames {
 		// a package with a module of its own loads that module, an
 		// agent plugin's too; else the one file it declares
-		entry := pkgEntry(pj.Exports, pj.Main)
+		entry := pkgEntry(mk.Exports, mk.Main)
 		if !IsGit(t.Spec) {
 			entry = pkgEntry(nil, "")
 		}
 		if !runs {
 			switch t.Kind {
 			case "middleware":
-				entry = pj.Magpie.Middleware
+				entry = mk.Magpie.Middleware
 			case "agent":
-				entry = pj.Magpie.Agent
+				entry = mk.Magpie.Agent
 			case "page":
-				entry = pj.Magpie.Page.File
+				entry = mk.Magpie.Page.File
 			case "hooks":
-				entry = pj.Magpie.Hooks
+				entry = mk.Magpie.Hooks
 			case "privacy":
 				entry = ""
 			}
