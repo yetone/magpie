@@ -7991,18 +7991,16 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 			body = codexSideBody(body, keep)
 		}
 	}
-	// Native ChatGPT accounts accept standalone tool outputs themselves.
-	if from == provider.Responses && (p.Account == nil || p.Account.Agent != "codex") {
-		body = joinToolRuns(body)
-		body = orphanedToolOutputs(body)
-	}
-	// but not a call with no result after it: the ChatGPT backend refuses
-	// it "No tool output found for function call <id>" as OpenAI's API
-	// does, on every turn after (JiYiice on X, Pi on a ChatGPT account's
-	// model). Codex sends every call answered, so its own request goes
-	// byte for byte.
+	// Native ChatGPT accounts accept standalone tool outputs themselves
+	// (joinToolRuns, orphanedToolOutputs), but not a call with no result
+	// after it: the ChatGPT backend refuses it "No tool output found for
+	// function call <id>" as OpenAI's API does, on every turn after
+	// (JiYiice on X, Pi on a ChatGPT account's model), so pairToolItems
+	// runs for every account. Codex sends every call answered, so its own
+	// request goes byte for byte.
 	if from == provider.Responses {
-		body = pairToolItems(body)
+		relayed := p.Account == nil || p.Account.Agent != "codex"
+		body = mendToolItems(body, relayed, relayed)
 	}
 	if from == provider.Chat {
 		// a call kept with an empty id, which a strict upstream turns

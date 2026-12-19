@@ -812,26 +812,31 @@ func toolResultItem(t string) bool {
 // whole exchanges stays where it is, and a request with nothing inside a
 // run comes back byte for byte.
 func joinToolRuns(body []byte) []byte {
+	var t *toolItems
+	b, _ := joinToolRunsIn(body, &t)
+	return b
+}
+
+// joinToolRunsIn is joinToolRuns of body, read as *t (toolItemsOf);
+// changed says the body it gives is a new one.
+func joinToolRunsIn(body []byte, t **toolItems) ([]byte, bool) {
 	if !bodyHas(body, `_call"`) {
-		return body
+		return body, false
 	}
-	var q map[string]json.RawMessage
-	if decodeJSONView(body, &q) != nil {
-		return body
+	read := toolItemsOf(body, t)
+	if read == nil {
+		return body, false
 	}
-	input, isList := inputList(q["input"])
-	if !isList {
-		return body
-	}
+	q, input := read.q, read.input
 	type item struct {
-		Type   string `json:"type"`
-		Role   string `json:"role"`
-		CallID string `json:"call_id"`
+		Type   string
+		Role   string
+		CallID string
 	}
 	items := make([]item, len(input))
-	for i, raw := range input {
-		if decodeJSONView(raw, &items[i]) != nil {
-			items[i] = item{}
+	for i, it := range read.items {
+		if !it.joinBad {
+			items[i] = item{Type: it.Type, Role: it.Role, CallID: it.CallID}
 		}
 	}
 	result := func(it item) bool { return it.CallID != "" && strings.HasSuffix(it.Type, "_output") }
@@ -903,28 +908,41 @@ func joinToolRuns(body []byte) []byte {
 	}
 	out = append(out, held...)
 	if !moved {
-		return body
+		return body, false
 	}
+	return inputWith(body, q, out)
+}
+
+// inputWith is body, decoded as q, with out as its input; changed is
+// false when it can't be written.
+func inputWith(body []byte, q map[string]json.RawMessage, out []json.RawMessage) ([]byte, bool) {
+	was := q["input"]
 	q["input"], _ = marshalPlain(out)
 	encoded, err := marshalPlain(q)
 	if err != nil {
-		return body
+		q["input"] = was
+		return body, false
 	}
-	return encoded
+	return encoded, true
 }
 
 // orphanedToolOutputs turns a tool result with no call ID into a user message.
 // Codex uses standalone outputs for cross-thread notifications. Backends
 // requiring paired outputs still need the delivered text, without a fake call ID.
 func orphanedToolOutputs(body []byte) []byte {
-	var q map[string]json.RawMessage
-	if decodeJSONView(body, &q) != nil {
-		return body
+	var t *toolItems
+	b, _ := orphanedToolOutputsIn(body, &t)
+	return b
+}
+
+// orphanedToolOutputsIn is orphanedToolOutputs of body, read as *t
+// (toolItemsOf); changed says the body it gives is a new one.
+func orphanedToolOutputsIn(body []byte, t **toolItems) ([]byte, bool) {
+	read := toolItemsOf(body, t)
+	if read == nil {
+		return body, false
 	}
-	input, isList := inputList(q["input"])
-	if !isList {
-		return body
-	}
+	q, input := read.q, read.input
 	changed := false
 	out := make([]json.RawMessage, 0, len(input))
 	var pending []json.RawMessage
@@ -933,13 +951,9 @@ func orphanedToolOutputs(body []byte) []byte {
 		out = append(out, pending...)
 		pending = nil
 	}
-	for _, raw := range input {
-		var item struct {
-			Type   string          `json:"type"`
-			CallID string          `json:"call_id"`
-			Output json.RawMessage `json:"output"`
-		}
-		if decodeJSONView(raw, &item) != nil {
+	for i, raw := range input {
+		item := read.items[i]
+		if item.bad {
 			flush()
 			inCalls = false
 			out = append(out, raw)
@@ -988,14 +1002,9 @@ func orphanedToolOutputs(body []byte) []byte {
 	}
 	flush()
 	if !changed {
-		return body
+		return body, false
 	}
-	q["input"], _ = marshalPlain(out)
-	encoded, err := marshalPlain(q)
-	if err != nil {
-		return body
-	}
-	return encoded
+	return inputWith(body, q, out)
 }
 
 // pairToolItems gives a Responses request's tool call that no result after
@@ -1022,25 +1031,30 @@ func orphanedToolOutputs(body []byte) []byte {
 // (previous_response_id) stays as it is. A request whose every call is
 // answered after it comes back byte for byte.
 func pairToolItems(body []byte) []byte {
+	var t *toolItems
+	b, _ := pairToolItemsIn(body, &t)
+	return b
+}
+
+// pairToolItemsIn is pairToolItems of body, read as *t (toolItemsOf);
+// changed says the body it gives is a new one.
+func pairToolItemsIn(body []byte, t **toolItems) ([]byte, bool) {
 	if !bodyHas(body, `_call"`) {
-		return body
+		return body, false
 	}
-	var q map[string]json.RawMessage
-	if decodeJSONView(body, &q) != nil {
-		return body
+	read := toolItemsOf(body, t)
+	if read == nil {
+		return body, false
 	}
-	input, isList := inputList(q["input"])
-	if !isList {
-		return body
-	}
+	q, input := read.q, read.input
 	type item struct {
-		Type   string `json:"type"`
-		CallID string `json:"call_id"`
+		Type   string
+		CallID string
 	}
 	items := make([]item, len(input))
-	for i, raw := range input {
-		if decodeJSONView(raw, &items[i]) != nil {
-			items[i] = item{}
+	for i, it := range read.items {
+		if !it.bad {
+			items[i] = item{Type: it.Type, CallID: it.CallID}
 		}
 	}
 	// resultOf is the kind of result a call of type t is answered by, ""
@@ -1100,7 +1114,7 @@ func pairToolItems(body []byte) []byte {
 		}
 	}
 	if len(owed) == 0 {
-		return body
+		return body, false
 	}
 	exchange := func(t string) bool {
 		return toolCallItem(t) || toolResultItem(t)
@@ -1129,12 +1143,7 @@ func pairToolItems(body []byte) []byte {
 			due = nil
 		}
 	}
-	q["input"], _ = marshalPlain(out)
-	encoded, err := marshalPlain(q)
-	if err != nil {
-		return body
-	}
-	return encoded
+	return inputWith(body, q, out)
 }
 
 // withoutSearchCalls is a Responses request with its input's
@@ -2013,13 +2022,13 @@ func buildResponses(r *Request, model, host string, rejectTemp bool) []byte {
 	// a strict upstream reads the run as ended there and refuses the
 	// call's own answer "No tool output found for tool call <id>", every
 	// turn of the conversation after (#7975)
-	b = joinToolRuns(b)
-	// a call the client left unanswered (a turn it interrupted) gets its
-	// synthetic result, as buildChat's pairToolMessages and
+	//
+	// and a call the client left unanswered (a turn it interrupted) gets
+	// its synthetic result, as buildChat's pairToolMessages and
 	// buildAnthropic's pairToolBlocks give one: the Responses API refuses
 	// the lone call, "No tool output found for function call <id>", on
 	// every turn after it too (#2222)
-	return pairToolItems(b)
+	return mendToolItems(b, true, false)
 }
 
 // responsesTool is t as a Responses function tool. strict is said, as
