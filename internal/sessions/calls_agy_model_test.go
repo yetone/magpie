@@ -59,7 +59,12 @@ func putAgyModelTranscript(t *testing.T) string {
 // deployment name the Antigravity app's rows carry (#2190), with a
 // last_step_index that names no step of the transcript. Step 1 has no
 // steps row, so its generator's own last_step_index names its model.
-func putAgyModelDB(t *testing.T, dir string) {
+func putAgyModelDB(t *testing.T, dir string) { putAgyModelDBServing(t, dir, "") }
+
+// putAgyModelDBServing is putAgyModelDB with generator 0 made here to
+// name served (its field 1.19) for step 1 instead of the real row, when
+// served isn't empty.
+func putAgyModelDBServing(t *testing.T, dir, served string) {
 	t.Helper()
 	conv := filepath.Join(dir, "conversations")
 	if err := os.MkdirAll(conv, 0o755); err != nil {
@@ -97,6 +102,10 @@ func putAgyModelDB(t *testing.T, dir string) {
 	}
 	kv := append(field(1, []byte("last_step_index")), field(2, []byte("40"))...)
 	gen1 := field(1, append(field(19, []byte("gemini-3.8-flash-n")), field(20, kv)...))
+	if served != "" {
+		kv := append(field(1, []byte("last_step_index")), field(2, []byte("0"))...)
+		gen0 = field(1, append(field(19, []byte(served)), field(20, kv)...))
+	}
 	for i, g := range [][]byte{gen0, gen1} {
 		if _, err := db.Exec("INSERT INTO gen_metadata (idx, data, size) VALUES (?, ?, ?)", i, g, len(g)); err != nil {
 			t.Fatal(err)
@@ -190,4 +199,68 @@ func TestAgyUnreadableDB(t *testing.T) {
 	if len(got) != 2 || got[0].Model != "" || got[1].Model != "" {
 		t.Fatalf("%+v", got)
 	}
+}
+
+// agyAskedTranscript is agyModelTranscript as a newer agy writes it: step
+// 1 names the model the user picked after created_at, as every model step
+// with tokens in this Mac's transcripts does (agy up to 1.6.1, 11-12 to
+// 12-18: "model":"gemini-4-neon-high"), and step 2 names none, as agy
+// 1.2.16's steps don't.
+var agyAskedTranscript = strings.Replace(agyModelTranscript,
+	`"created_at":"2026-11-12T07:24:50Z","input_tokens"`,
+	`"created_at":"2026-11-12T07:24:50Z","model":"gemini-4-neon-high","input_tokens"`, 1)
+
+// huipeng on Discord: agy's own calls showed an empty Requested and only
+// Served. A step's transcript line names the model asked for
+// (gemini-4-neon-high) and its database the one that served it
+// (gemini-4-neon-control, as huipeng's did); the call keeps each where
+// the other readers do, Requested and Model. A step whose line names none
+// keeps no Requested, and a database that can't be read leaves the
+// asked-for model alone.
+func TestAgyCallsNameTheModelAskedFor(t *testing.T) {
+	if !strings.Contains(agyAskedTranscript, `"model":"gemini-4-neon-high"`) {
+		t.Fatal("the fixture's step names no model")
+	}
+	put := func(t *testing.T) string {
+		dir := putAgyModelTranscript(t)
+		logs := filepath.Join(dir, "brain", agyModelConv, ".system_generated", "logs")
+		if err := os.WriteFile(filepath.Join(logs, "transcript_full.jsonl"), []byte(agyAskedTranscript), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		Reset()
+		return dir
+	}
+	type m struct{ requested, model string }
+	models := func(got []Call) []m {
+		var out []m
+		for _, c := range got {
+			out = append(out, m{c.Requested, c.Model})
+		}
+		return out
+	}
+
+	t.Run("database read", func(t *testing.T) {
+		dir := put(t)
+		putAgyModelDBServing(t, dir, "gemini-4-neon-control")
+		got := agyCallsNow()
+		want := []m{{"gemini-4-neon-high", "gemini-4-neon-control"}, {"", "gemini-3.8-flash"}}
+		if !slices.Equal(models(got), want) {
+			t.Fatalf("got %+v, want %+v", models(got), want)
+		}
+		if got[0].Tokens != (Tokens{Input: 11519, Output: 781}) {
+			t.Fatalf("step 1's tokens: %+v", got[0].Tokens)
+		}
+	})
+	t.Run("database unreadable", func(t *testing.T) {
+		dir := put(t)
+		conv := filepath.Join(dir, "conversations")
+		os.MkdirAll(conv, 0o755)
+		if err := os.WriteFile(filepath.Join(conv, agyModelConv+".db"), []byte("SQLite format 3\x00"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		want := []m{{"gemini-4-neon-high", ""}, {"", ""}}
+		if got := models(agyCallsNow()); !slices.Equal(got, want) {
+			t.Fatalf("got %+v, want %+v", got, want)
+		}
+	})
 }

@@ -35,19 +35,30 @@ import (
 // began, to the second. A transcript an older agy wrote has the same lines
 // without the token fields; they are left out, not counted as zero.
 //
-// The step names no model, nor the account. The model is in the
-// conversation's database, conversations/<conversation id>.db beside
-// brain/, the layout the Antigravity app keeps (antigravity_app.go: agy's
-// language server is the app's): a step's metadata field 20.3 is its
-// generator's gen_metadata idx, and the generator's field 1.19 the served
-// model's id ("gemini-4-argon"; agy 1.5.6's real rows on #3147 and #4805).
-// A generator also names the step it answered in its field 1.20, a list of
-// {1 key, 2 value}: "last_step_index" n is step n+1, which stands when the
-// step's own row can't be read. A call whose model can't be read keeps
-// none (DvnT662 on X: Usage → Requests showed agy's own calls with no
-// model). The provider stays unknown. A step agy sent through magpie is
-// the gateway's to count: usage's matcher pairs it with the gateway's
-// record by its tokens and time (agy sends no session header).
+// A newer agy's step names the model the user picked, level and all, after
+// created_at: "model":"gemini-4-neon-high" (all 162 model steps with tokens
+// in this Mac's transcripts of 11-12 to 12-18, agy up to 1.6.1). That is
+// the call's Requested, as Claude Code's identity note is (huipeng on
+// Discord: Usage → Requests showed agy's own calls with an empty Requested
+// and only Served, across 322 conversations whose every step named its
+// model). A step that names none, as agy 1.2.16's above, leaves Requested
+// empty. The step names no account.
+//
+// The model that served the step is in the conversation's database,
+// conversations/<conversation id>.db beside brain/, the layout the
+// Antigravity app keeps (antigravity_app.go: agy's language server is the
+// app's): a step's metadata field 20.3 is its generator's gen_metadata idx,
+// and the generator's field 1.19 the served model's id ("gemini-4-argon";
+// agy 1.5.6's real rows on #3147 and #4805; this Mac's gemini-4-neon for a
+// step that asked for gemini-4-neon-high). That is the call's Model, which
+// the ledger reads as served. A generator also names the step it answered
+// in its field 1.20, a list of {1 key, 2 value}: "last_step_index" n is
+// step n+1, which stands when the step's own row can't be read. A call
+// whose served model can't be read keeps none there (DvnT662 on X: Usage →
+// Requests showed agy's own calls with no model), and is named by its
+// Requested alone. The provider stays unknown. A step agy sent through
+// magpie is the gateway's to count: usage's matcher pairs it with the
+// gateway's record by its tokens and time (agy sends no session header).
 //
 // How long a step's call took, and how long to its first token, are its
 // steps row's too (stepTimesOf; guyng35955 on X: Usage → Requests had no
@@ -325,6 +336,7 @@ type agyStep struct {
 	Step      *int   `json:"step_index"`
 	Source    string `json:"source"`
 	CreatedAt string `json:"created_at"`
+	Model     string `json:"model"` // the model asked for; a newer agy's only
 	Input     *int   `json:"input_tokens"`
 	CacheRead *int   `json:"cache_read_tokens"`
 	Output    *int   `json:"output_tokens"`
@@ -388,7 +400,7 @@ func agyCall(st *callFile, s agyStep) (Call, bool) {
 	if err != nil {
 		return Call{}, false
 	}
-	c := Call{Agent: "agy", Time: t, Session: st.Session, File: st.Path, Tokens: Tokens{Input: *s.Input, Output: *s.Output}}
+	c := Call{Agent: "agy", Time: t, Session: st.Session, File: st.Path, Requested: st.str(strings.TrimSpace(s.Model)), Tokens: Tokens{Input: *s.Input, Output: *s.Output}}
 	if s.CacheRead != nil {
 		c.CacheRead = *s.CacheRead
 	}

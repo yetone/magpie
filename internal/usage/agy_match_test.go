@@ -89,3 +89,41 @@ func TestAntigravityAppCallThroughMagpieCountedOnce(t *testing.T) {
 		t.Error("an app call made straight to Google was taken for the gateway's")
 	}
 }
+
+// huipeng on Discord: agy's own calls showed an empty Requested and only
+// Served. Its transcript names the model asked for and its database the
+// one that served it (sessions' agyCall); a row asks, sends and prices by
+// the first and serves the second. gemini-4-neon-high served as
+// gemini-4-neon (this Mac's agy) is that model at that level, no swap. A
+// call whose step named no model (an older agy) is as it was, and one
+// whose served model couldn't be read is named by the one asked for.
+func TestLedgerAgyLogModels(t *testing.T) {
+	now := time.Now()
+	logs := []sessions.Call{
+		{Time: now.Add(-time.Minute), Agent: "agy", Session: "a", Model: "gemini-4-neon", Requested: "gemini-4-neon-high", Tokens: sessions.Tokens{Input: 16963, Output: 848}},
+		{Time: now.Add(-2 * time.Minute), Agent: "agy", Session: "b", Model: "gemini-4-argon", Tokens: sessions.Tokens{Input: 11519, Output: 781}},
+		{Time: now.Add(-3 * time.Minute), Agent: "agy", Session: "c", Requested: "gemini-4-hydrogen-low", Tokens: sessions.Tokens{Input: 900, CacheRead: 100, Output: 40}},
+	}
+	rows, _, _, _ := ledgerWith(now.Add(-time.Hour), Filter{}, nil, logs)
+	type m struct {
+		req, sent, served string
+		swapped           bool
+	}
+	var got []m
+	for _, r := range rows {
+		got = append(got, m{r.Requested, r.Model, r.Served, r.Swapped})
+	}
+	want := []m{
+		{"gemini-4-neon-high", "gemini-4-neon-high", "gemini-4-neon", false},
+		{"", "gemini-4-argon", "gemini-4-argon", false},
+		{"gemini-4-hydrogen-low", "gemini-4-hydrogen-low", "", false},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("row %d: got %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
