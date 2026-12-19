@@ -916,7 +916,7 @@ func (s *Server) imagesWithDefaultFormat(edit bool, format string) http.HandlerF
 			// a group's next member is asked as a chat's would be: while
 			// this one's vendor fails, is out of quota or doesn't serve the
 			// model; a refusal of the request itself is the request's
-			if err == nil || ctx.Err() != nil || i+1 == len(tries) || !retryable(code, []byte(err.Error())) {
+			if err == nil || ctx.Err() != nil || i+1 == len(tries) || !retryableOn(drew, code, []byte(err.Error())) {
 				break
 			}
 			skipped = append(skipped, m.Provider.ID+"/"+m.Model+": "+err.Error())
@@ -1413,7 +1413,7 @@ func (s *Server) drawOnAccounts(ctx context.Context, r *http.Request, p provider
 		if err != nil && ctx.Err() == nil {
 			restDrawer(c, code, err.Error())
 		}
-		if err == nil || ctx.Err() != nil || i+1 == len(cs) || !accountRefusedDrawing(code) && !keyLacksModel(code, err) {
+		if err == nil || ctx.Err() != nil || i+1 == len(cs) || !accountRefusedDrawing(code) && !keyLacksModel(code, err) && !arkAccountOut(c.p, code, []byte(err.Error())) {
 			break
 		}
 	}

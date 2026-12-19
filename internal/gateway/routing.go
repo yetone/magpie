@@ -901,6 +901,11 @@ func failureOf(c candidate, status int, body []byte) string {
 	if dashScopeRate(c.p, status, body) {
 		return failRate
 	}
+	if arkAccountOut(c.p, status, body) {
+		// Volcengine Ark's plan expired or its balance overdue: the
+		// account's money, not the model or the request (ark_subscription.go)
+		return failCredit
+	}
 	if grokBalanceOut(c.p, status, body) || copilotQuotaOut(c.p, status, body) || vercelPassOut(c.p, status, body) != "" {
 		return failQuota
 	}

@@ -1303,7 +1303,7 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 		// a group's next member is asked as a chat's would be: while this
 		// one can't make videos, its vendor fails, is out of quota or
 		// doesn't serve the model; a refusal of the request is the request's
-		if err == nil || ctx.Err() != nil || i+1 == len(tries) || !v.unfit && !retryable(code, []byte(err.Error())) {
+		if err == nil || ctx.Err() != nil || i+1 == len(tries) || !v.unfit && !retryableOn(v.p, code, []byte(err.Error())) {
 			break
 		}
 		skipped = append(skipped, m.Provider.ID+"/"+m.Model+": "+err.Error())

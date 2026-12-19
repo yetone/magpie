@@ -4770,7 +4770,7 @@ func (h *holdWriter) failed() bool {
 	if h.refused {
 		return true
 	}
-	return h.code() >= 400 && (retryable(h.code(), h.errBody()) || h.modelState || wbModelState(h.p, h.code(), h.errBody()) || h.listedOnly())
+	return h.code() >= 400 && (retryableOn(h.p, h.code(), h.errBody()) || h.modelState || wbModelState(h.p, h.code(), h.errBody()) || h.listedOnly())
 }
 
 // listedOnly says a held error is asked again only at the user's word:
