@@ -301,11 +301,10 @@ func TestBoundedAnswersBeforeItsBacklog(t *testing.T) {
 
 // A request isn't held for text of its own the model won't read before
 // the request's bound, at the speed it reads at: it goes with the rules'
-// masking of that text, as at the bound, but at once, and the model
-// reads it after. What there is time for is still read first. Before,
-// a request waited out its bound (masking's 2s, or the 15s of a model
-// the user turned on) for a long text it was always going to send
-// without the model's finds.
+// masking of what it adds, as at the bound, but at once, and the model
+// reads it after. Before 12-19, a request waited for the newest of it
+// that fit at 1.5 times that speed, and the bound cut it in that read
+// (MoChou: a median of 2019 ms at masking's 2s wait).
 func TestRequestDoesntWaitForTextItHasNoTimeFor(t *testing.T) {
 	r := newReader(t, guardChunk)
 	// the model reads 3 KB in no less than a second: 3 KB a second at most
@@ -329,8 +328,8 @@ func TestRequestDoesntWaitForTextItHasNoTimeFor(t *testing.T) {
 		t.Fatal(err)
 	}
 	slow.Store(false)
-	// 100 KB: 33s at that speed, past the request's 10s even 1.5 times
-	// as fast; read in a second or two once the model is fast again
+	// 100 KB: 33s at that speed, past the request's 10s; read in a second
+	// or two once the model is fast again
 	big := varied("big", 100<<10)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -342,15 +341,80 @@ func TestRequestDoesntWaitForTextItHasNoTimeFor(t *testing.T) {
 		t.Fatal("the request waited out its bound")
 	}
 	var p *Partial
-	if !errors.As(res.err, &p) || p.Missing != 1 || !errors.Is(res.err, context.DeadlineExceeded) {
+	if !errors.As(res.err, &p) || p.Missing != 2 || !errors.Is(res.err, context.DeadlineExceeded) {
 		t.Fatalf("the answer: %v", res.err)
 	}
-	if len(res.got) != 2 || len(res.got[0]) != 1 || res.got[1] != nil {
+	if len(res.got) != 2 || res.got[0] != nil || res.got[1] != nil {
 		t.Fatalf("the answers: %v", res.got)
 	}
 	// read after the request, to its bound
 	r.readers.Wait()
-	if _, miss := r.known([]string{big}, nil); len(miss) != 0 {
-		t.Fatal("the text wasn't read after the request")
+	if _, miss := r.known(texts, nil); len(miss) != 0 {
+		t.Fatal("the texts weren't read after the request")
 	}
+}
+
+// What a request adds that the model reads in time is waited for, all
+// of it: a request of a few lines is read whole before it goes.
+func TestRequestWaitsForTextItHasTimeFor(t *testing.T) {
+	r := newReader(t, guardChunk)
+	r.during = func(int) { time.Sleep(10 * time.Millisecond) }
+	if _, err := r.find(context.Background(), []string{filler("warm", 3000)}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(Bounded(context.Background()), 10*time.Second)
+	defer cancel()
+	texts := []string{"Alice wrote a line", filler("Alice in a tool's output", 2000)}
+	res := await(t, readAsync(r, ctx, texts), make(chan struct{}), "the model")
+	if res.err != nil {
+		t.Fatal(res.err)
+	}
+	for i, fs := range res.got {
+		if len(fs) == 0 {
+			t.Fatalf("text %d wasn't read: %v", i, fs)
+		}
+	}
+}
+
+// A request whose turn doesn't come in time for what it adds goes when
+// it no longer would, not at its bound: another request's chunk holds
+// the model's one turn past it. Before, it sat in the queue to its
+// bound.
+func TestRequestDoesntWaitForATurnTooLate(t *testing.T) {
+	r := newReader(t, guardChunk)
+	// 3 KB a second
+	r.during = func(int) { time.Sleep(time.Second) }
+	if _, err := r.find(context.Background(), []string{filler("warm", 3000)}); err != nil {
+		t.Fatal(err)
+	}
+	gate := make(chan struct{})
+	var gated atomic.Bool
+	r.during = func(n int) {
+		r.mu.Lock()
+		c := r.asked[n-1]
+		r.mu.Unlock()
+		if strings.Contains(c, "Alice in X") && gated.CompareAndSwap(false, true) {
+			<-gate
+		}
+	}
+	bg, stop := context.WithTimeout(context.Background(), time.Minute)
+	defer stop()
+	x := readAsync(r, bg, []string{filler("Alice in X", 3000)})
+	waitUntil(t, "X's read", gated.Load)
+	// 6 KB, 2s of the model's, and a chunk's wait for the turn: in time
+	// if the turn comes in 2.1s of the request's 5s
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	res := await(t, readAsync(r, ctx, []string{varied("Alice in Y", 6000)}), gate, "the turn")
+	close(gate)
+	if res.left < time.Second {
+		t.Fatalf("the request waited for the turn to %v before its bound", res.left)
+	}
+	if !errors.Is(res.err, errWontFit) {
+		t.Fatalf("the answer: %v", res.err)
+	}
+	if res := <-x; res.err != nil {
+		t.Fatal(res.err)
+	}
+	r.readers.Wait()
 }
