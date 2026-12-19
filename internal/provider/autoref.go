@@ -250,6 +250,8 @@ func spelledIn(g Group, same map[string]string) string {
 			own = append(own, lastPart(windowless(m)))
 		} else if v := unprefixedOf(pid, m); v != "" && "auto-"+Slug(mergeName(v)) == g.ID {
 			alike = append(alike, v) // Kimi Code's k3.1-pro: kimi-k3.1-pro
+		} else if v := foundAsOf(pid, m); v != "" && "auto-"+Slug(mergeName(v)) == g.ID {
+			alike = append(alike, v) // AutoClaw's zai_glm-5.3-flash, Qoder's gmodel
 		}
 	}
 	// an id a relay lists as its display name ("GPT-6 Sol") is no id to

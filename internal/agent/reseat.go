@@ -202,7 +202,9 @@ func sameModel(opts []Option, ref, agent string) Option {
 				continue
 			}
 			pid, m, _ := strings.Cut(o.Ref, "/")
-			if provider.AutoGroupOf(pid, m) != gid {
+			// or the group the model's own id made before it merged by
+			// another (provider.AutoGroupID: Qoder's gmodel, now GLM-5.3's)
+			if provider.AutoGroupOf(pid, m) != gid && provider.AutoGroupID(m) != gid {
 				continue
 			}
 			if provider.IsOwn(pid, agent) {
