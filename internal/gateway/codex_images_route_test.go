@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
@@ -231,5 +232,34 @@ func TestCodexImagesFallBackWithoutAnImageModel(t *testing.T) {
 	}
 	if !strings.Contains(l.String(), "codex images: the conversation's provider Relay has no image model gpt-image-2; drawn on the ChatGPT accounts as before") {
 		t.Fatalf("log: %s", l)
+	}
+}
+
+// Codex reads b64_json without asking for a response_format. A caller
+// restricted to one model goes through the images API even on a keyed relay.
+func TestCodexImagesInlineRelayURLs(t *testing.T) {
+	s, px := relayed(t, func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"created":1,"data":[{"url":"http://files.test/bird.png"}]}`)
+	})
+	px.files["/bird.png"] = pngBytes
+	const model = "relay/gpt-image-2.5-sunburst"
+	setCodexImages(t, model)
+	who := access.Identity{Models: []string{model}}
+	for _, path := range []string{"/images/generations", "/images/edits"} {
+		body := `{"model":"gpt-image-2","prompt":"a magpie"}`
+		if path == "/images/edits" {
+			body = codexImageAsk
+		}
+		r := httptest.NewRequest(http.MethodPost, CodexPath+path, nil)
+		r.Header.Set("Content-Type", "application/json")
+		r = r.WithContext(access.WithIdentity(r.Context(), who))
+		w := httptest.NewRecorder()
+		if !s.codexDrawsWhereSet(w, r, path, []byte(body)) {
+			t.Fatalf("%s: did not route to the relay", path)
+		}
+		var answer fetchedAnswer
+		if err := json.Unmarshal(w.Body.Bytes(), &answer); err != nil || w.Code != 200 || len(answer.Data) != 1 || answer.Data[0].B64 != base64.StdEncoding.EncodeToString(pngBytes) {
+			t.Errorf("%s: %d %.300s", path, w.Code, w.Body.String())
+		}
 	}
 }

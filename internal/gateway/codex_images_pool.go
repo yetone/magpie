@@ -47,6 +47,6 @@ func (s *Server) codexDrawsOnPool(w http.ResponseWriter, r *http.Request, rest s
 	r2.Header.Del("Content-Encoding")
 	r2.Header.Del("Content-Length")
 	r2.Header.Set("Content-Type", "application/json")
-	s.images(rest == "/images/edits")(w, r2)
+	s.imagesWithDefaultFormat(rest == "/images/edits", "b64_json")(w, r2)
 	return true
 }

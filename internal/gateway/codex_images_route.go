@@ -63,7 +63,7 @@ func (s *Server) codexDrawsWhereSet(w http.ResponseWriter, r *http.Request, rest
 	r2 := codexImagesRequest(r, "/v1"+rest, withModel(body, p.ID+"/"+model), nil)
 	// magpie's images API is asked as the agent asks it: with Codex's
 	// own headers, never its ChatGPT sign-in
-	s.images(rest == "/images/edits")(w, r2)
+	s.imagesWithDefaultFormat(rest == "/images/edits", "b64_json")(w, r2)
 	return true
 }
 
