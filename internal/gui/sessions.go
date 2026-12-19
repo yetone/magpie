@@ -26,6 +26,7 @@ import (
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/pluginrt"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/sessions"
@@ -1134,16 +1135,39 @@ func warmStart() {
 // The last is Codex's per-thread effort, when there are Codex sessions: a
 // first Codex page after a start read it from the whole ledger while it
 // waited (#2776), and every later ask is answered from what it kept.
+//
+// Each is for a page the window shows: the stats and Codex's effort for
+// Sessions and Usage › Sessions, the requests for Usage. With both
+// built-ins off there is nothing to warm (royce on Discord: every
+// built-in off, ~500 MB). With a 250k-row ledger the warm-up for pages
+// nobody could open took magpie to a 374 MB peak footprint and held
+// 145 MB two minutes after the start; without it, 121 MB and 79 MB.
+// Turned on later, a page's first ask reads what it needs.
 func warmSteps() []func() {
-	return []func(){
-		func() { warmStats(0, 30) },
-		func() { underTightGC(func() { usage.QueryPage(usage.All, usage.Filter{}, 0, 50) }) },
-		func() {
+	sess, use := pageShown("sessions"), pageShown("usage")
+	var steps []func()
+	if sess || use {
+		steps = append(steps, func() { warmStats(0, 30) })
+	}
+	if use {
+		steps = append(steps, func() { underTightGC(func() { usage.QueryPage(usage.All, usage.Filter{}, 0, 50) }) })
+	}
+	if sess || use {
+		steps = append(steps, func() {
 			if slices.ContainsFunc(statsFor(0).Keys, func(k string) bool { return strings.HasPrefix(k, "codex:") }) {
 				underTightGC(warmCodexEffort)
 			}
-		},
+		})
 	}
+	return steps
+}
+
+// pageShown is whether the built-in plugin id is on, so the window shows
+// its page: before the runtime's first Refresh, every one is. A var for
+// tests.
+var pageShown = func(id string) bool {
+	rt := pluginrt.Running()
+	return rt == nil || rt.Active(id)
 }
 
 // warmCodexEffort reads what the Sessions page's Codex rows ask for.
