@@ -236,7 +236,7 @@ func TestArkDecisionModelChatsToo(t *testing.T) {
 		t.Error("no longer offered as a classifier")
 	}
 	// a chat group can hold it beside other chat models
-	if err := cleanDecisionGroup(&Group{Name: "g", Members: []string{"ark/" + ArkDecision, "ark/glm-4-7-251222"}}, nil); err != nil {
+	if err := cleanDecisionGroup(nil, &Group{Name: "g", Members: []string{"ark/" + ArkDecision, "ark/glm-4-7-251222"}}, nil); err != nil {
 		t.Errorf("chat group: %v", err)
 	}
 	// System One alone: the decision-only preset, Bailian's, and one the

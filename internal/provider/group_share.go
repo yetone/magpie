@@ -701,7 +701,9 @@ func memberHere(entries []Entry, all []Group, m string) string {
 	m, _ = MemberAccount(m) // another magpie's account, never this one's
 	model, effort := memberEffortIn(entries, m)
 	if gid, ok := strings.CutPrefix(model, GroupPrefix); ok {
-		if slices.ContainsFunc(all, func(g Group) bool { return g.ID == gid && !g.Hidden }) {
+		// one magpie found here under another id since is the same
+		// model's still (linkedSub)
+		if _, ok := linkedSub(entries, all, gid); ok {
 			return m
 		}
 		return ""

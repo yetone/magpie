@@ -1153,10 +1153,10 @@ func groupUses() map[string][]string {
 // the model's name; ok is false for one no provider serves now.
 func memberLabel(id string, names map[string]provider.Entry) (string, bool) {
 	if gid, ok := strings.CutPrefix(id, provider.GroupPrefix); ok {
-		for _, g := range provider.Groups() {
-			if g.ID == gid && !g.Hidden {
-				return "routing group " + g.Name + " · " + routingName(g.Routing) + " · " + strings.Join(g.Members, ", "), true
-			}
+		// as a group in a group has it: a group magpie found, linked to
+		// its model under the ids magpie finds it by now
+		if g, _, ok := provider.LinkedGroup(gid); ok {
+			return "routing group " + g.Name + " · " + routingName(g.Routing) + " · " + strings.Join(g.Members, ", "), true
 		}
 		return "", false
 	}

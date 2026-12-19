@@ -949,7 +949,8 @@ func SetAutoGroups(on bool) error {
 		return nil
 	}
 	if !on {
-		if err := foundHeld(groupsIn(providerEntries()), func(Group) bool { return true }); err != nil {
+		entries := providerEntries()
+		if err := foundHeld(entries, groupsIn(entries), func(Group) bool { return true }); err != nil {
 			return err
 		}
 	}
@@ -961,10 +962,11 @@ func SetAutoGroups(on bool) error {
 // says) that a group of the user's has in it, or classifies with: it
 // would lose them unsaid, so they are taken out first, as DeleteGroup
 // keeps one. nil when none of the user's holds one.
-func foundHeld(all []Group, gone func(Group) bool) error {
+func foundHeld(entries []Entry, all []Group, gone func(Group) bool) error {
+	// it, or one it is linked to (linkedFound): a release of its model
+	// magpie tells apart now
 	found := func(ref string) bool {
-		gid, ok := strings.CutPrefix(ref, GroupPrefix)
-		return ok && slices.ContainsFunc(all, func(o Group) bool { return o.ID == gid && o.Auto && !o.Hidden && gone(o) })
+		return slices.ContainsFunc(all, func(o Group) bool { return o.Auto && !o.Hidden && gone(o) && linksTo(entries, all, ref, o.ID) })
 	}
 	var held []string
 	for _, g := range all {
@@ -1013,7 +1015,7 @@ func SetAutoGroupsOfOne(on bool) error {
 	if !on {
 		entries := providerEntries()
 		two := foundGroupsOf(entries, 2)
-		if err := foundHeld(groupsIn(entries), func(g Group) bool {
+		if err := foundHeld(entries, groupsIn(entries), func(g Group) bool {
 			return !slices.ContainsFunc(two, func(o Group) bool { return o.ID == g.ID })
 		}); err != nil {
 			return err
@@ -2079,14 +2081,16 @@ func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(
 		redact = RedactWith(redact, g.Redact)
 		for _, id := range g.routes() {
 			if gid, ok := strings.CutPrefix(id, GroupPrefix); ok {
-				sub, ok := groupOf(all, gid)
-				if !ok || sub.Disabled || slices.Contains(in, gid) || len(via) >= maxNest {
+				// a found group stays linked to its model however magpie
+				// finds it now (linkedSub)
+				sub, ok := linkedSub(entries, all, gid)
+				if !ok || sub.Disabled || slices.Contains(in, gid) || slices.Contains(in, sub.ID) || len(via) >= maxNest {
 					continue // gone, switched off, a loop, or deeper than anyone nests
 				}
 				// its own copy: all may be the groups held (sharedGroupsIn),
 				// and a member's Via and EffortMap are its caller's
 				sub = cloneGroup(sub).Within(g)
-				walk(sub, append(slices.Clone(path), id), append(slices.Clone(via), sub.Live()), append(slices.Clone(in), gid), redact)
+				walk(sub, append(slices.Clone(path), id), append(slices.Clone(via), sub.Live()), append(slices.Clone(in), gid, sub.ID), redact)
 				continue
 			}
 			model, effort := memberEffortIn(entries, id)
@@ -3016,12 +3020,12 @@ func cleanGroup(g Group, f file, whole bool) (Group, error) {
 	for i := range g.Rules {
 		g.Rules[i].MapUses(func(u string) string { return cleanMember(entries, strings.TrimSpace(u)) })
 	}
-	if err := groupsInGroup(g, groupsIn(entries)); err != nil {
+	if err := groupsInGroup(entries, g, groupsIn(entries)); err != nil {
 		return Group{}, err
 	}
 	// decision models make a group of their own, asked at /v1/systemone,
 	// never one with models that hold conversations (decide_group.go)
-	if err := cleanDecisionGroup(&g, groupsIn(entries)); err != nil {
+	if err := cleanDecisionGroup(entries, &g, groupsIn(entries)); err != nil {
 		return Group{}, err
 	}
 	if !GroupRouting(g.Routing) {
@@ -3163,7 +3167,7 @@ func cleanGroupAccounts(in, was []string) ([]string, error) {
 // groupsInGroup checks the groups a group has in it: each one magpie has,
 // and none that has the group in it, however deep — the group would be
 // in itself, and a request to it would go round for ever.
-func groupsInGroup(g Group, all []Group) error {
+func groupsInGroup(entries []Entry, g Group, all []Group) error {
 	for _, id := range g.Members {
 		gid, ok := strings.CutPrefix(id, GroupPrefix)
 		if !ok {
@@ -3172,15 +3176,20 @@ func groupsInGroup(g Group, all []Group) error {
 		if gid == g.ID {
 			return fmt.Errorf("%s can't be in itself", g.Name)
 		}
-		sub, ok := groupOf(all, gid)
+		// a found group as it is linked (linkedSub): one whose id a
+		// release or a merge changed is still its model's
+		sub, ok := linkedSub(entries, all, gid)
 		if !ok {
 			return fmt.Errorf("magpie has no group %q to put in %s", gid, g.Name)
 		}
-		if way := wayTo(all, sub, g.ID, nil); way != nil {
+		if sub.ID == g.ID {
+			return fmt.Errorf("%s can't be in itself", g.Name)
+		}
+		if way := wayTo(entries, all, sub, g.ID, nil); way != nil {
 			return fmt.Errorf("%s can't be in %s: %s is in it already (%s), so %s would be in itself",
 				sub.Name, g.Name, g.Name, strings.Join(append(append([]string{sub.ID}, way...), g.ID), " ⊃ "), g.Name)
 		}
-		if d := depthOf(all, sub, nil); d+1 > maxNest {
+		if d := depthOf(entries, all, sub, nil); d+1 > maxNest {
 			return fmt.Errorf("%s has groups in it %d deep; a group in a group goes at most %d deep", sub.Name, d, maxNest)
 		}
 	}
@@ -3190,7 +3199,7 @@ func groupsInGroup(g Group, all []Group) error {
 // wayTo is the groups from g down to the group id, when g has it in it
 // however deep (its first step first, the id itself left out); nil when
 // it hasn't.
-func wayTo(all []Group, g Group, id string, in []string) []string {
+func wayTo(entries []Entry, all []Group, g Group, id string, in []string) []string {
 	for _, m := range g.Members {
 		gid, ok := strings.CutPrefix(m, GroupPrefix)
 		if !ok || slices.Contains(in, gid) {
@@ -3199,8 +3208,11 @@ func wayTo(all []Group, g Group, id string, in []string) []string {
 		if gid == id {
 			return []string{}
 		}
-		if sub, ok := groupOf(all, gid); ok {
-			if way := wayTo(all, sub, id, append(slices.Clone(in), g.ID)); way != nil {
+		if sub, ok := linkedSub(entries, all, gid); ok {
+			if sub.ID == id {
+				return []string{gid}
+			}
+			if way := wayTo(entries, all, sub, id, append(slices.Clone(in), g.ID)); way != nil {
 				return append([]string{gid}, way...)
 			}
 		}
@@ -3209,25 +3221,29 @@ func wayTo(all []Group, g Group, id string, in []string) []string {
 }
 
 // depthOf is how deep the groups in g go: 0 when it has none.
-func depthOf(all []Group, g Group, in []string) int {
+func depthOf(entries []Entry, all []Group, g Group, in []string) int {
 	d := 0
 	for _, m := range g.Members {
 		gid, ok := strings.CutPrefix(m, GroupPrefix)
 		if !ok || slices.Contains(in, gid) {
 			continue
 		}
-		if sub, ok := groupOf(all, gid); ok {
-			d = max(d, 1+depthOf(all, sub, append(slices.Clone(in), g.ID)))
+		if sub, ok := linkedSub(entries, all, gid); ok {
+			d = max(d, 1+depthOf(entries, all, sub, append(slices.Clone(in), g.ID)))
 		}
 	}
 	return d
 }
 
-// GroupsWith are the groups that have the group id in them as a member.
+// GroupsWith are the groups that have the group id in them as a member:
+// by its id, or, for a group magpie found, by an id it was found under
+// before (linksTo).
 func GroupsWith(id string) []Group {
+	entries := providerEntries()
+	all := groupsIn(entries)
 	var out []Group
-	for _, g := range groupsIn(providerEntries()) {
-		if !g.Hidden && slices.Contains(g.Members, GroupPrefix+id) {
+	for _, g := range all {
+		if !g.Hidden && g.ID != id && slices.ContainsFunc(g.Members, func(m string) bool { return linksTo(entries, all, m, id) }) {
 			out = append(out, g)
 		}
 	}
