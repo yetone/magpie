@@ -139,7 +139,7 @@ func init() {
 
 	movers[CommandCodePlanID] = &mover{
 		pkg:    "@magpie-community/opencode-commandcode-auth",
-		min:    "0.1.33", // 0.1.33: CommandCode-Session-Id per conversation, required from 2026-12-23 (plugins#2694); earlier mins in git history
+		min:    "0.1.34", // 0.1.34: a model on chat and Responses lists both, so a Responses client goes native; earlier mins in git history
 		agents: []string{CommandCodePlanID},
 		out: func() ([]Moving, error) {
 			var out []Moving
