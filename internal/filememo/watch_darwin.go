@@ -29,6 +29,8 @@ type watcher struct {
 	ofDir  map[string][]string // a folder: its followed files
 	mu     sync.Mutex          // guards closed, for a stop racing Close
 	closed bool
+	seen   func(string) // a followed file changed
+	tell   func()       // after the changes a wake-up found, or the watch lost
 }
 
 // fileID is what tells a file's change: another file put in its place, or
@@ -49,13 +51,13 @@ const (
 
 // watchDirs is a watcher of dirs telling of ours, or the folder it
 // couldn't watch ("" for none: no watcher) and why.
-func watchDirs(dirs, ours map[string]bool) (*watcher, string, error) {
+func watchDirs(dirs, ours map[string]bool, seen func(string), tell func()) (*watcher, string, error) {
 	kq, err := unix.Kqueue()
 	if err != nil {
 		return nil, "", err
 	}
 	unix.CloseOnExec(kq)
-	w := &watcher{kq: kq, dirs: map[int]string{}, files: map[int]string{}, fdOf: map[string]int{}, was: map[string]fileID{}, ofDir: map[string][]string{}}
+	w := &watcher{kq: kq, dirs: map[int]string{}, files: map[int]string{}, fdOf: map[string]int{}, was: map[string]fileID{}, ofDir: map[string][]string{}, seen: seen, tell: tell}
 	// the stop's wake-up (run)
 	if err := w.register(0, unix.EVFILT_USER, 0); err != nil {
 		w.Close()
@@ -145,7 +147,7 @@ func (w *watcher) run(ctx context.Context) {
 		}
 		if err != nil {
 			log.Printf("filememo: watching for changes: %v", err)
-			wake()
+			w.tell()
 			return
 		}
 		changed := false
@@ -159,12 +161,12 @@ func (w *watcher) run(ctx context.Context) {
 					// the folder itself went: what is in its place is
 					// looked for every few seconds from here
 					log.Printf("filememo: %s went while watched", d)
-					wake()
+					w.tell()
 					return
 				}
 				for _, p := range w.ofDir[d] {
 					if w.relook(p) {
-						Look(p)
+						w.seen(p)
 						changed = true
 					}
 				}
@@ -177,12 +179,12 @@ func (w *watcher) run(ctx context.Context) {
 					w.unfollow(p, fd)
 				}
 				w.relook(p)
-				Look(p)
+				w.seen(p)
 				changed = true
 			}
 		}
 		if changed {
-			wake()
+			w.tell()
 		}
 	}
 }

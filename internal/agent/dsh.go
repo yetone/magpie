@@ -3734,19 +3734,116 @@ func KeepDshWired(ctx context.Context) {
 // keepDshWired is KeepDshWired at an interval the tests can shorten. One
 // round at a time, each after the one before it has finished, and a round
 // that could not write something is said once rather than every round.
+// A round is done at once too when dsh writes a file the rounds keep: its
+// Models page saves magpie's route with the models it fetched, and a
+// model fetched there is text-only (dsh reads no input types from a
+// listing), so an image sent in the 30 seconds before the next round was
+// refused as one the model doesn't take (POM_JUMPING on X).
 func keepDshWired(ctx context.Context, every time.Duration) {
 	var said dshSaidOnce
 	rounds := dshHomesRounds()
+	var f dshFollow
+	defer f.end()
 	for {
 		if trouble := dshRoundsOnce(rounds); said.first(trouble) {
 			log.Print(trouble)
 		}
+		f.over(ctx, dshFollowed(rounds))
 		select {
 		case <-ctx.Done():
 			return
 		case <-beat.Next(every):
+		case <-f.changed:
+			// dsh's save done whole before it is read: what it writes
+			// next in the same save is one round with it
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(dshSettle):
+			}
+			select {
+			case <-f.changed:
+			default:
+			}
 		}
 	}
+}
+
+// dshSettle is how long a round waits after dsh writes a file it keeps.
+const dshSettle = 200 * time.Millisecond
+
+// dshFollowed are the files rounds keep, in each dsh home there is: every
+// profile's patch list, the home layer and the settings dsh imports.
+func dshFollowed(rounds []*dshRounds) []string {
+	var paths []string
+	for _, r := range rounds {
+		home := r.home
+		if home == nil {
+			home = dshHome
+		}
+		dir := home()
+		if dir == "" {
+			continue
+		}
+		files := dshProfiles(dir)
+		if len(files) == 0 {
+			continue
+		}
+		paths = append(paths, files...)
+		paths = append(paths, dshHomePatch(dir), filepath.Join(dir, "settings.yaml"))
+	}
+	return paths
+}
+
+// dshFollow is the watch on the files keepDshWired's rounds keep, told on
+// changed. It is begun again only when those files are others: a watch
+// that can't be had is not tried again every round.
+type dshFollow struct {
+	changed chan struct{}
+	paths   string
+	stop    context.CancelFunc
+	done    chan struct{}
+}
+
+// over has f follow paths, from ctx, in place of what it followed.
+func (f *dshFollow) over(ctx context.Context, paths []string) {
+	if f.changed == nil {
+		f.changed = make(chan struct{}, 1)
+	}
+	key := strings.Join(paths, "\x00")
+	if key == f.paths && f.stop != nil {
+		return
+	}
+	f.end()
+	f.paths = key
+	if len(paths) == 0 {
+		return
+	}
+	c, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	f.stop, f.done = stop, done
+	tell := func() {
+		select {
+		case f.changed <- struct{}{}:
+		default:
+		}
+	}
+	go func() {
+		defer close(done)
+		if err := filememo.Follow(c, tell, paths...); err != nil {
+			log.Printf("dsh: following its patch lists: %v", err)
+		}
+	}()
+}
+
+// end stops f's watch and waits for it to end.
+func (f *dshFollow) end() {
+	if f.stop == nil {
+		return
+	}
+	f.stop()
+	<-f.done
+	f.stop, f.done = nil, nil
 }
 
 // dshSaidOnce is what a round could not write, as it was last said: a round
