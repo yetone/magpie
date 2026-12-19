@@ -1601,10 +1601,15 @@ function connectLine(a, kind) {
     return line;
   }
   // its ChatGPT account used up, kept signed in to it: said, never
-  // switched (AGI_on_the_way on X)
+  // switched (AGI_on_the_way on X). The takeover is the sign-in ChatGPT,
+  // magpie at the limit, offered here on the default sign-in alone: since
+  // it stopped being the default nothing told those who had it before
+  // (yijinyexingkk on X)
   if (a.usedUp) {
     const o = a.usedUp;
     say(o.until ? t("ChatGPT allowance used up until {when}", { when: resetClock(new Date(o.until)) }) : t("ChatGPT allowance used up until the reset"), "wait");
+    // in the words, so they wrap with them in a narrow window (ag-stale-copy)
+    if (!a.fields.find((f) => f.key === "login")?.value) line.classList.add("why"), words.classList.add("ag-stale-copy"), words.append(loginButton(a, t("ChatGPT, magpie at the limit"), "switch"));
     return line;
   }
   if (staleNow(a)) {

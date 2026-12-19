@@ -18,9 +18,13 @@
 // at the limit or the reset (#6140, KeJunMao and yrmkejun on X: "how do I
 // make magpie take over all the time"). On the sign-in ChatGPT (usedUp,
 // no takeover) the row stays connected and signed in, and says the
-// allowance is used up and till when; it offers no switch (AGI_on_the_way
-// on X: a used-up account read as signed out). Every language, both
-// engines, wide and narrow. No backend, the API is faked.
+// allowance is used up and till when (AGI_on_the_way on X: a used-up
+// account read as signed out); nothing switches by itself, and beside the
+// words the row offers the takeover as the sign-in ChatGPT, magpie at the
+// limit, posted as "switch" (yijinyexingkk on X: the takeover, the default
+// before, went with nothing said). Only on the default sign-in, ChatGPT:
+// on any other there is no such button. Every language, both engines,
+// wide and narrow. No backend, the API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -29,9 +33,12 @@ const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
 const until = new Date(Date.now() + 3 * 3600e3).toISOString();
-const codex = (appOut, usedUp) => ({
+const codex = (appOut, usedUp, login) => ({
   id: "codex", name: "Codex", path: "/fixture/config.toml", wired: true,
-  fields: [{ key: "model", label: "model", value: "sub/gpt-6.1-sol", options: [{ value: "sub/gpt-6.1-sol", label: "sub/gpt-6.1-sol", ref: "sub/gpt-6.1-sol" }] }],
+  fields: [
+    { key: "model", label: "model", value: "sub/gpt-6.1-sol", options: [{ value: "sub/gpt-6.1-sol", label: "sub/gpt-6.1-sol", ref: "sub/gpt-6.1-sol" }] },
+    ...(login === undefined ? [] : [{ key: "login", label: "sign-in", quiet: true, value: login, options: ["", "switch", "api", "gateway"].map((value) => ({ value, label: value || "ChatGPT" })) }]),
+  ],
   appOut, usedUp,
 });
 
@@ -49,7 +56,7 @@ function serve(lang, agents, sets = []) {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/set") {
       sets.push(route.request().postDataJSON());
-      return route.fulfill({ json: { ...state, agents: agents.map((a) => ({ ...a, appOut: undefined })) } });
+      return route.fulfill({ json: { ...state, agents: agents.map((a) => ({ ...a, appOut: undefined, usedUp: undefined })) } });
     }
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:false};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
@@ -142,9 +149,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       test(`${engine} ${lang} ${width}px: used up on the sign-in ChatGPT, the Codex row stays connected and says till when`, async (t) => {
         const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
         t.after(() => browser.close());
-        for (const [name, usedUp, key] of [
-          ["its reset's time known", { user: "spent@example.com", until }, "ChatGPT allowance used up until {when}"],
-          ["its reset's time unknown", { user: "spent@example.com" }, "ChatGPT allowance used up until the reset"],
+        for (const [name, usedUp, key, login] of [
+          ["its reset's time known", { user: "spent@example.com", until }, "ChatGPT allowance used up until {when}", ""],
+          ["its reset's time unknown", { user: "spent@example.com" }, "ChatGPT allowance used up until the reset", undefined],
         ]) {
           await t.test(name, async () => {
             const page = await browser.newPage({ viewport: { width, height: 800 } });
@@ -152,7 +159,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             page.setDefaultNavigationTimeout(60000);
             const errors = [], sets = [];
             page.on("pageerror", (e) => errors.push(e.message));
-            await page.route("**/*", serve(lang, [codex(undefined, usedUp)], sets));
+            await page.route("**/*", serve(lang, [codex(undefined, usedUp, login)], sets));
             await page.goto("http://magpie.test/?view=agents");
             const st = page.locator(`${row} .ag-st-t`);
             await st.waitFor();
@@ -164,10 +171,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             assert.ok(!text.includes(w.until), "says it is on magpie: " + text);
             const side = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
             assert.ok(side <= 1, "scrolls sideways: " + side);
+            // the takeover offered beside the words, nothing set by itself
+            const label = await page.evaluate((lang) => lang === "en" ? "ChatGPT, magpie at the limit" : I18N[lang]["ChatGPT, magpie at the limit"], lang);
+            assert.ok(label, `ChatGPT, magpie at the limit has its ${lang}`);
+            const take = page.locator(`${row} .ag-st button`);
+            assert.deepEqual((await take.allTextContents()).map((b) => b.trim()), [label]);
+            const box = await take.boundingBox(), rb = await page.locator(row).boundingBox();
+            assert.ok(box && box.x >= rb.x && box.x + box.width <= Math.min(rb.x + rb.width, width) + 0.5, "the button is in the row: " + JSON.stringify({ box, rb }));
+            // the words whole, never cut short beside it, and the button the
+            // top thing where it is
+            assert.ok(await page.evaluate(() => {
+              const w = document.querySelector('.row.agent[data-id="codex"] .ag-st-t'), b = w.querySelector("button"), r = b.getBoundingClientRect();
+              return w.scrollWidth <= w.clientWidth + 1 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b;
+            }), "the words are cut short or the button is covered");
+            assert.deepEqual(sets, []);
             await page.locator(`${row} .ag-link`).click();
             await page.locator(`${row} .ag-exp`).waitFor();
-            assert.equal(await page.locator(`${row} .ag-app-out`).count(), 0, "offers a switch");
-            assert.deepEqual(sets, []);
+            assert.equal(await page.locator(`${row} .ag-app-out`).count(), 0, "says it is on magpie");
+            assert.deepEqual(sets, [], "opening the row set the sign-in");
+            await take.click();
+            await page.waitForFunction(() => !document.querySelector('.row.agent[data-id="codex"] .ag-st button'));
+            assert.deepEqual(sets, [{ agent: "codex", field: "login", value: "switch" }]);
             assert.deepEqual(errors, []);
             await page.close();
           });
@@ -175,6 +199,26 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       });
     }
   }
+  // the sign-in already another than ChatGPT: the row offers no takeover
+  test(`${engine}: used up on a sign-in other than ChatGPT, the row offers no takeover`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const login of ["switch", "api", "gateway"]) {
+      await t.test(login, async () => {
+        const page = await browser.newPage({ viewport: { width: 980, height: 800 } });
+        page.setDefaultTimeout(5000);
+        const errors = [];
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.route("**/*", serve("en", [codex(undefined, { user: "spent@example.com", until }, login)]));
+        await page.goto("http://magpie.test/?view=agents");
+        await page.locator(`${row} .ag-st-t`).waitFor();
+        assert.match(await page.locator(`${row} .ag-st-t`).textContent(), /ChatGPT allowance used up until/);
+        assert.equal(await page.locator(`${row} .ag-st button`).count(), 0);
+        assert.deepEqual(errors, []);
+        await page.close();
+      });
+    }
+  });
   test(`${engine}: without appOut the row says nothing of it`, async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());
