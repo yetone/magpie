@@ -1,6 +1,6 @@
 // The contributors replay's camera in the reader's hands, in real browsers
-// (Chromium and WebKit): the wheel zooms about the cursor in the full window
-// and only with ctrl on the page (a plain wheel still scrolls it), a middle
+// (Chromium and WebKit): the wheel zooms about the cursor over the box (a
+// wheel still scrolling the page past it goes on scrolling it), a middle
 // or left drag pans and is never a click, a found face is centred in the
 // reader's view, and a double-click or 0 gives the camera back (at once
 // with reduced motion, through a short glide without).
@@ -83,15 +83,42 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       const f0 = await where();
       assert.ok(f0.x > 0 && f0.y > 0 && f0.x < st.width && f0.y < st.height, `the face isn't on the stage: ${JSON.stringify([f0, st])}`);
 
-      // on the page a plain wheel scrolls the page and leaves the bird alone
-      for (let y = -1, k = 0; k < 40; k++) { const z = await page.evaluate(() => scrollY); if (z === y) break; y = z; await page.waitForTimeout(80); }
-      await page.mouse.move(st.x + st.width / 2, st.y + st.height / 2);
-      const y0 = await page.evaluate(() => scrollY);
+      // on the page a wheel beside the box scrolls the page and leaves the bird alone
+      const settle = async () => { for (let y = -1, k = 0; k < 40; k++) { const z = await page.evaluate(() => scrollY); if (z === y) break; y = z; await page.waitForTimeout(80); } };
+      await settle();
+      st = await box();
+      await page.mouse.move(Math.max(4, st.x - 40), st.y + st.height / 2);
+      let y0 = await page.evaluate(() => scrollY);
       await page.mouse.wheel(0, 120);
       await page.waitForFunction((y) => scrollY !== y, y0, { timeout: 2000 }).catch(() => {});
-      const y1 = await page.evaluate(() => scrollY);
-      assert.ok(y1 > y0, `a wheel on the page didn't scroll it: ${y0} -> ${y1}`);
-      assert.ok(near(await where(), f0), "a plain wheel on the page moved the bird");
+      let y1 = await page.evaluate(() => scrollY);
+      assert.ok(y1 > y0, `a wheel beside the box didn't scroll the page: ${y0} -> ${y1}`);
+      // the same scroll going on over the box keeps scrolling the page
+      st = await box();
+      await page.mouse.move(st.x + st.width / 2, st.y + st.height / 2);
+      y0 = await page.evaluate(() => scrollY);
+      await page.mouse.wheel(0, 120);
+      await page.waitForFunction((y) => scrollY !== y, y0, { timeout: 2000 }).catch(() => {});
+      y1 = await page.evaluate(() => scrollY);
+      assert.ok(y1 > y0, `a page scroll passing over the box stopped: ${y0} -> ${y1}`);
+      assert.ok(!(await view()).own, "a page scroll passing over the box zoomed the bird");
+      // once the page is still, a plain wheel over the box zooms about the cursor
+      await page.evaluate(() => document.querySelector("#replay .rp-stage").scrollIntoView({ block: "center", behavior: "instant" }));
+      await settle();
+      await page.waitForTimeout(500);
+      st = await box();
+      const fs = await where();
+      const ps = { x: fs.x - 60, y: fs.y - 40 };
+      await page.mouse.move(st.x + ps.x, st.y + ps.y);
+      y0 = await page.evaluate(() => scrollY);
+      await page.mouse.wheel(0, -100);
+      const fw = await where();
+      assert.ok(Math.hypot(fw.x - ps.x, fw.y - ps.y) > Math.hypot(fs.x - ps.x, fs.y - ps.y) * 1.1, `a wheel over the box didn't zoom: ${JSON.stringify([fs, fw])}`);
+      assert.equal(await page.evaluate(() => scrollY), y0, "a wheel over the box scrolled the page");
+      await page.keyboard.press("0");
+      await page.waitForTimeout(motion === "reduce" ? 0 : 400);
+      assert.ok(near(await where(), fs), "0 didn't give the camera back after the wheel");
+      y1 = await page.evaluate(() => scrollY);
       // ctrl and the wheel zoom it there, and 0 gives the camera back
       st = await box();
       const p0 = { x: f0.x - 60, y: f0.y - 40 };

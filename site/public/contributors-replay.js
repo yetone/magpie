@@ -14,8 +14,8 @@
 // threads) touch the top canvas.
 //
 // The camera follows the bird as it grows until the reader takes it: the
-// wheel zooms about the cursor (full window; on the page only with ctrl/cmd
-// or a trackpad pinch, so the page still scrolls), a middle-button or left
+// wheel zooms about the cursor (on the page too, unless that wheel is still
+// scrolling the page past the box: chen on Discord), a middle-button or left
 // drag pans, and two fingers pinch in the full window. Their view holds,
 // between the fitted bird and ZOOM_MAX, until a double-click, Esc or 0, or
 // the replay starts again, gives the camera back. A drag is never a click.
@@ -976,7 +976,8 @@
     // --- O(1) spatial hash hover & GPU-positioned tip ---
     let tipFor = -1, tipW = 0, tipH = 0, stageRect = null;
     const dropRect = () => { stageRect = null; };
-    addEventListener("scroll", dropRect, { passive: true });
+    let scrolled = -1e9; // when the page last scrolled
+    addEventListener("scroll", () => { dropRect(); scrolled = performance.now(); }, { passive: true });
     addEventListener("resize", dropRect, { passive: true });
     const under = (e) => {
       const b = stageRect || (stageRect = stage.getBoundingClientRect());
@@ -1063,9 +1064,10 @@
     };
     let gestured = -1e9;
     stage.addEventListener("wheel", (e) => {
-      // on the page the wheel scrolls it; ctrl/cmd (and a trackpad's pinch,
-      // which comes as a ctrl wheel) zooms the bird
-      if (!full && !e.ctrlKey && !e.metaKey) return;
+      // the wheel over the bird zooms it, on the page too; a wheel that is
+      // still scrolling the page (one passing over the box) goes on scrolling
+      // it, unless ctrl/cmd (and a trackpad's pinch, a ctrl wheel) is held
+      if (!full && !e.ctrlKey && !e.metaKey && performance.now() - scrolled < 400) return;
       e.preventDefault();
       if (performance.now() - gestured < 120) return; // Safari's pinch, as a gesture below
       const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? h : 1);
