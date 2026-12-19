@@ -9,7 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strconv"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -104,10 +104,11 @@ var (
 
 // taggedTTL is how long what GitHub said stands: short, so a repository
 // tagged a moment ago shows within minutes (lee04052822 on X tagged theirs
-// and, asked six hours apart, didn't see it). A search is one request of
-// the ten a minute; what each repository's package.json and npm said is
-// kept while its last push stays the same (but see rawFresh), so asking
-// again costs no more.
+// and, asked six hours apart, didn't see it). A search is a page for
+// each hundred tagged, of the ten a minute GitHub lets through without a
+// token (github_search.go: 13 for 12-19's 1053); what each repository's
+// package.json and npm said is kept while its last push stays the same
+// (but see rawFresh), so asking again costs no more.
 const taggedTTL = 10 * time.Minute
 
 // taggedSearch bounds each page of GitHub's search: from mainland China
@@ -229,14 +230,16 @@ func TaggedRepos(ctx context.Context) ([]Tagged, error) {
 	if last == nil {
 		last, saved = taggedOnDisk(), true
 	}
-	if l, whole, missing, err := askListOrGitHub(ctx, last); err == nil {
+	if l, whole, why, err := askListOrGitHub(ctx, last); err == nil {
 		at := time.Now()
-		if !whole {
+		var part *taggedPartial
+		switch {
+		// a slice of the search didn't answer: asked again in a minute,
+		// as a search that didn't answer at all is
+		case errors.As(why, &part):
+			at = time.Now().Add(-taggedTTL + time.Minute)
+		case !whole:
 			at = time.Now().Add(-taggedTTL + taggedRetry)
-		}
-		var why error
-		if missing != nil {
-			why = missing
 		}
 		wrote := false
 		if b, err := json.Marshal(l); err == nil {
@@ -330,58 +333,17 @@ func TaggedStanding() (l []Tagged, fresh bool, err error) {
 // askTagged asks GitHub's search, and reads each repository it names
 // that wasn't read at its last push, or was read less than rawFresh after
 // it. whole is false when a repository was left out for want of an answer
-// in taggedWait: it is then as last had it, if it had it, and missing
-// counts those last didn't have.
-func askTagged(ctx context.Context, last []Tagged) (l []Tagged, whole bool, missing *TaggedMissing, err error) {
-	type item struct {
-		FullName      string    `json:"full_name"`
-		HTMLURL       string    `json:"html_url"`
-		Description   string    `json:"description"`
-		Homepage      string    `json:"homepage"`
-		Stars         int       `json:"stargazers_count"`
-		DefaultBranch string    `json:"default_branch"`
-		Pushed        time.Time `json:"pushed_at"`
-		Archived      bool      `json:"archived"`
-		Fork          bool      `json:"fork"`
-		Owner         struct {
-			Login     string `json:"login"`
-			AvatarURL string `json:"avatar_url"`
-		} `json:"owner"`
-		License *struct {
-			SPDX string `json:"spdx_id"`
-		} `json:"license"`
+// in taggedWait: it is then as last had it, if it had it, and why is a
+// *TaggedMissing counting those last didn't have. A slice of the search
+// that didn't answer (searchTagged) leaves whole false too, every
+// repository last had and the search didn't name kept as it was, and why
+// a *taggedPartial.
+func askTagged(ctx context.Context, last []Tagged) (l []Tagged, whole bool, why error, err error) {
+	items, partial, err := searchTagged(ctx)
+	if err != nil {
+		return nil, false, nil, err
 	}
-	var r struct{ Items []item }
-	// every page, not the first: one page left out every repository past
-	// it. GitHub's search answers at most 1000 results.
-	listed := map[string]bool{}
-	for page := 1; page*taggedPage <= 1000; page++ {
-		v := url.Values{"q": {"topic:" + Topic + " archived:false fork:false"}, "sort": {"stars"}, "order": {"desc"},
-			"per_page": {strconv.Itoa(taggedPage)}, "page": {strconv.Itoa(page)}}
-		sc, cancel := context.WithTimeout(ctx, taggedSearch)
-		b, err := fetchJSON(sc, githubAPI+"/search/repositories?"+v.Encode(), 4<<20)
-		cancel()
-		if err != nil {
-			return nil, false, nil, err
-		}
-		var p struct {
-			Total int    `json:"total_count"`
-			Items []item `json:"items"`
-		}
-		if err := json.Unmarshal(b, &p); err != nil {
-			return nil, false, nil, err
-		}
-		for _, it := range p.Items {
-			// a repository starred between two pages can show on both
-			if k := strings.ToLower(it.FullName); !listed[k] {
-				listed[k] = true
-				r.Items = append(r.Items, it)
-			}
-		}
-		if len(p.Items) < taggedPage || page*taggedPage >= p.Total {
-			break
-		}
-	}
+	r := struct{ Items []searchItem }{items}
 	c, cancel := context.WithTimeout(ctx, taggedWait)
 	defer cancel()
 	before := map[string]Tagged{}
@@ -396,9 +358,9 @@ func askTagged(ctx context.Context, last []Tagged) (l []Tagged, whole bool, miss
 		}
 		return r
 	}
-	var mu sync.Mutex // out, keep, done, why; late once the page stops waiting
+	var mu sync.Mutex // out, keep, done, readWhy; late once the page stops waiting
 	late := false
-	var why error // a read GitHub or npm didn't answer, the last one
+	var readWhy error // a read GitHub or npm didn't answer, the last one
 	out := make([]Tagged, len(r.Items))
 	keep := make([]bool, len(r.Items))
 	done := make([]bool, len(r.Items))
@@ -462,7 +424,7 @@ func askTagged(ctx context.Context, last []Tagged) (l []Tagged, whole bool, miss
 				// a package.json GitHub didn't answer for: not known
 				done[i] = ok || read
 				if !done[i] && rerr != nil {
-					why = rerr
+					readWhy = rerr
 				}
 			}
 			mu.Unlock()
@@ -477,15 +439,19 @@ func askTagged(ctx context.Context, last []Tagged) (l []Tagged, whole bool, miss
 	mu.Lock()
 	late = true
 	mu.Unlock()
-	// a repository pushed to again, or no longer tagged, is forgotten
-	readMu.Lock()
-	for k := range readRepo {
-		if !seen[k] {
-			delete(readRepo, k)
-			delete(readSoon, k)
+	// a repository pushed to again, or no longer tagged, is forgotten:
+	// when the search answered whole, as one in a slice that didn't
+	// answer isn't known to be either
+	if partial == nil {
+		readMu.Lock()
+		for k := range readRepo {
+			if !seen[k] {
+				delete(readRepo, k)
+				delete(readSoon, k)
+			}
 		}
+		readMu.Unlock()
 	}
-	readMu.Unlock()
 	l, whole = []Tagged{}, true
 	gone := 0
 	for i := range out {
@@ -506,14 +472,30 @@ func askTagged(ctx context.Context, last []Tagged) (l []Tagged, whole bool, miss
 	}
 	if gone > 0 {
 		mu.Lock()
-		w := why
+		w := readWhy
 		mu.Unlock()
 		if w == nil {
 			w = fmt.Errorf("%w in %s", ErrNoAnswer, taggedWait)
 		}
-		missing = &TaggedMissing{Missing: gone, Why: w}
+		why = &TaggedMissing{Missing: gone, Why: w}
 	}
-	return l, whole, missing, nil
+	// a slice of the search didn't answer: what last had that the search
+	// didn't name may be in it, so it stays as it was, never dropped for
+	// a search that couldn't say
+	if partial != nil {
+		named := map[string]bool{}
+		for _, it := range r.Items {
+			named[strings.ToLower(it.FullName)] = true
+		}
+		for _, t := range last {
+			if !named[strings.ToLower(t.Repo)] {
+				l = append(l, t)
+			}
+		}
+		sort.SliceStable(l, func(i, j int) bool { return l[i].Stars > l[j].Stars })
+		whole, why = false, partial
+	}
+	return l, whole, why, nil
 }
 
 // keyword is whether npm's keywords (a list of strings, anything else
@@ -752,7 +734,7 @@ func githubRepo(spec string) string {
 // askListOrGitHub is the list the community repo's workflow built (see
 // catalog.go) when it can be had, else GitHub's own answer, as askTagged
 // gives it. GitHub's error is the one reported when neither answers.
-func askListOrGitHub(ctx context.Context, last []Tagged) ([]Tagged, bool, *TaggedMissing, error) {
+func askListOrGitHub(ctx context.Context, last []Tagged) ([]Tagged, bool, error, error) {
 	if l, err := askCatalog(ctx); err == nil {
 		return l, true, nil, nil
 	}
