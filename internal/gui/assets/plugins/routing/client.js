@@ -3537,6 +3537,21 @@ function routingPage(part) {
       dot.onclick = dot.onkeydown = null;
     }
   }
+  // pinnedNote: the head of a request to a group of the user's says, by
+  // the pin its circle shows, that an account in it is pinned first, so a
+  // folded stage or a long one still tells it (chen on Discord); none
+  // pinned, nothing is said
+  function pinnedNote() {
+    const gid = headOf?.[0]?.group?.id || "";
+    const pinned = !!gid && !!groups?.groups.find((x) => x.id === gid && !x.auto)?.first;
+    let n = what.querySelector(".rt-pinned");
+    if (pinned === !!n) return;
+    if (!pinned) { n.remove(); return; }
+    n = el("span", "rt-pinned");
+    n.title = t("An account in this group is pinned and used first");
+    n.append(pinGlyph(12), el("span", "", t("Pinned first")));
+    what.append(n);
+  }
   // jumpInGroup puts acct first in group gid, or, first there already,
   // lets the group's order go first again; true once saved
   async function jumpInGroup(gid, acct, who) {
@@ -3564,6 +3579,7 @@ function routingPage(part) {
       row.pinWas = acct ? acct + (first ? "!" : "") : "";
       pinDot(row.dot, !!acct, first, () => jumpRow(row));
     }
+    pinnedNote();
   }
   async function jumpRow(row) {
     if (!row.jump || row.busy) return;
@@ -3968,12 +3984,13 @@ function routingPage(part) {
     // editor, or its provider's
     const pid = !g && f && providers?.providers?.some((x) => x.id === ownOf(f)) ? ownOf(f) : "";
     const open = g ? "group\u0000" + g.id : pid ? "provider\u0000" + pid : "";
-    if (what.childElementCount !== 2 || what.firstChild.textContent !== name || what.lastChild.textContent !== tail || (what.firstChild.dataset.to || "") !== open) {
+    if (what.childElementCount < 2 || what.children[0].textContent !== name || what.children[1].textContent !== tail || (what.children[0].dataset.to || "") !== open) {
       const b = el("b", "", name);
       if (g) opens(b, "group", g.id, t("Edit routing group {name}", { name }));
       else if (pid) opens(b, "provider", pid, t("Open {name} in Providers", { name }));
       what.replaceChildren(b, el("span", "", tail));
     }
+    pinnedNote();
     // keys that read their own windows are weighed as accounts are
     const keys = !routing && f?.kind === "key" && !r.order.some((x) => x.known) && !g;
     const said = none ? noneWhy(r) : lone ? t(LONE) : g && routing === "order" ? t(GROUP_ORDER) : g && routing === "weight" ? t(GROUP_WEIGHT) : t(keys ? KEYS_SMART : m[1]);

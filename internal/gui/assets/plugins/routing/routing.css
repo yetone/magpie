@@ -6,6 +6,11 @@
 .rt-toprow { display: flex; align-items: flex-start; gap: 8px; }
 .rt-what { font-size: 13px; color: var(--muted); flex: 1; min-width: 0; }
 .rt-what b { color: var(--fg); font-weight: calc(600 + var(--ui-shift, 0)); }
+/* the group's pinned note: plain text on the head's line, its pin set at
+   the line's top and moved by position only, so the line is no taller and
+   nothing under it moves when it comes and goes */
+.rt-what .rt-pinned { margin-left: 8px; color: var(--fg); white-space: nowrap; }
+.rt-what .rt-pinned svg { vertical-align: top; position: relative; top: calc((1lh - 12px) / 2); margin-right: 3px; }
 .rt-mode { margin: 0; font-size: 12.5px; color: var(--fg-2); line-height: 1.45; }
 /* the agents' and magpie's columns at least 124px, and as wide as their
    words up to 15% of the stage: at 124px a full-screen window cut an agent

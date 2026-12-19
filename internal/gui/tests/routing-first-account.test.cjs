@@ -83,8 +83,8 @@ function fixture(lang, auto) {
 }
 
 const said = {
-  en: { use: "Pin to use this one first", back: "Pinned, used first. Click to unpin" },
-  zh: { use: "固定：优先使用这个", back: "已固定，优先使用。点击取消固定" },
+  en: { use: "Pin to use this one first", back: "Pinned, used first. Click to unpin", head: "Pinned first" },
+  zh: { use: "固定：优先使用这个", back: "已固定，优先使用。点击取消固定", head: "已固定" },
 };
 const center = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
 // inkColour: the page's text colour (--fg) in the theme it shows
@@ -170,6 +170,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await beta.getAttribute("tabindex"), null);
       assert.ok(!(await beta.getAttribute("title")).includes(w.use), await beta.getAttribute("title"));
       assert.equal(await page.locator(".rt-accts .dot.pinned").count(), 0, "nothing pinned yet");
+      // chen on Discord: the head says when one of the group is pinned, so
+      // a folded or long stage still tells it; none pinned, it says nothing
+      const head = page.locator(".rt-what .rt-pinned");
+      assert.equal(await head.count(), 0, "the head says nothing pinned");
       const whoAt = await beta.locator(".who").boundingBox();
 
       // a click on the row's body, and a drag selecting its text, pin nothing
@@ -184,6 +188,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await dot.getAttribute("aria-pressed"), "true");
       assert.equal(await dot.getAttribute("title"), w.back);
       assert.equal(await row("Alpha key").locator(".dot.pinned").count(), 0, "only the one clicked is pinned");
+      await head.waitFor();
+      assert.equal((await head.innerText()).trim(), w.head);
+      assert.equal(await head.locator("svg path").evaluate((p) => getComputedStyle(p).fill), await inkColour(page));
+      assert.ok((await head.boundingBox()).height <= 20, "the head's pin sits on its line");
       // the pin is drawn in the circle, in ink, no arrow after the name,
       // and the row hasn't moved
       const [db, pb] = await Promise.all([dot.boundingBox(), dot.locator("svg").boundingBox()]);
@@ -212,6 +220,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.keyboard.press("Enter");
       await page.waitForFunction(() => !document.querySelector(".rt-accts .dot.pinned"));
       assert.deepEqual(f.sent, [{ id: "mine", first: "beta/kb" }, { id: "mine", first: "" }]);
+      await page.waitForFunction(() => !document.querySelector(".rt-what .rt-pinned"));
       assert.equal(await dot.getAttribute("aria-pressed"), "false");
       assert.equal(await dot.getAttribute("title"), w.use);
 
