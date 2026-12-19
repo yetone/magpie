@@ -76,8 +76,10 @@ async function fakePictures(ctx) {
 }
 
 // one of each finish (card.js tierOf): black gold at ten lines or more,
-// platinum at three, gold below
-const GH = all.get("xiaozhu1337"), XP = all.get("tmr11235"), CJK = [...all.values()].find((c) => c.name === "小八");
+// platinum at three, gold below. The CJK one is found by what it needs,
+// a Chinese name and id on a platinum card, not by name: 小八 was it until
+// b751729b6a joined them to isdoge
+const GH = all.get("xiaozhu1337"), XP = all.get("tmr11235"), CJK = [...all.values()].find((c) => /^[\u3400-\u9fff]+$/.test(c.id) && c.name === c.id && !c.count && c.lines.length >= 3 && c.lines.length < 10);
 const GOLD = [...all.values()].find((c) => c.github && c.lines.length === 1 && !c.count);
 assert.ok(GH && XP && CJK && GOLD, "the cards this test reads aren't in the data");
 const TIERS = new Map([[GH, "black"], [XP, "black"], [CJK, "plat"], [GOLD, "gold"]]);
