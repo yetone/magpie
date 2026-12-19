@@ -1,7 +1,10 @@
 package gui
 
 import (
+	"fmt"
 	"testing"
+
+	"github.com/yetone/magpie/internal/agent"
 )
 
 // Each poll of the Agents and Providers pages marshaled the state it keeps
@@ -46,5 +49,46 @@ func TestKeptStateMarshaledOnlyWhenChanged(t *testing.T) {
 	forgetLastState()
 	if got, ok := lastKnown(); !ok || len(got.Agents) != 2 {
 		t.Fatalf("the changed state isn't in the file: %+v", got.Agents)
+	}
+}
+
+// A poll of the Agents page whose state is the one kept made what it keeps
+// of it all the same, sorting and comparing each option again, only to find
+// the sum the same: what is kept is made when it changed alone.
+func TestKeptStateNotRemadeWhenTheSame(t *testing.T) {
+	sandboxHome(t)
+	forgetLastState()
+	t.Cleanup(forgetLastState)
+	var opts []agent.Option
+	for i := range 300 {
+		opts = append(opts, agent.Option{Value: fmt.Sprintf("model-%03d", i%120), Label: fmt.Sprintf("Model %d", i)})
+	}
+	s := stateJSON{Agents: []agentJSON{
+		{ID: "codex", Name: "Codex", Fields: []fieldJSON{{Key: "model", Options: opts}}},
+		{ID: "claude", Name: "Claude Code", Fields: []fieldJSON{{Key: "model", Options: opts}}},
+	}}
+	sum, err := encodedSum(keptFile(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keepStateSummed(s, sum)
+	before := keptMarshaled.Load()
+	if !raceOn {
+		if n := testing.AllocsPerRun(20, func() { keepStateSummed(s, sum) }); n > 0 {
+			t.Errorf("keeping the state already kept allocates %v times, want 0", n)
+		}
+	}
+	for range 5 {
+		keepStateSummed(s, sum)
+	}
+	if n := keptMarshaled.Load() - before; n != 0 {
+		t.Fatalf("the same state was marshaled %d times, want 0", n)
+	}
+	// changed, it is kept
+	s.Agents = s.Agents[:1]
+	sum2, _ := encodedSum(keptFile(s))
+	keepStateSummed(s, sum2)
+	if got, ok := lastKnown(); !ok || len(got.Agents) != 1 || len(got.OptionLists) == 0 {
+		t.Fatalf("the changed state isn't the one kept: %d agents, %d lists", len(got.Agents), len(got.OptionLists))
 	}
 }

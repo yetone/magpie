@@ -93,9 +93,10 @@ func keptFile(s stateJSON) stateFile {
 }
 
 // keepStateSummed is keepState given sum, encodedSum(keptFile(s)), found
-// while s was written (writeStateJSON).
+// while s was written (writeStateJSON). What is kept of s is made only
+// when it changed: made on every poll, it sorted and compared each of the
+// state's ~1,700 options again (shareOptions) for a sum already known.
 func keepStateSummed(s stateJSON, sum [32]byte) {
-	f := keptFile(s)
 	lastState.Lock()
 	defer lastState.Unlock()
 	if !lastState.read {
@@ -106,7 +107,7 @@ func keepStateSummed(s stateJSON, sum [32]byte) {
 		return
 	}
 	keptMarshaled.Add(1)
-	b, err := json.Marshal(f)
+	b, err := json.Marshal(keptFile(s))
 	if err != nil {
 		return
 	}
