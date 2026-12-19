@@ -1,0 +1,7 @@
+{
+  "name": "opencode-skills-reader",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "index.js",
+  "magpie": { "permissions": ["skills:read"] }
+}

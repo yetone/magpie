@@ -729,6 +729,10 @@ type Loaded struct {
 	Tools []Tool `json:"tools,omitempty"`
 	// Searches are the web search APIs its search hook gives (search.go)
 	Searches []SearchDef `json:"searches,omitempty"`
+	// ReadsSkills says its package.json's magpie.permissions asks for
+	// SkillsRead, and it gives tools: they are told the calling agent's
+	// Library skills (tools.go)
+	ReadsSkills bool `json:"readsSkills,omitempty"`
 	// Files are, for a plugin added by its path, the files of its folder
 	// the host loaded as modules (withFiles in host.js); none is unknown
 	Files []string `json:"files,omitempty"`

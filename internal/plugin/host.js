@@ -2194,7 +2194,7 @@ const signsIn = (spec) => [...new Set(hooks.filter((h) => h.spec === spec && h.h
 // tools it gives (toolList).
 function withProviders(l) {
   const tools = l.error ? [] : toolList(l.spec)
-  if (tools.length) l = { ...l, tools }
+  if (tools.length) l = { ...l, tools, ...(asksSkills(l.spec) ? { readsSkills: true } : {}) }
   const searches = l.error ? [] : searchList(l.spec)
   if (searches.length) l = { ...l, searches }
   const ids = l.error ? [] : signsIn(l.spec)
@@ -2404,7 +2404,59 @@ function toolParts(out) {
   return null
 }
 
-async function runTool({ spec, name, args, ms, agent }, signal) {
+// asksSkills says the plugin spec's package.json lists "skills:read" in
+// magpie.permissions: its tools are then told the Library skills the
+// calling agent is given (toolSkills). Read once a plugin.
+const skillsAsked = new Map()
+function asksSkills(spec) {
+  if (skillsAsked.has(spec)) return skillsAsked.get(spec)
+  const h = hooks.find((x) => x.spec === spec && x.target)
+  let yes = false
+  if (h) {
+    const dir = fs.statSync(h.target, { throwIfNoEntry: false })?.isDirectory() ? h.target : path.dirname(h.target)
+    const perms = readJSON(path.join(dir, "package.json"))?.magpie?.permissions
+    yes = Array.isArray(perms) && perms.includes("skills:read")
+  }
+  skillsAsked.set(spec, yes)
+  return yes
+}
+
+// SKILL_MAX is the most of a SKILL.md ctx.readSkill gives, as magpie
+// reads one for a remote agent (readSkillsMax)
+const SKILL_MAX = 1 << 20
+
+// toolSkills is what a tool's ctx says of the Library skills the calling
+// agent is given, for a plugin that asked (asksSkills), from what magpie
+// sent with the call: skills, a list of {name, description, source,
+// manual}, null when they couldn't be read (skillsError says why); and
+// readSkill(name), the text of a listed skill's SKILL.md. Nothing here
+// writes: the SKILL.md's path stays in the host, read for a name listed
+// only.
+function toolSkills(spec, skills, skillsError) {
+  if (!asksSkills(spec)) return {}
+  const list = Array.isArray(skills) ? skills : null
+  const files = new Map((list ?? []).map((s) => [s.name, s.file]))
+  return {
+    skills: list && list.map((s) => Object.freeze({ name: s.name, description: s.description ?? "", source: s.source ?? "", manual: !!s.manual })),
+    skillsError: list ? "" : String(skillsError || "the Library's skills couldn't be read"),
+    async readSkill(name) {
+      if (!list) throw new Error(String(skillsError || "the Library's skills couldn't be read"))
+      const file = files.get(String(name))
+      if (!file) throw new Error(`no skill ${name} is given to this agent`)
+      const fh = await fs.promises.open(file, "r")
+      try {
+        const buf = Buffer.alloc(SKILL_MAX + 1)
+        const { bytesRead } = await fh.read(buf, 0, buf.length, 0)
+        if (bytesRead > SKILL_MAX) throw new Error(`${name}'s SKILL.md is over ${SKILL_MAX >> 20} MB`)
+        return buf.subarray(0, bytesRead).toString("utf8")
+      } finally {
+        await fh.close()
+      }
+    },
+  }
+}
+
+async function runTool({ spec, name, args, ms, agent, skills, skillsError }, signal) {
   const def = toolsOf(spec).get(name)
   if (!def) throw new Error(`${spec} has no tool ${name}`)
   args = parsedArgs(name, def.args, args)
@@ -2414,6 +2466,7 @@ async function runTool({ spec, name, args, ms, agent }, signal) {
     sessionID: "", messageID: "", callID: "", agent: agent ?? "",
     directory, worktree: directory, abort,
     metadata() {},
+    ...toolSkills(spec, skills, skillsError),
   }
   const out = await Promise.race([
     Promise.resolve().then(() => def.execute(args, ctx)),

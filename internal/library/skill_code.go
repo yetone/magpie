@@ -47,9 +47,29 @@ func hasCode(dir string) bool {
 }
 
 // hubSkills are the skills the hub gives agentID with code, by name: those
-// the agent is given (in a project, as the project gives them), every one
-// for "" (the address any other app is given).
+// it is given (givenSkills).
 func (l *Library) hubSkills(agentID string) []gateway.HubSkill {
+	var out []gateway.HubSkill
+	for _, s := range l.givenSkills(agentID) {
+		dir := skillDir(s.Name)
+		code := skillCode(dir)
+		if code == "" {
+			continue
+		}
+		m, _ := readMeta(dir)
+		out = append(out, gateway.HubSkill{Name: s.Name, About: m.Description, Code: code})
+	}
+	slices.SortFunc(out, func(a, b gateway.HubSkill) int { return strings.Compare(a.Name, b.Name) })
+	return out
+}
+
+// givenSkills are the skills agentID is given, in the library's order:
+// those it is ticked for (in a project, as the project gives them), every
+// one on for "" (the address any other app is given), and for Claude
+// Code none a Claude Code plugin of its own already gives it. The hub's
+// skills with code (hubSkills) and a plugin tool's ctx.skills
+// (tool_skills.go) are both these.
+func (l *Library) givenSkills(agentID string) []*Skill {
 	id, key, scoped := strings.Cut(agentID, gateway.HubProjectSep)
 	var p *Project
 	var given map[string][]string
@@ -60,7 +80,7 @@ func (l *Library) hubSkills(agentID string) []gateway.HubSkill {
 		given, _, _ = l.withPlugins(p)
 	}
 	natives := l.claudeHubNatives(id, p)
-	var out []gateway.HubSkill
+	var out []*Skill
 	for _, s := range l.Skills {
 		on := id == "" && !s.OffHere && !s.Dangling || s.gives(id)
 		if p != nil {
@@ -73,18 +93,10 @@ func (l *Library) hubSkills(agentID string) []gateway.HubSkill {
 		if _, ok := natives[s.Bundle]; ok && s.Bundle != "" {
 			on = false // Claude Code has the plugin's own
 		}
-		if !on {
-			continue
+		if on {
+			out = append(out, s)
 		}
-		dir := skillDir(s.Name)
-		code := skillCode(dir)
-		if code == "" {
-			continue
-		}
-		m, _ := readMeta(dir)
-		out = append(out, gateway.HubSkill{Name: s.Name, About: m.Description, Code: code})
 	}
-	slices.SortFunc(out, func(a, b gateway.HubSkill) int { return strings.Compare(a.Name, b.Name) })
 	return out
 }
 

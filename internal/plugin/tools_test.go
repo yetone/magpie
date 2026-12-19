@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -177,5 +178,79 @@ func TestSettleWaitsForToolsNoted(t *testing.T) {
 	Settle()
 	if _, err := os.Stat(late); err != nil {
 		t.Fatalf("Settle returned before the sync ToolsNoted started was done: %v", err)
+	}
+}
+
+// A plugin that asks for skills:read (testdata/skills-reader) has its
+// tools told the Library skills the calling agent is given: ctx.skills,
+// each one's name, description, source and manual, with no path to its
+// file, and ctx.readSkill(name), that skill's SKILL.md, refused for a
+// name not listed. A library that can't be read is said, never no
+// skills. A plugin that didn't ask (testdata/skills-unasked) is told
+// nothing, and its calls never read the library.
+func TestToolsReadSkills(t *testing.T) {
+	sandbox(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	reader, _ := filepath.Abs("testdata/skills-reader")
+	unasked, _ := filepath.Abs("testdata/skills-unasked")
+	for _, p := range []string{reader, unasked} {
+		if _, err := Add(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	md := filepath.Join(dir, "pdf", "SKILL.md")
+	other := filepath.Join(dir, "secret.txt")
+	os.MkdirAll(filepath.Dir(md), 0o755)
+	os.WriteFile(md, []byte("---\nname: pdf\ndescription: Read PDFs\n---\n\n# pdf\n"), 0o644)
+	os.WriteFile(other, []byte("not a skill"), 0o644)
+
+	var asked []string
+	var fail error
+	was := ToolSkills
+	t.Cleanup(func() { ToolSkills = was })
+	ToolSkills = func(agent string) ([]ToolSkill, error) {
+		asked = append(asked, agent)
+		if fail != nil {
+			return nil, fail
+		}
+		return []ToolSkill{{Name: "pdf", Description: "Read PDFs", Source: "https://github.com/o/r/tree/HEAD/skills/pdf", File: md}}, nil
+	}
+
+	got, err := RunTool(ctx, reader, "list", nil, "claude")
+	want := `{"agent":"claude","skills":[{"name":"pdf","description":"Read PDFs","source":"https://github.com/o/r/tree/HEAD/skills/pdf","manual":false}],"error":""}`
+	if err != nil || got.Text != want {
+		t.Fatalf("list = %s, %v\nwant %s", got.Text, err, want)
+	}
+	if got, err := RunTool(ctx, reader, "read", json.RawMessage(`{"name":"pdf"}`), "claude"); err != nil || !strings.Contains(got.Text, "description: Read PDFs") {
+		t.Errorf("read pdf = %q, %v", got.Text, err)
+	}
+	for _, name := range []string{"secret", "../secret.txt", other} {
+		args, _ := json.Marshal(map[string]string{"name": name})
+		if got, err := RunTool(ctx, reader, "read", args, "claude"); err == nil || !strings.Contains(err.Error(), "no skill") {
+			t.Errorf("read %q = %q, %v", name, got.Text, err)
+		}
+	}
+	if strings.Join(asked, " ") != "claude claude claude claude claude" {
+		t.Errorf("the library was asked for %q", asked)
+	}
+
+	fail = errors.New("library.json: unexpected end of JSON input")
+	got, err = RunTool(ctx, reader, "list", nil, "codex")
+	if err != nil || got.Text != `{"agent":"codex","skills":null,"error":"library.json: unexpected end of JSON input"}` {
+		t.Errorf("list with the library unread = %s, %v", got.Text, err)
+	}
+	if _, err := RunTool(ctx, reader, "read", json.RawMessage(`{"name":"pdf"}`), "codex"); err == nil || !strings.Contains(err.Error(), "unexpected end") {
+		t.Errorf("read with the library unread: %v", err)
+	}
+	fail = nil
+
+	asked = nil
+	if got, err := RunTool(ctx, unasked, "peek", nil, "claude"); err != nil || got.Text != `{"skills":true,"read":"undefined"}` {
+		t.Errorf("peek = %s, %v", got.Text, err)
+	}
+	if len(asked) != 0 {
+		t.Errorf("a plugin that didn't ask had the library read for %q", asked)
 	}
 }
