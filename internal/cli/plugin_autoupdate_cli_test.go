@@ -58,6 +58,18 @@ func TestPluginAutoUpdateCLI(t *testing.T) {
 	if choice(ours) != "" {
 		t.Fatalf("default kept %q", choice(ours))
 	}
+	// a plugin turned off says what its switch is, and that it waits
+	// until it is on (jjiabdhhdhjiann on X: it said off whatever was set)
+	for _, n := range []string{ours, theirs} {
+		if err := plugin.SetOff(n, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	say("automatic updates: on (magpie updates it by itself within the hour once it is turned on; it is off now)", theirs)
+	say("automatic updates: on (magpie updates it by itself within the hour once it is turned on; it is off now, magpie's default)", ours)
+	if err := plugin.SetOff(theirs, false); err != nil {
+		t.Fatal(err)
+	}
 	for _, bad := range []string{"--help", "sometimes"} {
 		if _, err := stdoutOf(t, func() error { return pluginCmd([]string{"plugin", "autoupdate", theirs, bad}) }); err == nil {
 			t.Errorf("%s was taken", bad)

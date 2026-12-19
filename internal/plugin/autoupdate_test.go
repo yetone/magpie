@@ -176,3 +176,37 @@ func TestAutoUpdateChoiceKept(t *testing.T) {
 		}
 	}
 }
+
+// A plugin turned off keeps what its switch says (jjiabdhhdhjiann on X:
+// 不能启用自动更新): AutoUpdateWanted is the user's choice, else magpie's
+// default, off or on, while AutoUpdates, what the hourly look acts on, is
+// false for every turned-off one. The switch drew AutoUpdates, so on a
+// turned-off plugin a click on "on" came back off, every time.
+func TestAutoUpdateWantedWhileTurnedOff(t *testing.T) {
+	const ours, theirs = "@magpie-community/opencode-zed-auth@latest", "opencode-gemini-auth@latest"
+	for _, tc := range []struct {
+		e            Entry
+		wanted, auto bool
+	}{
+		{Entry{Spec: ours}, true, true},
+		{Entry{Spec: ours, Off: true}, true, false},
+		{Entry{Spec: ours, Off: true, AutoUpdate: AutoUpdateOff}, false, false},
+		{Entry{Spec: theirs}, false, false},
+		{Entry{Spec: theirs, Off: true}, false, false},
+		{Entry{Spec: theirs, Off: true, AutoUpdate: AutoUpdateOn}, true, false},
+		{Entry{Spec: theirs, AutoUpdate: AutoUpdateOn}, true, true},
+		{Entry{Spec: "github:me/repo", Off: true, AutoUpdate: AutoUpdateOn}, true, false},
+		{Entry{Spec: "github:me/repo", AutoUpdate: AutoUpdateOn}, true, true},
+		{Entry{Spec: "github:me/repo"}, false, false},
+		// no switch: pinned, or a folder
+		{Entry{Spec: "opencode-gemini-auth@1.0.0", AutoUpdate: AutoUpdateOn}, false, false},
+		{Entry{Spec: "/Users/me/plugins/mine", AutoUpdate: AutoUpdateOn}, false, false},
+	} {
+		if got := AutoUpdateWanted(tc.e); got != tc.wanted {
+			t.Errorf("AutoUpdateWanted(%+v) = %v, want %v", tc.e, got, tc.wanted)
+		}
+		if got := AutoUpdates(tc.e); got != tc.auto {
+			t.Errorf("AutoUpdates(%+v) = %v, want %v", tc.e, got, tc.auto)
+		}
+	}
+}

@@ -6,8 +6,11 @@
 // answer. Off, a plugin a subscription was moved onto says that
 // subscription still gets the version it needs. One pinned to a version,
 // or a folder, has no switch. The row's Update says it would come by
-// itself only when it would. Every language, wide and narrow; the API is
-// faked here.
+// itself only when it would. A plugin turned off shows its choice, and a
+// click sticks (jjiabdhhdhjiann on X: 不能启用自动更新): the switch drew
+// whether magpie updates it now, false while it is off, so "on" came back
+// off every time; its hover says it waits until the plugin is on. Every
+// language, wide and narrow; the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -16,7 +19,7 @@ const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
 const OURS = "@magpie-community/opencode-zed-auth", THEIRS = "opencode-gemini-auth", PINNED = "@magpie-community/opencode-kiro-auth";
-const FOLDER = "/Users/me/plugins/opencode-mine";
+const FOLDER = "/Users/me/plugins/opencode-mine", OFFP = "opencode-off-auth";
 
 function server(lang, posted) {
   const installed = [
@@ -24,6 +27,9 @@ function server(lang, posted) {
     { spec: THEIRS + "@latest", providers: ["Gemini"], version: "1.0.0", latest: "1.1.0", moved: [], auto: false },
     { spec: PINNED + "@0.1.2", providers: ["Kiro"], version: "0.1.2", latest: "0.1.4", moved: [], auto: false, pinned: true },
     { spec: FOLDER, ownName: "Mine", providers: ["Mine"], version: "1.0.0", moved: [], auto: false },
+    // turned off: magpie updates it by itself never while off (auto), and
+    // its switch shows the choice (autoWanted)
+    { spec: OFFP + "@latest", providers: ["Off"], version: "1.0.0", moved: [], off: true, auto: false, autoWanted: false },
   ];
   const state = () => ({ bun: true, bunVersion: "1.3.0", plugins: installed, movable: [] });
   return async (route) => {
@@ -42,7 +48,8 @@ function server(lang, posted) {
       posted.push(body);
       const e = installed.find((x) => x.spec.startsWith(body.spec));
       e.autoUpdate = body.value;
-      e.auto = body.value === "on" || (body.value === "" && e.spec.startsWith("@magpie-community/"));
+      e.autoWanted = body.value === "on" || (body.value === "" && e.spec.startsWith("@magpie-community/"));
+      e.auto = !e.off && e.autoWanted;
       return json(state());
     }
     if (url.pathname === "/api/plugins") return json(state());
@@ -60,11 +67,11 @@ function server(lang, posted) {
 // what the window says, as i18n.js has it: checked here word for word, so
 // a key renamed in one place and not the other turns this red
 const L = {
-  en: { installed: "Installed", auto: "Automatic updates", on: "Updates by itself within the hour", off: "Waits for you to update it", still: "still gets the version it needs", close: "Close", comes: "magpie updates it by itself within the hour" },
-  zh: { installed: "已安装", auto: "自动更新", on: "一小时内自动更新", off: "等你手动更新", still: "仍会更新到它需要的版本", close: "关闭", comes: "一小时内自动更新；点“更新”立即更新" },
-  "zh-TW": { installed: "已安裝", auto: "自動更新", on: "一小時內自動更新", off: "等你手動更新", still: "仍會更新到它需要的版本", close: "關閉", comes: "一小時內自動更新；點「更新」立即更新" },
-  ja: { installed: "インストール済み", auto: "自動アップデート", on: "1時間以内に自動でアップデート", off: "手動でアップデートするまで待ちます", still: "に必要なバージョンにはアップデートされます", close: "閉じる", comes: "magpie が1時間以内に自動でアップデートします" },
-  de: { installed: "Installiert", auto: "Automatische Updates", on: "Aktualisiert sich innerhalb einer Stunde selbst", off: "Wartet, bis du es aktualisierst", still: "bekommt trotzdem die Version, die es braucht", close: "Schließen", comes: "magpie aktualisiert es innerhalb einer Stunde selbst" },
+  en: { installed: "Installed", auto: "Automatic updates", on: "Updates by itself within the hour", off: "Waits for you to update it", still: "still gets the version it needs", close: "Close", comes: "magpie updates it by itself within the hour", offNow: "Off for now: updates by itself within the hour once it is switched on" },
+  zh: { installed: "已安装", auto: "自动更新", on: "一小时内自动更新", off: "等你手动更新", still: "仍会更新到它需要的版本", close: "关闭", comes: "一小时内自动更新；点“更新”立即更新", offNow: "停用中，启用后一小时内自动更新" },
+  "zh-TW": { installed: "已安裝", auto: "自動更新", on: "一小時內自動更新", off: "等你手動更新", still: "仍會更新到它需要的版本", close: "關閉", comes: "一小時內自動更新；點「更新」立即更新", offNow: "停用中，啟用後一小時內自動更新" },
+  ja: { installed: "インストール済み", auto: "自動アップデート", on: "1時間以内に自動でアップデート", off: "手動でアップデートするまで待ちます", still: "に必要なバージョンにはアップデートされます", close: "閉じる", comes: "magpie が1時間以内に自動でアップデートします", offNow: "オフの間はアップデートしません。オンにすると1時間以内に自動でアップデート" },
+  de: { installed: "Installiert", auto: "Automatische Updates", on: "Aktualisiert sich innerhalb einer Stunde selbst", off: "Wartet, bis du es aktualisierst", still: "bekommt trotzdem die Version, die es braucht", close: "Schließen", comes: "magpie aktualisiert es innerhalb einer Stunde selbst", offNow: "Gerade aus: aktualisiert sich innerhalb einer Stunde selbst, sobald es eingeschaltet ist" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -136,6 +143,23 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await close();
         assert.match(await row(THEIRS).locator(".pm-up").getAttribute("title"), new RegExp(comes.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), `${where}: switched on, its Update says it would come by itself`);
 
+        // turned off: the switch shows the choice, and a click on it
+        // sticks; its hover says it waits until the plugin is on
+        await open(OFFP);
+        await sw.waitFor();
+        assert.equal(await sw.getAttribute("aria-checked"), "false", where);
+        assert.equal(await sw.getAttribute("title"), w.off, where);
+        await sw.click();
+        await page.waitForFunction(() => document.querySelector(".pm-detail button.pm-auto")?.getAttribute("aria-checked") === "true");
+        assert.deepEqual(posted.at(-1), { spec: OFFP + "@latest", value: "on" }, where);
+        assert.equal(await sw.getAttribute("title"), w.offNow, where);
+        assert.ok(await sw.evaluate((b) => { const r = b.getBoundingClientRect(), d = b.closest(".pm-detail").getBoundingClientRect(); return r.width > 0 && r.left >= d.left && r.right <= d.right + 0.5; }), `${where}: the turned-off one's switch fits`);
+        // and a second click switches it off again, not "on" once more
+        await sw.click();
+        await page.waitForFunction(() => document.querySelector(".pm-detail button.pm-auto")?.getAttribute("aria-checked") === "false");
+        assert.deepEqual(posted.at(-1), { spec: OFFP + "@latest", value: "off" }, where);
+        await close();
+
         // pinned to a version, or a folder: no switch
         for (const spec of [PINNED, "Mine"]) {
           await open(spec);
@@ -144,7 +168,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(await fact.count(), 0, `${where}: ${spec} has no switch`);
           await close();
         }
-        assert.equal(posted.length, 2, where);
+        assert.equal(posted.length, 4, where);
         assert.deepEqual(errors, [], where);
         await context.close();
       });

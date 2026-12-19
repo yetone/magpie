@@ -1042,9 +1042,14 @@ func pluginAutoUpdate(name string, set []string) error {
 		return fmt.Errorf("no plugin %q", name)
 	}
 	e := l.Plugins[i]
+	// the choice, else magpie's default, on or off the plugin: a turned
+	// off one said off whatever was set (jjiabdhhdhjiann on X)
 	state, how := "off", "you update it"
-	if plugin.AutoUpdates(e) {
+	if plugin.AutoUpdateWanted(e) {
 		state, how = "on", "magpie updates it by itself within the hour"
+		if e.Off {
+			how = "magpie updates it by itself within the hour once it is turned on; it is off now"
+		}
 	}
 	if e.AutoUpdate == "" {
 		how += ", magpie's default"

@@ -4,8 +4,9 @@
 // pmAuto: an installed plugin's own Automatic updates switch, the last of
 // its page's facts (@ApocalypseYun on X: 插件能不能允许用户来设置是否自动
 // 更新呢？). Off by default for anyone else's, on for the magpie
-// community's; what the user picks is kept in plugins.json (autoUpdate)
-// and the hourly look follows it (plugin.AutoUpdates). A plugin a
+// community's; what the user picks is kept in plugins.json (autoUpdate),
+// shown as it is (autoWanted) on a plugin turned off too, and the hourly
+// look follows it (plugin.AutoUpdates) while the plugin is on. A plugin a
 // subscription was moved onto still gets the version that subscription
 // needs while it is off (the mover's min). A folder has no versions, and
 // one pinned to a version stays at it: no switch. Then its Last checked
@@ -24,10 +25,14 @@
     fact(t("Automatic updates"), box);
     const after = async () => (await refresh(), entryOf(pkg));
     const draw = (e) => {
-      const on = !!e.auto;
+      // the user's choice, else magpie's default, whether or not the
+      // plugin is on: auto is false while it is off, so a switch drawn
+      // from it came back off after every click (jjiabdhhdhjiann on X:
+      // 不能启用自动更新). Off, it still doesn't update until it is on.
+      const on = !!(e.autoWanted ?? e.auto);
       const sw = libSwitch("pm-auto", on, t("Automatic updates"));
       const moved = (e.moved || []).map((id) => SUBS.find((x) => x.agent === id)?.name || id);
-      sw.title = on ? t("Updates by itself within the hour") : moved.length ? t("Waits for you to update it. {names} still gets the version it needs", { names: moved.join(t(", ")) }) : t("Waits for you to update it");
+      sw.title = on && e.off ? t("Off for now: updates by itself within the hour once it is switched on") : on ? t("Updates by itself within the hour") : moved.length ? t("Waits for you to update it. {names} still gets the version it needs", { names: moved.join(t(", ")) }) : t("Waits for you to update it");
       sw.onclick = async (ev) => {
         ev.stopPropagation();
         sw.disabled = true;
