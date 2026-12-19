@@ -9964,6 +9964,11 @@ function drawEditor(p, presetID) {
     return row;
   };
 
+  const advImport = (tag, mod, fn) => {
+    const at = advIn.appendChild(new Comment(tag)), d = draft;
+    import("./" + mod).then(() => draft === d && fn(at), statusErr);
+  };
+
   if (p?.account) {
     const a = p.account, sub = subOf(a.agent);
     if (sub) {
@@ -10014,11 +10019,7 @@ function drawEditor(p, presetID) {
     if (p.cline) advIn.append(...upstreamField());
     advIn.append(...unmaskRow(""));
     // built-in ChatGPT/Codex answers over Responses WebSocket (#10767)
-    if (p.takesSocket) {
-      const sockAt = document.createComment("WebSocket"), sockDraft = draft;
-      advIn.append(sockAt);
-      import("./socketrow.js").then(() => draft === sockDraft && socketRow({ p, pr, draft, at: sockAt, socketable: () => !!p.takesSocket, addressOf: () => "", show: () => {} }), statusErr);
-    }
+    if (p.takesSocket) advImport("WebSocket", "socketrow.js", (at) => socketRow({ p, pr, draft, at }));
     // a plugin's accounts likewise (SenseNova's 429s, on X)
     if (restOff) restRow();
     ed.append(...pluginOptionsField(subOf(a.agent)));
@@ -10068,7 +10069,7 @@ function drawEditor(p, presetID) {
       if (priceTypedError(ed)) return;
       const picked = accountModelsDraft(p);
       if (picked === false) return pickError();
-      const body = { id: p.id, models: chosenIds(), match: draft.match, noModels: noneChosen(), bestInFamily: bestChosen(), freeOnly: freeChosen(), unlisted: draft.unlisted, ...self.mediaHidden?.(draft), fallback: draft.fallback, contexts: cx.map, outputs: ox.map, compacts: cpx.map, maxImages, imageSide: self.imageSideOf?.(ed), proxy, accountProxies: own.map, maxConcurrency, maxAccounts, ...queue, priceRate, rateWindows, modelPrefs: modelPrefsOfDraft(), pinUpstream: !!draft.pinUpstream, unredacted: !!draft.unredacted, countFree: !!draft.countFree, billing: draft.billing || "", ...(p.carriesCompaction ? { nativeCompaction: !!draft.nativeCompaction } : {}), ...(p.takesSocket ? { socket: draft.socket || "" } : {}), ...routingOfDraft(p) };
+      const body = { id: p.id, models: chosenIds(), match: draft.match, noModels: noneChosen(), bestInFamily: bestChosen(), freeOnly: freeChosen(), unlisted: draft.unlisted, ...self.mediaHidden?.(draft), fallback: draft.fallback, contexts: cx.map, outputs: ox.map, compacts: cpx.map, maxImages, imageSide: self.imageSideOf?.(ed), proxy, accountProxies: own.map, maxConcurrency, maxAccounts, ...queue, priceRate, rateWindows, modelPrefs: modelPrefsOfDraft(), pinUpstream: !!draft.pinUpstream, unredacted: !!draft.unredacted, countFree: !!draft.countFree, billing: draft.billing || "", ...(p.carriesCompaction && { nativeCompaction: !!draft.nativeCompaction }), ...(p.takesSocket && { socket: draft.socket || "" }), ...routingOfDraft(p) };
       if (restOff) limitRestBody(body, draft);
       saving(saveBtn, t("Saving…"));
       saveAccountModelsDraft(picked).then(() => savePluginOptions(subOf(a.agent))).then(() => self.saveGatewayKeys?.(p)).then(() => self.saveAgentAccounts?.(p)).then(() => providerAction("save", body, t("{name} saved", { name: p.name })), (e) => { doneSaving(saveBtn); editorError(e.message || String(e)); }); };
@@ -10345,35 +10346,22 @@ function drawEditor(p, presetID) {
   // a client certificate and server CA (#5596, mTLS), and a self-signed
   // server's certificate pinned (Zhangzhangi on X), in tlscerts.js
   const certTakes = () => p ? !!p.takesClientCert : (custom || remote);
-  const certAt = document.createComment("");
-  advIn.append(certAt);
   // an editor closed before the import is in (#6216) has no draft, or
   // another editor's: no rows for it
-  const certDraft = draft;
-  import("./tlscerts.js").then(() => draft === certDraft && tlsCertRows({ p, pr, draft, at: certAt, certTakes, http1Takes, onHTTPS, addressOf, asTyped, show: (f) => { const was = showTLS; showTLS = () => { was(); f(); }; showTLS(); }, save: (f) => { pinBody = f; } }), statusErr);
+  advImport("", "tlscerts.js", (at) => tlsCertRows({ p, pr, draft, at, certTakes, http1Takes, onHTTPS, addressOf, asTyped, show: (f) => { const was = showTLS; showTLS = () => { was(); f(); }; showTLS(); }, save: (f) => { pinBody = f; } }));
   // Responses over WebSocket (#5781, #10767), its row in socketrow.js, which
   // hands back socketable without the vendors that have none, for save too
   let socketable = () => /^\s*https?:\/\//i.test(addressOf("responses"));
-  const sockAt = document.createComment("WebSocket");
-  advIn.append(sockAt);
-  import("./socketrow.js").then(() => draft === certDraft && (socketable = socketRow({ p, pr, draft, at: sockAt, socketable, addressOf, show: (f) => { showSocket = f; f(); } })), statusErr);
+  advImport("WebSocket", "socketrow.js", (at) => (socketable = socketRow({ p, pr, draft, at, socketable, addressOf, show: (f) => { showSocket = f; f(); } })));
   // off, a 429 or quota refusal rests none of its keys (LimitRestOff, zoecats)
   if (restOff) restRow();
 
   // Errors and Streaming (passerrors.js)
-  if (p ? p.takesPassErrors : custom) {
-    const at = new Comment("Errors"), d = draft;
-    advIn.append(at);
-    import("./passerrors.js").then(() => passErrorsRows(at, d, p), statusErr);
-  }
+  if (p ? p.takesPassErrors : custom) advImport("Errors", "passerrors.js", (at) => passErrorsRows(at, draft, p));
 
   // a vendor's own rows (vendorrows.js): DeepSeek's image files (#5407),
   // Volcengine Ark's Flex tier on its pay as you go (ark_flex.go)
-  if (p?.takesImageFiles || p?.takesNativeFetch || p?.takesFlex) {
-    const at = new Comment("Vendor"), d = draft;
-    advIn.append(at);
-    import("./vendorrows.js").then(() => vendorRows(at, d, p), statusErr);
-  }
+  if (p?.takesImageFiles || p?.takesNativeFetch || p?.takesFlex) advImport("Vendor", "vendorrows.js", (at) => vendorRows(at, draft, p));
 
   let balFix = null, balSlot = null;
   // a relay's or partner's preset has the Balance URL and field too (#9603)
@@ -10413,7 +10401,7 @@ function drawEditor(p, presetID) {
   }
 
   // a relay's daily check-in (dsl_492), drawn by checkinnow.js
-  if (p?.takesCheckin) { const at = advIn.appendChild(new Comment()); import("./checkinnow.js").then(() => at.replaceWith(...relayCheckinField(p.id)), statusErr); }
+  if (p?.takesCheckin) advImport("", "checkinnow.js", (at) => at.replaceWith(...relayCheckinField(p.id)));
 
   // a Step Plan's windows are told to its key where StepFun's API tells
   // them (keyReads), with nothing to sign in to but a sign-in kept from

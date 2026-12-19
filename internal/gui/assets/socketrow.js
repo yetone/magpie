@@ -8,7 +8,7 @@
 // Vertex's and Mistral's Responses APIs have no socket (provider.TakesSocket),
 // so their editors have no row and save none, saved or picked from the
 // preset (pr): it returns socketable narrowed so, for app.js's save.
-window.socketRow = function ({ p, pr, draft, at, socketable: can, addressOf, show }) {
+window.socketRow = function ({ p, pr, draft, at, socketable: can = () => !!p?.takesSocket, addressOf = () => "", show = () => {} }) {
   const MODES = ["", "auto", "on", "off"];
   const socketable = () => !["google-vertex", "mistral"].includes(p?.preset || pr?.id) && can();
   const def = () => {
