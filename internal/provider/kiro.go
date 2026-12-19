@@ -86,7 +86,9 @@ var kiroIDEDir = func() string {
 
 // kiroKey is the API key saved on the Kiro provider, if any.
 func kiroKey() string {
-	for _, p := range load().Providers {
+	// read on each Providers page poll (MoveCandidates, the Kiro mover),
+	// so from the parse kept until the file changes, not a parse of its own
+	for _, p := range storedFile().Providers {
 		if p.ID == "kiro" {
 			return p.Key
 		}

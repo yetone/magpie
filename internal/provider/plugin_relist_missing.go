@@ -119,7 +119,7 @@ func missingIn(asked string) []string {
 	// the members of a group of the user's own, each provider/model
 	var members []string
 	if isGroup {
-		for _, g := range load().Groups {
+		for _, g := range storedFile().Groups {
 			if g.ID == gid || slices.Contains(g.Former, gid) {
 				for _, m := range g.Members {
 					m, _ = MemberEffort(m)
@@ -128,7 +128,7 @@ func missingIn(asked string) []string {
 			}
 		}
 	}
-	saved := load().Providers
+	saved := storedFile().Providers
 	var out []string
 	for _, pp := range heldPlugins() {
 		if AskedOnly(pp.ID) {

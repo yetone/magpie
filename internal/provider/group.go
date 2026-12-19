@@ -1366,7 +1366,7 @@ func AutoStandInFor(agent, id string) (string, bool) {
 	if !ok || !strings.HasPrefix(gid, "auto-") {
 		return "", false
 	}
-	f := load()
+	f := storedFile()
 	entries := providerEntries()
 	if _, ok := groupOf(groupsIn(entries), gid); ok {
 		return "", false

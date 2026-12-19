@@ -384,7 +384,7 @@ func (a SearchAPI) check() error {
 // SearchAPIs are the search APIs that can be asked, in the order they are
 // tried: ready, and not switched off.
 func SearchAPIs() []SearchAPI {
-	return slices.DeleteFunc(slices.Clone(load().Searches), func(a SearchAPI) bool { return !a.Ready() || a.Off })
+	return slices.DeleteFunc(slices.Clone(storedFile().Searches), func(a SearchAPI) bool { return !a.Ready() || a.Off })
 }
 
 // SearchAPIsSet counts the search APIs that can be asked; a
@@ -700,7 +700,7 @@ func ArrangeSearchKeys(vendor string, refs []string) error {
 
 // SearchKeyOf is the vendor's key that ref names, on or off.
 func SearchKeyOf(vendor, ref string) (string, error) {
-	for _, a := range load().Searches {
+	for _, a := range storedFile().Searches {
 		if a.Vendor != vendor {
 			continue
 		}
