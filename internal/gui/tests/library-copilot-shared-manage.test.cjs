@@ -77,7 +77,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     });
     const open = async (lang, width, tab, hidden, posts = []) => {
       const ctx = await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
-      if (tab) await ctx.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); } catch {} }, tab);
+      // the list parts: MCP and Skills open on their router part by default
+      if (tab) await ctx.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); localStorage.setItem("magpie.mcpPart", "servers"); localStorage.setItem("magpie.skillPart", "library"); } catch {} }, tab);
       const page = await ctx.newPage();
       page.setDefaultTimeout(15000);
       page.setDefaultNavigationTimeout(60000);
