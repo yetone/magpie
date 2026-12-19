@@ -63,7 +63,62 @@ func fieldAt(s string, a, b int) bool {
 	if v[0] == '=' {
 		return false // Go's := with no space after it: secretKey:=base64Encode(raw)
 	}
-	return !fileField(s, a) && !lineRef(v) && !pathValue(v) && !namesASecret(v) && !skillName(s, a, b) && !versionValue(v) && !timestampValue(v)
+	return !fileField(s, a) && !lineRef(v) && !pathValue(v) && !namesASecret(v) && !skillName(s, a, b) && !versionValue(v) && !timestampValue(v) && !mathValue(v)
+}
+
+// sciNumberRe is a number written in scientific notation: 1.03773e-07,
+// 1e-8, -2.5E+12, 1e18. Without a decimal point or explicit exponent sign,
+// the mantissa is kept short (at most 4 digits, exponent at most 3) so a
+// numeric-heavy password like 12345e67 stays masked.
+// powerExprRe is a base-to-exponent expression such as 10^decimals, 10^18,
+// or 2^256-1.
+// scaledNumRe is a plain or SI-scaled quantity such as 435M, 10K, or 50%.
+var (
+	sciNumberRe = lazyre.New(`^(?:[+-]?(?:\d+\.\d*|\.\d+)[eE][+-]?\d{1,4}|[+-]?\d+[eE][+-]\d{1,4}|[+-]?\d{1,4}[eE]\d{1,3})$`)
+	powerExprRe = lazyre.New(`^\d{1,4}\^(?:[a-z][a-z_]{0,23}|\d{1,4}(?:[+-]\d{1,4})?)$`)
+	scaledNumRe = lazyre.New(`^[+-]?(?:\d+(?:\.\d+)?|\.\d+)[KkMmBbTt%]?$`)
+)
+
+// mathValue says v is a scientific-notation number or a simple arithmetic
+// expression made of numbers, powers and scaled quantities (1.03773e-07,
+// 10^decimals, 1e-8*435M), which no secret is (cxzlw on Discord: token
+// math expressions were masked as SECRET and broke the agent's math).
+func mathValue(v string) bool {
+	if len(v) == 0 {
+		return false
+	}
+	c := v[0]
+	if (c < '0' || c > '9') && c != '+' && c != '-' && c != '.' {
+		return false
+	}
+	if sciNumberRe.MatchString(v) || powerExprRe.MatchString(v) {
+		return true
+	}
+	if !strings.ContainsAny(v, "*/×÷") {
+		return false
+	}
+	parts := strings.FieldsFunc(v, func(r rune) bool {
+		return r == '*' || r == '/' || r == '×' || r == '÷'
+	})
+	if len(parts) < 2 {
+		return false
+	}
+	// Reject leading/trailing/consecutive operators (e.g. "1e-8*" or "1e-8**2").
+	opCount := 0
+	for _, r := range v {
+		if r == '*' || r == '/' || r == '×' || r == '÷' {
+			opCount++
+		}
+	}
+	if opCount != len(parts)-1 {
+		return false
+	}
+	for _, p := range parts {
+		if !scaledNumRe.MatchString(p) && !sciNumberRe.MatchString(p) && !powerExprRe.MatchString(p) {
+			return false
+		}
+	}
+	return true
 }
 
 // versionRangeRe is a release's version as a manifest or a lock file

@@ -184,13 +184,13 @@ func modelTakes(kind, v string) bool {
 	}
 	switch kind {
 	case "SECRET":
-		return len(v) >= 8 && !madeID(v) && !namesThing(v) && !versionValue(v)
+		return len(v) >= 8 && !madeID(v) && !namesThing(v) && !versionValue(v) && !mathValue(v)
 	case "PERSON":
 		// (an ordinary Chinese word, 文案 or 关键词, is left where it is
 		// read: zhWordNotName)
 		return utf8.RuneCountInString(v) >= 2 && strings.IndexFunc(v, unicode.IsLetter) >= 0 && !snakeWord(v)
 	case "ACCOUNT":
-		return !madeID(v)
+		return !madeID(v) && !mathValue(v)
 	case "EMAIL":
 		// as the rule's: a file's name (icon@2x.png) or an example's is no
 		// address, nor a host's name with no @ (eu.stg.acme.io), nor a
@@ -419,7 +419,7 @@ func modelFits(s string, a, b int, kind string, args bool) bool {
 		}
 		return strings.Trim(v, digits) != "" || cued(s, a, accountCues)
 	case "PHONE":
-		if !numberLike(v) || countDigits(v) < 7 || epochNumber(v) || decimalRe.MatchString(v) || unicode.IsLetter(rune(v[0])) ||
+		if !numberLike(v) || countDigits(v) < 7 || epochNumber(v) || decimalRe.MatchString(v) || mathValue(v) || unicode.IsLetter(rune(v[0])) ||
 			notOnePhone(s, a, v) || amountOrCount(s, a, b) || idWordBefore(s, a, false) {
 			return false
 		}

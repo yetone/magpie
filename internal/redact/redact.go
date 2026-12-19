@@ -509,10 +509,11 @@ func keyValue(v string) bool {
 // time.
 func keyAt(s string, a, b int) bool {
 	v := s[a:b]
-	if pathValue(v) || versionValue(v) || timestampValue(v) {
+	if pathValue(v) || versionValue(v) || timestampValue(v) || mathValue(v) {
 		// where a key is kept: 私钥 ~/.ssh/id_ed25519, a release's
-		// version: token 是 0.15.0-rc1, or a moment: 令牌是
-		// 2026-08-30T11:44:31 (fieldvalue.go)
+		// version: token 是 0.15.0-rc1, a moment: 令牌是
+		// 2026-08-30T11:44:31, or a math expression: token 是 1.03773e-07
+		// (fieldvalue.go)
 		return false
 	}
 	if keyValue(v) {
