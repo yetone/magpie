@@ -66,7 +66,9 @@ func (u *summaryRun) read(read func(func(Record)), fn func(Record)) {
 			return
 		}
 		r.renameBy(u.renamed)
-		if u.cleared.hides(&r) {
+		// the user's clears; a call another computer passed on here is
+		// counted, as no copy of it from that computer is (cleared.go)
+		if u.cleared.clears(&r) {
 			return
 		}
 		fn(r)
