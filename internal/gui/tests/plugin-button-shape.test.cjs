@@ -5,11 +5,11 @@
 // 44px text-button height made a heavy block beside Update's pill and the
 // row's flat buttons, and Discover's install box had the same square Install
 // beside the cards' pills. The row's Sign in and Move, its asked-in-the-row
-// Remove, an options editor's Save, the install box's Install and the npm
+// Switch off, an options editor's Save, the install box's Install and the npm
 // registry's Save are now the pill too, filled for the primary one.
 // Discover (cards, the install box, the registry being changed) and
-// Installed (a row to sign in with an update out, a row asking before a
-// remove, an open options editor), at a phone's 390px as magpie web and a
+// Installed (a row to sign in with an update out, a row asking before it
+// is switched off, an open options editor), at a phone's 390px as magpie web and a
 // 1100px window, in every language, Chromium and WebKit. Each drawn button is
 // a pill no taller than 28px, each of those places has a filled one, on the
 // phone a finger 6px above a pill still reaches it, and the registry's Save
@@ -31,7 +31,8 @@ const installed = [
   { spec: DOUBAO, providers: ["Doubao"], version: "0.1.0", latest: "0.1.2" },
   // options of its own: Options opens the editor in the row
   { spec: GW, providers: [], version: "1.0.0", isGateway: true, gatewayOnly: true, optionsExample: { a: 1 } },
-  // a moved subscription runs on it: Remove asks in the row
+  // a moved subscription runs on it: Switch off asks in the row (Remove
+  // asks in the dialog, plugin-page-remove.test.cjs)
   { spec: KIRO, providers: ["Kiro"], version: "0.1.0", moved: ["kiro"] },
 ];
 const subs = [{ id: "doubao", pid: "doubao", name: "Doubao", spec: DOUBAO, signedIn: false, models: [] }];
@@ -109,7 +110,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const row = (pkg) => view.locator(".pm-row").filter({ has: page.locator(`.name`, { hasText: pkg }) });
           await row("opencode-some-gateway").locator(".val button.text:not(.quiet)").first().click();
           await view.locator(".pm-opts").waitFor();
-          await row("opencode-kiro-auth").locator(".val button.text.quiet").click();
+          await row("opencode-kiro-auth").locator(".val button.text:not(.quiet)").last().click();
           await row("opencode-kiro-auth").locator(".val button.primary").waitFor();
           const rows = await page.evaluate(shapes, ACTIONS);
 
@@ -131,8 +132,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           for (const where of ["pm-manual", "pm-registry", "pm-row"]) {
             if (!drawn.some((b) => b.filled && b.where === where)) wrong.push(`${where}: no filled button`);
           }
-          // the asking row's Remove, the editor's Save and the row's Sign in are among them
-          if (drawn.filter((b) => b.filled && b.where === "pm-row").length < 3) wrong.push(`Installed: ${drawn.filter((b) => b.filled && b.where === "pm-row").length} filled buttons, not Sign in, Save and Remove`);
+          // the asking row's Switch off, the editor's Save and the row's Sign in are among them
+          if (drawn.filter((b) => b.filled && b.where === "pm-row").length < 3) wrong.push(`Installed: ${drawn.filter((b) => b.filled && b.where === "pm-row").length} filled buttons, not Sign in, Save and Switch off`);
           // Save keeps its field's line where it had it: zh at 390 (en's longer
           // label put it on a line of its own before the pill too)
           if (lang === "zh" && !reg.sameLine) wrong.push(`the registry's Save is off its field's line (${reg.save} vs ${reg.field})`);
