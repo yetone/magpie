@@ -90,7 +90,9 @@ func (w airWSL) ours(acp string) bool {
 
 // provider is magpie's provider as the distro reaches the gateway.
 func (w airWSL) provider(id string) func() any {
-	return openCodeKept(w.cfg, func() any { return magpieProviderJSONAt("opencode", id, w.d.base()) })
+	return openCodeKept(w.cfg, openCodeFollowed(w.cfg, func(api string) any {
+		return magpieProviderJSONOn("opencode", id, w.d.base(), api)
+	}))
 }
 
 // put writes the distro's OpenCode config for model v and its entry.

@@ -49,6 +49,7 @@ import (
 	"github.com/tidwall/jsonc"
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/proc"
 )
@@ -296,7 +297,10 @@ func airAt(home, cfg string, a *Agent, path string, done notice) *Agent {
 	id := a.ID
 	// the IDE's agent reaches WSL projects too (air_wsl.go)
 	wsl := id == "air-ide"
-	provider := openCodeKept(ocPath, func() any { return magpieProviderJSONFor("opencode", id) })
+	// on the protocol the user set there (opencode_follow.go)
+	provider := openCodeKept(ocPath, openCodeFollowed(ocPath, func(api string) any {
+		return magpieProviderJSONOn("opencode", id, gateway.URL(), api)
+	}))
 	// ours: acp.json's Magpie is the agent magpie added, on its file
 	ours := func() bool {
 		v, _ := edit.GetJSON(path, entry+".env.OPENCODE_CONFIG")

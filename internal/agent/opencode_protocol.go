@@ -45,7 +45,8 @@ import (
 // package as its options, where Messages' thinking has other words, and it
 // isn't tried; a file written for OpenCode 1, or for an OpenCode not
 // known, stays on Chat. MiMo Code, DevEco Code and Air keep their config's
-// Chat too.
+// Chat too. A protocol the client set in the file stays, unpicked
+// (opencode_follow.go).
 
 const (
 	openCodeChat      = "openai-completions"

@@ -35,7 +35,10 @@ const openCodeNativeKey = "providers." + magpieID
 func openCodeNative(block any) any {
 	b, _ := block.(map[string]any)
 	out := map[string]any{"name": b["name"]}
-	if npm, _ := b["npm"].(string); npm != "" {
+	if pkg, _ := b["package"].(string); pkg != "" {
+		// the client's, as the file names it (opencode_follow.go)
+		out["package"] = pkg
+	} else if npm, _ := b["npm"].(string); npm != "" {
 		out["package"] = "aisdk:" + npm
 	}
 	if o, ok := b["options"]; ok {
