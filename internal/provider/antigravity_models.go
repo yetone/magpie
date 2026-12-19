@@ -32,8 +32,10 @@ var antigravityEffortWords = []struct{ word, level string }{
 // says, "" when it has none.
 func splitAntigravityID(id string) (family, effort string) {
 	for _, e := range antigravityEffortWords {
-		if b, ok := strings.CutSuffix(id, "-"+e.word); ok && b != "" {
-			return b, e.level
+		// "-"+e.word made a string a word each call: a call to the Usage
+		// page counted every logged call against every pool window by it
+		if n := len(id) - len(e.word) - 1; n > 0 && id[n] == '-' && id[n+1:] == e.word {
+			return id[:n], e.level
 		}
 	}
 	return id, ""

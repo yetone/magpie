@@ -7,7 +7,6 @@ package provider
 // the window's bounds.
 
 import (
-	"slices"
 	"strings"
 	"time"
 )
@@ -172,13 +171,17 @@ func (w QuotaWindow) CountsIn(ws []QuotaWindow, model string) bool {
 	if m == "" {
 		return false
 	}
-	for _, o := range PoolMembers(ws, w) {
+	// walked in place, not as PoolMembers' copies: the Usage page and
+	// routing ask this for every logged call against every pool window
+	mf := EffortFamily(m)
+	found := false
+	eachPoolMember(ws, w, func(o *QuotaWindow) bool {
 		id := strings.ToLower(o.Model)
-		if id == m || strings.ToLower(EffortFamily(id)) == m || EffortFamily(m) == EffortFamily(id) {
-			return true
-		}
-	}
-	return false
+		f := EffortFamily(id)
+		found = id == m || strings.ToLower(f) == m || mf == f
+		return !found
+	})
+	return found
 }
 
 // CountsCall matches a logged, listed model id against its window.
@@ -199,23 +202,55 @@ func (w QuotaWindow) CountsCall(ws []QuotaWindow, model string, own func(string)
 // pool named for one model ("Gemini 4 Argon") has only the models it was
 // given.
 func PoolMembers(ws []QuotaWindow, w QuotaWindow) []QuotaWindow {
-	var given, family []QuotaWindow
-	words := strings.FieldsFunc(strings.ToLower(w.Pool), func(r rune) bool { return r == ' ' || r == '&' })
-	for _, o := range ws {
-		if o.Family == "" || o.Model == "" {
-			continue
-		}
-		if o.Pool == w.Pool {
-			given = append(given, o)
-			continue
-		}
-		f, _, _ := strings.Cut(strings.ToLower(o.Family), "-")
-		if o.Pool == "" && !versioned(w.Pool) && f != "" && slices.Contains(words, f) {
-			family = append(family, o)
+	var out []QuotaWindow
+	eachPoolMember(ws, w, func(o *QuotaWindow) bool {
+		out = append(out, *o)
+		return true
+	})
+	return out
+}
+
+// eachPoolMember calls fn with each of PoolMembers(ws, w), in their order,
+// until fn says to stop, copying none of them and allocating nothing.
+func eachPoolMember(ws []QuotaWindow, w QuotaWindow, fn func(*QuotaWindow) bool) {
+	given := false
+	for i := range ws {
+		if o := &ws[i]; o.Family != "" && o.Model != "" && o.Pool == w.Pool {
+			given = true
+			if !fn(o) {
+				return
+			}
 		}
 	}
-	if len(given) > 0 {
-		return given
+	if given || versioned(w.Pool) {
+		return
 	}
-	return family
+	for i := range ws {
+		o := &ws[i]
+		if o.Family == "" || o.Model == "" || o.Pool != "" {
+			continue
+		}
+		f, _, _ := strings.Cut(o.Family, "-")
+		if f != "" && poolSays(w.Pool, f) && !fn(o) {
+			return
+		}
+	}
+}
+
+// poolSays is whether one of pool's words (split at spaces and "&")
+// is family, by case: "Claude & GPT" names claude and GPT.
+func poolSays(pool, family string) bool {
+	for pool != "" {
+		k := strings.IndexAny(pool, " &")
+		word := pool
+		if k >= 0 {
+			word, pool = pool[:k], pool[k+1:]
+		} else {
+			pool = ""
+		}
+		if word != "" && strings.EqualFold(word, family) {
+			return true
+		}
+	}
+	return false
 }
