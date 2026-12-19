@@ -28,7 +28,7 @@ window.currencyPrefs = function currencyPrefs(s, keep) {
   $("#inUncachedSegs").replaceChildren(segsOO(s.inUncached, (v) => savePrefs({ ...keep, inUncached: v })));
   if (s.inUncached) $("#usageMore").open = true;
   $("#dayStartSegs").replaceChildren(segs([...Array(7).keys()].map((h) => [h, h + ":00"]), s.dayStart || 0, (v) => savePrefs({ ...keep, dayStart: v })));
-  window.timeZonePref ? timeZonePref(s, keep) : import("./timezone.js").then(() => timeZonePref(s, keep), () => {});
+  modDraw("timeZonePref", () => import("./timezone.js"), () => timeZonePref(s, keep));
   const rate = s.fx?.rate, sub = $("#currencySub");
   const said = (id) => id === "provider" ? t("Each provider's costs in what it sells in: yuan for DeepSeek, Kimi, Zhipu and other Chinese vendors, dollars for the rest")
     : t("What a cost — the Usage page's, the tray panel's, the TUI's and the CLI's — is shown as; a vendor's own balance, already in its own currency, is never converted");

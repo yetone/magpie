@@ -19591,7 +19591,9 @@ async function setGatewayPaused(on) {
 async function loadSettings() {
   const since = prefsWrites;
   if (fontList === null && !fontListError) loadFonts();
-  const s = await api("settings");
+  const ask = api("settings");
+  setPreload();
+  const s = await ask;
   // a write overlapped this read, so its answer may be older than the
   // write's: read again in a moment, until a read no write overlapped
   // draws the page. Returning alone left Settings blank when it was
@@ -19602,7 +19604,7 @@ async function loadSettings() {
   // the state's copy too, which the other pages draw from (#1433)
   prefs = state.settings = s;
   applyFeatures(s.builtins);
-  useForApply(s);
+  setHold(useForApply(s));
   // the WebDAV setup can have been changed from outside the window (magpie
   // webdav at the terminal): the page's copy of it is dropped, so the page
   // is drawn from a fresh read. Coming back to the window is safe with a
@@ -19617,7 +19619,7 @@ async function loadSettings() {
 // Settings never read (a magpie just restarted still starting, or the read
 // failed) left every page of them blank, with only the footer saying why
 // (WaiooT on X): settingsunread.js says so in the page and reads them again
-function settingsUnread(e) { statusErr(e); if (!prefs && view === "settings") import("./settingsunread.js").then((m) => m.unread(e)); }
+function settingsUnread(e) { statusErr(e); $("#view-settings").classList.remove("set-wait"); if (!prefs && view === "settings") import("./settingsunread.js").then((m) => m.unread(e)); }
 
 // Writes of the settings, counted as they start and end: a read of them
 // (the state, the settings) that one overlapped is from before it, and is
@@ -19861,7 +19863,35 @@ function modDraw(name, load, f, e = () => {}) {
   modDrawing = Promise.all([modDrawing, p]);
   return p;
 }
+// Settings' rows came a beat before their controls, which waited for the
+// settings and then for ~40 modules asked for one by one after them (chen on
+// Discord, 12-19). The modules are named by their hash now (the page's
+// import map, moduleMap in api.go), which a reload has at hand, and asked
+// for beside the first read; the pages, kept in the layout, are shown once
+// their first draw's modules and the open tab's reads (setHold) are in, or
+// after 1.5s at most; the head shows at once.
+let setHolds = null;
+const setHold = (p) => (setHolds && $("#view-settings.set-wait") && setHolds.push(p), p);
+function setPreload() {
+  if (setHolds) return;
+  setHolds = [];
+  let map = {};
+  try { if (HTMLScriptElement.supports?.("importmap")) map = JSON.parse($('script[type="importmap"]')?.textContent || "{}").imports || {}; } catch {}
+  for (const n of "usefor appearance gatewaymodepref instancename navpages navorder guideback panelkey generalmore loginallow autoresetown acctfind warmnow checkinnow plugincheckins currencyprefs timezone alerts bark agentcompact proxies pluginproxy githubtoken visionpref videogen pipecheck replymodel riskmark egress fallbackall keepheld disabledmodels translatemodel masktry accountdiscovery skillcheckpref passkeys updatesource ramuse clirow autobackup".split(" "))
+    document.head.append(Object.assign(document.createElement("link"), { rel: "modulepreload", fetchPriority: "low", href: new URL(map[`./${n}.js`] || `./${n}.js`, location.href).href }));
+}
+async function setShow() {
+  const v = $("#view-settings"), end = Date.now() + 1500;
+  if (setShow.on || !v.classList.contains("set-wait")) return;
+  setShow.on = 1;
+  for (let m, n; (m !== modDrawing || n !== setHolds.length) && Date.now() < end; ) {
+    m = modDrawing; n = setHolds.length;
+    await Promise.race([Promise.allSettled([m, ...setHolds]), new Promise((r) => setTimeout(r, end - Date.now()))]);
+  }
+  v.classList.remove("set-wait");
+}
 function renderSettings() {
+  setPreload(); queueMicrotask(setShow);
   const s = prefs;
   const keep = prefsKeep(s);
   prefsBase = keep;
@@ -19997,7 +20027,7 @@ function renderSettings() {
   renderMTLS(s);
   renderHTTPS(s);
   renderCORS(s);
-  renderSync();
+  setTab === "sync" ? setHold(renderSync()) : renderSync();
 
   // two groups (Guanran928 on X): the version and how magpie updates, then
   // the rest; #about holds both, the update webhook's fold after it
@@ -20016,7 +20046,8 @@ function renderSettings() {
     box.append(r);
     return r;
   };
-  renderUpdate(row(t("Version"), "", s.version));
+  const upd = renderUpdate(row(t("Version"), "", s.version));
+  if (setTab === "about") setHold(upd); // About opened first shows with its buttons
   // what changed in this version, and in one waiting; a build from source
   // has no notes
   if (/^v?\d+\.\d+\.\d+$/.test(s.version || "")) {
@@ -20296,7 +20327,7 @@ async function renderSync(v) {
   if (syncOpen === "import") box.append(syncFile("importForm"));
   // Back up by itself (jwaitq), in autobackup.js
   const ab = box.appendChild(el("div"));
-  if (window.autoBackupFill) autoBackupFill(ab); else import("./autobackup.js").then(() => autoBackupFill(ab), () => {});
+  modDraw("autoBackupFill", () => import("./autobackup.js"), () => { const p = autoBackupFill(ab); if (setTab === "sync") return p; });
 }
 
 // syncFile draws the server's, Export's or Import's form, or asks before a

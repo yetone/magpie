@@ -43,7 +43,7 @@ window.autoBackupFill = function (at) {
     autoBackupLoad = load;
     load.then(() => { if (autoBackupLoad === load) autoBackupLoad = null; });
   }
-  autoBackupLoad?.then(draw);
+  return autoBackupLoad?.then(draw);
 };
 
 // autoBackupDo posts one action and draws Sync again with what it says

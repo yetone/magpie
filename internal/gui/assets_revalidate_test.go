@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -178,5 +179,69 @@ func TestVersionedBootJSKeepsNoStore(t *testing.T) {
 	srv.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("ETag") != "" || !bytes.Equal(rec.Body.Bytes(), legacy.Body.Bytes()) {
 		t.Fatalf("versioned boot: status=%d, headers=%v, same body=%v", rec.Code, rec.Header(), bytes.Equal(rec.Body.Bytes(), legacy.Body.Bytes()))
+	}
+}
+
+// The modules the page imports once it runs (import("./appearance.js"))
+// are named by their content's hash too, through the page's import map:
+// by their bare names a reload asked for each of them again, one round
+// trip apiece after the settings came in, and a Settings tab showed its
+// labels tenths of a second before their switches and pickers on a link
+// to magpie web (chen on Discord). Each address the map gives is the file,
+// kept for good; the map comes before the page's first script, as a
+// browser takes it only there.
+func TestPageMapsModulesByContent(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	srv := webPageHandler(t, webHost{}, nil)
+	get := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		return rec
+	}
+	body := get("/").Body.String()
+	const open = `<script type="importmap">`
+	at := strings.Index(body, open)
+	if at < 0 {
+		t.Fatal("the page has no import map")
+	}
+	if first := strings.Index(body, "<script"); first != at {
+		t.Errorf("a script comes before the import map: %q", body[first:min(first+60, len(body))])
+	}
+	end := strings.Index(body[at:], "</script>")
+	var m struct{ Imports map[string]string }
+	if err := json.Unmarshal([]byte(body[at+len(open):at+end]), &m); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"appearance.js", "navpages.js", "navorder.js", "generalmore.js", "autobackup.js", "plugins/routing/client.js", "pageshare.js"} {
+		b, err := fs.ReadFile(staticFS(), f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(b)
+		if got, want := m.Imports["./"+f], "./"+f+"?v="+hex.EncodeToString(sum[:6]); got != want {
+			t.Errorf("./%s maps to %q, want %q", f, got, want)
+		}
+	}
+	n := 0
+	for k, v := range m.Imports {
+		if !strings.HasPrefix(k, "./") || !strings.HasSuffix(k, ".js") || !strings.HasPrefix(v, k+"?v=") {
+			t.Errorf("%s → %s", k, v)
+			continue
+		}
+		if n++; n > 40 {
+			continue
+		}
+		rec := get(strings.TrimPrefix(v, "."))
+		b, _ := fs.ReadFile(staticFS(), strings.TrimPrefix(k, "./"))
+		if rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), b) || !strings.Contains(rec.Header().Get("Cache-Control"), "immutable") {
+			t.Errorf("%s: %d, Cache-Control %q, the file: %v", v, rec.Code, rec.Header().Get("Cache-Control"), bytes.Equal(rec.Body.Bytes(), b))
+		}
+	}
+	if n < 100 {
+		t.Errorf("the map names %d scripts", n)
 	}
 }

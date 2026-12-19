@@ -71,6 +71,8 @@ async function open(browser, lang = "en", options = {}) {
   await page.goto("http://magpie.test/?view=settings&tab=general");
   await settingsDrawn(page); // rows found are the ones that stay (#1659)
   await page.locator("#themeSegs .opt").first().waitFor({ state: "attached" });
+  // and shown: Settings stays unseen until its first draw is in (setShow)
+  await page.waitForFunction(() => !document.querySelector("#view-settings.set-wait"));
   // A real assertion, also usable against the original assets, rather than
   // a timeout or a compile error as the negative-control result.
   assert.equal(await page.locator("#uiFontRow").count(), 1, "Settings must offer an interface font picker");
@@ -623,6 +625,7 @@ for (const [engine, runtime] of engines) {
       assert.equal(api.posts.filter(p => p.fallbackFont && p.fallbackFont !== "Not This Tab's").length, 0, "the browser's choice isn't sent as the app's");
       await page.reload();
       await page.locator("#fallbackFontRow .pick").waitFor({ state: "attached" });
+      await page.waitForFunction(() => !document.querySelector("#view-settings.set-wait"));
       assert.equal(await page.locator("#fallbackFontRow .pick").innerText(), name, "kept across a reload");
       assert.deepEqual(errors, []);
     } finally { await browser.close(); }

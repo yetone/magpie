@@ -1481,6 +1481,15 @@ where they were; the tab remembered across a reload, Codex's shown when the
 remembered WorkBuddy one is gone; the WorkBuddy tab only with an account
 signed in; in English and Chinese.
 
+`settings-draw-once.test.cjs` reloads on every Settings tab, in the app and
+in magpie web, with the settings read taking 400ms and each module 120ms,
+and reads every frame (chen on Discord: General's labels showed a few
+tenths of a second before their switches and pickers): no row shows its
+label with nothing beside it, no row comes in after the tab first showed,
+and the modules that draw General are asked for beside the settings read,
+not after it. English and Chinese, Chromium and WebKit; `MAGPIE_ASSETS`
+selects older assets to see it fail.
+
 `settings-off-on-order.test.cjs` opens every Settings tab, in the app and
 in magpie web, and reads every segmented control on it (LeiCheng42 on X:
 On always on the right): one with Off, Paused or Hide has it first (after

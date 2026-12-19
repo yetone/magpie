@@ -456,7 +456,9 @@ function renderHTTPS(s, asked) {
   const wanted = s && (s.lan || s.onNetwork || s.https || (view === "settings" && !$("#setPage-network")?.hidden));
   if (!asked && wanted && !httpsAsking && (!httpsState || !httpsState.on !== !s.https)) {
     httpsAsking = true;
-    api("settings/https").then((h) => { httpsState = h; }, () => {}).finally(() => { httpsAsking = false; renderHTTPS(prefs, true); });
+    const p = api("settings/https").then((h) => { httpsState = h; }, () => {}).finally(() => { httpsAsking = false; renderHTTPS(prefs, true); });
+    // Network opened first shows with its HTTPS rows (setHold in app.js)
+    if (setTab === "network") setHold(p);
   }
   const h = httpsState;
   if (!s || !h) return void box.replaceChildren();

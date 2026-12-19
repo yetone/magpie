@@ -114,8 +114,8 @@ function renderImageGen(s, keep, box) {
   if (v !== "off") {
     const vr = el("div", "row pref");
     box.append(vr);
-    if (window.videoGenFill) videoGenFill(vr, s, keep);
-    else { vr.hidden = true; import("./videogen.js").then(() => videoGenFill(vr, s, keep), () => {}); }
+    if (!window.videoGenFill) vr.hidden = true;
+    modDraw("videoGenFill", () => import("./videogen.js"), () => videoGenFill(vr, s, keep));
   }
   // how long a vendor is given to draw an image and send it: 5 minutes
   // unless set, as a slow image endpoint needs more (neighbads on X)

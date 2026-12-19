@@ -1432,7 +1432,7 @@ func staticSum(name string, root bool) (sum [32]byte, page []byte, ok bool) {
 		if err != nil {
 			return sum, nil, false
 		}
-		page = versionedPage(b)
+		page = servedPage(b)
 		sum = sha256.Sum256(page)
 	} else {
 		// hashed as it is read: ReadFile copied each file whole, ~10 MB
@@ -1461,6 +1461,48 @@ var staticSums sync.Map
 type staticFile struct {
 	sum  [32]byte
 	page []byte
+}
+
+// servedPage is the page as it is served: versionedPage's, with an import
+// map that names each of the UI's scripts by its content's hash too.
+func servedPage(page []byte) []byte {
+	page = versionedPage(page)
+	m := moduleMap()
+	at := bytes.Index(page, []byte("<script"))
+	if m == nil || at < 0 {
+		return page
+	}
+	tag := append(append([]byte(`<script type="importmap">`), m...), "</script>\n"...)
+	return append(page[:at:at], append(tag, page[at:]...)...)
+}
+
+// moduleMap is the page's import map: every script of the UI's, a module
+// it imports (import("./appearance.js")) included, by the address with its
+// content's hash, which revalidated has a browser keep for good. By their
+// bare names, the ~40 modules drawing Settings' rows were each asked for
+// again at every load, after the settings, a round trip apiece: on a link
+// to magpie web a tab's labels showed tenths of a second before their
+// switches and pickers (chen on Discord). A browser without import maps
+// asks for the bare names, as before.
+func moduleMap() []byte {
+	imports := map[string]string{}
+	fs.WalkDir(staticFS(), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".js") {
+			return nil
+		}
+		if sum, _, ok := staticSum(p, false); ok {
+			imports["./"+p] = "./" + p + "?v=" + hex.EncodeToString(sum[:6])
+		}
+		return nil
+	})
+	if len(imports) == 0 {
+		return nil
+	}
+	b, err := json.Marshal(map[string]any{"imports": imports})
+	if err != nil {
+		return nil
+	}
+	return b
 }
 
 func versionedPage(page []byte) []byte {

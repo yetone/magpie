@@ -5244,6 +5244,8 @@ body:is(.mac, .web) .msheet { --msheet-pad: 24px; }
 .set-tabs button { flex: none; white-space: nowrap; }
 .set-page { flex: none; }
 .set-page[hidden] { display: none; }
+/* until the first draw is in (setShow in app.js): kept in the layout, unseen */
+.set-wait .set-page { visibility: hidden; }
 /* Settings' search: the box at the end of the tabs, on a line of its own
    when they fill it; while it holds words, each part's rows that say them
    under the part's name, and the tabs set aside */

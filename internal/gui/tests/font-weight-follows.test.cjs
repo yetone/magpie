@@ -47,6 +47,8 @@ async function open(browser, lang, width) {
   await page.goto("http://magpie.test/?view=settings&tab=general");
   await page.locator("#uiFontRow .font-family").waitFor({ state: "attached" });
   await page.locator("#themeSegs .opt").first().waitFor({ state: "attached" });
+  // and shown: Settings stays unseen until its first draw is in (setShow)
+  await page.waitForFunction(() => !document.querySelector("#view-settings.set-wait"));
   return { context, page, errors };
 }
 
