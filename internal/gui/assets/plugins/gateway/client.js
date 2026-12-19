@@ -1424,9 +1424,9 @@ function sseReply(events) {
         }
       } else if (type === "response.output_text.delta" || type === "response.refusal.delta") {
         const b = block(key, { type: "message" }); b.text = (b.text || "") + d.delta;
-      } else if (type === "response.reasoning_summary_text.delta") {
+      } else if (type === "response.reasoning_summary_text.delta" || type === "response.reasoning_summary.delta") {
         const b = block(key, { type: "reasoning" }); b.summary = (b.summary || "") + d.delta;
-      } else if (type === "response.reasoning_text.delta") {
+      } else if (type === "response.reasoning_text.delta" || type === "response.reasoning.delta") {
         const b = block(key, { type: "reasoning" }); b.text = (b.text || "") + d.delta;
       } else if (type === "response.function_call_arguments.delta") {
         const b = block(key, { type: "function_call" }); b.arguments = (b.arguments || "") + d.delta;

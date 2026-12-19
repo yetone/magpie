@@ -346,7 +346,8 @@ func eventSays(ev []byte) (think, text, args string, rawArgs bool) {
 		return
 	case "response.output_text.delta": // Responses
 		return "", sseStr(deltaRaw), "", false
-	case "response.reasoning_text.delta", "response.reasoning_summary_text.delta":
+	case "response.reasoning_text.delta", "response.reasoning_summary_text.delta",
+		"response.reasoning.delta", "response.reasoning_summary.delta":
 		return sseStr(deltaRaw), "", "", false
 	case "response.function_call_arguments.delta":
 		return "", "", sseStr(deltaRaw), false

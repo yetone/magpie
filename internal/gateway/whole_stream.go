@@ -230,7 +230,21 @@ func responsesWholeEvents(b []byte) []wholeEvent {
 			}
 		case "reasoning":
 			json.Unmarshal(item["summary"], &parts)
+			if len(parts) == 0 {
+				// vendors such as Vercel AI Gateway return summary:[] with
+				// reasoning_text parts in content (#10779)
+				var content []obj
+				json.Unmarshal(item["content"], &content)
+				for _, part := range content {
+					if str(part, "type") == "reasoning_text" {
+						parts = append(parts, obj{"type": raw("summary_text"), "text": part["text"]})
+					}
+				}
+			}
 			added["summary"] = raw([]any{})
+			if _, ok := added["content"]; ok {
+				added["content"] = raw([]any{})
+			}
 			send("response.output_item.added", obj{"output_index": at, "item": raw(added)})
 			for j, part := range parts {
 				ids := func(o obj) obj {

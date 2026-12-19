@@ -532,9 +532,12 @@ func timingParts(ev []byte) (content, text, reasoning, hidden bool, said int) {
 		ok := filled(deltaRaw)
 		return ok, ok, false, false, 0
 	case "response.reasoning_summary_text.delta", "response.reasoning_text.delta",
+		"response.reasoning.delta", "response.reasoning_summary.delta",
 		"response.function_call_arguments.delta", "response.custom_tool_call_input.delta":
 		ok := filled(deltaRaw)
-		if string(typBytes) == "response.reasoning_text.delta" || string(typBytes) == "response.reasoning_summary_text.delta" {
+		switch string(typBytes) {
+		case "response.reasoning_text.delta", "response.reasoning_summary_text.delta",
+			"response.reasoning.delta", "response.reasoning_summary.delta":
 			return ok, false, ok, false, reasoningBytes(deltaRaw)
 		}
 		return ok, false, false, false, 0

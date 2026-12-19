@@ -5519,7 +5519,9 @@ func eventOf(name string, data []byte) (kind, status int, msg string) {
 		(typ == "response.output_item.added" || typ == "response.output_item.done") && v.Item.thought(),
 		(typ == "response.reasoning_summary_part.added" || typ == "response.reasoning_summary_part.done") && v.Part.thought(),
 		typ == "response.reasoning_summary_text.delta", typ == "response.reasoning_text.delta",
-		typ == "response.reasoning_summary_text.done", typ == "response.reasoning_text.done":
+		typ == "response.reasoning_summary_text.done", typ == "response.reasoning_text.done",
+		typ == "response.reasoning.delta", typ == "response.reasoning.done",
+		typ == "response.reasoning_summary.delta", typ == "response.reasoning_summary.done":
 		return eventThinking, 0, ""
 	// what only frames a reply, before anything is said in it — held with
 	// its start, so a refusal after it can still go to another
@@ -5532,8 +5534,8 @@ func eventOf(name string, data []byte) (kind, status int, msg string) {
 		typ == "response.content_part.done" && !v.Part.said(),
 		typ == "response.reasoning_summary_part.added" && !v.Part.said(),
 		typ == "response.reasoning_summary_part.done" && !v.Part.said(),
-		(typ == "response.output_text.delta" || typ == "response.reasoning_summary_text.delta" || typ == "response.reasoning_text.delta") && string(v.Delta) == `""`,
-		(typ == "response.output_text.done" || typ == "response.reasoning_summary_text.done" || typ == "response.reasoning_text.done") && v.Text != nil && *v.Text == "":
+		(typ == "response.output_text.delta" || typ == "response.reasoning_summary_text.delta" || typ == "response.reasoning_text.delta" || typ == "response.reasoning.delta" || typ == "response.reasoning_summary.delta") && string(v.Delta) == `""`,
+		(typ == "response.output_text.done" || typ == "response.reasoning_summary_text.done" || typ == "response.reasoning_text.done" || typ == "response.reasoning.done" || typ == "response.reasoning_summary.done") && v.Text != nil && *v.Text == "":
 		return eventLead, 0, ""
 	// text that says nothing, before anything else was said: held as the
 	// frames are, for an error after it to fail the try (eventBlank)

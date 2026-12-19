@@ -128,15 +128,43 @@ func (t *reasoningTidy) flush() []byte {
 	return t.lines(b)
 }
 
+// openResponsesReasoningEvent maps OpenResponses's reasoning event names
+// (Vercel AI Gateway, #10779) to OpenAI's Responses streaming event enum,
+// which typed Responses clients and responsesEnum recognize.
+func openResponsesReasoningEvent(name string) (string, bool) {
+	switch name {
+	case "response.reasoning.delta":
+		return "response.reasoning_text.delta", true
+	case "response.reasoning.done":
+		return "response.reasoning_text.done", true
+	case "response.reasoning_summary.delta":
+		return "response.reasoning_summary_text.delta", true
+	case "response.reasoning_summary.done":
+		return "response.reasoning_summary_text.done", true
+	}
+	return "", false
+}
+
+func hasReasoningRewrite(b []byte) bool {
+	return bodyHas(b, `"reasoning"`) || bodyHas(b, "response.reasoning.") || bodyHas(b, "response.reasoning_summary.")
+}
+
 func (t *reasoningTidy) lines(b []byte) []byte {
-	if !bodyHas(b, `"reasoning"`) {
+	if !hasReasoningRewrite(b) {
 		return b
 	}
 	var out lineEdits
 	for at := 0; at < len(b); {
 		line := nextLine(b[at:])
 		body := bytes.TrimRight(line, "\r\n")
-		if data, ok := bytes.CutPrefix(body, []byte("data:")); ok && bodyHas(data, `"reasoning"`) {
+		if ev, ok := bytes.CutPrefix(body, []byte("event:")); ok {
+			if to, hit := openResponsesReasoningEvent(bytesStr(bytes.TrimSpace(ev))); hit {
+				out.event(b, at, to, line[len(body):])
+				at += len(line)
+				continue
+			}
+		}
+		if data, ok := bytes.CutPrefix(body, []byte("data:")); ok && hasReasoningRewrite(data) {
 			if nb, ok := t.event(data); ok {
 				out.data(b, at, nb, line[len(body):])
 				at += len(line)
@@ -150,7 +178,9 @@ func (t *reasoningTidy) lines(b []byte) []byte {
 }
 
 // event is an SSE event's data, or a whole reply, with its reasoning items
-// that carry their text made into magpie's, and whether one was.
+// that carry their text made into magpie's (and OpenResponses reasoning
+// event names rewritten to OpenAI's enum, #10779), and whether anything
+// changed.
 func (t *reasoningTidy) event(data []byte) ([]byte, bool) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
@@ -158,7 +188,16 @@ func (t *reasoningTidy) event(data []byte) ([]byte, bool) {
 	if dec.Decode(&ev) != nil || ev == nil {
 		return nil, false
 	}
-	changed := madeOver(ev["item"])
+	changed := false
+	if typ, _ := ev["type"].(string); typ != "" {
+		if to, hit := openResponsesReasoningEvent(typ); hit {
+			ev["type"] = to
+			changed = true
+		}
+	}
+	if madeOver(ev["item"]) {
+		changed = true
+	}
 	res, _ := ev["response"].(map[string]any)
 	if res == nil && ev["object"] == "response" {
 		res = ev

@@ -415,6 +415,14 @@ func (e *lineEdits) data(lines []byte, at int, nb, end []byte) {
 	e.b = append(append(append(e.b, "data: "...), nb...), end...)
 }
 
+// event is the line at at in lines, its SSE event name now name, ending in end.
+func (e *lineEdits) event(lines []byte, at int, name string, end []byte) {
+	if e.b == nil {
+		e.b = append(make([]byte, 0, len(lines)+len(name)), lines[:at]...)
+	}
+	e.b = append(append(append(e.b, "event: "...), name...), end...)
+}
+
 // or is the lines written anew, or lines when none changed.
 func (e *lineEdits) or(lines []byte) []byte {
 	if e.b == nil {
