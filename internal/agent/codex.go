@@ -2766,28 +2766,7 @@ func codexIn(at place) *Agent {
 					}
 					return dropSubEffort()
 				},
-				Options: func(map[string]string) []Option {
-					var out, groups []Option
-					for _, e := range provider.CodexSubagentPicks() {
-						if e.Group != "" {
-							groups = append(groups, Option{Value: e.ID, Label: e.Name, Note: "routing group · via magpie",
-								Icon: e.Provider.Icon, Icons: e.Icons, Group: RoutingGroups, Ref: e.ID})
-							continue
-						}
-						note := e.Provider.Name + " · via magpie"
-						if a := e.Provider.Account; a != nil && a.User != "" {
-							note = e.Provider.AccountShown(a.User) + " · via magpie"
-						}
-						o := Option{Value: e.ID, Label: e.Name, Note: note, Icon: e.Provider.Icon,
-							Group: e.Provider.Name, Ref: e.ID, Context: e.Context, Whole: wholeOf(e.ID, e.Context),
-							Opens: provider.CodexAccountEntry(e)}
-						if codexOwnSub(e) {
-							o.Icon, o.GroupIcon = ownSubIcons(e.Provider, e.Model)
-						}
-						out = append(out, o)
-					}
-					return append(out, groups...)
-				},
+				Options: func(map[string]string) []Option { return codexSubOptions(true) },
 			},
 			{
 				// the model magpie puts Codex's compaction on, whatever the
@@ -2797,29 +2776,9 @@ func codexIn(at place) *Agent {
 				// a ChatGPT account's own, whose summary only that account
 				// reads, stays where it is (0neB1aze on X)
 				Key: "compact_model", Label: "compaction model", Quiet: true, Live: true,
-				Get: provider.CodexCompactModel,
-				Set: provider.SetCodexCompactModel,
-				Options: func(map[string]string) []Option {
-					var out, groups []Option
-					for _, e := range provider.CodexSubagentPicks() {
-						if e.Group != "" {
-							groups = append(groups, Option{Value: e.ID, Label: e.Name, Note: "routing group · via magpie",
-								Icon: e.Provider.Icon, Icons: e.Icons, Group: RoutingGroups, Ref: e.ID})
-							continue
-						}
-						note := e.Provider.Name + " · via magpie"
-						if a := e.Provider.Account; a != nil && a.User != "" {
-							note = e.Provider.AccountShown(a.User) + " · via magpie"
-						}
-						o := Option{Value: e.ID, Label: e.Name, Note: note, Icon: e.Provider.Icon,
-							Group: e.Provider.Name, Ref: e.ID, Context: e.Context, Whole: wholeOf(e.ID, e.Context)}
-						if codexOwnSub(e) {
-							o.Icon, o.GroupIcon = ownSubIcons(e.Provider, e.Model)
-						}
-						out = append(out, o)
-					}
-					return append(out, groups...)
-				},
+				Get:     provider.CodexCompactModel,
+				Set:     provider.SetCodexCompactModel,
+				Options: func(map[string]string) []Option { return codexSubOptions(false) },
 			},
 			{
 				// [agents] default_subagent_reasoning_effort: unset, a
@@ -3193,6 +3152,42 @@ func codexServedModels() []string {
 // codexOwnSub: e is a model of a ChatGPT account of the user's, the
 // subscription Codex itself is signed in to, which Codex's pickers draw
 // with OpenAI's mark as its own list does (ownSubIcons)
+// codexSubOptions is what Codex's subagent model (opens, each ChatGPT
+// account's model opening its account) and compaction model fields offer:
+// the list kept while the catalog's stamp stays (builtOptions), shared and
+// read only, as viaMagpieShared's. Made anew for each read of each field,
+// they were ~11% of what a Providers page poll allocated.
+func codexSubOptions(opens bool) []Option {
+	key := "codex\x00compact"
+	if opens {
+		key = "codex\x00subagent"
+	}
+	return builtOptions.shared(key, func() []Option {
+		picks := provider.CodexSubagentPicks()
+		out := make([]Option, 0, len(picks))
+		var groups []Option
+		for _, e := range picks {
+			if e.Group != "" {
+				groups = append(groups, Option{Value: e.ID, Label: e.Name, Note: "routing group · via magpie",
+					Icon: e.Provider.Icon, Icons: e.Icons, Group: RoutingGroups, Ref: e.ID})
+				continue
+			}
+			note := e.Provider.Name + " · via magpie"
+			if a := e.Provider.Account; a != nil && a.User != "" {
+				note = e.Provider.AccountShown(a.User) + " · via magpie"
+			}
+			o := Option{Value: e.ID, Label: e.Name, Note: note, Icon: e.Provider.Icon,
+				Group: e.Provider.Name, Ref: e.ID, Context: e.Context, Whole: wholeOf(e.ID, e.Context),
+				Opens: opens && provider.CodexAccountEntry(e)}
+			if codexOwnSub(e) {
+				o.Icon, o.GroupIcon = ownSubIcons(e.Provider, e.Model)
+			}
+			out = append(out, o)
+		}
+		return append(out, groups...)
+	})
+}
+
 func codexOwnSub(e provider.Entry) bool {
 	a := e.Provider.Account
 	return e.Group == "" && a != nil && !a.StandIn() && a.Agent == "codex"

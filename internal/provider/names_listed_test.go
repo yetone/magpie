@@ -40,3 +40,27 @@ func TestNamesListedFoundGroupKeepsItsSuffix(t *testing.T) {
 		t.Fatalf("names listed, the group alone: %+v, want %+v", got, want)
 	}
 }
+
+// The Providers page asks NamesListed each poll, and counted every model
+// of the catalog again each time, ~6% of what the page allocated. While a
+// request holds the catalog the count is kept with it, and a group saved
+// since is counted.
+func TestNamesListedKeptInAHold(t *testing.T) {
+	prefsHome(t)
+	release := Hold()
+	defer release()
+	if got, want := NamesListed("")["sol"], (NameCount{Models: 2, Groups: 1}); got != want {
+		t.Fatalf("names listed: %+v, want %+v", got, want)
+	}
+	if !raceOn {
+		if n := testing.AllocsPerRun(20, func() { NamesListed("") }); n > 2 {
+			t.Errorf("names listed again in a hold allocate %.0f times, want them kept", n)
+		}
+	}
+	if err := SaveGroup(Group{ID: "auto-sol", Name: "Sol", Members: []string{"a/sol", "b/sol"}, Unlists: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := NamesListed("")["sol"], (NameCount{Groups: 1}); got != want {
+		t.Fatalf("names listed after a group was saved: %+v, want %+v", got, want)
+	}
+}
