@@ -16,6 +16,7 @@
   --hl-n: #a14e00;
   --hl-p: #1d5fa6;
   --hl-f: #6a45bd;
+  --find: #007aff;
   --shadow: 0 1px 2px rgba(0,0,0,.04), 0 12px 40px -12px rgba(0,0,0,.18);
 }
 :root[data-theme="dark"] {
@@ -35,6 +36,7 @@
   --hl-n: #e6b36b;
   --hl-p: #8dbbf0;
   --hl-f: #bba5f5;
+  --find: #0a84ff;
   --shadow: 0 1px 2px rgba(0,0,0,.3), 0 20px 60px -20px rgba(0,0,0,.8);
 }
 @media (prefers-color-scheme: dark) {
@@ -55,6 +57,7 @@
     --hl-n: #e6b36b;
     --hl-p: #8dbbf0;
     --hl-f: #bba5f5;
+    --find: #0a84ff;
     --shadow: 0 1px 2px rgba(0,0,0,.3), 0 20px 60px -20px rgba(0,0,0,.8);
   }
 }
@@ -205,9 +208,13 @@ pre .f { color: var(--hl-f); }
 .cw-via { color: var(--ink3); font-size: 12px; font-weight: 400; }
 /* how many changes the row lists (credits.mjs count): the rows go most first */
 .cw-count { margin-left: 1px; color: var(--ink3); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.cw-card { margin-left: 8px; color: var(--ink2); font-size: 12px; font-weight: 500; text-decoration: none; white-space: nowrap; }
-.cw-card::before { content: "·"; margin-right: 8px; color: var(--ink3); }
-.cw-card:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.cw-card, .cw-bird { margin-left: 8px; color: var(--ink2); font-size: 12px; font-weight: 500; text-decoration: none; white-space: nowrap; }
+.cw-card::before, .cw-bird::before { content: "·"; margin-right: 8px; color: var(--ink3); }
+.cw-card:hover, .cw-bird:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+/* "In the bird" (wall.js): the replay above shows where the row is in the bird */
+.cw-alone { margin-left: 0; }
+.cw-alone::before { content: none; }
+.cw-bird { padding: 0; border: 0; background: none; font: inherit; font-size: 12px; font-weight: 500; line-height: inherit; cursor: pointer; }
 /* its finder (public/wall.js): no motion, the rows just go */
 .cw-find { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
 .cw-find[hidden], .table-wrap[hidden] { display: none; }

@@ -37,6 +37,7 @@
 
   const LANG = (wrap.dataset.lang || document.documentElement.lang || "en").slice(0, 2);
   const CARD = { zh: "贡献卡", ja: "カード" }[LANG] || "Card";
+  const BIRD = { zh: "鸟里的位置", ja: "鳥の中の位置" }[LANG] || "In the bird";
   const MORE_TPL = wrap.dataset.more || ({ zh: "还有 {n} 项", ja: "ほか {n} 件" }[LANG] || "{n} more");
   const COUNT_ONE = wrap.dataset.c1 || ({ zh: "1 项改动", ja: "1 件の変更" }[LANG] || "1 change");
   const COUNT_MANY = wrap.dataset.cm || ({ zh: "{n} 项改动", ja: "{n} 件の変更" }[LANG] || "{n} changes");
@@ -51,17 +52,53 @@
     if (t instanceof HTMLImageElement && t.classList.contains("cw-av") && t.src) badPics.add(t.src);
   }, true);
 
-  function card(tr) {
-    if (!tr || !tr.id || tr.dataset.card) return;
+  // withBird: a row a search narrowed to or a link landed on, which gets
+  // "In the bird" too (a row pointed at gets the card only, so it keeps its height)
+  function card(tr, withBird) {
+    if (!tr || !tr.id) return;
     const via = tr.querySelector(".cw-via");
-    if (!via) return;
-    tr.dataset.card = "1";
-    const a = document.createElement("a");
-    a.className = "cw-card";
-    a.href = "/c/" + encodeURIComponent(tr.id);
-    a.textContent = CARD;
-    via.after(a);
+    if (via && !tr.dataset.card) {
+      tr.dataset.card = "1";
+      const a = document.createElement("a");
+      a.className = "cw-card";
+      a.href = "/c/" + encodeURIComponent(tr.id);
+      a.textContent = CARD;
+      via.after(a);
+    }
+    if (withBird) { tr.dataset.bird = "1"; inBird(tr); }
   }
+  // "In the bird": the replay above (contributors-replay.js, window.magpieBird)
+  // jumps to its end and makes the row's face glow; a click on the row's
+  // empty space does the same once a name has been searched for
+  const bird = () => window.magpieBird;
+  function inBird(tr) {
+    if (tr.querySelector(".cw-bird") || !bird() || !bird().has(tr.id)) return;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "cw-bird";
+    b.textContent = BIRD;
+    const a = tr.querySelector(".cw-card") || tr.querySelector(".cw-via");
+    if (a) { a.after(b); return; }
+    // a row with no platform line has no card link either: its own line
+    const info = tr.querySelector(".cw-who > div");
+    if (!info) return;
+    b.classList.add("cw-alone");
+    info.append(document.createElement("br"), b);
+  }
+  // the replay can be ready after the rows that want it were drawn
+  document.addEventListener("magpie:bird", () => wrap.querySelectorAll("tr[data-bird]").forEach((tr) => {
+    inBird(tr);
+    if (onRowHeightChange) onRowHeightChange(tr);
+  }));
+  wrap.addEventListener("click", (e) => {
+    const tr = rowOf(e);
+    if (!tr || !tr.id || !bird()) return;
+    if (e.target.closest(".cw-bird")) { bird().show(tr.id); return; }
+    if (!norm(input.value) || e.target.closest("a, button, summary, details, input")) return;
+    const sel = getSelection();
+    if (sel && !sel.isCollapsed) return;
+    if (bird().has(tr.id)) bird().show(tr.id);
+  });
   const rowOf = (e) => e.target && e.target.closest && e.target.closest(".cw-wrap tbody tr");
   wrap.addEventListener("pointerover", (e) => card(rowOf(e)));
   wrap.addEventListener("focusin", (e) => card(rowOf(e)));
@@ -365,7 +402,7 @@
       }
 
       tr.append(td0, td1);
-      if (showCard || id === targetId) card(tr);
+      if (showCard || id === targetId) card(tr, true);
       return tr;
     }
 
@@ -586,7 +623,7 @@
       const el = id ? document.getElementById(id) : null;
       if (el && el.closest(".cw-wrap") === wrap) {
         el.classList.add("cw-target");
-        card(el);
+        card(el, true);
         prevTarget = el;
       } else {
         prevTarget = null;
@@ -696,7 +733,7 @@
       wrap.hidden = n === 0;
       count.textContent = qn ? (n === 1 ? box.dataset.one : box.dataset.many.replace("{n}", String(n))) : "";
       if (qn && n > 0 && n <= 50) {
-        for (const r of rows) if (!r.el.hidden) card(r.el);
+        for (const r of rows) if (!r.el.hidden) card(r.el, true);
       }
     }
     input.oninput = run;
@@ -713,7 +750,7 @@
       if (el) {
         if (el.closest(".cw-wrap") === wrap) {
           if (el.hidden) { input.value = ""; run(); }
-          card(el);
+          card(el, true);
           el.scrollIntoView();
         }
         return;

@@ -83,6 +83,7 @@
   const ACOLS = Math.floor(ATLAS / SPRITE); // 42 -> 1,764 circular faces per atlas canvas
   const APER = ACOLS * ACOLS;
   const KICK = .36; // a bar this intense has a beat (contributors-music.js AT.kick)
+  const FOUND_BEAT = 700, FOUND_PULSES = 3, FOUND_REST = .45; // the found face's glow (magpieBird.show)
 
   // --- the big bird: everyone's place in it ---
   // Fast tight-bbox distance transform + area-estimated binary search (~1.5ms).
@@ -268,7 +269,7 @@
     const colours = () => {
       const s = getComputedStyle(document.documentElement);
       const v = (k) => s.getPropertyValue(k).trim();
-      C = { ink: v("--ink"), ink2: v("--ink2"), ink3: v("--ink3"), line: v("--line"), code: v("--code"), card: v("--card") };
+      C = { ink: v("--ink"), ink2: v("--ink2"), ink3: v("--ink3"), line: v("--line"), code: v("--code"), card: v("--card"), find: v("--find") || "#007aff" };
     };
     colours();
 
@@ -366,14 +367,27 @@
       queue.push(i);
       pump();
     };
+    // the face asked for (magpieBird.show) goes before the rest still waiting
+    const loadFirst = (i) => {
+      if (!d.p[i][1] || faces[i]) return;
+      const w = faces[i] === null ? queue.indexOf(i, qi) : -1;
+      if (faces[i] === null && w < 0) return; // on its way already
+      if (w >= 0) queue.splice(w, 1);
+      faces[i] = null;
+      queue.splice(qi, 0, i);
+      pump();
+    };
 
     // --- the history so far, by step ---
     let pos = 0, T = 0, ei = 0, vi = -1, placed = 0, ahead = 0;
+    // someone the list sent here (show, below): their face glows blue
+    let found = -1, foundAt = 0, foundY = NaN, foundStill = 0, foundAsked = 0, foundX = 0, foundYs = 0, hovering = false;
     const slot = new Int32Array(N).fill(-1), order = [], born = new Float64Array(N), lit = new Float64Array(N);
     let threads = [], rings = [], waves = [], litNow = [], cam = MAXPX, panX = 0, panY = 0, feedAt = 0, lastBeat = -1, lastPhrase = -1;
     const reset = () => {
       pos = 0; T = 0; ei = 0; ahead = 0; vi = -1; placed = 0; slot.fill(-1); order.length = 0; born.fill(-1e9); lit.fill(-1e9);
       threads = []; rings = []; waves = []; litNow = []; lastBeat = -1; lastPhrase = -1; feed.textContent = "";
+      found = -1;
     };
     reset();
     const advance = (p, now, quiet) => {
@@ -660,7 +674,8 @@
       for (const g of ringAt) band(g.e - 1.4, g.e);
       litNow = litNow.filter((i) => now - lit[i] < PULSE);
 
-      const hasFx = glowing.length || fading.length || fresh.length || litNow.length || ringAt.length || threads.length;
+      const fn = found >= 0 ? slot[found] : -1, hasFound = fn >= 0 && fn < M;
+      const hasFx = glowing.length || fading.length || fresh.length || litNow.length || ringAt.length || threads.length || hasFound;
       if (hasFx || fxDrawn) {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, w, h);
@@ -738,8 +753,33 @@
           ctx.globalAlpha = Math.min(1, q * 2.5);
           face(ctx, i, x, y, r * (.55 + .45 * q), now);
         }
+        if (hasFound) {
+          // three pulses (up in 200ms, down in 280ms, on a strong ease-out),
+          // then a steady glow; reduced motion has the steady glow only
+          const [x, y] = atPos(fn), t = foundAt ? now - foundAt : -1;
+          let g = FOUND_REST;
+          if (!still.matches && t >= 0 && t < FOUND_PULSES * FOUND_BEAT) {
+            const k = t % FOUND_BEAT;
+            g = k < 200 ? FOUND_REST + (1 - FOUND_REST) * out(k / 200) : k < 480 ? 1 - (1 - FOUND_REST) * out((k - 200) / 280) : FOUND_REST;
+            busy = true;
+          }
+          const rr = Math.max(r * 1.6, 7) * (1 + .14 * (g - FOUND_REST) / (1 - FOUND_REST));
+          foundX = x; foundYs = y;
+          ctx.save();
+          ctx.globalAlpha = .35 + .5 * g;
+          ctx.shadowColor = C.find;
+          ctx.shadowBlur = 6 + 18 * g;
+          ctx.fillStyle = C.find;
+          ctx.beginPath(); ctx.arc(x, y, rr + 2.5, 0, TAU); ctx.fill();
+          ctx.restore();
+          ctx.globalAlpha = 1;
+          face(ctx, found, x, y, rr, now);
+          ctx.strokeStyle = C.find; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(x, y, rr + 1.25, 0, TAU); ctx.stroke();
+        }
         ctx.globalAlpha = 1;
       }
+      if (hasFound && !hovering) showTip(found, foundX, foundYs);
 
       const bs = Math.max(Math.min(18, HOLE * 2 * s * .92), Math.min(40 * maxPx / MAXPX, s * 1.9)) * (1 + .07 * beat);
       const tf = `translate3d(${(ox - bs / 2).toFixed(2)}px, ${(oy - bs / 2).toFixed(2)}px, 0) scale(${(bs / 40).toFixed(4)})`;
@@ -772,12 +812,20 @@
         cam += (want - cam) * k; panX += (wx - panX) * k; panY += (wy - panY) * k;
       }
       const moving = Math.abs(want - cam) > .02 || Math.abs(wx - panX) * cam > .3 || Math.abs(wy - panY) * cam > .3;
+      if (found >= 0 && !foundAt) {
+        // the pulses start once the scroll there has stopped
+        const y = scrollY, b = stage.getBoundingClientRect();
+        foundStill = y === foundY ? foundStill + 1 : 0; foundY = y;
+        if ((b.top >= 0 && b.bottom <= innerHeight) || foundStill >= 3 || now - foundAsked > 1500 || full) foundAt = now;
+        busy = true;
+      }
       if (seen) draw(now, moving);
       else { busy = false; hud(); }
-      if (playing || (seen && (busy || moving))) raf = requestAnimationFrame(frame);
+      if (playing || (seen && (busy || moving)) || (found >= 0 && !foundAt)) raf = requestAnimationFrame(frame);
     };
     const wake = () => { if (!raf) { last = 0; raf = requestAnimationFrame(frame); } };
     const play = (on) => {
+      if (on) found = -1;
       if (on && pos >= STEPS) seek(0, performance.now());
       playing = on; setBtn();
       if (music && sound) on ? music.play(pos) : music.pause();
@@ -920,14 +968,52 @@
       tip.classList.add("on");
     };
     stage.addEventListener("pointerenter", () => { stageRect = stage.getBoundingClientRect(); });
-    stage.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") { const u = under(e); showTip(u.i, u.mx, u.my); } });
-    stage.addEventListener("pointerleave", () => showTip(-1));
+    // where the mouse last was on the screen, anywhere on the page: the page
+    // scrolling the stage under a still mouse moves no hand, so a face shown
+    // keeps its name until the mouse itself moves
+    let px = NaN, py = NaN, moved = false;
+    addEventListener("pointermove", (e) => {
+      moved = e.screenX !== px || e.screenY !== py;
+      px = e.screenX; py = e.screenY;
+    }, { capture: true, passive: true });
+    stage.addEventListener("pointermove", (e) => {
+      if (e.pointerType !== "mouse" || (!moved && found >= 0)) return;
+      const u = under(e);
+      hovering = u.i >= 0;
+      if (hovering || found < 0) showTip(u.i, u.mx, u.my);
+      else wake();
+    });
+    stage.addEventListener("pointerleave", () => { hovering = false; if (found < 0) showTip(-1); else wake(); });
     stage.addEventListener("click", (e) => {
       const u = under(e);
-      if (u.i < 0) { showTip(-1); return; }
+      if (u.i < 0) { showTip(-1); if (found >= 0) { found = -1; wake(); } return; }
       if (e.pointerType !== "mouse" && u.i !== tipFor) { showTip(u.i, u.mx, u.my); return; }
       if (d.p[u.i][2]) location.hash = encodeURIComponent(d.p[u.i][2]);
     });
+
+    // --- the list's "In the bird" (wall.js): the bird, with that face glowing ---
+    const byRow = new Map();
+    d.p.forEach((p, i) => { if (p[2] && !byRow.has(p[2])) byRow.set(p[2], i); });
+    window.magpieBird = {
+      has: (id) => byRow.has(id),
+      show(id) {
+        const i = byRow.get(id);
+        if (i === undefined) return false;
+        const now = performance.now();
+        chosen = true;
+        if (playing) play(false);
+        if (pos < STEPS) seek(STEPS, now);
+        loadFirst(i);
+        found = i; foundAt = 0; foundAsked = now; foundY = NaN; foundStill = 0; hovering = false;
+        tipFor = -1;
+        if (!full) root.scrollIntoView({ block: "center", behavior: still.matches ? "instant" : "smooth" });
+        wake();
+        return true;
+      },
+      // where the face shown is on the stage (wall.browser.mjs looks there)
+      where: () => (found >= 0 && slot[found] >= 0 ? { x: foundX, y: foundYs, at: foundAt } : null),
+    };
+    document.dispatchEvent(new Event("magpie:bird"));
 
     // --- size, theme, and starting when seen ---
     new ResizeObserver(() => { stageRect = null; layout(); cam = target(); [panX, panY] = aim(); unkept(); histAt = -1; wake(); }).observe(stage);
