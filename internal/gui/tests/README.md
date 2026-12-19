@@ -1746,6 +1746,18 @@ once. In all five languages at 1180px and 420px on Chromium and WebKit;
 `MAGPIE_ASSETS` selects older assets to see it fail, `LANGS` and `WIDTHS`
 narrow a run, and `ARTIFACT_DIR` keeps a screenshot of each tab.
 
+`usage-recap.test.cjs` checks the year in review (0x0717_ on X asked for
+a 2026 recap): Usage › Overview's "{year} in review" opens a sheet of the
+year's calls, tokens, cost and days used with the busiest day, where its
+calls begin and end, and the models, agents and providers with the most
+tokens, lined up as the Overview's lists and under their names when
+narrow. The year before is a switch away and, with no priced call, shows
+no cost tile; Escape and Close close it; a year with no call says so; the
+page asks nothing of another address. In all six languages at 1180px and
+420px on Chromium and WebKit; `MAGPIE_ASSETS` selects older assets to see
+it fail, `BROWSER`, `LANGS` and `WIDTHS` narrow a run, and `ARTIFACT_DIR`
+keeps a screenshot of each.
+
 `usage-cards-steady.test.cjs` opens Usage › Overview with eight allowance
 cards, most still being read (`X-Magpie-Reading`), wheels down and back up
 to a card in the middle, then lets the reads and the curves' history in

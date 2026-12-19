@@ -321,6 +321,16 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		}
 		writeJSON(rw, h)
 	}))
+	// the year in review (0x0717_ on X): ?year= (this one when none), of
+	// every call the page counts, read on this computer and sent nowhere
+	mux.HandleFunc("GET /api/usage/recap", coldTurn(func(rw http.ResponseWriter, r *http.Request) {
+		year, _ := strconv.Atoi(r.URL.Query().Get("year"))
+		rc, err := usageapi.RecapOf(r.Context(), year, usageapi.ZoneOf(r))
+		if usageUnread(rw, err) {
+			return
+		}
+		writeJSON(rw, rc)
+	}))
 	// what was said in one request, read from the agent's session file when the
 	// row is opened, between two times (the call's own, or a gateway request's
 	// span): magpie keeps no copy

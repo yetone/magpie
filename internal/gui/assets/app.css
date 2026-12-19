@@ -1868,6 +1868,18 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 /* its words start where the note's above do: the note is inset 4px, a
    .text button's words 7px (Guanran928 on X) */
 .usage-clear button.text { margin-left: -3px; }
+/* the Overview's way to its year in review (recap.js), at the scope
+   line's end before the switch */
+.usage-scope-bar #usageRecap { flex: none; margin-left: auto; font-size: 11px; }
+.usage-scope-bar #usageRecap:not([hidden]) + .segs { margin-left: 0; }
+/* the year in review: where its calls begin and end, its figures, then
+   its models, agents and providers, each list a card */
+.modal .editor.framed.us-recap > .ebody { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; gap: 8px; }
+.us-recap .ehead .segs { align-self: center; }
+.us-recap .rc-span { margin: 0; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.us-recap .stats { grid-template-columns: repeat(var(--rc-n, 4), minmax(0, 1fr)); }
+.us-recap .row-head { height: 22px; margin-top: 6px; padding-left: 4px; }
+@media (max-width: 560px) { .us-recap .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .usage-pane { display: flex; flex-direction: column; flex: none; }
 .usage-pane[hidden] { display: none; }
 

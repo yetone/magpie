@@ -2,6 +2,10 @@
 // kernel adds them to i18n.js's (magpie.strings).
 magpie.strings({
   zh: {
+    "{year} in review": "{year} 年度回顾",
+    "days used": "使用天数",
+    "Busiest: {day}": "调用最多：{day}",
+    "No calls in {year}": "{year} 年没有调用",
     "as of {at}": "截至 {at}",
     "Reckoned {at}, before the window ran out: calls since may have been paid from credits, a bonus or extra usage, so they aren't in it": "估算于 {at}，在窗口用完之前：此后的调用可能是用积分、奖励额度或额外用量付的，所以没算进去",
     "The reply didn't say how many tokens it used": "回复没有说明用了多少 token",
@@ -324,6 +328,10 @@ magpie.strings({
     "Counted from gateway usage reports and agents' own session files · {path}": "统计自网关用量记录与各 agent 自己的会话文件 · {path}",
   },
   "zh-TW": {
+    "{year} in review": "{year} 年度回顧",
+    "days used": "使用天數",
+    "Busiest: {day}": "呼叫最多：{day}",
+    "No calls in {year}": "{year} 年沒有呼叫",
     "as of {at}": "截至 {at}",
     "Reckoned {at}, before the window ran out: calls since may have been paid from credits, a bonus or extra usage, so they aren't in it": "估算於 {at}，在視窗用完之前：此後的呼叫可能是用積分、獎勵額度或額外用量付的，所以沒算進去",
     "The reply didn't say how many tokens it used": "回覆沒有說明用了多少 token",
@@ -646,6 +654,10 @@ magpie.strings({
     "Counted from gateway usage reports and agents' own session files · {path}": "統計自閘道用量記錄與各 agent 自己的會話檔案 · {path}",
   },
   ja: {
+    "{year} in review": "{year}年の振り返り",
+    "days used": "利用日数",
+    "Busiest: {day}": "最多の日：{day}",
+    "No calls in {year}": "{year}年の呼び出しはありません",
     "as of {at}": "{at} 時点",
     "Reckoned {at}, before the window ran out: calls since may have been paid from credits, a bonus or extra usage, so they aren't in it": "枠を使い切る前の {at} に推定：それ以降の呼び出しはクレジット、ボーナス、追加使用量で支払われた可能性があるため含まれていません",
     "The reply didn't say how many tokens it used": "応答は使ったトークン数を伝えていません",
@@ -968,6 +980,10 @@ magpie.strings({
     "Counted from gateway usage reports and agents' own session files · {path}": "ゲートウェイの使用量レポートと各エージェント自身のセッションファイルから集計 · {path}",
   },
   de: {
+    "{year} in review": "{year} im Rückblick",
+    "days used": "Tage genutzt",
+    "Busiest: {day}": "Meiste Aufrufe: {day}",
+    "No calls in {year}": "Keine Aufrufe in {year}",
     "as of {at}": "Stand {at}",
     "Reckoned {at}, before the window ran out: calls since may have been paid from credits, a bonus or extra usage, so they aren't in it": "Geschätzt am {at}, bevor das Fenster aufgebraucht war: spätere Aufrufe wurden vielleicht aus Guthaben, einem Bonus oder zusätzlicher Nutzung bezahlt und sind nicht enthalten",
     "The reply didn't say how many tokens it used": "Die Antwort sagte nicht, wie viele Tokens sie verbraucht hat",
@@ -1290,6 +1306,10 @@ magpie.strings({
     "Counted from gateway usage reports and agents' own session files · {path}": "Aus Gateway-Nutzungsberichten und den eigenen Sitzungsdateien der Agenten gezählt · {path}",
   },
   ko: {
+    "{year} in review": "{year}년 돌아보기",
+    "days used": "사용한 날",
+    "Busiest: {day}": "가장 많은 날: {day}",
+    "No calls in {year}": "{year}년에는 호출이 없습니다",
     "as of {at}": "{at} 기준",
     "Reckoned {at}, before the window ran out: calls since may have been paid from credits, a bonus or extra usage, so they aren't in it": "사용 한도를 다 쓰기 전인 {at}에 계산했어요. 그 뒤의 호출은 크레딧, 보너스, 초과 사용량으로 결제됐을 수 있어서 포함되지 않아요",
     "How long it runs isn't known, so neither is when it began": "기간을 알 수 없어서 시작 시점도 알 수 없어요",

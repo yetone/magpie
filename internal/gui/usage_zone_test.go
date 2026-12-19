@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/usage"
+	"github.com/yetone/magpie/internal/usageapi"
 )
 
 // The Usage page's routes read days and hours in the zone the page names
@@ -102,6 +103,12 @@ find:
 	get("/api/usage/heatmap?period=all"+tz, &h)
 	if h.To != day(now, v) || len(h.Days) != 1 || h.Days[0].Date != date {
 		t.Errorf("/api/usage/heatmap in %v: to %s, %+v; want to %s, the call on %s", v, h.To, h.Days, day(now, v), date)
+	}
+
+	var rc usageapi.Recap
+	get("/api/usage/recap?year=0"+tz, &rc)
+	if rc.Calls != 1 || rc.From != date || rc.To != day(now, v) || rc.Busiest == nil || rc.Busiest.Date != date {
+		t.Errorf("/api/usage/recap in %v: %d calls from %s to %s, busiest %+v; want 1 from %s to %s", v, rc.Calls, rc.From, rc.To, rc.Busiest, date, day(now, v))
 	}
 
 	cells, err := csv.NewReader(strings.NewReader(get("/api/usage/requests.csv?period=today"+tz, nil))).ReadAll()
