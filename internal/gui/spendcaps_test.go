@@ -166,3 +166,16 @@ func TestTraySpendCapCard(t *testing.T) {
 		t.Fatalf("a cap no longer set: %+v, asked %d", cards, asked)
 	}
 }
+
+func TestSpendCapCentRounding(t *testing.T) {
+	for v, want := range map[float64]string{0: "$0.00", -.001: "$0.00", -.125: "-$0.13", .005: "$0.01", .124: "$0.12", .125: "$0.13", .126: "$0.13", .875: "$0.88", 2.675: "$2.67"} {
+		c := spendCap{Spent: v, SpendCap: provider.SpendCap{USD: 1}}
+		if got, _, _, share := c.figures(); got != want || share != v {
+			t.Errorf("%v got %s share %v, want %s", v, got, share, want)
+		}
+	}
+	c := spendCap{Spent: .0625, SpendCap: provider.SpendCap{CNY: new(.25), Rate: 2}}
+	if spent, limit, left, _ := c.figures(); spent != "¥0.13" || limit != "¥0.25" || left != "¥0.13" {
+		t.Errorf("spent %s limit %s left %s", spent, limit, left)
+	}
+}

@@ -117,6 +117,14 @@ func (c spendCap) figures() (spent, limit, left string, share float64) {
 		if cur == "cny" {
 			sign = "¥"
 		}
+		// Match toFixed(2) on exact half cents. Multiplying by 100
+		// can manufacture a tie (2.675); leave those to the formatter.
+		cents := v * 100
+		if math.Abs(v) < .005 {
+			v = 0
+		} else if math.Abs(cents-math.Trunc(cents)) == .5 && math.FMA(v, 100, -cents) == 0 {
+			v = math.Round(cents) / 100
+		}
 		if v < 0 {
 			return "-" + sign + fmt.Sprintf("%.2f", -v)
 		}
