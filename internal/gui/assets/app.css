@@ -3357,7 +3357,7 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
    provider button at top-right. Entering Add mode swaps the page in place
    (.pv-adding) so only one search box is ever on screen. */
 #view-providers .pv-head { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: 0 0 var(--find-gap); flex: none; }
-#view-providers.pv-adding > :is(#movable, #pvHead, #pvSel, #pvNone, #providers, #pvGroups, #offHead, #offProviders, #excluded, .after-list) { display: none; }
+#view-providers.pv-adding > :is(#movable, #pvHead, #pvSel, #pvNone, #providers, #pvGroups, #offHead, #offProviders, .after-list), #view-providers.pv-adding:not(.pv-empty) > #excluded { display: none; }
 /* Hide accounts, on Routing, Usage and (its own switch) Providers. On, it
    says so in its struck eye and its words, a shade darker: a page tool,
    not a banner */

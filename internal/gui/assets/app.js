@@ -6423,7 +6423,9 @@ function renderProviders(quiet) {
   // a rebuild clamps the scroll to the top: put it back
   const view = $("#view-providers"), top = view.scrollTop, wasAdding = view.classList.contains("pv-adding");
   if (!providers.providers.length && !providers.fileError && editing === null && !importing && !importingApps) adding = true;
+  // no provider: why saved accounts aren't offered stays over the catalog
   view.classList.toggle("pv-adding", adding);
+  view.classList.toggle("pv-empty", !providers.providers.length);
   markNewPartners();
   // with groups, the list of the ones in none is in #pvGroups: once, or two rows share a logo
   keepIcons($("#pvGroups") || $("#providers"), $("#offProviders"), $("#addSheet"), $("#excluded"));
