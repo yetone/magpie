@@ -39,6 +39,13 @@ import (
 // interactionsPath is the route Google's Interactions API is served at.
 const interactionsPath = "/v1beta/interactions"
 
+// interactionsQuotaPath is the same API at the path Pi's
+// google-interactions sends to (pi-ai 1.9.0 on:
+// `${baseUrl}/interactions:createPerUserQuota`, always streamed), with
+// the same body; it is served as interactionsPath is (wv4kvKSQAWfm4Nq
+// on X).
+const interactionsQuotaPath = interactionsPath + ":createPerUserQuota"
+
 // ixRequest is the part of an Interactions request magpie reads.
 type ixRequest struct {
 	Model                 string            `json:"model"`
@@ -76,7 +83,8 @@ type ixGenConfig struct {
 	} `json:"image_config"`
 }
 
-// interactions serves POST /v1beta/interactions.
+// interactions serves POST /v1beta/interactions, and Pi's
+// /v1beta/interactions:createPerUserQuota.
 func (s *Server) interactions(w http.ResponseWriter, r *http.Request) {
 	body, ok := s.requestBody(w, r, provider.Gemini)
 	if !ok {
