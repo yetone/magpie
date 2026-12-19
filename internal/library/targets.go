@@ -1540,16 +1540,26 @@ func targetsLooked(gone bool) ([]*Target, []*agent.Agent, []string) {
 // here only for its vendor's other apps (SharedBy, #10798) — every one
 // of those apps.
 func hiddenTarget(t *Target, hidden []string) bool {
-	if slices.Contains(hidden, t.Agent.ID) {
+	return hiddenAs(t.Agent.ID, t.Covers, t.SharedBy, hidden)
+}
+
+// HiddenIn is hiddenTarget for an agent of the Library's view: what
+// `magpie library plugin install` leaves out, as the page does
+func (a AgentView) HiddenIn(hidden []string) bool {
+	return hiddenAs(a.ID, a.Covers, a.SharedBy, hidden)
+}
+
+func hiddenAs(id string, covers, sharedBy, hidden []string) bool {
+	if slices.Contains(hidden, id) {
 		return true
 	}
-	for _, id := range t.Covers {
+	for _, id := range covers {
 		if slices.Contains(hidden, id) {
 			return true
 		}
 	}
-	if len(t.SharedBy) > 0 {
-		for _, id := range t.SharedBy {
+	if len(sharedBy) > 0 {
+		for _, id := range sharedBy {
 			if !slices.Contains(hidden, id) {
 				return false
 			}
