@@ -429,12 +429,73 @@ func TestAgyPluginRateLimitRestsTheModel(t *testing.T) {
 	}
 }
 
+// agy-tui 0.1.92 (plugins#2702) words a bare RESOURCE_EXHAUSTED, one with
+// no reset, without "quota", so magpie reads it as a rate limit's short
+// rest and not a quota's 15 minutes. The words matched neither
+// antigravityPoolQuota nor agyBridgeQuota, so the short rest was the whole
+// account's: Claude and GPT rested with Gemini's pool, as CNYellowMaster's
+// had (#10633). It rests the model, on a Google sign-in and through a
+// relay; the same words without the plugin's framing, from a key, still
+// rest the key.
+const agyTUIBareRate = "agy-tui: Antigravity rate limited (RESOURCE_EXHAUSTED, no reset given)"
+
+func TestAgyPluginBareRateLimitRestsTheModel(t *testing.T) {
+	for _, c := range []struct {
+		plugin, said string
+	}{
+		{"agy-tui", agyTUIBareRate},
+		{"agy-tui", agyTUIBareRate + " (after 3 tries)"},
+		{"agy-cli", "agy bridge: Antigravity rate limited (RESOURCE_EXHAUSTED, no reset given)"},
+		// a relay passing the plugin's refusal on, behind a key
+		{"relay", agyTUIBareRate},
+		{"relay", "agy bridge: Antigravity rate limited (RESOURCE_EXHAUSTED, no reset given)"},
+	} {
+		t.Run(c.plugin+" "+c.said, func(t *testing.T) {
+			fresh(t)
+			acct := func(model string) candidate {
+				return candidate{p: provider.PluginForTest(c.plugin, c.plugin), model: model, rest: c.plugin}
+			}
+			gemini, claude := acct("gemini-3.5-flash"), acct("claude-sonnet-5")
+			body := []byte(`{"type":"error","error":{"type":"rate_limit_error","message":"` + c.said + `"}}`)
+			if why := failure(http.StatusTooManyRequests, body); why != failRate {
+				t.Fatalf("failure = %q, want %q", why, failRate)
+			}
+			r := (&Server{}).restAfter(gemini, http.StatusTooManyRequests, http.Header{}, body)
+			if r.Why != failRate || r.Key != gemini.restID() || r.Model != gemini.model {
+				t.Fatalf("rest: %+v, want a rate limit's rest of the model %s, not the account", r, gemini.restID())
+			}
+			if d := time.Until(r.Until); d <= 0 || d > fallbackCooldown {
+				t.Fatalf("Gemini rests %v, want a rate limit's short rest", d)
+			}
+			if _, ok := restingOf(gemini); !ok {
+				t.Fatal("Gemini, rate limited, doesn't rest")
+			}
+			if r, ok := restingOf(claude); ok {
+				t.Fatalf("Claude rests with Gemini's pool: %+v", r)
+			}
+		})
+	}
+	fresh(t)
+	key := candidate{p: provider.PluginForTest("relay", "relay"), model: "gemini-3.5-flash", rest: "relay"}
+	body := []byte(`{"error":{"type":"rate_limit_error","message":"Antigravity rate limited (RESOURCE_EXHAUSTED, no reset given)"}}`)
+	if r := (&Server{}).restAfter(key, http.StatusTooManyRequests, http.Header{}, body); r.Key != key.restKey() {
+		t.Fatalf("a key's own unframed words rested %+v, want the key", r)
+	}
+}
+
 // The same through the gateway and the plugin host, with two agy-tui
-// accounts, the 首选账号 first: its Gemini model answers agy's 429, the
+// accounts, the 首选账号 first: its Gemini model answers agy's 429 (a
+// quota's framing, or the bare 429's rate limit, #10633), the
 // request goes on to the second account at once and is answered, the next
 // Gemini request goes to the second account without asking the first
 // again, and a Claude request is still served by the 首选账号.
 func TestAgyTUIGeminiPoolOutKeepsClaudeOnTheAccount(t *testing.T) {
+	for _, said := range []string{agyTUIExhausted, agyTUIBareRate} {
+		t.Run(said[9:44], func(t *testing.T) { geminiPoolOutKeepsClaude(t, said) })
+	}
+}
+
+func geminiPoolOutKeepsClaude(t *testing.T, said string) {
 	var mu sync.Mutex
 	var asked []string
 	t.Setenv("FAKE_NO_FREE", "1")
@@ -464,7 +525,7 @@ data: {"type":"message_stop"}`))
 		if who == "k1" {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusTooManyRequests)
-			io.WriteString(w, `{"type":"error","error":{"type":"rate_limit_error","message":"`+agyTUIExhausted+`"}}`)
+			io.WriteString(w, `{"type":"error","error":{"type":"rate_limit_error","message":"`+said+`"}}`)
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
