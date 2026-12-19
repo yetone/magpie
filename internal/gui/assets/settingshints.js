@@ -125,6 +125,12 @@ function lineOf(r, n, y) {
   const box = r.getBoundingClientRect();
   if (box.height <= TALL || !(n instanceof Element) || !n.isConnected) return box;
   if (!r.contains(n)) return n.getBoundingClientRect(); // the field's name, beside it
+  // an option of a picker: the whole picker, however many lines it wraps
+  // to, so the card covers none of the options the pointer moves along
+  // (LShayc1owN on X: under the line pointed at, a picker of three or
+  // more lines had the card over the rest of it)
+  const segs = n.closest(".segs");
+  if (segs && r.contains(segs)) return segs.getBoundingClientRect();
   let a = n;
   if (a === r || a.getBoundingClientRect().height > LINE) return y >= 0 ? { top: y - 10, bottom: y + 14 } : a.getBoundingClientRect();
   while (a.parentElement && a.parentElement !== r && a.parentElement.getBoundingClientRect().height <= LINE) a = a.parentElement;
@@ -143,19 +149,43 @@ function show(r, ptr, again) {
   const box0 = held?.isConnected && r.contains(held) ? held.dataset.heldTitle : "";
   card.replaceChildren(...(whole ? [el("p", "whole", whole)] : []), ...says.map((s) => el("p", "", s)), ...(box0 ? [el("p", "", box0)] : []));
   card.hidden = false;
+  card.style.maxWidth = "";
   // a .who the editor lays out as display: contents has no box of its own: its name's stands for it
   const lead = r.querySelector(":scope > .who, :scope > .txt") || r;
   const at = getComputedStyle(lead).display === "contents" ? lead.querySelector(".name") || r : lead;
-  const who = at.getBoundingClientRect(), box = lineOf(r, ptr ? pt : document.activeElement, ptr ? py : -1);
-  const w = card.offsetWidth, h = card.offsetHeight;
+  const who = at.getBoundingClientRect();
+  let box = lineOf(r, ptr ? pt : document.activeElement, ptr ? py : -1);
+  // the room under the row and over it, inside the window and never
+  // under the window's own chrome (popTop)
+  const head = popTop(8);
+  let under = innerHeight - 8 - (box.bottom + 4), above = box.top - 4 - head;
+  let w = card.offsetWidth, h = card.offsetHeight;
+  // fitting neither, the card takes the window's width, so its words
+  // take fewer lines (LShayc1owN on X: Use before expiry's, in Chinese,
+  // in a short window, was put over the options it was about); still
+  // fitting neither beside a whole picker, it goes beside the option
+  // pointed at, over the picker's other lines but never that option's
+  if (h > under && h > above) {
+    card.style.maxWidth = Math.max(0, Math.min(640, innerWidth - 32)) + "px";
+    w = card.offsetWidth;
+    h = card.offsetHeight;
+    const ob = o && r.contains(o) && o.getBoundingClientRect();
+    if (h > under && h > above && ob && ob.top >= box.top && ob.bottom <= box.bottom) {
+      box = ob;
+      under = innerHeight - 8 - (box.bottom + 4);
+      above = box.top - 4 - head;
+    }
+  }
   // the card's text, not its edge, lines up with the name
   const pad = at === r ? 0 : parseFloat(getComputedStyle(card).paddingLeft) || 0;
   // asked by the pointer, it starts there
   if (!again) x0 = ptr && px >= 0 ? px : -1;
   const left = Math.max(16, Math.min(x0 >= 0 ? x0 - 12 : who.left - pad, innerWidth - 16 - w));
-  // under the row, or over it where the window ends first, never under the
-  // window's own chrome (popTop)
-  const top = box.bottom + 4 + h <= innerHeight - 8 ? box.bottom + 4 : Math.max(popTop(8), box.top - 4 - h);
+  // under the row, or over it where the window ends first; a window too
+  // short for it on either side has it on the side with more room, held
+  // inside the window: its words whole, over the row rather than cut
+  const below = h <= under || h > above && under >= above;
+  const top = Math.max(head, below ? Math.min(box.bottom + 4, innerHeight - 8 - h) : box.top - 4 - h);
   card.style.left = left + "px";
   card.style.top = top + "px";
   card.style.transformOrigin = (top < box.top ? "bottom " : "top ") + Math.round(Math.min(Math.max((x0 >= 0 ? x0 : who.left) - left, 0), w)) + "px";

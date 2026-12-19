@@ -133,6 +133,19 @@ window still puts the accounts under the requests across the page's width.
 In English and Chinese on Chromium and WebKit; `MAGPIE_ASSETS` selects
 older assets to see the regression fail, `BROWSER` and `LANGS` narrow a run.
 
+`routing-hint-in-window.test.cjs` checks the card that says what a routing
+does (LShayc1owN on X: in Chinese it was drawn over the routings it was
+about, and ran out of the window). Pointing at each routing in a provider
+editor's Routing and on Routing's row for an account pool: the card says
+that routing's words whole, stays inside the window and covers none of the
+picker's options; with no room for it over or under the whole picker (many
+lines, long words), at least not the one pointed at. At 1100x800, 760x420 and
+420x640, and at 150% text size (a picker of three lines) at 640x1000,
+640x700 and 480x700, in every language on Chromium and WebKit, dark theme.
+`MAGPIE_ASSETS` selects older assets to see it fail; `BROWSER`, `LANGS` and
+`SIZES` narrow a run, and `ARTIFACT_DIR` keeps a screenshot of each
+failure.
+
 `usage-range-pins.test.cjs` checks that the Usage page's Custom spans can be
 tabs (iXerol on X: why are This month and Last month only presets under
 Custom?). The pin at the end of the Custom menu's spans, or a right-click
