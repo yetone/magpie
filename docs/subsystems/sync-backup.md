@@ -142,7 +142,10 @@ network (`LAN`) and the addresses let in to it (`AllowIPs`), the private
 hosts magpie may download from (`FetchPrivate`), the Dock, gateway
 mode, keeping awake, lightweight windows, WSL lookups, account discovery, when
 allowances are read, recording gateway conversations, the Mac terminal a
-session resumes in (`SessionTerminal`), what the menu bar shows and a
+session resumes in (`SessionTerminal`), what the menu bar shows, which
+lines the routing groups' cards show (`NoSavings`, `NoSavingsCard`,
+`NoSavingsPanel`, `NoGroupSavings`, `NoGroupTokens` and `NoNameLinks`: a
+line hidden on one computer came back from another's copy) and a
 container's update webhook (`UpdateHook` and its token, which `Collect`
 leaves out of every bundle, its keys or not). Launch at
 login is the system's own setting (`internal/autostart`) and the listen

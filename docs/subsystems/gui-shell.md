@@ -990,7 +990,12 @@ That fold has its row, Savings on group cards, and opens by itself
 while the lines are away. Routing savings On clears `noGroupSavings`
 with the panel's and the cards' marks, since On shows everything Off
 hid (OnurBennm on X); a save of the Settings page that doesn't turn
-Routing savings On never changes it (`settingsapi.Merge`). See
+Routing savings On never changes it (`settingsapi.Merge`). Like every
+other hide of a routing card's line (`noGroupTokens`, `noNameLinks`,
+Routing savings' own), it is this computer's own (`Settings.KeepOwn`): a
+sync or a Restore never brings another computer's in, where it hid lines
+again, or showed them again, from that computer's copy (chen on Discord,
+`TestCardLinesStayOnEachComputer`). See
 `routing-group-save-hide.test.cjs` and `TestSettingsNoGroupSavings`. It reads nothing but the usage ledger, so it adds
 nothing to a request. See `group_savings_test.go` and
 `routing-group-savings.test.cjs`.
