@@ -48,6 +48,12 @@ func TestVercelAIGatewayBalance(t *testing.T) {
 			w.Write([]byte(`{"balance":"7","token_pass":null,"total_used":"143.00"}`))
 		case "Bearer vck_odd":
 			w.Write([]byte(`{"balance":null,"token_pass":null,"total_used":"0"}`))
+		case "Bearer vck_scoped":
+			// a key scoped to Token Pass: the docs say any endpoint but
+			// its models' is refused 403, not in what words, so these
+			// are a guess and only the status is read
+			w.WriteHeader(http.StatusForbidden)
+			w.Write([]byte(`{"error":{"message":"This API key is scoped to Vercel Token Pass and can only be used with Token Pass models.","type":"no_providers_available"}}`))
 		default:
 			w.WriteHeader(http.StatusUnauthorized)
 			w.Write([]byte(`{"error":{"message":"Invalid API key","type":"authentication_error"}}`))
@@ -77,7 +83,7 @@ func TestVercelAIGatewayBalance(t *testing.T) {
 		p.ID, p.Preset, p.Key, p.KeyName = id, "vercel", key, id
 		return p
 	}
-	for _, p := range []Provider{mk("vercel", "vck_pass"), mk("vercel-2", "vck_nopass"), mk("vercel-3", "vck_odd")} {
+	for _, p := range []Provider{mk("vercel", "vck_pass"), mk("vercel-2", "vck_nopass"), mk("vercel-3", "vck_odd"), mk("vercel-4", "vck_scoped"), mk("vercel-5", "vck_bad")} {
 		if err := Save(p); err != nil {
 			t.Fatal(err)
 		}
@@ -106,6 +112,18 @@ func TestVercelAIGatewayBalance(t *testing.T) {
 	// no balance in the reply: said, not $0
 	if q := got["vercel-3"]; q.Error == "" || q.Balance != "" {
 		t.Fatalf("vercel-3 = %+v, want an error and no balance", q)
+	}
+	// a key scoped to Token Pass, refused /v1/credits: no card, not a
+	// "403 Forbidden" one
+	if q, ok := got["vercel-4"]; ok {
+		t.Fatalf("vercel-4 (scoped) = %+v, want no card", q)
+	}
+	if asked["Bearer vck_scoped"] == 0 {
+		t.Fatalf("/v1/credits asked with %v", asked)
+	}
+	// a key refused for itself: said as it came
+	if q := got["vercel-5"]; q.Error == "" || q.Balance != "" {
+		t.Fatalf("vercel-5 (refused) = %+v, want an error and no balance", q)
 	}
 	// `magpie provider show`: the balance; the pass is told, not untold
 	amount, untold, ok, err := BalanceUntold(context.Background(), mk("vercel", "vck_pass"))

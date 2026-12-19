@@ -81,7 +81,7 @@ func balanceSourceOf(p Provider) (balanceSource, bool) {
 		case "openrouter.ai":
 			return balanceSource{openRouterCredits, readOpenRouter, "", nil, readOpenRouterSplit, nil}, true
 		case "ai-gateway.vercel.sh":
-			return balanceSource{"https://ai-gateway.vercel.sh/v1/credits", readVercelCredits, "", nil, readVercelSplit, nil}, true
+			return balanceSource{"https://ai-gateway.vercel.sh/v1/credits", readVercelCredits, "", vercelScoped, readVercelSplit, nil}, true
 		case "api.siliconflow.cn":
 			return balanceSource{"https://api.siliconflow.cn/v1/user/info", readSiliconFlow("¥"), "", siliconFlowGone("https://cloud.siliconflow.cn", " (余额充值 → 代金券)"), nil, nil}, true
 		case "api.siliconflow.com":
@@ -746,6 +746,22 @@ type vercelCredits struct {
 	TokenPass *struct {
 		Remaining any `json:"remaining"`
 	} `json:"token_pass"`
+}
+
+// vercelScoped is Vercel AI Gateway refusing /v1/credits with a 403: a
+// key scoped to Token Pass, which "can only be used with Token Pass
+// models. Requests to any other model or endpoint fail with a 403"
+// (vercel.com/docs/ai-gateway/token-pass, Scoped API keys). The key isn't
+// told the team's credits, so it has no card (errNoBalance), as a key
+// with no balance to ask has none; before, its card said "403 Forbidden"
+// and the reply, for a key that serves the pass's models as it should
+// (justacati on X). A key refused for itself (401) is still said as it
+// came.
+func vercelScoped(status int, _ []byte) error {
+	if status == http.StatusForbidden {
+		return errNoBalance
+	}
+	return nil
 }
 
 // readVercelCredits is the team's AI Gateway credits left, in dollars. A
