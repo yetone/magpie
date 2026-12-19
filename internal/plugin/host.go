@@ -1116,6 +1116,16 @@ func Warm(ctx context.Context) error {
 	return err
 }
 
+// gone is why the host ended: what failed it (the child's exit, with its
+// stderr's tail), or errHostGone. Only for a caller that has seen h.dead
+// closed: fail sets h.err before it closes dead, and never again after.
+func (h *host) gone() error {
+	if h.err != nil {
+		return h.err
+	}
+	return errHostGone
+}
+
 func (h *host) alive() bool {
 	select {
 	case <-h.dead:
@@ -2090,7 +2100,7 @@ func (h *host) enqueueLine(ctx context.Context, line []byte, done chan error, c 
 		h.mu.Lock()
 		if !h.alive() {
 			h.mu.Unlock()
-			return errHostGone
+			return h.gone()
 		}
 		if err := ctx.Err(); err != nil {
 			h.mu.Unlock()
@@ -2122,7 +2132,7 @@ func (h *host) enqueueLine(ctx context.Context, line []byte, done chan error, c 
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-h.dead:
-			return errHostGone
+			return h.gone()
 		}
 	}
 }
@@ -2148,7 +2158,7 @@ func (h *host) writerLoop() {
 			h.tookWrite()
 			if !h.alive() {
 				if req.done != nil {
-					req.done <- errHostGone
+					req.done <- h.gone()
 				}
 				return
 			}
@@ -2328,7 +2338,7 @@ func (h *host) beginStream(ctx context.Context) (int64, *call, error) {
 		case <-ctx.Done():
 			return 0, nil, context.Cause(ctx)
 		case <-h.dead:
-			return 0, nil, errHostGone
+			return 0, nil, h.gone()
 		case <-t.C:
 			return 0, nil, errTooManyCalls
 		}
@@ -2347,7 +2357,7 @@ func (h *host) admit(stream bool) (int64, *call, error) {
 		if h.stopping {
 			return 0, nil, errHostStopping
 		}
-		return 0, nil, errHostGone
+		return 0, nil, h.gone()
 	}
 	c := &call{done: make(chan message, 1), stream: stream, wake: make(chan struct{}, 1), state: callSending}
 	if stream {
@@ -2428,7 +2438,7 @@ func (h *host) call(ctx context.Context, method string, params, out any) error {
 			}
 			return nil
 		}
-		return errHostGone
+		return h.gone()
 	}
 }
 

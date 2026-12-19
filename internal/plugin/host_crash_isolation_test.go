@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -108,5 +109,29 @@ process.exit(1)
 	}
 	if !strings.Contains(err.Error(), "fatal-plugin-clue-10291") {
 		t.Fatalf("err = %q, want stderr diagnostic clue included", err)
+	}
+}
+
+// TestLateCallSaysWhyTheHostQuit: a call that reaches a host only after its
+// child quit (a plugin that exits while it loads, before init is admitted)
+// is told why it quit, stderr's tail and all, not just that it is gone.
+// TestHostQuitIncludesStderrTail met this order now and then.
+func TestLateCallSaysWhyTheHostQuit(t *testing.T) {
+	why := errors.New("the plugin host quit: exit status 1 (fatal-plugin-clue-10291)")
+	for name, late := range map[string]func(h *host) error{
+		"call": func(h *host) error { return h.call(context.Background(), "init", nil, nil) },
+		"stream": func(h *host) error {
+			_, _, err := h.beginStream(context.Background())
+			return err
+		},
+		"enqueue": func(h *host) error { return h.enqueue(context.Background(), map[string]any{"id": 1}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := failureTestHost(t)
+			h.fail(why)
+			if err := late(h); !errors.Is(err, why) {
+				t.Fatalf("a late %s = %v, want %v", name, err, why)
+			}
+		})
 	}
 }
