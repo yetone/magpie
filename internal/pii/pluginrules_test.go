@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -19,14 +20,14 @@ func TestRulePackCategories(t *testing.T) {
 	pkg := map[string]any{
 		"name": "rules-test", "version": "1.0.0",
 		"magpie": map[string]any{"privacyRules": map[string]any{
-			"command": "rules", "name": "Rules",
+			"command": rulesExe, "name": "Rules",
 			"categories": []any{
 				map[string]any{"id": "uscc", "name": "USCC", "label": "USCC"},
 				map[string]any{"id": "plate", "name": "Plate", "label": "PLATE", "on": true},
 			},
 		}},
 	}
-	copySelf(t, dir, "rules")
+	copySelf(t, dir, rulesExe)
 	b, _ := json.Marshal(pkg)
 	if err := os.WriteFile(filepath.Join(dir, "package.json"), b, 0o644); err != nil {
 		t.Fatal(err)
@@ -113,11 +114,11 @@ func TestRulePackStopsWhenItsPluginIsOff(t *testing.T) {
 	pkg := map[string]any{
 		"name": "rules-stop", "version": "1.0.0",
 		"magpie": map[string]any{"privacyRules": map[string]any{
-			"command": "rules", "name": "Rules",
+			"command": rulesExe, "name": "Rules",
 			"categories": []any{map[string]any{"id": "uscc", "name": "USCC", "label": "USCC"}},
 		}},
 	}
-	copySelf(t, dir, "rules")
+	copySelf(t, dir, rulesExe)
 	b, _ := json.Marshal(pkg)
 	if err := os.WriteFile(filepath.Join(dir, "package.json"), b, 0o644); err != nil {
 		t.Fatal(err)
@@ -173,6 +174,18 @@ func findRulePack(t *testing.T, id string) *RulePack {
 	}
 	t.Fatalf("no rule pack %q in %+v", id, RulePacks())
 	return nil
+}
+
+// rulesExe is the launcher file the tests' rule packs name. A rule pack's
+// command is the exact file inside the plugin, and Windows runs a file only
+// by an executable extension, so a Windows pack names rules.exe.
+var rulesExe = launcherName("rules")
+
+func launcherName(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + ".exe"
+	}
+	return name
 }
 
 // copySelf writes this test binary to dir/name and makes it executable:

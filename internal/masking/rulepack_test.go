@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -138,7 +139,13 @@ func rulePackFixture(t *testing.T, name string) (dir string) {
 		t.Fatal(err)
 	}
 	dir = t.TempDir()
-	launcher := filepath.Join(dir, "rules")
+	// the command is the exact file, and Windows runs one only by an
+	// executable extension, as a real Windows rule pack names it
+	command := "rules"
+	if runtime.GOOS == "windows" {
+		command += ".exe"
+	}
+	launcher := filepath.Join(dir, command)
 	b, err := os.ReadFile(self)
 	if err != nil {
 		t.Fatal(err)
@@ -149,7 +156,7 @@ func rulePackFixture(t *testing.T, name string) (dir string) {
 	pkg := map[string]any{
 		"name": name, "version": "1.0.0",
 		"magpie": map[string]any{"privacyRules": map[string]any{
-			"command": "rules", "name": "Rules",
+			"command": command, "name": "Rules",
 			"categories": []any{map[string]any{"id": "uscc", "name": "USCC", "label": "USCC", "on": true}},
 		}},
 	}
