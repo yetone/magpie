@@ -333,6 +333,9 @@ func namedModelWindows(q SubscriptionQuota, models []plugin.Model) SubscriptionQ
 
 // quotaOfPlugin fills q with what the plugin told.
 func quotaOfPlugin(q SubscriptionQuota, u plugin.Usage) SubscriptionQuota {
+	if k := quotaKind(u.Kind, ""); k != "" {
+		q.Kind = k
+	}
 	if u.Plan != "" {
 		q.Plan = u.Plan
 	}

@@ -264,6 +264,16 @@ func quotaReport(subs, plans, balances []SubscriptionQuota, now time.Time) []Quo
 	return cardsReport(subs, plans, balances, now, true)
 }
 
+// quotaKind is declared when it is one of Quota.Kind's known values
+// ("subscription", "plan" or "balance"), else fallback (#10794).
+func quotaKind(declared, fallback string) string {
+	switch declared {
+	case "subscription", "plan", "balance":
+		return declared
+	}
+	return fallback
+}
+
 // cardsReport is quotaReport, each window's whole told only with holds.
 func cardsReport(subs, plans, balances []SubscriptionQuota, now time.Time, holds bool) []Quota {
 	if holds && ReckonHolds != nil { // one pass over the log for every card
@@ -278,7 +288,7 @@ func cardsReport(subs, plans, balances []SubscriptionQuota, now time.Time, holds
 		qs   []SubscriptionQuota
 	}{{"subscription", subs}, {"plan", plans}, {"balance", balances}} {
 		for _, q := range g.qs {
-			r := Quota{Provider: q.Provider, Name: q.Name, Kind: g.kind, Plan: q.Plan, User: q.User, AsOf: q.AsOf, ReadAt: q.ReadAt, ReadDeferred: q.ReadDeferred, ReadWhenAsked: q.ReadWhenAsked, ReadError: q.ReadError,
+			r := Quota{Provider: q.Provider, Name: q.Name, Kind: quotaKind(q.Kind, g.kind), Plan: q.Plan, User: q.User, AsOf: q.AsOf, ReadAt: q.ReadAt, ReadDeferred: q.ReadDeferred, ReadWhenAsked: q.ReadWhenAsked, ReadError: q.ReadError,
 				Windows: []QuotaSpan{}, Balance: q.Balance, BalanceSplit: q.BalanceSplit, SharedBalance: q.SharedBalance, CreditsPool: q.CreditsPool, Error: q.Error, Until: q.Until, Renew: q.Renew, SignInEnds: q.SignInEnds, Resets: q.Resets, ResetsUsed: q.ResetsUsed, Actions: q.Actions, From: q.From, Alias: q.Alias, Seat: q.Seat, Pin: pins.pin(q)}
 			// a pool's own windows stand in for the models' drawing on it,
 			// as the usage page shows them

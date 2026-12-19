@@ -2082,6 +2082,9 @@ func Restore(ctx context.Context, provider, key string, auth map[string]any) err
 // Usage is how much of its allowance one account has used, as the
 // plugin's auth.usage tells it (host.js has the shape).
 type Usage struct {
+	// Kind is how quota outputs report this account: "subscription",
+	// "plan" or "balance"; "" defaults to "subscription" (#10794).
+	Kind    string        `json:"kind,omitempty"`
 	Plan    string        `json:"plan"`
 	Until   string        `json:"until"` // RFC 3339, "" when not told
 	Renew   string        `json:"renew"`

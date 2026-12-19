@@ -6463,11 +6463,9 @@ function routingPage(part) {
     // (kdEdw5K1b842289 on X: "what's left not known yet" on Routing, the
     // week's window on Usage)
     const user = (w.user || w.who || "").trim().toLowerCase();
-    // this computer's own cards come with no kind (SubscriptionQuota.Kind
-    // is "" here, only a remote magpie's are told one), so asking for
-    // "subscription" matched none of them in the app (Sdsi134a on X: a
-    // fold of three accounts on one plan said nothing of what was left)
-    const mine = quotas.filter((q) => !q.from && (q.kind || "subscription") === "subscription" && (q.provider === w.agent || q.provider === w.provider));
+    // this computer's own account cards have no key fingerprint (q.key);
+    // their kind may be "" or a plugin's declared "balance"/"plan" (#10794)
+    const mine = quotas.filter((q) => !q.from && !q.key && (q.provider === w.agent || q.provider === w.provider));
     return mine.find((q) => (q.user || "").trim().toLowerCase() === user) || (mine.length === 1 && !mine[0].user ? mine[0] : null);
   }
   // cardError: why the Usage page could not read the account, when its

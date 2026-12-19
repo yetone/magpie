@@ -4416,6 +4416,7 @@ async function usageOf(provider, account, signal, printOnly = false, asked = fal
   const ids = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : [])
   return {
     ...(u.notRead === true ? { notRead: true } : {}),
+    ...(u.kind === "subscription" || u.kind === "plan" || u.kind === "balance" ? { kind: u.kind } : {}),
     plan: text(u.plan),
     until: when(u.until),
     renew: u.renew === "auto" || u.renew === "off" ? u.renew : "",

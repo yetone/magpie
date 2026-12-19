@@ -195,7 +195,7 @@ func CachedCards(now time.Time) []SubscriptionQuota {
 	}{{"subscription", subs}, {"plan", plans}, {"balance", balances}} {
 		for _, q := range g.qs {
 			if q.From == "" {
-				q.Kind = g.kind
+				q.Kind = quotaKind(q.Kind, g.kind)
 				q.Via = catalog.ViaHere(nil)
 				// a plugin's card actions are this computer's to press
 				q.Actions = nil

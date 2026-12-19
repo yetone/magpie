@@ -365,8 +365,9 @@ type SubscriptionQuota struct {
 	// "All N accounts" strip counts it. Never cached, added as the page
 	// asks.
 	Off bool `json:"off,omitempty"`
-	// Kind is the card's kind as another magpie is told it (CachedCards):
-	// subscription, plan or balance; "" here.
+	// Kind is the card's kind as another magpie is told it (CachedCards) or
+	// as a plugin's auth.usage declared it (#10794): subscription, plan or
+	// balance; "" defaults to the bucket's own kind.
 	Kind string `json:"kind,omitempty"`
 	// Actions are the buttons a plugin's card names (auth.usage's
 	// actions), each run by the plugin on the user's click
