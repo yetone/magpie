@@ -533,6 +533,18 @@ func presetAt(e endpoints) (*PresetDef, *Region, bool) {
 
 // ---- CC Switch -------------------------------------------------------------
 
+// CCSwitchDB is CC Switch's database, ~/.cc-switch/cc-switch.db on every
+// system (cc-switch src-tauri/src/config.rs, database/mod.rs), whose
+// usage history the Usage page counts (usage.ReadCCSwitch).
+func CCSwitchDB() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".cc-switch", "cc-switch.db")
+}
+
+// CCSwitchUsage is the provider the calls read from CC Switch's history are
+// counted under, which magpie didn't send.
+const CCSwitchUsage = "cc-switch-usage"
+
 func ccSwitchPath() string {
 	home, _ := os.UserHomeDir()
 	dir := filepath.Join(home, ".cc-switch")

@@ -118,10 +118,13 @@ func OwnDays(since time.Time) map[string][]SharedCall {
 		reader = sessions.Calls
 	}
 	rows, _, _, _ := ledgerWith(since, Filter{}, gatewayRecords(since.Add(-24*time.Hour)), reader(since))
+	// a session file's call whose twin was written from CC Switch: the
+	// other computers count the record (ccswitch.go)
+	held := ccsHeldAs.Load()
 	out := map[string][]SharedCall{}
 	for i := len(rows) - 1; i >= 0; i-- { // oldest first
 		r := rows[i]
-		if r.Via != "" {
+		if r.Via != "" || held.holds(&r.Record) {
 			continue
 		}
 		r.Archive, r.Computer, r.ClientIP, r.ClientFwd = "", "", "", "" // the address a call came from stays here

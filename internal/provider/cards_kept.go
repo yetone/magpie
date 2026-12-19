@@ -57,6 +57,9 @@ func accountCard(agent string) cardFace {
 // on X: "claude" in the Provider filter). "" for an id magpie doesn't
 // know, such as a custom provider removed since.
 func KnownFace(id string) (name, icon string) {
+	if id == CCSwitchUsage {
+		return "CC Switch", ""
+	}
 	if !strings.HasPrefix(id, "plugin:") {
 		if f := accountCard(id); f.name != "" {
 			return f.name, f.icon

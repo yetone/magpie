@@ -34,7 +34,10 @@ type clearSet struct {
 	// by the names a magpie passing a call on gives them, within each
 	// name's observed period
 	passed passedWindows
-	key    string
+	// held are the session files' calls held back for a twin written from
+	// CC Switch (ccswitch.go)
+	held *ccsHeld
+	key  string
 }
 
 var clearedAs atomic.Pointer[clearSet]
@@ -50,19 +53,21 @@ func readCleared() *clearSet {
 		names = provider.UsageNamesKey()
 	}
 	passed := readPassed()
-	// P is left out when empty, so a key without it is the one written
-	// before it was: a computer that keeps no other's days builds no
-	// cache again
+	held := ccsHeldAs.Load()
+	// P and H are left out when empty, so a key without them is the one
+	// written before they were: a computer that keeps no other's days and
+	// holds back no call builds no cache again
 	b, _ := json.Marshal(struct {
 		M []settings.UsageClear
 		N string
 		P passedWindows `json:",omitempty"`
-	}{marks, names, passed})
+		H string        `json:",omitempty"`
+	}{marks, names, passed, held.key()})
 	key := string(b)
 	if cur := clearedAs.Load(); cur != nil && cur.key == key {
 		return cur
 	}
-	c := &clearSet{marks: marks, passed: passed, key: key}
+	c := &clearSet{marks: marks, passed: passed, held: held, key: key}
 	if len(marks) > 0 {
 		c.alias = provider.UsageAlias()
 	}
@@ -83,12 +88,16 @@ func clearedNow() *clearSet { return clearedAs.Load() }
 
 // hides is whether r is left out of the rows the usage pages list beside
 // the other computers' (keepsRow): a call another computer counts in its
-// own days (passedOn), or one the user cleared (clears).
+// own days (passedOn), a session file's call whose twin was written from
+// CC Switch (ccsHeld), or one the user cleared (clears).
 func (c *clearSet) hides(r *Record) bool {
 	if c == nil {
 		return false
 	}
 	if r.Via != "" && c.passedOn(r) {
+		return true
+	}
+	if c.held.holds(r) {
 		return true
 	}
 	return c.clears(r)
