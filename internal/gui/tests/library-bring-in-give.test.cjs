@@ -1,7 +1,8 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // @jtbbtnt54249 on X: "从一个agent导入资源库再导入其他agent太麻烦了，而且要一个
 // 个点", and then, of the ways offered, "导入时勾选给哪些 Agent 开启，一步到位".
-// "In your agents" has a Select for skills and for MCP servers: a ⌘-click
+// "In your agents", a part of the Skills and the MCP servers tabs, has a
+// Select for skills and for MCP servers: a ⌘-click
 // (Ctrl elsewhere) on a row starts it with that row picked, a shift-click
 // picks the rows between. Every Bring in (the bar's, a row's) opens the
 // app menu of the agents: one that has them already ticked, and kept so,
@@ -10,7 +11,7 @@
 // them to every agent ticked in one post (agents-some); a click outside
 // brings in nothing. One that couldn't be brought in is said, stays in the
 // agents' list, and isn't given. A ⌘-click on a library row starts the
-// library's Select the same way. Chromium and WebKit, 1100px and 420px,
+// library's Select the same way, in the library's part. Chromium and WebKit, 1100px and 420px,
 // en, zh, zh-TW, ja and de; no click moves the page, nothing runs off it
 // sideways. No backend: the API is faked here.
 const assert = require("node:assert/strict");
@@ -199,7 +200,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const state = fresh();
         const posts = [], errors = [];
         const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-        await ctx.addInitScript(() => { try { if (!localStorage.getItem("magpie.libTab")) localStorage.setItem("magpie.libTab", "skills"); } catch {} });
+        await ctx.addInitScript(() => { try { if (!localStorage.getItem("magpie.libTab")) localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", "found"); localStorage.setItem("magpie.mcpPart", "found"); } catch {} });
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);
@@ -292,10 +293,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await press(page, select);
         await fbar.locator(".lib-pickn.none").filter({ hasText: w("Pick servers to bring them in together") }).waitFor();
         assert.equal(await v.locator(".lib-foundserver .lib-pickbox").count(), 3);
-        // one Select at a time
+        // one Select at a time: the library's is in its own part
         const libSelect = v.locator(".lib-select:not(.lib-foundselect)");
-        assert.equal(await libSelect.isDisabled(), true, "the library's Select while this one is on");
-        assert.equal(await libSelect.getAttribute("title"), w("Done picking the servers in your agents first"));
+        assert.equal(await libSelect.count(), 0, "the library's Select in the agents' part");
         for (const n of ["gh", "web"]) await press(page, fserver(n));
         await fbar.locator(".lib-pickn").filter({ hasText: w("{n} selected", { n: 2 }) }).waitFor();
         assert.equal(await fbar.locator(".lib-pickrm").count(), 0, "a Remove for servers");
@@ -321,13 +321,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator("#status").filter({ hasText: w("{name} is in the library now", { name: "notes" }) }).waitFor();
         assert.deepEqual(posts.splice(0), [{ what: "servers/import", body: { name: "notes" } }]);
 
-        // a ⌘-click on a library row starts the library's Select, not its
-        // editor; a shift-click picks the rows between, as they are drawn
-        await press(page, lserver("lib-s"), MOD, true);
+        // in the library's part, a ⌘-click on a library row starts the
+        // library's Select, not its editor; a shift-click picks the rows
+        // between, as they are drawn. The part is short and at its top, so
+        // the row clicked is the first: picking takes the rows' chips away
+        // (a line each at 420px), and a row under others that shrink has
+        // no room left above to be held in place
+        await v.locator('.lib-mcpparts .opt[data-seg="servers"]').click();
+        await lserver("lib-s").waitFor();
+        const first = (await v.locator(".lib-server .who > .name").allTextContents())[0];
+        assert.equal(first, "gh");
+        await press(page, lserver(first), MOD, true);
         await lbar.locator(".lib-pickn").filter({ hasText: w("{n} selected", { n: 1 }) }).waitFor();
         assert.equal(await page.locator("#modal .lib-editor").count(), 0, "the editor opened");
         const order = await v.locator(".lib-server .who > .name").allTextContents();
-        const a = order.indexOf("lib-s"), b = order.indexOf("web");
+        const a = order.indexOf(first), b = order.indexOf("web");
         await press(page, lserver("web"), "Shift", true);
         const n = Math.abs(a - b) + 1;
         await lbar.locator(".lib-pickn").filter({ hasText: w("{n} selected", { n }) }).waitFor();

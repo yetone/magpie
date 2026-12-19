@@ -7,7 +7,9 @@
 // as its row's trash takes it. Cancel posts nothing; one that can't be taken
 // out stays, still picked, its row saying why, and only those gone are said
 // to be removed; one alone that the change refuses keeps the sheet open.
-// The library's own Select and this one are never on together. Chromium and
+// The library's own Select and this one are never on together: each is in
+// its own part of the tab (In the library, In your agents), and opening
+// the other part ends the Select. Chromium and
 // WebKit, 1100px and 420px, en, zh, zh-TW, ja and de; no click moves the
 // page, nothing runs off it sideways. No backend: the API is faked here.
 const assert = require("node:assert/strict");
@@ -146,7 +148,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const state = { found: FOUND.map((f) => ({ ...f })) };
         const posts = [], errors = [];
         const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); } catch {} });
+        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", "found"); } catch {} });
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);
@@ -171,20 +173,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await rm.count(), 0, "Remove with nothing picked");
         assert.equal(await v.locator(".lib-found button.lib-icon.danger, .lib-found button.action").count(), 0, "a row kept its own buttons");
         assert.equal(await v.locator(".lib-found .lib-pickbox").count(), 4);
-        // one Select at a time: while either is on the other is dimmed,
-        // saying why, so neither click takes the other's bar away
+        // one Select at a time: the library's is in its own part, and
+        // opening a part ends the other's Select
         const libSelect = v.locator(".lib-skillshead .lib-select");
-        assert.equal(await libSelect.isDisabled(), true, "the library's Select while this one is on");
-        assert.equal(await libSelect.getAttribute("title"), w("Done picking the skills in your agents first"));
-        await press(page, bar.locator(".lib-pickdone"));
-        assert.equal(await bar.count(), 0);
+        const part = (k) => v.locator(`.lib-skillparts .opt[data-seg="${k}"]`);
+        assert.equal(await libSelect.count(), 0, "the library's Select in the agents' part");
+        await press(page, part("library"));
+        await libSelect.waitFor();
+        assert.equal(await bar.count(), 0, "the agents' Select outlived its part");
         assert.equal(await libSelect.isDisabled(), false);
         await press(page, libSelect);
         await v.locator(".lib-pickbar").waitFor();
-        assert.equal(await select.isDisabled(), true, "the found Select while the library's is on");
-        assert.equal(await select.getAttribute("title"), w("Done picking the library's skills first"));
-        await press(page, libSelect); // the head's Done: the bar's is library-pick-remove's
-        assert.equal(await v.locator(".lib-pickbar").count(), 0);
+        assert.equal(await v.locator(".lib-found").count(), 0, "the agents' rows in the library's part");
+        await press(page, part("found"));
+        await row("stuck").waitFor();
+        assert.equal(await v.locator(".lib-pickbar").count(), 0, "the library's Select outlived its part");
+        await press(page, part("library"));
+        await libSelect.waitFor();
+        assert.equal(await v.locator(".lib-pickbar").count(), 0, "the library's Select came back with its part");
+        await press(page, part("found"));
+        await row("stuck").waitFor();
+        assert.equal(await select.isDisabled(), false);
         await press(page, select);
         await bar.waitFor();
         assert.equal(await v.locator(".lib-skill .lib-pickbox").count(), 0);

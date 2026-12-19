@@ -110,7 +110,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       t.after(() => browser.close());
       const ctx = await browser.newContext({ viewport: { width, height: 800 } });
-      await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); } catch {} });
+      // the tab's In your agents part, which waits on the whole read
+      await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", "found"); } catch {} });
       const page = await ctx.newPage();
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
@@ -140,11 +141,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const wait = v.locator(".lib-found-wait");
       await wait.waitFor();
       assert.equal(await wait.getAttribute("aria-busy"), "true");
-      assert.match(await wait.textContent(), /In your agents.*Looking through the agents' skill folders…/);
-      await v.getByText("grilling", { exact: true }).first().waitFor();
+      const seg = (k) => v.locator(`.lib-skillparts .opt[data-seg="${k}"]`);
+      assert.match(await seg("found").textContent(), /In your agents/);
+      assert.equal(await seg("found").getAttribute("aria-pressed"), "true");
+      assert.match(await wait.textContent(), /Looking through the agents' skill folders…/);
       const box = await wait.boundingBox();
       assert.ok(box.x >= 0 && box.x + box.width <= width, "the row fits");
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scroll");
+      // the library's own skills are there from the glance, in their part
+      await seg("library").click();
+      await v.getByText("grilling", { exact: true }).first().waitFor();
+      await seg("found").click();
+      await wait.waitFor();
 
       open();
       await v.getByText("deck", { exact: true }).first().waitFor();

@@ -158,7 +158,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const st = { on: true, none: false, asked: [], ledger: [], web: width < 800, theme };
         const errors = [];
         const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", timezoneId: "Asia/Shanghai" });
-        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); } catch {} });
+        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); } catch {} });
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);
@@ -187,8 +187,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.ok(cb.y >= rb.y && cb.y + cb.height <= rb.y + rb.height, "the count sits in its row");
         }
 
-        // the way in, under the router: the week in a line
+        // the way in, under the router, in the router's own part: the week in a line
+        await v.locator('.lib-mcpparts .opt[data-seg="router"]').click();
         const row = v.locator(".lib-mcpcallsrow");
+        await row.waitFor();
         assert.equal((await row.locator(".name").textContent()).trim(), w("MCP calls"));
         const pct = (r) => new Intl.NumberFormat(lang, { style: "percent", maximumFractionDigits: r < 0.1 ? 1 : 0 }).format(r);
         assert.equal((await row.locator(".sub").textContent()).trim(), [w("{n} calls in the last 7 days", { n: 15 }), w("{rate} failed", { rate: pct(2 / 15) }), w("median {time}", { time: ms(120) })].join(" · "));
@@ -198,6 +200,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await shot(page, `page-${tag}`);
 
         // a server's count opens the view on that server, its tools out
+        await v.locator('.lib-mcpparts .opt[data-seg="servers"]').click();
         await gh.click();
         const view = page.locator(".lib-mcpcalls");
         await view.locator(".lib-mcpsum").waitFor();
@@ -314,7 +317,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const st = { on: false, none: true, asked: [], ledger: [], web: false };
       const errors = [];
       const ctx = await browser.newContext({ viewport: { width: 1100, height: 900 }, reducedMotion: "reduce" });
-      await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); localStorage.removeItem("magpie.mcpCallsPeriod"); } catch {} });
+      await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); localStorage.removeItem("magpie.mcpPart"); localStorage.removeItem("magpie.mcpCallsPeriod"); } catch {} });
       const page = await ctx.newPage();
       page.setDefaultTimeout(5000);
       page.on("pageerror", (e) => errors.push(e.message));
@@ -323,7 +326,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator('button[data-view="library"]').click();
       const row = page.locator("#view-library .lib-mcpcallsrow");
       await page.waitForFunction(() => document.querySelector("#view-library .lib-mcpcallsrow .sub")?.textContent === "No calls in the last 7 days");
+      // the servers' rows, in their own part
+      await page.locator('#view-library .lib-mcpparts .opt[data-seg="servers"]').click();
+      await page.locator("#view-library .lib-server").first().waitFor();
       assert.equal(await page.locator("#view-library .lib-calls:not([hidden])").count(), 0);
+      await page.locator('#view-library .lib-mcpparts .opt[data-seg="router"]').click();
       await row.click();
       const none = page.locator(".lib-mcpcalls .lib-mcpnone");
       await none.waitFor();

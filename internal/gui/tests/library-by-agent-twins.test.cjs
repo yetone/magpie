@@ -117,7 +117,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     });
     const open = async (lang, width, st, tab) => {
       const ctx = await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
-      await ctx.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); } catch {} }, tab);
+      await ctx.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); localStorage.setItem("magpie.skillPart", "library"); localStorage.setItem("magpie.mcpPart", "servers"); } catch {} }, tab);
       const page = await ctx.newPage();
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
@@ -179,6 +179,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await t.test(`${lang} ${width}px: the MCP router's agents`, async () => {
         const st = { posts: [], hub: true, skills: [], servers: [sv("fs", ["claude", "agy", "antigravity"]), sv("notes", ["claude"])] };
         const page = await open(lang, width, st, "mcp");
+        // the router's own part; the list's was opened
+        await page.locator('#view-library .lib-mcpparts .opt[data-seg="router"]').click();
         await page.locator("#view-library .lib-hubat .lib-hubconnect").click();
         const sheet = page.locator(".lib-hubsheet");
         await sheet.waitFor();

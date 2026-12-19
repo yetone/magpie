@@ -1,11 +1,13 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // #1348 (ttmouse): with dozens of skills in the library the market
 // (Discover) sat many screens down, under the list. The Skills and MCP
-// tabs' strip at the top, which stays as the page scrolls, has a Discover
-// button that takes the reader to it, its search box ready to type in. The
-// other tabs don't show it (Instructions has its own market's button). It fits a narrow window and browser, has no left border,
-// and only its click moves the page. In English and Chinese. No backend:
-// the API is faked here.
+// tabs are now in parts, and Discover is a part of its own: its segment
+// sits over the tab, at the top, beside the library's list, and picking it
+// shows the market alone, its search box in sight, the long list gone. The
+// head has no Discover button of its own for them any more; the
+// Instructions tab keeps its market's button. The segment fits a narrow
+// window and browser, has no left border, and only its click moves the
+// page. In English and Chinese. No backend: the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -50,7 +52,7 @@ const words = { en: { discover: "Discover", tabs: ["Instructions", "MCP servers"
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of ["en", "zh"]) {
     for (const [web, width] of [[true, 1000], [true, 560], [false, 1000], [false, 560]]) {
-      test(`${engine} ${lang} ${web ? "browser" : "window"} ${width}px: Discover at the top goes to the market under a long list`, async (t) => {
+      test(`${engine} ${lang} ${web ? "browser" : "window"} ${width}px: Discover is a part of its own, over a long list`, async (t) => {
         const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
         const context = await browser.newContext({ viewport: { width, height: 700 }, reducedMotion: "reduce" });
         const page = await context.newPage();
@@ -60,47 +62,59 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.on("pageerror", (e) => errors.push(e.message));
         page.on("console", (m) => { if (/scroll not asked for/.test(m.text())) errors.push(m.text()); });
         await page.route("**/*", serve(lang, web));
-        await page.addInitScript(() => { localStorage.setItem("magpie.libTab", "skills"); });
+        await page.addInitScript(() => { localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", "library"); localStorage.setItem("magpie.mcpPart", "servers"); });
         t.after(() => browser.close());
         await page.goto("http://magpie.test/?view=library");
         const view = page.locator("#view-library");
         const head = view.locator(".lib-head");
-        await view.locator('.mk[data-market="skills"] .mk-card').first().waitFor();
-        const go = head.getByRole("button", { name: words[lang].discover, exact: true });
+        await view.locator(".lib-skillshead").waitFor();
 
         for (const kind of ["skills", "mcp"]) {
+          const bar = view.locator(kind === "mcp" ? ".lib-mcpparts" : ".lib-skillparts");
+          const list = kind === "mcp" ? ".lib-serverhead" : ".lib-skillshead";
           if (kind === "mcp") {
             await openLibTab(view.page(), words[lang].tabs[1]); // the tabs, the side nav's, or a phone's menu
-            await view.locator('.mk[data-market="mcp"] .mk-card').first().waitFor();
+            await view.locator(list).waitFor();
           }
-          await t.test(`${kind}: the market is far down, and the button takes the reader there`, async () => {
+          await t.test(`${kind}: the list is long, the market a part of its own, and its segment takes the reader there`, async () => {
             await view.evaluate((e) => { e.scrollTop = 0; });
-            const mk = view.locator(`.mk[data-market="${kind}"]`);
-            const below = await mk.evaluate((m) => m.getBoundingClientRect().top - m.closest(".view").getBoundingClientRect().bottom);
-            assert(below > 700, `the market is only ${below}px below the view`);
-            await go.waitFor();
-            // the strip and its button fit the window; nothing has a left border
-            const fit = await head.evaluate((h) => {
-              const b = h.querySelector(".lib-discover").getBoundingClientRect(), v = h.closest(".view");
-              return { right: b.right, width: v.getBoundingClientRect().right, wrapped: h.querySelector(".lib-discover span:last-child").getClientRects().length > 1 || h.querySelector(".lib-discover").scrollWidth > h.querySelector(".lib-discover").clientWidth, side: v.scrollWidth - v.clientWidth, stripe: ((c) => c.borderLeftWidth !== c.borderRightWidth || c.borderLeftColor !== c.borderRightColor)(getComputedStyle(h.querySelector(".lib-discover"))) };
+            // the long list's part: the market isn't under it any more,
+            // and the head has no button for it
+            const long = await view.evaluate((v) => v.scrollHeight - v.clientHeight);
+            assert(long > 700, `the list is only ${long}px longer than the view`);
+            assert.equal(await view.locator(`.mk[data-market="${kind}"]`).count(), 0, "the market under the list too");
+            assert.equal(await head.locator(".lib-discover").count(), 0, "a Discover button in the head too");
+            const go = bar.locator('.opt[data-seg="discover"]');
+            assert.equal((await go.textContent()).trim(), words[lang].discover);
+            // the segment and its Discover fit the window; nothing has a left border
+            const fit = await go.evaluate((o) => {
+              const b = o.closest(".lib-parts").getBoundingClientRect(), r = o.getBoundingClientRect(), v = o.closest(".view");
+              const c = getComputedStyle(o);
+              return { bar: [b.left, b.right], width: v.getBoundingClientRect().right, wrapped: o.getClientRects().length > 1 || r.height > 30 || o.scrollWidth > o.clientWidth, side: v.scrollWidth - v.clientWidth, stripe: c.borderLeftWidth !== c.borderRightWidth || c.borderLeftColor !== c.borderRightColor, top: r.top - v.getBoundingClientRect().top };
             });
-            assert(fit.right <= fit.width, `the button runs out of the view: ${JSON.stringify(fit)}`);
+            assert(fit.bar[1] <= fit.width + 0.5, `the segment runs out of the view: ${JSON.stringify(fit)}`);
             assert.equal(fit.side, 0, "the view scrolls sideways");
-            assert(!fit.wrapped, "the button's label wraps");
-            assert(!fit.stripe, "the button has a left border of its own");
+            assert(!fit.wrapped, "Discover's label wraps");
+            assert(!fit.stripe, "the segment has a left border of its own");
+            assert(fit.top < 700, `the segment isn't at the top of the tab: ${fit.top}px down`);
             await go.click();
-            // its heading and search box in sight under the strip: at the
-            // top, or as high as the end of the page lets it go
+            // the market alone, its heading and search box in sight under the head
+            await view.locator(`.mk[data-market="${kind}"] .mk-card`).first().waitFor();
+            assert.equal(await view.locator(list).count(), 0, "the list beside the market");
+            assert.equal(await go.getAttribute("aria-pressed"), "true");
             const inSight = (k) => {
               const m = document.querySelector(`.mk[data-market="${k}"]`), v = m.closest(".view"), h = v.querySelector(".lib-head");
-              const top = m.getBoundingClientRect().top, end = v.scrollTop + v.clientHeight >= v.scrollHeight - 1;
-              return top >= h.getBoundingClientRect().bottom - 1 && (top < v.getBoundingClientRect().top + 120 || end && top < v.getBoundingClientRect().bottom - 120);
+              const inp = m.querySelector("input").getBoundingClientRect();
+              return m.getBoundingClientRect().top >= h.getBoundingClientRect().bottom - 1 && inp.bottom < v.getBoundingClientRect().bottom;
             };
             await page.waitForFunction(inSight, kind);
-            assert.equal(await page.evaluate(() => document.activeElement?.dataset?.lib), "market-" + kind, "the market's search box isn't focused");
             // and stays there once the page has settled
             await page.waitForTimeout(500);
             assert(await page.evaluate(inSight, kind), "the market went out of sight again");
+            assert.equal(await view.evaluate((v) => v.scrollWidth - v.clientWidth), 0, "the view scrolls sideways in Discover");
+            // back to the list for the next tab's turn
+            await bar.locator(`.opt[data-seg="${kind === "mcp" ? "servers" : "library"}"]`).click();
+            await view.locator(list).waitFor();
           });
         }
 

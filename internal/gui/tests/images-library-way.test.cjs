@@ -6,8 +6,9 @@
 // from as things are: with the Library off it says it is off and offers
 // Turn on the Library, which switches it on (Plugins › Built-in's switch)
 // and brings its page back; with it on, Give agents Magpie Image… opens the
-// Library on MCP servers with Magpie Image's sheet up, to pick the agents.
-// One already in the library opens the tab with nothing over it. Gateway
+// Library on MCP servers, on its In the library part, with Magpie Image's
+// sheet up, to pick the agents. One already in the library opens that
+// part, its row there, with nothing over it. Gateway
 // mode, which has no Library, and an Image generation turned Off offer no
 // way there. Every language, Chromium and WebKit, at 1100 and 420 wide,
 // nothing running off to the side; no backend, the API is faked here.
@@ -158,8 +159,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await sheet.waitFor();
           assert.equal(await page.locator("#view-library").isVisible(), true);
           assert.equal((await sheet.locator(".mk-name.big").textContent()).trim(), "Magpie Image");
-          // on MCP servers, whose market is under it
-          assert.equal(await page.locator('#view-library .mk[data-market="mcp"]').count(), 1);
+          // on MCP servers, on the library's part
+          assert.equal(await page.locator('#view-library .lib-mcpparts .opt[data-seg="servers"]').getAttribute("aria-pressed"), "true");
           assert.equal(await wide(page), 0);
           shots.push([`${lang}-${width}-sheet`, await page.screenshot()]);
           assert.deepEqual(page.errors, []);
@@ -169,7 +170,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await t.test(`${lang}: one already in the library opens MCP servers with nothing over it`, async () => {
         const { page } = await open(lang, 1100, { libOn: true, have: true });
         await row(page).locator("button.image-gen-tool").click();
-        await page.locator('#view-library .mk[data-market="mcp"] .mk-card[data-id="magpie-image"]').waitFor();
+        await page.locator('#view-library .lib-server[data-server="magpie-image"]').waitFor();
+        assert.equal(await page.locator('#view-library .lib-mcpparts .opt[data-seg="servers"]').getAttribute("aria-pressed"), "true");
         assert.equal(await page.locator("#view-library").isVisible(), true);
         assert.equal(await page.locator("#modal .mk-sheet").count(), 0);
         assert.deepEqual(page.errors, []);

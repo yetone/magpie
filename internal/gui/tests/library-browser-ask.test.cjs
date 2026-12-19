@@ -96,7 +96,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", f.route);
-      await page.addInitScript(() => { localStorage.setItem("magpie.libTab", "mcp"); });
+      await page.addInitScript(() => { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); });
       await page.goto("http://magpie.test/?view=library");
       const row = page.locator("#view-library .lib-server").filter({ has: page.locator(".name", { hasText: "magpie-browser" }) });
       await row.waitFor();

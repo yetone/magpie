@@ -131,14 +131,18 @@ const still = (page) => page.evaluate(() => new Promise((done) => {
   requestAnimationFrame(tick);
 }));
 // brought near the middle of the window by the reader's wheel (the page
-// puts back a scroll no reader made)
+// puts back a scroll no reader made), or as near as the page goes: the
+// first rows of a part at its top stay above the middle, in the window
 const centre = async (page, loc) => {
   await loc.waitFor();
   const vh = page.viewportSize().height;
+  let last;
   for (let i = 0; i < 40; i++) {
     await still(page);
     const b = await loc.boundingBox(), mid = b.y + b.height / 2;
     if (mid > vh * 0.3 && mid < vh * 0.7) return;
+    if (last !== undefined && Math.abs(b.y - last) < 1 && b.y >= 0 && b.y + b.height <= vh) return;
+    last = b.y;
     await page.mouse.move(Math.min(b.x + 20, page.viewportSize().width - 20), vh / 2);
     await page.mouse.wheel(0, Math.max(-300, Math.min(300, mid - vh / 2)));
     await page.waitForTimeout(60);
@@ -167,7 +171,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const state = { servers: [{ ...sv("lib-s"), agents: ["codex"] }], foundServers: SERVERS.map((n) => ({ server: sv(n) })) };
         const posts = [], errors = [];
         const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce" });
-        await ctx.addInitScript(() => { try { if (!localStorage.getItem("magpie.libTab")) localStorage.setItem("magpie.libTab", "mcp"); } catch {} });
+        await ctx.addInitScript(() => { try { if (!localStorage.getItem("magpie.libTab")) localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "found"); localStorage.setItem("magpie.skillPart", "found"); } catch {} });
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);

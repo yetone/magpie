@@ -101,7 +101,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await t.test("a server chip's completed write refreshes the file warning", async () => {
       const context = await browser.newContext({ viewport: { width: 1180, height: 1100 }, reducedMotion: "reduce" });
       t.after(() => context.close());
-      await context.addInitScript(() => localStorage.setItem("magpie.libTab", "mcp"));
+      await context.addInitScript(() => { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); });
       const page = await context.newPage(), posts = [];
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);

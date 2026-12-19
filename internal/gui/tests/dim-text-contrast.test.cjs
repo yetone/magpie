@@ -118,7 +118,7 @@ async function launch(engine) {
 
 async function open(browser, lang, theme, width, where, opts = {}) {
   const ctx = await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: "reduce", colorScheme: theme });
-  await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.usageTab", "context"); } catch {} });
+  await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); localStorage.setItem("magpie.usageTab", "context"); } catch {} });
   const page = await ctx.newPage();
   page.setDefaultTimeout(8000);
   page.setDefaultNavigationTimeout(60000);

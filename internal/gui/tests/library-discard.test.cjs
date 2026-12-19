@@ -81,7 +81,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await t.test(`${lang} ${scenario}`, async (t) => {
           const context = await browser.newContext({ viewport: { width: 1100, height: 900 }, reducedMotion: "reduce" });
           t.after(() => context.close());
-          await context.addInitScript(() => localStorage.setItem("magpie.libTab", "mcp"));
+          await context.addInitScript(() => { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); });
           const page = await context.newPage();
           page.setDefaultTimeout(5000);
           page.setDefaultNavigationTimeout(60000);
@@ -106,6 +106,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await page.getByRole("alertdialog").getByRole("button", { name: translate(lang, "Cancel"), exact: true }).click();
             assert.equal(await page.locator("#modal .lib-pick input").first().isChecked(), false, "Cancel keeps the changed selection");
           } else if (scenario === "period" || scenario === "tab") {
+            // the week's calls and Connect… are the router's: its part
+            await page.locator('#view-library .lib-mcpparts .opt[data-seg="router"]').click();
             for (const method of ["Escape", "backdrop", "page"]) {
               const sheet = scenario === "period" ? ".lib-mcpcalls" : ".lib-hubsheet";
               await page.locator(scenario === "period" ? "#view-library .lib-mcpcallsrow" : "#view-library .lib-hubconnect").click();

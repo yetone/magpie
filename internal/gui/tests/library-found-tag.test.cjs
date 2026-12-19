@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// A server (or skill) under "In your agents" that differs in many agents
+// A server (or skill) in the "In your agents" part that differs in many agents
 // (Hank on Discord): its "differs in Codex, Antigravity CLI, … TRAE CN"
 // tag named every agent, took the row's width and pushed its Bring in and
 // trash out. The tag names two and counts the rest ("… and 6 more"), its
@@ -82,7 +82,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     for (const lang of LANGS) for (const tab of ["mcp", "skills"]) {
       await t.test(`${lang} ${tab}`, async () => {
         const ctx = await browser.newContext({ viewport: { width: WIDTHS[0], height: 800 } });
-        await ctx.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); } catch {} }, tab);
+        await ctx.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); localStorage.setItem("magpie.skillPart", "found"); localStorage.setItem("magpie.mcpPart", "found"); } catch {} }, tab);
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);

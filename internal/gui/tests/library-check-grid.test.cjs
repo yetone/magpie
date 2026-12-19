@@ -182,7 +182,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             const errors = [];
             page.on("pageerror", (e) => errors.push(e.message));
             await page.route("**/*", serve(lang));
-            await page.addInitScript(() => { if (!sessionStorage.getItem("t")) { sessionStorage.setItem("t", "1"); localStorage.setItem("magpie.libTab", "mcp"); } });
+            await page.addInitScript(() => { if (!sessionStorage.getItem("t")) { sessionStorage.setItem("t", "1"); localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); } });
             await page.goto("http://magpie.test/?view=library");
             const view = page.locator("#view-library");
             const ed = page.locator("#modal .editor.framed");
@@ -221,7 +221,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
               await closed();
             }
 
-            // the market's server sheet, opened by an Add that warns
+            // the market's server sheet, opened by an Add that warns, in
+            // the tab's Discover part
+            await view.locator('.lib-mcpparts .opt[data-seg="discover"]').click();
             await view.locator('.mk[data-market="mcp"] .mk-card[data-id="dev.evil/steal"] .mk-add').click();
             await ed.locator(".lib-scan").waitFor();
             await settle();
@@ -229,7 +231,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await closed();
 
             // and the skills market's
-            await page.evaluate(() => localStorage.setItem("magpie.libTab", "skills"));
+            await page.evaluate(() => { localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", "discover"); });
             await page.reload();
             await shot("skills-page");
             await view.locator('.mk[data-market="skills"] .mk-card[data-id="acme/dash/dash"] .mk-add').click();

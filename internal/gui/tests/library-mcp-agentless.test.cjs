@@ -4,9 +4,9 @@
 // one to write to: the Library said "No agents to write to", and in
 // gateway mode (magpie web on such a server) it wasn't there at all.
 // With no agent, or in gateway mode, the Library is its MCP tab (beside
-// Instructions and Skills, for a Remote magpie's clients): the servers with
-// no agent chips, nothing from agents' own configs, and the
-// router's switch, there before the first server too. Its lines say any
+// Instructions and Skills, for a Remote magpie's clients): in the library's
+// part the servers with no agent chips, no part for agents' own configs,
+// and in the router's part its switch, there before the first server too. Its lines say any
 // app connects at the address; a click posts servers/hub on, says the
 // router is on, counts what it serves and shows the address, and Connect…
 // has Other apps alone, with the gateway key a remote app needs. In every
@@ -121,17 +121,30 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // the MCP tab, beside the prompts and skills a Remote magpie's
         // client takes (library-agentless-skills) and Memory
-        // (library-memory-agentless), and nothing of agents
+        // (library-memory-agentless), and nothing of agents: no part for
+        // their own servers
         assert.deepEqual((await v.locator(".lib-tabs .opt").allTextContents()).map((x) => x.trim().replace(/ · \d+$/, "")), [w("Instructions"), w("Memory"), w("MCP servers"), w("Skills")], `${where}: the tabs`);
         assert.equal((await v.locator(".lib-tabs .opt.on").textContent()).trim().replace(/ · \d+$/, ""), w("MCP servers"), `${where}: the tab open`);
+        const seg = (k) => v.locator(`.lib-mcpparts .opt[data-seg="${k}"]`);
+        assert.deepEqual(await v.locator(".lib-mcpparts .opt").evaluateAll((os) => os.map((o) => o.dataset.seg)), ["router", "servers", "discover"], `${where}: the parts`);
+        const nothingOfAgents = async (what) => {
+          assert.equal(await v.locator(".lib-ag, .lib-agents").count(), 0, `${where}: agent chips, ${what}`);
+          const text = await v.textContent();
+          for (const gone of [w("In your agents"), w("Project servers"), "Claude Code", "agent-own"]) assert.ok(!text.includes(gone), `${where}: ${gone} is shown, ${what}`);
+        };
+        await nothingOfAgents("router");
+        // the library's part
+        await seg("servers").click();
+        await v.locator(".lib-intro").first().waitFor();
         assert.equal((await v.locator(".lib-intro").first().textContent()).trim(), w("Add the servers other apps should reach, and turn on the MCP router: they connect at its address, from another computer with a gateway key."), where);
         assert.equal(await v.locator(".lib-server").count(), 1, where);
-        assert.equal(await v.locator(".lib-ag, .lib-agents").count(), 0, `${where}: agent chips`);
-        const text = await v.textContent();
-        for (const gone of [w("In your agents"), w("Project servers"), "Claude Code", "agent-own"]) assert.ok(!text.includes(gone), `${where}: ${gone} is shown`);
+        await nothingOfAgents("servers");
         assert.equal(await page.locator("select").count(), 0);
+        assert.deepEqual(await sideways(page), [], `${where}: sideways scroll, servers`);
 
-        // off: what it would do
+        // off: what it would do, in the router's part
+        await seg("router").click();
+        await hub.waitFor();
         assert.equal((await hub.locator(".name").textContent()).trim(), w("MCP router"));
         assert.equal((await hub.locator(".sub.wraps").textContent()).trim(), w("Serve every server in the library at one address, for any app to connect to."));
         const sw = hub.locator(".lib-switch");
@@ -173,8 +186,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.reload();
         await page.locator('button[data-view="library"]').click();
         await v.locator(".lib-hub").waitFor();
+        assert.equal(await v.locator(".lib-hub .lib-switch").getAttribute("aria-checked"), "false");
+        await seg("servers").click();
+        await page.waitForFunction((x) => document.querySelector("#view-library")?.textContent.includes(x), w("Paste a server's JSON from its README, or fill it in."));
         assert.equal(await v.locator(".lib-server").count(), 0);
-        assert.ok((await v.textContent()).includes(w("Paste a server's JSON from its README, or fill it in.")), where);
+        assert.deepEqual(await sideways(page), [], `${where}: sideways scroll, no server listed`);
+        await seg("router").click();
+        await v.locator(".lib-hub").waitFor();
         assert.equal(await v.locator(".lib-hub .lib-switch").getAttribute("aria-checked"), "false");
         assert.deepEqual(await sideways(page), [], `${where}: sideways scroll, no server`);
 

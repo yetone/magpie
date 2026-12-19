@@ -77,7 +77,7 @@ const rowChips = (name) => `${view} .lib-server:has(.lib-health[data-server="${n
 
 async function open(browser, lang, width, tab, st, posts, errors) {
   const ctx = await browser.newContext({ viewport: { width, height: 760 } });
-  await ctx.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); } catch {} }, tab);
+  await ctx.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); localStorage.setItem("magpie.skillPart", "library"); localStorage.setItem("magpie.mcpPart", "servers"); } catch {} }, tab);
   await ctx.addInitScript(() => {
     // a row whose chips' gap changes can wrap the words beside them and so
     // change its own height; if it is still watched when its delivery

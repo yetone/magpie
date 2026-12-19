@@ -3,8 +3,10 @@
 // Skills page. A long list shows its first 5 rows and "Show 47 more"; the
 // click shows them all and "Show less" folds them again, without scrolling.
 // A short one (7 or fewer) is shown whole, Select shows every row to pick,
-// and "Bring in all" still brings in every one, folded or not. MCP servers
-// "In your agents" fold the same way. In English and Chinese. No backend.
+// and "Bring in all" still brings in every one, folded or not. The MCP
+// tab's In your agents is a part of its own (the Library's parts), so its
+// servers are shown whole there, none folded away. In English and Chinese.
+// No backend.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -61,7 +63,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     });
     const open = async (lang, posts, tab = "skills") => {
       const ctx = await browser.newContext({ viewport: { width: 980, height: 800 } });
-      await ctx.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); } catch {} }, tab);
+      // the agents' part of the tab
+      await ctx.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); localStorage.setItem("magpie.skillPart", "found"); localStorage.setItem("magpie.mcpPart", "found"); } catch {} }, tab);
       const page = await ctx.newPage();
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
@@ -121,14 +124,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal((await p8.locator("#view-library button.lib-foundmore").textContent()).trim(), "Show 3 more");
     });
 
-    await t.test("MCP servers in the agents fold the same way", async () => {
+    await t.test("MCP servers in the agents' own part are shown whole", async () => {
       found = [];
       foundServers = servers(20);
       const page = await open("en", [], "mcp");
       const srows = page.locator("#view-library .lib-list:not(.lib-hublist) > .lib-row");
-      await page.locator("#view-library button.lib-foundmore").waitFor();
-      assert.equal(await srows.count(), 5);
-      assert.equal((await page.locator("#view-library button.lib-foundmore").textContent()).trim(), "Show 15 more");
+      await page.locator("#view-library .lib-foundhead").waitFor();
+      assert.equal(await page.locator('#view-library .lib-mcpparts .opt[data-seg="found"]').getAttribute("aria-pressed"), "true");
+      assert.equal(await srows.count(), 20);
+      assert.equal(await page.locator("#view-library button.lib-foundmore").count(), 0, "a part of their own is folded");
       foundServers = [];
     });
 
