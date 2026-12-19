@@ -44,6 +44,11 @@ type Model struct {
 	// a model listed by another id (provider's localIDs) borrows them for
 	// that id again.
 	EffortsBorrowed bool `json:"-"`
+	// LlamaCpp is /models' owned_by hint, used only during fetch. Keep
+	// the template switches confirmed by /props, not the template itself.
+	LlamaCpp       bool `json:"-"`
+	TemplateEffort bool `json:",omitempty"` // chat_template_kwargs.reasoning_effort
+	TemplateOff    bool `json:",omitempty"` // the template calls none "off"
 	// APIs, when the vendor says, are the APIs the model is served on
 	// ("chat", "responses", "anthropic"); empty is not known.
 	APIs []string `json:",omitempty"`

@@ -1233,6 +1233,9 @@ func (p Provider) fetchOne(ctx context.Context) (fetched, error) {
 			// this side is found again by the fetch after this one
 			sideBase = base
 		}
+		if proto == Chat {
+			p.llamaCppEfforts(ctx, u, ms)
+		}
 		sides = append(sides, side{sideBase, ms})
 		answered[sideBase] = true
 		got[u] = true

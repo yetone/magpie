@@ -1345,6 +1345,7 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 			m.Output = int(n)
 		}
 		m.Efforts = levelsOf(r.Levels)
+		m.LlamaCpp = r.OwnedBy == "llamacpp"
 		if SyntheticAPI(url) {
 			syntheticFacts(&m, r)
 		}
@@ -1450,6 +1451,7 @@ type liveModel struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	DisplayName string `json:"display_name"`
+	OwnedBy     any    `json:"owned_by"` // llama-server says "llamacpp"; not a string everywhere
 	// object ({"input":[…],"output":[…]} or Volcengine Ark's
 	// {"input_modalities":[…],"output_modalities":[…]}), or a flat string
 	// array (["text","image"]); any odd value mustn't lose the whole list
@@ -1755,7 +1757,10 @@ func Decorate(live []Model, known []Model) []Model {
 			if m.Name == "" || m.Name == m.ID {
 				fallback[i] = k.Name
 			}
-			m.Efforts, m.Released, m.Provider = k.Efforts, k.Released, k.Provider
+			if !m.TemplateEffort { // the loaded GGUF's template knows its own levels
+				m.Efforts = k.Efforts
+			}
+			m.Released, m.Provider = k.Released, k.Provider
 			m.Reasoning = m.Reasoning || k.Reasoning
 			if m.ImageInput == nil {
 				m.ImageInput = k.ImageInput
