@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/codexsummary"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -250,7 +251,168 @@ type turnRule struct {
 var turnRules = struct {
 	sync.Mutex
 	m map[string]turnRule // group|conversation → what its turn's rule was
-}{m: map[string]turnRule{}}
+	// compacted is each conversation (ruleConv) magpie saw compact, until
+	// its next request: the key its turn was decided under then
+	compacted map[string]compaction
+}{m: map[string]turnRule{}, compacted: map[string]compaction{}}
+
+// compaction is a conversation's compaction as ruleFor saw it: the rule
+// key of the conversation it summarized, and when.
+type compaction struct {
+	from string
+	at   time.Time
+}
+
+// ruleConv is the conversation a rule key is of, without its first
+// words (firstWords): what an agent's compaction changes, when the
+// summary it puts in place of the conversation opens it (Claude Code's).
+// A group in the group keeps its own (nestedRules' ">id").
+func ruleConv(key string) string {
+	i := strings.LastIndexByte(key, '|')
+	if i < 0 {
+		return key
+	}
+	if j := strings.IndexByte(key[i:], '>'); j >= 0 {
+		return key[:i] + key[i+j:]
+	}
+	return key[:i]
+}
+
+// compactedLeads open the user message an agent puts in place of the
+// conversation it compacted, read from each one's release: Claude Code's
+// (2.1.316) and Grok Build's (1.0.112), Grok Build's other, and Codex's
+// (and magpie's, for a compaction it made for Codex: codexsummary).
+var compactedLeads = []string{
+	"This session is being continued from a previous conversation that ran out of context.",
+	"Your conversation was summarized due to context constraints.",
+	codexsummary.Prefix,
+}
+
+// compactedAt is whether req holds a compaction's summary
+// (compactedLeads), and whether the user said nothing after the last
+// one: no words or images of theirs, the summary the last thing in place
+// of them (a tool's results may follow). The user's words are read only
+// after a summary found.
+func compactedAt(req *Request) (found, alone bool) {
+	for i := len(req.Messages) - 1; i >= 0; i-- {
+		m := req.Messages[i]
+		if m.Role != "user" {
+			continue
+		}
+		for j := len(m.Parts) - 1; j >= 0; j-- {
+			if p := m.Parts[j]; p.Kind == Text && slices.ContainsFunc(compactedLeads, func(lead string) bool { return strings.HasPrefix(strings.TrimSpace(p.Text), lead) }) {
+				return true, !saidAfter(req, i, j)
+			}
+		}
+	}
+	return false, false
+}
+
+// saidAfter is whether the user said anything, or sent an image or a
+// file, after part j of message i.
+func saidAfter(req *Request, i, j int) bool {
+	for ; i < len(req.Messages); i, j = i+1, -1 {
+		m := req.Messages[i]
+		if m.Role != "user" {
+			continue
+		}
+		for _, p := range m.Parts[j+1:] {
+			if p.Kind == Image || p.Kind == File || p.Kind == Text && userSays(p.Text) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// latestRule is the key of conv's turn (ruleConv) asked last that went
+// on past its first request, under turnRules' lock: "" for none. A turn
+// compacted in its middle had its tool rounds; a request beside the
+// conversation in its session (a title, a side question) is a turn of
+// one request, and is passed over.
+func latestRule(conv string) string {
+	key, at := "", time.Time{}
+	for k, tr := range turnRules.m {
+		if tr.reqs > 1 && tr.at.After(at) && ruleConv(k) == conv {
+			key, at = k, tr.at
+		}
+	}
+	return key
+}
+
+// carryCompacted is the decision of the turn an agent compacted its
+// conversation in, for the requests after the compaction that carry that
+// turn on, under turnRules' lock. Compacted, the conversation is a
+// summary and what the agent kept of it: Claude Code's summary opens it
+// (another first message, another rule key), Codex's and Grok Build's
+// follow the user's messages kept (as many turns as those are), so the
+// turn's tool rounds after it found no decision, or another turn's, and
+// went to the group's first member until the user spoke again
+// (Winnie7572 on X: 539 requests after 12 compactions). A request
+// carries the turn on when it hands tool results back, or when the
+// summary is all that came since the user spoke; one with the user's own
+// words after the summary is a turn of its own, decided as one. The
+// decision is the one the compaction was made under, when this group saw
+// it (compacted), else, for a summary magpie knows (compactedAt) with
+// nothing the user said after it, the one the same key already has, or
+// the conversation's latest (latestRule). Only for an agent that names its session
+// (sessioned), as no other conversation shares it, and never for a
+// subagent, which shares its agent's.
+func carryCompacted(key string, req *Request, tr turnRule, had bool, turn int, within bool, now time.Time) (turnRule, bool) {
+	if !req.sessioned || req.subagent {
+		return turnRule{}, false
+	}
+	conv := ruleConv(key)
+	if compacting(req) {
+		if had {
+			turnRules.compacted[conv] = compaction{from: key, at: now}
+		}
+		return turnRule{}, false
+	}
+	c, marked := turnRules.compacted[conv]
+	lost := !had || tr.turn != turn
+	if !marked && !lost {
+		return turnRule{}, false
+	}
+	summary, alone := compactedAt(req)
+	if marked && (within || summary) {
+		// the conversation after it, whose first request says whether
+		// the turn goes on; one beside it (Claude Code's title, a side
+		// question in the same session) leaves the mark
+		delete(turnRules.compacted, conv)
+	}
+	if !lost {
+		return turnRule{}, false // nothing lost
+	}
+	if !within && !alone {
+		return turnRule{}, false
+	}
+	from := ""
+	switch {
+	case marked && now.Sub(c.at) <= stickKeep:
+		from = c.from
+	case summary && alone && had:
+		from = key // the summary the last of the user's: the turn compacted in goes on
+	case summary && alone:
+		// a compaction this group didn't see (Codex's for a magpie model
+		// is made before the rules are read), whose summary joined the
+		// user's first message, or opens the conversation: the
+		// conversation's latest turn
+		from = latestRule(conv)
+	default:
+		return turnRule{}, false
+	}
+	if from == "" {
+		return turnRule{}, false
+	}
+	was, ok := ruleOf(from)
+	if !ok || now.Sub(was.at) > stickKeep {
+		return turnRule{}, false
+	}
+	was.turn = turn
+	turnRules.m[key] = was
+	return was, true
+}
 
 // ruleKey is the conversation a group's rules keep a turn's decision for:
 // the agent's session and the conversation's first words (firstWords).
@@ -329,10 +491,15 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 	}
 	turnRules.Lock()
 	tr, had := ruleOf(key) // the file's, after a restart
-	turnRules.Unlock()
 	if had && now.Sub(tr.at) > stickKeep {
 		had = false
 	}
+	if was, ok := carryCompacted(key, req, tr, had, turn, within, now); ok {
+		// the turn a compaction came in the middle of goes on as it
+		// was decided
+		tr, had, within = was, true, true
+	}
+	turnRules.Unlock()
 	if had && tr.input > q.Tokens {
 		q.Tokens = tr.input // what the vendor counted last, a floor: the conversation only grew since
 	}
@@ -617,6 +784,11 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 		for k, tr := range turnRules.m {
 			if now.Sub(tr.at) > stickKeep {
 				delete(turnRules.m, k)
+			}
+		}
+		for k, c := range turnRules.compacted {
+			if now.Sub(c.at) > stickKeep {
+				delete(turnRules.compacted, k)
 			}
 		}
 	}

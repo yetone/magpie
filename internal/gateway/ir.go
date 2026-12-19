@@ -381,6 +381,11 @@ type Request struct {
 	// Claude Code (x-claude-code-agent-id) and Codex (collab_spawn) tell
 	// it, for a rule's subagent condition. Other agents don't say.
 	subagent bool
+	// sessioned: the agent named its session in a header (affinityID
+	// read one), so its rule keys are its own conversation's and not any
+	// that opens with the same words; a compaction's turn is carried
+	// over only then (carryCompacted)
+	sessioned bool
 
 	// systemParts: each block of the system prompt as the client sent it
 	// (Anthropic's system blocks, a system or developer message, Responses'
