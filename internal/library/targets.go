@@ -867,6 +867,18 @@ func targetOf(a *agent.Agent) *Target {
 		// ~/.ante/AGENTS.md, even an empty one, would stop it falling back
 		// to ~/.claude/CLAUDE.md
 		t.MCP = &mcpFile{Path: filepath.Join(a.Dir, "mcp.json"), Format: fmtAnte}
+	case "deeptutor":
+		// Open DeepTutor reads the deployment's MCP servers from
+		// data/user/settings/mcp.json in its runtime home (a.Dir), beside
+		// the model catalog magpie wires, and gives every one to the
+		// desktop's own account. It reads the file at the first turn after
+		// it starts and again only when its own settings page saves it,
+		// which writes the whole file through a temporary one renamed over
+		// it and keeps no lock (DeepTutor v1.7.7 services/mcp/config.py
+		// save_mcp_config, manager.py ensure_started): magpie writes
+		// through a temporary file too, and an open DeepTutor picks the
+		// servers up when it starts again. Its skills are left alone
+		t.MCP = &mcpFile{Path: filepath.Join(a.Dir, "data", "user", "settings", "mcp.json"), Format: fmtDeepTutor}
 	case "juggler":
 		// Juggler reads its MCP servers from mcp.json in its config folder
 		// (agent.jugglerDir: JUGGLER_CONFIG_DIR, else ~/.juggler on macOS

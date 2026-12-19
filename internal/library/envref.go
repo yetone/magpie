@@ -240,7 +240,10 @@ func (f *mcpFile) refsOf() envSyntax {
 	// whole file, every setting with it (docs/gateway/configuration.md),
 	// so a server that references one isn't written there. Devin's docs name ${env:NAME} for OAuth
 	// fields only (extensibility/mcp/configuration.mdx), so its headers
-	// and env aren't known to read one.
+	// and env aren't known to read one. DeepTutor fills only its own
+	// ${secret:server/field}, from its secrets store, and passes ${NAME}
+	// on as written (v1.7.7 services/mcp/manager.py _materialize,
+	// secrets.py).
 	return envSyntax{}
 }
 

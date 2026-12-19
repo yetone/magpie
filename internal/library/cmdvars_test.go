@@ -51,6 +51,7 @@ func TestCmdVarsPerAgent(t *testing.T) {
 		{"cursor", mcpFile{Format: fmtCursor}, keep(func(n string) string { return "${env:" + n + "}" })},
 		{"codex", mcpFile{Format: fmtCodex}, put},
 		{"kiro", mcpFile{Format: fmtKiro}, put},
+		{"deeptutor", mcpFile{Format: fmtDeepTutor}, put},
 		{"copilot", mcpFile{Format: fmtCopilot}, put},
 		{"claude desktop", mcpFile{Format: fmtDesktop}, put},
 		{"pi-mcp-extension", mcpFile{Format: fmtPi, Literal: true}, put},
