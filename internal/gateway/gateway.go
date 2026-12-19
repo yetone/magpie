@@ -15200,7 +15200,12 @@ func streamErrorType(ev Event) string {
 // sse/responses_error.rs). server_error, which Codex asks again as a
 // dropped stream, went for every failure, so an overload from an
 // upstream of another protocol was asked again where the same overload
-// relayed was the model at capacity (#9421, #1418).
+// relayed was the model at capacity (#9421, #1418). A 400 that is no
+// overflow is invalid_prompt, the code Codex stops on and shows the
+// message of (codex-api error.rs parse_terminal_provider_error): as
+// server_error, Antigravity's refusal of a turn's 32 MB of images reached
+// Codex as a dropped stream, sent again five times and refused each time,
+// "reconnecting 5/5" (GoldenLoaf12h on X).
 func responsesCodeFor(status int, msg string) string {
 	switch {
 	case tooLong(status, msg):
@@ -15211,6 +15216,8 @@ func responsesCodeFor(status int, msg string) string {
 		return "rate_limit_exceeded"
 	case status == http.StatusPaymentRequired:
 		return "insufficient_quota"
+	case status == http.StatusBadRequest:
+		return "invalid_prompt"
 	}
 	return "server_error"
 }

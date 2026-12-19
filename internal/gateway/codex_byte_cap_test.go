@@ -165,3 +165,41 @@ func TestByteCapBeforeStreamStaysStatusForOthers(t *testing.T) {
 		t.Fatalf("another client's 413: %d %s", code, body)
 	}
 }
+
+// A 400 that is no overflow, after Codex's stream has begun, reached
+// Codex as response.failed server_error, which it reconnects for: an
+// Antigravity plugin's refusal of a turn whose images came to 32 MB was
+// sent five more times and refused each time, "reconnecting 5/5" and
+// "stream disconnected before completion" (GoldenLoaf12h on X).
+// invalid_prompt is the code Codex stops on and shows the message of
+// (codex-api error.rs parse_terminal_provider_error).
+func TestCodexRefusalInStreamStops(t *testing.T) {
+	quietFast(t)
+	fresh(t)
+	const said = "agy bridge: this message's images come to 32.0 MB, more than the 30.0 MB agy takes in one request, so it was not sent. The largest is image 1 of 17 (13.8 MB)."
+	hang := make(chan struct{})
+	up := &scripted{hang: hang, replies: []reply{{400, "application/json", `{"error":{"type":"invalid_request_error","message":"` + said + `"}}`}}}
+	scriptedOn(t, "ag", provider.Chat, up)
+	heard := make(chan struct{})
+	go func() {
+		select {
+		case <-heard:
+		case <-time.After(5 * time.Second):
+		}
+		close(hang)
+	}()
+	s := New()
+	code, _, body := askCodexStream(t, s, "ag/m", codexUA, heard)
+	if code != 200 || !strings.Contains(body, ": keepalive") {
+		t.Fatalf("the stream's headers never went out ahead of the 400: %d %q", code, body)
+	}
+	if got := failedCode(body); got != "invalid_prompt" {
+		t.Fatalf("Codex was told %q, which it reconnects for: %s", got, body)
+	}
+	if !strings.Contains(body, "32.0 MB") {
+		t.Fatalf("the refusal's words are gone: %s", body)
+	}
+	if up.n != 1 {
+		t.Fatalf("the refused body was sent %d times", up.n)
+	}
+}
