@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	syncatomic "sync/atomic"
 	"testing"
 	"time"
 
@@ -394,6 +396,100 @@ func TestAlmaModelObjects(t *testing.T) {
 	}
 	if r := f.provider("relay"); r["models"].([]any)[0].(map[string]any)["id"] != "gpt-5.5" {
 		t.Fatalf("relay provider: %v", r)
+	}
+}
+
+// Alma waits for its plugins' models when listing providers (#6091).
+// A look still gives up quickly; a pick and its read back must work.
+func TestAlmaSlowProviders(t *testing.T) {
+	syncHome(t)
+	f := &fakeAlma{providers: []map[string]any{}, settings: map[string]any{}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" && r.URL.Path == "/api/providers" {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(2 * time.Second):
+			}
+		}
+		f.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	old, keep := almaAPI, almaReadFor
+	almaAPI, almaReadFor = srv.URL, 5*time.Second
+	t.Cleanup(func() { almaAPI, almaReadFor = old, keep })
+
+	if _, err := almaProvidersSeen(); !errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), srv.URL) {
+		t.Errorf("a look at the slow list: %v, want a timeout", err)
+	}
+	a := alma()
+	const ref = "magpie/relay/glm-4.6"
+	if err := a.Apply("model", ref); err != nil {
+		t.Fatal(err)
+	}
+	if got := appliedOf(a.ID).Fields["model"]; got != ref || !a.Wired() {
+		t.Fatalf("after the pick: recorded %q, want %q and wired", got, ref)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if got := almaDefault(f.settings); got != "magpie:relay/glm-4.6" || f.provider("magpie") == nil {
+		t.Errorf("Alma's default %q, writes %v", got, f.writes)
+	}
+}
+
+// A timeout after the headers is not an empty list to add a provider to.
+func TestAlmaProviderTimeout(t *testing.T) {
+	syncHome(t)
+	f := &fakeAlma{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" && r.URL.Path == "/api/providers" {
+			w.(http.Flusher).Flush()
+			select {
+			case <-r.Context().Done():
+			case <-time.After(10 * time.Second):
+			}
+			return
+		}
+		f.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	old := almaAPI
+	almaAPI = srv.URL
+	t.Cleanup(func() { almaAPI = old })
+	err := alma().Field("model").Set("magpie/relay/glm-4.6")
+	if !errors.Is(err, context.DeadlineExceeded) ||
+		!strings.Contains(err.Error(), "GET /api/providers") || strings.Contains(err.Error(), srv.URL) {
+		t.Errorf("stalled providers: %v, want just the operation and timeout", err)
+	}
+	if writes := f.takeWrites(); len(writes) != 0 {
+		t.Errorf("wrote after a timed out list: %v", writes)
+	}
+}
+
+// A list cut short even after a complete [] is neither safe to write
+// from nor an answer the next look can keep.
+func TestAlmaShortProviders(t *testing.T) {
+	syncHome(t)
+	f := &fakeAlma{providers: []map[string]any{{"id": "own"}}}
+	var first syncatomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" && r.URL.Path == "/api/providers" && !first.Swap(true) {
+			w.Header().Set("Content-Length", "32")
+			w.Write([]byte("[]"))
+			return
+		}
+		f.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	old, keep := almaAPI, almaReadFor
+	almaAPI, almaReadFor = srv.URL, time.Minute
+	t.Cleanup(func() { almaAPI, almaReadFor = old, keep })
+	err := alma().Field("model").Set("magpie/relay/glm-4.6")
+	if writes := f.takeWrites(); err == nil || len(writes) > 0 {
+		t.Errorf("short list: %v, wrote %v", err, writes)
+	}
+	if ps, err := almaProvidersSeen(); err != nil || len(ps) != 1 || ps[0].ID != "own" {
+		t.Errorf("look after a short list: %v %v", ps, err)
 	}
 }
 
