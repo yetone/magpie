@@ -99,3 +99,33 @@ func TestRestartGoesIntoTheReadyOne(t *testing.T) {
 	u.check()
 	is("Settings' Check", "0.1.16", 4)
 }
+
+// Moer on Discord: each update was two, into the version downloaded and
+// then into the newest, and the ready row said nothing of the newer one.
+// Ready with a newer one out that the restart keeps away from, the state
+// names it (PassedBy), and the row's Download update (a click's check)
+// downloads it.
+func TestReadySaysANewerOneIsOut(t *testing.T) {
+	busy := &fakeBusy{}
+	u := freshUpdater(t, true)
+	quick(t, busy, u)
+	waitRecheck = (*updater).recheck
+	f := newFreshFeed(t)
+	holdUpdateClock(t)
+	is := func(what, v, passed string) {
+		t.Helper()
+		if j := settled(t, u); j.State != "ready" || j.Latest != v || j.PassedBy != passed {
+			t.Fatalf("%s: %+v, want ready %s passed by %q", what, j, v, passed)
+		}
+	}
+	u.checkByClock()
+	is("the newest downloaded", "0.1.11", "")
+	f.latest.Store("0.1.12")
+	u.checkByClock()
+	is("0.1.12 out", "0.1.11", "0.1.12")
+	u.check() // the row's Download update
+	is("the click's check", "0.1.12", "")
+	if f.downloads.Load() != 2 {
+		t.Fatalf("%d downloads, want 2", f.downloads.Load())
+	}
+}

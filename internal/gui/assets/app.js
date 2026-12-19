@@ -21648,18 +21648,15 @@ async function renderUpdate(r, u) {
       if (u.gaveUp) sub.classList.add("wraps");
       btn(t("Restart to update"), (e) => (u.error ? install() : confirmUpdate(u, () => install(), e.currentTarget)));
       if (u.error && u.url) btn(t("Download"), open);
+      // a newer one out than the one downloaded, which the restart keeps
+      // to (slow networks, KaCli): a click downloads it (Moer on Discord)
+      if (u.passedBy && !u.error) (sub.textContent += " · " + t("{v} is out", { v: u.passedBy })), btn(t("Download update"), check);
       break;
     }
     case "found": {
       // downloads wait for a click (#2296): what is out, and its size
       sub.textContent = t("{v} is out", { v: u.latest }) + (u.size ? " · " + t("{done} MB", { done: (u.size / 1e6).toFixed(1) }) : "");
-      const get = btn(t("Download update"), async () => {
-        if (updateBusy) return;
-        get.disabled = true;
-        get.classList.add("busy");
-        const a = await api(updatePath("update/install"), {}).catch((e) => ({ state: "error", error: e.message, current: u.current }));
-        if (r.isConnected) renderUpdate(r, a);
-      });
+      btn(t("Download update"), (e) => ((e.currentTarget.disabled = true), import("./versionrow.js").then(() => getUpdate(r, u))));
       btn(t("Check"), check);
       page();
       break;

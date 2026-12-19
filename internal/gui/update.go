@@ -58,6 +58,11 @@ type updater struct {
 	// on a click it gives way to a newer version only freshAfter after it
 	// (lapsed)
 	stagedIn time.Time
+	// passedBy: ready, a newer version out than staged, which the
+	// restart doesn't go into (held, wait or keep); the version row offers
+	// it (Moer on Discord: each update was two, into the one downloaded
+	// and then into the newest)
+	passedBy string
 	// channel: the channel latest was found on, Settings' Stable or Daily
 	// ("" every version); newest, the newest release on every version when
 	// that is newer than this one and the channel has nothing newer
@@ -183,8 +188,12 @@ type updateJSON struct {
 	// it, and "up to date on Daily" read as an update that never came
 	// (realfxw on X: 0.1.4445 on Daily, whose pick was 0.1.4395, restarted
 	// again and again)
-	Ahead bool  `json:"ahead,omitempty"`
-	Done  int64 `json:"done,omitempty"` // downloading: bytes so far
+	Ahead bool `json:"ahead,omitempty"`
+	// PassedBy: ready, a newer version is out than the one downloaded
+	// (Latest), which Restart to update doesn't go into (givesWay); a
+	// Check, asked, downloads it
+	PassedBy string `json:"passedBy,omitempty"`
+	Done     int64  `json:"done,omitempty"` // downloading: bytes so far
 	// downloading: the step under way, "" before the first
 	// (update.StepDownload, StepRetry, StepVerify, StepUnpack,
 	// StepSignature), and how fast the bytes came over the last seconds,
@@ -768,6 +777,14 @@ func (u *updater) run() {
 	}
 	if u.staged != "" && u.latest != nil && (err != nil || !newer || hold || wait || u.keep || u.waiting && !u.restarting || held) {
 		u.state = "ready" // what was downloaded is still the latest
+		if err == nil {
+			// with downloads on a click (hold) the newer one is found once
+			// staged has lapsed
+			u.passedBy = ""
+			if newer && !hold {
+				u.passedBy = rel.Version
+			}
+		}
 		if u.restarting {
 			// a restart's answer, in after the restart stopped waiting for
 			// it (a slow feed): the page's restart once it is in doesn't
@@ -988,6 +1005,9 @@ func (u *updater) jsonIn(lang string) updateJSON {
 	}
 	if u.state == "error" {
 		j.Mirror, j.Network = u.mirror, u.network
+	}
+	if u.state == "ready" && u.latest != nil && update.Newer(u.passedBy, u.latest.Version) {
+		j.PassedBy = u.passedBy
 	}
 	if u.state == "checking" && u.staged != "" && !(u.waiting && u.waitAsked) {
 		// what was downloaded can still be restarted into; not when a

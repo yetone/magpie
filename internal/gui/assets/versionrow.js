@@ -1,7 +1,8 @@
 // Settings › Version's rarer buttons, imported from renderUpdate (app.js)
 // when one is pressed, so they weigh nothing on the core: Restart
 // (yansheng1003 on X: "请在刷新旁边增加一个重启按钮"), magpie started again
-// as it is (restart.go), and a failing mirror's Download from GitHub (#893).
+// as it is (restart.go), a failing mirror's Download from GitHub (#893),
+// and Download update when downloads wait for a click (#2296).
 
 // the row's parts, as renderUpdate drew them
 const parts = (r) => {
@@ -50,4 +51,13 @@ window.fromGitHub = async function (r) {
     statusTErr(e);
     renderUpdate(r);
   }
+};
+
+// getUpdate downloads the version found (downloads on a click), the row's
+// buttons dimmed until the answer draws it again
+window.getUpdate = async function (r, u) {
+  if (updateBusy) return;
+  parts(r).dim();
+  const a = await api(updatePath("update/install"), {}).catch((e) => ({ state: "error", error: e.message, current: u.current }));
+  if (r.isConnected) renderUpdate(r, a);
 };
