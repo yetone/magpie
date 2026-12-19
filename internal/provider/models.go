@@ -2891,6 +2891,33 @@ func effortsOf(m catalog.Model) []string {
 // else, for one newer than the catalog, its maker's line's
 // (catalog.KinEfforts).
 func borrowedEfforts(id string) []string {
+	memo := heldOf("borrowed efforts", newEffortsMemo)
+	memo.Lock()
+	e, ok := memo.of[id]
+	memo.Unlock()
+	if !ok {
+		e = borrowedEffortsNow(id)
+		memo.Lock()
+		memo.of[id] = e
+		memo.Unlock()
+	}
+	return slices.Clone(e)
+}
+
+// effortsMemo is borrowedEfforts' answer for each id while what it is
+// worked out from is held (heldOf: the catalog, the settings' same-as):
+// the relays a user adds list the same models, and the Providers page
+// asked each again for each relay (12 relays of 30 models: a twentieth
+// of /api/providers' CPU). Outside a request it is new for every ask.
+type effortsMemo struct {
+	sync.Mutex
+	of map[string][]string
+}
+
+func newEffortsMemo() *effortsMemo { return &effortsMemo{of: map[string][]string{}} }
+
+// borrowedEffortsNow is borrowedEfforts worked out.
+func borrowedEffortsNow(id string) []string {
 	if e, ok := catalog.ListedByBorrowed(makerCatalogs(), id); ok {
 		return e
 	}
@@ -2907,14 +2934,14 @@ func borrowedEfforts(id string) []string {
 	// claude-opus-5-5-high, grok-3-mini-fast; nianshou5 on Discord): the
 	// model's own levels, which the proxy fits a request's effort to
 	if base, ok := catalog.Unsuffixed(id); ok {
-		return borrowedEfforts(base)
+		return borrowedEffortsNow(base)
 	}
 	// a dated snapshot of a known model, as OpenAI's own list names them
 	// and a relay passing it on does (gpt-6.1-sol-2026-09-29): the model's
 	// levels. Codex offered it low, medium and high alone, no xhigh, max
 	// or Ultra (maomao_00001 on Discord)
 	if base := datedSuffix.ReplaceAllString(id, ""); base != id && base != "" {
-		return borrowedEfforts(base)
+		return borrowedEffortsNow(base)
 	}
 	return nil
 }
@@ -5220,6 +5247,18 @@ func (p Provider) WindowIn(m catalog.Model, s settings.Settings) int { return p.
 // when the user chose that (settings.ContextCapAll); any other is held to
 // the longest context the user set for every model (settings.ContextCap).
 func (p Provider) windowIn(m catalog.Model, s settings.Settings) int {
+	return p.windowListed(m, s, -1)
+}
+
+// WindowsIn is WindowIn under s and ListedWindow, the catalog asked once
+// for both: the Providers page shows the pair for each model.
+func (p Provider) WindowsIn(m catalog.Model, s settings.Settings) (window, listed int) {
+	listed = ListedWindow(m)
+	return p.windowListed(m, s, listed), listed
+}
+
+// windowListed is windowIn with ListedWindow(m) given, or -1 to ask.
+func (p Provider) windowListed(m catalog.Model, s settings.Settings, listed int) int {
 	if n := p.Contexts[m.ID]; n > 0 {
 		return s.CappedOwn(n)
 	}
@@ -5229,7 +5268,10 @@ func (p Provider) windowIn(m catalog.Model, s settings.Settings) int {
 		}
 		return s.CappedOwn(n)
 	}
-	return s.Capped(ListedWindow(m))
+	if listed < 0 {
+		listed = ListedWindow(m)
+	}
+	return s.Capped(listed)
 }
 
 // ContextOf is the context the user set for the provider's model: its own,
@@ -5263,10 +5305,29 @@ func (p Provider) replyLimit(m catalog.Model, s settings.Settings) int {
 	if n := outputOf(s, p.ID, m.ID); n > 0 {
 		output = n
 	}
-	// an agent asks for the reply limit it is told, and Command Code
-	// refuses one above its own
+	return p.heldReply(output)
+}
+
+// ReplyLimitsIn is ReplyLimitIn under s and under no settings (the
+// model's listed limit, before the user's Max output), the catalog asked
+// once for both: the Providers page shows the pair for each model.
+func (p Provider) ReplyLimitsIn(m catalog.Model, s settings.Settings) (set, listed int) {
+	output := m.Output
+	if output == 0 {
+		output = catalog.OutputOf(m.ID)
+	}
+	set = output
+	if n := outputOf(s, p.ID, m.ID); n > 0 {
+		set = n
+	}
+	return p.heldReply(set), p.heldReply(output)
+}
+
+// heldReply is a reply limit as the provider takes it: an agent asks for
+// the reply limit it is told, and Command Code refuses one above its own.
+func (p Provider) heldReply(output int) int {
 	if p.ID == CommandCodePlanID && output > CommandCodeMaxOutput {
-		output = CommandCodeMaxOutput
+		return CommandCodeMaxOutput
 	}
 	return output
 }
