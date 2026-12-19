@@ -2847,6 +2847,7 @@ type body struct {
 	ctx    context.Context
 	buf    []byte        // the chunk in hand, not yet read
 	frame  int           // the frame in hand's overhead, credited when it is done
+	unpaid int           // credit the reader owes the child and hasn't sent (see pay)
 	answer *message      // the call's answer, once it came
 	closed chan struct{} // closed when the body is closed or given up on
 	once   sync.Once
@@ -2860,9 +2861,14 @@ func (b *body) Read(p []byte) (int, error) {
 	// bodyIdleWait after the last one came, so a plugin gone silent mid-reply
 	// (its socket half-alive on a dead network, #4934) ends the read instead
 	// of holding it for ever. The wait runs only while this Read is the one
-	// waiting, and every pass through the loop waits on a fresh window.
-	idle := time.NewTimer(bodyIdleWait)
-	defer idle.Stop()
+	// waiting, and every pass through the loop waits on a fresh window. A
+	// Read answered from what is in hand, most of them, makes no timer.
+	var idle *time.Timer
+	defer func() {
+		if idle != nil {
+			idle.Stop()
+		}
+	}()
 	for {
 		// the end comes first, every time round: a closed body reads
 		// nothing more, and a cancel is not left behind what is queued
@@ -2878,17 +2884,17 @@ func (b *body) Read(p []byte) (int, error) {
 		if len(b.buf) > 0 {
 			n := copy(p, b.buf)
 			b.buf = b.buf[n:]
-			// the bytes are the reader's now: give the child that much
+			// the bytes are the reader's now: the child gets that much
 			// credit back, so a slow reader pauses its upstream and a fast
 			// one keeps it flowing
-			b.c.credit(n)
+			b.pay(n)
 			return n, nil
 		}
 		if m, ok := b.c.pop(); ok {
 			if b.frame > 0 {
 				// the frame that was in hand is done: its overhead comes back
 				// with the bytes already credited for it
-				b.c.credit(b.frame)
+				b.pay(b.frame)
 			}
 			b.buf = m.raw
 			b.frame = frameOverhead
@@ -2909,6 +2915,9 @@ func (b *body) Read(p []byte) (int, error) {
 		if m := b.c.result(); m != nil {
 			b.answer = m
 			continue
+		}
+		if idle == nil {
+			idle = time.NewTimer(bodyIdleWait)
 		}
 		select {
 		case <-b.c.wake:
@@ -2935,6 +2944,21 @@ func (b *body) Read(p []byte) (int, error) {
 			}
 		}
 		idle.Reset(bodyIdleWait)
+	}
+}
+
+// pay owes the child n bytes of credit, and sends what is owed once it is
+// a quarter of the call's window. A reader of a stream's small chunks sent
+// two credits a chunk, each a line written to the child and parsed there;
+// now it sends one a quarter window. The child is held only when less than
+// frameOverhead of its window is left. What it has out is what is queued or
+// on its way, and what is owed: with nothing queued or on its way, that is
+// less than a quarter window, so a reader waiting is never waiting on it.
+func (b *body) pay(n int) {
+	b.unpaid += n
+	if b.unpaid >= b.c.window/4 {
+		b.c.credit(b.unpaid)
+		b.unpaid = 0
 	}
 }
 

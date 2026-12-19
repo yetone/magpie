@@ -550,8 +550,8 @@ func TestHostStreamBoundsTheHeadEnvelope(t *testing.T) {
 }
 
 // TestHostStreamHeadChunksFinal: a whole reply — head, chunks, final — is read
-// back byte for byte, in order, and every delivered byte is credited back so
-// the child may send more.
+// back byte for byte, in order, and what was delivered is credited back, all
+// but less than a quarter window the reader owes, so the child may send more.
 func TestHostStreamHeadChunksFinal(t *testing.T) {
 	f := newFakeHost(t)
 	id, c := f.begin(t, true)
@@ -571,12 +571,16 @@ func TestHostStreamHeadChunksFinal(t *testing.T) {
 	if string(got) != want {
 		t.Fatalf("stream = %q, want %q", got, want)
 	}
-	// every delivered byte is credited back, plus a frame's overhead as each
-	// frame is done, so the child is never left short of what it sent
-	wantCredit := len(want) + 49*frameOverhead
-	waitFor(t, "the credits were given back", func() bool { return f.credited() == wantCredit })
-	if got := c.owedBytes(); got != frameOverhead {
-		t.Fatalf("%d bytes still owed after a full read", got)
+	// the reader owes the child what it read and each done frame's overhead,
+	// and pays it a quarter window at a time: never more than was delivered,
+	// and after a full read under a quarter window is left owed, so the child
+	// is never left short of its window
+	delivered := len(want) + 49*frameOverhead
+	if got := f.credited(); got > delivered {
+		t.Fatalf("credited %d, more than the %d delivered", got, delivered)
+	}
+	if got := c.owedBytes(); got >= streamWindow/4+frameOverhead {
+		t.Fatalf("%d bytes still owed after a full read, want under %d", got, streamWindow/4+frameOverhead)
 	}
 	f.answer(id, "")
 	if n, err := b.Read(make([]byte, 1)); n != 0 || err != io.EOF {
@@ -622,8 +626,9 @@ func TestHostStreamCreditBoundsTheQueue(t *testing.T) {
 	waitFor(t, "the given-up call was released", func() bool { return !f.registered(id) })
 }
 
-// TestHostStreamCreditIsPerDeliveredByte: reading part of a chunk credits only
-// what it took, so a reader that stops leaves the child paused with the rest.
+// TestHostStreamCreditIsPerDeliveredByte: reading part of a chunk credits no
+// more than it took, so a reader that stops leaves the child paused with the
+// rest; and once a quarter window is read, it is credited.
 func TestHostStreamCreditIsPerDeliveredByte(t *testing.T) {
 	f := newFakeHost(t)
 	id, c := f.begin(t, true)
@@ -635,16 +640,26 @@ func TestHostStreamCreditIsPerDeliveredByte(t *testing.T) {
 	if n, err := b.Read(make([]byte, 4)); n != 4 || err != nil {
 		t.Fatalf("read = %d, %v, want 4 bytes", n, err)
 	}
-	waitFor(t, "the 4 bytes were credited", func() bool { return f.credited() == 4 })
 	// the other six bytes and the frame's overhead are still owed: the child
 	// is paused until the rest is read
-	if got, want := c.owedBytes(), 10+frameOverhead-4; got != want {
-		t.Fatalf("owed = %d, want %d", got, want)
+	if got := f.credited(); got > 4 {
+		t.Fatalf("credited %d after a 4-byte read", got)
+	}
+	if got, least := c.owedBytes(), 10+frameOverhead-4; got < least {
+		t.Fatalf("owed = %d, want at least %d", got, least)
 	}
 	if n, err := b.Read(make([]byte, 6)); n != 6 || err != nil {
 		t.Fatalf("reading the rest: %d, %v", n, err)
 	}
-	waitFor(t, "the rest was credited", func() bool { return f.credited() >= 10 })
+	// a quarter window read is credited, in frames as the child sends them
+	big := strings.Repeat("q", maxFrame)
+	for range streamWindow / 4 / maxFrame {
+		f.chunk(id, big)
+		if _, err := io.ReadFull(b, make([]byte, len(big))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor(t, "the quarter window was credited", func() bool { return f.credited() >= streamWindow/4 })
 	f.answer(id, "")
 	if _, err := io.ReadAll(b); err != nil {
 		t.Fatal(err)
