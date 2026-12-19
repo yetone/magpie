@@ -246,6 +246,21 @@ func nativeProto(p provider.Provider) provider.Protocol {
 	return provider.Chat
 }
 
+// nativeEndpoint is the base URL whose host p's own API lives at and the
+// protocol p's key is signed with. On Google's Gemini API host
+// (generativelanguage.googleapis.com), Google's own endpoints refuse an
+// API key as a Bearer token and want x-goog-api-key (#10755), even when
+// p's Chat base is set (as the google preset's is) and whether or not
+// p.Gemini is also set.
+func nativeEndpoint(p provider.Provider) (string, provider.Protocol) {
+	proto := nativeProto(p)
+	base := p.Base(proto)
+	if provider.HostOf(base) == aiStudioHost {
+		return base, provider.Gemini
+	}
+	return base, proto
+}
+
 // schemeLike is a first segment that reads as a URL's scheme ("http:",
 // "javascript:x").
 var schemeLike = lazyre.New(`^[A-Za-z][A-Za-z0-9+.-]*:`)
@@ -370,12 +385,12 @@ func (s *Server) nativeAny(w http.ResponseWriter, r *http.Request, p provider.Pr
 		refuse(http.StatusForbidden, fmt.Sprintf("%s isn't reached with an API key, so its own API isn't passed on: the native route serves a provider added with a key (a vendor's or your own), never a subscription's, a sign-in's or a plugin's account", p.Name))
 		return
 	}
-	proto := nativeProto(p)
+	base, proto := nativeEndpoint(p)
 	call.To = proto
 	// the path after the provider, as the caller escaped it
 	rest := strings.TrimPrefix(r.URL.EscapedPath(), NativePath)
 	_, raw, _ := strings.Cut(rest, "/")
-	at, err := nativeTarget(p.Base(proto), raw, nativeQuery(r.URL.RawQuery))
+	at, err := nativeTarget(base, raw, nativeQuery(r.URL.RawQuery))
 	if err != nil {
 		refuse(http.StatusBadRequest, err.Error())
 		return
