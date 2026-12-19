@@ -883,7 +883,7 @@ func WithCapped(m map[string]SubscriptionQuota) map[string]SubscriptionQuota {
 		ws := make([]QuotaWindow, len(q.Windows))
 		for i, w := range q.Windows {
 			// a pool's own window holds its models (allowanceOf)
-			pool := w.PoolWindow() && len(PoolMembers(q.Windows, w)) > 0
+			pool := w.PoolWindow() && HasPoolMembers(q.Windows, w)
 			w.Capped = (!w.Aside || pool) && !w.Unlimited
 			w.CapsSome = w.Capped && (w.Model != "" || w.matches != nil || pool)
 			// set aside, it still holds at a cap the user set on it

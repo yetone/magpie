@@ -104,7 +104,7 @@ func holdsBounds(q provider.SubscriptionQuota, w provider.QuotaWindow, at time.T
 	// An Antigravity pool's window is told, by its models' calls (max2020 on
 	// Discord); the models' own windows drawing on it, and a pool whose
 	// models aren't known, aren't.
-	pool := w.PoolWindow() && len(provider.PoolMembers(q.Windows, w)) > 0
+	pool := w.PoolWindow() && provider.HasPoolMembers(q.Windows, w)
 	// a wallet (Balance) has no whole: its Used, on a capped account, is
 	// what it spent in the cap's period (provider's wallet_spend.go)
 	if w.Unlimited || w.Aside && !pool || w.Family != "" || w.Pool != "" && !pool || w.Balance != nil || math.IsNaN(w.Used) {
@@ -335,6 +335,7 @@ func windowHolds(qs []provider.SubscriptionQuota, now, first time.Time, priceOf 
 	}
 	paidOtherwise := map[runKey]bool{} // the vendor answered a call after a reading of none left
 	inRun := map[slot][]runKey{}       // the dry runs a counted call fell in
+	var keys acctKeys
 	read(func(r Record) {
 		if r.IsRejected() || r.IsReported() || r.Input+r.Output == 0 {
 			return
@@ -349,7 +350,7 @@ func windowHolds(qs []provider.SubscriptionQuota, now, first time.Time, priceOf 
 		if who == "" {
 			who = r.ProviderKeyName
 		}
-		acct := r.Provider + "\x00" + strings.ToLower(who)
+		acct := keys.of(r.Provider, who)
 		if to, ok := same[acct]; ok {
 			acct = to
 		}
@@ -508,7 +509,13 @@ func apiPricer() func(Record) *catalog.Price {
 		}
 		id := r.priceID()
 		tier := r.billedTier()
-		k := [5]string{id, r.Model, served, r.Effort, r.tierKey(tier, served)}
+		// tierKey's variadic append is a heap slice per call; a tier no
+		// model's rate changes in on a date keys as itself
+		tk := tier
+		if catalog.TierDated(tier) {
+			tk = r.tierKey(tier, served)
+		}
+		k := [5]string{id, r.Model, served, r.Effort, tk}
 		if pr, ok := prices[k]; ok {
 			return pr
 		}
@@ -530,4 +537,33 @@ func apiPricer() func(Record) *catalog.Price {
 		prices[k] = pr
 		return pr
 	}
+}
+
+// acctKeys makes the key a card's account goes by in the log,
+// provider + "\x00" + lowercased user, once for each account: building
+// it for every call was the Usage page's largest allocation. What it
+// keeps is its own copy, so a reader whose strings are lent (lentRows)
+// can't change a key under it.
+type acctKeys struct {
+	last acctKey // the log's calls come in runs of one account
+	made map[[2]string]acctKey
+}
+
+type acctKey struct{ provider, who, key string }
+
+func (a *acctKeys) of(provider, who string) string {
+	if a.last.key != "" && provider == a.last.provider && who == a.last.who {
+		return a.last.key
+	}
+	k, ok := a.made[[2]string{provider, who}]
+	if !ok {
+		p, w := strings.Clone(provider), strings.Clone(who)
+		k = acctKey{p, w, p + "\x00" + strings.ToLower(w)}
+		if a.made == nil {
+			a.made = map[[2]string]acctKey{}
+		}
+		a.made[[2]string{p, w}] = k
+	}
+	a.last = k
+	return k.key
 }

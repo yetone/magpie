@@ -86,6 +86,9 @@ func TestPoolMembersWalkedAsBefore(t *testing.T) {
 	for _, ws := range [][]QuotaWindow{card, starter} {
 		for _, w := range ws {
 			got, want := PoolMembers(ws, w), poolMembersBefore(ws, w)
+			if HasPoolMembers(ws, w) != (len(want) > 0) {
+				t.Fatalf("HasPoolMembers(%q) = %v, want %v", w.Pool, !(len(want) > 0), len(want) > 0)
+			}
 			if len(got) != len(want) {
 				t.Fatalf("PoolMembers(%q) = %d members, want %d", w.Pool, len(got), len(want))
 			}

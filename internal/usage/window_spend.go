@@ -92,6 +92,7 @@ type spendPlan struct {
 	sole map[string]bool
 	// owns is each provider's own model ids, read once (#8661)
 	owns map[string]func(string) string
+	keys acctKeys // see's account key, made once a run of calls
 }
 
 // spendCandidate is whether w of card q is one whose spend is tried: no
@@ -286,7 +287,7 @@ func (p *spendPlan) see(qs []provider.SubscriptionQuota, r Record, priceOf func(
 	if who == "" {
 		who = r.ProviderKeyName
 	}
-	acct := r.Provider + "\x00" + strings.ToLower(who)
+	acct := p.keys.of(r.Provider, who)
 	if to, ok := same[acct]; ok {
 		acct = to
 	}

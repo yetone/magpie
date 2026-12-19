@@ -210,6 +210,13 @@ func PoolMembers(ws []QuotaWindow, w QuotaWindow) []QuotaWindow {
 	return out
 }
 
+// HasPoolMembers is len(PoolMembers(ws, w)) > 0, without the copy.
+func HasPoolMembers(ws []QuotaWindow, w QuotaWindow) bool {
+	found := false
+	eachPoolMember(ws, w, func(*QuotaWindow) bool { found = true; return false })
+	return found
+}
+
 // eachPoolMember calls fn with each of PoolMembers(ws, w), in their order,
 // until fn says to stop, copying none of them and allocating nothing.
 func eachPoolMember(ws []QuotaWindow, w QuotaWindow, fn func(*QuotaWindow) bool) {

@@ -1212,6 +1212,23 @@ var tierTimes = func() map[[2]string][]tierRate {
 	return map[[2]string][]tierRate{{"gpt-6.2-astra", "ultrafast"}: ultra, {"gpt-6.2-sol", "ultrafast"}: ultra}
 }()
 
+// datedTiers are the tiers tierTimes has a rate for, as TierTimes
+// spells them.
+var datedTiers = func() map[string]bool {
+	m := map[string]bool{}
+	for k := range tierTimes {
+		m[k[1]] = true
+	}
+	return m
+}()
+
+// TierDated says whether any model's rate in tier is in tierTimes: when
+// it isn't, TierTimes is (0, -1) for every model and time, so a price
+// cache's key for the tier needs no date.
+func TierDated(tier string) bool {
+	return datedTiers[strings.ToLower(strings.TrimSpace(tier))]
+}
+
 type tierRate struct {
 	From  time.Time // zero: from the start
 	Times float64
@@ -1222,7 +1239,11 @@ type tierRate struct {
 // cache to tell calls on either side of a change apart; 0 when the tier
 // isn't priced that way. A zero at is now.
 func TierTimes(model, tier string, at time.Time) (float64, int) {
-	rates := tierTimes[[2]string{bareID(model), strings.ToLower(strings.TrimSpace(tier))}]
+	t := strings.ToLower(strings.TrimSpace(tier))
+	if !datedTiers[t] { // no model's rate in it: skip bareID's lowercasing, asked per logged call
+		return 0, -1
+	}
+	rates := tierTimes[[2]string{bareID(model), t}]
 	if at.IsZero() {
 		at = time.Now()
 	}
