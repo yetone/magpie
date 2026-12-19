@@ -2184,11 +2184,24 @@ func appendRawJSON(dst []byte, raw json.RawMessage, escapeHTML bool) ([]byte, bo
 	return appendCompactJSON(dst, raw, escapeHTML), true
 }
 
+// rawPlainEscapesLineSeps is whether this Go toolchain's encoding/json
+// escapes U+2028 and U+2029 inside json.RawMessage even after
+// SetEscapeHTML(false): false in Go <=1.26's v1 compact, true in Go 1.27
+// (and GOEXPERIMENT=jsonv2), where SetEscapeHTML(false) clears only
+// EscapeForHTML and keeps EscapeForJS (#10817).
+var rawPlainEscapesLineSeps = func() bool {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	return enc.Encode(json.RawMessage("\"\u2028\"")) == nil && bytes.Contains(b.Bytes(), []byte(`\u2028`))
+}()
+
 // appendCompactJSON is encoding/json's appendCompact of src, a valid JSON
-// value: without the space between its tokens, and with <, >, & and
-// U+2028, U+2029 escaped when escapeHTML, as json.Marshal writes them.
-// Those are only ever in a string, where a valid value's space is too, so
-// strings are copied whole, or looked through for those alone.
+// value: without the space between its tokens, with <, >, & and U+2028,
+// U+2029 escaped when escapeHTML, and with U+2028, U+2029 escaped when
+// !escapeHTML if encoding/json does so (rawPlainEscapesLineSeps). Those are
+// only ever in a string, where a valid value's space is too, so strings are
+// copied whole, or looked through for those alone.
 func appendCompactJSON(dst, src []byte, escapeHTML bool) []byte {
 	start := 0
 	for i := 0; i < len(src); {
@@ -2198,6 +2211,10 @@ func appendCompactJSON(dst, src []byte, escapeHTML bool) []byte {
 			if escapeHTML {
 				dst = append(dst, src[start:i]...)
 				dst = appendHTMLEscaped(dst, src[i:j])
+				start = j
+			} else if rawPlainEscapesLineSeps && bytes.IndexByte(src[i:j], 0xE2) >= 0 {
+				dst = append(dst, src[start:i]...)
+				dst = appendLineSepEscaped(dst, src[i:j])
 				start = j
 			}
 			i = j
@@ -2223,6 +2240,22 @@ func appendHTMLEscaped(dst, s []byte) []byte {
 			dst = append(dst, '\\', 'u', '0', '0', hex[c>>4], hex[c&0xF])
 			start = i + 1
 		case c == 0xE2 && i+2 < len(s) && s[i+1] == 0x80 && s[i+2]&^1 == 0xA8:
+			dst = append(dst, s[start:i]...)
+			dst = append(dst, '\\', 'u', '2', '0', '2', hex[s[i+2]&0xF])
+			start = i + 3
+			i += 2
+		}
+	}
+	return append(dst, s[start:]...)
+}
+
+// appendLineSepEscaped is s with U+2028 and U+2029 as \u escapes while
+// leaving <, > and & literal (matching Go 1.27 / jsonv2 SetEscapeHTML(false)).
+func appendLineSepEscaped(dst, s []byte) []byte {
+	const hex = "0123456789abcdef"
+	start := 0
+	for i := 0; i+2 < len(s); i++ {
+		if s[i] == 0xE2 && s[i+1] == 0x80 && s[i+2]&^1 == 0xA8 {
 			dst = append(dst, s[start:i]...)
 			dst = append(dst, '\\', 'u', '2', '0', '2', hex[s[i+2]&0xF])
 			start = i + 3
