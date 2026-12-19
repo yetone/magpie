@@ -7137,10 +7137,11 @@ function packUsage() {
   usagePacked = { most, keys, n: best.n };
   if (!held.some(Boolean) && !cards.some((c) => usageWaiting(c.dataset.key)) && usageTall["#" + most] !== best.n) { usageTall["#" + most] = best.n; usageTallKeep(); }
   list.classList.add("packed");
+  const allFolded = cards.every((c) => c.dataset.folded);
   best.at.forEach(([c, top, h], i) => {
     const area = `${top + 1} / ${c + 1} / span ${Math.max(1, h)} / span 1`;
     if (cards[i].style.gridArea !== area) cards[i].style.gridArea = area;
-    const min = cards[i].dataset.folded || held[i] ? h + "px" : "";
+    const min = cards[i].dataset.folded == 1 || allFolded && cards[i].dataset.folded || held[i] ? h + "px" : "";
     if (cards[i].style.minHeight !== min) cards[i].style.minHeight = min;
   });
   // the cards drawn anew or moved to another column: the one being read
@@ -7148,11 +7149,13 @@ function packUsage() {
   followPin($("#view-usage"));
 }
 // foldedHeights: a folded card as tall as the tallest folded one of one
-// account, or whole rows of it, so folded cards line up in a grid; an
-// open one stays as tall as itself (jen_celeus on X)
+// account, or whole rows of it when every card is folded so the grid
+// lines up; an open card (or multi-account card with All N accounts open
+// or in a mixed grid, #10797) stays as tall as itself (jen_celeus on X)
 function foldedHeights(cards, hs) {
   const row = Math.max(0, ...hs.filter((h, i) => cards[i].dataset.folded == 1)) + USAGE_GAP;
-  return hs.map((h, i) => row > USAGE_GAP && cards[i].dataset.folded ? Math.ceil((h + USAGE_GAP) / row - .01) * row - USAGE_GAP : h);
+  const all = cards.every((c) => c.dataset.folded);
+  return hs.map((h, i) => row > USAGE_GAP && (cards[i].dataset.folded == 1 || all && cards[i].dataset.folded) ? Math.ceil((h + USAGE_GAP) / row - .01) * row - USAGE_GAP : h);
 }
 // usagePlace packs heights hs into n columns: [column, top, height] each
 function usagePlace(n, hs) {

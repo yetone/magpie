@@ -131,12 +131,36 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await codex.locator(".quota-windows.brief").count(), 1, "folded: the windows in brief");
       assert.ok(await codex.locator(".quota-windows .quota-track").count() > 0, "folded: the bars are there");
 
+      // #10797 (cdwc233): a multi-account card whose All N accounts strip is
+      // still open is not folded even when all of its accounts are in brief,
+      // and a different-plan card in brief is not stretched while other cards
+      // are open — folding Codex leaves both at their natural heights
+      await page.locator('#subscriptionUsage > [data-key="zai"] .subscription-account:not(.brief) .quota-acct-fold').click();
+      await page.locator('#subscriptionUsage > [data-key="minimax"] .subscription-account:not(.brief) .quota-acct-fold').click();
+      await page.waitForSelector('#subscriptionUsage > [data-key="minimax"][data-folded="n"]');
+      await settle(page);
+      const partial = await boxes(page);
+      apart(partial, "Codex folded, Z.ai All open, MiniMax brief");
+      const zaiOpenAll = partial.find((c) => c.key === "zai");
+      const mmMixed = partial.find((c) => c.key === "minimax");
+      assert.equal(zaiOpenAll.folded, "", `Z.ai with All 2 accounts open is not folded: ${JSON.stringify(zaiOpenAll)}`);
+      assert.ok(zaiOpenAll.bottom - zaiOpenAll.inner < 16, `Z.ai stays tight with Codex folded: ${JSON.stringify(zaiOpenAll)}`);
+      assert.ok(mmMixed.bottom - mmMixed.inner < 16, `MiniMax stays tight in a mixed grid: ${JSON.stringify(mmMixed)}`);
+      // unfolding Codex leaves Z.ai and MiniMax the same height
+      await fold(page, "codex").click();
+      await page.waitForSelector('#subscriptionUsage > [data-key="codex"]:not([data-folded])');
+      await settle(page);
+      const afterUnfold = await boxes(page);
+      assert.ok(Math.abs(afterUnfold.find((c) => c.key === "zai").h - zaiOpenAll.h) <= 1, "Z.ai height unchanged when Codex unfolds");
+      assert.ok(Math.abs(afterUnfold.find((c) => c.key === "minimax").h - mmMixed.h) <= 1, "MiniMax height unchanged when Codex unfolds");
+      await fold(page, "codex").click();
+      await page.waitForSelector('#subscriptionUsage > [data-key="codex"][data-folded]');
+
       // every card folded: the provider of several folds its accounts under
       // All N accounts, the rest from their heads
       for (const key of ["claude", "antigravity", "kimi", "deepseek"]) await fold(page, key).click();
       await page.locator('#subscriptionUsage > [data-key="zai"] .quota-all-fold').click();
-      await page.locator('#subscriptionUsage > [data-key="minimax"] .subscription-account:not(.brief) .quota-acct-fold').click();
-      await page.waitForSelector('#subscriptionUsage > [data-key="minimax"][data-folded="n"]');
+      await page.waitForSelector('#subscriptionUsage > [data-key="zai"][data-folded="1"]');
       await settle(page);
 
       const sameSize = async (what) => {

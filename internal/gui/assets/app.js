@@ -16215,11 +16215,12 @@ function renderQuotas(lazy) {
     const folded = shut ? new Set(subs) : keys ? keysFolded(subs) : accts ? acctsFolded(subs) : new Set();
     // one account or key folds from its head, in brief its windows alone;
     // folded cards are packed to one height (PILIHU2023 on X): one account,
-    // or several under All N accounts, a row; several in brief, whole rows.
+    // or several under All N accounts, a row; several in brief with no
+    // All N accounts, whole rows (#10797).
     // One with no figures (a plan alone) has nothing to fold
     const figures = !several && (first.windows?.length || first.balance || first.bound);
     const lone = figures && !usageAcctOpen(first, subs);
-    if (lone || shut || several && !keys && subs.every((q) => !usageAcctOpen(q, subs))) card.dataset.folded = several && !shut ? "n" : 1;
+    if (lone || shut || several && !keys && !all && subs.every((q) => !usageAcctOpen(q, subs))) card.dataset.folded = several && !shut ? "n" : 1;
     // an account's figures; a provider bound into the card (drawBound)
     // draws its own in its own box
     const part = (sub, subs, into, brief = !usageAcctOpen(sub, subs)) => {
