@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/magpie/internal/gwmw"
 	"github.com/yetone/magpie/internal/masking"
 	"github.com/yetone/magpie/internal/maskrec"
+	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -131,15 +132,19 @@ func maskSearch(q string, t gwmw.Teller) *maskSearcher {
 // takes says whether v's value has the search in it, whatever its case,
 // or its placeholder is the search; a value the masker doesn't know is
 // counted as unknown.
-func (s *maskSearcher) takes(v maskrec.Value) bool {
-	if hit, seen := s.hit[v.Placeholder]; seen {
+func (s *maskSearcher) takes(v maskrec.Value) bool { return s.takesPlaceholder(v.Placeholder) }
+
+func (s *maskSearcher) takesSeen(v maskrec.Seen) bool { return s.takesPlaceholder(v.Placeholder) }
+
+func (s *maskSearcher) takesPlaceholder(p string) bool {
+	if hit, seen := s.hit[p]; seen {
 		return hit
 	}
-	hit := v.Placeholder == s.p
+	hit := p == s.p
 	if !hit {
 		val, ok := "", false
 		if s.t != nil {
-			val, ok = s.t.Value(v.Placeholder)
+			val, ok = s.t.Value(p)
 		}
 		if !ok {
 			s.unknown = true
@@ -147,12 +152,43 @@ func (s *maskSearcher) takes(v maskrec.Value) bool {
 		}
 		hit = strings.Contains(strings.ToLower(val), s.q)
 	}
-	s.hit[v.Placeholder] = hit
+	s.hit[p] = hit
 	return hit
+}
+
+// markAllowed marks each seen value whose text in memory is on Never mask
+// now (settings.RedactAllow), so By value can show which values are already
+// let go without disclosing the values themselves.
+func markAllowed(vs []maskrec.Seen, t gwmw.Teller, allow []string) {
+	if t == nil || len(allow) == 0 {
+		return
+	}
+	o := redact.Options{Allow: allow}
+	for i := range vs {
+		if raw, ok := t.Value(vs[i].Placeholder); ok && o.Allows(vs[i].Kind, vs[i].By, raw) {
+			vs[i].Allowed = true
+		}
+	}
+}
+
+func splitKinds(raw string) map[string]bool {
+	if raw == "" {
+		return nil
+	}
+	out := map[string]bool{}
+	for k := range strings.SplitSeq(raw, ",") {
+		if k != "" {
+			out[k] = true
+		}
+	}
+	return out
 }
 
 // maskingRoutes are Settings → Privacy & Security's record of what masking swapped:
 //   - GET /api/masking/summary?days= is maskrec.Sum;
+//   - GET /api/masking/seen?days=&kind=&by=&q=&hide= distinct values ranked
+//     most-masked first over days, filtered across every value before the top
+//     cap, with each value's Never-mask state marked from memory;
 //   - GET /api/masking/records?before=&limit=&kind=&by=&agent=&provider=&blocked=&q=
 //     a page of records, newest first (kind may list several, split by
 //     commas; blocked=1 keeps the requests held back; q keeps those with a
@@ -297,7 +333,58 @@ func maskingRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /api/masking/summary", func(rw http.ResponseWriter, r *http.Request) {
 		days, _ := strconv.Atoi(r.URL.Query().Get("days"))
-		writeJSON(rw, maskrec.Sum(min(max(days, 1), 30)))
+		sum := maskrec.Sum(min(max(days, 1), 30))
+		if t, ok := teller(); ok {
+			markAllowed(sum.Values, t, settings.Shared().RedactAllow)
+		}
+		writeJSON(rw, sum)
+	})
+	mux.HandleFunc("GET /api/masking/seen", func(rw http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		days, _ := strconv.Atoi(q.Get("days"))
+		days = min(max(days, 1), 30)
+		kinds := splitKinds(q.Get("kind"))
+		by := q.Get("by")
+		hideAllowed := q.Get("hide") == "allowed"
+		t, _ := teller()
+		s := maskSearch(q.Get("q"), t)
+		var allowOpt redact.Options
+		var hasAllow bool
+		if t != nil {
+			if allow := settings.Shared().RedactAllow; len(allow) > 0 {
+				allowOpt = redact.Options{Allow: allow}
+				hasAllow = true
+			}
+		}
+		vs := maskrec.SeenValues(days, func(v maskrec.Seen) bool {
+			if len(kinds) > 0 && !kinds[v.Kind] {
+				return false
+			}
+			if by != "" && v.By != by {
+				return false
+			}
+			if hideAllowed && hasAllow {
+				if raw, ok := t.Value(v.Placeholder); ok && allowOpt.Allows(v.Kind, v.By, raw) {
+					return false
+				}
+			}
+			if s != nil && !s.takesSeen(v) {
+				return false
+			}
+			return true
+		})
+		if hasAllow && !hideAllowed {
+			for i := range vs {
+				if raw, ok := t.Value(vs[i].Placeholder); ok && allowOpt.Allows(vs[i].Kind, vs[i].By, raw) {
+					vs[i].Allowed = true
+				}
+			}
+		}
+		res := map[string]any{"values": vs}
+		if s != nil {
+			res["unknown"] = s.unknown
+		}
+		writeJSON(rw, res)
 	})
 	mux.HandleFunc("GET /api/masking/records", func(rw http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()

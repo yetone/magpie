@@ -2273,6 +2273,20 @@ func pastUsers(s string, f span, next int, winner string) (int, bool) {
 	return a, f.end-a >= minCustomLen
 }
 
+// Allows says Never mask (Options.Allow) lets v, found as kind by by, go as
+// written from the next message on: never one of the user's own Masked words
+// (ByWord), and a value from one of the user's own rules (ByYours) only when
+// written out in full.
+func (o Options) Allows(kind, by, v string) bool {
+	if by == ByWord {
+		return false
+	}
+	if by == ByYours {
+		kind = ""
+	}
+	return o.allows(kind, v)
+}
+
 // allows says the user lets v, found as kind, go as written
 // (Options.Allow): one value in full, in any case, or a pattern with * in
 // it for a kind of host or route name met as it comes (*-singapore-*,

@@ -170,6 +170,10 @@
 .msk-vrow .bar i { height: 1px; background: color-mix(in srgb, var(--fg) 24%, transparent); }
 .msk-vrow:hover .bar i { background: var(--accent); }
 .msk-vrow .x { flex: none; min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
+.msk-vrow.allowed .sh { text-decoration: line-through; color: var(--muted); }
+.msk-vrow.allowed .k, .msk-vrow.allowed .x { color: var(--muted); }
+.msk-vrow.allowed .bar i { background: color-mix(in srgb, var(--fg) 14%, transparent); }
+.msk-ign { flex: 0 1 auto; min-width: 0; max-width: 140px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; border-radius: 5px; background: var(--pill); font-size: 10.5px; line-height: 1.5; color: var(--muted); }
 
 /* one request: back, its route and steps, its text, how each value went */
 /* back, when, newer and older stay at the top while a long request
@@ -284,6 +288,7 @@ body.window .msk-onebar::before { inset: -6px calc(var(--bar, 0px) - 16px) -6px 
   .msk-cols span:last-child { display: none; }
   .msk-msgs.both .msk-text + .msk-text { border-left: 0; border-top: 1px solid var(--line); }
   .msk-vrow .by, .msk-vrow .bar { display: none; }
+  .msk-vrow .x { margin-left: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .mo-scan, .msk-live i { animation: none; } }
 

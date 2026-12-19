@@ -2,6 +2,7 @@ package maskrec
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -354,5 +355,35 @@ func TestBeforeIsOnlyARestart(t *testing.T) {
 	}
 	if want := map[string]bool{"{{EMAIL_aaaaaaaa}}": true, "{{PASSWORD_bbbbbbbb}}": false, "{{API_KEY_cccccccc}}": false}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("summary's values restarted: %v, want %v", got, want)
+	}
+}
+
+// SeenValues filters every distinct value in the window before capping to
+// topValues, so searching or hiding Never-mask entries finds values ranked
+// past the summary's top 60.
+func TestSeenValuesBeyondTopCap(t *testing.T) {
+	now := time.Date(2026, 10, 20, 15, 0, 0, 0, time.Local)
+	sandbox(t, now)
+	for i := range topValues + 5 {
+		n := topValues + 10 - i
+		p := fmt.Sprintf("{{SECRET_%08x}}", i)
+		Add(Record{Time: now, What: "chat", N: n, Values: []Value{{Placeholder: p, Kind: "SECRET", By: "rule", Head: "s", Len: 12, N: n}}})
+	}
+	tail := fmt.Sprintf("{{SECRET_%08x}}", topValues+4)
+	sum := Sum(7)
+	if len(sum.Values) != topValues {
+		t.Fatalf("Sum capped at %d, want %d", len(sum.Values), topValues)
+	}
+	for _, v := range sum.Values {
+		if v.Placeholder == tail {
+			t.Fatalf("tail %s unexpectedly in Sum top %d", tail, topValues)
+		}
+	}
+	got := SeenValues(7, func(s Seen) bool { return s.Placeholder == tail })
+	if len(got) != 1 || got[0].Placeholder != tail || got[0].N != 6 {
+		t.Fatalf("SeenValues missed tail past topValues: %+v", got)
+	}
+	if all := SeenValues(7, nil); len(all) != topValues {
+		t.Fatalf("SeenValues(nil) len=%d, want %d", len(all), topValues)
 	}
 }

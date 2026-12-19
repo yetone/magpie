@@ -455,3 +455,149 @@ func TestMaskedRecordRestartedOnlyWhenItWas(t *testing.T) {
 		t.Fatalf("a record from before says nothing of it: %s", b)
 	}
 }
+
+// Insights › Masking › By value (cxzlw on Discord): summary and /api/masking/seen
+// mark values already on Never mask (exact or wildcard, never Masked words),
+// /api/masking/seen searches by value text or placeholder and hides Never mask
+// entries, and HideRequestText withholds allowed flags and value search.
+func TestMaskingSeenAndAllowed(t *testing.T) {
+	const (
+		keyExact = "sk-proj-ExactAllow1234567890"
+		keyKeep  = "sk-proj-StillMasked987654321"
+		secWild  = "prod-singapore-token99"
+		wordVal  = "NightjarSecretWord"
+	)
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	if err := settings.Save(settings.Settings{Redact: true, RedactWords: []string{wordVal}}); err != nil {
+		t.Fatal(err)
+	}
+	defer gwmw.Mask(masking.Masker{})()
+	m, _ := gwmw.Served()
+	tl := m.(gwmw.Teller)
+
+	record := func(text string, n int) string {
+		t.Helper()
+		_, hits := tl.TextHits(text)
+		if len(hits) != 1 {
+			t.Fatalf("expected 1 hit for %q, got %+v", text, hits)
+		}
+		x := hits[0]
+		maskrec.Add(maskrec.Record{
+			What: "chat", Agent: "claude", Provider: "anthropic", N: n,
+			Values: []maskrec.Value{{Placeholder: x.Placeholder, Kind: x.Kind, By: x.By, Head: x.Head, Len: x.Len, N: n}},
+		})
+		return x.Placeholder
+	}
+	pExact := record("my key is "+keyExact, 5)
+	pKeep := record("my key is "+keyKeep, 4)
+	pWild := record("token="+secWild, 3)
+	pWord := record("project "+wordVal, 2)
+	// pre-restart placeholder: masker has no value for it
+	const pGone = "{{SECRET_0000cafe}}"
+	maskrec.Add(maskrec.Record{What: "chat", N: 1, Values: []maskrec.Value{{Placeholder: pGone, Kind: "SECRET", By: redact.ByRule}}})
+
+	// Put keyExact (exact), *-singapore-* (wildcard on SECRET), and wordVal (Masked word, must stay not-allowed) on Never mask
+	if err := settings.Save(settings.Settings{
+		Redact:      true,
+		RedactWords: []string{wordVal},
+		RedactAllow: []string{strings.ToUpper(keyExact), "*-singapore-*", wordVal},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := webPageHandler(t, webHost{func() {}}, nil)
+	getSummary := func() maskrec.Summary {
+		t.Helper()
+		rw := httptest.NewRecorder()
+		srv.ServeHTTP(rw, httptest.NewRequest("GET", "/api/masking/summary?days=7", nil))
+		var out maskrec.Summary
+		if rw.Code != http.StatusOK || json.Unmarshal(rw.Body.Bytes(), &out) != nil {
+			t.Fatalf("summary: %d %s", rw.Code, rw.Body)
+		}
+		return out
+	}
+	type seenResp struct {
+		Values  []maskrec.Seen `json:"values"`
+		Unknown *bool          `json:"unknown"`
+	}
+	getSeen := func(q url.Values) seenResp {
+		t.Helper()
+		rw := httptest.NewRecorder()
+		srv.ServeHTTP(rw, httptest.NewRequest("GET", "/api/masking/seen?"+q.Encode(), nil))
+		var out seenResp
+		if rw.Code != http.StatusOK || json.Unmarshal(rw.Body.Bytes(), &out) != nil {
+			t.Fatalf("seen %v: %d %s", q, rw.Code, rw.Body)
+		}
+		return out
+	}
+
+	// summary marks exact + wildcard allowed, leaves still-masked & Masked word unmarked
+	sum := getSummary()
+	byP := map[string]maskrec.Seen{}
+	for _, v := range sum.Values {
+		byP[v.Placeholder] = v
+	}
+	if !byP[pExact].Allowed || !byP[pWild].Allowed {
+		t.Fatalf("expected exact & wildcard values marked allowed: exact=%+v wild=%+v", byP[pExact], byP[pWild])
+	}
+	if byP[pKeep].Allowed || byP[pWord].Allowed || byP[pGone].Allowed {
+		t.Fatalf("unexpected allowed mark: keep=%+v word=%+v gone=%+v", byP[pKeep], byP[pWord], byP[pGone])
+	}
+
+	// hide=allowed drops exact and wildcard entries, keeps still-masked, word, and unknown
+	hidden := getSeen(url.Values{"days": {"7"}, "hide": {"allowed"}})
+	gotPs := map[string]bool{}
+	for _, v := range hidden.Values {
+		gotPs[v.Placeholder] = true
+		if v.Allowed {
+			t.Fatalf("hide=allowed returned allowed value: %+v", v)
+		}
+	}
+	if gotPs[pExact] || gotPs[pWild] || !gotPs[pKeep] || !gotPs[pWord] || !gotPs[pGone] {
+		t.Fatalf("hide=allowed mismatch: %v", gotPs)
+	}
+
+	// search by value text (case-insensitive) + unknown flag for pre-restart value
+	searched := getSeen(url.Values{"days": {"7"}, "q": {"exactallow"}})
+	if len(searched.Values) != 1 || searched.Values[0].Placeholder != pExact || !searched.Values[0].Allowed {
+		t.Fatalf("search by value: %+v", searched)
+	}
+	if searched.Unknown == nil || !*searched.Unknown {
+		t.Fatalf("expected unknown=true when pre-restart value exists: %+v", searched)
+	}
+
+	// search combined with hide=allowed excludes the allowed match
+	searchedHidden := getSeen(url.Values{"days": {"7"}, "q": {"exactallow"}, "hide": {"allowed"}})
+	if len(searchedHidden.Values) != 0 {
+		t.Fatalf("search + hide=allowed should be empty: %+v", searchedHidden)
+	}
+
+	// search by exact placeholder finds even an unknown pre-restart value
+	byPlaceholder := getSeen(url.Values{"days": {"7"}, "q": {pGone}})
+	if len(byPlaceholder.Values) != 1 || byPlaceholder.Values[0].Placeholder != pGone {
+		t.Fatalf("search by placeholder: %+v", byPlaceholder)
+	}
+
+	// HideRequestText on: neither summary nor seen discloses Never-mask state or searches values
+	if err := settings.Save(settings.Settings{
+		Redact:          true,
+		RedactWords:     []string{wordVal},
+		RedactAllow:     []string{keyExact, "*-singapore-*"},
+		HideRequestText: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sumHidden := getSummary()
+	for _, v := range sumHidden.Values {
+		if v.Allowed {
+			t.Fatalf("HideRequestText leaked allowed=true: %+v", v)
+		}
+	}
+	if s := getSeen(url.Values{"days": {"7"}, "q": {"exactallow"}}); len(s.Values) != 0 || s.Unknown == nil || !*s.Unknown {
+		t.Fatalf("HideRequestText searched values: %+v", s)
+	}
+}
