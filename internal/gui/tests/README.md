@@ -2678,6 +2678,16 @@ this computer then starts once through the picked proxy. Every language,
 Chromium and WebKit, 900 and 380 wide; `MAGPIE_ASSETS` selects older assets
 to see it fail.
 
+`provider-proxy-custom-test.test.cjs` checks a provider's Custom proxy is
+tested from its editor as typed, with no proxy saved (7up6666 on X): the
+Test shows beside the address in Custom only, on its line at 420 wide too,
+posts nothing before a click, then sends `{custom, url, user, pass}` (the
+login apart, the password in no address) and says the latency and region,
+or why it failed in red, in the hint; typing over the address or login or
+another mode puts the hint back, a server's refusal is translated, and an
+empty address is focused with nothing sent. Every language, Chromium and
+WebKit, 900 and 420 wide.
+
 `claude-usage-asked.test.cjs` checks a Claude account's usage is only asked
 for when the reader opens Usage or presses Refresh (the header's, the only
 one since #486): opening the page and Refresh load `usage/quotas?asked=1`, the timed reload and the window coming

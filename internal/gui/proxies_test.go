@@ -426,3 +426,122 @@ func TestSavedProxyGroup(t *testing.T) {
 		t.Fatalf("delete Up once the group is gone: %d %s", code, body)
 	}
 }
+
+// A provider's Custom proxy is tested from its editor as typed, before it
+// is saved (7up6666 on X): the address with the login typed beside it,
+// which reaches the proxy as its Proxy-Authorization and nowhere else (not
+// in the answer, a failure's either). It is refused as the provider's Save
+// refuses it: an SSH server is a saved proxy's, and nothing logs in to it
+// here; an address that isn't a proxy says what one looks like. Nothing
+// is saved or kept.
+func TestProviderCustomProxyTest(t *testing.T) {
+	call, state := proxiesRig(t)
+	proxyTestsMu.Lock()
+	before := len(proxyTests)
+	proxyTestsMu.Unlock()
+	const user, pass = "me", "p@ss:w/rd%20 x"
+	var auths []string
+	direct := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(rw, "fl=1\nip=198.51.100.7\nloc=CN\n")
+	}))
+	t.Cleanup(direct.Close)
+	proxy := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		got := r.Header.Get("Proxy-Authorization")
+		auths = append(auths, got)
+		if u, p, ok := (&http.Request{Header: http.Header{"Authorization": {got}}}).BasicAuth(); !ok || u != user || p != pass {
+			rw.Header().Set("Proxy-Authenticate", `Basic realm="test"`)
+			http.Error(rw, "login", http.StatusProxyAuthRequired)
+			return
+		}
+		fmt.Fprint(rw, "fl=1\nip=203.0.113.9\nloc=JP\n")
+	}))
+	t.Cleanup(proxy.Close)
+	oldURL := proxyTraceURL
+	proxyTraceURL = "http://trace.example.invalid/cdn-cgi/trace"
+	t.Cleanup(func() { proxyTraceURL = oldURL })
+	base := &http.Transport{Proxy: netproxy.Func}
+	dial := (&net.Dialer{}).DialContext
+	base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if addr == "trace.example.invalid:80" {
+			addr = direct.Listener.Addr().String()
+		}
+		return dial(ctx, network, addr)
+	}
+	t.Cleanup(base.CloseIdleConnections)
+	old := proxyTestClient
+	proxyTestClient = &http.Client{Transport: netproxy.Dispatch(base)}
+	t.Cleanup(func() { proxyTestClient = old })
+	test := func(in map[string]any) (int, string, proxyTestJSON) {
+		t.Helper()
+		in["custom"] = true
+		b, _ := json.Marshal(in)
+		code, body := call("/api/proxies/test", string(b))
+		var out proxyTestJSON
+		json.Unmarshal([]byte(body), &out)
+		if strings.Contains(body, pass) || strings.Contains(body, "w%2Frd") {
+			t.Errorf("the password is in the answer: %s", body)
+		}
+		return code, body, out
+	}
+
+	if code, body, out := test(map[string]any{"url": proxy.URL, "user": user, "pass": pass}); code != 200 || !out.OK || out.IP != "203.0.113.9" || out.Loc != "JP" {
+		t.Fatalf("through it with its login: %d %s", code, body)
+	}
+	if want := "Basic " + basic(user, pass); len(auths) != 1 || auths[0] != want {
+		t.Fatalf("the proxy was asked with %q, want %q", auths, want)
+	}
+	// the login turned away says so, its password nowhere
+	if code, body, out := test(map[string]any{"url": proxy.URL, "user": user, "pass": pass + "!"}); code != 200 || out.OK || !strings.Contains(out.Why, "username and password") {
+		t.Fatalf("a wrong password: %d %s", code, body)
+	}
+	if code, body, out := test(map[string]any{"url": proxy.URL}); code != 200 || out.OK {
+		t.Fatalf("no login: %d %s", code, body)
+	}
+	// nothing answers there: a failure that names the address, not its login
+	if code, body, out := test(map[string]any{"url": "http://127.0.0.1:1", "user": user, "pass": pass}); code != 200 || out.OK || out.Error == "" {
+		t.Fatalf("a dead proxy: %d %s", code, body)
+	}
+
+	// an SSH server is refused as the provider's Save refuses it, before
+	// anything connects to it
+	var dialed atomic.Int32
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			dialed.Add(1)
+			c.Write([]byte("SSH-2.0-OpenSSH_9.6\r\n"))
+			c.Close()
+		}
+	}()
+	if code, body, _ := test(map[string]any{"url": "ssh://" + ln.Addr().String(), "user": user, "pass": pass}); code != 400 || !strings.Contains(body, "saved proxy") || dialed.Load() != 0 {
+		t.Fatalf("an SSH server: %d %s, dialed %d", code, body, dialed.Load())
+	}
+	for _, bad := range []string{"", "ftp://127.0.0.1:21", "http://"} {
+		if code, body, _ := test(map[string]any{"url": bad, "user": user, "pass": pass}); code != 400 || !strings.Contains(body, "proxy must look like") {
+			t.Errorf("%q: %d %s", bad, code, body)
+		}
+	}
+	if len(state().SavedProxies) != 0 {
+		t.Fatalf("a test saved a proxy: %+v", state().SavedProxies)
+	}
+	proxyTestsMu.Lock()
+	kept := len(proxyTests)
+	proxyTestsMu.Unlock()
+	if kept != before {
+		t.Fatalf("a test was kept: %d, %d before", kept, before)
+	}
+}
+
+func basic(user, pass string) string {
+	r := &http.Request{Header: http.Header{}}
+	r.SetBasicAuth(user, pass)
+	return strings.TrimPrefix(r.Header.Get("Authorization"), "Basic ")
+}

@@ -4654,8 +4654,10 @@ body.window :is(#pvHead, #addSheet > .row-head) { top: -2px; }
 .editor .proxy-row input.proxy-url.off { display: none; }
 .editor .proxy-row .gone { display: none; }
 .editor .proxy-row .proxy-saved { flex: 1 1 auto; min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+/* the address or saved proxy and their Test: none for Global proxy or Direct */
+.editor .proxy-row .proxy-at { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
+.editor .proxy-row .proxy-at:has(> input.proxy-url.off + .proxy-saved[hidden]) { display: none; }
 .editor .proxy-row .proxy-test { flex: none; }
-.editor .proxy-row .proxy-saved[hidden] + .proxy-test { display: none; }
 .editor .proxy-pick .hint.err { color: var(--red); }
 .saved-proxy .sub { overflow-wrap: anywhere; }
 .proxy-form { flex-wrap: wrap; }
@@ -6087,6 +6089,9 @@ body.panel .modal { padding: 16px 12px; }
   body.web .editor .route-pick .opt { max-width: 100%; white-space: normal; overflow-wrap: anywhere; height: auto; min-height: 28px; }
   body.web .editor .proxy-row { flex-wrap: wrap; }
   body.web .editor .proxy-row input.proxy-url { flex-basis: 100%; }
+  /* a provider's Custom address keeps its Test beside it, on a line of their own */
+  body.web .editor .proxy-row .proxy-at:has(> input.proxy-url:not(.off)) { flex-basis: 100%; }
+  body.web .editor .proxy-row .proxy-at > input.proxy-url { flex-basis: auto; }
   body.web .editor .bar { flex-wrap: wrap; }
   body.web .pop { max-width: calc(100vw - 16px); max-height: calc(100% - 16px); }
   body.web .pop .picker-body { min-height: 0; }

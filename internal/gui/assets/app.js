@@ -7985,11 +7985,12 @@ function proxyPicker() {
   });
   seg.classList.add("proxy-mode");
   place(draft.proxyMode || "");
-  const row = el("div", "proxy-row");
-  row.append(seg, addr, saved);
+  const row = el("div", "proxy-row"), at = el("div", "proxy-at");
+  at.append(addr, saved);
+  row.append(seg, at);
   box.append(row, login, hint);
-  // its Test is in proxies.js (IcyLiqu1d on X)
-  (!prefs || savedProxyList().length) && import("./proxies.js").then(() => proxyPickTest(box, saved, hint), () => {});
+  // its Test, of a saved proxy (IcyLiqu1d on X) or Custom's as typed (7up6666 on X), is in proxies.js
+  import("./proxies.js").then(() => proxyPickTest(box, saved, hint), () => {});
   return box;
 }
 
