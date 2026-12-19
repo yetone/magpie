@@ -255,3 +255,68 @@ func TestGeminiTranscribeOnVertexSaysWhy(t *testing.T) {
 		t.Fatal("a relay with an OpenAI-style API is asked there")
 	}
 }
+
+// WebVTT cue text escapes &, < and > so spoken expressions like "x < 10" or
+// "-->" aren't read as cue tags or timing separators (#10759); timing lines
+// keep literal "-->", and srt/text/json/verbose_json stay unescaped.
+func TestGeminiTranscribeVTTEscapesCueText(t *testing.T) {
+	text := "x < 10. a & b > c. &lt; a --> b."
+	type span struct {
+		w          string
+		start, end string
+	}
+	words := []span{
+		{"x", "0.100s", "0.200s"}, {"<", "0.250s", "0.350s"}, {"10.", "0.400s", "0.900s"},
+		{"a", "1.100s", "1.200s"}, {"&", "1.250s", "1.350s"}, {"b", "1.400s", "1.500s"}, {">", "1.550s", "1.650s"}, {"c.", "1.700s", "2.000s"},
+		{"&lt;", "2.100s", "2.300s"}, {"a", "2.350s", "2.450s"}, {"-->", "2.500s", "2.700s"}, {"b.", "2.750s", "3.000s"},
+	}
+	var ann []string
+	pos := 0
+	for _, w := range words {
+		i := strings.Index(text[pos:], w.w)
+		if i < 0 {
+			t.Fatalf("missing %q in %q from %d", w.w, text, pos)
+		}
+		f, l := pos+i, pos+i+len(w.w)
+		pos = l
+		ann = append(ann, fmt.Sprintf(`{"type":"word_info","text":%q,"language_code":"en","start_offset":%q,"end_offset":%q,"start_index":%d,"end_index":%d}`, w.w, w.start, w.end, f, l))
+	}
+	reply := `{"status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":` + fmt.Sprintf("%q", text) + `,"annotations":[` + strings.Join(ann, ",") + `]}]}]}`
+	s, _ := googleScribe(t, reply)
+	wav := []byte("RIFF....WAVE")
+	post := func(format string) (int, string) {
+		body, ctype := audioNamedFormBody(t, "a.wav", wav, "model", "google/models/gemini-transcribe-1", "response_format", format)
+		code, _, got := postAudio(t, s, "/v1/audio/transcriptions", ctype, body)
+		return code, got
+	}
+
+	code, vtt := post("vtt")
+	wantVTT := "WEBVTT\n\n" +
+		"00:00:00.100 --> 00:00:00.900\nx &lt; 10.\n\n" +
+		"00:00:01.100 --> 00:00:02.000\na &amp; b &gt; c.\n\n" +
+		"00:00:02.100 --> 00:00:03.000\n&amp;lt; a --&gt; b.\n\n"
+	if code != 200 || vtt != wantVTT {
+		t.Fatalf("vtt (%d):\ngot:\n%q\nwant:\n%q", code, vtt, wantVTT)
+	}
+
+	code, srt := post("srt")
+	wantSRT := "1\n00:00:00,100 --> 00:00:00,900\nx < 10.\n\n" +
+		"2\n00:00:01,100 --> 00:00:02,000\na & b > c.\n\n" +
+		"3\n00:00:02,100 --> 00:00:03,000\n&lt; a --> b.\n\n"
+	if code != 200 || srt != wantSRT {
+		t.Fatalf("srt (%d):\ngot:\n%q\nwant:\n%q", code, srt, wantSRT)
+	}
+
+	code, plain := post("text")
+	if code != 200 || plain != text {
+		t.Fatalf("text (%d): %q", code, plain)
+	}
+	code, js := post("json")
+	if code != 200 || gjson.Get(js, "text").String() != text {
+		t.Fatalf("json (%d): %s", code, js)
+	}
+	code, vj := post("verbose_json")
+	if code != 200 || gjson.Get(vj, "segments.0.text").String() != "x < 10." || gjson.Get(vj, "segments.1.text").String() != "a & b > c." || gjson.Get(vj, "segments.2.text").String() != "&lt; a --> b." {
+		t.Fatalf("verbose_json (%d): %s", code, vj)
+	}
+}

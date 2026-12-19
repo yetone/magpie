@@ -327,6 +327,10 @@ func (t geminiTranscript) openAI(format, language string, words bool) ([]byte, s
 // API's list names it with, as Interactions takes it (gemini-transcribe-1).
 func geminiBareID(model string) string { return strings.TrimPrefix(model, "models/") }
 
+// vttCueEscaper escapes characters WebVTT cue text parses as markup or
+// character references (&, <, > — which also neutralizes literal "-->").
+var vttCueEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
 // subtitles are the segments as SubRip, or WebVTT when vtt.
 func subtitles(segs []segment, vtt bool) string {
 	var b strings.Builder
@@ -337,7 +341,11 @@ func subtitles(segs []segment, vtt bool) string {
 		if !vtt {
 			fmt.Fprintf(&b, "%d\n", i+1)
 		}
-		fmt.Fprintf(&b, "%s --> %s\n%s\n\n", stamp(s.start, vtt), stamp(s.end, vtt), s.text)
+		text := s.text
+		if vtt {
+			text = vttCueEscaper.Replace(text)
+		}
+		fmt.Fprintf(&b, "%s --> %s\n%s\n\n", stamp(s.start, vtt), stamp(s.end, vtt), text)
 	}
 	return b.String()
 }
