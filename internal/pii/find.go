@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"runtime/debug"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unicode/utf8"
 	"unsafe"
 
@@ -71,6 +73,12 @@ type backend struct {
 	// for that read instead of reading it beside it (subagents started
 	// at once send one system prompt each)
 	reading map[[32]byte]chan struct{} // guarded by cache.mu
+	// speed is how fast the model read of late, in bytes a second
+	// (math.Float64bits; 0 before it has read a chunk): what wontFit
+	// judges a request's time by
+	speed atomic.Uint64
+	// readers are find's reads going on, after their answers too
+	readers sync.WaitGroup
 }
 
 func (b *backend) size() int {
@@ -85,8 +93,10 @@ func (b *backend) size() int {
 // rules mask alone after it (internal/masking). Of what a request before
 // it already went without the model's reading (an agent's history,
 // resumed or never read, sent again on every turn), it reads backlogCap
-// at most, after what is new, and answers with nothing found for the
-// rest. Before, each request read such a history oldest first on every
+// at most, after its answer, and answers with nothing found for the
+// rest. (It read that share before its answer until 12-19, a chunk of
+// every request's wait for text that goes as it went: redact's
+// sentSpans.) Before, each request read such a history oldest first on every
 // core, and a long one kept the CPU busy for as long as requests came
 // while what was new in them waited behind it (xinvxueyuan and shensmart
 // on Discord, 10-28: 13 cores of a 32-core Linux box).
@@ -161,55 +171,41 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 		ks = append(ks, textSum(u))
 	}
 	backlog := b.sent.mark(ks)
-	// a request that waits for every text but has a bound (masking's
-	// strict wait) stops waiting once only the backlog is left, and the
-	// backlog is read on after it, to that bound (afterSent)
-	until, early := ctx.Deadline()
-	early = early && !lenient && !full
-	answered := false // early, by find's goroutine
-	// how much of the texts this request has left for the model to read
-	left := func(got map[[32]byte][]redact.Found, miss []int, read int) int {
-		n, old := 0, 0
-		for _, u := range b.missing(texts, miss, got) {
-			if backlog[textSum(u)] {
-				old += len(u)
-			} else {
-				n += len(u)
-			}
-		}
-		switch {
-		case lenient:
-			return n + min(old, max(0, backlogCap-read))
-		case early && !answered:
-			// it waits for what it adds alone: it goes before the
-			// backlog an earlier request reads on into
-			return n
-		}
-		return n + old
-	}
+	// A request with a bound (masking's waits) or a Bounded one is
+	// answered once all that is left is the backlog, or text of its own
+	// the model hasn't time for before the bound (skip), and the rest is
+	// read after it, to that bound (afterSent), behind every request
+	// whose answer waits for the model. One without (a rule pack's, a
+	// caller of Find's own) waits for every text.
+	until, bounded := ctx.Deadline()
+	early := !full && (bounded || lenient)
 	if ctx.Err() != nil {
 		return b.partial(ctx, texts)
 	}
 	if err := b.heldBack(); err != nil {
 		return nil, err
 	}
-	if !b.takeTurn(ctx, left(nil, miss, 0)) {
-		return b.partial(ctx, texts)
-	}
 	type result struct {
 		out [][]redact.Found
 		err error
 	}
 	done := make(chan result, 1)
+	// queued is whether the goroutine below waits for a turn: a request
+	// whose ctx ends then leaves the queue before find returns, as when
+	// it took its first turn on the caller's goroutine
+	var queued atomic.Bool
+	b.readers.Add(1)
 	go func() {
-		held := true
+		defer b.readers.Done()
+		held, heldAfter := false, false // the turn, and whether taken after the answer
 		defer func() {
 			if held {
-				<-b.turn
+				b.give(heldAfter)
 			}
 		}()
 		// the request is answered once; after an early answer the reading
 		// goes on under rctx, the request's bound without the request
+		answered := false
 		answer := func(r result) {
 			if !answered {
 				answered = true
@@ -217,64 +213,111 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 			}
 		}
 		rctx := ctx
-		after, stop := context.WithDeadline(context.WithoutCancel(ctx), until)
-		defer stop()
+		after := context.WithoutCancel(ctx)
+		if bounded {
+			var stop context.CancelFunc
+			after, stop = context.WithDeadline(after, until)
+			defer stop()
+		}
 		// what this call's chunks found, by hash, whatever the cache
 		// lets go of meanwhile
 		got := map[[32]byte][]redact.Found{}
-		// read again: the requests before this one in turn had most of a
-		// history in common with it, and asked already
 		out, miss := b.known(texts, got)
-		read := 0 // of the backlog
-		for c := 0; len(miss) > 0; c++ {
-			if c > 0 {
-				// a caller that stopped waiting leaves the chunks after
-				// this one: the turn isn't taken again for them (a
-				// select on a free turn and an ended ctx picks either)
-				if rctx.Err() != nil {
-					answer(result{nil, errWaitEnded})
-					return
+		read := 0                   // of the backlog
+		skip := map[[32]byte]bool{} // own text there is no time for
+		// pick is what the model reads next of what is left: before the
+		// answer, what the request adds that there is time for; after
+		// it, the rest (of a Bounded request's backlog, backlogCap)
+		pick := func() []string {
+			var keep []string
+			for _, u := range b.missing(texts, miss, got) {
+				k := textSum(u)
+				switch {
+				case !early:
+				case !answered:
+					if backlog[k] || skip[k] {
+						continue
+					}
+				case lenient:
+					if backlog[k] && read >= backlogCap {
+						continue
+					}
 				}
-				// give way to a request waiting for the turn with less
-				// to read than this one has left: it goes before the
-				// next chunk
-				n := left(got, miss, read)
-				<-b.turn
-				held = false
-				if !b.takeTurn(rctx, n) {
-					answer(result{nil, errWaitEnded})
-					return
-				}
-				held = true
+				keep = append(keep, u)
 			}
+			return keep
+		}
+		for len(miss) > 0 {
+			// a caller that stopped waiting leaves the chunks after this
+			// one: the turn isn't taken again for them (a select on a
+			// free turn and an ended ctx picks either)
+			if rctx.Err() != nil {
+				answer(result{nil, errWaitEnded})
+				return
+			}
+			units := pick()
+			if early && !answered {
+				if bounded {
+					b.wontFit(texts, miss, got, backlog, time.Until(until), skip)
+					units = pick()
+				}
+				if len(units) == 0 {
+					// before the turn: nothing it waits for is left
+					var err error = afterSent
+					if len(skip) > 0 {
+						err = errWontFit
+					} else if lenient {
+						err = nil // as before: nothing found in the rest
+					}
+					if err != nil {
+						err = &Partial{Missing: len(miss), Of: len(texts), Err: err}
+					}
+					answer(result{slices.Clone(out), err})
+					rctx = after
+					units = pick()
+				}
+			}
+			if len(units) == 0 {
+				if answered {
+					break // a Bounded request's backlog past its cap
+				}
+				miss = b.still(texts, miss, got, out)
+				continue
+			}
+			// the turn is given back between chunks: a request waiting
+			// with less to read, or one whose answer waits while this one
+			// reads after its own, goes before the next chunk
+			n := 0
+			for _, u := range units {
+				n += len(u)
+			}
+			var give func()
+			if held {
+				was := heldAfter
+				give = func() { b.give(was) }
+				held = false
+			}
+			queued.Store(true)
+			took := b.takeTurn(rctx, n, answered, give)
+			queued.Store(false)
+			if !took {
+				answer(result{nil, errWaitEnded})
+				return
+			}
+			held, heldAfter = true, answered
 			// the one ahead may have failed: those queued behind it
 			// don't each try again, minutes apiece
 			if err := b.heldBack(); err != nil {
 				answer(result{nil, err})
 				return
 			}
-			units := b.missing(texts, miss, got)
-			if len(units) == 0 {
-				miss = b.still(texts, miss, got, out)
+			// read again: the requests before this one in turn had most
+			// of a history in common with it, and asked already
+			if miss = b.still(texts, miss, got, out); len(miss) == 0 {
+				break
+			}
+			if units = pick(); len(units) == 0 {
 				continue
-			}
-			if early && !answered && !slices.ContainsFunc(units, func(u string) bool { return !backlog[textSum(u)] }) {
-				answer(result{slices.Clone(out), &Partial{Missing: len(miss), Of: len(texts), Err: afterSent}})
-				rctx = after
-			}
-			if lenient {
-				// the backlog past its cap is left: its texts go with
-				// what the rules find
-				var keep []string
-				for _, u := range units {
-					if !backlog[textSum(u)] || read < backlogCap {
-						keep = append(keep, u)
-					}
-				}
-				if len(keep) == 0 {
-					break
-				}
-				units = keep
 			}
 			chunks, parts, wait, release := b.claim(units)
 			if len(chunks) == 0 {
@@ -291,12 +334,14 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 				miss = b.still(texts, miss, got, out)
 				continue
 			}
+			began := time.Now()
 			found, err := classifySafely(classify, chunks[:1])
 			if err != nil {
 				release()
 				answer(result{nil, err})
 				return
 			}
+			b.learn(len(chunks[0]), time.Since(began))
 			b.cache.mu.Lock()
 			for _, p := range parts[0] {
 				k := textSum(p.s)
@@ -320,6 +365,12 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 		}
 		return r.out, r.err
 	case <-ctx.Done():
+		if queued.Load() {
+			// it leaves the queue at once: takeTurn watches ctx
+			if r := <-done; r.err != errWaitEnded {
+				return r.out, r.err
+			}
+		}
 		return b.partial(ctx, texts)
 	}
 }
@@ -409,6 +460,82 @@ func (b *backend) claim(units []string) (chunks []string, parts [][]part, wait <
 	}
 }
 
+// learn takes in that the model read a chunk of n bytes in d: speed
+// follows the chunks of late. A short chunk says more about the model's
+// start than its speed, and is left out.
+func (b *backend) learn(n int, d time.Duration) {
+	if n < learnMin || d <= 0 {
+		return
+	}
+	v := float64(n) / d.Seconds()
+	if old := math.Float64frombits(b.speed.Load()); old > 0 {
+		v = old*0.7 + v*0.3
+	}
+	b.speed.Store(math.Float64bits(v))
+}
+
+// learnMin is the shortest chunk learn takes in.
+const learnMin = 1 << 10
+
+// fitRoom is how much faster than of late wontFit allows the model to
+// read: a text it would read by its bound at that speed is waited for.
+const fitRoom = 1.5
+
+// wontFit adds to skip what texts' miss add (not the backlog) that the
+// model won't read in time left, at its speed of late (speed): newest
+// text first, as the model reads them, each text whole or not at all,
+// since a text is only known once each of its pieces is. A long text's
+// first pieces read by the bound changed nothing in the request, which
+// went with the rules' masking of the text all the same; it waited out
+// its bound for them. Before nothing was known of speed, nothing is
+// skipped.
+func (b *backend) wontFit(texts []string, miss []int, got map[[32]byte][]redact.Found, backlog map[[32]byte]bool, left time.Duration, skip map[[32]byte]bool) {
+	v := math.Float64frombits(b.speed.Load())
+	if v <= 0 {
+		return
+	}
+	room := v * fitRoom * max(left, 0).Seconds()
+	seen := map[[32]byte]bool{}
+	used := 0.0
+	b.cache.mu.Lock()
+	defer b.cache.mu.Unlock()
+	for j := len(miss) - 1; j >= 0; j-- {
+		t := texts[miss[j]]
+		var own [][32]byte
+		n := 0
+		for _, p := range cut(t, b.size()) {
+			s := t[p.at:p.end]
+			k := textSum(s)
+			if seen[k] || backlog[k] {
+				continue
+			}
+			seen[k] = true
+			if _, ok := got[k]; ok {
+				continue
+			}
+			if fs, ok := b.cache.get(k); ok && fits(fs, s) {
+				continue
+			}
+			own = append(own, k)
+			n += len(s)
+		}
+		if slices.ContainsFunc(own, func(k [32]byte) bool { return skip[k] }) || used+float64(n) > room {
+			for _, k := range own {
+				skip[k] = true
+			}
+			continue
+		}
+		used += float64(n)
+	}
+}
+
+// errWontFit is a Partial's Err for a request answered before its bound
+// because what it added that is left would take the model past it
+// (wontFit): the same as its bound running out, sooner. That text goes
+// with the rules' masking alone, as at the bound, and the model reads it
+// after the request.
+var errWontFit = fmt.Errorf("the model wouldn't read the rest before the wait ran out: %w", context.DeadlineExceeded)
+
 // errWaitEnded is find's own word that its caller stopped waiting.
 var errWaitEnded = errors.New("the wait ended")
 
@@ -468,11 +595,27 @@ func (b *backend) partial(ctx context.Context, texts []string) ([][]redact.Found
 // with two ahead (wangwu25685333 on X, 10-29: requests of 1.4K tokens
 // waited 8.5s behind a fresh session's 31.5K, and their client gave up at
 // 20s).
-func (b *backend) takeTurn(ctx context.Context, left int) bool {
+//
+// A request already answered (after: reading for the requests after it)
+// goes after every request whose answer waits for the model, and reads
+// only while none holds the turn: on a CPU they share the model's
+// cores (guard.Cores), and such a read took cores from the one waited
+// for. Before,
+// one answered with a little of an earlier request's backlog left went
+// before a request with more of its own to read, and beside it (MoChou
+// on Discord, 12-19: a 4-core CPU, first tokens 2 to 15s late).
+//
+// A request giving back the turn it holds (between its chunks) passes
+// give, which takeTurn calls once the request is in the queue: one
+// answered can't take the turn in between.
+func (b *backend) takeTurn(ctx context.Context, left int, after bool, give func()) bool {
 	b.waiting.Add(1)
 	defer b.waiting.Add(-1)
-	w := b.queue.add(left)
+	w := b.queue.add(left, after)
 	defer b.queue.remove(w)
+	if give != nil {
+		give()
+	}
 	for {
 		next, changed := b.queue.next(w)
 		if !next {
@@ -485,6 +628,9 @@ func (b *backend) takeTurn(ctx context.Context, left int) bool {
 		}
 		select {
 		case b.turn <- struct{}{}:
+			if !after {
+				b.queue.hold(1)
+			}
 			return true
 		case <-changed:
 		case <-ctx.Done():
@@ -493,28 +639,41 @@ func (b *backend) takeTurn(ctx context.Context, left int) bool {
 	}
 }
 
+// give gives back a turn takeTurn gave, taken after the request's
+// answer or not.
+func (b *backend) give(after bool) {
+	if !after {
+		b.queue.hold(-1)
+	}
+	<-b.turn
+}
+
 // queue are the requests waiting for a backend's turn. Its zero value is
 // empty.
 type queue struct {
 	mu      sync.Mutex
 	seq     uint64
 	waiters map[*waiter]bool
+	// held is how many requests not answered yet hold the turn
+	held int
 	// changed is closed when a request comes or goes, and made again
 	changed chan struct{}
 }
 
-// waiter is a request in a queue: left bytes to read, seq-th to come.
+// waiter is a request in a queue: left bytes to read, seq-th to come,
+// after its answer or not.
 type waiter struct {
-	left int
-	seq  uint64
+	left  int
+	seq   uint64
+	after bool
 }
 
 // add puts a request with left bytes to read in q.
-func (q *queue) add(left int) *waiter {
+func (q *queue) add(left int, after bool) *waiter {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.seq++
-	w := &waiter{left, q.seq}
+	w := &waiter{left, q.seq, after}
 	if q.waiters == nil {
 		q.waiters = map[*waiter]bool{}
 	}
@@ -531,6 +690,14 @@ func (q *queue) remove(w *waiter) {
 	q.changedLocked()
 }
 
+// hold counts n more requests not answered yet holding the turn.
+func (q *queue) hold(n int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.held += n
+	q.changedLocked()
+}
+
 // changedLocked wakes those waiting on q to look again; q.mu is held.
 func (q *queue) changedLocked() {
 	if q.changed != nil {
@@ -544,7 +711,16 @@ func (q *queue) changedLocked() {
 func (q *queue) next(w *waiter) (bool, <-chan struct{}) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if w.after && q.held > 0 {
+		return false, q.changed
+	}
 	for o := range q.waiters {
+		if o.after != w.after {
+			if w.after {
+				return false, q.changed
+			}
+			continue
+		}
 		if o.left < w.left || o.left == w.left && o.seq < w.seq {
 			return false, q.changed
 		}

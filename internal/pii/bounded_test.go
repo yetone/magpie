@@ -108,7 +108,8 @@ func TestNewestTextReadFirst(t *testing.T) {
 }
 
 // A Bounded request reads what it adds to a history, and of what an
-// earlier request went without the model's reading, backlogCap at most.
+// earlier request went without the model's reading, backlogCap at most,
+// after its answer.
 // Before, every request read on into the whole history not read yet, on
 // every core, for as long as requests came.
 func TestBoundedReadsTheBacklogALittleARequest(t *testing.T) {
@@ -138,6 +139,7 @@ func TestBoundedReadsTheBacklogALittleARequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	r.readers.Wait() // its share of the backlog is read after its answer
 	read, _ := r.bytes()
 	read -= before
 	if read > len("Alice asked again")+backlogCap+guardChunk {
@@ -152,6 +154,7 @@ func TestBoundedReadsTheBacklogALittleARequest(t *testing.T) {
 		if _, err := r.find(Bounded(context.Background()), turns); err != nil {
 			t.Fatal(err)
 		}
+		r.readers.Wait()
 		n, _ := r.bytes()
 		if n-before == 0 || n-before > backlogCap+guardChunk {
 			t.Fatalf("a request read %d bytes of the backlog", n-before)
