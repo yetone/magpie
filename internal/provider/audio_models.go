@@ -36,11 +36,12 @@ func (p Provider) AudioModels() []catalog.Model {
 func (p Provider) AudioModelsWithAvailable(available []catalog.Model) []catalog.Model {
 	var out []catalog.Model
 	seen, names := map[string]bool{}, p.ModelNames()
+	kindOf := p.modelKinds()
 	add := func(m catalog.Model) {
 		own := p.OwnModelID(m.ID)
 		// what the user said of it first, by the id it is listed by
 		// (ModelKind), then what its list or id says
-		switch k := p.ModelKind(p.ListedModelID(own)); {
+		switch k := kindOf(p.ListedModelID(own)); {
 		case k == KindSpeech || k == KindTranscription:
 			m.Serves = k
 		case k != "":
@@ -48,7 +49,7 @@ func (p Provider) AudioModelsWithAvailable(available []catalog.Model) []catalog.
 		case p.IsPlugin() || m.Serves == "":
 			// a plugin's word on what its model gives stands over its
 			// id (PluginServing, #8663)
-			m.Serves = p.ServesOf(own)
+			m.Serves = p.servesOfKind(kindOf(own), own)
 		}
 		if m.Serves != catalog.ServesSpeech && m.Serves != catalog.ServesTranscription {
 			return

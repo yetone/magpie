@@ -62,6 +62,27 @@ func (p Provider) ModelKind(model string) string {
 	return modelKindIn(heldSettings(), p.ID, model)
 }
 
+// modelKinds is ModelKind with whether p marks kinds and the settings'
+// marks read once, for a look at each model of a list: each ModelKind
+// asked for p's URLs and copied the whole settings.
+func (p Provider) modelKinds() func(model string) string {
+	if !p.MarksKinds() {
+		return noKind
+	}
+	kinds := heldSettings().ModelKinds
+	if len(kinds) == 0 {
+		return noKind
+	}
+	// the id alone: a closure over p puts the whole Provider on the heap
+	pid := p.ID
+	return func(model string) string {
+		if k := kinds[pid+"/"+model]; isKind(k) {
+			return k
+		}
+		return ""
+	}
+}
+
 func modelKindIn(s settings.Settings, pid, model string) string {
 	if k := s.ModelKinds[pid+"/"+model]; isKind(k) {
 		return k
@@ -75,7 +96,15 @@ func modelKindIn(s settings.Settings, pid, model string) string {
 // else what its plugin says it gives (PluginServing, #8663), else
 // catalog.ServesOf(model).
 func (p Provider) ServesOf(model string) string {
-	switch k := p.ModelKind(model); k {
+	return p.servesOfKind(p.ModelKind(model), model)
+}
+
+func noKind(string) string { return "" }
+
+// servesOfKind is ServesOf with the user's word on the model, k, read
+// already.
+func (p Provider) servesOfKind(k, model string) string {
+	switch k {
 	case KindSpeech, KindTranscription:
 		return k
 	case KindImage, KindVideo:
