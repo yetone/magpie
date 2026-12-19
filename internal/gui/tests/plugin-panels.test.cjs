@@ -93,6 +93,16 @@ async function frameReady(page, tok) {
   for (let i = 0; i < 100 && !frameOf(page, tok); i++) await page.waitForTimeout(50);
   return frameOf(page, tok);
 }
+// the frame now in sel once ok holds in it: a frame the page drew again
+// (a redraw of the editor it is in) is left for the one that took its place
+async function panelIn(page, sel, ok, arg) {
+  let last;
+  for (let i = 0; i < 10; i++) {
+    const f = await (await page.locator(sel).elementHandle()).contentFrame();
+    try { await f.waitForFunction(ok, arg, { timeout: 2000 }); return f; } catch (e) { last = e; }
+  }
+  throw last;
+}
 const fits = (page, sel) => page.evaluate((sel) => { const v = document.querySelector(sel); return v.scrollWidth <= v.clientWidth + 1; }, sel);
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -175,12 +185,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.ok(await spendHead.isVisible(), `${where}: the panel's heading shows`);
 
         // a provider's editor: the note panel knows which provider it is in
+        // opened by its row, as the reader does: an editor opened beside the
+        // page's own state was closed by the page's next draw (after a lazy
+        // module), taking the panel's frame with it (#8078)
         await page.evaluate(() => show("providers"));
-        await page.waitForFunction(() => providers?.providers?.length === 1);
-        await page.evaluate(() => openModal(renderEditor(providers.providers[0])));
-        const notes = await frameReady(page, NOTES);
+        const row = page.locator('.row.provider[data-id="openai"]');
+        await row.waitFor();
+        await row.click();
+        await page.mouse.move(0, 0);
+        await page.locator("#modal .ebody").waitFor();
+        const notes = await panelIn(page, '#modal .plugin-slot[data-slot="provider"] iframe', () => window.magpie?.context?.provider?.id === "openai" && !!document.querySelector("#note"));
         assert.equal(await page.locator('#modal .plugin-slot[data-slot="provider"] iframe').getAttribute("sandbox"), "allow-scripts", where);
-        await notes.waitForFunction(() => window.magpie.context?.provider?.id === "openai");
         assert.equal(await notes.evaluate(() => magpie.context.provider.name), "OpenAI", where);
         await notes.locator("#note").fill("work account");
         await notes.locator("#saved").filter({ hasText: "Saved" }).waitFor();

@@ -150,15 +150,23 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // the panels known before an editor opens, as in the app
         await page.waitForTimeout(300);
 
+        // each editor opened by its row, as the reader does: one opened
+        // beside the page's own state is closed or drawn again by the
+        // page's next draw, its panel's frame with it (#8078)
+        const edit = async (id) => {
+          await page.locator(`.row.provider[data-id="${id}"] .who`).click();
+          await page.mouse.move(0, 0);
+          await page.locator(`#modal .editor`).waitFor();
+        };
         // Kimi's editor: not Marvis's provider, no panel
-        await page.evaluate(() => openModal(renderEditor(providers.providers.find((p) => p.id === "kimi-code-cn"))));
-        await page.locator("#modal .editor").waitFor();
+        await edit("kimi-code-cn");
         await page.waitForTimeout(200);
         assert.equal(await page.locator('#modal .plugin-panel[data-panel="plugin-marvis-0"]').count(), 0, "Marvis's panel in Kimi's editor");
         await page.evaluate(() => closeModal());
+        await page.waitForFunction(() => document.querySelector("#modal").hidden);
 
         // Marvis's own: the panel, as a row
-        await page.evaluate(() => openModal(renderEditor(providers.providers.find((p) => p.id === "marvis"))));
+        await edit("marvis");
         const sec = page.locator('#modal .plugin-panel[data-panel="plugin-marvis-0"]');
         await sec.waitFor();
         await page.waitForFunction(() => { const f = document.querySelector('#modal .plugin-panel[data-panel="plugin-marvis-0"] iframe'); return f && f.getBoundingClientRect().height > 20; });
@@ -183,8 +191,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.ok(g.body.w >= g.grid.w * 0.5, "the panel in the fields' column, full width: " + where);
         assert.ok(g.head.t >= g.body.t - 1 && g.head.t <= g.body.t + 20, "the title beside the panel: " + where);
 
-        // nothing in the panel cut
-        const frame = page.frames().find((f) => f.url().includes(TOK));
+        // nothing in the panel cut: the frame in the editor now, drawn
+        const frame = await page.locator('#modal .plugin-panel[data-panel="plugin-marvis-0"] iframe').elementHandle().then((h) => h.contentFrame());
+        await frame.waitForSelector("#open");
         const cut = await frame.evaluate(() => {
           const b = document.getElementById("open").getBoundingClientRect();
           return { spill: document.documentElement.scrollWidth - document.documentElement.clientWidth, right: b.right, bottom: b.bottom, w: innerWidth, h: innerHeight };
