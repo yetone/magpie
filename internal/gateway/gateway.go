@@ -3363,6 +3363,7 @@ func (s *Server) gemini(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	raw := body // as sent, for a model asked on Google's API as is
 	// one spelling, for what reads the body after — the images a model
 	// that can't see is shown in words of (image_input.go) too (#934)
 	body = geminiCamel(body)
@@ -3377,6 +3378,12 @@ func (s *Server) gemini(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	noteAsked(r.Context(), model)
+	// a Gemini Transcribe model is asked on Google's own generateContent
+	// as sent, its audioTranscriptionConfig in it, never as a chat (#10730)
+	if (method == "generateContent" || method == "streamGenerateContent") && geminiTranscribeAsked(model) {
+		s.serveGeminiTranscribe(w, r, model, raw, false, method == "streamGenerateContent")
+		return
+	}
 	var stream bool
 	switch method {
 	case "generateContent":
