@@ -28,6 +28,14 @@ import (
 // The provider package groups models by it, and the catalog finds a model
 // models.dev lists under another spelling by it (normalFor).
 func SameModel(id string) string {
+	k, _ := sameModelDated(id)
+	return k
+}
+
+// sameModelDated is SameModel with the snapshot date it took off the id,
+// "" for none: deepseek-v4-1-flash-261214 is deepseek-v4-1-flash and
+// 261214 (Release reads it).
+func sameModelDated(id string) (string, string) {
 	k := strings.ToLower(strings.TrimSpace(id))
 	if i := strings.LastIndex(k, "/"); i >= 0 {
 		k = k[i+1:]
@@ -49,9 +57,9 @@ func SameModel(id string) string {
 		k = string(b)
 	}
 	if i := strings.LastIndexAny(k, "-@"); i > 0 && snapshotDate(k[i+1:]) {
-		k = k[:i]
+		return k[:i], k[i+1:]
 	}
-	return k
+	return k, ""
 }
 
 // snapshotDate is whether s is the date a vendor dates a snapshot of a
