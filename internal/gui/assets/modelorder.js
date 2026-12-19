@@ -25,6 +25,9 @@
 // menu (modelAPIPick) and its proxy (modelProxyPick), with its tag, and
 // Model settings… on it alone (modelsheet.js).
 
+// proxyName
+import "./signsheets.js";
+
 // the makers, in the order their groups go, by the logo the server names
 const MAKERS = {
   "claude-color": "Anthropic", openai: "OpenAI", "gemini-color": "Google", "deepseek-color": "DeepSeek", xai: "xAI",

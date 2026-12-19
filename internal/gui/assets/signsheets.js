@@ -5,6 +5,20 @@
 // riskNoteOf
 import "./riskmark.js";
 
+// A Copilot account with data residency signs in at <name>.ghe.com (#723).
+const GHE_HOST = /^(https?:\/\/)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.ghe\.com\/?$/i;
+
+// A sign-in goes through its account's proxy (#1663); another can be
+// picked. proxyShown hides the name and password. modelorder.js names
+// proxies too, and imports this file for it.
+window.proxyShown = function (u) {
+  if (String(u || "").startsWith("@")) return savedProxyName(u);
+  return String(u || "").replace(/^([a-z][a-z0-9+.-]*:\/\/)[^@/]*@/i, "$1");
+};
+window.proxyName = function (v) {
+  return !v ? t("Global proxy") : v === "direct" ? t("Direct") : proxyShown(v);
+};
+
 // Copilot's enterprise on GHE.com: its host, asked before its sign-in starts
 window.copilotGHESheet = function () {
   const box = el("div", "signing copilot-ghe");

@@ -13121,14 +13121,7 @@ function cancelSignIn() {
 }
 
 // A sign-in goes through its account's proxy (#1663); another can be
-// picked. proxyShown hides the name and password.
-function proxyShown(u) {
-  if (String(u || "").startsWith("@")) return savedProxyName(u);
-  return String(u || "").replace(/^([a-z][a-z0-9+.-]*:\/\/)[^@/]*@/i, "$1");
-}
-function proxyName(v) {
-  return !v ? t("Global proxy") : v === "direct" ? t("Direct") : proxyShown(v);
-}
+// picked: proxyShown and proxyName are in signsheets.js.
 
 // signProxy: the proxy a sign-in goes through and its Test (signsheets.js).
 // Loaded late, they fill acts in place: a redraw would swap the buttons
@@ -13138,9 +13131,6 @@ function signProxy(sub, tt, acts = el("span", "acts")) {
   tt.append(acts);
   import("./signsheets.js").then(() => acts.isConnected && signProxyRow(sub, tt, acts, 1), () => {});
 }
-
-// A Copilot account with data residency signs in at <name>.ghe.com (#723).
-const GHE_HOST = /^(https?:\/\/)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.ghe\.com\/?$/i;
 
 // copilotHostSwitch: the link from a Copilot sign-in to the other place it
 // can be — an enterprise's GHE.com, or back to github.com.
