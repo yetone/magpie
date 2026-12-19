@@ -872,6 +872,31 @@ func capNear(q SubscriptionQuota, caps WindowCaps, points float64, now time.Time
 	return false
 }
 
+func withCappedWindows(src []QuotaWindow) []QuotaWindow {
+	if src == nil {
+		return nil
+	}
+	ws := make([]QuotaWindow, len(src))
+	for i, w := range src {
+		// a pool's own window holds its models (allowanceOf)
+		pool := w.PoolWindow() && HasPoolMembers(src, w)
+		w.Capped = (!w.Aside || pool) && !w.Unlimited
+		w.CapsSome = w.Capped && (w.Model != "" || w.matches != nil || pool)
+		// set aside, it still holds at a cap the user set on it
+		// before (allowanceOf), and at no other
+		w.OwnCap = w.Aside && !w.Unlimited && !w.Text && w.Model == "" && !pool
+		w.Capped = w.Capped || w.OwnCap
+		if w.Capped {
+			w.CapID = WindowCapID(w.Name)
+		}
+		if pool {
+			w.CapID = WindowCapID(w.LineName())
+		}
+		ws[i] = w
+	}
+	return ws
+}
+
 // WithCapped is m with Capped set on each window an account's usage cap
 // counts, for the GUI to mark the cap and say an account is held at it as
 // routing does — a window one model's own counts for that model, so it is
@@ -880,28 +905,23 @@ func capNear(q SubscriptionQuota, caps WindowCaps, points float64, now time.Time
 func WithCapped(m map[string]SubscriptionQuota) map[string]SubscriptionQuota {
 	out := make(map[string]SubscriptionQuota, len(m))
 	for u, q := range m {
-		ws := make([]QuotaWindow, len(q.Windows))
-		for i, w := range q.Windows {
-			// a pool's own window holds its models (allowanceOf)
-			pool := w.PoolWindow() && HasPoolMembers(q.Windows, w)
-			w.Capped = (!w.Aside || pool) && !w.Unlimited
-			w.CapsSome = w.Capped && (w.Model != "" || w.matches != nil || pool)
-			// set aside, it still holds at a cap the user set on it
-			// before (allowanceOf), and at no other
-			w.OwnCap = w.Aside && !w.Unlimited && !w.Text && w.Model == "" && !pool
-			w.Capped = w.Capped || w.OwnCap
-			if w.Capped {
-				w.CapID = WindowCapID(w.Name)
-			}
-			if pool {
-				w.CapID = WindowCapID(w.LineName())
-			}
-			ws[i] = w
-		}
-		if q.Windows != nil {
-			q.Windows = ws
-		}
+		q.Windows = withCappedWindows(q.Windows)
 		out[u] = q
+	}
+	return out
+}
+
+// WithCappedList is WithCapped over a slice of cards (GET /api/usage/quotas),
+// leaving remote magpie cards untouched; used so key-plan rows on the
+// Providers page (#10768) mark and set per-window caps identically to
+// subscription account rows.
+func WithCappedList(qs []SubscriptionQuota) []SubscriptionQuota {
+	out := make([]SubscriptionQuota, len(qs))
+	for i, q := range qs {
+		if q.From == "" && len(q.Windows) > 0 {
+			q.Windows = withCappedWindows(q.Windows)
+		}
+		out[i] = q
 	}
 	return out
 }

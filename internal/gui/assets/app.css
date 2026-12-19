@@ -4293,6 +4293,8 @@ body.panel .row.provider.pv-added::before { border-radius: 10px; }
 .acc .aq { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding-left: 25px; font-size: 10.5px; color: var(--muted); min-height: 14px; }
 /* its refresh always shown, after its plan on the line that never wraps: on the readings' line it added a line where the meters filled it (the owner asked for a button here) */
 .acc-line > .quota-refresh { width: 14px; margin: 0 0 0 -5px; opacity: 1; }
+.accts.keys .acc > .quota-refresh { width: 22px; height: 22px; margin: 0; border-radius: 5px; color: var(--muted); opacity: 1; flex: none; }
+.accts.keys .acc > .quota-refresh:hover { color: var(--fg); background: var(--pill-hover); }
 .acc .aq-w { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; max-width: 100%; white-space: nowrap; }
 /* a window named for a long model ends in an ellipsis inside the row,
    its meter and its own cap wrapping under it whole (chen on Discord) */

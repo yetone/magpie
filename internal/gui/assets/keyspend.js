@@ -219,6 +219,118 @@ function keySpendLine(k) {
   return line;
 }
 
+// A key's plan allowance from Usage/Routing's shared quotas array (OpenCode Go,
+// GLM Coding Plan, Kimi Code, MiniMax, etc., #10768): drawn with the same
+// accountQuota() meters, per-window cap picker, and refresh button that Codex
+// and Claude account rows use.
+const keyQuotaWatched = new WeakSet();
+function keyQuotaCard(p, k) {
+  if (featuresOff.has("usage") || !Array.isArray(quotas)) return null;
+  const mine = quotas.filter((q) => !q.from && q.provider === p.id && (!q.kind || q.kind === "plan")
+    && (q.windows?.length || (k.usageCap && q.error && !q.balance && !q.balanceParts?.length)));
+  if (!mine.length) return null;
+  const pick = (list) => list.find((q) => q.windows?.length) || list[0] || null;
+  const byKey = mine.filter((q) => q.key === k.id);
+  if (byKey.length) return pick(byKey);
+  const shown = keyShown(k);
+  const byUser = mine.filter((q) => !q.key && q.user && q.user === shown);
+  if (byUser.length && (p.keyList || []).filter((x) => keyShown(x) === shown).length === 1) return pick(byUser);
+  const unnamed = mine.filter((q) => !q.key && !q.user);
+  if (unnamed.length && (p.keyList?.length === 1 || (k.on && (p.keyList || []).filter((x) => x.on).length === 1))) return pick(unnamed);
+  return null;
+}
+function keyQuotaNorm(card, usageCap) {
+  if (!usageCap || !card?.windows?.length || !card.windows.some((w) => w.capped == null && w.capId == null)) return card;
+  return {
+    ...card,
+    windows: card.windows.map((w) => {
+      if (w.capped != null || w.capId != null) return w;
+      const capped = !w.aside && !w.unlimited;
+      const ownCap = !!(w.aside && !w.unlimited && !w.text);
+      const capId = (capped || ownCap) && w.name ? String(w.name).trim().toLowerCase() : "";
+      return { ...w, capped: capped || ownCap, ownCap, capId };
+    }),
+  };
+}
+function keyQuotaRefreshTarget(p, k, card) {
+  const active = (p.keyList || []).filter((x) => x.on).length;
+  if (card) {
+    if (card.key) return { provider: card.provider, user: active > 1 ? keyShown(k) : "" };
+    return { provider: card.provider, user: card.user || "" };
+  }
+  return { provider: p.id, user: active > 1 ? keyShown(k) : "" };
+}
+function keyQuotaPaint(row, p, k) {
+  if (featuresOff.has("usage")) {
+    row.querySelector(":scope > .quota-refresh")?.remove();
+    row.querySelector(":scope > .aq")?.remove();
+    row.classList.remove("with-aq");
+    return false;
+  }
+  const loading = quotas === null && !!quotasLoading;
+  if (loading && !keyQuotaWatched.has(quotasLoading)) {
+    keyQuotaWatched.add(quotasLoading);
+    quotasLoading.then(() => globalThis.markKeyQuotas?.(), () => {});
+  }
+  const card = keyQuotaCard(p, k);
+  const canRefresh = !p.off && k.on && (card || (k.usageCap && Array.isArray(quotas)));
+  const oldBtn = row.querySelector(":scope > .quota-refresh");
+  if (canRefresh) {
+    const target = keyQuotaRefreshTarget(p, k, card), key = usageAcctKey(target);
+    if (!oldBtn || oldBtn.dataset.key !== key) {
+      oldBtn?.remove();
+      const b = quotaRefresh(target, () => {
+        if (card?.key && Array.isArray(quotas)) {
+          quotas = quotas.filter((x) => !(x.provider === p.id && x.key === k.id && usageAcctKey(x) !== key));
+        }
+        globalThis.markKeyQuotas?.();
+      });
+      b.classList.remove("reading");
+      b.title = t("Read this card again");
+      const anchor = row.querySelector(":scope > .key-edit") || row.querySelector(":scope > .copy") || row.querySelector(":scope > .n");
+      anchor ? anchor.after(b) : row.prepend(b);
+    }
+  } else {
+    oldBtn?.remove();
+  }
+  const hasMeters = !!(card && !card.error && card.windows?.length);
+  if (row.querySelector(":scope > .aq .aq-set.open")) return hasMeters;
+  row.querySelector(":scope > .aq")?.remove();
+  if (loading && k.usageCap && k.on && !p.off) {
+    const aq = accountQuota(null, k.id);
+    const acts = row.querySelector(":scope > .key-acts");
+    acts ? acts.after(aq) : row.append(aq);
+    row.classList.add("with-aq");
+    return false;
+  }
+  if (!card) {
+    row.classList.remove("with-aq");
+    return false;
+  }
+  const norm = keyQuotaNorm(card, k.usageCap);
+  const aq = accountQuota({ [k.id]: norm }, k.id,
+    k.usageCap ? (w) => windowCapOf(p, k.id, w) : () => 0,
+    k.usageCap ? (m, w) => windowCapMeter(m, p, k.id, w) : null, p.id);
+  if (card.until && !card.error) aq.append(Object.assign(planSpan({ until: card.until }), { className: "aq-until" }));
+  const acts = row.querySelector(":scope > .key-acts");
+  acts ? acts.after(aq) : row.append(aq);
+  row.classList.add("with-aq");
+  return hasMeters;
+}
+window.markKeyQuotas = function () {
+  for (const list of document.querySelectorAll(".editor .accts.keys[data-provider]")) {
+    const p = provById(list.dataset.provider);
+    if (!p) continue;
+    for (const row of list.querySelectorAll(":scope > .acc[data-account-id]")) {
+      const k = keyOf(p, row.dataset.accountId);
+      if (!k) continue;
+      const hasMeters = keyQuotaPaint(row, p, k);
+      const cap = k.usageCap && row.querySelector(":scope > .acap");
+      if (cap) cap.title = accountCapPill(p, k.id, accountCapOf(p, k.id), "", !hasMeters).title;
+    }
+  }
+};
+
 // keySpendFill puts key k's spend cap pill in its row, before the gap, and
 // its held line under the row's other lines
 window.keySpendFill = function (row, p, k) {
@@ -230,12 +342,14 @@ window.keySpendFill = function (row, p, k) {
   row.querySelector(":scope > .key-cap-line")?.remove();
   row.querySelector(":scope > .key-spend-line")?.remove();
   row.querySelectorAll(":scope > .key-model-rest").forEach((x) => x.remove());
+  const hasMeters = keyQuotaPaint(row, p, k);
   const pill = keySpendPill(p, k), gap = row.querySelector(":scope > .grow");
   gap ? gap.before(pill) : row.append(pill);
+  const afterMain = () => row.querySelector(":scope > .key-rest-line") || row.querySelector(":scope > .aq") || row.querySelector(":scope > .key-acts");
   // a key whose usage windows magpie reads takes the usage cap an account
   // does (@wanggenjidev on X): the same pill, the same note when held
   if (k.usageCap) {
-    const cp = accountCapPill(p, k.id, accountCapOf(p, k.id), "", true);
+    const cp = accountCapPill(p, k.id, accountCapOf(p, k.id), "", !hasMeters);
     pill.before(cp);
     if (k.capHeld) {
       const h = k.capHeld, back = h.back ? Date.parse(h.back) : 0;
@@ -246,14 +360,14 @@ window.keySpendFill = function (row, p, k) {
       if (h.free?.length) n.title = t("A usage window is at {n}%, past this key's {cap}% cap, so magpie sends its paid models' requests to the next key or a fallback until it renews. Its free models still use this key: {models}", { n: Math.round(h.used), cap: h.cap, models: h.free.join(", ") });
       const cl = el("div", "key-rest-line key-cap-line");
       cl.append(n);
-      const at = row.querySelector(":scope > .key-rest-line") || row.querySelector(":scope > .key-acts");
+      const at = afterMain();
       at ? at.after(cl) : row.append(cl);
       if (!h.free?.length) row.classList.add("resting");
     }
   }
   const line = keySpendLine(k);
   if (line) {
-    const at = row.querySelector(":scope > .key-rest-line") || row.querySelector(":scope > .key-acts");
+    const at = afterMain();
     at ? at.after(line) : row.append(line);
     if (k.spend?.held) row.classList.add("resting");
   }
@@ -266,6 +380,6 @@ window.keySpendFill = function (row, p, k) {
     l.classList.add("key-model-rest");
     return l;
   });
-  const ls = row.querySelectorAll(":scope > .key-rest-line"), at = ls[ls.length - 1] || row.querySelector(":scope > .key-acts");
+  const ls = row.querySelectorAll(":scope > .key-rest-line"), at = ls[ls.length - 1] || row.querySelector(":scope > .aq") || row.querySelector(":scope > .key-acts");
   at ? at.after(...lines) : row.append(...lines);
 };

@@ -858,6 +858,7 @@ function markBalances() {
     b.dataset.amount = amount;
     sub.append(b);
   }
+  globalThis.markKeyQuotas?.();
 }
 
 // the keys' sum's tooltip: an account several keys share counted once
@@ -7260,6 +7261,7 @@ const QUOTA_RANGES = [["off", "Off", "No curves on the cards"], ["2d", "2 days",
 // renderQuotaTrend: the allowances' head's pick of the curves' range, there
 // once some account has readings to draw
 function renderQuotaTrend() {
+  globalThis.markKeyQuotas?.();
   const b = $("#quotaTrend");
   if (!b || b.nextElementSibling?.classList.contains("qt-days")) return;
   b.hidden = !quotas?.some((q) => !q.error && (quotaLines(q).length || q.balanceTrend?.points?.length > 1));

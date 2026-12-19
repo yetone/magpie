@@ -511,3 +511,48 @@ func TestKeyTakesUsageCap(t *testing.T) {
 		t.Fatal("held below its cap")
 	}
 }
+
+func TestWithCappedListMarksKeyPlanWindows(t *testing.T) {
+	in := []SubscriptionQuota{
+		{
+			Provider: "opencode-go",
+			Key:      "k1",
+			User:     "Main",
+			Windows: []QuotaWindow{
+				{Name: "5 hours", Used: 37},
+				{Name: "7 days", Used: 24},
+				{Name: "Month", Used: 18},
+				{Name: "Bonus", Used: 10, Aside: true},
+				{Name: "Free", Unlimited: true},
+			},
+		},
+		{
+			Provider: "office/opencode-go",
+			From:     "office",
+			Windows:  []QuotaWindow{{Name: "5 hours", Used: 50}},
+		},
+	}
+	got := WithCappedList(in)
+	if len(got) != 2 {
+		t.Fatalf("got %d cards, want 2", len(got))
+	}
+	ws := got[0].Windows
+	for i, wantID := range []string{"5 hours", "7 days", "month"} {
+		if !ws[i].Capped || ws[i].OwnCap || ws[i].CapID != wantID {
+			t.Errorf("window %d: got capped=%v ownCap=%v capId=%q, want true/false/%q", i, ws[i].Capped, ws[i].OwnCap, ws[i].CapID, wantID)
+		}
+	}
+	if !ws[3].Capped || !ws[3].OwnCap || ws[3].CapID != "bonus" {
+		t.Errorf("aside window: got capped=%v ownCap=%v capId=%q", ws[3].Capped, ws[3].OwnCap, ws[3].CapID)
+	}
+	if ws[4].Capped || ws[4].CapID != "" {
+		t.Errorf("unlimited window should stay uncapped: %+v", ws[4])
+	}
+	if got[1].Windows[0].Capped || got[1].Windows[0].CapID != "" {
+		t.Errorf("remote card should stay untouched: %+v", got[1].Windows[0])
+	}
+	// original slice must not be mutated
+	if in[0].Windows[0].Capped || in[0].Windows[0].CapID != "" {
+		t.Errorf("input mutated: %+v", in[0].Windows[0])
+	}
+}
