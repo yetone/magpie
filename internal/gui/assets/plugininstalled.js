@@ -181,7 +181,9 @@ window.pmUpdates = function (body, { outdated, shownName, busy, checking, act, u
   bar.append(el("span", "pm-dot"), el("span", "grow", outdated.length === 1
     ? t("A newer version of {name} is out", { name: names })
     : t("Newer versions of {n} plugins are out: {names}", { n: outdated.length, names })));
-  const up = el("button", "pm-act pm-up", busy.has("*") ? t("Updating…") : t("Update all ({n})", { n: outdated.length }));
+  // only an update says Updating: a batch removal or switch-off holds the
+  // button too, and said Updating beside Removing (cxzlw on Discord)
+  const up = el("button", "pm-act pm-up", busy.get("*") === "update" ? t("Updating…") : t("Update all ({n})", { n: outdated.length }));
   up.type = "button";
   up.disabled = busy.size > 0 || checking;
   up.onclick = () => act("*", "update", {}, () => status(t("Plugins updated"), "ok"));

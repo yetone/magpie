@@ -2,7 +2,9 @@
 // gandli on X: on Plugins › Installed, provider plugins with no sign-in or
 // gateway calls for 30+ days get a banner above the list to batch disable or
 // batch remove them with a per-plugin checklist confirmation. Every language,
-// Chromium and WebKit, narrow and wide windows.
+// Chromium and WebKit, narrow and wide windows. While a batch removal runs,
+// only its own button says so: the updates bar's button is held, not
+// "Updating…" (cxzlw on Discord).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -18,7 +20,7 @@ function makePlugins() {
     { spec: "@magpie-community/opencode-old-auth@latest", ownName: "Old Auth", version: "0.1.2", providers: ["Old"], moved: [], named: true, idle: { reason: "unsigned", days: 45 } },
     { spec: "@magpie-community/opencode-stale-auth@latest", ownName: "Stale Auth", version: "0.2.0", providers: ["Stale"], moved: ["cursor"], named: true, idle: { reason: "unused", days: 34 } },
     { spec: "@magpie-community/opencode-off-auth@latest", ownName: "Already Off", version: "0.1.0", off: true, providers: [], moved: [], named: true, idle: { reason: "unsigned", days: 60 } },
-    { spec: "@magpie-community/opencode-active-auth@latest", ownName: "Active Auth", version: "0.3.0", providers: ["Active"], moved: [], named: true },
+    { spec: "@magpie-community/opencode-active-auth@latest", ownName: "Active Auth", version: "0.3.0", latest: "0.4.0", providers: ["Active"], moved: [], named: true },
   ];
 }
 
@@ -40,6 +42,7 @@ function serve(lang, state, calls) {
     }
     if (url.pathname === "/api/plugins/batch-remove") {
       const { specs } = req.postDataJSON();
+      await state.held;
       calls.push(["batch-remove", specs]);
       state.plugins = state.plugins.filter((p) => !specs.includes(p.spec));
       return json({ plugins: state.plugins, bun: true, bunVersion: "1.4.2", movable: [], leftovers: [], jsRoutings: [] });
@@ -106,7 +109,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         w("{names} stops working until the plugin is installed again. Its accounts are kept.").replace("{names}", cursor));
       const goRm = ask.locator(".pm-idle-foot .pm-act");
       assert.equal((await goRm.textContent()).trim(), w("Remove {n} plugins").replace("{n}", "3"));
+      let let_go;
+      state.held = new Promise((r) => { let_go = r; });
       await goRm.click();
+      // while it runs: Removing on its own button, the update button held
+      // and still saying what it does
+      await page.waitForFunction(() => document.querySelector("#view-plugins .pm-idle-rm")?.disabled);
+      assert.equal((await bar.locator(".pm-idle-rm").textContent()).trim(), w("Removing…"));
+      const up = view.locator(".pm-updates .pm-up");
+      assert.equal((await up.textContent()).trim(), w("Update all ({n})").replace("{n}", "1"));
+      assert.equal(await up.isDisabled(), true);
+      let_go();
       await bar.waitFor({ state: "detached" });
       assert.equal(await view.locator(".pm-row").count(), 1);
       assert.deepEqual(calls[1], ["batch-remove", [
