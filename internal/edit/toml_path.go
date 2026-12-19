@@ -158,6 +158,71 @@ func GetTOMLText(path, keyPath string) (TOMLText, bool) {
 	return TOMLText{Text: strings.Join(body, "\n"), Table: true}, true
 }
 
+// TOMLTree captures complete table blocks, in file order, including
+// descendants separated by other tables.
+func TOMLTree(path, keyPath string) (string, error) {
+	raw, err := Read(path)
+	if err != nil {
+		return "", err
+	}
+	lines := splitLines(string(raw))
+	blocks, err := tomlTreeBlocks(lines, keyPath)
+	if err != nil {
+		return "", err
+	}
+	var tree []string
+	for _, t := range blocks {
+		tree = append(tree, lines[t.from:tomlLead(lines, t)]...)
+	}
+	return strings.Join(trimBlank(withoutNotes(tree)), "\n"), nil
+}
+
+func tomlTreeBlocks(lines []string, keyPath string) ([]tomlTableSpan, error) {
+	doc, err := parseTOMLFile(lines)
+	if err != nil {
+		return nil, err
+	}
+	parts := tomlPathParts(keyPath)
+	var blocks []tomlTableSpan
+	for _, t := range doc.tables {
+		hp := tomlHeaderParts(t.name)
+		if len(hp) >= len(parts) && slices.Equal(hp[:len(parts)], parts) {
+			blocks = append(blocks, t)
+		}
+	}
+	return blocks, nil
+}
+
+// ReplaceTOMLTree removes the same blocks TOMLTree captures and puts the
+// snapshot (empty to delete) at the first block in one validated write.
+func ReplaceTOMLTree(path, keyPath, tree string) error {
+	raw, err := Read(path)
+	if err != nil {
+		return err
+	}
+	lines := splitLines(string(raw))
+	blocks, err := tomlTreeBlocks(lines, keyPath)
+	if err != nil {
+		return err
+	}
+	if len(blocks) == 0 {
+		if tree != "" {
+			return fmt.Errorf("%s: missing TOML table %s", path, keyPath)
+		}
+		return nil
+	}
+	var out []string
+	start := 0
+	for i, t := range blocks {
+		out = append(out, lines[start:t.from]...)
+		if i == 0 && tree != "" {
+			out = append(out, splitLines(tree)...)
+		}
+		start = tomlLead(lines, t)
+	}
+	return writeTOML(path, append(out, lines[start:]...))
+}
+
 // SetTOML sets key paths in a TOML file, in one write. A value may be a
 // string, a number, a boolean, a slice or map of them, JSON text (a
 // json.RawMessage, its objects' keys in the order it has them) or a

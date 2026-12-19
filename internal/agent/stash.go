@@ -134,8 +134,13 @@ func stashWrite(m map[string]string) error {
 }
 
 func stash(kv map[string]string) {
+	_ = stashSave(kv)
+}
+
+// stashSave lets callers abort before overwriting the original config.
+func stashSave(kv map[string]string) error {
 	if kv = genStash(kv); len(kv) == 0 {
-		return
+		return nil
 	}
 	stashMu.Lock()
 	defer stashMu.Unlock()
@@ -147,7 +152,7 @@ func stash(kv map[string]string) {
 			m[k] = v
 		}
 	}
-	stashWrite(m)
+	return stashWrite(m)
 }
 
 // forget drops stashed values without restoring them.

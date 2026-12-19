@@ -767,10 +767,24 @@ func codexIn(at place) *Agent {
 		// a table of the user's own under magpie's id is kept as written,
 		// for dropOwnTable to put back as Codex leaves magpie: Codex keys
 		// its threads on the id, so magpie's has to be there meanwhile
-		if t, err := edit.GetTOMLTable(path, "model_providers."+magpieID); err == nil && t != nil && !ownTable(t) && stashShared()[at.key(codexTableWasKey)] == "" {
-			if was, ok := edit.GetTOMLText(path, "model_providers."+magpieID); ok {
-				b, _ := json.Marshal(was)
-				stash(map[string]string{at.key(codexTableWasKey): string(b)})
+		table := "model_providers." + magpieID
+		if key := at.key(codexTableWasKey); stashShared()[key] == "" {
+			t, err := edit.GetTOMLTable(path, table)
+			if err != nil {
+				return err
+			}
+			// A child header alone implicitly defines the provider.
+			if t == nil || !ownTable(t) {
+				was, err := edit.TOMLTree(path, table)
+				if err != nil {
+					return err
+				}
+				if was != "" {
+					b, _ := json.Marshal(was)
+					if err := stashSave(map[string]string{key: string(b)}); err != nil {
+						return fmt.Errorf("codex: save provider snapshot: %w", err)
+					}
+				}
 			}
 		}
 		kvs := codexProviderTable(at.v1(), keptBearerToken("model_providers."+magpieID), codexProviderName(at, path, "model_providers."+magpieID))
@@ -1698,25 +1712,27 @@ func codexIn(at place) *Agent {
 		} else {
 			stash(map[string]string{at.key(codexNameKey): t["name"]})
 		}
-		// its own tables under it too ([model_providers.magpie.http_headers])
-		names, _ := edit.TOMLTables(path)
-		for _, n := range names {
-			if strings.HasPrefix(n, table+".") {
-				if err := edit.DelTOMLTable(path, n); err != nil {
+		// Restore the entire provider in one write, so a failed restore
+		// leaves both the owned table and its snapshot available for retry.
+		raw := stashShared()[at.key(codexTableWasKey)]
+		var tree string
+		if raw != "" {
+			if err := json.Unmarshal([]byte(raw), &tree); err != nil {
+				// Earlier versions saved only the body of the parent table.
+				var was edit.TOMLText
+				if err := json.Unmarshal([]byte(raw), &was); err != nil {
 					return err
 				}
+				if !was.Table {
+					return fmt.Errorf("codex: invalid provider snapshot")
+				}
+				tree = "[" + table + "]\n" + was.Text
 			}
 		}
-		if err := edit.DelTOML(path, table); err != nil {
+		if err := edit.ReplaceTOMLTree(path, table, tree); err != nil {
 			return err
 		}
-		if raw := stashShared()[at.key(codexTableWasKey)]; raw != "" {
-			var was edit.TOMLText
-			if json.Unmarshal([]byte(raw), &was) == nil && was.Text != "" {
-				if err := edit.SetTOML(path, edit.KV{Path: table, Value: was}); err != nil {
-					return err
-				}
-			}
+		if raw != "" {
 			forget(at.key(codexTableWasKey))
 		}
 		log.Printf("codex: took magpie's [%s] out of %s, Codex disconnected and no thread on it", table, path)

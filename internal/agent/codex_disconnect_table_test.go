@@ -159,3 +159,86 @@ func TestCodexSyncLeavesUsersMagpieTable(t *testing.T) {
 		t.Fatalf("a sync wrote over the user's own magpie table:\n%s", cfg)
 	}
 }
+
+func TestCodexDisconnectRestoresProviderTree(t *testing.T) {
+	const parent = "[model_providers.magpie]\nname = \"magpie\"\nbase_url = \"https://example.org\"\n"
+	const other = "[model_providers.other]\nname = \"neighbor\"\n"
+	for name, extra := range map[string]string{
+		"inline": "query_params = { api-version = \"2025-04-01\" }\n",
+		"subtables": `[model_providers.magpie.query_params]
+api-version = "2025-04-01"
+[model_providers.magpie.http_headers]
+X-Test = "kept"
+[model_providers.magpie.extra.nested]
+value = 3
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			home, read := codexHome(t, chatGPTAuth, parent+extra+other)
+			codexThreads(t, filepath.Join(home, ".codex"), "openai")
+			cx := codex(home)
+			if c, err := cx.ConnectHow(); err != nil || c.How != "joined" {
+				t.Fatalf("connect: %+v %v", c, err)
+			}
+			if err := cx.Leave(); err != nil {
+				t.Fatal(err)
+			}
+			cfg := read()
+			for _, block := range []string{parent, extra, other} {
+				if strings.Count(cfg, block) != 1 {
+					t.Errorf("want one %q in:\n%s", block, cfg)
+				}
+			}
+		})
+	}
+}
+
+func TestCodexDisconnectRestoresLegacyProvider(t *testing.T) {
+	home, read := codexHome(t, chatGPTAuth, dx25Custom)
+	codexThreads(t, filepath.Join(home, ".codex"), "openai")
+	cx := codex(home)
+	if c, err := cx.ConnectHow(); err != nil || c.How != "joined" {
+		t.Fatalf("connect: %+v %v", c, err)
+	}
+	stash(map[string]string{codexTableWasKey: `{"Text":"name = 'legacy'","Table":true}`})
+	if err := cx.Leave(); err != nil {
+		t.Fatal(err)
+	}
+	if cfg := read(); !strings.Contains(cfg, "[model_providers.magpie]\nname = 'legacy'") || stashLoad()[codexTableWasKey] != "" {
+		t.Fatalf("legacy snapshot not restored and cleared:\n%s", cfg)
+	}
+}
+
+func TestCodexDisconnectImplicitProvider(t *testing.T) {
+	const child = "[model_providers.magpie.query_params]\napi-version = 'v1'\n"
+	home, read := codexHome(t, chatGPTAuth, child)
+	codexThreads(t, filepath.Join(home, ".codex"), "openai")
+	cx := codex(home)
+	if _, err := cx.ConnectHow(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(read(), "[model_providers.magpie]") {
+		t.Fatal("missing managed provider")
+	}
+	if err := cx.Leave(); err != nil {
+		t.Fatal(err)
+	}
+	if cfg := read(); strings.TrimSpace(cfg) != strings.TrimSpace(child) {
+		t.Fatalf("want only the original child table, got:\n%s", cfg)
+	}
+}
+
+func TestCodexProviderStashFailure(t *testing.T) {
+	home, read := codexHome(t, chatGPTAuth, "[model_providers.magpie]\nname = 'original'\n")
+	codexThreads(t, filepath.Join(home, ".codex"), "openai")
+	before := read()
+	if err := os.MkdirAll(stashPath(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := codex(home).ConnectHow(); err == nil || !strings.Contains(err.Error(), "save provider snapshot") {
+		t.Errorf("expected snapshot failure, got %v", err)
+	}
+	if got := read(); got != before {
+		t.Fatalf("config changed: %q -> %q", before, got)
+	}
+}
