@@ -493,9 +493,20 @@ func withData(ev, data []byte) []byte {
 	return out
 }
 
+// eventTypeIn is an event's type read where it lies in data, for a
+// reader that only compares it while data is there (phaseTidy.event):
+// topGet's copy of it was one allocation every event of a relayed reply,
+// most of what a Codex turn allocated on its way back.
+func eventTypeIn(data []byte) string {
+	if len(data) >= validMemoMin {
+		return topView(data, "type").String()
+	}
+	return gjson.Get(bytesStr(data), "type").String()
+}
+
 func (t *phaseTidy) event(ev []byte) []byte {
 	data := eventData(ev)
-	typ := topGet(data, "type").String()
+	typ := eventTypeIn(data)
 	if nb, ok := annotatedEvent(typ, data); ok {
 		ev, data = withData(ev, nb), nb
 	}
