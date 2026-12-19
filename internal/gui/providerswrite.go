@@ -34,9 +34,12 @@ var providersOut = sync.Pool{New: func() any { return bufio.NewWriterSize(nil, 3
 // what forty polls allocated.
 func writeProvidersJSON(rw http.ResponseWriter, s providersJSON) ([32]byte, bool) {
 	rows, presets := s.Providers, s.Presets
+	// the rows and presets taken out first: keptProviders copies each row
+	// it is given, and the copy was thrown away at once, a providerJSON a
+	// row every poll
+	s.Providers, s.Presets = nil, nil
 	f := keptProviders(s)
-	s.Providers, f.Providers.Providers = nil, nil
-	s.Presets, f.Providers.Presets = nil, nil
+	f.Providers.Providers, f.Providers.Presets = nil, nil
 	tail, err := json.Marshal(s)
 	keptTail, kerr := json.Marshal(f)
 	v, _ := json.Marshal(Version)
@@ -62,6 +65,7 @@ func writeProvidersJSON(rw http.ResponseWriter, s providersJSON) ([32]byte, bool
 	enc := json.NewEncoder(lineless{out})
 	both := json.NewEncoder(lineless{io.MultiWriter(out, h)})
 	kept := json.NewEncoder(lineless{h})
+	var k providerJSON
 	for i := range rows {
 		if i > 0 {
 			_ = out.WriteByte(',')
@@ -77,7 +81,9 @@ func writeProvidersJSON(rw http.ResponseWriter, s providersJSON) ([32]byte, bool
 		if enc.Encode(&rows[i]) != nil {
 			return [32]byte{}, false
 		}
-		k := keptProvider(rows[i])
+		// one copy for every row that needs one: taken to the encoder, each
+		// row's own was a heap copy of the whole row
+		k = keptProvider(rows[i])
 		if kept.Encode(&k) != nil {
 			return [32]byte{}, false
 		}

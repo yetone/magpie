@@ -45,6 +45,10 @@ func TestMain(m *testing.M) {
 	if os.Getenv(providersWriteAllocEnv) != "" {
 		os.Exit(providersWriteAllocChild())
 	}
+	// started by TestProvidersWriteCopiesNoRow, the same way
+	if os.Getenv(rowsWriteAllocEnv) != "" {
+		os.Exit(rowsWriteAllocChild())
+	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err == nil {
 		addr := l.Addr().String()
