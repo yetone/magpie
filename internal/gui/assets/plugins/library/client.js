@@ -4409,7 +4409,7 @@ magpie.plugin("library", (ctx) => {
       if (many || by) {
         const rh = el("div", "row-head lib-serverhead");
         rh.append(el("span", "label", t("In the library")), el("span", "grow"));
-        if (many) rh.append(sortBy("libServers", NAME_SORTS, fill));
+        if (many) rh.append(testAllBtn(), sortBy("libServers", NAME_SORTS, fill));
         // the rest under ⋯, as the skills' (ryanpascal on Discord)
         if (many && all.length) rh.append(pickButton("servers"));
         rh.append(barMore([
@@ -5507,7 +5507,7 @@ magpie.plugin("library", (ctx) => {
     // The tools its status opens are a line of their own under the row,
     // the row's width (KwenSiu on X: in the name's column they took about
     // half of it, beside nothing)
-    row.append(mark(s.icon, s.transport === "stdio" ? GLYPH.cmd : GLYPH.web), who, toolsEl(s.name), ...(picking ? [] : [callsEl(s)]), ...removeAct(() => confirmRemoveServer(s)),
+    row.append(mark(s.icon, s.transport === "stdio" ? GLYPH.cmd : GLYPH.web), who, toolsEl(s.name), ...(picking ? [] : [callsEl(s), testServerEl(s.name)]), ...removeAct(() => confirmRemoveServer(s)),
       // no agent to give it to: other apps reach it through the router.
       // One kept to this computer isn't offered to another's agents.
       ...(agentless() && !all.length ? [] : [agentChips(withGone(s.local ? all.filter((a) => !a.elsewhere) : all, s.agents, "mcp"), s.agents, chipsChange("servers/agents", s.name, "servers", (x) => serverRow(x, all)), { problems: s.problems, blocked: sseBlocked(s), all: true })]),
@@ -5732,6 +5732,49 @@ magpie.plugin("library", (ctx) => {
   function recheck(name, look) {
     const s = lib.servers.find((x) => x.name === name), e = health.get(name);
     if (s && (!e || e.h)) checkHealth([s], true, look);
+  }
+  // Explicit Test button on each MCP server row and Test all in the
+  // "In the library" header (#10802); health text stays clickable as before.
+  let testingAllServers = false;
+  function paintTest(x) {
+    const boxes = typeof x === "string" ? (page?.querySelectorAll(`.lib-test[data-server="${CSS.escape(x)}"]`) || []) : [x];
+    for (const b of boxes) {
+      const name = b.dataset.server, e = health.get(name);
+      const busy = !!e && !e.h;
+      b.textContent = busy ? t("Testing…") : t("Test");
+      b.disabled = busy;
+      b.title = t("Test the MCP server {name}", { name });
+    }
+  }
+  function testServerEl(name) {
+    const b = button(t("Test"), "lib-test", () => recheck(name, !!health.get(name)?.h?.canLook));
+    b.type = "button";
+    b.dataset.server = name;
+    paintTest(b);
+    return b;
+  }
+  function paintTestAll(node) {
+    const b = node || page?.querySelector(".lib-serverhead .lib-testall");
+    if (!b) return;
+    b.textContent = testingAllServers ? t("Testing…") : t("Test all");
+    b.disabled = testingAllServers;
+    b.classList.toggle("busy", testingAllServers);
+  }
+  async function testAllServers() {
+    if (testingAllServers || !lib?.servers?.length) return;
+    const list = lib.servers.filter((s) => { const e = health.get(s.name); return !e || e.h; });
+    if (!list.length) return;
+    testingAllServers = true;
+    paintTestAll();
+    try { await checkHealth(list, true, false); }
+    finally { testingAllServers = false; paintTestAll(); }
+  }
+  function testAllBtn() {
+    const b = button(t("Test all"), "lib-updall lib-testall", () => testAllServers());
+    b.type = "button";
+    b.title = t("Test every MCP server in the library");
+    paintTestAll(b);
+    return b;
   }
   // Reconnect: the server connected to anew where magpie holds it (the
   // router, Codex's sessions), its tools listed again and given to the
@@ -6051,6 +6094,7 @@ magpie.plugin("library", (ctx) => {
       } else b.title = tip + "\n" + (canSignIn(lib.servers.find((s) => s.name === b.dataset.server)) ? t("Click to sign in") : e.h.canLook ? t("Click to look for their sign-ins in the keychain too (macOS may ask first)") : t("Click to check again"));
     }
     const name = typeof x === "string" ? x : x.dataset.server;
+    paintTest(name);
     for (const box of page.querySelectorAll(`.lib-tools[data-server="${CSS.escape(name)}"]`)) paintTools(box);
   }
 

@@ -874,6 +874,9 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-toolfoot .note { font-size: 11px; color: var(--faint); }
 .lib-toolfoot button.text { height: 22px; font-size: 11.5px; }
 .lib-health.checking::before { animation: lib-health-pulse 1s ease-in-out infinite alternate; }
+/* explicit Test button on each MCP server row (#10802) */
+.lib-server > .lib-test { flex: none; align-self: center; height: 24px; padding: 0 8px; font-size: 12px; white-space: nowrap; }
+.lib-server > .lib-test:disabled { color: var(--faint); cursor: default; }
 @keyframes lib-health-pulse { to { opacity: .25; } }
 @media (prefers-reduced-motion: reduce) { .lib-health.checking::before { animation: none; } }
 .lib-tag.lib-dot::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--muted); }
@@ -931,6 +934,8 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
   body.web #view-library .row-head:is(.lib-skillshead, .lib-serverhead) .lib-updall { position: relative; min-height: 0; height: 32px; padding: 0 10px; border-radius: 8px; font-size: 13px; }
   body.web #view-library .row-head:is(.lib-skillshead, .lib-serverhead) .lib-barmore { padding: 0 8px; }
   body.web #view-library .row-head:is(.lib-skillshead, .lib-serverhead) .lib-updall::before { content: ""; position: absolute; left: 0; right: 0; top: -6px; bottom: -6px; }
+  body.web .lib-server > .lib-test { position: relative; min-height: 0; height: 28px; padding: 0 8px; border-radius: 7px; font-size: 12px; }
+  body.web .lib-server > .lib-test::before { content: ""; position: absolute; left: 0; right: 0; top: -8px; bottom: -8px; }
   body.web #view-library .row-head:is(.lib-skillshead, .lib-serverhead) > .lib-select,
   body.web #view-library .row-head:is(.lib-skillshead, .lib-serverhead):not(:has(> .lib-select)) > .lib-barmore { margin-left: auto; }
 }
