@@ -5,10 +5,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	syncatomic "sync/atomic"
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/claudecode"
 	"github.com/yetone/magpie/internal/desktopdir"
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // An agent uninstalled outside magpie leaves its folder behind (~/.dsh,
@@ -335,19 +337,8 @@ func agentHostSdkDirs(home, id string) []string {
 // in each fork's (~/.cursor, ~/.windsurf, ~/.vscode-oss, ~/.trae, …) and
 // in VS Code Server's.
 func extensionHere(home, id string) bool {
-	es, err := os.ReadDir(home)
-	if err != nil {
-		return false
-	}
-	for _, e := range es {
-		if !strings.HasPrefix(e.Name(), ".") {
-			continue
-		}
-		xs, err := os.ReadDir(filepath.Join(home, e.Name(), "extensions"))
-		if err != nil {
-			continue
-		}
-		for _, x := range xs {
+	for _, f := range extensionFolders(home) {
+		for _, x := range f.entries {
 			if n := strings.ToLower(x.Name()); x.IsDir() && strings.HasPrefix(n, id+"-") {
 				return true
 			}
@@ -355,6 +346,43 @@ func extensionHere(home, id string) bool {
 	}
 	return false
 }
+
+// extensionFolder is an editor's extensions folder in home
+// (~/.vscode/extensions, ~/.cursor/extensions, …) and what is in it.
+type extensionFolder struct {
+	root    string
+	entries []os.DirEntry
+}
+
+// extensionFolders are the extensions folders of home's dot-folders, read
+// once a poll: detection asks for Claude Code's, Codex's and Cline's
+// extensions, and the Codexes the extensions carry, and each ask listed
+// home and looked in every dot-folder of it again.
+func extensionFolders(home string) []extensionFolder {
+	return provider.Held("agent extensions\x00"+home, func() []extensionFolder {
+		extensionListings.Add(1)
+		es, err := os.ReadDir(home)
+		if err != nil {
+			return nil
+		}
+		var out []extensionFolder
+		for _, e := range es {
+			if !strings.HasPrefix(e.Name(), ".") {
+				continue
+			}
+			root := filepath.Join(home, e.Name(), "extensions")
+			xs, err := os.ReadDir(root)
+			if err != nil {
+				continue
+			}
+			out = append(out, extensionFolder{root: root, entries: xs})
+		}
+		return out
+	})
+}
+
+// extensionListings counts extensionFolders' listings of home, for a test.
+var extensionListings syncatomic.Int64
 
 // appHere reports whether one of the bundles names is in a Mac's app
 // folders, or a folder of theirs one level down (inAppFolders).

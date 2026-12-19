@@ -120,19 +120,8 @@ func storeCodexVersion(root string) string {
 // A copy the editor marked obsolete (.obsolete) is not run any more.
 func extensionCodexReaders(home string) []CodexReader {
 	var out []CodexReader
-	es, err := os.ReadDir(home)
-	if err != nil {
-		return nil
-	}
-	for _, e := range es {
-		if !strings.HasPrefix(e.Name(), ".") {
-			continue
-		}
-		root := filepath.Join(home, e.Name(), "extensions")
-		xs, err := os.ReadDir(root)
-		if err != nil {
-			continue
-		}
+	for _, f := range extensionFolders(home) {
+		root, xs := f.root, f.entries
 		var obsolete map[string]bool
 		if b, err := os.ReadFile(filepath.Join(root, ".obsolete")); err == nil {
 			json.Unmarshal(b, &obsolete)
