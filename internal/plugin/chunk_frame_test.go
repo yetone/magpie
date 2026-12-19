@@ -3,8 +3,11 @@ package plugin
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"io"
 	"math"
 	"regexp"
 	"strconv"
@@ -102,33 +105,40 @@ func TestReadBufHoldsAFrame(t *testing.T) {
 }
 
 // TestChunkFrameAllocatesItsBytesOnly: a reply's frame read off the wire
-// costs one allocation, its decoded bytes, of exactly their size: the
-// line is the reader's own buffer, and its base64 is never copied out.
-// What push queues holds no base64 beside them.
+// is decoded into a buffer of the smallest class that holds it, and once
+// a buffer of that class has been given back it allocates nothing: the
+// line is the reader's own buffer, its base64 is never copied out, and
+// the buffer is the last frame's. What push queues holds no base64
+// beside the bytes.
 func TestChunkFrameAllocatesItsBytesOnly(t *testing.T) {
 	if raceOn {
-		t.Skip("the race detector allocates on its own")
+		t.Skip("the race detector allocates on its own, and its sync.Pool drops at random")
 	}
-	for _, n := range []int{64 << 10, 64<<10 - 1, 64<<10 - 2, 1} {
-		raw := make([]byte, n)
+	for _, tc := range []struct{ n, class int }{{64 << 10, 64 << 10}, {64<<10 - 1, 64 << 10}, {64<<10 - 2, 64 << 10}, {1, 512}, {512, 512}, {513, 1024}, {300, 512}} {
+		raw := make([]byte, tc.n)
 		for i := range raw {
 			raw[i] = byte(i * 7)
 		}
 		line := []byte(`{"id":7,"event":"chunk","data":"` + base64.StdEncoding.EncodeToString(raw) + "\"}\n")
 		src := bytes.NewReader(line)
 		r := bufio.NewReaderSize(src, readBuf)
-		var m message
-		a := testing.AllocsPerRun(20, func() {
+		bad := ""
+		read := func() {
 			src.Reset(line)
 			r.Reset(src)
 			got, err := readLine(r, maxWireLine)
 			if err != nil {
 				t.Fatal(err)
 			}
-			m, _ = chunkFrame(got)
-		})
-		if a != 1 || !bytes.Equal(m.raw, raw) || cap(m.raw) != n {
-			t.Fatalf("a %d-byte frame: %.0f allocations, %d bytes read into %d; want 1 of exactly %d", n, a, len(m.raw), cap(m.raw), n)
+			m, _ := chunkFrame(got)
+			if !bytes.Equal(m.raw, raw) || cap(m.raw) != tc.class || m.kept == nil {
+				bad = fmt.Sprintf("%d bytes read into %d", len(m.raw), cap(m.raw))
+			}
+			freeFrameBuf(m.kept)
+		}
+		read() // the class's first buffer
+		if a := testing.AllocsPerRun(20, read); a != 0 || bad != "" {
+			t.Fatalf("a %d-byte frame: %.0f allocations, %s; want none, its bytes in %d", tc.n, a, bad, tc.class)
 		}
 	}
 	h := &host{calls: map[int64]*call{}}
@@ -191,5 +201,59 @@ func TestCreditLineIsWhatMarshalWrote(t *testing.T) {
 	}
 	if a := testing.AllocsPerRun(100, func() { _ = creditLine(math.MaxInt64, math.MaxInt) }); a != 1 {
 		t.Fatalf("creditLine: %.1f allocations, want 1", a)
+	}
+}
+
+// TestFrameBuffersAreNeverShared: two streams read at once, a few bytes
+// at a time, each get their own bytes back whole, while their frames'
+// buffers are given back and taken again under them: a buffer goes back
+// only once its body has copied every byte out.
+func TestFrameBuffersAreNeverShared(t *testing.T) {
+	f := newFakeHost(t)
+	type stream struct {
+		id        int64
+		b         *body
+		want, got []byte
+	}
+	var ss [2]*stream
+	for i := range ss {
+		id, c := f.begin(t, true)
+		ss[i] = &stream{id: id, b: &body{h: f.host, id: id, c: c, ctx: context.Background(), closed: make(chan struct{})}}
+	}
+	p := make([]byte, 37)
+	read := func(s *stream) bool {
+		n, err := s.b.Read(p)
+		s.got = append(s.got, p[:n]...)
+		if err == io.EOF {
+			return false
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return true
+	}
+	for k := range 60 {
+		for i, s := range ss {
+			frame := bytes.Repeat([]byte{byte('a' + i*13 + k%13)}, 300+k*37%700)
+			frame[0] = byte(k) // a frame's own first byte, so a stale buffer shows
+			s.want = append(s.want, frame...)
+			fmt.Fprintf(f.pw, `{"id":%d,"event":"chunk","data":"%s"}`+"\n", s.id, base64.StdEncoding.EncodeToString(frame))
+		}
+		read(ss[k%2])
+		read(ss[(k+1)%2])
+	}
+	for _, s := range ss {
+		fmt.Fprintf(f.pw, `{"id":%d,"result":null}`+"\n", s.id)
+	}
+	for _, s := range ss {
+		for read(s) {
+		}
+		if !bytes.Equal(s.got, s.want) {
+			i := 0
+			for i < min(len(s.got), len(s.want)) && s.got[i] == s.want[i] {
+				i++
+			}
+			t.Fatalf("stream %d: read %d bytes, want %d; first differs at %d", s.id, len(s.got), len(s.want), i)
+		}
 	}
 }

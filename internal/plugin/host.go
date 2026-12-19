@@ -64,7 +64,10 @@ type message struct {
 	Data    string            `json:"data"`
 	// raw is Data decoded, filled by push so the body reads it without
 	// decoding the same frame a second time. It is never on the wire.
-	raw      []byte
+	raw []byte
+	// kept is the frame buffer raw is in, when chunkFrame took it from
+	// frameBufs: the body that reads raw gives it back. Never on the wire.
+	kept     *[]byte
 	Provider string `json:"provider"`
 	Account  string `json:"account"`
 	Said     string `json:"said"`
@@ -1802,12 +1805,57 @@ func chunkFrame(line []byte) (message, bool) {
 	if !ok || bytes.IndexByte(data, '"') >= 0 || bytes.IndexByte(data, '\\') >= 0 {
 		return message{}, false
 	}
-	raw := make([]byte, decodedLen(data))
-	n, err := base64.StdEncoding.Decode(raw, data)
+	kept := frameBuf(decodedLen(data))
+	n, err := base64.StdEncoding.Decode(*kept, data)
 	if err != nil {
+		freeFrameBuf(kept)
 		return message{}, false
 	}
-	return message{ID: id, Event: "chunk", raw: raw[:n]}, true
+	return message{ID: id, Event: "chunk", raw: (*kept)[:n], kept: kept}, true
+}
+
+// frameBufs hold the buffers frames are decoded into, by size: class i
+// holds buffers of 512<<i bytes, up to maxFrame. A body gives a frame's
+// buffer back once it has copied every byte out, so a stream reads its
+// frames through a few buffers instead of allocating one a frame. A
+// buffer waits in a pool only until the GC after next, like any
+// sync.Pool's.
+var frameBufs [frameClasses]sync.Pool
+
+const (
+	frameSmallest = 512
+	frameClasses  = 8 // 512 B … 64 KiB
+)
+
+// frameBuf is a buffer of n bytes from the smallest class that holds n.
+// A frame past maxFrame, which push refuses, gets a buffer of its own.
+func frameBuf(n int) *[]byte {
+	if n > frameSmallest<<(frameClasses-1) {
+		b := make([]byte, n)
+		return &b
+	}
+	c := 0
+	for frameSmallest<<c < n {
+		c++
+	}
+	if p, _ := frameBufs[c].Get().(*[]byte); p != nil {
+		*p = (*p)[:n]
+		return p
+	}
+	b := make([]byte, n, frameSmallest<<c)
+	return &b
+}
+
+// freeFrameBuf gives a buffer frameBuf made back to its class. Only the
+// one reader of its bytes calls it, once it is done with them.
+func freeFrameBuf(p *[]byte) {
+	c := 0
+	for c < frameClasses && frameSmallest<<c != cap(*p) {
+		c++
+	}
+	if c < frameClasses {
+		frameBufs[c].Put(p)
+	}
 }
 
 // decodedLen is how many bytes padded base64 data decodes to, its padding
@@ -2887,6 +2935,7 @@ type body struct {
 	c      *call
 	ctx    context.Context
 	buf    []byte        // the chunk in hand, not yet read
+	kept   *[]byte       // the frame buffer buf is in, given back once read
 	frame  int           // the frame in hand's overhead, credited when it is done
 	unpaid int           // credit the reader owes the child and hasn't sent (see pay)
 	idle   *time.Timer   // the idle watchdog, made at the body's first wait
@@ -2927,13 +2976,14 @@ func (b *body) Read(p []byte) (int, error) {
 			b.pay(n)
 			return n, nil
 		}
+		b.done()
 		if m, ok := b.c.pop(); ok {
 			if b.frame > 0 {
 				// the frame that was in hand is done: its overhead comes back
 				// with the bytes already credited for it
 				b.pay(b.frame)
 			}
-			b.buf = m.raw
+			b.buf, b.kept = m.raw, m.kept
 			b.frame = frameOverhead
 			continue
 		}
@@ -2980,6 +3030,17 @@ func (b *body) Read(p []byte) (int, error) {
 		// whatever the wait answered, the silence counts afresh from the
 		// next wait (Go 1.23's timers: a stopped one sends nothing stale)
 		idle.Stop()
+	}
+}
+
+// done gives the frame buffer in hand back, once Read has copied every
+// byte of it out. Only Read calls it: Close may come from another
+// goroutine while Read copies, so the buffer is never given back there
+// (the GC takes it).
+func (b *body) done() {
+	if b.kept != nil {
+		freeFrameBuf(b.kept)
+		b.kept, b.buf = nil, nil
 	}
 }
 
