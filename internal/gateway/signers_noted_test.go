@@ -2,6 +2,17 @@ package gateway
 
 import "testing"
 
+// leastAllocs is the fewest of five AllocsPerRun measurements. Mallocs is
+// process-wide, so an allocation from a goroutine another test left running
+// can land in one round, while an allocation in f appears in every round.
+func leastAllocs(runs int, f func()) float64 {
+	least := testing.AllocsPerRun(runs, f)
+	for range 4 {
+		least = min(least, testing.AllocsPerRun(runs, f))
+	}
+	return least
+}
+
 // TestSignersNotedOnce: a stream's signatures are noted as its
 // provider's, a tool call's in its id and a text's, every event reaches
 // the emit of the event being decoded, and an event allocates nothing of
@@ -37,7 +48,7 @@ func TestSignersNotedOnce(t *testing.T) {
 	}
 	n := 0
 	emit := func(Event) { n++ }
-	if a := testing.AllocsPerRun(50, func() { dec("text", emit) }); a != 0 && !raceOn {
+	if a := leastAllocs(50, func() { dec("text", emit) }); a != 0 && !raceOn {
 		t.Errorf("%.0f allocations an event, want 0", a)
 	}
 	if n == 0 {
