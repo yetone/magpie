@@ -13670,12 +13670,12 @@ function renderAccounts(a, p) {
     // stopped for a while: when it is used again
     if (l.offUntil) line.append(el("span", "using", t("Back at {time}", { time: restBack(l.offUntil) })));
     line.append(el("span", "grow"));
+    // Sign in again, to this account (a setup-token's is made again)
+    const signAgain = (cls, site, token = l.token) => Object.assign(el("button", cls, t("Sign in again")), { type: "button", onclick: () => token ? startClaudeToken() : startSignIn(a.agent, false, site, { user: l.user }) });
     if (unusable(l)) {
       row.classList.add("signed-out");
       line.append(el("span", "using", t("Sign-in required")));
-      const again = el("button", "text", t("Sign in again"));
-      again.onclick = () => l.token ? startClaudeToken() : startSignIn(a.agent, false, undefined, { user: l.user });
-      line.append(again);
+      line.append(signAgain("text"));
       // the one Claude Code is signed in to goes as rmInUse says
       line.append(l.active ? rmInUse() : forgetOf());
     } else if (l.accessOnly && (l.lapsed || quotaGone(l))) {
@@ -13687,9 +13687,7 @@ function renderAccounts(a, p) {
     } else if (signedOut(l)) {
       row.classList.add("signed-out");
       line.append(el("span", "using", t("Sign-in required")));
-      const again = el("button", "text", t("Sign in again"));
-      again.onclick = () => startSignIn(a.agent, false, againSite(l), { user: l.user });
-      line.append(again, forgetOf(true));
+      line.append(signAgain("text", againSite(l), false), forgetOf(true));
     } else if (l.active && kept && l.user !== firstUser) {
       // signed in to, kept so, and tried at its place in the order
       const signed = el("span", "using", l.paused ? t("Paused") : t("Signed in"));
@@ -13757,10 +13755,7 @@ function renderAccounts(a, p) {
     // a Claude sign-in about to end, or ended, while not signed out yet
     if (l.signInEnds && !l.lapsed) {
       aq.append(signInEndSpan(l.signInEnds, "aq-until"));
-      const again = el("button", "text aq-until aq-again", t("Sign in again"));
-      again.type = "button";
-      again.onclick = () => l.token ? startClaudeToken() : startSignIn(a.agent, false, undefined, { user: l.user });
-      aq.append(again);
+      aq.append(signAgain("text aq-until aq-again"));
     }
     // Check in now (xwoffice_91592)
     const ci = !l.lapsed && quota?.[l.user];
@@ -13772,6 +13767,12 @@ function renderAccounts(a, p) {
     row.append(aq);
     row.classList.add("with-aq"); // not :has(.aq), which Safari 15.0 lacks (#220)
     if (p) row.append(...accountRestLines(p, l.user)); // maxleebeta on Discord
+    // a plugin's account still signed in is signed in again under ⋯, to
+    // give it what its sign-in asks beside: Loomy's web session for its
+    // check-in went stale while the account still chatted (plugins#2764).
+    // The plugin is handed the account's sign-in, so a method can change
+    // that alone (host.js signInCtx)
+    if (sub?.plugin && !row.classList.contains("signed-out") && sub.plugin.methods?.some((m) => m.type === "oauth")) line.append(signAgain("text quiet"));
     // Remove goes under ⋯ too, but beside Sign in again while signed out
     if (!row.classList.contains("signed-out")) tools.append(...line.querySelectorAll(":scope > .text.quiet"));
     if (tools.childElementCount) {

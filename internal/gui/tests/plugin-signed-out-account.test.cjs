@@ -9,6 +9,8 @@
 // and in use, has Remove too, asked first (idy0013 on X: an agy-cli
 // account with no plan couldn't be removed); in use first beside another,
 // it has Remove too (canlee886 on X), the other put first as it goes.
+// Signed in, it has Sign in again under its ⋯, for that account
+// (plugins#2764).
 // Chromium and WebKit, 420 and 1100 wide, every language.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -169,14 +171,33 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await more(row);
           const rm = row.getByRole("button", { name: w.remove, exact: true });
           assert.equal(await rm.count(), 1, "the only account has no Remove under its ⋯");
-          assert.equal(await row.getByRole("button", { name: w.again, exact: true }).count(), 0);
-          await rm.click();
-          assert.deepEqual(posts, [], "Remove waits for confirmation");
-          await page.locator("dialog.action-confirm[open] button").last().click();
-          for (let i = 0; i < 50 && !posts.length; i++) await page.waitForTimeout(50);
-          assert.deepEqual(posts, [{ path: "/api/login/forget", body: { agent: "grok", user: USER } }]);
+          // signed in still, it is signed in again under its ⋯ too, for
+          // that account (plugins#2764: Loomy's web session went stale
+          // while the account still chatted)
+          const again = row.getByRole("button", { name: w.again, exact: true });
+          assert.equal(await again.count(), 1, "a signed-in plugin account has no Sign in again under its ⋯");
+          await again.click();
+          for (let i = 0; i < 50 && !posts.some((p) => p.path === "/api/plugin-signin"); i++) await page.waitForTimeout(50);
+          const signIn = posts.find((p) => p.path === "/api/plugin-signin");
+          assert.ok(signIn, "Sign in again started no sign-in");
+          assert.equal(signIn.body.provider, "grok");
+          assert.equal(signIn.body.user, USER, "Sign in again is not for this account");
           assert.deepEqual(errors, []);
           await page.context().close();
+
+          // Remove, on a page of its own: a reload posts /api/page-away
+          // late in WebKit
+          const posts2 = [];
+          const two = await open({}, { [USER]: { windows: [{ name: "7 days", used: 16 }] } }, posts2);
+          await two.row.locator(".using", { hasText: w.inUse }).waitFor();
+          await more(two.row);
+          await two.row.getByRole("button", { name: w.remove, exact: true }).click();
+          assert.deepEqual(posts2, [], "Remove waits for confirmation");
+          await two.page.locator("dialog.action-confirm[open] button").last().click();
+          for (let i = 0; i < 50 && !posts2.length; i++) await two.page.waitForTimeout(50);
+          assert.deepEqual(posts2, [{ path: "/api/login/forget", body: { agent: "grok", user: USER } }]);
+          assert.deepEqual(two.errors, []);
+          await two.page.context().close();
         });
 
         await t.test(`${lang} ${width}: in use first beside another, has Remove`, async () => {

@@ -300,7 +300,13 @@ export const FakePlugin = async ({ client, magpie }) => ({
         // and Kiro's plugins sign in
         // $FAKE_SIGNIN: the sign-in asks the vendor there, as a device
         // sign-in asks for its code and trades it for the tokens (#1663)
-        authorize: async (inputs) => process.env.FAKE_LOOPBACK ? loopbackSignIn(inputs) : (process.env.FAKE_SIGNIN && (await fetch(process.env.FAKE_SIGNIN + "/device").catch(() => {})), {
+        // team "keep": a sign-in again that changes one field of the
+        // account's saved sign-in (magpie's ctx.account) and keeps the rest
+        authorize: async (inputs, ctx) => inputs?.team === "keep" ? {
+          url: "",
+          method: "auto",
+          callback: async () => (ctx?.account ? { ...ctx.account, type: "success", web: "fresh-web" } : { type: "failed", error: "no account to keep" }),
+        } : process.env.FAKE_LOOPBACK ? loopbackSignIn(inputs) : (process.env.FAKE_SIGNIN && (await fetch(process.env.FAKE_SIGNIN + "/device").catch(() => {})), {
           url: "https://fake.invalid/auth?where=" + inputs.where,
           instructions: "Paste the code",
           method: "code",
