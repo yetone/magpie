@@ -800,7 +800,7 @@ func buildChat(r *Request, model, host string, rejectTemp bool) []byte {
 	if r.System != "" {
 		msgs = append(msgs, map[string]any{"role": "system", "content": r.System})
 	}
-	replay, wants := chatReplaysReasoning(host, model), chatWantsReasoning(host, model)
+	replay, wants := chatReplaysReasoning(host, model) || r.replayReasoning, chatWantsReasoning(host, model)
 	// MiniMax's own Chat API gives a model's thinking in the text, between
 	// <think> tags, and wants it back there on the turns after (its
 	// interleaved thinking): the decoder takes it out as thinking (#1267),

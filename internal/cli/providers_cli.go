@@ -282,6 +282,10 @@ const providerUsage = `usage:
                                    (Settings' redaction leaves its requests as written, at any address: your call,
                                     so mind a relay that passes them on to a vendor; a subscription or a plugin's
                                     provider too, whose vendor gets them so; never another magpie)
+       magpie provider set local-model replay-reasoning=on
+                                   (a Chat upstream gets a conversation's reasoning_content back, for a local
+                                    or relayed thinking model whose host and model aren't known to want it;
+                                    turns that carry no reasoning are not filled with a space)
        magpie provider set claude fallback-for-others=no
                                    (no other model's fallback, nor a routing group's next after one:
                                     a local model that is down or full doesn't send its requests on to it)
@@ -1284,6 +1288,9 @@ func showProviderAsking(p provider.Provider, ask bool) error {
 		}
 		kv("unmasked", "yes"+muted.Render(why))
 	}
+	if p.ReplayReasoning {
+		kv("replay-reasoning", "on"+muted.Render("  a Chat upstream gets the history's reasoning_content back; turns without reasoning stay without it"))
+	}
 	if p.NoStandIn {
 		kv("fallback-for-others", "no"+muted.Render("  never takes another model's request"))
 	}
@@ -1835,6 +1842,19 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 				return fmt.Errorf("unmasked=yes|no, not %q", v)
 			}
 			p.Unredacted = v == "yes"
+		case "replay-reasoning", "replayreasoning":
+			// on: a Chat upstream gets the history's reasoning_content
+			// back even when its host and model aren't known to want it
+			// (provider.ReplayReasoning); a tool turn with no reasoning
+			// still goes without one
+			switch strings.ToLower(v) {
+			case "on", "yes":
+				p.ReplayReasoning = true
+			case "off", "no", "default":
+				p.ReplayReasoning = false
+			default:
+				return fmt.Errorf("replay-reasoning=on|off, not %q", v)
+			}
 		case "image-size", "imagesize":
 			// the long edge every image of a request to it is fitted to
 			// before it is sent (loved0ln on X), off for as they came

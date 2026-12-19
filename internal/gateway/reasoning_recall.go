@@ -205,13 +205,20 @@ func recallScopeOf(ctx context.Context) string {
 // reasoning tokens 3 times of 3 without it, and with reasoning 3 of 3
 // with it put back. Mistral turns reasoning_content away (#494), so its
 // thinking goes back as the typed thinking part it returns it in
-// (recalledReasoning, mistralThinking).
+// (recalledReasoning, mistralThinking). A provider the user set
+// ReplayReasoning on (provider.ReplayReasoning) is covered too, its host
+// and model known or not: only thinking its reply came with is
+// remembered, and chatWantsReasoning still decides the space a tool turn
+// without thinking is sent.
 func (s *Server) recallsReasoning(p provider.Provider, to provider.Protocol, model string, body []byte) bool {
 	if to == provider.Anthropic {
 		return s.recallsThinking(p, model, body)
 	}
 	if to != provider.Chat {
 		return false
+	}
+	if p.ReplayReasoning {
+		return true
 	}
 	if recallMistral(p) {
 		return true

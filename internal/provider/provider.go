@@ -605,6 +605,15 @@ type Provider struct {
 	// SkipsRedaction.
 	Unredacted bool `json:"unredacted,omitempty"`
 
+	// ReplayReasoning has a Chat upstream given the reasoning_content a
+	// conversation already carries, even when its host and model aren't
+	// known to want it. A Responses history translated to Chat otherwise
+	// loses the thinking on a tool loop of a local or relayed model. Only
+	// reasoning the history has is sent: a tool turn without any is not
+	// filled with a space (chatWantsReasoning stays the upstream's own
+	// rule). Set with `magpie provider set <id> replay-reasoning=on|off`.
+	ReplayReasoning bool `json:"replayReasoning,omitempty"`
+
 	// InsecureTLS has magpie take the certificate of the provider's own
 	// HTTPS host as it is, unchecked (#2383, fangzhengjin: a vLLM on the
 	// LAN, Ollama behind a self-signed cert). Only a provider the user
@@ -1544,6 +1553,8 @@ func accountSettings(a, pk Provider) Provider {
 	// Send requests unmasked, the user's for a subscription and a
 	// plugin's provider too (isee1_1 on Discord)
 	a.Unredacted = pk.Unredacted
+	// Replay a conversation's reasoning_content to a Chat upstream
+	a.ReplayReasoning = pk.ReplayReasoning
 	a.Proxy, a.AccountProxies, a.AccountModels, a.AccountModelsAll, a.AccountModelsSeen = pk.Proxy, pk.AccountProxies, pk.AccountModels, pk.AccountModelsAll, pk.AccountModelsSeen
 	a.AccountAdded = pk.AccountAdded
 	a.AccountCaps, a.AccountWindowCaps, a.AccountWindowAmounts = pk.AccountCaps, pk.AccountWindowCaps, pk.AccountWindowAmounts
@@ -2243,6 +2254,7 @@ func AddCopy(p Provider, from string) (string, error) {
 	p.Searches = p.Searches || src.Searches
 	p.NativeFetch = p.NativeFetch || src.NativeFetch
 	p.Unredacted = p.Unredacted || src.Unredacted
+	p.ReplayReasoning = p.ReplayReasoning || src.ReplayReasoning
 	p.NoStandIn = p.NoStandIn || src.NoStandIn
 	p.CountFree = p.CountFree || src.CountFree
 	if p.Billing == "" {

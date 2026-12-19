@@ -361,6 +361,11 @@ type Request struct {
 	// it goes to: a tool call's Gemini signature that provider gave goes
 	// back to it in extra_content, whatever its host (buildChat)
 	signer string
+	// replayReasoning is set on a Chat request built for a provider with
+	// ReplayReasoning: its history's thinking goes back in
+	// reasoning_content without changing what counts as wanting a
+	// placeholder (buildChat)
+	replayReasoning bool
 	// draws asks the model for images beside text: a drawing asked on
 	// Gemini's API of a model not named for images (drawCodeAssist).
 	draws bool

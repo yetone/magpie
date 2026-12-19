@@ -238,6 +238,69 @@ func TestRecalledReasoningTranslated(t *testing.T) {
 	}
 }
 
+// TestRecallReasoningProviderFlag checks that a provider's ReplayReasoning
+// switch brings its Chat upstream under reasoningRecall. A local flyx
+// model's host and model are neither replayed to nor known to have asked
+// for reasoning back (chatReplaysReasoning, thinkingBackNeeded), so without
+// the switch its reply's thinking is forgotten and the client's call goes
+// back without it; with it the thinking is remembered as the reply goes by
+// (tapReasoning) and given back on the call (recalledReasoning). A reply
+// that thought nothing leaves the turn without reasoning_content: the
+// switch leaves chatWantsReasoning's space alone.
+func TestRecallReasoningProviderFlag(t *testing.T) {
+	// turns asks a local flyx Chat upstream twice as a client that keeps
+	// no reasoning_content does: the second request sends the first
+	// reply's call back without it. It returns the requests the upstream
+	// got.
+	turns := func(t *testing.T, replay bool, skipThought int) [][]byte {
+		t.Helper()
+		fresh(t)
+		up := &replayUpstream{skipThought: skipThought}
+		us := httptest.NewServer(up)
+		t.Cleanup(us.Close)
+		chatProvider(t, us.URL, provider.Provider{ID: "flyx", Models: []string{"swift-qwen4-35b-a3b"}, ReplayReasoning: replay})
+		srv := New()
+		p, _, ok := provider.Resolve("flyx/swift-qwen4-35b-a3b")
+		if !ok {
+			t.Fatal("flyx/swift-qwen4-35b-a3b not resolved")
+		}
+		ask := func(messages string) {
+			t.Helper()
+			body := `{"model":"flyx/swift-qwen4-35b-a3b","stream":true,"messages":[` + messages + `]}`
+			if got := srv.recallsReasoning(p, provider.Chat, "swift-qwen4-35b-a3b", []byte(body)); got != replay {
+				t.Errorf("recallsReasoning = %v, want %v", got, replay)
+			}
+			if code, reply := postTo(t, srv, "/v1/chat/completions", body); code != 200 {
+				t.Fatalf("%d %s", code, reply)
+			}
+		}
+		ask(`{"role":"user","content":"where is the login bug?"}`)
+		ask(`{"role":"user","content":"where is the login bug?"},` +
+			`{"role":"assistant","content":"","tool_calls":[{"id":"call_0","type":"function","function":{"name":"probe","arguments":"{\"round\":0}"}}]},` +
+			`{"role":"tool","tool_call_id":"call_0","content":"ok"}`)
+		bodies := up.Bodies()
+		if len(bodies) != 2 {
+			t.Fatalf("upstream calls %d, want 2", len(bodies))
+		}
+		return bodies
+	}
+	t.Run("off", func(t *testing.T) {
+		if got := reasoningSent(t, turns(t, false, -1)[1]); got != nil {
+			t.Errorf("a provider without ReplayReasoning was sent reasoning_content %v", got)
+		}
+	})
+	t.Run("on", func(t *testing.T) {
+		if got := reasoningSent(t, turns(t, true, -1)[1]); got != "thought-0" {
+			t.Errorf("the call went back with reasoning_content %v, want the reply's own %q", got, "thought-0")
+		}
+	})
+	t.Run("no thinking turn", func(t *testing.T) {
+		if got := reasoningSent(t, turns(t, true, 0)[1]); got != nil {
+			t.Errorf("a tool turn with no thinking was sent reasoning_content %v", got)
+		}
+	})
+}
+
 // What is remembered is bounded: it goes after recallTTL, the oldest
 // first past recallEntries or recallBytes, and a reply that thought more
 // than recallOne isn't kept.
