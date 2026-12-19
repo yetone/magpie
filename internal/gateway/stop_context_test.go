@@ -25,7 +25,7 @@ func TestContextWindowStopIsTruncation(t *testing.T) {
 			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
 	}
-	json.Unmarshal(renderChat(res, "m"), &chat)
+	json.Unmarshal(renderChat(res, "m", nil), &chat)
 	if got := chat.Choices[0].FinishReason; got != "length" {
 		t.Errorf("chat finish_reason = %q, want length", got)
 	}

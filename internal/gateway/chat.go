@@ -49,8 +49,15 @@ type cRequest struct {
 		ToolCallID       string          `json:"tool_call_id,omitempty"`
 	} `json:"messages"`
 	Tools []struct {
-		Type     string `json:"type"`
-		Function struct {
+		Type string `json:"type"`
+		// a custom tool's, flat or in its custom object
+		// (chat_custom_tool.go); a field embedded here would have the
+		// whole body read by encoding/json (fastjson.go)
+		Name        string          `json:"name,omitempty"`
+		Description string          `json:"description,omitempty"`
+		Format      *chatFormat     `json:"format,omitempty"`
+		Custom      *chatCustomTool `json:"custom,omitempty"`
+		Function    struct {
 			Name        string          `json:"name"`
 			Description string          `json:"description,omitempty"`
 			Parameters  json.RawMessage `json:"parameters,omitempty"`
@@ -291,6 +298,18 @@ func readChat(body []byte, facts bool) (*Request, error) {
 				continue
 			}
 		}
+		if t.Type == "custom" {
+			// Cursor's ApplyPatch, as a function taking its input
+			// (chat_custom_tool.go)
+			if ct, ok := chatCustom(chatCustomTool{Name: t.Name, Description: t.Description, Format: t.Format}, t.Custom); ok {
+				r.Tools = append(r.Tools, Tool{Name: ct.Name, Description: customDescription(ct), Schema: customSchema})
+				if r.Namespaced == nil {
+					r.Namespaced = map[string]nsTool{}
+				}
+				r.Namespaced[ct.Name] = nsTool{Name: ct.Name, Custom: true}
+			}
+			continue
+		}
 		if t.Type != "" && t.Type != "function" {
 			continue
 		}
@@ -305,9 +324,20 @@ func readChat(body []byte, facts bool) (*Request, error) {
 			Function struct {
 				Name string `json:"name"`
 			} `json:"function"`
+			// a custom tool's, OpenAI's {"type":"custom","custom":
+			// {"name"}} or flat
+			Custom struct {
+				Name string `json:"name"`
+			} `json:"custom"`
+			Name string `json:"name"`
 		}
-		if decodeJSON(c.ToolChoice, &o) == nil && o.Function.Name != "" {
-			r.ToolChoice = "name:" + o.Function.Name
+		if decodeJSON(c.ToolChoice, &o) == nil {
+			switch name := cmp.Or(o.Function.Name, o.Custom.Name); {
+			case name != "":
+				r.ToolChoice = "name:" + name
+			case o.Type == "custom" && o.Name != "":
+				r.ToolChoice = "name:" + o.Name
+			}
 		}
 	}
 	return r, nil
@@ -2271,6 +2301,11 @@ type chatEncoder struct {
 	tool    int
 	sigs    int // reasoning_details entries given
 	col     collector
+	// named are the request's custom tools, whose calls are given their
+	// input as arguments (chat_custom_tool.go), and custom the open
+	// call's to one
+	named  map[string]nsTool
+	custom chatCustomArgs
 	// out is the array each delta's chunk is written in, again for the
 	// next: what it is written to copies what it keeps, as a Writer does
 	out []byte
@@ -2364,7 +2399,9 @@ func (e *chatEncoder) event(ev Event) {
 			e.sigs++
 		}
 	case KToolStart:
+		e.endCustom()
 		e.tool++
+		e.custom.on = customTool(e.named, ev.Name)
 		id := ev.ID
 		if id == "" {
 			id = "call_" + newID()
@@ -2373,9 +2410,18 @@ func (e *chatEncoder) event(ev Event) {
 			"function": map[string]any{"name": ev.Name, "arguments": ""}}}}, nil, nil)
 	case KToolArgs:
 		if e.tool >= 0 && ev.Text != "" {
-			e.deltaChunk(`{"tool_calls":[{"function":{"arguments":`, ev.Text, e.tool)
+			text := ev.Text
+			if e.custom.on {
+				// a custom tool's input, as it is read out of the
+				// arguments
+				if text = e.custom.feed(text); text == "" {
+					break
+				}
+			}
+			e.deltaChunk(`{"tool_calls":[{"function":{"arguments":`, text, e.tool)
 		}
 	case KError:
+		e.custom = chatCustomArgs{}
 		failed := map[string]any{"message": ev.Text, "type": streamErrorType(ev)}
 		if code := cmp.Or(ev.Code, ev.VendorCode); code != "" {
 			// preserve the upstream error type, including refusals, and
@@ -2393,18 +2439,31 @@ func (e *chatEncoder) event(ev Event) {
 // Completions stream alive; its readers skip one.
 func (e *chatEncoder) keepalive() { e.w.comment("keepalive") }
 
+// endCustom gives the rest of the open custom tool call's input, which
+// its arguments gave only once read whole.
+func (e *chatEncoder) endCustom() {
+	if !e.custom.on {
+		return
+	}
+	if rest := e.custom.end(); rest != "" && e.tool >= 0 {
+		e.deltaChunk(`{"tool_calls":[{"function":{"arguments":`, rest, e.tool)
+	}
+}
+
 func (e *chatEncoder) finish() {
 	if !e.started {
 		e.start(Event{})
 	}
+	e.endCustom()
 	res := e.col.finish()
 	e.chunk(nil, stopToChat(res.Stop), nil)
 	e.chunk(nil, nil, res.Usage.chat())
 	e.w.event("", "[DONE]")
 }
 
-// renderChat is the non-streaming reply.
-func renderChat(res Result, model string) []byte {
+// renderChat is the non-streaming reply; a call to one of named's
+// custom tools is given its input as its arguments (chat_custom_tool.go).
+func renderChat(res Result, model string, named map[string]nsTool) []byte {
 	msg := map[string]any{"role": "assistant", "content": nil}
 	var calls []map[string]any
 	var think string
@@ -2432,8 +2491,12 @@ func renderChat(res Result, model string) []byte {
 			if id == "" {
 				id = "call_" + newID()
 			}
+			args := argsString(p)
+			if customTool(named, p.Name) {
+				args = chatCustomCall(string(p.Args))
+			}
 			calls = append(calls, map[string]any{"id": id, "type": "function",
-				"function": map[string]any{"name": p.Name, "arguments": argsString(p)}})
+				"function": map[string]any{"name": p.Name, "arguments": args}})
 		}
 	}
 	if len(calls) > 0 {

@@ -122,7 +122,7 @@ func TestProtocolTranslationPreservesUnsafeIntegers(t *testing.T) {
 	}
 	for name, out := range map[string][]byte{
 		"anthropic": renderAnthropic(res, "m"),
-		"chat":      renderChat(res, "m"),
+		"chat":      renderChat(res, "m", nil),
 		"responses": renderResponses(res, "m", nil),
 		"gemini":    renderGemini(res, "m"),
 	} {
