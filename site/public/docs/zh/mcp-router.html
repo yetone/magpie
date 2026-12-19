@@ -153,7 +153,7 @@
     <h2 id="on"><a class="anchor" href="#on">打开</a></h2>
     <ol class="steps">
       <li><b>打开页面</b>进入 <span class="ui">资源库</span> → <span class="ui">MCP</span>。</li>
-      <li><b>打开开关</b>在服务器列表下方打开 <span class="ui">MCP 路由</span>。每个勾选了资源库服务器、且能通过 HTTP（Streamable HTTP）连接服务器的 Agent，会得到一个 <code>magpie</code> 条目，地址是 magpie 网关上的 <code>/mcp/magpie/hub/&lt;agent&gt;</code>，那些服务器原来的条目会从它的配置里移除。</li>
+      <li><b>打开开关</b>在 MCP 页的第一个子页 <span class="ui">MCP 路由</span> 里打开开关。每个勾选了资源库服务器、且能通过 HTTP（Streamable HTTP）连接服务器的 Agent，会得到一个 <code>magpie</code> 条目，地址是 magpie 网关上的 <code>/mcp/magpie/hub/&lt;agent&gt;</code>，那些服务器原来的条目会从它的配置里移除。</li>
       <li><b>重启 Agent</b>Agent 重新启动后才会读到改动。</li>
     </ol>
     <p>关闭后，每个服务器自己的条目会写回去，只移除 magpie 写入的那个 <code>magpie</code> 条目，MCP 路由启动的服务器也会全部停掉。命令行：</p>

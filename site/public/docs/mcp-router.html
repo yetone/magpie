@@ -153,7 +153,7 @@
     <h2 id="on"><a class="anchor" href="#on">Turn it on</a></h2>
     <ol class="steps">
       <li><b>Open the page</b>Go to <span class="ui">Library</span> → <span class="ui">MCP</span>.</li>
-      <li><b>Switch it on</b>Below the server list, turn on <span class="ui">MCP router</span>. Each agent that has Library servers ticked and can reach a server over HTTP (Streamable HTTP) gets one <code>magpie</code> entry at <code>/mcp/magpie/hub/&lt;agent&gt;</code> on magpie’s gateway, and those servers’ own entries are taken out of its config.</li>
+      <li><b>Switch it on</b>Turn on <span class="ui">MCP router</span>, the MCP tab’s first part. Each agent that has Library servers ticked and can reach a server over HTTP (Streamable HTTP) gets one <code>magpie</code> entry at <code>/mcp/magpie/hub/&lt;agent&gt;</code> on magpie’s gateway, and those servers’ own entries are taken out of its config.</li>
       <li><b>Restart your agents</b>An agent reads the change when it starts again.</li>
     </ol>
     <p>Turning it off writes each server’s own entry back, removes only the <code>magpie</code> entry magpie wrote, and stops every server the router started. From the command line:</p>

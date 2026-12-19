@@ -10670,7 +10670,7 @@ Tools appear in the agent as `server__tool`. Only tools are served (no resources
 ## Turn it on
 
 1. **Open the page.** Go to Library → MCP.
-2. **Switch it on.** Below the server list, turn on MCP router. Each agent that has Library servers ticked and can reach a server over HTTP (Streamable HTTP) gets one `magpie` entry at `/mcp/magpie/hub/<agent>` on magpie’s gateway, and those servers’ own entries are taken out of its config.
+2. **Switch it on.** Turn on MCP router, the MCP tab’s first part. Each agent that has Library servers ticked and can reach a server over HTTP (Streamable HTTP) gets one `magpie` entry at `/mcp/magpie/hub/<agent>` on magpie’s gateway, and those servers’ own entries are taken out of its config.
 3. **Restart your agents.** An agent reads the change when it starts again.
 
 Turning it off writes each server’s own entry back, removes only the `magpie` entry magpie wrote, and stops every server the router started. From the command line:
