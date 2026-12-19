@@ -79,13 +79,14 @@ static int tintPanel(void *w, int r, int g, int b, int a, int ms) {
 			[host addSubview:tint positioned:NSWindowBelow relativeTo:web];
 			[tint release];
 		} else {
-			// a change of theme fades as the page's own colours do
+			// a change of theme fades as the page does, on app.js THEME_FADE's
+			// curve (its ms come with the request)
 			[CATransaction begin];
 			CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"backgroundColor"];
 			fade.fromValue = (id)tint.layer.backgroundColor;
 			fade.toValue = (__bridge id)colour;
 			fade.duration = ms / 1000.0;
-			fade.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+			fade.timingFunction = [CAMediaTimingFunction functionWithControlPoints:0.23 :1 :0.32 :1];
 			tint.layer.backgroundColor = colour;
 			if (ms > 0) [tint.layer addAnimation:fade forKey:@"tint"];
 			[CATransaction commit];

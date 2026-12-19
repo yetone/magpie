@@ -4,8 +4,9 @@
 // whole settings state, which with many providers took that long to build.
 // In both engines, with the API faked and the save held until the test lets
 // it answer:
-// - the theme picked is on the page in the click's own task, before the
-//   save answers;
+// - the theme picked is on the page before the save answers: in the
+//   click's own task where it changes at once, else in the view
+//   transition's first frame (theme-fade);
 // - a state read while the save is out (from before it) doesn't put the
 //   old theme back, nor does the save's answer;
 // - a save that fails puts the theme it had back, on the page and in the
@@ -67,10 +68,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const saveAsked = async (n) => { while (saves.length < n) await new Promise((ok) => setTimeout(ok, 20)); return saves[n - 1]; };
     assert.equal(await themeNow(), "light");
 
-    // the click's own task paints it
+    // the click's own task paints it, or the fade it starts does in its
+    // first frame
     const at = await page.evaluate(() => {
+      const vts = [], start = document.startViewTransition?.bind(document);
+      if (start) document.startViewTransition = (cb) => { const vt = start(cb); vts.push(vt); return vt; };
       document.querySelector('#themeSegs .opt[data-seg="dark"]').click();
-      return document.documentElement.dataset.theme;
+      if (start) document.startViewTransition = start;
+      const now = document.documentElement.dataset.theme;
+      return vts.length ? vts[0].updateCallbackDone.then(() => document.documentElement.dataset.theme) : now;
     });
     assert.equal(at, "dark", "the theme waited for its save");
     const first = await saveAsked(1);
@@ -87,11 +93,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     // a save that fails puts back what was saved
     await page.locator('#themeSegs .opt[data-seg="light"]').click();
-    assert.equal(await themeNow(), "light");
+    await page.waitForFunction(() => document.documentElement.dataset.theme === "light");
     const second = await saveAsked(2);
     assert.equal(second.theme, "light");
     second.answer(true);
     await page.waitForFunction(() => !prefsBusy);
+    // put back through the same fade, so in its first frame
+    await page.waitForFunction(() => document.documentElement.dataset.theme === "dark", null, { timeout: 2000 }).catch(() => {});
     assert.equal(await themeNow(), "dark", "a save that failed left its theme on the page");
     assert.equal(await picked(), "dark", "a save that failed left its theme picked");
     assert.deepEqual(errors, []);

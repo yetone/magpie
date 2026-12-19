@@ -4321,7 +4321,7 @@ const TAB_GLIDE = { ms: 240, ease: ".23,1,.32,1" };
 // under the page, which then leaves its own background clear: the page is
 // drawn a frame or two after the panel grows, and what shows at the new edge
 // meanwhile is that colour, not a dark band.
-async function tintPanel() {
+async function tintPanel(fade) {
   if (mode !== "panel") return;
   const probe = tintPanel.probe || (tintPanel.probe = document.body.appendChild(el("div", "tint-probe")));
   const c = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
@@ -4339,7 +4339,7 @@ async function tintPanel() {
   if (rgba === tintPanel.last) return;
   tintPanel.last = rgba;
   try {
-    const r = await api("window/tint?c=" + rgba + "&ms=0", {});
+    const r = await api("window/tint?c=" + rgba + "&ms=" + (fade?.ms || 0), {});
     document.body.classList.toggle("tinted", !!r?.ok);
   } catch {
     tintPanel.last = null;
@@ -4373,15 +4373,40 @@ function tintTitleBar() {
 // before, and each element's colour faded from its parent's fading one, so
 // the deep sidebar and the top bar came tenths of a second after the rest
 // (chen on Discord). The panel's tint and the title bar follow at once.
-function themeSwap() {
+// Given the change itself, it fades the old look into the new as one
+// picture, a view transition of the whole page with nothing named in it
+// (chen again: the hard flip was harsh). The fade is THEME_FADE, as app.css
+// html.theme-fade; the Mac panel's tint fades with it (glide_darwin.go).
+// Not in the Linux app: WebKitGTK crashed in a view transition (navMorph),
+// so there it changes at once, as everywhere without them.
+const THEME_FADE = { ms: 250, ease: ".23,1,.32,1" };
+function themeSwap(change) {
   const root = document.documentElement, n = themeSwap.n = -~themeSwap.n;
   root.classList.add("theming");
-  requestAnimationFrame(() => requestAnimationFrame(() => n === themeSwap.n && root.classList.remove("theming")));
-  tintPanel();
-  tintTitleBar();
+  const settle = () => requestAnimationFrame(() => requestAnimationFrame(() => n === themeSwap.n && root.classList.remove("theming", "theme-fade")));
+  const fade = change && document.startViewTransition && !document.body.classList.contains("linux");
+  const show = () => { change?.(); tintPanel(fade ? THEME_FADE : null); tintTitleBar(); };
+  if (!fade) { show(); settle(); return; }
+  root.classList.add("theme-fade");
+  const vt = document.startViewTransition(show);
+  vt.ready.catch(() => {});
+  const stuck = setTimeout(() => vt.skipTransition(), MORPH_MAX);
+  vt.finished.finally(() => { clearTimeout(stuck); settle(); });
 }
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", themeSwap);
-
+// The system's appearance changed under "System": the old look is held for
+// the frame the fade starts from (dataset.theme, which looks the same) and
+// let go inside it. Chromium can draw a frame of the new look before it
+// tells the page, and held then the old would flash back over it, so that
+// change shows at once. schemeProbe tells it: its colour follows the look
+// with a delay (app.css), so a look worked out before starts a transition,
+// and one that was drawn too has its start time (it is no longer pending).
+const schemeProbe = document.body.appendChild(el("i", "scheme-probe"));
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (e) => {
+  const root = document.documentElement;
+  if (root.dataset.theme || themeOn || schemeProbe.getAnimations().some((a) => !a.pending)) return themeSwap();
+  root.dataset.theme = e.matches ? "light" : "dark";
+  themeSwap(() => delete root.dataset.theme);
+});
 // extra is room about to be taken (or given back), e.g. by agents unrolling;
 // glide moves the panel's edge there over time instead of at once.
 // The panel is as tall as the tab showing, shrinking too (refeccd on
@@ -19516,14 +19541,17 @@ function renderFonts(s) {
 // paintTheme shows the page in theme ("system" or none: the system's).
 // themePicked is the one picked on Settings while its save is out: a state
 // read meanwhile is from before it, and doesn't put the old one back.
-let themePicked = null;
+// themeOn is the theme on its way onto the page, through themeSwap's fade.
+let themePicked = null, themeOn = null;
 function paintTheme(theme) {
   const root = document.documentElement;
   if (params.get("theme")) return;
   const want = !theme || theme === "system" ? undefined : theme;
-  if (root.dataset.theme === want) return;
-  if (want) root.dataset.theme = want; else delete root.dataset.theme;
-  if (applyPrefs.ready) themeSwap(); // not on the first paint
+  if ((themeOn ? themeOn.want : root.dataset.theme) === want) return;
+  const paint = () => { if (want) root.dataset.theme = want; else delete root.dataset.theme; };
+  if (!applyPrefs.ready) return paint(); // the first paint
+  const on = themeOn = { want };
+  themeSwap(() => { paint(); if (themeOn === on) themeOn = null; });
 }
 
 // applyPrefs paints and speaks as the saved settings say, costs at the

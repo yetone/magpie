@@ -84,7 +84,11 @@ async function switched(page, flip, grace = 0) {
       for (let n = e; n && n !== document.body && parts.length < 4; n = n.parentElement) parts.unshift(n.id ? "#" + n.id : n.tagName.toLowerCase() + (n.classList[0] ? "." + n.classList[0] : ""));
       return parts.join(" > ") || "body";
     };
-    const at = frames.findIndex((f) => f.v.some((v, i) => v !== base[i]));
+    // counted from the frame the page's own colour changed (body is first):
+    // a pick fades (theme-fade), and the segment the click moved shows a
+    // frame before the fade's new picture; what showed it doesn't count
+    let at = frames.findIndex((f) => f.v[0] !== base[0]);
+    if (at < 0) at = frames.findIndex((f) => f.v.some((v, i) => v !== base[i]));
     const first = frames[at], shown = frames[at + grace];
     // a colour of its own that moves without the switch (a spinner), a row
     // drawn again once the save answered and the save's own "Saved" going
