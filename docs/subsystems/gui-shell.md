@@ -3190,6 +3190,10 @@ changes.
 The Agents page's Manage button sits inside the list's footer beside the fold
 control, and stays available when nothing is folded. The tray panel keeps its
 existing fold control. The Manage agents dialog includes folded and hidden agents.
+It also lists the Library's agents that have no row on the page (GitHub Copilot
+read only through VS Code or Copilot (JetBrains), #10798), read from
+`/api/library?glance=1`, shown hidden as the Library's `libHidden` has it and
+left out of Select unconnected agents.
 Search matches names and IDs; select all and invert apply to the search results,
 while Select unconnected agents replaces the selection with matching agents not
 on magpie (neither wired, added nor drifting). Selection survives search changes.
