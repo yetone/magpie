@@ -132,4 +132,28 @@ func TestPluginCheckinGoesThroughItsProxy(t *testing.T) {
 	if o := ownSaw(); !slices.Equal(o, []string{"http://vendor.invalid/checkin/ck-own", "http://vendor.invalid/checkin/ck-own"}) {
 		t.Fatalf("a press: the account's proxy was asked %q", o)
 	}
+
+	// the provider through a proxy of its own: the account with none goes
+	// through it, the other still through its own (chen on Discord)
+	prov, provSaw := recordingProxy(t)
+	setProxies(t, PluginID("fakeco"), prov.URL, map[string]string{accountKey(ownUser): own.URL})
+	day = day.AddDate(0, 0, 1)
+	rs := loop.checkinNow(ctx, false)
+	if len(rs) != 2 {
+		t.Fatalf("the provider's proxy: %+v", rs)
+	}
+	for _, r := range rs {
+		if r.Outcome != CheckinClaimed {
+			t.Errorf("the provider's proxy: %s: %+v", r.User, r)
+		}
+	}
+	if p := provSaw(); !slices.Equal(p, []string{"http://vendor.invalid/checkin/ck-direct"}) {
+		t.Errorf("the provider's proxy was asked %q", p)
+	}
+	if o := ownSaw(); len(o) != 3 || o[2] != "http://vendor.invalid/checkin/ck-own" {
+		t.Errorf("the account's own proxy was asked %q", o)
+	}
+	if g := globalSaw(); len(g) != 0 {
+		t.Errorf("the global proxy was asked %q", g)
+	}
 }

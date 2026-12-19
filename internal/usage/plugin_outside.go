@@ -177,7 +177,12 @@ func ReadOutsideCalls(ctx context.Context) {
 			if _, ok := marks[ownKey]; !ok && now.Add(-outsideBack).Before(from) {
 				from = now.Add(-outsideBack)
 			}
-			calls, err := outsideIO.calls(ctx, p.ID, a.Key, from)
+			user := provider.PluginAccountUser(p.ID, a.Key)
+			// through the account's own proxy, else its provider's, as
+			// its requests and usage go (ViaLogin), never the global one
+			// past them: accounts given proxies of their own are kept off
+			// one address (chen on Discord)
+			calls, err := outsideIO.calls(provider.ViaLogin(ctx, id, user), p.ID, a.Key, from)
 			if err != nil {
 				continue
 			}
@@ -196,7 +201,6 @@ func ReadOutsideCalls(ctx context.Context) {
 				continue
 			}
 			due, oldest := settleOutside(key, p.ID, outside, now)
-			user := provider.PluginAccountUser(p.ID, a.Key)
 			recs := make([]Record, 0, len(due))
 			for _, c := range due {
 				recs = append(recs, outsideRecord(p.ID, id, user, c))
