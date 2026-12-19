@@ -114,8 +114,10 @@
 .nav-play .ct { animation: nm-ctDrop 220ms var(--nm-out) backwards; }
 .nav-play .ct2 { animation-delay: 60ms; }
 .nav-play .ct1 { animation-delay: 120ms; }
-/* Plugins · built-in: the box lands */
-.nav-play .bi { transform-origin: 50% 100%; animation: nm-biDrop 340ms var(--nm-out); }
+/* Plugins · built-in: a piece drops in through the box's top and sinks
+   inside, and the box settles over it: it comes in the box */
+.nav-play .bi { transform-origin: 50% 100%; animation: nm-biSet 440ms var(--nm-out); }
+.nav-play .bi-in { animation: nm-biIn 380ms var(--nm-io); }
 /* discover: the compass needle swings and settles */
 .nav-play .ds-n { transform-box: view-box; transform-origin: 8px 8px; animation: nm-dsN 440ms var(--nm-out); }
 /* installed: the arrow drops into the tray */
@@ -204,7 +206,8 @@
 @keyframes nm-rqR { 0% { opacity: 0; transform: translateX(-3px); } 60% { opacity: 1; transform: translateX(.4px); } 100% { transform: none; } }
 @keyframes nm-rqL { 0% { opacity: 0; transform: translateX(3px); } 60% { opacity: 1; transform: translateX(-.4px); } 100% { transform: none; } }
 @keyframes nm-ctDrop { 0% { opacity: 0; transform: translateY(-2.5px); } 70% { opacity: 1; transform: translateY(.3px); } 100% { transform: none; } }
-@keyframes nm-biDrop { 0% { opacity: 0; transform: translateY(-3px); } 45% { opacity: 1; transform: translateY(.3px) scaleY(.92); } 70% { transform: scaleY(1.02); } 100% { transform: none; } }
+@keyframes nm-biIn { 0% { opacity: 0; transform: translateY(-6.5px); } 14% { opacity: 1; transform: translateY(-5.5px); } 56% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(1.6px) scale(.3); } }
+@keyframes nm-biSet { 0%, 55% { transform: none; } 72% { transform: scaleY(.9); } 87% { transform: scaleY(1.03); } 100% { transform: none; } }
 @keyframes nm-dsN { 0% { transform: none; } 30% { transform: rotate(-75deg); } 60% { transform: rotate(30deg); } 82% { transform: rotate(-9deg); } 100% { transform: none; } }
 @keyframes nm-inA { 0% { opacity: 0; transform: translateY(-3px); } 55% { opacity: 1; transform: translateY(.8px); } 100% { transform: none; } }
 @keyframes nm-inT { 0%, 40% { transform: none; } 60% { transform: scaleY(.75); } 100% { transform: none; } }

@@ -30,6 +30,8 @@ const partsSvg = (parts) => {
   const s = svg("", 14, 1.4);
   const p = (cls, d, shown) => `<path class="${cls}" d="${d}"${/\b(dr|m-ck)\b/.test(cls) ? ' pathLength="1"' : ""}${shown === 0 ? ' opacity="0"' : ""}/>`;
   s.innerHTML = `<g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${parts.map((x) => p(...x)).join("")}</g>`;
+  // Built-in's piece falls into its box from above the mark
+  if (parts.some(([cls]) => cls === "bi-in")) s.style.overflow = "visible";
   return s;
 };
 // the tabs [tab, its place in the strip, its section's name where one starts],
@@ -135,7 +137,7 @@ window.NAV_SUB_IC = {
     context: [["ct ct1", "M8 2.25l5.5 3L8 8.25l-5.5-3z"], ["ct ct2", "M2.5 8.25 8 11.25l5.5-3"], ["ct", "M2.5 10.75 8 13.75l5.5-3"]],
   },
   plugins: {
-    builtin: [["bi", "M8 2.5l5 2.5v6L8 13.5 3 11V5z M3 5l5 2.5L13 5 M8 7.5v6"]],
+    builtin: [["bi", "M8 2.5l5 2.5v6L8 13.5 3 11V5z M3 5l5 2.5L13 5 M8 7.5v6"], ["bi-in", "M6.7 4.3L8 3.65l1.3.65L8 4.95z", 0]],
     discover: [["", "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z"], ["ds-n", "M10.2 5.8 9 9 5.8 10.2 7 7z"]],
     installed: [["in-a", "M8 2.75v7 M5.5 7.25 8 9.75 10.5 7.25"], ["in-t", "M3 10.25v3h10v-3"]],
   },
