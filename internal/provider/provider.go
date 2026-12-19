@@ -3293,11 +3293,14 @@ func openCodeAt(h string) bool {
 // Responses first. What only the runtime does (no list of models) is the
 // preset's; what only Mantle does is IsBedrockMantle's.
 func (p Provider) IsBedrock() bool {
-	if p.Preset == "bedrock" || p.IsBedrockMantle() {
+	if p.Preset == "bedrock" || p.Preset == "bedrock-mantle" {
 		return true
 	}
+	// the host once: IsBedrockMantle's and the runtime's are the same
+	// one, and Host walks every protocol's base (the providers' page asks
+	// this several times for each model)
 	h := p.Host()
-	return strings.HasPrefix(h, "bedrock-runtime.") && strings.HasSuffix(h, ".amazonaws.com")
+	return mantleHost(h) || strings.HasPrefix(h, "bedrock-runtime.") && strings.HasSuffix(h, ".amazonaws.com")
 }
 
 // IsBedrockMantle reports whether the provider is Amazon Bedrock's Mantle

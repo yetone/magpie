@@ -2923,6 +2923,31 @@ func SharedModelIDs() map[string]string {
 	return Shared().ModelIDs
 }
 
+// SharedModelSameAs is Shared().ModelSameAs, which the catalog asks for
+// each model it gives a spec of (catalog.UserSame): only that field is
+// parsed, once per change of the file, and a missing file has none. A
+// copy of all the settings each time was ~13% of what a read of the
+// Providers page cost. Unreadable or unparsable, it is what Shared says.
+// It is shared: the caller must not change it.
+func SharedModelSameAs() map[string]string {
+	fileMu.RLock()
+	same, err := filememo.Read("settings-model-same-as", pathNow(), func(b []byte) (map[string]string, error) {
+		var s struct {
+			ModelSameAs map[string]string `json:"modelSameAs"`
+		}
+		err := json.Unmarshal(b, &s)
+		return s.ModelSameAs, err
+	})
+	fileMu.RUnlock()
+	if err == nil {
+		return same
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return Shared().ModelSameAs
+}
+
 // pathNow is Path, built again only when what it is built from changed:
 // SharedModelIDs is read several times for each list, and Path's joins
 // were most of what building one allocated.

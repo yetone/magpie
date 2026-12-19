@@ -17,7 +17,7 @@ import (
 func init() { catalog.UserSame = sameAsBare }
 
 // sameMemo is the bare-id index of the ModelSameAs map last read, kept
-// while Shared hands out that same map.
+// while SharedModelSameAs hands out that same map.
 var sameMemo struct {
 	sync.Mutex
 	of    map[string]string
@@ -27,7 +27,7 @@ var sameMemo struct {
 // sameAsBare is the model the user said a model of this bare id is the
 // same as, at any provider: the first, by provider id, of those saying so.
 func sameAsBare(bare string) (string, bool) {
-	same := Shared().ModelSameAs
+	same := SharedModelSameAs()
 	if len(same) == 0 {
 		return "", false
 	}
