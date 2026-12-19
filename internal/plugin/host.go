@@ -1949,6 +1949,17 @@ func (h *host) enqueueOwned(ctx context.Context, v any, done chan error, c *call
 	return h.enqueueLine(ctx, append(b, '\n'), done, c, state)
 }
 
+// creditLine is the credit of n bytes to call id, as the line the host
+// reads, byte for byte what json.Marshal wrote of it. A stream gives one
+// every quarter window it reads, and json.Marshal took two maps and a
+// dozen allocations a credit; this is one, the line itself.
+func creditLine(id int64, n int) []byte {
+	b := make([]byte, 0, len(`{"method":"credit","params":{"id":,"n":}}`)+2*20+1)
+	b = strconv.AppendInt(append(b, `{"method":"credit","params":{"id":`...), id, 10)
+	b = strconv.AppendInt(append(b, `,"n":`...), int64(n), 10)
+	return append(b, "}}\n"...)
+}
+
 // fetchLine is Fetch's call id for r, as the line the host reads, byte
 // for byte what json.Marshal wrote of it: its body in base64, written
 // once into a line made for it. json.Marshal grew its buffer to the
@@ -2293,7 +2304,7 @@ func (h *host) pumpCtrl() {
 			ct.c.transition(callAbortWritten, nil, nil)
 		}
 		if ct.credit > 0 {
-			_ = h.enqueueOwned(h.ctx, map[string]any{"method": "credit", "params": map[string]any{"id": ct.c.id, "n": ct.credit}}, nil, ct.c, callActive)
+			_ = h.enqueueLine(h.ctx, creditLine(ct.c.id, ct.credit), nil, ct.c, callActive)
 		}
 	}
 }

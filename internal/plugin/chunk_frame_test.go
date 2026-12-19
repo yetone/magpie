@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -166,5 +167,29 @@ func TestFrameDispatchAllocatesNothing(t *testing.T) {
 	})
 	if a != 0 {
 		t.Fatalf("a frame dispatched and popped: %.1f allocations, want 0", a)
+	}
+}
+
+// TestCreditLineIsWhatMarshalWrote: a credit's line is the bytes
+// json.Marshal wrote of it, in one allocation.
+func TestCreditLineIsWhatMarshalWrote(t *testing.T) {
+	for _, c := range []struct {
+		id int64
+		n  int
+	}{{1, 1}, {7, streamWindow / 4}, {1<<53 + 1, 1 << 40}, {math.MaxInt64, math.MaxInt}, {-3, 0}} {
+		want, err := json.Marshal(map[string]any{"method": "credit", "params": map[string]any{"id": c.id, "n": c.n}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, '\n')
+		if got := creditLine(c.id, c.n); !bytes.Equal(got, want) {
+			t.Fatalf("creditLine(%d, %d) = %q, want %q", c.id, c.n, got, want)
+		}
+	}
+	if raceOn {
+		return
+	}
+	if a := testing.AllocsPerRun(100, func() { _ = creditLine(math.MaxInt64, math.MaxInt) }); a != 1 {
+		t.Fatalf("creditLine: %.1f allocations, want 1", a)
 	}
 }
