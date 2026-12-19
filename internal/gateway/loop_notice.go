@@ -13,7 +13,7 @@ const loopGuardSaid = "This reply was stopped"
 // loopNotice is the reply-loop notice in one language: colon follows the
 // prefix and semi the reason, in that language's punctuation.
 type loopNotice struct {
-	prefix, reasoning, text, lines, runOn, cycle, next, colon, semi string
+	prefix, reasoning, text, tool, lines, runOn, cycle, next, colon, semi string
 	// blank is a tool call's arguments run on in blank space (blankRun)
 	blank string
 }
@@ -22,7 +22,7 @@ type loopNotice struct {
 // name neither this product nor a vendor's limits, only the loop seen.
 var loopNotices = map[string]loopNotice{
 	langEN: {
-		loopGuardSaid, "reasoning", "text",
+		loopGuardSaid, "reasoning", "text", "tool call",
 		"the model's %s was stuck in a loop, its last %d lines and sentences all among the same %d (%s)",
 		"the model's %s was stuck in a loop, its last %d characters the same over and over without a break (%s)",
 		"the model's %s was stuck in a loop, its last %d lines and sentences repeating the same block of %d, at least four times",
@@ -31,7 +31,7 @@ var loopNotices = map[string]loopNotice{
 		"the model's tool call was stuck writing blank space, its last %d characters spaces, tabs and newlines and nothing else",
 	},
 	langZH: {
-		"这条回复已停止", "推理", "正文",
+		"这条回复已停止", "推理", "正文", "工具调用",
 		"模型的%s陷入了循环，最近 %d 行和句子都在重复同样的 %d 种内容（%s）",
 		"模型的%s陷入了循环，最近 %d 个字符一直不间断地重复相同内容（%s）",
 		"模型的%s陷入了循环，最近 %d 行和句子在重复同一段 %d 行的内容，至少四遍",
@@ -40,7 +40,7 @@ var loopNotices = map[string]loopNotice{
 		"模型的工具调用陷入了循环，最近 %d 个字符全是空格、制表符和换行，没有别的内容",
 	},
 	langZHTW: {
-		"這則回覆已停止", "推理", "正文",
+		"這則回覆已停止", "推理", "正文", "工具呼叫",
 		"模型的%s陷入了循環，最近 %d 行和句子都在重複同樣的 %d 種內容（%s）",
 		"模型的%s陷入了循環，最近 %d 個字元一直不間斷地重複相同內容（%s）",
 		"模型的%s陷入了循環，最近 %d 行和句子在重複同一段 %d 行的內容，至少四遍",
@@ -49,7 +49,7 @@ var loopNotices = map[string]loopNotice{
 		"模型的工具呼叫陷入了循環，最近 %d 個字元全是空格、定位字元和換行，沒有別的內容",
 	},
 	langJA: {
-		"この応答を停止しました", "推論", "本文",
+		"この応答を停止しました", "推論", "本文", "ツール呼び出し",
 		"モデルの%sがループし、直近の %d 行と文が同じ %d 種類の内容を繰り返しています（%s）",
 		"モデルの%sがループし、直近の %d 文字が途切れず同じ内容を繰り返しています（%s）",
 		"モデルの%sがループし、直近の %d 行と文が同じ %d 行のまとまりを少なくとも4回繰り返しています",
@@ -58,7 +58,7 @@ var loopNotices = map[string]loopNotice{
 		"モデルのツール呼び出しがループし、直近の %d 文字が空白、タブ、改行だけになっています",
 	},
 	langKO: {
-		"이 응답을 중단했습니다", "추론", "본문",
+		"이 응답을 중단했습니다", "추론", "본문", "도구 호출",
 		"모델의 %s이 반복에 빠져 최근 %d개 줄과 문장이 같은 %d가지 내용만 반복했습니다(%s)",
 		"모델의 %s이 반복에 빠져 최근 %d개 문자가 끊임없이 같은 내용만 반복했습니다(%s)",
 		"모델의 %s이 반복에 빠져 최근 %d개 줄과 문장이 같은 %d줄 묶음을 네 번 이상 반복했습니다",
@@ -67,7 +67,7 @@ var loopNotices = map[string]loopNotice{
 		"모델의 도구 호출이 반복에 빠져 최근 %d개 문자가 공백, 탭, 줄바꿈뿐이었습니다",
 	},
 	langDE: {
-		"Diese Antwort wurde angehalten", "Denkvorgang", "Text",
+		"Diese Antwort wurde angehalten", "Denkvorgang", "Text", "Tool-Aufruf",
 		"das Modell war im %s in einer Schleife, die letzten %d Zeilen und Sätze wiederholten dieselben %d Inhalte (%s)",
 		"das Modell war im %s in einer Schleife, die letzten %d Zeichen wiederholten sich ohne Unterbrechung (%s)",
 		"das Modell war im %s in einer Schleife, die letzten %d Zeilen und Sätze wiederholten mindestens viermal denselben Block aus %d",
@@ -85,8 +85,11 @@ func (t loopTrip) message(lang string) string {
 		n = loopNotices[langEN]
 	}
 	what := n.text
-	if t.reasoning {
+	switch {
+	case t.reasoning:
 		what = n.reasoning
+	case t.tool:
+		what = n.tool
 	}
 	quoted := make([]string, 0, 7)
 	for i, u := range t.units {
@@ -133,7 +136,7 @@ var loopNeedles = sync.OnceValue(func() []string {
 			// the prefix alone can open a vendor's quota error too, so
 			// the whole loop sentence up to its count is needed
 			before, _, _ := strings.Cut(form, "%d")
-			for _, channel := range []string{n.reasoning, n.text} {
+			for _, channel := range []string{n.reasoning, n.text, n.tool} {
 				needles = append(needles, n.prefix+n.colon+fmt.Sprintf(before, channel))
 			}
 		}

@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -122,13 +123,21 @@ func mustJSONString(s string) string {
 // backslash and a letter, not a newline) or alone, any number of times.
 // Nor is blank space in a reply's text or reasoning, which isn't a call's.
 func TestLoopGuardLeavesRealArgumentsAlone(t *testing.T) {
+	var indented strings.Builder
+	tabs := strings.Repeat("\t", 12)
+	for i := range 4000 {
+		fmt.Fprintf(&indented, "%sx := f(%d)\n", tabs, i)
+	}
 	cases := map[string]string{
-		"indented code": strings.Repeat(strings.Repeat("\t", 12)+"x := f(y)\n", 4000),
+		"indented code": indented.String(),
 		"blank lines":   "header\n" + strings.Repeat("\n", argsBlankMost/2) + "footer",
 		"spaces":        strings.Repeat(strings.Repeat(" ", 189)+"|", 400),
 		"escaped n":     strings.Repeat(`\n`, argsBlankMost),
 		"backslashes":   strings.Repeat(`\`, 2*argsBlankMost),
 		"just under":    strings.Repeat(" ", argsBlankMost-1) + "x" + strings.Repeat(" ", argsBlankMost-1),
+		"moderate dup":  strings.Repeat("repeat the same sentence.\n", 250),
+		"braces only":   strings.Repeat("  },\n", 2000),
+		"numbers only":  strings.Repeat("0x00, 0x01, 0x02, 0x03\n", 2000),
 	}
 	for name, ev := range blankEvents {
 		for what, code := range cases {
@@ -272,6 +281,95 @@ func TestBlankNoticeIsTheGuards(t *testing.T) {
 		}
 		if strings.Contains(msg, "%!") || !strings.Contains(msg, "32768") {
 			t.Fatalf("%s: %q", lang, msg)
+		}
+	}
+}
+
+// #10792: sustained exact non-whitespace repetition inside streamed tool
+// call arguments (both raw custom_tool_call_input and JSON function args)
+// trips the guard on every protocol, while short inputs and non-repeating
+// or non-word content pass through.
+func TestLoopGuardFindsRepetitiveNonBlankArguments(t *testing.T) {
+	for name, ev := range blankEvents {
+		t.Run(name+"/repeated-line", func(t *testing.T) {
+			g := &loopGuard{}
+			if _, ok := g.feed([]byte(ev(argsText(name, "hello\n")))); ok {
+				t.Fatal("short greeting tripped")
+			}
+			line := "repeat the same sentence.\n"
+			chunk := line
+			if jsonArgs(name) {
+				b, _ := json.Marshal(line)
+				chunk = string(b[1 : len(b)-1])
+			}
+			var trip loopTrip
+			var found bool
+			for range 2500 {
+				if trip, found = g.feed([]byte(ev(chunk))); found {
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("%s: 2500 repeated non-blank lines were not caught", name)
+			}
+			if !trip.tool || trip.blank || trip.reasoning || trip.cycle != 1 || trip.window < argCycleMinLines {
+				t.Fatalf("%s: unexpected trip %+v", name, trip)
+			}
+		})
+		t.Run(name+"/repeated-block", func(t *testing.T) {
+			g := &loopGuard{}
+			block := "step one: read file\nstep two: parse json\nstep three: retry call\nstep four: log status\n"
+			chunk := block
+			if jsonArgs(name) {
+				b, _ := json.Marshal(block)
+				chunk = string(b[1 : len(b)-1])
+			}
+			if _, ok := g.feed([]byte(ev(argsText(name, "")))); ok {
+				t.Fatal("prefix tripped")
+			}
+			var trip loopTrip
+			var found bool
+			for range 400 {
+				if trip, found = g.feed([]byte(ev(chunk))); found {
+					break
+				}
+			}
+			if !found || !trip.tool || trip.cycle != 4 {
+				t.Fatalf("%s: multi-line block trip = %+v, found=%v", name, trip, found)
+			}
+		})
+		t.Run(name+"/run-on-without-newlines", func(t *testing.T) {
+			g := &loopGuard{}
+			piece := "repeat the same sentence. "
+			chunk := piece
+			if jsonArgs(name) {
+				b, _ := json.Marshal(piece)
+				chunk = string(b[1 : len(b)-1])
+			}
+			if _, ok := g.feed([]byte(ev(argsText(name, "")))); ok {
+				t.Fatal("prefix tripped")
+			}
+			var trip loopTrip
+			var found bool
+			for range 1200 {
+				if trip, found = g.feed([]byte(ev(chunk))); found {
+					break
+				}
+			}
+			if !found || !trip.tool || !trip.runOn || trip.window < argRunOnUnits*unitMost {
+				t.Fatalf("%s: unbroken run-on trip = %+v, found=%v", name, trip, found)
+			}
+		})
+	}
+	for lang := range loopNotices {
+		for _, trip := range []loopTrip{
+			{tool: true, window: 656, cycle: 1},
+			{tool: true, runOn: true, window: 16384, units: []string{"repeat"}},
+		} {
+			msg := trip.message(lang)
+			if !loopGuardMessage(msg) || !magpieSaid(msg) || strings.Contains(msg, "%!") {
+				t.Fatalf("%s: bad tool loop notice %q", lang, msg)
+			}
 		}
 	}
 }

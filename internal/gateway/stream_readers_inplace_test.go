@@ -18,8 +18,16 @@ func loopGuardFeedMade(g *loopGuard, b []byte) (loopTrip, bool) {
 		ev := g.pending[:end]
 		think, text, args, raw := eventSays(ev)
 		g.pending = g.pending[end:]
-		if args != "" && g.args.add(args, !raw) {
-			return loopTrip{blank: true, window: g.args.n}, true
+		if args != "" {
+			if g.args.add(args, !raw) {
+				return loopTrip{blank: true, window: g.args.n}, true
+			}
+			if g.argLoop == nil {
+				g.argLoop = &argRepeatRun{}
+			}
+			if t, ok := g.argLoop.add(args, !raw); ok {
+				return t, true
+			}
 		}
 		if think != "" {
 			if t, ok := g.think.add(think); ok {

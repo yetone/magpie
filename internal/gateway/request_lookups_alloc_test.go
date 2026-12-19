@@ -20,7 +20,7 @@ func loopGuardMessageMade(msg string) bool {
 		}
 		for _, form := range []string{n.lines, n.runOn, n.cycle} {
 			before, _, _ := strings.Cut(form, "%d")
-			for _, channel := range []string{n.reasoning, n.text} {
+			for _, channel := range []string{n.reasoning, n.text, n.tool} {
 				if strings.Contains(msg, n.prefix+n.colon+fmt.Sprintf(before, channel)) {
 					return true
 				}
@@ -43,6 +43,8 @@ func TestLoopGuardMessageAsMadeEachTime(t *testing.T) {
 			{reasoning: true, runOn: true, units: []string{"x"}, window: 900},
 			{cycle: 3, units: []string{"a", "b", "c"}, window: 60},
 			{reasoning: true, cycle: 3, units: []string{"a", "b", "c"}, window: 60},
+			{tool: true, cycle: 1, window: 656},
+			{tool: true, runOn: true, units: []string{"repeat"}, window: 16384},
 			{blank: true, window: 4000},
 		} {
 			m := trip.message(lang)
