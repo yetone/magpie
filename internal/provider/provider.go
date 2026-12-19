@@ -3040,8 +3040,14 @@ var speaksLooked atomic.Int64
 
 // Speaks lists the protocols the vendor serves natively, preferred first.
 func (p Provider) Speaks() []Protocol {
+	return p.speaksTo(nil)
+}
+
+// speaksTo is Speaks appended to dst, for a caller that keeps none of it
+// past the call and passes a buffer of its own.
+func (p Provider) speaksTo(dst []Protocol) []Protocol {
 	speaksLooked.Add(1)
-	return slices.Collect(p.speaking)
+	return slices.AppendSeq(dst, p.speaking)
 }
 
 // speaking is Speaks one protocol at a time, for a look that wants only

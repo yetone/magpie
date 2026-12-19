@@ -207,8 +207,15 @@ func globMatch(pat, s string) bool {
 // its bare id, and the bare id's last segment (claude-fable-5 for
 // anthropic/claude-fable-5 at OpenRouter).
 func namesOf(pid, model string) []string {
+	return namesInto(new([3]string), pid, model)
+}
+
+// namesInto is namesOf in buf, so a caller that keeps none of the names
+// makes no slice for them (DisabledPattern runs once per model on every
+// Providers poll).
+func namesInto(buf *[3]string, pid, model string) []string {
 	model = strings.TrimSpace(model)
-	out := []string{model}
+	out := append(buf[:0], model)
 	if pid != "" {
 		out = append(out, pid+"/"+model)
 	}
@@ -226,7 +233,8 @@ func ModelDisabled(pid, model string) (string, bool) {
 	if len(list) == 0 {
 		return "", false
 	}
-	return matchDisabled(list, namesOf(pid, model)...)
+	var buf [3]string
+	return matchDisabled(list, namesInto(&buf, pid, model)...)
 }
 
 // disabledNow is ModelDisabled with the list read once, for a loop over
@@ -237,7 +245,8 @@ func disabledNow() func(pid, model string) bool {
 		return func(string, string) bool { return false }
 	}
 	return func(pid, model string) bool {
-		_, off := matchDisabled(list, namesOf(pid, model)...)
+		var buf [3]string
+		_, off := matchDisabled(list, namesInto(&buf, pid, model)...)
 		return off
 	}
 }
@@ -246,8 +255,12 @@ func disabledNow() func(pid, model string) bool {
 // a loop over many models: "" for a model that isn't disabled.
 func DisabledPattern() func(pid, model string) string {
 	list, _ := disabledList()
+	if len(list) == 0 {
+		return func(string, string) string { return "" }
+	}
 	return func(pid, model string) string {
-		pat, _ := matchDisabled(list, namesOf(pid, model)...)
+		var buf [3]string
+		pat, _ := matchDisabled(list, namesInto(&buf, pid, model)...)
 		return pat
 	}
 }

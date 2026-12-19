@@ -93,7 +93,8 @@ func (p Provider) TestsAs(client string) string {
 		// completions serve the partner models alone
 		return "a test is asked as Codex only of a relay"
 	}
-	if clientProto(client, p.Speaks()) == "" {
+	var buf [6]Protocol
+	if clientProto(client, p.speaksTo(buf[:0])) == "" {
 		if client == ClientClaudeCode {
 			return "it has no Anthropic endpoint, where Claude Code's requests go"
 		}

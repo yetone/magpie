@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unsafe"
 
 	"github.com/yetone/magpie/internal/lazyre"
 )
@@ -54,7 +55,8 @@ func sameModelDated(id string) (string, string) {
 				b[i] = '-'
 			}
 		}
-		k = string(b)
+		// b is never written again: one copy, not two
+		k = unsafe.String(&b[0], len(b))
 	}
 	if i := strings.LastIndexAny(k, "-@"); i > 0 && snapshotDate(k[i+1:]) {
 		return k[:i], k[i+1:]

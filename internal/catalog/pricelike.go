@@ -161,7 +161,7 @@ func Likeliest(id string, known []string) (string, bool) {
 		}
 	}
 	for _, c := range forms {
-		for _, pre := range []string{"claude-", channelPrefix.FindString(c)} {
+		for _, pre := range []string{"claude-", channelPrefix(c)} {
 			if rest, ok := strings.CutPrefix(c, pre); ok && pre != "" && strings.ContainsAny(rest, "0123456789") {
 				if k, ok := look(rest); ok {
 					return k, true

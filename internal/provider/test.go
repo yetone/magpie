@@ -462,7 +462,9 @@ func (p Provider) ModelTest() string {
 	if p.isClaudeAccount() || p.testsTranslated() || p.IsVertex() {
 		return ""
 	}
-	for _, pr := range p.Speaks() {
+	// one protocol at a time: asked of each provider on every Providers
+	// poll, and the first that is one answers
+	for pr := range p.speaking {
 		if pr == Chat || pr == Responses || pr == Anthropic || pr == Gemini && p.Gemini != "" {
 			return ""
 		}

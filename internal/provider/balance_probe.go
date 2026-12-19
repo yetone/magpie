@@ -193,7 +193,12 @@ var noProbeHosts = []string{"opencode.ai", "api.cline.bot", "api.synthetic.new"}
 func probeOrigins(p Provider) []string {
 	var out []string
 	for _, raw := range []string{p.Chat, p.Responses, p.Anthropic} {
-		u, err := url.Parse(strings.TrimSpace(raw))
+		// an empty base has no host: not parsed, as minimaxHost
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		u, err := url.Parse(raw)
 		if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
 			continue
 		}

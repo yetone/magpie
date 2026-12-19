@@ -2296,17 +2296,19 @@ func contextIn(b string, spellings, user bool) int {
 			return w
 		}
 	}
-	if n, ok := normalFor(b); spellings && ok {
+	// the other spellings only when asked: each is a SameModel copy of
+	// b, and every model of every list is looked up on each poll
+	if !spellings {
+		return 0
+	}
+	if n, ok := normalFor(b); ok {
 		w, _ := found(n, windows)
 		return w
 	}
-	if t, ok := untagged(b); spellings && ok {
+	if t, ok := untagged(b); ok {
 		return contextIn(t, true, user)
 	}
-	if spellings {
-		return geminiKinWindow(b)
-	}
-	return 0
+	return geminiKinWindow(b)
 }
 
 // geminiKinWindow is the window a Gemini model models.dev doesn't list
@@ -2409,10 +2411,14 @@ func lookupBy[T any](b string, get func(string) (T, bool), spellings, user bool)
 			return v, true
 		}
 	}
-	if n, ok := normalFor(b); spellings && ok {
+	if !spellings {
+		var zero T
+		return zero, false
+	}
+	if n, ok := normalFor(b); ok {
 		return foundBy(n, get)
 	}
-	if t, ok := untagged(b); spellings && ok {
+	if t, ok := untagged(b); ok {
 		return lookupBy(t, get, true, user)
 	}
 	var zero T
@@ -2542,7 +2548,22 @@ var relayPrefixes = []string{"claude-"}
 // a model another of them lists is (openai-, databricks-, doubao-, zai-):
 // the model after it is the same model, its window, levels and images
 // included.
-var channelPrefix = lazyre.New(`^[a-z]{2,24}-`)
+//
+// It is ^[a-z]{2,24}- read by hand: every model of every list is looked
+// up on each Providers poll, and the regexp was most of what a lookup of
+// an id models.dev doesn't list cost.
+func channelPrefix(s string) string {
+	for i := 0; i < len(s) && i <= 24; i++ {
+		switch c := s[i]; {
+		case c >= 'a' && c <= 'z':
+		case c == '-' && i >= 2:
+			return s[:i+1]
+		default:
+			return ""
+		}
+	}
+	return ""
+}
 
 // renamed is the model a relay renamed to b, when models.dev lists none
 // by b (found), and the window the rename names, if any: a window mark
@@ -2578,7 +2599,10 @@ func renamedBy(b string, channels bool) (string, int, bool) {
 			return rest, w, true
 		}
 	}
-	if pre := channelPrefix.FindString(r); channels && pre != "" {
+	if !channels {
+		return "", 0, false
+	}
+	if pre := channelPrefix(r); pre != "" {
 		if rest := r[len(pre):]; strings.ContainsAny(rest, "0123456789") && knownModel(rest) {
 			return rest, w, true
 		}

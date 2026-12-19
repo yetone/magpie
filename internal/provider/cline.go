@@ -199,9 +199,11 @@ func isClineFree(id string) bool {
 // clineFreeModel reports whether model is one of Cline's free models on
 // p: one the fetched list marks free, else one free by its id.
 func (p Provider) clineFreeModel(model string) bool {
-	if !p.IsCline() {
-		return false
-	}
+	return p.IsCline() && p.clineFree(model)
+}
+
+// clineFree is clineFreeModel on a provider known to be Cline's.
+func (p Provider) clineFree(model string) bool {
 	if strings.HasPrefix(model, clineFreePrefix) {
 		return true
 	}

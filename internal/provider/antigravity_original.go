@@ -30,7 +30,8 @@ var antigravityOriginal = map[string]catalog.Price{
 // (Google's page says so from 2026-12-01) is left as it lists it.
 func atLeastOriginal(model string, pr catalog.Price) catalog.Price {
 	model = model[strings.LastIndexByte(model, '/')+1:]
-	for _, n := range pricedNames(model) {
+	var buf [4]string
+	for _, n := range pricedNamesTo(buf[:0], model) {
 		o, ok := antigravityOriginal[strings.ToLower(n)]
 		if !ok {
 			continue

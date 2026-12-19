@@ -45,3 +45,17 @@ func TestSameModelPlainIDsAllocateNothing(t *testing.T) {
 		}
 	}
 }
+
+// An id SameModel respells (a version's dot as "-") is copied once, not
+// copied and then made a string of again (a short one's first copy was
+// on the stack already; a long one's was not).
+func TestSameModelRespelledCopiedOnce(t *testing.T) {
+	if raceOn {
+		t.Skip("allocations are counted without -race")
+	}
+	for _, id := range []string{"gpt-5.5", "deepseek-v4p1", "deepseek-v4.1-flash-thinking-preview-max", "qwen3.5-coder-480b-a35b-instruct-turbo"} {
+		if n := testing.AllocsPerRun(100, func() { SameModel(id) }); n > 1 {
+			t.Errorf("SameModel(%q) allocated %v times, want 1", id, n)
+		}
+	}
+}

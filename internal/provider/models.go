@@ -3016,15 +3016,17 @@ func (r Pricer) Prices(s settings.Settings, model string) (list catalog.Price, l
 
 // priceCats are the catalogs listPrice prices p's models from
 // (priceCatalogsOf), and the same without the membership catalogs.
-// kimi is p.kimiCodeMember().
+// kimi is p.kimiCodeMember(); cline and kilo are p.IsCline() and
+// p.IsKilo(), asked once for the provider rather than for each model
+// priced (each walks the provider's bases for its host).
 type priceCats struct {
-	raw, priced []string
-	kimi        bool
+	raw, priced       []string
+	kimi, cline, kilo bool
 }
 
 func (p Provider) priceCatsOf() priceCats {
 	raw := p.priceCatalogsOf()
-	return priceCats{raw, priceCatalogs(raw), p.kimiCodeMember()}
+	return priceCats{raw, priceCatalogs(raw), p.kimiCodeMember(), p.IsCline(), p.IsKilo()}
 }
 
 // listPrice is ListPrice, and where it found the price.
@@ -3062,7 +3064,7 @@ func (p Provider) listPriceBase(c priceCats, model string) (catalog.Price, bool,
 	if pr, ok := p.copilotListPrice(model); ok {
 		return pr, true, pricedOwn
 	}
-	if p.clineFreeModel(model) || p.kiloFreeModel(model) || p.codexReviewFree(model) {
+	if c.cline && p.clineFree(model) || c.kilo && p.kiloFree(model) || p.codexReviewFree(model) {
 		// served at no cost: not at the price of the model it is free of
 		return catalog.Price{}, true, pricedOwn
 	}
@@ -3459,7 +3461,10 @@ var kimiCodeAPI = map[string]string{
 // provider: Anthropic makes it, so that is its maker's price, and a call
 // made from Claude Code itself is not left unpriced (hagimix on X).
 func MakerPrice(model string) (catalog.Price, bool) {
-	names := pricedNames(model)
+	// on the stack: every listed model of every provider is priced on each
+	// Providers poll, and most have one or two names
+	var buf [4]string
+	names := pricedNamesTo(buf[:0], model)
 	for _, m := range names {
 		if pr, ok := makerListPrice(m); ok {
 			return agyScoped(model, pr), true
@@ -3563,7 +3568,8 @@ func KimiCodeSessionPrice(s settings.Settings, model string) (catalog.Price, boo
 // of a call read from a session file (tariffOf), and the Sessions page of
 // a model a session names bare, which it prices at its maker's.
 func MakerPeak(model string, pr catalog.Price) catalog.Peak {
-	for _, m := range pricedNames(model) {
+	var buf [4]string
+	for _, m := range pricedNamesTo(buf[:0], model) {
 		if ds, ok := catalog.PricedBy([]string{deepSeekCatalog}, m); ok {
 			if ds.Same(pr) {
 				return catalog.PeakDeepSeek
@@ -4310,7 +4316,8 @@ func mythosFable(model string) (string, bool) {
 // PricedName is the catalog ID used for a list-price estimate. Prefer a
 // directly listed model before falling back to a documented alias.
 func PricedName(model string) string {
-	n := pricedNames(model)
+	var buf [4]string
+	n := pricedNamesTo(buf[:0], model)
 	for _, name := range n {
 		if _, ok := makerListPrice(name); ok {
 			return name
