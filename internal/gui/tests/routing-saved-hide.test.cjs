@@ -207,14 +207,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await shown(other, "#side .sv-sidebox"), false, "the card gone in another browser");
       await other.close();
 
-      // Settings › General: Routing savings still On, as the page's panel
-      // is shown; pressing On brings the card back
+      // Settings › General: Routing savings reads Off while the card is
+      // hidden, as the status line said to pick On there (chen on
+      // Discord: On, picked already, looked like nothing to do), the
+      // page's panel shown all the same; picking On brings the card back
       await page.goto("http://magpie.test/?view=settings&tab=general");
       const row = page.locator("#savingsRow");
       await row.locator(".segs").waitFor({ timeout: boot });
       assert.equal(await row.locator(".name").textContent(), w.label);
       const on = row.locator(".opt").nth(1);
-      assert.match(await on.getAttribute("class"), /\bon\b/);
+      assert.match(await row.locator(".opt").nth(0).getAttribute("class"), /\bon\b/, "Off while the card is hidden");
+      assert.doesNotMatch(await on.getAttribute("class"), /\bon\b/);
       await on.click();
       await page.waitForFunction(() => !document.documentElement.dataset.savingsCard);
       assert.equal(log.filter(([k]) => k === "settings").at(-1)[1].noSavings, false);
@@ -280,14 +283,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // the reloaded page asks for the week and draws each line, the panel hidden
       await page.locator(gsave).waitFor({ timeout: boot });
 
-      // Settings › General's On brings it back
+      // Settings › General, where the status line sent the reader: Routing
+      // savings reads Off while the panel is hidden, not On over a panel
+      // that never comes back (chen on Discord), and its On brings it back
       await page.evaluate(() => window.show("settings"));
       const row = page.locator("#savingsRow");
       await row.locator(".segs").waitFor({ timeout: boot });
       assert.equal(await row.locator(".name").textContent(), w.label);
+      assert.match(await row.locator(".opt").nth(0).getAttribute("class"), /\bon\b/, "Off while the panel is hidden");
+      assert.doesNotMatch(await row.locator(".opt").nth(1).getAttribute("class"), /\bon\b/, "not On over a hidden panel");
+      assert.equal(await page.evaluate(() => document.querySelector("#groupSavingsRow").hidden), false, "Savings on group cards kept: Routing savings itself isn't Off");
       await row.locator(".opt").nth(1).click();
       await page.waitForFunction(() => !document.documentElement.dataset.savingsPanel);
       assert.equal(st.noSavingsPanel, false);
+      assert.match(await row.locator(".opt").nth(1).getAttribute("class"), /\bon\b/, "On once it is back");
       await page.evaluate(() => window.show("groups"));
       await hero.locator(".sv-hide").waitFor({ timeout: boot });
       await page.locator(gsave).waitFor({ timeout: boot });

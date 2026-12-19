@@ -8197,8 +8197,7 @@ function routingPage(part) {
   document.addEventListener("magpie-costs-changed", () => {
     steady(renderHist);
     renderPanel();
-    if (!gEdit && !gsec.contains(document.activeElement)) renderGroups();
-    else gPlanRefresh?.();
+    if (!drawGroupsFree()) gPlanRefresh?.();
   });
 
   // ---------- routing groups ----------
@@ -8208,6 +8207,26 @@ function routingPage(part) {
   // Below them, each provider with several keys or accounts on, which
   // routes over them already: how, and how long a conversation stays.
   const gsec = el("div", "rt-gsec");
+  // drawGroupsFree: the groups drawn again for a reading that came in
+  // (the week's savings, the tokens, the allowances, the groups), unless
+  // they are under the reader's hands: an editor open, or a field or
+  // button of theirs in use, which a redraw would take away. Then the
+  // draw is owed (gOwed) and made once focus leaves them or a draw comes
+  // anyway. It was dropped: a reading that landed while a button the
+  // reader had clicked kept focus was never drawn, and the next one,
+  // the same, drew nothing either, so no card had its saving line with
+  // Savings on group cards On (chen on Discord). False while held
+  let gOwed = false;
+  const cardRows = new WeakMap(); // a card's row → its group, drawn by groupRow (placeLines)
+  const gHeld = () => !!gEdit || gsec.contains(document.activeElement);
+  function drawGroupsFree() {
+    if (gHeld()) { gOwed = true; return false; }
+    renderGroups();
+    return true;
+  }
+  gsec.addEventListener("focusout", (e) => {
+    if (gOwed && !gsec.contains(e.relatedTarget)) setTimeout(() => { if (gOwed && !gHeld()) drawGroupsFree(); });
+  });
   const gHead = el("div", "row-head"), gList = el("div", "list rt-groups");
   const pHead = el("div", "row-head"), pList = el("div", "list rt-pools");
   // the way back up to Routing, at the toolbar's leading edge as a Mac
@@ -8622,7 +8641,7 @@ function routingPage(part) {
     // laid out for its width in that first draw too, not a frame later
     // (byWidth), which moved a narrow page's list up in WebKit
     if (first && gHome()) markNow(gHome(), gMarks);
-    if (!gEdit && !gsec.contains(document.activeElement)) renderGroups(); // not under someone's hands
+    drawGroupsFree(); // not under someone's hands
   }
   const groupDirty = () => !!gEdit && gEdit.was !== undefined &&
     (JSON.stringify(gEdit.draft) !== gEdit.was || !!(gEdit.patDraft || gsec.querySelector(".rt-patadd input")?.value || "").trim());
@@ -9111,7 +9130,7 @@ function routingPage(part) {
   // under the reader's hands
   let groupsQuotas;
   function groupsReadAgain() {
-    if (groups && typeof quotas !== "undefined" && quotas !== groupsQuotas && !gEdit && !gsec.contains(document.activeElement)) renderGroups();
+    if (groups && typeof quotas !== "undefined" && quotas !== groupsQuotas) drawGroupsFree();
   }
   // groupQuota: a line a provider of the group's members, what is left of
   // the accounts the group can send it through, together (CryptoSarom on
@@ -9740,13 +9759,14 @@ function routingPage(part) {
     if (!groups || document.body.classList.contains("panel") || Date.now() - gTokensAt < 60000) return;
     gTokensAt = Date.now();
     let got;
-    try { got = await api("usage/groups"); } catch { return; }
+    // a failed read asked again in 10s, as askSavings does
+    try { got = await api("usage/groups"); } catch { gTokensAt = Date.now() - 51000; setTimeout(askTokens, 10000); return; }
     const ok = got && Array.isArray(got.days) && got.groups && typeof got.groups === "object" && !Array.isArray(got.groups);
     const said = JSON.stringify(ok ? [got.groups, got.rates || {}, got.costs || {}] : [{}, {}, {}]);
     gTokens = ok ? got : null;
     if (said === gTokensSaid) return;
     gTokensSaid = said;
-    if (!gEdit && !gsec.contains(document.activeElement)) renderGroups();
+    if (!drawGroupsFree()) placeLines();
   }
   // decidingLine: how long the group's classifier kept its turns waiting
   // in the last 7 days (groupJSON.deciding), so what routing costs in
@@ -9802,12 +9822,43 @@ function routingPage(part) {
     if (!groups || document.body.classList.contains("panel") || savingsAway() || Date.now() - gSavingsAt < 60000) return;
     gSavingsAt = Date.now();
     let got;
-    try { got = await api("groups/savings"); } catch { return; }
+    // a read that failed is asked again in 10s, not only at a draw a
+    // minute on: till then the week is unknown and no card has its line
+    try { got = await api("groups/savings"); } catch { gSavingsAt = Date.now() - 51000; setTimeout(askSavings, 10000); return; }
     const said = JSON.stringify(got ?? null);
     if (said === gSavingsSaid) return;
     gSavingsSaid = said;
     gSavings = got && typeof got === "object" ? got : null;
-    if (!gEdit && !gsec.contains(document.activeElement)) renderGroups();
+    if (!drawGroupsFree()) placeLines();
+  }
+  // placeLines: each card's Tokens row and saving line, as the readings
+  // now say, put into the cards drawn, in place, while a redraw waits for
+  // a field or button of the reader's in the groups (drawGroupsFree):
+  // neither line takes focus, so the week read is on the cards at once,
+  // not once focus leaves them, and what has focus stays where it was on
+  // screen. Each goes where groupRow puts it: the Tokens row after the
+  // plan bars, the saving line after it, both before the lines that
+  // follow. Not under an open editor: the cards are drawn when it closes
+  function placeLines() {
+    if (gEdit) return;
+    const v = gView(), held = gsec.contains(document.activeElement) ? document.activeElement : null;
+    const was = held?.getBoundingClientRect().top;
+    for (const row of groupRows.values()) {
+      const g = cardRows.get(row), main = row.querySelector(":scope > .main");
+      if (!g || !main || g.decides) continue;
+      try {
+        placeLine(main, ".rt-gsave", savingLine(g), ".rt-gcorr, .rt-gmove, .rt-gwait, .pat, .clsfail");
+        placeLine(main, ".rt-gtok", tokenLine(g), ".rt-gsave, .rt-gcorr, .rt-gmove, .rt-gwait, .pat, .clsfail");
+      } catch (e) { console.error("routing group", g.id, e); }
+    }
+    const moved = held ? held.getBoundingClientRect().top - was : 0;
+    if (moved) v.scrollTop += moved;
+  }
+  function placeLine(main, sel, line, after) {
+    const was = main.querySelector(`:scope > :is(${sel})`);
+    if (was && line) was.replaceWith(line);
+    else if (was) was.remove();
+    else if (line) main.insertBefore(line, main.querySelector(`:scope > :is(${after})`));
   }
   // the quota lines folded away from every group, as kept in this window
   // (Sdsi134a on X: with many plans the list grew long); shown, as before,
@@ -9835,6 +9886,7 @@ function routingPage(part) {
       groupRowsFor = groups;
       groupRowsLocale = locale;
       groupImportRow = null;
+      gOwed = false; // the draw a reading was owed (drawGroupsFree)
     }
     if (!filterOnly) { groupsQuotas = typeof quotas === "undefined" ? undefined : quotas; queueMicrotask(askUpdates); queueMicrotask(askSavings); queueMicrotask(askTokens); }
     // the ones switched off are listed after the ones on, each part in the
@@ -12732,6 +12784,7 @@ function routingPage(part) {
     };
     row.oncontextmenu = (e) => { e.preventDefault(); groupMenu(ics, g, { x: e.clientX, y: e.clientY }); };
     row.append(ics, main, tags, edit);
+    cardRows.set(row, g); // its lines put in place as their readings land (placeLines)
     // a group of the user's switches off as a whole, kept as it is (PAMI
     // on Discord); one magpie found is removed rather (provider.SwitchGroup)
     if (!g.auto) {

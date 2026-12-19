@@ -47,7 +47,12 @@ window.drawLook = function (s, keep) {
   $("#reduceMotionSegs").replaceChildren(segsOO(s.reduceMotion, (v) => savePrefs({ ...keep, reduceMotion: v })));
   $("#birdSegs").title = t("magpie's bird hops on what is still loading; Off keeps it away, and magpie stops looking for it");
   $("#birdSegs").replaceChildren(segsOO(!s.noBird, (v) => savePrefs({ ...keep, noBird: !v })));
-  $("#savingsSegs")?.replaceChildren(segsOO(!s.noSavings, (v) => savePrefs({ ...keep, noSavings: !v }).then(() => window.routingSavedShown?.())));
+  // Routing savings reads On only while all of it shows: with a small
+  // card's × or the groups page's panel's Hide in force it reads Off, as
+  // their status line says to pick On here, which brings them back
+  // (settingsapi). It read On over a hidden panel, and On, picked
+  // already, looked like nothing to do (chen on Discord)
+  $("#savingsSegs")?.replaceChildren(segsOO(!s.noSavings && !s.noSavingsCard && !s.noSavingsPanel, (v) => savePrefs({ ...keep, noSavings: !v }).then(() => window.routingSavedShown?.())));
   drawAccent(s, keep);
   drawWallpaper(s);
 };

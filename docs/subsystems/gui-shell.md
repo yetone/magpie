@@ -962,10 +962,20 @@ same sum). `GET /api/groups/savings` (`groupSavings` in
   price is in neither sum, only counted, and the line's tooltip says so.
 
 The page asks for it as it draws the groups, at most once a minute
-(`askSavings`), and draws them again only when the answer changed and,
-as new quotas are, no group's editor is open and no field of the section
-is in use: an answer that comes in then waits for the next draw, so
-nothing moves under the field being typed in. The tray panel draws no
+(`askSavings`), and draws them again when the answer changed. While a
+field or button of the section has focus (the filter in use, or a
+button Chrome keeps focused after a click), the list isn't drawn again:
+`placeLines` puts each card's saving line and Tokens row in place
+instead, and moves the view by as much as the focused element moved, so
+it stays where it was on screen. The whole draw is owed (`gOwed` in
+`drawGroupsFree`) and made once focus leaves the section; quotas, the
+groups, the tokens and a currency change wait the same way. Under an
+open editor nothing is placed, and the cards are drawn when it closes.
+Before, an answer that came in under focus was never drawn, and the
+next, the same, drew nothing either, so no card had a line (chen on
+Discord, 12-19, on the Docker web GUI, where the first read is slow;
+`routing-group-lines-focus.test.cjs`). A read that fails is asked again
+10s later, the Tokens row's too. The tray panel draws no
 cards and never asks. Once the answer is read, `savingLine` draws a line
 on every group of two or more members (none while the answer is unknown:
 not read yet, or the read failed): a group that saved less than a cent
@@ -1277,7 +1287,11 @@ Settings › General's Routing savings (`noSavings`) hides all three, and
 the groups' saving lines, when Off, and On brings all three and the
 lines back, clearing `noSavingsCard`, `noSavingsPanel` and
 `noGroupSavings` (in `settingsapi.Merge` and the savings route's
-`{"on":true}`; OnurBennm on X); a `noSavings` the × saved before 12-05
+`{"on":true}`; OnurBennm on X). It reads On only while all of it shows:
+with `noSavingsCard` or `noSavingsPanel` set it reads Off, as the ×'s
+and Hide's status lines say to pick On there (chen on Discord, 12-19: it
+read On over a hidden panel, and On, picked already, looked like
+nothing to do; `appearance.js`). A `noSavings` the × saved before 12-05
 keeps all three away until then. Another window (the tray panel, a
 second browser) follows a change as it reads the state again on focus:
 `load` calls `routingSavedShown` once that read lands, since the focus's
