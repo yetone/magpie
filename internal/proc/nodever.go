@@ -1,6 +1,8 @@
 package proc
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -293,6 +295,12 @@ func nvmAlias(alias, name string) string {
 // then the rest newest first.
 func fnmBins(dir string) []string {
 	root := filepath.Join(dir, "node-versions")
+	if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
+		// no fnm here: nothing to list, and the default alias is under
+		// root or not taken. Resolving it walked every folder up to dir,
+		// ~12 lstats a look stamp for the two folders fnm may use.
+		return nil
+	}
 	var bins []string
 	for _, n := range nodeVersions(root, filepath.Join("installation", "bin")) {
 		bins = append(bins, filepath.Join(root, n, "installation", "bin"))

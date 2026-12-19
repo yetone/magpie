@@ -54,6 +54,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -88,6 +89,11 @@ func qwenpawWorking(at place) string {
 		if legacy := at.join(".copaw"); at.exists(legacy) {
 			d = legacy
 		}
+	}
+	// A folder that isn't there has no links to resolve: one stat, not
+	// one lstat for each folder on the way to it.
+	if _, err := os.Lstat(d); errors.Is(err, fs.ErrNotExist) {
+		return d
 	}
 	if r, err := filepath.EvalSymlinks(d); err == nil {
 		return r
