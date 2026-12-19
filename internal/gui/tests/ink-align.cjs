@@ -63,8 +63,24 @@ function inkPairs(root) {
     let bb;
     try { bb = s.getBBox(); } catch { continue; }
     if (!bb.height && !bb.width) continue;
+    // a part hidden at rest (a sidebar icon's part that shows only as it
+    // plays, opacity 0) is no ink: the ink is the parts that show
+    const shapes = [...s.querySelectorAll("path, circle, rect, line, polyline, polygon, ellipse")];
+    const seen = shapes.filter((p) => +getComputedStyle(p).opacity !== 0);
+    if (seen.length && seen.length < shapes.length) {
+      const back = s.getScreenCTM()?.inverse();
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const p of seen) {
+        const b = p.getBBox(), m = back && p.getScreenCTM() ? back.multiply(p.getScreenCTM()) : new DOMMatrix();
+        for (const x of [b.x, b.x + b.width]) for (const y of [b.y, b.y + b.height]) {
+          const q = new DOMPoint(x, y).matrixTransform(m);
+          x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y);
+        }
+      }
+      bb = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+    }
     let sw = 0;
-    for (const p of s.querySelectorAll("path, circle, rect, line, polyline, polygon, ellipse")) {
+    for (const p of seen) {
       const cs = getComputedStyle(p);
       if (cs.stroke && cs.stroke !== "none") sw = Math.max(sw, parseFloat(cs.strokeWidth) || 0);
     }
