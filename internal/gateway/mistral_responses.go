@@ -2,6 +2,8 @@ package gateway
 
 import (
 	"bytes"
+	"encoding/json"
+	"strings"
 
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -31,7 +33,15 @@ import (
 //     asks for (mistralResponsesFit), relayed or translated. Nothing it
 //     held was kept: a client that names a previous response is given it
 //     whole by magpie (prev_response.go), which never asks Mistral to
-//     keep one.
+//     keep one;
+//   - a reasoning item with encrypted_content (OpenAI's, the ChatGPT
+//     backend's, a routing group's earlier member's: Mistral seals none
+//     of its own) goes without it, its words as the reasoning_text
+//     content Mistral's own items carry, and one with no words goes
+//     (mistralPlainReasoning). Mistral turns the seal away, whatever it
+//     is, on every request that holds one: "Reasoning items with
+//     encrypted_content are not supported; replay reasoning as plaintext
+//     content" (422, jtbbtnt54249 on X).
 
 // mistralToolsOff reports whether a Responses body offers a tool
 // Mistral's Responses API doesn't take: any but a function, or a namespace
@@ -113,5 +123,84 @@ func mistralResponsesFit(p provider.Provider, body []byte) []byte {
 			}
 		}
 	}
+	if bodyHas(body, `"encrypted_content"`) {
+		body = mistralPlainReasoning(body)
+	}
 	return body
+}
+
+// mistralPlainReasoning is a Responses body whose reasoning items carry
+// no encrypted_content, which Mistral refuses: an item that has its words
+// goes with them as plaintext content (reasoning_text), its text else its
+// summaries, as Mistral writes its own; one with nothing but the seal
+// goes, as Mistral's error asks. Every other item, and a body with no
+// sealed reasoning, goes byte for byte.
+func mistralPlainReasoning(body []byte) []byte {
+	var q map[string]json.RawMessage
+	if decodeJSONView(body, &q) != nil {
+		return body
+	}
+	items, isList := inputList(q["input"])
+	if !isList {
+		return body
+	}
+	out, changed := make([]json.RawMessage, 0, len(items)), false
+	for _, raw := range items {
+		typ, _ := stringBytes(memberOrNil(raw, "type"))
+		enc := bytes.TrimSpace(memberOrNil(raw, "encrypted_content"))
+		if string(typ) != "reasoning" || len(enc) == 0 || string(enc) == "null" {
+			out = append(out, raw)
+			continue
+		}
+		changed = true
+		var it struct {
+			Summary []rText `json:"summary"`
+			Content []rText `json:"content"`
+		}
+		var m map[string]json.RawMessage
+		if decodeJSON(raw, &it) != nil || decodeJSON(raw, &m) != nil {
+			continue
+		}
+		// its text, else its summaries; content Mistral takes as it is
+		// (reasoning_text with words in each part) goes as it came
+		var said []string
+		plain := len(it.Content) > 0
+		for _, p := range it.Content {
+			if p.Type != "reasoning_text" || p.Text == "" {
+				plain = false
+			}
+			if (p.Type == "reasoning_text" || p.Type == "text") && p.Text != "" {
+				said = append(said, p.Text)
+			}
+		}
+		if len(said) == 0 {
+			plain = false
+			for _, p := range it.Summary {
+				if p.Text != "" {
+					said = append(said, p.Text)
+				}
+			}
+		}
+		if len(said) == 0 {
+			continue // nothing but the seal
+		}
+		delete(m, "encrypted_content")
+		if !plain {
+			m["content"], _ = json.Marshal([]rText{{Type: "reasoning_text", Text: strings.Join(said, "\n\n")}})
+		}
+		b, err := marshalJSON(m)
+		if err != nil {
+			continue
+		}
+		out = append(out, b)
+	}
+	if !changed {
+		return body
+	}
+	q["input"], _ = marshalJSON(out)
+	b, err := marshalJSON(q)
+	if err != nil {
+		return body
+	}
+	return b
 }
