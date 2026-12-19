@@ -32,10 +32,12 @@ var held struct {
 	fgen uint64
 	// roots is the providers' and the settings' files as last looked at
 	roots [2]rootStamp
-	// stamp is StampNow's files as a request holding the catalog last
-	// looked at them, at stampAt (stampNowFiles)
-	stamp   [3]rootStamp
-	stampAt time.Time
+	// stamp and stampEnv are StampNow's files and environment as a
+	// request holding the catalog last looked at them, at stampAt
+	// (stampNowFiles)
+	stamp    [3]rootStamp
+	stampEnv uint64
+	stampAt  time.Time
 }
 
 // rootStamp is a file's time and size, or that it wasn't there.
@@ -172,7 +174,8 @@ func StampNow() Stamp {
 	held.Lock()
 	gen := held.gen
 	held.Unlock()
-	return Stamp{gen: gen, fgen: filememo.Gen(), env: environSum(), roots: stampNowFiles()}
+	roots, env := stampNowFiles()
+	return Stamp{gen: gen, fgen: filememo.Gen(), env: env, roots: roots}
 }
 
 // stampLooks counts StampNow's looks at its files, for a test.
@@ -184,22 +187,25 @@ var stampLooks atomic.Int64
 // provider, and its three stats a provider were most of what a
 // Providers page poll spent (~600 of them a poll with 200 providers).
 // Another process's write is seen by the next request, as Hold's look
-// sees it.
-func stampNowFiles() [3]rootStamp {
+// sees it. The environment's sum is taken with them: summing it copied
+// the whole environment each time, ~6 MB of what a minute of polls
+// allocated.
+func stampNowFiles() ([3]rootStamp, uint64) {
 	held.Lock()
-	roots, fresh := held.stamp, held.holds > 0 && !held.stampAt.IsZero() && time.Since(held.stampAt) < heldFor
+	roots, env, fresh := held.stamp, held.stampEnv, held.holds > 0 && !held.stampAt.IsZero() && time.Since(held.stampAt) < heldFor
 	held.Unlock()
 	if fresh {
-		return roots
+		return roots, env
 	}
 	stampLooks.Add(1)
+	env = environSum()
 	roots = [3]rootStamp{stampOf(Path()), stampOf(settings.Path()), stampOf(catalog.CachePath())}
 	held.Lock()
 	if held.holds > 0 {
-		held.stamp, held.stampAt = roots, time.Now()
+		held.stamp, held.stampEnv, held.stampAt = roots, env, time.Now()
 	}
 	held.Unlock()
-	return roots
+	return roots, env
 }
 
 // Held is what build gives, built once while a request holds it (Hold),

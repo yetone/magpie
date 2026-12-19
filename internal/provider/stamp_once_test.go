@@ -33,7 +33,23 @@ func TestStampLooksOnceARequest(t *testing.T) {
 	if n := stampLooks.Load() - looks; n != 1 {
 		t.Fatalf("51 stamps in one request looked %d times, want 1", n)
 	}
+	if !raceOn {
+		// nor copies the environment again to sum it
+		if n := testing.AllocsPerRun(50, func() { StampNow() }); n != 0 {
+			t.Errorf("a stamp taken again in a request allocates %v times, want 0", n)
+		}
+	}
 	release()
+
+	// the environment changed between requests: the next one's stamp
+	// is another
+	t.Setenv("MAGPIE_TEST_STAMP_ENV", "1")
+	func() {
+		defer Hold()()
+		if StampNow() == first {
+			t.Fatal("the next request's stamp missed a change of the environment")
+		}
+	}()
 
 	// another process rewrites the providers' file: a size of its own
 	b, err := os.ReadFile(Path())
