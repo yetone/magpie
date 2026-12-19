@@ -4755,6 +4755,9 @@ body.window :is(#pvHead, #addSheet > .row-head) { top: -2px; }
 .stepplan .steps .pair { margin-top: 2px; }
 /* a line box for the step's number: WebKit draws none beside a block flex */
 .stepplan .steps > li > .pair { display: inline-flex; width: 100%; }
+/* a Qwen plan's keys, each with its own sign-in under the provider's */
+.stepplan .qw-key { margin-top: 6px; }
+.stepplan .qw-key .state { overflow-wrap: anywhere; }
 .stepplan .ended { display: block; margin-bottom: 8px; color: var(--fg); }
 .stepplan .bookmarklet { display: inline-block; padding: 1px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--fg); background: var(--pill); text-decoration: none; cursor: var(--grab); white-space: nowrap; }
 .editor input[type="text"], .editor input[type="password"], .editor input[type="url"], .editor input[type="number"], .acc .kf input, .acc input.rename-in {

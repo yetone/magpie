@@ -5,11 +5,17 @@
 // fold; qianwen_plan.go). app.js imports this when such a provider's
 // editor opens, and quotafix.js when a card's notice starts the sign-in,
 // so it weighs nothing on the core.
-window.qianwenPlanField = (p) => field(t("Token Plan allowances"), renderQianwenPlan(p.qianwenPlan, p.id), t("The plan's usage is told only to a sign-in on the Qwen AI platform. magpie keeps it for this and nothing else."));
+window.qianwenPlanField = (p) => field(t("Token Plan allowances"), renderQianwenPlan(p), p.qianwenPlan.bailian
+  // Bailian's editor asks for a Qwen sign-in: say why (cxzlw on Discord)
+  ? t("Bailian's Token Plan in Beijing is the Qwen AI platform's, one service: its usage is told only to a sign-in there. magpie keeps it for this and nothing else.")
+  : t("The plan's usage is told only to a sign-in on the Qwen AI platform. magpie keeps it for this and nothing else."));
 
 // renderQianwenPlan: a sign-in to the Qwen AI platform, approved in the
-// user's browser, per provider id (qianwen_plan.go)
-function renderQianwenPlan(qp, id) {
+// user's browser, per provider id, and with more than one key each key's
+// own beneath it, for a key of another account: it was only in the key's
+// Change key box, where cxzlw (Discord) didn't find it (qianwen_plan.go)
+function renderQianwenPlan(p) {
+  const qp = p.qianwenPlan, id = p.id;
   const box = el("div", "stepplan");
   const path = "qianwen/" + encodeURIComponent(id);
   const row = el("div", "pair");
@@ -22,28 +28,68 @@ function renderQianwenPlan(qp, id) {
     side.append(out);
     row.append(el("span", "state", qp.account ? t("Signed in as {user}", { user: qp.account }) : t("Signed in")), side);
     box.append(row);
-    return box;
-  }
-  if (qianwenWaiting.has(id)) {
+  } else if (qianwenWaiting.has(id)) {
     const stop = el("button", "text", t("Cancel"));
     stop.onclick = () => qianwenCancel(id);
     side.append(stop);
     row.append(el("span", "state", t("Approve the sign-in in your browser…")), side);
     box.append(row);
-    return box;
+  } else {
+    const go = el("button", "link", t("Sign in to the Qwen AI platform ↗"));
+    go.onclick = async () => {
+      go.disabled = true;
+      try {
+        await qianwenSignIn(id);
+      } catch (e) {
+        go.disabled = false;
+        statusErr(e);
+      }
+    };
+    box.append(go);
   }
-  const go = el("button", "link", t("Sign in to the Qwen AI platform ↗"));
-  go.onclick = async () => {
-    go.disabled = true;
-    try {
-      await qianwenSignIn(id);
-    } catch (e) {
-      go.disabled = false;
-      statusErr(e);
-    }
-  };
-  box.append(go);
+  if ((p.keyList || []).length > 1) for (const k of p.keyList) box.append(qianwenKeyRow(p, k));
   return box;
+}
+
+// qianwenKeyRow: one key's own sign-in, named by the key; a key without
+// one is read with the provider's
+function qianwenKeyRow(p, k) {
+  const row = el("div", "pair qw-key");
+  const fill = () => {
+    const side = el("div", "side"), who = keyShown(k), a = k.qianwen;
+    let state = who;
+    if (a) {
+      state = who + " · " + (a.who ? t("Signed in as {user}", { user: a.who }) : t("Signed in"));
+      const out = el("button", "text", t("Sign out"));
+      out.onclick = async () => {
+        try { providers = await api(qianwenRoute(p.id, "/signout"), { ref: k.id }); renderProviders(); } catch (e) { statusErr(e); }
+      };
+      side.append(out);
+    } else if (qianwenWaiting.has(qianwenAt(p.id, k.id))) {
+      state = who + " · " + t("Approve the sign-in in your browser…");
+      const stop = el("button", "text", t("Cancel"));
+      stop.onclick = () => { qianwenCancel(p.id, k.id); fill(); };
+      side.append(stop);
+    } else {
+      const go = el("button", "link", t("Sign in to the Qwen AI platform ↗"));
+      go.title = t("Sign in as the account this key belongs to: this key's plan usage is read with it");
+      go.onclick = async () => {
+        go.disabled = true;
+        try {
+          // ended without signing in (Cancel, a failure): the link again
+          await qianwenSignIn(p.id, (r) => r?.state !== "done" && row.isConnected && fill(), k.id);
+          fill();
+        } catch (e) {
+          go.disabled = false;
+          statusErr(e);
+        }
+      };
+      side.append(go);
+    }
+    row.replaceChildren(el("span", "state", state), side);
+  };
+  fill();
+  return row;
 }
 
 // qianwenWaiting: the sign-ins waiting on their approval, by provider id,

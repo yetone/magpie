@@ -100,6 +100,10 @@ func qianwenOnBailian(p Provider) bool {
 	return ok && site.region == qianwenRegion
 }
 
+// QianwenOnBailian says p is a QianwenPlan on Alibaba Cloud's host: the
+// GUI says why Bailian's plan asks for a Qwen AI platform sign-in.
+func QianwenOnBailian(p Provider) bool { return qianwenOnBailian(p) }
+
 // QianwenByAccessKey says p's usage is read with its account's access key
 // (aliPlanQuotas), not a sign-in to the platform.
 func QianwenByAccessKey(p Provider) bool {

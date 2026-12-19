@@ -823,10 +823,12 @@ type stepPlanJSON struct {
 }
 
 // qianwenPlanJSON: whether magpie has a sign-in to the Qwen AI platform
-// for the provider, and its account
+// for the provider, and its account; Bailian: the plan is Alibaba Cloud
+// Bailian's in Beijing, the same service, which the editor says
 type qianwenPlanJSON struct {
 	SignedIn bool   `json:"signedIn"`
 	Account  string `json:"account,omitempty"`
+	Bailian  bool   `json:"bailian,omitempty"`
 }
 
 type accountJSON struct {
@@ -1459,7 +1461,7 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 	// Alibaba Cloud's plan in Beijing given its account's access key is
 	// read with that (alibaba_usage.go): no sign-in to offer
 	if provider.QianwenPlan(p) && !provider.QianwenByAccessKey(p) {
-		out.QianwenPlan = &qianwenPlanJSON{provider.QianwenSignedIn(p.ID), provider.QianwenAccount(p.ID)}
+		out.QianwenPlan = &qianwenPlanJSON{provider.QianwenSignedIn(p.ID), provider.QianwenAccount(p.ID), provider.QianwenOnBailian(p)}
 	}
 	if provider.OpenCodeAccountFor(p) {
 		a := provider.OpenCodeAccountNow()
