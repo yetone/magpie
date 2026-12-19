@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -32,9 +31,9 @@ type clearSet struct {
 	// all is the latest clear of everything, zero for none
 	all time.Time
 	// passed is passedOn's computers: the ones whose days are kept here,
-	// by the names a magpie passing a call on gives them, each from its
-	// first call kept here
-	passed map[string]time.Time
+	// by the names a magpie passing a call on gives them, within each
+	// name's observed period
+	passed passedWindows
 	key    string
 }
 
@@ -57,7 +56,7 @@ func readCleared() *clearSet {
 	b, _ := json.Marshal(struct {
 		M []settings.UsageClear
 		N string
-		P map[string]time.Time `json:",omitempty"`
+		P passedWindows `json:",omitempty"`
 	}{marks, names, passed})
 	key := string(b)
 	if cur := clearedAs.Load(); cur != nil && cur.key == key {
@@ -161,104 +160,139 @@ func (c *clearSet) passedOn(r *Record) bool {
 	if len(c.passed) == 0 {
 		return false
 	}
-	from, ok := c.passed[strings.ToLower(r.Via)]
-	return ok && !r.Time.Before(from)
+	for _, w := range c.passed[strings.ToLower(r.Via)] {
+		if !r.Time.Before(w.From) && (w.Until.IsZero() || r.Time.Before(w.Until)) {
+			return true
+		}
+	}
+	return false
 }
 
-// passedFrom is readPassed's last answer, and what it was read from.
-type passedFrom struct {
-	stamp string
-	from  map[string]time.Time
+// A reused name can identify multiple computers or disjoint periods.
+// Both bounds must enter the page cache key in readCleared.
+type passedWindow struct{ From, Until time.Time }
+type passedWindows map[string][]passedWindow
+
+func (from passedWindows) add(name string, w passedWindow) {
+	short, _, _ := strings.Cut(name, ".")
+	from[name] = append(from[name], w)
+	if short != "" && short != name {
+		from[short] = append(from[short], w)
+	}
 }
+
+// Cache only a summary of each day examined. Published maps are immutable.
+type passedDay struct {
+	size        int64
+	mod         time.Time
+	first, last time.Time
+	hasCalls    bool
+	name        string
+}
+
+type passedFrom map[string]passedDay
 
 var passedAs atomic.Pointer[passedFrom]
 
-// readPassed is, by every name a passing magpie can give it, each other
-// computer whose days are kept here and the time of its first call kept
-// here. A day is read again only when the days kept, a computer's name or
-// its earliest day's file changed. A computer none of whose days reads
-// has no first call known, and its rows are left as they are, counted
-// twice as before rather than lost.
-func readPassed() map[string]time.Time {
+// day reuses an unchanged file, including a day with Served but no Calls.
+func (next passedFrom) day(path string, prev *passedFrom) (passedDay, bool) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return passedDay{}, false
+	}
+	if prev != nil {
+		if d, ok := (*prev)[path]; ok && d.size == fi.Size() && d.mod.Equal(fi.ModTime()) {
+			next[path] = d
+			return d, true
+		}
+	}
+	day, ok := readShared(path)
+	if !ok {
+		return passedDay{}, false
+	}
+	d := passedDay{size: fi.Size(), mod: fi.ModTime(), name: strings.ToLower(strings.TrimSpace(day.Name))}
+	for _, c := range day.Calls {
+		if c.Time.IsZero() {
+			continue
+		}
+		if !d.hasCalls || c.Time.After(d.last) {
+			d.last = c.Time
+		}
+		if !d.hasCalls || c.Time.Before(d.first) {
+			d.first = c.Time
+			d.hasCalls = true
+		}
+	}
+	next[path] = d
+	return d, true
+}
+
+func readPassed() passedWindows {
 	cs, err := os.ReadDir(OthersDir())
 	if err != nil || len(cs) == 0 {
 		return nil
 	}
-	type kept struct {
-		id, name string
-		days     []string
-	}
-	var all []kept
-	var stamp strings.Builder
+	prev := passedAs.Load()
+	next := make(passedFrom)
+	self, _ := Computer()
+	var from passedWindows
 	for _, c := range cs {
-		if !c.IsDir() || !validID(c.Name()) {
+		id := c.Name()
+		if !c.IsDir() || !validID(id) || id == self {
 			continue
 		}
-		k := kept{id: c.Name()}
-		ds, _ := os.ReadDir(filepath.Join(OthersDir(), k.id))
+		ds, _ := os.ReadDir(filepath.Join(OthersDir(), id))
+		var days []string
 		for _, d := range ds {
 			if day, ok := strings.CutSuffix(d.Name(), ".json"); ok {
-				k.days = append(k.days, day)
+				days = append(days, day)
 			}
 		}
-		if len(k.days) == 0 {
-			continue
-		}
-		slices.Sort(k.days)
-		b, _ := os.ReadFile(nameFile(k.id))
-		k.name = strings.ToLower(strings.TrimSpace(string(b)))
-		stamp.WriteString(k.id + "\x00" + k.name + "\x00" + strings.Join(k.days, ","))
-		if fi, err := os.Stat(sharedFile(k.id, k.days[0])); err == nil {
-			stamp.WriteString("\x00" + strconv.FormatInt(fi.Size(), 10) + "@" + strconv.FormatInt(fi.ModTime().UnixNano(), 10))
-		}
-		stamp.WriteString("\n")
-		all = append(all, k)
-	}
-	if len(all) == 0 {
-		return nil
-	}
-	if cur := passedAs.Load(); cur != nil && cur.stamp == stamp.String() {
-		return cur.from
-	}
-	self, _ := Computer()
-	var from map[string]time.Time
-	for _, k := range all {
-		if k.id == self || k.name == "" { // no name kept: nothing names it as Via
-			continue
-		}
-		first, ok := firstKept(k.id, k.days)
-		if !ok {
-			continue
-		}
-		short, _, _ := strings.Cut(k.name, ".")
-		for _, n := range []string{k.name, short} {
-			if was, ok := from[n]; n != "" && (!ok || first.Before(was)) {
-				if from == nil {
-					from = map[string]time.Time{}
+		slices.Sort(days)
+		// The name sidecar labels the computer today. The day files
+		// themselves record which name it used in the past.
+		var name string
+		var span passedWindow
+		var last time.Time
+		for _, day := range days {
+			d, ok := next.day(sharedFile(id, day), prev)
+			if !ok {
+				continue
+			}
+			if d.name != name {
+				if !span.From.IsZero() {
+					// Until is exclusive. Include the last observed instant
+					// without inferring the sender's midnight from a timestamp.
+					span.Until = last.Add(time.Nanosecond)
+					if d.hasCalls && d.first.Before(span.Until) {
+						span.Until = d.first
+					}
+					from.add(name, span)
 				}
-				from[n] = first
+				name = d.name
+				span = passedWindow{}
+				last = time.Time{}
+			}
+			// A blank name or Served-only day can close a previous
+			// name, but cannot start a window of forwarded calls.
+			if name == "" || !d.hasCalls {
+				continue
+			}
+			if from == nil {
+				from = make(passedWindows)
+			}
+			if span.From.IsZero() || d.first.Before(span.From) {
+				span.From = d.first
+			}
+			if d.last.After(last) {
+				last = d.last
 			}
 		}
+		if !span.From.IsZero() {
+			from.add(name, span)
+		}
 	}
-	passedAs.Store(&passedFrom{stamp: stamp.String(), from: from})
+	// Never publish a stale scan over a concurrent KeepShared invalidation.
+	passedAs.CompareAndSwap(prev, &next)
 	return from
-}
-
-// firstKept is the time of a computer's first call kept here: the first
-// of its earliest day (of days, in order) that reads and has a call.
-func firstKept(id string, days []string) (time.Time, bool) {
-	for _, day := range days {
-		d, ok := readShared(sharedFile(id, day))
-		if !ok || len(d.Calls) == 0 {
-			continue
-		}
-		first := d.Calls[0].Time
-		for _, c := range d.Calls[1:] {
-			if c.Time.Before(first) {
-				first = c.Time
-			}
-		}
-		return first, true
-	}
-	return time.Time{}, false
 }

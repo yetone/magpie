@@ -11,6 +11,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -164,6 +165,13 @@ func KeepShared(d SharedDay) error {
 	if d.Name != "" && d.Day >= latestDay(d.Computer) {
 		edit.WriteAtomic(nameFile(d.Computer), []byte(d.Name))
 	}
+	// Keep unchanged days cached even when sync replaces a single day.
+	next := make(passedFrom)
+	if prev := passedAs.Load(); prev != nil {
+		next = maps.Clone(*prev)
+		delete(next, f)
+	}
+	passedAs.Store(&next)
 	return os.Chmod(f, 0o600)
 }
 
