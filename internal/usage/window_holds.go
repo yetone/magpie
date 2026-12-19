@@ -336,6 +336,7 @@ func windowHolds(qs []provider.SubscriptionQuota, now, first time.Time, priceOf 
 	paidOtherwise := map[runKey]bool{} // the vendor answered a call after a reading of none left
 	inRun := map[slot][]runKey{}       // the dry runs a counted call fell in
 	var keys acctKeys
+	var counts callCounts
 	read(func(r Record) {
 		if r.IsRejected() || r.IsReported() || r.Input+r.Output == 0 {
 			return
@@ -367,7 +368,7 @@ func windowHolds(qs []provider.SubscriptionQuota, now, first time.Time, priceOf 
 		}
 		for _, s := range byAccount[acct] {
 			b := want[s]
-			if r.Time.Before(b.start) || r.Time.After(b.end) || !qs[s.q].Windows[s.w].CountsCall(qs[s.q].Windows, r.Model, own) {
+			if r.Time.Before(b.start) || r.Time.After(b.end) || !counts.of(qs, s.q, s.w, r.Provider, r.Model, own) {
 				continue
 			}
 			inRun[s] = append(inRun[s], runs...)
@@ -566,4 +567,28 @@ func (a *acctKeys) of(provider, who string) string {
 	}
 	a.last = k
 	return k.key
+}
+
+// callCounts is CountsCall of card q's window w, remembered for each
+// provider and model a call names: a pass asks it for every logged call
+// against every window of its account, and a log names few models. The
+// answer is the same for each (one own per provider, one qs a pass).
+// Its keys are its own copies, as acctKeys' are.
+type callCounts map[callCount]bool
+
+type callCount struct {
+	q, w            int
+	provider, model string
+}
+
+func (c *callCounts) of(qs []provider.SubscriptionQuota, q, w int, pid, model string, own func(string) string) bool {
+	if v, ok := (*c)[callCount{q, w, pid, model}]; ok {
+		return v
+	}
+	v := qs[q].Windows[w].CountsCall(qs[q].Windows, model, own)
+	if *c == nil {
+		*c = callCounts{}
+	}
+	(*c)[callCount{q, w, strings.Clone(pid), strings.Clone(model)}] = v
+	return v
 }

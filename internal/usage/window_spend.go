@@ -91,8 +91,9 @@ type spendPlan struct {
 	// it was logged under
 	sole map[string]bool
 	// owns is each provider's own model ids, read once (#8661)
-	owns map[string]func(string) string
-	keys acctKeys // see's account key, made once a run of calls
+	owns   map[string]func(string) string
+	keys   acctKeys   // see's account key, made once an account
+	counts callCounts // see's CountsCall, once a window and model
 }
 
 // spendCandidate is whether w of card q is one whose spend is tried: no
@@ -299,8 +300,7 @@ func (p *spendPlan) see(qs []provider.SubscriptionQuota, r Record, priceOf func(
 		if !r.Time.After(s.pts[0].At) || r.Time.After(s.pts[len(s.pts)-1].At) {
 			continue
 		}
-		ws := qs[s.q].Windows
-		if !ws[s.w].CountsCall(ws, r.Model, p.ownOf(r.Provider)) {
+		if !p.counts.of(qs, s.q, s.w, r.Provider, r.Model, p.ownOf(r.Provider)) {
 			continue
 		}
 		c := spendCall{at: r.Time, tokens: int64(r.Input + r.Output)}
