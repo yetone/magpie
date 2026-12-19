@@ -66,7 +66,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const w = (s) => tr(lang, s);
           const ctx = await browser.newContext({ viewport: { width, height: 800 } });
           await ctx.addInitScript(() => {
-            try { localStorage.setItem("magpie.libTab", "mcp"); } catch {}
+            try { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); } catch {}
             window.__clicks = 0;
             document.addEventListener("click", (e) => { if (e.target.closest?.("#modal")) window.__clicks++; });
           });

@@ -1,20 +1,23 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// The skill router, on the Library's Skills tab: a Skill router row at the
-// top, over the install card and the list, with a switch. Off, no skill has a router button. On (posts
-// skills/router {on: true}), each skill an agent may pick itself gets a
-// button that keeps it out of the router (skills/router-direct), and a
-// skill only for the user to type gets none. A skill kept out shows "Not
-// through the router", and the same button lists it again. An agent that
-// keeps its own skills is named under the row with why, and one whose
-// router description has no room for every name with how many are only in
-// its list. Under the tab's single Advanced fold (below the list, #9872),
-// one field names the router's skill in place of magpie-skills
+// The skill router, on the Library's Skills tab: its own part, the first
+// and the one open at first, holds a Skill router row with a switch and,
+// under the tab's single Advanced fold (#9872), its settings; the install
+// card and the list are the library part's. Off, no skill has a router
+// button. On (posts skills/router {on: true}), each skill an agent may
+// pick itself gets a button in the list that keeps it out of the router
+// (skills/router-direct), and a skill only for the user to type gets
+// none. A skill kept out shows "Not through the router", and the same
+// button lists it again. An agent that keeps its own skills is named under
+// the row with why, and one whose router description has no room for
+// every name with how many are only in its list. In the Advanced fold, one
+// field names the router's skill in place of magpie-skills
 // (skills/router-name, qingnianxiaozhe on X): shut while the user gave it
 // no name, its name in the row's words once given, a name magpie refuses
 // said and nothing redrawn, "" for the default again. With two or more
-// skills, a heading picker filters All / Through the router / Not through
-// the router (direct and manual-only), with counts. In every language,
-// both engines, wide and narrow: no sideways scroll.
+// skills, the list's heading picker filters All / Through the router / Not
+// through the router (direct and manual-only), with counts. In every
+// language, both engines, wide and narrow, in each part: no sideways
+// scroll.
 // No backend: the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -126,6 +129,14 @@ const press = async (loc) => {
   await loc.click();
 };
 
+// the Skills tab's part k, opened by its segment (the router part is open
+// at first; the install card and the list are the library part's)
+const part = async (page, k) => {
+  await press(page.locator(`#view-library .lib-skillparts .opt[data-seg="${k}"]`));
+  await page.locator(`#view-library .lib-skillparts .opt[data-seg="${k}"][aria-pressed="true"]`).waitFor();
+  await page.locator(k === "router" ? "#view-library .lib-skillrouter" : "#view-library .lib-install").waitFor();
+};
+
 const shot = async (page, name) => {
   if (!process.env.ARTIFACT_DIR) return;
   await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
@@ -157,12 +168,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const row = v.locator(".lib-skillrouter");
         await row.waitFor();
 
-        // at the top: over the install card and the skill list
-        assert.equal(await page.evaluate(() => {
-          const v = document.querySelector("#view-library");
-          const r = v.querySelector(".lib-skillrouter"), c = v.querySelector(".lib-install"), l = v.querySelector(".lib-groups");
-          return !!(r.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(r.compareDocumentPosition(l) & Node.DOCUMENT_POSITION_FOLLOWING);
-        }), true, "the Skill router row is above the install card and the list");
+        // its own part, the first and the one open at first: the install
+        // card and the skill list are the library part's
+        assert.deepEqual(await v.locator(".lib-skillparts .opt").evaluateAll((os) => os.map((o) => o.dataset.seg)).then((ks) => ks.slice(0, 2)), ["router", "library"]);
+        assert.equal(await v.locator('.lib-skillparts .opt[data-seg="router"]').getAttribute("aria-pressed"), "true");
+        assert.equal(await v.locator(".lib-install").count(), 0, "the install card is not in the router part");
+        assert.equal(await v.locator(".lib-groups").count(), 0, "the list is not in the router part");
 
         assert.equal(await v.locator(".lib-skillrouter-empty").count(), 0, "with library skills, no line on importing them");
         // its mark is the sidebar Skills star, not a skill's page
@@ -184,14 +195,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // on
         await sw.click();
-        await v.locator(".lib-routedirect").first().waitFor();
+        await row.locator('.lib-switch[aria-checked="true"]').waitFor();
         assert.deepEqual(st.sent.shift(), ["router", { on: true }]);
         assert.equal(await row.locator(".lib-switch").getAttribute("aria-checked"), "true");
-        // a button on pdf, none on deploy (only for the user to type)
-        const pdf = v.locator(".lib-row", { has: page.locator(".lib-routedirect") });
-        assert.equal(await pdf.count(), 1);
-        assert.match(await pdf.textContent(), /pdf/);
-        assert.equal(await pdf.locator(".lib-routedirect").getAttribute("aria-pressed"), "false");
         // Pi keeps its own skills, and the page says why
         const why = v.locator('.lib-hub-why[data-why="shared"]');
         assert.equal((await why.textContent()).trim(), w("{agents} reads ~/.agents/skills, which other agents read too, so it keeps each skill of its own.", { agents: "Pi" }));
@@ -211,6 +217,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await sideways(page), []);
         { const c = await crowded(page); assert.ok(c.n > 2, "the body is measured"); assert.deepEqual(c.out, [], "cards apart, on"); }
         await shot(page, `${engine}-${lang}-${width}-on`);
+        // the list, the library part: a button on pdf, none on deploy (only
+        // for the user to type); the router's row and its asides are not there
+        await part(page, "library");
+        await v.locator(".lib-routedirect").first().waitFor();
+        const pdf = v.locator(".lib-row", { has: page.locator(".lib-routedirect") });
+        assert.equal(await pdf.count(), 1);
+        assert.match(await pdf.textContent(), /pdf/);
+        assert.equal(await pdf.locator(".lib-routedirect").getAttribute("aria-pressed"), "false");
+        assert.equal(await v.locator(".lib-skillrouter").count(), 0, "the router row is not in the library part");
+        assert.equal(await v.locator(".lib-hub-why").count(), 0, "the router's asides are not in the library part");
+        assert.equal(await v.locator(".lib-skillmore").count(), 0, "the tab's Advanced is not in the library part");
+        assert.deepEqual(await sideways(page), []);
+        { const c = await crowded(page); assert.ok(c.n > 2, "the list is measured"); assert.deepEqual(c.out, [], "cards apart, the list"); }
+        await shot(page, `${engine}-${lang}-${width}-on-list`);
+        await part(page, "router");
 
         // the router's name, inside the tab's single Advanced fold (#9872)
         assert.equal(await v.locator(".lib-routermore").count(), 0, "no duplicate router Advanced fold");
@@ -253,7 +274,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(st.sent.shift(), ["name", { name: "" }]);
         assert.equal(await v.locator("input.lib-routername").inputValue(), "");
 
-        // router filter picker: All (2), Through the router (1: pdf), Not through (1: deploy, manual)
+        // the list's heading, the library part: router filter picker: All (2), Through the router (1: pdf), Not through (1: deploy, manual)
+        await part(page, "library");
         const rpick = v.locator(".lib-skillroute");
         await rpick.waitFor();
         assert.equal((await rpick.textContent()).trim(), w("Skill router"));
@@ -295,11 +317,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(st.sent.shift(), ["direct", { name: "pdf", on: false }]);
         assert.deepEqual(await skillNames(), ["deploy"]);
 
-        // off again: no router buttons, no filter, and filter resets so both return
+        // off again, in the router part: no router name; and in the list no
+        // router buttons, no filter, and filter resets so both return
+        await part(page, "router");
         await press(v.locator(".lib-skillrouter .lib-switch"));
-        await v.locator(".lib-skillroute").waitFor({ state: "detached" });
-        assert.equal(await v.locator(".lib-routedirect").count(), 0);
+        await v.locator('.lib-skillrouter .lib-switch[aria-checked="false"]').waitFor();
         assert.equal(await v.locator(".lib-routername").count(), 0);
+        await part(page, "library");
+        await v.locator(".lib-groups .lib-row.lib-skill").first().waitFor();
+        assert.equal(await v.locator(".lib-skillroute").count(), 0);
+        assert.equal(await v.locator(".lib-routedirect").count(), 0);
         assert.deepEqual((await skillNames()).sort(), ["deploy", "pdf"]);
         assert.deepEqual(st.sent.shift(), ["router", { on: false }]);
         assert.deepEqual(st.sent, []);
@@ -311,9 +338,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 }
 
 // The owner (11-23): every skill still in the agents' own folders, none in
-// the library, and no Skill router row at all. With agents it is there, at
-// the top, and says it lists the library's skills, so the agents' own are
-// imported for it. The MCP tab's router row shows with no server alike.
+// the library, and no Skill router row at all. With agents it is there, in
+// the router part open at first, and says it lists the library's skills,
+// so the agents' own are imported for it, under In your agents. The MCP
+// tab's router row shows with no server alike, in its router part, and
+// "No servers in the library yet" in its servers part.
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   test(engine + ": the skill router with no skill in the library yet", async (t) => {
     I18N = strings().I18N;
@@ -337,14 +366,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const row = v.locator(".lib-skillrouter");
         await row.waitFor();
         assert.equal((await row.locator(".name").textContent()).trim(), w("Skill router"));
-        assert.equal((await row.locator(".lib-skillrouter-empty").textContent()).trim(), w("It lists the library's skills. Import the agents' own skills below for it to list them."));
-        assert.equal(await page.evaluate(() => {
-          const v = document.querySelector("#view-library");
-          const r = v.querySelector(".lib-skillrouter"), c = v.querySelector(".lib-install");
-          return !!(r.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING);
-        }), true, "the Skill router row is above the install card");
+        assert.equal((await row.locator(".lib-skillrouter-empty").textContent()).trim(), w("It lists the library's skills. Import the agents' own skills, under In your agents, for it to list them."));
+        // the router part is the one open at first, with no skill too; the
+        // install card is the library part's
+        assert.equal(await v.locator('.lib-skillparts .opt[data-seg="router"]').getAttribute("aria-pressed"), "true");
+        assert.equal(await v.locator(".lib-install").count(), 0, "the install card is not in the router part");
         assert.deepEqual(await sideways(page), []);
         await shot(page, `${engine}-${lang}-${width}-empty`);
+        await part(page, "library");
+        assert.equal(await v.locator(".lib-skillrouter").count(), 0, "the router row is not in the library part");
+        assert.deepEqual(await sideways(page), []);
+        await part(page, "router");
         assert.equal(await v.locator("details.adv-fold").count(), 0, "empty and off: no Advanced fold");
         await row.locator(".lib-switch").click();
         await row.locator('.lib-switch[aria-checked="true"]').waitFor();
@@ -356,7 +388,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await v.locator("#lib-skillhow").count(), 0, "empty: no Give skills as row");
 
         // the MCP tab, agents and no server: its router row is there too,
-        // over "No servers in the library yet"
+        // in the router part, open at first; "No servers in the library
+        // yet" is the servers part's
         const mctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
         await mctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); } catch {} });
         const mp = await mctx.newPage();
@@ -366,13 +399,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await mp.route("**/*", server(lang, st));
         await mp.goto("http://magpie.test/");
         await mp.locator('button[data-view="library"]').click();
-        await mp.locator("#view-library .lib-empty").waitFor();
+        await mp.locator("#view-library .lib-hub").waitFor();
         assert.equal(await mp.locator("#view-library .lib-skillrouter").count(), 0, "the MCP tab, not Skills");
-        assert.equal(await mp.evaluate(() => {
-          const v = document.querySelector("#view-library");
-          const h = v.querySelector(".lib-hub"), e = v.querySelector(".lib-empty");
-          return !!h && !!(h.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING);
-        }), true, "the MCP router row is over the empty list");
+        assert.equal(await mp.locator('#view-library .lib-mcpparts .opt[data-seg="router"]').getAttribute("aria-pressed"), "true", "the MCP router part is open at first");
+        assert.equal(await mp.locator("#view-library .lib-empty").count(), 0, "the empty list is not in the router part");
+        assert.deepEqual(await sideways(mp), []);
+        await press(mp.locator('#view-library .lib-mcpparts .opt[data-seg="servers"]'));
+        await mp.locator("#view-library .lib-empty").waitFor();
+        assert.equal(await mp.locator("#view-library .lib-hub").count(), 0, "the router row is not in the servers part");
         assert.deepEqual(await sideways(mp), []);
         await mctx.close();
         assert.deepEqual(await sideways(page), []);

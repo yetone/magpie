@@ -6,8 +6,10 @@
 // computer, an agent and its twin as one, and closed it posts the ones
 // unticked, once, and only when changed. One left out before that isn't
 // shown any more stays left out. Advanced opens by itself while one is
-// left out. Chromium and WebKit, 980px and 420px, en, zh, zh-TW, ja and
-// de; no click moves the page. No backend: the API is faked.
+// left out (Advanced is the Skill router part's; with Hermes left out its
+// found skill goes, and the In your agents part with it). Chromium and
+// WebKit, 980px and 420px, en, zh, zh-TW, ja and de; no click moves the
+// page. No backend: the API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -84,7 +86,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     });
     const open = async (lang, width, state, posts) => {
       const ctx = await browser.newContext({ viewport: { width, height: 760 } });
-      await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); } catch {} });
+      await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", "router"); } catch {} });
       const page = await ctx.newPage();
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
@@ -92,7 +94,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.route("**/*", server(lang, state, posts));
       await page.goto("http://magpie.test/");
       await page.locator('button[data-view="library"]').click();
-      await page.locator("#view-library .lib-skill").first().waitFor();
+      // Advanced is the router part's, the part open at first
+      await page.locator("#view-library .lib-skillrouter").waitFor();
       return page;
     };
     const wide = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -103,6 +106,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.ok(b && b.x >= 0 && b.x + b.width <= width + 0.5, `${what} runs out of the window: ${JSON.stringify(b)}`);
     };
     const more = (page) => page.locator("#view-library .lib-skillmore");
+    const found = (page) => page.locator('#view-library .lib-skillparts .opt[data-seg="found"]');
     const advanced = async (page) => {
       await more(page).waitFor({ state: "attached" });
       if (!(await more(page).evaluate((d) => d.open))) await more(page).locator("> summary").click();
@@ -141,6 +145,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.waitForTimeout(50);
         }
         const before = await scrolled(page);
+        // Hermes's found skill: the In your agents part's one
+        assert.equal((await found(page).textContent()).trim(), tr(lang, "In your agents") + " · 1");
         await pick.click();
         const menu = page.locator(".proto-menu");
         await menu.waitFor();
@@ -163,8 +169,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator("#status").filter({ hasText: tr(lang, "Skills aren't looked for in {agents} now", { agents: "Hermes Agent" }) }).waitFor();
         assert.deepEqual(posts, [{ what: "skills/found-skip", body: { agents: ["hermes"] } }]);
         assert.equal((await m.locator(".lib-foundskippick").textContent()).trim(), tr(lang, "All but {agents}", { agents: "Hermes Agent" }));
-        // Hermes's found skill is gone with it
-        assert.equal(await page.locator("#view-library").getByText("cloudflare", { exact: true }).count(), 0);
+        // Hermes's found skill is gone with it: no In your agents part now
+        assert.equal(await found(page).count(), 0, "In your agents is still there with Hermes left out");
         await m.locator(".lib-foundskippick").click();
         assert.deepEqual(await page.locator(".proto-menu .pm-item.on .pm-name").allTextContents(), ["Claude", "Codex"]);
         await page.locator(".proto-menu .pm-item", { hasText: "Hermes Agent" }).click();

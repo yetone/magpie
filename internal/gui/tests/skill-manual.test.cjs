@@ -2,8 +2,9 @@
 // sunset3279 on Discord: Library › Skills shows which skills Claude Code
 // runs only when the user types /name, as their SKILL.md's
 // disable-model-invocation says (manual, from /api/library). A quiet tag on
-// the name, with a tooltip naming the command, on a library skill and on
-// one an agent has of its own; none on the others. Five languages, narrow
+// the name, with a tooltip naming the command, on a library skill (the
+// library part) and on one an agent has of its own (In your agents); none
+// on the others. Five languages, narrow
 // and wide; the API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -62,7 +63,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         };
         const posts = [];
         const ctx = await browser.newContext({ viewport: { width, height: 760 }, reducedMotion: "reduce" });
-        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); } catch {} });
+        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", "library"); } catch {} });
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);
@@ -72,12 +73,23 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.goto("http://magpie.test/");
         await page.locator('button[data-view="library"]').click();
         await page.locator("#view-library .lib-row.lib-skill").first().waitFor();
-        await page.locator("#view-library .lib-row.lib-found").first().waitFor();
         const marked = (sel) => page.locator(sel).evaluateAll((rows) => rows.map((r) => {
           const m = r.querySelector(".name .lib-manual");
           return [r.querySelector(".name").firstChild.textContent, m ? m.textContent : null, m?.title || ""];
         }));
+        // the tag stays inside its row, a narrow one too
+        const inside = async () => {
+          for (const m of await page.locator("#view-library .lib-manual").all()) {
+            const b = await m.boundingBox();
+            const r = await m.evaluate((e) => e.closest(".lib-row").getBoundingClientRect().toJSON());
+            assert.ok(b && b.x >= r.x && b.x + b.width <= r.x + r.width + 0.5, "the tag is inside its row");
+          }
+        };
         const lib = await marked("#view-library .lib-row.lib-skill");
+        await inside();
+        // the agents' own skills: the In your agents part
+        await page.locator('#view-library .lib-skillparts .opt[data-seg="found"]').click();
+        await page.locator("#view-library .lib-row.lib-found").first().waitFor();
         const found = await marked("#view-library .lib-row.lib-found");
         const tag = (rows, name) => rows.find(([n]) => n === name);
         assert.equal(tag(lib, "deploy")[1], L[lang]);
@@ -88,12 +100,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.match(tag(found, "release")[2], /\/release\b/);
         assert.equal(tag(found, "notes")[1], null);
         if (lang !== "en") assert.doesNotMatch(tag(found, "release")[2], /runs it only/, "the tooltip is translated");
-        // the tag stays inside its row, a narrow one too
-        for (const m of await page.locator("#view-library .lib-manual").all()) {
-          const b = await m.boundingBox();
-          const r = await m.evaluate((e) => e.closest(".lib-row").getBoundingClientRect().toJSON());
-          assert.ok(b && b.x >= r.x && b.x + b.width <= r.x + r.width + 0.5, "the tag is inside its row");
-        }
+        await inside();
         assert.deepEqual(posts, []);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the page scrolls sideways");
         assert.deepEqual(errors, []);

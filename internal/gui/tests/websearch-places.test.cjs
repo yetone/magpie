@@ -118,7 +118,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.errors = [];
       recordNavigationErrors(page, engine, page.errors); // a goto in WebKit can cut off a fetch (#1350)
       await page.route("**/*", f.route);
-      await page.addInitScript(() => { localStorage.setItem("magpie.libTab", "mcp"); });
+      await page.addInitScript(() => { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "discover"); }); // the market: the MCP tab's Discover part
       await watchSettingsReads(page);
       await page.goto("http://magpie.test/" + where);
       return { page, posts: f.posts };

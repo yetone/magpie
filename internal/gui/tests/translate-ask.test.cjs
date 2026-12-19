@@ -135,7 +135,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const cur = { translate: "", translateOK: false };
         const seen = { asks: [], posts: [] };
         await page.route("**/*", serve(lang, cur, seen));
-        if (tab) await page.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); } catch {} }, tab);
+        // the Library's market of skills is the Skills tab's Discover part
+        if (tab) await page.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); localStorage.setItem("magpie.skillPart", "discover"); } catch {} }, tab);
         await page.goto("http://magpie.test" + url);
         await page.locator(`${scope} ${desc}`).first().waitFor();
         const shownTexts = () => page.locator(`${scope} ${desc}`).allTextContents();

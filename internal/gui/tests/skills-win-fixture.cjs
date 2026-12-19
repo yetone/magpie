@@ -73,11 +73,21 @@ function serve(lang, opts = {}) {
   };
 }
 
-// open the page as a Windows user would: navigator.platform "Win32"
+// the Skills tab's part k ("library", "found"…) opened by its segment, and
+// what it draws there
+async function part(page, k) {
+  await page.locator(`#view-library .lib-skillparts .opt[data-seg="${k}"]`).click();
+  if (k === "found") await page.waitForFunction(() => document.querySelector("#view-library .lib-nativebox .lib-native") && document.querySelector("#view-library .lib-samename"));
+  else if (k === "library") await page.waitForFunction(() => document.querySelectorAll("#view-library .lib-vl > .row.lib-skill").length >= 30);
+}
+
+// open the page as a Windows user would: navigator.platform "Win32", on
+// the Skills tab's library part (the list); its agents' own skills are
+// the In your agents part, part(page, "found")
 async function open(browser, lang, width, opts = {}, height = 4200) {
   const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce" });
   await ctx.addInitScript(() => {
-    try { localStorage.setItem("magpie.libTab", "skills"); } catch {}
+    try { localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", "library"); } catch {}
     Object.defineProperty(Navigator.prototype, "platform", { get: () => "Win32" });
   });
   const page = await ctx.newPage();
@@ -88,10 +98,12 @@ async function open(browser, lang, width, opts = {}, height = 4200) {
   await page.route("**/*", serve(lang, opts));
   await page.goto("http://magpie.test/");
   await page.locator('button[data-view="library"]').click();
-  await page.waitForFunction(() => document.querySelectorAll("#view-library .lib-vl > .row.lib-skill").length >= 30 && document.querySelector("#view-library .lib-nativebox .lib-native") && document.querySelector("#view-library .lib-samename"));
+  await page.waitForFunction(() => document.querySelectorAll("#view-library .lib-vl > .row.lib-skill").length >= 30);
+  // the agents' own and the skills by a library skill's name: In your agents
+  await page.locator('#view-library .lib-skillparts .opt[data-seg="found"]').waitFor();
   // the check's tags come after the rows
   await page.waitForFunction(() => document.querySelectorAll("#view-library .lib-scantag").length >= 3).catch(() => {});
   return { ctx, page, errors };
 }
 
-module.exports = { HOME, P, serve, open };
+module.exports = { HOME, P, serve, open, part };

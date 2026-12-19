@@ -115,7 +115,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     for (const [zoom, width, height] of [[110, 1752, 1169], [125, 640, 800]]) {
       const page = await browser.newPage({ viewport: { width, height }, reducedMotion: "reduce" });
       await page.addInitScript((n) => {
-        localStorage.setItem("magpie.libTab", "skills");
+        localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", "library");
         localStorage.setItem("magpie.textSize", String(n));
       }, zoom);
       await page.route("**/*", server("zh", [], { "SKILL.md": SKILL }));
@@ -155,7 +155,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const files = { "SKILL.md": SKILL, "refs/style.md": "# Style\n", "scripts/run.sh": "echo hi\n" };
         const ctx = await browser.newContext({ viewport: { width: size.width, height: size.height }, reducedMotion: "reduce" });
         subtest.after(() => ctx.close());
-        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); } catch {} });
+        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", "library"); } catch {} });
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);

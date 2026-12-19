@@ -77,7 +77,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         };
         const ctx = await browser.newContext({ viewport: { width, height: 760 }, reducedMotion: "reduce" });
         await ctx.addInitScript(() => {
-          try { localStorage.setItem("magpie.libTab", "skills"); } catch {}
+          try { localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", "library"); } catch {}
           window.__opened = [];
           window.open = (u) => { window.__opened.push(u); return null; };
         });

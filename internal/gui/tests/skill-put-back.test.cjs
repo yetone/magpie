@@ -6,9 +6,9 @@
 // its place left no way to take it off the computer); its sheet has Put
 // back in the agents beside Remove, which sends skills/remove without
 // delete (which gives it back to them as they had it), and it is under
-// "In your agents" again. A skill from anywhere else has no Put back. In
-// every language, in Chromium and WebKit, wide and narrow. No backend:
-// the API is faked here.
+// "In your agents" again (that part of the tab). A skill from anywhere
+// else has no Put back. In every language, in Chromium and WebKit, wide
+// and narrow. No backend: the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -75,7 +75,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await t.test(`${lang} at ${width}px`, async () => {
         const w = words[lang], posts = [], st = { back: false };
         const ctx = await browser.newContext({ viewport: { width, height: 900 } });
-        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); } catch {} });
+        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", "library"); } catch {} });
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);
@@ -122,10 +122,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(posts, [{ what: "remove", body: { name: "notes" } }]);
         await row("notes").waitFor({ state: "detached" });
         assert.equal((await page.locator("#status").textContent()).trim(), w.done);
-        // and it is in the agents' list again
-        const found = v.locator(".lib-foundhead");
-        await found.waitFor();
-        if (w.in) assert.equal((await found.locator(".label").textContent()).trim(), w.in);
+        // and it is in the agents' list again: the In your agents part,
+        // there now, holds it
+        const seg = v.locator('.lib-skillparts .opt[data-seg="found"]');
+        await seg.waitFor();
+        if (w.in) assert.equal((await seg.textContent()).trim(), w.in + " · 1");
+        await seg.click();
+        await v.locator(".lib-foundhead").waitFor();
         assert.equal(await v.locator(".lib-row .name", { hasText: /^notes$/ }).count(), 1);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "no sideways scroll");
         await ctx.close();

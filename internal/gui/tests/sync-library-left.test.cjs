@@ -115,7 +115,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           }
           if (c.name === "left out") {
             // the skill not fetched yet is tagged in Library › Skills
-            await page.evaluate(() => { try { localStorage.setItem("magpie.libTab", "skills"); } catch {} });
+            await page.evaluate(() => { try { localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", "library"); } catch {} });
             await page.goto("http://magpie.test/");
             await page.locator('button[data-view="library"]').click();
             const v = page.locator("#view-library");

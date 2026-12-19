@@ -1,12 +1,13 @@
 // Library › Skills on a narrow page (#8883): a skill keeps its name and
 // description inside the row the virtual list counts on (its source line,
-// with Manage in magpie, is in its sheet since YujunT46308 on X), and a found skill's Add and remove stay beside its text. A name
+// with Manage in magpie, is in its sheet since YujunT46308 on X), and a
+// found skill's Add and remove (In your agents) stay beside its text. A name
 // whose clickable check tag wraps under it (code-simplification at 560px) is
 // another case, left out here
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { open } = require("./skills-win-fixture.cjs");
+const { open, part } = require("./skills-win-fixture.cjs");
 
 const engines = process.env.BROWSER === "webkit" ? [["webkit", webkit]] : process.env.BROWSER === "chromium" ? [["chromium", chromium]] : [["chromium", chromium], ["webkit", webkit]];
 for (const [name, engine] of engines) {
@@ -24,14 +25,16 @@ for (const [name, engine] of engines) {
               const parts = ["name", "lib-hereline", "sub", "lib-src"].map((c) => row.querySelector(`:scope > .who > .${c}`)?.getBoundingClientRect()).filter(Boolean);
               out.push({ name: row.querySelector(".name")?.firstChild?.textContent, row: [rb.top, rb.bottom], parts: parts.map((b) => [b.top, b.bottom]) });
             }
-            const found = [...document.querySelectorAll("#view-library .lib-list > .row.lib-found")].map((row) => {
-              const who = row.querySelector(":scope > .who").getBoundingClientRect();
-              const act = row.querySelector(":scope > button.action")?.getBoundingClientRect();
-              const rm = row.querySelector(":scope > button.lib-icon.danger")?.getBoundingClientRect();
-              return { who: [who.top, who.bottom], act: act && [act.top, act.bottom], rm: rm && [rm.top, rm.bottom] };
-            });
-            return { rows: out, found };
+            return { rows: out };
           });
+          // the found skills: the In your agents part
+          await part(page, "found");
+          r.found = await page.evaluate(() => [...document.querySelectorAll("#view-library .lib-list > .row.lib-found")].map((row) => {
+            const who = row.querySelector(":scope > .who").getBoundingClientRect();
+            const act = row.querySelector(":scope > button.action")?.getBoundingClientRect();
+            const rm = row.querySelector(":scope > button.lib-icon.danger")?.getBoundingClientRect();
+            return { who: [who.top, who.bottom], act: act && [act.top, act.bottom], rm: rm && [rm.top, rm.bottom] };
+          }));
           assert.ok(r.rows.length >= 10, `skill rows drawn at ${width}: ${r.rows.length}`);
           for (const x of r.rows) for (const [top, bottom] of x.parts) {
             assert.ok(top >= x.row[0] - 0.5 && bottom <= x.row[1] + 0.5, `${width}px: ${x.name}'s text stays in its row: ${JSON.stringify(x)}`);

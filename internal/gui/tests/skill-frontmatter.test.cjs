@@ -1,7 +1,8 @@
 // A skill with malformed YAML stays visible by its folder name, warns in the
-// Library, in skills found in agents and in the source picker, and never trusts
-// partly parsed fields. Both engines and every Library language, with an
-// HTML-like parser error kept out of the DOM.
+// Library's list, in skills found in agents (their own part) and in the
+// source picker, and never trusts partly parsed fields. Both engines and
+// every Library language, with an HTML-like parser error kept out of the
+// DOM.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -94,7 +95,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const probeGate = new Promise((resolve) => { releaseProbe = resolve; });
         const width = lang === "zh" || lang === "zh-TW" ? 440 : 980;
         const ctx = await browser.newContext({ viewport: { width, height: 800 } });
-        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); } catch {} });
+        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", "library"); } catch {} });
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);
@@ -113,15 +114,25 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const valid = page.locator("#view-library .lib-skill").filter({ hasText: "valid" });
         assert.equal((await valid.locator(".sub").textContent()).trim(), "Valid description");
         assert.equal(await valid.locator(".lib-tag.warn").count(), 0, "valid neighboring metadata stays intact");
+        const clean = async (part) => {
+          assert.equal(await page.locator('#view-library img[src="x"]').count(), 0, `error contents are not interpreted as markup (${part})`);
+          assert.equal((await page.locator("#view-library").innerText()).includes(BAD), false, `raw parser errors are not copied into page text (${part})`);
+        };
+        await clean("library");
+        const part = (k) => page.locator(`#view-library .lib-skillparts .opt[data-seg="${k}"]`).click();
 
+        // the agents' own skills are their own part, In your agents
+        await part("found");
         const own = page.locator("#view-library .lib-found").filter({ hasText: "own-broken" });
+        await own.waitFor();
         assert.equal((await own.locator(".lib-tag.warn").textContent()).trim(), warn);
         assert.equal(await own.locator(".lib-manual").count(), 0);
-        assert.equal(await page.locator('#view-library img[src="x"]').count(), 0, "error contents are not interpreted as markup");
-        assert.equal((await page.locator("#view-library").innerText()).includes(BAD), false, "raw parser errors are not copied into page text");
+        await clean("found");
 
         // Before the repository fetch completes, its market-listed skills
         // still have names; the later response replaces them with candidates.
+        // The market is the Discover part.
+        await part("discover");
         const repo = page.locator('#view-library .mk-card[data-id="repo:acme/skills"]');
         // the view and its cards slide in; WebKit can't scroll to a card mid-slide
         await repo.waitFor();
@@ -138,6 +149,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await sheet.locator(".bar .primary").click();
         await sheet.waitFor({ state: "detached" });
 
+        // Find skills is the library part's
+        await part("library");
         const source = page.locator('#view-library input[data-lib="source"]');
         await source.fill("acme/skills");
         await source.press("Enter");

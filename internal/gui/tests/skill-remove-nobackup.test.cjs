@@ -11,8 +11,10 @@
 // way, deleted or kept in the backups as the tick says; one there that is
 // a link has none. Remove all counts a skill brought in from the agents as
 // going back to them, not as a folder kept or deleted, and with only such
-// and linked ones has no tick. Chromium and WebKit, 980px and 440px, in
-// en, zh, zh-TW, ja and de; nothing runs off the page sideways.
+// and linked ones has no tick. The library's skills are its In the
+// library part, the agents' own its In your agents. Chromium and WebKit,
+// 980px and 440px, in en, zh, zh-TW, ja and de; nothing runs off the page
+// sideways.
 // No backend: the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -102,7 +104,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         };
         const posts = [], errors = [];
         const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); } catch {} });
+        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", "library"); } catch {} });
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);
@@ -178,7 +180,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await lines(), [w("It is taken out of every agent it was given to. The folder it was linked from stays where it is.")]);
         await cancel();
 
-        // an agent's own: the same tick; ticked again, Remove keeps a copy
+        // an agent's own, in the In your agents part: the same tick; ticked
+        // again, Remove keeps a copy
+        await page.locator('#view-library .lib-skillparts .opt[data-seg="found"]').click();
+        await row("old").waitFor();
         await ask("old");
         assert.equal(await box.isChecked(), false);
         assert.deepEqual(await lines(), [w("It is taken out of {agents}, and its folder is deleted, with no copy kept.", { agents: "Claude Code" })]);

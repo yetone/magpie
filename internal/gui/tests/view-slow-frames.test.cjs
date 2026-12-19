@@ -127,7 +127,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       for (const page of PAGES) {
         await t.test(`${lang} ${page.view}`, async () => {
           const ctx = await browser.newContext({ viewport: { width: 760, height: 560 }, reducedMotion: "reduce" });
-          await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); } catch {} });
+          await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); } catch {} });
           await ctx.addInitScript(SLOW);
           const p = await ctx.newPage();
           p.setDefaultTimeout(20000);

@@ -4,11 +4,12 @@
 // themselves lists it (the library's and Claude Code's, each with its
 // place and time) and asks how it is settled from now on: Keep, Use the
 // library's or Ask each time, posted before the switch; closed, nothing is
-// posted and the switch stays off. The way is under Advanced, in the app's
-// own menu; Use the library's picked there with one in the way asks first.
-// Kept, the row says the library's is newer and lights the chip without
-// asking. Compare shows both copies with their times, what differs, and
-// posts the one used. Chromium and WebKit, 980px and 420px, en, zh,
+// posted and the switch stays off. The way is under Advanced (the Skill
+// router part's), in the app's own menu; Use the library's picked there
+// with one in the way asks first. Kept, the row (In your agents) says the
+// library's is newer, and the list lights the chip without asking.
+// Compare shows both copies with their times, what differs, and posts the
+// one used. Chromium and WebKit, 980px and 420px, en, zh,
 // zh-TW, ja and de; no click moves the page. No backend: the API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -94,9 +95,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       if (errors.length) console.log(errors);
       await browser.close();
     });
-    const open = async (lang, width, state, posts) => {
+    // the Skills tab's part: Advanced is the router part's, a skill by an
+    // agent's own one's name In your agents', the list the library part's
+    const open = async (lang, width, state, posts, part = "router") => {
       const ctx = await browser.newContext({ viewport: { width, height: 760 } });
-      await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); } catch {} });
+      await ctx.addInitScript((part) => { try { localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", part); } catch {} }, part);
       const page = await ctx.newPage();
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
@@ -104,7 +107,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.route("**/*", server(lang, state, posts));
       await page.goto("http://magpie.test/");
       await page.locator('button[data-view="library"]').click();
-      await page.locator("#view-library .lib-skill").first().waitFor();
+      await page.locator({ router: "#view-library .lib-skillrouter", found: "#view-library .lib-foundhead" }[part] || "#view-library .lib-skill").first().waitFor();
       return page;
     };
     const wide = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -242,7 +245,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       await t.test(`${lang} ${width}: kept, marked newer; Compare shows both and what differs, and uses one`, async () => {
         const posts = [], state = { on: true, way: "keep", own: true, given: ["codex", "claude"] };
-        const page = await open(lang, width, state, posts);
+        const page = await open(lang, width, state, posts, "found");
         const row = page.locator("#view-library .lib-samename");
         await row.waitFor();
         assert.equal(await row.locator(".lib-tag").textContent(), tr(lang, "the library's is newer"));
@@ -281,7 +284,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       await t.test(`${lang} ${width}: kept, a chip lights without asking`, async () => {
         const posts = [], state = { on: true, way: "keep", own: true, given: ["codex"] };
-        const page = await open(lang, width, state, posts);
+        const page = await open(lang, width, state, posts, "library");
         const skillRow = page.locator("#view-library .lib-skill").filter({ has: page.locator(".name", { hasText: /^aside-browser/ }) });
         await skillRow.locator('.lib-agents .lib-ag[data-agent="claude"]').click({ force: true });
         await until(() => posts.length);
