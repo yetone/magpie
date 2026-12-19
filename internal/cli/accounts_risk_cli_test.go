@@ -67,6 +67,32 @@ func TestAgyCLISignInSaysTheRiskFirst(t *testing.T) {
 	}
 }
 
+// ZCode's sign-in from the CLI (`magpie accounts add zcode`, `magpie
+// plugin login zcode`, its plugin serving it under the built-in's id)
+// says Zhipu's risk and asks first, as the window's risk step does: a
+// Start Plan used through magpie was suspended with Zhipu's 405, code 3012
+// (12-19, cxzlw on Discord asked for the warning).
+func TestZCodeSignInSaysTheRiskFirst(t *testing.T) {
+	out, err := askWith(t, "zcode", "n\n")
+	if err == nil {
+		t.Fatal("a no went on to sign in")
+	}
+	if !strings.Contains(out, provider.ZCodeRisk) {
+		t.Fatalf("the risk isn't said: %q", out)
+	}
+	if _, err := askWith(t, "zcode", "y\n"); err != nil {
+		t.Fatalf("a yes was refused: %v", err)
+	}
+	if !strings.Contains(provider.ZCodeRisk, "3012") {
+		t.Fatalf("the risk doesn't name Zhipu's code: %s", provider.ZCodeRisk)
+	}
+	for _, word := range []string{"safe", "coding agent"} {
+		if strings.Contains(strings.ToLower(provider.ZCodeRisk), word) {
+			t.Fatalf("the risk says %q: %s", word, provider.ZCodeRisk)
+		}
+	}
+}
+
 // riskPluginHome is a sandbox home with one plugin, at a folder of its
 // own whose package.json has magpie as its magpie block, serving fb and
 // teleagent (invented) and agy-tui (which magpie warns about itself).

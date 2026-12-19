@@ -8,16 +8,22 @@
 // Add sheet draw, by Settings (renderReplies), and by the sheets that say a
 // note in full (signsheets.js, acctimport.js, agymove.js).
 
-// the notes, by subscription; the CLI says Claude's, WorkBuddy's and
-// Antigravity's too (provider.ClaudeRisk, WorkBuddyRisk, AntigravityRisk)
+// the notes, by subscription; the CLI says Claude's, WorkBuddy's, ZCode's
+// and Antigravity's too (provider.ClaudeRisk, WorkBuddyRisk, ZCodeRisk,
+// AntigravityRisk)
 // NancyTom on X, 11-04
 const WORKBUDDY_RISK = "Tencent may suspend a WorkBuddy account it sees used outside WorkBuddy. Accounts of the international build, WorkBuddy AI, have been banned after use through other agents (DeepSeek Harness among them), and changing an agent's prompt doesn't prevent it. Use an account you can afford to lose.";
+// a Start Plan used through magpie was suspended with Zhipu's own 405,
+// code 3012 (12-19: three accounts on one machine, a couple of messages;
+// cxzlw on Discord asked for the warning)
+const ZCODE_RISK = "Zhipu may suspend a ZCode Start Plan it sees used outside the ZCode app: accounts have been suspended (405, code 3012) after use through magpie. Use an account you can afford to lose.";
 const QODER_RISK = "Qoder has no public API for this; magpie signs requests as its desktop client would, which Qoder may treat as third-party use and act on. Use an account you can afford to lose.";
 const NOTES = {
   // Anthropic has banned accounts it saw used from other tools
   claude: "Anthropic may suspend or ban a Claude account it sees used outside its own apps. magpie sends requests through Claude Code, but Anthropic may still act on them; you use it at your own risk. Use an account you can afford to lose.",
   workbuddy: WORKBUDDY_RISK,
   "workbuddy-ai": WORKBUDDY_RISK,
+  zcode: ZCODE_RISK,
   "commandcode-plan": "A Go plan account is used through Command Code's private interface, which Command Code may treat as a breach of its terms and ban the account for. Pro, Max and the other plans use its Provider API. Use a Go account you can afford to lose.",
   qoder: QODER_RISK,
   "qoder-cn": QODER_RISK,

@@ -75,8 +75,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const box = sheet.locator(".signing");
         const signins = () => asked.filter(([k]) => k === "signin").map(([, b]) => b);
 
-        // ZCode's site step: the three sites, then the app's sign-in and the key
-        await sheet.locator('.tile[data-pick="ZCode"]').click();
+        // ZCode's site step, after its ban warning: the three sites, then
+        // the app's sign-in and the key
+        await sheet.locator('.tile[data-pick="ZCode"] .n').click();
+        await box.locator("button", { hasText: w.anyway }).click();
         await box.locator('button[data-site="bigmodel"]').waitFor();
         const ways = await box.locator("button[data-site], button[data-method]").evaluateAll((bs) => bs.map((b) => b.dataset.site || "m" + b.dataset.method + ":" + b.textContent));
         assert.deepEqual(ways, ["zai", "zai_cn", "bigmodel", "m3:" + w.app, "m4:" + w.key]);
@@ -89,7 +91,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await box.locator("span.n", { hasText: w.how }).waitFor();
         await box.locator("button.text:not(.primary)").first().click(); // Cancel
         asked.length = 0;
-        await sheet.locator('.tile[data-pick="ZCode"]').click();
+        await sheet.locator('.tile[data-pick="ZCode"] .n').click();
+        await box.locator("button", { hasText: w.anyway }).click();
         await box.locator('button[data-site="bigmodel"]').waitFor();
         if (process.env.ARTIFACT_DIR) await box.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `plugin-other-ways-zcode-${engine}-${lang}.png`) });
 

@@ -605,7 +605,8 @@ func untilShort(d time.Duration) string {
 // vendor may suspend an account used from another agent, as the window's
 // risk step says it.
 var signInRisks = map[string]string{"antigravity": provider.AntigravityRisk, "agy-cli": provider.AntigravityRisk, "agy-tui": provider.AntigravityRisk,
-	"claude": provider.ClaudeRisk, "workbuddy": provider.WorkBuddyRisk, "workbuddy-ai": provider.WorkBuddyRisk}
+	"claude": provider.ClaudeRisk, "workbuddy": provider.WorkBuddyRisk, "workbuddy-ai": provider.WorkBuddyRisk,
+	"zcode": provider.ZCodeRisk}
 
 // askRisk says id's risk, if it has one, and asks before signing in: magpie's
 // own for a subscription it warns about, else the one a plugin's package
