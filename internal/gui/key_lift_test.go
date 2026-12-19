@@ -136,3 +136,93 @@ func TestKeyRemovedOrAddedLiftsWhatWasKeptOfIt(t *testing.T) {
 		t.Fatalf("renamed: lifted %v", lifted)
 	}
 }
+
+// #10809: when a single-key provider rested on bare id, its old key was
+// disabled (or the provider had no enabled keys), and a brand-new key is
+// added as the sole enabled key, keysChanged must lift bare id too so the
+// new key doesn't inherit the stale 429 rest/notice. Adding a second enabled
+// key beside an already-enabled key still lifts only id#ref.
+func TestKeysChangedLiftsBareProviderWhenAddedKeyIsSoleEnabled(t *testing.T) {
+	t.Run("old key disabled then new key added", func(t *testing.T) {
+		sandboxHome(t)
+		var lifted []string
+		old := liftRests
+		liftRests = func(keys []string) { lifted = append(lifted, keys...) }
+		t.Cleanup(func() { liftRests = old })
+		if err := provider.Save(provider.Provider{
+			ID: "relay", Name: "Relay", Chat: "http://127.0.0.1:1/v1",
+			Keys: []provider.KeyAccount{{Name: "Old", Key: "sk-old", Off: true}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		before := keyRefs("relay")
+		if err := provider.Save(provider.Provider{
+			ID: "relay", Name: "Relay", Chat: "http://127.0.0.1:1/v1",
+			Keys: []provider.KeyAccount{
+				{Name: "Old", Key: "sk-old", Off: true},
+				{Name: "Fresh", Key: "sk-fresh"},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		keysChanged("relay", before)
+		fresh := provider.KeyID("sk-fresh")
+		want := []string{"relay", "relay#" + fresh}
+		if !slices.Equal(lifted, want) {
+			t.Fatalf("lifted %v, want %v", lifted, want)
+		}
+	})
+
+	t.Run("zero keys then first key added", func(t *testing.T) {
+		sandboxHome(t)
+		var lifted []string
+		old := liftRests
+		liftRests = func(keys []string) { lifted = append(lifted, keys...) }
+		t.Cleanup(func() { liftRests = old })
+		if err := provider.Save(provider.Provider{
+			ID: "relay", Name: "Relay", Chat: "http://127.0.0.1:1/v1",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		before := keyRefs("relay")
+		if err := provider.Save(provider.Provider{
+			ID: "relay", Name: "Relay", Chat: "http://127.0.0.1:1/v1",
+			Key: "sk-first",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		keysChanged("relay", before)
+		first := provider.KeyID("sk-first")
+		want := []string{"relay", "relay#" + first}
+		if !slices.Equal(lifted, want) {
+			t.Fatalf("lifted %v, want %v", lifted, want)
+		}
+	})
+
+	t.Run("second enabled key added beside existing enabled key", func(t *testing.T) {
+		sandboxHome(t)
+		var lifted []string
+		old := liftRests
+		liftRests = func(keys []string) { lifted = append(lifted, keys...) }
+		t.Cleanup(func() { liftRests = old })
+		if err := provider.Save(provider.Provider{
+			ID: "relay", Name: "Relay", Chat: "http://127.0.0.1:1/v1",
+			Key: "sk-one",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		before := keyRefs("relay")
+		if err := provider.Save(provider.Provider{
+			ID: "relay", Name: "Relay", Chat: "http://127.0.0.1:1/v1",
+			Key: "sk-one", Keys: []provider.KeyAccount{{Name: "Two", Key: "sk-two"}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		keysChanged("relay", before)
+		two := provider.KeyID("sk-two")
+		want := []string{"relay#" + two}
+		if !slices.Equal(lifted, want) {
+			t.Fatalf("lifted %v, want %v", lifted, want)
+		}
+	})
+}

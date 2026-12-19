@@ -43,10 +43,20 @@ func keysChanged(id string, before map[string]bool) {
 	if now == nil {
 		return
 	}
+	nowOn := 0
+	for _, o := range now {
+		if o {
+			nowOn++
+		}
+	}
 	var keys []string
-	for ref := range now {
+	for ref, isOn := range now {
 		if _, had := before[ref]; !had {
 			keys = append(keys, id+"#"+ref)
+			if isOn && nowOn == 1 {
+				// single-key mode stores rests/notices under bare id (provider.RestKey)
+				keys = append(keys, id)
+			}
 		}
 	}
 	on := 0
