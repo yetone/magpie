@@ -5955,6 +5955,10 @@ body.panel .modal { padding: 16px 12px; }
      (#2142, #1864, #2023). No specificity: any transition declared wins. */
   :where(*), :where(*)::before, :where(*)::after { transition-property: none; }
   .skeleton, .sk-bird .wing { animation: none !important; }
+  /* a row lit where a way led (a Plugins row looked for, the row Routing
+     leads to) is a colour, not a move: it stays lit as long, or it was
+     gone the moment it came (chen on Discord) */
+  .pm-row.find-lit, .rt-found { animation-duration: 2.5s !important; }
 }
 
 /* A browser on a phone: keep the desktop and tray's layout independent.

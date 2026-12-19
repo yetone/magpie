@@ -4070,6 +4070,12 @@ function routingPage(part) {
     row.classList.remove("rt-found");
     void row.offsetWidth;
     row.classList.add("rt-found");
+    // unlit once it has faded, and the lines between rows come back
+    row.onanimationend = (ev) => {
+      if (ev.target !== row || ev.animationName !== "pm-lit") return;
+      row.classList.remove("rt-found");
+      row.onanimationend = null;
+    };
     row.querySelector(".segs .opt.on")?.focus({ preventScroll: true });
   }
   // Settings › General › Advanced › Names open their settings Off (chen

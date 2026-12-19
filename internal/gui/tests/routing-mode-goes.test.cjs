@@ -142,6 +142,28 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await page.evaluate(() => document.activeElement?.closest(".rt-pool")?.dataset.provider), "relay");
         assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("on")), true);
         assert.equal((await page.evaluate(() => document.activeElement.textContent)).trim(), smart[lang]);
+        // lit as a Plugins row looked for is: green ring on a green ground,
+        // its corners the list's inside its border, so the list's rounded
+        // top doesn't cut it (chen on Discord: a black ring, clipped), and
+        // reduced motion keeps it, a colour
+        const lit = await pool.evaluate((p) => {
+          const cs = getComputedStyle(p), ls = getComputedStyle(p.parentElement);
+          const probe = document.createElement("i");
+          probe.style.cssText = "background: var(--green-soft); color: var(--green)";
+          document.body.append(probe);
+          const ps = getComputedStyle(probe), want = { ground: ps.backgroundColor, ring: ps.color };
+          probe.remove();
+          return { name: cs.animationName, ground: cs.backgroundColor, ring: cs.boxShadow, want, first: p === p.parentElement.firstElementChild,
+            corners: [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomLeftRadius, cs.borderBottomRightRadius].map(parseFloat),
+            inner: parseFloat(ls.borderTopLeftRadius) - parseFloat(ls.borderTopWidth) };
+        });
+        assert.equal(lit.name, "pm-lit");
+        assert.equal(lit.first, true, "the pool is the list's first row, under its rounded top");
+        assert.equal(lit.ground, lit.want.ground);
+        assert.ok(lit.ring.includes(lit.want.ring) && lit.ring.includes("inset"), lit.ring);
+        assert.deepEqual(lit.corners, [lit.inner, lit.inner, lit.inner, lit.inner]);
+        // and unlit once it has faded
+        await page.waitForFunction(() => !document.querySelector('.rt-pool[data-provider="relay"]')?.classList.contains("rt-found"));
 
         // a press held over the head's redraw is still a click (#2151): the
         // chip is not written over under the pointer, which WebKit takes

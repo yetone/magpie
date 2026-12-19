@@ -770,9 +770,15 @@ button.rt-session { cursor: pointer; }
 .rt-hub i.rt-go:hover { box-shadow: 0 0 0 3px var(--card-2), 0 0 0 4px var(--fg); }
 .rt-hub i.rt-go:focus-visible { box-shadow: 0 0 0 3px var(--card-2), 0 0 0 4px var(--fg); }
 .rt-go:focus-visible { outline: none; }
-.rt-found { animation: rtfound 1.4s ease-out; }
-@keyframes rtfound { 0%, 40% { box-shadow: inset 0 0 0 2px var(--fg); } 100% { box-shadow: inset 0 0 0 2px transparent; } }
-@media (prefers-reduced-motion: reduce) { .rt-found { animation: none; } }
+/* the row a way here leads to is lit as a Plugins row looked for is
+   (pm-lit): green ring, green ground, held two seconds, then gone. Its
+   corners are the list's inside its border, so the first row's ring is not
+   cut by the list's rounded top, and the lines between rows don't bend
+   round them while it is lit (chen on Discord: a black ring, clipped at
+   the top) */
+.rt-found { animation: pm-lit 2.5s ease-out; border-radius: 11px; border-top-color: transparent; }
+body.panel .rt-found { border-radius: 10px; }
+.rt-found + * { border-top-color: transparent; }
 /* an account or key: one cell each, alike (danzi002 on Discord: "显示的好
    乱"). Its name, plan and Try now on one line, a dot before it for how it
    is; under it what is left or when it is back, how it fared on hover.
