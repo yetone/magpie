@@ -1090,9 +1090,12 @@ body.window .rt-gedit > .bar { --vfoot: 8px; }
    box is every editor's (group-fold.test.cjs). The ground is drawn only
    held (client.js gStuck): in place the editor's own is behind it. It is
    square, and a click on it is the heading's. Under Save and Cancel's
-   bar as the group leaves */
+   bar as the group leaves. Beside the sidebar it is held from the view's
+   own top edge, not under its --ring-room padding, or rows showed in a
+   3px strip over its ground (chen on Discord); under the held toolbar the
+   ground meets the toolbar's frost */
 .rt-gedit { --ged-pt: 16px; --ged-px: 18px; }
-.rt-gedit > .ehead { position: sticky; top: calc(var(--ged-pt) - 1.5px); z-index: 2; }
+.rt-gedit > .ehead { position: sticky; top: calc(var(--ged-pt) - 1.5px - var(--ring-room)); z-index: 2; }
 body:not(.side-nav) #view-groups .rt-gedit > .ehead { top: calc(var(--rt-ghead, 26px) + 4px + var(--ged-pt) - 1.5px); }
 .rt-gedit > .ehead.stuck::before {
   content: ""; position: absolute; z-index: -1;

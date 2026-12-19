@@ -74,6 +74,18 @@ middle of the list too. Desktop and web at 1100px and 420px, in all five
 languages, on Chromium and WebKit; `MAGPIE_ASSETS` selects older assets
 to see it fail, `BROWSER`, `LANGS` and `WIDTHS` narrow a run.
 
+`group-head-flush.test.cjs` checks that a held routing group heading
+meets the edge it is held at with no gap (chen on Discord: rows showed in
+a strip between the stuck title and the top bar). Scrolled 6px and 200px
+past where the heading is first held, the ground drawn behind it starts
+at the view's top edge, the top bar's foot, beside the sidebar, and at the
+foot of the held toolbar's frost in a narrow window, within half a pixel;
+just under that edge the heading is hit across its width, not a row.
+Desktop and web at 1280, 1100, 900, 700 and 420px, Chinese and English,
+on Chromium and WebKit; `MAGPIE_ASSETS` selects older assets to see it
+fail (red at 3.0px beside the sidebar), `BROWSER`, `LANGS` and `WIDTHS`
+narrow a run.
+
 `group-switch-stays.test.cjs` checks that a routing group's switch leaves
 the page where it was (Jiabubu on Discord: the group went to the ones off
 further down and the page followed it). Scrolled to a group among 26, its

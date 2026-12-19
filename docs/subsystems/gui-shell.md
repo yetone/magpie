@@ -587,6 +587,13 @@ paints over it there. The heading's own box is unchanged
 (`group-fold.test.cjs`). `gStuck` marks it `.stuck` while held, and
 only then it has a ground: a `::before` reaching up to the ring by
 `--ged-pt`/`--ged-px`, the editor's padding, square and taking clicks.
+A sticky `top` counts from the view's content edge, under its
+`--ring-room` padding, so beside the sidebar the heading's `top` takes
+`--ring-room` off and its ground starts at the view's own top edge, the
+top bar's foot; under the held toolbar it starts at the foot of the
+toolbar's frost (`::before`, 6px past the row, which is held at -2px in a
+window), with no strip of rows between (chen, 12-19,
+`group-head-flush.test.cjs`).
 Over a wallpaper that ground is whole: `.rt-gedit > .ehead.stuck` is in
 `wallOpaque`, and `--ged-bg` is declared again on it so it resolves from
 that whole `--card` (a `::before` can't be in `wallCSS`'s `:is()`;
