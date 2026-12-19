@@ -32,7 +32,7 @@ func TestCtxModeUpdatesEachAgentWithItsOwnCommand(t *testing.T) {
 		"zcode":    {"zcode plugins update context-mode@context-mode"},
 		"opencode": {"opencode plugin update context-mode"},
 	}
-	before := map[string]string{"claude": "2.2.7", "codex": "2.2.12", "gemini": "2.2.12", "qwen": "2.2.12"}
+	before := map[string]string{"claude": "2.2.7", "codex": "2.2.12", "gemini": "2.2.12", "qwen": "2.2.12", "opencode": "2.2.12"}
 	for _, id := range []string{"claude", "codex", "gemini", "qwen", "zcode", "opencode"} {
 		v, err := SetCtxMode(id, true)
 		if err != nil {
@@ -50,8 +50,8 @@ func TestCtxModeUpdatesEachAgentWithItsOwnCommand(t *testing.T) {
 		}
 		a, _ := ctxAgentOf(v, id)
 		after := "2.2.17"
-		if id == "zcode" || id == "opencode" {
-			after = "" // asked of their command, which says nothing of it
+		if id == "zcode" {
+			after = "" // asked of its command, which says nothing of it
 		}
 		if !a.On || a.Version != after {
 			t.Errorf("after update for %s: on=%v version %q, want %q", id, a.On, a.Version, after)
@@ -156,6 +156,56 @@ func TestCtxModeOpenCodeUpdate(t *testing.T) {
 	if _, err := UpdateCtxMode("opencode"); err == nil || len(*ran) != 0 {
 		t.Errorf("unknown OpenCode: err %v, ran %q", err, *ran)
 	}
+}
+
+// OpenCode 2 keeps npm plugins in timestamped numeric generations under
+// <cache>/opencode/npm/<name>@<spec>/<generation>/node_modules/<name>/package.json,
+// skipping rejected generations and staging folders (#10791); OpenCode 1 falls
+// back to <cache>/opencode/node_modules/context-mode/package.json.
+func TestCtxModeOpenCodeVersion(t *testing.T) {
+	t.Run("numeric generations and rejected skip", func(t *testing.T) {
+		h := sandbox(t)
+		cfg := filepath.Join(h, ".config", "opencode")
+		write(t, filepath.Join(cfg, "opencode.json"), `{"plugins":["context-mode"]}`)
+		npmDir := filepath.Join(h, ".cache", "opencode", "npm", "context-mode@latest")
+		write(t, filepath.Join(npmDir, "999", "node_modules", "context-mode", "package.json"), `{"version":"2.2.10"}`)
+		write(t, filepath.Join(npmDir, "1000", "node_modules", "context-mode", "package.json"), `{"version":"2.2.22"}`)
+		write(t, filepath.Join(npmDir, "2000", "node_modules", "context-mode", "package.json"), `{"version":"2.2.99"}`)
+		write(t, filepath.Join(npmDir, "2000.rejected"), "")
+		write(t, filepath.Join(npmDir, ".staging-3000-abc", "node_modules", "context-mode", "package.json"), `{"version":"2.3.0"}`)
+		if got := ctxOpenCodePkgVersion(&agent.Agent{ID: "opencode", Dir: cfg}); got != "2.2.22" {
+			t.Fatalf("version %q, want 2.2.22", got)
+		}
+	})
+	t.Run("pinned spec and XDG_CACHE_HOME", func(t *testing.T) {
+		h := sandbox(t)
+		xdg := filepath.Join(h, "xdg-cache")
+		t.Setenv("XDG_CACHE_HOME", xdg)
+		cfg := filepath.Join(h, ".config", "opencode")
+		write(t, filepath.Join(cfg, "opencode.jsonc"), `{"plugins":["context-mode@2.2.20"]}`)
+		write(t, filepath.Join(xdg, "opencode", "npm", "context-mode@latest", "1700000009000", "node_modules", "context-mode", "package.json"), `{"version":"2.2.22"}`)
+		write(t, filepath.Join(xdg, "opencode", "npm", "context-mode@2.2.20", "1700000001000", "node_modules", "context-mode", "package.json"), `{"version":"2.2.20"}`)
+		if got := ctxOpenCodePkgVersion(&agent.Agent{ID: "opencode", Dir: cfg}); got != "2.2.20" {
+			t.Fatalf("version %q, want 2.2.20", got)
+		}
+	})
+	t.Run("opencode 1 fallback", func(t *testing.T) {
+		h := sandbox(t)
+		cfg := filepath.Join(h, ".config", "opencode")
+		write(t, filepath.Join(cfg, "opencode.json"), `{"plugin":["context-mode"]}`)
+		write(t, filepath.Join(h, ".cache", "opencode", "node_modules", "context-mode", "package.json"), `{"version":"2.2.15"}`)
+		if got := ctxOpenCodePkgVersion(&agent.Agent{ID: "opencode", Dir: cfg}); got != "2.2.15" {
+			t.Fatalf("version %q, want 2.2.15", got)
+		}
+	})
+	t.Run("missing cache returns empty", func(t *testing.T) {
+		h := sandbox(t)
+		cfg := filepath.Join(h, ".config", "opencode")
+		write(t, filepath.Join(cfg, "opencode.json"), `{"plugins":["context-mode"]}`)
+		if got := ctxOpenCodePkgVersion(&agent.Agent{ID: "opencode", Dir: cfg}); got != "" {
+			t.Fatalf("version %q, want empty", got)
+		}
+	})
 }
 
 // Codex keeps a plugin under plugins/cache/<marketplace>/<plugin>/<version>;

@@ -101,7 +101,9 @@ func ctxAgentsDo(t *testing.T, h string) func(name string, args []string) (strin
 			write(t, filepath.Join(h, ".gemini", "extensions", "context-mode", "gemini-extension.json"), `{"name":"context-mode","version":"2.2.17"}`)
 		case "qwen extensions update context-mode":
 			write(t, filepath.Join(h, ".qwen", "extensions", "context-mode", "qwen-extension.json"), `{"name":"context-mode","version":"2.2.17"}`)
-		case "zcode plugins update context-mode@context-mode", "opencode plugin update context-mode":
+		case "zcode plugins update context-mode@context-mode":
+		case "opencode plugin update context-mode":
+			write(t, filepath.Join(h, ".cache", "opencode", "npm", "context-mode@latest", "1700000005000", "node_modules", "context-mode", "package.json"), `{"name":"context-mode","version":"2.2.17"}`)
 		case "gemini extensions uninstall context-mode":
 			os.RemoveAll(filepath.Join(h, ".gemini", "extensions", "context-mode"))
 		case "qwen extensions uninstall context-mode":
@@ -115,6 +117,7 @@ func ctxAgentsDo(t *testing.T, h string) func(name string, args []string) (strin
 			zcodeOn = false
 		case "opencode plugin add context-mode":
 			write(t, filepath.Join(h, ".config", "opencode", "opencode.json"), `{"plugins":["other-plugin","context-mode"]}`)
+			write(t, filepath.Join(h, ".cache", "opencode", "npm", "context-mode@latest", "1700000000000", "node_modules", "context-mode", "package.json"), `{"name":"context-mode","version":"2.2.12"}`)
 		case "opencode plugin remove context-mode":
 			write(t, filepath.Join(h, ".config", "opencode", "opencode.json"), `{"plugins":["other-plugin"]}`)
 		default:

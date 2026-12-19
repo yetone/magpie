@@ -2756,7 +2756,8 @@ magpie.plugin("library", (ctx) => {
       }
       // a newer context-mode than the agent's: updated with the agent's
       // own command (ctxmode_update.go); one whose version magpie can't
-      // read (ZCode's, OpenCode's) always offers it
+      // read (ZCode's, or OpenCode's before it caches the package) always
+      // offers it
       if (a.on && !a.err) {
         const busy = ctxUpdating.has(a.id);
         const behind = a.version && cmode.latest && vNewer(cmode.latest, a.version);

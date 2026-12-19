@@ -149,7 +149,7 @@ var ctxLanes = map[string]ctxLane{
 	"gemini":   {on: ctxExtensionOn, set: ctxExtensionSet, update: ctxExtensionUpdate, version: ctxExtensionVersion},
 	"qwen":     {on: ctxExtensionOn, set: ctxExtensionSet, update: ctxExtensionUpdate, version: ctxExtensionVersion},
 	"zcode":    {on: ctxZCodeOn, set: ctxZCodeSet, update: ctxZCodeUpdate},
-	"opencode": {on: ctxOpenCodeOn, set: ctxOpenCodeSet, files: func(a *agent.Agent) []string { return ctxOpenCodeFiles(a) }, update: ctxOpenCodeUpdate},
+	"opencode": {on: ctxOpenCodeOn, set: ctxOpenCodeSet, files: func(a *agent.Agent) []string { return ctxOpenCodeFiles(a) }, update: ctxOpenCodeUpdate, version: ctxOpenCodePkgVersion},
 	"pi":       {on: ctxPiOn, set: ctxPiSet, update: ctxPiUpdate, version: ctxPiVersion},
 	"omp":      {on: ctxOmpOn, set: ctxOmpSet, update: ctxOmpUpdate, version: ctxOmpVersion},
 }
@@ -686,9 +686,10 @@ func ctxOpenCodeEntry(s string) bool {
 	return s == ctxName || strings.HasPrefix(s, ctxName+"@")
 }
 
-// ctxOpenCodeOn: a global config lists the package as a plugin, in
-// OpenCode 2's plugins or OpenCode 1's plugin.
-func ctxOpenCodeOn(a *agent.Agent) (bool, error) {
+// ctxOpenCodeEntryOf returns the configured context-mode plugin spec from
+// OpenCode's global config (OpenCode 2's plugins or OpenCode 1's plugin),
+// or "" when absent.
+func ctxOpenCodeEntryOf(a *agent.Agent) (string, error) {
 	for _, p := range ctxOpenCodeFiles(a) {
 		s := biliRead(p)
 		if s == nil {
@@ -696,18 +697,25 @@ func ctxOpenCodeOn(a *agent.Agent) (bool, error) {
 		}
 		doc, ok := parseJSONC(s)
 		if !ok {
-			return false, fmt.Errorf("%s can't be read as JSON", filepath.Base(p))
+			return "", fmt.Errorf("%s can't be read as JSON", filepath.Base(p))
 		}
 		for _, k := range []string{"plugins", "plugin"} {
 			list, _ := doc[k].([]any)
 			for _, x := range list {
 				if s, _ := x.(string); ctxOpenCodeEntry(s) {
-					return true, nil
+					return s, nil
 				}
 			}
 		}
 	}
-	return false, nil
+	return "", nil
+}
+
+// ctxOpenCodeOn: a global config lists the package as a plugin, in
+// OpenCode 2's plugins or OpenCode 1's plugin.
+func ctxOpenCodeOn(a *agent.Agent) (bool, error) {
+	spec, err := ctxOpenCodeEntryOf(a)
+	return spec != "", err
 }
 
 // ctxOpenCodeOld: the opencode that answered out is 1.19, which has no

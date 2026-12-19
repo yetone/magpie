@@ -7,12 +7,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/plugin"
 )
 
@@ -251,6 +254,125 @@ func ctxExtensionUpdate(a *agent.Agent) error {
 func ctxZCodeUpdate(a *agent.Agent) error {
 	_, err := ctxRun(ctxBin(a), nil, "plugins", "update", ctxPlugin)
 	return err
+}
+
+// ctxOpenCodePkgVersion reads context-mode's installed version from OpenCode's
+// plugin cache (#10791): OpenCode 2 caches npm plugins under
+// <XDG_CACHE_HOME|~/.cache>/opencode/npm/<name>@<spec>/<generation>/node_modules/<name>/package.json
+// using numeric timestamp generations (skipping any with a <gen>.rejected
+// sibling); OpenCode 1 caches under <cache>/opencode/node_modules/<name> or
+// <config>/node_modules/<name>.
+func ctxOpenCodePkgVersion(a *agent.Agent) string {
+	base := strings.TrimSpace(appdir.Getenv("XDG_CACHE_HOME"))
+	if base == "" {
+		base = filepath.Join(home(), ".cache")
+	}
+	cacheDir := filepath.Join(base, "opencode")
+	spec, _ := ctxOpenCodeEntryOf(a)
+	if dirName := ctxOpenCodeSpecDir(spec); dirName != "" {
+		if v := ctxOpenCodeNPMVersion(filepath.Join(cacheDir, "npm", dirName)); v != "" {
+			return v
+		}
+	}
+	if v := ctxPkgJSONVersion(filepath.Join(cacheDir, "node_modules", ctxName, "package.json")); v != "" {
+		return v
+	}
+	return ctxPkgJSONVersion(filepath.Join(a.Dir, "node_modules", ctxName, "package.json"))
+}
+
+// ctxOpenCodeSpecDir maps a configured OpenCode plugin spec ("context-mode"
+// or "context-mode@<spec>") to its OpenCode 2 npm cache directory name.
+func ctxOpenCodeSpecDir(spec string) string {
+	if spec == "" || spec == ctxName || !strings.HasPrefix(spec, ctxName+"@") {
+		return ctxName + "@latest"
+	}
+	if spec[len(ctxName)+1:] == "" {
+		return ctxName + "@latest"
+	}
+	var b strings.Builder
+	b.Grow(len(spec))
+	for i := range len(spec) {
+		c := spec[i]
+		if c < 0x20 || c == '/' || c == '\\' || (runtime.GOOS == "windows" && strings.ContainsRune(`<>:"|?*`, rune(c))) {
+			b.WriteByte('_')
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	s := b.String()
+	if s == "." || s == ".." || strings.Contains(s, "..") {
+		return ""
+	}
+	return s
+}
+
+func ctxOpenCodeNPMVersion(dir string) string {
+	es, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	rejected := map[string]bool{}
+	var gens []string
+	for _, e := range es {
+		n := e.Name()
+		if base, ok := strings.CutSuffix(n, ".rejected"); ok {
+			rejected[base] = true
+			continue
+		}
+		if e.IsDir() && isASCIIUnsigned(n) {
+			gens = append(gens, n)
+		}
+	}
+	sort.Slice(gens, func(i, j int) bool {
+		return compareDigitStrings(gens[i], gens[j]) > 0
+	})
+	for _, g := range gens {
+		if rejected[g] {
+			continue
+		}
+		if v := ctxPkgJSONVersion(filepath.Join(dir, g, "node_modules", ctxName, "package.json")); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func isASCIIUnsigned(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func compareDigitStrings(a, b string) int {
+	na := strings.TrimLeft(a, "0")
+	nb := strings.TrimLeft(b, "0")
+	if len(na) != len(nb) {
+		if len(na) < len(nb) {
+			return -1
+		}
+		return 1
+	}
+	return strings.Compare(na, nb)
+}
+
+func ctxPkgJSONVersion(path string) string {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var m struct {
+		Version string `json:"version"`
+	}
+	if json.Unmarshal(raw, &m) != nil {
+		return ""
+	}
+	return strings.TrimSpace(m.Version)
 }
 
 // ctxOpenCodeVersion is what the opencode CLI says its version is. A var
