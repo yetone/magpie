@@ -31,7 +31,10 @@ function peakWhen(at, now) {
 // days they fall on said by where each starts: 01:00 UTC is 09:00 on the
 // same day in Beijing, 17:00 the day before in California.
 window.peakHoursText = function (m) {
-  const hours = m.peakHours?.hours || [], now = new Date(), day = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const hours = m.peakHours?.hours || [], now = new Date();
+  // Weekends have no peaks. Use Monday’s offsets, even across a clock change.
+  while (now.getUTCDay() === 0 || now.getUTCDay() === 6) now.setUTCDate(now.getUTCDate() + 1);
+  const day = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   const fmt = peakClock(), groups = new Map();
   for (const [a, b] of hours) {
     const from = new Date(day + a * 36e5), to = new Date(day + b * 36e5);
