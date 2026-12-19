@@ -1,11 +1,11 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // chen on Discord (v0.1.6742, magpie web): with the theme shown in one
 // frame (theme-one-frame), switching light and dark was a hard flip. The
-// old look now fades into the new as one picture, a quarter second on the
-// strong ease-out (chen asked for half a second; UI motion here stays under
-// 300ms), with no element's own colour moving under it. In both engines:
+// old look now fades into the new as one picture, 300ms on the strong
+// ease-out (chen asked for half a second, then 320ms; UI motion here stays
+// within 300ms), with no element's own colour moving under it. In both engines:
 // - a theme picked on Settings starts one view transition, the whole page
-//   with nothing named in it, whose old and new pictures fade over 250ms on
+//   with nothing named in it, whose old and new pictures fade over 300ms on
 //   cubic-bezier(.23, 1, .32, 1) (app.js THEME_FADE as app.css has it),
 //   with every element's transitions held off (html.theming) until it ends;
 // - the system's appearance changing under "System" fades too, from the
@@ -17,7 +17,7 @@
 //   view transition starts, and the theme is on the page in the click's
 //   own task, as before;
 // - the Mac panel's tint is asked to fade with the page, over the same
-//   250ms, and Windows' title bar is painted as the fade starts.
+//   300ms, and Windows' title bar is painted as the fade starts.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -99,7 +99,7 @@ const bg = (page) => page.evaluate(() => getComputedStyle(document.body).backgro
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const [reduce, width] of [[false, 1000], [false, 420], [true, 1000]]) {
-    test(`${engine}${reduce ? " (reduce motion)" : ""} ${width}px: a theme switch fades the old look into the new over 250ms`, async (t) => {
+    test(`${engine}${reduce ? " (reduce motion)" : ""} ${width}px: a theme switch fades the old look into the new over 300ms`, async (t) => {
       const { page, errors, st } = await open(engine, t, { reduceMotion: reduce, width });
       await settingsDrawn(page);
       await page.waitForTimeout(300);
@@ -117,7 +117,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const ons = [...new Set(f.anims.map((a) => a.on))].sort();
       assert.deepEqual(ons, ["::view-transition-new(root)", "::view-transition-old(root)"], `the fade's pictures: ${JSON.stringify(f.anims)}`);
       for (const a of f.anims) {
-        assert.equal(a.ms, 250, `${a.on} runs ${a.ms}ms`);
+        assert.equal(a.ms, 300, `${a.on} runs ${a.ms}ms`);
         for (const e of a.ease.replace(/\s/g, "").split(/,(?![^(]*\))/)) assert.equal(e, "cubic-bezier(0.23,1,0.32,1)", `${a.on} eases ${a.ease}`);
       }
       assert.ok(f.theming.length > 0 && f.theming.every(Boolean), `an element's own transition could run under the fade: ${f.theming}`);
@@ -162,7 +162,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const fade = fades.slice(before);
         if (!early) {
           assert.equal(fade.length, 1, `the system going ${scheme} started no fade`);
-          assert.ok(!fade[0].skipped && fade[0].anims.length && fade[0].anims.every((a) => a.ms === 250), JSON.stringify(fade[0]));
+          assert.ok(!fade[0].skipped && fade[0].anims.length && fade[0].anims.every((a) => a.ms === 300), JSON.stringify(fade[0]));
         }
         assert.equal(await page.evaluate(() => document.documentElement.dataset.theme || "system"), "system", "the page no longer follows the system");
         assert.equal(await bg(page), want);
@@ -198,7 +198,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await fadesDone(page);
     const tint = asked.slice(n).filter((a) => a.what === "tint");
     assert.equal(tint.length, 1, `tints asked: ${JSON.stringify(asked)}`);
-    assert.equal(tint[0].ms, "250", "the panel's tint doesn't fade with the page");
+    assert.equal(tint[0].ms, "300", "the panel's tint doesn't fade with the page");
     const [r, g, b] = tint[0].c.split(",").map(Number);
     assert.ok(r + g + b < 3 * 128, `the tint isn't the dark theme's: ${tint[0].c}`);
     assert.deepEqual(errors, []);

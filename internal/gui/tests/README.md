@@ -15,13 +15,13 @@ fail, `BROWSER` narrows a run.
 `theme-fade.test.cjs` checks that a change of theme fades the old look
 into the new as one picture (chen on Discord: a hard flip). A theme picked
 on Settings starts one view transition whose old and new pictures fade
-over 250ms on cubic-bezier(.23, 1, .32, 1), with every element's own
+over 300ms on cubic-bezier(.23, 1, .32, 1), with every element's own
 transitions held off (`html.theming`) the whole time, Reduce motion
 included. The system's appearance changing under "System" fades too, and
 the old look is never drawn again after the new one (Chromium can draw the
 system's change before it tells the page; that change shows at once). The
 Linux app starts no view transition and has the theme in the click's own
-task; the Mac panel's tint is asked to fade over the same 250ms, and
+task; the Mac panel's tint is asked to fade over the same 300ms, and
 Windows' title bar takes the new theme within a second. At 1000px and
 420px, in Chromium and WebKit; `MAGPIE_ASSETS` selects older assets to
 see it fail, `BROWSER` narrows a run.

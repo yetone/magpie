@@ -4379,7 +4379,7 @@ function tintTitleBar() {
 // html.theme-fade; the Mac panel's tint fades with it (glide_darwin.go).
 // Not in the Linux app: WebKitGTK crashed in a view transition (navMorph),
 // so there it changes at once, as everywhere without them.
-const THEME_FADE = { ms: 250, ease: ".23,1,.32,1" };
+const THEME_FADE = { ms: 300, ease: ".23,1,.32,1" };
 function themeSwap(change) {
   const root = document.documentElement, n = themeSwap.n = -~themeSwap.n;
   root.classList.add("theming");
