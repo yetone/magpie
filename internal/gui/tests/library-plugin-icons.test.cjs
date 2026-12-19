@@ -2,6 +2,7 @@
 // an explicit Library picture wins and an ordinary server keeps its glyph
 // Actual DOM and image requests, including an MCP-only mutation response,
 // in both engines and all five languages, with every request intercepted
+// The MCP tab opens on its servers' part (the Library's tabs are in parts).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -72,7 +73,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const st = { on: [], posts: [], images: [], external: [] }, errors = [];
       const context = await browser.newContext({ viewport: { width: 980, height: 900 }, reducedMotion: "reduce" });
       subtest.after(() => context.close());
-      await context.addInitScript(() => localStorage.setItem("magpie.libTab", "mcp"));
+      await context.addInitScript(() => { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); });
       const page = await context.newPage();
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);

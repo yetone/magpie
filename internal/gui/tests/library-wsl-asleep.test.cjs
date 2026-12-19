@@ -11,8 +11,9 @@
 // Instructions page lists them the same way (#4182), the Subagents page
 // as last seen too (chenxiang on Discord: WSL agents take subagents now),
 // and the Hooks page as while the distro runs (#4237). Chromium and
-// WebKit, 1100px and 390px, in en, zh, zh-TW, ja and de. No backend: the
-// API is faked here.
+// WebKit, 1100px and 390px, in en, zh, zh-TW, ja and de. The MCP tab
+// opens on its servers' part (the Library's tabs are in parts). No
+// backend: the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -116,7 +117,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const state = { servers: [srv("fetch", [CX, PI]), srv("git", ["claude"]), srv("events", [], { transport: "sse", command: "", url: "https://example.invalid/sse" })] };
         const posts = [], errors = [];
         const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); } catch {} });
+        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); } catch {} });
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);

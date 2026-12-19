@@ -13,6 +13,8 @@
 // filter, and asked about before it is lost. Every language, Chromium
 // and WebKit, 1100 and 390 wide; nothing scrolls sideways. No backend:
 // the API is faked here.
+// The MCP and Skills tabs open on their lists' parts (the Library's tabs
+// are in parts).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -95,8 +97,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const w = (s) => tr(lang, s);
           const calls = [];
           const ctx = await browser.newContext({ viewport: { width, height: 800 } });
-          // the MCP tab first; the skills' once the test has picked it
-          await ctx.addInitScript(() => { try { if (!localStorage.getItem("magpie.libTab")) localStorage.setItem("magpie.libTab", "mcp"); } catch {} });
+          // the MCP tab first; the skills' once the test has picked it. Each
+          // on its list's part (the tabs are in parts)
+          await ctx.addInitScript(() => { try { if (!localStorage.getItem("magpie.libTab")) localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); localStorage.setItem("magpie.skillPart", "library"); } catch {} });
           const page = await ctx.newPage();
           page.setDefaultTimeout(5000);
           page.setDefaultNavigationTimeout(60000);

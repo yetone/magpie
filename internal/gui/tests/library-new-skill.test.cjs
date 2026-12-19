@@ -4,6 +4,8 @@
 // opens the new skill in the reader. A refusal is said in the dialog and the
 // dialog stays. No native select, no sideways scroll. English and Chinese,
 // Chromium and WebKit, 1100 and 420px. The API is faked.
+// The Skills tab opens on its library's part (the Library's tabs are in
+// parts).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -56,7 +58,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       for (const width of [1100, 420]) {
         await t.test(`${lang} ${width}`, async () => {
           const ctx = await browser.newContext({ viewport: { width, height: 800 } });
-          await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); } catch {} });
+          await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", "library"); } catch {} });
           const page = await ctx.newPage();
           page.setDefaultTimeout(5000);
           page.setDefaultNavigationTimeout(60000);

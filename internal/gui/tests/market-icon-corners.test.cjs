@@ -5,6 +5,8 @@
 // with see-through parts still sits on white, and an initial on its grey.
 // Dark, where the fringe showed; every language, a narrow window, both
 // engines, at 2x. No backend: the API is faked here.
+// The Skills tab opens on its Discover part (the Library's tabs are in
+// parts).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -94,7 +96,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", serve(lang));
-      await page.addInitScript(() => { localStorage.setItem("magpie.libTab", "skills"); });
+      await page.addInitScript(() => { localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", "discover"); });
       t.after(() => browser.close());
       await page.goto("http://magpie.test/?view=library");
       const view = page.locator("#view-library");

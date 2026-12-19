@@ -9,6 +9,7 @@
 // listed no tools still checks again on a click. In every language, both
 // engines.
 // No backend: the API is faked here.
+// The MCP tab opens on its servers' part (the Library's tabs are in parts).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -95,7 +96,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         t.after(async () => { await browser.close(); });
         const w = words[lang], checks = [];
         const ctx = await browser.newContext({ viewport: { width, height: width < 600 ? 820 : 500 } });
-        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); } catch {} });
+        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); } catch {} });
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);

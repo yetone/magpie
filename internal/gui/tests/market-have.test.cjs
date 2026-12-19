@@ -4,8 +4,10 @@
 // redrew the library from its answer but not the market, whose marks are
 // read once. Any change to what the library has now clears the mark of one
 // gone at once and asks the market again: removing a server or a skill,
-// adding one by hand. In English and Chinese. No backend: the API is faked
-// here, and nothing focuses the window.
+// adding one by hand. The tabs are in parts (the owner, 12-20): the change
+// is made on the list's part, and Discover's part shows the mark after it.
+// In English and Chinese. No backend: the API is faked here, and nothing
+// focuses the window.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -87,7 +89,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const lib = { servers: [structuredClone(pw)], skills: [structuredClone(pdf)] };
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", serve(lang, lib, calls));
-      await page.addInitScript(() => { localStorage.setItem("magpie.libTab", "mcp"); });
+      // each tab on its Discover part
+      await page.addInitScript(() => { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "discover"); localStorage.setItem("magpie.skillPart", "discover"); });
       // nothing here may count on the window being focused again
       await page.addInitScript(() => {
         window.__focus = 0;
@@ -98,6 +101,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.goto("http://magpie.test/?view=library");
       const view = page.locator("#view-library");
       const card = (kind, id) => view.locator(`.mk[data-market="${kind}"] .mk-card[data-id="${id}"]`);
+      const seg = (of, k) => view.locator(`.lib-${of}parts .opt[data-seg="${k}"]`).click();
       await card("mcp", "playwright").locator(".mk-have").waitFor();
       await card("mcp", "fetch").locator(".mk-add").waitFor();
       // A mark follows the change's answer and the market's answer after it,
@@ -109,6 +113,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const answered = (kind) => page.waitForResponse((r) => new URL(r.url()).pathname === "/api/library/market/" + kind, { timeout: 10000 });
 
       await t.test("a server removed is no longer marked added", async () => {
+        await seg("mcp", "servers");
+        await view.locator(".lib-row", { hasText: "playwright" }).waitFor();
         const top = await view.evaluate((e) => e.scrollTop);
         const before = calls.filter((c) => c === "market/servers").length;
         await view.locator(".lib-row", { hasText: "playwright" }).click();
@@ -116,15 +122,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const market = answered("servers");
         await page.locator("dialog.action-confirm[open] button").last().click();
         await market;
+        assert.equal(await view.evaluate((e) => e.scrollTop), top, "the click moved the page");
+        await seg("mcp", "discover");
         await card("mcp", "playwright").locator(".mk-add").waitFor();
         assert.equal(await card("mcp", "playwright").locator(".mk-have").count(), 0);
         assert.equal(await card("mcp", "playwright").evaluate((e) => e.classList.contains("have")), false);
         assert(calls.filter((c) => c === "market/servers").length > before, "the market was not asked again");
-        assert.equal(await view.evaluate((e) => e.scrollTop), top, "the click moved the page");
       });
 
       await t.test("a server added by hand is marked added", async () => {
         // the library has none now: its empty state's button
+        await seg("mcp", "servers");
         await view.getByRole("button", { name: words[lang].addServer, exact: true }).click();
         const ed = page.locator(".lib-editor");
         await ed.locator('input[placeholder="e.g. github"], input[placeholder="例如 github"]').fill("fetch");
@@ -132,16 +140,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const market = answered("servers");
         await ed.getByRole("button", { name: words[lang].add, exact: true }).click();
         await market;
+        await seg("mcp", "discover");
         await card("mcp", "fetch").locator(".mk-have").waitFor();
       });
 
       await t.test("a skill removed is no longer marked added", async () => {
         await view.page().locator(":is(.lib-tabs .opt, .nav-s):visible").nth(3).click();
         await card("skills", "acme/skills/pdf").locator(".mk-have").waitFor();
+        await seg("skill", "library");
         await view.locator(".lib-row", { hasText: "pdf" }).locator(".lib-icon.danger").click();
         const market = answered("skills");
         await page.locator(".lib-editor").getByRole("button", { name: words[lang].removeSkill, exact: true }).click();
         await market;
+        await seg("skill", "discover");
         await card("skills", "acme/skills/pdf").locator(".mk-add").waitFor();
       });
 

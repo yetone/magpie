@@ -15,6 +15,9 @@
 // servers/remove-all. At 440px wide in en, zh, ja and de: no sideways
 // scroll, and what each click pressed stays where it was on the screen.
 // No backend: the API is faked here.
+// The MCP tab opens on its servers' part (the Library's tabs are in parts):
+// "In the library" is that part's name in the segment, and the heading
+// over the list holds the actions without saying it again.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -125,7 +128,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const state = { servers: [sv("fs", "stdio", ["claude", "copilot"]), sv("web", "sse", ["claude"]), sv("docs", "http", [], { signIn: { signedIn: true } })] };
         const posts = [], errors = [];
         const ctx = await browser.newContext({ viewport: { width: 440, height: 1100 }, reducedMotion: "reduce" });
-        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); } catch {} });
+        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); } catch {} });
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);
@@ -154,9 +157,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const row = (name) => v.locator(".lib-server").filter({ has: page.locator(".name", { hasText: new RegExp("^" + name) }) });
         const agentsOf = (name) => state.servers.find((s) => s.name === name)?.agents;
 
-        // one heading over the list, holding every action
+        // one heading over the list, holding every action; In the library
+        // is said once, by the part's segment, never again over the list
         const heads = await v.locator(".row-head .label").allTextContents();
-        assert.deepEqual(heads.filter((x) => x === w("In the library")), [w("In the library")], "one In the library heading: " + heads);
+        assert.deepEqual(heads.filter((x) => x === w("In the library")), [], "In the library said over the list too: " + heads);
+        assert.equal((await v.locator('.lib-mcpparts .opt[data-seg="servers"]').textContent()).trim(), w("In the library") + " · 3");
+        assert.equal(await v.locator(".row-head.lib-serverhead").count(), 1, "one heading over the list");
         const head = v.locator(".row-head.lib-serverhead");
         assert.equal((await head.locator(".lib-select").textContent()).trim(), w("Select"));
         assert.equal((await (await item("lib-everyon")).textContent()).trim(), w("Turn all on"));

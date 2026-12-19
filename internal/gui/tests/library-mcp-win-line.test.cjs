@@ -7,6 +7,7 @@
 // same way: a path typed as cmd takes it keeps its \ and : (#2685), and a
 // server saved unchanged keeps every argument. Elsewhere sh's quotes stay.
 // No backend: the API is faked here.
+// The MCP tab opens on its servers' part (the Library's tabs are in parts).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -80,7 +81,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const ctx = await browser.newContext({ viewport: { width: 980, height: 500 } });
         await ctx.addInitScript((p) => {
           Object.defineProperty(Navigator.prototype, "platform", { get: () => p });
-          try { localStorage.setItem("magpie.libTab", "mcp"); } catch {}
+          try { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); } catch {}
         }, platform);
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);

@@ -9,6 +9,8 @@
 // reply the page can't draw after a check says why. In English and
 // Chinese, wide and narrow, in Chromium and WebKit. No backend: the API is
 // faked here.
+// The Skills tab opens on its library's part (the Library's tabs are in
+// parts).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -77,7 +79,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     const open = async (lang, width, st, errors) => {
       const ctx = await browser.newContext({ viewport: { width, height: 1100 } });
-      await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); } catch {} });
+      await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", "library"); } catch {} });
       const page = await ctx.newPage();
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);

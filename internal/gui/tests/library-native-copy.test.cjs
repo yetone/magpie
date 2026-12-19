@@ -6,7 +6,8 @@
 // fills in, or has a name the library holds already, is off and says why.
 // In every language, both engines, at a phone's width too. No backend: the
 // API is faked here, with the shapes the Go reader returns (NativePart's
-// noCopy).
+// noCopy). The rows are on the MCP tab's In your agents part, and the copy
+// is then on its servers' part (the Library's tabs are in parts).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -40,7 +41,7 @@ const native = [
 function server(lang, st) {
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
-    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};try{localStorage.setItem("magpie.libTab","mcp")}catch{}` });
+    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};try{localStorage.setItem("magpie.libTab","mcp");localStorage.setItem("magpie.mcpPart","found")}catch{}` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return route.fulfill({ json: { agents: [], profiles: [], settings: { lang, theme: "light" } } });
     if (url.pathname === "/api/plugins") return route.fulfill({ json: { plugins: [] } });
@@ -140,13 +141,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await copy.click();
         await page.waitForFunction(() => !document.querySelector("#view-library[aria-busy]"));
         assert.deepEqual(st.posts, [{ agent: "codex", dir: CURATED, name: "linear" }]);
-        // and then the library has it, so the copy is off
-        await page.waitForFunction(() => [...document.querySelectorAll("#view-library .row .name")].filter((x) => x.textContent === "linear").length > 1);
+        // and then the library has it, so the copy is off: its servers'
+        // part counts two
+        await v.locator('.lib-mcpparts .opt[data-seg="servers"]', { hasText: "2" }).waitFor();
         // it says so; the footer changes size when the line goes, and a
         // scroll that makes closes a menu, so the next one waits for it
         const said = page.locator("#status");
         assert.equal(await said.textContent(), w.done);
         await page.waitForFunction(() => !document.querySelector("#status").textContent, null, { timeout: 15000 });
+        // it is on the servers' part, and the agent's row still on its own
+        await v.locator('.lib-mcpparts .opt[data-seg="servers"]').click();
+        await v.locator('.lib-server[data-server="linear"]').waitFor();
+        assert.equal(await v.locator(".lib-nativebox").count(), 0, "the agents' own servers on the library's part");
+        await v.locator('.lib-mcpparts .opt[data-seg="found"]').click();
+        await rows.first().waitFor();
         const again = await open("linear");
         assert(await again.isDisabled());
         assert((await again.locator(".rm-why").textContent()).startsWith(w.taken));

@@ -8,6 +8,7 @@
 // row lies over it, and the page doesn't scroll sideways. en/zh/zh-TW/ja/
 // de, the Windows app and a browser, Chromium and WebKit. No backend: the
 // API is faked here. MAGPIE_ASSETS selects older assets to see it fail.
+// The MCP tab opens on its servers' part (the Library's tabs are in parts).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -68,7 +69,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const ctx = await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
         st.after(() => ctx.close());
         await ctx.addInitScript((web) => {
-          try { localStorage.setItem("magpie.libTab", "mcp"); } catch {}
+          try { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); } catch {}
           if (!web) Object.defineProperty(navigator, "platform", { value: "Win32" });
         }, web);
         const page = await ctx.newPage();

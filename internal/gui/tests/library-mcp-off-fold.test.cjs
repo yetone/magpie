@@ -8,6 +8,7 @@
 // back up. While picking (Select) the fold is open, for every server picked
 // to be in sight. Every language, Chromium and WebKit, at 1100 and 420 wide
 // with nothing running off to the side. No backend: the API is faked here.
+// The MCP tab opens on its servers' part (the Library's tabs are in parts).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -90,7 +91,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const st = { off: new Set(["bravo", "echo", "golf"]) };
         const errors = [];
         const ctx = await browser.newContext({ viewport: { width, height: 560 }, reducedMotion: "reduce" });
-        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); } catch {} });
+        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); } catch {} });
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);

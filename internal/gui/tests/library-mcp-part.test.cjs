@@ -6,6 +6,8 @@
 // the instructions. A read of the whole page that was on its way when the
 // part came keeps the part, which is newer, and takes the rest. Chromium
 // and WebKit, every language; no backend, the API is faked here.
+// The MCP and Skills tabs open on their lists' parts (the Library's tabs
+// are in parts).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -76,7 +78,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const st = { on: ["claude"], skills: ["pdf", "slides"], sent: [], reads: 0 };
         const errors = [];
         const ctx = await browser.newContext({ viewport: { width: 1100, height: 900 }, reducedMotion: "reduce" });
-        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); } catch {} });
+        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); localStorage.setItem("magpie.skillPart", "library"); } catch {} });
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);

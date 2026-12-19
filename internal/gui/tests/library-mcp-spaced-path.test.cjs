@@ -10,6 +10,7 @@
 // the library refuses says why in the dialog, which stays open. English
 // and Chinese, Chromium and WebKit, 1100 and 390 wide. No backend: the API
 // is faked here.
+// The MCP tab opens on its servers' part (the Library's tabs are in parts).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -80,7 +81,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const ctx = await browser.newContext({ viewport: { width, height: 800 } });
           await ctx.addInitScript(() => {
             Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel" });
-            try { localStorage.setItem("magpie.libTab", "mcp"); } catch {}
+            try { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "servers"); } catch {}
           });
           const page = await ctx.newPage();
           page.setDefaultTimeout(5000);

@@ -5,7 +5,8 @@
 // items. Every sheet that picks agents for an item of a list now has the
 // hand its list's rows have, and a +n opened in it stays open as its chips
 // are clicked. Shown here for the MCP and skill Discover sheets and the
-// "Add server" sheet. One agent is chosen on the Agents page; Codex and
+// "Add server" sheet, each on its part of the tab (the owner, 12-20: the
+// tabs are in parts). One agent is chosen on the Agents page; Codex and
 // Windsurf, not chosen, have servers and skills; three more have nothing.
 // Chromium and WebKit, in every language, narrow and wide. No backend: the
 // API is faked here.
@@ -72,16 +73,16 @@ const litOf = (page) => page.locator(sheetChips).first().evaluate((b) => [...b.q
 const HAND = ["all", "claude", "codex", "windsurf", "+3"];
 const OPEN = ["all", ...IDS];
 
-async function open(browser, lang, width, tab, errors) {
+async function open(browser, lang, width, tab, errors, part) {
   const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-  await ctx.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); } catch {} }, tab);
+  await ctx.addInitScript(([tab, part]) => { try { localStorage.setItem("magpie.libTab", tab); localStorage.setItem(tab === "mcp" ? "magpie.mcpPart" : "magpie.skillPart", part); } catch {} }, [tab, part]);
   const page = await ctx.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(5000);
   page.setDefaultNavigationTimeout(60000);
   await page.route("http://magpie.test/**", server(lang));
   await page.goto("http://magpie.test/?view=library");
-  await page.locator(`${view} .lib-body:not(.lib-skel) .lib-row`).first().waitFor();
+  await page.locator(`${view} .lib-body:not(.lib-skel) :is(.lib-row, .mk-card)`).first().waitFor();
   return { ctx, page };
 }
 const noSideways = (page) => page.evaluate(() => [document.documentElement.scrollWidth <= innerWidth, scrollX]);
@@ -98,7 +99,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
       for (const width of [420, 1100]) {
         await t.test(`${lang} ${width} MCP Discover`, async () => {
-          const { ctx, page } = await open(browser, lang, width, "mcp", errors);
+          const { ctx, page } = await open(browser, lang, width, "mcp", errors, "discover");
           await page.locator(`${view} .mk[data-market="mcp"] .mk-card[data-id="magpie-image"]`).click();
           await page.locator(`#modal .mk-sheet ${".lib-agents"}`).waitFor();
           // ggbr's sheet: opt in, nothing ticked, and the rows' hand
@@ -118,7 +119,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         });
 
         await t.test(`${lang} ${width} Add server`, async () => {
-          const { ctx, page } = await open(browser, lang, width, "mcp", errors);
+          const { ctx, page } = await open(browser, lang, width, "mcp", errors, "servers");
           await page.locator(`${view} .after-list > button`).first().click();
           await page.locator(sheetChips).first().waitFor();
           assert.deepEqual(await chipsOf(page), HAND);
@@ -127,7 +128,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         });
 
         await t.test(`${lang} ${width} Skills Discover`, async () => {
-          const { ctx, page } = await open(browser, lang, width, "skills", errors);
+          const { ctx, page } = await open(browser, lang, width, "skills", errors, "discover");
           await page.locator(`${view} .mk[data-market="skills"] .mk-card[data-id="acme/skills/pdf"]`).click();
           await page.locator(`#modal .mk-sheet .lib-agents`).waitFor();
           assert.deepEqual(await chipsOf(page), HAND);

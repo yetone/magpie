@@ -6,6 +6,7 @@
 // until they are picked, and the image servers' cost hint is not shown
 // for it. Every language, Chromium and WebKit, at 1100 and 420 wide,
 // nothing running off to the side; no backend, the API is faked here.
+// The MCP tab opens on its Discover part (the Library's tabs are in parts).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -73,7 +74,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const errors = [];
           page.on("pageerror", (e) => errors.push(e.message));
           await page.route("**/*", route(lang));
-          await page.addInitScript(() => { localStorage.setItem("magpie.libTab", "mcp"); });
+          await page.addInitScript(() => { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.mcpPart", "discover"); });
           await page.goto("http://magpie.test/?view=library");
           await page.locator('#view-library .mk[data-market="mcp"] .mk-card[data-id="magpie-settings"]').click();
           const sheet = page.locator("#modal .mk-sheet");

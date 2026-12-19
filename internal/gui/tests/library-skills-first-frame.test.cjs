@@ -5,7 +5,11 @@
 // outrun the filling, and drew them all at once (150 rows, ~7,300 nodes,
 // half a second in WebKit). Now the tab draws the rows about the view, the
 // rest come in while the page is idle, and a scroll past them still draws
-// what's left at once. No backend: the API is faked here.
+// what's left at once. The Skills tab opens on its list's part (the tab is
+// in parts). The scroll to the foot is the reader's wheel: a scroll by code
+// a moment after the tab's click is the click's to put back (the view was
+// at its top), and with the parts' shorter MCP page it is put back before
+// the check. No backend: the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -49,7 +53,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       t.after(() => browser.close());
       const ctx = await browser.newContext({ viewport: { width, height: 800 } });
-      await ctx.addInitScript(() => { try { if (!sessionStorage.getItem("seeded")) { localStorage.setItem("magpie.libTab", "mcp"); sessionStorage.setItem("seeded", "1"); } } catch {} });
+      await ctx.addInitScript(() => { try { if (!sessionStorage.getItem("seeded")) { localStorage.setItem("magpie.libTab", "mcp"); localStorage.setItem("magpie.skillPart", "library"); sessionStorage.setItem("seeded", "1"); } } catch {} });
       const page = await ctx.newPage();
       page.setDefaultTimeout(10000);
       page.setDefaultNavigationTimeout(60000);
@@ -84,7 +88,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         document.querySelector('#view-library .lib-tabs .opt[data-seg="skills"]').click();
       });
       assert.ok(await rows() < 60, "drawn again about the view");
-      await page.evaluate(() => { const m = document.querySelector("#view-library"); m.scrollTop = m.scrollHeight; });
+      const vb = await v.boundingBox();
+      await page.mouse.move(vb.x + vb.width / 2, vb.y + Math.min(vb.height, 800) / 2);
+      await page.mouse.wheel(0, 40000);
+      await page.waitForFunction(() => { const m = document.querySelector("#view-library"); return m.scrollTop > 0 && m.scrollTop + m.clientHeight >= m.scrollHeight - 2; });
       const last = v.getByText(`skill-${N - 1}`, { exact: true });
       await last.waitFor();
       await page.waitForFunction(() => new Promise((r) => requestAnimationFrame(() => r(true))));

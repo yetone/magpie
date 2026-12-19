@@ -5,7 +5,9 @@
 // handed over by hand. A line over the install card says how many are new
 // and takes them over in one click: it posts their names, the line goes and
 // the toast names the agents they went to. Not now posts them to be left
-// where they are. A clicked button scrolls nothing; in English and Chinese.
+// where they are, still on In your agents' part (the Skills tab is in
+// parts, the line on the library's). A clicked button scrolls nothing; in
+// English and Chinese.
 // No backend: the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -74,7 +76,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     });
     const open = async (lang, posts, width = 980) => {
       const ctx = await browser.newContext({ viewport: { width, height: 800 } });
-      await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); } catch {} });
+      await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", "library"); } catch {} });
       const page = await ctx.newPage();
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
@@ -124,8 +126,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.waitForTimeout(300);
       assert.deepEqual(posts, [["leave-found", ["grilling", "orca-cli"]]]);
       assert.equal(await line(page).count(), 0, "the line is gone");
-      assert.equal(await page.locator("#view-library .lib-found").count(), 2, "they are still under In your agents");
       assert.equal(await scrolled(page), before, "the click scrolls nothing");
+      await page.locator('#view-library .lib-skillparts .opt[data-seg="found"]').click();
+      await page.locator("#view-library .lib-foundhead").waitFor();
+      assert.equal(await page.locator("#view-library .lib-found").count(), 2, "they are still under In your agents");
     });
 
     await t.test("narrow: the line fits", async () => {

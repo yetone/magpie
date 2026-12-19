@@ -6,8 +6,9 @@
 // none. Its sibling on the Skills tab, Find skills' list, kept its place
 // on a tick but was drawn anew, at its top, on Select all and whenever
 // the page was drawn again (a return to the window); it keeps its place
-// too. No click moves anything else either. English and Chinese, a
-// narrow window, both engines. No backend: the API is faked here.
+// too. No click moves anything else either. The Skills tab is in parts
+// (the owner, 12-20): Discover's sheet on its Discover part, Find skills on
+// the library's. English and Chinese, a narrow window, both engines. No backend: the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -61,7 +62,7 @@ function serve(lang, st) {
   };
 }
 
-async function open(engine, lang, t, st) {
+async function open(engine, lang, t, st, part = "discover") {
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
   t.after(() => browser.close());
   const context = await browser.newContext({ viewport: { width: 420, height: 760 }, reducedMotion: "reduce" });
@@ -71,7 +72,7 @@ async function open(engine, lang, t, st) {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.route("**/*", serve(lang, st));
-  await page.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); } catch {} });
+  await page.addInitScript((part) => { try { localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", part); } catch {} }, part);
   await page.goto("http://magpie.test/?view=library");
   return { page, errors };
 }
@@ -103,7 +104,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         { name: names[3], path: `skills/writing/${names[3]}` },
         { name: names[4], path: names[4] },
       ] };
-      const { page, errors } = await open(engine, "en", t, st);
+      const { page, errors } = await open(engine, "en", t, st, market ? "discover" : "library");
       let picker;
       if (market) {
         await page.locator('#view-library .mk-card[data-id="repo:mattpocock/skills"]').click();
@@ -193,7 +194,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     test(`${engine} ${lang}: Find skills' list keeps its place on Select all and when drawn again`, async (t) => {
       const st = { loads: 0 };
-      const { page, errors } = await open(engine, lang, t, st);
+      const { page, errors } = await open(engine, lang, t, st, "library");
       const src = page.locator('#view-library input[data-lib="source"]');
       await src.fill("mattpocock/skills");
       await src.press("Enter");

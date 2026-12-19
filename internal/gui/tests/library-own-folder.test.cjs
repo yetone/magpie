@@ -5,6 +5,8 @@
 // that folder themselves, and a click on another chip or All never sends
 // them; a skill's Remove says what really happens to its folder. No click
 // moves the page. In English and Chinese. No backend: the API is faked here.
+// The Skills tab is in parts: the skill put there by hand is on In your
+// agents' part, the library's skills on the library's.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -95,11 +97,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       if (errors.length) console.log(errors);
       await browser.close();
     });
-    const open = async (lang, posts) => {
+    const open = async (lang, posts, part = "library") => {
       // 900 tall: the Update by themselves switch sits over the list since
       // #8487, and the clicks below are made where the rows are, unscrolled
       const ctx = await browser.newContext({ viewport: { width: 980, height: 900 } });
-      await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); } catch {} });
+      await ctx.addInitScript((part) => { try { localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", part); } catch {} }, part);
       const page = await ctx.newPage();
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
@@ -130,7 +132,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const w = words[lang];
       await t.test(lang + ": a skill in the library's folder is shown, and brought in where it is", async () => {
         const posts = [];
-        const page = await open(lang, posts);
+        const page = await open(lang, posts, "found");
         const r = row(page, "hand");
         await r.waitFor();
         assert.equal(await r.locator(".lib-src > span").first().textContent(), w.here);

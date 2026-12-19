@@ -8,7 +8,8 @@
 // agent, and All for every one, and its row goes up among those on.
 // Two agents are chosen on the Agents page and four aren't; Windsurf, not
 // chosen, has one server and one source. Chromium and WebKit, in every
-// language, narrow and wide. No backend: the API is faked here.
+// language, narrow and wide. Each tab opens on its list's part (the
+// Library's tabs are in parts). No backend: the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -80,7 +81,7 @@ const HAND = ["all", "claude", "codex", "windsurf", "+3"];
 
 async function open(browser, lang, width, tab, st, posts, errors) {
   const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-  await ctx.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); localStorage.setItem("magpie.offServersOpen", "1"); } catch {} }, tab);
+  await ctx.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); localStorage.setItem("magpie.mcpPart", "servers"); localStorage.setItem("magpie.skillPart", "library"); localStorage.setItem("magpie.offServersOpen", "1"); } catch {} }, tab);
   const page = await ctx.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(5000);

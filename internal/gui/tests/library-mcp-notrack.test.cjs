@@ -16,9 +16,10 @@
 // A failed save says why, the switch left as it was.
 // Yi_timeL on X: the fold sat below the project servers, as if theirs,
 // with no gap under it, and folded it opened again on the next redraw.
-// It sits right under the list's "+ Add server", above the project
-// servers and Discover, a gap above and below, and stays as the user
-// left it.
+// The MCP tab is in parts now (the owner, 12-20): the fold is the MCP
+// router part's, right under the router's card and as wide, a gap above
+// and below; the library's list, the agents' own and Discover each have
+// none. It stays as the user left it, over a redraw and a part away.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -103,23 +104,25 @@ const sideways = (page) => page.evaluate(() => {
   return over;
 });
 
-// where the fold is: right after the list's "+ Add server", before the
-// project servers and Discover, as wide as the list, its row not under
-// anything drawn after it, and a gap above and below
+// where the fold is: in the router's part, right after the router's card
+// (and its asides), with nothing of the library's list, the agents' own or
+// Discover on the part, as wide as the card, its row not under anything
+// drawn after it, and a gap above and below
 const placed = (page) => page.evaluate(() => {
   const bad = [];
   const fold = document.querySelector("#view-library .lib-notrack")?.closest("details");
   if (!fold) return ["no fold"];
-  const after = fold.previousElementSibling;
-  if (!after?.classList.contains("after-list")) bad.push("after " + (after?.className || "nothing"));
-  const body = fold.parentElement, kids = [...body.children], at = kids.indexOf(fold);
-  const projects = kids.findIndex((k) => k.classList.contains("row-head") && /\S/.test(k.textContent) && k.nextElementSibling?.classList.contains("lib-aside"));
-  if (projects >= 0 && projects < at) bad.push("below the project servers");
-  const mk = kids.findIndex((k) => k.matches("section.mk"));
-  if (mk < 0 || mk < at) bad.push("below Discover");
-  const list = body.querySelector(":scope > .list.lib-list:not(.lib-offlist):not(.lib-mcpfiles)");
+  const on = document.querySelector("#view-library .lib-mcpparts .opt.on")?.dataset.seg;
+  if (on !== "router") bad.push("on the part " + on);
+  let after = fold.previousElementSibling;
+  while (after?.classList.contains("lib-hub-why")) after = after.previousElementSibling;
+  if (!after?.classList.contains("lib-hublist")) bad.push("after " + (after?.className || "nothing"));
+  after = fold.previousElementSibling;
+  const body = fold.parentElement;
+  for (const x of [".after-list", ".lib-serverhead", "section.mk", ".lib-nativebox", ".lib-foundhead"]) if (body.querySelector(x)) bad.push(x + " on the router's part");
+  const list = body.querySelector(":scope > .list.lib-hublist");
   const f = fold.getBoundingClientRect(), l = list.getBoundingClientRect(), a = after.getBoundingClientRect();
-  if (Math.abs(f.left - l.left) > 1 || Math.abs(f.right - l.right) > 1) bad.push(`fold ${Math.round(f.left)}–${Math.round(f.right)}, list ${Math.round(l.left)}–${Math.round(l.right)}`);
+  if (Math.abs(f.left - l.left) > 1 || Math.abs(f.right - l.right) > 1) bad.push(`fold ${Math.round(f.left)}–${Math.round(f.right)}, router ${Math.round(l.left)}–${Math.round(l.right)}`);
   if (f.top < a.bottom + 4) bad.push("no gap over the fold " + Math.round(f.top - a.bottom));
   const next = fold.nextElementSibling;
   const n = next?.getBoundingClientRect();
@@ -197,8 +200,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await fold.locator("summary").click();
         const row = page.locator("#view-library .lib-mcpmore .lib-notrack");
         await row.waitFor();
-        await page.locator('#view-library .mk[data-market="mcp"] .mk-grid > *').first().waitFor();
+        // the other parts have no fold: the list, the agents' own (Claude
+        // Code's plugin servers), Discover; back on the router it is as left
+        const seg = (k) => page.locator(`#view-library .lib-mcpparts .opt[data-seg="${k}"]`).click();
+        await seg("servers");
+        await page.locator("#view-library .after-list").waitFor();
+        assert.equal(await page.locator("#view-library .lib-mcpmore").count(), 0, "a fold in the library's part");
+        await seg("found");
         await page.locator("#view-library .lib-nativebox").waitFor();
+        assert.equal(await page.locator("#view-library .lib-mcpmore").count(), 0, "a fold in the agents' part");
+        await seg("discover");
+        await page.locator('#view-library .mk[data-market="mcp"] .mk-grid > *').first().waitFor();
+        assert.equal(await page.locator("#view-library .lib-mcpmore").count(), 0, "a fold in Discover");
+        await seg("router");
+        await row.waitFor();
+        assert.equal(await fold.evaluate((d) => d.open), true, "the fold closed a part away");
         await shot(page, `${engine}-${lang}-${width}-fold`);
         await page.mouse.move(1, 1); // the summary just clicked, not hovered
         assert.deepEqual(await drawn(page), { left: 0, width: 0, holds: true, same: [], hit: "switch" }, "drawn as another Advanced fold");
@@ -246,7 +262,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction(() => document.querySelector("#view-library details.lib-mcpmore")?.open === false);
         st.more = true;
         await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-        await page.locator("#view-library .lib-row", { hasText: "context7" }).first().waitFor();
+        // the router's part has no row of the list: the library's count on
+        // its segment says the page was drawn again
+        await page.locator('#view-library .lib-mcpparts .opt[data-seg="servers"]', { hasText: "2" }).waitFor();
         await page.locator("#view-library details.lib-mcpmore").waitFor({ state: "attached" });
         assert.equal(await page.locator("#view-library details.lib-mcpmore").evaluate((d) => d.open), false, "folded by the user, it opened again");
         assert.deepEqual(errors, []);

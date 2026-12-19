@@ -4,6 +4,8 @@
 // no skills.sh page to link, so its card and sheet show neither, where a
 // skills.sh skill keeps both. Every language, a narrow window, both engines.
 // No backend: the API is faked here.
+// The Skills tab opens on its Discover part (the Library's tabs are in
+// parts).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -66,7 +68,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.on("pageerror", (e) => errors.push(e.message));
       const asked = {};
       await page.route("**/*", serve(lang, asked));
-      await page.addInitScript(() => { localStorage.setItem("magpie.libTab", "skills"); });
+      await page.addInitScript(() => { localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", "discover"); });
       t.after(() => browser.close());
       await page.goto("http://magpie.test/?view=library");
       const view = page.locator("#view-library");
