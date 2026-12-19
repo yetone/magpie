@@ -1890,6 +1890,49 @@ func GroupFinder() func(id string) (Group, []Member, bool) {
 	}
 }
 
+// KeptGroupFinder is GroupFinder with each group's members kept across
+// requests as the groups and the catalog they are found in are
+// (heldFrom): while the catalog is the same one, a group's members are
+// the same. The Providers page found every agent's group and every
+// served group's members again on each poll, a Member over a kilobyte
+// each (~160 KB a poll with a few groups). What it gives is shared, so
+// read only.
+func KeptGroupFinder() func(id string) (Group, []Member, bool) {
+	var (
+		entries []Entry
+		all     []Group
+		find    entryOf
+		read    bool
+	)
+	return func(id string) (Group, []Member, bool) {
+		gid, ok := GroupIDOf(id)
+		if !ok {
+			return Group{}, nil, false
+		}
+		if !read {
+			entries, read = providerEntries(), true
+			all, find = sharedGroupsIn(entries), heldFrom("entries by", entries, entriesBy)
+		}
+		f := heldFrom("group found\x00"+gid, entries, func([]Entry) groupFound {
+			g, ok := routedGroupOf(all, gid)
+			if !ok || g.Disabled {
+				return groupFound{}
+			}
+			groupsFound.Add(1)
+			g = cloneGroup(g)
+			return groupFound{g, membersFound(entries, find, all, g, disabledNow(), nil), true}
+		})
+		return f.g, f.ms, f.ok
+	}
+}
+
+// groupFound is what KeptGroupFinder keeps of a group.
+type groupFound struct {
+	g  Group
+	ms []Member
+	ok bool
+}
+
 // groupsFound counts the groups GroupFinder found members for, for a test
 // that counts them.
 var groupsFound atomic.Int64
