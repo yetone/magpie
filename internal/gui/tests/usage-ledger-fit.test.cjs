@@ -120,5 +120,112 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert(await q.locator(".led tbody tr.led-row").nth(2).locator(".price-reference").isVisible(), "the price reference line at a wider window");
       assert.deepEqual(errors, []);
     });
+
+    // #10764: filtering out a wide row restores columns that now fit at the
+    // same width (Cache hit rate / tight2), without needing a window resize.
+    test(`${engine} ${lang}: filtering out a wide row restores hidden columns at the same width`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      const errors = [];
+      const shortRow = {
+        route_id: 910, t: new Date(now - 60e3).toISOString(), agent: "codex", agentName: "Codex", icon: "codex-color",
+        provider: "openai", providerName: "openai", ep: "/v1/responses", req: "gpt-5", model: "gpt-5", served: "gpt-5",
+        in: 1000, out: 120, cache_read: 9000, cache_write: 0, ms: 2000, ttft_ms: 300, status: 200, rid: "r-short", cost: 0.01, priced: true,
+      };
+      const wideRow = {
+        route_id: 911, t: new Date(now - 30e3).toISOString(), agent: "codex", agentName: "Codex", icon: "codex-color",
+        provider: "relay", providerName: "relay", ep: "/v1/responses", req: "gpt-5", model: "gpt-5", served: "gpt-5",
+        in: 1000, out: 120, cache_read: 9000, cache_write: 0, ms: 2000, ttft_ms: 300, status: 502,
+        err_type: "upstream_connection_terminated_before_response_headers", err: "upstream closed",
+        rid: "r-wide", cost: 0.01, priced: true,
+      };
+      const ctx = await browser.newContext({ viewport: { width: 1060, height: 760 }, reducedMotion: "reduce" });
+      t.after(() => ctx.close());
+      const p = await ctx.newPage();
+      p.setDefaultTimeout(5000);
+      p.setDefaultNavigationTimeout(60000);
+      p.on("pageerror", (e) => errors.push(e.message));
+      await p.route("**/*", async (route) => {
+        const url = new URL(route.request().url());
+        const json = (data) => route.fulfill({ json: data });
+        if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:false};` });
+        if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
+        if (url.pathname === "/api/state") return json(STATE(lang));
+        if (url.pathname === "/api/usage/requests") {
+          const prov = url.searchParams.get("provider");
+          const rows = prov === "openai" ? [shortRow] : [wideRow, shortRow];
+          return json({
+            period: url.searchParams.get("period"), rows, offset: 0, total: rows.length, calls: rows.length, errors: prov === "openai" ? 0 : 1,
+            input: 1000 * rows.length, output: 120 * rows.length, cache_read: 9000 * rows.length, cache_write: 0, cost: 0.01 * rows.length, unpriced: 0,
+            timed: rows.length, ttft_ms: 300 * rows.length, decode_ms: 1700 * rows.length, decode_out: 120 * rows.length,
+            by: { model: [], provider: [] }, bucket: "hour", series: [],
+            agents: [{ id: "codex", name: "Codex", icon: "codex-color" }],
+            providers: [{ id: "openai", name: "openai", icon: "openai" }, { id: "relay", name: "relay", icon: "generic" }],
+          });
+        }
+        if (url.pathname === "/api/usage/quotas") return json([]);
+        if (url.pathname === "/api/usage") return json({ calls: 0, errors: 0, input: 0, output: 0, reasoning: 0, unpriced: 0, cost: 0, bucket: "day", series: [], agents: [], models: [], path: "" });
+        if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], models: [], gateway: { running: false } });
+        if (url.pathname === "/api/sessions") return json({ sessions: [], dirs: [] });
+        if (url.pathname === "/api/sessions/stats") return json({ from: "", to: "", days: [], agents: {} });
+        if (url.pathname === "/api/groups") return json({ groups: [], models: [] });
+        if (url.pathname.startsWith("/api/")) return json({});
+        const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
+        const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];
+        await route.fulfill({ body: await fs.readFile(file), contentType });
+      });
+      await p.goto("http://magpie.test/?view=usage&tab=requests&provider=openai");
+      await p.locator("#ledWrap .led tbody tr.led-row").first().waitFor();
+      await p.waitForFunction(() => document.querySelector("#ledWrap").dataset.fitW);
+      const hitLabel = await p.evaluate(() => t("Cache hit rate"));
+      const state = () => p.evaluate((label) => {
+        const tb = document.querySelector(".led");
+        const heads = [...tb.tHead.rows[0].cells];
+        const th = heads.find((h) => h.textContent === label);
+        // measure tight/tighter natural width of current table to tune viewport
+        const cls = tb.className;
+        tb.classList.remove("tight2");
+        tb.classList.add("tight", "tighter");
+        tb.style.width = "max-content";
+        const tighterW = tb.offsetWidth;
+        tb.style.width = "";
+        tb.className = cls;
+        return {
+          tight2: tb.classList.contains("tight2"),
+          hitShown: !!th && getComputedStyle(th).display !== "none",
+          wrapW: document.querySelector("#ledWrap").clientWidth,
+          tighterW,
+        };
+      }, hitLabel);
+
+      // Tune viewport so short rows fit in tighter (!tight2) with ~40px margin,
+      // while the long 502 error status overflows tighter into tight2.
+      const s0 = await state();
+      const targetVW = p.viewportSize().width + (s0.tighterW + 40 - s0.wrapW);
+      await p.setViewportSize({ width: Math.max(760, Math.round(targetVW)), height: 760 });
+      await p.waitForFunction(() => { const w = document.querySelector("#ledWrap"); return w.dataset.fitW === String(w.clientWidth); });
+      await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+      const before = await state();
+      assert.equal(before.tight2, false, "short rows fit without tight2");
+      assert.equal(before.hitShown, true, "Cache hit rate visible on short rows");
+
+      // Widen filter to all providers -> long error row forces tight2
+      await reader.click(p, p.locator("#ledProvider"));
+      await reader.click(p, p.locator(".pc-pop [role=option]").first());
+      await p.waitForFunction(() => document.querySelectorAll("#ledWrap .led tbody tr.led-row").length === 2);
+      const withWide = await state();
+      assert.equal(withWide.tight2, true, "long error row triggers tight2");
+      assert.equal(withWide.hitShown, false, "Cache hit rate hidden under tight2");
+
+      // Filter back to openai at the exact same viewport width -> Cache hit rate returns
+      await reader.click(p, p.locator("#ledProvider"));
+      await reader.click(p, p.locator(".pc-pop [role=option]").filter({ hasText: "openai" }).first());
+      await p.waitForFunction(() => document.querySelectorAll("#ledWrap .led tbody tr.led-row").length === 1);
+      const after = await state();
+      assert.equal(after.tight2, false, "filtering out the wide row drops tight2 at the same width");
+      assert.equal(after.hitShown, true, "Cache hit rate is visible again without resizing");
+      assert.deepEqual(errors, []);
+    });
   }
 }
