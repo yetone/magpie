@@ -32,11 +32,12 @@ import (
 // At least 128 full units repeat a block at least four times. Numeric and
 // code-only lines must match too; progress past unitKept bytes counts.
 type loopGuard struct {
-	pending []byte // what came of an event not yet whole
-	think   unitRun
-	text    unitRun
-	args    blankRun
-	argLoop *argRepeatRun
+	pending  []byte // what came of an event not yet whole
+	think    unitRun
+	text     unitRun
+	args     blankRun
+	argLoop  *argRepeatRun
+	argLoops map[int]*argRepeatRun // Chat Completions tool_calls[].index > 0
 	// spoke: the reply has said something the agent acts on, a text or a
 	// call, which a reply asked again would say twice
 	spoke bool
@@ -396,6 +397,9 @@ func (g *loopGuard) feed(b []byte) (loopTrip, bool) {
 			break
 		}
 		ev := p[:end]
+		if (g.argLoop != nil || len(g.argLoops) > 0 || g.args.n > 0) && eventArgBoundary(ev) {
+			g.resetArgs()
+		}
 		think, text, args, raw := eventSays(ev)
 		p = p[end:]
 		if args != "" {
@@ -403,10 +407,7 @@ func (g *loopGuard) feed(b []byte) (loopTrip, bool) {
 				g.keep(p, own)
 				return loopTrip{blank: true, window: g.args.n}, true
 			}
-			if g.argLoop == nil {
-				g.argLoop = &argRepeatRun{}
-			}
-			if t, ok := g.argLoop.add(args, !raw); ok {
+			if t, ok := g.addArgLoop(ev, args, raw); ok {
 				g.keep(p, own)
 				return t, true
 			}
@@ -438,6 +439,166 @@ func (g *loopGuard) feed(b []byte) (loopTrip, bool) {
 	}
 	g.keep(p, own)
 	return loopTrip{}, false
+}
+
+func (g *loopGuard) resetArgs() {
+	g.args = blankRun{}
+	g.argLoop = nil
+	if len(g.argLoops) > 0 {
+		clear(g.argLoops)
+	}
+}
+
+func (g *loopGuard) argRun(idx int) *argRepeatRun {
+	if idx <= 0 {
+		if g.argLoop == nil {
+			g.argLoop = &argRepeatRun{}
+		}
+		return g.argLoop
+	}
+	if g.argLoops == nil {
+		g.argLoops = map[int]*argRepeatRun{}
+	}
+	r := g.argLoops[idx]
+	if r == nil {
+		r = &argRepeatRun{}
+		g.argLoops[idx] = r
+	}
+	return r
+}
+
+// addArgLoop feeds streamed tool-call arguments into argRepeatRun, isolating
+// parallel Chat Completions tool_calls[].index streams (#10808).
+func (g *loopGuard) addArgLoop(ev []byte, args string, raw bool) (loopTrip, bool) {
+	if !raw && bodyHas(ev, `"tool_calls"`) {
+		var trip loopTrip
+		var tripped, handled bool
+		if chatToolCallArgs(ev, func(idx int, piece string) bool {
+			handled = true
+			if t, ok := g.argRun(idx).add(piece, true); ok {
+				trip, tripped = t, true
+				return false
+			}
+			return true
+		}) && handled {
+			return trip, tripped
+		}
+	}
+	return g.argRun(0).add(args, !raw)
+}
+
+// eventArgBoundary reports whether ev starts or ends an Anthropic content
+// block or a Responses tool-call item so separate tool calls never share
+// streamed argument state (#10808). Only top-level JSON "type" is checked,
+// so literal marker text inside tool arguments cannot reset the guard.
+func eventArgBoundary(ev []byte) bool {
+	if !bodyHas(ev, "content_block_") && !bodyHas(ev, "output_item.") && !bodyHas(ev, "arguments.done") && !bodyHas(ev, "input.done") {
+		return false
+	}
+	_, data := eventPartsBytes(ev)
+	raw := trimJSON(data)
+	if len(raw) < 2 || raw[0] != '{' || !jsonCheck(raw) {
+		return false
+	}
+	var typRaw []byte
+	eachMember(raw, func(k, v []byte) bool {
+		if keyIs(k, "type") {
+			typRaw = v
+			return false
+		}
+		return true
+	})
+	if len(typRaw) == 0 || typRaw[0] != '"' {
+		return false
+	}
+	switch sseStr(typRaw) {
+	case "content_block_start", "content_block_stop",
+		"response.output_item.added", "response.output_item.done",
+		"response.function_call_arguments.done", "response.custom_tool_call_input.done":
+		return true
+	}
+	return false
+}
+
+// chatToolCallArgs visits each non-empty function.arguments piece in a Chat
+// Completions SSE event along with its tool_calls[].index.
+func chatToolCallArgs(ev []byte, fn func(idx int, args string) bool) bool {
+	_, data := eventPartsBytes(ev)
+	raw := trimJSON(data)
+	if len(raw) < 2 || raw[0] != '{' || !jsonCheck(raw) {
+		return false
+	}
+	var choicesRaw []byte
+	eachMember(raw, func(k, v []byte) bool {
+		if keyIs(k, "choices") {
+			choicesRaw = v
+			return false
+		}
+		return true
+	})
+	cs := trimJSON(choicesRaw)
+	if len(cs) < 2 || cs[0] != '[' {
+		return false
+	}
+	stop := false
+	eachElement(cs, func(el []byte) bool {
+		if stop || len(el) < 2 || el[0] != '{' {
+			return !stop
+		}
+		dRaw := trimJSON(memberOrNil(el, "delta"))
+		if len(dRaw) < 2 || dRaw[0] != '{' {
+			return true
+		}
+		calls := trimJSON(memberOrNil(dRaw, "tool_calls"))
+		if len(calls) < 2 || calls[0] != '[' {
+			return true
+		}
+		eachElement(calls, func(c []byte) bool {
+			if stop || len(c) < 2 || c[0] != '{' {
+				return !stop
+			}
+			var idxRaw, fnRaw []byte
+			eachMember(c, func(k, v []byte) bool {
+				switch {
+				case keyIs(k, "index"):
+					idxRaw = v
+				case keyIs(k, "function"):
+					fnRaw = v
+				}
+				return true
+			})
+			fnObj := trimJSON(fnRaw)
+			if len(fnObj) < 2 || fnObj[0] != '{' {
+				return true
+			}
+			piece := sseStr(memberOrNil(fnObj, "arguments"))
+			if piece == "" {
+				return true
+			}
+			if !fn(parseJSONInt(idxRaw), piece) {
+				stop = true
+				return false
+			}
+			return true
+		})
+		return !stop
+	})
+	return true
+}
+
+func parseJSONInt(v []byte) int {
+	v = trimJSON(v)
+	if len(v) == 0 {
+		return 0
+	}
+	n := 0
+	for _, c := range v {
+		if c < '0' || c > '9' {
+			return 0
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n
 }
 
 // keep holds p, what is left unread, as pending: its own bytes when own

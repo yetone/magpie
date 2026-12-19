@@ -373,3 +373,115 @@ func TestLoopGuardFindsRepetitiveNonBlankArguments(t *testing.T) {
 		}
 	}
 }
+
+// Separate tool calls in one Anthropic response must not share argRepeatRun
+// state (#10808); a single call that loops still trips even if its argument
+// text literally mentions "content_block_stop".
+func TestLoopGuardArgLoopResetsAcrossAnthropicToolCalls(t *testing.T) {
+	line := "repeat the exact same forty byte line!!\n"
+	enc, _ := json.Marshal(line)
+	chunk := string(enc[1 : len(enc)-1])
+	ev := blankEvents["anthropic"]
+
+	g := &loopGuard{}
+	for call := range 2 {
+		if _, ok := g.feed([]byte(fmt.Sprintf("event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":%d,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tu_%d\",\"name\":\"write\",\"input\":{}}}\n\n", call, call))); ok {
+			t.Fatalf("call %d start tripped", call)
+		}
+		if _, ok := g.feed([]byte(ev(`{"code":"`))); ok {
+			t.Fatalf("call %d prefix tripped", call)
+		}
+		for range 300 {
+			if trip, ok := g.feed([]byte(ev(chunk))); ok {
+				t.Fatalf("call %d tripped below threshold: %+v", call, trip)
+			}
+		}
+		if _, ok := g.feed([]byte(fmt.Sprintf("event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":%d}\n\n", call))); ok {
+			t.Fatalf("call %d stop tripped", call)
+		}
+	}
+
+	// Single call looping with literal "content_block_stop" inside payload still trips.
+	g2 := &loopGuard{}
+	decoy := "content_block_stop repeated line value!\n"
+	dEnc, _ := json.Marshal(decoy)
+	dChunk := string(dEnc[1 : len(dEnc)-1])
+	var tripped bool
+	for range 700 {
+		if trip, ok := g2.feed([]byte(ev(dChunk))); ok && trip.tool {
+			tripped = true
+			break
+		}
+	}
+	if !tripped {
+		t.Fatal("single looping Anthropic tool call containing literal content_block_stop did not trip")
+	}
+}
+
+// Separate tool calls in one Responses stream reset argRepeatRun at item /
+// argument completion boundaries (#10808).
+func TestLoopGuardArgLoopResetsAcrossResponsesToolCalls(t *testing.T) {
+	line := "repeat the exact same forty byte line!!\n"
+	enc, _ := json.Marshal(line)
+	chunk := string(enc[1 : len(enc)-1])
+	ev := blankEvents["responses function"]
+
+	g := &loopGuard{}
+	for call := range 2 {
+		if _, ok := g.feed([]byte(fmt.Sprintf("event: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"output_index\":%d,\"item\":{\"type\":\"function_call\",\"id\":\"fc_%d\",\"name\":\"write\"}}\n\n", call, call))); ok {
+			t.Fatalf("call %d added tripped", call)
+		}
+		if _, ok := g.feed([]byte(ev(`{"code":"`))); ok {
+			t.Fatalf("call %d prefix tripped", call)
+		}
+		for range 300 {
+			if trip, ok := g.feed([]byte(ev(chunk))); ok {
+				t.Fatalf("call %d tripped below threshold: %+v", call, trip)
+			}
+		}
+		if _, ok := g.feed([]byte(fmt.Sprintf("event: response.function_call_arguments.done\ndata: {\"type\":\"response.function_call_arguments.done\",\"output_index\":%d,\"arguments\":\"\"}\n\n", call))); ok {
+			t.Fatalf("call %d done tripped", call)
+		}
+	}
+}
+
+// Interleaved Chat Completions parallel tool_calls[].index streams track
+// repetition independently (#10808): two calls of 300 lines each stay safe,
+// while one call reaching 600 repeated lines still trips even interleaved.
+func TestLoopGuardArgLoopIsolatesChatToolCallIndices(t *testing.T) {
+	line := "repeat the exact same forty byte line!!\n"
+	enc, _ := json.Marshal(line)
+	chunk := string(enc[1 : len(enc)-1])
+	chatIdx := func(idx int, arg string) []byte {
+		b, _ := json.Marshal(arg)
+		return []byte(fmt.Sprintf(`data: {"id":"c1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":%d,"function":{"arguments":%s}}]}}]}`+"\n\n", idx, b))
+	}
+
+	g := &loopGuard{}
+	_, _ = g.feed(chatIdx(0, `{"a":"`))
+	_, _ = g.feed(chatIdx(1, `{"b":"`))
+	for range 300 {
+		if trip, ok := g.feed(chatIdx(0, chunk)); ok {
+			t.Fatalf("index 0 tripped below threshold: %+v", trip)
+		}
+		if trip, ok := g.feed(chatIdx(1, chunk)); ok {
+			t.Fatalf("index 1 tripped below threshold: %+v", trip)
+		}
+	}
+
+	// One looping parallel tool call (index 1) still trips when interleaved with index 0.
+	g2 := &loopGuard{}
+	var tripped bool
+	for i := range 700 {
+		if i < 10 {
+			_, _ = g2.feed(chatIdx(0, fmt.Sprintf("unique line %d\n", i)))
+		}
+		if trip, ok := g2.feed(chatIdx(1, chunk)); ok && trip.tool {
+			tripped = true
+			break
+		}
+	}
+	if !tripped {
+		t.Fatal("interleaved looping Chat tool call index 1 did not trip")
+	}
+}
