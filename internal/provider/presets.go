@@ -696,6 +696,19 @@ var presets = []PresetDef{
 		Note:    "Nous Research · Hermes and other models",
 		Website: "https://portal.nousresearch.com", KeysURL: "https://portal.nousresearch.com"},
 
+	// Perplexity's Orchestrator API (burp on Discord): its own models and
+	// other makers' (anthropic/…, openai/…, google/…, perplexity/…) on one
+	// Perplexity API key, at api.perplexity.ai/orchestrator: chat
+	// completions under /v1, Anthropic's Messages at the root (its SDK
+	// base URL has no /v1), the list at /v1/models
+	// (docs.perplexity.ai/docs/orchestrator/quickstart, read 12-20). Its
+	// Responses endpoint is stateless and answers 400 to fields that need
+	// server state, so Codex's Responses go through chat completions.
+	{ID: "perplexity", Name: "Perplexity", Icon: "perplexity-color", Kind: KindVendor, Hosts: true,
+		Chat: "https://api.perplexity.ai/orchestrator/v1", Anthropic: "https://api.perplexity.ai/orchestrator",
+		Note:    "Orchestrator API · Perplexity and other models",
+		Website: "https://docs.perplexity.ai/docs/orchestrator/quickstart", KeysURL: "https://console.perplexity.ai/project/keys"},
+
 	{ID: "openrouter", Name: "OpenRouter", Icon: "openrouter", Kind: KindRelay, Catalog: "openrouter",
 		Chat: "https://openrouter.ai/api/v1", Anthropic: "https://openrouter.ai/api",
 		// its decision models (liquid/d1, cloudflare/clef, Jev …), listed
