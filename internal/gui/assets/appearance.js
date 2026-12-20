@@ -162,14 +162,16 @@ function colorPop(anchor, now, pick) {
 const SHOWS = [10, 16, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100];
 function wallShow(s) {
   const more = s.contrast === "more" || (!s.contrast && matchMedia("(prefers-contrast: more)").matches);
+  const off = !!s.wallpaperOff;
+  const locked = more || off;
   const track = el("div", "eslide wall-show");
   const name = t("How much of the picture shows through");
   track.setAttribute("role", "slider");
   track.setAttribute("aria-label", name);
   track.setAttribute("aria-valuemin", String(SHOWS[0]));
   track.setAttribute("aria-valuemax", String(SHOWS[SHOWS.length - 1]));
-  track.title = more ? t("Increase contrast keeps the picture faint") : name;
-  if (more) track.setAttribute("aria-disabled", "true");
+  track.title = off ? t("Background image is hidden") : more ? t("Increase contrast keeps the picture faint") : name;
+  if (locked) track.setAttribute("aria-disabled", "true");
   else track.tabIndex = 0;
   const pct = el("span", "wall-show-pct");
   pct.setAttribute("aria-hidden", "true");
@@ -203,7 +205,7 @@ function wallShow(s) {
     const r = rail.getBoundingClientRect();
     return Math.round(Math.max(0, Math.min(1, (x - r.left) / r.width)) * last);
   };
-  if (!more) {
+  if (!locked) {
     track.onpointerdown = (e) => {
       track.setPointerCapture(e.pointerId);
       track.classList.toggle("pct-above", track.getBoundingClientRect().left < 52);
@@ -298,7 +300,8 @@ function drawWallpaper(s) {
       if (state) state.settings = prefs;
       applyPrefs(prefs);
       renderSettings();
-    } catch (e) { statusErr(e); }
+      return true;
+    } catch (e) { statusErr(e); return false; }
   };
   file.onchange = async () => {
     const f = file.files[0];
@@ -317,12 +320,50 @@ function drawWallpaper(s) {
   choose.type = "button";
   choose.onclick = () => file.click();
   if (!s.wallpaper) { box.replaceChildren(folder, choose, file); return; }
+  const off = !!s.wallpaperOff;
+  const wrap = el("span", "wall-thumb-wrap" + (off ? " off" : ""));
+  wrap.setAttribute("role", "button");
+  wrap.tabIndex = 0;
+  wrap.setAttribute("aria-pressed", String(off));
+  const tip = t(off ? "Click to enable background image" : "Click to hide background image");
+  wrap.title = tip;
+  wrap.setAttribute("aria-label", tip);
   const thumb = el("img", "wall-thumb");
   thumb.alt = "";
   thumb.src = "api/appearance/wallpaper?v=" + s.wallpaper;
-  thumb.onerror = () => thumb.remove(); // a stamp whose file is gone (another computer's settings)
+  thumb.onerror = () => wrap.remove(); // a stamp whose file is gone (another computer's settings)
+  wrap.append(thumb);
+  if (off) {
+    const x = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    x.setAttribute("class", "wall-thumb-x");
+    x.setAttribute("viewBox", "0 0 40 26");
+    x.setAttribute("aria-hidden", "true");
+    // Dark halo under vivid yellow diagonal X so muted state reads clearly on any image (chen B15)
+    x.innerHTML = '<path class="halo" d="M3 3L37 23M37 3L3 23"/><path class="mark" d="M3 3L37 23M37 3L3 23"/>';
+    wrap.append(x);
+  }
+  let toggling = false;
+  const toggleOff = async () => {
+    if (toggling) return;
+    toggling = true;
+    try {
+      const nextOff = !off;
+      if (await send({ off: nextOff })) {
+        status(t(nextOff ? "Background image hidden" : "Background image enabled"), "ok", 5000);
+      }
+    } finally {
+      toggling = false;
+    }
+  };
+  wrap.onclick = toggleOff;
+  wrap.onkeydown = (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      toggleOff();
+    }
+  };
   const remove = el("button", "text", t("Remove"));
   remove.type = "button";
   remove.onclick = () => send({ remove: true });
-  box.replaceChildren(wallShow(s), thumb, folder, choose, remove, file);
+  box.replaceChildren(wallShow(s), wrap, folder, choose, remove, file);
 }

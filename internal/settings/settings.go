@@ -161,8 +161,13 @@ type Settings struct {
 	// WallpaperDir, so the next open picks another when the folder has more
 	// than one picture. This computer's own (KeepOwn).
 	WallpaperFile string `json:"wallpaperFile,omitempty"`
-	Lang          string `json:"lang,omitempty"` // system | en | zh
-	Tray          string `json:"tray,omitempty"` // what clicking the tray icon opens: panel | window
+	// WallpaperOff hides the saved background image without removing the
+	// picture or its folder source, so clicking the thumbnail toggles it
+	// back on and persists across updates (chen on Discord). This
+	// computer's own (KeepOwn).
+	WallpaperOff bool   `json:"wallpaperOff,omitempty"`
+	Lang         string `json:"lang,omitempty"` // system | en | zh
+	Tray         string `json:"tray,omitempty"` // what clicking the tray icon opens: panel | window
 	// TrayNoActivity keeps the Mac menu bar's bird as it is while the
 	// gateway has requests in flight; off by default, the bird shows them
 	// (normalcoder_ on X: whether anything is running, without opening
@@ -2702,7 +2707,7 @@ func (s *Settings) KeepOwn(cur Settings) {
 	// the agents' telemetry is in this computer's files, turned off by
 	// this computer's switch
 	s.AgentTelemetryOff = cur.AgentTelemetryOff
-	s.WallpaperDir, s.WallpaperFile = cur.WallpaperDir, cur.WallpaperFile
+	s.WallpaperDir, s.WallpaperFile, s.WallpaperOff = cur.WallpaperDir, cur.WallpaperFile, cur.WallpaperOff
 }
 
 // Wires is ModelWires with the provider's own id of each model the user

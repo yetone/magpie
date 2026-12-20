@@ -4232,7 +4232,16 @@ body.masked .acc .plan.mono { background: transparent; padding-inline: 4px; }
 .wall-pick .wall-show .wall-show-pct { display: none; position: absolute; right: calc(100% + 8px); top: 50%; transform: translateY(-50%); font-size: 12px; font-variant-numeric: tabular-nums; line-height: 1; color: var(--muted); white-space: nowrap; pointer-events: none; user-select: none; }
 .wall-pick .wall-show.drag .wall-show-pct { display: block; }
 .wall-pick .wall-show.drag.pct-above .wall-show-pct { right: auto; left: 0; top: auto; bottom: calc(100% + 4px); transform: none; }
-.wall-pick .wall-thumb { width: 40px; height: 26px; border-radius: 5px; object-fit: cover; box-shadow: inset 0 0 0 1px var(--line), 0 0 0 .5px var(--line); }
+.wall-pick .wall-thumb-wrap { position: relative; display: inline-flex; width: 40px; height: 26px; border-radius: 5px; overflow: hidden; flex: none; cursor: default; box-shadow: inset 0 0 0 1px var(--line), 0 0 0 .5px var(--line); transition: transform .12s var(--ease-out), box-shadow .15s ease; }
+.wall-pick .wall-thumb-wrap:hover { box-shadow: 0 0 0 1.5px var(--accent); }
+.wall-pick .wall-thumb-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wall-pick .wall-thumb-wrap:active { transform: scale(.96); }
+.wall-pick .wall-thumb { display: block; width: 100%; height: 100%; object-fit: cover; }
+.wall-pick .wall-thumb-wrap.off .wall-thumb { opacity: .48; filter: saturate(.45); }
+.wall-pick .wall-thumb-x { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.wall-pick .wall-thumb-x path { fill: none; stroke-linecap: round; }
+.wall-pick .wall-thumb-x .halo { stroke: rgba(0, 0, 0, .55); stroke-width: 4; }
+.wall-pick .wall-thumb-x .mark { stroke: #facc15; stroke-width: 2.2; }
 .pop.proto-menu { width: 262px; max-height: min(360px, 70vh); overflow-y: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--line); display: grid; gap: 1px; }
 .proto-menu .pm-head { padding: 6px 8px 5px; font-size: 11px; color: var(--muted); }
 /* the test's account menu: its accounts shown from its head, where one

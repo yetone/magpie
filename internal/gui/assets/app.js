@@ -19554,7 +19554,7 @@ function applyPrefs(s, rate) {
   }
   // an accent, picture or contrast of the user's own (appearance.go), when not the one drawn;
   // lookKey's "accent,stampcontrast", an unset one "" as an array joins it
-  const look = [s.accent, s.wallpaper] + [s.contrast];
+  const look = [s.accent, s.wallpaperOff ? "" : s.wallpaper] + [s.contrast];
   if (look !== (applyPrefs.look ??= window.bootPrefs?.look ?? ",")) applyPrefs.look = look, import("./appearance.js").then(() => lookPaint(), () => {});
   applyPrefs.ready = true;
   // a browser tab's title names this magpie (Settings' Name, else

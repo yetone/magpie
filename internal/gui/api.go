@@ -1571,7 +1571,7 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 	// they came only with the settings, so the tabs showed English first
 	mux.HandleFunc("GET /boot.js", func(rw http.ResponseWriter, r *http.Request) {
 		s := settings.Load()
-		if isWeb(w) && s.WallpaperDir != "" {
+		if isWeb(w) && s.WallpaperDir != "" && !s.WallpaperOff {
 			rotateWallpaperDir()
 			s = settings.Load()
 		}

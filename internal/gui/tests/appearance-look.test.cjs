@@ -40,8 +40,9 @@ function serve(st, log) {
     const url = new URL(r.request().url());
     const json = (data) => r.fulfill({ json: data });
     if (url.pathname === "/boot.js") {
-      const look = (st.accent || "") + "," + (st.wallpaper || "");
-      const css = accentCSS(st.accent);
+      const look = (st.accent || "") + "," + (st.wallpaperOff ? "" : st.wallpaper || "");
+      const wall = st._wallCSS && st.wallpaper && !st.wallpaperOff ? `html:not(.omarchy) body:not(.panel){background:url("api/appearance/wallpaper?v=${st.wallpaper}")}\n` : "";
+      const css = accentCSS(st.accent) + wall;
       return r.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = ${JSON.stringify({ lang: st.lang || "en", theme: theme(), web: !!st.web, look })};` + (css ? `(function(){var e=document.createElement("style");e.id="lookCSS";e.textContent=${JSON.stringify(css)};document.head.appendChild(e)})();` : "") });
     }
     if (url.pathname === "/wails/runtime.js") return r.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
@@ -56,24 +57,31 @@ function serve(st, log) {
     }
     if (url.pathname === "/api/appearance/css") {
       log.push(["css"]);
-      return json({ css: accentCSS(st.accent), key: (st.accent || "") + "," + (st.wallpaper || "") });
+      const wall = st._wallCSS && st.wallpaper && !st.wallpaperOff ? `html:not(.omarchy) body:not(.panel){background:url("api/appearance/wallpaper?v=${st.wallpaper}")}\n` : "";
+      return json({ css: accentCSS(st.accent) + wall, key: (st.accent || "") + "," + (st.wallpaperOff ? "" : st.wallpaper || "") });
     }
     if (url.pathname === "/api/appearance/wallpaper") {
       if (r.request().method() === "POST") {
         const b = JSON.parse(r.request().postData());
         log.push(["wallpaper", b]);
-        if (b.remove) {
+        if (typeof b.off === "boolean") {
+          st.wallpaperOff = b.off;
+        } else if (b.remove) {
           st.wallpaper = 0;
+          st.wallpaperOff = false;
           st.wallpaperDir = "";
         } else if (b.chooseFolder) {
           st.wallpaper = 1700000000000 + log.length;
+          st.wallpaperOff = false;
           st.wallpaperDir = "/Users/test/Wallpapers";
         } else if (b.dir) {
           if (b.dir === "/empty") return r.fulfill({ status: 400, json: { error: "no PNG, JPEG, GIF or WebP images found in that folder" } });
           st.wallpaper = 1700000000000 + log.length;
+          st.wallpaperOff = false;
           st.wallpaperDir = b.dir;
         } else {
           st.wallpaper = 1700000000000 + log.length;
+          st.wallpaperOff = false;
           st.wallpaperDir = "";
         }
         return json(settings());
@@ -371,7 +379,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   test(`${engine}: a picture behind the pages`, async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());
-    const st = {};
+    const st = { _wallCSS: true };
     const { page, errors, log } = await open(browser, st, 1000);
     const row = page.locator("#wallpaperPick");
     assert.deepEqual(await row.locator("button").allTextContents(), ["Choose folder", "Choose image"]);
@@ -393,6 +401,26 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.locator("#wallpaperRow .wall-dir").waitFor();
     assert.deepEqual(log.filter(([k]) => k === "wallpaper").at(-1)[1], { chooseFolder: true });
     assert.equal(await page.locator("#wallpaperRow .wall-dir").textContent(), "/Users/test/Wallpapers");
+
+    // clicking the thumbnail mutes the wallpaper while keeping the folder & thumbnail with a yellow X (chen B15)
+    await row.locator(".wall-thumb-wrap").click();
+    await row.locator(".wall-thumb-wrap.off .wall-thumb-x").waitFor();
+    assert.deepEqual(log.filter(([k]) => k === "wallpaper").at(-1)[1], { off: true });
+    assert.equal(await row.locator(".wall-thumb-wrap").getAttribute("aria-pressed"), "true");
+    assert.equal(await row.locator(".wall-show").getAttribute("aria-disabled"), "true");
+    assert.equal(await page.locator("#wallpaperRow .wall-dir").textContent(), "/Users/test/Wallpapers");
+    assert.equal(await page.locator("#status").textContent(), "Background image hidden");
+    await page.waitForFunction(() => !(document.getElementById("lookCSS")?.textContent || "").includes("wallpaper?v="));
+
+    // clicking again (via keyboard Enter) re-enables the wallpaper and clears the X
+    await row.locator(".wall-thumb-wrap").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => !document.querySelector("#wallpaperPick .wall-thumb-x"));
+    assert.deepEqual(log.filter(([k]) => k === "wallpaper").at(-1)[1], { off: false });
+    assert.equal(await row.locator(".wall-thumb-wrap").getAttribute("aria-pressed"), "false");
+    assert.equal(await row.locator(".wall-show").getAttribute("aria-disabled"), null);
+    assert.equal(await page.locator("#status").textContent(), "Background image enabled");
+    await page.waitForFunction(() => (document.getElementById("lookCSS")?.textContent || "").includes("wallpaper?v="));
 
     await row.locator("button", { hasText: "Remove" }).click();
     await page.waitForFunction(() => !document.querySelector("#wallpaperPick .wall-thumb"));

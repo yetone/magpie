@@ -336,6 +336,89 @@ func TestWallpaperDir(t *testing.T) {
 	}
 }
 
+// Clicking the wallpaper thumbnail hides or restores the background image
+// without deleting the picture or its folder source (chen 2026-12-21-B15).
+func TestWallpaperOff(t *testing.T) {
+	srv := appearanceHome(t)
+	dir := t.TempDir()
+	imgA := tinyPNGColor(t, color.RGBA{200, 30, 30, 255})
+	imgB := tinyPNGColor(t, color.RGBA{30, 120, 220, 255})
+	os.WriteFile(filepath.Join(dir, "a.png"), imgA, 0o644)
+	os.WriteFile(filepath.Join(dir, "b.png"), imgB, 0o644)
+
+	body, _ := json.Marshal(map[string]string{"dir": dir})
+	if rec := lookServe(srv, "POST", "/api/appearance/wallpaper", string(body)); rec.Code != http.StatusOK {
+		t.Fatalf("set dir: %d %s", rec.Code, rec.Body)
+	}
+	if rec := lookServe(srv, "POST", "/api/appearance/wallpaper", `{"show":40}`); rec.Code != http.StatusOK {
+		t.Fatalf("set show: %d %s", rec.Code, rec.Body)
+	}
+	before := settings.Load()
+	if before.Wallpaper == 0 || before.WallpaperDir != dir || before.WallpaperShow != 40 || before.WallpaperOff {
+		t.Fatalf("initial state: %+v", before)
+	}
+
+	// Hide wallpaper: lookCSS & boot.js drop wallpaper rules, lookKey drops stamp,
+	// while file, WallpaperDir, WallpaperFile, WallpaperShow, and /api/appearance/wallpaper stay intact.
+	if rec := lookServe(srv, "POST", "/api/appearance/wallpaper", `{"off":true}`); rec.Code != http.StatusOK {
+		t.Fatalf("hide wallpaper: %d %s", rec.Code, rec.Body)
+	}
+	muted := settings.Load()
+	if !muted.WallpaperOff || muted.Wallpaper != before.Wallpaper || muted.WallpaperDir != dir || muted.WallpaperFile != before.WallpaperFile || muted.WallpaperShow != 40 {
+		t.Fatalf("muted state lost config: %+v", muted)
+	}
+	if got := lookKey(muted); got != "," {
+		t.Fatalf("lookKey while muted = %q, want %q", got, ",")
+	}
+	if css := lookCSS(muted); strings.Contains(css, "wallpaper?v=") || strings.Contains(css, "--wall-veil") {
+		t.Fatalf("lookCSS still drew wallpaper while muted: %s", css)
+	}
+	if boot := lookServe(srv, "GET", "/boot.js", "").Body.String(); strings.Contains(boot, "wallpaper?v=") || !strings.Contains(boot, `"look":","`) {
+		t.Fatalf("boot.js still drew wallpaper while muted: %s", boot)
+	}
+	if r := lookServe(srv, "GET", "/api/appearance/wallpaper", ""); r.Code != http.StatusOK {
+		t.Fatalf("thumbnail route failed while muted: %d", r.Code)
+	}
+
+	// Unrelated POST /api/settings, KeepOwn, and rotateWallpaperDir preserve WallpaperOff and file.
+	if rec := lookServe(srv, "POST", "/api/settings", `{"theme":"dark","lang":"zh"}`); rec.Code != http.StatusOK || !settings.Load().WallpaperOff {
+		t.Fatalf("POST /api/settings dropped WallpaperOff: %d %+v", rec.Code, settings.Load())
+	}
+	synced := settings.Settings{WallpaperOff: false}
+	synced.KeepOwn(settings.Load())
+	if !synced.WallpaperOff || synced.WallpaperDir != dir {
+		t.Fatalf("KeepOwn dropped WallpaperOff: %+v", synced)
+	}
+	rotateWallpaperDir()
+	if afterRot := settings.Load(); afterRot.Wallpaper != before.Wallpaper || afterRot.WallpaperFile != before.WallpaperFile || !afterRot.WallpaperOff {
+		t.Fatalf("rotateWallpaperDir rotated while muted: %+v", afterRot)
+	}
+
+	// Re-enable wallpaper: lookCSS & boot.js draw wallpaper again with preserved folder and opacity.
+	if rec := lookServe(srv, "POST", "/api/appearance/wallpaper", `{"off":false}`); rec.Code != http.StatusOK {
+		t.Fatalf("re-enable wallpaper: %d %s", rec.Code, rec.Body)
+	}
+	on := settings.Load()
+	if on.WallpaperOff || on.Wallpaper != before.Wallpaper || on.WallpaperDir != dir || on.WallpaperShow != 40 {
+		t.Fatalf("re-enabled state: %+v", on)
+	}
+	if css := lookCSS(on); !strings.Contains(css, "wallpaper?v=") || !strings.Contains(css, "color-mix(in srgb,var(--bg) 60%") {
+		t.Fatalf("lookCSS did not restore wallpaper: %s", css)
+	}
+
+	// Picking a new image while muted turns wallpaper back on.
+	if rec := lookServe(srv, "POST", "/api/appearance/wallpaper", `{"off":true}`); rec.Code != http.StatusOK {
+		t.Fatalf("re-mute: %d", rec.Code)
+	}
+	one, _ := json.Marshal(map[string][]byte{"data": imgA})
+	if rec := lookServe(srv, "POST", "/api/appearance/wallpaper", string(one)); rec.Code != http.StatusOK {
+		t.Fatalf("new image while muted: %d %s", rec.Code, rec.Body)
+	}
+	if s := settings.Load(); s.WallpaperOff || s.Wallpaper == 0 {
+		t.Fatalf("new image left WallpaperOff set: %+v", s)
+	}
+}
+
 // A colour of the user's own tints the theme's grounds, not only what is
 // chosen: the dark theme read as grey with a purple picked (CHENGJIAHEGOXIS
 // on X, 「目前我个人感觉深色比较灰」, then 「依然没变」 on v0.1.4116 with the
