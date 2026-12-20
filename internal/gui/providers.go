@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yetone/magpie/internal/agent"
@@ -1423,7 +1424,57 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 // Providers refresh keeps one of each for all its providers, emptied from
 // one to the next: three made for each provider were ~230 of a refresh's
 // ~1,360 allocations.
-type infoSets struct{ exposed, newest, seen map[string]bool }
+type infoSets struct {
+	exposed, newest, seen map[string]bool
+	// rows is where a poll's model rows are made, when it has one
+	rows *modelRows
+}
+
+// modelRows is a Providers poll's model rows, made in what the poll
+// before made: each poll made every model's row anew, 1,200 rows of
+// ~640 bytes (750 KB) with 40 providers of 30 models, a fifth of what a
+// poll allocated.
+type modelRows struct {
+	buf        []modelJSON
+	used, want int
+}
+
+// rowsWanted is how many rows the last poll made, for the next one's
+// first take when its rows are new: none is made twice in one poll.
+var rowsWanted atomic.Int64
+
+var modelRowsPool = sync.Pool{New: func() any { return new(modelRows) }}
+
+// take is room for n rows, empty: a slice whose append never reaches
+// another provider's rows. Made alone when r is nil or full.
+func (r *modelRows) take(n int) []modelJSON {
+	if r == nil {
+		return make([]modelJSON, 0, n)
+	}
+	r.want += n
+	if r.buf == nil && r.used == 0 {
+		if w := int(rowsWanted.Load()); w >= n {
+			r.buf = make([]modelJSON, w)
+		}
+	}
+	if r.used+n > len(r.buf) {
+		return make([]modelJSON, 0, n)
+	}
+	m := r.buf[r.used : r.used : r.used+n]
+	r.used += n
+	return m
+}
+
+// done empties r for the next poll, once nothing of this one's rows is
+// read: nothing they held is kept alive by the pool.
+func (r *modelRows) done() {
+	clear(r.buf[:r.used])
+	if r.want > len(r.buf) || r.want < len(r.buf)/2 {
+		r.buf = nil
+	}
+	rowsWanted.Store(int64(r.want))
+	r.used, r.want = 0, 0
+}
 
 // empty is *m with nothing in it, made at n when there is none yet.
 func (infoSets) empty(m *map[string]bool, n int) map[string]bool {
@@ -1997,7 +2048,7 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 			}
 		}
 	}
-	out.Models = make([]modelJSON, 0, len(front)+len(avail)-len(skipAlias)+len(unlisted))
+	out.Models = sets.rows.take(len(front) + len(avail) - len(skipAlias) + len(unlisted))
 	refs = make([]string, 0, cap(out.Models))
 	refBytes := cap(out.Models) * (len(p.ID) + 1)
 	for _, l := range [][]catalog.Model{front, avail, unlisted} {
@@ -2249,7 +2300,11 @@ func accountRests(id string) map[string][]provider.KeyRest {
 	return out
 }
 
-func providersState() providersJSON {
+func providersState() providersJSON { return providersStateIn(nil) }
+
+// providersStateIn is providersState with its model rows made in rows,
+// when given.
+func providersStateIn(rows *modelRows) providersJSON {
 	// an account signed in since start-up is listed with its vendor's
 	// models, not magpie's own list of them (#204): asked behind the page,
 	// which is told so and asks again, never waited for (#541)
@@ -2321,7 +2376,7 @@ func providersState() providersJSON {
 	media := []gwMediaJSON{}
 	partners, presets := provider.Partners(), provider.Presets()
 	s.Presets = make([]presetJSON, 0, len(partners)+len(presets))
-	var sets infoSets // one for every provider's info
+	sets := infoSets{rows: rows} // one for every provider's info
 	for _, p := range all {
 		// a preset is added once any provider is its, whatever its id
 		have[p.ID], have[p.Preset] = true, true
@@ -2523,10 +2578,15 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			}
 			return
 		}
-		s := providersState()
+		// the rows made in the last poll's, given back once written and
+		// kept: nothing reads them after
+		rows := modelRowsPool.Get().(*modelRows)
+		s := providersStateIn(rows)
 		if sum, ok := writeProvidersJSON(rw, s); ok {
 			keepProvidersSummed(s, sum)
 		}
+		rows.done()
+		modelRowsPool.Put(rows)
 	})
 	// Recent-call bodies are read only when their row is opened, not with
 	// every Providers or Gateway refresh (#1521): forty calls' bodies made
