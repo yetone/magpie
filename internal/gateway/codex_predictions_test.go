@@ -2,12 +2,14 @@ package gateway
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
@@ -320,5 +322,280 @@ func TestPredictionWantsObject(t *testing.T) {
 		if got := predictionWantsObject([]byte(c.body)); got != c.want {
 			t.Errorf("%s: %v, want %v", name, got, c.want)
 		}
+	}
+}
+
+// commandCodePredictionRefusal is the sanitized Responses 400 Command Code
+// Plan answers a composer_predictions turn with (#10829).
+const commandCodePredictionRefusal = `{"error":{"message":"The provider rejected this request (type: invalid_request_error, param: input).","type":"invalid_request_error","param":"input"}}`
+
+func forkedPredictionRequest(t *testing.T, s *Server, model, agent, prompt string, withSchema bool) *httptest.ResponseRecorder {
+	t.Helper()
+	in, _ := json.Marshal(prompt)
+	schemaPart := ""
+	if withSchema {
+		schemaPart = `,"text":{"format":{"type":"json_schema","name":"codex_output_schema","strict":true,"schema":` + predictionSchema + `}}`
+	}
+	body := `{"model":"` + model + `","stream":true,"previous_response_id":"resp_prev_1","input":[` +
+		`{"type":"message","role":"developer","content":[{"type":"input_text","text":"Workspace rules"}]},` +
+		`{"type":"agent_message","author":"/root","recipient":"/root/research","content":[{"type":"input_text","text":"Investigate login retry bug"}]},` +
+		`{"type":"custom_tool_call","id":"ctc_1","call_id":"call_1","name":"apply_patch","input":"*** Begin Patch\n*** End Patch"},` +
+		`{"type":"custom_tool_call_output","call_id":"call_1","output":"Updated auth.go"},` +
+		`{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Fixed auth.go; all tests pass."}]},` +
+		`{"type":"message","role":"user","content":[{"type":"input_text","text":` + string(in) + `}]}]` + schemaPart + `}`
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", CodexPath+"/responses", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer chatgpt-token")
+	if agent != "" {
+		req.Header.Set("originator", agent)
+	}
+	req.Header.Set("session_id", "prediction-fork")
+	req.Header.Set("x-codex-turn-metadata", `{"thread_source":"composer_predictions","forked_from_thread_id":"main-chat"}`)
+	s.Handler().ServeHTTP(rec, req)
+	return rec
+}
+
+func plainUserMessagesOnly(t *testing.T, body []byte) bool {
+	t.Helper()
+	var q struct {
+		Prev  string           `json:"previous_response_id"`
+		Input []map[string]any `json:"input"`
+	}
+	if err := json.Unmarshal(body, &q); err != nil {
+		t.Fatalf("decode prediction body: %v: %s", err, body)
+	}
+	if q.Prev != "" || len(q.Input) == 0 {
+		return false
+	}
+	for _, it := range q.Input {
+		if it["type"] != "message" || it["role"] != "user" {
+			return false
+		}
+	}
+	return true
+}
+
+func responsesPredictionReply(text string) string {
+	b, _ := json.Marshal(text)
+	return sse(`data: {"type":"response.completed","response":{"id":"r_pred","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":` + string(b) + `}]}],"usage":{"input_tokens":12,"output_tokens":4}}}`)
+}
+
+// #10829: When a Responses provider (e.g. Command Code Plan) rejects a
+// composer_predictions request's input with invalid_request_error (param: input),
+// magpie retries once with the conversation flattened into plain-text user
+// messages (keeping the prediction prompt intact) and returns the prediction.
+func TestCodexPredictionInputRefusalRetriesAsPlainText(t *testing.T) {
+	prompt := "Predict the user's next message.\n\nReturn only JSON matching this schema: " + predictionSchema + "."
+	msgOnly := `{"error":{"message":"The provider rejected this request (type: invalid_request_error, param: input).","type":"invalid_request_error"}}`
+	remote := `{"error":{"message":` + quote("Remote magpie: Command Code Plan: The provider rejected this request (type: invalid_request_error, param: input).") + `,"type":"api_error"}}`
+	streamFail := sse(`data: {"type":"response.failed","response":{"id":"r1","status":"failed","error":{"message":"The provider rejected this request (type: invalid_request_error, param: input).","type":"invalid_request_error"}}}`)
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"400 param field", 400, commandCodePredictionRefusal},
+		{"400 message only", 400, msgOnly},
+		{"502 remote magpie", 502, remote},
+		{"200 stream failed", 200, streamFail},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fake{t: t}
+			f.refuse = func(b []byte) (int, string) {
+				f.reply = responsesPredictionReply(`{"suggestion":"Run the full test suite"}`)
+				if !plainUserMessagesOnly(t, b) {
+					if tc.status != 200 {
+						return tc.status, tc.body
+					}
+					f.reply = tc.body
+				}
+				return 0, ""
+			}
+			setup(t, provider.Responses, f)
+			saveCodexPredictions(t, "fake/m1")
+			rec := forkedPredictionRequest(t, New(), "gpt-6-astra", "Codex Desktop", prompt, true)
+			if text, n := outputText(t, rec.Body.String()); rec.Code != 200 || n != 1 || text != `{"suggestion":"Run the full test suite"}` {
+				t.Fatalf("got %d %q (%d items), want suggestion", rec.Code, rec.Body.String(), n)
+			}
+			if tc.status == 502 {
+				if f.calls < 2 {
+					t.Fatalf("calls = %d, want >= 2", f.calls)
+				}
+			} else if f.calls != 2 {
+				t.Fatalf("calls = %d, want 2 (original + plain-text retry)", f.calls)
+			}
+			if !plainUserMessagesOnly(t, f.got) {
+				t.Errorf("retry was not plain user messages: %s", f.got)
+			}
+			for _, want := range []string{"Investigate login retry bug", "Fixed auth.go; all tests pass.", "Predict the user's next message."} {
+				if !strings.Contains(string(f.got), want) {
+					t.Errorf("retry body missing %q: %s", want, f.got)
+				}
+			}
+		})
+	}
+
+	// Orca plain-text prediction also retries cleanly and returns plain text.
+	t.Run("orca plain text", func(t *testing.T) {
+		f := &fake{t: t}
+		f.refuse = func(b []byte) (int, string) {
+			f.reply = responsesPredictionReply("继续提交 PR")
+			if !plainUserMessagesOnly(t, b) {
+				return 400, commandCodePredictionRefusal
+			}
+			return 0, ""
+		}
+		setup(t, provider.Responses, f)
+		saveCodexPredictions(t, "fake/m1")
+		rec := forkedPredictionRequest(t, New(), "gpt-6-astra", "orca_desktop", orcaPredictionPrompt, false)
+		if text, n := outputText(t, rec.Body.String()); rec.Code != 200 || n != 1 || text != "继续提交 PR" || f.calls != 2 {
+			t.Fatalf("orca retry: %d %q (%d items, calls=%d)", rec.Code, text, n, f.calls)
+		}
+	})
+}
+
+// #10829: When even the plain-text prediction retry is refused over its input,
+// magpie answers with no prediction ({"suggestion":null} for Codex Desktop,
+// empty output for Orca) instead of surfacing a raw 400.
+func TestCodexPredictionInputRefusalFallsBackToNoPrediction(t *testing.T) {
+	prompt := "Predict the user's next message.\n\nReturn only JSON matching this schema: " + predictionSchema + "."
+	t.Run("codex object", func(t *testing.T) {
+		f := &fake{t: t, refuse: func([]byte) (int, string) { return 400, commandCodePredictionRefusal }}
+		setup(t, provider.Responses, f)
+		saveCodexPredictions(t, "fake/m1")
+		rec := forkedPredictionRequest(t, New(), "gpt-6-astra", "Codex Desktop", prompt, true)
+		if text, n := outputText(t, rec.Body.String()); rec.Code != 200 || n != 1 || text != `{"suggestion":null}` || f.calls != 2 {
+			t.Fatalf("codex fallback: %d %q (%d items, calls=%d)", rec.Code, rec.Body.String(), n, f.calls)
+		}
+	})
+	t.Run("orca plain text", func(t *testing.T) {
+		f := &fake{t: t, refuse: func([]byte) (int, string) { return 400, commandCodePredictionRefusal }}
+		setup(t, provider.Responses, f)
+		saveCodexPredictions(t, "fake/m1")
+		rec := forkedPredictionRequest(t, New(), "gpt-6-astra", "orca_desktop", orcaPredictionPrompt, false)
+		if text, n := outputText(t, rec.Body.String()); rec.Code != 200 || n != 0 || text != "" || f.calls != 2 {
+			t.Fatalf("orca fallback: %d %q (%d items, calls=%d)", rec.Code, rec.Body.String(), n, f.calls)
+		}
+	})
+	t.Run("already minimal skips duplicate retry", func(t *testing.T) {
+		f := &fake{t: t, refuse: func([]byte) (int, string) { return 400, commandCodePredictionRefusal }}
+		setup(t, provider.Responses, f)
+		saveCodexPredictions(t, "fake/m1")
+		in, _ := json.Marshal(prompt)
+		body := `{"model":"gpt-6-astra","stream":true,"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":` + string(in) + `}]}],"text":{"format":{"type":"json_schema","name":"codex_output_schema","strict":true,"schema":` + predictionSchema + `}}}`
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", CodexPath+"/responses", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer chatgpt-token")
+		req.Header.Set("session_id", "prediction-minimal")
+		req.Header.Set("x-codex-turn-metadata", `{"thread_source":"composer_predictions"}`)
+		New().Handler().ServeHTTP(rec, req)
+		if text, n := outputText(t, rec.Body.String()); rec.Code != 200 || n != 1 || text != `{"suggestion":null}` || f.calls != 1 {
+			t.Fatalf("minimal fallback: %d %q (%d items, calls=%d)", rec.Code, rec.Body.String(), n, f.calls)
+		}
+	})
+}
+
+// Non-input errors (auth, permission, rate limit, server error, unrelated param)
+// are neither retried as plain text nor hidden as no-prediction.
+func TestCodexPredictionNonInputErrorsStayVisible(t *testing.T) {
+	prompt := "Predict the user's next message.\n\nReturn only JSON matching this schema: " + predictionSchema + "."
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"401", 401, commandCodePredictionRefusal},
+		{"403", 403, commandCodePredictionRefusal},
+		{"429", 429, commandCodePredictionRefusal},
+		{"500", 500, `{"error":{"message":"internal error","type":"server_error"}}`},
+		{"400 non-input param", 400, `{"error":{"message":"Invalid value for model","type":"invalid_request_error","param":"model"}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fake{t: t, refuse: func([]byte) (int, string) { return tc.status, tc.body }}
+			setup(t, provider.Responses, f)
+			saveCodexPredictions(t, "fake/m1")
+			rec := forkedPredictionRequest(t, New(), "gpt-6-astra", "Codex Desktop", prompt, true)
+			if rec.Code != tc.status || strings.Contains(string(f.got), "This is the conversation so far") {
+				t.Fatalf("%s: status=%d calls=%d body=%s", tc.name, rec.Code, f.calls, rec.Body.String())
+			}
+			if (tc.status == 400 || tc.status == 401 || tc.status == 403) && f.calls != 1 {
+				t.Fatalf("%s: calls=%d, want 1", tc.name, f.calls)
+			}
+		})
+	}
+}
+
+func TestPredictionInputRefusedUnit(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		err    error
+		want   bool
+	}{
+		{"400 json param input", 400, commandCodePredictionRefusal, nil, true},
+		{"400 json param input index", 400, `{"error":{"message":"bad","param":"input[2].content"}}`, nil, true},
+		{"400 message param input", 400, `{"error":{"message":"Command Code Plan: The provider rejected this request (type: invalid_request_error, param: input)."}}`, nil, true},
+		{"422 unsupported input item", 422, commandCodeInputRefusal, nil, true},
+		{"400 item not found", 400, `{"error":{"message":"Item with id 'rs_123' not found."}}`, nil, true},
+		{"400 system refused", 400, `{"error":{"message":"System messages are not allowed"}}`, nil, true},
+		{"413 too large", 413, `{"error":{"message":"payload too large"}}`, nil, true},
+		{"502 remote magpie param input", 502, `{"error":{"message":"Remote magpie: Command Code Plan: The provider rejected this request (type: invalid_request_error, param: input)."}}`, nil, true},
+		{"200 stream error param input", 200, `data: {"type":"error","message":"The provider rejected this request (type: invalid_request_error, param: input)."}`, errors.New("The provider rejected this request (type: invalid_request_error, param: input)."), true},
+		{"200 ok mentioning param input", 200, `{"output":[{"content":[{"text":"param: input"}]}]}`, nil, false},
+		{"401 with param input", 401, commandCodePredictionRefusal, nil, false},
+		{"403 with param input", 403, commandCodePredictionRefusal, nil, false},
+		{"429 with param input", 429, commandCodePredictionRefusal, nil, false},
+		{"500 with param input", 500, commandCodePredictionRefusal, nil, false},
+		{"400 param input_audio", 400, `{"error":{"message":"bad (param: input_audio)","param":"input_audio"}}`, nil, false},
+		{"400 param reasoning.effort", 400, `{"error":{"message":"Invalid value for reasoning.effort","param":"reasoning.effort"}}`, nil, false},
+		{"400 param model", 400, `{"error":{"message":"model not found","param":"model"}}`, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := &recorder{status: tc.status}
+			rec.body.WriteString(tc.body)
+			if got := predictionInputRefused(rec, tc.err); got != tc.want {
+				t.Errorf("predictionInputRefused = %v, want %v (status=%d body=%s)", got, tc.want, tc.status, tc.body)
+			}
+		})
+	}
+}
+
+func TestPlainPredictionUTF8AndMinimal(t *testing.T) {
+	minimal := []byte(`{"model":"m1","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"Predict next"}]}]}`)
+	if _, ok := plainPrediction(minimal); ok {
+		t.Fatalf("already minimal body should report changed=false")
+	}
+
+	// Multi-byte UTF-8 history exceeding plainPredictionMax must stay valid UTF-8,
+	// and trailing developer notes after the user prompt must be preserved.
+	longZh := strings.Repeat("中文历史记录", (plainPredictionMax/len("中文历史记录"))+20)
+	in, _ := json.Marshal([]map[string]any{
+		{"type": "message", "role": "user", "content": []map[string]any{{"type": "input_text", "text": longZh}}},
+		{"type": "message", "role": "assistant", "content": []map[string]any{{"type": "output_text", "text": "已完成"}}},
+		{"type": "message", "role": "user", "content": []map[string]any{{"type": "input_text", "text": "Predict next"}}},
+		{"type": "message", "role": "developer", "content": []map[string]any{{"type": "input_text", "text": "snapshot"}}},
+	})
+	body := append(append([]byte(`{"model":"m1","previous_response_id":"resp_1","input":`), in...), '}')
+	out, ok := plainPrediction(body)
+	if !ok {
+		t.Fatal("expected rewrite")
+	}
+	if !utf8.Valid(out) {
+		t.Fatal("rewritten body is not valid UTF-8")
+	}
+	var q struct {
+		Prev  string           `json:"previous_response_id"`
+		Input []map[string]any `json:"input"`
+	}
+	if err := json.Unmarshal(out, &q); err != nil {
+		t.Fatal(err)
+	}
+	if q.Prev != "" || len(q.Input) != 2 {
+		t.Fatalf("prev=%q items=%d, want empty prev and 2 user messages", q.Prev, len(q.Input))
+	}
+	_, pText := itemText(q.Input[1])
+	if !strings.Contains(pText, "Predict next") || !strings.Contains(pText, "snapshot") {
+		t.Errorf("prompt lost trailing note: %q", pText)
 	}
 }

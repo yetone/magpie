@@ -709,7 +709,16 @@ out (`predictionText`), and no message at all for `NO_PREDICTION`, an empty
 answer or `off`, which thread/sample hands on as no text (#8017; before it,
 Orca showed `{"suggestion":null}` in its composer). Only the input after the
 forked conversation is read, so a "suggestion" quoted earlier asks for
-nothing.
+nothing. If an upstream rejects a `composer_predictions` request over its
+forked Responses `input[]` items or shape (`predictionInputRefused`: the
+compaction input-refusal classifiers plus sanitized `invalid_request_error,
+param: input` refusals such as Command Code Plan's, #10829), `codexPrediction`
+retries once with the history flattened into plain-text user messages and the
+prediction prompt preserved (`plainPrediction`, `previous_response_id` dropped);
+if the plain-text retry is still refused over its input, magpie returns no
+prediction (`{"suggestion":null}` for object callers, empty output for plain
+callers) so the composer stays quiet while auth, quota, and server errors stay
+visible.
 
 The Codex app's prompt suggestions (`thread_source` `ambient_suggestions`,
 and `ambient_suggestion_safety` for the check of what they found; usage's
