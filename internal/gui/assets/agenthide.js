@@ -15,3 +15,12 @@ self.agentHide = function (a, hide) {
   status(t(hide ? "{agent} hidden · find it under Hidden at the bottom"
     : still ? until : "{agent} shown", { agent: a.name }), "ok", hide || still ? 4000 : 1800);
 };
+
+self.agentHere = async function (a, on) {
+  try {
+    const s = await writingPrefs(api("agents/here", { agent: a.id, on }));
+    state.settings = { ...state.settings, agentsHere: s.agentsHere || [] };
+    renderAgents();
+    status(t(on ? "{agent}'s picks stay on this computer" : "{agent}'s picks sync with your other computers again", { agent: a.name }), "ok", 2500);
+  } catch (e) { statusErr(e); }
+};

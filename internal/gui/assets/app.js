@@ -2993,15 +2993,8 @@ function moveAgent(id, to) {
 const HERE = "Don't sync picks to your other computers", HERE_TAG = "Not synced", HERE_TIP = "{agent}'s picks (model, effort…) stay as set here: sync, a Restore and a backup file neither bring another computer's in nor take these to the others";
 const HERE_GLYPH = "M3.5 4.5h9v6h-9zM2 12.5h12";
 const isHere = (a) => !!state.settings?.agentsHere?.includes(a.id);
-async function setAgentHere(a, on) {
-  try {
-    const s = await writingPrefs(api("agents/here", { agent: a.id, on }));
-    state.settings = { ...state.settings, agentsHere: s.agentsHere || [] };
-    renderAgents();
-    status(t(on ? "{agent}'s picks stay on this computer" : "{agent}'s picks sync with your other computers again", { agent: a.name }), "ok", 2500);
-  } catch (e) { statusErr(e); }
-}
-// Hide and Show, in agenthide.js, loaded with the first one
+// Keep-here, Hide and Show, in agenthide.js, loaded with the first one
+const setAgentHere = (a, on) => import("./agenthide.js").then(() => agentHere(a, on), statusErr);
 const setAgentHidden = (a, hide) => import("./agenthide.js").then(() => agentHide(a, hide), statusErr);
 
 // the keyboard's names and its primary modifier are a Mac's here
