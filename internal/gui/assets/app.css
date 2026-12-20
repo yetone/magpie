@@ -1728,10 +1728,13 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .usage-head.tight .usage-refresh .sess-pick { padding: 0 7px; }
 .usage-head.tight .usage-refresh .sess-pick svg { display: none; }
 .usage-head.tight .range-opt:not(.on) > span { display: none; }
-.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; flex: none; }
+/* one --card ground and hairline dividers via clipped shadows, not a
+   var(--line) slab behind the cells, so a background image shows through
+   the KPI strip like the cards around it (chen on Discord) */
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; flex: none; }
 .stats.empty { display: block; background: var(--card); }
 .stats .none { padding: 18px 16px; color: var(--muted); text-align: center; line-height: 1.5; }
-.kpi { background: var(--card); padding: 12px 14px 11px; display: flex; flex-direction: column; min-width: 0; }
+.kpi { padding: 12px 14px 11px; display: flex; flex-direction: column; min-width: 0; box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line); }
 .kpi b { font-size: 20px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.01em; font-variant-numeric: tabular-nums; line-height: 1.15; white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
 .kpi b .u { font-style: normal; font-size: 13px; font-weight: calc(500 + var(--ui-shift, 0)); letter-spacing: 0; color: var(--muted); margin: 0 3px 0 2px; }
 .kpi b .u:last-child { margin-right: 0; }
@@ -3557,8 +3560,8 @@ body.window #view-providers .pv-sel { top: calc(var(--head-h, 0px) + var(--find-
 .call .st { color: var(--green); font-variant-numeric: tabular-nums; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; max-width: 55%; }
 .call-item.bad .st { color: var(--red); }
 .call-item.gone .st { color: var(--muted); }
-.call-details { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1px; border-top: 1px solid var(--line-2); background: var(--line-2); }
-.call-body { min-width: 0; background: var(--card); }
+.call-details { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-top: 1px solid var(--line-2); background: var(--card); overflow: hidden; }
+.call-body { min-width: 0; box-shadow: -1px 0 0 var(--line-2), 0 -1px 0 var(--line-2); }
 .call-body-head { height: 29px; padding: 0 8px 0 10px; display: flex; align-items: center; gap: 7px; color: var(--muted); }
 .call-body-label { font-size: 10.5px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: .015em; }
 .call-body-truncated { font-size: 9.5px; color: var(--amber); }
