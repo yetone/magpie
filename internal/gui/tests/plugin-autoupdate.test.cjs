@@ -95,6 +95,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator(":is(.lib-tabs .opt, .nav-s):visible", { hasText: w.installed }).click();
         const row = (spec) => view.locator(".pm-row").filter({ has: page.locator(".name span", { hasText: new RegExp("^" + spec.replace(/[/@.-]/g, "\\$&") + "$") }) });
         await row(OURS).waitFor();
+        // the ones switched off are folded under Turned off (plugin-off-fold.test.cjs)
+        const offFold = view.locator(".pm-offhead .fold[aria-expanded=false]");
+        if (await offFold.isVisible()) await offFold.click();
         // the row's Update says it would come by itself only for the one
         // that would
         const comes = w.comes;

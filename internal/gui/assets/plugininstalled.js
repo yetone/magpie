@@ -76,8 +76,17 @@ window.pmDrawInstalled = function (ctx) {
   pmUpdates(sink, { outdated, shownName, busy, checking, act, upProg, onNPM, name, cload, drawBody });
   pmIdle(sink, { es, shownName, busy, checking, idleAsk, setIdleAsk, act, SUBS });
   const f = pmInstalled({ es, st: inst, everything, entryOf, kindOf, srcOf, name, isGit, ORDER, SOURCES, kindStrip, originButton, drawBody });
-  const list = el("div", "list pm-list");
-  const fill = () => list.replaceChildren(...[...f.shown].sort(byName(sortOf("plugins"), shownName)).map(installedRow));
+  const list = el("div", "list pm-list"), offList = el("div", "list pm-list pm-offlist");
+  offList.id = "pmOffList";
+  const head = pmOffHead(offList);
+  const fill = () => {
+    const rows = [...f.shown].sort(byName(sortOf("plugins"), shownName));
+    const on = rows.filter((e) => !e.off), off = rows.filter((e) => e.off);
+    const apart = on.length > 0 && off.length > 0;
+    list.replaceChildren(...(apart ? on : rows).map(installedRow));
+    offList.replaceChildren(...(apart ? off : []).map(installedRow));
+    head.say(apart ? off.length : 0);
+  };
   instFill = fill;
   if (es.length > 1) {
     const barKey = JSON.stringify([lang(), f.sig || "", sortOf("plugins")]);
@@ -95,7 +104,7 @@ window.pmDrawInstalled = function (ctx) {
     out.push(h);
   }
   fill();
-  out.push(list);
+  out.push(list, head.box, offList);
   if (f.none) out.push(f.none);
   const foot = el("div", "pm-foot");
   foot.append(el("span", "", mine.bun ? t("Plugins run on Bun {v}", { v: mine.bunVersion }) : ""), el("span", "grow"));
@@ -113,6 +122,46 @@ window.pmDrawInstalled = function (ctx) {
   pmLeftovers(sink, mine, logo, act, busy);
   replaceKeeping(body, out);
 };
+
+// Plugins switched off fold below the ones on, as Providers' do (swang20201
+// on X): the same head (its word, how many, the chevron), folded at first,
+// and whether it is open kept in this browser as Providers' is. The head is
+// made once, so a press on it keeps its focus, and opening or folding shows
+// or hides the list under it without drawing the page again: nothing above
+// it moves. Apart only when both are shown: all of them off, or all of a
+// kind picked, are the list itself, not a fold with nothing over it.
+let offFolded = true, offBox = null;
+try { offFolded = localStorage.getItem("magpie.offPluginsOpen") !== "1"; } catch {}
+// "Turned off" is Providers' word too, which zh says 已关闭的供应商: this
+// key names the page, and English reads the same there
+const offWord = () => { const w = t("plugins: Turned off"); return w === "plugins: Turned off" ? "Turned off" : w; };
+function pmOffHead(offList) {
+  if (!offBox) {
+    const box = el("div", "row-head off-head pm-offhead"), fold = el("button", "fold");
+    fold.type = "button";
+    fold.setAttribute("aria-controls", "pmOffList");
+    fold.append(el("span", "label"), el("span", "note"), svg(CHEV_R, 11, 1.6));
+    box.append(fold);
+    fold.onclick = () => {
+      offFolded = !offFolded;
+      try { localStorage.setItem("magpie.offPluginsOpen", offFolded ? "0" : "1"); } catch {}
+      offBox.set();
+    };
+    offBox = { box, fold, list: null, n: 0 };
+    offBox.set = () => {
+      const { fold, list, n } = offBox;
+      offBox.box.hidden = !n;
+      fold.firstChild.textContent = offWord();
+      fold.children[1].textContent = n || "";
+      fold.setAttribute("aria-expanded", String(!offFolded));
+      fold.title = t(offFolded ? "Show the plugins turned off" : "Fold the plugins turned off away");
+      if (list) list.hidden = !n || offFolded;
+    };
+  }
+  offBox.list = offList;
+  offBox.say = (n) => { offBox.n = n; offBox.set(); };
+  return offBox;
+}
 
 // what a failed install left in plugins/ that no plugin is installed as:
 // Bun installs each again with every plugin, and one it can't install

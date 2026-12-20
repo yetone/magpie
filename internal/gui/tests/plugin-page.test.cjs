@@ -341,6 +341,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const row = view.locator(".pm-row").filter({ has: page.locator(".name", { hasText: "quiet-page" }) });
       const tab = page.locator('#nav button[data-plugin-page][data-view="plugin-quiet-page"]');
       const tr = (k) => page.evaluate((k) => t(k), k);
+      // it is off, so folded under Turned off (plugin-off-fold.test.cjs)
+      await view.locator(".pm-offhead .fold[aria-expanded=false]").click();
       await row.waitFor();
       assert.equal(await tab.count(), 0, where);
       await row.getByRole("button", { name: await tr("Switch on"), exact: true }).click();
