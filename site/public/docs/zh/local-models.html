@@ -85,7 +85,7 @@
      "name": "需要 API Key 吗？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "不需要，本地预设不用 Key。你给服务加了 Key 的话，在供应商编辑页填上即可。"
+      "text": "Ollama、LM Studio、oMLX、MLX-Serve、llama.cpp 和 Strata 不需要 Key，你给服务加了 Key 的话在供应商编辑页填上即可；GPUStack 需要从它的界面获取 API Key。"
      }
     },
     {
@@ -214,11 +214,12 @@
       <tr><td>Ollama</td><td><code>http://localhost:11434</code></td><td>Chat Completions、Anthropic Messages</td></tr>
       <tr><td>LM Studio</td><td><code>http://localhost:1234</code></td><td>Chat Completions</td></tr>
       <tr><td>oMLX</td><td><code>http://localhost:8000</code></td><td>Chat Completions、Responses、Anthropic Messages</td></tr>
+      <tr><td>GPUStack</td><td><code>http://localhost</code></td><td>Chat Completions</td></tr>
       <tr><td>MLX-Serve</td><td><code>http://localhost:11234</code></td><td>Chat Completions、Responses、Anthropic Messages</td></tr>
       <tr><td>llama.cpp</td><td><code>http://localhost:9931</code></td><td>Chat Completions、Anthropic Messages</td></tr>
       <tr><td>Strata</td><td><code>http://localhost:8080</code></td><td>Chat Completions、Responses、Anthropic Messages</td></tr>
     </table></div>
-    <p>所以 Claude Code 接 Ollama、oMLX、MLX-Serve、llama.cpp 或 Strata 时请求原样发过去，接 LM Studio 时由 magpie 翻译。Codex 接 oMLX、MLX-Serve 或 Strata 时原样发过去，接 Ollama、LM Studio 或 llama.cpp 时 magpie 把 Responses 请求转成 Chat Completions。llama.cpp 的 <code>llama-server</code> 从 v0.7.0 起默认监听 9931；它的 Docker 镜像和更早的版本用 8080，在 <span class="ui">服务器地址</span> 里填上即可。</p>
+    <p>所以 Claude Code 接 Ollama、oMLX、MLX-Serve、llama.cpp 或 Strata 时请求原样发过去，接 LM Studio 或 GPUStack 时由 magpie 翻译。Codex 接 oMLX、MLX-Serve 或 Strata 时原样发过去，接 Ollama、LM Studio、GPUStack 或 llama.cpp 时 magpie 把 Responses 请求转成 Chat Completions。GPUStack 默认监听 80 端口，需要从它的界面获取 Bearer API Key；其余本地预设默认不需要 Key，除非你在服务端开启了校验。llama.cpp 的 <code>llama-server</code> 从 v0.7.0 起默认监听 9931；它的 Docker 镜像和更早的版本用 8080，在 <span class="ui">服务器地址</span> 里填上即可。</p>
 
     <h2 id="setup"><a class="anchor" href="#setup">配置步骤</a></h2>
     <ol class="steps">
@@ -258,7 +259,7 @@ magpie provider set ollama context.qwen3=128k</pre></div>
     <h3>Codex 能用 Ollama 或 LM Studio 吗？</h3>
     <p>能。Codex 只说 Responses 协议，magpie 会把它的请求转成 Chat Completions 发给 Ollama、LM Studio 和 llama.cpp，再把回复转回来，工具调用也一样。oMLX 和 MLX-Serve 本身就支持 Responses。</p>
     <h3>需要 API Key 吗？</h3>
-    <p>不需要，本地预设不用 Key。你给服务加了 Key 的话，在供应商编辑页填上即可。</p>
+    <p>Ollama、LM Studio、oMLX、MLX-Serve、llama.cpp 和 Strata 不需要 Key，你给服务加了 Key 的话在供应商编辑页填上即可；GPUStack 需要从它的界面获取 API Key。</p>
     <h3>模型可以跑在另一台电脑上吗？</h3>
     <p>可以。把供应商的服务器地址改成那台电脑，比如 <code>http://192.168.1.20:11434</code>。</p>
     <h3>为什么本地模型在 Claude Code 里长对话会出错？</h3>
