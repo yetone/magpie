@@ -134,6 +134,110 @@ func TestRemoteMagpieKeyLimitCards(t *testing.T) {
 	}
 }
 
+// A gateway key held only by limits of some models (#10867): the Remote
+// magpie's card shows each limit with its models and caps, spending one
+// group's limit leaves the other's window and the key's own state alone,
+// and never says the whole key is used up.
+func TestRemoteMagpieKeyModelLimitCards(t *testing.T) {
+	fresh(t)
+	t.Setenv("MAGPIE_ADDR", "")
+	budget.Forget()
+	now := pinLimitClock(t)
+	plan := &fake{t: t, ctype: "application/json", reply: usedReply("from-plan")}
+	spare := &fake{t: t, ctype: "application/json", reply: usedReply("from-spare")}
+	twoProviders(t, plan, spare)
+	keys, secrets := newCaller(t, "Model")
+	setLimit(t, keys[0].ID, &access.Limit{Period: "week", Tokens: 350, Models: []string{"plan/*"}})
+	n := 1
+	if _, err := access.Update("limit-key", access.Change{Key: keys[0].ID, Limit: &access.Limit{Period: "week", Tokens: 1000, Models: []string{"spare/*"}}, Index: &n}); err != nil {
+		t.Fatal(err)
+	}
+	h := New().Handler()
+	gw := httptest.NewServer(lanGuard(h))
+	defer gw.Close()
+	if err := provider.Save(provider.Provider{ID: "office", Name: "Office", Preset: provider.RemoteMagpiePreset, Key: secrets[0], KeyName: "laptop", Chat: gw.URL}); err != nil {
+		t.Fatal(err)
+	}
+	provider.ForgetRemoteCardsForTest()
+	t.Cleanup(provider.ForgetRemoteCardsForTest)
+	ctx := context.Background()
+	card := func() provider.SubscriptionQuota {
+		t.Helper()
+		for _, q := range provider.RemoteCards(ctx) {
+			if q.Provider == "office/~keys" {
+				return q
+			}
+		}
+		t.Fatal("no key card")
+		return provider.SubscriptionQuota{}
+	}
+	q := card()
+	if q.Error != "" || q.GatewayKey == nil || !q.GatewayKey.Limited || q.GatewayKey.Spent || q.GatewayKey.TokensLeft != nil || q.GatewayKey.CostLeft != nil || len(q.Windows) != 2 {
+		t.Fatalf("before any call: %+v %+v", q, q.GatewayKey)
+	}
+	for i, want := range []struct {
+		name  string
+		limit float64
+	}{{"Tokens this week · plan/*", 350}, {"Tokens this week · spare/*", 1000}} {
+		w := q.Windows[i]
+		if w.Unlimited || w.Name != want.name || w.Amount != 0 || w.Limit != want.limit || w.Unit != "tokens" || w.ResetsAt == nil {
+			t.Errorf("window %d: %+v", i, w)
+		}
+	}
+	// a call spends plan/*'s limit; the key's other models still go on
+	if w := keyCall(h, secrets[0], "/v1/chat/completions", chatReq); w.Code != 200 {
+		t.Fatal("call:", w.Code, w.Body.String())
+	}
+	settled := func(planCalls, spareCalls int) {
+		t.Helper()
+		all, _ := access.List()
+		k := keys[0]
+		for _, a := range all {
+			if a.ID == k.ID {
+				k = a
+			}
+		}
+		for start := time.Now(); time.Since(start) < 10*time.Second; time.Sleep(10 * time.Millisecond) {
+			if st := budget.All(k, now); len(st) == 2 && st[0].Calls == planCalls && st[1].Calls == spareCalls && st[0].InFlight == 0 && st[1].InFlight == 0 {
+				return
+			}
+		}
+		t.Fatalf("limits never counted %d plan/* and %d spare/* calls", planCalls, spareCalls)
+	}
+	settled(1, 0)
+	provider.RefreshUsage(ctx, "office/~keys", "")
+	q = card()
+	if q.GatewayKey == nil || !q.GatewayKey.Limited || q.GatewayKey.Spent || len(q.Windows) != 2 ||
+		q.Windows[0].Name != "Tokens this week · plan/*" || q.Windows[0].Used != 100 || q.Windows[0].Amount != 350 || q.Windows[0].Limit != 350 ||
+		q.Windows[1].Name != "Tokens this week · spare/*" || q.Windows[1].Used != 0 || q.Windows[1].Amount != 0 || q.Windows[1].Limit != 1000 {
+		t.Fatalf("after spending plan/*: %+v %+v", q, q.GatewayKey)
+	}
+	if w := keyCall(h, secrets[0], "/v1/chat/completions", `{"model":"spare/m2","messages":[{"role":"user","content":"hi"}]}`); w.Code != 200 {
+		t.Fatal("a model outside the spent limit:", w.Code, w.Body.String())
+	}
+	settled(1, 1)
+	provider.RefreshUsage(ctx, "office/~keys", "")
+	q = card()
+	if q.GatewayKey == nil || !q.GatewayKey.Limited || q.GatewayKey.Spent || len(q.Windows) != 2 ||
+		q.Windows[0].Used != 100 || q.Windows[1].Used != 35 || q.Windows[1].Amount != 350 {
+		t.Fatalf("after spending both: %+v %+v", q, q.GatewayKey)
+	}
+	// a whole-key limit beside them: told apart, and what is left is the whole key's
+	n = 2
+	if _, err := access.Update("limit-key", access.Change{Key: keys[0].ID, Limit: &access.Limit{Period: "day", Tokens: 10000}, Index: &n}); err != nil {
+		t.Fatal(err)
+	}
+	provider.RefreshUsage(ctx, "office/~keys", "")
+	q = card()
+	if q.GatewayKey == nil || !q.GatewayKey.Limited || q.GatewayKey.Spent || q.GatewayKey.TokensLeft == nil || *q.GatewayKey.TokensLeft != 9300 || len(q.Windows) != 3 {
+		t.Fatalf("with a whole-key limit: %+v %+v", q, q.GatewayKey)
+	}
+	if q.Windows[0].Name != "Tokens this week · plan/*" || q.Windows[1].Name != "Tokens this week · spare/*" || q.Windows[2].Name != "Tokens today" ||
+		q.Windows[2].Used != 7 || q.Windows[2].Amount != 700 || q.Windows[2].Limit != 10000 {
+		t.Fatalf("whole-key window beside model ones: %+v", q.Windows)
+	}
+}
+
 // A key asking after its limit is told its own, whatever the request
 // names: nothing in it chooses another key (#1547).
 func TestKeyLimitTellsOnlyTheCaller(t *testing.T) {

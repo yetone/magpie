@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A magpie from before #2227 answers with "limit" alone: its card is
@@ -44,6 +45,146 @@ func TestKeyLimitCardAccountStop(t *testing.T) {
 		if !g.Limited || len(ws) != 1 || ws[0].Unlimited || ws[0].Name != "Account use this cycle" || ws[0].Used != c.used || ws[0].ResetsAt == nil {
 			t.Fatalf("%s: %+v %+v", c.body, g, ws)
 		}
+	}
+}
+
+// A gateway key held only by limits of some models (#10867): its card
+// shows each limit with the models it counts, never "unlimited"; what one
+// model group has left is not the whole key's, and one spent group does
+// not say the key itself is used up.
+func TestKeyLimitCardModelScopedLimits(t *testing.T) {
+	reset := time.Date(2030, 1, 7, 0, 0, 0, 0, time.UTC)
+	var a remoteKeyAnswer
+	if err := json.Unmarshal([]byte(`{"limited":true,"key":"Laptop",
+		"limit":{"period":"week","models":["agy-cli/*"],"cost":100,"costLimit":100,"costLeft":0,"spent":true,"calls":4,"reset":"2030-01-07T00:00:00Z"},
+		"limits":[
+			{"period":"week","models":["codex/*"],"cost":30,"costLimit":150,"costLeft":120,"calls":2,"reset":"2030-01-07T00:00:00Z"},
+			{"period":"week","models":["agy-cli/*"],"cost":100,"costLimit":100,"costLeft":0,"spent":true,"calls":4,"reset":"2030-01-07T00:00:00Z"}
+		]}`), &a); err != nil {
+		t.Fatal(err)
+	}
+	g, ws := keyLimitCard(&a)
+	if !g.Limited || g.Spent || g.TokensLeft != nil || g.CostLeft != nil {
+		t.Errorf("whole-key state: %+v", g)
+	}
+	if len(ws) != 2 || ws[0].Unlimited || ws[1].Unlimited {
+		t.Fatalf("windows: %+v", ws)
+	}
+	if ws[0].Name != "Spend this week · codex/*" || ws[0].Used != 20 || ws[0].Amount != 30 || ws[0].Limit != 150 || ws[0].Unit != "USD" ||
+		ws[0].ResetsAt == nil || !ws[0].ResetsAt.Equal(reset) {
+		t.Errorf("codex window: %+v", ws[0])
+	}
+	if ws[1].Name != "Spend this week · agy-cli/*" || ws[1].Used != 100 || ws[1].Amount != 100 || ws[1].Limit != 100 || ws[1].Unit != "USD" ||
+		ws[1].ResetsAt == nil || !ws[1].ResetsAt.Equal(reset) {
+		t.Errorf("agy-cli window: %+v", ws[1])
+	}
+}
+
+// A whole-key limit beside a model-scoped one (#10867): both are on the
+// card, told apart by the model scope on the scoped window, and only a
+// spent whole-key limit says the key itself is used up.
+func TestKeyLimitCardWholeAndModelLimits(t *testing.T) {
+	day := time.Date(2030, 1, 2, 0, 0, 0, 0, time.UTC)
+	week := time.Date(2030, 1, 7, 0, 0, 0, 0, time.UTC)
+	var a remoteKeyAnswer
+	if err := json.Unmarshal([]byte(`{"limited":true,"key":"Laptop",
+		"limit":{"period":"day","tokens":350,"tokenLimit":1000,"tokensLeft":650,"calls":1,"reset":"2030-01-02T00:00:00Z"},
+		"limits":[
+			{"period":"day","tokens":350,"tokenLimit":1000,"tokensLeft":650,"calls":1,"reset":"2030-01-02T00:00:00Z"},
+			{"period":"week","models":["codex/*"],"cost":150,"costLimit":150,"costLeft":0,"spent":true,"calls":3,"reset":"2030-01-07T00:00:00Z"}
+		]}`), &a); err != nil {
+		t.Fatal(err)
+	}
+	g, ws := keyLimitCard(&a)
+	if !g.Limited || g.Spent || g.TokensLeft == nil || *g.TokensLeft != 650 || g.CostLeft != nil {
+		t.Fatalf("whole-key state: %+v", g)
+	}
+	if len(ws) != 2 || ws[0].Unlimited || ws[1].Unlimited {
+		t.Fatalf("windows: %+v", ws)
+	}
+	if ws[0].Name != "Tokens today" || ws[0].Used != 35 || ws[0].Amount != 350 || ws[0].Limit != 1000 || ws[0].Unit != "tokens" ||
+		ws[0].ResetsAt == nil || !ws[0].ResetsAt.Equal(day) {
+		t.Errorf("whole-key window: %+v", ws[0])
+	}
+	if ws[1].Name != "Spend this week · codex/*" || ws[1].Used != 100 || ws[1].Amount != 150 || ws[1].Limit != 150 || ws[1].Unit != "USD" ||
+		ws[1].ResetsAt == nil || !ws[1].ResetsAt.Equal(week) {
+		t.Errorf("model window: %+v", ws[1])
+	}
+
+	// a spent whole-key limit is the key's own
+	if err := json.Unmarshal([]byte(`{"limited":true,"key":"Laptop",
+		"limit":{"period":"week","tokens":100,"tokenLimit":100,"spent":true,"reset":"2030-01-07T00:00:00Z"},
+		"limits":[
+			{"period":"week","tokens":100,"tokenLimit":100,"spent":true,"reset":"2030-01-07T00:00:00Z"},
+			{"period":"week","models":["codex/*"],"cost":1,"costLimit":100,"reset":"2030-01-07T00:00:00Z"}
+		]}`), &a); err != nil {
+		t.Fatal(err)
+	}
+	if g, ws := keyLimitCard(&a); !g.Limited || !g.Spent || len(ws) != 2 || ws[0].Name != "Tokens this week" || ws[1].Name != "Spend this week · codex/*" {
+		t.Errorf("spent whole-key limit: %+v %+v", g, ws)
+	}
+}
+
+// A scoped limit from an answer without "limits" (or with none named in
+// "limit"): each model scope shows, joined when a limit counts several.
+func TestKeyLimitCardScopedOnlyLimit(t *testing.T) {
+	reset := time.Date(2030, 2, 1, 0, 0, 0, 0, time.UTC)
+	for _, body := range []string{
+		`{"limited":true,"key":"Laptop","limit":{"period":"month","models":["openai/*","anthropic/*"],"tokens":250,"tokenLimit":1000,"tokensLeft":750,"reset":"2030-02-01T00:00:00Z"}}`,
+		`{"limited":true,"key":"Laptop","limits":[{"period":"month","models":["openai/*","anthropic/*"],"tokens":250,"tokenLimit":1000,"tokensLeft":750,"reset":"2030-02-01T00:00:00Z"}]}`,
+	} {
+		var a remoteKeyAnswer
+		if err := json.Unmarshal([]byte(body), &a); err != nil {
+			t.Fatal(err)
+		}
+		g, ws := keyLimitCard(&a)
+		if !g.Limited || g.Spent || g.TokensLeft != nil || len(ws) != 1 || ws[0].Unlimited || ws[0].Name != "Tokens this month · openai/*, anthropic/*" ||
+			ws[0].Used != 25 || ws[0].Amount != 250 || ws[0].Limit != 1000 || ws[0].Unit != "tokens" ||
+			ws[0].ResetsAt == nil || !ws[0].ResetsAt.Equal(reset) {
+			t.Errorf("%s: %+v %+v", body, g, ws)
+		}
+	}
+}
+
+// magpie quota --json carries the model scope of each key window in its
+// name (#10867), never the "unlimited" placeholder.
+
+func TestKeyLimitCardPicksBindingWholeLimit(t *testing.T) {
+	yes := true
+	day := time.Date(2026, 4, 13, 0, 0, 0, 0, time.UTC)
+	week := time.Date(2026, 4, 20, 0, 0, 0, 0, time.UTC)
+	scoped := remoteKeyLimit{Period: "day", Reset: day, Cost: 5, CostLimit: 5, CostLeft: 0, Spent: true, Models: []string{"codex/*"}}
+	dailyWhole := remoteKeyLimit{Period: "day", Reset: day, Cost: 1, CostLimit: 10, CostLeft: 9, Spent: false}
+	weeklyWhole := remoteKeyLimit{Period: "week", Reset: week, Cost: 50, CostLimit: 50, CostLeft: 0, Spent: true}
+	g, ws := keyLimitCard(&remoteKeyAnswer{
+		Limited: &yes,
+		Limit:   &scoped,
+		Limits:  []remoteKeyLimit{dailyWhole, weeklyWhole, scoped},
+	})
+	if !g.Spent || g.Period != "week" || g.CostLeft == nil || *g.CostLeft != 0 {
+		t.Fatalf("key limit = %+v, want spent weekly whole-key limit", g)
+	}
+	if len(ws) != 3 {
+		t.Fatalf("windows = %+v, want 3", ws)
+	}
+}
+
+func TestKeyLimitCardModelScopedQuotaReport(t *testing.T) {
+	var a remoteKeyAnswer
+	if err := json.Unmarshal([]byte(`{"limited":true,"key":"Laptop",
+		"limit":{"period":"week","models":["agy-cli/*"],"cost":100,"costLimit":100,"spent":true,"reset":"2030-01-07T00:00:00Z"},
+		"limits":[
+			{"period":"week","models":["codex/*"],"cost":30,"costLimit":150,"reset":"2030-01-07T00:00:00Z"},
+			{"period":"week","models":["agy-cli/*"],"cost":100,"costLimit":100,"spent":true,"reset":"2030-01-07T00:00:00Z"}
+		]}`), &a); err != nil {
+		t.Fatal(err)
+	}
+	g, ws := keyLimitCard(&a)
+	q := SubscriptionQuota{Provider: "remote-magpie/~keys", Name: "Remote", Kind: "plan", User: "laptop", From: "Remote", Windows: ws, GatewayKey: g}
+	got := quotaReport(nil, []SubscriptionQuota{q}, nil, time.Now())
+	if len(got) != 1 || len(got[0].Windows) != 2 || got[0].Windows[0].Name != "Spend this week · codex/*" || got[0].Windows[1].Name != "Spend this week · agy-cli/*" ||
+		got[0].Windows[1].Unlimited || got[0].Windows[1].Used != 100 || got[0].Windows[1].Amount != 100 || got[0].Windows[1].Limit != 100 {
+		t.Fatalf("report: %+v", got)
 	}
 }
 

@@ -34383,7 +34383,18 @@ function t(s, vars) {
 // window's sense of its own is kept as "window: <word>": "Daily" is a
 // day's allowance (每日), not the update channel (每日版, Axel Burks on
 // Discord).
-function winWord(s) { return I18N[locale]?.["window: " + s] ?? t(s); }
+function winWord(s) {
+  const dict = I18N[locale];
+  if (dict && ("window: " + s) in dict) return dict["window: " + s];
+  if (dict && s in dict) return dict[s];
+  const sep = typeof s === "string" ? s.indexOf(" · ") : -1;
+  if (sep > 0) {
+    const head = s.slice(0, sep);
+    const th = dict?.["window: " + head] ?? dict?.[head];
+    if (th != null) return th + s.slice(sep);
+  }
+  return t(s);
+}
 
 // windowWords is a model's window as its tooltips say it: n tokens in all,
 // and, when smaller, prompt, the most a prompt may hold of them, which is

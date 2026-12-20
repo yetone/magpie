@@ -2130,10 +2130,14 @@ conversation too. Where nothing is left, `keyModelRefusal` (`keyGroupRefusal`
 with a media group's own members, `spentAmong` on the chat route) answers 429 with the limit's message and
 `Retry-After`, not 403, and no `X-Magpie-Limit-Reset`, so a remote magpie
 rests the model only; `keyLimited`'s own scoped refusal skips that header
-too. The model lists (`keyListHolds`) don't change, `budget.Binding`
-prefers a whole-key limit, and a remote's key card leaves such limits out
-(`keyLimitCard`). Tests: `TestKeyModelLimit*` in `key_model_limit_test.go`,
-`TestScoped*` in `internal/budget`. A local magpie
+too. The model lists (`keyListHolds`) don't change and `budget.Binding`
+prefers a whole-key limit. A remote's key card shows each limit's cap,
+a model-scoped one named after its models ("Spend this week · codex/*"),
+and marks the whole key used up only by a spent whole-key limit, never
+by a spent model-scoped one alone (#10867, `keyLimitCard`). Tests:
+`TestKeyModelLimit*` in `key_model_limit_test.go`, `TestScoped*` in
+`internal/budget`, `TestKeyLimitCardModelScoped*` and
+`TestRemoteMagpieKeyModelLimitCards`. A local magpie
 asks it with each of its remote-magpie keys for that key's card on its
 Usage page (#1547), a window per limit's cap.
 

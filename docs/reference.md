@@ -864,7 +864,9 @@ cap on requests at once) is told `full: true`; a magpie that adds this
 one as a Remote magpie with such a key takes its MCP servers, skills and
 prompts at once. A magpie that has this
 one as a Remote magpie provider shows each of its keys' limits on its
-Usage page this way (#1547). Requests from
+Usage page this way (#1547), including model-scoped limits with their
+models in the window's name, and marks the whole key used up only when a
+whole-key limit is spent (#10867). Requests from
 this computer that send no gateway key are not limited; a gateway key used
 from this computer is.
 
