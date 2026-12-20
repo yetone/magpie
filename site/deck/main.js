@@ -476,6 +476,7 @@ function start(cards, renderer, canvas, MC, bird) {
   }
   // room around each pair found, so a push within it meets no card unseen
   const GAP = 0.05, PX = new Float32Array(N * 3);
+  const MINX = new Float32Array(N), MAXX = new Float32Array(N), RAD = new Float32Array(N);
   function collide() {
     ord.length = 0;
     let moving = false;
@@ -490,30 +491,50 @@ function start(cards, renderer, canvas, MC, bird) {
     for (let round = 0; ; round++) {
       for (const i of ord) { PX[i * 3] = P[i].x; PX[i * 3 + 1] = P[i].y; PX[i * 3 + 2] = P[i].z; }
       findPairs();
-      if (round === 4) break;
+      if (round === 4 || pairs.length === 0) break;
       push();
       let far = 0;
       for (const i of ord) far = Math.max(far, (P[i].x - PX[i * 3]) ** 2 + (P[i].y - PX[i * 3 + 1]) ** 2 + (P[i].z - PX[i * 3 + 2]) ** 2);
       if (far < (GAP / 2) ** 2) break;
     }
-    shrinkStuck();
+    if (pairs.length) shrinkStuck();
   }
   function findPairs() {
-    ord.sort((a, b) => P[a].x - P[b].x);
-    pairs.length = 0;
-    // the sweep stops past the widest card's reach, not the next one's: a
-    // small card further on must not hide a big one beyond it
-    let rm = 0;
-    for (const i of ord) rm = Math.max(rm, S[i]);
-    // and pairs a push could still bring together this frame
-    rm = 0.6 * rm + 0.01 + GAP;
+    // Exact interval sweep-and-prune on [x - (r + GAP/2), x + (r + GAP/2)]:
+    // when sorted by MINX, minX[b] > maxX[a] guarantees no later card overlaps
+    // a's reach regardless of how large other cards in the scene are (fixing
+    // O(N^2) blowups when tiny sky cards coexist with full-size book cards,
+    // chen 2026-12-21-B12).
+    const halfGap = GAP * 0.5;
     for (let x = 0; x < ord.length; x++) {
-      const a = ord[x], ra = 0.6 * S[a] + 0.01;
+      const i = ord[x], r = 0.6 * S[i] + 0.01, px = P[i].x;
+      RAD[i] = r;
+      MINX[i] = px - r - halfGap;
+      MAXX[i] = px + r + halfGap;
+    }
+    ord.sort((a, b) => MINX[a] - MINX[b]);
+    pairs.length = 0;
+    const A = AX, par2 = PAR * PAR;
+    for (let x = 0; x < ord.length; x++) {
+      const a = ord[x], axMax = MAXX[a], ra = RAD[a];
+      const pax = P[a].x, pay = P[a].y, paz = P[a].z;
+      const pinA = pin[a], oA = a * 9, anx = A[oA + 6], any = A[oA + 7], anz = A[oA + 8];
       for (let y = x + 1; y < ord.length; y++) {
-        const b = ord[y], rb = 0.6 * S[b] + 0.01;
-        if (P[b].x - P[a].x > ra + rm) break;
-        if (pin[a] && pin[b]) continue;
-        if (P[a].distanceToSquared(P[b]) > (ra + rb + GAP) ** 2) continue;
+        const b = ord[y];
+        if (MINX[b] > axMax) break;
+        if (pinA && pin[b]) continue;
+        // Cards with near-parallel face normals never intersect in sat();
+        // skipping them here avoids queueing thousands of coplanar sky pairs.
+        const oB = b * 9, bnx = A[oB + 6], bny = A[oB + 7], bnz = A[oB + 8];
+        const cx = any * bnz - anz * bny, cy = anz * bnx - anx * bnz, cz = anx * bny - any * bnx;
+        if (cx * cx + cy * cy + cz * cz < par2) continue;
+        const lim = ra + RAD[b] + GAP;
+        const dy = P[b].y - pay;
+        if (dy > lim || dy < -lim) continue;
+        const dz = P[b].z - paz;
+        if (dz > lim || dz < -lim) continue;
+        const dx = P[b].x - pax;
+        if (dx * dx + dy * dy + dz * dz > lim * lim) continue;
         pairs.push(a, b);
       }
     }
@@ -867,7 +888,8 @@ function start(cards, renderer, canvas, MC, bird) {
   }
   function setMode(m, quiet) {
     if (!L[m]) return;
-    for (let i = 0; i < N; i++) leave(i, state.mode);
+    if (state.mode !== "sky") for (let i = 0; i < N; i++) leave(i, state.mode);
+    else ex.fill(0);
     state.mode = m;
     const now = state.t, f = state.f;
     const rank = L[m].rank || ((i) => Math.min(Math.abs(i - f), 30));
@@ -1269,15 +1291,24 @@ function start(cards, renderer, canvas, MC, bird) {
         // in its place: the layout carries it, and no two places cross
         P[i].copy(out.p); Q[i].copy(out.q);
         S[i] = mix(S[i], out.s, 1 - Math.exp(-dt * 10));
+      } else if (out.s < 0.01 && i !== state.held) {
+        // going out of sight: shrink cleanly all the way to zero in place
+        // (instead of stopping at 0.03 > collide's 0.02 threshold, which left
+        // thousands of vanishing sky cards flying through collide() at S≈0.028).
+        ex[i] = 0;
+        V[i].set(0, 0, 0);
+        if (S[i] > 0.005) {
+          S[i] = mix(S[i], 0, 1 - Math.exp(-dt * 18));
+        } else {
+          S[i] = 0;
+          P[i].copy(out.p); Q[i].copy(out.q);
+          pin[i] = 1; gone[i] = 0; stall[i] = 0;
+        }
       } else if (ex[i] > 0) {
         // out of its place first, straight, unturned
         const st = Math.min(ex[i], dt * 3.4);
         P[i].addScaledVector(EX[i], st); ex[i] -= st;
         V[i].copy(EX[i]).multiplyScalar(3.4);
-      } else if (out.s < 0.01 && S[i] > 0.03 && i !== state.held) {
-        // going out of sight: it shrinks where it is first
-        S[i] = mix(S[i], 0, 1 - Math.exp(-dt * 14));
-        V[i].set(0, 0, 0);
       } else if (state.t >= due[i] || i === state.held) {
         // on its way: it makes for a point out from its place along the way
         // in, and once lined up and turned to it, slides in
