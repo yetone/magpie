@@ -416,6 +416,8 @@ function start(cards, renderer, canvas, MC, bird) {
         qe(-0.95, 0, jit[i][2] * 0.18);
         out.s = skyS; out.sh = 1;
       },
+      // bloom radially outward from the galaxy's exact centre (0, 0, 0)
+      rank(i) { return Math.sqrt((i + 0.6) / N) * 35; },
     },
   };
 
@@ -892,6 +894,21 @@ function start(cards, renderer, canvas, MC, bird) {
     else ex.fill(0);
     state.mode = m;
     const now = state.t, f = state.f;
+    // Hidden cards entering sky start from the exact disc centre (0, 0, 0)
+    // instead of the previous layout's off-centre stack (e.g. book's right
+    // page at +g = +0.58), so the galaxy blooms symmetrically from the true
+    // centre outward (chen 2026-12-21-B16).
+    if (m === "sky" && !quiet && !still) {
+      for (let i = 0; i < N; i++) {
+        if (S[i] <= 0.03 && i !== state.held) {
+          L.sky.at(i);
+          P[i].set(0, 0, 0);
+          Q[i].copy(out.q);
+          V[i].set(0, 0, 0);
+          ex[i] = 0;
+        }
+      }
+    }
     const rank = L[m].rank || ((i) => Math.min(Math.abs(i - f), 30));
     for (let i = 0; i < N; i++) due[i] = quiet || still ? now : now + rank(i) * (L[m].rank ? 0.013 : 0.018);
     pin.fill(0); tok.fill(0); stall.fill(0);
