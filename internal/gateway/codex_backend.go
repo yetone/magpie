@@ -523,7 +523,7 @@ func canSeal(id string) bool {
 	if err != nil || p == nil {
 		return true
 	}
-	if p.Account != nil {
+	if p.Account != nil && !p.IsPlugin() {
 		return p.Account.Agent == "codex"
 	}
 	return provider.CodexMaySeal(*p)

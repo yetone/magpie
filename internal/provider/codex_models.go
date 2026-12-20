@@ -1329,11 +1329,12 @@ func CodexSeals(m *catalog.Model, e Entry, members func(id string) []Member) {
 }
 
 // CodexMaySeal says p is a no-sign-in Responses relay that can seal a
-// Codex lead's subagent task. OpenCode Go speaks Responses too, but its
-// gateway serves other vendors' models and does not use ChatGPT's task
-// encryption.
+// Codex lead's subagent task, or a plugin's provider whose config hook
+// says its upstream seals them (PluginSeals, #10456). OpenCode Go speaks
+// Responses too, but its gateway serves other vendors' models and does
+// not use ChatGPT's task encryption.
 func CodexMaySeal(p Provider) bool {
-	return p.Account == nil && p.ID != "" && p.Base(Responses) != "" && p.Preset != "opencode-go" && !p.atOpenCodeGo()
+	return (p.Account == nil || p.PluginSeals()) && p.ID != "" && p.Base(Responses) != "" && p.Preset != "opencode-go" && !p.atOpenCodeGo()
 }
 
 // codexFastTier is Fast's service tier as Codex sends it.

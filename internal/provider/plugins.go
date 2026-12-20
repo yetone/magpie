@@ -199,6 +199,13 @@ func (p Provider) PluginTakesDeferred() bool {
 	return p.IsPlugin() && p.Account.plugin.DeferredTools
 }
 
+// PluginSeals is whether p is a plugin's provider whose config hook says
+// its upstream seals a Codex lead's subagent tasks as the ChatGPT backend
+// does and opens them again (plugin.Provider.Seals, #10456).
+func (p Provider) PluginSeals() bool {
+	return p.IsPlugin() && p.Account.plugin.Seals
+}
+
 // PluginPassesThrough is whether p is a plugin's provider whose config
 // hook says its upstream wants the agent's request as the agent sent it
 // (plugin.Provider.Passthrough).

@@ -253,11 +253,17 @@ type Provider struct {
 	Passthrough bool `json:"passthrough,omitempty"`
 	// Compaction declares support for Responses compaction_trigger and sealed items.
 	// The user still enables it with provider.Provider.NativeCompaction.
-	Compaction bool    `json:"compaction,omitempty"`
-	SignedIn   bool    `json:"signedIn"`
-	AuthType   string  `json:"authType"`
-	AccountID  string  `json:"accountId"`
-	Models     []Model `json:"models"`
+	Compaction bool `json:"compaction,omitempty"`
+	// Seals says the provider's upstream seals a Codex V2 lead's subagent
+	// tasks as the ChatGPT backend does and opens them again on any of its
+	// accounts (encrypted_function_args, an agent_message's
+	// encrypted_content): its config hook set seals on it. A sealed task
+	// then goes back to it as to a relay of that backend (#10456).
+	Seals     bool    `json:"seals,omitempty"`
+	SignedIn  bool    `json:"signedIn"`
+	AuthType  string  `json:"authType"`
+	AccountID string  `json:"accountId"`
+	Models    []Model `json:"models"`
 	// ListKept says Models are the last good list, kept because this
 	// answer fell back (keepListed). The relist loop asks soon once, then
 	// leaves a plugin that keeps falling back on its normal interval.

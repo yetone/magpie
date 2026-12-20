@@ -2805,6 +2805,10 @@ async function info(id, key, strict, limit, quiet, signal, refresh, local) {
     // which magpie then relays without a change of its own
     passthrough: cfg?.passthrough === true,
     compaction: cfg?.compaction === true,
+    // magpie's own field: the provider's upstream seals a Codex lead's
+    // subagent tasks as the ChatGPT backend does and opens them again, so
+    // a sealed task goes back to it (#10456)
+    seals: cfg?.seals === true,
     models: {},
   }
   if (md) for (const m of Object.values(md.models ?? {})) out.models[m.id] = fromModelsDev(md, m)
@@ -3492,6 +3496,7 @@ function rowOf(id, a, keys, stored, p, own) {
     deferredTools: p.deferredTools === true,
     passthrough: p.passthrough === true,
     compaction: p.compaction === true,
+    seals: p.seals === true,
     maxConcurrency: concurrencyOf(a),
     maxAccounts: atOnceOf(a),
     signedIn: keys.length > 0,
