@@ -31,6 +31,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/filelock"
 	"github.com/yetone/magpie/internal/settings"
@@ -42,7 +43,7 @@ import (
 // process, and turn it off.
 var LeaveOutSelf = true
 
-func remoteSelfPath() string { return filepath.Join(settings.Dir(), "remote-self.json") }
+func remoteSelfPath() string { return appdir.Join(settings.Dir(), "remote-self.json") }
 
 var remoteSelfMu = filelock.Mutex{Path: func() string { return remoteSelfPath() + ".lock" }}
 

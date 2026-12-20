@@ -779,10 +779,10 @@ func CodexAPIKeySignedIn() bool {
 // signed-in account's identity next to much else.
 func claudeProfilePath() string {
 	if dir := appdir.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
-		return filepath.Join(dir, ".claude.json")
+		return appdir.Join(dir, ".claude.json")
 	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".claude.json")
+	return appdir.Join(home, ".claude.json")
 }
 
 func readClaudeProfile() (map[string]any, error) {

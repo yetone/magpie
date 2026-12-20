@@ -25,7 +25,7 @@ func CodexHomeIn(home string) string {
 	if d := Getenv("CODEX_HOME"); d != "" {
 		return d
 	}
-	return filepath.Join(home, ".codex")
+	return Join(home, ".codex")
 }
 
 // CodexHomes are every Codex folder of the user's on this computer:

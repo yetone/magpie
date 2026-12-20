@@ -36,6 +36,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/beat"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/filelock"
@@ -262,7 +263,7 @@ func lockAuth() func() {
 	}
 }
 
-func listPath() string { return filepath.Join(settings.Dir(), "plugins.json") }
+func listPath() string { return appdir.Join(settings.Dir(), "plugins.json") }
 
 // ListPath is plugins.json's path.
 func ListPath() string { return listPath() }
@@ -568,7 +569,7 @@ func listStamp() string {
 	dir := Dir()
 	var buf [128]byte
 	b := buf[:0]
-	for _, p := range [...]string{listPath(), filepath.Join(dir, "package.json"), filepath.Join(dir, "bun.lock"), filepath.Join(dir, "bun.lockb")} {
+	for _, p := range [...]string{listPath(), appdir.Join(dir, "package.json"), appdir.Join(dir, "bun.lock"), appdir.Join(dir, "bun.lockb")} {
 		if fi, err := os.Stat(p); err == nil {
 			b = strconv.AppendInt(b, fi.ModTime().UnixNano(), 10)
 			b = append(b, ' ')

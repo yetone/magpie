@@ -125,7 +125,7 @@ func GrokHome() string {
 		return h
 	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".grok")
+	return appdir.Join(home, ".grok")
 }
 
 // grokCredential is the CLI's sign-in, as its auth.json keeps it.

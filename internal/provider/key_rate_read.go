@@ -32,6 +32,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/magpie/internal/appdir"
 )
 
 // sub2APIKeyBilling is sub2api's query for the rate a key's group bills at
@@ -147,7 +149,7 @@ var keyRates struct {
 	path string                 // the file m was read from
 }
 
-func keyRatesPath() string { return filepath.Join(filepath.Dir(Path()), "key-rates.json") }
+func keyRatesPath() string { return appdir.Join(filepath.Dir(Path()), "key-rates.json") }
 
 func keyRateKey(providerID, keyID string) string {
 	return providerID + " " + strings.ToLower(keyID)

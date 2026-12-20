@@ -35,6 +35,9 @@ func ZCodeHomeOn(goos, home string) string {
 	return h
 }
 
+// zcodeSetting is ZCode's settings file, under the home folder.
+var zcodeSetting = filepath.Join(".zcode", "v2", "setting.json")
+
 // ZCodeDataIn is the folder ZCode (Zhipu's desktop app) keeps its .zcode
 // data in, with home as the user's home folder: the home folder, unless the
 // user moved it in ZCode's settings (数据存储路径, "data storage path").
@@ -51,7 +54,7 @@ func ZCodeDataIn(home string) string {
 	var s struct {
 		DataBaseDir any `json:"dataBaseDir"`
 	}
-	b, err := os.ReadFile(filepath.Join(home, ".zcode", "v2", "setting.json"))
+	b, err := os.ReadFile(Join(home, zcodeSetting))
 	if err != nil || json.Unmarshal(b, &s) != nil {
 		return home
 	}
