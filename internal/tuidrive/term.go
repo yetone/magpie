@@ -275,10 +275,7 @@ func (a *asks) read(n int) (d []byte, says []string) {
 // a test feeds a recorded screen.
 func (t *Term) Feed(d []byte) {
 	t.mu.Lock()
-	t.screen = append(t.screen, d...)
-	if len(t.screen) > 256<<10 {
-		t.screen = append([]byte(nil), t.screen[len(t.screen)-128<<10:]...)
-	}
+	t.screen = keepDrawn(t.screen, d)
 	if t.grid == nil {
 		t.grid = NewGrid(Cols, Rows)
 	}
@@ -291,6 +288,30 @@ func (t *Term) Feed(d []byte) {
 	case t.changed <- struct{}{}:
 	default:
 	}
+}
+
+// screenMax is the most of what was drawn Plain reads, and screenKeep
+// what is kept of it when that is passed.
+const (
+	screenMax  = 256 << 10
+	screenKeep = 128 << 10
+)
+
+// keepDrawn is screen with d drawn after it, its last screenKeep bytes
+// once it passes screenMax. They are moved to the front of the same
+// array: an agent redrawing a spinner passes screenMax about once a
+// second, and a new array each time, grown again by append up to
+// screenMax, was ~1MB of garbage a second. An array grown far past
+// screenMax by one large piece is let go.
+func keepDrawn(screen, d []byte) []byte {
+	screen = append(screen, d...)
+	if len(screen) <= screenMax {
+		return screen
+	}
+	if cap(screen) > 2*screenMax {
+		return append(make([]byte, 0, screenMax+screenMax/4), screen[len(screen)-screenKeep:]...)
+	}
+	return screen[:copy(screen, screen[len(screen)-screenKeep:])]
 }
 
 // Locked runs f under the lock the screen is kept under, which OnDraw and
