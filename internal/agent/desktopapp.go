@@ -292,9 +292,28 @@ var appFolders = func() []string {
 // the developer's own /Applications, and on a Mac with DeepSeek Harness.app
 // installed dsh's CLI was never missing (#1823, mdwsk88). Every reader of a
 // Mac's installed apps takes its folders from here.
+//
+// What it gives is shared, so read only: discovery asks for them dozens of
+// times each time the agents are listed, and each made them again (three
+// allocations), so the last home's are kept, for the root SystemDirs had.
 func macAppFolders(home string) []string {
-	return append(proc.SystemDirs("/Applications"), filepath.Join(home, "Applications"))
+	root := proc.SystemRoot()
+	if f := lastMacFolders.Load(); f != nil && f.home == home && f.root == root {
+		return f.dirs
+	}
+	dirs := slices.Clip(append(proc.SystemDirs("/Applications"), filepath.Join(home, "Applications")))
+	lastMacFolders.Store(&macFolders{home: home, root: root, dirs: dirs})
+	return dirs
 }
+
+// macFolders are macAppFolders' last answer, for its home and the root
+// SystemDirs had.
+type macFolders struct {
+	home, root string
+	dirs       []string
+}
+
+var lastMacFolders syncatomic.Pointer[macFolders]
 
 // windowsStorePackages lists the package full names registered for the
 // current user on Windows, nil elsewhere; a var so a test can give its own.

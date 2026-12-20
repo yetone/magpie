@@ -41,6 +41,11 @@ const sandboxVar = "MAGPIE_TEST_SANDBOX"
 // nothing of the machine's own (its folders, its registry) is read.
 func Isolated() bool { return os.Getenv(sandboxVar) != "" }
 
+// SystemRoot is where SystemDirs puts the machine's own paths: "" as they
+// are, else the isolated test's home they lie under. What is made from
+// SystemDirs may be kept while it stays the same.
+func SystemRoot() string { return os.Getenv(sandboxVar) }
+
 // SystemDirs are paths of the machine's own, outside any home (Homebrew's
 // /opt/homebrew/bin, /usr/local/bin, an app in /Applications, the
 // registry's PATH), as discovery looks in them: as they are, except in a
