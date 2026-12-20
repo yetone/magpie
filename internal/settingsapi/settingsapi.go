@@ -30,7 +30,7 @@ var Keys = []string{
 	// Appearance
 	"theme", "contrast", "accent", "colorblind", "reduceMotion", "noBird", "noSavings", "lang", "uiFont", "codeFont", "fallbackFont",
 	// the tray, the Dock and this computer
-	"tray", "dock", "dockWindow", "dockNever", "lightweight", "gpuRendering", "keepAwake", "keepAwakeDisplay",
+	"tray", "trayNoActivity", "dock", "dockWindow", "dockNever", "lightweight", "gpuRendering", "keepAwake", "keepAwakeDisplay",
 	"noWSLAgents", "sessionTerminal", "signInLinkOnly", "quitNoAsk", "restoreOnQuit", "name",
 	// the menu bar's allowance cards
 	"trayUsages", "trayUsage", "trayUsageEvery", "trayNoLogos", "trayAnthropicMark", "trayNoBird", "trayNoNumber", "trayPace", "trayNoCost", "trayWindows",

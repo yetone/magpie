@@ -1441,6 +1441,15 @@ logos row, shows On by default; Off posts `trayNoBird: true`, a save of
 another setting keeps it, On posts it back; no click moves the page, and there
 is no row with no card picked nor off a Mac; in English and Chinese.
 
+`tray-activity.test.cjs` turns the menu bar bird's requests in progress
+off and on in Settings (normalcoder_ on X): on a Mac the Tray icon shows requests
+in progress row, under Click the tray icon to, shows On by
+default with a plain label and no description line; Off posts
+`trayNoActivity: true`, a save of another setting keeps it, On posts it
+back; a file with it off reads Off, and the row is hidden off a Mac. In
+every language at 980px and 420px on Chromium and WebKit; `BROWSER` narrows
+a run.
+
 `tray-cell-click.test.cjs` checks menu-bar quota navigation in the panel
 and main window: selecting Allowances/Overview, scrolling to and highlighting
 the matching account or balance, and keeping a click pending while quotas

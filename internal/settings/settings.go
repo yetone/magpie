@@ -163,6 +163,12 @@ type Settings struct {
 	WallpaperFile string `json:"wallpaperFile,omitempty"`
 	Lang          string `json:"lang,omitempty"` // system | en | zh
 	Tray          string `json:"tray,omitempty"` // what clicking the tray icon opens: panel | window
+	// TrayNoActivity keeps the Mac menu bar's bird as it is while the
+	// gateway has requests in flight; off by default, the bird shows them
+	// (normalcoder_ on X: whether anything is running, without opening
+	// Routing). This computer's own (KeepOwn), as the menu bar's other
+	// choices are.
+	TrayNoActivity bool `json:"trayNoActivity,omitempty"`
 	// PanelShortcut is the key combination that opens the tray's quick
 	// panel from any app (ben hanks on Discord), as Wails names it
 	// ("Cmd+Shift+M"); "" is none, the default, so nothing clashes until
@@ -2664,6 +2670,7 @@ func (s *Settings) KeepOwn(cur Settings) {
 	s.WindowAt, s.OnTop = cur.WindowAt, cur.OnTop
 	s.TrayUsages, s.TrayUsage, s.TrayUsageEvery, s.TrayNoLogos, s.TrayNoBird, s.TrayPace, s.TrayNoCost = cur.TrayUsages, cur.TrayUsage, cur.TrayUsageEvery, cur.TrayNoLogos, cur.TrayNoBird, cur.TrayPace, cur.TrayNoCost
 	s.TrayWindows, s.TrayNoNumber, s.TrayCurrency, s.TrayAnthropicMark = cur.TrayWindows, cur.TrayNoNumber, cur.TrayCurrency, cur.TrayAnthropicMark
+	s.TrayNoActivity = cur.TrayNoActivity
 	s.GatewayMode = cur.GatewayMode
 	s.NoWSLAgents = cur.NoWSLAgents
 	s.QuotaReads, s.QuotaEvery = cur.QuotaReads, cur.QuotaEvery

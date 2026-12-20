@@ -2278,6 +2278,10 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		if (in.Dock != cur.Dock || in.DockWindow != cur.DockWindow || in.DockNever != cur.DockNever) && onDock != nil {
 			onDock(in)
 		}
+		// the bird showing requests in flight, or not, from now
+		if in.TrayNoActivity != cur.TrayNoActivity && onTrayBusy != nil {
+			onTrayBusy()
+		}
 		// the cards the menu bar shows, any of them (TrayUsage is only the first),
 		// how often, with their logos or not (Claude's or Anthropic's), beside the bird or not, as
 		// Windows' icon or not, and

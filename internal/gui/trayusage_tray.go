@@ -177,7 +177,7 @@ func (p *trayPaint) put(s settings.Settings, lang string, cards []provider.Subsc
 			if p.drawn {
 				p.drawn = false
 				trayImageHide()
-				h.tray.SetTemplateIcon(trayIcon)
+				h.tray.SetTemplateIcon(h.restFrame())
 			}
 			h.tray.SetLabel(label)
 		}
@@ -196,7 +196,7 @@ func (p *trayPaint) put(s settings.Settings, lang string, cards []provider.Subsc
 	// second when nothing shown has changed (trayServedGap).
 	if len(cells) > 0 && (!served || now != p.drawnAs) {
 		p.drawnAs = now
-		bird := trayIcon
+		bird := h.restFrame() // held while requests are in flight
 		if s.TrayNoBird {
 			bird = nil // the cards alone
 		}

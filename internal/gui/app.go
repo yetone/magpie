@@ -85,6 +85,13 @@ type host struct {
 	// flapping is set while the tray bird plays its flap, so a second
 	// click in it doesn't start another over it
 	flapping atomic.Bool
+	// birdActive is set while the bird is held to show requests in flight
+	// (traybusy.go), which a flap ends on and the menu bar's cards draw;
+	// birdMu orders setting it, busyMu starting and stopping what follows
+	// them (busyStop closed stops it, busyDone closed once it has)
+	birdActive         atomic.Bool
+	birdMu, busyMu     sync.Mutex
+	busyStop, busyDone chan struct{}
 
 	panelHeight int          // the panel's, in points
 	panelPage   int          // what its page last asked for, in CSS pixels
@@ -733,6 +740,10 @@ func Run(version string, showMain bool, link string) error {
 		}
 	}
 	h.watchTrayUsage()
+	// the bird shows requests in flight (traybusy.go), and follows
+	// Settings' choice of it at once
+	onTrayBusy = func() { go h.followTrayBusy() }
+	onTrayBusy()
 	h.startPanelKey(before)
 	// Omarchy's bar shows magpie once: as its widget (Settings → Bar
 	// icon) or as the tray's item, not both
@@ -925,12 +936,12 @@ func instanceID() string {
 }
 
 // flap plays trayFlap on the tray icon, a frame every 30ms as they were
-// drawn — the .9s of the header logo's flap — and ends on the still bird.
+// drawn — the .9s of the header logo's flap — and ends on the bird at
+// rest: still, or held while requests are in flight (restFrame).
 func (h *host) flap() {
 	if !h.flapping.CompareAndSwap(false, true) {
 		return
 	}
-	defer h.flapping.Store(false)
 	names, _ := fs.Glob(trayFlap, "trayflap/*.png")
 	for _, n := range names {
 		b, err := trayFlap.ReadFile(n)
@@ -940,7 +951,12 @@ func (h *host) flap() {
 		h.setBird(b)
 		time.Sleep(30 * time.Millisecond)
 	}
-	h.setBird(trayIcon)
+	// let go first, then read the pose: one changed meanwhile either saw
+	// the flap over and set itself, or is read here
+	h.flapping.Store(false)
+	h.birdMu.Lock()
+	defer h.birdMu.Unlock()
+	h.setBird(h.restFrame())
 }
 
 // setBird sets a frame of the bird: in the menu bar's image while it shows

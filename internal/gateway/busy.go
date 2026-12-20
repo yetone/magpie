@@ -49,6 +49,10 @@ func (s *Server) Busy() Busy {
 	return b
 }
 
+// InFlight is how many of the agents' requests are in flight (Busy's
+// Requests), read from its counter alone: no lock a request takes.
+func (s *Server) InFlight() int { return int(s.inFlight.Load()) }
+
 // awakeState is what awake.Keep holds sleep off for: the agents' requests
 // in flight and when the last ended, the turns running a tool their last
 // reply asked for, and whether other computers reach the gateway — shared
@@ -154,7 +158,9 @@ func (s *Server) counted(h http.Handler) http.Handler {
 			h.ServeHTTP(w, r)
 			return
 		}
-		s.inFlight.Add(1)
+		if s.inFlight.Add(1) == 1 {
+			busyEdged()
+		}
 		r, done := s.active.add(r)
 		shut := func() {}
 		if f := inflightOf(r.Context()); f != nil {
@@ -184,10 +190,33 @@ func (s *Server) counted(h http.Handler) http.Handler {
 			}
 			if s.inFlight.Add(-1) == 0 {
 				s.armRelease(s.idle.restFor())
+				busyEdged()
 			}
 		}()
 		h.ServeHTTP(w, r)
 	})
+}
+
+// busyEdge is told when a gateway's first request goes in flight and when
+// its last ends: the Mac's menu bar bird, which shows requests in flight
+// (gui/traybusy.go). It runs on the request's goroutine, so it must not
+// block; it is called on those two edges only, never on a request that
+// starts or ends beside others. Nil, the default, costs a load.
+var busyEdge atomic.Pointer[func()]
+
+// OnBusyEdge sets what is told of the edges (busyEdge); nil stops it.
+func OnBusyEdge(f func()) {
+	if f == nil {
+		busyEdge.Store(nil)
+		return
+	}
+	busyEdge.Store(&f)
+}
+
+func busyEdged() {
+	if f := busyEdge.Load(); f != nil {
+		(*f)()
+	}
 }
 
 // busyCounters are the Server's counts for Busy.

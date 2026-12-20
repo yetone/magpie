@@ -38,6 +38,11 @@ window.drawFallbackFont = function drawFallbackFont(s) {
 
 window.drawGeneralMore = function drawGeneralMore(s, keep) {
   sayNoNamesInSettings();
+  // Tray icon shows requests in progress (normalcoder_ on X): the
+  // menu bar's bird held mid-flap while the gateway has requests in
+  // flight (traybusy.go). The Mac's alone (body.mac).
+  $("#trayActivityRow").hidden = !document.body.classList.contains("mac");
+  $("#trayActivitySegs").replaceChildren(segsOO(!s.trayNoActivity, (on) => savePrefs({ ...keep, trayNoActivity: !on })));
   // Linux's app alone: whether WebKitGTK draws on the GPU, read at the
   // next start (webkit_linux.go; ZDegress on X). Unchosen it follows
   // magpie's pick, and a choice equal to it is saved as none, so a
