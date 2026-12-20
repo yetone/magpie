@@ -24,7 +24,10 @@ import (
 // ones. Ordinary writing doesn't come near it, even when lines repeat:
 // code, a table, a list or a log differs from line to line in its names,
 // numbers and cells, and a unit with no word in it (a brace, a rule, a
-// row of 0x00 or of numbers) isn't counted at all. The cycle need not be exact,
+// row of 0x00 or of numbers) isn't counted at all, though numbers that
+// change from line to line, the cells of a table written a tag a line,
+// count as the different units they would be on their tags' line
+// (unitCycle.dataDistinct). The cycle need not be exact,
 // as the reporter's wasn't ("Here." "Produce." one round, "Final." or
 // "Producing." the next).
 // An exact cycle is found separately when old, different writing still
@@ -950,7 +953,7 @@ func (r *unitRun) end() (loopTrip, bool) {
 	}
 	r.stop, r.lettered = false, false
 	sum, ok := unitKeyHashBytes(raw)
-	r.cycle.addBytes(raw, ok)
+	r.cycle.addBytes(raw, ok, !ok && hasDigitBytes(raw))
 	if !ok {
 		r.resetCur()
 		return loopTrip{}, false
@@ -1000,6 +1003,11 @@ func (r *unitRun) end() (loopTrip, bool) {
 		return loopTrip{}, false
 	}
 	if r.n < loopWindow {
+		return loopTrip{}, false
+	}
+	if r.cycle.dataDistinct(loopDistinct - len(r.counts)) {
+		// markup whose cells are numbers on lines of their own: the tags
+		// repeat, the data between them doesn't (rgb_cn on X)
 		return loopTrip{}, false
 	}
 	all := make([]*unitCount, 0, len(r.counts))
@@ -1073,9 +1081,14 @@ func trimSpaceBytes(b []byte) []byte {
 // enough here: lines can share a prefix but change in their final cells.
 // Non-word units count too, so changing numbers or code-only lines break
 // the cycle rather than disappear from the comparison.
+//
+// data marks a unit with no word but a digit in it (a number, a price, a
+// date, 0x1f): left out of the low-diversity window like any unit with no
+// word, but a different one each time is progress (dataDistinct).
 type unitCycle struct {
 	ring  [loopWindow]uint64
 	words [loopWindow]bool
+	data  [loopWindow]bool
 	n     int
 }
 
@@ -1085,18 +1098,75 @@ func (c *unitCycle) add(raw string, word bool) {
 		return
 	}
 	slot := c.n & loopWindowMask
-	c.ring[slot], c.words[slot] = fnv64aString(s), word
+	c.ring[slot], c.words[slot], c.data[slot] = fnv64aString(s), word, false
 	c.n++
 }
 
-func (c *unitCycle) addBytes(raw []byte, word bool) {
+func (c *unitCycle) addBytes(raw []byte, word, data bool) {
 	s := trimSpaceBytes(raw)
 	if len(s) == 0 {
 		return
 	}
 	slot := c.n & loopWindowMask
-	c.ring[slot], c.words[slot] = fnv64aBytes(s), word
+	c.ring[slot], c.words[slot], c.data[slot] = fnv64aBytes(s), word, data
 	c.n++
+}
+
+// dataDistinct says whether the last loopWindow units hold more than room
+// different data units (unitCycle.data). A line with a word and a number,
+// "<td>42</td>" or "1. Check it.", is a different unit for each number, so
+// a table or a list written that way is never among a few; written with
+// each number on a line of its own between tags ("<td>", "42", "</td>"),
+// only its tags were counted, and an HTML table, a JSX list or an XML
+// dump of numbers read as a loop of its tags (rgb_cn on X). Its numbers
+// count toward the different units here, as they would on the tags' line.
+// A loop's own lines with no word in them, a rule, a brace or the same
+// number, add one or none.
+func (c *unitCycle) dataDistinct(room int) bool {
+	if room < 0 {
+		return true
+	}
+	var seen [loopDistinct + 1]uint64
+	k := 0
+	for j := range min(c.n, loopWindow) {
+		slot := (c.n - 1 - j) & loopWindowMask
+		if !c.data[slot] {
+			continue
+		}
+		h := c.ring[slot]
+		i := 0
+		for i < k && seen[i] != h {
+			i++
+		}
+		if i < k {
+			continue
+		}
+		if k >= room {
+			return true
+		}
+		seen[k] = h
+		k++
+	}
+	return false
+}
+
+// hasDigitBytes says whether b has a digit in it.
+func hasDigitBytes(b []byte) bool {
+	for i := 0; i < len(b); {
+		if c := b[i]; c < utf8.RuneSelf {
+			if c >= '0' && c <= '9' {
+				return true
+			}
+			i++
+			continue
+		}
+		c, size := utf8.DecodeRune(b[i:])
+		if unicode.IsDigit(c) {
+			return true
+		}
+		i += size
+	}
+	return false
 }
 
 func (c *unitCycle) period() (int, int) {
