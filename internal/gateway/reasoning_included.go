@@ -21,8 +21,9 @@ package gateway
 // to be counted as the ones before it were. A reply naming another
 // context, a reasoning object naming none (the default, current_turn) or
 // a translated reply takes the claim back; a reply with no reasoning
-// object leaves what was known. A ChatGPT account's turns are as they were: the
-// backend's own reply and Codex's Lite catalog say it there.
+// object leaves what was known. A ChatGPT account's turns say what the
+// backend's own reply says (heardReplyFor passes its header on), and its
+// conversation's socket upgrade says the backend's last word, kept here.
 //
 // On Codex's socket the upgrade's reply carries it for the conversation
 // (its thread, codexThreadOf) as its last turn went, as kept here.
@@ -222,6 +223,13 @@ func codexAsked(r *http.Request, agent string, from provider.Protocol) bool {
 	return from == provider.Responses && (agent == "codex" || fromCodex(r.Header))
 }
 
+// saidHeader is whether the try's reply has header k, once it is settled.
+func (h *holdWriter) saidHeader(k string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.header.Get(k) != ""
+}
+
 // claimReasoning puts the header on a Codex try's reply when the
 // candidate's model said, the last time, that its usage counts every
 // turn's reasoning: as a note, which goes with an early keepalive too.
@@ -238,9 +246,11 @@ func claimReasoning(hw *holdWriter, r *http.Request, agent string, from provider
 
 // heardReasoning keeps what a Codex try's answer said of its context: a
 // Responses reply's reasoning.context (usage.reasoningContext), or a
-// translated one's nothing. A conversation's own turn (ownTurn) notes
-// the model it went to, and the socket it came on what magpie says now.
-func heardReasoning(r *http.Request, agent, kind string, from provider.Protocol, c candidate, to provider.Protocol, u Usage) {
+// translated one's nothing; on a ChatGPT account, whether the backend's
+// reply said the header itself (backendSaid, passed on to Codex by
+// heardReplyFor). A conversation's own turn (ownTurn) notes the model it
+// went to, and the socket it came on what magpie says now.
+func heardReasoning(r *http.Request, agent, kind string, from provider.Protocol, c candidate, to provider.Protocol, u Usage, backendSaid bool) {
 	// another client's conversation is none of Codex's: each new one,
 	// noted, wrote the whole file again, and a gateway serving agents that
 	// send a session header wrote it on nearly every request
@@ -250,6 +260,18 @@ func heardReasoning(r *http.Request, agent, kind string, from provider.Protocol,
 	thread := ""
 	if ownTurn(kind) {
 		thread = codexThreadOf(r.Header)
+	}
+	if c.p.Account != nil && c.p.Account.Agent == "codex" {
+		// the backend says it on the HTTP reply, which Codex over HTTP is
+		// passed; Codex's socket to magpie reads it on the upgrade alone,
+		// so it is kept as a relay's word is, for the next upgrade of the
+		// conversation to say it (Mashiro77777777 on X)
+		key := reasonedKey(c.p, c.model)
+		reasonedHeard(thread, key, &backendSaid)
+		if t, ok := r.Context().Value(reasonedTurnKey{}).(*reasonedTurn); ok && ownTurn(kind) {
+			t.set(backendSaid)
+		}
+		return
 	}
 	if !reasonedFor(r, agent, from, c.p) {
 		if thread != "" {

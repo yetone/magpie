@@ -810,9 +810,10 @@ func (w *socketTurnWriter) startStream() {
 }
 
 // headerFrames say what the HTTP route says in the reply's headers, as
-// Codex reads it on a socket: the turn state and the model in
-// response.metadata, the model list's tag in codex.response.metadata,
-// and the account's windows in codex.rate_limits.
+// Codex reads it on a socket: the turn state, the model and the safety
+// buffering pair (read off any event's headers, safety_buffering_for_event
+// in codex-rs) in response.metadata, the model list's tag in
+// codex.response.metadata, and the account's windows in codex.rate_limits.
 func (w *socketTurnWriter) headerFrames() [][]byte {
 	// Codex's own events, which a typed client on the socket reads as
 	// unknown variants and gives up on (as on the HTTP route, the same
@@ -823,7 +824,8 @@ func (w *socketTurnWriter) headerFrames() [][]byte {
 	var out [][]byte
 	meta := map[string]string{}
 	if w.codex {
-		for _, k := range []string{"x-codex-turn-state", "openai-model", "x-reasoning-included"} {
+		for _, k := range []string{"x-codex-turn-state", "openai-model", "x-reasoning-included",
+			"x-codex-safety-buffering-enabled", "x-codex-safety-buffering-faster-model"} {
 			if v := w.h.Get(k); v != "" {
 				meta[k] = v
 			}
