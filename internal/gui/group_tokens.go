@@ -357,12 +357,15 @@ func sumGroupTokens(now time.Time) groupTokens {
 	y, m, d := now.Date()
 	first := time.Date(y, m, d-(groupTokenDays-1), 0, 0, 0, 0, loc)
 	out := groupTokens{Days: make([]string, groupTokenDays), Groups: map[string][]int64{}}
-	index := make(map[string]int, groupTokenDays)
+	// each day as its date's numbers, so a call finds its day without
+	// spelling its date (a string a call, 40k rows a minute)
+	var dates [groupTokenDays]int
 	for i := range groupTokenDays {
-		day := time.Date(y, m, d-(groupTokenDays-1)+i, 0, 0, 0, 0, loc).Format(time.DateOnly)
-		out.Days[i] = day
-		index[day] = i
+		at := time.Date(y, m, d-(groupTokenDays-1)+i, 0, 0, 0, 0, loc)
+		out.Days[i] = at.Format(time.DateOnly)
+		dates[i] = dateNumber(at)
 	}
+	groupOf := groupsOf{}
 	renamed := provider.UsageRenames()
 	starts := creditStarts(creditCards(now), now)
 	// read back to the earliest cycle's start, at most priceDays
@@ -403,7 +406,7 @@ func sumGroupTokens(now time.Time) groupTokens {
 				addSpent(costs, pm, usd, mixOf(r))
 			}
 		}
-		id, ok := savingGroupOf(r.Requested)
+		id, ok := groupOf.of(r.Requested)
 		if !ok {
 			return
 		}
@@ -413,8 +416,8 @@ func sumGroupTokens(now time.Time) groupTokens {
 		m := mix[id][pm]
 		m.plus(mixOf(r))
 		mix[id][pm] = m
-		i, ok := index[r.Time.In(loc).Format(time.DateOnly)]
-		if !ok {
+		i := slices.Index(dates[:], dateNumber(r.Time.In(loc)))
+		if i < 0 {
 			return // before the first day, or a clock ahead of today
 		}
 		days := out.Groups[id]
@@ -428,6 +431,13 @@ func sumGroupTokens(now time.Time) groupTokens {
 	out.Rates = groupRates(models, pricesOf(cycle, days14), mix)
 	out.Costs = groupRates(models, costs, mix)
 	return out
+}
+
+// dateNumber is t's date in its own zone as one number, 20261220 for
+// Dec 20, 2026: what t.Format(time.DateOnly) says, without the string.
+func dateNumber(t time.Time) int {
+	y, m, d := t.Date()
+	return y*10000 + int(m)*100 + d
 }
 
 func addSpent(m map[[2]string]*spent, pm [2]string, credits float64, t tokenMix) {
