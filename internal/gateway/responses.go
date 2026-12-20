@@ -1295,6 +1295,40 @@ func responseInstructions(r *Request) *Request {
 	return &out
 }
 
+// imageURL is an image part's image_url, a string or an object with a url
+// (Chat's spelling, which some clients send a Responses input_image in), and
+// the detail an object names: "", when the part has neither kind's URL.
+func imageURL(raw json.RawMessage) (string, string) {
+	var u string
+	if decodeJSON(raw, &u) == nil {
+		return u, ""
+	}
+	var o struct {
+		URL    string `json:"url"`
+		Detail string `json:"detail"`
+	}
+	decodeJSON(raw, &o)
+	return o.URL, o.Detail
+}
+
+// objectURLIn is whether raw, an image_url that is not a string, is an
+// object with a non-empty string url.
+func objectURLIn(raw []byte) bool {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || raw[0] != '{' {
+		return false
+	}
+	found := false
+	eachMember(raw, func(k, v []byte) bool {
+		if keyIs(k, "url") {
+			found = jsonStringNonEmpty(v)
+			return false
+		}
+		return true
+	})
+	return found
+}
+
 // responsesFactParts reads the part kinds and text of a Responses message for
 // readFacts without unquoting or copying inline image/file payloads.
 func responsesFactParts(raw json.RawMessage) []Part {
@@ -1378,7 +1412,7 @@ func responsesFactParts(raw json.RawMessage) []Part {
 			}
 			out = append(out, Part{Kind: Text, Text: t})
 		case "input_image":
-			if jsonStringNonEmpty(imgRaw) {
+			if jsonStringNonEmpty(imgRaw) || objectURLIn(imgRaw) {
 				out = append(out, Part{Kind: Image})
 			}
 		case "input_file":
@@ -1448,14 +1482,14 @@ func responsesParts(raw json.RawMessage) []Part {
 		return []Part{{Kind: Text, Text: s}}
 	}
 	var items []struct {
-		Type     string `json:"type"`
-		Text     string `json:"text"`
-		ImageURL string `json:"image_url"`
-		Detail   string `json:"detail"`
-		FileData string `json:"file_data"`
-		FileURL  string `json:"file_url"`
-		FileID   string `json:"file_id"`
-		Filename string `json:"filename"`
+		Type     string          `json:"type"`
+		Text     string          `json:"text"`
+		ImageURL json.RawMessage `json:"image_url"`
+		Detail   string          `json:"detail"`
+		FileData string          `json:"file_data"`
+		FileURL  string          `json:"file_url"`
+		FileID   string          `json:"file_id"`
+		Filename string          `json:"filename"`
 		File     struct {
 			FileData string `json:"file_data"`
 			FileID   string `json:"file_id"`
@@ -1474,9 +1508,9 @@ func responsesParts(raw json.RawMessage) []Part {
 		case "input_text", "output_text", "text":
 			out = append(out, Part{Kind: Text, Text: it.Text})
 		case "input_image":
-			if it.ImageURL != "" {
-				im := imagePart(it.ImageURL)
-				im.Detail = it.Detail
+			if u, detail := imageURL(it.ImageURL); u != "" {
+				im := imagePart(u)
+				im.Detail = cmp.Or(it.Detail, detail)
 				out = append(out, im)
 			}
 		case "input_audio":

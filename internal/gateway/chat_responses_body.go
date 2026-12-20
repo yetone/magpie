@@ -274,14 +274,14 @@ func rcParts(content json.RawMessage) (any, error) {
 		return s, nil
 	}
 	var parts []struct {
-		Type     string `json:"type"`
-		Text     string `json:"text"`
-		ImageURL string `json:"image_url"`
-		FileID   string `json:"file_id"`
-		Detail   string `json:"detail"`
-		FileData string `json:"file_data"`
-		Filename string `json:"filename"`
-		FileURL  string `json:"file_url"`
+		Type     string          `json:"type"`
+		Text     string          `json:"text"`
+		ImageURL json.RawMessage `json:"image_url"`
+		FileID   string          `json:"file_id"`
+		Detail   string          `json:"detail"`
+		FileData string          `json:"file_data"`
+		Filename string          `json:"filename"`
+		FileURL  string          `json:"file_url"`
 	}
 	if err := json.Unmarshal(content, &parts); err != nil {
 		return nil, fmt.Errorf("content is neither text nor a list of parts: %v", err)
@@ -292,12 +292,13 @@ func rcParts(content json.RawMessage) (any, error) {
 		case "input_text", "output_text", "text":
 			out = append(out, map[string]any{"type": "text", "text": p.Text})
 		case "input_image":
-			if p.ImageURL == "" {
+			u, detail := imageURL(p.ImageURL)
+			if u == "" {
 				return nil, fmt.Errorf("an image by file_id can't be sent on /v1/chat/completions; send it as a URL or data URL")
 			}
-			img := map[string]any{"url": p.ImageURL}
-			if p.Detail != "" {
-				img["detail"] = p.Detail
+			img := map[string]any{"url": u}
+			if detail = cmp.Or(p.Detail, detail); detail != "" {
+				img["detail"] = detail
 			}
 			out = append(out, map[string]any{"type": "image_url", "image_url": img})
 		case "input_file":

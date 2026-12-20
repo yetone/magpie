@@ -372,7 +372,7 @@ func decisionsText(raw json.RawMessage, where string, image func(where, url stri
 		Text     string          `json:"text"`
 		Refusal  string          `json:"refusal"`
 		Data     json.RawMessage `json:"data"`
-		ImageURL string          `json:"image_url"`
+		ImageURL json.RawMessage `json:"image_url"`
 	}
 	if err := json.Unmarshal(raw, &parts); err != nil {
 		return "", "", untranslated("%s is neither text nor a list of parts", where)
@@ -395,7 +395,8 @@ func decisionsText(raw json.RawMessage, where string, image func(where, url stri
 			if image == nil {
 				return "", "", untranslated("%s is an image (input_image), which System One has no counterpart for in a question's instructions", at)
 			}
-			if err := image(at, p.ImageURL); err != nil {
+			u, _ := imageURL(p.ImageURL)
+			if err := image(at, u); err != nil {
 				return "", "", err
 			}
 		default:

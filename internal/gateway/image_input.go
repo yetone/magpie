@@ -38,7 +38,7 @@ func hasImage(proto provider.Protocol, body []byte) bool {
 }
 
 // hasUnportableCurrentImage reports a current Responses image with no URL to
-// carry to another protocol. A file_id belongs to the Responses provider that
+// carry to another protocol, its image_url a string or an object with a url. A file_id belongs to the Responses provider that
 // stored it; translating it as a URL or dropping it would mislead the model.
 func hasUnportableCurrentImage(body []byte) bool {
 	missing := errors.New("current image has no portable source")
@@ -364,7 +364,14 @@ func imageSrc(proto provider.Protocol, kind string, block map[string]json.RawMes
 			return "", true
 		}
 		var url string
-		decodePart(block["image_url"], &url, copyAll)
+		if decodePart(block["image_url"], &url, copyAll) != nil {
+			// Chat's spelling, an object with a url, as some clients send it
+			var obj struct {
+				URL string `json:"url"`
+			}
+			decodePart(block["image_url"], &obj, copyAll)
+			url = obj.URL
+		}
 		return url, true
 	case provider.Anthropic:
 		if kind != "image" {
