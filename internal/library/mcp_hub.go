@@ -114,7 +114,20 @@ func (l *Library) hubServerFor(t *Target) *Server {
 	base := strings.TrimRight(gatewayOf(t), "/")
 	id := hubID(t) // twins share one (twins.go)
 	s := &Server{Name: HubEntry, Transport: "http", URL: base + gateway.HubMCPPath + url.PathEscape(id)}
-	if k := agent.KeyAt(base); k != gateway.Token {
+	if hubBridged(t, base) {
+		// the same router through `magpie mcp hub`, which sends the key
+		// itself (browsermcp's bridge)
+		s = &Server{Name: HubEntry, Transport: "stdio", Command: magpieCommand, Args: []string{"mcp", "hub", id}}
+		selfCommand(s)
+		if base != strings.TrimRight(gateway.URL(), "/") {
+			// an agent given a gateway of its own (agent.Agent.Gateway):
+			// that one, where its address would have gone
+			if s.Env == nil {
+				s.Env = map[string]string{}
+			}
+			s.Env["MAGPIE_GATEWAY"] = base
+		}
+	} else if k := agent.KeyAt(base); k != gateway.Token {
 		s.Headers = map[string]string{"Authorization": "Bearer " + k}
 	}
 	if t.MCP != nil && t.MCP.Format == fmtPIDesktop && loopbackBase(base) {
@@ -160,6 +173,81 @@ func (l *Library) hubServerFor(t *Target) *Server {
 		}
 	}
 	return s
+}
+
+// hubBridged says whether t is given the router as a command, `magpie mcp
+// hub <id>` by the path that stays put across updates (selfCommand), in
+// place of its address: Codex on this computer while the proxy settings
+// it reads catch 127.0.0.1 (agent.CodexProxyCatches). Its MCP client
+// sends a server's requests for 127.0.0.1 through HTTP_PROXY or
+// ALL_PROXY unless NO_PROXY names that address, and a proxy that doesn't
+// pass loopback on answers 502 with no body: "unexpected server
+// response: HTTP 502: , when send initialize request" (bxgz233 on X, the
+// ChatGPT app's Codex with all_proxy=socks5://… in the login shell). The
+// command reaches the gateway directly. With no such proxy the entry is
+// the address, and turns back into it once the proxy goes
+// (keepHubBridged).
+func hubBridged(t *Target, base string) bool {
+	return t != nil && t.MCP != nil && t.MCP.Format == fmtCodex && !t.MCP.WSL && t.Agent != nil && t.Agent.WSL == "" &&
+		loopbackBase(base) && codexProxied(t.MCP.Path, base)
+}
+
+// codexProxied is agent.CodexProxyCatches; a var for tests.
+var codexProxied = agent.CodexProxyCatches
+
+// hubShaped says whether e, an entry of Codex's or Claude Code's, is the
+// router's as magpie writes it: its address (gateway.HubMCPPath), or a
+// magpie program serving it (`magpie mcp hub`). Anything else under the
+// router's name is the user's own, and is left as they wrote it.
+func hubShaped(e map[string]any) bool {
+	if u, _ := e["url"].(string); strings.Contains(u, gateway.HubMCPPath) {
+		return true
+	}
+	c, _ := e["command"].(string)
+	var args []string
+	switch a := e["args"].(type) {
+	case []string:
+		args = a
+	case []any:
+		for _, x := range a {
+			v, _ := x.(string)
+			args = append(args, v)
+		}
+	}
+	return c != "" && magpieBinary(c) && len(args) == 3 && args[0] == "mcp" && args[1] == "hub" && args[2] != ""
+}
+
+// hubForms are, by the Codex config file, the target the last sync gave
+// the router to and whether it was given it as the command
+// (hubBridged): keepHubBridged syncs again once that changes.
+var hubForms = struct {
+	sync.Mutex
+	m map[string]hubForm
+}{m: map[string]hubForm{}}
+
+type hubForm struct {
+	t       *Target
+	base    string
+	bridged bool
+}
+
+// keepHubBridged syncs again when a Codex the router was given to now
+// takes the other form of its entry: a proxy set in the login shell, or
+// one taken out, since the last sync (proc.LoginEnv is read again each
+// minute, the system's proxy each 15 seconds).
+func keepHubBridged() {
+	hubForms.Lock()
+	var changed []string
+	for path, f := range hubForms.m {
+		if hubBridged(f.t, f.base) != f.bridged {
+			changed = append(changed, path)
+			delete(hubForms.m, path)
+		}
+	}
+	hubForms.Unlock()
+	if len(changed) > 0 {
+		resync("Codex's proxy changed (" + strings.Join(changed, ", ") + ")")
+	}
 }
 
 // loopbackBase: base is an http(s) address on this computer's loopback.

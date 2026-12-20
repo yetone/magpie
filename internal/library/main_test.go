@@ -35,6 +35,9 @@ func TestMain(m *testing.M) {
 	// Codex given its servers by their commands, as the tests expect;
 	// mcp_run_test.go turns it on
 	runOn = false
+	// and the router as its address: the proxy of the machine the tests
+	// run on is not theirs to read (mcp_hub_bridge_test.go reads a fake)
+	codexProxied = func(string, string) bool { return false }
 	nativeDelivery = false // no test runs an agent's plugin command but its own fake
 	code := testenv.Run(m)
 	forgetProbes()

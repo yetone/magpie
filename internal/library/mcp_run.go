@@ -113,11 +113,14 @@ var runs struct {
 
 // runsFor says whether t's agent is given servers through the gateway at
 // base: Codex on this machine, on magpie, reaching the gateway as this
-// machine does (with the local key while one is asked here, runVia).
+// machine does (with the local key while one is asked here, runVia), and
+// not through a proxy its MCP client would send that address to
+// (hubBridged): each server is its own command then, as off magpie.
 func runsFor(t *Target, base string) bool {
 	k := agent.KeyAt(base)
 	return runOn && t.MCP != nil && t.MCP.Format == fmtCodex && !t.MCP.WSL && t.Agent != nil &&
-		t.Agent.WSL == "" && (k == gateway.Token || k == gateway.LocalKeyMade()) && runWired(t.Agent)
+		t.Agent.WSL == "" && (k == gateway.Token || k == gateway.LocalKeyMade()) && runWired(t.Agent) &&
+		!hubBridged(t, base)
 }
 
 // runWired says the agent is on magpie, which it is given servers through

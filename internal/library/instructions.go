@@ -1461,6 +1461,9 @@ func KeepLinked(ctx context.Context, interval time.Duration) {
 		// Claude Code's auto-compaction beside a bili plugin magpie
 		// installed before it kept it on
 		keepBiliCompact()
+		// the router's entry in Codex, as an address or a command, after
+		// a proxy was set or taken out (hubBridged)
+		keepHubBridged()
 		// rtk's folder in Codex's sandbox, for a Codex RTK was switched
 		// on for before magpie gave it one (rtk_codex_roots.go)
 		keepCodexRTKRoot()

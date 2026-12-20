@@ -142,12 +142,15 @@ func (l *Library) projectHubs(p *Project) map[string]*Server {
 		// an entry called magpie of the user's own is left to win
 		if es, err := t.MCP.entries(); err != nil {
 			continue
-		} else if e := es[HubEntry]; e != nil {
-			if u, _ := e["url"].(string); !strings.Contains(u, gateway.HubMCPPath) {
-				continue
-			}
+		} else if e := es[HubEntry]; e != nil && !hubShaped(e) {
+			continue
 		}
-		hs.URL += url.PathEscape(gateway.HubProjectSep + projectKey(p.Dir))
+		if hs.Command != "" {
+			// `magpie mcp hub <agent>~<project>` (hubBridged)
+			hs.Args[len(hs.Args)-1] += gateway.HubProjectSep + projectKey(p.Dir)
+		} else {
+			hs.URL += url.PathEscape(gateway.HubProjectSep + projectKey(p.Dir))
+		}
 		// the project's own servers' call timeouts, beside the agent's
 		hs.CallTimeout = hubEntryCall(l.hubServers(id + gateway.HubProjectSep + projectKey(p.Dir)))
 		out[id] = hs

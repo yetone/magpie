@@ -423,6 +423,15 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 		}
 	}
 	hubbed := func(s *Server) bool { return hub != nil && inHub(s, id) }
+	if t.MCP.Format == fmtCodex {
+		hubForms.Lock()
+		if hub != nil && !t.Gone {
+			hubForms.m[t.MCP.Path] = hubForm{t: t, base: strings.TrimRight(gatewayOf(t), "/"), bridged: hub.Command != ""}
+		} else {
+			delete(hubForms.m, t.MCP.Path)
+		}
+		hubForms.Unlock()
+	}
 	var mine []string
 	for _, name := range a.MCP {
 		if s := l.server(name); s != nil && slices.Contains(s.Agents, id) && t.MCP.supports(s) == nil && t.MCP.takes(s) && !hubbed(s) {
@@ -481,7 +490,8 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 			}
 			continue
 		}
-		if s != hub {
+		isHub := s == hub
+		if !isHub {
 			s = through(s, base)
 		}
 		if err := t.MCP.supports(s); err != nil {
@@ -500,7 +510,7 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 		s = forSerena(s, id)
 		// a server the user keeps direct is started by Codex itself, in
 		// the thread's folder (#4382): magpie would start it from home
-		if run && s.Hub != HubDirect {
+		if run && s.Hub != HubDirect && !isHub {
 			if via, spec, ok := runVia(s, base); ok {
 				if res.run == nil {
 					res.run = map[string]runSpec{}
@@ -518,6 +528,15 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 		// the tools turned off, in the list its entry has of them
 		var off *toolsEdit
 		prev := a.ToolsOff[s.Name]
+		if isHub && t.MCP.Format == fmtCodex && old != nil && !hubShaped(old) {
+			// the router's entry in Codex as the user made it, neither its
+			// address nor `magpie mcp hub` (hubBridged): theirs, never
+			// written over, while magpie still has it down as its own
+			mine = append(mine, s.Name)
+			toolsOff[s.Name] = prev
+			startup[s.Name] = wroteOf(a.Startup, a.Calls, s.Name)
+			continue
+		}
 		offMine := prev
 		if how == toolsInEntry {
 			e, m, err := entryToolsEdit(t.MCP, old, prev, s.DisabledTools)

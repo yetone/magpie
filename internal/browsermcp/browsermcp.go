@@ -25,6 +25,8 @@
 // sent as memory's is, with the folder the agent started it in, which a
 // page's relative file_path is read from, and the agent's client name,
 // which its versions are recorded under.
+// `magpie mcp hub <agent>` is the MCP router's (gateway.HubMCPPath), for
+// an agent whose own client can't reach 127.0.0.1 (hub.go).
 package browsermcp
 
 import (
@@ -447,10 +449,16 @@ func relay(in io.Reader, s *bridge) error {
 // header, when set, adds to each request's headers. stream, when set, asks
 // for Streamable HTTP SSE responses and writes each event (such as
 // notifications/progress) to out as it arrives, cancelling in-flight HTTP
-// calls on notifications/cancelled.
+// calls on notifications/cancelled. keepSession, when set, sends on every
+// request the Mcp-Session-Id the server answered initialize with, and
+// initialized, when set, is told it once initialize is answered.
 type bridge struct {
 	base, path, title, session string
 	stream                     bool
+	keepSession                bool
+	initialized                func(sid string)
+	sidMu                      sync.Mutex
+	sid                        string
 	client                     *http.Client
 	mu                         sync.Mutex
 	out                        io.Writer
@@ -496,6 +504,17 @@ func (s *bridge) cancelNotification(params json.RawMessage) {
 	if cancel != nil {
 		cancel()
 	}
+}
+
+// mcpSession is the session the server gave, given is set when it is
+// the first one.
+func (s *bridge) mcpSession(given string) string {
+	s.sidMu.Lock()
+	defer s.sidMu.Unlock()
+	if s.sid == "" {
+		s.sid = strings.TrimSpace(given)
+	}
+	return s.sid
 }
 
 func (s *bridge) write(b []byte) {
@@ -566,6 +585,11 @@ func (s *bridge) pass(ctx context.Context, m message, body []byte) {
 	if s.header != nil {
 		s.header(r.Header)
 	}
+	if s.keepSession {
+		if sid := s.mcpSession(""); sid != "" {
+			r.Header.Set("Mcp-Session-Id", sid)
+		}
+	}
 	resp, err := s.client.Do(r)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -575,6 +599,11 @@ func (s *bridge) pass(ctx context.Context, m message, body []byte) {
 		return
 	}
 	defer resp.Body.Close()
+	if s.keepSession && m.Method == "initialize" && resp.StatusCode == http.StatusOK {
+		if sid := s.mcpSession(resp.Header.Get("Mcp-Session-Id")); sid != "" && s.initialized != nil {
+			s.initialized(sid)
+		}
+	}
 	if resp.StatusCode == http.StatusOK && s.stream && strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream") {
 		s.readSSE(resp.Body)
 		return
