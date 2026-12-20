@@ -2940,7 +2940,7 @@ func borrowedEffortsNow(id string) []string {
 	// and a relay passing it on does (gpt-6.1-sol-2026-09-29): the model's
 	// levels. Codex offered it low, medium and high alone, no xhigh, max
 	// or Ultra (maomao_00001 on Discord)
-	if base := datedSuffix.ReplaceAllString(id, ""); base != id && base != "" {
+	if base := catalog.TrimDated(id); base != id && base != "" {
 		return borrowedEffortsNow(base)
 	}
 	return nil

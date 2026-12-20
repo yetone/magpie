@@ -255,7 +255,7 @@ var gptVersion = lazyre.New(`^gpt-(\d+)(?:\.(\d+))?-([a-z][a-z0-9-]*)$`)
 // later version or another generation. "" when there is none, or slug
 // isn't a GPT slug of that form.
 func sameGeneration(slug string, slugs func(func(string) bool)) string {
-	m := gptVersion.FindStringSubmatch(datedSuffix.ReplaceAllString(slug, ""))
+	m := gptVersion.FindStringSubmatch(catalog.TrimDated(slug))
 	if m == nil {
 		return ""
 	}
@@ -1091,10 +1091,6 @@ func WithBareSlugs(b []byte) []byte {
 	return out
 }
 
-// datedSuffix is a snapshot's date after a model's id (-2026-09-14,
-// -20260914).
-var datedSuffix = lazyre.New(`-(\d{4}-\d{2}-\d{2}|\d{8})$`)
-
 // agentsEffort is the multi_agent_reasoning_effort of Codex's own entry for
 // the model a third-party one serves (s2a/gpt-6-astra, openai/gpt-6-astra on
 // a relay, a dated snapshot): Codex's Ultra sends that effort, and max when
@@ -1109,7 +1105,7 @@ func agentsEffort(own map[string]map[string]any, m catalog.Model) string {
 	if i := strings.LastIndex(slug, "/"); i >= 0 {
 		slug = slug[i+1:]
 	}
-	slug = datedSuffix.ReplaceAllString(slug, "")
+	slug = catalog.TrimDated(slug)
 	ef, _ := own[slug]["multi_agent_reasoning_effort"].(string)
 	if ef == "" || !slices.Contains(m.Efforts, ef) {
 		return ""
@@ -1124,7 +1120,7 @@ func ownSlug(id string) string {
 	if i := strings.LastIndex(slug, "/"); i >= 0 {
 		slug = slug[i+1:]
 	}
-	return datedSuffix.ReplaceAllString(slug, "")
+	return catalog.TrimDated(slug)
 }
 
 // OwnOffers reports whether Codex's own entry for the model a provider the

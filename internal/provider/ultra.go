@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/yetone/magpie/internal/catalog"
-	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // PersistentEffort is Codex's Persistent mode (持续模式 in its app): a
@@ -39,9 +38,6 @@ func ultraFamily(bare string) bool {
 	f := catalog.FamilyOf(bare)
 	return len(f.Version) > 0 && ultraFamilies[f.Name]
 }
-
-// datedSuffix is a snapshot's date after a model's id (-2026-09-14, -20260914).
-var datedSuffix = lazyre.New(`-(\d{4}-\d{2}-\d{2}|\d{8})$`)
 
 // OffersUltra reports whether Codex offers its Ultra on the model, by the id
 // a vendor serves it under: openai/gpt-6.1-sol on a relay, a dated snapshot,

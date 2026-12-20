@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/lazyre"
 )
 
@@ -317,13 +318,10 @@ var claudeFastModels = []string{"claude-opus-4-8", "claude-opus-5", "claude-opus
 // and GPT-6.1 Terra, and /v1/chat/completions turned it away for all.
 var openAIUltraModels = []string{"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol"}
 
-// openAIDated is a dated snapshot's suffix: gpt-6-astra-2026-09-14.
-var openAIDated = lazyre.New(`-(\d{4}-\d{2}-\d{2}|\d{8})$`)
-
 // OpenAIUltra reports whether OpenAI's API serves model, or a dated
 // snapshot of it, at service_tier "ultrafast".
 func OpenAIUltra(model string) bool {
-	return slices.Contains(openAIUltraModels, openAIDated.ReplaceAllString(modelSlug(model), ""))
+	return slices.Contains(openAIUltraModels, catalog.TrimDated(modelSlug(model)))
 }
 
 // ClaudeFast reports whether a Claude model has fast mode.

@@ -35,7 +35,10 @@ func TestClaudeViaMagpieKept(t *testing.T) {
 	}
 	built := testing.AllocsPerRun(5, func() { buildClaudeVia(false) })
 	kept := testing.AllocsPerRun(20, func() { claudeViaMagpie(false) })
-	if kept > 20 || kept*5 > built {
+	// building no longer copies each dated id through a regexp, so it
+	// takes tens of allocations, not hundreds: kept is still a copy, half
+	// of building at most
+	if kept > 20 || kept*2 > built {
 		t.Fatalf("Claude Code's options already built took %.0f allocations, building them %.0f", kept, built)
 	}
 	mine := claudeViaMagpie(false)
