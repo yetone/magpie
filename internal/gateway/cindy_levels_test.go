@@ -27,7 +27,8 @@ import (
 // (nativeCodexFallbackModel), and Codex sends Ultra on an entry with none
 // as medium (ModelInfo::resolve_reasoning_effort). Cindy is now offered
 // every level but Ultra, each sent as picked, and max goes out at max.
-// Another client is still offered Ultra.
+// Since #10878 only Codex's own lists offer Ultra
+// (TestCodexOnlyLevelsListedToCodexAlone).
 func TestCindyOfferedOnlyLevelsItsCodexSends(t *testing.T) {
 	efforts := cindyAstra(t)
 	p, err := provider.Find("codex")
@@ -101,8 +102,8 @@ func TestCindyOfferedOnlyLevelsItsCodexSends(t *testing.T) {
 			t.Errorf("Cindy offered %s, which its Codex sends as %s (offered %v)", e, sent, offered)
 		}
 	}
-	if other := levelsOf(""); !slices.Contains(other, "ultra") {
-		t.Errorf("another client offered %v, no ultra", other)
+	if other := levelsOf(""); slices.Contains(other, "ultra") {
+		t.Errorf("another client offered %v: Ultra is Codex's own (#10878)", other)
 	}
 
 	// the turn Cindy's Codex sends at max, as its proxy leaves it

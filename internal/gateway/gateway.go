@@ -1939,24 +1939,6 @@ func (s *Server) codexReset(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
-// cindyLevels are the levels Cindy is offered of a model with levels
-// efforts: all of them but Codex's Ultra. Cindy's picker offers the
-// levels this list gives (parseModelsListResponse) and hands the one
-// picked to the Codex it runs, whose catalog for a provider's model is
-// Codex's own entry or, for one Codex doesn't know, an entry with no
-// levels (catalogWithModels, nativeCodexFallbackModel). Codex sends Ultra
-// as the multi-agent effort, max or the highest level of that entry, and
-// medium where it has none (ModelInfo::resolve_reasoning_effort), so
-// gpt-6.2-astra, which Codex knows from 0.171 and Cindy's runs 0.166 of,
-// went out at medium when Ultra was picked (Zanghaihuase6m on X). Max is
-// still offered, which is what the gateway sends for Ultra (fitEffort).
-func cindyLevels(efforts []string) []string {
-	if !slices.Contains(efforts, "ultra") {
-		return efforts
-	}
-	return slices.DeleteFunc(slices.Clone(efforts), func(e string) bool { return e == "ultra" })
-}
-
 func modelObject(e provider.Entry) map[string]any {
 	type reasoningLevel struct {
 		Effort string `json:"effort"`
@@ -2454,8 +2436,14 @@ func viaOf(e provider.Entry) []string {
 }
 
 // catalogFor is the catalog as the agent asking is shown it.
+// Another magpie is listed Codex's own levels (ultra, persistent), which
+// it offers its own Codex (provider.CatalogWithCodexLevels); any other
+// agent the levels an API takes (provider.AgentEfforts, #10878).
 func catalogFor(r *http.Request) []provider.Entry {
 	agent := agentOf(r)
+	if r.Header.Get(provider.DrawersHeader) != "" {
+		return keyListed(r, provider.CatalogWithCodexLevels(agent), provider.ModelOff(agent))
+	}
 	shown, _ := provider.CatalogFor(agent)
 	return keyListed(r, shown, provider.ModelOff(agent))
 }
@@ -2665,9 +2653,6 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 			// on its own key too (#8838)
 			cursorRuntime := cursorUA(r.Header.Get("User-Agent"))
 			for i, e := range rows {
-				if agent == "cindy" {
-					e.Efforts = cindyLevels(e.Efforts)
-				}
 				m := rs.row(e, labels[i])
 				id, bare := ids[i]
 				if bare {
@@ -2814,6 +2799,10 @@ func (s *Server) model(w http.ResponseWriter, r *http.Request) {
 	shown := keyListed(r, provider.CatalogOf(agentOf(r)), nil)
 	for _, e := range shown {
 		if e.ID == id || e.Group != "" && provider.SameRef(e.ID, id) {
+			// its levels as the list gives them (catalogFor)
+			if r.Header.Get(provider.DrawersHeader) == "" {
+				e.Efforts, e.Shared = provider.AgentEfforts(agentOf(r), e.Efforts), provider.AgentEfforts(agentOf(r), e.Shared)
+			}
 			if agentOf(r) == ScienceID {
 				// by the alias it asked by, which it keeps what it reads
 				// under

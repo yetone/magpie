@@ -93,7 +93,9 @@ func TestOpenCodeVariantsInOrder(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"low", "medium", "high", "xhigh", "max", "ultra"}
+	// Codex's own ultra, which the model's list holds, is not OpenCode's:
+	// no API takes it (#10878)
+	want := []string{"low", "medium", "high", "xhigh", "max"}
 	path := filepath.Join(home, ".config", "opencode", "opencode.json")
 	writeFile(t, path, "{\n  \"theme\": \"dark\"\n}\n")
 	oc := opencode(home, filepath.Join(home, ".config"))
@@ -114,7 +116,7 @@ func TestOpenCodeVariantsInOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ = os.ReadFile(path)
-	if got := variantOrder(t, b); !slices.Equal(got, []string{"high", "low", "max", "medium", "ultra", "xhigh"}) {
+	if got := variantOrder(t, b); !slices.Equal(got, []string{"high", "low", "max", "medium", "xhigh"}) {
 		t.Fatalf("old block: %v\n%s", got, b)
 	}
 	if err := oc.Sync(); err != nil {

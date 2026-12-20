@@ -97,7 +97,7 @@ func ShownEntry(agent, id string) (Entry, bool) {
 		return Entry{}, false
 	}
 	st := heldSettings()
-	return withFullWindows(st, agent, withAgentWindows(st, agent, []Entry{e}))[0], true
+	return forAgentLevels(agent, withFullWindows(st, agent, withAgentWindows(st, agent, []Entry{e})))[0], true
 }
 
 // catalogEntry is the entry id of catalogOf(agent), found without a copy
@@ -139,8 +139,24 @@ func catalogKept(agent string) catalogLists {
 	return keptOf("catalog-for\x00"+agent, func() catalogLists {
 		catalogsBuilt.Add(1)
 		s, h := catalogFor(agent)
+		return catalogLists{slices.Clip(forAgentLevels(agent, s)), slices.Clip(forAgentLevels(agent, h))}
+	})
+}
+
+// CatalogWithCodexLevels is CatalogFor's shown list with Codex's own
+// levels kept (codexOnlyLevels): what another magpie asking as agent is
+// listed, which offers them to its own Codex. Kept as CatalogFor is.
+func CatalogWithCodexLevels(agent string) []Entry {
+	if CodexLevelsFor(agent) {
+		shown, _ := CatalogFor(agent)
+		return shown
+	}
+	c := keptOf("catalog-for-all-levels\x00"+agent, func() catalogLists {
+		catalogsBuilt.Add(1)
+		s, h := catalogFor(agent)
 		return catalogLists{slices.Clip(s), slices.Clip(h)}
 	})
+	return slices.Clone(c.shown)
 }
 
 type catalogLists struct{ shown, hidden []Entry }

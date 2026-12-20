@@ -107,10 +107,10 @@ func copilotSol(t *testing.T) *copilotUp {
 	return c
 }
 
-// Codex's Ultra on Copilot's GPT-6.1 Sol (#656): magpie's /v1/models and
-// the list it hands Codex offer it there, not on GPT-6 Luna, which OpenAI
-// offers up to max alone; Codex is told multi-agent V2 for it, where Ultra
-// hands work to its agents. An "ultra" that reaches the gateway goes to
+// Codex's Ultra on Copilot's GPT-6.1 Sol (#656): magpie's /v1/models for
+// Codex and the list it hands Codex offer it there, not on GPT-6 Luna,
+// which OpenAI offers up to max alone; Codex is told multi-agent V2 for
+// it, where Ultra hands work to its agents. An "ultra" that reaches the gateway goes to
 // Copilot as max, relayed as it came or made again (Codex's web_search on).
 func TestCopilotSolOffersUltra(t *testing.T) {
 	c := copilotSol(t)
@@ -118,7 +118,11 @@ func TestCopilotSolOffersUltra(t *testing.T) {
 
 	levels := map[string][]string{}
 	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/models", nil))
+	// Codex's list, by the key magpie writes Codex: Ultra is Codex's own,
+	// offered to no other agent (#10878)
+	req := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	req.Header.Set("Authorization", "Bearer "+TokenFor("codex"))
+	s.Handler().ServeHTTP(rec, req)
 	var list struct {
 		Data []struct {
 			ID     string `json:"id"`
