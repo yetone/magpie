@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf8"
 	"unsafe"
 
 	"github.com/yetone/magpie/internal/lazyre"
@@ -159,14 +160,29 @@ var modelGaps = lazyre.New(`[\s\p{Zs}_-]+`)
 
 // singleDashes is whether modelGaps leaves k as it is: no gap in it but
 // single "-"s.
+//
+// Read a byte at a time: of ASCII, only " " is a space separator, and
+// unicode.Is for every letter of every id was 4% of a Providers poll.
 func singleDashes(k string) bool {
-	for i, r := range k {
-		switch {
-		case r == '_' || r == '\t' || r == '\n' || r == '\f' || r == '\r' || unicode.Is(unicode.Zs, r):
-			return false
-		case r == '-' && i+1 < len(k) && k[i+1] == '-':
-			return false
+	for i := 0; i < len(k); {
+		c := k[i]
+		if c >= utf8.RuneSelf {
+			r, n := utf8.DecodeRuneInString(k[i:])
+			if unicode.Is(unicode.Zs, r) {
+				return false
+			}
+			i += n
+			continue
 		}
+		switch c {
+		case '_', ' ', '\t', '\n', '\f', '\r':
+			return false
+		case '-':
+			if i+1 < len(k) && k[i+1] == '-' {
+				return false
+			}
+		}
+		i++
 	}
 	return true
 }
