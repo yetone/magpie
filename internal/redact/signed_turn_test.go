@@ -175,3 +175,42 @@ func TestSignedTurnToolInputGoesAsWritten(t *testing.T) {
 	}
 }
 
+// _iryssss on X (v0.1.6858): a rule took a four-letter password from
+// user:pass@host, and the signed pass swapped those letters for its
+// placeholder inside ordinary words of five earlier thinking blocks, none
+// of them masked, which broke their signatures. A value masked elsewhere
+// goes back only where it stands alone.
+func TestSignedPassMasksNoPieceOfAWord(t *testing.T) {
+	Forget()
+	t.Cleanup(Forget)
+	o := Options{Secrets: true, Personal: true}
+	think := func(i int, text string) string {
+		return `{"role":"assistant","content":[{"type":"thinking","thinking":"` + text + `","signature":"Eqk` + string(rune('a'+i)) + `"},{"type":"text","text":"ok"}]},{"role":"user","content":"next"},`
+	}
+	words := []string{
+		"The order handler reads the config first.",
+		"Then the orderly shutdown path, and the reorder queue.",
+		"Border cases: a recorder with no orders.",
+		"Disorder in the logs comes from the ORDER BY clause.",
+		"The orders table is ordered by id.",
+	}
+	var history string
+	for i, w := range words {
+		history += think(i, w)
+	}
+	body := `{"messages":[` + history + `{"role":"user","content":"connect to redis://admin:rder@cache.local:6379 please"},` +
+		`{"role":"assistant","content":[{"type":"thinking","thinking":"use redis://admin:rder@cache.local:6379 as asked","signature":"Eqkz"}]}]}`
+	out, _ := MaskJSON([]byte(body), o)
+	got := string(out)
+	for _, w := range words {
+		if !strings.Contains(got, w) {
+			t.Errorf("rewrote a word in signed thinking %q: %s", w, got)
+		}
+	}
+	if strings.Contains(got, ":rder@") || strings.Count(got, "{{PASSWORD_") != 2 {
+		t.Fatalf("the password standing alone: %s", got)
+	}
+	if restored := RestoreJSON(out); string(restored) != body {
+		t.Fatalf("restored: %s", restored)
+	}
+}

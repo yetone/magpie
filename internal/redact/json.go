@@ -1925,10 +1925,10 @@ func MaskJSON(body []byte, o Options) ([]byte, int) {
 		}
 	}
 	total := 0
-	var seen []string // value, placeholder, value, placeholder…
+	var seen []seenValue
 	put := func(kind, v string) string {
 		p := o.put()(kind, v)
-		seen = append(seen, v, p)
+		seen = append(seen, seenValue{v, p, kind})
 		return p
 	}
 	// the definitions after the rest, so a value the model found in what
@@ -1991,9 +1991,9 @@ func MaskJSON(body []byte, o Options) ([]byte, int) {
 	if len(signed) == 0 {
 		return withEdits(body, edits), total
 	}
-	var remask *strings.Replacer
+	var remask *remasker
 	if len(seen) > 0 {
-		remask = replacerOf(seen)
+		remask = remaskerOf(seen)
 	}
 	signedEdits := edits[len(edits):]
 	if walkFlags(body, &ri, flagSigned, 0, walkLog{edits: &signedEdits}, func(flags uint8, key, s string) string {
@@ -2002,7 +2002,7 @@ func MaskJSON(body []byte, o Options) ([]byte, int) {
 		}
 		t := s
 		if remask != nil {
-			if t = remask.Replace(s); t != s {
+			if t = remask.replace(s); t != s {
 				total++
 			}
 		}
@@ -2022,24 +2022,78 @@ func MaskJSON(body []byte, o Options) ([]byte, int) {
 	return withEdits(body, edits), total
 }
 
-// replacerOf swaps each value of pairs (value, placeholder, …) for its
-// placeholder, the longest value first where two start at the same place.
-func replacerOf(pairs []string) *strings.Replacer {
-	type pair struct{ v, p string }
-	var ps []pair
+type seenValue struct{ v, p, kind string }
+
+// remasker puts a placeholder back for each value masked elsewhere in a
+// request, in what the vendor signed: where it stands alone as its kind
+// is taken (standsAlone, as a known value is), never inside a word. A
+// placeholder the vendor wrote and the agent was handed back as the value
+// stands where the value stood, "admin:{{PASSWORD_…}}@db"; the same
+// letters inside a word are the vendor's own. Swapped in anywhere, a
+// password of four letters a rule took from user:pass@host went into
+// ordinary words of five earlier thinking blocks, none of them ever
+// masked, and broke each one's signature (_iryssss on X, v0.1.6858). No
+// length floor: a short value the vendor was sent as its placeholder
+// still goes as one.
+type remasker struct {
+	first [256]bool
+	by    [256][]seenValue // by first byte, the longest first
+}
+
+func remaskerOf(seen []seenValue) *remasker {
+	r := &remasker{}
 	have := map[string]bool{}
-	for i := 0; i+1 < len(pairs); i += 2 {
-		if !have[pairs[i]] {
-			have[pairs[i]] = true
-			ps = append(ps, pair{pairs[i], pairs[i+1]})
+	for _, sv := range seen {
+		if sv.v == "" || have[sv.v] {
+			continue
+		}
+		have[sv.v] = true
+		c := sv.v[0]
+		r.first[c] = true
+		r.by[c] = append(r.by[c], sv)
+	}
+	for c := range r.by {
+		if l := r.by[c]; len(l) > 1 {
+			sort.SliceStable(l, func(i, j int) bool { return len(l[i].v) > len(l[j].v) })
 		}
 	}
-	sort.SliceStable(ps, func(i, j int) bool { return len(ps[i].v) > len(ps[j].v) })
-	args := make([]string, 0, 2*len(ps))
-	for _, p := range ps {
-		args = append(args, p.v, p.p)
+	return r
+}
+
+// replace is s with each value of r that stands alone in it swapped for
+// its placeholder, from the left, the longest where two start at one
+// place.
+func (r *remasker) replace(s string) string {
+	var b strings.Builder
+	last := 0
+	for i := 0; i < len(s); {
+		hit := -1
+		if r.first[s[i]] {
+			for k, sv := range r.by[s[i]] {
+				if strings.HasPrefix(s[i:], sv.v) && standsAlone(sv.kind, s, i, i+len(sv.v)) {
+					hit = k
+					break
+				}
+			}
+		}
+		if hit < 0 {
+			i++
+			continue
+		}
+		sv := r.by[s[i]][hit]
+		if b.Cap() == 0 {
+			b.Grow(len(s) + len(sv.p))
+		}
+		b.WriteString(s[last:i])
+		b.WriteString(sv.p)
+		i += len(sv.v)
+		last = i
 	}
-	return strings.NewReplacer(args...)
+	if b.Cap() == 0 {
+		return s
+	}
+	b.WriteString(s[last:])
+	return b.String()
 }
 
 // asJSON says a string under key holds JSON text of its own, so a value
