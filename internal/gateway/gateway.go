@@ -8608,7 +8608,7 @@ func (s *Server) forward(ctx context.Context, p provider.Provider, to provider.P
 		// its shape, and ~590KB of them read by each reader below took
 		// seconds under -race (#10873)
 		b = provider.Unechoed(b)
-		if bridged && !systemTextOnly.Match(b) {
+		if bridged && !systemTextOnly.Match(b) && !disableParallelRefused.Match(b) {
 			return res, nil
 		}
 		sent := s.withoutRefusedShapes(p, body)
