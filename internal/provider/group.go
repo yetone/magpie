@@ -309,15 +309,17 @@ type Group struct {
 	// user picked it on the group's card; "" is its first. It is kept
 	// while the group routes otherwise, for when it is manual again.
 	Pick string `json:"pick,omitempty"`
-	// First is the account a request to the group goes to first, ahead
-	// of the order its routing gives, as "<provider>/<account id>" (an
-	// account's or key's stable id, as Accounts has it): an account the
-	// user clicked on the Routing page to jump the queue (FirstInGroup,
-	// xiaoyumuxi on Discord). The gateway puts it first of what its
-	// routing chose (jumpFirst); the rules that move one behind still
-	// do, so used up, rate limited or resting it goes behind and the
-	// rest go in their own order. "" for none. Only FirstInGroup
-	// changes it: a save keeps it as it was.
+	// First is what a request to the group goes to first, ahead of the
+	// order its routing gives: either one account/key as
+	// "<provider>/<account id>" (an account's or key's stable id, as
+	// Accounts has it; xiaoyumuxi on Discord) or a folded parent member
+	// group as "member:<provider>/<model>" (or with ":<effort>"; chen on
+	// Discord). The gateway puts it first of what its routing chose
+	// (jumpFirst) — for a member group, all of its accounts/keys in their
+	// planned order; the rules that move one behind still do, so used up,
+	// rate limited or resting it goes behind and the rest go in their own
+	// order. "" for none. Both kinds share one field and are mutually
+	// exclusive. Only FirstInGroup changes it: a save keeps it as it was.
 	First string `json:"first,omitempty"`
 	// Review is the member that reviews the group's final answers (an
 	// Advisor Gate, as Switchyard calls it): a reply of any other member
@@ -3477,18 +3479,49 @@ func PickGroup(id, pick string) error {
 	return store(f)
 }
 
-// FirstInGroup sends every request to a group of the user's to account
-// first ("<provider>/<account id>", Group.First), ahead of the order its
-// routing gives, from the next request on; "" lets the group's own
-// order go first again. Its conversations are routed anew at their next
-// turn (RoutedAt), as a reorder of a provider's accounts moves them.
-// Nothing else of the group changes: not its version, nor where agents'
-// lists have it. A group magpie found is the catalog's, so changing it
-// first makes it the user's.
+// FirstMemberPrefix marks a Group.First value that pins an entire folded
+// provider/model group ("member:<provider>/<model>" or with ":<effort>")
+// ahead of the group's other members, instead of one single account/key.
+const FirstMemberPrefix = "member:"
+
+// FirstMember parses a parent-group pin stored in Group.First into its
+// provider id, model id and fixed effort; ok is false for an account/key
+// pin or an invalid member reference.
+func FirstMember(first string) (providerID, model, fixed string, ok bool) {
+	first = strings.TrimSpace(first)
+	if len(first) <= len(FirstMemberPrefix) || !strings.EqualFold(first[:len(FirstMemberPrefix)], FirstMemberPrefix) {
+		return "", "", "", false
+	}
+	rest := strings.TrimSpace(first[len(FirstMemberPrefix):])
+	ref, effort := MemberEffort(rest)
+	p, m, cut := strings.Cut(ref, "/")
+	p, m = strings.TrimSpace(p), strings.TrimSpace(m)
+	if !cut || p == "" || m == "" {
+		return "", "", "", false
+	}
+	return p, m, effort, true
+}
+
+// FirstInGroup puts account ("<provider>/<account id>") or a folded parent
+// member group ("member:<provider>/<model>[:<effort>]") first in a group of
+// the user's (Group.First), ahead of the order its routing gives, from the
+// next request on; "" lets the group's own order go first again. Setting
+// either replaces the other, so an account and a parent group are never
+// pinned at once. Its conversations are routed anew at their next turn
+// (RoutedAt), as a reorder of a provider's accounts moves them. Nothing else
+// of the group changes: not its version, nor where agents' lists have it. A
+// group magpie found is the catalog's, so changing it first makes it the
+// user's.
 func FirstInGroup(id, account string) error {
 	account = strings.TrimSpace(account)
 	if account != "" {
-		if p, ref, ok := strings.Cut(account, "/"); !ok || strings.TrimSpace(p) == "" || strings.TrimSpace(ref) == "" {
+		if len(account) >= len(FirstMemberPrefix) && strings.EqualFold(account[:len(FirstMemberPrefix)], FirstMemberPrefix) {
+			p, m, effort, ok := FirstMember(account)
+			if !ok {
+				return fmt.Errorf("%q names no group member: give it as %s<provider>/<model>", account, FirstMemberPrefix)
+			}
+			account = FirstMemberPrefix + WithMemberEffort(p+"/"+m, effort)
+		} else if p, ref, ok := strings.Cut(account, "/"); !ok || strings.TrimSpace(p) == "" || strings.TrimSpace(ref) == "" {
 			return fmt.Errorf("%q names no account: give it as <provider>/<account id>", account)
 		}
 	}

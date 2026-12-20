@@ -96,7 +96,41 @@ func TestFirstInGroup(t *testing.T) {
 		t.Fatalf("shared as %q (%v)", text, err)
 	}
 
-	for _, bad := range []string{"b", "/" + KeyID("k"), "b/ "} {
+	// parent fold group pin (chen on Discord): mutually exclusive with account
+	// pin in Group.First, keeps effort suffix, survives SaveGroup, dropped by
+	// copy/share, and makes no history version
+	versions = history()
+	mem := FirstMemberPrefix + "b/x"
+	if err := FirstInGroup("one", mem); err != nil {
+		t.Fatal(err)
+	}
+	if g := stored(); g.First != mem {
+		t.Fatalf("member first is %q, want %q", g.First, mem)
+	}
+	if p, m, ef, ok := FirstMember("MEMBER:b/x:HIGH"); !ok || p != "b" || m != "x" || ef != "high" {
+		t.Fatalf("FirstMember(MEMBER:b/x:HIGH) = %q %q %q %v", p, m, ef, ok)
+	}
+	if p, m, ef, ok := FirstMember("member:openrouter/deepseek/r1:free"); !ok || p != "openrouter" || m != "deepseek/r1:free" || ef != "" {
+		t.Fatalf("FirstMember(:free) = %q %q %q %v", p, m, ef, ok)
+	}
+	if err := FirstInGroup("one", "MEMBER:b/x:HIGH"); err != nil {
+		t.Fatal(err)
+	}
+	if g := stored(); g.First != FirstMemberPrefix+"b/x:high" {
+		t.Fatalf("canonical member first is %q", g.First)
+	}
+	if n := history(); n != versions {
+		t.Fatalf("putting a member group first made a version: %d, was %d", n, versions)
+	}
+	// switching back to an account pin replaces the member group pin
+	if err := FirstInGroup("one", acct); err != nil {
+		t.Fatal(err)
+	}
+	if g := stored(); g.First != acct {
+		t.Fatalf("switched back to account: first %q, want %q", g.First, acct)
+	}
+
+	for _, bad := range []string{"b", "/" + KeyID("k"), "b/ ", "member:", "member:b", "member:/x", "member:b/ "} {
 		if err := FirstInGroup("one", bad); err == nil {
 			t.Fatalf("%q put first", bad)
 		}

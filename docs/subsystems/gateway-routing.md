@@ -94,31 +94,41 @@ in its band. Pinning is display only: `GroupOrder`, `Groups()`,
 list never read it; `saveGroup` keeps it, a copy and a share drop it, and
 it is no new version (`TestPinGroup`, `group-pin-found.test.cjs`).
 
-An account of a group of the user's can be put first in it (xiaoyumuxi on
-Discord: an In order group, one account to go to while it has room). A
-click on the circle at the start of an account's row on the Routing stage,
-under a request to that group, or of a row of the editor's plan (Advanced →
-Routing) pins it: it sends `POST /api/groups/first {id, first}`
-(`provider.FirstInGroup`), with `first` the row's `provider/accountId` as
-the trace names it, or "" to let the group's order go first again; a click
-on the one pinned sends "". Only the circle pins, not the rest of the row
-(chen on Discord: selecting a row's text, or a stray click, pinned it). The
-circle is a toggle button (`pinDot`, aria "Pin to use this one first",
-`aria-pressed`) with a hit area of about 20px, shows a pin in ink while
-pinned, and its tooltip says what the next click does (`jumpMarks`,
-`planRow`).
+An account or a folded parent member group of a group of the user's can be
+put first in it (xiaoyumuxi on Discord: an In order group, one account to
+go to while it has room; chen on Discord: a folded multi-account/multi-key
+member pinned as a group so routing stays among its accounts first). A
+click on the circle at the start of an account's row or a folded parent
+group's row (`li.rt-fold`) on the Routing stage, under a request to that
+group, or of a row of the editor's plan (Advanced → Routing) pins it: it
+sends `POST /api/groups/first {id, first}` (`provider.FirstInGroup`), with
+`first` the row's `provider/accountId` for one account/key,
+`member:<provider>/<model>` (or with `:<effort>`) for a folded parent
+member group (`provider.FirstMemberPrefix`, `provider.FirstMember`), or
+`""` to let the group's order go first again; a click on the one pinned
+sends `""`. Because both kinds share `Group.First`, pinning a parent group
+replaces any account pin and vice versa. Only the circle pins, not the
+rest of the row (and a fold's circle stops propagation so clicking it
+doesn't toggle the fold; chen on Discord). The circle is a toggle button
+(`pinDot`, `aria-pressed`) with a hit area of about 20px, shows a filled
+pin in ink while pinned, and its tooltip says what the next click does
+(`jumpMarks`, `planRow`); the stage header shows `Pinned first` / `已固定`
+for an account pin and `Pinned group` / `已固定组` for a parent group pin
+(`pinnedNote`), and nothing when unpinned.
 `Group.First` (`first` in providers.json) is kept by `saveGroup`, dropped
 by a copy and a share, and no new version; setting it sets `RoutedAt`, so
 conversations under the group are routed anew at their next turn. In
-`planGroupAs`, `jumpFirst` moves the candidates on that account (each model
-of it the group has) ahead of the rest under every routing, after
-`standInsOut` and before `peakBehind`, `sinkPlanned` and `restLast`. So an
-account put first that is in its plan's peak hours, rate limited, resting
-or short of credits goes behind as any other, one used up or set aside
-stays aside, and a request it fails goes on to the next as planned. A
-Manual group puts it first among its pick's. An account no candidate is on
-(removed, signed out, off) changes nothing (`TestJumpFirst*`,
-`TestFirstInGroup`, `routing-first-account.test.cjs`).
+`planGroupAs`, `jumpFirst` moves the candidates on that account (or all
+non-fallback candidates of that pinned member, preserving their planned
+order among themselves) ahead of the rest under every routing, after
+`standInsOut` and before `peakBehind`, `sinkPlanned` and `restLast`. So a
+pinned account or every seat of a pinned member that is in its plan's peak
+hours, rate limited, resting or short of credits goes behind as any other,
+one used up or set aside stays aside, and a request it fails goes on to
+the next as planned. A Manual group puts it first among its pick's. A
+pinned account or member no candidate matches (removed, signed out, off)
+changes nothing (`TestJumpFirst*`, `TestFirstInGroup`,
+`routing-first-account.test.cjs`).
 
 ## Responsibilities and sources of truth
 

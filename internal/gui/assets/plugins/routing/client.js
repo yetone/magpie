@@ -3452,15 +3452,16 @@ function routingPage(part) {
       bar.append(bi);
       // the lines a row has under its bar: its windows, then what the one
       // picked did for the request (render's together)
-      const wn = el("div", "wins"), pk = el("div", "pick");
-      li.append(el("i", "dot"), b, st, chev, bar, tg, wn, pk);
+      const wn = el("div", "wins"), pk = el("div", "pick"), dot = el("i", "dot");
+      li.append(dot, b, st, chev, bar, tg, wn, pk);
       li.classList.add("nobar");
       li.tabIndex = 0;
       li.setAttribute("role", "button");
-      // its provider's name opens the provider instead (leads)
-      li.onclick = (e) => { if (!e.target.closest?.(".rt-open")) toggleFold(f); };
-      li.onkeydown = (e) => { if ((e.key === "Enter" || e.key === " ") && !e.target.closest?.(".rt-open")) { e.preventDefault(); toggleFold(f); } };
-      f = { li, b, st, tg, n, bi, wn, pick: pk, wire: path(), key };
+      // its provider's name opens the provider instead (leads), and its circle
+      // pins the folded parent group (jumpMarks) without toggling the fold
+      li.onclick = (e) => { if (!e.target.closest?.(".rt-open, .dot.pin")) toggleFold(f); };
+      li.onkeydown = (e) => { if ((e.key === "Enter" || e.key === " ") && !e.target.closest?.(".rt-open, .dot.pin")) { e.preventDefault(); toggleFold(f); } };
+      f = { li, dot, b, st, tg, n, bi, wn, pick: pk, wire: path(), key };
       folds.set(key, f);
     }
     f.w = w;
@@ -3500,8 +3501,14 @@ function routingPage(part) {
   // the row did, so selecting its text or a stray click pinned it (chen on
   // Discord). Pinned, the circle shows a pin.
   // planAccount: the account or key a row goes out on, as Group.First
-  // names it ("<provider>/<account id>"), "" for none
+  // names it ("<provider>/<account id>"), "" for none.
+  // foldMember: a folded parent member group ("member:<provider>/<model>" or
+  // with ":<effort>", chen on Discord), mutually exclusive with an account pin
+  // in Group.First.
+  const FIRST_GROUP = "member:";
+  function isGroupPin(v) { return typeof v === "string" && v.toLowerCase().startsWith(FIRST_GROUP); }
   function planAccount(w) { return w.accountId && w.provider ? w.provider + "/" + w.accountId : ""; }
+  function foldMember(w) { return w.provider && w.model ? FIRST_GROUP + openKey(w) : ""; }
   function sameAccount(a, b) { return !!a && !!b && a.toLowerCase() === b.toLowerCase(); }
   // the pin: a filled pushpin leaning as 📌 does, head up and right, in
   // the text's colour (chen on Discord: an outline as small as the
@@ -3515,45 +3522,54 @@ function routingPage(part) {
     p.setAttribute("transform", "translate(6.92 9.08) rotate(45) scale(1.05) translate(-8 -8.4)");
     return s;
   }
-  // pinDot makes a row's circle the pin for it, pinned or not (first);
-  // can: the click is offered (a group of the user's, an account of its
-  // own), else it is only the mark, or the plain circle
-  function pinDot(dot, can, first, onPin) {
+  // pinDot makes a row's or fold's circle the pin for it, pinned or not (first);
+  // can: the click is offered (a group of the user's, an account or folded
+  // member group of its own), else it is only the mark, or the plain circle
+  function pinDot(dot, can, first, onPin, group = false) {
     dot.classList.toggle("pinned", first);
     if (first && !dot.firstChild) dot.append(pinGlyph(14));
     else if (!first && dot.firstChild) dot.replaceChildren();
     dot.classList.toggle("pin", can);
+    const ask = group ? "Pin this group to use it first" : "Pin to use this one first";
+    const back = group ? "Pinned group, used first. Click to unpin" : "Pinned, used first. Click to unpin";
+    const marked = group ? "Pinned group, used first" : "Pinned, used first";
     if (can) {
       dot.tabIndex = 0;
       dot.setAttribute("role", "button");
-      dot.setAttribute("aria-label", t("Pin to use this one first"));
+      dot.setAttribute("aria-label", t(ask));
       dot.setAttribute("aria-pressed", String(first));
-      dot.title = t(first ? "Pinned, used first. Click to unpin" : "Pin to use this one first");
-      dot.onclick = () => onPin();
-      dot.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPin(); } };
+      dot.title = t(first ? back : ask);
+      dot.onclick = (e) => { e.stopPropagation(); onPin(); };
+      dot.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); onPin(); } };
     } else {
       for (const a of ["tabindex", "role", "aria-pressed", "title"]) dot.removeAttribute(a);
-      if (first) { dot.setAttribute("role", "img"); dot.setAttribute("aria-label", t("Pinned, used first")); } else dot.removeAttribute("aria-label");
+      if (first) { dot.setAttribute("role", "img"); dot.setAttribute("aria-label", t(marked)); } else dot.removeAttribute("aria-label");
       dot.onclick = dot.onkeydown = null;
     }
   }
   // pinnedNote: the head of a request to a group of the user's says, by
-  // the pin its circle shows, that an account in it is pinned first, so a
-  // folded stage or a long one still tells it (chen on Discord); none
-  // pinned, nothing is said
+  // the pin its circle shows, that an account ("Pinned first") or a folded
+  // parent group ("Pinned group") in it is pinned first, so a folded stage
+  // or a long one still tells it (chen on Discord); none pinned, nothing is said
   function pinnedNote() {
     const gid = headOf?.[0]?.group?.id || "";
-    const pinned = !!gid && !!groups?.groups.find((x) => x.id === gid && !x.auto)?.first;
+    const first = gid ? groups?.groups.find((x) => x.id === gid && !x.auto)?.first || "" : "";
+    const kind = !first ? "" : isGroupPin(first) ? "group" : "account";
     let n = what.querySelector(".rt-pinned");
-    if (pinned === !!n) return;
-    if (!pinned) { n.remove(); return; }
-    n = el("span", "rt-pinned");
-    n.title = t("An account in this group is pinned and used first");
-    n.append(pinGlyph(12), el("span", "", t("Pinned first")));
-    what.append(n);
+    if (!kind) { n?.remove(); return; }
+    if (n && n.dataset.kind === kind) return;
+    if (!n) {
+      n = el("span", "rt-pinned");
+      n.append(pinGlyph(12), el("span"));
+      what.append(n);
+    }
+    n.dataset.kind = kind;
+    n.title = t(kind === "group" ? "A provider group in this group is pinned and used first" : "An account in this group is pinned and used first");
+    n.lastChild.textContent = t(kind === "group" ? "Pinned group" : "Pinned first");
   }
-  // jumpInGroup puts acct first in group gid, or, first there already,
-  // lets the group's order go first again; true once saved
+  // jumpInGroup puts acct (an account or "member:<provider>/<model>[:<effort>]")
+  // first in group gid, or, first there already, lets the group's order go
+  // first again; true once saved
   async function jumpInGroup(gid, acct, who) {
     const g = groups?.groups.find((x) => x.id === gid);
     if (!g || g.auto || !acct) return false;
@@ -3565,19 +3581,29 @@ function routingPage(part) {
     jumpMarks();
     return true;
   }
-  // jumpMarks: each row on the stage of a request to a group of the
-  // user's, through an account or key of its own, can be pinned in it
-  // (row.jump) from its circle, which shows the pin when it is
+  // jumpMarks: each row and each folded parent group on the stage of a
+  // request to a group of the user's can be pinned in it from its circle,
+  // which shows the pin when it is (mutually exclusive via Group.First)
   function jumpMarks() {
     const all = src();
     for (const row of rows.values()) {
       const gid = all?.get?.(row.rid)?.group?.id || "";
       const g = gid && !row.w.fallback ? groups?.groups.find((x) => x.id === gid && !x.auto) : null;
-      const acct = g ? planAccount(row.w) : "", first = !!acct && sameAccount(acct, g.first);
+      const acct = g ? planAccount(row.w) : "", first = !!acct && !isGroupPin(g.first) && sameAccount(acct, g.first);
       row.jump = acct ? { gid, acct } : null;
       if (row.pinWas === (acct ? acct + (first ? "!" : "") : "")) continue;
       row.pinWas = acct ? acct + (first ? "!" : "") : "";
       pinDot(row.dot, !!acct, first, () => jumpRow(row));
+    }
+    for (const f of folds.values()) {
+      const r0 = f.ids?.length ? rows.get(f.ids[0]) : null;
+      const gid = r0 ? all?.get?.(r0.rid)?.group?.id || "" : "";
+      const g = gid && !f.w.fallback ? groups?.groups.find((x) => x.id === gid && !x.auto) : null;
+      const mem = g ? foldMember(f.w) : "", first = !!mem && sameAccount(mem, g.first);
+      f.jump = mem ? { gid, acct: mem } : null;
+      if (f.pinWas === (mem ? mem + (first ? "!" : "") : "")) continue;
+      f.pinWas = mem ? mem + (first ? "!" : "") : "";
+      pinDot(f.dot, !!mem, first, () => jumpFold(f), true);
     }
     pinnedNote();
   }
@@ -3585,6 +3611,11 @@ function routingPage(part) {
     if (!row.jump || row.busy) return;
     row.busy = true;
     try { await jumpInGroup(row.jump.gid, row.jump.acct, whoOnly(row.w) || row.w.name || row.w.provider); } finally { row.busy = false; }
+  }
+  async function jumpFold(f) {
+    if (!f.jump || f.busy) return;
+    f.busy = true;
+    try { await jumpInGroup(f.jump.gid, f.jump.acct, (f.w.name || f.w.provider) + (f.w.model ? " · " + f.w.model : "")); } finally { f.busy = false; }
   }
   function makeRow(w) {
     const li = el("li"), b = el("b");
@@ -3799,7 +3830,6 @@ function routingPage(part) {
       setText(row.subEl, rowSub(row.w, !led && provsOf.get(whoOnly(row.w))?.size > 1, folded));
       row.li.classList.toggle("keyled", led);
     }
-    jumpMarks();
     // how many each group in the group routes to, which folds it when LONG
     const under = new Map();
     for (const id of ids) {
@@ -3847,6 +3877,7 @@ function routingPage(part) {
     }
     for (const [k, s] of subs) if (!want.has(k)) { s.li.remove(); s.wire.remove(); subs.delete(k); }
     for (const [k, f] of folds) if (!want.has("\u0001" + k)) { f.li.remove(); f.wire.remove(); folds.delete(k); }
+    jumpMarks();
     put(place(els));
     // FLIP: from where each was to its new place
     let moved = false;
@@ -10975,7 +11006,7 @@ function routingPage(part) {
     plugin: "The plugin orders each request as it comes.",
   };
   function planRow(g, r, i, routing, out, onRow) {
-    const acct = planAccount(r), first = sameAccount(acct, g.first);
+    const acct = planAccount(r), first = !isGroupPin(g.first) && sameAccount(acct, g.first);
     const li = el("li", (i === 0 ? "on" : "") + (out || r.rest || r.paused ? " off" : ""));
     li.dataset.k = (out ? "out:" : "") + (r.id || r.member + "|" + r.provider + "|" + (r.who || ""));
     // who serves it and its model; the account or key it goes out on

@@ -83,8 +83,14 @@ function fixture(lang, auto) {
 }
 
 const said = {
-  en: { use: "Pin to use this one first", back: "Pinned, used first. Click to unpin", head: "Pinned first" },
-  zh: { use: "固定：优先使用这个", back: "已固定，优先使用。点击取消固定", head: "已固定" },
+  en: {
+    use: "Pin to use this one first", back: "Pinned, used first. Click to unpin", head: "Pinned first",
+    gUse: "Pin this group to use it first", gBack: "Pinned group, used first. Click to unpin", gHead: "Pinned group",
+  },
+  zh: {
+    use: "固定：优先使用这个", back: "已固定，优先使用。点击取消固定", head: "已固定",
+    gUse: "固定此组：优先使用组内渠道", gBack: "已固定组，优先使用。点击取消固定", gHead: "已固定组",
+  },
 };
 const center = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
 // inkColour: the page's text colour (--fg) in the theme it shows
@@ -286,4 +292,120 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.deepEqual(f.sent, [{ id: "mine", first: "gamma/kc" }]);
     assert.deepEqual(errors, []);
   });
+
+  // chen on Discord: a folded multi-account parent row on the Routing stage can
+  // be pinned as a group ("member:<provider>/<model>"), showing the same black
+  // pin on its circle and "Pinned group" / "已固定组" in the header; pinning a
+  // parent group and pinning a single sub-account are mutually exclusive, and
+  // clicking the circle never toggles the fold open or closed.
+  for (const lang of ["en", "zh"]) {
+    test(`${engine} ${lang}: a folded parent group can be pinned and stays mutually exclusive with single accounts`, { timeout: 60000 }, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      const ctx = await browser.newContext({ viewport: { width: 1100, height: 900 }, reducedMotion: "reduce" });
+      const page = await ctx.newPage();
+      const errors = [], sent = [], wait = [];
+      t.after(async () => { for (const w of wait) w(); await browser.close(); });
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      page.on("pageerror", (e) => { if (!/^ResizeObserver loop/.test(e.message)) errors.push(e.message); });
+      const acct = (u, rank) => ({ id: "beta@" + u, provider: "beta", name: "Beta", who: u, kind: "account", model: "m", routing: "ordered", rank, accountId: u });
+      const order = [
+        { id: "alpha", provider: "alpha", name: "Alpha", who: "Alpha key", kind: "key", model: "m", routing: "ordered", rank: 0, accountId: "ka" },
+        acct("b1@example.com", 1), acct("b2@example.com", 2), acct("b3@example.com", 3), acct("b4@example.com", 4),
+      ];
+      const t0 = Date.now() - 2000;
+      const route = {
+        id: 200, seq: 1, time: new Date(t0).toISOString(), agent: "claude", model: "group/mine", provider: "alpha",
+        group: { id: "mine", name: "Mine", routing: "ordered", affinity: "", members: ["alpha/m", "beta/m"] }, order,
+        tries: [{ id: "alpha", model: "m", start: new Date(t0 + 10).toISOString(), done: true, status: 200, ms: 200 }], done: true, status: 200, ms: 220, tokens: 80,
+      };
+      const group = { id: "mine", name: "Mine", members: ["alpha/m", "beta/m"], routing: "ordered", first: "", ready: true, memberInfo: [{ id: "alpha/m", ready: true }, { id: "beta/m", ready: true }] };
+      const groupsPayload = () => ({
+        models: [{ id: "alpha/m", name: "m", provider: "alpha", providerName: "Alpha", icon: "generic" }, { id: "beta/m", name: "m", provider: "beta", providerName: "Beta", icon: "generic" }],
+        groups: [{ ...group }], pools: [], deciders: [], found: true, links: {}, from: {},
+      });
+      await page.addInitScript(() => localStorage.setItem("magpie.routingDepth", "models"));
+      await page.route("**/*", async (r) => {
+        const req = r.request(), url = new URL(req.url());
+        const json = (data) => r.fulfill({ json: data });
+        if (url.pathname === "/boot.js") return r.fulfill({ contentType: "text/javascript", body: `window.bootPrefs={lang:${JSON.stringify(lang)},theme:"light",web:true};` });
+        if (url.pathname === "/wails/runtime.js") return r.fulfill({ contentType: "text/javascript", body: "export const Window={};" });
+        if (url.pathname === "/api/state") return json({ agents: [{ id: "claude", name: "Claude", icon: "generic", path: "/fixture", fields: [] }], profiles: [], settings: { lang, theme: "light" } });
+        if (url.pathname === "/api/plugins") return json({ plugins: [] });
+        if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true, url: "http://127.0.0.1:3999" } });
+        if (url.pathname === "/api/gateway/trace") {
+          const out = (routes) => json({ mine: true, now: new Date().toISOString(), seq: 1, totals: { requests: 1, rerouted: 0, errors: 0 }, routes });
+          if (!url.searchParams.get("wait")) return out([route]);
+          return new Promise((res) => wait.push(() => res(out([]))));
+        }
+        if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
+        if (url.pathname === "/api/groups") return json(groupsPayload());
+        if (req.method() === "POST" && url.pathname === "/api/groups/first") {
+          const body = req.postDataJSON();
+          sent.push(body);
+          group.first = body.first;
+          return json(groupsPayload());
+        }
+        if (url.pathname.startsWith("/api/")) return json({});
+        const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
+        const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];
+        return r.fulfill({ body: await fs.readFile(file), contentType });
+      });
+      await page.goto("http://magpie.test/?view=routing");
+      const fold = page.locator(".rt-accts > li.rt-fold", { has: page.locator(".who", { hasText: /^Beta$/ }) });
+      await fold.waitFor();
+      const fdot = fold.locator(":scope > .dot");
+      const head = page.locator(".rt-what .rt-pinned");
+      const w = said[lang];
+      await page.waitForFunction(() => document.querySelector(".rt-accts > li.rt-fold > .dot.pin"));
+      assert.equal(await fdot.getAttribute("role"), "button");
+      assert.equal(await fdot.getAttribute("aria-pressed"), "false");
+      assert.equal(await fdot.getAttribute("title"), w.gUse);
+      assert.equal(await head.count(), 0, "no header pin note before pinning");
+      assert.equal(await fold.evaluate((e) => e.classList.contains("open")), false, "fold starts closed");
+
+      // clicking the fold's circle pins the parent group without opening the fold
+      await fdot.click();
+      await page.waitForFunction(() => document.querySelector(".rt-accts > li.rt-fold > .dot.pinned"));
+      assert.deepEqual(sent, [{ id: "mine", first: "member:beta/m" }]);
+      assert.equal(await fold.evaluate((e) => e.classList.contains("open")), false, "pin click does not toggle fold");
+      assert.equal(await fdot.getAttribute("aria-pressed"), "true");
+      assert.equal(await fdot.getAttribute("title"), w.gBack);
+      await head.waitFor();
+      assert.equal((await head.innerText()).trim(), w.gHead);
+      assert.equal(await fdot.locator("svg").evaluate((s) => getComputedStyle(s).color), await inkColour(page));
+
+      // clicking the fold body expands it; sub-accounts stay unpinned
+      await fold.locator(".who").click();
+      const b2 = page.locator(".rt-accts > li[title]:not(.rt-fold):not(.rt-sub)", { has: page.locator(".who", { hasText: "b2@example.com" }) });
+      await b2.waitFor();
+      assert.equal(await fold.evaluate((e) => e.classList.contains("open")), true);
+      assert.equal(await page.locator(".rt-accts .dot.pinned").count(), 1, "only the parent fold is pinned");
+
+      // pinning a child sub-account replaces the parent group pin (mutually exclusive)
+      const b2dot = b2.locator(":scope > .dot");
+      await b2dot.click();
+      await page.waitForFunction(() => !document.querySelector(".rt-accts > li.rt-fold > .dot.pinned") && document.querySelectorAll(".rt-accts .dot.pinned").length === 1);
+      assert.deepEqual(sent.at(-1), { id: "mine", first: "beta/b2@example.com" });
+      assert.equal(await fdot.getAttribute("aria-pressed"), "false");
+      assert.equal(await b2dot.getAttribute("aria-pressed"), "true");
+      assert.equal((await head.innerText()).trim(), w.head);
+
+      // pinning the parent fold again replaces the child sub-account pin
+      await fdot.click();
+      await page.waitForFunction(() => document.querySelector(".rt-accts > li.rt-fold > .dot.pinned") && document.querySelectorAll(".rt-accts .dot.pinned").length === 1);
+      assert.deepEqual(sent.at(-1), { id: "mine", first: "member:beta/m" });
+      assert.equal(await b2dot.getAttribute("aria-pressed"), "false");
+      assert.equal(await fdot.getAttribute("aria-pressed"), "true");
+      assert.equal((await head.innerText()).trim(), w.gHead);
+
+      // keyboard Enter on the pinned fold circle unpins and hides the header note
+      await fdot.focus();
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => document.querySelectorAll(".rt-accts .dot.pinned").length === 0 && !document.querySelector(".rt-what .rt-pinned"));
+      assert.deepEqual(sent.at(-1), { id: "mine", first: "" });
+      assert.equal(await fold.evaluate((e) => e.classList.contains("open")), true, "keyboard unpin does not toggle fold");
+      assert.deepEqual(errors, []);
+    });
+  }
 }
