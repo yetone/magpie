@@ -3896,6 +3896,10 @@ body.panel .row.provider.pv-added::before { border-radius: 10px; }
 .acc .key-value-in, .acc .key-name-in { width: 0; flex: 1 1 56px; min-width: 56px; max-width: 170px; }
 .acc .plan.mono { font-family: var(--code-font, var(--code)); font-size: 10.5px; }
 :where(html[data-fonts]) .acc .plan.mono { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }
+/* under Hide accounts, a blurred key sits directly on the row like a
+   masked account on Providers, without an opaque pill box behind the
+   blur over a wallpaper (chen on Discord) */
+body.masked .acc .plan.mono { background: transparent; padding-inline: 4px; }
 .acc.adding { display: grid; gap: 8px; padding: 10px 10px 8px 11px; background: var(--card-2); }
 .acc.adding .kf { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 6px; }
 /* Show/Hide sits in the key's field, so the field keeps its width */
