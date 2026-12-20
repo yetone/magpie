@@ -74,6 +74,9 @@ func MakesOnly(p Provider, model string, outputs []string) string {
 // content-generation tasks (the gateway's arkVideoModel) and a relay
 // lists under the same name.
 func filmsByName(id string) bool {
+	if i := strings.LastIndexByte(id, '/'); i >= 0 {
+		id = id[i+1:]
+	}
 	return catalog.FilmsID(id) || strings.Contains(strings.ToLower(id), "seedance")
 }
 

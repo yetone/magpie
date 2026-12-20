@@ -467,6 +467,12 @@ func Unique(ms []Model) []Model {
 		if k.ImageInput == nil && m.ImageInput != nil {
 			k.ImageInput, k.Images = m.ImageInput, m.Images
 		}
+		if m.Draws {
+			k.Draws = true
+		}
+		if m.Films {
+			k.Films = true
+		}
 		for _, key := range m.Keys {
 			if !slices.Contains(k.Keys, key) {
 				k.Keys = append(slices.Clip(k.Keys), key)
@@ -1224,9 +1230,14 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 		// modalities at all (#4954)
 		// and xAI's own grok-imagine-video, which its list marks as
 		// nothing (xaiFilms)
-		films := r.Kind == "video" || r.Kind == "" && (r.Domain == "VideoGeneration" || slices.Contains(outs, "video") && !slices.Contains(outs, "text")) || FilmsID(id) || r.Kind == "" && xaiFilms(url, id)
-		drawer := !films && !decision && (DrawsID(id) && !strings.Contains(strings.ToLower(id), "deep-research") || r.Kind == "image" ||
-			r.Kind == "" && (r.Domain == "ImageGeneration" || slices.Contains(outs, "image") && !slices.Contains(outs, "text")))
+		// another magpie (X-Magpie-Drawers) already classifies every row by
+		// kind ("image", "video", "decision", or serving API) and prefixes ids
+		// with its upstream provider id, so trust its kind instead of re-running
+		// name heuristics against prefixed ids (#10826).
+		remote := headers["X-Magpie-Drawers"] != ""
+		films := r.Kind == "video" || !remote && (r.Kind == "" && (r.Domain == "VideoGeneration" || slices.Contains(outs, "video") && !slices.Contains(outs, "text")) || FilmsID(id) || r.Kind == "" && xaiFilms(url, id))
+		drawer := !films && !decision && (r.Kind == "image" || !remote && (DrawsID(id) && !strings.Contains(bareID(id), "deep-research") ||
+			r.Kind == "" && (r.Domain == "ImageGeneration" || slices.Contains(outs, "image") && !slices.Contains(outs, "text"))))
 		// and none the list says answers without text (Ark's 3D models)
 		md := mdModel{ID: id}
 		md.Modalities.Output = outs

@@ -165,3 +165,74 @@ func TestRemoteMagpieOldList(t *testing.T) {
 		t.Errorf("image models from a list with none: %+v", d)
 	}
 }
+
+// #10826: an upstream provider whose id contains an image/video keyword (e.g.
+// "tokenflux", "seedance-proxy") must keep its chat models in chat on a Remote
+// magpie client rather than misclassifying them as image or video models.
+func TestRemoteMagpieProviderPrefixWithImageKeyword(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+
+	for _, p := range []provider.Provider{
+		{ID: "tokenflux", Name: "TokenFlux", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"GPT_Azure/gpt-6.2-sol", "GPT_Astra/gpt-6.3-astra"}},
+		{ID: "seedance-proxy", Name: "Seedance Proxy", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"gpt-6.2-sol"}},
+	} {
+		if err := provider.Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := catalog.SaveLive("tokenflux", "http://127.0.0.1:1/v1", []catalog.Model{
+		{ID: "GPT_Azure/gpt-6.2-sol", Name: "GPT 6.2 Sol"},
+		{ID: "GPT_Astra/gpt-6.3-astra", Name: "GPT 6.3 Astra"},
+		{ID: "flux-2-pro", Name: "Flux 2 Pro", Draws: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SaveLive("seedance-proxy", "http://127.0.0.1:1/v1", []catalog.Model{
+		{ID: "gpt-6.2-sol", Name: "GPT 6.2 Sol"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	remote := httptest.NewServer(New().Handler())
+	t.Cleanup(remote.Close)
+	id, err := provider.Add(provider.Provider{ID: "office", Name: "Office", Preset: provider.RemoteMagpiePreset, Chat: strings.TrimPrefix(remote.URL, "http://")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	office, _ := provider.Find(id)
+	if _, err := office.Fetch(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	live, _, _ := catalog.Live("office")
+	chatIDs := make([]string, 0, len(live))
+	for _, m := range live {
+		chatIDs = append(chatIDs, m.ID)
+	}
+	for _, want := range []string{"tokenflux/GPT_Azure/gpt-6.2-sol", "tokenflux/GPT_Astra/gpt-6.3-astra", "seedance-proxy/gpt-6.2-sol"} {
+		if !slices.Contains(chatIDs, want) {
+			t.Errorf("chat model %q missing from Remote magpie live chat list: %v", want, chatIDs)
+		}
+		if _, ok := provider.EntryOf("office/" + want); !ok {
+			t.Errorf("chat model %q missing from provider.EntryOf", want)
+		}
+		if k := provider.MakesOnly(*office, want, []string{"text"}); k != "" {
+			t.Errorf("MakesOnly(%q) = %q, want empty (chat)", want, k)
+		}
+	}
+	if slices.Contains(chatIDs, "tokenflux/flux-2-pro") {
+		t.Errorf("image model tokenflux/flux-2-pro leaked into chat list: %v", chatIDs)
+	}
+
+	var drawIDs []string
+	for _, m := range Drawers(*office) {
+		drawIDs = append(drawIDs, m.ID)
+	}
+	if !slices.Equal(drawIDs, []string{"tokenflux/flux-2-pro"}) {
+		t.Errorf("Drawers = %v, want [tokenflux/flux-2-pro]", drawIDs)
+	}
+	if vids := Videomakers(*office); len(vids) != 0 {
+		t.Errorf("Videomakers = %v, want empty", vids)
+	}
+}
