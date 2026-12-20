@@ -4476,15 +4476,31 @@ magpie.plugin("library", (ctx) => {
   }
   const openMcpPart = (k) => openPart("mcp", k);
   const partCount = (n) => (n ? " · " + n : "");
+  // how far each tab's segment is scrolled sideways, kept over a redraw
+  const partsScroll = {};
+  // the part each tab's segment last brought into sight
+  const partsSeen = {};
   // the segment over a tab's parts; gives back the part shown
   function partsBar(body, of, parts, fallback) {
     const part = parts.some(([k]) => k === partOf[of]) ? partOf[of] : fallback;
     const bar = segs(parts, part, (k) => openPart(of, k));
     bar.classList.add("lib-parts", of === "mcp" ? "lib-mcpparts" : "lib-skillparts");
     body.append(bar);
-    // a narrow window scrolls the segment sideways: the part shown is in
-    // sight in it (the bar alone, never the page)
+    // a narrow window scrolls the segment sideways. A redraw keeps where
+    // the reader left it (a click never moves the page), and only a part
+    // newly shown and out of sight is brought into it (the bar alone,
+    // never the page): a redraw of the same part, its font in by then and
+    // the part a little wider, leaves the bar where it was
+    const was = partsScroll[of] || 0;
+    // the render builds its body off the page and puts it in after this:
+    // restored once it is in, before it is painted
+    if (was) fits.push(() => { bar.scrollLeft = was; });
+    bar.addEventListener("scroll", () => { partsScroll[of] = bar.scrollLeft; }, { passive: true });
     requestAnimationFrame(() => {
+      if (!bar.isConnected) return;
+      if (was && bar.scrollLeft !== was) bar.scrollLeft = was;
+      if (partsSeen[of] === part) return;
+      partsSeen[of] = part;
       const on = bar.querySelector(".opt.on");
       if (!on || bar.scrollWidth <= bar.clientWidth) return;
       const b = bar.getBoundingClientRect(), r = on.getBoundingClientRect();
