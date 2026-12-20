@@ -10896,7 +10896,11 @@ magpie.plugin("library", (ctx) => {
 
   // What the project's own files already give agents, apart from what magpie
   // placed (#7245): read-only rows under a heading, no chips, nothing here
-  // changes or takes them away.
+  // changes or takes them away. A skill there stays the project's: magpie
+  // never raises one to every project by itself, also when several projects
+  // have it, and Use everywhere is the user's own, on that one skill
+  // (jasonidae on X), linking the project's folder into the library for the
+  // agents that read it. One the library has by that name has none.
   function projectOwn(p, key, card) {
     const rows = p.own?.[key] || [];
     if (!rows.length) return card;
@@ -10911,6 +10915,11 @@ magpie.plugin("library", (ctx) => {
       sub.title = r.description || line;
       w.append(sub);
       row.append(glyph(GLYPH.folder), w);
+      if (key === "skills" && !(lib.skills || []).some((s) => s.name === r.name)) {
+        row.dataset.path = r.path;
+        const folder = r.path.slice(0, r.path.lastIndexOf("/"));
+        if (projectAgents().some((a) => a.projectSkills === folder && !a.gone)) row.append(button(t("Use everywhere"), "lib-btn", () => change("projects/skill-everywhere", { dir: p.dir, path: r.path }, t("{name} is in the library now", { name: r.name }))));
+      }
       box.append(row);
     }
     card.append(box);

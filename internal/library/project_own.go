@@ -2,9 +2,12 @@ package library
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
+	pathpkg "path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -292,4 +295,38 @@ func (p *Project) ownPi() []OwnResource {
 		out = append(out, row)
 	}
 	return out
+}
+
+// ProjectSkillEverywhere gives a skill of the project's own (ownSkills) to
+// the agents user-wide, which only the user does, on that one skill
+// (jasonidae on X): magpie never raises one by itself, nor one several
+// projects have. The library links the project's folder as it is, as an
+// install from a folder does, so its files stay the project's and an edit
+// made there is what every agent gets; the project keeps it as its own.
+// It goes to the agents here that read the folder it is in, in a project.
+func ProjectSkillEverywhere(ctx context.Context, dir, rel string) (*Result, error) {
+	l, err := load()
+	if err != nil {
+		return nil, err
+	}
+	p := l.project(dir)
+	if p == nil {
+		return nil, fmt.Errorf("no project %s", dir)
+	}
+	folder := pathpkg.Dir(rel)
+	if !slices.Contains(slices.Collect(maps.Values(projectSkillsDirs)), folder) ||
+		!slices.ContainsFunc(p.ownSkills(folder), func(o OwnResource) bool { return o.Path == rel }) {
+		return nil, fmt.Errorf("%s has no skill of its own at %s", p.Dir, rel)
+	}
+	var agents []string
+	for _, t := range Targets() {
+		if !t.Gone && t.Skills != "" && ProjectSkillsDir(t.Agent.ID) == folder && !slices.Contains(agents, t.Agent.ID) {
+			agents = append(agents, t.Agent.ID)
+		}
+	}
+	if len(agents) == 0 {
+		return nil, fmt.Errorf("no agent here reads a project's %s", folder)
+	}
+	abs := filepath.Join(p.Dir, filepath.FromSlash(rel))
+	return InstallSkillsCtx(ctx, filepath.Dir(abs), []string{filepath.Base(abs)}, agents)
 }
