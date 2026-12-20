@@ -1350,9 +1350,19 @@ and `TestHistoricalWindowHoldsUsesEachWindowsOwnReading`.
   the model magpie put the turn on rather than the one asked
   (`servedOnlyMoved`, the asked model kept by `withCodexAsked`): a
   subagent on its lead's model read as a flagged account. Another agent
-  is told nothing; the header is Codex's. Not yet: the same header inside
-  a stream event's `headers` passes as the backend wrote it.
-  `TestCodexToldOfATurnTheBackendMoved`, `TestCodexNotToldOfAMoveOfMagpies`.
+  is told nothing; the header is Codex's. The same rule holds for the
+  served model a stream event names in its `headers` or
+  `response.headers`, which Codex reads as it reads the header: on both
+  routes a turn magpie sent on another model than Codex asked for has its
+  events lose a member naming the model sent (`codexEventsOnlyMoved` in
+  [`served_events.go`](../../internal/gateway/served_events.go), from
+  `forward` and the relay); one naming a model the backend moved the turn
+  to, or the one asked, and every other byte go as they came, and a turn
+  sent as asked is passed untouched (Mashiro77777777 and Archivemylife on
+  X). Codex calling `/v1/responses` instead of the backend's path has no
+  asked model kept, so its events go as they came (#10911).
+  `TestCodexToldOfATurnTheBackendMoved`, `TestCodexNotToldOfAMoveOfMagpies`,
+  `TestCodexEventsNotToldOfAMoveOfMagpies`, `TestServedEventsFilterKeepsTheRest`.
   - `ServedStats` (`POST /api/served/stats`, which sends nothing) reads
     the last 7 days of a provider's answered calls by account and model.
     `moved`: at least 2 of the latest 20 calls were moved, and at least

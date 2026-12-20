@@ -1868,6 +1868,8 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 		// one magpie sent: one magpie moved the turn to is no flag on
 		// the account (backendMovedTo)
 		servedOnlyMoved(out.Header(), codexAskedOf(r.Context()), modelOf(body))
+		// and in the stream's events (served_events.go)
+		codexEventsOnlyMoved(res, codexAskedOf(r.Context()), modelOf(body))
 		if r.Method == http.MethodPost && rest == "/responses" && streams && base == provider.CodexBase && res.StatusCode < 400 && res.Header.Get("Content-Type") == "" {
 			// the ChatGPT backend (and codexSocket over it) streams without
 			// saying so: keep text/event-stream even without holdWriter
