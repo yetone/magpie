@@ -98,7 +98,7 @@ func joinProviders(base, local, remote backup.Bundle, own map[string]bool, hereA
 		}, &j.fromThere)
 
 	// the rest: by what changed on each side
-	j.mix.Groups = joinChanged(base.Groups, local.Groups, remote.Groups, func(g provider.Group) string { return g.ID }, newer, &j)
+	j.mix.Groups = joinChanged(syncedGroups(base.Groups), syncedGroups(local.Groups), syncedGroups(remote.Groups), func(g provider.Group) string { return g.ID }, newer, &j)
 	j.mix.Searches = joinPtr(base.Searches, local.Searches, remote.Searches, func(a provider.SearchAPI) string { return a.Vendor }, newer, &j)
 	j.mix.Proxies = joinPtr(base.Proxies, local.Proxies, remote.Proxies, func(p settings.NamedProxy) string { return p.ID }, newer, &j)
 	j.mix.Plugins = joinPtr(base.Plugins, local.Plugins, remote.Plugins, func(e plugin.Entry) string { return plugin.Name(e.Spec) }, newer, &j)

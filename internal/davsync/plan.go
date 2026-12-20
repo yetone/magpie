@@ -252,7 +252,7 @@ func itemsOf(b backup.Bundle, p string) map[string]item {
 	switch p {
 	case "providers":
 		flatten(out, "provider", syncedProviders(b.Providers))
-		flatten(out, "group", b.Groups)
+		flatten(out, "group", syncedGroups(b.Groups))
 		if b.Searches != nil {
 			flatten(out, "search", *b.Searches)
 		}

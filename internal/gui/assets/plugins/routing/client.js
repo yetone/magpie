@@ -3587,7 +3587,7 @@ function routingPage(part) {
   function jumpMarks() {
     const all = src();
     for (const row of rows.values()) {
-      const gid = all?.get?.(row.rid)?.group?.id || "";
+      const gid = row.gid || all?.get?.(row.rid)?.group?.id || "";
       const g = gid && !row.w.fallback ? groups?.groups.find((x) => x.id === gid && !x.auto) : null;
       const acct = g ? planAccount(row.w) : "", first = !!acct && !isGroupPin(g.first) && sameAccount(acct, g.first);
       row.jump = acct ? { gid, acct } : null;
@@ -3597,7 +3597,7 @@ function routingPage(part) {
     }
     for (const f of folds.values()) {
       const r0 = f.ids?.length ? rows.get(f.ids[0]) : null;
-      const gid = r0 ? all?.get?.(r0.rid)?.group?.id || "" : "";
+      const gid = r0 ? r0.gid || all?.get?.(r0.rid)?.group?.id || "" : "";
       const g = gid && !f.w.fallback ? groups?.groups.find((x) => x.id === gid && !x.auto) : null;
       const mem = g ? foldMember(f.w) : "", first = !!mem && sameAccount(mem, g.first);
       f.jump = mem ? { gid, acct: mem } : null;
@@ -3736,7 +3736,7 @@ function routingPage(part) {
     for (const r of rs) latest.set(setOf(r), r);
     sets = [...sets.filter((k) => latest.has(k)), ...[...latest.keys()].filter((k) => !sets.includes(k))];
     // a Set beside the list: hundreds of keys looked each other up (#3164)
-    const ids = [], has = new Set(), wOf = new Map(), rOf = new Map();
+    const ids = [], has = new Set(), wOf = new Map(), rOf = new Map(), gOf = new Map();
     // the routes the sets are of, each its sets together. With more than
     // one on the stage, each route's rows hang under a heading naming it:
     // under a header naming one route, the rows of the other agents'
@@ -3757,7 +3757,7 @@ function routingPage(part) {
     for (const r of rs) {
       const mine = new Map(), left = r.left || [];
       for (const w of [...r.order, ...left.filter((x) => !x.held), ...left.filter((x) => x.held)]) if (!mine.has(seatRow(r, w))) mine.set(seatRow(r, w), w);
-      for (const [id, w] of mine) { wOf.set(id, w); rOf.set(id, r.id); }
+      for (const [id, w] of mine) { wOf.set(id, w); rOf.set(id, r.id); gOf.set(id, r.group?.id || ""); }
     }
     // where each was, of those on the stage: a key folded away was nowhere
     const before = new Map([...[...rows].map(([id, row]) => [id, row.li]), ...[...folds].map(([k, f]) => ["\u0001" + k, f.li])]
@@ -3773,6 +3773,7 @@ function routingPage(part) {
       }
       row.w = wOf.get(id);
       row.rid = rOf.get(id);
+      row.gid = gOf.get(id) || "";
       // its way down: its route's heading, then the groups in the group
       row.path = ways ? [wayAt.get(id), ...(row.w.via || [])] : row.w.via || [];
     }

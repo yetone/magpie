@@ -6,6 +6,7 @@ package provider
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/yetone/magpie/internal/plugin"
 )
@@ -85,6 +86,16 @@ func RestoreGroups(gs []Group) error {
 		}
 		g.Auto = false
 		if i := slices.IndexFunc(f.Groups, func(x Group) bool { return x.ID == g.ID }); i >= 0 {
+			// Keep this computer's manual stage pin when restoring a backup
+			// that does not carry one of its own.
+			if g.First == "" && !g.Hidden && !f.Groups[i].Hidden && f.Groups[i].First != "" {
+				g.First = f.Groups[i].First
+				if g.Routing == f.Groups[i].Routing {
+					g.RoutedAt = f.Groups[i].RoutedAt
+				} else {
+					g.RoutedAt = time.Now().UTC()
+				}
+			}
 			f.Groups[i] = g
 		} else {
 			f.Groups = append(f.Groups, g)
@@ -159,7 +170,32 @@ func mirror(ps []Provider, gs []Group, settingsHere bool) error {
 	}
 	f.Providers = out
 	before := f.Groups
+	hereGroups := map[string]Group{}
+	for _, g := range before {
+		if !g.Hidden {
+			hereGroups[g.ID] = g
+		}
+	}
 	f.Groups = slices.DeleteFunc(slices.Clone(gs), func(g Group) bool { return g.ID == "" || g.ID != GroupSlug(g.ID) })
+	for i := range f.Groups {
+		g := &f.Groups[i]
+		if g.Hidden {
+			continue
+		}
+		// Group.First (an account or folded member pinned on the Routing
+		// stage) is this computer's own: keep what is pinned here across
+		// syncs and never take another computer's pin in.
+		if h, ok := hereGroups[g.ID]; ok {
+			g.First = h.First
+			if g.Routing == h.Routing {
+				g.RoutedAt = h.RoutedAt
+			} else {
+				g.RoutedAt = time.Now().UTC()
+			}
+		} else {
+			g.First, g.RoutedAt = "", time.Time{}
+		}
+	}
 	// each as edited on the computer it came from, not here now
 	f.stamps = stampGiven
 	if err := store(f); err != nil {

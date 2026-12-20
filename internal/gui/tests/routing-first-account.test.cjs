@@ -408,4 +408,75 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(errors, []);
     });
   }
+
+  test(`${engine}: history route after restart keeps and toggles the pinned indicator when live trace is empty`, { timeout: 60000 }, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    const base = { icon: "generic", chat: "https://example.invalid/v1", models: [{ id: "m", on: true }], agents: [], fallback: [], headers: {}, routing: "ordered" };
+    const key = (id, name) => ({ id, name, masked: id, active: true, on: true });
+    const providers = { providers: [
+      { ...base, id: "alpha", name: "Alpha", key: { set: true, masked: "ka" }, keyList: [key("ka", "Alpha key")] },
+      { ...base, id: "beta", name: "Beta", key: { set: true, masked: "kb" }, keyList: [key("kb", "Beta key")] },
+    ], presets: [], excluded: [], gateway: { running: true, window: true, url: "http://127.0.0.1:3999" } };
+    const seat = (p, k, rank) => ({ id: p, provider: p, name: p[0].toUpperCase() + p.slice(1), who: k.name, kind: "key", model: "m", routing: "ordered", rank, accountId: k.id });
+    const t0 = Date.now() - 86400000;
+    const dayStr = new Date(t0).toISOString().slice(0, 10);
+    const pastRoute = {
+      id: 500, seq: 1, time: new Date(t0).toISOString(), agent: "claude", model: "group/mine", provider: "beta",
+      group: { id: "mine", name: "Mine", routing: "ordered", affinity: "", members: ["alpha/m", "beta/m"] },
+      order: [seat("beta", key("kb", "Beta key"), 0), seat("alpha", key("ka", "Alpha key"), 1)],
+      tries: [{ id: "beta", model: "m", start: new Date(t0 + 10).toISOString(), done: true, status: 200, ms: 200 }],
+      done: true, status: 200, ms: 210, tokens: 80,
+    };
+    const group = { id: "mine", name: "Mine", members: ["alpha/m", "beta/m"], routing: "ordered", first: "beta/kb", ready: true, memberInfo: [{ id: "alpha/m", ready: true }, { id: "beta/m", ready: true }] };
+    const sent = [];
+    const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 }, reducedMotion: "reduce" });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => { if (!/^ResizeObserver loop/.test(e.message)) errors.push(e.message); });
+    const waits = [];
+    t.after(async () => { for (const f of waits) f(); await browser.close(); });
+    await page.addInitScript(() => localStorage.setItem("magpie.routingDepth", "models"));
+    await page.route("**/*", async (r) => {
+      const req = r.request(), url = new URL(req.url());
+      const json = (data) => r.fulfill({ json: data });
+      if (url.pathname === "/boot.js") return r.fulfill({ contentType: "text/javascript", body: 'window.bootPrefs={lang:"zh",theme:"light",web:true};' });
+      if (url.pathname === "/wails/runtime.js") return r.fulfill({ contentType: "text/javascript", body: "export const Window={};" });
+      if (url.pathname === "/api/state") return json({ agents: [{ id: "claude", name: "Claude", icon: "generic", path: "/fixture", fields: [] }], profiles: [], settings: { lang: "zh", theme: "light" } });
+      if (url.pathname === "/api/plugins") return json({ plugins: [] });
+      if (url.pathname === "/api/providers") return json(providers);
+      if (url.pathname === "/api/gateway/trace") {
+        // Freshly restarted server: live in-memory trace is empty
+        const out = () => json({ mine: true, now: new Date().toISOString(), seq: 0, totals: { requests: 0, rerouted: 0, errors: 0 }, routes: [] });
+        if (!url.searchParams.get("wait")) return out();
+        return new Promise((res) => waits.push(() => res(out())));
+      }
+      if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [{ day: dayStr, requests: 1 }], routes: url.searchParams.get("day") ? [pastRoute] : [] });
+      if (url.pathname === "/api/groups") return json({ models: [], groups: [{ ...group }], pools: [], deciders: [], found: true, links: {}, from: {} });
+      if (req.method() === "POST" && url.pathname === "/api/groups/first") {
+        const body = req.postDataJSON();
+        sent.push(body);
+        group.first = body.first;
+        return json({ models: [], groups: [{ ...group }], pools: [], deciders: [], found: true, links: {}, from: {} });
+      }
+      if (url.pathname.startsWith("/api/")) return json({});
+      const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
+      const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];
+      return r.fulfill({ body: await fs.readFile(file), contentType });
+    });
+    await page.goto("http://magpie.test/?view=routing");
+    // Click the history day pill to view yesterday's route on the stage while live trace is empty
+    const dayBtn = page.locator(".rt-days button.rt-day").nth(1);
+    await dayBtn.waitFor();
+    await dayBtn.click();
+    const betaRow = page.locator(".rt-accts > li[title]", { has: page.locator(".who", { hasText: "Beta key" }) });
+    await betaRow.waitFor();
+    const dot = betaRow.locator(":scope > .dot");
+    await page.waitForFunction(() => document.querySelector(".rt-accts > li[title] > .dot.pinned"));
+    assert.equal(await dot.getAttribute("aria-pressed"), "true", "saved pin shown on history route");
+    assert.equal((await page.locator(".rt-what .rt-pinned").innerText()).trim(), said.zh.head);
+    await dot.click();
+    await page.waitForFunction(() => !document.querySelector(".rt-accts .dot.pinned"));
+    assert.deepEqual(sent, [{ id: "mine", first: "" }]);
+    assert.deepEqual(errors, []);
+  });
 }

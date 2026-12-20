@@ -159,3 +159,79 @@ func TestFirstInGroup(t *testing.T) {
 		t.Fatalf("let go, the file still says first:\n%s", raw)
 	}
 }
+
+// Mirror (sync pull) keeps this computer's manual stage pin (account or folded
+// parent member) and never imports another computer's pin; RestoreGroups keeps
+// the local pin when the backup carries none, and restores an explicit pin.
+func TestFirstInGroupKeptAcrossMirrorAndRestore(t *testing.T) {
+	isolate(t)
+	for _, p := range []Provider{
+		{ID: "a", Name: "A", Key: "ka", Chat: "https://a.test/v1", Models: []string{"x"}},
+		{ID: "b", Name: "B", Key: "kb", Chat: "https://b.test/v1", Models: []string{"x"}},
+	} {
+		if err := Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := SaveGroup(Group{Name: "One", Members: []string{"a/x", "b/x"}, Routing: Ordered}); err != nil {
+		t.Fatal(err)
+	}
+	acct := "b/" + KeyID("kb")
+	if err := FirstInGroup("one", acct); err != nil {
+		t.Fatal(err)
+	}
+	ps, err := Stored()
+	if err != nil {
+		t.Fatal(err)
+	}
+	routedBefore := GroupRoutedAt("one")
+
+	// Mirror with remote group (different note, empty First) and a new remote group carrying another computer's pin
+	if err := Mirror(ps, []Group{
+		{ID: "one", Name: "One", Note: "synced", Members: []string{"a/x", "b/x"}, Routing: Ordered},
+		{ID: "two", Name: "Two", Members: []string{"a/x"}, Routing: Ordered, First: "a/" + KeyID("ka")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	gs, err := StoredGroups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gs) != 2 || gs[0].First != acct || gs[0].Note != "synced" || !gs[0].RoutedAt.Equal(routedBefore) {
+		t.Fatalf("after Mirror: one = %+v (want First=%q, Note=synced)", gs[0], acct)
+	}
+	if gs[1].First != "" || !gs[1].RoutedAt.IsZero() {
+		t.Fatalf("new synced group imported remote pin: %+v", gs[1])
+	}
+
+	// Switch to folded parent-member pin, then Mirror with another computer's pin and changed routing
+	mem := FirstMemberPrefix + "b/x"
+	if err := FirstInGroup("one", mem); err != nil {
+		t.Fatal(err)
+	}
+	if err := Mirror(ps, []Group{
+		{ID: "one", Name: "One", Members: []string{"a/x", "b/x"}, Routing: Cheapest, First: "a/" + KeyID("ka")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	gs, _ = StoredGroups()
+	if len(gs) != 1 || gs[0].First != mem || gs[0].Routing != Cheapest {
+		t.Fatalf("after Mirror with remote pin: %+v", gs)
+	}
+
+	// RestoreGroups with empty First keeps local pin; explicit First restores it
+	if err := RestoreGroups([]Group{{ID: "one", Name: "One", Note: "restored", Members: []string{"a/x", "b/x"}, Routing: Cheapest}}); err != nil {
+		t.Fatal(err)
+	}
+	gs, _ = StoredGroups()
+	if len(gs) != 1 || gs[0].First != mem || gs[0].Note != "restored" {
+		t.Fatalf("RestoreGroups with empty First wiped pin: %+v", gs)
+	}
+	if err := RestoreGroups([]Group{{ID: "one", Name: "One", Members: []string{"a/x", "b/x"}, Routing: Cheapest, First: acct}}); err != nil {
+		t.Fatal(err)
+	}
+	gs, _ = StoredGroups()
+	if len(gs) != 1 || gs[0].First != acct {
+		t.Fatalf("RestoreGroups with explicit First: %+v", gs)
+	}
+}
