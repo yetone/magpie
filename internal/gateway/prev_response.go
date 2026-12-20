@@ -130,9 +130,6 @@ func (t *prevTurn) continues(old *prevTurn) bool {
 }
 
 func (s *prevStore) put(t *prevTurn) {
-	if t.own > s.cap/2 {
-		return // one turn would push out nearly everything
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e, ok := s.m[t.key]; ok {
@@ -146,6 +143,9 @@ func (s *prevStore) put(t *prevTurn) {
 			// (hnss on X)
 			t = &prevTurn{key: t.key, twice: true}
 		}
+	}
+	if !t.twice && t.own > s.cap/2 {
+		return // one turn would push out nearly everything
 	}
 	t.at = s.now()
 	s.m[t.key] = s.order.PushFront(t)

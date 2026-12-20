@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -78,4 +79,73 @@ func TestPreviousResponseIDOfTwoConversations(t *testing.T) {
 			t.Errorf("%s naming an id two conversations had: %d %s, want previous_response_not_found", agent, rec.Code, rec.Body)
 		}
 	}
+}
+
+// #10858: an oversized turn (own > cap/2) must still inspect an existing
+// entry under the same key before returning: a different conversation
+// reusing the id tombstones it (twice: true) instead of leaving the first
+// conversation readable, and an oversized continuation of the same
+// conversation evicts the stale earlier turn instead of keeping it.
+func TestPrevStoreOversizedTurnTombstonesOrEvictsExisting(t *testing.T) {
+	t.Run("other conversation tombstones", func(t *testing.T) {
+		st := newPrevStore(100, prevTTL)
+		k := prevKey{scope: "local", id: "resp_c1"}
+		a := &prevTurn{
+			key:   k,
+			items: []json.RawMessage{json.RawMessage(`{"type":"message","role":"user","content":"secret A"}`)},
+			own:   20,
+		}
+		st.put(a)
+		if _, ok := st.get(k); !ok {
+			t.Fatal("first conversation not cached")
+		}
+		// Second conversation reuses resp_c1 with an oversized turn (own > cap/2).
+		b := &prevTurn{
+			key:   k,
+			items: []json.RawMessage{json.RawMessage(`{"type":"message","role":"user","content":"huge B ` + strings.Repeat("x", 80) + `"}`)},
+			own:   80,
+		}
+		st.put(b)
+		if got, ok := st.get(k); ok {
+			t.Fatalf("oversized collision left first conversation readable: %+v", got)
+		}
+		// A later normal turn under the same id must remain tombstoned too.
+		c := &prevTurn{
+			key:   k,
+			items: []json.RawMessage{json.RawMessage(`{"type":"message","role":"user","content":"small C"}`)},
+			own:   15,
+		}
+		st.put(c)
+		if got, ok := st.get(k); ok {
+			t.Fatalf("tombstone was not kept for later turn: %+v", got)
+		}
+	})
+
+	t.Run("same conversation continuation evicts stale turn", func(t *testing.T) {
+		st := newPrevStore(100, prevTTL)
+		k := prevKey{scope: "local", id: "resp_c1"}
+		turn1 := json.RawMessage(`{"type":"message","role":"user","content":"turn 1"}`)
+		a := &prevTurn{key: k, items: []json.RawMessage{turn1}, own: 20}
+		st.put(a)
+		// Oversized continuation of the same conversation under the same id.
+		turn2 := json.RawMessage(`{"type":"message","role":"user","content":"` + strings.Repeat("y", 80) + `"}`)
+		b := &prevTurn{key: k, items: []json.RawMessage{turn1, turn2}, own: 80}
+		st.put(b)
+		if got, ok := st.get(k); ok {
+			t.Fatalf("oversized continuation left stale earlier turn cached: %+v", got)
+		}
+		if st.size != 0 {
+			t.Fatalf("store size = %d after evicting stale turn, want 0", st.size)
+		}
+	})
+
+	t.Run("oversized turn on empty store does not evict other keys", func(t *testing.T) {
+		st := newPrevStore(100, prevTTL)
+		other := prevKey{scope: "local", id: "resp_other"}
+		st.put(&prevTurn{key: other, items: []json.RawMessage{json.RawMessage(`"ok"`)}, own: 20})
+		st.put(&prevTurn{key: prevKey{scope: "local", id: "resp_big"}, items: []json.RawMessage{json.RawMessage(`"big"`)}, own: 80})
+		if _, ok := st.get(other); !ok {
+			t.Fatal("oversized turn evicted an unrelated entry")
+		}
+	})
 }
