@@ -507,11 +507,25 @@ func SavedURL() string { return "http://" + settings.SavedAddr() }
 // listening on every interface is reached here on loopback.
 func URL() string {
 	a := Addr()
-	if h, p, err := net.SplitHostPort(a); err == nil && (h == "" || net.ParseIP(h) != nil && net.ParseIP(h).IsUnspecified()) {
-		a = net.JoinHostPort("127.0.0.1", p)
+	// the last address's URL, kept: every agent's wiring asks for it,
+	// dozens of times a page's list of agents, and each parsed the
+	// address twice and joined the URL again
+	if u := lastURL.Load(); u != nil && u.addr == a {
+		return u.url
 	}
-	return "http://" + a
+	b := a
+	if h, p, err := net.SplitHostPort(a); err == nil && (h == "" || net.ParseIP(h) != nil && net.ParseIP(h).IsUnspecified()) {
+		b = net.JoinHostPort("127.0.0.1", p)
+	}
+	u := &addrURL{addr: a, url: "http://" + b}
+	lastURL.Store(u)
+	return u.url
 }
+
+// addrURL is a listen address and URL's answer for it.
+type addrURL struct{ addr, url string }
+
+var lastURL atomic.Pointer[addrURL]
 
 // Window says this process shows the routing of the gateway it serves:
 // the app's window (a tray's too, when opened) or magpie web's page, and

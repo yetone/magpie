@@ -20,6 +20,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -3171,8 +3172,23 @@ func SavedAddrOf(s Settings) string {
 	if p == 0 || CheckPort(p) != nil {
 		p = DefaultPort
 	}
-	return fmt.Sprintf("127.0.0.1:%d", p)
+	// the last port's address, kept: every agent asks for it (gateway.URL)
+	// while a page lists them, and each made it again with Sprintf
+	if a := savedAddr.Load(); a != nil && a.port == p {
+		return a.addr
+	}
+	a := &portAddr{port: p, addr: "127.0.0.1:" + strconv.Itoa(p)}
+	savedAddr.Store(a)
+	return a.addr
 }
+
+// portAddr is a port and its address on loopback, SavedAddrOf's last.
+type portAddr struct {
+	port int
+	addr string
+}
+
+var savedAddr atomic.Pointer[portAddr]
 
 // Save validates and writes the settings, preserving current recording
 // consent and which agents' sessions may be read.
