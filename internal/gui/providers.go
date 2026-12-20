@@ -480,7 +480,7 @@ type providerJSON struct {
 	// TestsAs is the agents a model's test can be asked as
 	// (provider.TestAs), for a relay that serves only them: the chip's
 	// right-click offers each, and says why one can't be when it can't
-	TestsAs map[string]string `json:"testsAs,omitempty"`
+	TestsAs byKey[string] `json:"testsAs,omitempty"`
 	// TestPicks is the accounts or keys, on or off, when there are two
 	// or more or one is off (provider.TestPicks): the chip's right-click
 	// offers a test on one of them, an account off tested before it is
@@ -719,17 +719,17 @@ type providerJSON struct {
 	// Groups are the routing groups ("group/<id>") each of its models is
 	// in, by model id: what an unlisted one is still used through, and the
 	// editor names those in none
-	Groups map[string][]string `json:"groups,omitempty"`
+	Groups byKey[[]string] `json:"groups,omitempty"`
 	// KeptBy are the routing groups listing alone (Group.Unlists) that
 	// keep each of its models out of agents' lists, by model id: its own
 	// "Only through routing groups" switched off doesn't bring those back
-	KeptBy   map[string][]string `json:"keptBy,omitempty"`
-	Off      bool                `json:"off"`                // switched off: kept, but agents get none of its models
-	OffUntil *time.Time          `json:"offUntil,omitempty"` // switched off for a while: on again by itself then (provider.SetOffFor)
-	Contexts map[string]int      `json:"contexts,omitempty"` // the windows the user set, "*" for all its models
-	Outputs  map[string]int      `json:"outputs,omitempty"`  // the reply limits the user set (provider.OutputsOf)
-	Compacts map[string]int      `json:"compacts,omitempty"` // where Codex and Claude Code compact on its models (provider.CompactsOf)
-	Fetched  *time.Time          `json:"fetched,omitempty"`  // when the list came from the vendor; the page says how long ago in its language
+	KeptBy   byKey[[]string] `json:"keptBy,omitempty"`
+	Off      bool            `json:"off"`                // switched off: kept, but agents get none of its models
+	OffUntil *time.Time      `json:"offUntil,omitempty"` // switched off for a while: on again by itself then (provider.SetOffFor)
+	Contexts map[string]int  `json:"contexts,omitempty"` // the windows the user set, "*" for all its models
+	Outputs  map[string]int  `json:"outputs,omitempty"`  // the reply limits the user set (provider.OutputsOf)
+	Compacts map[string]int  `json:"compacts,omitempty"` // where Codex and Claude Code compact on its models (provider.CompactsOf)
+	Fetched  *time.Time      `json:"fetched,omitempty"`  // when the list came from the vendor; the page says how long ago in its language
 	// Recent are the models its vendor's list first had in the last week,
 	// its first fetch aside (provider.RecentIDs): those the editor marks
 	// new where it has no record yet of what the user has seen
@@ -1208,7 +1208,7 @@ type providersJSON struct {
 	ProviderUngroupedFolded bool `json:"providerUngroupedFolded,omitempty"`
 	// MovesTo is the plugin each of them goes to, for the add sheet's
 	// offer to install it before signing in
-	MovesTo map[string]string `json:"movesTo,omitempty"`
+	MovesTo byKey[string] `json:"movesTo,omitempty"`
 	// NoNew are the ones whose plugin magpie gives to nobody new
 	// (plugin.WithdrawnOf): the add sheet offers one only to a user who
 	// still has its accounts
