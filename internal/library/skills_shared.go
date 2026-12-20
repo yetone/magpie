@@ -44,9 +44,11 @@ func SetSkillsWhere(where string) (*Result, error) {
 }
 
 // keepsShared is whether the library puts its skill s in ~/.agents/skills:
-// the setting is on, the skill is on here and its folder is there.
+// the setting is on, the skill is on here, its folder is there, and it
+// isn't one kept for projects alone (forProjectsOnly), which every agent
+// reading the folder would then have user-wide.
 func (l *Library) keepsShared(s *Skill) bool {
-	if !l.SharedSkills || s == nil || s.OffHere {
+	if !l.SharedSkills || s == nil || s.OffHere || l.forProjectsOnly(s) {
 		return false
 	}
 	_, err := os.Stat(filepath.Join(skillDir(s.Name), "SKILL.md"))
@@ -147,4 +149,35 @@ func (l *Library) syncShared(all []*Target, res *Result) {
 			res.fail("agents", "skill:"+s.Name, err)
 		}
 	}
+}
+
+// forProjectsOnly is whether the library keeps s for projects alone: it
+// is ticked for no agent user-wide, and a project of the library's has
+// it (its own, or through a plugin the project has), as a skill
+// installed into a project is (intoProject). Such a skill goes only
+// where those projects' agents read it: not into ~/.agents/skills by
+// the setting that puts every skill there, which made a project's skill
+// one every agent reading that folder had everywhere (jasonidae on X),
+// nor to an address or another computer's agent that is given every
+// skill (givenSkills, remoteSkill).
+func (l *Library) forProjectsOnly(s *Skill) bool {
+	if s == nil || len(s.Agents) != 0 {
+		return false
+	}
+	for _, p := range l.Projects {
+		if len(p.Skills[s.Name]) > 0 {
+			return true
+		}
+		// a plugin's skill, as withPlugins adds it, without its copies:
+		// this is asked for each skill and agent of a sync
+		if s.Bundle == "" {
+			continue
+		}
+		if agents := p.Plugins[s.Bundle]; len(agents) > 0 {
+			if b := l.plugin(s.Bundle); b != nil && !b.Off && slices.Contains(b.Skills, s.Name) {
+				return true
+			}
+		}
+	}
+	return false
 }

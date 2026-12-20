@@ -65,7 +65,8 @@ func (l *Library) hubSkills(agentID string) []gateway.HubSkill {
 
 // givenSkills are the skills agentID is given, in the library's order:
 // those it is ticked for (in a project, as the project gives them), every
-// one on for "" (the address any other app is given), and for Claude
+// one on but those kept for projects alone for "" (the address any other
+// app is given), and for Claude
 // Code none a Claude Code plugin of its own already gives it. The hub's
 // skills with code (hubSkills) and a plugin tool's ctx.skills
 // (tool_skills.go) are both these.
@@ -82,7 +83,9 @@ func (l *Library) givenSkills(agentID string) []*Skill {
 	natives := l.claudeHubNatives(id, p)
 	var out []*Skill
 	for _, s := range l.Skills {
-		on := id == "" && !s.OffHere && !s.Dangling || s.gives(id)
+		// "" is given every skill on here but those kept for projects
+		// alone (forProjectsOnly), which only their projects give
+		on := id == "" && !s.OffHere && !s.Dangling && !l.forProjectsOnly(s) || s.gives(id)
 		if p != nil {
 			if slices.Contains(p.SkillsOff[s.Name], id) {
 				on = false
