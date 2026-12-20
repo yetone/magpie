@@ -108,8 +108,9 @@ func TestNotesBetween(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// tables=1: this app draws a table, so the site sends it as written
-	if asked != "after=0.1.600&tables=1&upto=0.1.604" {
+	// tables=1 and areas=1: this app draws a table and area headings, so
+	// the site sends them as written
+	if asked != "after=0.1.600&areas=1&tables=1&upto=0.1.604" {
 		t.Errorf("asked %q", asked)
 	}
 	if len(got) != 2 || got[0].Version != "0.1.604" || got[1].Version != "0.1.602" || got[0].URL != "https://example.com/4" {
@@ -179,7 +180,7 @@ func TestNotesBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"lang=zh&limit=11&tables=1&upto=0.1.612"}; !reflect.DeepEqual(asked, want) {
+	if want := []string{"areas=1&lang=zh&limit=11&tables=1&upto=0.1.612"}; !reflect.DeepEqual(asked, want) {
 		t.Errorf("asked %q, want %q", asked, want)
 	}
 	// 0.1.612 and the ten before it, 0.1.607 never released

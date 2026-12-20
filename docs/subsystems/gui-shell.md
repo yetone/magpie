@@ -2540,6 +2540,30 @@ not had within 1.5 s, the notes are drawn as before. The dialog after an
 update, Settings' and the update's ask all do it. See
 `whats-new-focus.test.cjs`.
 
+Each kind's lines are grouped by area (tw2k on X). The release's notes
+name an area with a `###` heading under its kind (`## Features` /
+`### Routing`), which yetone/magpie-releases' `scripts/notes.sh` writes
+through [`site/notes-cli.mjs`](../../site/notes-cli.mjs): DeepSeek is
+asked for JSON entries naming the commits each came from, and
+[`site/notes.mjs`](../../site/notes.mjs)' `areaOf` reads the area from
+those commits' subject prefixes (`gateway:` is Routing, `provider, gui:`
+Providers, a bare `gui:` by its words, else Interface), never from the
+model's wording. The areas, in `AREAS`' order, are Routing, Agents,
+Providers, Plugins, Usage, Sessions, Library, Masking, Artifacts,
+Settings, Interface, Other; the headings are the GUI's own words (the
+Chinese below the zh marker is i18n.js's, `notes.test.mjs` holds them
+the same). `mergedNotes` in whatsnew.js draws several releases' lines
+under kind, then area in that order whatever order each release wrote
+them in; a line from a release from before areas goes under Other, and
+when no line in a kind has an area the kind is drawn as before.
+`wnFocus` keeps a line's kind and area in the Other changes fold. An app
+from before areas gets the notes without the area headings: the site's
+`/api/notes` takes them out (`withoutAreas`) unless the app sends
+`areas=1`, which `update.siteNotes` does. See
+`whats-new-areas.test.cjs`, `site/notes.test.mjs` and the worker test
+"notes: /api/notes takes the area headings out unless the app says
+areas=1".
+
 ### When an update downloads
 
 With downloads automatic (`NoAutoDownload` off, the default), a version

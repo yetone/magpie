@@ -12,10 +12,11 @@
 //                          the same for the Daily channel: the newest release
 //                          with a green CI run and all its files, picked once
 //                          a day at 20:00 UTC ("The Daily channel" below)
-//   /api/notes?after=&upto=&limit=&tables= {releases: [{version, notes, url, published}]}, newest
+//   /api/notes?after=&upto=&limit=&tables=&areas= {releases: [{version, notes, url, published}]}, newest
 //                          first: what changed since the version an app last ran;
 //                          tables as bullets for an app from before it drew them
-//                          (TABLES_FROM), unless it says tables=1
+//                          (TABLES_FROM), unless it says tables=1; area headings
+//                          (### Routing, notes.mjs) taken out unless it says areas=1
 //                          Both take ?lang=zh for the notes in Chinese, where a
 //                          release has them (below its <!-- lang:zh --> marker);
 //                          any other lang, or none, is the English alone.
@@ -98,6 +99,7 @@ import { api as groupAPI, page as groupPage, prune as pruneGroups } from "./grou
 import { api as libraryAPI, page as libraryPage, prune as pruneLibrary } from "./libshares.js";
 import { api as liveAPI, ShareLive } from "./live.js";
 import { page as cardPage, ogImage as cardPicture, deckPage } from "./cards.js";
+import { withoutAreas } from "./notes.mjs";
 
 // each shared page's data and room (live.js)
 export { ShareLive };
@@ -222,9 +224,12 @@ export default {
       const oldest = got.list.at(-1);
       const short = after ? !oldest || newer(oldest.version, after) : limit > 0 ? pick.length < limit : !pick.some((r) => r.version === upto);
       if (short && upto) pick = [...pick, ...(await fromLedger(env, oldest && oldest.version, after, upto, limit > 0 ? limit - pick.length : LEDGER_MOST))];
-      // an app from before tables gets each table's rows as bullets
-      const tables = drawsTables(after, upto, url.searchParams.has("tables"));
-      pick = pick.slice(0, limit > 0 ? limit : undefined).map((r) => ({ ...r, notes: tables ? inLang(r.notes, lang) : tablesAsLines(inLang(r.notes, lang)) }));
+      // an app from before tables gets each table's rows as bullets, and
+      // one that doesn't say areas=1 each entry under its kind with no
+      // area heading (notes.mjs withoutAreas)
+      const tables = drawsTables(after, upto, url.searchParams.has("tables")), areas = url.searchParams.has("areas");
+      const told = (md) => (areas ? md : withoutAreas(md));
+      pick = pick.slice(0, limit > 0 ? limit : undefined).map((r) => ({ ...r, notes: told(tables ? inLang(r.notes, lang) : tablesAsLines(inLang(r.notes, lang))) }));
       return json({ releases: pick }, 200, cacheFor(got));
     }
     if (url.pathname === "/api/icon") return icon(url.searchParams.get("url"));

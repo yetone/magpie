@@ -1358,6 +1358,27 @@ test("notes: /api/notes sends v0.1.6280's table as rows to an old app, whole wit
   }
 });
 
+// tw2k on X: a release's notes are grouped by area under each kind
+// (notes.mjs). An app from before that drew each ### heading as a section
+// of its own, so an entry would lose its kind there: it gets the notes
+// with no area heading, and an app that says areas=1 gets them as written.
+test("notes: /api/notes takes the area headings out unless the app says areas=1", async () => {
+  store.clear();
+  const en = "## Features\n### Routing\n- Groups fall back\n### Interface\n- Replays scroll\n\n## Bug Fixes\n### Other\n- A fix\n\n### Install\n\nDownload it.";
+  const zh = "## 新功能\n### 路由\n- 分组回退\n### 界面\n- 回放可滚动\n\n### 安装\n\n下载。";
+  BODIES["v0.1.7000"] = `${en}\n\n<!-- lang:zh -->\n\n${zh}\n`;
+  try {
+    const ask = async (q) => (await get("/api/notes?after=0.1.6999&upto=0.1.7000" + q)).body.releases[0].notes;
+    assert.equal(await ask(""), "## Features\n- Groups fall back\n- Replays scroll\n\n## Bug Fixes\n- A fix\n\n### Install\n\nDownload it.");
+    assert.equal(await ask("&lang=zh&tables=1"), "## 新功能\n- 分组回退\n- 回放可滚动\n\n### 安装\n\n下载。");
+    assert.equal(await ask("&areas=1&tables=1"), en);
+    assert.equal(await ask("&lang=zh&areas=1"), zh);
+  } finally {
+    delete BODIES["v0.1.7000"];
+    store.clear();
+  }
+});
+
 test("notes: the releases feed keeps a table, with its alignment", () => {
   const html = '<h3>性能</h3>\n<p>Before.</p>\n<markdown-accessiblity-table><table>\n<thead>\n<tr>\n<th>指标</th>\n<th align="right">优化前</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>a <code>x|y</code></td>\n<td align="right"><strong>−39%</strong></td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>\n<ul>\n<li>after</li>\n</ul>';
   assert.equal(feedNotes(html), "### 性能\n\nBefore.\n\n| 指标 | 优化前 |\n| --- | ---: |\n| a `x\\|y` | **−39%** |\n\n- after");
