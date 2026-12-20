@@ -466,7 +466,13 @@ search for models that search by themselves wins over it.
 `magpie usage` (and `--csv`) takes `today`, `7d`, `30d` or `all`, each from a
 local midnight, or a window ending now: `--last 24h` (any Go duration, `90m`,
 or days as `1d` and `1.5 days`) or `--days 1.5`; the CSV then holds that
-window's calls only (#2075).
+window's calls only (#2075). `--agent <id>`, `--key <gateway key>` (its id
+or its name, or `none` for calls that carried no key), `--model <id>` (as
+the CSV's `model` column has it), `--provider <id>` and `--account <name>`
+narrow the summary and the CSV alike, together (#10921): `magpie usage
+--agent infinitary --key "Host A" today` is one host's calls when every
+host reports as the same agent. `--agent`, `--model` and `--provider` may
+be given more than once, for any of them.
 
 `magpie usage` also lists **upstream provider keys** to help check upstream bills.
 Each request records the fingerprint and saved name of the key that actually
@@ -602,9 +608,9 @@ It lists **accounts** too: each Codex, Claude or other subscription account's
 tokens and cost, by the account that actually answered — the one that took
 over after a failover, the one `X-Magpie-Account` pinned. The account is named
 as the Routing view names it (its email or login, never a token); the CSV
-adds `provider_account` (JSON `providerAccount`), `magpie usage --csv
+adds `provider_account` (JSON `providerAccount`), `magpie usage
 --account <name>` keeps one account's calls (`--provider <id>` one provider's,
-by the CSV's `provider` column), and the app's Usage page has an
+by the CSV's `provider` column), in the summary and with `--csv`, and the app's Usage page has an
 Accounts list and an Account filter on Requests. An older record names the
 account its call went out as when its host says so (`chatgpt.com as
 dee@example.com`); otherwise it appears as **account not recorded**, never
@@ -3643,8 +3649,13 @@ including the session-file calls, while `rows` holds one row. Without
 `period`, `day`, `agent`, `provider`, `model`, `account`, `callerKey`,
 `purpose`, `failed`, `retried`, `q`, `via`, `computer`. `callerKey=none`
 keeps the calls no gateway key made, and `by.callerKey` splits the page's
-calls by key, `none` among them (#2521). What was said in a call is not
-in either.
+calls by key, `none` among them (#2521). The summary takes `agent`,
+`callerKey`, `model`, `provider`, `account`, `purpose` and `computer` too,
+and every filter given is kept together on both routes (#10921):
+`?agent=infinitary&callerKey=<id>` is one host's calls when every host
+reports as one agent. `agent`, `model` and `provider` may be given more
+than once (`agent=a&agent=b`) for any of them; an agent may be named as its
+app shows it (`Infinitary`). What was said in a call is not in either.
 
 A period is `today`, `7d`, `30d` or `all`, which begin at a local
 midnight; days picked as `YYYY-MM-DD..YYYY-MM-DD` (either end may name its

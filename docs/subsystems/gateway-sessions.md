@@ -1791,6 +1791,21 @@ dashboard summed 271,080 calls as a day's (#10921, jinpwng on X;
 `TestUsageParamsRefused`). The window's `/api/usage` reads stay lenient
 (`PeriodOf`, `FilterOf`): the GUI writes them. `magpie usage` names a
 period or flag it doesn't take too, and points a `1d` at `--last 1d`.
+The summary takes the ledger's `agent`, `callerKey`, `model`, `provider`,
+`account`, `purpose` and `computer`, all kept together
+(`usage.SummarizeWhere`, `usageapi.StateWhere`): a narrowed summary is
+worked out again on each read from the log snapshot, as a picked range is
+(`whereSummary`, `summarizeKept` filters after the rename and the user's
+clears, so a call is named in its group as with no filter), and never
+enters the summary cache; an empty filter is the cached `Summarize`.
+`magpie usage --agent/--key/--model/--provider/--account` read the same
+filter through `SummariesWhere`, which filters the agents' own calls too.
+An agent pick goes through `usage.ReportedAs` (`usageapi.AgentPicks`), so
+`Infinitary` as the app's User-Agent spells it is the rows' `infinitary`,
+and `agent=a&agent=b` keeps either (`picksParam`). A held key still gets
+no summary, and its `callerKey` is forced on the ledger whatever it names
+(#10921, jinpwng on X; `TestUsageFiltersCombine`,
+`TestUsageFiltersTogether`).
 `TestUsageSummaryIsGatewayOnlyAndRequestsIncludeSessions` fixes the two
 scopes over the real gateway handlers and `lanGuard` (#8311, zane668).
 A page of the ledger, the heatmap and a key's own page take a turn before

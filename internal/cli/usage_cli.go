@@ -11,11 +11,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/fx"
 	pr "github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	stats "github.com/yetone/magpie/internal/usage"
+	"github.com/yetone/magpie/internal/usageapi"
 )
 
 // costSettings, costRate and costYuan are Settings' currency choice, the
@@ -83,19 +85,53 @@ func lastWindow(v string) (time.Duration, error) {
 	return time.Duration(f * 24 * float64(time.Hour)), nil
 }
 
+// usageKeyID is the gateway key --key names, by its id or its name as the
+// Gateway page shows it; "none" is the calls that carried no key. A key
+// removed since is taken by its id as the calls recorded it.
+func usageKeyID(v string) (string, error) {
+	if v == stats.NoCallerKey {
+		return v, nil
+	}
+	keys, err := access.List()
+	if err != nil {
+		return "", err
+	}
+	var named []string
+	for _, k := range keys {
+		if k.ID == v {
+			return v, nil
+		}
+		if strings.EqualFold(k.Name, v) {
+			named = append(named, k.ID)
+		}
+	}
+	switch len(named) {
+	case 1:
+		return named[0], nil
+	case 0:
+		return v, nil
+	}
+	return "", fmt.Errorf("%d gateway keys are named %q: name one by its id (%s)", len(named), v, strings.Join(named, ", "))
+}
+
 func usageTo(out io.Writer, args []string) error {
-	const how = "usage: magpie usage [--csv [--account <name>] [--provider <id>]] [--days <n>|--last <dur>] [today|7d|30d|all]"
+	const how = "usage: magpie usage [--csv] [--agent <id>] [--key <gateway key>] [--model <id>] [--provider <id>] [--account <name>] [--days <n>|--last <dur>] [today|7d|30d|all]"
 	asCSV := false
 	if i := slices.Index(args, "--csv"); i > 0 {
 		asCSV, args = true, slices.Delete(slices.Clone(args), i, i+1)
 	}
 	var f stats.Filter
-	// --account and --provider narrow the CSV's rows: the provider by its
-	// id, as the CSV's provider column has it (lzyleo on Discord)
+	// the filters narrow the summary and the CSV alike, together (#10921,
+	// jinpwng on X: every host reported as one agent, told apart by its
+	// gateway key). --agent, --model and --provider may be given more than
+	// once, for any of them; --account by its name, the provider by its id,
+	// as the CSV's provider column has it (lzyleo on Discord).
+	var key string
 	for _, nf := range []struct {
-		flag string
-		to   *string
-	}{{"--account", &f.Account}, {"--provider", &f.Provider}} {
+		flag  string
+		to    *string
+		picks bool
+	}{{"--account", &f.Account, false}, {"--provider", &f.Provider, true}, {"--agent", &f.Agent, true}, {"--model", &f.Model, true}, {"--key", &key, false}} {
 		for i := 1; i < len(args); i++ {
 			a, v := args[i], ""
 			switch {
@@ -111,12 +147,31 @@ func usageTo(out io.Writer, args []string) error {
 			if v = strings.TrimSpace(v); v == "" {
 				return fmt.Errorf("%s takes a value\n%s", nf.flag, how)
 			}
-			if !asCSV {
-				return fmt.Errorf("%s goes with --csv\n%s", nf.flag, how)
+			switch {
+			case *nf.to == "":
+				*nf.to = v
+			case !nf.picks:
+				return fmt.Errorf("%s takes one value, not %q and %q\n%s", nf.flag, *nf.to, v, how)
+			case !slices.Contains(strings.Split(*nf.to, stats.PickSep), v):
+				*nf.to += stats.PickSep + v
 			}
-			*nf.to = v
 			i--
 		}
+	}
+	if key != "" {
+		id, err := usageKeyID(key)
+		if err != nil {
+			return fmt.Errorf("--key: %v\n%s", err, how)
+		}
+		f.CallerKey = id
+	}
+	f.Agent = usageapi.AgentPicks(f.Agent)
+	if f.Model != "" {
+		ms := strings.Split(f.Model, stats.PickSep)
+		for i, m := range ms {
+			ms[i] = pr.CanonicalRef(m)
+		}
+		f.Model = strings.Join(ms, stats.PickSep)
 	}
 	// a rolling window: --days takes a number of days (1, 7, even 1.5, as
 	// magpie quota history's does) and --last a duration (24h, 90m), both
@@ -217,10 +272,14 @@ func usageTo(out io.Writer, args []string) error {
 	// own, read from their session files: the window's Requests tab counts
 	// them too (Kumo31 on Discord). Asked together, both are of one day when
 	// midnight falls while they are read.
-	s, d := stats.Summaries(period)
+	s, d := stats.SummariesWhere(period, f)
 	title := map[stats.Period]string{stats.Today: "today", stats.Week: "last 7 days", stats.Month: "last 30 days", stats.All: "all time"}[s.Period]
 	if dur := s.Period.Last(); dur > 0 {
 		title = "last " + humanWindow(dur)
+	}
+	if s.Calls == 0 && d.Calls == 0 && f != (stats.Filter{}) {
+		fmt.Fprintln(out, muted.Render("no calls "+title+" match the filters"))
+		return nil
 	}
 	if s.Calls == 0 && d.Calls == 0 {
 		fmt.Fprintln(out, muted.Render("no calls "+title+" ·"), "route an agent through magpie and its usage shows up here")

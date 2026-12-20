@@ -68,11 +68,11 @@ func (s *Server) usageSummary(w http.ResponseWriter, r *http.Request) {
 	if refuseHeld(w, r, "this gateway key is held to a budget, models or accounts, so it is told its own calls alone: GET /v1/magpie/usage/requests") {
 		return
 	}
-	period, bad := usageapi.SummaryQuery(r.URL)
+	period, f, bad := usageapi.SummaryQuery(r.URL)
 	if refuseParam(w, bad) {
 		return
 	}
-	out := usageapi.State(period)
+	out := usageapi.StateWhere(period, f)
 	if !local(r) {
 		out.Path = "" // where the log is on this machine
 	}

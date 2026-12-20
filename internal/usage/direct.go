@@ -32,6 +32,23 @@ func Summaries(p Period) (Summary, Summary) {
 	return topSummary(p, now, summaryCacheSessions), direct(p, now, directRows(p, now))
 }
 
+// SummariesWhere is Summaries of the calls f keeps, the gateway's and the
+// agents' own alike (#10921): magpie usage --agent, --key, --model.
+func SummariesWhere(p Period, f Filter) (Summary, Summary) {
+	if f == (Filter{}) {
+		return Summaries(p)
+	}
+	now := localNow()
+	rows := directRows(p, now)
+	kept := rows[:0]
+	for _, r := range rows {
+		if f.keepsRecord(&r.Record, r.SessionRole != "", r.Subagent, r.ParentAgent) {
+			kept = append(kept, r)
+		}
+	}
+	return whereSummary(p, now, f), direct(p, now, kept)
+}
+
 // directRows are the rows of LedgerOfAt(p, Filter{}, now) that Direct sums,
 // the calls the agents' session files record that the gateway did not see,
 // worked out without the rest: the gateway's own calls are only matched

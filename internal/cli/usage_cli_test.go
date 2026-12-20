@@ -88,7 +88,7 @@ func TestUsageCSV(t *testing.T) {
 
 // magpie usage --csv --provider <id> writes only that provider's calls
 // (lzyleo on Discord), as --provider=<id> does, beside --account too; a
-// --provider without --csv or without a value is turned away.
+// --provider without a value is turned away.
 func TestUsageCSVByProvider(t *testing.T) {
 	groupsHome(t)
 	now := holdUsageClock(t, time.Date(2026, 9, 30, 12, 0, 0, 0, time.Local))
@@ -126,7 +126,7 @@ func TestUsageCSVByProvider(t *testing.T) {
 	if got := rows("--csv", "--provider", "nobody", "today"); len(got) != 0 {
 		t.Fatalf("a provider with no calls gave %q", got)
 	}
-	for _, args := range [][]string{{"--provider", "a"}, {"--csv", "--provider"}, {"--csv", "--provider="}, {"--csv", "--provider", "--days", "1"}} {
+	for _, args := range [][]string{{"--csv", "--provider"}, {"--csv", "--provider="}, {"--csv", "--provider", "--days", "1"}} {
 		var b strings.Builder
 		if err := usageTo(&b, append([]string{"usage"}, args...)); err == nil {
 			t.Errorf("%q was taken", args)

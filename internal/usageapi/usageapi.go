@@ -88,6 +88,10 @@ type Usage struct {
 // own session files are in the request ledger instead (LedgerPage).
 func State(p usage.Period) Usage { return stateOf(usage.Summarize(p)) }
 
+// StateWhere is State of the calls f keeps (usage.SummarizeWhere): the
+// gateway's summary of one agent's calls with one key, say (#10921).
+func StateWhere(p usage.Period, f usage.Filter) Usage { return stateOf(usage.SummarizeWhere(p, f)) }
+
 // PageSessions is how many sessions Page lists: the Usage page draws none of
 // them, and SessionCount says how many there are.
 const PageSessions = 100

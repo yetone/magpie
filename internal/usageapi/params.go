@@ -35,9 +35,45 @@ var (
 	// requestsParams are GET /v1/magpie/usage/requests': the page, the
 	// feed and its stream, and the Requests log's filters
 	requestsParams = []string{"period", "day", "offset", "limit", "cursor", "stream", "route", "model", "agent", "provider", "purpose", "account", "callerKey", "failed", "retried", "q", "via", "computer"}
-	// summaryParams are GET /v1/magpie/usage's
-	summaryParams = []string{"period"}
+	// summaryParams are GET /v1/magpie/usage's: the period, and the
+	// filters a summary can be narrowed by, together (#10921)
+	summaryParams = []string{"period", "agent", "callerKey", "model", "provider", "account", "purpose", "computer"}
 )
+
+// picksParam is a filter's picks: a name given more than once
+// (agent=a&agent=b) keeps any of them, as one value PickSep apart does.
+func picksParam(q url.Values, name string) string {
+	var picks []string
+	for _, v := range q[name] {
+		for _, one := range strings.Split(v, usage.PickSep) {
+			if one = strings.TrimSpace(one); one != "" && !slices.Contains(picks, one) {
+				picks = append(picks, one)
+			}
+		}
+	}
+	return strings.Join(picks, usage.PickSep)
+}
+
+// AgentPicks is each of a filter's agents, PickSep apart, by the id the
+// usage rows carry: an agent named as its app shows it (Infinitary, as
+// its User-Agent says) is the row's infinitary, which a filter compares
+// exactly.
+func AgentPicks(s string) string {
+	if s == "" {
+		return ""
+	}
+	as := strings.Split(s, usage.PickSep)
+	for i, a := range as {
+		as[i] = usage.ReportedAs(a)
+	}
+	return strings.Join(slices.Compact(as), usage.PickSep)
+}
+
+// summaryFilter is the filter a summary's query names.
+func summaryFilter(q url.Values) usage.Filter {
+	return usage.Filter{Agent: AgentPicks(picksParam(q, "agent")), Model: canonicalPicks(picksParam(q, "model")), Provider: picksParam(q, "provider"),
+		CallerKey: q.Get("callerKey"), Account: q.Get("account"), Purpose: q.Get("purpose"), Computer: q.Get("computer")}
+}
 
 // windowHints point a window written another way at the period that says
 // it: the CLI's flags, and names other APIs give a window.
@@ -172,14 +208,18 @@ func countParam(q url.Values, name string) (int, *ParamError) {
 	return n, nil
 }
 
-// SummaryQuery reads GET /v1/magpie/usage's query: the period it asks for,
-// or the parameter it can't take.
-func SummaryQuery(u *url.URL) (usage.Period, *ParamError) {
+// SummaryQuery reads GET /v1/magpie/usage's query: the period it asks for
+// and the calls it keeps, or the parameter it can't take.
+func SummaryQuery(u *url.URL) (usage.Period, usage.Filter, *ParamError) {
 	q := u.Query()
 	if err := checkNames(u.RawQuery, q, summaryParams); err != nil {
-		return "", err
+		return "", usage.Filter{}, err
 	}
-	return PeriodParam(q)
+	p, err := PeriodParam(q)
+	if err != nil {
+		return "", usage.Filter{}, err
+	}
+	return p, summaryFilter(q), nil
 }
 
 // RequestsQuery is what GET /v1/magpie/usage/requests asks for: the
@@ -227,5 +267,8 @@ func ReadRequestsQuery(u *url.URL) (RequestsQuery, *ParamError) {
 		}
 	}
 	out.Filter = FilterOf(q)
+	// agent=a&agent=b keeps either, with a key or a model beside them
+	f := summaryFilter(q)
+	out.Filter.Agent, out.Filter.Model, out.Filter.Provider = f.Agent, f.Model, f.Provider
 	return out, nil
 }
