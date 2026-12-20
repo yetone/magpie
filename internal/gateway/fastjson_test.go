@@ -125,6 +125,9 @@ var fjSeeds = []string{
 	`{"max_tokens":64000,"thinking":{"type":"enabled","budget_tokens":32000},"generationConfig":{"maxOutputTokens":8192,"x":[1,{"y":null}]}}`,
 	`{"MAX_TOKENS":1.5}`, `{"max_tokens":1,"Max_Tokens":99999}`, `{"thinking":null,"generationConfig":null}`, `{"generationConfig":{"maxOutputTokens":"8"}}`,
 	`{"thinking":{"type":"enabled","budget_tokens":"9"}}`, `{"generationConfig":[]}`, `{"max_completion_tokens":-1,"max_output_tokens":1e3}`,
+	`{"tools":[{"type":"namespace","name":"collaboration","tools":[{"type":"function","name":"spawn_agent","parameters":{"type":"object"},"strict":false}]},{"type":"custom","name":"apply_patch","format":{"type":"grammar","syntax":"lark","definition":"x"}}],"input":[{"type":"function_call","name":"spawn_agent","namespace":"collaboration","call_id":"c"},{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}]}`,
+	`{"tools":[{"type":"namespace","name":"n","tools":"x"}],"input":"just text"}`, `{"tools":{},"input":[]}`, `[{"name":1,"namespace":"a"},{"name":"b"},null,"s"]`,
+	`{"input":[{"name":"a","namespace":["x"]},{"name":"b","namespace":"y"}]}`, `{"Tools":[{"Type":"namespace","NAME":"n"}],"INPUT":[{"Namespace":"z","NAME":"f"}]}`,
 	`{"modèl":"a non-ASCII key","Ｍodel":"fullwidth","MODEL":"b","Model":"c"}`, "{\"mo\x7fdel\":\"d\",\"mo\x1fdel\":1}",
 }
 
@@ -157,6 +160,8 @@ func fjCompare(t *testing.T, data []byte) {
 		func() any { return new([]float32) },
 		func() any { return new(fjClash) },
 		func() any { return new(maxOutputAsk) },
+		func() any { return new(nsAsk) },
+		func() any { return new([]nsItem) },
 		func() any { return new(*fjBody) },
 		func() any {
 			return &fjBody{Model: "old", Strs: []string{"a", "b", "c"}, Ptrs: []*fjBlock{{Type: "old"}}}

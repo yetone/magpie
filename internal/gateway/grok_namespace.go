@@ -32,18 +32,15 @@ func namespacedIn(body []byte) map[string]nsTool {
 	if !bodyHas(body, `"namespace"`) {
 		return nil
 	}
-	var q struct {
-		Tools []rTool         `json:"tools"`
-		Input json.RawMessage `json:"input"` // a list, or the text alone
-	}
-	if json.Unmarshal(body, &q) != nil {
+	// read in place: json.Unmarshal copied the whole input to keep it as
+	// raw, and checked it twice, on every Codex turn to a relay (its
+	// collaboration tools are a namespace)
+	var q nsAsk
+	if decodeJSONView(body, &q) != nil {
 		return nil
 	}
-	var items []struct {
-		Name      string `json:"name"`
-		Namespace string `json:"namespace"`
-	}
-	json.Unmarshal(q.Input, &items)
+	var items []nsItem
+	decodeJSONView(q.Input, &items)
 	named := map[string]nsTool{}
 	add := func(space, name string) {
 		if space != "" && space != liteNamespace && name != "" {
@@ -67,6 +64,18 @@ func namespacedIn(body []byte) map[string]nsTool {
 		return nil
 	}
 	return named
+}
+
+// nsAsk is what namespacedIn reads of a request.
+type nsAsk struct {
+	Tools []rTool         `json:"tools"`
+	Input json.RawMessage `json:"input"` // a list, or the text alone
+}
+
+// nsItem is what namespacedIn reads of an input item.
+type nsItem struct {
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
 }
 
 // nsTidy gives, in a relayed Responses reply, the model's calls to a
