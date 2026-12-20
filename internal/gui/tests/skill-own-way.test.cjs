@@ -187,7 +187,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             assert.equal(await more.locator('.lib-skillauto [role="switch"]').getAttribute("aria-checked"), "true");
             assert.equal((await more.locator(".lib-ownwaypick").textContent()).trim(), ways[way]);
           }
-          assert.equal(await scrolled(page), before, "the click scrolled the page");
+          // Choosing "Use the library's" removes the sameNameSkills conflict card,
+          // shrinking #view-library's max scrollTop (e.g. 240 -> 238 at en 980px),
+          // so the browser clamps scrollTop to scrollHeight - clientHeight (#10815).
+          const maxTop = await page.evaluate(() => { const v = document.querySelector("#view-library"); return Math.max(0, v.scrollHeight - v.clientHeight); });
+          const want = way === "library"
+            ? before.replace(/view:(\d+),0/, (_, n) => `view:${Math.min(Number(n), maxTop)},0`)
+            : before;
+          assert.equal(await scrolled(page), want, "the click scrolled the page");
           assert.ok((await wide(page)) <= 0, "the page runs off sideways");
           await page.context().close();
         });
