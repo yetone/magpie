@@ -1924,7 +1924,7 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 		if hw.mayAskAgain() && hw.failure != 0 && !hw.refused && codexBusy(hw.failure, hw.errBody()) && r.Context().Err() == nil {
 			// the backend too busy for the turn, said on its stream before
 			// any of the reply (#1418)
-			said := "OpenAI: " + string(hw.errBody())
+			said := "OpenAI: " + string(hw.errRaw())
 			if wait, ok := busyRules.asksAgain(hw.failure, res.Header, hw.errBody(), busyAgain, func(n int) (time.Duration, bool) { return passing(hw.failure, res.Header, hw.errBody(), n) }); ok {
 				res.Body.Close()
 				if !askAgain(hw.failure, said, wait) {
@@ -1944,7 +1944,7 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 		if hw.mayAskAgain() && hw.failure != 0 && !hw.refused && codexAccountOut(hw.failure, hw.errBody()) && r.Context().Err() == nil && s.codexFallsBack(r, body) {
 			// the account out of its allowance, said on its stream before
 			// any of the reply: the fallbacks answer
-			said := "OpenAI: " + string(hw.errBody())
+			said := "OpenAI: " + string(hw.errRaw())
 			res.Body.Close()
 			handOut(hw.failure, said, hw.errBody())
 			end(hw.failure, said, 0, 0)

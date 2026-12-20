@@ -683,9 +683,10 @@ var recordWords = lazyre.New(`bad record MAC|received record with version|oversi
 
 // wordsOf is catalog.Words: an error body as its words are matched, with
 // the strings of a JSON body that escapes what isn't ASCII decoded (#1669),
-// and without what a plugin adds of its own (pluginGloss).
+// and without what a plugin adds of its own (pluginGloss) or the request
+// a relay echoes (unechoed).
 func wordsOf(body []byte) []byte {
-	w := catalog.Words(body)
+	w := catalog.Words(unechoed(body))
 	if bytes.Contains(w, pluginGloss) {
 		w = bytes.ReplaceAll(w, pluginGloss, nil)
 	}
@@ -727,8 +728,10 @@ func carriedStatus(status int, body []byte) int {
 	return status
 }
 
-// failure says why a reply failed.
+// failure says why a reply failed, from what the vendor said: never from
+// the request a relay echoes in its error (unechoed).
 func failure(status int, body []byte) string {
+	body = unechoed(body)
 	status = carriedStatus(status, body)
 	if status == http.StatusBadGateway && (proxyDown.Match(body) || recordWords.Match(body) || bodyHas(body, closedUnsentWords) || bodyHas(body, stalledWords) || bodyHas(body, egress.HeldWords)) {
 		// the proxy didn't take the connection, the network closed each new
@@ -747,6 +750,13 @@ func failure(status int, body []byte) string {
 	// the words are matched decoded, too
 	body = wordsOf(body)
 	switch {
+	case status >= 400 && historyRefusedWords.Match(body):
+		// the request's history turned away as not the one the vendor
+		// signed (historyRefused): whatever else the body says, it is no
+		// account's credit, quota or rate. Read after the credit words,
+		// the bridge's 500 with ~590KB of the session echoed in it read as
+		// out of credit on the Routing page (_iryssss on X, v0.1.6858)
+		return failOther
 	case bodyHas(body, claudeTUIErrLead):
 		// magpie's own error for Claude Code's interactive mode refusing
 		// or failing to start: its quoted TUI screen can mention a usage
@@ -887,7 +897,11 @@ func dashScopeRate(p provider.Provider, status int, body []byte) bool {
 // till it is signed in again; another vendor saying the same words fails
 // as failure says, and rests as before.
 func failureOf(c candidate, status int, body []byte) string {
+	body = unechoed(body)
 	status = carriedStatus(status, body)
+	if historyRefused(status, body) {
+		return failOther // the request's history, before any vendor's own words (failure)
+	}
 	if status >= 400 && c.p.Account != nil && c.p.Account.Agent == "claude" && provider.ClaudeSignInRequired(string(body)) {
 		return failAuth
 	}
