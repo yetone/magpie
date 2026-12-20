@@ -190,6 +190,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await tab.locator(key === "agent" ? "#ledAgent" : "#ledProvider").click();
           await tab.locator(key === "agent" ? ".sess-menu .pm-item" : ".pc-pop [role=option]", { hasText: name }).click(); // providers: the provider combobox
           await lastAsked(tab, asked, q => q.get(key) === removed);
+          await tab.keyboard.press("Escape"); // the menu stays for more picks
           await tab.locator("#period .opt").nth(2).click();
           await lastAsked(tab, asked, q => q.get("period") === "7d" && !q.has(key) && q.get("offset") === "0");
           assert.equal(await tab.locator(key === "agent" ? "#ledAgent" : "#ledProvider").textContent(), all);
@@ -309,6 +310,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await click(page, page.locator("#ledAgent"));
         await page.locator(".sess-menu .pm-item", { hasText: "Claude Code" }).click();
         await lastAsked(page, asked, (q) => q.get("agent") === "claude");
+        await page.keyboard.press("Escape"); // the menu stays for more picks
         await page.waitForFunction(() => [...document.querySelectorAll(".led tbody tr td:nth-child(2)")].every((c) => c.textContent === "Claude Code"));
         assert.equal(await page.locator("#ledAgent").textContent(), "Claude Code");
 

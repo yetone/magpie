@@ -227,16 +227,22 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await p.keyboard.type("seek");
             assert.deepEqual(await names(p), ["DeepSeek"]);
             await p.keyboard.press("Enter");
+            // the list stays for more picks (yapechan on Discord), Escape closes it
+            assert.equal(await p.locator(".pc-pop").count(), 1);
+            await p.keyboard.press("Escape");
             await p.locator(".pc-pop").waitFor({ state: "detached" });
             await p.waitForFunction(() => document.querySelector("#ledProvider")?.textContent.includes("DeepSeek"));
             await waitFor(p, () => s.asked.at(-1)?.get("provider") === "deepseek", "the ledger asked for provider=deepseek");
             assert.equal(s.asked.at(-1).get("offset"), "0");
             await logos(p, width);
 
-            // a deleted one, merged into a provider there is now
+            // a deleted one, merged into a provider there is now: DeepSeek
+            // off, relay on
             await reader.click(p, btn);
+            await reader.click(p, p.locator(".pc-pop [role=option]").filter({ hasText: "DeepSeek" }));
             await reader.click(p, p.locator(".pc-pop [role=option]").filter({ hasText: "relay" }));
             await waitFor(p, () => s.asked.at(-1)?.get("provider") === "relay", "the ledger asked for provider=relay");
+            await p.keyboard.press("Escape");
             await p.waitForFunction(() => !document.querySelector("#ledProviderMore").hidden);
             await reader.click(p, p.locator("#ledProviderMore"));
             await reader.click(p, p.locator(".sess-menu .pm-item").filter({ hasText: await p.evaluate(() => t("Merge into…")) }));

@@ -97,9 +97,15 @@ async function open(browser, lang, width) {
   return { ctx, p, errors, s };
 }
 
+// pickProvider lists name's alone: the filter picks several, so the one
+// on goes off first, and the list is closed
 const pickProvider = async (p, name) => {
   await reader.click(p, p.locator("#ledProvider"));
+  const on = p.locator('.pc-pop [role=option][aria-selected=true]:not([title=""])');
+  while (await on.count()) await reader.click(p, on.first());
   await reader.click(p, p.locator(".pc-pop [role=option]").filter({ hasText: name }).first());
+  await p.keyboard.press("Escape");
+  await p.locator(".pc-pop").waitFor({ state: "detached" });
 };
 const rows = (p, n) => p.waitForFunction((n) => document.querySelectorAll("#ledWrap .led tbody tr.led-row").length === n, n);
 

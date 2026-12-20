@@ -2,7 +2,9 @@
 // it: thousands of folders open at once, as only the first matches are
 // drawn, and a few letters of a name or path find the one wanted.
 // sessPick (app.js) imports it at the first press, so the core scripts
-// don't carry it.
+// don't carry it. A value that is a list picks several: each row turns on
+// or off and the menu stays, "All" clears them and closes it, and choose
+// has the list at each change, so what is listed behind it follows.
 {
   const SESS_COMBO_MAX = 150;
   window.openSessCombo = (anchor, all, opts, value, choose, head) => {
@@ -20,20 +22,36 @@
     const list = el("div", "sc-list");
     box.append(top, list);
     let items = [];
+    const multi = Array.isArray(value);
+    let picked = multi ? [...value] : null;
+    const isOn = (v) => !multi ? v === value : v ? picked.includes(v) : !picked.length;
     const iconed = opts.some((o) => o.icon);
+    const tickOf = (b, v) => {
+      b.classList.toggle("on", isOn(v));
+      b.setAttribute("aria-checked", isOn(v));
+      b.firstChild.replaceChildren(...(isOn(v) ? [svg(CHECK, 12, 1.9)] : []));
+    };
     const item = (o) => {
-      const b = el("button", "pm-item" + (o.v === value ? " on" : ""));
+      const b = el("button", "pm-item");
       b.type = "button";
-      b.setAttribute("role", "menuitemradio");
-      b.setAttribute("aria-checked", o.v === value);
+      b.setAttribute("role", multi && o.v ? "menuitemcheckbox" : "menuitemradio");
       const tick = el("span", "pm-tick");
-      if (o.v === value) tick.append(svg(CHECK, 12, 1.9));
       const words = el("span", "pm-words");
       words.append(el("span", "pm-name", o.name), el("span", "pm-note", o.note));
       b.title = o.v;
       // a menu of agents shows each one's icon; "All" keeps the room blank
       b.append(tick, ...(iconed ? [o.icon ? icon(o.icon) : el("span", "ic")] : []), words);
-      b.onclick = (e) => { e.stopPropagation(); closeProtoMenu(); choose(o.v); };
+      tickOf(b, o.v);
+      b.onclick = (e) => {
+        e.stopPropagation();
+        if (!multi) { closeProtoMenu(); choose(o.v); return; }
+        const had = picked.length;
+        if (!o.v) { picked = []; closeProtoMenu(); if (had) choose([]); return; }
+        picked = picked.includes(o.v) ? picked.filter((v) => v !== o.v) : [...picked, o.v];
+        items.forEach((it) => tickOf(it, it.dataset.v));
+        choose([...picked]);
+      };
+      b.dataset.v = o.v;
       hoverFocus(b);
       return b;
     };
@@ -41,9 +59,9 @@
       const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
       const hit = !words.length ? opts : opts.filter((o) => { const h = (o.name + " " + o.v).toLowerCase(); return words.every((w) => h.includes(w)); });
       const shown = hit.slice(0, SESS_COMBO_MAX);
-      // the one picked stays in reach when it is past the first ones
-      const cur = !words.length && value && !shown.some((o) => o.v === value) && opts.find((o) => o.v === value);
-      items = [...(words.length ? [] : [{ v: "", name: t(all), note: "" }]), ...(cur ? [cur] : []), ...shown].map(item);
+      // the ones picked stay in reach when they are past the first ones
+      const cur = words.length ? [] : opts.filter((o) => o.v && isOn(o.v) && !shown.includes(o));
+      items = [...(words.length ? [] : [{ v: "", name: t(all), note: "" }]), ...cur, ...shown].map(item);
       list.replaceChildren(...items);
       bareTicks(box, items);
       if (!hit.length) list.append(el("div", "sc-none", t("No match")));

@@ -116,6 +116,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await click(p, p.locator("#ledAgent"));
         await p.locator(".sess-menu .pm-item", { hasText: "Codex" }).click();
         await lastAsked(p, asked, (q) => q.get("agent") === "codex", "the pick lists Codex's requests");
+        await p.keyboard.press("Escape"); // the menu stays for more picks
         await awayByPage(p);
         await lastAsked(p, asked, (q) => q.get("agent") === "codex", "the pick is still there back on the page");
         await awayByTab(p);

@@ -5,8 +5,10 @@
 // tokens; a pick asks for that model's requests, gateway and session-log
 // rows alike, and the page's totals and source cells are then the model's.
 // All models asks for every one again, and a click on a model in the chart's
-// ranking shows in the filter too. Every language, wide and narrow, in
-// Chromium and WebKit; no backend, the API is faked.
+// ranking shows in the filter too. It picks several (yapechan on Discord):
+// the menu stays open, each pick asks again with the models a line break
+// apart, and the button names the first and how many more. Every language,
+// wide and narrow, in Chromium and WebKit; no backend, the API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -37,8 +39,8 @@ const totals = (rows) => ({
 const share = (id) => ({ id, ...totals(ROWS.filter((r) => r.model === id)) });
 
 function ledger(q) {
-  const model = q.get("model");
-  const rows = ROWS.filter((r) => !model || r.model === model);
+  const models = q.get("model")?.split("\n") || [];
+  const rows = ROWS.filter((r) => !models.length || models.includes(r.model));
   const tot = totals(rows);
   return {
     period: q.get("period"), rows, offset: 0, total: rows.length, ...tot,
@@ -135,14 +137,52 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(cells.length, 3);
         assert.deepEqual(cells.map((c) => parseInt(c, 10)), [2, 1, 1]);
 
-        // All models: every one again
+        // glm-5.3 too: the menu stays, both ticked, the list both models'
+        assert.equal(await menu.isVisible(), true, "the menu stays for more picks");
+        await reader.click(p, menu.locator(".pm-item").nth(2));
+        await p.waitForFunction(() => document.querySelectorAll("#ledWrap .led tbody tr.led-row").length === 3);
+        assert.equal(asked.at(-1).get("model"), "kimi-k3\nglm-5.3");
+        assert.deepEqual(await menu.locator(".pm-item").evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-checked"))), ["false", "true", "true"]);
+        assert.equal((await pick.textContent()).trim(), "kimi-k3 +1");
+        assert.equal(await pick.getAttribute("title"), "kimi-k3, glm-5.3");
+        assert.equal(await p.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth), true, "no sideways scroll with two picked");
+        // kimi-k3 off again: glm-5.3's alone
+        await reader.click(p, menu.locator(".pm-item").nth(1));
+        await p.waitForFunction(() => document.querySelectorAll("#ledWrap .led tbody tr.led-row").length === 1);
+        assert.equal(asked.at(-1).get("model"), "glm-5.3");
+        assert.equal((await pick.textContent()).trim(), "glm-5.3");
+        await p.keyboard.press("Escape");
+        await menu.waitFor({ state: "detached" });
+        // reopened, the picks are ticked
         await reader.click(p, pick);
         await menu.waitFor();
+        assert.deepEqual(await menu.locator(".pm-item").evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-checked"))), ["false", "false", "true"]);
+
+        // All models: every one again, and the menu closes
         await reader.click(p, menu.locator(".pm-item").first());
+        await menu.waitFor({ state: "detached" });
         await p.waitForFunction(() => document.querySelectorAll("#ledWrap .led tbody tr.led-row").length === 3);
         q = asked.at(-1);
         assert.equal(q.get("model"), null);
         assert.equal((await pick.textContent()).trim(), w.all);
+
+        // the Provider filter picks several the same way
+        const prov = p.locator("#ledProvider");
+        await reader.click(p, prov);
+        const plist = p.locator(".pc-pop");
+        await plist.waitFor();
+        await reader.click(p, plist.locator('[role=option][title="zhipu"]'));
+        await reader.click(p, plist.locator('[role=option][title="moonshot"]'));
+        const askedFor = async (want) => { for (let i = 0; i < 200 && asked.at(-1).get("provider") !== want; i++) await p.waitForTimeout(25); assert.equal(asked.at(-1).get("provider"), want); };
+        await askedFor("zhipu\nmoonshot");
+        assert.equal((await prov.textContent()).trim(), (await p.evaluate(() => t("Zhipu"))) + " +1");
+        assert.equal(await plist.locator("[role=listbox]").getAttribute("aria-multiselectable"), "true");
+        assert.deepEqual(await plist.locator("[role=option]").evaluateAll((ls) => ls.map((l) => l.getAttribute("aria-selected"))), ["false", "true", "true"]);
+        assert.equal(await p.locator("#ledProviderMore").isVisible(), false, "no … beside two providers");
+        await reader.click(p, plist.locator("[role=option]").first());
+        await plist.waitFor({ state: "detached" });
+        await askedFor(null);
+        assert.equal((await prov.textContent()).trim(), w.provider);
 
         // a model clicked in the chart's ranking is the filter's pick too
         if (width > 700) {

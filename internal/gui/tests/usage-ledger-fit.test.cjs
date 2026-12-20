@@ -222,6 +222,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await reader.click(p, p.locator("#ledProvider"));
       await reader.click(p, p.locator(".pc-pop [role=option]").filter({ hasText: "openai" }).first());
       await p.waitForFunction(() => document.querySelectorAll("#ledWrap .led tbody tr.led-row").length === 1);
+      await p.keyboard.press("Escape");
       const after = await state();
       assert.equal(after.tight2, false, "filtering out the wide row drops tight2 at the same width");
       assert.equal(after.hitShown, true, "Cache hit rate is visible again without resizing");

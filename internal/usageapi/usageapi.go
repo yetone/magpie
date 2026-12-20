@@ -304,7 +304,17 @@ func PeriodOf(s string) usage.Period {
 // by its public auto/<model>, so either id picks the group's calls.
 func FilterOf(q url.Values) usage.Filter {
 	id, _ := strconv.ParseInt(q.Get("route"), 10, 64)
-	return usage.Filter{Day: q.Get("day"), RouteID: id, Model: provider.CanonicalRef(q.Get("model")), Agent: q.Get("agent"), Provider: q.Get("provider"), Purpose: q.Get("purpose"), Account: q.Get("account"), CallerKey: q.Get("callerKey"), Failed: q.Get("failed") == "1", Retried: q.Get("retried") == "1", Query: q.Get("q"), Computer: q.Get("computer"), Through: viaOf(q.Get("via"))}
+	return usage.Filter{Day: q.Get("day"), RouteID: id, Model: canonicalPicks(q.Get("model")), Agent: q.Get("agent"), Provider: q.Get("provider"), Purpose: q.Get("purpose"), Account: q.Get("account"), CallerKey: q.Get("callerKey"), Failed: q.Get("failed") == "1", Retried: q.Get("retried") == "1", Query: q.Get("q"), Computer: q.Get("computer"), Through: viaOf(q.Get("via"))}
+}
+
+// canonicalPicks is each of a filter's models, PickSep apart, by the id it
+// is kept by.
+func canonicalPicks(s string) string {
+	ms := strings.Split(s, usage.PickSep)
+	for i, m := range ms {
+		ms[i] = provider.CanonicalRef(m)
+	}
+	return strings.Join(ms, usage.PickSep)
 }
 
 // viaOf is the source a request's ?via= names, "" for both.
@@ -545,7 +555,10 @@ func ledgerOf(p usage.Period, f usage.Filter, offset int, l usage.RequestPage) L
 	out.BigWrite = l.Big
 	out.Tools = l.Tools
 	out.Day = f.Day
-	out.Provider = f.Provider
+	// one provider's currency for its costs; several have each their own
+	if !strings.Contains(f.Provider, usage.PickSep) {
+		out.Provider = f.Provider
+	}
 	out.CallerKeys = inKeyOrder(callerGroups(usage.Summary{CallerKeys: l.CallerKeys}))
 	callerLabels := map[string]string{}
 	for _, g := range out.CallerKeys {

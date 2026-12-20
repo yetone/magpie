@@ -19175,7 +19175,7 @@ function drawLedRank(box, l, split, metric, picked, choose, compact) {
   const sum = list.reduce((a, x) => a + ledValue(metric, x), 0) || 1;
   const leader = Math.max(1, ledRankValue(metric, top[0]));
   const one = (x, color) => {
-    const b = el("button", "rk" + (picked && picked === x.id ? " on" : ""));
+    const b = el("button", "rk" + (picked?.split("\n").includes(x.id) ? " on" : ""));
     b.type = "button";
     const v = ledRankValue(metric, x), gs = ledGroupSpeed(x);
     const l1 = el("div", "rk-a");
@@ -19277,21 +19277,26 @@ function provCombo(f, ...a) {
   if (f === "provPick") a[0].hidden = true; // till it is drawn
   return import("./provcombo.js").then(() => window[f](...a), statusErr);
 }
+// sessPick: a filter's button and its menu. A value that is a list picks
+// several (Usage › Requests, yapechan on Discord): the button names the
+// first and how many more, and choose has the list at each pick.
 function sessPick(btn, all, value, opts, head, choose) {
-  btn.hidden = opts.length < 2 && !value;
-  const cur = opts.find((o) => o.v === value);
-  btn.classList.toggle("set", !!value);
-  btn.replaceChildren(el("span", "", value ? (cur?.name || value) : t(all)), svg(CHEV, 11, 1.6));
-  btn.title = value || "";
+  const say = (v) => {
+    const vs = [].concat(v || []), n = vs.length;
+    btn.classList.toggle("set", n > 0);
+    btn.firstChild.textContent = n ? (opts.find((o) => o.v === vs[0])?.name || vs[0]) + (n > 1 ? " +" + (n - 1) : "") : t(all);
+    btn.title = vs.join(", ");
+  };
+  btn.hidden = opts.length < 2 && !value?.length;
+  btn.replaceChildren(el("span"), svg(CHEV, 11, 1.6));
+  say(value);
   btn.onclick = (e) => {
     e.stopPropagation();
     if (btn.classList.contains("open")) return closeProtoMenu();
     // the button says the pick at once, not when what it reads comes
     // back: over a long history that is seconds (#1990)
     import("./sesscombo.js").then(() => openSessCombo(btn, all, opts, value, (v) => {
-      btn.classList.toggle("set", !!v);
-      btn.firstChild.textContent = v ? (opts.find((o) => o.v === v)?.name || v) : t(all);
-      btn.title = v || "";
+      say(v);
       choose(v);
     }, head), statusErr);
   };

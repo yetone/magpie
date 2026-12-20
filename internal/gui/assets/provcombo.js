@@ -35,7 +35,7 @@ function pcList(s) {
   s.rows = [...(s.all && !s.q.trim() ? [{ id: "", name: t(s.all), icon: "generic" }] : []), ...hit];
   if (s.at >= s.rows.length) s.at = s.rows.length - 1;
   ul.replaceChildren(...s.rows.map((x, i) => {
-    const on = s.multi ? s.on.has(x.id) : s.on === x.id;
+    const on = s.multi ? (x.id ? s.on.has(x.id) : !s.on.size) : s.on === x.id;
     const li = el("li", "pc-opt" + (on ? " cur" : "") + (i === s.at ? " sel" : ""));
     li.id = ul.id + "-" + i;
     li.setAttribute("role", "option");
@@ -94,9 +94,13 @@ function pcInput(s, label) {
   return q;
 }
 
+// provPop with a list for o.value picks several (Usage › Requests): a row
+// turns on or off and the list stays, the first row ("All providers")
+// clears them and closes it, and o.pick has the list at each change.
 window.provPop = function (anchor, o) {
   closeProtoMenu();
-  const s = { items: o.items, all: o.all, label: o.head, multi: false, on: o.value || "", q: "", at: 0 };
+  const multi = Array.isArray(o.value);
+  const s = { items: o.items, all: o.all, label: o.head, multi, on: multi ? new Set(o.value) : o.value || "", q: "", at: 0 };
   // the field first: the list's rows name it the row the keys are on
   s.ul = el("ul", "pc-list");
   s.ul.id = "pc" + ++pcN;
@@ -108,8 +112,15 @@ window.provPop = function (anchor, o) {
   const top = el("div", "search");
   top.append(svg("M11.5 11.5 14 14 M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Z", 13, 1.6), s.input);
   box.append(top, s.ul);
-  s.at = Math.max(0, s.rows.findIndex((x) => x.id === s.on));
-  s.pick = (id, e) => { closeProtoMenu(); o.pick(id, e); };
+  s.at = Math.max(0, s.rows.findIndex((x) => multi ? s.on.has(x.id) : x.id === s.on));
+  s.pick = (id, e) => {
+    if (!multi) { closeProtoMenu(); o.pick(id, e); return; }
+    const had = s.on.size;
+    if (!id) { s.on.clear(); closeProtoMenu(); if (had) o.pick([], e); return; }
+    s.on.has(id) ? s.on.delete(id) : s.on.add(id);
+    pcList(s);
+    o.pick([...s.on], e);
+  };
   s.input.oninput = () => { s.q = s.input.value; s.at = 0; pcList(s); };
   s.input.onkeydown = (e) => { e.stopPropagation(); pcKeys(e, s); };
   document.body.append(box);
@@ -123,15 +134,17 @@ window.provPop = function (anchor, o) {
 };
 
 window.provPick = function (btn, o) {
-  btn.hidden = o.items.length < 2 && !o.value;
+  btn.hidden = o.items.length < 2 && !o.value?.length;
   btn.classList.add("pc-trig");
   btn.setAttribute("aria-haspopup", "listbox");
   btn.setAttribute("aria-expanded", "false");
+  // a list of several says the first and how many more
   const face = (v) => {
-    const cur = o.items.find((x) => x.id === v);
-    btn.classList.toggle("set", !!v);
-    btn.replaceChildren(...(v ? [pcIcon(cur || { id: v })] : []), el("span", "", v ? cur?.name || v : t(o.all)), svg(CHEV, 11, 1.6));
-    btn.title = v || "";
+    const vs = Array.isArray(v) ? v : v ? [v] : [];
+    const cur = o.items.find((x) => x.id === vs[0]);
+    btn.classList.toggle("set", vs.length > 0);
+    btn.replaceChildren(...(vs.length ? [pcIcon(cur || { id: vs[0] })] : []), el("span", "", vs.length ? (cur?.name || vs[0]) + (vs.length > 1 ? " +" + (vs.length - 1) : "") : t(o.all)), svg(CHEV, 11, 1.6));
+    btn.title = vs.join(", ");
   };
   face(o.value);
   btn.onclick = (e) => {

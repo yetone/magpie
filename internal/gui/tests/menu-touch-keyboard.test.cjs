@@ -107,6 +107,8 @@ async function pickThrough(page, size, o) {
   await frames(page);
   await inSight(page, o.menu, o.what + " typed into");
   await o.pick();
+  // a filter that picks several stays open for more, till it is closed
+  if (o.close) await o.close();
   await keyboard(page, size);
   assert.equal(await page.locator(o.menu).count(), 0, o.what + ": the pick closes the menu");
 }
@@ -137,6 +139,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             what: "Agent", menu: ".pop.sess-menu", field: ".pop.sess-menu .sc-q", type: "gem",
             open: () => page.locator("#ledAgent").tap(),
             pick: () => page.locator('.pop.sess-menu .pm-item[title="gemini"]').tap(),
+            close: () => page.keyboard.press("Escape"),
           });
           await page.waitForFunction(() => document.querySelector("#ledAgent")?.textContent.includes("Gemini CLI"));
           for (let i = 0; i < 50 && last().get("agent") !== "gemini"; i++) await frames(page);
@@ -147,6 +150,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             what: "Provider", menu: ".pop.pc-pop", field: ".pop.pc-pop .pc-in", type: "zhi",
             open: () => page.locator("#ledProvider").tap(),
             pick: () => page.locator('.pop.pc-pop li.pc-opt[title="zhipu"]').tap(),
+            close: () => page.keyboard.press("Escape"),
           });
           for (let i = 0; i < 50 && last().get("provider") !== "zhipu"; i++) await frames(page);
           assert.equal(last().get("provider"), "zhipu", "the Provider pick reaches the list");
