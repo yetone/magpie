@@ -2628,29 +2628,57 @@ function authOf(provider) {
 
 // ---- providers and models ----------------------------------------------------
 
+// modelsDev is the models.dev catalog's entry for each provider in mdevIds,
+// read from modelsDevPath again when the file changes. The rest of the
+// catalog (~330 providers and ~10,000 models, ~11 MB of the host's heap
+// parsed) isn't kept: info reads the entry of a provider a plugin signs in
+// to and no other.
 let modelsDev
 let modelsDevMtime = 0
-function mdev() {
+// modelsDevSize: the providers the whole catalog last read had
+let modelsDevSize = 0
+// mdevIds are the providers whose entries modelsDev keeps: every plugin's
+// own as the catalog was read, and any other info was asked of.
+const mdevIds = new Set()
+const mdevKept = (md) => {
+  for (const id of auths().keys()) mdevIds.add(id)
+  const kept = Object.create(null)
+  for (const id of mdevIds) if (Object.hasOwn(md, id)) kept[id] = md[id]
+  return kept
+}
+// mdev is the catalog as kept, read again when its file changed; id is a
+// provider whose entry is wanted, read into the same catalog when it
+// wasn't kept (the infos built from the catalog stay as they are).
+function mdev(id) {
+  const miss = id !== undefined && !mdevIds.has(id)
+  if (miss) mdevIds.add(id)
   if (modelsDevPath) {
     try {
       const st = fs.statSync(modelsDevPath, { throwIfNoEntry: false })
       const mtime = st ? st.mtimeMs : 0
-      if (modelsDev === undefined || (mtime > 0 && mtime !== modelsDevMtime) || (Object.keys(modelsDev).length === 0 && mtime > 0)) {
+      if (modelsDev === undefined || (mtime > 0 && mtime !== modelsDevMtime) || (modelsDevSize === 0 && mtime > 0)) {
         // a file caught half written (an older magpie's catalog.Sync wrote
         // it in place; it goes through a rename now)
         // reads as unknown: keep what was read before, rather than list the
         // providers without models.dev, and read it again next time
         const md = readJSON(modelsDevPath)
-        if (md) {
-          modelsDev = md
+        if (md && typeof md === "object") {
+          modelsDev = mdevKept(md)
           modelsDevMtime = mtime
-        } else if (modelsDev === undefined) modelsDev = {}
+          modelsDevSize = Object.keys(md).length
+        } else if (modelsDev === undefined) modelsDev = Object.create(null)
+      } else if (miss && modelsDevSize > 0) {
+        const md = readJSON(modelsDevPath)
+        if (md && typeof md === "object") {
+          const kept = mdevKept(md)
+          for (const k in kept) if (!(k in modelsDev)) modelsDev[k] = kept[k]
+        }
       }
     } catch {
-      if (modelsDev === undefined) modelsDev = {}
+      if (modelsDev === undefined) modelsDev = Object.create(null)
     }
   } else if (modelsDev === undefined) {
-    modelsDev = {}
+    modelsDev = Object.create(null)
   }
   return modelsDev
 }
@@ -2774,7 +2802,7 @@ const listErrorEvery = 6 * 60 * 60 * 1000
 const signInOf = (a) => JSON.stringify([a?.access ?? "", a?.refresh ?? "", a?.key ?? ""])
 
 async function info(id, key, strict, limit, quiet, signal, refresh, local) {
-  const md = mdev()[id]
+  const md = mdev(id)[id]
   const cfg = providerConfig(id)
   const out = {
     id,
