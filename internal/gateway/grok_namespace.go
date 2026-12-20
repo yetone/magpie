@@ -40,7 +40,7 @@ func namespacedIn(body []byte) map[string]nsTool {
 		return nil
 	}
 	var items []nsItem
-	decodeJSONView(q.Input, &items)
+	decodePart(q.Input, &items, shareRaw)
 	named := map[string]nsTool{}
 	add := func(space, name string) {
 		if space != "" && space != liteNamespace && name != "" {

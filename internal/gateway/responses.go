@@ -1582,7 +1582,7 @@ func withReasoningText(body []byte, required bool) (_ []byte, placed bool) {
 			var t struct {
 				Type string `json:"type"`
 			}
-			if decodeJSONView(raw, &t) != nil || t.Type != "reasoning" {
+			if decodePart(raw, &t, shareRaw) != nil || t.Type != "reasoning" {
 				continue
 			}
 		}
@@ -1593,7 +1593,7 @@ func withReasoningText(body []byte, required bool) (_ []byte, placed bool) {
 			Content []rText `json:"content"`
 			Enc     string  `json:"encrypted_content"`
 		}
-		if decodeJSONView(raw, &it) != nil {
+		if decodePart(raw, &it, shareRaw) != nil {
 			continue
 		}
 		kinds[i] = stepKindOf(it.Type, it.Role)

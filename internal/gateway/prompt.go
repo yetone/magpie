@@ -1692,14 +1692,14 @@ func (b *promptBuilder) responses(body []byte) bool {
 	b.from, b.model = provider.Responses, req.Model
 	b.held = req.Previous != ""
 	var ins string
-	if decodeJSONView(req.Instructions, &ins) == nil && ins != "" {
+	if decodePart(req.Instructions, &ins, shareRaw) == nil && ins != "" {
 		b.systemText(ins, "prompt")
 	}
 	for _, t := range req.Tools {
 		b.responsesTool(t)
 	}
 	var s string
-	if decodeJSONView(req.Input, &s) == nil {
+	if decodePart(req.Input, &s, shareRaw) == nil {
 		b.newTurn()
 		b.userText(s)
 		return true
@@ -1720,7 +1720,7 @@ func (b *promptBuilder) responsesTool(t json.RawMessage) {
 			Name string `json:"name"`
 		} `json:"function"`
 	}
-	_ = decodeJSONView(t, &d)
+	_ = decodePart(t, &d, shareRaw)
 	name := d.Name
 	if name == "" && d.Function != nil {
 		name = d.Function.Name
@@ -1770,7 +1770,7 @@ func (b *promptBuilder) responsesItem(raw json.RawMessage) {
 		Encrypted json.RawMessage `json:"encrypted_content"`
 		Action    json.RawMessage `json:"action"`
 	}
-	if decodeJSONView(raw, &it) != nil {
+	if decodePart(raw, &it, shareRaw) != nil {
 		return
 	}
 	sealed, ok := sealedLen(it.Encrypted)
@@ -1855,7 +1855,7 @@ func (b *promptBuilder) responsesItem(raw json.RawMessage) {
 		}
 		n := 0
 		var s string
-		if decodeJSONView(it.Output, &s) == nil {
+		if decodePart(it.Output, &s, shareRaw) == nil {
 			n = tokensOf(s)
 		} else {
 			var texts []string
@@ -1923,9 +1923,11 @@ func (b *promptBuilder) sourceTokens(typ string, src []byte) int {
 	return b.image("", src)
 }
 
+// responsesContent reads a part list or a string a decode gave as raw
+// (valid: decodePart), as every caller has it.
 func responsesContent(c json.RawMessage) []rPart {
 	var s string
-	if decodeJSONView(c, &s) == nil {
+	if decodePart(c, &s, shareRaw) == nil {
 		return []rPart{{text: s}}
 	}
 	var ps []struct {
@@ -1934,7 +1936,7 @@ func responsesContent(c json.RawMessage) []rPart {
 		ImageURL json.RawMessage `json:"image_url"`
 		Detail   string          `json:"detail"`
 	}
-	_ = decodeJSONView(c, &ps)
+	_ = decodePart(c, &ps, shareRaw)
 	out := make([]rPart, 0, len(ps))
 	for _, p := range ps {
 		out = append(out, rPart{text: p.Text, image: p.Type == "input_image" || p.Type == "input_file" || p.Type == "image_url", src: p.ImageURL,
