@@ -24,6 +24,7 @@ import (
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/egress"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/lazy"
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
@@ -1716,7 +1717,7 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 	set := held
 	noAPI := p.NoAPIListed()
 	fast := provider.FastCheckOf(p)
-	ultraModels := sync.OnceValue(provider.UltraModels)
+	ultraModels := lazy.Value(provider.UltraModels)
 	// the provider's catalogs worked out once, and each model priced once
 	// for its list price and whether it is free
 	pricer := p.Pricer()
@@ -1757,7 +1758,7 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 		}
 		return peakKinds[key]
 	}
-	listedNames := sync.OnceValue(func() map[string]provider.NameCount { return provider.NamesListed("") })
+	listedNames := lazy.Value(func() map[string]provider.NameCount { return provider.NamesListed("") })
 	named := func(m catalog.Model, on bool) modelJSON {
 		ref := refsOf.join(p.ID, m.ID)
 		refs = append(refs, ref)

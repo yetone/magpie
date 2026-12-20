@@ -35,6 +35,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/yetone/magpie/internal/lazy"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
@@ -3390,7 +3391,7 @@ func withRoom(left []candidate, c candidate, tokens int) []candidate {
 // holds is whether c's model may hold a request of about tokens: its
 // window isn't known, or the most it takes (roomIn) is larger.
 func holds(c candidate, tokens int) bool {
-	w := roomIn(sync.OnceValue(provider.Served), c.p, c.model)
+	w := roomIn(lazy.Value(provider.Served), c.p, c.model)
 	return w <= 0 || tokens < w
 }
 
@@ -3423,7 +3424,7 @@ func roomy(cs []candidate, pl planned, from provider.Protocol, body []byte) (out
 	if len(cs) < 2 {
 		return cs, pl, nil, nil
 	}
-	served := sync.OnceValue(provider.Served) // the catalog, read once
+	served := lazy.Value(provider.Served) // the catalog, read once
 	least, windows := 0, map[string]int{}
 	key := func(c candidate) string { return c.p.ID + "\x00" + c.model }
 	for _, c := range cs {

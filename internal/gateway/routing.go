@@ -30,6 +30,7 @@ import (
 	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/egress"
+	"github.com/yetone/magpie/internal/lazy"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/routes"
@@ -3997,7 +3998,7 @@ func weighRouted(p provider.Provider, cs []candidate, model string, from provide
 		// the window: the provider's own, else the catalog's (windowIn);
 		// roomy has already left out those that can't take the request
 		// at all (roomIn: a ChatGPT account takes up to its list's max)
-		served := sync.OnceValue(provider.Served)
+		served := lazy.Value(provider.Served)
 		wg.window = map[string]int{}
 		for i, c := range cs {
 			seats[i].Window = windowIn(served, c.p, c.model)
