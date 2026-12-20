@@ -48,6 +48,11 @@ func writeVendorErrorFrom(w http.ResponseWriter, proto, upstream provider.Protoc
 	told := upstreamTold(p.Name, res.StatusCode, res.Header, body, msg, p.IsPlugin())
 	if h := holdOf(w); h != nil {
 		h.retellAs(msg, told)
+		h.noRetry = strings.EqualFold(strings.TrimSpace(res.Header.Get("X-Should-Retry")), "false")
+		if h.noRetry && remoteSessionCap(p, res.StatusCode, body) {
+			// The SDK should not retry a new conversation either.
+			h.header.Set("X-Should-Retry", "false")
+		}
 		if bodyArrivalTimeout(res.StatusCode, body) {
 			h.arrivalError = append([]byte(nil), body...)
 		}

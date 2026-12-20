@@ -2047,6 +2047,10 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 	now := time.Now()
 	d := fallbackCooldown
 	why := failureOf(c, status, body)
+	if c.retryDeclined && remoteSessionCap(c.p, status, body) {
+		// Existing conversations can still use the key (#10166).
+		return Rest{Why: why, Status: status, By: "off", Until: now}
+	}
 	if imageLimitRefused(status, body) {
 		// The provider is fine for smaller or fewer images (#7870, #10284);
 		// only this request exceeds its cap, so a group may try a sibling
@@ -3426,6 +3430,13 @@ func keepRetryOut(dst, src http.Header, body []byte) {
 // magpie refused with its gateway key's own limit (remoteKeyLimitHeader).
 const keyLimitThereHeader = "X-Magpie-Key-Limit-There"
 
+// A remote gateway key refuses a new conversation before routing.
+// Match keySessionsSaid, distinct from a provider's own session limit.
+func remoteSessionCap(p provider.Provider, status int, body []byte) bool {
+	return status == http.StatusTooManyRequests && p.IsRemoteMagpie() &&
+		bytes.Contains(body, []byte("its limit of conversations at once (Sessions at once)"))
+}
+
 // routedThere says a failure was another magpie's (a Remote magpie's)
 // answer after its own routing had its turn: its same-one retries, its
 // patience and its group's other members, which it was asked in full
@@ -3434,7 +3445,7 @@ const keyLimitThereHeader = "X-Magpie-Key-Limit-There"
 // remote alone would have made 7 over 33s (YeYaka88 on X). It isn't asked
 // again by this magpie's same-one retries or patience; this magpie's own
 // other members still are, and a remote that couldn't be reached, or
-// refused before routing (its key, its limit), is asked again as before.
+// refused before routing, can still be tried unless it declined a retry.
 func routedThere(header http.Header) bool {
 	return header.Get(answeredThereHeader) != ""
 }
