@@ -216,8 +216,9 @@
       <tr><td>oMLX</td><td><code>http://localhost:8000</code></td><td>Chat Completions、Responses、Anthropic Messages</td></tr>
       <tr><td>MLX-Serve</td><td><code>http://localhost:11234</code></td><td>Chat Completions、Responses、Anthropic Messages</td></tr>
       <tr><td>llama.cpp</td><td><code>http://localhost:9931</code></td><td>Chat Completions、Anthropic Messages</td></tr>
+      <tr><td>Strata</td><td><code>http://localhost:8080</code></td><td>Chat Completions、Responses、Anthropic Messages</td></tr>
     </table></div>
-    <p>所以 Claude Code 接 Ollama、oMLX、MLX-Serve 或 llama.cpp 时请求原样发过去，接 LM Studio 时由 magpie 翻译。Codex 接 oMLX 或 MLX-Serve 时原样发过去，接 Ollama、LM Studio 或 llama.cpp 时 magpie 把 Responses 请求转成 Chat Completions。llama.cpp 的 <code>llama-server</code> 从 v0.7.0 起默认监听 9931；它的 Docker 镜像和更早的版本用 8080，在 <span class="ui">服务器地址</span> 里填上即可。</p>
+    <p>所以 Claude Code 接 Ollama、oMLX、MLX-Serve、llama.cpp 或 Strata 时请求原样发过去，接 LM Studio 时由 magpie 翻译。Codex 接 oMLX、MLX-Serve 或 Strata 时原样发过去，接 Ollama、LM Studio 或 llama.cpp 时 magpie 把 Responses 请求转成 Chat Completions。llama.cpp 的 <code>llama-server</code> 从 v0.7.0 起默认监听 9931；它的 Docker 镜像和更早的版本用 8080，在 <span class="ui">服务器地址</span> 里填上即可。</p>
 
     <h2 id="setup"><a class="anchor" href="#setup">配置步骤</a></h2>
     <ol class="steps">
