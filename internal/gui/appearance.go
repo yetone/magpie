@@ -1,15 +1,21 @@
 package gui
 
 import (
+	"crypto/rand"
 	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
+	"math/big"
 	"net/http"
 	"os"
+	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yetone/magpie/internal/edit"
@@ -177,9 +183,12 @@ func wallCSS(s settings.Settings) string {
 	// sidebar active pill over wallpaper: soft frosted glass instead of solid
 	// opaque dark/light block (chen on Discord)
 	fmt.Fprintf(&b, "%s.side-nav :is(#nav:not(.hl-on) button[data-view].on,#prefs.on,#nav>.nav-top-hl:not([hidden])){background:color-mix(in srgb,var(--wall-card) 48%%,color-mix(in srgb,var(--fg) 8%%,transparent));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--fg) 14%%,transparent),var(--seg-edge);backdrop-filter:blur(12px) saturate(1.3);-webkit-backdrop-filter:blur(12px) saturate(1.3)}\n", body)
+	// Add provider tile hover over wallpaper: frosted glass that keeps white
+	// provider names crisp without falling back to flat dark --pill (chen A16)
+	fmt.Fprintf(&b, "%s #addSheet .tile:hover:not(.on){background:color-mix(in srgb,var(--wall-card) 68%%,color-mix(in srgb,var(--fg) 12%%,transparent));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--fg) 14%%,transparent);backdrop-filter:blur(16px) saturate(1.3);-webkit-backdrop-filter:blur(16px) saturate(1.3)}\n", body)
 	fmt.Fprintf(&b, "%s .view :is(%s){--card:var(--wall-card);--card-2:var(--wall-card-2)}\n", body, strings.Join(wallOpaque, ","))
 	if s.Contrast != settings.ContrastNormal {
-		more := fmt.Sprintf("%[1]s{--wall-veil:%[2]s}\n%[1]s :is(.view,.sidebar .sv-side){--card:var(--wall-card);--card-2:var(--wall-card-2);--lit-bg:var(--green-soft)}\n%[1]s.side-nav :is(#nav:not(.hl-on) button[data-view].on,#prefs.on,#nav>.nav-top-hl:not([hidden])){background:var(--wall-card);box-shadow:var(--seg-edge);backdrop-filter:none;-webkit-backdrop-filter:none}\n", body, wallVeil(min(show, settings.WallpaperShowSelf)))
+		more := fmt.Sprintf("%[1]s{--wall-veil:%[2]s}\n%[1]s :is(.view,.sidebar .sv-side){--card:var(--wall-card);--card-2:var(--wall-card-2);--lit-bg:var(--green-soft)}\n%[1]s.side-nav :is(#nav:not(.hl-on) button[data-view].on,#prefs.on,#nav>.nav-top-hl:not([hidden])){background:var(--wall-card);box-shadow:var(--seg-edge);backdrop-filter:none;-webkit-backdrop-filter:none}\n%[1]s #addSheet .tile:hover:not(.on){background:var(--pill);box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}\n", body, wallVeil(min(show, settings.WallpaperShowSelf)))
 		if s.Contrast == "" {
 			more = "@media (prefers-contrast: more){\n" + more + "}\n"
 		}
@@ -464,9 +473,22 @@ func popVar(c rgb) string {
 	return fmt.Sprintf("--pop-bg:rgba(%d,%d,%d,.96)", int(math.Round(p[0])), int(math.Round(p[1])), int(math.Round(p[2])))
 }
 
+var wallpaperMu sync.Mutex
+
+// wallpaperExts are the file extensions read when picking a random picture
+// from WallpaperDir. Every candidate is still content-sniffed before it is
+// taken, so non-image files (including disguised ones) are always ignored.
+var wallpaperExts = map[string]bool{
+	".png":  true,
+	".jpg":  true,
+	".jpeg": true,
+	".gif":  true,
+	".webp": true,
+}
+
 // appearanceRoutes serve the look's stylesheet and the wallpaper, and take
-// a picture chosen or removed.
-func appearanceRoutes(mux *http.ServeMux) {
+// a picture or local folder chosen or removed.
+func appearanceRoutes(mux *http.ServeMux, w Windows) {
 	mux.HandleFunc("GET /api/appearance/css", func(rw http.ResponseWriter, r *http.Request) {
 		s := settings.Load()
 		writeJSON(rw, map[string]any{"css": lookCSS(s), "key": lookKey(s), "mark": markOf(s)})
@@ -488,13 +510,17 @@ func appearanceRoutes(mux *http.ServeMux) {
 		rw.Write(b)
 	})
 	// the picture comes as base64 in JSON, as the app's web view drops a
-	// File sent as the body; {"remove": true} takes it away, and
-	// {"show": 24} sets how much of it shows (WallpaperShow)
+	// File sent as the body; {"remove": true} takes it away,
+	// {"show": 24} sets how much of it shows (WallpaperShow),
+	// {"chooseFolder": true} opens the system picker for a local folder, and
+	// {"dir": "/path"} sets a local folder directly (used by web/Docker).
 	mux.HandleFunc("POST /api/appearance/wallpaper", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Data   []byte `json:"data"`
-			Remove bool   `json:"remove"`
-			Show   *int   `json:"show"`
+			Data         []byte `json:"data"`
+			Remove       bool   `json:"remove"`
+			Show         *int   `json:"show"`
+			Dir          string `json:"dir"`
+			ChooseFolder bool   `json:"chooseFolder"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, maxWallpaper*4/3+64<<10)).Decode(&in); err != nil {
 			fail(rw, fmt.Errorf("a background image is a PNG, JPEG, GIF or WebP picture of %d MB at most", maxWallpaper>>20))
@@ -502,6 +528,33 @@ func appearanceRoutes(mux *http.ServeMux) {
 		}
 		if in.Show != nil {
 			if err := setWallpaperShow(*in.Show); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+			return
+		}
+		if in.ChooseFolder {
+			if w == nil {
+				fail(rw, errors.New("in the browser magpie can't show a folder picker: type the folder's path"))
+				return
+			}
+			dir, err := w.ChooseFolder("Choose a background image folder")
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			if dir != "" {
+				if err := setWallpaperDir(dir); err != nil {
+					fail(rw, err)
+					return
+				}
+			}
+			writeJSON(rw, settingsState())
+			return
+		}
+		if in.Dir != "" {
+			if err := setWallpaperDir(in.Dir); err != nil {
 				fail(rw, err)
 				return
 			}
@@ -522,6 +575,8 @@ func setWallpaperShow(show int) error {
 	if show < settings.WallpaperShowMin || show > settings.WallpaperShowMax {
 		return fmt.Errorf("how much the background image shows is %d%% to %d%%, not %d%%", settings.WallpaperShowMin, settings.WallpaperShowMax, show)
 	}
+	wallpaperMu.Lock()
+	defer wallpaperMu.Unlock()
 	s, err := settings.LoadChecked()
 	if err != nil {
 		return err
@@ -540,12 +595,16 @@ func setWallpaper(b []byte, remove bool) error {
 			return err
 		}
 	}
+	wallpaperMu.Lock()
+	defer wallpaperMu.Unlock()
 	s, err := settings.LoadChecked()
 	if err != nil {
 		return err
 	}
 	if remove {
 		s.Wallpaper = 0
+		s.WallpaperDir = ""
+		s.WallpaperFile = ""
 		if err := settings.Save(s); err != nil {
 			return err
 		}
@@ -560,7 +619,189 @@ func setWallpaper(b []byte, remove bool) error {
 	if err := edit.WriteAtomic(settings.WallpaperPath(), b); err != nil {
 		return err
 	}
+	// a single chosen image replaces any folder source
+	s.WallpaperDir = ""
+	s.WallpaperFile = ""
 	// a new stamp, so the page asks for the new picture, not its cached one
 	s.Wallpaper = max(time.Now().UnixMilli(), s.Wallpaper+1)
 	return settings.Save(s)
+}
+
+func expandWallpaperDir(raw string) (string, error) {
+	dir := strings.TrimSpace(raw)
+	if dir == "" {
+		return "", errors.New("enter a folder path")
+	}
+	if dir == "~" || strings.HasPrefix(dir, "~/") || strings.HasPrefix(dir, `~\`) {
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return "", errors.New("cannot resolve home folder")
+		}
+		if dir == "~" {
+			dir = home
+		} else {
+			dir = filepath.Join(home, dir[2:])
+		}
+	}
+	return filepath.Clean(dir), nil
+}
+
+// wallpaperDirImages lists regular PNG, JPEG, GIF and WebP files directly in
+// dir whose size fits maxWallpaper and whose leading bytes sniff as a
+// supported image type. Non-image files are filtered out.
+func wallpaperDirImages(dir string) ([]string, error) {
+	fi, err := os.Stat(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.IsDir() {
+		return nil, errors.New("that path isn't a folder")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	var hdr [512]byte
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || strings.HasPrefix(name, ".") {
+			continue
+		}
+		if !wallpaperExts[strings.ToLower(filepath.Ext(name))] {
+			continue
+		}
+		full := filepath.Join(dir, name)
+		st, err := os.Stat(full)
+		if err != nil || !st.Mode().IsRegular() || st.Size() <= 0 || st.Size() > maxWallpaper {
+			continue
+		}
+		f, err := os.Open(full)
+		if err != nil {
+			continue
+		}
+		n, _ := io.ReadFull(f, hdr[:])
+		_ = f.Close()
+		if n <= 0 {
+			continue
+		}
+		if _, err := wallpaperType(hdr[:n]); err != nil {
+			continue
+		}
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	if len(names) == 0 {
+		return nil, errors.New("no PNG, JPEG, GIF or WebP images found in that folder")
+	}
+	return names, nil
+}
+
+// readRandomWallpaper picks a valid image from names in dir at random,
+// avoiding avoid when more than one image is available.
+func readRandomWallpaper(dir string, names []string, avoid string) (string, []byte, error) {
+	cands := make([]string, 0, len(names))
+	for _, n := range names {
+		if len(names) > 1 && avoid != "" && n == avoid {
+			continue
+		}
+		cands = append(cands, n)
+	}
+	if len(cands) == 0 {
+		cands = append(cands, names...)
+	}
+	for len(cands) > 0 {
+		idx := 0
+		if len(cands) > 1 {
+			n, err := rand.Int(rand.Reader, big.NewInt(int64(len(cands))))
+			if err == nil {
+				idx = int(n.Int64())
+			}
+		}
+		picked := cands[idx]
+		cands[idx] = cands[len(cands)-1]
+		cands = cands[:len(cands)-1]
+
+		f, err := os.Open(filepath.Join(dir, picked))
+		if err != nil {
+			continue
+		}
+		b, err := io.ReadAll(io.LimitReader(f, maxWallpaper+1))
+		_ = f.Close()
+		if err != nil {
+			continue
+		}
+		if _, err := wallpaperType(b); err != nil {
+			continue
+		}
+		return picked, b, nil
+	}
+	return "", nil, errors.New("no PNG, JPEG, GIF or WebP images found in that folder")
+}
+
+// setWallpaperDir validates raw as a folder containing supported images,
+// immediately picks one at random as the background, and saves the folder so
+// future opens pick a new image from it.
+func setWallpaperDir(raw string) error {
+	dir, err := expandWallpaperDir(raw)
+	if err != nil {
+		return err
+	}
+	names, err := wallpaperDirImages(dir)
+	if err != nil {
+		return err
+	}
+	wallpaperMu.Lock()
+	defer wallpaperMu.Unlock()
+	s, err := settings.LoadChecked()
+	if err != nil {
+		return err
+	}
+	avoid := ""
+	if s.WallpaperDir == dir {
+		avoid = s.WallpaperFile
+	}
+	picked, b, err := readRandomWallpaper(dir, names, avoid)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(settings.Dir(), 0o700); err != nil {
+		return err
+	}
+	if err := edit.WriteAtomic(settings.WallpaperPath(), b); err != nil {
+		return err
+	}
+	s.WallpaperDir = dir
+	s.WallpaperFile = picked
+	s.Wallpaper = max(time.Now().UnixMilli(), s.Wallpaper+1)
+	return settings.Save(s)
+}
+
+// rotateWallpaperDir picks a fresh image from WallpaperDir when configured,
+// leaving any previous cached wallpaper untouched if the folder is missing or
+// currently empty.
+func rotateWallpaperDir() {
+	wallpaperMu.Lock()
+	defer wallpaperMu.Unlock()
+	s, err := settings.LoadChecked()
+	if err != nil || s.WallpaperDir == "" {
+		return
+	}
+	names, err := wallpaperDirImages(s.WallpaperDir)
+	if err != nil {
+		return
+	}
+	picked, b, err := readRandomWallpaper(s.WallpaperDir, names, s.WallpaperFile)
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(settings.Dir(), 0o700); err != nil {
+		return
+	}
+	if err := edit.WriteAtomic(settings.WallpaperPath(), b); err != nil {
+		return
+	}
+	s.WallpaperFile = picked
+	s.Wallpaper = max(time.Now().UnixMilli(), s.Wallpaper+1)
+	_ = settings.Save(s)
 }

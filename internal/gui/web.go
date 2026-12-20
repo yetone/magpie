@@ -142,6 +142,7 @@ func StartWeb(addr, version string) (*Web, error) {
 	if box != nil {
 		w.BoxLink = gateway.LazyCatURL() + "/"
 	}
+	rotateWallpaperDir()
 	w.srv = &http.Server{
 		Handler:           webServed(port, key, where, box, Handler(webHost{quit}, startBackend())),
 		ReadHeaderTimeout: 30 * time.Second,

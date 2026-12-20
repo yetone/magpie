@@ -451,6 +451,7 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	in.CheckinAllOff, in.CheckinAllOffBy = cur.CheckinAllOff, cur.CheckinAllOffBy
 	settings.CarryPerModel(&in, &cur)
 	in.Wallpaper, in.WallpaperShow = cur.Wallpaper, cur.WallpaperShow // set on their own (appearance/wallpaper)
+	in.WallpaperDir, in.WallpaperFile = cur.WallpaperDir, cur.WallpaperFile
 	in.LAN, in.LANKey = cur.LAN, cur.LANKey
 	in.LANKeyID = cur.LANKeyID
 	// Bark has its own route (bark); the page never sees its key

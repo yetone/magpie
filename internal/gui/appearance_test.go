@@ -223,6 +223,119 @@ func TestWallpaperStampWithoutFile(t *testing.T) {
 	}
 }
 
+func tinyPNGColor(t *testing.T, c color.RGBA) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	img.Set(0, 0, c)
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// Local wallpaper folder (chen A13): filters strictly to genuine images, picks
+// a different image on launch and on web /boot.js opens, keeps WallpaperDir on
+// this computer across KeepOwn, and clears it on single-image pick or Remove.
+func TestWallpaperDir(t *testing.T) {
+	srv := appearanceHome(t)
+	dir := t.TempDir()
+	imgA := tinyPNGColor(t, color.RGBA{200, 30, 30, 255})
+	imgB := tinyPNGColor(t, color.RGBA{30, 120, 220, 255})
+	os.WriteFile(filepath.Join(dir, "a.png"), imgA, 0o644)
+	os.WriteFile(filepath.Join(dir, "b.PNG"), imgB, 0o644)
+	// non-images and disguised files must be ignored
+	os.WriteFile(filepath.Join(dir, "readme.txt"), []byte("hello"), 0o644)
+	os.WriteFile(filepath.Join(dir, "evil.svg"), []byte("<svg><script>alert(1)</script></svg>"), 0o644)
+	os.WriteFile(filepath.Join(dir, "fake.png"), []byte("<html>not a png</html>"), 0o644)
+	os.WriteFile(filepath.Join(dir, ".hidden.png"), imgA, 0o644)
+	os.MkdirAll(filepath.Join(dir, "nested.png"), 0o755)
+
+	names, err := wallpaperDirImages(dir)
+	if err != nil {
+		t.Fatalf("wallpaperDirImages: %v", err)
+	}
+	if len(names) != 2 || names[0] != "a.png" || names[1] != "b.PNG" {
+		t.Fatalf("filtered images = %v, want [a.png b.PNG]", names)
+	}
+
+	// Empty or non-image-only folder is refused
+	emptyDir := t.TempDir()
+	os.WriteFile(filepath.Join(emptyDir, "fake.jpg"), []byte("not an image"), 0o644)
+	body, _ := json.Marshal(map[string]string{"dir": emptyDir})
+	if rec := lookServe(srv, "POST", "/api/appearance/wallpaper", string(body)); rec.Code == http.StatusOK {
+		t.Fatalf("folder with no real images was accepted: %s", rec.Body)
+	}
+
+	// Set via {"dir": ...} (Docker / web modal)
+	body, _ = json.Marshal(map[string]string{"dir": dir})
+	rec := lookServe(srv, "POST", "/api/appearance/wallpaper", string(body))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("set dir: %d %s", rec.Code, rec.Body)
+	}
+	s := settings.Load()
+	if s.WallpaperDir != dir || s.Wallpaper == 0 || (s.WallpaperFile != "a.png" && s.WallpaperFile != "b.PNG") {
+		t.Fatalf("after set dir: %+v", s)
+	}
+	firstFile, firstStamp := s.WallpaperFile, s.Wallpaper
+
+	// Next launch (rotateWallpaperDir) picks the other image
+	rotateWallpaperDir()
+	s = settings.Load()
+	if s.WallpaperFile == firstFile || s.Wallpaper <= firstStamp {
+		t.Fatalf("rotateWallpaperDir did not pick a new image: file=%q (was %q) stamp=%d (was %d)", s.WallpaperFile, firstFile, s.Wallpaper, firstStamp)
+	}
+	secondFile, secondStamp := s.WallpaperFile, s.Wallpaper
+
+	// Web / Docker page open (GET /boot.js) also rotates to the other image
+	webSrv := webPageHandler(t, webHost{}, nil)
+	boot := lookServe(webSrv, "GET", "/boot.js", "")
+	if boot.Code != http.StatusOK {
+		t.Fatalf("web boot.js: %d", boot.Code)
+	}
+	s = settings.Load()
+	if s.WallpaperFile == secondFile || s.Wallpaper <= secondStamp {
+		t.Fatalf("web /boot.js did not rotate: file=%q (was %q) stamp=%d (was %d)", s.WallpaperFile, secondFile, s.Wallpaper, secondStamp)
+	}
+
+	// KeepOwn preserves this computer's folder across synced settings
+	synced := settings.Settings{WallpaperDir: "/other/box", WallpaperFile: "other.png"}
+	synced.KeepOwn(s)
+	if synced.WallpaperDir != dir || synced.WallpaperFile != s.WallpaperFile {
+		t.Fatalf("KeepOwn lost local folder: %+v", synced)
+	}
+
+	// Native picker via {"chooseFolder": true}
+	pickedSrv := Handler(pickFolder{dir: dir}, nil)
+	beforePick := settings.Load().WallpaperFile
+	if rec := lookServe(pickedSrv, "POST", "/api/appearance/wallpaper", `{"chooseFolder":true}`); rec.Code != http.StatusOK {
+		t.Fatalf("chooseFolder: %d %s", rec.Code, rec.Body)
+	}
+	if got := settings.Load().WallpaperFile; got == beforePick {
+		t.Fatalf("re-picking same folder did not pick a new image: %q", got)
+	}
+
+	// Single image pick clears WallpaperDir/WallpaperFile
+	one, _ := json.Marshal(map[string][]byte{"data": imgA})
+	if rec := lookServe(srv, "POST", "/api/appearance/wallpaper", string(one)); rec.Code != http.StatusOK {
+		t.Fatalf("single image: %d %s", rec.Code, rec.Body)
+	}
+	if s := settings.Load(); s.WallpaperDir != "" || s.WallpaperFile != "" || s.Wallpaper == 0 {
+		t.Fatalf("single image kept folder: %+v", s)
+	}
+
+	// Remove clears everything
+	if rec := lookServe(srv, "POST", "/api/appearance/wallpaper", string(body)); rec.Code != http.StatusOK {
+		t.Fatalf("re-set dir: %d", rec.Code)
+	}
+	if rec := lookServe(srv, "POST", "/api/appearance/wallpaper", `{"remove":true}`); rec.Code != http.StatusOK {
+		t.Fatalf("remove: %d", rec.Code)
+	}
+	if s := settings.Load(); s.Wallpaper != 0 || s.WallpaperDir != "" || s.WallpaperFile != "" {
+		t.Fatalf("remove kept folder state: %+v", s)
+	}
+}
+
 // A colour of the user's own tints the theme's grounds, not only what is
 // chosen: the dark theme read as grey with a purple picked (CHENGJIAHEGOXIS
 // on X, 「目前我个人感觉深色比较灰」, then 「依然没变」 on v0.1.4116 with the

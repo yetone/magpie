@@ -42,7 +42,7 @@ function serve(st, log) {
     if (url.pathname === "/boot.js") {
       const look = (st.accent || "") + "," + (st.wallpaper || "");
       const css = accentCSS(st.accent);
-      return r.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = ${JSON.stringify({ lang: st.lang || "en", theme: theme(), web: false, look })};` + (css ? `(function(){var e=document.createElement("style");e.id="lookCSS";e.textContent=${JSON.stringify(css)};document.head.appendChild(e)})();` : "") });
+      return r.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = ${JSON.stringify({ lang: st.lang || "en", theme: theme(), web: !!st.web, look })};` + (css ? `(function(){var e=document.createElement("style");e.id="lookCSS";e.textContent=${JSON.stringify(css)};document.head.appendChild(e)})();` : "") });
     }
     if (url.pathname === "/wails/runtime.js") return r.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: settings() });
@@ -62,7 +62,20 @@ function serve(st, log) {
       if (r.request().method() === "POST") {
         const b = JSON.parse(r.request().postData());
         log.push(["wallpaper", b]);
-        st.wallpaper = b.remove ? 0 : 1700000000000 + log.length;
+        if (b.remove) {
+          st.wallpaper = 0;
+          st.wallpaperDir = "";
+        } else if (b.chooseFolder) {
+          st.wallpaper = 1700000000000 + log.length;
+          st.wallpaperDir = "/Users/test/Wallpapers";
+        } else if (b.dir) {
+          if (b.dir === "/empty") return r.fulfill({ status: 400, json: { error: "no PNG, JPEG, GIF or WebP images found in that folder" } });
+          st.wallpaper = 1700000000000 + log.length;
+          st.wallpaperDir = b.dir;
+        } else {
+          st.wallpaper = 1700000000000 + log.length;
+          st.wallpaperDir = "";
+        }
         return json(settings());
       }
       return r.fulfill({ body: PNG, contentType: "image/png" });
@@ -361,12 +374,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const st = {};
     const { page, errors, log } = await open(browser, st, 1000);
     const row = page.locator("#wallpaperPick");
-    assert.deepEqual(await row.locator("button").allTextContents(), ["Choose…"]);
+    assert.deepEqual(await row.locator("button").allTextContents(), ["Choose folder", "Choose image"]);
     await row.locator('input[type="file"]').setInputFiles({ name: "beach.png", mimeType: "image/png", buffer: PNG });
     await row.locator(".wall-thumb").waitFor();
     const sent = log.find(([k]) => k === "wallpaper")[1];
     assert.equal(sent.data, PNG.toString("base64"));
-    assert.deepEqual(await row.locator("button").allTextContents(), ["Change", "Remove"]);
+    assert.deepEqual(await row.locator("button").allTextContents(), ["Choose folder", "Choose image", "Remove"]);
     const wallpaperURL = new URL(await row.locator(".wall-thumb").evaluate((img) => img.src));
     assert.equal(wallpaperURL.origin, new URL(page.url()).origin);
     assert.equal(wallpaperURL.pathname, "/api/appearance/wallpaper");
@@ -375,10 +388,36 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.waitForFunction(() => document.getElementById("lookCSS"));
     assert.ok(log.some(([k]) => k === "css"));
 
+    // desktop Choose folder sends {chooseFolder: true} and shows the folder path
+    await row.locator("button", { hasText: "Choose folder" }).click();
+    await page.locator("#wallpaperRow .wall-dir").waitFor();
+    assert.deepEqual(log.filter(([k]) => k === "wallpaper").at(-1)[1], { chooseFolder: true });
+    assert.equal(await page.locator("#wallpaperRow .wall-dir").textContent(), "/Users/test/Wallpapers");
+
     await row.locator("button", { hasText: "Remove" }).click();
     await page.waitForFunction(() => !document.querySelector("#wallpaperPick .wall-thumb"));
     assert.deepEqual(log.filter(([k]) => k === "wallpaper").at(-1)[1], { remove: true });
-    assert.deepEqual(await row.locator("button").allTextContents(), ["Choose…"]);
+    assert.deepEqual(await row.locator("button").allTextContents(), ["Choose folder", "Choose image"]);
+    assert.equal(await page.locator("#wallpaperRow .wall-dir").count(), 0);
+    assert.deepEqual(errors, []);
+  });
+
+  test(`${engine}: web/Docker wallpaper folder modal`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const st = { web: true };
+    const { page, errors, log } = await open(browser, st, 1000);
+    await page.locator("#wallpaperPick button", { hasText: "Choose folder" }).click();
+    const modal = page.locator("#modal .wall-dir-ask");
+    await modal.waitFor();
+    await modal.locator("input").fill("/empty");
+    await modal.locator("button.primary").click();
+    await page.waitForFunction(() => document.querySelector("#modal .editor-error")?.textContent?.includes("no PNG"));
+    await modal.locator("input").fill("/wallpapers");
+    await modal.locator("button.primary").click();
+    await page.locator("#wallpaperRow .wall-dir").waitFor();
+    assert.deepEqual(log.filter(([k]) => k === "wallpaper").at(-1)[1], { dir: "/wallpapers" });
+    assert.equal(await page.locator("#wallpaperRow .wall-dir").textContent(), "/wallpapers");
     assert.deepEqual(errors, []);
   });
 

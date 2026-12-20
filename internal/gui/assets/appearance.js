@@ -216,9 +216,70 @@ function wallShow(s) {
   return track;
 }
 
+function askWallpaperFolder(s) {
+  const ed = el("div", "editor restore-ask wall-dir-ask");
+  const head = el("div", "ehead");
+  head.append(el("b", "", t("Background image folder")));
+  ed.append(head);
+  ed.append(el("p", "lib-confirm", t("Pick a folder on the computer or container running magpie. Each time magpie opens, a random PNG, JPEG, GIF or WebP image from it is used as the background.")));
+  const inp = input(s.wallpaperDir || "", "/wallpapers");
+  const err = el("p", "editor-error", "");
+  ed.append(...field(t("Folder path"), inp), err);
+  const bar = el("div", "bar");
+  const go = el("button", "text primary", t("Save"));
+  go.type = "button";
+  const submit = async () => {
+    const dir = inp.value.trim();
+    if (!dir) {
+      err.textContent = t("Enter a folder path");
+      inp.focus();
+      return;
+    }
+    go.disabled = true;
+    go.classList.add("busy");
+    err.textContent = "";
+    try {
+      prefs = await writingPrefs(api("appearance/wallpaper", { dir }));
+      if (state) state.settings = prefs;
+      closeConfirmAsk();
+      applyPrefs(prefs);
+      renderSettings();
+    } catch (x) {
+      go.disabled = false;
+      go.classList.remove("busy");
+      err.textContent = x.message;
+    }
+  };
+  go.onclick = (e) => { e.stopPropagation(); submit(); };
+  inp.onkeydown = (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") { e.preventDefault(); submit(); }
+    else if (e.key === "Escape") cancelAsk();
+  };
+  const cancel = el("button", "text", t("Cancel"));
+  cancel.type = "button";
+  cancel.onclick = cancelAsk;
+  bar.append(el("span", "grow"), cancel, go);
+  ed.append(bar);
+  confirmAsk = ed;
+  openModal(ed);
+  $("#modal").classList.add("lib");
+  inp.focus(NO_SCROLL);
+  inp.select();
+}
+
 function drawWallpaper(s) {
   const box = $("#wallpaperPick");
   if (!box) return;
+  const who = $("#wallpaperRow .who");
+  if (who) {
+    who.querySelector(".wall-dir")?.remove();
+    if (s.wallpaperDir) {
+      const sub = el("div", "sub wall-dir", s.wallpaperDir);
+      sub.title = s.wallpaperDir;
+      who.append(sub);
+    }
+  }
   const file = el("input");
   file.type = "file";
   file.accept = "image/png,image/jpeg,image/gif,image/webp";
@@ -241,10 +302,13 @@ function drawWallpaper(s) {
     for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     send({ data: btoa(bin) });
   };
-  const choose = el("button", "text", s.wallpaper ? t("Change") : t("Choose…"));
+  const folder = el("button", "text", t("Choose folder"));
+  folder.type = "button";
+  folder.onclick = () => (window.bootPrefs?.web ? askWallpaperFolder(s) : send({ chooseFolder: true }));
+  const choose = el("button", "text", t("Choose image"));
   choose.type = "button";
   choose.onclick = () => file.click();
-  if (!s.wallpaper) { box.replaceChildren(choose, file); return; }
+  if (!s.wallpaper) { box.replaceChildren(folder, choose, file); return; }
   const thumb = el("img", "wall-thumb");
   thumb.alt = "";
   thumb.src = "api/appearance/wallpaper?v=" + s.wallpaper;
@@ -252,5 +316,5 @@ function drawWallpaper(s) {
   const remove = el("button", "text", t("Remove"));
   remove.type = "button";
   remove.onclick = () => send({ remove: true });
-  box.replaceChildren(wallShow(s), thumb, choose, remove, file);
+  box.replaceChildren(wallShow(s), thumb, folder, choose, remove, file);
 }

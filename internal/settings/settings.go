@@ -151,7 +151,16 @@ type Settings struct {
 	// WallpaperShow is how much of that picture shows through the page,
 	// in percent (mirror960896 on X): 0 is magpie's own, else
 	// WallpaperShowMin to WallpaperShowMax. Set on the picture's route.
-	WallpaperShow int    `json:"wallpaperShow,omitempty"`
+	WallpaperShow int `json:"wallpaperShow,omitempty"`
+	// WallpaperDir is a local folder whose pictures magpie picks from at
+	// random each time it opens (chen on Discord). This computer's own
+	// (KeepOwn): another computer has its own folders. Set and cleared on
+	// appearance/wallpaper.
+	WallpaperDir string `json:"wallpaperDir,omitempty"`
+	// WallpaperFile is the base name of the image last picked from
+	// WallpaperDir, so the next open picks another when the folder has more
+	// than one picture. This computer's own (KeepOwn).
+	WallpaperFile string `json:"wallpaperFile,omitempty"`
 	Lang          string `json:"lang,omitempty"` // system | en | zh
 	Tray          string `json:"tray,omitempty"` // what clicking the tray icon opens: panel | window
 	// PanelShortcut is the key combination that opens the tray's quick
@@ -2686,6 +2695,7 @@ func (s *Settings) KeepOwn(cur Settings) {
 	// the agents' telemetry is in this computer's files, turned off by
 	// this computer's switch
 	s.AgentTelemetryOff = cur.AgentTelemetryOff
+	s.WallpaperDir, s.WallpaperFile = cur.WallpaperDir, cur.WallpaperFile
 }
 
 // Wires is ModelWires with the provider's own id of each model the user

@@ -142,6 +142,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             // and once scrolled paints the page's --ground over the wallpaper
             await page.locator("#addProvider").click();
             await page.locator("#addSheet .tile").first().waitFor();
+            if (width === 900 && lang === "en") {
+              await page.locator("#addSheet .tile").first().hover();
+              const bf = await page.locator("#addSheet .tile").first().evaluate((e) => {
+                const cs = getComputedStyle(e);
+                return cs.backdropFilter || cs.webkitBackdropFilter || "none";
+              });
+              if (wall) assert.ok(bf.includes("blur("), `${where}: Add sheet tile hover uses frosted glass over wallpaper, got ${bf}`);
+              else assert.equal(bf, "none", `${where}: Add sheet tile hover keeps plain --pill without wallpaper, got ${bf}`);
+            }
             assert.equal(await page.evaluate(() => document.querySelector("#addSheet > .row-head").classList.contains("stuck")), false, `${where}: Add head not stuck at top`);
             const vr = await page.locator("#view-providers").boundingBox();
             await page.mouse.move(vr.x + vr.width / 2, vr.y + vr.height / 2);

@@ -447,6 +447,7 @@ func Run(version string, showMain bool, link string) error {
 	ownPage := handler == nil
 	var gw *gateway.Server
 	if ownPage {
+		rotateWallpaperDir()
 		gw = startBackend()
 		go rewireAgentsOnStart()
 		handler = Handler(h, gw)
