@@ -1717,6 +1717,8 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 	set := held
 	noAPI := p.NoAPIListed()
 	fast := provider.FastCheckOf(p)
+	// the provider's, not a model's: asked once, not for each model
+	offers := provider.FastOfferable(p)
 	ultraModels := lazy.Value(provider.UltraModels)
 	// the provider's catalogs worked out once, and each model priced once
 	// for its list price and whether it is free
@@ -1778,7 +1780,7 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 		if levels := held.ModelEffortOverrides[ref]; len(levels) > 0 {
 			j.ListedEfforts, j.Efforts, j.Override = j.Efforts, slices.Clone(levels), true
 		}
-		j.FastOffered, j.Offers = held.ModelFastOffered[ref], provider.FastOfferable(p)
+		j.FastOffered, j.Offers = held.ModelFastOffered[ref], offers
 		list, listed, free := pricer.Prices(set, m.ID)
 		j.Zero = !m.Free && free
 		if j.Keys, j.KeyCount = keysApart(m.Keys, onKeys, keyAt); j.KeyCount == len(j.Keys) {

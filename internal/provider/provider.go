@@ -3249,6 +3249,23 @@ func (p Provider) Host() string {
 	if p.Account != nil && p.Account.moved {
 		return p.Account.wasHost // not plugin://<id>
 	}
+	// a provider added by its address: the first of its saved URLs is
+	// the host, as speaking would find it, without each protocol's base
+	// built to get there. What Base cuts off a URL (a trailing slash,
+	// /chat/completions, /v1/messages) is after the host, and Base is ""
+	// only for a URL that is "". The Providers page asks this several
+	// times for each model (IsBedrock, IsOpenCode), and the walk was 6%
+	// of a poll.
+	if p.Account == nil && !p.IsVertex() {
+		switch {
+		case p.Chat != "":
+			return HostOf(p.Chat)
+		case p.Responses != "" && !p.mistralResponsesHeld():
+			return HostOf(p.Responses)
+		case p.Anthropic != "":
+			return HostOf(p.Anthropic)
+		}
+	}
 	for pr := range p.speaking {
 		if h, ok := p.baseHost(pr); ok {
 			return h
