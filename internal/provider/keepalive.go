@@ -136,7 +136,11 @@ func renewLogins(ctx context.Context, every time.Duration, atOnce int) []Renewal
 			continue
 		}
 		r := Renewal{Agent: l.Agent, User: l.User}
-		if every > 0 && (!renewalDue(l, every, time.Now()) || renewWaiting(l.Agent, l.User, time.Now())) || atOnce > 0 && tried >= atOnce {
+		// a Claude refusal not known to be one is due when its next try
+		// is (claudeRetryDue), which keeps its own wait
+		now := time.Now()
+		due := l.Agent == "claude" && claudeRetryDue(l, now) || renewalDue(l, every, now) && !renewWaiting(l.Agent, l.User, now)
+		if every > 0 && !due || atOnce > 0 && tried >= atOnce {
 			out = append(out, r)
 			continue
 		}
@@ -167,10 +171,12 @@ func renewLogins(ctx context.Context, every time.Duration, atOnce int) []Renewal
 // claudeKeptAlive says the saved Claude login l is one the keep-alive
 // runs Claude Code on: one with a sign-in Claude Code refreshes (a
 // setup-token has none, and lasts a year), and not signed out already,
-// which its row says. Switched off or not: off, it is still a sign-in
-// kept for when it is turned on.
+// which its row says, unless that is a refusal not known to be one whose
+// next try is due (claudeRetryDue): the keep-alive is what tries it when
+// no request does. Switched off or not: off, it is still a sign-in kept
+// for when it is turned on.
 func claudeKeptAlive(l savedLogin) bool {
-	return l.Agent == "claude" && claudeSetupToken(l.Auth) == "" && claudeSignedOut(l) == ""
+	return l.Agent == "claude" && claudeSetupToken(l.Auth) == "" && (claudeSignedOut(l) == "" || claudeRetryDue(l, time.Now()))
 }
 
 // keepAliveRun is the keep-alive's run of Claude Code's /usage for one
@@ -257,6 +263,12 @@ func renewClaude(ctx context.Context, r Renewal) Renewal {
 	for i := range ls {
 		if ls[i].Agent != "claude" || !strings.EqualFold(ls[i].User, r.User) {
 			continue
+		}
+		if err == nil && claudeDoubted(ls[i]) {
+			// the try of a refusal not known to be one went through on
+			// the sign-in it had: it was none
+			ls[i].Lapsed, ls[i].Refused = "", ""
+			ls[i].RetryAt, ls[i].Retries = time.Time{}, 0
 		}
 		if why := claudeSignedOut(ls[i]); why != "" {
 			r.Lapsed, r.Err = true, why

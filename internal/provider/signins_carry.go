@@ -812,6 +812,7 @@ func applyLogins(put []signInRec, gone map[string]bool, seen map[string]string, 
 			}
 			l.Auth, l.Profile, l.Plan, l.AccessSKU = in.Auth, in.Profile, in.Plan, in.AccessSKU
 			l.Renewed, l.Lapsed, l.Refused, l.Seen = in.Renewed, in.Lapsed, in.Refused, in.Seen
+			l.RetryAt, l.Retries = in.RetryAt, in.Retries
 			res.Updated++
 			changed = true
 		}

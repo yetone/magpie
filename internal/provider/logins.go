@@ -156,6 +156,12 @@ type savedLogin struct {
 	// claude_auth.go): Lapsed holds while the account has that one, and
 	// says nothing of the one it is refreshed or signed in to next.
 	Refused string `json:"refused,omitempty"`
+	// RetryAt is when a Claude refusal that isn't known to be one (Claude
+	// Code's words, its sign-in still in the account's directory) is next
+	// tried, and Retries how often it has been (claude_auth.go,
+	// doubtClaudeLogin); zero for a refusal for good.
+	RetryAt time.Time `json:"retryAt,omitzero"`
+	Retries int       `json:"retries,omitempty"`
 	// Hidden is the agent's own sign-in removed in magpie, with the mark
 	// of the sign-in it was (side_logins.go): it is listed and tried no
 	// more until the agent signs in anew. The agent's files stay as they are.
@@ -516,6 +522,7 @@ func upsertLogin(ls []savedLogin, l savedLogin) []savedLogin {
 			// one the account has
 			if l.Agent == "claude" && l.Lapsed == "" && ls[i].Refused != "" && ls[i].Refused == claudeLoginVersion(l) {
 				l.Lapsed, l.Refused = ls[i].Lapsed, ls[i].Refused
+				l.RetryAt, l.Retries = ls[i].RetryAt, ls[i].Retries
 			}
 			// so does a revoked sign-in's mark (signin_revoked.go), while
 			// the credential is the same: a sign-in anew or a refresh

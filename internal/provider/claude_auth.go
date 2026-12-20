@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"strings"
 	"sync"
+	"time"
 )
 
 // claudeAuthLapse is why a saved Claude account whose credential Anthropic
@@ -165,19 +166,98 @@ func ClaudeLoginVersion(user string) string {
 }
 
 // refuseClaudeLogin keeps on l that Anthropic refused its credential
-// version, and says whether that changed l.
+// version, for good: Claude Code emptied the sign-in, or there is none in
+// the account's directory to try again. It says whether that changed l.
 func refuseClaudeLogin(l *savedLogin, version string) bool {
+	if version == "" || l.Refused == version && l.Lapsed == claudeAuthLapse && l.RetryAt.IsZero() {
+		return false
+	}
+	l.Lapsed, l.Refused = claudeAuthLapse, version
+	l.RetryAt, l.Retries = time.Time{}, 0
+	return true
+}
+
+// A refusal Claude Code told in words while the account's directory still
+// holds the sign-in's refresh token is not known to be one (k0255947 on
+// X: an account signed in nowhere else had to be signed in again every
+// two or three days, with no error shown). Claude Code empties the
+// sign-in when Anthropic refuses its refresh; a refresh that failed for
+// the moment (a network error, a timeout, the token host's 5xx) leaves it
+// as it was, and the request on the expired access token then ends in
+// the same "Failed to authenticate. API Error: 401" as a sign-in that is
+// gone. Kept for good, that refusal stopped Claude Code from ever running
+// there again (claudeSavedDir), so the refresh that would have worked was
+// never tried. Such a refusal holds claudeRetryFirst, and then one run is
+// let through (claudeRetryClaim): Claude Code refreshes the sign-in (the
+// account is usable again, takeClaudeDir), empties it (refused for good,
+// syncClaudeDir), or fails once more, and the next try waits twice as
+// long, up to claudeRetryMost. One run a wait, never one a request, as a
+// sign-in that is gone ran Claude Code for every request before
+// (gakiclin1 on X).
+var claudeRetryFirst = 10 * time.Minute
+
+const claudeRetryMost = 6 * time.Hour
+
+// claudeRetryGap is the wait before try n+1 of a doubted refusal.
+func claudeRetryGap(n int) time.Duration {
+	d := claudeRetryFirst
+	for ; n > 0 && d < claudeRetryMost; n-- {
+		d *= 2
+	}
+	return min(d, claudeRetryMost)
+}
+
+// doubtClaudeLogin keeps on l that Claude Code's words refused its
+// credential version while its directory still holds the sign-in: refused
+// until it is tried again, claudeRetryFirst on. A refusal l has already of
+// that version stands as it is, with its own next try. It says whether
+// that changed l.
+func doubtClaudeLogin(l *savedLogin, version string, now time.Time) bool {
 	if version == "" || l.Refused == version && l.Lapsed == claudeAuthLapse {
 		return false
 	}
 	l.Lapsed, l.Refused = claudeAuthLapse, version
+	l.RetryAt, l.Retries = now.Add(claudeRetryGap(0)).UTC(), 0
 	return true
+}
+
+// claudeDoubted says l's refusal is one doubtClaudeLogin kept, of the
+// credential l has now.
+func claudeDoubted(l savedLogin) bool {
+	return l.Lapsed == claudeAuthLapse && !l.RetryAt.IsZero() && l.Refused != "" && l.Refused == claudeLoginVersion(l)
+}
+
+// claudeRetryDue says l's doubted refusal is due to be tried again.
+func claudeRetryDue(l savedLogin, now time.Time) bool {
+	return claudeDoubted(l) && !now.Before(l.RetryAt)
+}
+
+// claudeRetryClaim takes the try a doubted refusal is due, for the run
+// about to start: the next one waits its gap, whoever asks meanwhile.
+func claudeRetryClaim(l *savedLogin, now time.Time) {
+	l.Retries++
+	l.RetryAt = now.Add(claudeRetryGap(l.Retries)).UTC()
+}
+
+// claudeDirHoldsSignIn says the saved Claude account l's own directory
+// may still hold a sign-in Claude Code can refresh: one with a refresh
+// token, or one that couldn't be read, which is unknown, not none. Not
+// the account Claude Code itself holds, nor one added by setup-token,
+// neither of which runs there.
+func claudeDirHoldsSignIn(l savedLogin) bool {
+	if l.Held || claudeSetupToken(l.Auth) != "" {
+		return false
+	}
+	c, ok, err := readClaudeDirErr(claudeAccountDir(l.User))
+	return err != nil || ok && c.OAuth.RefreshToken != ""
 }
 
 // NoteClaudeSignInFailure keeps a run's refusal on the saved Claude account
 // user, when the run started on the credential the account still has
 // (version): one started on an older credential says nothing of this one.
-// The run's own error stays in the request's trace.
+// With the sign-in still in the account's directory, the refusal is
+// tried again (doubtClaudeLogin). The run's own error stays in the
+// request's trace.
 func NoteClaudeSignInFailure(user, version, message string) {
 	if !ClaudeSignInRequired(message) {
 		return
@@ -187,7 +267,13 @@ func NoteClaudeSignInFailure(user, version, message string) {
 	ls := readLogins()
 	for i := range ls {
 		if ls[i].Agent == "claude" && strings.EqualFold(ls[i].User, user) && claudeLoginVersion(ls[i]) == version {
-			if refuseClaudeLogin(&ls[i], version) {
+			changed := false
+			if claudeDirHoldsSignIn(ls[i]) {
+				changed = doubtClaudeLogin(&ls[i], version, time.Now())
+			} else {
+				changed = refuseClaudeLogin(&ls[i], version)
+			}
+			if changed {
 				_ = writeLogins(ls)
 			}
 			return

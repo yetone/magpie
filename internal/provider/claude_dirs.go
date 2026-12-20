@@ -357,13 +357,25 @@ func claudeSavedDir(user string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if why := claudeSignedOut(ls[i]); why != "" {
+		now := time.Now()
+		if !claudeRetryDue(ls[i], now) {
+			if changed {
+				if err := writeLogins(ls); err != nil {
+					return "", err
+				}
+			}
+			return "", errors.New(why)
+		}
+		// a refusal not known to be one, due to be tried: this run is
+		// the try, and the next waits (claudeRetryClaim)
+		claudeRetryClaim(&ls[i], now)
+		changed = true
+	}
 	if changed {
 		if err := writeLogins(ls); err != nil {
 			return "", err
 		}
-	}
-	if why := claudeSignedOut(ls[i]); why != "" {
-		return "", errors.New(why)
 	}
 	if has {
 		claudeOnboarded(dir, nil)
@@ -610,6 +622,7 @@ func takeClaudeDir(l *savedLogin, c claudeCredentials) (bool, error) {
 	if renewed {
 		l.Renewed = time.Now().UTC().Truncate(time.Second)
 		l.Lapsed, l.Refused = "", ""
+		l.RetryAt, l.Retries = time.Time{}, 0
 	}
 	return true, nil
 }
