@@ -5850,6 +5850,14 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 		}
 		if envelope.Type == "result" {
 			retell, answerAsked = false, false
+			if !envelope.IsError {
+				// a turn that went through on the account's sign-in: a
+				// refusal it had that wasn't known to be one is none
+				// (provider/claude_auth.go)
+				if user, own := ownerAccount(r.owned()); user != "" {
+					provider.NoteClaudeSignInWorked(user, r.loginVersion, own)
+				}
+			}
 			defer func() { refusedTill = time.Time{} }() // the next turn's is its own
 			silent, said := !begun, aside
 			begun, aside = false, ""

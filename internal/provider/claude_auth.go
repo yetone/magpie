@@ -14,6 +14,7 @@ package provider
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"log"
 	"strings"
 	"sync"
 	"time"
@@ -187,11 +188,17 @@ func refuseClaudeLogin(l *savedLogin, version string) bool {
 // the same "Failed to authenticate. API Error: 401" as a sign-in that is
 // gone. Kept for good, that refusal stopped Claude Code from ever running
 // there again (claudeSavedDir), so the refresh that would have worked was
-// never tried. Such a refusal holds claudeRetryFirst, and then one run is
-// let through (claudeRetryClaim): Claude Code refreshes the sign-in (the
-// account is usable again, takeClaudeDir), empties it (refused for good,
-// syncClaudeDir), or fails once more, and the next try waits twice as
-// long, up to claudeRetryMost. One run a wait, never one a request, as a
+// never tried. The account Claude Code itself holds is no different: one
+// signed in through magpie while Claude Code had none is put in Claude
+// Code's own store (addLoginAs), and its refusal held every request off
+// it (claudeOwnRefused) until Claude Code was signed in again, which
+// nothing but a run of Claude Code would do. Such a refusal holds
+// claudeRetryFirst, and then one run is let through (claudeRetryClaim):
+// Claude Code refreshes the sign-in (the account is usable again,
+// takeClaudeDir, or a new credential version for its own), empties it
+// (refused for good, syncClaudeDir, claudeLoggedOut), goes through on it
+// (NoteClaudeSignInWorked), or fails once more, and the next try waits
+// twice as long, up to claudeRetryMost. One run a wait, never one a request, as a
 // sign-in that is gone ran Claude Code for every request before
 // (gakiclin1 on X).
 var claudeRetryFirst = 10 * time.Minute
@@ -241,12 +248,18 @@ func claudeRetryClaim(l *savedLogin, now time.Time) {
 
 // claudeDirHoldsSignIn says the saved Claude account l's own directory
 // may still hold a sign-in Claude Code can refresh: one with a refresh
-// token, or one that couldn't be read, which is unknown, not none. Not
-// the account Claude Code itself holds, nor one added by setup-token,
-// neither of which runs there.
-func claudeDirHoldsSignIn(l savedLogin) bool {
-	if l.Held || claudeSetupToken(l.Auth) != "" {
+// token, or one that couldn't be read, which is unknown, not none. For
+// the account Claude Code itself holds, that is its own store, read as
+// live (claudeCredential, read before loginsMu is taken): Claude Code
+// empties it when Anthropic refused the refresh, and a refresh that failed
+// for the moment leaves it as it was. Not one added by setup-token, which
+// has no sign-in to refresh.
+func claudeDirHoldsSignIn(l savedLogin, live claudeCredentials, liveOK bool) bool {
+	if claudeSetupToken(l.Auth) != "" {
 		return false
+	}
+	if l.Held {
+		return liveOK && live.OAuth.RefreshToken != ""
 	}
 	c, ok, err := readClaudeDirErr(claudeAccountDir(l.User))
 	return err != nil || ok && c.OAuth.RefreshToken != ""
@@ -262,23 +275,87 @@ func NoteClaudeSignInFailure(user, version, message string) {
 	if !ClaudeSignInRequired(message) {
 		return
 	}
+	live, _, liveOK := claudeCredential()
 	loginsMu.Lock()
 	defer loginsMu.Unlock()
 	ls := readLogins()
 	for i := range ls {
 		if ls[i].Agent == "claude" && strings.EqualFold(ls[i].User, user) && claudeLoginVersion(ls[i]) == version {
-			changed := false
-			if claudeDirHoldsSignIn(ls[i]) {
+			changed, doubted := false, claudeDirHoldsSignIn(ls[i], live, liveOK)
+			if doubted {
 				changed = doubtClaudeLogin(&ls[i], version, time.Now())
 			} else {
 				changed = refuseClaudeLogin(&ls[i], version)
 			}
 			if changed {
+				// the moment the account's row turns to "sign in again":
+				// what Claude Code said, and whether it is tried again
+				log.Printf("claude: %s refused (%s), %s: %s", user, claudeRefusalKind(ls[i], doubted), claudeRefusalNext(ls[i], doubted), message)
 				_ = writeLogins(ls)
 			}
 			return
 		}
 	}
+}
+
+// claudeRefusalKind and claudeRefusalNext tell a refusal NoteClaudeSignInFailure keeps,
+// for the log.
+func claudeRefusalKind(l savedLogin, doubted bool) string {
+	switch {
+	case l.Held:
+		return "Claude Code's own sign-in"
+	case doubted:
+		return "its sign-in still in " + claudeAccountDir(l.User)
+	}
+	return "no sign-in left to refresh"
+}
+
+func claudeRefusalNext(l savedLogin, doubted bool) string {
+	if doubted {
+		return "tried again at " + l.RetryAt.Local().Format(time.DateTime)
+	}
+	return "for good until it is signed in again"
+}
+
+// NoteClaudeSignInWorked clears a refusal not known to be one
+// (doubtClaudeLogin) of the Claude account user's credential version,
+// when a run on that credential went through: until then every request
+// on an account that works was refused as needing a new sign-in, up to
+// claudeRetryMost apart. own is a run of Claude Code's own sign-in, which
+// says nothing of user once Claude Code was moved off it.
+func NoteClaudeSignInWorked(user, version string, own bool) {
+	if version == "" || !claudeDoubtOf(user, version) {
+		return
+	}
+	if own && ClaudeCodeMovedOff(user) {
+		return
+	}
+	loginsMu.Lock()
+	defer loginsMu.Unlock()
+	ls := readLogins()
+	for i := range ls {
+		if ls[i].Agent == "claude" && strings.EqualFold(ls[i].User, user) && ls[i].Refused == version && claudeDoubted(ls[i]) {
+			ls[i].Lapsed, ls[i].Refused = "", ""
+			ls[i].RetryAt, ls[i].Retries = time.Time{}, 0
+			log.Printf("claude: %s worked again after its refusal; it is signed in", user)
+			_ = writeLogins(ls)
+			return
+		}
+	}
+}
+
+// claudeDoubtOf says the Claude account user has a doubted refusal of
+// version, from the shared copy: asked after every turn that went
+// through, which is almost never one.
+func claudeDoubtOf(user, version string) bool {
+	loginsMu.Lock()
+	defer loginsMu.Unlock()
+	for _, l := range sharedLogins() {
+		if l.Agent == "claude" && strings.EqualFold(l.User, user) {
+			return l.Refused == version && claudeDoubted(l)
+		}
+	}
+	return false
 }
 
 // claudeOwnRefused is why the account Claude Code itself is signed in to,
@@ -292,8 +369,16 @@ func claudeOwnRefused(user string) string {
 	v := c.version()
 	loginsMu.Lock()
 	defer loginsMu.Unlock()
-	for _, l := range readLogins() {
+	ls := readLogins()
+	for i, l := range ls {
 		if l.Agent == "claude" && strings.EqualFold(l.User, user) && l.Refused == v && l.Lapsed != "" {
+			if now := time.Now(); claudeRetryDue(l, now) {
+				// a refusal not known to be one, due to be tried: this
+				// run is the try, and the next waits (claudeRetryClaim)
+				claudeRetryClaim(&ls[i], now)
+				_ = writeLogins(ls)
+				return ""
+			}
 			return l.Lapsed
 		}
 	}

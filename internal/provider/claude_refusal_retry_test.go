@@ -14,6 +14,7 @@ package provider
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -210,5 +211,92 @@ func TestClaudeRetryGapDoublesToItsMost(t *testing.T) {
 	}
 	if got := claudeRetryGap(40); got != claudeRetryMost {
 		t.Fatalf("gap 40: %v", got)
+	}
+}
+
+// lookAgain has magpie read Claude Code's own store afresh, as a later
+// look does.
+func lookAgain() {
+	forgetClaudeCredential()
+	loginsMu.Lock()
+	loginsSeenAt.Store(0)
+	loginsMu.Unlock()
+	rememberLogins(true)
+}
+
+// The account Claude Code itself holds, as one signed in through magpie
+// while Claude Code had none is (addLoginAs): k0255947's again after
+// v0.1.6886, which doubted the refusal of a saved account's directory
+// only. Its refusal after a failed refresh held every request off it
+// until Claude Code was signed in again, and nothing ran Claude Code to
+// do so.
+func TestClaudeOwnRefusalAfterAFailedRefreshIsTriedAgain(t *testing.T) {
+	p, _ := claudeAuthFixture(t, "")
+	const own = "own@example.com"
+	lookAgain()
+	if !savedClaudeLogin(t, own).Held {
+		t.Fatalf("%s not held by Claude Code: %+v", own, savedClaudeLogin(t, own))
+	}
+	version := ClaudeLoginVersion(own)
+	NoteClaudeSignInFailure(own, version, claudeFailedRefresh)
+	if _, _, err := p.Account.Token(context.Background()); err == nil || claudeLapseOf(own) != claudeAuthLapse {
+		t.Fatalf("run at once after the refusal: %v, lapse %q", err, claudeLapseOf(own))
+	}
+	claudeRetryNow(t, own)
+	if _, _, err := p.Account.Token(context.Background()); err != nil {
+		t.Fatalf("the due try not let through: %v", err)
+	}
+	// one run a wait: the next request waits for the try's end, or the next
+	if _, _, err := p.Account.Token(context.Background()); err == nil {
+		t.Fatal("a second run let through on the same try")
+	}
+	if l := savedClaudeLogin(t, own); l.Retries != 1 || time.Until(l.RetryAt) < claudeRetryGap(1)-time.Minute {
+		t.Fatalf("next try %v (retries %d), want %v on", l.RetryAt, l.Retries, claudeRetryGap(1))
+	}
+	// the try went through on the sign-in it had: it was no refusal
+	NoteClaudeSignInWorked(own, version, true)
+	if _, _, err := p.Account.Token(context.Background()); err != nil || claudeLapseOf(own) != "" {
+		t.Fatalf("worked, still refused: %v, lapse %q", err, claudeLapseOf(own))
+	}
+	if l := savedClaudeLogin(t, own); !l.RetryAt.IsZero() || l.Retries != 0 || l.Refused != "" {
+		t.Fatalf("worked, refusal kept: %+v", l)
+	}
+}
+
+// Claude Code emptied its own store's refresh token, as when Anthropic
+// refused it: the refusal is for good, as before.
+func TestClaudeOwnRefusalWithNoRefreshTokenIsForGood(t *testing.T) {
+	claudeAuthFixture(t, "")
+	const own = "own@example.com"
+	lookAgain()
+	writeFile(t, filepath.Join(os.Getenv("HOME"), ".claude", ".credentials.json"), map[string]any{"claudeAiOauth": map[string]any{
+		"accessToken": "expired-access", "expiresAt": time.Now().Add(-time.Hour).UnixMilli(), "subscriptionType": "max",
+	}})
+	lookAgain()
+	NoteClaudeSignInFailure(own, ClaudeLoginVersion(own), claudeFailedRefresh)
+	if l := savedClaudeLogin(t, own); l.Lapsed != claudeAuthLapse || !l.RetryAt.IsZero() {
+		t.Fatalf("no refresh token to try, not refused for good: %+v", l)
+	}
+}
+
+// A turn that went through clears a saved account's doubted refusal too,
+// but only of the credential it ran on.
+func TestClaudeSignInWorkedClearsOnlyItsVersion(t *testing.T) {
+	p, side := claudeAuthFixture(t, "")
+	if _, err := sideToken(t, p, side.User); err != nil {
+		t.Fatal(err)
+	}
+	version := ClaudeLoginVersion(side.User)
+	NoteClaudeSignInFailure(side.User, version, claudeFailedRefresh)
+	NoteClaudeSignInWorked(side.User, "an older credential", false)
+	if got := claudeLapseOf(side.User); got != claudeAuthLapse {
+		t.Fatalf("an older credential's turn cleared the refusal: %q", got)
+	}
+	NoteClaudeSignInWorked(side.User, version, false)
+	if got := claudeLapseOf(side.User); got != "" {
+		t.Fatalf("worked, still lapsed: %q", got)
+	}
+	if _, err := sideToken(t, p, side.User); err != nil {
+		t.Fatalf("worked, not run: %v", err)
 	}
 }

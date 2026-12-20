@@ -253,3 +253,63 @@ func TestSignInWordsFromAnotherVendorRest(t *testing.T) {
 		})
 	}
 }
+
+// k0255947 on X, after v0.1.6886: the account Claude Code itself holds,
+// as one signed in through magpie while Claude Code had none is, said
+// "sign in again" for good after one refresh failed for the moment. Its
+// refusal is held a while, then one request runs on it again; that turn
+// going through clears it, so the requests after aren't refused between
+// tries.
+func TestClaudeOwnRefusalAfterAFailedRefreshServesAgain(t *testing.T) {
+	claudeMadeFirst(t, false)
+	claudeAlone(t)
+	calls := filepath.Join(t.TempDir(), "calls")
+	claudeRefuses(t, calls, "tok-a")
+	s := New()
+	t.Cleanup(s.subscription.abortAll)
+	if rec := askClaudeModel(s, "first"); rec.Code == 200 {
+		t.Fatalf("first: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := askClaudeModel(s, "second"); rec.Code == 200 || !strings.Contains(rec.Body.String(), "sign in again") {
+		t.Fatalf("second, held off: %d %s", rec.Code, rec.Body.String())
+	}
+	if b, _ := os.ReadFile(calls); strings.Count(string(b), "tok-a\n") != 1 {
+		t.Fatalf("run again at once after the refusal: %s", b)
+	}
+	// Claude Code's refresh works again, and the try is due
+	claudeRefuses(t, calls, "tok-none")
+	loginFile := filepath.Join(filepath.Dir(provider.Path()), "logins.json")
+	edit := func(f func(l map[string]any)) {
+		var logins []map[string]any
+		raw, _ := os.ReadFile(loginFile)
+		if err := json.Unmarshal(raw, &logins); err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range logins {
+			if l["user"] == "a@example.com" {
+				f(l)
+			}
+		}
+		if err := os.WriteFile(loginFile, mustJSON(logins), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tried := false
+	edit(func(l map[string]any) {
+		tried = l["retryAt"] != nil
+		l["retryAt"] = time.Now().Add(-time.Second).UTC()
+	})
+	if !tried {
+		t.Fatal("the refusal has no try to come")
+	}
+	for _, text := range []string{"third", "fourth"} {
+		if rec := askClaudeModel(s, text); rec.Code != 200 || !strings.Contains(rec.Body.String(), "healthy account") {
+			t.Fatalf("%s: %d %s", text, rec.Code, rec.Body.String())
+		}
+	}
+	edit(func(l map[string]any) {
+		if l["lapsed"] != nil || l["retryAt"] != nil {
+			t.Errorf("worked, refusal kept: %v", l)
+		}
+	})
+}
