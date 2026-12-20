@@ -40,14 +40,17 @@ func TestLibraryUnsetCountsEveryField(t *testing.T) {
 		"Instructions": func(l *library.Bundle) { l.Instructions.NoMemory = true },
 		"Texts":        func(l *library.Bundle) { l.Texts = map[string]string{"default": "Be brief."} },
 		"Extra":        func(l *library.Bundle) { l.Extra = map[string]string{"claude": "Use bun."} },
-		"MCP":          func(l *library.Bundle) { l.MCP = []*library.Server{{Name: "github"}} },
-		"Skills":       func(l *library.Bundle) { l.Skills = []*library.CarriedSkill{{Name: "pdf"}} },
-		"Subagents":    func(l *library.Bundle) { l.Subagents = &[]*library.Subagent{{Name: "reviewer"}} },
-		"Commands":     func(l *library.Bundle) { l.Commands = &[]*library.Command{{Name: "ship"}} },
-		"Rules":        func(l *library.Bundle) { l.Rules = &[]*library.Rule{{Name: "go"}} },
-		"Hooks":        func(l *library.Bundle) { l.Hooks = &[]*library.Hook{{Name: "fmt"}} },
-		"Env":          func(l *library.Bundle) { l.Env = &[]*library.EnvVar{{Name: "MY_CUSTOM_TOKEN", Value: "keep-me-123"}} },
-		"Bili":         func(l *library.Bundle) { b := `{"recipes":[]}`; l.Bili = &b },
+		"Subs": func(l *library.Bundle) {
+			l.Subs = map[string]map[string]string{"default": {"testing.md": "Run go test."}}
+		},
+		"MCP":       func(l *library.Bundle) { l.MCP = []*library.Server{{Name: "github"}} },
+		"Skills":    func(l *library.Bundle) { l.Skills = []*library.CarriedSkill{{Name: "pdf"}} },
+		"Subagents": func(l *library.Bundle) { l.Subagents = &[]*library.Subagent{{Name: "reviewer"}} },
+		"Commands":  func(l *library.Bundle) { l.Commands = &[]*library.Command{{Name: "ship"}} },
+		"Rules":     func(l *library.Bundle) { l.Rules = &[]*library.Rule{{Name: "go"}} },
+		"Hooks":     func(l *library.Bundle) { l.Hooks = &[]*library.Hook{{Name: "fmt"}} },
+		"Env":       func(l *library.Bundle) { l.Env = &[]*library.EnvVar{{Name: "MY_CUSTOM_TOKEN", Value: "keep-me-123"}} },
+		"Bili":      func(l *library.Bundle) { b := `{"recipes":[]}`; l.Bili = &b },
 		"ClaudePlugins": func(l *library.Bundle) {
 			l.ClaudePlugins = &library.ClaudePlugins{Marketplaces: map[string]json.RawMessage{"m": json.RawMessage(`{}`)}}
 		},
@@ -86,7 +89,8 @@ func TestLibraryUnsetCountsEveryField(t *testing.T) {
 		"a set of its own": func(in *library.Instructions) {
 			in.Sets = append(in.Sets, library.InstrSet{ID: "work", Name: "Work"})
 		},
-		"the default set renamed": func(in *library.Instructions) { in.Sets[0].Name = "Mine" },
+		"the default set renamed":         func(in *library.Instructions) { in.Sets[0].Name = "Mine" },
+		"a sub-rule of the default set's": func(in *library.Instructions) { in.Sets[0].Subs = []string{"testing.md"} },
 	} {
 		l := emptyLibrary()
 		set(&l.Instructions)
