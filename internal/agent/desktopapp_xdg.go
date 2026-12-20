@@ -27,6 +27,8 @@ type linuxApp struct {
 	exe    string
 	name   string
 	scheme string
+	has    string
+	not    string
 }
 
 // linuxAppOS is the system linuxApp looks on; tests stand in Linux.
@@ -40,11 +42,21 @@ func (l *linuxApp) installed() bool {
 	}
 	// through proc.SystemDirs, so a test binary never reads the machine's
 	for _, dir := range proc.SystemDirs(l.dirs...) {
-		if isFile(filepath.Join(dir, l.exe)) && isFile(filepath.Join(dir, "resources", "app.asar")) {
+		if isFile(filepath.Join(dir, l.exe)) && isFile(filepath.Join(dir, "resources", "app.asar")) && l.matchesDir(dir) {
 			return true
 		}
 	}
 	return slices.ContainsFunc(appEntryPrograms(l.name, l.scheme), programThere)
+}
+
+func (l *linuxApp) matchesDir(dir string) bool {
+	if l.has != "" && !isFile(filepath.Join(dir, l.has)) {
+		return false
+	}
+	if l.not != "" && isFile(filepath.Join(dir, l.not)) {
+		return false
+	}
+	return true
 }
 
 // programThere reports whether a desktop entry's program is there: an

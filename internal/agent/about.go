@@ -250,6 +250,10 @@ var agentAbouts = map[string]About{
 		Website:     "https://github.com/deepseek-ai/deepseek-harness",
 		Description: "DeepSeek's plugin-based AI agent harness for the terminal, web, and desktop.",
 	},
+	"dsh-desktop": {
+		Website:     "https://github.com/dataelement/dsh-desktop",
+		Description: "Cross-platform desktop shell for DeepSeek Harness with its own data folder.",
+	},
 	"ds-bot": {
 		Website:     "https://github.com/Fei2411/DS-Bot",
 		Description: "Desktop AI assistant app built on DeepSeek Harness.",

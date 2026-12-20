@@ -502,6 +502,7 @@ func onMachineAll(home, cfg string) []*Agent {
 		copilotApp(home),
 		crush(home, cfg),
 		dsh(home),
+		dshDesktop(home),
 		dsbot(home),
 		reasonix(home),
 		commandCode(home),

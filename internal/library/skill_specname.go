@@ -38,11 +38,12 @@ import (
 // error for the rest (src/skills.zig, commands.zig validName, egoist/oi
 // 86e93de0). A name the spec takes is one each of them takes.
 var specAgents = map[string]bool{
-	"dsh":    true,
-	"ds-bot": true,
-	"vibe":   true,
-	"droid":  true,
-	"oi":     true,
+	"dsh":         true,
+	"dsh-desktop": true,
+	"ds-bot":      true,
+	"vibe":        true,
+	"droid":       true,
+	"oi":          true,
 }
 
 // specNamed is whether t, or an agent reading the very same folder, drops

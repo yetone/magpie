@@ -168,6 +168,7 @@ var projectSkillsDirs = map[string]string{
 	"droid":       ".agents/skills",
 	"cline":       ".agents/skills",
 	"dsh":         ".agents/skills",
+	"dsh-desktop": ".agents/skills",
 	"ds-bot":      ".agents/skills",
 	"dim":         ".agents/skills",
 	"bub":         ".agents/skills",

@@ -321,15 +321,14 @@ func targetOf(a *agent.Agent) *Target {
 		files := agent.DshPatchFiles(d)
 		t.MCP = &mcpFile{Path: files[0], Also: files[1:], Format: fmtDsh}
 		t.Skills = filepath.Join(d, "skills")
-	case "ds-bot":
-		// DS Bot's own DSH (0.2.2-rc.1 in DS Bot 0.3.8) runs on its data
-		// folder as DSH_HOME (agent.dsbotHome; app/src/main.mjs), with
-		// dsh-base's plugins: dsh-agent-instructions reads AGENTS.md there,
+	case "ds-bot", "dsh-desktop":
+		// DS Bot and DataElement's DSH Desktop each run their own DSH on
+		// their own data folder as DSH_HOME (agent.dsbotHome,
+		// agent.dshDesktopHome), with dsh-base's plugins:
+		// dsh-agent-instructions reads AGENTS.md there,
 		// dsh-skill-filesystem its skills (and ~/.agents/skills), and
-		// dsh-mcp-client, in the app's installation through @deepseek-ai/
-		// dsh, takes the rows the profiles' patch lists insert: its ds-bot
-		// profile's among them, as dsh's. Its folder unknown, there is
-		// nothing to give it
+		// dsh-mcp-client takes the rows the profiles' patch lists insert,
+		// as dsh's. Its folder unknown, there is nothing to give it
 		d := a.Dir
 		if d == "" {
 			return nil
@@ -1763,7 +1762,7 @@ func takesCopies(id string) bool { return id == "trae-cn" || id == "juggler" }
 // before its own folder, a skill there by a name in both giving way
 // (src/skills.zig, egoist/oi 83bb6e91). Prime Agent, StepCode and Paimon
 // read it beside their own (see targetOf).
-var readsShared = []string{"codex", "gemini", "opencode", "deveco", "crush", "dsh", "ds-bot", "commandcode", "devin", "droid", "cline", "grok", "kigi", "grok-app", "fx", "alma", "kimi", "omo", "zcode", "mu", "feynman", "oi", "prime-agent", "stepcode", "paimon"}
+var readsShared = []string{"codex", "gemini", "opencode", "deveco", "crush", "dsh", "dsh-desktop", "ds-bot", "commandcode", "devin", "droid", "cline", "grok", "kigi", "grok-app", "fx", "alma", "kimi", "omo", "zcode", "mu", "feynman", "oi", "prime-agent", "stepcode", "paimon"}
 
 // ownFolderToo are the readers of ~/.agents/skills that are read by
 // something else too that reads their own folder alone, so each library

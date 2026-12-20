@@ -22,7 +22,9 @@ const movedDshCompactRested = "dsh-compact-rested"
 // provider serves that model (dshCompactElsewhere).
 const movedDshCompactFits = "dsh-compact-fits"
 
-func isDshAgent(agent string) bool { return agent == "dsh" || agent == "ds-bot" }
+func isDshAgent(agent string) bool {
+	return agent == "dsh" || agent == "ds-bot" || agent == "dsh-desktop"
+}
 
 // dshCompactTo is the model a DeepSeek Harness compaction (kind, as
 // serve recorded it: DSH's mark, or its compaction ask on a route that

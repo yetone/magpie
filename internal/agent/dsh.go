@@ -3879,10 +3879,10 @@ func dshModelsStale(at, now time.Time) bool {
 }
 
 // dshHomesRounds are a round for each dsh home magpie keeps wired: dsh's
-// own, and DS Bot's, whose app runs its own dsh on a home of its own
-// (dsbotHome) and reads its patch list live as dsh does.
+// own, DataElement's DSH Desktop, and DS Bot's, each running its own dsh
+// on a home of its own and reading its patch list live as dsh does.
 func dshHomesRounds() []*dshRounds {
-	return []*dshRounds{{}, {home: dsbotDataDir, list: dsbotID}}
+	return []*dshRounds{{}, {home: dshDesktopDataDir, list: dshDesktopID}, {home: dsbotDataDir, list: dsbotID}}
 }
 
 // dshRoundsOnce does each of rounds once, and says what any could not write.
@@ -4087,9 +4087,14 @@ func (r *dshRounds) once() string {
 // (Howard on Discord: 获取模型列表之后 cordis.patch.yml 会被修改).
 func dshHandWired(list string) bool {
 	home, _ := homes()
-	a := dsh(home)
-	if list == dsbotID {
+	var a *Agent
+	switch list {
+	case dshDesktopID:
+		a = dshDesktop(home)
+	case dsbotID:
 		a = dsbot(home)
+	default:
+		a = dsh(home)
 	}
 	return a.handWired()
 }
