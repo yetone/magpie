@@ -81,7 +81,9 @@ holding the key; one that isn't holds the key when used up
 (`readsKeyWindows` by `blocksByGroups`, `keyAllowanceOf`), for its models
 alone when it names some (`windowMatches`, `Limit.applies`), so the other
 models are still served. One group that can't be read fails the reading by
-its name, as a group left out would read as one with none. The provider's
+its name, as a group left out would read as one with none; a limit field
+present as JSON null, or a value not above 0, reads as an unlimited window
+(`Unlimited`, `TestQuotaGroupNullOrZeroLimitIsUnlimited`) instead. The provider's
 token goes only to the Balance URL's host. A provider with none reads,
 saves and routes as before, and a save that leaves the field out keeps
 them (`TestOldBalanceConfigUnchanged`, `TestProviderSaveQuotaGroups`).

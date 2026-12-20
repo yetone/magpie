@@ -191,6 +191,57 @@ func TestQuotaGroupFailsTheReading(t *testing.T) {
 	}
 }
 
+// A limit field present as JSON null, or a number not above 0, reads as
+// unlimited instead of failing the provider's other quota groups (#10866).
+func TestQuotaGroupNullOrZeroLimitIsUnlimited(t *testing.T) {
+	keyLimitsHome(t)
+	reply := `{"subscription":{"daily_limit_usd":100,"daily_usage_usd":25,"weekly_limit_usd":null,"weekly_usage_usd":10,"monthly_limit_usd":0,"monthly_usage_usd":5},"tiers":[{"name":"pro","used":7,"limit":null}],"data":{"left":87.5}}`
+	srv, _ := quotaGroupServer(t, func() string { return reply }, func() string { return reply })
+	p := Provider{
+		ID: "relay", Name: "Relay", Chat: srv.URL + "/v1", Key: "sk-relay",
+		BalanceURL: srv.URL + "/balance", BalancePath: "$data.left",
+		QuotaGroups: []QuotaGroup{
+			{Name: "daily", Used: "$subscription.daily_usage_usd", Limit: "$subscription.daily_limit_usd", Period: "day"},
+			{Name: "weekly", Used: "subscription.weekly_usage_usd", Limit: "$subscription.weekly_limit_usd", Period: "week"},
+			{Name: "monthly", Used: "$subscription.monthly_usage_usd", Limit: "$subscription.monthly_limit_usd", Period: "month"},
+			{Name: "pro", Used: "tiers.0.used", Limit: "$tiers.0.limit", Period: "month"},
+		},
+	}
+	if err := Save(p); err != nil {
+		t.Fatal(err)
+	}
+	var q SubscriptionQuota
+	for _, c := range KeyBalances(context.Background()) {
+		if c.Provider == p.ID {
+			q = c
+		}
+	}
+	if q.Provider == "" || q.Error != "" {
+		t.Fatalf("card = %+v", q)
+	}
+	if len(q.Windows) != 4 {
+		t.Fatalf("windows = %+v", q.Windows)
+	}
+	daily, weekly, monthly, pro := q.Windows[0], q.Windows[1], q.Windows[2], q.Windows[3]
+	if daily.Unlimited || daily.Amount != 25 || daily.Limit != 100 || daily.Used != 25 || daily.Unit != "USD" {
+		t.Errorf("daily = %+v", daily)
+	}
+	if !weekly.Unlimited || !weekly.Group || weekly.Amount != 10 || weekly.Limit != 0 || weekly.Used != 0 || weekly.Unit != "USD" {
+		t.Errorf("weekly = %+v", weekly)
+	}
+	if !monthly.Unlimited || monthly.Amount != 5 || monthly.Limit != 0 || monthly.Used != 0 {
+		t.Errorf("monthly = %+v", monthly)
+	}
+	if !pro.Unlimited || pro.Amount != 7 || pro.Limit != 0 || pro.Used != 0 || pro.Unit != "USD" {
+		t.Errorf("pro = %+v", pro)
+	}
+	// a missing limit field still fails the reading by the group's name
+	p.QuotaGroups = append(p.QuotaGroups, QuotaGroup{Name: "missing", Used: "$subscription.daily_usage_usd", Limit: "$subscription.missing_limit"})
+	if _, _, _, ws, _, _, err := balanceRead(context.Background(), p); err == nil || !strings.HasPrefix(err.Error(), "missing: limit:") || ws != nil {
+		t.Errorf("missing limit: err=%v ws=%+v", err, ws)
+	}
+}
+
 // The provider's balance token goes to its Balance URL's host alone: a
 // group asked elsewhere is asked with the key.
 func TestQuotaGroupTokenStaysOnItsHost(t *testing.T) {
