@@ -2522,9 +2522,10 @@ func imageLimitRefused(status int, body []byte) bool {
 }
 
 // promptRefused says a vendor answered with that refusal: the agent's
-// prompt, not the account, is at fault.
+// prompt, not the account, is at fault. The prompt a relay echoes in its
+// error is no such answer (provider.Unechoed, #10873).
 func promptRefused(status int, body []byte) bool {
-	return status >= 400 && refusedWords.Match(body)
+	return status >= 400 && refusedWords.Match(provider.Unechoed(body))
 }
 
 // shapeWords are how a vendor says it can't read the request's shape — an
@@ -4752,7 +4753,7 @@ func (h *holdWriter) code() int {
 }
 
 // errBody is what the vendor said of the failure, as the classifiers read
-// it: without the request a relay echoes in it (unechoed), worked out once
+// it: without the request a relay echoes in it (provider.Unechoed), worked out once
 // for each body held, and only for a failed reply, so a passing one is
 // never scanned.
 func (h *holdWriter) errBody() []byte {
@@ -4763,7 +4764,7 @@ func (h *holdWriter) errBody() []byte {
 	if len(h.echoFrom) == len(raw) && &h.echoFrom[0] == &raw[0] {
 		return h.echoCut
 	}
-	h.echoFrom, h.echoCut = raw, unechoed(raw)
+	h.echoFrom, h.echoCut = raw, provider.Unechoed(raw)
 	return h.echoCut
 }
 
@@ -5962,8 +5963,10 @@ var magpieRefusedLine = lazyre.New(`(?:^|\n)magpie: [^\n]* refused this request 
 // the request: Azure's content_filter, OpenAI's content_policy_violation,
 // bio_policy and invalid_prompt flagged as against its usage policy. It is
 // not the request at fault, as another 400 is: another account or model
-// may answer it (#248).
+// may answer it (#248). It reads what the vendor said, not the request
+// a relay echoes in its error (provider.Unechoed, #10873).
 func policyRefusal(raw []byte) (string, bool) {
+	raw = provider.Unechoed(raw)
 	if said, ok := nimScreened(raw); ok {
 		return refusedNote("content_safety") + " — " + said, true
 	}

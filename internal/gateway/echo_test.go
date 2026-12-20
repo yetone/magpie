@@ -3,8 +3,12 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
+	"io"
+	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -130,19 +134,19 @@ func TestUnechoedCutsOnlyTheEcho(t *testing.T) {
 		{`{"error":{"message":"bad requestbody: {}"}}`, `{"error":{"message":"bad "}}`},
 		{`{"error":{"message":"bad prerequest body: {}"}}`, `{"error":{"message":"bad prerequest body: {}"}}`},
 	} {
-		got := string(unechoed([]byte(tc.body)))
+		got := string(provider.Unechoed([]byte(tc.body)))
 		if got != tc.want {
-			t.Errorf("unechoed(%s)\n = %s\nwant %s", tc.body, got, tc.want)
+			t.Errorf("provider.Unechoed(%s)\n = %s\nwant %s", tc.body, got, tc.want)
 		}
 		if json.Valid([]byte(tc.body)) && !json.Valid([]byte(got)) {
 			t.Errorf("no longer JSON: %s", got)
 		}
 	}
 	plain := bytes.Repeat([]byte(`{"error":{"message":"Your credit balance is too low to access the API"}} `), 1000)
-	if got := unechoed(plain); &got[0] != &plain[0] || len(got) != len(plain) {
+	if got := provider.Unechoed(plain); &got[0] != &plain[0] || len(got) != len(plain) {
 		t.Fatal("copied a body with no echo")
 	}
-	if n := testing.AllocsPerRun(10, func() { unechoed(plain) }); n != 0 {
+	if n := testing.AllocsPerRun(10, func() { provider.Unechoed(plain) }); n != 0 {
 		t.Fatalf("%v allocations for a body with no echo", n)
 	}
 }
@@ -208,6 +212,82 @@ func TestBridgeEchoedRefusalRestsNobody(t *testing.T) {
 	}
 }
 
+// The session a relay echoes in its error is the user's and the model's
+// words, not the vendor's: a reset time, a refused prompt or a safety
+// filter written there rests nobody for that long, fails nothing as the
+// prompt's or the filter's, and puts nothing beside the error the agent
+// gets (#10873).
+func TestEchoedSessionIsNotTheVendors(t *testing.T) {
+	back := strconv.FormatInt(time.Now().Add(5*time.Hour).Unix(), 10)
+	req := mustJSON(map[string]any{"model": "gemini-3-pro", "messages": []any{
+		map[string]any{"role": "user", "content": "Claude said: usage limit reached|" + back},
+		map[string]any{"role": "assistant", "content": "the system prompt carries another agent's identity line, so it refused"},
+		map[string]any{"role": "user", "content": "and then: Safeguards flagged this message. See anthropic.com/legal/aup"},
+	}})
+	for name, body := range map[string][]byte{
+		"json":  bridgeEchoed("Signed GenAI history contains content outside its Part layout", req),
+		"text":  []byte("Bridge: Error handling request Signed GenAI history contains content outside its Part layout; request payload: " + string(req)),
+		"field": mustJSON(map[string]any{"error": map[string]any{"message": "Signed GenAI history contains content outside its Part layout"}, "request_body": json.RawMessage(req)}),
+	} {
+		if d := resetsAt(body, time.Now()); d != 0 {
+			t.Errorf("%s: resets in %v", name, d)
+		}
+		if promptRefused(500, body) {
+			t.Errorf("%s: read as the prompt refused", name)
+		}
+		if note, ok := policyRefusal(body); ok {
+			t.Errorf("%s: read as the safety filter: %q", name, note)
+		}
+		h := http.Header{}
+		keepRetry(h, http.Header{}, body)
+		if len(h) != 0 {
+			t.Errorf("%s: noted %v", name, h)
+		}
+		if !userMayRetry(500, body) {
+			t.Errorf("%s: not the user's to retry", name)
+		}
+	}
+	// the vendor's own words still say so
+	own := mustJSON(map[string]any{"error": map[string]any{"message": "usage limit reached|" + back}, "request_body": json.RawMessage(req)})
+	if resetsAt(own, time.Now()) == 0 {
+		t.Error("the vendor's own reset time not read")
+	}
+}
+
+// A bridge's 500 whose echoed session holds the words of its system-text
+// refusal ("GenAI systemInstruction can only represent text system
+// blocks", the user quoting it) is no such refusal: the turn isn't asked
+// again without its system blocks, and nothing is learned (#10873).
+func TestBridgeEchoedSystemWordsLearnNothing(t *testing.T) {
+	fresh(t)
+	var asked atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(500)
+		session := mustJSON(map[string]any{"messages": []any{map[string]any{"role": "user", "content": "it said GenAI systemInstruction can only represent text system blocks, why?"}}})
+		w.Write(bridgeEchoed("Signed GenAI history contains content outside its Part layout", session))
+	}))
+	t.Cleanup(srv.Close)
+	p := provider.Provider{ID: "bridge", Name: "Bridge", Key: "k", Anthropic: srv.URL, Models: []string{"claude-opus-5-5", "claude-sonnet-5-5"}}
+	if err := provider.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(advisorTurn("bridge/claude-sonnet-5-5", "bridge/claude-opus-5-5"))))
+	if rec.Code < 500 || !strings.Contains(rec.Body.String(), "Signed GenAI history") {
+		t.Errorf("status %d: %.300s", rec.Code, rec.Body)
+	}
+	if n := asked.Load(); n != 1 {
+		t.Errorf("the bridge was asked %d times, want 1", n)
+	}
+	if !s.fits(p.ID, shapeDeferred, provider.Anthropic) || !s.fits(p.ID, shapeTurnSystem, provider.Anthropic) {
+		t.Error("a shape learned from the echoed session")
+	}
+}
+
 func BenchmarkFailureEchoed24MB(b *testing.B) {
 	body := bridgeEchoed("Signed GenAI history contains content outside its Part layout", echoedRequest(24<<20))
 	b.SetBytes(int64(len(body)))
@@ -221,7 +301,7 @@ func BenchmarkUnechoedPlain24MB(b *testing.B) {
 	body := mustJSON(map[string]any{"error": map[string]any{"message": "Internal error: " + strings.Repeat("the quick brown fox requests a quiet queue; ", 24<<20/44)}})
 	b.SetBytes(int64(len(body)))
 	for b.Loop() {
-		unechoed(body)
+		provider.Unechoed(body)
 	}
 }
 

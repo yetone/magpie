@@ -1,8 +1,8 @@
-package gateway
+package provider
 
 import "bytes"
 
-// unechoed is an error body without the request it echoes: a relay that
+// Unechoed is an error body without the request it echoes: a relay that
 // puts the whole request in its error, "…; request payload: {…}" in the
 // message, or a "request_body" field beside it. That request is the
 // conversation, the user's words and the model's, and any of them read
@@ -10,14 +10,15 @@ import "bytes"
 // contains content outside its Part layout; request payload: {…}" came
 // with ~590KB of the session, and its "credit" read as the account out
 // of credit (failCredit) on the Routing page (_iryssss on X, v0.1.6858).
-// Every classifier reads the body without it; the error is shown and
-// kept whole (holdWriter.errRaw).
+// Every classifier reads the body without it, APIError's and the
+// gateway's; the error is shown and kept whole (the gateway's
+// holdWriter.errRaw).
 //
 // An echo inside a JSON string is cut to the string's end, a field's
 // value turns null, so a JSON body stays one (catalog.Words decodes it);
 // in plain text it is cut to the end. A body with none is returned as it
 // is, nothing allocated.
-func unechoed(body []byte) []byte {
+func Unechoed(body []byte) []byte {
 	out := body
 	copied := false
 	for from := 0; ; {

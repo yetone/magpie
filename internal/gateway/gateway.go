@@ -8603,6 +8603,11 @@ func (s *Server) forward(ctx context.Context, p provider.Provider, to provider.P
 		b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 		res.Body.Close()
 		res.Body = io.NopCloser(bytes.NewReader(b))
+		// what the vendor said, not the request a bridge echoes in its
+		// 500 (provider.Unechoed): the session's words are no refusal of
+		// its shape, and ~590KB of them read by each reader below took
+		// seconds under -race (#10873)
+		b = provider.Unechoed(b)
 		if bridged && !systemTextOnly.Match(b) {
 			return res, nil
 		}

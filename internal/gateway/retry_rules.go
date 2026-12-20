@@ -153,6 +153,7 @@ func userMayRetry(status int, body []byte) bool {
 	case http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusForbidden, http.StatusUnavailableForLegalReasons, http.StatusRequestEntityTooLarge:
 		return false
 	}
+	body = provider.Unechoed(body) // the vendor's words, not an echoed request (#10873)
 	if _, refused := policyRefusal(body); refused {
 		return false
 	}

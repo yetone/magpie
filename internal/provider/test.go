@@ -1787,8 +1787,16 @@ func restrictedHinted(b []byte) bool {
 // A firewall's block page is put in plain words (BlockedHint); Google's
 // "verify your account" refusal also says what to do about it, with the
 // link it gave.
+//
+// Those are read from what the vendor said, never the request a relay
+// echoes in its error (Unechoed): the session's own words are no block
+// page, verification or plan's refusal, and an echo of ~590KB read by
+// each of them took seconds a call under -race, long enough for the
+// gateway's keepalives to commit a 200 before the refusal was told
+// (#10873). The message itself is the body's, whole.
 func APIError(b []byte, fallback string) string {
-	if edgeBlocked.Match(b) && !restrictedHinted(b) {
+	said := Unechoed(b)
+	if edgeBlocked.Match(said) && !restrictedHinted(b) {
 		if said, ok := WebPage(b); ok && fallback != "" {
 			return fallback + ": " + said + " — " + BlockedHint
 		}
@@ -1797,13 +1805,13 @@ func APIError(b []byte, fallback string) string {
 		}
 		return fallback + " — " + BlockedHint
 	}
-	if link, ok := Verification(b); ok {
+	if link, ok := Verification(said); ok {
 		return VerifyMessage(apiError(b, fallback), link)
 	}
-	if cmdGoNoAPI.Match(b) {
+	if cmdGoNoAPI.Match(said) {
 		return apiError(b, fallback) + " — " + CommandCodeGoHint
 	}
-	if harnessOnly.Match(b) && !bytes.Contains(b, []byte(HarnessOnlyHint)) {
+	if harnessOnly.Match(said) && !bytes.Contains(b, []byte(HarnessOnlyHint)) {
 		return apiError(b, fallback) + " — " + HarnessOnlyHint
 	}
 	return apiError(b, fallback)

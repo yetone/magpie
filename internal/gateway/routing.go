@@ -822,6 +822,19 @@ func hasFoldASCII(b []byte, needle string) bool {
 	return false
 }
 
+// foldIs says b is w (lower case ASCII) in any case.
+func foldIs(b []byte, w string) bool {
+	if len(b) != len(w) {
+		return false
+	}
+	for k := range len(w) {
+		if c := b[k] | 0x20; c != w[k] {
+			return false
+		}
+	}
+	return true
+}
+
 // wordsOfCapped is wordsOf on an already-unechoed body bounded by errScanBytes
 // (cut reports whether errScanBytes trimmed it).
 func wordsOfCapped(raw []byte, cut bool) []byte {
@@ -845,9 +858,9 @@ func wordsOfUnechoed(body []byte) []byte {
 // wordsOf is catalog.Words: an error body as its words are matched, with
 // the strings of a JSON body that escapes what isn't ASCII decoded (#1669),
 // bounded to errScanCap when oversized (#10841), and without what a plugin
-// adds of its own (pluginGloss) or the request a relay echoes (unechoed).
+// adds of its own (pluginGloss) or the request a relay echoes (provider.Unechoed).
 func wordsOf(body []byte) []byte {
-	return wordsOfUnechoed(unechoed(body))
+	return wordsOfUnechoed(provider.Unechoed(body))
 }
 
 // pluginGloss is what the AutoClaw plugin says of its own after AutoClaw's
@@ -887,9 +900,9 @@ func carriedStatus(status int, body []byte) int {
 }
 
 // failure says why a reply failed, from what the vendor said: never from
-// the request a relay echoes in its error (unechoed).
+// the request a relay echoes in its error (provider.Unechoed).
 func failure(status int, body []byte) string {
-	body = unechoed(body)
+	body = provider.Unechoed(body)
 	status = carriedStatus(status, body)
 	raw := errScanBytes(body)
 	return failureWords(status, raw, wordsOfCapped(raw, len(body) > errScanCap))
@@ -1084,7 +1097,7 @@ func dashScopeRate(p provider.Provider, status int, body []byte) bool {
 // till it is signed in again; another vendor saying the same words fails
 // as failure says, and rests as before.
 func failureOf(c candidate, status int, body []byte) string {
-	body = unechoed(body)
+	body = provider.Unechoed(body)
 	status = carriedStatus(status, body)
 	raw := errScanBytes(body)
 	w := wordsOfCapped(raw, len(body) > errScanCap)
@@ -1892,8 +1905,11 @@ func resetsIn(body []byte, now time.Time) time.Duration {
 // resetsAt is how long until a used-up subscription is back, as its
 // refusal says: Claude Code's "usage limit reached|<unix>", ChatGPT's
 // resets_at / resets_in_seconds, or a time written beside the word for
-// coming back (resetsWritten). Zero when it doesn't say.
+// coming back (resetsWritten). Zero when it doesn't say, and when only
+// the request a relay echoes in its error says it (provider.Unechoed,
+// #10873): that is the session's words, not the vendor's.
 func resetsAt(body []byte, now time.Time) time.Duration {
+	body = provider.Unechoed(body)
 	if m := resetsWords.FindSubmatch(body); m != nil {
 		if n, _ := strconv.ParseInt(string(m[1]), 10, 64); time.Unix(n, 0).After(now) {
 			return time.Unix(n, 0).Sub(now)
@@ -2240,6 +2256,9 @@ func (s *Server) restAfter(c candidate, status int, header http.Header, body []b
 // restAfterMarked keeps an upstream routing fact through gateway error
 // translation without putting it in the response sent to the client.
 func (s *Server) restAfterMarked(c candidate, status int, header http.Header, body []byte, sharedPool bool) Rest {
+	// what the vendor said, not the request a relay echoes in its error
+	// (provider.Unechoed, #10873)
+	body = provider.Unechoed(body)
 	// an error carried under a 200 rests as its own status would, and
 	// says that status where the rest is shown — first among equals the
 	// one its stream's error frame named outright (#4855)
@@ -3637,7 +3656,7 @@ func keepRetry(dst, src http.Header, body []byte) {
 		// it, for settle to try the next account (#248)
 		dst.Set(refusedHeader, note)
 	}
-	if zdrCoded.Match(body) {
+	if zdrCoded.Match(provider.Unechoed(body)) {
 		// the error the agent gets may lose Command Code's code: that it
 		// was its Zero Data Retention setting goes on beside it
 		dst.Set(zdrHeader, "1")
