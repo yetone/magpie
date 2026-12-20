@@ -429,6 +429,14 @@ only when it closes, and "All models" taking the restriction off. No click
 scrolls the page, nothing has a left border, and the row fits a 560px
 window, in Chinese and English.
 
+`gateway-key-media-group.test.cjs` checks that a routing group of image
+models only can be picked for a key (ati121 on GitHub, #10926): searched
+for in the key's models menu, the group's row is whole and uncovered,
+before every model, and picking it sends `group/illustration` alone. That
+the server lists such a group is `TestCallerKeyModelsOfferMediaOnlyGroups`'s.
+Every language at 980px and 420px on Chromium and WebKit; `BROWSER`,
+`LANGS` and `WIDTHS` narrow a run.
+
 `api-key-usage.test.cjs` exercises the existing provider key list: adding,
 enabling and disabling, choosing the first key, renaming and removing.
 The Usage page's Gateway key rows, request filter and CSV exports identify

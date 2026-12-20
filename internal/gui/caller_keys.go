@@ -181,6 +181,24 @@ func callerKeyRoutes(mux *http.ServeMux) {
 			out = slices.Insert(out, groupsEnd, keyModelJSON{ID: id, Name: cmp.Or(g.Name, g.ID), Group: true, Decides: true})
 			groupsEnd++
 		}
+		// the groups of image, video, embedding, rerank or audio models
+		// only, after those: Catalog leaves out a group none of whose
+		// members chats, but /v1/images, /v1/videos, /v1/embeddings,
+		// /v1/rerank and /v1/audio hold a key to it by its id (groupGiven),
+		// so a key held to some models could be given each member and
+		// still be refused the group (ati121 on GitHub, #10926). Ticking
+		// the members still doesn't give the group: it is picked here.
+		for _, g := range provider.Groups() {
+			if g.Hidden || g.Disabled {
+				continue
+			}
+			id := provider.GroupPrefix + g.ID
+			if slices.ContainsFunc(out, func(m keyModelJSON) bool { return strings.EqualFold(m.ID, id) }) || !gateway.GroupMakesMedia(id) {
+				continue
+			}
+			out = slices.Insert(out, groupsEnd, keyModelJSON{ID: id, Name: cmp.Or(g.Name, g.ID), Group: true})
+			groupsEnd++
+		}
 		// the models a routing group listing alone keeps out of the lists,
 		// each after its provider's: a key not given the group is listed
 		// those it may use (the gateway's keyListed), so the picker offers

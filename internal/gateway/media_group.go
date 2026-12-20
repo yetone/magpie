@@ -42,6 +42,39 @@ func mediaMembers(ref, kind string) (provider.Group, []provider.Member, bool) {
 	return provider.Group{}, nil, false
 }
 
+// mediaGroupKinds are the APIs that are no chat a routing group of the
+// user's is served on by its id, besides the images API (GroupDraws):
+// each one's route finds the group's members by mediaMembers.
+var mediaGroupKinds = []string{provider.KindVideo, catalog.ServesEmbedding, catalog.ServesRerank, catalog.ServesSpeech, catalog.ServesTranscription}
+
+// GroupMakesMedia is whether the routing group ref ("group/<id>") is
+// served on an API that is no chat: it has a member that draws
+// (GroupDraws), or one its provider serves on the videos, embeddings,
+// rerank, speech or transcriptions API (mediaMembers, servesKind). A
+// group of such members only is none agents are offered, so the
+// catalog leaves it out, yet each of those routes holds a gateway key to
+// it by its id (groupGiven): the Gateway page lists it for a key's
+// models from this (ati121 on GitHub, #10926).
+func GroupMakesMedia(ref string) bool {
+	if !provider.IsGroupRef(ref) {
+		return false
+	}
+	if GroupDraws(ref) {
+		return true
+	}
+	for _, kind := range mediaGroupKinds {
+		_, ms, ok := mediaMembers(ref, kind)
+		if !ok {
+			continue
+		}
+		serves := servesKind(kind)
+		if slices.ContainsFunc(ms, func(m provider.Member) bool { return serves(m.Provider, m.Model) }) {
+			return true
+		}
+	}
+	return false
+}
+
 // keptByMediaGroup is FindGroupAlso's test for a model beside its provider's
 // chat picks. Select none has no media picks either, so its member is kept
 // only when servesKind says that provider still serves the model's own API.
