@@ -131,11 +131,11 @@ func TestDrawingLiftsOnlyASuspendedRest(t *testing.T) {
 	c.p = provider.Provider{ID: "sus-draw", Preset: provider.AzurePreset, Key: "k", Chat: "https://r.openai.azure.com/openai/v1"}
 	lastServedFor = func() map[string]time.Time { return map[string]time.Time{provider.ServedID(c.p): time.Now()} }
 
-	s.restSuspendedDrawer(c, http.StatusUnauthorized, azureDenied)
+	s.restSuspendedSide(c, http.StatusUnauthorized, azureDenied)
 	if r, ok := restOf(c.restKey()); !ok || r.Why != failSuspended || !r.Probed {
 		t.Fatalf("a drawing's 401 rests %+v %v, want suspended", r, ok)
 	}
-	drewOnKey(c)
+	servedSideKey(c)
 	if r, ok := restOf(c.restKey()); ok {
 		t.Fatalf("drawn on, the key still rests %+v", r)
 	}
@@ -146,7 +146,7 @@ func TestDrawingLiftsOnlyASuspendedRest(t *testing.T) {
 	if r.Why == failSuspended || r.Until.Before(time.Now()) {
 		t.Fatalf("a 429 rests %+v", r)
 	}
-	drewOnKey(c)
+	servedSideKey(c)
 	if got, ok := restOf(c.restKey()); !ok || got.Why != r.Why {
 		t.Fatalf("a drawing lifted a rate rest: %+v %v", got, ok)
 	}
@@ -154,7 +154,7 @@ func TestDrawingLiftsOnlyASuspendedRest(t *testing.T) {
 
 	// a drawing's other refusals on the key rest it as they did: nothing
 	for _, st := range []int{http.StatusForbidden, http.StatusBadRequest, http.StatusInternalServerError} {
-		s.restSuspendedDrawer(c, st, azureDenied)
+		s.restSuspendedSide(c, st, azureDenied)
 		if r, ok := restOf(c.restKey()); ok {
 			t.Fatalf("a drawing's %d rests %+v", st, r)
 		}
@@ -162,7 +162,7 @@ func TestDrawingLiftsOnlyASuspendedRest(t *testing.T) {
 	// nor one sent to a key the user turned off
 	off := c
 	off.off = true
-	s.restSuspendedDrawer(off, http.StatusUnauthorized, azureDenied)
+	s.restSuspendedSide(off, http.StatusUnauthorized, azureDenied)
 	if r, ok := restOf(c.restKey()); ok {
 		t.Fatalf("a key turned off rests %+v", r)
 	}

@@ -39,8 +39,14 @@ func ladderRest(r Rest) bool { return r.Why == failCredit && r.By == "credit" &&
 // said nothing until then.
 func disabledKept(r Rest) bool { return r.Why == failRestricted && r.By == "disabled" }
 
+// suspendedKept says r is an Azure key's rest as a suspended subscription
+// (azure_suspended.go, #10844): kept across restarts so a restart neither
+// forgets the rest nor asks the suspended key before its probe sees Azure
+// answer again.
+func suspendedKept(r Rest) bool { return r.Why == failSuspended && r.By == "suspended" }
+
 // keptRest says r is kept in rests.json.
-func keptRest(r Rest) bool { return ladderRest(r) || disabledKept(r) }
+func keptRest(r Rest) bool { return ladderRest(r) || disabledKept(r) || suspendedKept(r) }
 
 // savedRest is a ladder rest as rests.json has it.
 type savedRest struct {
@@ -157,6 +163,21 @@ func loadRests() {
 				}
 				r.Key = k
 				r.agent, r.user, r.said = v.Agent, v.User, v.Said
+				restingUntil.m[k] = r.Until
+				restingUntil.note[k] = r
+			}
+			continue
+		}
+		if suspendedKept(r) {
+			if r.Until.IsZero() || now.Sub(r.Until) > restsKeep || !known(k) {
+				continue
+			}
+			if _, ok := restingUntil.m[k]; !ok {
+				if longest := now.Add(suspendedRest); r.Until.After(longest) {
+					r.Until = longest // a clock set back since is no longer rest
+				}
+				r.Key = k
+				r.first, r.askAt, r.agent, r.user, r.said = v.First, v.AskAt, v.Agent, v.User, v.Said
 				restingUntil.m[k] = r.Until
 				restingUntil.note[k] = r
 			}

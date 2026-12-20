@@ -65,37 +65,37 @@ func azureSuspended(c candidate, status int) bool {
 	return !lastServedFor()[provider.ServedID(c.p)].IsZero()
 }
 
-// Drawings reach an Azure key as chats do: a resource with only GPT Image
-// deployments answers no chat at all (canlee886 on X, whose Azure
-// providers serve GPT Image models). A drawing a key answered is its
-// answer on record, as a chat's is (servedCandidate), so the key's 401
-// later reads as its subscription suspended; and the 401 rests the key
-// suspended, asked in the background, where before a drawing rested no
-// key for anything and asked the suspended key first every time, a
-// routing group's next member only after its refusal.
+// Non-chat endpoints (drawings, embeddings, rerank, decisions, speech,
+// transcriptions, translations, videos, realtime, count_tokens, native)
+// reach an Azure key as chats do: a resource with only image, embedding,
+// audio or video deployments answers no chat at all (canlee886 on X,
+// #10844). Any answer on such a key is its answer on record, as a chat's
+// is (servedCandidate), so its 401 later reads as its subscription
+// suspended; and the 401 rests the key suspended, asked in the background,
+// so a routing group or multi-key pool skips it till Azure answers again.
 
-// drewOnKey notes a drawing c, a key, answered: when it last answered
-// (provider.NoteServed), and the end of a suspended rest it had. A rest of
-// any other kind a chat gave it stays: a drawing answered says nothing of
-// the key's rate or quota for text.
-func drewOnKey(c candidate) {
+// servedSideKey notes that a non-chat request on key c answered: when it
+// last answered (provider.NoteServed), and the end of a suspended rest it
+// had. A rest of any other kind a chat gave it stays: a side endpoint
+// answering says nothing of the key's rate or quota for chat.
+func servedSideKey(c candidate) {
 	if c.p.Account != nil || c.p.Key == "" {
 		return
 	}
 	provider.NoteServed(c.p, time.Now())
+	probeAnswered(c.restKey())
 	restingUntil.Lock()
 	was := restingUntil.note[c.restKey()].Why == failSuspended
 	restingUntil.Unlock()
 	if was {
 		clearRest(c.restKey())
-		probeAnswered(c.restKey())
 	}
 }
 
-// restSuspendedDrawer rests c, an Azure key that answered before, when a
-// drawing on it is refused 401: suspended, as a chat's refusal rests it
-// (restAfter), asked in the background till it answers again.
-func (s *Server) restSuspendedDrawer(c candidate, code int, msg string) {
+// restSuspendedSide rests c, an Azure key that answered before, when a
+// non-chat request on it is refused 401: suspended, as a chat's refusal
+// rests it (restAfter), asked in the background till it answers again.
+func (s *Server) restSuspendedSide(c candidate, code int, msg string) {
 	if c.off || !azureSuspended(c, code) {
 		return
 	}

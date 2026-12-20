@@ -360,6 +360,11 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 		}
 		tried(code, err)
 		call.Millis = time.Since(start).Milliseconds()
+		if err == nil {
+			servedSideKey(c)
+		} else if r.Context().Err() == nil {
+			s.restSuspendedSide(c, code, err.Error())
+		}
 		if err != nil && !last && r.Context().Err() == nil {
 			skipped = append(skipped, c.label()+": "+err.Error())
 			continue

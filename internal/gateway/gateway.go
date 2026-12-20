@@ -3162,11 +3162,18 @@ func (s *Server) countOn(w http.ResponseWriter, r *http.Request, p provider.Prov
 					continue
 				}
 			}
+			if res.StatusCode == http.StatusUnauthorized && azureSuspended(c, res.StatusCode) {
+				s.restSuspendedSide(c, res.StatusCode, string(b))
+				if i+1 < len(counts) {
+					continue
+				}
+			}
 			keepRetryOut(w.Header(), res.Header, b)
 			passReplyHeaders(w.Header(), c.p, res)
 			writeError(w, provider.Anthropic, res.StatusCode, explained(c.p, model, res, b))
 			return
 		}
+		servedSideKey(c)
 		defer res.Body.Close()
 		passReplyHeaders(w.Header(), c.p, res)
 		w.Header().Set("Content-Type", "application/json")

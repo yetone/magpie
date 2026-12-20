@@ -199,6 +199,11 @@ func (s *Server) nativeArk(w http.ResponseWriter, r *http.Request, p provider.Pr
 	call.Status, call.Millis = res.StatusCode, time.Since(start).Milliseconds()
 	if res.StatusCode >= 400 {
 		call.Error = fmt.Sprintf("%s answered %d", p.Name, res.StatusCode)
+		if res.StatusCode == http.StatusUnauthorized && r.Context().Err() == nil {
+			s.restSuspendedSide(candidateOf(p, call.Model), res.StatusCode, call.Error)
+		}
+	} else {
+		servedSideKey(candidateOf(p, call.Model))
 	}
 	s.record(*call)
 	appendUsage(r, usage.Record{Operation: "native", Time: start, Agent: call.Agent, Via: call.Via, Provider: p.ID, Host: p.Where(), Model: call.Model, Requested: call.Model, ProviderAccount: accountOf(p),
@@ -518,6 +523,11 @@ func (s *Server) nativeAny(w http.ResponseWriter, r *http.Request, p provider.Pr
 	call.Status, call.Millis = res.StatusCode, time.Since(start).Milliseconds()
 	if res.StatusCode >= 400 {
 		call.Error = fmt.Sprintf("%s answered %d", p.Name, res.StatusCode)
+		if res.StatusCode == http.StatusUnauthorized && r.Context().Err() == nil {
+			s.restSuspendedSide(candidateOf(p, call.Model), res.StatusCode, call.Error)
+		}
+	} else {
+		servedSideKey(candidateOf(p, call.Model))
 	}
 	var u Usage
 	if sn != nil && res.StatusCode < 400 {

@@ -236,8 +236,12 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 			up, code, err = s.dialRealtime(provider.WithModel(ctx, try.p.ID, try.model), r, try.p, u, offered)
 		}
 		if err == nil {
+			servedSideKey(try)
 			c = try
 			break
+		}
+		if why == "" && r.Context().Err() == nil {
+			s.restSuspendedSide(try, code, err.Error())
 		}
 		if !last && r.Context().Err() == nil {
 			skipped = append(skipped, try.label()+": "+err.Error())

@@ -1441,10 +1441,10 @@ func (s *Server) drawOnAccounts(ctx context.Context, r *http.Request, p provider
 		out, code, err = s.draw(ctx, p, model, d)
 		tried(code, err)
 		if err == nil {
-			drewOnKey(c)
+			servedSideKey(c)
 		} else if ctx.Err() == nil {
 			restDrawer(c, code, err.Error())
-			s.restSuspendedDrawer(c, code, err.Error())
+			s.restSuspendedSide(c, code, err.Error())
 		}
 		if err == nil || ctx.Err() != nil || i+1 == len(cs) || !accountRefusedDrawing(code) && !keyLacksModel(code, err) && !arkAccountOut(c.p, code, []byte(err.Error())) {
 			break
@@ -1522,7 +1522,7 @@ func (s *Server) drawingAccounts(r *http.Request, p provider.Provider, model, as
 // key, a request refused, a vendor down; nor does any on a provider set
 // never to rest for a limit (LimitRestOff). An Azure key's 401 after it
 // answered is the key's subscription suspended, rested apart
-// (restSuspendedDrawer).
+// (restSuspendedSide).
 func restDrawer(c candidate, code int, msg string) {
 	if c.p.Account == nil || c.p.LimitRestOff || c.model == "" || c.off {
 		return
