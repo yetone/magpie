@@ -184,6 +184,38 @@ func TestResponsesProviderKeptSocketSendsTheDelta(t *testing.T) {
 	}
 }
 
+// A thread/sample prediction names the same thread as the user's turns,
+// but its reply must not replace the one the user continues (#10357).
+func TestResponsesThreadSampleKeepsItsOwnSocket(t *testing.T) {
+	socketOn(t)
+	f := &fakeSocketBackend{keep: true, whole: true}
+	f.frames = keptReply(f)
+	relaySocket(t, f, provider.SocketOn)
+
+	post := func(items ...string) {
+		relayPost(t, keptTurn("conv-1", "relay/m1", items...))
+	}
+	sample := func(items ...string) {
+		body := keptTurn("conv-1", "relay/m1", items...)
+		relayPost(t, body[:len(body)-1]+`,"client_metadata":{"thread_source":"thread_sample"}}`)
+	}
+	predict := strings.Replace(userPing, "ping", "Predict the next message", 1)
+	post(userPing)
+	sample(predict)
+	post(userPing, asstPong, userAgain)
+	sample(predict, asstPong, userAgain)
+
+	if posts, turns := f.counts(); posts != 0 || turns != 4 || f.opened() != 2 {
+		t.Fatalf("%d posts, %d turns on %d sockets; want four turns on two sockets", posts, turns, f.opened())
+	}
+	for i, want := range []string{"resp-1", "resp-2"} {
+		turn := gjson.ParseBytes(f.turn(i + 2).msg)
+		if turn.Get("previous_response_id").String() != want || len(turn.Get("input").Array()) != 1 {
+			t.Errorf("turn %d: want only the new input after %s, got %s", i+3, want, turn.Raw)
+		}
+	}
+}
+
 // The socket's reply is said to be the event stream it is, as the
 // provider's HTTP reply is, for whatever reads its headers.
 func TestResponsesProviderSocketReplyIsAStream(t *testing.T) {

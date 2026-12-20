@@ -308,6 +308,11 @@ func (t codexSocket) overSocket(req *http.Request, shun, relay bool) (*http.Resp
 	if key != "" {
 		if s, ok := codexShape(body); ok {
 			shape = s
+			// A prediction shares the thread's id but continues a different
+			// history. Keep its reply off the user's socket (#10357).
+			if requestCallKind(req.Header, requestSessionMetadata(req.Header, body)) == "thread_sample" {
+				key += ":thread_sample"
+			}
 		} else {
 			key = ""
 		}
