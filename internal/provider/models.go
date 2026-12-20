@@ -2421,6 +2421,12 @@ func (p Provider) withNewlyListed(picks []string, avail []catalog.Model) []strin
 	if len(avail) == 0 {
 		return picks
 	}
+	if p.PickedFrom == nil && p.Account == nil {
+		// a provider of keys without PickedFrom is served its picks as they
+		// are (below): asked before the set of them is built, not after,
+		// for every look of every such provider of the Providers page
+		return picks
+	}
 	remote := p.IsRemoteMagpie()
 	picked := make(map[string]bool, len(picks))
 	for _, id := range picks {
