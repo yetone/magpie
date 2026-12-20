@@ -19,6 +19,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unsafe"
 )
 
 // KeyAccount is a saved key after the first. Off keeps it without using it.
@@ -267,9 +268,38 @@ func RestShown(id string) string {
 }
 
 func keyID(key string) string {
-	sum := sha256.Sum256([]byte(key))
-	return hex.EncodeToString(sum[:5])
+	// hashed where it is: []byte(key) copied a key longer than 32 bytes
+	// to the heap first (as pii's hash of a value does)
+	sum := sha256.Sum256(unsafe.Slice(unsafe.StringData(key), len(key)))
+	var h [5]byte
+	copy(h[:], sum[:5])
+	// the fingerprint written before, kept by its own bytes and never by
+	// the key: every list of keys (KeyList, TestPicks, AccountIDs, the
+	// key groups' rates) named each key again on every Providers refresh
+	keyIDs.RLock()
+	id, ok := keyIDs.of[h]
+	keyIDs.RUnlock()
+	if ok {
+		return id
+	}
+	id = hex.EncodeToString(h[:])
+	keyIDs.Lock()
+	if keyIDs.of == nil || len(keyIDs.of) >= keyIDsCap {
+		keyIDs.of = make(map[[5]byte]string)
+	}
+	keyIDs.of[h] = id
+	keyIDs.Unlock()
+	return id
 }
+
+// keyIDs holds the fingerprints keyID has written, by their bytes; at
+// most keyIDsCap, emptied when full, as keys are added and removed.
+var keyIDs struct {
+	sync.RWMutex
+	of map[[5]byte]string
+}
+
+const keyIDsCap = 4096
 
 // KeyID is the fingerprint a key is named by, in lists and in the gateway.
 func KeyID(key string) string { return keyID(key) }
