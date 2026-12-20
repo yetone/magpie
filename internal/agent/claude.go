@@ -1296,20 +1296,20 @@ func claudeIn(at place) *Agent {
 	// runs on magpie, that is every one of magpie's models, the routing
 	// groups first as viaMagpie lists them, so the user picks among them
 	// in Claude Code itself. Groups were left out, so one magpie had just
-	// made the main model and every tier wasn't in /model (#1575). One the
-	// user wrote is theirs. One whose every row says "via magpie" is
-	// magpie's though its mark is gone (an older magpie's stash lost it),
-	// so it is kept up to date rather than left as the user's: a WSL
-	// Claude Code's /model kept a list without the models added since
-	// (#2046, cjyrainbow).
+	// made the main model and every tier wasn't in /model (#1575). A row
+	// is magpie's when its description ends "via magpie", as every row
+	// writePicker writes does; any other row is the user's, or another
+	// tool's, and stays as it is, magpie's rows going beside it. A list
+	// with a row of the user's was left whole, so Claude Code on magpie
+	// listed none of magpie's models beside the user's own (#2046,
+	// Flandern1211), and before that a list whose mark an older magpie's
+	// stash lost kept every model added since out (#2046, cjyrainbow).
+	// A list that can't be read is the user's and left alone.
 	pickerKey := at.key("claude.model_picker")
-	pickerOurs := func() bool {
-		return stashShared()[pickerKey] != "" || magpiesPicker(path) || magpiePickerHasRows(path)
-	}
 	dropPicker := func() error {
 		picker, options, exists, err := claudePicker(path)
 		if err != nil {
-			return nil // an unrecognized picker belongs to the user
+			return nil // a list that can't be read is left as it is
 		}
 		if !exists {
 			return nil
@@ -1341,7 +1341,7 @@ func claudeIn(at place) *Agent {
 	writePicker := func() error {
 		picker, existingRows, _, err := claudePicker(path)
 		if err != nil {
-			return err
+			return nil // a list that can't be read is left as it is
 		}
 		if picker == nil {
 			picker = map[string]json.RawMessage{}
@@ -1484,13 +1484,13 @@ func claudeIn(at place) *Agent {
 		return edit.SetJSON(path, edit.KV{Path: "modelPicker", Value: picker})
 	}
 	// pickerRefs are the models writePicker lists in /model, as it lists
-	// them ("[1m]" on a 1M one), none while the picker is the user's.
+	// them ("[1m]" on a 1M one), none while the list can't be read.
 	// Claude Code runs a model picked there on the window it was told, and
 	// beside a Claude main it was told none: a routing group of a 500K GPT
 	// and a 1M Claude picked in /model ran at Claude Code's own 200K
 	// (young02036 on Discord)
 	pickerRefs := func() []string {
-		if edit.HasJSON(path, "modelPicker") && !pickerOurs() {
+		if _, _, _, err := claudePicker(path); err != nil {
 			return nil
 		}
 		mark1M := claude1M()
@@ -4117,14 +4117,6 @@ func claudePickerMagpieRow(raw json.RawMessage) bool {
 		Description string `json:"description"`
 	}
 	return json.Unmarshal(raw, &option) == nil && option.Model != "" && strings.HasSuffix(option.Description, "via magpie")
-}
-
-func magpiePickerHasRows(path string) bool {
-	_, options, exists, err := claudePicker(path)
-	if err != nil || !exists {
-		return false
-	}
-	return slices.ContainsFunc(options, claudePickerMagpieRow)
 }
 
 // magpiesPicker says whether every row in settings.json's modelPicker is

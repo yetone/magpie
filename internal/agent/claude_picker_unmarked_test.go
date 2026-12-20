@@ -16,7 +16,8 @@ import (
 // mark for it, so writePicker took it for the user's and never touched it
 // again: a model added in magpie since was in the gateway's /v1/models and
 // not in /model. A picker whose every row is magpie's ("… · via magpie") is
-// kept up to date though its mark is gone; one the user wrote stays as it is.
+// kept up to date though its mark is gone. A row of the user's own stays as
+// it is, with magpie's rows beside it (#2046, Flandern1211).
 func TestClaudePickerMagpieWroteIsKeptUpToDateWithoutItsMark(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -128,7 +129,13 @@ func TestClaudePickerMagpieWroteIsKeptUpToDateWithoutItsMark(t *testing.T) {
 				t.Fatalf("disconnect didn't leave only external rows: %v\n%s", got, readFile(path))
 			}
 
-			// A picker with only user rows still stays under the user's control.
+			// A list of the user's own gets magpie's rows beside its own while
+			// Claude Code runs on magpie, its own row first and as written,
+			// and only magpie's go again when it is taken off magpie.
+			if err := a.Apply("model", "cpa/gpt-6-luna"); err != nil {
+				t.Fatal(err)
+			}
+			forget(c.mark)
 			mine = map[string]any{"options": []any{map[string]any{"model": "my-model", "label": "Mine", "description": "my custom model"}}}
 			if err := edit.SetJSON(path, edit.KV{Path: "modelPicker", Value: mine}); err != nil {
 				t.Fatal(err)
@@ -136,8 +143,31 @@ func TestClaudePickerMagpieWroteIsKeptUpToDateWithoutItsMark(t *testing.T) {
 			if err := a.Sync(); err != nil {
 				t.Fatal(err)
 			}
+			if got := listed(); len(got) < 2 || got[0] != "my-model" || !slices.Contains(got, "cpa/gpt-6-luna") {
+				t.Fatalf("a list of the user's own didn't get magpie's rows beside it: %v\n%s", got, readFile(path))
+			}
+			if v, _ := edit.GetJSON(path, "modelPicker.options.0"); !strings.Contains(v, `"my custom model"`) || !strings.Contains(v, `"Mine"`) {
+				t.Fatalf("the user's own row was changed: %s", v)
+			}
+			if err := a.Apply("model", ""); err != nil {
+				t.Fatal(err)
+			}
 			if got := listed(); !slices.Equal(got, []string{"my-model"}) {
-				t.Fatalf("an all-user picker was overwritten: %v\n%s", got, readFile(path))
+				t.Fatalf("taking Claude Code off magpie left more than the user's own row: %v\n%s", got, readFile(path))
+			}
+
+			// a list that can't be read is left as it is, and Sync goes on
+			if err := a.Apply("model", "cpa/gpt-6-luna"); err != nil {
+				t.Fatal(err)
+			}
+			if err := edit.SetJSON(path, edit.KV{Path: "modelPicker", Value: "not a list"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.Sync(); err != nil {
+				t.Fatalf("Sync failed on a list it can't read: %v", err)
+			}
+			if v, _ := edit.GetJSON(path, "modelPicker"); v != "not a list" {
+				t.Fatalf("a list that can't be read was written over: %s", v)
 			}
 		})
 	}
