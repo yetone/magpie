@@ -92,9 +92,41 @@ func b2i(b bool) int {
 }
 
 // lookKey is what a look of the agent at what is known by (answer).
+// Agents are built again for every list, and every agent's key was
+// joined again with them, ~100 strings a Providers refresh; one made
+// before is given again (lookKeys) while its parts are the same.
 func (a *Agent) lookKey(what string) string {
-	return strings.Join([]string{"agent look", what, a.ID, a.WSL, a.Path, a.Dir, a.Bin}, "\x00")
+	parts := lookParts{what, a.ID, a.WSL, a.Path, a.Dir, a.Bin}
+	lookKeys.RLock()
+	k, ok := lookKeys.of[parts]
+	lookKeys.RUnlock()
+	if ok {
+		return k
+	}
+	k = strings.Join([]string{"agent look", what, a.ID, a.WSL, a.Path, a.Dir, a.Bin}, "\x00")
+	// held by copies of its own parts, not the caller's: an agent's
+	// strings can be sliced out of a bigger one (a plugin's list)
+	held := lookParts{strings.Clone(what), strings.Clone(a.ID), strings.Clone(a.WSL), strings.Clone(a.Path), strings.Clone(a.Dir), strings.Clone(a.Bin)}
+	lookKeys.Lock()
+	if lookKeys.of == nil || len(lookKeys.of) >= lookKeysCap {
+		lookKeys.of = make(map[lookParts]string)
+	}
+	lookKeys.of[held] = k
+	lookKeys.Unlock()
+	return k
 }
+
+// lookParts are what a look's key is made of, besides its "agent look".
+type lookParts struct{ what, id, wsl, path, dir, bin string }
+
+// lookKeys are keys made before, by their parts: at most lookKeysCap,
+// emptied when full (agents come and go with plugins and WSL distros).
+var lookKeys struct {
+	sync.RWMutex
+	of map[lookParts]string
+}
+
+const lookKeysCap = 4096
 
 // look is answer's look, made now.
 func (a *Agent) look(key string, f func() bool) (ok, known bool) {
