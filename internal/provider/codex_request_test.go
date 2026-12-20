@@ -77,7 +77,7 @@ func TestCodexSignAndBody(t *testing.T) {
 	h := req.Header
 	if !strings.HasPrefix(h.Get("Authorization"), "Bearer h.") || h.Get("chatgpt-account-id") != "acct-1" ||
 		h.Get("originator") != "codex_cli_rs" || !strings.HasPrefix(h.Get("User-Agent"), "codex_cli_rs/0.") ||
-		h.Get("OpenAI-Beta") != "responses=experimental" || h.Get("session-id") != "thread-1" || h.Get("thread-id") != "thread-1" {
+		len(h.Values("OpenAI-Beta")) != 0 || h.Get("session-id") != "thread-1" || h.Get("thread-id") != "thread-1" {
 		t.Fatalf("headers: %v", h)
 	}
 	out := p.Prepare([]byte(`{"model":"gpt-5.5","input":"hi","max_output_tokens":5,"temperature":0.1,"stream":false,"store":true,"reasoning":{"effort":"low"}}`))
@@ -440,7 +440,7 @@ func TestCodexInputDropsStatusWithID(t *testing.T) {
 	  {"type":"local_shell_call","id":"lsh_1","call_id":"c2","status":"completed","action":{"type":"exec","command":["ls"]}},
 	  {"type":"function_call_output","call_id":"c1","output":"a"},
 	  {"type":"local_shell_call_output","call_id":"c2","output":"b"}]`), &in)
-	out := codexInput(in)
+	out := codexInput(in, false)
 	want := []bool{false, false, false, true, true, false, false}
 	if len(out) != len(want) {
 		t.Fatalf("items: %v", out)
@@ -449,6 +449,57 @@ func TestCodexInputDropsStatusWithID(t *testing.T) {
 		_, has := item.(map[string]any)["status"]
 		if has != want[i] {
 			t.Errorf("input[%d] status kept %v, want %v: %v", i, has, want[i], item)
+		}
+	}
+}
+
+// Codex's own turn (its install's id in client_metadata) goes to the
+// ChatGPT backend with the item ids Codex gave it, as official Codex 0.179
+// sends them (Mashiro77777777 and Archivemylife on X): a prefixed id is
+// kept, with a message's status beside it; a reasoning item without its
+// encrypted content, or an id with no prefix, goes without, as Codex
+// itself drops an unprefixed one. Another agent's turn keeps no id.
+func TestCodexOwnInputKeepsItsIDs(t *testing.T) {
+	input := `[
+	  {"type":"additional_tools","id":"at_01a2","tools":[]},
+	  {"type":"message","id":"msg_01a2","role":"user","content":[{"type":"input_text","text":"hi"}]},
+	  {"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"gAAA"},
+	  {"type":"reasoning","id":"rs_2","summary":[{"type":"summary_text","text":"t"}]},
+	  {"type":"message","id":"msg_2","role":"assistant","status":"completed","content":[{"type":"output_text","text":"ok"}]},
+	  {"type":"function_call","id":"fc_1","call_id":"c1","name":"ls","arguments":"{}"},
+	  {"type":"function_call_output","call_id":"c1","output":"a"},
+	  {"type":"message","id":"opaque","role":"assistant","content":[{"type":"output_text","text":"x"}]}]`
+	ids := func(meta string) ([]string, []bool) {
+		t.Helper()
+		out := codexBody([]byte(`{"model":"gpt-5.5","stream":true,"store":false,"input":` + input + meta + `}`))
+		var m struct {
+			Input []map[string]any `json:"input"`
+		}
+		if err := json.Unmarshal(out, &m); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		var status []bool
+		for _, it := range m.Input {
+			id, _ := it["id"].(string)
+			got = append(got, id)
+			_, has := it["status"]
+			status = append(status, has)
+		}
+		return got, status
+	}
+	got, status := ids(`,"client_metadata":{"x-codex-installation-id":"inst-1","session_id":"s"}`)
+	want := []string{"at_01a2", "msg_01a2", "rs_1", "", "msg_2", "fc_1", "", ""}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("Codex's own ids %q, want %q", got, want)
+	}
+	if !status[4] {
+		t.Errorf("Codex's own message lost its status beside its id")
+	}
+	got, status = ids(``)
+	for i, id := range got {
+		if id != "" || status[i] && i != 5 {
+			t.Errorf("another agent's input[%d] went with id %q status %v", i, id, status[i])
 		}
 	}
 }

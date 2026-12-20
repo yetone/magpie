@@ -43,7 +43,9 @@ func codexSign(token func(context.Context) (tok, accountID string, err error)) f
 		if accountID != "" {
 			req.Header.Set("chatgpt-account-id", accountID)
 		}
-		req.Header.Set("OpenAI-Beta", "responses=experimental")
+		// no OpenAI-Beta: Codex sends one only on its WebSocket handshake
+		// (responses_websockets, codexSocketHeaders), never over HTTP, and
+		// a header Codex doesn't send marks the request as another client's
 		// the version and the User-Agent name one Codex, never older than
 		// the client whose request this is (its version header, relayed)
 		ver := newerVersion(codexVersion(), req.Header.Get("version"))
@@ -536,7 +538,7 @@ func codexBodyOf(m map[string]any) []byte {
 			"content": []any{map[string]any{"type": "input_text", "text": s}}}}
 	}
 	input, _ := m["input"].([]any)
-	input = codexInput(input)
+	input = codexInput(input, codexOwnBody(m))
 	own, _ := m["instructions"].(string)
 	if k, _ := m["prompt_cache_key"].(string); k == "" {
 		if k = conversationKey(own, input); k != "" {
@@ -707,12 +709,45 @@ func BoundCallID(id string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// codexOwnBody says m is Codex's own request: Codex puts its install's
+// id in every turn's client_metadata (codex-rs responses_metadata.rs),
+// and no other agent does.
+func codexOwnBody(m map[string]any) bool {
+	meta, _ := m["client_metadata"].(map[string]any)
+	id, _ := meta["x-codex-installation-id"].(string)
+	return id != ""
+}
+
+// codexKeptID says Codex's own input item goes with its id, as Codex sends
+// it: Codex 0.179 sends an item's id when it is prefixed ("msg_…", "rs_…",
+// "fc_…", "at_…"; prepare_response_items_for_request in codex-rs
+// core/src/client.rs, ResponseItemId::is_prefixed), and the backend takes
+// it with store false. A reasoning item keeps its id only with its
+// encrypted content: one with none (another vendor's, or a Claude block
+// magpie took out, withoutClaudeSeals) is looked up by its id, which
+// nothing kept, 404 "Item … not found".
+func codexKeptID(it map[string]any) bool {
+	id, _ := it["id"].(string)
+	prefix, suffix, ok := strings.Cut(id, "_")
+	if !ok || prefix == "" || suffix == "" {
+		return false
+	}
+	if it["type"] == "reasoning" {
+		enc, _ := it["encrypted_content"].(string)
+		return enc != ""
+	}
+	return true
+}
+
 // codexInput makes input items fit a request that keeps nothing: no
 // references to stored items, no ids (nor a message's status, which goes
 // with its id), a tool's output without its call
 // kept as a message saying what it was, and no system role, which the
-// backend rejects (developer keeps what it means in its place).
-func codexInput(input []any) []any {
+// backend rejects (developer keeps what it means in its place). own says
+// the input is Codex's own (codexOwnBody): its items keep the ids Codex
+// gave them (codexKeptID), as official Codex sends them; another agent's
+// go without, as before.
+func codexInput(input []any, own bool) []any {
 	calls := map[string]string{} // call id → the type of its output
 	for _, item := range input {
 		it, _ := item.(map[string]any)
@@ -750,14 +785,17 @@ func codexInput(input []any) []any {
 			out = append(out, it)
 			continue
 		}
-		delete(it, "id")
-		// A message's status goes only with its id: without one, the
-		// backend reads it as an input message, which has no status, and
-		// turns the request away 400 "Unknown parameter: 'input[N].status'"
-		// (Doby on Discord: Pi gives each assistant message it sends again
-		// status "completed"). Codex's own reasoning items carry none.
-		if t := it["type"]; t == nil || t == "message" || t == "reasoning" {
-			delete(it, "status")
+		if !own || !codexKeptID(it) {
+			delete(it, "id")
+			// A message's status goes only with its id: without one, the
+			// backend reads it as an input message, which has no status,
+			// and turns the request away 400 "Unknown parameter:
+			// 'input[N].status'" (Doby on Discord: Pi gives each assistant
+			// message it sends again status "completed"). Codex's own
+			// reasoning items carry none.
+			if t := it["type"]; t == nil || t == "message" || t == "reasoning" {
+				delete(it, "status")
+			}
 		}
 		switch t, _ := it["type"].(string); t {
 		case "function_call_output", "custom_tool_call_output", "local_shell_call_output":
