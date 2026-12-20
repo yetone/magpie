@@ -62,3 +62,41 @@ func TestHideWordsAreTheUsersOwn(t *testing.T) {
 		}
 	}
 }
+
+// A partner preset fetched from the partners feed (such as WandAPI) is a
+// vendor, not a name or address the user made up (chen on Discord): its
+// own name, id, endpoints and siteHost stay in sight under Hide accounts,
+// even when the partners list loads after hideWords has already run once,
+// while a name the user added to it still hides.
+func TestHideWordsKeepsPartnerPresetsInSight(t *testing.T) {
+	// Warm the cache before any partner is loaded to prove dynamic updates invalidate it.
+	_ = hideWords(provider.Provider{ID: "deepseek", Name: "DeepSeek", Preset: "deepseek", Chat: "https://api.deepseek.com/v1"})
+
+	restore := provider.PartnersForTest([]provider.Partner{{
+		PresetDef: provider.PresetDef{
+			ID:        "wandapi",
+			Name:      "WandAPI",
+			Chat:      "https://api.wandapi.ai/v1",
+			Anthropic: "https://api.wandapi.ai",
+			Website:   "https://usemagpie.ai/go/wandapi/site",
+			SiteHost:  "wandapi.ai",
+		},
+	}})
+	defer restore()
+
+	cases := []struct {
+		name string
+		p    provider.Provider
+		want []string
+	}{
+		{"partner as it came", provider.Provider{ID: "wandapi", Name: "WandAPI", Preset: "wandapi", Chat: "https://api.wandapi.ai/v1", Gemini: "https://api.wandapi.ai", Website: "https://wandapi.ai"}, nil},
+		{"partner's second, numbered by magpie", provider.Provider{ID: "wandapi-2", Name: "WandAPI 2", Preset: "wandapi", Chat: "https://api.wandapi.ai/v1"}, nil},
+		{"partner named by the user", provider.Provider{ID: "wandapi-alice", Name: "WandAPI · alice", Preset: "wandapi", Chat: "https://api.wandapi.ai/v1"}, []string{"WandAPI · alice", "wandapi-alice"}},
+		{"partner pointed at user's private host", provider.Provider{ID: "wandapi", Name: "WandAPI", Preset: "wandapi", Chat: "https://my-proxy.example.com/v1"}, []string{"https://my-proxy.example.com/v1", "my-proxy.example.com"}},
+	}
+	for _, c := range cases {
+		if got := hideWords(c.p); !slices.Equal(got, c.want) {
+			t.Errorf("%s: hideWords = %q, want %q", c.name, got, c.want)
+		}
+	}
+}

@@ -105,7 +105,8 @@ var (
 	partnerState   *partnerCache // nil until read from disk
 	partnerNext    time.Time     // the next fetch, when none is running
 	partnerFetches bool
-	partnerLogged  string // the failure logged last, so a long one is logged once
+	partnerLogged  string        // the failure logged last, so a long one is logged once
+	partnerGen     atomic.Uint64 // bumped whenever partnerState changes
 )
 
 // A list is fetched again after partnerEvery, so a partner added reaches
@@ -265,6 +266,7 @@ func loadPartners() {
 	// whatever the kept list's age. Waiting out the kept list's six hours
 	// held back a partner added minutes after it was fetched, restart or not.
 	partnerState = &c
+	partnerGen.Add(1)
 }
 
 // refreshPartners fetches the list and keeps it; on a failure the list
@@ -309,6 +311,7 @@ func refreshPartners() {
 	for _, p := range list {
 		partnerState.Seen[p.ID] = p
 	}
+	partnerGen.Add(1)
 	partnerNext = now.Add(partnerEvery)
 	savePartners()
 }
@@ -635,12 +638,40 @@ func partnerPreset(id string) *PresetDef {
 	return &d
 }
 
+// PartnerGen changes whenever the set of known partner presets changes,
+// so callers caching derived vendor tables can tell without reallocating
+// on every read.
+func PartnerGen() uint64 { return partnerGen.Load() }
+
+// PartnerPresets lists the preset of every partner known to this process
+// (listed now or seen before), excluding plugin-only partners.
+func PartnerPresets() []PresetDef {
+	if partnersSource() == "off" && !partnersHeldForTest.Load() {
+		return nil
+	}
+	partnerMu.Lock()
+	defer partnerMu.Unlock()
+	loadPartners()
+	if partnerState == nil || len(partnerState.Seen) == 0 {
+		return nil
+	}
+	out := make([]PresetDef, 0, len(partnerState.Seen))
+	for _, p := range partnerState.Seen {
+		if p.IsPlugin() {
+			continue
+		}
+		out = append(out, p.PresetDef)
+	}
+	return out
+}
+
 // resetPartners forgets the list held in memory, for tests. A fetch
 // still running would store its list over the one held after the reset,
 // so it is waited for first.
 func resetPartners() {
 	claimPartnerFetch()
 	partnerState, partnerNext, partnerFetches, partnerLogged = nil, time.Time{}, false, ""
+	partnerGen.Add(1)
 	partnerMu.Unlock()
 }
 
@@ -675,10 +706,12 @@ func PartnersForTest(ps []Partner) (restore func()) {
 	}
 	partnerState = c
 	partnersHeldForTest.Store(true)
+	partnerGen.Add(1)
 	return func() {
 		partnerMu.Lock()
 		defer partnerMu.Unlock()
 		partnerState = was
 		partnersHeldForTest.Store(false)
+		partnerGen.Add(1)
 	}
 }

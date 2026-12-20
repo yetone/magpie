@@ -18,47 +18,82 @@ import (
 // tell whose plan Routing's group card showed with it blurred), a
 // sign-in's name, and a preset's own addresses (api.deepseek.com).
 
-// presetHosts are every preset's hosts: a custom provider pointed at
-// api.openai.com doesn't hide it, lest every "api.openai.com" on the page
-// is hidden with it.
-var presetHosts = sync.OnceValue(func() map[string]bool {
-	m := map[string]bool{}
-	for _, pr := range provider.Presets() {
-		for _, u := range presetURLs(pr) {
-			if h := provider.HostOf(u); h != "" {
-				m[h] = true
-			}
-		}
-	}
-	return m
-})
+type vendorTables struct {
+	gen   uint64
+	hosts map[string]bool
+	words map[string]bool
+}
+
+var (
+	vendorMu    sync.RWMutex
+	vendorCache *vendorTables
+)
 
 func presetURLs(pr provider.PresetDef) []string {
-	out := []string{pr.Chat, pr.Responses, pr.Anthropic, pr.Decide, pr.Website, pr.KeysURL}
+	out := []string{pr.Chat, pr.Responses, pr.Anthropic, pr.Decide, pr.Website, pr.KeysURL, pr.SiteHost}
 	for _, r := range pr.Regions {
-		out = append(out, r.Chat, r.Responses, r.Anthropic)
+		out = append(out, r.Chat, r.Responses, r.Anthropic, r.Decide, r.Website, r.KeysURL, r.SiteHost)
 	}
 	return out
 }
 
-// vendorWords are the words every preset is called by, from its id, its
-// names and its hosts, in lower case: "opencode" and "go" of OpenCode Go,
-// "azure" of Azure OpenAI.
-var vendorWords = sync.OnceValue(func() map[string]bool {
-	m := map[string]bool{"custom": true}
-	for _, pr := range provider.Presets() {
-		ws := []string{pr.ID, pr.Name, pr.Short}
-		for _, u := range presetURLs(pr) {
-			ws = append(ws, provider.HostOf(u))
-		}
-		for _, w := range ws {
-			for _, t := range nameWords(w) {
-				m[t] = true
-			}
+func addPresetVendor(pr provider.PresetDef, hosts, words map[string]bool) {
+	ws := []string{pr.ID, pr.Name, pr.Short}
+	for _, u := range presetURLs(pr) {
+		if h := provider.HostOf(u); h != "" {
+			hosts[h] = true
+			ws = append(ws, h)
 		}
 	}
-	return m
-})
+	for _, w := range ws {
+		for _, t := range nameWords(w) {
+			words[t] = true
+		}
+	}
+}
+
+// vendors returns the hosts and vendor words of every built-in and partner
+// preset, rebuilt only when partner presets change (chen on Discord:
+// sponsored partners such as WandAPI were masked because sync.OnceValue
+// read only static built-in presets).
+func vendors() *vendorTables {
+	gen := provider.PartnerGen()
+	vendorMu.RLock()
+	if c := vendorCache; c != nil && c.gen == gen {
+		vendorMu.RUnlock()
+		return c
+	}
+	vendorMu.RUnlock()
+	vendorMu.Lock()
+	defer vendorMu.Unlock()
+	// PartnerPresets may trigger initial loadPartners() and bump PartnerGen.
+	partners := provider.PartnerPresets()
+	gen = provider.PartnerGen()
+	if c := vendorCache; c != nil && c.gen == gen {
+		return c
+	}
+	hosts := map[string]bool{}
+	words := map[string]bool{"custom": true}
+	for _, pr := range provider.Presets() {
+		addPresetVendor(pr, hosts, words)
+	}
+	for _, pr := range partners {
+		addPresetVendor(pr, hosts, words)
+	}
+	c := &vendorTables{gen: gen, hosts: hosts, words: words}
+	vendorCache = c
+	return c
+}
+
+// presetHosts are every preset's (and partner's) hosts: a custom provider
+// pointed at api.openai.com or a partner's host doesn't hide it, lest
+// every occurrence on the page is hidden with it.
+func presetHosts() map[string]bool { return vendors().hosts }
+
+// vendorWords are the words every preset (and partner) is called by, from
+// its id, its names and its hosts, in lower case: "opencode" and "go" of
+// OpenCode Go, "azure" of Azure OpenAI, "wandapi" of WandAPI.
+func vendorWords() map[string]bool { return vendors().words }
 
 // nameWords are a name's words in lower case: its runs of letters and of
 // digits, whatever stands between them ("azure-prod·eastus 2" is azure,
@@ -109,25 +144,34 @@ func hideWords(p provider.Provider) []string {
 			add(h)
 		}
 	}
-	if ownName(p.Name) {
-		add(p.Name)
-		// the id is made from the name (provider.Slug), or from a host
-		if ownName(p.ID) {
-			add(p.ID)
-		}
-	}
 	pr := provider.Preset(p.Preset)
+	vt := vendors()
+	var prWords map[string]bool
 	public := map[string]bool{}
 	if pr != nil {
-		for _, u := range presetURLs(*pr) {
-			public[provider.HostOf(u)] = true
+		prWords = map[string]bool{}
+		addPresetVendor(*pr, public, prWords)
+	}
+	isOwn := func(s string) bool {
+		for _, w := range nameWords(s) {
+			if !vt.words[w] && !prWords[w] && strings.TrimFunc(w, unicode.IsDigit) != "" {
+				return true
+			}
+		}
+		return false
+	}
+	if isOwn(p.Name) {
+		add(p.Name)
+		// the id is made from the name (provider.Slug), or from a host
+		if isOwn(p.ID) {
+			add(p.ID)
 		}
 	}
 	urls := []string{p.Chat, p.Responses, p.Anthropic, p.Gemini, p.Decide, p.Website, p.KeysURL, p.ModelsURL, p.BalanceURL, p.MediaURL}
 	urls = append(urls, p.Addresses...)
 	for _, u := range urls {
 		h := provider.HostOf(u)
-		if h == "" || public[h] || presetHosts()[h] || loopback(h) {
+		if h == "" || public[h] || vt.hosts[h] || loopback(h) {
 			continue
 		}
 		add(strings.TrimRight(strings.TrimSpace(u), "/"))
