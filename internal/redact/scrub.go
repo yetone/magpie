@@ -54,7 +54,7 @@ func SecretName(name string) bool {
 		c := name[i]
 		if c >= 0x80 {
 			n := strings.ToLower(name)
-			return secretName.MatchString(n) && !strings.HasSuffix(n, "tokens") && !strings.HasSuffix(n, "token_count")
+			return secretName.MatchString(n) && !strings.HasSuffix(n, "tokens") && !strings.HasSuffix(n, "token_count") && !cursorTokenField(name)
 		}
 		if c >= 'A' && c <= 'Z' {
 			c += 'a' - 'A'
@@ -89,7 +89,7 @@ func SecretName(name string) bool {
 			return true
 		}
 	}
-	if letters&maskToken == maskToken && strings.Contains(n, "token") {
+	if letters&maskToken == maskToken && strings.Contains(n, "token") && !cursorTokenField(name) {
 		return true
 	}
 	if letters&maskSecret == maskSecret && strings.Contains(n, "secret") {

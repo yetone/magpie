@@ -24,7 +24,7 @@ import (
 // that replayed the call (#3143).
 var kept = map[string]bool{
 	"signature": true, "encrypted_content": true, "data": true, "thoughtSignature": true, "thought_signature": true,
-	"reasoning_opaque": true, "model": true, "id": true, "tool_use_id": true, "call_id": true, "item_id": true, "type": true, "role": true,
+	"reasoning_opaque": true, "continuationToken": true, "continuation_token": true, "model": true, "id": true, "tool_use_id": true, "call_id": true, "item_id": true, "type": true, "role": true,
 	"name": true, "namespace": true, "server_label": true, "server_name": true, "previous_response_id": true, "prompt_cache_key": true, "media_type": true, "mime_type": true,
 	"mimeType": true, "url": true, "image_url": true, "file_id": true, "reasoning_effort": true, "effort": true,
 	"stop_reason": true, "finish_reason": true, "status": true, "object": true, "event": true,

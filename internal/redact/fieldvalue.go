@@ -63,7 +63,7 @@ func fieldAt(s string, a, b int) bool {
 	if v[0] == '=' {
 		return false // Go's := with no space after it: secretKey:=base64Encode(raw)
 	}
-	return !fileField(s, a) && !lineRef(v) && !pathValue(v) && !namesASecret(v) && !skillName(s, a, b) && !versionValue(v) && !timestampValue(v) && !mathValue(v)
+	return !fileField(s, a) && !cursorTokenAt(s, a) && !lineRef(v) && !pathValue(v) && !namesASecret(v) && !skillName(s, a, b) && !versionValue(v) && !timestampValue(v) && !mathValue(v)
 }
 
 // sciNumberRe is a number written in scientific notation: 1.03773e-07,

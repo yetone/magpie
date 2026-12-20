@@ -515,14 +515,18 @@ func TestSecretNameMatchesRegexp(t *testing.T) {
 		"public_key", "cache_key", "sort_key", "monkey_api_key", "key_api",
 		"credential", "credentials", "Authorization", "authorisation", "Set-Cookie", "cookie",
 		"type", "role", "content", "model", "status", "arguments", "encrypted_content",
-		"api_\u212aey", "\u017fecret", "中文_token",
+		"api_\u212aey", "\u017fecret", "中文_token", "中文_next_page_token",
+		"continuationToken", "continuation_token", "NextContinuationToken",
+		"nextPageToken", "next_page_token", "pageToken", "page_token",
+		"prevPageToken", "previous_page_token", "cursorToken", "syncToken", "resumeToken", "nextToken",
+		"page_access_token", "sync_auth_token", "session_resume_token", "csrf_token", "mysecret_next_token",
 		strings.Repeat("x", 140) + "_secret",
 		strings.Repeat("x", 140) + "_tokens",
 	}
 	for _, name := range names {
 		got := SecretName(name)
 		low := strings.ToLower(name)
-		want := secretName.MatchString(low) && !strings.HasSuffix(low, "tokens") && !strings.HasSuffix(low, "token_count")
+		want := secretName.MatchString(low) && !strings.HasSuffix(low, "tokens") && !strings.HasSuffix(low, "token_count") && !cursorTokenField(name)
 		if got != want {
 			t.Errorf("SecretName(%q) = %v, want %v", name, got, want)
 		}

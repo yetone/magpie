@@ -240,6 +240,51 @@ func credentialField(s string, at int) bool {
 	return true
 }
 
+// cursorTokenWords says words (from nameWords) name a non-credential
+// pagination or continuation cursor token (continuationToken, nextPageToken,
+// NextContinuationToken, page_token, cursor_token, syncToken, resumeToken,
+// nextToken, prevPageToken) — never a credential token such as
+// page_access_token, session_resume_token, auth_next_token, or csrf_token (#10912).
+func cursorTokenWords(words []string) bool {
+	if len(words) < 2 || words[len(words)-1] != "token" {
+		return false
+	}
+	switch words[len(words)-2] {
+	case "page", "pagination", "next", "prev", "previous", "cursor", "continuation", "sync", "resume":
+	default:
+		return false
+	}
+	for _, w := range words[:len(words)-1] {
+		switch w {
+		case "access", "refresh", "auth", "authentication", "authorization", "authorisation",
+			"api", "apikey", "session", "bearer", "secret", "private", "priv",
+			"oauth", "jwt", "csrf", "xsrf", "login", "signin", "signing",
+			"verify", "verification", "reset", "recovery", "invite",
+			"password", "passwd", "pass", "passphrase", "key", "cookie",
+			"credential", "credentials", "id":
+			return false
+		}
+		if strings.Contains(w, "secret") || strings.Contains(w, "pass") ||
+			strings.Contains(w, "auth") || strings.Contains(w, "cookie") ||
+			strings.Contains(w, "cred") || strings.Contains(w, "key") {
+			return false
+		}
+	}
+	return true
+}
+
+// cursorTokenField says a field name holds a pagination/continuation cursor
+// rather than a credential token (#10912).
+func cursorTokenField(name string) bool {
+	return cursorTokenWords(nameWords(name))
+}
+
+// cursorTokenAt says the field whose value starts at s[at] is named for a
+// pagination/continuation cursor token (#10912).
+func cursorTokenAt(s string, at int) bool {
+	return cursorTokenWords(fieldWords(s, at))
+}
+
 // keyPhrase says the bare key whose value starts at s[at] is the second
 // word of a credential's name in words: api key, access key, secret key,
 // private key.
