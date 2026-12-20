@@ -609,6 +609,20 @@ func (l Limit) applies(model string) bool {
 	return (l.Model == "" || strings.Contains(model, l.Model)) && (l.matches == nil || l.matches(model))
 }
 
+// Applies reports whether at least one window of a counts model. An
+// allowance whose every window is scoped to other models (models or
+// notModels, e.g. WorkBuddy AI's credits excluding a x0.00 free model)
+// says nothing about what model has left.
+func (a Allowance) Applies(model string) bool {
+	model = strings.ToLower(model)
+	for _, l := range a {
+		if l.applies(model) {
+			return true
+		}
+	}
+	return false
+}
+
 // For is what an allowance leaves a request for model at now: the share
 // used of the fullest window that counts it, and when those windows renew,
 // the biggest first — the longest, the week before the five hours in it.

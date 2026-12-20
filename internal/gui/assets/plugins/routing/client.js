@@ -4410,7 +4410,7 @@ function routingPage(part) {
           : b === "sooner" ? rowQuota(f, "{n} used · one renewing sooner goes first", "{n} left · one renewing sooner goes first")
           : b === "own" ? rowQuota(f, "{n} used · behind by its provider's own routing ({mode})", "{n} left · behind by its provider's own routing ({mode})", { mode: t(modeOf(w.routing)[0]) })
           : soon ? rowQuota(f, "{n} used · renews in {d}", "{n} left · renews in {d}", { d: dur(soon - n) }) : rowQuota(f, "{n} used", "{n} left");
-      } else if (w.kind === "account") s = (!day && (winParts(w, card, w.model)[0]?.line || cardBalance(w) && t("{n} left", { n: cardBalance(w) }))) || (!day && cardError(w) ? t("Allowance unavailable — hover for why") : t("what's left not known yet"));
+      } else if (w.kind === "account") s = (!day && (winParts(w, card, w.model)[0]?.line || cardBalance(w) && t("{n} left", { n: cardBalance(w) }))) || (!day && cardError(w) ? t("Allowance unavailable — hover for why") : !day && !card && seatFreeModel(w) ? t("free · costs nothing") : t("what's left not known yet"));
       // another computer's magpie not weighed here: its card as the Usage
       // page read it from there, or why it couldn't (Yi_timeL on X: its
       // ChatGPT said "one key" under a Claude with its week)
@@ -4496,7 +4496,8 @@ function routingPage(part) {
       // refresh had a full bar, its used 0 read as all of it left)
       const blank = out || !day && !!w.unread && !card;
       const empty = !day && !w.free && (w.balance != null ? !(w.balance > 0) : !w.known && !card && !!cardBalance(w) && !!globalThis.quotaAtZero?.(cardFor(w)));
-      const bar = blank || empty || (w.known || (w.capped > 0 && w.used != null)) && !w.free && w.balance == null;
+      const cardBar = !day && !w.free && !w.unlisted && w.kind === "account" && w.balance == null && !!card && !!barWindow(familyWindows(stopping(card).windows) || []);
+      const bar = blank || empty || (w.known || cardBar || (w.capped > 0 && w.used != null)) && !w.free && w.balance == null;
       row.li.classList.toggle("nobar", !bar);
       row.bi.style.width = !bar || blank ? "0" : empty ? fill({ used: 100 }) : fill(v);
       // and the tick of how much of its window's time has gone by: the
@@ -6475,6 +6476,21 @@ function routingPage(part) {
     const ws = q.windows.filter((x) => !x.forModels || has(x.forModels));
     return ws.length === q.windows.length ? q : ws.length ? { ...q, windows: ws } : null;
   }
+  // seatFreeModel: w's model costs nothing on its provider, as its card's
+  // freeModels (WithModelScope) or /api/groups' model list says. Used when
+  // no stopping window counts the model and its card has no window for it
+  // either (chen on Discord: WorkBuddy AI's deepseek-v4.1-flash at x0.00
+  // before any day's tokens were spent): the seat and its collapsed fold
+  // say "free · costs nothing" with no bar instead of a fake 100% left or
+  // "what's left not known yet".
+  function seatFreeModel(w) {
+    const id = String(w.model || "").toLowerCase();
+    if (!id) return false;
+    const q = cardFor(w);
+    if (q?.freeModels?.some((k) => String(k).toLowerCase() === id)) return true;
+    const m = w.provider ? modelOf(w.provider + "/" + w.model) : null;
+    return !!m?.free;
+  }
   function cardFor(w) {
     if (!Array.isArray(quotas)) return null;
     // a key's plan (PlanQuotas: an OpenCode Go or Coding Plan key) by its
@@ -6632,7 +6648,7 @@ function routingPage(part) {
     const q = day || w.free || w.balance != null ? null : seatCard(w);
     const ws = q ? familyWindows(stopping(q).windows) || [] : [];
     const x = barWindow(ws);
-    if (!x || x.name === (w.usedWindow || (ws.length === 1 ? x.name : ""))) return w;
+    if (!x || (w.known && x.name === (w.usedWindow || (ws.length === 1 ? x.name : "")))) return w;
     const count = x.limit > 0 ? { amount: x.amount, limit: x.limit, unit: x.unit } : { amount: undefined, limit: undefined, unit: undefined };
     return { ...w, used: x.used, usedWindow: (familyWindows(q.windows) || []).length > 1 ? x.name : "", ...count, usedRenews: x.resetsAt || "", renews: [] };
   }
@@ -6655,7 +6671,9 @@ function routingPage(part) {
   // (#6861, chen2652: clicked once, it took every fold's bar away here
   // for good, with no word of why)
   function foldQuota(ms, model = "") {
-    if (ms.length < 2 || ms.some((m) => m.w.free)) return null;
+    if (ms.length < 2) return null;
+    if (ms.every((m) => m.w.free)) return { head: t("free · costs nothing"), wins: [], bar: null, tip: "" };
+    if (ms.some((m) => m.w.free)) return null;
     const all = ms.map((m) => cardFor(m.w)).filter(Boolean);
     if (new Set(all).size !== all.length) return null;
     // each as its seat has it, its model's windows (seatCard)
@@ -6667,7 +6685,12 @@ function routingPage(part) {
       else if (!q || q.error || !q.windows?.length && !q.balance && !q.balanceParts?.length) unknown++;
       else bare++;
     }
-    if (cards.length < 2) return null;
+    if (cards.length < 2) {
+      if (ms.every((m) => !m.w.known && !signedOut(m.w) && !cardError(m.w) && seatFreeModel(m.w))) {
+        return { head: t("free · costs nothing"), wins: [], bar: null, tip: "" };
+      }
+      return null;
+    }
     const mixed = new Set(cards.map((q) => q.plan || "")).size > 1;
     if (!window.mergeQuotas) { quotaAllJS().then(renderAll); return null; }
     const alike = (w) => !mixed || w.how === "c";
@@ -11049,7 +11072,7 @@ function routingPage(part) {
     if (signedOut(r)) return t("Sign-in required");
     if (out) return r.capped && !r.unread || r.pastCap ? t("at its usage cap") : r.unread ? t("usage not known") : t("can't take it now");
     const used = () => {
-      if (!r.known) return r.kind === "key" && r.tokens ? t("{n} tokens lately", { n: tokens(r.tokens) }) : t("usage not known");
+      if (!r.known) return r.kind === "key" && r.tokens ? t("{n} tokens lately", { n: tokens(r.tokens) }) : r.kind === "account" && !seatCard(r) && seatFreeModel(r) ? t("free · costs nothing") : t("usage not known");
       const d = inD(r.renews?.[0]);
       return d ? t("{n} used · renews in {d}", { n: pct(r.used), d }) : t("{n} used", { n: pct(r.used) });
     };

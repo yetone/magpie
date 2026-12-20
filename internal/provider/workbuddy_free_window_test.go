@@ -47,3 +47,25 @@ func TestWorkBuddyFreeTokensSpentLeaveCredits(t *testing.T) {
 		t.Error("the free window reads as the account's week used up")
 	}
 }
+
+// Applies is false when every stopping window excludes model (notModels),
+// such as WorkBuddy AI's credits excluding a free model whose daily token
+// window is either absent or aside (estimated).
+func TestAllowanceAppliesExcludesNotModels(t *testing.T) {
+	now := time.Now()
+	usage := []byte(`{"plan":"Free plan","windows":[
+		{"name":"Credits","used":100,"amount":100,"limit":100,"unit":"credits","aside":true,"notModels":["deepseek-v4.1-flash"]},
+		{"name":"Total credits","used":79.5,"amount":874.13,"limit":1100,"unit":"credits","notModels":["deepseek-v4.1-flash"]},
+		{"name":"deepseek-v4.1-flash tokens (est.)","used":30,"amount":30000000,"limit":100000000,"aside":true,"models":["deepseek-v4.1-flash"]}
+	]}`)
+	a := PluginAllowanceForTest(usage, now)
+	if a == nil {
+		t.Fatal("no allowance from the usage answer")
+	}
+	if a.Applies("deepseek-v4.1-flash") {
+		t.Error("Applies(free model) = true, want false")
+	}
+	if !a.Applies("minimax-m4") {
+		t.Error("Applies(minimax-m4) = false, want true")
+	}
+}

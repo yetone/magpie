@@ -20,6 +20,7 @@ func TestWithModelScope(t *testing.T) {
 		Models: []string{"minimax-m4", "deepseek-v4.1-flash", "claude-opus-4-7", "glm-5.3"}}
 	plain := Provider{ID: "plain", Name: "Plain", Key: "k2", Chat: "https://plain.example.com/v1", Models: []string{"glm-5.3"}}
 	saveAll(t, wb, plain)
+	liveFree(t, "wb", `{"models":[{"id":"deepseek-v4.1-flash","free":true},{"id":"minimax-m4"},{"id":"claude-opus-4-7"},{"id":"glm-5.3"}]}`)
 	if _, _, err := SetModelID("wb/glm-5.3", "my-glm"); err != nil {
 		t.Fatal(err)
 	}
@@ -60,6 +61,9 @@ func TestWithModelScope(t *testing.T) {
 	if m := out[0].Models; !slices.Contains(m, "minimax-m4") || !slices.Contains(m, "deepseek-v4.1-flash") ||
 		!slices.Contains(m, "my-glm") || !slices.Contains(m, "glm-5.3") {
 		t.Errorf("the card's models %q: want minimax-m4, deepseek-v4.1-flash and both of glm's ids", m)
+	}
+	if !slices.Equal(out[0].FreeModels, []string{"deepseek-v4.1-flash"}) {
+		t.Errorf("the card's freeModels %q, want [%q]", out[0].FreeModels, "deepseek-v4.1-flash")
 	}
 	for i := 1; i < len(out); i++ {
 		if out[i].Models != nil || slices.ContainsFunc(out[i].Windows, func(w QuotaWindow) bool { return w.ForModels != nil }) {

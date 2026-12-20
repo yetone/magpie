@@ -257,8 +257,13 @@ type SubscriptionQuota struct {
 	Windows   []QuotaWindow `json:"windows"`
 	// Models is, for the GUI only (WithModelScope), what a window's
 	// ForModels are out of: the models the account is listed with.
-	Models  []string `json:"models,omitempty"`
-	Balance string   `json:"balance,omitempty"` // what is left on an API key, instead of windows
+	Models []string `json:"models,omitempty"`
+	// FreeModels is, for the GUI only (WithModelScope), those of Models
+	// that cost nothing on this provider (Provider.FreeModels): a Routing
+	// seat whose card's windows all exclude the model can tell "free ·
+	// costs nothing" from an unknown allowance.
+	FreeModels []string `json:"freeModels,omitempty"`
+	Balance    string   `json:"balance,omitempty"` // what is left on an API key, instead of windows
 	// BalanceParts are the Balance's amounts each apart, when the balance
 	// field the user wrote has several or a percent (cardParts)
 	BalanceParts []BalancePart `json:"balanceParts,omitempty"`

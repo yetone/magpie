@@ -4052,6 +4052,7 @@ func weighRouted(p provider.Provider, cs []candidate, model string, from provide
 	// alone is weighed against nobody, but what it has left is still
 	// told: the Routing page shows it (#1016)
 	known := map[string]map[string]provider.Allowance{}
+	var remoteFree map[allowanceKey]bool
 	now := time.Now()
 	wg.lefts = map[allowanceKey]left{}
 	for _, c := range cs {
@@ -4077,7 +4078,7 @@ func weighRouted(p provider.Provider, cs []candidate, model string, from provide
 			}
 			a, ok = known[ag][c.p.Account.User]
 		}
-		if ok {
+		if ok && a.Applies(m) {
 			u, r := a.For(m, now)
 			pc, due := a.Pace(m, now)
 			amt, of, unit := a.Count(m, now)
@@ -4095,6 +4096,11 @@ func weighRouted(p provider.Provider, cs []candidate, model string, from provide
 			}
 			l.freePlan = free || a.FreeLeft(m)
 			wg.lefts[c.allowanceKey()] = l
+		} else if free {
+			if remoteFree == nil {
+				remoteFree = map[allowanceKey]bool{}
+			}
+			remoteFree[c.allowanceKey()] = true
 		}
 	}
 	if len(cs) < 2 {
@@ -4147,7 +4153,7 @@ func weighRouted(p provider.Provider, cs []candidate, model string, from provide
 		}
 		wg.expires = map[string]time.Time{}
 		for i, c := range cs {
-			seats[i].FreePlan = c.p.Account != nil && provider.FreePlan(c.p.Account.Plan) || wg.lefts[c.allowanceKey()].freePlan
+			seats[i].FreePlan = c.p.Account != nil && provider.FreePlan(c.p.Account.Plan) || wg.lefts[c.allowanceKey()].freePlan || remoteFree[c.allowanceKey()]
 			if seats[i].FreePlan {
 				wg.free[c.rest] = true
 			}

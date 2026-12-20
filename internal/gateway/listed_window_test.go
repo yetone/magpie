@@ -97,6 +97,20 @@ func TestListedWindowRoutingAndCaps(t *testing.T) {
 		if got := cand("paid", model).full(now); !got.IsZero() {
 			t.Errorf("excluded %s held until %v", model, got)
 		}
+		// an allowance whose every window excludes model (notModels) says
+		// nothing of what model has left: never Known=true, Used=0 (chen
+		// on Discord: WorkBuddy AI's deepseek-v4.1-flash showed 100% left)
+		paid := cand("paid", model)
+		_, wg := weigh(p, []candidate{paid}, model, provider.Chat)
+		if w := weighed(paid, p, wg, false, provider.Chat); w.Known {
+			t.Errorf("excluded %s traced as known=%v used=%v, want known=false", model, w.Known, w.Used)
+		}
+	}
+	// a paid model covered by the same notModels window stays Known with its used share
+	paidOther := cand("paid", "claude-opus-5.5")
+	_, wgPaid := weigh(p, []candidate{paidOther}, "claude-opus-5.5", provider.Chat)
+	if w := weighed(paidOther, p, wgPaid, false, provider.Chat); !w.Known || w.Used != 100 {
+		t.Errorf("paid model traced as known=%v used=%v, want true 100", w.Known, w.Used)
 	}
 	if h := capHeld(provider.Provider{ID: "relay", AccountCaps: map[string]int{"spent": 80}}, cand("spent", "openrouter-mini").p, "openrouter-mini", now); h != nil {
 		t.Errorf("model outside the week's scope held: %+v", h)

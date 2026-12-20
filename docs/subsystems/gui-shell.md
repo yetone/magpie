@@ -689,8 +689,12 @@ read with no window of the model (a Command Code account on no plan, its
 $0.00 balance all it has) is left out and said as having none of these
 windows, so long as two are read: one such account took the bar of the
 other two away (chen on Discord, v0.1.5636). Accounts on different plans
-have only their counted windows (credits) put together. None may be free;
-with nothing that adds up, and while the fold is open or a kept day is
+have only their counted windows (credits) put together. When every account
+in the fold is free for the routed model (either `w.free`, or no stopping
+window applies and `seatFreeModel` is true with no sign-out or read error)
+and fewer than two carry a model-scoped window, the collapsed fold says
+"free · costs nothing" with no bar; otherwise, with nothing that adds up,
+and while the fold is open or a kept day is
 shown, it says nothing of it and each account's row has its own. A row
 with nothing left, its wallet at 0 or its card's balance alone and that
 at 0 (`quotaAtZero`), has an empty bar, not none, and says that balance
@@ -910,13 +914,22 @@ The page can't tell a window's binding from its name, so
 says it on the `GET /api/usage/quotas` and refresh replies: a card with
 a model-scoped window gets `models`, the models its account is listed
 with (the provider's listing, its picks and the account's own, each by
-the id it is listed by and the vendor's), and each such window that
-counts some of them gets `forModels`, those it counts (`countsAs`, as
-routing reads it). A window with no `forModels`, a model not in
-`models`, and another magpie's card show every window, as not known.
-The Accounts and keys list (an account across models), the groups
-page, Usage and the provider editor show every window. See
-`TestWithModelScope`, `routing-model-windows.test.cjs`.
+the id it is listed by and the vendor's), `freeModels` for those of
+`models` that cost nothing on the provider (`Provider.FreeModels`), and
+each such window that counts some of them gets `forModels`, those it
+counts (`countsAs`, as routing reads it). A window with no `forModels`, a
+model not in `models`, and another magpie's card show every window, as not
+known. When no stopping window in the allowance counts the model
+(`Allowance.Applies` is false, e.g. WorkBuddy AI's credits excluding
+`deepseek-v4.1-flash` at `x0.00`), `weighRouted` leaves `Weighed.Known`
+false rather than fabricating `0% used` (`100% left`); a seat whose
+`seatCard` has a model-scoped window (such as the daily token estimate)
+shows that window and its bar (`planSeat`, `cardBar`), while one with no
+matching window says "free · costs nothing" (`seatFreeModel`) with no bar
+instead of a full bar or "what's left not known yet". The Accounts and
+keys list (an account across models), the groups page, Usage and the
+provider editor show every window. See `TestWithModelScope`,
+`routing-model-windows.test.cjs`, `routing-free-excluded-model.test.cjs`.
 
 ### Routing account cards
 

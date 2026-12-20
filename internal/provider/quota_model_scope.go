@@ -43,9 +43,14 @@ func WithModelScope(qs []SubscriptionQuota) []SubscriptionQuota {
 		}
 		ids := p.ids()
 		// each listed model by the id it is listed by and the vendor's own
-		models := idList{}
+		models, free := idList{}, idList{}
+		isFree := p.FreeModels()
 		for _, m := range listed {
-			models.add(m, ids.ownOf(m))
+			own := ids.ownOf(m)
+			models.add(m, own)
+			if isFree(m) || (own != "" && isFree(own)) {
+				free.add(m, own)
+			}
 		}
 		var ws []QuotaWindow
 		for j, w := range q.Windows {
@@ -72,7 +77,7 @@ func WithModelScope(qs []SubscriptionQuota) []SubscriptionQuota {
 		if !copied {
 			out, copied = slices.Clone(qs), true
 		}
-		out[i].Windows, out[i].Models = ws, models.ids
+		out[i].Windows, out[i].Models, out[i].FreeModels = ws, models.ids, free.ids
 	}
 	return out
 }
