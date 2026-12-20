@@ -373,9 +373,12 @@ type set struct {
 }
 
 var (
-	loadMu    sync.Mutex
-	cur       atomic.Pointer[set]
-	nextCheck atomic.Int64
+	loadMu     sync.Mutex
+	cur        atomic.Pointer[set]
+	nextCheck  atomic.Int64
+	refreshing atomic.Bool
+	stampFunc  = stamp
+	loadFunc   = load
 )
 
 // List is the agents the plugins switched on add, in plugins.json's
@@ -391,6 +394,7 @@ func List() ([]*Agent, map[string]string) {
 func Reload() {
 	loadMu.Lock()
 	cur.Store(nil)
+	nextCheck.Store(0)
 	loadMu.Unlock()
 }
 
@@ -398,21 +402,37 @@ func current() *set {
 	s := cur.Load()
 	now := time.Now().UnixNano()
 	n := nextCheck.Load()
-	if s != nil && (now < n || !nextCheck.CompareAndSwap(n, now+int64(time.Second))) {
+	if s != nil {
+		if now >= n && nextCheck.CompareAndSwap(n, now+int64(time.Second)) && refreshing.CompareAndSwap(false, true) {
+			go refresh(s, stampFunc, loadFunc)
+		}
 		return s
 	}
-	st := stamp()
-	if s != nil && s.stamp == st {
-		return s
-	}
+	st := stampFunc()
 	loadMu.Lock()
 	defer loadMu.Unlock()
 	if s := cur.Load(); s != nil && s.stamp == st {
 		return s
 	}
-	s = load(st)
+	s = loadFunc(st)
 	cur.Store(s)
 	return s
+}
+
+// refresh checks whether plugin files changed off the request path so slow
+// filesystem stats (e.g. on Windows) never hold a gateway request (#10884).
+func refresh(previous *set, sf func() string, lf func(string) *set) {
+	defer refreshing.Store(false)
+	st := sf()
+	if previous.stamp == st {
+		return
+	}
+	loadMu.Lock()
+	defer loadMu.Unlock()
+	if cur.Load() != previous {
+		return
+	}
+	cur.Store(lf(st))
 }
 
 type found struct {
