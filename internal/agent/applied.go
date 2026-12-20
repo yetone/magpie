@@ -1290,17 +1290,31 @@ func whatsOff(name, file, k, v, want string) string {
 	}
 }
 
+// ownServes is provider.OwnServes; a test sets its own.
+var ownServes = provider.OwnServes
+
 // SetToGroup reports whether magpie set one of the agent's fields to the
 // routing group gid ("group/<id>"), by its id or its model's name (#750),
 // at an effort or not: the user picked that group for the agent. The
 // gateway then keeps a bare name the agent asks for by on the group,
 // rather than on the agent's own subscription. For gateway.SetToGroup.
+//
+// A bare id the agent's own subscription serves is that subscription's
+// model, not the group of the same name: magpie records Codex's own
+// gpt-6.3-astra so when a takeover ends or the sign-in goes back to
+// ChatGPT, and a found group picked for the agent is recorded by its ref
+// (auto/<model>, group/<id>). Read as the group, every bare request of
+// Codex's went past its ChatGPT account to the group's other providers
+// (#10147, JJasonSun).
 func SetToGroup(agent, gid string) bool {
 	if agent == "" || gid == "" {
 		return false
 	}
 	gid = provider.CanonicalRef(gid)
 	for _, v := range appliedOf(agent).Fields {
+		if ownServes(agent, v) {
+			continue
+		}
 		if g := groupNamed(v); g != "" && provider.CanonicalRef(g) == gid {
 			return true
 		}

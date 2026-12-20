@@ -92,6 +92,27 @@ func ownRouteIn(entries []Entry, all []Group, agent, id string) (to, group strin
 	return own.ID, group, true
 }
 
+// OwnServes reports whether id is a bare model's id the agent's own
+// subscription in magpie serves (ownEntry), at an effort or not. magpie
+// sets the agent's model field to it for that subscription's model, as
+// Codex's own gpt-6.3-astra when a takeover ends or the sign-in is switched
+// back to ChatGPT: a record of it is that pick, not the found group of
+// the same name (#10147, agent.SetToGroup).
+func OwnServes(agent, id string) bool {
+	if agent == "" || agent == "plugin" {
+		return false
+	}
+	if i := strings.LastIndex(id, ":"); i > 0 && slices.Contains(MemberEfforts, strings.ToLower(id[i+1:])) {
+		id = id[:i]
+	}
+	return ownServesIn(providerEntries(), agent, id)
+}
+
+func ownServesIn(entries []Entry, agent, id string) bool {
+	id, bare := bareModelID(id)
+	return bare && ownEntry(entries, agent, id) != nil
+}
+
 // ownEntry is the agent's own subscription's entry for the model id: by
 // that id, else by the name vendors agree on (sameModel), as a found group
 // merges it. nil for none.

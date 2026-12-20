@@ -77,3 +77,28 @@ func TestOffSpread(t *testing.T) {
 		t.Errorf("the user's group: %v", got)
 	}
 }
+
+// #10147 (JJasonSun): the bare id of a model the agent's own subscription
+// serves is that subscription's, whatever found group shares its name; a
+// ref, a provider's id, another agent's or a model only others serve isn't.
+func TestOwnServes(t *testing.T) {
+	entries := ownEntries()
+	for _, c := range []struct {
+		agent, id string
+		want      bool
+	}{
+		{"codex", "gpt-6-astra", true},
+		{"codex", "gpt-6-astra[1m]", true},
+		{"codex", "glm-6", false},
+		{"codex", "codex/gpt-6-astra", false},
+		{"codex", "auto/gpt-6-astra", false},
+		{"codex", "group/auto-gpt-6-astra", false},
+		{"claude", "gpt-6-astra", false},
+		{"plugin", "gpt-6-astra", false},
+		{"", "gpt-6-astra", false},
+	} {
+		if got := ownServesIn(entries, c.agent, c.id); got != c.want {
+			t.Errorf("%s %s: %v, want %v", c.agent, c.id, got, c.want)
+		}
+	}
+}
