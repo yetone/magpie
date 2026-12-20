@@ -325,9 +325,15 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 .lib-sets .lib-cardhead { padding-bottom: 8px; }
 .lib-set.on .name { font-weight: calc(600 + var(--ui-shift, 0)); }
 /* a set's name gives way to its chips, with All ahead of them, so its
-   switch and chevron stay on the row's line in a narrow window */
+   switch and chevron stay on the row's line in a narrow window; empty tags
+   take no flex gap, and at narrow widths quick delete stays inside the
+   expanded set so the chips, switch and chevron fit on one line (#10814) */
+.lib-set > .lib-tags:empty { display: none; }
 .lib-set.with-agents > .who { flex-basis: 0; }
-@media (max-width: 560px) { .lib-set.with-agents > .who { min-width: min(140px, 24%); } }
+@media (max-width: 560px) {
+  .lib-set.with-agents > .who { min-width: min(140px, 24%); }
+  .lib-set > .lib-rowacts { display: none; }
+}
 .lib-sets .lib-detail { padding-left: 11px; }
 .lib-setagents { padding: 0; min-height: 0; }
 .lib-sets > .lib-cardhead + .row, .lib-sets .lib-detail + .row, .lib-sets .lib-detail + .lib-setadd, .lib-sets .row + .lib-setadd { border-top: 1px solid var(--line-2); }

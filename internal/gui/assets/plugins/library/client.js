@@ -4126,11 +4126,13 @@ magpie.plugin("library", (ctx) => {
         const cancel = button(t("Cancel"), "action lib-set-cancel", () => { removingSet = null; render(); });
         quickRm.push(sure, cancel);
       } else {
+        const acts = el("div", "lib-rowacts");
         const rm = button("", "lib-icon danger lib-rm lib-set-rm", () => { removingSet = x.id; render(); });
         rm.append(svg(GLYPH.trash, 13, 1.4));
         rm.title = t("Remove {name}", { name: setName(x) });
         rm.setAttribute("aria-label", rm.title);
-        quickRm.push(rm);
+        acts.append(rm);
+        quickRm.push(acts);
       }
     }
     const chev = el("span", "chev");
