@@ -849,3 +849,75 @@ func TestFullFindDoesNotReturnBacklogEarly(t *testing.T) {
 		}
 	}
 }
+
+// Crossing ruleStampSettle between before and after snapshots inside a single
+// refreshRulePacks attempt must not look like a concurrent file edit (#10941),
+// while a real write between before and after still triggers a retry.
+func TestRulePackRefreshSurvivesSettleBoundary(t *testing.T) {
+	resetRulePacks(t)
+	dir := t.TempDir()
+	writeSelfRuleLauncher(t, dir, rulesExe)
+	writeRulePackage(t, dir, "rules-settle", rulesExe, "USCC")
+	dataFile := filepath.Join(dir, "table.json")
+	if err := os.WriteFile(dataFile, []byte(`["one"]`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeRulePlugins(t, plugin.Entry{Spec: dir})
+
+	base := time.Now()
+	var clockMu sync.Mutex
+	curNow := base
+	oldNow, oldAfter := ruleNow, afterRulePackBuild
+	t.Cleanup(func() {
+		ruleNow = oldNow
+		afterRulePackBuild = oldAfter
+	})
+	ruleNow = func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return curNow
+	}
+
+	// 1) Clock crosses ruleStampSettle mid-build with no file edits: must
+	// succeed on the very first attempt without false errRuleChanged.
+	builds := 0
+	afterRulePackBuild = func() {
+		builds++
+		clockMu.Lock()
+		curNow = base.Add(2 * ruleStampSettle)
+		clockMu.Unlock()
+	}
+	p := findRulePack(t, "plugin:rules-settle")
+	if p.Err() != nil {
+		t.Fatalf("pack failed across settle boundary: %v", p.Err())
+	}
+	if builds != 1 {
+		t.Fatalf("builds = %d across settle boundary with no edits, want 1", builds)
+	}
+
+	// 2) Real file edit mid-build must still be detected and retried cleanly.
+	clockMu.Lock()
+	curNow = time.Now().Add(2 * ruleStampSettle)
+	clockMu.Unlock()
+	expireRuleWatch()
+	if err := os.WriteFile(dataFile, []byte(`["two"]`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	builds = 0
+	afterRulePackBuild = func() {
+		builds++
+		if builds == 1 {
+			_ = os.WriteFile(dataFile, []byte(`["three"]`), 0o644)
+		}
+	}
+	p2 := findRulePack(t, "plugin:rules-settle")
+	if p2.Err() != nil {
+		t.Fatalf("pack failed after real mid-build edit: %v", p2.Err())
+	}
+	if builds != 2 {
+		t.Fatalf("builds = %d after real mid-build edit, want 2", builds)
+	}
+	if p2.Generation() == p.Generation() {
+		t.Fatalf("pack did not rebuild after edit: %q", p2.Generation())
+	}
+}

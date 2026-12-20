@@ -189,7 +189,10 @@ type ruleSnapshot struct {
 
 // afterRulePackBuild runs between building packs and checking that their
 // inputs stayed the same, so a test can reproduce a mid-build edit.
-var afterRulePackBuild = func() {}
+var (
+	afterRulePackBuild = func() {}
+	ruleNow            = time.Now
+)
 
 func init() {
 	// A pack turned off, updated, removed or made invalid stops before
@@ -259,12 +262,18 @@ func refreshRulePacks() []*RulePack {
 	}
 	var unstable error
 	for range rulePackRefreshTries {
+		// One clock reading for before and after so an unchanged file
+		// crossing ruleStampSettle mid-build keeps the same revision
+		// form ("h:..." vs "c:...") and never trips a false errRuleChanged
+		// (#10941). A file actually modified mid-build gets ctime >= now
+		// (never settled relative to now) and a new content hash/mtime.
+		now := ruleNow()
 		seen = plugin.SeenStamp()
 		l, err := plugin.LoadChecked()
 		if err != nil {
 			return failRulePacks(ver, err)
 		}
-		before := captureRuleSnapshot(l, prevBySpec)
+		before := captureRuleSnapshot(l, prevBySpec, now)
 		var current []*RulePack
 		changed := false
 		for _, snap := range before {
@@ -325,7 +334,7 @@ func refreshRulePacks() []*RulePack {
 			unstable = err
 			continue
 		}
-		after := captureRuleSnapshot(lAfter, prevBySpec)
+		after := captureRuleSnapshot(lAfter, prevBySpec, now)
 		if seen != afterSeen || !reflect.DeepEqual(l, lAfter) || !sameRuleSnapshots(before, after) {
 			unstable = errRuleChanged
 			continue
@@ -344,7 +353,7 @@ func refreshRulePacks() []*RulePack {
 				stop = append(stop, p.model)
 			}
 		}
-		nextStamp := seen + "|rules|" + rulePackWatchStampFrom(final, before)
+		nextStamp := seen + "|rules|" + rulePackWatchStampFrom(final, before, now)
 		rulePacks.Lock()
 		if rulePacks.ver != ver {
 			list := rulePacks.list
@@ -552,7 +561,7 @@ func mergeRuleCategories(group []*RulePack) []RuleCategory {
 // captureRuleSnapshot reads every plugin's manifest fresh, before any pack is
 // built. A declared pack also gets its folder's content stamp here, so the
 // same snapshot can later be compared with one taken after the build.
-func captureRuleSnapshot(l plugin.List, prevBySpec map[string]*RulePack) []ruleSnapshot {
+func captureRuleSnapshot(l plugin.List, prevBySpec map[string]*RulePack, now time.Time) []ruleSnapshot {
 	out := make([]ruleSnapshot, len(l.Plugins))
 	for i, entry := range l.Plugins {
 		dir := plugin.Target(entry.Spec)
@@ -573,7 +582,7 @@ func captureRuleSnapshot(l plugin.List, prevBySpec map[string]*RulePack) []ruleS
 		if prevBySpec[entry.Spec] != nil || snap.isDir && (snap.info.Rules != nil || snap.info.DeclaredRules) {
 			snap.hasWatch = true
 			snap.watch.sum, snap.watch.err = plugin.OnPathFresh(dir, func() (string, error) {
-				return ruleDirStamp(dir)
+				return ruleDirStampAt(dir, now)
 			})
 		}
 		out[i] = snap
@@ -930,7 +939,7 @@ func ruleWatchSpecs(packs []*RulePack) []string {
 // rulePackWatchStampFrom builds the same watch stamp rulePackWatchStamp
 // computes, from the stable snapshot the refresh just verified, without
 // walking the folders a third time.
-func rulePackWatchStampFrom(packs []*RulePack, snaps []ruleSnapshot) string {
+func rulePackWatchStampFrom(packs []*RulePack, snaps []ruleSnapshot, now time.Time) string {
 	bySpec := make(map[string]ruleSnapshot, len(snaps))
 	for _, snap := range snaps {
 		if snap.hasWatch {
@@ -944,7 +953,7 @@ func rulePackWatchStampFrom(packs []*RulePack, snaps []ruleSnapshot) string {
 		fmt.Fprintf(h, "S\x00%s\x00%s\x00", spec, dir)
 		snap, ok := bySpec[spec]
 		if !ok {
-			sum, err := plugin.OnPathFresh(dir, func() (string, error) { return ruleDirStamp(dir) })
+			sum, err := plugin.OnPathFresh(dir, func() (string, error) { return ruleDirStampAt(dir, now) })
 			if err != nil {
 				fmt.Fprintf(h, "E\x00%s\x00", err.Error())
 				continue
@@ -962,7 +971,10 @@ func rulePackWatchStampFrom(packs []*RulePack, snaps []ruleSnapshot) string {
 }
 
 func ruleDirStamp(dir string) (string, error) {
-	now := time.Now()
+	return ruleDirStampAt(dir, ruleNow())
+}
+
+func ruleDirStampAt(dir string, now time.Time) (string, error) {
 	var total int64
 	h := sha256.New()
 	err := walkRuleTree(dir, func(path, real string, info fs.FileInfo, link, kind string) error {
