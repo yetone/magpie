@@ -2122,6 +2122,15 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 		// 451 is read (a System One group, a stream's late error frame)
 		return Rest{Why: failRefused, Status: status, By: "off", Until: now}
 	}
+	if agyToolsUnloaded(c, body) {
+		// agy-cli's agy never took the request's tools from the bridge's
+		// own MCP server (agyToolsUnloadedWords): this computer's doing,
+		// not the account's, and agy-cli has tried it in new agy already.
+		// Rested, an account GoldenLoaf12h signed in stood "unavailable"
+		// for a slow start of the server; none is set aside, and the next
+		// one is asked
+		return Rest{Why: why, Status: status, By: "off", Until: now}
+	}
 	if status == http.StatusForbidden && provider.HarnessOnly(wordsOf(body)) {
 		// OpenRouter serving a free model only to the agent apps it lists
 		// (provider.HarnessOnly): the app the request came from was
@@ -2805,6 +2814,23 @@ func antigravityPoolSpent(c candidate, why string, body []byte) bool {
 // agy-tui's bare 429 with no reset, "agy-tui: Antigravity rate limited
 // (RESOURCE_EXHAUSTED, no reset given)" (plugins#2702, #10633).
 var agyBridgeQuota = lazyre.New(`(?i)\bagy(?: bridge|-tui): antigravity (?:quota (?:or rate limit )?reached|rate limited)\b|\bexhausted your capacity on this model\b`)
+
+// agyToolsUnloadedWords are agy-cli's words for a session whose agy never
+// listed the request's tools: "agy bridge: agy never loaded the request's 15
+// tools: the bridge's MCP server, which agy starts through this plugin's own
+// `nc` shim …, didn't answer within 20s" (502), or agy gave up on that
+// server, or no shim it can run could be written ("agy bridge: agy can't
+// load the request's N tools", 501). The server and its shim are the
+// plugin's own, on this computer; the account isn't asked anything until
+// they answer (GoldenLoaf12h on X).
+var agyToolsUnloadedWords = lazyre.New(`(?i)\bagy bridge: agy (?:never loaded|can't load) the request's \d+ tools?\b`)
+
+// agyToolsUnloaded says a plugin's failure is agy-cli's tool bridge not
+// reaching agy (agyToolsUnloadedWords). A key's, a relay passing the words
+// on, still rests as it would: the relay's computer is the one to mend.
+func agyToolsUnloaded(c candidate, body []byte) bool {
+	return c.p.IsPlugin() && agyToolsUnloadedWords.Match(wordsOf(body))
+}
 
 // modelLimitedBy is modelLimited, and a Claude account's plain rate limit
 // (claudeModelRate) too, which the reply's headers help tell.
