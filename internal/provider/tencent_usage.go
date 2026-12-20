@@ -33,11 +33,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/magpie/internal/urlmemo"
 )
 
 const (
@@ -107,7 +108,7 @@ func tencentPlanRegion(p Provider) (string, bool) {
 		if !strings.Contains(strings.ToLower(base), "tencentmaas.com") {
 			continue
 		}
-		u, err := url.Parse(base)
+		u, err := urlmemo.Parse(base)
 		if err != nil || !strings.HasPrefix(strings.TrimSuffix(u.Path, "/")+"/", "/plan/") {
 			continue
 		}

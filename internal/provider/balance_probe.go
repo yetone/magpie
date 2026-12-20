@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/magpie/internal/urlmemo"
 )
 
 // A relay added by hand, with no Balance URL, is asked where relays tell a
@@ -198,7 +200,7 @@ func probeOrigins(p Provider) []string {
 		if raw == "" {
 			continue
 		}
-		u, err := url.Parse(raw)
+		u, err := urlmemo.Parse(raw)
 		if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
 			continue
 		}

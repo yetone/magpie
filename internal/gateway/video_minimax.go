@@ -15,6 +15,7 @@ import (
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/urlmemo"
 )
 
 // MiniMax makes videos with its H3 models on any MiniMax API key, at its
@@ -72,7 +73,7 @@ func minimaxHost(p provider.Provider) string {
 		if base == "" {
 			continue
 		}
-		u, err := url.Parse(base)
+		u, err := urlmemo.Parse(base)
 		if err != nil || u.Host == "" || !isMiniMaxHost(u.Host) {
 			continue
 		}

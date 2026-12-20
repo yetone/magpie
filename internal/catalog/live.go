@@ -23,6 +23,7 @@ import (
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/urlmemo"
 )
 
 // A vendor's own /models endpoint is the truth about what it serves today;
@@ -1841,7 +1842,7 @@ func strs(v any) []string {
 // VercelGateway reports whether u is at Vercel's AI Gateway
 // (ai-gateway.vercel.sh), whose model list marks each row's type.
 func VercelGateway(u string) bool {
-	x, err := url.Parse(strings.TrimSpace(u))
+	x, err := urlmemo.Parse(strings.TrimSpace(u))
 	return err == nil && strings.EqualFold(x.Hostname(), "ai-gateway.vercel.sh")
 }
 

@@ -2,8 +2,9 @@ package provider
 
 import (
 	"net"
-	"net/url"
 	"strings"
+
+	"github.com/yetone/magpie/internal/urlmemo"
 )
 
 // A model server on this computer's loopback (Ollama, LM Studio, llama.cpp
@@ -45,7 +46,7 @@ func (p Provider) OnLoopback() bool {
 }
 
 func loopbackURL(raw string) bool {
-	u, err := url.Parse(WithScheme(raw, "http"))
+	u, err := urlmemo.Parse(WithScheme(raw, "http"))
 	if err != nil {
 		return false
 	}

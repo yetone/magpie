@@ -177,7 +177,7 @@ const modulePrefix = "github.com/yetone/magpie/internal/"
 var helpers = map[string]bool{
 	"appdir": true, "capre": true, "dayzone": true, "dirent": true, "filelock": true,
 	"filememo": true, "lastgood": true, "lazyre": true, "libc": true, "steady": true,
-	"termsafe": true, "zstdidle": true,
+	"termsafe": true, "urlmemo": true, "zstdidle": true,
 }
 
 // shownPackages is how many packages are named; the rest are summed.

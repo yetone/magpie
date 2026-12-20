@@ -1,8 +1,9 @@
 package provider
 
 import (
-	"net/url"
 	"strings"
+
+	"github.com/yetone/magpie/internal/urlmemo"
 )
 
 // ArkFlexTier is the service tier of Volcengine Ark's 在线推理（低优）,
@@ -27,7 +28,7 @@ func (p Provider) ArkFlexAt(to Protocol) bool {
 	if to != Chat && to != Responses && to != Anthropic {
 		return false
 	}
-	u, err := url.Parse(strings.TrimSpace(p.Base(to)))
+	u, err := urlmemo.Parse(strings.TrimSpace(p.Base(to)))
 	if err != nil || u.Host == "" {
 		return false
 	}

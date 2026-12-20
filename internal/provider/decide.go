@@ -28,6 +28,7 @@ import (
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/probelog"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/urlmemo"
 )
 
 // JevLatest is the Jev a decision provider is asked with when the user
@@ -737,7 +738,7 @@ func (p Provider) DecideVia() string {
 		return ViaSystemOne
 	}
 	base := strings.TrimRight(p.Decide, "/")
-	u, _ := url.Parse(base)
+	u, uerr := urlmemo.Parse(base)
 	switch h := HostOf(base); {
 	case googleDecides(base):
 		return ViaGoogle
@@ -749,7 +750,7 @@ func (p Provider) DecideVia() string {
 		return ViaNVIDIA
 	// Vercel's OpenAI-compatible Decisions API, named as such: its bare
 	// /v1 stays the TypeSafe API it always was, a value a user may have set
-	case catalog.VercelGateway(base) && u != nil && u.Path == "/v1/decisions":
+	case catalog.VercelGateway(base) && uerr == nil && u.Path == "/v1/decisions":
 		return ViaOpenAI
 	case strings.HasSuffix(base, "/v4/ai"):
 		return ViaVercelEval
