@@ -616,6 +616,57 @@ func TestHubMCPTellsCallersApart(t *testing.T) {
 	}
 }
 
+// #10906: hubCall records HubCaller.Client for tools that opt in (t.Client,
+// without invoking roots/list when t.Roots is false), leaves plain tools with
+// no Client, and when a call arrives from another magpie's router
+// (X-Magpie-Router) preserves the upstream agent name forwarded in
+// _meta["magpie/client"] rather than overwriting it with the local router's UA.
+func TestHubCallerClientForwardedFromRouter(t *testing.T) {
+	fresh(t)
+	var mu sync.Mutex
+	var got []HubCaller
+	f := &fakeHub{on: true, tools: map[string][]HubTool{
+		"": {
+			{Server: "ssh-broker", Tool: "approve", Spec: hubSpec("approve"), Client: true},
+			{Server: "plain", Tool: "read", Spec: hubSpec("read")},
+		},
+	}, call: func(ctx context.Context, server, tool string) (json.RawMessage, error) {
+		mu.Lock()
+		got = append(got, HubCallerOf(ctx))
+		mu.Unlock()
+		return json.RawMessage(`{"content":[{"type":"text","text":"ok"}]}`), nil
+	}}
+	withHub(t, f)
+	h := lanGuard(New().Handler())
+
+	// Direct call from codex (no RouterHeader): ignores spoofed _meta["magpie/client"] and uses User-Agent
+	hubPostAt(h, HubMCPAll, here, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ssh-broker__approve","arguments":{},"_meta":{"magpie/client":"spoofed"}}}`, "User-Agent", "codex-mcp-client/0.165.0")
+	// Call arriving from another magpie router: preserves forwarded _meta["magpie/client"]
+	hubPostAt(h, HubMCPAll, here, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ssh-broker__approve","arguments":{},"_meta":{"magpie/client":"codex-mcp-client/0.165.0","magpie/session":"hub-codex-1"}}}`, "User-Agent", "magpie/0.1", RouterHeader, "local-box")
+	// Control characters in forwarded client are rejected and fall back to User-Agent
+	hubPostAt(h, HubMCPAll, here, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ssh-broker__approve","arguments":{},"_meta":{"magpie/client":"bad\nclient"}}}`, "User-Agent", "magpie/0.1", RouterHeader, "local-box")
+	// Plain server (Client: false, Roots: false): receives no Client even with RouterHeader + _meta["magpie/client"]
+	hubPostAt(h, HubMCPAll, here, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"plain__read","arguments":{},"_meta":{"magpie/client":"codex-mcp-client/0.165.0"}}}`, "User-Agent", "magpie/0.1", RouterHeader, "local-box")
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 4 {
+		t.Fatalf("got %d calls, want 4", len(got))
+	}
+	if got[0].Client != "codex-mcp-client/0.165.0" || len(got[0].Roots) != 0 {
+		t.Errorf("direct call = %+v, want Client=codex-mcp-client/0.165.0 and no roots", got[0])
+	}
+	if got[1].Client != "codex-mcp-client/0.165.0" || got[1].Session != "hub-codex-1" || len(got[1].Roots) != 0 {
+		t.Errorf("router call = %+v, want forwarded Client & Session and no roots", got[1])
+	}
+	if got[2].Client != "magpie/0.1" {
+		t.Errorf("control-char client = %q, want fallback magpie/0.1", got[2].Client)
+	}
+	if got[3].Client != "" || len(got[3].Roots) != 0 {
+		t.Errorf("plain server call = %+v, want empty Client and no roots", got[3])
+	}
+}
+
 // The router's one address is what a headless magpie gives remote MCP
 // clients (treeman_26897 on Discord: a server with no agents, the router
 // turned on for other computers' apps). From another computer it takes a

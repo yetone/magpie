@@ -612,7 +612,7 @@ func (theHub) Tools(ctx context.Context, agentID string) []gateway.HubTool {
 				if json.Unmarshal(t["name"], &name) != nil || name == "" || slices.Contains(s.DisabledTools, name) {
 					continue
 				}
-				lists[i] = append(lists[i], gateway.HubTool{Server: s.Name, Tool: name, Spec: t, Roots: wantsCaller(s, name), Wait: s.callWait()})
+				lists[i] = append(lists[i], gateway.HubTool{Server: s.Name, Tool: name, Spec: t, Roots: wantsCaller(s, name), Client: wantsClient(s), Wait: s.callWait()})
 			}
 		}()
 	}
@@ -673,10 +673,37 @@ func (theHub) Call(ctx context.Context, agentID, server, tool string, args json.
 		}
 		meta[gateway.HubSessionMeta] = c.Session
 	}
+	// Forward _meta["magpie/client"] only (never workspace roots) across
+	// /mcp/magpie/hub bridges and to custom servers with PassClient opted in (#10906).
+	if c := gateway.HubCallerOf(ctx); c.Client != "" && wantsClient(s) {
+		if meta == nil {
+			meta = map[string]any{}
+		}
+		if _, set := meta[gateway.HubClientMeta]; !set {
+			meta[gateway.HubClientMeta] = c.Client
+		}
+	}
 	if s.Plugin != "" {
 		return pluginHubCall(ctx, gateway.HubAgentOf(agentID), s, tool, args)
 	}
 	return backendOf(s).call(ctx, tool, args, meta)
+}
+
+// isHubBridge is whether s points at another magpie's MCP router
+// (/mcp/magpie/hub...).
+func isHubBridge(s *Server) bool {
+	if !s.Remote() {
+		return false
+	}
+	u, err := url.Parse(s.URL)
+	return err == nil && strings.HasPrefix(u.Path, gateway.HubMCPAll)
+}
+
+// wantsClient is whether s receives _meta["magpie/client"] (without
+// workspace roots): another magpie's MCP router bridge, or a custom server
+// that opted in with PassClient (#10906).
+func wantsClient(s *Server) bool {
+	return isHubBridge(s) || s.PassClient
 }
 
 // keepsSession is whether s is told which of the hub's callers a call is
@@ -686,8 +713,7 @@ func (theHub) Call(ctx context.Context, agentID, server, tool string, args json.
 // Magpie Browser. No other server is sent it.
 func keepsSession(s *Server) bool {
 	if s.Remote() {
-		u, err := url.Parse(s.URL)
-		return err == nil && strings.HasPrefix(u.Path, gateway.HubMCPAll)
+		return isHubBridge(s)
 	}
 	return len(s.Args) >= 2 && s.Args[0] == "mcp" && s.Args[1] == "browser"
 }

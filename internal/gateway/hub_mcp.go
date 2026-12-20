@@ -63,6 +63,10 @@ type HubTool struct {
 	// Roots: the server writes into the agent's project (magpie-image),
 	// so a call is made with the agent's folders (HubCaller)
 	Roots bool
+	// Client: the server wants the caller's name (_meta["magpie/client"],
+	// without workspace roots): another magpie's MCP router bridge, or a
+	// custom server that opted in with PassClient (#10906)
+	Client bool
 	// Wait is how long a call of it waits for the server: the call
 	// timeout the server has in the Library, 0 for hubCallWait
 	Wait time.Duration
@@ -214,6 +218,9 @@ type HubServer struct {
 	Own string
 	// Off are the tools turned off in the Library, left out of Own's
 	Off []string
+	// Client: the server receives _meta["magpie/client"] (without workspace
+	// roots): another magpie's router bridge or a PassClient server (#10906)
+	Client bool
 	// Wait is how long a call of its tools waits for it, as HubTool's
 	Wait time.Duration
 }
@@ -1155,7 +1162,7 @@ func hubToolNamed(ctx context.Context, ts []hubTool, agent, name string) (hubToo
 		if !access.Caller(ctx).MCPAllows(sv.Name, tool) {
 			continue
 		}
-		t := hubTool{HubTool: HubTool{Server: sv.Name, Tool: tool, Wait: sv.Wait}, name: name}
+		t := hubTool{HubTool: HubTool{Server: sv.Name, Tool: tool, Client: sv.Client, Wait: sv.Wait}, name: name}
 		if HubVisitorOf(ctx).Twin(sv) {
 			if slices.Contains(sv.Off, tool) {
 				continue
@@ -1165,6 +1172,7 @@ func hubToolNamed(ctx context.Context, ts []hubTool, agent, name string) (hubToo
 		for _, l := range ts {
 			if l.Server == sv.Name {
 				t.Roots = l.Roots
+				t.Client = t.Client || l.Client
 				break
 			}
 		}
@@ -1186,7 +1194,10 @@ func (s *Server) hubCall(r *http.Request, agent string, t hubTool, args json.Raw
 		c.Session = keyedSession(v.Key, c.Session)
 	}
 	if t.Roots {
-		c.Roots, c.Client = hubRoots(r, meta), hubClient(r, agent)
+		c.Roots = hubRoots(r, meta)
+	}
+	if t.Roots || t.Client {
+		c.Client = hubCallerClient(r, agent, meta)
 	}
 	if !local(r) {
 		c.Base = imageMCPBase(r)
@@ -1287,7 +1298,10 @@ type hubCallMeta struct {
 	// Session is the caller's session as another magpie's router passed
 	// it on (HubSessionMeta)
 	Session string `json:"magpie/session"`
-	Turn    struct {
+	// Client is the upstream caller's name as another magpie's router passed
+	// it on (HubClientMeta, #10906)
+	Client string `json:"magpie/client"`
+	Turn   struct {
 		Workspaces map[string]json.RawMessage `json:"workspaces"`
 	} `json:"x-codex-turn-metadata"`
 }
@@ -1394,6 +1408,36 @@ func fileURI(dir string) string {
 // (HubMCPPath<agent>, the entry magpie wrote into that agent's config),
 // when it is for one: else Magpie Artifacts and Memory keep nobody, and a
 // comment on a page Pi published went to Claude Code (czr on Discord).
+// hubCallerClient resolves the caller's name for HubCaller.Client: when the
+// call arrived from another magpie's router (FromRouter), preserve the
+// upstream client name it forwarded in _meta["magpie/client"] (#10906) so
+// downstream servers behind a hub bridge see the original agent instead of
+// only the local router; otherwise derive it from r and agent via hubClient.
+func hubCallerClient(r *http.Request, agent string, meta hubCallMeta) string {
+	if FromRouter(r.Context()) {
+		if v := boundedClient(meta.Client); v != "" {
+			return v
+		}
+	}
+	return hubClient(r, agent)
+}
+
+// boundedClient keeps a forwarded _meta["magpie/client"] value printable,
+// single-line and bounded to 128 bytes.
+func boundedClient(v string) string {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return ""
+	}
+	if len(v) > 128 {
+		v = v[:128]
+	}
+	if strings.IndexFunc(v, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
+		return ""
+	}
+	return v
+}
+
 func hubClient(r *http.Request, agent string) string {
 	ua := strings.TrimSpace(r.Header.Get("User-Agent"))
 	c, _, _ := strings.Cut(ua, " ")

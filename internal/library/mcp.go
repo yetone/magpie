@@ -103,6 +103,10 @@ type Server struct {
 	// off, for a server that reads its project from the folder it is
 	// started in, or keeps a session's state (#4382, cuipengcx90).
 	Hub string `json:"hub,omitempty"`
+	// PassClient opts this server in to receiving _meta["magpie/client"]
+	// (the calling agent/client name, never workspace roots) on tools/call
+	// through the MCP router (#10906).
+	PassClient bool `json:"passClient,omitempty"`
 	// Note is the user's own word on what the server is for (youyo.p on
 	// Discord: with many of them, which is which). Only the library keeps
 	// it, and a sync carries it; no agent is given it (TestNoteNeverGiven).

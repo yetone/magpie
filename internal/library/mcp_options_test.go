@@ -30,6 +30,25 @@ func TestSplitServerWords(t *testing.T) {
 	if cmd, _, err := SplitServerWords([]string{"srv", "mode=fast", "--port=3"}); err != nil || len(cmd) != 3 {
 		t.Fatalf("%v %v", cmd, err)
 	}
+	// #10906: pass-client=on|off opts custom servers in to _meta["magpie/client"]
+	_, o, err = SplitServerWords([]string{"uvx", "broker", "pass-client=on"})
+	if err != nil || o.PassClient == nil || !*o.PassClient {
+		t.Fatalf("pass-client=on: %+v %v", o, err)
+	}
+	s := Server{Name: "broker", Transport: "stdio", Command: "uvx"}
+	if err := o.Apply(&s); err != nil || !s.PassClient {
+		t.Fatalf("Apply pass-client=on: %+v %v", s, err)
+	}
+	_, o, err = SplitServerWords([]string{"uvx", "broker", "pass-client=off"})
+	if err != nil || o.PassClient == nil || *o.PassClient {
+		t.Fatalf("pass-client=off: %+v %v", o, err)
+	}
+	if err := o.Apply(&s); err != nil || s.PassClient {
+		t.Fatalf("Apply pass-client=off: %+v %v", s, err)
+	}
+	if _, _, err := SplitServerWords([]string{"uvx", "broker", "pass-client=maybe"}); err == nil {
+		t.Fatal("pass-client=maybe was accepted")
+	}
 }
 
 func TestSetServerKeepsTheRest(t *testing.T) {

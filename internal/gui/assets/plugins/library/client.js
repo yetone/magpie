@@ -6976,8 +6976,8 @@ magpie.plugin("library", (ctx) => {
       const keepBox = el("div", "lib-keepbox");
       const keepRow = field(t("Keep running"), keepBox, t("On keeps it running until magpie quits, for a server that asks you to allow each new connection. Off ends it after 10 minutes unused"));
       const drawHub = () => {
-        hubBox.replaceChildren(toggle(d.hub !== "direct", t("Through the MCP router"), (on) => { d.hub = on ? "" : "direct"; drawHub(); }));
-        keepBox.replaceChildren(toggle(!!d.keepAlive, t("Keep running"), (on) => { d.keepAlive = on; drawHub(); }));
+        hubBox.replaceChildren(toggle(d.hub !== "direct", t("Through the MCP router"), (on) => { d.hub = on ? "" : "direct"; drawKeep(); }));
+        keepBox.replaceChildren(toggle(!!d.keepAlive, t("Keep running"), (on) => { d.keepAlive = on; drawKeep(); }));
         for (const n of keepRow) n.hidden = !lib.mcpHub || d.hub === "direct" || d.transport !== "stdio";
       };
       drawHub();
@@ -6985,8 +6985,9 @@ magpie.plugin("library", (ctx) => {
       ed.append(...field(t("Through the MCP router"), hubBox, t("Off gives each agent its own entry for it, as with the router off: for a server that reads its project from the folder it starts in, or keeps a session's state")), ...keepRow);
     }
     // how long a call of one of its tools may take (steinxia on X): the
-    // router waits that long, and the agents are given a timeout past it
-    const [more, inner] = advFold({ cls: "advanced lib-servermore", editor: true, open: !!d.callTimeout });
+    // router waits that long, and the agents are given a timeout past it;
+    // opt-in Pass client name forwards _meta["magpie/client"] only (#10906)
+    const [more, inner] = advFold({ cls: "advanced lib-servermore", editor: true, open: !!d.callTimeout || !!d.passClient });
     const callWait = field2(d.callTimeout || "", lib.mcpHub ? "50" : "", (v) => {
       callWait.value = v.replace(/\D/g, "").slice(0, 5);
       d.callTimeout = Number(callWait.value) || 0;
@@ -6995,6 +6996,16 @@ magpie.plugin("library", (ctx) => {
     callWait.classList.add("lib-calltimeout");
     callWait.setAttribute("aria-label", t("Tool call timeout"));
     inner.append(...field(t("Tool call timeout"), callWait));
+    const passBox = el("div", "lib-passclientbox");
+    const passRow = field(t("Pass client name"), passBox, t("Forward the calling agent's name in _meta[\"magpie/client\"] on tool calls through the MCP router (never workspace folders)"));
+    const drawPassClient = () => {
+      passBox.replaceChildren(toggle(!!d.passClient, t("Pass client name"), (on) => { d.passClient = on; drawPassClient(); }));
+      for (const n of passRow) n.hidden = !lib.mcpHub || d.hub === "direct";
+    };
+    const prevDrawKeep = drawKeep;
+    drawKeep = () => { prevDrawKeep(); drawPassClient(); };
+    drawPassClient();
+    inner.append(...passRow);
     ed.append(more, err);
 
     function drawAgents() {
@@ -7120,7 +7131,7 @@ magpie.plugin("library", (ctx) => {
     // send saves the form; s is then the server as saved, for a save after
     // a sign-in's to be of it
     const send = async () => {
-      const body = { old: s ? s.name : "", server: { name: d.name, transport: d.transport, agents: d.agents, startupTimeout: d.startupTimeout || 0, callTimeout: d.callTimeout || 0, idleTimeout: d.idleTimeout || 0, keepAlive: !!d.keepAlive, local: !!d.local, hub: d.hub || "", note: d.note || "" } };
+      const body = { old: s ? s.name : "", server: { name: d.name, transport: d.transport, agents: d.agents, startupTimeout: d.startupTimeout || 0, callTimeout: d.callTimeout || 0, idleTimeout: d.idleTimeout || 0, keepAlive: !!d.keepAlive, local: !!d.local, hub: d.hub || "", passClient: !!d.passClient, note: d.note || "" } };
       if (d.transport === "stdio") Object.assign(body.server, { command: d.command, args: d.args, env: d.env, shared: d.local ? null : d.shared || null });
       else Object.assign(body.server, { url: d.url, headers: d.headers, oauth: d.transport === "http" && d.oauth?.clientId ? d.oauth : null });
       take(await api("library/servers/save", body));

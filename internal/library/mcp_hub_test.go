@@ -1027,6 +1027,102 @@ func TestKeepsSession(t *testing.T) {
 	}
 }
 
+// #10906: a custom server receives _meta["magpie/client"] only when opted in
+// via PassClient (and never workspace roots), and a /mcp/magpie/hub bridge
+// always forwards _meta["magpie/client"] alongside _meta["magpie/session"]
+// without leaking roots.
+func TestHubPassClientAndBridgeForward(t *testing.T) {
+	h := hubSandbox(t)
+	write(t, filepath.Join(h, ".claude.json"), `{"mcpServers": {}}`)
+	plain := fakeStdio(t, "ok", nil)
+	plain.Name, plain.Agents = "plain", []string{"claude"}
+	ok(t)(SaveServer("", *plain))
+	opted := fakeStdio(t, "ok", nil)
+	opted.Name, opted.Agents, opted.PassClient = "broker", []string{"claude"}, true
+	ok(t)(SaveServer("", *opted))
+	ok(t)(SetMCPHub(true))
+	hub := theHub{}
+	ctx := gateway.WithHubCaller(context.Background(), gateway.HubCaller{
+		Client:  "codex-mcp-client/0.165.0",
+		Session: "hub-codex-1",
+		Roots:   []string{"file:///secret/workspace"},
+	})
+
+	// Default custom server gets neither client nor roots nor session
+	res, err := hub.Call(ctx, "claude", "plain", "a", json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := hubText(t, res); strings.Contains(got, "meta=") {
+		t.Errorf("plain server got unexpected meta: %q", got)
+	}
+
+	// Opt-in PassClient server gets only magpie/client (no roots, no session)
+	res, err = hub.Call(ctx, "claude", "broker", "a", json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := hubText(t, res); !strings.Contains(got, `meta={"magpie/client":"codex-mcp-client/0.165.0"}`) {
+		t.Errorf("broker got %q, want only magpie/client", got)
+	}
+
+	// Remote hub bridge forwards both magpie/client and magpie/session over HTTP, never roots
+	var gotMeta map[string]any
+	bridgeSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID     any    `json:"id"`
+			Method string `json:"method"`
+			Params struct {
+				Meta map[string]any `json:"_meta"`
+			} `json:"params"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "initialize":
+			json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{
+				"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "serverInfo": map[string]any{"name": "magpie"},
+			}})
+		case "notifications/initialized":
+			w.WriteHeader(http.StatusAccepted)
+		case "tools/list":
+			json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{
+				"tools": []map[string]any{{"name": "broker__approve", "inputSchema": map[string]any{"type": "object"}}},
+			}})
+		case "tools/call":
+			gotMeta = req.Params.Meta
+			json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{
+				"content": []map[string]any{{"type": "text", "text": "ok"}},
+			}})
+		}
+	}))
+	defer bridgeSrv.Close()
+	ok(t)(SaveServer("", Server{
+		Name:      "remote-hub",
+		Transport: "http",
+		URL:       bridgeSrv.URL + gateway.HubMCPAll,
+		Agents:    []string{"claude"},
+	}))
+	if _, err := hub.Call(ctx, "claude", "remote-hub", "broker__approve", json.RawMessage(`{}`)); err != nil {
+		t.Fatalf("bridge call: %v", err)
+	}
+	if gotMeta[gateway.HubClientMeta] != "codex-mcp-client/0.165.0" || gotMeta[gateway.HubSessionMeta] != "hub-codex-1" {
+		t.Fatalf("bridge _meta = %v, want magpie/client + magpie/session", gotMeta)
+	}
+	if _, leaked := gotMeta[gateway.HubRootsMeta]; leaked {
+		t.Fatalf("bridge _meta leaked workspace roots: %v", gotMeta)
+	}
+	if wantsClient(&Server{Transport: "http", URL: "https://mcp.example.com/mcp"}) {
+		t.Error("non-bridge remote server without PassClient should not forward client")
+	}
+	if !wantsClient(&Server{Transport: "http", URL: "https://mcp.example.com/mcp", PassClient: true}) {
+		t.Error("remote server with PassClient should forward client")
+	}
+}
+
 // The hub runs Magpie Browser and magpie's image server for this
 // computer's callers only, and a program of this computer for no caller
 // from elsewhere by a held key; a call from elsewhere starts neither, and

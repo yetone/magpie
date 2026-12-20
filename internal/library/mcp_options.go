@@ -20,10 +20,11 @@ type ServerOpts struct {
 	Timeout  *int
 	Call     *int // call-timeout='s seconds (CallTimeout)
 	// Idle is idle='s seconds, -1 for never (KeepAlive)
-	Idle     *int
-	Agents   []string // the words of agents=, for the caller to resolve
-	HasAgent bool
-	Local    *bool
+	Idle       *int
+	Agents     []string // the words of agents=, for the caller to resolve
+	HasAgent   bool
+	Local      *bool
+	PassClient *bool
 }
 
 // optionNames are the words that, as key=value, are never a child's
@@ -36,6 +37,7 @@ var optionNames = map[string]bool{
 	"idle": true, "idle-timeout": true, "idle_timeout": true, "idletimeout": true, "keepalive": true, "keep-alive": true, "keep_alive": true,
 	"agent": true, "agents": true, "local": true, "hub": true, "note": true,
 	"transport": true, "url": true, "oauth": true, "name": true,
+	"pass-client": true, "pass_client": true, "passclient": true,
 }
 
 // SplitServerWords takes the options out of the words typed after a
@@ -117,6 +119,17 @@ func SplitServerWords(words []string) (cmd []string, o ServerOpts, err error) {
 				}
 			}
 			o.Idle = &n
+		case "pass-client", "pass_client", "passclient":
+			var on bool
+			switch strings.ToLower(strings.TrimSpace(v)) {
+			case "1", "true", "on", "yes":
+				on = true
+			case "0", "false", "off", "no":
+				on = false
+			default:
+				return nil, o, fmt.Errorf("%s= takes on or off, not %q", key, v)
+			}
+			o.PassClient = &on
 		default:
 			if optionNames[key] {
 				return nil, o, fmt.Errorf("%s= isn't a setting magpie knows here: header=K=V, env=K=V, timeout=SECS, call-timeout=SECS, idle=SECS|never, agents=a,b (put it after -- to hand it to the program)", k)
@@ -199,6 +212,9 @@ func (o ServerOpts) Apply(s *Server) error {
 	}
 	if o.Local != nil {
 		s.Local = *o.Local
+	}
+	if o.PassClient != nil {
+		s.PassClient = *o.PassClient
 	}
 	return nil
 }
