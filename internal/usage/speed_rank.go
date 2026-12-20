@@ -319,6 +319,98 @@ func (h speedHist) plus(o speedHist) speedHist {
 	return slices.Clip(out)
 }
 
+// add counts o's values in h too, in place, growing h as append does: h
+// is its holder's alone, shared with nothing. A sum built over many cells
+// counts into one histogram this way; plus makes a new one each time,
+// which a Rates needs, since it is shared once made.
+func (h *speedHist) add(o speedHist) {
+	if len(o) == 0 {
+		return
+	}
+	a := *h
+	if len(a) == 0 {
+		*h = append(a, o...)
+		return
+	}
+	extra, i := 0, 0
+	for _, c := range o {
+		for i < len(a) && a[i].bin < c.bin {
+			i++
+		}
+		if i == len(a) || a[i].bin != c.bin {
+			extra++
+		}
+	}
+	if extra == 0 {
+		i = 0
+		for _, c := range o {
+			for a[i].bin < c.bin {
+				i++
+			}
+			a[i].n += c.n
+		}
+		return
+	}
+	n := len(a)
+	a = slices.Grow(a, extra)[:n+extra]
+	// from the back, so each value moves once and none is read after it
+	// is written over
+	i, j := n-1, len(o)-1
+	for k := len(a) - 1; j >= 0; k-- {
+		switch {
+		case i >= 0 && a[i].bin > o[j].bin:
+			a[k] = a[i]
+			i--
+		case i >= 0 && a[i].bin == o[j].bin:
+			a[k] = histCount{a[i].bin, a[i].n + o[j].n}
+			i--
+			j--
+		default:
+			a[k] = o[j]
+			j--
+		}
+	}
+	*h = a
+}
+
+// ownRates are the Rates a page's builder made for the sums it holds,
+// each held by one sum alone while it is built: their counts go in in
+// place. Rates.plus makes a new Rates for every cell a sum adds, copying
+// the sum's histograms each time (~40% of what a warm Usage page
+// allocated). Once the sums are built, nothing counts into them again,
+// and they are Rates as any other, never changed.
+type ownRates map[*Rates]bool
+
+// plus counts d in t, as t.plus(d) does.
+func (o ownRates) plus(t, d *Totals) {
+	r, dr := t.Rates, d.Rates
+	if r == nil || dr == nil {
+		t.plus(d) // takes d's Rates as they are, or keeps t's
+		return
+	}
+	if !o[r] {
+		r = &Rates{Speed: slices.Clone(r.Speed), Floor: slices.Clone(r.Floor)}
+		o[r] = true
+	}
+	t.Rates = nil
+	t.plus(d)
+	t.Rates = r
+	r.Speed.add(dr.Speed)
+	r.Floor.add(dr.Floor)
+}
+
+// done lets go of the room the Rates grew into, past a quarter.
+func (o ownRates) done() {
+	for r := range o {
+		if cap(r.Speed) > len(r.Speed)+len(r.Speed)/4 {
+			r.Speed = slices.Clone(r.Speed)
+		}
+		if cap(r.Floor) > len(r.Floor)+len(r.Floor)/4 {
+			r.Floor = slices.Clone(r.Floor)
+		}
+	}
+}
+
 // clip lets go of the room s's histograms grew into: a chunk's part
 // keeps them for as long as the chunk is read.
 func (s speedRank) clip() {
