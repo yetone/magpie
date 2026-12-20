@@ -517,6 +517,12 @@ func sortGatewaySessions(out []GatewaySession) {
 // not nil.
 func countGateway(blocks []*rowChunk, since time.Time, nativeKeys map[string]bool, alias func(string) string, priceOf func(Record) *catalog.Price, base map[gatewayKey]GatewaySession, own map[gatewayKey]*gatewayAcc, daily map[gatewayDayKey]*GatewayDayUsage, keep keptStrings) {
 	loc := sessions.Local()
+	// the day a call was made on, kept for the next: calls come in
+	// time order, so most share the one before's, and formatting each
+	// call's date made a string a call (~16 bytes each over a history)
+	var dayY, dayD int
+	var dayM time.Month
+	var day string
 	visitBlocks(blocks, since, func(r Record) {
 		if r.IsRejected() || r.IsReported() || r.Session == "" || r.TriedOnly() {
 			return
@@ -555,7 +561,11 @@ func countGateway(blocks []*rowChunk, since time.Time, nativeKeys map[string]boo
 		}
 		tokens := sessions.Tokens{Input: r.Input, Output: r.Output, CacheRead: r.CacheRead, CacheWrite: r.CacheWrite, CacheWrite1h: r.CacheWrite1h}
 		model := keep.of(usageModelKey(r.Model, alias)) // priced above by the id it was made under
-		dk := gatewayDayKey{r.Time.In(loc).Format(time.DateOnly), a, model}
+		if y, mo, d := r.Time.In(loc).Date(); day == "" || y != dayY || mo != dayM || d != dayD {
+			dayY, dayM, dayD = y, mo, d
+			day = keep.of(r.Time.In(loc).Format(time.DateOnly))
+		}
+		dk := gatewayDayKey{day, a, model}
 		for _, kept := range []map[gatewayDayKey]*GatewayDayUsage{daily, acc.days} {
 			if kept == nil {
 				continue
