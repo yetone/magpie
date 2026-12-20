@@ -3099,6 +3099,23 @@ function ledHost(r) {
   return a && i >= 0 && h.slice(i + 4).toLowerCase() === a.toLowerCase() ? h.slice(0, i + 4) + ledShown(r).text : h;
 }
 
+// the reasoning a request went at, after the one its client asked for
+// when magpie sent another (#10920, Arobotmaster): a model's nearest
+// level, Codex's Ultra as max, Persistent as disabled, a rule's or a
+// group's own. Its words are the service tier's (ledTierText)
+function ledAskedOther(r) {
+  const asked = r.asked_effort || "";
+  return asked && r.effort && asked.toLowerCase() !== r.effort.toLowerCase() ? asked : "";
+}
+function ledEffort(r) {
+  const asked = ledAskedOther(r);
+  return asked ? asked + " → " + r.effort : r.effort || "";
+}
+function ledEffortText(r) {
+  const asked = ledAskedOther(r);
+  return asked ? [t("asked {tier}", { tier: asked }), t("sent {tier}", { tier: r.effort })].join(" · ") : r.effort || "";
+}
+
 // what is known of one request: when, who sent it and from where, what
 // it asked for and what answered, what it cost and took, the id its
 // vendor gave it, the path it went to, and, if it failed, what the vendor
@@ -3169,7 +3186,7 @@ function ledDetail(r) {
       after.after(el("dt", "", t("Quota model")), el("dd", "led-counted", counted));
     });
   }
-  add("Effort", r.effort);
+  add("Effort", ledEffortText(r));
   add("Service tier", ledTierText(r));
   if (ledFailed_(r)) {
     add("Status", r.status ? String(r.status) : "—", "bad");
@@ -5038,7 +5055,7 @@ function renderLedger() {
     // where a narrow window leaves the Sent column out, the bolt goes
     // after the model served instead (app.css)
     td(ledFastAfter(ledServed(r), fast, " led-fast-alt"), "model");
-    td(r.effort || "—", r.effort ? "" : "faint");
+    td(ledEffort(r) || "—", r.effort ? "" : "faint", ledAskedOther(r) ? ledEffortText(r) : "");
     // Claude Code's in is what its prompt cache didn't hold, often 2 or 4
     // tokens of a long prompt; where a narrow window leaves the cache
     // columns out, the cell says the whole prompt instead, so a turn of a
