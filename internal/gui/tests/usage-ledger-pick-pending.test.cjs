@@ -104,6 +104,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await dim(), "1");
         assert.equal(await page.locator("#ledAgent").textContent(), name);
         assert.deepEqual(await spot(), was, "the pick moved the page");
+        // Agent is multi-select (a3771d4d93): the menu stays open after a pick
+        // until All or Escape closes it
+        if (name !== all) await page.keyboard.press("Escape");
       }
 
       // a read that fails undims them too

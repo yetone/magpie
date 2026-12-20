@@ -66,6 +66,7 @@ function server(lang, web) {
 const ACTIONS = ".pm-card button, .pm-manual button:not(.pm-browse), .pm-registry button, .pm-row .val button, .pm-opts button";
 function shapes(sel) {
   return [...document.querySelectorAll(sel)].filter((b) => b.getBoundingClientRect().width).map((b) => {
+    b.scrollIntoView({ block: "center", inline: "nearest" });
     const s = getComputedStyle(b), r = b.getBoundingClientRect();
     const filled = s.backgroundColor !== "rgba(0, 0, 0, 0)" && s.backgroundColor !== "transparent";
     const ringed = s.boxShadow !== "none" || parseFloat(s.borderTopWidth) > 0;
@@ -99,6 +100,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           // the registry being changed: its field and Save
           await view.locator(".pm-registry button.text").first().click();
           await view.locator(".pm-registry input").waitFor();
+          await page.mouse.move(0, 0);
           const discover = await page.evaluate(shapes, ACTIONS);
           const reg = await view.locator(".pm-registry").evaluate((r) => {
             const f = r.querySelector("input").getBoundingClientRect(), s = r.querySelector("button.primary").getBoundingClientRect();
@@ -112,6 +114,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await view.locator(".pm-opts").waitFor();
           await row("opencode-kiro-auth").locator(".val button.text:not(.quiet)").last().click();
           await row("opencode-kiro-auth").locator(".val button.primary").waitFor();
+          await page.mouse.move(0, 0);
           const rows = await page.evaluate(shapes, ACTIONS);
 
           if (process.env.ARTIFACT_DIR) {
