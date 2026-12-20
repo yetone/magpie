@@ -10605,7 +10605,11 @@ function drawEditor(p, presetID) {
     ed.append(...field(t(jev ? "Jev endpoint" : "System One endpoint"), du, tmpl().includes(WORKSPACE) ? t("The address the decision model is asked at, POST …/systemone under it; the workspace ID above fills it in") : jev ? t("The address Jev is asked at; paste the one from your gateway's docs, e.g. Cloudflare's …/accounts/<account id>/ai/run") : t("The address its decision models are asked at, POST …/systemone under it")));
   }
 
-  if (!custom && !(decides && !p)) {
+  // a preset's endpoints on Add as after it: only a decision API's own
+  // (Jev's) have no others to list (jjiabdhhdhjiann on X: Vercel AI
+  // Gateway's Add showed its System One endpoint alone, which read as
+  // the only protocol it is added with)
+  if (!custom && !(decideOnly(p || pr) && !p)) {
     const ebox = el("div");
     const row = field(t("Endpoints"), ebox, "");
     refreshEndpoints = () => {
