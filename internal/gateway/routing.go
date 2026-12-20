@@ -442,6 +442,13 @@ var (
 	// 12:56 UTC." (Boss_Xiaoyin on X), which named no quota and read as a
 	// minute's rate limit, the key asked again every minute for a week.
 	plannedWords = lazyre.New(`(?i)quota|usage.?limit|(?:hit|reached) your .*limit|limit.{0,24}resets|per.?(day|week|month)|daily|weekly|monthly|` + allowanceSpent + `|额度|用量|使用上限|套餐|限额已用完`)
+	// shortBurstWords: a 429 saying usage or traffic spiked over a short
+	// span — SenseTime Raccoon's 200113 "短时间内使用量较高，请稍后再试"
+	// (#10845). Its "使用量" carries the substring "用量", which
+	// plannedWords and usedUpWords read as a plan's allowance used up,
+	// resting the account 15 minutes as out of quota and skipping the
+	// same-account 429 backoff retry (passing/busy).
+	shortBurstWords = lazyre.New(`短时间(?:内)?(?:使用量|用量|调用量?|请求量?)(?:较高|过高|过多|过大|太大|频繁)`)
 	// minuteWords: a 429 that names a window of a minute or less, or the
 	// rate itself — tokens or requests per minute, TPM, RPM — which some
 	// vendors call a quota all the same: Gemini's "You exceeded your
@@ -819,6 +826,12 @@ func failure(status int, body []byte) string {
 		// a limit per minute, whatever it calls itself: back in a
 		// minute, not a plan used up (minuteWords)
 		return failRate
+	case status == 429 && shortBurstRate(body):
+		// a short-window usage/traffic spike ("短时间内使用量较高，请稍后再试",
+		// #10845): its "使用量" contains "用量" (plannedWords/usedUpWords), but
+		// with no reset time, balance or plan-limit words beside it, it is a
+		// transient rate limit, not an exhausted quota
+		return failRate
 	case status == 429 && !creditWords.Match(body) && backSoon(body):
 		// back within a wait a provider's patience can cover, as it says
 		// itself, whatever else it says: a LAN aggregator's "Usage has
@@ -865,6 +878,19 @@ func concurrentLimit(status int, body []byte) bool {
 func minuteRate(body []byte) bool {
 	body = urlWords.ReplaceAll(body, nil)
 	return minuteWords.Match(body) && !longWords.Match(body) && !brokeWords.Match(body)
+}
+
+// shortBurstRate says a 429's words name a short-window usage or traffic
+// spike (shortBurstWords), not a balance spent or a plan's allowance used
+// up. The phrase itself is stripped before checking plan/long words so its
+// "使用量" isn't mistaken for a plan's "用量", while any real quota, reset
+// or balance wording beside it still wins.
+func shortBurstRate(body []byte) bool {
+	if !shortBurstWords.Match(body) {
+		return false
+	}
+	rest := shortBurstWords.ReplaceAll(urlWords.ReplaceAll(body, nil), nil)
+	return !brokeWords.Match(rest) && !creditWords.Match(rest) && !plannedWords.Match(rest) && !longWords.Match(rest)
 }
 
 // dashScopeTokenRate: DashScope's (Model Studio's) 429 for the tokens

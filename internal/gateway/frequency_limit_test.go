@@ -197,3 +197,105 @@ func TestTPMWithBillingAdviceAskedAgain(t *testing.T) {
 		t.Errorf("tries %+v: want the first a rate limit, asked again", r.Tries)
 	}
 }
+
+// #10845: SenseTime Raccoon's 429 [200113] "短时间内使用量较高，请稍后再试"
+// contains the substring "用量" inside "使用量", which plannedWords and
+// usedUpWords misclassified as failQuota — skipping the same-account 429
+// retry and resting the account 15 minutes instead of a rate limit's minute.
+const raccoonShortBurst429 = `{"code":200113,"message":"商汤小浣熊: 短时间内使用量较高，请稍后再试 [200113] (HTTP 429)","type":"rate_limit_error"}`
+
+func TestShortBurstUsageIsRateLimit(t *testing.T) {
+	for body, want := range map[string]string{
+		raccoonShortBurst429: failRate,
+		`{"code":200113,"message":"短时间内使用量较高，请稍后再试"}`:                       failRate,
+		`{"error":{"message":"短时间用量过高，请稍后重试"}}`:                             failRate,
+		`{"error":{"message":"短时间内使用量较高，您的每日额度已用完"}}`:                       failQuota,
+		`{"error":{"message":"短时间内使用量较高，将在 2026-12-20 18:00:00 UTC+8 重置"}}`: failQuota,
+		`{"error":{"message":"短时间内使用量较高，积分余额不足，请充值"}}`:                      failCredit,
+	} {
+		if got := failure(429, []byte(body)); got != want {
+			t.Errorf("%s: failure = %s, want %s", body, got, want)
+		}
+		if got := busy(429, []byte(body)); got != (want == failRate) {
+			t.Errorf("%s: busy = %v, want %v", body, got, want == failRate)
+		}
+		if _, ok := passing(429, http.Header{}, []byte(body), 0); ok != (want == failRate) {
+			t.Errorf("%s: passing = %v, want %v", body, ok, want == failRate)
+		}
+	}
+	// a 403 saying the same is not a 429 rate limit
+	if got := failure(403, []byte(raccoonShortBurst429)); got == failRate {
+		t.Errorf("403: failure = %s, want non-rate", got)
+	}
+	// rests as a rate limit (~1m), not a 15m quota rest
+	old := allowances
+	defer func() { allowances = old }()
+	allowances = func(string) map[string]provider.Allowance { return nil }
+	s := &Server{}
+	c := candidate{p: provider.PluginAccountForTest("raccoon", "raccoon", "raccoon"), model: "sn-deepseek-v4-1-flash-1214", rest: "raccoon#a"}
+	clearRest(c.restKey())
+	t.Cleanup(func() { clearRest(c.restKey()) })
+	r := s.restAfter(c, 429, http.Header{}, []byte(raccoonShortBurst429))
+	if d := time.Until(r.Until); r.Why != failRate || r.By != "cooldown" || d > fallbackCooldown || d < fallbackCooldown-5*time.Second {
+		t.Fatalf("rests %v by %s (%s), want cooldown (rate) ~%v", d, r.By, r.Why, fallbackCooldown)
+	}
+}
+
+func TestShortBurst429RetriesInPlaceAndFailsOver(t *testing.T) {
+	// single provider: retries in place after the short-burst 429
+	u := &busyUpstream{replies: []busyReply{
+		{code: 429, body: raccoonShortBurst429},
+		{code: 200, body: anthropicAnswer},
+	}}
+	s := busyProvider(t, u)
+	was := retryPause
+	retryPause = 10 * time.Millisecond
+	t.Cleanup(func() { retryPause = was })
+	gw := httptest.NewServer(s.Handler())
+	t.Cleanup(gw.Close)
+	res, err := http.Post(gw.URL+"/v1/messages", "application/json", strings.NewReader(singleAsk(true)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || !strings.Contains(string(b), "message_stop") || u.asked() != 2 {
+		t.Fatalf("single retry: got %d %q, asked %d; %+v", res.StatusCode, string(b), u.asked(), lastRoute(s).Tries)
+	}
+	if r := lastRoute(s); len(r.Tries) != 2 || r.Tries[0].Fail != failRate || r.Tries[0].Again <= 0 {
+		t.Errorf("single retry tries = %+v, want try 0 failRate with Again > 0", r.Tries)
+	}
+
+	// two-key pool: fails over immediately to the second and rests the first as failRate
+	fresh(t)
+	var asked []string
+	poolUp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		k := r.Header.Get("Authorization")
+		asked = append(asked, k)
+		if k == "Bearer k1" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(429)
+			w.Write([]byte(raccoonShortBurst429))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"id":"ok","choices":[{"message":{"role":"assistant","content":"hi"}}]}`))
+	}))
+	t.Cleanup(poolUp.Close)
+	if err := provider.Save(provider.Provider{
+		ID: "rac", Name: "Raccoon", Chat: poolUp.URL, Key: "k1",
+		Keys:   []provider.KeyAccount{{Key: "k2", Name: "acct2"}},
+		Models: []string{"m"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s2 := New()
+	code, body := postAs(t, s2, "", `{"model":"rac/m","messages":[{"role":"user","content":"hi"}]}`)
+	if code != 200 || len(asked) != 2 || asked[0] != "Bearer k1" || asked[1] != "Bearer k2" {
+		t.Fatalf("failover: code %d body %s asked %v", code, body, asked)
+	}
+	r2 := lastRoute(s2)
+	if len(r2.Tries) != 2 || r2.Tries[0].Fail != failRate || r2.Tries[0].Rest == nil || r2.Tries[0].Rest.By != "cooldown" {
+		t.Fatalf("failover tries = %+v, want try 0 failRate rested by cooldown", r2.Tries)
+	}
+}
