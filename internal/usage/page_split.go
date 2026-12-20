@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -497,6 +496,9 @@ type pageDiskHead struct {
 	Cut      time.Time `json:"cut,omitzero"`
 	Since    time.Time `json:"since,omitzero"`
 	from, to int64
+	// cells is how many cells the page holds, so reading them makes
+	// their slice once
+	cells int
 }
 
 // pageDiskScanning, in tests, is told each time the file is scanned for
@@ -540,40 +542,190 @@ func pageDiskHeads(whole bool) ([]pageDiskHead, []byte) {
 }
 
 // scanPageDisk is where each page of b, the file's bytes, is; none when b
-// is not a list of pages, as a file that doesn't parse holds none.
+// is not a list of pages, as a file that doesn't parse holds none. A
+// json.Decoder copied the whole file into a buffer of its own, grown by
+// doubling (~17 MB for an 11 MB file), and parsed every page's cells
+// twice for their key: each page's bytes are now found by their brackets,
+// its cells counted on the way, and only the rest of the page is parsed.
+// Its cells are parsed when the page is read (pageDiskEntryAt).
 func scanPageDisk(b []byte) []pageDiskHead {
 	if pageDiskScanning != nil {
 		pageDiskScanning()
 	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	if t, err := dec.Token(); err != nil || t != json.Delim('[') {
+	i := jsonSpace(b, 0)
+	if i >= len(b) || b[i] != '[' {
 		return nil
 	}
 	var heads []pageDiskHead
-	for dec.More() {
-		from := dec.InputOffset()
-		for from < int64(len(b)) && (b[from] == ',' || b[from] == ' ' || b[from] == '\n' || b[from] == '\r' || b[from] == '\t') {
-			from++
+	var rest []byte
+	i = jsonSpace(b, i+1)
+	if i < len(b) && b[i] == ']' {
+		i++
+	} else {
+		for {
+			if i >= len(b) || b[i] != '{' {
+				return nil
+			}
+			h, ok := pageDiskHeadAt(b, i, &rest)
+			if !ok {
+				return nil
+			}
+			heads = append(heads, h)
+			i = jsonSpace(b, int(h.to))
+			if i < len(b) && b[i] == ',' {
+				i = jsonSpace(b, i+1)
+				continue
+			}
+			if i >= len(b) || b[i] != ']' {
+				return nil
+			}
+			i++
+			break
 		}
-		var h pageDiskHead
-		if dec.Decode(&h) != nil || from >= int64(len(b)) || b[from] != '{' {
-			return nil
-		}
-		h.from, h.to = from, dec.InputOffset()
-		heads = append(heads, h)
 	}
-	if t, err := dec.Token(); err != nil || t != json.Delim(']') {
-		return nil
-	}
-	if _, err := dec.Token(); err != io.EOF {
+	if jsonSpace(b, i) != len(b) {
 		return nil
 	}
 	return heads
 }
 
+// pageDiskHeadAt is the head of the page whose object opens at b[from],
+// parsed from the object less its cells member, which is only counted;
+// rest is room to put the object less its cells in.
+func pageDiskHeadAt(b []byte, from int, rest *[]byte) (pageDiskHead, bool) {
+	h := pageDiskHead{from: int64(from)}
+	cellsAt, cellsEnd := -1, -1
+	i := from + 1
+	for {
+		i = jsonSpace(b, i)
+		if i >= len(b) {
+			return h, false
+		}
+		if b[i] == '}' {
+			i++
+			break
+		}
+		if b[i] == ',' {
+			i++
+			continue
+		}
+		if b[i] != '"' {
+			return h, false
+		}
+		k := i
+		i = jsonEnd(b, i, nil)
+		if i < 0 {
+			return h, false
+		}
+		key := b[k:i]
+		if i = jsonSpace(b, i); i >= len(b) || b[i] != ':' {
+			return h, false
+		}
+		var n *int
+		if cellsAt < 0 && string(key) == `"cells"` {
+			n = &h.cells
+		}
+		if i = jsonEnd(b, jsonSpace(b, i+1), n); i < 0 {
+			return h, false
+		}
+		if n != nil {
+			cellsAt, cellsEnd = k, i
+		}
+	}
+	h.to = int64(i)
+	obj := b[from:i]
+	if cellsAt >= 0 {
+		head := bytes.TrimRight(b[from:cellsAt], " \t\r\n")
+		tail := bytes.TrimLeft(b[cellsEnd:i], " \t\r\n")
+		if len(head) > 1 {
+			if head[len(head)-1] != ',' {
+				return h, false
+			}
+			head = head[:len(head)-1] // its comma: tail has its own, or closes
+		} else if len(tail) > 0 && tail[0] == ',' {
+			tail = tail[1:]
+		}
+		*rest = append(append((*rest)[:0], head...), tail...)
+		obj = *rest
+	}
+	if json.Unmarshal(obj, &h) != nil {
+		return h, false
+	}
+	return h, true
+}
+
+// jsonSpace is the first byte from i of b that isn't JSON's whitespace.
+func jsonSpace(b []byte, i int) int {
+	for i < len(b) && (b[i] == ' ' || b[i] == '\n' || b[i] == '\r' || b[i] == '\t') {
+		i++
+	}
+	return i
+}
+
+// jsonEnd is where the JSON value at b[i] ends, by its quotes and
+// brackets, or -1 when b ends first; n, when given, is told how many
+// values an array or object at b[i] holds. What is between the brackets
+// is checked when it is parsed.
+func jsonEnd(b []byte, i int, n *int) int {
+	if i >= len(b) {
+		return -1
+	}
+	switch b[i] {
+	case '"':
+		for i++; i < len(b); i++ {
+			switch b[i] {
+			case '\\':
+				i++
+			case '"':
+				return i + 1
+			}
+		}
+		return -1
+	case '{', '[':
+	default:
+		for i < len(b) && b[i] != ',' && b[i] != '}' && b[i] != ']' && b[i] != ' ' && b[i] != '\n' && b[i] != '\r' && b[i] != '\t' {
+			i++
+		}
+		return i
+	}
+	depth, commas, any := 0, 0, false
+	for ; i < len(b); i++ {
+		switch c := b[i]; c {
+		case '"':
+			any = any || depth == 1
+			for i++; i < len(b) && b[i] != '"'; i++ {
+				if b[i] == '\\' {
+					i++
+				}
+			}
+		case '{', '[':
+			any = any || depth == 1
+			depth++
+		case '}', ']':
+			if depth--; depth == 0 {
+				if n != nil && any {
+					*n = commas + 1
+				}
+				return i + 1
+			}
+		case ',':
+			if depth == 1 {
+				commas++
+			}
+		case ' ', '\n', '\r', '\t':
+		default:
+			any = any || depth == 1
+		}
+	}
+	return -1
+}
+
 // pageDiskEntryAt is the page of the file's bytes b that h names.
 func pageDiskEntryAt(b []byte, h pageDiskHead) (pageDiskEntry, bool) {
 	var e pageDiskEntry
+	if h.cells > 0 && h.to <= int64(len(b)) && h.cells <= int(h.to-h.from)/2 {
+		e.Cells = make([]pageDiskCell, 0, h.cells) // grown by doubling, ~2× the cells' room went
+	}
 	if h.to > int64(len(b)) || json.Unmarshal(b[h.from:h.to], &e) != nil || e.Key != h.Key {
 		return pageDiskEntry{}, false
 	}
@@ -671,7 +823,7 @@ func pageDiskWrite(key string, cut, since time.Time, part *chunkPart) error {
 	// the other pages' bytes as the file has them, after this one
 	b := make([]byte, 0, len(first)+len(old)+2)
 	b = append(append(b, '['), first...)
-	kept := []pageDiskHead{{Key: e.Key, Cut: e.Cut, Since: e.Since, from: 1, to: int64(len(b))}}
+	kept := []pageDiskHead{{Key: e.Key, Cut: e.Cut, Since: e.Since, from: 1, to: int64(len(b)), cells: len(e.Cells)}}
 	for _, h := range heads {
 		if h.Key == key || len(kept) >= pageDiskPages {
 			continue

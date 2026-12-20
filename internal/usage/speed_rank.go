@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"math"
@@ -80,7 +81,15 @@ func (h speedHist) MarshalJSON() ([]byte, error) {
 	return append(out, '}'), nil
 }
 
+// UnmarshalJSON reads what MarshalJSON wrote straight into the bins: a
+// map first took most of a page file's read (~13 MB for an 11 MB file),
+// one for every cell's speeds. Anything else, a map's order or spaces,
+// is read through the map.
 func (h *speedHist) UnmarshalJSON(b []byte) error {
+	if out, ok := readHist(b); ok {
+		*h = out
+		return nil
+	}
 	var m map[uint16]uint32
 	if err := json.Unmarshal(b, &m); err != nil {
 		return err
@@ -92,6 +101,49 @@ func (h *speedHist) UnmarshalJSON(b []byte) error {
 	slices.SortFunc(out, func(a, b histCount) int { return cmp.Compare(a.bin, b.bin) })
 	*h = out
 	return nil
+}
+
+// readHist is b as MarshalJSON writes it, bins rising, or false.
+func readHist(b []byte) (speedHist, bool) {
+	if len(b) < 2 || b[0] != '{' || b[len(b)-1] != '}' {
+		return nil, false
+	}
+	out := make(speedHist, 0, bytes.Count(b, []byte{':'}))
+	i, end := 1, len(b)-1
+	digits := func(limit uint64) (uint64, bool) {
+		at := i
+		var v uint64
+		for i < end && b[i] >= '0' && b[i] <= '9' {
+			if v = v*10 + uint64(b[i]-'0'); v > limit {
+				return 0, false
+			}
+			i++
+		}
+		return v, i > at && (b[at] != '0' || i-at == 1)
+	}
+	for i < end {
+		if len(out) > 0 {
+			if b[i] != ',' {
+				return nil, false
+			}
+			i++
+		}
+		if i >= end || b[i] != '"' {
+			return nil, false
+		}
+		i++
+		bin, ok := digits(math.MaxUint16)
+		if !ok || i+1 >= end || b[i] != '"' || b[i+1] != ':' {
+			return nil, false
+		}
+		i += 2
+		n, ok := digits(math.MaxUint32)
+		if !ok || len(out) > 0 && out[len(out)-1].bin >= uint16(bin) {
+			return nil, false
+		}
+		out = append(out, histCount{uint16(bin), uint32(n)})
+	}
+	return out, true
 }
 
 const (
