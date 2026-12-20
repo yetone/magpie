@@ -474,6 +474,9 @@ func (s *Server) nativeAny(w http.ResponseWriter, r *http.Request, p provider.Pr
 		}
 	}
 	stampUA(ctx, p, req.Header)
+	if v := commandCodeSession(p, r.Header, body, "", ""); v != "" {
+		req.Header.Set(provider.CommandCodeSessionHeader, v)
+	}
 	if err := p.Sign(ctx, req, proto, body); err != nil {
 		fail(http.StatusBadGateway, err.Error())
 		return

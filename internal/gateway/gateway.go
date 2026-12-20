@@ -7263,6 +7263,28 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			skipped = append(skipped, c.label()+": "+call.Error)
 			continue
 		}
+		if !last && hw.failed() && (hw.sessionRequired || sessionIDRequired(hw.code(), hw.errBody())) {
+			// Command Code refused the request for lacking a session id (#10934):
+			// another provider in the group may answer, and neither the key nor
+			// the account is at fault, so none rests and other candidates on the
+			// same provider are asked last.
+			if other == nil {
+				other = &Try{Status: call.Status, Error: call.Error, errType: call.Usage.ErrType}
+			}
+			try.Fail = failOther
+			s.trace.update(tr, func(t *Route) { t.Tries[len(t.Tries)-1] = try })
+			skipped = append(skipped, c.label()+": "+call.Error)
+			var same, diff []candidate
+			for _, x := range cands[i+1:] {
+				if x.p.ID == c.p.ID {
+					same = append(same, x)
+				} else {
+					diff = append(diff, x)
+				}
+			}
+			copy(cands[i+1:], append(diff, same...))
+			continue
+		}
 		if !last && hw.failed() && hw.wantWhole && strings.HasPrefix(hw.failMsg, incompleteReply) {
 			// a summary the model cut short — its output limit reached —
 			// is the model's doing, not the account's: the next is asked,
@@ -7907,7 +7929,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// ends when it would
 			// WorkBuddy's 400 11133 is the model's moment, and rests
 			// nobody here either (wbModelState)
-			if (try.Fail == failVerify || try.Fail == failRestricted || strictAlone && try.Rest == nil) && !held && !heldRestricted && !hw.modelState {
+			if (try.Fail == failVerify || try.Fail == failRestricted || strictAlone && try.Rest == nil) && !held && !heldRestricted && !hw.modelState && !hw.sessionRequired {
 				// the last one left rests too, for the app to show and the
 				// next requests to be held
 				rest := s.restAfter(c, call.Status, hw.header, []byte(call.Error))
@@ -8754,7 +8776,8 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 	// derived only for a provider that sends it: Mistral's affinity, or a
 	// header or extraBody value naming it. Elsewhere nothing reads it: an
 	// empty Session expands nowhere (provider.SentHeaders)
-	conv := provider.Conversation{Session: sessionOf(in), Subagent: subOf(in)}
+	namedSession := sessionOf(in)
+	conv := provider.Conversation{Session: namedSession, Subagent: subOf(in)}
 	if conv.Session == "" && (isMistral(p) || p.NamesConversation(ctx)) {
 		conv.Session = conversationID(in, body)
 	}
@@ -8865,6 +8888,9 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 	req.Header.Set("User-Agent", userAgentFor(p, orcaUAAsTUI(ua)))
 	if v := mistralAffinity(p, in, conv.Session); v != "" {
 		req.Header.Set(mistralAffinityHeader, v)
+	}
+	if v := commandCodeSession(p, in, body, namedSession, conv.Session); v != "" {
+		req.Header.Set(provider.CommandCodeSessionHeader, v)
 	}
 	if to == provider.Anthropic {
 		req.Header.Set("anthropic-version", "2023-06-01")
@@ -12354,6 +12380,37 @@ func mistralAffinity(p provider.Provider, in http.Header, session string) string
 	return hex.EncodeToString(sum[:16])
 }
 
+// commandCodeSession returns the CommandCode-Session-Id header value for an
+// API-key request to Command Code's Provider API (#10934): the caller's own
+// CommandCode-Session-Id, else any agent session header (sessionOf, then
+// OpenCode 2's x-opencode-session-id), else the request body's
+// prompt_cache_key, else the deterministic conversation id derived from the
+// opening turn. Normalized to printable ASCII 1..256 chars. Empty for other
+// providers and subscription plugins. User-configured provider headers run
+// after this in Sign and win.
+func commandCodeSession(p provider.Provider, in http.Header, body []byte, namedSession, convSession string) string {
+	if !p.IsCommandCodeAPI() {
+		return ""
+	}
+	if v := provider.CommandCodeSessionValue(in.Get(provider.CommandCodeSessionHeader)); v != "" {
+		return v
+	}
+	seed := namedSession
+	if seed == "" {
+		seed = sessionOf(in)
+	}
+	if seed == "" {
+		seed = strings.TrimSpace(in.Get("x-opencode-session-id"))
+	}
+	if seed == "" {
+		seed = strings.TrimSpace(topGet(body, "prompt_cache_key").String())
+	}
+	if seed == "" {
+		seed = cmp.Or(convSession, conversationID(in, body))
+	}
+	return provider.CommandCodeSessionValue(seed)
+}
+
 // withMistralCacheKey gives a Chat or Responses body bound for Mistral the
 // prompt_cache_key Mistral routes a conversation by to where its prompt is
 // cached (daoche_wuzui on X: poor cache hits). The key is a hash of the
@@ -14160,7 +14217,7 @@ func developerAsSystem(body []byte) []byte {
 var sessionHeaders = canonicalKeys(
 	"x-opencode-session", "x-session-affinity", "x-session-id",
 	"session_id", "session-id", "x-claude-code-session-id",
-	"x-conversation-id", "x-deepseek-harness-session-id",
+	"x-conversation-id", "x-deepseek-harness-session-id", "agent-session-id",
 	"x-mavis-session-id", grokSessionHeader, claudeSessionHeader,
 )
 

@@ -2374,6 +2374,9 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 	if wbModelState(c.p, status, body) {
 		return modelMoment(why, status, now)
 	}
+	if sessionIDRequired(status, body) {
+		return modelMoment(why, status, now)
+	}
 	if status == http.StatusBadGateway && bodyHas(body, openCodeBare) {
 		// OpenCode's bare 400 (openCodeBareRefusal, #3740) is about the
 		// request, not the key: the key's other requests go through, so

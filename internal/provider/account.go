@@ -260,6 +260,9 @@ func (p Provider) Sign(ctx context.Context, req *http.Request, proto Protocol, b
 	// OpenCode's gateway routes nothing that names no session; the user's
 	// own header, below, still has the last word
 	OpenCodeSession(req.Header, req.URL.String())
+	// Command Code's Provider API requires a session id on every call
+	// (#10934); a conversation's is set before Sign, user headers after
+	CommandCodeSession(req.Header, p, req.URL.String())
 	if p.IsVertex() {
 		// a Google token, which goes nowhere but the project's own address (a key,
 		// nowhere but where the provider is asked)

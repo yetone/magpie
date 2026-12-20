@@ -357,6 +357,15 @@ func (p Provider) listHeaders() map[string]string {
 // user set one on the provider.
 func (p Provider) listHeadersAt(u string) map[string]string {
 	h := p.listHeaders()
+	if p.Account == nil && !p.IsPlugin() && (p.Preset == "commandcode" || CommandCodeURL(u)) {
+		if !slices.ContainsFunc(slices.Collect(maps.Keys(h)), func(k string) bool { return strings.EqualFold(k, CommandCodeSessionHeader) }) {
+			h = maps.Clone(h)
+			if h == nil {
+				h = map[string]string{}
+			}
+			h[CommandCodeSessionHeader] = OwnConversation("magpie-").Session
+		}
+	}
 	if !OpenCodeURL(u) {
 		return h
 	}

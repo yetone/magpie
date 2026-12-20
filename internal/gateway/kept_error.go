@@ -59,6 +59,9 @@ func writeVendorErrorFrom(w http.ResponseWriter, proto, upstream provider.Protoc
 		// the agent's shape drops WorkBuddy's code, which says whether
 		// another member may answer (wbModelState, #8096)
 		h.modelState = h.modelState || wbModelState(p, res.StatusCode, body)
+		// protocol translation drops Command Code's error.code
+		// ("session_id_required", #10934) when rewriting the error envelope
+		h.sessionRequired = h.sessionRequired || sessionIDRequired(res.StatusCode, body)
 	} else {
 		msg = told
 	}
