@@ -37,10 +37,11 @@ type cindyEndpoint struct {
 }
 
 // CindyLink is the link that adds the gateway at url to Cindy as the
-// provider Magpie, keyed and path-scoped (/agent/cindy, #10918) so that
-// its /v1/models and chat requests are identified and filtered as Cindy's.
+// provider Magpie, keyed and at the address that names it (/agent/cindy,
+// keyedAgentURL, #10918) so that its /v1/models and chat requests are
+// identified and filtered as Cindy's.
 func CindyLink(url string) string {
-	base := gateway.AgentURL(url, "cindy")
+	base := keyedAgentURL(url, "cindy")
 	v1 := base + "/v1"
 	models := v1 + "/models"
 	payload := struct {

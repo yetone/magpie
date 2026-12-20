@@ -134,7 +134,7 @@ func keyedAgentURL(gw, id string) string {
 // namedAtPath are the agents keyedAgentURL is called for: magpie writes
 // each of them the address that names it, <gateway>/agent/<id>/v1
 // (TestNamedAtPathListsEveryAgentURL keeps the list to the calls).
-var namedAtPath = []string{"craft-agents", "infinitary", "obsidian", "openbot", "popagent", "tinycast"}
+var namedAtPath = []string{"cindy", "craft-agents", "infinitary", "obsidian", "openbot", "popagent", "tinycast"}
 
 // V1 is the /v1 address magpie writes for a, with no key in it: at the
 // gateway as a reaches it (Gateway: a WSL distro's way to it), gw when it

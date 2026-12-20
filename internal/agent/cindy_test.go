@@ -47,6 +47,8 @@ func TestCindyLink(t *testing.T) {
 	}
 	if a := cindy(); !a.ListsModels {
 		t.Fatal("cindy().ListsModels = false, want true")
+	} else if got := a.V1("http://127.0.0.1:3425"); got != wantV1 {
+		t.Fatalf("cindy().V1 = %q, want %q: magpie models cindy prints the address the link gives", got, wantV1)
 	}
 }
 
