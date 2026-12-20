@@ -136,6 +136,18 @@ func (l *liveRow) totals() (bytes, content, contentAt int64) {
 	return l.bytes, l.counter.total, l.contentAt
 }
 
+// tokens is the reply's content so far as output tokens, at its model's
+// learned rate: 0 before it has one, or before content (liveRates).
+func (l *liveRow) tokens() int64 {
+	if l == nil {
+		return 0
+	}
+	l.mu.Lock()
+	content, provider, model := l.counter.total, l.provider, l.model
+	l.mu.Unlock()
+	return int64(liveRates.estimate(provider, model, content))
+}
+
 // routed names the provider and model of the try about to answer: after a
 // fallback it is another than the first.
 func (l *liveRow) routed(provider, model string) {

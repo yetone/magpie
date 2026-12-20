@@ -4,6 +4,7 @@ package gui
 
 import (
 	"bytes"
+	"embed"
 	"image"
 	"image/png"
 	"io/fs"
@@ -15,10 +16,15 @@ import (
 // frames were cut off at the sides.
 func TestTrayIconSize(t *testing.T) {
 	files := map[string][]byte{"tray.png": trayIcon}
-	names, _ := fs.Glob(trayFlap, "trayflap/*.png")
-	for _, n := range names {
-		b, _ := trayFlap.ReadFile(n)
-		files[n] = b
+	for _, frames := range []embed.FS{trayFlap, trayLoop} {
+		names, _ := fs.Glob(frames, "*/*.png")
+		for _, n := range names {
+			b, _ := frames.ReadFile(n)
+			files[n] = b
+		}
+	}
+	if len(files) < 1+29+12 {
+		t.Fatalf("%d tray images, want the still bird, the flap's and the beat's", len(files))
 	}
 	for n, b := range files {
 		img, err := png.Decode(bytes.NewReader(b))

@@ -10,6 +10,7 @@
 //
 //	go run build/icon/gen.go tray internal/gui/tray.png     # 44px black template icon (macOS menu bar)
 //	go run build/icon/gen.go tray-flap internal/gui/trayflap # its frames when clicked (a size after the folder for a bigger look)
+//	go run build/icon/gen.go tray-loop internal/gui/trayloop # its wingbeat, looped while requests are in flight
 //	go run build/icon/gen.go tray-linux internal/gui/traylinux # the Linux tray's bird, one PNG for each size a bar asks for
 //	go run build/icon/gen.go app 64 internal/gui/icon.png   # app icon at a given size
 //	go run build/icon/gen.go win 256 build/windows/icon-256.png # the Windows tile, filling its square
@@ -53,6 +54,12 @@ func main() {
 	case len(os.Args) == 4 && os.Args[1] == "tray-flap":
 		n, _ := strconv.Atoi(os.Args[3])
 		if err := trayFlap(os.Args[2], n); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	case len(os.Args) == 3 && os.Args[1] == "tray-loop":
+		if err := trayFrames(os.Args[2], "loop", 44, loopFrames, 0, loopWing, loopTail, loopBob); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -359,18 +366,34 @@ var (
 	wingKeys = []key{{0, 0}, {.12, 10}, {.26, -3}, {.40, 8}, {.56, -2}, {.72, 3}, {1, 0}}
 	tailKeys = []key{{0, 0}, {.18, 16}, {.36, -7}, {.54, 9}, {.72, -3}, {.86, 2}, {1, 0}}
 	bobKeys  = []key{{0, 0}, {.18, -4}, {.40, 2}, {.62, -1}, {1, 0}}
+	// The wingbeat looped while requests are in flight (internal/gui's
+	// traybusy.go): one even beat, wing up and back a little past rest,
+	// tail and body following, that ends where it starts, so it repeats
+	// with no seam. loopFrames frames, loop-00.png (the still bird's pose)
+	// to loop-11.png; the GUI plays them faster or slower as the gateway's
+	// output goes, so the drawing sets no time of its own.
+	loopWing = []key{{0, 0}, {.32, 18}, {.68, -6}, {1, 0}}
+	loopTail = []key{{0, 0}, {.38, 10}, {.74, -4}, {1, 0}}
+	loopBob  = []key{{0, 0}, {.32, -3}, {.72, 1}, {1, 0}}
 	// transform-origin, in the viewBox
 	wingAt, tailAt, bobAt = [2]float64{30, 19.8}, [2]float64{14, 22}, [2]float64{26, 38}
 )
+
+const loopFrames = 12
 
 // trayFlap writes the frames the tray icon plays when it is clicked,
 // flap-01.png on, one every flapEvery of the animation, the still bird at
 // both ends left out. Each is hinted as tray() is: moved as far onto the
 // grid, and each piece's rim as wide, so the ring doesn't thin as it flaps.
 func trayFlap(dir string, S int) error {
+	return trayFrames(dir, "flap", S, int(math.Round(flapSecs/flapEvery)), 1, wingKeys, tailKeys, bobKeys)
+}
+
+// trayFrames writes frames from to n-1 of n, each at its fraction of an
+// animation keyed by wingK, tailK and bobK, as <name>-NN.png at S px.
+func trayFrames(dir, name string, S, n, from int, wingK, tailK, bobK []key) error {
 	bird := parse(smallSVG)
 	body, tail, wing := parse(`d="`+clipBody+`"`), parse(`d="`+clipTail+`"`), parse(`d="`+clipWing+`"`)
-	n := int(math.Round(flapSecs / flapEvery))
 	const ss = 8
 	k := float64(S) / 44
 	off := float64(S) / 2 * (1 - trayK)
@@ -381,9 +404,9 @@ func trayFlap(dir string, S int) error {
 	}
 	sx, sy = (sx-off)/k, (sy-off)/k // in the drawing's units
 	rim := h.rim * ss
-	for f := 1; f < n; f++ {
+	for f := from; f < n; f++ {
 		t := float64(f) / float64(n)
-		bob, tl, wg := keyed(bobKeys, t), keyed(tailKeys, t), keyed(wingKeys, t)
+		bob, tl, wg := keyed(bobK, t), keyed(tailK, t), keyed(wingK, t)
 		// each piece is the bird and its clip path both turned as CSS turns
 		// the piece's group: the bob outside, the piece's own turn inside
 		m := func(rings [][][2]float64, at [2]float64, deg float64) []bool {
@@ -426,7 +449,7 @@ func trayFlap(dir string, S int) error {
 				img.SetNRGBA(px, py, color.NRGBA{0, 0, 0, uint8(float64(hit)/(ss*ss)*255 + 0.5)})
 			}
 		}
-		out, err := os.Create(fmt.Sprintf("%s/flap-%02d.png", dir, f))
+		out, err := os.Create(fmt.Sprintf("%s/%s-%02d.png", dir, name, f))
 		if err != nil {
 			return err
 		}

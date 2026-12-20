@@ -46,6 +46,12 @@ var trayIcon []byte // black glyph, tinted by the macOS menu bar
 //go:embed trayflap/*.png
 var trayFlap embed.FS
 
+// trayLoop is the bird's wingbeat, looped while requests are in flight
+// (traybusy.go; build/icon/gen.go tray-loop).
+//
+//go:embed trayloop/*.png
+var trayLoop embed.FS
+
 // winTrayIcon is the tile for Windows' tray, at each size it asks for
 // (build/icon/gen.go win-ico): filling its square as the icons beside it
 // do, where the Mac's tile with its clear margin looked a size smaller.
@@ -86,10 +92,12 @@ type host struct {
 	// click in it doesn't start another over it
 	flapping atomic.Bool
 	// birdActive is set while the bird is held to show requests in flight
-	// (traybusy.go), which a flap ends on and the menu bar's cards draw;
-	// birdMu orders setting it, busyMu starting and stopping what follows
+	// (traybusy.go, under Reduce Motion), birdBeat while it beats, to the
+	// frame shown, which a flap ends on and the menu bar's cards draw;
+	// birdMu orders setting them, busyMu starting and stopping what follows
 	// them (busyStop closed stops it, busyDone closed once it has)
 	birdActive         atomic.Bool
+	birdBeat           atomic.Pointer[[]byte]
 	birdMu, busyMu     sync.Mutex
 	busyStop, busyDone chan struct{}
 
@@ -937,7 +945,8 @@ func instanceID() string {
 
 // flap plays trayFlap on the tray icon, a frame every 30ms as they were
 // drawn — the .9s of the header logo's flap — and ends on the bird at
-// rest: still, or held while requests are in flight (restFrame).
+// rest: still, or beating or held while requests are in flight
+// (restFrame).
 func (h *host) flap() {
 	if !h.flapping.CompareAndSwap(false, true) {
 		return

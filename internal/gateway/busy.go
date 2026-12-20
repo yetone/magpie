@@ -53,6 +53,37 @@ func (s *Server) Busy() Busy {
 // Requests), read from its counter alone: no lock a request takes.
 func (s *Server) InFlight() int { return int(s.inFlight.Load()) }
 
+// Output is the reply tokens the gateway has written to the agents so
+// far, estimated from each reply's content at its model's learned rate
+// (liveRates), the replies ended included: a count that grows as replies
+// stream, so two reads a second apart are the tokens a second between
+// them, all in flight together. Rated is whether a reply in flight has
+// written tokens at a known rate; before one has (none written yet, or a
+// model with no rate learned), Output says nothing of the pace, and the
+// Mac's menu bar bird beats by the requests in flight instead
+// (gui/traybusy.go). It is read once a second at most, while requests
+// are in flight; a request pays nothing for it but an estimate as it
+// ends.
+func (s *Server) Output() (tokens int64, rated bool) {
+	s.active.mu.Lock()
+	tokens = s.active.ended
+	ls := make([]*liveRow, 0, len(s.active.m))
+	for _, f := range s.active.m {
+		if l := f.live.Load(); l != nil {
+			ls = append(ls, l)
+		}
+	}
+	// read under mu: a reply that ends meanwhile is counted once
+	for _, l := range ls {
+		if t := l.tokens(); t > 0 {
+			tokens += t
+			rated = true
+		}
+	}
+	s.active.mu.Unlock()
+	return tokens, rated
+}
+
 // awakeState is what awake.Keep holds sleep off for: the agents' requests
 // in flight and when the last ended, the turns running a tool their last
 // reply asked for, and whether other computers reach the gateway — shared

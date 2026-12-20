@@ -3,6 +3,7 @@
 package gui
 
 import (
+	"io/fs"
 	"runtime"
 	"time"
 
@@ -10,25 +11,44 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 )
 
-// trayActiveBird is the bird held while requests are in flight: the flap's
-// frame furthest from the still bird, wing up and tail cocked, so the
-// template icon reads as another pose at the menu bar's size.
+// trayActiveBird is the bird held while requests are in flight under
+// Reduce Motion: the click flap's frame furthest from the still bird, wing
+// up and tail cocked, so the template icon reads as another pose at the
+// menu bar's size.
 var trayActiveBird = func() []byte {
 	b, _ := trayFlap.ReadFile("trayflap/flap-04.png")
 	return b
 }()
 
-// restFrame is the bird to show when it isn't flapping.
+// trayLoopBirds are the beat looped while requests are in flight
+// (build/icon/gen.go tray-loop), loop-00 (the still bird's pose) first.
+// Template images, as every frame of the bird: the menu bar colours them.
+var trayLoopBirds = func() [][]byte {
+	names, _ := fs.Glob(trayLoop, "trayloop/*.png")
+	out := make([][]byte, 0, len(names))
+	for _, n := range names {
+		if b, err := trayLoop.ReadFile(n); err == nil {
+			out = append(out, b)
+		}
+	}
+	return out
+}()
+
+// restFrame is the bird to show when the click's flap isn't playing: the
+// beat's frame now, the held pose, or the still bird.
 func (h *host) restFrame() []byte {
+	if b := h.birdBeat.Load(); b != nil {
+		return *b
+	}
 	if h.birdActive.Load() {
 		return trayActiveBird
 	}
 	return trayIcon
 }
 
-// restBird shows restFrame, unless a flap is playing, which ends on it.
-// Under birdMu, read inside it, so of two set at once the newest pose is
-// the one left.
+// restBird shows restFrame, unless the click's flap is playing, which ends
+// on it. Under birdMu, read inside it, so of two set at once the newest
+// pose is the one left.
 func (h *host) restBird() {
 	if h.flapping.Load() {
 		return
@@ -72,24 +92,37 @@ func (h *host) followTrayBusy() {
 }
 
 // busyEnv is the real clock, the gateway this process serves, Reduce
-// Motion and the menu bar's bird.
+// Motion and the menu bar's bird, which a frame is set on at most every
+// busyPaceFrame[paceFast] while it beats.
 func (h *host) busyEnv() busyEnv {
 	return busyEnv{
-		now: time.Now,
+		frames: len(trayLoopBirds),
+		now:    time.Now,
 		timer: func(d time.Duration) (<-chan time.Time, func()) {
 			t := time.NewTimer(d)
 			return t.C, func() { t.Stop() }
 		},
-		busy: func() bool {
+		n: func() int {
 			gw := served.Load()
-			return gw != nil && gw.InFlight() > 0
+			if gw == nil {
+				return 0
+			}
+			return gw.InFlight()
+		},
+		out: func() (int64, bool) {
+			gw := served.Load()
+			if gw == nil {
+				return 0, false
+			}
+			return gw.Output()
 		},
 		reduce: func() bool { return settings.Shared().ReduceMotion || systemReduceMotion() },
-		act: func(a busyAct) {
-			h.birdActive.Store(a != busyStill)
-			if a == busyFlap {
-				go h.flap()
-				return
+		act: func(d busyDo) {
+			h.birdActive.Store(d.act == busyHeld)
+			if d.act == busyFrame && d.frame < len(trayLoopBirds) {
+				h.birdBeat.Store(&trayLoopBirds[d.frame])
+			} else {
+				h.birdBeat.Store(nil)
 			}
 			h.restBird()
 		},

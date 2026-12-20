@@ -7,103 +7,229 @@ import (
 )
 
 // The Mac's menu bar bird shows whether the gateway has requests in flight
-// (normalcoder_ on X: without opening Routing to see). Agents keep
-// requests in flight for hours, so it stays calm: one flap as activity
-// starts after the bird has been still a while, then the bird held as at
-// the top of its flap (wing up, tail cocked) for as long as anything is in
-// flight, and the still bird again once nothing is. A held pose answers
-// "is anything running?" at any glance, where a flap repeated every few
-// seconds is missed between flaps and is motion that never ends. With
-// Reduce Motion (the system's or Settings') it is the held pose alone.
-// Settings › Tray icon shows requests in progress
+// (normalcoder_ on X: without opening Routing to see). While anything is
+// in flight it beats its wing in a loop, trayloop's frames, and the beat
+// follows the load: slow, medium or fast as the replies' tokens a second
+// go, or as the requests in flight go before any reply has said its rate.
+// A single flap and then a held pose, as it was first, went unnoticed
+// (normalcoder_ again). The fast beat is the most it ever goes, so many
+// agents at once never make it strobe. With Reduce Motion (the system's
+// or Settings') it is the held pose alone, at the top of the click's flap
+// (wing up, tail cocked). Settings › Tray icon shows requests in progress
 // (settings.TrayNoActivity) turns it off, and then nothing of it runs.
+//
+// It costs nothing idle: a frame is set on a timer only while the bird
+// beats, and the gateway tells the two edges, the first request in flight
+// and the last ended, so no clock runs between them.
 const (
 	// busyShowAfter: a request ended sooner never shows
 	busyShowAfter = 300 * time.Millisecond
-	// busySettle: the held pose stays this long after the last request
+	// busySettle: the bird beats on this long after the last request
 	// ends, so an agent's step between two requests (a quick tool) doesn't
-	// blink it
+	// stop it; then it finishes the beat and is still
 	busySettle = 2 * time.Second
-	// busyFlapRest: activity flaps the bird only when it has been still
-	// this long
-	busyFlapRest = 30 * time.Second
+	// busyRateEvery: the tokens a second are measured over this long at
+	// least, read as a beat starts: a beat is shorter, and a rate over a
+	// fraction of a second is the network's bursts
+	busyRateEvery = time.Second
 )
+
+// busyPace is how fast the bird beats.
+type busyPace int
+
+const (
+	paceSlow busyPace = iota
+	paceMedium
+	paceFast // the most: anything over it is it (busyPaceFrame)
+)
+
+// busyPaceFrame is how long a frame of the beat shows at each pace: of
+// trayloop's 12, a beat a 1.2s, 0.84s or 0.6s. Fast is the clamp; nothing
+// beats quicker, at any load.
+var busyPaceFrame = [...]time.Duration{
+	paceSlow:   100 * time.Millisecond,
+	paceMedium: 70 * time.Millisecond,
+	paceFast:   50 * time.Millisecond,
+}
+
+// The pace by the replies' tokens a second (all in flight together): one
+// reply of a model writing at a usual 50-100 a second is medium, a fast
+// model or several agents at once fast, a reply that has stopped writing
+// (its model thinking) slow. Before a reply says its rate, by the requests
+// in flight: one slow, two or three medium, more fast.
+const (
+	paceMediumRate  = 30  // tokens a second
+	paceFastRate    = 120 // tokens a second
+	paceMediumCount = 2
+	paceFastCount   = 4
+)
+
+func paceForRate(perSec float64) busyPace {
+	switch {
+	case perSec >= paceFastRate:
+		return paceFast
+	case perSec >= paceMediumRate:
+		return paceMedium
+	}
+	return paceSlow
+}
+
+func paceForCount(n int) busyPace {
+	switch {
+	case n >= paceFastCount:
+		return paceFast
+	case n >= paceMediumCount:
+		return paceMedium
+	}
+	return paceSlow
+}
 
 // busyAct is what the bird is told to do.
 type busyAct int
 
 const (
-	busyNone   busyAct = iota
-	busyStill          // the still bird
-	busyActive         // the held pose
-	busyFlap           // a flap, ending on the held pose
+	busyNone  busyAct = iota
+	busyStill         // the still bird
+	busyHeld          // the held pose: Reduce Motion
+	busyFrame         // a frame of the beat (busyDo.frame)
 )
+
+// busyDo is an act, with the frame for busyFrame.
+type busyDo struct {
+	act   busyAct
+	frame int
+}
+
+// busyOutput is the gateway's reply tokens written so far (a count that
+// only grows, the replies ended included), and whether a reply in flight
+// has written tokens at a rate the gateway knows (gateway.Server.Output).
+type busyOutput func() (tokens int64, rated bool)
 
 // trayBusyState is what the bird shows of requests in flight, stepped on
 // each edge the gateway tells (gateway.OnBusyEdge) and each wake it asks
 // for; it reads no clock of its own.
 type trayBusyState struct {
-	active  bool      // the held pose is shown
-	since   time.Time // when requests were first seen in flight, while it isn't
-	idleAt  time.Time // when none were first seen in flight, while it is
-	stillAt time.Time // when the bird last went still; zero before it was ever held
+	frames int // the beat's frames, trayloop's
+
+	active bool      // the bird shows requests in flight: beating, or held
+	held   bool      // held, under Reduce Motion
+	since  time.Time // when requests were first seen in flight, while not active
+	idleAt time.Time // when none were first seen in flight, while active
+	frame  int       // the beat's next frame; 0, the still bird's pose, starts one
+	due    time.Time // when it is shown
+	pace   busyPace  // the beat's
+	// the output read as the pace was last measured, and when
+	readAt  time.Time
+	readTok int64
 }
 
-// step is what the bird does at now with requests in flight (busy) or not,
-// and when to look again, zero for not until the next edge.
-func (s *trayBusyState) step(now time.Time, busy, reduce bool) (busyAct, time.Time) {
+// step is what the bird does at now with n requests in flight, and when to
+// look again, zero for not until the next edge. out and reduce are read as
+// a beat starts, not on each frame.
+func (s *trayBusyState) step(now time.Time, n int, out busyOutput, reduce func() bool) (busyDo, time.Time) {
+	busy := n > 0
 	if busy {
 		s.idleAt = time.Time{}
-		if s.active {
-			return busyNone, time.Time{}
+	} else {
+		s.since = time.Time{}
+	}
+	if !s.active {
+		if !busy {
+			return busyDo{}, time.Time{}
 		}
 		if s.since.IsZero() {
 			s.since = now
 		}
 		if at := s.since.Add(busyShowAfter); now.Before(at) {
-			return busyNone, at
+			return busyDo{}, at
 		}
-		s.active, s.since = true, time.Time{}
-		if reduce || (!s.stillAt.IsZero() && now.Sub(s.stillAt) < busyFlapRest) {
-			return busyActive, time.Time{}
-		}
-		return busyFlap, time.Time{}
+		s.active, s.held, s.since = true, false, time.Time{}
+		s.frame, s.due, s.readAt = 0, now, time.Time{}
 	}
-	s.since = time.Time{}
-	if !s.active {
-		return busyNone, time.Time{}
-	}
-	if s.idleAt.IsZero() {
+	if !busy && s.idleAt.IsZero() {
 		s.idleAt = now
 	}
-	if at := s.idleAt.Add(busySettle); now.Before(at) {
-		return busyNone, at
+	settled := !busy && !now.Before(s.idleAt.Add(busySettle))
+	// Reduce Motion is read while held and as a beat starts, not on every
+	// frame: turned on mid-beat, the beat ends first
+	if s.held || (s.frame == 0 && !now.Before(s.due)) {
+		if reduce() {
+			if settled {
+				s.active, s.held = false, false
+				return busyDo{act: busyStill}, time.Time{}
+			}
+			var wake time.Time
+			if !busy {
+				wake = s.idleAt.Add(busySettle)
+			}
+			if s.held {
+				return busyDo{}, wake
+			}
+			s.held = true
+			return busyDo{act: busyHeld}, wake
+		}
+		if s.held { // Reduce Motion turned off: beat from here
+			s.held, s.frame, s.due = false, 0, now
+		}
 	}
-	s.active, s.idleAt, s.stillAt = false, time.Time{}, now
-	return busyStill, time.Time{}
+	if now.Before(s.due) {
+		return busyDo{}, s.due // an edge between two frames
+	}
+	if s.frame == 0 {
+		if settled { // the beat finished, on the still bird's pose
+			s.active = false
+			return busyDo{act: busyStill}, time.Time{}
+		}
+		s.measure(now, n, out)
+	}
+	f := s.frame
+	s.frame = (s.frame + 1) % max(s.frames, 1)
+	s.due = now.Add(busyPaceFrame[s.pace])
+	return busyDo{act: busyFrame, frame: f}, s.due
+}
+
+// measure sets the pace as a beat starts: by the tokens a second since the
+// last read, once a reply in flight has a known rate and busyRateEvery has
+// passed; by the requests in flight before that.
+func (s *trayBusyState) measure(now time.Time, n int, out busyOutput) {
+	if !s.readAt.IsZero() && now.Sub(s.readAt) < busyRateEvery {
+		return // too soon to tell: the pace stays
+	}
+	tok, rated := out()
+	prevAt, prevTok := s.readAt, s.readTok
+	s.readAt, s.readTok = now, tok
+	if rated && !prevAt.IsZero() {
+		// a learned rate can move a reply's estimate down a little
+		s.pace = paceForRate(float64(max(tok-prevTok, 0)) / now.Sub(prevAt).Seconds())
+		return
+	}
+	s.pace = paceForCount(n)
 }
 
 // busyEnv is what runTrayBusy reads and does: a clock and its timers, the
-// gateway's requests in flight, Reduce Motion, and the bird.
+// gateway's requests in flight and output, Reduce Motion, and the bird.
 type busyEnv struct {
+	frames int
 	now    func() time.Time
 	timer  func(time.Duration) (<-chan time.Time, func())
-	busy   func() bool
+	n      func() int
+	out    busyOutput
 	reduce func() bool
-	act    func(busyAct)
+	act    func(busyDo)
 }
 
 // runTrayBusy steps the bird on each poke (an edge) and each wake it asked
-// for, until stop, when a held pose goes back to the still bird. Between
-// them it waits: with requests in flight for hours, it does nothing.
+// for, until stop, when a bird showing requests goes back to still.
+// Between them it waits: idle, nothing runs, and with requests in flight
+// only the beat's frame timer.
 func runTrayBusy(e busyEnv, poke, stop <-chan struct{}) {
-	var st trayBusyState
+	st := trayBusyState{frames: max(e.frames, 1)}
 	var wake <-chan time.Time
 	cancel := func() {}
 	look := func() {
-		act, next := st.step(e.now(), e.busy(), e.reduce())
-		if act != busyNone {
-			e.act(act)
+		do, next := st.step(e.now(), e.n(), e.out, e.reduce)
+		if do.act != busyNone {
+			e.act(do)
 		}
 		cancel()
 		wake, cancel = nil, func() {}
@@ -117,7 +243,7 @@ func runTrayBusy(e busyEnv, poke, stop <-chan struct{}) {
 		case <-stop:
 			cancel()
 			if st.active {
-				e.act(busyStill)
+				e.act(busyDo{act: busyStill})
 			}
 			return
 		case <-poke:
@@ -129,9 +255,9 @@ func runTrayBusy(e busyEnv, poke, stop <-chan struct{}) {
 }
 
 // trayBusyOn is whether the bird shows requests in flight: on the Mac, the
-// one tray that flaps, unless Settings turned it off. Windows' icon is the
+// one tray that beats, unless Settings turned it off. Windows' icon is the
 // app's tile or a card's figure, and Linux's a set of tinted sizes, which
-// have no held pose drawn yet (#10936).
+// have no beat drawn yet (#10936).
 func trayBusyOn(goos string, s settings.Settings) bool {
 	return goos == "darwin" && !s.TrayNoActivity
 }

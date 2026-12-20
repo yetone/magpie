@@ -1,7 +1,7 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // normalcoder_ on X: whether anything is running, from the menu bar. While
-// the gateway has requests in flight the Mac's bird is held mid-flap
-// (traybusy.go), and Settings › General › Tray icon shows requests in
+// the gateway has requests in flight the Mac's bird beats its wing in a
+// loop (traybusy.go), and Settings › General › Tray icon shows requests in
 // progress turns it off. In both engines, every language, at 980 and
 // 420px wide, with the API faked:
 // - on a Mac the row shows under Click the tray icon to, On by default;
