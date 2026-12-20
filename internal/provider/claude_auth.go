@@ -158,7 +158,11 @@ func claudeAuthOf(auth []byte) claudeAuthFacts {
 func ClaudeLoginVersion(user string) string {
 	loginsMu.Lock()
 	defer loginsMu.Unlock()
-	for _, l := range readLogins() {
+	return claudeVersionIn(readLogins(), user)
+}
+
+func claudeVersionIn(ls []savedLogin, user string) string {
+	for _, l := range ls {
 		if l.Agent == "claude" && strings.EqualFold(l.User, user) {
 			return claudeLoginVersion(l)
 		}

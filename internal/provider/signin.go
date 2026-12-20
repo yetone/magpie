@@ -1092,13 +1092,21 @@ func addLoginAs(in *savedLogin, update bool) (using bool, err error) {
 			return false, err
 		}
 	}
-	if err := writeLogins(upsertLogin(ls, l)); err != nil {
+	var previousClaude string
+	if l.Agent == "claude" {
+		previousClaude = claudeVersionIn(ls, l.User)
+	}
+	ls = upsertLogin(ls, l)
+	if err := writeLogins(ls); err != nil {
 		return false, err
 	}
 	if l.Agent == "claude" {
 		// signed in afresh: what Claude Code kept for it beside the
 		// agent's own is an older sign-in, and gives way
 		forgetClaudeDir(l.User)
+		if v := claudeVersionIn(ls, l.User); v != "" && v != previousClaude {
+			forgetClaudeUsageRefusal(l.User)
+		}
 	}
 	loginsSeenAt.Store(0)
 	forgetAccountCaches()

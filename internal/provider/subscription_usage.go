@@ -1002,6 +1002,7 @@ var claudeUsage struct {
 }
 
 type claudeUsageEntry struct {
+	signIn   uint64 // a refusal belongs to the sign-in the read started under
 	at       time.Time
 	ws       []QuotaWindow
 	heard    time.Time     // when Claude Code last told it, answering
@@ -1014,6 +1015,38 @@ type claudeUsageEntry struct {
 	// statuses is each window's status Claude Code told, by kind: a new map
 	// each telling, never written to in place (KeptClaudeLimits)
 	statuses map[string]claudeStatusTold
+}
+
+// A new sign-in retires the old one's /usage refusal, even one on
+// its way back. The allowance and the floor between reads still stand.
+func forgetClaudeUsageRefusal(user string) {
+	key := strings.ToLower(user)
+	claudeUsage.Lock()
+	defer claudeUsage.Unlock()
+	if e, ok := claudeUsage.m[key]; ok {
+		e.signIn++
+		if e.err != nil && (signInGone.MatchString(e.err.Error()) || ClaudeSignInRequired(e.err.Error())) {
+			e.err = nil
+		}
+		claudeUsage.m[key] = e
+	}
+}
+
+// withoutRun answers from the current account when no /usage was due
+// or the one just run belonged to its previous sign-in.
+func (e claudeUsageEntry) withoutRun(user string, active bool, now time.Time) ([]QuotaWindow, error) {
+	switch {
+	case e.err != nil && !(claudeHeardStands(e, user, now) && !claudeDenied(e.err.Error())):
+		return []QuotaWindow{}, e.err
+	case e.ws != nil:
+		return e.windows(now), nil
+	case active:
+		return []QuotaWindow{}, errClaudeNotAsked
+	case claudeTokenAccount(user):
+		return []QuotaWindow{}, errClaudeSetupToken
+	default:
+		return []QuotaWindow{}, errClaudeSaved
+	}
 }
 
 // windows is what e keeps as of now, partial where /usage never read it.
@@ -1244,7 +1277,7 @@ func claudeWindows(ctx context.Context, user string, active bool) ([]QuotaWindow
 	now := time.Now()
 	asked := claudeAskGeneration.Load()
 	c.Lock()
-	e, ok := c.m[key]
+	e := c.m[key]
 	c.Unlock()
 	// the account Claude Code is on is read sooner near out
 	// (claudeWaitOf), and at once once Claude Code was refused for its
@@ -1277,7 +1310,7 @@ func claudeWindows(ctx context.Context, user string, active bool) ([]QuotaWindow
 	c.Lock()
 	// one reading an ask or a wait, its first caller's; the others keep
 	// to it
-	if f := c.m[key]; read && !f.tried.Equal(e.tried) {
+	if f := c.m[key]; f.signIn != e.signIn || read && !f.tried.Equal(e.tried) {
 		read, e = false, f
 	}
 	if read {
@@ -1289,21 +1322,8 @@ func claudeWindows(ctx context.Context, user string, active bool) ([]QuotaWindow
 		c.m[key] = e
 	}
 	c.Unlock()
-	heard := claudeHeardStands(e, user, now)
 	if !read {
-		switch {
-		case ok && e.err != nil && !(heard && !claudeDenied(e.err.Error())):
-			return []QuotaWindow{}, e.err
-		case ok && e.ws != nil:
-			return e.windows(now), nil
-		case active:
-			return []QuotaWindow{}, errClaudeNotAsked
-		case claudeTokenAccount(user):
-			// a refresh wouldn't read it either (readSavedClaudeUsage)
-			return []QuotaWindow{}, errClaudeSetupToken
-		default:
-			return []QuotaWindow{}, errClaudeSaved
-		}
+		return e.withoutRun(user, active, now)
 	}
 	// /usage tells of the account Claude Code is signed in to as it runs:
 	// one it was moved off before or while it ran (a switch, "Make first")
@@ -1335,6 +1355,10 @@ func claudeWindows(ctx context.Context, user string, active bool) ([]QuotaWindow
 		noteClaudeSaid(user, err.Error(), time.Now()) // "You've hit your … limit" (claude_said_out.go)
 		c.Lock()
 		if f, ok := c.m[key]; ok {
+			if f.signIn != e.signIn {
+				c.Unlock()
+				return f.withoutRun(user, active, time.Now())
+			}
 			// A failed read cannot establish that an account refusal cleared.
 			// A successful reading or a new header clears it instead.
 			if f.err != nil && claudeDenied(f.err.Error()) && !claudeDenied(err.Error()) {
@@ -1370,8 +1394,12 @@ func claudeWindows(ctx context.Context, user string, active bool) ([]QuotaWindow
 	if c.m == nil {
 		c.m = map[string]claudeUsageEntry{}
 	}
+	if f := c.m[key]; f.signIn != e.signIn {
+		c.Unlock()
+		return f.withoutRun(user, active, time.Now())
+	}
 	// a status told stands while /usage reads its window as told
-	c.m[key] = claudeUsageEntry{at: now, ws: ws, heard: e.heard, statuses: c.m[key].statuses, tried: now, asked: asked, wait: e.wait, whole: true}
+	c.m[key] = claudeUsageEntry{signIn: e.signIn, at: now, ws: ws, heard: e.heard, statuses: c.m[key].statuses, tried: now, asked: asked, wait: e.wait, whole: true}
 	c.Unlock()
 	clearClaudeSaid(user, ws) // read well: the reading decides (claude_said_out.go)
 	// as of now, as a kept reading is: /usage gives a reset to the minute

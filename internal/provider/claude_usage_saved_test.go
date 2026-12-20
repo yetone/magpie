@@ -447,3 +447,111 @@ func TestRefreshEachReadsSideBySide(t *testing.T) {
 		}
 	}
 }
+
+func fakeSignInUsage(t *testing.T) *atomic.Int32 {
+	t.Helper()
+	resetLoginUsage(t)
+	var out atomic.Value
+	out.Store("Current session: 12% used")
+	return fakeClaudeUsage(t, &out, nil)
+}
+
+func claudeUsageCard(user string) context.Context {
+	return context.WithValue(Asked(context.Background()), cardRefreshKey{}, cardRefresh{"claude", user})
+}
+
+func freshUsageAuth(t *testing.T) []byte {
+	t.Helper()
+	return mustJSONRaw(t, map[string]any{"claudeAiOauth": map[string]any{
+		"accessToken": "replacement", "refreshToken": "replacement-refresh",
+		"expiresAt": time.Now().Add(time.Hour).UnixMilli(),
+	}})
+}
+
+// The Providers page shows "Sign-in required" for a refusal from either
+// the login or its usage. Signing in again must retire both together.
+func TestClaudeSignInAgainForgetsUsageRefusal(t *testing.T) {
+	_, side := claudeAuthFixture(t, claudeAuthLapse)
+	runs := fakeSignInUsage(t)
+	ctx := context.Background()
+	if _, err := claudeWindows(claudeUsageCard(side.User), side.User, false); err == nil || err.Error() != claudeAuthLapse {
+		t.Fatalf("saved account was not refused: %v", err)
+	}
+	card := func() SubscriptionQuota { return LoginUsageShown(ctx, "claude")[side.User] }
+	if q := card(); q.Error != claudeAuthLapse {
+		t.Fatalf("before sign-in: %+v", q)
+	}
+
+	if _, err := addImportedLogin(side); err != nil {
+		t.Fatal(err)
+	}
+	if q := card(); q.Error != claudeAuthLapse {
+		t.Fatalf("importing the same credential cleared its refusal: %q", q.Error)
+	}
+
+	side.Lapsed = ""
+	side.Auth = freshUsageAuth(t)
+	before := runs.Load()
+	if _, err := addLogin(side); err != nil {
+		t.Fatal(err)
+	}
+	if lapse := claudeLapseOf(side.User); lapse != "" {
+		t.Fatalf("new sign-in refused: %s", lapse)
+	}
+	if q := card(); q.Error != errClaudeSaved.Error() || len(q.Windows) != 0 {
+		t.Fatalf("new sign-in answered by the old /usage: %+v", q)
+	}
+	if runs.Load() != before {
+		t.Fatal("signing in ran Claude Code for usage")
+	}
+}
+
+// The old run can finish after the new sign-in was saved.
+func TestClaudeSignInDuringUsage(t *testing.T) {
+	_, side := claudeAuthFixture(t, "")
+	fakeSignInUsage(t)
+	replacement := side
+	replacement.Auth = freshUsageAuth(t)
+	ran := false
+	UsageClaudeVia(func(context.Context, string) (string, error) {
+		ran = true
+		if _, err := addImportedLogin(replacement); err != nil {
+			t.Fatal(err)
+		}
+		return "", errors.New(claudeAuthLapse)
+	})
+	ctx := claudeUsageCard(side.User)
+	if _, err := claudeWindows(ctx, side.User, false); !ran || !errors.Is(err, errClaudeSaved) {
+		t.Fatalf("late refusal returned to the card: ran %v, err %v", ran, err)
+	}
+	if _, err := claudeWindows(context.Background(), side.User, false); !errors.Is(err, errClaudeSaved) {
+		t.Fatalf("late refusal kept: %v", err)
+	}
+}
+
+func TestClaudeSignInKeepsAllowance(t *testing.T) {
+	_, side := claudeAuthFixture(t, "")
+	fakeSignInUsage(t)
+	tried := time.Now()
+	other := "other@example.com"
+	limit := errors.New("You've hit your session limit")
+	claudeUsage.Lock()
+	claudeUsage.m = map[string]claudeUsageEntry{
+		side.User: {tried: tried, err: limit, ws: []QuotaWindow{{Used: 100}}},
+		other:     {err: errors.New(claudeAuthLapse)},
+	}
+	claudeUsage.Unlock()
+	side.Auth = freshUsageAuth(t)
+	if _, err := addLogin(side); err != nil {
+		t.Fatal(err)
+	}
+	claudeUsage.Lock()
+	defer claudeUsage.Unlock()
+	e := claudeUsage.m[side.User]
+	if e.err != limit || !e.tried.Equal(tried) || len(e.ws) != 1 || e.ws[0].Used != 100 {
+		t.Fatalf("lost the account's limit or read time: %+v", e)
+	}
+	if claudeUsage.m[other].err == nil {
+		t.Fatal("cleared another account's refusal")
+	}
+}
