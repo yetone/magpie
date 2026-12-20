@@ -23,3 +23,14 @@ func (j *joiner) join(a, b string) string {
 	j.buf = append(j.buf, b...)
 	return unsafe.String(&j.buf[at], n)
 }
+
+// hasJoined is whether list holds a+"/"+b, asked without writing it.
+func hasJoined(list []string, a, b string) bool {
+	n := len(a) + 1 + len(b)
+	for _, s := range list {
+		if len(s) == n && s[len(a)] == '/' && s[:len(a)] == a && s[len(a)+1:] == b {
+			return true
+		}
+	}
+	return false
+}
