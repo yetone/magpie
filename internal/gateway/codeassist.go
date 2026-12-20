@@ -1678,7 +1678,11 @@ func (d *codeAssistDecoder) decode(data string, emit func(Event)) error {
 	}
 	if c.UsageMetadata != nil {
 		u := c.UsageMetadata
-		fit := d.prompt.fit(Usage{CacheRead: u.Cached, Output: u.Candidates + u.Thoughts, Reasoning: u.Thoughts}, u.Prompt)
+		tier := tierWord(u.ServiceTier)
+		if tier == "" && d.usage != nil {
+			tier = d.usage.Tier
+		}
+		fit := d.prompt.fit(Usage{CacheRead: u.Cached, Output: u.Candidates + u.Thoughts, Reasoning: u.Thoughts, Tier: tier}, u.Prompt)
 		d.usage = &fit
 	}
 	if !d.started {
@@ -2074,10 +2078,11 @@ type geminiChunk struct {
 		} `json:"groundingMetadata"`
 	} `json:"candidates"`
 	UsageMetadata *struct {
-		Prompt     int `json:"promptTokenCount"`
-		Candidates int `json:"candidatesTokenCount"`
-		Thoughts   int `json:"thoughtsTokenCount"`
-		Cached     int `json:"cachedContentTokenCount"`
+		Prompt      int    `json:"promptTokenCount"`
+		Candidates  int    `json:"candidatesTokenCount"`
+		Thoughts    int    `json:"thoughtsTokenCount"`
+		Cached      int    `json:"cachedContentTokenCount"`
+		ServiceTier string `json:"serviceTier"`
 	} `json:"usageMetadata"`
 	ModelVersion string `json:"modelVersion"`
 	ResponseID   string `json:"responseId"`

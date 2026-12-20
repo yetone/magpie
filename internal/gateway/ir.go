@@ -520,6 +520,10 @@ type Request struct {
 	// envelope has no documented spelling of them, so they are not passed
 	// there.
 	GenConfig map[string]json.RawMessage
+	// GeminiServiceTier is an explicit Gemini serviceTier the client sent
+	// (parseGemini, #10851). Carried onto native Gemini/Vertex builds
+	// (geminiRequest) and never translated to other protocols or Code Assist.
+	GeminiServiceTier string
 	// Safeguards are the caller's safety context, opaque to the gateway.
 	Safeguards    json.RawMessage
 	SafeguardBeta string

@@ -70,6 +70,7 @@ type gContent struct {
 type gRequest struct {
 	Model             string          `json:"model"`
 	Stream            bool            `json:"stream"`
+	ServiceTier       string          `json:"serviceTier,omitempty"`
 	Contents          []gContent      `json:"contents"`
 	SystemInstruction json.RawMessage `json:"systemInstruction,omitempty"`
 	Tools             []struct {
@@ -194,6 +195,9 @@ func geminiRequest(r *Request, model, agent string) (map[string]any, error) {
 			}
 		}
 	}
+	if r.GeminiServiceTier != "" {
+		wrap.Request["serviceTier"] = r.GeminiServiceTier
+	}
 	return wrap.Request, nil
 }
 
@@ -288,7 +292,7 @@ func parseGemini(body []byte) (*Request, error) {
 	if err := json.Unmarshal(body, &g); err != nil {
 		return nil, fmt.Errorf("invalid request: %v", err)
 	}
-	r := &Request{Model: g.Model, Stream: g.Stream, hideThoughts: true}
+	r := &Request{Model: g.Model, Stream: g.Stream, hideThoughts: true, GeminiServiceTier: tierWord(g.ServiceTier)}
 	r.System = geminiText(g.SystemInstruction)
 	if r.System != "" {
 		r.systemParts = []string{r.System}
@@ -768,6 +772,10 @@ func (u Usage) gemini() map[string]any {
 	}
 	if u.Reasoning > 0 {
 		out["thoughtsTokenCount"] = u.Reasoning
+	}
+	switch strings.ToLower(u.Tier) {
+	case "standard", "flex", "priority":
+		out["serviceTier"] = u.Tier
 	}
 	return out
 }

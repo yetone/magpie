@@ -16,6 +16,9 @@ func TestUpstreamTierShapes(t *testing.T) {
 		{`{"id":"r1","object":"response","service_tier":"flex"}`, "flex"},
 		{`{"type":"message_start","message":{"id":"m1","usage":{"input_tokens":3,"service_tier":"priority"}}}`, "priority"},
 		{`{"type":"message_delta","usage":{"output_tokens":3,"service_tier":"standard"}}`, "standard"},
+		{`{"candidates":[],"usageMetadata":{"promptTokenCount":5,"serviceTier":"standard"}}`, "standard"},
+		{`{"response":{"candidates":[],"usageMetadata":{"promptTokenCount":5,"serviceTier":"priority"}}}`, "priority"},
+		{`{"candidates":[],"usage_metadata":{"prompt_token_count":5,"service_tier":"flex"}}`, "flex"},
 		{`{"type":"response.completed","response":{"id":"r1","usage":{}}}`, ""},
 		{`{"service_tier":null}`, ""},
 		{`{"service_tier":"` + strings.Repeat("x", 40) + `"}`, ""},
@@ -40,7 +43,9 @@ func TestUpstreamTierShapes(t *testing.T) {
 		{provider.Anthropic, `{"service_tier":"standard_only"}`, "standard_only"},
 		{provider.Responses, `{"service_tier":"ultrafast"}`, "ultrafast"},
 		{provider.Chat, `{"service_tier":1}`, ""},
-		{provider.Gemini, `{"service_tier":"priority"}`, ""},
+		{provider.Gemini, `{"serviceTier":"priority"}`, "priority"},
+		{provider.Gemini, `{"service_tier":"flex"}`, "flex"},
+		{provider.Gemini, `{"serviceTier":1}`, ""},
 		// a long body, asked through its split (topValue): the tier after the
 		// conversation, one inside it that isn't the request's, none at all
 		{provider.Responses, `{"input":[{"role":"user","content":"` + strings.Repeat("words ", 8000) + `"}],"service_tier":"priority"}`, "priority"},
