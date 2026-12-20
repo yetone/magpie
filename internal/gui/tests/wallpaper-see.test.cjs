@@ -70,6 +70,7 @@ function serve(st, log) {
     }
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true, url: "http://127.0.0.1:3999" } });
     if (url.pathname === "/api/groups") return json({ models: [], groups: [], pools: [] });
+    if (url.pathname === "/api/groups/saved") return json({ calls: 12, cost: 2.5, alone: 10, unpriced: 0, daily: [] });
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname.startsWith("/api/")) return json({});
@@ -142,6 +143,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(await page.locator("#wallpaperPick .wall-show").count(), 0, `${where}: a slider with no picture`);
           const card = parse(await page.locator("#wallpaperRow").evaluate((e) => getComputedStyle(e.closest(".list")).backgroundColor));
           assert.equal(card[3], 1, `${where}: a card with no picture is whole`);
+          if (width === 1100) {
+            await page.locator("#side .sv-side").waitFor();
+            const sideCard = parse(await page.locator("#side .sv-side").evaluate((e) => getComputedStyle(e).backgroundColor));
+            assert.equal(sideCard[3], 1, `${where}: sidebar savings card with no picture is whole`);
+          }
           assert.deepEqual(errors, [], where);
           await ctx.close();
         }
@@ -150,9 +156,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const slider = page.locator("#wallpaperPick .wall-show");
         await slider.waitFor();
         if (width === 1100 && (lang === "zh" || lang === "en")) await shot(page, `${engine}-wallpaper-${lang}`);
-        // the card over the picture lets it through
+        // the card over the picture lets it through — including the sidebar's Routing savings card (chen on Discord)
         const card = parse(await page.locator("#wallpaperRow").evaluate((e) => getComputedStyle(e.closest(".list")).backgroundColor));
         assert.ok(card[3] > 0.2 && card[3] < 0.6, `${where}: the card lets the picture through: ${card}`);
+        if (width === 1100) {
+          await page.locator("#side .sv-side").waitFor();
+          const sideCard = parse(await page.locator("#side .sv-side").evaluate((e) => getComputedStyle(e).backgroundColor));
+          assert.ok(sideCard[3] > 0.2 && sideCard[3] < 0.6, `${where}: sidebar savings card lets the picture through: ${sideCard}`);
+          const sideClose = parse(await page.locator("#side .sv-sidebox > .icon.sv-x").evaluate((e) => getComputedStyle(e).backgroundColor));
+          assert.equal(sideClose[3], 1, `${where}: sidebar savings close button stays opaque: ${sideClose}`);
+        }
         assert.ok((await page.evaluate(() => getComputedStyle(document.body).backgroundImage)).includes("/api/appearance/wallpaper"), `${where}: the picture is drawn`);
         // one slider, named in the language, at magpie's own
         assert.equal(await slider.getAttribute("role"), "slider");
@@ -229,11 +242,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const browser = await launch();
     t.after(() => browser.close());
     for (const lang of langs) {
-      const { ctx, page, errors, log } = await open(browser, { lang, wallpaper: 1, wallpaperShow: 32, contrast: "more" }, 420);
+      const { ctx, page, errors, log } = await open(browser, { lang, wallpaper: 1, wallpaperShow: 32, contrast: "more" }, 1100);
       const slider = page.locator("#wallpaperPick .wall-show");
       await slider.waitFor();
       const card = parse(await page.locator("#wallpaperRow").evaluate((e) => getComputedStyle(e.closest(".list")).backgroundColor));
       assert.equal(card[3], 1, `${lang}: whole cards`);
+      await page.locator("#side .sv-side").waitFor();
+      const sideCard = parse(await page.locator("#side .sv-side").evaluate((e) => getComputedStyle(e).backgroundColor));
+      assert.equal(sideCard[3], 1, `${lang}: sidebar savings card is whole under Increase contrast`);
       assert.equal(await slider.getAttribute("aria-disabled"), "true");
       assert.equal(await slider.getAttribute("title"), RESTS[lang], `${lang}: why it rests`);
       await slider.click({ force: true });
