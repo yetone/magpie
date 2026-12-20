@@ -92,6 +92,42 @@ func TestNativeCompactionPassesTheTrigger(t *testing.T) {
 	}
 }
 
+// #10561: OpenCode Go exposes a Responses endpoint for inference but rejects
+// Codex's compaction_trigger with HTTP 400 "Context compaction is not enabled
+// for this application." Even when an existing opencode-go provider still has
+// nativeCompaction: true stored in providers.json, magpie summarises locally
+// instead of forwarding compaction_trigger upstream.
+func TestNativeCompactionOpenCodeGoFallsBackToMagpieSummary(t *testing.T) {
+	f := &fake{t: t}
+	f.refuse = func(body []byte) (int, string) {
+		if strings.Contains(string(body), "compaction_trigger") {
+			return 400, `{"error":{"message":"Context compaction is not enabled for this application.","type":"invalid_request_error"}}`
+		}
+		return 0, ""
+	}
+	f.reply = sse(
+		`data: {"type":"response.output_item.done","output_index":0,"item":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"SUMMARY"}]}}`,
+		`data: {"type":"response.completed","response":{"id":"resp_s","status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}`)
+	setup(t, provider.Responses, f)
+	chatgpt(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("OpenCode Go compaction reached OpenAI")
+		w.WriteHeader(400)
+	})
+	p, err := provider.Find("fake")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Preset = "opencode-go"
+	p.NativeCompaction = true
+	if err := provider.Save(*p); err != nil {
+		t.Fatal(err)
+	}
+	code, body := nativeAsk(t, "fake/muse-ember-1.1", compactTurn)
+	if code != 200 || strings.Contains(string(f.got), "compaction_trigger") || !strings.Contains(body, magpieCompaction) {
+		t.Fatalf("opencode-go stale nativeCompaction: %d %s\nupstream got %s", code, body, f.got)
+	}
+}
+
 // A relay that refuses compaction_trigger has its own error go back to
 // Codex, not a summary of magpie's in its place.
 func TestNativeCompactionRefusalGoesBack(t *testing.T) {

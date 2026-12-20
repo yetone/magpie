@@ -53,4 +53,12 @@ func TestProviderCompactionPair(t *testing.T) {
 	if err := applyPairs(&cp, []string{"compaction=native"}); err != nil || !cp.NativeCompaction {
 		t.Fatalf("copilot: %v %v", cp.NativeCompaction, err)
 	}
+	goP := provider.Provider{ID: "opencode-go", Preset: "opencode-go", Name: "OpenCode Go", Responses: provider.OpenCodeGoChat, Key: "k"}
+	if err := applyPairs(&goP, []string{"compaction=native"}); err == nil {
+		t.Fatalf("OpenCode Go took compaction=native")
+	}
+	goStale := provider.Provider{ID: "opencode-go", Preset: "opencode-go", Name: "OpenCode Go", Responses: provider.OpenCodeGoChat, Key: "k", NativeCompaction: true}
+	if err := applyPairs(&goStale, []string{"key=k2"}); err != nil || goStale.NativeCompaction || goStale.Key != "k2" {
+		t.Fatalf("stale opencode-go key update: err=%v native=%v key=%q", err, goStale.NativeCompaction, goStale.Key)
+	}
 }

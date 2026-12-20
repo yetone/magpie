@@ -1477,6 +1477,7 @@ func atAddress(p *provider.Provider, addr string) error {
 func applyPairs(p *provider.Provider, pairs []string) error {
 	workspace := ""
 	quotaEdits := map[string]quotaGroupEdit{}
+	compactionSet := false
 	for _, kv := range pairs {
 		k, v, ok := strings.Cut(kv, "=")
 		if !ok {
@@ -1821,6 +1822,7 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 			}
 			p.Searches = v == "yes"
 		case "compaction":
+			compactionSet = true
 			// native: Codex's compaction_trigger goes to the provider as
 			// Codex sent it, its sealed compaction back to Codex as it
 			// came (#1099); magpie: magpie's summary, the default
@@ -2015,7 +2017,10 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 		return fmt.Errorf("socket=%s: %s has no Responses API of its own to speak a WebSocket to; only ChatGPT or a provider with responses= and a key can", p.Socket, p.Name)
 	}
 	if p.NativeCompaction && !p.CarriesCompaction() {
-		return fmt.Errorf("compaction=native: %s can't carry Codex's own compaction; only a provider with a Responses API (responses=), a ChatGPT account or GitHub Copilot can", p.Name)
+		if compactionSet {
+			return fmt.Errorf("compaction=native: %s can't carry Codex's own compaction; only a provider with a Responses API (responses=), a ChatGPT account or GitHub Copilot can", p.Name)
+		}
+		p.NativeCompaction = false
 	}
 	if p.NativeFetch && !p.TakesNativeFetch() {
 		return fmt.Errorf("native-fetch=on: %s isn't DeepSeek's own Anthropic API", p.Name)

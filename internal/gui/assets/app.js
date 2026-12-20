@@ -9852,7 +9852,10 @@ function drawEditor(p, presetID) {
   // the Compaction row, for a Responses API (CarriesCompaction)
   let showCompaction = () => {};
   let showSocket = () => {};
-  const carriesCompaction = () => !!((draft.responses ?? (isNew && pr ? pr.responses : "")) || "").trim();
+  const carriesCompaction = () => {
+    const raw = ((draft.responses ?? (isNew && pr ? pr.responses : "")) || "").trim();
+    return !!raw && !/^(?:mistral|opencode-go)$/.test(p?.preset || pr?.id || "") && !/^(?:https?:\/\/)?(?:api\.mistral\.ai\.?(?:[:/?#]|$)|(?:[^/?#@]*\.)?opencode\.ai\.?(?::\d+)?\/(?:zen|inference)\/go(?:[/?#]|$))/i.test(raw);
+  };
   if (custom) {
     name = input(draft.name, t("e.g. My Relay"));
     name.oninput = () => { draft.name = name.value; if (isNew) draft.id = slug(name.value); };

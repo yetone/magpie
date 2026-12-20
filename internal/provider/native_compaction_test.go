@@ -23,8 +23,12 @@ func TestCarriesCompaction(t *testing.T) {
 		{"GitHub Copilot", Provider{Chat: "https://api.githubcopilot.com", Responses: "https://api.githubcopilot.com", Account: &Account{Agent: "copilot"}}, true},
 		{"another agent's sign-in", Provider{Responses: "https://x.example/v1", Account: &Account{Agent: "workbuddy"}}, false},
 		{"a plugin's", Provider{Responses: "plugin://x", Account: &Account{Agent: "plugin:x"}}, false},
-		{"OpenCode Go preset", Provider{ID: "opencode-go", Preset: "opencode-go", Responses: "https://opencode.ai/zen/go/v1"}, false},
-		{"OpenCode Go custom URL", Provider{ID: "my-go", Responses: "https://opencode.ai/inference/go/openai/v1"}, false},
+		{"OpenCode Go preset", Provider{ID: "opencode-go", Preset: "opencode-go", Responses: OpenCodeGoChat}, false},
+		{"OpenCode Go custom legacy URL", Provider{ID: "my-go", Responses: "https://opencode.ai/zen/go/v1"}, false},
+		{"OpenCode Go custom URL", Provider{ID: "my-go", Responses: OpenCodeGoChat}, false},
+		{"OpenCode Go host case and port", Provider{ID: "my-go", Responses: "https://OpenCode.AI:443/inference/go/openai/v1"}, false},
+		{"another relay whose path names opencode.ai/zen/go", Provider{ID: "relay", Responses: "https://relay.example/opencode.ai/zen/go/v1"}, true},
+		{"OpenCode Zen", Provider{ID: "opencode-zen", Preset: "opencode-zen", Responses: "https://opencode.ai/zen/v1"}, true},
 	} {
 		if got := tt.p.CarriesCompaction(); got != tt.want {
 			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
@@ -41,6 +45,10 @@ func TestCarriesCompaction(t *testing.T) {
 	chat := Provider{Chat: "https://relay.example/v1", NativeCompaction: true}
 	if chat.CompactsOn("m") {
 		t.Error("a chat-only relay compacts natively")
+	}
+	goStale := Provider{ID: "opencode-go", Preset: "opencode-go", Responses: OpenCodeGoChat, NativeCompaction: true}
+	if goStale.CompactsOn("muse-ember-1.1") {
+		t.Error("OpenCode Go with stale NativeCompaction still compacts natively")
 	}
 }
 

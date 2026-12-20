@@ -30,6 +30,7 @@ const base = {
 };
 const relay = { ...base, id: "relay", name: "Responses Relay", responses: "https://relay.example.com/v1", carriesCompaction: true };
 const chat = { ...base, id: "chatonly", name: "Chat Relay", chat: "https://chat.example.com/v1" };
+const opencodeGo = { ...base, id: "opencode-go", preset: "opencode-go", name: "OpenCode Go", responses: "https://opencode.ai/inference/go/openai/v1", nativeCompaction: true };
 const account = (id, name, agent, extra) => ({
   id, name, icon: agent + "-color", chat: "", responses: "", anthropic: "", catalog: "",
   models: [{ id: "m", name: "M", on: true }], agents: [], fallback: [], headers: {}, keyList: [],
@@ -41,7 +42,7 @@ const claude = account("claude", "Claude Code", "claude", { anthropic: "https://
 const copilot = account("copilot", "GitHub Copilot", "copilot", { responses: "https://api.githubcopilot.com", carriesCompaction: true });
 
 function serve(lang, posts) {
-  const providers = { providers: [relay, chat, codex, claude, copilot], presets: [], excluded: [], gateway: { running: true, window: true } };
+  const providers = { providers: [relay, chat, opencodeGo, codex, claude, copilot], presets: [], excluded: [], gateway: { running: true, window: true } };
   const state = { agents: [], profiles: [], settings: { lang, theme: "light" } };
   return async (route) => {
     const url = new URL(route.request().url());
@@ -165,13 +166,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(errors, []);
       });
 
-      test(`${engine} ${lang} ${width}: a Chat Completions relay and a Claude account have no such row`, async (t) => {
-        for (const name of ["Chat Relay", "Claude Code"]) {
+      test(`${engine} ${lang} ${width}: a Chat Completions relay, OpenCode Go and a Claude account have no such row`, async (t) => {
+        for (const name of ["Chat Relay", "OpenCode Go", "Claude Code"]) {
           const { page, errors, posts } = await open(t, name);
           assert.equal(await row(page).isVisible(), false, name);
-          if (name === "Chat Relay") {
+          if (name !== "Claude Code") {
             const saved = await save(page, posts);
-            assert.notEqual(saved.body.nativeCompaction, true, "never posted on");
+            assert.notEqual(saved.body.nativeCompaction, true, `${name}: never posted on`);
           }
           assert.deepEqual(errors, []);
         }

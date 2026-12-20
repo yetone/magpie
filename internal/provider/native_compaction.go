@@ -3,18 +3,13 @@ package provider
 import (
 	"fmt"
 	"slices"
-	"strings"
 )
 
-// openCodeGoResponses reports whether p points at OpenCode Go's Responses API,
+// openCodeGoResponses reports whether p's Responses API is OpenCode Go's,
 // which serves normal inference but rejects Codex native compaction with
 // HTTP 400 "Context compaction is not enabled for this application." (#10561).
 func (p Provider) openCodeGoResponses() bool {
-	if p.Preset == "opencode-go" || p.ID == "opencode-go" {
-		return true
-	}
-	base := strings.ToLower(p.Base(Responses))
-	return strings.Contains(base, "opencode.ai/zen/go") || strings.Contains(base, "opencode.ai/inference/go")
+	return p.Account == nil && (p.Preset == "opencode-go" || openCodeGateway(p.Base(Responses)) == "go")
 }
 
 // CarriesCompaction says whether p's wire can carry Codex's own
