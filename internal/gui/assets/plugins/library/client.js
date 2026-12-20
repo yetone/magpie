@@ -11091,6 +11091,7 @@ magpie.plugin("library", (ctx) => {
       return shown.has(s.name);
     });
     if (!listed.length) card.append(el("p", "lib-aside lib-projfoot lib-projnone", t("No skills yet")));
+    if (listed.length >= 2 && all.length) card.append(projectGroupRow(p, listed, all));
     for (const s of listed) {
       const row = el("div", "row lib-row lib-projskill");
       row._skill = s.name;
@@ -11263,7 +11264,126 @@ magpie.plugin("library", (ctx) => {
     const on = p.skills[s.name] || [];
     const via = (a) => { const o = on.find((id) => agentOf(id)?.projectSkills === a.projectSkills); return o ? nameOf(o) : ""; };
     const blocked = (a) => (s.agents || []).includes(a.id) && !s.hidden ? "" : projectSkillBlocked(p, a);
-    return projectSkillRemoval(p, on, scopedChips(p, s, all, "skill", { via, cantOff: routedOff, blocked }));
+    return projectSkillRemoval(p, on, scopedChips(p, s, all, "skill", { all: true, via, cantOff: routedOff, blocked }));
+  }
+
+  // Batch Agent chips for all skills currently listed in a project card (#10927):
+  // toggles an agent (or All) across every reachable skill in the project while
+  // preserving each skill's other agents, batching identical resulting sets into
+  // minimal projects/skills and projects/skill-off requests.
+  function projectGroupRow(p, listed, all) {
+    const row = el("div", "row lib-row lib-projagents");
+    const label = el("div", "who");
+    label.append(el("div", "lib-projagents-label", listed.length === 1 ? t("1 skill") : t("{n} skills", { n: listed.length })));
+    row.append(label, projectGroupChips(p, listed, all));
+    return row;
+  }
+
+  function projectGroupChips(p, listed, all) {
+    const isGlobal = (s, a) => (s.agents || []).includes(a.id) && !s.hidden;
+    const canOff = (s, a) => !!a.projectSkillOff && !routedOff(a, s);
+    const isAlways = (s, a) => isGlobal(s, a) && !canOff(s, a);
+    const isBlocked = (s, a) => !isGlobal(s, a) && !!projectSkillBlocked(p, a);
+    const canChange = (s, a) => !isAlways(s, a) && !isBlocked(s, a);
+    const hasIn = (s, a) => isGlobal(s, a)
+      ? !(p.skillsOff?.[s.name] || []).includes(a.id)
+      : (p.skills?.[s.name] || []).includes(a.id);
+    const reach = (a) => listed.filter((s) => canChange(s, a)).length;
+    const count = (a) => listed.filter((s) => canChange(s, a) && hasIn(s, a)).length;
+    const full = all.filter((a) => reach(a) && count(a) === reach(a)).map((a) => a.id);
+
+    const onChange = async (next) => {
+      const latest = lib.projects.find((x) => x.dir === p.dir) || p;
+      const turnOn = next.filter((id) => !full.includes(id));
+      const turnOff = full.filter((id) => !next.includes(id));
+      if (!turnOn.length && !turnOff.length) return;
+      const ownGroups = new Map();
+      const offGroups = new Map();
+      const same = (x, y) => x.length === y.length && x.every((id) => y.includes(id));
+      const shown = projectShown.get(latest.dir);
+      for (const s0 of listed) {
+        const s = skillNamed(s0.name) || s0;
+        const curOwn = latest.skills?.[s.name] || [];
+        const curOff = latest.skillsOff?.[s.name] || [];
+        const nextOwn = new Set(curOwn);
+        const nextOff = new Set(curOff);
+        for (const id of turnOn) {
+          const a = all.find((x) => x.id === id);
+          if (!a || !canChange(s, a)) continue;
+          if (isGlobal(s, a)) nextOff.delete(id);
+          else nextOwn.add(id);
+        }
+        for (const id of turnOff) {
+          const a = all.find((x) => x.id === id);
+          if (!a || !canChange(s, a)) continue;
+          if (isGlobal(s, a)) nextOff.add(id);
+          else nextOwn.delete(id);
+        }
+        const ownArr = [...nextOwn].sort();
+        const offArr = [...nextOff].sort();
+        if (!same(ownArr, curOwn)) {
+          if (shown) shown.set(s.name, (s.agents || []).join("\n"));
+          const k = ownArr.join("\0");
+          if (!ownGroups.has(k)) ownGroups.set(k, { names: [], agents: ownArr });
+          ownGroups.get(k).names.push(s.name);
+        }
+        if (!same(offArr, curOff)) {
+          if (shown) shown.set(s.name, (s.agents || []).join("\n"));
+          const k = offArr.join("\0");
+          if (!offGroups.has(k)) offGroups.set(k, { names: [], agents: offArr });
+          offGroups.get(k).names.push(s.name);
+        }
+      }
+      const who = (ids) => ids.map(nameOf).join(", ");
+      const msg = turnOn.length
+        ? t("{n} skills are on for {agents}", { n: listed.length, agents: who(turnOn) })
+        : t("{n} skills are off for {agents}", { n: listed.length, agents: who(turnOff) });
+      let said = false;
+      for (const g of ownGroups.values()) {
+        await change("projects/skills", { dir: latest.dir, names: g.names, agents: g.agents }, said ? "" : msg);
+        said = true;
+      }
+      for (const g of offGroups.values()) {
+        await change("projects/skill-off", { dir: latest.dir, names: g.names, agents: g.agents }, said ? "" : msg);
+        said = true;
+      }
+    };
+    onChange.key = "projgroup\n" + p.dir;
+    onChange.rows = true;
+
+    const used = usedIn("projects/skill\n" + p.dir, () => lib.skills.flatMap((x) => [
+      ...(x.hidden ? [] : (x.agents || []).filter((id) => !(p.skillsOff || {})[x.name]?.includes(id))),
+      ...((p.skills || {})[x.name] || []),
+    ]));
+    const always = (a) => {
+      if (reach(a)) return "";
+      const s = listed.find((x) => isAlways(x, a));
+      return s ? (routedOff(a, s) || t("{agent} has it from the Library, and can't have it turned off in one project", { agent: a.name })) : "";
+    };
+    const blocked = (a) => (!reach(a) && !always(a) ? projectSkillBlocked(p, a) : "");
+    return agentChips(all, full, onChange, {
+      all: true,
+      always,
+      blocked,
+      has: (a) => count(a) > 0,
+      used,
+      key: onChange.key,
+      dress(box) {
+        box.classList.add("lib-groupchips");
+        for (const c of box.querySelectorAll(".lib-ag[data-members]")) {
+          const ms = idsOf(c).map((id) => all.find((x) => x.id === id)).filter((a) => a && reach(a));
+          if (ms.some((a) => count(a) && count(a) < reach(a)) || (ms.some((a) => count(a)) && !c.classList.contains("on"))) c.classList.add("some");
+        }
+        for (const c of box.querySelectorAll(".lib-ag[data-agent]")) {
+          const a = all.find((x) => x.id === c.dataset.agent), k = a ? count(a) : 0, m = a ? reach(a) : 0;
+          if (!m) continue;
+          if (k && k < m) c.classList.add("some");
+          c.title = k === m ? t("{agent} has all of them — click to take them away", { agent: a.name })
+            : k ? t("{agent} has {n} of them — click to give it the rest", { agent: a.name, n: k })
+            : t("Give {agent} all of them", { agent: a.name });
+        }
+      },
+    });
   }
 
   function refreshProjectSkills(names, settled, dir) {
@@ -11286,6 +11406,19 @@ magpie.plugin("library", (ctx) => {
         }
         if (settled) row.querySelector(".who").replaceWith(projectSkillText(p, s));
         patchChips(row.querySelector(".lib-agents"), projectSkillChips(p, s, all));
+      }
+      const curListed = [...card.querySelectorAll(":scope > .lib-projskill")].map((r) => skillNamed(r._skill)).filter(Boolean);
+      const batch = card.querySelector(":scope > .lib-projagents");
+      if (curListed.length >= 2 && all.length) {
+        if (batch) {
+          const lbl = batch.querySelector(".lib-projagents-label");
+          if (lbl) lbl.textContent = t("{n} skills", { n: curListed.length });
+          patchChips(batch.querySelector(".lib-agents"), projectGroupChips(p, curListed, all));
+        } else {
+          card.querySelector(".lib-projopts:not(.lib-projmain)")?.after(projectGroupRow(p, curListed, all));
+        }
+      } else if (batch) {
+        batch.remove();
       }
     }
   }
@@ -11363,6 +11496,15 @@ magpie.plugin("library", (ctx) => {
       ? t("{item} is off in {name} for {agents}", { item: item.name, name: p.name, agents: next.map(nameOf).join(", ") })
       : t("{item} is back on in {name}", { item: item.name, name: p.name }));
     const change = (next, c) => {
+      if (c.dataset.all) {
+        const canIds = c._can || [];
+        const nextOwn = [...new Set([...own.filter((id) => !canIds.includes(id)), ...next.filter((id) => !global(id))])];
+        const nextOff = all.filter((a) => global(a.id) && canOff(a) && !next.includes(a.id)).map((a) => a.id);
+        const same = (x, y) => x.length === y.length && x.every((id) => y.includes(id));
+        if (!same(nextOwn, own)) add(nextOwn, c);
+        if (!same(nextOff, offs)) off(nextOff, c);
+        return;
+      }
       if (!global(c.dataset.agent || idsOf(c)[0])) return add(next.filter((id) => !global(id)), c);
       return off(all.filter((a) => global(a.id) && canOff(a) && !next.includes(a.id)).map((a) => a.id), c);
     };
