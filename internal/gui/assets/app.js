@@ -7965,14 +7965,12 @@ function savedProxyButton(ref, onPick) {
   };
   return b;
 }
-function proxyPicker() {
-  const box = el("div", "stack proxy-pick");
-  const hint = el("div", "hint", t(PROXY_HINT[draft.proxyMode || ""]));
-  const addr = input(draft.proxyURL || "", "http://127.0.0.1:7890");
+function proxyRowParts(curMode, curURL, curRef, choices, onSet) {
+  const addr = input(curURL || "", "http://127.0.0.1:7890");
   addr.className = "proxy-url";
-  addr.classList.toggle("off", draft.proxyMode !== "custom");
-  const login = proxyLoginRow(addr, (v) => { draft.proxyURL = v; });
-  const saved = savedProxyButton(draft.proxyRef, (v) => { draft.proxyRef = v; });
+  addr.classList.toggle("off", curMode !== "custom");
+  const login = proxyLoginRow(addr, (v) => onSet({ url: v }));
+  const saved = savedProxyButton(curRef, (v) => onSet({ ref: v }));
   const place = (v) => {
     addr.classList.toggle("off", v !== "custom");
     addr.classList.toggle("gone", v === "saved");
@@ -7980,20 +7978,31 @@ function proxyPicker() {
     login.classList.toggle("gone", v === "saved");
     saved.hidden = v !== "saved";
   };
-  const seg = segs(withSavedMode([["", t("Global proxy")], ["direct", t("Direct")], ["custom", t("Custom")]], draft.proxyMode === "saved"), draft.proxyMode || "", (v) => {
-    draft.proxyMode = v;
-    if (v === "saved" && !draft.proxyRef) {
-      draft.proxyRef = firstSavedRef();
-      saved.textContent = saved.title = savedProxyName(draft.proxyRef);
+  const seg = segs(withSavedMode(choices, curMode === "saved"), curMode || "", (v) => {
+    const patch = { mode: v };
+    if (v === "saved" && !onSet().ref) {
+      patch.ref = firstSavedRef();
+      saved.textContent = saved.title = savedProxyName(patch.ref);
     }
+    onSet(patch);
     place(v);
-    hint.textContent = t(PROXY_HINT[v]);
   });
   seg.classList.add("proxy-mode");
-  place(draft.proxyMode || "");
+  place(curMode || "");
   const row = el("div", "proxy-row"), at = el("div", "proxy-at");
   at.append(addr, saved);
   row.append(seg, at);
+  return { row, login, saved };
+}
+function proxyPicker() {
+  const box = el("div", "stack proxy-pick");
+  const hint = el("div", "hint", t(PROXY_HINT[draft.proxyMode || ""]));
+  const { row, login, saved } = proxyRowParts(draft.proxyMode, draft.proxyURL, draft.proxyRef, [["", t("Global proxy")], ["direct", t("Direct")], ["custom", t("Custom")]], (p) => {
+    if (!p) return { ref: draft.proxyRef };
+    if ("mode" in p) { draft.proxyMode = p.mode; hint.textContent = t(PROXY_HINT[p.mode]); }
+    if ("url" in p) draft.proxyURL = p.url;
+    if ("ref" in p) draft.proxyRef = p.ref;
+  });
   box.append(row, login, hint);
   // its Test, of a saved proxy (IcyLiqu1d on X) or Custom's as typed (7up6666 on X), is in proxies.js
   import("./proxies.js").then(() => proxyPickTest(box, saved, hint), () => {});
@@ -8462,39 +8471,19 @@ function proxyLines(items, hint, foldKeys, { lineOf = proxyLine, own = (it) => !
 }
 // proxyLine: one account's or key's line of proxyLines
 function proxyLine(it) {
-  const k = it.k;
-  const cur = draft.accountProxies[k] || { mode: "", url: "" };
+  const k = it.k, cur = draft.accountProxies[k] || { mode: "", url: "" };
   const line = el("div", "acct-proxy");
   if (it.user) line.dataset.user = it.user;
   if (it.key) line.dataset.key = it.key;
   const who = el("span", "who", it.name);
   who.title = it.name;
-  const addr = input(cur.url || "", "http://127.0.0.1:7890");
-  addr.className = "proxy-url";
-  addr.classList.toggle("off", cur.mode !== "custom");
-  const login = proxyLoginRow(addr, (v) => { draft.accountProxies[k] = { ...(draft.accountProxies[k] || { mode: "custom" }), url: v }; });
-  const saved = savedProxyButton(cur.ref, (v) => { draft.accountProxies[k] = { ...(draft.accountProxies[k] || {}), ref: v }; });
-  const place = (v) => {
-    addr.classList.toggle("off", v !== "custom");
-    addr.classList.toggle("gone", v === "saved");
-    login.classList.toggle("off", v !== "custom");
-    login.classList.toggle("gone", v === "saved");
-    saved.hidden = v !== "saved";
-  };
-  const seg = segs(withSavedMode([["", t("Provider's proxy")], ["direct", t("Direct")], ["custom", t("Custom")]], cur.mode === "saved"), cur.mode || "", (v) => {
-    const now = { ...(draft.accountProxies[k] || {}), mode: v };
-    if (v === "saved" && !now.ref) {
-      now.ref = firstSavedRef();
-      saved.textContent = saved.title = savedProxyName(now.ref);
-    }
-    draft.accountProxies[k] = now;
-    place(v);
+  const { row, login, saved } = proxyRowParts(cur.mode, cur.url, cur.ref, [["", t("Provider's proxy")], ["direct", t("Direct")], ["custom", t("Custom")]], (p) => {
+    const now = draft.accountProxies[k] || {};
+    if (!p) return now;
+    draft.accountProxies[k] = { ...now, ...("url" in p && !now.mode ? { mode: "custom" } : {}), ...p };
   });
-  seg.classList.add("proxy-mode");
-  place(cur.mode || "");
-  const row = el("div", "proxy-row");
-  row.append(seg, addr, saved);
   line.append(who, row, login);
+  import("./proxies.js").then(() => proxyPickTest(line, saved, null, k), () => {});
   return line;
 }
 // accountProxiesOfDraft is each account's own proxy as it is saved — the

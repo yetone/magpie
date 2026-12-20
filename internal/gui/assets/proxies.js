@@ -44,24 +44,36 @@ function testSavedProxy(id, draw = renderSettings) {
     .catch((e) => { proxyChecks[id] = { out: { ok: false, error: t(e.message) } }; })
     .finally(draw);
 }
-// proxyPickTest: the provider editor's Test beside its proxy: the saved
-// one picked, or Custom's address as typed, with the login typed beside
-// it (7up6666 on X), sent apart from the address and never kept. It shows
-// in those two modes only (app.css). What it found is said where the
-// picker's hint is, until another mode or proxy is chosen or the address
-// or login is typed over. An editor opened before Settings was read draws
-// its picker again once the saved proxies are in, their names and Saved
-// mode with them.
-window.proxyPickTest = function (box, saved, hint) {
-  if (!prefs) loadSettings().then(() => box.isConnected && savedProxyList().length && box.replaceWith(proxyPicker()), () => {});
+// proxyPickTest: the provider editor's Test beside its proxy, or beside an
+// account's or key's own proxy line (key given, #10939): the saved one
+// picked, or Custom's address as typed, with the login typed beside it
+// (7up6666 on X), sent apart from the address and never kept. It shows in
+// those two modes only (app.css). What it found is said where the picker's
+// hint is (or the line's own result line), until another mode or proxy is
+// chosen or the address or login is typed over. An editor opened before
+// Settings was read draws its picker again once the saved proxies are in,
+// their names and Saved mode with them.
+window.proxyPickTest = function (box, saved, hint, key) {
+  const per = key !== undefined;
+  if (!per && !prefs) loadSettings().then(() => box.isConnected && savedProxyList().length && box.replaceWith(proxyPicker()), () => {});
   if (saved.nextElementSibling?.classList.contains("proxy-test")) return;
+  const row = saved.closest(".proxy-row") || box;
+  const addr = row.querySelector(".proxy-url");
+  const login = row.nextElementSibling?.classList.contains("proxy-login") ? row.nextElementSibling : null;
+  if (!hint) {
+    hint = el("div", "proxy-out");
+    hint.hidden = true;
+    (login || row).after(hint);
+  }
   const test = el("button", "text proxy-test", t("Test"));
   test.type = "button";
-  const addr = box.querySelector(".proxy-url");
+  const d = draft;
   let ref = "", typed = null; // typed: Custom's check, { busy, url, out }
-  const mode = () => draft?.proxyMode || "";
+  const mode = () => (per ? d?.accountProxies?.[key]?.mode || "" : d?.proxyMode || "");
+  const getURL = () => (per ? d?.accountProxies?.[key]?.url || "" : d?.proxyURL || "");
+  const getRef = () => (per ? d?.accountProxies?.[key]?.ref || "" : d?.proxyRef || "");
   // the check of what is chosen now, for the button's state
-  const now = () => (mode() === "custom" ? typed : mode() === "saved" ? proxyChecks[(draft.proxyRef || "").slice(1)] : null);
+  const now = () => (mode() === "custom" ? typed : mode() === "saved" ? proxyChecks[(getRef() || "").slice(1)] : null);
   const button = () => {
     const chk = now();
     test.disabled = !!chk?.busy;
@@ -69,37 +81,46 @@ window.proxyPickTest = function (box, saved, hint) {
   };
   // what a check found, if what it checked is still the one chosen
   const say = (chk, still) => {
+    if (d !== draft || !hint.isConnected) return;
     button();
     if (!chk?.out || !still()) return;
+    if (per) hint.hidden = false;
     hint.textContent = hint.title = proxyCheckLine(chk.out);
     hint.classList.toggle("err", !chk.out.ok);
   };
   const back = () => {
-    hint.textContent = t(PROXY_HINT[mode()]);
-    hint.title = "";
+    if (!hint.isConnected) { obs.disconnect(); return; }
+    if (per) {
+      hint.hidden = true;
+      hint.textContent = hint.title = "";
+    } else {
+      hint.textContent = t(PROXY_HINT[mode()]);
+      hint.title = "";
+    }
     hint.classList.remove("err");
     button();
   };
   test.onclick = () => {
     if (mode() === "custom") {
-      const url = draft.proxyURL || "", f = proxyFields(url);
+      const url = getURL(), f = proxyFields(url);
       if (!f.address) return void addr?.focus(NO_SCROLL);
       const chk = (typed = { busy: true, url });
       button();
       api("proxies/test", { custom: true, url: f.address, user: f.username, pass: f.password })
         .then((o) => { chk.out = o; }, (e) => { chk.out = { ok: false, error: t(e.message) }; })
-        .finally(() => { chk.busy = false; say(chk, () => mode() === "custom" && typed === chk && draft.proxyURL === url); });
+        .finally(() => { chk.busy = false; say(chk, () => mode() === "custom" && typed === chk && getURL() === url); });
       return;
     }
-    ref = draft?.proxyRef || "";
-    if (ref) testSavedProxy(ref.slice(1), () => say(proxyChecks[ref.slice(1)], () => mode() === "saved" && draft.proxyRef === ref));
+    ref = getRef();
+    if (ref) testSavedProxy(ref.slice(1), () => say(proxyChecks[ref.slice(1)], () => mode() === "saved" && getRef() === ref));
   };
   // another proxy chosen (the button's name), another mode (its hidden,
   // the address's off) or the address or login typed over puts the hint back
   const obs = new MutationObserver(back);
   obs.observe(saved, { childList: true, characterData: true, subtree: true, attributeFilter: ["hidden"] });
   if (addr) obs.observe(addr, { attributeFilter: ["class"] });
-  box.addEventListener("input", (e) => { if (e.target.closest(".proxy-url, .proxy-credential")) back(); });
+  if (addr) addr.addEventListener("input", back);
+  if (login) login.addEventListener("input", (e) => { if (e.target.closest(".proxy-credential")) back(); });
   saved.after(test);
 };
 window.renderSavedProxies = function (s) {

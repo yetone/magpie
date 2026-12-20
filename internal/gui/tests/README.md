@@ -2727,6 +2727,15 @@ another mode puts the hint back, a server's refusal is translated, and an
 empty address is focused with nothing sent. Every language, Chromium and
 WebKit, 900 and 420 wide.
 
+`account-proxy-test.test.cjs` checks each account's and key's own proxy
+line has the same Test beside its Custom address or Saved proxy (#10939):
+hidden for Provider's proxy and Direct, shown beside the address on its
+line at 420 wide too, sending `/api/proxies/test` only on click (`{custom,
+url, user, pass}` or `{id}`), showing latency and region or red failure in
+the line's `.proxy-out` slot, clearing on edit or mode/proxy change,
+translating refusals, and focusing an empty Custom address without
+sending. Every language, Chromium and WebKit, 900 and 420 wide.
+
 `claude-usage-asked.test.cjs` checks a Claude account's usage is only asked
 for when the reader opens Usage or presses Refresh (the header's, the only
 one since #486): opening the page and Refresh load `usage/quotas?asked=1`, the timed reload and the window coming
