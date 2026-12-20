@@ -7504,11 +7504,13 @@ magpie.plugin("library", (ctx) => {
       b.title = f.joins ? t("It is {name} of the library: {agent} is ticked for it", { name: f.joins, agent: a?.name || f.agent })
         : t("Keeps it in the library as {name}: {agent} goes on running it, and you can give it to the others", { name: f.hook.name, agent: a?.name || f.agent });
     } else {
-      // a group of several, a prompt or an agent hook, or a key the
-      // library has no field for: magpie would change it on its next write
+      // a group of several, a prompt or an agent hook, a key the library
+      // has no field for, or a second copy: magpie would change it on its
+      // next write
       b.disabled = true;
       b.title = f.why === "several" ? t("It runs several commands: the library keeps a hook as one command")
         : f.why === "type" ? t("It isn't a command: the library keeps command hooks")
+        : f.why === "twice" ? t("It is in this file twice: the library keeps one of them, and this copy can only be removed")
         : t("It has settings the library doesn't keep: bringing it in would change it");
     }
     const rm = button("", "lib-icon danger", () => confirmRemoveFoundHook(f));

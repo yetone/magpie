@@ -250,3 +250,44 @@ func TestFoundHooksTwinsAndGrok(t *testing.T) {
 		t.Errorf("grok config after:\n%s", s)
 	}
 }
+
+// Two copies of one entry in an agent's file are the user's two: brought
+// in, both or one after the other, neither is taken out of the file by the
+// write after. Before, each became a record of the one library hook, and
+// the sync kept one and took the other out.
+func TestFoundHookTwinsStayInTheFile(t *testing.T) {
+	h := sandbox(t)
+	settings := filepath.Join(h, ".claude/settings.json")
+	mine := `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"twin"}]},{"hooks":[{"type":"command","command":"twin"}]}]}}`
+	write(t, settings, mine)
+	fs := foundHooks(t)
+	if len(fs) != 2 {
+		t.Fatalf("found: %+v", fs)
+	}
+	// both at once: all or none, and the second can't be
+	if _, err := ImportHooks([]string{fs[0].Key, fs[1].Key}); err == nil || !strings.Contains(err.Error(), "twice") {
+		t.Errorf("both twins brought in: %v", err)
+	}
+	Sync()
+	if got := read(t, settings); got != mine {
+		t.Fatalf("claude's file after both twins:\n%s", got)
+	}
+	// one, then the other
+	first := fs[0]
+	if first.Hook == nil {
+		first = fs[1]
+	}
+	ok(t)(ImportHooks([]string{first.Key}))
+	for _, f := range foundHooks(t) {
+		if f.Hook != nil || f.Why != "twice" {
+			t.Errorf("the twin left: %+v", f)
+		}
+		if _, err := ImportHooks([]string{f.Key}); err == nil {
+			t.Errorf("the twin left was brought in")
+		}
+	}
+	Sync()
+	if s := hooksOf(t, settings, "Stop"); len(s) != 2 {
+		t.Errorf("claude Stop after: %v", s)
+	}
+}

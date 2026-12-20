@@ -42,8 +42,9 @@ type FoundHook struct {
 	Timeout int    `json:"timeout,omitempty"`
 	File    string `json:"file"`
 	// Hook is what bringing it in makes it; nil when the library can't
-	// keep it as it is written (Why: "several", "type" or "shape"), and
-	// then it can only be removed
+	// keep it as it is written (Why: "several", "type" or "shape"), or it
+	// is a second copy of an entry in the same list ("twice"), and then it
+	// can only be removed
 	Hook *Hook  `json:"hook,omitempty"`
 	Why  string `json:"why,omitempty"`
 	// Joins is the library hook it is the same as, for another agent:
@@ -88,6 +89,7 @@ func foundHooksOf(l *Library, targets []*Target) []FoundHook {
 			continue
 		}
 		claimed := map[string]map[int]bool{}
+		kept := map[string]bool{} // event and entry of each magpie keeps here
 		for _, rec := range l.applied(t.Agent.ID).Hooks {
 			c := canonical(rec.Entry)
 			for i, e := range lists[rec.Event] {
@@ -96,6 +98,7 @@ func foundHooksOf(l *Library, targets []*Target) []FoundHook {
 						claimed[rec.Event] = map[int]bool{}
 					}
 					claimed[rec.Event][i] = true
+					kept[rec.Event+"\x00"+c] = true
 					break
 				}
 			}
@@ -111,6 +114,11 @@ func foundHooksOf(l *Library, targets []*Target) []FoundHook {
 				seen[c]++
 				f := foundHook(l, t.Agent.ID, sp, ev, e)
 				f.Key, f.canon = foundKey(t.Agent.ID, ev, c, n), c
+				// a second copy of one entry: the library keeps one, and
+				// two records of it would have the next write take one out
+				if f.Hook != nil && (n > 0 || kept[ev+"\x00"+c]) {
+					f.Hook, f.Joins, f.Why = nil, "", "twice"
+				}
 				out = append(out, f)
 			}
 		}
@@ -365,7 +373,7 @@ func ImportHooks(keys []string) (*Result, error) {
 		}
 		for _, f := range found {
 			if f.Hook == nil {
-				return fmt.Errorf("magpie can't keep %s's %s hook as it is written: it can only be removed", f.Agent, f.Event)
+				return fmt.Errorf("%s's %s hook: %s", f.Agent, f.Event, whyNotKept(f.Why))
 			}
 			// the same hook in the library, one brought in a moment ago
 			// from another agent too, takes this agent as well
@@ -388,6 +396,19 @@ func ImportHooks(keys []string) (*Result, error) {
 		}
 		return nil
 	})
+}
+
+// whyNotKept says why a found hook (its Why) can only be removed.
+func whyNotKept(why string) string {
+	switch why {
+	case "several":
+		return "it runs several commands: the library keeps a hook as one command"
+	case "type":
+		return "it isn't a command: the library keeps command hooks"
+	case "twice":
+		return "it is in the agent's file twice: the library keeps one of them, and this copy can only be removed"
+	}
+	return "it has settings the library doesn't keep: bringing it in would change it"
 }
 
 // foundSentinel names the record of a found hook being taken out, which
