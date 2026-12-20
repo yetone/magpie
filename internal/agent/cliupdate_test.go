@@ -414,6 +414,35 @@ func TestHowInstalledWindowsShim(t *testing.T) {
 	}
 }
 
+func TestStaleNPMShimAt(t *testing.T) {
+	dir := t.TempDir()
+	cmd := filepath.Join(dir, "npm.cmd")
+	for _, tc := range []struct {
+		name string
+		body string
+		goos string
+		want bool
+	}{
+		{"cmd-shim missing target", `"%_prog%" "%dp0%\node_modules\npm\bin\npm-cli.js" %*`, "windows", true},
+		{"bundled npm.cmd missing target", `SET "NPM_CLI_JS=%~dp0\node_modules\npm\bin\npm-cli.js"`, "windows", true},
+		{"uppercase DP0 missing target", `"%_prog%" "%DP0%\node_modules\npm\bin\npm-cli.js" %*`, "windows", true},
+		{"custom absolute wrapper kept", `@call "C:\custom\node_modules\npm\bin\npm-cli.js" %*`, "windows", false},
+		{"non-windows ignored", `"%_prog%" "%dp0%\node_modules\npm\bin\npm-cli.js" %*`, "darwin", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			file(t, cmd, tc.body)
+			if got := staleNPMShimAt(cmd, tc.goos); got != tc.want {
+				t.Errorf("staleNPMShimAt(%q, %s) = %v, want %v", tc.body, tc.goos, got, tc.want)
+			}
+		})
+	}
+	file(t, cmd, `"%_prog%" "%dp0%\node_modules\npm\bin\npm-cli.js" %*`)
+	file(t, filepath.Join(dir, "node_modules", "npm", "bin", "npm-cli.js"), "")
+	if staleNPMShimAt(cmd, "windows") {
+		t.Error("intact npm-cli.js reported stale")
+	}
+}
+
 // The whole of it with a fake CLI, a fake registry and a fake update:
 // nothing real is installed or updated.
 func TestUpdateCLI(t *testing.T) {

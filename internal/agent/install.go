@@ -236,13 +236,30 @@ func yarnClassic(yarn string) bool {
 // …) or, on Windows, in the PATH a terminal opened now has and in
 // Node.js's installer's own folder.
 func npmPath() (string, bool) {
+	if p, err := lookWorkingNPM(); err == nil {
+		return p, true
+	}
 	var dirs []string
 	if runtime.GOOS == "windows" {
 		if pf := os.Getenv("ProgramFiles"); pf != "" {
 			dirs = proc.SystemDirs(filepath.Join(pf, "nodejs"))
 		}
 	}
-	return toolPath("npm", dirs...)
+	all := proc.UserBinDirs()
+	if runtime.GOOS == "windows" {
+		all = append(all, proc.SystemDirs(proc.LoginPath()...)...)
+	}
+	for _, d := range append(all, dirs...) {
+		if d == "" {
+			continue
+		}
+		for _, n := range toolNames("npm", runtime.GOOS) {
+			if p := filepath.Join(d, n); isFile(p) && !staleNPMShim(p) {
+				return p, true
+			}
+		}
+	}
+	return "", false
 }
 
 // toolPath is where this machine has the program name: on PATH, in one of
@@ -326,14 +343,14 @@ var npmPrefixes memo
 // npmGlobalPrefix is where npm install -g puts packages (npm prefix -g),
 // "" when that isn't known.
 func npmGlobalPrefix() string {
-	npm, err := proc.Look("npm")
+	npm, err := lookWorkingNPM()
 	if err != nil {
 		pf := proc.SystemDirs(os.Getenv("ProgramFiles"))
 		if len(pf) == 0 {
 			return ""
 		}
 		npm = filepath.Join(pf[0], "nodejs", "npm.cmd")
-		if !isFile(npm) {
+		if !isFile(npm) || staleNPMShim(npm) {
 			return ""
 		}
 	}

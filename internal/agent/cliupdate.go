@@ -510,19 +510,8 @@ func fromNodeModules(pkg string, scripts bool, bin, real string) *updater {
 		u.path = filepath.Dir(npm) // its own node, not another on PATH
 	} else {
 		var err error
-		if npm, err = proc.Look("npm"); err != nil {
+		if npm, err = lookWorkingNPM(); err != nil {
 			return nil
-		}
-		if staleNPMShim(npm) {
-			// The same leftover can come first on PATH, ahead of Node's npm.
-			node, err := proc.Look("node")
-			if err != nil {
-				return nil
-			}
-			npm = filepath.Join(filepath.Dir(node), "npm.cmd")
-			if !isFile(npm) || staleNPMShim(npm) {
-				return nil
-			}
 		}
 	}
 	u.cmd = withScripts([]string{npm, "install", "-g", "--prefix", prefix}, "npm", pkg, scripts)
@@ -566,15 +555,49 @@ func bunxNames(bin, pkg string) bool {
 	return strings.Contains(named, "node_modules/"+pkg+"/")
 }
 
+// lookWorkingNPM finds npm on PATH, skipping a leftover Windows cmd-shim
+// whose relative node_modules/npm/bin/npm-cli.js is gone by falling back
+// to the npm.cmd beside node on PATH (#10562).
+func lookWorkingNPM() (string, error) {
+	npm, err := proc.Look("npm")
+	if err != nil {
+		return "", err
+	}
+	if !staleNPMShim(npm) {
+		return npm, nil
+	}
+	// The same leftover can come first on PATH, ahead of Node's npm.
+	node, err := proc.Look("node")
+	if err != nil {
+		return "", err
+	}
+	npm = filepath.Join(filepath.Dir(node), "npm.cmd")
+	if !isFile(npm) || staleNPMShim(npm) {
+		return "", os.ErrNotExist
+	}
+	return npm, nil
+}
+
 // npm installed globally on Windows can leave npm.cmd behind when its
-// package is removed. Only its own cmd-shim needs this relative target.
+// package is removed. Only its own cmd-shim or bundled npm.cmd needs this
+// relative target.
 func staleNPMShim(bin string) bool {
-	if runtime.GOOS != "windows" || !strings.EqualFold(filepath.Ext(bin), ".cmd") {
+	return staleNPMShimAt(bin, runtime.GOOS)
+}
+
+func staleNPMShimAt(bin, goos string) bool {
+	if goos != "windows" || !strings.EqualFold(filepath.Ext(bin), ".cmd") {
 		return false
 	}
 	const target = "node_modules/npm/bin/npm-cli.js"
 	_, err := os.Stat(filepath.Join(filepath.Dir(bin), target))
-	return os.IsNotExist(err) && strings.Contains(shimText(bin), `"%dp0%/`+target+`"`)
+	if !os.IsNotExist(err) {
+		return false
+	}
+	text := strings.ToLower(shimText(bin))
+	return strings.Contains(text, `"%dp0%/`+target+`"`) ||
+		strings.Contains(text, `%~dp0/`+target) ||
+		strings.Contains(text, `%~dp0`+target)
 }
 
 // shimNames says whether bin is a small script naming pkg's folder.
