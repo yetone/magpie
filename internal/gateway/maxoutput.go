@@ -99,18 +99,14 @@ func withDshOutput(p provider.Provider, model string, proto provider.Protocol, b
 // limit tokens: a request that asks for more is lowered to limit, and
 // Anthropic's thinking budget, which must be under it, with it. A request
 // that asks for limit or less, or names no limit, goes as it is.
+//
+// The body is read with decodeJSONView, which knows a request's body
+// valid and split at its top level from the decodes before it: with
+// json.Unmarshal each request a group or a Max output lowered was checked
+// and walked again whole, its conversation included.
 func withMaxOutput(proto provider.Protocol, body []byte, limit int) []byte {
-	var v struct {
-		MaxTokens           int `json:"max_tokens"`
-		MaxCompletionTokens int `json:"max_completion_tokens"`
-		MaxOutputTokens     int `json:"max_output_tokens"`
-		Thinking            *struct {
-			Type   string `json:"type"`
-			Budget int    `json:"budget_tokens"`
-		} `json:"thinking"`
-		GenerationConfig map[string]any `json:"generationConfig"`
-	}
-	if limit <= 0 || json.Unmarshal(body, &v) != nil {
+	var v maxOutputAsk
+	if limit <= 0 || decodeJSONView(body, &v) != nil {
 		return body
 	}
 	fields := map[string]any{}
@@ -149,6 +145,20 @@ func withMaxOutput(proto provider.Protocol, body []byte, limit int) []byte {
 		return body
 	}
 	return withFields(body, fields)
+}
+
+// maxOutputAsk is what withMaxOutput reads of a request: the reply
+// limits each API names, Anthropic's thinking budget and Gemini's
+// generationConfig.
+type maxOutputAsk struct {
+	MaxTokens           int `json:"max_tokens"`
+	MaxCompletionTokens int `json:"max_completion_tokens"`
+	MaxOutputTokens     int `json:"max_output_tokens"`
+	Thinking            *struct {
+		Type   string `json:"type"`
+		Budget int    `json:"budget_tokens"`
+	} `json:"thinking"`
+	GenerationConfig map[string]any `json:"generationConfig"`
 }
 
 // replyLeft reads, from a refusal that counts the reply asked for in the

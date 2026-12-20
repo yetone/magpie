@@ -122,6 +122,9 @@ var fjSeeds = []string{
 	`{"f":0.30000000000000004441}`, `{"f":123456789012345678901234567890}`, `{"f32":16777217}`,
 	`{"i":null,"f":null,"p":null,"pf":null,"arr":null,"in":null}`, `{"i":"1"}`, `{"f":true}`, `{"u8":[]}`, `{"f":{}}`, `{"arr":[1,"2"]}`, `{"arr":[1.5]}`,
 	`{"i":1,"i":2}`, `{"I":3}`, `{"F32":2}`, `{"in":{"N":1,"n":2}}`,
+	`{"max_tokens":64000,"thinking":{"type":"enabled","budget_tokens":32000},"generationConfig":{"maxOutputTokens":8192,"x":[1,{"y":null}]}}`,
+	`{"MAX_TOKENS":1.5}`, `{"max_tokens":1,"Max_Tokens":99999}`, `{"thinking":null,"generationConfig":null}`, `{"generationConfig":{"maxOutputTokens":"8"}}`,
+	`{"thinking":{"type":"enabled","budget_tokens":"9"}}`, `{"generationConfig":[]}`, `{"max_completion_tokens":-1,"max_output_tokens":1e3}`,
 	`{"modèl":"a non-ASCII key","Ｍodel":"fullwidth","MODEL":"b","Model":"c"}`, "{\"mo\x7fdel\":\"d\",\"mo\x1fdel\":1}",
 }
 
@@ -153,6 +156,7 @@ func fjCompare(t *testing.T, data []byte) {
 		func() any { return new(uint8) },
 		func() any { return new([]float32) },
 		func() any { return new(fjClash) },
+		func() any { return new(maxOutputAsk) },
 		func() any { return new(*fjBody) },
 		func() any {
 			return &fjBody{Model: "old", Strs: []string{"a", "b", "c"}, Ptrs: []*fjBlock{{Type: "old"}}}
