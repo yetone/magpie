@@ -79,17 +79,65 @@ func TestClaudePickerMagpieWroteIsKeptUpToDateWithoutItsMark(t *testing.T) {
 				t.Fatalf("the picker magpie keeps up to date has no %s mark", c.mark)
 			}
 
-			// a picker the user wrote stays theirs
+			// A mixed picker keeps the user's rows and refreshes only magpie's.
 			forget(c.mark)
-			mine := map[string]any{"options": []any{map[string]any{"model": "cpa/gpt-6-luna", "label": "Luna", "description": "mine"}}}
+			mine := map[string]any{
+				"replaceBuiltInOptions": true,
+				"options": []any{
+					map[string]any{"model": "gpt-6.2-sol", "label": "GPT 6.2 Sol · Applesay", "description": "via applesay"},
+					map[string]any{"model": "step-5", "label": "Step 5 · Applesay", "description": "via applesay"},
+					map[string]any{"model": "deepseek-v4.1-flash-1017", "label": "DeepSeek V4.1 Flash 1017 · Applesay", "description": "via applesay"},
+					map[string]any{"model": "MiniMax-M4", "label": "MiniMax M4 · Applesay", "description": "via applesay"},
+				},
+			}
 			if err := edit.SetJSON(path, edit.KV{Path: "modelPicker", Value: mine}); err != nil {
 				t.Fatal(err)
 			}
 			if err := a.Sync(); err != nil {
 				t.Fatal(err)
 			}
-			if got := listed(); !slices.Equal(got, []string{"cpa/gpt-6-luna"}) {
-				t.Fatalf("the user's own picker was written over: %v", got)
+			got := listed()
+			for _, model := range []string{"gpt-6.2-sol", "step-5", "deepseek-v4.1-flash-1017", "MiniMax-M4", "cpa/gpt-6-luna", "cpa/gpt-6.1-sol"} {
+				if !slices.Contains(got, model) {
+					t.Fatalf("mixed picker lost %s: %v\n%s", model, got, readFile(path))
+				}
+			}
+			if v, _ := edit.GetJSON(path, "modelPicker.replaceBuiltInOptions"); v != "true" {
+				t.Fatalf("mixed picker lost replaceBuiltInOptions: %q\n%s", v, readFile(path))
+			}
+			if stashLoad()[c.mark] == "" {
+				t.Fatalf("mixed picker has no %s mark", c.mark)
+			}
+			if err := a.Sync(); err != nil {
+				t.Fatal(err)
+			}
+			got = listed()
+			count := 0
+			for _, model := range got {
+				if model == "cpa/gpt-6.1-sol" {
+					count++
+				}
+			}
+			if count != 1 {
+				t.Fatalf("repeated sync duplicated a magpie row: %v", got)
+			}
+			if err := a.Apply("model", ""); err != nil {
+				t.Fatal(err)
+			}
+			if got := listed(); !slices.Equal(got, []string{"gpt-6.2-sol", "step-5", "deepseek-v4.1-flash-1017", "MiniMax-M4"}) {
+				t.Fatalf("disconnect didn't leave only external rows: %v\n%s", got, readFile(path))
+			}
+
+			// A picker with only user rows still stays under the user's control.
+			mine = map[string]any{"options": []any{map[string]any{"model": "my-model", "label": "Mine", "description": "my custom model"}}}
+			if err := edit.SetJSON(path, edit.KV{Path: "modelPicker", Value: mine}); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.Sync(); err != nil {
+				t.Fatal(err)
+			}
+			if got := listed(); !slices.Equal(got, []string{"my-model"}) {
+				t.Fatalf("an all-user picker was overwritten: %v\n%s", got, readFile(path))
 			}
 		})
 	}
