@@ -179,3 +179,44 @@ func TestGeminiTieredIDPricedAsItsModel(t *testing.T) {
 		}
 	}
 }
+
+// yapechan on Discord: gemini-4-helium showed tokens and no cost.
+// Antigravity names Gemini Helium gemini-4-helium; Google's Gemini API and
+// models.dev name it gemini-helium, at Gemini 4 Hydrogen's $1.50 / $7.50.
+// Each of Antigravity's forms of the id is priced as it, a route's prefix
+// kept.
+func TestAntigravityGeminiHeliumPriced(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755)
+	// models.dev's google entry on 2026-12-20
+	os.WriteFile(catalog.CachePath(), []byte(`{
+	  "google":{"id":"google","models":{
+	    "gemini-helium":{"id":"gemini-helium","cost":{"input":1.5,"output":7.5,"cache_read":0.075}}}}}`), 0o644)
+	catalog.Reset()
+	t.Cleanup(catalog.Reset)
+
+	for _, p := range []Provider{{ID: "antigravity", Name: "Antigravity"}, {ID: agyTUIID, Name: "Antigravity"}} {
+		for _, id := range []string{"gemini-4-helium", "gemini-4-helium-high", "gemini-4-helium-tiered-high",
+			"gemini-4-helium-tiered", "Gemini-4-Helium", "google/gemini-4-helium"} {
+			for name, price := range map[string]func(string) (catalog.Price, bool){
+				"MakerPrice": MakerPrice, p.ID + " ListPrice": p.ListPrice} {
+				if pr, ok := price(id); !ok || pr.Input != 1.5 || pr.Output != 7.5 || pr.CacheRead != 0.075 {
+					t.Errorf("%s(%q) = %+v, %v; want $1.5/$7.5", name, id, pr, ok)
+				}
+			}
+		}
+	}
+	if got := PricedName("gemini-4-helium-tiered-high"); got != "gemini-helium" {
+		t.Errorf("PricedName = %q, want gemini-helium", got)
+	}
+	// only Antigravity's name: another word with helium in it keeps no price
+	for _, id := range []string{"gemini-4-heliumx", "helium-4", "gemini-5-helium"} {
+		if pr, ok := MakerPrice(id); ok {
+			t.Errorf("MakerPrice(%q) = %+v; want unpriced", id, pr)
+		}
+	}
+}
