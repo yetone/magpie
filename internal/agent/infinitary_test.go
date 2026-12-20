@@ -149,6 +149,7 @@ func infinitaryFormat(t *testing.T, raw []byte) (baseURL string, ids []string) {
 				}
 			}
 		}
+		infinitaryRetention(t, api, id, m)
 		if c, ok := m["cost"].(map[string]any); ok {
 			for k, v := range c {
 				if n, ok := v.(float64); !slices.Contains([]string{"input", "output", "cacheRead", "cacheWrite"}, k) || !ok || n < 0 || n > 1_000_000 {
@@ -158,6 +159,56 @@ func infinitaryFormat(t *testing.T, raw []byte) (baseURL string, ids []string) {
 		}
 	}
 	return baseURL, ids
+}
+
+// infinitaryRetention checks model m's own infinitary keys on api as
+// Infinitary's reader and Approve take them (src/core/pi/customApiFile.ts,
+// customApiAccounts.ts capabilitiesOf, customApiModels.ts
+// customStatedCapabilities, src/shared/customApi.ts, at
+// v0.8.20-alpha.235): a key other than cacheRetention, reasoningProfile
+// and compaction is listed as not used, a retention other than none, short
+// and long refuses the connection, and so, on Approve, does one the model
+// isn't offered. With no profile, a model the file says reasons is offered
+// none and short, but none alone on Chat; one that doesn't, short on
+// Messages alone. Left out, it is short on Messages, none elsewhere.
+func infinitaryRetention(t *testing.T, api, id string, m map[string]any) {
+	t.Helper()
+	own := map[string]any{}
+	if v, ok := m["infinitary"]; ok {
+		if own, ok = v.(map[string]any); !ok {
+			t.Errorf("%s: infinitary %v", id, v)
+		}
+	}
+	for k := range own {
+		if !slices.Contains([]string{"cacheRetention", "reasoningProfile", "compaction"}, k) {
+			t.Errorf("%s: infinitary.%s, which Infinitary lists as not used", id, k)
+		}
+	}
+	if p, ok := own["reasoningProfile"]; ok {
+		// its ids are that computer's Pi catalog's (infinitaryCache)
+		t.Errorf("%s: reasoningProfile %v, which refuses the connection where that Infinitary's catalog lacks it", id, p)
+	}
+	retention := "none"
+	if api == "anthropic-messages" {
+		retention = "short"
+	}
+	if v, ok := own["cacheRetention"]; ok {
+		s, _ := v.(string)
+		if !slices.Contains([]string{"none", "short", "long"}, s) {
+			t.Errorf("%s: cacheRetention %v refuses the connection", id, v)
+		}
+		retention = s
+	}
+	offered := []string{"none"}
+	switch {
+	case m["reasoning"] == true && api != "openai-completions":
+		offered = append(offered, "short")
+	case m["reasoning"] != true && api == "anthropic-messages":
+		offered = append(offered, "short")
+	}
+	if !slices.Contains(offered, retention) {
+		t.Errorf("%s on %s: cacheRetention %s, where %v are offered: Approve refuses the connection", id, api, retention, offered)
+	}
 }
 
 // Connect writes magpie's connection into a file of magpie's own, which
@@ -383,6 +434,51 @@ func TestInfinitaryProtocolPicked(t *testing.T) {
 	}
 }
 
+// The file asks Infinitary for the prompt cache wherever it takes it for a
+// model with no reasoningProfile (Arobotmaster, #10853): on Responses for
+// a model that reasons, which has Pi send the session's prompt_cache_key,
+// and on Messages, Pi's default there already. On Chat, and on Responses
+// for a model that doesn't reason, short would refuse the connection on
+// Approve, so it is left at Infinitary's none (infinitaryRetention holds
+// each file to that).
+func TestInfinitaryPromptCache(t *testing.T) {
+	home := syncHome(t)
+	protoCatalog(t)
+	if err := provider.Save(provider.Provider{ID: "plain", Name: "Plain", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"no-think"}}); err != nil {
+		t.Fatal(err)
+	}
+	a := infinitary(home, filepath.Join(home, ".config"))
+	if err := a.Field("provider").Set(magpieID); err != nil {
+		t.Fatal(err)
+	}
+	cache := func(m map[string]any) any {
+		own, _ := m["infinitary"].(map[string]any)
+		return own["cacheRetention"]
+	}
+	for _, c := range []struct {
+		api           string
+		thinks, plain any
+	}{
+		{"openai-completions", nil, nil},
+		{"openai-responses", "short", nil},
+		{"anthropic-messages", "short", "short"},
+	} {
+		if err := a.Field("protocol").Set(c.api); err != nil {
+			t.Fatal(err)
+		}
+		_, api, ms := infinitaryFileProvider(t, a.Path)
+		if api != c.api || ms["pr/gpt-6.1"] == nil || ms["plain/no-think"] == nil {
+			t.Fatalf("%s: %s", c.api, readFile(a.Path))
+		}
+		if got := cache(ms["pr/gpt-6.1"]); got != c.thinks || ms["pr/gpt-6.1"]["reasoning"] != true {
+			t.Errorf("%s: a model that reasons caches %v, want %v", c.api, got, c.thinks)
+		}
+		if got := cache(ms["plain/no-think"]); got != c.plain || ms["plain/no-think"]["reasoning"] == true {
+			t.Errorf("%s: a model that doesn't reason caches %v, want %v", c.api, got, c.plain)
+		}
+	}
+}
+
 // Infinitary refuses a connection of more than 100 models whole, so the
 // file lists the first 100 of the models picked for it.
 func TestInfinitaryHundredModels(t *testing.T) {
@@ -408,29 +504,29 @@ func TestInfinitaryHundredModels(t *testing.T) {
 // that isn't a whole number over 0 is never written.
 func TestInfinitaryModelEntry(t *testing.T) {
 	levels := map[string]any{"off": nil, "low": "low", "high": "high"}
-	got := infinitaryModel(map[string]any{"id": "a", "name": "A", "reasoning": true, "thinkingLevelMap": levels, "contextWindow": 200000, "maxTokens": 32000, "api": "anthropic-messages", "baseUrl": "x", "compat": map[string]any{}})
+	got := infinitaryModel(map[string]any{"id": "a", "name": "A", "reasoning": true, "thinkingLevelMap": levels, "contextWindow": 200000, "maxTokens": 32000, "api": "anthropic-messages", "baseUrl": "x", "compat": map[string]any{}}, openCodeChat)
 	want := map[string]any{"id": "a", "name": "A", "reasoning": true, "thinkingLevelMap": levels, "contextWindow": 200000, "maxTokens": 32000}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("thinking model: %v", got)
 	}
 	// compat: what Infinitary reads beside reasoning, nothing else
-	got = infinitaryModel(map[string]any{"id": "a", "reasoning": true, "contextWindow": 1, "maxTokens": 1, "compat": map[string]any{"forceAdaptiveThinking": true, "supportsStrictMode": true}})
+	got = infinitaryModel(map[string]any{"id": "a", "reasoning": true, "contextWindow": 1, "maxTokens": 1, "compat": map[string]any{"forceAdaptiveThinking": true, "supportsStrictMode": true}}, openCodeChat)
 	if fmt.Sprint(got["compat"]) != "map[forceAdaptiveThinking:true]" {
 		t.Errorf("compat %v", got["compat"])
 	}
-	got = infinitaryModel(map[string]any{"id": "a", "reasoning": true, "contextWindow": 1, "maxTokens": 1, "compat": map[string]any{"supportsStrictMode": true}})
+	got = infinitaryModel(map[string]any{"id": "a", "reasoning": true, "contextWindow": 1, "maxTokens": 1, "compat": map[string]any{"supportsStrictMode": true}}, openCodeChat)
 	if _, ok := got["compat"]; ok {
 		t.Errorf("compat with nothing Infinitary reads: %v", got)
 	}
 	// a model that thinks at levels none of Pi's name: no map, as one
 	// with no levels magpie knows
-	got = infinitaryModel(map[string]any{"id": "a", "reasoning": true, "contextWindow": 1, "maxTokens": 1, "thinkingLevelMap": piThinkingLevels([]string{"auto"}, false)})
+	got = infinitaryModel(map[string]any{"id": "a", "reasoning": true, "contextWindow": 1, "maxTokens": 1, "thinkingLevelMap": piThinkingLevels([]string{"auto"}, false)}, openCodeChat)
 	if _, ok := got["thinkingLevelMap"]; ok || got["reasoning"] != true {
 		t.Errorf("levels Pi has no name for: %v", got)
 	}
 	b, _ := json.Marshal(map[string]any{"name": "magpie", "baseUrl": "x", "api": "openai-completions", "models": []any{got}})
 	infinitaryFormat(t, b)
-	got = infinitaryModel(map[string]any{"id": "b", "reasoning": false, "thinkingLevelMap": levels, "contextWindow": 0, "compat": map[string]any{"forceAdaptiveThinking": true}})
+	got = infinitaryModel(map[string]any{"id": "b", "reasoning": false, "thinkingLevelMap": levels, "contextWindow": 0, "compat": map[string]any{"forceAdaptiveThinking": true}}, openCodeChat)
 	if _, ok := got["thinkingLevelMap"]; ok {
 		t.Errorf("a level map without reasoning: %v", got)
 	}
@@ -443,7 +539,7 @@ func TestInfinitaryModelEntry(t *testing.T) {
 	if n, _ := got["maxTokens"].(int); n <= 0 || n > got["contextWindow"].(int) {
 		t.Errorf("output %v", got["maxTokens"])
 	}
-	b, _ = json.Marshal(map[string]any{"name": "magpie", "baseUrl": "http://127.0.0.1:1/agent/infinitary/v1", "api": "openai-completions", "models": []any{got, infinitaryModel(map[string]any{"id": "a", "reasoning": true, "thinkingLevelMap": levels, "contextWindow": 1, "maxTokens": 1})}})
+	b, _ = json.Marshal(map[string]any{"name": "magpie", "baseUrl": "http://127.0.0.1:1/agent/infinitary/v1", "api": "openai-completions", "models": []any{got, infinitaryModel(map[string]any{"id": "a", "reasoning": true, "thinkingLevelMap": levels, "contextWindow": 1, "maxTokens": 1}, openCodeChat)}})
 	infinitaryFormat(t, b)
 }
 

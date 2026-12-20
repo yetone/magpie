@@ -248,18 +248,18 @@ func infinitaryProviderJSON(gw string) map[string]any {
 		if len(ms) == InfinitaryMaxModels {
 			break
 		}
-		ms = append(ms, infinitaryModel(piModelOn(m, gw, false, on)))
+		ms = append(ms, infinitaryModel(piModelOn(m, gw, false, on), api))
 	}
 	return map[string]any{"name": "magpie", "baseUrl": keyedAgentURL(gw, "infinitary") + "/v1",
 		"api": api, "models": ms}
 }
 
 // infinitaryModel is Pi's model entry e as Infinitary's connection file
-// takes it: only the keys it reads, a thinking level map and compat only
-// beside reasoning, and a window and output limit that are whole numbers
-// over 0.
-func infinitaryModel(e map[string]any) map[string]any {
-	out := make(map[string]any, len(infinitaryModelKeys))
+// takes it on api: only the keys it reads, a thinking level map and compat
+// only beside reasoning, a window and output limit that are whole numbers
+// over 0, and the prompt cache (infinitaryCache).
+func infinitaryModel(e map[string]any, api string) map[string]any {
+	out := make(map[string]any, len(infinitaryModelKeys)+1)
 	for _, k := range infinitaryModelKeys {
 		if v, ok := e[k]; ok {
 			out[k] = v
@@ -296,5 +296,40 @@ func infinitaryModel(e map[string]any) map[string]any {
 	if n, ok := out["maxTokens"].(int); !ok || n <= 0 {
 		out["maxTokens"] = min(16384, out["contextWindow"].(int))
 	}
+	if c := infinitaryCache(api, out["reasoning"] == true); c != "" {
+		out["infinitary"] = map[string]any{"cacheRetention": c}
+	}
 	return out
+}
+
+// infinitaryCache is the cacheRetention a model on api is given in the
+// file (#10853, Arobotmaster): "short" wherever Infinitary takes it for a
+// model with no reasoningProfile, else "" for its own default, none. It
+// takes short on Messages for any model, and on Responses for one the file
+// says reasons (customUnprofiledRetentions, src/shared/customApi.ts;
+// customStatedCapabilities, src/core/pi/customApiModels.ts, at
+// v0.8.20-alpha.235); on Chat, and on Responses for a model that doesn't
+// reason, it refuses short, and the whole connection with it, on Approve.
+// Long needs a profile on any api. On Responses short has pi-ai send the
+// session's id as prompt_cache_key, which the gateway passes on, to a
+// relay of any api and a ChatGPT sign-in, and keeps the conversation on
+// one account by; on Messages it was the default already (cache_control).
+//
+// What the file doesn't say, though Infinitary reads it: a
+// reasoningProfile, a model of Pi's catalog to take reasoning and cache
+// settings from. Its ids are that computer's catalog's (bundled with its
+// Infinitary, updated from pi.dev), which magpie can't read; one it lacks
+// on the api refuses the whole connection on Approve, or drops the model
+// on a later change, and one it has replaces the levels magpie wrote with
+// the vendor's. compat.supportsMidConvoEffort: pi-ai then sends a level
+// change as configuration_update items, which the gateway passes to a
+// ChatGPT sign-in as they are, and pi-ai says a ChatGPT sign-in refuses
+// them. compat.maxTokensField: Infinitary sends Chat's max_tokens
+// already, and the gateway reads either name and sends the one each
+// upstream takes.
+func infinitaryCache(api string, reasons bool) string {
+	if api == openCodeMessages || api == openCodeResponses && reasons {
+		return "short"
+	}
+	return ""
 }
