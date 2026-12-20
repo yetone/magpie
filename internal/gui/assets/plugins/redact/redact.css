@@ -418,7 +418,13 @@ body.window .msk-onebar::before { inset: -6px calc(var(--bar, 0px) - 16px) -6px 
 .row.pref.word-rows .who { flex: 1 1 0; }
 .row.pref.word-rows .sub { white-space: normal; }
 /* Import…, Export and Show wrap in a narrow window rather than run past it */
-.row.pref.word-rows .val { flex-wrap: wrap; justify-content: flex-end; }
+.row.pref.word-rows .val { flex-wrap: wrap; justify-content: flex-end; align-items: center; }
+.row.pref.word-rows.folded > .word-list { display: none; }
+.row.pref.word-rows.folded > .val > :not(.word-count):not(.word-fold) { display: none; }
+.word-count { white-space: nowrap; }
+.word-fold { display: inline-flex; align-items: center; gap: 3px; flex: none; }
+.word-fold svg { transition: transform .15s ease; }
+.row.pref.word-rows:not(.folded) .word-fold svg { transform: rotate(180deg); }
 .word-list { flex: 1 1 100%; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .word-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .word-line input.words { flex: 1 1 auto; width: auto; min-width: 0; }

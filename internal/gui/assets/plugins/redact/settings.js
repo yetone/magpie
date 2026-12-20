@@ -241,6 +241,7 @@ function wordList(key, list, ph, label, save, savedNow) {
     }, "Export", "word-export-menu", "right");
   };
   box.tools = [open, out];
+  box.count = cur.length;
   return box;
 }
 // WORDS_FILE_MAX: the most of a file Import… reads, far past any list
@@ -268,13 +269,32 @@ async function saveWords(key, text, b) {
     b.disabled = false;
   }
 }
+// wordFolded: remember each word list's collapse/expand choice across redraws (#10919).
+// Short lists (<= WORD_FOLD_AUTO) open by default; long lists fold to a compact summary row.
+const WORD_FOLD_AUTO = 8;
+const wordFolded = {};
 // wordRow: the row a wordList sits under, its words above and the list
-// across the row's width
+// across the row's width, with a Collapse/Expand toggle and count summary (#10919)
 function wordRow(name, sub, list, ...tools) {
   const r = el("div", "row pref word-rows"), who = el("div", "who"), val = el("div", "val");
   who.append(el("div", "name", name), el("div", "sub", sub));
-  val.append(...tools);
+  const key = list.dataset.list || "";
+  const n = list.count || 0;
+  const count = el("span", "hint word-count", n === 1 ? t("1 word") : t("{n} words", { n }));
+  const fold = el("button", "text word-fold");
+  fold.type = "button";
+  const apply = (folded) => {
+    r.classList.toggle("folded", folded);
+    list.hidden = folded;
+    count.hidden = !folded && n === 0;
+    fold.replaceChildren(el("span", "", t(folded ? "Expand" : "Collapse")), svg(CHEV, 11, 1.6));
+    fold.setAttribute("aria-expanded", String(!folded));
+  };
+  let folded = wordImport?.key === key ? false : (key in wordFolded ? wordFolded[key] : n > WORD_FOLD_AUTO);
+  fold.onclick = () => { folded = !folded; wordFolded[key] = folded; apply(folded); };
+  val.append(count, ...tools, fold);
   r.append(who, val, list);
+  apply(folded);
   return r;
 }
 // the box typed in before a redraw, found again after it
@@ -314,7 +334,8 @@ function redactWordsHidden(r) {
   };
   eye.onclick = () => { redactWordsShown = !redactWordsShown; set(); };
   set();
-  r.querySelector(".val").append(eye);
+  const val = r.querySelector(".val"), fold = val.querySelector(".word-fold");
+  if (fold) fold.before(eye); else val.append(eye);
 }
 // rulesOf: the masking rules pasted into Import… (hgk0x on X: many fields
 // to mask, added one by one). JSON as Copy writes it keeps each rule's

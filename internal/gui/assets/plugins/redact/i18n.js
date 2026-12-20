@@ -169,6 +169,8 @@ magpie.strings({
     "All of these values are on Never mask": "这些值都已在「从不脱敏」里",
     "magpie remembers masked values only while it runs, so values from before it last started aren't searched": "magpie 只在运行时记得脱敏前的值，所以上次启动之前的值搜不到",
     "In an image": "图片中",
+    "1 word": "1 个词",
+    "{n} words": "{n} 个词",
   },
   "zh-TW": {
     "Find a masked word": "尋找脫敏過的詞",
@@ -338,6 +340,8 @@ magpie.strings({
     "All of these values are on Never mask": "這些值都已在「從不脫敏」裡",
     "magpie remembers masked values only while it runs, so values from before it last started aren't searched": "magpie 只在執行時記得脫敏前的值，所以上次啟動之前的值搜不到",
     "In an image": "圖片中",
+    "1 word": "1 個詞",
+    "{n} words": "{n} 個詞",
   },
   ja: {
     "Find a masked word": "マスクした語を検索",
@@ -507,6 +511,8 @@ magpie.strings({
     "All of these values are on Never mask": "これらの値はすべて「マスクしない」に登録済みです",
     "magpie remembers masked values only while it runs, so values from before it last started aren't searched": "magpie は実行中だけマスク前の値を覚えているため、前回の起動より前の値は検索できません",
     "In an image": "画像内",
+    "1 word": "1 語",
+    "{n} words": "{n} 語",
   },
   de: {
     "Find a masked word": "Maskiertes Wort suchen",
@@ -676,6 +682,8 @@ magpie.strings({
     "All of these values are on Never mask": "Alle diese Werte stehen unter Nie maskieren",
     "magpie remembers masked values only while it runs, so values from before it last started aren't searched": "magpie merkt sich maskierte Werte nur im laufenden Betrieb, sodass Werte vor dem letzten Start nicht durchsucht werden",
     "In an image": "In einem Bild",
+    "1 word": "1 Wort",
+    "{n} words": "{n} Wörter",
   },
   ko: {
     "Find a masked word": "마스킹된 단어 찾기",
@@ -845,5 +853,7 @@ magpie.strings({
     "All of these values are on Never mask": "이 값들은 모두 '마스킹하지 않음'에 있어요",
     "magpie remembers masked values only while it runs, so values from before it last started aren't searched": "magpie는 실행되는 동안에만 마스킹된 값을 알고 있어서, 마지막으로 시작하기 전의 값은 검색하지 않아요",
     "In an image": "이미지 속",
+    "1 word": "1개 단어",
+    "{n} words": "{n}개 단어",
   },
 });
