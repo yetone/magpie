@@ -1327,16 +1327,17 @@ func claudeIn(at place) *Agent {
 			forget(pickerKey)
 			return nil
 		}
+		// the mark goes once the list is written without magpie's rows
 		if len(kept) == 0 {
-			defer forget(pickerKey)
-			return edit.DelJSON(path, "modelPicker")
+			err = edit.DelJSON(path, "modelPicker")
+		} else if picker["options"], err = json.Marshal(kept); err == nil {
+			err = edit.SetJSON(path, edit.KV{Path: "modelPicker", Value: picker})
 		}
-		picker["options"], err = json.Marshal(kept)
 		if err != nil {
 			return err
 		}
 		forget(pickerKey)
-		return edit.SetJSON(path, edit.KV{Path: "modelPicker", Value: picker})
+		return nil
 	}
 	writePicker := func() error {
 		picker, existingRows, _, err := claudePicker(path)
@@ -1374,7 +1375,14 @@ func claudeIn(at place) *Agent {
 		hasUserRows := slices.ContainsFunc(existingRows, func(row json.RawMessage) bool {
 			return !claudePickerMagpieRow(row)
 		})
-		replace := provider.OwnModelsHidden("claude") || claudeNarrowed() && !ownOption() && !hasUserRows
+		replace := provider.OwnModelsHidden("claude") || claudeNarrowed() && !ownOption()
+		if hasUserRows {
+			// replaceBuiltInOptions is the user's then, and magpie's rows
+			// follow what it is: tier rows beside a built-in lineup still
+			// shown named each tier twice in /model
+			var own bool
+			replace = json.Unmarshal(picker["replaceBuiltInOptions"], &own) == nil && own
+		}
 		// With the lineup replaced, each tier a model is on gets a row of
 		// its own too, its model the tier's word, as the lineup's tier rows
 		// are: without one, "sonnet" named no row, and an app that runs
