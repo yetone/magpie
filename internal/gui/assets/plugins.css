@@ -62,6 +62,13 @@
 .pm-rwho { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .pm-rwho b { font-size: 12.5px; font-weight: calc(600 + var(--ui-shift, 0)); overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .pm-rwho span { font-size: 11px; color: var(--muted); overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+/* a rank's row can run to three lines (a source under the name when two
+   share it), so its number, logo and button sit at the top with the name,
+   not centred on lines of different heights; the source stays one line */
+.pm-rank .pm-rrow { align-items: flex-start; }
+.pm-rank .pm-rnum { line-height: 28px; }
+.pm-rank .pm-rrow > .pm-act { margin-top: 1px; }
+.pm-rank .pm-rwho .pm-source { font-size: 11px; color: var(--muted); overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .pm-rec.ghost .pm-hero, .pm-rec.ghost .pm-rank { cursor: default; gap: 10px; padding: 16px; min-height: 196px; }
 .pm-rec.ghost .sk { height: 10px; border-radius: 5px; background: var(--pill); animation: pm-pulse 1.4s linear infinite; }
 .pm-rec.ghost .sk:first-child { width: 40%; }
