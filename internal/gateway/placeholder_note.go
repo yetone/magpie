@@ -247,9 +247,15 @@ func withNoteGemini(body []byte) []byte {
 		if i < 0 {
 			return body
 		}
-		// a tool's output (functionResponse) is told after what it has
+		// a tool's output (functionResponse) is told after what it has,
+		// unless the client sent it as role "model" (Antigravity CLI,
+		// #10836): appending a text part to a model turn turns it into a
+		// trailing model prefill that Gemini upstreams reject with 400
+		// ("Requests ending with a model turn are not supported"). Fall
+		// through to systemInstruction instead.
+		role := gjson.GetBytes(body, "contents."+strconv.Itoa(i)+".role").String()
 		parts := gjson.GetBytes(body, "contents."+strconv.Itoa(i)+".parts")
-		if parts.IsArray() && anyHolds(parts, func(p gjson.Result) bool {
+		if !strings.EqualFold(role, "model") && parts.IsArray() && anyHolds(parts, func(p gjson.Result) bool {
 			return p.Get("functionResponse").Exists() || p.Get("function_response").Exists()
 		}) {
 			return appended(body, parts, noteJSON(map[string]any{"text": noteBlock}))

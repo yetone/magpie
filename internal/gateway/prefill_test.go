@@ -258,3 +258,110 @@ func TestUserLastBody(t *testing.T) {
 		}
 	}
 }
+
+// #10836: a custom Gemini /v1beta upstream that refuses a trailing model turn
+// ("Requests ending with a model turn are not supported") retries via
+// geminiUserLastBody and remembers prefillRefused on later requests to that
+// model, matching Chat and Responses passthrough.
+func TestGeminiRelayedModelTurnRefusedThenRewritten(t *testing.T) {
+	fresh(t)
+	var mu sync.Mutex
+	var bodies []map[string]any
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		b, _ := io.ReadAll(r.Body)
+		json.Unmarshal(b, &body)
+		mu.Lock()
+		bodies = append(bodies, body)
+		mu.Unlock()
+		contents, _ := body["contents"].([]any)
+		if len(contents) > 0 {
+			last, _ := contents[len(contents)-1].(map[string]any)
+			if last["role"] == "model" {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				io.WriteString(w, `{"error":{"message":"Requests ending with a model turn are not supported.","code":400}}`)
+				return
+			}
+		}
+		const reply = `{"candidates":[{"content":{"role":"model","parts":[{"text":"OK"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":9,"candidatesTokenCount":1}}`
+		if strings.Contains(r.URL.Path, "streamGenerateContent") {
+			w.Header().Set("Content-Type", "text/event-stream")
+			io.WriteString(w, "data: "+reply+"\n\n")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, reply)
+	}))
+	defer up.Close()
+	if err := provider.Save(provider.Provider{ID: "up", Name: "UP", Key: "k", Models: []string{"m", "other"}, Gemini: up.URL + "/v1beta"}); err != nil {
+		t.Fatal(err)
+	}
+	h := New().Handler()
+	send := func(model, reqBody string) (int, string) {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("POST", "/v1beta/models/up/"+model+":streamGenerateContent?alt=sse", strings.NewReader(reqBody)))
+		return rec.Code, rec.Body.String()
+	}
+
+	// 1. Trailing model functionResponse turn (with trailing text) gets refused
+	// once, retried with geminiUserLastBody (splitting into user turns), and
+	// succeeds.
+	ask := `{"contents":[{"role":"user","parts":[{"text":"run"}]},{"role":"model","parts":[{"functionCall":{"name":"get_val","args":{}}}]},{"role":"model","parts":[{"functionResponse":{"name":"get_val","response":{"result":"ok"}}},{"text":"note"}]}]}`
+	code, resp := send("m", ask)
+	if code != http.StatusOK || !strings.Contains(resp, `"OK"`) {
+		t.Fatalf("first call: status %d, body %s", code, resp)
+	}
+	mu.Lock()
+	n1 := len(bodies)
+	b1 := bodies[n1-1]
+	mu.Unlock()
+	if n1 != 2 {
+		t.Fatalf("first call made %d upstream requests, want 2 (refusal + rewrite)", n1)
+	}
+	contents1, _ := b1["contents"].([]any)
+	if last, _ := contents1[len(contents1)-1].(map[string]any); len(contents1) != 4 || last["role"] != "user" {
+		t.Fatalf("retried contents = %v, want 4 turns ending with user", contents1)
+	}
+
+	// 2. Subsequent request to the same model remembers prefillRefused and
+	// rewrites upfront in 1 upstream request (also covering plain model turn).
+	askPlain := `{"contents":[{"role":"user","parts":[{"text":"hi"}]},{"role":"model","parts":[{"text":"partial"}]}]}`
+	code, resp = send("m", askPlain)
+	if code != http.StatusOK || !strings.Contains(resp, `"OK"`) {
+		t.Fatalf("second call: status %d, body %s", code, resp)
+	}
+	mu.Lock()
+	n2 := len(bodies)
+	b2 := bodies[n2-1]
+	mu.Unlock()
+	if n2 != 3 {
+		t.Fatalf("second call made %d total upstream requests, want 3 (remembered upfront)", n2)
+	}
+	contents2, _ := b2["contents"].([]any)
+	last2, _ := contents2[len(contents2)-1].(map[string]any)
+	if last2["role"] != "user" {
+		t.Fatalf("remembered contents did not end with user: %v", contents2)
+	}
+
+	// 3. Snake-case function_response is also recognized by geminiUserLastBody.
+	snake := `{"contents":[{"role":"user","parts":[{"text":"run"}]},{"role":"model","parts":[{"function_call":{"name":"f","args":{}}}]},{"role":"model","parts":[{"function_response":{"name":"f","response":{"ok":true}}}]}]}`
+	out, changed := geminiUserLastBody([]byte(snake))
+	if !changed {
+		t.Fatalf("geminiUserLastBody did not rewrite snake_case function_response: %s", out)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(out, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	cs, _ := parsed["contents"].([]any)
+	lastSnake, _ := cs[len(cs)-1].(map[string]any)
+	if len(cs) != 3 || lastSnake["role"] != "user" {
+		t.Fatalf("snake_case rewritten contents = %v, want 3 turns ending with user function_response", cs)
+	}
+	// Snake-case function_call at end is NOT rewritten (model's call awaiting answer).
+	snakeCall := `{"contents":[{"role":"user","parts":[{"text":"run"}]},{"role":"model","parts":[{"function_call":{"name":"f","args":{}}}]}]}`
+	if _, changed := geminiUserLastBody([]byte(snakeCall)); changed {
+		t.Fatalf("geminiUserLastBody rewrote trailing snake_case function_call")
+	}
+}

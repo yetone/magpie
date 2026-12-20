@@ -77,6 +77,9 @@ func TestPlaceholderNotePlaces(t *testing.T) {
 		{"gemini content", provider.Gemini, `{"systemInstruction":{"parts":[{"text":"S"}]},"contents":[{"role":"user","parts":[{"text":"u"}]},{"role":"model","parts":[{"text":"ok"}]},{"role":"user","parts":[{"text":"` + ph + `"}]}]}`, "systemInstruction.parts.1.text", "contents"},
 		{"gemini content no system", provider.Gemini, `{"contents":[{"role":"user","parts":[{"text":"` + ph + `"}]}]}`, "systemInstruction.parts.0.text", "contents"},
 		{"gemini function response", provider.Gemini, `{"systemInstruction":{"parts":[{"text":"S"}]},"contents":[{"role":"user","parts":[{"text":"u"}]},{"role":"model","parts":[{"functionCall":{"name":"f","args":{}}}]},{"role":"user","parts":[{"functionResponse":{"name":"f","response":{"out":"` + ph + `"}}}]}]}`, "contents.2.parts.1.text", "systemInstruction"},
+		{"gemini model function response", provider.Gemini, `{"systemInstruction":{"parts":[{"text":"S"}]},"contents":[{"role":"user","parts":[{"text":"u"}]},{"role":"model","parts":[{"functionCall":{"name":"f","args":{}}}]},{"role":"model","parts":[{"functionResponse":{"name":"f","response":{"out":"` + ph + `"}}}]}]}`, "systemInstruction.parts.1.text", "contents"},
+		{"gemini model function response no system", provider.Gemini, `{"contents":[{"role":"user","parts":[{"text":"u"}]},{"role":"model","parts":[{"functionCall":{"name":"f","args":{}}}]},{"role":"model","parts":[{"functionResponse":{"name":"f","response":{"out":"` + ph + `"}}}]}]}`, "systemInstruction.parts.0.text", "contents"},
+		{"gemini model snake function_response", provider.Gemini, `{"system_instruction":{"parts":[{"text":"S"}]},"contents":[{"role":"user","parts":[{"text":"u"}]},{"role":"model","parts":[{"function_call":{"name":"f","args":{}}}]},{"role":"model","parts":[{"function_response":{"name":"f","response":{"out":"` + ph + `"}}}]}]}`, "system_instruction.parts.1.text", "contents"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -196,6 +199,66 @@ func TestMaskedRequestTold(t *testing.T) {
 	b3 := sent(`{"model":"fake/m1","max_tokens":10,"system":"Be brief.","messages":[{"role":"user","content":"hello"}]}`)
 	if strings.Contains(string(b3), placeholderNote) || gjson.GetBytes(b3, "system").String() != "Be brief." {
 		t.Fatalf("told with nothing masked: %s", b3)
+	}
+}
+
+// #10836 (Alger2020): Antigravity CLI sends Gemini functionResponse turns with
+// role "model". Masking a secret in that output must put the placeholder note
+// in systemInstruction rather than appending a text part to the trailing model
+// turn, which Gemini /v1beta upstreams reject with 400.
+func TestGeminiModelFunctionResponseMasked(t *testing.T) {
+	const key = "sk-proj-abcdEFGH1234ijklMNOP5678qrst"
+	var mu sync.Mutex
+	var got []byte
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		got = b
+		mu.Unlock()
+		contents := gjson.GetBytes(b, "contents").Array()
+		if len(contents) > 0 {
+			last := contents[len(contents)-1]
+			if last.Get("role").String() == "model" && last.Get("parts.#.text").Exists() {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				io.WriteString(w, `{"error":{"message":"Requests ending with a model turn are not supported.","code":400}}`)
+				return
+			}
+		}
+		const reply = `{"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":1}}`
+		if strings.Contains(r.URL.Path, "streamGenerateContent") {
+			w.Header().Set("Content-Type", "text/event-stream")
+			io.WriteString(w, "data: "+reply+"\n\n")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, reply)
+	}))
+	defer up.Close()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	if err := provider.Save(provider.Provider{ID: "fake", Name: "Fake", Key: "k", Models: []string{"gemini-4-neon"}, Gemini: up.URL + "/v1beta"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.Save(settings.Settings{Redact: true}); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"systemInstruction":{"parts":[{"text":"Be brief."}]},"contents":[{"role":"user","parts":[{"text":"call get_val"}]},{"role":"model","parts":[{"functionCall":{"name":"get_val","args":{}}}]},{"role":"model","parts":[{"functionResponse":{"name":"get_val","response":{"result":"tok=` + key + `"}}}]}]}`
+	code, resp := post(t, "/v1beta/models/fake/gemini-4-neon:streamGenerateContent?alt=sse", body)
+	if code != http.StatusOK {
+		t.Fatalf("status %d: %s", code, resp)
+	}
+	mu.Lock()
+	sent := got
+	mu.Unlock()
+	if strings.Contains(string(sent), key) || !strings.Contains(string(sent), "{{API_KEY_") {
+		t.Fatalf("not masked: %s", sent)
+	}
+	if !strings.HasSuffix(gjson.GetBytes(sent, "systemInstruction.parts.1.text").String(), placeholderNote) {
+		t.Fatalf("note not in systemInstruction: %s", sent)
+	}
+	if len(gjson.GetBytes(sent, "contents.2.parts").Array()) != 1 {
+		t.Fatalf("model functionResponse turn mutated: %s", sent)
 	}
 }
 

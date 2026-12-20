@@ -1,9 +1,11 @@
 package gateway
 
 import (
+	"bytes"
 	"encoding/json"
 
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // A model that won't go on from a conversation ending with the
@@ -86,6 +88,22 @@ func (r *Request) userLast() *Request {
 	return &q
 }
 
+// prefillBody is a relayed request body rewritten so it does not end with
+// an assistant/model turn, for Chat, Responses, and Gemini; Anthropic's
+// prefill is the client's own ask and is left as sent.
+func prefillBody(proto provider.Protocol, body []byte) ([]byte, bool) {
+	switch proto {
+	case provider.Chat:
+		return userLastBody(true, body)
+	case provider.Responses:
+		return userLastBody(false, body)
+	case provider.Gemini:
+		return geminiUserLastBody(body)
+	default:
+		return body, false
+	}
+}
+
 // userLastBody is a Chat or Responses request relayed as it is, with a
 // user turn after its last message when that is the assistant's; false
 // when it isn't.
@@ -155,16 +173,19 @@ func geminiUserLastBody(body []byte) ([]byte, bool) {
 		Parts []json.RawMessage `json:"parts"`
 	}
 	var before, results, after []json.RawMessage
+	hasRaw := func(raw json.RawMessage) bool { return len(raw) > 0 && !bytes.Equal(raw, []byte("null")) }
 	for _, raw := range last.Parts {
 		var p struct {
 			FunctionCall     json.RawMessage `json:"functionCall"`
+			FunctionCallS    json.RawMessage `json:"function_call"`
 			FunctionResponse json.RawMessage `json:"functionResponse"`
+			FunctionRespS    json.RawMessage `json:"function_response"`
 		}
 		json.Unmarshal(raw, &p)
 		switch {
-		case p.FunctionCall != nil:
+		case hasRaw(p.FunctionCall) || hasRaw(p.FunctionCallS):
 			return body, false // the model's call, answered next
-		case p.FunctionResponse != nil:
+		case hasRaw(p.FunctionResponse) || hasRaw(p.FunctionRespS):
 			results = append(results, raw)
 		case len(results) == 0:
 			before = append(before, raw)
