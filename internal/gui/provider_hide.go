@@ -4,18 +4,19 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// Hide accounts (app.js) hides the addresses the user gave a provider
-// beside its accounts (canlee886 on X: a custom relay's base URL stayed in
-// sight). A preset's own addresses say nothing of the user and stay in
-// sight: api.deepseek.com. A provider's name is never hidden, the one the
-// user wrote included: without it a screenshot can't tell whose plan a
-// row is (chen in #help, v0.1.5692: Routing's group card blurred
-// "Opencode"); an address or an account written into it is still hidden
-// as one.
+// Hide accounts (app.js) hides a provider's own words beside its accounts:
+// the name the user wrote for it, and the id made from it, and the
+// addresses they gave it, which many write an account, a quota, a team or
+// an Azure resource into (canlee886 on X). What says only whose provider
+// it is stays in sight: a name made of vendors' words alone ("DeepSeek 2",
+// "Opencode" for an OpenCode Go key: chen in #help, v0.1.5692, couldn't
+// tell whose plan Routing's group card showed with it blurred), a
+// sign-in's name, and a preset's own addresses (api.deepseek.com).
 
 // presetHosts are every preset's hosts: a custom provider pointed at
 // api.openai.com doesn't hide it, lest every "api.openai.com" on the page
@@ -40,9 +41,49 @@ func presetURLs(pr provider.PresetDef) []string {
 	return out
 }
 
-// hideWords are the words of p that Hide accounts hides: each address the
-// user gave it that is no preset's, whole and by its host, never its name.
-// A signed-in account's provider (a subscription, a plugin's) is
+// vendorWords are the words every preset is called by, from its id, its
+// names and its hosts, in lower case: "opencode" and "go" of OpenCode Go,
+// "azure" of Azure OpenAI.
+var vendorWords = sync.OnceValue(func() map[string]bool {
+	m := map[string]bool{"custom": true}
+	for _, pr := range provider.Presets() {
+		ws := []string{pr.ID, pr.Name, pr.Short}
+		for _, u := range presetURLs(pr) {
+			ws = append(ws, provider.HostOf(u))
+		}
+		for _, w := range ws {
+			for _, t := range nameWords(w) {
+				m[t] = true
+			}
+		}
+	}
+	return m
+})
+
+// nameWords are a name's words in lower case: its runs of letters and of
+// digits, whatever stands between them ("azure-prod·eastus 2" is azure,
+// prod, eastus, 2).
+func nameWords(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+}
+
+// ownName says whether a name or id has a word of the user's own in it:
+// one that is no vendor's and no number. Such a name is hidden whole;
+// one of vendors' words and numbers alone ("DeepSeek 2", "Opencode",
+// "custom-2") says whose provider it is and nothing of the user.
+func ownName(s string) bool {
+	for _, w := range nameWords(s) {
+		if !vendorWords()[w] && strings.TrimFunc(w, unicode.IsDigit) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// hideWords are the words of p that Hide accounts hides: its name and the
+// id made from it when the name has a word of the user's own, and each
+// address the user gave it that is no preset's, whole and by its host. A
+// signed-in account's provider (a subscription, a plugin's) is named and
 // addressed by magpie or its plugin, so it has none; its accounts are
 // hidden as accounts.
 func hideWords(p provider.Provider) []string {
@@ -66,6 +107,13 @@ func hideWords(p provider.Provider) []string {
 	addHost := func(h string) {
 		if strings.ContainsAny(h, ".:[") {
 			add(h)
+		}
+	}
+	if ownName(p.Name) {
+		add(p.Name)
+		// the id is made from the name (provider.Slug), or from a host
+		if ownName(p.ID) {
+			add(p.ID)
 		}
 	}
 	pr := provider.Preset(p.Preset)

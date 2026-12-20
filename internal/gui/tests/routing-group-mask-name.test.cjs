@@ -1,18 +1,17 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Hide accounts never hides a provider's name (chen in #help, v0.1.5692):
-// Routing's group card listed each plan by its provider, and the one the
-// user had named "Opencode" (an OpenCode Go key) was blurred, so a
-// screenshot couldn't say whose plan it was; so was it on the Routing
+// Hide accounts never hides a name of vendors' words (chen in #help,
+// v0.1.5692): Routing's group card listed each plan by its provider, and
+// the one the user had named "Opencode" (an OpenCode Go key) was blurred,
+// so a screenshot couldn't say whose plan it was; so was it on the Routing
 // page, as the heading over its key minimax-m4 (chen again, the same
-// day). The versions from v0.1.5686
-// sent that name and its id in /api/providers' hideWords; the page takes
-// neither from there now, and the server sends only addresses. The name
-// is readable on the group card, Providers, Usage and the tray panel,
-// while the account's address and the key stay hidden, and so does an
-// address the user gave a relay. The same on the Routing page: each
-// provider's heading in its right column and the request rows, and the
-// tray panel's Routing tab, its stage's nodes. Every language, both
-// engines, wide and narrow.
+// day). /api/providers' hideWords leave such a name out, while a name of
+// the user's own ("bob relay") is in them and hidden (canlee886 on X; see
+// provider-name-mask). Opencode is readable on the group card, Providers,
+// Usage and the tray panel, while the account's address, the key, the
+// relay's own name and its address stay hidden. The same on the Routing
+// page: each provider's heading in its right column and the request rows,
+// and the tray panel's Routing tab, its stage's nodes. Every language,
+// both engines, wide and narrow.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -24,10 +23,11 @@ const NAME = "Opencode", MAIL = "chen.dev@example.com", KEY = "sk-o…9f3e";
 const RELAY = "bob relay", URL_ = "https://relay.example.com/v1", HOST = "relay.example.com";
 const GROUP = "deepseek-v4.1-flash-cc";
 const base = { icon: "generic", chat: "", responses: "", anthropic: "", catalog: "", agents: [], fallback: [], headers: {}, keyList: [], proxy: "" };
-// hideWords as v0.1.5692 sent them: the name and id with the addresses
+// hideWords as provider_hide.go gives them: none for a name of vendors'
+// words, the user's own name and id with the addresses
 const providers = () => ({ providers: [
   { ...base, id: "opencode", name: NAME, preset: "opencode-go", icon: "opencode", host: "opencode.ai", chat: "https://opencode.ai/zen/go/v1",
-    models: [{ id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash", on: true }], key: { set: true, masked: KEY }, hideWords: [NAME, "opencode"] },
+    models: [{ id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash", on: true }], key: { set: true, masked: KEY } },
   { ...base, id: "bob-relay", name: RELAY, host: HOST, chat: URL_, models: [{ id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash", on: true }],
     key: { set: true, masked: "sk-T…7a2f" }, hideWords: [RELAY, "bob-relay", URL_, HOST] },
 ], presets: [{ id: "opencode-go", name: "OpenCode Go", icon: "opencode", kind: "relay", chat: "https://opencode.ai/zen/go/v1" }], excluded: [], gateway: { running: true, window: true } });
@@ -93,7 +93,7 @@ const boot = 15000;
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of (process.env.LANGS ? process.env.LANGS.split(",") : ["en", "zh", "zh-TW", "ja", "de"])) {
     for (const width of [1280, 420]) {
-      test(`${engine} ${lang} ${width}: Hide accounts keeps a provider's name in sight, its account hidden`, async (t) => {
+      test(`${engine} ${lang} ${width}: Hide accounts keeps a vendor's name in sight, the user's own hidden`, async (t) => {
         const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
         t.after(() => browser.close());
         const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
@@ -136,23 +136,24 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // (.rt-prov) over its keys and accounts
         const head = (n) => flow.locator(".rt-acts .rt-prov").filter({ has: flow.locator("b", { hasText: n }) });
         await flow.waitForFunction(() => document.querySelector(".rt-acts .rt-act .pii"), null, { timeout: boot });
-        assert.equal(await flow.locator(".rt-acts .rt-prov .pii").count(), 0, "no provider heading is hidden");
-        assert.deepEqual(await flow.locator(".rt-acts .rt-prov b").evaluateAll((bs) => bs.map((b) => b.textContent).sort()), [NAME, RELAY].sort());
+        await flow.waitForFunction(() => document.querySelector(".rt-acts .rt-prov .pii"));
+        assert.deepEqual(await flow.locator(".rt-acts .rt-prov .pii").evaluateAll((ps) => [...new Set(ps.map((p) => p.dataset.raw))]), [RELAY], "only the relay's own name hides in a heading");
         assert.equal(await head(NAME).count(), 1);
+        assert.equal(await head(NAME).locator(".pii").count(), 0, "Opencode's heading is in sight");
         const key = flow.locator(".rt-acts .rt-act").filter({ has: flow.locator(".nm b", { hasText: "minimax-m4" }) });
         assert.equal(await key.locator(".pii").count(), 0, "the key's own name is in sight");
-        assert.deepEqual(await flow.locator(".rt-acts .pii").evaluateAll((ps) => [...new Set(ps.map((p) => p.dataset.raw))]), [MAIL], "only the account hides in the column");
+        assert.deepEqual(await flow.locator(".rt-acts .pii").evaluateAll((ps) => [...new Set(ps.map((p) => p.dataset.raw))].sort()), [MAIL, RELAY].sort(), "the account and the relay's own name hide in the column");
         const stage = await seen(flow.locator("#view-routing"));
-        assert.ok(!stage.includes(MAIL), `the account is hidden on Routing: ${stage}`);
-        assert.equal(await flow.locator("#view-routing .pii").evaluateAll((ps, ws) => ps.filter((p) => ws.includes(p.dataset.raw)).length, [NAME, "opencode", RELAY]), 0, "no provider's name is hidden on Routing");
+        for (const w of [MAIL, RELAY]) assert.ok(!stage.includes(w), `${w} is hidden on Routing: ${stage}`);
+        assert.equal(await flow.locator("#view-routing .pii").evaluateAll((ps, ws) => ps.filter((p) => ws.includes(p.dataset.raw)).length, [NAME, "opencode"]), 0, "Opencode is never hidden on Routing");
 
-        // Providers: both names in sight; the key and the relay's address
-        // hidden
+        // Providers: Opencode in sight; the key and the relay's own name
+        // and address hidden
         const pv = await open("http://magpie.test/?view=providers");
         await pv.waitForFunction(() => document.querySelector("#providers .pii"));
         const list = await seen(pv.locator("#providers"));
-        for (const w of [NAME, RELAY]) assert.ok(list.includes(w), `${w} stays in sight on Providers: ${list}`);
-        for (const w of [KEY, HOST]) assert.ok(!list.includes(w), `${w} is hidden on Providers: ${list}`);
+        assert.ok(list.includes(NAME), `${NAME} stays in sight on Providers: ${list}`);
+        for (const w of [KEY, RELAY, HOST]) assert.ok(!list.includes(w), `${w} is hidden on Providers: ${list}`);
 
         // Usage: the card's title in sight, its account hidden
         const usage = await open("http://magpie.test/?view=usage");
@@ -174,14 +175,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await panel.evaluate(() => setPanelTab("routing"));
         await panel.waitForFunction(() => document.querySelector("#panelRouting .ps-dst .pii"), null, { timeout: boot });
         const node = (id) => panel.locator(".ps-dst").filter({ has: panel.locator(".ps-name", { hasText: id }) });
-        assert.deepEqual(await panel.locator(".ps-dst .pii").evaluateAll((ps) => [...new Set(ps.map((p) => p.dataset.raw))]), [MAIL], "only the account hides on the stage");
+        assert.deepEqual(await panel.locator(".ps-dst .pii").evaluateAll((ps) => [...new Set(ps.map((p) => p.dataset.raw))].sort()), [MAIL, RELAY].sort(), "the account and the relay's own name hide on the stage");
         assert.equal((await node("minimax-m4").locator(".ps-name").evaluate((e) => e.firstChild.textContent)).trim(), NAME);
         assert.equal(await node("minimax-m4").getAttribute("title"), `${NAME} · minimax-m4`);
-        assert.equal((await panel.locator(".ps-dst .pii").first().evaluate((p) => p.closest(".ps-name").firstChild.textContent)).trim(), RELAY);
         const pr = await seen(panel.locator("#panelRouting"));
         assert.ok(pr.includes(NAME), `the panel's Routing names Opencode: ${pr}`);
-        assert.ok(!pr.includes(MAIL), `the panel's Routing hides the account: ${pr}`);
-        assert.equal(await panel.locator("#panelRouting .pii").evaluateAll((ps, ws) => ps.filter((p) => ws.includes(p.dataset.raw)).length, [NAME, "opencode", RELAY]), 0);
+        for (const w of [MAIL, RELAY]) assert.ok(!pr.includes(w), `the panel's Routing hides ${w}: ${pr}`);
+        assert.equal(await panel.locator("#panelRouting .pii").evaluateAll((ps, ws) => ps.filter((p) => ws.includes(p.dataset.raw)).length, [NAME, "opencode"]), 0);
         assert.deepEqual(errors, []);
       });
     }

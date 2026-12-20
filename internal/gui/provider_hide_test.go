@@ -8,10 +8,12 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// Hide accounts hides the addresses a user gave a provider (canlee886 on
-// X), never a preset's own address, and never a provider's name, the one
-// the user wrote included: chen in #help (v0.1.5692) couldn't tell whose
-// plan Routing's group card showed with "Opencode" blurred.
+// Hide accounts hides a provider's name the user wrote, its id and the
+// addresses the user gave it (canlee886 on X, again on the versions from
+// v0.1.5703, which hid no name: "azure-…" named for an Azure resource),
+// never a preset's own address nor a name of vendors' words alone: chen
+// in #help (v0.1.5692) couldn't tell whose plan Routing's group card
+// showed with "Opencode", an OpenCode Go key, blurred.
 func TestHideWordsAreTheUsersOwn(t *testing.T) {
 	cases := []struct {
 		name string
@@ -21,18 +23,25 @@ func TestHideWordsAreTheUsersOwn(t *testing.T) {
 		{"a preset as it came", provider.Provider{ID: "deepseek", Name: "DeepSeek", Preset: "deepseek", Chat: "https://api.deepseek.com/v1"}, nil},
 		{"a preset's second, numbered by magpie", provider.Provider{ID: "deepseek-2", Name: "DeepSeek 2", Preset: "deepseek", Chat: "https://api.deepseek.com/v1"}, nil},
 		{"a preset the user named", provider.Provider{ID: "deepseek-alice", Name: "DeepSeek · alice 剩200", Preset: "deepseek", Chat: "https://api.deepseek.com/v1"},
-			nil},
+			[]string{"DeepSeek · alice 剩200", "deepseek-alice"}},
 		{"OpenCode Go, named by the user", provider.Provider{ID: "opencode", Name: "Opencode", Preset: "opencode-go", Chat: "https://opencode.ai/zen/go/v1"}, nil},
 		{"a custom relay", provider.Provider{ID: "bob-relay", Name: "bob 的中转 Plus", Chat: "https://Relay.Example.com/v1/", Anthropic: "https://relay.example.com"},
-			[]string{"https://Relay.Example.com/v1", "Relay.Example.com", "relay.example.com", "https://relay.example.com"}},
+			[]string{"bob 的中转 Plus", "bob-relay", "https://Relay.Example.com/v1", "Relay.Example.com", "relay.example.com", "https://relay.example.com"}},
+		// canlee886's: Azure resources named by the user
+		{"Azure, named for its resource", provider.Provider{ID: "azure-contoso-eus2", Name: "azure-contoso-eus2", Preset: provider.AzurePreset, Chat: "https://contoso-eus2.openai.azure.com/openai/v1"},
+			[]string{"azure-contoso-eus2", "https://contoso-eus2.openai.azure.com/openai/v1", "contoso-eus2.openai.azure.com"}},
+		{"Azure, its name a team's", provider.Provider{ID: "az-ft-lab", Name: "Az-FT lab", Preset: provider.AzurePreset, Chat: "https://ftlab.cognitiveservices.azure.com/openai/v1"},
+			[]string{"Az-FT lab", "az-ft-lab", "https://ftlab.cognitiveservices.azure.com/openai/v1", "ftlab.cognitiveservices.azure.com"}},
+		{"Azure, as the preset names it", provider.Provider{ID: "azure-2", Name: "Azure OpenAI 2", Preset: provider.AzurePreset, Chat: "https://contoso.openai.azure.com/openai/v1"},
+			[]string{"https://contoso.openai.azure.com/openai/v1", "contoso.openai.azure.com"}},
 		{"a custom provider named after a preset, at its address", provider.Provider{ID: "openai-2", Name: "OpenAI", Chat: "https://api.openai.com/v1"}, nil},
 		{"a local server, nameless", provider.Provider{ID: "custom", Name: "custom", Chat: "http://localhost:11434/v1"}, nil},
-		{"a local server by its address", provider.Provider{ID: "custom-2", Name: "Mine", Chat: "http://127.0.0.1:8080/v1"}, nil},
+		{"a local server by its address", provider.Provider{ID: "custom-2", Name: "Mine", Chat: "http://127.0.0.1:8080/v1"}, []string{"Mine"}},
 		{"a preset pointed at the user's own server", provider.Provider{ID: "remote-magpie", Name: "Remote magpie", Preset: provider.RemoteMagpiePreset, Chat: "http://10.0.0.7:3425/v1", Addresses: []string{"http://home.example.net:3425"}},
 			[]string{"http://10.0.0.7:3425/v1", "10.0.0.7:3425", "http://home.example.net:3425", "home.example.net:3425"}},
 		// a Docker service's name is a word, not an address (chen in #help)
 		{"a server by its Docker service name", provider.Provider{ID: "oc", Name: "OC", Chat: "http://opencode:4000/v1", Anthropic: "http://new-api/v1"},
-			[]string{"http://opencode:4000/v1", "opencode:4000", "http://new-api/v1"}},
+			[]string{"OC", "oc", "http://opencode:4000/v1", "opencode:4000", "http://new-api/v1"}},
 		{"a sign-in's provider", provider.Provider{ID: "codex", Name: "Codex · alice", Account: &provider.Account{}}, nil},
 	}
 	for _, c := range cases {
@@ -40,8 +49,12 @@ func TestHideWordsAreTheUsersOwn(t *testing.T) {
 			t.Errorf("%s: hideWords = %q, want %q", c.name, got, c.want)
 		}
 	}
-	// a name is never among them, whatever the provider
+	// a name of vendors' words alone is never among them: it says whose
+	// plan a row is (chen in #help)
 	for _, c := range cases {
+		if ownName(c.p.Name) {
+			continue
+		}
 		for _, w := range hideWords(c.p) {
 			if w == c.p.Name || strings.EqualFold(w, c.p.ID) {
 				t.Errorf("%s: hideWords hides its name or id %q", c.name, w)
