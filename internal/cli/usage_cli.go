@@ -324,11 +324,22 @@ func boolToInt(b bool) int {
 	return 0
 }
 
+// cacheHit is the share of the prompt read from the cache, as the Usage
+// page and /v1/magpie/usage's cache_hit_rate say it (#10921): "" when no
+// call's vendor counted its prompt.
+func cacheHit(t stats.Totals) string {
+	h, ok := t.HitRate()
+	if !ok {
+		return ""
+	}
+	return "  cache hit " + stats.HitPct(h)
+}
+
 // printUsage is a summary's totals and its tables: agents, models,
 // upstream keys, accounts, gateway keys and the top sessions.
 func printUsage(out io.Writer, s stats.Summary, title string, names map[string]string) {
 	fmt.Fprintln(out, bold.Render(fmtTokens(s.Tokens())+" tokens"), muted.Render(title+" ·"), plural(s.Calls, "call"), muted.Render("·"), cost(s.Totals)+unpricedNote(s.Unpriced)+credits(s.Totals))
-	fmt.Fprintln(out, muted.Render("  in "+fmtTokens(s.Input)+"  out "+fmtTokens(s.Output)+"  cache read "+fmtTokens(s.CacheRead)+"  cache write "+fmtTokens(s.CacheWrite)+"  reasoning "+fmtTokens(s.Reasoning)),
+	fmt.Fprintln(out, muted.Render("  in "+fmtTokens(s.Input)+"  out "+fmtTokens(s.Output)+"  cache read "+fmtTokens(s.CacheRead)+"  cache write "+fmtTokens(s.CacheWrite)+"  reasoning "+fmtTokens(s.Reasoning)+cacheHit(s.Totals)),
 		func() string {
 			// requests, each counted once by how it ended: one a later try
 			// answered is not an error (小一 on Discord)

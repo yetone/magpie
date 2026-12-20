@@ -55,9 +55,13 @@ func Tilde(p string) string {
 // Group is a usage.Group with what the UI needs to draw it.
 type Group struct {
 	usage.Group
-	Name string `json:"name"`
-	Sub  string `json:"sub,omitempty"`  // models: the provider's name
-	Icon string `json:"icon,omitempty"` // a real logo, or "generic" for an unknown client
+	// CacheHitRate is cache_read / (input + cache_read + cache_write -
+	// cache_unknown), 0 to 1 (usage.Totals.HitRate); left out when no
+	// call's vendor counted its prompt (#10921)
+	CacheHitRate *float64 `json:"cache_hit_rate,omitempty"`
+	Name         string   `json:"name"`
+	Sub          string   `json:"sub,omitempty"`  // models: the provider's name
+	Icon         string   `json:"icon,omitempty"` // a real logo, or "generic" for an unknown client
 	// Asked is the router a model's calls asked for when the model is the
 	// one it picked (usage.Picked): Name says both, "auto → …", and the
 	// row's price and clear act on the router's calls, which is what they
@@ -71,11 +75,13 @@ type Group struct {
 
 type Usage struct {
 	usage.Summary
-	Agents     []Group `json:"agents"`
-	Models     []Group `json:"models"`
-	Accounts   []Group `json:"accounts"`
-	CallerKeys []Group `json:"callerKeys"`
-	Path       string  `json:"path"`
+	// CacheHitRate is the period's, as Group's is
+	CacheHitRate *float64 `json:"cache_hit_rate,omitempty"`
+	Agents       []Group  `json:"agents"`
+	Models       []Group  `json:"models"`
+	Accounts     []Group  `json:"accounts"`
+	CallerKeys   []Group  `json:"callerKeys"`
+	Path         string   `json:"path"`
 	// Providers are the period's calls by the provider set up for them,
 	// for the Overview's card of a provider with no balance or plan to
 	// read (a pay-as-you-go DashScope key, Puremilk_chun on X): only
@@ -172,7 +178,31 @@ func stateOf(s usage.Summary) Usage {
 		out.Accounts = append(out.Accounts, ug)
 	}
 	out.CallerKeys = callerGroups(s)
+	out.CacheHitRate = HitRate(s.Totals)
+	for _, gs := range [][]Group{out.Agents, out.Models, out.Accounts, out.CallerKeys, out.Providers} {
+		for i := range gs {
+			gs[i].CacheHitRate = HitRate(gs[i].Totals)
+		}
+	}
 	return out
+}
+
+// HitRate is the share of the prompt read from the cache, 0 to 1, as the
+// Usage page and magpie usage show it (usage.Totals.HitRate):
+//
+//	cache_read / (input + cache_read + cache_write - cache_unknown)
+//
+// input is the prompt's tokens neither read from nor written to the
+// cache, as magpie records them for every vendor, so the three are the
+// whole prompt; cache_unknown is the prompt of calls whose vendor didn't
+// say what it cached, left out of both sides. nil when no call's vendor
+// counted its prompt (#10921, jinpwng on X).
+func HitRate(t usage.Totals) *float64 {
+	h, ok := t.HitRate()
+	if !ok {
+		return nil
+	}
+	return &h
 }
 
 // providerGroups sums models' calls by provider, for the providers set up
@@ -399,6 +429,8 @@ type Ledger struct {
 	// provider" shows them in what that provider sells in
 	Provider string `json:"provider,omitempty"`
 	usage.Totals
+	// CacheHitRate is the rows the filter keeps', as Group's is
+	CacheHitRate *float64 `json:"cache_hit_rate,omitempty"`
 	// Through and Direct: the rows the gateway served, and the rows read
 	// from the agents' own session files, which it never saw. Totals is
 	// the two together, so the page can show all three (#the usage report).
@@ -558,6 +590,7 @@ func ledgerOf(p usage.Period, f usage.Filter, offset int, l usage.RequestPage) L
 	which, who, pub, models := names.which, names.who, names.pub, names.models
 	out := Ledger{Period: p, Rows: make([]Row, 0, len(page)), Offset: offset, Total: l.Total, Totals: l.Sum, Agents: []Named{}, Providers: []Named{}, Accounts: []Account{}}
 	out.Through, out.Direct, out.Reported = l.Through, l.Direct, l.Reported
+	out.CacheHitRate = HitRate(l.Sum)
 	out.Bucket, out.Series = l.Bucket, l.Series
 	out.Purposes = l.Purposes
 	out.BigWrite = l.Big

@@ -472,7 +472,9 @@ the CSV's `model` column has it), `--provider <id>` and `--account <name>`
 narrow the summary and the CSV alike, together (#10921): `magpie usage
 --agent infinitary --key "Host A" today` is one host's calls when every
 host reports as the same agent. `--agent`, `--model` and `--provider` may
-be given more than once, for any of them.
+be given more than once, for any of them. The token line ends with the
+calls' `cache hit` rate, worked out as the API's `cache_hit_rate` is
+(below).
 
 `magpie usage` also lists **upstream provider keys** to help check upstream bills.
 Each request records the fingerprint and saved name of the key that actually
@@ -3656,6 +3658,21 @@ and every filter given is kept together on both routes (#10921):
 reports as one agent. `agent`, `model` and `provider` may be given more
 than once (`agent=a&agent=b`) for any of them; an agent may be named as its
 app shows it (`Infinitary`). What was said in a call is not in either.
+
+Both say how much of the prompt was read from the cache as
+`cache_hit_rate`, a fraction from 0 to 1, on the whole reply and on each
+group of the summary (by agent, model, provider, account and gateway key):
+
+    cache_read / (input + cache_read + cache_write - cache_unknown)
+
+the same rate the Usage page's Cache hit rate shows and `magpie usage`
+prints as `cache hit`. magpie records `input` as the prompt's tokens that
+were neither read from nor written to the cache, for every vendor, so the
+three together are the whole prompt; `cache_read / (input + cache_read)`
+would leave the tokens written to the cache out of it. `cache_unknown` is
+the prompt of calls whose vendor didn't say what it cached (Kiro), left out
+of both sides. `cache_hit_rate` is missing when no call's vendor counted
+its prompt (#10921).
 
 A period is `today`, `7d`, `30d` or `all`, which begin at a local
 midnight; days picked as `YYYY-MM-DD..YYYY-MM-DD` (either end may name its

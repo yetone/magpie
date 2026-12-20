@@ -298,6 +298,15 @@ func TestUsageFiltersTogether(t *testing.T) {
 			t.Errorf("%q --csv: %d rows, want %d (%v)", tc.args, len(recs)-1, tc.rows, err)
 		}
 	}
+	// the prompt's share read from the cache, of the calls kept (#10921):
+	// pi's 300 of 400, then 300 of 10,900 with codex's two calls beside it
+	stats.Append(stats.Record{Time: now.Add(-30 * time.Second), Agent: "pi", Provider: "a", Model: "m", Input: 100, CacheRead: 300, Status: 200})
+	if out := run("--agent", "pi", "today"); !strings.Contains(out, "cache hit 75%") {
+		t.Errorf("pi's cache hit:\n%s", out)
+	}
+	if out := run("--agent", "pi", "--agent", "codex", "today"); !strings.Contains(out, "cache hit 3%") {
+		t.Errorf("pi's and codex's cache hit:\n%s", out)
+	}
 	if out := run("--agent", "nobody", "today"); !strings.Contains(out, "match the filters") {
 		t.Errorf("no match: %s", out)
 	}

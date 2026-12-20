@@ -1806,6 +1806,11 @@ and `agent=a&agent=b` keeps either (`picksParam`). A held key still gets
 no summary, and its `callerKey` is forced on the ledger whatever it names
 (#10921, jinpwng on X; `TestUsageFiltersCombine`,
 `TestUsageFiltersTogether`).
+`cache_hit_rate` on the summary, its groups and a ledger page is
+`usageapi.HitRate`, the same `Totals.HitRate` the Usage page and the CLI's
+`cache hit` read: cache_read over input + cache_read + cache_write less
+cache_unknown, and nil, left out, when nothing is left
+(`TestUsageCacheHitRate`).
 `TestUsageSummaryIsGatewayOnlyAndRequestsIncludeSessions` fixes the two
 scopes over the real gateway handlers and `lanGuard` (#8311, zane668).
 A page of the ledger, the heatmap and a key's own page take a turn before
