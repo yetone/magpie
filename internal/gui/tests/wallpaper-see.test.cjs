@@ -167,10 +167,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(sideClose[3], 1, `${where}: sidebar savings close button stays opaque: ${sideClose}`);
         }
         assert.ok((await page.evaluate(() => getComputedStyle(document.body).backgroundImage)).includes("/api/appearance/wallpaper"), `${where}: the picture is drawn`);
-        // one slider, named in the language, at magpie's own
+        // one slider, named in the language, at magpie's own, 1.5x wider (138px)
         assert.equal(await slider.getAttribute("role"), "slider");
         assert.equal(await slider.getAttribute("aria-label"), SLIDER[lang], `${where}: the slider's name`);
         assert.equal(await slider.getAttribute("aria-valuenow"), "16");
+        assert.equal(await slider.getAttribute("aria-valuemin"), "10");
+        assert.equal(await slider.getAttribute("aria-valuemax"), "100");
+        const box = await slider.boundingBox();
+        assert.ok(box && Math.abs(box.width - 138) <= 1, `${where}: slider width ${box?.width}, want 138px`);
         // it fits: the row doesn't spill, nor the page sideways
         const fits = await page.locator("#wallpaperRow").evaluate((row) => {
           const r = row.getBoundingClientRect();
@@ -189,9 +193,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.deepEqual(shows(log), [20], `${where}: saved`);
           assert.equal(await slider.getAttribute("aria-valuenow"), "20");
           await page.keyboard.press("End");
-          await page.waitForFunction(() => document.getElementById("lookCSS")?.textContent.includes("var(--bg) 68%"));
+          await page.waitForFunction(() => document.getElementById("lookCSS")?.textContent.includes("var(--bg) 0%"));
           await settled(page);
-          assert.deepEqual(shows(log), [20, 32], `${where}: the most is 32`);
+          assert.deepEqual(shows(log), [20, 100], `${where}: the most is 100 (0% veil)`);
+          assert.equal(await slider.getAttribute("aria-valuenow"), "100");
           // a drag shows on the page while it moves, and is saved once let go
           const rail = await slider.locator(".rail").boundingBox();
           const knob = await slider.locator(".knob").boundingBox();
@@ -199,13 +204,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.mouse.down();
           await page.mouse.move(rail.x + 1, rail.y + 2, { steps: 4 });
           const seen = await page.evaluate(() => document.body.style.getPropertyValue("--wall-veil"));
-          assert.match(seen, /var\(--bg\) 92%/, `${where}: dragged to the least, the page shows it at once`);
-          assert.deepEqual(shows(log), [20, 32], `${where}: nothing is saved mid-drag`);
+          assert.match(seen, /var\(--bg\) 90%/, `${where}: dragged to the least, the page shows it at once`);
+          assert.deepEqual(shows(log), [20, 100], `${where}: nothing is saved mid-drag`);
           await page.mouse.up();
-          await page.waitForFunction(() => document.getElementById("lookCSS")?.textContent.includes("var(--bg) 92%"));
+          await page.waitForFunction(() => document.getElementById("lookCSS")?.textContent.includes("var(--bg) 90%"));
           await settled(page);
-          assert.deepEqual(shows(log), [20, 32, 8], `${where}: saved when let go`);
-          assert.equal(await slider.getAttribute("aria-valuenow"), "8");
+          assert.deepEqual(shows(log), [20, 100, 10], `${where}: saved when let go`);
+          assert.equal(await slider.getAttribute("aria-valuenow"), "10");
         }
         assert.deepEqual(errors, [], where);
         await ctx.close();
@@ -242,7 +247,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const browser = await launch();
     t.after(() => browser.close());
     for (const lang of langs) {
-      const { ctx, page, errors, log } = await open(browser, { lang, wallpaper: 1, wallpaperShow: 32, contrast: "more" }, 1100);
+      const { ctx, page, errors, log } = await open(browser, { lang, wallpaper: 1, wallpaperShow: 100, contrast: "more" }, 1100);
       const slider = page.locator("#wallpaperPick .wall-show");
       await slider.waitFor();
       const card = parse(await page.locator("#wallpaperRow").evaluate((e) => getComputedStyle(e.closest(".list")).backgroundColor));

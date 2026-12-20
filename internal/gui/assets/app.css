@@ -4184,9 +4184,10 @@ body.panel .row.provider.pv-added::before { border-radius: 10px; }
 .color-pop .cp-hex { display: flex; align-items: center; gap: 8px; padding: 0 8px; height: 30px; border-radius: 7px; background: var(--card-2); box-shadow: inset 0 0 0 1px var(--line); }
 .color-pop .cp-hex.bad { box-shadow: inset 0 0 0 1px var(--red); }
 .color-pop .cp-hex input { height: 28px; font: var(--code-style, normal) var(--code-weight, 400) 12px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); text-transform: lowercase; }
-.wall-pick { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+#wallpaperRow { flex-wrap: wrap; row-gap: 8px; }
+.wall-pick { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; max-width: 100%; }
 /* how much of the picture shows (wallShow), at rest under Increase contrast */
-.wall-pick .wall-show { width: 92px; flex: none; }
+.wall-pick .wall-show { width: 138px; max-width: 100%; flex: none; }
 .wall-pick .wall-show[aria-disabled] { opacity: .45; cursor: default; }
 .wall-pick .wall-thumb { width: 40px; height: 26px; border-radius: 5px; object-fit: cover; box-shadow: inset 0 0 0 1px var(--line), 0 0 0 .5px var(--line); }
 .pop.proto-menu { width: 262px; max-height: min(360px, 70vh); overflow-y: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--line); display: grid; gap: 1px; }

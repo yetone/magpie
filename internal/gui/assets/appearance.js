@@ -159,7 +159,7 @@ function colorPop(anchor, now, pick) {
 // on X), a drawn slider as the agents' effort one. Dragged, the page shows
 // it at once; let go, it is saved (appearance.go draws it from then on).
 // Increase contrast keeps the cards whole, so it rests there.
-const SHOWS = [8, 12, 16, 20, 24, 28, 32];
+const SHOWS = [10, 16, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100];
 function wallShow(s) {
   const more = s.contrast === "more" || (!s.contrast && matchMedia("(prefers-contrast: more)").matches);
   const track = el("div", "eslide wall-show");
@@ -175,7 +175,8 @@ function wallShow(s) {
   rail.append(el("span", "fill"));
   track.append(rail, el("span", "knob"));
   const last = SHOWS.length - 1;
-  let saved = SHOWS.indexOf(s.wallpaperShow || 16), at = saved;
+  const cur = s.wallpaperShow || 16;
+  let saved = SHOWS.reduce((best, v, i) => (Math.abs(v - cur) < Math.abs(SHOWS[best] - cur) ? i : best), 0), at = saved;
   const body = document.body.style;
   const show = (i) => {
     at = i;
@@ -211,7 +212,7 @@ function wallShow(s) {
       commit();
     };
   }
-  show(saved < 0 ? (saved = 2) : saved);
+  show(saved);
   return track;
 }
 

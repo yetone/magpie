@@ -2361,12 +2361,18 @@ var DefaultTextSize = func() int {
 var validAccent = capre.MustCompile(`^#[0-9A-Fa-f]{6}$`, 7)
 
 // WallpaperShow's range and magpie's own, in percent of the picture
-// seen on the page around the cards. At most 32: over a white picture on
-// the dark theme (a black one on the light), text keeps 4.5:1 on the page
-// and secondary text on a card (wallpaper-see.test.cjs measures it).
+// seen on the page around the cards. Up to WallpaperShowSafe (32%), over
+// a white picture on the dark theme (a black one on the light), text
+// keeps 4.5:1 on the page and secondary text on a card
+// (wallpaper-see.test.cjs measures it). Users may still raise it up to
+// WallpaperShowMax (100%, 0% veil; chen on Discord) and dial it back if
+// their picture makes text hard to read; first import stays at
+// WallpaperShowSelf (16%, 84% veil). WallpaperShowMin stays 8 so earlier
+// saved settings remain valid while the slider runs 10% to 100%.
 const (
 	WallpaperShowMin  = 8
-	WallpaperShowMax  = 32
+	WallpaperShowSafe = 32
+	WallpaperShowMax  = 100
 	WallpaperShowSelf = 16
 )
 

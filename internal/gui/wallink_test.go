@@ -88,7 +88,7 @@ func inksOf(t *testing.T, css string, dark bool) map[string]rgb {
 func TestWallInkReadsOverThePicture(t *testing.T) {
 	pictures := map[string]rgb{"white": white, "light grey": {0xe8, 0xe8, 0xea}, "mid grey": {0x80, 0x80, 0x80}, "dark grey": {0x26, 0x26, 0x26}, "black": black, "sky": {0x9c, 0xc8, 0xf0}}
 	for name, pic := range pictures {
-		for show := settings.WallpaperShowMin; show <= settings.WallpaperShowMax; show++ {
+		for show := settings.WallpaperShowMin; show <= settings.WallpaperShowSafe; show++ {
 			s := settings.Settings{Wallpaper: 1, WallpaperShow: show, Contrast: settings.ContrastNormal}
 			css := wallInkCSS(s, wallTone{light: pic, dark: pic})
 			for _, dark := range []bool{false, true} {
@@ -115,6 +115,26 @@ func TestWallInkReadsOverThePicture(t *testing.T) {
 						if c != own {
 							t.Errorf("%s at %d%%, dark %v: %s moved to %s for a picture on the theme's side", name, show, dark, k.name, c.hex())
 						}
+					}
+				}
+			}
+		}
+	}
+	// above WallpaperShowSafe up to WallpaperShowMax (100%, 0% veil), pictures on
+	// the theme's side still keep app.css's own colours and opposite pictures get
+	// valid hex overrides without panicking
+	for _, pic := range []rgb{white, black} {
+		css := wallInkCSS(settings.Settings{Wallpaper: 1, WallpaperShow: settings.WallpaperShowMax, Contrast: settings.ContrastNormal}, wallTone{light: pic, dark: pic})
+		for _, dark := range []bool{false, true} {
+			inks := inksOf(t, css, dark)
+			if (!dark && pic == white) || (dark && pic == black) {
+				for _, k := range wallInks {
+					own := k.light
+					if dark {
+						own = k.dark
+					}
+					if inks[k.name] != own {
+						t.Errorf("at 100%%, dark %v: %s moved to %s for a picture on the theme's side", dark, k.name, inks[k.name].hex())
 					}
 				}
 			}
