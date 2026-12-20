@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/agentplug"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/lazy"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -190,7 +191,7 @@ func ownFields(a *agent.Agent, vals map[string]string) []fieldJSON {
 func fieldsOf(a *agent.Agent, vals map[string]string, own bool) []fieldJSON {
 	out := []fieldJSON{}
 	// read once an agent, for a field that offers routing groups
-	unserved := sync.OnceValue(func() []provider.UnservedGroup { return provider.UnservedGroups(a.ListsFor()) })
+	unserved := lazy.Value(func() []provider.UnservedGroup { return provider.UnservedGroups(a.ListsFor()) })
 	for i, f := range a.Fields {
 		if f.Own != own || f.CLI {
 			continue
