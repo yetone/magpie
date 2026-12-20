@@ -42,37 +42,84 @@ func sameModelDated(id string) (string, string) {
 	if !spelledAnew(id) {
 		return sameModelOf(id)
 	}
-	sameMemo.RLock()
-	e, ok := sameMemo.of[id]
-	sameMemo.RUnlock()
+	s := &sameShards[sameShardIndex(id)]
+	s.mu.RLock()
+	e, ok := s.of[id]
+	s.mu.RUnlock()
 	if ok {
 		return e.k, e.date
 	}
 	k, date := sameModelOf(id)
-	sameMemo.Lock()
-	if sameMemo.of == nil || len(sameMemo.of) >= sameMemoCap {
-		sameMemo.of = make(map[string]sameModelMemo)
+	// TryLock avoids a writer-preferring sync.RWMutex convoy (#10938): if
+	// another goroutine is already writing this shard, return the computed
+	// answer immediately instead of queuing behind Lock() and blocking RLock().
+	if s.mu.TryLock() {
+		if s.of == nil {
+			s.of = make(map[string]sameModelMemo, sameShardCap)
+		}
+		if _, exists := s.of[id]; !exists {
+			if len(s.of) >= sameShardCap {
+				delete(s.of, s.ring[s.hand])
+			}
+			key := strings.Clone(id)
+			s.ring[s.hand] = key
+			s.hand = (s.hand + 1) % sameShardCap
+			s.of[key] = sameModelMemo{k, date}
+		}
+		s.mu.Unlock()
 	}
-	sameMemo.of[strings.Clone(id)] = sameModelMemo{k, date}
-	sameMemo.Unlock()
 	return k, date
 }
 
-// sameMemo holds SameModel's answer for an id it spells anew (gpt-5.4 is
+// sameShards holds SameModel's answer for ids it spells anew (gpt-5.4 is
 // gpt-5-4, GPT-6 Sol gpt-6-sol): the catalog's lookups ask it of a model
 // once for each thing they look up (its window, reply limit, images,
 // maker, release), and each answer was a copy of the id, ~15% of a
 // Providers refresh's allocations. An id it answers with a part of itself
-// (most) isn't held. Emptied when full, so a relay's thousands of ids
-// hold at most sameMemoCap.
-var sameMemo struct {
-	sync.RWMutex
-	of map[string]sameModelMemo
-}
-
-const sameMemoCap = 2048
+// (most) isn't held.
+//
+// Sharded (64 × 256 = 16,384 entries, ~4 KB ring buffer per shard so shards
+// never share a cache line) with O(1) FIFO ring eviction and non-blocking
+// TryLock writes, replacing the earlier single-lock 2048-entry full-map wipe
+// that thrashed and formed writer-preferring RWMutex convoys on multi-provider
+// catalogs with >2,048 spelledAnew() model IDs (#10938).
+const (
+	sameShardCount = 64
+	sameShardCap   = 256
+	sameMemoCap    = sameShardCount * sameShardCap
+)
 
 type sameModelMemo struct{ k, date string }
+
+type sameModelShard struct {
+	mu   sync.RWMutex
+	of   map[string]sameModelMemo
+	ring [sameShardCap]string
+	hand int
+}
+
+var sameShards [sameShardCount]sameModelShard
+
+// sameShardIndex hashes id with FNV-1a without allocating.
+func sameShardIndex(id string) int {
+	var h uint32 = 2166136261
+	for i := 0; i < len(id); i++ {
+		h ^= uint32(id[i])
+		h *= 16777619
+	}
+	return int(h & (sameShardCount - 1))
+}
+
+func sameMemoLen() int {
+	total := 0
+	for i := range sameShards {
+		s := &sameShards[i]
+		s.mu.RLock()
+		total += len(s.of)
+		s.mu.RUnlock()
+	}
+	return total
+}
 
 // spelledAnew is whether sameModelOf may answer id with a new string, not
 // a part of id: an upper-case letter, a gap modelGaps rewrites, or a
