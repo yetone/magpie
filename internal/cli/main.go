@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/charmbracelet/lipgloss"
 
@@ -968,6 +969,15 @@ func run(args []string) error {
 		if f := fieldForValue(a, args[1]); f != nil {
 			return set(a, f.Key, args[1])
 		}
+		// a plain word that is no field, and no model in the agent's list,
+		// is refused, not written as its model: `magpie codex provider`
+		// wrote model = "provider" (#10923, JJasonSun). A model id of the
+		// user's own has a digit, a dash or a slash (claude-opus-4-5,
+		// deepseek-chat) and is still set; so is any word after the
+		// field's name, magpie codex model <word>
+		if m := a.Fields[0]; m.Key == "model" && plainWord(args[1]) && !modelAlias(a, args[1]) && !a.Offers(m.Key, args[1]) {
+			return fmt.Errorf("%s is no field of %s's and no model in its list: nothing was changed\n  magpie models %s lists the models magpie gives it; magpie %s model %s sets it as the model anyway", args[1], a.Name, a.ID, a.ID, args[1])
+		}
 		return set(a, a.Fields[0].Key, args[1])
 	case 3:
 		value := args[2]
@@ -1145,6 +1155,12 @@ func goneDefault(id string, g agent.Gone, err error) error {
 		return fmt.Errorf("%s's plugin is gone, and magpie couldn't put its config back: %w", id, err)
 	}
 	return nil
+}
+
+// plainWord says w is letters alone, as a command or a field is named
+// and a model's id rarely is (Claude Code's opus is an alias of its model).
+func plainWord(w string) bool {
+	return w != "" && !strings.ContainsFunc(w, func(r rune) bool { return !unicode.IsLetter(r) })
 }
 
 func fieldForValue(a *agent.Agent, v string) *agent.Field {

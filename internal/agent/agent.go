@@ -1225,6 +1225,28 @@ func (a *Agent) Spell(key, v string) (string, error) {
 	return v, nil
 }
 
+// Offers says whether v is a value field key's list offers: one of its
+// options by value, or one of magpie's models by id as Spell takes them
+// (magpie/…, a renamed provider's, a found group's id before), the agent's
+// suffix after it aside. A field with no list offers anything. The CLI's
+// bare `magpie <agent> <word>` sets only what this offers, so a word meant
+// as a command (`magpie codex provider`, #10923) changes nothing.
+func (a *Agent) Offers(key, v string) bool {
+	f := a.Field(key)
+	if f == nil || f.Options == nil || v == "" {
+		return true
+	}
+	model, _, one := a.split(v)
+	if !one {
+		return true
+	}
+	ref, _ := strings.CutPrefix(model, magpieID+"/")
+	ids := []string{ref, provider.RenamedRef(ref), provider.PublicRef(ref)}
+	return slices.ContainsFunc(f.Options(a.Values()), func(o Option) bool {
+		return o.Value == model || o.Ref != "" && slices.Contains(ids, o.Ref)
+	})
+}
+
 // notOffered refuses a value that names one of magpie's models, or one of
 // its providers or routing groups, that the agent isn't shown: kept from
 // the agent (magpie visible, a model not ticked for it) or not on its

@@ -396,3 +396,34 @@ func TestClaudeAliasSaysItTookMagpieOut(t *testing.T) {
 		t.Errorf("magpie claude help: %v\n%s", err, out)
 	}
 }
+
+// magpie codex provider, meant as a look at Codex's provider, wrote model
+// = "provider" into its config.toml (#10923, JJasonSun). A plain word that
+// is no field and no model on the agent's list is refused now, and nothing
+// is written; a model id of the user's own, a model on the list, and any
+// word after the field's name are set as before.
+func TestAgentUnknownWordWritesNothing(t *testing.T) {
+	path := codexOnAdvanced(t)
+	before := homeFiles(t)
+	for _, w := range []string{"provider", "status", "Providers"} {
+		out, err := printed(t, func() error { return run([]string{"codex", w}) })
+		if err == nil || !strings.HasPrefix(err.Error(), w+" is no field of Codex's and no model in its list: nothing was changed") || out != "" {
+			t.Errorf("magpie codex %s: %v %q, want it refused", w, err, out)
+		}
+		if diff := filesChanged(before, homeFiles(t)); diff != "" {
+			t.Fatalf("magpie codex %s wrote:\n%s", w, diff)
+		}
+	}
+	for _, c := range []struct{ args, model string }{
+		{"codex my-model-2", "my-model-2"},
+		{"codex group/advanced", "group/advanced"},
+		{"codex model provider", "provider"},
+	} {
+		if out, err := printed(t, func() error { return run(strings.Fields(c.args)) }); err != nil {
+			t.Fatalf("magpie %s: %v %q", c.args, err, out)
+		}
+		if b, _ := os.ReadFile(path); !strings.Contains(string(b), `model = "`+c.model+`"`) && !strings.Contains(string(b), `/`+c.model+`"`) {
+			t.Errorf("magpie %s: config.toml has no model %s:\n%s", c.args, c.model, b)
+		}
+	}
+}
