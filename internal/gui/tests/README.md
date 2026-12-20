@@ -4079,3 +4079,18 @@ every language, dark and light, on Chromium and WebKit; `BROWSER`, `THEME` and
 ```sh
 node --test internal/gui/tests/seg-track-dark-accent.test.cjs
 ```
+
+`routing-groups-first-pin.test.cjs` checks the Routing groups page's pin
+for a group pinned on Routing (chen on Discord, B18): a hollow pin in ink
+right after the group's name, saying whether an account or a provider group
+is pinned, and none for a group with nothing pinned or one magpie found. Its
+click unpins (`first: ""`) without opening the editor, the foot says "Pinned
+route unlocked" for five seconds with an underlined Undo that pins it back,
+and the Routing stage's circles follow both ways. The pin is black in the
+light theme and light in the dark one over a wallpaper. Runs in English and
+Chinese on Chromium and WebKit; `BROWSER` narrows a run and `ARTIFACT_DIR`
+keeps screenshots:
+
+```sh
+node --test internal/gui/tests/routing-groups-first-pin.test.cjs
+```

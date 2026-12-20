@@ -1054,6 +1054,13 @@ body.panel .rt-found { border-radius: 10px; }
 @media (prefers-reduced-motion: reduce) { .rt-gfoundfold > button, .rt-gfoundfold > button::after { transition: none; } }
 /* the pin by a pinned group's name */
 .rt-group .nm .rt-gpin { display: inline-flex; flex: none; margin-left: -3px; color: var(--muted); }
+/* the hollow pin after the name while Routing has one of the group pinned
+   first (client.js firstMark): in ink, so black in the light theme and
+   light in the dark one, a wallpaper's included; a click unpins */
+.rt-group .nm .rt-gfirst { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; margin: -2px -5px -2px -4px; padding: 0; border-radius: 5px; color: var(--fg); cursor: pointer; transition: background-color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
+.rt-group .nm .rt-gfirst:active { transform: scale(.9); }
+@media (hover: hover) and (pointer: fine) { .rt-group .nm .rt-gfirst:hover { background: var(--pill-hover); } }
+@media (prefers-reduced-motion: reduce) { .rt-group .nm .rt-gfirst { transition: none; } .rt-group .nm .rt-gfirst:active { transform: none; } }
 .rt-ghidden { display: flex; align-items: center; padding: 4px 12px 4px 8px; }
 .rt-ghidden .rt-gremoved { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--faint); }
 .rt-ghidden .rt-gremoved:hover, .rt-ghidden .rt-gremoved.open { color: var(--fg-2); }
