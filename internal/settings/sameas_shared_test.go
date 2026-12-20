@@ -11,7 +11,7 @@ import (
 // next ask, and with no file there is none.
 func TestSameAsFollowsTheFile(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if _, ok := sameAsBare("flash-x"); ok {
+	if _, ok := SameAsBare("flash-x"); ok {
 		t.Fatal("no settings.json, yet a same-as")
 	}
 	s := Load()
@@ -19,13 +19,13 @@ func TestSameAsFollowsTheFile(t *testing.T) {
 	if err := Save(s); err != nil {
 		t.Fatal(err)
 	}
-	if v, ok := sameAsBare("flash-x"); !ok || v != "deepseek-v4.1-flash" {
+	if v, ok := SameAsBare("flash-x"); !ok || v != "deepseek-v4.1-flash" {
 		t.Fatalf("saved, read %q %v", v, ok)
 	}
 	n := Parses()
 	for range 100 {
-		sameAsBare("flash-x")
-		sameAsBare("other")
+		SameAsBare("flash-x")
+		SameAsBare("other")
 	}
 	if got := Parses() - n; got != 0 {
 		t.Fatalf("an unchanged settings.json was parsed %d more times", got)
@@ -35,13 +35,13 @@ func TestSameAsFollowsTheFile(t *testing.T) {
 	if err := Save(s); err != nil {
 		t.Fatal(err)
 	}
-	if v, _ := sameAsBare("flash-x"); v != "glm-5" {
+	if v, _ := SameAsBare("flash-x"); v != "glm-5" {
 		t.Fatalf("after a change, %q", v)
 	}
 	if err := os.Remove(Path()); err != nil {
 		t.Fatal(err)
 	}
-	if v, ok := sameAsBare("flash-x"); ok {
+	if v, ok := SameAsBare("flash-x"); ok {
 		t.Fatalf("file gone, still %q", v)
 	}
 }

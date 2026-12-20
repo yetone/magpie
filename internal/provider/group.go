@@ -1047,7 +1047,7 @@ func GroupSlug(name string) string {
 // AutoGroupID of the model the user said it is the same as (settings'
 // ModelSameAs), else of its own id.
 func AutoGroupOf(pid, model string) string {
-	return "auto-" + Slug(mergeKey(pid, model, settings.Shared().ModelSameAs))
+	return "auto-" + Slug(mergeKey(pid, model, heldSettings().ModelSameAs))
 }
 
 // entryGroupOf is AutoGroupOf of one of the catalog's models, by the name
@@ -1391,7 +1391,7 @@ func AutoStandInFor(agent, id string) (string, bool) {
 		return "", false // removed, or the user's
 	}
 	var first, kept string
-	same := settings.Shared().ModelSameAs
+	same := heldSettings().ModelSameAs
 	for _, e := range entries {
 		// or the group its own id made before it merged by another
 		// (Group.Former): an agent on auto/gmodel once Qoder's gmodel is

@@ -27,8 +27,6 @@ package provider
 import (
 	"context"
 	"strings"
-
-	"github.com/yetone/magpie/internal/settings"
 )
 
 // ModelProviderPlaceholder is what a header writes for the provider part
@@ -104,5 +102,5 @@ func (p Provider) sentOf(ctx context.Context, model string) string {
 	if model == "" {
 		return ""
 	}
-	return UpstreamNameIn(settings.Shared().Wires(), p.ID, model)
+	return UpstreamNameIn(heldSettings().Wires(), p.ID, model)
 }

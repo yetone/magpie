@@ -110,7 +110,7 @@ func Drawer() string {
 // when magpie can't find it any more, so that AutoDrawer's draws in its
 // place, as VisionMissing is Image recognition's. "" when none is named,
 // it is off, or it resolves.
-func DrawerMissing() string { return drawerMissing(settings.Shared().ImageGen) }
+func DrawerMissing() string { return drawerMissing(provider.HeldSettings().ImageGen) }
 
 // drawerMissing is v, an Image generation pick, when magpie can't draw
 // with it: pickedMissing's, and a routing group ("group/<id>", 7up6666 on
@@ -152,6 +152,36 @@ func GroupDraws(ref string) bool {
 		}
 	}
 	return false
+}
+
+// GroupDrawsIn is GroupDraws for one group after another, with drawers as
+// each on provider's Drawers(p) model ids keyed by provider id: each
+// provider's models are scanned once for Drawers, not once per member of
+// every group.
+func GroupDrawsIn(drawers map[string]map[string]bool) func(ref string) bool {
+	if len(drawers) == 0 {
+		return func(string) bool { return false }
+	}
+	draws := func(p provider.Provider, model string) bool {
+		ds := drawers[p.ID]
+		if len(ds) == 0 {
+			return false
+		}
+		_, id, _ := strings.Cut(ListedDrawer(p.ID+"/"+model), "/")
+		return ds[id]
+	}
+	return func(ref string) bool {
+		_, ms, ok := provider.FindDrawingGroup(ref, draws)
+		if !ok {
+			return false
+		}
+		for _, m := range ms {
+			if draws(m.Provider, m.Model) {
+				return true
+			}
+		}
+		return false
+	}
 }
 
 // drawingMembers is the routing group ref with its members ready now to

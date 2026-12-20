@@ -49,7 +49,11 @@ func translateModel() (string, error) {
 // passed over for the next. distill.json that can't be read is an error,
 // not "none picked": the originals stay rather than going to a model the
 // user may have turned from.
-func translateAuto() (string, error) {
+func translateAuto() (string, error) { return translateAutoWith("") }
+
+// translateAutoWith is translateAuto reusing visionAuto when already computed
+// (settingsState), avoiding a second AutoVision() pass.
+func translateAutoWith(visionAuto string) (string, error) {
 	st, err := memdistill.Load()
 	if err != nil {
 		return "", err
@@ -59,6 +63,9 @@ func translateAuto() (string, error) {
 	}
 	if v := provider.HeldSettings().Vision; v != "" && v != "off" && pickFound(v) {
 		return v, nil
+	}
+	if visionAuto != "" {
+		return visionAuto, nil
 	}
 	return distillAuto(), nil
 }

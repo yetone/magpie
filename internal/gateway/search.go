@@ -745,7 +745,7 @@ func smallCands(p provider.Provider, keep func(catalog.Model) bool) []smallCand 
 // it.
 func smallCandsOf(p provider.Provider, exposed []catalog.Model, keep func(catalog.Model) bool) []smallCand {
 	var ms []catalog.Model
-	s := settings.Shared()
+	s := provider.HeldSettings()
 	for _, m := range exposed {
 		if keep != nil && !keep(m) {
 			continue

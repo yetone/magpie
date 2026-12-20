@@ -265,18 +265,20 @@ func (p Provider) relayFamilies() *relayFamilies {
 // familiesOf are the effort families of the list fetched for the provider
 // of id pid, whatever the provider: a list read once is read for them once.
 func familiesOf(pid string) *relayFamilies {
-	all, ok := catalog.LiveAll(pid)
-	if !ok || len(all) == 0 {
-		return nil
-	}
-	relayFamiliesMade.Lock()
-	defer relayFamiliesMade.Unlock()
-	if f, ok := relayFamiliesMade.m[pid]; ok && f.first == &all[0] && f.n == len(all) {
-		return f.x
-	}
-	x := relayFamiliesIn(catalog.Chat(all))
-	relayFamiliesMade.m[pid] = familiesFrom{&all[0], len(all), x}
-	return x
+	return heldOf(heldKey("relay families ", pid), func() *relayFamilies {
+		all, ok := catalog.LiveAll(pid)
+		if !ok || len(all) == 0 {
+			return nil
+		}
+		relayFamiliesMade.Lock()
+		defer relayFamiliesMade.Unlock()
+		if f, ok := relayFamiliesMade.m[pid]; ok && f.first == &all[0] && f.n == len(all) {
+			return f.x
+		}
+		x := relayFamiliesIn(catalog.Chat(all))
+		relayFamiliesMade.m[pid] = familiesFrom{&all[0], len(all), x}
+		return x
+	})
 }
 
 // family is the family model is the id of, folded on p: not one the user

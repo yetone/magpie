@@ -14,7 +14,7 @@ import (
 // (ModelSameAs) for every spec it gives of a model it doesn't list by its
 // own id: the window, the reply limit, the levels and images (pinmmis on
 // X: a relay's model renamed "ds.4.1(WB)" had none of deepseek-v4.1-flash's).
-func init() { catalog.UserSame = sameAsBare }
+func init() { catalog.UserSame = SameAsBare }
 
 // sameMemo is the bare-id index of the ModelSameAs map last read, kept
 // while SharedModelSameAs hands out that same map.
@@ -24,10 +24,16 @@ var sameMemo struct {
 	index map[string]string
 }
 
-// sameAsBare is the model the user said a model of this bare id is the
+// SameAsBare is the model the user said a model of this bare id is the
 // same as, at any provider: the first, by provider id, of those saying so.
-func sameAsBare(bare string) (string, bool) {
-	same := SharedModelSameAs()
+func SameAsBare(bare string) (string, bool) {
+	return SameAsBareIn(SharedModelSameAs(), bare)
+}
+
+// SameAsBareIn is SameAsBare over same already read by the caller (e.g.
+// provider.HeldSettings while a request holds the catalog, avoiding repeated
+// disk reads of a freshly written settings.json).
+func SameAsBareIn(same map[string]string, bare string) (string, bool) {
 	if len(same) == 0 {
 		return "", false
 	}

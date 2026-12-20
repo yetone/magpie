@@ -19,7 +19,6 @@ import (
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/probelog"
-	"github.com/yetone/magpie/internal/settings"
 )
 
 // A plugin's provider (see internal/plugin) is a subscription like the
@@ -387,7 +386,7 @@ func pluginModel(pp plugin.Provider, id string) (plugin.Model, bool) {
 			}
 		}
 	}
-	if len(settings.SharedModelIDs()) == 0 {
+	if len(sharedModelIDs()) == 0 {
 		return plugin.Model{}, false
 	}
 	if own := modelIDsOf(PluginID(pp.ID)).ownOf(id); own != id {
