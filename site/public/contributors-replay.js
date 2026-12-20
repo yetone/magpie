@@ -345,6 +345,78 @@
       return { atlas: c, sx, sy, img: keepHi ? im : null };
     };
 
+    // On-demand HD avatars when zoomed in beyond the 48px sprite atlas
+    // (chen on Discord, 2026-12-21-B4): fetches 240px GitHub / 400px X
+    // portraits ONLY for faces currently visible in the zoomed viewport,
+    // bounded by an LRU of HI_MAX images so full-bird memory stays flat.
+    const HI_MAX = 160, HI_FLIGHTS = 12;
+    const hiCache = new Map(), hiQueued = new Set(), hiBad = new Set();
+    const hiQueue = [];
+    let hiInFlight = 0, hiReady = [];
+    const hiUrl = (src) => {
+      if (!src) return "";
+      if (/^https?:\/\/avatars\.githubusercontent\.com\//.test(src)) {
+        return /[?&]s=\d+/.test(src) ? src.replace(/([?&])s=\d+/, "$1s=240") : src + (src.includes("?") ? "&s=240" : "?s=240");
+      }
+      if (/^https?:\/\/pbs\.twimg\.com\/profile_images\//.test(src)) {
+        return src.replace(/_(?:normal|bigger)(?=\.\w+$|$)/, "_400x400");
+      }
+      return src;
+    };
+    const pumpHi = () => {
+      while (open && hiInFlight < HI_FLIGHTS && hiQueue.length) {
+        while (hiQueue.length > 240) hiQueued.delete(hiQueue.shift());
+        const i = hiQueue.pop();
+        if (hiCache.has(i) || hiBad.has(i) || !d.p[i][1]) { hiQueued.delete(i); continue; }
+        const src = hiUrl(d.p[i][1]);
+        if (faces[i] && faces[i].img && src === d.p[i][1]) {
+          hiQueued.delete(i);
+          hiCache.set(i, faces[i].img);
+          faces[i].hi = faces[i].img;
+          continue;
+        }
+        const im = new Image();
+        hiInFlight++;
+        im.referrerPolicy = "no-referrer";
+        im.decoding = "async";
+        const done = () => { hiInFlight--; pumpHi(); };
+        im.onload = () => {
+          (im.decode ? im.decode() : Promise.resolve()).catch(() => {}).then(() => {
+            hiQueued.delete(i);
+            hiCache.delete(i);
+            hiCache.set(i, im);
+            while (hiCache.size > HI_MAX) {
+              const old = hiCache.keys().next().value;
+              hiCache.delete(old);
+              if (faces[old]) faces[old].hi = null;
+            }
+            if (faces[i]) {
+              faces[i].hi = im;
+              if (kept[i] === 2 && !hiReady.includes(i)) hiReady.push(i);
+              wake();
+            }
+            done();
+          });
+        };
+        im.onerror = () => { hiQueued.delete(i); hiBad.add(i); done(); };
+        im.src = src;
+      }
+    };
+    const needHi = (i) => {
+      if (!d.p[i][1] || hiBad.has(i)) return;
+      const hit = hiCache.get(i);
+      if (hit) {
+        hiCache.delete(i);
+        hiCache.set(i, hit);
+        if (faces[i]) faces[i].hi = hit;
+        return;
+      }
+      if (hiQueued.has(i)) return;
+      hiQueued.add(i);
+      hiQueue.push(i);
+      pumpHi();
+    };
+
     const queue = [];
     let qi = 0, inFlight = 0, open = false;
     const FLIGHTS = 16;
@@ -359,6 +431,7 @@
           (im.decode ? im.decode() : Promise.resolve()).catch(() => {}).then(() => {
             // Keep full-res img only for the first ~30 early faces when zoomed > 48px
             const av = packAvatar(im, slot[i] >= 0 && slot[i] < 32);
+            if (hiCache.has(i)) av.hi = hiCache.get(i);
             av.at = slot[i] >= 0 ? performance.now() : 0;
             faces[i] = av;
             if (kept[i] === 1) fading.push(i);
@@ -539,11 +612,18 @@
       const f = faces[i];
       const fade = fadeOf(f, now);
       if (f && fade >= 1) {
-        if (f.img && r * 2 * dpr > SPRITE) {
-          g.save(); g.beginPath(); g.arc(x, y, r, 0, TAU); g.clip();
-          g.drawImage(f.img, x - r, y - r, r * 2, r * 2);
-          g.restore();
-        } else g.drawImage(f.atlas, f.sx, f.sy, SPRITE, SPRITE, x - r, y - r, r * 2, r * 2);
+        if (r * 2 * dpr > SPRITE) {
+          if (!f.hi) needHi(i);
+          const hi = f.hi || f.img;
+          if (hi) {
+            g.save(); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+            g.beginPath(); g.arc(x, y, r, 0, TAU); g.clip();
+            g.drawImage(hi, x - r, y - r, r * 2, r * 2);
+            g.restore();
+            return;
+          }
+        }
+        g.drawImage(f.atlas, f.sx, f.sy, SPRITE, SPRITE, x - r, y - r, r * 2, r * 2);
         return;
       }
       if (f) {
@@ -581,7 +661,7 @@
       const x = cx + (cells[n].x - lx) * s0, y = cy + (cells[n].y - ly) * s0;
       const f = faces[i], whole = !!f && fadeOf(f, now) >= 1;
       if (x < -lw * PAD - r || y < -lh * PAD - r || x > lw * (1 + PAD) + r || y > lh * (1 + PAD) + r) { kept[i] = whole ? 2 : 1; return; }
-      if (kept[i] === 1) {
+      if (kept[i] >= 1) {
         lg.globalCompositeOperation = "destination-out";
         lg.beginPath(); lg.arc(x, y, r + .75, 0, TAU); lg.fill();
         lg.globalCompositeOperation = "source-over";
@@ -618,10 +698,17 @@
         const f = faces[i], whole = !!f && fadeOf(f, now) >= 1;
         if (x < minX || y < minY || x > maxX || y > maxY) { kept[i] = whole ? 2 : 1; continue; }
         if (whole) {
-          if (hiRes && f.img) {
-            lg.save(); lg.beginPath(); lg.arc(x, y, r, 0, TAU); lg.clip();
-            lg.drawImage(f.img, x - r, y - r, d2, d2);
-            lg.restore();
+          if (hiRes) {
+            if (!f.hi) needHi(i);
+            const hi = f.hi || f.img;
+            if (hi) {
+              lg.save(); lg.imageSmoothingEnabled = true; lg.imageSmoothingQuality = "high";
+              lg.beginPath(); lg.arc(x, y, r, 0, TAU); lg.clip();
+              lg.drawImage(hi, x - r, y - r, d2, d2);
+              lg.restore();
+            } else {
+              lg.drawImage(f.atlas, f.sx, f.sy, SPRITE, SPRITE, x - r, y - r, d2, d2);
+            }
           } else {
             lg.drawImage(f.atlas, f.sx, f.sy, SPRITE, SPRITE, x - r, y - r, d2, d2);
           }
@@ -701,6 +788,13 @@
           if (fadeOf(faces[i], now) >= 1) keep(slot[i], now); else left.push(i);
         }
         fading = left;
+      }
+      if (hiReady.length) {
+        const batch = hiReady;
+        hiReady = [];
+        for (const i of batch) {
+          if (slot[i] >= 0 && slot[i] < M && kept[i] === 2) keep(slot[i], now);
+        }
       }
 
       // GPU-composited transform on the static layer: zero per-frame bitmap blit
@@ -1198,7 +1292,7 @@
     matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", recolour);
     layout();
     let loaded = document.readyState === "complete", near = false;
-    const gate = () => { if (!open && loaded && near) { open = true; pump(); } };
+    const gate = () => { if (!open && loaded && near) { open = true; pump(); pumpHi(); } };
     if (!loaded) addEventListener("load", () => { loaded = true; gate(); }, { once: true });
     new IntersectionObserver((es) => {
       near = es[es.length - 1].isIntersecting; gate();

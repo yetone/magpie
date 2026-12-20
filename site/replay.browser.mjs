@@ -20,13 +20,15 @@ const shots = process.argv[2];
 if (shots) await mkdir(shots, { recursive: true });
 
 const N = 900, V = 90;
+const AV_ID = "p5"; // tested for on-demand HD avatar upgrade (?s=96 -> ?s=240) when zoomed in
 const replay = JSON.stringify({
   t0: 1750000000,
   v: Array.from({ length: V }, (_, i) => `0.1.${i + 1}`),
   t: Array.from({ length: V }, (_, i) => i * 600),
-  p: Array.from({ length: N }, (_, i) => [`Person ${i}`, "", `p${i}`]),
+  p: Array.from({ length: N }, (_, i) => [`Person ${i}`, i === 5 || i === 55 ? `https://avatars.githubusercontent.com/p${i}?s=96` : "", `p${i}`]),
   e: Array.from({ length: V }, (_, vi) => [vi, ...Array.from({ length: 10 }, (_, k) => vi * 10 + k), ...(vi > 3 ? [(vi * 7) % (vi * 10)] : [])]),
 });
+const AV_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240"><rect width="240" height="240" fill="#4f46e5"/><circle cx="120" cy="120" r="80" fill="#ffffff"/></svg>`;
 
 const types = { html: "text/html; charset=utf-8", js: "text/javascript", css: "text/css", json: "application/json", svg: "image/svg+xml", png: "image/png", txt: "text/plain" };
 const server = createServer(async (req, res) => {
@@ -57,7 +59,12 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: motion });
     const page = await ctx.newPage();
     const errors = [];
+    const avatarReqs = [];
     page.on("pageerror", (e) => errors.push(String(e)));
+    await page.route("https://avatars.githubusercontent.com/**", (route) => {
+      avatarReqs.push(route.request().url());
+      return route.fulfill({ status: 200, contentType: "image/svg+xml", body: AV_SVG });
+    });
     const frames = () => page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(ok)))));
     // the found face's place on the stage, once the camera has come to rest
     const where = async () => {
@@ -142,6 +149,8 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       assert.equal(v1.own, false);
       const p = { x: f1.x - 120, y: f1.y - 80 };
       await page.mouse.move(st.x + p.x, st.y + p.y);
+      // At default fitted zoom (~14px/face), only base ?s=96 avatars load — no ?s=240 HD fetches yet.
+      assert.ok(!avatarReqs.some((u) => u.includes("s=240")), `HD avatars loaded before zoom: ${JSON.stringify(avatarReqs)}`);
       // a small pinch (ctrl+wheel): the layer itself scales about the cursor,
       // by its transform alone (under the 2% that redraws it)
       const tf0 = await layerTf();
@@ -167,6 +176,21 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       const k3 = Math.hypot(f3.x - p.x, f3.y - p.y) / Math.hypot(f1.x - p.x, f1.y - p.y);
       assert.ok(k3 > 1.6, `five wheels zoomed only ${k3}x`);
       if (shots) await page.screenshot({ path: `${shots}/${ename}-${motion}-zoomed.png` });
+      // Zoomed past SPRITE (48px), visible faces upgrade on demand to ?s=240 HD portraits (chen on Discord, B4)
+      await page.mouse.move(st.x + f3.x, st.y + f3.y);
+      await page.keyboard.down("Control");
+      for (let k = 0; k < 6; k++) await page.mouse.wheel(0, -120);
+      await page.keyboard.up("Control");
+      await page.waitForTimeout(300);
+      assert.ok(avatarReqs.some((u) => u.includes("s=240")), `zoomed-in face did not request ?s=240 HD avatar: ${JSON.stringify(avatarReqs)}`);
+      // Return to f3 zoom level for the subsequent pan checks
+      await page.evaluate((id) => window.magpieBird.show(id), ID);
+      await where();
+      await page.mouse.move(st.x + p.x, st.y + p.y);
+      for (let k = 0; k < 5; k++) await page.mouse.wheel(0, -120);
+      const f3b = await where();
+      assert.ok(f3b, "re-zoomed f3 missing");
+      f3.x = f3b.x; f3.y = f3b.y;
 
       // two-finger trackpad slide (smooth pixel deltaX/deltaY without ctrl)
       // pans freely in 2D without changing zoom (chen on Discord, 2026-12-21-B4)
