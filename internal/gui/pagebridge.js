@@ -25,6 +25,14 @@
 //                                 in it (call it from the handler).
 //                                 An older magpie has none, so test
 //                                 for it first
+//   await magpie.open(url)        opens an external http(s) address in
+//                                 the browser (the frame's sandbox has
+//                                 no popups), and answers { ok: true }.
+//                                 Only while the page is seen, on the
+//                                 reader's click or key in it, one at a
+//                                 time; plain clicks on external
+//                                 <a target="_blank"> links call it for
+//                                 the page
 //   await magpie.image.copy(png)  puts a PNG (a Blob, as a canvas's
 //                                 toBlob makes it) on the clipboard
 //   await magpie.image.save(png, name)
@@ -229,6 +237,7 @@
     },
     read: (name, params) => call("read", { name, params }),
     openPlugin: (name) => call("plugin.open", { name }),
+    open: (url) => call("url.open", { url }),
     copy: (text) => call("text.copy", { text }),
     // nothing answers: an older magpie, which has no pill, says it has no
     // such call to an id no one waits on
@@ -263,6 +272,18 @@
     }).observe(document.documentElement);
     size();
   };
+  // An external <a target="_blank"> in a sandboxed frame is dropped by the
+  // browser (sandbox="allow-scripts" has no allow-popups); hand plain
+  // left-clicks on http(s) links to the window's url.open bridge.
+  document.addEventListener("click", (e) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = e.target?.closest?.("a[href]");
+    if (!a || String(a.target || "").toLowerCase() !== "_blank") return;
+    const raw = (a.getAttribute("href") || "").trim();
+    if (!/^https?:\/\//i.test(raw)) return;
+    e.preventDefault();
+    api.open(a.href).catch(() => {});
+  });
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", watch); else watch();
   // magpie's look for what the page leaves unstyled: its font, colours,
   // headings, buttons, fields and tables, so a page with no stylesheet of
