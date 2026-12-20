@@ -76,7 +76,8 @@ func RunVision(args []string) error {
 	if err != nil {
 		return err
 	}
-	return serveVision(os.Stdin, os.Stdout, gatewayBase(), toLocal)
+	wd, _ := os.Getwd()
+	return serveVision(os.Stdin, os.Stdout, gatewayBase(), wd, toLocal)
 }
 
 // RunMemory serves the memory MCP server on stdin and stdout until stdin
@@ -271,8 +272,7 @@ func serveSearch(in io.Reader, out io.Writer, base string) error {
 // serveVision passes each line to the gateway's image recognition server.
 // A message may hold an image as a data URL, up to what the gateway takes
 // (32 MiB), and a look by a slow model takes minutes.
-func serveVision(in io.Reader, out io.Writer, base string, toLocal func(string) string) error {
-	wd, _ := os.Getwd()
+func serveVision(in io.Reader, out io.Writer, base, wd string, toLocal func(string) string) error {
 	return relay(in, &bridge{base: base, path: gateway.VisionMCPPath, title: "Magpie Image Recognition", client: &http.Client{Timeout: 5 * time.Minute}, out: out,
 		most: 32 << 20, fix: func(b []byte) []byte { return imageFrom(b, wd, toLocal) }})
 }
@@ -435,6 +435,13 @@ func relay(in io.Reader, s *bridge) error {
 			defer wg.Done()
 			defer untrack()
 			defer cancel()
+			// a fault in one call answers that call, and ends neither the
+			// relay nor the app it may run in (Serve)
+			defer func() {
+				if p := recover(); p != nil && len(m.ID) > 0 {
+					s.fail(m.ID, fmt.Sprintf("magpie: %v", p))
+				}
+			}()
 			s.pass(ctx, m, body)
 		}()
 	}
