@@ -290,6 +290,26 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 		}
 		writeJSON(rw, v)
 	})
+	// what saving the page's instructions would write into an agent's
+	// file and beside it, its texts not saved yet included; written
+	// nowhere (instr_pack.go)
+	mux.HandleFunc("POST /api/library/instr-preview", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Agent    string                        `json:"agent"`
+			Texts    map[string]*string            `json:"texts"`
+			SubTexts map[string]map[string]*string `json:"subTexts"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		v, err := library.PreviewInstructions(in.Agent, in.Texts, in.SubTexts)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, v)
+	})
 	mux.HandleFunc("GET /api/library/skill", func(rw http.ResponseWriter, r *http.Request) {
 		f, err := library.ReadSkillFile(r.URL.Query().Get("name"), r.URL.Query().Get("file"))
 		if err != nil {

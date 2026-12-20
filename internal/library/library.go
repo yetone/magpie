@@ -173,6 +173,9 @@ type Library struct {
 	// them this change, by path, and instrStats those that are there
 	instrFiles map[string]string
 	instrStats []instrStat
+	// draft is the page's texts not saved yet, which a preview reads in
+	// place of those kept (instr_pack.go); nil everywhere else
+	draft *instrDraft
 	// from is the file it was read from, and save writes there: a sync or
 	// a read holds what it read through slow work (an agent's files in
 	// WSL, a remote magpie that doesn't answer), and with the file named
@@ -223,6 +226,12 @@ type InstrSet struct {
 	// went to every agent, and an agent switched on to every set for
 	// every one).
 	Picked bool `json:"picked,omitempty"`
+	// Subs are the set's sub-rules, by their path in the set ("testing.md",
+	// "guides/style.md"): each a file of its own beside its main text,
+	// kept in instruction-sets/<id>/, and written beside the agent's file
+	// rather than into it, linked from the main text (instr_pack.go;
+	// 噜噜噜~ on Discord)
+	Subs []string `json:"subs,omitempty"`
 }
 
 // Applied is what magpie last wrote into one agent.
@@ -261,6 +270,9 @@ type Applied struct {
 	// Rules are the files magpie wrote for the rules, kept as Subagents
 	// are
 	Rules []SubagentFile `json:"rules,omitempty"`
+	// InstrFiles are the sub-rules' files magpie wrote beside the agent's
+	// instructions file (instr_pack.go), kept as Subagents are
+	InstrFiles []SubagentFile `json:"instrFiles,omitempty"`
 	// Startup is, for each server, the startup timeout magpie wrote in its
 	// entry (Codex's startup_timeout_sec): one there other than this is
 	// the user's

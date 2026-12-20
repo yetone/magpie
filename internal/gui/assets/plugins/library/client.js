@@ -83,6 +83,13 @@ magpie.plugin("library", (ctx) => {
   let openSet = null;    // the set of instructions opened to edit
   let addingSet = false; // a new set being named
   let removingSet = null; // a set whose Remove was clicked once
+  // a set's sub-rules (library/instr_pack.go): each its own file beside the
+  // agent's, linked from the main rule (噜噜噜~ on Discord)
+  const subDrafts = {};  // set → { sub-rule's path → its text as typed, while not saved }
+  const subTab = {};     // set → the sub-rule open in its editor, "" the main rule
+  let addingSub = null;  // the set a sub-rule is being named for
+  let removingSub = null; // "set\npath" of the sub-rule whose Remove was clicked once
+  const previews = {};   // agent → what saving would write, as last asked
   const extras = {};     // agent → its own additions as typed, while not saved
   const projTexts = {};  // project dir → its own instructions as typed, while not saved
   const open = new Set(); // agents whose instructions row is open
@@ -3951,25 +3958,48 @@ magpie.plugin("library", (ctx) => {
     for (const [id, v] of Object.entries(texts)) if (setOf(id) && v !== setOf(id).text) out[id] = v;
     return out;
   }
+  function unsavedSubs() {
+    const out = {};
+    for (const [id, m] of Object.entries(subDrafts)) {
+      const x = setOf(id);
+      for (const [n, v] of Object.entries(m)) {
+        const sub = x?.subs?.find((s) => s.name === n);
+        if (sub && v !== sub.text) (out[id] ||= {})[n] = v;
+      }
+    }
+    return out;
+  }
+  const setUnsaved = (x) => (texts[x.id] ?? x.text) !== x.text || !!unsavedSubs()[x.id];
+  // what a change of the sub-rules takes with it: every text not saved, so
+  // a link a move rewrites is the one typed
+  function withDrafts(c) {
+    const tx = unsavedTexts(), st = unsavedSubs();
+    if (Object.keys(tx).length) c.texts = tx;
+    if (Object.keys(st).length) c.subTexts = st;
+    return c;
+  }
+  function dropDrafts() {
+    for (const k of Object.keys(texts)) delete texts[k];
+    for (const k of Object.keys(subDrafts)) delete subDrafts[k];
+    for (const k of Object.keys(previews)) delete previews[k];
+  }
   function unsavedProjects() {
     return Object.entries(projTexts).filter(([dir, v]) => { const p = lib.projects.find((x) => x.dir === dir); return p && v !== (p.instr || ""); });
   }
   function dirty() {
-    if (Object.keys(unsavedTexts()).length || unsavedProjects().length) return true;
+    if (Object.keys(unsavedTexts()).length || Object.keys(unsavedSubs()).length || unsavedProjects().length) return true;
     return Object.entries(extras).some(([id, v]) => v !== (lib.instructions.agents.find((a) => a.agent === id)?.extra || ""));
   }
 
   async function saveInstructions() {
-    const c = {};
-    const tx = unsavedTexts();
-    if (Object.keys(tx).length) c.texts = tx;
+    const c = withDrafts({});
     const ex = {};
     for (const [id, v] of Object.entries(extras)) if (v !== (lib.instructions.agents.find((a) => a.agent === id)?.extra || "")) ex[id] = v;
     if (Object.keys(ex).length) c.extra = ex;
     const projs = unsavedProjects();
     if (!Object.keys(c).length && !projs.length) return;
     if (Object.keys(c).length && await change("instructions/save", c)) {
-      for (const k of Object.keys(texts)) delete texts[k];
+      dropDrafts();
       for (const k of Object.keys(extras)) delete extras[k];
       render();
     }
@@ -3994,7 +4024,7 @@ magpie.plugin("library", (ctx) => {
   async function discard(force = false) {
     if (force !== true && dirty() && !(await confirmDiscard())) return;
     if (force === true) { memOpen = null; memDraft = null; }
-    for (const k of Object.keys(texts)) delete texts[k];
+    dropDrafts();
     for (const k of Object.keys(extras)) delete extras[k];
     for (const k of Object.keys(projTexts)) delete projTexts[k];
     render();
@@ -4074,10 +4104,8 @@ magpie.plugin("library", (ctx) => {
     // given to some of the agents switched on, it says which
     const given = (x.agents || []).filter((id) => readers().some((a) => a.id === id));
     const sw = toggle(!!x.on, t("The agents read {name}", { name: setName(x) }), (on) => {
-      const c = { setsOn: { [x.id]: on } };
-      const tx = unsavedTexts();
-      if (Object.keys(tx).length) c.texts = tx;
-      change("instructions/save", c, on ? t("{name} is on", { name: setName(x) }) : t("No agent reads {name} now", { name: setName(x) })).then((ok) => { if (ok) { for (const k of Object.keys(tx)) delete texts[k]; renderSaveBars(); } });
+      const c = withDrafts({ setsOn: { [x.id]: on } });
+      change("instructions/save", c, on ? t("{name} is on", { name: setName(x) }) : t("No agent reads {name} now", { name: setName(x) })).then((ok) => { if (ok) { dropDrafts(); renderSaveBars(); } });
     });
     const who = el("div", "who");
     who.append(el("div", "name", setName(x)));
@@ -4093,7 +4121,8 @@ magpie.plugin("library", (ctx) => {
     if (forSome.length) forSome[0].classList.add("lib-setfor");
     const tags = el("div", "lib-tags");
     if (x.file) tags.append(tag(t("Your file"), "", t("Kept in {path}, not in the library: edits there reach the agents, and Save writes there", { path: tilde(x.file) })));
-    if (text !== x.text) tags.append(tag(t("Not saved yet"), "warn"));
+    if (setUnsaved(x)) tags.append(tag(t("Not saved yet"), "warn"));
+    else if (x.issues?.length) tags.append(tag(x.issues.length === 1 ? t("1 broken link") : t("{n} broken links", { n: x.issues.length }), "warn", x.issues.map((i) => (i.file || "AGENTS.md") + " → " + i.target).join("\n")));
     const sh = sharedOf("instructions", x.id);
     if (sh) tags.append(tag(t(sh.public ? "In the market" : "Shared"), "", sh.url));
     const removeSet = () => {
@@ -4137,14 +4166,24 @@ magpie.plugin("library", (ctx) => {
     };
     nm.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") nm.blur(); else if (e.key === "Escape") { nm.value = setName(x); nm.blur(); } };
     nm.onblur = rename;
+    const subs = x.subs || [];
+    let cur = subTab[x.id] || "";
+    if (cur && !subs.some((s) => s.name === cur)) cur = subTab[x.id] = "";
+    const sub = cur && subs.find((s) => s.name === cur);
     const ta = el("textarea", "lib-text small");
-    ta.dataset.lib = "set:" + x.id;
+    ta.dataset.lib = "set:" + x.id + (cur ? ":" + cur : "");
     ta.spellcheck = false;
-    ta.value = text;
-    ta.placeholder = t("What every agent should know — how you like code written, the stack you work in, the commands that run your tests…");
-    ta.oninput = () => { texts[x.id] = ta.value; renderSaveBars(); };
+    ta.value = sub ? subDrafts[x.id]?.[cur] ?? sub.text : text;
+    ta.placeholder = sub ? t("What the agent reads when it follows a link here") : t("What every agent should know — how you like code written, the stack you work in, the commands that run your tests…");
+    ta.oninput = () => {
+      if (sub) {
+        (subDrafts[x.id] ||= {})[cur] = ta.value;
+        det.querySelector(`.lib-subtab[data-sub="${CSS.escape(cur)}"]`)?.classList.toggle("unsaved", ta.value !== sub.text);
+      } else texts[x.id] = ta.value;
+      renderSaveBars();
+    };
     ta.onkeydown = (e) => { e.stopPropagation(); if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); saveInstructions(); } };
-    autosize(ta, 150);
+    autosize(ta, sub ? 120 : 150);
     det.append(nm);
     if (x.file) {
       // a set kept in a file of the user's own (~/.agents/AGENTS.md): what
@@ -4157,7 +4196,15 @@ magpie.plugin("library", (ctx) => {
       const twice = /[\\/]\.agents[\\/]AGENTS\.md$/.test(x.file) ? lib.instructions.agents.filter((a) => a.on && ["droid", "omp"].includes(a.agent)) : [];
       if (twice.length) det.append(el("p", "lib-aside lib-twice", t(twice.length > 1 ? "{agents} read this file themselves too: switch them off below so they don't read it twice." : "{agents} reads this file itself too: switch it off below so it doesn't read it twice.", { agents: twice.map((a) => a.name).join(", ") })));
     }
+    if (subs.length || addingSub === x.id) det.append(subStrip(x, subs, cur));
+    if (sub) det.append(subNameRow(x, cur));
     det.append(ta);
+    const issues = (x.issues || []).filter((i) => (i.file || "") === cur);
+    if (issues.length && !setUnsaved(x)) {
+      const w = el("div", "lib-linkissues");
+      for (const i of issues) w.append(tag(i.target, "warn", i.why === "absolute" ? t("A full path works on this computer only: link a sub-rule by its relative path") : t("No sub-rule at this path")));
+      det.append(w);
+    }
     // on, it is for the agents lit here, out of those switched on below;
     // none lit switches it off
     if (x.on && readers().length) {
@@ -4169,7 +4216,22 @@ magpie.plugin("library", (ctx) => {
       det.append(r);
     }
     const acts = el("div", "lib-acts");
-    if (x.id !== "default") {
+    if (subs.length) {
+      const ln = button(t("Link sub-rule"), "action lib-sublink", () => insertSubLink(x, subs, cur, ta, ln));
+      ln.setAttribute("aria-haspopup", "menu");
+      acts.append(ln);
+    } else if (addingSub !== x.id) acts.append(button("+ " + t("Sub-rule"), "action lib-subadd", () => { addingSub = x.id; render(); }));
+    if (sub) {
+      const key = x.id + "\n" + cur, sure = removingSub === key;
+      acts.append(button(sure ? t("Remove {name} and its text", { name: subLabel(cur) }) : t("Remove sub-rule"), sure ? "primary danger-fill lib-subrm" : "action danger lib-subrm", () => {
+        if (!sure) { removingSub = key; render(); return; }
+        removingSub = null;
+        subTab[x.id] = "";
+        if (subDrafts[x.id]) delete subDrafts[x.id][cur];
+        change("instructions/save", withDrafts({ subRemove: { set: x.id, name: cur } }), t("{name} removed", { name: subLabel(cur) })).then((ok) => { if (ok) dropDrafts(); });
+      }));
+      if (sure) acts.append(button(t("Cancel"), "", () => { removingSub = null; render(); }));
+    } else if (x.id !== "default") {
       // its text goes with it, so a second click says so and does it
       const sure = removingSet === x.id;
       const rm = button(sure ? (x.file ? t("Remove {name} — the file stays", { name: setName(x) }) : t("Remove {name} and its text", { name: setName(x) })) : t("Remove"), sure ? "primary danger-fill" : "action danger", () => {
@@ -4193,6 +4255,100 @@ magpie.plugin("library", (ctx) => {
     if (acts.childElementCount) det.append(acts);
     det.onclick = (e) => e.stopPropagation();
     return [row, det];
+  }
+
+  // a sub-rule by its name, .md left out
+  const subLabel = (n) => n.replace(/\.md$/i, "");
+  // the link from the file at from (a path in the set, "" the main rule,
+  // which is AGENTS.md at the set's top) to the one at to
+  function relLink(from, to) {
+    const a = from ? from.split("/").slice(0, -1) : [], b = to.split("/");
+    let i = 0;
+    while (i < a.length && i < b.length - 1 && a[i] === b[i]) i++;
+    return [...a.slice(i).map(() => ".."), ...b.slice(i)].map(encodeURI).join("/");
+  }
+  // the main rule and each sub-rule, one editor between them; + names a
+  // new one
+  function subStrip(x, subs, cur) {
+    const bar = el("div", "lib-subtabs");
+    bar.setAttribute("role", "tablist");
+    const tabBtn = (name, label) => {
+      const b = button(label, "lib-subtab" + (name === cur ? " on" : ""), () => { subTab[x.id] = name; removingSub = null; render(); });
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", String(name === cur));
+      b.dataset.sub = name;
+      if (name && subDrafts[x.id]?.[name] !== undefined && subDrafts[x.id][name] !== subs.find((s) => s.name === name)?.text) b.classList.add("unsaved");
+      b.title = name || "AGENTS.md";
+      return b;
+    };
+    bar.append(tabBtn("", t("Main rule")));
+    for (const s of subs) bar.append(tabBtn(s.name, subLabel(s.name)));
+    if (addingSub === x.id) {
+      const nm = input("", t("Name, e.g. testing"));
+      nm.dataset.lib = "newsub:" + x.id;
+      nm.className = "lib-setname lib-subnew";
+      const add = async () => {
+        const name = nm.value.trim();
+        if (!name) return;
+        const had = new Set(subs.map((s) => s.name));
+        if (await change("instructions/save", withDrafts({ subAdd: { set: x.id, name, text: "" } }), t("{name} added — link it from the main rule", { name: subLabel(name) }))) {
+          dropDrafts();
+          addingSub = null;
+          const made = (setOf(x.id)?.subs || []).find((s) => !had.has(s.name));
+          if (made) subTab[x.id] = made.name;
+          render();
+        }
+      };
+      nm.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") add(); else if (e.key === "Escape") { addingSub = null; render(); } };
+      nm.onblur = () => { if (!nm.value.trim() && addingSub === x.id) { addingSub = null; render(); } };
+      queueMicrotask(() => nm.focus());
+      bar.append(nm);
+    } else {
+      const plus = button("+", "lib-subtab lib-subplus", () => { addingSub = x.id; render(); });
+      plus.title = t("New sub-rule");
+      plus.setAttribute("aria-label", plus.title);
+      bar.append(plus);
+    }
+    return bar;
+  }
+  // a sub-rule's path, renamed or moved into a folder where it is typed:
+  // the links to it follow
+  function subNameRow(x, cur) {
+    const nm = input(cur, t("Name"));
+    nm.dataset.lib = "subname:" + x.id + ":" + cur;
+    nm.className = "lib-setname lib-subname";
+    nm.title = t("Renaming it, or moving it into a folder with /, rewrites the links to it");
+    const move = async () => {
+      const v = nm.value.trim();
+      if (!v || v === cur || v + ".md" === cur) { nm.value = cur; return; }
+      const had = new Set((x.subs || []).map((s) => s.name));
+      if (await change("instructions/save", withDrafts({ subMove: { set: x.id, name: cur, to: v } }), t("Moved to {path} — the links to it follow", { path: v }))) {
+        dropDrafts();
+        const made = (setOf(x.id)?.subs || []).find((s) => !had.has(s.name));
+        if (made) subTab[x.id] = made.name;
+        render();
+      } else nm.value = cur;
+    };
+    nm.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") nm.blur(); else if (e.key === "Escape") { nm.value = cur; nm.blur(); } };
+    nm.onblur = move;
+    return nm;
+  }
+  // a link to another file of the set, at the cursor: the text selected is
+  // what it reads, else the file's name
+  function insertSubLink(x, subs, cur, ta, anchor) {
+    const at = [ta.selectionStart, ta.selectionEnd];
+    const opts = [];
+    if (cur) opts.push({ v: "", name: t("Main rule"), literalName: true, note: "AGENTS.md" });
+    for (const s of subs) if (s.name !== cur) opts.push({ v: s.name, name: subLabel(s.name), literalName: true, note: "" });
+    if (!opts.length) return;
+    openProtoMenu(anchor, opts, null, (v) => {
+      const target = v ? relLink(cur, v) : relLink(cur, "AGENTS.md");
+      const sel = ta.value.slice(at[0], at[1]);
+      const label = sel || (v ? subLabel(v).split("/").pop() : t("Main rule"));
+      ta.focus();
+      ta.setRangeText("[" + label + "](" + target + ")", at[0], at[1], "end");
+      ta.dispatchEvent(new Event("input"));
+    }, "Link sub-rule");
   }
 
   function newSetRow() {
@@ -4350,9 +4506,44 @@ magpie.plugin("library", (ctx) => {
       b.title = t("Replaces what was changed in magpie's part of the file; the file is kept aside first");
       acts.append(b);
     }
+    // what a save writes into its file and beside it, the page's text not
+    // saved yet with it; nothing is written
+    if (!a.asleep && !a.elsewhere) {
+      const shown = previews[a.agent];
+      const pv = button(shown ? t("Hide preview") : t("Preview"), "action lib-instrprev", async () => {
+        if (previews[a.agent]) { delete previews[a.agent]; render(); return; }
+        try {
+          previews[a.agent] = await api("library/instr-preview", { agent: a.agent, texts: unsavedTexts(), subTexts: unsavedSubs() });
+        } catch (e) { status(e.message, "err", 6000); return; }
+        render();
+      });
+      pv.title = t("What saving writes into {agent}'s file, and the sub-rules' files beside it", { agent: a.name });
+      acts.append(pv);
+    }
     if (acts.childElementCount) det.append(acts);
+    if (previews[a.agent]) det.append(previewOf(previews[a.agent]));
     det.onclick = (e) => e.stopPropagation();
     return [row, det];
+  }
+
+  function previewOf(v) {
+    const said = { new: t("New file"), update: t("Changed"), same: t("Same as now"), remove: t("Taken out"), theirs: t("Yours, left as it is"), none: t("Nothing written") };
+    const box = el("div", "lib-preview");
+    const file = (path, status, text) => {
+      const d = el("details", "lib-prevfile");
+      const sm = el("summary");
+      sm.append(el("span", "lib-path", tilde(path)), tag(said[status] || status, status === "theirs" ? "warn" : ""));
+      d.append(sm);
+      const pre = el("pre", "lib-prevtext", text || "");
+      d.append(pre);
+      return d;
+    };
+    const main = file(v.path, v.status, v.part);
+    main.open = true;
+    box.append(main);
+    for (const f of v.files || []) box.append(file(f.path, f.status, f.text));
+    if (v.inline && !(v.files || []).length && (iv().sets || []).some((x) => x.subs?.length)) box.append(el("p", "lib-aside", t("This file has no folder beside it for files of its own: the sub-rules follow the main rule in it.")));
+    return box;
   }
 
   function renderSaveBars() {

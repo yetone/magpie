@@ -25,10 +25,13 @@ import (
 type Bundle struct {
 	Instructions Instructions      `json:"instructions"`
 	Texts        map[string]string `json:"texts,omitempty"` // set → its text
-	Extra        map[string]string `json:"extra,omitempty"` // agent → what it gets besides
-	MCP          []*Server         `json:"mcp"`
-	Skills       []*CarriedSkill   `json:"skills"`
-	Icons        map[string]string `json:"icons,omitempty"`
+	// Subs are the sets' sub-rules' texts: set → path in it → text
+	// (instr_pack.go). A magpie from before them leaves them out.
+	Subs   map[string]map[string]string `json:"subs,omitempty"`
+	Extra  map[string]string            `json:"extra,omitempty"` // agent → what it gets besides
+	MCP    []*Server                    `json:"mcp"`
+	Skills []*CarriedSkill              `json:"skills"`
+	Icons  map[string]string            `json:"icons,omitempty"`
 	// Subagents are nil in a bundle from a magpie before they were
 	// carried, which knew nothing of this computer's: Put keeps them. Collect
 	// always sets it, empty too, so taking the last one out is carried.
@@ -143,10 +146,22 @@ func Collect() (*Bundle, error) {
 	for i := range b.Instructions.Sets {
 		b.Instructions.Sets[i].File = ""
 		b.Instructions.Sets[i].Agents = slices.Clone(b.Instructions.Sets[i].Agents)
+		b.Instructions.Sets[i].Subs = slices.Clone(b.Instructions.Sets[i].Subs)
 	}
 	for _, s := range l.sets() {
 		if text := setText(l.textPath(s.ID)); text != "" {
 			b.Texts[s.ID] = text
+		}
+		for _, n := range s.Subs {
+			if text := readText(subPath(s.ID, n)); text != "" {
+				if b.Subs == nil {
+					b.Subs = map[string]map[string]string{}
+				}
+				if b.Subs[s.ID] == nil {
+					b.Subs[s.ID] = map[string]string{}
+				}
+				b.Subs[s.ID][n] = text
+			}
 		}
 	}
 	if len(b.Texts) == 0 {
@@ -379,6 +394,26 @@ func (b *Bundle) check() error {
 	for id := range b.Texts {
 		if id != defaultSet && !slices.ContainsFunc(b.Instructions.Sets, func(s InstrSet) bool { return s.ID == id }) {
 			return fmt.Errorf("a text for no set, %q", id)
+		}
+	}
+	// a sub-rule's path is a path in its set's folder: one that climbs out
+	// would write outside the library
+	for _, s := range b.Instructions.Sets {
+		for _, n := range s.Subs {
+			if c, err := checkSubName(n); err != nil || c != n {
+				return fmt.Errorf("set %q: sub-rule %q isn't one", s.ID, n)
+			}
+		}
+	}
+	for id, subs := range b.Subs {
+		i := slices.IndexFunc(b.Instructions.Sets, func(s InstrSet) bool { return s.ID == id })
+		if i < 0 {
+			return fmt.Errorf("a sub-rule for no set, %q", id)
+		}
+		for n := range subs {
+			if !slices.Contains(b.Instructions.Sets[i].Subs, n) {
+				return fmt.Errorf("set %q: a text for no sub-rule, %q", id, n)
+			}
 		}
 	}
 	for id := range b.Extra {
@@ -843,6 +878,19 @@ func Put(b *Bundle) (*Result, error) {
 		for id, text := range b.Extra {
 			texts[extraPath(id)] = text
 		}
+		// the sets' sub-rules, those here b hasn't taken out
+		subDirs := map[string]bool{}
+		for _, s := range l.sets() {
+			for _, n := range s.Subs {
+				texts[subPath(s.ID, n)] = ""
+				subDirs[s.ID] = true
+			}
+		}
+		for _, s := range b.Instructions.Sets {
+			for _, n := range s.Subs {
+				texts[subPath(s.ID, n)] = b.Subs[s.ID][n]
+			}
+		}
 		for _, p := range slices.Sorted(maps.Keys(texts)) {
 			if readText(p) == strings.TrimSpace(texts[p]) {
 				continue
@@ -854,10 +902,15 @@ func Put(b *Bundle) (*Result, error) {
 				return err
 			}
 		}
+		for id := range subDirs {
+			// a set's folder of sub-rules left empty goes
+			pruneEmpty(subDir(id))
+		}
 		l.Instructions = Instructions{Agents: slices.Sorted(slices.Values(orNone(b.Instructions.Agents))),
 			Sets: slices.Clone(b.Instructions.Sets), Active: b.Instructions.Active, Each: b.Instructions.Each}
 		for i := range l.Instructions.Sets {
 			l.Instructions.Sets[i].Agents = slices.Clone(l.Instructions.Sets[i].Agents)
+			l.Instructions.Sets[i].Subs = slices.Clone(l.Instructions.Sets[i].Subs)
 		}
 		// a bundle from a magpie before each set had a switch: its Active
 		// set is the one on, for every agent, as it was there

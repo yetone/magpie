@@ -93,6 +93,7 @@ func (b *Bundle) withSetIDs() *Bundle {
 	c := *b
 	c.Instructions.Sets = make([]InstrSet, 0, len(b.Instructions.Sets))
 	c.Texts = maps.Clone(b.Texts)
+	c.Subs = maps.Clone(b.Subs)
 	used := map[string]bool{defaultSet: true}
 	for _, s := range b.Instructions.Sets {
 		if setIDOK(s.ID) {
@@ -117,6 +118,10 @@ func (b *Bundle) withSetIDs() *Bundle {
 			if text, ok := b.Texts[s.ID]; ok {
 				delete(c.Texts, s.ID)
 				c.Texts[to] = text
+			}
+			if subs, ok := b.Subs[s.ID]; ok {
+				delete(c.Subs, s.ID)
+				c.Subs[to] = subs
 			}
 		}
 		s.ID = to

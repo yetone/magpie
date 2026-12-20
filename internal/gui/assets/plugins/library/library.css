@@ -373,6 +373,21 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-lab { font-size: 11.5px; color: var(--muted); }
 .lib-detail .lib-aside { margin: 0; }
 .lib-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+/* a set's main rule and sub-rules, one editor between them (instr_pack.go) */
+.lib-subtabs { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; min-width: 0; }
+.lib-subtab { height: 24px; padding: 0 9px; border-radius: 6px; font-size: 12px; color: var(--fg-2); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color .15s ease, color .15s ease; }
+.lib-subtab.on { color: var(--fg); background: var(--pill); }
+.lib-subtab.unsaved::after { content: ""; display: inline-block; width: 5px; height: 5px; margin-left: 5px; border-radius: 50%; background: var(--amber); vertical-align: 2px; }
+.lib-subtab.lib-subplus { padding: 0 8px; color: var(--faint); }
+@media (hover: hover) and (pointer: fine) { .lib-subtab:hover:not(.on) { color: var(--fg); } }
+input.lib-setname.lib-subnew { height: 24px; max-width: 200px; font-size: 12px; }
+input.lib-setname.lib-subname { font-family: var(--code-font, var(--code)); font-size: 12px; }
+.lib-linkissues { display: flex; gap: 6px; flex-wrap: wrap; }
+.lib-preview { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--line); padding-top: 8px; }
+.lib-prevfile > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; min-height: 24px; list-style: none; }
+.lib-prevfile > summary::-webkit-details-marker { display: none; }
+.lib-prevfile > summary .lib-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-prevtext { margin: 4px 0 6px; font-family: var(--code-font); padding: 8px 10px; max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
 .lib-warn { font-size: 12px; line-height: 1.5; color: var(--fg); background: var(--amber-soft); border-radius: 8px; padding: 8px 10px; }
 .lib-warn .lib-path { display: inline; }
 /* what the last change couldn't write: for which agent, and why */
