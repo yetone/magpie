@@ -2018,7 +2018,7 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 	}
 	if p.NativeCompaction && !p.CarriesCompaction() {
 		if compactionSet {
-			return fmt.Errorf("compaction=native: %s can't carry Codex's own compaction; only a provider with a Responses API (responses=), a ChatGPT account or GitHub Copilot can", p.Name)
+			return fmt.Errorf("compaction=native: %s can't carry Codex's own compaction; a Responses provider or account must support compaction, and plugins must declare it", p.Name)
 		}
 		p.NativeCompaction = false
 	}

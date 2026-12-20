@@ -3396,7 +3396,7 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			}
 			var old *provider.Provider
 			if req.New && in.NativeCompaction && !in.CarriesCompaction() {
-				fail(rw, fmt.Errorf("%s can't carry Codex's native compaction: only a provider with a Responses API, a ChatGPT account or GitHub Copilot can", cmp.Or(in.Name, in.ID)))
+				fail(rw, fmt.Errorf("%s can't carry Codex's native compaction: a Responses provider or account must support compaction, and plugins must declare it", cmp.Or(in.Name, in.ID)))
 				return
 			}
 			if req.New {
@@ -3840,7 +3840,7 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 				// native compaction only where the wire carries it: a
 				// signed-in account is told by the one saved
 				if in.NativeCompaction && !in.CarriesCompaction() && (old == nil || old.Account == nil || !old.CarriesCompaction()) {
-					fail(rw, fmt.Errorf("%s can't carry Codex's native compaction: only a provider with a Responses API, a ChatGPT account or GitHub Copilot can", cmp.Or(in.Name, in.ID)))
+					fail(rw, fmt.Errorf("%s can't carry Codex's native compaction: a Responses provider or account must support compaction, and plugins must declare it", cmp.Or(in.Name, in.ID)))
 					return
 				}
 				// the editor's picks are made from the list it shows: a

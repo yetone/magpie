@@ -2804,6 +2804,7 @@ async function info(id, key, strict, limit, quiet, signal, refresh, local) {
     // request as the agent sent it (its bytes, path, query and headers),
     // which magpie then relays without a change of its own
     passthrough: cfg?.passthrough === true,
+    compaction: cfg?.compaction === true,
     models: {},
   }
   if (md) for (const m of Object.values(md.models ?? {})) out.models[m.id] = fromModelsDev(md, m)
@@ -3490,6 +3491,7 @@ function rowOf(id, a, keys, stored, p, own) {
     searches: p.searches === true,
     deferredTools: p.deferredTools === true,
     passthrough: p.passthrough === true,
+    compaction: p.compaction === true,
     maxConcurrency: concurrencyOf(a),
     maxAccounts: atOnceOf(a),
     signedIn: keys.length > 0,

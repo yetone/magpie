@@ -93,3 +93,22 @@ func TestSetNativeCompaction(t *testing.T) {
 		t.Fatal("not turned off")
 	}
 }
+
+func TestPluginCompactionCapability(t *testing.T) {
+	p := PluginForTest("relay", "relay")
+	p.Responses = "https://relay.example/v1"
+	if p.CarriesCompaction() {
+		t.Fatal("undeclared plugin carries compaction")
+	}
+	p.Account.plugin.Compaction = true
+	if !p.CarriesCompaction() {
+		t.Fatal("declared plugin cannot carry compaction")
+	}
+	if p.CompactsOn("m") {
+		t.Fatal("capability enabled the user setting")
+	}
+	p.NativeCompaction = true
+	if !p.CompactsOn("m") {
+		t.Fatal("enabled plugin cannot compact")
+	}
+}

@@ -250,11 +250,14 @@ type Provider struct {
 	// with the agent's bytes (the model alone named as the plugin knows
 	// it), its path's query and its headers, none of magpie's changes;
 	// the reply goes back as it came (gateway/plugin_as_sent.go).
-	Passthrough bool    `json:"passthrough,omitempty"`
-	SignedIn    bool    `json:"signedIn"`
-	AuthType    string  `json:"authType"`
-	AccountID   string  `json:"accountId"`
-	Models      []Model `json:"models"`
+	Passthrough bool `json:"passthrough,omitempty"`
+	// Compaction declares support for Responses compaction_trigger and sealed items.
+	// The user still enables it with provider.Provider.NativeCompaction.
+	Compaction bool    `json:"compaction,omitempty"`
+	SignedIn   bool    `json:"signedIn"`
+	AuthType   string  `json:"authType"`
+	AccountID  string  `json:"accountId"`
+	Models     []Model `json:"models"`
 	// ListKept says Models are the last good list, kept because this
 	// answer fell back (keepListed). The relist loop asks soon once, then
 	// leaves a plugin that keeps falling back on its normal interval.

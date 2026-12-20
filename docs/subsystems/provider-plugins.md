@@ -812,3 +812,31 @@ recent stderr (`stderrTail`, waited on for at most 200 ms after exit so a
 grandchild holding stderr cannot stall reaping) and includes it in `quitErr`.
 Tests: `TestHostSurvivesPluginUnhandledRejectionAndUncaughtException`,
 `TestHostQuitIncludesStderrTail`.
+
+## Native Responses compaction
+
+A provider config may declare `compaction: true` when its Responses API accepts
+`compaction_trigger` and returns sealed `compaction` items. This capability is
+independent of `passthrough` and does not enable the user setting. The provider
+editor exposes its existing Advanced > Compaction checkbox; `NativeCompaction`
+controls whether Codex's trigger reaches the plugin or magpie writes a summary.
+The existing compaction watcher records the final streamed item even when
+`response.completed.output` is empty, and subsequent requests stay with its writer.
+Plugins remain ineligible for the separate `/responses/compact` endpoint.
+`TestPluginNativeCompactionRoundTrip`, `TestPluginCompactionOffSummarises` and
+`TestPluginCompactionCapability` exercise this contract.
+
+The declaration belongs in the plugin's existing `config` hook as
+`config.provider[id].compaction = true`; it adds no manifest or `settings.yaml`
+field. Users can also use the existing CLI:
+
+```sh
+magpie provider set <id> compaction=native
+magpie provider set <id> compaction=magpie
+```
+
+Both the GUI and CLI use `nativeCompaction` in `providers.json`. If the upstream
+rejects `compaction_trigger`, the existing native-compaction error handling applies:
+magpie does not silently replace it with a local summary. Turning the setting off
+does not discard an existing sealed item or remove its writer binding.
+`TestPluginNativeCompactionRefusalGoesBack` covers the plugin refusal path.
