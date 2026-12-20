@@ -5,8 +5,9 @@
 // window unless some are picked. The pick is saved by provider, kept when
 // another setting is saved, and All windows takes it back. A window the
 // card shows only when picked (trayExtra: Opus, Cursor's Grok Bot,
-// CrazyJal on X) is offered too, and can be picked alone. Hidden with no
-// card of two windows; shown on Windows too, whose tray icon draws the
+// CrazyJal on X) is offered too, and can be picked alone; a pool's
+// window is named with its pool (Antigravity's, Goodwu on Discord).
+// Hidden with no card of two windows; shown on Windows too, whose tray icon draws the
 // first card's figure. Settings → Tray icon number (settings.TrayNoNumber,
 // Benjaminliang_1 on X) is Windows' alone: on, the icon is that figure;
 // off, magpie's bird. Every language; narrow too. No backend, the API is
@@ -26,6 +27,13 @@ const quotas = [
   { provider: "copilot", name: "Copilot", icon: "githubcopilot", windows: [{ name: "Premium", used: 63, trayKind: "month" }] },
   { provider: "cursor", name: "Cursor", icon: "cursor", user: "c@d.e",
     windows: [{ name: "Weekly", used: 30, trayKind: "7d" }, { name: "Grok Bot", used: 64, trayKind: "7d:grok bot", trayExtra: true }, { name: "Total", used: 30, trayKind: "name:total", trayExtra: true }] },
+  // an agy plugin's Antigravity card as withTrayKinds gives it: each
+  // model's window, which mirrors its pool's and has no kind, and the two
+  // pools' 7 days and 5 hours, named by kind with their pool (Goodwu)
+  { provider: "agy", name: "Antigravity", icon: "antigravity-color", user: "g@h.i",
+    windows: [{ name: "Claude Opus 5.5", family: "Claude", pool: "Claude & GPT", used: 40 }, { name: "Gemini 4 Hydrogen", family: "Gemini", pool: "Gemini", used: 12 },
+      { name: "7 days", pool: "Claude & GPT", used: 40, aside: true, trayKind: "7d:claude & gpt · 7 days" }, { name: "5 hours", pool: "Claude & GPT", used: 20, aside: true, trayKind: "5h:claude & gpt · 5 hours" },
+      { name: "7 days", pool: "Gemini", used: 12, aside: true, trayKind: "7d:gemini · 7 days" }, { name: "5 hours", pool: "Gemini", used: 3, aside: true, trayKind: "5h:gemini · 5 hours" }] },
   { provider: "opencode-go", name: "OpenCode Go", icon: "opencode", user: "k1",
     windows: [{ name: "5 hours", used: 8, trayKind: "5h" }, { name: "7 days", used: 21, trayKind: "7d" }, { name: "Month", used: 90, trayKind: "month" }] },
 ];
@@ -167,6 +175,29 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.keyboard.press("Escape");
         await page.waitForFunction((s) => document.querySelector("#trayWindowsPick button")?.textContent.trim() === s, "Cursor · " + all);
         assert.deepEqual(posts.at(-1).trayWindows, {}, lang);
+        assert.deepEqual(errors, []);
+        await context.close();
+      }
+    });
+
+    // Antigravity counts its quota by pool: each pool's windows are offered
+    // with the pool's name, as the menu bar names them, and no model's
+    // (Goodwu on Discord: six models, then 7 days, 5 hours, 7 days, 5 hours)
+    await t.test("a pool's windows are named with their pool", async () => {
+      for (const [lang, , all, five, seven] of LANGS) {
+        const posts = [];
+        const { context, page, errors } = await open(browser, lang, posts, { over: { trayUsages: ["agy|*"], trayUsage: "agy|*" } });
+        const pill = page.locator("#trayWindowsPick button");
+        await page.waitForFunction((s) => document.querySelector("#trayWindowsPick button")?.textContent.trim() === s, "Antigravity · " + all);
+        await pill.click();
+        const items = page.locator(".proto-menu .pm-item");
+        await items.first().waitFor();
+        assert.deepEqual((await items.locator(".pm-name").allTextContents()).map((s) => s.trim()),
+          [all, "Claude & GPT · " + seven, "Claude & GPT · " + five, "Gemini · " + seven, "Gemini · " + five], lang);
+        await items.nth(3).click();
+        await page.keyboard.press("Escape");
+        await page.waitForFunction((s) => document.querySelector("#trayWindowsPick button")?.textContent.trim() === s, "Antigravity · Gemini · " + seven);
+        assert.deepEqual(posts.at(-1).trayWindows, { agy: ["7d:gemini · 7 days"] }, lang);
         assert.deepEqual(errors, []);
         await context.close();
       }
