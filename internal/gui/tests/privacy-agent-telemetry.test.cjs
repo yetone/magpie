@@ -59,7 +59,7 @@ const W = {
   en: { all: "Turn off telemetry for all agents", why: "Off for all agents in Settings › Privacy & Security", off: "Off", on: "On", details: "Details", next: "Takes effect when each agent next starts" },
   zh: { all: "关闭所有 Agent 的遥测", why: "已在 设置 › 隐私与安全 中为所有 Agent 关闭", off: "关闭", on: "开启", details: "详情", next: "各 Agent 下次启动时生效" },
   "zh-TW": { all: "關閉所有 Agent 的遙測", why: "已在 設定 › 隱私與安全 中為所有 Agent 關閉", off: "關閉", on: "開啟", details: "詳情", next: "各 Agent 下次啟動時生效" },
-  ja: { all: "すべてのエージェントのテレメトリをオフ", why: "設定 › プライバシーとセキュリティ ですべてのエージェントでオフです", off: "オフ", on: "オン", details: "詳細", next: "各エージェントの次回起動時に反映されます" },
+  ja: { all: "すべてのエージェントのテレメトリをオフ", why: "設定 › プライバシーと安全 ですべてのエージェントでオフです", off: "オフ", on: "オン", details: "詳細", next: "各エージェントの次回起動時に反映されます" },
   de: { all: "Telemetrie aller Agents ausschalten", why: "Für alle Agents aus in Einstellungen › Datenschutz & Sicherheit", off: "Aus", on: "An", details: "Details", next: "Wirkt beim nächsten Start jedes Agents" },
 };
 const gm = '.row.agent[data-id="gemini"]';

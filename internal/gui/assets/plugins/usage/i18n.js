@@ -820,7 +820,7 @@ magpie.strings({
     "OFFICIAL": "公式",
     "No session was named with this request, so its session file can't be found": "このリクエストにはセッションが指定されていないため、セッションファイルが見つかりません",
     "magpie reads what was said in a request from the session files of {agents}": "magpie はリクエストの入力と出力を {agents} のセッションファイルから読み取ります",
-    "Reading this agent's session files is turned off in Settings › Privacy & Security": "このエージェントのセッションファイルの読み取りは 設定 › プライバシーとセキュリティ でオフになっています",
+    "Reading this agent's session files is turned off in Settings › Privacy & Security": "このエージェントのセッションファイルの読み取りは 設定 › プライバシーと安全 でオフになっています",
     "This agent's conversations are on the Sessions page": "このエージェントの会話全体は「セッション」ページにあります",
     "This request isn't in the agent's session files: they may be deleted, moved, or not written yet": "このリクエストはエージェントのセッションファイルにありません。削除・移動されたか、まだ書き込まれていない可能性があります",
     "The session file couldn't be read": "セッションファイルを読み取れませんでした",

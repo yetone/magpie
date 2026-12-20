@@ -149,7 +149,7 @@
 
     <div class="table-wrap"><table>
       <tr><th>内容</th><th>送り先</th><th>既定</th><th>止め方</th></tr>
-      <tr><td><a href="#count">毎日のカウント</a></td><td>PostHog（<code>us.i.posthog.com</code>）</td><td>リリース版でオン。ソースからのビルドは送らない</td><td><span class="ui">設定</span> → <span class="ui">プライバシーとセキュリティ</span>、<code>DO_NOT_TRACK=1</code></td></tr>
+      <tr><td><a href="#count">毎日のカウント</a></td><td>PostHog（<code>us.i.posthog.com</code>）</td><td>リリース版でオン。ソースからのビルドは送らない</td><td><span class="ui">設定</span> → <span class="ui">プライバシーと安全</span>、<code>DO_NOT_TRACK=1</code></td></tr>
       <tr><td><a href="#site">更新確認</a>、リリースノート、パートナー一覧、アイコン</td><td><code>usemagpie.ai</code></td><td>オン</td><td>更新確認は <code>noAutoUpdate</code>。ほかはアプリの動作に必要</td></tr>
       <tr><td><a href="#lists">モデルカタログと為替レート</a></td><td><code>models.dev</code>、<code>open.er-api.com</code></td><td>オン</td><td>切り替え不可。あなたの情報は送らない</td></tr>
       <tr><td><a href="#otel">OTLP エクスポート</a></td><td>あなたが指定したコレクター</td><td>オフ</td><td>オフのままにする</td></tr>
@@ -206,9 +206,9 @@
     <h2 id="off"><a class="anchor" href="#off">オフにする</a></h2>
     <p>次のスイッチで、その一部または全部を止められます。</p>
     <ul>
-      <li><span class="ui">設定</span> → <span class="ui">プライバシーとセキュリティ</span> → <span class="ui">ユーザー数に含める</span> をオフ、または <code>settings.json</code> に <code>"noStats": true</code>：毎日のカウント全体。</li>
+      <li><span class="ui">設定</span> → <span class="ui">プライバシーと安全</span> → <span class="ui">ユーザー数に含める</span> をオフ、または <code>settings.json</code> に <code>"noStats": true</code>：毎日のカウント全体。</li>
       <li>magpie の環境に <code>DO_NOT_TRACK=1</code> か <code>MAGPIE_NO_STATS=1</code>（空、<code>0</code>、<code>false</code> 以外の値）：設定にかかわらず、毎日のカウント全体。</li>
-      <li><span class="ui">設定</span> → <span class="ui">プライバシーとセキュリティ</span> → <span class="ui">使っているエージェント、プロバイダー、モデル、プラグインを共有</span> をオフ、または <code>"noUsageStats": true</code>：<code>magpie uses</code> と <code>magpie partner</code> イベント、<code>magpie active</code> の数、<a href="#plugins">プラグインの報告</a>、<a href="#groups">共有グループの報告</a>。ID、バージョン、システムは送られます。パートナーの回数も記録しなくなります。</li>
+      <li><span class="ui">設定</span> → <span class="ui">プライバシーと安全</span> → <span class="ui">使っているエージェント、プロバイダー、モデル、プラグインを共有</span> をオフ、または <code>"noUsageStats": true</code>：<code>magpie uses</code> と <code>magpie partner</code> イベント、<code>magpie active</code> の数、<a href="#plugins">プラグインの報告</a>、<a href="#groups">共有グループの報告</a>。ID、バージョン、システムは送られます。パートナーの回数も記録しなくなります。</li>
       <li><span class="ui">設定</span> → <span class="ui">情報</span> → <span class="ui">自動アップデート</span> をオフ、または <code>"noAutoUpdate": true</code>：magpie が自分から <code>usemagpie.ai</code> に新しいバージョンを尋ねること（そうでなければ 6 時間ごと）。カウントの一部ではありません。</li>
     </ul>
     <p>設定の変更は次の 1 時間ごとの確認で反映され、再起動はいりません。<code>settings.json</code> は magpie のフォルダーにあります（<a href="#files">下記</a>）。</p>
@@ -260,7 +260,7 @@
     <p>magpie はゲートウェイの各リクエストを、あなたの OpenTelemetry コレクター（Langfuse など）へエクスポートできます。<b>既定ではオフ</b>で、送り先はあなたが設定したエンドポイントだけです。私たちには送りません。オンにすると、リクエストごとのスパン（エージェント、プロバイダー、モデル、リクエストに使われたゲートウェイキーの名前（あなたが付けた名前で、キーそのものは送りません）、トークン数、ステータス、時間、推定コスト）を送ります。別のスイッチで、メトリクス、ローカルのエージェント会話、リクエストと返答の本文（シークレットはマスク）を加えられます。<span class="ui">設定</span> → <span class="ui">オブザーバビリティ</span> でオンにするか、<code>magpie serve</code> では <code>MAGPIE_OTEL_ENABLED</code>、<code>MAGPIE_OTEL_ENDPOINT</code>、<code>MAGPIE_OTEL_HEADERS</code>、<code>MAGPIE_OTEL_METRICS</code>、<code>MAGPIE_OTEL_SESSIONS</code>、<code>MAGPIE_OTEL_BODIES</code>、<code>MAGPIE_OTEL_BODIES_WHOLE</code> を使います。エンドポイントだけではオンになりません。Langfuse なら、そこで <span class="ui">Langfuse</span> を選び、ホストとプロジェクトの 2 つのキーを入力すると、magpie がエンドポイントと認証を作ります。各エクスポートの resource は <code>service.name=magpie</code> と、あなたが <code>OTEL_RESOURCE_ATTRIBUTES</code> と <code>OTEL_SERVICE_NAME</code> に自分で設定した値（サーバー名など）だけです。マシンの情報は調べません。詳しくは<a href="https://github.com/yetone/magpie/blob/main/docs/reference.md#otlp-export">リファレンス</a>を。</p>
 
     <h2 id="masking"><a class="anchor" href="#masking">プロバイダに送る内容のマスク</a></h2>
-    <p>ここまでの節は magpie が自分で送るものです。エージェントが送る内容は選んだプロバイダに届きますが、<b>プライバシーマスク</b>はその中の秘密をこのコンピュータに留めます。<b>既定ではオフ</b>で、<span class="ui">設定</span> → <span class="ui">プライバシーとセキュリティ</span> でオンにします。</p>
+    <p>ここまでの節は magpie が自分で送るものです。エージェントが送る内容は選んだプロバイダに届きますが、<b>プライバシーマスク</b>はその中の秘密をこのコンピュータに留めます。<b>既定ではオフ</b>で、<span class="ui">設定</span> → <span class="ui">プライバシーと安全</span> でオンにします。</p>
     <p id="page-reader">エージェントが magpie の <code>web_fetch</code> ツールで読むページや、チャットページが読むページは、magpie 自身がダウンロードします。<span class="ui">設定</span> → <span class="ui">モデル</span> → <span class="ui">ウェブ検索</span> → <span class="ui">ページの読み取りに使う</span> でプラグインの検索 API を選ぶと、その API が代わりに読むため、ページの URL はそのベンダーに送られます。渡すのは公開アドレスの URL だけで、このコンピュータやネットワーク内のアドレスは決して渡さず、これまでどおり magpie 自身が読みます。</p>
     <figure class="figure">
       <img class="for-light" src="/img/masking-ja-light.png" width="1912" height="1038" loading="lazy" alt="観測 › マスク：7 日間でベンダーに渡さなかった値と、マスクしたリクエストごとの記録">

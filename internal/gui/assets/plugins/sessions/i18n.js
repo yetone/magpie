@@ -282,7 +282,7 @@ magpie.strings({
     "Fastest second": "ピーク",
     "Out so far": "出力済み",
     "Show your agents' sessions?": "エージェントのセッションを表示しますか？",
-    "magpie reads no agent's session history until you allow it. Pick the agents whose sessions this page may show; what magpie's gateway served is counted either way. You can change this in Settings › Privacy & Security.": "許可するまで、magpie はどのエージェントのセッション履歴も読みません。このページに表示してよいエージェントを選んでください。magpie のゲートウェイが処理したリクエストはどちらでも集計されます。あとから 設定 › プライバシーとセキュリティ で変更できます。",
+    "magpie reads no agent's session history until you allow it. Pick the agents whose sessions this page may show; what magpie's gateway served is counted either way. You can change this in Settings › Privacy & Security.": "許可するまで、magpie はどのエージェントのセッション履歴も読みません。このページに表示してよいエージェントを選んでください。magpie のゲートウェイが処理したリクエストはどちらでも集計されます。あとから 設定 › プライバシーと安全 で変更できます。",
     "No agent's sessions were found on this computer yet.": "このコンピュータにはまだエージェントのセッションが見つかりません。",
     "Allow selected": "選択したものを許可",
     "Allow all": "すべて許可",

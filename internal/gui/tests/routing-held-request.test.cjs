@@ -54,7 +54,7 @@ const said = {
     en: "magpie is masking this request before routing it (Settings › Privacy & Security), so who takes it isn't picked yet.",
     zh: "magpie 正在给这个请求脱敏（设置 › 隐私与安全），脱敏完才路由，所以还没选出由谁处理。",
     "zh-TW": "magpie 正在為這個請求脫敏（設定 › 隱私與安全），脫敏完才路由，所以還沒選出由誰處理。",
-    ja: "magpie はルーティングの前にこのリクエストをマスクしています（設定 › プライバシーとセキュリティ）。誰が処理するかはまだ決まっていません。",
+    ja: "magpie はルーティングの前にこのリクエストをマスクしています（設定 › プライバシーと安全）。誰が処理するかはまだ決まっていません。",
     de: "magpie maskiert diese Anfrage vor der Weiterleitung (Einstellungen › Datenschutz & Sicherheit), daher steht noch nicht fest, wer sie übernimmt.",
   },
   routing: {

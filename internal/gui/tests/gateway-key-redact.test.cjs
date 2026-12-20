@@ -14,7 +14,7 @@ const words = {
   en: { label: "Masking", follow: "Follow Settings", on: "On", off: "Off", badgeOn: "Masking on", badgeOff: "Masking off", followTip: "This key's requests are masked as Settings › Privacy & Security says" },
   zh: { label: "脱敏", follow: "跟随设置", on: "开启", off: "关闭", badgeOn: "脱敏：开", badgeOff: "脱敏：关", followTip: "这个密钥的请求按设置 › 隐私与安全的脱敏规则处理" },
   "zh-TW": { label: "脫敏", follow: "跟隨設定", on: "開啟", off: "關閉", badgeOn: "脫敏：開", badgeOff: "脫敏：關", followTip: "這個金鑰的請求依設定 › 隱私與安全的脫敏規則處理" },
-  ja: { label: "マスク", follow: "設定に従う", on: "オン", off: "オフ", badgeOn: "マスク オン", badgeOff: "マスク オフ", followTip: "このキーのリクエストは設定 › プライバシーとセキュリティのとおりにマスクされます" },
+  ja: { label: "マスク", follow: "設定に従う", on: "オン", off: "オフ", badgeOn: "マスク オン", badgeOff: "マスク オフ", followTip: "このキーのリクエストは設定 › プライバシーと安全のとおりにマスクされます" },
   de: { label: "Maskierung", follow: "Wie in den Einstellungen", on: "An", off: "Aus", badgeOn: "Maskierung an", badgeOff: "Maskierung aus", followTip: "Anfragen dieses Schlüssels werden maskiert, wie es Einstellungen › Datenschutz & Sicherheit sagt" },
 };
 

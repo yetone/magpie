@@ -21,7 +21,7 @@ const W = {
   en: { tab: "Privacy & Security", adv: "Advanced", name: "Check plugins and skills before use", clean: "Nothing of note found in its files" },
   zh: { tab: "隐私与安全", adv: "高级", name: "使用前检查插件和技能", clean: "它的文件里没有发现值得留意的内容" },
   "zh-TW": { tab: "隱私與安全", adv: "進階", name: "使用前檢查外掛和技能", clean: "它的檔案裡沒有發現值得留意的內容" },
-  ja: { tab: "プライバシーとセキュリティ", adv: "詳細設定", name: "使う前にプラグインとスキルを検査", clean: "ファイルに気になる点は見つかりませんでした" },
+  ja: { tab: "プライバシーと安全", adv: "詳細設定", name: "使う前にプラグインとスキルを検査", clean: "ファイルに気になる点は見つかりませんでした" },
   de: { tab: "Datenschutz & Sicherheit", adv: "Erweitert", name: "Erweiterungen und Skills vor der Nutzung prüfen", clean: "In seinen Dateien nichts Auffälliges gefunden" },
   ko: { tab: "개인정보 보호 및 보안", adv: "고급", name: "사용 전에 플러그인과 Skill 검사", clean: "파일에서 살펴볼 항목이 없어요" },
 };

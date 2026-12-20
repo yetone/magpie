@@ -358,7 +358,7 @@ magpie.strings({
     "Nothing is masked yet": "まだ何もマスクしていません",
     "Turn off masking": "マスクをオフにする",
     "Turn off in Settings": "設定でオフにする",
-    "Your own masked words still mask until you take them out, in Settings › Privacy & Security": "自分で追加したマスクする語は、設定 › プライバシーとセキュリティで削除するまでマスクされ続けます",
+    "Your own masked words still mask until you take them out, in Settings › Privacy & Security": "自分で追加したマスクする語は、設定 › プライバシーと安全で削除するまでマスクされ続けます",
     "You can also change it in": "こちらでも変更できます：",
     "Requests go to vendors as they are": "リクエストはそのままベンダーに送られます",
     "Turned on, keys, passwords and tokens become placeholders before they leave this computer, and are put back in each answer. Emails and phone numbers too once Mask personal data is on. What each request had masked shows here.": "オンにすると、キー・パスワード・トークンはこのコンピュータを出る前にプレースホルダーに置き換わり、返答の中で元に戻されます。「個人情報をマスク」をオンにすると、メールアドレスと電話番号も対象になります。各リクエストで何をマスクしたかがここに表示されます。",

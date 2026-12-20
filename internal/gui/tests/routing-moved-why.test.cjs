@@ -79,7 +79,7 @@ const W = {
   ja: { memory: "メモリ", follow: "Codex はメモリのために自身のデフォルトモデル gpt-6.1-terra をリクエストしましたが、設定でメモリ用のモデルが指定されていません。magpie は fake/m2（会話のモデル）で応答しました。",
     title: "タイトル", check: "接続チェック", stood: "代替", review: "レビュー",
     titleWhy: "Claude Desktop はツールなしの短いリクエスト（チャットのタイトルなど）に chatflowsai/claude-opus-5-5 を自分で選びました。magpie は agentrouter/gpt-6.1-sol（直近のチャットのターンのモデル）で応答し、チャットと同じプロバイダーに留めました。",
-    privacy: "マスキングでこのリクエストが変わるため、magpie はそのまま fake/m2（設定 › プライバシーとセキュリティで指定されたモデル）に送りました。",
+    privacy: "マスキングでこのリクエストが変わるため、magpie はそのまま fake/m2（設定 › プライバシーと安全で指定されたモデル）に送りました。",
     codex: "Codex は自身の呼び出しに magpie が提供していない fake/m1 をリクエストしました。magpie は fake/m2（直前のターンに応答したモデル）で応答しました。" },
   de: { memory: "Memory", follow: "Codex hat für seine Erinnerungen gpt-6.1-terra angefordert, eines seiner eigenen Standardmodelle, und seine Konfiguration legt dafür kein Modell fest; magpie hat sie mit fake/m2 beantwortet, dem Modell seiner Unterhaltung.",
     title: "Titel", check: "Verbindungstest", stood: "Ersatz", review: "Review",
