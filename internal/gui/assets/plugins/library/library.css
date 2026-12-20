@@ -387,7 +387,7 @@ input.lib-setname.lib-subname { font-family: var(--code-font, var(--code)); font
 .lib-prevfile > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; min-height: 24px; list-style: none; }
 .lib-prevfile > summary::-webkit-details-marker { display: none; }
 .lib-prevfile > summary .lib-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lib-prevtext { margin: 4px 0 6px; font-family: var(--code-font); padding: 8px 10px; max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+.lib-prevtext { margin: 4px 0 6px; font: var(--code-style, normal) var(--code-weight, 400) 11.5px/1.5 var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); padding: 8px 10px; max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--card); white-space: pre-wrap; word-break: break-word; }
 .lib-warn { font-size: 12px; line-height: 1.5; color: var(--fg); background: var(--amber-soft); border-radius: 8px; padding: 8px 10px; }
 .lib-warn .lib-path { display: inline; }
 /* what the last change couldn't write: for which agent, and why */
@@ -629,7 +629,7 @@ input.lib-setname.lib-subname { font-family: var(--code-font, var(--code)); font
 .lib-editor .lib-copy { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; min-width: 0; padding-top: 8px; border-top: 1px solid var(--line-2); }
 .lib-editor .ehead + .lib-copy { border-top: 0; padding-top: 0; }
 .lib-copy .who { flex: 1 1 220px; min-width: 0; }
-.lib-copy .name { font-size: 12.5px; font-weight: 600; overflow-wrap: anywhere; }
+.lib-copy .name { font-size: 12.5px; font-weight: calc(600 + var(--ui-shift, 0)); overflow-wrap: anywhere; }
 .lib-copy .action { flex: none; }
 .lib-editor .lib-diffwrap { grid-column: 1 / -1; max-height: min(46vh, 380px); overflow: auto; }
 .lib-diffkey { font-size: 11px; color: var(--muted); }

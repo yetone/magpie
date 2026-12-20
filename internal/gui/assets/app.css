@@ -4467,7 +4467,7 @@ body.masked .acc .plan.mono { background: transparent; padding-inline: 4px; }
 .badge.risk.open { color: var(--fg-2); }
 .badge.risk:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .pop.risk-note { width: auto; max-width: min(320px, calc(100vw - 16px)); max-height: none; display: block; padding: 9px 12px; border: 1px solid var(--line); font-size: 12px; line-height: 1.5; color: var(--fg); white-space: normal; text-transform: none; letter-spacing: normal; }
-.pop.risk-note .risk-lead { color: var(--amber); font-weight: 700; }
+.pop.risk-note .risk-lead { color: var(--amber); font-weight: calc(700 + var(--ui-shift, 0)); }
 .badge.risk::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--amber); margin-right: 4px; vertical-align: 1px; }
 .row.pref .name .badge.risk { margin-left: 6px; vertical-align: 1px; }
 /* a vendor's status page says its API is affected (#971): a button, its
@@ -4566,7 +4566,7 @@ body.masked .acc .plan.mono { background: transparent; padding-inline: 4px; }
 #gwModels[hidden] + #gwMedia > .gw-kind:first-child { margin-top: 2px; }
 #view-gateway .gw-kind .fold { flex: none; }
 #view-gateway .gw-kind .fold:disabled { cursor: default; background: none; }
-#view-gateway .gw-kind .gw-route { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; font: 11px var(--code); color: var(--muted); user-select: text; -webkit-user-select: text; }
+#view-gateway .gw-kind .gw-route { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; font: var(--code-style, normal) var(--code-weight, 400) 11px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--muted); user-select: text; -webkit-user-select: text; }
 #view-gateway .gw-kind .copy { flex: none; opacity: 0; }
 #view-gateway .gw-kind:hover .copy, #view-gateway .gw-kind .copy:focus-visible, #view-gateway .gw-kind .copy.done { opacity: 1; }
 @media (hover: none) { #view-gateway .gw-kind .copy { opacity: 1; } }
@@ -5894,7 +5894,7 @@ html.theming, html.theming *, html.theming *::before, html.theming *::after { tr
 .action-confirm .bar { display: flex; align-items: center; gap: 10px; margin: 0; }
 /* a page about to open (openKeysPage): its host as the address names it,
    then the whole address, which the reader checks before Open */
-.action-confirm .link-host { display: block; margin: 0 0 6px; color: var(--fg); font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.action-confirm .link-host { display: block; margin: 0 0 6px; color: var(--fg); font-size: 15px; font-weight: calc(600 + var(--ui-shift, 0)); overflow-wrap: anywhere; }
 .action-confirm .link-url { display: block; padding: 8px 10px; border-radius: 8px; background: var(--card-2); color: var(--fg-2); font: var(--code-style, normal) var(--code-weight, 400) 12px/1.5 var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); white-space: normal; overflow-wrap: anywhere; word-break: break-all; user-select: all; -webkit-user-select: all; }
 .action-confirm .link-note { display: block; margin: 10px 0 0; color: var(--fg-2); font-size: 13px; }
 @media (pointer: coarse) { .action-confirm button { min-height: 44px; min-width: 44px; } }
@@ -7068,7 +7068,7 @@ body.linux *, body.linux *::before, body.linux *::after, body.linux ::backdrop {
 .claude-folder-ask .lib-confirm { grid-column: 1 / -1; margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--fg-2); }
 .claude-folder-name { display: flex; align-items: center; gap: 3px; min-width: 0; }
 .claude-folder-name > input { flex: 1; min-width: 0; }
-.claude-folder-name > span { flex: none; font: 12px var(--code-font, var(--code)); color: var(--muted); }
+.claude-folder-name > span { flex: none; font: var(--code-style, normal) var(--code-weight, 400) 12px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--muted); }
 
 /* the listings' translation asked for first (abouts.js translateAskLine) */
 .tr-ask { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin: 0 0 10px; font-size: 12px; color: var(--muted); }
