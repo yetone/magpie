@@ -47,6 +47,7 @@ package agent
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -263,6 +264,15 @@ func infinitaryModel(e map[string]any) map[string]any {
 		if v, ok := e[k]; ok {
 			out[k] = v
 		}
+	}
+	// a level map with no level the model takes makes Infinitary read the
+	// model as one that doesn't reason (withHonestReasoning, src/core/pi/
+	// modelRuntime.ts), and a file that says it reasons but doesn't is
+	// refused, the whole connection with it, on Approve
+	// (customStatedCapabilities): with no map Pi offers its own levels,
+	// which the gateway fits to the model
+	if lv, ok := out["thinkingLevelMap"].(map[string]any); ok && !slices.ContainsFunc(slices.Collect(maps.Values(lv)), func(v any) bool { _, ok := v.(string); return ok }) {
+		delete(out, "thinkingLevelMap")
 	}
 	// a thinking level map and compat are read only beside reasoning: true
 	if out["reasoning"] != true {

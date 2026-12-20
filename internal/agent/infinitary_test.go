@@ -3,6 +3,7 @@ package agent
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -131,6 +132,13 @@ func infinitaryFormat(t *testing.T, raw []byte) (baseURL string, ids []string) {
 		if lv, ok := m["thinkingLevelMap"].(map[string]any); ok {
 			if m["reasoning"] != true {
 				t.Errorf("%s: a level map with no reasoning goes unused", id)
+			}
+			// withHonestReasoning (src/core/pi/modelRuntime.ts at
+			// v0.8.20-alpha.235) reads a map with no level as no
+			// reasoning, and customStatedCapabilities refuses the
+			// connection whole on Approve
+			if !slices.ContainsFunc(slices.Collect(maps.Values(lv)), func(v any) bool { _, ok := v.(string); return ok }) {
+				t.Errorf("%s: reasoning with no level in %v: the connection is refused on Approve", id, lv)
 			}
 			for l, v := range lv {
 				if !slices.Contains([]string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}, l) {
@@ -414,6 +422,14 @@ func TestInfinitaryModelEntry(t *testing.T) {
 	if _, ok := got["compat"]; ok {
 		t.Errorf("compat with nothing Infinitary reads: %v", got)
 	}
+	// a model that thinks at levels none of Pi's name: no map, as one
+	// with no levels magpie knows
+	got = infinitaryModel(map[string]any{"id": "a", "reasoning": true, "contextWindow": 1, "maxTokens": 1, "thinkingLevelMap": piThinkingLevels([]string{"auto"}, false)})
+	if _, ok := got["thinkingLevelMap"]; ok || got["reasoning"] != true {
+		t.Errorf("levels Pi has no name for: %v", got)
+	}
+	b, _ := json.Marshal(map[string]any{"name": "magpie", "baseUrl": "x", "api": "openai-completions", "models": []any{got}})
+	infinitaryFormat(t, b)
 	got = infinitaryModel(map[string]any{"id": "b", "reasoning": false, "thinkingLevelMap": levels, "contextWindow": 0, "compat": map[string]any{"forceAdaptiveThinking": true}})
 	if _, ok := got["thinkingLevelMap"]; ok {
 		t.Errorf("a level map without reasoning: %v", got)
@@ -427,7 +443,7 @@ func TestInfinitaryModelEntry(t *testing.T) {
 	if n, _ := got["maxTokens"].(int); n <= 0 || n > got["contextWindow"].(int) {
 		t.Errorf("output %v", got["maxTokens"])
 	}
-	b, _ := json.Marshal(map[string]any{"name": "magpie", "baseUrl": "http://127.0.0.1:1/agent/infinitary/v1", "api": "openai-completions", "models": []any{got, infinitaryModel(map[string]any{"id": "a", "reasoning": true, "thinkingLevelMap": levels, "contextWindow": 1, "maxTokens": 1})}})
+	b, _ = json.Marshal(map[string]any{"name": "magpie", "baseUrl": "http://127.0.0.1:1/agent/infinitary/v1", "api": "openai-completions", "models": []any{got, infinitaryModel(map[string]any{"id": "a", "reasoning": true, "thinkingLevelMap": levels, "contextWindow": 1, "maxTokens": 1})}})
 	infinitaryFormat(t, b)
 }
 
