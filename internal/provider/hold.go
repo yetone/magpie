@@ -655,14 +655,38 @@ func init() {
 	// settings.Save writes settings.json), reuse the held settings' ModelSameAs
 	// instead of re-reading an unsettled settings.json on every catalog lookup.
 	catalog.UserSame = func(bare string) (string, bool) {
-		if holdingNow() {
-			return settings.SameAsBareIn(heldSettings().ModelSameAs, bare)
+		if s := heldSettingsRef(); s != nil {
+			return settings.SameAsBareIn(s.ModelSameAs, bare)
 		}
 		return settings.SameAsBare(bare)
 	}
 }
 
-func heldSettings() settings.Settings { return heldOf("settings", settings.Shared) }
+func heldSettings() settings.Settings {
+	if s := heldSettingsRef(); s != nil {
+		return *s
+	}
+	return settings.Shared()
+}
+
+// heldSettingsRef is the settings a request holds, as heldSettings gives
+// them, but read in place: heldSettings copies their ~330 fields out for
+// each look, twice while held (out of what is held, then to its caller),
+// and the Providers page looked a few thousand times a poll, a sixth of
+// its CPU with 40 relays. Nil outside a request, where there is no one
+// copy to share (a copy made for the caller would be one on the heap).
+// Read only.
+func heldSettingsRef() *settings.Settings {
+	if !holdingNow() {
+		return nil
+	}
+	return heldOf("settings", sharedSettingsRef)
+}
+
+func sharedSettingsRef() *settings.Settings {
+	s := settings.Shared()
+	return &s
+}
 
 // HeldSettings is the settings as heldSettings reads them, for a look
 // outside the package made many times in one request.

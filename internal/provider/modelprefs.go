@@ -361,6 +361,9 @@ func setModelReasonless(ref string, on bool) (bool, error) {
 // Reasonless reports whether the user said pid's model takes no reasoning
 // ask (SetModelReasonless).
 func Reasonless(pid, model string) bool {
+	if s := heldSettingsRef(); s != nil {
+		return s.ModelReasonless[pid+"/"+model]
+	}
 	return heldSettings().ModelReasonless[pid+"/"+model]
 }
 
@@ -588,7 +591,12 @@ func (p Provider) apiSet(model string) (Protocol, bool) {
 	if proto, ok := p.modelAPIs[model]; ok {
 		return proto, proto != ""
 	}
-	proto := Protocol(heldSettings().ModelAPIs[p.ID+"/"+model])
+	var proto Protocol
+	if s := heldSettingsRef(); s != nil {
+		proto = Protocol(s.ModelAPIs[p.ID+"/"+model])
+	} else {
+		proto = Protocol(heldSettings().ModelAPIs[p.ID+"/"+model])
+	}
 	return proto, proto != ""
 }
 

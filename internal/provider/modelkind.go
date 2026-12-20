@@ -59,7 +59,10 @@ func (p Provider) ModelKind(model string) string {
 	if !p.MarksKinds() {
 		return ""
 	}
-	return modelKindIn(heldSettings(), p.ID, model)
+	if s := heldSettingsRef(); s != nil {
+		return modelKindIn(s.ModelKinds, p.ID, model)
+	}
+	return modelKindIn(heldSettings().ModelKinds, p.ID, model)
 }
 
 // modelKinds is ModelKind with whether p marks kinds and the settings'
@@ -83,8 +86,8 @@ func (p Provider) modelKinds() func(model string) string {
 	}
 }
 
-func modelKindIn(s settings.Settings, pid, model string) string {
-	if k := s.ModelKinds[pid+"/"+model]; isKind(k) {
+func modelKindIn(kinds map[string]string, pid, model string) string {
+	if k := kinds[pid+"/"+model]; isKind(k) {
 		return k
 	}
 	return ""
