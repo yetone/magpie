@@ -14439,11 +14439,27 @@ function routingPage(part) {
     const cmpIn = keys(input(d.compact > 0 ? ctxShort(d.compact).toLowerCase() : "", t("Default")));
     cmpIn.classList.add("cmp-in");
     cmpIn.setAttribute("aria-label", t("Compact at"));
-    const cmpHint = el("div", "hint"), cmpW = el("div");
+    const cmpHint = el("div", "hint"), cmpNote = el("div", "hint"), cmpW = el("div");
     cmpHint.id = "groupCompactHint";
     cmpHint.hidden = true;
+    cmpNote.id = "groupCompactNote";
     cmpIn.setAttribute("aria-describedby", cmpHint.id);
     let cmpErr = "";
+    const drawCmp = () => {
+      if (cmpErr || d.compact > 0) { cmpNote.hidden = true; cmpNote.textContent = ""; return; }
+      const codexOwn = prefs?.agentCompacts?.codex;
+      const fixed = codexOwn ? (!codexOwn.full ? (codexOwn.at || 272000) : 0) : (!prefs?.fullContext && prefs?.compactAt > 0 ? prefs.compactAt : 0);
+      if (fixed > 0) {
+        cmpNote.textContent = t("Default currently follows Long conversations ({n}); enter a size here to override it for this group.", { n: fixed.toLocaleString(intlLang()) });
+      } else if (d.context > 0) {
+        cmpNote.textContent = t("Default follows this group's Context window ({n}), unless a member sets a lower Compact at.", { n: d.context.toLocaleString(intlLang()) });
+      } else {
+        cmpNote.textContent = t("Default uses the smallest member's Compact at, else Long conversations; enter a size here to override both.");
+      }
+      cmpNote.hidden = false;
+    };
+    const prevDrawCtx = drawCtx;
+    drawCtx = () => { prevDrawCtx(); drawCmp(); };
     cmpIn.oninput = () => {
       const v = cmpIn.value.trim().toLowerCase().replace(/_/g, ""), m = v.match(/^(\d+(?:\.\d+)?)\s*([km]?)$/);
       const n = m ? Math.round(+m[1] * (m[2] === "k" ? 1e3 : m[2] === "m" ? 1e6 : 1)) : 0;
@@ -14453,8 +14469,10 @@ function routingPage(part) {
       cmpHint.hidden = !cmpErr;
       if (!v) d.compact = 0;
       else if (n > 0) d.compact = n;
+      drawCmp();
     };
-    cmpW.append(cmpIn, cmpHint);
+    drawCmp();
+    cmpW.append(cmpIn, cmpHint, cmpNote);
     advIn.append(el("label", "", t("Compact at")), cmpW);
     // the reply limit agents are told (Group.Output): its members' longest,
     // read beside the window, else the one the user names (辰林鸭 on

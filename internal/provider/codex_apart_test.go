@@ -24,7 +24,7 @@ func TestCodexPickerNamesSameNamesApart(t *testing.T) {
 		{ID: "relay/glm-5.3", Model: "glm-5.3", Name: "GLM-5.3", Provider: &r},
 		{ID: "relay/glm-5.3-old", Model: "glm-5.3-old", Name: "GLM-5.3", Provider: &r},
 		{ID: "relay/kimi-k3", Model: "kimi-k3", Name: "Kimi K3", Provider: &r},
-	}, func(string) []Member { return nil }, true)
+	}, nil, true)
 	type shown struct{ name, desc string }
 	want := []shown{
 		{"GPT-6.1-Sol · Codex · codex", "GPT-6.1-Sol · Codex via magpie"},

@@ -415,8 +415,14 @@ func buildModels(agent string) []catalog.Model {
 	}
 	// a model magpie describes images to takes them (provider.Described)
 	seen := describedNow()
-	// the agent's own Long conversations, if it has one (ForAgent)
-	st, find := settings.Load().ForAgent(agent), provider.FoundOnce(provider.GroupFinder())
+	// the agent's own Long conversations, if it has one (ForAgent); T3 Code's
+	// magpie-codex-models.json runs Codex, so it follows Codex's Long
+	// conversations as codexcat.entriesAt does (#10904)
+	compactAgent := agent
+	if codexCatalog {
+		compactAgent = "codex"
+	}
+	st, find := settings.Load().ForAgent(compactAgent), provider.FoundOnce(provider.GroupFinder())
 	priceOf := provider.AgentPricer(st, find)
 	members := func(id string) []provider.Member {
 		_, ms, _ := find(id)

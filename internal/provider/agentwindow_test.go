@@ -137,6 +137,45 @@ func TestGroupOwnCompactAt(t *testing.T) {
 	}
 }
 
+// #10904: codexListedIf previously passed a stub Group{} finder to CompactFor,
+// silently dropping a routing group's own Compact at (g.Compact) in
+// CodexCatalog and CodexListed.
+func TestGroupOwnCompactAtInCodexCatalog(t *testing.T) {
+	isolate(t)
+	limitsHome(t)
+	if err := Save(Provider{ID: "relay", Name: "Relay", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"m1", "m2"}, Contexts: map[string]int{"*": 1000000}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetCompactAt(256000); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetModelCompacts("relay", map[string]int{"m1": 200000}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetAutoGroups(false); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveGroup(Group{ID: "mix", Name: "mix", Members: []string{"relay/m1", "relay/m2"}, Context: 512000, Compact: 400000}); err != nil {
+		t.Fatal(err)
+	}
+	shown, _ := CatalogFor("codex")
+	findCompact := func(list []catalog.Model) int {
+		for _, m := range list {
+			if m.ID == GroupPrefix+"mix" {
+				return m.Compact
+			}
+		}
+		t.Fatalf("group/mix missing from %v", list)
+		return 0
+	}
+	if got := findCompact(CodexCatalog(shown)); got != 400000 {
+		t.Fatalf("CodexCatalog group/mix Compact = %d, want group's own 400000", got)
+	}
+	if got := findCompact(CodexListed()); got != 400000 {
+		t.Fatalf("CodexListed group/mix Compact = %d, want group's own 400000", got)
+	}
+}
+
 // A "*" at or past a model's known window is the user's pick for it too
 // (Discord, 12-03: Claude Desktop's sheet set to 1M, a 1M DeepSeek and a
 // 400K GPT still compacted at 272K): it is told its own window as typed,

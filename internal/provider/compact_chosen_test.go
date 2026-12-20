@@ -59,7 +59,7 @@ func TestChosen272KHoldsOnARemoteMagpiesModel(t *testing.T) {
 		var got struct {
 			Models []map[string]any `json:"models"`
 		}
-		json.Unmarshal(codexcat.Catalog(codexListed(shown, func(string) []Member { return nil }, false)), &got)
+		json.Unmarshal(codexcat.Catalog(codexListed(shown, nil, false)), &got)
 		out := map[string]any{}
 		for _, e := range got.Models {
 			out[e["slug"].(string)] = e["auto_compact_token_limit"]
@@ -166,7 +166,7 @@ func TestRemoteMagpiesChatGPTModelKeepsItsLimitPastCodexCache(t *testing.T) {
 				var got struct {
 					Models []map[string]any `json:"models"`
 				}
-				json.Unmarshal(codexcat.Catalog(codexListed(shown, func(string) []Member { return nil }, false)), &got)
+				json.Unmarshal(codexcat.Catalog(codexListed(shown, nil, false)), &got)
 				for _, e := range got.Models {
 					if e["slug"] != id {
 						continue

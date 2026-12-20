@@ -124,8 +124,8 @@ func TestCodexListedKeepsGroups(t *testing.T) {
 		{ID: GroupPrefix + "fast", Model: "gpt-5.5", Name: "fast", Provider: &acct, Group: "fast"},
 		{ID: "codex-me/gpt-5.5", Model: "gpt-5.5", Provider: &acct},
 		{ID: "or/glm-5.3", Model: "glm-5.3", Provider: &Provider{ID: "or"}},
-	}, func(id string) []Member {
-		return []Member{{Provider: Provider{ID: "or"}, Model: "glm-5.3"}, {Provider: acct, Model: "gpt-5.5"}}
+	}, func(id string) (Group, []Member, bool) {
+		return Group{}, []Member{{Provider: Provider{ID: "or"}, Model: "glm-5.3"}, {Provider: acct, Model: "gpt-5.5"}}, true
 	}, false)
 	var ids []string
 	for _, m := range ms {
