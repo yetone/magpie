@@ -33,6 +33,10 @@ test("notes: a subject's area is the first one its prefix names", () => {
     ["fix(gateway): an item inside a tool run goes after the run in a translated Responses request (#7975)", "Routing"],
     ["perf(plugin): a gateway hook's request and reply go into the host's line once", "Plugins"],
     ["test(gui): the Routing page's savings card is measured", "Routing"],
+    ["fix(gateway, provider): retry routing failure", "Routing"],
+    ["feat(provider/gui): keep provider keys", "Providers"],
+    ["refactor(docs and gateway): clean fallback path", "Routing"],
+    ["fix(gui, provider): keep provider rows", "Providers"],
     ["whatsnew: with an update waiting, Since the last update lists only what is not installed", "Settings"],
     ["quotas: each card names its account's pin, so a client finds a model's allowance (#9883)", "Providers"],
   ];
@@ -72,6 +76,11 @@ test("notes: an entry takes the area most of its commits name, the more importan
   const perf = ["gui: a Providers refresh builds its sets once", "provider: a key's fingerprint is written once", "provider: a held-list key is made once",
     "gateway: a base URL is parsed once", "provider, gui: protocols in one allocation", "agent: a look's key is made once", "provider: picks without a set", "catalog, provider: prefixes once"];
   assert.equal(AREAS[entries('{"entries": [{"kind": "performance", "commits": [1, 2, 3, 4, 5, 6, 7, 8, 4], "text": "x"}]}', perf)[0].area].key, "Providers");
+  // unrecognized commits count for nothing and never outvote a named area (#10855)
+  const mixed = ["gateway: retry routing", "chore: tidy notes", "Bump version"];
+  assert.equal(AREAS[entries('{"entries": [{"kind": "fix", "commits": [1, 2, 3], "text": "Retry routing."}]}', mixed)[0].area].key, "Routing");
+  // with only unrecognized commits, the entry still lands in Other
+  assert.equal(AREAS[entries('{"entries": [{"kind": "fix", "commits": [2, 3], "text": "Maintenance."}]}', mixed)[0].area].key, "Other");
   for (const bad of ["", "no json", "{", '{"entries": []}', '{"entries": [{"kind": "fix"}]}', '{"x": 1}']) {
     assert.equal(entries(bad, subjects), null, bad);
   }

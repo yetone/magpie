@@ -68,11 +68,31 @@ export function areaOf(subject) {
   const m = /^([^:\n]{1,60}):\s/.exec(String(subject || ""));
   if (!m) return OTHER;
   let generic = OTHER;
-  // a part's own name first, then its scopes: "perf(gateway)" is Routing
-  const names = (part) => [part.replace(/\([^)]*\)/g, ""), ...[...part.matchAll(/\(([^)]*)\)/g)].map((x) => x[1])]
-    .map((n) => n.trim().toLowerCase().replace(/\s+tests?$/, ""));
-  for (const part of m[1].split(/[,/]| and /)) {
-    for (const name of names(part)) {
+  // split outside parentheses first, then split scopes inside parentheses so
+  // "fix(gateway, provider): …" keeps both scopes intact (#10854)
+  const split = (s) => s.split(/[,/]| and /).map((n) => n.trim().toLowerCase().replace(/\s+tests?$/, "")).filter(Boolean);
+  const parts = [];
+  let depth = 0, start = 0;
+  for (let i = 0; i < m[1].length; i++) {
+    const ch = m[1][i];
+    if (ch === "(") depth++;
+    else if (ch === ")" && depth > 0) depth--;
+    else if (depth === 0) {
+      if (ch === "," || ch === "/") {
+        parts.push(m[1].slice(start, i));
+        start = i + 1;
+      } else if (m[1].slice(i, i + 5) === " and ") {
+        parts.push(m[1].slice(start, i));
+        i += 4;
+        start = i + 1;
+      }
+    }
+  }
+  parts.push(m[1].slice(start));
+  for (const part of parts) {
+    const outer = split(part.replace(/\([^)]*\)/g, ""));
+    const scopes = [...part.matchAll(/\(([^)]*)\)/g)].flatMap((x) => split(x[1]));
+    for (const name of [...outer, ...scopes]) {
       const i = BY_PREFIX.get(name);
       if (i === undefined) continue;
       if (!GENERIC.has(name)) return i;
@@ -132,7 +152,10 @@ export function entries(answer, subjects) {
     const count = new Array(AREAS.length).fill(0);
     for (const n of new Set(Array.isArray(e.commits) ? e.commits : [e.commits])) {
       const i = Number(n);
-      if (Number.isInteger(i) && i >= 1 && i <= subjects.length) count[areaOf(subjects[i - 1])]++;
+      if (Number.isInteger(i) && i >= 1 && i <= subjects.length) {
+        const a = areaOf(subjects[i - 1]);
+        if (a !== OTHER) count[a]++;
+      }
     }
     let area = OTHER;
     count.forEach((c, i) => { if (c > count[area] || (c && c === count[area] && i < area)) area = i; });
