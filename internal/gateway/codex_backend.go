@@ -124,6 +124,9 @@ func (s *Server) codexBackend(w http.ResponseWriter, r *http.Request) {
 		// it, as handle's and gemini's do (Jason on Discord: a held Codex
 		// turn showed as no model, "magpie · 0 on")
 		noteAsked(r.Context(), model)
+		// and kept for what Codex is told of the model that ran it
+		// (servedOnlyMoved), whatever magpie puts the turn on below
+		r = withCodexAsked(r, model)
 		// normalize Codex's "fast" word before the configured tier override,
 		// as /v1/responses does (gateway.go)
 		body = fastTier(body)
@@ -1851,6 +1854,10 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 				out.Header()[k] = vs
 			}
 		}
+		// the model the backend ran it on, said only when it isn't the
+		// one magpie sent: one magpie moved the turn to is no flag on
+		// the account (backendMovedTo)
+		servedOnlyMoved(out.Header(), codexAskedOf(r.Context()), modelOf(body))
 		if r.Method == http.MethodPost && rest == "/responses" && streams && base == provider.CodexBase && res.StatusCode < 400 && res.Header.Get("Content-Type") == "" {
 			// the ChatGPT backend (and codexSocket over it) streams without
 			// saying so: keep text/event-stream even without holdWriter

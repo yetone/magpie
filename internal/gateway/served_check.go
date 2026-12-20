@@ -81,10 +81,6 @@ func chatGPTServed(ctx context.Context) string {
 	if l == nil {
 		return ""
 	}
-	base, err := url.Parse(provider.CodexBase)
-	if err != nil || base.Host == "" {
-		return ""
-	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for i := len(l.tries) - 1; i >= 0; i-- {
@@ -92,12 +88,89 @@ func chatGPTServed(ctx context.Context) string {
 		if t.status < 200 || t.status >= 300 || t.url == nil {
 			continue
 		}
-		if !strings.EqualFold(t.url.Host, base.Host) || !strings.HasPrefix(t.url.Path, base.Path) {
+		if !atChatGPT(t.url) {
 			return "" // answered elsewhere
 		}
 		return servedHeader(t.got)
 	}
 	return ""
+}
+
+// atChatGPT is whether u is the ChatGPT backend's (provider.CodexBase).
+func atChatGPT(u *url.URL) bool {
+	base, err := url.Parse(provider.CodexBase)
+	if err != nil || base.Host == "" || u == nil {
+		return false
+	}
+	return strings.EqualFold(u.Host, base.Host) && strings.HasPrefix(u.Path, base.Path)
+}
+
+// What Codex is told of the model that ran its turn. Codex compares the
+// backend's header with the model it asked for, and when they differ
+// tells its user the turn was moved to the header's model (its account
+// flagged, "routed to … as a fallback"). Two things stood between that
+// and what the backend said:
+//
+//   - A turn magpie served on one of its ChatGPT accounts passed on only
+//     the reply's request ids, so a turn the backend moved to an older
+//     model reached Codex as if it ran as asked. The user saw a lesser
+//     model's answer under the model they picked, and nothing said why
+//     (ZiziBuilding and haoshen dong: "the same account through magpie is
+//     dumber"); on Codex's own sign-in the same turn was told.
+//   - A turn magpie itself put on another model (a subagent on its lead's
+//     model, a resumed one on the model it was spawned with) went on with
+//     the backend's header naming the model magpie sent, and Codex,
+//     comparing it with the one it asked for, told its user the account
+//     was flagged when nothing was.
+//
+// So Codex is told the backend's model when it names another model than
+// the one magpie sent, and never of the model magpie sent when that isn't
+// the one Codex asked for: what magpie moved is magpie's, shown in its
+// own trace. A header naming the very model Codex asked for goes as it
+// came (codex-rs logs a match, no more).
+
+// backendMovedTo is the model the ChatGPT backend's reply got says ran a
+// turn magpie sent on model sent, when that is another model; "" when it
+// names none or the one sent.
+func backendMovedTo(sent string, got http.Header) string {
+	if m := servedHeader(got); m != "" && usage.Swapped(sent, m) {
+		return m
+	}
+	return ""
+}
+
+type codexAskedKey struct{}
+
+// withCodexAsked is r noting model as the one Codex asked for, before
+// magpie put the turn on any other.
+func withCodexAsked(r *http.Request, model string) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), codexAskedKey{}, model))
+}
+
+// codexAskedOf is the model Codex asked for, "" when not noted.
+func codexAskedOf(ctx context.Context) string {
+	m, _ := ctx.Value(codexAskedKey{}).(string)
+	return m
+}
+
+// servedOnlyMoved takes the served-model headers off h, a reply going to
+// Codex for a turn it asked on model asked and magpie sent on model sent,
+// when they name the model sent and that isn't the one asked for: Codex
+// would read magpie's move as the backend's.
+func servedOnlyMoved(h http.Header, asked, sent string) {
+	m := servedHeader(h)
+	if m == "" || backendMovedTo(sent, h) != "" {
+		return
+	}
+	if asked == "" {
+		asked = sent
+	}
+	if strings.EqualFold(m, asked) {
+		return
+	}
+	for _, k := range servedModelHeaders {
+		h.Del(k)
+	}
 }
 
 // servedFromHeader sets rec's Served to the model the ChatGPT backend's

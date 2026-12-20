@@ -42,6 +42,14 @@ func withReplySink(ctx context.Context, id string, put func(http.Header)) contex
 // reply at all (a media key about to be asked, or one that got none)
 // clears what an earlier one said.
 func heardReply(ctx context.Context, p provider.Provider, res *http.Response) {
+	heardReplyFor(ctx, p, "", nil, res)
+}
+
+// heardReplyFor is heardReply for a request on model sent, of an agent's
+// request whose headers are in: a Codex turn on one of magpie's ChatGPT
+// accounts is told the model the backend moved it to, as Codex's own
+// sign-in tells it (backendMovedTo).
+func heardReplyFor(ctx context.Context, p provider.Provider, sent string, in http.Header, res *http.Response) {
 	s, ok := ctx.Value(replySinkKey{}).(replySink)
 	if !ok || s.id != p.ID {
 		return
@@ -54,6 +62,14 @@ func heardReply(ctx context.Context, p provider.Provider, res *http.Response) {
 	if own, _ := ctx.Value(codexCatalogReply{}).(bool); own {
 		// The Codex route's tag is magpie's model list's, not the vendor's.
 		passed.Del("X-Models-Etag")
+	}
+	if in != nil && fromCodex(in) && res.Request != nil && atChatGPT(res.Request.URL) {
+		if m := backendMovedTo(sent, res.Header); m != "" {
+			if passed == nil {
+				passed = http.Header{}
+			}
+			passed.Set(servedModelHeaders[0], m)
+		}
 	}
 	s.put(tierThere(p, res.Header, passed))
 }

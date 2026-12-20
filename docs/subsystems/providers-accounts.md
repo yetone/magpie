@@ -1329,6 +1329,20 @@ and `TestHistoricalWindowHoldsUsesEachWindowsOwnReading`.
   `Served`, which the ledger's swap marks already show. A kept socket
   reused for another model drops the handshake's header (`codexKept.model`):
   said of that turn, it read as a reroute and made Codex warn its user.
+  What Codex itself is told follows one rule: the backend's model when it
+  names another than the one magpie sent, and never the model magpie sent
+  when that isn't the one Codex asked for. A Codex turn served on one of
+  magpie's ChatGPT accounts gets `OpenAI-Model` when the backend moved
+  it (`heardReplyFor` from `forward`, `backendMovedTo`; before, only the
+  request ids were passed, so Codex never warned of a move it warns of on
+  its own sign-in; ZiziBuilding and haoshen dong). On Codex's own sign-in
+  the relay's copy of the reply's headers drops the header when it names
+  the model magpie put the turn on rather than the one asked
+  (`servedOnlyMoved`, the asked model kept by `withCodexAsked`): a
+  subagent on its lead's model read as a flagged account. Another agent
+  is told nothing; the header is Codex's. Not yet: the same header inside
+  a stream event's `headers` passes as the backend wrote it.
+  `TestCodexToldOfATurnTheBackendMoved`, `TestCodexNotToldOfAMoveOfMagpies`.
   - `ServedStats` (`POST /api/served/stats`, which sends nothing) reads
     the last 7 days of a provider's answered calls by account and model.
     `moved`: at least 2 of the latest 20 calls were moved, and at least
