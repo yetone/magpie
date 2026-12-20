@@ -32,8 +32,9 @@ import (
 // ids, and a later request whose assistant message carries those calls
 // and no reasoning of its own is given it back, before it goes to such
 // an upstream again. It is kept in memory only, for recallTTL and within
-// recallEntries and recallBytes, and is read back only by the client
-// that was given it: the same key and the same agent (recallScopeOf).
+// recallEntries and recallBytes, and is read back only in the
+// conversation that was given it: the same key, the same agent and the
+// same conversation (withRecallConversation).
 // It goes nowhere but the upstream route the next request takes, which
 // is where the client's own copy would have gone. A Messages upstream's
 // thinking is remembered and given back the same way
@@ -175,18 +176,44 @@ func (e *recallEntry) bytes() int { return len(e.think) + len(e.sig) }
 
 type recallScopeKey struct{}
 
-// withRecallScope puts the request's recall scope in its context: a hash
-// of the key it carries (none kept as it is) and the agent it is from.
-// A request magpie makes on its own has none, and nothing is remembered
-// or given back for it.
+// recallCaller is a request's recall scope before its conversation is
+// known (withRecallScope): nothing is remembered or given back under it
+// until withRecallConversation makes it the scope.
+type recallCaller string
+
+// withRecallScope puts the request's caller in its context, for its
+// recall scope: a hash of the key it carries (none kept as it is) and
+// the agent it is from. A request magpie makes on its own has none, and
+// nothing is remembered or given back for it.
 func withRecallScope(r *http.Request) *http.Request {
-	if _, ok := r.Context().Value(recallScopeKey{}).(string); ok {
+	switch r.Context().Value(recallScopeKey{}).(type) {
+	case string, recallCaller:
 		return r
 	}
 	// identifyCaller puts Token in place of every accepted gateway key before
 	// this runs, so the key's own KeyID keeps callers apart (#10126).
 	sum := sha256.Sum256([]byte(access.Caller(r.Context()).KeyID + "\x00" + callerKey(r)))
-	scope := hex.EncodeToString(sum[:16]) + "/" + agentOf(r)
+	caller := hex.EncodeToString(sum[:16]) + "/" + agentOf(r)
+	return r.WithContext(context.WithValue(r.Context(), recallScopeKey{}, recallCaller(caller)))
+}
+
+// withRecallConversation makes the recall scope of r, whose caller
+// withRecallScope put in, its caller's and the conversation's: conv is
+// the conversation as its account is kept for it (stickKeyOf with no
+// scope: the agent's session, else the opening's hash, a subagent apart
+// from its lead). Two conversations of one agent at once (two OpenCode
+// sessions, a lead and its subagent) are given back only their own
+// reasoning: a vendor whose call ids repeat across conversations, as
+// Kimi's functions.Read:0 do, had one given the other's thinking on a
+// call of the same id and name (hnss on X). A request that already has
+// its scope (one serve asks again for the same request) keeps it.
+func withRecallConversation(r *http.Request, conv string) *http.Request {
+	caller, ok := r.Context().Value(recallScopeKey{}).(recallCaller)
+	if !ok {
+		return r
+	}
+	sum := sha256.Sum256([]byte(conv))
+	scope := string(caller) + "/" + hex.EncodeToString(sum[:12])
 	return r.WithContext(context.WithValue(r.Context(), recallScopeKey{}, scope))
 }
 
