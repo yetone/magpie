@@ -1431,8 +1431,11 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 		out.Fallback = []string{}
 	}
 	if p.Account == nil {
-		for _, s := range p.Speaks() {
-			out.Speaks = append(out.Speaks, string(s))
+		if sp := p.Speaks(); len(sp) > 0 {
+			out.Speaks = make([]string, len(sp))
+			for i, s := range sp {
+				out.Speaks[i] = string(s)
+			}
 		}
 	}
 	if out.Chosen == nil {

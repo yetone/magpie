@@ -3040,14 +3040,29 @@ var speaksLooked atomic.Int64
 
 // Speaks lists the protocols the vendor serves natively, preferred first.
 func (p Provider) Speaks() []Protocol {
-	return p.speaksTo(nil)
+	// into a buffer as long as the most a provider speaks, then copied
+	// once: appended one at a time onto nothing, three protocols were
+	// three allocations (room for 1, 2, then 4), on every look of every
+	// provider of the Providers page
+	var buf [6]Protocol
+	s := p.speaksTo(buf[:0])
+	if len(s) == 0 {
+		return nil
+	}
+	return slices.Clone(s)
 }
 
 // speaksTo is Speaks appended to dst, for a caller that keeps none of it
 // past the call and passes a buffer of its own.
 func (p Provider) speaksTo(dst []Protocol) []Protocol {
 	speaksLooked.Add(1)
-	return slices.AppendSeq(dst, p.speaking)
+	// ranged over here, not handed to slices.AppendSeq: called through a
+	// func value there, speaking's yield went to the heap, and the
+	// caller's buffer with it
+	for pr := range p.speaking {
+		dst = append(dst, pr)
+	}
+	return dst
 }
 
 // speaking is Speaks one protocol at a time, for a look that wants only
