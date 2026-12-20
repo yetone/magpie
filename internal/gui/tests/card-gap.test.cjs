@@ -8,8 +8,13 @@
 // page app-pages draws, every Settings tab and every Library tab (MCP's
 // and Skills' every part), each with something in it: any two cards closer than 4px, edge to edge, or
 // drawn over each other, fail (card-cramp.cjs). Both engines, every
-// language, a wide and a narrow window. MAGPIE_ASSETS runs it on older
-// assets to see it fail; CARDS_SEEN prints how many cards each place has.
+// language, a wide and a narrow window. A card next to a field or a
+// button outside any card counts too, and each place is measured again
+// with every Advanced fold on it open (12-20: Memory's Advanced, opened,
+// sat on the search field under it; the fixtures draw it closed and the
+// search field was no card, so this guard saw neither). MAGPIE_ASSETS runs
+// it on older assets to see it fail; CARDS_SEEN prints how many cards each
+// place has.
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
@@ -35,13 +40,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const errors = [];
           recordNavigationErrors(page, engine, errors);
           await page.route("**/*", server(lang, { folds: true }));
-          const bad = [], seen = {};
+          const bad = [], seen = {}, folds = {};
           const check = async (where) => {
             await page.evaluate(() => document.fonts.ready);
             await page.waitForTimeout(50);
             const r = await page.evaluate(`(${cardsTouching.toString()})(document.body)`);
             seen[where] = r.count;
             for (const f of r.out) bad.push(`${where}: ${f}`);
+            // again with every fold open, then as they were
+            const shut = await page.evaluate(() => {
+              const ds = [...document.querySelectorAll("details:not([open])")].filter((d) => d.getClientRects().length);
+              for (const d of ds) { d.dataset.cardGapShut = ""; d.open = true; }
+              return ds.length;
+            });
+            if (!shut) return;
+            folds[where] = shut;
+            await page.waitForTimeout(50);
+            const o = await page.evaluate(`(${cardsTouching.toString()})(document.body)`);
+            for (const f of o.out) bad.push(`${where} (folds open): ${f}`);
+            await page.evaluate(() => {
+              for (const d of document.querySelectorAll("details[data-card-gap-shut]")) { d.open = false; delete d.dataset.cardGapShut; }
+            });
           };
 
           await visitPages(page, (view) => check(view));
@@ -79,7 +98,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             }
           }
 
-          if (process.env.CARDS_SEEN) console.log(lang, width, JSON.stringify(seen));
+          if (process.env.CARDS_SEEN) console.log(lang, width, JSON.stringify(seen), "folds opened:", JSON.stringify(folds));
+          // Memory's Advanced (the 12-20 report) was measured open
+          assert.ok(folds["library › memory"] >= 1, "library › memory: its Advanced was never opened");
           // Skills' install card and its list (the 11-23 pair) are in its library part
           for (const where of ["library", "settings › usage", "library › memory", "library › skills › library"]) {
             assert.ok(seen[where] >= 2, `${where}: only ${seen[where]} cards were found`);

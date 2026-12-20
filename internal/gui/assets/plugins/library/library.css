@@ -1369,6 +1369,9 @@ body.window .lib-list .lib-row { --lib-indent: 38px; }
 
 /* Memory: the digest switch, a search with its filters, and the memories */
 .lib-memcard { margin-bottom: 12px; }
+/* the Advanced fold between the card and the search bar keeps the card's
+   space to the bar (12-20: open, its list sat on the search field) */
+.lib-memmore { margin-bottom: 12px; }
 .lib-membar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 2px 8px; }
 .lib-membar .lib-memq { flex: 1 1 180px; min-width: 0; max-width: 320px; height: 28px; }
 .lib-membar .lib-menu { height: 28px; max-width: 220px; color: var(--fg); }
