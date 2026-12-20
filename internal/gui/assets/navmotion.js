@@ -1,4 +1,4 @@
-// The sidebar's icons each play once as the pointer comes onto their row:
+// The sidebar's icons (and the Library part bars' marks) each play once as the pointer comes onto their row:
 // a page's, a sub-list's, Settings' gear (navmotion.css has what each one
 // acts out). Imported with navlamp.js, when the pointer first comes over
 // the sidebar. A row plays again only once it has finished and the pointer
@@ -10,7 +10,9 @@ css.rel = "stylesheet";
 css.href = "navmotion.css";
 document.head.append(css);
 
-const ROW = ".nav-sub > .nav-s, body.side-nav :is(#nav > button[data-view], #prefs)";
+// the sidebar's rows, and the Library's MCP and Skills part bars' options
+// (plugins/library/client.js partsBar), which carry the sidebar's marks
+const ROW = ".nav-sub > .nav-s, body.side-nav :is(#nav > button[data-view], #prefs), .lib-parts > .opt";
 const ICON = ":scope > :is(svg, .nav-ic, .nav-s-ic)";
 const fine = matchMedia("(hover: hover) and (pointer: fine)");
 let over = null;

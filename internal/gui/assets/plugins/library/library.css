@@ -82,7 +82,11 @@ body:not(.side-nav) :is(#view-library, #view-plugins) { scroll-padding-top: calc
    sideways rather than wrap one label over two lines */
 .lib-parts { margin: 8px 0 2px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .lib-parts::-webkit-scrollbar { display: none; }
-.lib-parts .opt { flex: none; }
+.lib-parts .opt { flex: none; display: inline-flex; align-items: center; gap: 5px; padding-left: 8px; }
+/* a part's mark, the sidebar's own (client.js PART_IC); it plays on hover
+   as the sidebar's does (navmotion.js) */
+.lib-parts .opt > .lib-partic { flex: none; overflow: visible; }
+@supports (text-box: trim-both cap alphabetic) { .lib-parts .opt > span { text-box: trim-both cap alphabetic; } }
 .lib-parts ~ .lib-hublist { margin-top: 10px; }
 .lib-parts ~ .row-head.lib-foundhead, .lib-parts ~ .row-head.lib-found-wait { margin-top: 6px; }
 /* in a part of its own the note has the room: it wraps, never cut off */

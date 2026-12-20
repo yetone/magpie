@@ -4476,6 +4476,43 @@ magpie.plugin("library", (ctx) => {
   }
   const openMcpPart = (k) => openPart("mcp", k);
   const partCount = (n) => (n ? " · " + n : "");
+  // Each part's mark (the owner, 12-20), the sidebar's own for what the
+  // part is, so it acts the same out as the pointer comes onto it
+  // (navmotion.js, navmotion.css): the router is Routing's two requests
+  // taking their branches, the library's list the Library's pages
+  // turning, the agents' own This computer's laptop opening, Discover
+  // the Plugins page's compass. Each is [viewBox, stroke, parts], a part
+  // [its class, its path, 0 when it only shows while it plays, "f" when
+  // filled]; a drawn part (.dr) is 1 long, as the sidebar's.
+  const PART_IC = {
+    router: ["0 0 20 20", 1.8, [["", "M3 10h5l4-5h5"], ["", "M8 10l4 5h5"], ["r-hd", "M14.5 3l2.5 2-2.5 2"], ["r-hd r-h2", "M14.5 13l2.5 2-2.5 2"], ["r-dot", "M1.3 10a1.7 1.7 0 1 0 3.4 0 1.7 1.7 0 1 0-3.4 0z", 0, "f"], ["r-dot r-d2", "M1.3 10a1.7 1.7 0 1 0 3.4 0 1.7 1.7 0 1 0-3.4 0z", 0, "f"]]],
+    library: ["0 0 20 20", 1.8, [["", "M5 3.5h9v13H5a1.5 1.5 0 0 1 0-3h9"], ["l-pg", "M5 3.5h9v10H5", 0], ["l-pg l-pg2", "M5 3.5h9v10H5", 0]]],
+    found: ["0 0 16 16", 1.4, [["ag-lid", "M4 4h8v5.5H4z"], ["ag-kb", "M2.5 11.75h11"], ["ag-ln dr", "M6.25 6.75h3.5", 0]]],
+    discover: ["0 0 16 16", 1.4, [["", "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z"], ["ds-n", "M10.2 5.8 9 9 5.8 10.2 7 7z"]]],
+  };
+  PART_IC.servers = PART_IC.library;
+  function partIcon(k) {
+    const ic = PART_IC[k];
+    if (!ic) return null;
+    const [vb, sw, parts] = ic;
+    const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    s.setAttribute("viewBox", vb);
+    s.setAttribute("width", "14");
+    s.setAttribute("height", "14");
+    s.setAttribute("aria-hidden", "true");
+    s.classList.add("lib-partic");
+    s.innerHTML = parts.map(([cls, d, shown, fill]) => `<path${cls ? ` class="${cls}"` : ""} d="${d}"${fill ? ' fill="currentColor"' : ` fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"`}${/\bdr\b/.test(cls) ? ' pathLength="1"' : ""}${shown === 0 ? ' opacity="0"' : ""}/>`).join("");
+    return s;
+  }
+  // the sidebar's hover motion plays the marks; it is loaded with the
+  // sidebar's lamp only once the pointer is over the sidebar, so here too
+  // when the pointer first comes onto a part bar
+  let motionAsked = false;
+  const partsMotion = () => {
+    if (motionAsked) return;
+    motionAsked = true;
+    import(new URL("navmotion.js", document.baseURI).href).catch(() => { motionAsked = false; });
+  };
   // how far each tab's segment is scrolled sideways, kept over a redraw
   const partsScroll = {};
   // the part each tab's segment last brought into sight
@@ -4485,6 +4522,15 @@ magpie.plugin("library", (ctx) => {
     const part = parts.some(([k]) => k === partOf[of]) ? partOf[of] : fallback;
     const bar = segs(parts, part, (k) => openPart(of, k));
     bar.classList.add("lib-parts", of === "mcp" ? "lib-mcpparts" : "lib-skillparts");
+    // each option its mark, then its words in a span of their own (a
+    // flex box doesn't trim a bare text's line to its ink, app.css .opt)
+    for (const b of bar.querySelectorAll(".opt")) {
+      const ic = partIcon(b.dataset.seg);
+      if (!ic) continue;
+      const words = el("span", "", b.textContent);
+      b.replaceChildren(ic, words);
+    }
+    bar.addEventListener("pointerover", partsMotion, { passive: true });
     body.append(bar);
     // a narrow window scrolls the segment sideways. A redraw keeps where
     // the reader left it (a click never moves the page), and only a part
