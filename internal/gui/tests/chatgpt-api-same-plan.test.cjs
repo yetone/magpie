@@ -97,6 +97,12 @@ for (const [engine, browserType] of [["chromium", chromium], ["webkit", webkit]]
       assert.equal((await row.locator(".plan").first().textContent()).trim(), w.plan, `${at}: the plan chip is the reading's`);
       assert.equal((await row.locator(".aq-until").textContent()).trim(), w.until, `${at}: the plan's paid-until`);
       assert.ok((await row.locator(".aq-balance").textContent()).includes("12 credits"), `${at}: the plan's credits`);
+      // Check .aq's title before clicking .aq-resets / Cancel: once the modal
+      // detaches, the pointer can rest over .aq so settingshints.js moves its
+      // title into data-held-title to render it in the hint card (#10822).
+      const [tip, sameTip] = await page.evaluate((k) => [t(k), k], tipKey);
+      if (lang !== "en") assert.notEqual(tip, sameTip, `${at}: ${lang} has its own words for the tooltip`);
+      assert.ok((await row.locator(".aq").getAttribute("title")).includes(tip), `${at}: the line says where the reading is from`);
       // its resets, used from here with the Codex account: Cancel spends nothing
       const chip = row.locator(".aq-resets");
       assert.equal((await chip.textContent()).trim(), w.two, `${at}: the plan's resets`);
@@ -109,9 +115,6 @@ for (const [engine, browserType] of [["chromium", chromium], ["webkit", webkit]]
       await ask.locator(".bar button:not(.primary)").click();
       await ask.waitFor({ state: "detached" });
       assert.deepEqual(posts, [], `${at}: Cancel spent ${JSON.stringify(posts)}`);
-      const [tip, sameTip] = await page.evaluate((k) => [t(k), k], tipKey);
-      if (lang !== "en") assert.notEqual(tip, sameTip, `${at}: ${lang} has its own words for the tooltip`);
-      assert.ok((await row.locator(".aq").getAttribute("title")).includes(tip), `${at}: the line says where the reading is from`);
       // the meters fit the row
       const over = await row.evaluate((r) => { const b = r.getBoundingClientRect(), q = r.querySelector(".aq").getBoundingClientRect(); return Math.round(q.right - b.right); });
       assert.ok(over <= 0, `${at}: the twin's line runs ${over}px past its row`);
