@@ -1007,6 +1007,19 @@ var presets = []PresetDef{
 		Chat: "http://localhost:9931/v1", Anthropic: "http://localhost:9931",
 		Decide: "http://localhost:9931/v1",
 		Note:   "local server, port 9931 by default", Website: "https://github.com/ggml-org/llama.cpp"},
+	// Strata (github.com/Niko1221/Strata, MIT): one local server that
+	// speaks Chat at /v1/chat/completions, Responses at /v1/responses
+	// (built for Codex, custom and namespace tools kept: serve/responses.py)
+	// and Anthropic Messages at /v1/messages (serve/server.py's header and
+	// its "dialects"), so the Anthropic base is the root. `strata launch`
+	// listens on 127.0.0.1:8080 (strata_cli/launch/settings.py DEFAULT_PORT;
+	// the bare serve.server's own default is 8095, an address the user
+	// gives) and asks no key unless one is set for access beyond this
+	// computer (--api-key / STRATA_API_KEY). Its /v1/models rows say
+	// owned_by "strata" and the window as context_length.
+	{ID: StrataPreset, Name: "Strata", Icon: "strata", Kind: KindLocal, NoKey: true,
+		Chat: "http://localhost:8080/v1", Responses: "http://localhost:8080/v1", Anthropic: "http://localhost:8080",
+		Note: "local server, port 8080 by default", Website: "https://github.com/Niko1221/Strata"},
 
 	// another computer's magpie, shared on its network (remote_magpie.go):
 	// its providers, routing groups and usage stay there, each request
