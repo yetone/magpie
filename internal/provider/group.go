@@ -1848,11 +1848,14 @@ func groupForIn(all []Group, id string) (string, bool) {
 // client the user typed the group's name into (ZCode's own model field)
 // asks for it so, and a group renamed keeps its id (MOMO on Discord: "DS
 // Flash" was 404 once group set name= gave it that name). The name is
-// matched as the id is, by its slug; only one group may have it, and a
-// model a provider serves by that id is the provider's, not the group's.
+// matched as the id is, by its slug; one with no slug (a name in Chinese:
+// 煮酒 on Discord, whose groups ZCode lists by name) only as it is
+// written. Only one group may have it, and a model a provider serves by
+// that id is the provider's, not the group's.
 func groupNamed(all []Group, id string) (string, bool) {
+	id = strings.TrimSpace(id)
 	k := Slug(sameModel(id))
-	if k == "" {
+	if id == "" {
 		return "", false
 	}
 	var hit *Group
@@ -1860,7 +1863,7 @@ func groupNamed(all []Group, id string) (string, bool) {
 		if g.Hidden || strings.TrimSpace(g.Name) == "" {
 			continue
 		}
-		if strings.EqualFold(strings.TrimSpace(g.Name), id) || Slug(sameModel(g.Name)) == k {
+		if strings.EqualFold(strings.TrimSpace(g.Name), id) || k != "" && Slug(sameModel(g.Name)) == k {
 			if hit != nil {
 				return "", false // two groups go by it: neither is meant
 			}

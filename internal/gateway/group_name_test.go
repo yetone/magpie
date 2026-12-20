@@ -43,6 +43,18 @@ func TestGroupAskedByItsName(t *testing.T) {
 		t.Fatalf("ds-pro: %d %s, group %+v", code, body, s.trace.routes[len(s.trace.routes)-1].Group)
 	}
 
+	// a name in Chinese has no slug, and is the group's as written (ZCode
+	// lists a group by its name: 煮酒 on Discord)
+	if err := provider.SaveGroup(provider.Group{ID: "cn-pool", Name: "快速组", Members: []string{"a/ds-pro"}}); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := ask("快速组"); code != 200 || s.trace.routes[len(s.trace.routes)-1].Group == nil || s.trace.routes[len(s.trace.routes)-1].Group.ID != "cn-pool" {
+		t.Fatalf("快速组: %d %s", code, body)
+	}
+	if code, body := ask("慢速组"); code != 404 {
+		t.Fatalf("a Chinese name no group has: %d %s", code, body)
+	}
+
 	// two groups of one name: neither is meant
 	if err := provider.SaveGroup(provider.Group{ID: "other-pool", Name: "DS Flash", Members: []string{"a/ds-pro"}}); err != nil {
 		t.Fatal(err)

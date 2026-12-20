@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -16,6 +17,7 @@ import (
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // ZCode (Zhipu's desktop app) keeps its model providers in
@@ -148,8 +150,8 @@ func zcode(home string) *Agent {
 			// general-purpose's and Explore's model (#8609), which ZCode
 			// reads as it starts each subagent: no restart
 			Key: "subagent", Label: "subagent model", Quiet: true, Live: true,
-			Get: func() string { return zcodeSubagentModel(subagents) },
-			Set: func(v string) error { return zcodeSetSubagents(subagents, v) },
+			Get: func() string { return zcodeRefOf(zcodeSubagentModel(subagents)) },
+			Set: func(v string) error { return zcodeSetSubagents(subagents, zcodeShownAs(v)) },
 			Options: func(map[string]string) []Option {
 				if !wired() {
 					return nil
@@ -598,11 +600,30 @@ func zcodeRules(path string, on, keep bool) error {
 	}
 	var models, manual []any
 	byHand := map[any]bool{}
+	// a routing group ZCode lists by its name had its rules under its
+	// group/<id> before (zcodeModelID): they go under the name
+	var shown map[string]string
+	if on {
+		shown = map[string]string{}
+		for _, m := range sharedModels("zcode") {
+			if id := zcodeModelID(m); id != m.ID {
+				shown[m.ID] = id
+			}
+		}
+	}
+	renamed := func(r any) {
+		if m, _ := r.(map[string]any); m != nil {
+			if id, ok := m["modelId"].(string); ok && shown[id] != "" {
+				m["modelId"] = shown[id]
+			}
+		}
+	}
 	for _, r := range zcodeList(mcr, "manualProviderModelRules") {
 		if mine(r) {
 			if !on {
 				continue
 			}
+			renamed(r)
 			byHand[r.(map[string]any)["modelId"]] = true
 		}
 		manual = append(manual, r)
@@ -616,6 +637,10 @@ func zcodeRules(path string, on, keep bool) error {
 			continue
 		}
 		m := r.(map[string]any)
+		if id, _ := m["modelId"].(string); shown[id] != "" && ours[shown[id]] != nil {
+			continue // the rule under its name is the one kept
+		}
+		renamed(m)
 		ours[m["modelId"]] = m
 	}
 
@@ -627,23 +652,25 @@ func zcodeRules(path string, on, keep bool) error {
 		// stays; magpie's is put where the user set none (outputsKept)
 		wantOut, haveOut := map[string]int{}, map[string]int{}
 		for _, m := range sharedModels("zcode") {
-			if n := outputOr(m, zcodeOutput(maxTokens(m))); n > 0 && !byHand[m.ID] {
-				wantOut[m.ID] = n
+			id := cmp.Or(shown[m.ID], m.ID)
+			if n := outputOr(m, zcodeOutput(maxTokens(m))); n > 0 && !byHand[id] {
+				wantOut[id] = n
 			}
-			if r := ours[m.ID]; r != nil {
+			if r := ours[id]; r != nil {
 				c, _ := r["config"].(map[string]any)
 				s, _ := c["optionSpecs"].(map[string]any)
 				o, _ := s["maxOutputTokens"].(map[string]any)
-				haveOut[m.ID] = numberOf(o["max"])
+				haveOut[id] = numberOf(o["max"])
 			}
 		}
 		keptOut := outputsKept(path, wantOut, haveOut)
 		for _, m := range sharedModels("zcode") {
-			ids = append(ids, m.ID)
-			if byHand[m.ID] {
+			id := cmp.Or(shown[m.ID], m.ID)
+			ids = append(ids, id)
+			if byHand[id] {
 				// set by hand in ZCode: its own settings, and the default
 				// again should it go back to its recommended config
-				delete(searched, m.ID)
+				delete(searched, id)
 				continue
 			}
 			inputFormat := map[string]any{"supportsImage": m.Images}
@@ -654,14 +681,14 @@ func zcodeRules(path string, on, keep bool) error {
 			if m.Context > 0 {
 				props["contextWindow"] = m.Context
 			}
-			if v, set := zcodeWebSearch(ours[m.ID], m.ID, format == "anthropic-messages" && known, searched); set {
+			if v, set := zcodeWebSearch(ours[id], id, format == "anthropic-messages" && known, searched); set {
 				props["supportsNativeWebSearch"] = v
 			}
 			config := map[string]any{"properties": props}
 			// ZCode's own rules give a model it doesn't know 32000 tokens
 			// out and thinking only on or off
 			specs := map[string]any{}
-			if out := keptOut[m.ID]; out > 0 {
+			if out := keptOut[id]; out > 0 {
 				specs["maxOutputTokens"] = map[string]any{"max": out}
 			}
 			if levels := zcodeLevels(m.Efforts); levels != nil {
@@ -670,7 +697,7 @@ func zcodeRules(path string, on, keep bool) error {
 			if len(specs) > 0 {
 				config["optionSpecs"] = specs
 			}
-			models = append(models, map[string]any{"providerId": magpieID, "modelId": m.ID, "config": config})
+			models = append(models, map[string]any{"providerId": magpieID, "modelId": id, "config": config})
 		}
 		if ids == nil {
 			ids = []string{}
@@ -758,6 +785,58 @@ const zcodeSearchedKey = "zcode.web_search"
 // whether ZCode sends the model's provider-native search (the provider's
 // format is Anthropic Messages, and the stash could be read). searched holds
 // the models magpie turned it on for and is updated.
+// zcodeModelID is the id ZCode's rules list m by. ZCode 4 shows a
+// provider's model by its id alone (packages/ui/src/lib/
+// modelSelectionGroups.ts: name: modelId), and its model rules take no
+// name (packages/shared/src/model-config.ts is strict), so a routing
+// group of the user's shows there as its name, which ZCode sends back as
+// the model and the gateway takes as the group's (provider.GroupFor).
+// One whose name brings a request elsewhere (a model a provider serves
+// by it, a name two groups share, one with a "/") keeps group/<id>, as
+// does a group magpie found, which goes by auto/<model> (煮酒 on
+// Discord: groups showed as group/… in ZCode, by name in Codex).
+func zcodeModelID(m catalog.Model) string {
+	if !strings.HasPrefix(m.ID, provider.GroupPrefix) {
+		return m.ID
+	}
+	g, _, ok := provider.FindGroup(m.ID)
+	name := strings.TrimSpace(g.Name)
+	if !ok || g.Auto || name == "" || strings.EqualFold(name, m.ID) {
+		return m.ID
+	}
+	if gid, ok := provider.GroupFor(name); !ok || gid != provider.GroupPrefix+g.ID {
+		return m.ID
+	}
+	return name
+}
+
+// zcodeShownAs is the id ZCode lists the model ref as (zcodeModelID),
+// which a subagent's model names too; ref itself for one not listed.
+func zcodeShownAs(ref string) string {
+	if !strings.HasPrefix(ref, provider.GroupPrefix) {
+		return ref
+	}
+	for _, m := range sharedModels("zcode") {
+		if m.ID == ref {
+			return zcodeModelID(m)
+		}
+	}
+	return ref
+}
+
+// zcodeRefOf is the model ref of an id ZCode lists (zcodeShownAs undone).
+func zcodeRefOf(id string) string {
+	if id == "" || strings.Contains(id, "/") {
+		return id
+	}
+	for _, m := range sharedModels("zcode") {
+		if strings.HasPrefix(m.ID, provider.GroupPrefix) && zcodeModelID(m) == id {
+			return m.ID
+		}
+	}
+	return id
+}
+
 func zcodeWebSearch(old map[string]any, id string, anthropic bool, searched map[string]bool) (v, set bool) {
 	props, _ := old["config"].(map[string]any)
 	props, _ = props["properties"].(map[string]any)
