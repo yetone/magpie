@@ -9879,7 +9879,7 @@ Vercel's `/v1/models` says each row's type, and magpie sorts by it:
 
 - Vercel AI Gateway is a relay: put it in a routing group beside OpenRouter or a maker's own account, and when one fails the group's next member answers.
 - The Vercel row shows the team's AI Gateway credits left, in dollars, read from `/v1/credits` with the key. It's the team's figure, so every key of one team shows the same. magpie's Usage records each request's tokens.
-- When the team has a Token Pass, the same reply gives the card two more rows, kept apart from the credits: **Token Pass · 5 hours**, the dollars used of the 5-hour window's limit and when the window ends, and **Token Pass · Month**, what is left of the month's pass and when it starts again. Token Pass Plus, or a pass with no 5-hour limit, has no 5-hour row, since Vercel doesn't send one.
+- When the team has a Token Pass, the same reply gives the card two more rows, kept apart from the credits: **Token Pass · 5 hours**, the dollars used of the 5-hour window's limit and when the window ends, and **Token Pass · Month**, the dollars used of the month's pass and when it starts again. Vercel caps each 5-hour window at a fifth of the month, so the month's total is five times the window's limit; when that doesn't add up (Token Pass Plus, which has no 5-hour limit), the row shows what is left instead. Token Pass Plus, or a pass with no 5-hour limit, has no 5-hour row, since Vercel doesn't send one.
 - A key limited to Token Pass can't read either row: Vercel refuses it `/v1/credits` (403), so it has no card. When Vercel turns its requests away for the window or the month, Providers shows it as **quota used up** until the pass renews. Use a team key to see the rows.
 
 ## FAQ

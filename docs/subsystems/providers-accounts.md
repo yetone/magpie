@@ -1075,7 +1075,19 @@ team has a Token Pass, the same reply's `token_pass` is told as two
 windows beside the balance (tmr11235 on X), which leaves the pass out:
 *Token Pass · 5 hours*, the fixed window's `window.used` of its
 `window.limit` in dollars with `window.resets_at` as its end, and *Token
-Pass · Month*, `remaining` left with `resets_at` as when it starts again.
+Pass · Month*, with `resets_at` as when it starts again. The month is
+drawn as the 5 hours are, spent of the month's grant (justacati on X:
+"月配额只有剩余金额显示，没有5h那样的进度条"): Vercel's REST API names
+`window.limit` "20% of the monthly grant" and its Token Pass page caps a
+window at "20% of your monthly allowance", so the grant is 5 × the
+limit (`vercelPassGrant`, `vercelPassWindows`) and spent is the grant
+less `remaining`. Only a figure that adds up is drawn: with no `window`
+(Token Pass Plus), a limit that isn't a positive number, more
+`remaining` than the grant, or a running window that has spent more
+than the month has (or whose `used` doesn't read), the month is
+`remaining` left as a wallet (`Balance`), as before. The first billing
+period's allowance is prorated; whether its window limit is too isn't
+documented, so a first month may read as more spent than it is.
 A 5-hour window not running (`used` "0", its times null) is told at 0
 spent with no end; one read after its end at 0, as the next request
 starts a new one. Token Pass Plus (no `window`), a `remaining` Vercel

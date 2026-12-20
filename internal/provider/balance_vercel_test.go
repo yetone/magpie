@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -114,7 +115,9 @@ func TestVercelAIGatewayBalance(t *testing.T) {
 		!five.Aside || !five.Apart || five.ResetsAt == nil || five.ResetsAt.Sub(now.Add(4*time.Hour)).Abs() > time.Second {
 		t.Fatalf("vercel's 5 hours = %+v", five)
 	}
-	if month.Name != "Token Pass · Month" || month.Balance == nil || *month.Balance != 12.34 || month.Unit != "USD" ||
+	// the month spent of its grant, five 5-hour limits: $7.66 of $20
+	if month.Name != "Token Pass · Month" || month.Balance != nil || month.Amount != 7.66 || month.Limit != 20 || month.Unit != "USD" ||
+		math.Abs(month.Used-38.3) > 1e-9 ||
 		!month.Aside || !month.Apart || month.ResetsAt == nil || month.ResetsAt.Sub(now.Add(240*time.Hour)).Abs() > time.Second {
 		t.Fatalf("vercel's month = %+v", month)
 	}
@@ -201,8 +204,11 @@ const vercelDocumented = `{
 // Token Pass's windows are read as the docs give them (tmr11235 on X:
 // "vercel新的token pass的限额情况希望能在用量上展示，比如5小时什么的"): the
 // 5-hour window's dollars of its limit with when it ends, and the month's
-// credit left with when it starts again. What Vercel says it can't tell
-// is left out, never told as a zero.
+// spent of its grant, five windows' limits as the docs have it, with when
+// it starts again (justacati on X: "月配额只有剩余金额显示，没有5h那样的进度
+// 条"). A month whose grant isn't known, or whose parts don't add up, is
+// what it has left, as before. What Vercel says it can't tell is left
+// out, never told as a zero.
 func TestReadVercelPass(t *testing.T) {
 	// an hour into the documented window
 	now := time.Date(2026, 11, 15, 13, 0, 0, 0, time.UTC)
@@ -219,8 +225,11 @@ func TestReadVercelPass(t *testing.T) {
 	if five.ResetsAt == nil || !five.ResetsAt.Equal(at("2026-11-15T17:00:00Z")) || five.StartsAt == nil || !five.StartsAt.Equal(at("2026-11-15T12:00:00Z")) {
 		t.Fatalf("documented 5 hours runs %v to %v", five.StartsAt, five.ResetsAt)
 	}
-	if month.Name != "Token Pass · Month" || month.Balance == nil || *month.Balance != 12.34 || month.Unit != "USD" || !month.Aside || !month.Apart ||
-		month.ResetsAt == nil || !month.ResetsAt.Equal(at("2026-12-01T00:00:00Z")) || month.Limit != 0 {
+	// the window's limit is "20% of the monthly grant" (the same docs),
+	// so the month is $20, of which $7.66 spent
+	if month.Name != "Token Pass · Month" || month.Balance != nil || month.Amount != 7.66 || month.Limit != 20 || math.Abs(month.Used-38.3) > 1e-9 ||
+		month.Unit != "USD" || !month.Aside || !month.Apart ||
+		month.ResetsAt == nil || !month.ResetsAt.Equal(at("2026-12-01T00:00:00Z")) || month.Span != 0 {
 		t.Fatalf("documented month = %+v", month)
 	}
 
@@ -233,13 +242,13 @@ func TestReadVercelPass(t *testing.T) {
 			[]string{"Token Pass · Month 12.34 2026-12-01"}},
 		// no window running: 0 spent, ending nowhere yet
 		{"window not running", `{"balance":"95.50","token_pass":{"remaining":"12.34","resets_at":"2026-12-01T00:00:00.000Z","window":{"limit":"4.00","used":"0","started_at":null,"resets_at":null}},"total_used":"4.50"}`,
-			[]string{"Token Pass · 5 hours 0/4 0% -", "Token Pass · Month 12.34 2026-12-01"}},
+			[]string{"Token Pass · 5 hours 0/4 0% -", "Token Pass · Month 7.66/20 38.3% 2026-12-01"}},
 		// the window used up: 100%, as much spent as it allows
 		{"window used up", `{"balance":"95.50","token_pass":{"remaining":"8.00","resets_at":"2026-12-01T00:00:00.000Z","window":{"limit":"4.00","used":"4.00","started_at":"2026-11-15T12:00:00.000Z","resets_at":"2026-11-15T17:00:00.000Z"}},"total_used":"4.50"}`,
-			[]string{"Token Pass · 5 hours 4/4 100% 2026-11-15", "Token Pass · Month 8 2026-12-01"}},
+			[]string{"Token Pass · 5 hours 4/4 100% 2026-11-15", "Token Pass · Month 12/20 60% 2026-12-01"}},
 		// the window read after it ended: a new one starts at the next request
 		{"window ended", `{"balance":"95.50","token_pass":{"remaining":"8.00","resets_at":"2026-12-01T00:00:00.000Z","window":{"limit":"4.00","used":"2.00","started_at":"2026-11-15T06:00:00.000Z","resets_at":"2026-11-15T11:00:00.000Z"}},"total_used":"4.50"}`,
-			[]string{"Token Pass · 5 hours 0/4 0% -", "Token Pass · Month 8 2026-12-01"}},
+			[]string{"Token Pass · 5 hours 0/4 0% -", "Token Pass · Month 12/20 60% 2026-12-01"}},
 		// the month used up: "0" left
 		{"month used up", `{"balance":"0","token_pass":{"remaining":"0","resets_at":"2026-12-01T00:00:00.000Z","window":null},"total_used":"20"}`,
 			[]string{"Token Pass · Month 0 2026-12-01"}},
@@ -250,7 +259,27 @@ func TestReadVercelPass(t *testing.T) {
 		{"window without a limit", `{"balance":"3.10","token_pass":{"remaining":"1","resets_at":null,"window":{"limit":null,"used":"1.00"}},"total_used":"1"}`,
 			[]string{"Token Pass · Month 1 -"}},
 		{"numbers", `{"balance":95.5,"token_pass":{"remaining":0,"window":{"limit":4,"used":1}},"total_used":4.5}`,
-			[]string{"Token Pass · 5 hours 1/4 25% -", "Token Pass · Month 0 -"}},
+			[]string{"Token Pass · 5 hours 1/4 25% -", "Token Pass · Month 20/20 100% -"}},
+		// nothing of the month spent: 0 of the grant, to the cent
+		{"month untouched", `{"balance":"1","token_pass":{"remaining":"20.004","resets_at":"2026-12-01T00:00:00.000Z","window":{"limit":"4.00","used":"0","started_at":null,"resets_at":null}},"total_used":"0"}`,
+			[]string{"Token Pass · 5 hours 0/4 0% -", "Token Pass · Month 0/20 0% 2026-12-01"}},
+		// parts that don't add up are no grant: what is left, as before.
+		// More left than five windows' limits
+		{"more left than the grant", `{"balance":"1","token_pass":{"remaining":"25.00","resets_at":"2026-12-01T00:00:00.000Z","window":{"limit":"4.00","used":"0","started_at":null,"resets_at":null}},"total_used":"0"}`,
+			[]string{"Token Pass · 5 hours 0/4 0% -", "Token Pass · Month 25 2026-12-01"}},
+		// the running window spent more than the month has
+		{"window past the month", `{"balance":"1","token_pass":{"remaining":"19.00","resets_at":"2026-12-01T00:00:00.000Z","window":{"limit":"4.00","used":"3.00","started_at":"2026-11-15T12:00:00.000Z","resets_at":"2026-11-15T17:00:00.000Z"}},"total_used":"0"}`,
+			[]string{"Token Pass · 5 hours 3/4 75% 2026-11-15", "Token Pass · Month 19 2026-12-01"}},
+		// a running window whose spending can't be read
+		{"window used unreadable", `{"balance":"1","token_pass":{"remaining":"12.34","resets_at":"2026-12-01T00:00:00.000Z","window":{"limit":"4.00","used":null,"started_at":"2026-11-15T12:00:00.000Z","resets_at":"2026-11-15T17:00:00.000Z"}},"total_used":"0"}`,
+			[]string{"Token Pass · Month 12.34 2026-12-01"}},
+		// a limit that is no positive number
+		{"limit zero", `{"balance":"1","token_pass":{"remaining":"12.34","resets_at":"2026-12-01T00:00:00.000Z","window":{"limit":"0","used":"0"}},"total_used":"0"}`,
+			[]string{"Token Pass · Month 12.34 2026-12-01"}},
+		{"limit not a number", `{"balance":"1","token_pass":{"remaining":"12.34","resets_at":"2026-12-01T00:00:00.000Z","window":{"limit":"n/a","used":"0"}},"total_used":"0"}`,
+			[]string{"Token Pass · Month 12.34 2026-12-01"}},
+		{"limit negative", `{"balance":"1","token_pass":{"remaining":"12.34","resets_at":"2026-12-01T00:00:00.000Z","window":{"limit":"-4","used":"0"}},"total_used":"0"}`,
+			[]string{"Token Pass · Month 12.34 2026-12-01"}},
 		{"no pass", `{"balance":"3.10","token_pass":null,"total_used":"1"}`, nil},
 		{"no balance", `{"token_pass":{"remaining":"12.34"}}`, nil},
 		{"not json", `<html>`, nil},
@@ -264,7 +293,7 @@ func TestReadVercelPass(t *testing.T) {
 			if w.Balance != nil {
 				got = append(got, fmt.Sprintf("%s %g %s", w.Name, *w.Balance, ends))
 			} else {
-				got = append(got, fmt.Sprintf("%s %g/%g %g%% %s", w.Name, w.Amount, w.Limit, w.Used, ends))
+				got = append(got, fmt.Sprintf("%s %g/%g %.4g%% %s", w.Name, w.Amount, w.Limit, w.Used, ends))
 			}
 			if !w.Aside || !w.Apart || w.Unit != "USD" {
 				t.Errorf("%s: %+v is not set aside and apart, in USD", c.name, w)
@@ -285,6 +314,8 @@ func TestVercelBalanceNotTheTokenPass(t *testing.T) {
 	for _, body := range []string{
 		`{"balance":"0","token_pass":{"remaining":"0","resets_at":"2026-12-01T00:00:00.000Z","window":null},"total_used":"20"}`,
 		`{"balance":"4.00","token_pass":{"remaining":"12.34","resets_at":"2026-12-01T00:00:00.000Z","window":{"limit":"4.00","used":"0","started_at":null,"resets_at":null}},"total_used":"4.50"}`,
+		// $8.00 of credits beside a month with $8.00 of its $20 grant left
+		`{"balance":"8.00","token_pass":{"remaining":"8.00","resets_at":"2026-12-01T00:00:00.000Z","window":{"limit":"4.00","used":"0","started_at":null,"resets_at":null}},"total_used":"4.50"}`,
 	} {
 		bal, err := readVercelCredits([]byte(body))
 		if err != nil {

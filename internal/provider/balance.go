@@ -756,15 +756,18 @@ func readOpenRouterFreeDaily(b []byte, now time.Time) (QuotaWindow, bool) {
 type vercelCredits struct {
 	Balance   any `json:"balance"`
 	TokenPass *struct {
-		Remaining any     `json:"remaining"`
-		ResetsAt  *string `json:"resets_at"`
-		Window    *struct {
-			Limit     any     `json:"limit"`
-			Used      any     `json:"used"`
-			StartedAt *string `json:"started_at"`
-			ResetsAt  *string `json:"resets_at"`
-		} `json:"window"`
+		Remaining any           `json:"remaining"`
+		ResetsAt  *string       `json:"resets_at"`
+		Window    *vercelWindow `json:"window"`
 	} `json:"token_pass"`
+}
+
+// vercelWindow is Token Pass's 5-hour window in /v1/credits' reply.
+type vercelWindow struct {
+	Limit     any     `json:"limit"`
+	Used      any     `json:"used"`
+	StartedAt *string `json:"started_at"`
+	ResetsAt  *string `json:"resets_at"`
 }
 
 // vercelScoped is Vercel AI Gateway refusing /v1/credits with a 403: a
@@ -805,8 +808,10 @@ const (
 
 // readVercelPass is the team's Token Pass as windows beside its AI
 // Gateway credits (tmr11235 on X): the 5-hour window's dollars spent of
-// its limit, with when it ends, and the month's credit left, with when it
-// starts again. Both are Aside, since a standard key spends the credits
+// its limit, with when it ends, and the month's spent of its grant
+// (vercelPassGrant), with when it starts again; a month whose grant isn't
+// known (no window, numbers that don't add up) is what it has left
+// alone. Both are Aside, since a standard key spends the credits
 // once either is used up (vercel.com/docs/ai-gateway/token-pass, "Use AI
 // Gateway credits after limits"), and Apart, their dollars being the
 // pass's and not the balance's. No pass adds nothing; a figure Vercel
@@ -855,7 +860,15 @@ func readVercelPass(b []byte, now time.Time) []QuotaWindow {
 	}
 	if left, ok := finite(r.TokenPass.Remaining); ok {
 		left = math.Round(max(0, left)*100) / 100
-		q := QuotaWindow{Name: vercelPassMonth, Balance: &left, Unit: "USD", Aside: true, Apart: true}
+		q := QuotaWindow{Name: vercelPassMonth, Unit: "USD", Aside: true, Apart: true}
+		if grant, ok := vercelPassGrant(r.TokenPass.Window, left, now, finite, when); ok {
+			// spent of the month's grant, drawn as the 5 hours are
+			// (justacati on X)
+			q.Amount, q.Limit = math.Round((grant-left)*100)/100, grant
+			q.Used = min(100, q.Amount/grant*100)
+		} else {
+			q.Balance = &left
+		}
 		if end := when(r.TokenPass.ResetsAt); end != nil && end.After(now) {
 			q.ResetsAt = end
 		}
@@ -863,6 +876,43 @@ func readVercelPass(b []byte, now time.Time) []QuotaWindow {
 	}
 	return ws
 }
+
+// vercelPassGrant is the month's Token Pass grant, in dollars, from the
+// 5-hour window's limit: /v1/credits tells no total, but documents the
+// window's limit as "Maximum allowance available in one 5-hour window
+// (20% of the monthly grant)" (vercel.com/docs/ai-gateway/sdks-and-apis/
+// rest-api, "Check credit balance"), so the grant is five of it. Not
+// known (false), and the month told by what is left alone, when there is
+// no window (Token Pass Plus has none, nor a legacy plan), its limit isn't
+// a positive number, or the parts don't add up: more left than the grant,
+// or the running window's spending more than the month has spent.
+func vercelPassGrant(w *vercelWindow, left float64, now time.Time, finite func(any) (float64, bool), when func(*string) *time.Time) (float64, bool) {
+	if w == nil {
+		return 0, false
+	}
+	limit, ok := finite(w.Limit)
+	if !ok || limit <= 0 {
+		return 0, false
+	}
+	grant := math.Round(limit*vercelPassWindows*100) / 100
+	const cent = 0.005 // the reply's figures are to the cent
+	if left > grant+cent {
+		return 0, false
+	}
+	if end := when(w.ResetsAt); end != nil && end.After(now) {
+		used, ok := finite(w.Used)
+		if !ok || used > grant-left+cent {
+			return 0, false
+		}
+	}
+	return grant, true
+}
+
+// vercelPassWindows is how many 5-hour windows' limits make Token Pass's
+// month: each is 20% of the monthly grant (vercel.com/docs/ai-gateway/
+// sdks-and-apis/rest-api; "capped at 20% of your monthly allowance",
+// vercel.com/docs/ai-gateway/token-pass).
+const vercelPassWindows = 5
 
 // vercelPassSpan is Token Pass's fixed window, from its first request
 // (vercel.com/docs/ai-gateway/token-pass/billing).
