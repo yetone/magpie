@@ -2981,21 +2981,8 @@ async function setAgentHere(a, on) {
     status(t(on ? "{agent}'s picks stay on this computer" : "{agent}'s picks sync with your other computers again", { agent: a.name }), "ok", 2500);
   } catch (e) { statusErr(e); }
 }
-function setAgentHidden(a, hide) {
-  const s = state.settings || {};
-  const { all } = arrangeAgents();
-  let hidden = hiddenIds().filter((x) => x !== a.id);
-  if (hide) { hidden.push(a.id); unhid.delete(a.id); }
-  // the rows that change go on the panel's edge, as the fold does
-  agentsGlide = hide ? ROLLUP : UNROLL;
-  saveArrangement(all.map((x) => x.id), hidden, []);
-  // hidden, it says where it went; shown unset, why it stays folded
-  const still = !hide && arrangeAgents().folded.includes(a);
-  const until = connectable(a) ? "{agent} is no longer hidden · it stays under Not set up until it is connected"
-    : "{agent} is no longer hidden · it stays under Not set up until a model is picked for it";
-  status(t(hide ? "{agent} hidden · find it under Hidden at the bottom"
-    : still ? until : "{agent} shown", { agent: a.name }), "ok", hide || still ? 4000 : 1800);
-}
+// Hide and Show, in agenthide.js, loaded with the first one
+const setAgentHidden = (a, hide) => import("./agenthide.js").then(() => agentHide(a, hide), statusErr);
 
 // the keyboard's names and its primary modifier are a Mac's here
 const MAC = /^Mac/.test(navigator.platform);
