@@ -48,6 +48,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const center = async (i) => { const r = await tabs.nth(i).boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; };
     assert.deepEqual(await keys(), names);
 
+    // the sidebar can scroll past the Plugins group at 700px tall; bring all
+    // three plugin tabs above .side-foot before clicking or dragging (#10812)
+    await tabs.nth(2).scrollIntoViewIfNeeded();
+
     // a click opens the page and moves nothing
     let [x, y] = await center(1);
     await page.mouse.click(x, y);
