@@ -3629,7 +3629,7 @@ takes the same key as the ask above. A container, a package manager's
 copy, a folder it can't write and a build from source take no push.
 
 An app of your own can read the Usage page's numbers too.
-`GET /v1/magpie/usage?period=<today|7d|30d|all>` is the gateway summary,
+`GET /v1/magpie/usage?period=<period>` is the gateway summary,
 the same JSON as the window's `/api/usage` (`path` is left out for another
 machine), with every session in `sessions` where the window's lists the
 top 100 by tokens; `sessionCount` is how many there are. It counts calls
@@ -3644,7 +3644,17 @@ including the session-file calls, while `rows` holds one row. Without
 `purpose`, `failed`, `retried`, `q`, `via`, `computer`. `callerKey=none`
 keeps the calls no gateway key made, and `by.callerKey` splits the page's
 calls by key, `none` among them (#2521). What was said in a call is not
-in either. Like `/v1/magpie/quotas`, they answer this machine, and another
+in either.
+
+A period is `today`, `7d`, `30d` or `all`, which begin at a local
+midnight; days picked as `YYYY-MM-DD..YYYY-MM-DD` (either end may name its
+minute, `YYYY-MM-DDTHH:MM`); or a window ending now, `last:<duration>`
+(`last:24h`, `last:90m`). No `period` is `30d`. A parameter either route
+doesn't take, or a value it can't read, is answered 400
+(`invalid_request_error`, `code` `invalid_parameter`) with the parameter in
+`param` and the way to write it in `message`, never as the 30-day default
+(#10921): `period=1d` says `period=last:24h`, and
+`failed`, `retried` and `stream` take `1`, `true`, `0` or `false`. Like `/v1/magpie/quotas`, they answer this machine, and another
 only with a gateway key. A key held to a budget, to some models or to some
 accounts is told its own calls alone: `/v1/magpie/usage` refuses it with a
 403, and `/v1/magpie/usage/requests` keeps only its rows, filter lists and

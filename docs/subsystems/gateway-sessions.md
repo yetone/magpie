@@ -1780,6 +1780,17 @@ summary and gets the ledger filtered to its own `CallerKey`, with its filter
 lists cut to its own rows (`usageapi.OwnPage`): the ledger's facets are drawn
 from every call in the period, so without the cut they would name other keys.
 `TestUsageOverGateway` covers both, and a red when either cut is removed.
+Both read their query strictly
+([`internal/usageapi/params.go`](../../internal/usageapi/params.go),
+`SummaryQuery`, `ReadRequestsQuery`): a parameter not in the route's list,
+a period `Period.Known` doesn't take, or a `day`, `route`, `via`, `offset`,
+`limit`, `failed`, `retried` or `stream` it can't read is a 400 with the
+parameter in `param` (`refuseParam`), never the 30-day default. Before,
+`PeriodOf` read `period=1d` and an unknown `last=24h` as 30 days, so a
+dashboard summed 271,080 calls as a day's (#10921, jinpwng on X;
+`TestUsageParamsRefused`). The window's `/api/usage` reads stay lenient
+(`PeriodOf`, `FilterOf`): the GUI writes them. `magpie usage` names a
+period or flag it doesn't take too, and points a `1d` at `--last 1d`.
 `TestUsageSummaryIsGatewayOnlyAndRequestsIncludeSessions` fixes the two
 scopes over the real gateway handlers and `lanGuard` (#8311, zane668).
 A page of the ledger, the heatmap and a key's own page take a turn before

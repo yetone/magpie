@@ -3,7 +3,6 @@ package gateway
 import (
 	"errors"
 	"net/http"
-	"strconv"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
@@ -69,7 +68,11 @@ func (s *Server) usageSummary(w http.ResponseWriter, r *http.Request) {
 	if refuseHeld(w, r, "this gateway key is held to a budget, models or accounts, so it is told its own calls alone: GET /v1/magpie/usage/requests") {
 		return
 	}
-	out := usageapi.State(usageapi.PeriodOf(r.URL.Query().Get("period")))
+	period, bad := usageapi.SummaryQuery(r.URL)
+	if refuseParam(w, bad) {
+		return
+	}
+	out := usageapi.State(period)
 	if !local(r) {
 		out.Path = "" // where the log is on this machine
 	}
@@ -82,9 +85,11 @@ func (s *Server) usageRequests(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	offset, _ := strconv.Atoi(q.Get("offset"))
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	f := usageapi.FilterOf(q)
+	asked, bad := usageapi.ReadRequestsQuery(r.URL)
+	if refuseParam(w, bad) {
+		return
+	}
+	offset, limit, f := asked.Offset, asked.Limit, asked.Filter
 	who := access.Caller(r.Context())
 	if wantsUsageStream(r) {
 		s.usageStream(w, r, q.Get("cursor"), f, limit, who)
@@ -98,7 +103,7 @@ func (s *Server) usageRequests(w http.ResponseWriter, r *http.Request) {
 	if held {
 		f.CallerKey = who.KeyID
 	}
-	page, err := usageapi.LedgerPageContext(r.Context(), usageapi.PeriodOf(q.Get("period")), f, offset, limit)
+	page, err := usageapi.LedgerPageContext(r.Context(), asked.Period, f, offset, limit)
 	if usageBusy(w, err) {
 		return
 	}
@@ -106,6 +111,17 @@ func (s *Server) usageRequests(w http.ResponseWriter, r *http.Request) {
 		page = usageapi.OwnPage(page, who.KeyID)
 	}
 	writeJSON(w, 200, withoutClientIPs(page))
+}
+
+// refuseParam answers a usage read whose query it can't take 400, naming
+// the parameter (#10921), and says whether it did: never the default
+// period or an empty page in its place.
+func refuseParam(w http.ResponseWriter, bad *usageapi.ParamError) bool {
+	if bad == nil {
+		return false
+	}
+	writeErrorSaid(w, provider.Chat, http.StatusBadRequest, bad.Message, "invalid_parameter", bad.Param)
+	return true
 }
 
 // usageBusy answers a usage read that wasn't worked out, and says whether

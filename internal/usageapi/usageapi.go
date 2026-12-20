@@ -304,8 +304,12 @@ func PeriodOf(s string) usage.Period {
 // by its public auto/<model>, so either id picks the group's calls.
 func FilterOf(q url.Values) usage.Filter {
 	id, _ := strconv.ParseInt(q.Get("route"), 10, 64)
-	return usage.Filter{Day: q.Get("day"), RouteID: id, Model: canonicalPicks(q.Get("model")), Agent: q.Get("agent"), Provider: q.Get("provider"), Purpose: q.Get("purpose"), Account: q.Get("account"), CallerKey: q.Get("callerKey"), Failed: q.Get("failed") == "1", Retried: q.Get("retried") == "1", Query: q.Get("q"), Computer: q.Get("computer"), Through: viaOf(q.Get("via"))}
+	return usage.Filter{Day: q.Get("day"), RouteID: id, Model: canonicalPicks(q.Get("model")), Agent: q.Get("agent"), Provider: q.Get("provider"), Purpose: q.Get("purpose"), Account: q.Get("account"), CallerKey: q.Get("callerKey"), Failed: yes(q.Get("failed")), Retried: yes(q.Get("retried")), Query: q.Get("q"), Computer: q.Get("computer"), Through: viaOf(q.Get("via"))}
 }
+
+// yes is a yes/no filter's yes: 1, or true as the gateway's reads take it
+// too (flagParam).
+func yes(s string) bool { return s == "1" || s == "true" }
 
 // canonicalPicks is each of a filter's models, PickSep apart, by the id it
 // is kept by.

@@ -222,3 +222,24 @@ func TestUsageLastJunkSaidPlainly(t *testing.T) {
 		t.Errorf("--last 0d: %v, want it called not above zero", err)
 	}
 }
+
+// A period or a flag magpie usage doesn't take is named in the error, and a
+// rolling window written as a period says --last (#10921, jinpwng on X).
+func TestUsageNamesWhatItCantTake(t *testing.T) {
+	groupsHome(t)
+	for _, tc := range []struct {
+		args []string
+		says string
+	}{
+		{[]string{"usage", "1d"}, `"1d" is not a period: a rolling window ending now is --last 1d`},
+		{[]string{"usage", "24h"}, `--last 24h`},
+		{[]string{"usage", "yesterday"}, `"yesterday" is not a period`},
+		{[]string{"usage", "--since", "2026-12-01"}, `unknown flag "--since"`},
+		{[]string{"usage", "--csv", "today", "extra"}, `one period, not "today" and "extra"`},
+	} {
+		err := usageTo(&strings.Builder{}, tc.args)
+		if err == nil || !strings.Contains(err.Error(), tc.says) {
+			t.Errorf("%v: %v, want %q", tc.args, err, tc.says)
+		}
+	}
+}

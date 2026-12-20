@@ -169,8 +169,15 @@ func usageTo(out io.Writer, args []string) error {
 	} else if daysTaken && lastTaken {
 		return fmt.Errorf("take --days or --last, not both\n%s", how)
 	}
+	// a flag or a word it doesn't take is named, never read as the 30-day
+	// default (#10921)
+	for _, a := range args[1:] {
+		if strings.HasPrefix(a, "-") {
+			return fmt.Errorf("unknown flag %q\n%s", a, how)
+		}
+	}
 	if len(args) > 2 {
-		return fmt.Errorf("%s", how)
+		return fmt.Errorf("one period, not %q and %q\n%s", args[1], args[2], how)
 	}
 	period := stats.Month
 	if last > 0 {
@@ -194,7 +201,11 @@ func usageTo(out io.Writer, args []string) error {
 		case "all":
 			period = stats.All
 		default:
-			return fmt.Errorf("%s", how)
+			if _, err := lastWindow(args[1]); err == nil {
+				// 24h, 1d: a rolling window, which --last takes
+				return fmt.Errorf("%q is not a period: a rolling window ending now is --last %s\n%s", args[1], args[1], how)
+			}
+			return fmt.Errorf("%q is not a period: take today, 7d, 30d or all, or --last <dur> for a rolling window\n%s", args[1], how)
 		}
 	}
 	if asCSV {

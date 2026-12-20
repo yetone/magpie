@@ -3108,7 +3108,7 @@ told its own calls and limit alone:
 
 | Route | What it answers |
 | --- | --- |
-| `GET /v1/magpie/usage?period=today\|7d\|30d\|all` | the gateway-only usage summary: totals, by model, agent, provider, account and gateway key |
+| `GET /v1/magpie/usage?period=today\|7d\|30d\|all\|last:<dur>\|<from>..<to>` | the gateway-only usage summary: totals, by model, agent, provider, account and gateway key; a parameter it doesn't take, or a period it can't read, is a 400 naming it in `param` (#10921) |
 | `GET /v1/magpie/usage/requests?period=&offset=&limit=` | the complete request log, including calls read from agents' session files, filtered by `day`, `model`, `agent`, `provider`, `account`, `callerKey` (a gateway key's id, an issued one's too), `failed=1`, `retried=1`, `q`, `computer`, `via`; totals, `through`, `direct` and `by` cover every match even with `limit=1` |
 | `GET /v1/magpie/usage/requests?cursor=start\|now\|<next_cursor>&limit=` | the same requests as changes (#6060): `rows` to upsert by stable `id` with `original_ids`, `deleted` ids, `next_cursor`, `has_more`; a cursor it can't resume from is a 400/410 with a `code`, never a gap (see [the request feed](gateway-sessions.md#the-request-feed)) |
 | `GET /v1/magpie/quotas[?kept=1[&holds=0]]` | each subscription's windows, each card with its account's `pin` when one account is known to be it (#9883); `kept=1` without asking a vendor, `holds=0` without each window's whole (the status lines) |
