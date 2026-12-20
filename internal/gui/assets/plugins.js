@@ -156,35 +156,33 @@
     for (const e of mine?.plugins || []) if (onNPM(e.spec) && npm[name(e.spec)]?.version) e.latest = npm[name(e.spec)].version;
     for (const e of mine?.plugins || []) if (isGit(e.spec) && !e.pin && heads[e.spec]) e.head = heads[e.spec];
   }
+  // Tracks serialized API snapshots so revisiting Plugins with unchanged data
+  // doesn't trigger redundant redraws that flash the top bar (chen on Discord).
+  const seen = {};
+  const changed = (k, v) => { const s = JSON.stringify(v); return seen[k] !== (seen[k] = s); };
   async function loadMine() {
+    let c = !mine;
     try {
       mine = await api("plugins");
+      c = changed("m", mine) || !!failed || c;
       failed = "";
-      // a plugin turned on or off brings its page's tab, or takes it
-      window.loadPluginPages?.();
-    } catch (e) {
-      failed = e.message;
-    }
+      if (c) window.loadPluginPages?.();
+    } catch (e) { c = failed !== (failed = e.message) || c; }
     merge();
+    return c;
   }
-  // a repository tagged magpie-plugin as the market's cards read a
-  // listing: its owner as the publisher, its version, and installed by its
-  // spec (its npm name when published there from the repository, else
-  // github:owner/repo); its name and summary its package.json's own (#3608)
   const ghListing = (r) => ({
     package: r.spec, name: r.name || r.repo.split("/")[1], kind: r.kind, github: r, icon: r.icon || undefined,
     summary: r.summary || r.description ? { ...(r.description && { en: r.description }), ...r.summary } : undefined,
     own: !!(r.name || r.summary),
     npm: { version: r.version || "", publisher: r.owner, repository: r.url, homepage: r.homepage, license: r.license, weekly: 0 },
   });
-  // A failed ask is said, with why, list or not (till on Discord); a list
-  // had before stands. again: Try again, which asks GitHub at once. A list
-  // older than its ten minutes comes at once, marked stale, and is asked
-  // again with wait, drawn when GitHub's answer is in (the owner, 11-27).
   async function loadTagged(again) {
+    let c = !tagged;
     try {
       const r = await api("plugins/github" + (again === "wait" ? "?wait=1" : again ? "?again=1" : ""));
-      if (r.stale && !again) loadTagged("wait").then(drawBody);
+      if (r.stale && !again) loadTagged("wait").then((x) => x && drawBody());
+      c = changed("t", [r.repos, r.error, r.why, r.missing, r.topic]) || c;
       const got = (r.repos || []).map(ghListing);
       if (!(r.error && !got.length && tagged?.length)) tagged = got;
       taggedErr = r.error || "";
@@ -192,44 +190,36 @@
       taggedMissing = r.missing || 0;
       if (r.topic) topic = r.topic;
     } catch (e) {
-      taggedErr = e.message || String(e);
-      taggedKind = "";
-      taggedMissing = 0;
-      tagged = tagged || [];
+      const err = e.message || String(e);
+      c = taggedErr !== err || !!taggedKind || !!taggedMissing || c;
+      delete seen.t;
+      taggedErr = err; taggedKind = ""; taggedMissing = 0; tagged = tagged || [];
     }
+    return c;
   }
-  // the list read some time ago, at once; when the server is reading a
-  // newer one (stale), asked again with w(ait), and the page redrawn with
-  // it, unless it is the same, and npm asked of the plugins it adds.
-  // listSeen is the list as the server gave it: merge adds npm's answers
-  // to the page's own. A failed ask again leaves the list as it was
-  let listSeen;
   async function loadListings(w) {
+    let c = !listings;
     try {
       const r = await api("plugins/listings?wait=" + (w || ""));
-      if (listSeen === (listSeen = JSON.stringify(r.listings)) && w) return;
+      c = changed("l", r.listings) || !!failedList || c;
+      if (!c && w) return false;
       listings = r.listings || [];
       failedList = "";
       if (r.stale && !w) loadListings(1);
-    } catch (e) {
-      if (!w) failedList = e.message;
-    }
+    } catch (e) { if (!w) c = failedList !== (failedList = e.message) || c; }
     merge();
-    if (w) drawBody(), askNPM(1);
+    if (w && c) drawBody(), askNPM(1);
+    return c;
   }
-  // what npm says of the plugins suggested and those installed: drawn
-  // when it comes, never waited on
   let npmTries = 0;
-  let npmAnswered = false; // npm was asked once: no downloads then means none to rank by
-  let countsGone = false; // plugincounts.js didn't load: no magpie counts to wait for
+  let npmAnswered = false;
+  let countsGone = false;
   let weekPicks, weekDraw;
-  // w(ait): what npm said some time ago was given while npm is asked
-  // again (the answer marked stale), and its newer answer, a version
-  // published since, is waited for and drawn
   async function askNPM(only, w) {
     const names = [...new Set([...(listings || []).map((l) => l.package), ...(mine?.plugins || []).filter((e) => onNPM(e.spec)).map((e) => name(e.spec))])]
       .filter((n) => !only || !npm[n]);
     if (!names.length) { if (!npmAnswered) { npmAnswered = true; drawBody(); } return; }
+    const was = npmAnswered;
     try {
       const r = await api("plugins/npm?wait=" + (w || "") + "&names=" + encodeURIComponent(names.join(",")));
       Object.assign(npm, r.npm || {});
@@ -237,33 +227,27 @@
     } catch {}
     npmAnswered = true;
     merge();
-    // one npm said nothing of: unknown (Install), asked again
     let u = 0;
     for (const l of listings || []) if (!l.npm || l.npm.u) u = l.npm = { weekly: 0, u: 1 };
     if (u && npmTries++ < 4) setTimeout(() => askNPM(true), 15000);
-    drawBody();
+    if (!was || changed("n", npm)) drawBody();
   }
-
-  // the commit each git plugin's repository is at now: drawn when it
-  // comes, never waited on (only: when one, just added, isn't known yet)
   async function askGit(only) {
     if (!(mine?.plugins || []).some((e) => isGit(e.spec) && (!only || !heads[e.spec]))) return;
-    try {
-      Object.assign(heads, (await api("plugins/git")).heads);
-    } catch {}
+    try { Object.assign(heads, (await api("plugins/git")).heads); } catch {}
     merge();
-    drawBody();
-    window.renderPluginDot?.();
+    if (changed("g", heads)) drawBody(), window.renderPluginDot?.();
   }
 
   let loadCore = null, loadTaggedP = null;
   async function load() {
     backAt = performance.now();
     window.pmPartners?.again();
-    if (!mine && !listings) draw();
-    const mineIn = loadMine().then(() => { draw(); window.renderPluginDot?.(); });
-    const listed = loadListings().then(draw);
-    const taggedIn = loadTagged().then(drawBody);
+    const key = tab + (query ? ":q" : "");
+    if (!body || (!mine && !listings) || shown !== key) draw();
+    const mineIn = loadMine().then((c) => { if (c || !body) draw(); window.renderPluginDot?.(); });
+    const listed = loadListings().then((c) => { if (c) drawBody(); });
+    const taggedIn = loadTagged().then((c) => { if (c) drawBody(); });
     loadCore = Promise.all([mineIn, listed]);
     loadTaggedP = Promise.all([mineIn, listed, taggedIn]);
     // npm is asked of the listings and what is installed, never of
@@ -277,18 +261,19 @@
       loadBuiltins(),
       providers ? null : loadProviders().then(drawBody, () => {}),
     ];
-    import("./plugincounts.js").then(() => window.pmCounts.load(drawBody), () => { countsGone = true; drawBody(); });
+    const drawDiscover = () => { if (tab === "discover") drawBody(); };
+    import("./plugincounts.js").then(() => window.pmCounts.load(drawDiscover), () => { countsGone = true; drawDiscover(); });
     if (!weekPicks) {
       import("./pluginweek.js").then(({ picks, draw }) => {
         weekPicks = picks;
         weekDraw = draw;
-        drawBody();
+        drawDiscover();
       }, () => {
         weekPicks = () => null;
-        drawBody();
+        drawDiscover();
       });
     }
-    import("./pluginpartners.js").then(drawBody, () => {});
+    import("./pluginpartners.js").then(drawDiscover, () => {});
     import("./pluginglide.js").catch(() => {});
     await Promise.all(parts);
     askGit();
@@ -316,7 +301,7 @@
     if (backAt !== mark) return;
     if (view !== "plugins" || midway()) { backAt = 0; return; }
     const was = JSON.stringify([mine, providers?.plugins]);
-    mine = m;
+    changed("m", mine = m);
     providers = p;
     if (m.jsRoutings) state.jsRoutings = m.jsRoutings;
     failed = "";
@@ -373,7 +358,7 @@
     window.agentsStale?.();
     try {
       const [m, p] = await Promise.all([api("plugins"), api("providers")]);
-      mine = m;
+      changed("m", mine = m);
       providers = p;
       // a routing the plugin serves is in every routing picker at once
       if (m.jsRoutings) state.jsRoutings = m.jsRoutings;
@@ -405,7 +390,7 @@
       // a read made since (an action's, the page's own load) stands
       if (backAt !== mark || view !== "plugins" || midway()) return awaitNamed(tries + 1);
       const was = JSON.stringify([mine, providers?.plugins]);
-      mine = m;
+      changed("m", mine = m);
       providers = p;
       if (m.jsRoutings) state.jsRoutings = m.jsRoutings;
       merge();
@@ -470,7 +455,7 @@
       const r = await api("plugins/check", { spec });
       // what it found is said by pluginupdates.js, its words too (whyText)
       await import("./pluginupdates.js");
-      mine = r.state || mine;
+      if (r.state) changed("m", mine = r.state);
       // one plugin's Check adds to what the last check of them all said
       const by = spec ? { ...checked?.by } : {};
       for (const c of r.plugins || []) {
@@ -918,15 +903,24 @@
       [...SOURCES.map(([v, name]) => ({ v, name, note: "" })), ...(extra ? [{ v: "\x01", name: "Not installed only", note: "", ticked: extra.ticked }] : [])],
       now, onPick, "Origin", "pm-srcmenu", "right"));
   }
+  // Kept in place across body redraws while its pills and counts haven't
+  // changed, so switching to Plugins or loading npm/GitHub data never tears
+  // down and flashes the sticky bar or its segs thumbs (chen on Discord).
+  let discBar = null, discBarKey = "";
   function browseBar(all, base) {
-    const bar = el("div", "pm-bar");
     const kinds = ORDER.filter((k) => all.some((l) => kindOf(l) === k));
     if (kindPick && !kinds.includes(kindPick)) kindPick = "";
+    const counts = ["", ...kinds].map((k) => base.filter((l) => !k || kindOf(l) === k).length);
+    const key = JSON.stringify([lang(), kinds, counts, kindPick, ghLooking(), srcPick, onlyNew, sortPick]);
+    if (discBar?.isConnected && discBarKey === key) return discBar;
+    const bar = el("div", "pm-bar");
     bar.append(kindStrip(kinds, (k) => base.filter((l) => !k || kindOf(l) === k).length, kindPick, (k) => { kindPick = k; drawBody(); }), el("span", "grow"));
     if (ghLooking()) bar.append(ghLook());
     bar.append(originButton(srcPick, { ticked: onlyNew }, (v) => { if (v === "\x01") onlyNew = !onlyNew; else srcPick = v; drawBody(); }));
     bar.append(popButton(t("Sort"), t(SORTS.find(([v]) => v === sortPick)[1]), (b) => openProtoMenu(b,
       SORTS.map(([v, name]) => ({ v, name, note: "" })), sortPick, (v) => { sortPick = v; drawBody(); }, "Sort", "pm-sortmenu", "right")));
+    discBar = bar;
+    discBarKey = key;
     return bar;
   }
 
@@ -1090,6 +1084,7 @@
       try {
         const r = await api("plugins/mirror", { on: !on });
         mine.mirror = r.mirror;
+        delete seen.m;
         // the list again, now from the mirror, and npm's answers with it
         if (r.mirror) loadListings().then(() => { draw(); askNPM(); });
       } catch (e) {
@@ -1160,8 +1155,8 @@
     shown = key;
     // the search field keeps its focus: only the body is redrawn while
     // typing, and the GitHub section's field is kept in it
-    if (tab === "installed" || tab === "builtin" || !listings) body.replaceChildren();
-    if (tab === "installed") return drawInstalled(), window.pmLeftovers?.(body, mine, logo, act, busy);
+    if (tab === "installed") return drawInstalled();
+    if (tab === "builtin" || !listings) body.replaceChildren();
     if (tab === "builtin") return drawBuiltin();
     if (failedList && !listings) {
       body.append(el("p", "pm-empty", t("Couldn't load the plugins: {error}", { error: failedList })));
@@ -1347,58 +1342,8 @@
   }
 
   function drawInstalled() {
-    if (failed && !mine) {
-      body.append(el("p", "pm-empty", t("Couldn't load the plugins: {error}", { error: failed })));
-      return;
-    }
-    if (!mine) { body.append(skeleton(2)); return; }
-    const es = mine.plugins || [];
-    if (!es.length) {
-      const none = el("div", "pm-none");
-      none.append(logo("", true), el("b", "", t("No plugins yet")), el("p", "", t("Install a subscription or a middleware from Discover; a subscription signs in from here.")));
-      const b = el("button", "pm-act get", t("Discover plugins"));
-      b.onclick = () => { tab = "discover"; draw(); };
-      none.append(b);
-      body.append(none);
-      return;
-    }
-    // what the sidebar's dot is about, said where it's acted on: which
-    // plugins have a newer version, and one press to update them all
-    const outdated = es.filter((e) => (e.latest && e.version && newer(e.latest, e.version)) || (gitBehind(e) && !e.off));
-    if (window.pmUpdates) pmUpdates(body, { outdated, shownName, busy, checking, act, upProg, onNPM, name, cload, drawBody });
-    // provider plugins idle for 30+ days: batch disable or remove (plugininstalled.js)
-    if (window.pmIdle) pmIdle(body, { es, shownName, busy, checking, idleAsk, setIdleAsk: (v) => { idleAsk = v; drawBody(); }, act, SUBS });
-    // narrowed by Discover's kinds and origins (plugininstalled.js), the
-    // list drawn whole until that has come
-    const f = window.pmInstalled ? pmInstalled({ es, st: inst, everything, entryOf, kindOf, srcOf, name, isGit, ORDER, SOURCES, kindStrip, originButton, drawBody }) : (iload(), { shown: es });
-    // by name, in the order the reader picked (#481), not the order they
-    // were installed in
-    const list = el("div", "list pm-list");
-    const fill = () => list.replaceChildren(...[...f.shown].sort(byName(sortOf("plugins"), shownName)).map(installedRow));
-    if (es.length > 1) {
-      const h = el("div", "row-head pm-listhead");
-      h.append(...[f.strip, el("span", "grow"), f.pop, sortBy("plugins", NAME_SORTS, fill)].filter(Boolean));
-      h.classList.toggle("pm-bar", !!(f.strip || f.pop));
-      body.append(h);
-    }
-    fill();
-    body.append(list);
-    if (f.none) body.append(f.none);
-    const foot = el("div", "pm-foot");
-    foot.append(el("span", "", mine.bun ? t("Plugins run on Bun {v}", { v: mine.bunVersion }) : ""), el("span", "grow"));
-    // npm has versions to ask for, and a git one's repository commits; a
-    // folder has none
-    if (es.some((e) => onNPM(e.spec) || isGit(e.spec))) {
-      const all = checking === true;
-      const c = el("button", "text pm-check" + (all ? " busy" : ""));
-      if (all) c.append(el("span", "spin"));
-      c.append(el("span", "", all ? t("Checking…") : t("Check for updates")));
-      c.title = t("Ask npm now for each plugin's newest version") + (checked ? "\n" + t("Last checked {time}", { time: checkedAt() }) : "");
-      c.disabled = checking || busy.size > 0;
-      c.onclick = () => checkUpdates();
-      foot.append(c);
-    }
-    body.append(foot);
+    if (!window.pmDrawInstalled) { iload(); body.replaceChildren(skeleton(2)); return; }
+    pmDrawInstalled({ body, mine, failed, busy, checking, checked, checkedAt, upProg, idleAsk, setIdleAsk: (v) => { idleAsk = v; drawBody(); }, inst, everything, entryOf, kindOf, srcOf, name, onNPM, isGit, newer, gitBehind, shownName, installedRow, ORDER, SOURCES, kindStrip, originButton, logo, act, checkUpdates, cload, drawBody, skeleton, lang, toDiscover: () => { tab = "discover"; draw(); } });
   }
 
 

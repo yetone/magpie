@@ -31,11 +31,87 @@ window.pmInstalled = function ({ es, st, everything, entryOf, kindOf, srcOf, nam
     every.onclick = () => { st.kind = st.src = ""; drawBody(); };
     none.append(el("span", "", t("No plugin matches")), every);
   }
+  const counts = kinds.length > 1 ? ["", ...kinds].map((k) => base.filter((x) => !k || x.kind === k).length) : [];
   return {
     shown, none,
-    strip: kinds.length > 1 ? kindStrip(kinds, (k) => base.filter((x) => !k || x.kind === k).length, st.kind, (k) => { st.kind = k; drawBody(); }) : null,
-    pop: srcs.length > 1 ? originButton(st.src, null, (v) => { st.src = v; drawBody(); }) : null,
+    sig: JSON.stringify([kinds, counts, st.kind, srcs, st.src]),
+    makeStrip: () => kinds.length > 1 ? kindStrip(kinds, (k) => base.filter((x) => !k || x.kind === k).length, st.kind, (k) => { st.kind = k; drawBody(); }) : null,
+    makePop: () => srcs.length > 1 ? originButton(st.src, null, (v) => { st.src = v; drawBody(); }) : null,
   };
+};
+
+// Draw Installed's body keeping the sticky filter bar (.pm-listhead.pm-bar)
+// in place across redraws while its pills/counts haven't changed, so
+// switching to Plugins never flashes the top bar (chen on Discord).
+let instBar = null, instBarKey = "", instFill = () => {};
+window.pmDrawInstalled = function (ctx) {
+  const { body, mine, failed, busy, checking, checked, checkedAt, upProg, idleAsk, setIdleAsk, inst, everything, entryOf, kindOf, srcOf, name, onNPM, isGit, newer, gitBehind, shownName, installedRow, ORDER, SOURCES, kindStrip, originButton, logo, act, checkUpdates, cload, drawBody, skeleton, lang, toDiscover } = ctx;
+  const out = [];
+  const sink = { append(...xs) { out.push(...xs); } };
+  if (failed && !mine) {
+    out.push(el("p", "pm-empty", t("Couldn't load the plugins: {error}", { error: failed })));
+    pmLeftovers(sink, mine, logo, act, busy);
+    replaceKeeping(body, out);
+    return;
+  }
+  if (!mine) {
+    out.push(skeleton(2));
+    pmLeftovers(sink, mine, logo, act, busy);
+    replaceKeeping(body, out);
+    return;
+  }
+  const es = mine.plugins || [];
+  if (!es.length) {
+    const none = el("div", "pm-none");
+    none.append(logo("", true), el("b", "", t("No plugins yet")), el("p", "", t("Install a subscription or a middleware from Discover; a subscription signs in from here.")));
+    const b = el("button", "pm-act get", t("Discover plugins"));
+    b.onclick = toDiscover;
+    none.append(b);
+    out.push(none);
+    pmLeftovers(sink, mine, logo, act, busy);
+    replaceKeeping(body, out);
+    return;
+  }
+  const outdated = es.filter((e) => (e.latest && e.version && newer(e.latest, e.version)) || (gitBehind(e) && !e.off));
+  pmUpdates(sink, { outdated, shownName, busy, checking, act, upProg, onNPM, name, cload, drawBody });
+  pmIdle(sink, { es, shownName, busy, checking, idleAsk, setIdleAsk, act, SUBS });
+  const f = pmInstalled({ es, st: inst, everything, entryOf, kindOf, srcOf, name, isGit, ORDER, SOURCES, kindStrip, originButton, drawBody });
+  const list = el("div", "list pm-list");
+  const fill = () => list.replaceChildren(...[...f.shown].sort(byName(sortOf("plugins"), shownName)).map(installedRow));
+  instFill = fill;
+  if (es.length > 1) {
+    const barKey = JSON.stringify([lang(), f.sig || "", sortOf("plugins")]);
+    let h;
+    if (instBar && instBar.isConnected && instBarKey === barKey) {
+      h = instBar;
+    } else {
+      h = el("div", "row-head pm-listhead");
+      const strip = f.makeStrip(), pop = f.makePop();
+      h.append(...[strip, el("span", "grow"), pop, sortBy("plugins", NAME_SORTS, () => instFill())].filter(Boolean));
+      h.classList.toggle("pm-bar", !!(strip || pop));
+      instBar = h;
+      instBarKey = barKey;
+    }
+    out.push(h);
+  }
+  fill();
+  out.push(list);
+  if (f.none) out.push(f.none);
+  const foot = el("div", "pm-foot");
+  foot.append(el("span", "", mine.bun ? t("Plugins run on Bun {v}", { v: mine.bunVersion }) : ""), el("span", "grow"));
+  if (es.some((e) => onNPM(e.spec) || isGit(e.spec))) {
+    const all = checking === true;
+    const c = el("button", "text pm-check" + (all ? " busy" : ""));
+    if (all) c.append(el("span", "spin"));
+    c.append(el("span", "", all ? t("Checking…") : t("Check for updates")));
+    c.title = t("Ask npm now for each plugin's newest version") + (checked ? "\n" + t("Last checked {time}", { time: checkedAt() }) : "");
+    c.disabled = checking || busy.size > 0;
+    c.onclick = () => checkUpdates();
+    foot.append(c);
+  }
+  out.push(foot);
+  pmLeftovers(sink, mine, logo, act, busy);
+  replaceKeeping(body, out);
 };
 
 // what a failed install left in plugins/ that no plugin is installed as:
