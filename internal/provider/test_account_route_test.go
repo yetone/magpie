@@ -93,8 +93,12 @@ func twoAccountPlugin(t *testing.T, ctx context.Context, first map[string]any) (
 func TestModelTestAsksTheAccountThatServesIt(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	p, wrong := twoAccountPlugin(t, ctx, nil)
+	// the transport is swapped before the plugin host starts, not after:
+	// the host's catalog sync sends on http.DefaultClient from its own
+	// goroutine (-race, #9623), and plugin.Settle, cleaned up before this
+	// puts the transport back, waits for that sync to end
 	rows := probeRows(t)
+	p, wrong := twoAccountPlugin(t, ctx, nil)
 	p.AccountModels = map[string][]string{"a@fake": {"fake-1"}, "b@fake": {"grok-4.7"}}
 	rs := p.TestModels(ctx, []string{"grok-4.7"})
 	if len(rs) != 1 || !rs[0].OK {
