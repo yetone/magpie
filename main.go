@@ -5,6 +5,9 @@ package main
 import (
 	_ "embed"
 
+	// the helpers agents start go on one P before the other inits
+	_ "github.com/yetone/magpie/internal/onep"
+
 	"github.com/yetone/magpie/internal/cli"
 	"github.com/yetone/magpie/internal/notices"
 	// the built-in plugins, registered with the runtime (internal/pluginrt)
