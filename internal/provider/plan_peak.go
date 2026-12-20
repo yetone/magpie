@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"strings"
 	"time"
+
+	"github.com/yetone/magpie/internal/catalog"
 )
 
 // A plan's peak hours (kaising00 on X): some plans count a call made in
@@ -32,6 +34,12 @@ import (
 //     to 04:00 and 06:00 to 10:00 UTC, Monday to Friday) the same credits
 //     buy about half as many requests.
 //     https://commandcode.ai/docs/resources/pricing-limits
+//   - WorkBuddy (China build, copilot.tencent.com, not WorkBuddy AI), its
+//     DeepSeek-V4.1-Flash (0.11x) and DeepSeek-V4-Pro (0.51x) models
+//     (yapechan on Discord, checked 2026-12-20): peak hours are 09:00 to
+//     12:00 and 14:00 to 18:00 UTC+8, Monday to Friday (catalog.PeakWeekdays,
+//     no holiday named), at full credits; off-peak credits are halved (50%,
+//     0.055x and 0.255x).
 //
 // Not rules: MiniMax's off-peak offer (23:00 to 09:00 UTC+8, a call
 // counted at 0.5x) holds only in its own MiniMax Code app
@@ -79,6 +87,42 @@ func glmCodingPlan(p Provider) bool {
 	return false
 }
 
+// workBuddyDeepSeekPeak is whether p is WorkBuddy's China build
+// (copilot.tencent.com, not WorkBuddy AI) serving one of the DeepSeek
+// models WorkBuddy discounts to half credits off-peak.
+func (p Provider) workBuddyDeepSeekPeak(model string) bool {
+	switch cmp.Or(p.Preset, p.ID) {
+	case "workbuddy", "workbuddy-plugin":
+	default:
+		return false
+	}
+	m := strings.TrimSpace(model)
+	if i := strings.LastIndexByte(m, '/'); i >= 0 {
+		m = m[i+1:]
+	}
+	if !strings.EqualFold(m, "deepseek-v4.1-flash") && !strings.EqualFold(m, "deepseek-v4-pro") {
+		return false
+	}
+	for _, u := range [...]string{p.Chat, p.Responses, p.Anthropic} {
+		u = strings.TrimSpace(u)
+		if u != "" && !strings.HasPrefix(u, pluginBase) && HostOf(u) != "copilot.tencent.com" {
+			return false
+		}
+	}
+	return true
+}
+
+// CreditPeakOf is the peak hours of a plan that discounts a model's credits
+// to half off-peak (listed credits in peak hours, 0.5x off-peak), separate
+// from PeakOf (USD list prices doubled at peak). Empty for any other
+// provider or model.
+func (p Provider) CreditPeakOf(model string) catalog.Peak {
+	if p.workBuddyDeepSeekPeak(model) {
+		return catalog.PeakWeekdays
+	}
+	return ""
+}
+
 // PlanPeakUntil is when the peak hours of p's plan that t is in end, for
 // a call to model: hours in which the plan counts the call against its
 // allowance at a higher rate than at other hours. Zero when t is in none,
@@ -95,7 +139,11 @@ func (p Provider) PlanPeakUntil(model string, t time.Time) time.Time {
 		}
 		in = k.At
 	default:
-		return time.Time{}
+		k := p.CreditPeakOf(model)
+		if k == "" {
+			return time.Time{}
+		}
+		in = k.At
 	}
 	if t.IsZero() || !in(t) {
 		return time.Time{}

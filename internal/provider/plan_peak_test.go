@@ -3,6 +3,8 @@ package provider
 import (
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/catalog"
 )
 
 // The GLM Coding Plan's peak hours are 14:00 to 18:00 UTC+8, Monday to
@@ -26,6 +28,10 @@ func TestPlanPeakUntil(t *testing.T) {
 	responsesOnly := Provider{ID: "codex-glm", Responses: "https://open.bigmodel.cn/api/v1"}
 	keyOnPlan := preset("zai").WithKey(KeyAccount{Key: "k", Plan: "coding"})
 	keyOnAPI := preset("zai").WithKey(KeyAccount{Key: "k", Plan: "api"})
+	wbPlugin := Provider{ID: "workbuddy", Chat: pluginBase + "workbuddy/v1"}
+	wbStandalone := Provider{ID: "workbuddy-plugin", Chat: pluginBase + "workbuddy-plugin/v1"}
+	wbAIPlugin := Provider{ID: WorkBuddyAIID, Chat: pluginBase + WorkBuddyAIID + "/v1"}
+	wbRelay := Provider{ID: "workbuddy", Chat: "https://relay.example/v1"}
 
 	utc8 := time.FixedZone("UTC+8", 8*3600)
 	// Thursday 2026-12-10 and Saturday 2026-12-12, in UTC+8
@@ -76,12 +82,54 @@ func TestPlanPeakUntil(t *testing.T) {
 		{"command code plan saturday", ccPlugin, "deepseek/deepseek-v4-pro", utc(12, 2, 0), time.Time{}},
 		{"command code plan flat model", ccPlugin, "deepseek/deepseek-v4-flash-fast", utc(10, 2, 0), time.Time{}},
 		{"command code plan other model", ccPlugin, "moonshotai/kimi-k3", utc(10, 2, 0), time.Time{}},
+		// WorkBuddy China's DeepSeek models: 09:00-12:00 and 14:00-18:00 UTC+8 on weekdays (no holidays)
+		{"workbuddy flash morning peak", wbPlugin, "deepseek-v4.1-flash", utc(10, 2, 15), utc(10, 4, 0)},
+		{"workbuddy pro afternoon peak", wbPlugin, "deepseek-v4-pro", utc(10, 6, 0), utc(10, 10, 0)},
+		{"workbuddy standalone plugin", wbStandalone, "deepseek/DeepSeek-V4.1-Flash", utc(10, 2, 15), utc(10, 4, 0)},
+		{"workbuddy lunch break", wbPlugin, "deepseek-v4.1-flash", utc(10, 4, 30), time.Time{}},
+		{"workbuddy evening off-peak", wbPlugin, "deepseek-v4-pro", utc(10, 10, 0), time.Time{}},
+		{"workbuddy saturday off-peak", wbPlugin, "deepseek-v4.1-flash", utc(12, 2, 0), time.Time{}},
+		{"workbuddy national day still peak", wbPlugin, "deepseek-v4.1-flash", time.Date(2026, 10, 5, 2, 0, 0, 0, time.UTC), time.Date(2026, 10, 5, 4, 0, 0, 0, time.UTC)},
+		{"workbuddy other model", wbPlugin, "glm-5.3", utc(10, 2, 15), time.Time{}},
+		{"workbuddy-ai not in china discount", wbAIPlugin, "deepseek-v4.1-flash", utc(10, 2, 15), time.Time{}},
+		{"relay named workbuddy", wbRelay, "deepseek-v4.1-flash", utc(10, 2, 15), time.Time{}},
 		{"zero time", zaiPlan, "glm-5.3", time.Time{}, time.Time{}},
 	} {
 		got := c.p.PlanPeakUntil(c.model, c.at)
 		if !got.Equal(c.want) {
 			t.Errorf("%s at %s: %v, want %v", c.name, c.at, got, c.want)
 		}
+	}
+}
+
+func TestCreditPeakOf(t *testing.T) {
+	wb := Provider{ID: "workbuddy", Chat: pluginBase + "workbuddy/v1"}
+	wbAI := Provider{ID: WorkBuddyAIID, Chat: pluginBase + WorkBuddyAIID + "/v1"}
+	relay := Provider{ID: "relay", Chat: "https://relay.example/v1"}
+	if got := wb.CreditPeakOf("deepseek-v4.1-flash"); got != catalog.PeakWeekdays {
+		t.Fatalf("workbuddy flash: %q, want %q", got, catalog.PeakWeekdays)
+	}
+	if got := wb.CreditPeakOf("deepseek-v4-pro"); got != catalog.PeakWeekdays {
+		t.Fatalf("workbuddy pro: %q, want %q", got, catalog.PeakWeekdays)
+	}
+	if got := wb.CreditPeakOf("glm-5.3"); got != "" {
+		t.Fatalf("workbuddy glm-5.3: %q, want empty", got)
+	}
+	if got := wbAI.CreditPeakOf("deepseek-v4.1-flash"); got != "" {
+		t.Fatalf("workbuddy-ai flash: %q, want empty", got)
+	}
+	if got := (Provider{ID: "workbuddy", Chat: "https://relay.example/v1"}).CreditPeakOf("deepseek-v4.1-flash"); got != "" {
+		t.Fatalf("relay named workbuddy: %q, want empty", got)
+	}
+	if got := (Provider{ID: "workbuddy", Chat: "https://copilot.tencent.com/v2"}).CreditPeakOf("deepseek-v4.1-flash"); got != catalog.PeakWeekdays {
+		t.Fatalf("workbuddy direct url: %q, want %q", got, catalog.PeakWeekdays)
+	}
+	// Providers page polls ask this of every model of every provider: zero allocs.
+	if n := testing.AllocsPerRun(100, func() { relay.CreditPeakOf("deepseek-v4.1-flash") }); n != 0 {
+		t.Fatalf("relay CreditPeakOf allocated %v times", n)
+	}
+	if n := testing.AllocsPerRun(100, func() { wb.CreditPeakOf("deepseek-v4.1-flash") }); n != 0 {
+		t.Fatalf("workbuddy CreditPeakOf allocated %v times", n)
 	}
 }
 

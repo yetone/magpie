@@ -48,6 +48,10 @@ window.peakHoursText = function (m) {
   return m.list?.peak === "deepseek" ? t("{hours}, except on Chinese public holidays", { hours: text }) : text;
 };
 
+// creditRate formats a credit multiple with up to three decimals so a
+// halved rate like 0.055× (half of 0.11×) stays exact.
+const creditRate = (n) => (n < 0.001 ? "<0.001" : String(+n.toFixed(3))) + "×";
+
 // peakTag fills a tag app.js made for a model (k.model): Peak or
 // Off-peak, and why. Drawn again, by peakTagsAgain, as the time passes.
 window.peakTag = function (k) {
@@ -56,7 +60,20 @@ window.peakTag = function (k) {
   k.classList.toggle("on", on);
   // when it changes: not said of a list kept past its last change
   const time = next && peakWhen(next, now), why = t("Peak hours, in your time: {hours}", { hours: peakHoursText(m) });
-  k.title = !time ? why : (on ? t("Peak hours now: billed at {n}× its list price till {time}", { n: 2, time }) : t("Off-peak now: its list price till {time}", { time })) + "\n" + why;
+  let lead = "";
+  if (time) {
+    if (m.peakHours.credits) {
+      lead = m.rate > 0
+        ? (on ? t("Peak hours now: full credits ({rate}) till {time}", { rate: creditRate(m.rate), time })
+              : t("Off-peak now: half credits ({rate}) till {time}", { rate: creditRate(m.rate / 2), time }))
+        : (on ? t("Peak hours now: full credits till {time}", { time })
+              : t("Off-peak now: half credits till {time}", { time }));
+    } else {
+      lead = on ? t("Peak hours now: billed at {n}× its list price till {time}", { n: 2, time })
+                : t("Off-peak now: its list price till {time}", { time });
+    }
+  }
+  k.title = lead ? lead + "\n" + why : why;
 };
 
 // what Model settings' price says of a price with peak hours

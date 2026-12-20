@@ -1669,12 +1669,19 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 	}
 	// the names the agents' lists show, counted once for the list (Twin)
 	// each kind of peak hours' state, worked out once for the list
-	peakKinds := map[catalog.Peak]*peakHoursJSON{}
-	peaksNow := func(k catalog.Peak) *peakHoursJSON {
-		if peakKinds[k] == nil {
-			peakKinds[k] = peakHoursAt(k, peakClock())
+	type peakKey struct {
+		k       catalog.Peak
+		credits bool
+	}
+	peakKinds := map[peakKey]*peakHoursJSON{}
+	peaksNow := func(k catalog.Peak, credits bool) *peakHoursJSON {
+		key := peakKey{k: k, credits: credits}
+		if peakKinds[key] == nil {
+			h := peakHoursAt(k, peakClock())
+			h.Credits = credits
+			peakKinds[key] = h
 		}
-		return peakKinds[k]
+		return peakKinds[key]
 	}
 	listedNames := sync.OnceValue(func() map[string]provider.NameCount { return provider.NamesListed("") })
 	named := func(m catalog.Model, on bool) modelJSON {
@@ -1813,7 +1820,9 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 			j.List = &price // the model it is the same as, beside it (#2344)
 		}
 		if j.List != nil && j.List.Peak != "" {
-			j.PeakHours = peaksNow(j.List.Peak)
+			j.PeakHours = peaksNow(j.List.Peak, false)
+		} else if k := p.CreditPeakOf(m.ID); k != "" {
+			j.PeakHours = peaksNow(k, true)
 		}
 		if len(j.Efforts) == 0 {
 			j.Efforts, j.Given = provider.Levels, true
@@ -5820,6 +5829,10 @@ type peakHoursJSON struct {
 	Now     bool     `json:"now"`
 	Changes []int64  `json:"changes,omitempty"`
 	Hours   [][2]int `json:"hours"`
+	// Credits marks a plan whose listed credit rate holds in peak hours and
+	// is halved off-peak (WorkBuddy China's DeepSeek models), rather than a
+	// USD list price doubled at peak.
+	Credits bool `json:"credits,omitempty"`
 }
 
 // peakClock is the clock the peak hours are read at, held by a test.

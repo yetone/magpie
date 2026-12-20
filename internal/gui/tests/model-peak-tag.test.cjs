@@ -25,6 +25,7 @@ const peakHours = {
   changes: ["2026-10-29T04:00", "2026-10-29T06:00", "2026-10-29T10:00", "2026-10-30T01:00", "2026-10-30T04:00", "2026-10-30T06:00", "2026-10-30T10:00", "2026-11-02T01:00"].map(utc),
   hours: [[1, 4], [6, 10]],
 };
+const wbPeakHours = { ...peakHours, credits: true };
 const deepseek = {
   id: "deepseek", name: "DeepSeek", icon: "generic", host: "api.deepseek.com", chat: "https://api.deepseek.com/v1", responses: "", anthropic: "", catalog: "",
   models: [
@@ -34,9 +35,19 @@ const deepseek = {
   chosen: [], fetched: new Date(start - 3600e3).toISOString(), agents: [], fallback: [], headers: {},
   key: { set: true, masked: "sk-…one" }, keyList: [], balanceToken: { takes: false, set: false }, proxy: "",
 };
+const workbuddy = {
+  id: "workbuddy", name: "WorkBuddy", icon: "workbuddy-color", host: "", chat: "plugin://workbuddy/v1", responses: "", anthropic: "", catalog: "",
+  models: [
+    { id: "deepseek-v4.1-flash", name: "Deepseek-V4.1-Flash", on: false, rate: 0.11, list: { input: 0.15, output: 0.6, cache_read: 0.003, cache_write: 0 }, peakHours: wbPeakHours },
+    { id: "deepseek-v4-pro", name: "Deepseek-V4-Pro", on: false, rate: 0.51, list: { input: 0.4, output: 1.2, cache_read: 0.04, cache_write: 0 }, peakHours: wbPeakHours },
+    { id: "glm-5.3", name: "GLM-5.3", on: false, rate: 0.79 },
+  ],
+  chosen: [], fetched: new Date(start - 3600e3).toISOString(), agents: [], fallback: [], headers: {},
+  key: { set: false, masked: "" }, keyList: [], balanceToken: { takes: false, set: false }, proxy: "",
+};
 
 function serve(lang) {
-  const providers = { providers: [deepseek], presets: [], excluded: [], gateway: { running: true, window: true } };
+  const providers = { providers: [deepseek, workbuddy], presets: [], excluded: [], gateway: { running: true, window: true } };
   return async (route) => {
     const url = new URL(route.request().url());
     const json = (data) => route.fulfill({ json: data });
@@ -64,7 +75,10 @@ const words = {
   de: { peak: "Spitzenzeit", off: "Nebenzeit", holiday: "außer an chinesischen Feiertagen" },
   ko: { peak: "혼잡", off: "비혼잡", holiday: "중국 공휴일 제외" },
 };
-const keys = ["Peak", "Off-peak", "Peak hours now: billed at {n}× its list price till {time}", "Off-peak now: its list price till {time}", "Peak hours, in your time: {hours}",
+const keys = ["Peak", "Off-peak", "Peak hours now: billed at {n}× its list price till {time}", "Off-peak now: its list price till {time}",
+  "Peak hours now: full credits ({rate}) till {time}", "Off-peak now: half credits ({rate}) till {time}",
+  "Peak hours now: full credits till {time}", "Off-peak now: half credits till {time}",
+  "Peak hours, in your time: {hours}",
   "{hours}, Monday to Friday", "{hours}, Sunday to Thursday", "{hours}, Tuesday to Saturday", "{hours}, except on Chinese public holidays",
   "Off-peak price, the list's or one set here: the Usage page doubles it in the peak hours, in your time {hours}"];
 
@@ -145,6 +159,36 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.waitForFunction(() => /09:00/.test(document.querySelector(".mchip .badge.peak")?.title.split("\n")[0]));
       assert.equal(await tag.textContent(), w.off);
       if (lang === "en") assert.match(await tag.getAttribute("title"), /^Off-peak now: its list price till Mon, Nov 2(,| at) 09:00\n/);
+
+      // WorkBuddy China's DeepSeek models: credit peak hours (0.11× / 0.055×,
+      // 0.51× / 0.255×, Mon-Fri 09:00-12:00 & 14:00-18:00, no holiday clause)
+      await page.clock.setSystemTime(start);
+      await page.locator("#modal .eback").click();
+      await page.locator("#modal").waitFor({ state: "hidden" });
+      await page.locator(".row.provider", { hasText: "WorkBuddy" }).click();
+      await page.waitForFunction(() => document.querySelectorAll(".mchip .badge.peak").length === 2);
+      assert.deepEqual(await tags(), [["deepseek-v4.1-flash", w.peak], ["deepseek-v4-pro", w.peak], ["glm-5.3", null]]);
+      const wbFlash = editor.locator('.mchips .mchip[data-model="deepseek-v4.1-flash"] .badge.peak');
+      const wbPro = editor.locator('.mchips .mchip[data-model="deepseek-v4-pro"] .badge.peak');
+      const wbPeakTitle = await wbFlash.getAttribute("title");
+      assert.match(wbPeakTitle, /0\.11×/);
+      assert.match(wbPeakTitle, /12:00/);
+      assert.match(wbPeakTitle, /09:00–12:00/);
+      assert.match(wbPeakTitle, /14:00–18:00/);
+      assert.ok(!wbPeakTitle.includes(w.holiday), wbPeakTitle);
+      assert.match(await wbPro.getAttribute("title"), /0\.51×/);
+      if (lang === "en") assert.equal(wbPeakTitle, "Peak hours now: full credits (0.11×) till 12:00\nPeak hours, in your time: 09:00–12:00 and 14:00–18:00, Monday to Friday");
+      if (lang === "zh") assert.equal(wbPeakTitle, "现为高峰时段：按原价积分（0.11×）计费，至 12:00\n高峰时段（你的时间）：周一至周五 09:00–12:00和14:00–18:00");
+
+      await page.clock.setSystemTime(utc("2026-10-29T04:00") + 30e3);
+      await page.clock.runFor(30e3);
+      await page.waitForFunction((off) => document.querySelector('.mchip[data-model="deepseek-v4.1-flash"] .badge.peak')?.textContent === off, w.off);
+      const wbOffTitle = await wbFlash.getAttribute("title");
+      assert.match(wbOffTitle, /0\.055×/);
+      assert.match(wbOffTitle, /14:00/);
+      assert.match(await wbPro.getAttribute("title"), /0\.255×/);
+      if (lang === "en") assert.match(wbOffTitle, /^Off-peak now: half credits \(0\.055×\) till 14:00\n/);
+      if (lang === "zh") assert.match(wbOffTitle, /^现为闲时：积分 5 折（0\.055×），至 14:00\n/);
 
       const missing = await page.evaluate(([ks, l]) => l === "en" ? [] : ks.filter((k) => !I18N[l][k]), [keys, lang]);
       assert.deepEqual(missing, [], "every string in this language");

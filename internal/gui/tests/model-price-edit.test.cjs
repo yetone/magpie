@@ -30,6 +30,8 @@ function serve(lang, posts) {
     { id: "model-6", name: "Model 6", on: true, efforts: [], images: false, list: { ...list, peak: "weekdays" }, peakHours: { now: false, hours: [[1, 4], [6, 10]] } },
     // Ollama Cloud's: its own hours, 12:00 to 18:00 UTC (hayden4608 on Discord)
     { id: "model-7", name: "Model 7", on: true, efforts: [], images: false, list: { ...list, peak: "ollama" }, peakHours: { now: false, hours: [[12, 18]] } },
+    // WorkBuddy credit-peak model: its USD list price is not doubled at peak
+    { id: "model-8", name: "Model 8", on: true, efforts: [], images: false, list, peakHours: { now: true, hours: [[1, 4], [6, 10]], credits: true } },
   ];
   const provider = { id: "relay", name: "Relay", icon: "generic", chat: "https://relay.example/v1", responses: "", anthropic: "", models, agents: [], key: { set: true, masked: "sk-…1234" }, ready: true };
   const providers = { providers: [provider], presets: [], excluded: [], gateway: { running: true, window: true } };
@@ -93,6 +95,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const peak = zh ? /闲时价（官方价格或在此设置的价格）/ : /Off-peak price, the list's or one set here/, holiday = zh ? /节假日除外/ : /Chinese public holidays/;
       for (const id of ["model-5", "model-6", "model-7"]) await row(id).locator(".mprice").and(page.locator(zh ? '[title*="闲时价"]' : '[title*="Off-peak price"]')).waitFor();
       assert.doesNotMatch(await row("model-1").locator(".mprice").getAttribute("title"), peak);
+      assert.doesNotMatch(await row("model-8").locator(".mprice").getAttribute("title"), peak);
       assert.match(await row("model-5").locator(".mprice").getAttribute("title"), holiday);
       assert.match(await row("model-6").locator(".mprice").getAttribute("title"), peak);
       assert.doesNotMatch(await row("model-6").locator(".mprice").getAttribute("title"), holiday);
