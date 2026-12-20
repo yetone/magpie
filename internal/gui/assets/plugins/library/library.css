@@ -1126,6 +1126,11 @@ input.lib-setname.lib-routername { width: min(220px, 100%); }
 /* its words wrapped, the hook's name stays beside its glyph: the text's
    whole length is not what the row lays out by */
 .lib-hook > .who { flex-basis: 240px; }
+/* the hooks under their event's heading, a grouped list's (normalcoder_
+   on X): a short label over each card, the first close under the tab's head */
+#view-library .row-head.lib-hookgroup { min-height: 20px; margin: 14px 0 6px; }
+#view-library :is(.lib-hookhead, .lib-bundleonly) + .row-head.lib-hookgroup { margin-top: 4px; }
+#view-library .row-head.lib-hookgroup > .label { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 .lib-hook .lib-hookdesc { font-size: 12px; line-height: 1.45; color: var(--fg); white-space: normal; overflow-wrap: anywhere; margin-top: 1px; }
 .lib-hookedit .lib-hookdescin { width: 100%; box-sizing: border-box; resize: none; font: inherit; font-size: 12.5px; line-height: 1.45; }
 

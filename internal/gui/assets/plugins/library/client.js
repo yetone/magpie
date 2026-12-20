@@ -7310,10 +7310,26 @@ magpie.plugin("library", (ctx) => {
     if (i > 0) return nameOf(h.event.slice(0, i)) + " · " + h.event.slice(i + 1);
     return HOOK_EVENTS().find(([v]) => v === h.event)?.[1] || h.event;
   }
-  function hookLine(h) {
-    let s = hookEventLabel(h);
-    if (h.matcher) s += " · " + (h.event.includes(":") ? h.matcher : (narrowsOf(h.event) || []).find(([v]) => v === h.matcher)?.[1] || h.matcher);
-    return s;
+  // under its event's heading (under), a row says only what the event is
+  // narrowed to, or nothing: the heading says the rest
+  function hookLine(h, under) {
+    const m = h.matcher && (h.event.includes(":") ? h.matcher : (narrowsOf(h.event) || []).find(([v]) => v === h.matcher)?.[1] || h.matcher);
+    if (under) return m || "";
+    return m ? hookEventLabel(h) + " · " + m : hookEventLabel(h);
+  }
+  // The hooks by event, in the order a turn meets them (normalcoder_ on X:
+  // the list grew long), then each agent's own events, by name: [label,
+  // hooks] in their order. One event is one group, drawn as one list.
+  const HOOK_LIFE = ["session-start", "prompt", "before-tool", "after-tool", "turn-end"];
+  function hookGroups(hooks) {
+    const by = new Map();
+    for (const h of hooks) {
+      if (!by.has(h.event)) by.set(h.event, []);
+      by.get(h.event).push(h);
+    }
+    const rank = (ev) => { const i = HOOK_LIFE.indexOf(ev); return i < 0 ? HOOK_LIFE.length + (ev.includes(":") ? 1 : 0) : i; };
+    return [...by].map(([ev, hs]) => [ev, hookEventLabel(hs[0]), hs])
+      .sort(([a, la], [b, lb]) => rank(a) - rank(b) || la.localeCompare(lb) || (a < b ? -1 : a > b ? 1 : 0));
   }
 
   function renderHooks(body) {
@@ -7331,9 +7347,22 @@ magpie.plugin("library", (ctx) => {
         rh.append(removeEveryButton("hooks"));
         body.append(rh);
       }
-      const list = el("div", "list lib-list");
-      list.append(...onlyBundle("hooks", [...hooks]).sort((a, b) => a.name.localeCompare(b.name)).map((h) => hookRow(h, all)));
-      body.append(...bundleBar("hooks"), list);
+      const groups = hookGroups(onlyBundle("hooks", [...hooks]).sort((a, b) => a.name.localeCompare(b.name)));
+      body.append(...bundleBar("hooks"));
+      if (groups.length < 2) {
+        const list = el("div", "list lib-list");
+        list.append(...groups.flatMap(([, , hs]) => hs).map((h) => hookRow(h, all)));
+        body.append(list);
+      } else {
+        for (const [ev, label, hs] of groups) {
+          const gh = el("div", "row-head lib-hookgroup");
+          gh.dataset.event = ev;
+          gh.append(el("span", "label", label));
+          const list = el("div", "list lib-list lib-hookgrouplist");
+          list.append(...hs.map((h) => hookRow(h, all, true)));
+          body.append(gh, list);
+        }
+      }
       if (picking) body.append(pickBar(all));
       const after = el("div", "after-list");
       after.append(button(t("＋ Add hook"), "", () => editHook(null)));
@@ -7365,18 +7394,19 @@ magpie.plugin("library", (ctx) => {
     body.append(...nativeSection("hook"));
   }
 
-  function hookRow(h, all) {
+  function hookRow(h, all, under) {
     const row = el("div", "row lib-row click lib-hook");
     const who = el("div", "who");
     who.append(withPlugin(el("div", "name mono", h.name), h, "hooks"));
     // what it is for, in the user's own words (#2011)
     if (h.description) who.append(el("div", "lib-hookdesc", h.description));
-    who.append(el("div", "sub lib-hookev", hookLine(h)));
+    const line = hookLine(h, under);
+    if (line) who.append(el("div", "sub lib-hookev", line));
     const cmd = el("div", "sub mono lib-hookcmd", h.command);
     cmd.title = h.command;
     who.append(cmd);
     row.append(glyph(GLYPH.hook), who, ...removeAct(() => confirmRemoveHook(h)),
-      agentChips(withGone(all, h.agents, "hooks"), h.agents, chipsChange("hooks/agents", h.name, "hooks", (x) => hookRow(x, all)), { problems: h.problems, blocked: hookBlocked(h), all: true }));
+      agentChips(withGone(all, h.agents, "hooks"), h.agents, chipsChange("hooks/agents", h.name, "hooks", (x) => hookRow(x, all, under)), { problems: h.problems, blocked: hookBlocked(h), all: true }));
     if (picking) return pickRow(row, h.name);
     row.onclick = () => editHook(h);
     row.title = t("Edit {name}", { name: h.name });
