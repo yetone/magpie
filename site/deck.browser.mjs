@@ -104,7 +104,8 @@ async function lit(page, name) {
 }
 // how light the middle of the screen is, 0 to 255, on the card's face in
 // the hand and in the deal's shot alike; and its glare, the share of a
-// wider middle lit near white
+// wider middle lit over 120 (the night card's own moon and blossoms stay
+// under it face on; a glare's veil over its dark sky doesn't)
 async function tone(page) {
   const b64 = (await page.screenshot()).toString("base64");
   return page.evaluate(async (b64) => {
@@ -121,7 +122,7 @@ async function tone(page) {
     const mean = t / (p.length / 4);
     p = box(0.56, 0.44), t = 0;
     const lum = new Float32Array(p.length / 4);
-    for (let i = 0; i < p.length; i += 4) { lum[i / 4] = (p[i] + p[i + 1] + p[i + 2]) / 3; if (lum[i / 4] > 100) t++; }
+    for (let i = 0; i < p.length; i += 4) { lum[i / 4] = (p[i] + p[i + 1] + p[i + 2]) / 3; if (lum[i / 4] > 120) t++; }
     // busy: the share of the middle off the middle's median by more than
     // 12 levels; the bare backdrop, a smooth dark, is near none of it
     const med = Float32Array.from(lum).sort()[lum.length >> 1];
@@ -490,7 +491,7 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
     await ctx.close();
   }
 
-  // a black gold card's sides are black too, as the card page draws them:
+  // a night card's sides are black too, its core's colour, as the card page draws them:
   // held, alone over one bright colour, and turned by a drag until it is
   // narrowest (edge on), the ends of each of its rows are its side (the
   // rest, in perspective, a sliver of a face), and they are dark and have
@@ -505,7 +506,7 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       await page.goto(`${base}/cards?lang=en`, { waitUntil: "load" });
       await page.waitForFunction(() => window.__deck && window.__deck.big.size > 0, null, { timeout: 15000 });
       const i = await page.evaluate(() => window.__deck.cards.findIndex((c) => window.magpieCard.tierOf(c) === "black"));
-      assert.ok(i >= 0, "no black gold card in the deck");
+      assert.ok(i >= 0, "no night card in the deck");
       await page.evaluate((i) => { window.__deck.find(i); window.__deck.take(i); }, i);
       await settle(page);
       await page.waitForFunction(() => window.__deck.state.hand < 2e-4, null, { timeout: 30000, polling: 100 });
@@ -562,7 +563,7 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       await page.mouse.up();
       assert.ok(m.cols < 120, `the card never turned edge on: ${m.cols} columns wide at best`);
       assert.ok(m.n > 1500, `the card's side isn't drawn: ${m.n} px`);
-      assert.ok(m.gold / m.n < 0.03, `the black gold card's side is gold: ${m.gold} of its ${m.n} px`);
+      assert.ok(m.gold / m.n < 0.03, `the night card's side is gold: ${m.gold} of its ${m.n} px`);
       console.log(`ok ${name} (${m.cols} px wide, ${m.gold} of ${m.n} px gold, brightest ${m.light})`);
     } catch (e) {
       fails++;
@@ -571,9 +572,9 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
     await ctx.close();
   }
   // a pile is layers: two cards lying one on the other never share a
-  // depth, or their sides fight, and a black gold card in the pile shows
+  // depth, or their sides fight, and a night card in the pile shows
   // the gold of the ones over and under it. Both books, wide and narrow,
-  // after turning a few pages, and a shot of a black gold card on top
+  // after turning a few pages, and a shot of a night card on top
   for (const width of [1280, 390]) {
     const name = `${ename}-${width}-pile-layers`;
     runs++;
@@ -584,7 +585,7 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       await page.goto(`${base}/cards?lang=en`, { waitUntil: "load" });
       await page.waitForFunction(() => window.__deck && window.__deck.big.size > 0, null, { timeout: 15000 });
       const i = await page.evaluate(() => { const d = window.__deck, t = (k) => window.magpieCard.tierOf(d.cards[k]); for (let k = 8; k < d.cards.length - 1; k++) if (t(k) === "black" && t(k + 1) !== "black") return k; return -1; });
-      assert.ok(i >= 0, "no black gold card over another in the deck");
+      assert.ok(i >= 0, "no night card over another in the deck");
       await page.evaluate((i) => window.__deck.find(i), i);
       await settle(page);
       // every card in sight lies in its place, at its size: one still
@@ -622,7 +623,7 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       }, i);
       assert.ok(bad.n > 20, `the piles aren't drawn: ${bad.n} cards`);
       assert.equal(bad.out.length, 0, `cards lying one on another share a depth: ${bad.out.length} pairs, e.g. ${JSON.stringify(bad.out.slice(0, 3))}`);
-      // the black gold card on top shows a side of its own, not a hair
+      // the night card on top shows a side of its own, not a hair
       assert.ok(bad.top > 0.99, `the card on top is ${bad.top.toFixed(2)} of a card thick`);
       // nor does the face of one under it show out from under its side
       assert.ok(bad.peek < 1e-4, `a card under the one on top shows ${(bad.peek * 100).toFixed(2)}% of a card past its edge`);
@@ -850,7 +851,6 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       for (const o of [0.25, 0.5, 0.75]) {
         await at(d.land + d.wait + o * d.orbit);
         go.push(await rest());
-        if (o === 0.25) glare.push((await tone(page)).glare);
         if (shots) await page.screenshot({ path: `${shots}/${name}-round-${o}.png` });
       }
       await at(d.land + d.wait + d.orbit + 0.3);
@@ -878,12 +878,14 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       assert.ok(shot.face > 0.9, `the card doesn't face the camera: ${shot.face}`);
       assert.ok(shot.fov < before.fov - 1, `the camera didn't narrow: ${shot.fov}`);
       // lit as in the hand: the room's light off its face doesn't wash the
-      // metal and the foil out to grey
+      // night card's dark print out to grey
       const got = await tone(page), shotTone = got.mean;
       glare.push(got.glare);
       console.log(`  ${name}: face ${shotTone.toFixed(1)} in the shot, ${handTone.toFixed(1)} in the hand; glare ${glare.map((g) => g.toFixed(3))}, ${hand.glare.toFixed(3)} in the hand`);
-      // close up, the key light's glare isn't a white blot on its face
-      assert.ok(Math.max(...glare) < 0.05, `the key light's glare sits on the card's face: ${glare.map((g) => g.toFixed(3))} at the stop, a quarter round and in the shot`);
+      // close up, the key light's glare isn't a veil on its face (not a
+      // quarter round: there the night card's moon faces the key light and
+      // is lit full, paint as bright as any glare)
+      assert.ok(Math.max(...glare) < 0.05, `the key light's glare sits on the card's face: ${glare.map((g) => g.toFixed(3))} at the stop and in the shot`);
       // nor its lacquer's mirror of the room a milky veil over the black:
       // close up, the black card is darker than in the hand
       assert.ok(shotTone < handTone * 0.5, `the card's face is washed out in the shot: ${shotTone.toFixed(1)}, ${handTone.toFixed(1)} in the hand`);

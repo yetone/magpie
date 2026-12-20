@@ -1,7 +1,7 @@
 // usemagpie.ai/cards: every contributor's card in one deck, in WebGL
 // (cards.js deckPage serves the page; deck/build.mjs bundles this, with
-// three, into public/deck.js). Each card is a thin black metal plate with
-// card.js's own two sides (window.magpieCard), laid out four ways, and one
+// three, into public/deck.js). Each card is a gift card, its edge the
+// colour of its core, with card.js's own two sides (window.magpieCard), laid out four ways, and one
 // picked up to turn in the hand.
 //
 // Thousands of cards: every side is drawn small, without its picture,
@@ -159,13 +159,14 @@ function start(cards, renderer, canvas, MC, bird) {
   // the lights light both passes (FRONT, below)
   for (const l of [key, amb]) { l.layers.enableAll(); scene.add(l); }
 
-  // each finish's edge: platinum's and gold's bright metal, black gold's
-  // black, as an anodized card's sides are (card.js light() for the page's)
+  // each card's edge: the colour of its core, black for night, off-white
+  // for every other edition (card.js EDITION core, for the page's)
   const lin = (hex) => new THREE.Color(hex).toArray().map((v) => v.toFixed(4)).join(", ");
-  const RIM = { plat: 0xb4b5ba, black: 0x222224, gold: 0xb8955a };
+  const core = (ed) => new THREE.Color().setRGB(...MC.EDITION[ed].core.map((v) => v / 255), THREE.SRGBColorSpace).getHex();
+  const RIM = { plat: core("snow"), black: core("night"), gold: core("sand") };
   const TIER = { plat: 0, black: 1, gold: 2 };
   // per card: its two cells, how lit (1 = as is, lower = dimmed), and its
-  // finish (card.js tierOf: 0 platinum, 1 black gold, 2 gold), for its edge
+  // tier (card.js tierOf: 0 snow, 1 night, 2 a season), for its edge
   const aCell = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4);
   const aTier = new THREE.InstancedBufferAttribute(new Float32Array(N).map((_, i) => TIER[MC.tierOf(cards[i])]), 1);
   const aShade = new THREE.InstancedBufferAttribute(new Float32Array(N).fill(1), 1);
@@ -188,7 +189,7 @@ function start(cards, renderer, canvas, MC, bird) {
       s.fragmentShader = s.fragmentShader
         .replace("#include <common>", "#include <common>\nvarying float vShade;\nvarying float vTier;")
         .replace("#include <dithering_fragment>", "gl_FragColor.rgb *= vShade;\n#include <dithering_fragment>");
-      // the edge in its card's metal
+      // the edge in its card's core
       if (!side) s.fragmentShader = s.fragmentShader.replace("vec4 diffuseColor = vec4( diffuse, opacity );", `vec4 diffuseColor = vec4( vTier > 1.5 ? vec3(${lin(RIM.gold)}) : vTier > .5 ? vec3(${lin(RIM.black)}) : vec3(${lin(RIM.plat)}), opacity );`);
     };
     m.customProgramCacheKey = () => "deck-" + side;
@@ -197,7 +198,7 @@ function start(cards, renderer, canvas, MC, bird) {
   const COAT = 0.8, COAT1 = 0.25;
   const faceMat = (map) => new THREE.MeshPhysicalMaterial({ map, roughness: 0.55, metalness: 0.1, clearcoat: COAT, clearcoatRoughness: 0.3 });
   const mFront = faceMat(atlas), mBack = faceMat(atlas);
-  const mRim = new THREE.MeshPhysicalMaterial({ color: 0xb4b5ba, metalness: 1, roughness: 0.28 });
+  const mRim = new THREE.MeshPhysicalMaterial({ color: RIM.plat, metalness: 0, roughness: 0.6 });
   patch(mFront, "xy"); patch(mBack, "zw"); patch(mRim, "");
   const mesh = new THREE.InstancedMesh(geo, [mFront, mBack, mRim], N);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -254,21 +255,9 @@ function start(cards, renderer, canvas, MC, bird) {
       t.anisotropy = aniso;
       return t;
     });
-    // which of each side is foil (card.js's foil), for the foil's light
-    const mw = Math.min(w, 1024), mk = mw / a.W;
-    const mask = MC.GLSL ? [0, 1].map((s) => {
-      const cv = document.createElement("canvas");
-      cv.width = mw; cv.height = Math.round((mw * a.H) / a.W);
-      const x = cv.getContext("2d");
-      x.setTransform(mk, 0, 0, mk, 0, 0);
-      a.foil(x, s);
-      const t = new THREE.CanvasTexture(cv);
-      t.anisotropy = aniso;
-      return t;
-    }) : [];
     const was = big.get(i);
-    if (was) { big.delete(i); area -= was.w * was.w; for (const t of [...was.tex, ...was.mask]) t.dispose(); }
-    big.set(i, { w, tex, mask, a });
+    if (was) { big.delete(i); area -= was.w * was.w; for (const t of was.tex) t.dispose(); }
+    big.set(i, { w, tex, a });
     area += w * w;
     // the oldest go first; one on the screen is kept, and moved to the end
     for (let n = big.size; (big.size > BIG || area > AREA) && n > 0; n--) {
@@ -276,7 +265,7 @@ function start(cards, renderer, canvas, MC, bird) {
       big.delete(j);
       if (pool.some((m) => m.userData.i === j)) { big.set(j, o); continue; }
       area -= o.w * o.w;
-      for (const t of [...o.tex, ...o.mask]) t.dispose();
+      for (const t of o.tex) t.dispose();
     }
     return true;
   }
@@ -284,49 +273,9 @@ function start(cards, renderer, canvas, MC, bird) {
   plain.deleteAttribute("aCell"); plain.deleteAttribute("aShade");
   const blank = new THREE.DataTexture(new Uint8Array([13, 13, 15, 255]), 1, 1);
   blank.needsUpdate = true;
-  // a full-size card's foil: card.js's light over its face, the eye and
-  // the key light given in that side's own units (as card.js's lights)
-  function foiled(m) {
-    const u = { uFoil: { value: blank }, uEye: { value: new THREE.Vector3() }, uLit: { value: new THREE.Vector3() }, uCa: { value: new THREE.Vector2() }, uCb: { value: new THREE.Vector2() }, uSize: { value: new THREE.Vector2(1000, 631) }, uOn: { value: 0 }, uMetal: { value: 0 } };
-    m.userData.foil = u;
-    if (!MC.GLSL) return m;
-    m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, u);
-      s.fragmentShader = s.fragmentShader
-        .replace("#include <common>", "#include <common>\nuniform sampler2D uFoil;\nuniform vec3 uEye, uLit;\nuniform vec2 uCa, uCb, uSize;\nuniform float uOn, uMetal;\n" + MC.GLSL)
-        .replace("#include <tonemapping_fragment>", "#ifdef USE_MAP\nif (uOn > .5) { vec3 fc = foilLight(texture2D(uFoil, vMapUv), vec2(vMapUv.x, 1. - vMapUv.y) * uSize, uEye, uLit, uCa, uCb, uMetal); gl_FragColor.rgb += fc * fc * diffuse; }\n#endif\n#include <tonemapping_fragment>");
-    };
-    m.customProgramCacheKey = () => "deck-foil";
-    return m;
-  }
-  const inv = new THREE.Matrix4(), eyeV = new THREE.Vector3(), litV = new THREE.Vector3();
-  // a full-size card's foil, lit for where its matrix has it now
-  function foilAt(m, got) {
-    if (!got.mask.length) return;
-    inv.copy(m.matrix).invert();
-    for (const s of [0, 1]) {
-      const u = m.material[s].userData.foil, a = got.a;
-      u.uFoil.value = got.mask[s];
-      u.uOn.value = 1;
-      u.uMetal.value = a.K.metal;
-      sideUnits(u.uEye.value, camera.position, s, a);
-      sideUnits(u.uLit.value, key.position, s, a);
-      u.uCa.value.fromArray(a.SEAL);
-      u.uCb.value.fromArray(a.ROS[s]);
-      u.uSize.value.set(a.W, a.H);
-    }
-  }
-  // where p (world) is to side s of a card with matrix mw, in card units:
-  // from its top left, y down, z out of that side
-  function sideUnits(out, p, s, a) {
-    out.copy(p).applyMatrix4(inv);
-    if (s) out.x = -out.x, out.z = -out.z;
-    const k = a.W / CW;
-    return out.set((out.x + CW / 2) * k, (CH / 2 - out.y) * k, out.z * k);
-  }
   const POOL = 12;
   const pool = Array.from({ length: POOL }, () => {
-    const m = new THREE.Mesh(plain, [foiled(faceMat(blank)), foiled(faceMat(blank)), mRim.clone()]);
+    const m = new THREE.Mesh(plain, [faceMat(blank), faceMat(blank), mRim.clone()]);
     m.material[2].onBeforeCompile = () => {};
     m.material[2].customProgramCacheKey = () => "rim";
     m.matrixAutoUpdate = false;
@@ -342,7 +291,7 @@ function start(cards, renderer, canvas, MC, bird) {
   const S = new Float32Array(N).fill(1), SH = new Float32Array(N).fill(0);
   // how thick, of T: a card in a pile is as thick as its place in it, so
   // its side never shares the depth of the ones over and under it (the
-  // sides would fight, and a black gold card's would show their gold)
+  // sides would fight, and a night card's would show their gold)
   const TH = new Float32Array(N).fill(1);
   const due = new Float32Array(N); // when a card starts toward a new layout
   const pin = new Uint8Array(N); // 1: in its place, moving with its layout
@@ -638,7 +587,7 @@ function start(cards, renderer, canvas, MC, bird) {
   // punches in and shakes once, a ring runs out from behind it, and it
   // locks into place with one shiver. Then, the card still, the camera
   // goes once round it, rising a little over its far side, and holds
-  // before its face, a light passing over its foil. A touch (or Space)
+  // before its face, a light passing over it. A touch (or Space)
   // ends it: the camera comes back and the card to the hand; Escape puts
   // it back in the deck. Never with reduced motion.
   const V3 = () => new THREE.Vector3();
@@ -835,8 +784,8 @@ function start(cards, renderer, canvas, MC, bird) {
     // a light passes over it from the stop, right to left
     deal.lx = mix(1.25, -0.2, clamp((tau + 0.15) / 1.8, 0, 1));
     // seen from below, its face would mirror the room's bright ceiling and
-    // go flat grey: the room dims as the reflection turns up, so the metal
-    // and the foil show, as in the hand
+    // go flat grey: the room dims as the reflection turns up, so its
+    // colours show, as in the hand
     dc.h.set(0, 0, 1).applyQuaternion(dc.q);
     dc.o.subVectors(dc.p, camera.position).normalize();
     const up = clamp((dc.o.y - 2 * dc.o.dot(dc.h) * dc.h.y - 0.05) / 0.17, 0, 1);
@@ -1178,7 +1127,7 @@ function start(cards, renderer, canvas, MC, bird) {
     const turn = sm.q.angleTo(Q[i]);
     if (turn < SMEAR) return false;
     const k = clamp(Math.ceil(turn / 0.14), 2, SUBS);
-    const m = pool.find((x) => x.visible && x.userData.i === i) || one, got = m === one ? null : big.get(i);
+    const m = pool.find((x) => x.visible && x.userData.i === i) || one;
     // what else is in the pass (the dust) as it is
     m.layers.set(BLUR);
     renderer.render(scene, camera);
@@ -1195,14 +1144,14 @@ function start(cards, renderer, canvas, MC, bird) {
       cardAt(Math.max(0, t - (dt * j) / k), sm.p, sm.q);
       tmpM.compose(P[i], sm.q, tmpV.set(S[i], S[i], S[i] * TH[i]));
       if (m === one) { one.setMatrixAt(0, tmpM); one.instanceMatrix.needsUpdate = true; }
-      else { m.matrix.copy(tmpM); m.matrixWorldNeedsUpdate = true; if (got) foilAt(m, got); }
+      else { m.matrix.copy(tmpM); m.matrixWorldNeedsUpdate = true; }
       renderer.clearDepth();
       renderer.render(scene, camera);
     }
     m.material.forEach((x, n) => { [x.blending, x.blendSrc, x.blendDst, x.blendAlpha] = sm.keep[n]; });
     tmpM.compose(P[i], Q[i], tmpV.set(S[i], S[i], S[i] * TH[i]));
     if (m === one) { one.setMatrixAt(0, tmpM); one.instanceMatrix.needsUpdate = true; }
-    else { m.matrix.copy(tmpM); m.matrixWorldNeedsUpdate = true; if (got) foilAt(m, got); }
+    else { m.matrix.copy(tmpM); m.matrixWorldNeedsUpdate = true; }
     m.layers.set(FRONT);
     renderer.setRenderTarget(null);
     renderer.setClearColor(cc, ca);
@@ -1449,7 +1398,6 @@ function start(cards, renderer, canvas, MC, bird) {
       m.userData.i = i;
       m.matrix.compose(P[i], Q[i], tmpV.set(S[i], S[i], S[i] * TH[i]));
       m.matrixWorldNeedsUpdate = true;
-      foilAt(m, got);
       m.material[2].color.setHex(RIM[got.a.tier]);
       const sh = Math.min(1, SH[i]);
       m.material[0].color.setScalar(sh); m.material[1].color.setScalar(sh);

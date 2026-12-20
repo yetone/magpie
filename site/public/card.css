@@ -1,12 +1,14 @@
 /* A contributor's card, usemagpie.ai/c/<id> (cards.js, card.js) */
-/* the band the card lies on, in either theme: the link preview's ground,
-   dark graphite with the card's rosette (card.js draws it in .cc-pattern) */
-.cc-show { position: relative; background: #1e1e24; overflow: hidden; }
-.cc-pattern { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+/* the band the card lies on: a quiet stone, the link preview's ground
+   (card.js GROUND), and a warm dark one in the dark theme */
+.cc-show { --cc-ground: #e8e6e1; --cc-link: #6f6c66; --cc-hover: #1d1c1a; --cc-drop: rgba(40, 34, 26, .34); position: relative; background: var(--cc-ground); overflow: hidden; }
+:root[data-theme="dark"] .cc-show { --cc-ground: #1d1c1a; --cc-link: #a19c93; --cc-hover: #f1eee8; --cc-drop: rgba(0, 0, 0, .6); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .cc-show { --cc-ground: #1d1c1a; --cc-link: #a19c93; --cc-hover: #f1eee8; --cc-drop: rgba(0, 0, 0, .6); }
+}
 .cc-top { position: relative; max-width: 760px; margin: 0 auto; padding: 22px 24px 0; }
-.cc-top a { display: inline-flex; align-items: center; gap: 8px; color: #a4a4a9; text-decoration: none; font-size: 14px; font-weight: 500; transition: color .15s ease; }
-.cc-top a:hover { color: #ececee; }
-.cc-top .bird { filter: invert(1); }
+.cc-top a { display: inline-flex; align-items: center; gap: 8px; color: var(--cc-link); text-decoration: none; font-size: 14px; font-weight: 500; transition: color .15s ease; }
+.cc-top a:hover { color: var(--cc-hover); }
 .cc { max-width: 760px; width: 100%; margin: 0 auto; padding: 28px 24px 72px; box-sizing: border-box; }
 .cc-stage { position: relative; display: flex; justify-content: center; padding: 44px 24px 52px; perspective: 1600px; animation: cc-in .3s cubic-bezier(.23, 1, .32, 1); }
 .cc-stage[hidden] { display: none; }
@@ -30,14 +32,14 @@
    as it lifts to turn (card.js sets --sx, --lift). Held close under the
    card, so it fades out above the buttons. It lies on the stage, flat,
    outside the card's 3D: inside it, a card turning through its plane
-   went behind its own shadow, a black band across platinum and gold.
+   went behind its own shadow, a black band across the card.
    Placed by the card's width (--cw, as .cc-card's) */
 .cc-ground {
   --cw: min(500px, 100% - 48px);
   position: absolute; left: 50%; top: 44px;
   width: calc(var(--cw) * .86); aspect-ratio: 860 / 536;
   margin: calc(var(--cw) * .0883) 0 0 calc(var(--cw) * -.43);
-  border-radius: 8% / 14%; background: rgba(0, 0, 0, .7); filter: blur(16px);
+  border-radius: 8% / 14%; background: var(--cc-drop); filter: blur(18px);
   transform: scaleX(var(--sx, 1)); opacity: calc(1 - var(--lift, 0) * .35);
   pointer-events: none;
 }
@@ -45,39 +47,31 @@
 .cc-flip { position: absolute; inset: 0; transform-style: preserve-3d; }
 .cc-face, .cc-edge { position: absolute; inset: 0; border-radius: 3.8% / 6.02%; }
 .cc-face {
-  overflow: hidden; background: #0b0b0c;
+  overflow: hidden;
   -webkit-backface-visibility: hidden; backface-visibility: hidden;
-  /* the bevel: a lit top rim, a darker bottom one */
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), inset 0 -1px 0 rgba(0, 0, 0, .5);
+  /* the cut edge: a faint lit top, a faint darker foot */
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 -1px 0 rgba(0, 0, 0, .12);
 }
 .cc-face canvas { display: block; width: 100%; height: 100%; }
 /* WebKit lays a canvas, and what is drawn over it, in layers of their own
    that the face's rounded overflow doesn't clip, so each is rounded too */
 .cc-face > * { border-radius: inherit; }
-/* the side's foil lit as the card is turned (card.js holo): light only,
-   added over the side, so where there is no foil it adds nothing */
-.cc-face .cc-foil { position: absolute; inset: 0; mix-blend-mode: screen; pointer-events: none; }
-/* each finish's metal under its drawing (card.js FINISH) */
-.cc-plat .cc-face { background: #d3d5d9; }
-.cc-gold .cc-face { background: #c9a967; }
-/* the card's thickness: slices of metal between the faces, lit by how far
-   the card has turned toward the light (--edge) */
-.cc-edge { background: var(--edge, #2a2a2e); transform: translateZ(calc(var(--t) * var(--z, 0))); }
-.cc-front { transform: translateZ(var(--t)); }
+/* the card's thickness: slices of its core between the faces, lit by how
+   far the card has turned toward the light (--edge) */
+.cc-edge { background: var(--edge, #ecebe7); transform: translateZ(calc(var(--t) * var(--z, 0))); }
+.cc-front { transform: translateZ(var(--t)); background: var(--sky, #111); }
 /* WebKit puts each canvas in a layer of its own that ignores its face's
    backface-visibility, so the side turned away is hidden too (card.js
    swaps them as the card passes edge-on) */
-.cc-back { transform: rotateY(180deg) translateZ(var(--t)); visibility: hidden; }
+.cc-back { transform: rotateY(180deg) translateZ(var(--t)); visibility: hidden; background: var(--paper, #111); }
 .cc-past .cc-back { visibility: visible; }
 .cc-past .cc-front { visibility: hidden; }
 /* each face's light as it turns: a shade as it faces away from the light,
    a glare crossing it where the light glances off (--dim, --glare, --gx) */
 .cc-shade, .cc-glare { position: absolute; inset: 0; pointer-events: none; }
-/* the shade is the metal's own, deep: black would turn gold and platinum
-   a dirty grey as they face away */
-.cc-shade { background: #000; opacity: var(--dim, 0); }
-.cc-plat .cc-shade { background: #3c3f46; }
-.cc-gold .cc-shade { background: #3d2c0d; }
+/* the shade is the print's own deep ink (card.js --shade): black would
+   turn a light card a dirty grey as it faces away */
+.cc-shade { background: var(--shade, #000); opacity: var(--dim, 0); }
 .cc-glare {
   opacity: var(--glare, 0); mix-blend-mode: screen;
   background: linear-gradient(105deg, rgba(255, 255, 255, 0) calc(var(--gx, 50%) - 22%), rgba(255, 255, 255, .5) var(--gx, 50%), rgba(255, 255, 255, 0) calc(var(--gx, 50%) + 22%));

@@ -75,9 +75,9 @@ async function fakePictures(ctx) {
   await ctx.route(/^https:\/\/pbs\.twimg\.com\//, (r) => r.fulfill({ status: 404, body: "" }));
 }
 
-// one of each finish (card.js tierOf): black gold at ten lines or more,
-// platinum at three, gold below. The CJK one is found by what it needs,
-// a Chinese name and id on a platinum card, not by name: 小八 was it until
+// one of each tier (card.js tierOf): night at ten lines or more, snow
+// at three, a season below. The CJK one is found by what it needs, a
+// Chinese name and id on a snow card, not by name: 小八 was it until
 // b751729b6a joined them to isdoge
 const GH = all.get("xiaozhu1337"), XP = all.get("tmr11235"), CJK = [...all.values()].find((c) => /^[\u3400-\u9fff]+$/.test(c.id) && c.name === c.id && !c.count && c.lines.length >= 3 && c.lines.length < 10);
 const GOLD = [...all.values()].find((c) => c.github && c.lines.length === 1 && !c.count);
@@ -135,92 +135,63 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
           // rounded overflow, and on iPad the foil showed square black corners
           const square = await page.$$eval(".cc-face > *", (els) => els.filter((el) => getComputedStyle(el).borderTopLeftRadius !== getComputedStyle(el.parentElement).borderTopLeftRadius).map((el) => el.className || el.tagName));
           assert.deepEqual(square, [], "a layer of a face isn't rounded as the face is");
-          const foilCorner = await page.$eval(".cc-front .cc-foil", (f) => {
-            const cv = document.createElement("canvas");
-            cv.width = f.width; cv.height = f.height;
-            const x = cv.getContext("2d");
-            x.drawImage(f, 0, 0);
-            return Array.from(x.getImageData(2, 2, 1, 1).data);
-          }).catch(() => null);
-          if (foilCorner) assert.equal(foilCorner[3], 0, `the foil isn't clear past the round corner: ${foilCorner}`);
           // the shadow lies flat on the stage, outside the card's 3D: inside
           // it, the turning card passed through its plane and went behind it,
-          // a black band across a platinum or gold card mid-turn
+          // a black band across a light card mid-turn
           assert.ok(await page.evaluate(() => !document.querySelector(".cc-card .cc-ground") && !!document.querySelector(".cc-stage > .cc-ground")), "the card's shadow is inside its 3D");
-          // its finish: the card says which, and its body is that metal
+          // its tier and edition: the card says which, and its front is
+          // that edition's sky above the moon and the lettering
           assert.ok(await page.$eval(".cc-card", (el, t) => el.classList.contains("cc-" + t), tier), `not a ${tier} card`);
-          const K = await page.evaluate((t) => { const k = window.magpieCard.FINISH[t]; return { body: k.body, chip: k.chip[0] }; }, tier);
+          const ed = await page.evaluate(() => [...document.querySelector(".cc-card").classList].map((c) => c.slice(3)).find((c) => c in window.magpieCard.EDITION));
+          assert.ok(ed, "the card names no edition");
+          if (tier === "black") assert.equal(ed, "night");
+          if (tier === "plat") assert.equal(ed, "snow");
+          const K = await page.evaluate((e) => window.magpieCard.EDITION[e], ed);
           const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
           const near = (px, h, d) => rgb(h).every((v, i) => Math.abs(px[i] - v) <= d);
-          const bodyPx = await pixel(page, ".cc-front canvas", 500, 20);
-          assert.ok(near(bodyPx, K.body, 40) && bodyPx[3] === 255, `the body isn't ${tier} metal (${K.body}): ${bodyPx}`);
-          // black gold's rim is black, as its anodizing goes round the edge:
-          // the bevel's hairline catches white light, not gold
-          if (tier === "black") {
-            for (const x of [300, 500, 700]) {
-              const rim = await pixel(page, ".cc-front canvas", x, 1.5);
-              assert.ok(rim[0] - rim[2] <= 2, `the black card's rim is gold at ${x}: ${rim}`);
-            }
-          }
-          // the foil's rainbow is the seal's, a hologram's; everywhere else
-          // it is mostly the metal's own light, the spectrum only showing
-          // through: past the seal, no point of it has green or blue over
-          // red by more than about half what the seal has
-          const hue = await page.$eval(".cc-front .cc-foil", (f) => {
-            const cv = document.createElement("canvas");
-            cv.width = f.width; cv.height = f.height;
-            const x = cv.getContext("2d");
-            x.drawImage(f, 0, 0);
-            const d = x.getImageData(0, 0, cv.width, cv.height).data;
-            // the seal (card.js SEAL, in a side's 1000 units)
-            const k = cv.width / 1000, [sx, sy, sr] = [876, 219, 60].map((v) => v * k);
-            let out = 0, seal = 0;
-            for (let i = 0; i < d.length; i += 4) {
-              if (!d[i + 3]) continue;
-              const p = i / 4, px = p % cv.width, py = Math.floor(p / cv.width);
-              const v = Math.max(d[i + 1] - d[i], d[i + 2] - d[i]);
-              if (Math.hypot(px - sx, py - sy) <= sr + 2 * k) seal = Math.max(seal, v);
-              else out = Math.max(out, v);
-            }
-            return { out, seal };
-          }).catch(() => null);
-          if (hue !== null) {
-            assert.ok(hue.out <= hue.seal * 0.6, `the foil past the seal is as coloured as the seal: ${hue.out} of ${hue.seal}`);
-            assert.ok(hue.seal >= 40, `the seal's foil shows no hologram's colours: ${hue.seal}`);
-          }
-          // the picture: GitHub's in its colours (the fake is red), X's a letter
-          const face = await pixel(page, ".cc-front canvas", 64 + 22, 176 + 12);
+          const skyPx = await pixel(page, ".cc-front canvas", 500, 20);
+          assert.ok(near(skyPx, K.sky, 6) && skyPx[3] === 255, `the front isn't ${ed}'s sky (${K.sky}): ${skyPx}`);
+          // the picture, on the back: GitHub's in its colours (the fake is
+          // red), X's a letter on the paper
+          const face = await pixel(page, ".cc-back canvas", 64 + 20, 148 + 20);
           if (who.github) assert.ok(face[0] > 140 && face[0] > 2.5 * face[1] && face[0] > 2.5 * face[2], `the picture isn't drawn in its colours: ${face}`);
-          else assert.ok(near(face, K.chip, 40), `a missing picture isn't left as the chip (${K.chip}): ${face}`);
+          else assert.ok(near(face, K.paper, 40), `a missing picture isn't left as the paper (${K.paper}): ${face}`);
           // everything credited is listed as text
           assert.equal(await page.locator(".cc-list li").count(), who.lines.length);
           if (shots) await page.screenshot({ path: `${shots}/${ename}-${width}-${lang}-${who.id}-front.png` });
-          // which side the screen shows: the front's wordmark is light where
-          // the back's stripe is dark, either way round
+          // which side the screen shows: the shot of the card, side by side
+          // with the page's own drawings of the front, the front mirrored
+          // and the back, is nearest the one it shows
           let sides = 0;
           const side = async () => {
             const shot = (await page.locator(".cc-card").screenshot(shots ? { path: `${shots}/${ename}-${width}-${lang}-${who.id}-side${++sides}.png` } : {})).toString("base64");
-            return page.evaluate(async ([b64, body]) => {
+            return page.evaluate(async (b64) => {
               const im = new Image();
               im.src = "data:image/png;base64," + b64;
               await im.decode();
-              const cv = document.createElement("canvas");
-              cv.width = im.width; cv.height = im.height;
-              const x = cv.getContext("2d");
-              x.drawImage(im, 0, 0);
-              let l = 0, r = 0, all = 0;
-              for (const [x0, x1] of [[0.13, 0.3], [0.7, 0.87]]) {
-                const d = x.getImageData(Math.round(im.width * x0), Math.round(im.height * 0.11), Math.round(im.width * (x1 - x0)), Math.round(im.height * 0.06)).data;
+              const gw = 100, gh = 63;
+              const grid = (draw) => {
+                const cv = document.createElement("canvas");
+                cv.width = gw; cv.height = gh;
+                const x = cv.getContext("2d");
+                draw(x);
+                return x.getImageData(0, 0, gw, gh).data;
+              };
+              const seen = grid((x) => x.drawImage(im, 0, 0, gw, gh));
+              const f = document.querySelector(".cc-front canvas"), b = document.querySelector(".cc-back canvas");
+              const ways = {
+                front: grid((x) => x.drawImage(f, 0, 0, gw, gh)),
+                "mirrored front": grid((x) => { x.translate(gw, 0); x.scale(-1, 1); x.drawImage(f, 0, 0, gw, gh); }),
+                back: grid((x) => x.drawImage(b, 0, 0, gw, gh)),
+              };
+              const off = (d) => {
                 let n = 0;
-                all = d.length / 4;
-                for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] + d[i + 1] + d[i + 2] - body) > 240) n++;
-                if (x0 < 0.5) l = n; else r = n;
-              }
-              // the back's stripe fills both on a light card (on black
-              // gold it is as dark as the body), the wordmark is a few strokes
-              if (l > all * 0.6 && r > all * 0.6) return "back";
-              return l > 20 ? "front" : r > 20 ? "mirrored front" : "back";
-            }, [shot, rgb(K.body).reduce((a, b) => a + b)]);
+                // the corners, past the round, are left out
+                for (let i = 0; i < d.length; i += 4) if (d[i + 3] === 255) n += Math.abs(d[i] - seen[i]) + Math.abs(d[i + 1] - seen[i + 1]) + Math.abs(d[i + 2] - seen[i + 2]);
+                return n;
+              };
+              return Object.entries(ways).map(([k, d]) => [k, off(d)]).sort((a, b) => a[1] - b[1])[0][0];
+            }, shot);
           };
           let seen = await side();
           assert.equal(seen, "front", `at first the screen shows the ${seen}`);
@@ -275,8 +246,8 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
           assert.ok(Math.max(...fr.map((f) => f.glareFront)) > 0.15, "no glare crosses the front");
           assert.ok(Math.min(...fr.map((f) => f.sx)) < 0.5, "the shadow doesn't narrow");
           assert.ok(Math.max(...fr.map((f) => f.lift)) > 10, "the card doesn't lift to turn");
-          // and its thickness, seen as it turns, is black too
-          if (tier === "black") {
+          // and its thickness, seen as it turns, is the night card's black
+          if (ed === "night") {
             const sides = fr.map((f) => (f.edge.match(/\d+/g) || []).map(Number)).filter((c) => c.length === 3);
             assert.ok(sides.length && sides.every((c) => Math.max(...c) <= 70 && Math.max(...c) - Math.min(...c) <= 6), `the black card's edge isn't black: ${[...new Set(fr.map((f) => f.edge))].slice(0, 4)}`);
           }
@@ -314,8 +285,9 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
             return { corners: [at(4, 4), at(cv.width - 5, 4), at(4, cv.height - 5), at(cv.width - 5, cv.height - 5)],
               left: Array.from({ length: 600 }, (_, i) => at(100, 20 + i * 4)[1]) };
           }, file.toString("base64"));
-          for (const px of saved.corners) assert.ok(px[3] === 255 && px.slice(0, 3).every((v) => v >= 24 && v <= 46), `the saved picture's corner is not the ground: ${px}`);
-          assert.ok(Math.max(...saved.left) - Math.min(...saved.left) >= 3, `the saved picture's ground carries no rosette: ${Math.min(...saved.left)}..${Math.max(...saved.left)}`);
+          const G = await page.evaluate(() => window.magpieCard.GROUND);
+          for (const px of saved.corners) assert.ok(px[3] === 255 && near(px, G, 3), `the saved picture's corner is not the ground (${G}): ${px}`);
+          assert.ok(Math.max(...saved.left) - Math.min(...saved.left) <= 2, `the saved picture's ground isn't plain: ${Math.min(...saved.left)}..${Math.max(...saved.left)}`);
           if (shots && width === 1280) await (await import("node:fs/promises")).writeFile(`${shots}/${ename}-${lang}-${who.id}-saved.png`, file);
           // copies its link
           if (ename === "chromium") {
@@ -418,21 +390,9 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
           if (shots && !withIt.equals(without)) await writeFile(`${shots}/${ename}-${width}-${theme}-shadow-${how.replace(" ", "-")}.png`, withIt);
           assert.ok(withIt.equals(without), `the card's shadow falls on the buttons ${how}`);
         }
-        // the card lies on the link preview's ground in either theme: dark
-        // graphite cut with the rosette, all round the card and wide as the
-        // window
-        const band = await page.evaluate(() => {
-          const cv = document.querySelector(".cc-pattern"), b = cv.getBoundingClientRect();
-          const x = cv.getContext("2d"), k = cv.width / b.width;
-          const at = (px, py) => Array.from(x.getImageData(Math.round(px * k), Math.round(py * k), 1, 1).data);
-          const s = document.querySelector(".cc-stage").getBoundingClientRect(), c = document.querySelector(".cc-card").getBoundingClientRect();
-          return { w: b.width, top: b.top, bottom: b.bottom, stage: [s.top, s.bottom], corner: at(3, 3),
-            ring: Array.from({ length: 300 }, (_, i) => at(4 + i * ((b.width - 8) / 300), c.top - b.top - 12)[1]) };
-        });
-        assert.equal(band.w, width);
-        assert.ok(band.top <= 0 && band.bottom >= band.stage[1], `the ground doesn't hold the stage: ${band.top}..${band.bottom} vs ${band.stage}`);
-        assert.ok(band.corner[3] === 255 && band.corner.slice(0, 3).every((v) => v >= 24 && v <= 46), `the page's ground is not dark graphite: ${band.corner}`);
-        assert.ok(Math.max(...band.ring) - Math.min(...band.ring) >= 3, `the page's ground carries no rosette: ${Math.min(...band.ring)}..${Math.max(...band.ring)}`);
+        // the card lies on the page's own plain ground, no pattern drawn
+        // behind it in either theme
+        assert.equal(await page.locator(".cc-pattern").count(), 0, "a pattern is drawn behind the card");
         if (shots) await page.screenshot({ path: `${shots}/${ename}-${width}-${theme}-shadow.png` });
       } catch (e) {
         fails++;
@@ -472,21 +432,21 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
         const x = cv.getContext("2d");
         x.drawImage(im, 0, 0);
         const at = (px, py) => Array.from(x.getImageData(px, py, 1, 1).data.slice(0, 3));
-        return { w: im.naturalWidth, h: im.naturalHeight, corner: at(20, 20), middle: at(im.width / 2, im.height / 2),
-          // the ground left of the card, across the rosette's outer rings
+        // the card is 0.8 of the picture's height, in its middle: its sky
+        // at the card's (500, 20)
+        const s = 0.8 * im.height / 631, cx = (im.width - 1000 * s) / 2, cy = (im.height - 631 * s) / 2;
+        return { w: im.naturalWidth, h: im.naturalHeight, corner: at(20, 20), sky: at(Math.round(cx + 500 * s), Math.round(cy + 20 * s)),
           left: Array.from({ length: 360 }, (_, i) => at(10 + i, im.height / 2)[1]), type: window.__og.slice(0, 23) };
       });
       assert.equal(got.type, "data:image/jpeg;base64,");
       assert.deepEqual([got.w, got.h], [2400, 1260]);
-      // the ground is dark graphite (#1e1e24) cut with the card's guilloché,
-      // with no shadow around the card
-      assert.ok(got.corner.every((v) => v >= 24 && v <= 46), `the ground is dark graphite: ${got.corner}`);
-      assert.ok(Math.max(...got.left) - Math.min(...got.left) >= 3, `the ground carries the rosette: ${Math.min(...got.left)}..${Math.max(...got.left)}`);
-      // the card in its own metal
-      const body = await page.evaluate((t) => window.magpieCard.FINISH[t].body, TIERS.get(who));
-      const lum = (v) => v.reduce((a, b) => a + b) / 3;
-      const want = lum([1, 3, 5].map((i) => parseInt(body.slice(i, i + 2), 16)));
-      assert.ok(Math.abs(lum(got.middle) - want) < 60, `the card isn't its metal (${body}): ${got.middle}`);
+      // the ground is GROUND, plain, with no shadow around the card
+      const near = (px, h, d) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).every((v, i) => Math.abs(px[i] - v) <= d);
+      assert.ok(near(got.corner, "#e8e6e1", 6), `the ground isn't the stone colour: ${got.corner}`);
+      assert.ok(Math.max(...got.left) - Math.min(...got.left) <= 4, `the ground isn't plain: ${Math.min(...got.left)}..${Math.max(...got.left)}`);
+      // the card in its own edition's sky
+      const sky = await page.evaluate(() => { const M = window.magpieCard; return M.EDITION[M.editionOf(JSON.parse(document.getElementById("cc-data").textContent).card)].sky; });
+      assert.ok(near(got.sky, sky, 8), `the card isn't its edition's sky (${sky}): ${got.sky}`);
       assert.deepEqual(errors, []);
       if (shots) await writeFile(`${shots}/${ename}-og-${who.id}.jpg`, Buffer.from((await page.evaluate(() => window.__og)).split(",")[1], "base64"));
       await ctx.close();
