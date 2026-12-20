@@ -36,6 +36,13 @@ func TestSignedTurnTextStaysAsWritten(t *testing.T) {
 		`{"contents":[{"role":"model","parts":[` + part + `,` + call + `]}]}`,
 		`{"contents":[{"parts":[{"thought_signature":"Cs4B","text":"reply"},` + part + `],"role":"model"}]}`,
 		`{"messages":[{"role":"assistant","content":[{"type":"redacted_thinking","data":"EmwKAhgB"},` + text + `]}]}`,
+		// a tool call's input in a sealed turn is the vendor's, as its text is
+		`{"messages":[{"role":"assistant","content":[` + seal + `,{"type":"tool_use","id":"t1","name":"send","input":{"to":"` + email + `"}}]}]}`,
+		`{"messages":[{"role":"assistant","content":[` + seal + `,{"type":"tool_use","id":"t1","name":"send","input":{"signature":"Eqk1","text":"` + email + `"}}]}]}`,
+		`{"messages":[{"role":"assistant","content":[` + seal + `,{"type":"tool_use","id":"t1","name":"send","input":{"type":"text","text":"` + email + `"}}]}]}`,
+		`{"messages":[{"role":"assistant","content":[` + seal + `,{"type":"tool_use","id":"t1","name":"send","input":{"content":[{"type":"thinking","thinking":"r","signature":"Eqk1"},` + text + `]}}]}]}`,
+		`{"messages":[{"role":"assistant","content":[{"type":"redacted_thinking","data":"EmwKAhgB"},{"type":"server_tool_use","id":"s1","name":"web_search","input":{"query":"` + email + `"}}]}]}`,
+		`{"contents":[{"role":"model","parts":[{"thoughtSignature":"Cs4B","text":"reply"},{"functionCall":{"name":"send","args":{"to":"` + email + `"}}}]}]}`,
 	} {
 		if out, n := MaskJSON([]byte(body), o); n != 0 || string(out) != body {
 			t.Errorf("rewrote signed history: %s", out)
@@ -56,11 +63,11 @@ func TestSignedTurnTextStaysAsWritten(t *testing.T) {
 		`{"messages":[{"role":"assistant","content":[` + seal + `]},{"role":"assistant","content":[` + text + `]}]}`,
 		`{"messages":[{"role":"assistant","content":[` + seal + `,{"type":"tool_result","content":"` + email + `"}]}]}`,
 		`{"messages":[{"role":"assistant","content":[{"type":"redacted_thinking","data":""},` + text + `]}]}`,
-		// a tool call's input is written for the agent, sealed turn or not
-		`{"messages":[{"role":"assistant","content":[` + seal + `,{"type":"tool_use","id":"t1","name":"send","input":{"to":"` + email + `"}}]}]}`,
-		`{"messages":[{"role":"assistant","content":[` + seal + `,{"type":"tool_use","id":"t1","name":"send","input":{"signature":"Eqk1","text":"` + email + `"}}]}]}`,
-		`{"messages":[{"role":"assistant","content":[` + seal + `,{"type":"tool_use","id":"t1","name":"send","input":{"type":"text","text":"` + email + `"}}]}]}`,
-		`{"messages":[{"role":"assistant","content":[` + seal + `,{"type":"tool_use","id":"t1","name":"send","input":{"content":[{"type":"thinking","thinking":"r","signature":"Eqk1"},` + text + `]}}]}]}`,
+		// a tool call's input in a turn with no seal, or a user's
+		`{"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"send","input":{"to":"` + email + `"}}]}]}`,
+		`{"messages":[{"role":"user","content":[` + seal + `,{"type":"tool_use","id":"t1","name":"send","input":{"to":"` + email + `"}}]}]}`,
+		`{"contents":[{"role":"model","parts":[{"functionCall":{"name":"send","args":{"to":"` + email + `"}}}]}]}`,
+		`{"contents":[{"role":"model","parts":[{"thoughtSignature":"Cs4B","text":"reply"},{"functionCall":{"name":"send","args":{"to":"` + email + `"}},"extra":1}]}]}`,
 		// a new message from the user, after a signed turn
 		`{"messages":[{"role":"assistant","content":[` + seal + `,{"type":"text","text":"ok"}]},{"role":"user","content":[` + text + `]}]}`,
 	} {
@@ -77,7 +84,10 @@ func TestSignedTurnMasksOnlyKnownValuesInText(t *testing.T) {
 	const prior = "Wv7otterPass9566"
 	Mask("DB_PASSWORD="+prior, o)
 	const current = "Kp3heronPass9566"
-	body := `{"messages":[{"role":"assistant","content":[
+	// current is masked in the user's message, so it goes as its
+	// placeholder in the signed turn's text and tool input too; the
+	// addresses only the vendor wrote go as it wrote them
+	body := `{"messages":[{"role":"user","content":"PASSWORD=` + current + `"},{"role":"assistant","content":[
  {"type":"text","text":"order 13800138000, shared@acme-labs.io, ` + prior + ` and ` + current + `","extra":"extra@acme-labs.io"},
  {"type":"thinking","thinking":"reply","signature":"Eqk1"},
  {"type":"tool_use","name":"login","input":{"password":"` + current + `"}},
@@ -88,7 +98,8 @@ func TestSignedTurnMasksOnlyKnownValuesInText(t *testing.T) {
  {"functionResponse":{"name":"send","response":{"text":"response@acme-labs.io"}}}]}]}`
 	out, _ := MaskJSON([]byte(body), o)
 	got := string(out)
-	if strings.Contains(got, prior) || strings.Contains(got, current) || strings.Contains(got, "@acme-labs.io") || !strings.Contains(got, "order 13800138000") || strings.Count(got, "{{SECRET_") != 3 {
+	if strings.Contains(got, prior) || strings.Contains(got, current) || strings.Contains(got, "shared@acme-labs.io") || strings.Contains(got, "response@acme-labs.io") || strings.Contains(got, "extra@acme-labs.io") ||
+		!strings.Contains(got, "order 13800138000") || !strings.Contains(got, `"call@acme-labs.io"`) || strings.Count(got, "{{SECRET_") != 4 {
 		t.Fatalf("masked history: %s", got)
 	}
 	if restored := RestoreJSON(out); string(restored) != body {
@@ -126,3 +137,41 @@ func TestSignedTurnDottedKeysStayMasked(t *testing.T) {
 		}
 	}
 }
+
+// _iryssss on X (v0.1.6858): through a Gemini bridge, every user and
+// system message had nothing to mask, and all 10 masked values (5 of
+// them, each twice) were in the signed turn's tool_use(Write) input. The
+// bridge signs that input with the turn, so the turn goes byte for byte.
+func TestSignedTurnToolInputGoesAsWritten(t *testing.T) {
+	Forget()
+	t.Cleanup(Forget)
+	o := Options{Secrets: true, Personal: true}
+	const file = `# deploy\nDATABASE_URL=postgres://app:Zq7vR2mXw9Lk@db.internal:5432/prod\nALERTS=rina.k@acme-labs.io\nPHONE=13800138000\nOPENAI_API_KEY=sk-proj-Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z\nONCALL=wei.zhang@acme-labs.io\n` +
+		`# again\nDATABASE_URL=postgres://app:Zq7vR2mXw9Lk@db.internal:5432/prod\nALERTS=rina.k@acme-labs.io\nPHONE=13800138000\nOPENAI_API_KEY=sk-proj-Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z\nONCALL=wei.zhang@acme-labs.io\n`
+	if out, n := MaskJSON([]byte(`{"messages":[{"role":"user","content":"`+file+`"}]}`), o); n != 10 {
+		t.Fatalf("the file masks %d values, want 10: %s", n, out)
+	}
+	Forget()
+	body := `{"model":"gemini-3-pro","system":[{"type":"text","text":"You are Claude Code."}],"messages":[` +
+		`{"role":"user","content":[{"type":"text","text":"write the deploy notes"}]},` +
+		`{"role":"assistant","content":[{"type":"thinking","thinking":"I will write the file.","signature":"Eqk1Gemini"},` +
+		`{"type":"tool_use","id":"toolu_01","name":"Write","input":{"file_path":"/srv/app/DEPLOY.md","content":"` + file + `"}}]},` +
+		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_01","content":"File created successfully"}]},` +
+		`{"role":"user","content":[{"type":"text","text":"now commit it"}]}]}`
+	out, n := MaskJSON([]byte(body), o)
+	if n != 0 || string(out) != body {
+		t.Fatalf("rewrote the signed turn's tool input (%d): %s", n, out)
+	}
+
+	// a value masked elsewhere still goes as its placeholder there: the
+	// vendor was sent it so, and wrote it so in its call
+	asked := strings.Replace(body, `"write the deploy notes"`, `"write the deploy notes for postgres://app:Zq7vR2mXw9Lk@db.internal:5432/prod"`, 1)
+	out, _ = MaskJSON([]byte(asked), o)
+	if got := string(out); strings.Contains(got, "Zq7vR2mXw9Lk") || !strings.Contains(got, "rina.k@acme-labs.io") || !strings.Contains(got, "sk-proj-Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z") {
+		t.Fatalf("signed tool input: %s", got)
+	}
+	if restored := RestoreJSON(out); string(restored) != asked {
+		t.Fatalf("restored: %s", restored)
+	}
+}
+

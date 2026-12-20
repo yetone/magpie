@@ -37,13 +37,14 @@ func bridgeSign(thinking string, texts []int) string {
 }
 
 // fakeBridge answers as the bridge does: each signed assistant turn's text
-// parts are checked against the layout its signature holds, and a turn
-// whose text grew past it is "outside its Part layout", one whose text
-// moved within it "no longer matches its text Part boundaries". It
-// answers with a thinking block, signed, and a text of the model's own,
-// which names what it was sent (placeholders and all) after own, words of
-// its own the rules mask.
-func fakeBridge(own string, sent *[]string) *httptest.Server {
+// parts, and its tool calls' input, are checked against the layout its
+// signature holds, and a turn whose text grew past it is "outside its
+// Part layout", one whose text moved within it "no longer matches its
+// text Part boundaries". It answers with a thinking block, signed, and a
+// text of the model's own, which names what it was sent (placeholders and
+// all) after own, words of its own the rules mask; with tool, a
+// tool_use(Write) of that text in its input in place of the text.
+func fakeBridge(own string, tool bool, sent *[]string) *httptest.Server {
 	placeholder := regexp.MustCompile(`\{\{[A-Z_]+_[a-z2-7]{8}\}\}`)
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
@@ -74,6 +75,9 @@ func fakeBridge(own string, sent *[]string) *httptest.Server {
 				case "text":
 					s, _ := bl["text"].(string)
 					texts = append(texts, len(s))
+				case "tool_use":
+					in, _ := json.Marshal(bl["input"])
+					texts = append(texts, len(in))
 				}
 			}
 			if sig == "" {
@@ -109,14 +113,21 @@ func fakeBridge(own string, sent *[]string) *httptest.Server {
 		ps := placeholder.FindAllString(string(b), -1)
 		thinking := "The user named " + strings.Join(ps, " and ") + "."
 		text := own + " Sent: " + strings.Join(ps, ", ") + "."
+		block, stop := map[string]any{"type": "text", "text": text}, "end_turn"
+		n := len(text)
+		if tool {
+			input := map[string]any{"file_path": "/srv/app/NOTES.md", "content": text}
+			in, _ := json.Marshal(input)
+			block, stop, n = map[string]any{"type": "tool_use", "id": "toolu_" + strconv.Itoa(len(*sent)), "name": "Write", "input": input}, "tool_use", len(in)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{
 			"id": "msg_1", "type": "message", "role": "assistant", "model": "gemini-3-pro",
 			"content": []any{
-				map[string]any{"type": "thinking", "thinking": thinking, "signature": bridgeSign(thinking, []int{len(text)})},
-				map[string]any{"type": "text", "text": text},
+				map[string]any{"type": "thinking", "thinking": thinking, "signature": bridgeSign(thinking, []int{n})},
+				block,
 			},
-			"stop_reason": "end_turn", "usage": map[string]any{"input_tokens": 10, "output_tokens": 5},
+			"stop_reason": stop, "usage": map[string]any{"input_tokens": 10, "output_tokens": 5},
 		})
 	}))
 }
@@ -133,13 +144,19 @@ func TestSignedTurnTextGoesBackAsTheBridgeSignedIt(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	const email = "xiaoqun.dev@gmail.com"
 	const secret = "Bk7deviceKey22chars9x"
-	for _, c := range []struct{ name, own string }{
-		{"grown", "Write to jo@ab.io for the order."},
-		{"moved", "Set BARK_KEY=q8Zr4TnW2vLx9KcM3pYh7JdF6sGb5aQe in the app."},
+	for _, c := range []struct {
+		name, own string
+		tool      bool
+	}{
+		{"grown", "Write to jo@ab.io for the order.", false},
+		{"moved", "Set BARK_KEY=q8Zr4TnW2vLx9KcM3pYh7JdF6sGb5aQe in the app.", false},
+		// _iryssss on X (v0.1.6858): the values were in the signed
+		// turn's tool_use(Write) input
+		{"tool input", "DATABASE_URL=postgres://app:Zq7vR2mXw9Lk@db.internal:5432/prod, alerts to jo@ab.io.", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var sent []string
-			up := fakeBridge(c.own, &sent)
+			up := fakeBridge(c.own, c.tool, &sent)
 			defer up.Close()
 			if err := provider.Save(provider.Provider{ID: "bridge", Name: "Bridge", Key: "k", Models: []string{"gemini-3-pro"}, Anthropic: up.URL}); err != nil {
 				t.Fatal(err)
@@ -164,11 +181,23 @@ func TestSignedTurnTextGoesBackAsTheBridgeSignedIt(t *testing.T) {
 				if len(reply.Content) != 2 {
 					t.Fatalf("turn %d: %s", turn, body)
 				}
-				if text, _ := reply.Content[1]["text"].(string); turn == 1 && (!strings.Contains(text, email) || !strings.Contains(text, secret) || !strings.HasPrefix(text, c.own)) {
+				text, _ := reply.Content[1]["text"].(string)
+				var toolUse string
+				if c.tool {
+					in, _ := reply.Content[1]["input"].(map[string]any)
+					text, _ = in["content"].(string)
+					id, _ := reply.Content[1]["id"].(string)
+					toolUse = `,{"role":"user","content":[{"type":"tool_result","tool_use_id":"` + id + `","content":"File created successfully"}]}`
+				}
+				if turn == 1 && (!strings.Contains(text, email) || !strings.Contains(text, secret) || !strings.HasPrefix(text, c.own)) {
 					t.Fatalf("the agent should read its values back in the text: %q", text)
 				}
 				asst, _ := json.Marshal(map[string]any{"role": "assistant", "content": reply.Content})
-				msgs = append(msgs, string(asst), `{"role":"user","content":"go on"}`)
+				if toolUse != "" {
+					msgs = append(msgs, string(asst)+toolUse)
+				} else {
+					msgs = append(msgs, string(asst), `{"role":"user","content":"go on"}`)
+				}
 			}
 		})
 	}

@@ -802,13 +802,20 @@ func (s *byteScanner) scanDefItems(arrStart int) {
 // no longer matches its text Part boundaries", or "contains content
 // outside its Part layout" (#9566, _iryssss on X). So in an assistant
 // message of the request's own messages (Anthropic), or a model turn of
-// its own contents (Gemini), that holds a signed block, the text and the
-// thinking beside it go as the vendor wrote them too. Values masked
-// elsewhere in the request, and secrets masked before, still go as their
-// placeholders there (MaskJSON's signed pass), as the vendor was sent
-// them. Nothing else in the turn does: a tool call's input stays masked,
-// as do a user's turn, a turn with no signed block, and the same shapes
-// deeper in a request.
+// its own contents (Gemini), that holds a signed block, the text, the
+// thinking and the tool calls beside it go as the vendor wrote them too:
+// a tool_use's input (server and MCP tools' too), a Gemini part's
+// functionCall args. The bridge signs a turn's tool calls with it: with
+// every user and system message unmasked, the 10 values masked in a
+// signed turn's tool_use(Write) input alone were turned away, 500 "...
+// contains content outside its Part layout" (_iryssss on X, v0.1.6858).
+// A tool call's input is the vendor's own words, as its text is. Values
+// masked elsewhere in the request, and secrets masked before, still go as
+// their placeholders there (MaskJSON's signed pass), as the vendor was
+// sent them. Nothing else does: a user's turn, a turn with no signed
+// block, a Gemini part with more than its call, and the same shapes deeper
+// in a request are masked as ever. Responses' items beside encrypted
+// reasoning are not a turn: OpenAI doesn't bind them to it.
 
 // turnAt says the scanner's path, less the key it is under now, is the
 // request's own messages or contents at an index: prefix and digits.
@@ -854,20 +861,24 @@ func (s *byteScanner) signedItem(n int) bool {
 // turnBlock is what signTurn reads of a block of a turn.
 type turnBlock struct {
 	typ            string
-	text, thinking bool // a string under that key
-	sealed         bool // signed itself
-	onlyText       bool // a Gemini part with nothing but its text and a thought flag
+	text, thinking bool   // a string under that key
+	input          bool   // a tool call's input (Anthropic)
+	call           string // the key of a Gemini part's function call
+	sealed         bool   // signed itself
+	onlyText       bool   // a Gemini part with nothing but its text and a thought flag
+	onlyCall       bool   // a Gemini part with nothing but its function call and a thought flag
 }
 
-// signTurn adds to the signed paths the text and thinking of the blocks of
-// a turn (the array at arrStart, at the scanner's path) when one of them
-// is signed: Anthropic's thinking with its signature, or redacted_thinking
-// with its data; a Gemini part with a thought signature (gemini).
+// signTurn adds to the signed paths the text, thinking and tool calls'
+// input of the blocks of a turn (the array at arrStart, at the scanner's
+// path) when one of them is signed: Anthropic's thinking with its
+// signature, or redacted_thinking with its data; a Gemini part with a
+// thought signature (gemini).
 func (s *byteScanner) signTurn(arrStart int, gemini bool) {
 	var blocks []turnBlock
 	signedTurn := false
 	if !s.eachItem(arrStart, func(i int) bool {
-		b := turnBlock{onlyText: s.in[i] == '{'}
+		b := turnBlock{onlyText: s.in[i] == '{', onlyCall: s.in[i] == '{'}
 		if s.in[i] == '{' {
 			var sig, data bool
 			if !s.eachMember(i, func(k string, v0, v1 int) bool {
@@ -875,27 +886,38 @@ func (s *byteScanner) signTurn(arrStart int, gemini bool) {
 				full := str && v1-v0 > 2
 				switch k {
 				case "type":
-					b.onlyText = false
+					b.onlyText, b.onlyCall = false, false
 					if str {
 						b.typ, _ = decodeTokenStr(s.in[v0:v1], bytes.IndexByte(s.in[v0:v1], '\\') >= 0)
 					}
 				case "text":
 					b.text = str
+					b.onlyCall = false
 				case "thinking":
 					b.thinking = str
-					b.onlyText = false
+					b.onlyText, b.onlyCall = false, false
 				case "signature":
 					sig = full
-					b.onlyText = false
+					b.onlyText, b.onlyCall = false, false
 				case "data":
 					data = full
-					b.onlyText = false
+					b.onlyText, b.onlyCall = false, false
 				case "thoughtSignature", "thought_signature":
 					b.sealed = b.sealed || gemini && full
+					b.onlyText, b.onlyCall = false, false
+				case "input":
+					b.input = true
+					b.onlyText, b.onlyCall = false, false
+				case "functionCall", "function_call":
+					if s.in[v0] == '{' && b.call == "" {
+						b.call = k
+					} else {
+						b.onlyCall = false
+					}
 					b.onlyText = false
 				case "thought":
 				default:
-					b.onlyText = false
+					b.onlyText, b.onlyCall = false, false
 				}
 				return true
 			}) {
@@ -912,21 +934,28 @@ func (s *byteScanner) signTurn(arrStart int, gemini bool) {
 		return
 	}
 	for n, b := range blocks {
-		var key string
+		var key, sub string
 		switch {
 		case b.sealed:
 			continue // signed whole already
 		case gemini && b.onlyText && b.text:
 			key = "text"
+		case gemini && b.onlyCall && b.call != "":
+			key, sub = b.call, "args"
 		case !gemini && b.typ == "text" && b.text:
 			key = "text"
 		case !gemini && b.typ == "thinking" && b.thinking:
 			key = "thinking"
+		case !gemini && strings.HasSuffix(b.typ, "tool_use") && b.input:
+			key = "input"
 		default:
 			continue
 		}
 		at := s.pushIndex(n)
 		s.pushKey(key)
+		if sub != "" {
+			s.pushKey(sub)
+		}
 		s.signed = append(s.signed, string(s.path))
 		s.path = s.path[:at]
 	}
