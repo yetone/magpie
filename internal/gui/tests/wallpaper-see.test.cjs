@@ -143,6 +143,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(await page.locator("#wallpaperPick .wall-show").count(), 0, `${where}: a slider with no picture`);
           const card = parse(await page.locator("#wallpaperRow").evaluate((e) => getComputedStyle(e.closest(".list")).backgroundColor));
           assert.equal(card[3], 1, `${where}: a card with no picture is whole`);
+          const lit = await colorOf(page, "var(--lit-bg, var(--green-soft))");
+          assert.equal(lit[3], 1, `${where}: highlight with no picture uses opaque --green-soft`);
           if (width === 1100) {
             await page.locator("#side .sv-side").waitFor();
             const sideCard = parse(await page.locator("#side .sv-side").evaluate((e) => getComputedStyle(e).backgroundColor));
@@ -159,6 +161,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // the card over the picture lets it through — including the sidebar's Routing savings card (chen on Discord)
         const card = parse(await page.locator("#wallpaperRow").evaluate((e) => getComputedStyle(e.closest(".list")).backgroundColor));
         assert.ok(card[3] > 0.2 && card[3] < 0.6, `${where}: the card lets the picture through: ${card}`);
+        // jump/save highlights over a wallpaper use translucent light green (--lit-bg), not opaque --green-soft (chen on Discord)
+        const lit = await colorOf(page, "var(--lit-bg, var(--green-soft))");
+        assert.ok(lit[3] > 0.15 && lit[3] < 0.4 && lit[1] > lit[0] && lit[1] > lit[2], `${where}: highlight over wallpaper is translucent green: ${lit}`);
         if (width === 1100) {
           await page.locator("#side .sv-side").waitFor();
           const sideCard = parse(await page.locator("#side .sv-side").evaluate((e) => getComputedStyle(e).backgroundColor));
@@ -233,7 +238,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // the page: the theme's background over the picture, 68% of it
         const ground = [0, 1, 2].map((i) => bg[i] * 0.68 + hex(pic)[i] * 0.32);
         const onCard = over(card, ground);
-        for (const [name, ink, under] of [["text on the page", fg, ground], ["text on a card", fg, onCard], ["secondary text on a card", fg2, onCard]]) {
+        const lit = await colorOf(page, "var(--lit-bg, var(--green-soft))");
+        assert.ok(lit[3] > 0.15 && lit[3] < 0.4, `${where}: highlight lets the picture through: ${lit}`);
+        const onLit = over(lit, onCard);
+        for (const [name, ink, under] of [["text on the page", fg, ground], ["text on a card", fg, onCard], ["secondary text on a card", fg2, onCard], ["text on a highlighted row", fg, onLit]]) {
           const r = ratio(over(ink, under), under);
           assert.ok(r >= 4.5, `${where}: ${name} reads at ${r.toFixed(2)}:1`);
         }
@@ -252,6 +260,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await slider.waitFor();
       const card = parse(await page.locator("#wallpaperRow").evaluate((e) => getComputedStyle(e.closest(".list")).backgroundColor));
       assert.equal(card[3], 1, `${lang}: whole cards`);
+      const lit = await colorOf(page, "var(--lit-bg, var(--green-soft))");
+      assert.equal(lit[3], 1, `${lang}: highlight is whole under Increase contrast`);
       await page.locator("#side .sv-side").waitFor();
       const sideCard = parse(await page.locator("#side .sv-side").evaluate((e) => getComputedStyle(e).backgroundColor));
       assert.equal(sideCard[3], 1, `${lang}: sidebar savings card is whole under Increase contrast`);

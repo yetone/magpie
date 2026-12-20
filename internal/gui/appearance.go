@@ -167,11 +167,13 @@ func wallCSS(s settings.Settings) string {
 	fmt.Fprintf(&b, "%s .sidebar{background:transparent}\n", body)
 	// the sidebar's Routing savings card (.sv-side) lets the picture through
 	// like the page's cards (chen on Discord), while the sidebar's own chrome
-	// (the active row pill, dragged row and the card's corner ×) keeps --card
-	fmt.Fprintf(&b, "%[1]s :is(.view,.sidebar .sv-side){--card:color-mix(in srgb,var(--wall-card) %[2]d%%,transparent);--card-2:color-mix(in srgb,var(--wall-card-2) %[2]d%%,transparent)}\n", body, wallPane)
+	// (the active row pill, dragged row and the card's corner ×) keeps --card;
+	// jump/save highlights (--lit-bg, pm-lit/flash) use a translucent light
+	// green over the picture rather than opaque --green-soft (chen on Discord)
+	fmt.Fprintf(&b, "%[1]s :is(.view,.sidebar .sv-side){--card:color-mix(in srgb,var(--wall-card) %[2]d%%,transparent);--card-2:color-mix(in srgb,var(--wall-card-2) %[2]d%%,transparent);--lit-bg:color-mix(in srgb,var(--green) 24%%,transparent)}\n", body, wallPane)
 	fmt.Fprintf(&b, "%s .view :is(%s){--card:var(--wall-card);--card-2:var(--wall-card-2)}\n", body, strings.Join(wallOpaque, ","))
 	if s.Contrast != settings.ContrastNormal {
-		more := fmt.Sprintf("%[1]s{--wall-veil:%[2]s}\n%[1]s :is(.view,.sidebar .sv-side){--card:var(--wall-card);--card-2:var(--wall-card-2)}\n", body, wallVeil(min(show, settings.WallpaperShowSelf)))
+		more := fmt.Sprintf("%[1]s{--wall-veil:%[2]s}\n%[1]s :is(.view,.sidebar .sv-side){--card:var(--wall-card);--card-2:var(--wall-card-2);--lit-bg:var(--green-soft)}\n", body, wallVeil(min(show, settings.WallpaperShowSelf)))
 		if s.Contrast == "" {
 			more = "@media (prefers-contrast: more){\n" + more + "}\n"
 		}

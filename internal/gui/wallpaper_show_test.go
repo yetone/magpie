@@ -36,7 +36,7 @@ func TestWallpaperShow(t *testing.T) {
 	got := css()
 	for _, want := range []string{
 		"--wall-veil:color-mix(in srgb,var(--bg) 84%,transparent)",
-		":is(.view,.sidebar .sv-side){--card:color-mix(in srgb,var(--wall-card) 40%,transparent);--card-2:color-mix(in srgb,var(--wall-card-2) 40%,transparent)}",
+		":is(.view,.sidebar .sv-side){--card:color-mix(in srgb,var(--wall-card) 40%,transparent);--card-2:color-mix(in srgb,var(--wall-card-2) 40%,transparent);--lit-bg:color-mix(in srgb,var(--green) 24%,transparent)}",
 		"@supports (color:color-mix(",
 	} {
 		if !strings.Contains(got, want) {
@@ -83,7 +83,7 @@ func TestWallpaperShow(t *testing.T) {
 	}
 	// Increase contrast: whole cards and magpie's own veil, on or as the
 	// system asks; turned off, what the reader set
-	const whole = ":is(.view,.sidebar .sv-side){--card:var(--wall-card);--card-2:var(--wall-card-2)}"
+	const whole = ":is(.view,.sidebar .sv-side){--card:var(--wall-card);--card-2:var(--wall-card-2);--lit-bg:var(--green-soft)}"
 	const own = "--wall-veil:color-mix(in srgb,var(--bg) 84%,transparent)"
 	for _, c := range []struct{ contrast, media string }{{"more", ""}, {"", "@media (prefers-contrast: more){"}, {"normal", "-"}} {
 		s := settings.Load()

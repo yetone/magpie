@@ -1270,7 +1270,7 @@ body.window .field.solo { grid-column: auto; }
    (the owner, 11-10), so it is rounded as the list is inside its border */
 .row.pref.flash { border-radius: 11px; }
 body.panel .row.pref.flash { border-radius: 10px; }
-@keyframes flash { 0%, 35% { box-shadow: inset 0 0 0 1px var(--green); background: var(--green-soft); } 100% {} }
+@keyframes flash { 0%, 35% { box-shadow: inset 0 0 0 1px var(--green); background: var(--lit-bg, var(--green-soft)); } 100% {} }
 
 /* ---- usage ---------------------------------------------------------------- */
 .usage-head { display: flex; align-items: center; gap: 10px; height: 34px; margin: 4px 0 6px; flex: none; }
@@ -5349,7 +5349,7 @@ body.web .row.pref.find-row > .who { flex-basis: auto; min-width: 0; }
 .pm-row.find-lit { border-radius: 11px; animation: pm-lit 2.5s ease-out; }
 /* held two seconds before it fades, long enough to find among many rows
    (chen on Discord: 1s was too short); a colour, so reduced motion keeps it */
-@keyframes pm-lit { 0%, 80% { box-shadow: inset 0 0 0 1px var(--green); background: var(--green-soft); } 100% {} }
+@keyframes pm-lit { 0%, 80% { box-shadow: inset 0 0 0 1px var(--green); background: var(--lit-bg, var(--green-soft)); } 100% {} }
 /* the tray panel has Settings' button; the window's header finds */
 body.panel #find { display: none; }
 /* Plugins › Built-in: what the list is over its rows, and a row in use
