@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -38,6 +39,9 @@ func TestSessionsAnswerBeforeCodexEffort(t *testing.T) {
 
 	var kept atomic.Bool
 	var builds atomic.Int32
+	var startOnce, doneOnce sync.Once
+	started := make(chan struct{})
+	finished := make(chan struct{})
 	release := make(chan struct{})
 	oldOf, oldHas, oldWait := codexEffortOf, codexEffortHas, effortFirstWait
 	t.Cleanup(func() { codexEffortOf, codexEffortHas, effortFirstWait = oldOf, oldHas, oldWait })
@@ -45,9 +49,11 @@ func TestSessionsAnswerBeforeCodexEffort(t *testing.T) {
 	codexEffortOf = func(usage.Period) map[string][]sessions.ModelEffort {
 		if !kept.Load() {
 			builds.Add(1)
+			startOnce.Do(func() { close(started) })
 		}
 		<-release
 		kept.Store(true)
+		doneOnce.Do(func() { close(finished) })
 		return map[string][]sessions.ModelEffort{"main-a": {{Model: "effort-only-model", Effort: "high"}}}
 	}
 	effortFirstWait = 0
@@ -104,13 +110,17 @@ func TestSessionsAnswerBeforeCodexEffort(t *testing.T) {
 	if strings.Contains(over.Body.String(), "effort-only-model") || !strings.Contains(over.Body.String(), "main-a") {
 		t.Fatalf("first overview: %s", over.Body)
 	}
-	if n := builds.Load(); n < 1 {
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
 		t.Fatal("no build was begun for the page")
 	}
 
 	close(release)
-	for !kept.Load() {
-		time.Sleep(time.Millisecond)
+	select {
+	case <-finished:
+	case <-time.After(5 * time.Second):
+		t.Fatal("background build did not finish")
 	}
 	next := get("/api/sessions", first.Header().Get("X-Magpie-Tag"))
 	if next.Header().Get("X-Magpie-Same") != "" {
