@@ -81,9 +81,17 @@ func TestClaudeTierPickedAsTheMainModelStays(t *testing.T) {
 					t.Fatalf("main model moved: %s reads %q, not its own %s", p.key, v[p.key], p.model)
 				}
 
-				// "Same as main model": it follows again
+				// "Same as main model": it follows again immediately (including on a
+				// Claude main model where haiku auto-follows Haiku, #10861)
 				if err := a.Apply(p.key, ""); err != nil {
 					t.Fatal(err)
+				}
+				if v := a.Values(); v[p.key] != "" {
+					t.Fatalf("same as main model (before moving main): %s reads %q\n%s", p.key, v[p.key], readFile(path))
+				}
+				main("anth/claude-opus-5-5")
+				if v := a.Values(); v[p.key] != "" {
+					t.Fatalf("same as main model (on Claude main): %s reads %q\n%s", p.key, v[p.key], readFile(path))
 				}
 				main("oa/k2.8-preview")
 				if v := a.Values(); v[p.key] != "" {

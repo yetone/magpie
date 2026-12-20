@@ -2834,9 +2834,10 @@ func claudeIn(at place) *Agent {
 	for _, tier := range claudeTiers {
 		fields = append(fields, Field{
 			Key: tier, Label: tier, Quiet: true, Follows: "model",
-			// empty while the tier follows the main model
+			// empty while the tier follows the main model (including haiku
+			// auto-following the provider's Haiku, #10861)
 			Get: func() string {
-				if w, _ := tierAt(env(tierEnv(tier))); routed() && w != "" && (w != wroteMain() || own(tier)) {
+				if w, _ := tierAt(env(tierEnv(tier))); routed() && w != "" && !follows(tier, w) {
 					return w
 				}
 				return ""
@@ -2940,7 +2941,7 @@ func claudeIn(at place) *Agent {
 
 	// each tier's effort, and the subagents', fixed by magpie's gateway on
 	// the model it is on (#536); empty, the session's effort as before
-	effortField := func(key, label, who string, at func() (string, string), put func(model, effort string) error) Field {
+	effortField := func(key, label, who string, at func() (string, string), def func() string, put func(model, effort string) error) Field {
 		return Field{
 			Key: key, Label: label, Quiet: true,
 			Get: func() string {
@@ -2969,17 +2970,21 @@ func claudeIn(at place) *Agent {
 					return nil
 				}
 				m, _ := at()
-				return static(tierEfforts(cmp.Or(m, mainModel()))...)
+				return static(tierEfforts(cmp.Or(m, def()))...)
 			},
 		}
 	}
 	for _, tier := range claudeTiers {
 		at := func() (string, string) {
 			m, e := tierAt(env(tierEnv(tier)))
-			if m == wroteMain() {
+			if follows(tier, m) {
 				m = ""
 			}
 			return m, e
+		}
+		def := func() string {
+			main := mainModel()
+			return cmp.Or(follow(tier, main), main)
 		}
 		put := func(model, effort string) error {
 			main, tiers := curTiers()
@@ -2990,9 +2995,9 @@ func claudeIn(at place) *Agent {
 			}
 			return writeTiers(main, tiers)
 		}
-		fields = append(fields, effortField(tier+"_effort", tier+" effort", tier, at, put))
+		fields = append(fields, effortField(tier+"_effort", tier+" effort", tier, at, def, put))
 	}
-	fields = append(fields, effortField("subagent_effort", "subagent effort", "its subagents", subagentAt, setSubagent))
+	fields = append(fields, effortField("subagent_effort", "subagent effort", "its subagents", subagentAt, mainModel, setSubagent))
 	// auto mode: the model Claude Code's client-side auto mode classifier
 	// runs on (claudeAutoModeEnv). Unset, Claude Code's own pick; it
 	// follows no field, so it isn't Follows "model". The env is read as a

@@ -48,8 +48,10 @@ func TestClaudeHaikuTierOnClaude(t *testing.T) {
 	if got := tiers(); got != [3]string{"anth/claude-opus-4-7", "anth/claude-haiku-4-5", "anth/claude-haiku-4-5"} {
 		t.Fatalf("haiku should be the provider's Haiku: %v", got)
 	}
-	if a.Field("haiku").Get() != "anth/claude-haiku-4-5" {
-		t.Fatalf("haiku shown: %q", a.Field("haiku").Get())
+	// while following, Get() returns "" so the picker stays on "Same as model"
+	// instead of snapping back to the auto-detected Haiku (#10861)
+	if a.Field("haiku").Get() != "" {
+		t.Fatalf("haiku shown while following: %q, want empty", a.Field("haiku").Get())
 	}
 	// another Claude model: haiku stays on Haiku
 	if err := a.Field("model").Set("anth/claude-sonnet-4-6"); err != nil {
@@ -71,8 +73,21 @@ func TestClaudeHaikuTierOnClaude(t *testing.T) {
 	if got := tiers(); got[1] != "anth/claude-haiku-4-5" {
 		t.Fatalf("back on Claude: %v", got)
 	}
-	// the user's own pick, even the main model, stays
+	// the user's own pick, even the main model, stays — including when setting
+	// haiku_effort on it
 	if err := a.Field("haiku").Set("anth/claude-opus-4-7"); err != nil {
+		t.Fatal(err)
+	}
+	if a.Field("haiku").Get() != "anth/claude-opus-4-7" {
+		t.Fatalf("explicit haiku=main shown: %q", a.Field("haiku").Get())
+	}
+	if err := a.Field("haiku_effort").Set("low"); err != nil {
+		t.Fatal(err)
+	}
+	if got := tiers(); got[1] != "anth/claude-opus-4-7:low" {
+		t.Fatalf("haiku_effort overwrote explicit haiku=main: %v", got)
+	}
+	if err := a.Field("haiku_effort").Set(""); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Field("model").Set("anth/claude-sonnet-4-6"); err != nil {
@@ -87,12 +102,15 @@ func TestClaudeHaikuTierOnClaude(t *testing.T) {
 	if got := tiers(); got[1] != "anth/claude-opus-4-7" {
 		t.Fatalf("own haiku lost on Follow: %v", got)
 	}
-	// back to following: the Haiku again
+	// back to following: the Haiku again, and Get() stays "" (#10861)
 	if err := a.Field("haiku").Set(""); err != nil {
 		t.Fatal(err)
 	}
 	if got := tiers(); got[1] != "anth/claude-haiku-4-5" {
 		t.Fatalf("haiku back to following: %v", got)
+	}
+	if a.Field("haiku").Get() != "" {
+		t.Fatalf("haiku after Set(\"\") on Claude main = %q, want empty", a.Field("haiku").Get())
 	}
 	// an effort for the haiku tier keeps it on the Haiku
 	if err := a.Field("haiku_effort").Set("low"); err == nil {
