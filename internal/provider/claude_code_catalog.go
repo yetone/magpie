@@ -179,8 +179,28 @@ func lastCatalog(pattern string) (claudeCatalog, bool) {
 	return best, found
 }
 
-// goodReads are the last parse of each file read through readKeepingGood.
-var goodReads sync.Map // goodKey → any
+// goodReads are the last parse of each file read through readKeepingGood,
+// in a map of its own: sync.Map boxed the key of every look.
+var goodReads struct {
+	sync.RWMutex
+	of map[goodKey]any
+}
+
+func goodRead(k goodKey) (any, bool) {
+	goodReads.RLock()
+	v, ok := goodReads.of[k]
+	goodReads.RUnlock()
+	return v, ok
+}
+
+func keepGood(k goodKey, v any) {
+	goodReads.Lock()
+	if goodReads.of == nil {
+		goodReads.of = map[goodKey]any{}
+	}
+	goodReads.of[k] = v
+	goodReads.Unlock()
+}
 
 type goodKey struct{ kind, path string }
 
@@ -189,17 +209,32 @@ type goodKey struct{ kind, path string }
 // said last, never as one with nothing in it; a file gone is gone.
 func readKeepingGood[T any](kind, path string, parse func([]byte) (T, error)) (T, bool) {
 	k := goodKey{kind, path}
-	v, err := filememo.Read(kind, path, parse)
+	// kept when it is parsed, not on every read: a Store each time boxed
+	// the value and made a new entry for the same parse, ~75 allocations
+	// of a Providers refresh (the file is the same between its writes)
+	v, err := filememo.Read(kind, path, func(b []byte) (T, error) {
+		v, err := parse(b)
+		if err == nil {
+			keepGood(k, v)
+		}
+		return v, err
+	})
 	if err == nil {
-		goodReads.Store(k, v)
+		// what filememo held from before the file was gone (dropped
+		// below) is kept again, though it wasn't parsed now
+		if _, ok := goodRead(k); !ok {
+			keepGood(k, v)
+		}
 		return v, true
 	}
 	if errors.Is(err, fs.ErrNotExist) {
-		goodReads.Delete(k)
+		goodReads.Lock()
+		delete(goodReads.of, k)
+		goodReads.Unlock()
 		var zero T
 		return zero, false
 	}
-	if g, ok := goodReads.Load(k); ok {
+	if g, ok := goodRead(k); ok {
 		return g.(T), true
 	}
 	var zero T
