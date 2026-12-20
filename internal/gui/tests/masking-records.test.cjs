@@ -434,6 +434,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await off.count(), 1, "a way off while masking is on");
         if (lang === "en") assert.equal(await off.innerText(), "Turn off masking");
         else assert(!(await off.innerText()).includes("Turn"), "Turn off masking left in English");
+        const offStyle = await off.evaluate((b) => { const s = getComputedStyle(b); return { action: b.classList.contains("action"), bw: parseFloat(s.borderTopWidth) }; });
+        assert(offStyle.action && offStyle.bw >= 1, `Turn off masking has framed button style: ${JSON.stringify(offStyle)}`);
         assert.deepEqual(await wide(page), { page: false, over: [] });
         await shot(page, `${engine}-${lang}-${width}-on-off`);
         const offText = await off.innerText();
@@ -449,6 +451,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(await head.locator(".msk-sub").innerText(), "Masking is off: requests go to vendors as they are");
           assert.equal(await on.innerText(), "Turn on masking");
         }
+        const onStyle = await on.evaluate((b) => { const s = getComputedStyle(b); return { primary: b.classList.contains("primary"), bg: s.backgroundColor }; });
+        assert(onStyle.primary && onStyle.bg !== "rgba(0, 0, 0, 0)" && onStyle.bg !== "transparent", `Turn on masking has primary button style: ${JSON.stringify(onStyle)}`);
         assert.deepEqual(await wide(page), { page: false, over: [] });
         asked.length = 0;
         await stillClick(page, on);

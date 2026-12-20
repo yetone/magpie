@@ -7,7 +7,8 @@
 .msk-card { position: relative; padding: 16px 20px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); }
 .msk-card[hidden], .msk-list[hidden], .msk-one[hidden] { display: none; }
 .msk-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; }
-.msk-acts { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; }
+.msk-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.msk-acts > .text.primary { min-height: 27px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; }
 /* its buttons go under the words before they squeeze them */
 .msk-title { flex: 1 1 16em; min-width: 0; }
 .msk-title h2 { margin: 0; font-size: 13px; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--fg); }

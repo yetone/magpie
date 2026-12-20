@@ -141,7 +141,7 @@ function drawMaskCard() {
   const acts = el("div", "msk-acts");
   head.append(words, el("span", "grow"), acts);
   if (!on) {
-    const b = el("button", "text", t("Turn on masking"));
+    const b = el("button", "text primary", t("Turn on masking"));
     b.type = "button";
     b.onclick = maskTurnOn;
     acts.append(b);
@@ -266,7 +266,7 @@ function maskChecked(sum) {
 // saying off while words still mask
 function maskOffButton() {
   const words = maskSettings().redactWords?.length;
-  const b = el("button", "text", t(words ? "Turn off in Settings" : "Turn off masking"));
+  const b = el("button", "text action", t(words ? "Turn off in Settings" : "Turn off masking"));
   b.type = "button";
   if (words) {
     b.title = t("Your own masked words still mask until you take them out, in Settings › Privacy & Security");
