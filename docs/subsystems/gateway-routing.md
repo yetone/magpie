@@ -5776,7 +5776,15 @@ included). `previousResponse` in
   When translating Chat to Responses, the bare placeholder `chatcmpl`
   gets a fresh id per turn, in JSON and from the first stream event,
   so one conversation cannot replace another under `resp_chatcmpl`
-  (`translatedResponseID`, #10199). A
+  (`translatedResponseID`, #10199). Any other id an upstream gives two
+  conversations (a relay counting `chatcmpl-1`, `-2`, … per process, or a
+  fixed one) names neither from the second on: a turn kept under an id
+  still held, whose conversation doesn't begin with the one held there
+  byte for byte, marks the id `twice`, and naming it is
+  `previous_response_not_found`, so a client is never given another
+  conversation's turns; one conversation taken on under a repeated id is
+  kept as before (`put`, `continues`; hnss on X,
+  `TestPreviousResponseIDOfTwoConversations`). A
   request with `store: false` keeps nothing. Codex over HTTP sends
   `store: false` with the whole input and never names a previous response
   (only its websocket request has the field), so nothing changes for it.
