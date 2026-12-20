@@ -4,7 +4,8 @@
 // Back to Routing, and the editor, which covers the header, leads there
 // from its top-left too. With nothing typed it goes straight back; with
 // changes it asks first, as leaving the page does (Cancel keeps them,
-// Discard goes). A provider opened on Providers itself has neither.
+// Discard goes). A provider opened on Providers itself leads back to
+// Providers (not Routing) and has no header Back.
 // Both engines, every language, wide and narrow.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -108,13 +109,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await shown(page, "routing");
         await modal.waitFor({ state: "hidden" });
 
-        // opened on Providers itself: no way back to offer
+        // opened on Providers itself: leads back to Providers, not Routing
         await page.evaluate(() => show("providers"));
         await shown(page, "providers");
         await page.locator('#providers .row.provider[data-id="relay"]').click();
         await name.waitFor();
-        assert.equal(await back.count(), 0, "Back on a provider opened from Providers");
+        const providers = await tr(page, "Providers");
+        assert.equal(await back.count(), 1, "Providers Back on a provider opened from Providers");
+        assert.equal((await back.textContent()).trim(), "‹ " + providers);
+        assert.equal(await back.getAttribute("aria-label"), await tr(page, "Back to {page}", { page: providers }));
         assert.equal(await page.locator("#navBack").evaluate((b) => b.hidden), true);
+        await back.click();
+        await shown(page, "providers");
+        await modal.waitFor({ state: "hidden" });
         assert.deepEqual(errors, []);
       });
     }
