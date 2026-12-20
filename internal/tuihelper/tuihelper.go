@@ -47,7 +47,6 @@
 package tuihelper
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -56,6 +55,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"runtime"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -89,7 +89,18 @@ type in struct {
 	Result *tuitools.Result `json:"result"`
 	Pause  bool             `json:"pause"`
 	Stop   bool             `json:"stop"`
+	// long is a line of longLine or more (set as it is read)
+	long bool
 }
+
+// longLine is a line long enough that the heap it took goes back to the
+// system once it has been handled. The helper allocates little else, so
+// the runtime collects it only when it forces a collection, every two
+// minutes, and gives the pages back over minutes after: on a test Mac a
+// helper given two 2 MB tool results stayed at 22 MB for two minutes.
+// The collection costs about a millisecond, after a line that took more
+// to read and decode.
+const longLine = 1 << 20
 
 type mcpServer struct {
 	Command string   `json:"command"`
@@ -140,8 +151,7 @@ func serve(r io.Reader, w io.Writer, sigs <-chan os.Signal) error {
 		defer mu.Unlock()
 		_ = enc.Encode(o)
 	}
-	lines := bufio.NewScanner(r)
-	lines.Buffer(make([]byte, 64<<10), 64<<20)
+	lines := newLines(r)
 	var first in
 	if !lines.Scan() {
 		return lines.Err()
@@ -210,6 +220,7 @@ func serve(r io.Reader, w io.Writer, sigs <-chan os.Signal) error {
 		for lines.Scan() {
 			var m in
 			if json.Unmarshal(lines.Bytes(), &m) == nil {
+				m.long = len(lines.Bytes()) >= longLine
 				input <- m
 			}
 		}
@@ -239,6 +250,12 @@ func serve(r io.Reader, w io.Writer, sigs <-chan os.Signal) error {
 			if m.Pause {
 				if t.Pause(true) {
 					say(out{Paused: &m.Pause})
+					// held stopped, the program draws nothing and the
+					// helper has nothing to do, often for an hour (a
+					// parked turn): the heap a long line or a screen grew
+					// goes back to the system now, not over the minutes
+					// the runtime's scavenger takes
+					debug.FreeOSMemory()
 				}
 				continue
 			}
@@ -261,6 +278,9 @@ func serve(r io.Reader, w io.Writer, sigs <-chan os.Signal) error {
 			}
 			if m.Stop {
 				t.Stop()
+			}
+			if m.long {
+				debug.FreeOSMemory()
 			}
 		case <-gone:
 			// the caller is gone: nothing reads what the program does
