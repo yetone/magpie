@@ -313,21 +313,27 @@ func ProxyGone(p Provider) string {
 	if n := gone(p.Proxy); n != "" {
 		return n
 	}
-	keys := slices.Sorted(maps.Keys(p.AccountProxies))
-	for _, k := range keys {
-		if n := gone(p.AccountProxies[k]); n != "" {
-			return n
+	if n := firstGone(p.AccountProxies, "", gone); n != "" {
+		return n
+	}
+	return firstGone(settings.Shared().ModelProxies, p.ID+"/", gone)
+}
+
+// firstGone is gone of the first value of m, by key, of those whose key
+// starts with prefix, that gone names. Looked through as they are rather
+// than sorted first: sorting made a list of each map's keys for every
+// provider of every Providers refresh, with nothing missing.
+func firstGone(m map[string]string, prefix string, gone func(string) string) string {
+	key, name := "", ""
+	for k, v := range m {
+		if (name != "" && k >= key) || !strings.HasPrefix(k, prefix) {
+			continue
+		}
+		if n := gone(v); n != "" {
+			key, name = k, n
 		}
 	}
-	own := settings.Shared().ModelProxies
-	for _, k := range slices.Sorted(maps.Keys(own)) {
-		if strings.HasPrefix(k, p.ID+"/") {
-			if n := gone(own[k]); n != "" {
-				return n
-			}
-		}
-	}
-	return ""
+	return name
 }
 
 // ViaRemoteMagpieAt is ctx for a request to u made on behalf of the

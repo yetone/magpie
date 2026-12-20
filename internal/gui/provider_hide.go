@@ -101,13 +101,37 @@ func hideWords(p provider.Provider) []string {
 // the user, and magpie's own address is on every Gateway page.
 func loopback(host string) bool {
 	h := host
-	if x, _, err := net.SplitHostPort(host); err == nil {
-		h = x
+	// a host with no colon has no port to take off, and SplitHostPort's
+	// error for it was allocations for each address of each provider
+	// of every Providers refresh
+	if strings.IndexByte(host, ':') >= 0 {
+		if x, _, err := net.SplitHostPort(host); err == nil {
+			h = x
+		}
 	}
 	h = strings.Trim(h, "[]")
 	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
 		return true
 	}
+	if !mayBeIP(h) {
+		return false
+	}
 	ip := net.ParseIP(h)
 	return ip != nil && ip.IsLoopback()
+}
+
+// mayBeIP says h could be an IP address as ParseIP reads one: an IPv6
+// one has a colon, an IPv4 one is digits and dots alone. A name
+// ("relay.example") is neither, and ParseIP's error for it was four
+// allocations.
+func mayBeIP(h string) bool {
+	if strings.IndexByte(h, ':') >= 0 {
+		return true
+	}
+	for i := 0; i < len(h); i++ {
+		if c := h[i]; c != '.' && (c < '0' || c > '9') {
+			return false
+		}
+	}
+	return h != ""
 }
