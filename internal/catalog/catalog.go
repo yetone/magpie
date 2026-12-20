@@ -2976,15 +2976,25 @@ func bareID(id string) string {
 }
 
 // bedrockGeos are the geographies a Bedrock inference profile's id starts
-// with.
+// with. unprofiled spells them again as a switch;
+// TestUnprofiledAsEachGeography holds the two the same.
 var bedrockGeos = []string{"global.", "us.", "us-gov.", "eu.", "apac.", "jp.", "au.", "ca.", "in."}
 
 // unprofiled is a Bedrock inference profile's id without its geography
 // (apac.anthropic.claude-opus-5-5 is anthropic.claude-opus-5-5): models.dev
 // lists each model in only some of them, the model id in all.
+//
+// Each geography ends at its one ".", so only what is before b's first
+// "." can be one: asked of every id's window, price and name, trying the
+// nine prefixes in turn was 1.4% of a Providers poll.
 func unprofiled(b string) (string, bool) {
-	for _, g := range bedrockGeos {
-		if r, ok := strings.CutPrefix(b, g); ok && strings.Contains(r, ".") {
+	i := strings.IndexByte(b, '.')
+	if i < 0 {
+		return "", false
+	}
+	switch b[:i+1] {
+	case "global.", "us.", "us-gov.", "eu.", "apac.", "jp.", "au.", "ca.", "in.":
+		if r := b[i+1:]; strings.Contains(r, ".") {
 			return r, true
 		}
 	}
