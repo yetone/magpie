@@ -29,8 +29,10 @@ package agent
 // Completions at the gateway's /v1 with the key that names PI-Desktop: its
 // requests carry pi-ai's "pi (…)" User-Agent, which would read as Pi's. The
 // row is edited in one immediate transaction that waits on the host's; a
-// sync keeps the name and on/off the user gave it, and every key of its
-// config_json but models (headers, limits, compatibility). Disconnect
+// sync keeps the name, on/off, default_model_id (while still served), the
+// rest of its config_json (headers, limits, compatibility), and per-model
+// fields the user or PI-Desktop saved on existing models in
+// config_json.models (#10859). Disconnect
 // deletes the row as providers.delete does: its key's file and
 // secrets_meta row with it, its cached models by the table's cascade.
 
@@ -469,6 +471,14 @@ func piDesktopWire(want piDesktopRow) func(e *piDesktopTx, cur *piDesktopCur, ow
 		if len(want.Models) > 0 {
 			first = sql.NullString{String: want.Models[0].ID, Valid: true}
 		}
+		if cur != nil && cur.DefaultModel.Valid {
+			for _, m := range want.Models {
+				if m.ID == cur.DefaultModel.String {
+					first = cur.DefaultModel
+					break
+				}
+			}
+		}
 		config := []byte(`{"models":` + string(models) + `}`)
 		if cur != nil && want.KeepPrefix {
 			want.BaseURL = piDesktopPrefix(cur.BaseURL.String, want.BaseURL) + want.BaseURL
@@ -478,7 +488,11 @@ func piDesktopWire(want piDesktopRow) func(e *piDesktopTx, cur *piDesktopCur, ow
 			if !json.Valid(raw) || !gjson.ParseBytes(raw).IsObject() {
 				return errors.New("PI-Desktop's settings for magpie aren't JSON it reads, so magpie leaves them alone")
 			}
-			config = jsonSetKeys(raw, []jsonKV{{"models", models}})
+			merged, err := piDesktopMergeModels(raw, want.Models)
+			if err != nil {
+				return err
+			}
+			config = jsonSetKeys(raw, []jsonKV{{"models", merged}})
 		}
 		keyChanged, err := piDesktopPutKey(e, want.Key)
 		if err != nil {
@@ -506,6 +520,67 @@ func piDesktopWire(want piDesktopRow) func(e *piDesktopTx, cur *piDesktopCur, ow
 		}
 		return nil
 	}
+}
+
+// piDesktopMergeModels merges want into curConfig's existing models array by
+// model id (#10859). Existing per-model JSON objects keep all PI-Desktop and
+// user-edited fields (availableForSubagents, supportsDocuments,
+// thinkingLevels, defaultThinkingLevel, contextWindowSource, maxTokensSource,
+// etc.), only filling missing required fields or zero limits not locked by a
+// "*Source":"user" flag. Models no longer served by magpie are dropped, and
+// newly served models are appended with magpie's defaults.
+func piDesktopMergeModels(curConfig []byte, want []piDesktopModel) ([]byte, error) {
+	existing := map[string][]byte{}
+	if arr := gjson.GetBytes(curConfig, "models"); arr.IsArray() {
+		arr.ForEach(func(_, v gjson.Result) bool {
+			if !v.IsObject() {
+				return true
+			}
+			if id := v.Get("id").String(); id != "" {
+				if _, seen := existing[id]; !seen {
+					existing[id] = []byte(v.Raw)
+				}
+			}
+			return true
+		})
+	}
+	if len(existing) == 0 {
+		return json.Marshal(want)
+	}
+	out := make([]json.RawMessage, 0, len(want))
+	for _, m := range want {
+		cur, ok := existing[m.ID]
+		if !ok {
+			b, err := json.Marshal(m)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, b)
+			continue
+		}
+		var set []jsonKV
+		if cw := gjson.GetBytes(cur, "contextWindow"); !cw.Exists() || (cw.Int() <= 0 && m.ContextWindow > 0 && gjson.GetBytes(cur, "contextWindowSource").String() != "user") {
+			raw, _ := json.Marshal(m.ContextWindow)
+			set = append(set, jsonKV{"contextWindow", raw})
+		}
+		if mt := gjson.GetBytes(cur, "maxTokens"); !mt.Exists() || (mt.Int() <= 0 && m.MaxTokens > 0 && gjson.GetBytes(cur, "maxTokensSource").String() != "user") {
+			raw, _ := json.Marshal(m.MaxTokens)
+			set = append(set, jsonKV{"maxTokens", raw})
+		}
+		if !gjson.GetBytes(cur, "thinkingLevels").Exists() {
+			raw, _ := json.Marshal(m.ThinkingLevels)
+			set = append(set, jsonKV{"thinkingLevels", raw})
+		}
+		if !gjson.GetBytes(cur, "defaultThinkingLevel").Exists() {
+			raw, _ := json.Marshal(m.DefaultThinkingLevel)
+			set = append(set, jsonKV{"defaultThinkingLevel", raw})
+		}
+		if len(set) > 0 {
+			cur = jsonSetKeys(cur, set)
+		}
+		out = append(out, cur)
+	}
+	return json.Marshal(out)
 }
 
 // piDesktopUnwire is the edit that takes magpie's row out, as

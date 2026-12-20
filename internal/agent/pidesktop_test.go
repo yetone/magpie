@@ -238,10 +238,11 @@ func TestPIDesktopProvider(t *testing.T) {
 		t.Fatal("no secrets_meta row for magpie's key")
 	}
 
-	// the user renames it, turns it off, gives it a header and a
-	// limit, and PI-Desktop caches its models
-	piDesktopExec(t, dir, `UPDATE providers SET name = 'My magpie', enabled = 0, config_json = ? WHERE id = 'magpie'`,
-		`{"headers":{"User-Agent":"pi-desktop/0.23.0"},"models":[{"id":"old"}],"limits":{"rpm":5}}`)
+	// the user renames it, turns it off, sets default_model_id, gives it a
+	// header, a limit, and per-model PI-Desktop settings (#10859), and
+	// PI-Desktop caches its models
+	piDesktopExec(t, dir, `UPDATE providers SET name = 'My magpie', enabled = 0, default_model_id = 'deepseek/flash', config_json = ? WHERE id = 'magpie'`,
+		`{"headers":{"User-Agent":"pi-desktop/0.23.0"},"models":[{"id":"old"},{"id":"deepseek/pro","alias":"Custom Pro","contextWindow":500000,"contextWindowSource":"user","maxTokens":64000,"maxTokensSource":"user","thinkingLevels":["low","high","max"],"defaultThinkingLevel":"high","supportsImages":false,"availableForSubagents":true,"supportsDocuments":true,"thinkingProtocol":"anthropic","supportsReasoningEffort":true,"nativeWebSearch":true,"fastModeAllowed":true,"allowEmptyThinkingSignature":true}],"limits":{"rpm":5}}`)
 	piDesktopExec(t, dir, `INSERT INTO models (provider_id, model_id, display_name, updated_at) VALUES ('magpie', 'deepseek/pro', 'pro', 3)`)
 	if err := a.Sync(); err != nil {
 		t.Fatal(err)
@@ -252,8 +253,33 @@ func TestPIDesktopProvider(t *testing.T) {
 	}
 	var kept map[string]json.RawMessage
 	json.Unmarshal([]byte(r.Config), &kept)
+	if r.DefaultModel != "deepseek/flash" {
+		t.Fatalf("user default_model_id after sync = %q, want deepseek/flash", r.DefaultModel)
+	}
 	if string(kept["headers"]) != `{"User-Agent":"pi-desktop/0.23.0"}` || string(kept["limits"]) != `{"rpm":5}` || strings.Contains(string(kept["models"]), `"old"`) {
 		t.Fatalf("config after sync: %s", r.Config)
+	}
+	// #10859: per-model user/PI-Desktop settings on deepseek/pro survive sync
+	var syncedModels []map[string]any
+	if err := json.Unmarshal(kept["models"], &syncedModels); err != nil {
+		t.Fatalf("models json: %v", err)
+	}
+	var pro map[string]any
+	for _, m := range syncedModels {
+		if m["id"] == "deepseek/pro" {
+			pro = m
+			break
+		}
+	}
+	if pro == nil {
+		t.Fatalf("deepseek/pro missing after sync: %s", kept["models"])
+	}
+	if pro["availableForSubagents"] != true || pro["supportsDocuments"] != true || pro["maxTokensSource"] != "user" || pro["contextWindowSource"] != "user" ||
+		pro["alias"] != "Custom Pro" || pro["defaultThinkingLevel"] != "high" || pro["supportsImages"] != false ||
+		pro["thinkingProtocol"] != "anthropic" || pro["supportsReasoningEffort"] != true || pro["nativeWebSearch"] != true ||
+		pro["fastModeAllowed"] != true || pro["allowEmptyThinkingSignature"] != true ||
+		pro["contextWindow"] != float64(500000) || pro["maxTokens"] != float64(64000) {
+		t.Fatalf("per-model PI-Desktop settings lost on sync: %#v", pro)
 	}
 
 	// nothing changed: nothing written, the key's file neither
