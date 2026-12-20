@@ -114,9 +114,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             // Sign in again is Codex's sign-in of this account
             const y = await page.evaluate(() => document.scrollingElement.scrollTop);
             await again.click();
+            // it asks where first, as Add another does, under this row
+            // (噜噜噜~ on Discord)
+            const where = page.locator(".editor .accts .signing");
+            await where.waitFor();
+            assert.equal(await page.evaluate(() => document.scrollingElement.scrollTop), y, "the click scrolled the page");
+            assert.equal(await where.evaluate((s) => s.previousElementSibling?.dataset.accountId), c.user, "the sheet is under the row");
+            assert.equal(posts.filter((p) => p.path === "/api/signin").length, 0, "nothing starts before the answer");
+            await where.locator("button.primary").click();
             for (let i = 0; i < 50 && !posts.some((p) => p.path === "/api/signin"); i++) await page.waitForTimeout(50);
             assert.deepEqual(posts.filter((p) => p.path === "/api/signin").map((p) => { const { proxy, ...b } = p.body; return b; }), [{ agent: "codex", user: c.user }]);
-            assert.equal(await page.evaluate(() => document.scrollingElement.scrollTop), y, "the click scrolled the page");
             assert.deepEqual(errors, []);
             await page.context().close();
           });

@@ -120,9 +120,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const bob = page.locator(".editor .accts .acc", { hasText: "bob@example.com" });
         await bob.locator("button", { hasText: w.again }).click();
         const box = page.locator(".editor .signing");
+        // it asks where first, as Add another does, under Bob's row
+        // (噜噜噜~ on Discord)
+        await box.locator("button.primary", { hasText: w.here }).waitFor();
+        assert.deepEqual(seen.starts, [], "nothing starts before the answer");
+        assert.equal(await box.evaluate((s) => s.previousElementSibling?.dataset.accountId), "bob@example.com", "the sheet is under Bob's row");
+        await box.locator("button.primary", { hasText: w.here }).click();
         const via = box.locator(".acts .via");
         await via.waitFor();
         assert.deepEqual(seen.starts, [{ agent: "claude", user: "bob@example.com" }]);
+        assert.equal(await box.evaluate((s) => s.previousElementSibling?.dataset.accountId), "bob@example.com", "the sign-in stays under Bob's row");
         assert.equal((await via.textContent()).trim(), w.via.replace("{p}", BOB));
         const fit = await via.evaluate((v) => { const r = v.getBoundingClientRect(), b = v.closest(".signing").getBoundingClientRect(); return r.left >= b.left - 0.5 && r.right <= b.right + 0.5; });
         assert(fit, "the link stays inside the sheet");

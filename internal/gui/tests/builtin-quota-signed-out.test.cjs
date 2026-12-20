@@ -136,6 +136,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
           // Clicking Sign in again starts Codex sign-in for spare@example.com
           await again.click();
+          // it asks where first, as Add another does (噜噜噜~ on Discord)
+          const where = page.locator(".accts .signing button.primary");
+          await where.waitFor();
+          assert.equal(posts.filter((p) => p.path === "/api/signin").length, 0, "nothing starts before the answer");
+          await where.click();
           for (let i = 0; i < 50 && !posts.some((p) => p.path === "/api/signin"); i++) await page.waitForTimeout(50);
           assert.deepEqual(posts.filter((p) => p.path === "/api/signin").map((p) => { const { proxy, ...b } = p.body; return b; }), [{ agent: "codex", user: "spare@example.com" }]);
 
