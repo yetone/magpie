@@ -4450,6 +4450,7 @@ body.panel .row.provider.pv-added::before { border-radius: 10px; }
 .badge.risk.open { color: var(--fg-2); }
 .badge.risk:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .pop.risk-note { width: auto; max-width: min(320px, calc(100vw - 16px)); max-height: none; display: block; padding: 9px 12px; border: 1px solid var(--line); font-size: 12px; line-height: 1.5; color: var(--fg); white-space: normal; text-transform: none; letter-spacing: normal; }
+.pop.risk-note .risk-lead { color: var(--amber); font-weight: 700; }
 .badge.risk::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--amber); margin-right: 4px; vertical-align: 1px; }
 .row.pref .name .badge.risk { margin-left: 6px; vertical-align: 1px; }
 /* a vendor's status page says its API is affected (#971): a button, its

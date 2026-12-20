@@ -65,7 +65,9 @@ async function note(page, mark) {
   await mark.click({ position: { x: 6, y: 6 } });
   const pop = page.locator(".pop.risk-note");
   await pop.waitFor();
-  const text = (await pop.textContent()).trim();
+  const lead = await pop.locator("strong.risk-lead").textContent();
+  assert.ok(lead && lead.length > 0, "risk-note carries Reminder lead");
+  const text = (await pop.textContent()).trim().slice(lead.length).trim();
   await page.keyboard.press("Escape");
   await pop.waitFor({ state: "detached" });
   return text;

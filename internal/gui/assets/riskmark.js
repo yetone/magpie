@@ -78,7 +78,10 @@ const riskTag = (why) => {
     const box = el("div", "pop risk-note");
     box.setAttribute("role", "dialog");
     box.setAttribute("aria-label", b.textContent);
-    box.append(el("p", "", why));
+    const lead = t("Reminder:");
+    const p = el("p");
+    p.append(el("strong", "risk-lead", lead), lead.endsWith("：") ? "" : " ", why);
+    box.append(p);
     box.onclick = (ev) => ev.stopPropagation();
     document.body.append(box);
     placeMenu(box, b);

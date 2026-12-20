@@ -76,7 +76,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await mark.click();
       const why = page.locator(".pop.risk-note");
       await why.waitFor();
-      assert.equal((await why.textContent()).trim(), sub);
+      const lead = await why.locator("strong.risk-lead").textContent();
+      assert.ok(lead && lead.length > 0, "risk-note carries Reminder lead");
+      assert.equal((await why.textContent()).trim().slice(lead.length).trim(), sub);
       await page.keyboard.press("Escape");
       await why.waitFor({ state: "detached" });
       assert.equal(await page.locator("#modal").isVisible(), true, "Escape on the note closed the editor");

@@ -79,7 +79,9 @@ async function note(page, mark, touch) {
   await press();
   const pop = page.locator(".pop.risk-note");
   await pop.waitFor();
-  const text = (await pop.textContent()).trim();
+  const lead = await pop.locator("strong.risk-lead").textContent();
+  assert.ok(lead && lead.length > 0, "risk-note carries Reminder lead");
+  const text = (await pop.textContent()).trim().slice(lead.length).trim();
   assert.equal(await pop.locator("img, b").count(), 0, "the note's markup was drawn");
   await press();
   await pop.waitFor({ state: "detached" });
