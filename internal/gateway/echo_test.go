@@ -224,3 +224,60 @@ func BenchmarkUnechoedPlain24MB(b *testing.B) {
 		unechoed(body)
 	}
 }
+
+// #10841: a plain (not echoed) oversized failed reply is classified in
+// milliseconds rather than scanning the entire 24MB body in regexes,
+// while still detecting error words near the start or end (including
+// \uXXXX escapes) and respecting originGuess / URL stripping.
+func TestFailureOversizedPlainBody(t *testing.T) {
+	filler := strings.Repeat("the quick brown fox requests a quiet queue; ", (2<<20)/44)
+	cases := []struct {
+		name   string
+		status int
+		body   []byte
+		want   string
+	}{
+		{"plain 500", 500, mustJSON(map[string]any{"error": map[string]any{"message": "Internal error: " + filler}}), failOther},
+		{"head credit", 400, []byte(`{"error":{"message":"insufficient balance: ` + filler + `"}}`), failCredit},
+		{"tail rate", 429, []byte(`{"pad":"` + filler + `","error":{"message":"Rate limit exceeded, retry in 20s"}}`), failRate},
+		{"head unicode credit", 400, []byte(`{"error":{"message":"\u4f59\u989d\u4e0d\u8db3: ` + filler + `"}}`), failCredit},
+		{"tail high demand", 503, []byte(`{"pad":"` + filler + `","error":{"message":"We are experiencing high demand right now"}}`), failOther},
+	}
+	for _, tc := range cases {
+		if got := failure(tc.status, tc.body); got != tc.want {
+			t.Errorf("%s: failure = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	// demanded() on an oversized body: still matches tail demand, still ignores CDN originGuess
+	if !demanded([]byte(filler + " We are experiencing high demand right now")) {
+		t.Error("demanded missed high demand in tail of oversized body")
+	}
+	if demanded([]byte("The origin web server is overloaded. " + filler)) {
+		t.Error("demanded misread CDN originGuess in head of oversized body")
+	}
+	// plain 24MB failure() stays fast (was ~13s before #10841)
+	big24 := mustJSON(map[string]any{"error": map[string]any{"message": "Internal error: " + strings.Repeat("the quick brown fox requests a quiet queue; ", (24<<20)/44)}})
+	start := time.Now()
+	if got := failure(500, big24); got != failOther {
+		t.Fatalf("24MB plain 500 = %q, want %q", got, failOther)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Fatalf("failure(500, 24MB plain) took %v, want < 2s", took)
+	}
+}
+
+func BenchmarkFailurePlain24MB(b *testing.B) {
+	body := mustJSON(map[string]any{"error": map[string]any{"message": "Internal error: " + strings.Repeat("the quick brown fox requests a quiet queue; ", (24<<20)/44)}})
+	b.SetBytes(int64(len(body)))
+	for b.Loop() {
+		failure(500, body)
+	}
+}
+
+func BenchmarkDemandedPlain24MB(b *testing.B) {
+	body := mustJSON(map[string]any{"error": map[string]any{"message": "Internal error: " + strings.Repeat("the quick brown fox requests a quiet queue; ", (24<<20)/44)}})
+	b.SetBytes(int64(len(body)))
+	for b.Loop() {
+		demanded(body)
+	}
+}
