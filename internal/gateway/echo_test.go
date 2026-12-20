@@ -288,6 +288,31 @@ func TestBridgeEchoedSystemWordsLearnNothing(t *testing.T) {
 	}
 }
 
+func BenchmarkWriteVendorErrorFrom(b *testing.B) {
+	p := provider.Provider{ID: "bridge", Name: "Bridge"}
+	res := &http.Response{StatusCode: 500, Status: "500 Internal Server Error", Header: http.Header{"Content-Type": {"application/json"}}}
+	for _, tc := range []struct {
+		name string
+		body []byte
+	}{
+		{"Small", []byte(`{"error":{"message":"server busy","type":"bad_response_status_code"}}`)},
+		{"Echo590K", bridgeEchoed("Signed GenAI history contains content outside its Part layout", echoedRequest(590<<10))},
+	} {
+		msg := explained(p, "gemini-3-pro", res, tc.body)
+		for _, m := range []struct {
+			name string
+			text string
+		}{{"Explained", msg}, {"Default", ""}} {
+			b.Run(tc.name+"/"+m.name, func(b *testing.B) {
+				b.ReportAllocs()
+				for b.Loop() {
+					writeVendorErrorFrom(httptest.NewRecorder(), provider.Anthropic, provider.Anthropic, p, res, m.text, tc.body)
+				}
+			})
+		}
+	}
+}
+
 func BenchmarkFailureEchoed24MB(b *testing.B) {
 	body := bridgeEchoed("Signed GenAI history contains content outside its Part layout", echoedRequest(24<<20))
 	b.SetBytes(int64(len(body)))
