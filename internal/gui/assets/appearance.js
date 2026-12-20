@@ -171,9 +171,11 @@ function wallShow(s) {
   track.title = more ? t("Increase contrast keeps the picture faint") : name;
   if (more) track.setAttribute("aria-disabled", "true");
   else track.tabIndex = 0;
+  const pct = el("span", "wall-show-pct");
+  pct.setAttribute("aria-hidden", "true");
   const rail = el("span", "rail");
   rail.append(el("span", "fill"));
-  track.append(rail, el("span", "knob"));
+  track.append(pct, rail, el("span", "knob"));
   const last = SHOWS.length - 1;
   const cur = s.wallpaperShow || 16;
   let saved = SHOWS.reduce((best, v, i) => (Math.abs(v - cur) < Math.abs(SHOWS[best] - cur) ? i : best), 0), at = saved;
@@ -183,6 +185,7 @@ function wallShow(s) {
     track.style.setProperty("--p", i / last);
     track.setAttribute("aria-valuenow", String(SHOWS[i]));
     track.setAttribute("aria-valuetext", SHOWS[i] + "%");
+    pct.textContent = SHOWS[i] + "%";
   };
   const see = (i) => { show(i); body.setProperty("--wall-veil", `color-mix(in srgb,var(--bg) ${100 - SHOWS[i]}%,transparent)`); };
   let saving = Promise.resolve();
@@ -201,9 +204,14 @@ function wallShow(s) {
     return Math.round(Math.max(0, Math.min(1, (x - r.left) / r.width)) * last);
   };
   if (!more) {
-    track.onpointerdown = (e) => { track.setPointerCapture(e.pointerId); track.classList.add("drag"); see(stopAt(e.clientX)); };
+    track.onpointerdown = (e) => {
+      track.setPointerCapture(e.pointerId);
+      track.classList.toggle("pct-above", track.getBoundingClientRect().left < 52);
+      track.classList.add("drag");
+      see(stopAt(e.clientX));
+    };
     track.onpointermove = (e) => { if (track.classList.contains("drag")) see(stopAt(e.clientX)); };
-    track.onpointerup = track.onpointercancel = () => { if (!track.classList.contains("drag")) return; track.classList.remove("drag"); commit(); };
+    track.onpointerup = track.onpointercancel = () => { if (!track.classList.contains("drag")) return; track.classList.remove("drag", "pct-above"); commit(); };
     track.onkeydown = (e) => {
       const to = { ArrowLeft: at - 1, ArrowDown: at - 1, ArrowRight: at + 1, ArrowUp: at + 1, Home: 0, End: last }[e.key];
       if (to === undefined) return;
