@@ -9967,9 +9967,11 @@ function drawEditor(p, presetID) {
     return row;
   };
 
-  const advImport = (tag, mod, fn) => {
+  // each caller's import("./x.js") is written out, as old-webkit's list of
+  // scripts loaded on demand reads them
+  const advImport = (tag, load, fn) => {
     const at = advIn.appendChild(new Comment(tag)), d = draft;
-    import("./" + mod).then(() => draft === d && fn(at), statusErr);
+    load.then(() => draft === d && fn(at), statusErr);
   };
 
   if (p?.account) {
@@ -10022,7 +10024,7 @@ function drawEditor(p, presetID) {
     if (p.cline) advIn.append(...upstreamField());
     advIn.append(...unmaskRow(""));
     // built-in ChatGPT/Codex answers over Responses WebSocket (#10767)
-    if (p.takesSocket) advImport("WebSocket", "socketrow.js", (at) => socketRow({ p, pr, draft, at }));
+    if (p.takesSocket) advImport("WebSocket", import("./socketrow.js"), (at) => socketRow({ p, pr, draft, at }));
     // a plugin's accounts likewise (SenseNova's 429s, on X)
     if (restOff) restRow();
     ed.append(...pluginOptionsField(subOf(a.agent)));
@@ -10351,20 +10353,20 @@ function drawEditor(p, presetID) {
   const certTakes = () => p ? !!p.takesClientCert : (custom || remote);
   // an editor closed before the import is in (#6216) has no draft, or
   // another editor's: no rows for it
-  advImport("", "tlscerts.js", (at) => tlsCertRows({ p, pr, draft, at, certTakes, http1Takes, onHTTPS, addressOf, asTyped, show: (f) => { const was = showTLS; showTLS = () => { was(); f(); }; showTLS(); }, save: (f) => { pinBody = f; } }));
+  advImport("", import("./tlscerts.js"), (at) => tlsCertRows({ p, pr, draft, at, certTakes, http1Takes, onHTTPS, addressOf, asTyped, show: (f) => { const was = showTLS; showTLS = () => { was(); f(); }; showTLS(); }, save: (f) => { pinBody = f; } }));
   // Responses over WebSocket (#5781, #10767), its row in socketrow.js, which
   // hands back socketable without the vendors that have none, for save too
   let socketable = () => /^\s*https?:\/\//i.test(addressOf("responses"));
-  advImport("WebSocket", "socketrow.js", (at) => (socketable = socketRow({ p, pr, draft, at, socketable, addressOf, show: (f) => { showSocket = f; f(); } })));
+  advImport("WebSocket", import("./socketrow.js"), (at) => (socketable = socketRow({ p, pr, draft, at, socketable, addressOf, show: (f) => { showSocket = f; f(); } })));
   // off, a 429 or quota refusal rests none of its keys (LimitRestOff, zoecats)
   if (restOff) restRow();
 
   // Errors and Streaming (passerrors.js)
-  if (p ? p.takesPassErrors : custom) advImport("Errors", "passerrors.js", (at) => passErrorsRows(at, draft, p));
+  if (p ? p.takesPassErrors : custom) advImport("Errors", import("./passerrors.js"), (at) => passErrorsRows(at, draft, p));
 
   // a vendor's own rows (vendorrows.js): DeepSeek's image files (#5407),
   // Volcengine Ark's Flex tier on its pay as you go (ark_flex.go)
-  if (p?.takesImageFiles || p?.takesNativeFetch || p?.takesFlex) advImport("Vendor", "vendorrows.js", (at) => vendorRows(at, draft, p));
+  if (p?.takesImageFiles || p?.takesNativeFetch || p?.takesFlex) advImport("Vendor", import("./vendorrows.js"), (at) => vendorRows(at, draft, p));
 
   let balFix = null, balSlot = null;
   // a relay's or partner's preset has the Balance URL and field too (#9603)
@@ -10404,7 +10406,7 @@ function drawEditor(p, presetID) {
   }
 
   // a relay's daily check-in (dsl_492), drawn by checkinnow.js
-  if (p?.takesCheckin) advImport("", "checkinnow.js", (at) => at.replaceWith(...relayCheckinField(p.id)));
+  if (p?.takesCheckin) advImport("", import("./checkinnow.js"), (at) => at.replaceWith(...relayCheckinField(p.id)));
 
   // a Step Plan's windows are told to its key where StepFun's API tells
   // them (keyReads), with nothing to sign in to but a sign-in kept from
