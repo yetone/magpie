@@ -437,6 +437,15 @@ the server lists such a group is `TestCallerKeyModelsOfferMediaOnlyGroups`'s.
 Every language at 980px and 420px on Chromium and WebKit; `BROWSER`,
 `LANGS` and `WIDTHS` narrow a run.
 
+`gateway-key-unticked-fold.test.cjs` checks that a key's models menu folds
+away the models unticked in their provider's editor (ati121 on GitHub,
+#10932): each provider with such models ends in one Show all row with
+their count, which shows them in place; a search finds them while folded,
+a model the key already has stays in sight, and a limit's Models menu
+folds them the same way. That the server marks them is
+`TestCallerKeyModelsMarkUnticked`'s. Every language at 980px and 420px on
+Chromium and WebKit; `BROWSER`, `LANGS` and `WIDTHS` narrow a run.
+
 `api-key-usage.test.cjs` exercises the existing provider key list: adding,
 enabling and disabling, choosing the first key, renaming and removing.
 The Usage page's Gateway key rows, request filter and CSV exports identify

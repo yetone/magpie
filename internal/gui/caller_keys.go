@@ -58,6 +58,13 @@ type keyModelJSON struct {
 	// ("<remote>/<provider>/<id>", equinox0253 on Discord), listed after
 	// that remote's models; Provider is then "<remote>/<provider>"
 	Remote string `json:"remote,omitempty"`
+	// Unticked marks an image, video, embedding, rerank or audio model the
+	// user unticked in its provider's editor (HiddenDrawers,
+	// HiddenVideomakers, HiddenAPIModels): still a model a key may be
+	// given, so it stays in the list, but the pickers fold it away until
+	// asked or searched for, unless the key has it already (ati121 on
+	// GitHub, #10932: two providers' 15 image models where 2 were ticked)
+	Unticked bool `json:"unticked,omitempty"`
 }
 
 // keyMCPJSON is an MCP server a gateway key may be held to, with its
@@ -250,8 +257,22 @@ func callerKeyRoutes(mux *http.ServeMux) {
 				continue
 			}
 			var media []catalog.Model
-			media = append(media, gateway.Drawers(p)...)
-			media = append(media, gateway.Videomakers(p)...)
+			// unticked: hidden in every kind it is listed under (one
+			// ticked as a video model and unticked as an image one is
+			// still a ticked model)
+			unticked := map[string]bool{}
+			untick := func(id string, hidden bool) {
+				was, seen := unticked[id]
+				unticked[id] = hidden && (!seen || was)
+			}
+			for _, m := range gateway.Drawers(p) {
+				media = append(media, m)
+				untick(m.ID, p.DrawerHidden(m.ID))
+			}
+			for _, m := range gateway.Videomakers(p) {
+				media = append(media, m)
+				untick(m.ID, p.VideomakerHidden(m.ID))
+			}
 			// and the audio, embedding and rerank models, which a held key
 			// is held to as well (#8073; modelAllowed): a model that is off
 			// is left out
@@ -263,6 +284,7 @@ func callerKeyRoutes(mux *http.ServeMux) {
 				for _, m := range ms {
 					if disabled(p.ID, m.ID) == "" {
 						media = append(media, m)
+						untick(m.ID, p.APIModelHidden(m.ID))
 					}
 				}
 			}
@@ -271,7 +293,7 @@ func callerKeyRoutes(mux *http.ServeMux) {
 				if slices.ContainsFunc(out, func(m keyModelJSON) bool { return strings.EqualFold(m.ID, id) }) {
 					continue
 				}
-				m := keyModelJSON{ID: id, Name: cmp.Or(e.Name, e.ID), Provider: p.ID, ProviderName: cmp.Or(p.Name, p.ID)}
+				m := keyModelJSON{ID: id, Name: cmp.Or(e.Name, e.ID), Provider: p.ID, ProviderName: cmp.Or(p.Name, p.ID), Unticked: unticked[e.ID]}
 				at := len(out)
 				for i := len(out) - 1; i >= 0; i-- {
 					if out[i].Provider == m.Provider {

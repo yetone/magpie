@@ -807,6 +807,37 @@ const groupOptions = (groups, out) => (groups || []).map((g) => ({ v: (out ? "!@
 // providers' poll) doesn't drop the click
 let keyModelsLoading = null;
 
+// foldMenu folds the open menu's models unticked in their provider's
+// editor (o.folded, the provider) behind that provider's Show all row
+// (o.unfolds): a click shows them in place, the focus on the first, and a
+// search finds them, the Show all rows gone while it searches (ati121 on
+// GitHub, #10932). openProtoMenu draws a .pm-item per option, in order,
+// and its own search shows what matches first.
+function foldMenu(opts) {
+  const box = document.querySelector(".proto-menu"), q = box?.querySelector(".sc-q");
+  if (!box || !opts.some((o) => o.folded)) return;
+  const items = [...box.querySelectorAll(".pm-item")], opened = new Set();
+  const show = () => items.forEach((b, i) => {
+    const o = opts[i], s = q?.value.trim();
+    if (o.unfolds) b.hidden = !!s || opened.has(o.unfolds);
+    else if (o.folded && !s) b.hidden = !opened.has(o.folded);
+  });
+  items.forEach((b, i) => {
+    const o = opts[i];
+    if (!o.unfolds) return;
+    b.setAttribute("role", "menuitem");
+    b.setAttribute("aria-expanded", "false");
+    b.addEventListener("click", () => {
+      b.setAttribute("aria-expanded", "true");
+      opened.add(o.unfolds);
+      show();
+      items.find((m, j) => opts[j].folded === o.unfolds)?.focus({ preventScroll: true });
+    });
+  });
+  q?.addEventListener("input", show);
+  show();
+}
+
 // gatewayModelsBadge picks the models and the accounts a key may use, in
 // the app's menu: "All models" on hover when it may use any, else which
 // it may, always shown. A pick is sent when the menu closes.
@@ -870,7 +901,13 @@ function gatewayModelsBadge(k) {
       ofProvider.set(under, [...(ofProvider.get(under) || []), o]);
     }
     let listed = "";  // the provider whose models the list is in
+    // a model unticked in its provider's editor folds away behind a Show
+    // all row after the provider's models, unless the key has it
+    // (ati121 on GitHub, #10932); a search finds it all the same
+    let folded = 0;
     const endBlock = () => {
+      if (folded) opts.push({ v: "\x00", unfolds: listed, name: "Show all", note: t(folded === 1 ? "{n} model" : "{n} models", { n: folded }) });
+      folded = 0;
       for (const o of ofProvider.get(listed) || []) opts.push(o);
       ofProvider.delete(listed);
       listed = "";
@@ -899,7 +936,9 @@ function gatewayModelsBadge(k) {
       // asks it whatever the key may use, and the key may ask it itself
       // (/v1/systemone, another magpie's list) only when it is picked
       // (Kautism on Discord)
-      opts.push({ v: m.id, find: m.id, name: m.name, note: m.decides ? m.id + " · " + t("Decision model: a routing group asks it whatever this key may use; pick it so the key may ask it itself") : m.id, literalName: true });
+      const fold = m.unticked && !ms.some((v) => v.toLowerCase() === m.id.toLowerCase());
+      if (fold) folded++;
+      opts.push({ v: m.id, find: m.id, name: m.name, note: m.decides ? m.id + " · " + t("Decision model: a routing group asks it whatever this key may use; pick it so the key may ask it itself") : m.id, literalName: true, folded: fold ? m.provider : undefined });
     }
     endBlock();
     // a provider serving no model now can still be allowed whole, for the
@@ -944,6 +983,7 @@ function gatewayModelsBadge(k) {
         }
       })();
     }, "Models this key may use", "sess-menu", "right", false, "Search models, or type re: and a pattern");
+    foldMenu(opts);
     // "re:^gpt-" and Enter adds the pattern (a regular expression the
     // gateway checks every model id against); the server refuses a bad one
     const q = document.querySelector(".proto-menu .sc-q");
@@ -1720,16 +1760,27 @@ function gatewayLimitEditor(k) {
     if (!models.isConnected || gatewayLimit !== d) return;
     const opts = [{ v: "", name: "All models", note: "" }];
     const seen = new Set();
+    // a model unticked in its provider's editor folds away as in the key's
+    // own list (#10932), unless the limit counts it
+    let folded = 0, listed = "";
+    const fold = () => {
+      if (folded) opts.push({ v: "\x00", unfolds: listed, name: "Show all", note: t(folded === 1 ? "{n} model" : "{n} models", { n: folded }) });
+      folded = 0;
+    };
     // a routing group isn't one: what it picks is counted by the model
     // that served the call
     for (const m of list || []) {
       if (m.group) continue;
+      if (m.provider !== listed) { fold(); listed = m.provider; }
       if (!seen.has(m.provider)) {
         seen.add(m.provider);
         opts.push({ v: m.provider + "/*", find: m.provider + "/*", name: t("Every {provider} model", { provider: m.providerName }), note: m.provider + "/*", literalName: true });
       }
-      opts.push({ v: m.id, find: m.id, name: m.name, note: m.id, literalName: true });
+      const away = m.unticked && !d.models.some((v) => v.toLowerCase() === m.id.toLowerCase());
+      if (away) folded++;
+      opts.push({ v: m.id, find: m.id, name: m.name, note: m.id, literalName: true, folded: away ? m.provider : undefined });
     }
+    fold();
     for (const v of d.models) if (!opts.some((o) => o.v === v)) opts.push({ v, name: v, note: "Not served now", literalName: true });
     // a relay's hundreds are narrowed as the key's own list is (Norharbor_
     // on X): by a model's name or its id
@@ -1738,6 +1789,7 @@ function gatewayLimitEditor(k) {
       paintModels();
       update();
     }, "Models this limit counts", "sess-menu", "left", false, "Search models");
+    foldMenu(opts);
   };
   days.oninput = () => { d.days = days.value; update(); };
   hours.oninput = () => { d.hours = hours.value; update(); };
