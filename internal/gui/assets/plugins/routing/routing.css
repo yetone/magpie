@@ -381,6 +381,11 @@
 .rt-steps li.aside::before { background: none; border: 1px solid var(--muted); width: 4px; height: 4px; }
 .rt-steps li.ok::before { background: var(--green); }
 .rt-steps li.bad::before { background: var(--red); -webkit-mask: var(--x-mark) center / contain no-repeat; mask: var(--x-mark) center / contain no-repeat; border-radius: 0; transform: scale(1.5); }
+/* a Remote magpie's own routing of a try, unfolded under its line: the
+   same steps, a step in */
+.rt-steps .rt-there { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
+.rt-steps .rt-there[hidden] { display: none; }
+.rt-steps li.there > button.link { font-size: inherit; }
 
 /* where a try's time went: one stacked bar, magpie's, the network's and
    the vendor's told apart by a swatch, each part named with its time */

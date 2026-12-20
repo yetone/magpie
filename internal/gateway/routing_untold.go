@@ -17,7 +17,8 @@ import (
 // and member stood behind it (an X user sharing magpie asked how to take
 // the headers off). Another magpie is still told: its Remote magpie
 // provider reads them to rest the model that refused (answeredThere), as
-// it reads the tier it was sent at (stampTier). Its User-Agent says so,
+// it reads the tier it was sent at (stampTier), and its Routing page the
+// route the request is in here (routeHeader). Its User-Agent says so,
 // which a key's holder can claim too, so the headers keep a request's
 // key from no one who sets out to read them; the default is that nobody
 // is shown them by accident.
@@ -31,7 +32,7 @@ import (
 // model; who pays for it is the owner's (the X user who asked about the
 // headers didn't want a remote caller to see account information).
 var (
-	routingNotes = []string{providerHeader, modelHeader, resetsHeader}
+	routingNotes = []string{providerHeader, modelHeader, resetsHeader, routeHeader}
 	ownerNotes   = []string{"Openai-Organization", "Openai-Project", "Anthropic-Organization-Id", "Chatgpt-Account-Id"}
 	untoldNotes  = append(append([]string{}, routingNotes...), ownerNotes...)
 )

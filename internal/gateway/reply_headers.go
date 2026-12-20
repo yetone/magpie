@@ -67,6 +67,10 @@ var codexBackendReplyHeaders = [...]string{
 // sign-in tells it (backendMovedTo), and the rest of what Codex reads off
 // the backend's reply (codexBackendReplyHeaders).
 func heardReplyFor(ctx context.Context, p provider.Provider, sent string, in http.Header, res *http.Response) {
+	if res != nil {
+		// a Remote magpie's member and route there, for the try's row
+		heardThere(ctx, p, res.Header)
+	}
 	s, ok := ctx.Value(replySinkKey{}).(replySink)
 	if !ok || s.id != p.ID {
 		return

@@ -630,6 +630,33 @@ func traceRoutes(mux *http.ServeMux) {
 		}
 		http.Error(rw, "route history is no longer available", http.StatusNotFound)
 	})
+	// the routing behind a try a Remote magpie answered, asked of that
+	// magpie by the route id its reply named, with the key the try went
+	// with (provider.AskRemoteRoute; enocxzlw on X): an error says why it
+	// can't be read, never an empty route
+	mux.HandleFunc("GET /api/gateway/remote-route", func(rw http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		id, err := strconv.ParseInt(q.Get("route"), 10, 64)
+		if err != nil || id <= 0 {
+			http.Error(rw, "invalid route id", http.StatusBadRequest)
+			return
+		}
+		p, err := provider.Find(q.Get("provider"))
+		if err != nil || p == nil || !p.IsRemoteMagpie() {
+			http.Error(rw, "no such remote magpie", http.StatusNotFound)
+			return
+		}
+		var at time.Time
+		if ms, err := strconv.ParseInt(q.Get("at"), 10, 64); err == nil && ms > 0 {
+			at = time.UnixMilli(ms)
+		}
+		route, err := provider.AskRemoteRoute(r.Context(), *p, q.Get("key"), id, at)
+		if err != nil {
+			writeJSON(rw, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(rw, map[string]any{"route": route})
+	})
 	mux.HandleFunc("GET /api/gateway/trace", func(rw http.ResponseWriter, r *http.Request) {
 		gw := served.Load()
 		out := traceJSON{TraceState: gateway.TraceState{Routes: []gateway.Route{}}, Mine: gw != nil}

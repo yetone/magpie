@@ -3771,6 +3771,9 @@ type holdWriter struct {
 	// upstreamKeys are the headers of the vendor's reply heardUpstream put
 	// in header (#4145)
 	upstreamKeys []string
+	// there: what a Remote magpie's reply said of its own routing
+	// (setThere), for the try's Try.Remote; under mu
+	there RemoteRoute
 	// tierStamp, on a try for another magpie, says on the reply's header
 	// the tier the request went out at (stampTier), once it has a status
 	tierStamp func(http.Header)

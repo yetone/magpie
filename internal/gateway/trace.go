@@ -642,6 +642,9 @@ type Try struct {
 	// Upstream: the provider an aggregator said answered behind it
 	// (OpenRouter's DeepInfra, Novita …)
 	Upstream string `json:"upstream,omitempty"`
+	// Remote: what a Remote magpie that answered it said of its own
+	// routing: the member there, and its route's id (remote_route.go)
+	Remote *RemoteRoute `json:"remote,omitempty"`
 	// Counted: the model its reply's usage says the request was counted
 	// against, when that names one (Usage.Counted)
 	Counted string `json:"counted,omitempty"`

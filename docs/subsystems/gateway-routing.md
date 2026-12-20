@@ -1784,6 +1784,34 @@ request alone. `Server.gatewayTrace` in
 `TestHeldKeyToldNoAccounts` in
 [`quotas_held_key_test.go`](../../internal/gateway/quotas_held_key_test.go).
 
+`GET /v1/magpie/route?id=<route>[&at=<unix seconds>]` answers one route
+by its id, for the Routing page of a magpie that sent this one the request
+(enocxzlw on X: show the routing behind a Remote magpie). A reply to
+another magpie (`magpieAsks`) says its route's id in `X-Magpie-Route`
+(`routeHeader` in [`remote_route.go`](../../internal/gateway/remote_route.go)),
+beside `X-Magpie-Model`; `routingUntold` takes it off a reply to any other
+shared caller. The asking magpie's Remote magpie try keeps the member, the
+id and the fingerprint of the key it went with (`Try.Remote`, `heardThere`,
+`provider.KeyID`; never the secret), and its Routing page's "Routing there"
+asks through `GET /api/gateway/remote-route?provider=&key=&route=&at=`
+(`provider.AskRemoteRoute`) with that same key, found among the
+provider's keys, off ones too, only when the fold is opened. The route
+comes from the trace, else the history of the day `at` names
+(`HistoryRoute`), in the `/v1/magpie/route` session form's shape
+(`SessionRoute`) with the group's name, the routing, and each try's
+member name, `who` and `kind`. It is guarded as every `/v1/magpie/` route
+is (`sharedWith`); a held key (`heldKey`) is told only routes whose
+`CallerKey` is its own, 404 otherwise, and no try's `who`. A missing route
+is 404 and no id 400, which an older magpie also answers (it asks for a
+session), so the page says the remote no longer has it or is too old; a
+403, 401 or unreachable remote says what the provider's quota cards say.
+A failed read is never an empty routing. A magpie before route ids sends
+no `X-Magpie-Route`, and the page shows the member it named alone, with no
+fold. Only conversation tries carry it: embeddings, images, video and
+decision requests don't. `TestRemoteMagpieRouteThere`,
+`TestRouteHeaderOnlyToMagpie`, `TestRemoteMagpieRouteOlder` and
+`TestAskRemoteRoute`; `routing-remote-there.test.cjs`.
+
 `POST /v1/magpie/agents/report` (`provider.RemoteAgentReportPath`) takes
 another computer's agents for this gateway's Agents page (#8318, phase 2;
 AGI_on_the_way on X, wangtx-wtx). The other computer's magpie posts it
@@ -3085,6 +3113,7 @@ told its own calls and limit alone:
 | `GET /v1/magpie/usage/requests?cursor=start\|now\|<next_cursor>&limit=` | the same requests as changes (#6060): `rows` to upsert by stable `id` with `original_ids`, `deleted` ids, `next_cursor`, `has_more`; a cursor it can't resume from is a 400/410 with a `code`, never a gap (see [the request feed](gateway-sessions.md#the-request-feed)) |
 | `GET /v1/magpie/quotas[?kept=1[&holds=0]]` | each subscription's windows, each card with its account's `pin` when one account is known to be it (#9883); `kept=1` without asking a vendor, `holds=0` without each window's whole (the status lines) |
 | `GET /v1/magpie/quotas/history?days=&provider=&user=` | what was left of each window over time (45 days at most) |
+| `GET /v1/magpie/route?id=&at=` | one route by its id, for the Routing page of the magpie that sent it (Remote magpie APIs, above); a held key only its own, with no account |
 | `GET /v1/magpie/limit` | the key's own limits, its `expires`, and `issuerLimits`; a held key's `heldTo`, `models`, `quotas` and `quotaProviders`; `full` for a caller that may use all of magpie |
 | `GET`/`POST /v1/magpie/statusline[?format=json]` | Claude Code's status line, as text or JSON, of the cards `scopeQuotas` tells the key |
 | `GET /v1/magpie/concurrency` | requests in flight per account |

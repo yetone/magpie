@@ -5187,6 +5187,9 @@ function routingPage(part) {
       // another magpie's routing group named the member it routed to
       else if (tr.done && tryOk(tr) && tr.routed) items.push([routedWhy(tr), "aside", tr]);
       if (tr.done && tryOk(tr) && tr.upstream) items.push([upstreamWhy(tr), "aside upstream-said", tr]);
+      // a Remote magpie took it: the member there, and its own routing of
+      // it, read from that magpie when opened (thereFold; enocxzlw on X)
+      if (tr.done && tr.remote) items.push([thereWhy(r, tr), "aside there", thereOf(r, tr), tried(r, tr)]);
     });
     // the request ended on a provider's refusal with nothing set to take
     // over: said where it ended, with the way to set something
@@ -5234,10 +5237,81 @@ function routingPage(part) {
       if (c === "aside time") li.replaceChildren(timeElement(tr));
       if (c === "aside held") li.append(" ", ...heldActions(tr.model));
       if (c === "aside fallback-none") li.append(" ", fallbackAction(tr.model));
+      if (c === "aside there" && tr.there) thereFold(li, tr.there);
       return li;
     }));
     keptIcons = null;
   }
+
+  // The routing behind a try a Remote magpie took (remote_route.go): its
+  // reply named the member that answered there, or the last it tried, and
+  // the id of its own route, which that magpie tells by GET
+  // /v1/magpie/route?id= to the key the try went with. A magpie before
+  // route ids names the member only, and the line has no fold.
+  function thereWhy(r, tr) {
+    const name = tried(r, tr)?.name || r.provider, model = tr.remote.model;
+    if (!model) return t("{name} routed it", { name });
+    return t(tryOk(tr) ? "{name} answered it with {model}" : "{name} last tried {model}", { name, model });
+  }
+  // the line's tr: its model the step's key, and what to ask for
+  function thereOf(r, tr) {
+    const x = tr.remote, provider = tried(r, tr)?.provider || "";
+    const there = x.route && x.key && provider ? { provider, key: x.key, route: x.route, at: at(r.time) || 0 } : null;
+    return { model: "there\n" + provider + "\n" + (x.model || "") + "\n" + (x.route || ""), there };
+  }
+  // what was read of each, by provider and route: a redraw of the steps
+  // keeps one open, and a read still going draws into the line there now
+  const thereRead = new Map(), thereDraw = new Map();
+  function thereFold(li, x) {
+    const k = x.provider + "\n" + x.route;
+    const b = el("button", "link", t("Routing there"));
+    const box = el("ul", "rt-there");
+    const draw = () => {
+      const s = thereRead.get(k);
+      b.setAttribute("aria-expanded", s?.open ? "true" : "false");
+      box.hidden = !s?.open;
+      if (s?.open) box.replaceChildren(...thereLines(s));
+    };
+    thereDraw.set(k, draw);
+    b.onclick = () => {
+      let s = thereRead.get(k);
+      if (!s) thereRead.set(k, s = { open: false });
+      s.open = !s.open;
+      // read again after an error; a route read stays as it was read
+      if (s.open && !s.route && !s.reading) {
+        s.reading = true;
+        s.error = "";
+        api("gateway/remote-route?" + new URLSearchParams({ provider: x.provider, key: x.key, route: String(x.route), at: String(x.at || "") }))
+          .then((j) => { if (j?.route) s.route = j.route; else s.error = j?.error || "nothing read"; })
+          .catch((e) => { s.error = String(e?.message || e); })
+          .finally(() => { s.reading = false; thereDraw.get(k)?.(); });
+      }
+      draw();
+    };
+    draw();
+    li.append(" ", b, box);
+  }
+  // a failed read says why, never an empty routing
+  function thereLines(s) {
+    if (s.reading) return [el("li", "aside", t("Reading…"))];
+    if (s.error) return [el("li", "bad", thereErr(s.error))];
+    const r = s.route, out = [], mode = MODES[r.routing || ""]?.[0];
+    if (r.group_name) out.push(el("li", "aside", t("Routing group {name}", { name: r.group_name }) + (r.routing && mode ? " · " + t(mode) : "")));
+    else if (mode) out.push(el("li", "aside", t(mode)));
+    for (const x of r.tries || []) {
+      const ok = x.done && x.status < 400 && !x.fail;
+      const said = !x.done ? t("answering…") : ok ? t("answered this request") : (x.status ? x.status + " · " : "") + failWord(x.fail || "other");
+      out.push(el("li", !x.done ? "wait" : ok ? "ok" : "bad", (x.model || "") + (x.who ? " (" + x.who + ")" : "") + " · " + said));
+    }
+    if (!r.tries?.length) out.push(el("li", "aside", t("Nothing was tried there")));
+    return out;
+  }
+  const thereErr = (e) => /^the remote magpie no longer has/.test(e) ? t("That magpie no longer has this request's routing, or is too old to tell it")
+    : /^the gateway key this request was sent with/.test(e) ? t("The gateway key this request went with is no longer in this provider")
+    : /^remote magpie isn't shared/.test(e) ? t("That computer's magpie isn't shared — turn on Settings › Network and sharing › Share on local network there")
+    : /^remote magpie didn't take this key/.test(e) ? t("That computer's magpie didn't take this key — use one of its gateway keys in this provider")
+    : /^couldn't reach the remote magpie/.test(e) ? t("Couldn't reach that computer's magpie — check that it is running and its address")
+    : t("Couldn't read the routing there: {error}", { error: e });
 
   // fallbackWanted is the provider a request ended on, when it ended on
   // an error a fallback takes — rate limited, out of quota or credit,
