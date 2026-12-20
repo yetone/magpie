@@ -94,6 +94,10 @@ type keyRateRead struct {
 	// Peak is the group's peak hours as the last good read gave them,
 	// nil for none: a reading kept before they were read has none
 	Peak *keyRatePeak `json:"peak,omitempty"`
+	// Kind is what Rate is: "" a sub2api group's rate on the official
+	// price, keyKindNewAPI a new-api group's ratio on the relay's own
+	// prices (relay_price_read.go)
+	Kind string `json:"kind,omitempty"`
 }
 
 // keyRatePeak is a sub2api group's peak hours (#7286): from Start up to
@@ -196,7 +200,7 @@ func readKeyRate(providerID, keyID string) (float64, bool) {
 	keyRates.Lock()
 	defer keyRates.Unlock()
 	r, ok := keyRatesLocked()[keyRateKey(providerID, keyID)]
-	return r.Rate, ok && r.Known
+	return r.Rate, ok && r.Known && r.Kind == ""
 }
 
 // readKeyPeak is the peak hours last read for the key keyID of the
@@ -207,7 +211,7 @@ func readKeyPeak(providerID, keyID string) *keyRatePeak {
 	}
 	keyRates.Lock()
 	defer keyRates.Unlock()
-	if r, ok := keyRatesLocked()[keyRateKey(providerID, keyID)]; ok && r.Known {
+	if r, ok := keyRatesLocked()[keyRateKey(providerID, keyID)]; ok && r.Known && r.Kind == "" {
 		return r.Peak
 	}
 	return nil
@@ -217,7 +221,7 @@ func readKeyPeak(providerID, keyID string) *keyRatePeak {
 // cache of costs to be built again when one changes: a read that found
 // the same rates leaves it as it was. The models a model is priced like
 // are in it too (priceLinksKey), as they price calls the same way.
-func KeyRatesKey() string { return groupRatesKey() + priceLinksKey() }
+func KeyRatesKey() string { return groupRatesKey() + priceLinksKey() + relayPricesKey() }
 
 func groupRatesKey() string {
 	keyRates.Lock()
@@ -230,6 +234,9 @@ func groupRatesKey() string {
 	for k, r := range m {
 		if r.Known {
 			v := k + "=" + strconv.FormatFloat(r.Rate, 'g', -1, 64)
+			if r.Kind != "" {
+				v += " " + r.Kind
+			}
 			if pk := r.Peak; pk != nil {
 				// only a reading with a peak adds to it, so the key of
 				// one without stays what it was
@@ -402,11 +409,27 @@ func keyRatesDue(now time.Time) []keyRateJob {
 // keeps what each answered. A failed read keeps the rate read before, if
 // any, and is tried again sooner.
 func readKeyRatesDue(ctx context.Context) {
+	priced := map[string]bool{} // providers whose relay's prices were asked this pass
 	for _, j := range keyRatesDue(time.Now()) {
 		if ctx.Err() != nil {
 			return
 		}
 		rate, peak, err := askKeyRate(ctx, j.p, j.origin)
+		kind := ""
+		if err != nil && !sub2APIKeyLimits(j.p) {
+			// not sub2api: a new-api relay's group ratio, on its own
+			// prices (relay_price_read.go)
+			if !priced[j.p.ID] {
+				priced[j.p.ID] = true
+				readRelayPrices(ctx, j.p, j.origin)
+			}
+			g, nerr := askNewAPIGroup(ctx, j.p, j.origin)
+			if nerr == nil {
+				rate, peak, err, kind = g, nil, nil, keyKindNewAPI
+			} else {
+				err = fmt.Errorf("%v; as new-api: %v", err, nerr)
+			}
+		}
 		keyRates.Lock()
 		m := keyRatesLocked()
 		r := m[j.key]
@@ -417,7 +440,7 @@ func readKeyRatesDue(ctx context.Context) {
 		if err != nil {
 			r.Err = Mask(j.p.Key) + ": " + strings.ReplaceAll(err.Error(), j.p.Key, Mask(j.p.Key))
 		} else {
-			r.Rate, r.Known, r.Err, r.Peak = rate, true, "", peak
+			r.Rate, r.Known, r.Err, r.Peak, r.Kind = rate, true, "", peak, kind
 		}
 		m[j.key] = r
 		saveKeyRatesLocked()

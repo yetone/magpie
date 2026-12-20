@@ -816,6 +816,12 @@ type Provider struct {
 	// keyPeak is the peak hours read with the key's rate (#7286), set by
 	// atKeyRate alone when it prices at that rate
 	keyPeak *keyRatePeak
+	// relayPriced says the key is priced at its new-api relay's own prices
+	// read from the relay, times relayRate (its group's ratio × the top-up
+	// rate × the key's factor), for a model the relay prices by the token
+	// (relay_price_read.go); set by atKeyRate alone
+	relayPriced bool
+	relayRate   float64
 	// modelAPIs holds unsaved per-model API overrides for one in-memory
 	// operation (such as testing a model in the editor before Save); set by
 	// WithModelAPIs alone. An empty protocol clears a saved override to Auto.

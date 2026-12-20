@@ -3922,9 +3922,11 @@ func (p Provider) PriceAtFree(s settings.Settings, model string, at time.Time, f
 }
 
 // tariffOf is a price without a rate window's rate: what the user set
-// for the model as they set it, else the provider's list price, else its
-// maker's, each at the price rate. Either is doubled in the peak hours of
-// a vendor that bills by the hour (PeakOf).
+// for the model as they set it, else, for a key of a new-api relay whose
+// prices were read, the relay's own price at the key's group and top-up
+// rate (relayPriced), else the provider's list price, else its maker's,
+// each at the price rate. Either of those two is doubled in the peak
+// hours of a vendor that bills by the hour (PeakOf).
 func tariffOf(s settings.Settings, p Provider, known bool, model string) (catalog.Price, bool) {
 	id := p.ID
 	if pr, ok := userPrice(s, p, model); ok {
@@ -3965,6 +3967,15 @@ func tariffOf(s settings.Settings, p Provider, known bool, model string) (catalo
 			pr = withoutOneHour(pr)
 		}
 		return pr, ok
+	}
+	if p.relayPriced {
+		// a new-api relay's own price for the model, read from it, times
+		// the key's group ratio and top-up rate: what the relay bills,
+		// which its list's or maker's price times a rate is not (cheez_ai
+		// on X)
+		if pr, ok := relayPriceOf(p.ID, model); ok {
+			return pr.Times(p.relayRate), true
+		}
 	}
 	pr, ok := p.ListPrice(model)
 	if !ok {

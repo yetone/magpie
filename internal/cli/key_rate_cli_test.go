@@ -127,3 +127,38 @@ func TestKeyRateFactorCmd(t *testing.T) {
 		t.Fatalf("default: %v %q", r, out)
 	}
 }
+
+// A key of a new-api relay whose group ratio and prices were read says it
+// bills at the relay's own prices times its group's ratio and the top-up
+// rate (cheez_ai on X), not at the provider's rate on the official price.
+func TestKeyRateCmdNewAPI(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("DSH_HOME", "")
+	if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Key: "k1", KeyName: "Team", Chat: "http://127.0.0.1:1/v1", TopUpRate: 0.5, PriceRate: 0.9,
+		Keys: []provider.KeyAccount{{Name: "Spare", Key: "k2"}}}); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().UTC().Format(time.RFC3339)
+	dir := filepath.Dir(provider.Path())
+	read := `{"relay ` + provider.KeyID("k1") + `":{"rate":0.6,"known":true,"at":"` + at + `","kind":"new-api"}}`
+	prices := `{"relay":{"origin":"http://127.0.0.1:1","at":"` + at + `","models":{"sol":{"in":1,"out":4,"cache":0.1,"write":1.25}}}}`
+	for name, b := range map[string]string{"key-rates.json": read, "relay-prices.json": prices} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(b), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := stdoutOf(t, func() error { return providerCmd([]string{"provider", "key-rate", "relay"}) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "the relay's own prices ×0.3, its group's ×0.6 read from the relay, at the top-up rate ×0.5") {
+		t.Fatalf("the read key's line: %q", out)
+	}
+	if !strings.Contains(out, "×0.9, the provider's") {
+		t.Fatalf("the unread key's line: %q", out)
+	}
+}

@@ -480,8 +480,11 @@ becomes visible again (switching back from Providers after changing a
 provider's rate windows or prices), on window focus / visibility return,
 and on `magpie-costs-changed` (enocxzlw on X). Under a price-routed
 group (`Cheapest`, `FreeCheapest`), `planLevel` copies each weighed
-seat's `SeatPrice` (with active rate windows applied through `PriceAt`)
-onto units that keep their own routing (`ownRouting` providers and
+seat's `SeatPrice` (with active rate windows applied through `PriceAt`;
+a key of a new-api relay whose prices and group ratio were read is priced
+at the relay's own price × its group ratio × the top-up rate, as
+[providers-accounts](providers-accounts.md) has it, cheez_ai on X,
+`TestCheapestFirstOrdersARelayByItsReadPrice`) onto units that keep their own routing (`ownRouting` providers and
 nested groups) so their preview and trace rows carry their scaled price
 instead of reading unpriced. Rows that move slide to their new place.
 `TestGroupPlan*`, `TestGroupPlanRoute`, `group-plan-preview.test.cjs`.

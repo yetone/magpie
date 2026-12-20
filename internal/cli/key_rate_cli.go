@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 
 	"github.com/yetone/magpie/internal/provider"
@@ -68,6 +69,7 @@ func keyRateCmd(rest []string) error {
 		name := keyLabel(k)
 		r, own := p.KeyPriceRate(k.ID)
 		g, read := p.KeyGroupRate(k.ID)
+		rg, relayRead := p.KeyRelayGroupRate(k.ID)
 		switch {
 		case own:
 			fmt.Println(name, "· ×"+rateText(r))
@@ -77,6 +79,16 @@ func keyRateCmd(rest []string) error {
 				factor = " × factor " + rateText(f)
 			}
 			fmt.Println(name, muted.Render("· ×"+rateText(r)+", its group's ×"+rateText(g)+" read from the relay, at the top-up rate ×"+rateText(p.TopUpRate)+factor))
+		case relayRead && p.TopUpRate > 0:
+			// a new-api relay's: its own price for each model, not the
+			// official one, times this (cheez_ai on X)
+			factor := ""
+			f := p.KeyRateFactor(k.ID)
+			if f != 1 {
+				factor = " × factor " + rateText(f)
+			}
+			at := math.Round(rg*p.TopUpRate*f*1e6) / 1e6
+			fmt.Println(name, muted.Render("· the relay's own prices ×"+rateText(at)+", its group's ×"+rateText(rg)+" read from the relay, at the top-up rate ×"+rateText(p.TopUpRate)+factor))
 		case r > 0:
 			fmt.Println(name, muted.Render("· ×"+rateText(r)+", the provider's"))
 		default:
