@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
@@ -59,7 +60,7 @@ func accountAgent(p provider.Provider) string {
 // someone broke up with invisible characters, so no one chases a quota that
 // isn't spent.
 func antigravityTurnsAway(system string) bool {
-	for _, re := range agTurnedAwayRes {
+	for _, re := range agTurnedAwayRes() {
 		if re.MatchString(system) {
 			return true
 		}
@@ -210,14 +211,16 @@ func agLineRe(line string) *lazyre.RE {
 const agBillingLine = "x-anthropic-billing-header:"
 
 // agTurnedAwayRes are agTurnedAway's lines as agLineRe matches them, in
-// the same order.
-var agTurnedAwayRes = func() []*lazyre.RE {
+// the same order, made on the first Antigravity request: every magpie
+// process (each MCP server, each status line) built their ~80 KB of
+// patterns at start.
+var agTurnedAwayRes = sync.OnceValue(func() []*lazyre.RE {
 	res := make([]*lazyre.RE, len(agTurnedAway))
 	for i, line := range agTurnedAway {
 		res[i] = agLineRe(line)
 	}
 	return res
-}()
+})
 
 // agSays says whether system carries line, one of agTurnedAway's.
 func agSays(system, line string) bool {
@@ -226,7 +229,7 @@ func agSays(system, line string) bool {
 
 // agSaysRe is line's agTurnedAwayRes; line is one of agTurnedAway's.
 func agSaysRe(line string) *lazyre.RE {
-	return agTurnedAwayRes[slices.Index(agTurnedAway, line)]
+	return agTurnedAwayRes()[slices.Index(agTurnedAway, line)]
 }
 
 // antigravityTurnsCodexAway says whether system carries Codex's GPT-5
@@ -303,7 +306,7 @@ func agCloakLines(system string, only []bool) string {
 		as       func(string) string
 	}
 	var at []match
-	for i, re := range agTurnedAwayRes {
+	for i, re := range agTurnedAwayRes() {
 		if only != nil && !only[i] {
 			continue
 		}

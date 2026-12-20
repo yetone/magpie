@@ -38,7 +38,7 @@ func declaredChineseNameSpans(text string) []span {
 				break
 			}
 		}
-		if surnameLength == 0 && isSurname[characters[0]] {
+		if surnameLength == 0 && zhSets().surname[characters[0]] {
 			surnameLength = 1
 		}
 		if surnameLength > 0 && len(characters) > surnameLength && len(characters) <= surnameLength+2 && !zhWordShaped(value) {

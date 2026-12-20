@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/claudetui"
@@ -17,10 +18,10 @@ import (
 // model to save (#8932: `magpie gateway-key add --readonly` made a
 // full-access key named "--readonly", `magpie provider key <id> --bogus`
 // saved "--bogus" as the API key). TestKnownFlagsCoverParsers fails when
-// a parser compares a word to a flag missing here.
-var knownFlags = map[string]bool{}
-
-func init() {
+// a parser compares a word to a flag missing here. Made when a command
+// first checks its words: a status line or an MCP server never does.
+var knownFlags = sync.OnceValue(func() map[string]bool {
+	m := map[string]bool{}
 	for _, f := range strings.Fields(`
 		--about --access-only --account --accounts --addr --agent --agent-settings --all
 		--amount --as --audience --author --balance --by --cache-reads --cap --card
@@ -40,9 +41,10 @@ func init() {
 		--tokens --ttl --unlisted --version --vision --wait --web --window --workspace
 		--yes --zone
 		-Embedding -a -d -e -f -h -j -key -m -n -o -q -r -v -y`) {
-		knownFlags[f] = true
+		m[f] = true
 	}
-}
+	return m
+})
 
 // isFlag says whether a word is a flag rather than a value: it starts with
 // "-", and is neither "-" alone (stdin, where a command reads it) nor a
@@ -107,7 +109,7 @@ func strayFlag(args []string) string {
 			continue
 		}
 		name, _, _ := strings.Cut(a, "=")
-		if !knownFlags[name] {
+		if !knownFlags()[name] {
 			return a
 		}
 	}

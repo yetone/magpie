@@ -87,7 +87,7 @@ func brokenTwice(line string) string {
 // nothing else, as an older magpie or middleware broke them up.
 func breakLines(system string, f func(string) string) string {
 	var at [][]int
-	for _, re := range agTurnedAwayRes {
+	for _, re := range agTurnedAwayRes() {
 		at = append(at, re.Regexp().FindAllStringIndex(system, -1)...)
 	}
 	slices.SortFunc(at, func(a, b []int) int { return a[0] - b[0] })

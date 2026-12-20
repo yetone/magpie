@@ -75,7 +75,7 @@ func TestKnownFlagsCoverParsers(t *testing.T) {
 	}
 	var missing []string
 	for f, file := range flags {
-		if !knownFlags[f] {
+		if !knownFlags()[f] {
 			missing = append(missing, f+" ("+file+")")
 		}
 	}

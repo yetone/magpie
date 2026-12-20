@@ -64,7 +64,7 @@ func TestEveryAgentHasAbout(t *testing.T) {
 	if len(seen) < 100 {
 		t.Fatalf("expected >=100 built-in agents, saw %d", len(seen))
 	}
-	for id := range agentAbouts {
+	for id := range agentAbouts() {
 		if !seen[id] {
 			t.Errorf("agentAbouts has unused id %q not in onMachineAll", id)
 		}
@@ -225,8 +225,8 @@ export function connect() { return {}; }
 	}
 	aMoved := plugged(here(t.TempDir()), paMoved)
 	abMoved := aMoved.About()
-	if abMoved.Website != agentAbouts["agy"].Website || abMoved.Description != agentAbouts["agy"].Description {
-		t.Errorf("moved built-in agy got %+v, want built-in %+v", abMoved, agentAbouts["agy"])
+	if abMoved.Website != agentAbouts()["agy"].Website || abMoved.Description != agentAbouts()["agy"].Description {
+		t.Errorf("moved built-in agy got %+v, want built-in %+v", abMoved, agentAbouts()["agy"])
 	}
 	_ = plugin.Name // keep package link explicit
 }
