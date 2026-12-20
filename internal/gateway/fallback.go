@@ -1850,7 +1850,7 @@ func briefLeftOf(left []candidate) []candidate {
 		if !ok && c.restID() != c.restKey() {
 			r, ok = restOf(c.restID())
 		}
-		if !ok || r.Why != failRate && r.Why != failOther && r.Why != failSlow || r.there || vendorTimed(r) || overloadRested(r) || lacksModel(c, time.Now()) {
+		if !ok || r.Why != failRate && r.Why != failOther && r.Why != failSlow || r.there || vendorTimed(r) || overloadRested(r) || unservedRested(r) || lacksModel(c, time.Now()) {
 			// (nor one its vendor said is overloaded: asked through its
 			// rest, a ChatGPT account answering 529 was asked again on
 			// every request, 希莉綾 on Discord; restOverload; nor one that
@@ -2011,6 +2011,51 @@ func overloadHeld(cs []candidate) (Rest, time.Time, bool) {
 func overloadResting(c candidate) bool {
 	r, ok := restingOf(c)
 	return ok && !r.there && overloadRested(r) && time.Now().Before(r.asksAt(time.Now()))
+}
+
+// unservedHeld is, when every candidate of cs rests and at least one of
+// them because its vendor said it doesn't serve the model
+// (unservedRested), the rest of the first unserved one, and when the
+// first of them is asked again. After a first refusal it asks once more
+// to confirm (Rest.first); once confirmed, retries are answered here with
+// Retry-After rather than hammering the vendor (AlanOpsLab, plugins#2780:
+// 29 404 INVALID_MODEL_ID calls in a minute). Not another computer's
+// model (Rest.there): that magpie holds its own rests.
+func unservedHeld(cs []candidate) (Rest, time.Time, bool) {
+	var first Rest
+	var back time.Time
+	unsv := false
+	now := time.Now()
+	for _, c := range cs {
+		r, ok := restingOf(c)
+		if !ok || r.there {
+			return Rest{}, time.Time{}, false
+		}
+		at := r.asksAt(now)
+		if !now.Before(at) {
+			return Rest{}, time.Time{}, false
+		}
+		switch {
+		case unservedRested(r):
+			if !unsv {
+				first, unsv = r, true
+			}
+		case overloadRested(r), vendorTimed(r), r.Why == failQuota || r.Why == failCredit:
+		default:
+			return Rest{}, time.Time{}, false
+		}
+		if back.IsZero() || at.Before(back) {
+			back = at
+		}
+	}
+	return first, back, unsv
+}
+
+// unservedResting says c rests because its vendor said it doesn't serve
+// the model (unservedRested), and isn't back yet.
+func unservedResting(c candidate) bool {
+	r, ok := restingOf(c)
+	return ok && !r.there && unservedRested(r) && time.Now().Before(r.asksAt(time.Now()))
 }
 
 // overloadedFailure says a try's failure is its vendor too busy for the

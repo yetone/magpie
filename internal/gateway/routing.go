@@ -1279,6 +1279,12 @@ type Rest struct {
 	// held every request for 15 minutes or more
 	first bool
 	askAt time.Time
+	// unserved: the vendor said it doesn't serve this model on this key or
+	// account (modelRefused, codeAssistModelMissing). Held after a second
+	// refusal in a row (unservedHeld, first), so a client retrying a dead
+	// model doesn't hammer the vendor on every retry (AlanOpsLab,
+	// plugins#2780: 29 404 INVALID_MODEL_ID calls in a minute).
+	unserved bool
 	// there: another computer's magpie refused one of its models
 	// (remoteModelRest). It routes that model there and holds its own
 	// rests, and what it serves under a name can change at any moment (a
@@ -2172,7 +2178,8 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 	// (#1235): the key's other models are still served. So does a ZCode
 	// trial entry zcode.z.ai's firewall blocked (zcodeTrialBlocked): the
 	// account's GLM Coding Plan goes to another host
-	unserved := why == failOther && (modelRefused(status, body) || codeAssistModelMissing(c.p, status, body) || zcodeTrialBlocked(c, status, body))
+	modelUnserved := why == failOther && (modelRefused(status, body) || codeAssistModelMissing(c.p, status, body))
+	unserved := modelUnserved || why == failOther && zcodeTrialBlocked(c, status, body)
 	// the vendor too busy for the request: the model's moment, not the
 	// account's fault (vendorOverloaded)
 	overloaded := why == failOther && !unserved && c.model != "" && vendorOverloaded(status, body)
@@ -2208,6 +2215,11 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 	}
 	if why == failCredit || why == failQuota {
 		// the vendor's words, for quotaHeld to give again
+		r.said = provider.APIError(body, http.StatusText(status))
+	}
+	if modelUnserved {
+		// the vendor's words, for unservedHeld to give again
+		r.unserved = true
 		r.said = provider.APIError(body, http.StatusText(status))
 	}
 	if codexOutRefusal(c.p, provider.Responses, status, body) {
@@ -2583,6 +2595,19 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 			r.askAt = now.Add(fallbackCooldown)
 		}
 	}
+	confirmedUnserved := false
+	if modelUnserved {
+		// refused as a model it doesn't serve: asked once more to confirm
+		// (first; keeps a single bad relay channel from holding the model,
+		// and lets a lone second try still ask), then held until the rest
+		// ends (unservedHeld), so a client retrying a dead model doesn't
+		// hammer the vendor (AlanOpsLab, plugins#2780). Once the rest ends
+		// and it fails again (prev.unserved still noted), it holds from
+		// that refusal; Unrest or an answer clears the note.
+		prev, had := restingUntil.note[id]
+		r.first = !had || !prev.unserved
+		confirmedUnserved = had && prev.unserved && prev.first
+	}
 	kept := keptRest(r) || keptRest(restingUntil.note[id])
 	// a failure answering while a longer rest still stands doesn't shorten
 	// it (#3289, wjq990112): a 429 resting for the minute it starts at used
@@ -2596,7 +2621,10 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 	// vendor's word is what the guess stood in for
 	prev := restingUntil.note[id]
 	named := !prev.askAt.IsZero() && prev.Why == r.Why && (r.By == "resets" || r.By == "retry-after")
-	if until, ok := restingUntil.m[id]; !ok || !until.After(r.Until) || named {
+	if until, ok := restingUntil.m[id]; !ok || !until.After(r.Until) || named || confirmedUnserved {
+		if confirmedUnserved && ok && until.After(r.Until) {
+			r.Until = until
+		}
 		restingUntil.m[id] = r.Until
 		restingUntil.note[id] = r
 	}
@@ -3041,6 +3069,12 @@ func forgetOverload(c candidate) {
 // (restOverload).
 func overloadRested(r Rest) bool {
 	return r.By == "overloaded"
+}
+
+// unservedRested says r is a rest after its vendor said it doesn't serve
+// the model on this key or account (modelRefused, codeAssistModelMissing).
+func unservedRested(r Rest) bool {
+	return r.unserved && r.said != ""
 }
 
 // backingOff says key still rests after a failure that said nothing of
