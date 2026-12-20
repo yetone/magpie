@@ -143,6 +143,11 @@ func TestStalledBody408SaysItsHop(t *testing.T) {
 // advice; an address is never said, only this computer, this network or
 // the internet.
 func TestBodyFromSaid(t *testing.T) {
+	// Control which addresses are local so the test does not depend on the
+	// host's interfaces (#10852).
+	heldOwnAddrs(t, func() ([]net.Addr, error) {
+		return []net.Addr{&net.IPNet{IP: net.ParseIP("192.0.2.9"), Mask: net.CIDRMask(24, 32)}}, nil
+	})
 	req := func(addr string, h ...string) *http.Request {
 		r := httptest.NewRequest("POST", "/v1/responses", nil)
 		r.RemoteAddr = addr
@@ -158,6 +163,7 @@ func TestBodyFromSaid(t *testing.T) {
 		hint bool
 	}{
 		{"agent here", req("127.0.0.1:5000", "User-Agent", "codex_cli_rs/0.80.0"), "sent from this computer, uncompressed", false},
+		{"agent on local interface", req("192.0.2.9:5000", "User-Agent", "codex_cli_rs/0.80.0"), "sent from this computer, uncompressed", false},
 		{"agent on the LAN", req("192.168.1.5:5000"), "sent from this network, uncompressed", true},
 		{"agent online", req("1.1.1.1:5000"), "sent from the internet, uncompressed", true},
 		{"through a tunnel", req("127.0.0.1:5000", "Cf-Connecting-Ip", "1.1.1.1"), "sent from this computer through a proxy or tunnel (Cf-Connecting-IP), uncompressed", true},
