@@ -20,6 +20,8 @@ func TestReadTaggedOwnWords(t *testing.T) {
 		t.Helper()
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch {
+			case strings.HasSuffix(r.URL.Path, "/"+PluginFile):
+				http.Error(w, `"Not Found"`, 404)
 			case strings.HasSuffix(r.URL.Path, "/package.json"):
 				w.Write([]byte(pkg))
 			case strings.HasPrefix(r.URL.Path, "/npm/"):

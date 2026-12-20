@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // Plugins on GitHub that nobody listed: a repository its author tagged
@@ -59,6 +61,50 @@ type Tagged struct {
 	// npm's copy says them when the card installs from npm.
 	Name    string            `json:"name,omitempty"`
 	Summary map[string]string `json:"summary,omitempty"`
+	// Dir is the folder of the repository its package.json is in, when
+	// the repository's magpie-plugin.json names one (PluginFile); "" for
+	// one at the root
+	Dir string `json:"dir,omitempty"`
+}
+
+// PluginFile, at a tagged repository's root, names the folder its plugin is
+// in, for a repository that keeps the plugin beside other packages (each
+// agent's plugin in a folder of its own, an example in a larger project):
+// {"path": "extensions/magpie"}. The package.json there is the plugin's,
+// read in place of the root's. bun can't install a folder of a repository,
+// so such a plugin is listed only when npm has it from that repository
+// (plugins#2727).
+const PluginFile = "magpie-plugin.json"
+
+var pluginDirPath = lazyre.New(`^[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*$`)
+
+// pluginDir is the folder a PluginFile names, "" for the root, and whether
+// it names one at all: a relative path inside the repository, the folder
+// or its package.json ("extensions/magpie/package.json"), of letters,
+// digits and . _ @ + - only.
+func pluginDir(b []byte) (string, bool) {
+	var said struct {
+		Path *string `json:"path"`
+	}
+	if json.Unmarshal(b, &said) != nil || said.Path == nil {
+		return "", false
+	}
+	p := strings.TrimSpace(*said.Path)
+	if p == "package.json" {
+		p = "."
+	}
+	p = strings.TrimSuffix(p, "/package.json")
+	if p == "" || len(p) > 200 || strings.HasPrefix(p, "/") {
+		return "", false
+	}
+	c := path.Clean(p)
+	if c == "." {
+		return "", true
+	}
+	if c == ".." || strings.HasPrefix(c, "../") || !pluginDirPath.MatchString(c) {
+		return "", false
+	}
+	return c, true
 }
 
 // webPage is a repository's Website as a link the page may open: an
@@ -518,7 +564,24 @@ func readTagged(pc context.Context, t Tagged, branch string) (Tagged, bool, bool
 	if branch == "" {
 		branch = "HEAD"
 	}
-	pb, err := fetchJSON(pc, githubRaw+"/"+t.Repo+"/"+url.PathEscape(branch)+"/package.json", 2<<20)
+	// the folder its plugin is in, when its PluginFile names one: a
+	// PluginFile that names none is no plugin magpie can read
+	at := githubRaw + "/" + t.Repo + "/" + url.PathEscape(branch) + "/"
+	if b, err := fetchJSON(pc, at+PluginFile, 64<<10); err == nil {
+		dir, ok := pluginDir(b)
+		if !ok {
+			return t, false, true, nil
+		}
+		if dir != "" {
+			t.Dir, at = dir, at+dir+"/"
+			if t.URL != "" {
+				t.URL += "/tree/" + url.PathEscape(branch) + "/" + dir
+			}
+		}
+	} else if !errors.Is(err, errNotFound) {
+		return t, false, false, err
+	}
+	pb, err := fetchJSON(pc, at+"package.json", 2<<20)
 	if err != nil {
 		if errors.Is(err, errNotFound) {
 			return t, false, true, nil
@@ -586,6 +649,10 @@ func readTagged(pc context.Context, t Tagged, branch string) (Tagged, bool, bool
 			npmNames = hasHostEntry(l.Main, l.Exports)
 		}
 	}
+	// a folder of a repository is installed from npm or not at all
+	if t.Dir != "" && IsGit(t.Spec) {
+		return t, false, known, unknown
+	}
 	// installed from the repository, the file it loads must be in
 	// it: one whose dist is built only to publish couldn't load
 	// (GitHub not answering is no answer, and keeps it; so is a
@@ -616,7 +683,7 @@ func readTagged(pc context.Context, t Tagged, branch string) (Tagged, bool, bool
 			}
 		}
 		if path.Ext(entry) != "" {
-			_, err := fetchJSON(pc, githubRaw+"/"+t.Repo+"/"+url.PathEscape(branch)+"/"+strings.TrimPrefix(path.Clean("/"+entry), "/"), 1)
+			_, err := fetchJSON(pc, at+strings.TrimPrefix(path.Clean("/"+entry), "/"), 1)
 			if errors.Is(err, errNotFound) {
 				return t, false, known, unknown
 			}

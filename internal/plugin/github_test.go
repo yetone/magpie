@@ -259,8 +259,8 @@ func TestTaggedRepos(t *testing.T) {
 	if l := taggedList(ctx); len(l) != 7 || asked.Load() != 2 {
 		t.Fatalf("ten minutes on: asked %d times, %d repos", asked.Load(), len(l))
 	}
-	if n := reads.Load() - before; n != 3 {
-		t.Fatalf("ten minutes on: %d reads, want flaky-entry's package.json, npm and entry again", n)
+	if n := reads.Load() - before; n != 4 {
+		t.Fatalf("ten minutes on: %d reads, want flaky-entry's magpie-plugin.json (none), package.json, npm and entry again", n)
 	}
 	asked.Store(1)
 
@@ -433,8 +433,9 @@ func TestTaggedReposSlowRead(t *testing.T) {
 	if x := has(l, "someone/word-guard"); len(l) != 7 || x == nil || x.Package != "@magpie-community/middleware-word-guard" {
 		t.Fatalf("asked again: %d repos, word-guard %+v", len(l), x)
 	}
-	// flaky-entry's package.json, npm and entry, as ten minutes on
-	if n := reads.Load() - before; n != 3 {
+	// flaky-entry's magpie-plugin.json (none), package.json, npm and
+	// entry, as ten minutes on
+	if n := reads.Load() - before; n != 4 {
 		t.Fatalf("asked again: %d reads", n)
 	}
 	taggedMu.Lock()
