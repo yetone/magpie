@@ -425,7 +425,7 @@ function routingPage(part) {
     fitCols();
     inMetaFit = false;
     for (const [p, top] of kept) if (p.scrollTop !== top) p.scrollTop = top;
-    if (colA.classList.contains("meta-under") !== under) redrawList(); // the rows' heights changed
+    if (colA.classList.contains("meta-under") !== under) { redrawList(); fitSoon(); } // the rows' heights changed
   }); };
   // only a new width can make the numbers wrap or fit: measured on its
   // height too, the mark it sets made the rows taller and measured them
@@ -6078,7 +6078,7 @@ function routingPage(part) {
     // measuring the rows' lines forces a layout: only when a row was made
     // anew or the rows moved (a resize measures them through the
     // ResizeObserver)
-    if (rowsMoved) metaFit();
+    if (rowsMoved) { metaFit(); fitSoon(); }
     renderActs(rs);
   }
   // rowSays: what a request's row says, worked out once for each route the
@@ -6226,7 +6226,7 @@ function routingPage(part) {
       reqs.style.setProperty("--rt-cols", px.join(" "));
     }
     redrawList(); // the rows' heights measured in the columns before are dropped (listKey)
-    if (!inMetaFit) { metaFit(); sideFit(); } // new columns, not metaFit's own: whether the numbers fit asked again
+    if (!inMetaFit) { metaFit(); sideFit(); fitSoon(); } // new columns, not metaFit's own: whether the numbers fit asked again
   };
   // told a frame later: the rows taking their columns can move the list's
   // scrollbar and with it the probes, which within the observer's own turn
@@ -16365,8 +16365,44 @@ function routingPage(part) {
     if (v.hidden || !reqs.offsetParent) return;
     const above = reqs.getBoundingClientRect().top - box.getBoundingClientRect().top;
     const room = v.clientHeight - above - 28;
-    const most = more.classList.contains("min1150") && !hist.classList.contains("solo") ? Infinity : 420;
-    const h = Math.round(Math.max(216, Math.min(most, room))) + "px";
+    const side = more.classList.contains("min1150") && !hist.classList.contains("solo");
+    const most = side ? Infinity : 420;
+    const budget = Math.round(Math.max(216, Math.min(most, room)));
+    let target = budget;
+    // At the top of an overflowing list, snap the height to the seam between
+    // two whole rows so the next row's text never peeks out clipped at the
+    // bottom edge (chen on Discord).
+    if (!reqs.classList.contains("none") && reqs.scrollTop < 1) {
+      const cs = getComputedStyle(reqs);
+      const bt = parseFloat(cs.borderTopWidth) || 0, bb = parseFloat(cs.borderBottomWidth) || 0;
+      if (reqs.scrollHeight > budget - bt - bb + 1) {
+        const base = reqs.getBoundingClientRect().top;
+        const floor = side ? Math.max(216, 216 + (actFoot.offsetHeight || 0)) : 0;
+        const items = [];
+        for (const e of reqs.children) {
+          if (e === sizer || e.classList.contains("rt-gap")) continue;
+          items.push(e);
+        }
+        const needMore = reqs.classList.contains("win") && gapBelow.offsetHeight > 0 &&
+          items.length > 0 && items[items.length - 1].getBoundingClientRect().bottom - base + bb < budget;
+        if (needMore) {
+          // Windowed list hasn't mounted rows up to the grown budget yet: let
+          // it expand once so drawList mounts them, then snap on the next frame.
+          fitSoon();
+        } else if (items.length >= 2) {
+          let best = 0, firstAfterFloor = 0;
+          for (let i = 0; i < items.length - 1; i++) {
+            const cut = Math.floor(items[i + 1].getBoundingClientRect().top - base) + bb;
+            if (cut <= budget) best = cut;
+            if (!firstAfterFloor && cut >= floor) firstAfterFloor = cut;
+            if (cut > budget && (!floor || firstAfterFloor)) break;
+          }
+          if (best >= floor && best > 0) target = best;
+          else if (firstAfterFloor > 0 && firstAfterFloor <= most) target = firstAfterFloor;
+        }
+      }
+    }
+    const h = target + "px";
     if (reqs.style.maxHeight !== h) reqs.style.maxHeight = h;
   }
   // the accounts beside the requests end where they do, so a new height
