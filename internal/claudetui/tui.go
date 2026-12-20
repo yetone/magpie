@@ -28,6 +28,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -131,6 +132,12 @@ type shim struct {
 // request counts against the plan as another client's would, and starts
 // without the interactive mode's cache.
 func Run(args []string) error {
+	// One P, as tuihelper's: the helper relays one Claude Code's terminal,
+	// transcript and tap a read at a time, with nothing to run in
+	// parallel, and on one P a core each read woke idle Ps' threads. On a
+	// test Mac with 18 cores, mid-turn behind a 30fps redraw: 0.77% of a
+	// core and 14-15 threads, on one P 0.40% and 10.
+	runtime.GOMAXPROCS(1)
 	if len(args) < 1 {
 		return errors.New("usage: magpie " + Command + " <claude> [claude -p's arguments]")
 	}
