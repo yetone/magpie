@@ -21,7 +21,7 @@ import (
 func init() {
 	movers["kiro"] = &mover{
 		pkg:    "@magpie-community/opencode-kiro-auth",
-		min:    "0.1.57", // 0.1.57: catch synchronous execFile throws in refresh() before the refresh-token fallback (plugins#2604); 0.1.56: load on a Bun without node:sqlite (plugins#2374); the reasons for earlier mins are in this line's git history
+		min:    "0.1.58", // 0.1.58: paginate OAuth List-Available-Models via nextToken (plugins#2801); 0.1.57: catch synchronous execFile throws in refresh() before the refresh-token fallback (plugins#2604); 0.1.56: load on a Bun without node:sqlite (plugins#2374); the reasons for earlier mins are in this line's git history
 		agents: []string{"kiro"},
 		out: func() ([]Moving, error) {
 			var out []Moving
