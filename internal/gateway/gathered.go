@@ -252,25 +252,47 @@ func withStreamedOutput(resp json.RawMessage, items map[int]json.RawMessage) jso
 // every account but the last.
 func toldWhole(w http.ResponseWriter, p provider.Provider, data string) (int, string) {
 	var ev struct {
-		Message string `json:"message"`
-		Error   *struct {
-			Message string `json:"message"`
-		} `json:"error"`
+		Message  json.RawMessage `json:"message"`
+		Error    json.RawMessage `json:"error"`
 		Response struct {
-			Error *struct {
-				Message string `json:"message"`
-			} `json:"error"`
+			Error json.RawMessage `json:"error"`
 		} `json:"response"`
 	}
 	json.Unmarshal([]byte(data), &ev)
-	msg := ev.Message
-	if ev.Error != nil {
-		msg = cmp.Or(ev.Error.Message, msg)
+	// A plugin or upstream may carry error / response.error as a JSON string
+	// rather than an object (#10849). Decode both as raw JSON so a string
+	// error is never discarded in favor of scanning the full event (which
+	// can contain the caller's instructions).
+	msg := ""
+	for _, raw := range []json.RawMessage{ev.Response.Error, ev.Error} {
+		if !carries(raw) {
+			continue
+		}
+		var str string
+		if json.Unmarshal(raw, &str) == nil {
+			if str = strings.TrimSpace(str); str != "" {
+				msg = str
+				break
+			}
+			continue
+		}
+		var e struct {
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(raw, &e) == nil {
+			if m := strings.TrimSpace(e.Message); m != "" {
+				msg = m
+				break
+			}
+		}
 	}
-	if ev.Response.Error != nil {
-		msg = cmp.Or(ev.Response.Error.Message, msg)
+	if msg == "" {
+		var str string
+		if json.Unmarshal(ev.Message, &str) == nil {
+			msg = strings.TrimSpace(str)
+		}
 	}
-	msg = cmp.Or(msg, streamErrorText(data))
+	msg = cmp.Or(msg, streamErrorText(data, ev.Response.Error, ev.Error))
 	status, said := requestRefused(data)
 	code, fs, fsaid := filterRefused(data)
 	if status == 0 {

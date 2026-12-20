@@ -73,6 +73,26 @@ func TestPluginGatheredFailureToldAsTranslated(t *testing.T) {
 				}
 				t.Fatalf("no rest until the said reset: %v", restingUntil.m)
 			}},
+		{"string error in failed response does not echo instructions",
+			`event: response.failed` + "\n" + `data: {"type":"response.failed","response":{"id":"r1","status":"failed","instructions":"Explain rate limits","error":"upstream worker exited"}}`, false,
+			func(t *testing.T, pid string, code int, body string, asked int32) {
+				if code != 502 || !strings.Contains(body, "upstream worker exited") {
+					t.Fatalf("%d %s", code, body)
+				}
+				if strings.Contains(body, "Explain rate limits") {
+					t.Fatalf("caller instructions leaked into error: %s", body)
+				}
+			}},
+		{"top-level string error does not echo instructions",
+			`event: error` + "\n" + `data: {"type":"error","instructions":"Explain rate limits","error":"upstream worker exited"}`, false,
+			func(t *testing.T, pid string, code int, body string, asked int32) {
+				if code != 502 || !strings.Contains(body, "upstream worker exited") {
+					t.Fatalf("%d %s", code, body)
+				}
+				if strings.Contains(body, "Explain rate limits") {
+					t.Fatalf("caller instructions leaked into error: %s", body)
+				}
+			}},
 	}
 	for _, x := range cases {
 		t.Run(x.name, func(t *testing.T) {
