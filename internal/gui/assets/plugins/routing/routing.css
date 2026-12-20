@@ -779,6 +779,11 @@ button.rt-session { cursor: pointer; }
 .rt-found { animation: pm-lit 2.5s ease-out; border-radius: 11px; border-top-color: transparent; }
 body.panel .rt-found { border-radius: 10px; }
 .rt-found + * { border-top-color: transparent; }
+/* while a group row is lit green (pm-lit), its model-id chip lets the green
+   ground show through instead of sitting as a grey patch inside it, then
+   returns to --card-2 as the highlight fades (chen on Discord) */
+.rt-found .nm code.mdl { animation: rt-found-mdl 2.5s ease-out; }
+@keyframes rt-found-mdl { 0%, 80% { background: transparent; } 100% {} }
 /* an account or key: one cell each, alike (danzi002 on Discord: "显示的好
    乱"). Its name, plan and Try now on one line, a dot before it for how it
    is; under it what is left or when it is back, how it fared on hover.

@@ -121,6 +121,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert((await words(page)).every((w) => !w.lit), "the selected row keeps its own ink");
       }
 
+      // clicking a hovered, settled lit sub-row (after rAF stopped) clears its
+      // torch at once without moving the pointer away (chen on Discord)
+      await page.mouse.move(other.x + 4, other.y + other.h / 2);
+      await lit(other.i);
+      await page.waitForTimeout(800); // let navlamp's rAF settle to idle while pointer rests on the row
+      await page.mouse.down();
+      await page.mouse.up();
+      await page.waitForFunction((i) => document.querySelectorAll(".nav-sub > .nav-s")[i]?.classList.contains("cur"), other.i);
+      await page.waitForTimeout(300); // allow .nav-sub > button's .2s color transition to settle while pointer stays still
+      const subAfter = await page.evaluate((i) => {
+        const s = document.querySelectorAll(".nav-sub > .nav-s > span")[i];
+        const probe = document.createElement("i");
+        probe.style.color = "var(--fg)";
+        document.body.append(probe);
+        const fg = getComputedStyle(probe).color;
+        probe.remove();
+        return { color: getComputedStyle(s).color, fg, lit: s.classList.contains("lit") };
+      }, other.i);
+      assert.equal(subAfter.lit, false, "clicked sub-row is no longer lit");
+      assert.equal(subAfter.color, subAfter.fg, "clicked sub-row text immediately takes --fg without pointerleave");
+
       // a touch lights nothing
       await page.mouse.move(600, 500);
       await page.evaluate(({ x, y }) => document.elementFromPoint(x, y).dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: x, clientY: y, pointerType: "touch" })), { x: long.x + 4, y: long.y + long.h / 2 });
@@ -208,6 +229,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.mouse.move(cur.x + 4, cur.y + cur.h / 2);
       await page.waitForTimeout(200);
       assert((await tops(page)).every((w) => !w.lit), "the open page's row is never lit");
+
+      // clicking a hovered, settled lit page row (after rAF stopped) drops its
+      // torch immediately while the pointer stays still (chen on Discord)
+      await page.mouse.move(all[gw].x + 4, all[gw].y + all[gw].h / 2);
+      await lit(gw);
+      await page.waitForTimeout(800); // let navlamp's rAF settle to idle while pointer rests on the row
+      await page.mouse.down();
+      await page.mouse.up();
+      await page.waitForFunction(() => document.querySelector('#nav > button[data-view="gateway"]')?.classList.contains("on"));
+      await page.waitForTimeout(300); // allow button color transition (.22s) to settle while pointer never moves
+      const pageAfter = await page.evaluate(() => {
+        const s = document.querySelector('#nav > button[data-view="gateway"] > span');
+        const probe = document.createElement("i");
+        probe.style.color = "var(--fg)";
+        document.body.append(probe);
+        const fg = getComputedStyle(probe).color;
+        probe.remove();
+        return { color: getComputedStyle(s).color, fg, lit: s.classList.contains("lit") };
+      });
+      assert.equal(pageAfter.lit, false, "clicked page row is no longer lit");
+      assert.equal(pageAfter.color, pageAfter.fg, "clicked page row text takes --fg without moving pointer away");
       assert.deepEqual(errors, []);
     });
   });

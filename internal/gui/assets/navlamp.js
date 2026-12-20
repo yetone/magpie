@@ -22,6 +22,17 @@ const ICON = ":scope > :is(svg, .nav-ic, .nav-s-ic)";
 // app.css (all of it to 12%, 45% of it at 45%, none at the edge)
 const heat = (d) => d <= 0.12 ? 1 : d <= 0.45 ? 1 - (d - 0.12) / 0.33 * 0.55 : Math.max(0, 0.45 * (1 - (d - 0.45) / 0.55));
 
+function clear(s) {
+  lit.delete(s);
+  const ic = s.parentElement && s.parentElement.querySelector(ICON);
+  for (const e of [s, ic]) if (e) {
+    e.classList.remove("lit");
+    e.style.removeProperty("--si");
+    e.style.removeProperty("--lx");
+    e.style.removeProperty("--iw");
+  }
+}
+
 function frame() {
   raf = 0;
   const still = calm(), row = at && at.isConnected && !at.parentElement.matches(".cur, .on") ? at : null;
@@ -29,16 +40,14 @@ function frame() {
   x = still ? tx : x + (tx - x) * 0.22;
   let busy = Math.abs(tx - x) > 0.3;
   for (const [s, v] of lit) {
+    if (!s.isConnected || s.parentElement?.matches(".cur, .on")) {
+      clear(s);
+      continue;
+    }
     const to = s === row ? 1 : 0, now = still ? to : v + (to - v) * (to > v ? 0.22 : 0.1);
     const ic = s.parentElement && s.parentElement.querySelector(ICON);
-    if (!to && (now < 0.01 || !s.isConnected)) {
-      lit.delete(s);
-      for (const e of [s, ic]) if (e) {
-        e.classList.remove("lit");
-        e.style.removeProperty("--si");
-        e.style.removeProperty("--lx");
-        e.style.removeProperty("--iw");
-      }
+    if (!to && now < 0.01) {
+      clear(s);
       continue;
     }
     if (Math.abs(to - now) > 0.002) busy = true;
@@ -66,3 +75,10 @@ document.addEventListener("pointermove", (e) => {
   if (at || lit.size) go();
 }, { passive: true });
 document.documentElement.addEventListener("pointerleave", () => { at = null; go(); });
+// Clicking a hovered sidebar row selects it (.on / .cur) without another
+// pointermove; clear its torch at once so the selected text takes --fg right
+// away instead of waiting for pointerleave (chen on Discord).
+const dropSelected = () => {
+  for (const s of [...lit.keys()]) if (!s.isConnected || s.parentElement?.matches(".cur, .on")) clear(s);
+};
+document.addEventListener("click", () => { dropSelected(); queueMicrotask(dropSelected); }, { passive: true });

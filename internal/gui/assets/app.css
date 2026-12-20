@@ -709,7 +709,7 @@ body.side-nav #nav .nav-gl-fold:active { transform: none; }
   .navlamp body.side-nav :is(#nav button[data-view], #prefs) > span { --lo: var(--fg-2); }
   .navlamp .side-gw:hover { color: var(--muted); }
   .side-gw > span { --lo: var(--muted); }
-  :is(.nav-s, #nav button, #prefs, .side-gw) > span.lit {
+  :is(.nav-s:not(.cur), #nav button:not(.on), #prefs:not(.on), .side-gw) > span.lit {
     --hi: var(--fg);
     --hot: color-mix(in oklab, var(--hi) calc(var(--si) * 100%), var(--lo, var(--ctl-fg)));
     --far: color-mix(in oklab, var(--fg) calc(var(--si) * 15%), var(--lo, var(--ctl-fg)));
@@ -719,7 +719,7 @@ body.side-nav #nav .nav-gl-fold:active { transform: none; }
   /* the row's icon takes the light too, from its own ink: as bright as the
      word would be at its middle (--iw, navlamp.js), and with no lag of its
      own, since the light already moves */
-  :is(.nav-s, #nav button, #prefs) > :is(svg, .nav-ic, .nav-s-ic).lit {
+  :is(.nav-s:not(.cur), #nav button:not(.on), #prefs:not(.on)) > :is(svg, .nav-ic, .nav-s-ic).lit {
     --lo: var(--muted);
     --hi: var(--fg);
     --hot: color-mix(in oklab, var(--hi) calc(var(--si) * 100%), var(--lo));
@@ -728,7 +728,7 @@ body.side-nav #nav .nav-gl-fold:active { transform: none; }
     transition: none;
   }
 }
-@supports (color: oklch(from red round(l) c h)) { :is(.nav-s, #nav button, #prefs, .side-gw) > span.lit, :is(.nav-s, #nav button, #prefs) > :is(svg, .nav-ic, .nav-s-ic).lit { --hi: oklch(from var(--fg) round(l) 0 h); } }
+@supports (color: oklch(from red round(l) c h)) { :is(.nav-s:not(.cur), #nav button:not(.on), #prefs:not(.on), .side-gw) > span.lit, :is(.nav-s:not(.cur), #nav button:not(.on), #prefs:not(.on)) > :is(svg, .nav-ic, .nav-s-ic).lit { --hi: oklch(from var(--fg) round(l) 0 h); } }
 /* a row pressed darkens, as a Mac sidebar's does: it never shrinks the way a
    button does (.seg button:active, .icon:active below) */
 body.side-nav #side button:active { transform: none; }
@@ -5983,7 +5983,7 @@ body.panel .modal { padding: 16px 12px; }
   /* a row lit where a way led (a Plugins row looked for, the row Routing
      leads to) is a colour, not a move: it stays lit as long, or it was
      gone the moment it came (chen on Discord) */
-  .pm-row.find-lit, .rt-found { animation-duration: 2.5s !important; }
+  .pm-row.find-lit, .rt-found, .rt-found .nm code.mdl { animation-duration: 2.5s !important; }
 }
 
 /* A browser on a phone: keep the desktop and tray's layout independent.

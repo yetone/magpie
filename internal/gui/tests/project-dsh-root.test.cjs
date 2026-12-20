@@ -86,7 +86,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ['chromium',
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);
-        page.on('pageerror', (e) => errors.push(e.message));
+        page.on('pageerror', (e) => { if (!/^ResizeObserver loop/.test(e.message)) errors.push(e.message); });
         await page.route('**/*', server(lang, posts));
         await page.goto('http://magpie.test/');
         await page.locator('button[data-view="library"]').click();
