@@ -52,7 +52,9 @@ func dshDesktopDataDir() string {
 	if !ok {
 		return ""
 	}
-	dshApps.Store(filepath.Clean(dir), dshDesktopID)
+	if _, seen := dshApps.Load(dir); !seen {
+		dshApps.Store(filepath.Clean(dir), dshDesktopID)
+	}
 	return dir
 }
 

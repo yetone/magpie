@@ -51,17 +51,21 @@ func dsbotHome() (string, bool) {
 		return dir, true
 	}
 	userData := appdir.Getenv("DS_BOT_SHELL_DATA")
+	var cfg string
 	if userData == "" {
-		cfg, err := os.UserConfigDir()
+		var err error
+		cfg, err = os.UserConfigDir()
 		if err != nil {
 			return "", false
 		}
 		userData = filepath.Join(cfg, "DS Bot")
-		if legacy := filepath.Join(cfg, "DeepSeek Bot"); !isFile(filepath.Join(userData, "locations.json")) && isDir(legacy) {
-			userData = legacy
-		}
 	}
 	b, err := os.ReadFile(filepath.Join(userData, "locations.json"))
+	if errors.Is(err, os.ErrNotExist) && cfg != "" {
+		if legacy := filepath.Join(cfg, "DeepSeek Bot"); isDir(legacy) {
+			b, err = os.ReadFile(filepath.Join(legacy, "locations.json"))
+		}
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		home, err := os.UserHomeDir()
 		if err != nil {
@@ -88,7 +92,9 @@ func dsbotDataDir() string {
 	if !ok {
 		return ""
 	}
-	dshApps.Store(filepath.Clean(dir), dsbotID)
+	if _, seen := dshApps.Load(dir); !seen {
+		dshApps.Store(filepath.Clean(dir), dsbotID)
+	}
 	return dir
 }
 
