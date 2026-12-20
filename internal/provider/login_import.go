@@ -686,7 +686,8 @@ const claudeImportOlder = "magpie has a newer sign-in for this account (Claude C
 // the account out (#4532). The newer is the one with the later expiresAt,
 // as each refresh gives a later one; a file that doesn't say is never
 // taken over a sign-in that can be used. A saved account's own config
-// directory, where Claude Code may have refreshed it since, counts too.
+// directory, where Claude Code may have refreshed it since, counts too,
+// and one that can't be read now is taken for newer.
 func claudeNewerKept(e loginImport, kept []savedLogin, l savedLogin) (savedLogin, bool) {
 	for _, k := range kept {
 		if k.Agent != "claude" || !sameLogin(k, l) || claudeSignedOut(k) != "" {
@@ -696,7 +697,13 @@ func claudeNewerKept(e loginImport, kept []savedLogin, l savedLogin) (savedLogin
 		if c, ok := parseClaudeCredentials(k.Auth); ok {
 			at = c.OAuth.ExpiresAt
 		}
-		if c, ok := readClaudeDir(claudeAccountDir(k.User)); ok && c.OAuth.ExpiresAt > at {
+		c, ok, err := readClaudeDirErr(claudeAccountDir(k.User))
+		if err != nil {
+			// unknown (the keychain unread, the file being written): it
+			// may be newer than the file, which isn't taken over it
+			return k, true
+		}
+		if ok && c.OAuth.ExpiresAt > at {
 			at = c.OAuth.ExpiresAt
 		}
 		if e.expiresAt <= at {

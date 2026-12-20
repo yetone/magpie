@@ -82,7 +82,9 @@ func readClaudeDir(dir string) (claudeCredentials, bool) {
 
 // readClaudeDirErr is readClaudeDir, with errClaudeKeychainUnread when the
 // keychain item couldn't be read for any reason other than its not being
-// there: then neither the item nor the file beside it is read.
+// there: then neither the item nor the file beside it is read. A
+// .credentials.json that is there but can't be read, or isn't whole JSON,
+// is errClaudeDirUnread.
 func readClaudeDirErr(dir string) (claudeCredentials, bool, error) {
 	if settings.AccountDiscoveryOff() {
 		return claudeCredentials{}, false, nil
@@ -114,10 +116,17 @@ func readClaudeDirErr(dir string) (claudeCredentials, bool, error) {
 		}
 	}
 	b, err := readAccountFile(filepath.Join(dir, ".credentials.json"))
-	if err != nil {
+	if os.IsNotExist(err) {
 		return claudeCredentials{}, false, nil
 	}
+	if err != nil {
+		return claudeCredentials{}, false, errClaudeDirUnread
+	}
 	c, ok := parseClaudeCredentials(b)
+	if c.raw == nil {
+		// not whole JSON: being written (errClaudeDirUnread)
+		return claudeCredentials{}, false, errClaudeDirUnread
+	}
 	return c, ok, nil
 }
 
@@ -506,7 +515,16 @@ func ClaudeTrustFolder(dir string, keys ...string) error {
 // l has. has says the directory holds a sign-in to run on; changed, that l
 // changed.
 func syncClaudeDir(l *savedLogin) (has, changed bool, err error) {
-	c, ok, err := readClaudeDirErr(claudeAccountDir(l.User))
+	dir := claudeAccountDir(l.User)
+	c, ok, err := readClaudeDirErr(dir)
+	unread := errors.Is(err, errClaudeDirUnread)
+	if unread && !claudeDirUnsure(dir, true) {
+		// unreadable for longer than a write takes: no sign-in being
+		// written, but a file left broken, made again from the saved one
+		err = nil
+	} else if !unread {
+		claudeDirUnsure(dir, false)
+	}
 	if err != nil {
 		// unknown: nothing is marked refused, and the caller makes no
 		// directory sign-in from the saved one either — a file there
@@ -687,6 +705,16 @@ const legacyClaudeLogoutLapse = "Claude Code's /logout signed it out (it revokes
 // be used.
 const claudeGoneLapse = "its sign-in is gone; sign in again"
 
+// errClaudeDirUnread is a saved Claude account's .credentials.json that
+// is there but couldn't be read whole: Claude Code on Windows rewrites it
+// in place while magpie has it open (its rename over the file gets EPERM),
+// and a read between the truncate and the write finds it empty or cut
+// short. It is the sign-in Claude Code just refreshed to, being written,
+// so it is unknown, not none: made again from logins.json, the directory
+// got the refresh token that refresh had spent, and the next refresh
+// there was refused, the account to be signed in again (k0255947 on X).
+var errClaudeDirUnread = errors.New("Claude Code is writing this Claude account's sign-in in its folder; try again in a moment, nothing was changed")
+
 // errClaudeHeld is why the account Claude Code itself is signed in to gets
 // no config directory of magpie's.
 const errClaudeHeld = "Claude Code itself is signed in to %s; magpie runs it there, not in a folder of its own"
@@ -702,6 +730,33 @@ var claudeUnsureGrace = 2 * time.Minute
 var claudeUnsure struct {
 	sync.Mutex
 	since time.Time
+}
+
+// claudeDirsUnsure is, by saved account's config directory, since when its
+// .credentials.json couldn't be read whole (errClaudeDirUnread).
+var claudeDirsUnsure struct {
+	sync.Mutex
+	since map[string]time.Time
+}
+
+// claudeDirUnsure says dir's sign-in, unread now or not, is taken for one
+// being written: it has been unreadable for less than claudeUnsureGrace.
+func claudeDirUnsure(dir string, unread bool) bool {
+	claudeDirsUnsure.Lock()
+	defer claudeDirsUnsure.Unlock()
+	if !unread {
+		delete(claudeDirsUnsure.since, dir)
+		return false
+	}
+	now := time.Now()
+	since, ok := claudeDirsUnsure.since[dir]
+	if !ok {
+		if claudeDirsUnsure.since == nil {
+			claudeDirsUnsure.since = map[string]time.Time{}
+		}
+		claudeDirsUnsure.since[dir], since = now, now
+	}
+	return now.Sub(since) < claudeUnsureGrace
 }
 
 // claudeSignInUnsure says, once liveLogin found Claude Code signed in to
