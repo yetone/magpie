@@ -101,6 +101,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.ok((await page.locator("#stats .none").textContent()).endsWith(where));
       const over = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
       assert.equal(over, false, "no sideways scroll");
+      // the note and its button sit inside the empty card, clear of its border
+      const card = await page.locator("#stats").boundingBox();
+      for (const part of [note.locator("p"), note.locator("button")]) {
+        const r = await part.boundingBox();
+        assert.ok(r.x >= card.x + 12, "clear of the left border");
+        assert.ok(r.x + r.width <= card.x + card.width - 12, "clear of the right border");
+        assert.ok(r.y + r.height <= card.y + card.height - 12, "clear of the bottom border");
+      }
       // the Requests tab says the same
       await page.locator(":is(#usageTab .opt, .nav-s):visible").nth(1).click();
       await page.locator("#ledWrap .reads-note").waitFor();

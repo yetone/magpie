@@ -2192,6 +2192,10 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .led-hscroll::-webkit-scrollbar-button, .led-hscroll::-webkit-scrollbar-corner { display: none; }
 .reads-note { margin-top: 12px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .reads-note p { margin: 0; }
+/* under the empty Overview's .none, the note is the card's own content: the
+   .none already keeps its bottom padding, so only the sides and foot are
+   left to keep the words and the button off the card's border */
+.stats.empty .reads-note { margin-top: 0; padding: 0 16px 18px; }
 .reads-later { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 9px; padding: 8px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
 .reads-later[hidden] { display: none; }
 .reads-later p { margin: 0; flex: 1 1 260px; min-width: 0; color: var(--muted); line-height: 1.45; }
