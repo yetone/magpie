@@ -8,7 +8,9 @@
 // agent's own skill by a library skill's name, a skill new in a repository,
 // and a found MCP server. agy in a WSL distro reads a folder of its own:
 // it keeps its own icon. What a row does still names each agent. Both
-// engines, every language, 980px and 420px. No backend: the API is faked.
+// engines, every language, 980px and 420px. Found rows are in the Skills
+// and MCP tabs' In your agents part, a skill new in a repository in In the
+// library. No backend: the API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -104,7 +106,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     const open = async (lang, width, tab, errors) => {
       const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-      await ctx.addInitScript((x) => { try { localStorage.setItem("magpie.libTab", x); } catch {} }, tab);
+      // what agents have is in the In your agents part
+      await ctx.addInitScript((x) => { try { localStorage.setItem("magpie.libTab", x); localStorage.setItem("magpie.mcpPart", "found"); localStorage.setItem("magpie.skillPart", "found"); } catch {} }, tab);
       const page = await ctx.newPage();
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
@@ -128,7 +131,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await icons(row(v, ".lib-found", "Format copies")), [[CC, "Claude Code"], [AG, copy(both)]], "the twins' copy");
         assert.deepEqual(await icons(row(v, ".lib-found", "Two folders")), [[AG, both], [AG, copy("Antigravity CLI · WSL Ubuntu")]], "WSL's own folder");
         assert.deepEqual(await icons(row(v, ".lib-samename", "Their own PDFs")), [[AG, both]], "their own by a library skill's name");
-        assert.deepEqual(await icons(row(v, ".lib-newskill", "New in the repository")), [[AG, both]], "new in its repository");
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true, "sideways scroll");
+        assert.deepEqual(await sideways(page), [], "past the row's edge");
+        // a skill new in a repository is in the In the library part
+        await v.locator('.lib-skillparts .opt[data-seg="library"]').click();
+        const fresh = row(v, ".lib-newskill", "New in the repository");
+        await fresh.waitFor();
+        assert.deepEqual(await icons(fresh), [[AG, both]], "new in its repository");
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true, "sideways scroll");
         assert.deepEqual(await sideways(page), [], "past the row's edge");
         assert.deepEqual(errors, []);

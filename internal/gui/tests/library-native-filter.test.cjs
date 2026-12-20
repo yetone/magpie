@@ -6,7 +6,8 @@
 // a same-named one of another agent isn't shown with it. The library's
 // own items stay as they are, and nothing is written. Every language, both
 // engines, at 1100 and 380. No backend: the API is faked, and any write
-// to it fails the test.
+// to it fails the test. The agents' own rows are in the Skills and MCP
+// tabs' In your agents part; the library's own skills in In the library.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -60,7 +61,7 @@ function server(lang, tab, writes) {
     const req = route.request(), url = new URL(req.url());
     if (req.method() !== "GET" && url.pathname.startsWith("/api/library")) writes.push(url.pathname);
     const json = (data) => route.fulfill({ json: data });
-    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};try{localStorage.setItem("magpie.libTab","${tab}")}catch{}` });
+    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};try{localStorage.setItem("magpie.libTab","${tab}");localStorage.setItem("magpie.mcpPart","found");localStorage.setItem("magpie.skillPart","found")}catch{}` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light" } });
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
@@ -111,7 +112,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await rows.first().waitFor();
         assert.deepEqual(await rows.locator(".name").allTextContents(), all);
         assert.equal(await bar.count(), 0);
-        const own = tab === "skills" ? await v.locator(".lib-skill").count() : 0;
+        // the library's own items are in their own part, In the library
+        const seg = (x) => v.locator(`.lib-skillparts .opt[data-seg="${x}"]`);
+        if (tab === "skills") {
+          assert.equal(await v.locator(".lib-skill").count(), 0);
+          await seg("library").click();
+          await v.locator(".lib-skill").first().waitFor();
+          assert.equal(await v.locator(".lib-skill").count(), 1);
+          await seg("found").click();
+          await rows.first().waitFor();
+        }
 
         const row = rows.filter({ has: page.locator(".name", { hasText: new RegExp("^" + at + "$") }) });
         const pick = row.locator(".lib-srcpick");
@@ -124,8 +134,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await bar.waitFor();
         assert.equal((await bar.locator(".label").textContent()).trim(), tr(lang, "Only what {plugin} brings", { plugin: pkg }));
         assert.deepEqual(await rows.locator(".name").allTextContents(), left);
-        // the library's own items are left as they are
-        if (tab === "skills") assert.equal(await v.locator(".lib-skill").count(), own);
+        // the library's own items are left as they are, and the pick
+        // stays when the list part is looked at and left
+        if (tab === "skills") {
+          await seg("library").click();
+          await v.locator(".lib-skill").first().waitFor();
+          assert.equal(await v.locator(".lib-skill").count(), 1);
+          await seg("found").click();
+          await bar.waitFor();
+          assert.deepEqual(await rows.locator(".name").allTextContents(), left);
+        }
         // the name picks; it opens nothing
         assert.equal(await page.locator(".modal, .sheet, dialog[open]").filter({ visible: true }).count(), 0);
         const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

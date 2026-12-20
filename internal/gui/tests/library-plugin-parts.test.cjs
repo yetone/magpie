@@ -3,7 +3,8 @@
 // servers, Hooks and Subagents: "In code-kit", with why its agents follow
 // the plugin's when those change (library/plugin.go givePlugin). A part of
 // no plugin has no such tag. Every language, both engines, at 420 and 1100;
-// nothing wider than the window. No backend: the API is faked.
+// nothing wider than the window. Skills and MCP open on their In the
+// library part. No backend: the API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -70,7 +71,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await t.test(`${lang} ${width} ${tab}`, async () => {
         const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
         t.after(() => ctx.close());
-        await ctx.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); } catch {} }, tab);
+        await ctx.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); localStorage.setItem("magpie.mcpPart", "servers"); localStorage.setItem("magpie.skillPart", "library"); } catch {} }, tab);
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);

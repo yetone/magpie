@@ -7,7 +7,8 @@
 // fewer is shown whole, and so is one plugin's own, picked from a row. On
 // the Skills, MCP, Hooks and Subagents tabs, in every language, both
 // engines, at 1100 and 380. No backend: the API is faked, and any write to
-// it fails the test.
+// it fails the test. On Skills and MCP the list is in the In your agents
+// part.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -57,7 +58,7 @@ function server(lang, tab, writes) {
     const req = route.request(), url = new URL(req.url());
     if (req.method() !== "GET" && url.pathname.startsWith("/api/library")) writes.push(url.pathname);
     const json = (data) => route.fulfill({ json: data });
-    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};try{localStorage.setItem("magpie.libTab","${tab}")}catch{}` });
+    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};try{localStorage.setItem("magpie.libTab","${tab}");localStorage.setItem("magpie.mcpPart","found");localStorage.setItem("magpie.skillPart","found")}catch{}` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light" } });
     if (url.pathname === "/api/plugins") return json({ plugins: [] });

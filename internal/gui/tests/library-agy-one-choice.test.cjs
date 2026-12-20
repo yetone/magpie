@@ -4,7 +4,8 @@
 // them as one chip, named Antigravity: lit when they have it, and a click
 // gives it to both or takes it from both. With the app alone it is the
 // app's own chip, as before. MCP and skills, 980px and 420px, every
-// language, both engines. No backend: the API is faked here.
+// language, both engines, each on its In the library part. No backend: the
+// API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -85,7 +86,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     const open = async (lang, width, tab, posts, errors) => {
       const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-      await ctx.addInitScript((x) => { try { localStorage.setItem("magpie.libTab", x); } catch {} }, tab);
+      await ctx.addInitScript((x) => { try { localStorage.setItem("magpie.libTab", x); localStorage.setItem("magpie.mcpPart", "servers"); localStorage.setItem("magpie.skillPart", "library"); } catch {} }, tab);
       const page = await ctx.newPage();
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);

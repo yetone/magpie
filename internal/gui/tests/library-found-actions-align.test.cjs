@@ -5,8 +5,9 @@
 // buttons, which could shrink, so each row's were a different width. Here
 // every found row of Hooks, MCP and Skills, short and very long, has its
 // agents' right edge, Bring in and Remove at the same x as the others'.
-// In en, zh, zh-TW, ja and de, wide and at 600px. No backend: the API is
-// faked here.
+// In en, zh, zh-TW, ja and de, wide and at 600px. On MCP and Skills the
+// found rows are in the In your agents part. No backend: the API is faked
+// here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -95,7 +96,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await t.test(`${lang} ${width} ${tab}`, async () => {
             const errors = [];
             const ctx = await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: "reduce" });
-            await ctx.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); } catch {} }, tab);
+            await ctx.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); localStorage.setItem("magpie.mcpPart", "found"); localStorage.setItem("magpie.skillPart", "found"); } catch {} }, tab);
             const page = await ctx.newPage();
             page.setDefaultTimeout(5000);
             page.setDefaultNavigationTimeout(60000);

@@ -4,7 +4,8 @@
 // plugin's trae-local. The Library now lists TRAE CN alone, covering
 // trae-local (one_client.go), and trae-local hidden on the Agents page
 // hides TRAE CN's chip as it hid trae-local's. Every language, Chromium
-// and WebKit, 1100 and 390 wide. No backend: the API is faked here.
+// and WebKit, 1100 and 390 wide. MCP and Skills open on their In the
+// library part. No backend: the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -53,7 +54,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     });
     const chips = async (lang, width, tab, hidden) => {
       const ctx = await browser.newContext({ viewport: { width, height: 800 } });
-      await ctx.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); } catch {} }, tab);
+      await ctx.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); localStorage.setItem("magpie.mcpPart", "servers"); localStorage.setItem("magpie.skillPart", "library"); } catch {} }, tab);
       const page = await ctx.newPage();
       page.setDefaultTimeout(15000);
       page.setDefaultNavigationTimeout(60000);
@@ -118,7 +119,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     });
     const run = async (tab, hidden, instrOn = false) => {
       const ctx = await browser.newContext({ viewport: { width: 1100, height: 800 } });
-      await ctx.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); } catch {} }, tab);
+      await ctx.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); localStorage.setItem("magpie.mcpPart", "servers"); localStorage.setItem("magpie.skillPart", "library"); } catch {} }, tab);
       const page = await ctx.newPage();
       page.setDefaultTimeout(15000);
       page.setDefaultNavigationTimeout(60000);

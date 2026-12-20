@@ -5,7 +5,8 @@
 // beside Claude Desktop's and Claude Code's, named for them, lit only for
 // what was given to them; a click on Claude Desktop's chip asks for Claude
 // Desktop alone. MCP and skills, 980px and 420px, every language, both
-// engines. No backend: the API is faked here.
+// engines, each on its In the library part. No backend: the API is faked
+// here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -90,7 +91,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await t.test(`${lang} ${width}px ${tab}`, async () => {
         const errors = [], posts = [];
         const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-        await ctx.addInitScript((x) => { try { localStorage.setItem("magpie.libTab", x); } catch {} }, tab);
+        await ctx.addInitScript((x) => { try { localStorage.setItem("magpie.libTab", x); localStorage.setItem("magpie.mcpPart", "servers"); localStorage.setItem("magpie.skillPart", "library"); } catch {} }, tab);
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);

@@ -8,7 +8,8 @@
 // the Go reader returns for Codex's real cache layout (chrome's inline
 // hooks, codex-app-tools' .mcp.json) and a Pi package. A Codex plugin a
 // project's .codex/config.toml turns on or off says so per project, by
-// whether Codex trusts the project (#7244 follow-up).
+// whether Codex trusts the project (#7244 follow-up). On Skills and MCP
+// these rows are in the In your agents part.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -55,7 +56,7 @@ const native = [
 function server(lang, tab, calls) {
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
-    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};try{localStorage.setItem("magpie.libTab","${tab}")}catch{}` });
+    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};try{localStorage.setItem("magpie.libTab","${tab}");localStorage.setItem("magpie.mcpPart","found");localStorage.setItem("magpie.skillPart","found")}catch{}` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return route.fulfill({ json: { agents: [], profiles: [], settings: { lang, theme: "light" } } });
     if (url.pathname === "/api/plugins") return route.fulfill({ json: { plugins: [] } });
