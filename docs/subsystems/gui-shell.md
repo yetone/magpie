@@ -2547,7 +2547,8 @@ through [`site/notes-cli.mjs`](../../site/notes-cli.mjs): DeepSeek is
 asked for JSON entries naming the commits each came from, and
 [`site/notes.mjs`](../../site/notes.mjs)' `areaOf` reads the area from
 those commits' subject prefixes (`gateway:` is Routing, `provider, gui:`
-Providers, a bare `gui:` by its words, else Interface), never from the
+Providers, `perf(gateway):` by its scope, Routing, a bare `gui:` by its
+words, else Interface), never from the
 model's wording. The areas, in `AREAS`' order, are Routing, Agents,
 Providers, Plugins, Usage, Sessions, Library, Masking, Artifacts,
 Settings, Interface, Other; the headings are the GUI's own words (the

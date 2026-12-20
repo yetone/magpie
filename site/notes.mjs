@@ -30,14 +30,14 @@
 export const AREAS = [
   { key: "Routing", zh: "路由", prefixes: ["gateway", "routing", "routing groups", "groups", "group", "middleware", "egress", "gateway keys", "warm-up", "warmup", "compact", "context", "tune", "fallback", "proxy", "netproxy", "lan", "mcp proxy", "loop guard", "rules"], words: /\brout(?:ing|es?)\b|\bgateway\b|\b(?:routing )?groups?\b|\bfallbacks?\b/i },
   { key: "Agents", zh: "Agent", prefixes: ["agent", "agents", "codex", "claude", "claudetui", "claude code", "dsh", "opencode", "pi", "air", "tuidrive", "wsl", "kimi", "hermes", "gemini cli", "omp", "jcode", "snow", "openclaw", "openmausbot", "aside", "ante", "proc"], words: /\bagents?\b|\bClaude Code\b|\bCodex\b/i },
-  { key: "Providers", zh: "供应商", prefixes: ["provider", "providers", "catalog", "accounts", "account", "signin", "sign-in", "quota", "balance", "checkin", "check-in", "zcode", "models", "codexcat", "subscriptions", "keys", "presets", "copilot", "chatgpt", "workbuddy", "volcengine", "bailian"], words: /\bproviders?\b|\bsubscriptions?\b|\baccounts?\b|\bsign-?ins?\b|\bpresets?\b/i },
+  { key: "Providers", zh: "供应商", prefixes: ["provider", "providers", "catalog", "accounts", "account", "signin", "sign-in", "quota", "balance", "checkin", "check-in", "zcode", "models", "codexcat", "subscriptions", "keys", "presets", "quotas", "copilot", "chatgpt", "workbuddy", "volcengine", "bailian"], words: /\bproviders?\b|\bsubscriptions?\b|\baccounts?\b|\bsign-?ins?\b|\bpresets?\b/i },
   { key: "Plugins", zh: "插件", prefixes: ["plugin", "plugins", "plugin host", "plugin panels", "agy", "antigravity", "registry"], words: /\bplugins?\b/i },
   { key: "Usage", zh: "用量", prefixes: ["usage", "spend", "ledger", "costs", "pricing"], words: /\busage\b|\bspend(?:ing)?\b/i },
   { key: "Sessions", zh: "会话", prefixes: ["sessions", "session", "chat page", "chat"], words: /\bsessions?\b/i },
   { key: "Library", zh: "资源库", prefixes: ["library", "memory", "mcpauth", "mcp router", "mcp", "hub", "skillscan", "skills", "instructions", "search", "web search", "transcribe"], words: /\blibrary\b|\bMCP\b|\bskills?\b|\bmemory\b|\bhooks?\b/i },
   { key: "Masking", zh: "脱敏", prefixes: ["redact", "pii", "masking", "imgmask", "maskrec", "privacy"], words: /\bmask(?:ing|ed)?\b|\bredact/i },
   { key: "Artifacts", zh: "Artifacts", prefixes: ["artifacts", "artifact"], words: /\bartifacts?\b/i },
-  { key: "Settings", zh: "设置", prefixes: ["settings", "update", "updates", "sync", "davsync", "backup", "alerts", "tray", "cli", "notes", "i18n"], words: /\bsettings\b|\bwhat's new\b|\bupdates?\b|\btray\b/i },
+  { key: "Settings", zh: "设置", prefixes: ["settings", "update", "updates", "whatsnew", "what's new", "sync", "davsync", "backup", "alerts", "tray", "cli", "notes", "i18n"], words: /\bsettings\b|\bwhat's new\b|\bupdates?\b|\btray\b/i },
   { key: "Interface", zh: "界面", prefixes: ["gui", "web", "panel", "edit", "names", "tui", "ui", "theme"], words: null },
   { key: "Other", zh: "其他", prefixes: [], words: null },
 ];
@@ -68,12 +68,16 @@ export function areaOf(subject) {
   const m = /^([^:\n]{1,60}):\s/.exec(String(subject || ""));
   if (!m) return OTHER;
   let generic = OTHER;
-  for (let part of m[1].split(/[,/]| and /)) {
-    part = part.replace(/\([^)]*\)/g, "").trim().toLowerCase().replace(/\s+tests?$/, "");
-    const i = BY_PREFIX.get(part);
-    if (i === undefined) continue;
-    if (!GENERIC.has(part)) return i;
-    if (generic === OTHER) generic = wordsArea(String(subject).slice(m[0].length));
+  // a part's own name first, then its scopes: "perf(gateway)" is Routing
+  const names = (part) => [part.replace(/\([^)]*\)/g, ""), ...[...part.matchAll(/\(([^)]*)\)/g)].map((x) => x[1])]
+    .map((n) => n.trim().toLowerCase().replace(/\s+tests?$/, ""));
+  for (const part of m[1].split(/[,/]| and /)) {
+    for (const name of names(part)) {
+      const i = BY_PREFIX.get(name);
+      if (i === undefined) continue;
+      if (!GENERIC.has(name)) return i;
+      if (generic === OTHER) generic = wordsArea(String(subject).slice(m[0].length));
+    }
   }
   return generic;
 }

@@ -28,6 +28,13 @@ test("notes: a subject's area is the first one its prefix names", () => {
     ["codex: the app-server is restarted when stale", "Agents"],
     ["update: the Daily channel waits for CI", "Settings"],
     ["gui tests: the card gap is measured on every page", "Interface"],
+    // a conventional type(scope) is about its scope
+    ["perf(gateway): a Chat parse reads the body as a view and copies only what it keeps", "Routing"],
+    ["fix(gateway): an item inside a tool run goes after the run in a translated Responses request (#7975)", "Routing"],
+    ["perf(plugin): a gateway hook's request and reply go into the host's line once", "Plugins"],
+    ["test(gui): the Routing page's savings card is measured", "Routing"],
+    ["whatsnew: with an update waiting, Since the last update lists only what is not installed", "Settings"],
+    ["quotas: each card names its account's pin, so a client finds a model's allowance (#9883)", "Providers"],
   ];
   for (const [s, want] of cases) assert.equal(area(s), want, s);
 });
