@@ -143,6 +143,28 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
         await page.waitForFunction(() => !!document.querySelector(".cw-list tr.cw-last"));
         assert.equal(await page.$eval(".cw-list tr.cw-last > td", (td) => getComputedStyle(td).borderBottomWidth), "0px");
 
+        // scrollbar-thumb style upward scroll (no wheel/touch/key gesture) is
+        // never fought by window.scrollBy and keeps visible rows mounted
+        const dragCheck = await page.evaluate(async () => {
+          const sh = document.documentElement.scrollHeight;
+          scrollTo({ top: Math.round(sh * 0.65), behavior: "instant" });
+          await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+          let maxFight = 0;
+          for (let i = 0; i < 4; i++) {
+            const want = Math.max(0, scrollY - 350);
+            scrollTo({ top: want, behavior: "instant" });
+            await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+            maxFight = Math.max(maxFight, Math.abs(scrollY - want));
+          }
+          const vis = [...document.querySelectorAll(".cw-list tbody tr")].some((tr) => {
+            const r = tr.getBoundingClientRect();
+            return r.bottom > 0 && r.top < innerHeight;
+          });
+          return { maxFight, vis };
+        });
+        assert.equal(dragCheck.maxFight, 0, `scrollbar drag fought by ${dragCheck.maxFight}px`);
+        assert.equal(dragCheck.vis, true, "no rows mounted in viewport after scrollbar drag");
+
         // a link to a row the filter hid brings the list back and lands on it
         await input.fill("zzqqxx-nobody");
         await page.evaluate(() => { location.hash = ""; });

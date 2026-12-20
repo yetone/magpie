@@ -260,10 +260,33 @@
     const heights = new Float32Array(N); // 0 = unmeasured at curW
     const dirtyRows = new Set();
 
+    // Visual width in approximate ASCII columns (CJK/wide glyphs count ~1.8x)
+    const visCols = (s) => {
+      let w = 0;
+      for (let i = 0; i < s.length; i++) w += s.charCodeAt(i) > 0x2e7f ? 1.8 : 1;
+      return w;
+    };
     const estH = (rowIdx) => {
-      const n = rows[rowIdx][6];
-      const base = 24 + Math.max(58, Math.min(n, 3) * 46 + (n > 3 ? 22 : 0));
-      return narrow ? Math.round(base * 1.55) : base;
+      const r = rows[rowIdx];
+      const name = r[1] || "", viaIdx = r[5], n = r[6], ti = r[7], items = r[9] || [];
+      const title = ti >= 0 ? (titles[ti] || "") : "";
+      const w = curW || (narrow ? 360 : 820);
+      // Left column (.cw-c1: 13em desktop, 9.5em mobile) minus avatar + padding
+      const leftCols = narrow ? 10 : 16;
+      let leftLines = Math.max(1, Math.ceil((visCols(name) + (n ? String(n).length + 2 : 0)) / leftCols));
+      if (title) leftLines += Math.max(1, Math.ceil(visCols(title) / (leftCols + 2)));
+      const leftH = leftLines * 22.5 + (viaIdx > 0 ? 21 : 0);
+      // Right column: remaining table width minus cell padding
+      const rightPx = Math.max(140, w - (narrow ? 148 : 210));
+      const rightCols = Math.max(16, rightPx / 7.8);
+      let rightH = 0;
+      for (let j = 0; j < items.length; j++) {
+        const ver = items[j][0] || "", txt = items[j][1] || "";
+        const lines = Math.max(1, Math.ceil((ver.length + 3 + visCols(txt)) / rightCols));
+        rightH += lines * 22.5 + 4;
+      }
+      if (n > items.length) rightH += 25;
+      return Math.round(25 + Math.max(leftH, rightH));
     };
     const rowH = (rowIdx) => heights[rowIdx] || estH(rowIdx);
 
@@ -309,7 +332,16 @@
     let targetId = "";
     let mounted = new Map(); // viewPos -> tr
     let curStart = 0, curEnd = 0;
+    let mountedTop = 0, mountedBot = 0;
+    let spTopPx = -1, spBotPx = -1;
     let lastEl = null;
+
+    function setSpacers(topH, botH) {
+      const t = Math.max(0, Math.round(topH));
+      const b = Math.max(0, Math.round(botH));
+      if (t !== spTopPx) { spTopPx = t; spTop.style.height = t + "px"; }
+      if (b !== spBotPx) { spBotPx = b; spBot.style.height = b + "px"; }
+    }
 
     function buildTr(rowIdx, isLast, showCard) {
       const r = rows[rowIdx];
@@ -411,20 +443,21 @@
       mounted.clear();
       curStart = 0;
       curEnd = 0;
+      mountedTop = 0;
+      mountedBot = 0;
       lastEl = null;
     }
 
     function sync(allowAnchor, forceCenterIdx) {
       if (wrap.hidden || M === 0) {
         clearMounted();
-        spTop.style.height = "0px";
-        spBot.style.height = "0px";
+        setSpacers(0, 0);
         return;
       }
       const rect = wrap.getBoundingClientRect();
       const vh = window.innerHeight || 800;
       const y0 = scrollPad();
-      const overscan = Math.max(600, Math.round(vh * 0.75));
+      const overscan = Math.max(900, Math.round(vh * 1.1));
       let start, end;
       if (forceCenterIdx != null) {
         start = Math.max(0, forceCenterIdx - 8);
@@ -505,8 +538,9 @@
 
       const topH = prefixBit(start);
       const endH = prefixBit(end);
-      spTop.style.height = topH + "px";
-      spBot.style.height = Math.max(0, totalH - endH) + "px";
+      mountedTop = topH;
+      mountedBot = endH;
+      setSpacers(topH, totalH - endH);
 
       // Single batched height read pass for newly mounted / dirty rows
       let changed = false;
@@ -528,8 +562,9 @@
         }
       }
       if (changed) {
-        spTop.style.height = prefixBit(start) + "px";
-        spBot.style.height = Math.max(0, totalH - prefixBit(end)) + "px";
+        mountedTop = prefixBit(start);
+        mountedBot = prefixBit(end);
+        setSpacers(mountedTop, totalH - mountedBot);
       }
       if (anchorTr && anchorTr.isConnected) {
         const delta = anchorTr.getBoundingClientRect().top - anchorBefore;
@@ -551,8 +586,9 @@
         const diff = measured - prev;
         if (Math.abs(diff) >= 0.5) {
           addBit(vp, diff);
-          spTop.style.height = prefixBit(curStart) + "px";
-          spBot.style.height = Math.max(0, totalH - prefixBit(curEnd)) + "px";
+          mountedTop = prefixBit(curStart);
+          mountedBot = prefixBit(curEnd);
+          setSpacers(mountedTop, totalH - mountedBot);
         }
       }
     };
@@ -574,8 +610,9 @@
           const vp = view === allIndices ? ri : view.indexOf(ri);
           if (vp >= 0 && Math.abs(next - prev) >= 0.5) {
             addBit(vp, next - prev);
-            spTop.style.height = prefixBit(curStart) + "px";
-            spBot.style.height = Math.max(0, totalH - prefixBit(curEnd)) + "px";
+            mountedTop = prefixBit(curStart);
+            mountedBot = prefixBit(curEnd);
+            setSpacers(mountedTop, totalH - mountedBot);
           }
         }
       });
@@ -598,9 +635,40 @@
       sync(false);
     }
 
+    // Upward scroll anchoring keeps wheel/touch/keyboard scrolling rock-steady
+    // when unmeasured rows above the viewport resolve, but must not call
+    // window.scrollBy while the user is dragging the native scrollbar thumb
+    // (chen on Discord: thumb fought the pointer and felt sluggish).
+    let lastGestureAt = -1e9;
+    const markGesture = () => { lastGestureAt = performance.now(); };
+    addEventListener("wheel", markGesture, { passive: true });
+    addEventListener("touchstart", markGesture, { passive: true });
+    addEventListener("touchmove", markGesture, { passive: true });
+    addEventListener("keydown", (e) => {
+      if (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "PageUp" || e.key === "PageDown" || e.key === "Home" || e.key === "End" || e.key === " ") {
+        markGesture();
+      }
+    }, { passive: true });
+
     let raf = 0;
+    const flushScroll = () => {
+      raf = 0;
+      sync(performance.now() - lastGestureAt < 400);
+    };
     const onScroll = () => {
-      if (!raf) raf = requestAnimationFrame(() => { raf = 0; sync(true); });
+      if (wrap.hidden || M === 0) return;
+      const rect = wrap.getBoundingClientRect();
+      const vh = window.innerHeight || 800;
+      const relTop = -rect.top - headH;
+      const relBot = relTop + vh;
+      // When a fast scrollbar thumb drag jumps outside the mounted band,
+      // sync immediately before paint so rows appear with zero blank flash.
+      if (curEnd <= curStart || relTop < mountedTop || relBot > mountedBot) {
+        if (raf) { cancelAnimationFrame(raf); raf = 0; }
+        flushScroll();
+        return;
+      }
+      if (!raf) raf = requestAnimationFrame(flushScroll);
     };
     addEventListener("scroll", onScroll, { passive: true });
     if (window.ResizeObserver) {
