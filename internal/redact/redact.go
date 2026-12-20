@@ -2417,19 +2417,53 @@ func Restore(s string, escaped bool) string { return restore(s, escaped, nil, ni
 
 // restore is Restore, counting in put, when it isn't nil, each
 // placeholder it put a value back for, and in unresolved each placeholder
-// it no longer has a value for.
+// it no longer has a value for. Where it put each value back is
+// remembered (putback.go): a turn the vendor signs goes back with its
+// placeholder there, and nowhere else.
 func restore(s string, escaped bool, put map[string]int, unresolved *int) string {
+	out, backs := restoreNoting(s, escaped, put, unresolved, true)
+	if len(backs) > 0 {
+		t := trail{json: escaped, whole: true}
+		rememberPutBack(t.contexts(out, backs, nil))
+	}
+	return out
+}
+
+// restoreNoting is restore, with where in what it gives back each value
+// was put back when note is set.
+func restoreNoting(s string, escaped bool, put map[string]int, unresolved *int, note bool) (string, []putBack) {
 	mu.RLock()
 	defer mu.RUnlock()
 	if unresolved != nil {
 		*unresolved += unresolvedIn(s)
 	}
 	if len(values) == 0 {
-		return s
+		return s, nil
 	}
-	s = restoreShapes(s, put)
+	var shaped []putBack
+	if note && len(shapes) > 0 {
+		got := map[string]int{}
+		s = restoreShapes(s, got)
+		for f, n := range got {
+			if put != nil {
+				put[f] += n
+			}
+		}
+		shaped = shapeBacks(s, got)
+	} else {
+		s = restoreShapes(s, put)
+	}
 	if !strings.Contains(s, "_") {
-		return s
+		return s, shaped
+	}
+	var backs []putBack
+	// the made-up keys put back, where they are once the placeholders
+	// after them are
+	moved := func(upTo, shift int) {
+		for len(shaped) > 0 && shaped[0].at < upTo {
+			backs = append(backs, putBack{v: shaped[0].v, at: shaped[0].at + shift})
+			shaped = shaped[1:]
+		}
 	}
 	var b strings.Builder
 	last := 0
@@ -2456,7 +2490,14 @@ func restore(s string, escaped bool, put map[string]int, unresolved *int) string
 		if put != nil {
 			put[p]++
 		}
+		if note {
+			moved(a, b.Len()-last)
+		}
 		b.WriteString(s[last:a])
+		if note && enc == 0 {
+			// encoded, it isn't the value a signed turn has
+			backs = append(backs, putBack{v: v, at: b.Len()})
+		}
 		switch enc {
 		case '%':
 			v = url.PathEscape(v)
@@ -2470,10 +2511,13 @@ func restore(s string, escaped bool, put map[string]int, unresolved *int) string
 		last = z
 	}
 	if last == 0 {
-		return s
+		return s, shaped
+	}
+	if note {
+		moved(len(s)+1, b.Len()-last)
 	}
 	b.WriteString(s[last:])
-	return b.String()
+	return b.String(), backs
 }
 
 // unresolvedIn counts placeholders in s that values has no value for.

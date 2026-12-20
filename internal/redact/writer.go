@@ -29,7 +29,13 @@ type Writer struct {
 	done    bool
 	put     map[string]int // placeholders put back, each place counted
 	missed  int            // placeholders with no value to put back
+	// each text of the stream as put back so far, by its path: where a
+	// value is put back (putback.go)
+	trails map[string]*trail
 }
+
+// maxTrails bounds the texts of one event followed.
+const maxTrails = 1024
 
 const (
 	unknown = iota
@@ -301,6 +307,8 @@ func (rw *Writer) event(ev []byte) error {
 		typ = name
 	}
 	var tails, text, cuts map[string]string
+	var keys []string // where values were put back (putback.go)
+	var touched []string
 	restored, _ := walk(data, func(path, key, s string) string {
 		if c, ok := carry[path]; ok {
 			s = c + s
@@ -309,10 +317,17 @@ func (rw *Writer) event(ev []byte) error {
 			return s
 		}
 		rw.noteUnresolved(s)
+		esc := asJSON(key, typ)
+		piece := !kept[key] && key != "obfuscation"
+		// what the agent's text goes on with: the cut, when one is
+		// held for the next event
+		var follow string
+		var backs []putBack
+		cut := false
 		// the tail is looked for before anything is put back, so a
 		// placeholder whose last brace is still to come isn't put back
 		// without it and the brace left behind
-		if !kept[key] && key != "obfuscation" {
+		if piece {
 			if n := partialTail(s); n > 0 {
 				if texts == nil {
 					texts = piecesOf(data)
@@ -326,14 +341,28 @@ func (rw *Writer) event(ev []byte) error {
 					}
 					tails[t] = s[len(s)-n:]
 					text[path] = t
-					cuts[path] = Restore(s[:len(s)-n], asJSON(key, typ))
+					follow, backs = restoreNoting(s[:len(s)-n], esc, nil, nil, true)
+					cuts[path], cut = follow, true
 				}
 			}
 		}
 		// counted here only: cut is s again without its tail, and
 		// whichever of the two goes out, the places are these
-		return restore(s, asJSON(key, typ), rw.count(), nil)
+		out, outBacks := restoreNoting(s, esc, rw.count(), nil, true)
+		if !cut {
+			follow, backs = out, outBacks
+		}
+		if piece && s != "" {
+			keys = rw.follow(path, esc, follow, backs, keys)
+			touched = append(touched, path)
+		} else if len(backs) > 0 {
+			tr := trail{json: esc, whole: true}
+			keys = tr.contexts(follow, backs, keys)
+		}
+		return out
 	})
+	rememberPutBack(keys)
+	rw.endTrails(typ, touched)
 	full := rebuild(pre, restored, post)
 	if tails == nil {
 		_, err := rw.w.Write(full)
@@ -344,6 +373,66 @@ func (rw *Writer) event(ev []byte) error {
 	rw.pending = &held{ctx: ctxOf(), tails: tails, text: text, cuts: cuts, full: full,
 		pre: bytes.Clone(pre), post: bytes.Clone(post), data: bytes.Clone(restored)}
 	return nil
+}
+
+// follow goes on with the text at path, out put back with backs in it,
+// and adds to keys what each value of backs is remembered by: by the text
+// so far, and by this piece of it, for an agent that keeps each piece a
+// part of its own. A text is followed by its path only: which text a
+// piece is of (pieces.of, eventCtx) is a walk of every event's JSON, and
+// one text follows another at a path only past an event that ends or
+// starts one, or has text at another path (endTrails). Two JSON texts in
+// a row at one path (a Chat Completions stream's parallel tool calls)
+// start each string afresh anyway (trail.feed).
+func (rw *Writer) follow(path string, json bool, out string, backs []putBack, keys []string) []string {
+	tr := rw.trails[path]
+	if tr == nil {
+		if rw.trails == nil {
+			rw.trails = map[string]*trail{}
+		}
+		// the first piece of a text is its start
+		tr = &trail{json: json, whole: true}
+		if len(rw.trails) < maxTrails {
+			rw.trails[path] = tr
+		}
+	}
+	if len(backs) == 0 {
+		tr.feed(out)
+		return keys
+	}
+	n := len(keys)
+	keys = tr.contexts(out, backs, keys)
+	if !json {
+		own := trail{whole: true}
+		for _, k := range own.contexts(out, backs, nil) {
+			if !slices.Contains(keys[n:], k) {
+				keys = append(keys, k)
+			}
+		}
+	}
+	return keys
+}
+
+// endTrails lets go of the texts followed that an event of typ ends: all
+// of them at an event that starts or ends a block or an item, and those
+// at a path touched has none of when it has text at another.
+func (rw *Writer) endTrails(typ string, touched []string) {
+	if len(rw.trails) == 0 {
+		return
+	}
+	if strings.HasSuffix(typ, "_start") || strings.HasSuffix(typ, "_stop") ||
+		strings.HasSuffix(typ, ".added") || strings.HasSuffix(typ, ".done") {
+		clear(rw.trails)
+		return
+	}
+	if len(touched) == 0 {
+		return // a ping, or a signature: the texts go on past it
+	}
+	for path := range rw.trails {
+		if !slices.Contains(touched, path) {
+			delete(rw.trails, path)
+		}
+	}
 }
 
 // noteUnresolved adds one to the count for each placeholder s has that

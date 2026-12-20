@@ -1,6 +1,7 @@
 package redact
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -198,8 +199,16 @@ func TestSignedPassMasksNoPieceOfAWord(t *testing.T) {
 	for i, w := range words {
 		history += think(i, w)
 	}
-	body := `{"messages":[` + history + `{"role":"user","content":"connect to redis://admin:rder@cache.local:6379 please"},` +
-		`{"role":"assistant","content":[{"type":"thinking","thinking":"use redis://admin:rder@cache.local:6379 as asked","signature":"Eqkz"}]}]}`
+	ask := `{"role":"user","content":"connect to redis://admin:rder@cache.local:6379 please"}`
+	first, _ := MaskJSON([]byte(`{"messages":[`+ask+`]}`), o)
+	p := regexp.MustCompile(`\{\{PASSWORD_[a-z2-7]{8}\}\}`).FindString(string(first))
+	if p == "" {
+		t.Fatalf("the password went as written: %s", first)
+	}
+	// the vendor answered with its placeholder, put back on the way
+	answer := vendorWrote("use redis://admin:" + p + "@cache.local:6379 as asked")
+	body := `{"messages":[` + history + ask + `,` +
+		`{"role":"assistant","content":[{"type":"thinking","thinking":"` + answer + `","signature":"Eqkz"}]}]}`
 	out, _ := MaskJSON([]byte(body), o)
 	got := string(out)
 	for _, w := range words {

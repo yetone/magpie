@@ -673,11 +673,18 @@ func standsAlone(kind, s string, a, b int) bool {
 // model itself) is another text.
 const sentEntries = 1 << 17 // a text's model finds and its known values are two
 
-// What sentSpans remembers of a text: the model's finds in it, or the
-// known values in it.
+// What sentSpans remembers of a text: the model's finds in it, the
+// known values in it, or the known values in a text of a turn the vendor
+// signed where magpie had put them back (putBackAt). sentRestored is a
+// value put back where it was (putback.go), and sentSignedAsBefore a
+// signed text that goes as magpie sent it before put-backs were kept
+// (maskSigned), each with no places.
 const (
 	sentModel byte = iota + 1
 	sentKnown
+	sentSigned
+	sentRestored
+	sentSignedAsBefore
 )
 
 var sentMemo struct {
@@ -1022,9 +1029,76 @@ func sentLegacyHeaderSafe(o Options) bool {
 	return len(o.PluginKinds) == 0 && len(o.ExtraModels) == 0 && len(o.CatOn) == 0
 }
 
+// sentPeek is what sentSpans has of s under what, if it has it, and
+// nothing found for it when it hasn't: sentSpans then finds and keeps it.
+// For a text with no legacy header (sentSigned, sentSignedAsBefore).
+func sentPeek(what byte, s string, o Options) ([]span, bool) {
+	if !o.Secrets && !o.Personal {
+		return nil, false
+	}
+	sk := sentKeyFor(key(), s, what, o, false)
+	sentMemo.Lock()
+	loadSent()
+	pl, ok := sentMemo.cur.get(sk)
+	if !ok {
+		if pl, ok = sentMemo.old.get(sk); ok {
+			sentAdd(sk, pl) // still in use: kept past the next turnover
+		}
+	}
+	sentMemo.Unlock()
+	if !ok {
+		return nil, false
+	}
+	sp := sentSpansOf(pl)
+	if slices.ContainsFunc(sp, func(x span) bool { return x.end > len(s) || x.start > x.end }) {
+		return nil, false
+	}
+	if what == sentSigned {
+		sp = restoreSentKnown(s, o, sp)
+	}
+	return sp, true
+}
+
+// sentHad says s was masked under what by an earlier magpie: kept under
+// the header of now or of before.
+func sentHad(what byte, s string, o Options) bool {
+	if !o.Secrets && !o.Personal || len(s) < minKnown {
+		return false
+	}
+	curKey := key()
+	keys := []sentKey{sentKeyFor(curKey, s, what, o, false)}
+	if sentLegacyHeaderSafe(o) {
+		keys = append(keys, sentKeyFor(curKey, s, what, o, true))
+	}
+	sentMemo.Lock()
+	defer sentMemo.Unlock()
+	loadSent()
+	for _, k := range keys {
+		if _, ok := sentMemo.cur.get(k); ok {
+			return true
+		}
+		if _, ok := sentMemo.old.get(k); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// sentMark keeps s under what, with no places.
+func sentMark(what byte, s string, o Options) {
+	sk := sentKeyFor(key(), s, what, o, false)
+	sentMemo.Lock()
+	defer sentMemo.Unlock()
+	loadSent()
+	if _, ok := sentMemo.cur.get(sk); !ok && sentAdd(sk, nil) {
+		sentChanged(sk)
+	}
+}
+
 func sentSpans(what byte, s string, o Options, find func() []span) []span {
-	if !o.Secrets && !o.Personal || what == sentKnown && len(s) < minKnown {
-		if what == sentKnown {
+	knownOnes := what == sentKnown || what == sentSigned
+	if !o.Secrets && !o.Personal || knownOnes && len(s) < minKnown {
+		if knownOnes {
 			return nil
 		}
 		return find()
@@ -1046,7 +1120,7 @@ func sentSpans(what byte, s string, o Options, find func() []span) []span {
 			sentAdd(sk, pl) // still in use: kept past the next turnover
 		}
 	}
-	if !ok && sentLegacyHeaderSafe(o) {
+	if !ok && what != sentSigned && sentLegacyHeaderSafe(o) {
 		legacyKey := sentKeyFor(curKey, s, what, o, true)
 		if pl, ok = sentMemo.cur.get(legacyKey); !ok {
 			if pl, ok = sentMemo.old.get(legacyKey); ok {
@@ -1062,14 +1136,14 @@ func sentSpans(what byte, s string, o Options, find func() []span) []span {
 		sp = sentSpansOf(pl)
 	}
 	valid := ok && !slices.ContainsFunc(sp, func(x span) bool { return x.end > len(s) || x.start > x.end })
-	if valid && legacy && what != sentKnown {
+	if valid && legacy && !knownOnes {
 		if _, exists := sentMemo.cur.get(sk); !exists && sentAdd(sk, pl) {
 			sentChanged(sk)
 		}
 	}
 	sentMemo.Unlock()
 	if valid {
-		if what == sentKnown {
+		if knownOnes {
 			sp = restoreSentKnown(s, o, sp)
 			if legacy {
 				stored := sentKnownStored(sp)
@@ -1086,7 +1160,7 @@ func sentSpans(what byte, s string, o Options, find func() []span) []span {
 	}
 	sp = find()
 	stored := sp
-	if what == sentKnown {
+	if knownOnes {
 		stored = sentKnownStored(sp)
 	}
 	sentMemo.Lock()

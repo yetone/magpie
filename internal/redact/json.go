@@ -1995,25 +1995,13 @@ func MaskJSON(body []byte, o Options) ([]byte, int) {
 	if len(seen) > 0 {
 		remask = remaskerOf(seen)
 	}
+	curKey := key()
 	signedEdits := edits[len(edits):]
 	if walkFlags(body, &ri, flagSigned, 0, walkLog{edits: &signedEdits}, func(flags uint8, key, s string) string {
 		if keepFlags(flags, key, s) || flags&flagSigned == 0 {
 			return s
 		}
-		t := s
-		if remask != nil {
-			if t = remask.replace(s); t != s {
-				total++
-			}
-		}
-		// and a secret masked before, though nothing else in this request
-		// has it now (the turn that brought it was compacted away): the
-		// vendor wrote its placeholder there too. Not personal data: a
-		// number or an address the vendor wrote of its own can be one
-		// masked in another conversation (13800138000 is in many), and
-		// masked, its text would no longer match its signature
-		ko := Options{Secrets: o.Secrets, Route: o.Route}
-		t, n := apply(t, sentSpans(sentKnown, t, ko, func() []span { return knownSpans(t, ko) }), o.put(), o)
+		t, n := maskSigned(s, remask, curKey, o)
 		total += n
 		return t
 	}) {
@@ -2022,19 +2010,156 @@ func MaskJSON(body []byte, o Options) ([]byte, int) {
 	return withEdits(body, edits), total
 }
 
+// maskSigned is s, a text of a turn the vendor signed, with each value
+// magpie put back in it as its placeholder again: one masked elsewhere in
+// the request (remask), and a secret masked before though nothing else in
+// this request has it now (the turn that brought it was compacted away).
+// A value the vendor can write of its own (couldBeTheVendors) goes as its
+// placeholder only where magpie put it back (putBackAt): elsewhere it is
+// the vendor's own word and goes as written. A password a rule took from
+// user:pass@host is in "the root *pass*" a word, and a turn written before
+// the value was ever masked has none of it put back (_iryssss on X,
+// v0.1.6896). Not personal data from before: a number or an address the
+// vendor wrote of its own can be one masked in another conversation
+// (13800138000 is in many).
+func maskSigned(s string, remask *remasker, curKey []byte, o Options) (string, int) {
+	ko := Options{Secrets: o.Secrets, Route: o.Route}
+	known, judged := sentPeek(sentSigned, s, ko)
+	if !judged && len(s) >= minKnown {
+		if _, before := sentPeek(sentSignedAsBefore, s, ko); before || asSentBefore(s, remask, ko) {
+			if !before {
+				sentMark(sentSignedAsBefore, s, ko)
+			}
+			return maskSignedAsBefore(s, remask, ko, o)
+		}
+	}
+	at := func(a, b int) bool { return !couldBeTheVendors(s[a:b]) || putBackAt(curKey, s, a, b) }
+	var swaps []swap
+	if remask != nil {
+		swaps = remask.find(s, at)
+	}
+	if !judged {
+		known = sentSpans(sentSigned, s, ko, func() []span {
+			return slices.DeleteFunc(knownSpans(s, ko), func(f span) bool { return !at(f.start, f.end) })
+		})
+	}
+	n := 0
+	t := s
+	if len(swaps) > 0 {
+		n = 1
+		t, known = swapIn(s, swaps, known)
+	}
+	t, m := apply(t, known, o.put(), o)
+	return t, n + m
+}
+
+// A signed text an earlier magpie sent goes as it went then, values the
+// vendor can write of its own and put back with no record of it included:
+// judged afresh, a turn of a conversation going on across the update
+// whose user name or password magpie put back went with the value, and
+// its signature broke. That magpie swapped in each value masked elsewhere
+// where it stood alone (remask), then kept the known values of what that
+// made under sentKnown.
+func anyWhere(a, b int) bool { return true }
+
+func signedAsBefore(s string, remask *remasker) string {
+	if remask == nil {
+		return s
+	}
+	swaps := remask.find(s, anyWhere)
+	if len(swaps) == 0 {
+		return s
+	}
+	t, _ := swapIn(s, swaps, nil)
+	return t
+}
+
+func asSentBefore(s string, remask *remasker, ko Options) bool {
+	return sentHad(sentKnown, signedAsBefore(s, remask), ko)
+}
+
+func maskSignedAsBefore(s string, remask *remasker, ko, o Options) (string, int) {
+	t := signedAsBefore(s, remask)
+	n := 0
+	if t != s {
+		n = 1
+	}
+	t, m := apply(t, sentSpans(sentKnown, t, ko, func() []span { return knownSpans(t, ko) }), o.put(), o)
+	return t, n + m
+}
+
+// couldBeTheVendors says v is a value a vendor can write of its own: a
+// word ("pass", "rder"), or a short number ("5432"). Only where magpie put
+// one back is it masked again in a signed text. Any other (a key, an
+// address, a mixed password, a name of two words) the vendor can only have
+// written where it was sent the placeholder, so it goes as one wherever it
+// stands alone, as it went before, record or not: a turn restored before
+// put-backs were recorded, or whose record was let go, still goes as the
+// vendor signed it.
+func couldBeTheVendors(v string) bool {
+	if v == "" {
+		return false
+	}
+	letters, digits := true, true
+	for _, r := range v {
+		letters = letters && unicode.IsLetter(r)
+		digits = digits && r >= '0' && r <= '9'
+	}
+	return letters || digits && len(v) <= 6
+}
+
+// swap is a value at s[a:b] going as its placeholder p.
+type swap struct {
+	a, b int
+	p    string
+}
+
+// swapIn is s with swaps made, and known where it is in that: none of
+// them inside a swap.
+func swapIn(s string, swaps []swap, known []span) (string, []span) {
+	var b strings.Builder
+	b.Grow(len(s) + len(swaps)*16)
+	last := 0
+	for _, sw := range swaps {
+		b.WriteString(s[last:sw.a])
+		b.WriteString(sw.p)
+		last = sw.b
+	}
+	b.WriteString(s[last:])
+	var out []span
+	for _, f := range known {
+		shift, in := 0, false
+		for _, sw := range swaps {
+			if sw.a < f.end && f.start < sw.b {
+				in = true
+				break
+			}
+			if sw.b <= f.start {
+				shift += len(sw.p) - (sw.b - sw.a)
+			}
+		}
+		if !in {
+			f.start += shift
+			f.end += shift
+			out = append(out, f)
+		}
+	}
+	return b.String(), out
+}
+
 type seenValue struct{ v, p, kind string }
 
 // remasker puts a placeholder back for each value masked elsewhere in a
-// request, in what the vendor signed: where it stands alone as its kind
-// is taken (standsAlone, as a known value is), never inside a word. A
-// placeholder the vendor wrote and the agent was handed back as the value
-// stands where the value stood, "admin:{{PASSWORD_…}}@db"; the same
-// letters inside a word are the vendor's own. Swapped in anywhere, a
-// password of four letters a rule took from user:pass@host went into
-// ordinary words of five earlier thinking blocks, none of them ever
-// masked, and broke each one's signature (_iryssss on X, v0.1.6858). No
-// length floor: a short value the vendor was sent as its placeholder
-// still goes as one.
+// request, in what the vendor signed: where magpie put the value back in
+// place of the placeholder the vendor wrote (putBackAt), and it stands
+// alone as its kind is taken (standsAlone, as a known value is), never
+// inside a word. Swapped in anywhere, a password of four letters a rule
+// took from user:pass@host went into ordinary words of five earlier
+// thinking blocks, none of them ever masked, and broke each one's
+// signature (_iryssss on X, v0.1.6858); swapped in wherever it stood
+// alone, into the vendor's own "the root *pass*" (v0.1.6896). No length
+// floor: a short value the vendor was sent as its placeholder still goes
+// as one.
 type remasker struct {
 	first [256]bool
 	by    [256][]seenValue // by first byte, the longest first
@@ -2060,17 +2185,15 @@ func remaskerOf(seen []seenValue) *remasker {
 	return r
 }
 
-// replace is s with each value of r that stands alone in it swapped for
-// its placeholder, from the left, the longest where two start at one
-// place.
-func (r *remasker) replace(s string) string {
-	var b strings.Builder
-	last := 0
+// find is where each value of r stands alone in s and at says magpie put
+// it back, from the left, the longest where two start at one place.
+func (r *remasker) find(s string, at func(a, b int) bool) []swap {
+	var out []swap
 	for i := 0; i < len(s); {
 		hit := -1
 		if r.first[s[i]] {
 			for k, sv := range r.by[s[i]] {
-				if strings.HasPrefix(s[i:], sv.v) && standsAlone(sv.kind, s, i, i+len(sv.v)) {
+				if strings.HasPrefix(s[i:], sv.v) && standsAlone(sv.kind, s, i, i+len(sv.v)) && at(i, i+len(sv.v)) {
 					hit = k
 					break
 				}
@@ -2081,19 +2204,10 @@ func (r *remasker) replace(s string) string {
 			continue
 		}
 		sv := r.by[s[i]][hit]
-		if b.Cap() == 0 {
-			b.Grow(len(s) + len(sv.p))
-		}
-		b.WriteString(s[last:i])
-		b.WriteString(sv.p)
+		out = append(out, swap{i, i + len(sv.v), sv.p})
 		i += len(sv.v)
-		last = i
 	}
-	if b.Cap() == 0 {
-		return s
-	}
-	b.WriteString(s[last:])
-	return b.String()
+	return out
 }
 
 // asJSON says a string under key holds JSON text of its own, so a value
