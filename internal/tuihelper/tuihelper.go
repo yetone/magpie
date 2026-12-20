@@ -11,6 +11,11 @@
 //	           "replies": [{"ask": …, "answer": …}]}}  once
 //	{"write": "…"}                                     typed to the program
 //	{"result": {"id", "content", "isError", "tools"}}  answers a call
+//	{"pause": true}    holds the program stopped (SIGSTOP; nothing on
+//	                   Windows) while its caller waits on something else,
+//	                   as agy-tui does on a call's result: it draws
+//	                   nothing, and neither it nor the helper spends CPU.
+//	                   Any other line lets it run again first.
 //	{"stop": true}                                     ends it
 //
 // and writes, on stdout:
@@ -19,6 +24,7 @@
 //	                  (magpie's tuitools.RunMCP) to give the agent before
 //	                  it starts, as its own configuration names one
 //	{"started": true}
+//	{"paused": true|false}   the program was held stopped, or runs again
 //	{"listed": true}  the agent has listed the tools: send the first
 //	                  message after it
 //	{"call": {"id", "name", "arguments"}}   the agent called a tool; it
@@ -80,6 +86,7 @@ type in struct {
 	Start  *start           `json:"start"`
 	Write  *string          `json:"write"`
 	Result *tuitools.Result `json:"result"`
+	Pause  bool             `json:"pause"`
 	Stop   bool             `json:"stop"`
 }
 
@@ -96,6 +103,7 @@ type exitInfo struct {
 type out struct {
 	MCP     *mcpServer     `json:"mcp,omitempty"`
 	Started bool           `json:"started,omitempty"`
+	Paused  *bool          `json:"paused,omitempty"`
 	Listed  bool           `json:"listed,omitempty"`
 	Call    *tuitools.Call `json:"call,omitempty"`
 	Dropped string         `json:"dropped,omitempty"`
@@ -220,6 +228,17 @@ func serve(r io.Reader, w io.Writer, sigs <-chan os.Signal) error {
 			listed = nil
 			say(out{Listed: true})
 		case m := <-input:
+			if m.Pause {
+				if t.Pause(true) {
+					say(out{Paused: &m.Pause})
+				}
+				continue
+			}
+			// whatever comes next is for a running program: a write to a
+			// stopped one fills the terminal's input and waits
+			if t.Pause(false) {
+				say(out{Paused: &m.Pause})
+			}
 			if m.Write != nil {
 				if _, err := t.Write([]byte(*m.Write)); err != nil {
 					say(out{Error: "write: " + err.Error()})

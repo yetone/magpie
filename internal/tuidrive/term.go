@@ -64,6 +64,8 @@ type Term struct {
 	// readDone closes as read ends; nread counts the bytes it has read
 	readDone chan struct{}
 	nread    atomic.Int64
+	// paused is whether the agent is held stopped (Pause)
+	paused atomic.Bool
 
 	// OnDraw, when set, is called with the grid after each piece the agent
 	// draws, and OnClear as the screen is cleared, both under the lock

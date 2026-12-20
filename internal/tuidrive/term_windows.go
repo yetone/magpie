@@ -233,6 +233,9 @@ func (t *Term) closeConsole() {
 	})
 }
 
+// Pause does nothing here: a pseudo console's program isn't held stopped.
+func (t *Term) Pause(on bool) bool { return false }
+
 // Stop ends the agent: its console closed, then killed.
 func (t *Term) Stop() {
 	if t.proc == 0 {
