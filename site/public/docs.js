@@ -139,10 +139,10 @@
 (() => {
   const lang = (document.documentElement.lang || "en").slice(0, 2);
   const L = {
-    en: { docs: "Docs", contents: "Contents", search: "Search" },
-    zh: { docs: "文档", contents: "目录", search: "搜索" },
-    ja: { docs: "ドキュメント", contents: "目次", search: "検索" },
-  }[lang] || { docs: "Docs", contents: "Contents", search: "Search" };
+    en: { docs: "Docs", contents: "Contents", search: "Search", top: "Back to top" },
+    zh: { docs: "文档", contents: "目录", search: "搜索", top: "回到顶部" },
+    ja: { docs: "ドキュメント", contents: "目次", search: "検索", top: "トップへ戻る" },
+  }[lang] || { docs: "Docs", contents: "Contents", search: "Search", top: "Back to top" };
   const clean = (p) => p.replace(/\.html$/, "").replace(/\/+$/, "") || "/";
   const el = (tag, cls, text) => {
     const e = document.createElement(tag);
@@ -202,6 +202,40 @@
       openSearch(document.activeElement);
     }
   });
+
+  // back-to-top button at bottom-right: shown only while scrolling up past
+  // the top of the page, hidden while scrolling down or near top (chen on Discord)
+  (() => {
+    const topBtn = el("button", "back-top");
+    topBtn.type = "button";
+    topBtn.setAttribute("aria-label", L.top);
+    topBtn.title = L.top;
+    topBtn.tabIndex = -1;
+    topBtn.setAttribute("aria-hidden", "true");
+    topBtn.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3.5M4 7.5 8 3.5l4 4"/></svg>';
+    document.body.append(topBtn);
+    let shown = false, prevY = scrollY, raf = 0;
+    const setShown = (on) => {
+      if (on === shown) return;
+      shown = on;
+      topBtn.classList.toggle("on", on);
+      topBtn.tabIndex = on ? 0 : -1;
+      topBtn.setAttribute("aria-hidden", String(!on));
+    };
+    const update = () => {
+      const y = scrollY;
+      const dy = y - prevY;
+      prevY = y;
+      if (y <= 160) setShown(false);
+      else if (dy < -4) setShown(true);
+      else if (dy > 4) setShown(false);
+    };
+    addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; update(); }); }, { passive: true });
+    topBtn.addEventListener("click", () => {
+      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      scrollTo({ top: 0, behavior: reduced ? "instant" : "smooth" });
+    });
+  })();
 
   // contents: every docs page, this one's sections under it
   const toc = document.querySelector("aside.toc");
