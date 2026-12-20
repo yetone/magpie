@@ -68,7 +68,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.on("pageerror", (e) => errors.push(e.message));
         const about = [];
         await page.route("**/*", serve(lang, about));
-        await page.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); } catch {} }, kind);
+        // the market is the tab's Discover part
+        await page.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); localStorage.setItem("magpie.mcpPart", "discover"); localStorage.setItem("magpie.skillPart", "discover"); } catch {} }, kind);
         t.after(() => browser.close());
         await page.goto("http://magpie.test/?view=library");
         const box = page.locator(`#view-library .mk[data-market="${kind}"]`);

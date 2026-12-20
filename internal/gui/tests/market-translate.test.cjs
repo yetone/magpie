@@ -76,7 +76,8 @@ async function open(t, engine, lang, kind, fake) {
     await page.evaluate(() => new Promise((ok) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(ok)))));
   };
   await page.route("**/*", serve(lang, fake));
-  await page.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); } catch {} }, kind);
+  // the market is the tab's Discover part
+  await page.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); localStorage.setItem("magpie.mcpPart", "discover"); localStorage.setItem("magpie.skillPart", "discover"); } catch {} }, kind);
   await page.goto("http://magpie.test/?view=library");
   const box = page.locator(`#view-library .mk[data-market="${kind}"]`);
   await box.locator(".mk-card").first().waitFor();

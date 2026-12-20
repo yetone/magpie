@@ -87,7 +87,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const open = async (id) => {
           tab = id;
           await page.goto("http://magpie.test/");
-          await page.evaluate((id) => { localStorage.clear(); localStorage.setItem("magpie.libTab", id); }, id);
+          // goto brings the Library back on the last tab and part, whose
+          // reads (check/skills) the reload below would cut off, and WebKit
+          // reports a read cut off as a page error (#9224)
+          await page.waitForLoadState("networkidle");
+          // the groups and projects are in the list parts, not the router part
+          await page.evaluate((id) => { localStorage.clear(); localStorage.setItem("magpie.libTab", id); localStorage.setItem("magpie.mcpPart", "servers"); localStorage.setItem("magpie.skillPart", "library"); }, id);
           await page.reload();
           await page.locator('button[data-view="library"]').click();
         };

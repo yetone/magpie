@@ -75,7 +75,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const open = async (lang, width, libTab) => {
       const posts = [];
       const ctx = await browser.newContext({ viewport: { width, height: 800 } });
-      await ctx.addInitScript((x) => { try { localStorage.setItem("magpie.libTab", x); } catch {} }, libTab);
+      // the install card and Add server are in the list parts, not the router part
+      await ctx.addInitScript((x) => { try { localStorage.setItem("magpie.libTab", x); localStorage.setItem("magpie.mcpPart", "servers"); localStorage.setItem("magpie.skillPart", "library"); } catch {} }, libTab);
       const page = await ctx.newPage();
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
