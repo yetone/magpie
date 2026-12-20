@@ -17,7 +17,7 @@ window.lookPaint = async function () {
     if (version !== lookVersion) return;
     let st = document.getElementById("lookCSS");
     if (!st) document.head.append((st = Object.assign(document.createElement("style"), { id: "lookCSS" })));
-    st.textContent = r.css || "";
+    st.textContent = (r.css || "").replace(/url\("api\/appearance\/wallpaper/g, () => 'url("' + new URL("api/appearance/wallpaper", document.baseURI).href);
     if (r.mark) markApp(r.mark);
     // shown everywhere in one frame (app.js themeSwap), the panel's tint and
     // the title bar too
