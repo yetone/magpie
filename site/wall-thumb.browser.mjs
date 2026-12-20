@@ -94,12 +94,13 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
         const x = cw + 7, y0 = thumbAt(s0);
         await page.mouse.move(x, y0);
         await page.mouse.down();
-        // a sweep down a third of the track, then slowly, half a pixel at a
-        // time, as a hand looking for a name does
+        // a sweep down a third of the track, including a 350ms mid-drag pause
+        // while still holding the thumb (B19-4: must not drop height lock),
+        // then slowly, half a pixel at a time, as a hand looking for a name does
         const path = [...Array.from({ length: 12 }, (_, i) => y0 + (s0.ch / 3) * (i + 1) / 12), ...Array.from({ length: 40 }, (_, i) => y0 + s0.ch / 3 + (i + 1) / 2)];
         for (const [i, py] of path.entries()) {
           await page.mouse.move(x, py);
-          await page.waitForTimeout(32);
+          await page.waitForTimeout(i === 12 ? 350 : 32);
           const s = await state(page);
           drift.push({ i, sh: s.sh - s0.sh, at: +(thumbAt(s) - py).toFixed(1) });
         }
@@ -109,15 +110,21 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
         // let go: the list's own height, below the screen; the rows on it stay
         assert.deepEqual(await topRow(page), before, `${name}: the rows moved when the thumb was let go`);
       } else {
-        // WebKit: the scrolls a drag makes, a frame or two apart
+        // WebKit (and macOS overlay scrollbar): wheel first to reveal bar,
+        // then drag immediately (<100ms) with a 350ms pause mid-drag
+        await page.mouse.move(width / 2, 300);
+        await page.mouse.wheel(0, 40);
+        await page.waitForTimeout(60);
+        const sw = await state(page);
         for (let i = 1; i <= 30; i++) {
           await page.evaluate((f) => scrollTo(0, Math.round(f * (document.documentElement.scrollHeight - innerHeight))), i / 31);
-          await page.waitForTimeout(40);
+          await page.waitForTimeout(i === 15 ? 350 : 40);
           const s = await state(page);
-          drift.push({ i, sh: s.sh - s0.sh, at: 0 });
+          drift.push({ i, sh: s.sh - sw.sh, at: 0 });
         }
         const before = await topRow(page);
-        await page.waitForTimeout(450);
+        await page.mouse.move(width / 2 + 12, 312);
+        await page.waitForTimeout(100);
         assert.deepEqual(await topRow(page), before, `${name}: the rows moved when the scrolling stopped`);
       }
       // a few pixels of rounding over 400,000; the thumb within 3px of the pointer

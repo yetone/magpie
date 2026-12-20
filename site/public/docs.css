@@ -192,8 +192,9 @@ pre .f { color: var(--hl-f); }
 .cw-part .cw tr:last-child td { border-bottom: 1px solid var(--line); }
 .cw-part:last-child .cw tr:last-child td, .cw-part .cw tr.cw-last td { border-bottom: 0; }
 .cw-virt { overflow-anchor: none; }
-.cw-sp { height: 0; pointer-events: none; contain: strict; }
-.cw-virt .cw-list { contain: layout style; }
+.cw-stage { position: relative; width: 100%; }
+.cw-stage.cw-dragging { overflow: hidden; }
+.cw-virt .cw-list { position: absolute; left: 0; right: 0; top: 0; }
 .cw-virt .cw-list tr:last-child td { border-bottom: 1px solid var(--line); }
 .cw-virt .cw-list tr.cw-last td { border-bottom: 0; }
 .cw-all { font-size: 14px; color: var(--ink2); margin: 0 0 20px; }
