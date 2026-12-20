@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+	"unsafe"
 
 	"golang.org/x/text/width"
 )
@@ -44,21 +45,54 @@ func blankRow(cols int) []rune {
 }
 
 // Text is the screen, a line a row, each without its trailing spaces.
+//
+// It is read each time the screen changed, up to 20 times a second while
+// an agent draws a spinner (tuihelper, claudetui), so it is written in one
+// allocation, sized first: a line's runes made a slice and then a string
+// of their own, two allocations a row, ~80 a read of a screen 40 rows high.
 func (g *Grid) Text() string {
-	var b strings.Builder
+	n := 0
 	for i, r := range g.cells {
 		if i > 0 {
-			b.WriteByte('\n')
+			n++
 		}
-		var line []rune
-		for _, c := range r {
-			if c != 0 { // the second cell of a wide character
-				line = append(line, c)
+		for _, c := range r[:textEnd(r)] {
+			if c != 0 {
+				n += runeLen(c)
 			}
 		}
-		b.WriteString(strings.TrimRight(string(line), " "))
 	}
-	return b.String()
+	b := make([]byte, 0, n)
+	for i, r := range g.cells {
+		if i > 0 {
+			b = append(b, '\n')
+		}
+		for _, c := range r[:textEnd(r)] {
+			if c != 0 { // the second cell of a wide character
+				b = utf8.AppendRune(b, c)
+			}
+		}
+	}
+	return unsafe.String(unsafe.SliceData(b), len(b))
+}
+
+// textEnd is the end of what row shows: past it only spaces and the
+// second cells of wide characters.
+func textEnd(row []rune) int {
+	end := len(row)
+	for end > 0 && (row[end-1] == ' ' || row[end-1] == 0) {
+		end--
+	}
+	return end
+}
+
+// runeLen is the bytes c is written in, U+FFFD's for one that isn't
+// valid, as utf8.AppendRune writes it.
+func runeLen(c rune) int {
+	if n := utf8.RuneLen(c); n > 0 {
+		return n
+	}
+	return utf8.RuneLen(utf8.RuneError)
 }
 
 func (g *Grid) clamp() {
