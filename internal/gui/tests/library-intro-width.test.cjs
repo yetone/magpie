@@ -3,7 +3,8 @@
 // RTK's broke off mid-sentence with the RTK card under it running on far
 // past it. Each tab's intro is now as wide as the cards under it (less its
 // 2px sides), at 1100px and 420px, in every language, and nothing on the
-// page goes sideways. No backend: the API is faked here.
+// page goes sideways. MCP's intro is in its In the library part, opened
+// for it. No backend: the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -54,7 +55,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         for (const tab of ["rtk", "mcp", "instructions"]) {
           await t.test(`${lang} ${width} ${tab}`, async () => {
             const ctx = await browser.newContext({ viewport: { width, height: 800 } });
-            await ctx.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); } catch {} }, tab);
+            // MCP's intro heads its list, in the In the library part
+            await ctx.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); localStorage.setItem("magpie.mcpPart", "servers"); } catch {} }, tab);
             const page = await ctx.newPage();
             page.setDefaultTimeout(5000);
             page.setDefaultNavigationTimeout(60000);

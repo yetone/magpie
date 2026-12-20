@@ -82,6 +82,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ['chromium',
       try {
         await ctx.addInitScript(() => {
           if (!localStorage.getItem('magpie.libTab')) localStorage.setItem('magpie.libTab', 'skills');
+          // Skills' projects are in its In the library part
+          if (!localStorage.getItem('magpie.skillPart')) localStorage.setItem('magpie.skillPart', 'library');
         });
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);

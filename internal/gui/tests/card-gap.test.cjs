@@ -5,8 +5,8 @@
 // 11-23 the Skill router's card on the install card, on 12-07 what memory
 // suggests on the memory list. The 11-23 guard measured the two Library
 // tabs it fixed and nothing else. This one measures every card on every
-// page app-pages draws, every Settings tab and every Library tab, each
-// with something in it: any two cards closer than 4px, edge to edge, or
+// page app-pages draws, every Settings tab and every Library tab (MCP's
+// and Skills' every part), each with something in it: any two cards closer than 4px, edge to edge, or
 // drawn over each other, fail (card-cramp.cjs). Both engines, every
 // language, a wide and a narrow window. MAGPIE_ASSETS runs it on older
 // assets to see it fail; CARDS_SEEN prints how many cards each place has.
@@ -67,10 +67,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
               .catch((e) => { throw new Error(`library › ${id} never drew: ${e.message}`); });
             if (id === "memory") await page.locator("#view-library .lib-memsugg").waitFor();
             await check("library › " + id);
+            // MCP and Skills draw one part at a time: every part is measured
+            const bar = { mcp: ".lib-mcpparts", skills: ".lib-skillparts" }[id];
+            if (!bar) continue;
+            const parts = await page.locator(`#view-library ${bar} .opt`).evaluateAll((os) => os.map((o) => o.dataset.seg));
+            assert.ok(parts.length >= 3, `library › ${id}: parts ${parts}`);
+            for (const seg of parts) {
+              await page.locator(`#view-library ${bar} .opt[data-seg="${seg}"]`).click();
+              await page.waitForFunction(([bar, seg]) => document.querySelector(`#view-library ${bar} .opt[data-seg="${seg}"]`)?.getAttribute("aria-pressed") === "true" && !document.querySelector("#view-library .lib-skel"), [bar, seg]);
+              await check(`library › ${id} › ${seg}`);
+            }
           }
 
           if (process.env.CARDS_SEEN) console.log(lang, width, JSON.stringify(seen));
-          for (const where of ["library", "settings › usage", "library › memory", "library › skills"]) {
+          // Skills' install card and its list (the 11-23 pair) are in its library part
+          for (const where of ["library", "settings › usage", "library › memory", "library › skills › library"]) {
             assert.ok(seen[where] >= 2, `${where}: only ${seen[where]} cards were found`);
           }
           // the page's card, a card for each of two WSL distros, the agents
