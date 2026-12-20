@@ -142,10 +142,12 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       assert.equal(v1.own, false);
       const p = { x: f1.x - 120, y: f1.y - 80 };
       await page.mouse.move(st.x + p.x, st.y + p.y);
-      // a small turn: the layer itself scales about the cursor, by its
-      // transform alone (under the 2% that redraws it)
+      // a small pinch (ctrl+wheel): the layer itself scales about the cursor,
+      // by its transform alone (under the 2% that redraws it)
       const tf0 = await layerTf();
-      await page.mouse.wheel(0, -7);
+      await page.keyboard.down("Control");
+      await page.mouse.wheel(0, -1.5);
+      await page.keyboard.up("Control");
       await frames();
       const tf1 = await layerTf();
       const [a0, a1] = [tf0, tf1].map((t) => { const m = t.match(/translate3d\(([-\d.]+)px, ([-\d.]+)px, 0px?\) scale\(([\d.]+)\)/); return m && { x: +m[1], y: +m[2], z: +m[3] }; });
@@ -166,13 +168,24 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       assert.ok(k3 > 1.6, `five wheels zoomed only ${k3}x`);
       if (shots) await page.screenshot({ path: `${shots}/${ename}-${motion}-zoomed.png` });
 
+      // two-finger trackpad slide (smooth pixel deltaX/deltaY without ctrl)
+      // pans freely in 2D without changing zoom (chen on Discord, 2026-12-21-B4)
+      await page.waitForTimeout(320); // past wheel zoomLock
+      const vBeforePan = await view();
+      await page.mouse.wheel(30, 20);
+      await page.mouse.wheel(0, 18);
+      const fPan = await where();
+      const vAfterPan = await view();
+      assert.ok(Math.abs(vAfterPan.s / vBeforePan.s - 1) < 0.01, `trackpad two-finger slide zoomed instead of panning: ${JSON.stringify([vBeforePan, vAfterPan])}`);
+      assert.ok(near(fPan, { x: f3.x - 30, y: f3.y - 38 }, 2.5), `trackpad two-finger slide didn't pan 2D: ${JSON.stringify([f3, fPan])}`);
+
       // a middle drag pans by the hand's own distance
       await page.mouse.move(st.x + p.x, st.y + p.y);
       await page.mouse.down({ button: "middle" });
       await page.mouse.move(st.x + p.x + 60, st.y + p.y + 40, { steps: 6 });
       await page.mouse.up({ button: "middle" });
       const f4 = await where();
-      assert.ok(near(f4, { x: f3.x + 60, y: f3.y + 40 }), `a middle drag didn't pan: ${JSON.stringify([f3, f4])}`);
+      assert.ok(near(f4, { x: fPan.x + 60, y: fPan.y + 40 }), `a middle drag didn't pan: ${JSON.stringify([fPan, f4])}`);
 
       // a left drag from the face pans too, and is not a click on it
       const h0 = await page.evaluate(() => location.hash);

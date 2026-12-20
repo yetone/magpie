@@ -1062,18 +1062,40 @@
       const b = stageRect || (stageRect = stage.getBoundingClientRect());
       return { x: e.clientX - b.left, y: e.clientY - b.top };
     };
-    let gestured = -1e9;
+    let gestured = -1e9, panLock = -1e9, zoomLock = -1e9;
     stage.addEventListener("wheel", (e) => {
-      // the wheel over the bird zooms it, on the page too; a wheel that is
-      // still scrolling the page (one passing over the box) goes on scrolling
-      // it, unless ctrl/cmd (and a trackpad's pinch, a ctrl wheel) is held
-      if (!full && !e.ctrlKey && !e.metaKey && performance.now() - scrolled < 400) return;
-      e.preventDefault();
-      if (performance.now() - gestured < 120) return; // Safari's pinch, as a gesture below
+      const now = performance.now();
+      // a wheel still scrolling the page (passing over the box) goes on
+      // scrolling it, unless ctrl/cmd (or a trackpad pinch) is held
+      if (!full && !e.ctrlKey && !e.metaKey && now - scrolled < 400) return;
+      if (now - gestured < 120) { e.preventDefault(); return; } // Safari's pinch, as a gesture below
+      const dx = e.deltaX * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? w : 1);
       const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? h : 1);
       const p = spot(e);
-      move(Math.exp(-Math.max(-300, Math.min(300, dy)) * (e.ctrlKey ? .01 : .002)), p.x, p.y, p.x, p.y);
-      hover(e); // the face under the cursor now
+      // Pinch (ctrl/cmd + wheel) always zooms; a discrete mouse wheel
+      // (line/page mode, or vertical-only 120-unit wheelDelta / 100px step)
+      // zooms about the cursor; a trackpad's two-finger slide pans freely in
+      // 2D instead of zooming awkwardly (chen on Discord, 2026-12-21-B4).
+      const wd = Math.abs(e.wheelDeltaY || 0);
+      const ady = Math.abs(dy);
+      const discrete = e.deltaMode !== 0 || (dx === 0 && ((wd > 0 && wd % 120 === 0) || (ady >= 100 && (ady % 100 === 0 || ady % 120 === 0))));
+      const doZoom = e.ctrlKey || e.metaKey || (discrete && now >= panLock) || (dx === 0 && now < zoomLock);
+      if (doZoom) {
+        e.preventDefault();
+        if (!e.ctrlKey && !e.metaKey) zoomLock = now + 280;
+        move(Math.exp(-Math.max(-300, Math.min(300, dy)) * (e.ctrlKey ? .01 : .002)), p.x, p.y, p.x, p.y);
+        hover(e); // the face under the cursor now
+        return;
+      }
+      // Trackpad two-finger slide: when on the page at default fit zoom
+      // (nothing to pan yet), let vertical scrolling move the page naturally;
+      // once zoomed in or in the full window, freely pan in both axes.
+      if (!full && !own) return;
+      e.preventDefault();
+      panLock = now + 280;
+      hovering = false;
+      showTip(-1);
+      move(1, p.x, p.y, p.x - dx, p.y - dy);
     }, { passive: false });
     // Safari's trackpad pinch (a touch screen's goes through the pointers below)
     let gScale = 0, touches = 0;
