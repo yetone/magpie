@@ -5,8 +5,8 @@
 // the balance and shows each on the provider's card with its own curve and
 // alert (provider/quota_groups.go). Statistics only: shown and kept, never
 // stopping the key; without it, a used-up group stops the key for the
-// models it counts. What is rarely set (its own URL, reset, period, models,
-// alert) folds under each group's Advanced.
+// models it counts. What is rarely set (its own URL, reset, credits that
+// expire unspent and when, period, models, alert) folds under each group's Advanced.
 // app.js imports this as the editor is drawn, with Check balance, which
 // lives here too, so neither weighs on the core. The groups go into the
 // draft only once changed: a save that leaves them out keeps what was saved.
@@ -83,7 +83,7 @@ window.quotaGroupFields = function (p) {
     alert.oninput = () => { const n = parseInt(alert.value, 10); g.alert = n > 0 ? Math.min(n, 100) : 0; touch(); };
     const pct = el("div", "pair qg-alert");
     pct.append(alert, el("span", "qg-pct", "%"));
-    inner.append(...field(t("URL"), ask), ...text(g, "reset", "data.month.resets_at", t("Resets at")), ...field(t("Period"), period), ...field(t("Models"), models), ...field(t("Alert at"), pct));
+    inner.append(...field(t("URL"), ask), ...text(g, "reset", "data.month.resets_at", t("Resets at")), ...text(g, "runsOut", "sum(data.batches.*.left)", t("Expiring")), ...text(g, "runsOutAt", "data.batches.*.expires_at", t("Expires at")), ...field(t("Period"), period), ...field(t("Models"), models), ...field(t("Alert at"), pct));
     c.append(top, grid, el("div", "bal-res qg-res"), fold);
     return c;
   };

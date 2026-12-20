@@ -42,6 +42,8 @@ func TestTUIEditsProviderQuotaGroup(t *testing.T) {
 		{"POST or GET", "POST"},
 		{"data.month.resets_at@", "data.month.resets_at@"},
 		{"day, week, month, or none", "week"},
+		{"sum(data.batches.*.left)", "sum(data.batches.*.left)"},
+		{"data.batches.*.expires_at", "data.batches.*.expires_at"},
 		{"claude-opus-5-5,gpt-5.5", "claude-opus-5-5,gpt-5.5"},
 		{"statistics only? no", "yes"},
 		{"80", "80"},
@@ -63,7 +65,7 @@ func TestTUIEditsProviderQuotaGroup(t *testing.T) {
 	g := p.QuotaGroups[0]
 	if g.Name != "Overseas models" || g.Used != "$data.month.used" || g.Limit != "100" ||
 		g.URL != "https://relay.example.com/month" || g.Method != "POST" ||
-		g.Reset != "data.month.resets_at@" || g.Period != "week" || !g.StatsOnly || g.Alert != 80 ||
+		g.Reset != "data.month.resets_at@" || g.Period != "week" || g.RunsOut != "sum(data.batches.*.left)" || g.RunsOutAt != "data.batches.*.expires_at" || !g.StatsOnly || g.Alert != 80 ||
 		!slices.Equal(g.Models, []string{"claude-opus-5-5", "gpt-5.5"}) {
 		t.Fatalf("saved group: %+v", g)
 	}
@@ -96,7 +98,7 @@ func TestTUIProviderQuotaGroupRefusesBadAdvancedValue(t *testing.T) {
 	}
 	m = press(t, m, "ctrl+u")
 	m = typeIn(m, "week")
-	m = press(t, m, "enter", "enter", "enter", "enter")
+	m = press(t, m, "enter", "enter", "enter", "enter", "enter", "enter")
 	wantFlash(t, m, true, "A quota group Spend saved")
 	if g := mustFindTUI(t, "a").QuotaGroups; len(g) != 1 || g[0].Period != "week" {
 		t.Fatalf("corrected period was not saved: %+v", g)

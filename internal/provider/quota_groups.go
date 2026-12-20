@@ -12,6 +12,7 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -41,6 +42,14 @@ type QuotaGroup struct {
 	// the reply tells none.
 	Reset  string `json:"reset,omitempty"`
 	Period string `json:"period,omitempty"`
+	// RunsOut is how much of what is left is lost unspent at RunsOutAt,
+	// apart from the reset, in Limit's unit: a balance field, as Used is.
+	// RunsOutAt is the path to when, read as Reset is; a path through a
+	// list takes the soonest time still ahead (Meepo268, #10383: credits
+	// that come in batches, each lost on its own day). Read into the
+	// window's RunsOut and RunsOutAt, as a plugin account's are.
+	RunsOut   string `json:"runsOut,omitempty"`
+	RunsOutAt string `json:"runsOutAt,omitempty"`
 	// Models are the only models it counts, by id; none is every model.
 	Models []string `json:"models,omitempty"`
 	// StatsOnly: shown and kept, never holding the key when used up.
@@ -76,6 +85,8 @@ func normalQuotaGroups(gs []QuotaGroup) []QuotaGroup {
 		g.Limit = strings.TrimSpace(g.Limit)
 		g.URL = strings.TrimSpace(g.URL)
 		g.Reset = strings.TrimSpace(g.Reset)
+		g.RunsOut = strings.TrimSpace(g.RunsOut)
+		g.RunsOutAt = strings.TrimSpace(g.RunsOutAt)
 		if g.Name == "" || g.Used == "" || seen[strings.ToLower(g.Name)] {
 			continue
 		}
@@ -246,10 +257,86 @@ func quotaGroupWindow(g QuotaGroup, b []byte, now time.Time) (QuotaWindow, error
 		t := periodEnd(g.Period, now)
 		w.ResetsAt = &t
 	}
+	if err := quotaGroupRunsOut(g, b, now, &w); err != nil {
+		return w, err
+	}
 	if len(g.Models) > 0 {
 		w.matches, w.models, w.notModels = windowMatches(g.Models, nil)
 	}
 	return w, nil
+}
+
+// quotaGroupRunsOut reads what of g is lost unspent, and when, into w.
+// The amount is in the limit's unit, so a group with no limit can't
+// weigh it. A time path that is all past or empty times (Go's zero time,
+// "0001-01-01T00:00:00Z", for an account with nothing to lose) is
+// nothing lost, not a failure.
+func quotaGroupRunsOut(g QuotaGroup, b []byte, now time.Time, w *QuotaWindow) error {
+	if g.RunsOut == "" && g.RunsOutAt == "" {
+		return nil
+	}
+	if g.RunsOut == "" || g.RunsOutAt == "" {
+		return errors.New("expiring needs both how much and when")
+	}
+	if w.Limit <= 0 {
+		return errors.New("expiring needs the group's limit, which it is a part of")
+	}
+	at, ok, err := readBalanceSoonest(b, strings.TrimSuffix(g.RunsOutAt, "@"), now)
+	if err != nil {
+		return fmt.Errorf("expires at: %w", err)
+	}
+	if !ok {
+		return nil
+	}
+	n, _, percent, err := readBalanceNumber(b, g.RunsOut)
+	if err != nil {
+		return fmt.Errorf("expiring: %w", err)
+	}
+	if percent {
+		n *= w.Limit
+	}
+	if n <= 0 {
+		return nil
+	}
+	w.RunsOutAt, w.RunsOut = &at, n
+	return nil
+}
+
+// readBalanceSoonest is the soonest time after now at path in the reply
+// b, which may go through a list ("accounts.*.expires_at"); ok is false
+// when no time there is ahead. A value that isn't a time fails, as one
+// path alone does; one that is missing from an item is passed over.
+func readBalanceSoonest(b []byte, path string, now time.Time) (time.Time, bool, error) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return time.Time{}, false, errors.New("no path: where in the reply the time is")
+	}
+	var reply any
+	if err := json.Unmarshal(b, &reply); err != nil {
+		return time.Time{}, false, errors.New("the reply is not JSON")
+	}
+	e := &balanceExpr{src: path, reply: reply}
+	vs, _, err := e.all(path)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	var soonest time.Time
+	for _, v := range vs {
+		if v == nil {
+			continue
+		}
+		t, err := balanceClock(v)
+		if err != nil {
+			if s, ok := v.(string); ok && strings.HasPrefix(strings.TrimSpace(s), "0001-01-01") {
+				continue
+			}
+			return time.Time{}, false, fmt.Errorf("%q in the reply is not a time: %w", path, err)
+		}
+		if t.After(now) && (soonest.IsZero() || t.Before(soonest)) {
+			soonest = t
+		}
+	}
+	return soonest, !soonest.IsZero(), nil
 }
 
 // readQuotaLimit is a group's limit: a number as typed, else a field of

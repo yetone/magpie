@@ -51,6 +51,7 @@ const providerUsage = `usage:
                                           quota.<name>.url=… quota.<name>.method=GET|POST quota.<name>.reset=…
                                           quota.<name>.period=day|week|month quota.<name>.models=a,b
                                           quota.<name>.stats=true quota.<name>.alert=80
+                                          quota.<name>.expiring=sum(a.*.expiring) quota.<name>.expires=a.*.expires_at
                                           (an allowance the vendor keeps apart under this key; quota.<name>= with
                                           an empty value removes one)
                                           codex=as-sent sends Codex's Responses requests as Codex sent them
@@ -2107,6 +2108,10 @@ func setQuotaGroupPair(p *provider.Provider, rest, value string, edits map[strin
 		}
 	case "reset":
 		g.Reset = value
+	case "expiring":
+		g.RunsOut = value
+	case "expires":
+		g.RunsOutAt = value
 	case "period":
 		switch period := strings.ToLower(strings.TrimSpace(value)); period {
 		case "", "day", "week", "month":
@@ -2144,7 +2149,7 @@ func setQuotaGroupPair(p *provider.Provider, rest, value string, edits map[strin
 }
 
 func quotaGroupField(field string) bool {
-	return slices.Contains([]string{"used", "limit", "url", "method", "reset", "period", "models", "stats", "alert"}, strings.ToLower(field))
+	return slices.Contains([]string{"used", "limit", "url", "method", "reset", "expiring", "expires", "period", "models", "stats", "alert"}, strings.ToLower(field))
 }
 
 func quotaGroupText(g provider.QuotaGroup) string {
@@ -2164,6 +2169,9 @@ func quotaGroupText(g provider.QuotaGroup) string {
 	}
 	if g.Period != "" {
 		parts = append(parts, "period "+g.Period)
+	}
+	if g.RunsOut != "" || g.RunsOutAt != "" {
+		parts = append(parts, "expiring "+g.RunsOut+" at "+g.RunsOutAt)
 	}
 	if len(g.Models) > 0 {
 		parts = append(parts, "models "+strings.Join(g.Models, ","))

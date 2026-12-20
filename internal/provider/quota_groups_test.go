@@ -354,3 +354,77 @@ func TestPeriodEnd(t *testing.T) {
 		t.Errorf("Monday: %v", got)
 	}
 }
+
+// A group's credits that are lost unspent in batches (Meepo268, #10383):
+// the soonest batch still ahead of now, over every account in the reply,
+// passing over Go's zero time an account with nothing to lose tells and a
+// batch already gone, read into the window as a plugin account's are, so
+// routing spends it first.
+func TestQuotaGroupRunsOut(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	reply := []byte(`{"accounts":[
+		{"name":"a1","credits":300,"credits_total":1000,"credits_expiring":120,"credits_earliest_expiry":"2026-12-22T00:00:00Z","credits_earliest_remaining":80},
+		{"credits":500,"credits_total":1000,"credits_expiring":0,"credits_earliest_expiry":"0001-01-01T00:00:00Z","credits_earliest_remaining":0},
+		{"credits":200,"credits_total":1000,"credits_expiring":40,"credits_earliest_expiry":"2026-12-19T00:00:00Z","credits_earliest_remaining":40}
+	]}`)
+	g := QuotaGroup{
+		Name:      "Credits",
+		Used:      "sum(accounts.*.credits_total) - sum(accounts.*.credits)",
+		Limit:     "sum(accounts.*.credits_total)",
+		RunsOut:   "sum(accounts.*.credits_earliest_remaining)",
+		RunsOutAt: "accounts.*.credits_earliest_expiry",
+	}
+	w, err := quotaGroupWindow(g, reply, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.RunsOutAt == nil || !w.RunsOutAt.Equal(time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)) || w.RunsOut != 120 {
+		t.Fatalf("runs out %v, %v; want 2026-12-22, 120", w.RunsOutAt, w.RunsOut)
+	}
+	if w.Limit != 3000 || w.Amount != 2000 {
+		t.Fatalf("limit %v, amount %v", w.Limit, w.Amount)
+	}
+	a := allowanceOf([]QuotaWindow{w}, now)
+	if got := a.Lapsing("m", now); got != 4 {
+		t.Errorf("lapsing %v, want 4 (120 of 3000)", got)
+	}
+	if !a.Lapse("m", now).Equal(*w.RunsOutAt) {
+		t.Errorf("expiring at %v", a.Lapse("m", now))
+	}
+
+	// a share of the limit, read as Used's is: 0.1 for 10%
+	g.RunsOut = "0.1%"
+	if w, err = quotaGroupWindow(g, reply, now); err != nil || w.RunsOut != 300 {
+		t.Errorf("a share: %v, %v", w.RunsOut, err)
+	}
+
+	// every batch gone, or none told: nothing lost, and no failure
+	if w, err = quotaGroupWindow(g, reply, now.AddDate(0, 0, 5)); err != nil || w.RunsOutAt != nil {
+		t.Errorf("all past: %v, %v", w.RunsOutAt, err)
+	}
+	empty := []byte(`{"accounts":[{"credits":1,"credits_total":2,"credits_earliest_expiry":"0001-01-01T00:00:00Z"}]}`)
+	if w, err = quotaGroupWindow(g, empty, now); err != nil || w.RunsOutAt != nil {
+		t.Errorf("zero time only: %v, %v", w.RunsOutAt, err)
+	}
+
+	for _, c := range []struct {
+		name string
+		g    QuotaGroup
+		want string
+	}{
+		{"when alone", QuotaGroup{Name: "x", Used: "1", Limit: "10", RunsOutAt: "accounts.*.credits_earliest_expiry"}, "both"},
+		{"how much alone", QuotaGroup{Name: "x", Used: "1", Limit: "10", RunsOut: "5"}, "both"},
+		{"no limit", QuotaGroup{Name: "x", Used: "50%", RunsOut: "5", RunsOutAt: "accounts.*.credits_earliest_expiry"}, "limit"},
+		{"not a time", QuotaGroup{Name: "x", Used: "1", Limit: "10", RunsOut: "5", RunsOutAt: "accounts.*.name"}, "not a time"},
+	} {
+		if _, err := quotaGroupWindow(c.g, reply, now); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want an error with %q", c.name, err, c.want)
+		}
+	}
+
+	// saved trimmed
+	n := normalQuotaGroups([]QuotaGroup{{Name: "x", Used: "1", RunsOut: " a ", RunsOutAt: " b "}})
+	if n[0].RunsOut != "a" || n[0].RunsOutAt != "b" {
+		t.Errorf("normal: %+v", n[0])
+	}
+}

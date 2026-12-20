@@ -261,6 +261,8 @@ const (
 	quotaGroupMethodStep
 	quotaGroupResetStep
 	quotaGroupPeriodStep
+	quotaGroupExpiringStep
+	quotaGroupExpiresStep
 	quotaGroupModelsStep
 	quotaGroupStatsStep
 	quotaGroupAlertStep
@@ -298,7 +300,7 @@ func quotaGroupAsk(e quotaGroupEditor) ask {
 	case quotaGroupAdvancedStep:
 		a.crumbs = append(a.crumbs, e.group.Name, tr("advanced"))
 		in.Placeholder = tr("advanced fields? yes")
-		a.hint = tr("its URL, method, reset, period, models, statistics-only flag and alert stay folded until yes is typed")
+		a.hint = tr("its URL, method, reset, period, expiring credits, models, statistics-only flag and alert stay folded until yes is typed")
 	case quotaGroupURLStep:
 		a.crumbs = append(a.crumbs, e.group.Name, tr("URL"))
 		in.Placeholder = tr("https://relay.example.com/month")
@@ -319,6 +321,16 @@ func quotaGroupAsk(e quotaGroupEditor) ask {
 		in.Placeholder = tr("day, week, month, or none")
 		in.SetValue(e.group.Period)
 		a.hint = tr("the period renews on this computer's clock")
+	case quotaGroupExpiringStep:
+		a.crumbs = append(a.crumbs, e.group.Name, tr("expiring"))
+		in.Placeholder = tr("sum(data.batches.*.left)")
+		in.SetValue(e.group.RunsOut)
+		a.hint = tr("how much is lost unspent soon, in the limit's unit; empty for none")
+	case quotaGroupExpiresStep:
+		a.crumbs = append(a.crumbs, e.group.Name, tr("expires at"))
+		in.Placeholder = tr("data.batches.*.expires_at")
+		in.SetValue(e.group.RunsOutAt)
+		a.hint = tr("a path in the reply; through a list, the soonest time ahead")
 	case quotaGroupModelsStep:
 		a.crumbs = append(a.crumbs, e.group.Name, tr("models"))
 		in.Placeholder = tr("claude-opus-5-5,gpt-5.5")
@@ -419,6 +431,15 @@ func quotaGroupAtStep(e quotaGroupEditor, value string) (quotaGroupEditor, error
 			e.group.Period = period
 		default:
 			return e, fmt.Errorf("%s", tr("the period is day, week, month, or none"))
+		}
+		e.step = quotaGroupExpiringStep
+	case quotaGroupExpiringStep:
+		e.group.RunsOut = strings.TrimSpace(value)
+		e.step = quotaGroupExpiresStep
+	case quotaGroupExpiresStep:
+		e.group.RunsOutAt = strings.TrimSpace(value)
+		if (e.group.RunsOut == "") != (e.group.RunsOutAt == "") {
+			return e, fmt.Errorf("%s", tr("expiring needs both how much and when"))
 		}
 		e.step = quotaGroupModelsStep
 	case quotaGroupModelsStep:

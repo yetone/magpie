@@ -21,6 +21,8 @@ func TestProviderSetQuotaGroups(t *testing.T) {
 		"quota.Overseas models.method=POST",
 		"quota.Overseas models.reset=data.month.resets_at@",
 		"quota.Overseas models.period=week",
+		"quota.Overseas models.expiring=sum(data.batches.*.left)",
+		"quota.Overseas models.expires=data.batches.*.ends",
 		"quota.Overseas models.models=claude-opus-5-5,gpt-5.5,claude-opus-5-5",
 		"quota.Overseas models.stats=true",
 		"quota.Overseas models.alert=80",
@@ -35,7 +37,7 @@ func TestProviderSetQuotaGroups(t *testing.T) {
 	g := p.QuotaGroups[0]
 	if g.Name != "Overseas models" || g.Used != "$data.month.used" || g.Limit != "100" ||
 		g.URL != "https://relay.example.com/month" || g.Method != "POST" ||
-		g.Reset != "data.month.resets_at@" || g.Period != "week" || !g.StatsOnly || g.Alert != 80 ||
+		g.Reset != "data.month.resets_at@" || g.Period != "week" || g.RunsOut != "sum(data.batches.*.left)" || g.RunsOutAt != "data.batches.*.ends" || !g.StatsOnly || g.Alert != 80 ||
 		!slices.Equal(g.Models, []string{"claude-opus-5-5", "gpt-5.5"}) {
 		t.Fatalf("saved group: %+v", g)
 	}
@@ -46,7 +48,7 @@ func TestProviderSetQuotaGroups(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Overseas models", "$data.month.used", "100", "https://relay.example.com/month",
-		"POST", "data.month.resets_at@", "week", "claude-opus-5-5", "gpt-5.5", "statistics only", "80%",
+		"POST", "data.month.resets_at@", "week", "expiring sum(data.batches.*.left) at data.batches.*.ends", "claude-opus-5-5", "gpt-5.5", "statistics only", "80%",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("show doesn't say %q:\n%s", want, out)

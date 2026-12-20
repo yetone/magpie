@@ -64,8 +64,14 @@ a Used and a Limit read as the Balance field is (`readBalanceNumber`; a
 limit can be a number as typed, Used ending in `%` is a share), and under
 its own Advanced a URL (empty: the Balance URL's reply, asked once for
 the balance and every group, `balanceSeen`), a reset path or a period
-(day, week, month on this computer's clock, `periodEnd`), the models it
-counts and an alert share. `BalanceWithGroups` reads them beside the
+(day, week, month on this computer's clock, `periodEnd`), the credits
+lost unspent apart from the reset and when (`RunsOut`, `RunsOutAt`,
+`quotaGroupRunsOut`: an amount in the limit's unit, so it needs a limit,
+and a time path that through a list takes the soonest time ahead, passing
+over past and Go's zero times, Meepo268, #10383), the models it counts and
+an alert share. The expiring credits go into the window's `RunsOutAt` and
+`RunsOut`, as a plugin account's do, so routing spends them first
+(`Lapsing`, `TestQuotaGroupRunsOut`). `BalanceWithGroups` reads them beside the
 balance; each is a `QuotaWindow` with `Group` set, so the card, quota
 history (`noteQuotaHistory`, as every key card's windows) and the usage alert
 (`dueAlerts`: `toldAside` tells a group, `AlertAt` is its own share over
@@ -81,7 +87,8 @@ saves and routes as before, and a save that leaves the field out keeps
 them (`TestOldBalanceConfigUnchanged`, `TestProviderSaveQuotaGroups`).
 The GUI is `quotagroups.js`, loaded with the editor, which also holds
 Check balance. `magpie provider set <id>` writes the same fields as
-`quota.<name>.used`, `.limit`, `.url`, `.method`, `.reset`, `.period`,
+`quota.<name>.used`, `.limit`, `.url`, `.method`, `.reset`, `.expiring`,
+`.expires`, `.period`,
 `.models`, `.stats` and `.alert`; an empty `quota.<name>=` removes one, and
 `magpie provider show` lists each group. In the TUI, `g` on a provider with
 an API key asks its name, Used and Limit, then offers its rare fields as one
