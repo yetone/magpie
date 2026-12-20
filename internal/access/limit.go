@@ -15,7 +15,7 @@ import (
 
 // Limit is a gateway key's budget for a window: a calendar one in local
 // time (#585), a day from midnight, a week from Monday's midnight, a
-// month from the 1st's; or a cycle of Days days (#1509, period "days")
+// month from the 1st's or from a reset day of its own (Monthly); or a cycle of Days days (#1509, period "days")
 // or of Hours hours (#2102, period "hours", a subscription's 5-hour
 // window's pace), the first from when the limit was set, each next one a
 // cycle after the last. Tokens counts each call's uncached input, output (reasoning
@@ -28,10 +28,15 @@ type Limit struct {
 	// Days is a "days" limit's cycle, 1 to MaxDays; 0 for the others.
 	Days int `json:"days,omitempty"`
 	// Hours is an "hours" limit's cycle, 1 to MaxHours; 0 for the others.
-	Hours      int     `json:"hours,omitempty"`
-	Tokens     int64   `json:"tokens,omitempty"`
-	Cost       float64 `json:"cost,omitempty"`
-	CacheReads bool    `json:"cacheReads,omitempty"`
+	Hours int `json:"hours,omitempty"`
+	// Monthly is a "month" limit's own reset (OoopsHh on X): the day,
+	// time and zone the month renews at, as a provider key's spend cap
+	// keeps it. Nil for the calendar month from the 1st, as every limit
+	// from before it.
+	Monthly    *MonthlyReset `json:"monthly,omitempty"`
+	Tokens     int64         `json:"tokens,omitempty"`
+	Cost       float64       `json:"cost,omitempty"`
+	CacheReads bool          `json:"cacheReads,omitempty"`
 	// Since is magpie's, never the caller's (Update sets it): for "days"
 	// and "hours", when the first cycle began, the limit set or last reset; for a
 	// calendar period, when it was last reset, so a call before it in
@@ -61,6 +66,12 @@ type Limit struct {
 	// too (budget's refusal says so): a key limit fails closed.
 	UsedPct int `json:"usedPct,omitempty"`
 }
+
+// MonthlyReset is the day, time and zone a monthly limit renews at:
+// provider.SpendMonthlyReset, so a key's limit and a provider key's spend
+// cap renew by the same rule. Day 29 to 31 is a shorter month's last day;
+// an empty Zone is Settings' time zone.
+type MonthlyReset = provider.SpendMonthlyReset
 
 // Scoped: l counts only some models' calls (Limit.Models).
 func (l *Limit) Scoped() bool { return l != nil && len(l.Models) > 0 }
@@ -132,8 +143,17 @@ func (k *Key) setLimits(ls []Limit) {
 // sameWindow: l and o count in the same window, so two limits of one key
 // that do are one limit with two caps.
 func (l *Limit) sameWindow(o *Limit) bool {
-	return l.Period == o.Period && l.Days == o.Days && l.Hours == o.Hours &&
+	return l.Period == o.Period && l.Days == o.Days && l.Hours == o.Hours && sameReset(l.Monthly, o.Monthly) &&
 		strings.EqualFold(l.Account, o.Account) && provider.WindowCapID(l.AccountWindow) == provider.WindowCapID(o.AccountWindow)
+}
+
+// sameReset: a and b renew a month at the same time, the calendar's 1st
+// when both are nil.
+func sameReset(a, b *MonthlyReset) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // sameLimit: l and o count the same calls in the same window, so a key
@@ -220,6 +240,17 @@ func (l *Limit) Valid() (*Limit, error) {
 	if v.Period != "account" {
 		v.Account, v.AccountWindow = "", ""
 	}
+	if v.Monthly != nil {
+		if v.Period != "month" {
+			return nil, errors.New("A custom reset is for a monthly limit")
+		}
+		r := *v.Monthly
+		r.Zone = strings.TrimSpace(r.Zone)
+		if err := r.Check("A monthly limit"); err != nil {
+			return nil, err
+		}
+		v.Monthly = &r
+	}
 	v.Cost = math.Round(v.Cost*1e4) / 1e4
 	ms, err := CleanModels(v.Models)
 	if err != nil {
@@ -286,8 +317,8 @@ var epoch = time.Unix(0, 0)
 // began and when the next begins. A "days" or "hours" cycle is counted
 // in absolute time, 24h a day whatever the clocks do, so a restart or a change of
 // time zone or summer time keeps it; one with no Since runs from the Unix
-// epoch. A calendar window starts at Since instead when the key was reset
-// in it.
+// epoch. A month with its own reset (Monthly) runs from that reset. A
+// calendar window starts at Since instead when the key was reset in it.
 func (l *Limit) Window(now time.Time) (start, reset time.Time) {
 	loc := now.Location()
 	if l.Period == "account" {
@@ -314,7 +345,11 @@ func (l *Limit) Window(now time.Time) (start, reset time.Time) {
 		start = anchor.Add(now.Sub(anchor) / n * n)
 		return start.In(loc), start.Add(n).In(loc)
 	}
-	start, reset = Window(l.Period, now)
+	if l.Period == "month" && l.Monthly != nil {
+		start, reset = l.Monthly.Window(now)
+	} else {
+		start, reset = Window(l.Period, now)
+	}
 	if l.Since.After(start) && l.Since.Before(reset) {
 		start = l.Since.In(loc)
 	}

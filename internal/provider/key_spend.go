@@ -86,7 +86,7 @@ const MaxSpendCap = 1_000_000
 // next begins, zero for a cap in all, which never renews.
 func (c SpendCap) Window(now time.Time) (start, reset time.Time) {
 	if c.Period == SpendMonth && c.Monthly != nil {
-		return c.monthlyWindow(now)
+		return c.Monthly.Window(now)
 	}
 	// a day that starts after midnight (settings.DayStart) moves the day
 	// and the month with it. Asked in this computer's zone, the days are
@@ -119,20 +119,21 @@ func (c SpendCap) Window(now time.Time) (start, reset time.Time) {
 	return time.Date(y, m, d, 0, 0, 0, 0, loc), time.Date(y, m, d+1, 0, 0, 0, 0, loc)
 }
 
-// monthlyWindow is Window for a cap with its own monthly reset. It finds
-// the reset immediately before or at now and the following reset. A day
-// past the end of a month is that month's last day, so day 31 renews on
-// February's last day without skipping a month.
-func (c SpendCap) monthlyWindow(now time.Time) (start, reset time.Time) {
+// Window is the month r renews at that now is in, in now's location: the
+// reset immediately before or at now and the following one. A day past
+// the end of a month is that month's last day, so day 31 renews on
+// February's last day without skipping a month. A gateway key's monthly
+// limit with its own reset (access.Limit.Monthly) counts in it too.
+func (r SpendMonthlyReset) Window(now time.Time) (start, reset time.Time) {
 	home := now.Location()
 	loc := settings.Shared().Location()
-	if named, ok := zoneOf(c.Monthly.Zone); ok && c.Monthly.Zone != "" {
+	if named, ok := zoneOf(r.Zone); ok && r.Zone != "" {
 		loc = named
 	}
 	local := now.In(loc)
 	resetIn := func(year int, month time.Month) time.Time {
-		day := min(c.Monthly.Day, time.Date(year, month+1, 0, 0, 0, 0, 0, loc).Day())
-		return time.Date(year, month, day, c.Monthly.Hour, c.Monthly.Minute, 0, 0, loc)
+		day := min(r.Day, time.Date(year, month+1, 0, 0, 0, 0, 0, loc).Day())
+		return time.Date(year, month, day, r.Hour, r.Minute, 0, 0, loc)
 	}
 	y, m, _ := local.Date()
 	this := resetIn(y, m)
@@ -142,6 +143,26 @@ func (c SpendCap) monthlyWindow(now time.Time) (start, reset time.Time) {
 		start, reset = this, resetIn(y, m+1)
 	}
 	return start.In(home), reset.In(home)
+}
+
+// Check says what is wrong with r, nil when every part is in range; what
+// names the thing that resets, "a monthly spend cap", in the message.
+func (r SpendMonthlyReset) Check(what string) error {
+	if r.Day < 1 || r.Day > 31 {
+		return fmt.Errorf("%s resets on a day from 1 to 31, not %d", what, r.Day)
+	}
+	if r.Hour < 0 || r.Hour > 23 {
+		return fmt.Errorf("%s resets at an hour from 0 to 23, not %d", what, r.Hour)
+	}
+	if r.Minute < 0 || r.Minute > 59 {
+		return fmt.Errorf("%s resets at a minute from 0 to 59, not %d", what, r.Minute)
+	}
+	// "Local" is the gateway computer's clock, which Go loads and no
+	// browser's Intl does: an IANA name or none
+	if r.Zone != "" && (r.Zone == "Local" || !ValidZone(r.Zone)) {
+		return fmt.Errorf("%s's time zone is an IANA name such as Asia/Shanghai, not %q", what, r.Zone)
+	}
+	return nil
 }
 
 // KeySpendCap is the spend cap of p's key keyID, and whether it has one.
@@ -288,22 +309,7 @@ func checkSpendCapReset(c SpendCap) error {
 	if c.Period != SpendMonth {
 		return fmt.Errorf("a custom reset is for a monthly spend cap, not %s", c.Period)
 	}
-	r := c.Monthly
-	if r.Day < 1 || r.Day > 31 {
-		return fmt.Errorf("a monthly spend cap resets on a day from 1 to 31, not %d", r.Day)
-	}
-	if r.Hour < 0 || r.Hour > 23 {
-		return fmt.Errorf("a monthly spend cap resets at an hour from 0 to 23, not %d", r.Hour)
-	}
-	if r.Minute < 0 || r.Minute > 59 {
-		return fmt.Errorf("a monthly spend cap resets at a minute from 0 to 59, not %d", r.Minute)
-	}
-	// "Local" is the gateway computer's clock, which Go loads and no
-	// browser's Intl does: an IANA name or none
-	if r.Zone != "" && (r.Zone == "Local" || !ValidZone(r.Zone)) {
-		return fmt.Errorf("a monthly spend cap's time zone is an IANA name such as Asia/Shanghai, not %q", r.Zone)
-	}
-	return nil
+	return c.Monthly.Check("a monthly spend cap")
 }
 
 // ParseSpendCap reads a spend cap as the CLI takes it: an amount in USD

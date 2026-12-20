@@ -143,7 +143,7 @@ func gatewayKeysTo(out io.Writer, args []string) error {
 		args = args[:2]
 	}
 	if (action == "list" && len(args) != 1) || (action != "list" && len(args) != 2) {
-		return fmt.Errorf("usage: magpie gateway-key list | add <name> [--key <value> | --key -] [--read-only] | rotate <id> [--key <value> | --key -] | remove <id> | limit <id> [list | off | reset [<n>] | remove <n> | [add] day|week|month|total|<N>d|<N>h|account [--account <provider>/<account> --window <name> [--stop-at <percent>]] [--tokens N] [--cost USD] [--cache-reads] [--model <provider>/<model>|<provider>/* ...]] | models <id> [all | none | <provider>/<model>|<provider>/*|re:<regexp> ...] | aliases <id> [none | <name>=<provider>/<model> ...] | accounts <id> [all | <provider>/<account>|<provider>/<key id> ...] | quotas <id> [on | off] | kinds <id> [all | chat] | concurrency <id> [<n> | off] | sessions <id> [<n> | off] | tier <id> [follow | standard | fast | ultrafast] | routing <id> [follow | smart | order | drain | pace-drain | rotate | usage | pace | weight | free | fast | cheap | expiring | free-cheap | fit | <plugin>/<name>] | redact <id> [follow | on | off] | mcp <id> [all | none | <server>|<server>/<tool> ...] | access <id> [read-only | full] | move <id> <place> | issue --ttl <duration> [--name <name>] [--models a,b] [--accounts a,b] [--tokens N] [--cost USD] [--read-only] [--from <id>] | issuer <id> [on | off] | oidc [list | add --key <id> --repo owner/name … | remove <rule id>]")
+		return fmt.Errorf("usage: magpie gateway-key list | add <name> [--key <value> | --key -] [--read-only] | rotate <id> [--key <value> | --key -] | remove <id> | limit <id> [list | off | reset [<n>] | remove <n> | [add] day|week|month|total|<N>d|<N>h|account [--reset-day <1-31> [--reset-at HH:MM] [--zone <IANA zone>]] [--account <provider>/<account> --window <name> [--stop-at <percent>]] [--tokens N] [--cost USD] [--cache-reads] [--model <provider>/<model>|<provider>/* ...]] | models <id> [all | none | <provider>/<model>|<provider>/*|re:<regexp> ...] | aliases <id> [none | <name>=<provider>/<model> ...] | accounts <id> [all | <provider>/<account>|<provider>/<key id> ...] | quotas <id> [on | off] | kinds <id> [all | chat] | concurrency <id> [<n> | off] | sessions <id> [<n> | off] | tier <id> [follow | standard | fast | ultrafast] | routing <id> [follow | smart | order | drain | pace-drain | rotate | usage | pace | weight | free | fast | cheap | expiring | free-cheap | fit | <plugin>/<name>] | redact <id> [follow | on | off] | mcp <id> [all | none | <server>|<server>/<tool> ...] | access <id> [read-only | full] | move <id> <place> | issue --ttl <duration> [--name <name>] [--models a,b] [--accounts a,b] [--tokens N] [--cost USD] [--read-only] [--from <id>] | issuer <id> [on | off] | oidc [list | add --key <id> --repo owner/name … | remove <rule id>]")
 	}
 	switch action {
 	case "list", "add", "rotate", "remove":
@@ -224,12 +224,17 @@ func gatewayKeysTo(out io.Writer, args []string) error {
 //
 //	magpie gateway-key limit <id> [list]                what it has used of each limit
 //	magpie gateway-key limit <id> off                   no limit
-//	magpie gateway-key limit <id> day|week|month|total|<N>d|<N>h|account [--account <provider>/<account> --window <name> [--stop-at <percent>]] [--tokens N] [--cost USD] [--cache-reads]
+//	magpie gateway-key limit <id> day|week|month|total|<N>d|<N>h|account [--reset-day <1-31> [--reset-at HH:MM] [--zone <IANA zone>]] [--account <provider>/<account> --window <name> [--stop-at <percent>]] [--tokens N] [--cost USD] [--cache-reads]
 //	                                                    its only limit, or the one of several with that window
 //	magpie gateway-key limit <id> add <window> [--tokens N] [--cost USD] [--cache-reads] [--model openai/*]
 //	                                                    one more limit; a request passes only while every one has something left
 //	magpie gateway-key limit <id> remove <n>            take off the nth limit
 //	magpie gateway-key limit <id> reset [<n>]           count from 0 again, every limit or the nth; a new N-day or N-hour cycle from now (#1509)
+//
+// --reset-day (a month limit's) renews the month on that day rather than
+// the 1st (OoopsHh on X), at --reset-at (00:00 when not given) in --zone
+// (Settings' time zone when not given), as a provider key's spend cap
+// with its own reset does: day 29 to 31 is a shorter month's last day.
 //
 // --model (again, or a comma list) makes a limit count only those models'
 // calls, "<provider>/<model>" or "<provider>/*" (zola_xynb on X): a cap for
@@ -240,7 +245,7 @@ func gatewayKeysTo(out io.Writer, args []string) error {
 // is that much used, as last read (pppuuu on Discord), whatever the key
 // spent itself; with no reading of it the key is refused too.
 func gatewayKeyLimit(out io.Writer, args []string) error {
-	usage := fmt.Errorf("usage: magpie gateway-key limit <id> [off | reset [<n>] | remove <n> | [add] day|week|month|total|<N>d|<N>h|account [--account <provider>/<account> --window <name> [--stop-at <percent>]] [--tokens N] [--cost USD] [--cache-reads] [--model <provider>/<model>|<provider>/* ...]]")
+	usage := fmt.Errorf("usage: magpie gateway-key limit <id> [off | reset [<n>] | remove <n> | [add] day|week|month|total|<N>d|<N>h|account [--reset-day <1-31> [--reset-at HH:MM] [--zone <IANA zone>]] [--account <provider>/<account> --window <name> [--stop-at <percent>]] [--tokens N] [--cost USD] [--cache-reads] [--model <provider>/<model>|<provider>/* ...]]")
 	if len(args) == 0 {
 		return usage
 	}
@@ -326,7 +331,7 @@ func gatewayKeyLimit(out io.Writer, args []string) error {
 			if len(have) > 1 {
 				v, _ := lim.Valid()
 				n := slices.IndexFunc(have, func(l *access.Limit) bool {
-					return v != nil && l.Period == v.Period && l.Days == v.Days && l.Hours == v.Hours && l.Scope() == v.Scope() &&
+					return v != nil && l.Period == v.Period && l.Days == v.Days && l.Hours == v.Hours && sameMonthly(l.Monthly, v.Monthly) && l.Scope() == v.Scope() &&
 						strings.EqualFold(l.Account, v.Account) && strings.EqualFold(l.AccountWindow, v.AccountWindow)
 				})
 				if n < 0 {
@@ -432,12 +437,34 @@ func perPhrase(l *access.Limit) string {
 	if l.Period == "account" {
 		return "per " + l.Per()
 	}
+	if l.Period == "month" && l.Monthly != nil {
+		return "per month from " + monthlyPhrase(l.Monthly)
+	}
 	return "per " + l.Period
+}
+
+// monthlyPhrase is a month's own reset as the CLI says it: "day 15 at
+// 09:30 (Asia/Shanghai)"; with no zone, Settings' time zone's.
+func monthlyPhrase(r *access.MonthlyReset) string {
+	zone := r.Zone
+	if zone == "" {
+		zone = "magpie's time zone"
+	}
+	return fmt.Sprintf("day %d at %02d:%02d (%s)", r.Day, r.Hour, r.Minute, zone)
+}
+
+// sameMonthly: a and b renew a month at the same time, the 1st when both
+// are nil.
+func sameMonthly(a, b *access.MonthlyReset) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // statusLimit is the window of the limit st is the status of.
 func statusLimit(st budget.Status) *access.Limit {
-	return &access.Limit{Period: st.Period, Days: st.Days, Hours: st.Hours, Account: st.Account, AccountWindow: st.AccountWindow}
+	return &access.Limit{Period: st.Period, Days: st.Days, Hours: st.Hours, Monthly: st.Monthly, Account: st.Account, AccountWindow: st.AccountWindow}
 }
 
 // onModels is " on <models>" for a limit of some models, "" for one of the
@@ -532,6 +559,36 @@ func parseKeyLimit(window string, rest []string, usage error) (*access.Limit, er
 			} else {
 				lim.AccountWindow = v
 			}
+		case "--reset-day", "--reset-at", "--zone":
+			// a month of its own (OoopsHh on X): from day 15 at 09:30
+			v, err := next()
+			if err != nil {
+				return nil, err
+			}
+			if lim.Period != "month" {
+				return nil, fmt.Errorf("%s is for a month limit: limit <id> month --reset-day 15 [--reset-at 09:30] [--zone Asia/Shanghai]", flag)
+			}
+			if lim.Monthly == nil {
+				lim.Monthly = &access.MonthlyReset{}
+			}
+			switch flag {
+			case "--reset-day":
+				d, err := strconv.Atoi(strings.TrimSpace(v))
+				if err != nil || d < 1 || d > 31 {
+					return nil, fmt.Errorf("--reset-day is a day of the month from 1 to 31 (29 to 31 is a shorter month's last day): %q", v)
+				}
+				lim.Monthly.Day = d
+			case "--reset-at":
+				hh, mm, ok := strings.Cut(strings.TrimSpace(v), ":")
+				h, herr := strconv.Atoi(hh)
+				m, merr := strconv.Atoi(mm)
+				if !ok || herr != nil || merr != nil || h < 0 || h > 23 || m < 0 || m > 59 {
+					return nil, fmt.Errorf("--reset-at is a 24-hour time, like 09:30: %q", v)
+				}
+				lim.Monthly.Hour, lim.Monthly.Minute = h, m
+			default:
+				lim.Monthly.Zone = strings.TrimSpace(v)
+			}
 		case "--model", "--models":
 			v, err := next()
 			if err != nil {
@@ -551,6 +608,9 @@ func parseKeyLimit(window string, rest []string, usage error) (*access.Limit, er
 			return nil, fmt.Errorf("say --tokens, --cost, --stop-at or more than one, or off for no limit")
 		}
 		return nil, fmt.Errorf("say --tokens, --cost or both, or off for no limit")
+	}
+	if lim.Monthly != nil && lim.Monthly.Day == 0 {
+		return nil, fmt.Errorf("--reset-at and --zone go with --reset-day, the day of the month the limit renews on: month --reset-day 15 --reset-at 09:30")
 	}
 	if lim.Period == "account" && (lim.Account == "" || lim.AccountWindow == "") {
 		return nil, fmt.Errorf("an account limit names the account and its window: --account codex/me@example.com --window 5h")

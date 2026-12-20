@@ -4145,6 +4145,10 @@ body.masked .acc .plan.mono { background: transparent; padding-inline: 4px; }
 #gatewayKeys .klf-acct { grid-column: span 2; }
 #gatewayKeys .klf-acct[hidden] { display: none; }
 #gatewayKeys .klf-models { grid-column: 1 / -1; }
+/* a month of its own (OoopsHh on X): its day, time and zone, a row of
+   their own under the caps */
+#gatewayKeys .klf-renew { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 0.6fr) minmax(0, 0.8fr) minmax(0, 1.6fr); gap: 6px; min-width: 0; }
+#gatewayKeys .klf-renew[hidden] { display: none; }
 #gatewayKeys .klf .klf-pick > span { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 .editor .headers.aliases .pair .alias-pick { flex: 6; max-width: none; min-width: 0; height: 27px; }
 .editor .headers.aliases .pair .alias-pick > span { flex: 1; text-align: start; }

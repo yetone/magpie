@@ -1339,17 +1339,34 @@ function gatewayRedactBadge(k) {
 // "hours" every N hours (#2102), a subscription's 5-hour window's pace,
 // "account" follows one subscription account's window, its 5 hours or its
 // week, and resets when that does (ljayic on X); "total" never resets by
-// itself, only by Reset (@Cyrus_4433 on X)
-const limitPeriods = ["day", "week", "month", "days", "hours", "account", "total"];
-const limitPer = { day: "per day", week: "per week", month: "per month", days: "Every N days", hours: "Every N hours", account: "An account's window", total: "in total" };
+// itself, only by Reset (@Cyrus_4433 on X). "monthly-reset" is the
+// editor's own: a month that renews on a day, time and zone of its own
+// (OoopsHh on X), kept as "month" with its monthly, as a provider key's
+// spend cap with a custom reset is (keyspend.js)
+const limitPeriods = ["day", "week", "month", "monthly-reset", "days", "hours", "account", "total"];
+const limitPer = { day: "per day", week: "per week", month: "per month", "monthly-reset": "Custom monthly reset", days: "Every N days", hours: "Every N hours", account: "An account's window", total: "in total" };
+const limitPerMenu = { "monthly-reset": ["Per month with a custom reset…", "Choose the day, time and time zone"] };
 const cyclic = (period) => period === "days" || period === "hours";
 // perWords is a limit's window as the badge says it: "per week", "every
-// 10 days", "every 5 hours", "5h of codex/Work"
+// 10 days", "every 5 hours", "5h of codex/Work", "per month from day 15"
 const perWords = (period, days, hours, l) => period === "days"
   ? (days === 1 ? t("every 1 day") : t("every {n} days", { n: days }))
   : period === "hours" ? (hours === 1 ? t("every 1 hour") : t("every {n} hours", { n: hours }))
     : period === "account" ? acctWindowWords(l?.account, l?.accountWindow)
-      : t(limitPer[period] || period);
+      : period === "month" && l?.monthly ? t("per month from day {day}", { day: l.monthly.day })
+        : t(limitPer[period] || period);
+// limitClock is a monthly reset's time, "09:30"
+const limitClock = (r) => String(r?.hour || 0).padStart(2, "0") + ":" + String(r?.minute || 0).padStart(2, "0");
+// limitZoneOK: z is a time zone this browser knows, or none (magpie's)
+const limitZoneOK = (z) => {
+  if (!z) return true;
+  try { new Intl.DateTimeFormat("en", { timeZone: z }); return true; } catch { return false; }
+};
+// limitResetDay reads a reset day: a whole number from 1 to 31, else NaN
+const limitResetDay = (v) => {
+  const s = String(v ?? "").trim();
+  return /^\d{1,2}$/.test(s) && +s >= 1 && +s <= 31 ? +s : NaN;
+};
 // acctWindowWords names an account's window: "5h of codex/Work"
 const acctWindowWords = (account, window) => account && window
   ? t("{window} of {account}", { window, account: accountShown(account) }) : t(limitPer.account);
@@ -1402,8 +1419,12 @@ function limitDraft(k, n) {
   const l = keyLimits(k)[n] || {};
   const taken = keyLimits(k).map((x) => x.period);
   // a new one in a window the key has no limit in yet: a week beside 5 hours
-  const period = l.period || (n ? ["week", "hours", "day", "month"].find((p) => !taken.includes(p)) || "days" : "day");
-  return { id: k.id, n, period, days: l.days ? String(l.days) : "", hours: l.hours ? String(l.hours) : (n && period === "hours" ? "5" : ""), tokens: l.tokens ? String(l.tokens) : "", cost: l.cost ? String(l.cost) : "", cacheReads: !!l.cacheReads, models: [...(l.models || [])], account: l.account || "", accountWindow: l.accountWindow || "", usedPct: l.usedPct ? String(l.usedPct) : "" };
+  const period = l.monthly ? "monthly-reset" : l.period || (n ? ["week", "hours", "day", "month"].find((p) => !taken.includes(p)) || "days" : "day");
+  // a month of its own: the day it renews on, its time and zone, at first
+  // the 1st at midnight in this browser's zone, as a provider key's cap
+  const r = l.monthly;
+  const reset = { resetDay: String(r?.day || 1), resetAt: r ? limitClock(r) : "00:00", resetZone: r ? r.zone || "" : Intl.DateTimeFormat().resolvedOptions().timeZone || "" };
+  return { id: k.id, n, period, ...reset, days: l.days ? String(l.days) : "", hours: l.hours ? String(l.hours) : (n && period === "hours" ? "5" : ""), tokens: l.tokens ? String(l.tokens) : "", cost: l.cost ? String(l.cost) : "", cacheReads: !!l.cacheReads, models: [...(l.models || [])], account: l.account || "", accountWindow: l.accountWindow || "", usedPct: l.usedPct ? String(l.usedPct) : "" };
 }
 // bindingUsed is the limit holding a key most: of those spent, the one
 // that resets last, as it is refused until then (one whose reset isn't
@@ -1472,8 +1493,17 @@ function gatewayLimitLine(k, u) {
       : u.period === "total"
       ? t("Counted from {start}", { start: new Date(u.start).toLocaleString(intlLang()) })
       : t("Counted from {start}; resets {when}", { start: new Date(u.start).toLocaleString(intlLang()), when: at.toLocaleString(intlLang()) }))
+    + (u.monthly ? "\n" + t("Renews on day {day} at {time} ({zone}). Next reset: {next}", { day: u.monthly.day, time: limitClock(u.monthly), zone: u.monthly.zone || t("the magpie time zone"), next: limitZoned(at, u.monthly.zone) }) : "")
     + (u.unpriced ? "\n" + t("{n} calls without a known price aren't in the cost", { n: u.unpriced }) : "");
   return line;
+}
+
+// limitZoned is a reset's time in the limit's own zone, as a provider
+// key's cap tells it (keyspend.js); in this browser's when it doesn't
+// know that zone
+function limitZoned(at, zone) {
+  const o = { dateStyle: "medium", timeStyle: "short" };
+  try { return at.toLocaleString(intlLang(), zone ? { ...o, timeZone: zone } : o); } catch { return at.toLocaleString(intlLang(), o); }
 }
 
 // gatewaySpendLine says what a key has used today, this month and in
@@ -1502,7 +1532,9 @@ function gatewayLimitEditor(k) {
   box.onclick = (e) => e.stopPropagation();
   const limits = keyLimits(k), n = d.n || 0, used = keyUsed(k)[n];
   const kept = limits[n] || {};
-  const changed = () => d.period !== (kept.period || "day") || limitTokens(d.tokens) !== (kept.tokens || 0)
+  const keptPeriod = kept.monthly ? "monthly-reset" : kept.period || "day";
+  const changed = () => d.period !== keptPeriod || limitTokens(d.tokens) !== (kept.tokens || 0)
+    || (d.period === "monthly-reset" && (limitResetDay(d.resetDay) !== kept.monthly?.day || d.resetAt !== limitClock(kept.monthly) || d.resetZone.trim() !== (kept.monthly?.zone || "")))
     || limitCost(d.cost) !== (kept.cost || 0) || d.cacheReads !== !!kept.cacheReads
     || (d.period === "days" && limitDays(d.days) !== kept.days)
     || (d.period === "hours" && limitHours(d.hours) !== kept.hours)
@@ -1523,6 +1555,7 @@ function gatewayLimitEditor(k) {
     hl.hidden = d.period !== "hours";
     al.hidden = d.period !== "account";
     sl.hidden = d.period !== "account";
+    rl.hidden = d.period !== "monthly-reset";
   };
   // the days of a cycle, shown for "every N days"
   const days = input(d.days, "10");
@@ -1556,6 +1589,19 @@ function gatewayLimitEditor(k) {
   pct.inputMode = "numeric";
   const sl = el("label", "klf-field klf-days klf-stop");
   sl.append(el("span", "klf-name", t("Stop at account use, %")), pct);
+  // a month of its own (OoopsHh on X): the day, time and zone it renews
+  // at, a row of their own under the caps, shown only for it
+  const rDay = input(d.resetDay, "1–31");
+  rDay.setAttribute("aria-label", t("Reset day of the month"));
+  rDay.inputMode = "numeric";
+  const rAt = input(d.resetAt, "00:00", "time");
+  rAt.setAttribute("aria-label", t("Reset time"));
+  const rZone = input(d.resetZone, "Asia/Shanghai");
+  rZone.setAttribute("aria-label", t("Time zone"));
+  const rField = (name, i) => { const f = el("label", "klf-field"); f.append(el("span", "klf-name", t(name)), i); return f; };
+  const rl = el("div", "klf-renew");
+  rl.title = t("Days 29–31 use the month's last day. An empty time zone follows magpie's time zone");
+  rl.append(rField("Day", rDay), rField("Time", rAt), rField("Time zone", rZone));
   paintPeriod();
   const tokens = input(d.tokens, t("No token cap"));
   tokens.setAttribute("aria-label", t("Token limit"));
@@ -1583,7 +1629,7 @@ function gatewayLimitEditor(k) {
   paintModels();
   const ml = el("label", "klf-field klf-models");
   ml.append(el("span", "klf-name", t("Models")), models);
-  fields.append(pl, dl, hl, al, tl, cl, sl, ml);
+  fields.append(pl, dl, hl, al, tl, cl, sl, rl, ml);
   // a key's limits (#2227), each a tab, when it has more than one or one
   // is being added: the editor is of one at a time
   let which = null;
@@ -1622,6 +1668,9 @@ function gatewayLimitEditor(k) {
       : d.period === "hours" && Number.isNaN(limitHours(d.hours)) ? t("Hours is a whole number from 1 to 8760")
       : d.period === "account" && !d.account ? t("Pick an account's window")
       : d.period === "account" && Number.isNaN(limitPct(d.usedPct)) ? t("Stop at is a whole percent from 1 to 100")
+      : d.period === "monthly-reset" && Number.isNaN(limitResetDay(d.resetDay)) ? t("A reset day is a whole number from 1 to 31")
+      : d.period === "monthly-reset" && !/^([01]\d|2[0-3]):[0-5]\d$/.test(d.resetAt) ? t("The reset time is a 24-hour time")
+      : d.period === "monthly-reset" && !limitZoneOK(d.resetZone.trim()) ? t("The time zone is an IANA name such as Asia/Shanghai")
       : Number.isNaN(limitTokens(d.tokens)) ? t("Tokens is a count, like 2000000 or 2M")
         : Number.isNaN(limitCost(d.cost)) ? t("The cost is US dollars, like 5 or 2.50") : "";
     err.textContent = bad;
@@ -1634,12 +1683,13 @@ function gatewayLimitEditor(k) {
     e.preventDefault();
     e.stopPropagation();
     if (period.classList.contains("open")) return closeProtoMenu();
-    openProtoMenu(period, limitPeriods.map((p) => ({ v: p, name: t(limitPer[p]), note: "", literalName: true })), d.period, (v) => {
+    openProtoMenu(period, limitPeriods.map((p) => ({ v: p, name: t(limitPerMenu[p]?.[0] || limitPer[p]), note: limitPerMenu[p] ? t(limitPerMenu[p][1]) : "", literalName: true })), d.period, (v) => {
       d.period = v;
       paintPeriod();
       update();
       if (v === "days") days.focus({ preventScroll: true });
       if (v === "hours") hours.focus({ preventScroll: true });
+      if (v === "monthly-reset") rDay.focus({ preventScroll: true });
     }, "Limit window", "sess-menu");
   };
   acct.onclick = async (e) => {
@@ -1694,9 +1744,12 @@ function gatewayLimitEditor(k) {
   tokens.oninput = () => { d.tokens = tokens.value; update(); };
   cost.oninput = () => { d.cost = cost.value; update(); };
   pct.oninput = () => { d.usedPct = pct.value; update(); };
+  rDay.oninput = () => { d.resetDay = rDay.value; update(); };
+  rAt.oninput = () => { d.resetAt = rAt.value; update(); };
+  rZone.oninput = () => { d.resetZone = rZone.value; update(); };
   cb.onchange = () => { d.cacheReads = cb.checked; update(); };
   const close = () => { gatewayLimit = null; renderGatewayKeys(); };
-  for (const i of [days, hours, tokens, cost, pct]) i.onkeydown = (e) => {
+  for (const i of [days, hours, tokens, cost, pct, rDay, rAt, rZone]) i.onkeydown = (e) => {
     e.stopPropagation();
     if (e.key === "Escape") close();
     else if (e.key === "Enter" && !save.disabled) save.click();
@@ -1707,7 +1760,12 @@ function gatewayLimitEditor(k) {
     if (save.disabled) return;
     save.disabled = true;
     const tk = limitTokens(d.tokens), c = limitCost(d.cost), stop = d.period === "account" ? limitPct(d.usedPct) : 0;
-    const limit = tk || c || stop ? { period: d.period, tokens: tk, cost: c, cacheReads: d.cacheReads } : null;
+    const own = d.period === "monthly-reset";
+    const limit = tk || c || stop ? { period: own ? "month" : d.period, tokens: tk, cost: c, cacheReads: d.cacheReads } : null;
+    if (limit && own) {
+      const [hour, minute] = d.resetAt.split(":").map(Number);
+      limit.monthly = { day: limitResetDay(d.resetDay), hour, minute, zone: d.resetZone.trim() };
+    }
     if (limit && stop) limit.usedPct = stop;
     if (limit && d.models.length) limit.models = d.models;
     if (limit && d.period === "days") limit.days = limitDays(d.days);

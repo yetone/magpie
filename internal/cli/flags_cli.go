@@ -35,10 +35,10 @@ func init() {
 		--no-sign-ins --no-skills --no-tls --no-usage --no-web --off --only-picked
 		--out --output --over --owner --path --provider --provider-picks --proxy --quiet
 		--read-only --reasoning --reasoning-override --ref --refill --replace-edits
-		--repo --reset --seconds --sessions --settings --show-new --sign-ins --stdin
+		--repo --reset --reset-at --reset-day --seconds --sessions --settings --show-new --sign-ins --stdin
 		--stop --stop-at --text --tier --timeout --title --tls-cert --tls-key --to
 		--tokens --ttl --unlisted --version --vision --wait --web --window --workspace
-		--yes
+		--yes --zone
 		-Embedding -a -d -e -f -h -j -key -m -n -o -q -r -v -y`) {
 		knownFlags[f] = true
 	}

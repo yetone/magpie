@@ -766,6 +766,7 @@ magpie gateway-key limit <id> week --tokens 2m --cost 5   # its own limit
 magpie gateway-key limit <id> list     # each limit, used, left and reset
 magpie gateway-key limit <id> 10d --tokens 5m   # every 10 days, from now
 magpie gateway-key limit <id> total --cost 300  # $300 in total, until reset
+magpie gateway-key limit <id> month --reset-day 15 --reset-at 09:30 --zone Asia/Shanghai --cost 20   # a month from the 15th, 09:30 Shanghai
 magpie gateway-key limit <id> account --account codex/me@example.com --window 5h --tokens 2m   # with that account's 5 hours
 magpie gateway-key limit <id> account --account codex/me@example.com --window Weekly --stop-at 80   # stops once that week is 80% used
 magpie gateway-key limit <id> 5h --tokens 200k  # every 5 hours, from now
@@ -793,7 +794,13 @@ magpie gateway-key library <id> any     # may write the Library's instructions a
 
 Each gateway key can have its own **limit**: a token total, an estimated
 cost in US$, or both, per day, week or month (calendar windows in local
-time: from midnight, from Monday, from the 1st), every N days (#1509;
+time: from midnight, from Monday, from the 1st), a month with a reset of
+its own (**Per month with a custom reset…**, OoopsHh on X: a day from 1 to
+31, a time and an IANA time zone, as a provider key's spend cap has; days
+29 to 31 are the month's last day in a shorter one, and with no zone it
+follows Settings' time zone; CLI `month --reset-day <1-31> [--reset-at
+HH:MM] [--zone <zone>]`, kept as `monthly` beside `"period": "month"`; a
+month limit without one renews on the 1st as before), every N days (#1509;
 N from 1 to 3650) or every N hours (#2102; N from 1 to 8760, such as 5 for
 a subscription's 5-hour pace), or **in total** (`total`, @Cyrus_4433 on X):
 a limit that never resets by the clock, counted from when it is set and
@@ -840,7 +847,7 @@ streamed reply is settled when it ends with the usage its vendor reported.
 editor's resets the limit it is open on, the CLI's every limit, or the nth
 with `reset <n>`. An
 N-day or N-hour key starts a new cycle then. A day, week or month key keeps
-its window's end (midnight, Monday, the 1st): only the calls before the
+its window's end (midnight, Monday, the 1st, or its own reset): only the calls before the
 reset stop counting, so it doesn't drift off the calendar. The reset is
 stored with the key (`since` in caller-keys.json, magpie's own: a value a
 client sends is ignored), so it survives a restart; the usage log itself is

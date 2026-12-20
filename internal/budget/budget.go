@@ -297,14 +297,16 @@ func AppendWith(rec usage.Record, x usage.Extra) {
 type Status struct {
 	Period string `json:"period"`
 	// Days is a "days" period's cycle, Hours an "hours" one's
-	Days     int       `json:"days,omitempty"`
-	Hours    int       `json:"hours,omitempty"`
-	Start    time.Time `json:"start"`
-	Reset    time.Time `json:"reset"`
-	Calls    int       `json:"calls"`
-	Tokens   int64     `json:"tokens"`
-	Cost     float64   `json:"cost"`
-	Unpriced int       `json:"unpriced,omitempty"`
+	Days  int `json:"days,omitempty"`
+	Hours int `json:"hours,omitempty"`
+	// Monthly is a "month" limit's own reset, nil for the 1st's
+	Monthly  *access.MonthlyReset `json:"monthly,omitempty"`
+	Start    time.Time            `json:"start"`
+	Reset    time.Time            `json:"reset"`
+	Calls    int                  `json:"calls"`
+	Tokens   int64                `json:"tokens"`
+	Cost     float64              `json:"cost"`
+	Unpriced int                  `json:"unpriced,omitempty"`
 	// InFlight requests, and the tokens and cost they are reserved at
 	InFlight     int     `json:"inFlight,omitempty"`
 	Reserved     int64   `json:"reserved,omitempty"`
@@ -391,7 +393,7 @@ func windowsAt(ls []*access.Limit, now time.Time) (starts, resets []time.Time, s
 }
 
 func status(keyID string, l *access.Limit, s *sums, h *held, reset time.Time, u share) Status {
-	st := Status{Period: l.Period, Days: l.Days, Hours: l.Hours, Start: s.start, Reset: reset, Calls: s.calls, Tokens: s.tokens(l), Cost: s.cost, Unpriced: s.unpriced,
+	st := Status{Period: l.Period, Days: l.Days, Hours: l.Hours, Monthly: l.Monthly, Start: s.start, Reset: reset, Calls: s.calls, Tokens: s.tokens(l), Cost: s.cost, Unpriced: s.unpriced,
 		TokenLimit: l.Tokens, CostLimit: l.Cost, CacheReads: l.CacheReads, Models: l.Models,
 		Account: l.Account, AccountWindow: l.AccountWindow, ResetUnknown: reset.IsZero()}
 	if l.UsedPct > 0 {
