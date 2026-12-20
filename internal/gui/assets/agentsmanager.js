@@ -41,8 +41,20 @@ window.openAgentsManager = function () {
     }, () => {});
   }
   const hiddenOf = (a) => typeof libHidden === "function" && libOnly.includes(a) ? libHidden(a) : hiddenIds().includes(a.id);
-  const matching = () => [...arrangeAgents().all, ...libOnly].filter((a) =>
-    (a.name + " " + a.id).toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase()));
+  // Not hidden first, then hidden, each in the page's order: mixed, the two
+  // were hard to read apart (xMopf7RF on X). A row keeps the group it had
+  // when the dialog opened, or when a save here last finished, so a state
+  // refresh from another window never moves rows under the reader's pointer.
+  const grouped = new Map();
+  const groupHidden = (a) => {
+    if (!grouped.has(a.id)) grouped.set(a.id, hiddenOf(a));
+    return grouped.get(a.id);
+  };
+  const matching = () => {
+    const found = [...arrangeAgents().all, ...libOnly].filter((a) =>
+      (a.name + " " + a.id).toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase()));
+    return [...found.filter((a) => !groupHidden(a)), ...found.filter(groupHidden)];
+  };
   button("Select search results", () => { matching().forEach((a) => selected.add(a.id)); draw(); });
   button("Invert search selection", () => { matching().forEach((a) => selected.has(a.id) ? selected.delete(a.id) : selected.add(a.id)); draw(); });
   button("Select unconnected agents", () => {
@@ -73,8 +85,12 @@ window.openAgentsManager = function () {
   };
   function draw() {
     rows.replaceChildren();
+    let after = false;
     for (const a of matching()) {
       const row = el("label", "ag-manage-row");
+      // a line over the hidden group, when there is a group above it
+      if (groupHidden(a) && after) row.classList.add("ag-manage-split");
+      after = !groupHidden(a);
       row.dataset.id = a.id;
       const check = el("input");
       check.type = "checkbox";
@@ -107,6 +123,9 @@ window.openAgentsManager = function () {
       agentsVisibilityRevision++;
       arranged(s);
       selected.clear();
+      // the rows just saved move to their group now: the selection that
+      // placed them is gone, and the list stays two groups
+      grouped.clear();
       result.textContent = hidden
         ? t(ids.length === 1 ? "{n} agent hidden" : "{n} agents hidden", { n: ids.length })
         : t(ids.length === 1 ? "{n} agent unhidden" : "{n} agents unhidden", { n: ids.length });

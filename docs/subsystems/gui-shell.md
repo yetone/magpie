@@ -3218,6 +3218,13 @@ It also lists the Library's agents that have no row on the page (GitHub Copilot
 read only through VS Code or Copilot (JetBrains), #10798), read from
 `/api/library?glance=1`, shown hidden as the Library's `libHidden` has it and
 left out of Select unconnected agents.
+It lists the agents not hidden first, then the hidden ones under a line, each
+group in the page's order, the Library's agents after the page's (xMopf7RF on
+X). A row's group is the one it had when the dialog opened or when a save in it
+last finished: selecting, searching and a state refresh from another window
+move no row (a refresh changes the row's Hidden label only), and a save here
+puts the saved rows in their groups at once, its selection cleared. See
+`agent-manage-hidden-last.test.cjs`.
 Search matches names and IDs; select all and invert apply to the search results,
 while Select unconnected agents replaces the selection with matching agents not
 on magpie (neither wired, added nor drifting). Selection survives search changes.

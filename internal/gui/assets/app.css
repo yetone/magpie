@@ -6851,6 +6851,7 @@ input[type="checkbox"]:disabled { opacity: .45; }
 .ag-manage-count, .ag-manage-state { color: var(--fg-2); font-size: 12px; }
 /* a row is a <label>: .editor label (a form field's, right-aligned) is not this */
 .modal .editor label.ag-manage-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; text-align: left; font-size: 13px; color: var(--fg); cursor: pointer; }
+.modal .editor label.ag-manage-split { margin-top: 6px; border-top: 1px solid var(--line-2); padding-top: 16px; }
 .ag-manage-row > input { flex: none; }
 .ag-manage-row > .ic { width: 22px; height: 22px; flex: none; }
 .ag-manage-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
