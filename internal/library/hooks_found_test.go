@@ -251,6 +251,123 @@ func TestFoundHooksTwinsAndGrok(t *testing.T) {
 	}
 }
 
+// Every found hook brought in with one click (normalcoder_ on X: some 70
+// hooks over their agents, two clicks each): each that can be is brought
+// in for the agent it was found in alone, nothing given to another agent,
+// and every file is left byte for byte as it was. The ones that can't be
+// are said, each with why, and stay found.
+func TestFoundHooksBroughtInTogether(t *testing.T) {
+	h := sandbox(t)
+	settings := filepath.Join(h, ".claude/settings.json")
+	mine := `{
+  // the user's own
+  "model": "opus",
+  "hooks": {
+    "Stop": [
+      {"hooks": [{"type": "command", "command": "say done"}]},
+      {"hooks": [{"type": "command", "command": "twin"}]},
+      {"hooks": [{"type": "command", "command": "twin"}]}
+    ],
+    "PostToolUse": [
+      {"matcher": "Edit|Write|MultiEdit", "hooks": [{"type": "command", "command": "prettier --write ."}]},
+      {"matcher": "Bash", "hooks": [{"type": "command", "command": "a"}, {"type": "command", "command": "b"}]}
+    ],
+    "Notification": [{"hooks": [{"type": "prompt", "prompt": "is it done?"}]}]
+  }
+}
+`
+	write(t, settings, mine)
+	codexHooks := filepath.Join(h, ".codex/hooks.json")
+	codexMine := `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]},{"hooks":[{"type":"command","command":"/usr/local/bin/notify-me.sh --loud"}]}]}}`
+	write(t, codexHooks, codexMine)
+
+	fs := foundHooks(t)
+	var keys []string
+	for _, f := range fs {
+		keys = append(keys, f.Key)
+	}
+	if len(keys) != 8 {
+		t.Fatalf("found %d: %+v", len(keys), fs)
+	}
+	twin2 := ""
+	for _, f := range fs {
+		if f.Agent == "claude" && strings.Join(f.Commands, "") == "twin" && f.Hook == nil {
+			twin2 = f.Key
+			if f.Why != "twice" {
+				t.Errorf("the second twin: %+v", f)
+			}
+		}
+	}
+	if twin2 == "" {
+		t.Fatalf("no second copy of twin is said: %+v", fs)
+	}
+	res := ok(t)(ImportSomeHooks(keys))
+	if got := read(t, settings); got != mine {
+		t.Errorf("bringing them in changed Claude's file:\n%s", got)
+	}
+	if got := read(t, codexHooks); got != codexMine {
+		t.Errorf("bringing them in changed Codex's file:\n%s", got)
+	}
+	v, _ := Read(nil)
+	agents := map[string]string{}
+	for _, x := range v.Hooks {
+		agents[x.Name] = strings.Join(x.Agents, ",")
+	}
+	// each with the agents that had it, none given to another
+	want := map[string]string{"say": "claude,codex", "twin": "claude", "prettier": "claude", "notify-me": "codex"}
+	if len(agents) != len(want) {
+		t.Errorf("library hooks: %v, want %v", agents, want)
+	}
+	for k, w := range want {
+		if agents[k] != w {
+			t.Errorf("%s is for %q, want %q", k, agents[k], w)
+		}
+	}
+	if len(res.Brought) != 5 {
+		t.Errorf("brought: %v", res.Brought)
+	}
+	for k, name := range res.Brought {
+		if _, ok := want[name]; !ok {
+			t.Errorf("%s brought in as %q", k, name)
+		}
+	}
+	whys := map[string]string{}
+	for _, p := range res.Unimported {
+		whys[strings.TrimPrefix(p.What, "hook:")] = p.Error
+		if p.Agent != "claude" {
+			t.Errorf("unimported %+v is not Claude's", p)
+		}
+	}
+	for _, f := range fs {
+		_, in := res.Brought[f.Key]
+		why, out := whys[f.Key]
+		if in == out {
+			t.Errorf("%s %v is brought in %v and said %v", f.Agent, f.Commands, in, out)
+		}
+		if f.Hook == nil && !strings.Contains(why, map[string]string{"several": "several commands", "type": "isn't a command", "twice": "twice"}[f.Why]) {
+			t.Errorf("%v (%s) is said as %q", f.Commands, f.Why, why)
+		}
+	}
+	// the ones left are found still, and the next sync leaves the files
+	// as they are: the second twin isn't taken out
+	ok(t)(Sync())
+	if got := read(t, settings); got != mine {
+		t.Errorf("the sync after changed Claude's file:\n%s", got)
+	}
+	left := foundHooks(t)
+	if len(left) != 3 || foundBy(left, "claude", "twin") == nil || foundBy(left, "claude", "a\nb") == nil || foundBy(left, "claude", "(prompt)") == nil {
+		t.Errorf("found after: %+v", left)
+	}
+	// a key the file no longer has is said as gone, and none brought in
+	// at all is an error
+	if _, err := ImportSomeHooks([]string{"0000000000000000", twin2}); err == nil {
+		t.Errorf("nothing brought in, and no error")
+	}
+	if _, err := ImportSomeHooks(nil); err == nil {
+		t.Errorf("no keys, and no error")
+	}
+}
+
 // Two copies of one entry in an agent's file are the user's two: brought
 // in, both or one after the other, neither is taken out of the file by the
 // write after. Before, each became a record of the one library hook, and
@@ -289,5 +406,24 @@ func TestFoundHookTwinsStayInTheFile(t *testing.T) {
 	Sync()
 	if s := hooksOf(t, settings, "Stop"); len(s) != 2 {
 		t.Errorf("claude Stop after: %v", s)
+	}
+}
+
+// User edits it, then sync: a hook brought in that the user changes in
+// their own file is theirs from then on. The sync leaves their entry as
+// they wrote it, byte for byte, and lists it as found again.
+func TestFoundHookEditedThenSync(t *testing.T) {
+	h := sandbox(t)
+	settings := filepath.Join(h, ".claude/settings.json")
+	write(t, settings, `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]}]}}`)
+	ok(t)(ImportSomeHooks([]string{foundBy(foundHooks(t), "claude", "say done").Key}))
+	edited := `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"say all done","timeout":9}]}]}}`
+	write(t, settings, edited)
+	ok(t)(Sync())
+	if got := read(t, settings); !strings.Contains(got, `{"type":"command","command":"say all done","timeout":9}`) {
+		t.Errorf("the user's edit went:\n%s", got)
+	}
+	if f := foundBy(foundHooks(t), "claude", "say all done"); f == nil || f.Timeout != 9 {
+		t.Errorf("the edited entry isn't found as the user's: %+v", foundHooks(t))
 	}
 }

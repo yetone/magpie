@@ -1420,6 +1420,10 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 			// hooks the agents run that magpie didn't give them, by
 			// their keys (@InkCoalW on X)
 			res, err = library.ImportHooks(in.Names)
+		case "hooks/import-some":
+			// many at once, each that can be: Bring in all and the
+			// Select of In your agents (normalcoder_ on X)
+			res, err = library.ImportSomeHooks(in.Names)
 		case "hooks/remove-found":
 			// out of the agents' own files, each copied to the backups first
 			res, err = library.RemoveFoundHooks(in.Names)

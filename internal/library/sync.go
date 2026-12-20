@@ -32,9 +32,13 @@ type Result struct {
 	// Gone are, for an update of skills, the ones their sources no longer
 	// have: removed there, not failed (skill_gone.go)
 	Gone []string `json:"gone,omitempty"`
-	// Unimported are, for skills or servers brought in together, the ones
-	// that couldn't be (What is skill:<name> or mcp:<name>)
+	// Unimported are, for skills, servers or hooks brought in together,
+	// the ones that couldn't be (What is skill:<name>, mcp:<name> or
+	// hook:<key>)
 	Unimported []Problem `json:"unimported,omitempty"`
+	// Brought is, for hooks brought in from the agents, the library hook
+	// each found one's key is now
+	Brought map[string]string `json:"brought,omitempty"`
 	// Unremoved are, for skills or servers taken out together, the ones
 	// that couldn't be (What is skill:<name> or mcp:<name>)
 	Unremoved []Problem `json:"unremoved,omitempty"`
