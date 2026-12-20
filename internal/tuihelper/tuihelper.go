@@ -55,6 +55,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"runtime"
 	"sync"
 	"time"
 
@@ -118,6 +119,13 @@ func Run(args []string) error {
 		fmt.Fprintln(os.Stderr, "usage: magpie tui-helper (JSON lines on stdin; see internal/tuihelper)")
 		return errors.New("tui-helper takes no arguments")
 	}
+	// One P: the helper relays one program's terminal, a read, a redraw
+	// and a line at a time, with nothing to run in parallel. With one P a
+	// core (GOMAXPROCS's default) each read also woke idle Ps' threads to
+	// look for work: on a test Mac with 18 cores, a helper behind a 30fps
+	// redraw spent 1.0% of a core and ran 15 threads; on one P, 0.5% and
+	// 10 threads, with 1 MB less footprint.
+	runtime.GOMAXPROCS(1)
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, tuidrive.EndSignals...)
 	return serve(os.Stdin, os.Stdout, sigs)
