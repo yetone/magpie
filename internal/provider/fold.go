@@ -379,6 +379,7 @@ func foldWhere(candidates func([]Provider) [][]int) (int, error) {
 		g.MapClassifiers(ref)
 		g.Pick = ref(g.Pick)
 		g.Review = ref(g.Review)
+		g.First = renamedFirst(g.First, ref, false)
 	}
 	if err := store(f); err != nil {
 		return 0, err

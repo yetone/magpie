@@ -399,7 +399,7 @@ func moveModelRefs(pid, from, to string, account bool) error {
 		}
 		return m
 	}
-	mapModelRefs(&f, ref)
+	mapModelRefs(&f, ref, true)
 	return store(f)
 }
 

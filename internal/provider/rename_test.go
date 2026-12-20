@@ -41,8 +41,35 @@ func TestRename(t *testing.T) {
 			t.Fatalf("renamed to %q", bad)
 		}
 	}
+	for _, g := range []Group{
+		{ID: "pin-acct", Name: "Pin Acct", Members: []string{"relay/m1", "other/m1"}},
+		{ID: "pin-mem", Name: "Pin Mem", Members: []string{"relay/m1", "other/m1"}},
+		{ID: "pin-other", Name: "Pin Other", Members: []string{"relay/m1", "other/m1"}},
+	} {
+		if err := SaveGroup(g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := FirstInGroup("pin-acct", "relay/acc:1/sub"); err != nil {
+		t.Fatal(err)
+	}
+	if err := FirstInGroup("pin-mem", FirstMemberPrefix+"relay/m1:high"); err != nil {
+		t.Fatal(err)
+	}
+	if err := FirstInGroup("pin-other", "other/acc2"); err != nil {
+		t.Fatal(err)
+	}
 	if err := Rename("relay", "fast"); err != nil {
 		t.Fatal(err)
+	}
+	if g, _, _ := FindGroup("group/pin-acct"); g.First != "fast/acc:1/sub" {
+		t.Fatalf("account pin after Rename = %q, want %q", g.First, "fast/acc:1/sub")
+	}
+	if g, _, _ := FindGroup("group/pin-mem"); g.First != FirstMemberPrefix+"fast/m1:high" {
+		t.Fatalf("member pin after Rename = %q, want %q", g.First, FirstMemberPrefix+"fast/m1:high")
+	}
+	if g, _, _ := FindGroup("group/pin-other"); g.First != "other/acc2" {
+		t.Fatalf("other provider pin after Rename = %q, want %q", g.First, "other/acc2")
 	}
 	p, err := Find("fast")
 	if err != nil || p.Name != "My relay" || !slices.Equal(p.Was, []string{"relay"}) {
