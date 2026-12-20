@@ -73,6 +73,34 @@
 .pm-bar .segs .opt em { margin-left: 5px; font-style: normal; font-size: 10.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .pm-bar .segs .opt.on em { color: var(--muted); }
 .pm-bar .grow { flex: 1; }
+/* Discover's strip and Installed's are held at the top of the view while
+   the cards scroll under them (the owner, 12-20), under the page's own
+   held tabs when those are in the page (no sidebar); a held box is held
+   under its view's top padding. Once held they are on a frosted band from
+   the view's top to 8px under them, across the view's padding
+   (--pm-pt/--pm-pl/--pm-pr, pluginglide.js: what the view has, never
+   past it, or the view would scroll sideways), with a hairline under it.
+   The band takes the pointer, so a press on it never reaches a card under
+   it; not held it is not drawn and lets every press through. A control
+   reached with Tab stops under it, not behind it (--pm-held-h). Held only
+   once pluginglide.js keeps the band (.pm-hold): without it the strip
+   scrolls with the cards, as it did */
+#view-plugins { --pm-stick: 8px; }
+body:not(.side-nav) #view-plugins { --pm-stick: calc(var(--head-h, 0px) + 10px); }
+body.window:not(.side-nav) #view-plugins { --pm-stick: calc(var(--head-h, 0px) + 8px); }
+#view-plugins.pm-hold .pm-bar { position: sticky; top: var(--pm-stick); z-index: 3; }
+#view-plugins.pm-hold .pm-bar::before {
+  content: ""; position: absolute; z-index: -1; pointer-events: none;
+  top: calc(-1 * (var(--pm-stick) + var(--pm-pt, 0px))); bottom: -8px; left: calc(-1 * var(--pm-pl, 0px)); right: calc(-1 * var(--pm-pr, 0px));
+  background: var(--frost, color-mix(in srgb, var(--bg) 92%, transparent));
+  -webkit-backdrop-filter: saturate(1.6) blur(16px); backdrop-filter: saturate(1.6) blur(16px);
+  box-shadow: 0 1px 0 transparent; opacity: 0; transition: opacity .18s var(--ease-out), box-shadow .18s var(--ease);
+}
+#view-plugins.pm-hold .pm-bar.stuck::before { opacity: 1; pointer-events: auto; box-shadow: 0 1px 0 var(--line-2); }
+/* the tabs' own strip is under the band then: one hairline, the band's */
+#view-plugins.pm-barheld .pm-head::before { box-shadow: none; }
+body #view-plugins.pm-hold { scroll-padding-top: calc(var(--pm-pt, 0px) + var(--pm-stick) + var(--pm-held-h, 0px) + 8px); }
+@supports not (color: color-mix(in srgb, red 50%, blue)) { #view-plugins.pm-hold .pm-bar::before { background: var(--bg); } }
 .pm-pop { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 0; border-radius: 7px; background: none; box-shadow: inset 0 0 0 1px var(--line); font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; white-space: nowrap; transition: background .14s ease, color .14s ease; }
 .pm-pop b { font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg); }
 .pm-pop:hover { background: var(--pill); }

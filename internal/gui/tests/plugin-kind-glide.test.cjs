@@ -81,14 +81,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await view.locator(".pm-recs .pm-hero").waitFor();
         await view.locator(".pm-recs .pm-rank").first().waitFor();
         await view.locator(".pm-sec[data-kind] .pm-card").first().waitFor();
-        // where the bar is against the page's top (its padding), and the page's scroll
-        // (narrow, against the bottom of the tabs stuck over the page, and
-        // their strip 6px below them; 4px of air)
+        // where the bar is against the place it is held at (its sticky top,
+        // under the page's top padding: under the tabs stuck over the page
+        // when they are), and the page's scroll
         const at = () => view.evaluate((v) => {
-          const bar = v.querySelector(".pm-bar"), head = v.querySelector(":scope > .pm-head");
-          const pad = parseFloat(getComputedStyle(v).paddingTop) || 0;
-          const top = head && getComputedStyle(head).position === "sticky" && head.classList.contains("stuck") ? head.getBoundingClientRect().bottom + 6 + 4 : v.getBoundingClientRect().top + pad;
-          return { bar: bar.getBoundingClientRect().top - top, top: v.scrollTop };
+          const bar = v.querySelector(".pm-bar");
+          const held = (parseFloat(getComputedStyle(bar).top) || 0) + (parseFloat(getComputedStyle(v).paddingTop) || 0);
+          return { bar: bar.getBoundingClientRect().top - v.getBoundingClientRect().top - v.clientTop - held, top: v.scrollTop };
         });
         // nothing lies over the bar's tabs
         const open = () => view.evaluate((v) => [...v.querySelectorAll(".pm-kinds .opt")].every((o) => {
