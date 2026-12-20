@@ -24,6 +24,10 @@ import (
 const (
 	agyCLIID      = "agy-cli"
 	agyCLIPackage = "@magpie-community/opencode-agy-cli-auth"
+	// 0.1.272: an agy that gave up on the bridge's tool server (agy 1.6
+	// preloads it once, for 15s, and never tries again) no longer fails
+	// every request with tools: the session opens again in a new agy,
+	// and a 502 that still comes says agy gave up (GoldenLoaf12h on X);
 	// 0.1.266: a prompt's images stay within the 30 MiB agy takes in one
 	// (decoded): the newest message's whole, the newest three earlier ones
 	// within 4 MiB, a note for each older one, so a long conversation of
@@ -103,7 +107,7 @@ const (
 	// of its own, and a request of one never goes on in another's agy, so
 	// one account's 429 no longer rests the other (Archivemylife on X);
 	// 0.1.68: auth.import takes the old plugin's sign-ins
-	agyCLIMin = "0.1.266"
+	agyCLIMin = "0.1.272"
 )
 
 // AgyCLIID and AgyCLIPackage are agy-cli's plugin: its users keep it,
