@@ -35,13 +35,13 @@ func (l *Library) newFound(found []FoundSkill) []string {
 	return out
 }
 
-// takeOverDefaults are what a skill taken over (TakeOverSkills) is given
-// as most of the library's skills are: the agents ticked for more than
-// half of them, and kept out of the skill router (direct) when more than
-// half are. A plugin's skills follow their plugin and aren't counted.
-func (l *Library) takeOverDefaults() (agents []string, direct bool) {
+// takeOverDirect is whether a skill taken over (TakeOverSkills) is kept
+// out of the skill router (direct), as more than half of the library's
+// skills are. A plugin's skills follow their plugin and aren't counted.
+// Which agents it goes to is no default of the library's: it stays with
+// the agents that had it (takeOver).
+func (l *Library) takeOverDirect() bool {
 	n, nd := 0, 0
-	count := map[string]int{}
 	for _, s := range l.Skills {
 		if s.Bundle != "" {
 			continue
@@ -50,29 +50,25 @@ func (l *Library) takeOverDefaults() (agents []string, direct bool) {
 		if s.Router == SkillDirect {
 			nd++
 		}
-		for _, a := range slices.Compact(slices.Sorted(slices.Values(s.Agents))) {
-			count[a]++
-		}
 	}
-	for a, c := range count {
-		if 2*c > n {
-			agents = append(agents, a)
-		}
-	}
-	slices.Sort(agents)
-	return agents, n > 0 && 2*nd > n
+	return n > 0 && 2*nd > n
 }
 
 // TakeOverSkills takes skills found in the agents into the library in one
 // change, as a Bring in and, for one kept in ~/.agents/skills, a Manage
 // in magpie (HandOverSkills) would: its folder is the library's, and no
-// agent reads it past the library any more. Each is given to the agents
-// that had it in their own folder and to the agents most of the library's
-// skills are ticked for, and is kept out of the skill router when most of
-// them are (takeOverDefaults). With the setting that keeps every skill in
-// ~/.agents/skills on, one there is only brought in: that setting is the
-// user's, and handing it over would turn it off. One that can't be taken
-// over is said in Unimported, and the others are taken over all the same.
+// agent reads it past the library any more. Each stays where it was
+// found (jasonidae on X: taken over, a skill of one agent's went to the
+// agents most library skills are ticked for, "提升到全局"): one in an
+// agent's own folder is ticked for the agents that had it (and those with
+// a copy of the very same), and one in ~/.agents/skills for the agents
+// that read it there, as handOver ticks them. Giving it to more agents is
+// the user's, with its row's chips or All. It is kept out of the skill
+// router when most skills are (takeOverDirect). With the setting that
+// keeps every skill in ~/.agents/skills on, one there is only brought in:
+// that setting is the user's, and handing it over would turn it off. One
+// that can't be taken over is said in Unimported, and the others are taken
+// over all the same.
 func TakeOverSkills(names []string) (*Result, error) {
 	if len(names) == 0 {
 		return nil, fmt.Errorf("no skills to take over")
@@ -80,11 +76,11 @@ func TakeOverSkills(names []string) (*Result, error) {
 	names = slices.Compact(slices.Sorted(slices.Values(names)))
 	var failed, partly []Problem
 	res, err := change(func(l *Library) error {
-		agents, direct := l.takeOverDefaults()
+		direct := l.takeOverDirect()
 		found := foundSkills(l)
 		ts := Targets()
 		for _, name := range names {
-			left, err := takeOver(l, &found, ts, name, agents, direct)
+			left, err := takeOver(l, &found, ts, name, direct)
 			if err != nil {
 				failed = append(failed, Problem{What: "skill:" + name, Error: err.Error()})
 			} else if left != "" {
@@ -106,8 +102,9 @@ func TakeOverSkills(names []string) (*Result, error) {
 
 // takeOver takes one skill over (TakeOverSkills). left says what of its
 // folder in ~/.agents/skills couldn't be taken away after a whole copy
-// was made.
-func takeOver(l *Library, found *[]FoundSkill, ts []*Target, name string, agents []string, direct bool) (left string, err error) {
+// was made. The agents it is ticked for are those importSkill and
+// handOver give it: the ones that had it, and no more.
+func takeOver(l *Library, found *[]FoundSkill, ts []*Target, name string, direct bool) (left string, err error) {
 	i := slices.IndexFunc(*found, func(f FoundSkill) bool { return f.Name == name })
 	if i < 0 {
 		return "", fmt.Errorf("no agent has a skill called %s that the library hasn't", name)
@@ -122,24 +119,7 @@ func takeOver(l *Library, found *[]FoundSkill, ts []*Target, name string, agents
 	if err != nil {
 		return "", err
 	}
-	s := l.skill(name)
-	if s == nil {
-		return left, nil
-	}
-	if len(agents) > 0 {
-		// the agents that read ~/.agents/skills had it unasked (handOver
-		// ticks them), which is what taking it over ends: the user's usual
-		// agents get it, and those that had it in their own folder keep
-		// it. One with another skill by that name keeps its own.
-		give := slices.Concat(f.Agents, f.Copies)
-		for _, a := range agents {
-			if !slices.Contains(f.Others, a) {
-				give = append(give, a)
-			}
-		}
-		s.Agents = slices.Compact(slices.Sorted(slices.Values(give)))
-	}
-	if direct {
+	if s := l.skill(name); s != nil && direct {
 		s.Router = SkillDirect
 	}
 	return left, nil

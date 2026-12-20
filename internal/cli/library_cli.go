@@ -54,7 +54,7 @@ const libraryUsage = `magpie library                     what the library gives 
                                      there keep them, ticked, and you can turn each off
   magpie library skill hand-back <name>  …and back into ~/.agents/skills, where those agents read it whatever is ticked
   magpie library skill take-over <name…>|--new   bring skills found in the agents into the library, out of ~/.agents/skills too:
-                                     each goes to the agents that had it and the agents most skills are ticked for
+                                     each stays with the agents that had it
   magpie library skill rm <name> [--no-backup]   (skills are installed from the app's Library page)
                                      its folder goes to magpie's backups; --no-backup deletes it (a folder of yours it links to stays)
   magpie library skill rm --all [--yes] [--no-backup]   every skill out of the library and the agents (asks first; --yes doesn't)

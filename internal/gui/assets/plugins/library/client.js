@@ -11689,13 +11689,16 @@ magpie.plugin("library", (ctx) => {
 
   // The new skills found in the agents taken over at once (newFoundPart):
   // one that couldn't be is said, and the others are taken over all the
-  // same.
-  async function takeOverFound(names, agents) {
+  // same. Each stays with the agents that had it (skill_takeover.go), and
+  // the toast names those, as the library has them now.
+  async function takeOverFound(names) {
     try {
       const v = await api("library/skills/take-over", { names });
       take(v);
       const res = v.result || {}, no = res.unimported || [];
       const n = names.length - no.length;
+      const ids = new Set((v.skills || []).filter((s) => names.includes(s.name)).flatMap((s) => s.agents || []));
+      const agents = (v.agents || lib.agents || []).filter((a) => ids.has(a.id)).map((a) => a.name);
       if (no.length) {
         const p = no[0];
         status(t("{name} wasn't brought in: {error}", { name: p.what.replace(/^skill:/, ""), error: p.error }) + (no.length > 1 ? " " + t("(and {n} more)", { n: no.length - 1 }) : ""), "warn", 8000);
@@ -11954,7 +11957,9 @@ magpie.plugin("library", (ctx) => {
   // (qingnianxiaozhe on X: installed with npx skills, a company CLI or an
   // agent's skill-creator): one line, over the install card, to take them
   // over in a click or leave them where they are (skill_takeover.go).
-  // Taken over, each goes to the agents most skills are ticked for.
+  // Taken over, each stays with the agents that had it (jasonidae on X:
+  // it went to the agents most skills are ticked for, "提升到全局"); its
+  // row's chips and All give it to more.
   function newFoundPart() {
     const names = lib.newFoundSkills || [];
     if (lib.partial || !names.length || !lib.skills.length || agentless()) return [];
@@ -11966,19 +11971,16 @@ magpie.plugin("library", (ctx) => {
     const sub = el("div", "sub", names.join(", "));
     sub.title = names.join("\n");
     who.append(sub);
-    const agents = (lib.takeOverAgents || []).map((id) => agentOf(id)?.name).filter(Boolean);
     const leave = button(t("Not now"), "lib-updall lib-leavefound", () => change("skills/leave-found", { names }, ""));
     leave.title = t("Leave them where they are; they stay under In your agents");
     const take = button(t("Take over"), "action lib-updall lib-takeover", async (e, b) => {
       b.classList.add("busy");
       b.textContent = t("Taking over…");
-      await takeOverFound(names, agents);
+      await takeOverFound(names);
       b.classList.remove("busy");
       b.textContent = t("Take over");
     });
-    take.title = agents.length
-      ? t("Move them into the library and give them to {agents}, as most of your skills are", { agents: agents.join(", ") })
-      : t("Move them into the library, for the agents that have them");
+    take.title = t("Move them into the library, for the agents that have them");
     if (lib.skillRouter && lib.takeOverDirect) take.title += " " + t("They skip the skill router, as most of yours do.");
     row.append(glyph(GLYPH.skill), who, leave, take);
     list.append(row);

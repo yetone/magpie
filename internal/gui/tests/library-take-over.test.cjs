@@ -6,14 +6,19 @@
 // and takes them over in one click: it posts their names, the line goes and
 // the toast names the agents they went to. Not now posts them to be left
 // where they are, still on In your agents' part (the Skills tab is in
-// parts, the line on the library's). A clicked button scrolls nothing; in
-// English and Chinese.
+// parts, the line on the library's). A clicked button scrolls nothing.
+// jasonidae on X: "这里的接管仍然会提升到全局": taken over, each skill went
+// to the agents most of the library's skills are ticked for. Now each
+// stays with the agents that had it, so Take over's title says so and the
+// toast names those agents, as the library answers, not Claude Code, which
+// had neither. Chromium and WebKit, every language, 980px and 420px.
 // No backend: the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { strings } = require("./strings.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/qing";
@@ -30,9 +35,21 @@ const lib = (left, taken) => ({
   dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME,
   agents: [agent("claude", "Claude Code"), agent("codex", "Codex"), agent("pi", "Pi")],
   instructions: { agents: [] }, servers: [], foundServers: [], projects: [],
-  skills: [...skills, ...taken.map((f) => ({ name: f.name, description: f.description, agents: ["claude", "codex"] }))],
-  foundSkills: left, newFoundSkills: left.map((f) => f.name), takeOverAgents: ["claude", "codex"],
+  // as the library takes them over: each with the agents that had it
+  skills: [...skills, ...taken.map((f) => ({ name: f.name, description: f.description, agents: f.agents }))],
+  foundSkills: left, newFoundSkills: left.map((f) => f.name),
 });
+
+const I18N = strings().I18N;
+const LANGS = ["en", ...Object.keys(I18N)];
+function tr(lang, key, vars = {}) {
+  let s = key;
+  if (lang !== "en") {
+    assert.equal(typeof I18N[lang][key], "string", `${lang} has no ${JSON.stringify(key)}`);
+    s = I18N[lang][key];
+  }
+  return s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
+}
 
 function server(lang, posts) {
   return async (route) => {
@@ -89,30 +106,36 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     };
     const line = (page) => page.locator("#view-library .lib-newfound-row");
 
-    await t.test("in English: taken over in one click", async () => {
-      const posts = [];
-      const page = await open("en", posts);
-      assert.equal(await line(page).count(), 1);
-      assert.equal((await line(page).locator(".name").textContent()).trim(), "2 new skills in your agents");
-      assert.equal((await line(page).locator(".sub").textContent()).trim(), "grilling, orca-cli");
-      const take = line(page).locator("button.lib-takeover");
-      assert.equal((await take.textContent()).trim(), "Take over");
-      assert.match(await take.getAttribute("title"), /give them to Claude Code, Codex, as most of your skills are/);
-      // it sits over the install card, with room between them
-      const gap = await page.evaluate(() => {
-        const a = document.querySelector("#view-library .lib-newfound").getBoundingClientRect();
-        const b = document.querySelector("#view-library .lib-newfound").nextElementSibling.getBoundingClientRect();
-        return b.top - a.bottom;
+    for (const lang of LANGS) for (const width of [980, 420]) {
+      await t.test(`${lang} at ${width}px: taken over in one click, each with the agents that had it`, async () => {
+        const posts = [];
+        const page = await open(lang, posts, width);
+        assert.equal(await line(page).count(), 1);
+        assert.equal((await line(page).locator(".name").textContent()).trim(), tr(lang, "{n} new skills in your agents", { n: 2 }));
+        assert.equal((await line(page).locator(".sub").textContent()).trim(), "grilling, orca-cli");
+        const take = line(page).locator("button.lib-takeover");
+        assert.equal((await take.textContent()).trim(), tr(lang, "Take over"));
+        assert.equal(await take.getAttribute("title"), tr(lang, "Move them into the library, for the agents that have them"));
+        // it sits over the install card, with room between them, and fits
+        const gap = await page.evaluate(() => {
+          const a = document.querySelector("#view-library .lib-newfound").getBoundingClientRect();
+          const b = document.querySelector("#view-library .lib-newfound").nextElementSibling.getBoundingClientRect();
+          return b.top - a.bottom;
+        });
+        assert.ok(gap >= 8, "room under the line: " + gap);
+        const box = await line(page).boundingBox(), tb = await take.boundingBox();
+        assert.ok(tb.x + tb.width <= box.x + box.width + 0.5, "Take over stays in the row");
+        const before = await scrolled(page);
+        await take.click();
+        await page.waitForTimeout(300);
+        assert.deepEqual(posts, [["take-over", ["grilling", "orca-cli"]]]);
+        assert.equal(await line(page).count(), 0, "the line is gone");
+        // grilling was Codex's and orca-cli Pi's: Claude Code had neither
+        assert.equal((await page.locator("#status").textContent()).trim(), tr(lang, "{n} skills are in the library now, for {agents}", { n: 2, agents: "Codex, Pi" }));
+        assert.equal(await scrolled(page), before, "the click scrolls nothing");
+        await page.context().close();
       });
-      assert.ok(gap >= 8, "room under the line: " + gap);
-      const before = await scrolled(page);
-      await take.click();
-      await page.waitForTimeout(300);
-      assert.deepEqual(posts, [["take-over", ["grilling", "orca-cli"]]]);
-      assert.equal(await line(page).count(), 0, "the line is gone");
-      assert.equal((await page.locator("#status").textContent()).trim(), "2 skills are in the library now, for Claude Code, Codex");
-      assert.equal(await scrolled(page), before, "the click scrolls nothing");
-    });
+    }
 
     await t.test("in Chinese: Not now leaves them", async () => {
       const posts = [];
@@ -130,13 +153,6 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator('#view-library .lib-skillparts .opt[data-seg="found"]').click();
       await page.locator("#view-library .lib-foundhead").waitFor();
       assert.equal(await page.locator("#view-library .lib-found").count(), 2, "they are still under In your agents");
-    });
-
-    await t.test("narrow: the line fits", async () => {
-      const page = await open("de", [], 420);
-      const box = await line(page).boundingBox();
-      const take = await line(page).locator("button.lib-takeover").boundingBox();
-      assert.ok(take.x + take.width <= box.x + box.width + 0.5, "Take over stays in the row");
     });
 
     assert.deepEqual(errors, []);

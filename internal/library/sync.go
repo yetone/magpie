@@ -801,12 +801,12 @@ type View struct {
 	// has a skill of too, which FoundSkills leaves out (skill_samename.go)
 	SameNameSkills []SameNameSkill `json:"sameNameSkills,omitempty"`
 	// NewFoundSkills are the names of those the page offers to take over
-	// in one click, and TakeOverAgents and TakeOverDirect what each is
-	// given then besides the agents that had it (skill_takeover.go)
+	// in one click, and TakeOverDirect whether each is kept out of the
+	// skill router then; each stays with the agents that had it
+	// (skill_takeover.go)
 	NewFoundSkills []string `json:"newFoundSkills,omitempty"`
 	// FoundSkip are the agents left out of FoundSkills (Library.FoundSkip)
 	FoundSkip      []string `json:"foundSkip,omitempty"`
-	TakeOverAgents []string `json:"takeOverAgents,omitempty"`
 	TakeOverDirect bool     `json:"takeOverDirect,omitempty"`
 	// NewSkills are skills a check found its skills' repositories, or
 	// the folders they were added from, to have beside them since, to
@@ -1256,7 +1256,7 @@ func readView(problems []Problem, kind readKind) (*View, error) {
 	v.FoundSkills = foundSkills(l)
 	v.SameNameSkills = sameNameSkills(l)
 	v.NewFoundSkills = l.newFound(v.FoundSkills)
-	v.TakeOverAgents, v.TakeOverDirect = l.takeOverDefaults()
+	v.TakeOverDirect = l.takeOverDirect()
 	return v, nil
 }
 
