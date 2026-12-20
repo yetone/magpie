@@ -50,13 +50,15 @@ var boundAt = lazyre.New(`messages\.(\d+)\.content\.(\d+)`)
 // more refusal.
 const thinkingRefusedMost = 1 << 14
 
-// thinkingOwner is who a refusal is remembered for: the provider, and the
-// account signed in to it.
-func thinkingOwner(p provider.Provider) string {
+// thinkingOwner is who a refusal is remembered for: the provider, the
+// account signed in to it, and the upstream model. Including the model
+// keeps a shared multi-model relay's Gemini refusal from stripping
+// DeepSeek's or Claude's own thinking when routing switches back (#10564).
+func thinkingOwner(p provider.Provider, model string) string {
 	if p.Account != nil {
-		return p.ID + "\x00" + p.Account.User
+		return p.ID + "\x00" + p.Account.User + "\x00" + model
 	}
-	return p.ID
+	return p.ID + "\x00" + model
 }
 
 // thinkingKey names a thinking or redacted_thinking block by its
@@ -103,7 +105,7 @@ func (s *Server) withoutRefusedThinking(p provider.Provider, body []byte) []byte
 	if !bodyHas(body, `thinking"`) {
 		return body
 	}
-	owner := thinkingOwner(p)
+	owner := thinkingOwner(p, modelOf(body))
 	s.mu.Lock()
 	none := len(s.refusedThinking) == 0
 	s.mu.Unlock()
@@ -212,7 +214,8 @@ func thinkingSent(ctx context.Context) []byte {
 // any such block was sent, recorded before or not: the next try leaves
 // them out, so asking again goes otherwise.
 func (s *Server) refuseBoundThinking(ctx context.Context, p provider.Provider, errBody, body []byte) (again bool) {
-	if !boundRefusal.Match(errBody) && !signatureRefused.Match(wordsOf(errBody)) {
+	words := wordsOf(errBody)
+	if !boundRefusal.Match(words) && !signatureRefused.Match(words) {
 		return false
 	}
 	sent := thinkingSent(ctx)
@@ -223,7 +226,7 @@ func (s *Server) refuseBoundThinking(ctx context.Context, p provider.Provider, e
 	// from the block named, or from the start when it names none, or one
 	// that isn't a thinking block in what was sent
 	fromM, fromB := 0, 0
-	if at := boundAt.FindSubmatch(errBody); at != nil {
+	if at := boundAt.FindSubmatch(words); at != nil {
 		m, _ := strconv.Atoi(string(at[1]))
 		b, _ := strconv.Atoi(string(at[2]))
 		if m < len(msgs) {
@@ -232,7 +235,7 @@ func (s *Server) refuseBoundThinking(ctx context.Context, p provider.Provider, e
 			}
 		}
 	}
-	owner := thinkingOwner(p)
+	owner := thinkingOwner(p, modelOf(sent))
 	var keys []string
 	for mi := fromM; mi < len(msgs); mi++ {
 		for bi, b := range msgs[mi].Get("content").Array() {

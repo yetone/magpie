@@ -44,7 +44,10 @@ func (c *boundClaude) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for bi, blk := range m.Get("content").Array() {
 			if blk.Get("type").String() == "thinking" && slices.Contains(c.foreign, blk.Get("signature").String()) {
 				w.WriteHeader(400)
-				msg := fmt.Sprintf(c.said, mi, bi)
+				msg := c.said
+				if strings.Contains(msg, "%") {
+					msg = fmt.Sprintf(msg, mi, bi)
+				}
 				e, _ := json.Marshal(map[string]any{"type": "error", "error": map[string]any{"type": "invalid_request_error", "message": msg}})
 				w.Write(e)
 				return
@@ -303,5 +306,96 @@ func TestThoughtSignatureRefusalLeavesOutThinking(t *testing.T) {
 	postProto(t, s, "/v1/messages", body)
 	if sent = up.sent(); len(sent) != 3 {
 		t.Fatalf("second turn asked %d total times, want 3 (no repeat 400)", len(sent))
+	}
+}
+
+// On a single Anthropic-compatible relay serving both Gemini and DeepSeek
+// (#10564), a thought-signature refusal from relay/gemini-model is remembered
+// for gemini-model alone: switching back to relay/deepseek-model still sends
+// DeepSeek's own thinking block. JSON-escaped refusal text (\uXXXX) is
+// matched the same way.
+func TestThoughtSignatureRefusalScopedPerModelOnSharedRelay(t *testing.T) {
+	fresh(t)
+	var mu sync.Mutex
+	var seen []struct {
+		model string
+		sigs  []string
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		model := gjson.GetBytes(b, "model").String()
+		sigs := signatures(string(b))
+		mu.Lock()
+		seen = append(seen, struct {
+			model string
+			sigs  []string
+		}{model: model, sigs: sigs})
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if model == "gemini-model" && slices.Contains(sigs, "ds-sig-1") {
+			w.WriteHeader(400)
+			// JSON-escaped \u0020 inside "Invalid thought signature."
+			io.WriteString(w, `{"type":"error","error":{"type":"invalid_request_error","message":"Invalid\u0020thought signature."}}`)
+			return
+		}
+		io.WriteString(w, `{"id":"msg_1","type":"message","role":"assistant","model":"`+model+`","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`)
+	}))
+	t.Cleanup(srv.Close)
+	if err := provider.Save(provider.Provider{
+		ID:        "relay",
+		Name:      "Relay",
+		Key:       "k",
+		Anthropic: srv.URL,
+		Models:    []string{"gemini-model", "deepseek-model"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	reqFor := func(model string) string {
+		raw, err := json.Marshal(map[string]any{
+			"model":      model,
+			"max_tokens": 1024,
+			"thinking":   map[string]any{"type": "adaptive"},
+			"messages": []map[string]any{
+				{"role": "user", "content": "what is 3+3?"},
+				{
+					"role": "assistant",
+					"content": []map[string]any{
+						{"type": "thinking", "thinking": "3+3=6", "signature": "ds-sig-1"},
+						{"type": "text", "text": "6"},
+					},
+				},
+				{"role": "user", "content": "continue"},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+
+	// Gemini refuses DeepSeek's thinking block, then succeeds on retry without it.
+	postProto(t, s, "/v1/messages", reqFor("relay/gemini-model"))
+	// Next Gemini turn leaves it out on the first try.
+	postProto(t, s, "/v1/messages", reqFor("relay/gemini-model"))
+	// Switching back to DeepSeek on the SAME relay keeps DeepSeek's own thinking block.
+	postProto(t, s, "/v1/messages", reqFor("relay/deepseek-model"))
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(seen) != 4 {
+		t.Fatalf("upstream saw %d requests, want 4: %+v", len(seen), seen)
+	}
+	if seen[0].model != "gemini-model" || !slices.Equal(seen[0].sigs, []string{"ds-sig-1"}) {
+		t.Errorf("req 0 = %+v, want gemini-model with ds-sig-1", seen[0])
+	}
+	if seen[1].model != "gemini-model" || len(seen[1].sigs) != 0 {
+		t.Errorf("req 1 = %+v, want gemini-model retry without thinking", seen[1])
+	}
+	if seen[2].model != "gemini-model" || len(seen[2].sigs) != 0 {
+		t.Errorf("req 2 = %+v, want second gemini-model turn without thinking on first try", seen[2])
+	}
+	if seen[3].model != "deepseek-model" || !slices.Equal(seen[3].sigs, []string{"ds-sig-1"}) {
+		t.Errorf("req 3 = %+v, want deepseek-model on same relay to keep ds-sig-1", seen[3])
 	}
 }

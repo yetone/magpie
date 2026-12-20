@@ -9799,7 +9799,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			// (#7935): asked again without, and so from then on
 			s.markUnfit(p.ID, googleFieldsRefused(model), proto)
 		}
-		if signatureRefused.Match(b) || google {
+		if signatureRefused.Match(wordsOf(b)) || google {
 			bare := geminiBodySignatures(body, p.ID, false)
 			if google {
 				bare = withoutGoogleExtra(body)
@@ -12051,7 +12051,7 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 				continue
 			}
 		}
-		if res.StatusCode == http.StatusBadRequest && (signaturesReach(p, to, model) || to == provider.Chat && signsOwn(req, p.ID)) && signatureRefused.Match(b) {
+		if res.StatusCode == http.StatusBadRequest && (signaturesReach(p, to, model) || to == provider.Chat && signsOwn(req, p.ID)) && signatureRefused.Match(wordsOf(b)) {
 			// a signature Google won't take (a client changed it, or
 			// another provider gave it before magpie noted whose it was):
 			// the calls waved through instead, for this request
