@@ -79,6 +79,34 @@ window.agentAboutPanel = function (a) {
     l.append(...parts);
     return l;
   };
+  // Link-imported agent with a gateway-backed model list (Cindy, #10918):
+  // show the same Model list chips + Pick button as OpenBot / Codex once added,
+  // plus the re-import link so the user can re-send the updated endpoint anytime.
+  if (a.import && a.added && listsMenu(a) && a.models) {
+    const chips = line();
+    chips.classList.add("ag-chips");
+    for (const g of a.models.by || []) {
+      const c = el("span", "ag-chip");
+      if (g.icons?.length) c.append(optionIcon({ icons: g.icons }));
+      else if (g.icon) c.append(icon(g.icon));
+      c.append(el("span", "", g.name === ROUTING_GROUPS ? t(g.name) : g.name), el("span", "n", String(g.n)));
+      chips.append(c);
+    }
+    const hidden = a.models.listed - a.models.shown;
+    if (hidden > 0) chips.append(el("span", "ag-hint", t("{n} hidden", { n: hidden })));
+    const pick = el("button", "ag-quiet");
+    pick.type = "button";
+    pick.append(el("span", "", t("Pick")), el("span", "chev", svg(CHEV_R, 10, 1.6)));
+    pick.onclick = (ev) => openAgentModels(a, pick, ev);
+    holdAgentModels(a, pick);
+    chips.append(pick);
+    kv(t("Model list"), chips);
+    if (!a.noNames) {
+      const v = kv(t("Provider in model names")), put = () => v.append(line(agentSuffixPick(a)));
+      window.agentSuffixPick ? put() : import("./agentsuffix.js").then(put, () => {});
+    }
+    kv(t("Import link"), line(importButton(a)));
+  }
   window.agentAboutRows(a, kv, line);
   return box;
 };

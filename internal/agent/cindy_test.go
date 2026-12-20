@@ -24,8 +24,8 @@ func TestCindyLink(t *testing.T) {
 		Kind, Name, ID string
 		Auth           struct{ Method, APIKey string }
 		Endpoints      []struct {
-			Protocol, BaseURL string
-			Targets           []string
+			Protocol, BaseURL, ModelsURL string
+			Targets                      []string
 		}
 	}
 	if err := json.Unmarshal(b, &p); err != nil {
@@ -34,8 +34,19 @@ func TestCindyLink(t *testing.T) {
 	if p.Kind != "custom" || p.ID != "magpie" || p.Auth.Method != "apiKey" || p.Auth.APIKey != "magpie-cindy" || len(p.Endpoints) != 3 {
 		t.Fatalf("payload = %+v", p)
 	}
-	if p.Endpoints[0].BaseURL != "http://127.0.0.1:3425" || p.Endpoints[1].BaseURL != "http://127.0.0.1:3425/v1" {
+	wantBase := "http://127.0.0.1:3425/agent/cindy"
+	wantV1 := wantBase + "/v1"
+	wantModels := wantV1 + "/models"
+	if p.Endpoints[0].BaseURL != wantBase || p.Endpoints[1].BaseURL != wantV1 || p.Endpoints[2].BaseURL != wantV1 {
 		t.Fatalf("endpoints = %+v", p.Endpoints)
+	}
+	for i, ep := range p.Endpoints {
+		if ep.ModelsURL != wantModels {
+			t.Fatalf("endpoint[%d].ModelsURL = %q, want %q", i, ep.ModelsURL, wantModels)
+		}
+	}
+	if a := cindy(); !a.ListsModels {
+		t.Fatal("cindy().ListsModels = false, want true")
 	}
 }
 

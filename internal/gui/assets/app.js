@@ -1799,8 +1799,10 @@ function connectRow(a, row, who, { fields, extras, fieldBtn, sw, kind }) {
     off.title = t("Add a key or a subscription first; then there are models to connect");
     row.append(add, off);
   } else if (kind === "link") {
-    // its link where a model stands, the switch's room kept (the owner)
-    const b = importButton(a);
+    // its link where a model stands, the switch's room kept (the owner);
+    // once added, an agent whose menu reads /v1/models (Cindy, #10918) shows
+    // its model picker here, and keeps the import link in Details
+    const b = a.added && listsMenu(a) && a.models ? menuButton(a) : importButton(a);
     b.classList.add("ag-start");
     row.append(b, el("span", "ag-conn-gap"));
   } else row.append(el("span", "ag-cant", t("Can't connect")));
@@ -3587,7 +3589,7 @@ async function openAgentModels(a, anchor, ev) {
     else if (me.anchor.classList.contains("ag-menu")) {
       fillMenuButton(me.anchor, a);
       const row = me.anchor.closest(".row.agent");
-      for (const said of row?.querySelectorAll(".ag-st.on .ag-st-t, .ag-conn-said") || []) said.textContent = connectSaid(a);
+      if (a.wired) for (const said of row?.querySelectorAll(".ag-st.on .ag-st-t, .ag-conn-said") || []) said.textContent = connectSaid(a);
       row?.querySelector(".ag-sum .vt")?.replaceChildren(menuSaid(count));
     } else renderAgents();
     // shown only its picks, the ones ticked are what is sent: a model that
