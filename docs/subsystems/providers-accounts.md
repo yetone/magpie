@@ -1061,14 +1061,27 @@ A Vercel AI Gateway key's card is the team's AI Gateway credits left, in
 dollars, from `GET https://ai-gateway.vercel.sh/v1/credits` with the key
 as Bearer (leon38998 on Discord). Its amounts come as strings; a reply
 without a `balance` that reads as a number is an error, never $0. When the
-team has a Token Pass, its `token_pass.remaining` is told under the figure
-as *Token Pass*, since the balance leaves it out and Vercel spends the
-pass first; no pass, or a `remaining` Vercel couldn't read (null), adds
-nothing. It is the team's, so every key of one team shows the same
-(`balanceAccountWide`). Before, the preset being a relay's, its key was
-probed at relay balance paths and showed no card.
-[`readVercelCredits`, `readVercelSplit`](../../internal/provider/balance.go),
-`TestVercelAIGatewayBalance`, `TestReadVercelCredits`.
+team has a Token Pass, the same reply's `token_pass` is told as two
+windows beside the balance (tmr11235 on X), which leaves the pass out:
+*Token Pass · 5 hours*, the fixed window's `window.used` of its
+`window.limit` in dollars with `window.resets_at` as its end, and *Token
+Pass · Month*, `remaining` left with `resets_at` as when it starts again.
+A 5-hour window not running (`used` "0", its times null) is told at 0
+spent with no end; one read after its end at 0, as the next request
+starts a new one. Token Pass Plus (no `window`), a `remaining` Vercel
+couldn't read (null), or no pass leave the window out, never a zero. Both
+are `Aside`, since a standard key spends the credits once either is used
+up, and `Apart`: their dollars are the pass's, so a balance that matches
+one (both $0.00) is never taken for it (`BalanceRepeated`,
+`balanceRepeated`). Display only: routing doesn't read them
+(`readsKeyWindows`); a key scoped to Token Pass is refused
+`/v1/credits` (403) and has no card. Before, the pass's `remaining` was a
+*Token Pass* line under the balance with no reset. It is the team's, so
+every key of one team shows the same (`balanceAccountWide`).
+[`readVercelCredits`, `readVercelPass`](../../internal/provider/balance.go),
+`TestVercelAIGatewayBalance`, `TestReadVercelCredits`, `TestReadVercelPass`,
+`TestVercelBalanceNotTheTokenPass`,
+[balance-repeated.test.cjs](../../internal/gui/tests/balance-repeated.test.cjs).
 
 Allowance readings are kept by provider, lowercased account and window in
 `quota-history.json` ([`quota_history.go`](../../internal/provider/quota_history.go)),

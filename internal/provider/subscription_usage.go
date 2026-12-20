@@ -133,6 +133,12 @@ type QuotaWindow struct {
 	Span  time.Duration `json:"-"`
 	Model string        `json:"-"`
 	Aside bool          `json:"aside,omitempty"`
+	// Apart is set on a window whose money is not the card's Balance,
+	// though it is in the same currency: Vercel's Token Pass, in dollars
+	// beside the team's AI Gateway credits (readVercelPass). Its left is
+	// never taken for the balance told twice (BalanceRepeated, and
+	// balanceRepeated in plugins/usage/page.js).
+	Apart bool `json:"apart,omitempty"`
 	// Group is set on a custom provider's quota group (quota_groups.go),
 	// and AlertAt on one with an alert share of its own, which the usage
 	// alert tells it at in place of Settings' (dueAlerts).

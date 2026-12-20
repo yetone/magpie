@@ -208,6 +208,10 @@ type QuotaSpan struct {
 	// (QuotaWindow.Aside): WorkBuddy's plan and extra credits beside its
 	// Total credits, which does
 	Aside bool `json:"aside,omitempty"`
+	// Apart: the window's money is not the card's balance, though in the
+	// same currency (QuotaWindow.Apart): Vercel's Token Pass beside its
+	// AI Gateway credits. Its left is never the balance told twice.
+	Apart bool `json:"apart,omitempty"`
 	// Credits: the account goes on past the window once it is used up, on
 	// credits it holds (QuotaWindow.Credits): a ChatGPT account's bought
 	// credits, a Kiro account's bonus credits. Used at 100 then doesn't
@@ -295,7 +299,7 @@ func cardsReport(subs, plans, balances []SubscriptionQuota, now time.Time, holds
 			for _, w := range PooledWindows(q.Windows) {
 				s := QuotaSpan{Unlimited: w.Unlimited, Name: w.Name, Used: w.Used, Remaining: max(0, 100-w.Used), ResetsAt: w.ResetsAt, NotReadSince: w.NotReadSince, Display: w.Display, Text: w.Text, Lane: w.Lane,
 					Amount: w.Amount, Limit: w.Limit, Unit: w.Unit, Pool: w.Pool, RunsOutAt: w.RunsOutAt, RunsOut: w.RunsOut, Outlasts: w.Outlasts, Free: w.Free, Balance: w.Balance, BalanceText: w.BalanceText, Marker: w.Marker,
-					Spent: w.Spent, SpentSince: w.SpentSince, Holds: w.Holds, HoldsWhy: w.HoldsWhy, Spend: w.Spend, SpendWhy: w.SpendWhy, Aside: w.Aside, Credits: w.Credits, Group: w.Group}
+					Spent: w.Spent, SpentSince: w.SpentSince, Holds: w.Holds, HoldsWhy: w.HoldsWhy, Spend: w.Spend, SpendWhy: w.SpendWhy, Aside: w.Aside, Apart: w.Apart, Credits: w.Credits, Group: w.Group}
 				if s.ResetsAt == nil && w.ResetSecs > 0 {
 					t := now.Add(time.Duration(w.ResetSecs) * time.Second)
 					s.ResetsAt = &t

@@ -771,6 +771,9 @@ function balanceRepeated(q, ws = q.windows) {
   return (ws || []).some((w) => {
     // requests left are never money (OpenRouter's free models, #4599)
     if (cur && w.unit === "requests") return false;
+    // other money in the same currency: Vercel's Token Pass beside its
+    // AI Gateway credits (QuotaWindow.Apart)
+    if (w.apart) return false;
     const left = w.balance ?? (w.limit > 0 && !w.text && !w.unlimited ? w.limit - (w.amount || 0) : NaN);
     return Math.abs(left - n) <= near && (!cur || !money.includes(w.unit) || w.unit === cur);
   });

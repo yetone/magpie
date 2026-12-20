@@ -81,7 +81,7 @@ func balanceSourceOf(p Provider) (balanceSource, bool) {
 		case "openrouter.ai":
 			return balanceSource{openRouterCredits, readOpenRouter, "", nil, readOpenRouterSplit, nil}, true
 		case "ai-gateway.vercel.sh":
-			return balanceSource{"https://ai-gateway.vercel.sh/v1/credits", readVercelCredits, "", vercelScoped, readVercelSplit, nil}, true
+			return balanceSource{vercelCreditsURL, readVercelCredits, "", vercelScoped, nil, nil}, true
 		case "api.siliconflow.cn":
 			return balanceSource{"https://api.siliconflow.cn/v1/user/info", readSiliconFlow("¥"), "", siliconFlowGone("https://cloud.siliconflow.cn", " (余额充值 → 代金券)"), nil, nil}, true
 		case "api.siliconflow.com":
@@ -526,9 +526,6 @@ const (
 	// SplitGrants is a part the vendor's API doesn't tell: OpenRouter's
 	// grants (readOpenRouterSplit), with no amount and why as its Error
 	SplitGrants = "Grants not included"
-	// SplitTokenPass is Vercel's Token Pass credit, spent before the
-	// balance and not in it (readVercelSplit): a product's name, as is
-	SplitTokenPass = "Token Pass"
 )
 
 // SplitWords is a balance's split on one line, in English, for the TUI
@@ -556,7 +553,8 @@ func SplitWords(split []BalancePart) string {
 // provider's balance beside the quota group read from it; Copilot's
 // premium requests): a window's Limit less its Amount, or a wallet
 // window's Balance, at the balance's decimals and in its currency when
-// both name one. The TUI leaves such a balance out, as the GUI does
+// both name one; never a window told Apart. The TUI leaves such a
+// balance out, as the GUI does
 // (balanceRepeated, plugins/usage/page.js); routing reads it as before.
 func BalanceRepeated(q SubscriptionQuota) bool {
 	m := balanceFigure.FindStringSubmatch(q.Balance)
@@ -570,6 +568,9 @@ func BalanceRepeated(q SubscriptionQuota) bool {
 	near := 0.5/math.Pow(10, float64(len(m[3]))) + 1e-9
 	cur := map[string]string{"$": "USD", "¥": "CNY", "€": "EUR", "£": "GBP"}[strings.TrimSpace(m[1]+m[4])]
 	for _, w := range q.Windows {
+		if w.Apart {
+			continue // other money in the same currency (Token Pass)
+		}
 		left := math.NaN()
 		if w.Balance != nil {
 			left = *w.Balance
@@ -735,16 +736,34 @@ func readOpenRouterFreeDaily(b []byte, now time.Time) (QuotaWindow, bool) {
 }
 
 // vercelCredits is Vercel AI Gateway's /v1/credits, asked with the key as
-// Bearer (vercel.com/docs/ai-gateway/sdks-and-apis/rest-api, Credits;
-// leon38998 on Discord): {"balance":"95.50","token_pass":{"remaining":
-// "12.34","resets_at":"2026-12-01T00:00:00.000Z"},"total_used":"4.50"},
+// Bearer (vercel.com/docs/ai-gateway/sdks-and-apis/rest-api, "Check
+// credit balance", as of 2026-12-17; leon38998 on Discord):
+//
+//	{"balance":"95.50","token_pass":{"remaining":"12.34",
+//	 "resets_at":"2026-12-01T00:00:00.000Z","window":{"limit":"4.00",
+//	 "used":"1.25","started_at":"2026-11-15T12:00:00.000Z",
+//	 "resets_at":"2026-11-15T17:00:00.000Z"}},"total_used":"4.50"}
+//
 // its amounts in US dollars and as strings. balance is what is left of
-// the team's AI Gateway credits, Token Pass credit not in it; token_pass
-// is null with no pass, and its remaining null when Vercel can't read it.
+// the team's AI Gateway credits, Token Pass credit not in it. token_pass
+// is null with no pass; its remaining is the month's credit left, null
+// when Vercel can't read it, and resets_at when that credit starts again.
+// window is the pass's fixed 5-hour window: limit the most one window
+// spends (20% of the month's grant), used what this one has, "0" with
+// none running, when started_at and resets_at are null. It is null on
+// Token Pass Plus, which has no 5-hour windows, and on a pass with no
+// window limit.
 type vercelCredits struct {
 	Balance   any `json:"balance"`
 	TokenPass *struct {
-		Remaining any `json:"remaining"`
+		Remaining any     `json:"remaining"`
+		ResetsAt  *string `json:"resets_at"`
+		Window    *struct {
+			Limit     any     `json:"limit"`
+			Used      any     `json:"used"`
+			StartedAt *string `json:"started_at"`
+			ResetsAt  *string `json:"resets_at"`
+		} `json:"window"`
 	} `json:"token_pass"`
 }
 
@@ -778,12 +797,23 @@ func readVercelCredits(b []byte) (string, error) {
 	return money("$", v), nil
 }
 
-// readVercelSplit is the Token Pass credit left beside the balance, which
-// leaves it out: Vercel spends the pass first and the credits after it
-// (vercel.com/docs/ai-gateway/token-pass: when the pass's credit runs
-// out, requests "fall back to your AI Gateway credits"). No pass, or a
-// remaining Vercel couldn't read, adds nothing.
-func readVercelSplit(b []byte) []BalancePart {
+// Token Pass's windows on a Vercel key's card: its 5 hours and its month.
+const (
+	vercelPassWindow = "Token Pass · 5 hours"
+	vercelPassMonth  = "Token Pass · Month"
+)
+
+// readVercelPass is the team's Token Pass as windows beside its AI
+// Gateway credits (tmr11235 on X): the 5-hour window's dollars spent of
+// its limit, with when it ends, and the month's credit left, with when it
+// starts again. Both are Aside, since a standard key spends the credits
+// once either is used up (vercel.com/docs/ai-gateway/token-pass, "Use AI
+// Gateway credits after limits"), and Apart, their dollars being the
+// pass's and not the balance's. No pass adds nothing; a figure Vercel
+// can't read (a null remaining, a window with no limit) leaves its window
+// out, never a zero. A 5-hour window not running yet is told at 0 spent,
+// with no end: it starts at the next request.
+func readVercelPass(b []byte, now time.Time) []QuotaWindow {
 	if _, err := readVercelCredits(b); err != nil {
 		return nil
 	}
@@ -791,12 +821,52 @@ func readVercelSplit(b []byte) []BalancePart {
 	if json.Unmarshal(b, &r) != nil || r.TokenPass == nil {
 		return nil
 	}
-	v, ok := number(r.TokenPass.Remaining)
-	if !ok || math.IsInf(v, 0) || math.IsNaN(v) {
-		return nil
+	finite := func(x any) (float64, bool) {
+		v, ok := number(x)
+		return v, ok && !math.IsInf(v, 0) && !math.IsNaN(v)
 	}
-	return []BalancePart{{Label: SplitTokenPass, Text: money("$", v)}}
+	when := func(s *string) *time.Time {
+		if s == nil {
+			return nil
+		}
+		t, err := time.Parse(time.RFC3339Nano, *s)
+		if err != nil {
+			return nil
+		}
+		return &t
+	}
+	var ws []QuotaWindow
+	if w := r.TokenPass.Window; w != nil {
+		limit, okL := finite(w.Limit)
+		used, okU := finite(w.Used)
+		if okL && okU && limit > 0 {
+			used = max(0, used)
+			q := QuotaWindow{Name: vercelPassWindow, Span: vercelPassSpan, Amount: math.Round(used*100) / 100, Limit: limit, Unit: "USD",
+				Used: min(100, used/limit*100), Aside: true, Apart: true}
+			if end := when(w.ResetsAt); end != nil && end.After(now) {
+				q.ResetsAt = end
+				q.StartsAt = when(w.StartedAt)
+			} else if end != nil {
+				// read after it ended: a new one starts at the next request
+				q.Amount, q.Used = 0, 0
+			}
+			ws = append(ws, q)
+		}
+	}
+	if left, ok := finite(r.TokenPass.Remaining); ok {
+		left = math.Round(max(0, left)*100) / 100
+		q := QuotaWindow{Name: vercelPassMonth, Balance: &left, Unit: "USD", Aside: true, Apart: true}
+		if end := when(r.TokenPass.ResetsAt); end != nil && end.After(now) {
+			q.ResetsAt = end
+		}
+		ws = append(ws, q)
+	}
+	return ws
 }
+
+// vercelPassSpan is Token Pass's fixed window, from its first request
+// (vercel.com/docs/ai-gateway/token-pass/billing).
+const vercelPassSpan = 5 * time.Hour
 
 // openRouterNoGrants is why an OpenRouter balance leaves its grants out.
 const openRouterNoGrants = "OpenRouter's API doesn't report grants, so this is the credits purchased less what was used"
@@ -2093,16 +2163,20 @@ func balanceReadMain(ctx context.Context, p Provider, seen *balanceSeen) (amount
 		split = src.split(b)
 	}
 	if err == nil {
-		ws = balanceWindowsOf(ctx, p, src)
+		ws = balanceWindowsOf(ctx, p, src, b)
 	}
 	return amount, nil, split, ws, balanceAccountWide(p, src, b), true, err
 }
 
-// balanceWindowsOf is what a vendor's balance query leaves to another of
-// its reads, told as windows beside the balance once the balance was
-// read: OpenRouter's free models' requests a day. Nothing when that read
-// fails: the balance stands, and the window is unknown, never zero.
-func balanceWindowsOf(ctx context.Context, p Provider, src balanceSource) []QuotaWindow {
+// balanceWindowsOf is what a vendor's balance query tells as windows
+// beside the balance once the balance was read: Vercel's Token Pass from
+// the same reply b, and OpenRouter's free models' requests a day from
+// another of its reads. Nothing when that read fails: the balance
+// stands, and the window is unknown, never zero.
+func balanceWindowsOf(ctx context.Context, p Provider, src balanceSource, b []byte) []QuotaWindow {
+	if src.url == vercelCreditsURL {
+		return readVercelPass(b, time.Now())
+	}
 	if src.url != openRouterCredits || p.BalanceURL != "" {
 		return nil
 	}
@@ -2116,6 +2190,9 @@ func balanceWindowsOf(ctx context.Context, p Provider, src balanceSource) []Quot
 	}
 	return []QuotaWindow{w}
 }
+
+// vercelCreditsURL is Vercel AI Gateway's credits, its Token Pass with them.
+const vercelCreditsURL = "https://ai-gateway.vercel.sh/v1/credits"
 
 // balanceAsk asks u with method as src, p's balance query, is asked: with
 // its token when it has one, else with the key as a chat request carries
