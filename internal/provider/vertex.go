@@ -340,6 +340,8 @@ func vertexTest(q Provider, model string) (string, string) {
 		think = `"thinkingConfig":{"thinkingBudget":128},`
 	case strings.HasPrefix(m, "gemini-2.5"):
 		think = `"thinkingConfig":{"thinkingBudget":0},`
+	case strings.HasPrefix(m, "gemini-helium"):
+		// Gemini 4 Helium takes thinkingLevel, not thinkingBudget (#10871)
 	case vertexGeneration(m) < 3:
 		think = ""
 	}

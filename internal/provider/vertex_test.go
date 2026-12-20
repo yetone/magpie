@@ -1494,6 +1494,7 @@ func TestVertexTestRequest(t *testing.T) {
 		"gemini-4-carbon":        low,
 		"gemini-4-hydrogen":      low,
 		"gemini-4-neon":          low,
+		"gemini-helium":          low,
 		"gemini-3-flash-preview": low,
 		"gemini-2.5-pro":         budget(128),
 		"Gemini-2.5-Pro":         budget(128),

@@ -242,6 +242,9 @@ func (p Provider) test(ctx context.Context) []Result {
 		}
 		cur := model
 		ask := func(a Provider, m string) Result {
+			if proto == CodeAssist && translatedProbe != nil && a.IsPlugin() {
+				return a.testTranslated(p.askedAs(ctx, a), m)
+			}
 			sent := UpstreamName(p, m)
 			url, body := tiny(ctx, a, proto, sent)
 			actx, b := a.tested(p.askedAs(ctx, a), sent, url, body)
@@ -308,7 +311,7 @@ func tiny(ctx context.Context, q Provider, proto Protocol, model string) (url, b
 		model = q.GeminiURLModel(q.modelOf(ctx), model) // its URL names it, nothing else
 	}
 	url, body = tinyBody(q, proto, model)
-	if q.Account != nil && q.Account.Stream && body != "" {
+	if q.Account != nil && q.Account.Stream && body != "" && proto != Gemini {
 		body = strings.TrimSuffix(body, "}") + `,"stream":true}`
 	}
 	if q.OpenCodeShaped(model) && body != "" {

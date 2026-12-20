@@ -11,7 +11,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/catalog"
+
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -425,4 +427,18 @@ func sameThinking(got, want map[string]any) bool {
 	g, _ := json.Marshal(got)
 	w, _ := json.Marshal(want)
 	return string(g) == string(w)
+}
+
+// CodeAssist envelope (used by @ai-sdk/google plugins such as gcp-ai) also
+// rewrites thinkingBudget to thinkingLevel for Gemini 4+ or a refused model.
+func TestGeminiBudgetAsLevelCodeAssist(t *testing.T) {
+	p := provider.Provider{ID: "gcp-ai"}
+	in := []byte(`{"model":"gemini-helium","request":{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingBudget":4096}}}}`)
+	out := geminiBudgetAsLevel(p, provider.CodeAssist, "gemini-helium", "gemini-helium", in, true)
+	if gjson.GetBytes(out, "request.generationConfig.thinkingConfig.thinkingBudget").Exists() {
+		t.Fatalf("thinkingBudget kept in CodeAssist envelope: %s", out)
+	}
+	if got := gjson.GetBytes(out, "request.generationConfig.thinkingConfig.thinkingLevel").String(); got != "low" {
+		t.Fatalf("thinkingLevel = %q, want low (%s)", got, out)
+	}
 }

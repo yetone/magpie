@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -19,7 +20,14 @@ var probeServer = New
 func probeTranslated(ctx context.Context, p provider.Provider, proto provider.Protocol, model string) (int, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel() // the reader stops once the first word is in
-	req := &Request{MaxTokens: 16, Messages: []Message{{Role: "user", Parts: []Part{{Kind: Text, Text: "hi"}}}}}
+	// Enough room past thinking for Gemini thinking models (2.5 Pro's least
+	// budget is 128; 3.x/4/Helium spend 16 tokens in thoughts alone, #10871);
+	// the stream cancels at the first token below. Gemini 3+ is asked low so
+	// it answers quickly with includeThoughts on.
+	req := &Request{MaxTokens: 256, Messages: []Message{{Role: "user", Parts: []Part{{Kind: Text, Text: "hi"}}}}}
+	if geminiGeneration(strings.ToLower(model)) >= 3 {
+		req.Effort = "low"
+	}
 	events, code, msg := probeServer().askTranslated(p, proto, model, http.Header{}, http.Header{})(ctx, req)
 	if events == nil {
 		return code, errors.New(msg)
