@@ -140,7 +140,7 @@ func wallShow(s settings.Settings) int {
 // colour, or the page would read through them as it scrolls under.
 // TestWallOverlaysStayOpaque finds every such rule in the stylesheets.
 var wallOpaque = []string{
-	".dragging", ".thumb", ".qt .qt-sub", ".led-spd thead th", ".heat-grid .wd", ".sess-menu .sc-top",
+	".dragging", ".thumb", ".led-spd thead th", ".heat-grid .wd", ".sess-menu .sc-top",
 	"#view-providers .pv-sel", "#view-groups .rt-gsel", ".mnhead", ".snip-wrap > .copy", ".cc-tip", ".mask-tip", ".action-confirm",
 	".update-hide", ".status.lift", ".ctx-spark .at", ".ctx-tile", ".lib-pickbar", ".lib-ag.profiles .cnt",
 	".msk-ctip", ".msk-hub", ".xq-divider span", ".xq-box", ".xq-bok", ".rt-gedit > .bar", ".rt-cx",
@@ -170,10 +170,16 @@ func wallCSS(s settings.Settings) string {
 	// (the active row pill, dragged row and the card's corner ×) keeps --card;
 	// jump/save highlights (--lit-bg, pm-lit/flash) use a translucent light
 	// green over the picture rather than opaque --green-soft (chen on Discord)
-	fmt.Fprintf(&b, "%[1]s :is(.view,.sidebar .sv-side){--card:color-mix(in srgb,var(--wall-card) %[2]d%%,transparent);--card-2:color-mix(in srgb,var(--wall-card-2) %[2]d%%,transparent);--lit-bg:color-mix(in srgb,var(--green) 24%%,transparent)}\n", body, wallPane)
+	// .qt .qt-sub stays sticky over scrolling table cells without going solid
+	// black: --qt-sub-bg paints translucent --card over fixed --ground, so it
+	// hides cells underneath while matching .qt-wrap pixel for pixel (chen A12).
+	fmt.Fprintf(&b, "%[1]s :is(.view,.sidebar .sv-side){--card:color-mix(in srgb,var(--wall-card) %[2]d%%,transparent);--card-2:color-mix(in srgb,var(--wall-card-2) %[2]d%%,transparent);--qt-sub-bg:linear-gradient(var(--card),var(--card)),var(--ground);--lit-bg:color-mix(in srgb,var(--green) 24%%,transparent)}\n", body, wallPane)
+	// sidebar active pill over wallpaper: soft frosted glass instead of solid
+	// opaque dark/light block (chen on Discord)
+	fmt.Fprintf(&b, "%s.side-nav :is(#nav:not(.hl-on) button[data-view].on,#prefs.on,#nav>.nav-top-hl:not([hidden])){background:color-mix(in srgb,var(--wall-card) 48%%,color-mix(in srgb,var(--fg) 8%%,transparent));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--fg) 14%%,transparent),var(--seg-edge);backdrop-filter:blur(12px) saturate(1.3);-webkit-backdrop-filter:blur(12px) saturate(1.3)}\n", body)
 	fmt.Fprintf(&b, "%s .view :is(%s){--card:var(--wall-card);--card-2:var(--wall-card-2)}\n", body, strings.Join(wallOpaque, ","))
 	if s.Contrast != settings.ContrastNormal {
-		more := fmt.Sprintf("%[1]s{--wall-veil:%[2]s}\n%[1]s :is(.view,.sidebar .sv-side){--card:var(--wall-card);--card-2:var(--wall-card-2);--lit-bg:var(--green-soft)}\n", body, wallVeil(min(show, settings.WallpaperShowSelf)))
+		more := fmt.Sprintf("%[1]s{--wall-veil:%[2]s}\n%[1]s :is(.view,.sidebar .sv-side){--card:var(--wall-card);--card-2:var(--wall-card-2);--lit-bg:var(--green-soft)}\n%[1]s.side-nav :is(#nav:not(.hl-on) button[data-view].on,#prefs.on,#nav>.nav-top-hl:not([hidden])){background:var(--wall-card);box-shadow:var(--seg-edge);backdrop-filter:none;-webkit-backdrop-filter:none}\n", body, wallVeil(min(show, settings.WallpaperShowSelf)))
 		if s.Contrast == "" {
 			more = "@media (prefers-contrast: more){\n" + more + "}\n"
 		}

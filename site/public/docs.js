@@ -212,9 +212,9 @@
     topBtn.title = L.top;
     topBtn.tabIndex = -1;
     topBtn.setAttribute("aria-hidden", "true");
-    topBtn.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3.5M4 7.5 8 3.5l4 4"/></svg>';
+    topBtn.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 3h9M8 13.5V5.5M4.5 9 8 5.5 11.5 9"/></svg>';
     document.body.append(topBtn);
-    let shown = false, prevY = scrollY, raf = 0;
+    let shown = false, prevY = scrollY, raf = 0, animRaf = 0;
     const setShown = (on) => {
       if (on === shown) return;
       shown = on;
@@ -222,18 +222,53 @@
       topBtn.tabIndex = on ? 0 : -1;
       topBtn.setAttribute("aria-hidden", String(!on));
     };
+    const stopTop = () => {
+      if (animRaf) { cancelAnimationFrame(animRaf); animRaf = 0; }
+      window.__magpieScrollingTop = false;
+    };
+    const onUserKey = (e) => {
+      if (window.__magpieScrollingTop && ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key)) stopTop();
+    };
+    for (const ev of ["wheel", "touchstart", "pointerdown"]) addEventListener(ev, stopTop, { passive: true });
+    addEventListener("keydown", onUserKey, { passive: true });
     const update = () => {
       const y = scrollY;
-      const dy = y - prevY;
+      const anchor = window.__magpieAnchorDelta || 0;
+      window.__magpieAnchorDelta = 0;
+      const dy = y - prevY - anchor;
       prevY = y;
       if (y <= 160) setShown(false);
+      else if (window.__magpieScrollingTop) return;
       else if (dy < -4) setShown(true);
       else if (dy > 4) setShown(false);
     };
     addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; update(); }); }, { passive: true });
     topBtn.addEventListener("click", () => {
+      stopTop();
+      const startY = scrollY;
+      if (startY <= 0) return;
       const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-      scrollTo({ top: 0, behavior: reduced ? "instant" : "smooth" });
+      if (reduced) { scrollTo({ top: 0, behavior: "instant" }); return; }
+      // Smooth eased scroll to top bounded well under 3s even on ultra-long
+      // virtualized pages like the contributors wall (chen A14 on Discord).
+      const dur = Math.min(2200, Math.max(320, Math.round(startY * 0.45)));
+      const t0 = performance.now();
+      window.__magpieScrollingTop = true;
+      const step = (now) => {
+        if (!window.__magpieScrollingTop) return;
+        const p = Math.min(1, (now - t0) / dur);
+        const eased = 1 - Math.pow(1 - p, 3);
+        const target = p >= 1 ? 0 : Math.round(startY * (1 - eased));
+        scrollTo({ top: target, behavior: "instant" });
+        if (p < 1 && scrollY > 0) {
+          animRaf = requestAnimationFrame(step);
+        } else {
+          scrollTo({ top: 0, behavior: "instant" });
+          stopTop();
+          setShown(false);
+        }
+      };
+      animRaf = requestAnimationFrame(step);
     });
   })();
 

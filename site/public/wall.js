@@ -445,7 +445,7 @@
       // upward scroll height refinements keep the exact pixel on screen in
       // both Chromium and WebKit without double-correcting.
       let anchorTr = null, anchorBefore = 0;
-      if (allowAnchor && curEnd > curStart) {
+      if (allowAnchor && !window.__magpieScrollingTop && curEnd > curStart) {
         const lo = Math.max(start, curStart), hi = Math.min(end, curEnd);
         for (let k = lo; k < hi; k++) {
           const tr = mounted.get(k);
@@ -533,7 +533,7 @@
       }
       if (anchorTr && anchorTr.isConnected) {
         const delta = anchorTr.getBoundingClientRect().top - anchorBefore;
-        if (Math.abs(delta) >= 0.5) window.scrollBy(0, delta);
+        if (Math.abs(delta) >= 0.5) { window.__magpieAnchorDelta = (window.__magpieAnchorDelta || 0) + delta; window.scrollBy(0, delta); }
       }
     }
 

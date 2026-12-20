@@ -36,7 +36,7 @@ func TestWallpaperShow(t *testing.T) {
 	got := css()
 	for _, want := range []string{
 		"--wall-veil:color-mix(in srgb,var(--bg) 84%,transparent)",
-		":is(.view,.sidebar .sv-side){--card:color-mix(in srgb,var(--wall-card) 40%,transparent);--card-2:color-mix(in srgb,var(--wall-card-2) 40%,transparent);--lit-bg:color-mix(in srgb,var(--green) 24%,transparent)}",
+		":is(.view,.sidebar .sv-side){--card:color-mix(in srgb,var(--wall-card) 40%,transparent);--card-2:color-mix(in srgb,var(--wall-card-2) 40%,transparent);--qt-sub-bg:linear-gradient(var(--card),var(--card)),var(--ground);--lit-bg:color-mix(in srgb,var(--green) 24%,transparent)}",
 		"@supports (color:color-mix(",
 	} {
 		if !strings.Contains(got, want) {
@@ -127,6 +127,9 @@ func TestWallOverlaysStayOpaque(t *testing.T) {
 		"body.window .foot .status:not(:empty):not(.lift)",
 		// a menu is put on body by openProtoMenu, not in a page
 		".proto-menu .pm-item.pm-go",
+		// paints translucent --card over opaque fixed --ground (--qt-sub-bg),
+		// hiding scrolling table cells while matching .qt-wrap (chen A12)
+		".qt .qt-sub",
 	}
 	files, _ := filepath.Glob("assets/*.css")
 	more, _ := filepath.Glob("assets/plugins/*/*.css")

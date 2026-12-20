@@ -1295,7 +1295,7 @@ body.panel .row.pref.flash { border-radius: 10px; }
 .qt th, .qt td { padding: 8px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
 .qt tbody tr:last-child td { border-bottom: 0; }
 .qt th { padding-block: 4px; font-size: 10.5px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--muted); white-space: nowrap; }
-.qt .qt-sub { position: sticky; left: 0; z-index: 1; min-width: 118px; background: var(--card); }
+.qt .qt-sub { position: sticky; left: 0; z-index: 1; min-width: 118px; background: var(--qt-sub-bg, var(--card)); }
 /* a window's bar is one length in every column (chen on Discord: each
    filled its column, and a wide 1 day column drew a longer bar than 7 days) */
 .qt .qt-w { min-width: 116px; width: 15%; }
