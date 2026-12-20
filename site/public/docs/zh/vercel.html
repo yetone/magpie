@@ -196,7 +196,7 @@ magpie codex vercel/openai/gpt-5.5</pre></div>
     <p>Vercel 的 <code>/v1/models</code> 会写出每一行是什么类型，magpie 按它来分：</p>
     <ul><li>聊天模型出现在 Agent 的模型选择里；上下文长度取自 Vercel 给的 <code>context_window</code>。</li><li>生图和视频模型给 magpie 的生图、生成视频用，向量和重排模型走 <code>/v1/embeddings</code> 和 <code>/v1/rerank</code>，语音合成和转写模型走 <code>/v1/audio</code>。</li><li><code>typesafe-ai/jev</code> 和 <code>nace-ai/drex-max-v1.2</code> 等评估模型出现在决策模型和路由分类器的选择中，使用同一供应商的 Key 调用 <code>/v1/decisions</code>，模型填写 <code>vercel/typesafe-ai/jev</code> 或 <code>vercel/nace-ai/drex-max-v1.2</code></li><li>实时语音和 <code>-batch</code> id 不放进同步模型列表</li></ul>
     <h2 id="notes"><a class="anchor" href="#notes">几点说明</a></h2>
-    <ul><li>Vercel AI Gateway 是中转站：它可以和 OpenRouter、厂商自己的账号一起放进路由组，一个失败了，组里的下一个接着回答。</li><li>Vercel 那一行会以美元显示团队的 AI Gateway 额度还剩多少，用这个 Key 读自 <code>/v1/credits</code>；团队订了 Token Pass 时，旁边还会显示 Token Pass 还剩的额度（余额里不含它）。这是整个团队的数字，同一团队的每个 Key 显示的都一样。magpie 的用量页记录每次请求的 Token。</li></ul>
+    <ul><li>Vercel AI Gateway 是中转站：它可以和 OpenRouter、厂商自己的账号一起放进路由组，一个失败了，组里的下一个接着回答。</li><li>Vercel 那一行会以美元显示团队的 AI Gateway 额度还剩多少，用这个 Key 读自 <code>/v1/credits</code>。这是整个团队的数字，同一团队的每个 Key 显示的都一样。magpie 的用量页记录每次请求的 Token。</li><li>团队订了 Token Pass 时，同一个回复还会在卡片上多显示两行，和 AI Gateway 额度分开：<strong>Token Pass · 5 小时</strong>，这 5 小时用了多少美元、上限多少、什么时候结束；<strong>Token Pass · 本月</strong>，本月的 Token Pass 还剩多少、什么时候重新开始。Token Pass Plus 或没有 5 小时上限的套餐，Vercel 不给 5 小时的数据，就没有这一行。</li><li>只限 Token Pass 的 Key 读不到这两行：Vercel 不让它读 <code>/v1/credits</code>（返回 403），所以它没有卡片。Vercel 因 5 小时或本月用完而拒绝它的请求时，供应商页会把它显示为<strong>额度用尽</strong>，直到 Token Pass 重新开始。想看这两行，请用团队的 Key。</li></ul>
 
     <h2 id="faq"><a class="anchor" href="#faq">常见问题</a></h2>
     <h3>magpie 支持 Vercel AI Gateway 吗？</h3>
