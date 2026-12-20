@@ -110,6 +110,9 @@ let providers = null; // { providers, presets, gateway }
 let view = "agents";
 let backTo = null, jumpNext = false; // Back (jumpFrom)
 let showAllAgents = false; // the agents no one has set anything on, folded away
+// the words in the Agents page's search (#agQ, agentsearch.js): while there
+// are any, the list is the agents that say them, folded or not
+let agQuery = "";
 // under them, the ones hidden by hand: a fold of their own, shut until asked
 let showHiddenAgents = false;
 let period = "today"; // usage window
@@ -563,6 +566,9 @@ function renderAgents() {
   }
   const { shown: used, folded } = arrangeAgents();
   if (mode === "panel") $("#ptabN").textContent = state.agents.length || "";
+  agentsBox();
+  const found = !!agQuery && !!self.agentsFound;
+  list.classList.toggle("ag-finding", found);
   const agentRow = (a, inFold) => {
     const row = el("div", "row agent");
     row.dataset.id = a.id;
@@ -833,7 +839,10 @@ function renderAgents() {
   list.classList.toggle("extras", setUp.some((a) => sq(a).length || tierMenu(a) || a.launch));
   // as wide as the row with the most squares
   list.style.setProperty("--extras", Math.max(1, ...setUp.map((a) => sq(a).filter((f) => !grouped(a, f)).length + (tierMenu(a) ? 1 : 0) + (a.launch ? 1 : 0))));
-  if (!folded.length) {
+  $("#agNone").hidden = true;
+  if (found) {
+    agentsFound(list, used, folded, agentRow);
+  } else if (!folded.length) {
     for (const a of used) list.append(agentRow(a));
   } else {
     // the ones in use stay put; the rest unroll beneath them like a scroll
@@ -948,7 +957,7 @@ function renderAgents() {
     list.append(more, fold);
   }
 
-  agentsManageButton(list);
+  if (!found) agentsManageButton(list);
   confirmAsk?.refreshAgents?.();
   paintUpdateAll();
   paintInstalls();
@@ -1907,13 +1916,24 @@ function panelSeveral() {
   return (quotas || []).some((q) => q.user && !q.balance && (seen.has(q.provider) || !seen.add(q.provider)));
 }
 
+// The Agents page's search (#agQ), in the window once the list is long:
+// finding is agentsearch.js's, brought in the first time the box shows
+function agentsBox() {
+  const q = $("#agQ");
+  if (!q) return;
+  q.hidden = mode === "panel" || !agQuery && state.agents.length < 8;
+  q.setAttribute("aria-label", t("Search agents…"));
+  $("#agHead").hidden = q.hidden && !$("#agHead .ra-head");
+  if (!q.hidden && !self.agentsFound) import("./agentsearch.js").catch(() => {});
+}
+
 // agentsLead: above the window's list, what 「接入」 does, said once
 function agentsLead(list) {
   let lead = $("#agentsLead");
   if (!lead) {
     lead = el("div", "ag-lead");
     lead.id = "agentsLead";
-    list.before(lead);
+    ($("#agNone") || list).before(lead);
   }
   lead.replaceChildren();
   // a new user's first view: the Get started card in the welcome's place,
@@ -3007,7 +3027,7 @@ function agentHandle(a, row, inFold) {
   b.title = inFold ? t(isHidden(a) ? "Show {agent}" : "Hide {agent}", { agent: a.name }) : t(a.wired ? "Drag to reorder · click to move, hide or disconnect from magpie" : "Drag to reorder · click to move or hide");
   b.append(icon(a.icon));
   b.onkeydown = (e) => {
-    if (inFold || !e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+    if (inFold || agQuery || !e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
     e.preventDefault();
     const { shown } = arrangeAgents();
     const i = shown.findIndex((x) => x.id === a.id);
@@ -3016,7 +3036,8 @@ function agentHandle(a, row, inFold) {
     $(`#agents .row.agent[data-id="${CSS.escape(a.id)}"] .ag-handle`)?.focus();
   };
   b.onclick = (e) => { if (!b.dataset.dragged) openAgentMenu(b, a, inFold); delete b.dataset.dragged; };
-  if (!inFold) b.onpointerdown = (e) => dragAgent(e, b, row);
+  // a found row has only some of its neighbours in view: no drag among them
+  if (!inFold && !agQuery) b.onpointerdown = (e) => dragAgent(e, b, row);
   return b;
 }
 
@@ -19818,7 +19839,6 @@ const headRoom = new ResizeObserver((es) => { for (const { target: h } of es) if
   }
   setSetTab(setTab);
 }
-
 // Settings' search, and what it finds on the other pages: finder.js,
 // loaded the first time a search runs or the box is focused
 function findSettings() {
@@ -23279,7 +23299,7 @@ if (mode === "window") {
         set("--crumb-max", "none");
         return;
       }
-      const head = $(":is(#view-library .lib-head, #view-plugins .pm-head, #view-settings .set-head, .view .afloat):not([hidden] *)");
+      const head = $(":is(#view-library .lib-head, #view-plugins .pm-head, #view-settings .set-head, #view-agents > .ag-head:not([hidden]), .view .afloat):not([hidden] *)");
       const c = crumb.getBoundingClientRect(), gap = parseFloat(getComputedStyle(crumb).columnGap) || 0;
       const wide = kids.map((e) => (e.tagName === "B" ? e.scrollWidth : e.getBoundingClientRect().width) + gap);
       const whole = Math.ceil(wide.reduce((w, x) => w + x, 0) - (kids.length ? gap : 0));

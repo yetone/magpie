@@ -153,13 +153,13 @@ const read = (page, at) => page.evaluate((at) => {
 // Other computers, the Agents page's second tab: a row under Agents beside
 // the sidebar, else the page's own strip
 async function others(page) {
-  await page.locator("#view-agents > .ra-head .opt").first().waitFor({ state: "attached" });
+  await page.locator("#view-agents .ra-head .opt").first().waitFor({ state: "attached" });
   const name = await page.evaluate(() => t("Other computers"));
   if (await page.evaluate(() => document.body.classList.contains("side-nav"))) await page.locator(".nav-sub .nav-s", { hasText: name }).click();
-  else await page.locator('#view-agents > .ra-head .opt[data-seg="others"]').click();
+  else await page.locator('#view-agents .ra-head .opt[data-seg="others"]').click();
 }
 // the tabs' words, as the strip has them (the sidebar's rows split a count off)
-const tabWords = (page) => page.locator("#view-agents > .ra-head .opt").evaluateAll((bs) => bs.map((b) => b.textContent.trim()));
+const tabWords = (page) => page.locator("#view-agents .ra-head .opt").evaluateAll((bs) => bs.map((b) => b.textContent.trim()));
 
 const tr = (page, lang, k) => page.evaluate(([k, lang]) => (lang === "en" ? k : I18N[lang]?.[k]), [k, lang]);
 
@@ -275,7 +275,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.reload();
         await page.locator("#agents + .remote-agents .ra-row").first().waitFor();
         assert.equal(await page.locator("#agents").isVisible(), false, "opened again on Other computers");
-        await page.locator('#view-agents > .ra-head .opt[data-seg="here"]').click();
+        await page.locator('#view-agents .ra-head .opt[data-seg="here"]').click();
         await page.locator(".row.agent").first().waitFor();
         assert.equal(await page.locator("#agents + .remote-agents").isVisible(), false);
         assert.deepEqual(errors, []);

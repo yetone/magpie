@@ -303,7 +303,7 @@ function places() {
   tabs("library", libIds ? LIB_TABS.filter(([id]) => libIds.has(id)) : LIB_TABS, (id) => `#view-library .lib-tabs .opt[data-seg="${id}"]`);
   tabs("usage", USE_TABS, (id) => `#usageTab .opt[data-seg="${id}"]`);
   // the agents on other computers (remoteagents.js), not in the panel
-  if (mode !== "panel") tabs("agents", [["others", "Other computers"]], (id) => `#view-agents > .ra-head .opt[data-seg="${id}"]`);
+  if (mode !== "panel") tabs("agents", [["others", "Other computers"]], (id) => `#view-agents .ra-head .opt[data-seg="${id}"]`);
   if (pageOn("providers")) {
     for (const p of providers?.providers || []) {
       const name = p.name || p.id;

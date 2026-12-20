@@ -54,14 +54,16 @@ const remoteDevice = (c) => c.via ? c.via : c.fwd ? t("{client} via {proxy}", { 
 // computers, with how many there are. The tab picked is kept; beside the
 // sidebar the tabs are its rows under Agents (app.js navSubs), drawn again
 // here as they change: app.js watches only the pages it knew at start.
-NAV_SUBS.agents = () => $("#view-agents > .ra-head > .lib-tabs");
+NAV_SUBS.agents = () => $("#view-agents .ra-head > .lib-tabs");
 let raTab = "here";
 try { if (localStorage.getItem("magpie.agentsTab") === "others") raTab = "others"; } catch {}
 function agentTabs(page) {
-  let head = page.querySelector(":scope > .ra-head");
+  // in the page's head (#agHead), the search at its end (app.js agentsBox)
+  let head = page.querySelector(".ra-head");
   if (!head) {
     head = el("div", "ra-head");
-    page.prepend(head);
+    (page.querySelector(":scope > .ag-head") || page).prepend(head);
+    self.agentsBox?.();
   }
   const n = page.querySelector(":scope > .remote-agents")?._count || 0;
   const words = [t("This computer"), n ? t("Other computers") + " · " + n : t("Other computers")];
