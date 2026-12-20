@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"net"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/yetone/magpie/internal/access"
@@ -128,6 +129,28 @@ func (p place) keyedV1() string { return keyedV1(p.gw()) }
 func keyedAgentURL(gw, id string) string {
 	gw = strings.TrimRight(gw, "/")
 	return gateway.AgentURL(gw+keyPathAt(gw), id)
+}
+
+// namedAtPath are the agents keyedAgentURL is called for: magpie writes
+// each of them the address that names it, <gateway>/agent/<id>/v1
+// (TestNamedAtPathListsEveryAgentURL keeps the list to the calls).
+var namedAtPath = []string{"craft-agents", "infinitary", "obsidian", "openbot", "popagent", "tinycast"}
+
+// V1 is the /v1 address magpie writes for a, with no key in it: at the
+// gateway as a reaches it (Gateway: a WSL distro's way to it), gw when it
+// has no way of its own, and at the address that names it for an agent
+// magpie gives one (namedAtPath). `magpie models <agent>` prints it: it
+// printed gw's /v1 for every agent, where Infinitary's connection file
+// says /agent/infinitary/v1 (Arobotmaster, #10853).
+func (a *Agent) V1(gw string) string {
+	if a.Gateway != nil {
+		gw = a.Gateway()
+	}
+	gw = strings.TrimRight(gw, "/")
+	if kind, _, _ := strings.Cut(a.ID, "@"); slices.Contains(namedAtPath, kind) {
+		return gateway.AgentURL(gw, kind) + "/v1"
+	}
+	return gw + "/v1"
 }
 
 // sameAddress says u, an address read from an agent's config, is want, one

@@ -510,6 +510,7 @@ func models(args []string) error {
 	bad := provider.FileError() // as in providers: said, not "no models yet"
 	var hidden []provider.Entry
 	agentID := ""
+	v1 := advertisedURL() + "/v1"
 	if len(args) > 0 {
 		q := strings.TrimPrefix(args[0], "--agent=")
 		if q == "--agent" && len(args) > 1 {
@@ -520,6 +521,7 @@ func models(args []string) error {
 			return err
 		}
 		agentID = a.ID
+		v1 = a.V1(advertisedURL()) // the address magpie writes it (#10853)
 		entries, hidden = provider.CatalogFor(agentID)
 	}
 	if _, only := provider.PickedModels(agentID); len(entries) == 0 && agentID != "" && only {
@@ -576,7 +578,7 @@ func models(args []string) error {
 			fmt.Println(faint.Render("    magpie provider models " + p.ID + " +<model> exposes one"))
 		}
 	}
-	fmt.Println(faint.Render("  " + advertisedURL() + "/v1"))
+	fmt.Println(faint.Render("  " + v1))
 	return bad
 }
 

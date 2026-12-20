@@ -390,8 +390,15 @@ pbpaste | magpie provider key deepseek -   # read it from stdin, out of the shel
 magpie provider rm deepseek
 magpie provider budget deepseek day 5    # past $5 a day (week, month; ¥140 in yuan; off) routing passes it over
 magpie models                           # the catalog agents see
+magpie models infinitary                # what one agent is shown, and the address magpie writes it
 magpie claude deepseek/deepseek-chat    # use it
 ```
+
+`magpie models <agent>` ends on the address that agent is given, without
+a key: `/agent/<id>/v1` for an agent an address names (Infinitary,
+OpenBot, Craft Agents, Obsidian, PopAgent, Tinycast), the distro's way to
+the gateway for one in WSL, the gateway's `/v1` otherwise (`Agent.V1`,
+#10853).
 
 A word that starts with `-` and is no flag of magpie's is refused with the
 command's usage, and nothing is written; a flag typed where a name, a key
