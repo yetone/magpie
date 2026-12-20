@@ -57,6 +57,7 @@ func TestSearchAPIKeysTakeTurns(t *testing.T) {
 	took := func() []string { mu.Lock(); defer mu.Unlock(); return slices.Clone(asked) }
 
 	forgetSearchKeys()
+	t.Cleanup(forgetSearchKeys)
 	if said, err := search("tvly-spent, tvly-bad\ntvly-good"); err != nil || !strings.Contains(said, "go1.27.1") {
 		t.Fatalf("spent, bad, good: %q, %v", said, err)
 	}
@@ -120,6 +121,7 @@ func TestSearchKeyOffAndWhyItRests(t *testing.T) {
 	}))
 	defer srv.Close()
 	forgetSearchKeys()
+	t.Cleanup(forgetSearchKeys)
 	if err := provider.SetSearchAPI(provider.SearchAPI{Vendor: "tavily", Key: "tvly-off,tvly-limited,tvly-paygo,tvly-bad,tvly-good", URL: srv.URL, Pick: provider.SearchPickOrder}); err != nil {
 		t.Fatal(err)
 	}

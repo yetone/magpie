@@ -826,6 +826,10 @@ func TestMixedPagesEncodedSlash(t *testing.T) {
 // not overridden. Multi-key failover carries the configured depth to every key.
 func TestTavilySearchDepth(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	// keys rested by an earlier test (tvly-bad, turned away) would be
+	// skipped, and the failover never tried
+	forgetSearchKeys()
+	t.Cleanup(forgetSearchKeys)
 	var mu sync.Mutex
 	var bodies []map[string]any
 	var auths []string
