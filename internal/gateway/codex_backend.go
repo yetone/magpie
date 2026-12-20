@@ -739,13 +739,23 @@ func leadFirst(scope, parent string, cands []candidate, pl planned) ([]candidate
 // are or escaped as \uXXXX, so an item with neither can't have that type.
 // Decoding every item cost a long Codex request about 560 KB each time.
 func hasSealedAgentMessage(body []byte) bool {
+	// every item is a slice of the body: with no agent_message in it, as
+	// written or through an escape, no item can be one, and its input
+	// isn't walked (~0.9 ms a 2 MB Codex turn, asked up to three times)
+	if !mayBeAgentMessage(body) {
+		return false
+	}
 	found := false
-	inputItems(body, func(raw []byte) bool {
+	sealedWalk(body, func(raw []byte) bool {
 		found = mayBeAgentMessage(raw) && sealedAgentItem(raw)
 		return !found
 	})
 	return found
 }
+
+// sealedWalk walks a body's input items for hasSealedAgentMessage; a test
+// counts its walks.
+var sealedWalk = inputItems
 
 // mayBeAgentMessage says raw, an input item, holds agent_message as it is
 // or a \u escape that could write one of its characters (mayEscapeASCII).
