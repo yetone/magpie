@@ -1334,6 +1334,9 @@ func hashes(b backup.Bundle) map[string]string {
 	if len(b.GroupOrder) > 0 { // as before it, when never arranged
 		providers = append(providers, map[string][]string{"groupOrder": b.GroupOrder})
 	}
+	if b.AutoGroups != nil && !b.AutoGroups.Zero() { // as before them, when left as they come
+		providers = append(providers, map[string]provider.AutoGroupChoices{"autoGroups": *b.AutoGroups})
+	}
 	if b.Plugins != nil && len(*b.Plugins) > 0 { // as before them, without one
 		providers = append(providers, map[string][]plugin.Entry{"plugins": *b.Plugins})
 	}
@@ -1552,6 +1555,7 @@ func take(to *backup.Bundle, from backup.Bundle, part string) {
 			searches = &ss
 		}
 		to.Providers, to.Icons, to.Groups, to.Searches, to.Order, to.GroupOrder = ps, from.Icons, from.Groups, searches, from.Order, from.GroupOrder
+		to.AutoGroups = from.AutoGroups
 		to.Plugins = from.Plugins
 		if from.Proxies != nil { // the saved proxies the providers name, their passwords as the keys are
 			px := slices.Clone(*from.Proxies)
@@ -1699,6 +1703,11 @@ func bring(b backup.Bundle, part string, own map[string]bool) error {
 		}
 		if err := provider.MirrorGroupOrder(b.GroupOrder); err != nil {
 			return err
+		}
+		if b.AutoGroups != nil { // nil from a magpie before them: the choices here stay
+			if err := provider.MirrorAutoGroupChoices(*b.AutoGroups); err != nil {
+				return err
+			}
 		}
 		// the plugins the providers come from, added here; never taken
 		// away, and one that can't be added is said, not a failed sync

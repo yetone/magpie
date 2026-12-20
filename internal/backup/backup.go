@@ -96,6 +96,11 @@ type Bundle struct {
 	// GroupOrder is the order the user put the routing groups in (#779),
 	// by id; none from a magpie before it, or when never arranged.
 	GroupOrder []string `json:"groupOrder,omitempty"`
+	// AutoGroups are the user's choices about the groups magpie finds
+	// (provider.AutoGroupChoices): off, of one provider too, the
+	// providers kept out. Nil from a magpie before them, which leaves the
+	// choices where it is put back as they are.
+	AutoGroups *provider.AutoGroupChoices `json:"autoGroups,omitempty"`
 	// Plugins are the OpenCode plugins and middlewares added from npm or
 	// git (provider.Carried), installed where the backup is put back:
 	// the providers they serve come with them. Their sign-ins don't, as a
@@ -280,6 +285,11 @@ func Collect(keys bool, app string) (Bundle, error) {
 	if b.GroupOrder, err = provider.StoredGroupOrder(); err != nil {
 		return b, err
 	}
+	auto, err := provider.StoredAutoGroupChoices()
+	if err != nil {
+		return b, err
+	}
+	b.AutoGroups = &auto
 	if keys {
 		access.MigrateLegacyLANKeyBestEffort()
 		if _, err := os.Stat(access.Path()); err == nil {
@@ -682,6 +692,11 @@ func Restore(b Bundle, parts Parts) (Result, error) {
 		}
 		if err := provider.MirrorGroupOrder(b.GroupOrder); err != nil {
 			return r, err
+		}
+		if b.AutoGroups != nil {
+			if err := provider.MirrorAutoGroupChoices(*b.AutoGroups); err != nil {
+				return r, err
+			}
 		}
 		if b.Searches != nil {
 			if err := provider.RestoreSearchAPIs(*b.Searches); err != nil {

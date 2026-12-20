@@ -138,6 +138,7 @@ func TestPartsUnsetCountEveryField(t *testing.T) {
 		"Icons":      "the providers' pictures: nothing without a provider",
 		"Order":      "the providers' order: nothing without a provider",
 		"GroupOrder": "the routing groups' order: nothing without a group",
+		"AutoGroups": "the choices about found groups: nothing without a provider",
 		"Agents":     "its part is never unset",
 		"SignIns":    "its part is never unset",
 		"Memory":     "its part is never unset",

@@ -104,6 +104,7 @@ func joinProviders(base, local, remote backup.Bundle, own map[string]bool, hereA
 	j.mix.Plugins = joinPtr(base.Plugins, local.Plugins, remote.Plugins, func(e plugin.Entry) string { return plugin.Name(e.Spec) }, newer, &j)
 	j.mix.Order = joinWhole(base.Order, local.Order, remote.Order, newer, &j)
 	j.mix.GroupOrder = joinWhole(base.GroupOrder, local.GroupOrder, remote.GroupOrder, newer, &j)
+	j.mix.AutoGroups = joinAutoGroups(base.AutoGroups, local.AutoGroups, remote.AutoGroups, newer, &j)
 
 	// icons: both sides', this computer's on a name both have
 	icons := maps.Clone(remote.Icons)
@@ -226,6 +227,25 @@ func joinWhole(b, l, r []string, newer bool, j *joined) []string {
 	return l
 }
 
+// joinAutoGroups is joinWhole for the choices about found groups. None
+// on a side is a magpie before them, which says nothing: the other
+// side's stand.
+func joinAutoGroups(b, l, r *provider.AutoGroupChoices, newer bool, j *joined) *provider.AutoGroupChoices {
+	switch {
+	case r == nil:
+		return l
+	case l == nil:
+		j.fromThere = true
+		return r
+	case sameJSON(*l, *r) || b != nil && sameJSON(*b, *r):
+		return l
+	case b != nil && sameJSON(*b, *l), !newer:
+		j.fromThere = true
+		return r
+	}
+	return l
+}
+
 // differs is whether x is changed from b: there on one side only, or
 // there on both and not the same.
 func differs[T any](b, x *T, same func(T, T) bool) bool {
@@ -269,6 +289,7 @@ func lastSeen(c Config, st *state, prev map[string]bool) (backup.Bundle, bool) {
 func withProvidersOf(b, from backup.Bundle) backup.Bundle {
 	b.Providers, b.Icons, b.Groups, b.Searches = from.Providers, from.Icons, from.Groups, from.Searches
 	b.Order, b.GroupOrder, b.Plugins, b.Proxies = from.Order, from.GroupOrder, from.Plugins, from.Proxies
+	b.AutoGroups = from.AutoGroups
 	b.ProvidersKeys, b.Keys = from.ProvidersKeys, b.Keys || providersKeys(from)
 	return b
 }

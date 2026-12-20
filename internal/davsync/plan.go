@@ -265,6 +265,10 @@ func itemsOf(b backup.Bundle, p string) map[string]item {
 		if len(b.Order) > 0 || len(b.GroupOrder) > 0 {
 			flatten(out, "order", map[string]any{"providers": b.Order, "groups": b.GroupOrder})
 		}
+		if b.AutoGroups != nil && !b.AutoGroups.Zero() { // one item, named as the groups are, not by its fields
+			j, _ := json.Marshal(*b.AutoGroups)
+			out["autoGroups\x00"] = item{Kind: "autoGroups", Name: "auto/*", Raw: string(j)}
+		}
 	case "settings":
 		var s settings.Settings
 		if b.Settings != nil {

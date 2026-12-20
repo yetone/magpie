@@ -359,7 +359,7 @@ func (c Config) left() []string {
 func (c Config) only(b backup.Bundle) backup.Bundle {
 	if !c.syncs("providers") {
 		b.Providers, b.Groups, b.Icons, b.Order, b.GroupOrder = nil, nil, nil, nil, nil
-		b.Searches, b.Plugins, b.Proxies = nil, nil, nil
+		b.Searches, b.Plugins, b.Proxies, b.AutoGroups = nil, nil, nil, nil
 	}
 	if !c.syncs("settings") {
 		s := settings.Defaults()
