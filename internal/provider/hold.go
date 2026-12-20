@@ -212,6 +212,35 @@ func stampNowFiles() ([3]rootStamp, uint64) {
 // for what each row of a page looks up: shared by them, so read only.
 func Held[T any](key string, build func() T) T { return heldOf(key, build) }
 
+// heldKeys are the keys a provider's held reads go under, prefix+id made
+// once an id rather than on every look (~45 allocations a Providers
+// refresh). Emptied at its cap: an id no longer used isn't kept for good.
+var heldKeys struct {
+	sync.RWMutex
+	of map[[2]string]string
+}
+
+const heldKeysCap = 4096
+
+func heldKey(prefix, id string) string {
+	heldKeys.RLock()
+	s, ok := heldKeys.of[[2]string{prefix, id}]
+	heldKeys.RUnlock()
+	if ok {
+		return s
+	}
+	s = prefix + id
+	heldKeys.Lock()
+	if heldKeys.of == nil || len(heldKeys.of) >= heldKeysCap {
+		heldKeys.of = make(map[[2]string]string)
+	}
+	// keyed by s's own bytes, never the caller's id: what id was cut
+	// from isn't kept with it
+	heldKeys.of[[2]string{s[:len(prefix)], s[len(prefix):]}] = s
+	heldKeys.Unlock()
+	return s
+}
+
 // heldCall is a build in flight, for the callers that miss it together.
 type heldCall struct {
 	// building ends with the build. heldFlight is the whole process's, so
