@@ -594,20 +594,39 @@ func clientWholeHistory(fresh []json.RawMessage) bool {
 		return false
 	}
 	for _, raw := range fresh[:len(fresh)-1] {
-		var it map[string]json.RawMessage
-		if json.Unmarshal(raw, &it) != nil {
-			continue
-		}
-		if _, has := it["id"]; !has {
-			continue
-		}
-		var typ string
-		json.Unmarshal(it["type"], &typ)
-		if typ == "reasoning" || idOptional[typ] {
+		if typ, id := itemIDType(raw); id && (typ == "reasoning" || idOptional[typ]) {
 			return true
 		}
 	}
 	return false
+}
+
+// itemIDType is whether an input item, valid JSON (an element of a
+// request's decoded input, or one magpie made), names an id at its top,
+// and its type: what json.Unmarshal into a map read, a key as it
+// unquotes and the last of a key given twice, a type that isn't a string
+// "". Read off its keys in place: the map copied every item, and every
+// Codex turn (store off) went through its whole history so, ~10 ms and
+// the body's size again on a 2 MB request.
+func itemIDType(raw []byte) (typ string, id bool) {
+	raw = trimJSON(raw)
+	if len(raw) == 0 || raw[0] != '{' {
+		return "", false
+	}
+	var tv []byte
+	eachMember(raw, func(key, val []byte) bool {
+		switch name, _ := keyName(key); string(name) {
+		case "id":
+			id = true
+		case "type":
+			tv = val
+		}
+		return true
+	})
+	if id && len(tv) > 0 && tv[0] == '"' {
+		typ, _ = unquoteJSON(tv)
+	}
+	return typ, id
 }
 
 // readFailure reads r, keeping the first error but EOF it gave.
