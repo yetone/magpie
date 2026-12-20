@@ -164,12 +164,36 @@ var wallOpaque = []string{
 // finds such a rule left on --bg.
 // Increase contrast keeps the cards whole and the veil at magpie's own at
 // least, as the system's Increase Contrast makes its panes opaque.
+const (
+	// Interactive rows/tiles over wallpaper that used opaque --pill/--pill-hover
+	// on hover: lift to frosted glass with a subtle inner border (chen on Discord).
+	wallHoverRows = ".pm-rrow:hover:not(:focus-visible),.pm-pop:hover:not(:focus-visible),.pm-act.ghost:hover:not(:disabled)," +
+		".sv-strip:hover,.sv-group:hover,.call:hover," +
+		".row.sess:hover,.led-rank .rk:hover,.chart .bar:hover,.sess-bar:hover,.sess-skill:hover,.sess-weeks .bar:hover," +
+		".ctx-row:hover,.ctx-sess-row:hover,.ctx-vi-head:hover," +
+		"button.row.lib-hubfolded:hover,button.row.lib-mcpsrv:hover,button.row.lib-mcpfailrow:hover,.lib-memstats .ms-tile:hover,.lib-pick:hover:not(.dim)," +
+		".msk-row:hover,.msk-vrow:hover:not(:focus-visible),.msk-facet:hover,.md-row:hover,.mo-node:not(:disabled):hover,.mr-shape.known:hover," +
+		".editor.importapps .approw:hover:not(.dim)"
+	// Interactive controls/tiles that carry their own box-shadow (grid dividers,
+	// button rings) or compact chrome: frosted glass background without replacing
+	// their box-shadow.
+	wallHoverControls = ".pm-prow:hover,.pm-act:not(.primary):not(.done):not(.go):hover:not(:disabled)," +
+		".pm-link:hover,.pm-like:not(:disabled):hover,.pm-share:not(.done):hover," +
+		".icon:hover,.text:not(.action):not(.danger):hover,.fold:hover,.field:hover:not(:disabled),.use:not(.add):hover," +
+		".ag-handle:hover,.ag-show:hover,.ag-acc:hover,.ag-up:hover,.ag-link:hover,.ag-quiet:not(.red):hover,.ag-models:hover," +
+		".kpi .kpi-pick:hover,.row.stat .us-more:hover,.subscription-head .us-more:hover,.sess-pick:hover,.sess-resume:hover," +
+		".quota-acct-fold:hover,.quota-refresh:hover,.acct-eye:hover,.copy:hover,.key-edit:hover," +
+		".lib-ag:not(.blocked):hover,.lib-calls:hover,.lib-health:hover," +
+		".rt-read:hover,.rt-ghist-v:hover,.rt-op:hover," +
+		".row.sm-sess .sm-speed:hover,.sess-nav:not(:disabled):hover,.sess-steps > summary:hover,.ctx-fold:hover,.uf-goal:not(.on):hover"
+)
+
 func wallCSS(s settings.Settings) string {
 	const body = "html:not(.omarchy) body:not(.panel)"
 	show := wallShow(s)
 	var b strings.Builder
 	b.WriteString(wallSupports)
-	fmt.Fprintf(&b, "%s{--wall-veil:%s;--wall-card:var(--card);--wall-card-2:var(--card-2);--ground:linear-gradient(var(--wall-veil),var(--wall-veil)),url(\"api/appearance/wallpaper?v=%d\") center/cover fixed no-repeat var(--bg);--frost:var(--ground);background:var(--ground)}\n", body, wallVeil(show), s.Wallpaper)
+	fmt.Fprintf(&b, "%s{--wall-veil:%s;--wall-card:var(--card);--wall-card-2:var(--card-2);--wall-hover:color-mix(in srgb,var(--wall-card) 48%%,color-mix(in srgb,var(--fg) 12%%,transparent));--wall-hover-ring:inset 0 0 0 1px color-mix(in srgb,var(--fg) 14%%,transparent);--wall-hover-blur:blur(14px) saturate(1.35);--ground:linear-gradient(var(--wall-veil),var(--wall-veil)),url(\"api/appearance/wallpaper?v=%d\") center/cover fixed no-repeat var(--bg);--frost:var(--ground);background:var(--ground)}\n", body, wallVeil(show), s.Wallpaper)
 	fmt.Fprintf(&b, "%s .sidebar{background:transparent}\n", body)
 	// the sidebar's Routing savings card (.sv-side) lets the picture through
 	// like the page's cards (chen on Discord), while the sidebar's own chrome
@@ -186,9 +210,14 @@ func wallCSS(s settings.Settings) string {
 	// Add provider tile hover over wallpaper: frosted glass that keeps white
 	// provider names crisp without falling back to flat dark --pill (chen A16)
 	fmt.Fprintf(&b, "%s #addSheet .tile:hover:not(.on){background:color-mix(in srgb,var(--wall-card) 68%%,color-mix(in srgb,var(--fg) 12%%,transparent));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--fg) 14%%,transparent);backdrop-filter:blur(16px) saturate(1.3);-webkit-backdrop-filter:blur(16px) saturate(1.3)}\n", body)
+	// Hover surfaces over wallpaper: frosted glass instead of solid opaque
+	// --pill/--pill-hover blocks, leaving non-hovered surfaces as-is (chen on Discord)
+	fmt.Fprintf(&b, "%s.side-nav :is(#nav:not(.hl-on) button[data-view]:hover:not(.on),#prefs:hover:not(.on),.side-gw:hover,.sv-side:hover){background:var(--wall-hover);box-shadow:var(--wall-hover-ring);backdrop-filter:var(--wall-hover-blur);-webkit-backdrop-filter:var(--wall-hover-blur)}\n", body)
+	fmt.Fprintf(&b, "%s .view :is(%s){background:var(--wall-hover);box-shadow:var(--wall-hover-ring);backdrop-filter:var(--wall-hover-blur);-webkit-backdrop-filter:var(--wall-hover-blur)}\n", body, wallHoverRows)
+	fmt.Fprintf(&b, "%s .view :is(%s){background:var(--wall-hover);backdrop-filter:var(--wall-hover-blur);-webkit-backdrop-filter:var(--wall-hover-blur)}\n", body, wallHoverControls)
 	fmt.Fprintf(&b, "%s .view :is(%s){--card:var(--wall-card);--card-2:var(--wall-card-2)}\n", body, strings.Join(wallOpaque, ","))
 	if s.Contrast != settings.ContrastNormal {
-		more := fmt.Sprintf("%[1]s{--wall-veil:%[2]s}\n%[1]s :is(.view,.sidebar .sv-side){--card:var(--wall-card);--card-2:var(--wall-card-2);--lit-bg:var(--green-soft)}\n%[1]s.side-nav :is(#nav:not(.hl-on) button[data-view].on,#prefs.on,#nav>.nav-top-hl:not([hidden])){background:var(--wall-card);box-shadow:var(--seg-edge);backdrop-filter:none;-webkit-backdrop-filter:none}\n%[1]s #addSheet .tile:hover:not(.on){background:var(--pill);box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}\n", body, wallVeil(min(show, settings.WallpaperShowSelf)))
+		more := fmt.Sprintf("%[1]s{--wall-veil:%[2]s;--wall-hover:var(--pill);--wall-hover-ring:none;--wall-hover-blur:none}\n%[1]s :is(.view,.sidebar .sv-side){--card:var(--wall-card);--card-2:var(--wall-card-2);--lit-bg:var(--green-soft)}\n%[1]s.side-nav :is(#nav:not(.hl-on) button[data-view].on,#prefs.on,#nav>.nav-top-hl:not([hidden])){background:var(--wall-card);box-shadow:var(--seg-edge);backdrop-filter:none;-webkit-backdrop-filter:none}\n%[1]s #addSheet .tile:hover:not(.on){background:var(--pill);box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}\n", body, wallVeil(min(show, settings.WallpaperShowSelf)))
 		if s.Contrast == "" {
 			more = "@media (prefers-contrast: more){\n" + more + "}\n"
 		}
