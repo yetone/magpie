@@ -128,11 +128,11 @@ export const PARTNERS = [
     id: "sidrune",
     name: "Sidrune AI",
     regions: [
-      { id: "cn", name: "China", chat: "https://cn.sidrune.ai/v1", responses: "https://cn.sidrune.ai/v1", anthropic: "https://cn.sidrune.ai", keysUrl: "https://cn.sidrune.ai/register?promo=MAGPIE3", website: "https://cn.sidrune.ai/?promo=MAGPIE3" },
+      { id: "cn", name: "China", chat: "https://cn.sidrune.ai/v1", responses: "https://cn.sidrune.ai/v1", anthropic: "https://cn.sidrune.ai", keysUrl: "https://cn.sidrune.ai/register?source=github&campaign=github_2612_magpie", website: "https://cn.sidrune.ai/register?source=github&campaign=github_2612_magpie" },
       { id: "global", name: "Global", chat: "https://global.sidrune.ai/v1", responses: "https://global.sidrune.ai/v1", anthropic: "https://global.sidrune.ai", keysUrl: "https://global.sidrune.ai/register", website: "https://global.sidrune.ai/" },
     ],
-    keysUrl: "https://cn.sidrune.ai/register?promo=MAGPIE3",
-    website: "https://cn.sidrune.ai/?promo=MAGPIE3",
+    keysUrl: "https://cn.sidrune.ai/register?source=github&campaign=github_2612_magpie",
+    website: "https://cn.sidrune.ai/register?source=github&campaign=github_2612_magpie",
     iconUrl: "https://usemagpie.ai/img/partner-sidrune.png",
     notes: {
       en: "Claude at 85% off",
