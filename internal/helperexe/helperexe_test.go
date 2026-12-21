@@ -174,6 +174,13 @@ func TestSmallProgramLinksNoApp(t *testing.T) {
 		if l == "net/http" || l == "crypto/tls" {
 			t.Errorf("the small program links %s", l)
 		}
+		// its 36 random bytes come from /dev/urandom (tuitools'
+		// random.go): crypto/rand brought its FIPS generator and
+		// math/big; on Windows, where no small program is built, the
+		// whole magpie links it anyway
+		if (l == "crypto/rand" || l == "math/big") && runtime.GOOS != "windows" {
+			t.Errorf("the small program links %s", l)
+		}
 		if !strings.HasPrefix(l, "github.com/yetone/magpie") {
 			continue
 		}

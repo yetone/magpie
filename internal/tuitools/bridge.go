@@ -3,8 +3,6 @@ package tuitools
 import (
 	"bufio"
 	"bytes"
-	"crypto/rand"
-	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -68,12 +66,14 @@ func NewBridge(tools json.RawMessage, onCall func(Call), onDrop func(id string))
 	if err := checkTools(tools); err != nil {
 		return nil, err
 	}
+	var tok [24]byte
+	if err := randomBytes(tok[:]); err != nil {
+		return nil, err
+	}
 	dir, err := os.MkdirTemp("", "tui-tools-")
 	if err != nil {
 		return nil, err
 	}
-	var tok [24]byte
-	_, _ = rand.Read(tok[:])
 	b := &Bridge{
 		dir:     dir,
 		token:   hex.EncodeToString(tok[:]),
@@ -200,7 +200,7 @@ func (b *Bridge) serve(c net.Conn) {
 		_ = writeAnswer(c, 400, textPlain, []byte("400 Bad Request\n"))
 		return
 	}
-	if req.method != "POST" || subtle.ConstantTimeCompare([]byte(req.path), []byte("/"+b.token)) != 1 {
+	if req.method != "POST" || !sameSecret(req.path, "/"+b.token) {
 		_ = writeAnswer(c, 404, textPlain, []byte("404 page not found\n"))
 		return
 	}
@@ -325,4 +325,17 @@ func (b *Bridge) Close() {
 		b.mu.Unlock()
 		os.RemoveAll(b.dir)
 	})
+}
+
+// sameSecret says whether a and b are equal, in a time that depends on
+// their length only.
+func sameSecret(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	var d byte
+	for i := 0; i < len(a); i++ {
+		d |= a[i] ^ b[i]
+	}
+	return d == 0
 }

@@ -135,7 +135,10 @@ and no WSL switch read), so proc's settings, catalog, redact and edit stay out.
 Nor does it link net/http: the tool server's callback and the Bridge speak
 HTTP/1.1 by hand, one request a connection, plain HTTP to this computer
 ([`internal/tuitools/wire.go`](../../internal/tuitools/wire.go)), which keeps
-TLS, x509 and HTTP/2 out (38 inits, ~17M instructions to start).
+TLS, x509 and HTTP/2 out (38 inits, ~17M instructions to start). Its
+random token and call ids come from /dev/urandom
+([`random.go`](../../internal/tuitools/random.go)), not crypto/rand, whose
+FIPS generator and math/big were 14 more inits.
 When a new version's copy is written, those of others older than a day are
 dropped.
 

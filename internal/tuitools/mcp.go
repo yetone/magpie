@@ -9,7 +9,6 @@ package tuitools
 
 import (
 	"bufio"
-	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -19,6 +18,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -224,6 +224,11 @@ func RunMCP(args []string) error {
 
 func newCallID() string {
 	var b [12]byte
-	_, _ = rand.Read(b[:])
+	if randomBytes(b[:]) != nil {
+		// an id only tells calls apart: a count does that too
+		return fmt.Sprintf("call_%x_%d", time.Now().UnixNano(), callCount.Add(1))
+	}
 	return "call_" + hex.EncodeToString(b[:])
 }
+
+var callCount atomic.Int64

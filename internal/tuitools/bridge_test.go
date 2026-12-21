@@ -217,9 +217,17 @@ func TestBridgeGuarded(t *testing.T) {
 	if info, _ := os.Stat(b.callbackFile()); info.Mode().Perm() != 0o600 {
 		t.Errorf("callback file mode %v", info.Mode().Perm())
 	}
+	u := strings.TrimSpace(string(url))
+	other := u[:len(u)-1] + "0"
+	if strings.HasSuffix(u, "0") {
+		other = u[:len(u)-1] + "1"
+	}
 	for _, try := range []struct{ method, url string }{
-		{"POST", string(url[:strings.LastIndex(string(url), "/")]) + "/wrong"},
-		{"GET", string(url)},
+		{"POST", u[:strings.LastIndex(u, "/")] + "/wrong"},
+		{"POST", other}, // one character off
+		{"POST", u[:len(u)-1]},
+		{"POST", u + "0"},
+		{"GET", u},
 	} {
 		req, _ := http.NewRequest(try.method, try.url, strings.NewReader(`{"name":"read"}`))
 		res, err := http.DefaultClient.Do(req)
@@ -230,5 +238,17 @@ func TestBridgeGuarded(t *testing.T) {
 		if res.StatusCode != http.StatusNotFound {
 			t.Errorf("%s %s = %d", try.method, try.url, res.StatusCode)
 		}
+	}
+	// the token is 24 random bytes, a new one each bridge
+	b2, err := NewBridge(json.RawMessage(`[]`), func(Call) {}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b2.Close()
+	if len(b.token) != 48 || b.token == b2.token || b.token == strings.Repeat("0", 48) {
+		t.Errorf("tokens %q and %q", b.token, b2.token)
+	}
+	if a, c := newCallID(), newCallID(); a == c || len(a) != len("call_")+24 {
+		t.Errorf("call ids %q and %q", a, c)
 	}
 }
