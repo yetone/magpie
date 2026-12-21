@@ -1357,8 +1357,6 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 		}
 		if n, ok := positiveTokens(r.Output); ok {
 			m.Output = n
-		} else if n, ok := positiveTokens(r.OutputLength); ok {
-			m.Output = n
 		}
 		m.Efforts = levelsOf(r.Levels)
 		m.LlamaCpp = r.OwnedBy == "llamacpp"

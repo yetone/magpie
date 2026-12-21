@@ -48,9 +48,10 @@ func TestFetchContextLength(t *testing.T) {
 }
 
 // Vendors that declare a model's window as context_window or max_input_tokens
-// (LiteLLM #10966), or reply limit as max_output_length, have it kept when
-// context_length / max_output_tokens are absent or invalid; context_length and
-// max_output_tokens keep precedence when valid.
+// (LiteLLM #10966) have it kept when context_length is absent or invalid, with
+// context_length > context_window > max_input_tokens precedence. max_output_length
+// stays Synthetic-only (syntheticFacts, #10979) so non-Synthetic vendors keep
+// their catalog reply limit.
 func TestFetchWindowAndOutputFallbacks(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		rw.Write([]byte(`{"object":"list","data":[
@@ -72,9 +73,9 @@ func TestFetchWindowAndOutputFallbacks(t *testing.T) {
 	}
 	want := map[string][2]int{
 		"litellm-chat": {600000, 65536},
-		"window-only":  {512000, 16384},
+		"window-only":  {512000, 0},
 		"precedence":   {1000000, 32768},
-		"bad-primary":  {256000, 12000},
+		"bad-primary":  {256000, 0},
 		"all-odd":      {0, 0},
 	}
 	if !maps.Equal(got, want) {
