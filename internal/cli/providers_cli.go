@@ -2346,6 +2346,40 @@ func advertisedURL() string {
 	return gateway.URL()
 }
 
+// printServe prints where `magpie serve`'s gateway is, its key, and what
+// keeps it from serving well: an unreadable providers file, no models,
+// signed-out agents, magpie's folder on a network filesystem.
+func printServe() {
+	public := advertisedURL()
+	fmt.Println(green.Render("●"), "magpie gateway on", bold.Render(gateway.URL()))
+	fmt.Println(muted.Render("  OpenAI  "), public+"/v1/chat/completions", muted.Render("·"), public+"/v1/responses")
+	fmt.Println(muted.Render("  Anthropic"), public+"/v1/messages")
+	fmt.Println(muted.Render("  key     "), gateway.OwnKey(), muted.Render(keyNote()))
+	if l := tlsLine(); l != "" {
+		fmt.Println(l)
+	}
+	for _, l := range shareLines() {
+		fmt.Println(l)
+	}
+	n := len(provider.Catalog())
+	if err := provider.FileError(); err != nil {
+		fmt.Println(amber.Render("!"), err) // served without it, as no providers
+	}
+	if l := netfsLine(); l != "" {
+		fmt.Println(l)
+	}
+	if n == 0 {
+		fmt.Println(amber.Render("!"), "no models yet ·", "magpie provider add deepseek sk-…")
+	} else {
+		fmt.Printf("  %d models · %s\n", n, muted.Render("magpie models"))
+	}
+	for _, x := range provider.Excluded() {
+		if x.SignedOut {
+			fmt.Println(amber.Render("!"), x.Agent+":", x.Why)
+		}
+	}
+}
+
 // serve: `magpie serve` — the gateway alone, in the foreground.
 func serve() error {
 	s := gateway.New()
@@ -2362,31 +2396,7 @@ func serve() error {
 	go agent.KeepAntigravityWSLFollowed(context.Background())
 	// a launch agent an older magpie wrote, brought up to date (#2961)
 	daemon.Mend()
-	public := advertisedURL()
-	fmt.Println(green.Render("●"), "magpie gateway on", bold.Render(gateway.URL()))
-	fmt.Println(muted.Render("  OpenAI  "), public+"/v1/chat/completions", muted.Render("·"), public+"/v1/responses")
-	fmt.Println(muted.Render("  Anthropic"), public+"/v1/messages")
-	fmt.Println(muted.Render("  key     "), gateway.OwnKey(), muted.Render(keyNote()))
-	if l := tlsLine(); l != "" {
-		fmt.Println(l)
-	}
-	for _, l := range shareLines() {
-		fmt.Println(l)
-	}
-	n := len(provider.Catalog())
-	if err := provider.FileError(); err != nil {
-		fmt.Println(amber.Render("!"), err) // served without it, as no providers
-	}
-	if n == 0 {
-		fmt.Println(amber.Render("!"), "no models yet ·", "magpie provider add deepseek sk-…")
-	} else {
-		fmt.Printf("  %d models · %s\n", n, muted.Render("magpie models"))
-	}
-	for _, x := range provider.Excluded() {
-		if x.SignedOut {
-			fmt.Println(amber.Render("!"), x.Agent+":", x.Why)
-		}
-	}
+	printServe()
 	// an update put in where this runs from is restarted into
 	// (serve_follow.go)
 	ctx, stop := context.WithCancel(context.Background())

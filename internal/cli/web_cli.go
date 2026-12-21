@@ -172,6 +172,9 @@ func printWeb(w *gui.Web) {
 		carries = "MAGPIE_WEB_KEY"
 	}
 	fmt.Println(muted.Render("  the link carries " + carries + " · gateway " + advertisedURL() + " · Ctrl-C to stop"))
+	if l := netfsLine(); l != "" {
+		fmt.Println(l)
+	}
 }
 
 // lanWarning is said wherever the page is served on the network.

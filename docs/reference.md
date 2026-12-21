@@ -4692,6 +4692,12 @@ own label with `topologyKey: kubernetes.io/hostname`. A pod on a version
 before v0.1.4526 doesn't take the lock: update from it once with
 `strategy: Recreate`.
 
+`/config` belongs on a local disk or block storage (a ReadWriteOnce volume),
+not NFS, SMB or another network filesystem, whose locks can't keep magpie's
+SQLite files whole (Artifacts' `data.db`, the Sessions search index). On
+Linux magpie says so once as it starts, in its log and on the page, when
+its config or cache folder is on one (`internal/netfs`).
+
 #### NAS with agents on other machines
 
 Magpie can run on a headless NAS as a shared gateway even when the agents that
