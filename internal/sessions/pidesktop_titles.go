@@ -164,7 +164,8 @@ func scanPIDesktopTitles() {
 	if piDesktopTitles.names != nil && stamp == piDesktopTitles.stamp {
 		return
 	}
-	db, closeDB, err := openCursorStore(path)
+	db, closeDB, err := OpenLiveReadOnly(path)
+
 	if err != nil {
 		return
 	}

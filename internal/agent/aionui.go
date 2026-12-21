@@ -66,7 +66,8 @@ func aionuiHas(path, gw string) (has, known bool) {
 	} else if err != nil {
 		return false, false
 	}
-	db, done, err := sessions.OpenUntouched(path)
+	db, done, err := sessions.OpenLiveReadOnly(path)
+
 	if err != nil {
 		return false, false
 	}

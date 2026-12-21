@@ -111,7 +111,8 @@ func piDesktopPart(dir string) string {
 	if _, err := os.Stat(path); err != nil {
 		return ""
 	}
-	db, closeDB, err := sessions.OpenUntouched(path)
+	db, closeDB, err := sessions.OpenLiveReadOnly(path)
+
 	if err != nil {
 		return ""
 	}
@@ -231,7 +232,8 @@ func PIDesktopURL(a *Agent) string {
 	if _, err := os.Stat(path); err != nil {
 		return ""
 	}
-	db, closeDB, err := sessions.OpenUntouched(path)
+	db, closeDB, err := sessions.OpenLiveReadOnly(path)
+
 	if err != nil {
 		return ""
 	}
@@ -339,7 +341,8 @@ func piDesktopWired(dir string) bool {
 	if _, err := os.Stat(path); err != nil {
 		return false
 	}
-	db, closeDB, err := sessions.OpenUntouched(path)
+	db, closeDB, err := sessions.OpenLiveReadOnly(path)
+
 	if err != nil {
 		return false
 	}

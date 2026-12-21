@@ -59,19 +59,7 @@ func openCursorEditorDB(path string) *sql.DB {
 // live -wal there is no Cursor running to share it with, and it is opened
 // as a chat's store is (openCursorStore).
 func openCursorEditorStore(path string) (*sql.DB, func(), error) {
-	// copies an older magpie left, which no copy made here would sweep
-	cursorSnaps.sweep.Do(sweepCursorSnaps)
-	wal, werr := os.Stat(path + "-wal")
-	_, serr := os.Stat(path + "-shm")
-	if !cursorReadInPlace || werr != nil || wal.Size() == 0 || serr != nil {
-		return openCursorStore(path)
-	}
-	db, err := openSQLite(path, "mode=ro&_pragma=busy_timeout(3000)")
-	if err != nil {
-		return openCursorStore(path)
-	}
-	cursorInPlace.Add(1)
-	return db, func() { db.Close() }, nil
+	return OpenLiveReadOnly(path)
 }
 
 // cursorComposersQuery lists the editor's chats by a range on the key's

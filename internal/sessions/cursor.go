@@ -208,7 +208,30 @@ func OpenUntouched(path string) (db *sql.DB, closeDB func(), err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return db, func() { db.Close(); os.RemoveAll(tmp) }, nil
+	return db, func() { db.Close(); removeSnapDir(tmp) }, nil
+}
+
+// OpenLiveReadOnly opens another desktop app's SQLite database (such as
+// PI-Desktop's pi.sqlite or Cursor's state.vscdb) to read it without copying
+// multi-GB files to %TEMP% while the app is running (#10951). When both -wal
+// (non-empty) and -shm already exist and the path is local (not a WSL share
+// where WAL locks fail), opening mode=ro in place joins the running app's
+// shared memory without creating any new files or modifying the database/WAL.
+// Otherwise it falls back to OpenUntouched (immutable when no -wal, or a
+// temporary snapshot when an uncheckpointed -wal has no live -shm).
+func OpenLiveReadOnly(path string) (db *sql.DB, closeDB func(), err error) {
+	maybeSweepCursorSnaps()
+	if !onWSLShare(path) && cursorReadInPlace {
+		if wal, werr := os.Stat(path + "-wal"); werr == nil && wal.Size() > 0 {
+			if _, serr := os.Stat(path + "-shm"); serr == nil {
+				if db, err := openSQLite(path, "mode=ro&_pragma=busy_timeout(3000)"); err == nil {
+					cursorInPlace.Add(1)
+					return db, func() { db.Close() }, nil
+				}
+			}
+		}
+	}
+	return OpenUntouched(path)
 }
 
 // openAppStore opens another app's SQLite database at path to read it:

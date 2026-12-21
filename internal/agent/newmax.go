@@ -200,7 +200,8 @@ func newMaxReadApp(path string) (app []byte, had bool, err error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, false, err
 	}
-	db, closeDB, err := sessions.OpenUntouched(path)
+	db, closeDB, err := sessions.OpenLiveReadOnly(path)
+
 	if err != nil {
 		return nil, false, err
 	}

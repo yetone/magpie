@@ -294,7 +294,7 @@ func woxRead(path string) (string, bool) {
 	if _, err := os.Stat(path); err != nil {
 		return "", false
 	}
-	db, closeDB, err := sessions.OpenUntouched(path)
+	db, closeDB, err := sessions.OpenLiveReadOnly(path)
 	if err != nil {
 		return "", false
 	}
