@@ -509,11 +509,12 @@ func keyValue(v string) bool {
 // time.
 func keyAt(s string, a, b int) bool {
 	v := s[a:b]
-	if pathValue(v) || versionValue(v) || timestampValue(v) || mathValue(v) {
+	if pathValue(v) || versionValue(v) || timestampValue(v) || mathValue(v) || charClassValue(v) {
 		// where a key is kept: 私钥 ~/.ssh/id_ed25519, a release's
 		// version: token 是 0.15.0-rc1, a moment: 令牌是
 		// 2026-08-30T11:44:31, or a math expression: token 是 1.03773e-07
-		// (fieldvalue.go)
+		// (fieldvalue.go), or a regexp's character class: 令牌是
+		// A-Za-z0-9_-
 		return false
 	}
 	if keyValue(v) {
@@ -1472,7 +1473,7 @@ func mask(raw string, o Options, put func(kind, v string) string, escaped bool) 
 	// a document's or a collaboration page's link is an address, not a
 	// secret (doclink.go), after the other finders so that a value known
 	// from elsewhere is no placeholder in a link of it either
-	found = noDocLinks(s, noNumbers(s, noIDs(s, found)))
+	found = noCharClasses(s, noDocLinks(s, noNumbers(s, noIDs(s, found))))
 	if o.sent {
 		noteScores(raw, found) // what is masked for a vendor, not a preview
 	}
@@ -1921,6 +1922,17 @@ func bareValue(s string, a, b int) bool {
 		k++
 	}
 	return i >= 0 && strings.IndexByte(":[,", s[i]) >= 0 && (k == len(s) || strings.IndexByte(",}]", s[k]) >= 0)
+}
+
+// noCharClasses are found without a regexp's character class
+// (charClassValue), whichever finder took it: the rules after a secret's
+// name, the local model, or a value known from another text. What the
+// user chose (their words, their rules) and a rule pack's finds stay
+// theirs.
+func noCharClasses(s string, found []span) []span {
+	return slices.DeleteFunc(found, func(f span) bool {
+		return f.by != ByWord && !f.yours() && !f.plugin() && charClassValue(s[f.start:f.end])
+	})
 }
 
 // noNumbers is found without what is a piece of a decimal number of s:

@@ -184,13 +184,13 @@ func modelTakes(kind, v string) bool {
 	}
 	switch kind {
 	case "SECRET":
-		return len(v) >= 8 && !madeID(v) && !namesThing(v) && !versionValue(v) && !mathValue(v)
+		return len(v) >= 8 && !madeID(v) && !namesThing(v) && !versionValue(v) && !mathValue(v) && !charClassValue(v)
 	case "PERSON":
 		// (an ordinary Chinese word, 文案 or 关键词, is left where it is
 		// read: zhWordNotName)
 		return utf8.RuneCountInString(v) >= 2 && strings.IndexFunc(v, unicode.IsLetter) >= 0 && !snakeWord(v)
 	case "ACCOUNT":
-		return !madeID(v) && !mathValue(v)
+		return !madeID(v) && !mathValue(v) && !charClassValue(v)
 	case "EMAIL":
 		// as the rule's: a file's name (icon@2x.png) or an example's is no
 		// address, nor a host's name with no @ (eu.stg.acme.io), nor a

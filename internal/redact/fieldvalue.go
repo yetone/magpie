@@ -63,7 +63,7 @@ func fieldAt(s string, a, b int) bool {
 	if v[0] == '=' {
 		return false // Go's := with no space after it: secretKey:=base64Encode(raw)
 	}
-	return !fileField(s, a) && !cursorTokenAt(s, a) && !lineRef(v) && !pathValue(v) && !namesASecret(v) && !skillName(s, a, b) && !versionValue(v) && !timestampValue(v) && !mathValue(v)
+	return !fileField(s, a) && !cursorTokenAt(s, a) && !lineRef(v) && !pathValue(v) && !namesASecret(v) && !skillName(s, a, b) && !versionValue(v) && !timestampValue(v) && !mathValue(v) && !charClassValue(v)
 }
 
 // sciNumberRe is a number written in scientific notation: 1.03773e-07,
@@ -119,6 +119,181 @@ func mathValue(v string) bool {
 		}
 	}
 	return true
+}
+
+// charClassValue says v is a regular expression's character class, or
+// the inside of one, a pattern built on one, or an encoding's alphabet
+// written out. A JWT matcher's eyJ[A-Za-z0-9_-]{8,} went out as
+// eyJ[{{SECRET_…}}]{8,} (EiffelKefka on X): the local model calls
+// A-Za-z0-9_- a secret, and the SECRET rules take one after a secret's
+// name (TOKEN_CHARS = 'A-Za-z0-9_-'). The same code has the patterns of
+// the keys it looks for (sk-[A-Za-z0-9]{48}, \bAKIA[0-9A-Z]{16}\b) and
+// the alphabets it decodes (ABC…xyz0123456789+/), and none is a secret.
+//
+// A class is ranges of letters or digits (A-Z, a-z, 0-9, a-f), \w, \d,
+// \s, \p{L} or [:alnum:], and punctuation (_-.~+/=), with brackets, a
+// negation and a quantifier ([^A-Za-z0-9_-]{8,}). Alone, it needs two
+// classes at least, one of them of letters, and no letter or digit
+// outside a class: a key or a token with a dash in it (sk-…, ghp_…, a
+// base64url run) has letters and digits of its own, so it is masked
+// still. A pattern may have letters of its own (a key's prefix, (?i),
+// \b) when it has a bracketed class with a quantifier after it, which
+// no key, token or encoding writes, and no space or line break, so a
+// sentence that holds a key beside its pattern is judged as before.
+func charClassValue(v string) bool {
+	return classPattern(v) || alphabetValue(v)
+}
+
+func classPattern(v string) bool {
+	classes, letters := 0, false
+	literal, open, quantified := 0, -1, false
+	ranged := false // the open bracket has a class in it
+	space := false
+	for i := 0; i < len(v); {
+		c := v[i]
+		switch {
+		case i+2 < len(v) && v[i+1] == '-' && classRange(c, v[i+2]):
+			classes++
+			letters = letters || c > '9'
+			ranged = ranged || open >= 0
+			i += 3
+		case c == '\\' && i+1 < len(v):
+			n := v[i+1]
+			switch {
+			case strings.IndexByte("wWdDsS", n) >= 0:
+				classes++
+				letters = letters || n == 'w' || n == 'W'
+				ranged = ranged || open >= 0
+				i += 2
+			case (n == 'p' || n == 'P') && i+2 < len(v) && v[i+2] == '{':
+				k := strings.IndexByte(v[i+3:], '}')
+				if k < 1 {
+					return false
+				}
+				classes++
+				letters = true
+				ranged = ranged || open >= 0
+				i += 3 + k + 1
+			case n >= 0x80:
+				return false
+			case alnumByte(n):
+				literal++ // \b, \x41: a pattern's, never a lone class's
+				i += 2
+			default:
+				i += 2 // an escaped \-, \. or \/
+			}
+		case c == '[' && open >= 0 && strings.HasPrefix(v[i:], "[:"):
+			// a POSIX class inside brackets: [[:alnum:]_-]
+			k := strings.Index(v[i+2:], ":]")
+			if k < 1 {
+				return false
+			}
+			classes++
+			letters = true
+			ranged = true
+			i += 2 + k + 2
+		case c == '[' && open < 0:
+			open, ranged = i, false
+			i++
+			if i < len(v) && v[i] == '^' {
+				i++
+			}
+			if i < len(v) && v[i] == ']' {
+				i++ // a ] first is the class's own: []a-z]
+			}
+		case c == ']' && open >= 0:
+			open = -1
+			i++
+			if ranged && i < len(v) && strings.IndexByte("{+*", v[i]) >= 0 {
+				quantified = true
+			}
+		case c == '{':
+			// a quantifier: {8,}, {2,4}
+			k := strings.IndexByte(v[i:], '}')
+			if k < 2 || strings.Trim(v[i+1:i+k], "0123456789,") != "" {
+				return false
+			}
+			i += k + 1
+		case c >= 0x80 || c == '\n' || c == '\r':
+			return false
+		case alnumByte(c):
+			literal++
+			i++
+		default:
+			space = space || c == ' ' || c == '\t'
+			i++
+		}
+	}
+	if literal == 0 {
+		return classes >= 2 && letters || quantified
+	}
+	return quantified && open < 0 && !space
+}
+
+// alphabetValue says v is an encoding's alphabet written out: runs of
+// digits, capitals and small letters, each in order from its first
+// (0, 1 or 2, A, a), with a skipped letter at most between two, and
+// base64's punctuation: ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/,
+// 0123456789abcdef, Crockford's 0123456789ABCDEFGHJKMNPQRSTVWXYZ, or
+// base58's 123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz.
+// It needs two runs or three, one of each kind at most, 16 letters and
+// digits, and each run 6 at least and as far as an alphabet takes it:
+// letters to f (hex) or past u, digits to 7 (base32) or 9. A key's
+// characters are in no order, and a made-up code in order
+// (邮箱授权码为 abcdefghijklmnop, abcdefgh12345678) stops where no
+// alphabet does.
+func alphabetValue(v string) bool {
+	kind := func(c byte) int {
+		switch {
+		case '0' <= c && c <= '9':
+			return 0
+		case 'A' <= c && c <= 'Z':
+			return 1
+		case 'a' <= c && c <= 'z':
+			return 2
+		}
+		return -1
+	}
+	n, runs := 0, 0
+	var seen [3]bool
+	for i := 0; i < len(v); {
+		k := kind(v[i])
+		if k < 0 {
+			if strings.IndexByte("+/=-_.~", v[i]) < 0 {
+				return false
+			}
+			i++
+			continue
+		}
+		first := [3]string{"012", "A", "a"}[k]
+		if seen[k] || strings.IndexByte(first, v[i]) < 0 {
+			return false
+		}
+		seen[k] = true
+		j := i + 1
+		for j < len(v) && kind(v[j]) == k && v[j] > v[j-1] && v[j]-v[j-1] <= 2 {
+			j++
+		}
+		last := v[j-1] | 0x20 // a letter's small form; a digit is as it was
+		if j-i < 6 || k == 0 && last != '7' && last != '9' || k > 0 && last != 'f' && last <= 'u' {
+			return false
+		}
+		n += j - i
+		runs++
+		i = j
+	}
+	return n >= 16 && runs >= 2
+}
+
+// classRange says a-b is a range in a character class: two letters of
+// one case or two digits, the first before the second.
+func classRange(a, b byte) bool {
+	same := 'a' <= a && b <= 'z' || 'A' <= a && b <= 'Z' || '0' <= a && b <= '9'
+	return same && a < b
+}
+
+func alnumByte(c byte) bool {
+	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9'
 }
 
 // versionRangeRe is a release's version as a manifest or a lock file
