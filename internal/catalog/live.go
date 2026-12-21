@@ -1348,13 +1348,17 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 		}
 		m := Model{ID: id, Name: name, Plain: plain, By: strings.TrimSpace(r.By), ImageInput: input, APIs: apis, Draws: drawer, Films: films, Decides: decision, Serves: serves,
 			InputModalities: ins, OutputModalities: outs}
-		if n, ok := r.ContextLength.(float64); ok && n > 0 {
-			m.Context = int(n)
-		} else if n, ok := r.Window.(float64); vercel && ok && n > 0 {
-			m.Context = int(n) // Vercel's context_window
+		if n, ok := positiveTokens(r.ContextLength); ok {
+			m.Context = n
+		} else if n, ok := positiveTokens(r.Window); ok {
+			m.Context = n
+		} else if n, ok := positiveTokens(r.MaxInput); ok {
+			m.Context = n
 		}
-		if n, ok := r.Output.(float64); ok && n > 0 {
-			m.Output = int(n)
+		if n, ok := positiveTokens(r.Output); ok {
+			m.Output = n
+		} else if n, ok := positiveTokens(r.OutputLength); ok {
+			m.Output = n
 		}
 		m.Efforts = levelsOf(r.Levels)
 		m.LlamaCpp = r.OwnedBy == "llamacpp"
@@ -1374,10 +1378,10 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 		}
 		if codex != nil {
 			codexFacts(&m, r, codex)
-		} else if n, ok := r.MaxWindow.(float64); ok && headers["X-Magpie-Drawers"] != "" && m.Context > 0 && int(n) > m.Context {
+		} else if n, ok := positiveTokens(r.MaxWindow); ok && headers["X-Magpie-Drawers"] != "" && m.Context > 0 && n > m.Context {
 			// another magpie's word on the most its model may be raised
 			// to above context_length (Copilot's tiered windows, #7296)
-			m.MaxContext = int(n)
+			m.MaxContext = n
 		}
 		kimiFacts(&m, r)
 		if images, ok := r.SupportsImages.(bool); ok && m.ImageInput == nil {
@@ -1479,8 +1483,10 @@ type liveModel struct {
 	// /chat/completions and /responses
 	Endpoints []string `json:"supported_endpoints"`
 	// the context window, where the list tells it (OpenRouter, Command
-	// Code); any, as a vendor's odd value mustn't lose the whole list
+	// Code, LiteLLM's max_input_tokens); any, as a vendor's odd value
+	// mustn't lose the whole list
 	ContextLength any `json:"context_length"`
+	MaxInput      any `json:"max_input_tokens"`
 	// what another magpie's list tells of each model: the APIs its own
 	// provider serves it on, where a request goes on as it is rather
 	// than translated (native_endpoints), its longest reply and its
@@ -1629,17 +1635,28 @@ func kimiFacts(m *Model, r liveModel) {
 	}
 }
 
+// positiveTokens returns v as a whole positive token count within int range;
+// strings, negatives, zero, fractions and out-of-range numbers return false so
+// an odd vendor field never corrupts or drops the rest of the list.
+func positiveTokens(v any) (int, bool) {
+	n, ok := v.(float64)
+	if !ok || n <= 0 || n >= math.Exp2(strconv.IntSize-1) || math.Trunc(n) != n {
+		return 0, false
+	}
+	return int(n), true
+}
+
 // codexFacts reads what a Codex catalog entry says of its model into m:
 // the window, the most it may be raised to and whether it takes images,
 // where the row says nothing else of them. The entry itself is kept
 // whole in m.Codex.
 func codexFacts(m *Model, r liveModel, raw json.RawMessage) {
 	m.Codex = raw
-	if n, ok := r.Window.(float64); ok && n > 0 && m.Context == 0 {
-		m.Context = int(n)
+	if n, ok := positiveTokens(r.Window); ok && m.Context == 0 {
+		m.Context = n
 	}
-	if n, ok := r.MaxWindow.(float64); ok && int(n) > m.Context {
-		m.MaxContext = int(n)
+	if n, ok := positiveTokens(r.MaxWindow); ok && n > m.Context {
+		m.MaxContext = n
 	}
 	if xs, ok := r.Inputs.([]any); ok && m.InputModalities == nil {
 		in := []string{}

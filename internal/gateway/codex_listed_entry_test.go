@@ -221,3 +221,77 @@ func TestCodexListedEntryInPlainList(t *testing.T) {
 		t.Errorf("context_window %v, want the relay's 272000", e["context_window"])
 	}
 }
+
+// #10966: a custom OpenAI-compatible LiteLLM proxy whose /v1/models names
+// max_input_tokens (and max_output_tokens) without context_length or
+// context_window still carries its window into /v1/models and Codex's catalog
+// so Codex auto-compaction fires.
+func TestLiteLLMMaxInputTokensInModelsAndCodexCatalog(t *testing.T) {
+	fresh(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"object":"list","data":[{"id":"litellm-private-chat","object":"model","created":1677610602,"owned_by":"openai","mode":"chat","max_input_tokens":600000,"max_output_tokens":65536}]}`)
+	}))
+	t.Cleanup(srv.Close)
+	if err := provider.Save(provider.Provider{
+		ID:     "litellm",
+		Name:   "LiteLLM",
+		Key:    "k",
+		Chat:   srv.URL + "/v1",
+		Models: []string{"litellm-private-chat"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := provider.Find("litellm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Fetch(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Gateway /v1/models exposes the window and reply limit.
+	rec := httptest.NewRecorder()
+	New().Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/v1/models", nil))
+	if rec.Code != 200 {
+		t.Fatalf("/v1/models %d %s", rec.Code, rec.Body)
+	}
+	var list struct {
+		Data []map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	var found map[string]any
+	for _, m := range list.Data {
+		if m["id"] == "litellm/litellm-private-chat" {
+			found = m
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("litellm/litellm-private-chat missing from /v1/models: %s", rec.Body)
+	}
+	for _, field := range []string{"context_window", "context_length", "max_input_tokens"} {
+		if v, _ := found[field].(float64); v != 600000 {
+			t.Errorf("/v1/models %s = %v, want 600000", field, found[field])
+		}
+	}
+	if v, _ := found["max_output_tokens"].(float64); v != 65536 {
+		t.Errorf("/v1/models max_output_tokens = %v, want 65536", found["max_output_tokens"])
+	}
+
+	// Codex catalog (/v1/codex/models, same codexcat.Entries as magpie-models.json)
+	// receives context_window and a non-null auto_compact_token_limit.
+	e := codexEntry(t, "litellm/litellm-private-chat")
+	if w, _ := e["context_window"].(float64); w != 600000 {
+		t.Errorf("codex context_window = %v, want 600000", e["context_window"])
+	}
+	if ac, _ := e["auto_compact_token_limit"].(float64); ac <= 0 || ac >= 600000 {
+		t.Errorf("codex auto_compact_token_limit = %v, want (0, 600000)", e["auto_compact_token_limit"])
+	}
+}

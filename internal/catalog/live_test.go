@@ -47,6 +47,41 @@ func TestFetchContextLength(t *testing.T) {
 	}
 }
 
+// Vendors that declare a model's window as context_window or max_input_tokens
+// (LiteLLM #10966), or reply limit as max_output_length, have it kept when
+// context_length / max_output_tokens are absent or invalid; context_length and
+// max_output_tokens keep precedence when valid.
+func TestFetchWindowAndOutputFallbacks(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		rw.Write([]byte(`{"object":"list","data":[
+		  {"id":"litellm-chat","owned_by":"openai","mode":"chat","max_input_tokens":600000,"max_output_tokens":65536},
+		  {"id":"window-only","context_window":512000,"max_output_length":16384},
+		  {"id":"precedence","context_length":1000000,"context_window":500000,"max_input_tokens":200000,"max_output_tokens":32768,"max_output_length":8192},
+		  {"id":"bad-primary","context_length":"lots","context_window":0,"max_input_tokens":256000,"max_output_tokens":1.5,"max_output_length":12000},
+		  {"id":"all-odd","context_length":-1,"context_window":1.5,"max_input_tokens":1e30,"max_output_tokens":-5,"max_output_length":"big"}
+		]}`))
+	}))
+	defer srv.Close()
+	ms, _, err := FetchAt(context.Background(), srv.URL+"/v1", "k", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][2]int{}
+	for _, m := range ms {
+		got[m.ID] = [2]int{m.Context, m.Output}
+	}
+	want := map[string][2]int{
+		"litellm-chat": {600000, 65536},
+		"window-only":  {512000, 16384},
+		"precedence":   {1000000, 32768},
+		"bad-primary":  {256000, 12000},
+		"all-odd":      {0, 0},
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
 // Another magpie's list tells each model's native APIs, over the ones it
 // serves it on, its longest reply and its reasoning levels; a vendor's odd
 // values are only left out, never the whole list.

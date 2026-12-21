@@ -1,10 +1,8 @@
 package catalog
 
 import (
-	"math"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -31,8 +29,8 @@ func syntheticFacts(m *Model, r liveModel) {
 	}
 	// A fractional or out-of-int-range value is no usable token limit;
 	// keep the compatible field already read instead of truncating it.
-	if n, ok := r.OutputLength.(float64); ok && n > 0 && n < math.Exp2(strconv.IntSize-1) && math.Trunc(n) == n {
-		m.Output = int(n)
+	if n, ok := positiveTokens(r.OutputLength); ok {
+		m.Output = n
 	}
 	if strings.HasPrefix(m.ID, "infinite:") && !strings.Contains(strings.ToLower(m.Name), "infinite") {
 		m.Name += " (Infinite)"
