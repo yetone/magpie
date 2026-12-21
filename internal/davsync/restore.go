@@ -47,7 +47,7 @@ func SetFollowServer(on bool) error {
 // itself, one of AutoChoices; Manual: never, only when asked (#847).
 func SetAuto(minutes int) error {
 	if !slices.Contains(AutoChoices, minutes) {
-		return fmt.Errorf("sync by itself every 3, 15, 30 or 60 minutes, or never, not %d", minutes)
+		return fmt.Errorf("sync by itself every 3, 15, 30, 60, 360 or 720 minutes, or never, not %d", minutes)
 	}
 	return locked(func() error {
 		c, ok := Load()

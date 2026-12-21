@@ -20322,17 +20322,9 @@ async function renderSync(v) {
   }
   if (syncOpen === "dav") box.append(syncFile("davForm", v));
   if (v.on) {
-    // the parts left out of sync, Preview a sync and Undo the last sync
-    // (#6428), in syncfiles.js
+    // the parts left out of sync, Preview a sync, Undo the last sync (#6428)
+    // and Sync by itself (#847, #10960), in syncfiles.js
     syncFile("askPreviewRows", box.appendChild(el("div")), v, sub);
-    // how often it syncs by itself, or never: a free 坚果云 account is
-    // allowed only so many requests (#847)
-    const every = v.auto ?? 3;
-    const autoSay = (n) => n ? t("Every {n} minutes while magpie runs", { n }) : t("Off: only Sync now syncs");
-    row(t("Sync by itself"), autoSay(every),
-      segsSay(segs([[0, t("Off")], [3, t("3 min")], [15, t("15 min")], [30, t("30 min")], [60, t("1 hour")]], every, async (m) => {
-        renderSync(await api("davsync/auto", { minutes: m || -1 }).catch((x) => ({ ...v, error: x.message })));
-      }), [0, 3, 15, 30, 60].map(autoSay)));
     // following the server (Ramon317317 on X)
     const follows = !!v.followServer;
     row(t("This computer"), follows

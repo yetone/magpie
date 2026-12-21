@@ -836,4 +836,17 @@ window.askPreviewRows = function (at, v, sub) {
     undo.onclick = () => askUndoSync(v);
     row(t("Undo the last sync"), t("It brought {parts} here {when}. Undo puts back what was here before, on this computer only.", { parts: syncParts(v.applied.parts), when: syncWhen(v.applied.at) }), undo, "sync-undo-row");
   }
+  // how often it syncs by itself, or never: a free 坚果云 account is
+  // allowed only so many requests (#847), and longer intervals save
+  // traffic on metered networks (#10960)
+  const every = v.auto ?? 3;
+  const autoSay = (n) => !n ? t("Off: only Sync now syncs")
+    : n === 60 ? t("Every hour while magpie runs")
+    : n > 60 && n % 60 === 0 ? t("Every {n} hours while magpie runs", { n: n / 60 })
+    : t("Every {n} minutes while magpie runs", { n });
+  const choices = [[0, t("Off")], [3, t("3 min")], [15, t("15 min")], [30, t("30 min")], [60, t("1 hour")], [360, t("6 hours")], [720, t("12 hours")]];
+  row(t("Sync by itself"), autoSay(every),
+    segsSay(segs(choices, every, async (m) => {
+      renderSync(await api("davsync/auto", { minutes: m || -1 }).catch((x) => ({ ...v, error: x.message })));
+    }), choices.map(([m]) => autoSay(m))), "sync-auto-row");
 };

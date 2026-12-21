@@ -205,8 +205,8 @@ type Config struct {
 // Manual is AutoEvery's never: sync runs only when asked.
 const Manual = -1
 
-// AutoChoices are the minutes SetAuto takes, Manual first.
-var AutoChoices = []int{Manual, 3, 15, 30, 60}
+// AutoChoices are the minutes SetAuto takes, Manual first (#847, #10960).
+var AutoChoices = []int{Manual, 3, 15, 30, 60, 360, 720}
 
 // auto is how often c syncs by itself; 0 when it doesn't.
 func (c Config) auto() time.Duration {

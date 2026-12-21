@@ -59,12 +59,14 @@ function serve(lang, posts) {
 const words = {
   en: {
     auto: "Sync by itself", every3: "Every 3 minutes while magpie runs", off: "Off", offSub: "Off: only Sync now syncs",
+    h6: "6 hours", every6h: "Every 6 hours while magpie runs", h12: "12 hours", every12h: "Every 12 hours while magpie runs",
     asked: " · only when asked", restoreRow: "Restore from the server", restore: "Restore…", ask: "Restore from the server?",
     kept: "What is here now is sealed into the sync folder first, and Undo puts it back.", go: "Restore setup", cancel: "Cancel",
     restored: "Restored from the server: providers, settings", undo: "Undo",
   },
   zh: {
     auto: "自动同步", every3: "magpie 运行时每 3 分钟同步一次", off: "关闭", offSub: "已关闭，仅在点「立即同步」时同步",
+    h6: "6 小时", every6h: "magpie 运行时每 6 小时同步一次", h12: "12 小时", every12h: "magpie 运行时每 12 小时同步一次",
     asked: " · 仅手动", restoreRow: "从服务器恢复", restore: "恢复…", ask: "从服务器恢复？",
     kept: "当前配置会先加密备份到 sync 文件夹，可点「撤销」换回。", go: "恢复配置", cancel: "取消",
     restored: "已从服务器恢复：", undo: "撤销",
@@ -109,14 +111,36 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await auto.locator(".sub").textContent(), w.every3);
       assert.equal(await auto.locator(".segs .opt.on").textContent(), lang === "en" ? "3 min" : "3 分钟");
 
-      // off: only when asked
+      // longer intervals (#10960): 6 hours and 12 hours
       let at = await top();
+      await auto.locator(".segs .opt", { hasText: w.h6 }).click();
+      await page.waitForFunction((s) => [...document.querySelectorAll("#syncList .row.pref .sub")].some((x) => x.textContent === s), w.every6h);
+      assert.deepEqual(posts.at(-1), { action: "auto", body: { minutes: 360 } });
+      await auto.locator(".segs .opt", { hasText: w.h12 }).click();
+      await page.waitForFunction((s) => [...document.querySelectorAll("#syncList .row.pref .sub")].some((x) => x.textContent === s), w.every12h);
+      assert.deepEqual(posts.at(-1), { action: "auto", body: { minutes: 720 } });
+
+      // off: only when asked
       await auto.locator(".segs .opt", { hasText: w.off }).click();
       await page.waitForFunction((s) => [...document.querySelectorAll("#syncList .row.pref .sub")].some((x) => x.textContent === s), w.offSub);
       assert.deepEqual(posts.at(-1), { action: "auto", body: { minutes: -1 } });
       const first = list.locator(".row.pref").first();
       assert.ok((await first.locator(".sub").textContent()).endsWith(w.asked), "the sync row says it syncs only when asked");
-      assert.equal(await top(), at, "picking Off didn't move the page");
+      assert.equal(await top(), at, "picking auto intervals didn't move the page");
+
+      // narrow window (420px): wrapped choices never overflow the row or page
+      await page.setViewportSize({ width: 420, height: 700 });
+      await page.waitForTimeout(100);
+      const fit = await auto.evaluate((r) => {
+        const rr = r.getBoundingClientRect();
+        const segs = r.querySelector(".segs").getBoundingClientRect();
+        return { rowRight: rr.right, segsRight: segs.right, scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth };
+      });
+      assert.ok(fit.segsRight <= fit.rowRight + 1, `auto segs overflow row at 420px: ${JSON.stringify(fit)}`);
+      assert.ok(fit.scrollW <= fit.clientW + 1, `page overflows horizontally at 420px: ${JSON.stringify(fit)}`);
+      await page.setViewportSize({ width: 900, height: 700 });
+      await page.waitForTimeout(100);
+      await toEnd();
 
       // restore asks first; cancel posts nothing
       const restoreRow = rowNamed(w.restoreRow);

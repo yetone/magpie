@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,7 +34,8 @@ const webdavUsage = `usage:
   magpie webdav now                       sync now (the gateway also syncs by itself while it runs: see auto)
   magpie webdav preview                   what syncing now would change, here and on the server; nothing is changed
   magpie webdav undo-sync [anyway]        put back what the last sync brought in, on this computer only
-  magpie webdav auto off|3|15|30|60       how often the gateway syncs by itself, in minutes; off: only when asked
+  magpie webdav auto off|3|15|30|60|360|720
+                                          how often the gateway syncs by itself, in minutes (or 1h|6h|12h); off: only when asked
   magpie webdav follow on|off             on: this computer takes the server's setup on every sync and sends
                                           none of its own; a change made here is replaced, a copy kept in the
                                           sync folder. off: both ways, as before
@@ -77,8 +79,8 @@ const webdavUsage = `usage:
               them and takes them only when asked (take); this computer lets go of them at its next
               sync. Off unless set, and set on each computer
   agent-settings
-              yes: the agents' own settings go too: Claude Code's settings.json, Codex's config.toml
-              and Pi's settings.json, key by key. Never a key, token or account, magpie's own entries,
+              yes: the agents' own settings go too: Claude Code's settings.json, Codex's config.toml,
+              Pi's settings.json and omp's config.yml, key by key. Never a key, token or account, magpie's own entries,
               the models or the Library's; each computer keeps what it has, a file copied aside before
               it is written. Off unless set, and set on each computer
   provider-settings-here
@@ -113,7 +115,7 @@ const s3Usage = `usage:
   magpie s3 now                           sync now (the gateway also syncs by itself while it runs: see auto)
   magpie s3 preview                       what syncing now would change, here and on the server; nothing is changed
   magpie s3 undo-sync [anyway]            put back what the last sync brought in, on this computer only
-  magpie s3 auto off|3|15|30|60           how often the gateway syncs by itself, in minutes; off: only when asked
+  magpie s3 auto off|3|15|30|60|360|720   how often the gateway syncs by itself, in minutes (or 1h|6h|12h); off: only when asked
   magpie s3 follow on|off                 on: this computer takes the server's setup on every sync and sends
                                           none of its own; a change made here is replaced, a copy kept in the
                                           sync folder. off: both ways, as before
@@ -158,8 +160,8 @@ const s3Usage = `usage:
               them and takes them only when asked (take); this computer lets go of them at its next
               sync. Off unless set, and set on each computer
   agent-settings
-              yes: the agents' own settings go too: Claude Code's settings.json, Codex's config.toml
-              and Pi's settings.json, key by key. Never a key, token or account, magpie's own entries,
+              yes: the agents' own settings go too: Claude Code's settings.json, Codex's config.toml,
+              Pi's settings.json and omp's config.yml, key by key. Never a key, token or account, magpie's own entries,
               the models or the Library's; each computer keeps what it has, a file copied aside before
               it is written. Off unless set, and set on each computer
   provider-settings-here
@@ -190,7 +192,8 @@ const azureUsage = `usage:
   magpie azure now                        sync now (the gateway also syncs by itself while it runs: see auto)
   magpie azure preview                    what syncing now would change, here and on the server; nothing is changed
   magpie azure undo-sync [anyway]         put back what the last sync brought in, on this computer only
-  magpie azure auto off|3|15|30|60        how often the gateway syncs by itself, in minutes; off: only when asked
+  magpie azure auto off|3|15|30|60|360|720
+                                          how often the gateway syncs by itself, in minutes (or 1h|6h|12h); off: only when asked
   magpie azure follow on|off              on: this computer takes the server's setup on every sync and sends
                                           none of its own. off: both ways, as before
   magpie azure restore                    make this computer's setup the server's; what is here is kept first
@@ -238,7 +241,8 @@ const driveUsage = `usage:
   magpie drive now                        sync now (the gateway also syncs by itself while it runs: see auto)
   magpie drive preview                    what syncing now would change, here and on the server; nothing is changed
   magpie drive undo-sync [anyway]         put back what the last sync brought in, on this computer only
-  magpie drive auto off|3|15|30|60        how often the gateway syncs by itself, in minutes; off: only when asked
+  magpie drive auto off|3|15|30|60|360|720
+                                          how often the gateway syncs by itself, in minutes (or 1h|6h|12h); off: only when asked
   magpie drive follow on|off              on: this computer takes the server's setup on every sync and sends
                                           none of its own. off: both ways, as before
   magpie drive restore                    make this computer's setup the server's; what is here is kept first
@@ -280,7 +284,8 @@ const githubUsage = `usage:
   magpie github now                       sync now
   magpie github preview                   what syncing now would change, here and on the server; nothing is changed
   magpie github undo-sync [anyway]        put back what the last sync brought in, on this computer only
-  magpie github auto off|3|15|30|60       how often the gateway syncs by itself, in minutes
+  magpie github auto off|3|15|30|60|360|720
+                                          how often the gateway syncs by itself, in minutes (or 1h|6h|12h)
   magpie github follow on|off             on: this computer takes the repository's setup and sends none of its own
   magpie github restore                   make this computer's setup the repository's; what is here is kept first
   magpie github undo                       put back what the last restore replaced
@@ -392,13 +397,11 @@ func syncCmd(k syncKind, args []string) error {
 		return syncNow(k)
 	case "auto":
 		if len(args) != 2 {
-			return fmt.Errorf("magpie %s auto off|3|15|30|60", k.cmd)
+			return fmt.Errorf("magpie %s auto off|3|15|30|60|360|720", k.cmd)
 		}
-		m := davsync.Manual
-		if args[1] != "off" {
-			if _, err := fmt.Sscan(args[1], &m); err != nil {
-				return fmt.Errorf("magpie %s auto off|3|15|30|60, not %q", k.cmd, args[1])
-			}
+		m, ok := parseSyncAutoArg(args[1])
+		if !ok {
+			return fmt.Errorf("magpie %s auto off|3|15|30|60|360|720, not %q", k.cmd, args[1])
 		}
 		if err := davsync.SetAuto(m); err != nil {
 			return err
@@ -1063,15 +1066,40 @@ func syncShow(k syncKind) error {
 	if v.FollowServer {
 		fmt.Println("  follows the server: takes its setup, sends none of its own (magpie " + cmd + " follow off syncs both ways)")
 	}
+	every := fmtSyncAutoEvery(v.Auto)
 	switch {
 	case v.Auto == 0:
 		fmt.Println(muted.Render("  Syncs only when asked: magpie " + cmd + " now syncs once (magpie " + cmd + " auto 3 syncs by itself again)"))
 	case !gateway.Running():
-		fmt.Println(muted.Render(fmt.Sprintf("  No gateway runs here: nothing syncs by itself until one does (the app, magpie web or magpie serve), every %d minutes; magpie %s now syncs once", v.Auto, cmd)))
+		fmt.Println(muted.Render(fmt.Sprintf("  No gateway runs here: nothing syncs by itself until one does (the app, magpie web or magpie serve), every %s; magpie %s now syncs once", every, cmd)))
 	default:
-		fmt.Println(muted.Render(fmt.Sprintf("  Syncs by itself every %d minutes (magpie %s auto changes it)", v.Auto, cmd)))
+		fmt.Println(muted.Render(fmt.Sprintf("  Syncs by itself every %s (magpie %s auto changes it)", every, cmd)))
 	}
 	return nil
+}
+
+func parseSyncAutoArg(raw string) (int, bool) {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "off" {
+		return davsync.Manual, true
+	}
+	if h, ok := strings.CutSuffix(s, "h"); ok {
+		n, err := strconv.Atoi(h)
+		return n * 60, err == nil && n > 0
+	}
+	n, err := strconv.Atoi(s)
+	return n, err == nil
+}
+
+func fmtSyncAutoEvery(minutes int) string {
+	switch {
+	case minutes == 60:
+		return "1 hour"
+	case minutes > 60 && minutes%60 == 0:
+		return fmt.Sprintf("%d hours", minutes/60)
+	default:
+		return fmt.Sprintf("%d minutes", minutes)
+	}
 }
 
 func syncWhen(t time.Time) string {

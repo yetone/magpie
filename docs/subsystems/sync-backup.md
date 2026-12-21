@@ -414,7 +414,8 @@ The Library page says so above its Instructions, MCP, Skills, Hooks,
 Subagents and Plugins tabs (and Memory while memory is synced), with a link
 to that setting (`followNote` in `plugins/library/client.js`,
 `library-follow-server.test.cjs`).
-`Configure` keeps the choice, as it keeps `AutoEvery`. The computer
+`Configure` keeps the choice, as it keeps `AutoEvery` (`AutoChoices`: off,
+3/15/30 min, 1/6/12 hours; #847, #10960). The computer
 followed is an ordinary two-way one (`TestFollowServer`,
 `TestFollowServerSendsNoSignIn`, `sync-follow-server.test.cjs`).
 

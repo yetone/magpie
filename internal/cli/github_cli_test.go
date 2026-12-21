@@ -39,6 +39,12 @@ func TestGitHubCmd(t *testing.T) {
 	if err := githubCmd([]string{"auto", "15"}); err != nil || davsync.Status().Auto != 15 {
 		t.Fatalf("GitHub auto interval: %v", err)
 	}
+	if err := githubCmd([]string{"auto", "360"}); err != nil || davsync.Status().Auto != 360 {
+		t.Fatalf("GitHub auto 6h interval: %v", err)
+	}
+	if err := githubCmd([]string{"auto", "12h"}); err != nil || davsync.Status().Auto != 720 {
+		t.Fatalf("GitHub auto 12h interval: %v", err)
+	}
 	if err := githubCmd([]string{"off"}); err != nil {
 		t.Fatal(err)
 	}

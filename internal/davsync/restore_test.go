@@ -80,6 +80,24 @@ func TestAutoSync(t *testing.T) {
 	if fake.gets != gets {
 		t.Fatalf("synced again within 15 minutes: %d reads, then %d", gets, fake.gets)
 	}
+	// longer intervals (#10960): 6 hours and 12 hours
+	for _, tc := range []struct {
+		minutes int
+		want    time.Duration
+	}{
+		{360, 6 * time.Hour},
+		{720, 12 * time.Hour},
+	} {
+		if err := SetAuto(tc.minutes); err != nil {
+			t.Fatalf("SetAuto(%d): %v", tc.minutes, err)
+		}
+		if v := Status(); v.Auto != tc.minutes {
+			t.Fatalf("Status().Auto = %d, want %d", v.Auto, tc.minutes)
+		}
+		if c, ok := Load(); !ok || c.auto() != tc.want {
+			t.Fatalf("Load().auto() = %v (ok=%v), want %v", c.auto(), ok, tc.want)
+		}
+	}
 }
 
 // Restore makes this computer's setup the server's, keeping what was here
