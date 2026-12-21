@@ -806,12 +806,13 @@ func desktopMoveTo(asked string, body []byte, byClaudeCode, bySubagent bool) (st
 		return asked, ""
 	}
 	tools := hasTools(body)
+	suggestion := byClaudeCode && desktopSuggestion(body)
 	desktopPicked.Lock()
 	defer desktopPicked.Unlock()
 	loadPicked()
 	picked := desktopPicked.model
 	if asked == picked {
-		if tools && !bySubagent {
+		if tools && !bySubagent && !suggestion {
 			// the session goes on on it: newer than a menu changed meanwhile
 			desktopPicked.at = time.Now()
 		}
@@ -825,7 +826,16 @@ func desktopMoveTo(asked string, body []byte, byClaudeCode, bySubagent bool) (st
 	// only a name Desktop or Claude Code gave on its own; one from the
 	// menu that magpie no longer serves is refused (desktopOwnName)
 	gone := unserved(asked) && desktopOwnName(asked)
-	if picked != "" && (gone || title || ((!tools || bySubagent) && claudeOwnID(asked))) && !desktopServes(picked) {
+	// A Prompt Suggestion forks the conversation with its tools intact for
+	// prompt-cache sharing (so tools is true and bySubagent is false), yet
+	// is still a background call of Claude Code's own (#10956).
+	if suggestion && claudeOwnID(asked) {
+		if m := DesktopTiers()[claudeTier(asked)]; m != "" {
+			return m, movedTier
+		}
+	}
+	suggestDrift := suggestion && !gone && !title && !desktopTierAsked(asked) && desktopAccepts(asked) && (claudeOwnID(asked) || !sameDesktopProvider(asked, picked))
+	if picked != "" && (gone || title || ((!tools || bySubagent) && claudeOwnID(asked)) || suggestDrift) && !desktopServes(picked) {
 		// the session's model is gone since, a routing group deleted or a
 		// model its provider no longer lists (#6719): no model of a
 		// session to put this on, as before any turn, rather than a 404
@@ -840,7 +850,7 @@ func desktopMoveTo(asked string, body []byte, byClaudeCode, bySubagent bool) (st
 	// AgentRouter chat (cybercaius on Discord). A tier the user picked a
 	// model for is tagged in /v1/models, so Claude Code asks for that
 	// model by its own id, which is a catalog id and stays as asked.
-	elsewhere := !gone && !title && picked != "" && (!tools || bySubagent) && claudeOwnID(asked)
+	elsewhere := !gone && !title && picked != "" && (((!tools || bySubagent) && claudeOwnID(asked)) || suggestDrift)
 	if elsewhere {
 		// a tier the user picked takes Claude Code's own id of it, though
 		// a provider lists a model by that name (desktopTierTurn takes
@@ -872,7 +882,7 @@ func desktopMoveTo(asked string, body []byte, byClaudeCode, bySubagent bool) (st
 	}
 	// a turn on a model magpie doesn't serve is refused: the session's
 	// model stays the one its turns last ran on
-	if tools && !bySubagent && !unserved(asked) {
+	if tools && !bySubagent && !suggestion && !unserved(asked) {
 		desktopPicked.model, desktopPicked.at = asked, time.Now()
 		if os.MkdirAll(settings.Dir(), 0o755) == nil {
 			os.WriteFile(desktopPickedPath(), []byte(asked+"\n"), 0o600)
@@ -1209,6 +1219,59 @@ const KindDesktopCheck = "connection_check"
 // session's title and branch name with starts (dcr in its app.asar), sent
 // by its own client or, when that fails, as Claude Code's --system-prompt.
 const desktopTitlePrompt = "You write short session titles."
+
+// desktopSuggestionPrompt starts the final user message of Claude Code's
+// forked prompt-suggestion request (#10956).
+const desktopSuggestionPrompt = "[SUGGESTION MODE:"
+
+// desktopSuggestion reports whether body is Claude Code's post-turn prompt
+// suggestion call (last user message starts with "[SUGGESTION MODE:").
+func desktopSuggestion(body []byte) bool {
+	if !bodyHas(body, desktopSuggestionPrompt) {
+		return false
+	}
+	var v struct {
+		Messages []struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+	}
+	if json.Unmarshal(body, &v) != nil || len(v.Messages) == 0 {
+		return false
+	}
+	last := v.Messages[len(v.Messages)-1]
+	if last.Role != "user" {
+		return false
+	}
+	var text string
+	if json.Unmarshal(last.Content, &text) == nil {
+		return strings.HasPrefix(strings.TrimSpace(text), desktopSuggestionPrompt)
+	}
+	var blocks []struct {
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(last.Content, &blocks) != nil {
+		return false
+	}
+	for _, b := range blocks {
+		if strings.HasPrefix(strings.TrimSpace(b.Text), desktopSuggestionPrompt) {
+			return true
+		}
+	}
+	return false
+}
+
+// sameDesktopProvider reports whether asked and picked resolve to the same
+// non-group provider (used to tell an auto-picked Claude model on another
+// provider apart from the session's own Claude provider).
+func sameDesktopProvider(asked, picked string) bool {
+	if asked == "" || picked == "" {
+		return false
+	}
+	a, _, okA := provider.Resolve(strings.TrimSuffix(asked, "[1m]"))
+	b, _, okB := provider.Resolve(strings.TrimSuffix(picked, "[1m]"))
+	return okA && okB && a.ID != "" && a.ID == b.ID
+}
 
 // desktopTitle: the request's system prompt is Desktop's title prompt, as a
 // string (Desktop's client) or one of its text blocks (Claude Code's).

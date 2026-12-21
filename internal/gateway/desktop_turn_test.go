@@ -429,3 +429,68 @@ func TestDesktopWebSearchKeepsSessionPick(t *testing.T) {
 		}
 	}
 }
+
+// Claude Code Desktop's forked Prompt Suggestions request carries the turn's
+// tools for prompt-cache sharing and has no subagent header (#10956): it must
+// honor a configured tier pick (haiku), stay with the chat's main model rather
+// than drifting to another provider's Claude model, and never overwrite
+// desktopPicked.
+func TestDesktopPromptSuggestionRoutingAndPickPreserved(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	desktopPicked.Lock()
+	desktopPicked.model, desktopPicked.from = "", ""
+	desktopPicked.Unlock()
+	for _, p := range []provider.Provider{
+		{ID: "mainp", Name: "MainP", Key: "k", Anthropic: "http://127.0.0.1:1", Models: []string{"deepseek-v4", "fast-small"}},
+		{ID: "other", Name: "Other", Key: "k", Anthropic: "http://127.0.0.1:1", Models: []string{"claude-haiku-4-5-20251001", "claude-sonnet-4-6"}},
+	} {
+		if err := provider.Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	turn := []byte(`{"max_tokens":32000,"tools":[{"name":"Bash"}],"messages":[{"role":"user","content":"fix bug"}]}`)
+	suggestStr := []byte(`{"max_tokens":200,"tools":[{"name":"Bash"}],"messages":[{"role":"user","content":"fix bug"},{"role":"assistant","content":"done"},{"role":"user","content":"[SUGGESTION MODE: Suggest what the user might naturally type next into Claude Code.]"}]}`)
+	suggestArr := []byte(`{"max_tokens":200,"tools":[{"name":"Bash"}],"messages":[{"role":"user","content":"fix bug"},{"role":"assistant","content":"done"},{"role":"user","content":[{"type":"text","text":"<system-reminder>hi</system-reminder>"},{"type":"text","text":"[SUGGESTION MODE: Suggest next prompt]"}]}]}`)
+
+	// Main turn on non-Claude model records desktopPicked.
+	if to, why := desktopMove("mainp/deepseek-v4", turn, true, false); to != "mainp/deepseek-v4" || why != "" {
+		t.Fatalf("main turn: %q by %q", to, why)
+	}
+	// Without a haiku tier set, Prompt Suggestions asking for a bare Claude ID
+	// (even though "other" serves it) or "other"'s Claude ID stays on mainp/deepseek-v4
+	// and never overwrites desktopPicked.
+	for _, asked := range []string{"claude-haiku-4-5-20251001", "other/claude-haiku-4-5-20251001"} {
+		for _, body := range [][]byte{suggestStr, suggestArr} {
+			if to, why := desktopMove(asked, body, true, false); to != "mainp/deepseek-v4" || why != movedAside {
+				t.Fatalf("suggestion asked %q: got %q by %q, want mainp/deepseek-v4 by %s", asked, to, why, movedAside)
+			}
+			if b, err := os.ReadFile(desktopPickedPath()); err != nil || strings.TrimSpace(string(b)) != "mainp/deepseek-v4" {
+				t.Fatalf("suggestion overwrote desktopPicked to %q (%v)", b, err)
+			}
+		}
+	}
+	// With a haiku tier set, Prompt Suggestions uses that pick and still leaves
+	// desktopPicked on mainp/deepseek-v4 (both when asked by bare Claude ID and
+	// when asked directly by the tier pick ID).
+	if err := SetDesktopTier("haiku", "mainp/fast-small"); err != nil {
+		t.Fatal(err)
+	}
+	if to, why := desktopMove("claude-haiku-4-5-20251001", suggestStr, true, false); to != "mainp/fast-small" || why != movedTier {
+		t.Fatalf("suggestion with haiku tier (bare): %q by %q", to, why)
+	}
+	if to, why := desktopMove("mainp/fast-small", suggestStr, true, false); to != "mainp/fast-small" || why != "" {
+		t.Fatalf("suggestion with haiku tier (direct): %q by %q", to, why)
+	}
+	if b, err := os.ReadFile(desktopPickedPath()); err != nil || strings.TrimSpace(string(b)) != "mainp/deepseek-v4" {
+		t.Fatalf("tier suggestion overwrote desktopPicked to %q (%v)", b, err)
+	}
+	// Earlier message mentioning [SUGGESTION MODE: does not classify a later real turn.
+	realAfter := []byte(`{"max_tokens":32000,"tools":[{"name":"Bash"}],"messages":[{"role":"user","content":"[SUGGESTION MODE: example]"},{"role":"assistant","content":"ok"},{"role":"user","content":"real task"}]}`)
+	if to, why := desktopMove("other/claude-sonnet-4-6", realAfter, true, false); to != "other/claude-sonnet-4-6" || why != "" {
+		t.Fatalf("real turn after quoted suggestion: %q by %q", to, why)
+	}
+	if b, err := os.ReadFile(desktopPickedPath()); err != nil || strings.TrimSpace(string(b)) != "other/claude-sonnet-4-6" {
+		t.Fatalf("real turn did not update desktopPicked: %q (%v)", b, err)
+	}
+}
