@@ -153,7 +153,7 @@ func (s *Server) relayAsSent(w http.ResponseWriter, r *http.Request, p provider.
 	ctx := context.WithValue(r.Context(), sendingAsSentKey{}, true)
 	res, err := s.forward(ctx, p, proto, model, path, body, r.Header)
 	if err != nil {
-		return writeError(w, proto, 502, nameOnce(p, err.Error())), err.Error(), true
+		return writeForwardDone(w, proto, p, err)
 	}
 	defer res.Body.Close()
 	u.RequestID = requestID(res.Header)

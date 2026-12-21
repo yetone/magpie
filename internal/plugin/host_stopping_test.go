@@ -137,3 +137,40 @@ func TestIdleStopAndAdmitDoNotInterleave(t *testing.T) {
 		}
 	}
 }
+
+// A caller blocked in beginWait wakes immediately with errHostStopping when
+// the host begins stopping, and releases any stream window it already held.
+func TestBeginWaitWakesWhenHostStops(t *testing.T) {
+	oldWindow, oldBudget := streamWindow, streamBudget
+	oldReserve := rpcReserve
+	streamWindow, streamBudget, rpcReserve = 1<<20, 1<<20, 1 // 1 stream window, 2 call slots
+	t.Cleanup(func() { streamWindow, streamBudget, rpcReserve = oldWindow, oldBudget, oldReserve })
+
+	f := newFakeHost(t)
+	if _, _, err := f.host.begin(false); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.host.begin(false); err != nil {
+		t.Fatal(err)
+	}
+	errCh := make(chan error, 1)
+	go func() {
+		_, _, err := f.host.beginStream(context.Background())
+		errCh <- err
+	}()
+	waitFor(t, "beginStream waiting on full slots", func() bool { return len(f.host.streams) == 1 })
+	f.host.mu.Lock()
+	f.host.markStopping()
+	f.host.mu.Unlock()
+	select {
+	case err := <-errCh:
+		if !errors.Is(err, errHostStopping) {
+			t.Fatalf("beginStream on stopping host = %v, want errHostStopping", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("beginStream stayed blocked after host marked stopping")
+	}
+	if len(f.host.streams) != 0 {
+		t.Fatalf("stream window leaked when host stopped: %d held", len(f.host.streams))
+	}
+}

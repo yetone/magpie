@@ -34,6 +34,7 @@ import (
 	"github.com/yetone/magpie/internal/egress"
 	"github.com/yetone/magpie/internal/lazy"
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/routes"
 	"github.com/yetone/magpie/internal/settings"
@@ -661,7 +662,18 @@ const (
 	// "the gateway can retry or fail over"). The cut isn't the account's
 	// doing: the request is asked again, and nobody rests (#2873)
 	failCut = "cut"
+	// failLocalCapacity: magpie's own local plugin host could not admit the
+	// call within its wait because all local call/stream slots were occupied
+	// (#10946) — nothing reached the provider, so nobody rests
+	failLocalCapacity = "local_capacity"
 )
+
+// pluginHostNoRoom reports whether a failed reply is magpie's own local plugin
+// host refusing admission (plugin.ErrTooManyCalls, #10946): never the
+// provider's fault, never triggers a provider cooldown or overload rest.
+func pluginHostNoRoom(status int, body []byte) bool {
+	return status == http.StatusServiceUnavailable && bodyHas(body, plugin.ErrTooManyCalls.Error())
+}
 
 // loopErrType is the usage log's ErrType for a reply ended for looping
 // (#1359), told apart from what vendors call their errors.
@@ -909,6 +921,9 @@ func failure(status int, body []byte) string {
 }
 
 func failureWords(status int, raw, body []byte) string {
+	if pluginHostNoRoom(status, raw) {
+		return failLocalCapacity
+	}
 	if status == http.StatusBadGateway && (proxyDown.Match(raw) || recordWords.Match(raw) || bodyHas(raw, closedUnsentWords) || bodyHas(raw, stalledWords) || bodyHas(raw, egress.HeldWords)) {
 		// the proxy didn't take the connection, the network closed each new
 		// one before the request was sent (errClosedUnsent), or a box
@@ -2344,6 +2359,11 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 		// 451 is read (a System One group, a stream's late error frame)
 		return Rest{Why: failRefused, Status: status, By: "off", Until: now}
 	}
+	if why == failLocalCapacity || pluginHostNoRoom(status, body) {
+		// magpie's own local plugin host capacity limit (#10946): nothing
+		// reached the provider, so never rest or count failures
+		return Rest{Why: failLocalCapacity, Status: status, By: "off", Until: now}
+	}
 	if agyToolsUnloaded(c, body) {
 		// agy-cli's agy never took the request's tools from the bridge's
 		// own MCP server (agyToolsUnloadedWords): this computer's doing,
@@ -2915,6 +2935,9 @@ func rateUntilSaid(why, by string, body []byte) bool {
 // 503 "The model is overloaded") — which any account of it would have
 // met alike (saidOverloaded).
 func vendorOverloaded(status int, body []byte) bool {
+	if pluginHostNoRoom(status, body) {
+		return false
+	}
 	w := wordsOf(body)
 	return saidOverloaded(status, string(w)) || demandRefused(status, w)
 }

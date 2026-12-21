@@ -219,10 +219,15 @@ var (
 	// and maxHeadEntries entries, counted the same on both sides. It keeps a
 	// vendor's unbounded header set from being a free 0-charge line. A head
 	// handed to its caller is the caller's to hold besides.
-	maxHeadBytes       = 64 << 10
-	maxHeadEntries     = 256
-	headEntryCost      = 4 // a name/value pair's JSON punctuation
-	errTooManyCalls    = errors.New("too many plugin calls are in flight; try again shortly")
+	maxHeadBytes   = 64 << 10
+	maxHeadEntries = 256
+	headEntryCost  = 4 // a name/value pair's JSON punctuation
+	// ErrTooManyCalls is returned when magpie's local plugin host cannot admit
+	// another call within streamWait because all local call or stream slots are
+	// occupied (#10946). It is local host capacity, never an upstream provider
+	// failure or overload, and must not contain vendor-overload words.
+	ErrTooManyCalls    = errors.New("magpie local plugin host capacity reached: all plugin call slots are busy")
+	errTooManyCalls    = ErrTooManyCalls
 	errProtocolOverrun = errors.New("the plugin sent more of a reply than the host credited; that request was given up on")
 	errHostGone        = errors.New("the plugin host is gone")
 	// errHostStopping is a call a host turned away because it was being
@@ -527,7 +532,10 @@ type host struct {
 	// stopping is set, under mu, before the child's stdin is closed: admit
 	// takes no call after it. A caller handed the host just before it was
 	// retired idle had its call written to the closed stdin (#9495).
+	// stopCh is closed once when stopping transitions to true so callers
+	// waiting on full call/stream slots wake immediately (#10946).
 	stopping bool
+	stopCh   chan struct{}
 	// failOnce makes the one failure that ends the host run once, whatever
 	// noticed it (the stdout reader or the stdin writer).
 	failOnce sync.Once
@@ -1092,11 +1100,20 @@ func (h *host) retire() {
 // or retiring call, so a call whose body is still draining counts too. The
 // check and the stop are one step under h.mu, where admit takes a slot: a
 // call admitted after it was found idle is never written to a closed stdin.
+func (h *host) markStopping() {
+	if !h.stopping {
+		h.stopping = true
+		if h.stopCh != nil {
+			close(h.stopCh)
+		}
+	}
+}
+
 func (h *host) stopIfIdle() bool {
 	h.mu.Lock()
 	idle := len(h.slots) == 0
 	if idle {
-		h.stopping = true
+		h.markStopping()
 	}
 	h.mu.Unlock()
 	if idle {
@@ -1161,7 +1178,7 @@ var (
 
 func (h *host) stop() {
 	h.mu.Lock()
-	h.stopping = true
+	h.markStopping()
 	h.mu.Unlock()
 	h.in.Close()
 	start := time.Now()
@@ -1494,6 +1511,7 @@ func startOn(ctx context.Context, bun string) (*host, bool, error) {
 		cmd: cmd, in: in,
 		calls:      map[int64]*call{},
 		dead:       make(chan struct{}),
+		stopCh:     make(chan struct{}),
 		slots:      make(chan struct{}, callLimit()),
 		streams:    make(chan struct{}, streamLimit()),
 		out:        make(chan writeReq, callLimit()),
@@ -2394,30 +2412,95 @@ func (h *host) begin(stream bool) (int64, *call, error) {
 	return h.admit(stream)
 }
 
-// beginStream is begin for a fetch: while the budget's windows are all held
-// it waits for one to come free, for streamWait at most and only while ctx
-// lives, rather than failing a request that would have run a moment later.
-// The wait is outside h.mu, which the call that frees a window takes.
+// beginStream is begin for a fetch: while the budget's stream windows or total
+// call slots are all held it waits for them to come free, for streamWait at
+// most and only while ctx lives, rather than failing a request that would have
+// run a moment later (#3890, #10946). The wait is outside h.mu.
 func (h *host) beginStream(ctx context.Context) (int64, *call, error) {
-	select {
-	case h.streams <- struct{}{}:
-	default:
-		t := time.NewTimer(streamWait)
-		defer t.Stop()
-		select {
-		case h.streams <- struct{}{}:
-		case <-ctx.Done():
-			return 0, nil, context.Cause(ctx)
-		case <-h.dead:
-			return 0, nil, h.gone()
-		case <-t.C:
-			return 0, nil, errTooManyCalls
-		}
-	}
-	return h.admit(true)
+	return h.beginWait(ctx, true)
 }
 
-// admit registers a call whose stream window, if it is a stream, is taken.
+// beginWait waits up to streamWait for a stream window (when stream is true)
+// and a call slot, honoring ctx cancellation, host death, and host stopping,
+// then registers the call under h.mu.
+func (h *host) beginWait(ctx context.Context, stream bool) (int64, *call, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, nil, context.Cause(ctx)
+	}
+	var (
+		t        *time.Timer
+		deadline <-chan time.Time
+	)
+	waitFor := func(ch chan struct{}) error {
+		select {
+		case ch <- struct{}{}:
+			return nil
+		default:
+		}
+		if t == nil {
+			t = time.NewTimer(streamWait)
+			deadline = t.C
+		}
+		select {
+		case ch <- struct{}{}:
+			return nil
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		case <-h.dead:
+			return h.gone()
+		case <-h.stopCh:
+			return errHostStopping
+		case <-deadline:
+			return ErrTooManyCalls
+		}
+	}
+	defer func() {
+		if t != nil {
+			t.Stop()
+		}
+	}()
+	if stream {
+		if err := waitFor(h.streams); err != nil {
+			return 0, nil, err
+		}
+	}
+	if err := waitFor(h.slots); err != nil {
+		if stream {
+			<-h.streams
+		}
+		return 0, nil, err
+	}
+	return h.register(stream)
+}
+
+// register records a call whose call slot (and stream window, if stream) is
+// already held.
+func (h *host) register(stream bool) (int64, *call, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.stopping || !h.alive() {
+		<-h.slots
+		if stream {
+			<-h.streams
+		}
+		if h.stopping {
+			return 0, nil, errHostStopping
+		}
+		return 0, nil, h.gone()
+	}
+	c := &call{done: make(chan message, 1), stream: stream, wake: make(chan struct{}, 1), state: callSending}
+	if stream {
+		c.window = streamWindow
+	}
+	h.next++
+	id := h.next
+	c.h, c.id = h, id
+	h.calls[id] = c
+	return id, c, nil
+}
+
+// admit registers a call whose stream window, if it is a stream, is taken,
+// failing immediately with ErrTooManyCalls when all call slots are occupied.
 func (h *host) admit(stream bool) (int64, *call, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -2440,7 +2523,7 @@ func (h *host) admit(stream bool) (int64, *call, error) {
 		if stream {
 			<-h.streams
 		}
-		return 0, nil, errTooManyCalls
+		return 0, nil, ErrTooManyCalls
 	}
 	h.next++
 	id := h.next
@@ -2460,7 +2543,7 @@ func (h *host) releaseSlot(c *call) {
 
 // call asks the host method with params and reads its answer into out.
 func (h *host) call(ctx context.Context, method string, params, out any) error {
-	id, c, err := h.begin(false)
+	id, c, err := h.beginWait(ctx, false)
 	if err != nil {
 		return err
 	}

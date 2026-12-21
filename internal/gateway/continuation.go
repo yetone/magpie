@@ -682,7 +682,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 		res, actual, err := s.forwardTranslated(r.Context(), p, to, req, model, r.Header)
 		if err != nil {
 			if !cont.resume {
-				return writeError(w, from, 502, nameOnce(p, err.Error())), err.Error()
+				return writeForwardError(w, from, p, err)
 			}
 			serr = err
 		}

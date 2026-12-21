@@ -41,6 +41,7 @@ func newFakeHostLine(t *testing.T, maxLine int) *fakeHost {
 		cmd: &exec.Cmd{}, in: discardCloser{},
 		calls:    map[int64]*call{},
 		dead:     make(chan struct{}),
+		stopCh:   make(chan struct{}),
 		slots:    make(chan struct{}, callLimit()),
 		streams:  make(chan struct{}, streamLimit()),
 		out:      make(chan writeReq, callLimit()),
@@ -314,6 +315,7 @@ func TestHostWriteFailureWakesRPCAndHeadWaiters(t *testing.T) {
 		cmd: &exec.Cmd{}, in: failingIn{},
 		calls:    map[int64]*call{},
 		dead:     make(chan struct{}),
+		stopCh:   make(chan struct{}),
 		slots:    make(chan struct{}, callLimit()),
 		streams:  make(chan struct{}, streamLimit()),
 		out:      make(chan writeReq, callLimit()),
@@ -743,6 +745,136 @@ func TestHostFetchWaitsForAStreamWindow(t *testing.T) {
 	}
 	if free := cap(f.host.streams) - len(f.host.streams); free != 0 {
 		t.Fatalf("%d windows free after the waits gave up, want 0 (one held)", free)
+	}
+}
+
+// TestHostFetchWaitsForCallSlotWhenRPCsFillSlots (#10946): when stream windows
+// are available but total call slots (h.slots) are full due to concurrent RPCs,
+// beginStream waits for a call slot up to streamWait instead of immediately
+// failing with ErrTooManyCalls; cancellation releases the acquired stream
+// window cleanly.
+func TestHostFetchWaitsForCallSlotWhenRPCsFillSlots(t *testing.T) {
+	oldWindow, oldBudget := streamWindow, streamBudget
+	oldReserve, oldWait := rpcReserve, streamWait
+	streamWindow, streamBudget, rpcReserve = 1<<20, 1<<20, 1 // 1 stream window, 2 total call slots
+	t.Cleanup(func() { streamWindow, streamBudget, rpcReserve, streamWait = oldWindow, oldBudget, oldReserve, oldWait })
+
+	f := newFakeHost(t)
+	// Fill both call slots with non-stream RPCs while the 1 stream window stays free.
+	rpc1, _, err := f.host.begin(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.host.begin(false); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.host.streams) != 0 || len(f.host.slots) != 2 {
+		t.Fatalf("setup: streams=%d slots=%d, want 0 and 2", len(f.host.streams), len(f.host.slots))
+	}
+
+	// beginStream must wait for a call slot rather than failing immediately.
+	type got struct {
+		id  int64
+		c   *call
+		err error
+	}
+	waited := make(chan got, 1)
+	go func() {
+		id, c, err := f.host.beginStream(context.Background())
+		waited <- got{id, c, err}
+	}()
+	select {
+	case g := <-waited:
+		t.Fatalf("beginStream returned immediately while slots were full: id=%d err=%v", g.id, g.err)
+	case <-time.After(40 * time.Millisecond):
+	}
+	f.host.mu.Lock()
+	c1 := f.host.calls[rpc1]
+	f.host.mu.Unlock()
+	c1.release()
+	g := <-waited
+	if g.err != nil {
+		t.Fatalf("beginStream after RPC released slot: %v", g.err)
+	}
+	g.c.release()
+
+	// Refill slots with 2 RPCs and verify ctx cancellation releases the stream window.
+	if _, _, err := f.host.begin(false); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		id, c, err := f.host.beginStream(ctx)
+		waited <- got{id, c, err}
+	}()
+	waitFor(t, "stream window taken while waiting on slots", func() bool { return len(f.host.streams) == 1 })
+	cancel()
+	g = <-waited
+	if !errors.Is(g.err, context.Canceled) {
+		t.Fatalf("canceled beginStream = %v, want context.Canceled", g.err)
+	}
+	if len(f.host.streams) != 0 {
+		t.Fatalf("stream window leaked after cancel: %d held", len(f.host.streams))
+	}
+
+	// Timeout returns ErrTooManyCalls and leaks no stream window.
+	streamWait = 15 * time.Millisecond
+	if _, _, err := f.host.beginStream(context.Background()); !errors.Is(err, ErrTooManyCalls) {
+		t.Fatalf("timed-out beginStream = %v, want ErrTooManyCalls", err)
+	}
+	if len(f.host.streams) != 0 {
+		t.Fatalf("stream window leaked after timeout: %d held", len(f.host.streams))
+	}
+}
+
+// TestHostCallWaitsForCallSlotAndHonorsCancel (#10946): RPC calls via h.call
+// wait for a free call slot when saturated instead of failing immediately, and
+// stop waiting on ctx cancellation or streamWait.
+func TestHostCallWaitsForCallSlotAndHonorsCancel(t *testing.T) {
+	oldWindow, oldBudget := streamWindow, streamBudget
+	oldReserve, oldWait := rpcReserve, streamWait
+	streamWindow, streamBudget, rpcReserve = 1<<20, 1<<20, 0 // 1 total call slot
+	t.Cleanup(func() { streamWindow, streamBudget, rpcReserve, streamWait = oldWindow, oldBudget, oldReserve, oldWait })
+
+	f := newFakeHost(t)
+	first, _, err := f.host.begin(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- f.host.call(context.Background(), "ping", map[string]any{}, nil)
+	}()
+	select {
+	case err := <-errCh:
+		t.Fatalf("h.call failed immediately while slot held: %v", err)
+	case <-time.After(40 * time.Millisecond):
+	}
+	f.host.mu.Lock()
+	c1 := f.host.calls[first]
+	f.host.mu.Unlock()
+	c1.release()
+	waitFor(t, "RPC written once slot freed", func() bool { return len(f.methods()) == 1 && f.methods()[0] == "ping" })
+	f.line(map[string]any{"id": 2, "result": map[string]any{}})
+	if err := <-errCh; err != nil {
+		t.Fatalf("h.call after slot freed: %v", err)
+	}
+
+	// Refill the only slot: canceled ctx returns context.Canceled immediately.
+	if _, _, err := f.host.begin(false); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { errCh <- f.host.call(ctx, "ping", map[string]any{}, nil) }()
+	cancel()
+	if err := <-errCh; !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled h.call = %v, want context.Canceled", err)
+	}
+
+	// Timeout returns ErrTooManyCalls.
+	streamWait = 15 * time.Millisecond
+	if err := f.host.call(context.Background(), "ping", map[string]any{}, nil); !errors.Is(err, ErrTooManyCalls) {
+		t.Fatalf("timed-out h.call = %v, want ErrTooManyCalls", err)
 	}
 }
 
