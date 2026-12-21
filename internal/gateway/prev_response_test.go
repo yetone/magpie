@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -580,6 +582,61 @@ func TestRelayDeltaRefusedGoesWhole(t *testing.T) {
 	responseID(t, askResponses(t, s, "", `{"model":"relay/m1","previous_response_id":"resp_up3","input":"third turn"}`))
 	if q := up.last(); up.calls() != 4 || q["previous_response_id"] != nil {
 		t.Fatalf("%d calls, prev %v; want the next turn whole at once", up.calls(), q["previous_response_id"])
+	}
+}
+
+// #10952: under a tight Go memory limit (e.g. 256 MiB in a 1 GiB container),
+// prevResponses scales its byte budget down to 1/4 of the active memory limit
+// and evicts existing entries when SyncPrevResponseCap lowers the cap.
+func TestPrevCapScalesWithMemoryLimit(t *testing.T) {
+	for _, c := range []struct {
+		limit int64
+		want  int
+	}{
+		{math.MaxInt64, prevCap},
+		{0, prevCap},
+		{256 << 20, 64 << 20},
+		{512 << 20, 128 << 20},
+		{1 << 30, prevCap},
+		{4 << 30, prevCap},
+		{2 << 20, prevCapMin},
+	} {
+		if got := prevCapForLimit(c.limit); got != c.want {
+			t.Errorf("prevCapForLimit(%d) = %d, want %d", c.limit, got, c.want)
+		}
+	}
+
+	s := newPrevStore(1000, prevTTL)
+	for i, id := range []string{"r1", "r2", "r3"} {
+		turn := &prevTurn{key: prevKey{scope: "s", id: id}, own: 300}
+		s.put(turn)
+		if s.size != (i+1)*300 {
+			t.Fatalf("after %s size=%d", id, s.size)
+		}
+	}
+	s.setCap(400)
+	if s.size > 400 {
+		t.Fatalf("after setCap(400) size=%d, want <= 400", s.size)
+	}
+	if _, ok := s.get(prevKey{scope: "s", id: "r3"}); !ok {
+		t.Fatal("newest turn r3 evicted on setCap")
+	}
+	if _, ok := s.get(prevKey{scope: "s", id: "r1"}); ok {
+		t.Fatal("oldest turn r1 kept past lowered cap")
+	}
+
+	prevLimit := debug.SetMemoryLimit(256 << 20)
+	oldStore := prevResponses
+	prevResponses = newPrevStore(prevCap, prevTTL)
+	t.Cleanup(func() {
+		prevResponses = oldStore
+		debug.SetMemoryLimit(prevLimit)
+	})
+	if got := SyncPrevResponseCap(); got != 64<<20 {
+		t.Fatalf("SyncPrevResponseCap under 256 MiB = %d, want 64 MiB", got)
+	}
+	if prevResponses.cap != 64<<20 {
+		t.Fatalf("prevResponses.cap = %d, want 64 MiB", prevResponses.cap)
 	}
 }
 

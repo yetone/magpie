@@ -5836,7 +5836,10 @@ included). `previousResponse` in
 - Every Responses reply magpie passes with status 200, not failed or
   cancelled, is kept by its id with the conversation it answered (input,
   then output) in `prevResponses`: in memory only, least recently used
-  first out past 256 MB, each kept 6 hours (`prevTTL`, `prevCap`).
+  first out past 256 MiB — or a quarter of the active Go memory limit
+  when smaller (`SyncPrevResponseCap`, `#10952`, e.g. 64 MiB under a
+  256 MiB soft limit so the cache cannot thrash GC) — each kept 6 hours
+  (`prevTTL`, `prevCap`).
   When translating Chat to Responses, the bare placeholder `chatcmpl`
   gets a fresh id per turn, in JSON and from the first stream event,
   so one conversation cannot replace another under `resp_chatcmpl`

@@ -10,8 +10,10 @@ import (
 	"encoding/json"
 	"io"
 	"log"
+	"math"
 	"net"
 	"net/http"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -46,6 +48,9 @@ const (
 	// turn's items, shared, not copied, and bytes several turns share are
 	// counted once, for as long as any of them is kept (prevChunk)
 	prevCap = 256 << 20
+	// prevCapMin is the smallest cap prevCapForLimit sets under a tight
+	// Go memory limit.
+	prevCapMin = 1 << 20
 	// prevReplyMax is the most of one reply read for its output
 	prevReplyMax = 64 << 20
 )
@@ -87,10 +92,44 @@ type prevStore struct {
 	now   func() time.Time
 }
 
-var prevResponses = newPrevStore(prevCap, prevTTL)
+var prevResponses = newPrevStore(prevCapForLimit(debug.SetMemoryLimit(-1)), prevTTL)
 
 func newPrevStore(cap int, ttl time.Duration) *prevStore {
 	return &prevStore{m: map[prevKey]*list.Element{}, cap: cap, ttl: ttl, now: time.Now}
+}
+
+// prevCapForLimit bounds prevResponses to at most a quarter of the effective
+// Go memory limit (clamped to [prevCapMin, prevCap]) so the cache plus Go
+// object/slice overhead cannot permanently exceed softMemoryLimit() (e.g.
+// 256 MiB in a 1 GiB container -> 64 MiB cache) and pin GC at 100% CPU (#10952).
+func prevCapForLimit(limit int64) int {
+	if limit <= 0 || limit == math.MaxInt64 {
+		return prevCap
+	}
+	c := int(min(limit/4, int64(prevCap)))
+	if c < prevCapMin {
+		return prevCapMin
+	}
+	return c
+}
+
+// setCap updates the byte budget of s and evicts oldest entries down to cap.
+func (s *prevStore) setCap(cap int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cap = cap
+	for s.size > s.cap && s.order.Back() != nil {
+		s.drop(s.order.Back())
+	}
+}
+
+// SyncPrevResponseCap updates prevResponses' byte budget to match the active
+// Go memory limit (debug.SetMemoryLimit(-1)) and returns the cap applied.
+// Called by softMemoryLimit() after establishing the daemon's soft limit.
+func SyncPrevResponseCap() int {
+	cap := prevCapForLimit(debug.SetMemoryLimit(-1))
+	prevResponses.setCap(cap)
+	return cap
 }
 
 func (s *prevStore) get(k prevKey) (*prevTurn, bool) {

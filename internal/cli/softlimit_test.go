@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/testenv"
 )
@@ -71,6 +72,18 @@ func TestSoftMemoryLimitSetsTheRuntimes(t *testing.T) {
 	if got := debug.SetMemoryLimit(-1); got != 512<<20 {
 		t.Errorf("on 2 GiB the runtime's limit is %d, want 512 MiB", got)
 	}
+	if cap := gateway.SyncPrevResponseCap(); cap != 128<<20 {
+		t.Errorf("on 2 GiB (512 MiB soft limit) prev cap is %d, want 128 MiB", cap)
+	}
+
+	usableMemory = func() (int64, string) { return 1 * gib, "cgroup /memory.max" }
+	softMemoryLimit()
+	if got := debug.SetMemoryLimit(-1); got != 256<<20 {
+		t.Errorf("on 1 GiB the runtime's limit is %d, want 256 MiB", got)
+	}
+	if cap := gateway.SyncPrevResponseCap(); cap != 64<<20 {
+		t.Errorf("on 1 GiB (256 MiB soft limit) prev cap is %d, want 64 MiB", cap)
+	}
 
 	debug.SetMemoryLimit(math.MaxInt64)
 	t.Setenv("GOMEMLIMIT", "1536MiB")
@@ -78,6 +91,7 @@ func TestSoftMemoryLimitSetsTheRuntimes(t *testing.T) {
 	if got := debug.SetMemoryLimit(-1); got != math.MaxInt64 {
 		t.Errorf("with GOMEMLIMIT set the runtime's limit is %d, want it left as it was", got)
 	}
+	gateway.SyncPrevResponseCap()
 }
 
 // fakeRoot writes files under a new root, by their path under it.
