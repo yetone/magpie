@@ -94,8 +94,8 @@ const said = {
   en: { acct: "An account in this group is pinned on Routing and used first. Click to unpin", group: "A provider group in this group is pinned on Routing and used first. Click to unpin", toast: "Pinned route unlocked", undo: "Undo" },
   zh: { acct: "这个组里有账号在路由页已固定，优先使用。点击取消固定", group: "这个路由组里已在路由页固定了一个父模型组，优先在其组内路由。点击取消固定", toast: "已解锁固定路由", undo: "撤销" },
 };
-// the page's text colour (--fg) in the theme it shows
-const inkColour = (page) => page.evaluate(() => { const d = document.createElement("i"); d.style.color = "var(--fg)"; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; });
+// the muted control colour (--ctl-fg, matching the Show plans button) in the theme it shows
+const ctlColour = (page) => page.evaluate(() => { const d = document.createElement("i"); d.style.color = "var(--ctl-fg)"; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; });
 const rgb = (c) => (c.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
 const lum = ([r, g, b]) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 
@@ -136,16 +136,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await card(page, "folded").locator(".rt-gfirst").getAttribute("title"), w.group, "a provider group pinned says so");
       assert.equal(await card(page, "plain").locator(".rt-gfirst").count(), 0, "nothing pinned, no pin");
       assert.equal(await page.locator('.rt-group[data-id="auto-m"] .rt-gfirst').count(), 0, "a group magpie found has none");
-      // hollow, in ink: black in the light theme
+      // hollow, muted gray matching Show plans (--ctl-fg) in both light and dark themes
       const look = () => pin.locator("svg path").evaluate((p) => ({ fill: getComputedStyle(p).fill, stroke: getComputedStyle(p).stroke }));
       const light = await look();
       assert.equal(light.fill, "none", "the pin is hollow");
-      assert.equal(light.stroke, await inkColour(page));
-      assert.ok(lum(rgb(light.stroke)) < 0.2, `black in the light theme: ${light.stroke}`);
+      assert.equal(light.stroke, await ctlColour(page));
+      assert.ok(lum(rgb(light.stroke)) > 0.25 && lum(rgb(light.stroke)) < 0.55, `soft gray in the light theme: ${light.stroke}`);
       await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
       const dark = await look();
-      assert.equal(dark.stroke, await inkColour(page));
-      assert.ok(lum(rgb(dark.stroke)) > 0.7, `light in the dark theme: ${dark.stroke}`);
+      assert.equal(dark.stroke, await ctlColour(page));
+      assert.ok(lum(rgb(dark.stroke)) > 0.5 && lum(rgb(dark.stroke)) < 0.78, `soft gray in the dark theme: ${dark.stroke}`);
       await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
 
       // the click unpins and opens no editor
@@ -218,19 +218,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.deepEqual(errors, []);
   });
 
-  // over a wallpaper the pin is ink too: light in the dark theme, black in
-  // the light one (as B14's wires: the cards let the picture through)
+  // over a wallpaper the pin stays muted gray (--ctl-fg) in both themes
   for (const [theme, wall] of [["light", false], ["light", true], ["dark", true]]) {
     const look = theme + (wall ? "-wall" : "");
-    test(`${engine} ${theme}${wall ? " + wallpaper" : ""}: the pin is in ink`, { timeout: 90000 }, async (t) => {
+    test(`${engine} ${theme}${wall ? " + wallpaper" : ""}: the pin is muted gray`, { timeout: 90000 }, async (t) => {
       const { page, errors } = await open(t, "zh", "groups", { theme, wall });
       const pin = card(page, "mine").locator(".nm > .rt-gfirst");
       await pin.waitFor();
       assert.equal(await page.evaluate(() => !!document.getElementById("lookCSS")?.textContent.includes("wall")), wall, "the wallpaper's look");
       const stroke = await pin.locator("svg path").evaluate((p) => getComputedStyle(p).stroke);
-      assert.equal(stroke, await inkColour(page));
-      if (theme === "dark") assert.ok(lum(rgb(stroke)) > 0.7, `light over the dark wallpaper: ${stroke}`);
-      else assert.ok(lum(rgb(stroke)) < 0.2, `black in the light theme: ${stroke}`);
+      assert.equal(stroke, await ctlColour(page));
+      if (theme === "dark") assert.ok(lum(rgb(stroke)) > 0.5 && lum(rgb(stroke)) < 0.78, `soft gray over the dark wallpaper: ${stroke}`);
+      else assert.ok(lum(rgb(stroke)) > 0.25 && lum(rgb(stroke)) < 0.55, `soft gray in the light theme: ${stroke}`);
       if (process.env.ARTIFACT_DIR) {
         await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
         await pin.hover();

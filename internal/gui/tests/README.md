@@ -4090,7 +4090,7 @@ node --test internal/gui/tests/seg-track-dark-accent.test.cjs
 ```
 
 `routing-groups-first-pin.test.cjs` checks the Routing groups page's pin
-for a group pinned on Routing (chen on Discord, B18): a hollow pin in ink
+for a group pinned on Routing (chen on Discord, B18): a hollow pin in muted gray (`--ctl-fg`, matching Show plans)
 right after the group's name, saying whether an account or a provider group
 is pinned, and none for a group with nothing pinned or one magpie found. Its
 click unpins (`first: ""`) without opening the editor, the foot says "Pinned
