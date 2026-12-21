@@ -4,6 +4,13 @@
 // app.js.
 // ciLines, how each account went, is checkinnow.js's
 import "./checkinnow.js";
+// remountProvPrefs: the provider editor's groups again, where it is open
+function remountProvPrefs() {
+  const m = provPrefMount;
+  if (m?.slots[0].isConnected) return mountProvPrefs(m.slots, m.agent);
+  homeProvPrefRows();
+  provPrefMount = null;
+}
 window.renderPluginCheckins = function renderPluginCheckins(s) {
   const ps = s.checkinPlugins || [];
   homeProvPrefRows();

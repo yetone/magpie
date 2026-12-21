@@ -2,6 +2,10 @@
 // (agent/cliupdate.go, agent/uninstall.go). app.js imports this when either
 // is asked (updateCLI, askUninstall), so it weighs nothing on the core.
 
+// versionChange: "Pi 1.0.9 → 1.1.0", or the name and the version now
+// when the one before isn't known or is the same
+const versionChange = (name, from, to) => from && to && from !== to ? `${name} ${from} → ${to}` : [name, to].filter(Boolean).join(" ");
+
 // updateCLINow updates one agent's CLI; "" when it went well, else why
 // not. Quiet (Update all) leaves the saying to the caller. Each version it went
 // from and to is said once (37FlowAI on X: "Pi 从 v1.0x 更新到 v1.10").
