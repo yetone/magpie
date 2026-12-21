@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -113,5 +114,63 @@ func TestKeyRedactEveryRoute(t *testing.T) {
 	q, _ := maskedQuery(context.Background(), "news about acmecorp", nil)
 	if strings.Contains(q, "acmecorp") {
 		t.Errorf("a request with no key went unmasked: %q", q)
+	}
+}
+
+// A key's masking holds for what a routing group's decision model is told
+// of its message too, a chat model asked through the gateway (askChat) and
+// a decision provider asked on its own API (askDecideTries) alike: before,
+// the classifier's question was masked by the settings alone, so an "on"
+// key's message went to the classifier as written while the settings
+// masked nothing.
+func TestKeyRedactReachesTheDecisionModel(t *testing.T) {
+	s, a, _, j := jevved(t, "", provider.Rule{Use: "b/big", Intent: "debugging"})
+	const mail = "jo@quill.dev"
+	text := "write to " + mail + " about acmecorp"
+	ask := func(mode, model string) {
+		t.Helper()
+		ctx := access.WithIdentity(context.Background(), access.Identity{KeyID: "k", Redact: mode})
+		s.askWaited(ctx)(access.Identity{}, model, []string{"debugging", "chat"}, before{}, false, text)
+	}
+	told := map[string]func() string{
+		"jev": func() string {
+			turns := j.turns()
+			if len(turns) == 0 {
+				return ""
+			}
+			st, _ := turns[len(turns)-1]["state"].(map[string]any)
+			m, _ := st["message"].(string)
+			return m
+		},
+		"chat": func() string { a.mu.Lock(); defer a.mu.Unlock(); return a.last },
+	}
+	model := map[string]string{"jev": "ts/jev-latest", "chat": "a/small"}
+	for _, how := range []string{"jev", "chat"} {
+		// the settings mask nothing: on masks personal data by the defaults
+		if err := settings.Save(settings.Settings{}); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range []struct {
+			mode   string
+			masked bool
+		}{{"", false}, {"off", false}, {"on", true}} {
+			ask(c.mode, model[how])
+			if got := told[how](); !strings.Contains(got, "write to") || strings.Contains(got, mail) == c.masked {
+				t.Errorf("%s, settings off, key %q: told %q", how, c.mode, got)
+			}
+		}
+		// the settings mask the word: off sends it as written
+		if err := settings.Save(settings.Settings{Redact: true, RedactWords: []string{"acmecorp"}}); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range []struct {
+			mode   string
+			masked bool
+		}{{"", true}, {"on", true}, {"off", false}} {
+			ask(c.mode, model[how])
+			if got := told[how](); !strings.Contains(got, "write to") || strings.Contains(got, "acmecorp") == c.masked {
+				t.Errorf("%s, settings on, key %q: told %q", how, c.mode, got)
+			}
+		}
 	}
 }
