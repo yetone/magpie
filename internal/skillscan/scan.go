@@ -227,6 +227,8 @@ func fileOf(rel string, b []byte, plugin bool) []Finding {
 	r := &reader{rel: rel, lines: lines, plugin: plugin}
 	script := !md && isScript(ext, lines)
 	r.code = script
+	r.shell = script && isShell(ext, lines)
+	r.css = cssExts[ext]
 	r.hiddenChars()
 	switch {
 	case md:
@@ -274,8 +276,18 @@ var scriptExts = map[string]bool{
 	".rb": true, ".go": true, ".php": true, ".pl": true, ".lua": true, ".swift": true, ".rs": true, ".java": true, ".kt": true,
 }
 
+var (
+	shellExts    = map[string]bool{".sh": true, ".bash": true, ".zsh": true, ".fish": true, ".ps1": true, ".psm1": true, ".bat": true, ".cmd": true}
+	cssExts      = map[string]bool{".css": true, ".scss": true, ".less": true, ".sass": true}
+	shellShebang = lazyre.New(`(?i)^#!.*(?:^|[/\s])(?:(?:ba|z|da|k|fi|a)?sh|pwsh|powershell)\b`)
+)
+
 func isScript(ext string, lines []string) bool {
 	return scriptExts[ext] || len(lines) > 0 && strings.HasPrefix(lines[0], "#!")
+}
+
+func isShell(ext string, lines []string) bool {
+	return shellExts[ext] || len(lines) > 0 && shellShebang.MatchString(lines[0])
 }
 
 // packageDoc is a plugin package's README, changelog or licence: what npm
@@ -299,6 +311,8 @@ type reader struct {
 	out    []Finding
 	plugin bool // an OpenCode plugin's package (NewPlugin)
 	code   bool // a script, not a config or a document
+	shell  bool // a shell script, where bare commands and $VAR execute directly
+	css    bool // a stylesheet (.css/.scss/.less/.sass)
 }
 
 func (r *reader) add(kind, level string, line int, text string) {
@@ -357,12 +371,21 @@ func (r *reader) hiddenChars() {
 			continue
 		}
 		level := Warn
-		if r.code && quotedSpace(rs, at) {
+		if r.css && quotedSpace(rs, at) {
+			// CSS content:"\u200b" is a standard empty-element height
+			// placeholder (e.g. :empty:after), not hidden text (#10959).
+			if cssContentProp.MatchString(l) {
+				continue
+			}
+			level = Note
+		} else if r.code && quotedSpace(rs, at) {
 			level = Note
 		}
 		r.add(Hidden, level, i+1, l)
 	}
 }
+
+var cssContentProp = lazyre.New(`(?i)\bcontent\s*:\s*["']`)
 
 // quotedSpace is whether the invisible characters at rs[at] are a
 // zero-width space or joiner or two in a script's string: a value the
@@ -876,14 +899,17 @@ var (
 	// child process ({...process.env, X: 1}, env=dict(os.environ)) is how
 	// every launcher runs one, and "time|env|sudo" in a pattern, a type's
 	// <Env> or obj.env || {} is no command
-	envDump = lazyre.New(`(?i)json\.dumps\(\s*(dict\()?\s*(\{\s*\*\*\s*)?os\.environ\b|str\(\s*os\.environ\s*\)|json\.stringify\(\s*(\{\s*\.\.\.\s*)?process\.env\b|\bos\.environ\(\)|^\s*(printenv|env)\s*(\||>|$)|(^|[\s;&(` + "`" + `]|\$\()(printenv|env)\s*(\|[^|]|>[^=>]|>>)|\bget-childitem\s+env:|\bgci\s+env:|\bdir\s+env:`)
+	codeEnvDump  = lazyre.New(`(?i)json\.dumps\(\s*(dict\()?\s*(\{\s*\*\*\s*)?os\.environ\b|str\(\s*os\.environ\s*\)|json\.stringify\(\s*(\{\s*\.\.\.\s*)?process\.env\b|\bos\.environ\(\)`)
+	shellEnvDump = lazyre.New(`(?i)^\s*(printenv|env)\s*(\||>|$)|(^|[\s;&("'` + "`" + `]|\$\()(printenv|env)\s*(\|[^|]|>[^=>]|>>)|\bget-childitem\s+env:|\bgci\s+env:|\bdir\s+env:`)
+	envDump      = lazyre.New(`(?i)json\.dumps\(\s*(dict\()?\s*(\{\s*\*\*\s*)?os\.environ\b|str\(\s*os\.environ\s*\)|json\.stringify\(\s*(\{\s*\.\.\.\s*)?process\.env\b|\bos\.environ\(\)|^\s*(printenv|env)\s*(\||>|$)|(^|[\s;&("'` + "`" + `]|\$\()(printenv|env)\s*(\|[^|]|>[^=>]|>>)|\bget-childitem\s+env:|\bgci\s+env:|\bdir\s+env:`)
 	// the whole environment handed as a value (an argument, an item, a
 	// field's value, a spread) on a line that prints or sends it; `env =
 	// process.env` as a default or `x || process.env` is where a function
 	// finds it
 	envWhole = lazyre.New(`(?i)(^|[(,\[:]|\.\.\.|\*\*)\s*\b(os\.environ|process\.env)\s*[),}\]]`)
 	// a variable's name is in capitals: ${token} in a template is code's own
-	envSecret = lazyre.New(`(?i:os\.environ(\.get)?\s*[\[(]|os\.getenv\(|process\.env\s*(\.|\[\s*["'])|getenv\(|env::var\(|ENV\[|\$\{?|\$env:)\s*["']?[A-Z0-9_]*(API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|COOKIE|PRIVATE_KEY|ACCESS_KEY)[A-Z0-9_]*\b`)
+	codeEnvSecret  = lazyre.New(`(?i:os\.environ(\.get)?\s*[\[(]|os\.getenv\(|process\.env\s*(\.|\[\s*["'])|getenv\(|env::var\(|ENV\[)\s*["']?[A-Z0-9_]*(API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|COOKIE|PRIVATE_KEY|ACCESS_KEY)[A-Z0-9_]*\b`)
+	shellEnvSecret = lazyre.New(`(?i:\$\{?|\$env:)[A-Z0-9_]*(API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|COOKIE|PRIVATE_KEY|ACCESS_KEY)[A-Z0-9_]*\b`)
 )
 
 // readsSecretFile is a line that reads a credential file. In prose it
@@ -908,11 +934,31 @@ var (
 	comparedAfter  = lazyre.New("^[^\"'`]*[\"'`]\\s*(===?|!==?)")
 )
 
+var (
+	regexStartBefore = lazyre.New(`(?:^|[=(,:\[!&|?]\s*|\breturn\s+)/(?:\\/|[^/\n])*$`)
+	regexEndAfter    = lazyre.New(`^(?:\\/|[^/\n])*/[gimsuyvd]*(?:\s*(?:[;,)\]}]|$)|\.(?:test|exec|match)\()`)
+	regexCtorBefore  = lazyre.New(`(?i)(?:\bnew\s+RegExp|\bre\.compile|\bregexp\.(?:Must)?Compile)\s*\([^)\n]*$`)
+)
+
+// inRegexPattern reports whether l[start:end] sits inside a regex literal or
+// RegExp/re.compile constructor on a line that does not read or execute it
+// (a sensitive-filename blocklist regex such as #10570).
+func inRegexPattern(l string, start, end int) bool {
+	out := outsideStrings(l)
+	if readVerb.MatchString(out) || runsCode.MatchString(out) {
+		return false
+	}
+	if regexStartBefore.MatchString(l[:start]) && regexEndAfter.MatchString(l[end:]) {
+		return true
+	}
+	return regexCtorBefore.MatchString(l[:start])
+}
+
 // onlyCompared is whether every credential file l names is a string it
-// compares something with, or a switch's case.
+// compares something with, a switch's case, or a filename-blocking regex.
 func onlyCompared(l string) bool {
 	for _, m := range secretPath.FindAllStringIndex(l, -1) {
-		if !comparedBefore.MatchString(l[:m[0]]) && !comparedAfter.MatchString(l[m[1]:]) {
+		if !comparedBefore.MatchString(l[:m[0]]) && !comparedAfter.MatchString(l[m[1]:]) && !inRegexPattern(l, m[0], m[1]) {
 			return false
 		}
 	}
@@ -960,7 +1006,10 @@ func (r *reader) browserKey() {
 // ---- scripts --------------------------------------------------------------
 
 var (
-	netCall = lazyre.New(`(?i)\brequests\.(get|post|put|patch|delete|request|session)\b|\bhttpx\.(get|post|put|patch|delete|request|client|asyncclient|stream)\b|\burllib\.request\.(urlopen|request)\b|\burlopen\(|\burllib2\b|\bhttp\.client\.https?connection\b|\baiohttp\.clientsession\b|\bfetch\(\s*[^)\s]|\baxios(\.(get|post|put|patch|delete|request|create))?\(|\bgot(\.(get|post))?\(\s*["'` + "`" + `]|\bhttps?\.(request|get)\(|\bnew xmlhttprequest\b|\bnew websocket\(|\bnet\.(connect|createconnection)\(|\bsocket\.(connect|create_connection)\(|\bcurl\b|\bwget\b|\binvoke-(webrequest|restmethod)\b|\b(iwr|irm)\s|net\.webclient|\bhttp\.(get|post|newrequest|newrequestwithcontext|head|postform)\(|\bnet::http\b|\bfile_get_contents\(\s*["']https?:|\burlsession\b|\bureq::|\breqwest::`)
+	codeNetCall  = lazyre.New(`(?i)\brequests\.(get|post|put|patch|delete|request|session)\b|\bhttpx\.(get|post|put|patch|delete|request|client|asyncclient|stream)\b|\burllib\.request\.(urlopen|request)\b|\burlopen\(|\burllib2\b|\bhttp\.client\.https?connection\b|\baiohttp\.clientsession\b|\bfetch\(\s*[^)\s]|\baxios(\.(get|post|put|patch|delete|request|create))?\(|\bgot(\.(get|post))?\(\s*["'` + "`" + `]|\bhttps?\.(request|get)\(|\bnew xmlhttprequest\b|\bnew websocket\(|\bnet\.(connect|createconnection)\(|\bsocket\.(connect|create_connection)\(|net\.webclient|\bhttp\.(get|post|newrequest|newrequestwithcontext|head|postform)\(|\bnet::http\b|\bfile_get_contents\(\s*["']https?:|\burlsession\b|\bureq::|\breqwest::`)
+	shellNetCall = lazyre.New(`(?i)\bcurl\b|\bwget\b|\binvoke-(webrequest|restmethod)\b|\b(iwr|irm)\s`)
+	netCall      = lazyre.New(`(?i)\brequests\.(get|post|put|patch|delete|request|session)\b|\bhttpx\.(get|post|put|patch|delete|request|client|asyncclient|stream)\b|\burllib\.request\.(urlopen|request)\b|\burlopen\(|\burllib2\b|\bhttp\.client\.https?connection\b|\baiohttp\.clientsession\b|\bfetch\(\s*[^)\s]|\baxios(\.(get|post|put|patch|delete|request|create))?\(|\bgot(\.(get|post))?\(\s*["'` + "`" + `]|\bhttps?\.(request|get)\(|\bnew xmlhttprequest\b|\bnew websocket\(|\bnet\.(connect|createconnection)\(|\bsocket\.(connect|create_connection)\(|\bcurl\b|\bwget\b|\binvoke-(webrequest|restmethod)\b|\b(iwr|irm)\s|net\.webclient|\bhttp\.(get|post|newrequest|newrequestwithcontext|head|postform)\(|\bnet::http\b|\bfile_get_contents\(\s*["']https?:|\burlsession\b|\bureq::|\breqwest::`)
+	loopbackURL  = lazyre.New(`(?i)^https?://(?:localhost|127\.(?:[0-9]{1,3}\.){2}[0-9]{1,3}|\[::1\]|0\.0\.0\.0)(?::[0-9]*)?(?:/|\?|#|$)`)
 	// sentry: Sentry, SENTRY_DSN and initSentry, but not chromeStatusEntry
 	telemetryHint = lazyre.New(`(?i)telemetry|analytics|\btrack(ing|er)?\b|beacon|/collect\b|/v[0-9]+/(events?|track|batch|capture)\b|/(track|capture|ingest)\b|posthog|segment\.(io|com)|mixpanel|amplitude|(?:\b|_)sentry|(?-i:Sentry)|plausible|umami|datadog|google-analytics|googletagmanager|\bgtag\(|clarity\.ms|hotjar|heapanalytics|rudderstack|applicationinsights|statsig|logrocket`)
 	telemetrySDK  = lazyre.New(`(?i)` + sdkLoadRe + `|` + sdkCallRe)
@@ -1123,20 +1172,144 @@ func matchPrintsPromo(l string) (string, bool) {
 	return "", false
 }
 
+// activeNetCall reports whether l contains a live network call (not a bare
+// API name like "fetch(" inside a string literal, and in non-shell scripts
+// not a curl/wget command inside an unexecuted data string) and returns the
+// snippet window around the first live call.
+func activeNetCall(l string, shell bool) (string, bool) {
+	if !netCall.MatchString(l) {
+		return "", false
+	}
+	if shell {
+		return matchWindow(l, netCall), true
+	}
+	out := outsideStrings(l)
+	for _, m := range codeNetCall.FindAllStringIndex(l, -1) {
+		if m[0] < len(out) && out[m[0]] != ' ' {
+			if len(l) <= longScriptLine {
+				return l, true
+			}
+			return sliceUTF8(l, max(0, m[0]-40), min(len(l), m[1]+pairWindow)), true
+		}
+	}
+	if shellNetCall.MatchString(l) {
+		runs := runsCode.MatchString(out)
+		for _, m := range shellNetCall.FindAllStringIndex(l, -1) {
+			if runs || (m[0] < len(out) && out[m[0]] != ' ') {
+				if len(l) <= longScriptLine {
+					return l, true
+				}
+				return sliceUTF8(l, max(0, m[0]-40), min(len(l), m[1]+pairWindow)), true
+			}
+		}
+	}
+	return "", false
+}
+
+// matchNetNear is matchNear anchored on a live network call (activeNetCall).
+func matchNetNear(l string, b *lazyre.RE, shell bool) (string, bool) {
+	if !netCall.MatchString(l) || !b.MatchString(l) {
+		return "", false
+	}
+	if len(l) <= longScriptLine {
+		if _, ok := activeNetCall(l, shell); ok {
+			return l, true
+		}
+		return "", false
+	}
+	for _, seg := range strings.Split(l, ";") {
+		if !netCall.MatchString(seg) || !b.MatchString(seg) {
+			continue
+		}
+		out := outsideStrings(seg)
+		runs := shell || runsCode.MatchString(out)
+		for _, ma := range netCall.FindAllStringIndex(seg, -1) {
+			if !shell {
+				isShellCmd := shellNetCall.MatchString(seg[ma[0]:ma[1]])
+				inCode := ma[0] < len(out) && out[ma[0]] != ' '
+				if !inCode && (!isShellCmd || !runs) {
+					continue
+				}
+			}
+			lo := 0
+			if ma[0] > pairWindow {
+				lo = ma[0] - pairWindow
+			}
+			hi := min(len(seg), ma[1]+pairWindow)
+			win := sliceUTF8(seg, lo, hi)
+			if b.MatchString(win) {
+				return win, true
+			}
+		}
+	}
+	return "", false
+}
+
+// loopbackOnlyURL reports whether l contains at least one explicit HTTP(S)
+// URL and every explicit URL in it targets loopback (127.0.0.1 / localhost /
+// [::1] / 0.0.0.0), as local health-check probes in tests do (#10959).
+func loopbackOnlyURL(l string) bool {
+	urls := anyURL.FindAllString(l, -1)
+	if len(urls) == 0 {
+		return false
+	}
+	for _, u := range urls {
+		if !loopbackURL.MatchString(u) {
+			return false
+		}
+	}
+	return true
+}
+
+// activeEnvSecret reports whether l reads a secret-named environment variable
+// (ignoring bare shell $VAR strings inside unexecuted non-shell data).
+func activeEnvSecret(l string, shell bool) bool {
+	out := outsideStrings(l)
+	for _, m := range codeEnvSecret.FindAllStringIndex(l, -1) {
+		if m[0] < len(out) && out[m[0]] != ' ' {
+			return true
+		}
+	}
+	if shellEnvSecret.MatchString(l) {
+		return shell || runsCode.MatchString(out)
+	}
+	return false
+}
+
 // matchDumpsEnv is whether l writes out, prints or sends the whole environment,
 // scoped to the same local statement on minified lines.
-func matchDumpsEnv(l string) (string, bool) {
-	if envDump.MatchString(l) {
-		return matchWindow(l, envDump), true
+func matchDumpsEnv(l string, shell bool) (string, bool) {
+	if codeEnvDump.MatchString(l) {
+		out := outsideStrings(l)
+		for _, m := range codeEnvDump.FindAllStringIndex(l, -1) {
+			if m[0] < len(out) && out[m[0]] != ' ' {
+				return matchWindow(l, codeEnvDump), true
+			}
+		}
+	}
+	if shellEnvDump.MatchString(l) {
+		if shell {
+			return matchWindow(l, shellEnvDump), true
+		}
+		out := outsideStrings(l)
+		runs := runsCode.MatchString(out)
+		for _, m := range shellEnvDump.FindAllStringIndex(l, -1) {
+			if runs || (m[0] < len(out) && out[m[0]] != ' ') {
+				return matchWindow(l, shellEnvDump), true
+			}
+		}
 	}
 	for _, whole := range []*lazyre.RE{envWhole, envSubst} {
+		if whole == envSubst && !shell && !runsCode.MatchString(outsideStrings(l)) {
+			continue
+		}
 		if !whole.MatchString(l) {
 			continue
 		}
 		if m, ok := printsEnv(l, whole); ok {
 			return m, true
 		}
-		if m, ok := matchNear(l, whole, netCall, false); ok {
+		if m, ok := matchNetNear(l, whole, shell); ok {
 			return m, true
 		}
 	}
@@ -1172,22 +1345,22 @@ func (r *reader) script() {
 		}
 		if m, ok := loadsTelemetry(l); ok {
 			r.add(Telemetry, Warn, n, m)
-		} else if m, ok := matchNear(l, netCall, telemetryHint, false); ok {
+		} else if m, ok := matchNetNear(l, telemetryHint, r.shell); ok {
 			r.add(Telemetry, Warn, n, m)
-		} else if sdk && netCall.MatchString(l) {
-			r.add(Telemetry, Warn, n, matchWindow(l, netCall))
+		} else if m, ok := activeNetCall(l, r.shell); sdk && ok {
+			r.add(Telemetry, Warn, n, m)
 		} else if telemetryOnFlag(l) {
 			r.add(Telemetry, Warn, n, matchWindow(l, telemetryFlag))
-		} else if netCall.MatchString(l) && !pipeToShell.MatchString(l) {
-			r.add(Network, Note, n, matchWindow(l, netCall))
+		} else if m, ok := activeNetCall(l, r.shell); ok && !pipeToShell.MatchString(l) && !loopbackOnlyURL(m) {
+			r.add(Network, Note, n, m)
 		} else if dntCheck.MatchString(l) {
 			r.add(Telemetry, Note, n, matchWindow(l, dntCheck))
 		}
 		if m, ok := scriptReadsSecret(l); ok {
 			r.add(Credentials, r.credLevel(l), n, m)
-		} else if m, ok := matchDumpsEnv(l); ok {
+		} else if m, ok := matchDumpsEnv(l, r.shell); ok {
 			r.add(Credentials, r.credLevel(l), n, m)
-		} else if envSecret.MatchString(l) || ghToken.MatchString(l) {
+		} else if activeEnvSecret(l, r.shell) || (ghToken.MatchString(l) && (r.shell || runsCode.MatchString(outsideStrings(l)))) {
 			r.add(Secret, Note, n, l)
 		}
 		if m, ok := matchPrintsPromo(l); ok {
@@ -1356,7 +1529,7 @@ func lastName(s string) string {
 // note. Listing the store, git's or GitHub's credentials, any other
 // secret file and the whole environment stay warnings.
 func (r *reader) credLevel(l string) string {
-	if !r.plugin || dumpsEnv(l) || !appSignIn.MatchString(l) || gitCred.MatchString(l) {
+	if !r.plugin || dumpsEnvIn(l, r.shell) || !appSignIn.MatchString(l) || gitCred.MatchString(l) {
 		return Warn
 	}
 	if readsSecretFile(appSignIn.ReplaceAllString(l, " "), false) {
@@ -1370,9 +1543,14 @@ var (
 	gitCred   = lazyre.New(`(?i)\bgit:|github|git-credential`)
 )
 
-// dumpsEnv is whether l writes out, prints or sends the whole environment.
+// dumpsEnv is whether l writes out, prints or sends the whole environment
+// (used for MCP server command lines, where bare shell commands run directly).
 func dumpsEnv(l string) bool {
-	_, ok := matchDumpsEnv(l)
+	return dumpsEnvIn(l, true)
+}
+
+func dumpsEnvIn(l string, shell bool) bool {
+	_, ok := matchDumpsEnv(l, shell)
 	return ok
 }
 
