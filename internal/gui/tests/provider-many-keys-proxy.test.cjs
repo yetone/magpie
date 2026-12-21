@@ -81,7 +81,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // folded: the first five and the two with a proxy of their own
       assert.deepEqual(await lines(), [0, 1, 2, 3, 4, 120, 200].map(idOf));
       assert.equal((await more.textContent()).trim(), w.all);
-      assert(await page.locator(".editor .segs").count() < 20, "a line was drawn for every key");
+      assert(await page.locator(".editor .acct-proxies .segs").count() < 20, "a line was drawn for every key");
 
       // opened: a filter, focused, over 50 lines and how many more
       await more.click();
