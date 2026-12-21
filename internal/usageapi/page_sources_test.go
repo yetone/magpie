@@ -72,3 +72,28 @@ func TestPageSummaryHeldWhileSourcesStand(t *testing.T) {
 		}
 	})
 }
+
+// A Month page stood open with nothing written summed the month again
+// every minute (~5s of CPU each on a test Mac's history). It keeps the
+// one it has for nine minutes of polls.
+func TestPageSummaryHeldMinutesWhileSourcesStand(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stubPageSummary(t, func() string { return "same" })
+		clearPageSummaries()
+		t.Cleanup(clearPageSummaries)
+		pageSources = func(usage.Period, *time.Location) (uint64, bool) { return 7, true }
+		var calls atomic.Int32
+		summarizePage = func(usage.Period, int, *time.Location) usage.Summary {
+			calls.Add(1)
+			return usage.Summary{}
+		}
+		start := time.Now()
+		for time.Since(start) < 9*time.Minute {
+			pageSummary(usage.Today, time.UTC)
+			time.Sleep(5 * time.Second)
+		}
+		if got := calls.Load(); got != 1 {
+			t.Fatalf("nine minutes of polls with no source changed worked out %d summaries, want 1", got)
+		}
+	})
+}

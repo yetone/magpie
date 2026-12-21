@@ -59,8 +59,11 @@ type usagePageSummaryEntry struct {
 // test Mac's history, with nothing written since; it now keeps the one it
 // has while every file it was read from is as it was. Whatever moves the
 // summary without a source changing, which none is known to, shows within
-// this.
-const pageHoldFor = time.Minute
+// this. A minute summed a Month or All-time page again each minute: ~5s of
+// CPU each on a test Mac's history, 15% of a core while the page stood
+// open with nothing written. Ten minutes, as the group savings' reading
+// (savedRebuild), for what a stamp can't see.
+const pageHoldFor = 10 * time.Minute
 
 type usagePageSummaryFlight struct {
 	done  chan struct{}
