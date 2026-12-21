@@ -155,8 +155,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await fits(page, `${view} .lib-detail, ${view} .lib-detail *`, "the set with sub-rules");
 
           // Link sub-rule puts one at the cursor
+          // On macOS, bare End inside a textarea scrolls the enclosing .view
+          // rather than moving the caret; Chromium animates that scroll across
+          // frames, which trips puttingBack and dismisses the menu at 420px (#10962).
+          const caretEnd = process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End";
           await main.click();
-          await main.press("End");
+          await main.press(caretEnd);
           await page.locator(`${view} .lib-sublink`).click();
           await page.locator(".proto-menu .pm-item").first().waitFor();
           assert.deepEqual((await page.locator(".proto-menu .pm-item .pm-name").allTextContents()).map((s) => s.trim()), ["testing"]);
@@ -193,7 +197,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           // from there the main rule is a folder up
           const moved = page.locator(`${view} textarea[data-lib="set:default:guides/testing.md"]`);
           await moved.click();
-          await moved.press("End");
+          await moved.press(caretEnd);
           await page.locator(`${view} .lib-sublink`).click();
           await page.locator(".proto-menu .pm-item").first().click();
           assert.equal(await moved.inputValue(), `Run go test -race.[${await tr("Main rule")}](../AGENTS.md)`);
