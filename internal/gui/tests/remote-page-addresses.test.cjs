@@ -91,6 +91,51 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await shown("#searchMcpRow code"), AT + "/mcp/magpie/web-search");
         assert.deepEqual(errors, []);
       });
+
+      // #10974: shared (g.lan), with no network address listed (lanURLs empty,
+      // e.g. MAGPIE_ADDR pinned to loopback or no IPv4 LAN interface): the
+      // page's port still hands client routes to the gateway (onePort), so
+      // every address display uses where the page was opened, never 127.0.0.1.
+      test(`${engine} ${lang} ${width}: shared with no network address, a page another computer opened gives the address it was opened at`, async (t) => {
+        const { page, errors, opened, shown, settingsTab, fits } = await setup(t, engine, lang, width, AT, { lan: true, lanURLs: [], web: true, bootGateway: true });
+
+        assert.equal(await shown("#gatewayLan .gw-url code"), AT);
+        assert.equal(await shown("#gatewayLan .gw-url .gw-url-label"), where[lang]);
+        const list = await page.locator("#gatewayLan .gw-url code").allTextContents();
+        assert.deepEqual(list.map((s) => s.trim()), [AT]);
+        assert.equal(await page.locator("#gatewayLan .gw-url-none").count(), 0);
+        await page.locator("#connectAddress").waitFor();
+        assert.equal(await shown("#connectAddress"), AT + "/v1");
+        await page.waitForFunction((u) => {
+          const s = document.querySelector("#connect pre.snip")?.textContent || "";
+          return s.includes(u) && s.includes("fixture-laptop");
+        }, AT + "/v1");
+        assert.doesNotMatch(await shown("#connect pre.snip"), /127\.0\.0\.1/);
+        await page.waitForFunction(() => document.querySelector("#gatewayKeys .gw-key-page code"));
+        assert.equal(await shown("#gatewayKeys .gw-key-page code"), AT + "/me");
+        await page.locator(".gw-chat").click();
+        await page.waitForFunction(() => window.__opened.length > 0);
+        assert.deepEqual(await opened(), [AT + "/deepseek-chat/"]);
+        if (width >= 1100) assert.match(await shown("#sideGw span"), /203\.0\.113\.7:8080/);
+        await fits("Gateway");
+
+        await settingsTab("network");
+        await page.locator("#lanList .lan-address-text").waitFor();
+        assert.equal(await shown("#lanList .lan-address-text"), AT + "/v1");
+        await fits("Network");
+
+        await settingsTab("about");
+        await page.locator("#statuslineRemoteRow").waitFor();
+        assert.match(await shown("#about"), /203\.0\.113\.7:8080/);
+        assert.doesNotMatch(await shown("#about"), /127\.0\.0\.1/);
+        assert.equal(await shown("#statuslineRemoteRow code"),
+          "curl -fsS -m 1 -H 'Authorization: Bearer <gateway key>' --data-binary @- " + AT + "/v1/magpie/statusline || true");
+        await fits("About");
+
+        await settingsTab("models");
+        assert.equal(await shown("#searchMcpRow code"), AT + "/mcp/magpie/web-search");
+        assert.deepEqual(errors, []);
+      });
     }
   }
 
@@ -98,14 +143,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   // client then), the page opened on this computer, and the app
   for (const [name, at, options] of [
     ["not shared", AT, { lan: false, web: true }],
+    ["not shared, no network address", AT, { lan: false, lanURLs: [], web: true }],
     ["opened on this computer", "http://localhost:3430", { lan: true, web: true }],
+    ["opened on this computer, no network address", "http://localhost:3430", { lan: true, lanURLs: [], web: true }],
     ["the app", "http://magpie.test", { lan: true, web: false }],
   ]) {
     test(`${engine}: ${name}, the addresses are magpie's own`, async (t) => {
       const { page, errors, shown, settingsTab } = await setup(t, engine, "en", 1100, at, options);
       assert.equal(await shown("#gatewayLan .gw-url code"), LOCAL);
       assert.doesNotMatch(await shown("#gatewayLan"), /203\.0\.113|localhost:3430|magpie\.test|Where this page/);
-      if (options.lan) {
+      if (options.lan && options.lanURLs?.length === 0) {
+        await page.locator("#connect .val code").first().waitFor();
+        assert.equal(await page.locator("#connectAddress").count(), 0);
+        assert.equal(await shown("#connect .val code"), LOCAL + "/v1");
+      } else if (options.lan) {
         await page.locator("#connectAddress").waitFor();
         assert.equal(await shown("#connectAddress"), LOCAL + "/v1");
       }
