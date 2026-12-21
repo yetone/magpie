@@ -149,6 +149,74 @@ func TestKeyLimitCardScopedOnlyLimit(t *testing.T) {
 // magpie quota --json carries the model scope of each key window in its
 // name (#10867), never the "unlimited" placeholder.
 
+// An issued key held by its issuer's limits (#10948) never shows Unlimited
+// on a Remote magpie card: works both from a newer server (limits carries
+// issuer:true beside issuerLimits, no duplication) and from an older server
+// (limited:false, only issuerLimits populated). When both own and issuer
+// limits share a period, issuer windows are distinguished by " · issuer",
+// and a spent issuer whole-key limit marks the card used up.
+func TestKeyLimitCardIssuerLimits(t *testing.T) {
+	reset := time.Date(2030, 1, 2, 0, 0, 0, 0, time.UTC)
+
+	// New server: limited:true, limits includes issuer:true, issuerLimits kept
+	var newer remoteKeyAnswer
+	if err := json.Unmarshal([]byte(`{"limited":true,"key":"Issued",
+		"limit":{"period":"day","tokens":700,"tokenLimit":700,"tokensLeft":0,"calls":2,"spent":true,"issuer":true,"reset":"2030-01-02T00:00:00Z"},
+		"limits":[{"period":"day","tokens":700,"tokenLimit":700,"tokensLeft":0,"calls":2,"spent":true,"issuer":true,"reset":"2030-01-02T00:00:00Z"}],
+		"issuerLimits":[{"period":"day","tokens":700,"tokenLimit":700,"tokensLeft":0,"calls":2,"spent":true,"reset":"2030-01-02T00:00:00Z"}]}`), &newer); err != nil {
+		t.Fatal(err)
+	}
+	g, ws := keyLimitCard(&newer)
+	if !g.Limited || !g.Spent || g.TokensLeft == nil || *g.TokensLeft != 0 {
+		t.Fatalf("new server state: %+v", g)
+	}
+	if len(ws) != 1 || ws[0].Unlimited || ws[0].Name != "Tokens today · issuer" || ws[0].Used != 100 || ws[0].ResetsAt == nil || !ws[0].ResetsAt.Equal(reset) {
+		t.Fatalf("new server windows (must not duplicate issuerLimits): %+v", ws)
+	}
+
+	// Old server: limited:false, no limit/limits, only issuerLimits
+	var older remoteKeyAnswer
+	if err := json.Unmarshal([]byte(`{"limited":false,"key":"Issued",
+		"issuerLimits":[{"period":"day","tokens":700,"tokenLimit":700,"tokensLeft":0,"calls":2,"spent":true,"reset":"2030-01-02T00:00:00Z"}]}`), &older); err != nil {
+		t.Fatal(err)
+	}
+	g, ws = keyLimitCard(&older)
+	if !g.Limited || !g.Spent || g.TokensLeft == nil || *g.TokensLeft != 0 {
+		t.Fatalf("old server state: %+v", g)
+	}
+	if len(ws) != 1 || ws[0].Unlimited || ws[0].Name != "Tokens today · issuer" || ws[0].Used != 100 {
+		t.Fatalf("old server windows: %+v", ws)
+	}
+
+	// Old server with unspent own day limit + spent issuer day limit:
+	// both shown with distinct names, and the spent issuer whole-key limit binds
+	var mixed remoteKeyAnswer
+	if err := json.Unmarshal([]byte(`{"limited":true,"key":"Issued",
+		"limit":{"period":"day","tokens":100,"tokenLimit":2000,"tokensLeft":1900,"calls":1,"spent":false,"reset":"2030-01-02T00:00:00Z"},
+		"limits":[{"period":"day","tokens":100,"tokenLimit":2000,"tokensLeft":1900,"calls":1,"spent":false,"reset":"2030-01-02T00:00:00Z"}],
+		"issuerLimits":[{"period":"day","tokens":700,"tokenLimit":700,"tokensLeft":0,"calls":2,"spent":true,"reset":"2030-01-02T00:00:00Z"}]}`), &mixed); err != nil {
+		t.Fatal(err)
+	}
+	g, ws = keyLimitCard(&mixed)
+	if !g.Limited || !g.Spent || g.TokensLeft == nil || *g.TokensLeft != 0 {
+		t.Fatalf("mixed state: %+v", g)
+	}
+	if len(ws) != 2 || ws[0].Name != "Tokens today" || ws[1].Name != "Tokens today · issuer" {
+		t.Fatalf("mixed windows: %+v", ws)
+	}
+
+	// Model-scoped issuer limit alone does not mark whole key spent (#10867)
+	var scopedIssuer remoteKeyAnswer
+	if err := json.Unmarshal([]byte(`{"limited":false,"key":"Issued",
+		"issuerLimits":[{"period":"week","models":["codex/*"],"cost":50,"costLimit":50,"costLeft":0,"calls":3,"spent":true,"reset":"2030-01-07T00:00:00Z"}]}`), &scopedIssuer); err != nil {
+		t.Fatal(err)
+	}
+	g, ws = keyLimitCard(&scopedIssuer)
+	if !g.Limited || g.Spent || g.CostLeft != nil || len(ws) != 1 || ws[0].Name != "Spend this week · issuer · codex/*" {
+		t.Fatalf("scoped issuer: %+v %+v", g, ws)
+	}
+}
+
 func TestKeyLimitCardPicksBindingWholeLimit(t *testing.T) {
 	yes := true
 	day := time.Date(2026, 4, 13, 0, 0, 0, 0, time.UTC)

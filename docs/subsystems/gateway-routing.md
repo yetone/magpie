@@ -3015,7 +3015,9 @@ off or expired refuses it. What it spends counts against the issuer's
 limits too: its usage rows carry `callerIssuerId` (`usage.Record.
 CallerIssuerID`), `budget.read` and `budget.Append` count a row for both
 keys, and `budget.Reserve` reserves on both (`Identity.Issuer`). `GET
-/v1/magpie/limit` answers its `expires` and `issuerLimits`.
+/v1/magpie/limit` answers its `expires` and `issuerLimits`, and includes its
+issuer's limits (tagged `issuer: true`) in `limited`, `limit` (`budget.Binding`)
+and `limits` (#10948).
 
 An expired key, or one its issuer no longer lets in, is answered 401 with
 why (`access.Refused`, "the gateway key "sandbox-1" expired at …: ask for a
@@ -3114,7 +3116,7 @@ told its own calls and limit alone:
 | `GET /v1/magpie/quotas[?kept=1[&holds=0]]` | each subscription's windows, each card with its account's `pin` when one account is known to be it (#9883); `kept=1` without asking a vendor, `holds=0` without each window's whole (the status lines) |
 | `GET /v1/magpie/quotas/history?days=&provider=&user=` | what was left of each window over time (45 days at most) |
 | `GET /v1/magpie/route?id=&at=` | one route by its id, for the Routing page of the magpie that sent it (Remote magpie APIs, above); a held key only its own, with no account |
-| `GET /v1/magpie/limit` | the key's own limits, its `expires`, and `issuerLimits`; a held key's `heldTo`, `models`, `quotas` and `quotaProviders`; `full` for a caller that may use all of magpie |
+| `GET /v1/magpie/limit` | the key's limits and its issuer's (`limited`, `limit`, `limits`, `issuerLimits`), its `expires`; a held key's `heldTo`, `models`, `quotas` and `quotaProviders`; `full` for a caller that may use all of magpie |
 | `GET`/`POST /v1/magpie/statusline[?format=json]` | Claude Code's status line, as text or JSON, of the cards `scopeQuotas` tells the key |
 | `GET /v1/magpie/concurrency` | requests in flight per account |
 | `POST`/`GET /v1/magpie/keys`, `DELETE /v1/magpie/keys/{id}` | short-lived keys, above |

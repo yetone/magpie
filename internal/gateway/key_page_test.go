@@ -350,3 +350,32 @@ func TestKeyPageTiersPickTheNewest(t *testing.T) {
 		}
 	}
 }
+
+// An issued key held by its issuer's limits (#10948) sees those limits on
+// /me (/v1/magpie/me) too, tagged issuer:true with any account name stripped,
+// never an empty "No limit on this key." list.
+func TestKeyPageIncludesIssuerLimits(t *testing.T) {
+	fresh(t)
+	t.Setenv("MAGPIE_ADDR", "")
+	budget.Forget()
+	pinLimitClock(t)
+	limitedUpstream(t, 0) // 350 tokens a call
+	keys, secrets := newCaller(t, "Orchestrator")
+	setLimit(t, keys[0].ID, &access.Limit{Period: "day", Tokens: 700})
+	if _, err := access.Update("issuer-key", access.Change{Key: keys[0].ID, Issues: true}); err != nil {
+		t.Fatal(err)
+	}
+	h := lanGuard(New().Handler())
+	child := issuedFrom(t, keysCall(h, "POST", KeysPath, fromThere, secrets[0], `{"ttl":"1h","name":"sandbox"}`))
+	w := keyPageReq{method: "GET", path: keyPageData, from: fromThere, header: map[string]string{"Authorization": "Bearer " + child.Key}}.do(h)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	var got keyPageInfo
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Limits) != 1 || !got.Limits[0].Issuer || got.Limits[0].TokenLimit != 700 || got.Limits[0].Account != "" {
+		t.Fatalf("/v1/magpie/me limits = %+v, want 1 issuer day limit of 700", got.Limits)
+	}
+}

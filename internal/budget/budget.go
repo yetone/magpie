@@ -321,6 +321,9 @@ type Status struct {
 	CostLeft   float64 `json:"costLeft"`
 	// Spent: the key is refused until Reset
 	Spent bool `json:"spent"`
+	// Issuer: this status in /v1/magpie/limit's limits is from the key's
+	// issuer, not the key's own limits (#10948).
+	Issuer bool `json:"issuer,omitempty"`
 	// Account and AccountWindow are an "account" limit's window
 	// (access.Limit); ResetUnknown says its reset isn't known now, and
 	// Reset is zero.

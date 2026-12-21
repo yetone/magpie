@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -64,10 +65,11 @@ type GatewayKeyLimit struct {
 // gateway's keyLimit sends it): Limit the one holding the key most,
 // Limits each of its limits (#2227), from a magpie that has them.
 type remoteKeyAnswer struct {
-	Limited *bool            `json:"limited"`
-	Key     string           `json:"key"`
-	Limit   *remoteKeyLimit  `json:"limit"`
-	Limits  []remoteKeyLimit `json:"limits"`
+	Limited      *bool            `json:"limited"`
+	Key          string           `json:"key"`
+	Limit        *remoteKeyLimit  `json:"limit"`
+	Limits       []remoteKeyLimit `json:"limits"`
+	IssuerLimits []remoteKeyLimit `json:"issuerLimits"`
 	// Full: the key may use all of that magpie, as its owner does (the
 	// gateway's fullCaller); false from a magpie too old to say.
 	Full bool `json:"full"`
@@ -88,6 +90,8 @@ type remoteKeyLimit struct {
 	TokensLeft int64     `json:"tokensLeft"`
 	CostLeft   float64   `json:"costLeft"`
 	Spent      bool      `json:"spent"`
+	// Issuer: the limit is the key's issuer's, not the key's own (#10948)
+	Issuer bool `json:"issuer"`
 	// Models are the models a limit counts, none for the whole key
 	Models []string `json:"models"`
 	// UsedPct is an "account" limit's stop at a share of the account's
@@ -196,23 +200,36 @@ func remoteKeyCardOf(ctx context.Context, p Provider, name, key string, fresh bo
 // model-scoped limit alone (#10867).
 func keyLimitCard(a *remoteKeyAnswer) (*GatewayKeyLimit, []QuotaWindow) {
 	l := a.Limit
-	all := a.Limits
+	all := slices.Clone(a.Limits)
 	if len(all) == 0 && l != nil { // a magpie from before #2227 tells one
 		all = []remoteKeyLimit{*l}
 	}
-	if a.Limited == nil || !*a.Limited || len(all) == 0 {
+	// An older magpie reports an issued key's issuer limits only in
+	// issuerLimits (leaving them out of limits, and limited:false when the
+	// key has none of its own; #10948). Merge them unless limits already
+	// carries issuer entries from a newer magpie.
+	mergedIssuer := false
+	if len(a.IssuerLimits) > 0 && !slices.ContainsFunc(all, func(x remoteKeyLimit) bool { return x.Issuer }) {
+		for _, x := range a.IssuerLimits {
+			x.Issuer = true
+			all = append(all, x)
+		}
+		mergedIssuer = true
+	}
+	limited := (a.Limited != nil && *a.Limited) || mergedIssuer
+	if !limited || len(all) == 0 {
 		return &GatewayKeyLimit{}, []QuotaWindow{{Name: "Limit", Unlimited: true}}
 	}
-	if l == nil { // an answer with limits and no binding: the binding whole-key one if there, else the first
-		if whole := bindingWholeLimit(all); whole != nil {
+	if l == nil || mergedIssuer { // pick the binding whole-key limit if there, else binding among scoped
+		if whole := bindingLimit(all, true); whole != nil {
 			l = whole
 		} else {
-			l = &all[0]
+			l = bindingLimit(all, false)
 		}
 	}
 	base, whole := l, l
 	if len(l.Models) > 0 {
-		whole = bindingWholeLimit(all)
+		whole = bindingLimit(all, true)
 		if whole != nil {
 			base = whole
 		}
@@ -239,11 +256,11 @@ func keyLimitCard(a *remoteKeyAnswer) (*GatewayKeyLimit, []QuotaWindow) {
 			resets = nil
 		}
 		if x.TokenLimit > 0 {
-			ws = append(ws, QuotaWindow{Name: keyLimitWindowName("Tokens", x.Period, x.Models), Used: share(float64(x.Tokens), float64(x.TokenLimit)), ResetsAt: resets,
+			ws = append(ws, QuotaWindow{Name: keyLimitWindowName("Tokens", x.Period, x.Models, x.Issuer), Used: share(float64(x.Tokens), float64(x.TokenLimit)), ResetsAt: resets,
 				Amount: float64(x.Tokens), Limit: float64(x.TokenLimit), Unit: "tokens"})
 		}
 		if x.CostLimit > 0 {
-			ws = append(ws, QuotaWindow{Name: keyLimitWindowName("Spend", x.Period, x.Models), Used: share(x.Cost, x.CostLimit), ResetsAt: resets,
+			ws = append(ws, QuotaWindow{Name: keyLimitWindowName("Spend", x.Period, x.Models, x.Issuer), Used: share(x.Cost, x.CostLimit), ResetsAt: resets,
 				Amount: math.Round(x.Cost*100) / 100, Limit: x.CostLimit, Unit: "USD"})
 		}
 		if x.UsedPct > 0 {
@@ -253,7 +270,7 @@ func keyLimitCard(a *remoteKeyAnswer) (*GatewayKeyLimit, []QuotaWindow) {
 			if !x.AccountUsedUnknown {
 				used = share(x.AccountUsed, float64(x.UsedPct))
 			}
-			ws = append(ws, QuotaWindow{Name: keyLimitWindowName("Account use", x.Period, x.Models), Used: used, ResetsAt: resets})
+			ws = append(ws, QuotaWindow{Name: keyLimitWindowName("Account use", x.Period, x.Models, x.Issuer), Used: used, ResetsAt: resets})
 		}
 	}
 	if ws == nil { // limited, with no cap it tells: an answer we can't read
@@ -262,9 +279,10 @@ func keyLimitCard(a *remoteKeyAnswer) (*GatewayKeyLimit, []QuotaWindow) {
 	return g, ws
 }
 
-// bindingWholeLimit picks the whole-key limit holding the key most among all,
-// matching budget.Binding: a spent one (latest reset) before the fullest share.
-func bindingWholeLimit(all []remoteKeyLimit) *remoteKeyLimit {
+// bindingLimit picks the limit holding the key most among all, matching
+// budget.Binding: a spent one (latest reset) before the fullest share. When
+// wholeOnly is true, model-scoped limits are skipped.
+func bindingLimit(all []remoteKeyLimit, wholeOnly bool) *remoteKeyLimit {
 	var b *remoteKeyLimit
 	shareOf := func(x *remoteKeyLimit) float64 {
 		var f float64
@@ -281,7 +299,7 @@ func bindingWholeLimit(all []remoteKeyLimit) *remoteKeyLimit {
 	}
 	for i := range all {
 		x := &all[i]
-		if len(x.Models) > 0 {
+		if wholeOnly && len(x.Models) > 0 {
 			continue
 		}
 		switch {
@@ -303,11 +321,15 @@ func bindingWholeLimit(all []remoteKeyLimit) *remoteKeyLimit {
 }
 
 // keyLimitWindowName is a cap's window as the GUI translates it: "Tokens
-// today", "Spend this week", "Tokens this cycle"; one of some models only
-// says those after a " · " ("Spend this week · codex/*"), so it tells
-// apart from a whole-key limit and names the models it counts (#10867).
-func keyLimitWindowName(what, period string, models []string) string {
+// today", "Spend this week", "Tokens this cycle"; an issuer limit adds
+// " · issuer" (#10948) and one of some models only says those after a " · "
+// ("Spend this week · codex/*"), so each tells apart from the key's own
+// whole-key limit (#10867).
+func keyLimitWindowName(what, period string, models []string, issuer bool) string {
 	name := keyWindowName(what, period)
+	if issuer {
+		name += " · issuer"
+	}
 	if len(models) > 0 {
 		name += " · " + strings.Join(models, ", ")
 	}

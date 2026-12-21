@@ -227,8 +227,10 @@ func (s *Server) keyLimit(w http.ResponseWriter, r *http.Request) {
 	}
 	// an issued key is held to the limits of the key it was issued under
 	// too, which count every key issued under it: "issuerLimits"
+	var issuerLimits []budget.Status
 	if who.KeyID != "" && who.Issuer != nil && len(who.Issuer.Limits()) > 0 {
-		out["issuerLimits"] = budget.All(access.Key{ID: who.Issuer.KeyID, Name: who.Issuer.KeyName, Limit: who.Issuer.Limit, More: who.Issuer.More}, limitClock())
+		issuerLimits = budget.All(access.Key{ID: who.Issuer.KeyID, Name: who.Issuer.KeyName, Limit: who.Issuer.Limit, More: who.Issuer.More}, limitClock())
+		out["issuerLimits"] = issuerLimits
 	}
 	// "mcp", the MCP servers and tools a key is held to (access.Key.MCP)
 	if who.KeyID != "" && len(who.MCP) > 0 {
@@ -260,11 +262,18 @@ func (s *Server) keyLimit(w http.ResponseWriter, r *http.Request) {
 	if who.KeyID != "" && who.Issuer != nil && who.Issuer.MaxSessions > 0 {
 		out["issuerMaxSessions"] = who.Issuer.MaxSessions
 	}
-	if who.KeyID == "" || len(who.Limits()) == 0 {
+	if !who.Limited() {
 		writeJSON(w, 200, out)
 		return
 	}
-	all := budget.All(access.Key{ID: who.KeyID, Name: who.KeyName, Limit: who.Limit, More: who.More}, limitClock())
+	var all []budget.Status
+	if len(who.Limits()) > 0 {
+		all = budget.All(access.Key{ID: who.KeyID, Name: who.KeyName, Limit: who.Limit, More: who.More}, limitClock())
+	}
+	for _, st := range issuerLimits {
+		st.Issuer = true
+		all = append(all, st)
+	}
 	out["limited"], out["limit"], out["limits"] = true, budget.Binding(all), all
 	writeJSON(w, 200, out)
 }
