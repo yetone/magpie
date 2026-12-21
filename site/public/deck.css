@@ -27,13 +27,22 @@ body { color: var(--ink); font-family: var(--sans); background: radial-gradient(
 .dk-home:hover { color: var(--ink); }
 .dk-home img { width: 22px; height: 22px; filter: invert(1); }
 .dk-modes { position: relative; display: flex; padding: 3px; border-radius: 10px; background: rgba(0, 0, 0, .4); box-shadow: inset 0 0 0 1px var(--line); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
-.dk-modes[hidden], .dk-find[hidden] { display: none; }
+.dk-modes[hidden], .dk-tools[hidden], .dk-find[hidden], .dk-sound[hidden] { display: none; }
 .dk-modes button { position: relative; z-index: 1; height: 30px; min-width: 52px; padding: 0 14px; border: 0; border-radius: 7px; background: none; color: var(--ink2); font: 500 14px var(--sans); cursor: pointer; transition: color .15s ease; }
 .dk-modes button[aria-pressed="true"] { color: var(--ink); }
 .dk-modes button:focus { outline: none; }
 .dk-modes button:focus-visible { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .4); }
 .dk-pill { position: absolute; top: 3px; bottom: 3px; left: 0; border-radius: 7px; background: rgba(255, 255, 255, .1); transition: transform .24s var(--move), width .24s var(--move); }
-.dk-find { position: relative; justify-self: end; }
+.dk-tools { justify-self: end; display: flex; align-items: center; gap: 8px; }
+.dk-sound { display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 9px; background: rgba(0, 0, 0, .4); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink3); cursor: pointer; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); transition: color .15s ease, box-shadow .15s ease, background .15s ease; }
+.dk-sound:hover { color: var(--ink); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .24); }
+.dk-sound:focus { outline: none; }
+.dk-sound:focus-visible { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .4); }
+.dk-sound svg { width: 16px; height: 16px; }
+.dk-sound .i-on, .dk-sound.on .i-off { display: none; }
+.dk-sound.on { color: var(--ink); background: rgba(255, 255, 255, .11); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .24); }
+.dk-sound.on .i-on { display: block; }
+.dk-find { position: relative; }
 .dk-find input { width: 200px; height: 34px; padding: 0 12px 0 32px; border: 0; border-radius: 9px; background: rgba(0, 0, 0, .4); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); font: 14px var(--sans); outline: none; transition: box-shadow .15s ease; -webkit-appearance: none; appearance: none; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 .dk-find input:focus { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .28); }
 .dk-find input::placeholder { color: var(--ink3); }
@@ -58,7 +67,8 @@ body { color: var(--ink); font-family: var(--sans); background: radial-gradient(
   .dk-bar { grid-template-columns: 1fr auto; padding: 14px 16px; row-gap: 10px; }
   .dk-home span { display: none; }
   .dk-modes { grid-row: 2; grid-column: 1 / -1; justify-self: center; }
-  .dk-find input { width: 150px; }
+  .dk-tools { gap: 6px; }
+  .dk-find input { width: 136px; }
   .dk-modes button { min-width: 0; padding: 0 12px; }
 }
 @media (prefers-reduced-motion: reduce) {

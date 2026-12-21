@@ -260,6 +260,29 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
           await lit(page, `${name}-held-back`);
           await page.keyboard.press("Escape");
           await page.waitForFunction(() => !document.documentElement.classList.contains("dk-held"));
+          // card sound starts OFF by default, persists across reload, and fires on deck actions (chen B21)
+          if (width === 1280 && lang === "zh" && motion === "no-preference") {
+            assert.equal(await page.getAttribute(".dk-sound", "aria-pressed"), "false");
+            assert.equal(await page.evaluate(() => window.__deck.sound.events.length), 0);
+            await page.click(".dk-sound");
+            assert.equal(await page.getAttribute(".dk-sound", "aria-pressed"), "true");
+            assert.equal(await page.evaluate(() => localStorage.getItem("magpie.deck.sound")), "1");
+            await page.evaluate(() => { window.__deck.sound.events.length = 0; });
+            await page.keyboard.press("ArrowRight");
+            await page.waitForTimeout(160);
+            await page.click('.dk-modes button[data-m="spread"]');
+            await page.click('.dk-modes button[data-m="book"]');
+            await page.evaluate(() => { window.__deck.take(1); window.__deck.flip(); window.__deck.drop(); });
+            const kinds = await page.evaluate(() => [...new Set(window.__deck.sound.events.map((e) => e.kind))]);
+            for (const req of ["page", "spread", "fold", "take", "flip", "drop"]) {
+              assert.ok(kinds.includes(req), `${name}: missing sound event ${req} in ${JSON.stringify(kinds)}`);
+            }
+            await page.reload({ waitUntil: "load" });
+            await page.waitForFunction(() => window.__deck && window.__deck.big.size > 0, null, { timeout: 15000 });
+            assert.equal(await page.getAttribute(".dk-sound", "aria-pressed"), "true");
+            await page.click(".dk-sound");
+            assert.equal(await page.getAttribute(".dk-sound", "aria-pressed"), "false");
+          }
           // a number finds its card too
           await page.fill(".dk-find input", String(LATE.no));
           await page.waitForFunction((s) => document.querySelector(".dk-no").textContent === s, no(LATE), { timeout: 3000 });

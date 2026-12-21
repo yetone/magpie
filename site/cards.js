@@ -23,7 +23,7 @@ export const WORDS = {
     flip: "Turn over", save: "Save image", copy: "Copy link", copied: "Copied", share: "Share on X",
     post: (no, t) => `I'm magpie contributor No. ${no}: ${t}.`,
     gone: "There's no card here. Find yours on the contributors page.",
-    deck: { title: "magpie's contributor deck", desc: "Every magpie contributor's card, in one deck: leaf through it, spin the file, spread it out or see them all at once.", book: "Leaf", wheel: "File", spread: "Spread", sky: "Sky", find: "Find someone", open: "Open card", down: "Put back", builds: (n) => `${n === 1 ? "1 release" : `${n} releases`}`, none: "This page needs WebGL, which this browser has turned off. Everyone is on the contributors page." },
+    deck: { title: "magpie's contributor deck", desc: "Every magpie contributor's card, in one deck: leaf through it, spin the file, spread it out or see them all at once.", book: "Leaf", wheel: "File", spread: "Spread", sky: "Sky", find: "Find someone", sound: "Card sound", open: "Open card", down: "Put back", builds: (n) => `${n === 1 ? "1 release" : `${n} releases`}`, none: "This page needs WebGL, which this browser has turned off. Everyone is on the contributors page." },
   },
   zh: {
     html: "zh-CN", wall: "/docs/zh/contributors",
@@ -34,7 +34,7 @@ export const WORDS = {
     flip: "翻面", save: "保存图片", copy: "复制链接", copied: "已复制", share: "分享到 X",
     post: (no, t) => `我是 magpie 的第 ${no} 号贡献者：${t}。`,
     gone: "这里没有贡献卡。去贡献者页面找到你自己的吧。",
-    deck: { title: "magpie 贡献者卡组", desc: "magpie 每一位贡献者的卡片，放在一副卡组里：翻阅、转动卡夹、铺开，或者一次看全部。", book: "翻阅", wheel: "卡夹", spread: "铺开", sky: "星河", find: "找一个人", open: "打开卡片", down: "放回", builds: (n) => `${n} 个版本`, none: "这个页面需要 WebGL，这个浏览器把它关掉了。所有人都在贡献者页面上。" },
+    deck: { title: "magpie 贡献者卡组", desc: "magpie 每一位贡献者的卡片，放在一副卡组里：翻阅、转动卡夹、铺开，或者一次看全部。", book: "翻阅", wheel: "卡夹", spread: "铺开", sky: "星河", find: "找一个人", sound: "卡片音效", open: "打开卡片", down: "放回", builds: (n) => `${n} 个版本`, none: "这个页面需要 WebGL，这个浏览器把它关掉了。所有人都在贡献者页面上。" },
   },
   ja: {
     html: "ja", wall: "/docs/ja/contributors",
@@ -45,7 +45,7 @@ export const WORDS = {
     flip: "裏返す", save: "画像を保存", copy: "リンクをコピー", copied: "コピーしました", share: "X で共有",
     post: (no, t) => `magpie のコントリビューター No. ${no}、${t}です。`,
     gone: "このカードはありません。コントリビューターのページで探してください。",
-    deck: { title: "magpie コントリビューターのデッキ", desc: "magpie のコントリビューター全員のカードを一つのデッキに。めくる、ファイルを回す、広げる、全部を一度に見る。", book: "めくる", wheel: "ファイル", spread: "広げる", sky: "星空", find: "人を探す", open: "カードを開く", down: "戻す", builds: (n) => `${n} リリース`, none: "このページには WebGL が必要ですが、このブラウザでは無効になっています。全員はコントリビューターのページにいます。" },
+    deck: { title: "magpie コントリビューターのデッキ", desc: "magpie のコントリビューター全員のカードを一つのデッキに。めくる、ファイルを回す、広げる、全部を一度に見る。", book: "めくる", wheel: "ファイル", spread: "広げる", sky: "星空", find: "人を探す", sound: "カード効果音", open: "カードを開く", down: "戻す", builds: (n) => `${n} リリース`, none: "このページには WebGL が必要ですが、このブラウザでは無効になっています。全員はコントリビューターのページにいます。" },
   },
 };
 
@@ -348,7 +348,7 @@ export async function deckPage(req) {
 <header class="dk-bar">
 <a class="dk-home" href="${w.wall}"><img src="/img/magpie-small.svg" alt="" width="22" height="22"><span>${esc(w.back)}</span></a>
 <div class="dk-modes" role="group" aria-label="${esc(d.title)}" hidden><span class="dk-pill" aria-hidden="true"></span>${modes}</div>
-<label class="dk-find" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.8"/><path d="M10.6 10.6 14 14"/></svg><input type="search" placeholder="${esc(d.find)}" aria-label="${esc(d.find)}" autocomplete="off" spellcheck="false"></label>
+<div class="dk-tools" hidden><button class="dk-sound" type="button" aria-pressed="false" aria-label="${esc(d.sound)}" title="${esc(d.sound)}"><svg class="i-off" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" stroke="none" d="M2.5 6.4c0-.3.2-.5.5-.5h2.1l3.4-2.6c.3-.2.8 0 .8.4v8.6c0 .4-.5.6-.8.4L5.1 10.1H3a.5.5 0 0 1-.5-.5Z"/><path d="M11.3 6.2l3.4 3.6M14.7 6.2l-3.4 3.6"/></svg><svg class="i-on" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" stroke="none" d="M2.5 6.4c0-.3.2-.5.5-.5h2.1l3.4-2.6c.3-.2.8 0 .8.4v8.6c0 .4-.5.6-.8.4L5.1 10.1H3a.5.5 0 0 1-.5-.5Z"/><path d="M11.3 5.5a3.6 3.6 0 0 1 0 5M13.2 3.7a6.2 6.2 0 0 1 0 8.6"/></svg></button><label class="dk-find" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.8"/><path d="M10.6 10.6 14 14"/></svg><input type="search" placeholder="${esc(d.find)}" aria-label="${esc(d.find)}" autocomplete="off" spellcheck="false"></label></div>
 </header>
 <h1 class="dk-title">${esc(d.title)}</h1>
 <p class="dk-none"><a href="${w.wall}">${esc(d.none)}</a></p>

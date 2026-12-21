@@ -11,6 +11,7 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { createDeckSound } from "./sound.js";
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const mix = (a, b, t) => a + (b - a) * t;
@@ -35,6 +36,7 @@ function placePill() {
   pill.style.transform = `translateX(${b.offsetLeft}px)`;
 }
 const builds = (n) => (n === 1 ? words.builds[0] : words.builds[1].replace("{n}", String(n)));
+const sound = createDeckSound({ button: $(".dk-sound"), prefsUrl: words.prefsUrl || "" });
 const ui = {
   mode(m) { for (const b of modes.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.m === m)); placePill(); },
   at(c) {
@@ -44,7 +46,10 @@ const ui = {
   },
   held(c) {
     document.documentElement.classList.toggle("dk-held", !!c);
-    if (c) acts.querySelector("a").href = `/c/${encodeURIComponent(c.id)}`;
+    if (c) {
+      const prefix = words.cardPrefix || "/c/";
+      acts.querySelector("a").href = `${prefix}${encodeURIComponent(c.id)}`;
+    }
   },
 };
 
@@ -62,10 +67,10 @@ async function main() {
     return off();
   }
   document.documentElement.classList.add("dk-on");
-  for (const el of document.querySelectorAll(".dk-modes, .dk-find")) el.hidden = false;
+  for (const el of document.querySelectorAll(".dk-modes, .dk-tools, .dk-find, .dk-sound")) el.hidden = false;
   const [list, bird] = await Promise.all([
-    fetch("/contributors/deck.json").then((r) => (r.ok ? r.json() : null)).catch(() => null),
-    MC.load("/img/magpie-small.svg"),
+    fetch(words.deckUrl || "/contributors/deck.json").then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    MC.load(words.birdUrl || "/img/magpie-small.svg"),
   ]);
   if (!list || !list.length) return off();
   const deck = start(list, renderer, canvas, MC, bird);
@@ -730,6 +735,7 @@ function start(cards, renderer, canvas, MC, bird) {
     strewMotes();
     state.deal = { t0: state.t, speed: sp, reach: deal.reach, land: deal.land, turns: deal.turns, wait: WAIT, orbit: ORBIT, at: deal.C.toArray(), from: deal.P0.toArray() };
     document.documentElement.classList.add("dk-deal");
+    sound.play("deal");
   }
   function dealEnd() {
     if (!deal.on) return;
@@ -890,9 +896,14 @@ function start(cards, renderer, canvas, MC, bird) {
   }
   function setMode(m, quiet) {
     if (!L[m]) return;
-    if (state.mode !== "sky") for (let i = 0; i < N; i++) leave(i, state.mode);
+    const prevMode = state.mode;
+    if (prevMode !== "sky") for (let i = 0; i < N; i++) leave(i, prevMode);
     else ex.fill(0);
     state.mode = m;
+    if (!quiet && m !== prevMode) {
+      if (m === "spread" || m === "sky") sound.play("spread", m);
+      else sound.play("fold", m);
+    }
     const now = state.t, f = state.f;
     // Hidden cards entering sky start from the exact disc centre (0, 0, 0)
     // instead of the previous layout's off-centre stack (e.g. book's right
@@ -1012,7 +1023,7 @@ function start(cards, renderer, canvas, MC, bird) {
     if (!d.moved) {
       if (d.quiet) return;
       const i = pick(e);
-      if (state.held >= 0) { if (i === state.held) hand.ft = hand.ft ? 0 : 1; else drop(); }
+      if (state.held >= 0) { if (i === state.held) flip(); else drop(); }
       else if (i >= 0) {
         // a click on a card in the line first brings it up; on the one up, takes it
         const near = Math.abs(i - state.f) < 0.5 || state.mode === "sky";
@@ -1055,7 +1066,7 @@ function start(cards, renderer, canvas, MC, bird) {
     if (e.key === "Escape" && state.held >= 0) return drop();
     if (state.held >= 0) {
       if (deal.on) { if (e.key === " " || e.key === "Enter") { e.preventDefault(); dealEnd(); } return; }
-      if (e.key === " " || e.key === "f") { e.preventDefault(); hand.ft = hand.ft ? 0 : 1; }
+      if (e.key === " " || e.key === "f") { e.preventDefault(); flip(); }
       // up deals it, as a flick up of middling speed would
       else if (e.key === "ArrowUp" && !still) { e.preventDefault(); dealOut(0, -2.2); }
       return;
@@ -1066,6 +1077,11 @@ function start(cards, renderer, canvas, MC, bird) {
     else if (e.key >= "1" && e.key <= "4") setMode(["book", "wheel", "spread", "sky"][e.key - 1]);
   });
 
+  function flip() {
+    if (state.held < 0) return;
+    hand.ft = hand.ft ? 0 : 1;
+    sound.play("flip");
+  }
   function take(i) {
     state.held = lifted = i;
     hand.q.identity(); hand.flip = 0; hand.ft = 0; hand.w.set(0, 0);
@@ -1073,12 +1089,13 @@ function start(cards, renderer, canvas, MC, bird) {
     if (!still) hand.w.set(0.9, 0.12);
     due[i] = state.t; pin[i] = 0; tok[i] = 0;
     ui.held(cards[i]);
+    sound.play("take");
   }
   function drop() {
     dealEnd();
     const i = state.held;
     state.held = -1;
-    if (i >= 0) { due[i] = state.t; pin[i] = 0; tok[i] = 0; }
+    if (i >= 0) { due[i] = state.t; pin[i] = 0; tok[i] = 0; sound.play("drop"); }
     ui.held(null);
   }
   function find(i) { if (state.held >= 0) drop(); state.ft = i; }
@@ -1199,7 +1216,7 @@ function start(cards, renderer, canvas, MC, bird) {
     state.smear = k;
     return true;
   }
-  let last = performance.now(), shown = -2, frames = 0, hz = 60;
+  let last = performance.now(), shown = -2, frames = 0, hz = 60, suppressPageSound = false;
   const scoreOf = new Float32Array(N), want = [], best = [];
   // how wide card i shows in its place, in the screen's pixels: its
   // longest edge, a side seen on end measured by its height. Its place,
@@ -1477,7 +1494,13 @@ function start(cards, renderer, canvas, MC, bird) {
     fillSome(drew ? 2 : frames < 3 ? 12 : 6);
 
     const now_ = state.held >= 0 ? state.held : clamp(Math.round(state.f), 0, N - 1);
-    if (now_ !== shown) { shown = now_; ui.at(cards[now_]); }
+    if (now_ !== shown) {
+      const prevShown = shown;
+      shown = now_;
+      ui.at(cards[now_]);
+      if (prevShown >= 0 && state.held < 0 && !suppressPageSound) sound.play("page", state.mode);
+      suppressPageSound = false;
+    }
     requestAnimationFrame(frame);
   }
   setMode("book", true);
@@ -1489,7 +1512,7 @@ function start(cards, renderer, canvas, MC, bird) {
   for (let i = 0; i < N; i++) { P[i].set(jit[i][0] * 0.02, -1.4 - Math.min(i, 200) * 0.002, 0.6); due[i] = still ? 0 : 0.25 + Math.min(i, 40) * 0.012; }
   requestAnimationFrame((t) => { last = t; frame(t); });
   const filled = () => done.every(Boolean);
-  return { setMode, find, take, drop, flip: () => { hand.ft = hand.ft ? 0 : 1; }, cards, state, filled, big, pool, P, Q, S, TH, T, pin, CW, CH, lifted: () => lifted, camera };
+  return { setMode, find, take, drop, flip, sound, jumpQuiet: (i) => { suppressPageSound = true; state.ft = i; state.f = i; }, cards, state, filled, big, pool, P, Q, S, TH, T, pin, CW, CH, lifted: () => lifted, camera };
 }
 
 function wire(deck) {
@@ -1519,7 +1542,7 @@ function wire(deck) {
     const id = decodeURIComponent(location.hash.slice(1)).toLowerCase();
     if (!id) return;
     const i = deck.cards.findIndex((c) => c.id.toLowerCase() === id);
-    if (i >= 0) { deck.state.ft = i; deck.state.f = i; }
+    if (i >= 0) deck.jumpQuiet(i);
   };
   go();
   addEventListener("hashchange", go);

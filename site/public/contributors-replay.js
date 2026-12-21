@@ -566,8 +566,12 @@
       if (big) [hw, hh, mx, my] = extent();
       else { const e = placed ? cells[Math.min(placed, cells.length) - 1].e : HOLE + 1; hw = e * ax; hh = e * ay; }
       // a bird wider than the view goes as far as its edge meeting the view's,
-      // a narrower one as far as the view's edge meeting its own
-      const fx = Math.abs(hw + .7 - (w / 2 - 12) / c), fy = Math.abs(hh + .7 - (h / 2 - 22) / c);
+      // a narrower one as far as the view's edge meeting its own — plus enough
+      // slack on the fit axis so middle/left dragging pans freely in both axes
+      // even before zooming in (chen B20-1), while keeping the bird on stage.
+      const slackX = ((w / 2 - 12) / c) * 0.45, slackY = ((h / 2 - 22) / c) * 0.45;
+      const fx = Math.max(Math.abs(hw + .7 - (w / 2 - 12) / c), slackX);
+      const fy = Math.max(Math.abs(hh + .7 - (h / 2 - 22) / c), slackY);
       return [c, Math.max(mx - fx, Math.min(mx + fx, x)), Math.max(my - fy, Math.min(my + fy, y))];
     };
     const hold = () => { [cam, panX, panY] = held(cam, panX, panY); };
@@ -1195,13 +1199,20 @@
       const dx = e.deltaX * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? w : 1);
       const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? h : 1);
       const p = spot(e);
-      // Pinch (ctrl/cmd + wheel) always zooms; a discrete mouse wheel
-      // (line/page mode, or vertical-only 120-unit wheelDelta / 100px step)
-      // zooms about the cursor; a trackpad's two-finger slide pans freely in
-      // 2D instead of zooming awkwardly (chen on Discord, 2026-12-21-B4).
+      // Pinch (ctrl/cmd + wheel) always zooms; a mouse wheel (line/page mode,
+      // 120-unit wheelDelta, or >=40px vertical step across Windows DPI scaling)
+      // zooms about the cursor; on a non-scrolling pane at default fit zoom,
+      // any vertical wheel also zooms (chen B20-1). A trackpad two-finger slide
+      // pans freely in 2D once zoomed in (or fullscreen).
       const wd = Math.abs(e.wheelDeltaY || 0);
       const ady = Math.abs(dy);
-      const discrete = e.deltaMode !== 0 || (dx === 0 && ((wd > 0 && wd % 120 === 0) || (ady >= 100 && (ady % 100 === 0 || ady % 120 === 0))));
+      const zoomedIn = cam > target() * 1.02;
+      const pageCanScroll = document.documentElement.scrollHeight > (window.innerHeight || 0) + 4;
+      const discrete = e.deltaMode !== 0 || (dx === 0 && (
+        (wd > 0 && wd % 120 === 0) ||
+        ady >= 40 ||
+        (!pageCanScroll && !zoomedIn && ady > 0)
+      ));
       const doZoom = e.ctrlKey || e.metaKey || (discrete && now >= panLock) || (dx === 0 && now < zoomLock);
       if (doZoom) {
         e.preventDefault();
@@ -1210,10 +1221,10 @@
         hover(e); // the face under the cursor now
         return;
       }
-      // Trackpad two-finger slide: when on the page at default fit zoom
-      // (nothing to pan yet), let vertical scrolling move the page naturally;
-      // once zoomed in or in the full window, freely pan in both axes.
-      if (!full && !own) return;
+      // Trackpad two-finger slide: when on a scrollable page at default fit
+      // zoom (nothing to pan yet), let vertical scrolling move the page
+      // naturally; once zoomed in or in the full window, freely pan in 2D.
+      if (!full && !zoomedIn && dx === 0) return;
       e.preventDefault();
       panLock = now + 280;
       hovering = false;
@@ -1255,6 +1266,7 @@
       try { stage.setPointerCapture(e.pointerId); } catch {}
     });
     stage.addEventListener("mousedown", (e) => { if (e.button === 1) e.preventDefault(); });
+    stage.addEventListener("auxclick", (e) => { if (e.button === 1) e.preventDefault(); });
     stage.addEventListener("pointermove", (e) => {
       const p = pts.get(e.pointerId);
       if (!p) return;
