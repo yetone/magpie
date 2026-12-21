@@ -9231,7 +9231,44 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 		// the stream it was asked as, built from the whole reply
 		res = streamedWhole(to, res)
 	}
-	return res, nil
+	// a vendor that repeats the key it was sent in its refusal: the key
+	// masked before anything reads the refusal, so neither the agent (or
+	// a key holder on another computer) told the vendor's words, nor the
+	// usage log, nor a rest's saved words, holds it (#9733)
+	return keyUnsaid(p, res), nil
+}
+
+// keyUnsaidMax is as much of a refusal as keyUnsaid reads to mask the key
+// in: a refusal is a few KB; what is past this goes on as it came.
+const keyUnsaidMax = 1 << 20
+
+// keyUnsaid is res with the provider's key, wherever a refusal (a status
+// of 400 or more) repeats it, as provider.Mask shows it.
+func keyUnsaid(p provider.Provider, res *http.Response) *http.Response {
+	if res == nil || res.Body == nil || res.StatusCode < 400 || p.Key == "" {
+		return res
+	}
+	head, err := io.ReadAll(io.LimitReader(res.Body, keyUnsaidMax))
+	masked := head
+	if m := p.MaskError(string(head)); m != string(head) {
+		masked = []byte(m)
+	}
+	rest := res.Body
+	var tail io.Reader = rest
+	if err != nil {
+		tail = errReader{err}
+	}
+	res.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(masked), tail), rest}
+	if len(masked) != len(head) {
+		res.ContentLength = -1
+		if res.Header != nil {
+			res.Header.Del("Content-Length")
+		}
+	}
+	return res
 }
 
 // countsTokens is a path that only counts a request's tokens (Anthropic's

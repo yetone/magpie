@@ -43,7 +43,18 @@ func TestUsageMasksEchoedKey(t *testing.T) {
 				p.Decide = up.URL + "/v1"
 				New().systemOne(t.Context(), p, "m", []byte(`{"questions":{}}`))
 			default:
-				sendTo(New(), "/v1/chat/completions", `{"model":"orchid/m","messages":[{"role":"user","content":"hi"}]}`)
+				// the caller (an agent, a key holder on the LAN) gets the
+				// vendor's refusal, never the provider's key in it
+				for _, ask := range []struct{ path, body string }{
+					{"/v1/chat/completions", `{"model":"orchid/m","messages":[{"role":"user","content":"hi"}]}`},
+					{"/v1/chat/completions", `{"model":"orchid/m","stream":true,"messages":[{"role":"user","content":"hi"}]}`},
+					{"/v1/messages", `{"model":"orchid/m","max_tokens":8,"messages":[{"role":"user","content":"hi"}]}`},
+					{"/v1/responses", `{"model":"orchid/m","input":"hi"}`},
+				} {
+					if _, got := sendTo(New(), ask.path, ask.body); strings.Contains(got, key) {
+						t.Errorf("%s %s answered with the provider's key: %s", ask.path, ask.body, got)
+					}
+				}
 			}
 			b, err := os.ReadFile(usage.Path())
 			if err != nil {
