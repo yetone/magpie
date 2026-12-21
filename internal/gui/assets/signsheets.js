@@ -349,3 +349,40 @@ window.cliGot = function (tt, st) {
   const done = fmtBytes(st.installDone), total = fmtBytes(st.installTotal);
   tt.append(el("span", "s cli-got", st.installTotal > 0 ? t("{done} of {total} downloaded", { done, total }) : t("{done} downloaded", { done })));
 };
+
+// signingKept: a sign-in's site, way, account and proxy across updates
+function signingKept() {
+  return { site: signing.site, method: signing.method, inputs: signing.inputs, forUser: signing.forUser, picked: signing.picked, askProxy: signing.askProxy, customProxy: signing.customProxy, openError: signing.openError, linkOnly: signing.linkOnly, linkAsked: signing.linkAsked };
+}
+
+window.followSignInNow = async function (id) {
+  while (signing?.id === id && signingOpen()) {
+    await new Promise((r) => setTimeout(r, 800));
+    let st;
+    try { st = await api("signin/" + id); } catch (e) {
+      // magpie has no such sign-in any more (its 404 is plain text): it
+      // restarted, or another sign-in to the same subscription took its
+      // place. Asking again would spin forever (Bjing on Discord).
+      if (e.status != 404 || signing?.id != id) continue;
+      signing = { ...signing, state: "failed", error: t("magpie stopped waiting for this sign-in: it restarted, or another sign-in to this subscription took its place. Try again.") };
+      return renderProviders();
+    }
+    if (signing?.id !== id) continue;
+    if (st.state === "waiting" || st.state === "installing") {
+      // the CLI it needed is in: now the vendor's page can open
+      if (signing.state === "installing" && st.state === "waiting" && st.url && !st.opened && !signing.linkOnly) {
+        signInPage(st.url, id);
+      }
+      if (signing.state !== st.state || signing.url !== st.url || signing.code !== st.code || signing.installDone !== st.installDone) {
+        signing = { ...st, ...signingKept(), callbackURL: signing.callbackURL, callbackSubmitting: signing.callbackSubmitting, callbackSubmitted: signing.callbackSubmitted, callbackError: signing.callbackError };
+        renderProviders();
+        copyCodeOnce();
+      }
+      continue;
+    }
+    if (st.state === "done") return signedIn(st);
+    // a failed one keeps its site and way, for Try again
+    signing = st.state === "canceled" ? null : { ...st, ...signingKept() };
+    renderProviders();
+  }
+};
