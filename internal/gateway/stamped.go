@@ -76,13 +76,12 @@ func (s *stamped[K, V]) get(k K, build func() V) V {
 		}
 		f.val = v
 		s.mu.Lock()
-		if s.stamp == st {
+		// Expiry drops the flight even when the provider stamp is unchanged.
+		if s.inflight[k] == f {
 			if s.of == nil {
 				s.of = map[K]V{}
 			}
 			s.of[k] = v
-		}
-		if s.inflight[k] == f {
 			delete(s.inflight, k)
 		}
 		s.mu.Unlock()

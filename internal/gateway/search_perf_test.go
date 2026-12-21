@@ -157,3 +157,35 @@ func TestRemoteSearchScalesLinearlyWithManyModels(t *testing.T) {
 		t.Fatalf("remoteSearch index built %d times for %d models across Searchers+autoSearcherReady, want 1", builds, total)
 	}
 }
+
+// Expiry can start a new flight for the same key without changing the
+// provider stamp. The first caller still gets its result, but a late
+// finish must not replace the refreshed value.
+func TestStampedExpiredFlightCannotOverwriteRefresh(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+
+	var cache stamped[string, int]
+	started, release := make(chan struct{}), make(chan struct{})
+	first := make(chan int, 1)
+	go func() {
+		first <- cache.get("key", func() int {
+			close(started)
+			<-release
+			return 1
+		})
+	}()
+	<-started
+	cache.mu.Lock()
+	cache.at = time.Now().Add(-stampedFor)
+	cache.mu.Unlock()
+
+	refreshed := cache.get("key", func() int { return 2 })
+	close(release)
+	if old := <-first; old != 1 || refreshed != 2 {
+		t.Fatalf("original and refreshed callers got %d and %d, want 1 and 2", old, refreshed)
+	}
+	if got := cache.get("key", func() int { return 3 }); got != 2 {
+		t.Fatalf("after expired flight returned, cached value = %d, want 2", got)
+	}
+}
