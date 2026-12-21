@@ -1407,6 +1407,7 @@ func syncedProviders(ps []provider.Provider) []provider.Provider {
 	for i := range ps {
 		ps[i].KeepLogin, ps[i].KeepLoginAs, ps[i].SwitchOnly, ps[i].RestartApp = false, "", false, false
 		ps[i].KeepSelf, ps[i].AutoSwitch, ps[i].AutoSwitchSet = false, false, false
+		ps[i].PiAutoSwitch, ps[i].PiPool = false, nil
 		ps[i].Isolated = false
 		// when it was edited goes with a change, never makes one: a
 		// bundle from before the stamps hashes as it did

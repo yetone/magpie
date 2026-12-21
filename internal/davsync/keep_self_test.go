@@ -36,3 +36,19 @@ func TestAutoSwitchChoiceIsNoChange(t *testing.T) {
 		t.Fatal("turning Codex's automatic switch off changed the providers hash")
 	}
 }
+
+// Pi's automatic ChatGPT rotation and its pool rotate this computer's
+// own ~/.pi/agent/auth.json, as AutoSwitch does Codex's: Mirror keeps
+// them, so turning rotation on or picking its pool uploads nothing.
+func TestPiAutoSwitchIsNoChange(t *testing.T) {
+	p := provider.Provider{ID: "codex", Name: "Codex"}
+	b := backup.Bundle{Providers: []provider.Provider{p}}
+	p.PiAutoSwitch, p.PiPool = true, []string{"a@example.com"}
+	kept := backup.Bundle{Providers: []provider.Provider{p}}
+	if hashes(b)["providers"] != hashes(kept)["providers"] {
+		t.Fatal("turning Pi's automatic rotation on changed the providers hash")
+	}
+	if !kept.Providers[0].PiAutoSwitch || len(kept.Providers[0].PiPool) != 1 {
+		t.Fatal("hashing changed the bundle")
+	}
+}
