@@ -2226,6 +2226,11 @@ type responsesDecoder struct {
 	// "call:"+call_id: a call whose item is done with none of its events
 	// before is given then, once
 	given map[string]bool
+	// afterCall holds non-call completion events (sealed reasoning, search)
+	// that arrived while a function call was still open, so emitting them
+	// never closes the call before its remaining or held argument deltas
+	// arrive (#10996).
+	afterCall []Event
 	// gave: the client was given something (text, a call, a search);
 	// dropped and unknown are the output items it wasn't, a call it had
 	// to run and a kind magpie doesn't know (noteItem)
@@ -2339,6 +2344,21 @@ func (d *responsesDecoder) endCall(emit func(Event)) {
 	if rest != "" {
 		emit(Event{Kind: KToolArgs, Text: rest})
 	}
+	if len(d.afterCall) > 0 {
+		pending := d.afterCall
+		d.afterCall = nil
+		for _, ev := range pending {
+			emit(ev)
+		}
+	}
+}
+
+func (d *responsesDecoder) emitAfterCall(ev Event, emit func(Event)) {
+	if d.calling {
+		d.afterCall = append(d.afterCall, ev)
+		return
+	}
+	emit(ev)
 }
 
 // jsonWhole follows a stream of JSON text, a piece at a time, for whether
@@ -2593,7 +2613,7 @@ func (d *responsesDecoder) decodeEvent(data string, emit func(Event)) error {
 				Item json.RawMessage `json:"item"`
 			}
 			if decodeJSON([]byte(data), &whole) == nil && len(whole.Item) > 0 {
-				emit(Event{Kind: KSealed, Name: sealResponses, ID: ev.Item.ID, Text: string(whole.Item)})
+				d.emitAfterCall(Event{Kind: KSealed, Name: sealResponses, ID: ev.Item.ID, Text: string(whole.Item)}, emit)
 			}
 		}
 		if a := ev.Item.Action; ev.Item.Type == "web_search_call" && a != nil && a.Query != "" {
@@ -2604,7 +2624,7 @@ func (d *responsesDecoder) decodeEvent(data string, emit func(Event)) error {
 				}
 			}
 			d.gave = true
-			emit(Event{Kind: KSearch, Text: a.Query, Hits: hits})
+			d.emitAfterCall(Event{Kind: KSearch, Text: a.Query, Hits: hits}, emit)
 		}
 	case "response.completed", "response.incomplete", "response.failed":
 		d.endCall(emit)
