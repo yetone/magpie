@@ -278,6 +278,13 @@ const (
 	// and a day over
 	longestQuota = 8 * 24 * time.Hour
 	longestRetry = 10 * time.Minute // failing again and again
+	// longestKeyAuth is the longest backoff after repeated 401 refusals on an
+	// API key: the first four failures stay on the short ladder (1m, 2m, 4m,
+	// 8m) so a transient relay glitch recovers quickly, then a dead or revoked
+	// key climbs up to a day instead of failing every 10 minutes all day
+	// (#10949). Editing the key changes its KeyID (fresh immediately), Try now
+	// lifts the rest at once, and an explicit provider RestCap still caps it.
+	longestKeyAuth = 24 * time.Hour
 	// overloadRestMost: a vendor too busy for the request
 	// (vendorOverloaded) rests the model on that account overloadRest()
 	// the first time, twice as long each time it is overloaded again
@@ -2703,7 +2710,11 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 			}
 		}
 		routed.Unlock()
-		d, r.By, r.Failures = min(fallbackCooldown<<min(n-1, 10), c.p.RestCapOr(longestRetry)), "backoff", n
+		capAt := longestRetry
+		if c.p.Account == nil && why == failOther && !unserved && status == http.StatusUnauthorized {
+			capAt = longestKeyAuth
+		}
+		d, r.By, r.Failures = min(fallbackCooldown<<min(n-1, 11), c.p.RestCapOr(capAt)), "backoff", n
 		// a subscription that failed with a window full is out of it,
 		// whatever it said; a key isn't: a relay out of accounts for
 		// everyone (sub2api's 503) says nothing of the key's own windows.

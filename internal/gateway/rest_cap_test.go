@@ -37,6 +37,12 @@ func TestOwnRestCap(t *testing.T) {
 	ladder("rate-own", 0, 429, rate, m, 2*m, 4*m, 8*m, 16*m, 30*m, 30*m)
 	ladder("fail-long", 120, 502, fail, m, 2*m, 4*m, 8*m, 16*m, 32*m, 64*m, 120*m)
 	ladder("fail-own", 0, 502, fail, m, 2*m, 4*m, 8*m, 10*m, 10*m)
+	// #10949: a dead API key refused 401 stays on the short ladder at first
+	// (1m..8m) and then climbs up to 24h instead of failing every 10 minutes,
+	// while an explicit RestCap still caps it.
+	auth := `{"error":{"message":"Invalid token"}}`
+	ladder("auth-key", 0, 401, auth, m, 2*m, 4*m, 8*m, 16*m, 32*m, 64*m, 128*m, 256*m, 512*m, 1024*m, 24*time.Hour, 24*time.Hour)
+	ladder("auth-key-capped", 5, 401, auth, m, 2*m, 4*m, 5*m, 5*m)
 }
 
 func TestRestCapOr(t *testing.T) {
