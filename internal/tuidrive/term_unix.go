@@ -8,7 +8,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/yetone/magpie/internal/proc"
+	"github.com/yetone/magpie/internal/proc/bare"
 	"golang.org/x/sys/unix"
 )
 
@@ -33,7 +33,7 @@ func (t *Term) Start(path string, args, env []string) error {
 	}
 	// wide, so a line of the agent's screen is a line
 	_ = unix.IoctlSetWinsize(int(tty.Fd()), unix.TIOCSWINSZ, &unix.Winsize{Row: Rows, Col: Cols})
-	cmd := proc.Command(path, args...)
+	cmd := bare.Command(path, args...)
 	cmd.Env = env
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
 	// its own session, the terminal its controlling one: the driver ending

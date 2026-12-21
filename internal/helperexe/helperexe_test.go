@@ -152,8 +152,10 @@ func TestReadyDropsStaleBuilds(t *testing.T) {
 
 // The small program is the two helpers alone: none of the app's
 // packages, whose inits each helper ran for nothing (2.2 MB of heap, 424
-// inits), are linked into it. What it links today is 20 of magpie's
-// packages, through tuidrive's proc (settings, catalog, redact).
+// inits), are linked into it, nor proc, whose settings brought catalog,
+// redact and edit with them (1.5 MB of program, 21 inits): tuidrive runs
+// the agent and asks ps through proc/bare. It links 8 of magpie's
+// packages, itself among them.
 func TestSmallProgramLinksNoApp(t *testing.T) {
 	if testing.Short() {
 		t.Skip("go list")
@@ -171,13 +173,18 @@ func TestSmallProgramLinksNoApp(t *testing.T) {
 			continue
 		}
 		ours++
+		for _, lib := range []string{"/internal/proc", "/internal/settings", "/internal/catalog", "/internal/redact"} {
+			if l == "github.com/yetone/magpie"+lib {
+				t.Errorf("the small program links %s", l)
+			}
+		}
 		for _, app := range []string{"/internal/cli", "/internal/gui", "/internal/gateway", "/internal/provider", "/internal/agent", "/internal/plugin", "/internal/usage", "/internal/sessions"} {
 			if l == "github.com/yetone/magpie"+app || strings.HasPrefix(l, "github.com/yetone/magpie"+app+"/") {
 				t.Errorf("the small program links %s", l)
 			}
 		}
 	}
-	if ours > 20 {
+	if ours > 8 {
 		t.Errorf("the small program links %d of magpie's packages:\n%s", ours, out)
 	}
 }

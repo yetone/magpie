@@ -127,8 +127,13 @@ gives plugins its path as `MAGPIE_HELPER_EXE`. agy-tui starts `tui-helper` as
 that program while the file is there and as `MAGPIE_EXE` otherwise; the tool
 server the helper names is then the small program too (`os.Executable`). Each
 helper takes ~3 MB less footprint and less than half the instructions to start
-than the whole magpie, whose 400-odd inits it never used. When a new version's
-copy is written, those of others older than a day are dropped.
+than the whole magpie, whose 400-odd inits it never used. It links 8 of
+magpie's packages: tuidrive starts the agent and asks `ps` through
+[`internal/proc/bare`](../../internal/proc/bare/ask.go), the part of proc that
+reads no settings (on Unix a command needs no window hidden, no batch wrapped
+and no WSL switch read), so proc's settings, catalog, redact and edit stay out.
+When a new version's copy is written, those of others older than a day are
+dropped.
 
 - stdin: `{"start": {"path", "args", "env", "dir", "replies"}}` once
   (after `tools`, when the agent is to have the caller's tools), then
