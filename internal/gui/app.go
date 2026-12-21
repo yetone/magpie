@@ -588,7 +588,7 @@ func Run(version string, showMain bool, link string) error {
 	labels := trayMenuLabels(trayLang(settings.Shared().Lang, systemLang), version, "", pausedNow())
 	menu := h.app.NewMenu()
 	items := layTrayMenu(menu, labels)
-	open, pause, ver, restart, quit := items.open, items.pause, items.version, items.restart, items.quit
+	open, pause, restart, quit := items.open, items.pause, items.restart, items.quit
 	open.OnClick(func(*application.Context) { h.ShowMain("") })
 	// the gateway paused, or resumed, without quitting (gatewaypause.go);
 	// what couldn't be done opens the window on Settings, which says it
@@ -640,12 +640,7 @@ func Run(version string, showMain bool, link string) error {
 		if waiting, b := updates.waitingFor(); waiting && ready != "" {
 			l.restart = trayRestartNow(trayLang(settings.Shared().Lang, systemLang), b)
 		}
-		open.SetLabel(l.open)
-		pause.SetLabel(l.pause)
-		ver.SetLabel(l.version)
-		restart.SetLabel(l.restart)
-		quit.SetLabel(l.quit)
-		menu.Update()
+		labelTray(items, l)
 		if appQuit != nil {
 			appQuit.SetLabel(l.quit)
 		}
@@ -1252,6 +1247,24 @@ func (h *host) hidePanel() {
 
 // trayMenuItems are the tray menu's lines, as layTrayMenu lays them out.
 type trayMenuItems struct{ open, pause, version, restart, quit *application.MenuItem }
+
+// labelTray puts l's words on the tray menu's items, each through its own
+// SetLabel, which changes the line the tray shows on every system. Never
+// with Menu.Update after it: on Windows and Linux that builds a menu of its
+// own for the items (a popup HMENU, a GMenu) and points each item at it,
+// while the tray keeps showing the one it built at SetMenu (a Win32 popup,
+// a dbusmenu). The first relabel still reached the tray, as it was set
+// before the Update; every one after went to the menu nobody shows, so
+// after a pause and a resume the item still said Resume Gateway, and Pause
+// Gateway never came back (ZacLille on X, Windows). The Mac's Update
+// rebuilt the tray's own NSMenu, so it alone was spared.
+func labelTray(it trayMenuItems, l trayLabels) {
+	it.open.SetLabel(l.open)
+	it.pause.SetLabel(l.pause)
+	it.version.SetLabel(l.version)
+	it.restart.SetLabel(l.restart)
+	it.quit.SetLabel(l.quit)
+}
 
 // layTrayMenu lays out the tray menu in l's words: open, pause, then the
 // version with its restart, then quit. Quit is a group of its own: right
