@@ -872,12 +872,43 @@ var siwcNotEligibleWords = lazyre.New(`(?i)subscription_sharing_user_not_eligibl
 // SIWCNotEligible says status and body are OpenAI's refusal of a ChatGPT
 // API account as not eligible for subscription sharing: a ruling on the
 // account, which no other model or request changes.
+//
+// Only the code in its own field (error.code, detail.code) is read at any
+// 4xx: OpenAI sets it, the caller can't. Words anywhere else, a detail
+// string included, count only on the 403 that refusal is: OpenAI's 400 for
+// a bad value quotes the value back ("Invalid value: '…'"), so any request
+// through the gateway could carry the phrase into a 400 and switch the
+// owner's account off until they checked it.
 func SIWCNotEligible(status int, body []byte) bool {
 	if status < 400 || status >= 500 {
 		return false
 	}
-	code, _ := siwcErrorCode(body)
-	return code == "subscription_sharing_user_not_eligible" || siwcNotEligibleWords.Match(body)
+	if siwcFieldCode(body) == "subscription_sharing_user_not_eligible" {
+		return true
+	}
+	return status == http.StatusForbidden && siwcNotEligibleWords.Match(body)
+}
+
+// siwcFieldCode is the code an error carries in a field of its own,
+// error.code or detail.code; never one read out of a message.
+func siwcFieldCode(body []byte) string {
+	var e struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+		Detail any `json:"detail"`
+	}
+	if json.Unmarshal(body, &e) != nil {
+		return ""
+	}
+	if e.Error.Code != "" {
+		return e.Error.Code
+	}
+	if d, ok := e.Detail.(map[string]any); ok {
+		code, _ := d["code"].(string)
+		return code
+	}
+	return ""
 }
 
 // siwcExplain says what the user can do about a refusal of OpenAI's.
@@ -888,7 +919,7 @@ func siwcExplain(status int, body []byte) string {
 		return "the ChatGPT plan's usage limit, shared with ChatGPT and the other apps it is used in, is reached; see " + SIWCUsageURL
 	case code == "subscription_sharing_usage_unavailable", code == "subscription_sharing_user_unavailable":
 		return "OpenAI can't tell the account's usage right now; try again in a moment"
-	case code == "subscription_sharing_user_not_eligible", siwcNotEligibleWords.Match(body):
+	case SIWCNotEligible(status, body):
 		return SIWCNotEligibleHint
 	case code == "subscription_sharing_unsupported_capability":
 		if param != "" {

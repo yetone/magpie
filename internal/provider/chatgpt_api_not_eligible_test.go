@@ -46,9 +46,18 @@ func TestChatGPTAPINotEligibleExplained(t *testing.T) {
 		{500, siwcNotEligibleBodies["detail"]},
 		{403, `{"error":{"message":"You are not allowed to sample from this model","type":"invalid_request_error","code":null}}`},
 		{403, `{"detail":"subscription_sharing_user_unavailable"}`},
+		// OpenAI's 400 quotes a bad value back: the caller's words, not a
+		// ruling on the account
+		{400, `{"error":{"message":"Invalid value: 'The ChatGPT user is not eligible for subscription sharing.'.","type":"invalid_request_error","param":"include","code":"invalid_value"}}`},
+		{400, `{"detail":"Invalid value 'subscription_sharing_user_not_eligible' for include"}`},
+		{422, siwcNotEligibleBodies["detail"]},
+		{400, siwcNotEligibleBodies["error no code"]},
 	} {
 		if SIWCNotEligible(c.status, []byte(c.body)) {
 			t.Errorf("%d %s read as not eligible", c.status, c.body)
+		}
+		if siwcExplain(c.status, []byte(c.body)) == SIWCNotEligibleHint {
+			t.Errorf("%d %s explained as not eligible", c.status, c.body)
 		}
 	}
 	for _, w := range []string{"ChatGPT subscription", "signing in again won't change it"} {

@@ -122,6 +122,37 @@ func TestChatGPTAPINotEligibleRests(t *testing.T) {
 	}
 }
 
+// siwcEchoedBody is OpenAI's 400 for a value it doesn't take, which quotes
+// the value the request sent: here a caller's "include" set to the words
+// of the not-eligible refusal.
+const siwcEchoedBody = `{"error":{"message":"Invalid value: 'The ChatGPT user is not eligible for subscription sharing.'. Supported values are: 'reasoning.encrypted_content', 'message.output_text.logprobs'.","type":"invalid_request_error","param":"include","code":"invalid_value"}}`
+
+// A request whose own value OpenAI quotes back in a 400 can carry the
+// not-eligible words, and anyone with a gateway key writes the request:
+// such a 400 never switches the owner's ChatGPT API account off. Before,
+// any 4xx with the words rested it as ineligible, across restarts, until
+// the owner checked it again.
+func TestChatGPTAPINotEligibleWordsEchoedRestNothing(t *testing.T) {
+	siwcAccountsAt(t, []string{"a@example.com"}, func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		if r.URL.Path != "/v1/responses" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		io.WriteString(w, siwcEchoedBody)
+	})
+	s := New()
+	ask := `{"model":"chatgpt-api/gpt-6.3-astra","stream":false,"messages":[{"role":"user","content":"hi"}]}`
+	if code, out := sendTo(s, "/v1/chat/completions", ask); code != http.StatusBadRequest {
+		t.Fatalf("the turn: %d %s, want OpenAI's 400", code, out)
+	}
+	if rest, ok := restOf(provider.ChatGPTAPIID + "@a@example.com"); ok && (rest.By == "ineligible" || rest.Why == failRestricted || time.Until(rest.Until) > time.Hour) {
+		t.Fatalf("an echoed 400 rested the account: %+v", rest)
+	}
+}
+
 // The last account left, refused so, tells the agent OpenAI's words and
 // what they mean, the request after it too without asking OpenAI again;
 // checked again on its row, it is asked.
@@ -209,6 +240,11 @@ func TestChatGPTAPINotEligibleScoped(t *testing.T) {
 		{siwc, 403, `{"detail":{"code":"subscription_sharing_user_not_eligible"}}`, true},
 		{siwc, 403, `{"error":{"message":"Project does not have access to model","type":"invalid_request_error"}}`, false},
 		{siwc, 500, siwcNotEligibleBody, false},
+		// a 400 quoting the caller's own value back says the words, not
+		// OpenAI: never read as the account's ruling
+		{siwc, 400, siwcEchoedBody, false},
+		{siwc, 400, `{"detail":"Invalid value 'subscription_sharing_user_not_eligible' for include"}`, false},
+		{siwc, 422, `{"detail":"The ChatGPT user is not eligible for subscription sharing."}`, false},
 		{codex, 403, siwcNotEligibleBody, false},
 		{key, 403, siwcNotEligibleBody, false},
 	} {
