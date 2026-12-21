@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/agentenv"
@@ -738,7 +739,17 @@ func claudeSameModel(a, b string) bool {
 // matching claudeSameModel (ignoring fixed effort suffix, [1m], and case).
 func claudeModelKey(m string) string {
 	base, _ := tierAt(m)
-	return strings.ToLower(strings.TrimSuffix(base, "[1m]"))
+	// EqualFold uses simple folding. Use the smallest rune in each
+	// fold cycle so, for example, both forms of lowercase sigma match.
+	return strings.Map(func(r rune) rune {
+		for {
+			next := unicode.SimpleFold(r)
+			if next <= r {
+				return next
+			}
+			r = next
+		}
+	}, strings.TrimSuffix(base, "[1m]"))
 }
 
 // A tier (and the subagents' model) may run at an effort of its own (#536):

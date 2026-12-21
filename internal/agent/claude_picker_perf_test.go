@@ -17,6 +17,10 @@ import (
 // O(N²) json.Unmarshal loops.
 func TestClaudeModelKeyMatchesSameModel(t *testing.T) {
 	pairs := [][3]any{
+		// EqualFold joins long s and final sigma, but keeps dotted I distinct.
+		{"relay/S:high[1m]", "relay/ſ", true},
+		{"relay/Σ", "relay/ς", true},
+		{"relay/İ", "relay/i", false},
 		{"relay/claude-sonnet-4-6", "RELAY/CLAUDE-SONNET-4-6", true},
 		{"relay/claude-sonnet-4-6[1m]", "relay/claude-sonnet-4-6", true},
 		{"relay/claude-sonnet-4-6:high[1m]", "relay/claude-sonnet-4-6:low", true},
