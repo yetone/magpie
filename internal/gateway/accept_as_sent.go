@@ -22,6 +22,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strings"
 )
 
 type agentAcceptKey struct{}
@@ -33,12 +34,29 @@ func withAgentAccept(ctx context.Context) context.Context {
 }
 
 // agentAccept puts the agent's Accept, from in, into h when ctx says the
-// body is relayed as it came; it leaves magpie's when the agent sent none.
+// body is relayed as it came; it leaves magpie's when the agent sent none
+// or only a wildcard (*/*), which Cloudflare in front of api.anthropic.com
+// rejects at the edge with 429 (#10945).
 func agentAccept(ctx context.Context, in, h http.Header) {
 	if on, _ := ctx.Value(agentAcceptKey{}).(bool); !on {
 		return
 	}
-	if vs := in.Values("Accept"); len(vs) > 0 {
+	if vs := in.Values("Accept"); hasConcreteAccept(vs) {
 		h["Accept"] = slices.Clone(vs)
 	}
+}
+
+// hasConcreteAccept reports whether vs names at least one concrete media
+// range rather than being empty or wildcard-only (e.g. "*/*" or "*/*;q=0.8").
+func hasConcreteAccept(vs []string) bool {
+	for _, v := range vs {
+		for part := range strings.SplitSeq(v, ",") {
+			media, _, _ := strings.Cut(part, ";")
+			media = strings.TrimSpace(media)
+			if media != "" && media != "*/*" && media != "*" {
+				return true
+			}
+		}
+	}
+	return false
 }

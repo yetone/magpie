@@ -36,6 +36,9 @@ func TestAgentAcceptOnARelayedBody(t *testing.T) {
 		{"messages to chat", "/v1/messages", msgsStream, "application/json", provider.Chat, false, magpies},
 		{"responses to chat", "/v1/responses", `{"model":"fake/sol","stream":true,"input":"hi"}`, "application/json", provider.Chat, false, magpies},
 		{"agent sent none", "/v1/messages", msgs, "", provider.Anthropic, false, magpies},
+		{"agent sent wildcard", "/v1/messages", msgs, "*/*", provider.Anthropic, false, magpies},
+		{"agent sent wildcard with quality", "/v1/messages", msgsStream, " */*;q=0.8 , */* ", provider.Anthropic, false, magpies},
+		{"agent sent concrete with wildcard fallback", "/v1/messages", msgs, "application/json, */*", provider.Anthropic, false, "application/json, */*"},
 		{"stream asked whole", "/v1/messages", msgsStream, "text/event-stream", provider.Anthropic, true, "application/json"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
