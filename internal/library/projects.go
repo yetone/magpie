@@ -830,6 +830,7 @@ func projectViews(l *Library, problems []Problem) []ProjectView {
 			v.Missing = true
 		} else {
 			v.Own = p.ownResources()
+			l.ownInLibrary(p, v.Own["skills"])
 			v.DshRoot = dshProjectRoot(p.Dir)
 		}
 		for _, x := range problems {

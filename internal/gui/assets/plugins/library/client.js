@@ -11503,6 +11503,11 @@ magpie.plugin("library", (ctx) => {
   // have it, and Use everywhere is the user's own, on that one skill
   // (jasonidae on X), linking the project's folder into the library for the
   // agents that read it. One the library has by that name has none.
+  // Take over makes it the library's for this project alone: its folder
+  // moves into the library and magpie places it back, for the agents here
+  // that read that folder in a project (projects/skill-adopt). Offered also
+  // where the library has the very same files by its name (r.library
+  // "same"), whose own then takes its place; never on another's.
   function projectOwn(p, key, card) {
     const rows = p.own?.[key] || [];
     if (!rows.length) return card;
@@ -11517,11 +11522,11 @@ magpie.plugin("library", (ctx) => {
       sub.title = r.description || line;
       w.append(sub);
       row.append(glyph(GLYPH.folder), w);
-      if (key === "skills" && !(lib.skills || []).some((s) => s.name === r.name)) {
-        row.dataset.path = r.path;
-        const folder = r.path.slice(0, r.path.lastIndexOf("/"));
-        if (projectAgents().some((a) => a.projectSkills === folder && !a.gone)) row.append(button(t("Use everywhere"), "lib-btn", () => change("projects/skill-everywhere", { dir: p.dir, path: r.path }, t("{name} is in the library now", { name: r.name }))));
-      }
+      const folder = key === "skills" ? r.path.slice(0, r.path.lastIndexOf("/")) : "";
+      const readers = folder ? projectAgents().filter((a) => a.projectSkills === folder && !a.gone) : [];
+      if (readers.length) row.dataset.path = r.path;
+      if (r.library !== "other" && readers.some((a) => !projectSkillBlocked(p, a))) row.append(button(t("Take over"), "lib-btn", () => change("projects/skill-adopt", { dir: p.dir, path: r.path }, t("{name} is magpie's now, used in this project only", { name: r.name }))));
+      if (readers.length && !(lib.skills || []).some((s) => s.name === r.name)) row.append(button(t("Use everywhere"), "lib-btn", () => change("projects/skill-everywhere", { dir: p.dir, path: r.path }, t("{name} is in the library now", { name: r.name }))));
       box.append(row);
     }
     card.append(box);

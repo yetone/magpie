@@ -1650,6 +1650,10 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 			// one of the project's own skills (Path, under the project) given
 			// to the agents user-wide, only ever by the user (jasonidae on X)
 			res, err = library.ProjectSkillEverywhere(r.Context(), in.Dir, in.Path)
+		case "projects/skill-adopt":
+			// one of the project's own skills (Path) taken into the library
+			// for this project alone: Take over (jasonidae on X)
+			res, err = library.ProjectSkillTakeOver(in.Dir, in.Path)
 		case "projects/subagents":
 			res, err = library.ProjectSubagents(in.Dir, oneOrMore(in.Name, in.Names), in.Agents)
 		case "projects/server":

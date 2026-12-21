@@ -191,6 +191,49 @@ func TestLibraryProjectCmd(t *testing.T) {
 	refused("rm", ".")
 }
 
+// magpie library project skill take-over (jasonidae on X): the project's
+// own skill, listed under it, becomes the library's for this project
+// alone, by its path or its name: magpie's link where its folder was, for
+// the agents here that read that folder in a project, and no agent's
+// user-wide.
+func TestLibraryProjectSkillTakeOverCmd(t *testing.T) {
+	proj := projectSandbox(t)
+	h, _ := os.UserHomeDir()
+	if out, err := projectOut(t, "add", "."); err != nil {
+		t.Fatal(err, out)
+	}
+	own := filepath.Join(proj, ".claude/skills/mine")
+	if err := os.MkdirAll(own, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(own, "SKILL.md"), []byte("---\nname: mine\ndescription: Mine\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := projectOut(t, "skills", "."); err != nil || !strings.Contains(out, ".claude/skills/mine") || !strings.Contains(out, "skill take-over") {
+		t.Errorf("the project's own skill isn't listed: %v\n%s", err, out)
+	}
+	for _, args := range [][]string{{"skill", "take-over", ".", "nope"}, {"skill", "take-over", ".", "mine", "--yes"}, {"skill", "take-over", "."}} {
+		if out, err := projectOut(t, args...); err == nil {
+			t.Errorf("%v was taken:\n%s", args, out)
+		}
+	}
+	out, err := projectOut(t, "skill", "take-over", ".", "mine")
+	if err != nil || !strings.Contains(out, "mine → claude") {
+		t.Fatalf("take-over: %v\n%s", err, out)
+	}
+	if !linkTo(t, own, "mine") {
+		t.Error(".claude/skills/mine isn't magpie's link")
+	}
+	for _, p := range []string{filepath.Join(h, ".claude/skills/mine"), filepath.Join(h, ".agents/skills/mine")} {
+		if _, err := os.Lstat(p); !os.IsNotExist(err) {
+			t.Errorf("%s is there: %v", p, err)
+		}
+	}
+	if out, err := projectOut(t, "skill", "take-over", ".", ".claude/skills/mine"); err == nil {
+		t.Errorf("taken over twice:\n%s", out)
+	}
+}
+
 // --keep-files takes the project off the list and leaves what magpie
 // placed there, as the page's "keep its skills" box does.
 func TestLibraryProjectRmKeep(t *testing.T) {
@@ -209,8 +252,8 @@ func TestLibraryProjectRmKeep(t *testing.T) {
 }
 
 func TestLibraryProjectHelp(t *testing.T) {
-	for _, args := range [][]string{{"library", "project", "--help"}, {"library", "projects", "-h"}} {
-		if !helpAsked(args) || !strings.Contains(helpFor(args), "project skill add <dir>") {
+	for _, args := range [][]string{{"library", "project", "--help"}, {"library", "projects", "-h"}, {"library", "project", "skill", "take-over", "--help"}} {
+		if !helpAsked(args) || !strings.Contains(helpFor(args), "project skill add <dir>") || !strings.Contains(helpFor(args), "project skill take-over <dir> <path|name>") {
 			t.Errorf("%v: %q", args, helpFor(args))
 		}
 	}

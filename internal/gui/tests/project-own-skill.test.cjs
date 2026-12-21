@@ -3,7 +3,8 @@
 // "Project's own" and is the project's: Use everywhere on that one skill is
 // the only way it goes to the agents user-wide. A skill the library has by
 // that name, or one in a folder no agent here reads, has no button. In every
-// language and at a narrow width the button stays on its row.
+// language and at a narrow width the button stays on its row. (Take over
+// beside it: project-own-skill-takeover.test.cjs.)
 // No backend: the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -27,8 +28,8 @@ const lib = (raised) => ({
   projects: [{
     dir: DIR, name: "app", copy: false, skills: {}, placed: [], servers: {}, subagents: {}, plugins: {}, hooks: {}, wrote: {},
     own: { skills: [
-      { name: "mine", path: ".claude/skills/mine", description: "Mine" },
-      { name: "pdf", path: ".agents/skills/pdf" },
+      { name: "mine", path: ".claude/skills/mine", description: "Mine", ...(raised ? { library: "other" } : {}) },
+      { name: "pdf", path: ".agents/skills/pdf", library: "other" },
       { name: "loose", path: ".omp/skills/loose" },
     ] },
   }],
@@ -134,10 +135,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(await rows.count(), 3);
           assert.deepEqual(posts, [], "opening the card raises nothing");
           const mine = card.locator('.lib-projownrow[data-path=".claude/skills/mine"]');
-          const go = mine.locator("button");
+          const go = mine.locator("button", { hasText: words[lang] });
           assert.equal(await go.count(), 1);
           assert.equal((await go.textContent()).trim(), words[lang]);
-          assert.equal(await card.locator(".lib-projownrow button").count(), 1, "pdf (the library's) and loose (no agent reads it) have none");
+          assert.equal(await card.locator(".lib-projownrow button").count(), 2, "mine's Take over and Use everywhere; pdf (the library has another) and loose (no agent reads it) have none");
           // measured once the card has opened, both in one frame
           await still(go);
           const [r, b] = await mine.evaluate((row) => [row, row.querySelector("button")].map((e) => e.getBoundingClientRect().toJSON()));

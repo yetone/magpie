@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -20,6 +22,9 @@ const libraryProjectUsage = `magpie library project [--json]      the projects (
                                      are for already, or, with none yet, every agent here that reads a project's skills
   magpie library project skill rm <dir> <skill…>   take skills out of it
   magpie library project skill agents <dir> <skill> <a,b…|none>   the agents it has the skill for
+  magpie library project skill take-over <dir> <path|name>   take one of the project's own skills (.claude/skills/<name>)
+                                     into the library for this project alone: its folder becomes the library's, and
+                                     magpie places it back for the agents here that read that folder in a project
   magpie library project copy <dir> on|off copies of its skills in place of links to the library's
   magpie library project main-only <dir> on|off keep its set to this checkout: the repository's other worktrees get none of it
   magpie library project server [list] <dir> [--json]   its MCP servers and the agents each is for
@@ -290,8 +295,45 @@ func projectSkillCmd(verb string, rest []string, usage func() error) error {
 			return nil
 		}
 		return projectOutcome(dir, []string{rest[1]}, res)
+	case "take-over", "takeover", "adopt":
+		if len(rest) != 2 || strings.HasPrefix(rest[1], "-") {
+			return usage()
+		}
+		rel, err := ownSkillPath(p, rest[1])
+		if err != nil {
+			return err
+		}
+		res, err := library.ProjectSkillTakeOver(dir, rel)
+		if err != nil {
+			return err
+		}
+		return projectOutcome(dir, []string{path.Base(rel)}, res)
 	}
 	return fmt.Errorf("no library project skill command %q\n  %s", verb, libraryProjectUsage)
+}
+
+// ownSkillPath is the path in the project of its own skill typed: the
+// path itself (.claude/skills/pdf), or a name one of its own skills alone
+// goes by, its folder's or its SKILL.md's.
+func ownSkillPath(p *library.ProjectView, typed string) (string, error) {
+	rows := p.Own["skills"]
+	typed = strings.TrimSuffix(filepath.ToSlash(typed), "/")
+	var found []string
+	for _, r := range rows {
+		if r.Path == typed {
+			return r.Path, nil
+		}
+		if !strings.Contains(typed, "/") && (path.Base(r.Path) == typed || r.Name == typed) {
+			found = append(found, r.Path)
+		}
+	}
+	switch len(found) {
+	case 1:
+		return found[0], nil
+	case 0:
+		return "", fmt.Errorf("%s has no skill of its own called %s: magpie library project skills %s lists them", p.Dir, typed, quoteArg(p.Dir))
+	}
+	return "", fmt.Errorf("%s has %s: name one by its path", typed, strings.Join(found, ", "))
 }
 
 // addOnce adds s to a list once, in the order given.
@@ -473,6 +515,14 @@ func listProjects(dir string, asJSON bool) error {
 				continue
 			}
 			fmt.Printf("  %s → %s %s\n", bold.Render(n), strings.Join(p.Skills[n], ", "), muted.Render(strings.Join(placed, " ")))
+		}
+		// the project's own, which magpie didn't place: skill take-over
+		// makes one the library's, for this project alone
+		if own := p.Own["skills"]; dir != "" && len(own) > 0 {
+			fmt.Println(" ", muted.Render("the project's own · magpie library project skill take-over "+quoteArg(p.Dir)+" <path>"))
+			for _, r := range own {
+				fmt.Printf("  %s %s\n", bold.Render(r.Name), muted.Render(r.Path))
+			}
 		}
 	}
 	return nil

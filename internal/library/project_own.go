@@ -27,6 +27,11 @@ type OwnResource struct {
 	Event       string `json:"event,omitempty"`
 	Description string `json:"description,omitempty"`
 	Transport   string `json:"transport,omitempty"`
+	// Library is, for a skill, what the library has by its folder's name:
+	// "same" a skill with the very same files, "other" another, "" none.
+	// Take over offers the library's own for the first and refuses the
+	// second (ProjectSkillTakeOver)
+	Library string `json:"library,omitempty"`
 }
 
 // ownResources reads, by kind (skills, servers, hooks, subagents), what the

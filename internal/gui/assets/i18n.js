@@ -4,6 +4,10 @@
 // works. {name} slots are filled by t(str, vars).
 const I18N = {
   zh: {
+    // a Take over of a project's own skill turned down (library.TakeOverRefused)
+    "{name} is a link: magpie takes over only a folder, and leaves a link as it is": "{name} 是一个链接：magpie 只接管文件夹，链接保持不动",
+    "The library has another skill called {name}: nothing is taken over, so neither is lost. Rename the project's folder, then take it over": "资源库里已经有另一个叫 {name} 的技能：这次没有接管，两边都不会丢。把项目里的文件夹改个名，再接管",
+    "{name} is in the project's git, so the repository gives it to everyone who clones it: magpie leaves it as the project's own": "{name} 在项目的 git 里，克隆这个仓库的人都会拿到它：magpie 让它继续作为项目自带",
     // what the user does with magpie (usefor.js)
     "Your data is yours, not tied to an agent": "数据归你，不绑定 agent",
     "Memory, conversations, instructions, MCP and Skills stay with you. A preference you told Claude Code is still known in Codex.": "记忆、对话记录、指令、MCP、Skills 都在你手里。在 Claude Code 里说过的偏好，换 Codex 也记得。",
@@ -6863,6 +6867,10 @@ const I18N = {
     "Unavailable": "不可用",
   },
   "zh-TW": {
+    // a Take over of a project's own skill turned down (library.TakeOverRefused)
+    "{name} is a link: magpie takes over only a folder, and leaves a link as it is": "{name} 是一個連結：magpie 只接管資料夾，連結保持不動",
+    "The library has another skill called {name}: nothing is taken over, so neither is lost. Rename the project's folder, then take it over": "資源庫裡已經有另一個叫 {name} 的技能：這次沒有接管，兩邊都不會遺失。把專案裡的資料夾改個名，再接管",
+    "{name} is in the project's git, so the repository gives it to everyone who clones it: magpie leaves it as the project's own": "{name} 在專案的 git 裡，複製這個儲存庫的人都會拿到它：magpie 讓它繼續作為專案自帶",
     // what the user does with magpie (usefor.js)
     "Your data is yours, not tied to an agent": "資料歸你，不綁定 agent",
     "Memory, conversations, instructions, MCP and Skills stay with you. A preference you told Claude Code is still known in Codex.": "記憶、對話紀錄、指令、MCP、Skills 都在你手裡。在 Claude Code 裡說過的偏好，換 Codex 也記得。",
@@ -13706,6 +13714,10 @@ const I18N = {
     "Unavailable": "無法使用",
   },
   ja: {
+    // a Take over of a project's own skill turned down (library.TakeOverRefused)
+    "{name} is a link: magpie takes over only a folder, and leaves a link as it is": "{name} はリンクです。magpie が引き継ぐのはフォルダーだけで、リンクはそのままにします",
+    "The library has another skill called {name}: nothing is taken over, so neither is lost. Rename the project's folder, then take it over": "ライブラリには {name} という別のスキルがすでにあります。引き継がなかったので、どちらも失われません。プロジェクトのフォルダー名を変えてから引き継いでください",
+    "{name} is in the project's git, so the repository gives it to everyone who clones it: magpie leaves it as the project's own": "{name} はプロジェクトの git に入っていて、リポジトリをクローンした人全員に届きます。magpie はプロジェクト自身のもののままにします",
     // what the user does with magpie (usefor.js)
     "Your data is yours, not tied to an agent": "データはあなたのもの、agent に縛られない",
     "Memory, conversations, instructions, MCP and Skills stay with you. A preference you told Claude Code is still known in Codex.": "メモリ、会話履歴、指示、MCP、Skills はすべて手元に。Claude Code で伝えた好みは Codex でも覚えています。",
@@ -20551,6 +20563,10 @@ const I18N = {
     "Unavailable": "利用不可",
   },
   de: {
+    // a Take over of a project's own skill turned down (library.TakeOverRefused)
+    "{name} is a link: magpie takes over only a folder, and leaves a link as it is": "{name} ist ein Link: magpie übernimmt nur Ordner und lässt einen Link, wie er ist",
+    "The library has another skill called {name}: nothing is taken over, so neither is lost. Rename the project's folder, then take it over": "Die Bibliothek hat schon einen anderen Skill namens {name}: Nichts wurde übernommen, also geht keiner verloren. Benenne den Ordner im Projekt um und übernimm ihn dann",
+    "{name} is in the project's git, so the repository gives it to everyone who clones it: magpie leaves it as the project's own": "{name} ist im Git des Projekts, das Repository gibt ihn also allen, die es klonen: magpie lässt ihn als Eigenen des Projekts",
     // what the user does with magpie (usefor.js)
     "Your data is yours, not tied to an agent": "Deine Daten gehören dir, an keinen Agent gebunden",
     "Memory, conversations, instructions, MCP and Skills stay with you. A preference you told Claude Code is still known in Codex.": "Gedächtnis, Gespräche, Anweisungen, MCP und Skills bleiben bei dir. Was du Claude Code einmal gesagt hast, weiß auch Codex.",
@@ -27396,6 +27412,10 @@ const I18N = {
     "Unavailable": "Nicht verfügbar",
   },
   ko: {
+    // a Take over of a project's own skill turned down (library.TakeOverRefused)
+    "{name} is a link: magpie takes over only a folder, and leaves a link as it is": "{name} 항목은 링크예요. magpie는 폴더만 넘겨받고 링크는 그대로 둬요",
+    "The library has another skill called {name}: nothing is taken over, so neither is lost. Rename the project's folder, then take it over": "라이브러리에 {name}(이)라는 다른 스킬이 이미 있어요. 넘겨받지 않았으니 어느 쪽도 잃지 않아요. 프로젝트의 폴더 이름을 바꾼 뒤 넘겨받으세요",
+    "{name} is in the project's git, so the repository gives it to everyone who clones it: magpie leaves it as the project's own": "{name} 항목은 프로젝트의 git에 있어서 저장소를 복제하는 모든 사람이 받아요. magpie는 프로젝트 자체 항목으로 그대로 둬요",
     // what the user does with magpie (usefor.js)
     "Your data is yours, not tied to an agent": "데이터는 내 것, agent에 묶이지 않게",
     "Memory, conversations, instructions, MCP and Skills stay with you. A preference you told Claude Code is still known in Codex.": "메모리, 대화 기록, 지침, MCP, Skills가 모두 내 손에. Claude Code에서 말한 취향을 Codex도 기억합니다.",

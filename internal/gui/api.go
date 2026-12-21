@@ -5116,6 +5116,12 @@ func fail(rw http.ResponseWriter, err error) {
 	if errors.As(err, &agyRunning) {
 		out["code"], out["said"], out["pids"], out["plugin"] = "agy_running", agyRunningSaid(*agyRunning), joinPIDs(append(slices.Clone(agyRunning.PIDs), agyRunning.Plugin...)), joinPIDs(agyRunning.Plugin)
 	}
+	// a Take over of a project's own skill turned down (git keeps it,
+	// the library has another by its name): why, in the reader's language
+	var refused *library.TakeOverRefused
+	if errors.As(err, &refused) {
+		out["code"], out["said"], out["name"] = "take_over", refused.Said, refused.Name
+	}
 	var agyTurn *provider.AgyTurnError
 	if errors.As(err, &agyTurn) {
 		out["code"], out["said"] = "agy_turn", agyTurnSaid
