@@ -218,8 +218,9 @@
       <tr><td>MLX-Serve</td><td><code>http://localhost:11234</code></td><td>Chat Completions、Responses、Anthropic Messages</td></tr>
       <tr><td>llama.cpp</td><td><code>http://localhost:9931</code></td><td>Chat Completions、Anthropic Messages</td></tr>
       <tr><td>Strata</td><td><code>http://localhost:8080</code></td><td>Chat Completions、Responses、Anthropic Messages</td></tr>
+      <tr><td>Magnitude</td><td><code>http://localhost:10100</code></td><td>Chat Completions、Anthropic Messages</td></tr>
     </table></div>
-    <p>つまり、Claude Code は Ollama・oMLX・MLX-Serve・llama.cpp・Strata にはリクエストをそのまま送り、LM Studio や GPUStack には magpie が変換して送ります。Codex は oMLX・MLX-Serve・Strata にはそのまま、Ollama・LM Studio・GPUStack・llama.cpp には magpie が Responses を Chat Completions に変換して送ります。GPUStack は既定で 80 番ポートで待ち受け、その UI から取得した Bearer API キーが必要です。ほかのプリセットはサーバー側で設定しない限りキー不要です。llama.cpp の <code>llama-server</code> は v0.7.0 から既定で 9931 番ポートで待ち受けます。Docker イメージや古いビルドは 8080 なので、<span class="ui">サーバーアドレス</span> に入力します。</p>
+    <p>つまり、Claude Code は Ollama・oMLX・MLX-Serve・llama.cpp・Strata・Magnitude にはリクエストをそのまま送り、LM Studio や GPUStack には magpie が変換して送ります。Codex は oMLX・MLX-Serve・Strata にはそのまま、Ollama・LM Studio・GPUStack・llama.cpp・Magnitude には magpie が Responses を Chat Completions に変換して送ります。GPUStack は既定で 80 番ポートで待ち受け、その UI から取得した Bearer API キーが必要です。ほかのプリセットはサーバー側で設定しない限りキー不要です。llama.cpp の <code>llama-server</code> は v0.7.0 から既定で 9931 番ポートで待ち受けます。Docker イメージや古いビルドは 8080 なので、<span class="ui">サーバーアドレス</span> に入力します。</p>
 
     <h2 id="setup"><a class="anchor" href="#setup">セットアップ</a></h2>
     <ol class="steps">

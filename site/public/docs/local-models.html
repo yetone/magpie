@@ -218,8 +218,9 @@
       <tr><td>MLX-Serve</td><td><code>http://localhost:11234</code></td><td>Chat Completions, Responses, Anthropic Messages</td></tr>
       <tr><td>llama.cpp</td><td><code>http://localhost:9931</code></td><td>Chat Completions, Anthropic Messages</td></tr>
       <tr><td>Strata</td><td><code>http://localhost:8080</code></td><td>Chat Completions, Responses, Anthropic Messages</td></tr>
+      <tr><td>Magnitude</td><td><code>http://localhost:10100</code></td><td>Chat Completions, Anthropic Messages</td></tr>
     </table></div>
-    <p>So Claude Code on Ollama, oMLX, MLX-Serve, llama.cpp or Strata sends its requests to the server as they are, and on LM Studio or GPUStack magpie translates them. Codex on oMLX, MLX-Serve or Strata goes as it is, and on Ollama, LM Studio, GPUStack or llama.cpp magpie turns its Responses requests into Chat Completions. GPUStack listens on port 80 by default and takes a Bearer API key from its UI; the other presets need no key unless you set one on the server. llama.cpp’s <code>llama-server</code> has listened on 9931 since v0.7.0; its Docker image and older builds use 8080, which you set as the <span class="ui">Server address</span>.</p>
+    <p>So Claude Code on Ollama, oMLX, MLX-Serve, llama.cpp, Strata or Magnitude sends its requests to the server as they are, and on LM Studio or GPUStack magpie translates them. Codex on oMLX, MLX-Serve or Strata goes as it is, and on Ollama, LM Studio, GPUStack, llama.cpp or Magnitude magpie turns its Responses requests into Chat Completions. GPUStack listens on port 80 by default and takes a Bearer API key from its UI; the other presets need no key unless you set one on the server. llama.cpp’s <code>llama-server</code> has listened on 9931 since v0.7.0; its Docker image and older builds use 8080, which you set as the <span class="ui">Server address</span>.</p>
 
     <h2 id="setup"><a class="anchor" href="#setup">Set it up</a></h2>
     <ol class="steps">
