@@ -310,7 +310,7 @@ func callsFor(since time.Time, session, agent string) []Call {
 		capacity = 0
 	}
 	out := make([]Call, 0, capacity)
-	seen := msgCalls{}
+	seen := newMsgCalls()
 	cindy := cindyRoots()
 	for i, f := range files {
 		if !since.IsZero() && !keep[i] {
@@ -384,46 +384,56 @@ func scanKeptCalls(f file, out []Call) (_ []Call, ok bool) {
 // without a request id is the message's one call, unless its calls had
 // two request ids and none was without; one with is the call of the same
 // id, or of none when the message had only that.
-type msgCalls map[string]msgReqs
-
-// msgReqs are a message's request ids, the first in place: most messages
-// have one, and a slice of its own for each was ~a third of what callsFor
-// allocated deduplicating a long history's calls.
-type msgReqs struct {
-	first string
-	more  []string
+//
+// first holds each message's first request id and more the others, for
+// the few messages that have more: a slot of first is a key and an id,
+// where one holding both and a slice was 56 bytes, and a Month page's
+// first read keeps one for every call of the month (~76MB of its peak on
+// a test Mac's history).
+type msgCalls struct {
+	first map[string]string
+	more  map[string][]string
 }
 
-func (r msgReqs) only() bool { return len(r.more) == 0 }
+func newMsgCalls() msgCalls {
+	return msgCalls{first: map[string]string{}, more: map[string][]string{}}
+}
 
-func (r msgReqs) holds(id string) bool { return r.first == id || slices.Contains(r.more, id) }
+// lookup is c's message's first request id and its others, and whether
+// s holds the message.
+func (s msgCalls) lookup(c *Call) (first string, more []string, ok bool) {
+	if first, ok = s.first[c.Msg]; ok && len(s.more) > 0 {
+		more = s.more[c.Msg]
+	}
+	return first, more, ok
+}
 
 func (s msgCalls) has(c *Call) bool {
-	reqs, ok := s[c.Msg]
+	first, more, ok := s.lookup(c)
 	switch {
 	case !ok:
 		return false
 	case c.RequestID == "":
-		return reqs.only() || reqs.holds("")
+		return len(more) == 0 || first == "" || slices.Contains(more, "")
 	}
-	return reqs.holds(c.RequestID) || reqs.only() && reqs.first == ""
+	return first == c.RequestID || slices.Contains(more, c.RequestID) || len(more) == 0 && first == ""
 }
 
 // seen says whether c is one of s, and adds it when it is not. A copy
 // without a request id that is followed by one with takes its id, as
 // claudeCall's does.
 func (s msgCalls) seen(c *Call) bool {
+	first, more, ok := s.lookup(c)
 	if !s.has(c) {
-		if reqs, ok := s[c.Msg]; ok {
-			reqs.more = append(reqs.more, c.RequestID)
-			s[c.Msg] = reqs
+		if ok {
+			s.more[c.Msg] = append(more, c.RequestID)
 		} else {
-			s[c.Msg] = msgReqs{first: c.RequestID}
+			s.first[c.Msg] = c.RequestID
 		}
 		return false
 	}
-	if reqs := s[c.Msg]; c.RequestID != "" && reqs.only() && reqs.first == "" {
-		s[c.Msg] = msgReqs{first: c.RequestID}
+	if c.RequestID != "" && len(more) == 0 && first == "" {
+		s.first[c.Msg] = c.RequestID
 	}
 	return true
 }

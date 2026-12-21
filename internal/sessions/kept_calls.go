@@ -376,7 +376,7 @@ func withKept(live []Call, since time.Time, agent string) []Call {
 	// a live call alike takes out every kept call alike: its file is back
 	// (moved, put back). One for one would take one more out on each read,
 	// so what is counted would shrink read by read.
-	msgs, keys := msgCalls{}, map[string]bool{}
+	msgs, keys := newMsgCalls(), map[string]bool{}
 	for i := range live {
 		c := &live[i]
 		if c.Msg != "" {
@@ -388,7 +388,7 @@ func withKept(live []Call, since time.Time, agent string) []Call {
 	}
 	n := len(live)
 	var again []Call // kept, and read from a live file too
-	kmsgs := msgCalls{}
+	kmsgs := newMsgCalls()
 	for i := range kept {
 		c := &kept[i]
 		if c.Msg != "" && msgs.has(c) || keys[keptKey(c)] {
