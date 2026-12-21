@@ -1523,10 +1523,10 @@ func mendHint(u *updater, version string) string {
 var ansiRe = lazyre.New(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
 
 // lastLines is the last n lines of out with something on them, without
-// their colours.
+// their colours or overwritten spinner frames.
 func lastLines(out string, n int) string {
 	var keep []string
-	lines := strings.Split(ansiRe.ReplaceAllString(out, ""), "\n")
+	lines := strings.Split(termPlain([]byte(out)), "\n")
 	for i := len(lines) - 1; i >= 0 && len(keep) < n; i-- {
 		if l := strings.TrimSpace(lines[i]); l != "" {
 			keep = append([]string{l}, keep...)

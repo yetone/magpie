@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/update"
 )
@@ -90,9 +91,13 @@ func (e *UninstallError) Unwrap() error { return e.Err }
 const outputMax = 32 << 10
 
 func tail(out []byte) string {
-	s := ansiRe.ReplaceAllString(string(out), "")
+	s := termPlain(out)
 	if len(s) > outputMax {
-		s = "…" + s[len(s)-outputMax:]
+		cut := len(s) - outputMax
+		for cut < len(s) && !utf8.RuneStart(s[cut]) {
+			cut++
+		}
+		s = "…" + s[cut:]
 	}
 	return strings.TrimSpace(s)
 }
