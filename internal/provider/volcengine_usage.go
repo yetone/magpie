@@ -30,6 +30,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/magpie/internal/proc"
 )
 
 const (
@@ -98,14 +100,18 @@ func volcRegion(host string) string {
 // #1821): it was left out with nothing said.
 func volcPlanQuotas(ctx context.Context) []SubscriptionQuota {
 	type job struct {
-		p                    Provider
-		action, plan, region string
-		user                 string
+		p                      Provider
+		action, plan, region   string
+		user, tag              string
+		arkProfile, arkProduct string
 	}
 	seen := map[string]bool{}
 	var jobs []job
 	keyed := map[string]bool{} // the plans a provider has the access key for
 	var keyless []job
+	var arkCfg *volcArkCLIConfig
+	arkCfgRead, arkPathRead := false, false
+	arkPath := ""
 	for _, p := range planViews(All()) {
 		if p.Hidden || p.Off {
 			continue
@@ -117,9 +123,22 @@ func volcPlanQuotas(ctx context.Context) []SubscriptionQuota {
 		accounts := volcAccounts(p)
 		if len(accounts) == 0 {
 			// a custom provider is asked for none (AsksAccessKey)
-			if AsksAccessKey(p) != "" {
-				keyless = append(keyless, job{p, action, plan, region, ""})
+			if AsksAccessKey(p) == "" {
+				continue
 			}
+			j := job{p: p, action: action, plan: plan, region: region}
+			if !arkPathRead {
+				arkPath, arkPathRead = proc.FindTool("arkcli"), true
+			}
+			if arkPath != "" {
+				if !arkCfgRead {
+					arkCfg, arkCfgRead = readVolcArkCLIConfig()
+				}
+				if profile, product, yes := arkCfg.matchProvider(p, action, region); yes {
+					j.arkProfile, j.arkProduct = profile, product
+				}
+			}
+			keyless = append(keyless, j)
 			continue
 		}
 		keyed[action] = true
@@ -132,16 +151,35 @@ func volcPlanQuotas(ctx context.Context) []SubscriptionQuota {
 				continue
 			}
 			seen[a.p.AccessKeyID+" "+action] = true
-			jobs = append(jobs, job{a.p, action, plan, region, user})
+			jobs = append(jobs, job{p: a.p, action: action, plan: plan, region: region, user: user,
+				tag: keyTag("volc "+action, a.p.AccessKeyID)})
 		}
 	}
 	var missing []SubscriptionQuota
-	for _, j := range keyless {
-		if keyed[j.action] || seen["none "+j.action] || !wantsCard(ctx, j.p.ID, "") {
-			continue
+	// Prefer a real arkcli reading over the missing-access-key notice even
+	// when another keyless provider of the same plan came first.
+	for pass := 0; pass < 2; pass++ {
+		for _, j := range keyless {
+			if (pass == 0) != (j.arkProfile != "") {
+				continue
+			}
+			// arkcli profiles distinguish accounts; the old keyless notice
+			// could not, and keeps one card per plan as before.
+			dedupe := "none " + j.action
+			if j.arkProfile != "" {
+				dedupe = "arkcli " + j.action + " " + j.arkProfile
+			}
+			if keyed[j.action] || seen[dedupe] || !wantsCard(ctx, j.p.ID, "") {
+				continue
+			}
+			seen[dedupe] = true
+			if j.arkProfile == "" {
+				missing = append(missing, accessKeyCard(j.p, j.plan))
+				continue
+			}
+			j.tag = keyTag("volc arkcli "+j.action, j.arkProfile)
+			jobs = append(jobs, j)
 		}
-		seen["none "+j.action] = true
-		missing = append(missing, accessKeyCard(j.p, j.plan))
 	}
 	out := make([]SubscriptionQuota, len(jobs))
 	var wg sync.WaitGroup
@@ -149,14 +187,18 @@ func volcPlanQuotas(ctx context.Context) []SubscriptionQuota {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			out[i] = volcPlanQuota(j.p.Via(ctx), j.p, j.action, j.plan, j.region)
-			out[i].User = j.user
-			if out[i].Error == "" {
-				// what routing goes by, read just now (KeyAllowance)
-				noteKeyAllowance(j.p, out[i].Windows, time.Now())
+			if j.arkProfile != "" {
+				out[i] = volcArkCLIQuota(ctx, j.p, j.plan, j.arkProfile, j.arkProduct)
+			} else {
+				out[i] = volcPlanQuota(j.p.Via(ctx), j.p, j.action, j.plan, j.region)
+				if out[i].Error == "" {
+					// what routing goes by, read just now (KeyAllowance)
+					noteKeyAllowance(j.p, out[i].Windows, time.Now())
+				}
 			}
+			out[i].User = j.user
 			// a failed read shows what was last read, as a key's plan does
-			out[i] = keepReading(ctx, out[i], keyTag("volc "+j.action, j.p.AccessKeyID))
+			out[i] = keepReading(ctx, out[i], j.tag)
 			if j.user != "" {
 				out[i].Key = keyID(j.p.Key) // the account's first key, which names it
 			}
@@ -434,7 +476,7 @@ func volcReadAFP(result json.RawMessage) ([]QuotaWindow, string) {
 // volcWindow is the window a level names, as other plans' are named.
 func volcWindow(level string) (QuotaWindow, bool) {
 	switch strings.ToLower(strings.TrimSpace(level)) {
-	case "session":
+	case "session", "5h":
 		return QuotaWindow{Name: "5 hours", Span: 5 * time.Hour}, true
 	case "weekly":
 		return QuotaWindow{Name: "Weekly", Span: 7 * 24 * time.Hour}, true
