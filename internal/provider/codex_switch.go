@@ -114,7 +114,7 @@ func codexLookEvery(u map[string]SubscriptionQuota) time.Duration {
 			return codexNearOutEvery
 		}
 	}
-	return loginSwitchEvery
+	return piLookEvery(u)
 }
 
 // codexIdleAfter is how long no Codex session file has been written for
@@ -147,7 +147,7 @@ func codexDue(now, next time.Time, idle bool) bool {
 // accounts, given every (codexLookEvery), and whether that is for Codex
 // being idle: only an account not near out waits the longer while idle.
 func codexEveryAt(every time.Duration, now time.Time) (time.Duration, bool) {
-	if every >= loginSwitchEvery && codexIdle(now) {
+	if every >= loginSwitchEvery && codexIdle(now) && !piHasActiveAccount() {
 		return codexIdleLookEvery, true
 	}
 	return every, false
@@ -850,6 +850,9 @@ func KeepOnAnAccountWithRoom(ctx context.Context) {
 				continue
 			}
 			lookAtSignIn(ctx, agent)
+		}
+		if readCodex {
+			lookAtPiSignIn(ctx)
 		}
 		// a sign-in made in Claude Code itself, or a proxy picked since,
 		// takes its account's proxy too (#1807)

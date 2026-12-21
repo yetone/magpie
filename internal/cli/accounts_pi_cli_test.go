@@ -89,4 +89,39 @@ func TestAccountsPi(t *testing.T) {
 	if err := accountsCmd([]string{"accounts", "pi", "a", "b"}); err == nil {
 		t.Fatal("two accounts taken")
 	}
+
+	// Auto-switch & candidate pool subcommands
+	if provider.PiAutoSwitchOn() {
+		t.Fatal("PiAutoSwitchOn should default off")
+	}
+	if err := accountsCmd([]string{"accounts", "pi", "auto", "on"}); err != nil {
+		t.Fatal(err)
+	}
+	if !provider.PiAutoSwitchOn() {
+		t.Fatal("accounts pi auto on did not enable PiAutoSwitch")
+	}
+	if err := accountsCmd([]string{"accounts", "pi", "pool", "Me@Example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := provider.PiPool(); len(got) != 1 || got[0] != "me@example.com" {
+		t.Fatalf("PiPool = %v, want [me@example.com]", got)
+	}
+	if err := accountsCmd([]string{"accounts", "pi", "next"}); err != nil {
+		t.Fatal(err)
+	}
+	if u, _ := provider.PiLogin(); u != "me@example.com" {
+		t.Fatalf("accounts pi next -> %q, want me@example.com", u)
+	}
+	if err := accountsCmd([]string{"accounts", "pi", "pool", "all"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := provider.PiPool(); len(got) != 0 {
+		t.Fatalf("accounts pi pool all -> %v, want empty", got)
+	}
+	if err := accountsCmd([]string{"accounts", "pi", "auto", "off"}); err != nil {
+		t.Fatal(err)
+	}
+	if provider.PiAutoSwitchOn() {
+		t.Fatal("accounts pi auto off did not disable PiAutoSwitch")
+	}
 }

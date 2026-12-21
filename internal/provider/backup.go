@@ -150,6 +150,7 @@ func mirror(ps []Provider, gs []Group, settingsHere bool) error {
 			p = KeepSecrets(p, h, p.Key == "" && len(p.Keys) == 0)
 			p.KeepLogin, p.KeepLoginAs, p.SwitchOnly, p.RestartApp = h.KeepLogin, h.KeepLoginAs, h.SwitchOnly, h.RestartApp
 			p.KeepSelf, p.AutoSwitch, p.AutoSwitchSet = h.KeepSelf, h.AutoSwitch, h.AutoSwitchSet
+			p.PiAutoSwitch, p.PiPool = h.PiAutoSwitch, slices.Clone(h.PiPool)
 			p.Isolated = h.Isolated
 			if settingsHere {
 				p = WithSettingsOf(p, h)
@@ -160,6 +161,8 @@ func mirror(ps []Provider, gs []Group, settingsHere bool) error {
 			p.KeepSelf = false // kept on the other computer, of a magpie that isn't this one
 			// automatic switching is turned on here only by a word given here
 			p.AutoSwitch, p.AutoSwitchSet = false, false
+			p.PiAutoSwitch, p.PiPool = false, nil
+
 		}
 		out = append(out, p)
 	}

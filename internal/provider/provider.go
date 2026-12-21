@@ -235,6 +235,15 @@ type Provider struct {
 	// old Codex configuration that had no such choice. It is kept on this
 	// computer with SwitchOnly, and lets false stay off after a restart.
 	AutoSwitchSet bool `json:"autoSwitchSet,omitempty"`
+	// PiAutoSwitch, on Codex's subscription, has magpie rotate Pi's own
+	// ChatGPT login (~/.pi/agent/auth.json, pi_switch.go) to the next
+	// eligible account with room when the one Pi uses is spent (ErEbus on
+	// Discord). Off by default, kept on this computer.
+	PiAutoSwitch bool `json:"piAutoSwitch,omitempty"`
+	// PiPool optionally restricts PiAutoSwitch to these ChatGPT accounts
+	// (case-insensitive). Empty means every eligible enabled ChatGPT account
+	// not held by Codex is a candidate. Kept on this computer.
+	PiPool []string `json:"piPool,omitempty"`
 	// KeepSelf, on a Remote magpie that turned out to be this magpie
 	// (SelfAnswered), keeps it in routing anyway: left alone, such a
 	// provider is left out (SelfLeftOut). It is this computer's own, as
@@ -1547,6 +1556,8 @@ func accountSettings(a, pk Provider) Provider {
 	a.Models, a.Unlisted, a.Off, a.Fallback, a.Routing, a.Affinity, a.KeepLogin, a.KeepLoginAs, a.Contexts, a.Family = pk.Models, pk.Unlisted, pk.Off, pk.Fallback, pk.Routing, pk.Affinity, pk.KeepLogin, pk.KeepLoginAs, pk.Contexts, pk.Family
 	a.OffUntil = pk.OffUntil // a timed stop (provider_off_until.go)
 	a.SwitchOnly, a.RestartApp, a.AutoSwitch, a.AutoSwitchSet = pk.SwitchOnly, pk.RestartApp, pk.AutoSwitch, pk.AutoSwitchSet
+	a.PiAutoSwitch, a.PiPool = pk.PiAutoSwitch, slices.Clone(pk.PiPool)
+
 	a.Isolated = pk.Isolated
 	a.Sink, a.NoModels, a.BestInFamily, a.FreeOnly = pk.Sink, pk.NoModels, pk.BestInFamily, pk.FreeOnly
 	a.NativeCompaction = pk.NativeCompaction

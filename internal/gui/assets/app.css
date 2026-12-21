@@ -3819,6 +3819,10 @@ body.panel .row.provider.pv-added::before { border-radius: 10px; }
 .editor .accts .auto-switch :is(.sign-in-moves, .as-wait) { line-height: 1.5; color: var(--fg-2); }
 .editor .accts .auto-switch .as-keep { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; color: var(--fg-2); }
 .editor .accts .auto-switch .keep-as { max-width: 240px; }
+.editor .accts .pi-pool .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.editor .accts .pi-pool .chip { height: 24px; padding: 0 9px; font-size: 11.5px; }
+.editor .accts .pi-pool .chip.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
 /* Claude Code's interactive mode or -p, with why (claudeModeRow) */
 .claude-mode { display: contents; }
 .cc-run { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 26px; }
