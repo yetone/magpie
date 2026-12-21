@@ -2394,6 +2394,20 @@ restart to update is the app's (TestWhatsNewQuietAfterRestartToUpdate). No
 left-border accent, every string in Chinese. Chromium and WebKit,
 English and Chinese, API faked.
 
+`whats-new-outline.test.cjs` gives long notes an outline (tw2k on X).
+Two releases' notes in three kinds and eleven areas: the outline beside
+the notes lists each kind with its areas indented under it, in the notes'
+order; a click (and Enter after Tab, Alt+Tab in WebKit on a Mac) scrolls
+the item's heading to the notes' top and never the page, and marks it;
+the mark follows the reader's scroll, with the kind it is under, and at
+the end marks the last area. At 420px there is no outline: a bar pinned at
+the notes' top names the kind and area being read once the kind's heading
+has scrolled out, over the notes and no wider. One long release does the
+same, short notes get neither and keep the 600px sheet, and the update's
+ask has the same outline. English, Chinese headings for zh, zh-TW, ja and
+de; 900px and 420px; Chromium and WebKit; `MAGPIE_ASSETS` selects older
+assets to see it fail, `BROWSER` narrows a run. The API is faked.
+
 `sessions-manage.test.cjs` opens the Sessions page (TJHHHH on Discord): an
 agent's sessions by the folder they ran in, the latest folder open, each with
 its resume command; unfolding a folder, opening a row and picking a session

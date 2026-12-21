@@ -133,6 +133,102 @@ function wnFocus(box, tie) {
   return box;
 }
 
+// wnOutline: long notes get an outline beside them (tw2k on X: 153
+// releases' notes, and nothing said which group was being read). Each
+// kind (New features, Improvements, …) and, indented under it, its areas;
+// a click scrolls the notes to that group, and the group being read is
+// marked as they scroll. A sheet too narrow for it (app.css, 640px) has
+// no outline: the group being read is pinned at the notes' top instead
+// (.wn-pin). Notes with fewer groups or lines than WN_LONG get neither.
+// Called before openModal, whose dialog grows by the class it sets; what
+// it gives back puts the outline beside the notes once they are framed.
+// The headings in the Other changes fold are left out: it is closed.
+const WN_LONG = { groups: 6, lines: 15 };
+function wnOutline(ed) {
+  const hs = [...ed.querySelectorAll(".wn-rel > .wn-notes > .wn-h")];
+  if (hs.length < WN_LONG.groups || ed.querySelectorAll(".wn-rel > .wn-notes > ul > li, .wn-rel > .wn-notes > p").length < WN_LONG.lines) return () => {};
+  ed.classList.add("wn-outlined");
+  const name = (h) => [...h.childNodes].filter((c) => !c.classList?.contains("wn-n")).map((c) => c.textContent).join("").trim();
+  // an area (or a ### heading of one release) is under the kind before it
+  let kind = null;
+  const groups = hs.map((h) => {
+    const under = (h.classList.contains("wn-area") || /\bwn-h[34]\b/.test(h.className)) && kind;
+    const g = { h, kind: under || null, name: name(h) };
+    if (!under) kind = g;
+    return g;
+  });
+  let body = null, aim = null, at, raf = 0;
+  const nav = el("nav", "wn-toc");
+  for (const g of groups) {
+    const b = g.b = el("button", "wn-toc-i" + (g.kind ? " wn-toc-sub" : ""));
+    b.type = "button";
+    b.append(el("span", "wn-toc-t", g.name));
+    const n = g.h.querySelector(".wn-n");
+    if (n) b.append(el("span", "wn-n", n.textContent));
+    // the reader's click scrolls the notes, on purpose (scrollOnPurpose);
+    // the group clicked stays marked while they glide there, and after if
+    // the notes end before it reaches the top, until the reader scrolls
+    b.onclick = (e) => {
+      if (!body || !scrollOnPurpose(e)) return;
+      aim = g;
+      mark(g);
+      body.scrollTo({ top: body.scrollTop + g.h.getBoundingClientRect().top - body.getBoundingClientRect().top - 8, behavior: calm() ? "auto" : "smooth" });
+    };
+    nav.append(b);
+  }
+  const pin = el("div", "wn-pin"), pinIn = el("div");
+  pin.setAttribute("aria-hidden", "true");
+  pin.append(pinIn);
+  ed.querySelector(":scope > .ehead")?.after(pin);
+  const mark = (g) => {
+    if (g === at) return;
+    at = g;
+    for (const x of groups) {
+      x.b.classList.toggle("on", x === g);
+      x.b.classList.toggle("wn-in", x === g.kind);
+      if (x === g) x.b.setAttribute("aria-current", "location");
+      else x.b.removeAttribute("aria-current");
+    }
+    pinIn.replaceChildren(el("span", "wn-pin-k", (g.kind || g).name), ...(g.kind ? [el("span", "wn-pin-a", g.name)] : []));
+    // the item marked kept in the outline's sight, when it scrolls
+    const b = g.b;
+    if (b.offsetTop < nav.scrollTop) nav.scrollTop = b.offsetTop - 8;
+    else if (b.offsetTop + b.offsetHeight > nav.scrollTop + nav.clientHeight) nav.scrollTop = b.offsetTop + b.offsetHeight - nav.clientHeight + 8;
+  };
+  // the group being read: the last whose heading is at the top (under the
+  // pin), the first before any is; scrolled to the end, the last heading
+  // in sight, since the last groups may never reach the top
+  const read = () => {
+    raf = 0;
+    if (!body.isConnected) return;
+    const r = body.getBoundingClientRect(), line = r.top + 32;
+    const end = body.scrollTop > 0 && body.scrollTop + body.clientHeight >= body.scrollHeight - 2;
+    let cur = groups[0];
+    for (const g of groups) {
+      const y = g.h.getBoundingClientRect().top;
+      if (y <= line || end && y < r.bottom) cur = g;
+      else if (!end) break;
+    }
+    const k = (cur.kind || cur).h.getBoundingClientRect(), on = k.bottom <= r.top + 1;
+    // the pin sticks at the notes' padding; its bar reaches out over it to
+    // their edges, by the padding this platform and width give them
+    if (on && !pin.classList.contains("on")) {
+      const cs = getComputedStyle(body);
+      Object.assign(pinIn.style, { top: "-" + cs.paddingTop, left: "-" + cs.paddingLeft, right: "-" + cs.paddingRight, paddingLeft: cs.paddingLeft, paddingRight: cs.paddingRight });
+    }
+    pin.classList.toggle("on", on);
+    mark(aim || cur);
+  };
+  return () => {
+    body = ed.querySelector(":scope > .ebody");
+    if (!body) return;
+    body.before(nav);
+    body.addEventListener("scroll", () => { raf ||= requestAnimationFrame(read); }, { passive: true });
+    for (const ev of ["wheel", "touchstart", "pointerdown", "keydown"]) body.addEventListener(ev, () => { aim = null; }, { passive: true });
+    read();
+  };
+}
+
 // auto: shown by itself after an update, with "Don't show again today"
 // (#525: releases come many a day); Settings' row opens it without one.
 // more (from Settings): failed, the current version's notes couldn't be
@@ -196,8 +292,10 @@ async function showWhatsNew(releases, auto, more = {}) {
   }
   bar.append(el("span", "grow"), ok);
   ed.append(bar);
+  const outline = wnOutline(ed);
   confirmAsk = ed;
   openModal(ed);
+  outline();
   $("#modal").classList.add("lib");
   ok.focus(NO_SCROLL);
 }
@@ -525,8 +623,10 @@ async function confirmUpdate(u, go, b) {
   ok.onclick = (e) => { e.stopPropagation(); closeConfirmAsk(); go(); };
   bar.append(el("span", "grow"), later, ok);
   ed.append(head, box, bar);
+  const outline = wnOutline(ed);
   confirmAsk = ed;
   openModal(ed);
+  outline();
   $("#modal").classList.add("lib");
   ok.focus(NO_SCROLL);
 }

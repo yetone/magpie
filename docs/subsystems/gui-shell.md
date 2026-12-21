@@ -2581,6 +2581,24 @@ from before areas gets the notes without the area headings: the site's
 "notes: /api/notes takes the area headings out unless the app says
 areas=1".
 
+Long notes get an outline (tw2k on X: 153 releases, and nothing said
+which group was being read). `wnOutline` in whatsnew.js, run on notes of
+at least six headings and fifteen lines (`WN_LONG`), lists each kind and,
+indented under it, its areas, from the notes' own headings outside the
+Other changes fold. The sheet grows to 760px (`wn-outlined`, which
+`openModal` copies to the dialog) and the outline sits beside the notes,
+outside their scroller. A click on an item scrolls the notes to its
+heading through `scrollOnPurpose` (smooth unless Reduce motion), and the
+item is held marked until the reader scrolls (wheel, touch, a click or a
+key in the notes). Scrolling marks the group whose heading is the last at
+the notes' top, and its kind; at the end, the last heading in sight.
+A dialog under 640px (a container query, and every engine without them)
+has no outline: a bar pinned at the notes' top (`.wn-pin`, sticky, its
+edges fitted to the notes' padding) names the kind and area being read
+once the kind's heading has scrolled out. The dialog after an update,
+Settings' and the update's ask all do it. See
+`whats-new-outline.test.cjs`.
+
 ### When an update downloads
 
 With downloads automatic (`NoAutoDownload` off, the default), a version
