@@ -29,7 +29,7 @@ func TestClaudeDesktopBackgroundStaysOnChatProvider(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, m := range desktopModels(provider.Catalog(), true) {
+	for _, m := range desktopModels(provider.Catalog(), true, true) {
 		if tier, _ := m["anthropic_family_tier"].(string); tier != "" {
 			t.Fatalf("%v tagged %q with nothing picked", m["id"], tier)
 		}
@@ -79,7 +79,7 @@ func TestClaudeDesktopBackgroundStaysOnChatProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	tagged := false
-	for _, m := range desktopModels(provider.Catalog(), true) {
+	for _, m := range desktopModels(provider.Catalog(), true, true) {
 		if DesktopCatalogID(m["id"].(string)) == "leee/claude-haiku-5-5" {
 			tagged = m["anthropic_family_tier"] == "haiku" && m["is_family_default"] == true
 		}

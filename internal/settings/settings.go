@@ -1880,6 +1880,13 @@ type Settings struct {
 	// agent sends it (liucl on X). Absent is the agent's prompt as sent
 	// (provider.ModelSystemPrompt).
 	ModelSystemPrompts map[string]string `json:"modelSystemPrompts,omitempty"`
+	// ModelNotes are the one-line notes the user gave one model, by
+	// "<provider id>/<model id>": shown only, as the description Claude
+	// Desktop's model menu reads under the model's name in the gateway's
+	// /v1/models, before what magpie says of it there. Never sent to a
+	// vendor or put in a prompt (lixiaoshuang15 on X). Absent is magpie's
+	// description alone (provider.ModelNote).
+	ModelNotes map[string]string `json:"modelNotes,omitempty"`
 	// ModelTiers is the speed the user gave one model, by "<provider
 	// id>/<model id>": "priority" (Codex's Fast) or "ultrafast", sent on
 	// every request for the model of an agent with no fast pick of its own

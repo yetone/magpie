@@ -112,6 +112,9 @@ type modelJSON struct {
 	// System is the system prompt the user gave the model, added after the
 	// agent's own (provider.SetModelSystemPrompt)
 	System string `json:"system,omitempty"`
+	// Note is the one line the user gave the model, shown under its name
+	// in Claude Desktop's model menu (provider.SetModelNote)
+	Note string `json:"note,omitempty"`
 	// Tier is the speed the user gave the model, "priority" or "ultrafast"
 	// (provider.SetModelTier); CanFast says it has a fast mode to give,
 	// CanUltra that an account offers the faster one (kdajenks on X),
@@ -1908,6 +1911,7 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 			j.Headers = held.ModelHeaders[ref]
 		}
 		j.System = held.ModelSystemPrompts[ref]
+		j.Note = held.ModelNotes[ref]
 		j.Upstream = held.ModelUpstreams[ref]
 		j.Proxy = held.ModelProxies[ref]
 		j.EffortBy = held.ModelEffortDeciders[ref]

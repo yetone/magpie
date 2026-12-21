@@ -117,7 +117,7 @@ func DesktopInferenceModels() (list []map[string]any, ok bool) {
 	}
 	tierOf := desktopTierOf(picked)
 	shown, _ := provider.CatalogFor("claude-desktop")
-	rows := desktopModels(shown, true)
+	rows := desktopModels(shown, true, true)
 	tagged := false
 	for i, m := range rows {
 		e := shown[i]

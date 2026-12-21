@@ -658,6 +658,9 @@ type ModelPref struct {
 	// Tier is the model's own speed, as SetModelTier: "" usual, "priority"
 	// or "ultrafast".
 	Tier *string `json:"tier,omitempty"`
+	// Note is the model's own one-line note, as SetModelNote: shown in
+	// Claude Desktop's model menu only.
+	Note *string `json:"note,omitempty"`
 	// Override is the reasoning levels the model takes, in place of its
 	// vendor's list's (#8107), as `magpie model spec --reasoning-override`
 	// takes them: none gives the vendor's back
@@ -745,6 +748,12 @@ func SetModelPrefs(pid string, prefs map[string]ModelPref) error {
 			// its requests
 			if m.System != nil {
 				if _, err := setModelSystemPrompt(ref, *m.System); err != nil {
+					return err
+				}
+			}
+			// nor is its note, which only the gateway's model list reads
+			if m.Note != nil {
+				if _, err := setModelNote(ref, *m.Note); err != nil {
 					return err
 				}
 			}

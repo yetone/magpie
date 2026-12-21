@@ -5306,10 +5306,14 @@ body:is(.mac, .web) .msheet { --msheet-pad: 24px; }
    reasoning: the app menu's button, beside its speed */
 .mname .mupstream, .mname .meffortby { flex: 0 1 auto; }
 .mname .mupstream .sess-pick, .mname .meffortby .sess-pick { height: 25px; min-width: 0; font-size: 11.5px; }
-.mname .mmore { order: 1; flex: 1 1 100%; min-width: 0; font-size: 11.5px; }
-.mname .mmore summary { width: max-content; color: var(--muted); cursor: default; }
-.mname .mmore[open] summary { margin-bottom: 4px; }
+.mname :is(.mmore, .madv) { order: 1; flex: 1 1 100%; min-width: 0; font-size: 11.5px; }
+.mname :is(.mmore, .madv) summary { width: max-content; color: var(--muted); cursor: default; }
+.mname :is(.mmore, .madv)[open] summary { margin-bottom: 4px; }
 .mname .mmore .mfast { margin-top: 4px; }
+/* a model's note, under its Advanced fold: the fold's width */
+.mname .madv.prefs-more { margin: 0; }
+.mname .madv.prefs-more > summary { margin-left: 0; }
+.mname .madv .mnote { width: 100%; }
 .mname .msys { order: 1; display: flex; align-items: flex-start; gap: 6px; flex: 1 1 100%; min-width: 0; font-size: 11.5px; color: var(--muted); }
 .mname .msys span { flex: none; padding-top: 5px; }
 .editor .mname .msys textarea { flex: 1; min-width: 0; min-height: 25px; box-sizing: border-box; padding: 4px 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--fg); font: inherit; font-size: 11.5px; line-height: 1.45; resize: vertical; outline: none; transition: border-color .12s ease, box-shadow .12s ease; }

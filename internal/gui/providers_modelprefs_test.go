@@ -90,6 +90,26 @@ func TestProviderSaveModelPrefs(t *testing.T) {
 	if got, ok := settings.Load().ModelSystemPrompts["relay/sol"]; ok {
 		t.Fatalf("cleared: %q", got)
 	}
+	// its note (lixiaoshuang15 on X), on one line, shown back on the
+	// model, kept by a save that leaves it out, cleared by ""
+	if w := post(`{"id":"relay","from":"relay","name":"Relay","chat":"http://127.0.0.1:1/v1","models":["sol"],"modelPrefs":{"sol":{"note":"  For long\n refactors "}}}`); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if got := settings.Load().ModelNotes["relay/sol"]; got != "For long refactors" {
+		t.Fatalf("note %q", got)
+	}
+	if w := post(`{"id":"relay","from":"relay","name":"Relay","chat":"http://127.0.0.1:1/v1","models":["sol"],"modelPrefs":{"sol":{"name":"Sol"}}}`); w.Code != 200 || !strings.Contains(w.Body.String(), `"note":"For long refactors"`) {
+		t.Fatalf("note kept and shown: %d %s", w.Code, w.Body)
+	}
+	if w := post(`{"id":"relay","from":"relay","name":"Relay","chat":"http://127.0.0.1:1/v1","models":["sol"],"modelPrefs":{"nova":{"note":"x"}}}`); w.Code == 200 || !strings.Contains(w.Body.String(), "nova") {
+		t.Fatalf("a note for a model it doesn't serve: %d %s", w.Code, w.Body)
+	}
+	if w := post(`{"id":"relay","from":"relay","name":"Relay","chat":"http://127.0.0.1:1/v1","models":["sol"],"modelPrefs":{"sol":{"note":""}}}`); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if got, ok := settings.Load().ModelNotes["relay/sol"]; ok {
+		t.Fatalf("note cleared: %q", got)
+	}
 	if err := provider.SetModelSpec("relay/sol", provider.SpecChange{ReasoningOverride: new("none,low,high")}); err != nil {
 		t.Fatal(err)
 	}

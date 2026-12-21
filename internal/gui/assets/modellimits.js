@@ -7,6 +7,10 @@
 // imports this when it draws a model's row, so it weighs nothing on the core.
 // Its own system prompt (liucl on X) is staged as modelPrefs[id].system,
 // in a box shown at the row's end (app.css's order), before unsaved.
+// Its own note (lixiaoshuang15 on X), one line shown under its name in
+// Claude Desktop's model menu and sent nowhere else, is staged as
+// modelPrefs[id].note, under an Advanced fold of its own after the system
+// prompt, open while it has one: few set it, so the row stays light.
 window.modelLimitsFill = function (at, m, p, changed) {
   const id = m.id;
   return [...[
@@ -41,7 +45,7 @@ window.modelLimitsFill = function (at, m, p, changed) {
     at.append(box);
     const again = () => { if (document.activeElement !== i) i.value = shownOf(); i.placeholder = placeholder(); };
     return { i, own, again, saved: () => saved?.[id] || 0 };
-  }), modelSystemFill(at, m, changed), ...modelSpeedFill(at, m, changed), ...modelEffortByFill(at, m, changed), ...modelUpstreamFill(at, m, p, changed), ...modelListFill(at, m, changed)];
+  }), modelSystemFill(at, m, changed), ...modelSpeedFill(at, m, changed), ...modelEffortByFill(at, m, changed), ...modelUpstreamFill(at, m, p, changed), modelNoteFill(at, m, changed), ...modelListFill(at, m, changed)];
 };
 
 // Its upstream at OpenRouter (weir2009 on X): the provider of OpenRouter's
@@ -233,6 +237,29 @@ function modelEffortByFill(at, m, changed) {
   at.append(box);
   // the reset's call: empty is the agent's
   return [{ i: { value: "", onchange: () => stage("") }, own: () => own() || 0, again: draw, saved: () => m.effortBy || 0 }];
+}
+
+// one line: its spaces and breaks are one space each, as the server keeps it
+function modelNoteFill(at, m, changed) {
+  const id = m.id, prefs = draft.modelPrefs = draft.modelPrefs || {};
+  const own = () => (prefs[id]?.note ?? m.note) || 0;
+  const box = el("label", "msame mnote");
+  const i = input(own() || "", t("Shown in Claude Desktop’s model menu"));
+  i.maxLength = 160;
+  box.title = t("Shown under {id} in Claude Desktop’s model menu, before what magpie says of it, from Desktop’s next start; never sent to a model", { id });
+  i.oninput = i.onchange = () => {
+    const v = i.value.split(/\s+/).filter(Boolean).join(" "), x = prefs[id] = prefs[id] || {};
+    if (v === (m.note || "")) delete x.note; else x.note = v;
+    changed();
+  };
+  let was = "";
+  i.onfocus = () => { was = i.value; };
+  i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") i.blur(); else if (e.key === "Escape") { i.value = was; i.onchange(); i.blur(); } };
+  box.append(el("span", "", t("Note")), i);
+  const [d] = advFold({ cls: "madv", open: !!m.note, inner: false });
+  d.append(box);
+  at.append(d);
+  return { i, own, again: () => { if (document.activeElement !== i) i.value = own() || ""; }, saved: () => m.note || 0 };
 }
 
 function modelSystemFill(at, m, changed) {

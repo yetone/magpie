@@ -208,15 +208,20 @@ func DesktopNumber(e provider.Entry) string {
 // it keeps (claudeLooking), named as the agents' lists name models
 // (desktopNames: the Provider in model names setting, so its menu reads
 // like Codex's, #1746). Desktop shows the name, not the id, and its
-// description after it, so none is given but a 1M entry's (desktop1M) and
-// the provider of a row Desktop names after its catalog (desktopSaidBy); it
-// folds rows of one name into one entry, so no two of one name read the
-// same (desktopNames). A model of 1M or more is listed by its "[1m]" id
-// under settings.DesktopLongest, described as Desktop's own 1M entry is
-// (desktop1M). A build that has no mythos word (desktopKnowsMythos) is
+// description after it, so none is given but the note the user wrote for
+// the model (provider.ModelNote, lixiaoshuang15 on X; after a routing
+// group's note, Entry.Note), a 1M entry's
+// (desktop1M) and the provider of a row Desktop names after its catalog
+// (desktopSaidBy), in that order; it folds rows of one name into one entry,
+// so no two of one name read the same (desktopNames). The note is shown
+// only: this list is the one place it goes. A model of 1M or more is
+// listed by its "[1m]" id under settings.DesktopLongest, described as
+// Desktop's own 1M entry is (desktop1M). A build that has no mythos word (desktopKnowsMythos) is
 // shown a reasoning-level model by its plain alias instead of the picker
-// one, which such a build would drop whole (#2426).
-func desktopModels(entries []provider.Entry, knowsMythos bool) []map[string]any {
+// one, which such a build would drop whole (#2426). told is whether the
+// caller is told the owner's notes: a caller the gateway is shared with
+// (listTrimmed) is not, as it isn't told a group's (notesUntold).
+func desktopModels(entries []provider.Entry, knowsMythos, told bool) []map[string]any {
 	names := desktopNames("claude-desktop", entries)
 	// the tier each model stands in for: the user's pick only (a model
 	// picked for two is tagged with the first, desktopTierTurn sends the
@@ -227,7 +232,11 @@ func desktopModels(entries []provider.Entry, knowsMythos bool) []map[string]any 
 	// Untagged, Claude Code asks for its own id of the tier, which
 	// desktopTurn keeps on the chat's provider (servedBeside).
 	tierOf := desktopTierOf(DesktopTiers())
-	longest := settings.Shared().DesktopLongest
+	held := settings.Shared()
+	longest, notes := held.DesktopLongest, held.ModelNotes
+	if !told {
+		notes = nil
+	}
 	labels := provider.LabelsFor("claude-desktop", entries)
 	data := make([]map[string]any, 0, len(entries))
 	for i, e := range entries {
@@ -243,6 +252,12 @@ func desktopModels(entries []provider.Entry, knowsMythos bool) []map[string]any 
 		var said []string
 		if e.Note != "" {
 			said = append(said, e.Note)
+		}
+		// then a model's own note, the user's one line on it
+		// (lixiaoshuang15 on X); a group's id is its own, never a
+		// member's, so it has none
+		if n := notes[e.ID]; n != "" && e.Group == "" {
+			said = append(said, n)
 		}
 		if desktopListed1M(e, longest) {
 			m["id"] = m["id"].(string) + "[1m]"
