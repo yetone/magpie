@@ -29,6 +29,10 @@ const CLIS = {
   gemini: { version: "0.60.0", latest: "0.61.0", via: "npm", command: "npm install -g --prefix /x @google/gemini-cli@latest", update: true },
   "agent-0": { version: "1.2.3" }, // installed some way magpie can't tell
   "agent-1": { version: "2.0.0", latest: "2.0.0", via: "brew", command: "brew upgrade agent-1" },
+  // the Claude Code magpie downloaded for its own runs (#7584): kept current
+  // by magpie, or held back from releases that don't load its tap (#9445)
+  "agent-3": { version: "2.1.337", managed: true, heldBack: "2.1.353" },
+  "agent-4": { version: "2.1.342", managed: true },
 };
 
 function server(lang, posts, web = true) {
@@ -86,6 +90,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await page.locator(`${row("agent-0")} .ag-ver`).textContent(), "1.2.3");
       assert.equal(await page.locator(`${row("agent-0")} .ag-up`).count(), 0);
       assert.match(await page.locator(`${row("agent-0")} .ag-ver`).getAttribute("title"), /can't tell how it was installed/);
+      // magpie's own download: it says so, and why it isn't the newest,
+      // never "update it the way you installed it" (wallance on Discord)
+      for (const id of ["agent-3", "agent-4"]) assert.equal(await page.locator(`${row(id)} .ag-up`).count(), 0);
+      const held = await page.locator(`${row("agent-3")} .ag-ver`).getAttribute("title");
+      assert.match(held, /magpie downloaded/);
+      assert.match(held, /2\.1\.353/);
+      assert.doesNotMatch(held, /can't tell/);
+      const kept = await page.locator(`${row("agent-4")} .ag-ver`).getAttribute("title");
+      assert.match(kept, /magpie downloaded .* keeps current/);
+      assert.doesNotMatch(kept, /2\.1\.353|can't tell/);
       // up to date
       assert.equal(await page.locator(`${row("agent-1")} .ag-up`).count(), 0);
       // no CLI known: nothing at all
@@ -163,6 +177,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const page = await open("zh", []);
       assert.equal(await page.locator(`${row("codex")} .ag-up`).textContent(), "更新到 0.159.0");
       assert.match(await page.locator(`${row("codex")} .ag-up`).getAttribute("title"), /通过 codex update 更新/);
+      assert.match(await page.locator(`${row("agent-3")} .ag-ver`).getAttribute("title"), /magpie 为自己的运行下载.*2\.1\.353/s);
     });
 
     const lookAt = (page) => page.evaluate((r) => {

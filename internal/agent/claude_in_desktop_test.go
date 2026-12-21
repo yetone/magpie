@@ -47,6 +47,15 @@ func TestClaudeCodeInDesktop(t *testing.T) {
 	if c, ok := a.CLI(); !ok || c.Path != managed || !c.InDesktop || c.DesktopVersion != "2.1.310" || c.Update {
 		t.Fatalf("magpie's download beside Desktop: %+v %v", c, ok)
 	}
+	if c, _ := a.CLI(); !c.Managed || c.HeldBack != "" {
+		t.Fatalf("magpie's download, nothing held back: %+v", c)
+	}
+	// newer releases found not to load magpie's tap (#9445): the newest is
+	// what the card says it is held back from
+	file(t, filepath.Join(claudecode.Root(), "no-preload"), "2.1.341\n2.1.353\n2.1.300\n")
+	if c, _ := a.CLI(); !c.Managed || c.HeldBack != "2.1.353" || c.Path != managed {
+		t.Fatalf("held back: %+v", c)
+	}
 	// Claude Code's own on PATH: that one, not Desktop's
 	bin := t.TempDir()
 	file(t, filepath.Join(bin, exe("claude")), "")

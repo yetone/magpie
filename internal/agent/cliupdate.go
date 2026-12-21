@@ -81,6 +81,12 @@ type CLI struct {
 	// fetched it.
 	InDesktop      bool   `json:"inDesktop,omitempty"`
 	DesktopVersion string `json:"desktopVersion,omitempty"`
+	// Managed: this is the copy of Claude Code magpie downloaded for its
+	// own runs (#7584), which magpie keeps current; HeldBack is the newest
+	// release it is held back from, one that doesn't load magpie's tap
+	// (claudecode.HeldBack)
+	Managed  bool   `json:"managed,omitempty"`
+	HeldBack string `json:"heldBack,omitempty"`
 	// Uninstall is the command that takes the CLI away, as a person would
 	// type it: the package manager that installed it (uninstaller); ""
 	// when magpie can't be sure how it was installed
@@ -1079,11 +1085,12 @@ func (a *Agent) CLI() (c CLI, ok bool) {
 	if bin == "" {
 		if a.ID == "claude" && a.WSL == "" {
 			c.InDesktop, c.DesktopVersion = claudeInDesktop()
-			if path, _ := claudecode.Downloaded(); path != "" {
+			if path, v := claudecode.Downloaded(); path != "" {
 				// the copy magpie downloaded for its own runs (#7584): its
 				// version is shown, and no updater is offered, as magpie
 				// keeps it current itself
 				c.Path, c.Version = path, installedVersion(path)
+				c.Managed, c.HeldBack = true, claudecode.HeldBack(v)
 				return c, true
 			}
 		}

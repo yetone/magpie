@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -97,8 +98,16 @@ func TestClaudeCodeInstallDownloadsTheRelease(t *testing.T) {
 	if out, _ := claudeCodeOut(t, "install", "--yes"); !strings.Contains(out, "downloaded already") {
 		t.Errorf("a second install: %q", out)
 	}
-	if out, _ := claudeCodeOut(t); !strings.Contains(out, "downloaded by magpie") {
+	if out, _ := claudeCodeOut(t); !strings.Contains(out, "downloaded by magpie") || !strings.Contains(out, "newest release") {
 		t.Errorf("status after: %q", out)
+	}
+	// a newer release found not to load the tap (#9445): the status says
+	// the download is held at its version, and from what
+	if err := os.WriteFile(filepath.Join(claudecode.Root(), "no-preload"), []byte("2.1.353\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := claudeCodeOut(t); !strings.Contains(out, "keeps it at 2.1.296") || !strings.Contains(out, "up to 2.1.353") || strings.Contains(out, "newest release") {
+		t.Errorf("status held back: %q", out)
 	}
 	if _, err := claudeCodeOut(t, "remove"); err != nil {
 		t.Fatal(err)

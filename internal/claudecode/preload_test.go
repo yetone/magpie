@@ -148,6 +148,10 @@ func TestKeepCurrentPassesOverANewerReleaseThatIgnoresThePreload(t *testing.T) {
 	if _, v := Downloaded(); v != "2.1.337" {
 		t.Fatalf("Downloaded() is %q; want 2.1.337 kept", v)
 	}
+	// the Agents card says what it is held back from
+	if h := HeldBack("2.1.337"); h != "2.1.341" {
+		t.Errorf("HeldBack(2.1.337) is %q; want 2.1.341", h)
+	}
 	if _, err := os.Stat(filepath.Join(Root(), "2.1.341")); !os.IsNotExist(err) {
 		t.Errorf("2.1.341 was kept: %v", err)
 	}
@@ -167,6 +171,9 @@ func TestKeepCurrentPassesOverANewerReleaseThatIgnoresThePreload(t *testing.T) {
 	}
 	if _, v := Downloaded(); v != "2.1.342" {
 		t.Errorf("Downloaded() is %q; want 2.1.342", v)
+	}
+	if h := HeldBack("2.1.342"); h != "" {
+		t.Errorf("HeldBack(2.1.342) is %q; want none", h)
 	}
 }
 
