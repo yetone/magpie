@@ -30,7 +30,10 @@ func loadUsed() {
 	if loadKept.off {
 		return
 	}
-	loadKept.last.Store(time.Now().UnixNano())
+	now := time.Now().UnixNano()
+	if prev := loadKept.last.Load(); prev <= 0 || now-prev >= int64(time.Second) {
+		loadKept.last.Store(now)
+	}
 	if loadKept.armed.CompareAndSwap(false, true) {
 		time.AfterFunc(loadIdle, loadIdleCheck)
 	}
@@ -65,6 +68,7 @@ func dropIdleLoad() bool {
 		loadMu.Unlock()
 		return false
 	}
+	loadedSnap.Store(nil)
 	loaded = false
 	// built is kept: each provider's list is a few KB of the ~7 MB a
 	// load holds, and the tray's usage and the window's polls ask for

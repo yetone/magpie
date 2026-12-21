@@ -670,17 +670,29 @@ func Window(n int) int {
 
 var modelsDevURL = "https://models.dev/api.json" // a var for tests
 
+type loadedCatalog struct {
+	mdev map[string]mdProvider
+	gen  int
+}
+
 var (
 	// loadMu guards loading and Reset: a background Sync (fresh.go) resets
-	// while a call is pricing its model
-	loadMu sync.Mutex
-	loaded bool
+	// while a call is pricing its model. Once loaded, loadedSnap serves
+	// loadGen's fast path lock-free so hot readers do not stampede on loadMu
+	// (#10997).
+	loadMu     sync.Mutex
+	loaded     bool
+	loadedSnap atomic.Pointer[loadedCatalog]
 	// built are Provider's lists of this load, by provider: dsh's wiring
 	// asks for them every 30 seconds, and each built every model again.
-	// gen counts Resets, so a list built from an older load isn't kept.
-	built map[string][]Model
-	gen   int
-	mdev  map[string]mdProvider
+	// builtMu lets concurrent readers share hits without contending on loadMu.
+	// gen counts Resets/idle drops; builtGen counts Resets only (built survives
+	// dropIdleLoad).
+	builtMu  sync.RWMutex
+	built    map[string][]Model
+	builtGen int
+	gen      int
+	mdev     map[string]mdProvider
 	// images are the models, by bare id, most of the providers serving
 	// them say take images (a few mislabel a text model)
 	images map[string]bool
@@ -759,9 +771,16 @@ func load() map[string]mdProvider {
 // loadGen is load with the Reset count it was loaded at, read under the
 // same lock, so what is built of it is kept for that load alone.
 func loadGen() (map[string]mdProvider, int) {
+	if snap := loadedSnap.Load(); snap != nil {
+		loadUsed()
+		return snap.mdev, snap.gen
+	}
 	loadMu.Lock()
 	defer loadMu.Unlock()
 	loadUsed()
+	if snap := loadedSnap.Load(); snap != nil {
+		return snap.mdev, snap.gen
+	}
 	if !loaded {
 		loaded = true
 		func() {
@@ -1035,6 +1054,7 @@ func loadGen() (map[string]mdProvider, int) {
 			}
 		}()
 	}
+	loadedSnap.Store(&loadedCatalog{mdev: mdev, gen: gen})
 	return mdev, gen
 }
 
@@ -1044,8 +1064,12 @@ func loadGen() (map[string]mdProvider, int) {
 // for a moment, and would answer for the old catalog meanwhile.
 func Reset() {
 	loadMu.Lock()
+	loadedSnap.Store(nil)
 	loaded = false
+	builtMu.Lock()
 	built = nil
+	builtGen++
+	builtMu.Unlock()
 	gen++
 	resets.Add(1)
 	mdev, images, inputs, windows, outputs, efforts, thinks, names, listed, canonical, labs, normal = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
@@ -1623,22 +1647,22 @@ func Provider(id string) []Model {
 // reads it: every provider's model list is built from it on each look at
 // the catalog, and the copies were a third of what building them took.
 func ProviderShared(id string) []Model {
-	loadMu.Lock()
+	builtMu.RLock()
 	out, ok := built[id]
-	at := gen
-	loadMu.Unlock()
+	at := builtGen
+	builtMu.RUnlock()
 	if ok {
 		return out
 	}
 	out = slices.Clip(provider(load(), id))
-	loadMu.Lock()
-	if at == gen {
+	builtMu.Lock()
+	if at == builtGen {
 		if built == nil {
 			built = map[string][]Model{}
 		}
 		built[id] = out
 	}
-	loadMu.Unlock()
+	builtMu.Unlock()
 	return out
 }
 

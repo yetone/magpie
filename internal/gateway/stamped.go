@@ -17,35 +17,80 @@ const stampedFor = time.Minute
 // AutoVision (every agent's model list asks it, provider.Described) built
 // every provider's list again, twice, and a probe of the gateway (info)
 // the whole catalog to count it: 5.3 GB and 5.4 GB of a day's 36 GB of
-// allocations (yg6888 on X, ~1 GB held). Two callers building one key at
-// once each build it; none waits on another.
+// allocations (yg6888 on X, ~1 GB held). Concurrent misses for the same key
+// under the same stamp coalesce onto one build (singleflight) so cache expiry
+// does not start a thundering herd (#10997).
+type stampedFlight[V any] struct {
+	done     chan struct{}
+	val      V
+	panicked bool
+	panicVal any
+}
+
 type stamped[K comparable, V any] struct {
-	mu    sync.Mutex
-	stamp provider.Stamp
-	at    time.Time
-	of    map[K]V
+	mu       sync.Mutex
+	stamp    provider.Stamp
+	at       time.Time
+	of       map[K]V
+	inflight map[K]*stampedFlight[V]
 }
 
 func (s *stamped[K, V]) get(k K, build func() V) V {
 	st := provider.StampNow()
 	s.mu.Lock()
 	if s.stamp != st || time.Since(s.at) >= stampedFor {
-		s.stamp, s.at, s.of = st, time.Now(), nil
+		s.stamp, s.at, s.of, s.inflight = st, time.Now(), nil, nil
 	}
 	if v, ok := s.of[k]; ok {
 		s.mu.Unlock()
 		return v
 	}
-	s.mu.Unlock()
-	// built from what is there after st was taken: never older than st
-	v := build()
-	s.mu.Lock()
-	if s.stamp == st {
-		if s.of == nil {
-			s.of = map[K]V{}
+	if f, ok := s.inflight[k]; ok {
+		s.mu.Unlock()
+		<-f.done
+		if f.panicked {
+			panic(f.panicVal)
 		}
-		s.of[k] = v
+		return f.val
 	}
+	f := &stampedFlight[V]{done: make(chan struct{})}
+	if s.inflight == nil {
+		s.inflight = map[K]*stampedFlight[V]{}
+	}
+	s.inflight[k] = f
 	s.mu.Unlock()
+
+	var v V
+	completed := false
+	defer func() {
+		if !completed {
+			r := recover()
+			f.panicked, f.panicVal = true, r
+			s.mu.Lock()
+			if s.inflight[k] == f {
+				delete(s.inflight, k)
+			}
+			s.mu.Unlock()
+			close(f.done)
+			panic(r)
+		}
+		f.val = v
+		s.mu.Lock()
+		if s.stamp == st {
+			if s.of == nil {
+				s.of = map[K]V{}
+			}
+			s.of[k] = v
+		}
+		if s.inflight[k] == f {
+			delete(s.inflight, k)
+		}
+		s.mu.Unlock()
+		close(f.done)
+	}()
+
+	// built from what is there after st was taken: never older than st
+	v = build()
+	completed = true
 	return v
 }

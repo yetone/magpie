@@ -3,10 +3,9 @@ package gateway
 import (
 	"context"
 	"net/http"
-	"slices"
 	"strings"
+	"sync/atomic"
 
-	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -32,22 +31,65 @@ const (
 	searchMagpie = "magpie"
 )
 
+type remoteSearchKey struct {
+	id, key, chat, responses, anthropic, gemini string
+}
+
+type remoteSearchIndex struct {
+	byModel   map[string]string
+	anyNative bool
+}
+
+// remoteSearchKept caches each Remote magpie's per-model WebSearch capability
+// per provider.StampNow (with singleflight), avoiding O(N²) p.Available()
+// rebuilds across Searchers(), smallCandsOf(), and /v1/models (#10997).
+var remoteSearchKept stamped[remoteSearchKey, remoteSearchIndex]
+
+// remoteSearchBuilds counts how many times a Remote magpie's search index was
+// built from p.Available(), for tests verifying O(1) rebuilds per stamp.
+var remoteSearchBuilds atomic.Int64
+
+func remoteSearchOf(p provider.Provider) remoteSearchIndex {
+	k := remoteSearchKey{
+		id:        p.ID,
+		key:       p.Key,
+		chat:      p.Chat,
+		responses: p.Responses,
+		anthropic: p.Anthropic,
+		gemini:    p.Gemini,
+	}
+	return remoteSearchKept.get(k, func() remoteSearchIndex {
+		remoteSearchBuilds.Add(1)
+		avail := p.Available()
+		idx := remoteSearchIndex{byModel: make(map[string]string)}
+		for _, m := range avail {
+			if m.WebSearch == "" {
+				continue
+			}
+			if _, ok := idx.byModel[m.ID]; !ok {
+				idx.byModel[m.ID] = m.WebSearch
+			}
+			if m.WebSearch == searchNative {
+				idx.anyNative = true
+			}
+		}
+		return idx
+	})
+}
+
 // remoteSearch is how a Remote magpie says it searches the web for model,
 // "" for another provider or a model it doesn't.
 func remoteSearch(p provider.Provider, model string) string {
 	if !p.IsRemoteMagpie() {
 		return ""
 	}
-	if i := slices.IndexFunc(p.Available(), func(m catalog.Model) bool { return m.ID == model }); i >= 0 {
-		return p.Available()[i].WebSearch
-	}
-	return ""
+	return remoteSearchOf(p).byModel[model]
 }
 
 // remoteSearchesAny is whether a Remote magpie searches natively for any
 // of its models, which makes it one this magpie may search with.
 func remoteSearchesAny(p provider.Provider) bool {
-	return p.IsRemoteMagpie() && slices.ContainsFunc(p.Available(), func(m catalog.Model) bool { return m.WebSearch == searchNative })
+	return p.IsRemoteMagpie() && remoteSearchOf(p).anyNative
 }
 
 // searchableModel is a model of p that magpie may search with: a Gemini
