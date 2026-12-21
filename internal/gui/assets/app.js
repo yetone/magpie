@@ -8457,9 +8457,9 @@ function proxyLines(items, hint, foldKeys, { lineOf = proxyLine, own = (it) => !
     return box;
   }
   // the first few, and those with a value of their own; All N keys opens
-  // the whole list on a filter (keysopen.js), Show fewer comes back here
+  // the whole list on a filter (keysopen.js), Show fewer clears it and
+  // comes back here
   const draw = () => {
-    for (const n of [...box.childNodes]) if (n !== tail) n.remove();
     const add = (n) => box.insertBefore(n, tail);
     for (const it of items.filter((it, i) => i < KEYS_FIRST || own(it)).slice(0, KEYS_PAGE)) add(lineOf(it));
     const more = el("button", "text acct-proxy-more", t("All {n} keys", { n: items.length }));
@@ -9318,9 +9318,9 @@ function openModal(content, quiet) {
   const prevBody = fresh ? null : d.querySelector(".ebody");
   const top = prevBody?.scrollTop || 0;
   const wasHolds = !!prevBody?.classList.contains("holds");
-  // Model settings scrolls inside the body: keep its place.
-  const names = !fresh && d.querySelector(".mnames:not([hidden])");
-  const namesAt = names && { provider: names.dataset.provider, top: names.scrollTop };
+  // a part scrolled inside the body (Model settings' names, a long list of
+  // keys) keeps its place, found again by its data-keep
+  const kept = fresh ? [] : [...d.querySelectorAll("[data-keep]")].map((n) => [n.dataset.keep, n.scrollTop]);
   m.classList.remove("out");
   d.classList.remove("swap");
   if (!fresh && !quiet) { void d.offsetWidth; d.classList.add("swap"); } // content changed: a soft refresh, not a re-entrance
@@ -9368,8 +9368,7 @@ function openModal(content, quiet) {
   modalHold.copy = copy;
   const body = content.querySelector(":scope > .ebody");
   if (body) { body.scrollTop = top; if (wasHolds && body.scrollHeight > body.clientHeight + 1) body.classList.add("holds"); } // a re-render keeps the place
-  const nextNames = content.querySelector(".mnames:not([hidden])");
-  if (namesAt && nextNames?.dataset.provider === namesAt.provider) nextNames.scrollTop = namesAt.top;
+  for (const [k, top] of kept) { const n = content.querySelector(`[data-keep="${CSS.escape(k)}"]`); if (n) n.scrollTop = top; }
   if (fresh) {
     m.classList.remove("held");
     d.style.top = d.style.maxHeight = "";
@@ -11645,7 +11644,7 @@ function renderModels(p) {
   const box = el("div", "models");
   const chips = el("div", "mchips");
   const names = el("div", "mnames");
-  names.dataset.provider = p.id;
+  names.dataset.provider = names.dataset.keep = p.id;
   const q = p.models.length > 24 ? input("", t("filter {n} models…", { n: p.models.length })) : null;
   let showAll = false;
   // the chips are held to a few lines, scrolled within, and let out to
@@ -13440,6 +13439,9 @@ function arrangeAccountRows(list, p) {
     }
   };
   for (const row of rows) {
+    // arranged already: a list drawn a page at a time (keysopen.js) is
+    // arranged again for each page, and only the new rows are taken up
+    if (row.hasAttribute("role")) continue;
     row.tabIndex = 0;
     row.setAttribute("role", "group");
     row.setAttribute("aria-label", row.querySelector(".n").textContent + " · " + t("Drag to reorder · Alt+↑/↓ to move"));
@@ -14929,12 +14931,8 @@ function renderKeyAccounts(p) {
   // the weights of those on, for each one's share (#841)
   const weightOf = (k) => Math.max(k.weight || 0, 1);
   const weights = p.keyList.filter((k) => k.on).reduce((n, k) => n + weightOf(k), 0);
-  // a long list (361 on Discord: hundreds of keys) is folded: the first
-  // few, then All N keys, which opens on a filter and a page of rows
-  const fold = keyFold(p);
-  const folds = fold.folded ? keyFoldRows(p, fold) : { before: [], after: [] };
-  list.append(...folds.before);
-  for (const k of fold.shown) {
+  // one key's row; opened, keysopen.js draws more of them as it scrolls
+  const keyRow = (k) => {
     const row = el("div", "acc" + (k.on ? " in-use" : " off") + (k.id === justAdded ? " new" : ""));
     row.dataset.accountId = k.id;
     // the dot is the switch: every key ticked is in use
@@ -15035,8 +15033,16 @@ function renderKeyAccounts(p) {
     if (restLine) row.append(restLine);
     if (amBox) row.append(amBox), row.classList.add("with-am");
     keySpend(row, p, k);
-    list.append(row);
-  }
+    return row;
+  };
+  // a long list (361 on Discord: hundreds of keys) is folded: the first
+  // few, then All N keys, which opens on a filter over every key, in a box
+  // of their own that scrolls (rows), a page of rows at a time
+  const fold = keyFold(p);
+  const folds = fold.folded ? keyFoldRows(p, fold, keyRow) : { before: [], after: [] };
+  const rows = folds.rows || list;
+  list.append(...folds.before);
+  rows.append(...fold.shown.map(keyRow));
   list.append(...folds.after);
   if (addingKey?.id === p.id && addingKey.bulk) {
     // many keys at once (361 on Discord): pasted one a line, or separated
@@ -15142,23 +15148,24 @@ function renderKeyAccounts(p) {
     list.append(...keyRateField(p, "copyAllKeysRow"));
   }
   // rows folded away keep their places when the shown ones are dragged
-  if (fold.folded) list.accountOrder = p.keyList.map((k) => k.id);
-  arrangeAccountRows(list, p);
+  if (fold.folded) rows.accountOrder = p.keyList.map((k) => k.id);
+  arrangeAccountRows(rows, p);
   return list;
 }
 
 // keyFold: which of a provider's keys its list shows. Up to KEYS_FOLD all
 // of them; past that the first KEYS_FIRST, or, opened, those the filter
-// matches, KEYS_PAGE at most, so hundreds of rows are never drawn at once.
+// matches, KEYS_PAGE at first and a page more each time the list is
+// scrolled near its end (n, keysopen.js), so hundreds of rows are never
+// drawn at once and every one is reached by scrolling.
 const KEYS_FOLD = 8, KEYS_FIRST = 5, KEYS_PAGE = 50;
-let keysOpen = {}; // provider id → { q } while its whole list is open
+let keysOpen = {}; // provider id → { q, n } while its whole list is open
 function keyFold(p) {
   const all = p.keyList;
   if (all.length <= KEYS_FOLD) return { shown: all, folded: false };
   const open = keysOpen[p.id];
   if (!open) return { shown: all.slice(0, KEYS_FIRST), folded: true, open: false, matched: all };
-  const matched = all.filter((k) => keyMatches(k, open.q));
-  return { shown: matched.slice(0, KEYS_PAGE), folded: true, open: true, matched };
+  return keysOpenFold(all, open);
 }
 // keyDead: a key the gateway is passing over for good reason, not a rate
 // limit that ends by itself: its sign-in refused, or its credit gone
@@ -15166,10 +15173,10 @@ function keyDead(k) {
   return !!k.rest && !k.rest.notice && (k.rest.why === "auth" || k.rest.why === "credit") && new Date(k.rest.until) > Date.now();
 }
 // keyFoldRows: under the rows a folded list shows, All N keys; opened,
-// above them the filter and removing many at once, and under them how many
-// more the filter holds back (keysopen.js, loaded by All N keys)
-function keyFoldRows(p, fold) {
-  if (fold.open) return keysOpenRows(p, fold);
+// above them the filter and removing many at once, the rows scrolling in a
+// box of their own (keysopen.js, loaded by All N keys)
+function keyFoldRows(p, fold, keyRow) {
+  if (fold.open) return keysOpenRows(p, fold, keyRow);
   const all = p.keyList;
   const more = el("button", "acc keys-more");
   more.dataset.provider = p.id;

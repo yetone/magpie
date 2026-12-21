@@ -321,7 +321,7 @@ window.markKeyQuotas = function () {
   for (const list of document.querySelectorAll(".editor .accts.keys[data-provider]")) {
     const p = provById(list.dataset.provider);
     if (!p) continue;
-    for (const row of list.querySelectorAll(":scope > .acc[data-account-id]")) {
+    for (const row of list.querySelectorAll(":scope > .acc[data-account-id], .keys-rows > .acc[data-account-id]")) {
       const k = keyOf(p, row.dataset.accountId);
       if (!k) continue;
       const hasMeters = keyQuotaPaint(row, p, k);

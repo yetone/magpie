@@ -2,10 +2,12 @@
 // A provider with hundreds of keys (@NetRozee on X: a thousand keys on a
 // custom endpoint froze magpie): its editor's per-key proxy lines fold as
 // its Accounts list does. Folded, the first five and the keys with a proxy
-// of their own, and All 300 keys; opened, a filter and a page of 50 lines
-// and how many more. A key picked in the filter keeps its pick folded
-// again, and Save posts every key's own proxy, drawn or not. In English
-// and Chinese.
+// of their own, and All 300 keys; opened, a filter and the lines in a box
+// of their own that scrolls, 50 drawn at first and the next 50 as it is
+// scrolled near its end, to the last key (Yink88564391 on X: past 50 the
+// rest were reached only by typing). A key picked in the filter keeps its
+// pick folded again, and Save posts every key's own proxy, drawn or not.
+// In English and Chinese.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -46,8 +48,8 @@ function serve(lang, posts) {
 }
 
 const words = {
-  en: { all: "All 300 keys", fewer: "Show fewer", more: "250 more — type to narrow them down", none: "No key matches", direct: "Direct", save: "Save", filter: "Filter 300 keys — name, key, off, resting…" },
-  zh: { all: "全部 300 个密钥", fewer: "收起", more: "还有 250 个，输入关键词缩小范围", none: "没有匹配的密钥", direct: "直连", save: "保存", filter: "筛选 300 个密钥：名称、密钥、已停用、休息中…" },
+  en: { all: "All 300 keys", fewer: "Show fewer", none: "No key matches", direct: "Direct", save: "Save", filter: "Filter 300 keys — name, key, off, resting…" },
+  zh: { all: "全部 300 个密钥", fewer: "收起", none: "没有匹配的密钥", direct: "直连", save: "保存", filter: "筛选 300 个密钥：名称、密钥、已停用、休息中…" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -83,19 +85,29 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal((await more.textContent()).trim(), w.all);
       assert(await page.locator(".editor .acct-proxies .segs").count() < 20, "a line was drawn for every key");
 
-      // opened: a filter, focused, over 50 lines and how many more
+      // opened: a filter, focused, over 50 lines in a box that scrolls
       await more.click();
       const filter = page.locator(".editor .acct-proxy-tools .acct-proxy-filter");
       await filter.waitFor();
       assert.equal(await filter.getAttribute("placeholder"), w.filter);
       assert(await filter.evaluate((e) => e === document.activeElement), "the filter is focused");
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       assert.equal((await lines()).length, 50);
-      assert.equal(await page.locator(".editor .acct-proxy-rest").textContent(), w.more);
       assert.equal(await more.count(), 0);
+      const box = page.locator(".editor .acct-proxies > .keys-scroll");
+      assert.deepEqual(await box.evaluate((b) => [getComputedStyle(b).overflowY, b.scrollHeight > b.clientHeight]), ["auto", true]);
+      assert.equal(await page.getByText(/type to narrow|缩小范围/).count(), 0, "no line sends the rest to the filter");
+      // scrolled to its end, the next 50 are drawn, to the last key
+      for (let want = 100; want <= 300; want += 50) {
+        await box.hover();
+        await page.mouse.wheel(0, 4000);
+        await page.waitForFunction((n) => document.querySelectorAll(".editor .acct-proxy").length >= n, want);
+      }
+      assert.deepEqual(await lines(), Array.from({ length: 300 }, (_, i) => idOf(i)));
+      assert.equal(await page.locator(".editor .acct-proxies .acct-proxy-rows > .acct-proxy").count(), 300, "each line scrolls in the box");
 
       await filter.fill("0123");
       assert.deepEqual(await lines(), [idOf(123)]);
-      assert.equal(await page.locator(".editor .acct-proxy-rest").count(), 0);
       await page.locator(`.editor .acct-proxy[data-key="${idOf(123)}"] .proxy-mode .opt`, { hasText: w.direct }).click();
       await filter.fill("nothing-like-it");
       assert.equal(await page.locator(".editor .acct-proxy-none").textContent(), w.none);

@@ -1,7 +1,8 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // Hundreds of keys on one provider (361 on Discord: 导入了几百个 key，账号列表
 // 铺满整屏): the Accounts list shows the first five and All 300 keys; opened,
-// a filter, a page of 50 rows and how many more, and removing many at once
+// a filter, the rows in a box that scrolls with 50 drawn at first (every key
+// reached by scrolling, provider-keys-scroll.test.cjs), and removing many at once
 // (those turned off, those failing for good, those the filter matches) after
 // an in-app confirmation. Moving a shown key sends every key's place. Several keys
 // pasted into a provider's API key field are kept and counted. No click
@@ -70,8 +71,8 @@ function serve(lang, posts) {
 }
 
 const words = {
-  en: { all: "All 300 keys", fewer: "Show fewer", more: "250 more — type to narrow them down", failing: "Remove 3 failing", off: "Remove 6 turned off", matching: /^Remove the \d+ matching$/, count: "3 keys", of: "1 of 300 keys" },
-  zh: { all: "全部 300 个密钥", fewer: "收起", more: "还有 250 个，输入关键词缩小范围", failing: "移除 3 个失效的", off: "移除 6 个已停用的", matching: /^移除筛出的 \d+ 个$/, count: "3 个密钥", of: "300 个密钥中的 1 个" },
+  en: { all: "All 300 keys", fewer: "Show fewer", failing: "Remove 3 failing", off: "Remove 6 turned off", matching: /^Remove the \d+ matching$/, count: "3 keys", of: "1 of 300 keys" },
+  zh: { all: "全部 300 个密钥", fewer: "收起", failing: "移除 3 个失效的", off: "移除 6 个已停用的", matching: /^移除筛出的 \d+ 个$/, count: "3 个密钥", of: "300 个密钥中的 1 个" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -111,7 +112,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       return posts.at(-1);
     };
 
-    test(`${engine} ${lang}: 300 keys fold, open on a filter, and page`, async (t) => {
+    test(`${engine} ${lang}: 300 keys fold, open on a filter, and scroll`, async (t) => {
       const { page, errors } = await open(t, "fold");
       await page.locator(".editor .accts .keys-more").waitFor();
       assert.equal(await rows(page).count(), 5, "a folded list draws the first five");
@@ -126,7 +127,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await scrolled(page), sc, "opening scrolled");
       assert.ok(await filter.evaluate((i) => document.activeElement === i), "the filter has the focus");
       assert.equal(await rows(page).count(), 50, "opened, a page of 50 rows");
-      assert.equal((await page.locator(".accts .keys-rest").textContent()).trim(), w.more);
+      assert.equal(await page.locator(".accts .keys-scroll > .keys-rows > .acc[data-account-id]").count(), 50, "in a box that scrolls");
       assert.deepEqual(await plain(page), { selects: 0, leftBorders: [] });
       // the filter finds a key by its masked end and by its name
       await filter.pressSequentially("0123");

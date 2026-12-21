@@ -1,15 +1,55 @@
 // A provider's long list of keys opened (361 on Discord: hundreds of keys),
 // moved out of app.js, which imports this when All N keys is first
 // pressed, so it weighs nothing on the core: over the Accounts list a
-// filter and removing many at once, and under it how many more the filter
-// holds back (keyFoldRows); and the same filter over a line per key in the
-// editor's Advanced (each key's proxy, keyProxyPicker; each key's price
-// rate, keyrates.js), drawn by proxyLines while folded.
+// filter and removing many at once, and the rows in a box of their own that
+// scrolls, a page drawn at a time (keyFoldRows); and the same over a line
+// per key in the editor's Advanced (each key's proxy, keyProxyPicker; each
+// key's price rate, keyrates.js), drawn by proxyLines while folded.
+
+// keysScroller: rows in a box of their own that scrolls, its bar at the
+// right (Yink88564391 on X: past 50 keys the rest were only found by
+// typing). Near its end next() draws the next KEYS_PAGE and says whether
+// there were any, so every key is reached by scrolling and hundreds of rows
+// are never drawn at once; keep, its data-keep, has openModal put it back
+// where it was scrolled to when the editor is drawn again, before the
+// dialog holds the pressed row in its place (a row moved by Alt+↑).
+function keysScroller(rows, next, keep) {
+  const box = el("div", "keys-scroll"), end = el("div", "keys-end");
+  box.append(rows, end);
+  if (keep) box.dataset.keep = keep;
+  const io = new IntersectionObserver((seen) => {
+    if (!seen.some((e) => e.isIntersecting)) return;
+    if (!next()) return io.disconnect();
+    // still in sight under a short page: looked at again, for the next
+    io.unobserve(end);
+    io.observe(end);
+  }, { root: box, rootMargin: "0px 0px 400px 0px" });
+  io.observe(end);
+  return box;
+}
+
+// keysOpenFold: keyFold's opened list, those the filter matches, and of
+// them the first n drawn (a page more each time the list is scrolled near
+// its end)
+window.keysOpenFold = function (all, open) {
+  const matched = all.filter((k) => keyMatches(k, open.q));
+  return { shown: matched.slice(0, open.n || KEYS_PAGE), folded: true, open: true, matched };
+};
 
 // keysOpenRows: above the opened list's rows the filter and removing many
-// at once, and under them how many more the filter holds back
-window.keysOpenRows = function (p, fold) {
-  const all = p.keyList;
+// at once, and the rows' own box that scrolls (rows: app.js draws the
+// first page into it, keyRow(k) each further one)
+window.keysOpenRows = function (p, fold, keyRow) {
+  const all = p.keyList, open = keysOpen[p.id];
+  const rows = el("div", "keys-rows");
+  const scroller = keysScroller(rows, () => {
+    const n = rows.childElementCount, page = fold.matched.slice(n, n + KEYS_PAGE);
+    if (!page.length) return false;
+    rows.append(...page.map(keyRow));
+    open.n = n + page.length;
+    arrangeAccountRows(rows, p);
+    return true;
+  }, "keys " + p.id + " " + open.q); // a new filter starts at the top
   const after = [];
   const bar = el("div", "keys-tools");
   bar.dataset.provider = p.id;
@@ -20,7 +60,8 @@ window.keysOpenRows = function (p, fold) {
   // typing redraws the keys list around the filter, which stays in the
   // page: taken out and put back, an IME's text lands twice (#1055)
   q.oninput = () => {
-    keysOpen[p.id].q = q.value;
+    // what it matches starts from the top, a page drawn
+    keysOpen[p.id] = { q: q.value };
     const list = q.closest(".accts.keys"), fresh = renderKeyAccounts(p);
     const fbar = fresh.querySelector(".keys-tools"), fq = fbar?.querySelector(".keys-filter");
     if (!list || !fq) { renderProviders(); return; }
@@ -55,8 +96,7 @@ window.keysOpenRows = function (p, fold) {
   ]) if (b) bar.append(b);
   bar.append(fewer);
   if (!fold.matched.length) after.push(el("div", "hint keys-none", t("No key matches")));
-  else if (fold.matched.length > fold.shown.length) after.push(el("div", "hint keys-rest", t("{n} more — type to narrow them down", { n: fold.matched.length - fold.shown.length })));
-  return { before: [bar], after };
+  return { before: [bar, scroller], after, rows };
 };
 
 window.focusKeyFilter = function (id) {
@@ -75,20 +115,27 @@ window.keyMatches = function (k, q) {
 };
 
 // proxyLinesOpen: proxyLines' box opened on a filter over every key's line,
-// KEYS_PAGE of them at most; Show fewer or Escape draws it folded again
-// (closed)
+// scrolling in a box of their own a page at a time, as the Accounts list;
+// Show fewer or Escape draws it folded again (closed)
 window.proxyLinesOpen = function (box, items, lineOf, tail, closed) {
   let q = "";
   const tools = el("div", "acct-proxy-tools");
   const draw = () => {
     for (const n of [...box.childNodes]) if (n !== tools && n !== tail) n.remove();
-    const add = (n) => box.insertBefore(n, tail);
     const matched = items.filter((it) => keyMatches(it.info, q));
-    for (const it of matched.slice(0, KEYS_PAGE)) add(lineOf(it));
-    if (!matched.length) add(el("div", "hint acct-proxy-none", t("No key matches")));
-    else if (matched.length > KEYS_PAGE) add(el("div", "hint acct-proxy-rest", t("{n} more — type to narrow them down", { n: matched.length - KEYS_PAGE })));
+    const rows = el("div", "acct-proxy-rows");
+    const page = () => {
+      const n = rows.childElementCount;
+      rows.append(...matched.slice(n, n + KEYS_PAGE).map(lineOf));
+      return rows.childElementCount > n;
+    };
+    page();
+    box.insertBefore(matched.length ? keysScroller(rows, page) : el("div", "hint acct-proxy-none", t("No key matches")), tail);
   };
-  const close = () => { tools.remove(); closed(); };
+  const close = () => {
+    for (const n of [...box.childNodes]) if (n !== tail) n.remove();
+    closed();
+  };
   const f = input("", t("Filter {n} keys — name, key, off, resting…", { n: items.length }));
   f.className = "acct-proxy-filter";
   f.setAttribute("aria-label", f.placeholder);

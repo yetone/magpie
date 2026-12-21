@@ -6,7 +6,9 @@
 // that have one, {} when none has, and refuses a rate that is 0, out of
 // range or has more than three decimals before anything is posted. A key a
 // fold hides keeps its rate. A provider of one key has no lines and posts
-// none, so the server keeps what it had. In every language.
+// none, so the server keeps what it had. 300 keys' lines open into a box
+// that scrolls, to the last key (Yink88564391 on X: past 50 the rest were
+// reached only by typing). In every language.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -27,10 +29,11 @@ const base = {
 };
 const relay = { ...base, id: "relay", name: "Relay", keyList: [key("aaaaaaaaaa", "Half"), key("bbbbbbbbbb", "Premium"), key("cccccccccc", "Plain")], keyPriceRates: { bbbbbbbbbb: 1.2 } };
 const many = { ...base, id: "many", name: "Many", keyList: Array.from({ length: 10 }, (_, i) => key(String(i).repeat(10), `Key ${i}`)), keyPriceRates: { "8888888888": 0.6 } };
+const hundreds = { ...base, id: "hundreds", name: "Hundreds", keyList: Array.from({ length: 300 }, (_, i) => key(i.toString(16).padStart(10, "0"), `Key ${i}`)) };
 const single = { ...base, id: "single", name: "Single", keyList: [key("aaaaaaaaaa", "Only")] };
 
 function serve(lang, posts) {
-  const providers = { providers: [relay, many, single], presets: [], excluded: [], gateway: { running: true, window: true } };
+  const providers = { providers: [relay, many, single, hundreds], presets: [], excluded: [], gateway: { running: true, window: true } };
   const state = { agents: [], profiles: [], settings: { lang, theme: "light" } };
   return async (route) => {
     const url = new URL(route.request().url());
@@ -130,6 +133,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await rate(page, "0000000000").fill("2");
       const saved = await save(page, posts);
       assert.deepEqual(saved.body.keyPriceRates, { "0000000000": 2, "8888888888": 0.6 });
+      assert.deepEqual(errors, []);
+    });
+
+    test(`${engine} ${lang}: 300 keys' rates are each reached by scrolling`, async (t) => {
+      const { page, errors, posts } = await open(t, "Hundreds");
+      await unfold(page);
+      const more = page.locator(".editor .key-rates > .acct-proxy-more");
+      await more.click();
+      const box = page.locator(".editor .key-rates > .keys-scroll");
+      await box.waitFor();
+      assert.equal(await page.locator(".editor .key-rate").count(), 50);
+      assert.deepEqual(await box.evaluate((b) => [getComputedStyle(b).overflowY, b.scrollHeight > b.clientHeight]), ["auto", true]);
+      for (let want = 100; want <= 300; want += 50) {
+        await box.hover();
+        await page.mouse.wheel(0, 4000);
+        await page.waitForFunction((n) => document.querySelectorAll(".editor .key-rate").length >= n, want);
+      }
+      const last = (299).toString(16).padStart(10, "0");
+      await rate(page, last).fill("0.7");
+      const saved = await save(page, posts);
+      assert.deepEqual(saved.body.keyPriceRates, { [last]: 0.7 });
       assert.deepEqual(errors, []);
     });
 
