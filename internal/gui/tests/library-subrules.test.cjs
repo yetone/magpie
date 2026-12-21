@@ -38,9 +38,11 @@ function apply(lib, c) {
   const md = (n) => n.endsWith(".md") ? n : n + ".md";
   for (const [id, v] of Object.entries(c.texts || {})) set(id).text = v;
   for (const [id, m] of Object.entries(c.subTexts || {})) for (const [n, v] of Object.entries(m)) set(id).subs.find((s) => s.name === n).text = v;
+  if (c.subLock) set(c.subLock.set).subs.find((s) => s.name === c.subLock.name).locked = !!c.subLock.locked;
   if (c.subAdd) { const x = set(c.subAdd.set); (x.subs ||= []).push({ name: md(c.subAdd.name), text: c.subAdd.text }); }
   if (c.subMove) set(c.subMove.set).subs.find((s) => s.name === c.subMove.name).name = md(c.subMove.to);
   if (c.subRemove) { const x = set(c.subRemove.set); x.subs = x.subs.filter((s) => s.name !== c.subRemove.name); }
+  if (c.subOrder) { const x = set(c.subOrder.set); x.subs = c.subOrder.order.map((n) => x.subs.find((s) => s.name === n)); }
 }
 
 const PREVIEW = {
@@ -79,7 +81,12 @@ function server(lang, lib, sent) {
 }
 
 const KEYS = [
-  "Main rule", "Sub-rule", "New sub-rule", "Link sub-rule", "Remove sub-rule", "Name, e.g. testing",
+  "Main rule", "Sub-rule", "New sub-rule", "Link sub-rule", "Link main rule", "Link main / sub-rule",
+  "AGENTS.md (auto-adapts per agent)", "Lock sub-rule", "Unlock sub-rule", "{name} locked", "{name} unlocked",
+  "This sub-rule is locked — unlock it from its tab menu to edit, rename or remove",
+  "Unlock it first to rename or remove", "Drag to reorder sub-rules · right-click to lock or remove",
+  "Sub-rules reordered", "This removes the sub-rule and its text from this set. A copy stays in magpie's backups.",
+  "Remove sub-rule", "Name, e.g. testing",
   "What the agent reads when it follows a link here", "1 broken link", "{n} broken links",
   "A full path works on this computer only: link a sub-rule by its relative path", "No sub-rule at this path",
   "{name} added — link it from the main rule", "Renaming it, or moving it into a folder with /, rewrites the links to it",
@@ -200,14 +207,80 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.deepEqual(saved("subRemove")?.subRemove, { set: "default", name: "guides/testing.md" });
           // none left: no strip, a quiet + Sub-rule
           assert.equal(await page.locator(`${view} .lib-subtabs`).count(), 0);
+          // Adding a sub-rule shows explicit "New sub-rule" label, Add/Cancel buttons,
+          // and blur-saves non-empty input (噜噜噜~ on Discord).
           await page.locator(`${view} .lib-subadd`).click();
+          assert.equal((await page.locator(`${view} .lib-subnew-lbl`).textContent()).trim(), await tr("New sub-rule"));
+          assert.equal(await page.locator(`${view} .lib-subtab-main`).count(), 1);
+          assert.equal(await page.locator(`${view} .lib-subsep`).count(), 1);
           const nw = page.locator(`${view} input.lib-subnew`);
           await nw.fill("style");
-          await nw.press("Enter");
+          // Click the mouse Add button to save.
+          await page.locator(`${view} .lib-subnew-ok`).click();
           await settle();
           assert.deepEqual(saved("subAdd")?.subAdd, { set: "default", name: "style", text: "" });
-          assert.equal(await page.locator(`${view} .lib-subtab.on`).textContent(), "style");
+          assert.equal((await page.locator(`${view} .lib-subtab.on`).textContent()).trim(), "style");
           assert.equal(await page.locator(`${view} textarea[data-lib="set:default:style.md"]`).count(), 1);
+
+          // Click outside (blur) also saves a newly typed sub-rule name.
+          await page.locator(`${view} .lib-subplus`).click();
+          const nw2 = page.locator(`${view} input.lib-subnew`);
+          await nw2.fill("android");
+          await nw2.evaluate((el) => el.blur());
+          await settle();
+          assert.deepEqual(saved("subAdd")?.subAdd, { set: "default", name: "android", text: "" });
+
+          // Sticky toolbar stays pinned with Link button above the textarea; on a sub-rule
+          // it is explicitly labeled to link Main / Sub-rule.
+          assert.equal(await page.locator(`${view} .lib-subbar`).evaluate((e) => getComputedStyle(e).position), "sticky");
+          assert.equal((await page.locator(`${view} .lib-sublink`).textContent()).trim(), await tr("Link main / sub-rule"));
+
+          // Keyboard Alt+ArrowLeft reorders android before style, then pointer drag moves it back.
+          const androidTab = page.locator(`${view} .lib-subtab-child[data-sub="android.md"]`);
+          const styleTab = page.locator(`${view} .lib-subtab-child[data-sub="style.md"]`);
+          await androidTab.focus();
+          await androidTab.press("Alt+ArrowLeft");
+          await settle();
+          assert.deepEqual(saved("subOrder")?.subOrder, { set: "default", order: ["android.md", "style.md"] });
+          const aBox = await androidTab.boundingBox();
+          const sBox = await styleTab.boundingBox();
+          await page.mouse.move(aBox.x + aBox.width / 2, aBox.y + aBox.height / 2);
+          await page.mouse.down();
+          await page.mouse.move(sBox.x + sBox.width - 2, sBox.y + sBox.height / 2, { steps: 6 });
+          await page.mouse.up();
+          await settle();
+          assert.deepEqual(saved("subOrder")?.subOrder, { set: "default", order: ["style.md", "android.md"] });
+
+          // Right-click menu locks a sub-rule (making textarea readOnly & disabling remove/rename),
+          // unlocks it, and removes with confirmation dialog.
+          await androidTab.click({ button: "right" });
+          await page.locator(".row-menu .rm-item").first().waitFor();
+          await page.locator(".row-menu .rm-item").first().click();
+          await settle();
+          assert.deepEqual(saved("subLock")?.subLock, { set: "default", name: "android.md", locked: true });
+          assert.equal(await page.locator(`${view} textarea[data-lib="set:default:android.md"]`).evaluate((e) => e.readOnly), true);
+          assert.equal(await page.locator(`${view} input.lib-subname`).isDisabled(), true);
+          assert.equal(await page.locator(`${view} .lib-subrm`).isDisabled(), true);
+          assert.equal(await page.locator(`${view} .lib-sublink`).isDisabled(), true);
+          // Unlock from the inline unlock button.
+          await page.locator(`${view} .lib-subunlock`).click();
+          await settle();
+          assert.deepEqual(saved("subLock")?.subLock, { set: "default", name: "android.md", locked: false });
+          assert.equal(await page.locator(`${view} textarea[data-lib="set:default:android.md"]`).evaluate((e) => e.readOnly), false);
+          // Right-click -> Remove opens a confirmation dialog; Cancel keeps it, Remove deletes it.
+          await androidTab.click({ button: "right" });
+          await page.locator(".row-menu .rm-item").nth(2).click();
+          const dlg = page.locator("dialog.action-confirm");
+          await dlg.waitFor({ state: "visible" });
+          await dlg.locator("button").first().click();
+          await dlg.waitFor({ state: "detached" });
+          assert.equal(await androidTab.count(), 1, "Cancel keeps the sub-rule");
+          await androidTab.click({ button: "right" });
+          await page.locator(".row-menu .rm-item").nth(2).click();
+          await dlg.waitFor({ state: "visible" });
+          await dlg.locator("button.danger-fill").click();
+          await settle();
+          assert.deepEqual(saved("subRemove")?.subRemove, { set: "default", name: "android.md" });
 
           // a set without sub-rules shows none of it
           await page.locator(`${view} .lib-set`).nth(1).click();

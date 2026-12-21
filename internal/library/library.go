@@ -232,6 +232,9 @@ type InstrSet struct {
 	// rather than into it, linked from the main text (instr_pack.go;
 	// 噜噜噜~ on Discord)
 	Subs []string `json:"subs,omitempty"`
+	// SubLocked names the sub-rules in Subs locked against accidental edits,
+	// moves or removal until unlocked (噜噜噜~ on Discord).
+	SubLocked []string `json:"subLocked,omitempty"`
 }
 
 // Applied is what magpie last wrote into one agent.
@@ -307,7 +310,7 @@ type Applied struct {
 func (a *Applied) empty() bool {
 	return !a.Instructions && a.InstrHash == "" && len(a.MCP) == 0 && len(a.Managed) == 0 && len(a.Skills) == 0 &&
 		len(a.ToolsOff) == 0 && len(a.ToolRules) == 0 && !a.ArtifactOwn && len(a.Hooks) == 0 && len(a.Env) == 0 &&
-		len(a.Subagents) == 0 && len(a.Commands) == 0 && len(a.Rules) == 0 && len(a.Startup) == 0 && len(a.Calls) == 0 && len(a.Picked) == 0 && !a.Router && len(a.RouterRules) == 0 && len(a.RouterCommands) == 0
+		len(a.Subagents) == 0 && len(a.Commands) == 0 && len(a.Rules) == 0 && len(a.InstrFiles) == 0 && len(a.Startup) == 0 && len(a.Calls) == 0 && len(a.Picked) == 0 && !a.Router && len(a.RouterRules) == 0 && len(a.RouterCommands) == 0
 }
 
 var mu lock // one change at a time, from the page or the CLI's process

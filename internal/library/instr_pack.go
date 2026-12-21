@@ -345,7 +345,7 @@ func packIssues(main string, names []string, subs map[string]string, beside stri
 					continue
 				}
 				vp := resolveIn(dir, p)
-				if isMainName(vp) || slices.Contains(names, vp) {
+				if isMainName(vp) || subIndex(names, vp) >= 0 {
 					continue
 				}
 				if beside != "" && !strings.HasPrefix(vp, "../") && file == "" {
@@ -553,8 +553,8 @@ func (l *Library) plan(agent string, all []*Target) instrPlan {
 			if isMainName(vp) {
 				return filepath.Base(entry), true
 			}
-			if slices.Contains(s.Subs, vp) {
-				return base + "/" + vp, true
+			if i := subIndex(s.Subs, vp); i >= 0 {
+				return base + "/" + s.Subs[i], true
 			}
 			return "", false
 		}
@@ -654,25 +654,54 @@ type SubChange struct {
 	Text string `json:"text,omitempty"`
 }
 
-// changeSubs saves the sub-rules' texts c has, then adds, moves and
-// removes as it says.
+// SubLockChange locks or unlocks a sub-rule in Set.
+type SubLockChange struct {
+	Set    string `json:"set"`
+	Name   string `json:"name"`
+	Locked bool   `json:"locked"`
+}
+
+// SubOrderChange reorders the sub-rules of Set to Order (a permutation of Subs).
+type SubOrderChange struct {
+	Set   string   `json:"set"`
+	Order []string `json:"order"`
+}
+
+// changeSubs saves the sub-rules' texts c has, then locks/unlocks, adds,
+// moves, removes and reorders as it says.
 func (l *Library) changeSubs(c InstructionsChange) error {
 	for _, id := range sortedKeys(c.SubTexts) {
 		if !l.hasSet(id) {
 			return fmt.Errorf("there is no set %q", id)
 		}
-		subs := l.setFor(id).Subs
+		s := l.setFor(id)
 		for _, n := range sortedKeys(c.SubTexts[id]) {
 			x := c.SubTexts[id][n]
 			if x == nil {
 				continue
 			}
-			if !slices.Contains(subs, n) {
+			if !slices.Contains(s.Subs, n) {
 				return fmt.Errorf("the set has no sub-rule %q", n)
+			}
+			if slices.Contains(s.SubLocked, n) && cleanText(*x) != readText(subPath(id, n)) {
+				return fmt.Errorf("sub-rule %q is locked", n)
 			}
 			if err := writeText(subPath(id, n), *x); err != nil {
 				return err
 			}
+		}
+	}
+	if x := c.SubLock; x != nil {
+		if !l.hasSet(x.Set) {
+			return fmt.Errorf("there is no set %q", x.Set)
+		}
+		s := l.setFor(x.Set)
+		if !slices.Contains(s.Subs, x.Name) {
+			return fmt.Errorf("the set has no sub-rule %q", x.Name)
+		}
+		s.SubLocked = set(s.SubLocked, x.Name, x.Locked)
+		if len(s.SubLocked) == 0 {
+			s.SubLocked = nil
 		}
 	}
 	if x := c.SubAdd; x != nil {
@@ -706,6 +735,9 @@ func (l *Library) changeSubs(c InstructionsChange) error {
 		if i < 0 {
 			return fmt.Errorf("the set has no sub-rule %q", x.Name)
 		}
+		if slices.Contains(s.SubLocked, x.Name) {
+			return fmt.Errorf("sub-rule %q is locked", x.Name)
+		}
 		if l.kept == nil {
 			l.kept = newBackups()
 		}
@@ -720,6 +752,27 @@ func (l *Library) changeSubs(c InstructionsChange) error {
 		if len(s.Subs) == 0 {
 			s.Subs = nil
 		}
+		s.SubLocked = slices.DeleteFunc(s.SubLocked, func(n string) bool { return n == x.Name })
+		if len(s.SubLocked) == 0 {
+			s.SubLocked = nil
+		}
+	}
+	if x := c.SubOrder; x != nil {
+		if !l.hasSet(x.Set) {
+			return fmt.Errorf("there is no set %q", x.Set)
+		}
+		s := l.setFor(x.Set)
+		if len(x.Order) != len(s.Subs) {
+			return fmt.Errorf("sub-rule order must list every sub-rule")
+		}
+		seen := make(map[string]bool, len(x.Order))
+		for _, n := range x.Order {
+			if !slices.Contains(s.Subs, n) || seen[n] {
+				return fmt.Errorf("sub-rule order has unknown or duplicate %q", n)
+			}
+			seen[n] = true
+		}
+		s.Subs = slices.Clone(x.Order)
 	}
 	return nil
 }
@@ -745,6 +798,9 @@ func (l *Library) moveSub(id, from, to string) error {
 	if i < 0 {
 		return fmt.Errorf("the set has no sub-rule %q", from)
 	}
+	if slices.Contains(s.SubLocked, from) {
+		return fmt.Errorf("sub-rule %q is locked", from)
+	}
 	to, err := checkSubName(to)
 	if err != nil {
 		return err
@@ -758,7 +814,7 @@ func (l *Library) moveSub(id, from, to string) error {
 	toDir := pathpkg.Dir(to)
 	retarget := func(dir string) func(string) (string, bool) {
 		return func(vp string) (string, bool) {
-			if vp == from {
+			if strings.EqualFold(vp, from) {
 				return relTo(dir, to), true
 			}
 			return "", false
@@ -784,8 +840,11 @@ func (l *Library) moveSub(id, from, to string) error {
 	}
 	// its own links, every relative one, from where it is now
 	text, _ := relinkMD(readText(subPath(id, from)), pathpkg.Dir(from), from, func(vp string) (string, bool) {
-		if vp == from {
+		if strings.EqualFold(vp, from) {
 			return relTo(toDir, to), true
+		}
+		if j := subIndex(s.Subs, vp); j >= 0 {
+			return relTo(toDir, s.Subs[j]), true
 		}
 		return relTo(toDir, vp), true
 	})

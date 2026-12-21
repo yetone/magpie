@@ -805,10 +805,12 @@ type SetView struct {
 	Issues []LinkIssue `json:"issues,omitempty"`
 }
 
-// SubView is a sub-rule of a set: its path in the set, and its text.
+// SubView is a sub-rule of a set: its path in the set, its text, and whether
+// it is locked against accidental edits, moves or removal.
 type SubView struct {
-	Name string `json:"name"`
-	Text string `json:"text"`
+	Name   string `json:"name"`
+	Text   string `json:"text"`
+	Locked bool   `json:"locked,omitempty"`
 }
 
 // ReadInstructions is the shared text and each agent's file.
@@ -831,7 +833,7 @@ func (l *Library) instructionsView(targets []*Target, asleep []*agent.Agent) *In
 	for _, s := range l.sets() {
 		sv := SetView{ID: s.ID, Name: s.Name, Text: setText(l.textPath(s.ID)), On: s.On, Agents: slices.Clone(s.Agents), Picked: s.Picked, File: s.File}
 		for _, n := range s.Subs {
-			sv.Subs = append(sv.Subs, SubView{Name: n, Text: readText(subPath(s.ID, n))})
+			sv.Subs = append(sv.Subs, SubView{Name: n, Text: readText(subPath(s.ID, n)), Locked: slices.Contains(s.SubLocked, n)})
 		}
 		sv.Issues = l.setIssues(s)
 		v.Sets = append(v.Sets, sv)
@@ -977,12 +979,14 @@ type InstructionsChange struct {
 	// giving it every set for every agent.
 	Join map[string]string `json:"join,omitempty"`
 	// The sub-rules (instr_pack.go): texts by set and path, saved after
-	// Texts; then one added, one moved (its links followed) and one
-	// removed.
+	// Texts; then one locked/unlocked, added, moved (its links followed),
+	// removed, or reordered.
 	SubTexts  map[string]map[string]*string `json:"subTexts,omitempty"`
+	SubLock   *SubLockChange                `json:"subLock,omitempty"`
 	SubAdd    *SubChange                    `json:"subAdd,omitempty"`
 	SubMove   *SubChange                    `json:"subMove,omitempty"`
 	SubRemove *SubChange                    `json:"subRemove,omitempty"`
+	SubOrder  *SubOrderChange               `json:"subOrder,omitempty"`
 }
 
 // changeInstructions is change for the instructions alone: it writes them

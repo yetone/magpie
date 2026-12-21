@@ -362,3 +362,119 @@ func TestSubRuleLinks(t *testing.T) {
 		t.Errorf("relTo from the top: %q", got)
 	}
 }
+
+// 噜噜噜~ on Discord: manual links differing only in case (Android.md vs
+// android.md) resolve to the sub-rule without reporting a broken link, rewrite
+// to the canonical sub-rule path on write, and follow sub-rule renames.
+func TestSubRuleLinksCaseInsensitive(t *testing.T) {
+	h := sandbox(t)
+	main := "See [Android](Android.md#build) and [iOS](IOS.MD)."
+	ok(t)(SaveInstructions(InstructionsChange{
+		Agents: []string{"claude"},
+		Texts:  map[string]*string{defaultSet: &main},
+		SubAdd: &SubChange{Set: defaultSet, Name: "android.md", Text: "Use Gradle. See [iOS](IOS.md)."},
+	}))
+	ok(t)(SaveInstructions(InstructionsChange{
+		SubAdd: &SubChange{Set: defaultSet, Name: "ios.md", Text: "Use Xcode."},
+	}))
+	v, err := ReadInstructions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Sets[0].Issues) != 0 {
+		t.Fatalf("case-only difference reported as broken link: %+v", v.Sets[0].Issues)
+	}
+	claude := filepath.Join(h, ".claude", "CLAUDE.md")
+	part := partOf(t, claude)
+	if !strings.Contains(part, "[Android](magpie-rules/default/android.md#build)") || !strings.Contains(part, "[iOS](magpie-rules/default/ios.md)") {
+		t.Errorf("links did not rewrite to canonical sub-rule paths:\n%s", part)
+	}
+	// Renaming android.md updates the capitalized Android.md link in main too.
+	ok(t)(SaveInstructions(InstructionsChange{SubMove: &SubChange{Set: defaultSet, Name: "android.md", To: "mobile/android.md"}}))
+	if got := setText(setPath(defaultSet)); !strings.Contains(got, "[Android](mobile/android.md#build)") {
+		t.Errorf("case-different link did not follow move: %q", got)
+	}
+	if got := read(t, subPath(defaultSet, "mobile/android.md")); !strings.Contains(got, "[iOS](../ios.md)") {
+		t.Errorf("moved sub-rule's case-different sibling link did not canonicalize: %q", got)
+	}
+}
+
+// 噜噜噜~ on Discord: locking a sub-rule protects it from edits, renames and
+// removal until unlocked, and reordering sub-rules persists and syncs cleanly.
+func TestSubRuleLockAndOrder(t *testing.T) {
+	sandbox(t)
+	ok(t)(SaveInstructions(InstructionsChange{
+		Agents: []string{"claude"},
+		SubAdd: &SubChange{Set: defaultSet, Name: "a", Text: "A."},
+	}))
+	ok(t)(SaveInstructions(InstructionsChange{
+		SubAdd: &SubChange{Set: defaultSet, Name: "b", Text: "B."},
+	}))
+	// Reorder b before a.
+	ok(t)(SaveInstructions(InstructionsChange{
+		SubOrder: &SubOrderChange{Set: defaultSet, Order: []string{"b.md", "a.md"}},
+	}))
+	v, err := ReadInstructions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Sets[0].Subs) != 2 || v.Sets[0].Subs[0].Name != "b.md" || v.Sets[0].Subs[1].Name != "a.md" {
+		t.Fatalf("unexpected sub-rule order: %+v", v.Sets[0].Subs)
+	}
+	// Invalid orders are refused.
+	if _, err := SaveInstructions(InstructionsChange{SubOrder: &SubOrderChange{Set: defaultSet, Order: []string{"b.md"}}}); err == nil {
+		t.Errorf("incomplete sub-rule order was accepted")
+	}
+	if _, err := SaveInstructions(InstructionsChange{SubOrder: &SubOrderChange{Set: defaultSet, Order: []string{"b.md", "b.md"}}}); err == nil {
+		t.Errorf("duplicate sub-rule order was accepted")
+	}
+
+	// Lock a.md: edit, move and remove are refused.
+	ok(t)(SaveInstructions(InstructionsChange{
+		SubLock: &SubLockChange{Set: defaultSet, Name: "a.md", Locked: true},
+	}))
+	v, _ = ReadInstructions()
+	if !v.Sets[0].Subs[1].Locked || v.Sets[0].Subs[0].Locked {
+		t.Fatalf("expected only a.md locked: %+v", v.Sets[0].Subs)
+	}
+	changed := "A changed."
+	if _, err := SaveInstructions(InstructionsChange{SubTexts: map[string]map[string]*string{defaultSet: {"a.md": &changed}}}); err == nil {
+		t.Errorf("editing a locked sub-rule succeeded")
+	}
+	if _, err := SaveInstructions(InstructionsChange{SubMove: &SubChange{Set: defaultSet, Name: "a.md", To: "c.md"}}); err == nil {
+		t.Errorf("moving a locked sub-rule succeeded")
+	}
+	if _, err := SaveInstructions(InstructionsChange{SubRemove: &SubChange{Set: defaultSet, Name: "a.md"}}); err == nil {
+		t.Errorf("removing a locked sub-rule succeeded")
+	}
+
+	// Bundle sync carries SubLocked and rejects unknown locked entries.
+	collected, err := Collect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(collected)
+	var b Bundle
+	if err := json.Unmarshal(raw, &b); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(b.Instructions.Sets[0].SubLocked, []string{"a.md"}) {
+		t.Fatalf("bundle missing SubLocked: %+v", b.Instructions.Sets[0])
+	}
+	bad := b
+	bad.Instructions.Sets = slices.Clone(b.Instructions.Sets)
+	bad.Instructions.Sets[0].SubLocked = []string{"missing.md"}
+	if _, err := Put(&bad); err == nil {
+		t.Errorf("bundle with unknown SubLocked entry was accepted")
+	}
+
+	// Unlocking re-enables edit and removal.
+	ok(t)(SaveInstructions(InstructionsChange{
+		SubLock: &SubLockChange{Set: defaultSet, Name: "a.md", Locked: false},
+	}))
+	ok(t)(SaveInstructions(InstructionsChange{SubTexts: map[string]map[string]*string{defaultSet: {"a.md": &changed}}}))
+	if got := read(t, subPath(defaultSet, "a.md")); got != "A changed.\n" {
+		t.Errorf("unlocked sub-rule text: %q", got)
+	}
+	ok(t)(SaveInstructions(InstructionsChange{SubRemove: &SubChange{Set: defaultSet, Name: "a.md"}}))
+}

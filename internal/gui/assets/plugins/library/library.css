@@ -374,14 +374,55 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-detail .lib-aside { margin: 0; }
 .lib-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 /* a set's main rule and sub-rules, one editor between them (instr_pack.go) */
-.lib-subtabs { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; min-width: 0; }
-.lib-subtab { height: 24px; padding: 0 9px; border-radius: 6px; font-size: 12px; color: var(--fg-2); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color .15s ease, color .15s ease; }
+.lib-subbar {
+  position: sticky; top: 0; z-index: 3;
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0;
+  padding: 5px 7px; border-radius: 8px;
+  border: 1px solid var(--line-2);
+  background: color-mix(in srgb, var(--card-2) 92%, transparent);
+  -webkit-backdrop-filter: saturate(1.4) blur(12px); backdrop-filter: saturate(1.4) blur(12px);
+}
+body:not(.side-nav) .lib-subbar { top: var(--head-h, 0px); }
+.lib-subbar .lib-sublink { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; font-size: 12px; }
+.lib-subtabs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; flex: 1 1 auto; }
+.lib-subtab {
+  position: relative; display: inline-flex; align-items: center; gap: 5px;
+  height: 24px; padding: 0 9px; border-radius: 6px; font-size: 12px; color: var(--fg-2);
+  max-width: 220px; min-width: 0; transition: background-color .15s ease, color .15s ease, opacity .15s ease;
+}
+.lib-subtab > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-subtab > svg { flex: none; opacity: .75; }
+.lib-subtab.lib-subtab-main { font-weight: calc(600 + var(--ui-shift, 0)); color: var(--fg); background: color-mix(in srgb, var(--card) 75%, transparent); box-shadow: inset 0 0 0 1px var(--line); }
+.lib-subtab.lib-subtab-main.on { background: var(--card); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.lib-subsep { display: inline-flex; align-items: center; color: var(--faint); flex: none; }
+.lib-subchildren {
+  display: inline-flex; align-items: center; gap: 2px; flex-wrap: wrap; min-width: 0; max-width: 100%;
+  padding: 2px 3px 2px 6px; border-radius: 7px;
+  border-left: 2px solid color-mix(in srgb, var(--accent) 32%, var(--line));
+  background: color-mix(in srgb, var(--card) 45%, transparent);
+}
+.lib-subtab.lib-subtab-child { cursor: grab; }
+.lib-subtab.lib-subtab-child.dragging { opacity: .45; cursor: grabbing; }
+.lib-subtab.lib-subtab-child[data-drop="before"]::before,
+.lib-subtab.lib-subtab-child[data-drop="after"]::before {
+  content: ""; position: absolute; top: 3px; bottom: 3px; width: 2px; border-radius: 1px; background: var(--accent);
+}
+.lib-subtab.lib-subtab-child[data-drop="before"]::before { left: -2px; }
+.lib-subtab.lib-subtab-child[data-drop="after"]::before { right: -2px; }
 .lib-subtab.on { color: var(--fg); background: var(--pill); }
-.lib-subtab.unsaved::after { content: ""; display: inline-block; width: 5px; height: 5px; margin-left: 5px; border-radius: 50%; background: var(--amber); vertical-align: 2px; }
+.lib-subtab.locked > svg { color: var(--amber); opacity: 1; }
+.lib-subtab.unsaved::after { content: ""; display: inline-block; width: 5px; height: 5px; margin-left: 2px; border-radius: 50%; background: var(--amber); flex: none; }
 .lib-subtab.lib-subplus { padding: 0 8px; color: var(--faint); }
 @media (hover: hover) and (pointer: fine) { .lib-subtab:hover:not(.on) { color: var(--fg); } }
-input.lib-setname.lib-subnew { height: 24px; max-width: 200px; font-size: 12px; }
+.lib-subnew-wrap { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; max-width: 100%; min-width: 0; }
+.lib-subnew-lbl { font-size: 11px; color: var(--muted); white-space: nowrap; }
+input.lib-setname.lib-subnew { height: 24px; max-width: 180px; min-width: 100px; flex: 1 1 120px; font-size: 12px; }
+.lib-subnew-ok, .lib-subnew-cancel { height: 24px; padding: 0 8px; font-size: 11.5px; }
+.lib-subnamerow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
 input.lib-setname.lib-subname { font-family: var(--code-font, var(--code)); font-size: 12px; }
+input.lib-setname.lib-subname:disabled { opacity: .65; cursor: not-allowed; }
+.lib-subunlock { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; font-size: 12px; }
+.lib-text.small.locked { background: var(--card-2); color: var(--fg-2); cursor: default; }
 .lib-linkissues { display: flex; gap: 6px; flex-wrap: wrap; }
 .lib-preview { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--line); padding-top: 8px; }
 .lib-prevfile > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; min-height: 24px; list-style: none; }

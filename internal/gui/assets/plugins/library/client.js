@@ -120,6 +120,10 @@ magpie.plugin("library", (ctx) => {
     // loaded later than this may draw): the Skill router row
     skills: "M8 3l1.4 3.6 3.6 1.4-3.6 1.4L8 13 6.6 9.4 3 8l3.6-1.4z",
     doc: "M4 2.5h5.5L12 5v8.5H4z M9.5 2.5V5H12",
+    lock: "M5 7.5V5.5a3 3 0 0 1 6 0v2 M3.5 7.5h9v6h-9z",
+    unlock: "M5 7.5V5.5a3 3 0 0 1 5.7-1.2 M3.5 7.5h9v6h-9z",
+    edit: "M3 13l1.1-3.5L10.6 3a1.4 1.4 0 0 1 2 2L6.1 11.5z",
+    link: "M6.2 9.8l3.6-3.6 M5 7.5L3.6 8.9a2.2 2.2 0 0 0 3.1 3.1L8.1 10.6 M11 8.5l1.4-1.4a2.2 2.2 0 0 0-3.1-3.1L7.9 5.4",
     folder: "M2.5 4h4l1.2 1.3h5.8v6.7h-11z",
     up: "M8 12.5v-9 M4.5 7 8 3.5 11.5 7",
     down: "M8 3.5v9 M4.5 9 8 12.5 11.5 9",
@@ -4170,13 +4174,15 @@ magpie.plugin("library", (ctx) => {
     let cur = subTab[x.id] || "";
     if (cur && !subs.some((s) => s.name === cur)) cur = subTab[x.id] = "";
     const sub = cur && subs.find((s) => s.name === cur);
-    const ta = el("textarea", "lib-text small");
+    const ta = el("textarea", "lib-text small" + (sub?.locked ? " locked" : ""));
     ta.dataset.lib = "set:" + x.id + (cur ? ":" + cur : "");
     ta.spellcheck = false;
+    ta.readOnly = !!sub?.locked;
     ta.value = sub ? subDrafts[x.id]?.[cur] ?? sub.text : text;
     ta.placeholder = sub ? t("What the agent reads when it follows a link here") : t("What every agent should know — how you like code written, the stack you work in, the commands that run your tests…");
     ta.oninput = () => {
       if (sub) {
+        if (sub.locked) return;
         (subDrafts[x.id] ||= {})[cur] = ta.value;
         det.querySelector(`.lib-subtab[data-sub="${CSS.escape(cur)}"]`)?.classList.toggle("unsaved", ta.value !== sub.text);
       } else texts[x.id] = ta.value;
@@ -4196,8 +4202,27 @@ magpie.plugin("library", (ctx) => {
       const twice = /[\\/]\.agents[\\/]AGENTS\.md$/.test(x.file) ? lib.instructions.agents.filter((a) => a.on && ["droid", "omp"].includes(a.agent)) : [];
       if (twice.length) det.append(el("p", "lib-aside lib-twice", t(twice.length > 1 ? "{agents} read this file themselves too: switch them off below so they don't read it twice." : "{agents} reads this file itself too: switch it off below so it doesn't read it twice.", { agents: twice.map((a) => a.name).join(", ") })));
     }
-    if (subs.length || addingSub === x.id) det.append(subStrip(x, subs, cur));
-    if (sub) det.append(subNameRow(x, cur));
+    if (subs.length || addingSub === x.id) {
+      // Sticky strip over the editor so long rules keep the tab hierarchy and
+      // quick-link button within reach while scrolling (噜噜噜~ on Discord).
+      const sticky = el("div", "lib-subbar");
+      sticky.append(subStrip(x, subs, cur));
+      if (subs.length) {
+        const linkLabel = !cur ? t("Link sub-rule") : subs.length > 1 ? t("Link main / sub-rule") : t("Link main rule");
+        const ln = button("", "action lib-sublink", () => insertSubLink(x, subs, cur, ta, ln));
+        ln.append(svg(GLYPH.link, 12, 1.6), el("span", "", linkLabel));
+        ln.setAttribute("aria-haspopup", "menu");
+        // Keep textarea selection and scroll position when clicking the sticky button.
+        ln.onmousedown = (e) => e.preventDefault();
+        if (sub?.locked) {
+          ln.disabled = true;
+          ln.title = t("This sub-rule is locked — unlock it from its tab menu to edit, rename or remove");
+        }
+        sticky.append(ln);
+      }
+      det.append(sticky);
+    }
+    if (sub) det.append(subNameRow(x, sub));
     det.append(ta);
     const issues = (x.issues || []).filter((i) => (i.file || "") === cur);
     if (issues.length && !setUnsaved(x)) {
@@ -4216,21 +4241,23 @@ magpie.plugin("library", (ctx) => {
       det.append(r);
     }
     const acts = el("div", "lib-acts");
-    if (subs.length) {
-      const ln = button(t("Link sub-rule"), "action lib-sublink", () => insertSubLink(x, subs, cur, ta, ln));
-      ln.setAttribute("aria-haspopup", "menu");
-      acts.append(ln);
-    } else if (addingSub !== x.id) acts.append(button("+ " + t("Sub-rule"), "action lib-subadd", () => { addingSub = x.id; render(); }));
+    if (!subs.length && addingSub !== x.id) acts.append(button("+ " + t("Sub-rule"), "action lib-subadd", () => { addingSub = x.id; render(); }));
     if (sub) {
       const key = x.id + "\n" + cur, sure = removingSub === key;
-      acts.append(button(sure ? t("Remove {name} and its text", { name: subLabel(cur) }) : t("Remove sub-rule"), sure ? "primary danger-fill lib-subrm" : "action danger lib-subrm", () => {
+      const rmBtn = button(sure ? t("Remove {name} and its text", { name: subLabel(cur) }) : t("Remove sub-rule"), sure ? "primary danger-fill lib-subrm" : "action danger lib-subrm", () => {
+        if (sub.locked) return;
         if (!sure) { removingSub = key; render(); return; }
         removingSub = null;
         subTab[x.id] = "";
         if (subDrafts[x.id]) delete subDrafts[x.id][cur];
         change("instructions/save", withDrafts({ subRemove: { set: x.id, name: cur } }), t("{name} removed", { name: subLabel(cur) })).then((ok) => { if (ok) dropDrafts(); });
-      }));
-      if (sure) acts.append(button(t("Cancel"), "", () => { removingSub = null; render(); }));
+      });
+      if (sub.locked) {
+        rmBtn.disabled = true;
+        rmBtn.title = t("Unlock it first to rename or remove");
+      }
+      acts.append(rmBtn);
+      if (sure && !sub.locked) acts.append(button(t("Cancel"), "", () => { removingSub = null; render(); }));
     } else if (x.id !== "default") {
       // its text goes with it, so a second click says so and does it
       const sure = removingSet === x.id;
@@ -4267,29 +4294,173 @@ magpie.plugin("library", (ctx) => {
     while (i < a.length && i < b.length - 1 && a[i] === b[i]) i++;
     return [...a.slice(i).map(() => ".."), ...b.slice(i)].map(encodeURI).join("/");
   }
-  // the main rule and each sub-rule, one editor between them; + names a
-  // new one
+  function toggleSubLock(x, s) {
+    const next = !s.locked;
+    const msg = next ? t("{name} locked", { name: subLabel(s.name) }) : t("{name} unlocked", { name: subLabel(s.name) });
+    if (next && subDrafts[x.id]) delete subDrafts[x.id][s.name];
+    change("instructions/save", withDrafts({ subLock: { set: x.id, name: s.name, locked: next } }), msg).then((ok) => { if (ok) dropDrafts(); });
+  }
+  async function removeSubConfirm(x, name) {
+    const ok = await confirmAction(
+      t("Remove {name}?", { name: subLabel(name) }),
+      t("This removes the sub-rule and its text from this set. A copy stays in magpie's backups."),
+      t("Remove"),
+    );
+    if (!ok) return;
+    removingSub = null;
+    if (subTab[x.id] === name) subTab[x.id] = "";
+    if (subDrafts[x.id]) delete subDrafts[x.id][name];
+    change("instructions/save", withDrafts({ subRemove: { set: x.id, name } }), t("{name} removed", { name: subLabel(name) })).then((done) => { if (done) dropDrafts(); });
+  }
+  function moveSubOrder(x, subs, from, to) {
+    if (from === to || from < 0 || to < 0 || to >= subs.length) return;
+    const order = subs.map((s) => s.name);
+    const [picked] = order.splice(from, 1);
+    order.splice(to, 0, picked);
+    change("instructions/save", withDrafts({ subOrder: { set: x.id, order } }), t("Sub-rules reordered")).then((ok) => { if (ok) dropDrafts(); });
+  }
+  // Horizontal pointer drag to reorder sub-rule tabs within their child group.
+  function dragSubTab(e, tab, kids, x, subs) {
+    if (e.button !== 0 || e.isPrimary === false || subs.length < 2) return;
+    const tabs = [...kids.querySelectorAll(":scope > .lib-subtab-child")];
+    const from = tabs.indexOf(tab);
+    if (from < 0) return;
+    const x0 = e.clientX, y0 = e.clientY, pointer = e.pointerId;
+    let dragging = false, to = from, dropSide = "";
+    const clearDrop = () => { for (const n of tabs) n.removeAttribute("data-drop"); };
+    const updateDrop = (cx) => {
+      clearDrop();
+      to = from;
+      dropSide = "";
+      for (let i = 0; i < tabs.length; i++) {
+        if (i === from) continue;
+        const r = tabs[i].getBoundingClientRect();
+        const mid = r.left + r.width / 2;
+        if (i > from && cx >= mid) { to = i; dropSide = "after"; }
+        else if (i < from && cx <= mid && to === from) { to = i; dropSide = "before"; }
+      }
+      if (to !== from) tabs[to].dataset.drop = dropSide;
+    };
+    const move = (ev) => {
+      if (ev.pointerId !== pointer) return;
+      if (!dragging) {
+        const dx = ev.clientX - x0, dy = ev.clientY - y0;
+        if (Math.hypot(dx, dy) < 5) return;
+        if (Math.abs(dy) > Math.abs(dx) * 1.5) return stop(false);
+        dragging = true;
+        tab.dataset.dragged = "1";
+        tab.classList.add("dragging");
+        kids.classList.add("sorting");
+        getSelection()?.removeAllRanges();
+        try { tab.setPointerCapture(pointer); } catch {}
+      }
+      ev.preventDefault();
+      updateDrop(ev.clientX);
+    };
+    const stop = (commit, ev) => {
+      if (ev?.pointerId != null && ev.pointerId !== pointer) return;
+      document.removeEventListener("pointermove", move, true);
+      document.removeEventListener("pointerup", up, true);
+      document.removeEventListener("pointercancel", cancel, true);
+      if (tab.hasPointerCapture?.(pointer)) try { tab.releasePointerCapture(pointer); } catch {}
+      clearDrop();
+      tab.classList.remove("dragging");
+      kids.classList.remove("sorting");
+      if (dragging) {
+        if (commit && to !== from) moveSubOrder(x, subs, from, to);
+        setTimeout(() => delete tab.dataset.dragged, 0);
+      }
+    };
+    const up = (ev) => stop(true, ev);
+    const cancel = (ev) => stop(false, ev);
+    document.addEventListener("pointermove", move, true);
+    document.addEventListener("pointerup", up, true);
+    document.addEventListener("pointercancel", cancel, true);
+  }
+  // the main rule and its child sub-rules, visually tiered; + names a new one
   function subStrip(x, subs, cur) {
     const bar = el("div", "lib-subtabs");
     bar.setAttribute("role", "tablist");
-    const tabBtn = (name, label) => {
-      const b = button(label, "lib-subtab" + (name === cur ? " on" : ""), () => { subTab[x.id] = name; removingSub = null; render(); });
+    const tabBtn = (name, label, subEntry = null) => {
+      const cls = "lib-subtab" + (name ? " lib-subtab-child" : " lib-subtab-main") + (name === cur ? " on" : "") + (subEntry?.locked ? " locked" : "");
+      const b = button("", cls, () => {
+        if (b.dataset.dragged) return;
+        subTab[x.id] = name;
+        removingSub = null;
+        render();
+      });
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", String(name === cur));
       b.dataset.sub = name;
-      if (name && subDrafts[x.id]?.[name] !== undefined && subDrafts[x.id][name] !== subs.find((s) => s.name === name)?.text) b.classList.add("unsaved");
-      b.title = name || "AGENTS.md";
+      if (!name) b.append(svg(GLYPH.doc, 12, 1.6));
+      else if (subEntry?.locked) b.append(svg(GLYPH.lock, 11, 1.6));
+      b.append(el("span", "", label));
+      if (name && !subEntry?.locked && subDrafts[x.id]?.[name] !== undefined && subDrafts[x.id][name] !== subEntry?.text) b.classList.add("unsaved");
+      b.title = name ? name + " · " + t("Drag to reorder sub-rules · right-click to lock or remove") : "AGENTS.md";
       return b;
     };
     bar.append(tabBtn("", t("Main rule")));
-    for (const s of subs) bar.append(tabBtn(s.name, subLabel(s.name)));
+    // Hierarchy connector separating the root main rule from its child sub-rules.
+    const sep = el("span", "lib-subsep");
+    sep.setAttribute("aria-hidden", "true");
+    sep.append(svg("M6 4.5 9.5 8 6 11.5", 11, 1.6));
+    bar.append(sep);
+    const kids = el("div", "lib-subchildren");
+    subs.forEach((s, idx) => {
+      const b = tabBtn(s.name, subLabel(s.name), s);
+      b.addEventListener("pointerdown", (e) => dragSubTab(e, b, kids, x, subs));
+      b.addEventListener("keydown", (e) => {
+        if (!e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        moveSubOrder(x, subs, idx, idx + (e.key === "ArrowLeft" ? -1 : 1));
+      });
+      b.oncontextmenu = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const again = agentMenu?.anchor === b;
+        closeAgentMenu();
+        closeProtoMenu();
+        if (again) return;
+        openRowMenu(b, [
+          { name: s.locked ? t("Unlock sub-rule") : t("Lock sub-rule"), literal: true, icon: s.locked ? GLYPH.unlock : GLYPH.lock, run: () => toggleSubLock(x, s) },
+          {
+            name: t("Rename"), literal: true, icon: GLYPH.edit, off: !!s.locked,
+            why: s.locked ? t("Unlock it first to rename or remove") : "",
+            run: () => {
+              subTab[x.id] = s.name;
+              removingSub = null;
+              render();
+              queueMicrotask(() => { const inp = page.querySelector(`input.lib-subname[data-lib="subname:${CSS.escape(x.id)}:${CSS.escape(s.name)}"]`); inp?.focus(); inp?.select(); });
+            },
+          },
+          {
+            name: t("Remove sub-rule"), literal: true, icon: GLYPH.trash, sep: true, off: !!s.locked,
+            why: s.locked ? t("Unlock it first to rename or remove") : "",
+            run: () => removeSubConfirm(x, s.name),
+          },
+        ], { x: e.clientX, y: e.clientY });
+      };
+      kids.append(b);
+    });
     if (addingSub === x.id) {
+      const wrap = el("span", "lib-subnew-wrap");
+      wrap.append(el("span", "lib-subnew-lbl", t("New sub-rule")));
       const nm = input("", t("Name, e.g. testing"));
       nm.dataset.lib = "newsub:" + x.id;
       nm.className = "lib-setname lib-subnew";
+      let done = false;
+      const cancel = () => {
+        if (done) return;
+        done = true;
+        addingSub = null;
+        render();
+      };
       const add = async () => {
+        if (done) return;
         const name = nm.value.trim();
-        if (!name) return;
+        if (!name) { cancel(); return; }
+        done = true;
         const had = new Set(subs.map((s) => s.name));
         if (await change("instructions/save", withDrafts({ subAdd: { set: x.id, name, text: "" } }), t("{name} added — link it from the main rule", { name: subLabel(name) }))) {
           dropDrafts();
@@ -4297,28 +4468,45 @@ magpie.plugin("library", (ctx) => {
           const made = (setOf(x.id)?.subs || []).find((s) => !had.has(s.name));
           if (made) subTab[x.id] = made.name;
           render();
+        } else {
+          done = false;
+          if (nm.isConnected) nm.focus();
         }
       };
-      nm.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") add(); else if (e.key === "Escape") { addingSub = null; render(); } };
-      nm.onblur = () => { if (!nm.value.trim() && addingSub === x.id) { addingSub = null; render(); } };
+      const okBtn = button(t("Add"), "primary lib-subnew-ok", add);
+      okBtn.onmousedown = (e) => e.preventDefault();
+      const cancelBtn = button(t("Cancel"), "action lib-subnew-cancel", cancel);
+      cancelBtn.onmousedown = (e) => e.preventDefault();
+      nm.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); add(); } else if (e.key === "Escape") { e.preventDefault(); cancel(); } };
+      nm.onblur = () => {
+        if (done || addingSub !== x.id) return;
+        if (nm.value.trim()) add();
+        else cancel();
+      };
       queueMicrotask(() => nm.focus());
-      bar.append(nm);
+      wrap.append(nm, okBtn, cancelBtn);
+      kids.append(wrap);
     } else {
       const plus = button("+", "lib-subtab lib-subplus", () => { addingSub = x.id; render(); });
       plus.title = t("New sub-rule");
       plus.setAttribute("aria-label", plus.title);
-      bar.append(plus);
+      kids.append(plus);
     }
+    bar.append(kids);
     return bar;
   }
   // a sub-rule's path, renamed or moved into a folder where it is typed:
   // the links to it follow
-  function subNameRow(x, cur) {
+  function subNameRow(x, sub) {
+    const cur = sub.name;
+    const row = el("div", "lib-subnamerow");
     const nm = input(cur, t("Name"));
     nm.dataset.lib = "subname:" + x.id + ":" + cur;
     nm.className = "lib-setname lib-subname";
-    nm.title = t("Renaming it, or moving it into a folder with /, rewrites the links to it");
+    nm.disabled = !!sub.locked;
+    nm.title = sub.locked ? t("This sub-rule is locked — unlock it from its tab menu to edit, rename or remove") : t("Renaming it, or moving it into a folder with /, rewrites the links to it");
     const move = async () => {
+      if (sub.locked) return;
       const v = nm.value.trim();
       if (!v || v === cur || v + ".md" === cur) { nm.value = cur; return; }
       const had = new Set((x.subs || []).map((s) => s.name));
@@ -4331,16 +4519,25 @@ magpie.plugin("library", (ctx) => {
     };
     nm.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") nm.blur(); else if (e.key === "Escape") { nm.value = cur; nm.blur(); } };
     nm.onblur = move;
-    return nm;
+    row.append(nm);
+    if (sub.locked) {
+      const unlock = button("", "action lib-subunlock", () => toggleSubLock(x, sub));
+      unlock.append(svg(GLYPH.unlock, 12, 1.6), el("span", "", t("Unlock sub-rule")));
+      unlock.title = t("This sub-rule is locked — unlock it from its tab menu to edit, rename or remove");
+      row.append(unlock);
+    }
+    return row;
   }
   // a link to another file of the set, at the cursor: the text selected is
   // what it reads, else the file's name
   function insertSubLink(x, subs, cur, ta, anchor) {
+    if (cur && subs.find((s) => s.name === cur)?.locked) return;
     const at = [ta.selectionStart, ta.selectionEnd];
     const opts = [];
-    if (cur) opts.push({ v: "", name: t("Main rule"), literalName: true, note: "AGENTS.md" });
+    if (cur) opts.push({ v: "", name: t("Main rule"), literalName: true, note: "AGENTS.md (auto-adapts per agent)" });
     for (const s of subs) if (s.name !== cur) opts.push({ v: s.name, name: subLabel(s.name), literalName: true, note: "" });
     if (!opts.length) return;
+    const title = !cur ? "Link sub-rule" : subs.length > 1 ? "Link main / sub-rule" : "Link main rule";
     openProtoMenu(anchor, opts, null, (v) => {
       const target = v ? relLink(cur, v) : relLink(cur, "AGENTS.md");
       const sel = ta.value.slice(at[0], at[1]);
@@ -4348,7 +4545,7 @@ magpie.plugin("library", (ctx) => {
       ta.focus();
       ta.setRangeText("[" + label + "](" + target + ")", at[0], at[1], "end");
       ta.dispatchEvent(new Event("input"));
-    }, "Link sub-rule");
+    }, title);
   }
 
   function newSetRow() {

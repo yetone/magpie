@@ -147,6 +147,7 @@ func Collect() (*Bundle, error) {
 		b.Instructions.Sets[i].File = ""
 		b.Instructions.Sets[i].Agents = slices.Clone(b.Instructions.Sets[i].Agents)
 		b.Instructions.Sets[i].Subs = slices.Clone(b.Instructions.Sets[i].Subs)
+		b.Instructions.Sets[i].SubLocked = slices.Clone(b.Instructions.Sets[i].SubLocked)
 	}
 	for _, s := range l.sets() {
 		if text := setText(l.textPath(s.ID)); text != "" {
@@ -402,6 +403,11 @@ func (b *Bundle) check() error {
 		for _, n := range s.Subs {
 			if c, err := checkSubName(n); err != nil || c != n {
 				return fmt.Errorf("set %q: sub-rule %q isn't one", s.ID, n)
+			}
+		}
+		for _, n := range s.SubLocked {
+			if !slices.Contains(s.Subs, n) {
+				return fmt.Errorf("set %q: locked sub-rule %q isn't in subs", s.ID, n)
 			}
 		}
 	}
@@ -911,6 +917,7 @@ func Put(b *Bundle) (*Result, error) {
 		for i := range l.Instructions.Sets {
 			l.Instructions.Sets[i].Agents = slices.Clone(l.Instructions.Sets[i].Agents)
 			l.Instructions.Sets[i].Subs = slices.Clone(l.Instructions.Sets[i].Subs)
+			l.Instructions.Sets[i].SubLocked = slices.Clone(l.Instructions.Sets[i].SubLocked)
 		}
 		// a bundle from a magpie before each set had a switch: its Active
 		// set is the one on, for every agent, as it was there
