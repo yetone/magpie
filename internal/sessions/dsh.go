@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -41,13 +42,68 @@ import (
 // inherited. They count where they were first written. dsh has no command
 // that picks up a session by its id.
 
-// DshDir is dsh's folder: $DSH_HOME, else ~/.dsh.
+// DshDir is dsh's folder: $DSH_HOME, else the custom data directory chosen in
+// DSH NEXT (<appData>/DSH NEXT/home/desktop-next-location.json) or DSH Desktop
+// (<appData>/DSH Desktop/data-directory/state.json), else $DSH_DESKTOP_NEXT_HOME,
+// else ~/.dsh (#10954).
 func DshDir() string {
-	if d := appdir.Getenv("DSH_HOME"); d != "" {
-		return expandHome(d)
-	}
 	home, _ := os.UserHomeDir()
+	return DshDirIn(runtime.GOOS, home, PIDesktopAppData(runtime.GOOS, home), appdir.Getenv)
+}
+
+// DshDirIn resolves dsh's data directory for goos, home, Electron's appData
+// folder, and getenv. Matches DSH NEXT's dsh-desktop-next/src/data-directory.ts
+// (desktop-next-location.json, then DSH_DESKTOP_NEXT_HOME) and DSH Desktop's
+// dsh-plugin-desktop/src/desktop-data-directory.ts (data-directory/state.json),
+// while honoring an explicit DSH_HOME first (#10954).
+func DshDirIn(goos, home, appData string, getenv func(string) string) string {
+	if getenv == nil {
+		getenv = appdir.Getenv
+	}
+	if d := strings.TrimSpace(getenv("DSH_HOME")); d != "" {
+		return expandHomeFor(home, d)
+	}
+	if appData != "" {
+		// DSH NEXT: <appData>/DSH NEXT/home/desktop-next-location.json -> {"home": "<abs>"}
+		if b, err := os.ReadFile(filepath.Join(appData, "DSH NEXT", "home", "desktop-next-location.json")); err == nil {
+			var loc struct {
+				Home string `json:"home"`
+			}
+			if json.Unmarshal(b, &loc) == nil && piDesktopAbs(goos, loc.Home) {
+				if goos == runtime.GOOS {
+					return filepath.Clean(loc.Home)
+				}
+				return loc.Home
+			}
+		}
+		// DSH Desktop (stable): <appData>/DSH Desktop/data-directory/state.json -> {"version":1,"activeHome":"<abs>"}
+		if b, err := os.ReadFile(filepath.Join(appData, "DSH Desktop", "data-directory", "state.json")); err == nil {
+			var st struct {
+				Version    int    `json:"version"`
+				ActiveHome string `json:"activeHome"`
+			}
+			if json.Unmarshal(b, &st) == nil && st.Version == 1 && piDesktopAbs(goos, st.ActiveHome) {
+				if goos == runtime.GOOS {
+					return filepath.Clean(st.ActiveHome)
+				}
+				return st.ActiveHome
+			}
+		}
+	}
+	if d := strings.TrimSpace(getenv("DSH_DESKTOP_NEXT_HOME")); d != "" {
+		return expandHomeFor(home, d)
+	}
 	return filepath.Join(home, ".dsh")
+}
+
+func expandHomeFor(home, p string) string {
+	if p == "~" && home != "" {
+		return home
+	}
+	if (strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`)) && home != "" {
+		return filepath.Join(home, p[2:])
+	}
+	return p
 }
 
 // session.jsonl, session.v3.jsonl.zstd, …

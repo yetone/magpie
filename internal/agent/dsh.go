@@ -58,6 +58,7 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/sessions"
 )
 
 const dshMark = "# magpie"
@@ -108,8 +109,12 @@ func dshIn(at place) *Agent { return dshAt(at) }
 // dshAt is DeepSeek Harness with its home at at.home, reaching the gateway
 // as at does. A distro's DSH_HOME can't be read, so there it is ~/.dsh.
 func dshAt(at place) *Agent {
-	dir := at.getenv("DSH_HOME")
-	if dir == "" {
+	var dir string
+	if at.spell == nil && !at.gen {
+		dir = sessions.DshDirIn(runtime.GOOS, at.home, sessions.PIDesktopAppData(runtime.GOOS, at.home), at.getenv)
+	} else if d := at.getenv("DSH_HOME"); d != "" {
+		dir = d
+	} else {
 		dir = at.join(".dsh")
 	}
 	if at.gen {
@@ -4184,16 +4189,10 @@ func dshWriteError(err error) string {
 	return err.Error()
 }
 
-// dshHome is where dsh keeps its profiles: $DSH_HOME, or ~/.dsh.
+// dshHome is where dsh keeps its profiles: $DSH_HOME, DSH NEXT / DSH Desktop's
+// chosen data directory, $DSH_DESKTOP_NEXT_HOME, or ~/.dsh (#10954).
 func dshHome() string {
-	if dir := appdir.Getenv("DSH_HOME"); dir != "" {
-		return dir
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(home, ".dsh")
+	return sessions.DshDir()
 }
 
 // dshMove moves a profile magpie wired by taking over dsh's DeepSeek row
