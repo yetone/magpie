@@ -167,18 +167,22 @@ func direct(p Period, now time.Time, rows []Row) Summary {
 
 func mergeDirect(gw Summary, p Period, now time.Time, rows []Row, n int) Summary {
 	from, until := p.Since(now), p.Until(now)
-	var kept []Row
+	// the rows are read where they lie: a copy of those in the period was
+	// as large as the whole history on All, at every poll
+	merged := func(r *Row) bool {
+		return r.Source == "log" && !r.IsRejected() && !r.Time.Before(from) && !after(until, r.Time)
+	}
 	var firstDirect time.Time
-	for _, r := range rows {
-		if r.Source != "log" || r.IsRejected() || r.Time.Before(from) || after(until, r.Time) {
-			continue
-		}
-		kept = append(kept, r)
-		if firstDirect.IsZero() || r.Time.Before(firstDirect) {
-			firstDirect = r.Time
+	some := false
+	for i := range rows {
+		if r := &rows[i]; merged(r) {
+			some = true
+			if firstDirect.IsZero() || r.Time.Before(firstDirect) {
+				firstDirect = r.Time
+			}
 		}
 	}
-	if len(kept) == 0 {
+	if !some {
 		return gw
 	}
 
@@ -216,18 +220,46 @@ func mergeDirect(gw Summary, p Period, now time.Time, rows []Row, n int) Summary
 		cp := g
 		sessions[cp.Agent+"|"+cp.ID] = &cp
 	}
+	// a Group is made only for a key not seen yet: taking g's address made
+	// one on the heap for every row and every list
 	put := func(m map[string]*Group, k string, g Group, r Row) bool {
-		added := m[k] == nil
+		p := m[k]
+		added := p == nil
 		if added {
-			m[k] = &g
+			p = new(Group)
+			*p = g
+			m[k] = p
 		}
-		m[k].addRow(r)
+		p.addRow(r)
 		return added
 	}
 
 	alias := provider.UsageAlias()
 	extraSessions := 0
-	for _, r := range kept {
+	// the account and session keys are built in kb and looked up as they are
+	// (m[string(kb)] makes no string); one is kept only for a new key
+	var kb []byte
+	putKey := func(m map[string]*Group, a string, sep byte, b string, r *Row, g Group) bool {
+		kb = append(append(append(kb[:0], a...), sep), b...)
+		p := m[string(kb)]
+		added := p == nil
+		if added {
+			k := string(kb)
+			if g.ID == "" {
+				g.ID = k
+			}
+			p = new(Group)
+			*p = g
+			m[k] = p
+		}
+		p.addRow(*r)
+		return added
+	}
+	for k := range rows {
+		if !merged(&rows[k]) {
+			continue
+		}
+		r := rows[k]
 		s.Totals.addRow(r)
 		t := r.Time.In(now.Location())
 		if i := bucketIndex(s.Bucket, s.Since, t); i >= 0 && i < len(s.Series) {
@@ -241,10 +273,10 @@ func mergeDirect(gw Summary, p Period, now time.Time, rows []Row, n int) Summary
 		key, model := pickedKey(r.Provider, r.Model, r.Served, alias)
 		put(models, key, Group{ID: key, Provider: r.Provider, Model: model}, r)
 		if who := r.Account(); who != "" {
-			put(accounts, r.Provider+"@"+who, Group{ID: r.Provider + "@" + who, Provider: r.Provider, Account: who}, r)
+			putKey(accounts, r.Provider, '@', who, &r, Group{Provider: r.Provider, Account: who})
 		}
 		if r.Session != "" {
-			if put(sessions, id+"|"+r.Session, Group{ID: r.Session, Agent: id}, r) {
+			if putKey(sessions, id, '|', r.Session, &r, Group{ID: r.Session, Agent: id}) {
 				extraSessions++
 			}
 		}
