@@ -72,8 +72,19 @@ function server(lang, posts) {
 }
 
 const scrolled = (page) => page.evaluate(() => [window.scrollX, window.scrollY, ...[...document.querySelectorAll("*")].filter((e) => e.scrollTop || e.scrollLeft).map((e) => `${e.className}:${e.scrollTop},${e.scrollLeft}`)].join(" "));
+const boxOf = async (page, loc) => {
+  // The Library draws again as its reads settle; wait for visibility and retry
+  // if boundingBox() returns null between redraws (#10963).
+  await loc.waitFor({ state: "visible" });
+  for (let i = 0; i < 40; i++) {
+    const b = await loc.boundingBox().catch(() => null);
+    if (b) return b;
+    await page.waitForTimeout(50);
+  }
+  throw new Error("element never had a bounding box: " + loc);
+};
 const press = async (page, loc) => {
-  const b = await loc.boundingBox();
+  const b = await boxOf(page, loc);
   await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
 };
 
@@ -136,7 +147,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal((await item("api").locator(".pm-note").textContent()).trim(), w.replaced);
         assert.equal((await item("web").locator(".pm-note").textContent()).trim(), "");
         // the menu and its notes stay inside the window
-        const mb = await menu.boundingBox();
+        const mb = await boxOf(page, menu);
         assert.ok(mb.x >= 0 && mb.x + mb.width <= width + 0.5, `menu at ${mb.x}+${mb.width} of ${width}`);
         await press(page, item("api"));
         await press(page, item("web"));
@@ -145,8 +156,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction((s) => document.querySelector("#status").textContent.trim() === s, w.shared);
         assert.deepEqual(posts, [{ dir: APP, with: [API, WEB] }]);
         await page.waitForFunction((s) => document.querySelector("#view-library .lib-project .lib-projinstr-with")?.textContent.trim() === s, w.also);
-        const pb = await card("app").locator(".lib-projinstr-with").boundingBox();
-        const cb = await card("app").boundingBox();
+        const pb = await boxOf(page, card("app").locator(".lib-projinstr-with"));
+        const cb = await boxOf(page, card("app"));
         assert.ok(pb.x + pb.width <= cb.x + cb.width + 0.5, "the button stays inside its card");
 
         // typed in app, it is in api's open card too; Save sends it once
