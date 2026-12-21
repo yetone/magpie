@@ -154,6 +154,8 @@ type wbLine struct {
 	AITitle      string          `json:"aiTitle"`
 	CustomTitle  string          `json:"customTitle"`
 	Content      json.RawMessage `json:"content"`
+	Name         string          `json:"name"`
+	Arguments    json.RawMessage `json:"arguments"`
 	ProviderData struct {
 		MessageID    string `json:"messageId"`
 		Model        string `json:"model"`
@@ -172,18 +174,21 @@ type wbLine struct {
 }
 
 var (
-	wbUsage = []byte(`"usage"`)
-	wbTitle = []byte(`-title"`)
-	wbUser  = []byte(`"role":"user"`)
-	wbCwd   = []byte(`"cwd":"`)
-	wbScene = lazyre.New(`^@[\w-]+:\S*$`)
+	wbUsage     = []byte(`"usage"`)
+	wbTitle     = []byte(`-title"`)
+	wbUser      = []byte(`"role":"user"`)
+	wbAssistant = []byte(`"role":"assistant"`)
+	wbToolCall  = []byte(`"type":"function_call"`)
+	wbCwd       = []byte(`"cwd":"`)
+	wbScene     = lazyre.New(`^@[\w-]+:\S*$`)
 )
 
 func workbuddyLine(s *state, b []byte, main bool) {
 	at := numTS(b)
 	s.saw(at, main)
 	want := bytes.Contains(b, wbUsage) ||
-		main && (bytes.Contains(b, wbTitle) || s.more().First == "" && bytes.Contains(b, wbUser)) ||
+		bytes.Contains(b, wbToolCall) ||
+		main && (bytes.Contains(b, wbTitle) || bytes.Contains(b, wbUser) || bytes.Contains(b, wbAssistant)) ||
 		s.Cwd == "" && bytes.Contains(b, wbCwd)
 	if !want {
 		return
@@ -202,6 +207,18 @@ func workbuddyLine(s *state, b []byte, main bool) {
 	if m := cmp.Or(p.Model, p.RequestModel); m != "" {
 		s.Model = m // the model in use, for a usage that names none
 	}
+	countReply := func() {
+		if !main {
+			return
+		}
+		if id := p.MessageID; id != "" {
+			if s.more().ReplyMsg == id {
+				return
+			}
+			s.own().ReplyMsg = id
+		}
+		s.day(dateOf(at)).Replies++
+	}
 	switch l.Type {
 	case "custom-title":
 		// named by the user: before the one WorkBuddy made
@@ -213,9 +230,19 @@ func workbuddyLine(s *state, b []byte, main bool) {
 			s.own().Named = title(l.AITitle)
 		}
 	case "message":
-		if main && l.Role == "user" && s.more().First == "" {
-			s.own().First = wbPrompt(l.Content)
+		if main && l.Role == "user" {
+			if prompt := wbPrompt(l.Content); prompt != "" {
+				s.day(dateOf(at)).Prompts++
+				if s.more().First == "" {
+					s.own().First = prompt
+				}
+			}
+		} else if main && l.Role == "assistant" {
+			countReply()
 		}
+	case "function_call":
+		s.tool(at, l.Name, wbSkill(l.Name, l.Arguments))
+		countReply()
 	}
 	u := p.Usage
 	if u == nil {
@@ -280,6 +307,39 @@ func wbPrompt(content json.RawMessage) string {
 		}
 	}
 	return title(strings.Join(parts, " "))
+}
+
+// wbSkill is the skill a WorkBuddy, WorkBuddy AI or CodeBuddy Code
+// function_call calls up: the Skill tool's skill (or name) argument, or a
+// Read of a SKILL.md through magpie's skill router (routedSkill).
+func wbSkill(name string, raw json.RawMessage) string {
+	isSkill := strings.EqualFold(name, "skill")
+	isRead := strings.EqualFold(name, "read") || strings.EqualFold(name, "read_file")
+	if !isSkill && !isRead || len(raw) == 0 {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		raw = json.RawMessage(s)
+	}
+	if isSkill {
+		var a struct {
+			Skill string `json:"skill"`
+			Name  string `json:"name"`
+		}
+		if json.Unmarshal(raw, &a) != nil {
+			return ""
+		}
+		return strings.TrimSpace(cmp.Or(a.Skill, a.Name))
+	}
+	var a struct {
+		FilePath string `json:"file_path"`
+		Path     string `json:"path"`
+	}
+	if json.Unmarshal(raw, &a) != nil {
+		return ""
+	}
+	return routedSkill(cmp.Or(a.FilePath, a.Path))
 }
 
 // workbuddyMeta fills in a session's cwd from its meta file, for the lines

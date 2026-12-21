@@ -1979,7 +1979,12 @@ name, and read once as WorkBuddy's when it is a link to `~/.workbuddy`:
 Code's (#1779; its sessions are on the Sessions page too, from the same
 `projects/<cwd>/<id>.jsonl` files read as WorkBuddy's, resumed with
 `codebuddy --resume <id>` and deletable, #2657: `TestCodeBuddy`,
-`TestCodeBuddySessionsListedUnderTheirName`), MiniMax Code's (#1605), Kimi Code's (#1607,
+`TestCodeBuddySessionsListedUnderTheirName`; `workbuddyLine` counts
+`Prompts` via `wbPrompt`, `Replies` deduplicated by
+`providerData.messageId` via `StateMore.ReplyMsg` across multi-line and
+pure tool-call turns, `function_call` tool calls including subagents,
+and `Skills` from the `Skill` tool and routed `Read` calls via
+`routedSkill`, #10987: `TestWorkBuddyToolsAndSkills`), MiniMax Code's (#1605), Kimi Code's (#1607,
 [`calls_kimi.go`](../../internal/sessions/calls_kimi.go)) and Pi's,
 Raft's Pi agents' and omp's, here and in WSL (#1951,
 [`calls_pi.go`](../../internal/sessions/calls_pi.go)), and Qoder's and
