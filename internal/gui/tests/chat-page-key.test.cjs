@@ -205,6 +205,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const line = await dialog.locator(".cell-_85c1b").evaluateAll((cs) => cs.map((c) => getComputedStyle(c).boxShadow));
       assert.notEqual(line[1], "none", "the cell after the key's keeps its line");
       assert.deepEqual(sent, [], "nothing went out without a key");
+
+      // the gateway key typed (GeorgeGogoC on X opened the page from
+      // another computer): the model picker reads the models with it
+      await dialog.locator(".apiKey-_85c1b input").fill("sk-magpie-lan");
+      await dialog.locator(".apiKey-_85c1b .confirm-_85c1b").click();
+      await page.locator("#magpie-model .mm-btn").waitFor();
+      assert.deepEqual(sent[0], ["models", "sk-magpie-lan"], "the model picker reads the models with the typed key");
       assert.deepEqual(errors, []);
     });
   }

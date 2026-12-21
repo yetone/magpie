@@ -279,6 +279,19 @@ function gatewaySkewLine(list) {
   box.replaceChildren(card);
 }
 
+// openChatPage opens the gateway's chat page in the browser of whoever
+// looks at this page. On a page another computer opened (remotePage: the
+// app's Browser access, magpie web, the Docker image), 127.0.0.1 is that
+// computer's own, which has no magpie (GeorgeGogoC on X). Shared, the page
+// opens at the address this one was opened at (gwShown: pageAt), whose
+// port hands the chat page to the gateway, which asks a gateway key there.
+// Not shared, no address of magpie's answers that computer's browser, so
+// nothing opens and the line says to share it, on the switch below.
+function openChatPage(g) {
+  if (remotePage && !g.lan) return status(t("Another computer opens the chat page only while magpie is shared: choose Local network below"), "err");
+  return api("open", { url: gwShown(g) + "/deepseek-chat/" }).catch(statusErr);
+}
+
 // The status card: the gateway's mark, its state and what it does, and the
 // button that fixes what stands in its way.
 const GW_GLYPH = '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="5" rx="1.5"/><rect x="3" y="11" width="14" height="5" rx="1.5"/></g><circle class="led" cx="6.2" cy="6.5" r="1.1"/><circle class="led" cx="6.2" cy="13.5" r="1.1"/></svg>';
@@ -322,8 +335,7 @@ function renderGateway() {
   const fix = gatewayFixButton(g, older);
   if (g.running && !older && !g.paused) {
     const chat = el("button", "text action gw-chat", t("Chat page"));
-    const url = gwShown(g) + "/deepseek-chat/";
-    chat.onclick = () => api("open", { url }).catch(statusErr);
+    chat.onclick = () => openChatPage(g);
     // the two together, so a narrow card wraps them as one
     const acts = el("span", "gw-acts");
     acts.append(chat);
