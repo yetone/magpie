@@ -225,6 +225,7 @@ window.modelActs = function (c, p, id, { apis, apiNow, draw, setImages }) {
   // agent or app that asks magpie by provider/model (ywxzm03 on X, #9993)
   const full = p.id + "/" + id;
   acts.push({ name: "Copy full ID", icon: COPY_ICON, tip: full, run: () => copy(full, full, null, t("Full ID {model} copied", { model: full })) });
+  if (groupsOn()) acts.push(groupAct(c, p, id, draw));
   if (apis.length && (!decides || apiNow(id) === "decide")) {
     const now = apiNow(id);
     acts.push({ name: now ? t("Asked on {api}…", { api: apiLabel(now) }) : t("Asked on: Auto…"), icon: "M2.5 5h11M2.5 11h11M10.5 2.5 13.5 5l-3 2.5M5.5 8.5 2.5 11l3 2.5", tip: t("Pick the API this model is asked on"), run: () => modelAPIPick(c, p, id, apis, apiNow, draw) });
@@ -241,6 +242,46 @@ window.modelActs = function (c, p, id, { apis, apiNow, draw, setImages }) {
   acts.push({ name: "Model settings…", icon: "M2.5 4.5h11M2.5 11.5h11M5.5 2.5v4M10.5 9.5v4", run: () => editorModels.open(c, id).catch(statusErr) });
   return acts;
 };
+
+// groupAct: a model chip's Add to routing group… (Echio233 on X: from the
+// provider's list, rather than finding the model again in Routing's
+// picker). It lists the routing groups of the user's that can take the
+// model (routingGroupsFor, the Routing page's own reading), those that
+// have it ticked and off; a pick saves that group as Routing saves an
+// added model (routingAddMember), and New routing group… opens Routing's
+// editor with it, as Make a routing group of it does. Off while Routing
+// or its groups are switched off (Plugins › Built-in).
+const GROUP_ICON = "M2.5 2.5h4v4h-4zM9.5 2.5h4v4h-4zM2.5 9.5h4v4h-4zM11.5 9.5v4M9.5 11.5h4";
+const groupsOn = () => !!window.routingAddMember && !featuresOff.has("routing") && !featuresOff.has("groups");
+function groupAct(c, p, id, draw) {
+  const full = p.id + "/" + id;
+  return { name: "Add to routing group…", icon: GROUP_ICON, run: () => addToGroup(c, p, id, full, draw).catch(statusErr) };
+}
+async function addToGroup(c, p, id, full, draw) {
+  const got = await window.routingGroupsFor(full);
+  if (!got) return status(t("Couldn't read the routing groups"), "err");
+  if (!got.offered) return status(t("Pick {model} and save first, then add it to a routing group", { model: id }), "warn");
+  const NEW = "\x01new";
+  const opts = [...got.groups.map((g) => ({ v: g.id, name: g.name, literalName: true, ticked: g.has, off: g.has })),
+    { v: NEW, name: "New routing group…" }];
+  // anchored on the chip whose menu it came from, as Asked on… is
+  if (!c.isConnected) return;
+  openProtoMenu(c, opts, null, async (v, ev) => {
+    if (v === NEW) {
+      if (mode !== "window") api("window/main?view=groups&newgroup=" + encodeURIComponent(full), {}).catch(statusErr);
+      else window.newGroupWith?.(full, "", ev);
+      return;
+    }
+    const g = got.groups.find((x) => x.id === v);
+    if (!g || g.has) return;
+    if (!(await window.routingAddMember(v, full, t("{model} added to {group}", { model: id, group: g.name })))) return;
+    // the editor's own word on groups (In no routing group…) until the
+    // providers are read again
+    const gs = (p.groups ||= {})[id] ||= [];
+    if (!gs.includes("group/" + v)) gs.push("group/" + v);
+    draw();
+  }, "Add to routing group", "model-group-menu");
+}
 
 // modelProxyPick: the way one model's requests go out (rigentei on X: a
 // vendor's model only some regions are served), over its provider's:
@@ -295,6 +336,9 @@ function mediaActs(c, p, id, kind, tag) {
     acts.push(ed.noTest ? { name: "Test this model", icon: PLAY_ICON, off: true, why: ed.noTest, run() {} } : { name: "Test this model", icon: PLAY_ICON, run: () => ed.test(id) });
   }
   acts.push({ name: "Copy model ID", icon: COPY_ICON, tip: id, run: () => copy(id, id, null, t("Model ID {model} copied", { model: id })) });
+  // an image model joins a group as a chat model does: Routing's Add a
+  // model offers it beside them
+  if (kind === "image" && groupsOn()) acts.push(groupAct(c, p, id, () => ed?.draw?.()));
   if (tag) acts.push(kindAct(c, p, id, tag));
   return acts;
 }

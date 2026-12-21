@@ -156,12 +156,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await open("Solo");
       await rclick(chip("solo-1"));
       await rowMenu.waitFor();
-      // its test, Copy model ID (81879b90) and its full id (#9993), image
-      // input, its proxy and Model settings… (jwaitq on Discord), no API
-      // to pick
+      // its test, Copy model ID (81879b90) and its full id (#9993), Add to
+      // routing group… (Echio233 on X), image input, its proxy and Model
+      // settings… (jwaitq on Discord), no API to pick
       assert.deepEqual(await rowMenu.getByRole("menuitem").allTextContents(), lang === "en"
-        ? ["Test this model", "Copy model ID", "Copy full ID", "Turn on image input", "Proxy: Provider's proxy…", "Model settings…"]
-        : ["测试此模型", "复制模型 ID", "复制完整 ID", "开启图片输入", "代理：供应商代理…", "模型设置…"]);
+        ? ["Test this model", "Copy model ID", "Copy full ID", "Add to routing group…", "Turn on image input", "Proxy: Provider's proxy…", "Model settings…"]
+        : ["测试此模型", "复制模型 ID", "复制完整 ID", "添加到路由组…", "开启图片输入", "代理：供应商代理…", "模型设置…"]);
       assert.equal(await rowMenu.getByRole("menuitem", { name: /Asked on|协议/ }).count(), 0, "no API to pick");
       assert.deepEqual(errors, []);
     });

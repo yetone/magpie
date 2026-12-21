@@ -2210,6 +2210,21 @@ The page's New group goes through `newGroup`, which asks before replacing a
 dirty group draft; Cancel retains the draft and Discard opens the new editor.
 `newGroupWith` applies the same guard when creating a group from a model and
 waits for `show("groups")` to accept navigation before creating its draft.
+A provider editor's model chip (a chat model's, and an image model's) puts
+its model in a group from its right-click, *Add to routing group…*
+(Echio233 on X; `groupAct` in [`modelorder.js`](../../internal/gui/assets/modelorder.js)).
+It reads the groups again (`routingGroupsFor`) and lists, in the app's
+menu, the user's own groups whose Add a model would offer that model:
+decision models to groups of decision models, the others to the rest,
+empty groups to both; found and hidden groups are left out. A group that
+has the model already, named, at a level, on an account or by a pattern,
+is ticked and off. A pick saves the group through `groups/save` as a
+change made outside the editor does (`savedOf`, the model's full id after
+the named members; `routingAddMember`, which asks first when that group's
+editor has changes of its own). *New routing group…* goes through
+`newGroupWith` or the window's `newgroup=`, as *Make a routing group of*
+does. A model no group can take (not picked and saved) gets a line in the
+footer instead of a menu. `model-add-to-group.test.cjs`.
 Live, the Routing page's card (its head, story and context window) tells of
 one request, `cur`, chosen by `told()` in `plugins/routing/client.js`: it
 stays on the request it tells of until that one is done, then goes to the

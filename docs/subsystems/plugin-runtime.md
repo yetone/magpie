@@ -150,10 +150,12 @@ as" (#3897).
   are gone. Its tab in the tray panel and the panel's section are marked
   `data-feature="routing"`. What other pages use of it is still on
   `window` (`openRoute` for context.js; `kindName`, `swapWhy` and
-  `routedWhy` for Usage's Requests; `newGroupWith` for Providers;
-  `panelRoutingShown` for the panel). With the plugin off, what leads to
+  `routedWhy` for Usage's Requests; `newGroupWith`, `routingGroupsFor`
+  and `routingAddMember` for Providers; `panelRoutingShown` for the
+  panel). With the plugin off, what leads to
   the page goes with it: the nav and panel tabs, the guide's Open Routing,
-  Providers' "Make a routing group of …" (`data-feature="routing"`), the
+  Providers' "Make a routing group of …" (`data-feature="routing"`) and a
+  model chip's "Add to routing group…" (`groupsOn` in `modelorder.js`), the
   Usage list's View routing and its time as a link, and the context card's
   Latest request; a panel left on its Routing tab shows Agents.
 - **Usage** (`plugins/usage`, `Client: i18n.js, client.js, page.js`):

@@ -77,7 +77,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.on("pageerror", (e) => errors.push(e.message));
         const copies = [], tests = [];
         await page.route("**/*", serve(lang, copies, tests));
-        const TEST = say(lang, "Test this model"), COPY = say(lang, "Copy model ID");
+        const TEST = say(lang, "Test this model"), COPY = say(lang, "Copy model ID"), GROUP = say(lang, "Add to routing group…");
         const menu = page.locator(".pop.row-menu");
         const chip = (id) => page.locator(".editor .mchip", { hasText: id }).first();
         const until = async (f) => { for (let i = 0; i < 60 && !f(); i++) await page.waitForTimeout(50); };
@@ -91,7 +91,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await rclick(chip(id));
           await menu.waitFor();
           const names = await menu.getByRole("menuitem").allTextContents();
-          assert.deepEqual(names, tests_ ? [TEST, COPY] : [COPY], `${id}: ${names}`);
+          // an image model joins a routing group as a chat model does
+          assert.deepEqual(names, [...(tests_ ? [TEST] : []), COPY, ...(id === "gpt-image-1" ? [GROUP] : [])], `${id}: ${names}`);
           const n = copies.length;
           await menu.getByRole("menuitem", { name: COPY, exact: true }).click();
           await until(() => copies.length > n);

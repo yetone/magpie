@@ -15869,6 +15869,37 @@ function routingPage(part) {
     if (ed && window.scrollOnPurpose?.(ev)) ed.scrollIntoView({ block: "center", behavior: "smooth" });
     ed?.querySelector("input")?.focus({ preventScroll: true });
   };
+  // routingGroupsFor: the user's own routing groups a provider's model
+  // chip can put its model in (Echio233 on X: from the provider's list,
+  // not Routing's picker; modelorder.js), read again now. Each says
+  // whether it has the model already: named, at a level or on an account
+  // of its own, or matched by a pattern. Only the groups whose Add a model
+  // would offer it: decision models go to groups of decision models or
+  // empty ones, chat and image models to the others. null when the groups
+  // can't be read; offered false when no group can take the model, as
+  // one not picked and saved isn't served.
+  window.routingGroupsFor = async (id) => {
+    await loadGroups(true);
+    if (!groups) return null;
+    const ix = groupIndexOf(), decider = ix.deciders.has(id), chat = ix.models.has(id) || ix.drawers.has(id);
+    const list = groups.groups.filter((g) => !g.hidden && !g.auto).filter((g) => {
+      const decides = g.members.some((m) => !subOf(m) && deciderOf(m, g)), chats = g.members.some((m) => subOf(m) || !deciderOf(m, g));
+      return (chat && !decides) || (decider && !chats);
+    }).map((g) => ({ id: g.id, name: g.name || g.id, has: g.members.some((m) => m === id || splitMember(m)[0] === id) }));
+    return { offered: chat || decider, groups: list };
+  };
+  // routingAddMember: the model added to the group as its editor's Add a
+  // model adds it, after the members it names, and saved as a change
+  // made outside the editor is (savedOf, groups/save). The group's
+  // editor open with changes of its own asks first, as leaving it does:
+  // the save would close it. true once the group has it.
+  window.routingAddMember = async (gid, id, ok) => {
+    const g = groups?.groups.find((x) => x.id === gid);
+    if (!g) return false;
+    if (gEdit?.id === gid && groupDirty() && !(await confirmDiscard())) return false;
+    await groupAction("save", { ...savedOf(g), members: [...namedOf(g), id] }, ok, { keepEdit: true });
+    return !!groups?.groups.find((x) => x.id === gid)?.members.includes(id);
+  };
   // newGroup: an empty new group's editor, at the list's top
   async function newGroup(ev) {
     if (groupDirty() && !(await confirmDiscard())) return;
