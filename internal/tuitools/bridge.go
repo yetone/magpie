@@ -195,13 +195,15 @@ func (b *Bridge) accept() {
 // token's path, held until it is answered, the caller hangs up or the
 // bridge closes.
 func (b *Bridge) serve(c net.Conn) {
-	req, err := readRequest(c, bufio.NewReader(c), headerWait)
-	if err != nil {
-		_ = writeAnswer(c, 400, textPlain, []byte("400 Bad Request\n"))
+	req, err := readRequest(c, bufio.NewReader(c), headerWait, func(method, path string) bool {
+		return method == "POST" && sameSecret(path, "/"+b.token)
+	})
+	if errors.Is(err, errNotHere) {
+		_ = writeAnswer(c, 404, textPlain, []byte("404 page not found\n"))
 		return
 	}
-	if req.method != "POST" || !sameSecret(req.path, "/"+b.token) {
-		_ = writeAnswer(c, 404, textPlain, []byte("404 page not found\n"))
+	if err != nil {
+		_ = writeAnswer(c, 400, textPlain, []byte("400 Bad Request\n"))
 		return
 	}
 	var call callbackRequest

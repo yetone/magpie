@@ -211,9 +211,16 @@ type request struct {
 	body   []byte
 }
 
+// errNotHere is a request to a method or path nobody answers here: its
+// body is never read.
+var errNotHere = errors.New("no such method or path")
+
 // readRequest reads a request's line, header and up to bodyMost of its
-// body, the header within headerWait.
-func readRequest(c net.Conn, r *bufio.Reader, headerWait time.Duration) (request, error) {
+// body, the header within headerWait and the body within bodyWait. A
+// request here (method, path) doesn't take is errNotHere before its body
+// is read: whoever doesn't know the bridge's token can make it hold
+// neither a body nor a connection waiting on one.
+func readRequest(c net.Conn, r *bufio.Reader, headerWait time.Duration, here func(method, path string) bool) (request, error) {
 	c.SetReadDeadline(time.Now().Add(headerWait))
 	line, err := readLine(r)
 	if err != nil {
@@ -232,14 +239,24 @@ func readRequest(c net.Conn, r *bufio.Reader, headerWait time.Duration) (request
 	if err != nil {
 		return request{}, err
 	}
-	c.SetReadDeadline(time.Time{})
 	req := request{method: method, path: u.Path}
+	if here != nil && !here(method, u.Path) {
+		return req, errNotHere
+	}
 	if method != "POST" {
+		c.SetReadDeadline(time.Time{})
 		return req, nil
 	}
+	c.SetReadDeadline(time.Now().Add(bodyWait))
 	req.body, err = readBody(r, h, false)
+	c.SetReadDeadline(time.Time{})
 	return req, err
 }
+
+// bodyWait is how long a request's body may take to arrive once its
+// header has: a tool call's, from a program on this computer, takes
+// moments.
+const bodyWait = time.Minute
 
 // writeAnswer writes an answer and says the connection ends with it.
 func writeAnswer(w io.Writer, status int, contentType string, body []byte) error {

@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	"strings"
@@ -238,6 +240,24 @@ func TestBridgeGuarded(t *testing.T) {
 		if res.StatusCode != http.StatusNotFound {
 			t.Errorf("%s %s = %d", try.method, try.url, res.StatusCode)
 		}
+	}
+	// a request to another path is turned away on its header: a body it
+	// says is coming, and never sends, is not waited for, nor read
+	parsed, err := neturl.Parse(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := net.Dial("tcp", parsed.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := io.WriteString(c, "POST /wrong HTTP/1.1\r\nHost: "+parsed.Host+"\r\nContent-Length: 33554432\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	c.SetReadDeadline(time.Now().Add(20 * time.Second))
+	if line, err := bufio.NewReader(c).ReadString('\n'); err != nil || !strings.Contains(line, " 404 ") {
+		t.Errorf("a wrong path with a body to come: %q, %v", line, err)
 	}
 	// the token is 24 random bytes, a new one each bridge
 	b2, err := NewBridge(json.RawMessage(`[]`), func(Call) {}, nil)
