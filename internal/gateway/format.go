@@ -149,10 +149,25 @@ func formatRefused(model string) string { return "response_format:" + model }
 // asked for in, in any API's words.
 var formatRefusal = lazyre.New(`(?i)response_format|json_schema|json_object|output_config\.format|text\.format|structured.output|response_?mime_?type|response_?json_?schema|response_?schema`)
 
-// refusesFormat is whether an upstream's answer turned the request away
-// over its format.
+// formatUnsupported says the provider or model itself does not support the
+// structured-output feature, parameter or format type (as opposed to rejecting
+// one request's schema or prompt).
+var formatUnsupported = lazyre.New(`(?i)not\s+support|unsupported|doesn'?t\s+support|does\s+not\s+support|unavailable|not\s+available|not\s+allowed|not\s+permitted|extra\s+inputs|unknown\s+(?:parameter|field)|unrecognized|not\s+implemented|cannot\s+be\s+used|only\s+['"` + "`" + `]?text['"` + "`" + `]?\s+and\s+['"` + "`" + `]?json_object|supported\s+values|input\s+should\s+be|invalid\s+value:\s*['"` + "`" + `]?json_(?:schema|object)['"` + "`" + `]?|invalid\s+(?:response_format|text\.format)\s+type|不支持|不可用|不允许`)
+
+// formatSchemaInvalid matches per-request schema validation or grammar
+// complexity errors from an upstream that supports json_schema in general
+// (#10991): treating these as capability refusals silently downgrades and
+// poisons schemaRefused(model) for subsequent valid strict json_schema calls.
+var formatSchemaInvalid = lazyre.New(`(?i)invalid\s+schema|in\s+context=\(|additionalproperties|grammar|too\s+many\s+(?:states|properties|branches|items)|too\s+complex|exceeds?\s+(?:the\s+)?max|nesting\s+depth|max(?:imum)?\s+depth|too\s+deeply\s+nested|cyclic|circular\s+reference|(?:text\.format|response_format(?:\.json_schema)?|output_config\.format)\.schema\b|\bschema\.(?:properties|items|required|anyof|oneof|allof|\$defs|definitions)\b`)
+
+// refusesFormat reports whether an upstream's answer says the provider or
+// model does not support the requested structured-output feature or format
+// type, excluding per-request invalid or overly complex schema errors (#10991).
 func refusesFormat(status int, body []byte) bool {
-	return (status == 400 || status == 422) && formatRefusal.Match(body)
+	return (status == 400 || status == 422) &&
+		formatRefusal.Match(body) &&
+		formatUnsupported.Match(body) &&
+		!formatSchemaInvalid.Match(body)
 }
 
 // schemaRefused is how unfit remembers a provider turning away a schema
