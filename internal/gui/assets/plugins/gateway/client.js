@@ -336,6 +336,10 @@ function renderGateway() {
 // owner): the same setting as Settings › Network and sharing, and every
 // address the gateway answers on, each to copy.
 let gatewayLanBusy = false;
+// GW_URLS_SHOWN: how many local network addresses the list shows before
+// Show all; gatewayUrlsAll: it was opened, for the page's next draws
+const GW_URLS_SHOWN = 3;
+let gatewayUrlsAll = false;
 function renderGatewayLan() {
   const g = providers.gateway;
   const box = $("#gatewayLan");
@@ -380,8 +384,22 @@ function renderGatewayLan() {
     // ISP's static one); a name said once for the lines it heads
     const said = [addrWho(g, shown, others)], rest = urls.filter((u) => u !== shown);
     const order = [t("Local network"), t("Public address"), t("LazyCat client"), t("Other containers on this host"), t("On the internet")];
-    rest.map((u) => [addrWho(g, u, others), u]).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]))
-      .forEach(([who, u]) => { line(said.at(-1) === who ? "" : who, u); said.push(who); });
+    const lines = rest.map((u) => [addrWho(g, u, others), u]).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]));
+    // a computer on many networks (a VPN's, a VM's) lists many local
+    // ones: past the first few they fold under Show all (rgb_cn on X: 25
+    // and the page couldn't fold them). Only those fold: one of any other
+    // kind, an internet address above all, is always in sight.
+    const near = lines.filter(([who]) => who === t("Local network")).length, fold = near > GW_URLS_SHOWN + 1;
+    lines.forEach(([who, u], i) => {
+      if (!fold || gatewayUrlsAll || who !== t("Local network") || i < GW_URLS_SHOWN) { line(said.at(-1) === who ? "" : who, u); said.push(who); }
+      if (fold && i === near - 1) {
+        const more = el("button", "text gw-urls-more", gatewayUrlsAll ? t("Show fewer") : t("Show all {n}", { n: near }));
+        more.type = "button";
+        more.setAttribute("aria-expanded", String(gatewayUrlsAll));
+        more.onclick = () => { gatewayUrlsAll = !gatewayUrlsAll; renderGatewayLan(); $("#gatewayLan .gw-urls-more")?.focus(); };
+        list.append(more);
+      }
+    });
     if (!urls.length) list.append(el("div", "gw-url-none", t("This computer has no local network address right now")));
     if (sub) list.append(el("div", "gw-url-none", sub));
   }

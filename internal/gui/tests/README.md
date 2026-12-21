@@ -4110,3 +4110,15 @@ keeps screenshots:
 ```sh
 node --test internal/gui/tests/routing-groups-first-pin.test.cjs
 ```
+
+`gateway-lan-fold.test.cjs` checks the Gateway page's Share on local
+network list on a computer with many local network addresses (rgb_cn on X:
+25 of them, and the list couldn't be folded). Three are shown, the rest
+fold under Show all {n}, which opens them and turns into Show fewer with
+the focus kept on it; an internet address is never folded away, and four
+local ones are listed whole. Every language, Chromium and WebKit, at 900px
+and 420px; `BROWSER`, `LANGS` and `WIDTHS` narrow a run:
+
+```sh
+node --test internal/gui/tests/gateway-lan-fold.test.cjs
+```
