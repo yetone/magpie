@@ -19,9 +19,10 @@ const base = {
   models: [{ id: "gemini-3-pro", name: "gemini-3-pro", on: true }], agents: [], fallback: [], headers: {},
   key: { set: true, masked: "sk-…agg" }, keyList: [], balanceToken: { takes: false, set: false }, proxy: "", searches: false,
 };
-const agg = { ...base, id: "agg", name: "Gemini Relay", gemini: "http://127.0.0.1:8317/v1beta", streamOff: false, takesPassErrors: true };
-const kept = { ...base, id: "kept", name: "Whole Relay", gemini: "http://127.0.0.1:8318/v1beta", streamOff: true, takesPassErrors: true };
-const openai = { ...base, id: "openai", name: "OpenAI", preset: "openai", chat: "https://api.openai.example/v1", streamOff: false, takesPassErrors: true };
+const agg = { ...base, id: "agg", name: "Gemini Relay", gemini: "http://127.0.0.1:8317/v1beta", streamOff: false, streamOnly: false, takesPassErrors: true };
+const kept = { ...base, id: "kept", name: "Whole Relay", gemini: "http://127.0.0.1:8318/v1beta", streamOff: true, streamOnly: false, takesPassErrors: true };
+const only = { ...base, id: "only", name: "Stream Only Relay", chat: "http://127.0.0.1:8319/v1", streamOff: false, streamOnly: true, takesPassErrors: true };
+const openai = { ...base, id: "openai", name: "OpenAI", preset: "openai", chat: "https://api.openai.example/v1", streamOff: false, streamOnly: false, takesPassErrors: true };
 const codex = {
   id: "codex", name: "Codex", icon: "codex-color", chat: "", responses: "", anthropic: "", catalog: "",
   models: [{ id: "gpt-6", name: "GPT-6", on: true }], agents: [], fallback: [], headers: {}, keyList: [],
@@ -31,7 +32,7 @@ const codex = {
 
 function serve(lang, posts) {
   const providers = {
-    providers: [agg, kept, openai, codex],
+    providers: [agg, kept, only, openai, codex],
     presets: [{ id: "openai", name: "OpenAI", kind: "vendor", icon: "openai", chat: "https://api.openai.example/v1", added: true }],
     excluded: [], gateway: { running: true, window: true },
   };
@@ -56,8 +57,8 @@ function serve(lang, posts) {
 }
 
 const strings = [
-  "Streaming", "Ask the provider to stream replies",
-  "Off: each reply is asked for whole, and magpie streams it to the agent. For a relay whose streams hang.",
+  "Streaming", "Default", "Stream only", "Whole replies only",
+  "Stream only: non-streaming requests are asked streamed and gathered back into JSON. Whole replies only: every reply is asked whole and streamed to the agent.",
 ];
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -91,7 +92,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await adv(page).waitFor({ state: "attached" });
         if (!(await adv(page).evaluate((d) => d.open))) await adv(page).locator(":scope > summary").click();
       };
-      const box = (page) => page.locator(".editor .stream-off input[type=checkbox]");
+      const pick = (page) => page.locator(".editor .stream-mode");
+      const choose = async (page, label) => {
+        await pick(page).scrollIntoViewIfNeeded();
+        await pick(page).click();
+        await page.locator(".proto-menu.sess-menu").getByRole("menuitemradio", { name: label, exact: true }).click();
+      };
       const save = async (page, posts, w) => {
         const n = posts.length;
         await page.locator(".editor .bar").getByRole("button", { name: w.Save, exact: true }).click();
@@ -99,7 +105,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         return posts.at(-1);
       };
 
-      test(`${engine} ${lang} ${width}: a provider of a key asks replies streamed by default, and is saved to ask them whole`, async (t) => {
+      test(`${engine} ${lang} ${width}: a provider of a key starts on Default and saves Stream only or Whole replies only`, async (t) => {
         const { page, errors, posts, w } = await open(t, "Gemini Relay");
         if (lang !== "en") {
           const missing = await page.evaluate(([lang, ks]) => ks.filter((k) => !(I18N[lang] || {})[k]), [lang, strings]);
@@ -107,51 +113,72 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         }
         assert.equal(await adv(page).evaluate((d) => d.open), false, "Advanced stays folded while it is as by default");
         await unfold(page);
-        await box(page).waitFor();
-        assert.equal(await box(page).isChecked(), true);
-        const tick = page.locator(".editor .stream-off");
-        assert.equal((await tick.innerText()).trim(), w["Ask the provider to stream replies"]);
-        await tick.scrollIntoViewIfNeeded();
-        const r = await tick.boundingBox();
-        assert.ok(r.x >= 0 && r.x + r.width <= width, `the tick fits: ${JSON.stringify(r)}`);
+        await pick(page).waitFor();
+        assert.equal((await pick(page).innerText()).trim(), w.Default);
+        await pick(page).scrollIntoViewIfNeeded();
+        const r = await pick(page).boundingBox();
+        assert.ok(r.x >= 0 && r.x + r.width <= width, `the menu button fits: ${JSON.stringify(r)}`);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "no sideways scroll");
-        await box(page).uncheck();
+        await choose(page, w["Whole replies only"]);
+        assert.equal((await pick(page).innerText()).trim(), w["Whole replies only"]);
         const saved = await save(page, posts, w);
         assert.equal(saved.action, "save");
         assert.equal(saved.body.id, "agg");
         assert.equal(saved.body.streamOff, true);
+        assert.equal(saved.body.streamOnly, false);
         assert.deepEqual(errors, []);
       });
 
-      test(`${engine} ${lang} ${width}: one saved to ask them whole opens so with Advanced open, and streamed is saved`, async (t) => {
-        const { page, errors, posts, w } = await open(t, "Whole Relay");
-        assert.equal(await adv(page).evaluate((d) => d.open), true, "Advanced opens with it set");
-        await box(page).waitFor();
-        assert.equal(await box(page).isChecked(), false);
-        await box(page).check();
-        const saved = await save(page, posts, w);
-        assert.equal(saved.body.id, "kept");
-        assert.equal(saved.body.streamOff, false);
-        assert.deepEqual(errors, []);
+      test(`${engine} ${lang} ${width}: Whole replies only and Stream only open with Advanced open and switch cleanly`, async (t) => {
+        {
+          const { page, errors, posts, w } = await open(t, "Whole Relay");
+          assert.equal(await adv(page).evaluate((d) => d.open), true, "Advanced opens with streamOff set");
+          await pick(page).waitFor();
+          assert.equal((await pick(page).innerText()).trim(), w["Whole replies only"]);
+          await choose(page, w["Stream only"]);
+          assert.equal((await pick(page).innerText()).trim(), w["Stream only"]);
+          const saved = await save(page, posts, w);
+          assert.equal(saved.body.id, "kept");
+          assert.equal(saved.body.streamOff, false);
+          assert.equal(saved.body.streamOnly, true);
+          assert.deepEqual(errors, []);
+        }
+        {
+          const { page, errors, posts, w } = await open(t, "Stream Only Relay");
+          assert.equal(await adv(page).evaluate((d) => d.open), true, "Advanced opens with streamOnly set");
+          await pick(page).waitFor();
+          assert.equal((await pick(page).innerText()).trim(), w["Stream only"]);
+          await choose(page, w.Default);
+          assert.equal((await pick(page).innerText()).trim(), w.Default);
+          const saved = await save(page, posts, w);
+          assert.equal(saved.body.id, "only");
+          assert.equal(saved.body.streamOff, false);
+          assert.equal(saved.body.streamOnly, false);
+          assert.deepEqual(errors, []);
+        }
       });
 
       test(`${engine} ${lang} ${width}: a preset of a key has it and keeps it as it was, a sign-in's has none and sends none`, async (t) => {
         {
           const { page, errors, posts, w } = await open(t, "OpenAI");
           await unfold(page);
-          await box(page).waitFor();
+          await pick(page).waitFor();
           // drawn and left alone, it leaves nothing to discard
           assert.equal(await page.evaluate(() => providerDirty()), false, "an untouched editor is not changed by its Streaming row");
           const saved = await save(page, posts, w);
           assert.equal(saved.action, "save");
           assert.equal(saved.body.streamOff ?? false, false, `a preset's Save keeps it as it was: ${JSON.stringify(saved.body)}`);
+          assert.equal(saved.body.streamOnly ?? false, false, `a preset's Save keeps streamOnly as it was: ${JSON.stringify(saved.body)}`);
           assert.deepEqual(errors, []);
         }
         const { page, errors, posts, w } = await open(t, "Codex");
         await unfold(page);
-        assert.equal(await box(page).count(), 0);
+        assert.equal(await pick(page).count(), 0);
         const saved = await save(page, posts, w);
-        if (saved) assert.equal("streamOff" in saved.body, false, `a sign-in's Save sends none: ${JSON.stringify(saved.body)}`);
+        if (saved) {
+          assert.equal("streamOff" in saved.body, false, `a sign-in's Save sends no streamOff: ${JSON.stringify(saved.body)}`);
+          assert.equal("streamOnly" in saved.body, false, `a sign-in's Save sends no streamOnly: ${JSON.stringify(saved.body)}`);
+        }
         assert.deepEqual(errors, []);
       });
     }

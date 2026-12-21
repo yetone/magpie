@@ -8338,9 +8338,11 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 	if relay && !keep && itemsOff() {
 		relay, ownAPI = false, true
 	}
-	// and a backend that turned a request for one body away because it
-	// only streams (stream_only.go) is asked streamed, translated
-	streamOnly := (from == provider.Chat || from == provider.Responses) && !streamOf(body) && !s.fits(p.ID, streamOnlyRefused(model), from)
+	// a provider set to stream=only (StreamOnly, #10980), or a backend that
+	// turned a request for one body away because it only streams
+	// (stream_refused.go), is asked streamed, translated
+	streamOnly := !streamOf(body) && (p.AsksStreamOnly() ||
+		(from == provider.Chat || from == provider.Responses) && !s.fits(p.ID, streamOnlyRefused(model), from))
 	if relay && !keep && streamOnly {
 		relay, ownAPI = false, true
 	}

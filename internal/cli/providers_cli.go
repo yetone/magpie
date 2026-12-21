@@ -105,9 +105,10 @@ const providerUsage = `usage:
                                           errors=pass sends the agent its errors as the vendor sent them:
                                           asked once, nothing read into them, no other provider tried;
                                           errors=magpie, the default, has magpie handle them
+                                          stream=only always asks the vendor streamed, gathering SSE into
+                                          JSON when a client sends stream:false (for stream-only relays);
                                           stream=off asks the vendor for every reply whole, for a relay
-                                          whose streams hang; magpie streams it to an agent that asked
-                                          for a stream; stream=on, the default, asks replies streamed
+                                          whose streams hang; stream=on, the default, follows the request
   magpie provider key <id> <key|->        change the API key (- or --stdin reads it from stdin, out of the shell's history)
   magpie provider keys <id> [add [key…|-]]   print every key, one a line, or add keys (as words,
                                           or one a line on stdin), to carry them to another magpie
@@ -1282,6 +1283,11 @@ func showProviderAsking(p provider.Provider, ask bool) error {
 	if p.PassesErrors() {
 		kv("errors", "pass"+muted.Render("  sent to the agent as the vendor sent them, asked once"))
 	}
+	if p.AsksWhole() {
+		kv("stream", "off"+muted.Render("  replies asked whole and streamed to the agent"))
+	} else if p.AsksStreamOnly() {
+		kv("stream", "only"+muted.Render("  non-streaming requests asked streamed and gathered into JSON"))
+	}
 	if p.MagpieUserAgent {
 		kv("user-agent", "magpie's"+muted.Render("  not the one the agent gave"))
 	}
@@ -1784,21 +1790,25 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 			}
 			p.PassErrors = on
 		case "stream":
-			// off: every reply asked whole, streamed to the agent by
-			// magpie, for a relay whose streams hang (Jacknam23118929 on
-			// X); on: asked streamed, the default
-			var off bool
+			// only: always ask upstream streamed and gather SSE into JSON
+			// for non-streaming requests (#10980, okerivy); off: every
+			// reply asked whole and streamed to the agent (Jacknam23118929
+			// on X); on/default: follow the request
+			var off, only bool
 			switch strings.ToLower(v) {
 			case "off", "whole", "no":
 				off = true
+			case "only", "stream-only", "always":
+				only = true
 			case "on", "default", "yes":
 			default:
-				return fmt.Errorf("stream=on|off, not %q", v)
+				return fmt.Errorf("stream=on|only|off, not %q", v)
 			}
-			if off && !p.TakesStreamOff() {
+			if (off || only) && !p.TakesStreamOff() {
 				return fmt.Errorf("%s isn't a provider with an API key; stream= is for one", p.Name)
 			}
 			p.StreamOff = off
+			p.StreamOnly = only
 		case "user-agent", "ua":
 			// agent, the default: a request goes with the User-Agent the
 			// agent that sent it gave (#1851); magpie: magpie's own. A

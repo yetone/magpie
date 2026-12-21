@@ -139,6 +139,7 @@ func TestTranslatedWholeScope(t *testing.T) {
 	}{
 		{"preset", provider.Provider{ID: "ag", Name: "Mistral", Preset: "mistral", Key: "k", Models: []string{"m1"}}, true},
 		{"stream off", provider.Provider{ID: "ag", Name: "autogateway", Key: "k", Models: []string{"m1"}, StreamOff: true}, false},
+		{"stream only", provider.Provider{ID: "ag", Name: "autogateway", Key: "k", Models: []string{"m1"}, StreamOnly: true}, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			fresh(t)

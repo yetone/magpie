@@ -23,9 +23,29 @@ window.passErrorsRows = function rows(at, d, p) {
     }, "Errors", "sess-menu");
   };
   // on the draft only once changed: a Save that leaves it out keeps what
-  // was saved, and an editor opened and left alone has nothing to discard
-  const [stk, scb] = tick(t("Ask the provider to stream replies"), !(d.streamOff ?? !!p?.streamOff));
-  stk.classList.add("stream-off");
-  scb.onchange = () => { d.streamOff = !scb.checked; };
-  at.before(...field(t("Errors"), b), ...field(t("Streaming"), stk, t("Off: each reply is asked for whole, and magpie streams it to the agent. For a relay whose streams hang.")));
+  // was saved, and an editor opened and left alone has nothing to discard.
+  // Three modes (#10980): Default (follow request), Stream only (upgrade
+  // non-streaming to SSE and gather back to JSON), Whole replies only (ask
+  // whole and stream to agents, for relays whose streams hang).
+  const STREAM = [["", "Default"], ["only", "Stream only"], ["off", "Whole replies only"]];
+  const curStream = () => {
+    const off = d.streamOff ?? !!p?.streamOff;
+    const only = d.streamOnly ?? !!p?.streamOnly;
+    return STREAM[off ? 2 : only ? 1 : 0];
+  };
+  const sb = el("button", "sess-pick stream-off stream-mode");
+  sb.type = "button";
+  sb.setAttribute("aria-haspopup", "menu");
+  sb.setAttribute("aria-expanded", "false");
+  sb.replaceChildren(el("span", "", t(curStream()[1])), svg(CHEV, 11, 1.6));
+  sb.onclick = (e) => {
+    e.stopPropagation();
+    if (sb.classList.contains("open")) return closeProtoMenu();
+    openProtoMenu(sb, STREAM.map(([v, name]) => ({ v, name })), curStream()[0], (v) => {
+      d.streamOff = v === "off";
+      d.streamOnly = v === "only";
+      sb.firstChild.textContent = t(curStream()[1]);
+    }, "Streaming", "sess-menu");
+  };
+  at.before(...field(t("Errors"), b), ...field(t("Streaming"), sb, t("Stream only: non-streaming requests are asked streamed and gathered back into JSON. Whole replies only: every reply is asked whole and streamed to the agent.")));
 };

@@ -528,6 +528,14 @@ type Provider struct {
 	// detected yet (#8226).
 	StreamOff bool `json:"streamOff,omitempty"`
 
+	// StreamOnly, `stream=only`, declares that the provider only accepts
+	// streaming requests (#10980, okerivy): non-streaming requests are sent
+	// streamed and gathered back into a complete JSON response for the
+	// client, while streaming requests pass straight through. Mutually
+	// exclusive with StreamOff; only a provider of a key takes it
+	// (TakesStreamOff, AsksStreamOnly).
+	StreamOnly bool `json:"streamOnly,omitempty"`
+
 	// Patience is how many seconds more a request to this provider alone,
 	// not through a group, may be kept once it has failed in a way that
 	// passes (overloaded, unavailable, rate limited for a moment) and the
