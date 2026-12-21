@@ -62,6 +62,7 @@ function pageFiles() {
   assert(index.includes(tag));
   files.set("index.html", Buffer.from(index.replace(tag, `<script defer src="${SCRIPT}"></script>${tag}`)));
   files.set(SCRIPT, fs.readFileSync(path.join(dir, "magpie.js")));
+  files.set("favicon.svg", fs.readFileSync(path.join(dir, "favicon.svg")));
   return files;
 }
 

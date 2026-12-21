@@ -3512,9 +3512,13 @@ It also keeps a past conversation's "…" shown while its menu is open: the
 page shows it only on the row's hover and places the menu in `<body>`
 from it again, so with the "…" hidden the menu went to the top-left
 corner (`TestChatPageMenuClasses`, `chat-page-history-menu.test.cjs`).
-And it gives the sidebar's head, "magpie chat", a 28px line: the page's
-own 22px line clips what overflows it, which cut the g and p's descenders
-flat (`TestChatPageHeadClass`, `chat-page-heading.test.cjs`).
+And it gives the sidebar's head, "magpie chat", a 28px line with magpie's
+bird icon (`favicon.svg`, also linked as the tab's `<link rel="icon">`,
+keeping `"magpie"` out of every served URL per `TestChatPageNamesNoMagpie`),
+and gives the `#magpie-model` picker button and menu items a 20px line-height
+so descenders (`g`, `p`) in custom routing group names aren't clipped by
+`overflow:hidden` on Windows (`TestChatPageHeadClass`,
+`chat-page-heading.test.cjs`).
 
 - Files: the page's own files (GET and HEAD) are the only keyless routes,
   in `readOnlyRoutes` and, while shared, `lanGuard`'s `chatPageOpen`, the

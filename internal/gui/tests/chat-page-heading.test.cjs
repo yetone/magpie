@@ -64,8 +64,9 @@ function pageFiles() {
   const index = files.get("index.html").toString("utf8");
   const tag = `<script defer src="${MAIN}`;
   assert(index.includes(tag));
-  files.set("index.html", Buffer.from(index.replace(tag, `<script defer src="${SCRIPT}"></script>${tag}`)));
+  files.set("index.html", Buffer.from(index.replace(tag, `<link rel="icon" href="favicon.svg" type="image/svg+xml"><script defer src="${SCRIPT}"></script>${tag}`)));
   files.set(SCRIPT, fs.readFileSync(path.join(dir, "magpie.js")));
+  files.set("favicon.svg", fs.readFileSync(path.join(dir, "favicon.svg")));
   return files;
 }
 
@@ -80,7 +81,17 @@ async function serve(route) {
   if (url.origin !== ORIGIN) return route.abort();
   const rest = url.pathname.replace(/^\/deepseek-chat\//, "");
   if (rest === "models") {
-    return route.fulfill({ json: { object: "list", data: [{ id: "deep/deepseek-flash", object: "model", display_name: "DeepSeek Flash" }], default: "deep/deepseek-flash" } });
+    return route.fulfill({
+      json: {
+        object: "list",
+        data: [
+          { id: "group/auto", object: "model", display_name: "Auto" },
+          { id: "group/gpt", object: "model", display_name: "gpt" },
+          { id: "deep/deepseek-flash", object: "model", display_name: "DeepSeek Flash" },
+        ],
+        default: "group/gpt",
+      },
+    });
   }
   const name = rest === "" ? "index.html" : rest;
   if (req.method() === "GET" && files.has(name)) {
@@ -142,6 +153,48 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           return { mid: (r.top + r.bottom) / 2, btn: (b.top + b.bottom) / 2, top: r.top, rowTop: p.top };
         });
         assert(Math.abs(row.mid - row.btn) < 1.5 && row.top >= row.rowTop, `the head is centred in its row with its button: ${JSON.stringify(row)}`);
+        // favicon link and sidebar bird icon (Kevin8 on Discord)
+        const icon = await page.evaluate(() => {
+          const link = document.querySelector('link[rel="icon"]');
+          const before = getComputedStyle(document.querySelector(".appName-ac14ac"), "::before");
+          return {
+            href: link?.getAttribute("href") || "",
+            type: link?.getAttribute("type") || "",
+            w: parseFloat(before.width),
+            h: parseFloat(before.height),
+            mask: before.maskImage || before.webkitMaskImage || "",
+          };
+        });
+        assert.equal(icon.href, "favicon.svg");
+        assert.equal(icon.type, "image/svg+xml");
+        assert.equal(icon.w, 20);
+        assert.equal(icon.h, 20);
+        assert.match(icon.mask, /favicon\.svg/);
+        // model picker trigger & dropdown items show descenders (g, p) whole (Kevin8 on Discord)
+        const btnSpan = page.locator("#magpie-model .mm-btn span");
+        await btnSpan.waitFor({ state: "visible" });
+        const measureSpan = (loc) => loc.evaluate((e) => {
+          const range = document.createRange();
+          range.selectNodeContents(e);
+          const text = range.getBoundingClientRect(), box = e.getBoundingClientRect(), cs = getComputedStyle(e);
+          const ctx = document.createElement("canvas").getContext("2d");
+          ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+          const ink = ctx.measureText(e.textContent);
+          const probe = document.createElement("span");
+          probe.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
+          e.appendChild(probe);
+          const baseline = probe.getBoundingClientRect().bottom;
+          probe.remove();
+          return { textTop: text.top, textBottom: text.bottom, top: box.top, bottom: box.bottom, inkBottom: baseline + ink.actualBoundingBoxDescent, inkTop: baseline - ink.actualBoundingBoxAscent };
+        });
+        const bm = await measureSpan(btnSpan);
+        assert(bm.textBottom <= bm.bottom + 0.5 && bm.inkBottom <= bm.bottom + 0.5, `picker button clipped descenders: ${JSON.stringify(bm)}`);
+        await page.locator("#magpie-model .mm-btn").click();
+        const gptItem = page.locator('#magpie-model .mm-item[data-id="group/gpt"] span');
+        await gptItem.waitFor({ state: "visible" });
+        await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"));
+        const im = await measureSpan(gptItem);
+        assert(im.textBottom <= im.bottom + 0.5 && im.inkBottom <= im.bottom + 0.5, `picker menu item clipped descenders: ${JSON.stringify(im)}`);
         assert.deepEqual(errors, []);
       });
     }

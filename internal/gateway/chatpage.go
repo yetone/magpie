@@ -42,6 +42,9 @@ const ChatPagePath = "/deepseek-chat"
 //go:embed chatpage/magpie.js
 var chatPageJS []byte
 
+//go:embed chatpage/favicon.svg
+var chatPageIcon []byte
+
 // chatPageScript is the path chatPageJS is served at, beside index.html.
 // It was magpie.js until EasyPrivacy's generic /magpie.js rule (for
 // another vendor's tracker of that name) had uBlock Origin block it, and
@@ -52,6 +55,11 @@ var chatPageJS []byte
 // no-cache with no service worker, so no browser still asks for the old
 // name.
 const chatPageScript = "page.js"
+
+// chatPageIconFile is the path chatPageIcon is served at, beside index.html:
+// the browser tab's icon and the sidebar head's bird (Kevin8 on Discord),
+// without "magpie" in its URL (TestChatPageNamesNoMagpie).
+const chatPageIconFile = "favicon.svg"
 
 // chatDemoSHA256 is the release asset's digest, as GitHub lists it for
 // chat-demo-v0.1.1.zip.
@@ -154,11 +162,16 @@ var chatPageFiles = sync.OnceValues(func() (map[string][]byte, error) {
 	if at < 0 {
 		return nil, errors.New("the page's index.html loads no " + chatDemoMain)
 	}
-	files["index.html"] = slices.Concat(index[:at], []byte(`<script defer src="`+chatPageScript+`"></script>`), index[at:])
+	iconTag := `<link rel="icon" href="` + chatPageIconFile + `" type="image/svg+xml">`
+	files["index.html"] = slices.Concat(index[:at], []byte(iconTag+`<script defer src="`+chatPageScript+`"></script>`), index[at:])
 	if _, ok := files[chatPageScript]; ok {
 		return nil, errors.New("the page's release has a " + chatPageScript + " of its own")
 	}
+	if _, ok := files[chatPageIconFile]; ok {
+		return nil, errors.New("the page's release has a " + chatPageIconFile + " of its own")
+	}
 	files[chatPageScript] = chatPageJS
+	files[chatPageIconFile] = chatPageIcon
 	return files, nil
 })
 
