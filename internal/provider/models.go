@@ -4355,6 +4355,14 @@ var agyGeminiNames = map[string]string{
 	"gemini-4-helium": "gemini-helium",
 }
 
+// AntigravityGeminiName is the Gemini API's id of the Gemini model id is
+// Antigravity's name of (gemini-4-helium is gemini-helium), and whether it
+// is one: usage reads a reply naming one for a request of the other as the
+// model asked for, not another swapped in (NT51014991 on X, 12-21).
+func AntigravityGeminiName(id string) (string, bool) {
+	return agyGeminiName(strings.ToLower(strings.TrimSpace(id)))
+}
+
 // agyGeminiName is the Gemini API's id of the Gemini model the
 // lower-cased id l is Antigravity's name of, under l's route prefix, and
 // whether it is one.

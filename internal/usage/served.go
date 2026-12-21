@@ -130,12 +130,41 @@ var vendorAlias = map[string]string{
 // a model over time, and what its name stands for is its docs' word, so
 // only pairs the docs state go here; catalog's SameModel keeps the two ids
 // apart (the catalog lists deepseek-flash as an id of its own).
+//
+// Antigravity's names of Gemini models the Gemini API names without a
+// generation are such pairs too (provider.AntigravityGeminiName):
+// Antigravity lists Gemini Helium as gemini-4-helium, Google's API names it
+// gemini-helium, and a request for gemini-helium-high was answered as
+// gemini-4-helium and marked another model (NT51014991 on X, 12-21). The
+// level the request went out at is read as Swapped reads it: the model at
+// that level, answered under the model's own name.
 func VendorAlias(sent, served string) bool {
 	a, b := squash(bareModel(sent)), squash(bareModel(served))
 	if a == "" || b == "" {
 		return false
 	}
-	return vendorAlias[a] == b || vendorAlias[b] == a
+	if vendorAlias[a] == b || vendorAlias[b] == a {
+		return true
+	}
+	return agyGeminiAlias(sent, served)
+}
+
+// agyGeminiAlias reports whether one of sent (at any level) and served is
+// Antigravity's name of the Gemini model the other is the Gemini API's id
+// of.
+func agyGeminiAlias(sent, served string) bool {
+	if !strings.Contains(strings.ToLower(sent), "gemini") || !strings.Contains(strings.ToLower(served), "gemini") {
+		return false
+	}
+	s, b := bareModel(provider.EffortFamily(bareModel(sent))), bareModel(served)
+	if s == "" || b == "" {
+		return false
+	}
+	if m, ok := provider.AntigravityGeminiName(s); ok && squash(m) == squash(b) {
+		return true
+	}
+	m, ok := provider.AntigravityGeminiName(b)
+	return ok && squash(m) == squash(s)
 }
 
 // ListedAs reports whether served is the name the provider's own model
