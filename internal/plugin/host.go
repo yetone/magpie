@@ -28,6 +28,7 @@ import (
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/filememo"
+	"github.com/yetone/magpie/internal/helperexe"
 	"github.com/yetone/magpie/internal/lastgood"
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/proc"
@@ -2768,7 +2769,7 @@ func hostEnv(env []string) []string {
 			out = append(out, "MAGPIE_"+k+"="+v)
 		case "MAGPIE_ADDR":
 			// an empty one is Settings' (hostAddr)
-		case "MAGPIE_EXE", "MAGPIE_LOCAL_KEY":
+		case "MAGPIE_EXE", "MAGPIE_HELPER_EXE", "MAGPIE_LOCAL_KEY":
 			// this magpie's own, below
 		default:
 			out = append(out, e)
@@ -2793,8 +2794,17 @@ func hostEnv(env []string) []string {
 	if exe, err := os.Executable(); err == nil {
 		out = append(out, "MAGPIE_EXE="+exe)
 	}
+	// and the program a release runs those helpers as (internal/helperexe),
+	// to start them as directly: the two helpers alone start in half the
+	// time and take ~2.5 MB less each than the whole magpie would
+	if p := helperExe(); p != "" {
+		out = append(out, "MAGPIE_HELPER_EXE="+p)
+	}
 	return out
 }
+
+// helperExe is helperexe.Path; a var for tests.
+var helperExe = helperexe.Path
 
 // Fetch sends r through the provider's plugin — its loader's fetch, or
 // Bun's own when it gives none — and streams back the reply.

@@ -15,3 +15,5 @@
 /internal/conptypair/amd64/
 /internal/conptypair/arm64/
 /.amp/portals/*
+/internal/helperexe/helper.bin
+/internal/helperexe/helper.sum

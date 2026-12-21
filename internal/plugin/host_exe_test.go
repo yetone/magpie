@@ -3,6 +3,7 @@ package plugin
 import (
 	"os"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -19,5 +20,27 @@ func TestHostToldMagpieExe(t *testing.T) {
 	}
 	if slices.Contains(env, "MAGPIE_EXE=/somewhere/else") {
 		t.Errorf("the environment's own MAGPIE_EXE passed on: %q", env)
+	}
+}
+
+// A plugin is told the small program a release runs tui-helper as
+// (internal/helperexe) where there is one, and never one from magpie's
+// own environment.
+func TestHostToldHelperExe(t *testing.T) {
+	old := helperExe
+	t.Cleanup(func() { helperExe = old })
+	helperExe = func() string { return "/tmp/magpie-helper-501/0123456789abcdef/magpie" }
+	env := hostEnv([]string{"PATH=/usr/bin", "MAGPIE_HELPER_EXE=/somewhere/else"})
+	if !slices.Contains(env, "MAGPIE_HELPER_EXE=/tmp/magpie-helper-501/0123456789abcdef/magpie") {
+		t.Errorf("no MAGPIE_HELPER_EXE in %q", env)
+	}
+	if slices.Contains(env, "MAGPIE_HELPER_EXE=/somewhere/else") {
+		t.Errorf("the environment's own MAGPIE_HELPER_EXE passed on: %q", env)
+	}
+	helperExe = func() string { return "" }
+	for _, e := range hostEnv([]string{"PATH=/usr/bin", "MAGPIE_HELPER_EXE=/somewhere/else"}) {
+		if strings.HasPrefix(e, "MAGPIE_HELPER_EXE=") {
+			t.Errorf("a build without the small program passed %s", e)
+		}
 	}
 }
