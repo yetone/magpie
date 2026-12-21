@@ -6155,7 +6155,9 @@ async function profileAction(action, name, update, to) {
       let msg = t(data.changed === 1 ? "{name} applied · {n} setting changed" : "{name} applied · {n} settings changed", { name, n: data.changed });
       const lib = data.library;
       if (lib?.missing?.length) msg += " · " + t("skipped, no longer in the Library: {names}", { names: lib.missing.map((m) => m.replace(/^\w+:/, "")).join(", ") });
-      if (lib?.problems?.length) status(msg + " · " + t("some of the Library couldn't be given; see Library"), "err", 6000);
+      // an agent that can't take an item by what it is (unfit) is said on
+      // the item's row in the Library, not as a failure here
+      if (lib?.problems?.some((p) => !p.unfit)) status(msg + " · " + t("some of the Library couldn't be given; see Library"), "err", 6000);
       else status(msg, "ok", lib?.missing?.length ? 6000 : 3500);
     }
     else if (action === "save") status(t(update ? "Updated {name} to the current setup" : "Saved {name}", { name }), "ok");

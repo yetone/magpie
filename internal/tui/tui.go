@@ -635,7 +635,7 @@ func (m *model) openProfiles() {
 				for _, line := range profile.Report(a) {
 					text += " · " + line
 				}
-				return flashMsg{text: text, ok: a.Library == nil || len(a.Library.Problems) == 0}
+				return flashMsg{text: text, ok: a.Library == nil || len(library.Failed(a.Library.Problems)) == 0}
 			}
 		},
 		onDel: func(n string) tea.Cmd {

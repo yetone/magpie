@@ -460,7 +460,7 @@ func (l *Library) syncSubagents(t *Target, b *backups, res *Result) {
 	sp, why := subagentSpecOf(t)
 	if sp == nil {
 		for _, s := range want {
-			res.fail(id, "subagent:"+s.Name, errors.New(why))
+			res.unfit(id, "subagent:"+s.Name, errors.New(why))
 		}
 		return
 	}

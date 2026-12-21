@@ -307,6 +307,8 @@ func (l *Library) syncFolder(p *Project, res *Result, hubs map[string]*Server) {
 	p.Placed = placed
 	l.syncProjectMCP(p, hubs, func(what string, err error) {
 		res.Problems = append(res.Problems, Problem{Agent: p.Dir, What: "project:" + what, Error: err.Error()})
+	}, func(what string, err error) {
+		res.unfit(p.Dir, "project:"+what, err)
 	})
 	l.syncSkillsOff(p, fail)
 	l.syncProjectSubagents(p, func(what string, err error) { fail(what, err) })

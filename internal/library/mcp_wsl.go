@@ -53,7 +53,7 @@ func (f *mcpFile) side(s *Server) (*Server, error) {
 	}
 	exe, mount, err := wslExe(f.Distro, s.Command)
 	if err != nil {
-		return nil, err
+		return nil, wslUnready{err}
 	}
 	c := *s
 	c.Command = exe
@@ -81,6 +81,14 @@ func (f *mcpFile) side(s *Server) (*Server, error) {
 	}
 	return &c, nil
 }
+
+// wslUnready is why a distro couldn't start magpie's own server just now
+// (its interop off, or the distro not running or not answering): the
+// computer's to mend, not the server's or the agent's nature, so a write
+// that failed (Result.cant).
+type wslUnready struct{ error }
+
+func (e wslUnready) Unwrap() error { return e.error }
 
 // errNoInterop is why a distro whose interop is off can't start magpie's
 // own server.

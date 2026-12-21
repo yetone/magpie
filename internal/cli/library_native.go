@@ -95,7 +95,7 @@ func libraryNativeCopy(name string, agent []string) error {
 	if err != nil {
 		return err
 	}
-	if len(res.Problems) > 0 {
+	if len(library.Failed(res.Problems)) > 0 {
 		printLibraryResult(res, false)
 		return nil
 	}

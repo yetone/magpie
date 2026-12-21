@@ -852,7 +852,7 @@ func (l *Library) syncHooks(t *Target, b *backups, res *Result) {
 	sp, why := hookSpecOf(t)
 	if sp == nil {
 		for _, h := range want {
-			res.fail(id, "hook:"+h.Name, errors.New(why))
+			res.unfit(id, "hook:"+h.Name, errors.New(why))
 		}
 		return
 	}

@@ -98,7 +98,7 @@ func (l *Library) syncAlmaEnv(t *Target, a *Applied, want map[string]string, res
 			continue
 		}
 		if why := agent.AlmaSecretName(n); why != "" {
-			res.fail(id, "env:"+n, errors.New(why))
+			res.unfit(id, "env:"+n, errors.New(why))
 			continue
 		}
 		if have[n] {

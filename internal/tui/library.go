@@ -308,7 +308,9 @@ func libSaid(res *library.Result, done string) (string, bool) {
 	for _, p := range res.Problems {
 		done += " · " + p.Agent + ": " + p.Error
 	}
-	return done, len(res.Problems) == 0 && len(res.Skipped) == 0
+	// an agent that can't take it by what it is (Problem.Unfit) is said,
+	// not counted as a failure
+	return done, len(library.Failed(res.Problems)) == 0 && len(res.Skipped) == 0
 }
 
 // libOptions are the agents that can get a row's kind, those that get it

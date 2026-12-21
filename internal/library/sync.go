@@ -82,6 +82,25 @@ type Problem struct {
 	// Own is a skill the agent has a folder of its own for, not the
 	// library's: the page offers to use the library's or keep the agent's
 	Own bool `json:"own,omitempty"`
+	// Unfit is an agent that can't take the item by what it is, not a
+	// write that failed: Claude Desktop off magpie's gateway and a remote
+	// server, an agent with no SSE and an SSE one, one with no hooks and a
+	// hook. Its item's row says why; the list of what couldn't be written
+	// leaves it out (WaiooT on X: five servers with Claude Desktop ticked
+	// on them read as five failures)
+	Unfit bool `json:"unfit,omitempty"`
+}
+
+// Failed is ps without those an agent can't take by what it is (Unfit):
+// the writes that failed.
+func Failed(ps []Problem) []Problem {
+	out := []Problem{}
+	for _, p := range ps {
+		if !p.Unfit {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func (r *Result) changed(agent string) {
@@ -92,6 +111,22 @@ func (r *Result) changed(agent string) {
 
 func (r *Result) fail(agent, what string, err error) {
 	r.Problems = append(r.Problems, Problem{Agent: agent, What: what, Error: err.Error()})
+}
+
+// unfit records an agent that can't take what by what it is (Problem.Unfit).
+func (r *Result) unfit(agent, what string, err error) {
+	r.Problems = append(r.Problems, Problem{Agent: agent, What: what, Error: err.Error(), Unfit: true})
+}
+
+// cant records why an agent can't reach a server (mcpFile.supports): unfit,
+// unless it is this computer's WSL that wouldn't start magpie, which the
+// user mends there (wslUnready).
+func (r *Result) cant(agent, what string, err error) {
+	if errors.As(err, new(wslUnready)) {
+		r.fail(agent, what, err)
+		return
+	}
+	r.unfit(agent, what, err)
 }
 
 // sync writes the library into every agent on this machine.
@@ -499,7 +534,7 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 			s = through(s, base)
 		}
 		if err := t.MCP.supports(s); err != nil {
-			res.fail(id, "mcp:"+s.Name, err)
+			res.cant(id, "mcp:"+s.Name, err)
 			continue
 		}
 		// before side, which names its variables for WSL; an app's own

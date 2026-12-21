@@ -206,6 +206,10 @@ func TestClaudeDesktopManagedOffAndOn(t *testing.T) {
 	if err != nil || problemOf(r, "mcp:web") != "no-remote" {
 		t.Fatalf("off magpie: %+v %v", r, err)
 	}
+	// what Desktop can't take off the gateway isn't a write that failed
+	if f := Failed(r.Problems); len(f) > 0 {
+		t.Errorf("off magpie, counted as failed: %+v", f)
+	}
 	ok(t)(SaveServer("web", Server{Name: "web", Transport: "http", URL: "https://example.com/mcp", Agents: []string{}}))
 	if a := mustLoad(t).Applied["claude-desktop"]; a == nil || !slices.Contains(a.Managed, "web") {
 		t.Fatalf("web no longer recorded: %+v", a)

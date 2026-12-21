@@ -185,7 +185,7 @@ func (l *Library) syncDesktopManaged(t *Target, b *backups, res *Result) {
 	desktopSeen.note(id, strings.Join(paths, "\n"), true)
 	if len(paths) == 0 {
 		for _, s := range given {
-			res.fail(id, "mcp:"+s.Name, errNoRemote)
+			res.unfit(id, "mcp:"+s.Name, errNoRemote)
 		}
 		return
 	}
@@ -233,7 +233,7 @@ func (l *Library) syncDesktopManaged(t *Target, b *backups, res *Result) {
 	for _, s := range given {
 		s = through(s, base)
 		if err := t.MCP.supports(s); err != nil {
-			res.fail(id, "mcp:"+s.Name, err)
+			res.cant(id, "mcp:"+s.Name, err)
 			continue
 		}
 		ours := slices.Contains(a.Managed, s.Name)
@@ -341,7 +341,7 @@ func keepDesktopManaged() {
 		log.Println("library: Claude Desktop's gateway:", err)
 		return
 	}
-	for _, p := range res.Problems {
+	for _, p := range Failed(res.Problems) {
 		log.Println("library: Claude Desktop's gateway:", p.Agent, p.What, p.Error)
 	}
 }

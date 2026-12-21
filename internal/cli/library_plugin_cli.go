@@ -110,7 +110,7 @@ func libraryPluginCmd(rest []string) error {
 		fmt.Println(amber.Render("!"), p.Agent, muted.Render(p.What+":"), p.Error)
 	}
 	for _, p := range res.Problems {
-		fmt.Println(amber.Render("!"), p.Agent, muted.Render(p.What+":"), p.Error)
+		printProblem(p)
 	}
 	fmt.Println(muted.Render("  magpie library project plugin on <dir> " + res.Installed[0] + "  gives it to a project"))
 	return nil
@@ -179,7 +179,7 @@ func libraryPluginChange(cmd string, args []string) error {
 		fmt.Println(amber.Render("!"), p.Agent, muted.Render(p.What+":"), p.Error)
 	}
 	for _, p := range res.Problems {
-		fmt.Println(amber.Render("!"), p.Agent, muted.Render(p.What+":"), p.Error)
+		printProblem(p)
 	}
 	return nil
 }

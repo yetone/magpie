@@ -183,7 +183,7 @@ func (l *Library) syncRules(t *Target, b *backups, res *Result) {
 	sp, why := ruleSpecOf(t)
 	if sp == nil {
 		for _, r := range want {
-			res.fail(id, "rule:"+r.Name, errors.New(why))
+			res.unfit(id, "rule:"+r.Name, errors.New(why))
 		}
 		return
 	}
@@ -191,7 +191,7 @@ func (l *Library) syncRules(t *Target, b *backups, res *Result) {
 	for _, r := range want {
 		if why := ruleWhyNot(t, sp, r); why != "" {
 			// not written: what magpie wrote of it before goes
-			res.fail(id, "rule:"+r.Name, errors.New(why))
+			res.unfit(id, "rule:"+r.Name, errors.New(why))
 			continue
 		}
 		files = append(files, ownFile{name: r.Name, path: sp.path(r.Name), body: func() []byte { return sp.render(r) }})

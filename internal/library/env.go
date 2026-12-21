@@ -292,7 +292,7 @@ func (l *Library) syncEnv(t *Target, b *backups, res *Result) {
 	path, why := envFile(t)
 	if path == "" {
 		for _, n := range slices.Sorted(maps.Keys(want)) {
-			res.fail(id, "env:"+n, errors.New(why))
+			res.unfit(id, "env:"+n, errors.New(why))
 		}
 		return
 	}

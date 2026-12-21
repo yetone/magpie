@@ -219,7 +219,7 @@ func (l *Library) syncCommands(t *Target, b *backups, res *Result) {
 	sp, why := commandSpecOf(t)
 	if sp == nil {
 		for _, c := range want {
-			res.fail(id, "command:"+c.Name, errors.New(why))
+			res.unfit(id, "command:"+c.Name, errors.New(why))
 		}
 		return
 	}
@@ -236,7 +236,7 @@ func (l *Library) syncCommands(t *Target, b *backups, res *Result) {
 		}
 		if !sp.args && usesArgs(c.Prompt) {
 			// not written: what magpie wrote of it before goes
-			res.fail(id, "command:"+c.Name, noArgs(t.Agent.Name))
+			res.unfit(id, "command:"+c.Name, noArgs(t.Agent.Name))
 			continue
 		}
 		if !taken {
