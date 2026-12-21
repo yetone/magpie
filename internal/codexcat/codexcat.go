@@ -1921,14 +1921,34 @@ func listedEntry(m catalog.Model, priority int, work settings.Settings, autoRevi
 	}
 	if !slices.Equal(had, m.Efforts) {
 		levels := []any{}
+		addedPersistent := false
 		for _, ef := range m.Efforts {
 			l, ok := byEffort[ef]
 			if !ok {
-				l = map[string]any{"effort": ef}
+				o := map[string]any{"effort": ef}
+				if ef == "persistent" {
+					o["description"] = persistentDescription
+					addedPersistent = true
+				}
+				l = o
 			}
 			levels = append(levels, l)
 		}
 		e["supported_reasoning_levels"] = levels
+		if len(had) == 0 && len(m.Efforts) > 0 {
+			// A relay entry that listed no levels (e.g. LiteLLM's
+			// supported_reasoning_levels: [], supports_reasoning_summaries:
+			// false, #10989) needs summaries enabled once magpie supplies
+			// levels so older Codex versions send reasoning parameters.
+			e["supports_reasoning_summaries"] = true
+		}
+		if addedPersistent {
+			if tools, ok := e["experimental_supported_tools"].([]any); ok && !slices.Contains(tools, any("clock")) {
+				e["experimental_supported_tools"] = append(slices.Clone(tools), "clock")
+			}
+			msgs, _ := e["model_messages"].(map[string]any)
+			e["model_messages"] = withPersistentTurnBudget(msgs)
+		}
 		if d, _ := e["default_reasoning_level"].(string); !slices.Contains(m.Efforts, d) {
 			if len(m.Efforts) == 0 {
 				e["default_reasoning_level"] = nil

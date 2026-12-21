@@ -11,6 +11,11 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/codexcat"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -293,5 +298,189 @@ func TestLiteLLMMaxInputTokensInModelsAndCodexCatalog(t *testing.T) {
 	}
 	if ac, _ := e["auto_compact_token_limit"].(float64); ac <= 0 || ac >= 600000 {
 		t.Errorf("codex auto_compact_token_limit = %v, want (0, 600000)", e["auto_compact_token_limit"])
+	}
+}
+
+// #10989 / #8230: a custom OpenAI-compatible relay (such as LiteLLM) whose
+// ?client_version Codex catalog entry returns empty supported_reasoning_levels: []
+// must not wipe known levels from models.dev (or Ultra / unknown-model defaults)
+// across /v1/models, /v1/models?format=antigravity, and /v1/codex/models, while
+// keeping known non-reasoning models empty, respecting user Reasonless, and
+// still letting a non-empty relay list or a Remote magpie's empty list win.
+func TestRelayEmptyCodexLevelsKeepsKnownEfforts(t *testing.T) {
+	fresh(t)
+	if err := os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(catalog.CachePath(), []byte(`{
+	  "deepseek": {"id":"deepseek","name":"DeepSeek","models":{
+	    "deepseek-v4.1-flash-1214": {"id":"deepseek-v4.1-flash-1214","name":"DeepSeek V4.1 Flash","reasoning":true,
+	      "reasoning_options":[{"type":"toggle"},{"type":"effort","values":["low","high","max"]}],"limit":{"context":1000000,"output":65536}}
+	  }},
+	  "openai": {"id":"openai","name":"OpenAI","models":{
+	    "gpt-6.1-sol": {"id":"gpt-6.1-sol","name":"GPT-6.1 Sol","reasoning":true,
+	      "reasoning_options":[{"type":"effort","values":["low","medium","high","xhigh","max"]}],"limit":{"context":400000,"output":128000}}
+	  }},
+	  "plaincat": {"id":"plaincat","name":"Plain","models":{
+	    "plain-chat": {"id":"plain-chat","name":"Plain Chat","limit":{"context":128000,"output":8192}}
+	  }}
+	}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	catalog.Reset()
+	t.Cleanup(catalog.Reset)
+
+	relay, base := newRelay(t)
+	relay.plain.Store(`{"object":"list","data":[` +
+		`{"id":"deepseek-v4.1-flash-1214","object":"model","owned_by":"deepseek"},` +
+		`{"id":"gpt-6.1-sol","object":"model","owned_by":"openai"},` +
+		`{"id":"plain-chat","object":"model","owned_by":"plaincat"},` +
+		`{"id":"my-unknown-model","object":"model","owned_by":"custom"}]}`)
+	relay.manifest.Store(`{"models":[` +
+		`{"slug":"deepseek-v4.1-flash-1214","shell_type":"unified_exec","base_instructions":"Relay prompt","supported_reasoning_levels":[],"supports_reasoning_summaries":false},` +
+		`{"slug":"gpt-6.1-sol","shell_type":"unified_exec","base_instructions":"Relay sol","supported_reasoning_levels":[],"supports_reasoning_summaries":false},` +
+		`{"slug":"plain-chat","shell_type":"unified_exec","base_instructions":"Relay plain","supported_reasoning_levels":[],"supports_reasoning_summaries":false},` +
+		`{"slug":"my-unknown-model","shell_type":"unified_exec","base_instructions":"Relay unknown","supported_reasoning_levels":[],"supports_reasoning_summaries":false}]}`)
+	if err := provider.Save(provider.Provider{
+		ID:        "relay",
+		Name:      "Relay",
+		Key:       "k",
+		Chat:      base,
+		Responses: base,
+		Models:    []string{"deepseek-v4.1-flash-1214", "gpt-6.1-sol", "plain-chat", "my-unknown-model"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	fetchRelay(t)
+
+	effortsOf := func(e map[string]any) []string {
+		var out []string
+		for _, item := range e["supported_reasoning_levels"].([]any) {
+			o, _ := item.(map[string]any)
+			if ef, _ := o["effort"].(string); ef != "" {
+				out = append(out, ef)
+			}
+		}
+		return out
+	}
+
+	// 1. /v1/models keeps known levels for deepseek and gpt-6.1-sol, empty for plain-chat.
+	rec := httptest.NewRecorder()
+	New().Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/v1/models", nil))
+	if rec.Code != 200 {
+		t.Fatalf("/v1/models %d %s", rec.Code, rec.Body)
+	}
+	var openList struct {
+		Data []struct {
+			ID     string   `json:"id"`
+			Levels []string `json:"reasoning_levels"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &openList); err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string][]string{}
+	for _, m := range openList.Data {
+		byID[m.ID] = m.Levels
+	}
+	if want := []string{"low", "high", "max"}; !slices.Equal(byID["relay/deepseek-v4.1-flash-1214"], want) {
+		t.Errorf("/v1/models deepseek levels = %v, want %v", byID["relay/deepseek-v4.1-flash-1214"], want)
+	}
+	if want := []string{"low", "medium", "high", "xhigh", "max"}; !slices.Equal(byID["relay/gpt-6.1-sol"], want) {
+		t.Errorf("/v1/models gpt-6.1-sol levels = %v, want %v", byID["relay/gpt-6.1-sol"], want)
+	}
+	if len(byID["relay/plain-chat"]) != 0 {
+		t.Errorf("/v1/models plain-chat levels = %v, want empty", byID["relay/plain-chat"])
+	}
+
+	// 2. /v1/models?format=antigravity expands effort variants (#8230).
+	agRec := httptest.NewRecorder()
+	New().Handler().ServeHTTP(agRec, httptest.NewRequest("GET", "/v1/models?format=antigravity", nil))
+	if agRec.Code != 200 {
+		t.Fatalf("/v1/models?format=antigravity %d %s", agRec.Code, agRec.Body)
+	}
+	if !strings.Contains(agRec.Body.String(), "relay/deepseek-v4.1-flash-1214:high") {
+		t.Errorf("/v1/models?format=antigravity missing effort variants: %s", agRec.Body)
+	}
+
+	// 3. /v1/codex/models preserves the relay's base_instructions while restoring levels, default, and summaries.
+	ds := codexEntry(t, "relay/deepseek-v4.1-flash-1214")
+	if ds["base_instructions"] != "Relay prompt" {
+		t.Errorf("deepseek base_instructions = %v, want Relay prompt", ds["base_instructions"])
+	}
+	if got, want := effortsOf(ds), []string{"low", "high", "max"}; !slices.Equal(got, want) {
+		t.Errorf("codex deepseek levels = %v, want %v", got, want)
+	}
+	if d, _ := ds["default_reasoning_level"].(string); !slices.Contains([]string{"low", "high", "max"}, d) {
+		t.Errorf("codex deepseek default_reasoning_level = %v, want one of low/high/max", ds["default_reasoning_level"])
+	}
+	if s, _ := ds["supports_reasoning_summaries"].(bool); !s {
+		t.Errorf("codex deepseek supports_reasoning_summaries = %v, want true", ds["supports_reasoning_summaries"])
+	}
+
+	sol := codexEntry(t, "relay/gpt-6.1-sol")
+	if got, want := effortsOf(sol), []string{"low", "medium", "high", "xhigh", "max", "ultra"}; !slices.Equal(got, want) {
+		t.Errorf("codex gpt-6.1-sol levels = %v, want %v", got, want)
+	}
+
+	plain := codexEntry(t, "relay/plain-chat")
+	if got := effortsOf(plain); len(got) != 0 || plain["default_reasoning_level"] != nil {
+		t.Errorf("codex plain-chat levels = %v default = %v, want empty / nil", got, plain["default_reasoning_level"])
+	}
+	if s, _ := plain["supports_reasoning_summaries"].(bool); s {
+		t.Errorf("codex plain-chat supports_reasoning_summaries = %v, want false", plain["supports_reasoning_summaries"])
+	}
+
+	unk := codexEntry(t, "relay/my-unknown-model")
+	if got, want := effortsOf(unk), []string{"low", "medium", "high"}; !slices.Equal(got, want) {
+		t.Errorf("codex my-unknown-model levels = %v, want %v", got, want)
+	}
+	if s, _ := unk["supports_reasoning_summaries"].(bool); !s {
+		t.Errorf("codex my-unknown-model supports_reasoning_summaries = %v, want true", unk["supports_reasoning_summaries"])
+	}
+
+	// 4. User Reasonless still turns reasoning off.
+	if err := provider.SetModelReasonless("relay/deepseek-v4.1-flash-1214", true); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { provider.SetModelReasonless("relay/deepseek-v4.1-flash-1214", false) })
+	off := codexEntry(t, "relay/deepseek-v4.1-flash-1214")
+	if got := effortsOf(off); len(got) != 0 || off["default_reasoning_level"] != nil {
+		t.Errorf("reasonless deepseek levels = %v default = %v, want empty / nil", got, off["default_reasoning_level"])
+	}
+
+	// 5. A Remote magpie's empty supported_reasoning_levels: [] is still respected.
+	remoteSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/models":
+			io.WriteString(w, `{"data":[{"id":"r/deepseek-v4.1-flash-1214","object":"model","reasoning":false,"supported_reasoning_levels":[]}]}`)
+		case "/v1/codex/models":
+			io.WriteString(w, `{"models":[{"slug":"r/deepseek-v4.1-flash-1214","display_name":"DeepSeek V4.1 Flash","shell_type":"unified_exec","base_instructions":"p","supported_reasoning_levels":[],"supports_reasoning_summaries":false}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(remoteSrv.Close)
+	if err := provider.Save(provider.Provider{
+		ID:     "office",
+		Name:   "Office",
+		Preset: provider.RemoteMagpiePreset,
+		Key:    "sk-magpie",
+		Chat:   remoteSrv.URL + "/v1",
+		Models: []string{"r/deepseek-v4.1-flash-1214"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	op, err := provider.Find("office")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := op.Fetch(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	rem := codexEntry(t, "office/r/deepseek-v4.1-flash-1214")
+	if got := effortsOf(rem); len(got) != 0 {
+		t.Errorf("remote magpie empty levels = %v, want empty", got)
 	}
 }

@@ -1178,7 +1178,10 @@ func CodexEfforts(e Entry) []string {
 // (levels, or an entry in Codex's shape), not the vendor's catalog, not
 // models.dev under any provider, not the user.
 func (e Entry) levelsUnknown() bool {
-	if e.Group != "" || len(e.Efforts) > 0 || e.Reasonless || len(e.Codex) > 0 || e.Model == "" {
+	if e.Group != "" || len(e.Efforts) > 0 || e.Reasonless || e.Model == "" {
+		return false
+	}
+	if lv, ok := catalog.CodexLevels(e.Codex); ok && (len(lv) > 0 || e.Provider != nil && e.Provider.IsRemoteMagpie()) {
 		return false
 	}
 	if _, ok := catalog.ListedBy(e.Provider.Catalogs(), e.Model); ok {
