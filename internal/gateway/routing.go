@@ -1290,7 +1290,24 @@ func restrictedRefused(p provider.Provider, status int, body []byte) bool {
 	if restrictedSaid(status, w) {
 		return true
 	}
-	return isWorkBuddy(p) && provider.WBRestricted(status, w) || googleSuspended(p, status, body) || claudeAccountOff(p, status, body)
+	return isWorkBuddy(p) && provider.WBRestricted(status, w) || googleSuspended(p, status, body) || claudeAccountOff(p, status, body) || siwcNotEligible(p, status, body)
+}
+
+// siwcNotEligible says OpenAI won't let p, a ChatGPT API account, share
+// its ChatGPT plan through the API (provider.SIWCNotEligible: 403
+// subscription_sharing_user_not_eligible, "The ChatGPT user is not
+// eligible for subscription sharing.", zyh6036 on X). A ruling on the
+// account, by OpenAI's plan or policy, that no model or request changes:
+// read as any 403 it rested a minute, doubling to ten, and was asked, and
+// refused, every ten minutes for good, which OpenAI says not to do. It
+// rests as ineligible until the user checks it again (disabledRest), and
+// the request goes on to the next account or member (riskRefused leaves
+// them in). Another provider's same words are its own.
+func siwcNotEligible(p provider.Provider, status int, body []byte) bool {
+	if p.Account == nil || p.Account.Agent != provider.ChatGPTAPIID {
+		return false
+	}
+	return provider.SIWCNotEligible(status, wordsOf(body))
 }
 
 // claudeOffWords are Anthropic's, and Claude Code's, words for an account
@@ -1465,7 +1482,9 @@ type Rest struct {
 	// or is rate limited again as soon as it is back), "restricted" (the
 	// vendor restricted the account: two hours, or until lifted by hand),
 	// "disabled" (the vendor disabled the account for its terms, Vendor
-	// names it: until the user acts, disabledRest),
+	// names it: until the user acts, disabledRest), "ineligible" (OpenAI
+	// won't let a ChatGPT API account share its plan, siwcNotEligible:
+	// until the user acts, disabledRest),
 	// "off" (no rest: its provider is set not to rest after an unknown
 	// failure, provider.RestCapOff), "once" (no rest: an account a
 	// provider keeps at once failed a 5xx the first time in a row, its
@@ -2637,6 +2656,16 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 			d, r.By, r.Vendor = disabledRest, "disabled", "Google"
 		}
 		r.said = said
+		if siwcNotEligible(c.p, carriedStatus(status, body), body) {
+			// OpenAI won't let the ChatGPT account share its plan: out
+			// until the user checks it again or removes it, its row and
+			// the agent told what that means and what works instead
+			d, r.By, r.Vendor = disabledRest, "ineligible", "OpenAI"
+			if !strings.Contains(r.Error, provider.SIWCNotEligibleHint) {
+				r.Error += " — " + provider.SIWCNotEligibleHint
+			}
+			r.said += " — " + provider.SIWCNotEligibleHint
+		}
 	case failSuspended:
 		// until it answers again: asked in the background (probeable)
 		d, r.By = suspendedRest, "suspended"

@@ -457,7 +457,7 @@ func TestChatGPTAPIExplain(t *testing.T) {
 		want   string
 	}{
 		{429, `{"error":{"code":"subscription_sharing_usage_limit_exceeded","message":"limit"}}`, "chatgpt.com/settings/usage"},
-		{403, `{"detail":{"code":"subscription_sharing_user_not_eligible"}}`, "isn't eligible"},
+		{403, `{"detail":{"code":"subscription_sharing_user_not_eligible"}}`, "ChatGPT subscription instead"},
 		{503, `{"detail":"subscription_sharing_usage_unavailable: try later"}`, "try again"},
 		{400, `{"error":{"code":"subscription_sharing_unsupported_capability","param":"tools[0].type"}}`, "tools[0].type"},
 		{401, `{"detail":"Unauthorized"}`, "sign in again"},

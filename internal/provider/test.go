@@ -1647,10 +1647,10 @@ func probeOnce(ctx context.Context, p Provider, proto Protocol, url string, body
 		return r
 	}
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
-	r.Error = APIError(b, res.Status)
-	if hint := p.RefusalHint(res.StatusCode, b); hint != "" {
-		r.Error += " — " + hint
-	}
+	// with what the user can do about it, as the gateway tells an agent
+	// (Provider.Explain): a ChatGPT API account OpenAI won't let share its
+	// plan said only OpenAI's words on every model's test (zyh6036 on X)
+	r.Error = p.Explain(APIError(b, res.Status), res.StatusCode, b)
 	if p.IsPlugin() && res.StatusCode == http.StatusServiceUnavailable && res.Header.Get("Retry-After") != "" && strings.Contains(strings.ToLower(r.Error), "queued") {
 		// asked not to wait (FallbackHeader), a plugin says its vendor's
 		// queue at once. A model in a queue is served, and an agent's

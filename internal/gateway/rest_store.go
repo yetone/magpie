@@ -34,10 +34,12 @@ const restsKeep = longestMonthly
 // ladderRest says r is a key's rest on creditLadder.
 func ladderRest(r Rest) bool { return r.Why == failCredit && r.By == "credit" && r.Failures > 0 }
 
-// disabledKept says r is an account's rest as one its vendor disabled
-// (disabledRest): kept too, or a restart asked it again and its row
-// said nothing until then.
-func disabledKept(r Rest) bool { return r.Why == failRestricted && r.By == "disabled" }
+// disabledKept says r is an account's rest as one its vendor disabled, or
+// one OpenAI won't let share its plan (disabledRest): kept too, or a
+// restart asked it again and its row said nothing until then.
+func disabledKept(r Rest) bool {
+	return r.Why == failRestricted && (r.By == "disabled" || r.By == "ineligible")
+}
 
 // suspendedKept says r is an Azure key's rest as a suspended subscription
 // (azure_suspended.go, #10844): kept across restarts so a restart neither

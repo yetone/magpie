@@ -37,6 +37,7 @@ import (
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/filelock"
+	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // ChatGPTAPIID is the subscription's id, as a provider and in logins.json.
@@ -851,6 +852,34 @@ func siwcErrorCode(body []byte) (code, param string) {
 	return e.Error.Type, ""
 }
 
+// SIWCNotEligibleHint is what magpie adds to OpenAI's 403 for a ChatGPT
+// account it won't let share its plan through the API
+// (subscription_sharing_user_not_eligible, "The ChatGPT user is not
+// eligible for subscription sharing.", zyh6036 on X: a Pro plan signed in
+// fine, and every model's test said only OpenAI's words). OpenAI's
+// recovery for it is to explain the restriction, not to repeat the
+// request or sign in again, and to offer another way to pay: the same
+// account works as the ChatGPT subscription, which signs in as Codex
+// does. The gateway reads it as the account out (SIWCNotEligible), and
+// the GUI words it in the reader's language (tHint).
+const SIWCNotEligibleHint = "OpenAI doesn't let this ChatGPT account share its plan through OpenAI's API. It's the account, not the sign-in: signing in again won't change it. Add the same account as the ChatGPT subscription instead"
+
+// siwcNotEligibleWords are OpenAI's words for that refusal, its code or
+// its message, wherever they sit: a detail string, an error without its
+// code, or an error event a stream carried.
+var siwcNotEligibleWords = lazyre.New(`(?i)subscription_sharing_user_not_eligible|not eligible for subscription sharing`)
+
+// SIWCNotEligible says status and body are OpenAI's refusal of a ChatGPT
+// API account as not eligible for subscription sharing: a ruling on the
+// account, which no other model or request changes.
+func SIWCNotEligible(status int, body []byte) bool {
+	if status < 400 || status >= 500 {
+		return false
+	}
+	code, _ := siwcErrorCode(body)
+	return code == "subscription_sharing_user_not_eligible" || siwcNotEligibleWords.Match(body)
+}
+
 // siwcExplain says what the user can do about a refusal of OpenAI's.
 func siwcExplain(status int, body []byte) string {
 	code, param := siwcErrorCode(body)
@@ -859,8 +888,8 @@ func siwcExplain(status int, body []byte) string {
 		return "the ChatGPT plan's usage limit, shared with ChatGPT and the other apps it is used in, is reached; see " + SIWCUsageURL
 	case code == "subscription_sharing_usage_unavailable", code == "subscription_sharing_user_unavailable":
 		return "OpenAI can't tell the account's usage right now; try again in a moment"
-	case code == "subscription_sharing_user_not_eligible":
-		return "this ChatGPT account can't be used through OpenAI's API (its plan isn't eligible)"
+	case code == "subscription_sharing_user_not_eligible", siwcNotEligibleWords.Match(body):
+		return SIWCNotEligibleHint
 	case code == "subscription_sharing_unsupported_capability":
 		if param != "" {
 			return "a ChatGPT sign-in can't use " + param + " through OpenAI's API"
