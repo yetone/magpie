@@ -1241,7 +1241,20 @@ magpie.plugin("library", (ctx) => {
   // click doesn't make or remove a set twice (Hipple, #1624: a minute a
   // click with nothing to show for it).
   let changing = false;
-  async function change(path, body, done, settled) {
+  // what a change says while it is on its way, on the button pressed and in
+  // the status: what it does, Saving… only for the rest (yuu_xin04 on X: a
+  // skill's Remove said Saving…). word is a caller's own, for a path that
+  // does more than one thing.
+  function doing(path) {
+    const [what, verb = ""] = path.split("/");
+    if (verb.startsWith("remove")) return t("Removing…");
+    if (verb === "import" || path === "instructions/from-market") return t("Importing…");
+    if (verb === "install") return t("Installing…");
+    if (what === "market" || verb === "add-new") return t("Adding…");
+    if (verb === "update" || verb === "upgrade" || path === "all/sync") return t("Updating…");
+    return t("Saving…");
+  }
+  async function change(path, body, done, settled, word) {
     if (changing) return false;
     changing = true;
     const ev = window.event;
@@ -1250,8 +1263,9 @@ magpie.plugin("library", (ctx) => {
     const held = [...document.querySelectorAll("#view-library button, #modal.lib button")].filter((b) => !b.disabled && !b.closest(".lib-dl"));
     for (const b of held) b.disabled = true;
     page.setAttribute("aria-busy", "true");
-    if (pressed && pressed.textContent.trim()) saving(pressed, t("Saving…"));
-    status(t("Saving…"), "", 120000);
+    word ||= doing(path);
+    if (pressed && pressed.textContent.trim()) saving(pressed, word);
+    status(word, "", 120000);
     let ok = false;
     try {
       const v = await api("library/" + path, body);
@@ -9944,7 +9958,7 @@ magpie.plugin("library", (ctx) => {
           b.classList.add("busy");
           b.textContent = t("Updating…");
           if (stale.length) await updateAllSkills(stale.map((s) => s.name), autoNew.map((m) => m.id));
-          else await change("skills/add-new", { names: autoNew.map((m) => m.id) }, autoNew.length === 1 ? t("1 skill installed") : t("{n} skills installed", { n: autoNew.length }));
+          else await change("skills/add-new", { names: autoNew.map((m) => m.id) }, autoNew.length === 1 ? t("1 skill installed") : t("{n} skills installed", { n: autoNew.length }), undefined, t("Updating…"));
           b.classList.remove("busy");
         });
         u.title = !stale.length
@@ -13762,7 +13776,7 @@ magpie.plugin("library", (ctx) => {
     if (changing) return false;
     changing = true;
     page.setAttribute("aria-busy", "true");
-    status(t("Saving…"), "", 120000);
+    status(t("Moving…"), "", 120000);
     try {
       const v = await api("library/skills/hand-over", { names });
       take(v);
@@ -13815,7 +13829,7 @@ magpie.plugin("library", (ctx) => {
     const go = button(t("Remove"), "primary danger-fill", async () => { if (await change("skills/remove", body(), t("{name} removed", { name: s.name }))) closeLibModal(true); });
     // given back to the agents as they had it before it was brought in
     if (back) bar.append(button(t("Put back in {agents}", { agents: back }), "lib-putback", async () => {
-      if (await change("skills/remove", { name: s.name }, t("{name} went back to {agents}", { name: s.name, agents: back }))) closeLibModal(true);
+      if (await change("skills/remove", { name: s.name }, t("{name} went back to {agents}", { name: s.name, agents: back }), undefined, t("Saving…"))) closeLibModal(true);
     }));
     bar.append(el("span", "grow"), button(t("Cancel"), "", closeLibModal), go);
     ed.append(bar);
