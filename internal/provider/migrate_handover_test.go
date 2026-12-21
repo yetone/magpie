@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"context"
 	"os"
 	"testing"
 
@@ -71,5 +72,66 @@ func TestHandOver(t *testing.T) {
 	}
 	if out := HandOver(ctx, true); len(out) != 0 || Moved("fakeco") {
 		t.Fatalf("the plugin signed in on its own: %v, moved %v", out, Moved("fakeco"))
+	}
+}
+
+// SKULLVEK on Discord: older migrations.json records (written before Move
+// saved Package) had state "plugin" and an empty package field. MovedOnto
+// matched m.Package == pkg only, so RemovePlugin returned no moved ids,
+// left the subscription in MovePlugin, and keepMovedCurrent reinstalled the
+// removed plugin on its next hourly run.
+func TestRemovePluginLegacyMigrationWithoutPackage(t *testing.T) {
+	ctx, abs, _ := fakePlugin(t)
+	movers["fakeco"].min = "0.2.0"
+
+	if _, err := plugin.Add(ctx, abs); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a legacy migrations.json entry with state "plugin" and empty Package.
+	if err := setMigration("fakeco", func(m *Migration) {
+		*m = Migration{State: MovePlugin}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := MovedOnto(abs); len(got) != 1 || got[0] != "fakeco" {
+		t.Fatalf("MovedOnto(%q) on legacy empty-Package record = %v, want [fakeco]", abs, got)
+	}
+
+	if err := RemovePlugin(ctx, abs); err != nil {
+		t.Fatal(err)
+	}
+	m, ok := MigrationOf("fakeco")
+	if !ok || m.State != MoveRemoved || m.Package != abs {
+		t.Fatalf("after RemovePlugin: migration = %+v (ok=%v), want state=%q package=%q", m, ok, MoveRemoved, abs)
+	}
+	if Moved("fakeco") || isListed(t, abs) {
+		t.Fatalf("plugin still moved=%v or listed=%v after RemovePlugin", Moved("fakeco"), isListed(t, abs))
+	}
+
+	// Hourly keepMovedCurrent must not reinstall the removed plugin.
+	wasInstall := installPlugin
+	t.Cleanup(func() { installPlugin = wasInstall })
+	var asked []string
+	installPlugin = func(_ context.Context, pkg, min string) error {
+		asked = append(asked, pkg+"@"+min)
+		return nil
+	}
+	keepMovedCurrent(ctx)
+	if len(asked) != 0 {
+		t.Fatalf("keepMovedCurrent reinstalled removed legacy plugin: %v", asked)
+	}
+
+	// Reinstalling the plugin hands it back over and keeps Package populated.
+	if _, err := plugin.Add(ctx, abs); err != nil {
+		t.Fatal(err)
+	}
+	if err := setMigration("fakeco", func(m *Migration) { m.Package = "" }); err != nil {
+		t.Fatal(err)
+	}
+	if out := HandOver(ctx, false); out["fakeco"] != nil || !Moved("fakeco") {
+		t.Fatalf("reinstall HandOver: %v, moved=%v", out, Moved("fakeco"))
+	}
+	if m, _ := MigrationOf("fakeco"); m.Package != abs {
+		t.Fatalf("after HandOver from MoveRemoved: package = %q, want %q", m.Package, abs)
 	}
 }
