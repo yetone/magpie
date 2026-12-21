@@ -243,3 +243,99 @@ func TestCmdVarsUserProfileLaunch(t *testing.T) {
 		}
 	}
 }
+
+// Regression test for #10998: args referencing a variable defined in the
+// server's own env (such as mcp-remote's --header Authorization:${AUTH_HEADER}
+// with env.AUTH_HEADER) must NOT be rewritten into OpenCode's {env:AUTH_HEADER}
+// or Cursor's ${env:AUTH_HEADER}, which expand from the agent's own process
+// environment and turn an unset variable into "" (triggering 401 OAuth loops).
+// Host/home variables not in s.Env still convert to the agent's syntax.
+func TestCmdVarsPreservesServerEnvRefs(t *testing.T) {
+	was := cmdOS
+	t.Cleanup(func() { cmdOS = was })
+	t.Setenv("AUTH_HEADER", "Bearer host-should-not-override-server-env")
+	t.Setenv("HOST_ONLY", "from-host")
+
+	s := &Server{
+		Name:      "baizhi-image-generate",
+		Transport: "stdio",
+		Command:   "cmd",
+		Args: []string{
+			"/c", "mcp-remote", "https://example.invalid/mcp",
+			"--transport", "http-only",
+			"--header", "Authorization:${AUTH_HEADER}",
+			"--extra", "${HOST_ONLY}",
+			"--home", "${HOME}/cfg",
+		},
+		Env: map[string]string{
+			"AUTH_HEADER": "Bearer sk-secret-123",
+		},
+	}
+
+	cmdOS = "linux"
+	for _, tc := range []struct {
+		name string
+		f    mcpFile
+		want []string
+	}{
+		{
+			name: "opencode keeps server-env ref literal and translates host/home refs",
+			f:    mcpFile{Format: fmtOpenCode},
+			want: []string{
+				"cmd", "/c", "mcp-remote", "https://example.invalid/mcp",
+				"--transport", "http-only",
+				"--header", "Authorization:${AUTH_HEADER}",
+				"--extra", "{env:HOST_ONLY}",
+				"--home", "{env:HOME}/cfg",
+			},
+		},
+		{
+			name: "cursor keeps server-env ref literal and translates host/home refs",
+			f:    mcpFile{Format: fmtCursor},
+			want: []string{
+				"cmd", "/c", "mcp-remote", "https://example.invalid/mcp",
+				"--transport", "http-only",
+				"--header", "Authorization:${AUTH_HEADER}",
+				"--extra", "${env:HOST_ONLY}",
+				"--home", "${env:HOME}/cfg",
+			},
+		},
+		{
+			name: "codex expands host-only ref but leaves server-env ref for child",
+			f:    mcpFile{Format: fmtCodex},
+			want: []string{
+				"cmd", "/c", "mcp-remote", "https://example.invalid/mcp",
+				"--transport", "http-only",
+				"--header", "Authorization:${AUTH_HEADER}",
+				"--extra", "from-host",
+				"--home", home() + "/cfg",
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := tc.f.withCmdVars(s)
+			have := append([]string{got.Command}, got.Args...)
+			if !slices.Equal(have, tc.want) {
+				t.Fatalf("got  %q\nwant %q", have, tc.want)
+			}
+			if got.Env["AUTH_HEADER"] != "Bearer sk-secret-123" {
+				t.Fatalf("server env AUTH_HEADER = %q, want Bearer sk-secret-123", got.Env["AUTH_HEADER"])
+			}
+		})
+	}
+
+	// Windows: case-insensitive server env matching (%auth_header% / ${auth_header}).
+	cmdOS = "windows"
+	winSrv := &Server{
+		Name:      "win-remote",
+		Transport: "stdio",
+		Command:   "cmd",
+		Args:      []string{"/c", "mcp-remote", "--header", "Authorization:${auth_header}", "--pct", "%auth_header%", "--host", "${HOST_ONLY}"},
+		Env:       map[string]string{"AUTH_HEADER": "Bearer win-key"},
+	}
+	gotWin := (&mcpFile{Format: fmtOpenCode}).withCmdVars(winSrv)
+	wantWin := []string{"cmd", "/c", "mcp-remote", "--header", "Authorization:${auth_header}", "--pct", "%auth_header%", "--host", "{env:HOST_ONLY}"}
+	if have := append([]string{gotWin.Command}, gotWin.Args...); !slices.Equal(have, wantWin) {
+		t.Fatalf("windows opencode got  %q\nwant %q", have, wantWin)
+	}
+}

@@ -156,24 +156,37 @@ func (f *mcpFile) withCmdVars(s *Server) *Server {
 	if win {
 		hv = "USERPROFILE"
 	}
+	c := *s
+	c.Env = homeEnv(s.Env, h)
 	syntax := f.cmdRefs()
 	put := func(v string) string {
 		if syntax != refNone {
-			return toAgent(syntax, homeOf(h, cmdVar.ReplaceAllStringFunc(v, func(r string) string {
+			return homeOf(h, cmdVar.ReplaceAllStringFunc(v, func(r string) string {
 				n, pct := varOf(cmdVar.FindStringSubmatch(r))
 				switch {
 				case homeVar(n, pct):
-					return "${" + hv + "}"
+					return toAgent(syntax, "${"+hv+"}")
 				case pct && !win:
 					return r
+				case hasServerEnv(c.Env, n, win):
+					// A variable defined in this server's own env (e.g. mcp-remote's
+					// --header Authorization:${AUTH_HEADER} with env.AUTH_HEADER) is
+					// read by the child process itself, not the agent's process env.
+					// Rewriting it to OpenCode's {env:AUTH_HEADER} or Cursor's
+					// ${env:AUTH_HEADER} causes the agent to expand it from its own
+					// env as empty (#10998).
+					return r
 				}
-				return "${" + n + "}"
-			})))
+				return toAgent(syntax, "${"+n+"}")
+			}))
 		}
-		return expandCmd(v, h, win, look)
+		return expandCmd(v, h, win, func(n string) (string, bool) {
+			if hasServerEnv(c.Env, n, win) {
+				return "", false
+			}
+			return look(n)
+		})
 	}
-	c := *s
-	c.Env = homeEnv(s.Env, h)
 	c.Command = put(s.Command)
 	if s.Args != nil {
 		c.Args = make([]string, len(s.Args))
@@ -182,6 +195,26 @@ func (f *mcpFile) withCmdVars(s *Server) *Server {
 		}
 	}
 	return &c
+}
+
+// hasServerEnv reports whether name is defined in the server's own env map
+// (case-insensitively on Windows).
+func hasServerEnv(env map[string]string, name string, win bool) bool {
+	if len(env) == 0 {
+		return false
+	}
+	if _, ok := env[name]; ok {
+		return true
+	}
+	if !win {
+		return false
+	}
+	for k := range env {
+		if strings.EqualFold(k, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // homeOf is v with a leading ~ as home; v as it is without a home.
