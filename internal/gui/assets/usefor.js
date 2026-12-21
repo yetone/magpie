@@ -27,7 +27,7 @@ const said = () => ({ ...prefs, ...state?.settings, useForHidden: prefs?.useForH
 const picksOf = (s) => s.useForChosen ? s.useFor || [] : [];
 const pageName = (v) => {
   const b = $(`#nav button[data-view="${v}"]`);
-  return (b?.querySelector("span[data-t]") || b?.querySelector("span"))?.textContent || v;
+  return (b?.querySelector(":scope > span[data-t]") || b?.querySelector(":scope > span"))?.textContent || v;
 };
 
 async function post(path, body) {

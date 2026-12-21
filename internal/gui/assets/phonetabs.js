@@ -62,7 +62,7 @@ function rows() {
     if (!n.matches("button[data-view]") || n.hidden || n.dataset.replaced) continue;
     if (group) { out.push({ head: group }); group = ""; }
     const v = n.dataset.view;
-    out.push({ v, name: n.textContent.trim(), ic: n.querySelector(".nav-ic") });
+    out.push({ v, name: (n.querySelector(":scope > span[data-t]") || n.querySelector(":scope > span") || n).textContent.trim(), ic: n.querySelector(".nav-ic") });
     for (const [id, name, on] of subsOf(v)) out.push({ v, sub: id, name, on });
   }
   const prefs = $("#prefs");

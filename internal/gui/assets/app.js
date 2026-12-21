@@ -22992,7 +22992,7 @@ function navSubs() {
       if (above) at.before(box); else at.after(box);
       box.parentElement.classList.add("with-sub");
     }
-    box.setAttribute("aria-label", (at.querySelector("span[data-t]") || at.querySelector("span"))?.textContent || "");
+    box.setAttribute("aria-label", (at.querySelector(":scope > span[data-t]") || at.querySelector(":scope > span"))?.textContent || "");
     // A late icon read redraws the list while someone may be about to press Enter.
     const focusedTab = box.contains(document.activeElement) && document.activeElement.dataset.of;
     for (const s of box.querySelectorAll(".nav-s, .nav-sl")) s.remove();
@@ -23201,7 +23201,7 @@ function renderCrumb(items) {
     // does: scrolled down, that is gone (chen on Discord)
     if (b && b.dataset.view !== view) up = parts.length, to = b.dataset.view;
     // a plugin's page's tab has its own title, not one translated here
-    if (b) parts.push((b.querySelector("span[data-t]") || b.querySelector("span"))?.textContent || "");
+    if (b) parts.push((b.querySelector(":scope > span[data-t]") || b.querySelector(":scope > span"))?.textContent || "");
     if (up >= 0) parts.push(t(pageName(view)));
     const sub = up < 0 && pvSub();
     if (sub) up = parts.length - 1, back = sub.back, parts.push(sub.name);
