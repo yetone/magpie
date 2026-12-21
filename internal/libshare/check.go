@@ -14,6 +14,9 @@ func (it Item) Check() *skillscan.Report {
 		s.Add("rule.md", []byte(it.Rule.Body))
 	case it.Instructions != nil:
 		s.Add("instructions.md", []byte(it.Instructions.Text))
+		for _, sub := range it.Instructions.Subs {
+			s.Add(sub.Name, []byte(sub.Text))
+		}
 	default:
 		return nil
 	}

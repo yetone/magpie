@@ -5,8 +5,8 @@
 //
 // What is shared is the text the Library's Share gives: a rule
 // ({magpie: "rule", version: 1, rule: {name, paths, body}}) or instructions
-// ({magpie: "instructions", version: 1, instructions: {name, text}}), with a
-// title, a description and an author's name beside it. Only those fields
+// ({magpie: "instructions", version: 1, instructions: {name, text, subs?}}),
+// with a title, a description and an author's name beside it. Only those fields
 // are kept; anything else in the rule or the instructions is dropped, and a
 // text holding what looks like a key or a token is turned away.
 //
@@ -51,8 +51,10 @@ const SCHEME = { rules: "rule", instructions: "instructions" };
 export const MAX_BODY = 256 << 10;
 export const MAX_TEXT = 100000;
 export const MAX_PATHS = 50;
+export const MAX_SUBS = 50;
 const MAX_PATH = 500;
 const MAX_NAME = 80; // instructions' name
+const MAX_SUB_NAME = 120; // sub-rule path in bytes, matching library.maxSubName
 export const RATE = 20; // shares and updates an address makes in an hour
 export const ASK_RATE = 60; // reports and likes an address makes in an hour
 export const PER_PAGE = 24;
@@ -66,6 +68,9 @@ const MAX_QUERY = 60;
 const ID = /^[a-z2-7]{12}$/;
 const DEVICE = /^[0-9a-f]{32}$/;
 const RULE_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const MAIN_NAMES = new Set(["agents.md", "claude.md", "gemini.md"]);
+const WIN_DEV = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
+const SUB_SEG = /^[\p{L}\p{N}._-]+$/u;
 const WEEK = 7 * 864e5;
 const KEEP = 30 * 864e5;
 const REPORT_TO = "yetoneful@gmail.com";
@@ -78,7 +83,7 @@ const LINK = /https?:\/\/|www\.|[a-z0-9-]+\.(com|net|org|io|ai|cn|xyz|top|cc|me|
 const SECRET = /(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|github_pat_|AKIA[0-9A-Z]{16}|xox[baprs]-|-----BEGIN [A-Z ]*PRIVATE KEY-----/;
 
 const SCHEMA = [
-  "CREATE TABLE IF NOT EXISTS lib_shares (id TEXT PRIMARY KEY, kind TEXT NOT NULL, token TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL, author TEXT NOT NULL, public INTEGER NOT NULL, name TEXT NOT NULL, paths TEXT NOT NULL, text TEXT NOT NULL, excerpt TEXT NOT NULL, chars INTEGER NOT NULL, version INTEGER NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS lib_shares (id TEXT PRIMARY KEY, kind TEXT NOT NULL, token TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL, author TEXT NOT NULL, public INTEGER NOT NULL, name TEXT NOT NULL, paths TEXT NOT NULL, text TEXT NOT NULL, subs TEXT NOT NULL DEFAULT '[]', excerpt TEXT NOT NULL, chars INTEGER NOT NULL, version INTEGER NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS lib_shares_listed ON lib_shares (kind, public, created)",
   "CREATE TABLE IF NOT EXISTS lib_uses (device TEXT NOT NULL, sid TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY (device, sid))",
   "CREATE INDEX IF NOT EXISTS lib_uses_day ON lib_uses (day)",
@@ -93,6 +98,7 @@ const SCHEMA = [
 const COLUMNS = [
   ["lib_uses", "first", "TEXT"],
   ["lib_likes", "day", "TEXT"],
+  ["lib_shares", "subs", "TEXT"],
 ];
 // the tables are made once an isolate, for each database it is given
 const made = new WeakSet();
@@ -147,6 +153,51 @@ function textOf(v, name) {
   return { s: v };
 }
 
+// subNameOf mirrors internal/library.checkSubName: up to two folders deep,
+// relative .md path, no hidden/traversal/Windows-device/main-rule names.
+function subNameOf(raw) {
+  if (typeof raw !== "string") return { error: "a sub-rule's name is text" };
+  const parts = raw
+    .trim()
+    .replaceAll("\\", "/")
+    .split("/")
+    .map((p) => p.trim().replace(/\s+/g, "-"))
+    .filter(Boolean);
+  if (!parts.length) return { error: "a sub-rule needs a name" };
+  if (!/\.md$/i.test(parts[parts.length - 1])) parts[parts.length - 1] += ".md";
+  const n = parts.join("/");
+  if (parts.length > 3) return { error: `sub-rule ${n}: at most two folders deep` };
+  if (new TextEncoder().encode(n).length > MAX_SUB_NAME) return { error: `sub-rule ${n}: the name is too long` };
+  if (parts.length === 1 && MAIN_NAMES.has(n.toLowerCase())) return { error: `sub-rule ${n}: that is the main rule's name` };
+  for (const p of parts) {
+    if (p.startsWith(".") || WIN_DEV.test(p)) return { error: `sub-rule ${n}: ${p} can't be a file's name` };
+    if (!SUB_SEG.test(p)) return { error: `sub-rule ${n}: letters, digits, . _ and - only` };
+  }
+  return { name: n };
+}
+
+function subsOfInput(raw, mainChars) {
+  if (raw == null) return { subs: [], chars: mainChars };
+  if (!Array.isArray(raw) || raw.length > MAX_SUBS) return { error: `instructions' sub-rules are an array of at most ${MAX_SUBS} entries` };
+  const subs = [];
+  const seen = new Set();
+  let chars = mainChars;
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return { error: "each sub-rule is an object" };
+    const nm = subNameOf(entry.name);
+    if (nm.error) return nm;
+    const key = nm.name.toLowerCase();
+    if (seen.has(key)) return { error: `duplicate sub-rule ${nm.name}` };
+    seen.add(key);
+    if (typeof entry.text !== "string") return { error: `sub-rule ${nm.name}'s text is text` };
+    if (SECRET.test(entry.text)) return { error: "the text holds what looks like a key or token; take it out first" };
+    chars += count(entry.text);
+    if (chars > MAX_TEXT) return { error: `instructions' text is at most ${MAX_TEXT} characters` };
+    subs.push({ name: nm.name, text: entry.text });
+  }
+  return { subs, chars };
+}
+
 // read reads a shared item of kind from the request: its words, whether
 // it is listed, and the item's fields as kept, or an error to answer with
 async function read(req, kind) {
@@ -174,7 +225,7 @@ async function read(req, kind) {
   if (it.version !== 1) return bad("item's version is 1");
   const inner = it[mark];
   if (!inner || typeof inner !== "object" || Array.isArray(inner)) return bad(`item.${mark} isn't an object`);
-  let name, paths = [], text;
+  let name, paths = [], subs = [], text, chars = 0;
   if (kind === "rules") {
     if (typeof inner.name !== "string" || !RULE_NAME.test(inner.name)) return bad("a rule's name is 1 to 64 of a-z, 0-9, - and _, starting with a letter or digit");
     name = inner.name;
@@ -184,13 +235,19 @@ async function read(req, kind) {
       paths = inner.paths.filter((p) => p.trim());
     }
     text = textOf(inner.body, "a rule's body");
+    if (text.error) return bad(text.error);
+    chars = count(text.s);
   } else {
     if (inner.name != null && typeof inner.name !== "string") return bad("instructions' name is text");
     name = clean(inner.name || "");
     if (count(name) > MAX_NAME) return bad(`instructions' name is at most ${MAX_NAME} characters`);
     text = textOf(inner.text, "instructions' text");
+    if (text.error) return bad(text.error);
+    const gotSubs = subsOfInput(inner.subs, count(text.s));
+    if (gotSubs.error) return bad(gotSubs.error);
+    subs = gotSubs.subs;
+    chars = gotSubs.chars;
   }
-  if (text.error) return bad(text.error);
   return {
     title: title.s,
     description: description.s,
@@ -198,9 +255,10 @@ async function read(req, kind) {
     public: b.public === true ? 1 : 0,
     name,
     paths: JSON.stringify(paths),
+    subs: JSON.stringify(subs),
     text: text.s,
     excerpt: excerptOf(text.s),
-    chars: count(text.s),
+    chars,
   };
 }
 
@@ -208,6 +266,17 @@ function pathsOf(r) {
   try {
     const p = JSON.parse(r.paths);
     return Array.isArray(p) ? p : [];
+  } catch {
+    return [];
+  }
+}
+
+function subsOf(r) {
+  if (!r.subs) return [];
+  try {
+    const a = JSON.parse(r.subs);
+    if (!Array.isArray(a)) return [];
+    return a.filter((x) => x && typeof x.name === "string" && typeof x.text === "string").map((x) => ({ name: x.name, text: x.text }));
   } catch {
     return [];
   }
@@ -222,7 +291,10 @@ function itemOf(kind, r) {
     rule.body = r.text;
     return { magpie: "rule", version: 1, rule };
   }
-  return { magpie: "instructions", version: 1, instructions: { name: r.name, text: r.text } };
+  const instructions = { name: r.name, text: r.text };
+  const subs = subsOf(r);
+  if (subs.length) instructions.subs = subs;
+  return { magpie: "instructions", version: 1, instructions };
 }
 
 // counted is each item's users this week and its likes
@@ -250,7 +322,7 @@ export async function listed(db, kind, { sort = "top", q = "", page = 0 } = {}, 
   let where = "s.kind = ?2 AND s.public = 1";
   if (q) {
     args.push("%" + q.toLowerCase().replace(/[\\%_]/g, (c) => "\\" + c) + "%");
-    where += " AND (lower(s.title) LIKE ?3 ESCAPE '\\' OR lower(s.description) LIKE ?3 ESCAPE '\\' OR lower(s.name) LIKE ?3 ESCAPE '\\' OR lower(s.text) LIKE ?3 ESCAPE '\\')";
+    where += " AND (lower(s.title) LIKE ?3 ESCAPE '\\' OR lower(s.description) LIKE ?3 ESCAPE '\\' OR lower(s.name) LIKE ?3 ESCAPE '\\' OR lower(s.text) LIKE ?3 ESCAPE '\\' OR lower(coalesce(s.subs, '')) LIKE ?3 ESCAPE '\\')";
   }
   const order = ORDER[sort] || ORDER.top;
   const { results } = await db
@@ -373,8 +445,8 @@ export async function api(req, env, ctx, now = Date.now()) {
   if (v.error) return refuse(v.status, v.error);
   const n = row.version + 1;
   const done = await db
-    .prepare("UPDATE lib_shares SET version = ?1, title = ?2, description = ?3, author = ?4, public = ?5, name = ?6, paths = ?7, text = ?8, excerpt = ?9, chars = ?10, updated = ?11 WHERE id = ?12 AND version = ?13")
-    .bind(n, v.title, v.description, v.author, v.public, v.name, v.paths, v.text, v.excerpt, v.chars, now, id, row.version)
+    .prepare("UPDATE lib_shares SET version = ?1, title = ?2, description = ?3, author = ?4, public = ?5, name = ?6, paths = ?7, text = ?8, subs = ?9, excerpt = ?10, chars = ?11, updated = ?12 WHERE id = ?13 AND version = ?14")
+    .bind(n, v.title, v.description, v.author, v.public, v.name, v.paths, v.text, v.subs, v.excerpt, v.chars, now, id, row.version)
     .run();
   if (!done.meta?.changes) return refuse(409, "the item changed while this update went up; try again");
   return json({ id, url: itemURL(kind, id), version: n });
@@ -390,8 +462,8 @@ async function create(req, env, db, kind, now) {
   for (let i = 0; i < 3; i++) {
     const id = randomID();
     const done = await db
-      .prepare("INSERT INTO lib_shares (id, kind, token, title, description, author, public, name, paths, text, excerpt, chars, version, created, updated) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 1, ?13, ?13) ON CONFLICT (id) DO NOTHING")
-      .bind(id, kind, hash, v.title, v.description, v.author, v.public, v.name, v.paths, v.text, v.excerpt, v.chars, now)
+      .prepare("INSERT INTO lib_shares (id, kind, token, title, description, author, public, name, paths, text, subs, excerpt, chars, version, created, updated) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 1, ?14, ?14) ON CONFLICT (id) DO NOTHING")
+      .bind(id, kind, hash, v.title, v.description, v.author, v.public, v.name, v.paths, v.text, v.subs, v.excerpt, v.chars, now)
       .run();
     if (done.meta?.changes) return json({ id, url: itemURL(kind, id), token, version: 1 }, 201);
   }
@@ -463,17 +535,17 @@ export async function prune(env, now = Date.now()) {
 
 const T = {
   en: {
-    open: "Open in magpie", download: "Don’t have magpie? Download it", by: "by {}", name: "Name", paths: "Only for files",
+    open: "Open in magpie", download: "Don’t have magpie? Download it", by: "by {}", name: "Name", paths: "Only for files", subs: "Sub-rules",
     uses: "{} using it", likes: "{} likes", copy: "Copy", copied: "Copied", report: "Report", like: "Like", chars: "{} characters",
     search: "Search by name or text", go: "Search", top: "Popular", fresh: "New", none: "Nothing here yet.", next: "More",
   },
   zh: {
-    open: "在 magpie 中打开", download: "还没有 magpie？下载", by: "作者 {}", name: "名称", paths: "仅用于文件",
+    open: "在 magpie 中打开", download: "还没有 magpie？下载", by: "作者 {}", name: "名称", paths: "仅用于文件", subs: "子规则",
     uses: "{} 人在用", likes: "{} 赞", copy: "复制", copied: "已复制", report: "举报", like: "赞", chars: "{} 字",
     search: "按名称或内容搜索", go: "搜索", top: "最热", fresh: "最新", none: "这里还没有内容。", next: "更多",
   },
   ja: {
-    open: "magpie で開く", download: "magpie をお持ちでない方はダウンロード", by: "作成者 {}", name: "名前", paths: "対象ファイル",
+    open: "magpie で開く", download: "magpie をお持ちでない方はダウンロード", by: "作成者 {}", name: "名前", paths: "対象ファイル", subs: "サブルール",
     uses: "{} 人が使用中", likes: "{} いいね", copy: "コピー", copied: "コピーしました", report: "報告", like: "いいね", chars: "{} 文字",
     search: "名前または本文で検索", go: "検索", top: "人気", fresh: "新着", none: "まだありません。", next: "次へ",
   },
@@ -675,21 +747,30 @@ ${got.more ? `<a class="next" href="${esc(link({ page: qy.page + 1 }))}">${esc(t
   const r = await one(db, kind, id, now);
   if (!r) return gone(kind, lang);
   const paths = kind === "rules" ? pathsOf(r) : [];
+  const subs = kind === "instructions" ? subsOf(r) : [];
   const description = esc(fill(k.desc, [...excerptOf(r.text)].slice(0, 160).join("")));
   const report = `mailto:${REPORT_TO}?subject=${encodeURIComponent(`Report shared ${kind === "rules" ? "rule" : "instructions"}: ${id}`)}&body=${encodeURIComponent(itemURL(kind, id) + "\n\nWhat's wrong with it:\n")}`;
   const rows = [];
   if (r.name) rows.push(`<div><dt>${esc(t.name)}</dt><dd>${kind === "rules" ? `<span class="m">${esc(r.name)}</span>` : esc(r.name)}</dd></div>`);
   if (paths.length) rows.push(`<div><dt>${esc(t.paths)}</dt><dd>${paths.map((p) => `<span class="m">${esc(p)}</span>`).join("")}</dd></div>`);
+  if (subs.length) rows.push(`<div><dt>${esc(t.subs)}</dt><dd>${subs.map((s) => `<span class="m">${esc(s.name)}</span>`).join("")}</dd></div>`);
+  const subSections = subs
+    .map((s, i) => `<section class="sec"><h2>${esc(s.name)}<span>${esc(fill(t.chars, count(s.text).toLocaleString("en")))}</span><button class="btn ghost" type="button" data-copy="sub-${i}" data-done="${esc(t.copied)}">${esc(t.copy)}</button></h2><div class="md">${mdHTML(s.text)}</div><pre id="sub-${i}" hidden>${esc(s.text)}</pre></section>`)
+    .join("\n");
+  const copySubs = subs.length
+    ? `(()=>{document.querySelectorAll("[data-copy]").forEach(b=>b.addEventListener("click",()=>{const p=document.getElementById(b.dataset.copy);if(!p)return;navigator.clipboard.writeText(p.textContent).then(()=>{const was=b.textContent;b.textContent=b.dataset.done;setTimeout(()=>{b.textContent=was},1600)})}))})();`
+    : "";
   const counts = `<span>${esc(fill(t.uses, r.uses))}</span><button class="like" id="like" type="button" aria-pressed="false" aria-label="${esc(t.like)}" data-g="${id}">${HEART}<span>${Number(r.likes) || 0}</span></button>`;
+  const mainChars = subs.length ? count(r.text) : Number(r.chars);
   const body = `<div class="stage"><div class="card">
 ${MARK_TILE}
 <h1>${esc(r.title)}</h1>
-${r.author ? `<p class="sub">${esc(fill(t.by, r.author))}</p>\n` : ""}${r.description ? `<p class="desc">${esc(r.description)}</p>\n` : ""}${rows.length ? `<dl>${rows.join("")}</dl>\n` : ""}<section class="sec"><h2>${esc(k.word)}<span>${esc(fill(t.chars, Number(r.chars).toLocaleString("en")))}</span><button class="btn ghost" id="copy" type="button" data-done="${esc(t.copied)}">${esc(t.copy)}</button></h2><div class="md">${mdHTML(r.text)}</div><pre id="text" hidden>${esc(r.text)}</pre></section>
-<div class="actions"><a class="btn" href="magpie://${SCHEME[kind]}?id=${id}"><img class="bird-inv" src="/img/magpie-small.svg" alt="">${esc(t.open)}</a><a class="btn ghost" href="/#get">${esc(t.download)}</a></div>
+${r.author ? `<p class="sub">${esc(fill(t.by, r.author))}</p>\n` : ""}${r.description ? `<p class="desc">${esc(r.description)}</p>\n` : ""}${rows.length ? `<dl>${rows.join("")}</dl>\n` : ""}<section class="sec"><h2>${esc(k.word)}<span>${esc(fill(t.chars, mainChars.toLocaleString("en")))}</span><button class="btn ghost" id="copy" type="button" data-done="${esc(t.copied)}">${esc(t.copy)}</button></h2><div class="md">${mdHTML(r.text)}</div><pre id="text" hidden>${esc(r.text)}</pre></section>
+${subSections ? subSections + "\n" : ""}<div class="actions"><a class="btn" href="magpie://${SCHEME[kind]}?id=${id}"><img class="bird-inv" src="/img/magpie-small.svg" alt="">${esc(t.open)}</a><a class="btn ghost" href="/#get">${esc(t.download)}</a></div>
 <p class="counts">${counts}</p>
 <p class="fine">${esc(k.fine)} <a href="${esc(report)}">${esc(t.report)}</a></p>
 </div></div>
 <div class="foot"><a href="/${kind}${keep ? "?" + keep : ""}">${esc(k.more)}</a> · <a href="/">usemagpie.ai</a></div>`;
-  const html = shell({ lang, title: esc(r.title) + " · magpie", description, nonce, robots: !r.public, og: { title: esc(r.title), url: itemURL(kind, id) }, body, script: COPY + LIKE });
+  const html = shell({ lang, title: esc(r.title) + " · magpie", description, nonce, robots: !r.public, og: { title: esc(r.title), url: itemURL(kind, id) }, body, script: COPY + copySubs + LIKE });
   return new Response(req.method === "HEAD" ? null : html, { headers: headers(nonce, "public, max-age=60, no-transform") });
 }

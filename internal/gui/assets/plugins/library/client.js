@@ -4295,7 +4295,8 @@ magpie.plugin("library", (ctx) => {
     // its text at a link on usemagpie.ai, as saved
     if ((x.text || "").trim()) {
       const share = button(t("Share…"), "action lib-setshare", () => {
-        if (texts[x.id] !== undefined && texts[x.id] !== x.text) return status(t("Save it first: what is shared is the set as saved"), "err");
+        const subDirty = subs.some((s) => subDrafts[x.id]?.[s.name] !== undefined && subDrafts[x.id][s.name] !== s.text);
+        if ((texts[x.id] !== undefined && texts[x.id] !== x.text) || subDirty) return status(t("Save it first: what is shared is the set as saved"), "err");
         shareLib("instructions", x.id, setName(x));
       });
       acts.prepend(share);
@@ -9350,17 +9351,58 @@ magpie.plugin("library", (ctx) => {
     const check = el("div", "lib-scanbox");
     ed.append(check);
     const paths = el("div", "mono lib-mktpaths");
+    const body = el("div", "lib-mktbody");
     const text = el("pre", "lib-mkttext", "…");
+    body.append(text);
     if (kind === "rules") ed.append(...field(t("Only for files"), paths));
-    ed.append(...field(t(kind === "rules" ? "Rule" : "Instructions"), text));
+    ed.append(...field(t(kind === "rules" ? "Rule" : "Instructions"), body));
     // the text as it reads, its markdown drawn (headings, lists, bold), with
     // anything that looks like HTML kept as words; as written where the
     // renderer isn't loaded
-    const shown = (s) => {
-      if (!window.pluginMarkdown) { text.textContent = s; return; }
+    const renderDoc = (s) => {
+      if (!s) return el("div", "note lib-mkttext lib-mktempty", t("Empty"));
+      if (!window.pluginMarkdown) return el("pre", "lib-mkttext", s);
       const md = window.mdRender(s, { literal: true });
       md.classList.add("lib-mkttext", "lib-mktmd");
-      text.replaceWith(md);
+      return md;
+    };
+    const shown = (s) => body.replaceChildren(renderDoc(s));
+    const shownPack = (ins) => {
+      const subs = Array.isArray(ins.subs) ? ins.subs : [];
+      if (!subs.length) { shown(ins.text); return; }
+      let cur = "";
+      const strip = el("div", "lib-subtabs lib-mktsubs");
+      strip.setAttribute("role", "tablist");
+      const pane = el("div", "lib-mktpane");
+      const btns = [];
+      const pick = (name, doc) => {
+        cur = name;
+        for (const [n, b] of btns) {
+          const on = n === cur;
+          b.classList.toggle("on", on);
+          b.setAttribute("aria-selected", String(on));
+        }
+        pane.replaceChildren(renderDoc(doc));
+      };
+      const mkTab = (name, label, doc) => {
+        const b = button("", "lib-subtab " + (name ? "lib-subtab-child" : "lib-subtab-main"), () => pick(name, doc));
+        b.setAttribute("role", "tab");
+        b.dataset.sub = name;
+        if (name) b.title = name;
+        b.append(el("span", "", label));
+        btns.push([name, b]);
+        return b;
+      };
+      strip.append(mkTab("", t("Main rule"), ins.text));
+      const sep = el("span", "lib-subsep");
+      sep.setAttribute("aria-hidden", "true");
+      sep.append(svg("M6 4.5 9.5 8 6 11.5", 11, 1.6));
+      strip.append(sep);
+      const kids = el("div", "lib-subchildren");
+      for (const s of subs) kids.append(mkTab(s.name, subLabel(s.name), s.text));
+      strip.append(kids);
+      pick("", ins.text);
+      body.replaceChildren(strip, pane);
     };
     const src = el("div", "mk-hint");
     src.append(el("span", "", t("From")), extLink(c.url, c.url.replace(/^https?:\/\//, "")));
@@ -9388,7 +9430,7 @@ magpie.plugin("library", (ctx) => {
         if (r.paths?.length) paths.textContent = r.paths.join("\n");
         else paths.replaceWith(el("span", "note", t("Every conversation")));
         shown(r.body);
-      } else shown(p.item.instructions.text);
+      } else shownPack(p.item.instructions);
       if (p.scan) withCheck((k) => { const x = k.section(p.scan); if (x && check.isConnected) check.replaceChildren(x); });
     } catch (e) { text.textContent = e.message; }
   }
@@ -9454,7 +9496,7 @@ magpie.plugin("library", (ctx) => {
     // what goes out, read from magpie as Share would send it
     const [adv, inner] = advFold({ cls: "advanced", editor: true });
     const out = el("pre", "lib-sharejson");
-    inner.append(el("div", "hint expl", t(kind === "rules" ? "What goes to usemagpie.ai: the rule's name, files and text, not the agents it is given to." : "What goes to usemagpie.ai: the set's name and text, not the agents it is given to.")), out);
+    inner.append(el("div", "hint expl", t(kind === "rules" ? "What goes to usemagpie.ai: the rule's name, files and text, not the agents it is given to." : "What goes to usemagpie.ai: the set's name, text and sub-rules, not the agents it is given to.")), out);
     adv.ontoggle = async () => {
       if (!adv.open || out.textContent) return;
       try { out.textContent = JSON.stringify((await api("library/share/public", { kind, name })).item, null, 2); }

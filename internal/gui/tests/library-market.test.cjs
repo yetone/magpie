@@ -52,7 +52,21 @@ const cards = {
 const pages = {
   [GO]: { kind: "rules", item: { magpie: "rule", version: 1, rule: { name: "testing", paths: ["**/*_test.go"], body: "Run go test -race first.\n测试要覆盖边界。" } }, free: "testing-2" },
   [COMMIT]: { kind: "rules", item: { magpie: "rule", version: 1, rule: { name: "commits", body: "One goal a commit." } } },
-  [REVIEW]: { kind: "instructions", item: { magpie: "instructions", version: 1, instructions: { name: "Reviewer", text: "## Review\n- like a **peer**\n- keep <Button> as written" } } },
+  [REVIEW]: {
+    kind: "instructions",
+    item: {
+      magpie: "instructions",
+      version: 1,
+      instructions: {
+        name: "Reviewer",
+        text: "## Review\n- like a **peer**\n- keep <Button> as written",
+        subs: [
+          { name: "guides/testing.md", text: "## Testing\nRun `go test -race` and keep <Input> literal." },
+          { name: "style.md", text: "Keep names short." },
+        ],
+      },
+    },
+  },
 };
 const pageOf = (id) => { const kind = pages[id].kind; return { ...cards[kind].find((c) => c.id === id), ...pages[id], public: true }; };
 
@@ -429,6 +443,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           // markdown drawn: a heading, a list, bold; what looks like HTML kept as words
           assert.deepEqual(await sheet.locator(".lib-mktmd").evaluate((e) => [e.querySelector("h4")?.textContent, [...e.querySelectorAll("li")].map((l) => l.textContent), e.querySelector("li strong")?.textContent]),
             ["Review", ["like a peer", "keep <Button> as written"], "peer"]);
+          // #10981: sub-rules appear beside Main rule in the market preview sheet
+          const tabs = sheet.locator(".lib-mktsubs .lib-subtab");
+          assert.equal(await tabs.count(), 3, "Main rule + 2 sub-rules in preview");
+          assert.deepEqual(await tabs.allTextContents(), [w("Main rule"), "guides/testing", "style"]);
+          assert.equal(await tabs.nth(0).getAttribute("aria-selected"), "true");
+          await tabs.nth(1).click();
+          assert.equal(await tabs.nth(1).getAttribute("aria-selected"), "true");
+          assert.match(await text(sheet.locator(".lib-mktmd")), /Run go test -race and keep <Input> literal\./);
+          await tabs.nth(2).click();
+          assert.equal(await text(sheet.locator(".lib-mktmd")), "Keep names short.");
+          await tabs.nth(0).click();
+          assert.equal(await tabs.nth(0).getAttribute("aria-selected"), "true");
           await page.locator('#view-library .lib-mkt[data-libmkt="instructions"]').waitFor();
           assert.equal(await page.evaluate(() => new URLSearchParams(location.search).get("libshared")), null, "the link kept on the address");
           await settled(page);

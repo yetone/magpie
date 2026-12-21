@@ -19,10 +19,23 @@ func TestFetchChecksTheText(t *testing.T) {
 	put("pipeabcdefgh", Rules, map[string]any{"magpie": "rule", "version": 1, "rule": map[string]any{"name": "setup", "body": pipe}})
 	put("cleanabcdefg", Rules, map[string]any{"magpie": "rule", "version": 1, "rule": map[string]any{"name": "go", "body": "Run gofmt before you commit.\n"}})
 	put("setabcdefghi", Instructions, map[string]any{"magpie": "instructions", "version": 1, "instructions": map[string]any{"name": "team", "text": "# Team\n\n" + pipe}})
+	put("subabcdefghi", Instructions, map[string]any{"magpie": "instructions", "version": 1, "instructions": map[string]any{
+		"name": "team-subs",
+		"text": "# Team\n\nSee [setup](guides/setup.md).\n",
+		"subs": []map[string]any{
+			{"name": "style.md", "text": "Run gofmt.\n"},
+			{"name": "guides/setup.md", "text": pipe},
+		},
+	}})
 	ctx := context.Background()
 	for id, want := range map[string]struct {
 		kind, file string
-	}{"pipeabcdefgh": {Rules, "rule.md"}, "cleanabcdefg": {Rules, ""}, "setabcdefghi": {Instructions, "instructions.md"}} {
+	}{
+		"pipeabcdefgh": {Rules, "rule.md"},
+		"cleanabcdefg": {Rules, ""},
+		"setabcdefghi": {Instructions, "instructions.md"},
+		"subabcdefghi": {Instructions, "guides/setup.md"},
+	} {
 		p, err := Fetch(ctx, want.kind, id)
 		if err != nil {
 			t.Fatalf("%s: %v", id, err)

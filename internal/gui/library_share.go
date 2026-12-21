@@ -113,7 +113,14 @@ func setFromMarket(ctx context.Context, id string) (*library.Result, error) {
 	if name == "" {
 		name = strings.TrimSpace(p.Title)
 	}
-	sid, res, err := library.AddSet(name, p.Item.Instructions.Text)
+	var subs []library.SharedSub
+	if len(p.Item.Instructions.Subs) > 0 {
+		subs = make([]library.SharedSub, len(p.Item.Instructions.Subs))
+		for i, s := range p.Item.Instructions.Subs {
+			subs[i] = library.SharedSub{Name: s.Name, Text: s.Text}
+		}
+	}
+	sid, res, err := library.AddSet(name, p.Item.Instructions.Text, subs...)
 	if err != nil {
 		return nil, err
 	}
