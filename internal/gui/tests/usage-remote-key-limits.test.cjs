@@ -158,3 +158,55 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     }
   }
 }
+
+// #10969: Remote magpie key cards translate the " · issuer" suffix in every
+// non-English GUI language, including before model-scoped patterns.
+const issuerWords = {
+  en: { head: "Gateway keys · Hub", day: "Tokens today · issuer", scoped: "Spend this week · issuer · codex/*" },
+  zh: { head: "网关密钥 · Hub", day: "今日 Token · 签发密钥", scoped: "本周花费 · 签发密钥 · codex/*" },
+  "zh-TW": { head: "閘道金鑰 · Hub", day: "今日 Token · 簽發金鑰", scoped: "本週花費 · 簽發金鑰 · codex/*" },
+  ja: { head: "ゲートウェイキー · Hub", day: "今日のトークン · 発行元キー", scoped: "今週の費用 · 発行元キー · codex/*" },
+  de: { head: "Zugangsschlüssel · Hub", day: "Token heute · Aussteller", scoped: "Ausgaben diese Woche · Aussteller · codex/*" },
+  ko: { head: "게이트웨이 키 · Hub", day: "오늘 토큰 · 발급 키", scoped: "이번 주 비용 · 발급 키 · codex/*" },
+};
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const [lang, w] of Object.entries(issuerWords)) {
+    test(`${engine} ${lang}: remote magpie issuer-limit suffix is translated (#10969)`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      const errors = [];
+      const page = await (await browser.newContext({ viewport: { width: 900, height: 800 }, reducedMotion: "reduce" })).newPage();
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      page.on("pageerror", (e) => errors.push(e.message));
+      const now = Date.now();
+      const state = {
+        quotas: [{
+          provider: "hub/~keys", name: "Hub", icon: "magpie", from: "Hub", kind: "plan", user: "child",
+          readAt: iso(now - 2 * M),
+          gatewayKey: { limited: true, period: "day", start: iso(now - H), reset: iso(now + 5 * H), calls: 1, tokensLeft: 750 },
+          windows: [
+            { name: "Tokens today · issuer", used: 25, amount: 250, limit: 1000, unit: "tokens", resetsAt: iso(now + 5 * H) },
+            { name: "Spend this week · issuer · codex/*", used: 40, amount: 4, limit: 10, unit: "USD", resetsAt: iso(now + 48 * H) },
+          ],
+        }],
+        refreshes: [],
+      };
+      await page.route("**/*", serve(lang, state));
+      await page.goto("http://magpie.test/?view=usage");
+
+      const card = page.locator(".subscription-card", { hasText: w.head });
+      await card.waitFor();
+      const names = (await card.locator(".quota-name").allTextContents()).map((s) => s.trim());
+      assert.deepEqual(names, [w.day, w.scoped]);
+      if (lang !== "en") {
+        for (const n of names) assert.ok(!/\bissuer\b/i.test(n), `${lang} left bare issuer in ${n}`);
+      }
+      // Tail segments that happen to collide with general UI words stay untouched.
+      const keepModel = await page.evaluate(() => winWord("7 days · Fast"));
+      assert.ok(keepModel.endsWith(" · Fast"), `${lang} altered model suffix: ${keepModel}`);
+      assert.deepEqual(errors, []);
+    });
+  }
+}

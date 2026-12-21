@@ -5390,6 +5390,7 @@ const I18N = {
     "Daily": "每日版",
     // a window's word, not the update channel's (winWord)
     "window: Daily": "每日",
+    "window: issuer": "签发密钥",
     "Up to date on Daily": "每日版已是最新",
     "Newer than {c}'s {d}; it updates once {c} passes it": "比{c}的 {d} 新，{c}超过它后才会更新",
     "{v} is out on Every version": "尝鲜版已有 {v}",
@@ -12230,6 +12231,7 @@ const I18N = {
     "Daily": "每日版",
     // a window's word, not the update channel's (winWord)
     "window: Daily": "每日",
+    "window: issuer": "簽發金鑰",
     "Up to date on Daily": "每日版已是最新",
     "Newer than {c}'s {d}; it updates once {c} passes it": "比{c}的 {d} 新，{c}超過它後才會更新",
     "{v} is out on Every version": "搶先版已有 {v}",
@@ -19074,6 +19076,7 @@ const I18N = {
     "Daily": "デイリー版",
     // a window's word, not the update channel's (winWord)
     "window: Daily": "日次",
+    "window: issuer": "発行元キー",
     "Up to date on Daily": "デイリー版では最新です",
     "Newer than {c}'s {d}; it updates once {c} passes it": "{c}の {d} より新しいため、{c}が追い越すまで更新されません",
     "{v} is out on Every version": "先行版では {v} が出ています",
@@ -25943,6 +25946,7 @@ const I18N = {
     "Daily": "Täglich",
     // a window's word, not the update channel's (winWord)
     "window: Daily": "Täglich",
+    "window: issuer": "Aussteller",
     "Up to date on Daily": "Aktuell auf Täglich",
     "Newer than {c}'s {d}; it updates once {c} passes it": "Neuer als {d} auf {c}; Updates kommen, sobald {c} diese Version überholt",
     "{v} is out on Every version": "Unter Jede Version ist {v} erschienen",
@@ -32799,6 +32803,7 @@ const I18N = {
     "Up to date on Stable": "안정 채널 최신 버전",
     "Daily": "일간",
     "window: Daily": "일간",
+    "window: issuer": "발급 키",
     "Up to date on Daily": "일간 채널 최신 버전",
     "Newer than {c}'s {d}; it updates once {c} passes it": "{c} 채널의 {d}보다 새 버전이에요. {c} 채널이 이 버전을 넘어서면 업데이트돼요",
     "{v} is out on Every version": "모든 버전 채널에 {v} 버전이 나왔어요",
@@ -34517,16 +34522,17 @@ function t(s, vars) {
 // winWord is a window's name in the reader's language. A word with a
 // window's sense of its own is kept as "window: <word>": "Daily" is a
 // day's allowance (每日), not the update channel (每日版, Axel Burks on
-// Discord).
+// Discord), and "issuer" is a Remote magpie key's issuer-limit tag (#10969).
+// Tail parts after " · " look up only "window: <part>", so model or pool
+// names that happen to match general UI words stay untouched.
 function winWord(s) {
   const dict = I18N[locale];
   if (dict && ("window: " + s) in dict) return dict["window: " + s];
   if (dict && s in dict) return dict[s];
-  const sep = typeof s === "string" ? s.indexOf(" · ") : -1;
-  if (sep > 0) {
-    const head = s.slice(0, sep);
-    const th = dict?.["window: " + head] ?? dict?.[head];
-    if (th != null) return th + s.slice(sep);
+  if (typeof s === "string" && s.includes(" · ")) {
+    const parts = s.split(" · ");
+    const out = parts.map((p, i) => (i === 0 ? dict?.["window: " + p] ?? dict?.[p] : dict?.["window: " + p]) ?? p);
+    if (out.some((p, i) => p !== parts[i])) return out.join(" · ");
   }
   return t(s);
 }

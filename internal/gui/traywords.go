@@ -256,6 +256,16 @@ func askWord(lang, s string, now time.Time) string {
 	return v
 }
 
+// pageWinWord looks up s in the window-scoped namespace ("window: " + s)
+// before the general table, matching winWord in assets/i18n.js ("Daily" ->
+// 每日 rather than 每日版; "issuer" -> 签发密钥, #10969).
+func pageWinWord(lang, s string) string {
+	if v := askWord(lang, "window: "+s, time.Now()); v != "" {
+		return v
+	}
+	return pageWord(lang, s)
+}
+
 // trayWindowName is a window's name as its card says it in lang: the
 // name whole when the page has it, else each " · " part the page has
 // ("Gemini · 5 hours", a pool's window named with its pool by trayShared,
@@ -265,12 +275,12 @@ func trayWindowName(lang, name string) string {
 	if lang == "en" || name == "" {
 		return name
 	}
-	if w := pageWord(lang, name); w != name {
+	if w := pageWinWord(lang, name); w != name {
 		return w
 	}
 	parts := strings.Split(name, " · ")
 	for i, p := range parts {
-		parts[i] = pageWord(lang, p)
+		parts[i] = pageWinWord(lang, p)
 	}
 	return strings.Join(parts, " · ")
 }

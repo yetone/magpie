@@ -40,6 +40,29 @@ func TestTrayTooltipSaysWindowWordsAsTheCard(t *testing.T) {
 	if _, tip := trayCardText("zh", pooled, now, false, false, nil); !strings.Contains(tip, "Gemini · 5 小时 已用 10%") {
 		t.Errorf("zh pooled tooltip = %q", tip)
 	}
+
+	// #10969: a Remote magpie key's issuer-limit window translates the
+	// "issuer" tag too, in every non-English language, keeping model patterns
+	// verbatim and respecting "window: Daily" over the update channel word.
+	issuerWant := map[string][2]string{
+		"en":    {"Tokens today · issuer", "Spend this week · issuer · codex/*"},
+		"zh":    {"今日 Token · 签发密钥", "本周花费 · 签发密钥 · codex/*"},
+		"zh-TW": {"今日 Token · 簽發金鑰", "本週花費 · 簽發金鑰 · codex/*"},
+		"ja":    {"今日のトークン · 発行元キー", "今週の費用 · 発行元キー · codex/*"},
+		"de":    {"Token heute · Aussteller", "Ausgaben diese Woche · Aussteller · codex/*"},
+		"ko":    {"오늘 토큰 · 발급 키", "이번 주 비용 · 발급 키 · codex/*"},
+	}
+	for lang, want := range issuerWant {
+		if got := trayWindowName(lang, "Tokens today · issuer"); got != want[0] {
+			t.Errorf("%s trayWindowName(Tokens today · issuer) = %q, want %q", lang, got, want[0])
+		}
+		if got := trayWindowName(lang, "Spend this week · issuer · codex/*"); got != want[1] {
+			t.Errorf("%s trayWindowName(Spend this week · issuer · codex/*) = %q, want %q", lang, got, want[1])
+		}
+	}
+	if got := trayWindowName("zh", "Daily"); got != "每日" {
+		t.Errorf("zh trayWindowName(Daily) = %q, want 每日", got)
+	}
 }
 
 // The words plugins name and count their usage windows in are said in every
@@ -64,6 +87,7 @@ func TestPluginWindowWordsSaidInEveryLanguage(t *testing.T) {
 		"AI Q&A",                       // orcaterm
 		"5 hours", "7 days",
 		"Spending limit", // a ChatGPT workspace seat's (provider.CodexSpendLimit, #8431)
+		"window: issuer", // Remote magpie issued key's issuer-limit tag (#10969)
 	}
 	for _, lang := range []string{"zh", "zh-TW", "ja", "de", "ko"} {
 		for _, w := range words {
