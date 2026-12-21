@@ -45,7 +45,22 @@ type usagePageSummaryKey struct {
 type usagePageSummaryEntry struct {
 	value usage.Summary
 	until time.Time
+	// stamp is usage.SourcesStamp as the summary began to be worked out,
+	// when stamped: past until, the summary still stands while the stamp
+	// is the same, up to held
+	stamp   uint64
+	stamped bool
+	held    time.Time
 }
+
+// pageHoldFor is how long a summary whose sources haven't changed stands
+// at most, past its own time (standFor). An open Usage page on Today
+// summed the day's calls again at every 5s poll, ~0.8s of CPU each on a
+// test Mac's history, with nothing written since; it now keeps the one it
+// has while every file it was read from is as it was. Whatever moves the
+// summary without a source changing, which none is known to, shows within
+// this.
+const pageHoldFor = time.Minute
 
 type usagePageSummaryFlight struct {
 	done  chan struct{}
@@ -95,6 +110,7 @@ var (
 	summarizePageAll = usage.SummarizeAllTopIn
 	heatmapOf        = usage.HeatmapOfContext
 	summaryState     = usage.SummaryStateKey
+	pageSources      = usage.SourcesStamp
 )
 
 // HeatmapContext returns the last 53 weeks' daily heatmap for f, coalescing
@@ -224,6 +240,28 @@ func (c *usagePageSummaryCache) get(key usagePageSummaryKey, work func() usage.S
 				c.Unlock()
 				return entry.value
 			}
+			if entry.stamped && now.Before(entry.held) && c.flights[key] == nil {
+				// the sources are stamped under no lock: it lists files
+				c.Unlock()
+				stamp, ok := pageSources(key.period, key.zone)
+				c.Lock()
+				cur, still := c.entries[key]
+				if ok && still && cur.stamped && cur.stamp == stamp && cur.held.Equal(entry.held) {
+					// as it was: asked again after the TTL, not at every read
+					cur.until = time.Now().Add(usagePageSummaryTTL)
+					if cur.until.After(cur.held) {
+						cur.until = cur.held
+					}
+					c.entries[key] = cur
+					c.Unlock()
+					return cur.value
+				}
+				if still && cur.held.Equal(entry.held) {
+					delete(c.entries, key)
+				}
+				c.Unlock()
+				continue
+			}
 			delete(c.entries, key)
 		}
 		if flight := c.flights[key]; flight != nil {
@@ -253,6 +291,9 @@ func (c *usagePageSummaryCache) get(key usagePageSummaryKey, work func() usage.S
 			close(flight.done)
 			c.Unlock()
 		}()
+		// stamped before the work: what is written while it runs moves
+		// the stamp the next read takes
+		stamp, stamped := pageSources(key.period, key.zone)
 		began := time.Now()
 		value = work()
 		panicked = false
@@ -263,7 +304,9 @@ func (c *usagePageSummaryCache) get(key usagePageSummaryKey, work func() usage.S
 		if c.entries == nil || len(c.entries) >= usagePageSummaryEntries {
 			c.entries = map[usagePageSummaryKey]usagePageSummaryEntry{}
 		}
-		c.entries[key] = usagePageSummaryEntry{value: value, until: now.Add(standFor(now.Sub(began)))}
+		stand := standFor(now.Sub(began))
+		c.entries[key] = usagePageSummaryEntry{value: value, until: now.Add(stand),
+			stamp: stamp, stamped: stamped, held: now.Add(max(stand, pageHoldFor))}
 		if c.flights[key] == flight {
 			delete(c.flights, key)
 		}

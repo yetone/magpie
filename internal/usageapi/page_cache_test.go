@@ -152,9 +152,10 @@ func TestSummaryStateKeyMovesWithSettings(t *testing.T) {
 
 func stubPageSummary(t *testing.T, state func() string) {
 	t.Helper()
-	oldSummary, oldState := summarizePage, summaryState
-	t.Cleanup(func() { summarizePage, summaryState = oldSummary, oldState })
+	oldSummary, oldState, oldSources := summarizePage, summaryState, pageSources
+	t.Cleanup(func() { summarizePage, summaryState, pageSources = oldSummary, oldState, oldSources })
 	summaryState = func(*time.Location) string { return state() }
+	pageSources = func(usage.Period, *time.Location) (uint64, bool) { return 0, false }
 }
 
 func clearPageSummaries() {
