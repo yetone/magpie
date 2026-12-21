@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/proc"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 const (
@@ -107,11 +108,13 @@ func volcPlanQuotas(ctx context.Context) []SubscriptionQuota {
 	}
 	seen := map[string]bool{}
 	var jobs []job
-	keyed := map[string]bool{} // the plans a provider has the access key for
+	keyed := map[string]bool{}     // the plans a provider has the access key (or arkcli) for
+	keyedKeys := map[string]bool{} // action + "\x00" + key already covered by an AK/SK provider
 	var keyless []job
 	var arkCfg *volcArkCLIConfig
 	arkCfgRead, arkPathRead := false, false
 	arkPath := ""
+	discoverArkCLI := !settings.AccountDiscoveryOff()
 	for _, p := range planViews(All()) {
 		if p.Hidden || p.Off {
 			continue
@@ -127,21 +130,29 @@ func volcPlanQuotas(ctx context.Context) []SubscriptionQuota {
 				continue
 			}
 			j := job{p: p, action: action, plan: plan, region: region}
-			if !arkPathRead {
-				arkPath, arkPathRead = proc.FindTool("arkcli"), true
-			}
-			if arkPath != "" {
-				if !arkCfgRead {
-					arkCfg, arkCfgRead = readVolcArkCLIConfig()
+			if discoverArkCLI {
+				if !arkPathRead {
+					arkPath, arkPathRead = proc.FindTool("arkcli"), true
 				}
-				if profile, product, yes := arkCfg.matchProvider(p, action, region); yes {
-					j.arkProfile, j.arkProduct = profile, product
+				if arkPath != "" {
+					if !arkCfgRead {
+						arkCfg, _ = readVolcArkCLIConfig()
+						arkCfgRead = true
+					}
+					if profile, product, yes := arkCfg.matchProvider(p, action, region); yes {
+						j.arkProfile, j.arkProduct = profile, product
+					}
 				}
 			}
 			keyless = append(keyless, j)
 			continue
 		}
 		keyed[action] = true
+		for _, k := range p.KeysOn() {
+			if k.Key != "" {
+				keyedKeys[action+"\x00"+k.Key] = true
+			}
+		}
 		for _, a := range accounts {
 			user := ""
 			if len(accounts) > 1 {
@@ -163,22 +174,33 @@ func volcPlanQuotas(ctx context.Context) []SubscriptionQuota {
 			if (pass == 0) != (j.arkProfile != "") {
 				continue
 			}
-			// arkcli profiles distinguish accounts; the old keyless notice
-			// could not, and keeps one card per plan as before.
-			dedupe := "none " + j.action
 			if j.arkProfile != "" {
-				dedupe = "arkcli " + j.action + " " + j.arkProfile
+				// Skip an arkcli profile only when every active key of this
+				// provider is already covered by an AK/SK provider for the
+				// same plan; a distinct account without AK/SK keeps its own card.
+				covered := true
+				for _, k := range j.p.KeysOn() {
+					if k.Key != "" && !keyedKeys[j.action+"\x00"+k.Key] {
+						covered = false
+						break
+					}
+				}
+				dedupe := "arkcli " + j.action + " " + j.arkProfile
+				if covered || seen[dedupe] || !wantsCard(ctx, j.p.ID, "") {
+					continue
+				}
+				seen[dedupe] = true
+				keyed[j.action] = true
+				j.tag = keyTag("volc arkcli "+j.action, j.arkProfile)
+				jobs = append(jobs, j)
+				continue
 			}
+			dedupe := "none " + j.action
 			if keyed[j.action] || seen[dedupe] || !wantsCard(ctx, j.p.ID, "") {
 				continue
 			}
 			seen[dedupe] = true
-			if j.arkProfile == "" {
-				missing = append(missing, accessKeyCard(j.p, j.plan))
-				continue
-			}
-			j.tag = keyTag("volc arkcli "+j.action, j.arkProfile)
-			jobs = append(jobs, j)
+			missing = append(missing, accessKeyCard(j.p, j.plan))
 		}
 	}
 	out := make([]SubscriptionQuota, len(jobs))
@@ -188,7 +210,7 @@ func volcPlanQuotas(ctx context.Context) []SubscriptionQuota {
 		go func() {
 			defer wg.Done()
 			if j.arkProfile != "" {
-				out[i] = volcArkCLIQuota(ctx, j.p, j.plan, j.arkProfile, j.arkProduct)
+				out[i] = volcArkCLIQuota(ctx, j.p, j.plan, arkPath, j.arkProfile, j.arkProduct)
 			} else {
 				out[i] = volcPlanQuota(j.p.Via(ctx), j.p, j.action, j.plan, j.region)
 				if out[i].Error == "" {

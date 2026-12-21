@@ -14,9 +14,13 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/redact"
 )
@@ -58,7 +62,7 @@ func (c *volcArkCLIConfig) match(key, action, region string) (name, product stri
 		return "", "", false
 	}
 	for n, p := range c.Profiles {
-		if !strings.EqualFold(p.Region, region) || !volcArkCLIKeyOf(p, key) {
+		if n == "" || strings.HasPrefix(n, "-") || !strings.EqualFold(p.Region, region) || !volcArkCLIKeyOf(p, key) {
 			continue
 		}
 		var productOfProfile string
@@ -115,11 +119,14 @@ func volcArkCLIEnv(env []string) []string {
 	return append(out, "ARKCLI_NO_UPDATE_NOTIFIER=1", "ARKCLI_NO_TUI=1", "NO_COLOR=1")
 }
 
-func queryVolcArkCLI(ctx context.Context, path, profile, product string) ([]byte, error) {
+func queryVolcArkCLI(ctx context.Context, path, proxy, profile, product string) ([]byte, error) {
+	if strings.TrimSpace(path) == "" {
+		return nil, fmt.Errorf("arkcli not found")
+	}
 	ctx, cancel := context.WithTimeout(ctx, volcArkCLITimeout)
 	defer cancel()
 	cmd := proc.CommandContext(ctx, path, "usage", "plan", "--profile", profile, "--product", product, "--format", "json")
-	cmd.Env = volcArkCLIEnv(os.Environ())
+	cmd.Env = volcArkCLIEnv(netproxy.EnvWith(proxy, os.Environ()))
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
@@ -190,7 +197,7 @@ func (c *volcArkCLIConfig) matchProvider(p Provider, action, region string) (pro
 	return profile, product, true
 }
 
-func volcArkCLIQuota(ctx context.Context, p Provider, plan, profile, product string) SubscriptionQuota {
+func volcArkCLIQuota(ctx context.Context, p Provider, plan, arkPath, profile, product string) SubscriptionQuota {
 	q := SubscriptionQuota{Provider: p.ID, Name: p.Name, Icon: p.Icon, Plan: plan, Windows: []QuotaWindow{}}
 	clean := func(s string) string {
 		for _, k := range p.KeysOn() {
@@ -217,7 +224,10 @@ func volcArkCLIQuota(ctx context.Context, p Provider, plan, profile, product str
 		q.Error = errNotAsked.Error()
 		return q
 	}
-	raw, err := queryVolcArkCLI(ctx, proc.FindTool("arkcli"), profile, product)
+	if arkPath == "" {
+		arkPath = proc.FindTool("arkcli")
+	}
+	raw, err := queryVolcArkCLI(ctx, arkPath, p.Proxy, profile, product)
 	if err != nil {
 		return fail(err.Error())
 	}
@@ -238,16 +248,17 @@ func volcArkCLIQuota(ctx context.Context, p Provider, plan, profile, product str
 		q.Plan += " Team"
 	}
 	if got.tier != "" {
-		tier := got.tier
-		q.Plan += " " + strings.ToUpper(tier[:1]) + tier[1:]
+		r, sz := utf8.DecodeRuneInString(got.tier)
+		q.Plan += " " + string(unicode.ToUpper(r)) + got.tier[sz:]
 	}
 	q.Windows = got.windows
 	return q
 }
 
+var volcArkCLIAuthRe = lazyre.New(`(?i)\b(?:exchangests|sts|sso|credentialinvalid|unauthorized)\b|not logged in|login required`)
+
 func volcArkCLIAuthFailure(msg string) bool {
-	m := strings.ToLower(msg)
-	return strings.Contains(m, "sts") || strings.Contains(m, "credentialinvalid") || strings.Contains(m, "sso") || strings.Contains(m, "unauthorized")
+	return volcArkCLIAuthRe.MatchString(msg)
 }
 
 // readVolcArkCLIPlan reads usage plan's items[].periods. The requested
