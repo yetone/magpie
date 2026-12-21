@@ -134,6 +134,16 @@ func TestEvictedClaudeRevisionsReleasedAndRebuilt(t *testing.T) {
 	if n != 2 {
 		t.Fatal("reopened calls counted replay", n)
 	}
+	// a poll scans a file it does not hold and leaves its window on disk
+	// (scanKeptCalls); a file read in, as a changed one is, brings it back
+	for i := 0; i < revisionFiles; i++ {
+		p := filepath.Join(filepath.Dir(path), fmt.Sprintf("larger-%d.jsonl", i))
+		info, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		readCalls(file{path: p, agent: "claude", size: info.Size(), mod: modOf(info.ModTime())})
+	}
 	mu.Lock()
 	trimSummaryRevisions(time.Now().Add(revisionIdle + time.Second))
 	mu.Unlock()

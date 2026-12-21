@@ -741,6 +741,17 @@ func loadGoneCalls(f file) *callFile { return readCallFrames(f, true) }
 // readCallFrames reads f's cached calls; anyParser takes frames an older
 // parser of f's agent wrote too.
 func readCallFrames(f file, anyParser bool) *callFile {
+	st, _ := decodeCallFrames(f, anyParser, nil, true)
+	return st
+}
+
+// decodeCallFrames is readCallFrames reading the calls into calls' room
+// (a slice of length 0, which the decoded calls are appended to), and,
+// when withMsgs is false, without the index of messages and their begin
+// times a parse continues from: a read for the calls alone, as callsFor's
+// of a file the cache no longer holds, needs neither. st.Calls is the
+// calls read, and old says the frames are of an older magpie's.
+func decodeCallFrames(f file, anyParser bool, calls []Call, withMsgs bool) (st *callFile, old bool) {
 	var in io.Reader
 	shard := false
 	if sf, err := os.Open(callCachePath(f.path)); err == nil {
@@ -749,7 +760,7 @@ func readCallFrames(f file, anyParser bool) *callFile {
 	} else if b, ok := packedCalls(f.path); ok {
 		in = bytes.NewReader(b)
 	} else {
-		return nil
+		return nil, false
 	}
 	var err error
 	k := frameBuffers.Get().(*frameBuffer)
@@ -757,11 +768,12 @@ func readCallFrames(f file, anyParser bool) *callFile {
 		k.frame() // the pool holds no file's strings
 		frameBuffers.Put(k)
 	}()
-	var st *callFile
-	var calls []Call
-	var old, more bool
-	msgs := map[string]int{}
-	began := map[string]time.Time{}
+	var more bool
+	var msgs map[string]int
+	var began map[string]time.Time
+	if withMsgs {
+		msgs, began = map[string]int{}, map[string]time.Time{}
+	}
 	for {
 		var header [8]byte
 		_, err = io.ReadFull(in, header[:])
@@ -769,11 +781,11 @@ func readCallFrames(f file, anyParser bool) *callFile {
 			break
 		}
 		if err != nil {
-			return nil
+			return nil, false
 		}
 		size := binary.LittleEndian.Uint32(header[:4])
 		if size == 0 || size > 256<<20 {
-			return nil
+			return nil, false
 		}
 		data := k.data[:0]
 		if cap(data) < int(size) {
@@ -782,14 +794,14 @@ func readCallFrames(f file, anyParser bool) *callFile {
 		data = data[:size]
 		k.data = data
 		if _, err = io.ReadFull(in, data); err != nil || crc32.ChecksumIEEE(data) != binary.LittleEndian.Uint32(header[4:]) {
-			return nil
+			return nil, false
 		}
 		frame := k.frame()
 		if decodeFrame(data, frame) != nil || frame.State.Path != f.path || frame.State.Agent != f.agent || !anyParser && frame.State.Parser != callParseVersions[f.agent] {
-			return nil
+			return nil, false
 		}
 		if st != nil && frame.State.Off < st.Off {
-			return nil
+			return nil, false
 		}
 		// a pack is never written to again, nor made into shards
 		old = old || shard && (len(frame.Patches) > framePatches || !hasBinMagic(data, binMagicCallFrame))
@@ -801,11 +813,11 @@ func readCallFrames(f file, anyParser bool) *callFile {
 		calls = slices.Grow(calls, max(len(frame.Patches), frame.Calls-len(calls)))
 		for _, p := range frame.Patches {
 			if p.Index < 0 || p.Index > len(calls) {
-				return nil
+				return nil, false
 			}
 			for i, field := range callText(&p.Call) {
 				if int(p.Text[i]) >= len(frame.Strings) {
-					return nil
+					return nil, false
 				}
 				*field = frame.Strings[p.Text[i]]
 			}
@@ -815,7 +827,7 @@ func readCallFrames(f file, anyParser bool) *callFile {
 			} else {
 				calls[p.Index] = p.Call
 			}
-			if p.Call.Msg != "" {
+			if withMsgs && p.Call.Msg != "" {
 				msgs[p.Call.Msg] = p.Index
 				if !p.Began.IsZero() {
 					began[p.Call.Msg] = p.Began
@@ -825,11 +837,11 @@ func readCallFrames(f file, anyParser bool) *callFile {
 		st = frame.State.restore()
 	}
 	if st == nil || more {
-		return nil
+		return nil, false
 	}
 	st.Calls, st.Msgs, st.Began = calls, msgs, began
 	st.oldFrames = old
-	return st
+	return st, old
 }
 
 // loadKept is the calls kept on disk for f, under f's callLock. A shard
