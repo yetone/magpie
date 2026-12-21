@@ -282,6 +282,14 @@ func TestKeyPageLimitsSayTheirModels(t *testing.T) {
 	if want := []string{"total plan/m1 ", "total plan/m2 ", "account  5h"}; strings.Join(says, "|") != strings.Join(want, "|") {
 		t.Errorf("limits say %q, want %q", says, want)
 	}
+	// nor is it told on /v1/magpie/limit, which says the same limits
+	w = keyPageReq{method: "GET", path: "/v1/magpie/limit", from: "192.168.1.9:5000", header: map[string]string{"Authorization": "Bearer " + secrets[1]}}.do(h)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"5h"`) {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "boss") {
+		t.Errorf("/v1/magpie/limit tells the account: %s", w.Body.String())
+	}
 }
 
 // strinah on Discord: the key page's Claude Code setup wrote the picked

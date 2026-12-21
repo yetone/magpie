@@ -229,7 +229,7 @@ func (s *Server) keyLimit(w http.ResponseWriter, r *http.Request) {
 	// too, which count every key issued under it: "issuerLimits"
 	var issuerLimits []budget.Status
 	if who.KeyID != "" && who.Issuer != nil && len(who.Issuer.Limits()) > 0 {
-		issuerLimits = budget.All(access.Key{ID: who.Issuer.KeyID, Name: who.Issuer.KeyName, Limit: who.Issuer.Limit, More: who.Issuer.More}, limitClock())
+		issuerLimits = accountUnnamed(budget.All(access.Key{ID: who.Issuer.KeyID, Name: who.Issuer.KeyName, Limit: who.Issuer.Limit, More: who.Issuer.More}, limitClock()))
 		out["issuerLimits"] = issuerLimits
 	}
 	// "mcp", the MCP servers and tools a key is held to (access.Key.MCP)
@@ -268,7 +268,7 @@ func (s *Server) keyLimit(w http.ResponseWriter, r *http.Request) {
 	}
 	var all []budget.Status
 	if len(who.Limits()) > 0 {
-		all = budget.All(access.Key{ID: who.KeyID, Name: who.KeyName, Limit: who.Limit, More: who.More}, limitClock())
+		all = accountUnnamed(budget.All(access.Key{ID: who.KeyID, Name: who.KeyName, Limit: who.Limit, More: who.More}, limitClock()))
 	}
 	for _, st := range issuerLimits {
 		st.Issuer = true
@@ -276,6 +276,16 @@ func (s *Server) keyLimit(w http.ResponseWriter, r *http.Request) {
 	}
 	out["limited"], out["limit"], out["limits"] = true, budget.Binding(all), all
 	writeJSON(w, 200, out)
+}
+
+// accountUnnamed is limits with no account named: an "account" limit
+// says its window and not whose, the account being the owner's
+// subscription, often an email (#8362), as /v1/magpie/me says it.
+func accountUnnamed(limits []budget.Status) []budget.Status {
+	for i := range limits {
+		limits[i].Account = ""
+	}
+	return limits
 }
 
 // fullCaller: the caller may use all of this magpie, as its owner does:
