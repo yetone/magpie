@@ -242,6 +242,7 @@ curl -fsSL -H "Authorization: Bearer $MAGPIE_KEY" http://192.168.1.20:3425/v1/ma
       <tr><td><code>/config/data</code>、<code>/config/state</code></td><td>magpie 保存的其他内容</td></tr>
     </table></div>
     <p>旧镜像创建的数据卷照样能用：magpie 启动时会补上缺的目录。只有用旧镜像做的登录（当时存在数据卷之外）需要重新登录。</p>
+    <p id="block-storage"><b>用块存储，不要用 NFS。</b><code>/config</code> 要放在本地磁盘或块存储上（云硬盘；Kubernetes 里用 ReadWriteOnce 数据卷），不要放在 NFS、SMB 或其他网络文件系统上：magpie 在里面存着 SQLite 数据库（Artifacts 的 <code>data.db</code>，在 <code>/config/magpie/artifacts</code> 下；会话搜索的索引 <code>/config/cache/magpie/said-v3.db</code>），网络文件系统的锁保护不了它们，数据库可能损坏。放在这种文件系统上时，magpie 启动时会在日志和页面上提示。</p>
 
     <h2 id="env"><a class="anchor" href="#env">环境变量</a></h2>
     <div class="table-wrap"><table>
@@ -365,7 +366,7 @@ spec:
     </div>
     <p><b>就绪探针。</b>如上用 <code>exec</code> 执行 <code>magpie healthcheck</code>：它在容器内部发起请求，不需要密钥。<code>httpGet</code> 探针来自容器外部，需要网关密钥。</p>
     <p><b>更长的回合。</b>智能体的一个回合可能流式输出好几分钟。同时调大 <code>MAGPIE_DRAIN</code> 和 <code>terminationGracePeriodSeconds</code>，后者比前者多 10 秒：<code>MAGPIE_DRAIN: "300"</code> 配 <code>terminationGracePeriodSeconds: 310</code>。</p>
-    <p><b>滚动更新。</b>新 Pod 和旧 Pod 共用同一个 <code>/config</code> 同时提供服务，新 Pod 就绪后 Service 开始向它转发请求；旧 Pod 随后按上文排空，不会丢请求。每次登录续期和每个保存的文件都在两个 Pod 之间加锁。只能由一个 magpie 做的事（后台续期已保存的登录、签到、更新插件）由旧 Pod 继续做到它退出，新 Pod 在一秒内接手。ReadWriteOnce 数据卷（volume）只能挂载在一个节点上，所以上面的 <code>podAffinity</code> 让新 Pod 在旧 Pod 所在的节点启动；用 ReadWriteMany 数据卷时可以去掉它。</p>
+    <p><b>滚动更新。</b>新 Pod 和旧 Pod 共用同一个 <code>/config</code> 同时提供服务，新 Pod 就绪后 Service 开始向它转发请求；旧 Pod 随后按上文排空，不会丢请求。每次登录续期和每个保存的文件都在两个 Pod 之间加锁。只能由一个 magpie 做的事（后台续期已保存的登录、签到、更新插件）由旧 Pod 继续做到它退出，新 Pod 在一秒内接手。ReadWriteOnce 数据卷（volume）只能挂载在一个节点上，所以上面的 <code>podAffinity</code> 让新 Pod 在旧 Pod 所在的节点启动。数据卷请保持 ReadWriteOnce：大多数集群里 ReadWriteMany 数据卷底下是 NFS 或 SMB（EFS、Filestore、Azure Files、NFS provisioner），magpie 的数据库在上面可能损坏（见<a href="#block-storage">用块存储，不要用 NFS</a>）。</p>
     <p><b>从 v0.1.4526 之前的版本更新。</b>旧 Pod 不参与这次交接，更新期间两个 Pod 会同时续期登录。这一次请用 <code>strategy: Recreate</code> 更新，之后再换成上面的滚动更新。</p>
 
     <p style="margin-top:48px">遇到问题，或者有值得分享的配置？来 <a href="https://discord.gg/vGSnD3ZKQF">Discord</a> 聊。细节见<a href="https://github.com/yetone/magpie/blob/main/docs/reference.md#docker">参考文档</a>（英文）。</p>

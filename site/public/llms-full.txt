@@ -11045,6 +11045,8 @@ Everything magpie writes is under `/config`, so a restart, or a new container on
 
 A volume made by an older image keeps working: magpie adds the folders it lacks when it starts. Only sign-ins made with that older image, which lived outside the volume, have to be made again.
 
+**Block storage, not NFS.** Keep `/config` on a local disk or block storage (a cloud disk; in Kubernetes a ReadWriteOnce volume), never on NFS, SMB or another network filesystem: magpie keeps SQLite databases there (Artifacts’ `data.db` under `/config/magpie/artifacts`, the Sessions search index `/config/cache/magpie/said-v3.db`), and a network filesystem’s locks can’t keep them whole, so they can be corrupted. On one, magpie says so when it starts, in its log and on the page.
+
 ## Environment
 
 | Variable | What it does |
@@ -11174,7 +11176,7 @@ spec:
 
 **Longer turns.** An agent’s turn can stream for minutes. Raise `MAGPIE_DRAIN` and `terminationGracePeriodSeconds` together, the second 10 seconds above the first: `MAGPIE_DRAIN: "300"` with `terminationGracePeriodSeconds: 310`.
 
-**Rolling updates.** The new pod serves beside the old one on the same `/config`, and the Service sends it requests once it is ready; the old pod then drains as above, so no request is dropped. Each sign-in renewal and each saved file is locked across the pods. What only one magpie may do (renewing the saved sign-ins in the background, check-ins, plugin updates) the old pod keeps doing until it ends, and the new pod takes it over within a second. A ReadWriteOnce volume mounts on one node only, so the `podAffinity` above starts the new pod on the old one's node; with a ReadWriteMany volume, leave it out.
+**Rolling updates.** The new pod serves beside the old one on the same `/config`, and the Service sends it requests once it is ready; the old pod then drains as above, so no request is dropped. Each sign-in renewal and each saved file is locked across the pods. What only one magpie may do (renewing the saved sign-ins in the background, check-ins, plugin updates) the old pod keeps doing until it ends, and the new pod takes it over within a second. A ReadWriteOnce volume mounts on one node only, so the `podAffinity` above starts the new pod on the old one's node. Keep the volume ReadWriteOnce: a ReadWriteMany one is NFS or SMB underneath in most clusters (EFS, Filestore, Azure Files, an NFS provisioner), where magpie’s databases can be corrupted (see Block storage, not NFS).
 
 **Updating from a version before v0.1.4526.** The old pod doesn't take part in that handover, so the two would both renew sign-ins for the length of the update. Make that one update with `strategy: Recreate`, then switch to the rolling update above.
 

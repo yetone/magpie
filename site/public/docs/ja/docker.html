@@ -242,6 +242,7 @@ curl -fsSL -H "Authorization: Bearer $MAGPIE_KEY" http://192.168.1.20:3425/v1/ma
       <tr><td><code>/config/data</code>、<code>/config/state</code></td><td>magpie が保存するその他のもの</td></tr>
     </table></div>
     <p>古いイメージで作ったボリュームもそのまま使えます。magpie は起動時に足りないフォルダを作ります。古いイメージで行ったサインイン（ボリュームの外に保存されていたもの）だけはやり直しが必要です。</p>
+    <p id="block-storage"><b>NFS ではなくブロックストレージに。</b><code>/config</code> はローカルディスクかブロックストレージ（クラウドディスク、Kubernetes なら ReadWriteOnce ボリューム）に置き、NFS や SMB などのネットワークファイルシステムには置かないでください。magpie はそこに SQLite データベース（<code>/config/magpie/artifacts</code> 以下の Artifacts の <code>data.db</code>、セッション検索のインデックス <code>/config/cache/magpie/said-v3.db</code>）を保存しますが、ネットワークファイルシステムのロックではそれを守れず、破損することがあります。そうしたファイルシステム上にあると、magpie は起動時にログとページでそう伝えます。</p>
 
     <h2 id="env"><a class="anchor" href="#env">環境変数</a></h2>
     <div class="table-wrap"><table>
@@ -365,7 +366,7 @@ spec:
     </div>
     <p><b>レディネス。</b>上のように <code>exec</code> で <code>magpie healthcheck</code> を実行します。コンテナ内から問い合わせるのでキーは不要です。<code>httpGet</code> プローブはコンテナの外から来るため、ゲートウェイキーが必要になります。</p>
     <p><b>長いターン。</b>エージェントのターンは数分間ストリームすることがあります。<code>MAGPIE_DRAIN</code> と <code>terminationGracePeriodSeconds</code> を一緒に上げ、後者を前者より 10 秒長くします：<code>MAGPIE_DRAIN: "300"</code> と <code>terminationGracePeriodSeconds: 310</code>。</p>
-    <p><b>ローリングアップデート。</b>新しい Pod は古い Pod と同じ <code>/config</code> で並んで動き、準備ができると Service がリクエストを送り始めます。その後古い Pod は上のとおりドレインするので、リクエストは落ちません。サインインの更新と保存されるファイルは、Pod 間でロックされます。1 つの magpie だけが行う処理（保存済みサインインのバックグラウンド更新、チェックイン、プラグインの更新）は古い Pod が終了するまで続け、新しい Pod が 1 秒以内に引き継ぎます。ReadWriteOnce ボリュームは 1 つのノードにしかマウントできないため、上の <code>podAffinity</code> で新しい Pod を古い Pod のノードで起動します。ReadWriteMany ボリュームなら不要です。</p>
+    <p><b>ローリングアップデート。</b>新しい Pod は古い Pod と同じ <code>/config</code> で並んで動き、準備ができると Service がリクエストを送り始めます。その後古い Pod は上のとおりドレインするので、リクエストは落ちません。サインインの更新と保存されるファイルは、Pod 間でロックされます。1 つの magpie だけが行う処理（保存済みサインインのバックグラウンド更新、チェックイン、プラグインの更新）は古い Pod が終了するまで続け、新しい Pod が 1 秒以内に引き継ぎます。ReadWriteOnce ボリュームは 1 つのノードにしかマウントできないため、上の <code>podAffinity</code> で新しい Pod を古い Pod のノードで起動します。ボリュームは ReadWriteOnce のままにしてください。ReadWriteMany ボリュームはほとんどのクラスターで中身が NFS か SMB（EFS、Filestore、Azure Files、NFS プロビジョナー）で、そこでは magpie のデータベースが破損することがあります（<a href="#block-storage">NFS ではなくブロックストレージに</a>を参照）。</p>
     <p><b>v0.1.4526 より前のバージョンからの更新。</b>古い Pod はこの引き継ぎに加わらないため、更新の間は両方がサインインを更新します。この 1 回だけは <code>strategy: Recreate</code> で更新し、その後で上のローリングアップデートに切り替えてください。</p>
 
     <p style="margin-top:48px">質問や共有したいセットアップがあれば <a href="https://discord.gg/vGSnD3ZKQF">Discord</a> へどうぞ。詳細は<a href="https://github.com/yetone/magpie/blob/main/docs/reference.md#docker">リファレンス</a>（英語）にあります。</p>
