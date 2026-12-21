@@ -63,7 +63,7 @@ func TestMemberEffortParsing(t *testing.T) {
 
 // Members at efforts are kept as typed, their effort lowercase; the same
 // model at two efforts is two members, the same one twice is one; a
-// group in the group takes none.
+// group in the group typed at a level is kept as the group at that level.
 func TestSaveGroupMemberEfforts(t *testing.T) {
 	effortHome(t)
 	err := SaveGroup(Group{Name: "Fast", Members: []string{"a/m:LOW", "a/m:high", "a/m", "a/m:low", "ol/qwen:7b", "or/deepseek/deepseek-r1:free"},
@@ -93,8 +93,17 @@ func TestSaveGroupMemberEfforts(t *testing.T) {
 	if stored < 0 || !slices.Equal(Groups()[stored].Members, g.Members) {
 		t.Fatalf("stored: %+v", Groups())
 	}
-	if err := SaveGroup(Group{Name: "Top", Members: []string{"a/n", "group/fast:low"}}); err == nil || !strings.Contains(err.Error(), "is a group") {
-		t.Fatalf("group at an effort: %v", err)
+	// a group in the group typed at one level is the group, set at it
+	// (GroupEfforts); at several, refused
+	if err := SaveGroup(Group{Name: "Top", Members: []string{"a/n", "group/fast:low+high"}}); err == nil || !strings.Contains(err.Error(), "is a group") {
+		t.Fatalf("group at several levels: %v", err)
+	}
+	if err := SaveGroup(Group{Name: "Top", Members: []string{"a/n", "group/fast:LOW"}}); err != nil {
+		t.Fatal(err)
+	}
+	top, _, _ := FindGroup("group/top")
+	if !slices.Equal(top.Members, []string{"a/n", "group/fast"}) || top.GroupEffort("group/fast") != "low" {
+		t.Fatalf("group at an effort: %v %v", top.Members, top.GroupEfforts)
 	}
 }
 

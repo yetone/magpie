@@ -461,7 +461,7 @@ func followTemplate(g Group, ms []rated, ds []Entry) Group {
 	g.SetClassifiers(t.Group.Classifiers())
 	// what named the members it had: a change to any of them made the
 	// picks the user's, so these are empty while it follows
-	g.Match, g.Placed, g.Off, g.Fast, g.Ultra, g.Standard, g.Weights, g.Caps, g.EffortMaps = nil, nil, nil, nil, nil, nil, nil, nil, nil
+	g.Match, g.Placed, g.Off, g.Fast, g.Ultra, g.Standard, g.Weights, g.Caps, g.EffortMaps, g.GroupEfforts = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
 	return g
 }
 
@@ -520,8 +520,9 @@ func picksOf(g Group) string {
 		Rules                                                   []Rule
 		Weights, Caps                                           map[string]int
 		EffortMaps                                              map[string]map[string]string
+		GroupEfforts                                            map[string]string
 	}{nonEmpty(g.Members), nonEmpty(g.Match), nonEmpty(g.Off), nonEmpty(g.Fast), nonEmpty(g.Ultra), nonEmpty(g.Standard), nonEmpty(g.Classifiers()),
-		g.Routing, nonEmptyRules(g.Rules), nonEmptyMap(g.Weights), nonEmptyMap(g.Caps), nonEmptyMap(g.EffortMaps)})
+		g.Routing, nonEmptyRules(g.Rules), nonEmptyMap(g.Weights), nonEmptyMap(g.Caps), nonEmptyMap(g.EffortMaps), nonEmptyMap(g.GroupEfforts)})
 	return string(b)
 }
 

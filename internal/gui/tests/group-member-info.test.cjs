@@ -43,9 +43,10 @@ const words = {
     groupLevels: "the levels every model in it has",
     groupContext: "the largest of its models'",
     // the chip a group member carries where a model's own picker sits, saying
-    // which group it follows and where that group's levels are set
+    // which group it follows, and its menu's way to that group's card
     follows: "Follows Inner",
-    followsOn: "on Inner's own card",
+    followsOn: "as Inner says",
+    edit: "Edit routing group Inner",
   },
   zh: {
     images: "支持图片输入", audio: "支持音频输入", groupAudio: "支持音频输入（组内有一个模型支持）", text: "仅文本", unknown: "图片：未知", levels: "低–高",
@@ -53,7 +54,8 @@ const words = {
     groupLevels: "组内每个模型都有的档位",
     groupContext: "组内模型中最大的",
     follows: "跟随 Inner 组",
-    followsOn: "「Inner」那张卡片",
+    followsOn: "「Inner」组的设置",
+    edit: "编辑路由组 Inner",
   },
 };
 
@@ -246,10 +248,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // where a model's own reasoning picker sits, a group carries a chip
       // saying which group it follows: its models reason as that group says
-      // (provider.SaveGroup refuses "group/g2:high", and the gateway has
-      // nowhere to put one), so the levels are set on that group's card
+      // until a level is picked for it here (group-member-group-effort
+      // tests that), and its menu opens that group's card
       assert.equal(groupRow.follows, w.follows, `the group member says which group it follows: ${JSON.stringify(groupRow)}`);
-      assert(groupRow.followsTitle.includes(w.followsOn), `and where to set them: ${groupRow.followsTitle}`);
+      assert(groupRow.followsTitle.includes(w.followsOn), `and that its models reason as it says: ${groupRow.followsTitle}`);
       // a plain member beside it keeps its own picker, not that chip
       assert.equal(seen[0].follows, "", "the plain member carries no such chip");
 
@@ -260,17 +262,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.mouse.move(550, 400);
       await page.mouse.wheel(0, 400);
       const follows = page.locator(".rt-gedit .rt-inner");
+      // its menu's last item opens the nested group's card
+      const edit = page.locator("#pop:not([hidden]) #list li:not(.group)", { hasText: w.edit });
       await follows.click();
+      await edit.click();
       await ask.waitFor();
       await ask.locator("button").first().click();
       assert.equal(await name.inputValue(), "Outer changed", "Cancel keeps the outer draft");
       assert.equal(await follows.textContent(), w.follows, "Cancel stays in the outer editor");
       await follows.click();
+      await edit.click();
       await ask.locator("button").last().click();
       await page.waitForFunction(() => document.querySelector(".rt-gedit input")?.value === "Inner");
       assert.equal(await page.locator(".rt-gedit .rt-inner").count(), 0, "Discard opens the inner editor");
 
-      // A clean editor still opens the nested group in one click.
+      // A clean editor opens the nested group from the menu, asking nothing.
       await page.mouse.move(550, 400);
       await page.mouse.wheel(0, 400);
       await page.locator(".rt-group[data-id=g3]").click();
@@ -281,6 +287,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.mouse.move(550, 400);
       await page.mouse.wheel(0, 400);
       await page.locator(".rt-gedit .fbrow").nth(1).locator(".rt-inner").click();
+      await edit.click();
       await page.locator(".rt-gedit").first().waitFor();
       const openNames = await page.locator(".rt-gedit input").evaluateAll((is) => is.map((i) => i.value));
       assert(openNames.includes("Inner"), `the inner group's editor is open: ${JSON.stringify(openNames)}`);

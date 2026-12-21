@@ -1070,6 +1070,15 @@ toggle per level, starting from the shared ones, and toggling them moves
 nothing; saved, they go lowest first and the group's family stays. A group with
 its own opens on them, none picked is refused, and back to shared saves none.
 
+`group-member-group-effort.test.cjs` sets a group in a group at a reasoning
+level of its own (tmr11235 on X), in Chromium and WebKit, every language, at
+1100 and 420px. The nested group's row says "Follows Inner" and its menu offers
+following it, the levels the nested group offers agents (no others) and its
+own card; picking one marks the row, moves nothing on the page, and the save
+sends the members unchanged with `groupEfforts`. A saved level shows on the
+card and in the menu, and going back to following sends none. `BROWSER`,
+`LANGS` and `WIDTHS` narrow a run.
+
 `group-member-fast.test.cjs` sends a group's member in its vendor's fast mode,
 in Chromium and WebKit, English and Chinese (vs on Discord: "gpt-6.1 sol ·
 high · fast"). The group's card reads "· fast" after the member's reasoning; in

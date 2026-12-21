@@ -485,10 +485,19 @@ func (m model) updateGroup(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.openClassifier(g)
 	case "E", "F":
 		// the model's own effort and fast mode, whatever the agent asks
-		if onRule || n == 0 || provider.IsGroupRef(g.Members[m.gsel]) {
+		if onRule || n == 0 || key == "F" && provider.IsGroupRef(g.Members[m.gsel]) {
 			return m, nil
 		}
 		id := g.Members[m.gsel]
+		if provider.IsGroupRef(id) {
+			// a group in the group: its own level here, or as it says
+			// (GroupEfforts, tmr11235 on X)
+			level := nextMemberEffort(g.GroupEffort(id))
+			return m, saveGroup(g.ID, func(g *provider.Group) error {
+				g.SetGroupEffort(id, level)
+				return nil
+			}, trf("%s set", provider.WithMemberEffort(id, level)))
+		}
 		if key == "F" {
 			fast := !g.IsFast(id)
 			said := trf("%s not fast", id)
@@ -731,9 +740,10 @@ func (m model) viewGroup() string {
 	memFrom, memTo, ruleFrom, ruleTo := groupWindow(len(g.Members), len(g.Rules), m.gsel, m.groupRows(g, len(hits)))
 	for i := memFrom; i < memTo; i++ {
 		id := g.Members[i]
-		marker, name := "  ", sText.Render(id)
+		shown := provider.WithMemberEffort(id, g.GroupEffort(id)) // a group in it at a level of its own
+		marker, name := "  ", sText.Render(shown)
 		if i == m.gsel {
-			marker, name = sCursor.Render("▸ "), sNameOn.Render(id)
+			marker, name = sCursor.Render("▸ "), sNameOn.Render(shown)
 		}
 		if g.IsUltra(id) {
 			// Ultrafast where an account offers it, as the CLI and the

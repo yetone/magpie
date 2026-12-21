@@ -166,6 +166,9 @@ func foldRefs(f file, s *settings.Settings) map[string][]string {
 		for m, n := range g.Caps {
 			note(at+"cap"+strconv.Itoa(n), m)
 		}
+		for m, l := range g.GroupEfforts {
+			note(at+"groupeffort"+l, m)
+		}
 		for m, to := range g.EffortMaps {
 			pairs := make([]string, 0, len(to))
 			for from, l := range to {
@@ -376,6 +379,7 @@ func foldWhere(candidates func([]Provider) [][]int) (int, error) {
 		g.Weights = renamedWeights(g.Weights, ref)
 		g.Caps = renamedWeights(g.Caps, ref)
 		g.EffortMaps = renamedEffortMaps(g.EffortMaps, ref)
+		g.GroupEfforts = renamedGroupEfforts(g.GroupEfforts, ref)
 		g.MapClassifiers(ref)
 		g.Pick = ref(g.Pick)
 		g.Review = ref(g.Review)

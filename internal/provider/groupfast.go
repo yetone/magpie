@@ -486,4 +486,10 @@ func (g *Group) RenameMember(from, to string) {
 		}
 		return m
 	})
+	g.GroupEfforts = renamedGroupEfforts(g.GroupEfforts, func(m string) string {
+		if m == from {
+			return to
+		}
+		return m
+	})
 }

@@ -39,7 +39,8 @@ func TestGroupMembersWithEfforts(t *testing.T) {
 	if g, err = setGroup("fast", []string{"models-=a/m:low"}); err != nil || slices.Contains(g.Members, "a/m:low") || !slices.Contains(g.Members, "a/m:xhigh") {
 		t.Fatalf("drop one effort: %v %v", g.Members, err)
 	}
-	for _, bad := range []string{"a/nope:low", "group/fast:low"} {
+	// a group in the group takes one level of its own (TestGroupInGroupEffortCLI), never several
+	for _, bad := range []string{"a/nope:low", "group/fast:low+high"} {
 		if _, err := addGroup("Bad", []string{"models=a/m," + bad}); err == nil {
 			t.Errorf("%s: added", bad)
 		}

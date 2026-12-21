@@ -351,8 +351,17 @@ func memberResolver(keep []string) func(string) (string, error) {
 		}
 		if model, effort := provider.MemberEffort(id); effort != "" {
 			// a model at an effort of its own: the model as any other is
-			if provider.IsGroupRef(model) {
-				return "", fmt.Errorf("%s is a group: its models reason as it says, so it takes no :%s", model, effort)
+			if provider.IsGroupRef(provider.CanonicalRef(model)) {
+				// a group in the group at a level of its own (tmr11235 on
+				// X): SaveGroup keeps the level beside it (GroupEfforts)
+				if strings.Contains(effort, "+") {
+					return "", fmt.Errorf("%s is a group: it reasons at one level of its own or as it says, not among several (:%s)", model, effort)
+				}
+				g, err := resolve(model)
+				if err != nil {
+					return "", err
+				}
+				return provider.WithMemberEffort(g, effort), nil
 			}
 			m, err := resolve(model)
 			if err != nil {
@@ -516,6 +525,7 @@ func applyGroupPairs(g *provider.Group, pairs []string, resolve func(string) (st
 			g.Members, err = members(v)
 			g.Match, g.Matched = patterns, nil
 			g.Fast, g.Ultra = nil, nil // the list as typed: :fast on those sent fast
+			g.GroupEfforts = nil       // and :<level> on a group in it set at one
 		case "models+", "members+", "model+":
 			var add []string
 			if add, err = members(v); err == nil {
@@ -1189,8 +1199,12 @@ func memberAccountName(pid, acct string) string {
 }
 
 // typedMember is the group's member as it is typed: with :fast after it
-// when the group sends it fast.
+// when the group sends it fast, and a group in it with the level it is
+// set at (GroupEfforts).
 func typedMember(g provider.Group, id string) string {
+	if l := g.GroupEffort(id); l != "" {
+		return provider.WithMemberEffort(id, l)
+	}
 	if g.IsFast(id) {
 		base, acct := provider.MemberAccount(id)
 		return provider.WithMemberAccount(base+":"+provider.FastWord, acct)

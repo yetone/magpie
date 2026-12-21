@@ -122,6 +122,7 @@ func (g *Group) canonicalRefs() {
 		}
 	}
 	g.EffortMaps = renamedEffortMaps(g.EffortMaps, CanonicalRef)
+	g.GroupEfforts = renamedGroupEfforts(g.GroupEfforts, CanonicalRef)
 	for i := range g.Rules {
 		g.Rules[i].MapUses(CanonicalRef)
 	}

@@ -436,6 +436,15 @@ type Group struct {
 	// asked for ("high" → "xhigh"): see groupeffortmap.go. A level not in
 	// a member's map is sent as asked.
 	EffortMaps map[string]map[string]string `json:"effortMaps,omitempty"`
+	// GroupEfforts are, for the groups in the group (their "group/<id>"
+	// members) the user set at a level of their own, that level: every
+	// model a request reaches through that member is asked for it, over
+	// the nested group's own efforts, rules and picks (tmr11235 on X: a
+	// group in a group could only follow it). The nested group used on
+	// its own, or through another member, reasons as it says. Kept apart
+	// from the member's id, as Fast is, so a version before it still
+	// routes to the member. See groupeffortgroup.go.
+	GroupEfforts map[string]string `json:"groupEfforts,omitempty"`
 	// Family is a tag the group goes by in which agents are shown it
 	// (settings' Visible), with its id.
 	Family string `json:"family,omitempty"`
@@ -689,7 +698,7 @@ func cloneGroups(gs []Group) []Group {
 		g.Off, g.Levels, g.Fast, g.Ultra, g.Standard = slices.Clone(g.Off), slices.Clone(g.Levels), slices.Clone(g.Fast), slices.Clone(g.Ultra), slices.Clone(g.Standard)
 		g.Accounts, g.Seen, g.Keys = slices.Clone(g.Accounts), slices.Clone(g.Seen), slices.Clone(g.Keys)
 		g.Former, g.ClassifierMore = slices.Clone(g.Former), slices.Clone(g.ClassifierMore)
-		g.Weights, g.Caps = maps.Clone(g.Weights), maps.Clone(g.Caps)
+		g.Weights, g.Caps, g.GroupEfforts = maps.Clone(g.Weights), maps.Clone(g.Caps), maps.Clone(g.GroupEfforts)
 		g.EffortMaps = renamedEffortMaps(g.EffortMaps, func(m string) string { return m })
 		if g.IntentSure != nil {
 			v := *g.IntentSure
@@ -827,6 +836,12 @@ func withoutRemoved(g Group, have map[string]bool) Group {
 		}
 		return m
 	})
+	g.GroupEfforts = renamedGroupEfforts(g.GroupEfforts, func(m string) string {
+		if gone(m) {
+			return ""
+		}
+		return m
+	})
 	return g
 }
 
@@ -911,6 +926,7 @@ func (g Group) own() Group {
 	g.Former = slices.Clone(g.Former)
 	g.Weights = maps.Clone(g.Weights)
 	g.Caps = maps.Clone(g.Caps)
+	g.GroupEfforts = maps.Clone(g.GroupEfforts)
 	g.EffortMaps = renamedEffortMaps(g.EffortMaps, func(m string) string { return m })
 	g.Rules = slices.Clone(g.Rules)
 	for i, r := range g.Rules {
@@ -2081,8 +2097,10 @@ func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(
 		}
 		return ultra
 	}
-	var walk func(g Group, path []string, via []Group, in []string, redact string)
-	walk = func(g Group, path []string, via []Group, in []string, redact string) {
+	// over is the level a group in the group was set at (GroupEfforts),
+	// the outermost's: every model reached through it is fixed at it
+	var walk func(g Group, path []string, via []Group, in []string, redact, over string)
+	walk = func(g Group, path []string, via []Group, in []string, redact, over string) {
 		redact = RedactWith(redact, g.Redact)
 		for _, id := range g.routes() {
 			if gid, ok := strings.CutPrefix(id, GroupPrefix); ok {
@@ -2095,10 +2113,15 @@ func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(
 				// its own copy: all may be the groups held (sharedGroupsIn),
 				// and a member's Via and EffortMap are its caller's
 				sub = cloneGroup(sub).Within(g)
-				walk(sub, append(slices.Clone(path), id), append(slices.Clone(via), sub.Live()), append(slices.Clone(in), gid, sub.ID), redact)
+				walk(sub, append(slices.Clone(path), id), append(slices.Clone(via), sub.Live()), append(slices.Clone(in), gid, sub.ID), redact, cmp.Or(over, g.GroupEffort(id)))
 				continue
 			}
 			model, effort := memberEffortIn(entries, id)
+			if over != "" {
+				// reached through a group in the group set at a level of
+				// its own: asked for it, whatever this one says
+				effort = over
+			}
 			var p Provider
 			var m, entryID string
 			var ok bool
@@ -2171,7 +2194,7 @@ func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(
 			out = append(out, mem)
 		}
 	}
-	walk(g, nil, nil, []string{g.ID}, "")
+	walk(g, nil, nil, []string{g.ID}, "", "")
 	if len(out) == 0 {
 		return nil // none, as before it was made at its size
 	}
@@ -2953,8 +2976,16 @@ func cleanGroup(g Group, f file, whole bool) (Group, error) {
 		return Group{}, err
 	}
 	for i, m := range g.Members {
-		if model, effort := memberEffortIn(entries, m); effort != "" && IsGroupRef(model) {
-			return Group{}, fmt.Errorf("%s is a group: its models reason as it says, so it takes no effort of its own (:%s)", model, effort)
+		// a group in the group typed at a level ("group/fast:low"): the
+		// member, and the level kept beside it (GroupEfforts), over one
+		// the caller sent for it
+		sub, level, err := groupEffortTyped(entries, m)
+		if err != nil {
+			return Group{}, err
+		}
+		if level != "" {
+			m = sub
+			g.SetGroupEffort(cleanMember(entries, sub), level)
 		}
 		g.Members[i] = cleanMember(entries, m)
 	}
@@ -2972,6 +3003,9 @@ func cleanGroup(g Group, f file, whole bool) (Group, error) {
 	}
 	key := func(m string) string {
 		id, _ := memberFastIn(entries, strings.TrimSpace(m))
+		if sub, level, _ := groupEffortTyped(entries, id); level != "" {
+			id = sub // a group typed at a level is the group (GroupEfforts)
+		}
 		return cleanMember(entries, id)
 	}
 	if g.Placed = placedOver(g.Members, mapEach(before, key), mapEach(members, key)); g.Placed != nil {
@@ -2991,6 +3025,9 @@ func cleanGroup(g Group, f file, whole bool) (Group, error) {
 		return Group{}, err
 	}
 	if err := cleanEffortMaps(entries, &g); err != nil {
+		return Group{}, err
+	}
+	if err := cleanGroupEfforts(entries, &g); err != nil {
 		return Group{}, err
 	}
 	var was, keysWas, formerWas []string
@@ -3674,6 +3711,7 @@ func RenameGroup(from, to string) error {
 		}
 		f.Groups[i].Weights = renamedWeights(f.Groups[i].Weights, renamed)
 		f.Groups[i].Caps = renamedWeights(f.Groups[i].Caps, renamed)
+		f.Groups[i].GroupEfforts = renamedGroupEfforts(f.Groups[i].GroupEfforts, renamed)
 		f.Groups[i].EffortMaps = renamedEffortMaps(f.Groups[i].EffortMaps, func(m string) string {
 			if m == old {
 				return now
