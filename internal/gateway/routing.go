@@ -2295,6 +2295,11 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 		// without cooling it.
 		return Rest{Why: why, Status: status, By: "off", Until: now}
 	}
+	if scopeRefused(status, body) {
+		// the key lacks this endpoint's scope and serves the others: only
+		// this request fails, and the key isn't set aside for it
+		return Rest{Why: why, Status: status, By: "off", Until: now}
+	}
 	if why == failOther && azureSuspended(c, status) {
 		// an Azure key that answered before, refused 401: its
 		// subscription disabled for its credit spent, back when Azure
