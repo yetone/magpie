@@ -28,15 +28,27 @@ const now = Date.now();
 // how: "waiting" (not tried yet), "answered", or "tokens" (a rule by size, no intent)
 const routeOf = (how) => ({
   id: 7, seq: 7, time: new Date(now - 2000).toISOString(), agent: "claude", model: "main", provider: "b",
-  ...(how === "answered" ? { done: true, status: 200, ms: 900 } : {}), tokens: 9000,
-  group: { id: "main", name: "Main", members: ["a/fast", "b/opus"] },
-  order: [{ id: "b", provider: "b", name: "B", kind: "account", model: "opus", known: true, used: 10 },
-    { id: "a", provider: "a", name: "A", kind: "account", model: "fast", known: true, used: 20 }],
-  tries: how === "answered" ? [{ id: "b", model: "opus", start: new Date(now - 2000).toISOString(), done: true, ms: 800, status: 200 }] : [],
+  ...(how === "answered" || how === "nested" ? { done: true, status: 200, ms: 900 } : {}), tokens: 9000,
+  group: how === "nested"
+    ? { id: "main", name: "Main", members: ["a/fast", "b/opus"], subs: [{ id: "inner", name: "Inner", routing: "order" }] }
+    : { id: "main", name: "Main", members: ["a/fast", "b/opus"] },
+  order: how === "nested"
+    ? [{ id: "b", provider: "b", name: "B", kind: "account", model: "opus", via: ["inner"], known: true, used: 10 },
+      { id: "a", provider: "a", name: "A", kind: "account", model: "fast", via: ["inner"], known: true, used: 20 }]
+    : [{ id: "b", provider: "b", name: "B", kind: "account", model: "opus", known: true, used: 10 },
+      { id: "a", provider: "a", name: "A", kind: "account", model: "fast", known: true, used: 20 }],
+  tries: how === "answered" || how === "nested" ? [{ id: "b", model: "opus", start: new Date(now - 2000).toISOString(), done: true, ms: 800, status: 200 }] : [],
   rule: how === "tokens"
     ? { n: 1, use: "b/opus", when: ["tokens ≥ 8000"], turn: 3, tokens: 9000 }
-    : { n: 1, use: "b/opus", when: ['intent "complex"'], turn: 3, tokens: 9000,
-      classified: { by: "c/cls", intents: ["complex"], intent: "complex", ms: 300 } },
+    : how === "nested"
+      ? { n: 1, use: "group/inner", when: ['intent "coding"'], turn: 3, tokens: 9000,
+        classified: { by: "c/cls", intents: ["coding"], intent: "coding", ms: 200 } }
+      : { n: 1, use: "b/opus", when: ['intent "complex"'], turn: 3, tokens: 9000,
+        classified: { by: "c/cls", intents: ["complex"], intent: "complex", ms: 300 } },
+  ...(how === "nested" ? {
+    nested: [{ group: "inner", name: "Inner", rule: { n: 1, use: "b/opus", when: ['intent "frontend"'], turn: 3, tokens: 9000,
+      classified: { by: "c/cls", intents: ["frontend"], intent: "frontend", ms: 180 } } }],
+  } : {}),
 });
 
 const words = {
@@ -124,6 +136,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await until(page, () => [...document.querySelectorAll(".rt-accts li")].filter((li) => /\d/.test(li.querySelector(":scope > em")?.textContent || "")).length >= 2);
       const s = await said(page);
       assert(/\d/.test(s.b) && !s.b.includes(w.picked), JSON.stringify(s));
+      assert.deepEqual(errors, []);
+    });
+    test(`${engine} ${lang}: nested intent-driven groups show both outer and inner intents`, async (t) => {
+      const { page, errors } = await open(t, engine, lang, 1100, "nested");
+      const want = `${w.answered} · ${w.picked.replace("complex", "coding › frontend")}`;
+      await until(page, (p) => [...document.querySelectorAll(".rt-accts li > .pick")].some((e) => e.textContent === p), want);
+      const picks = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".rt-accts li")]
+        .map((li) => [li.title.split("\n")[0], li.querySelector(":scope > .pick")?.textContent || ""])));
+      assert.equal(picks.b, want, JSON.stringify(picks));
       assert.deepEqual(errors, []);
     });
   }
