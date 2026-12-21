@@ -57,3 +57,23 @@ func SetNativeCompaction(id string, on bool) error {
 	p.NativeCompaction = on
 	return Save(*p)
 }
+
+// NativeCompactionOf says, for many model or group ids an agent's config
+// names, whether a compaction asked of it goes to its vendor as the agent
+// sent it: a model whose provider CompactsOn it, a group whose every member
+// does, as any member may answer (the gateway's nativeCompactionFor, less
+// what it has seen keys answer). nil when no provider is set to compact
+// natively, as most users have none, so a caller asks nothing per model.
+func NativeCompactionOf() func(id string) bool {
+	if !slices.ContainsFunc(sharedAll(), func(p Provider) bool { return p.NativeCompaction }) {
+		return nil
+	}
+	find := GroupFinder()
+	return func(id string) bool {
+		if _, ms, ok := find(id); ok {
+			return len(ms) > 0 && !slices.ContainsFunc(ms, func(m Member) bool { return !m.Provider.CompactsOn(m.Model) })
+		}
+		p, model, _, ok := resolveRef(id)
+		return ok && p.CompactsOn(model)
+	}
+}

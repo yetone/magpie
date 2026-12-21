@@ -1,0 +1,123 @@
+{
+ "model": "fake/m1",
+ "input": [
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "input_text",
+     "text": "say hi, and tell me a long story about the sea and the ships that sailed it for many years"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "input_text",
+     "text": "and another one about mountains"
+    }
+   ]
+  },
+  {
+   "type": "compaction",
+   "encrypted_content": "gAAAAB-sealed-v2"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "input_text",
+     "text": "go on"
+    }
+   ]
+  }
+ ],
+ "instructions": "You are omp's trusted coding assistant.\n\n# Engineering\n- Correctness, then maintainability. Delete deadweight; prefer boring, but do not specialize endlessly either.\n- Consider performance, NEVER allocate or copy if not needed, do not compute if avoidable.\n- Unexpected repo changes are the user's; a",
+ "stream": true,
+ "prompt_cache_key": "01a297d5-42c6-728e-b5d4-3db4ccaf43c1",
+ "store": false,
+ "max_output_tokens": 128000,
+ "tools": [
+  {
+   "type": "function",
+   "name": "read",
+   "description": "Use `read` for static web; browser only if needed.\n\nPut line ranges in `path`, never a separate range/offset/limit parameter:\n- `{\"path\":\"notes.txt:450-455\"}` reads lines 450-455; `{\"path\":\"notes.txt:",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "description": "Local path, internal URI, or URL; selectors inline."
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "type": "function",
+   "name": "bash",
+   "description": "Persistent bash 5.3.\nEach call starts in the session cwd with `set -e` off; `pty` = interactive.\nInternal URIs work as paths for builtins/coreutils, redirects, globs.\nIn-process builtins, ahead of PAT",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "command": {
+      "type": "string"
+     },
+     "timeout": {
+      "type": "number",
+      "description": "timeout in seconds; 0 disables the command deadline unless tools.maxTimeout caps it; nonzero values are clamped to 1-3600"
+     },
+     "pty": {
+      "type": "boolean"
+     },
+     "notify": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string",
+      "pattern": "^(?:\\s*|[A-Za-z0-9][A-Za-z0-9._-]{0,47})$",
+      "description": "starts a long-lived supervised service under this name; omit for finite commands. 1-48 of [A-Za-z0-9._-]"
+     },
+     "ready": {
+      "type": "object",
+      "properties": {
+       "log": {
+        "type": "string",
+        "description": "regex an output line matches once the service is ready"
+       },
+       "port": {
+        "type": "number",
+        "description": "TCP port the service accepts connections on once ready"
+       },
+       "host": {
+        "type": "string",
+        "description": "host for the port probe; default localhost (127.0.0.1 and ::1)"
+       },
+       "timeout": {
+        "type": "number",
+        "description": "seconds to wait for readiness; default 30"
+       }
+      },
+      "description": "service readiness; needs log or port",
+      "additionalProperties": false
+     }
+    },
+    "required": [
+     "command"
+    ],
+    "additionalProperties": false
+   }
+  }
+ ],
+ "include": [
+  "reasoning.encrypted_content"
+ ],
+ "reasoning": {
+  "effort": "high",
+  "summary": "auto"
+ }
+}

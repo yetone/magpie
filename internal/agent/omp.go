@@ -278,7 +278,7 @@ func ompAt(at place, dir string, entry func() ompProviderEntry) *Agent {
 	// magpie's entry, on the protocol picked, laid over the one in the
 	// models file at path (ompKept), an api the user typed there kept
 	ompProvider := func(path string) any {
-		return ompKept(path, ompAPIKept(path, ompOn(entry(), ompProtocol(protocol))))
+		return ompKept(path, ompRemoteCompactionKept(path, ompAPIKept(path, ompOn(entry(), ompProtocol(protocol)))))
 	}
 	path := pick("config")
 	// the entries of enabledModels a sync took out (scope_gone.go)
@@ -677,6 +677,10 @@ type ompModel struct {
 	// without it omp takes a bundled model's its fuzzy id match finds, and
 	// a group/* id matches none, so its calls cost 0 (taotao7 on Discord).
 	Cost *ompCost `yaml:"cost,omitempty"`
+	// RemoteCompaction has omp ask the model's provider for its own
+	// compaction where the provider compacts natively
+	// (ompRemoteCompaction)
+	RemoteCompaction *ompRemoteCompaction `yaml:"remoteCompaction,omitempty"`
 }
 
 // ompCost is a model's cost in omp's models.yml (omp 18.9.1,
@@ -794,9 +798,13 @@ func ompProvider() ompProviderEntry { return ompProviderAt(gateway.URL(), ompVer
 func ompProviderAt(gw, version string) ompProviderEntry {
 	takesMax := ompTakesMax(version)
 	takesImageCountBudget := version != "" && !Newer(ompImageCountBudgetSince, version)
+	compacts := ompCompactsNatively(version)
 	ms := []ompModel{}
 	for _, m := range sharedModels("omp") {
 		e := ompModel{ID: m.ID, Name: m.Name, Context: m.Context, MaxTokens: maxTokens(m)}
+		if compacts != nil && compacts(m.ID) {
+			e.RemoteCompaction = ompRemoteCompactionOn()
+		}
 		if takesImageCountBudget {
 			e.ImageCountBudget = m.ImageCountBudget
 		}
