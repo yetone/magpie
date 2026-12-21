@@ -304,17 +304,34 @@ func qoderPreferences(prefs, model, effort string) (out map[string]any, drop boo
 	return out, len(out) == 0
 }
 
+const (
+	// qoderFirstPayloadTimeoutMs and qoderStreamIdleTimeoutMs are written on
+	// providers.magpie when the user hasn't set their own: Qoder's built-in
+	// 180s first-payload timeout cancels large-context turns before TTFT
+	// arrives (#10993).
+	qoderFirstPayloadTimeoutMs = 600000
+	qoderStreamIdleTimeoutMs   = 600000
+)
+
 // qoderKept is want, magpie's provider in Qoder's settings.json at path,
 // with what the user set on the one at slot kept: Qoder (1.1.70) reads a
 // provider's routing (the model for compact, summary, subagent …), its
 // firstPayloadTimeoutMs and streamIdleTimeoutMs, type, authType and
-// anthropic block, none of which magpie writes, and a sync wrote them away
-// on every start, as T3 Code's did (#2030). A name the user gave it is
-// theirs too, and so is a protocol they set (protocolKept). Its address,
-// key, model and model list are magpie's.
+// anthropic block, and a sync wrote them away on every start, as T3 Code's
+// did (#2030). Magpie defaults firstPayloadTimeoutMs and streamIdleTimeoutMs
+// when unset (#10993) while keeping any non-null value the user put there. A
+// name the user gave it is theirs too, and so is a protocol they set
+// (protocolKept). Its address, key, model and model list are magpie's.
 func qoderKept(path, slot string, want map[string]any) any {
 	if name, ok := edit.GetJSON(path, slot+".displayName"); ok && strings.TrimSpace(name) != "" {
 		want["displayName"] = name
+	}
+	for _, k := range []string{"firstPayloadTimeoutMs", "streamIdleTimeoutMs"} {
+		if raw, ok := edit.GetJSONRaw(path, slot+"."+k); ok {
+			if raw = strings.TrimSpace(raw); raw != "" && raw != "null" {
+				want[k] = json.RawMessage(raw)
+			}
+		}
 	}
 	return theirsKept(path, slot, protocolKept(path, slot, "protocol", qoderServed, func() any { return want }), "models")()
 }
@@ -353,9 +370,10 @@ func qoderProviderAt(agent, model, v1 string) map[string]any {
 		}
 		ms = append(ms, e)
 	}
-	// a protocol the user set in place of openai stays (protocolKept)
+	// a protocol or timeout the user set stays (qoderKept)
 	return map[string]any{"displayName": "magpie", "protocol": "openai", "baseUrl": v1,
-		"apiKey": agentKeyAt(agent, v1), "model": model, "models": ms}
+		"apiKey": agentKeyAt(agent, v1), "model": model, "models": ms,
+		"firstPayloadTimeoutMs": qoderFirstPayloadTimeoutMs, "streamIdleTimeoutMs": qoderStreamIdleTimeoutMs}
 }
 
 // qoderKeyed: key is one magpie gives Qoder's provider — its own,

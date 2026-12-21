@@ -195,6 +195,13 @@ func TestQoderKeepsTheUsersSettings(t *testing.T) {
 			if err := f.Set("magpie/relay/glm-4.6"); err != nil {
 				t.Fatal(err)
 			}
+			// fresh wire defaults firstPayloadTimeoutMs and streamIdleTimeoutMs to 600000 ms (#10993)
+			if got, ok := edit.GetJSON(path, "providers.magpie.firstPayloadTimeoutMs"); !ok || got != "600000" {
+				t.Fatalf("fresh firstPayloadTimeoutMs = %q (%v), want 600000", got, ok)
+			}
+			if got, ok := edit.GetJSON(path, "providers.magpie.streamIdleTimeoutMs"); !ok || got != "600000" {
+				t.Fatalf("fresh streamIdleTimeoutMs = %q (%v), want 600000", got, ok)
+			}
 			// the user edits magpie's provider, as they would Qoder's settings
 			if err := edit.SetJSON(path,
 				edit.KV{Path: "providers.magpie.displayName", Value: "Magpie GW"},
