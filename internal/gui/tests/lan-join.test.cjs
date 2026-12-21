@@ -182,10 +182,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await reach(page, field);
         // too short: the gateway's word, in the page's language
         await field.fill("short");
-        await row.locator("button", { hasText: w["Set"] }).click();
+        // at 390px, wheeling the left-hand input into sight can leave the
+        // right-hand Set button under .view-ends (.ve-down); reach it too
+        const setBtn = row.locator("button", { hasText: w["Set"] });
+        await reach(page, setBtn);
+        await setBtn.click();
         await page.waitForFunction((m) => document.querySelector("#lanList .join-row .sub.err")?.textContent === m, w["Use a password of at least 8 characters"]);
         await page.locator("#lanList .join-row input.join-pw").fill(PW);
-        await page.locator("#lanList .join-row button", { hasText: w["Set"] }).click();
+        await reach(page, setBtn);
+        await setBtn.click();
         const link = page.locator("#lanList .join-link-row code");
         await link.waitFor();
         assert.equal(await link.textContent(), BASE + "/join");
@@ -198,7 +203,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             .concat(document.documentElement.scrollWidth > innerWidth ? ["page scrolls sideways"] : []);
         });
         assert.deepEqual(bad, []);
-        await page.locator("#lanList .join-row button.join-off").click();
+        const offBtn = page.locator("#lanList .join-row button.join-off");
+        await reach(page, offBtn);
+        await offBtn.click();
         await page.waitForFunction(() => !document.querySelector("#lanList .join-link-row"));
         assert.deepEqual(posts.at(-1), { password: "" });
         assert.deepEqual(errors, []);
