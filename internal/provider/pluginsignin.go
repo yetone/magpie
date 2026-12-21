@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -51,14 +53,20 @@ func StartPluginSignInWith(id string, method int, inputs map[string]string, o Si
 	} else if err := s.pluginBegin(id, method, inputs); err != nil {
 		return SignInState{}, err
 	}
+	// A plugin must explicitly isolate both sign-ins. Shared browser
+	// listeners and methods with a single login still replace the old one.
+	st := s.status()
 	signIns.Lock()
 	for sid, o := range signIns.m {
-		if o.st.Agent == s.st.Agent {
+		o.mu.Lock()
+		replace := o.st.Agent == st.Agent && !(s.parallel && o.parallel)
+		o.mu.Unlock()
+		if replace {
 			o.finish(SignInState{State: "canceled"})
 			delete(signIns.m, sid)
 		}
 	}
-	signIns.m[s.st.ID] = s
+	signIns.m[st.ID] = s
 	signIns.Unlock()
 	if install {
 		go func() {
@@ -167,6 +175,9 @@ func (s *signInFlow) pluginBegin(id string, method int, inputs map[string]string
 		// canceled while the CLI was installed
 		s.mu.Unlock()
 		stop()
+		if a.Method == "code" {
+			plugin.CancelAuthorization(a.Session)
+		}
 		return nil
 	}
 	s.st.State, s.st.Installing, s.st.InstallDone, s.st.InstallTotal = "waiting", "", 0, 0
@@ -174,6 +185,7 @@ func (s *signInFlow) pluginBegin(id string, method int, inputs map[string]string
 	s.stop = stop
 	if a.Method == "code" {
 		s.st.PasteCode, s.plugin = true, a.Session
+		s.pluginWait, s.parallel = wait, a.Parallel
 	} else if PluginPastesCallback(id, a.URL) {
 		// a browser that can't reach the plugin's port here ends on a page
 		// that won't load: its address finishes it
@@ -189,6 +201,23 @@ func (s *signInFlow) pluginBegin(id string, method int, inputs map[string]string
 			<-wait.Done()
 			if errors.Is(wait.Err(), context.DeadlineExceeded) {
 				s.finish(SignInState{State: "failed", Error: "the sign-in timed out; start it again"})
+			}
+			st := s.status()
+			if st.State != "done" {
+				// Cancellation may have won just as the callback was sent.
+				// The host ignores a session already taken by a callback.
+				plugin.CancelAuthorization(a.Session)
+			}
+			// Independent flows aren't removed by the next sign-in. Leave
+			// their outcome available for polling for another ten minutes.
+			if a.Parallel {
+				time.AfterFunc(10*time.Minute, func() {
+					signIns.Lock()
+					if signIns.m[st.ID] == s {
+						delete(signIns.m, st.ID)
+					}
+					signIns.Unlock()
+				})
 			}
 		}()
 	} else {
@@ -220,19 +249,23 @@ func (s *signInFlow) pluginCode(code string) error {
 		return errors.New("paste the code the sign-in page showed")
 	}
 	s.mu.Lock()
-	session := s.plugin
-	s.plugin = ""
-	waiting := s.st.State == "waiting"
-	s.mu.Unlock()
-	if session == "" || !waiting {
+	if s.plugin == "" || s.finished {
+		s.mu.Unlock()
 		return errors.New("this sign-in is over; start it again")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	session, wait := s.plugin, s.pluginWait
+	s.plugin = ""
+	s.mu.Unlock()
+	ctx, cancel := context.WithTimeout(wait, 2*time.Minute)
 	defer cancel()
 	saved, err := plugin.Finish(ctx, session, code)
 	s.pluginDone(saved, err)
 	return err
 }
+
+// The account list and proxy choices share providers.json. Serialize just
+// the read-modify-write steps after the plugin has verified the account.
+var pluginSignInMu sync.Mutex
 
 func (s *signInFlow) pluginDone(saved plugin.Saved, err error) {
 	switch {
@@ -243,6 +276,8 @@ func (s *signInFlow) pluginDone(saved plugin.Saved, err error) {
 	case err != nil:
 		s.finish(SignInState{State: "failed", Error: err.Error()})
 	default:
+		pluginSignInMu.Lock()
+		defer pluginSignInMu.Unlock()
 		clearPluginLapse(saved)
 		// a plugin whose sign-in also searches is magpie's web search when
 		// none was ever set up (#7632)
@@ -291,6 +326,13 @@ func PluginImportable(id string) bool {
 // each with its vendor as a sign-in does, and keeps the ones it takes,
 // through the proxy the subscription's requests go through (#1663).
 func ImportPluginFiles(ctx context.Context, id string, texts []string) ([]ImportedAccount, error) {
+	return ImportPluginFilesWithProxy(ctx, id, texts, nil)
+}
+
+// ImportPluginFilesWithProxy overrides the subscription's proxy for this
+// import alone. As in ImportLoginsWith, nil leaves the default in effect
+// and an explicit empty string follows the global proxy.
+func ImportPluginFilesWithProxy(ctx context.Context, id string, texts []string, proxy *string) ([]ImportedAccount, error) {
 	if settings.AccountDiscoveryOff() {
 		return nil, errAccountDiscoveryOff
 	}
@@ -301,7 +343,15 @@ func ImportPluginFiles(ctx context.Context, id string, texts []string) ([]Import
 	if len(texts) > maxGoogleImport {
 		return nil, fmt.Errorf("%d files; at most %d at a time", len(texts), maxGoogleImport)
 	}
-	got, err := plugin.ImportFiles(Via(ctx, id), pp.ID, texts)
+	if proxy == nil {
+		ctx = Via(ctx, id)
+	} else {
+		if err := settings.CheckProxy(*proxy); err != nil {
+			return nil, err
+		}
+		ctx = netproxy.With(ctx, *proxy)
+	}
+	got, err := plugin.ImportFiles(ctx, pp.ID, texts)
 	if err != nil {
 		return nil, err
 	}
@@ -331,6 +381,8 @@ func ImportPluginFiles(ctx context.Context, id string, texts []string) ([]Import
 // lapsed mark goes and, removed from magpie, it comes back. It gives the
 // provider's magpie id.
 func PluginSignedIn(saved plugin.Saved) string {
+	pluginSignInMu.Lock()
+	defer pluginSignInMu.Unlock()
 	clearPluginLapse(saved)
 	id := PluginID(saved.Provider)
 	_ = ShowAccount(id)

@@ -1677,6 +1677,8 @@ type Authorization struct {
 	// Opened is a page the plugin (its vendor's CLI) opened already, not
 	// to be opened again
 	Opened bool `json:"opened"`
+	// Parallel is a code method that keeps each authorization independent.
+	Parallel bool `json:"parallel"`
 }
 
 // NewAccount is the account a sign-in goes to when it is a new one: the
@@ -1720,6 +1722,19 @@ func authorize(ctx context.Context, provider string, method int, inputs map[stri
 		return Authorization{}, failure(r.Error)
 	}
 	return r.Authorization, nil
+}
+
+// CancelAuthorization releases a code the user never submitted. A stopped
+// host took all its sessions with it; don't start one for cleanup.
+func CancelAuthorization(session string) {
+	hostMu.Lock()
+	h := current
+	hostMu.Unlock()
+	if h != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = h.call(ctx, "cancelAuthorization", map[string]string{"session": session}, nil)
+	}
 }
 
 // Saved is where a sign-in was kept: the provider (a plugin may sign in

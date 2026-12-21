@@ -120,6 +120,9 @@ type signInFlow struct {
 	site     string           // where to sign in, for an agent with more than one (ZCode: "zai" or "bigmodel")
 	plugin   string           // a plugin's sign-in session, finished with the code pasted back
 	claude   *claudeCLISignIn // Claude Code's own sign-in, run by magpie
+
+	pluginWait context.Context // cancellation and deadline of the code exchange
+	parallel   bool            // a plugin code method with independent sessions
 	// pluginPorts are where a plugin's browser sign-in comes back to on
 	// this machine, for its address pasted (pluginsignin_paste.go)
 	pluginPorts []string
@@ -300,7 +303,7 @@ func StartSignInWith(agent string, o SignInOptions) (SignInState, error) {
 	signIns.Lock()
 	// only one sign-in per agent at a time: a newer one replaces the older
 	for id, o := range signIns.m {
-		if o.st.Agent == agent {
+		if o.status().Agent == agent {
 			o.finish(SignInState{State: "canceled"})
 			delete(signIns.m, id)
 		}
@@ -510,13 +513,16 @@ func SubmitSignInCallback(id, raw string) error {
 	if !ok {
 		return errors.New("no such sign-in")
 	}
-	if s.plugin != "" {
+	s.mu.Lock()
+	code, ports, key := s.plugin != "", s.pluginPorts != nil, s.pluginKey != nil
+	s.mu.Unlock()
+	if code {
 		return s.pluginCode(raw)
 	}
-	if s.pluginPorts != nil {
+	if ports {
 		return s.pluginCallback(raw)
 	}
-	if s.pluginKey != nil {
+	if key {
 		return s.pastedPluginKey(raw)
 	}
 	if s.claude != nil {

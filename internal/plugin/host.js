@@ -1505,8 +1505,7 @@ function accountKey(provider, account) {
 
 // freshKey is where a new sign-in to provider goes: its own id while that
 // is free.
-function freshKey(provider) {
-  const all = readAuth()
+function freshKey(provider, all = readAuth()) {
   if (!(provider in all)) return provider
   for (;;) {
     const k = provider + "#" + Math.random().toString(36).slice(2, 8)
@@ -1587,7 +1586,7 @@ function renamedBy(now, was) {
 // again is the account the sign-in was started for ("Sign in again" on its
 // row): of the accounts this one is, it is the one kept. A sign-in that
 // lands on another account never goes over it.
-async function settle(provider, key, again = "") {
+async function settle(provider, key, again = "", incoming) {
   const sameHook = auths().get(provider)?.auth?.same
   const same = (a, b) => {
     if (typeof sameHook !== "function") return undefined
@@ -1601,6 +1600,12 @@ async function settle(provider, key, again = "") {
   let gone = []
   const k = await changeAuth((all) => {
     gone = []
+    // Two authorizations can both start before the first account exists.
+    // Allocate and match their results under the same auth file lock.
+    if (incoming) {
+      key = freshKey(provider, all)
+      all[key] = incoming
+    }
     const now = all[key]
     if (!now) return false
     const who = whoOf(now)
@@ -1628,11 +1633,11 @@ async function settle(provider, key, again = "") {
       delete all[key]
       into = k
     }
-    return into || false
+    return into || (incoming ? key : false)
   })
   if (k) {
     forgetAccount(k)
-    forgetAccount(key)
+    if (!incoming) forgetAccount(key)
     send({ event: "auth", provider, account: k })
     for (const g of gone) {
       forgetAccount(g)
@@ -3656,15 +3661,17 @@ function validate(provider, index, key, value) {
 // sign-in is that account.
 async function save(provider, key, result, inputs, apiKey, method, again = "") {
   const id = result.provider ?? provider
-  if (id !== provider) key = freshKey(id)
+  if (id !== provider) key = null
+  let info
   if ("refresh" in result) {
     const { type: _t, provider: _p, refresh, access, expires, ...extra } = result
-    await setAuth(key, { type: "oauth", refresh, access, expires, ...extra })
+    info = { type: "oauth", refresh, access, expires, ...extra }
   } else if ("key" in result || apiKey) {
     const md = { ...plainAnswers(provider, method, inputs), ...(result.metadata ?? {}) }
-    await setAuth(key, { type: "api", key: result.key ?? apiKey, ...(Object.keys(md).length ? { metadata: md } : {}) })
+    info = { type: "api", key: result.key ?? apiKey, ...(Object.keys(md).length ? { metadata: md } : {}) }
   }
-  return { provider: id, account: await settle(id, key, id === provider ? again : "") }
+  if (key !== null) await setAuth(key, info)
+  return { provider: id, account: await settle(id, key, id === provider ? again : "", key === null ? info : undefined) }
 }
 
 // plainAnswers are the answers to an "api" method's questions that the
@@ -3695,8 +3702,6 @@ function signInKey(provider, account) {
   if (authOf(provider).single === true) return accountsOf(readAuth(), provider)[0] ?? provider
   return account && account !== "new" && providerOf(account) === provider ? account : freshKey(provider)
 }
-
-let nextSession = 1
 
 // A sign-in goes through the proxy its subscription's requests will (proxy,
 // as fetch's: "", "direct" or its URL), so the vendor sees the account
@@ -3738,12 +3743,23 @@ async function authorize({ provider, method, inputs, account, again, proxy }, si
   // (plugins#658)
   if (a?.type === "failed") return failed(a)
   if (typeof a?.callback !== "function") return { ok: false, error: `${provider}'s sign-in gave nothing to finish it with` }
-  const session = String(nextSession++)
-  sessions.set(session, { provider, key, a, inputs, proxy: proxy ?? "", again: againOf(provider, again) })
+  // A late callback or cancel must never reach a new host's first session.
+  const session = randomUUID()
+  const parallel = m.parallel === true && a.method === "code" && account === "new" && authOf(provider).single !== true
+  sessions.set(session, { provider, key, a, parallel, proxy: proxy ?? "", again: againOf(provider, again) })
   // opened (not OpenCode's) is a page the plugin's own CLI opened already:
   // Grok Build's `grok login` opens it on macOS and Windows, and magpie's
   // opening it too showed it twice (andyfmyth on X)
-  return { ok: true, session, url: a.url ?? "", instructions: a.instructions ?? "", method: a.method, opened: a.opened === true }
+  return { ok: true, session, parallel, url: a.url ?? "", instructions: a.instructions ?? "", method: a.method, opened: a.opened === true }
+}
+
+// The user left before pasting a code. A callback already in flight owns
+// its session and receives cancellation through its own signal.
+async function cancelAuthorization({ session }) {
+  const s = sessions.get(session)
+  if (!s) return
+  sessions.delete(session)
+  if (typeof s.a.cancel === "function") await s.a.cancel()
 }
 
 // signInCtx is what a plugin's authorize is handed beside its inputs: the
@@ -3782,7 +3798,7 @@ async function callback({ session, code }, signal) {
   if (!r || r.type !== "success") return failed(r)
   const kept = keptAs(r)
   if (!kept) return { ok: false, error: `${s.provider}'s sign-in gave nothing to keep` }
-  return { ok: true, ...(await save(s.provider, s.key, kept, undefined, undefined, undefined, s.again)) }
+  return { ok: true, ...(await save(s.provider, s.parallel ? null : s.key, kept, undefined, undefined, undefined, s.again)) }
 }
 
 // keptAs is an OAuth callback's success r as save keeps it. save keeps an
@@ -3936,7 +3952,7 @@ async function importFiles({ provider, texts, proxy }, signal) {
       continue
     }
     const had = new Set(accountsOf(readAuth(), r.provider ?? provider))
-    const saved = await save(provider, signInKey(provider), kept)
+    const saved = await save(provider, a.single === true ? signInKey(provider) : null, kept)
     results.push({ status: had.has(saved.account) ? "updated" : "added", user, ...saved })
   }
   return { results }
@@ -4909,6 +4925,7 @@ const handlers = {
   prompt: async (p) => ({ prompt: await nextPrompt(p.provider, p.method, p.inputs ?? {}) }),
   validate: (p) => ({ error: validate(p.provider, p.method, p.key, p.value) }),
   authorize,
+  cancelAuthorization,
   callback,
   tool: runTool,
   search: runSearch,

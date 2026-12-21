@@ -752,6 +752,24 @@ Tests: `TestPluginAccountPlanFromAuthMetadataAndModelsBackfill`,
 `TestPluginAuthMetadataPlanSyncsWithoutClobberingUsage`,
 `tests/signin-loading-and-plan.test.cjs`.
 
+### Independent OAuth codes
+
+A plugin's OAuth method can set `parallel: true` when each authorization
+has its own state and returns its credentials from a `method: "code"`
+callback. Several such logins can wait for codes for the same provider.
+Each `POST /api/plugin-signin` returns its own ID for status, callback and
+cancel. Each keeps the proxy picked at the start. If either method shares
+state, uses automatic callbacks or belongs to an `auth.single` provider,
+starting another login still replaces the previous one.
+
+[`StartPluginSignInWith`](../../internal/provider/pluginsignin.go) keeps
+independent results for ten minutes after completion. Canceling or timing
+out before code submission releases the matching authorization and calls
+its optional `cancel()` hook. A callback in progress gets an abort signal.
+[`host.js`](../../internal/plugin/host.js) allocates the account key and
+checks for an existing account under the auth file lock when saving, so
+two first logins can finish in either order. See `TestParallelPluginSignIns`.
+
 ### Accounts from a file
 
 A plugin may declare magpie-only `auth.import(texts, { signal })`, which
@@ -763,9 +781,15 @@ host lists such a provider as `importable` with those words (`importOf` in
 `host.js`, `plugin.Provider.Importable`), and its `importFiles` op checks
 nothing itself: it keeps each success as a sign-in is (`save`, then
 `settle`, so an account already signed in is updated, not added twice),
-under the provider's proxy, cancellable like a sign-in, at most 100 a call.
+cancellable like a sign-in, at most 100 a call.
 `POST /api/signin/import` sends a plugin subscription's files there
-(`provider.ImportPluginFiles`), and the GUI's "Import accounts from a
+through the provider's proxy by default. Its optional `proxy` applies to
+verification of the whole batch, including programs the plugin starts.
+Use `@id` for a saved proxy, a proxy URL, `direct` for no proxy or an empty
+string for the global setting. The choice is never saved to the provider or
+account. A plugin import rejects `target`.
+See [`ImportPluginFilesWithProxy`](../../internal/provider/pluginsignin.go)
+and `TestPluginFileImportProxy`. The GUI's "Import accounts from a
 file…" shows for every importable plugin subscription, moved built-ins
 included (`pluginSubs`, `subOf`, `importSay` in app.js). The vendor check
 (refresh, account lookup) is the plugin's, as its sign-in is. Tests:

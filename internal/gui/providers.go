@@ -5150,14 +5150,20 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			fail(rw, err)
 			return
 		}
-		if (in.Proxy != nil || in.Target != nil) && in.Agent != "codex" && in.Agent != "claude" {
-			fail(rw, fmt.Errorf("a proxy or target is taken for ChatGPT and Claude accounts only, not %s", in.Agent))
+		loginImport := in.Agent == "codex" || in.Agent == "claude"
+		pluginImport := !loginImport && in.Agent != "factory" && provider.PluginImportable(in.Agent)
+		if in.Target != nil && !loginImport {
+			fail(rw, fmt.Errorf("a target is taken for ChatGPT and Claude accounts only, not %s", in.Agent))
+			return
+		}
+		if in.Proxy != nil && !loginImport && !pluginImport {
+			fail(rw, fmt.Errorf("a proxy is taken for ChatGPT and Claude accounts and plugin imports only, not %s", in.Agent))
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 		defer cancel()
 		imp := provider.ImportGoogleAccounts
-		if in.Agent == "codex" || in.Agent == "claude" {
+		if loginImport {
 			// ChatGPT and Claude sign-ins: CLIProxyAPI's auth files, Codex
 			// CLI's auth.json, Claude Code's .credentials.json
 			imp = func(ctx context.Context, agent string, files []string) ([]provider.ImportedAccount, error) {
@@ -5169,10 +5175,12 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			imp = func(ctx context.Context, _ string, files []string) ([]provider.ImportedAccount, error) {
 				return provider.ImportFactoryKeys(ctx, files)
 			}
-		} else if provider.PluginImportable(in.Agent) {
+		} else if pluginImport {
 			// a plugin's subscription whose plugin reads such files itself
 			// (auth.import): WorkBuddy's sign-in file (marchen_cc on X)
-			imp = provider.ImportPluginFiles
+			imp = func(ctx context.Context, agent string, files []string) ([]provider.ImportedAccount, error) {
+				return provider.ImportPluginFilesWithProxy(ctx, agent, files, in.Proxy)
+			}
 		}
 		// the address a sign-in's browser ended on, pasted here rather than
 		// in the sign-in's Callback URL field, finishes that sign-in: it is
