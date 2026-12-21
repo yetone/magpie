@@ -119,7 +119,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         let form = list.locator(".sync-form");
         const advanced = form.locator("details.sync-advanced");
         assert.equal(await advanced.evaluate((d) => d.open), false, "Advanced open with nothing in it set");
-        const afTick = form.locator("label.tick", { hasText: w("Agents' own settings: Claude Code, Codex and Pi") }).locator("input");
+        const afTick = form.locator("label.tick", { hasText: w("Agents' own settings: Claude Code, Codex, Pi and omp") }).locator("input");
         assert.equal(await afTick.isVisible(), false, "the tick shows outside Advanced");
         await click(form.locator("details.sync-advanced summary"));
         assert.equal(await afTick.isChecked(), false, "agents' settings on before picked");
@@ -152,7 +152,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const exportRow = rowNamed(w("Export"));
         await click(exportRow.locator("button"));
         form = list.locator(".sync-form");
-        const exTick = form.locator("label.tick", { hasText: w("With the agents' own settings: Claude Code, Codex and Pi") }).locator("input");
+        const exTick = form.locator("label.tick", { hasText: w("With the agents' own settings: Claude Code, Codex, Pi and omp") }).locator("input");
         assert.equal(await exTick.isChecked(), false, "export's agents' settings on before picked");
         await click(exTick);
         await form.locator("input[type=password]").nth(0).fill("correct horse");

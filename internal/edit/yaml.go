@@ -161,7 +161,7 @@ func SetYAML(path string, kvs ...KV) error {
 		} else if err := v.Encode(kv.Value); err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
-		setYAML(root, strings.Split(kv.Path, "."), &v)
+		setYAML(root, tomlPathParts(kv.Path), &v)
 	}
 	return writeYAML(path, root)
 }

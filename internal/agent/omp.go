@@ -138,6 +138,21 @@ func ompDir(home string) (dir string, shared bool) {
 	return filepath.Join(root, "agent"), false
 }
 
+// OmpConfigPath is omp's config.yml (or config.yaml when that is what is
+// there) on this machine under home, and whether its folder is shared
+// with Pi (PI_CODING_AGENT_DIR), so a missing file there is no sign of omp.
+func OmpConfigPath(home string) (path string, shared bool) {
+	dir, shared := ompDir(home)
+	yml := filepath.Join(dir, "config.yml")
+	if _, err := os.Stat(yml); err != nil {
+		yamlPath := filepath.Join(dir, "config.yaml")
+		if _, err := os.Stat(yamlPath); err == nil {
+			return yamlPath, shared
+		}
+	}
+	return yml, shared
+}
+
 // ompProfileEnv is the profile omp's variables pick (OMP_PROFILE, else
 // PI_PROFILE), "" for none or one omp refuses.
 func ompProfileEnv() string {

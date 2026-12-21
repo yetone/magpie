@@ -999,8 +999,8 @@ switch that anyone with the file and the passphrase can use those accounts.
 
 @Elizabe38532427 on X asked for Claude Code's and Codex's own settings to
 go with a sync. [`library.CollectAgentFiles`](../../internal/library/agent_files.go)
-reads Claude Code's `settings.json`, Codex's `config.toml` and Pi's
-`settings.json` as leaf keys (`AgentFile`, `AgentKey`), and
+reads Claude Code's `settings.json`, Codex's `config.toml`, Pi's
+`settings.json` and omp's `config.yml` (or `config.yaml`) as leaf keys (`AgentFile`, `AgentKey`), and
 `PutAgentFiles` writes them in. Each place picks them on its own: Sync's
 **Agents' own settings** under Advanced (`Config.AgentFiles`, `set
 agent-settings=yes`), Export's **With the agents' own settings**
@@ -1016,7 +1016,10 @@ with them (`Parts.AgentFiles`). Back up by itself doesn't carry them.
   `awsAuthRefresh`, `otelHeadersHelper`…). So is what magpie writes and
   works out again on each computer: Claude's `env` and model keys, and a
   status line that runs magpie; Codex's `model*`, base URLs, profiles,
-  providers and its status line feature; Pi's default provider and model.
+  providers and its status line feature; Pi's default provider and model;
+  omp's `modelRoles`, `retry.fallbackChains`, `enabledModels`,
+  `task.agentModelOverrides`, `defaultThinkingLevel`, `advisor`, `providers`,
+  and `models` (`models.yml` is separate).
   A status line of the user's own goes as its command; the script it runs
   is not copied. Any value naming magpie, its
   data folder or the gateway's address is left out (`namesMagpie`), judged

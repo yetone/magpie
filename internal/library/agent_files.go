@@ -20,11 +20,12 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/settings"
+	"gopkg.in/yaml.v3"
 )
 
 // Agents' own settings, carried by a backup or a sync when the user ticks
-// them: Claude Code's settings.json, Codex's config.toml and Pi's
-// settings.json, key by key. What is carried is only what the user set
+// them: Claude Code's settings.json, Codex's config.toml, Pi's
+// settings.json and omp's config.yml, key by key. What is carried is only what the user set
 // for the agent itself (a theme, permissions, a sandbox mode). Left out:
 //
 //   - what magpie writes there and works out again on each computer (the
@@ -76,9 +77,12 @@ type AgentFilesResult struct {
 // agentFile is one agent's settings file and the rules for what of it is
 // carried.
 type agentFile struct {
-	agent string
-	toml  bool
-	path  func() string
+	agent  string
+	format string // "json", "toml", or "yaml"
+	path   func() string
+	// shared reports that the file's folder may belong to another agent
+	// (omp under PI_CODING_AGENT_DIR), so a missing file gets none created
+	shared func() bool
 	// left reports a key path that isn't carried, whatever it holds
 	left func(p []string) bool
 	// merged are the lists put in as a union
@@ -93,8 +97,9 @@ const homeMark = "\x00home\x00"
 var agentFileSpecs = func() []agentFile {
 	return []agentFile{
 		{
-			agent: "claude",
-			path:  func() string { return filepath.Join(claudeDir(), "settings.json") },
+			agent:  "claude",
+			format: "json",
+			path:   func() string { return filepath.Join(claudeDir(), "settings.json") },
 			left: keysUnder(
 				// magpie's own (Claude Code's field keys, its synced keys)
 				"env", "model", "modelPicker", "modelSettings", "autoCompactWindow", "advisorModel",
@@ -112,9 +117,9 @@ var agentFileSpecs = func() []agentFile {
 			},
 		},
 		{
-			agent: "codex",
-			toml:  true,
-			path:  func() string { return filepath.Join(codexDir(), "config.toml") },
+			agent:  "codex",
+			format: "toml",
+			path:   func() string { return filepath.Join(codexDir(), "config.toml") },
 			left: func(p []string) bool {
 				// model, model_provider(s), model_reasoning_effort,
 				// model_catalog_json…: magpie's
@@ -133,11 +138,33 @@ var agentFileSpecs = func() []agentFile {
 			},
 		},
 		{
-			agent: "pi",
-			path:  func() string { return filepath.Join(agent.PiDir(home()), "settings.json") },
+			agent:  "pi",
+			format: "json",
+			path:   func() string { return filepath.Join(agent.PiDir(home()), "settings.json") },
 			left: keysUnder(
 				"defaultProvider", "defaultModel", "defaultThinkingLevel", "enabledModels",
 				"packages", "extensions", "skills", "prompts", "themes", "subagents",
+			),
+		},
+		{
+			agent:  "omp",
+			format: "yaml",
+			path: func() string {
+				p, _ := agent.OmpConfigPath(home())
+				return p
+			},
+			shared: func() bool {
+				_, sh := agent.OmpConfigPath(home())
+				return sh
+			},
+			left: keysUnder(
+				// magpie's own (omp.go, omp_advisor.go)
+				"modelRoles", "retry.fallbackChains", "enabledModels", "task.agentModelOverrides",
+				"defaultThinkingLevel", "advisor",
+				// the Library's and local installs (mirroring Pi)
+				"packages", "extensions", "skills", "prompts", "themes", "subagents", "hooks", "mcpServers",
+				// provider / model definitions stay local (models.yml is separate)
+				"providers", "models",
 			),
 		},
 	}
@@ -199,21 +226,35 @@ func readAgentFile(s agentFile) (map[string]any, bool, error) {
 	if err != nil {
 		return nil, true, err
 	}
-	doc, err := parseAgentFile(s.toml, raw)
+	doc, err := parseAgentFile(s.format, raw)
 	return doc, true, err
 }
 
-func parseAgentFile(isTOML bool, raw []byte) (map[string]any, error) {
+func parseAgentFile(format string, raw []byte) (map[string]any, error) {
 	raw = edit.TrimBOM(raw)
 	doc := map[string]any{}
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return doc, nil
 	}
-	if isTOML {
+	switch format {
+	case "toml":
 		if err := edit.UnmarshalTOML(raw, &doc); err != nil {
 			return nil, err
 		}
 		return doc, nil
+	case "yaml":
+		var v any
+		if err := yaml.Unmarshal(raw, &v); err != nil {
+			return nil, err
+		}
+		if v == nil {
+			return doc, nil
+		}
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("top level is not an object")
+		}
+		return m, nil
 	}
 	d := json.NewDecoder(bytes.NewReader(jsonc.ToJSON(raw)))
 	d.UseNumber()
@@ -482,7 +523,7 @@ func encodeInto(b *bytes.Buffer, v any) bool {
 	switch x := v.(type) {
 	case nil:
 		b.WriteString("null")
-	case bool, string, json.Number, int64, int:
+	case bool, string, json.Number, int64, uint64, int:
 		j, err := json.Marshal(x)
 		if err != nil {
 			return false
@@ -605,6 +646,9 @@ func putAgentFile(s agentFile, f AgentFile, b *backups) (bool, error) {
 		return false, fmt.Errorf("%s: %w", path, err)
 	}
 	if !there {
+		if s.shared != nil && s.shared() {
+			return false, nil // folder is shared with another agent; missing file means this agent isn't set up here
+		}
 		if _, err := os.Stat(filepath.Dir(path)); err != nil {
 			return false, nil // the agent isn't here
 		}
@@ -660,7 +704,7 @@ func putAgentFile(s agentFile, f AgentFile, b *backups) (bool, error) {
 		if !ok {
 			continue
 		}
-		if s.toml {
+		if s.format == "toml" || s.format == "yaml" {
 			kvs = append(kvs, edit.KV{Path: p, Value: raw})
 		} else {
 			kvs = append(kvs, edit.KV{Path: p, Value: v})
@@ -673,8 +717,11 @@ func putAgentFile(s agentFile, f AgentFile, b *backups) (bool, error) {
 		return false, err
 	}
 	set := func(kvs ...edit.KV) error {
-		if s.toml {
+		switch s.format {
+		case "toml":
 			return edit.SetTOML(path, kvs...)
+		case "yaml":
+			return edit.SetYAML(path, kvs...)
 		}
 		return edit.SetJSON(path, kvs...)
 	}

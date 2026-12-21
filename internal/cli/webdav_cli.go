@@ -308,7 +308,7 @@ const githubUsage = `usage:
              yes: the sign-ins that can't be copied are kept on the server for this computer
              alone, for another to take when asked (take). Off unless set
   agent-settings
-             yes: the agents' own settings go too (Claude Code, Codex, Pi), without keys, models or
+             yes: the agents' own settings go too (Claude Code, Codex, Pi, omp), without keys, models or
              magpie's own entries. Off unless set
   provider-settings-here
              yes: only the providers' list and keys sync; each provider's settings stay on this computer

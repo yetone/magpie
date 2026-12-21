@@ -69,10 +69,11 @@ func TestSyncAgentFiles(t *testing.T) {
 		"env": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:3425", "ANTHROPIC_AUTH_TOKEN": "sk-secret"}}`)
 	write(t, filepath.Join(string(a), ".codex", "config.toml"), "model = \"gpt-5\"\napproval_policy = \"on-request\"\n")
 	write(t, filepath.Join(string(a), ".codex", "auth.json"), `{"OPENAI_API_KEY": "sk-proj-secret"}`)
+	write(t, filepath.Join(string(a), ".omp", "agent", "config.yml"), "theme: nord\nmodelRoles:\n  default: magpie/deepseek/v4-pro\n")
 	Configure(cfg)
 	now(t)
 	sealed := server(t)
-	if sealed.AgentFiles == nil || len(*sealed.AgentFiles) != 2 {
+	if sealed.AgentFiles == nil || len(*sealed.AgentFiles) != 3 {
 		t.Fatalf("the server's agents' settings: %+v", sealed.AgentFiles)
 	}
 	j, _ := json.Marshal(sealed.AgentFiles)
@@ -85,8 +86,10 @@ func TestSyncAgentFiles(t *testing.T) {
 	b.use(t)
 	bClaude := filepath.Join(string(b), ".claude", "settings.json")
 	bCodex := filepath.Join(string(b), ".codex", "config.toml")
+	bOmp := filepath.Join(string(b), ".omp", "agent", "config.yml")
 	write(t, bClaude, `{"permissions": {"allow": ["Bash(git:*)"]}, "model": "sonnet", "spinnerTipsEnabled": false}`)
 	write(t, bCodex, "model = \"o3\"\n")
+	write(t, bOmp, "modelRoles:\n  default: anthropic/claude-opus-5\nbash:\n  timeout: 60\n")
 	Configure(cfg)
 	now(t)
 	m := doc(t, bClaude)
@@ -98,6 +101,9 @@ func TestSyncAgentFiles(t *testing.T) {
 	}
 	if s, _ := os.ReadFile(bCodex); !strings.Contains(string(s), `model = "o3"`) || !strings.Contains(string(s), `approval_policy = "on-request"`) {
 		t.Errorf("b's config.toml after joining:\n%s", s)
+	}
+	if s, _ := os.ReadFile(bOmp); !strings.Contains(string(s), "anthropic/claude-opus-5") || !strings.Contains(string(s), "theme: nord") || !strings.Contains(string(s), "timeout: 60") || strings.Contains(string(s), "v4-pro") {
+		t.Errorf("b's omp config.yml after joining:\n%s", s)
 	}
 	// b's own went up with a's
 	j, _ = json.Marshal(server(t).AgentFiles)
@@ -149,7 +155,7 @@ func TestSyncAgentFiles(t *testing.T) {
 	if s, _ := os.ReadFile(cClaude); string(s) != `{"theme": "auto"}` {
 		t.Errorf("c's settings.json with it off: %s", s)
 	}
-	if b := server(t); b.AgentFiles == nil || len(*b.AgentFiles) != 2 {
+	if b := server(t); b.AgentFiles == nil || len(*b.AgentFiles) != 3 {
 		t.Errorf("the server's after c synced: %+v", b.AgentFiles)
 	}
 	if _, ok := hashes(backup.Bundle{})[agentFilesPart]; ok {

@@ -75,6 +75,50 @@ writable_roots = ["`+filepath.ToSlash(filepath.Join(h, "code"))+`"]
 `)
 	write(t, filepath.Join(h, ".codex/auth.json"), `{"OPENAI_API_KEY": "sk-proj-secret", "tokens": {"access_token": "eyJsecret"}}`)
 	write(t, filepath.Join(agent.PiDir(h), "settings.json"), `{"defaultProvider": "magpie", "defaultModel": "x", "theme": "light", "packages": ["npm:a"]}`)
+	ompCfg, _ := agent.OmpConfigPath(h)
+	write(t, ompCfg, `# user omp settings
+theme:
+  dark: catppuccin-mocha
+  light: catppuccin-latte
+tui:
+  showThinking: true
+display:
+  compact: false
+bash:
+  timeout: 120
+  workDir: `+filepath.ToSlash(filepath.Join(h, "omp-scripts"))+`
+compaction:
+  enabled: true
+  reserveTokens: 16384
+modelRoles:
+  default: magpie/deepseek/v4-pro:high
+  smol: magpie/deepseek/v4-flash
+retry:
+  maxRetries: 3
+  fallbackChains:
+    default:
+      - magpie/openai/gpt-5
+enabledModels:
+  - magpie/deepseek/v4-pro
+task:
+  maxConcurrency: 4
+  agentModelOverrides:
+    scout: magpie/deepseek/v4-flash
+defaultThinkingLevel: high
+advisor:
+  enabled: true
+  review: turn
+extensions:
+  - npm:billion-context
+packages:
+  - npm:omp-pkg
+providers:
+  custom:
+    baseUrl: https://example.com
+customSecret:
+  apiKey: sk-omp-secret
+  label: dropme
+`)
 }
 
 // What goes is each agent's own choices: never a key, a sign-in, magpie's
@@ -96,6 +140,15 @@ func TestCollectAgentFilesLeavesSecretsAndMagpie(t *testing.T) {
 		{"codex", "tui.theme", `"dark"`},
 		{"codex", "features.web_search_request", `true`},
 		{"pi", "theme", `"light"`},
+		{"omp", "theme.dark", `"catppuccin-mocha"`},
+		{"omp", "theme.light", `"catppuccin-latte"`},
+		{"omp", "tui.showThinking", `true`},
+		{"omp", "display.compact", `false`},
+		{"omp", "bash.timeout", `120`},
+		{"omp", "compaction.enabled", `true`},
+		{"omp", "compaction.reserveTokens", `16384`},
+		{"omp", "retry.maxRetries", `3`},
+		{"omp", "task.maxConcurrency", `4`},
 	} {
 		if got := agentValue(fs, want[0], strings.Split(want[1], ".")...); got != want[2] {
 			t.Errorf("%s's %s: %q, want %q", want[0], want[1], got, want[2])
@@ -106,6 +159,8 @@ func TestCollectAgentFilesLeavesSecretsAndMagpie(t *testing.T) {
 		"custom", "sk-ant", "work\"", "Bearer", "helperHeader", "hooks", "say done", "mcpServers", "mcp_servers",
 		"gpt-5", "model_provider", "model_reasoning_effort", "openai_base_url", "model_providers",
 		"sk-proj", "eyJ", "accessToken", "defaultProvider", "defaultModel", "packages",
+		"modelRoles", "fallbackChains", "enabledModels", "agentModelOverrides",
+		"defaultThinkingLevel", "advisor", "billion-context", "omp-pkg", "sk-omp-secret", "dropme", "providers",
 	} {
 		if strings.Contains(all, gone) {
 			t.Errorf("%q is carried:\n%s", gone, all)
@@ -117,6 +172,9 @@ func TestCollectAgentFilesLeavesSecretsAndMagpie(t *testing.T) {
 	}
 	if got := agentValue(fs, "codex", "sandbox_workspace_write", "writable_roots"); got != `["\u0000home\u0000/code"]` {
 		t.Errorf("a list of paths under home: %s", got)
+	}
+	if got := agentValue(fs, "omp", "bash", "workDir"); got != `"\u0000home\u0000/omp-scripts"` {
+		t.Errorf("omp path under home: %s", got)
 	}
 	if strings.Contains(all, filepath.ToSlash(h)) {
 		t.Errorf("this computer's home is carried:\n%s", all)
@@ -180,6 +238,8 @@ func TestPutAgentFilesMerges(t *testing.T) {
 	codex := filepath.Join(h2, ".codex/config.toml")
 	write(t, codex, "# my codex\nmodel = \"o3\"\napproval_policy = \"never\"\n\n[tui]\nnotifications = true\n")
 	os.MkdirAll(agent.PiDir(h2), 0o755) // Pi is here, its file not yet
+	omp2, _ := agent.OmpConfigPath(h2)
+	write(t, omp2, "# my omp\nmodelRoles:\n  default: anthropic/claude-opus-5\nlocalOnly: keep\n")
 	r, err := PutAgentFiles(fs)
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +247,7 @@ func TestPutAgentFilesMerges(t *testing.T) {
 	if len(r.Problems) > 0 {
 		t.Fatalf("problems: %+v", r.Problems)
 	}
-	if !slices.Equal(slices.Sorted(slices.Values(r.Written)), []string{"claude", "codex", "pi"}) {
+	if !slices.Equal(slices.Sorted(slices.Values(r.Written)), []string{"claude", "codex", "omp", "pi"}) {
 		t.Errorf("written: %v", r.Written)
 	}
 	got, _ := os.ReadFile(claude)
@@ -227,6 +287,21 @@ func TestPutAgentFilesMerges(t *testing.T) {
 	if pi, _ := os.ReadFile(filepath.Join(agent.PiDir(h2), "settings.json")); !strings.Contains(string(pi), `"theme"`) || strings.Contains(string(pi), "defaultModel") {
 		t.Errorf("Pi's settings.json: %s", pi)
 	}
+	ompAfter, _ := os.ReadFile(omp2)
+	osStr := string(ompAfter)
+	for _, want := range []string{"# my omp", "anthropic/claude-opus-5", "localOnly: keep", "catppuccin-mocha", "showThinking: true", "timeout: 120", "reserveTokens: 16384", "maxRetries: 3", "maxConcurrency: 4"} {
+		if !strings.Contains(osStr, want) {
+			t.Errorf("omp config.yml has no %q:\n%s", want, osStr)
+		}
+	}
+	if !strings.Contains(osStr, filepath.ToSlash(filepath.Join(h2, "omp-scripts"))) && !strings.Contains(osStr, filepath.Join(h2, "omp-scripts")) {
+		t.Errorf("omp bash.workDir not under this home:\n%s", osStr)
+	}
+	for _, gone := range []string{"v4-pro", "fallbackChains", "enabledModels", "agentModelOverrides", "defaultThinkingLevel", "advisor", "billion-context", "sk-omp-secret"} {
+		if strings.Contains(osStr, gone) {
+			t.Errorf("omp config.yml leaked %q:\n%s", gone, osStr)
+		}
+	}
 	// the files as they were, copied aside
 	if r.Backup == "" {
 		t.Fatal("no backup folder")
@@ -236,6 +311,9 @@ func TestPutAgentFilesMerges(t *testing.T) {
 	}
 	if kept, err := os.ReadFile(filepath.Join(r.Backup, "codex", "config.toml")); err != nil || !strings.Contains(string(kept), `approval_policy = "never"`) {
 		t.Errorf("codex's file kept: %v %s", err, kept)
+	}
+	if kept, err := os.ReadFile(filepath.Join(r.Backup, "omp", "config.yml")); err != nil || !strings.Contains(string(kept), "localOnly: keep") {
+		t.Errorf("omp's file kept: %v %s", err, kept)
 	}
 
 	// again: nothing to change, nothing written or copied
@@ -258,10 +336,66 @@ func TestPutAgentFilesNoAgentNoFile(t *testing.T) {
 	if err != nil || len(r.Written) > 0 {
 		t.Fatalf("no agent here: %+v %v", r, err)
 	}
-	for _, p := range []string{".claude/settings.json", ".codex/config.toml"} {
+	for _, p := range []string{".claude/settings.json", ".codex/config.toml", ".omp/agent/config.yml"} {
 		if _, err := os.Stat(filepath.Join(h2, p)); err == nil {
 			t.Errorf("%s made", p)
 		}
+	}
+}
+
+// omp's config.yaml fallback is read and written, broken YAML is marked
+// Unread, and PI_CODING_AGENT_DIR shared with Pi never spawns a config.yml
+// when omp isn't set up there (#10958).
+func TestOmpAgentFileEdgeCases(t *testing.T) {
+	// 1. config.yaml fallback when config.yml is absent
+	h := sandbox(t)
+	yamlPath := filepath.Join(h, ".omp", "agent", "config.yaml")
+	write(t, yamlPath, "theme: nord\nmodelRoles:\n  default: magpie/a/b\n")
+	fs := CollectAgentFiles()
+	if got := agentValue(fs, "omp", "theme"); got != `"nord"` {
+		t.Fatalf("config.yaml theme: %q, want %q", got, `"nord"`)
+	}
+	if got := agentValue(fs, "omp", "modelRoles", "default"); got != "" {
+		t.Fatalf("config.yaml carried modelRoles: %q", got)
+	}
+
+	// Put into another machine that also uses config.yaml
+	h2 := sandbox(t)
+	yaml2 := filepath.Join(h2, ".omp", "agent", "config.yaml")
+	write(t, yaml2, "display:\n  compact: true\n")
+	r, err := PutAgentFiles(fs)
+	if err != nil || len(r.Problems) > 0 || !slices.Equal(r.Written, []string{"omp"}) {
+		t.Fatalf("put config.yaml: %+v %v", r, err)
+	}
+	got, _ := os.ReadFile(yaml2)
+	if !strings.Contains(string(got), "theme: nord") || !strings.Contains(string(got), "compact: true") {
+		t.Fatalf("config.yaml after put:\n%s", got)
+	}
+	if _, err := os.Stat(filepath.Join(h2, ".omp", "agent", "config.yml")); err == nil {
+		t.Fatalf("unexpected config.yml created beside config.yaml")
+	}
+
+	// 2. Shared PI_CODING_AGENT_DIR without omp config.yml must not create one
+	h3 := sandbox(t)
+	sharedDir := filepath.Join(h3, "shared-pi")
+	os.MkdirAll(sharedDir, 0o755)
+	t.Setenv("PI_CODING_AGENT_DIR", sharedDir)
+	r, err = PutAgentFiles(fs)
+	if err != nil || len(r.Written) > 0 {
+		t.Fatalf("shared PI_CODING_AGENT_DIR wrote: %+v %v", r, err)
+	}
+	if _, err := os.Stat(filepath.Join(sharedDir, "config.yml")); err == nil {
+		t.Fatalf("config.yml created in shared PI_CODING_AGENT_DIR")
+	}
+
+	// 3. Unreadable / non-object YAML is marked Unread
+	h4 := sandbox(t)
+	t.Setenv("PI_CODING_AGENT_DIR", "")
+	write(t, filepath.Join(h4, ".omp", "agent", "config.yml"), "- not-a-map\n")
+	fsBad := CollectAgentFiles()
+	i := slices.IndexFunc(fsBad, func(f AgentFile) bool { return f.Agent == "omp" })
+	if i < 0 || !fsBad[i].Unread || len(fsBad[i].Keys) > 0 {
+		t.Fatalf("non-map YAML not marked Unread: %+v", fsBad)
 	}
 }
 

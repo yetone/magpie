@@ -128,7 +128,8 @@ type Bundle struct {
 	// what is there. Nil when left out, and from a magpie before it.
 	Usage *Usage `json:"usage,omitempty"`
 	// AgentFiles are the agents' own settings (Claude Code's
-	// settings.json, Codex's config.toml, Pi's settings.json), key by key,
+	// settings.json, Codex's config.toml, Pi's settings.json, omp's
+	// config.yml), key by key,
 	// with magpie's own keys, the Library's and every secret left out
 	// (library.CollectAgentFiles): only when the user asked for them
 	// (WithAgentFiles). Nil otherwise, and from a magpie before them.
