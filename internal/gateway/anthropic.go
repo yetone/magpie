@@ -1183,6 +1183,39 @@ func asAdaptive(body []byte) []byte {
 	return withFields(body, fields)
 }
 
+// withThinkingBudget fills in thinking.budget_tokens on an Anthropic Messages
+// body whose thinking.type is "enabled" without a positive budget_tokens (e.g.
+// ZCode 4.2's bundled deepseek-flash rule emits {"thinking":{"type":"enabled"},
+// "output_config":{"effort":"low"}} and strict Messages upstreams like
+// PackyCode reject it with 400 "enabled.budget_tokens: Field required",
+// #10995). Runs after thinkingAsTaken so adaptive-only Claudes become adaptive
+// without a budget, and clamps the budget below max_tokens when set.
+func withThinkingBudget(body []byte) []byte {
+	th := topGet(body, "thinking")
+	if th.Get("type").String() != "enabled" {
+		return body
+	}
+	if bt := th.Get("budget_tokens"); bt.Exists() && bt.Int() > 0 {
+		return body
+	}
+	budget := budgetOf(effortOf(outputConfigEffort(body)))
+	if maxTokens := int(topGet(body, "max_tokens").Int()); maxTokens > 0 && budget >= maxTokens {
+		if maxTokens > 2048 {
+			budget = maxTokens - 1024
+		} else if maxTokens > 1024 {
+			budget = maxTokens - 1
+		} else {
+			return body
+		}
+	}
+	thinking, _ := th.Value().(map[string]any)
+	if thinking == nil {
+		thinking = map[string]any{"type": "enabled"}
+	}
+	thinking["budget_tokens"] = budget
+	return withFields(body, map[string]any{"thinking": thinking})
+}
+
 // claudeLine finds a Claude model's family and version however a relay
 // spells it: claude-sonnet-5-5, claude-sonnet-5.5, a relay's sonnet-5.5,
 // Bedrock's anthropic.claude-sonnet-5-5-v1:0, Vertex's

@@ -525,6 +525,22 @@ func zcodeLevelOptions(path string) map[string]map[string]any {
 	return out
 }
 
+// zcodeReasoningMap returns a user-set optionSpecs.reasoningLevel.map from a
+// model rule in provider_config.json so sync preserves custom ZCode mappings
+// (#10995).
+func zcodeReasoningMap(rule map[string]any) any {
+	if rule == nil {
+		return nil
+	}
+	c, _ := rule["config"].(map[string]any)
+	s, _ := c["optionSpecs"].(map[string]any)
+	rl, _ := s["reasoningLevel"].(map[string]any)
+	if rl == nil {
+		return nil
+	}
+	return rl["map"]
+}
+
 // zcodeDefaultLevel is medium where the model has it, else its middle level
 // that thinks.
 func zcodeDefaultLevel(levels []string) string {
@@ -692,7 +708,11 @@ func zcodeRules(path string, on, keep bool) error {
 				specs["maxOutputTokens"] = map[string]any{"max": out}
 			}
 			if levels := zcodeLevels(m.Efforts); levels != nil {
-				specs["reasoningLevel"] = map[string]any{"values": levels}
+				rl := map[string]any{"values": levels}
+				if prev := zcodeReasoningMap(ours[id]); prev != nil {
+					rl["map"] = prev
+				}
+				specs["reasoningLevel"] = rl
 			}
 			if len(specs) > 0 {
 				config["optionSpecs"] = specs

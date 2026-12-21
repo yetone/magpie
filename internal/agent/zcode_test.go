@@ -241,6 +241,29 @@ func TestZCodeOutputAndReasoning(t *testing.T) {
 			t.Fatalf("provider_config.json lacks %s: %s", want, b)
 		}
 	}
+	// #10995: a user-added optionSpecs.reasoningLevel.map on a magpie model rule survives sync
+	const customMap = `reasoningLevel == "disabled" ? {"thinking":{"type":"disabled"}} : {"thinking":{"type":"enabled","budget_tokens":4096}}`
+	var doc map[string]any
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range doc["config"].(map[string]any)["modelConfigRules"].(map[string]any)["providerModelRules"].([]any) {
+		r := raw.(map[string]any)
+		if r["providerId"] == "magpie" {
+			r["config"].(map[string]any)["optionSpecs"].(map[string]any)["reasoningLevel"].(map[string]any)["map"] = customMap
+		}
+	}
+	patched, _ := json.Marshal(doc)
+	if err := os.WriteFile(rules, patched, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := zcode(home).Sync(); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = os.ReadFile(rules)
+	if !strings.Contains(string(b), `"map":`) || !strings.Contains(string(b), `budget_tokens`) {
+		t.Fatalf("sync dropped user reasoningLevel.map: %s", b)
+	}
 
 	os.WriteFile(catalog.CachePath(), []byte(`{"zai":{"models":{"glm-4.6":{"id":"glm-4.6","name":"GLM-4.6","limit":{"context":204800}}}}}`), 0o644)
 	catalog.Reset()
