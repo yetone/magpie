@@ -993,6 +993,13 @@ posts `subagent_effort`.
 scrolled: its fields hide, the head keeps the base URL and a copy button, the
 head stays where it was, and the fold is remembered across a reload.
 
+`remote-agents-fold.test.cjs` folds Other computers on the Gateway page of
+a gateway that hides the Agents page (tmr11235 on X): Enter on its head
+folds it, the head keeps how many computers; the 30s repaint with a new
+computer leaves it folded and the focus on the head, a reload keeps it, a
+click opens it again. zh and en, both engines, 1180 and 390 wide; the
+chevron turns in under 200ms on the strong ease-out curve.
+
 `gateway-models-open-steady.test.cjs` opens the Gateway page's folded models,
 with the open list running past the window, in both engines, en and zh, the
 window and magpie web: Connect's head and the models' keep their place and

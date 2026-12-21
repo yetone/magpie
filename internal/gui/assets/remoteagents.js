@@ -96,16 +96,12 @@ function paintRemote(sec, r) {
   if (none) {
     // none yet: how to pair one, the switch named as that magpie has it
     sec._count = 0;
-    sec.replaceChildren(...(tabbed ? [el("p", "usage-note ra-pair", t("On another computer, add this magpie in Providers as a Remote magpie and tick “{tick}”.", { tick: t("List this computer's agents on this remote") }))] : []));
-    if (tabbed) agentTabs(sec.parentElement);
+    if (!tabbed) return void foldHead(sec, 0).replaceChildren();
+    sec.replaceChildren(el("p", "usage-note ra-pair", t("On another computer, add this magpie in Providers as a Remote magpie and tick “{tick}”.", { tick: t("List this computer's agents on this remote") })));
+    agentTabs(sec.parentElement);
     return;
   }
   const out = [];
-  if (!tabbed) {
-    const head = el("div", "row-head");
-    head.append(el("span", "label", t("Other computers")));
-    out.push(head);
-  }
   if (r.devicesUnknown) out.push(el("p", "usage-note", t("Couldn't read what other computers reported")));
   // a computer that reports its agents, the one heard from last first;
   // two of one name told apart by the account magpie runs as there
@@ -144,11 +140,51 @@ function paintRemote(sec, r) {
   done(sec, out, tabbed);
 }
 
-// the section drawn, and the Agents page's tab counting its computers
+// the section drawn, and the Agents page's tab counting its computers;
+// elsewhere under its folding head
 function done(sec, out, tabbed) {
   sec._count = out.filter((e) => e.classList.contains("ra-device")).length;
-  sec.replaceChildren(...out);
-  if (tabbed) agentTabs(sec.parentElement);
+  if (tabbed) {
+    sec.replaceChildren(...out);
+    agentTabs(sec.parentElement);
+  } else foldHead(sec, sec._count).replaceChildren(...out);
+}
+
+// Off the Agents page (the Gateway page of a gateway that hides it) the
+// section's head folds its computers away, as Connect and Models above it
+// do, and keeps how many there are (tmr11235 on X: with many computers
+// the section ran long). The fold is remembered. The head is made once
+// and only its words change: the 30s repaint draws the list under it
+// again, never the head, so neither the fold nor the focus on it is lost.
+let raFolded = false;
+try { raFolded = localStorage.getItem("magpie.remoteAgentsFolded") === "1"; } catch {}
+let raLists = 0;
+function foldHead(sec, n) {
+  if (!sec._list) {
+    const head = el("div", "row-head"), fold = el("button", "fold");
+    const list = el("div", "ra-list");
+    list.id = "raList" + ++raLists;
+    fold.type = "button";
+    fold.setAttribute("aria-controls", list.id);
+    fold.append(el("span", "label"), el("span", "note"), svg(CHEV_R, 11, 1.6));
+    fold.onclick = () => {
+      raFolded = !raFolded;
+      try { localStorage.setItem("magpie.remoteAgentsFolded", raFolded ? "1" : "0"); } catch {}
+      for (const s of document.querySelectorAll(".remote-agents")) if (s._list) foldHead(s, s._count);
+      const v = fold.closest(".view");
+      if (v) backToReader(v);
+    };
+    head.append(fold);
+    sec._fold = fold;
+    sec._list = list;
+    sec.replaceChildren(head, list);
+  }
+  const fold = sec._fold;
+  fold.firstChild.textContent = t("Other computers");
+  fold.children[1].textContent = n ? String(n) : "";
+  fold.setAttribute("aria-expanded", String(!raFolded));
+  sec._list.hidden = raFolded;
+  return sec._list;
 }
 
 // a computer's card: its name over its rows, and, for one that reports,
