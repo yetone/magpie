@@ -16,6 +16,20 @@ import (
 // key (usage.SummaryStateKey), so it shows on the next read.
 const usagePageSummaryTTL = 2 * time.Second
 
+// pageStandRatio: a summary that took longer to work out than the TTL
+// stands this many times as long as it took. An open page polls every 5s,
+// and an All-time summary of a long history takes ~20s: each one was out
+// of date as it was made, the next poll worked out another, and the page
+// held a core for as long as it was open. Standing 3x its own cost, it
+// holds at most a quarter of one, and is no further behind than its
+// cost already made it.
+const pageStandRatio = 3
+
+// standFor is how long an answer that took took to work out stands.
+func standFor(took time.Duration) time.Duration {
+	return max(usagePageSummaryTTL, pageStandRatio*took)
+}
+
 // usagePageSummaryEntries bounds the cache: past it, it starts again.
 const usagePageSummaryEntries = 64
 
@@ -140,6 +154,7 @@ func (c *heatmapCache) get(ctx context.Context, key heatmapCacheKey, work func(c
 		c.flights[key] = flight
 		c.Unlock()
 
+		began := time.Now()
 		value, err, ok := func() (v usage.Heatmap, err error, ok bool) {
 			defer func() {
 				if ok {
@@ -168,7 +183,7 @@ func (c *heatmapCache) get(ctx context.Context, key heatmapCacheKey, work func(c
 		if c.entries == nil || len(c.entries) >= usagePageSummaryEntries {
 			c.entries = map[heatmapCacheKey]heatmapEntry{}
 		}
-		c.entries[key] = heatmapEntry{value: value, until: now.Add(usagePageSummaryTTL)}
+		c.entries[key] = heatmapEntry{value: value, until: now.Add(standFor(now.Sub(began)))}
 		if c.flights[key] == flight {
 			delete(c.flights, key)
 		}
@@ -182,7 +197,8 @@ func (c *heatmapCache) get(ctx context.Context, key heatmapCacheKey, work func(c
 // reader's zone (#8494). With the log written several times a second
 // (~300k calls a day), its version moved on every read, and the page, the
 // tray panel and their polls each folded the period again: readers that
-// come together share one summary, and it stands for two seconds.
+// come together share one summary, and it stands for two seconds, or three
+// times what it took to work out (standFor).
 func pageSummary(p usage.Period, zone *time.Location) usage.Summary {
 	return pageSummaryWith(p, zone, false)
 }
@@ -237,6 +253,7 @@ func (c *usagePageSummaryCache) get(key usagePageSummaryKey, work func() usage.S
 			close(flight.done)
 			c.Unlock()
 		}()
+		began := time.Now()
 		value = work()
 		panicked = false
 
@@ -246,7 +263,7 @@ func (c *usagePageSummaryCache) get(key usagePageSummaryKey, work func() usage.S
 		if c.entries == nil || len(c.entries) >= usagePageSummaryEntries {
 			c.entries = map[usagePageSummaryKey]usagePageSummaryEntry{}
 		}
-		c.entries[key] = usagePageSummaryEntry{value: value, until: now.Add(usagePageSummaryTTL)}
+		c.entries[key] = usagePageSummaryEntry{value: value, until: now.Add(standFor(now.Sub(began)))}
 		if c.flights[key] == flight {
 			delete(c.flights, key)
 		}
