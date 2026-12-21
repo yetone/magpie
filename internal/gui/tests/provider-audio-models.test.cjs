@@ -66,6 +66,9 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
         await discard.waitFor({ state: "visible" });
         await discard.locator("button").last().click();
         await add.waitFor({ state: "detached" });
+        // the discarded form goes back to the catalog it was opened from
+        // (1b08870280); Back to added shows the list again
+        await page.locator("#pvBack").click();
         await page.locator(".row.provider", { hasText: "Audio relay" }).first().click();
         for (const [label, name, id, api] of [["Speech to text", "whisper-1", "whisper-1", "/v1/audio/transcriptions"], ["Text to speech", "My voice", "read-aloud", "/v1/audio/speech"]]) {
           const row = page.locator(".editor label", { hasText: say(lang, label) });
