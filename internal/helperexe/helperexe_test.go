@@ -169,6 +169,11 @@ func TestSmallProgramLinksNoApp(t *testing.T) {
 	ours := 0
 	for l := range strings.Lines(string(out)) {
 		l = strings.TrimSpace(l)
+		// the tool server's callback is plain HTTP to this computer, by
+		// hand (tuitools' wire.go): net/http and TLS ran 38 more inits
+		if l == "net/http" || l == "crypto/tls" {
+			t.Errorf("the small program links %s", l)
+		}
 		if !strings.HasPrefix(l, "github.com/yetone/magpie") {
 			continue
 		}

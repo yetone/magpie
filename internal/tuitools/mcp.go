@@ -9,14 +9,11 @@ package tuitools
 
 import (
 	"bufio"
-	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"reflect"
 	"runtime"
@@ -110,10 +107,7 @@ func RunMCP(args []string) error {
 	// agent hands down the *_PROXY magpie gave it for its vendor, and a
 	// gateway on a LAN or Tailscale address isn't in its NO_PROXY, so the
 	// call went to the proxy, which reset it or couldn't reach back, and
-	// the tool call never reached the run (#2440).
-	direct := http.DefaultTransport.(*http.Transport).Clone()
-	direct.Proxy = nil
-	client := &http.Client{Transport: direct}
+	// the tool call never reached the run (#2440). post dials it itself.
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 64<<10), 16<<20)
 	enc := json.NewEncoder(os.Stdout)
@@ -188,16 +182,12 @@ func RunMCP(args []string) error {
 					id = newCallID()
 				}
 				payload, _ := json.Marshal(callbackRequest{ToolCallID: id, Name: p.Name, Arguments: p.Arguments})
-				httpReq, _ := http.NewRequest(http.MethodPost, callbackURL, bytes.NewReader(payload))
-				httpReq.Header.Set("Content-Type", "application/json")
-				res, err := client.Do(httpReq)
-				if err != nil {
+				status, body, err := post(callbackURL, payload)
+				if err != nil && status == 0 {
 					rpcErr = map[string]any{"code": -32000, "message": err.Error()}
 					break
 				}
-				body, _ := io.ReadAll(io.LimitReader(res.Body, 32<<20))
-				res.Body.Close()
-				if res.StatusCode != http.StatusOK {
+				if status != 200 {
 					rpcErr = map[string]any{"code": -32000, "message": string(body)}
 					break
 				}

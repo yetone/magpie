@@ -1,16 +1,15 @@
 package tuitools
 
 import (
-	"context"
+	"bufio"
+	"bytes"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
@@ -48,7 +47,6 @@ type Bridge struct {
 	dir    string
 	token  string
 	ln     net.Listener
-	srv    *http.Server
 	onCall func(Call)
 	onDrop func(id string)
 	listed chan struct{}
@@ -56,6 +54,8 @@ type Bridge struct {
 
 	mu      sync.Mutex
 	waiting map[string]chan callbackResponse
+	conns   map[net.Conn]struct{}
+	serving sync.WaitGroup
 	ended   bool
 	once    sync.Once
 }
@@ -82,6 +82,7 @@ func NewBridge(tools json.RawMessage, onCall func(Call), onDrop func(id string))
 		listed:  make(chan struct{}),
 		closed:  make(chan struct{}),
 		waiting: map[string]chan callbackResponse{},
+		conns:   map[net.Conn]struct{}{},
 	}
 	fail := func(err error) (*Bridge, error) {
 		os.RemoveAll(dir)
@@ -99,8 +100,7 @@ func NewBridge(tools json.RawMessage, onCall func(Call), onDrop func(id string))
 		b.ln.Close()
 		return fail(err)
 	}
-	b.srv = &http.Server{Handler: http.HandlerFunc(b.serve), ReadHeaderTimeout: 10 * time.Second}
-	go b.srv.Serve(b.ln)
+	go b.accept()
 	go b.watchListed()
 	return b, nil
 }
@@ -148,47 +148,110 @@ func (b *Bridge) watchListed() {
 	}
 }
 
-func (b *Bridge) serve(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost || subtle.ConstantTimeCompare([]byte(r.URL.Path), []byte("/"+b.token)) != 1 {
-		http.NotFound(w, r)
+// headerWait is how long a connection has to send its request's header.
+const headerWait = 10 * time.Second
+
+func (b *Bridge) accept() {
+	pause := 5 * time.Millisecond
+	for {
+		c, err := b.ln.Accept()
+		if err != nil {
+			if errors.Is(err, net.ErrClosed) {
+				return
+			}
+			// out of files, say: try again, as net/http's server does
+			select {
+			case <-time.After(pause):
+			case <-b.closed:
+				return
+			}
+			pause = min(2*pause, time.Second)
+			continue
+		}
+		pause = 5 * time.Millisecond
+		b.mu.Lock()
+		if b.ended {
+			b.mu.Unlock()
+			c.Close()
+			continue
+		}
+		b.conns[c] = struct{}{}
+		b.serving.Add(1)
+		b.mu.Unlock()
+		go func() {
+			defer func() {
+				c.Close()
+				b.mu.Lock()
+				delete(b.conns, c)
+				b.mu.Unlock()
+				b.serving.Done()
+			}()
+			b.serve(c)
+		}()
+	}
+}
+
+// serve answers a connection's one request: a tool call, POSTed to the
+// token's path, held until it is answered, the caller hangs up or the
+// bridge closes.
+func (b *Bridge) serve(c net.Conn) {
+	req, err := readRequest(c, bufio.NewReader(c), headerWait)
+	if err != nil {
+		_ = writeAnswer(c, 400, textPlain, []byte("400 Bad Request\n"))
 		return
 	}
-	var req callbackRequest
-	if err := json.NewDecoder(io.LimitReader(r.Body, 32<<20)).Decode(&req); err != nil || req.Name == "" {
-		http.Error(w, "not a tool call", http.StatusBadRequest)
+	if req.method != "POST" || subtle.ConstantTimeCompare([]byte(req.path), []byte("/"+b.token)) != 1 {
+		_ = writeAnswer(c, 404, textPlain, []byte("404 page not found\n"))
 		return
 	}
-	if req.ToolCallID == "" {
-		req.ToolCallID = newCallID()
+	var call callbackRequest
+	if err := json.NewDecoder(bytes.NewReader(req.body)).Decode(&call); err != nil || call.Name == "" {
+		_ = writeAnswer(c, 400, textPlain, []byte("not a tool call\n"))
+		return
+	}
+	if call.ToolCallID == "" {
+		call.ToolCallID = newCallID()
 	}
 	answer := make(chan callbackResponse, 1)
 	b.mu.Lock()
 	if b.ended {
 		b.mu.Unlock()
-		http.Error(w, "the run ended", http.StatusServiceUnavailable)
+		_ = writeAnswer(c, 503, textPlain, []byte("the run ended\n"))
 		return
 	}
-	if _, dup := b.waiting[req.ToolCallID]; dup {
-		req.ToolCallID = newCallID()
+	if _, dup := b.waiting[call.ToolCallID]; dup {
+		call.ToolCallID = newCallID()
 	}
-	id := req.ToolCallID
+	id := call.ToolCallID
 	b.waiting[id] = answer
 	b.mu.Unlock()
-	args := req.Arguments
+	args := call.Arguments
 	if len(args) == 0 {
 		args = json.RawMessage("{}")
 	}
-	go b.onCall(Call{ID: id, Name: req.Name, Arguments: args})
+	// the caller sends nothing more: a read ends when it hangs up (its
+	// tool server gone), or when the answer was written and c closed
+	gone := make(chan struct{})
+	go func() {
+		var buf [512]byte
+		for {
+			if _, err := c.Read(buf[:]); err != nil {
+				close(gone)
+				return
+			}
+		}
+	}()
+	go b.onCall(Call{ID: id, Name: call.Name, Arguments: args})
 	select {
 	case res := <-answer:
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(res)
-	case <-r.Context().Done():
+		body, _ := json.Marshal(res)
+		_ = writeAnswer(c, 200, "application/json", append(body, '\n'))
+	case <-gone:
 		if b.drop(id) && b.onDrop != nil {
 			go b.onDrop(id)
 		}
 	case <-b.closed:
-		http.Error(w, "the run ended", http.StatusServiceUnavailable)
+		_ = writeAnswer(c, 503, textPlain, []byte("the run ended\n"))
 	}
 }
 
@@ -247,10 +310,19 @@ func (b *Bridge) Close() {
 		b.ended = true
 		b.mu.Unlock()
 		close(b.closed)
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		_ = b.srv.Shutdown(ctx)
-		cancel()
-		_ = b.srv.Close()
+		b.ln.Close()
+		// held calls are answered (closed, above); a second for them to go
+		served := make(chan struct{})
+		go func() { b.serving.Wait(); close(served) }()
+		select {
+		case <-served:
+		case <-time.After(time.Second):
+		}
+		b.mu.Lock()
+		for c := range b.conns {
+			c.Close()
+		}
+		b.mu.Unlock()
 		os.RemoveAll(b.dir)
 	})
 }

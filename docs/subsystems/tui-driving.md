@@ -132,6 +132,10 @@ magpie's packages: tuidrive starts the agent and asks `ps` through
 [`internal/proc/bare`](../../internal/proc/bare/ask.go), the part of proc that
 reads no settings (on Unix a command needs no window hidden, no batch wrapped
 and no WSL switch read), so proc's settings, catalog, redact and edit stay out.
+Nor does it link net/http: the tool server's callback and the Bridge speak
+HTTP/1.1 by hand, one request a connection, plain HTTP to this computer
+([`internal/tuitools/wire.go`](../../internal/tuitools/wire.go)), which keeps
+TLS, x509 and HTTP/2 out (38 inits, ~17M instructions to start).
 When a new version's copy is written, those of others older than a day are
 dropped.
 
