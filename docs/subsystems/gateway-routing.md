@@ -2350,6 +2350,42 @@ Tests: `TestKeyRedactSetting`, `TestKeyRedactEveryRoute`,
 `TestSharedCallerMaskedOnEveryRoute`, `TestKeyRedact` in `internal/access`,
 `TestGatewayKeyRedactCLI`, `gateway-key-redact.test.cjs`.
 
+An agent has the same three (rgb_cn on X: mask one agent's requests and
+not another's): its Details on the Agents page, under Advanced, Masking
+(`agentmask.js`; in the list's Advanced beside its other seldom changed
+rows, `ownFieldsFold`, or in one of its own), posting
+`/api/settings/agent-redact`. `settings.AgentRedact` keeps it by the id the
+agent's lists are kept by (lower-cased, without `@wsl:` or `#profile`,
+as `AgentSuffix`); `access.AgentRedact` reads it, and a settings file
+that can't be read, an agent it doesn't name or a value it doesn't know
+all read as "", as Settings says, never off. `agentHeld` settles it into
+`Identity.Redact` first thing (`agentRedacted`), before the native
+route's skip and before `beforeAgentKey` is stored, for the agent the
+request is counted under (`callerOf`: its path, its `magpie-<agent>`
+token, its User-Agent), so every masker above reads one answer: chat,
+responses, messages, count_tokens, the native routes, a routing group's
+decision model, and magpie's own asks for it (a search's query, the search
+MCP tool) through `ownIdentity`. The order is `access.RedactFor`'s:
+
+1. a provider, a model or a routing group set to send requests unmasked
+   still sends them as written (`unredactedRoute`, after this); neither a
+   key's nor an agent's on overrides it;
+2. on, from the key or the agent, masks, where the settings mask nothing
+   too (`masking.WithForced`);
+3. a key's off sends as written;
+4. the agent's off sends as written only a request of this computer's own:
+   no key or magpie's own sharing key (`Identity.Default`), from this
+   computer (`ownComputer`, never a forwarded one), not passed on by
+   another magpie (`via`). A request from another device that says it is
+   the agent masks as its key or the settings say;
+5. otherwise as Settings › Privacy & Security says.
+
+There is no time of day for it. Tests: `TestAgentRedactSetting` (end to end,
+the provider's unmasked too), `TestAgentRedactOrder`,
+`TestAgentRedactReachesOwnAsks`, `TestAgentRedactUnreadSettings`,
+`TestAgentRedactKept` and `TestRedactFor` in `internal/access`,
+`agent-mask.test.cjs`.
+
 `GET /me` is the key page: a gateway key's holder opens it in a browser at
 the address they reach the gateway at, types their key, and sees that key's
 own name, limits, usage (today, 7 and 30 days, its most used models) and

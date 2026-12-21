@@ -1694,13 +1694,13 @@ function expandLink(a) {
     // and Kimi Code's Subagents line (kimisub.js) and Hermes's other
     // profiles and side tasks (hermesrows.js) are there to measure
     const kim = wired && subLine(a) && !window.kimiSubLine, spd = wired && speedOf(a) && !window.speedField, hrm = wired && a.fields.some(hermesBot) && !window.hermesRows;
-    const abt = !!(want && hasAgentAbout(a) && !window.agentAboutRows);
+    const abt = !!(want && hasAgentAbout(a) && !window.agentAboutRows), msk = !!(want && a.wired && !window.agentMaskRow);
     // sheet measures once: its settings are read first (#5360, chiperman)
-    if ((own && (!prefs || compact)) || kim || spd || hrm || abt) {
+    if ((own && (!prefs || compact)) || kim || spd || hrm || abt || msk) {
       const label = [...b.childNodes];
       b.disabled = true;
       saving(b, t("Loading…"));
-      try { await Promise.all([own && !prefs && loadSettings(), compact && import("./agentcompact.js"), kim && import("./kimisub.js"), spd && import("./agentspeed.js"), hrm && import("./hermesrows.js"), abt && import("./agentabout.js")]); }
+      try { await Promise.all([own && !prefs && loadSettings(), compact && import("./agentcompact.js"), kim && import("./kimisub.js"), spd && import("./agentspeed.js"), hrm && import("./hermesrows.js"), abt && import("./agentabout.js"), msk && import("./agentmask.js")]); }
       catch (e) { if (request === agentExpandRequest && b.isConnected) statusErr(e); return; }
       finally { b.disabled = false; doneSaving(b); b.replaceChildren(...label); }
       if (request !== agentExpandRequest || !b.isConnected || view !== "agents") return;
@@ -2507,7 +2507,9 @@ function connectPanel(a, { fields, fieldBtn }) {
       list.hidden = true;
       loadSettings().then(() => { list.hidden = false; }, statusErr);
     }
-  }
+    // its own masking under Advanced: in the list's (agentcompact.js), or
+    // in one of its own (agentmask.js, rgb_cn on X)
+  } else window.agentMaskRow?.(a, kv);
   if (a.launch) {
     const cp = el("button", "ag-quiet", t("Copy"));
     cp.type = "button";
@@ -20863,7 +20865,8 @@ function homeAgentPrefRows() {
 async function openAgentPrefs(a) {
   const ids = agentPrefsOf(a);
   if (!ids) return;
-  try { await loadSettings(); } catch (e) { return statusErr(e); }
+  // its masking among them too (agentmask.js)
+  try { await Promise.all([loadSettings(), a.wired && !window.agentMaskPref && import("./agentmask.js")]); } catch (e) { return statusErr(e); }
   homeAgentPrefRows();
   const ed = el("div", "editor agent-prefs");
   const head = el("div", "ehead");

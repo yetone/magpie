@@ -392,6 +392,7 @@ var notYet = map[string]string{
 	"POST /api/settings/quota-every":             S2, // api.go
 	"POST /api/settings/quota-left":              S2, // api.go
 	"POST /api/settings/quota-reads":             S2, // api.go
+	"POST /api/settings/agent-redact":            S2, // api.go, as the other masking routes
 	"POST /api/settings/redact-actions":          S2, // api.go
 	"POST /api/settings/redact-allow":            S2, // api.go
 	"POST /api/settings/redact-route":            S2, // api.go

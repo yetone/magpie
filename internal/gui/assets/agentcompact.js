@@ -271,7 +271,9 @@ function ownFieldsFold(list, a) {
   // magpie's own rows of the agent's that are seldom changed (Codex's
   // image generation), first in it
   const folded = (agentPrefsOf(a) || []).filter((id) => AGENT_PREFS_FOLDED[id]);
-  if (!own.length && !pct && !folded.length) return;
+  // its own masking (agentmask.js, rgb_cn on X), which every agent has
+  const mask = a.wired && window.agentMaskPref;
+  if (!own.length && !pct && !folded.length && !mask) return;
   // built at once where the list is placed already (Details measures its
   // height right after), else once the sheet has placed it
   const build = () => {
@@ -279,10 +281,11 @@ function ownFieldsFold(list, a) {
     // in the list, which may not be in the page yet
     const rows = folded.map((id) => list.querySelector(`:scope > #${id}`) || document.getElementById(id)).filter(Boolean);
     list.parentNode.querySelector(":scope > .own-fields")?.remove();
-    const set = !!prefs && folded.some((id) => AGENT_PREFS_FOLDED[id](prefs));
+    const set = !!prefs && folded.some((id) => AGENT_PREFS_FOLDED[id](prefs)) || !!mask && agentMaskSet(a);
     const [fold, inner] = advFold({ cls: "own-fields", inner: "list prefs", open: set });
     inner.append(...rows);
     if (pct) inner.append(pct);
+    if (mask) inner.append(agentMaskPref(a));
     for (const f of own) {
       if (f.setting) {
         inner.append(settingRow(a, f));

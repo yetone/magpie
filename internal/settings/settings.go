@@ -388,6 +388,13 @@ type Settings struct {
 	RedactModelName  string             `json:"redactModelName,omitempty"`
 	RedactModelOff   bool               `json:"redactModelOff,omitempty"`
 	RedactModelAuto  bool               `json:"redactModelAuto,omitempty"`
+	// AgentRedact is an agent's own masking (rgb_cn on X), by the id its
+	// lists are kept by (lower-cased, as AgentSuffix): access.RedactOn
+	// masks its requests even where the settings above mask nothing,
+	// access.RedactOff sends this computer's own requests of it as they
+	// are. An agent it doesn't name follows the settings above
+	// (access.AgentRedact; the order is in access.RedactFor).
+	AgentRedact map[string]string `json:"agentRedact,omitempty"`
 	// RedactModelDir is the folder the local models are downloaded into
 	// (pii.Root), an absolute path on this computer, so a sync never
 	// carries it; "" is magpie's cache, as before (MetalHqa on X: the

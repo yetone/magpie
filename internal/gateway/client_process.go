@@ -116,14 +116,14 @@ func processAppOver(r *http.Request, as string) string {
 
 // userNames says the user named client (a library's id, "python-httpx")
 // in a setting that goes by it: counted as an agent or given a look on
-// the Usage pages, an agent's effort, suffix, compaction or context
-// window, or a routing rule's agents. A call of such a client keeps its
+// the Usage pages, an agent's effort, suffix, masking, compaction or
+// context window, or a routing rule's agents. A call of such a client keeps its
 // name, so what the user set goes on matching it.
 func userNames(client string) bool {
 	is := func(id string) bool { return strings.EqualFold(strings.TrimSpace(id), client) }
 	s := settings.Shared()
 	if anyKey(settings.ClientAgentsNow(), is) || anyKey(settings.ClientLooksNow(), is) ||
-		anyKey(s.AgentSuffix, is) || anyKey(s.AgentCompacts, is) || anyKey(s.AgentCompactPcts, is) ||
+		anyKey(s.AgentSuffix, is) || anyKey(s.AgentRedact, is) || anyKey(s.AgentCompacts, is) || anyKey(s.AgentCompactPcts, is) ||
 		anyKey(s.AgentContexts, is) || anyKey(s.AgentEfforts, is) {
 		return true
 	}
