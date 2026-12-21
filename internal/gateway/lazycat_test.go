@@ -11,11 +11,11 @@ import (
 // host.lzcapp's answer; nothing is looked up.
 func lazyCatNet(t *testing.T, names []string, addrs map[string][]string, table string, lzc ...string) {
 	t.Helper()
-	t.Cleanup(func(ifn func() []string, ips func(string) []net.IP, rt func() string, lz func() []net.IP, hi func() []net.IP, in func() bool) func() {
+	t.Cleanup(func(ifn func() []string, ips func(string) []net.IP, rt func() string, lz func() []net.IP, hi func() []net.IP, ha func() []ifaceAddr, in func() bool) func() {
 		return func() {
-			ifaceNames, ifaceIPs, routeTable, lzcHostIPs, hostIPs, inThisContainer = ifn, ips, rt, lz, hi, in
+			ifaceNames, ifaceIPs, routeTable, lzcHostIPs, hostIPs, hostAddrs, inThisContainer = ifn, ips, rt, lz, hi, ha, in
 		}
-	}(ifaceNames, ifaceIPs, routeTable, lzcHostIPs, hostIPs, inThisContainer))
+	}(ifaceNames, ifaceIPs, routeTable, lzcHostIPs, hostIPs, hostAddrs, inThisContainer))
 	parse := func(ss []string) []net.IP {
 		var out []net.IP
 		for _, s := range ss {
@@ -31,6 +31,15 @@ func lazyCatNet(t *testing.T, names []string, addrs map[string][]string, table s
 		var out []net.IP
 		for _, n := range names {
 			out = append(out, parse(addrs[n])...)
+		}
+		return out
+	}
+	hostAddrs = func() []ifaceAddr {
+		var out []ifaceAddr
+		for _, n := range names {
+			for _, ip := range parse(addrs[n]) {
+				out = append(out, ifaceAddr{n, ip})
+			}
 		}
 		return out
 	}

@@ -435,7 +435,68 @@ func LANURLs() []string {
 // Settings offered http://198.18.0.1 instead of 192.168.110.x (coeo91 on
 // Discord). It goes by the address, not the interface's name: Tailscale's
 // is a utun too, and its address is reached.
-func LANHosts() []string { return lanHostsOf(hostIPs()) }
+//
+// A network this computer makes for its own containers or VMs is left out
+// too (hostOnlyBridge): only they reach it there, never another machine.
+// A Linux host running compose projects has a bridge for each, and the
+// Gateway page listed 172.17.0.1 to 172.31.0.1 and 192.168.16.1 to
+// 192.168.144.1 under Local network after its two real addresses (rgb_cn
+// on X). When those are all it has, they are listed all the same: an
+// address there is better than none.
+func LANHosts() []string { return lanHostsAt(hostAddrs()) }
+
+// lanHostsAt is LANHosts of the interfaces' addresses as.
+func lanHostsAt(as []ifaceAddr) []string {
+	var all, lan []net.IP
+	for _, a := range as {
+		all = append(all, a.IP)
+		if !hostOnlyBridge(a.Name) {
+			lan = append(lan, a.IP)
+		}
+	}
+	if hs := lanHostsOf(lan); len(hs) > 0 {
+		return hs
+	}
+	return lanHostsOf(all)
+}
+
+// hostOnlyBridge: the interface name is one a container or VM runtime
+// gives the network it makes on this computer for its guests, which reach
+// the computer there while nothing else on the LAN does: Docker's default
+// bridge (docker0), a user-defined network's (br- and 12 hex digits of
+// its id; a compose project makes one each) and Swarm's docker_gwbridge,
+// Podman's (cni-podman0, podman0), libvirt's NAT network (virbr0), LXC's,
+// LXD's and Incus's (lxcbr0, lxdbr0, incusbr0), VirtualBox's and VMware's
+// host-only and NAT networks (vboxnet0, vmnet8, and their Windows
+// adapters), a Kubernetes node's pod network (cni0, flannel.1,
+// kube-bridge) and Hyper-V's Default Switch, which is always internal.
+//
+// A bridge the user made for the LAN keeps its address and stays: br0,
+// OpenWrt's br-lan, Proxmox's vmbr0, macOS's bridge0 (Thunderbolt) and
+// bridge100 (Internet Sharing, which other devices do reach), and Hyper-V's
+// other vEthernet adapters, an external switch holding the LAN's address.
+// So are WSL's (vEthernet (WSL…)): a distro reaches Windows there, and
+// Claude Desktop's WSL sessions may be pointed at it (desktopLANURLs).
+func hostOnlyBridge(name string) bool {
+	switch name {
+	case "docker0", "docker_gwbridge", "cni0", "kube-bridge", "vEthernet (Default Switch)":
+		return true
+	}
+	if id, ok := strings.CutPrefix(name, "br-"); ok {
+		return len(id) == 12 && strings.Trim(id, "0123456789abcdef") == ""
+	}
+	for _, p := range []string{"cni-podman", "podman", "virbr", "lxcbr", "lxdbr", "incusbr", "vboxnet", "vmnet", "flannel."} {
+		if n, ok := strings.CutPrefix(name, p); ok && n != "" && strings.Trim(n, "0123456789") == "" {
+			return true
+		}
+	}
+	for _, p := range []string{"VirtualBox Host-Only Network", "VMware Network Adapter VMnet"} {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
+}
 
 // lanHostsOf is LANHosts of the addresses ips.
 func lanHostsOf(ips []net.IP) []string {
@@ -524,6 +585,24 @@ func PublicURLs(urls []string) []string {
 // loopback's left out; a variable for the tests.
 var hostIPs = func() []net.IP {
 	var out []net.IP
+	for _, a := range hostAddrs() {
+		out = append(out, a.IP)
+	}
+	return out
+}
+
+// ifaceAddr is an address on one of this computer's interfaces, and the
+// interface's name.
+type ifaceAddr struct {
+	Name string
+	IP   net.IP
+}
+
+// hostAddrs are the addresses on this computer's interfaces that are up,
+// loopback's left out, each with its interface's name; a variable for the
+// tests.
+var hostAddrs = func() []ifaceAddr {
+	var out []ifaceAddr
 	ifs, _ := net.Interfaces()
 	for _, i := range ifs {
 		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 {
@@ -532,7 +611,7 @@ var hostIPs = func() []net.IP {
 		addrs, _ := i.Addrs()
 		for _, a := range addrs {
 			if n, ok := a.(*net.IPNet); ok {
-				out = append(out, n.IP)
+				out = append(out, ifaceAddr{i.Name, n.IP})
 			}
 		}
 	}
