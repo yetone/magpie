@@ -402,9 +402,56 @@ static void mpApply(void) {
 	mpHitW = im.size.width;
 }
 
+// mpBirdless: the cells are up without the bird (set on the main queue,
+// read anywhere), so a frame has nothing to change.
+static int mpBirdless;
+
+// mpBirds keeps each frame of the bird read once, by its bytes: while
+// requests are in flight the beat sets one up to 16 times a second, and a
+// new NSImage a frame was decoded from its PNG again at every draw. A
+// frame read again is the same NSImage, which keeps what it decoded.
+// NSCache is safe from any thread; the frames are a few dozen of ~1 KB.
+static NSCache *mpBirds;
+
 static NSImage *mpBirdImage(const void *bird, int len) {
 	if (bird == NULL || len <= 0) return nil; // the cells alone
-	NSImage *im = [[NSImage alloc] initWithData:[NSData dataWithBytes:bird length:len]];
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		mpBirds = [NSCache new];
+		mpBirds.countLimit = 64;
+	});
+	NSData *look = [NSData dataWithBytesNoCopy:(void *)bird length:len freeWhenDone:NO];
+	NSImage *im = [mpBirds objectForKey:look];
+	if (im != nil) return [im retain];
+	NSData *key = [NSData dataWithBytes:bird length:len];
+	im = [[NSImage alloc] initWithData:key];
+	if (im != nil) [mpBirds setObject:im forKey:key];
+	return im;
+}
+
+// mpIcons: the same frames as the menu bar's template icon, sized to the
+// bar as Wails sizes its own (systemTraySetIcon), kept apart from mpBirds
+// so the cells' drawing never sees a frame resized.
+static NSCache *mpIcons;
+
+static NSImage *mpIconImage(const void *bird, int len, CGFloat h) {
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		mpIcons = [NSCache new];
+		mpIcons.countLimit = 64;
+	});
+	NSData *look = [NSData dataWithBytesNoCopy:(void *)bird length:len freeWhenDone:NO];
+	NSImage *im = [mpIcons objectForKey:look];
+	if (im != nil) {
+		if (im.size.height == h) return [im retain];
+		[mpIcons removeObjectForKey:look]; // the bar's height changed
+	}
+	NSData *key = [NSData dataWithBytes:bird length:len];
+	im = [[NSImage alloc] initWithData:key];
+	if (im == nil) return nil;
+	im.size = NSMakeSize(h, h);
+	im.template = YES;
+	[mpIcons setObject:im forKey:key];
 	return im;
 }
 
@@ -424,6 +471,7 @@ static int mpShow(mpTrayCell *cells, int n, const void *bird, int len) {
 			[mpBird release];
 			mpShown = cs;
 			mpBird = [bi retain];
+			__atomic_store_n(&mpBirdless, bi == nil, __ATOMIC_RELEASE);
 			mpApply();
 			ok = 1;
 		});
@@ -433,24 +481,59 @@ static int mpShow(mpTrayCell *cells, int n, const void *bird, int len) {
 	return ok;
 }
 
-// mpFrame is a frame of the bird's flap while the cells are up; 0 when
-// they aren't, and the frame is Wails' to set as the icon.
+static NSStatusBarButton *mpLastButton;
+
+// mpBirdButton is mpButton, kept while it is still in a window: the beat
+// asks for it every frame, and mpButton walks every window's views.
+static NSStatusBarButton *mpBirdButton(void) {
+	if (mpLastButton != nil && mpLastButton.window != nil) return mpLastButton;
+	[mpLastButton release];
+	mpLastButton = [mpButton() retain];
+	return mpLastButton;
+}
+
+// mpFrame sets a frame of the bird: in the cells' image while they are up
+// (none when they are shown without it), else as the item's own icon, as
+// Wails' SetTemplateIcon would, but each frame read once (mpIconImage)
+// and in one wait on the main queue. 0 while there is no item yet, for
+// Wails to set it.
 static int mpFrame(const void *bird, int len) {
+	if (__atomic_load_n(&mpBirdless, __ATOMIC_ACQUIRE)) return 1;
 	__block int ok = 0;
 	@autoreleasepool {
 		NSImage *bi = mpBirdImage(bird, len);
 		dispatch_sync(dispatch_get_main_queue(), ^{
-			if (mpShown == nil) return;
+			if (mpShown != nil) {
+				ok = 1;
+				if (mpBird == nil) return; // shown without the bird: no flap
+				if (mpBird == bi) return;  // the frame it shows
+				[mpBird release];
+				mpBird = [bi retain];
+				mpApply();
+				return;
+			}
+			NSStatusBarButton *b = mpBirdButton();
+			if (b == nil) return;
+			NSImage *ic = mpIconImage(bird, len, [[NSStatusBar systemStatusBar] thickness]);
+			if (ic == nil) return;
 			ok = 1;
-			if (mpBird == nil) return; // shown without the bird: no flap
-			[mpBird release];
-			mpBird = [bi retain];
-			mpApply();
+			if (b.image != ic) b.image = ic;
+			[ic release];
 		});
 		[bi release];
 	}
 	return ok;
 }
+
+// mpBirdHeld is the image a frame is read as, beside the cells or (icon)
+// as the item's icon on a bar h high, held for the caller; for tests.
+static void *mpBirdHeld(const void *bird, int len, int icon, CGFloat h) {
+	@autoreleasepool {
+		return icon ? mpIconImage(bird, len, h) : mpBirdImage(bird, len);
+	}
+}
+
+static void mpLetGo(void *p) { [(id)p release]; }
 
 // mpTipOn is the button's tooltip, none for "": the text as given, its
 // lines kept, as AppKit shows a tooltip's.
@@ -487,6 +570,8 @@ static char *mpTipShown(const char *tip) {
 
 // mpHide forgets the cells; the icon Wails sets next puts the bird back.
 static void mpHide(void) {
+	// at once: the bird set next, queued after this, is the icon again
+	__atomic_store_n(&mpBirdless, 0, __ATOMIC_RELEASE);
 	dispatch_async(dispatch_get_main_queue(), ^{
 		[mpShown release];
 		mpShown = nil;
@@ -657,12 +742,23 @@ func trayImageShow(cells []trayCell, bird []byte) bool {
 	return ok
 }
 
-// trayImageFrame sets a frame of the bird's flap while the cells are up;
-// false when they aren't, for Wails to set it as the icon.
+// trayImageFrame sets a frame of the bird, beside the cells while they are
+// up, else as the menu bar item's icon (mpFrame); false while there is no
+// item yet, for Wails to set it.
 func trayImageFrame(bird []byte) bool {
 	b, n := cBytes(bird)
 	defer C.free(b)
 	return C.mpFrame(b, n) != 0
+}
+
+// trayBirdHeld is the image a frame of the bird is read as, beside the
+// cells or as the menu bar icon (h points high), held until the func it
+// gives is called; for tests.
+func trayBirdHeld(bird []byte, icon bool, h float64) (uintptr, func()) {
+	b, n := cBytes(bird)
+	defer C.free(b)
+	p := C.mpBirdHeld(b, n, cBool(icon), C.CGFloat(h))
+	return uintptr(p), func() { C.mpLetGo(p) }
 }
 
 // trayTipNative puts the tooltip on the menu bar item, where Wails' own

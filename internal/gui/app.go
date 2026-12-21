@@ -969,7 +969,10 @@ func (h *host) flap() {
 }
 
 // setBird sets a frame of the bird: in the menu bar's image while it shows
-// the usage cards (trayImageFrame), else as the tray's icon.
+// the usage cards, else as the tray's icon. The Mac sets both itself
+// (trayImageFrame), each frame decoded once; Wails' SetTemplateIcon, which
+// decodes the PNG into a new image every time, is for the other systems
+// and before the Mac's item is up.
 func (h *host) setBird(b []byte) {
 	if !trayImageFrame(b) {
 		h.tray.SetTemplateIcon(b)

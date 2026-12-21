@@ -177,7 +177,7 @@ func (p *trayPaint) put(s settings.Settings, lang string, cards []provider.Subsc
 			if p.drawn {
 				p.drawn = false
 				trayImageHide()
-				h.tray.SetTemplateIcon(h.restFrame())
+				h.setBird(h.restFrame())
 			}
 			h.tray.SetLabel(label)
 		}
