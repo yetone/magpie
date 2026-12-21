@@ -3468,7 +3468,7 @@ body.window #view-providers .pv-sel { top: calc(var(--head-h, 0px) + var(--find-
 /* the Models head folds the list away: the label, how many, then the chevron (the owner, 12-02: 带旋转的 icon 放在文字后面) */
 .fold { display: inline-flex; align-items: center; gap: 5px; margin-left: -6px; padding: 3px 6px; border-radius: 6px; color: var(--faint); transition: background .12s, color .12s; }
 .fold:hover { background: var(--pill); color: var(--muted); }
-.fold svg { flex: none; transform: rotate(90deg); transition: transform .15s ease-out; }
+.fold svg { flex: none; transform: rotate(90deg); transition: transform .15s var(--ease-out); }
 .fold[aria-expanded="false"] svg { transform: none; }
 .fold .note { font-variant-numeric: tabular-nums; }
 /* Connect folded: the base URL and the key stay in its head, to copy; a
