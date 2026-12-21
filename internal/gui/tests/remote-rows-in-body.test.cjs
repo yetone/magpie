@@ -123,6 +123,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await shot("new");
         await page.keyboard.press("Escape");
         await page.locator(".editor").waitFor({ state: "detached" });
+        // Escape from the new-provider editor returns to the Add sheet, which
+        // swaps the Providers list in place; a second Escape returns to the list
+        await page.keyboard.press("Escape");
+        await page.locator("#addSheet").waitFor({ state: "hidden" });
 
         // a saved one's: Model names, and Update while it runs an older release
         await page.locator('#providers .row[data-id="office"]').click();
