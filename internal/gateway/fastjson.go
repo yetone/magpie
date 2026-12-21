@@ -353,11 +353,27 @@ func misfit(open byte, t reflect.Type) byte {
 	return 0
 }
 
+// viewRaw is a raw JSON value that a decode shares with the bytes it is
+// read from, in every mode: decodeJSON's copy of each value is for one
+// kept past the decode, and a viewRaw is for one that isn't, read
+// through and dropped by readers that copy what they keep of it.
+// readAnthropicOpts' full parse copied every message's content before
+// reading each again into its blocks, 1.8 MB of a 1.3 MB request's
+// 12.8 MB. encoding/json, which a value it leaves to it reaches, copies
+// as it does a json.RawMessage.
+type viewRaw []byte
+
+func (r *viewRaw) UnmarshalJSON(b []byte) error {
+	*r = append((*r)[:0], b...)
+	return nil
+}
+
 // errSlowJSON sends a value to json.Unmarshal (decodeJSON).
 var errSlowJSON = errors.New("decoded by encoding/json")
 
 var (
 	rawMessageType      = reflect.TypeFor[json.RawMessage]()
+	viewRawType         = reflect.TypeFor[viewRaw]()
 	jsonUnmarshalerType = reflect.TypeFor[json.Unmarshaler]()
 	textUnmarshalerType = reflect.TypeFor[encoding.TextUnmarshaler]()
 	stringType          = reflect.TypeFor[string]()
@@ -453,6 +469,10 @@ func fillJSON(raw []byte, v reflect.Value, share jsonShare) error {
 // is decodeJSONView's: every raw value is raw's own bytes.
 func fillJSONIn(raw []byte, v reflect.Value, members []memberSpan, share jsonShare) error {
 	t := v.Type()
+	if t == viewRawType {
+		v.SetBytes(raw[:len(raw):len(raw)])
+		return nil
+	}
 	if t == rawMessageType {
 		if share != copyAll || inHeldBody(raw) {
 			// the request's own body, which nothing writes to: shared,

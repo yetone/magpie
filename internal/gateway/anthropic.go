@@ -97,8 +97,11 @@ type aRequest struct {
 	System       json.RawMessage `json:"system,omitempty"`
 	CacheControl json.RawMessage `json:"cache_control,omitempty"`
 	Messages     []struct {
-		Role    string          `json:"role"`
-		Content json.RawMessage `json:"content"`
+		Role string `json:"role"`
+		// read through and dropped within readAnthropicOpts, by readers
+		// that copy what they keep: shared with the body (viewRaw), as a
+		// copy of every message was more than the body itself again
+		Content viewRaw `json:"content"`
 	} `json:"messages"`
 	Tools []struct {
 		Type         string          `json:"type,omitempty"`
