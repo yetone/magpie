@@ -251,6 +251,12 @@ type Key struct {
 	// still sends to its pick, and a group in the group, or a provider
 	// routed its own way in it, keeps its own routing, as always.
 	Routing string `json:"routing,omitempty"`
+	// Group is the key group the key is in (Firefox on Discord: one
+	// setting for every person's key), "" for none. The keys of a group
+	// share what they may use and how (groupShared): a change to one is
+	// made to each, while each keeps its own name, value, switch and
+	// grants, and counts its own usage against the limits.
+	Group string `json:"group,omitempty"`
 }
 
 // RoutingSmart is a key's Routing for Smart: a group's own routing ""
@@ -638,6 +644,8 @@ type Change struct {
 	// Routing is what "routing-key" sets (Key.Routing), "" to follow the
 	// group's own.
 	Routing string `json:"routing,omitempty"`
+	// Group is what "group-key" sets (Key.Group), "" to leave the group.
+	Group string `json:"group,omitempty"`
 	// Secret is the value "add-key" gives the new key, one its clients
 	// already send (love1sbug on X: keys handed out from another gateway),
 	// or "rotate-key" gives the key; "" for one magpie makes.
@@ -679,7 +687,23 @@ func Update(action string, in Change) (string, error) {
 			}
 			secret = Prefix + token
 		}
-		keys = append(keys, Key{ID: id, Name: name, Secret: secret, ReadOnly: in.ReadOnly || in.Browser, Browser: in.Browser})
+		k := Key{ID: id, Name: name, Secret: secret, ReadOnly: in.ReadOnly || in.Browser, Browser: in.Browser}
+		// made in a group (Firefox on Discord: a key for each person, set
+		// up once), it takes the group's settings from a key in it
+		g, err := CleanGroup(in.Group)
+		if err != nil {
+			return "", err
+		}
+		if g != "" {
+			if why := groupRefusal(k, false); why != "" {
+				return "", errors.New(why)
+			}
+			k.Group = g
+		}
+		keys = append(keys, k)
+		if from := groupSource(keys, g, id); from >= 0 {
+			shareGroup(keys, from, Now().Round(0))
+		}
 	} else {
 		i := slices.IndexFunc(keys, func(k Key) bool { return k.ID == in.Key })
 		if i < 0 {
@@ -867,6 +891,9 @@ func Update(action string, in Change) (string, error) {
 			if in.ReadOnly && defaultKey {
 				return "", errors.New("The sharing key is the one magpie gives agents that reach it from elsewhere, so it can't be read-only: add a key of its own for reading stats")
 			}
+			if in.ReadOnly && keys[i].Group != "" {
+				return "", errors.New("This key is in a group, whose keys use models: take it out of the group first")
+			}
 			// the extension's key is in a zip in Downloads: it connects the
 			// extension and nothing else, whatever access is asked
 			if keys[i].Browser {
@@ -950,10 +977,29 @@ func Update(action string, in Change) (string, error) {
 			keys = slices.Insert(slices.Delete(keys, i, i+1), *in.Index, k)
 		case "copy-key":
 			return keys[i].Secret, nil
+		case "group-key":
+			g, err := CleanGroup(in.Group)
+			if err != nil {
+				return "", err
+			}
+			if g != "" {
+				if why := groupRefusal(keys[i], defaultKey); why != "" {
+					return "", errors.New(why)
+				}
+			}
+			keys[i].Group = g
+			// a key joining a group takes the group's settings, from a
+			// key already in it; the first key of a group gives its own
+			if from := groupSource(keys, g, keys[i].ID); from >= 0 {
+				shareGroup(keys, from, Now().Round(0))
+			}
 		default:
 			return "", fmt.Errorf("unknown key action %q", action)
 		}
-		if defaultKey && action != "remove-key" && action != "rename-key" && action != "limit-key" && action != "reset-limit-key" && action != "models-key" && action != "aliases-key" && action != "accounts-key" && action != "mcp-key" && action != "quotas-key" && action != "kinds-key" && action != "concurrency-key" && action != "sessions-key" && action != "tier-key" && action != "routing-key" && action != "redact-key" && action != "access-key" && action != "issuer-key" && action != "admin-key" && action != "memory-key" && action != "library-key" && action != "move-key" {
+		if groupShared[action] {
+			shareGroup(keys, i, Now().Round(0))
+		}
+		if defaultKey && action != "group-key" && action != "remove-key" && action != "rename-key" && action != "limit-key" && action != "reset-limit-key" && action != "models-key" && action != "aliases-key" && action != "accounts-key" && action != "mcp-key" && action != "quotas-key" && action != "kinds-key" && action != "concurrency-key" && action != "sessions-key" && action != "tier-key" && action != "routing-key" && action != "redact-key" && action != "access-key" && action != "issuer-key" && action != "admin-key" && action != "memory-key" && action != "library-key" && action != "move-key" {
 			mirror = &keys[i]
 		}
 	}

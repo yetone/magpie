@@ -47,6 +47,10 @@ func gatewayKeysTo(out io.Writer, args []string) error {
 	if action == "groups" || action == "group" {
 		return gatewayKeyGroups(out, args[1:])
 	}
+	if action == "key-group" {
+		access.MigrateLegacyLANKeyBestEffort()
+		return gatewayKeyGroup(out, args[1:])
+	}
 	if action == "quotas" {
 		access.MigrateLegacyLANKeyBestEffort()
 		return gatewayKeyQuotas(out, args[1:])
@@ -143,7 +147,7 @@ func gatewayKeysTo(out io.Writer, args []string) error {
 		args = args[:2]
 	}
 	if (action == "list" && len(args) != 1) || (action != "list" && len(args) != 2) {
-		return fmt.Errorf("usage: magpie gateway-key list | add <name> [--key <value> | --key -] [--read-only] | rotate <id> [--key <value> | --key -] | remove <id> | limit <id> [list | off | reset [<n>] | remove <n> | [add] day|week|month|total|<N>d|<N>h|account [--reset-day <1-31> [--reset-at HH:MM] [--zone <IANA zone>]] [--account <provider>/<account> --window <name> [--stop-at <percent>]] [--tokens N] [--cost USD] [--cache-reads] [--model <provider>/<model>|<provider>/* ...]] | models <id> [all | none | <provider>/<model>|<provider>/*|re:<regexp> ...] | aliases <id> [none | <name>=<provider>/<model> ...] | accounts <id> [all | <provider>/<account>|<provider>/<key id> ...] | quotas <id> [on | off] | kinds <id> [all | chat] | concurrency <id> [<n> | off] | sessions <id> [<n> | off] | tier <id> [follow | standard | fast | ultrafast] | routing <id> [follow | smart | order | drain | pace-drain | rotate | usage | pace | weight | free | fast | cheap | expiring | free-cheap | fit | <plugin>/<name>] | redact <id> [follow | on | off] | mcp <id> [all | none | <server>|<server>/<tool> ...] | access <id> [read-only | full] | move <id> <place> | issue --ttl <duration> [--name <name>] [--models a,b] [--accounts a,b] [--tokens N] [--cost USD] [--read-only] [--from <id>] | issuer <id> [on | off] | oidc [list | add --key <id> --repo owner/name … | remove <rule id>]")
+		return fmt.Errorf("usage: magpie gateway-key list | add <name> [--key <value> | --key -] [--read-only] | rotate <id> [--key <value> | --key -] | remove <id> | limit <id> [list | off | reset [<n>] | remove <n> | [add] day|week|month|total|<N>d|<N>h|account [--reset-day <1-31> [--reset-at HH:MM] [--zone <IANA zone>]] [--account <provider>/<account> --window <name> [--stop-at <percent>]] [--tokens N] [--cost USD] [--cache-reads] [--model <provider>/<model>|<provider>/* ...]] | models <id> [all | none | <provider>/<model>|<provider>/*|re:<regexp> ...] | aliases <id> [none | <name>=<provider>/<model> ...] | accounts <id> [all | <provider>/<account>|<provider>/<key id> ...] | quotas <id> [on | off] | kinds <id> [all | chat] | concurrency <id> [<n> | off] | sessions <id> [<n> | off] | key-group <id> [<name> | none] | tier <id> [follow | standard | fast | ultrafast] | routing <id> [follow | smart | order | drain | pace-drain | rotate | usage | pace | weight | free | fast | cheap | expiring | free-cheap | fit | <plugin>/<name>] | redact <id> [follow | on | off] | mcp <id> [all | none | <server>|<server>/<tool> ...] | access <id> [read-only | full] | move <id> <place> | issue --ttl <duration> [--name <name>] [--models a,b] [--accounts a,b] [--tokens N] [--cost USD] [--read-only] [--from <id>] | issuer <id> [on | off] | oidc [list | add --key <id> --repo owner/name … | remove <rule id>]")
 	}
 	switch action {
 	case "list", "add", "rotate", "remove":
@@ -1127,6 +1131,57 @@ func gatewayKeySessions(out io.Writer, args []string) error {
 	} else {
 		_, err = fmt.Fprintf(out, "%s: no limit on sessions at once\n", k.Name)
 	}
+	return err
+}
+
+// gatewayKeyGroup shows or sets the key group a key is in (Firefox on
+// Discord): the keys of a group share their models, model names,
+// accounts, MCP servers, limits and how their requests go, and each
+// counts its own usage. A key joining a group takes the group's settings.
+//
+//	magpie gateway-key key-group <id>               its group and the keys in it
+//	magpie gateway-key key-group <id> <name>|none   put it in a group, or take it out
+func gatewayKeyGroup(out io.Writer, args []string) error {
+	if len(args) == 0 || len(args) > 2 {
+		return fmt.Errorf("usage: magpie gateway-key key-group <id> [<name> | none]")
+	}
+	id := args[0]
+	if len(args) == 2 {
+		if err := notFlag(args[1], "a group name"); err != nil {
+			return err
+		}
+		g := args[1]
+		if g == "none" {
+			g = ""
+		}
+		if _, err := access.Update("group-key", access.Change{Key: id, Group: g}); err != nil {
+			return err
+		}
+	}
+	keys, err := access.List()
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(keys, func(k access.Key) bool { return k.ID == id })
+	if i < 0 {
+		return fmt.Errorf("Key not found")
+	}
+	k := keys[i]
+	if k.Group == "" {
+		_, err = fmt.Fprintf(out, "%s: in no group\n", k.Name)
+		return err
+	}
+	var names []string
+	for _, o := range keys {
+		if o.Group == k.Group && o.ID != k.ID {
+			names = append(names, o.Name)
+		}
+	}
+	if len(names) == 0 {
+		_, err = fmt.Fprintf(out, "%s: in group %s, the only key in it\n", k.Name, k.Group)
+		return err
+	}
+	_, err = fmt.Fprintf(out, "%s: in group %s, with %s\n", k.Name, k.Group, strings.Join(names, ", "))
 	return err
 }
 

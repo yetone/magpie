@@ -347,5 +347,12 @@ func SetProviderKeys(pid string, add, remove, providers []string, groups []Group
 	if !changed {
 		return nil
 	}
+	// a key in a group takes the others with it (Key.Group)
+	now := Now().Round(0)
+	for _, id := range append(slices.Clone(add), remove...) {
+		if i := slices.IndexFunc(keys, func(k Key) bool { return k.ID == id }); i >= 0 {
+			shareGroup(keys, i, now)
+		}
+	}
 	return save(keys)
 }

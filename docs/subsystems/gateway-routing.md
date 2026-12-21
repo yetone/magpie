@@ -2325,6 +2325,27 @@ issuer's (`Identity.Routing`). Tests: `TestKeyGroupRouting`,
 `TestKeyRouting` in `internal/access`, `TestGatewayKeyRoutingCLI`,
 `gateway-key-routing.test.cjs`.
 
+A key's `Group` (Firefox on Discord; `access.Key`, set by the `group-key`
+action, by `add-key` with a group, the key row's Key group menu or `magpie
+gateway-key key-group <id> <name>|none`) puts it in a named group of keys,
+one per person given the same access. The keys of a group share what
+`groupShared` in `internal/access/group.go` lists: limits, models, model
+names, accounts, MCP servers, quotas, kinds, concurrency, sessions, service
+tier, routing and masking. Every one of those actions, and the provider
+page's `SetProviderKeys`, ends with `shareGroup`, which copies the changed
+key's settings to the rest of its group. A key joining a group takes the
+group's settings from a key already in it. Each key keeps its own name,
+value, switch, grants (read-only, management, Memory, Library, issuing) and
+order, and counts its own usage: a shared limit is the same limit on each
+key, not one pool, and a member's limit in the same window keeps when it
+began or was last reset (`sinceOf`), as `reset-limit-key` stays per key.
+The sharing key, a read-only or Browser key and an issued key can't join
+(`groupRefusal`), and a key in a group can't be made read-only; one made
+the sharing key while in a group is left out of it, neither given nor
+giving its settings. Tests: `TestGroupedKey*` in `internal/access`,
+`TestGatewayKeyGroupCLI`,
+`gateway-key-group.test.cjs`.
+
 A key's `Redact` (y0ngb1n on X; `access.Key`, set by the `redact-key` action,
 the key row's masking badge or `magpie gateway-key redact <id>
 follow|on|off`; stored as "", "on" or "off") decides whether Settings ›

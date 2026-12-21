@@ -4188,6 +4188,12 @@ body.masked .acc .plan.mono { background: transparent; padding-inline: 4px; }
 #gatewayKeys .amodels.key-mcp { display: inline-block; flex: 0 1 auto; min-width: 24px; max-width: 180px; line-height: 20px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 /* long limit, excluded-account, and session badges shrink and truncate on narrow cards (#10224) */
 #gatewayKeys .amodels:is(.limit, .key-out, .key-sessions) { display: inline-block; flex: 0 1 auto; min-width: 0; max-width: 100%; line-height: 20px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
+/* a key's group (Firefox on Discord), its name the user's own: cut, and
+   gives way like the models badge so the row's name and its ⋯ keep room
+   on a narrow window; the add form's pick and the name typed in place
+   the same */
+#gatewayKeys .amodels:is(.key-group, .key-group-draft) { display: inline-block; flex: 0 1 auto; min-width: 24px; max-width: 140px; line-height: 20px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
+#gatewayKeys .acc .key-group-in { flex: 0 1 120px; width: 120px; min-width: 48px; }
 /* a read-only key's tag, always shown, never a button */
 #gatewayKeys .amodels.key-readonly { display: inline-block; flex: 0 1 auto; min-width: 0; line-height: 20px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; cursor: default; }
 #gatewayKeys .amodels.key-readonly:hover { color: var(--accent); background: var(--accent-soft); }
