@@ -7,7 +7,9 @@ const vm = require("node:vm");
 const { test } = require("node:test");
 
 const assets = path.resolve(__dirname, "../assets");
-const source = fs.readFileSync(path.join(assets, "modelorder.js"), "utf8");
+// modelorder.js imports signsheets.js for proxyName (unrelated to tooltip formatting);
+// strip bare side-effect module imports so the file runs in vm.runInNewContext (#10977).
+const source = fs.readFileSync(path.join(assets, "modelorder.js"), "utf8").replace(/^\s*import\s+["'][^"']+["'];?\s*$/gm, "");
 const i18n = fs.readFileSync(path.join(assets, "i18n.js"), "utf8");
 const words = vm.runInNewContext(i18n + "; I18N");
 
