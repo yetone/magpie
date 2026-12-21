@@ -21,6 +21,9 @@ const LlamaCppPreset = "llamacpp"
 // StrataPreset is Strata's preset id.
 const StrataPreset = "strata"
 
+// MagnitudePreset is Magnitude's preset id.
+const MagnitudePreset = "magnitude"
+
 // MLX-Serve (github.com/ddalcu/mlx-serve) serves decision models —
 // Clef, Clef-Flash, Kev, Laya, D1 — at POST /v1/systemone (and /v1/decisions),
 // System One's questions and answers. Its /v1/models lists them alongside

@@ -43,6 +43,7 @@ func TestBillingKind(t *testing.T) {
 		{"MiniMax: one endpoint for both", billAt(t, "minimax", ""), ""},
 		{"Ollama on this computer", billAt(t, "ollama", ""), ""},
 		{"Strata on this computer", billAt(t, "strata", ""), ""},
+		{"Magnitude on this computer", billAt(t, "magnitude", ""), ""},
 		{"added by its address", Provider{ID: "x", Name: "X", Chat: "https://x.example/v1", Key: "k"}, ""},
 		{"signed-in account", Provider{ID: "codex", Name: "Codex", Account: &Account{}}, BillingPlan},
 		{"user says pay as you go", func() Provider { p := billAt(t, "zhipu", "coding"); p.Billing = BillingPAYG; return p }(), BillingPAYG},

@@ -36,6 +36,7 @@ func TestProviderSaveLocalPresetAtItsURLs(t *testing.T) {
 		{"lmstudio", "LM Studio", "http://127.0.0.1:3/v1", "", "", ""},
 		{"llamacpp", "llama.cpp", "http://127.0.0.1:4/v1", "", "http://127.0.0.1:4", "http://127.0.0.1:4/v1"},
 		{"strata", "Strata", "http://127.0.0.1:5/v1", "http://127.0.0.1:5/v1", "http://127.0.0.1:5", ""},
+		{"magnitude", "Magnitude", "http://127.0.0.1:6/inference/v1", "", "http://127.0.0.1:6/inference/anthropic", ""},
 	} {
 		// at the default, as the editor sends it with no address: no URLs
 		post(`{"id":"` + c.id + `","name":"` + c.name + `","preset":"` + c.id + `","key":"","new":true}`)

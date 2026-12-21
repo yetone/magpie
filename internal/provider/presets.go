@@ -1020,6 +1020,22 @@ var presets = []PresetDef{
 	{ID: StrataPreset, Name: "Strata", Icon: "strata", Kind: KindLocal, NoKey: true,
 		Chat: "http://localhost:8080/v1", Responses: "http://localhost:8080/v1", Anthropic: "http://localhost:8080",
 		Note: "local server, port 8080 by default", Website: "https://github.com/Niko1221/Strata"},
+	// Magnitude (github.com/magnitudedev/magnitude, Apache-2.0), a local
+	// engine that tunes itself to the machine: the desktop app or
+	// `magnitude serve` listens on port 10100 (docs/api/overview.mdx),
+	// Chat at /inference/v1 and Anthropic Messages under
+	// /inference/anthropic (/v1/messages and its count_tokens), no key on
+	// this computer and the network key from another
+	// (docs/api/network-access.mdx). Its /inference/v1/responses is left
+	// out: a tool that isn't a function (Codex's custom apply_patch) is
+	// kept for the reply's shape only and never offered to the model
+	// (inference/engine/serving/src/responses.rs, ResponseTool::Other), so
+	// Codex goes through magpie's Chat translation, as with llama.cpp.
+	// /inference/v1/models gives each model's window as context_length
+	// (inference/service/api/src/lib.rs, OpenAiModel).
+	{ID: MagnitudePreset, Name: "Magnitude", Icon: "magnitude", Kind: KindLocal, NoKey: true,
+		Chat: "http://localhost:10100/inference/v1", Anthropic: "http://localhost:10100/inference/anthropic",
+		Note: "local server, port 10100 by default", Website: "https://github.com/magnitudedev/magnitude"},
 
 	// another computer's magpie, shared on its network (remote_magpie.go):
 	// its providers, routing groups and usage stay there, each request
