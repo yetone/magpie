@@ -230,7 +230,7 @@ func changedAt(dir string) (time.Time, error) {
 		if err != nil {
 			return err
 		}
-		if p != dir && SkipInSkill(d.Name()) {
+		if p != dir && skipSkillEntry(d.Name(), d.IsDir()) {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
@@ -262,6 +262,35 @@ func SkipInSkill(name string) bool {
 		strings.EqualFold(name, "Thumbs.db")
 }
 
+// runtimeCacheDirs are folders created by running or checking a skill's
+// scripts (Python bytecode and tool caches), never part of the skill itself.
+var runtimeCacheDirs = map[string]bool{
+	"__pycache__":   true,
+	".pytest_cache": true,
+	".mypy_cache":   true,
+	".ruff_cache":   true,
+}
+
+// isPythonBytecode is whether a file name is compiled Python bytecode (.pyc or .pyo).
+func isPythonBytecode(name string) bool {
+	return len(name) > 4 && (strings.EqualFold(name[len(name)-4:], ".pyc") || strings.EqualFold(name[len(name)-4:], ".pyo"))
+}
+
+// skipSkillEntry is whether an entry in a skill folder is not part of the
+// skill: everything SkipInSkill leaves out, plus Python runtime caches
+// (__pycache__, .pytest_cache, .mypy_cache, .ruff_cache directories and
+// .pyc/.pyo files). Matching directories and files separately keeps a
+// real directory such as fixtures.pyc/ intact.
+func skipSkillEntry(name string, dir bool) bool {
+	if SkipInSkill(name) {
+		return true
+	}
+	if dir {
+		return runtimeCacheDirs[name]
+	}
+	return isPythonBytecode(name)
+}
+
 // keepLibrarySkill copies the library's skill to the backups before an
 // edit is taken over it.
 func keepLibrarySkill(name, lib string) (string, error) {
@@ -282,7 +311,7 @@ func mirrorDir(from, to string) error {
 			return err
 		}
 		rel, _ := filepath.Rel(from, p)
-		if p != from && SkipInSkill(d.Name()) {
+		if p != from && skipSkillEntry(d.Name(), d.IsDir()) {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
@@ -332,7 +361,7 @@ func mirrorDir(from, to string) error {
 		if err != nil || p == to {
 			return err
 		}
-		if SkipInSkill(d.Name()) {
+		if skipSkillEntry(d.Name(), d.IsDir()) {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}

@@ -322,7 +322,7 @@ func readSkillsMax(dirs []string, perFile, all int64) []*CarriedSkill {
 			if err != nil {
 				return nil
 			}
-			if p != dir && SkipInSkill(d.Name()) {
+			if p != dir && skipSkillEntry(d.Name(), d.IsDir()) {
 				if d.IsDir() {
 					return filepath.SkipDir
 				}

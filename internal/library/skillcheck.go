@@ -305,7 +305,7 @@ func hashWalk(dir string, lv leave, read bool) (hash, stamp string, settled, ok 
 		}
 		rel, _ := filepath.Rel(dir, p)
 		rel = filepath.ToSlash(rel)
-		if p != dir && SkipInSkill(d.Name()) {
+		if p != dir && skipSkillEntry(d.Name(), d.IsDir()) {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}

@@ -3651,12 +3651,12 @@ func copyDir(from, to string) error {
 		rel, _ := filepath.Rel(from, p)
 		dst := filepath.Join(to, rel)
 		if d.IsDir() {
-			if p != from && SkipInSkill(d.Name()) {
+			if p != from && skipSkillEntry(d.Name(), true) {
 				return filepath.SkipDir
 			}
 			return os.MkdirAll(dst, 0o755)
 		}
-		if SkipInSkill(d.Name()) {
+		if skipSkillEntry(d.Name(), false) {
 			return nil
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
@@ -3848,7 +3848,7 @@ func treeOf(root string) (tree, bool) {
 			}
 			return nil
 		}
-		if p != root && SkipInSkill(d.Name()) {
+		if p != root && skipSkillEntry(d.Name(), d.IsDir()) {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
