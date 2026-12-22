@@ -61,8 +61,9 @@ func TestCodexAccessOnlyStandInWithoutLocalLogin(t *testing.T) {
 	}
 
 	later := time.Now().Add(48 * time.Hour)
-	// 0. Regular (non-access-only) and disabled access-only saved accounts must NOT
-	// become a stand-in: signed-out reporting still applies.
+	// 0. A regular saved account with no refresh token to renew it by, and a
+	// disabled access-only one, must NOT become a stand-in: signed-out
+	// reporting still applies.
 	if err := writeLogins([]savedLogin{
 		{Agent: "codex", User: "regular@example.com", On: true, Auth: []byte(makeExport("regular@example.com", "acct-reg", later))},
 		{Agent: "codex", User: "off@example.com", On: false, AccessOnly: true, Auth: []byte(makeExport("off@example.com", "acct-off", later))},

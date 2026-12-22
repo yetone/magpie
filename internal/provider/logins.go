@@ -94,7 +94,7 @@ type Login struct {
 
 	// first is the saved account served in the place of the agent's own
 	// while it is signed out: Claude's (claudeStandIn), or a Codex one
-	// kept access token only (codexStandIn).
+	// (codexStandIn).
 	first bool
 	// home is the other Codex folder a ChatGPT account is signed in to
 	// in, Codex's own there (codexHomeLogins): not one to switch ~/.codex to.
@@ -915,8 +915,8 @@ func savedButSignedOut() []Exclusion {
 		if _, ok := liveLogin(a); ok {
 			continue
 		}
-		// Codex signed out, an account kept access token only is served
-		// in its place, the others on behind it (codexStandIn, #6141)
+		// Codex signed out, a saved account is served in its place, the
+		// others on behind it (codexStandIn, #6141)
 		if a == "codex" {
 			if _, ok := codexStandIn(ls); ok {
 				continue

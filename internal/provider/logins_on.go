@@ -61,8 +61,8 @@ func setLoginOn(agent, user string, on bool) error {
 			live, ok = savedLogin{Agent: agent, User: u}, true
 		}
 	} else if !ok && agent == "codex" {
-		// Codex signed out, so is the account kept access token only
-		// served in its place (codexStandIn)
+		// Codex signed out, so is the account served in its place
+		// (codexStandIn)
 		if l, found := codexStandIn(ls); found {
 			live, ok = l, true
 		}
