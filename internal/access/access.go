@@ -88,7 +88,7 @@ func ownSecrets() map[string]struct{} {
 // send, from another gateway they move from, such as CLIProxyAPI's
 // api-keys, which are any string): what an HTTP header carries, and no
 // other key's.
-func ownSecret(secret string, keys []Key) (string, error) {
+func ownSecret(secret string, keys []Key, upstreamOK bool) (string, error) {
 	secret = strings.TrimSpace(secret)
 	if n := len(secret); n < 8 || n > 256 {
 		return "", errors.New("Use a key between 8 and 256 characters")
@@ -106,14 +106,21 @@ func ownSecret(secret string, keys []Key) (string, error) {
 			return "", errors.New("Another gateway key already has this key")
 		}
 	}
-	if upstreamKey(secret) {
-		return "", errors.New("This is one of your providers' API keys: give the gateway key a value of its own")
+	if upstreamKey(secret) && !upstreamOK {
+		return "", ErrUpstreamKey
 	}
 	return secret, nil
 }
 
+// ErrUpstreamKey is ownSecret's refusal of a value magpie sends one of
+// the user's providers, until the user says it is meant (Change.Upstream).
+var ErrUpstreamKey = errors.New("This is one of your providers' API keys: give the gateway key a value of its own")
+
 // upstreamKey: secret is a key magpie sends a provider, which a gateway
-// key handed to others must never be.
+// key handed to others shouldn't be: whoever has it can use that account
+// without magpie. It is one only when the user says so (cxzlw on Discord:
+// dsh sends one key both to magpie, for a key of its own with its own
+// redirects, and to DeepSeek straight, for web search, fetch and voice).
 func upstreamKey(secret string) bool {
 	for _, p := range provider.All() {
 		if p.Key != "" && subtle.ConstantTimeCompare([]byte(secret), []byte(p.Key)) == 1 {
@@ -650,6 +657,9 @@ type Change struct {
 	// already send (love1sbug on X: keys handed out from another gateway),
 	// or "rotate-key" gives the key; "" for one magpie makes.
 	Secret string `json:"secret,omitempty"`
+	// Upstream lets Secret be one of the user's providers' API keys,
+	// which is refused otherwise (ErrUpstreamKey): the app asks first.
+	Upstream bool `json:"upstream,omitempty"`
 }
 
 // Now is when Update sets or resets a limit. A variable for the tests.
@@ -677,7 +687,7 @@ func Update(action string, in Change) (string, error) {
 			return "", err
 		}
 		if in.Secret != "" {
-			if secret, err = ownSecret(in.Secret, keys); err != nil {
+			if secret, err = ownSecret(in.Secret, keys, in.Upstream); err != nil {
 				return "", err
 			}
 		} else {
@@ -719,7 +729,7 @@ func Update(action string, in Change) (string, error) {
 			// remember and pass on), checked as add-key's is; none, a new
 			// one magpie makes
 			if in.Secret != "" {
-				if secret, err = ownSecret(in.Secret, slices.Delete(slices.Clone(keys), i, i+1)); err != nil {
+				if secret, err = ownSecret(in.Secret, slices.Delete(slices.Clone(keys), i, i+1), in.Upstream); err != nil {
 					return "", err
 				}
 			} else {

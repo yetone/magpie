@@ -748,14 +748,16 @@ sharing is on. Create a named key for each client and copy it from its row.
 To move from another gateway without touching its clients, enter the key they
 already send in **Your own key (optional)** (8–256 characters, no spaces, not
 starting with `sk-magpie-`, unlike any other key); left empty, magpie makes
-one. The list shows only its last four characters, and it is counted,
+one. A value that is one of your providers' API keys is taken only after you
+confirm it, since whoever has the gateway key can then use that provider's
+account directly, without magpie. The list shows only its last four characters, and it is counted,
 limited and restricted as any other key, from this computer too.
 Rename, disable, rotate or remove keys independently; rotation and removal
 ask for confirmation. Rotation keeps the name, enabled state, limits and usage
 history; other keys are unchanged. Its dialog takes an optional value of
 your own, checked as a new key's is (8–256 printable ASCII characters, no
-spaces, not starting with `sk-magpie-`, no other gateway key's and none of
-your providers' API keys); left empty, magpie makes one. While sharing is on, **Gateway → Connect**
+spaces, not starting with `sk-magpie-`, no other gateway key's, and one of
+your providers' API keys only once confirmed); left empty, magpie makes one. While sharing is on, **Gateway → Connect**
 offers loopback and shared addresses, plus enabled gateway keys, for all
 connection examples. With sharing off, Connect keeps the original **API key**
 field and local `magpie` token, without a gateway-key picker. Its arbitrary

@@ -2,6 +2,7 @@ package access
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"reflect"
 	"runtime"
@@ -458,7 +459,46 @@ func TestRotateToOwnValue(t *testing.T) {
 		t.Fatal(again, err)
 	}
 	// a new key can't take a provider's key either
-	if _, err := Update("add-key", Change{Name: "Leak", Secret: "upstream-first-key"}); err == nil {
-		t.Fatal("add-key took a provider's key")
+	if _, err := Update("add-key", Change{Name: "Leak", Secret: "upstream-first-key"}); !errors.Is(err, ErrUpstreamKey) {
+		t.Fatal("add-key took a provider's key", err)
+	}
+}
+
+// A provider's API key is a gateway key's value once the user says it is
+// meant (cxzlw on Discord: dsh sends one key to magpie, for a key with its
+// own redirects, and to DeepSeek straight), on add-key and rotate-key; it
+// is still no other gateway key's.
+func TestUpstreamKeyOnceMeant(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := provider.Save(provider.Provider{ID: "ds", Name: "DeepSeek", Key: "upstream-first-key", Keys: []provider.KeyAccount{{Key: "upstream-second-key"}}, Chat: "http://127.0.0.1:1/v1", Models: []string{"m1"}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Update("add-key", Change{Name: "dsh", Secret: "upstream-first-key", Upstream: true})
+	if err != nil || got != "upstream-first-key" {
+		t.Fatal(got, err)
+	}
+	if who, ok := Authenticate("upstream-first-key"); !ok || who.KeyName != "dsh" {
+		t.Fatal(who, ok)
+	}
+	if _, err := Update("add-key", Change{Name: "again", Secret: "upstream-first-key", Upstream: true}); err == nil || errors.Is(err, ErrUpstreamKey) {
+		t.Fatal("a second gateway key took the same value", err)
+	}
+	made, err := Update("add-key", Change{Name: "Other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, _ := List()
+	id := keys[len(keys)-1].ID
+	if _, err := Update("rotate-key", Change{Key: id, Secret: "upstream-second-key"}); !errors.Is(err, ErrUpstreamKey) {
+		t.Fatal("rotate-key took a provider's key unasked", err)
+	}
+	if _, ok := Authenticate(made); !ok {
+		t.Fatal("a refused value changed the key")
+	}
+	if got, err := Update("rotate-key", Change{Key: id, Secret: "upstream-second-key", Upstream: true}); err != nil || got != "upstream-second-key" {
+		t.Fatal(got, err)
+	}
+	if who, ok := Authenticate("upstream-second-key"); !ok || who.KeyID != id {
+		t.Fatal(who, ok)
 	}
 }

@@ -130,7 +130,9 @@ function gatewayKeysTicks() {
   }, 15e3);
 }
 
-async function gatewayKeyAction(action, body) {
+// gatewayKeyAction's quiet(e) says the caller handles e itself, which is
+// then not said in the status line.
+async function gatewayKeyAction(action, body, quiet) {
   if (gatewayKeysBusy) return null;
   gatewayKeysBusy = true;
   gatewayKeysRead++;
@@ -147,11 +149,25 @@ async function gatewayKeyAction(action, body) {
     if (view === "gateway" && providers) selectConnectKey(connectKeyID);
     return out;
   } catch (e) {
-    status(t(e.message), "err");
+    if (!quiet?.(e)) status(t(e.message), "err");
     return null;
   } finally {
     gatewayKeysBusy = false;
   }
+}
+
+// gatewayOwnKeyAction is gatewayKeyAction for a value of the user's own,
+// which the gateway refuses when it is one of their providers' API keys
+// (access.ErrUpstreamKey) until they say it is meant (cxzlw on Discord:
+// dsh sends one key both to magpie and to DeepSeek, whose web search,
+// fetch and voice it reaches straight).
+const UPSTREAM_KEY_REFUSAL = "This is one of your providers' API keys: give the gateway key a value of its own";
+async function gatewayOwnKeyAction(action, body) {
+  let upstream = false;
+  const out = await gatewayKeyAction(action, body, (e) => (upstream = e.message === UPSTREAM_KEY_REFUSAL));
+  if (out || !upstream) return out;
+  if (!(await confirmAction(t("Use a provider's API key?"), t("This is one of your providers' API keys. Anyone you give this gateway key to can also use that provider's account directly, without magpie."), t("Use it")))) return null;
+  return gatewayKeyAction(action, { ...body, upstream: true });
 }
 
 function gatewayRename(k) {
@@ -196,7 +212,7 @@ function gatewayKeyForm() {
     const mine = own.value.trim() !== "";
     const body = mine ? { name: name.value, secret: own.value } : { name: name.value };
     if (gatewayGroupDraft) body.group = gatewayGroupDraft;
-    const out = await gatewayKeyAction("add-key", body);
+    const out = await (mine ? gatewayOwnKeyAction : gatewayKeyAction)("add-key", body);
     if (!out) { add.disabled = false; return; }
     gatewayOwnDraft = "";
     gatewayGroupDraft = "";
@@ -671,7 +687,7 @@ function askGatewayKey(k, rotate) {
     if (go.disabled) return;
     go.disabled = true;
     const mine = !!own?.value.trim();
-    const out = await gatewayKeyAction(rotate ? "rotate-key" : "remove-key", mine ? { key: k.id, secret: own.value } : { key: k.id });
+    const out = await (mine ? gatewayOwnKeyAction("rotate-key", { key: k.id, secret: own.value }) : gatewayKeyAction(rotate ? "rotate-key" : "remove-key", { key: k.id }));
     if (!out) { go.disabled = false; return; }
     closeConfirmAsk();
     if (rotate) status(t(mine ? "Gateway key changed. Clients that send this key reach magpie now." : "Gateway key rotated. Update clients on other computers."), "ok");

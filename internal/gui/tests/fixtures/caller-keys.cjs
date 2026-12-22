@@ -195,6 +195,7 @@ function fixture(lang, theme, events, options = {}) {
         if (!body.name.trim()) return route.fulfill({ status: 400, json: { error: "Use a name between 1 and 120 characters" } });
         // a value of the user's own, checked as access.ownSecret does
         if (body.secret !== undefined && body.secret.trim().length < 8) return route.fulfill({ status: 400, json: { error: "Use a key between 8 and 256 characters" } });
+        if (body.secret !== undefined && (options.upstreamKeys || []).includes(body.secret.trim()) && !body.upstream) return route.fulfill({ status: 400, json: { error: "This is one of your providers' API keys: give the gateway key a value of its own" } });
         const id = "new-key-" + (++serial);
         secret = body.secret?.trim() || "fixture-created-" + serial;
         secrets.set(id, secret);
@@ -207,6 +208,7 @@ function fixture(lang, theme, events, options = {}) {
       if (action === "rotate-key") {
         // a value of the user's own, checked as access.ownSecret does
         if (body.secret !== undefined && body.secret.trim().length < 8) return route.fulfill({ status: 400, json: { error: "Use a key between 8 and 256 characters" } });
+        if (body.secret !== undefined && (options.upstreamKeys || []).includes(body.secret.trim()) && !body.upstream) return route.fulfill({ status: 400, json: { error: "This is one of your providers' API keys: give the gateway key a value of its own" } });
         secret = body.secret?.trim() || "fixture-rotated-" + (++rotations);
         secrets.set(k.id, secret);
         if (k.id === lanKeyID) lanSecret = secret;
