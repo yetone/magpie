@@ -94,7 +94,8 @@ func TestClaudeDesktopContextWindow(t *testing.T) {
 	desktop("magpie")
 	// glm's 1M is the largest; GPT is held to the working window (272K)
 	// as the top-level autoCompactWindow holds every model, Grok to its
-	// own 256K
+	// own 256K, and glm, which Desktop shows by its 1M entry, runs to its
+	// 1M (TestClaudeDesktop1MEntryRunsTo1M)
 	if window() != "1000000" {
 		t.Fatalf("Desktop on magpie, Claude Code on plain: %q, want glm's 1000000", window())
 	}
@@ -104,7 +105,7 @@ func TestClaudeDesktopContextWindow(t *testing.T) {
 	if v, _ := edit.GetJSON(path, "env."+claudeCompactEnv); v != "" {
 		t.Fatalf("%s %q would take precedence over every model's own", claudeCompactEnv, v)
 	}
-	if budget("v/grok") != "256000" || budget("v/gpt") != "" || budget("v/glm") != "" {
+	if budget("v/grok") != "256000" || budget("v/gpt") != "" || budget("v/glm") != "1000000" {
 		t.Fatalf("grok %q gpt %q glm %q: %s", budget("v/grok"), budget("v/gpt"), budget("v/glm"), readFile(path))
 	}
 	// Full window: each its own whole
@@ -540,6 +541,71 @@ func TestClaudeDesktopLongestRunsTo1M(t *testing.T) {
 	}
 	if top, _ := edit.GetJSON(path, "autoCompactWindow"); budget("v/glm") != "" || top != "400000" {
 		t.Fatalf("typed 400K: glm %q top %q: %s", budget("v/glm"), top, readFile(path))
+	}
+}
+
+// TestClaudeDesktop1MEntryRunsTo1M (Grandly4604 on X, v0.1.7042): the auto
+// glm-5.4 group of WorkBuddy's (1M, its catalog's maxInputTokens) and
+// 小浣熊's (its plugin's 200K default) tells Desktop its largest member's
+// 1M, and Desktop, with Use 1M wherever it's available on (magpie seeds it),
+// shows its 1M entry alone. With Only each model's largest window off its
+// autoCompactWindow was still the 272K working window, so the Code tab
+// showed "272k" while magpie's requests showed 1M. It runs to its 1M; the
+// 272K GPT and 256K Grok beside it are unchanged, and a threshold typed
+// for every model still holds it.
+func TestClaudeDesktop1MEntryRunsTo1M(t *testing.T) {
+	home, path := desktopWindowSandbox(t)
+	for _, p := range []struct {
+		id     string
+		window int
+	}{{"wb", 1000000}, {"xhx", 200000}} {
+		if err := provider.Save(provider.Provider{ID: p.id, Name: p.id, Key: "k", Chat: "http://127.0.0.1:1/" + p.id,
+			Models: []string{"glm-5.4"}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := catalog.SaveLive(p.id, "http://127.0.0.1:1/"+p.id, []catalog.Model{{ID: "glm-5.4", Context: p.window}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := provider.SetHiddenModels("claude-desktop", []string{"v/glm", "v/plain", "v/claude-opus-4-6"}); err != nil {
+		t.Fatal(err)
+	}
+	a := claude(home)
+	if err := a.Field("model").Set("v/plain"); err != nil {
+		t.Fatal(err)
+	}
+	if err := claudeDesktop(home).Field("provider").Set("magpie"); err != nil {
+		t.Fatal(err)
+	}
+	group := "auto/glm-5.4"
+	ids := map[string]string{}
+	for _, e := range provider.Catalog() {
+		ids[e.ID] = gateway.DesktopID(e)
+		if e.ID == group && (e.Context != 1000000 || gateway.DesktopListed1M(e)) {
+			t.Fatalf("group told %d, listed by its 1M id %v", e.Context, gateway.DesktopListed1M(e))
+		}
+	}
+	if ids[group] == "" {
+		t.Fatalf("no %s in %v", group, ids)
+	}
+	budget := func(ref string) string { v, _ := edit.GetJSON(path, budgetPath(ids[ref])); return v }
+	top := func() string { v, _ := edit.GetJSON(path, "autoCompactWindow"); return v }
+	if budget(group) != "1000000" {
+		t.Fatalf("group %q, want its 1M: %s", budget(group), readFile(path))
+	}
+	if budget("v/gpt") != "" || budget("v/grok") != "256000" || top() != "272000" {
+		t.Fatalf("gpt %q grok %q top %q: the others keep theirs: %s", budget("v/gpt"), budget("v/grok"), top(), readFile(path))
+	}
+	s := settings.Load()
+	s.CompactAt = 400000
+	if err := settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if budget(group) != "" || top() != "400000" {
+		t.Fatalf("typed 400K: group %q top %q: %s", budget(group), top(), readFile(path))
 	}
 }
 

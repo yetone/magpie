@@ -50,8 +50,10 @@ func relayWindowSandbox(t *testing.T) (home, path string) {
 // desktopPlan asked only whether a window was typed on the provider
 // (WindowTyped), never in the agent's own sheet (Entry.WindowSet), though
 // Codex's CompactFor did. A window the user set for the agent runs the
-// model to it; a model they set none for keeps Long conversations' 272K;
-// a Compact at they typed still comes first.
+// model to it; a model they set none for keeps Long conversations' 272K,
+// unless Desktop shows it by its 1M entry (the 1M DeepSeek,
+// TestClaudeDesktop1MEntryRunsTo1M); a Compact at they typed still comes
+// first.
 func TestClaudeDesktopOwnWindowRunsWhole(t *testing.T) {
 	home, path := relayWindowSandbox(t)
 	if err := claudeDesktop(home).Field("provider").Set("magpie"); err != nil {
@@ -80,8 +82,9 @@ func TestClaudeDesktopOwnWindowRunsWhole(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Long conversations' default, nothing typed: both at 272K
-	if runs("dq/deepseek-v4.1-flash") != "272000" || runs("dq/gpt-5.5") != "272000" {
+	// Long conversations' default, nothing typed: the GPT at 272K, the
+	// 1M DeepSeek, shown by its 1M entry, at the whole window told
+	if runs("dq/deepseek-v4.1-flash") != "1048576" || runs("dq/gpt-5.5") != "272000" {
 		t.Fatalf("default: deepseek %q gpt %q: %s", runs("dq/deepseek-v4.1-flash"), runs("dq/gpt-5.5"), readFile(path))
 	}
 	// Context window 1M for every model, in Claude Desktop's sheet: each

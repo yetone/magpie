@@ -227,7 +227,8 @@ func TestLargestMemberTypedWindow(t *testing.T) {
 	}
 
 	// Claude Desktop: the typed group's own autoCompactWindow; the
-	// other is left to the top-level one, the default
+	// other, told its 1M member's window, is shown by Desktop's 1M entry
+	// and runs to that 1M (TestClaudeDesktop1MEntryRunsTo1M)
 	must(claudeDesktop(home).Field("provider").Set("magpie"))
 	ids := map[string]string{}
 	for _, e := range provider.Catalog() {
@@ -236,7 +237,7 @@ func TestLargestMemberTypedWindow(t *testing.T) {
 	if v, _ := edit.GetJSON(path, "autoCompactWindow"); v != "272000" {
 		t.Errorf("Claude Desktop: top-level autoCompactWindow %q; want 272000", v)
 	}
-	for id, want := range map[string]string{"group/ultra": "872000", "group/loose": ""} {
+	for id, want := range map[string]string{"group/ultra": "872000", "group/loose": "1000000"} {
 		if v, _ := edit.GetJSON(path, budgetPath(ids[id])); v != want {
 			t.Errorf("Claude Desktop: %s (%s) compacts at %q; want %q", id, ids[id], v, want)
 		}

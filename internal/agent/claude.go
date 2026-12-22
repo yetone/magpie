@@ -1796,10 +1796,13 @@ func claudeIn(at place) *Agent {
 			if s.CompactAt == 0 && typed {
 				return -1
 			}
-			// a model Desktop lists by its 1M id alone, which the user asked
-			// for with Only each model's largest window, runs to that 1M:
-			// held to the working window, Desktop's 1M entry compacted at
-			// 272K (henglu486729 on X). A threshold they typed still wins
+			// a model of 1M or more runs to that 1M: Desktop offers it by its
+			// 1M entry (magpie's own "[1m]" id under Only each model's
+			// largest window, else Desktop's, which Use 1M wherever it's
+			// available, seeded on, shows alone) and says "1M context
+			// window". Held to the working window, that entry compacted and
+			// showed at 272K (henglu486729 on X; an auto glm-5.4 group of
+			// WorkBuddy's 1M, Grandly4604 on X). A threshold typed wins
 			if s.CompactAt == 0 && listed1M {
 				return -1
 			}
@@ -1822,7 +1825,7 @@ func claudeIn(at place) *Agent {
 			for _, e := range shown {
 				for _, id := range append([]string{gateway.DesktopID(e)}, again[e.ID]...) {
 					long := gateway.DesktopListed1M(e)
-					b := claudeBudget{id: id, window: e.Context, long: long, compact: work(e.ID, long && e.Context >= claudeLong, e.WindowSet || provider.WindowTyped(e.ID)), behaves: behaves[id] != ""}
+					b := claudeBudget{id: id, window: e.Context, long: long, compact: work(e.ID, e.Context >= claudeLong, e.WindowSet || provider.WindowTyped(e.ID)), behaves: behaves[id] != ""}
 					switch {
 					case claudeName(id) == "":
 						models = append(models, b)
