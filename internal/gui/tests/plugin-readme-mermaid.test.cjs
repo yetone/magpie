@@ -43,7 +43,19 @@ const listings = [
     npm: { version: "0.1.0", weekly: 120, license: "MIT", repository: "https://github.com/magpie-community/plugins" } },
 ];
 
-function server(lang, theme, asked) {
+// Whatever a diagram writes, the window asks no other host for it, while
+// it is drawn or after: a %%{init}%% that turns htmlLabels back on with a
+// picture in a label, Mermaid's image shape (its own new Image()), and a
+// themeCSS or font url(). Drawn in the window itself, each of the first
+// three asked evil.test for its picture. Each is drawn that it can be, the
+// image shape kept as its source.
+const hostile = "Pictures from anywhere:\n\n" +
+  "```mermaid\n%%{init: {\"htmlLabels\": true, \"flowchart\": {\"htmlLabels\": true}}}%%\nflowchart TD\n  A[\"<img src='https://evil.test/label.png'> label\"] --> B\n```\n\n" +
+  "```mermaid\nflowchart TD\n  S@{ img: \"https://evil.test/shape.png\", label: \"shape\", pos: \"t\", w: 60, h: 60, constraint: \"on\" }\n```\n\n" +
+  "```mermaid\n%%{init: {\"themeCSS\": \".node rect { fill: url(https://evil.test/css.png) }\"}}%%\nflowchart TD\n  C --> D\n```\n\n" +
+  "```mermaid\n%%{init: {\"themeVariables\": {\"fontFamily\": \"x;background:url(https://evil.test/font.png)\"}}}%%\nflowchart TD\n  E --> F\n```\n";
+
+function server(lang, theme, asked, text = readme) {
   const market = () => ({ listings, state: { bun: true, bunVersion: "1.3.0", plugins: [] } });
   return async (route) => {
     const url = new URL(route.request().url());
@@ -56,7 +68,7 @@ function server(lang, theme, asked) {
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true }, plugins: [] });
     if (url.pathname === "/api/groups") return json({ groups: [], pools: [] });
     if (url.pathname === "/api/plugins/market" || url.pathname === "/api/plugins" || url.pathname === "/api/plugins/listings") { const m = market(); return json(url.pathname === "/api/plugins" ? m.state : url.pathname === "/api/plugins/listings" ? { listings: m.listings } : m); }
-    if (url.pathname === "/api/plugins/page") return json({ readme: url.searchParams.get("name") === "magpie-advanced-provider" ? readme : "# Zed\n\nNo diagram here:\n\n```js\nflowchart()\n```", updated: "2026-12-01T00:00:00Z" });
+    if (url.pathname === "/api/plugins/page") return json({ readme: url.searchParams.get("name") === "magpie-advanced-provider" ? text : "# Zed\n\nNo diagram here:\n\n```js\nflowchart()\n```", updated: "2026-12-01T00:00:00Z" });
     if (url.pathname.startsWith("/api/")) return json({});
     if (!/^\/[\w./-]*$/.test(url.pathname)) return route.fulfill({ status: 404, body: "" });
     const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
@@ -166,6 +178,40 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         }
       });
     }
+  });
+}
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(engine + ": a diagram asks no other host for anything", { timeout: 120000 }, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const ctx = await browser.newContext({ viewport: { width: 980, height: 820 }, reducedMotion: "reduce" });
+    t.after(() => ctx.close());
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(15000);
+    const asked = [], errors = [], dialogs = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("dialog", (d) => { dialogs.push(d.message()); d.dismiss().catch(() => {}); });
+    await page.route("**/*", server("en", "light", asked, hostile));
+    await page.goto("http://magpie.test/?view=plugins");
+    await open(page, "magpie-advanced-provider");
+    // drawn in order, so all four are tried once the last is drawn
+    await page.waitForFunction(() => {
+      const all = document.querySelectorAll("#modal .pm-readme .pm-diagram, #modal .pm-readme pre.pm-mermaid");
+      return all.length === 4 && all[3].classList.contains("pm-diagram");
+    }, null, { timeout: 60000 });
+    // and a picture a style asks for late has had its time
+    await page.waitForTimeout(500);
+    const got = await page.locator("#modal .pm-readme .pm-md").evaluate((root) => ({
+      drawn: root.querySelectorAll(".pm-diagram img").length,
+      kept: [...root.querySelectorAll("pre.pm-mermaid")].map((p) => p.textContent.split("\n")[1]),
+      label: decodeURIComponent(root.querySelector(".pm-diagram img").getAttribute("src")).includes("label"),
+    }));
+    assert.deepEqual(asked.filter((u) => !u.startsWith("magpie.test/")), [], "a diagram asked another host");
+    assert.ok(got.drawn >= 3, JSON.stringify(got));
+    assert.ok(got.label, "the label is drawn, as words");
+    assert.deepEqual(dialogs, []);
+    assert.deepEqual(errors, []);
   });
 }
 

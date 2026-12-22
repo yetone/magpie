@@ -204,8 +204,8 @@ test("compat.js is the first of the page's own scripts", async () => {
   // passkeys.js when Settings draws Network and sharing in a browser;
   // vendor/temml/temml.min.js, by a script element mdmath.js adds when a
   // README first has math;
-  // vendor/mermaid/mermaid.min.js, by one mdmermaid.js adds when a README
-  // first has a diagram;
+  // vendor/mermaid/mermaid.min.js, by the frame mdmermaid.js draws in
+  // when a README first has a diagram;
   // the checks above
   // still read them. A file some script imports (import("./x.js")) is
   // loaded on demand too: headerpresets.js, navpages.js and pasteread.js
