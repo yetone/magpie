@@ -891,6 +891,10 @@ their credits). A window of its card used up while the bar is a longer
 one is named in the status with when it is back ("5h used up · back in
 3 h 30 min", `spentSay`) and not listed again
 (`routing-plan-bar-alike.test.cjs`).
+A seat routing didn't weigh (`known` false) says its card's windows
+itself, and the one beside its name is the bar's too (`leadPart`), the
+rest under the bar: chet030714 on X read "Gemini · 5h 98.3% left" over
+the week's bar at 23.7% (`routing-seat-bar-window.test.cjs`).
 Where the words are why routing held it back ("all but used up",
 "kept for last", "on credits"), they keep the window routing went by.
 A seat held at the usage cap set on it (`capped`, from `barredOf`) keeps
