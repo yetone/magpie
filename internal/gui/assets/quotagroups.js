@@ -102,6 +102,18 @@ window.quotaGroupFields = function (p) {
   return field(t("Quota groups"), box, t("Allowances the vendor keeps apart under this key, each shown on the provider's card with its own history and alert; Used and Limit are read as the Balance field is, and a limit can be a number"));
 };
 
+// The Balance URL's GET or POST (provider.BalanceMethod), before it: POST
+// with no body for a vendor that answers only a POST. app.js imports this
+// with the editor, so it weighs nothing on the core.
+window.balanceMethodSeg = function (draft, bal) {
+  const method = segs([["", "GET"], ["POST", "POST"]], draft.balanceMethod === "POST" ? "POST" : "", (v) => { draft.balanceMethod = v; });
+  method.classList.add("bal-method");
+  method.setAttribute("role", "group");
+  method.setAttribute("aria-label", t("Balance request method"));
+  method.title = t("How the Balance URL is asked: GET, or POST with no body for a vendor that answers only a POST");
+  bal.before(method);
+};
+
 // Check balance, beside the Balance field: the Balance URL and the groups
 // asked now, as the form has them, before a Save; what the Usage page
 // would show.
