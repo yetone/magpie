@@ -175,6 +175,15 @@
 .rt-accts li.rt-sub em { flex: 1 0 100%; min-width: 0; white-space: normal; padding-left: 21px; }
 .rt-accts li.rt-sub:focus { outline: none; }
 .rt-accts li.rt-sub:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
+/* a Remote magpie's own routing, hung under its seat (client.js
+   farLines): its group's heading folds, the lines under it are read only.
+   Read after the seat was drawn, they come in rather than appear */
+.rt-accts li.rt-far:not(.rt-farhead) { cursor: default; }
+.rt-accts li.rt-far:not(.rt-farhead) .n { margin-left: auto; white-space: nowrap; }
+.rt-accts li.rt-far b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-accts li.rt-far.in { animation: rtfarin .2s cubic-bezier(.23, 1, .32, 1); }
+@keyframes rtfarin { from { opacity: 0; transform: translateY(-3px); } }
+@keyframes rtfarfade { from { opacity: 0; } }
 .rt-accts li.idle { display: block; color: var(--muted); border-style: dashed; text-align: center; }
 .rt-accts b { font-weight: calc(560 + var(--ui-shift, 0)); color: var(--fg); overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 /* a row's and a fold's head: the name and the plan give up their room
@@ -411,6 +420,7 @@
   .rt-accts li.now .dot::after, .rt-steps li.wait::after { animation: none; }
   .rt-accts li { transition: none; }
   .rt-accts li > .pick { animation-name: rtpick-fade; }
+  .rt-accts li.rt-far.in { animation-name: rtfarfade; }
 }
 /* The narrow and wide layouts below go by a box's own width, as container
    queries would: client.js sets max560 on a box 560px wide or less, min1150

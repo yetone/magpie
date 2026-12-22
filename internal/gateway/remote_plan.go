@@ -1,0 +1,151 @@
+package gateway
+
+// The routing behind a Remote magpie, on the stage (enocxzlw on X): a
+// routing group's member that is another magpie was drawn as one leaf,
+// "Remote magpie · group/x · one key", though that magpie routes the
+// group over members, strategies and accounts of its own. The magpie that
+// asks reads them here (GET /v1/magpie/plan?model=), with the gateway key
+// it sends requests with, and hangs them under the leaf.
+//
+// What is told is what the key may already use, and less: the group's
+// name and routing, the groups in it, and each member's provider, model
+// and how many accounts or keys serve it, how many of them would take a
+// request now. Never an account, its email or label, a key or its name:
+// a member pinned to an account is told as its provider's model. A key
+// held to a budget, models or accounts is told nothing of this magpie's
+// accounts (heldRefused), nor a group bound to other keys (groupBarred),
+// which is answered as no group at all.
+
+import (
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/provider"
+)
+
+// RemotePlan is a routing group as another magpie is told it.
+type RemotePlan struct {
+	ID      string `json:"id"`
+	Ref     string `json:"ref"`
+	Name    string `json:"name"`
+	Routing string `json:"routing"`
+	// Subs are the groups in the group, each with the group it is in
+	Subs    []RemotePlanSub    `json:"subs,omitempty"`
+	Members []RemotePlanMember `json:"members"`
+}
+
+// RemotePlanSub is a group in a RemotePlan's group.
+type RemotePlanSub struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Routing string `json:"routing"`
+	In      string `json:"in"`
+}
+
+// RemotePlanMember is one of a RemotePlan's members: a provider's model,
+// on the way down the groups in the group Via names (their ids,
+// outermost first), in the order a request would try them now.
+type RemotePlanMember struct {
+	Provider string `json:"provider"`
+	Name     string `json:"name"`
+	Icon     string `json:"icon,omitempty"`
+	Preset   string `json:"preset,omitempty"`
+	Model    string `json:"model"`
+	Fixed    string `json:"fixed,omitempty"`
+	// Kind: "account", "key", or "provider" for one with a key of its own
+	Kind     string   `json:"kind"`
+	Fallback bool     `json:"fallback,omitempty"`
+	Via      []string `json:"via,omitempty"`
+	// N is how many accounts or keys serve it; Ready how many of them a
+	// request would be sent to now (not resting, paused or at a cap)
+	N     int `json:"n"`
+	Ready int `json:"ready"`
+}
+
+// remotePlanMax is the most members told: the stage hangs each under the
+// leaf, and a group past it is a list no one reads there.
+const remotePlanMax = 64
+
+// remotePlan answers GET /v1/magpie/plan?model=<group>: where the group's
+// requests would go now (PlanGroup, dry), as another magpie is told it.
+func (s *Server) remotePlan(w http.ResponseWriter, r *http.Request) {
+	if !local(r) && !sharedWith(r) {
+		writeError(w, provider.Chat, http.StatusForbidden, "magpie's routing is told to another machine only when magpie is shared on the local network (Settings → Network and sharing → Share on local network) and the request carries its API key (Authorization: Bearer <key> or x-api-key: <key>)")
+		return
+	}
+	if refuseHeld(w, r, heldRefused) {
+		return
+	}
+	model := strings.TrimSpace(r.URL.Query().Get("model"))
+	if model == "" {
+		writeError(w, provider.Chat, http.StatusBadRequest, "name the routing group: ?model=group/<id>")
+		return
+	}
+	g, ms, ok := planGroupNamed(model)
+	if !ok || groupBarred(access.Caller(r.Context()), g) {
+		writeError(w, provider.Chat, http.StatusNotFound, "no routing group "+model+" here")
+		return
+	}
+	writeJSON(w, 200, remotePlanOf(g, ms, PlanGroup(g)))
+}
+
+// planGroupNamed is the routing group model names: "group/<id>", or a model
+// id a group answers for (GroupFor), as a request for it is the group's.
+func planGroupNamed(model string) (provider.Group, []provider.Member, bool) {
+	if !strings.HasPrefix(model, provider.GroupPrefix) {
+		ref, ok := provider.GroupFor(model)
+		if !ok {
+			return provider.Group{}, nil, false
+		}
+		model = ref
+	}
+	return provider.FindGroup(model)
+}
+
+// remotePlanOf is pl, g's plan, as another magpie is told it: its keys
+// and accounts counted under the member each serves, nothing of whose.
+func remotePlanOf(g provider.Group, ms []provider.Member, pl GroupPlan) RemotePlan {
+	out := RemotePlan{ID: g.ID, Ref: g.Ref(), Name: g.Name, Routing: g.Routing, Members: []RemotePlanMember{}}
+	for _, sub := range groupRef(g, ms).Subs {
+		out.Subs = append(out.Subs, RemotePlanSub{ID: sub.ID, Name: sub.Name, Routing: sub.Routing, In: sub.In})
+	}
+	at := map[string]int{}
+	add := func(row PlanRow, ready bool) {
+		w := row.Weighed
+		kind := w.Kind
+		if kind != "account" && kind != "key" {
+			kind = "provider"
+		}
+		k := strings.Join([]string{strings.Join(w.Via, ">"), w.Provider, w.Model, w.Fixed, kind, boolKey(w.Fallback)}, "\x00")
+		i, seen := at[k]
+		if !seen {
+			if len(out.Members) >= remotePlanMax {
+				return
+			}
+			i = len(out.Members)
+			at[k] = i
+			out.Members = append(out.Members, RemotePlanMember{Provider: w.Provider, Name: w.Name, Icon: w.Icon, Preset: w.Preset,
+				Model: w.Model, Fixed: w.Fixed, Kind: kind, Fallback: w.Fallback, Via: slices.Clone(w.Via)})
+		}
+		out.Members[i].N++
+		if ready {
+			out.Members[i].Ready++
+		}
+	}
+	for _, row := range pl.Rows {
+		add(row, row.Rest == nil && !row.Paused)
+	}
+	for _, row := range pl.Out {
+		add(row, false)
+	}
+	return out
+}
+
+func boolKey(b bool) string {
+	if b {
+		return "1"
+	}
+	return ""
+}

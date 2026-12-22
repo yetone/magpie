@@ -1839,6 +1839,39 @@ decision requests don't. `TestRemoteMagpieRouteThere`,
 `TestRouteHeaderOnlyToMagpie`, `TestRemoteMagpieRouteOlder` and
 `TestAskRemoteRoute`; `routing-remote-there.test.cjs`.
 
+`GET /v1/magpie/plan?model=<group>` (`provider.RemotePlanPath`) tells a
+routing group as another magpie may see it, for the Routing stage to hang
+under a member that is this magpie's group (enocxzlw on X again: the stage
+drew such a member as one leaf). It answers `PlanGroup`, dry, folded by
+`remotePlanOf` in [`remote_plan.go`](../../internal/gateway/remote_plan.go):
+the group's id, ref, name and routing, the groups in it (`subs`) and each
+member's provider, name, icon, model, fixed effort, kind, fallback and `via`,
+with `n` (how many accounts or keys serve it) and `ready` (how many of them
+a request would go to now), 64 members at most. Never a `Who`, `User`, an
+account's label or a key: a member pinned to an account is told as its
+provider's model. A bare model id resolves as a request for it would
+(`GroupFor`). It is guarded as every `/v1/magpie/` route is (`sharedWith`,
+in `keyModelRoutes`, refused to a read-only key); a key held to a budget,
+models or accounts is refused with `KeyHeldCode` (`heldRefused`), and a
+group bound to other keys (`groupBarred`), a provider's model or an unknown
+group is 404, as an older magpie answers too. The asking magpie reads it
+through `GET /api/gateway/remote-plan?provider=&model=&key=&fresh=`
+(`provider.RemotePlan`) with the key its last try there went with
+(`Try.Remote.Key`), else the provider's first. A read is kept a minute
+(`remotePlanFor`), a failed one 30 seconds (`remotePlanMiss`), and is
+shared by those asking at once; `fresh=1` reads again once the kept read
+is 10 seconds old (`remotePlanFresh`), which the page asks only when the
+member that answered there (`X-Magpie-Model`) isn't in the plan. A 404,
+400, a body without `members` or any other failure is unknown, and the
+stage draws the leaf as before. The page keeps its own copy as long
+(`farPlans` in plugins/routing/client.js), so a redraw asks nothing;
+`farLines` hangs the lines under the seat as a group in the group is
+drawn, its heading folding them (`far\n<provider>\n<model>` in the
+stage's open state), and `farLight` lights the member that answered and
+the way down to it while the seat is lit. `TestRemoteMagpiePlanThere`,
+`TestRemoteMagpiePlanKept`, `TestRemotePlanKeptAndShared`;
+`routing-remote-plan.test.cjs`.
+
 `POST /v1/magpie/agents/report` (`provider.RemoteAgentReportPath`) takes
 another computer's agents for this gateway's Agents page (#8318, phase 2;
 AGI_on_the_way on X, wangtx-wtx). The other computer's magpie posts it
@@ -3202,6 +3235,7 @@ told its own calls and limit alone:
 | `GET /v1/magpie/quotas[?kept=1[&holds=0]]` | each subscription's windows, each card with its account's `pin` when one account is known to be it (#9883); `kept=1` without asking a vendor, `holds=0` without each window's whole (the status lines) |
 | `GET /v1/magpie/quotas/history?days=&provider=&user=` | what was left of each window over time (45 days at most) |
 | `GET /v1/magpie/route?id=&at=` | one route by its id, for the Routing page of the magpie that sent it (Remote magpie APIs, above); a held key only its own, with no account |
+| `GET /v1/magpie/plan?model=` | a routing group's members, routing and how many accounts or keys serve each, never whose, for another magpie's Routing stage (Remote magpie APIs, above); refused to a held key |
 | `GET /v1/magpie/limit` | the key's limits and its issuer's (`limited`, `limit`, `limits`, `issuerLimits`), its `expires`; a held key's `heldTo`, `models`, `quotas` and `quotaProviders`; `full` for a caller that may use all of magpie |
 | `GET`/`POST /v1/magpie/statusline[?format=json]` | Claude Code's status line, as text or JSON, of the cards `scopeQuotas` tells the key |
 | `GET /v1/magpie/concurrency` | requests in flight per account |

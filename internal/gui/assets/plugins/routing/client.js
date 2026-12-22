@@ -3096,6 +3096,12 @@ function routingPage(part) {
       const up = f?.open ? f : row.up && subs.get(row.up), a = b(row.li);
       sets.push([row.wire, up ? fromSub(up, a) : fromHub(a)]);
     }
+    // a Remote magpie's own routing: each line from the one over it, the
+    // first from its seat
+    for (const f of fars.values()) for (const x of f.nodes.values()) {
+      const up = x.up ? x.up.li : f.up;
+      sets.push([x.wire, x.li.isConnected && (up.isConnected || gapOf.has(up)) ? fromSub({ li: up }, b(x.li)) : null]);
+    }
     // set after this frame: the keys not drawn changing size resize the
     // stage, which in its own ResizeObserver WebKit reports as a loop
     if (rowH && list.style.getPropertyValue("--rt-row") !== rowH + "px") requestAnimationFrame(() => list.style.setProperty("--rt-row", rowH + "px"));
@@ -3744,6 +3750,174 @@ function routingPage(part) {
     else rebuild(rs, false);
     builtFrom = from(); // as built: rebuild takes cur from the routes
   }
+  // The routing behind a Remote magpie (enocxzlw on X: 我希望这个图也能
+  //体现出 remote magpie 背后的路由): a seat that is another magpie's
+  // model, a routing group there, has that group hung under it, read from
+  // that magpie (GET /v1/magpie/plan, with the key the seat sends; the
+  // gateway's remote_plan.go): its routing, the groups in it and each
+  // member with how many accounts or keys serve it, never whose. The
+  // read is kept here FAR_FOR, and asked again sooner (FAR_FRESH) only
+  // when a member answered there that it doesn't have. Unknown (a read
+  // failing, an older magpie, a key told nothing) the seat is a leaf as
+  // before. Its lines are headings' (rt-sub), read-only but the group's
+  // own, which folds as a group in the group does.
+  const FAR_FOR = 60_000, FAR_FRESH = 10_000;
+  const farPlans = new Map(); // provider\nmodel → { plan, at, reading }
+  const fars = new Map();     // provider\nmodel → { k, up, upWire, head, nodes: key → { li, wire, up, m }, open, pk }
+  const farOf = (w) => w && w.preset === "remote-magpie" && w.kind !== "account" && w.model ? w.provider + "\n" + w.model : "";
+  // the gateway key a seat's last try there went with (its fingerprint)
+  function farKey(rs, k) {
+    for (let i = rs.length - 1; i >= 0; i--) {
+      const r = rs[i];
+      for (let j = r.tries.length - 1; j >= 0; j--) { const tr = r.tries[j]; if (tr.remote?.key && farOf(tried(r, tr)) === k) return tr.remote.key; }
+    }
+    return "";
+  }
+  function farAsk(k, w, key, fresh) {
+    let s = farPlans.get(k);
+    if (s?.reading || s && Date.now() - s.at < (fresh ? FAR_FRESH : FAR_FOR)) return s?.plan || null;
+    if (!s) farPlans.set(k, s = { plan: null, at: 0 });
+    s.reading = true;
+    const q = { provider: w.provider, model: w.model, key: key || "" };
+    if (fresh) q.fresh = "1";
+    api("gateway/remote-plan?" + new URLSearchParams(q))
+      .then((j) => j?.plan && Array.isArray(j.plan.members) && j.plan.members.length ? j.plan : null, () => null)
+      .then((plan) => {
+        const was = JSON.stringify(s.plan);
+        s.plan = plan;
+        s.at = Date.now();
+        s.reading = false;
+        if (JSON.stringify(plan) === was || !shown()) return;
+        s.late = !was || was === "null";
+        const rs = staged();
+        if (rs.length) steady(() => rebuild(rs, false));
+        render();
+      });
+    return s.plan;
+  }
+  function farLi(f, key, cls, up) {
+    let x = f.nodes.get(key);
+    if (!x) {
+      x = { li: el("li", ("rt-sub rt-far " + cls).trim()), wire: path(), key, sig: "" };
+      // read after the seat was drawn: its lines come in, once (a node
+      // moved in the list would play it again)
+      if (f.late) {
+        x.li.classList.add("in");
+        x.li.addEventListener("animationend", () => x.li.classList.remove("in"), { once: true });
+      }
+      f.nodes.set(key, x);
+    }
+    x.up = up;
+    f.want.add(key);
+    return x;
+  }
+  // farLines: the lines of k's plan under up (a row or a fold), at depth d
+  function farLines(k, w, up, upWire, d, rs) {
+    const plan = farAsk(k, w, farKey(rs, k), false);
+    let f = fars.get(k);
+    if (!plan) { if (f) farGone(f); return []; }
+    if (!f) fars.set(k, f = { k, nodes: new Map(), pk: "far\n" + k });
+    f.up = up;
+    f.upWire = upWire;
+    f.want = new Set();
+    const st = farPlans.get(k);
+    f.late = st.late && !still();
+    st.late = false;
+    const out = [];
+    const h = farLi(f, "", "rt-farhead", null);
+    if (!h.sig) {
+      h.name = el("b");
+      h.id = el("code", "mdl");
+      h.n = el("span", "n");
+      h.mode = el("i");
+      const chev = el("span", "chev");
+      chev.append(svg(CHEV, 12, 1.7));
+      h.li.append(svg(FAN, 14, 1.5), h.name, h.id, h.n, h.mode, chev);
+      h.li.tabIndex = 0;
+      h.li.setAttribute("role", "button");
+      const flip = () => { keepOpen(f.pk, !f.open); const rs = staged(); if (rs.length) steady(() => rebuild(rs, false)); render(); };
+      h.li.onclick = flip;
+      h.li.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } };
+      h.sig = "made";
+    }
+    h.li.style.setProperty("--depth", d);
+    setText(h.name, plan.name || plan.id || "");
+    setText(h.id, plan.ref || "group/" + plan.id);
+    setText(h.mode, t(modeOf(plan.routing || "")[0]));
+    f.head = h;
+    const hs = { li: h.li, rules: "" };
+    shut(hs, isOpen(f.pk, openTo ? true : plan.members.length < LONG), "Fold this group into one row", "Show what this group routes to");
+    f.open = hs.open;
+    setText(h.n, f.open ? "" : t(plan.members.length === 1 ? "one on" : "{n} on", { n: plan.members.length }));
+    out.push(h.li);
+    if (f.open) {
+      const subs = new Map((plan.subs || []).map((x) => [x.id, x]));
+      for (const m of plan.members) {
+        const via = Array.isArray(m.via) ? m.via : [];
+        let upNode = h;
+        for (let i = 0; i < via.length; i++) {
+          const key = "s\u0000" + via.slice(0, i + 1).join(">"), sub = subs.get(via[i]) || { id: via[i] };
+          const had = f.want.has(key), x = farLi(f, key, "", upNode);
+          if (!had) {
+            const sig = JSON.stringify([sub.name, sub.id, sub.routing]);
+            if (x.sig !== sig) {
+              x.sig = sig;
+              x.li.replaceChildren(svg(FAN, 14, 1.5), el("b", "", sub.name || sub.id), el("i", "", t(modeOf(sub.routing || "")[0])));
+            }
+            x.li.style.setProperty("--depth", d + 1 + i);
+            out.push(x.li);
+          }
+          upNode = x;
+        }
+        const key = "m\u0000" + [via.join(">"), m.provider, m.model, m.fixed || "", m.kind, m.fallback ? 1 : 0].join("\u0000");
+        if (f.want.has(key)) continue;
+        const x = farLi(f, key, "", upNode);
+        x.m = m;
+        const n = m.n > 0 ? m.n : 0;
+        const count = m.kind === "account" ? t(n === 1 ? "1 account" : "{n} accounts", { n })
+          : m.kind === "key" && n > 1 ? t("{n} keys", { n }) : "";
+        const sig = JSON.stringify([m.icon, m.preset, m.name, m.provider, m.model, m.fixed, count, m.fallback]);
+        if (x.sig !== sig) {
+          x.sig = sig;
+          x.li.replaceChildren(icon(m.icon || m.preset || "generic"), el("b", "", m.name || m.provider), el("code", "mdl", m.fixed ? m.model + ":" + m.fixed : m.model),
+            el("span", "n", count), ...(m.fallback ? [el("small", "fb", t("fallback"))] : []));
+        }
+        x.li.classList.toggle("rest", !(m.ready > 0));
+        x.li.style.setProperty("--depth", d + 1 + via.length);
+        out.push(x.li);
+      }
+    }
+    for (const [key, x] of f.nodes) if (!f.want.has(key)) { x.li.remove(); x.wire.remove(); f.nodes.delete(key); }
+    return out;
+  }
+  function farGone(f) {
+    for (const x of f.nodes.values()) { x.li.remove(); x.wire.remove(); }
+    fars.delete(f.k);
+  }
+  // farLight lights the member that answered there (or last tried, as its
+  // reply named it, X-Magpie-Model) while the seat over it is lit, and
+  // the headings on the way down to it; a member the plan doesn't have
+  // asks the plan again
+  function farLight(f, rs) {
+    const on = f.up.classList.contains("on"), now = f.up.classList.contains("now");
+    let said = "", w = null;
+    if (on) {
+      for (let i = rs.length - 1; i >= 0 && !said; i--) {
+        const r = rs[i];
+        for (let j = r.tries.length - 1; j >= 0; j--) { const tr = r.tries[j], x = tried(r, tr); if (tr.remote?.model && farOf(x) === f.k) { said = tr.remote.model; w = x; break; } }
+      }
+    }
+    const hit = said ? [...f.nodes.values()].find((x) => x.m && x.m.provider + "/" + x.m.model === said) : null;
+    if (said && !hit && f.open) farAsk(f.k, w, farKey(rs, f.k), true);
+    const lit = new Set();
+    for (let x = hit; x; x = x.up) lit.add(x);
+    if (said && !f.open) lit.add(f.head);
+    for (const x of f.nodes.values()) {
+      const l = lit.has(x);
+      lightRow(x.li, x.wire, l, l && now);
+      tint(x.wire, l ? f.upWire : null);
+    }
+  }
   function rebuild(rs, force) {
     // live, the request the card tells of stays (told), not the newest staged
     const stay = pinned || (!rp && !day && cur && src().get(cur.id)) || rs[rs.length - 1];
@@ -3755,6 +3929,7 @@ function routingPage(part) {
       subs.clear();
       for (const f of folds.values()) f.wire.remove();
       folds.clear();
+      for (const f of fars.values()) farGone(f);
       list.replaceChildren();
       for (const a of agents.values()) a.wire.remove();
       agents.clear();
@@ -3900,6 +4075,14 @@ function routingPage(part) {
     const els = [], want = new Set(), infos = rs.flatMap((r) => r.group?.subs || []);
     const elWay = []; // the route each of els is under, null for a route's own heading
     const add = (e, w) => { els.push(e); elWay.push(w); };
+    // a Remote magpie's own routing hangs under its seat, once a model
+    const farsHung = new Set();
+    const hang = (li, wire, w, d, way) => {
+      const k = farOf(w);
+      if (!k || farsHung.has(k)) return;
+      farsHung.add(k);
+      for (const e of farLines(k, w, li, wire, d, rs)) add(e, way);
+    };
     for (const id of ids) {
       const row = rows.get(id), via = row.path, f = foldOf.get(id);
       row.fold = f ? f.key : null;
@@ -3932,10 +4115,12 @@ function routingPage(part) {
           f.li.style.setProperty("--depth", via.length);
           add(f.li, wayAt.get(id));
         }
-        if (!f.open) continue;
+        if (!f.open) { hang(f.li, f.wire, row.w, via.length + 1, wayAt.get(id)); continue; }
       }
       add(row.li, wayAt.get(id));
+      hang(row.li, row.wire, row.w, via.length + (f ? 1 : 0) + 1, wayAt.get(id));
     }
+    for (const f of [...fars.values()]) if (!farsHung.has(f.k)) farGone(f);
     for (const [k, s] of subs) if (!want.has(k)) { s.li.remove(); s.wire.remove(); subs.delete(k); }
     for (const [k, f] of folds) if (!want.has("\u0001" + k)) { f.li.remove(); f.wire.remove(); folds.delete(k); }
     jumpMarks();
@@ -4671,6 +4856,7 @@ function routingPage(part) {
       lightRow(s.li, s.wire, !!lit, ms.some((row) => row.li.classList.contains("now")));
       tint(s.wire, lit?.wire);
     }
+    for (const f of fars.values()) farLight(f, rs);
     for (const [id, a] of agents) a.wire.classList.toggle("live", busy.has(id));
     // a line come to a card holding no room for it while requests are
     // under way: every card takes a line's room with it, at once. Held

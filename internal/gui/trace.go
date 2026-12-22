@@ -657,6 +657,28 @@ func traceRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(rw, map[string]any{"route": route})
 	})
+	// a Remote magpie's routing group, for the stage to hang under its
+	// leaf (provider.RemotePlan, kept a while; enocxzlw on X): an error
+	// says it is unknown, and the leaf is drawn as it was
+	mux.HandleFunc("GET /api/gateway/remote-plan", func(rw http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		model := strings.TrimSpace(q.Get("model"))
+		if model == "" || len(model) > 512 {
+			http.Error(rw, "invalid model", http.StatusBadRequest)
+			return
+		}
+		p, err := provider.Find(q.Get("provider"))
+		if err != nil || p == nil || !p.IsRemoteMagpie() {
+			http.Error(rw, "no such remote magpie", http.StatusNotFound)
+			return
+		}
+		plan, err := provider.RemotePlan(r.Context(), *p, q.Get("key"), model, q.Get("fresh") == "1")
+		if err != nil {
+			writeJSON(rw, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(rw, map[string]any{"plan": plan})
+	})
 	mux.HandleFunc("GET /api/gateway/trace", func(rw http.ResponseWriter, r *http.Request) {
 		gw := served.Load()
 		out := traceJSON{TraceState: gateway.TraceState{Routes: []gateway.Route{}}, Mine: gw != nil}
