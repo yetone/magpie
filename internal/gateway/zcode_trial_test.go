@@ -57,6 +57,8 @@ func TestZCodeTrialRefusalRestsTheTrialAlone(t *testing.T) {
 		{"trial rested, 0.1.48's words", "zcode", "GLM-5.3-Trial", zcodeTrialRested048, 429, true, true},
 		{"account quota", "zcode", "GLM-5.3", `{"error":{"type":"rate_limit_error","message":"quota exhausted"}}`, 429, false, true},
 		{"account quota 400", "zcode", "GLM-5.3", `{"error":{"type":"invalid_request_error","message":"quota exhausted for this account"}}`, 400, false, true},
+		// the key refused signs the account out (a167ad0ade): its 401
+		// rests nothing, and the account is asked only after the others
 		{"account key", "zcode", "GLM-5.3", `{"error":{"message":"invalid api key"}}`, 401, false, true},
 		{"another trial named", "zcode", "GLM-5.3-Flash-Trial", zcodeTrialEnded, 400, false, true},
 		{"spent names another", "zcode", "GLM-5.3-Flash-Trial", zcodeTrialSpent, 429, true, true},
@@ -137,6 +139,27 @@ func TestZCodeTrialRefusalRestsTheTrialAlone(t *testing.T) {
 				t.Fatalf("trial request: %d %s", code, body)
 			}
 			tries := s.trace.routes[len(s.trace.routes)-1].Tries
+			if tc.status == 401 {
+				if len(tries) != 2 || tries[0].Status != 401 || tries[0].Fail != "auth" || tries[0].Rest != nil {
+					t.Fatalf("signed-out request tries: %+v", tries)
+				}
+				if _, ok := restOf(c.restKey()); ok {
+					t.Fatal("the signed-out account rests")
+				}
+				if now, err := provider.Find(tc.vendor); err != nil || !provider.SignedOut()(*now) {
+					t.Fatal("the account the key was refused for isn't signed out")
+				}
+				// the account's own GLM-5.3 goes to the other provider first
+				if code, body := postAs(t, s, "", `{"model":"group/s","messages":[{"role":"user","content":"hi"}]}`); code != 200 {
+					t.Fatalf("GLM-5.3 request: %d %s", code, body)
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				if b.n != 2 || len(asked) != 1 {
+					t.Fatalf("signed out, the account was asked first again: asked %v, the other provider %d times", asked, b.n)
+				}
+				return
+			}
 			if len(tries) != 2 || tries[0].Status != tc.status || tries[0].Rest == nil {
 				t.Fatalf("trial request tries: %+v", tries)
 			}
