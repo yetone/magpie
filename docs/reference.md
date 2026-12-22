@@ -2676,7 +2676,9 @@ each of these groups ordered by the share used.
   the most at its reset first.
 - **In turn**: each turn of a conversation goes to the next account. A new
   conversation goes to the account the fewest other conversations of the
-  last 30 minutes are on. An account with any window used up (its week as
+  last 30 minutes are on. On DeepSeek's own API, which keeps a prompt
+  cache for hours, a conversation with Stays on Auto stays on its key while
+  its cache is warm (an hour since its last answer) and goes round after. An account with any window used up (its week as
   much as its 5 hours) is passed over while another has room, under every
   routing; alone, or with every one used up, it is still asked.
 - **Least used first**: the lowest share used first; then the account

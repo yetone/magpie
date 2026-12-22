@@ -104,6 +104,20 @@ func coldAfter(p provider.Provider) time.Duration {
 	return cacheCold
 }
 
+// cacheOutlastsTurns says p's vendor documents keeping a prompt cache
+// unread for hours, so In turn, which goes round at each message the user
+// sends, keeps a conversation where its cache is until it goes cold
+// (coldAfter): DeepSeek's own API, whose context caching guide
+// (api-docs.deepseek.com/guides/kv_cache, read 12-22) clears an unused
+// cache "usually within a few hours to a few days". Not the ChatGPT
+// backend, whose hour (chatGPTCold) was measured, not documented, on a
+// plan whose allowance In turn is picked to spread, nor Anthropic's hour,
+// which the agent asks for one write at a time (hourCache): there In turn
+// goes round as the user picked it to.
+func cacheOutlastsTurns(p provider.Provider) bool {
+	return p.VendorHost() == deepseekHost
+}
+
 // Affinity is what the trace tells of a request's conversation and whether
 // it stayed with who answered it last.
 type Affinity struct {
@@ -1137,6 +1151,17 @@ func affineAt(key, scope, mode string, rotate, spread, inOrder, hoursOver bool, 
 		a.Why = "session"
 	case a.Within:
 		a.Why = "turn"
+	case rotate && mode == "" && cacheOutlastsTurns(cs[at].p) && st.cacheRead+st.cacheWrite >= cacheWorth && time.Since(st.at) <= coldAfter(cs[at].p):
+		// In turn sends each message the user sends to the next key, a
+		// move costing what the vendor cached. DeepSeek's own API keeps
+		// an unused cache for hours, so going round there sent the whole
+		// conversation again uncached at every turn while the last key
+		// still held it (danuonuo365 on X: the key changed after one
+		// turn, inside five minutes, and the cache was lost each time).
+		// With Stays on Auto, a DeepSeek conversation stays while its
+		// cache is warm and goes round once it is cold; every other
+		// vendor, and Within a turn, Session and Off, go round as before
+		a.Why = "cache"
 	case mode == provider.AffinityTurn, rotate:
 		a.Why = "new-turn"
 	case st.cacheRead+st.cacheWrite < cacheWorth:
