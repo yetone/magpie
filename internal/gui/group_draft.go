@@ -19,7 +19,22 @@ import (
 // magpie serves, as magpie's own work (routed, masked and counted). A
 // test sets it to a fake.
 var draftAsk = func(ctx context.Context, model, system, user string) (string, error) {
-	return completeAs(served.Load(), gateway.OwnAgent, gateway.GroupDraftAgent, ctx, model, "", system, user)
+	return completeAs(served.Load(), gateway.OwnAgent, gateway.GroupDraftAgent, ctx, model, settings.Shared().GroupDraftEffort, system, user)
+}
+
+// draftEfforts are the reasoning levels of the model that drafts groups
+// now, and the one it is asked at when one is picked (GroupDraftEffort
+// fitted to them), for its pickers to offer: s's pick when magpie finds
+// it, else auto, Automatic's.
+func draftEfforts(s settings.Settings, auto string) ([]string, string) {
+	m := auto
+	if s.GroupDraft != "" && pickFound(s.GroupDraft) {
+		m = s.GroupDraft
+	}
+	if m == "" {
+		return nil, ""
+	}
+	return gateway.ModelEfforts(m), gateway.SideEffort(m, s.GroupDraftEffort)
 }
 
 // draftModel is the model a group is drafted with: the one the user

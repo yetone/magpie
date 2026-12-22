@@ -81,6 +81,9 @@ function groupDraftRow(s, keep) {
     ...models.map(modelOpt)],
   onPick: (id) => { if (id !== v) savePrefs({ ...keep, groupDraft: id }); } }, b, ev);
   val.append(b);
+  // how hard it thinks as it drafts (chen on Discord)
+  sideEffortChip(val, s.groupDraftEfforts, s.groupDraftEffort || "", s.groupDraftEffortNow, "group-draft-effort",
+    "thinking off", (e) => savePrefs({ ...keep, groupDraftEffort: e }));
   r.append(who, val);
   return r;
 }

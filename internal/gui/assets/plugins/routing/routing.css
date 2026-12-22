@@ -1791,8 +1791,11 @@ li.rt-gsmart-ghost { position: absolute; box-sizing: border-box; margin: 0; list
 .rt-gsmart .acts .grow { flex: 1; }
 /* the model it was drafted with, a click picks another (draftBy) */
 .rt-gsmart-by { display: inline-flex; align-items: center; gap: 4px; min-width: 0; margin-left: -7px; font-size: 12px; color: var(--muted); }
-.rt-gsmart-by span { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
-.rt-gsmart-by svg { flex: none; }
+.rt-gsmart-by span, .rt-gsmart-effort span { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.rt-gsmart-by svg, .rt-gsmart-effort svg { flex: none; }
+/* how hard the drafting model thinks, beside it (draftEffortBy): the
+   model gives way first */
+.rt-gsmart-effort { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 12px; color: var(--muted); }
 .rt-gsmart-missing { color: var(--red); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
 /* what the draft under way is doing, and for how long */
 .rt-gsmart-busy { display: inline-flex; align-items: center; gap: 7px; flex: 0 1 auto; min-width: 0; font-size: 12px; color: var(--muted); white-space: nowrap; }

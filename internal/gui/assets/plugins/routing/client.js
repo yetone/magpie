@@ -11528,7 +11528,45 @@ function routingPage(part) {
   // Advanced's Group drafting (settings.GroupDraft), kept for every draft
   // after, and the last ask is drafted again with it
   function draftBy(g, d) {
-    return drafterButton(t("Drafted by {m}", { m: memberLabel(g, d.model) }), d.missing ? "" : d.picked || "", d.auto, (v) => pickDrafter(v, d));
+    const at = el("span", "rt-gsmart-drafted");
+    at.style.display = "contents";
+    at.append(drafterButton(t("Drafted by {m}", { m: memberLabel(g, d.model) }), d.missing ? "" : d.picked || "", d.auto, (v) => pickDrafter(v, d)));
+    const lvl = draftEffortBy(d);
+    if (lvl) at.append(lvl);
+    return at;
+  }
+  // draftEffortBy: how hard the model that drafts thinks (chen on
+  // Discord: Smart create took a model and no level), Settings' Group
+  // drafting level (settings.GroupDraftEffort) beside its model. Picked
+  // in a draft (d), the last ask is drafted again at it. Nothing shown
+  // for a model whose levels aren't known
+  function draftEffortBy(d) {
+    const levels = prefs?.groupDraftEfforts;
+    if (!levels?.length) return null;
+    const saved = prefs.groupDraftEffort || "", shown = saved ? prefs.groupDraftEffortNow || saved : "";
+    const b = el("button", "text rt-gsmart-effort");
+    b.type = "button";
+    menuOpener(b);
+    b.title = t("How hard this model thinks");
+    b.append(el("span", "", t("Thinking") + ": " + (shown ? t(shown) : t("Default"))), svg(CHEV, 11, 1.6));
+    b.onclick = (e) => {
+      e.stopPropagation();
+      if (b.classList.contains("open")) return closeProtoMenu();
+      openProtoMenu(b, [{ v: "", name: "Default", note: "thinking off" }, ...levels.map((l) => ({ v: l, name: l, note: "" }))], shown,
+        (v) => pickDraftEffort(v, d, b), "Thinking", "side-effort-menu");
+    };
+    return b;
+  }
+  async function pickDraftEffort(v, d, b) {
+    try { if (!prefs) await loadSettings(); } catch (e) { return status(e.message, "err"); }
+    if (v === (prefs.groupDraftEffort || "")) return;
+    await savePrefs({ ...prefsKeep(prefs), groupDraftEffort: v });
+    if ((prefs.groupDraftEffort || "") !== v) return; // the save failed, and said so
+    if (!d) return drafterAgain();
+    const again = gSmart?.draft === d && !gSmart.busy ? gSmart.again : null;
+    if (again) return askSmart(again.text, again.before);
+    const now = draftEffortBy(d);
+    if (now && b.isConnected) b.replaceWith(now);
   }
   // drafterPick: before anything is drafted, the model that will draft
   // it, which the same picker changes (YALLFM on X: Drafted by showed
@@ -11552,6 +11590,8 @@ function routingPage(part) {
     const pick = prefs.groupDraft || "", gone = !!pick && pick === prefs.groupDraftMissing, auto = prefs.translateAuto || "";
     const m = pick && !gone ? pick : auto;
     if (m) at.append(drafterButton(t("Drafts with {m}", { m: memberLabel({}, m) }), gone ? "" : pick, auto, (v) => pickDrafter(v, null)));
+    const lvl = m && draftEffortBy(null);
+    if (lvl) at.append(lvl);
     return at;
   }
   function drafterAgain() {
