@@ -103,6 +103,7 @@ func (s *Server) accountsList(w http.ResponseWriter, r *http.Request) {
 			rows = make(map[string]map[string]any, len(es))
 			for i, e := range es {
 				rows[e.ID] = rs.row(e, labels[i])
+				namedAsShown(rows[e.ID])
 			}
 		}
 	}

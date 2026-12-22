@@ -3294,7 +3294,7 @@ models are named `provider/model`.
   replies carry neither, nor a vendor's names for your organization or
   account (`Openai-Organization`, `Anthropic-Organization-Id`). Its
   `/v1/models` gives each model in the fields clients read alone (`id`,
-  `object`, `created`, `owned_by`, `display_name`, the window, reply
+  `object`, `created`, `owned_by`, `display_name` and `name`, the window, reply
   limit, reasoning levels, modalities, tools and `pricing`), without
   magpie's own (`magpie_label`, `magpie_via`, `native_endpoints`,
   `service_tiers` and the rest).
@@ -3332,7 +3332,7 @@ agents are offered of a provider with no picks), less a model the user
 keeps off that account and one on none of the provider's APIs. Each is
 asked as `<provider>/<id>`, offered to agents or not. `?models=full`
 gives the same models as `/v1/models`' rows instead of ids, built by the
-same code: `id` (`<provider>/<id>`), `display_name`, `reasoning_levels`,
+same code: `id` (`<provider>/<id>`), `display_name` and `name`, `reasoning_levels`,
 `context_window`, `max_output_tokens`, `modalities`, `pricing`,
 `magpie_label` and the rest. It is asked as
 `/v1/magpie/quotas` is: this machine, or another with a key of a gateway

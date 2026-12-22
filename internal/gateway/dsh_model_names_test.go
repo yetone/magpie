@@ -18,7 +18,8 @@ import (
 // of one name had the same name there (LeiWang_2000 on X, Kimi-K3.1-Pro of
 // WorkBuddy and of Qoder CN). With the provider left out of names, the two
 // keep theirs, and a model of a name of its own is plain. Another client
-// is told no name, and display_name stays the name alone.
+// is told the name alone, in display_name and in name the same
+// (namedAsShown).
 func TestDshDiscoveryNamesModelsApart(t *testing.T) {
 	fresh(t)
 	os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755)
@@ -60,8 +61,8 @@ func TestDshDiscoveryNamesModelsApart(t *testing.T) {
 		for _, m := range out.Data {
 			named[m.ID] = cmp.Or(m.Name, m.Display) // readListing's label()
 			plain[m.ID] = m.Display
-			if m.Name != "" && ua != dshUA {
-				t.Fatalf("%s told %s a name: %q", ua, m.ID, m.Name)
+			if ua != dshUA && m.Name != m.Display {
+				t.Fatalf("%s told %s a name %q, shown as %q", ua, m.ID, m.Name, m.Display)
 			}
 		}
 		return named, plain

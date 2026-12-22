@@ -35,7 +35,8 @@ import "net/http"
 //   - an agent's own fields, each set only for it: Claude Desktop's
 //     description, anthropic_family_tier, is_family_default and
 //     supports_1m; Cursor Private Inference's api_types and capabilities;
-//     DeepSeek Harness's name.
+//     DeepSeek Harness's name, which every other row with a display_name
+//     has the same (namedAsShown).
 var listedFields = map[string]bool{
 	"id": true, "object": true, "created": true, "owned_by": true,
 	"type": true, "display_name": true, "created_at": true, "max_input_tokens": true, "max_tokens": true,

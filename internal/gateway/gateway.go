@@ -2766,6 +2766,9 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 			data = append(data, m)
 		}
 	}
+	// each named as it is shown, for clients that read name
+	// (models_named.go)
+	namedAsShown(data...)
 	// a caller the gateway is shared with is told each in the fields
 	// clients read alone (models_told.go)
 	toldModels(r, data...)
@@ -2807,6 +2810,7 @@ func (s *Server) model(w http.ResponseWriter, r *http.Request) {
 				// by the alias it asked by, which it keeps what it reads
 				// under
 				o := scienceObject(e, provider.LabelsFor(ScienceID, []provider.Entry{e})[0])
+				namedAsShown(o)
 				toldModels(r, o)
 				writeJSON(w, 200, o)
 				return
@@ -2815,6 +2819,7 @@ func (s *Server) model(w http.ResponseWriter, r *http.Request) {
 			if name, ok := access.Caller(r.Context()).AliasOf(e.ID); ok {
 				o["id"] = name
 			}
+			namedAsShown(o)
 			toldModels(r, o)
 			writeJSON(w, 200, o)
 			return
@@ -2824,6 +2829,7 @@ func (s *Server) model(w http.ResponseWriter, r *http.Request) {
 	if provider.BareModelIDs() {
 		if e, ok := provider.BareEntry(shown, id); ok {
 			o := pricedModelObject(r, e)
+			namedAsShown(o)
 			toldModels(r, o)
 			writeJSON(w, 200, o)
 			return
@@ -2834,6 +2840,7 @@ func (s *Server) model(w http.ResponseWriter, r *http.Request) {
 	// that looks a model up by the id it was given found none and took
 	// it for gone (hanzai on Discord)
 	if o, ok := otherKindModel(r, id); ok {
+		namedAsShown(o)
 		toldModels(r, o)
 		writeJSON(w, 200, o)
 		return
