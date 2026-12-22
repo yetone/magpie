@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -1660,7 +1661,12 @@ func (st *callFile) codexCompact(i int) {
 	}
 }
 
-func hashHead(head string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(head))) }
+func hashHead(head string) string {
+	sum := sha256.Sum256([]byte(head))
+	var b [2 * sha256.Size]byte
+	hex.Encode(b[:], sum[:])
+	return string(b[:])
+}
 func sameHead(head string, hash digest, size int) bool {
 	return size >= 0 && len(head) >= size && headDigest(head[:size]) == hash
 }

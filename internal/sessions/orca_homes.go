@@ -44,7 +44,7 @@ func orcaUserData() string {
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(orcaAppData(runtime.GOOS, home), "orca")
+	return appdir.Join(orcaAppData(runtime.GOOS, home), "orca")
 }
 
 // orcaCodexDirs are the Codex homes Orca runs Codex in, those there.

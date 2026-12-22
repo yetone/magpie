@@ -1663,7 +1663,7 @@ var (
 )
 
 // CachePath is where the parses are kept between runs.
-func CachePath() string { return filepath.Join(filepath.Dir(catalog.CachePath()), "sessions.json") }
+func CachePath() string { return appdir.Join(filepath.Dir(catalog.CachePath()), "sessions.json") }
 
 // cacheVersion changes when a parse would come out differently, so the
 // parses kept by an older magpie are read again.

@@ -11,6 +11,7 @@ import (
 	"sort"
 	"sync"
 
+	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/sessions"
 )
 
@@ -44,7 +45,7 @@ var sourceDigestsDisk struct {
 var sourceDigestsHashed int
 
 func sourceDigestsPath() string {
-	return filepath.Join(filepath.Dir(sessions.CachePath()), "heat-digests.bin")
+	return appdir.Join(filepath.Dir(sessions.CachePath()), "heat-digests.bin")
 }
 
 const sourceDigestsMagic = "magpie-heat-digests-2\n"

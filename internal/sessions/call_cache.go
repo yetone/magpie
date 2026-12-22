@@ -6,6 +6,7 @@ package sessions
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -21,6 +22,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/magpie/internal/appdir"
 )
 
 // v3 persists Codex cumulative counters explicitly; v2 shards can contain
@@ -139,8 +142,10 @@ var callSwept time.Time
 
 const callSweepEvery = time.Minute
 
-func callCacheDir() string             { return filepath.Join(filepath.Dir(CachePath()), callCacheVersion) }
-func callCachePath(path string) string { return filepath.Join(callCacheDir(), hashHead(path)+".gob") }
+func callCacheDir() string { return appdir.Join(filepath.Dir(CachePath()), callCacheVersion) }
+func callCachePath(path string) string {
+	return callCacheDir() + string(filepath.Separator) + hashHead(path) + ".gob"
+}
 
 func resetCalls() {
 	forgetCallPacks()
@@ -231,27 +236,67 @@ func pruneCalls(files []file) {
 		return
 	}
 	// IO never holds the metadata lock. A grace period protects live writers.
-	shards := make(map[string]bool, len(files))
-	for _, f := range files {
-		shards[hashHead(f.path)+".gob"] = true
-	}
+	orphans, packs := unlistedShards(root, files)
 	// what a file gone on its own held stays in Usage (kept_gone.go)
-	hold := keepGone(root, on, shards)
-	sweepCallPacks(root, on, hold)
-	entries, _ := os.ReadDir(root)
-	for _, e := range entries {
-		if e.IsDir() || hold[e.Name()] {
+	hold := keepGone(root, on, orphans)
+	sweepCallPacks(root, on, packs, hold)
+	for _, name := range orphans {
+		if hold[name] {
 			continue
 		}
-		orphan := strings.HasSuffix(e.Name(), ".gob") && !shards[e.Name()] ||
-			strings.HasSuffix(e.Name(), ".rev") && !shards[strings.TrimSuffix(e.Name(), ".rev")+".gob"]
-		if strings.HasPrefix(e.Name(), "calls-") && strings.HasSuffix(e.Name(), ".tmp") {
-			if st, err := e.Info(); err == nil && time.Since(st.ModTime()) > time.Hour {
-				orphan = true
+		p := filepath.Join(root, name)
+		st, err := os.Lstat(p)
+		if err != nil || st.IsDir() || strings.HasSuffix(name, ".tmp") && time.Since(st.ModTime()) <= time.Hour {
+			continue
+		}
+		_ = os.Remove(p)
+	}
+}
+
+// unlistedShards reads the names in root once for the whole sweep: those
+// of shards and windows (.rev) no file of files names, with every write
+// left unfinished (calls-*.tmp), and the packs. The sweep read the folder
+// three times, sorted, and made a name for each session file, each minute
+// a page asks for calls: ~16k shards, nearly all of them listed (#2278).
+// A shard is known by the first half of the hash that names it.
+func unlistedShards(root string, files []file) (orphans, packs []string) {
+	d, err := os.Open(root)
+	if err != nil {
+		return nil, nil
+	}
+	defer d.Close()
+	listed := make(map[digest]struct{}, len(files))
+	var b []byte
+	for i := range files {
+		b = append(b[:0], files[i].path...)
+		sum := sha256.Sum256(b)
+		listed[digest(sum[:16])] = struct{}{}
+	}
+	for {
+		names, err := d.Readdirnames(1024)
+		for _, name := range names {
+			stem, ext := name, ""
+			if i := strings.LastIndexByte(name, '.'); i >= 0 {
+				stem, ext = name[:i], name[i:]
+			}
+			switch ext {
+			case ".gob", ".rev":
+				if len(stem) == 2*sha256.Size {
+					if _, ok := listed[parseDigest(stem)]; ok {
+						continue
+					}
+				}
+				orphans = append(orphans, name)
+			case ".tmp":
+				if strings.HasPrefix(name, "calls-") {
+					orphans = append(orphans, name)
+				}
+			case ".pack":
+				packs = append(packs, name)
 			}
 		}
-		if orphan {
-			_ = os.Remove(filepath.Join(root, e.Name()))
+		if err != nil || len(names) == 0 {
+			return orphans, packs
 		}
 	}
 }

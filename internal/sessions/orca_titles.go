@@ -94,7 +94,7 @@ func OrcaTitleDBPath() string {
 	if data == "" {
 		return ""
 	}
-	return filepath.Join(data, "agent-session-domain.db")
+	return appdir.Join(data, "agent-session-domain.db")
 }
 
 // orcaAppData is Electron's appData folder on goos, which Orca's userData
@@ -107,12 +107,12 @@ func orcaAppData(goos, home string) string {
 		}
 		return filepath.Join(home, "AppData", "Roaming")
 	case "darwin":
-		return filepath.Join(home, "Library", "Application Support")
+		return appdir.Join(appdir.Join(home, "Library"), "Application Support")
 	default:
 		if d := appdir.Getenv("XDG_CONFIG_HOME"); d != "" {
 			return d
 		}
-		return filepath.Join(home, ".config")
+		return appdir.Join(home, ".config")
 	}
 }
 
@@ -188,8 +188,12 @@ func orcaTitle(agent, id string) orcaName {
 	if bit == 0 || id == "" {
 		return orcaName{}
 	}
-	mask, path := orcaMask(), OrcaTitleDBPath()
-	if mask&bit == 0 || path == "" {
+	mask := orcaMask()
+	if mask&bit == 0 {
+		return orcaName{}
+	}
+	path := OrcaTitleDBPath()
+	if path == "" {
 		return orcaName{}
 	}
 	orcaTitles.Lock()
