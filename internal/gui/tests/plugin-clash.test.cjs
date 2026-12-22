@@ -195,6 +195,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const lines = [];
           for (let i = 0; i < 2; i++) {
             const clash = rows.nth(i).locator(".pm-clash");
+            // pluginclash.js is imported the first time a row has a clash
+            // line, and the rows are drawn again once it has come
+            await clash.first().waitFor();
             assert.equal(await clash.count(), 1, "one line for both providers");
             lines.push((await clash.innerText()).trim());
           }
