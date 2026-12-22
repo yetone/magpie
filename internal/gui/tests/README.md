@@ -3353,6 +3353,21 @@ WebKit; the API is faked, `MAGPIE_ASSETS` selects older assets to see it
 fail, and `ARTIFACT_DIR` keeps screenshots:
 node --test internal/gui/tests/plugin-readme-math.test.cjs
 
+`plugin-readme-mermaid.test.cjs` opens a plugin whose README has
+```mermaid diagrams (magpie-advanced-provider's own lines, then
+privacy-gate's flowchart and powercontext's sequence diagram) and checks
+each is drawn by Mermaid, which the page asks of magpie
+(`vendor/mermaid`) only then, once, and never of another host; a README
+with none loads nothing. Each is a picture of well-formed SVG with its
+labels as SVG text (edge labels, a `<br/>` as two lines), in the window's
+colours, light and dark; HTML and a `click` in a label neither run nor
+load, and a block Mermaid can't read keeps its source. A wide diagram
+scrolls inside its own box at 420px and never the page. All five
+languages at 980px (light) and 420px (dark), Chromium and WebKit; the API
+is faked, `MAGPIE_ASSETS` selects older assets to see it fail, and
+`ARTIFACT_DIR` keeps screenshots:
+node --test internal/gui/tests/plugin-readme-mermaid.test.cjs
+
 `lightweight.test.cjs` checks Settings → General's Lightweight mode row
 (#580): off for a user who never chose, On and Off saved as `lightweight`
 true and false without the page moving, another setting's save keeping the

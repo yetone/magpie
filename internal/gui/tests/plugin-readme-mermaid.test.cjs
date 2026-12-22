@@ -1,0 +1,207 @@
+// Run with Node's test runner and Playwright on the module path; see README.md.
+// A plugin's page showed a README's ```mermaid block as its source
+// (originalFactor's magpie-advanced-provider, 12-22). Its diagrams are now
+// drawn by Mermaid 11.17.2, which magpie serves itself (vendor/mermaid) and
+// the page loads only when a README has one: a README with none asks for
+// neither mdmermaid.js nor Mermaid, and nothing is asked of any other host.
+// Each is shown as a picture (an <img> of its SVG), so nothing a README
+// writes in one runs or loads. The README here is that plugin's own lines,
+// then privacy-gate's flowchart (edge labels, <br/> in a label, diamonds)
+// and powercontext's sequence diagram, as their READMEs have them, a block
+// with HTML and a click in it (words, and no link), and one Mermaid can't read, which keeps its
+// source. A diagram wider than the window fits it down to 60% and scrolls
+// inside its own box past that, never the page. In all five languages at
+// 980px (light) and 420px (dark) on Chromium and WebKit; MAGPIE_ASSETS
+// selects older assets to see it fail, BROWSER, LANGS and WIDTHS narrow a
+// run, ARTIFACT_DIR keeps screenshots.
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { test } = require("node:test");
+const { chromium, webkit } = require("playwright");
+
+const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
+const LANGS = (process.env.LANGS || "en,zh,zh-TW,ja,de").split(",");
+const WIDTHS = (process.env.WIDTHS || "980,420").split(",").map(Number);
+
+// magpie-advanced-provider's README (npm), lines 22 to 43, as written
+const advanced = "Magpie 的多供应商插件。长对话自动压缩，多个供应商统一配置。\n\n## 功能\n\n| | |\n| --- | --- |\n| 多协议 | OpenAI Responses、Chat Completions、Anthropic Messages |\n| 自动压缩 | 消息数超过上限时压缩上下文，长对话继续 |\n| 多供应商 | 模板复用、备用地址、密钥池、接管路由 |\n| 余额查询 | 按账号显示余额 |\n| 供应商签到 | 内置预设定时签到，也支持自定义代码与纯请求 cfsolve 求解 Turnstile / cf_clearance |\n| 配置方式 | 图形化配置页，或编辑 JSON |\n\n```mermaid\nflowchart LR\n    M[\"Magpie\"] --> P[\"高级供应商\"]\n    P --> R[\"OpenAI Responses\"]\n    P --> C[\"Chat Completions\"]\n    P --> A[\"Anthropic Messages\"]\n```\n\n> 仓库与包名：`magpie-advanced-provider`（原 `magpie-autocompact`）。状态目录仍为 `magpie-autocompact`，已有会话与签到状态保留。\n";
+// magpie-community/plugins: packages/privacy-gate's and
+// packages/powercontext's README, their diagrams as written
+const privacyGate = "```mermaid\nflowchart LR\n  A[\"agent request\"] --> B{\"onRequest<br/>inspect body\"}\n  B -->|no binary, no blob| P[\"pass to routing\"]\n  B -->|binary + local model| P\n  B -->|binary + fail| R[\"403: nothing sent\"]\n  B -->|binary + guide| G[\"replace binary parts<br/>with metadata + prompt\"]\n  G --> V{\"bounded re-scan<br/>no binary, no blob\"}\n  V -->|ok| P\n  V -->|not ok| R\n  P --> C[\"Magpie routing\"]\n  C --> D{\"onProvider<br/>provider-known check\"}\n  D -->|provider local| M[\"Magpie Privacy masking\"]\n  D -->|provider not local| X[\"blank content, text-only\"]\n  M --> L[\"provider\"]\n  X --> L\n```\n";
+const powerContext = "```mermaid\nsequenceDiagram\n    participant Client\n    participant Magpie\n    participant Plugin as PowerContext hook\n    participant PC as Standalone PowerContext\n    participant Model\n    Client->>Magpie: Request\n    Magpie->>Plugin: onRequest with host-derived origin\n    opt Server configured and recall origin allowed\n        Plugin->>PC: Resolve Scope, latest user turn, latest Handoff\n        PC-->>Plugin: Untrusted reference text\n        Plugin-->>Magpie: Context-enriched request\n    end\n    Magpie->>Model: One inference request\n    Model-->>Client: Live response through Magpie\n    Magpie--)Plugin: Completed response notification\n    opt Server configured, capture enabled and origin allowed\n        Plugin--)PC: Complete conversation Source\n        PC->>PC: Background Memory extraction\n    end\n    Note over PC: Future sessions can recall generated Memory\n```\n";
+
+const readme = advanced + "\n" + privacyGate + "\n" + powerContext +
+  "\nLabels are words, not markup:\n\n```mermaid\nflowchart TD\n  X[\"<img src=https://evil.test/x.png onerror=alert(1)>\"] --> Y(\"<script>alert(2)</script>\")\n  click X \"https://evil.test/\"\n```\n" +
+  "\nBroken:\n\n```mermaid\nflowchart LR\n  A -->\n```\n";
+
+const listings = [
+  { package: "magpie-advanced-provider", name: "高级供应商", icon: "", providers: [], community: false,
+    summary: { en: "Magpie 的多供应商插件。" }, npm: { version: "0.1.0", weekly: 3, license: "MIT", publisher: "originalFactor" } },
+  { package: "@magpie-community/opencode-zed-auth", name: "Zed", icon: "zed", providers: ["zed"], community: true,
+    summary: { en: "Claude, GPT, Gemini and Grok hosted by Zed, on your Zed plan." },
+    npm: { version: "0.1.0", weekly: 120, license: "MIT", repository: "https://github.com/magpie-community/plugins" } },
+];
+
+function server(lang, theme, asked) {
+  const market = () => ({ listings, state: { bun: true, bunVersion: "1.3.0", plugins: [] } });
+  return async (route) => {
+    const url = new URL(route.request().url());
+    asked.push(url.host + url.pathname);
+    const json = (data) => route.fulfill({ json: data });
+    if (url.host !== "magpie.test") return route.fulfill({ status: 404, body: "" });
+    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"${theme}",web:false};` });
+    if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
+    if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme } });
+    if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true }, plugins: [] });
+    if (url.pathname === "/api/groups") return json({ groups: [], pools: [] });
+    if (url.pathname === "/api/plugins/market" || url.pathname === "/api/plugins" || url.pathname === "/api/plugins/listings") { const m = market(); return json(url.pathname === "/api/plugins" ? m.state : url.pathname === "/api/plugins/listings" ? { listings: m.listings } : m); }
+    if (url.pathname === "/api/plugins/page") return json({ readme: url.searchParams.get("name") === "magpie-advanced-provider" ? readme : "# Zed\n\nNo diagram here:\n\n```js\nflowchart()\n```", updated: "2026-12-01T00:00:00Z" });
+    if (url.pathname.startsWith("/api/")) return json({});
+    if (!/^\/[\w./-]*$/.test(url.pathname)) return route.fulfill({ status: 404, body: "" });
+    const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
+    const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2" }[path.extname(file)];
+    try { await route.fulfill({ body: await fs.readFile(file), contentType }); } catch { await route.fulfill({ status: 404, body: "" }); }
+  };
+}
+
+async function open(page, pkg) {
+  await page.locator(`#view-plugins .pm-card[data-pkg="${pkg}"] .pm-sum`).click();
+  await page.locator("#modal .pm-detail .pm-readme .pm-md").waitFor();
+}
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(engine + ": a plugin's README draws its mermaid diagrams", { timeout: 600000 }, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const lang of LANGS) for (const width of WIDTHS) {
+      const theme = width < 600 ? "dark" : "light";
+      await t.test(`${lang} at ${width}px, ${theme}`, async () => {
+        const ctx = await browser.newContext({ viewport: { width, height: 820 }, reducedMotion: "reduce" });
+        try {
+          const page = await ctx.newPage();
+          page.setDefaultTimeout(15000);
+          page.setDefaultNavigationTimeout(60000);
+          const errors = [], asked = [], dialogs = [];
+          page.on("pageerror", (e) => errors.push(e.message));
+          page.on("dialog", (d) => { dialogs.push(d.message()); d.dismiss().catch(() => {}); });
+          await page.route("**/*", server(lang, theme, asked));
+          await page.goto("http://magpie.test/?view=plugins");
+
+          // no diagram, nothing loaded for it; another code block stays code
+          await open(page, "@magpie-community/opencode-zed-auth");
+          assert.match(await page.locator("#modal .pm-readme").innerText(), /flowchart\(\)/);
+          assert.equal(await page.locator("#modal .pm-readme .pm-mermaid, #modal .pm-readme .pm-diagram").count(), 0);
+          assert.deepEqual(asked.filter((u) => /mermaid/i.test(u)), [], "a README with no diagram loads no renderer");
+          await page.keyboard.press("Escape");
+          await page.locator("#modal .pm-detail").waitFor({ state: "detached" });
+
+          await open(page, "magpie-advanced-provider");
+          const md = page.locator("#modal .pm-readme .pm-md");
+          await page.waitForFunction(() => document.querySelectorAll("#modal .pm-readme .pm-diagram img").length >= 4, null, { timeout: 60000 });
+          const got = await md.evaluate((root) => {
+            const imgs = [...root.querySelectorAll(".pm-diagram img")];
+            const svgs = imgs.map((i) => decodeURIComponent(i.getAttribute("src").replace(/^data:image\/svg\+xml;charset=utf-8,/, "")));
+            const parse = (s) => new DOMParser().parseFromString(s, "image/svg+xml");
+            const text = (s) => [...parse(s).querySelectorAll("text, tspan")].map((e) => e.textContent).join(" | ");
+            return {
+              svg: imgs.map((i) => i.getAttribute("src").startsWith("data:image/svg+xml;")),
+              decoded: imgs.map((i) => i.complete && i.naturalWidth > 0),
+              xml: svgs.map((s) => !parse(s).querySelector("parsererror")),
+              words: svgs.map(text),
+              foreign: svgs.some((s) => /<foreignObject/i.test(s)),
+              // what could run, link or load: an element or attribute, not
+              // a label's words, which may spell one
+              active: svgs.flatMap((s) => [...parse(s).querySelectorAll("*")].flatMap((e) =>
+                [...(/^(script|a|image|foreignObject|iframe|object|embed|use)$/i.test(e.localName) ? [e.localName] : []),
+                  ...[...e.attributes].filter((a) => /^on|href$|^src$/i.test(a.localName)).map((a) => e.localName + "@" + a.name)])),
+              colours: svgs[0].toLowerCase(),
+              alt: imgs[0].alt,
+              left: [...root.querySelectorAll("pre")].map((p) => [p.className, p.textContent]),
+              order: [...root.children].map((e) => e.className || e.tagName.toLowerCase()).filter((c) => /pm-diagram|blockquote/.test(c)),
+              wide: { page: root.scrollWidth <= root.clientWidth + 1, box: imgs[1].parentElement.scrollWidth, room: imgs[1].parentElement.clientWidth, img: imgs[1].getBoundingClientRect().width, natural: imgs[1].naturalWidth },
+            };
+          });
+          assert.deepEqual(got.svg, [true, true, true, true], "each diagram is a picture of its SVG");
+          assert.deepEqual(got.decoded, [true, true, true, true], "each picture is drawn");
+          assert.deepEqual(got.xml, [true, true, true, true]);
+          assert.ok(!got.foreign, "labels are SVG text, not HTML");
+          assert.deepEqual(got.active, [], "nothing in a diagram runs, links or loads");
+          // HTML in a label is words (Mermaid's "strict" takes its handlers
+          // and scripts out first), never an element
+          assert.match(got.words[3], /<img src="https:\/\/evil\.test\/x\.png">/, got.words[3]);
+          assert.doesNotMatch(got.words[3], /onerror|alert/, got.words[3]);
+          for (const w of ["Magpie", "高级供应商", "OpenAI Responses", "Chat Completions", "Anthropic Messages"]) assert.ok(got.words[0].includes(w), w);
+          // edge labels, and a <br/> as two lines
+          for (const w of ["no binary, no blob", "binary + local model", "binary + guide", "replace binary parts", "with metadata + prompt", "provider not local"]) assert.ok(got.words[1].includes(w), w + " in " + got.words[1]);
+          assert.ok(!/<br/i.test(got.words[1]), "a <br/> is a line break");
+          for (const w of ["Client", "PowerContext hook", "Standalone PowerContext", "onRequest with host-derived origin", "Future sessions can recall generated Memory"]) assert.ok(got.words[2].includes(w), w);
+          assert.ok(got.alt.startsWith("flowchart LR"), "the picture's text is its source");
+          const [card2, fg] = theme === "dark" ? ["#1f1f23", "#ededf1"] : ["#f9f9fb", "#1c1c21"];
+          assert.ok(got.colours.includes(card2) && got.colours.includes(fg), "drawn in the window's own colours (" + theme + ")");
+          assert.deepEqual(got.left, [["pm-mermaid", "flowchart LR\n  A -->"]], "a block Mermaid can't read keeps its source");
+          assert.deepEqual(got.order.slice(0, 2), ["pm-diagram", "blockquote"], "the diagram stays where it was written");
+          assert.ok(got.wide.page, "the README never scrolls sideways");
+          assert.ok(got.wide.img >= got.wide.natural * 0.6 - 1, "a wide diagram is never under 60% of its size");
+          if (width < 600) assert.ok(got.wide.box > got.wide.room, "the wide diagram scrolls inside its own box");
+          const modal = await page.locator("#modal .pm-detail").evaluate((e) => e.scrollWidth <= e.clientWidth + 1);
+          assert.ok(modal, "the sheet never scrolls sideways");
+          // nothing Mermaid made was left in the page outside the README
+          assert.equal(await page.locator("body > [id^='dpm-mermaid-'], body > svg[id^='pm-mermaid-']").count(), 0);
+
+          // Mermaid came from magpie, once; nothing went to another host,
+          // and nothing a label held ran
+          assert.deepEqual(asked.filter((u) => !u.startsWith("magpie.test/")), []);
+          assert.equal(asked.filter((u) => u === "magpie.test/vendor/mermaid/mermaid.min.js").length, 1);
+          assert.deepEqual(dialogs, []);
+          assert.deepEqual(errors, []);
+          if (process.env.ARTIFACT_DIR) {
+            await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
+            await page.locator("#modal .pm-detail").screenshot({ path: path.join(process.env.ARTIFACT_DIR, `readme-mermaid-${engine}-${lang}-${width}.png`) });
+            const figs = page.locator("#modal .pm-readme .pm-diagram");
+            for (let i = 0; i < await figs.count(); i++) await figs.nth(i).screenshot({ path: path.join(process.env.ARTIFACT_DIR, `readme-mermaid-${engine}-${lang}-${width}-diagram${i + 1}.png`) });
+          }
+        } finally {
+          await ctx.close();
+        }
+      });
+    }
+  });
+}
+
+// Where Mermaid can't run (Safari 15.0 on macOS 12 can't parse its class
+// static blocks; old-webkit.test.cjs leaves it out for that), the README
+// shows each diagram's source, as before magpie drew any, and the rest of
+// the page is untouched.
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(engine + ": a diagram keeps its source where Mermaid can't run", { timeout: 120000 }, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const ctx = await browser.newContext({ viewport: { width: 980, height: 820 }, reducedMotion: "reduce" });
+    t.after(() => ctx.close());
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(15000);
+    const errors = [], asked = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const serve = server("en", "light", asked);
+    await page.route("**/*", (route) => new URL(route.request().url()).pathname === "/vendor/mermaid/mermaid.min.js"
+      ? (asked.push("magpie.test/vendor/mermaid/mermaid.min.js"), route.fulfill({ contentType: "text/javascript", body: "class A { static { (" }))
+      : serve(route));
+    await page.goto("http://magpie.test/?view=plugins");
+    await open(page, "magpie-advanced-provider");
+    await page.waitForFunction(() => window.mdMermaid);
+    await page.waitForFunction(() => document.querySelectorAll("#modal .pm-readme pre.pm-mermaid").length === 5);
+    // give it the time a draw takes: still the source
+    await page.waitForTimeout(500);
+    const got = await page.locator("#modal .pm-readme .pm-md").evaluate((root) => ({
+      pre: [...root.querySelectorAll("pre.pm-mermaid")].map((p) => p.textContent.split("\n")[0]),
+      drawn: root.querySelectorAll(".pm-diagram").length,
+      text: root.innerText,
+    }));
+    assert.deepEqual(got.pre, ["flowchart LR", "flowchart LR", "sequenceDiagram", "flowchart TD", "flowchart LR"]);
+    assert.equal(got.drawn, 0);
+    assert.match(got.text, /Anthropic Messages/);
+    assert.ok(errors.every((m) => /syntax|unexpected|expected/i.test(m)), errors.join("\n"));
+    assert.equal(asked.filter((u) => u === "magpie.test/vendor/mermaid/mermaid.min.js").length, 1);
+  });
+}

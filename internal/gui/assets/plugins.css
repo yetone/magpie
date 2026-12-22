@@ -455,6 +455,10 @@ body.window .pm-manual { --bleed-l: 16px; }
 .pm-md .pm-math { overflow-wrap: normal; }
 .pm-md .pm-math.display { display: block; overflow-x: auto; overflow-y: hidden; margin: 0 0 9px; padding: 2px 0; }
 .pm-md .pm-math math { font-size: 1.1em; }
+/* a diagram (mdmermaid.js): a picture of its own size, down to the
+   README's width, and scrolled when that would make it too small to read */
+.pm-md .pm-diagram { margin: 0 0 10px; overflow-x: auto; overflow-y: hidden; }
+.pm-md .pm-diagram img { display: block; max-width: 100%; height: auto; }
 .pm-table { overflow-x: auto; margin: 0 0 10px; }
 .pm-md table { border-collapse: collapse; font-size: 12px; }
 .pm-md th, .pm-md td { padding: 5px 9px; border: 1px solid var(--line-2); text-align: left; vertical-align: top; }

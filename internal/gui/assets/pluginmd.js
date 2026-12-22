@@ -9,6 +9,8 @@
 // only when a text has some; it is the source as written until then, and
 // stays so where it can't be drawn. A literal text has none: a rule's or
 // instructions' "$HOME/$USER" is a shell's.
+// A ```mermaid block is drawn the same way, by mdmermaid.js, as a picture;
+// a literal text keeps it as written.
 window.pluginMarkdown = function markdown(src, { literal = false } = {}) {
   const root = el("div", "pm-md");
   const math = !literal;
@@ -128,6 +130,8 @@ window.pluginMarkdown = function markdown(src, { literal = false } = {}) {
       i++;
       const pre = el("pre", "", "");
       pre.append(el("code", "", code.join("\n")));
+      // a diagram (```mermaid) is its source until mdmermaid.js draws it
+      if (math && /^\s*(`{3,}|~{3,})\s*mermaid\s*$/i.test(line) && code.join("").trim()) pre.className = "pm-mermaid";
       root.append(pre);
       continue;
     }
@@ -196,6 +200,7 @@ window.pluginMarkdown = function markdown(src, { literal = false } = {}) {
   }
   for (const p of root.querySelectorAll("p")) if (!p.textContent.trim()) p.remove();
   if (math && root.querySelector(".pm-math")) import("./mdmath.js").then(() => window.mdMath(root)).catch(() => {});
+  if (math && root.querySelector(".pm-mermaid")) import("./mdmermaid.js").then(() => window.mdMermaid(root)).catch(() => {});
   return root;
 };
 
