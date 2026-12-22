@@ -399,6 +399,13 @@ func codexDaemonCommand(ctx context.Context, home, verb string) (*exec.Cmd, erro
 	env := slices.DeleteFunc(codexDaemonEnv(os.Environ()), func(kv string) bool { return strings.HasPrefix(kv, "CODEX_HOME=") })
 	cmd.Env = append(env, "CODEX_HOME="+home)
 	cmd.Stdin = nil // os/exec reads it from the null device
+	// codex reads the folder it starts in before it moves to its own, and
+	// magpie's may be on a removable drive: on macOS the command, which runs
+	// as a process of its own, would wait there on a consent prompt
+	cmd.Dir = "/"
+	if fi, err := os.Stat(home); err == nil && fi.IsDir() {
+		cmd.Dir = home
+	}
 	return cmd, nil
 }
 

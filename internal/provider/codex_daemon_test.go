@@ -178,6 +178,7 @@ func fakeCodex(t *testing.T, exit int) (out string) {
 		"echo \"$@\" > '" + out + ".args'\n" +
 		"echo \"$CODEX_HOME\" > '" + out + ".home'\n" +
 		"echo \"$HTTPS_PROXY\" > '" + out + ".proxy'\n" +
+		"pwd -P > '" + out + ".cwd'\n" +
 		"if [ -p /dev/stdin ]; then echo pipe; else echo other; fi > '" + out + ".stdin'\n" +
 		"echo 'starting…'\n"
 	if exit != 0 {
@@ -229,11 +230,34 @@ func TestRestartCodexDaemon(t *testing.T) {
 	if got := read(".stdin"); got != "other" {
 		t.Errorf("stdin is a %s, want the null device", got)
 	}
+	// never in magpie's own folder, which may be on a removable drive; this
+	// CODEX_HOME isn't there, so the root
+	if got := read(".cwd"); got != "/" {
+		t.Errorf("ran in %q, want /", got)
+	}
 	codexDaemonMu.Lock()
 	left := codexDaemonLeft
 	codexDaemonMu.Unlock()
 	if left != (leftDaemon{}) {
 		t.Errorf("still noted after a restart: %+v", left)
+	}
+}
+
+// A daemon command runs in the CODEX_HOME it is for, never in magpie's own
+// folder: codex reads the folder it starts in, and on macOS a command that
+// answers for itself waits on a consent prompt nobody sees when that folder
+// is on a removable drive (a restart run from a folder on one hung so).
+func TestCodexDaemonCommandRunsInItsHome(t *testing.T) {
+	fakeCodex(t, 0)
+	home := t.TempDir()
+	for _, verb := range []string{"restart", "stop"} {
+		cmd, err := codexDaemonCommand(context.Background(), home, verb)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cmd.Dir != home {
+			t.Errorf("%s runs in %q, want %q", verb, cmd.Dir, home)
+		}
 	}
 }
 
