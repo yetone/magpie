@@ -64,6 +64,10 @@ test("a plugin's words are its own", () => {
     }
   };
   walk(repo);
+  // a vendor folder is left out by its name, not a substring of the path:
+  // vendorrows.js is magpie's own and says its words to the window
+  const read = (f) => texts.some(([p]) => p === path.join(repo, f));
+  assert.ok(read("internal/gui/assets/app.js") && read("internal/gui/assets/vendorrows.js") && !read("internal/gui/assets/vendor/mermaid/mermaid.min.js"), "the walk reads magpie's own scripts and no vendored one");
   // said as words, not inside longer ones: a comment's "fetchClaudeRuns
   // asks" doesn't say Library's "Runs as" (#3897)
   const letter = /[\p{L}\p{N}_]/u;
@@ -101,6 +105,8 @@ test("every word the window says has a key", () => {
     }
   };
   walk(assets);
+  const read = (f) => files.includes(path.join(assets, f));
+  assert.ok(read("app.js") && read("vendorrows.js") && read("plugins/routing/client.js") && !read("vendor/mermaid/mermaid.min.js"), "the walk reads magpie's own scripts and no vendored one");
   const english = new Set(["magpie", "ID"]), missing = [];
   for (const f of files) {
     const src = fs.readFileSync(f, "utf8"), re = /\bt\(\s*"((?:[^"\\]|\\.)*)"\s*[,)]/g;
