@@ -11,6 +11,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { inEditor } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const relay = {
@@ -93,7 +94,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
           // a new custom provider: the same order
           await page.evaluate(() => { adding = true; editing = { custom: true }; draft = null; renderProviders(); });
-          await page.locator(".editor details.advanced > summary").click();
+          // wheeled to: the name field, focused, is held, and Playwright's
+          // scroll put back (#11011)
+          const adv = page.locator(".editor details.advanced > summary");
+          await inEditor(page, adv);
+          await adv.click();
           const [nu, nf, na] = await order(page, labels);
           assert(nu >= 0 && nf > nu && na > nf, `new: ${[nu, nf, na]}`);
           assert.deepEqual(errors, []);

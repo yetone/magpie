@@ -302,8 +302,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
               await page.getByPlaceholder(namePlaceholder, { exact: true }).fill("Sub2API");
               await page.locator(".editor input[type=url]").first().fill("https://relay.example.com/v1");
               assert.equal(await page.locator(".editor .bal-fix").textContent(), "", "no token, no warning");
-              // the account's token is under Advanced
-              await page.locator(".editor details.advanced > summary").click();
+              // the account's token is under Advanced, wheeled to: the URL
+              // just typed in is held, and Playwright's scroll put back (#11011)
+              const adv = page.locator(".editor details.advanced > summary");
+              await inEditor(page, adv);
+              await adv.click();
               const tokHint = await page.evaluate(() => t("optional · the account's system access token"));
               await page.getByPlaceholder(tokHint, { exact: true }).fill("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln");
             } else {
