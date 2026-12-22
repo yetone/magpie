@@ -94,7 +94,7 @@ func sameOption(a, b Option) bool {
 		a.Context == b.Context && a.Whole == b.Whole && a.Takes == b.Takes && a.Direct == b.Direct && a.Via == b.Via &&
 		a.Same == b.Same && a.Served == b.Served && a.Alias == b.Alias && a.FastFor == b.FastFor &&
 		a.Fast == b.Fast && a.OwnFast == b.OwnFast && a.UltraOK == b.UltraOK && a.Ultra == b.Ultra && a.Opens == b.Opens &&
-		a.own == b.own && a.sub == b.sub
+		a.own == b.own && a.sub == b.sub && a.described == b.described
 }
 
 // builtOptions is what viaMagpie built last, per agent and prefix. Each
@@ -159,7 +159,7 @@ func buildVia(agent, prefix string) []Option {
 	for _, e := range shown {
 		if e.Group != "" {
 			groups = append(groups, Option{Value: prefix + e.ID, Label: e.Name, Note: "routing group · via magpie",
-				Icon: e.Provider.Icon, Icons: e.Icons, Group: RoutingGroups, Ref: e.ID})
+				Icon: e.Provider.Icon, Icons: e.Icons, Group: RoutingGroups, Ref: e.ID, described: e.Note})
 			continue
 		}
 		note := e.Provider.Name + " · via magpie"
@@ -193,10 +193,10 @@ func buildVia(agent, prefix string) []Option {
 }
 
 // pickerNote is the description an agent's model list gives o, one of
-// magpie's, beside label (#8645, imty42): its provider (or "routing
-// group") unless the label says it, then "via magpie". A subscription's
-// account goes after the provider only when another row has the same
-// label: it tells two subscriptions of one vendor apart (#1136,
+// magpie's, beside label (#8645, imty42): its provider (or a routing
+// group's note on it, else "routing group") unless the label says it,
+// then "via magpie". A subscription's account goes after the provider
+// only when another row has the same label: it tells two subscriptions of one vendor apart (#1136,
 // cjyrainbow), and otherwise every row of the subscription said the
 // user's email again, in a file of the agent's, while what it says (the
 // account tried first) changes as magpie rotates. magpie's own picker
@@ -207,7 +207,8 @@ func pickerNote(o Option, label string, alike bool) string {
 		return o.Note
 	}
 	if o.Group == "" || o.Group == RoutingGroups {
-		return provider.ViaNoteOf(label, "", by)
+		// a routing group's note, where the user wrote one
+		return provider.ViaNoteOf(label, "", cmp.Or(o.described, by))
 	}
 	id, _, _ := strings.Cut(o.Ref, "/")
 	acct := ""

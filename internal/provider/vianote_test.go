@@ -9,6 +9,8 @@ func TestViaNote(t *testing.T) {
 	relay := &Provider{ID: "relay", Name: "Relay"}
 	m := Entry{ID: "relay/glm-5", Name: "GLM-5", Provider: relay}
 	g := Entry{ID: "group/mix", Name: "Mix", Group: "mix", Provider: &Provider{ID: "group", Name: "Mix"}}
+	noted := g
+	noted.Note = "fast, cheap"
 	for _, c := range []struct {
 		e     Entry
 		label string
@@ -21,6 +23,10 @@ func TestViaNote(t *testing.T) {
 		{g, "Mix", "routing group · via magpie"},
 		{g, "Mix · routing group", "via magpie"},
 		{g, "group/mix", "routing group · via magpie"},
+		// the user's note on the group says it in place of "routing
+		// group" (asterwyx on X)
+		{noted, "Mix", "fast, cheap · via magpie"},
+		{noted, "Mix · fast, cheap", "via magpie"},
 		{Entry{ID: "x"}, "x", "via magpie"},
 	} {
 		if got := ViaNote(c.e, c.label); got != c.want {

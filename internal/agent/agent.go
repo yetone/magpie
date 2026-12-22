@@ -115,6 +115,11 @@ type Option struct {
 	// sub: served on a subscription signed in in magpie, not a key; a
 	// Claude account only for Claude Code, which alone may use it safely
 	sub bool
+	// described: a routing group's note, the user's own word on it
+	// (provider.Entry.Note), which an agent's own list gives as its
+	// description in place of "routing group" (pickerNote; asterwyx on
+	// X). magpie's picker keeps Note.
+	described string
 }
 
 // Equal reports whether o and p are the same option, every field alike:
@@ -130,7 +135,7 @@ func (o *Option) Equal(p *Option) bool {
 		o.Context == p.Context && o.Whole == p.Whole && o.Takes == p.Takes && o.Direct == p.Direct &&
 		o.Via == p.Via && o.Same == p.Same && o.Served == p.Served && o.Alias == p.Alias &&
 		o.FastFor == p.FastFor && o.Fast == p.Fast && o.OwnFast == p.OwnFast && o.UltraOK == p.UltraOK &&
-		o.Ultra == p.Ultra && o.Opens == p.Opens && o.own == p.own && o.sub == p.sub
+		o.Ultra == p.Ultra && o.Opens == p.Opens && o.own == p.own && o.sub == p.sub && o.described == p.described
 }
 
 // Field is one tunable setting of an agent. Set with an empty value puts

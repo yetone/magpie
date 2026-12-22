@@ -159,6 +159,8 @@ func TestPickerNote(t *testing.T) {
 	key := Option{Ref: "relay/glm-5", Group: "Relay", Note: "Relay · via magpie"}
 	sub := Option{Ref: "codex/gpt-5.5", Group: "ChatGPT", Note: "me@example.com · via magpie"}
 	grp := Option{Ref: "group/mix", Group: RoutingGroups, Note: "routing group · via magpie"}
+	noted := grp
+	noted.described = "fast, cheap"
 	for _, c := range []struct {
 		o     Option
 		label string
@@ -179,6 +181,10 @@ func TestPickerNote(t *testing.T) {
 		{grp, "Mix · routing group", false, "via magpie"},
 		{grp, "Mix", false, "routing group · via magpie"},
 		{grp, "group/mix", false, "routing group · via magpie"},
+		// the user's note on the group in place of "routing group"
+		// (asterwyx on X); magpie's picker keeps its Note
+		{noted, "Mix", false, "fast, cheap · via magpie"},
+		{noted, "group/mix", false, "fast, cheap · via magpie"},
 		{Option{Ref: "x/y", Group: "X", Note: "the user's own"}, "Y", false, "the user's own"},
 	} {
 		if got := pickerNote(c.o, c.label, c.alike); got != c.want {

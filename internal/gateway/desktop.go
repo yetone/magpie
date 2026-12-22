@@ -238,7 +238,12 @@ func desktopModels(entries []provider.Entry, knowsMythos bool) []map[string]any 
 			id = aliasFor(e.ID)
 		}
 		m["id"] = id
+		// a routing group's note on it first, the user's own word
+		// (asterwyx on X)
 		var said []string
+		if e.Note != "" {
+			said = append(said, e.Note)
+		}
 		if desktopListed1M(e, longest) {
 			m["id"] = m["id"].(string) + "[1m]"
 			said = append(said, desktopWindowSaid(e))

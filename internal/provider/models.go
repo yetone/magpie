@@ -4740,6 +4740,9 @@ type Entry struct {
 	RateWas float64 `json:"rateWas,omitempty"`
 	// Tag is its plugin's own few words on it (catalog.Model's).
 	Tag string `json:"tag,omitempty"`
+	// Note, on a routing group, is the user's own word on it (Group.Note),
+	// its description in the models lists agents read; "" is none.
+	Note string `json:"-"`
 	// Shared are a group's levels its members have in common: its Efforts,
 	// unless the group names its own (Group.Levels).
 	Shared []string `json:"-"`

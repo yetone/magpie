@@ -537,6 +537,28 @@ func keyAllowed(r *http.Request, es []provider.Entry) []provider.Entry {
 // his listed alone). off is the list's own picks (ModelOff), nil for
 // none; a model they leave out stays out.
 func keyListed(r *http.Request, shown []provider.Entry, off func(string) bool) []provider.Entry {
+	return notesUntold(r, keyHeldListed(r, shown, off))
+}
+
+// notesUntold is shown without the user's notes on their routing groups
+// (provider.Entry.Note, each group's description in the lists) for a
+// caller the gateway is shared with (listTrimmed: a gateway key, or
+// another computer): the notes are the owner's own words, as the
+// provider labels it isn't told are (toldModels). shown is shared and
+// read only, so a list with a note is copied first.
+func notesUntold(r *http.Request, shown []provider.Entry) []provider.Entry {
+	if !listTrimmed(r) || !slices.ContainsFunc(shown, func(e provider.Entry) bool { return e.Note != "" }) {
+		return shown
+	}
+	shown = slices.Clone(shown)
+	for i := range shown {
+		shown[i].Note = ""
+	}
+	return shown
+}
+
+// keyHeldListed is keyListed with the notes as they are.
+func keyHeldListed(r *http.Request, shown []provider.Entry, off func(string) bool) []provider.Entry {
 	who, held := keyListHolds(r)
 	if !held && (!withGatewayKey(r) || !provider.GroupsBound()) {
 		return shown

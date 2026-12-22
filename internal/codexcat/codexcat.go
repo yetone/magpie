@@ -718,8 +718,13 @@ func entriesAt(ms []catalog.Model, after int, effort string, audio bool) []any {
 // with every field Codex requires.
 func madeEntry(own map[string]map[string]any, m catalog.Model, priority int, work settings.Settings, autoReview string, v1 bool, effort string, audio bool) *model {
 	text, msgs := officialFor(own, m)
+	// a routing group's description is the user's note on it, where they
+	// wrote one (asterwyx on X: the group's description should say
+	// what Codex's catalog says of it), else its name; it still ends
+	// " via magpie", which is how its entry is told from Codex's own
+	// (catalog.MagpieAdded)
 	e := model{
-		Slug: m.ID, DisplayName: shownName(m), Description: m.Name + " via magpie",
+		Slug: m.ID, DisplayName: shownName(m), Description: cmp.Or(m.Note, m.Name) + " via magpie",
 		Instructions: text, Messages: msgs, Efforts: []level{},
 		Shell: "unified_exec", Visibility: "list", InAPI: true, Priority: priority,
 		ApplyPatch: "freeform", Tools: []string{}, Modalities: inputKinds(m, audio),
@@ -1867,7 +1872,7 @@ func listedEntry(m catalog.Model, priority int, work settings.Settings, autoRevi
 	e := ownEntry(raw, m.ID, shownName(m), priority)
 	desc, _ := e["description"].(string)
 	// another magpie's entry ends so already: said once
-	e["description"] = cmp.Or(strings.TrimSuffix(strings.TrimSpace(desc), " via magpie"), m.Name) + " via magpie"
+	e["description"] = cmp.Or(m.Note, strings.TrimSuffix(strings.TrimSpace(desc), " via magpie"), m.Name) + " via magpie"
 	if c := m.Context; c > 0 {
 		// the window magpie resolves (the user's, else this entry's own),
 		// and where the user has Codex compact it, theirs alone: not

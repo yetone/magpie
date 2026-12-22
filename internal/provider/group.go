@@ -211,8 +211,12 @@ type Group struct {
 	Name string `json:"name"`
 	// Note is the user's own word on the group (ConatusMoon2222 on X:
 	// which key it is for, why it is ordered so): one line, shown under
-	// its name on the Routing page and by magpie group, never sent to an
-	// agent or a vendor. Empty shows nothing (CleanNote).
+	// its name on the Routing page and by magpie group, and the group's
+	// description in the models lists agents on this computer read
+	// (Entry.Note; asterwyx on X asked for it in Codex's), which reaches
+	// a vendor only where the agent puts it in a prompt, as Codex's
+	// spawn_agent does. A caller the gateway is shared with isn't told it
+	// (the gateway's notesUntold). Empty shows nothing (CleanNote).
 	Note    string   `json:"note,omitempty"`
 	Members []string `json:"members"` // "provider/model[:effort]" or "group/<id>", in order (see MemberEffort)
 	// Former are the ids it had before a rename (RenameGroup), newest
@@ -2524,7 +2528,7 @@ func buildGroupEntries(entries []Entry) []Entry {
 		if len(ms) == 0 || DecisionGroup(ms) {
 			continue // a decision group answers System One, no agent's conversation
 		}
-		e := Entry{ID: g.Ref(), Model: ms[0].Model, Name: g.Name, Provider: &ms[0].Provider, Group: g.ID, Named: !g.Auto}
+		e := Entry{ID: g.Ref(), Model: ms[0].Model, Name: g.Name, Provider: &ms[0].Provider, Group: g.ID, Named: !g.Auto, Note: g.Note}
 		var fixed []string // the efforts members are fixed at
 		levelled := false  // a member that follows the agent's effort was met
 		// Codex's ultra (max, with Codex handing parts of the task to agents
