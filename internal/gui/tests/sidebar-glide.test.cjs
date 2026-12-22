@@ -58,7 +58,9 @@ const rowOf = (page, v) => page.evaluate((v) => {
 }, v);
 // the shape's tops, one a frame, until it has been still for 20 frames
 const watch = (page) => page.evaluate(() => { window.__tops = []; const f = () => { const hl = document.querySelector("#nav > .nav-top-hl"); window.__tops.push(hl.getBoundingClientRect().top); const t = window.__tops; if (t.length < 400 && !(t.length > 20 && t.slice(-20).every((y) => y === t[t.length - 1]))) requestAnimationFrame(f); else window.__still = true; }; window.__still = false; requestAnimationFrame(f); });
-const settled = async (page) => { await page.waitForFunction(() => window.__still); return page.evaluate(() => window.__tops); };
+// and the shape at rest (navTop.raf): it waits on its row's rest while a
+// list above still folds (navglide.js)
+const settled = async (page) => { await page.waitForFunction(() => window.__still && !window.navTop?.raf); return page.evaluate(() => window.__tops); };
 const on = async (page, v) => {
   const [s, r] = [await shape(page), await rowOf(page, v)];
   assert(s, `the shape is drawn for ${v}`);

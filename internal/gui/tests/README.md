@@ -28,15 +28,18 @@ see it fail, `BROWSER` narrows a run.
 
 # A page switch styles the page once
 
-`models-switch-restyle.test.cjs` checks that switching between My models'
-pages from the sidebar (Providers, Routing, Routing groups, Gateway)
-writes nothing on `<html>`'s style (jimlee0824v2 on X: switching there
-stuttered). The title bar's room was a custom property on the root, moved
+`models-switch-restyle.test.cjs` checks that switching between the
+sidebar's pages (My models' Providers, Routing, Routing groups and
+Gateway, and the groups above and below it) writes nothing on `<html>`'s
+style (jimlee0824v2 on X: switching there stuttered, the Library's
+sub-rows didn't). The title bar's room was a custom property on the root, moved
 by each page's title width, so the whole open page was styled a second
 time on every switch; it is on the breadcrumb and the heads that read it
 now, and Settings' tabs up in the title bar still start where it says. A
 write on `<html>` with no plugin page open reads no computed style of it
-(`pushTheme` in pluginpages.js). Counted, not timed. In every language at
+(`pushTheme` in pluginpages.js). The open page's shape goes to the row
+picked as one animation of its own, not a style write each frame
+(navglide.js), and rests on its row. Counted, not timed. In every language at
 1100px and 420px (the sidebar opened by its button), Chromium and WebKit;
 `MAGPIE_ASSETS` selects older assets to see it fail, `BROWSER`, `LANGS`
 and `WIDTHS` narrow a run.

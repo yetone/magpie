@@ -22811,6 +22811,7 @@ function layoutNav() {
   $("#crumb").hidden = !on;
   if (on) {
     side.addEventListener("pointerover", () => import("./navlamp.js").catch(() => {}), { once: true });
+    import("./navglide.js").catch(() => {});
     side.querySelector(".side-top").append(btn, brand);
     side.querySelector(".side-scroll").append(nav);
     side.querySelector(".side-foot").prepend(prefs);
@@ -23045,7 +23046,7 @@ function navSubGlide(box, row) {
 // the open page's row is marked by one shape too (.nav-top-hl), sent on a
 // spring; a press that changes its mind turns it with the speed it has
 var NAV_SPRING = { response: 0.42, damping: 0.84 }; // seconds, fraction: SwiftUI's terms
-var navTop = { row: null, y: 0, h: 0, vy: 0, vh: 0, at: 0, raf: 0, seen: false };
+var navTop = { row: null, y: 0, h: 0, vy: 0, vh: 0, raf: 0, plan: null, seen: false };
 const navTopOn = () => $("#nav")?.querySelector("button[data-view].on") || null;
 function navTopHl() {
   const nav = $("#nav");
@@ -23064,8 +23065,13 @@ function navTopDraw(hl) {
   hl.style.height = navTop.h + "px";
 }
 function navTopPut(hl, row) {
+  navTopHalt();
   Object.assign(navTop, { y: row.offsetTop, h: row.offsetHeight, vy: 0, vh: 0 });
   navTopDraw(hl);
+}
+function navTopHalt() {
+  for (const a of navTop.plan?.runs || []) a.cancel();
+  navTop.plan = null;
 }
 // navTopGo sends the shape to row, still unless glide
 function navTopGo(row, glide) {
@@ -23076,7 +23082,7 @@ function navTopGo(row, glide) {
   // the same row at rest, or the window opening: put there, not sent
   if (to && ((to === navTop.row && !navTop.raf) || !navTop.seen)) glide = false;
   navTop.row = to;
-  if (!to) { cancelAnimationFrame(navTop.raf); navTop.raf = 0; hl.hidden = true; return; }
+  if (!to) { cancelAnimationFrame(navTop.raf); navTop.raf = 0; navTopHalt(); hl.hidden = true; return; }
   const appearing = hl.hidden;
   hl.hidden = false;
   if (!navTop.seen) requestAnimationFrame(() => requestAnimationFrame(() => { navTop.seen = !hl.hidden; }));
@@ -23088,7 +23094,12 @@ function navTopGo(row, glide) {
     if (appearing && glide && !navCalm()) hl.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: NAV_EASE });
     return;
   }
-  if (!navTop.raf) { navTop.at = performance.now(); navTop.raf = requestAnimationFrame(navTopStep); }
+  // on its way there already; sent by navglide.js (layoutNav brings it
+  // in), or put there until it has come
+  if (navTop.raf && navTop.plan?.row === to) return;
+  if (!self.navTopSend) return navTopPut(hl, to);
+  navTopSend(hl, to);
+  if (!navTop.raf) navTop.raf = requestAnimationFrame(navTopStep);
 }
 // where row comes to rest once a list above it has folded (小李 on Discord):
 // one folding, or the open page's, which folds when row is picked; aimed
@@ -23102,28 +23113,23 @@ function navTopLands(row) {
   }
   return y;
 }
+// on the way until the spring has run and nothing above the row still
+// folds or is yet to fold; then put on the row, or sent the last of the way
+// where the row came to rest a little off where the fold was to leave it.
+// Reads no layout before the spring has run
 function navTopStep(now) {
   const nav = $("#nav"), hl = nav?.querySelector(":scope > .nav-top-hl"), row = navTop.row;
-  if (!hl || !row?.isConnected) { navTop.raf = 0; return; }
-  const dt = Math.min(1 / 30, Math.max(0, (now - navTop.at) / 1000));
-  navTop.at = now;
-  const k = (2 * Math.PI / NAV_SPRING.response) ** 2, c = 4 * Math.PI * NAV_SPRING.damping / NAV_SPRING.response;
-  const ty = navTopLands(row), th = row.offsetHeight;
-  // a few small steps a frame keep the spring true at any frame rate
-  for (let i = 0, d = dt / 4; i < 4; i++) {
-    navTop.vy += (k * (ty - navTop.y) - c * navTop.vy) * d;
-    navTop.y += navTop.vy * d;
-    navTop.vh += (k * (th - navTop.h) - c * navTop.vh) * d;
-    navTop.h += navTop.vh * d;
-  }
-  const still = Math.abs(ty - navTop.y) < 0.25 && Math.abs(navTop.vy) < 4 && Math.abs(th - navTop.h) < 0.25 && Math.abs(navTop.vh) < 4;
-  // at rest once there, and nothing above it still folding or yet to fold
-  if (still && ty === row.offsetTop && !nav.querySelector(".nav-sub.moving, .nav-sub.leaving")) {
+  if (!hl || !row?.isConnected) { navTopHalt(); navTop.raf = 0; return; }
+  if (now >= (navTop.plan?.end || 0) && !nav.querySelector(".nav-sub.moving, .nav-sub.leaving") && navTopLands(row) === row.offsetTop) {
+    if (navTop.plan && self.navTopSend && Math.abs(navTop.y - row.offsetTop) > 0.5) {
+      navTopSend(hl, row);
+      navTop.raf = requestAnimationFrame(navTopStep);
+      return;
+    }
     navTopPut(hl, row);
     navTop.raf = 0;
     return;
   }
-  navTopDraw(hl);
   navTop.raf = requestAnimationFrame(navTopStep);
 }
 function navSubEnter(box) {
