@@ -322,6 +322,7 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 	was.ImageResolution = "4K"                        // Settings > Images' Resolution row, sent by that row alone
 	was.Translate = "p/m"                             // Settings > Models' Advanced › Translation, sent by that row alone
 	was.GroupDraft = "p/d"                            // Settings > Models' Advanced › Group drafting and Smart create's "Drafted by", sent by those alone
+	was.MaskingOff = true                             // masking's one switch, saved by its own control (hgk0x on X)
 	was.RedactModelDir = "/Volumes/models"            // Privacy's Advanced › models folder, moved by its own route
 	was.RedactModelDevice = "1"                       // Privacy's Advanced › the GPU the model runs on, set by its own route
 	was.ImageReaderSystem = true                      // Privacy's Advanced › Read images with a local model turned off, image-reader

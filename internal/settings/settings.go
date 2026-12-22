@@ -381,7 +381,14 @@ type Settings struct {
 	// default downloaded AstrLink Guard: a user who had a model on disk
 	// with RedactModel off before then had turned it off, and this one
 	// hasn't.
-	Redact           bool               `json:"redact,omitempty"`
+	Redact bool `json:"redact,omitempty"`
+	// MaskingOff is masking's one switch turned off (Settings › Privacy &
+	// Security's Masking, Insights › Masking's Turn off; hgk0x on X):
+	// nothing is masked, the user's own words neither, while every
+	// choice under it (Redact, RedactPersonal, RedactWords and the rest)
+	// is kept as it was and applies again once it is on. Off, the
+	// default, changes nothing (masking.Live).
+	MaskingOff       bool               `json:"maskingOff,omitempty"`
 	RedactModelScore map[string]float64 `json:"redactModelScore,omitempty"`
 	RedactShape      bool               `json:"redactShape,omitempty"`
 	RedactModel      bool               `json:"redactModel,omitempty"`

@@ -39,7 +39,7 @@ var Keys = []string{
 	// network
 	"proxy", "pluginProxy", "updateProxy", "syncProxy", "updateSource",
 	// privacy
-	"redact", "redactPersonal", "redactKinds", "redactWords", "redactWordsAnyCase", "redactWordsWhole", "redactShape", "redactImagesOff", "redactImagesStrict",
+	"maskingOff", "redact", "redactPersonal", "redactKinds", "redactWords", "redactWordsAnyCase", "redactWordsWhole", "redactShape", "redactImagesOff", "redactImagesStrict",
 	"hideRequestText", "showRequestText", "noStats", "noUsageStats", "otel", "gatewayKeepDays", "gatewayKeepMB", "skillCheckOff",
 	// warm-ups and check-ins
 	"codexWarmup", "claudeWarmup", "codexWarmAt", "claudeWarmAt", "codexWarmAts", "claudeWarmAts",
@@ -246,6 +246,10 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	// nor the update channel (ssharpcc on X)
 	if _, sent := fields["updateChannel"]; !sent {
 		in.UpdateChannel = cur.UpdateChannel
+	}
+	// nor whether masking is turned off as a whole
+	if _, sent := fields["maskingOff"]; !sent {
+		in.MaskingOff = cur.MaskingOff
 	}
 	// nor whether the masked words match in any case
 	if _, sent := fields["redactWordsAnyCase"]; !sent {

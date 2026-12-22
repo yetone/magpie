@@ -383,6 +383,31 @@ func TestSettingsRedactWordsWholeKept(t *testing.T) {
 	}
 }
 
+// Masking's one switch (hgk0x on X) is saved by the Settings page and by
+// Insights › Masking, and a page from before it, which sends no
+// maskingOff, leaves it as it was; the words under it are kept either way.
+func TestSettingsMaskingOffKept(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	h := Handler(nil, nil)
+	for _, c := range []struct {
+		body string
+		want bool
+	}{
+		{`{"theme":"dark","redact":true,"redactWords":["ABC"],"maskingOff":true}`, true},
+		{`{"theme":"light","redact":true,"redactWords":["ABC"]}`, true},
+		{`{"theme":"light","redact":true,"redactWords":["ABC"],"maskingOff":false}`, false},
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("POST", "/api/settings", strings.NewReader(c.body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("saving %s: %d %s", c.body, rec.Code, rec.Body)
+		}
+		if got := settings.Load(); got.MaskingOff != c.want || !got.Redact || !reflect.DeepEqual(got.RedactWords, []string{"ABC"}) {
+			t.Fatalf("after %s: masking off %v, secrets %v, words %v; want off %v", c.body, got.MaskingOff, got.Redact, got.RedactWords, c.want)
+		}
+	}
+}
+
 // Reduce motion (#3813) is saved by the Settings page, handed to the page
 // in boot.js so it is still from the first paint, and kept by a save from
 // a page from before it, which doesn't send it.

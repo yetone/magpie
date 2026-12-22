@@ -22,7 +22,7 @@ window.agentMaskPref = function (a) {
   row.append(who, val);
   const draw = () => {
     const s = maskPrefs(), own = (s.agentRedact || {})[maskId(a)] || "";
-    const every = t("As in Settings · {mode}", { mode: t(s.redact || s.redactPersonal || s.redactWords?.length ? "On" : "Off") });
+    const every = t("As in Settings · {mode}", { mode: t(!s.maskingOff && (s.redact || s.redactPersonal || s.redactWords?.length) ? "On" : "Off") });
     const opts = [{ v: "", name: every, note: "" }, { v: "on", name: t("On"), note: "" }, { v: "off", name: t("Off"), note: "" }];
     const b = el("button", "sess-pick ag-mask");
     b.type = "button";

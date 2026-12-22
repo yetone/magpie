@@ -409,21 +409,38 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       t.after(() => browser.close());
       await page.locator("#maskCard .msk-head").waitFor();
       assert.equal(await page.locator("#maskCard.off").count(), 0, "words alone mask, the card says off");
-      // the way off is Settings › Privacy & Security, where the words are: a click
-      // here that turned the switches off would leave words masking
-      const off = page.locator("#maskCard .msk-head button");
+      // masking's one switch goes off here, in place, the words with it
+      // (hgk0x on X: with words saved, Turn off opened Settings, which
+      // didn't say whether masking was off)
+      const off = page.locator("#maskCard .msk-head button.text");
       assert.equal(await off.count(), 1, "one way off, no Turn on masking while words mask");
-      if (lang === "en") assert.equal(await off.innerText(), "Turn off in Settings");
-      else assert(!(await off.innerText()).includes("Turn"), "Turn off in Settings left in English");
+      if (lang === "en") assert.equal(await off.innerText(), "Turn off masking");
+      else assert(!(await off.innerText()).includes("Turn"), "Turn off masking left in English");
       assert(!(await page.locator("#maskCard .msk-flow-none").innerText()).includes("Only keys"), "words alone: not the secrets-only line");
-      await off.click();
-      await page.locator("#view-settings").waitFor({ state: "visible" });
-      assert(!asked.some((x) => x.startsWith("settings")), "opening Settings saves nothing");
+      const offText = await off.innerText();
+      await stillClick(page, off);
+      await until(() => asked.some((x) => x.startsWith("settings")));
+      const sent = JSON.parse(asked.find((x) => x.startsWith("settings")).slice(9));
+      assert.equal(sent.maskingOff, true, "Turn off turns masking off as a whole");
+      assert.deepEqual(sent.redactWords, ["Nightjar"], "the words are kept for when it is on again");
+      assert(await page.locator("#view-settings").isHidden(), "turning it off stays on the page");
+      // nothing masked yet, so the card is the off one, with its Turn on
+      await page.locator("#maskCard.off").waitFor();
+      const on = page.locator("#maskCard > button.primary");
+      assert.notEqual(await on.innerText(), offText);
+      if (lang === "en") assert.equal(await page.locator("#maskCard.off h2").innerText(), "Requests go to vendors as they are");
+      asked.length = 0;
+      await stillClick(page, on);
+      await until(() => asked.some((x) => x.startsWith("settings")));
+      const back = JSON.parse(asked.find((x) => x.startsWith("settings")).slice(9));
+      assert.equal(back.maskingOff, false);
+      assert.equal(back.redact, false, "on again, the words alone, as before");
+      assert.deepEqual(back.redactWords, ["Nightjar"]);
       assert.deepEqual(errors, []);
     });
     // masking on, the page turns it off as it turns it on (ZekeXiao on X:
-    // "脱敏好像只有一个打开开关，不能关？"): both switches go off, the page
-    // then says off, and Turn on masking brings back what was on
+    // "脱敏好像只有一个打开开关，不能关？"): masking's one switch goes off, the
+    // page then says off, and Turn on masking brings back what was on
     for (const width of [1100, 640]) {
       test(`${engine} ${lang} ${width}px: masking on, the page turns it off and on again`, async (t) => {
         const { browser, page, errors, asked } = await open(engine, lang, width, summary);
@@ -442,8 +459,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await stillClick(page, off);
         await until(() => asked.some((x) => x.startsWith("settings")));
         const sent = JSON.parse(asked.find((x) => x.startsWith("settings")).slice(9));
-        assert.equal(sent.redact, false);
-        assert.equal(sent.redactPersonal, false);
+        // masking's one switch: what is chosen under it is kept
+        assert.equal(sent.maskingOff, true);
+        assert.equal(sent.redact, true);
+        assert.equal(sent.redactPersonal, true);
         // what the page says after is true: off, and the way back on
         const on = head.locator("button.text");
         await page.waitForFunction((was) => { const b = document.querySelector("#maskCard .msk-head button.text"); return b && !b.disabled && b.textContent !== was; }, offText);
@@ -458,6 +477,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await stillClick(page, on);
         await until(() => asked.some((x) => x.startsWith("settings")));
         const back = JSON.parse(asked.find((x) => x.startsWith("settings")).slice(9));
+        assert.equal(back.maskingOff, false);
         assert.equal(back.redact, true);
         assert.equal(back.redactPersonal, true, "personal data comes back on as it was");
         await page.waitForFunction((was) => document.querySelector("#maskCard .msk-head button.text")?.textContent === was, offText);
@@ -487,7 +507,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(new URL(page.url()).searchParams.get("key"), null, "read once");
     // and Settings › Privacy & Security links to the page
     await page.goto("http://magpie.test/?view=settings&tab=privacy");
-    await page.locator("#redactList .row", { hasText: "What was masked" }).locator("button").click();
+    await page.locator("#maskMasterList .row", { hasText: "What was masked" }).locator("button").click();
     await page.locator("#maskCard .msk-num").waitFor();
     assert.deepEqual(errors, []);
   });

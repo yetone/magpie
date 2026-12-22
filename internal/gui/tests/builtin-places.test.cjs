@@ -30,7 +30,7 @@ function fixture(lang, { redact = true, otel = true, masks = true, routing = tru
   const row = (id, name, sub, on, more) => ({ id, name, sub, on, chosen: on, source: "preset", state: on ? "active" : "off", inUse: 0, ...more });
   const builtins = () => [
     row("redact", "Privacy masking", "Secrets, personal data and your own words go to vendors as placeholders, and come back as they were", st.redact,
-      { setAt: "privacy #redactList", page: "masking", ...(st.redact ? { inUse: 1, use: "Masking is on" } : {}) }),
+      { setAt: "privacy #maskMasterList", page: "masking", ...(st.redact ? { inUse: 1, use: "Masking is on" } : {}) }),
     row("otel", "Observability", "Send each request's trace to an OpenTelemetry collector", st.otel, { setAt: "otel #otelList" }),
     row("library", "Library", "Instructions, MCP servers, skills and hooks, kept once and given to every agent", true, { page: "library" }),
     row("routing", "Routing", "Each request as the gateway routes it", st.routing, {}),
@@ -134,7 +134,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             assert.equal((await featRow(page, "library").locator(".feat-go").textContent()).trim(), w("Library"));
             await line.locator("button.link").nth(link).click();
             if (link) await page.locator("#view-masking #maskCard .msk-head").waitFor();
-            else await page.locator("#view-settings #redactList .row.flash").waitFor();
+            else await page.locator("#view-settings #maskMasterRow.flash").waitFor();
             assert.deepEqual(page.errors, []);
             await page.context().close();
           }
@@ -205,7 +205,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(await page.locator("#maskPrefs, #maskAlertRow:visible").count(), 0);
           shots.push([`${lang}-${width}-masking`, await head.screenshot()]);
           await set.click();
-          await page.locator("#view-settings #redactList .row.flash").waitFor();
+          await page.locator("#view-settings #maskMasterRow.flash").waitFor();
           assert.deepEqual(page.errors, []);
           await page.context().close();
         });

@@ -186,6 +186,18 @@ func TestAgentRedactReachesOwnAsks(t *testing.T) {
 	if q, err := maskedQuery(heldCtx(t, "opencode"), "news about acmecorp", nil); err != nil || strings.Contains(q, "acmecorp") {
 		t.Errorf("opencode's search: %q %v", q, err)
 	}
+	// masking turned off as a whole (hgk0x on X): an agent that follows
+	// Settings sends the word as written; one held to masking still masks
+	// it, as the choices under the switch say
+	if err := settings.Edit(func(s *settings.Settings) error { s.MaskingOff = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if q, err := maskedQuery(heldCtx(t, "opencode"), "news about acmecorp", nil); err != nil || !strings.Contains(q, "acmecorp") {
+		t.Errorf("opencode's search with masking off: %q %v", q, err)
+	}
+	if q, err := maskedQuery(heldCtx(t, "codex"), "news about acmecorp", nil); err != nil || strings.Contains(q, "acmecorp") {
+		t.Errorf("codex's search with masking off: %q %v", q, err)
+	}
 }
 
 // A settings file that can't be read says nothing of an agent's masking:

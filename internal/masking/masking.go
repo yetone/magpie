@@ -30,7 +30,21 @@ type Masker struct{}
 
 // Wanted says settings st ask for anything to be masked.
 func Wanted(st settings.Settings) bool {
+	st = Live(st)
 	return st.Redact || st.RedactPersonal || len(st.RedactWords) > 0
+}
+
+// Live is st as masking reads it: with masking turned off as a whole
+// (settings.MaskingOff; hgk0x on X) nothing under it masks, the user's
+// own words neither, though settings keep every choice for when it is on
+// again. Everything that decides whether and how a request is masked
+// reads st through it: Wanted, optionsCtx (the rules, the local model,
+// the plugins' rule packs, images, tool arguments) and Fingerprint.
+func Live(st settings.Settings) settings.Settings {
+	if st.MaskingOff {
+		st.Redact, st.RedactPersonal, st.RedactWords = false, false, nil
+	}
+	return st
 }
 
 func options() redact.Options { return optionsCtx(context.Background()) }
@@ -70,10 +84,17 @@ func WithUnread(ctx context.Context) (context.Context, func() int) {
 // route ctx has (WithRoute).
 func optionsCtx(ctx context.Context) redact.Options {
 	st := settings.Shared()
+	forced, _ := ctx.Value(forcedKey{}).(bool)
+	if forced {
+		// a key or an agent held to masking masks as the choices under
+		// the switch say, with masking turned off as a whole too
+		st.MaskingOff = false
+	}
+	st = Live(st)
 	o := redact.Options{Secrets: st.Redact, Personal: st.RedactPersonal, Kinds: st.RedactKinds, Words: st.RedactWords, WordsAnyCase: st.RedactWordsAnyCase, WordsWhole: st.RedactWordsWhole, Rules: st.RedactRules,
 		Actions: st.RedactActions, Allow: st.RedactAllow, Shape: st.RedactShape}
 	o.Route, _ = ctx.Value(routeKey{}).(string)
-	if forced, _ := ctx.Value(forcedKey{}).(bool); forced && !Wanted(st) {
+	if forced && !Wanted(st) {
 		o.Secrets, o.Personal = true, true
 		st.Redact, st.RedactPersonal = true, true
 	}

@@ -58,7 +58,7 @@ type Manifest struct {
 	// data-feature="<id>"). The runtime contributes them before Apply.
 	Parts []Part
 	// SetAt is where Settings has its settings, when it has any there: the
-	// tab and the row they start at, "privacy #redactList". Its row in
+	// tab and the row they start at, "privacy #maskMasterList". Its row in
 	// Plugins › Built-in goes there, and there an off plugin says so
 	// (netube99 on X: masking's switch, settings and page were three
 	// places, none naming the others).

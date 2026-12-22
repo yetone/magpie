@@ -19545,7 +19545,7 @@ function applyPrefs(s, rate) {
   const named = s.name || s.nameEnv;
   if (web) document.title = named ? named + " · magpie" : "magpie";
   // accounts hidden while personal data is masked, until chosen otherwise
-  window.hideAccounts?.follow(!!s.redactPersonal);
+  window.hideAccounts?.follow(!s.maskingOff && !!s.redactPersonal);
   // this browser's choice from before it was a setting, carried over once
   let kept = null;
   try { kept = localStorage.getItem("magpie.quotaLeft"); localStorage.removeItem("magpie.quotaLeft"); } catch {}
@@ -21254,6 +21254,8 @@ function renderRedact(s, keep) {
   box.replaceChildren();
   find.replaceChildren();
   share.replaceChildren();
+  // masking's one switch (plugins/redact/settings.js) and what it did
+  $("#maskMasterList")?.replaceChildren();
   featOff(box, s, "redact", t("Nothing is masked until it is on. Choosing anything to mask below turns it on"));
   const rowIn = (into, name, sub, ...tools) => {
     const r = el("div", "row pref");
@@ -21294,7 +21296,8 @@ function renderRedact(s, keep) {
   renderRedactRules(s, row);
   renderMaskActions(s);
   modDraw("renderMaskTry", () => import("./masktry.js"), () => renderMaskTry(s));
-  const masking = s.redact || s.redactPersonal;
+  // masking turned off as a whole (maskingOff) masks nothing, as masking.Live
+  const masking = !s.maskingOff && (s.redact || s.redactPersonal);
   const why = t("Turn on Mask secrets or Mask personal data first");
   privacyModelRow(find, masking ? "" : why);
   const always = el("span", "static-pill" + (masking ? " on" : ""), masking ? t("Always on") : t("Off"));
@@ -21322,7 +21325,7 @@ function renderRedact(s, keep) {
     const open = el("button", "", t("Open"));
     open.type = "button";
     open.onclick = () => openMaskRecord(0);
-    box.prepend(rowIn(box, t("What was masked"), t("Each request masking changed, what the vendor saw, and how, on Insights › Masking"), open));
+    rowIn($("#maskMasterList") || box, t("What was masked"), t("Each request masking changed, what the vendor saw, and how, on Insights › Masking"), open).id = "maskWhatRow";
   }
 }
 

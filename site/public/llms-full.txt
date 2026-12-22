@@ -3744,11 +3744,13 @@ magpie can mask what your agents send before it leaves this computer. API keys, 
 
 ## Turn it on
 
-1. **Open the page.** Go to Settings → Privacy & Security.
+1. **Open the page.** Go to Settings → Privacy & Security. Its first row, Masking, is masking’s one switch.
 2. **Mask secrets.** Under What to mask, set Mask secrets to On: API keys, private keys, tokens and passwords.
 3. **Personal data, if you want it.** Set Mask personal data to On for emails, phone numbers, ID and bank card numbers. Each further kind of personal data then gets its own switch below it.
 4. **Your own words.** In Masked words, list names, codenames or hosts to keep from vendors, one on each row (several pasted with commas between become a row each). Masked words in any case makes *Nightjar* mask *NIGHTJAR* too. A secret magpie doesn’t know, such as your gateway’s own keys, goes under Masking rules: what it starts with, or a regular expression.
 5. **Try it.** Paste a text into Try it to see exactly what the vendor would get. What you paste there isn’t kept.
+
+To turn masking off, set Masking to Off, or press Turn off masking on Insights → Masking: it is the same switch. Nothing is masked then, your own words neither. What you chose under it is kept, and applies again when you turn it on (`"maskingOff": true` in `settings.json`).
 
 It applies from the next request, with no restart and nothing to change in your agent. The work is done by the built-in plugin Privacy masking (`redact`, in Settings → Plugins), which is on whenever any masking is asked for.
 

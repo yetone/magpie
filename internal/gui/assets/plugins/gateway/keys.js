@@ -1452,7 +1452,7 @@ function gatewayRedactBadge(k) {
   const b = el("button", "amodels key-redact" + (own ? " set" : ""));
   b.type = "button";
   const s = prefs || state?.settings;
-  const now = own || (s ? (s.redact || s.redactPersonal || s.redactWords?.length ? "on" : "off") : "");
+  const now = own || (s ? (!s.maskingOff && (s.redact || s.redactPersonal || s.redactWords?.length) ? "on" : "off") : "");
   b.textContent = t(now === "on" ? "Masking on" : now === "off" ? "Masking off" : "Masking");
   b.title = t(own === "on" ? "This key's requests are always masked" : own === "off" ? "This key's requests are never masked" : "This key's requests are masked as Settings › Privacy & Security says");
   b.setAttribute("aria-label", t("Masking"));

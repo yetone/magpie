@@ -25,6 +25,7 @@ func Fingerprint(st settings.Settings) string {
 	if !Wanted(st) {
 		return ""
 	}
+	st = Live(st)
 	type modelPart struct {
 		ID         string  `json:"id"`
 		Score      float64 `json:"score"`

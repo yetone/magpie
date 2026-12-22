@@ -171,6 +171,16 @@ func TestRedactedRequest(t *testing.T) {
 	if text.String() != "it is "+key {
 		t.Fatalf("text %q in:\n%s", text.String(), body)
 	}
+
+	// masking turned off as a whole (hgk0x on X): the key and the user's
+	// own word go as written, with every choice under it still on
+	if err := settings.Save(settings.Settings{MaskingOff: true, Redact: true, RedactPersonal: true, RedactWords: []string{"Nightjar"}}); err != nil {
+		t.Fatal(err)
+	}
+	words := `{"model":"fake/m1","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"Nightjar's key is ` + key + `"}]}`
+	if code, body := post(t, "/v1/messages", words); code != 200 || !strings.Contains(string(got), key) || !strings.Contains(string(got), "Nightjar") || !strings.Contains(body, "it is none") {
+		t.Fatalf("masking off: %d %s, sent: %s", code, body, got)
+	}
 }
 
 func TestCountTokensRedacted(t *testing.T) {
@@ -200,6 +210,9 @@ func TestCountTokensRedacted(t *testing.T) {
 		{"rules", settings.Settings{Redact: true, RedactRules: []redact.Rule{{Kind: "GW_KEY", Prefix: "acme-"}}}, "acme-Zx9ab12cdEF", "{{GW_KEY_"},
 		{"rules_off", settings.Settings{RedactRules: []redact.Rule{{Kind: "GW_KEY", Prefix: "acme-"}}}, "acme-Zx9ab12cdEF", ""},
 		{"off", settings.Settings{}, key, ""},
+		// masking turned off as a whole: the user's own words neither
+		{"masking_off", settings.Settings{MaskingOff: true, Redact: true, RedactPersonal: true}, key, ""},
+		{"masking_off_words", settings.Settings{MaskingOff: true, RedactWords: []string{"Nightjar"}}, "Nightjar", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
