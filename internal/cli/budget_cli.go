@@ -91,14 +91,14 @@ func setBudgetArgs(id, period string, args []string) error {
 		switch a := strings.ToLower(args[i]); a {
 		case "tokens", "token":
 			tokens = true
-		case "--tokens", "-tokens":
+		case "--tokens":
 			if i+1 >= len(args) {
 				return fmt.Errorf("--tokens takes a count: %s", budgetUsage)
 			}
 			tokens = true
 			count = append(count, args[i+1])
 			i++
-		case "--cache-reads", "--cache-read", "-cache-reads":
+		case "--cache-reads":
 			cacheReads = true
 		default:
 			if strings.HasPrefix(a, "--tokens=") {
