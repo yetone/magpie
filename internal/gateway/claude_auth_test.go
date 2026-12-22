@@ -28,8 +28,7 @@ func claudeRefuses(t *testing.T, calls string, toks ...string) {
 	}
 	script := `#!/bin/sh
 case "$1" in auth) exit 1;; esac
-creds="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json"
-while read -r line; do
+` + fakeClaudeCreds + `while read -r line; do
   tok=$(grep -o 'tok-[a-z]*' "$creds" | head -1)
   echo "$tok" >> '` + calls + `'
   if ` + refused + `; then

@@ -16,6 +16,21 @@ import (
 	"github.com/yetone/magpie/internal/testenv"
 )
 
+// fakeClaudeCreds is a fake Claude Code's line that puts in $creds the
+// file it reads its sign-in from, where Claude Code does (_F in 2.1.316's
+// bundle): CLAUDE_SECURESTORAGE_CONFIG_DIR when it is set, its empty value
+// meaning ~/.claude, else the config directory. The /usage read of
+// Claude Code's own account runs in an empty config directory of its own
+// with that variable set empty (usageApart), and still reads the sign-in
+// in ~/.claude; a fake reading it from the config directory alone read
+// none there (#11153).
+const fakeClaudeCreds = `if [ -n "${CLAUDE_SECURESTORAGE_CONFIG_DIR+set}" ]; then
+  creds="${CLAUDE_SECURESTORAGE_CONFIG_DIR:-$HOME/.claude}/.credentials.json"
+else
+  creds="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json"
+fi
+`
+
 // claudeMadeFirst signs Claude Code in to a@example.com, with
 // b@example.com added in magpie beside it, as nil_1024 had them, and puts
 // a Claude Code in PATH that answers as the account whose sign-in it reads
@@ -58,8 +73,7 @@ func claudeMadeFirst(t *testing.T, bRefuses bool) {
 	reset := strconv.FormatInt(time.Now().Add(3*time.Hour).Unix(), 10)
 	script := `#!/bin/sh
 case "$1" in auth) exit 1;; esac
-creds="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json"
-if [ "$2" = "/usage" ]; then
+` + fakeClaudeCreds + `if [ "$2" = "/usage" ]; then
   used=10
   grep -q tok-b "$creds" && used=100
   echo '{"type":"result","is_error":false,"result":"Current session: '$used'% used · resets ` + session + ` (UTC)"}'

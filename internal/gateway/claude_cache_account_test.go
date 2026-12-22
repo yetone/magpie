@@ -24,8 +24,7 @@ func claudeCaching(t *testing.T) {
 	reset := strconv.FormatInt(time.Now().Add(3*time.Hour).Unix(), 10)
 	script := `#!/bin/sh
 case "$1" in auth) exit 1;; esac
-creds="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json"
-if [ "$2" = "/usage" ]; then
+` + fakeClaudeCreds + `if [ "$2" = "/usage" ]; then
   echo '{"type":"result","is_error":false,"result":"Current session: 10% used"}'
   exit 0
 fi

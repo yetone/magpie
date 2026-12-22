@@ -82,8 +82,7 @@ func claudeMythosAccounts(t *testing.T, bOffers bool) (asks string) {
 	notFound := "There'\"'\"'s an issue with the selected model ($model). It may not exist or you may not have access to it. Run --model to pick a different model."
 	script := `#!/bin/sh
 case "$1" in auth) exit 1;; esac
-creds="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json"
-model=
+` + fakeClaudeCreds + `model=
 while [ $# -gt 0 ]; do
   [ "$1" = "--model" ] && model="$2"
   shift
