@@ -21,7 +21,7 @@ const calls = Array.from({ length: 60 }, (_, i) => ({
   ms: 900,
 }));
 const providers = {
-  providers: [{ id: "fixture", name: "Fixture", icon: "generic", models: [{ id: "model-0", name: "Model", on: true }], agents: [] }],
+  providers: [{ id: "fixture", name: "Fixture", icon: "generic", key: { set: true, masked: "sk-…ture" }, models: [{ id: "model-0", name: "Model", on: true }], agents: [] }],
   presets: [],
   gateway: { running: true, window: true, mine: true, url: "http://127.0.0.1:3999", calls, groups: [] },
 };
