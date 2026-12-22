@@ -16,7 +16,17 @@ import (
 // balance is (the gateway's creditWords, brokeWords). Only Astron's words:
 // "points exhausted" alone is also a rate limiter's (rate-limiter-flexible
 // counts requests as points), which a moment does mend.
-const PointsSpent = `\bastron points exhausted\b`
+//
+// 积分 used up or short, in Chinese, is the account's points too
+// ("当前积分不足", "积分已用完", "剩余积分为 0"): a rate limiter counts in
+// 次 and words its limit 频率 or 限流. Not 点数, which a request's own
+// fault can say ("采样点数不足"). Under a 400 or a 422 none of these
+// words was known, so such a refusal read as the request's own fault: the
+// request ended there, unanswered, under every routing, nothing rested,
+// and the next request went to the same spent member first again
+// (FarSignalX on X: a group routed Speed first kept trying the members
+// whose 积分 were used up, and the calls failed).
+const PointsSpent = `\bastron points exhausted\b|积分[^。，；,.;!！]{0,8}(?:不足|不够|用完|用尽|用光|耗尽|为\s*0(?:$|[^.\d])|为零)`
 
 // QuotaWords are how vendors say "out of quota" or "slow down" when their
 // status code doesn't: some answer 400 or 403 with it. AStudio's spent
