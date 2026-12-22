@@ -1,0 +1,439 @@
+{
+ "kilo": {
+  "api": "https://api.kilo.ai/api/gateway",
+  "doc": "https://kilo.ai",
+  "env": [
+   "KILO_API_KEY"
+  ],
+  "id": "kilo",
+  "models": {
+   "subquadratic/subq-savant-1.4": {
+    "attachment": true,
+    "canonical_model_id": "subquadratic/subq-savant-1.4",
+    "cost": {
+     "cache_read": 0.005,
+     "input": 0.05,
+     "output": 0.25
+    },
+    "description": "SubQ Savant 1.4 is Subquadratic's long-context reasoning model. It reads up to 4,194,304 tokens in one request, always reasons before it answers, and supports tool calling, JSON schema structured outputs, and image and PDF input.",
+    "family": "subq-savant",
+    "id": "subquadratic/subq-savant-1.4",
+    "last_updated": "2026-12-02",
+    "limit": {
+     "context": 4194304,
+     "output": 4194304
+    },
+    "modalities": {
+     "input": [
+      "text",
+      "image",
+      "pdf"
+     ],
+     "output": [
+      "text"
+     ]
+    },
+    "name": "SubQ Savant 1.4",
+    "open_weights": false,
+    "reasoning": true,
+    "reasoning_options": [
+     {
+      "type": "effort",
+      "values": [
+       "low",
+       "high",
+       "max"
+      ]
+     }
+    ],
+    "release_date": "2026-12-02",
+    "structured_output": true,
+    "temperature": true,
+    "tool_call": true
+   },
+   "subquadratic/subq-savant-1.5": {
+    "attachment": true,
+    "cost": {
+     "cache_read": 0.005,
+     "input": 0.05,
+     "output": 0.25
+    },
+    "description": "SubQ Savant 1.5 is Subquadratic's long-context reasoning model. It reads up to 4,194,304 tokens in one request, always reasons before it answers, and supports tool calling, JSON schema structured outputs, and image input.",
+    "family": "subq-savant",
+    "id": "subquadratic/subq-savant-1.5",
+    "last_updated": "2026-12-21",
+    "limit": {
+     "context": 4194304,
+     "output": 32768
+    },
+    "modalities": {
+     "input": [
+      "text",
+      "image",
+      "pdf"
+     ],
+     "output": [
+      "text"
+     ]
+    },
+    "name": "Subquadratic: SubQ Savant 1.5",
+    "open_weights": false,
+    "reasoning": true,
+    "reasoning_options": [
+     {
+      "type": "effort",
+      "values": [
+       "minimal",
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ]
+     }
+    ],
+    "release_date": "2026-12-21",
+    "structured_output": true,
+    "temperature": false,
+    "tool_call": true
+   }
+  },
+  "name": "Kilo Gateway",
+  "npm": "@ai-sdk/openai-compatible"
+ },
+ "opencode": {
+  "api": "https://opencode.ai/inference/openai/v1",
+  "doc": "https://opencode.ai/v2/docs/console/models/",
+  "env": [
+   "OPENCODE_API_KEY"
+  ],
+  "id": "opencode",
+  "models": {
+   "subq-savant-1.4-free": {
+    "attachment": true,
+    "canonical_model_id": "subquadratic/subq-savant-1.4",
+    "cost": {
+     "cache_read": 0,
+     "input": 0,
+     "output": 0
+    },
+    "description": "Subquadratic's long-context reasoning model that reads up to 4M tokens in one request, with tool calling, structured outputs, and image and PDF input",
+    "family": "subq-savant",
+    "id": "subq-savant-1.4-free",
+    "last_updated": "2026-12-04",
+    "limit": {
+     "context": 4194304,
+     "output": 4194304
+    },
+    "modalities": {
+     "input": [
+      "text",
+      "image",
+      "pdf"
+     ],
+     "output": [
+      "text"
+     ]
+    },
+    "name": "SubQ Savant 1.4 Free",
+    "open_weights": false,
+    "provider": {
+     "api": "https://opencode.ai/inference/openai/v1",
+     "npm": "@ai-sdk/openai"
+    },
+    "reasoning": true,
+    "reasoning_options": [
+     {
+      "type": "effort",
+      "values": [
+       "low",
+       "high",
+       "max"
+      ]
+     }
+    ],
+    "release_date": "2026-12-04",
+    "status": "beta",
+    "structured_output": true,
+    "temperature": false,
+    "tool_call": true
+   }
+  },
+  "name": "OpenCode",
+  "npm": "@ai-sdk/openai-compatible"
+ },
+ "opencode-go": {
+  "api": "https://opencode.ai/inference/go/openai/v1",
+  "doc": "https://opencode.ai/v2/docs/console/go/",
+  "env": [
+   "OPENCODE_API_KEY"
+  ],
+  "id": "opencode-go",
+  "models": {
+   "subq-savant-1.4-free": {
+    "attachment": true,
+    "canonical_model_id": "subquadratic/subq-savant-1.4",
+    "cost": {
+     "cache_read": 0,
+     "input": 0,
+     "output": 0
+    },
+    "description": "Subquadratic's long-context reasoning model that reads up to 4M tokens in one request, with tool calling, structured outputs, and image and PDF input",
+    "family": "subq-savant",
+    "id": "subq-savant-1.4-free",
+    "last_updated": "2026-12-06",
+    "limit": {
+     "context": 4194304,
+     "output": 4194304
+    },
+    "modalities": {
+     "input": [
+      "text",
+      "image",
+      "pdf"
+     ],
+     "output": [
+      "text"
+     ]
+    },
+    "name": "SubQ Savant 1.4 Free",
+    "open_weights": false,
+    "provider": {
+     "api": "https://opencode.ai/inference/go/openai/v1",
+     "npm": "@ai-sdk/openai"
+    },
+    "reasoning": true,
+    "reasoning_options": [
+     {
+      "type": "effort",
+      "values": [
+       "low",
+       "high",
+       "max"
+      ]
+     }
+    ],
+    "release_date": "2026-12-06",
+    "status": "beta",
+    "structured_output": true,
+    "temperature": false,
+    "tool_call": true
+   }
+  },
+  "name": "OpenCode Go",
+  "npm": "@ai-sdk/openai-compatible"
+ },
+ "openrouter": {
+  "api": "https://openrouter.ai/api/v1",
+  "doc": "https://openrouter.ai/models",
+  "env": [
+   "OPENROUTER_API_KEY"
+  ],
+  "id": "openrouter",
+  "models": {
+   "subquadratic/subq-savant-1.5": {
+    "attachment": true,
+    "cost": {
+     "cache_read": 0.005,
+     "input": 0.05,
+     "output": 0.25
+    },
+    "description": "Multimodal reasoning model for visual analysis, planning, and tool use",
+    "family": "subq-savant",
+    "id": "subquadratic/subq-savant-1.5",
+    "last_updated": "2026-12-21",
+    "limit": {
+     "context": 4194304,
+     "output": 32768
+    },
+    "modalities": {
+     "input": [
+      "text",
+      "image",
+      "pdf"
+     ],
+     "output": [
+      "text"
+     ]
+    },
+    "name": "SubQ Savant 1.5",
+    "open_weights": false,
+    "reasoning": true,
+    "reasoning_options": [
+     {
+      "type": "effort",
+      "values": [
+       "minimal",
+       "low",
+       "medium",
+       "high",
+       "xhigh",
+       "max"
+      ]
+     }
+    ],
+    "release_date": "2026-12-21",
+    "structured_output": true,
+    "temperature": false,
+    "tool_call": true
+   }
+  },
+  "name": "OpenRouter",
+  "npm": "@openrouter/ai-sdk-provider"
+ },
+ "subq": {
+  "api": "https://api.subq.ai/v1",
+  "doc": "https://docs.subq.ai/",
+  "env": [
+   "SUBQ_API_KEY"
+  ],
+  "id": "subq",
+  "models": {
+   "subq-savant-1.4": {
+    "attachment": true,
+    "canonical_model_id": "subquadratic/subq-savant-1.4",
+    "cost": {
+     "cache_read": 0.01,
+     "input": 0.1,
+     "output": 0.5
+    },
+    "description": "Subquadratic's long-context reasoning model that reads up to 4M tokens in one request, with tool calling, structured outputs, and image and PDF input",
+    "family": "subq-savant",
+    "id": "subq-savant-1.4",
+    "last_updated": "2026-12-02",
+    "limit": {
+     "context": 4194304,
+     "output": 4194304
+    },
+    "modalities": {
+     "input": [
+      "text",
+      "image",
+      "pdf"
+     ],
+     "output": [
+      "text"
+     ]
+    },
+    "name": "SubQ Savant 1.4",
+    "open_weights": false,
+    "provider": {
+     "npm": "@ai-sdk/openai"
+    },
+    "reasoning": true,
+    "reasoning_options": [
+     {
+      "type": "effort",
+      "values": [
+       "low",
+       "high",
+       "max"
+      ]
+     }
+    ],
+    "release_date": "2026-12-02",
+    "status": "beta",
+    "structured_output": true,
+    "temperature": false,
+    "tool_call": true
+   }
+  },
+  "name": "SubQ",
+  "npm": "@ai-sdk/openai-compatible"
+ },
+ "vercel": {
+  "doc": "https://github.com/vercel/ai/tree/5eb85cc45a259553501f535b8ac79a77d0e79223/packages/gateway",
+  "env": [
+   "AI_GATEWAY_API_KEY"
+  ],
+  "id": "vercel",
+  "models": {
+   "subquadratic/subq-savant-1.4": {
+    "attachment": true,
+    "canonical_model_id": "subquadratic/subq-savant-1.4",
+    "cost": {
+     "cache_read": 0.005,
+     "input": 0.05,
+     "output": 0.25
+    },
+    "description": "Subquadratic's long-context reasoning model that reads up to 4M tokens in one request, with tool calling, structured outputs, and image and PDF input",
+    "family": "subq-savant",
+    "id": "subquadratic/subq-savant-1.4",
+    "last_updated": "2026-12-02",
+    "limit": {
+     "context": 4194304,
+     "output": 4194304
+    },
+    "modalities": {
+     "input": [
+      "text",
+      "image",
+      "pdf"
+     ],
+     "output": [
+      "text"
+     ]
+    },
+    "name": "SubQ Savant 1.4",
+    "open_weights": false,
+    "reasoning": true,
+    "reasoning_options": [
+     {
+      "type": "effort",
+      "values": [
+       "low",
+       "high",
+       "max"
+      ]
+     }
+    ],
+    "release_date": "2026-12-02",
+    "structured_output": true,
+    "temperature": false,
+    "tool_call": true
+   },
+   "subquadratic/subq-savant-1.5": {
+    "attachment": true,
+    "cost": {
+     "cache_read": 0.005,
+     "input": 0.05,
+     "output": 0.25
+    },
+    "description": "Multimodal reasoning model for visual analysis, planning, and tool use",
+    "family": "subq-savant",
+    "id": "subquadratic/subq-savant-1.5",
+    "last_updated": "2026-12-21",
+    "limit": {
+     "context": 4194304,
+     "output": 4194304
+    },
+    "modalities": {
+     "input": [
+      "text",
+      "image"
+     ],
+     "output": [
+      "text"
+     ]
+    },
+    "name": "SubQ Savant 1.5",
+    "open_weights": false,
+    "reasoning": true,
+    "reasoning_options": [
+     {
+      "type": "effort",
+      "values": [
+       "low",
+       "high",
+       "max"
+      ]
+     }
+    ],
+    "release_date": "2026-12-21",
+    "tool_call": true
+   }
+  },
+  "name": "Vercel AI Gateway",
+  "npm": "@ai-sdk/gateway"
+ }
+}

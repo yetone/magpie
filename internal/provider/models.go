@@ -3819,7 +3819,61 @@ func makerListPrice(m string) (catalog.Price, bool) {
 	if pr, ok := catalog.PricedBy(makerPriceCatalogs(), m); ok {
 		return pr, true
 	}
-	return publishedPrice(m)
+	if pr, ok := publishedPrice(m); ok {
+		return pr, true
+	}
+	return subqListPrice(m)
+}
+
+// subqFamily is a SubQ model id, after any host's prefix and lower-cased:
+// its family (savant or snap) and a version, latest or preview, as SubQ's
+// own API names them (GET https://api.subq.ai/v1/models, read 2026-12-23:
+// subq-savant-1.4, -1.5, -latest; subq-snap-1.1, -1.2, -1.3, -latest,
+// -preview). OpenCode Zen's subq-savant-1.4-free, which it serves at $0,
+// is not one.
+var subqFamily = lazyre.New(`^subq-(savant|snap)-(?:latest|preview|[0-9]+(?:\.[0-9]+)*)$`)
+
+// subqPrices are SubQ's list prices per 1M tokens, by family: SubQ prices
+// a family, not a version, "at the same price for any prompt length"
+// (https://subq.ai/pricing, read 2026-12-23; the models page,
+// https://docs.subq.ai/using-the-api/models/, gives each model its
+// family's): SubQ Savant $0.10 input, $0.50 output, $0.01 cached input;
+// SubQ Snap $0.04 text input ($0.08 image input, which a price here has
+// no part for), output free; the page gives Snap no cached-input price, so
+// a cached token is counted as the input it is, not as free. The page's "50% off through December 27th"
+// is a promotion and not the list price, as models.dev's subq catalog
+// lists subq-savant-1.4 at the list price too. SubQ's models API gives no
+// price, so a version SubQ adds is priced at its family's with no change
+// here (jimlee0824v2 on X: subq-savant-1.5 and subq-snap-1.3 had none).
+var subqPrices = map[string]catalog.Price{
+	"savant": {Input: 0.10, Output: 0.50, CacheRead: 0.01},
+	"snap":   {Input: 0.04, CacheRead: 0.04},
+}
+
+// subqListPrice is a SubQ model's price: models.dev's subq catalog's when
+// it lists the model, else SubQ's list price for its family (subqPrices),
+// by any spelling (subquadratic/subq-savant-1.5, SUBQ-SNAP-1.3). A
+// reseller's price for it (models.dev's kilo, openrouter, vercel at the
+// promotion's half) is never taken for SubQ's.
+func subqListPrice(m string) (catalog.Price, bool) {
+	id := strings.TrimSpace(m)
+	if i := strings.LastIndexByte(id, '/'); i >= 0 {
+		id = id[i+1:]
+	}
+	// asked for every model no catalog prices, on each Providers poll: the
+	// match and the lower-casing only for what starts as SubQ's ids do
+	if len(id) < 5 || !strings.EqualFold(id[:5], "subq-") {
+		return catalog.Price{}, false
+	}
+	id = strings.ToLower(id)
+	f := subqFamily.FindStringSubmatch(id)
+	if f == nil {
+		return catalog.Price{}, false
+	}
+	if pr, ok := catalog.PricedBy([]string{"subq"}, id); ok {
+		return pr, true
+	}
+	return subqPrices[f[1]], true
 }
 
 // publishedPrices are list prices a maker publishes for a model models.dev
