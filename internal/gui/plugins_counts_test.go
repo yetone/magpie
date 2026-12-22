@@ -33,7 +33,7 @@ func TestPluginCountsAndLikes(t *testing.T) {
 			return stats.Board{}, errors.New("offline")
 		}
 		return stats.Board{
-			Plugins: map[string]stats.Counts{"opencode-a": {Users: 12, Likes: 3}},
+			Plugins: map[string]stats.Counts{"opencode-a": {Users: 12, New: 4, Likes: 3}},
 			Servers: map[string]stats.Counts{"context7": {Users: 40}},
 		}, nil
 	}
@@ -68,7 +68,7 @@ func TestPluginCountsAndLikes(t *testing.T) {
 		return rec
 	}
 
-	if c := get(); c.Plugins["opencode-a"] != (stats.Counts{Users: 12, Likes: 3}) || c.Servers["context7"].Users != 40 || len(c.Liked) != 0 {
+	if c := get(); c.Plugins["opencode-a"] != (stats.Counts{Users: 12, New: 4, Likes: 3}) || c.Servers["context7"].Users != 40 || len(c.Liked) != 0 {
 		t.Fatalf("first: %+v", c)
 	}
 	get()

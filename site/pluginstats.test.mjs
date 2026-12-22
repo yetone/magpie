@@ -68,15 +68,41 @@ test("users are the ids that reported a plugin in the last week", async () => {
   await ask(env, "/api/plugins/report", { id: id(2), plugins: ["opencode-a"] });
   // the same id again is one user
   await ask(env, "/api/plugins/report", { id: id(2), plugins: ["opencode-a"] }, T0 + DAY);
-  assert.deepEqual(await counts(env, T0 + DAY), { "opencode-a": { users: 2 }, "github:alice/b": { users: 1 } });
+  assert.deepEqual(await counts(env, T0 + DAY), { "opencode-a": { users: 2, new: 2 }, "github:alice/b": { users: 1, new: 1 } });
   // an id that removed a plugin stops counting for it at its next report
   await ask(env, "/api/plugins/report", { id: id(1), plugins: [] }, T0 + DAY);
-  assert.deepEqual(await counts(env, T0 + DAY), { "opencode-a": { users: 1 } });
+  assert.deepEqual(await counts(env, T0 + DAY), { "opencode-a": { users: 1, new: 1 } });
   // eight days on without a report, nobody
   assert.deepEqual(await counts(env, T0 + 9 * DAY), {});
   // the cron drops rows a month old
   await prune(env, T0 + 40 * DAY);
   assert.equal((await env.PLUGINS.prepare("SELECT COUNT(*) AS n FROM installs").first()).n, 0);
+});
+
+test("new users are the week's users whose first report of a plugin was in that week", async () => {
+  const env = { PLUGINS: d1() };
+  // id 1 has had it since T0; ids 2 and 3 come eight and nine days on
+  await ask(env, "/api/plugins/report", { id: id(1), plugins: ["opencode-a"] });
+  for (const d of [1, 2, 3, 4, 5, 6, 7, 8]) await ask(env, "/api/plugins/report", { id: id(1), plugins: ["opencode-a"] }, T0 + d * DAY);
+  await ask(env, "/api/plugins/report", { id: id(2), plugins: ["opencode-a"] }, T0 + 8 * DAY);
+  await ask(env, "/api/plugins/report", { id: id(3), plugins: ["opencode-a"] }, T0 + 9 * DAY);
+  assert.deepEqual(await counts(env, T0 + 9 * DAY), { "opencode-a": { users: 3, new: 2 } });
+  // a report again keeps the first day: a week on, nobody is new
+  for (const n of [1, 2, 3]) await ask(env, "/api/plugins/report", { id: id(n), plugins: ["opencode-a"] }, T0 + 17 * DAY);
+  assert.deepEqual(await counts(env, T0 + 17 * DAY), { "opencode-a": { users: 3 } });
+  // a like from an id that has it already keeps its first day too
+  await ask(env, "/api/plugins/like", { id: id(1), plugin: "opencode-a", on: true }, T0 + 17 * DAY);
+  assert.deepEqual(await counts(env, T0 + 17 * DAY), { "opencode-a": { users: 3, likes: 1 } });
+});
+
+test("a row from before the first day was kept is never new", async () => {
+  const env = { PLUGINS: d1() };
+  // the table as it was: no first column
+  await env.PLUGINS.prepare("CREATE TABLE installs (device TEXT NOT NULL, plugin TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY (device, plugin))").run();
+  await env.PLUGINS.prepare("INSERT INTO installs (device, plugin, day) VALUES (?1, 'opencode-a', '2026-11-09')").bind(id(1)).run();
+  await ask(env, "/api/plugins/report", { id: id(1), plugins: ["opencode-a"] });
+  await ask(env, "/api/plugins/report", { id: id(2), plugins: ["opencode-a"] });
+  assert.deepEqual(await counts(env), { "opencode-a": { users: 2, new: 1 } });
 });
 
 test("a like is one per id, can be taken back, and counts the id as a user", async () => {
@@ -86,7 +112,7 @@ test("a like is one per id, can be taken back, and counts the id as a user", asy
   assert.equal(await like(1, true), 1);
   assert.equal(await like(2, true), 2);
   assert.equal(await like(1, false), 1);
-  assert.deepEqual(await counts(env), { "opencode-a": { users: 2, likes: 1 } });
+  assert.deepEqual(await counts(env), { "opencode-a": { users: 2, new: 2, likes: 1 } });
 });
 
 test("the counts are held at the edge for an hour", async () => {
@@ -96,7 +122,7 @@ test("the counts are held at the edge for an hour", async () => {
   const first = await ask(env, "/api/plugins/stats");
   assert.match(first.headers.get("Cache-Control"), /max-age=3600/);
   await ask(env, "/api/plugins/report", { id: id(2), plugins: ["opencode-a"] });
-  assert.deepEqual((await (await ask(env, "/api/plugins/stats")).json()).plugins, { "opencode-a": { users: 1 } });
+  assert.deepEqual((await (await ask(env, "/api/plugins/stats")).json()).plugins, { "opencode-a": { users: 1, new: 1 } });
 });
 
 test("only an app's id and the names Discover lists are taken", async () => {
@@ -156,13 +182,13 @@ test("the Library's servers are counted beside the plugins, apart from them", as
   await ask(env, "/api/plugins/report", { id: id(2), plugins: ["opencode-a"], servers: ["context7"] }, T0 + DAY);
   b = await board(env, T0 + DAY);
   assert.equal(b.servers["io.github.o0/s0"].users, 1);
-  assert.deepEqual(b.plugins["opencode-a"], { users: 1 });
+  assert.deepEqual(b.plugins["opencode-a"], { users: 1, new: 1 });
   // a report with no servers (an app from before, or none in its library)
   // keeps its plugins and drops its servers
   await ask(env, "/api/plugins/report", { id: id(2), plugins: ["opencode-a"] }, T0 + DAY);
   b = await board(env, T0 + DAY);
   assert.equal(b.servers.context7, undefined);
-  assert.deepEqual(b.plugins["opencode-a"], { users: 1 });
+  assert.deepEqual(b.plugins["opencode-a"], { users: 1, new: 1 });
   // and a report of servers alone keeps no plugin
   await ask(env, "/api/plugins/report", { id: id(2), plugins: [], servers: ["context7"] }, T0 + DAY);
   b = await board(env, T0 + DAY);

@@ -4,7 +4,12 @@ function today() {
   return Math.floor((date.getTime() - date.getTimezoneOffset() * 6e4) / 864e5);
 }
 
-export function picks(listings, { usersOf, likesOf, hotOf, byHot, entryOf }) {
+// Trending's floor: a plugin needs this many new users in the week, so
+// two or three people trying one out don't make a trend, and the list
+// needs this many plugins to be shown at all
+const NEW_LEAST = 3, TREND_LEAST = 3;
+
+export function picks(listings, { usersOf, likesOf, freshOf = () => 0, hotOf, byHot, entryOf }) {
   const used = listings.filter((item) => usersOf(item) > 0).sort((left, right) =>
     usersOf(right) - usersOf(left) || likesOf(right) - likesOf(left) || byHot(left, right));
   const liked = listings.filter((item) => likesOf(item) > 0).sort((left, right) =>
@@ -17,14 +22,26 @@ export function picks(listings, { usersOf, likesOf, hotOf, byHot, entryOf }) {
   if (!eligible.length) return null;
   let pool = eligible.filter((item) => item.community && !entryOf(item.package)).slice(0, 14);
   if (!pool.length) pool = eligible.slice(0, 14);
-  return { day: pool[today() % pool.length], used: used.slice(0, 5), liked: liked.slice(0, 5), downloaded: downloaded.slice(0, 5) };
+  const day = pool[today() % pool.length];
+  // Trending: what is catching on, which Most used, led by the same few
+  // plugins week after week, never shows. A plugin ranks by its new users
+  // this week for each user it had before (five more counted, so a plugin
+  // of one user who brought two friends doesn't lead), and only one at
+  // least a fifth of whose users are new. What the day's pick and the
+  // other two ranks show already is left out, so it adds what they don't.
+  const shown = new Set([day, ...used.slice(0, 5), ...liked.slice(0, 5)]);
+  const rise = (item) => freshOf(item) / (usersOf(item) - freshOf(item) + 5);
+  let trending = listings.filter((item) => !shown.has(item) && freshOf(item) >= NEW_LEAST && freshOf(item) * 5 >= usersOf(item))
+    .sort((left, right) => rise(right) - rise(left) || freshOf(right) - freshOf(left) || byHot(left, right)).slice(0, 5);
+  if (trending.length < TREND_LEAST) trending = [];
+  return { day, used: used.slice(0, 5), liked: liked.slice(0, 5), downloaded: downloaded.slice(0, 5), trending };
 }
 
 // The week's pick and its ranks, drawn into grid. plugins.js imports this
 // file when its page is first drawn and draws them only once picks has
 // answered, so they weigh nothing on the core; it hands over the helpers
 // its cards are drawn with.
-export function draw(grid, p, { opens, byline, showSource, logo, kindOf, usersOf, likesOf, hotOf, count, SHORT, actionFor, detail, summary, sumIn }) {
+export function draw(grid, p, { opens, byline, showSource, logo, kindOf, usersOf, likesOf, freshOf = () => 0, hotOf, count, SHORT, actionFor, detail, summary, sumIn }) {
   function hero(l) {
     const box = el("article", "pm-hero");
     opens(box, l);
@@ -75,5 +92,8 @@ export function draw(grid, p, { opens, byline, showSource, logo, kindOf, usersOf
   if (p.used.length) grid.append(rankList(t("Most used"), t("in magpie, last week"), p.used, (l) => t(SHORT[kindOf(l)]) + " · " + t("{n} use it", { n: count(usersOf(l)) })));
   else grid.append(rankList(t("Most downloaded"), t("last week, on npm"), p.downloaded, (l) => t(SHORT[kindOf(l)]) + " · ↓" + t("{n}/week", { n: count(hotOf(l)) })));
   if (p.liked.length) grid.append(rankList(t("Most liked"), t("liked in magpie"), p.liked, (l) => "♥ " + count(likesOf(l)) + " · " + t(SHORT[kindOf(l)])));
-  else grid.classList.add("two");
+  if (p.trending?.length) grid.append(rankList(t("Trending"), t("rising fastest this week"), p.trending, (l) => t(SHORT[kindOf(l)]) + " · " + t("+{n} this week", { n: count(freshOf(l)) })));
+  const cards = grid.children.length;
+  if (cards === 2) grid.classList.add("two");
+  if (cards === 4) grid.classList.add("four");
 }

@@ -31,6 +31,8 @@
     },
     users: (k) => n(k).users || 0,
     likes: (k) => n(k).likes || 0,
+    // who began to use it in the last week (Trending, pluginweek.js)
+    fresh: (k) => n(k).new || 0,
     // a card's facts: who uses it, who likes it
     chips(meta, k) {
       const { users, likes } = n(k);

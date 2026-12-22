@@ -67,9 +67,11 @@ func sendPlugins(ctx context.Context, id string) error {
 }
 
 // Counts is what usemagpie.ai says of each plugin: the computers that
-// had it in the last seven days, and its likes.
+// had it in the last seven days, how many of them first had it in those
+// days (Discover's Trending), and its likes.
 type Counts struct {
 	Users int `json:"users,omitempty"`
+	New   int `json:"new,omitempty"`
 	Likes int `json:"likes,omitempty"`
 }
 

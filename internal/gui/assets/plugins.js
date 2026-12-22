@@ -791,6 +791,7 @@
   // who uses it and who likes it in magpie, last week (plugincounts.js)
   const usersOf = (l) => window.pmCounts?.users(l.package) || 0;
   const likesOf = (l) => window.pmCounts?.likes(l.package) || 0;
+  const freshOf = (l) => window.pmCounts?.fresh?.(l.package) || 0;
   const nameOrder = (a, b) => a.name.localeCompare(b.name, intlLang());
   // Most popular: by who uses it in magpie, then npm's downloads; stars
   // only order what neither knows
@@ -856,7 +857,7 @@
     // GitHub's list too: a repository there can lead Most used or Most
     // liked, so the ranks don't move once drawn
     const p = npmAnswered && tagged && (countsGone || window.pmCounts?.answered)
-      ? weekPicks?.(all, { usersOf, likesOf, hotOf, byHot, entryOf }) : undefined;
+      ? weekPicks?.(all, { usersOf, likesOf, freshOf, hotOf, byHot, entryOf }) : undefined;
     if (p === null) return null;
     const sec = el("section", "pm-sec pm-recs");
     const h = el("div", "pm-rectitle");
@@ -870,7 +871,7 @@
         for (let i = 0; i < 5; i++) g.append(el("div", "sk"));
         grid.append(g);
       }
-    } else weekDraw(grid, p, { opens, byline, showSource, logo, kindOf, usersOf, likesOf, hotOf, count, SHORT, actionFor, detail, summary, sumIn });
+    } else weekDraw(grid, p, { opens, byline, showSource, logo, kindOf, usersOf, likesOf, freshOf, hotOf, count, SHORT, actionFor, detail, summary, sumIn });
     sec.append(h, grid);
     return sec;
   }

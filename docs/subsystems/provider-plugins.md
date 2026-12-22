@@ -489,6 +489,24 @@ which hands it to the week's pick in
 [`pluginweek.js`](../../internal/gui/assets/pluginweek.js);
 `plugin-own-words.test.cjs`, #10175).
 
+## Discover's Trending
+
+This week's ranks beside the day's pick were Most used and Most liked, led
+by the same few plugins week after week (the owner, 12-22: 「每次打开这个页面
+都会看到相同的内容」). Trending ranks what is catching on: usemagpie.ai keeps
+the day each install id first reported a plugin (`installs.first` in
+[`site/pluginstats.js`](../../site/pluginstats.js); a row from before the
+column has none and is never new), and `/api/plugins/stats` gives each
+plugin's `new`, its users this week whose first report was this week
+(`stats.Counts.New`, passed on by `/api/plugins/counts`). `picks` in
+[`pluginweek.js`](../../internal/gui/assets/pluginweek.js) ranks by new
+users for the users a plugin had before, plus five, so a small plugin can
+lead; a plugin needs three new users and a fifth of its users new, and the
+day's pick and the other two ranks' plugins are left out. Fewer than three
+leave Trending out. With four cards the day's pick is a band over the three
+ranks (`.pm-rec.four`), since the page is too narrow for four in a row.
+Tests: `site/pluginstats.test.mjs`, `plugin-week-trending.test.cjs`.
+
 ## A tagged plugin in a folder
 
 A repository whose plugin isn't at its root (an extension beside a larger project) names the folder in a root `magpie-plugin.json`, `{"path": "extensions/magpie"}` (`PluginFile`, `pluginDir` in [`github.go`](../../internal/plugin/github.go); [magpie-community/plugins#2727](https://github.com/magpie-community/plugins/issues/2727): dora-dotcom, vshulcz, yufeng201). `readTagged` reads it before anything else: a 404 reads the root as before, any other failed read is unknown, and a file that doesn't parse or names a path outside the repository (a leading `/`, `..`, a character outside `[A-Za-z0-9._@+-/]`, over 200 bytes) makes the repository no plugin, known. The path may name the folder's `package.json`, and `.` is the root. The folder's `package.json` and entry file are then read in place of the root's, the card's link goes to `<repo>/tree/<branch>/<folder>` and `Tagged.Dir` says the folder. A folder plugin is kept only when npm has it from that repository, since Bun installs a whole repository from GitHub, never a folder of it. The community repo's `tagged.mjs` reads the same file (`dirOf` in `scripts/tagged-kind.mjs`) and keeps the folder's README before the root's. Tests: `TestTaggedPluginInAFolder`, `TestPluginDir`; in the plugins repo `tagged-kind.test.mjs` and `tagged-search.test.mjs`.

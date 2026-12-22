@@ -4,7 +4,9 @@
 // Each app that lets its usage stats go reports once a day which of
 // Discover's plugins are installed, under its random install id, never an
 // account or address. A plugin's users are the ids that reported it in
-// the last seven days. A like is one per id, can be taken back, and comes
+// the last seven days, and its new users the ones among them whose first
+// report of it was in those days, for Discover's Trending. A like is one
+// per id, can be taken back, and comes
 // only from an app that has the plugin (the app checks; here a like also
 // counts as that id having it). The same report names the Library's MCP
 // servers the app's market lists, by their market ids (a registry name
@@ -16,7 +18,7 @@
 // D1 (wrangler.jsonc's PLUGINS) holds three tables; the quarter-hour
 // cron prunes what is old.
 
-import { madeOnce } from "./groups.js";
+import { addColumns, madeOnce } from "./groups.js";
 
 const ID = /^[0-9a-f]{32}$/;
 const NPM = /^(@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/;
@@ -34,9 +36,19 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS likes (device TEXT NOT NULL, plugin TEXT NOT NULL, PRIMARY KEY (device, plugin))",
   "CREATE TABLE IF NOT EXISTS asks (who TEXT NOT NULL, hour INTEGER NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (who, hour))",
 ];
+// columns added since the tables were made: the day an id first reported
+// a plugin. Rows from before have none (NULL) and never count as new, so
+// Trending starts empty rather than calling every plugin new at once.
+const COLUMNS = [["installs", "first", "TEXT"]];
 // the tables are made once an isolate, for each database it is given
 const made = new WeakSet();
-const schema = (db) => madeOnce(made, db, () => db.batch(SCHEMA.map((s) => db.prepare(s))));
+const schema = (db) => madeOnce(made, db, async () => {
+  await db.batch(SCHEMA.map((s) => db.prepare(s)));
+  await addColumns(db, COLUMNS);
+});
+// installed puts an id's report of a plugin today, keeping the day it was
+// first reported
+const INSTALLED = "INSERT INTO installs (device, plugin, day, first) VALUES (?1, ?2, ?3, ?3) ON CONFLICT (device, plugin) DO UPDATE SET day = ?3";
 
 export function validName(n) {
   return typeof n === "string" && n.length <= 214 && (NPM.test(n) || GIT.test(n));
@@ -113,7 +125,7 @@ export async function handle(req, env, ctx, now = Date.now()) {
         .bind(b.id, ...list);
     const put = names.map((n) =>
       db
-        .prepare("INSERT INTO installs (device, plugin, day) VALUES (?1, ?2, ?3) ON CONFLICT (device, plugin) DO UPDATE SET day = ?3")
+        .prepare(INSTALLED)
         .bind(b.id, n, today),
     );
     await db.batch([gone(plugins, "<> 'mcp:'"), gone(names.slice(plugins.length), "= 'mcp:'"), ...put]);
@@ -124,9 +136,7 @@ export async function handle(req, env, ctx, now = Date.now()) {
   const steps = b.on
     ? [
         db.prepare("INSERT INTO likes (device, plugin) VALUES (?1, ?2) ON CONFLICT DO NOTHING").bind(b.id, b.plugin),
-        db
-          .prepare("INSERT INTO installs (device, plugin, day) VALUES (?1, ?2, ?3) ON CONFLICT (device, plugin) DO UPDATE SET day = ?3")
-          .bind(b.id, b.plugin, day(now)),
+        db.prepare(INSTALLED).bind(b.id, b.plugin, day(now)),
       ]
     : [db.prepare("DELETE FROM likes WHERE device = ?1 AND plugin = ?2").bind(b.id, b.plugin)];
   await db.batch(steps);
@@ -134,21 +144,25 @@ export async function handle(req, env, ctx, now = Date.now()) {
   return answer({ likes: row?.n ?? 0 });
 }
 
-// stats is every plugin's users and likes, and every server's users,
-// held at the edge for an hour
+// stats is every plugin's users, new users and likes, and every server's
+// users, held at the edge for an hour
 async function stats(req, db, ctx, now) {
   const key = new Request(new URL("/api/plugins/stats", req.url).toString());
   const hit = await caches.default.match(key);
   if (hit) return hit;
   const [users, likes] = await db.batch([
-    db.prepare("SELECT plugin, COUNT(*) AS n FROM installs WHERE day >= ?1 GROUP BY plugin").bind(day(now - WEEK)),
+    db.prepare("SELECT plugin, COUNT(*) AS n, COUNT(CASE WHEN first >= ?1 THEN 1 END) AS fresh FROM installs WHERE day >= ?1 GROUP BY plugin").bind(day(now - WEEK)),
     db.prepare("SELECT plugin, COUNT(*) AS n FROM likes GROUP BY plugin"),
   ]);
   const plugins = {};
   const servers = {};
   for (const r of users.results) {
     if (r.plugin.startsWith(MCP)) servers[r.plugin.slice(MCP.length)] = { users: r.n };
-    else (plugins[r.plugin] ??= {}).users = r.n;
+    else {
+      const p = (plugins[r.plugin] ??= {});
+      p.users = r.n;
+      if (r.fresh) p.new = r.fresh;
+    }
   }
   for (const r of likes.results) if (!r.plugin.startsWith(MCP)) (plugins[r.plugin] ??= {}).likes = r.n;
   const res = answer({ plugins, servers }, 200, { "Cache-Control": "public, max-age=3600" });

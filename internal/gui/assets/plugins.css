@@ -33,6 +33,15 @@
 .pm-rectitle span { font-size: 11.5px; color: var(--muted); }
 .pm-rec { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 10px; align-items: stretch; }
 .pm-rec.two { grid-template-columns: 1.3fr 1fr; }
+/* with Trending, three ranks: the page is too narrow for four cards in a
+   row, so the day's pick is a band over them, its facts and buttons on the
+   right; it stacks again where the cards are one under another */
+.pm-rec.four { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pm-rec.four .pm-hero { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; row-gap: 8px; }
+.pm-rec.four .pm-hero > .pm-eyebrow { grid-column: 1 / -1; }
+.pm-rec.four .pm-hero > .pm-stats { grid-column: 2; grid-row: 2; align-self: center; margin-top: 0; }
+.pm-rec.four .pm-hero > .pm-hact { grid-column: 2; grid-row: 3 / span 2; align-self: end; justify-self: end; }
+.pm-rec.four .pm-hero > .pm-hsum { -webkit-line-clamp: 2; }
 .pm-hero, .pm-rank { min-width: 0; border-radius: 14px; border: 1px solid var(--line); background: var(--card); }
 .pm-hero { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; cursor: pointer; transition: border-color .14s ease, box-shadow .14s ease; }
 .pm-hero:hover { border-color: color-mix(in srgb, var(--fg) 16%, var(--line)); box-shadow: 0 4px 14px rgba(20, 22, 30, .07); }
@@ -130,11 +139,13 @@ body #view-plugins.pm-hold { scroll-padding-top: calc(var(--pm-pt, 0px) + var(--
 .pm-foot .pm-trust svg { flex: none; margin-top: 2px; color: var(--green); }
 .pm-foot .pm-write { font-size: 12px; }
 @media (max-width: 1180px) {
-  .pm-rec, .pm-rec.two { grid-template-columns: 1fr 1fr; }
+  .pm-rec, .pm-rec.two, .pm-rec.four { grid-template-columns: 1fr 1fr; }
   .pm-rec .pm-hero { grid-column: 1 / -1; }
+  .pm-rec.four > .pm-rank:last-child { grid-column: 1 / -1; }
 }
 @media (max-width: 760px) {
-  .pm-rec, .pm-rec.two { grid-template-columns: 1fr; }
+  .pm-rec, .pm-rec.two, .pm-rec.four { grid-template-columns: 1fr; }
+  .pm-rec.four .pm-hero { display: flex; }
 }
 
 /* sections of cards */
