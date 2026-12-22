@@ -1766,7 +1766,10 @@ function routingPage(part) {
     const c = x?.classified;
     if (!c) return x?.pick ? t("Turn {turn} reasons at {level}, as the classifier picked when it began.", { turn: x.turn, level: x.pick }) : null;
     const r = { rule: x };
-    const by = c.by || t("the classifier"), kinds = (c.intents || []).map((x) => `“${x}”`).join(", ");
+    // asked on System One, said beside its name; a chat model's is the
+    // plain name it always was (#10832)
+    const by = !c.by ? t("the classifier") : c.via === "systemone" ? t("{by} on System One", { by: c.by }) : c.by;
+    const kinds = (c.intents || []).map((x) => `“${x}”`).join(", ");
     // a group above picked the turn's reasoning, so this one's classifier
     // wasn't asked for it (#4358): the turn reasons at that pick
     const above = c.above ? t("{by} wasn't asked how hard turn {turn} is: the group above picked {level} reasoning for it.", { by, turn: r.rule.turn, level: c.above }) : "";
@@ -9116,14 +9119,19 @@ function routingPage(part) {
     return ms.map((m, i) => [m, at.get(m.provider ?? m.providerName), i]).sort(([a, x, i], [b, y, j]) => x - y || (b.released || "").localeCompare(a.released || "") || i - j).map(([m]) => m);
   };
   const groupIcons = (g) => { const shown = shownMembers(g); return [...new Map((g.memberInfo || []).filter((i) => i.icon && shown.includes(i.id)).map((i) => [i.provider || i.icon, i.icon])).values()]; };
-  // classifierOptions: what a group's classifier is picked from: Jev, the
-  // routing groups but the group itself (it would ask itself), then the
-  // models; classifierName says one as a picked chip does
+  // classifierOptions: what a group's classifier is picked from: the
+  // decision models, the routing groups but the group itself (it would
+  // ask itself), then the models; classifierName says one as a picked
+  // chip does. A decision model is asked on System One and any other
+  // model in a chat request, so the decision models are a section of
+  // their own under that name, each saying its provider (#10832: under
+  // their providers' names, Jev and a chat model of one provider read
+  // alike)
   const classifierOptions = (self) => {
-    const opt = (x) => ({ value: x.id, label: x.name || x.id, note: x.providerName, icon: x.icon, group: x.providerName, ref: x.id, context: x.context, free: x.free, zero: x.zero });
+    const opt = (x, section) => ({ value: x.id, label: x.name || x.id, note: x.providerName, icon: x.icon, group: section || x.providerName, ref: x.id, context: x.context, free: x.free, zero: x.zero });
     const subs = (groups?.groups || []).filter((x) => !x.hidden && x.id !== self)
       .map((x) => ({ value: "group/" + x.id, label: x.name, note: "group/" + x.id, icons: groupIcons(x), group: ROUTING_GROUPS, ref: "group/" + x.id }));
-    return [...newestFirst(groups?.deciders || []).map(opt), ...subs, ...newestFirst(groups?.models || []).map(opt)];
+    return [...newestFirst(groups?.deciders || []).map((x) => opt(x, t("System One"))), ...subs, ...newestFirst(groups?.models || []).map((x) => opt(x))];
   };
   const classifierName = (id) => {
     const s = subOf(id), x = [...(groups?.deciders || []), ...(groups?.models || [])].find((y) => y.id === id);
@@ -14403,7 +14411,7 @@ function routingPage(part) {
     // owner: the form was too much at once). Open when one of them is set,
     // or as it was left while this group is being edited
     const advOf = gEdit;
-    const [adv, advIn] = advFold({ cls: "advanced rt-gadv", editor: true, keep: (open) => { advOf.adv = open; }, open: gEdit.adv ?? !!(listedOf() || d.match.length || d.unlists || d.routing || d.sink === "sink" || d.sink === "" || d.waitFull || d.firstToken || d.patience || Object.keys(d.caps).length || d.context || d.compact || d.output || d.affinity || d.review || d.effort || d.speed || d.classifyPrompt || d.classifyImage || d.levels?.length || d.keys.length || d.redact) });
+    const [adv, advIn] = advFold({ cls: "advanced rt-gadv", editor: true, keep: (open) => { advOf.adv = open; }, open: gEdit.adv ?? !!(listedOf() || d.match.length || d.unlists || d.routing || d.sink === "sink" || d.sink === "" || d.waitFull || d.firstToken || d.patience || Object.keys(d.caps).length || d.context || d.compact || d.output || d.affinity || d.review || d.effort || d.speed || d.classifyPrompt || d.classifyImage || d.intentSure != null || d.levels?.length || d.keys.length || d.redact) });
     // the id agents are given for it in a case of the user's own
     // (煮酒 on Discord: GLM-5.3-Flash for glm-5.3-flash), as a model's
     // Listed as is in its settings; a group magpie found is listed by
@@ -15497,6 +15505,35 @@ function routingPage(part) {
       infoTip(t("The classifier is told how many images the message comes with. With a small copy, one that sees images is also shown the first, 384 px on its long side, sent to its provider. Jev is told the count either way.")));
     const deciders = groups.deciders || [];
     const isJev = (id) => deciders.some((x) => x.id === id);
+    // asked on System One: a decision model, or a group of them
+    const asksSO = (id) => isJev(id) || !!subOf(id)?.decides;
+    // how sure a System One answer is before its intent counts
+    // (Group.IntentSure; gengjiawen in #10601, #10832): under Advanced,
+    // shown while a rule has an intent and a classifier is asked on
+    // System One, or the group has one set; in percent, as the trace
+    // says it. Empty is magpie's 40%
+    const isLabel = el("label", "", t("Intent confidence"));
+    const isW = el("div", "ctx-wrap rt-sure-wrap");
+    const sureIn = keys(input(d.intentSure == null ? "" : String(+(d.intentSure * 100).toFixed(1)), "40"));
+    sureIn.classList.add("ctx-in", "first-in", "rt-sure-in");
+    sureIn.inputMode = "decimal";
+    sureIn.setAttribute("aria-label", t("Intent confidence"));
+    let sureErr = "";
+    sureIn.oninput = () => {
+      const v = sureIn.value.trim().replace(",", ".").replace(/\s*%$/, "");
+      const n = /^\d+(?:\.\d+)?$/.test(v) ? +v : NaN;
+      sureErr = !v || n <= 100 ? "" : t("Intent confidence is 0 to 100%, or empty for 40%");
+      if (!v) d.intentSure = null;
+      else if (!sureErr) d.intentSure = +(n / 100).toFixed(4);
+      sureIn.setAttribute("aria-invalid", String(!!sureErr));
+      sHint.textContent = sureErr;
+      sHint.hidden = !sureErr;
+    };
+    const sHint = el("div", "hint");
+    sHint.id = "groupSureHint";
+    sHint.hidden = true;
+    sureIn.setAttribute("aria-describedby", sHint.id);
+    isW.append(sureIn, el("span", "first-unit", "%"), infoTip(t("An intent System One names less sure than this matches no rule. Empty: 40%.")), sHint);
     // the subscription a classifier asks as every turn begins, by its
     // model's name and provider: the model's own, or a group's first
     // member's (the one asked first); "" when it is none
@@ -15514,6 +15551,7 @@ function routingPage(part) {
       cls.hidden = cw.hidden = clabel.hidden = !on;
       cpLabel.hidden = cpW.hidden = !intents;
       ciLabel.hidden = ciW.hidden = !on;
+      isLabel.hidden = isW.hidden = !intents || !(clsOf(d).some(asksSO) || d.intentSure != null);
       if (!on) return;
       clabel.textContent = t(auto && !intents ? "Decided by" : "Intent told by");
       // a model, or another group: its models are asked in turn, failing
@@ -15585,15 +15623,19 @@ function routingPage(part) {
       // pick was most of the editor's words
       const how = [...(sg ? [t("A routing group classifies as any request to it goes: if its first model fails, the next is asked.")] : []),
         ...(list.length > 1 ? [t("If one fails or doesn't answer in time, the next is asked; one that answers but can't say isn't passed over.")] : []),
-        t(isJev(d.classifier) && !intents
-          ? "Jev is asked once as each turn begins, with the message and what it said of the turn before. Its calls show in the usage as magpie’s own."
-          : isJev(d.classifier)
-          ? "As a turn begins, Jev is asked once which of the intents the message is, and how hard the turn is when it picks the effort. An intent it isn't sure of matches no rule. Its calls show in the usage as magpie’s own."
+        // the first one asked: on System One, or in a chat request
+        t(asksSO(d.classifier) && !intents
+          ? "{name} is asked on System One once as each turn begins, with the message and what it said of the turn before. Its calls show in the usage as magpie’s own."
+          : asksSO(d.classifier)
+          ? "As a turn begins, {name} is asked on System One once which of the intents the message is, and how hard the turn is when it picks the effort. An intent it is less sure of than Intent confidence, under Advanced, matches no rule. Its calls show in the usage as magpie’s own."
           : auto && !intents
           ? "As a turn begins, this model is asked how hard the turn is — once; a small, fast one without reasoning is best. If it fails or can't say, the turn reasons as the agent asked. Its calls show in the usage as magpie’s own."
           : auto
-          ? "As a turn begins, this model is asked which of the intents the message is and how hard the turn is, each once; a small, fast one without reasoning is best. If it can't say, no intent matches and the turn reasons as the agent asked. Its calls show in the usage as magpie’s own."
-          : "As a turn begins, this model is asked which of the intents the message is — once; a small, fast one without reasoning is best. If it fails or can't say, no intent matches. Its calls show in the usage as magpie’s own.")];
+          ? "As a turn begins, this model is asked in a chat request which of the intents the message is and how hard the turn is, each once; a small, fast one without reasoning is best. If it can't rate the turn, the turn reasons as the agent asked. Its calls show in the usage as magpie’s own."
+          : "As a turn begins, this model is asked in a chat request which of the intents the message is — once; a small, fast one without reasoning is best. Its calls show in the usage as magpie’s own.", { name: clsName(d.classifier) }),
+        // what the turn does when none of them can say, as the gateway
+        // does it (ruleFor, #1826): one policy, said where it is picked
+        ...(intents ? [t("When no classifier can say, the turn keeps the intent the turn before had, if this turn has it too; otherwise no rule with an intent matches it.")] : [])];
       const pickRow = el("div", "rt-pickrow");
       pickRow.append(cb, infoTip(how.join(" ")));
       cls.replaceChildren(pickRow);
@@ -15632,7 +15674,7 @@ function routingPage(part) {
       drawEffort(); drawClassifier();
     }), eHint);
     drawEffort();
-    advIn.append(el("label", "", t("Effort")), ew, cpLabel, cpW, ciLabel, ciW);
+    advIn.append(el("label", "", t("Effort")), ew, cpLabel, cpW, ciLabel, ciW, isLabel, isW);
     ed.append(clabel, cw);
     drawRules();
     // the levels agents are offered: those every model has, or ones the
@@ -15700,7 +15742,7 @@ function routingPage(part) {
     const save = () => {
       if (addPattern(save) === null) return adv.open = true, pin.focus({ preventScroll: true }); // typed, not added: it is meant
       // a box under Advanced that doesn't read keeps its last good value: never saved as if it did
-      const bad = [[firstErr, firstIn], [ctxErr, ctxIn], [cmpErr, cmpIn], [outErr, outIn]].find(([e]) => e);
+      const bad = [[firstErr, firstIn], [ctxErr, ctxIn], [cmpErr, cmpIn], [outErr, outIn], [sureErr, sureIn]].find(([e]) => e);
       if (bad) { adv.open = true; bad[1].focus({ preventScroll: true }); return status(bad[0], "warn"); }
       if (!d.members.length && !d.match.length) { addBtn.focus({ preventScroll: true }); return status(t("A group needs a model in it"), "warn"); }
       d.rules.forEach((r) => { r.intent = (r.intent || "").trim(); });

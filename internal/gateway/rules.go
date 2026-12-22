@@ -156,6 +156,11 @@ type RuleStep struct {
 // Classified is what the classifier was asked as a turn began, and said.
 type Classified struct {
 	By string `json:"by"` // the classifier model: the one that answered, or the last asked
+	// Via: how By was asked, "systemone" (a decision model, at its
+	// provider's decision API) or "chat" (a chat model asked in words):
+	// the Routing page's picker sets the two apart, and the trace says
+	// which one decided the turn (#10832)
+	Via string `json:"via,omitempty"`
 	// Tried: the group's classifiers asked before By that couldn't say,
 	// in order, each with why (Group.Classifiers): the next is asked when
 	// one fails (qinzhidaoa on X)
@@ -710,6 +715,7 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 				}
 			}
 			prev.Then = 0
+			c.Via = classifierVia(c.By)
 			classifiedFor(g.ID, list, err)
 			v.Intent = intentOf(v, g) // the group's own sure of an intent (#5101)
 			c.Intent, c.Said, c.Cached, c.Ms = v.Intent, v.Said, cached, int(time.Since(t0).Milliseconds())

@@ -792,6 +792,37 @@ func (s *Server) askClassifier(model string, intents []string, prev before, effo
 	return s.askClassifierIn(classifyTimeout(), access.Identity{}, model, intents, prev, effort, text)
 }
 
+// How a classifier is asked (Classified.Via): a decision model at its
+// provider's decision API, which the Routing page calls System One, or a
+// chat model in words.
+const (
+	classifySystemOne = "systemone"
+	classifyChat      = "chat"
+)
+
+// classifierVia is how askClassifierIn asks model, in its order: a
+// decision provider's model, an OpenAI key's gpt-6-luna while Decisions
+// serves the key, and a group of decision models are asked on System
+// One; any other model, and gpt-6-luna once Decisions turned its key
+// away (decisionsRefusedNow), in a chat request. Read after the ask, so
+// a refusal that sent it to chat says chat.
+func classifierVia(model string) string {
+	if p, m, ok := provider.Resolve(model); ok {
+		if p.DecidesModel(m) {
+			return classifySystemOne
+		}
+		if d, ok := p.OpenAIDecider(m); ok && !decisionsRefusedNow(d) {
+			return classifySystemOne
+		}
+	}
+	if provider.IsGroupRef(model) {
+		if g, _, ok := provider.FindGroup(model); ok && g.Decides() {
+			return classifySystemOne
+		}
+	}
+	return classifyChat
+}
+
 // askClassifierIn is askClassifier given wait to answer in, all of the
 // classifier's wait or what a request has left of it (askWaited), held
 // to who's accounts, when it names any.
