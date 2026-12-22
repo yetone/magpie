@@ -7092,8 +7092,8 @@ body .row.agent .ag-prefs .row.pref .who { display: block; }
 .server-pin .pin-acts { display: flex; flex-wrap: wrap; gap: 12px; }
 .server-pin .pin-peek.busy { pointer-events: none; opacity: .6; }
 /* a Remote magpie's Update row (remotemagpie.js) */
-.push-update { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
-.push-update .push-go.busy { pointer-events: none; opacity: .6; }
+.push-update, .taken-out { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
+.push-update .push-go.busy, .taken-out .taken-back.busy { pointer-events: none; opacity: .6; }
 /* WebKitGTK draws without accelerated compositing (webkit_linux.go), or on
    integrated GPUs where every backdrop blur repaints its whole box on every
    frame (Lsheng2012 on X, KDE; xiy1591077 on X, Linux iGPU): a full-window

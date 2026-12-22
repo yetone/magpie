@@ -606,6 +606,11 @@ type providerJSON struct {
 	// read said went wrong or was left as the user's (KoiLx0 on X)
 	LibraryShared bool   `json:"libraryShared,omitempty"`
 	LibraryNote   string `json:"libraryNote,omitempty"`
+	// LibraryTakenOut and LibraryTakenSets: what was taken from it and
+	// the user took out here since, which it doesn't take again until
+	// Bring back (library.TakenOut, Blues on Discord)
+	LibraryTakenOut  []string `json:"libraryTakenOut,omitempty"`
+	LibraryTakenSets int      `json:"libraryTakenSets,omitempty"`
 	// ConnectAgents: a Remote magpie whose connected agents are
 	// connected here too, those installed here (agent.ConnectsAgents)
 	ConnectAgents bool `json:"connectAgents,omitempty"`
@@ -2431,6 +2436,9 @@ func providersStateIn(rows *modelRows) providersJSON {
 			info.LibraryMCP = remoteMCP[p.ID]
 			info.LibraryShared = library.BorrowedOn()[p.ID]
 			info.LibraryNote = library.BorrowNote(p.ID)
+			if info.LibraryShared {
+				info.LibraryTakenOut, info.LibraryTakenSets = library.TakenOut(p.ID)
+			}
 			if connects == nil {
 				connects = agent.ConnectsAgents()
 			}
@@ -4689,6 +4697,33 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 				fail(rw, err)
 				return
 			}
+		case "libraryback":
+			// what the user took out here of a Remote magpie's skills and
+			// prompts, taken in again (library.BringBack, Blues on
+			// Discord: the switch turned off and on was the only way)
+			p, err := provider.Find(in.ID)
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			if !p.IsRemoteMagpie() || !library.BorrowedOn()[p.ID] {
+				fail(rw, errors.New("only a Remote magpie whose skills and prompts are used here brings them back"))
+				return
+			}
+			n, err := library.BringBack(p.ID)
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 2*provider.RemoteLibraryWait)
+			defer cancel()
+			if _, err := library.UseRemoteLibrary(ctx, p.ID); err != nil {
+				fail(rw, err)
+				return
+			}
+			skills, sets := library.TakenOut(p.ID)
+			writeJSON(rw, map[string]any{"forgot": n, "takenOut": skills, "takenSets": sets})
+			return
 		case "pushlook", "pushupdate":
 			// a Remote magpie's update pushed from here (KaCli on Discord,
 			// provider.PushRemoteUpdate): pushlook is whether it is behind

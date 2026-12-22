@@ -479,9 +479,9 @@ func Borrow(id, name string, b *Bundle) (*BorrowResult, error) {
 			want := skillSum(s)
 			switch {
 			case cur == nil && got.Skills[s.Name] != "":
-				// taken before and taken out by the user since: not again
-				delete(got.Skills, s.Name)
-				out.Kept = append(out.Kept, "skill:"+s.Name)
+				// taken before and taken out by the user since: not again,
+				// on this read or any after (its record stays, as a set's
+				// does), until BringBack
 				continue
 			case cur == nil:
 				if _, err := os.Lstat(skillDir(s.Name)); err == nil { // a folder in the way that isn't a skill here
@@ -542,8 +542,8 @@ func Borrow(id, name string, b *Bundle) (*BorrowResult, error) {
 			cur := l.instrSet(sid)
 			switch {
 			case cur == nil && got.Sets[sid] != "":
-				// taken before and taken out by the user since: not again
-				out.Kept = append(out.Kept, "set:"+sid)
+				// taken before and taken out by the user since: not again,
+				// until BringBack
 				continue
 			case cur != nil && (got.Sets[sid] == "" || sum(cur.Name, setText(l.textPath(sid))) != got.Sets[sid]):
 				delete(got.Sets, sid)
@@ -589,6 +589,72 @@ func Borrow(id, name string, b *Bundle) (*BorrowResult, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// TakenOut is what the user took out here of what was taken from the
+// Remote magpie id: its skills by name, and how many of its instruction
+// sets. Borrow doesn't take them again until BringBack (Blues on Discord:
+// the only way to have one back was the switch turned off and on).
+func TakenOut(id string) (skills []string, sets int) {
+	mu.Lock()
+	defer mu.Unlock()
+	l, err := load()
+	if err != nil {
+		return nil, 0
+	}
+	return l.takenOut(id)
+}
+
+func (l *Library) takenOut(id string) (skills []string, sets int) {
+	got := l.Borrowed[id]
+	if got == nil {
+		return nil, 0
+	}
+	for _, name := range slices.Sorted(maps.Keys(got.Skills)) {
+		if l.skill(name) == nil {
+			skills = append(skills, name)
+		}
+	}
+	for sid := range got.Sets {
+		if !l.hasSet(sid) {
+			sets++
+		}
+	}
+	return skills, sets
+}
+
+// BringBack forgets what the user took out of what was taken from the
+// Remote magpie id, so the next read (UseRemoteLibrary) takes it in again
+// as new; that read takes the whole Library, not an unchanged 304. It
+// says how many items it forgot.
+func BringBack(id string) (int, error) {
+	n := 0
+	_, err := change(func(l *Library) error {
+		n = 0
+		got := l.Borrowed[id]
+		if got == nil {
+			return nil
+		}
+		for name := range got.Skills {
+			if l.skill(name) == nil {
+				delete(got.Skills, name)
+				n++
+			}
+		}
+		for sid := range got.Sets {
+			if !l.hasSet(sid) {
+				delete(got.Sets, sid)
+				n++
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	setSeenBorrow(id, "")
+	borrowRetries.succeeded(id)
+	return n, nil
 }
 
 // borrowNotes are, per Remote magpie, what its last read said: "" when it

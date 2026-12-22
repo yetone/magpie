@@ -19,7 +19,50 @@
 //   there with its signed checksums, for it to check as its own download
 //   and restart into once idle. Nothing shows while it is current, can't
 //   update itself or can't be asked.
+// - Taken out here (Blues on Discord), under Use its skills and prompts:
+//   the skills and prompts taken from it that were removed here since,
+//   which it doesn't take again; Bring back takes them in again
+//   (library.BringBack). Turning the switch off and on was the only way.
 // live is whether the editor that asked is still the one open.
+const takenOutSay = (skills, sets) => {
+  const names = (skills || []).join(", ");
+  if (names && sets) return t("Removed here: {names} and {n} prompt sets", { names, n: sets });
+  if (names) return t("Removed here: {names}", { names });
+  return sets ? t("Removed here: {n} prompt sets", { n: sets }) : "";
+};
+
+function takenOut(p, ticks) {
+  const was = takenOutSay(p.libraryTakenOut, p.libraryTakenSets);
+  if (!was) return;
+  const box = el("div", "taken-out");
+  const say = el("span", "hint", was);
+  const go = el("button", "text action taken-back", t("Bring back"));
+  go.onclick = async (e) => {
+    e.preventDefault();
+    go.disabled = true;
+    go.classList.add("busy");
+    say.className = "hint";
+    say.textContent = was;
+    try {
+      const out = await api("provider/libraryback", { id: p.id });
+      p.libraryTakenOut = out?.takenOut;
+      p.libraryTakenSets = out?.takenSets;
+      const left = takenOutSay(out?.takenOut, out?.takenSets);
+      if (!left) return box.replaceChildren(el("span", "hint", t("Brought back")));
+      go.disabled = false;
+      go.classList.remove("busy");
+      say.textContent = left;
+    } catch (err) {
+      go.disabled = false;
+      go.classList.remove("busy");
+      say.className = "hint err";
+      say.textContent = err.message;
+    }
+  };
+  box.append(say, go);
+  ticks.append(box);
+}
+
 window.remoteMagpieRows = async function (p, at, live) {
   if (!live()) return;
   const d = draft;
@@ -36,6 +79,7 @@ window.remoteMagpieRows = async function (p, at, live) {
     // a head starts a field; a tick with none joins the one before
     if (head) at.before(...field(head, (ticks = el("div", "agent-ticks"))));
     ticks.append(l);
+    if (k === "libraryShared" && p?.libraryShared) takenOut(p, ticks);
   }
   const [l, c] = tick(t("With the provider serving it there"), !!d.upstreamProviders);
   l.classList.add("upstream-providers");
