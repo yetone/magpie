@@ -24,7 +24,7 @@ func init() {
 func qoderMover(id string) *mover {
 	return &mover{
 		pkg:    "@magpie-community/opencode-qoder-auth",
-		min:    "0.2.108", // 0.2.108: a personal account with an empty catalog keeps its models instead of showing 0 (plugins#2704); the reasons for earlier mins are in this line's git history
+		min:    "0.2.110", // 0.2.110: a renewal whose lock fails renews nothing instead of spending the refresh token again (plugins#2156); 0.2.108: a personal account with an empty catalog keeps its models instead of showing 0 (plugins#2704); the reasons for earlier mins are in this line's git history
 		agents: []string{id},
 		out: func() ([]Moving, error) {
 			// nothing else writes the pairs while they are read
