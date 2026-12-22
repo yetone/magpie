@@ -275,35 +275,115 @@ func openaiDecides(base string) bool {
 
 // OpenAIDecider is p as the decision provider a routing rule's
 // classifier set to model asks, when p is an OpenAI API key's provider
-// and model is gpt-6-luna: p with OpenAI's API as its decision base,
-// asked at /v1/decisions (ViaOpenAI) rather than through chat (zyh6036
-// on X). false for any other model or provider: a signed-in account
-// (ChatGPT's backend has no Decisions route), a plugin, a remote magpie,
-// Azure, a relay that lists gpt-6-luna, and a provider with another
-// decision API of its own keep how they were asked; one whose decision
-// base the user set to api.openai.com (#4316) is p as it is, and one with
-// a Decisions URL (#5749) is asked there whatever its Chat host. p itself is
+// and model is one of its ticked Decisions models (OpenAIDecides:
+// gpt-6-luna, or one the user added in its editor's Decisions row,
+// new_niu_ma on X): p with OpenAI's API as its decision base, asked at
+// /v1/decisions (ViaOpenAI) rather than through chat (zyh6036 on X).
+// false for any other model or provider: a signed-in account (ChatGPT's
+// backend has no Decisions route), a plugin, a remote magpie, Azure, a
+// relay that lists gpt-6-luna, and a provider with another decision API
+// of its own keep how they were asked; one whose decision base the user
+// set to api.openai.com (#4316) is p as it is, and one with a Decisions
+// URL (#5749) is asked there whatever its Chat host. p itself is
 // unchanged, so gpt-6-luna stays a conversation model everywhere else,
 // and in groups.
 func (p Provider) OpenAIDecider(model string) (Provider, bool) {
-	if model != OpenAIDecision || p.Account != nil || p.IsPlugin() || p.IsRemoteMagpie() || p.IsAzure() || p.IsVertex() {
+	base, ok := p.openAIDecisionsAt()
+	if !ok || !p.OpenAIDecides(model) {
 		return Provider{}, false
 	}
 	if p.Decides() {
-		return p, p.DecideVia() == ViaOpenAI
+		return p, true
+	}
+	p.Decide = base
+	return p, true
+}
+
+// openAIDecisionsAt is the base p's OpenAI Decisions API is asked under
+// as a decider (OpenAIDecider), and whether p has one: an API key's
+// provider whose decision base is OpenAI's (#4316), whose Decisions URL
+// is set (#5749), or whose Chat URL is at api.openai.com.
+func (p Provider) openAIDecisionsAt() (string, bool) {
+	if p.Account != nil || p.IsPlugin() || p.IsRemoteMagpie() || p.IsAzure() || p.IsVertex() {
+		return "", false
+	}
+	if p.Decides() {
+		return p.Decide, p.DecideVia() == ViaOpenAI
 	}
 	// the Decisions URL the user gave the key (#5749) is where
 	// /v1/decisions asks it too (DecisionsBase), whatever host Chat is on
 	if p.Decisions != "" {
-		p.Decide = p.Decisions
-		return p, true
+		return p.Decisions, true
 	}
 	base := strings.TrimRight(p.Base(Chat), "/")
-	if !openaiDecides(base) {
-		return Provider{}, false
+	return base, openaiDecides(base)
+}
+
+// OpenAIDecisionModels are the models p's editor lists in its Decisions
+// row (new_niu_ma on X: an OpenAI key had rows for its image, embedding
+// and audio models and none for Decisions): gpt-6-luna, the one OpenAI
+// answers, those p's fetched list marks decision models, and those the
+// user added by hand (DecisionIDs), ticked or not (APIModelHidden). Never
+// empty for an OpenAI key, so a list not read yet leaves gpt-6-luna as
+// it always was; nil for a provider that has no OpenAI Decisions API.
+func (p Provider) OpenAIDecisionModels() []string {
+	if _, ok := p.openAIDecisionsAt(); !ok {
+		return nil
 	}
-	p.Decide = base
-	return p, true
+	ids := []string{OpenAIDecision}
+	if live, _, ok := catalog.LiveShared(p.ID); ok { // only read: no copy
+		for _, m := range live {
+			if m.Decides && !slices.Contains(ids, m.ID) {
+				ids = append(ids, m.ID)
+			}
+		}
+	}
+	for _, id := range p.DecisionIDs {
+		if id = strings.TrimSpace(id); id != "" && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// OpenAIDecides reports whether p asks OpenAI's Decisions API with
+// model: one of its OpenAIDecisionModels the user left ticked in its
+// editor's Decisions row. What /v1/decisions, System One and a routing
+// rule's classifier ask p with (OpenAIDecider, the gateway's
+// servesDecision), and what the classifier picker's System One section
+// lists of it (OpenAIDeciders).
+func (p Provider) OpenAIDecides(model string) bool {
+	return model != "" && slices.Contains(p.OpenAIDecisionModels(), model) && !p.APIModelHidden(model)
+}
+
+// OpenAIDecisionRef is one of OpenAIDeciders: a provider and the
+// Decisions model it is asked with.
+type OpenAIDecisionRef struct {
+	Provider Provider
+	Model    string
+}
+
+// OpenAIDeciders are the OpenAI API keys' Decisions models a routing
+// rule's classifier may ask (OpenAIDecides), each provider that is on and
+// not a decision API itself (one is among the deciders already), in the
+// providers' order, a disabled model left out. Apart from the deciders: these providers chat too,
+// so a member picker or another magpie that read them as decision models
+// would refuse to chat with them.
+func OpenAIDeciders() []OpenAIDecisionRef {
+	off := disabledNow()
+	var out []OpenAIDecisionRef
+	for _, p := range All() {
+		if !p.On() || p.Decides() {
+			continue
+		}
+		for _, id := range p.OpenAIDecisionModels() {
+			// a disabled one isn't offered, as a decider's isn't (#1867)
+			if !p.APIModelHidden(id) && !off(p.ID, id) {
+				out = append(out, OpenAIDecisionRef{p, id})
+			}
+		}
+	}
+	return out
 }
 
 // DecisionsBase is the base p's OpenAI Decisions API is asked under

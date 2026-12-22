@@ -10333,7 +10333,7 @@ function drawEditor(p, presetID) {
   const addressOf = (k) => (draft[k] ?? (isNew && pr ? pr[k] : "")) || "";
   const addresses = () => ["chat", "responses", "anthropic", "gemini", "decide", "decisions"].map(addressOf);
   // the Decisions URL, its row in decisionsurl.js (provider.TakesDecisions, #5749)
-  if (p ? p.takesDecisions : pr?.id === "openai") { const at = new Comment(), of = draft; advIn.append(at); import("./decisionsurl.js").then(() => draft === of && decisionsRow(draft, p, at, addressOf("chat")), statusErr); }
+  if (p ? p.takesDecisions : pr?.id === "openai") { const at = new Comment(), of = draft; advIn.append(at); import("./decisionsurl.js").then(() => draft === of && decisionsRow(draft, p, at, addressOf("chat"), () => refreshEndpoints()), statusErr); }
   // another magpie masks by its own Settings (CrazyMouse_TT on X)
   const remote = (p?.preset || pr?.id) === "remote-magpie";
   advIn.append(...unmaskRow(t(remote ? "The other magpie gets requests as written and masks them by its own Settings › Privacy & Security. Off, they are masked here first." : "For a model running on this computer or your local network: secrets, personal data and your masked words go to it as written. Leave it off for a local relay or proxy that passes requests on to a vendor."), () => remote ? [] : addresses()));
@@ -10621,6 +10621,8 @@ function drawEditor(p, presetID) {
         for (const x of row) x.hidden = !src.gemini;
       }
       Object.assign(src, address && movedURLs(draft));
+      // its Decisions API, tested with them (new_niu_ma on X; decisionsurl.js)
+      self.decisionsAt?.(draft, p, src);
       // its Test asks the form as it stands before a Save too (formtests.js)
       ebox.replaceChildren(renderEndpoints(p || { id: "" }, src));
     };
@@ -11170,6 +11172,9 @@ function renderEndpoints(p, src) {
   const eps = el("div", "eps");
   const slots = {};
   const urls = src || {};
+  // an OpenAI key's Decisions API too, tested with the others (new_niu_ma
+  // on X): its row is added to PROTOS by decisionsurl.js, which an editor
+  // with one loads
   for (const [proto, label, hint] of PROTOS) {
     if (!urls[proto]) continue;
     const e = el("div", "ep");

@@ -32,6 +32,8 @@ type openaiUp struct {
 	choice string
 	score  float64
 	refuse []string
+	// models are the Decisions models it answers beside gpt-6-luna
+	models []string
 	hits   []string
 	bodies []map[string]any
 }
@@ -71,7 +73,7 @@ func (u *openaiUp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	qs, _ := q["questions"].([]any)
-	if q["model"] != "gpt-6-luna" || q["input"] == nil || len(qs) == 0 {
+	if m, _ := q["model"].(string); m != "gpt-6-luna" && !slices.Contains(u.models, m) || q["input"] == nil || len(qs) == 0 {
 		bad("model, input and questions are required")
 		return
 	}

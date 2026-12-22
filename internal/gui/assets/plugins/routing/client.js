@@ -8867,7 +8867,7 @@ function routingPage(part) {
       rules: opt(g.rules, (rs) => objs(rs).map((r) => ({ ...r, agents: opt(r.agents, ids), folders: opt(r.folders, ids), exceptFolders: opt(r.exceptFolders, ids), where: opt(r.where, objs) }))) });
     const refs = (v) => objs(v).filter((m) => typeof m.id === "string");
     return { ...x, groups: objs(x.groups).filter((g) => typeof g.id === "string" && g.id).map(group),
-      models: refs(x.models), deciders: refs(x.deciders), pools: objs(x.pools), gatewayKeys: x.gatewayKeys == null ? null : refs(x.gatewayKeys),
+      models: refs(x.models), deciders: refs(x.deciders), decisions: refs(x.decisions), pools: objs(x.pools), gatewayKeys: x.gatewayKeys == null ? null : refs(x.gatewayKeys),
       templates: objs(x.templates).filter((tp) => tp.group && typeof tp.group === "object").map((tp) => ({ ...tp, group: group(tp.group) })) };
   }
   // quiet: the window focused again; the same groups aren't drawn again
@@ -9171,14 +9171,19 @@ function routingPage(part) {
   // their own under that name, each saying its provider (#10832: under
   // their providers' names, Jev and a chat model of one provider read
   // alike)
+  // An OpenAI key's Decisions models ticked in its editor (groups.decisions,
+  // new_niu_ma on X) are asked at OpenAI's Decisions API, so they are
+  // in the System One section too, and out of the chat models'
+  const askedOnSO = () => [...(groups?.deciders || []), ...(groups?.decisions || [])];
   const classifierOptions = (self) => {
     const opt = (x, section) => ({ value: x.id, label: x.name || x.id, note: x.providerName, icon: x.icon, group: section || x.providerName, ref: x.id, context: x.context, free: x.free, zero: x.zero });
     const subs = (groups?.groups || []).filter((x) => !x.hidden && x.id !== self)
       .map((x) => ({ value: "group/" + x.id, label: x.name, note: "group/" + x.id, icons: groupIcons(x), group: ROUTING_GROUPS, ref: "group/" + x.id }));
-    return [...newestFirst(groups?.deciders || []).map((x) => opt(x, t("System One"))), ...subs, ...newestFirst(groups?.models || []).map((x) => opt(x))];
+    const so = askedOnSO(), soIds = new Set(so.map((x) => x.id));
+    return [...newestFirst(so).map((x) => opt(x, t("System One"))), ...subs, ...newestFirst((groups?.models || []).filter((x) => !soIds.has(x.id))).map((x) => opt(x))];
   };
   const classifierName = (id) => {
-    const s = subOf(id), x = [...(groups?.deciders || []), ...(groups?.models || [])].find((y) => y.id === id);
+    const s = subOf(id), x = [...askedOnSO(), ...(groups?.models || [])].find((y) => y.id === id);
     return s ? `${s.name} · ${t("routing group")}` : x ? `${x.name || x.id} · ${x.providerName}` : id;
   };
   // offOf: a member whose provider takes no request (groupsState's
@@ -15587,8 +15592,10 @@ function routingPage(part) {
     const ciW = el("div", "rt-pickrow rt-cls-imagerow");
     ciW.append(segs([["", t("Count only")], ["thumb", t("A small copy")]], d.classifyImage ? "thumb" : "", (v) => { d.classifyImage = v === "thumb"; }),
       infoTip(t("The classifier is told how many images the message comes with. With a small copy, one that sees images is also shown the first, 384 px on its long side, sent to its provider. Jev is told the count either way.")));
-    const deciders = groups.deciders || [];
-    const isJev = (id) => deciders.some((x) => x.id === id);
+    // the first of these is picked for a new classifier; an OpenAI key's
+    // Decisions model is asked on System One too, but never picked unasked
+    const deciders = groups.deciders || [], soModels = askedOnSO();
+    const isJev = (id) => soModels.some((x) => x.id === id);
     // asked on System One: a decision model, or a group of them
     const asksSO = (id) => isJev(id) || !!subOf(id)?.decides;
     // how sure a System One answer is before its intent counts
@@ -15641,7 +15648,7 @@ function routingPage(part) {
       // a model, or another group: its models are asked in turn, failing
       // over as any request to it does (never this group: it would ask
       // itself)
-      const m = [...deciders, ...groups.models].find((x) => x.id === d.classifier), sg = subOf(d.classifier);
+      const m = [...soModels, ...groups.models].find((x) => x.id === d.classifier), sg = subOf(d.classifier);
       const options = classifierOptions(g?.id);
       // the classifiers in order, as a rule's models are: the first asked
       // as each turn begins, the next only when one fails or doesn't
@@ -15653,7 +15660,7 @@ function routingPage(part) {
       const chip = (id, k) => {
         const b = el("button", "rt-cond rt-cls" + (id ? " on" : ""));
         b.type = "button";
-        const s = subOf(id), x = [...deciders, ...groups.models].find((y) => y.id === id);
+        const s = subOf(id), x = [...soModels, ...groups.models].find((y) => y.id === id);
         if (s) b.append(stackIcon(groupIcons(s)), el("span", "", clsName(id)));
         else if (id) b.append(icon(x?.icon || "generic"), el("span", "", clsName(id)));
         else b.append(el("span", "", t("choose a model")));

@@ -720,7 +720,15 @@ type providerJSON struct {
 	// those of the four kinds unticked in its editor
 	// (provider.HiddenAPIModels)
 	HiddenAPIModels []string `json:"hiddenApiModels,omitempty"`
-	// whether it has any of those four kinds: the core's one test for
+	// its OpenAI Decisions models (provider.OpenAIDecisionModels; new_niu_ma
+	// on X), its editor's Decisions row, and of them those the user added
+	// by hand (provider.DecisionIDs); those unticked are in HiddenAPIModels
+	DecisionModels []string `json:"decisionModels,omitempty"`
+	DecisionIDs    []string `json:"decisionIds,omitempty"`
+	// where they are asked, its Endpoints' Decisions row, tested with
+	// the others (provider.OpenAIDecisionsURL)
+	DecisionsURL string `json:"decisionsUrl,omitempty"`
+	// whether it has any of those kinds: the core's one test for
 	// drawing their rows (retrievalRows), which costs it no room
 	APIModels bool `json:"apiModels,omitempty"`
 	// its video models (gateway.Videomakers), listed apart in its editor
@@ -2125,8 +2133,10 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 			out.AudioNames[m.ID] = m.Name
 		}
 	}
-	out.APIModels = len(out.EmbedIDs)+len(out.RerankIDs)+len(out.TranscribeIDs)+len(out.SpeechIDs) > 0
-	for _, ids := range [][]string{out.EmbedIDs, out.RerankIDs, out.TranscribeIDs, out.SpeechIDs} {
+	out.DecisionModels, out.DecisionIDs = p.OpenAIDecisionModels(), p.DecisionIDs
+	out.DecisionsURL = p.OpenAIDecisionsURL()
+	out.APIModels = len(out.EmbedIDs)+len(out.RerankIDs)+len(out.TranscribeIDs)+len(out.SpeechIDs)+len(out.DecisionModels) > 0
+	for _, ids := range [][]string{out.EmbedIDs, out.RerankIDs, out.TranscribeIDs, out.SpeechIDs, out.DecisionModels} {
 		for _, id := range ids {
 			if p.APIModelHidden(id) {
 				out.HiddenAPIModels = append(out.HiddenAPIModels, id)
@@ -3312,7 +3322,7 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 				// the models unticked in its editor; a body that leaves a
 				// kind out (its editor drew without modelorder.js, whose
 				// mediaHidden sends them) keeps it, and [] clears it
-				for _, h := range []struct{ to, in *[]string }{{&pr.HiddenDrawers, &in.HiddenDrawers}, {&pr.HiddenVideomakers, &in.HiddenVideomakers}, {&pr.HiddenAPIModels, &in.HiddenAPIModels}} {
+				for _, h := range []struct{ to, in *[]string }{{&pr.HiddenDrawers, &in.HiddenDrawers}, {&pr.HiddenVideomakers, &in.HiddenVideomakers}, {&pr.HiddenAPIModels, &in.HiddenAPIModels}, {&pr.DecisionIDs, &in.DecisionIDs}} {
 					if *h.in != nil {
 						*h.to = *h.in
 					}
@@ -3826,6 +3836,11 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 				}
 				if in.HiddenAPIModels == nil && old != nil {
 					in.HiddenAPIModels = old.HiddenAPIModels
+				}
+				// and the Decisions models added by hand, which an editor
+				// without the Decisions row leaves out: [] clears them
+				if in.DecisionIDs == nil && old != nil {
+					in.DecisionIDs = old.DecisionIDs
 				}
 				// a Zhipu key's team likewise: {} clears it
 				if in.ZhipuTeam == nil && old != nil {
@@ -5701,7 +5716,7 @@ func typed(p, in provider.Provider, proxy *string, insecureTLS, http1 *bool) pro
 	for _, f := range []struct {
 		to *string
 		v  string
-	}{{&p.Chat, in.Chat}, {&p.Responses, in.Responses}, {&p.Anthropic, in.Anthropic}, {&p.Gemini, in.Gemini}, {&p.Decide, in.Decide}, {&p.ModelsURL, in.ModelsURL}} {
+	}{{&p.Chat, in.Chat}, {&p.Responses, in.Responses}, {&p.Anthropic, in.Anthropic}, {&p.Gemini, in.Gemini}, {&p.Decide, in.Decide}, {&p.ModelsURL, in.ModelsURL}, {&p.Decisions, in.Decisions}} {
 		if v := strings.TrimSpace(f.v); v != "" {
 			*f.to = v
 		}
@@ -5714,6 +5729,14 @@ func typed(p, in provider.Provider, proxy *string, insecureTLS, http1 *bool) pro
 	}
 	if in.ExtraBody != nil {
 		p.ExtraBody = in.ExtraBody
+	}
+	// the Decisions models added and ticked in its Decisions row, so
+	// Test asks the one ticked first before a Save (new_niu_ma on X)
+	if in.DecisionIDs != nil {
+		p.DecisionIDs = in.DecisionIDs
+	}
+	if in.HiddenAPIModels != nil {
+		p.HiddenAPIModels = in.HiddenAPIModels
 	}
 	if proxy != nil {
 		p.Proxy = *proxy

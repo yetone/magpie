@@ -562,12 +562,47 @@ provider's editor) keeps it, and an empty one clears it. It is synced
 with the provider's URLs (`keyAndListFields`), counts among its own hosts
 for `InsecureTLS`, a pinned certificate, Only on this device and Send
 requests unmasked, and names the provider by host for old records
-(`rename.go`). A model's Test still asks `gpt-6-luna` through chat.
+(`rename.go`). A model's Test still asks `gpt-6-luna` through chat;
+Endpoints' Test asks the Decisions API (below).
 `TestDecisionsURLNormalized`, `TestDecisionsURLNoDefault`,
 `TestDecisionsBaseOwners`, `TestDecisionsURLDecider`,
 `TestDecisionsURLAsksThere`, `TestDecisionsURLBesideRelayChat`,
 `TestDecisionsURLClassifier`, `TestProviderDecisionsURL`,
 `provider-decisions-url.test.cjs`.
+
+An OpenAI key's provider has a Decisions models row among its kind rows
+(`decisionsField` in `retrievalrows.js`; new_niu_ma on X: the editor had
+image, embedding and audio rows and none for Decisions).
+`OpenAIDecisionModels` is its list: `gpt-6-luna`, the ids the key's live
+list marks `decides`, then the ids added by hand (`Provider.DecisionIDs`,
+`decisionIds`, synced with its settings), deduped; nil for a provider with
+no Decisions API (`openAIDecisionsAt`: not a signed-in account, a plugin,
+another magpie, Azure or Vertex, and a key whose Chat URL is on
+`api.openai.com`, a Decisions URL set, or a decision API of its own on
+OpenAI's). Each is ticked as an embedding model is
+(`HiddenAPIModels`); an id added is ticked, and one typed again that was
+unticked is ticked again. The ticked ones are what `OpenAIDecides` takes:
+`OpenAIDecider` gives a classifier any of them (before, `gpt-6-luna`
+alone), the gateway's `servesDecision` serves a bare id on
+`/v1/decisions` and `/v1/systemone` only when it is ticked (a full
+`openai/<id>` goes to the key as the agent sent it, as before), and
+`OpenAIDeciders` lists them for the Routing page's classifier picker
+(`groups.decisions`, its System One section, apart from
+`groups.deciders` so a group's member picker is unchanged) and the
+terminal's (`openClassifier`). With nothing saved, the row is
+`gpt-6-luna`, ticked, so nothing changes for a key saved before it. The
+Endpoints row has a Decisions line under the chat ones
+(`providerJSON.decisionsUrl`, `OpenAIDecisionsURL`; the Decisions URL
+typed moves it), and Endpoints' Test asks the Decisions API too
+(`testDecisions`, protocol `decisions`): the smallest System One question
+through `AskSystemOne`, with the first ticked model, as the form stands
+before a Save (`typed` takes the row and the Decisions URL); with none
+ticked it says so and sends nothing. `TestOpenAIDecisionModelsRow`,
+`TestEndpointsTestAsksDecisions`, `TestDecisionsRowSaved`,
+`TestDecisionsRowHandAdded`, `TestDecisionsRowClassifier`,
+`TestClassifierOffersDecisionsRow`, `decisions-row.test.cjs`. Not
+changed: `/v1/models`' `X-Magpie-Deciders`, an agent's `decisionModels`
+and the Gateway view list decision providers, not these ids.
 
 oMLX (#1641) and MLX-Serve are such mixed providers too: oMLX's server lists
 Clef, Clef-Flash and OpenJev among its chat models with nothing to tell them

@@ -407,8 +407,9 @@ window.mediaChips = function (cls, ids, key, p, names, kind) {
 
 // mediaHidden: what an editor's Save sends of the models unticked in
 // mediaChips, each kind as the draft holds it. Here, with mediaChips,
-// rather than spelled out in each of the core's two save bodies
-window.mediaHidden = (d) => ({ hiddenDrawers: d.hiddenDrawers, hiddenVideomakers: d.hiddenVideomakers, hiddenApiModels: d.hiddenApiModels });
+// rather than spelled out in each of the core's two save bodies; and
+// the Decisions models added by hand (retrievalrows.js)
+window.mediaHidden = (d) => ({ hiddenDrawers: d.hiddenDrawers, hiddenVideomakers: d.hiddenVideomakers, hiddenApiModels: d.hiddenApiModels, decisionIds: d.decisionIds });
 
 // the status said once a kind is staged (kindAct)
 const KIND_SAVED = { image: "{model} draws images once saved", video: "{model} makes videos once saved", speech: "{model} speaks once saved", transcription: "{model} transcribes once saved" };

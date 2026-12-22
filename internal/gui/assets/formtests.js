@@ -8,8 +8,13 @@
 // a Detect APIs' answer; it weighs nothing on the core.
 
 // testBody: the form as it stands (asTyped), and for one not yet saved
-// (no id) what its provider is made from
-const testBody = (p) => p.id ? asTyped() : { ...asTyped(), new: true, preset: draft.preset || "", name: draft.name || "", copyOf: draft.copyOf || "" };
+// (no id) what its provider is made from; an OpenAI key's Decisions
+// models and URL as typed (decisionsurl.js, new_niu_ma on X)
+const testBody = (p) => {
+  const b = p.id ? asTyped() : { ...asTyped(), new: true, preset: draft.preset || "", name: draft.name || "", copyOf: draft.copyOf || "" };
+  self.decisionsTyped?.(draft, b);
+  return b;
+};
 
 // endpointTest: Test under Endpoints, a tiny request through each one, its
 // result in each endpoint's slot
@@ -18,7 +23,8 @@ window.endpointTest = async (p, slots) => {
   try {
     const r = await provTest(p.id, testBody(p));
     for (const x of r.results) {
-      const s = slots[x.protocol];
+      // the Decisions API's row is keyed by its address (decisionsurl.js)
+      const s = slots[x.protocol === "decisions" ? "decisionsUrl" : x.protocol];
       if (!s) continue;
       s.nextElementSibling?.classList.contains("copy") && s.nextElementSibling.remove();
       if (x.unserved) {

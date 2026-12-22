@@ -66,3 +66,23 @@ func TestMemberOptionsOfferUnlistedModels(t *testing.T) {
 		t.Fatalf("offered %v", got)
 	}
 }
+
+// The classifier picker lists the Decisions models ticked in an OpenAI
+// key's editor, one added by hand there among them (new_niu_ma on X), as
+// the Routing view's System One section does; one unticked is left out.
+func TestClassifierOffersDecisionsRow(t *testing.T) {
+	home(t)
+	if err := provider.Save(provider.Provider{ID: "oai", Name: "OpenAI", Key: "k", Chat: "https://api.openai.com/v1", Models: []string{"gpt-6-sol"},
+		DecisionIDs: []string{"gpt-6-luna-pro", "gpt-6-luna-old"}, HiddenAPIModels: []string{"gpt-6-luna-old"}}); err != nil {
+		t.Fatal(err)
+	}
+	m := model{w: 160, h: 40}
+	m.openClassifier(provider.Group{ID: "test", Name: "Test"})
+	var got []string
+	for _, o := range m.pk.items {
+		got = append(got, o.Value)
+	}
+	if !slices.Contains(got, "oai/gpt-6-luna-pro") || !slices.Contains(got, "oai/gpt-6-luna") || slices.Contains(got, "oai/gpt-6-luna-old") || !slices.Contains(got, "oai/gpt-6-sol") {
+		t.Fatalf("classifier offered %v", got)
+	}
+}

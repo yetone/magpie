@@ -342,6 +342,20 @@ func (m *model) openClassifier(g provider.Group) {
 			}
 			items = append(items, agent.Option{Value: e.ID, Note: note})
 		}
+		// the Decisions models ticked in an OpenAI key's editor that no
+		// list of chat models has, one added by hand above all
+		// (new_niu_ma on X): the Routing view's picker lists them too
+		for _, d := range provider.OpenAIDeciders() {
+			id := d.Provider.ID + "/" + d.Model
+			if slices.ContainsFunc(items, func(o agent.Option) bool { return o.Value == id }) {
+				continue
+			}
+			note := d.Model + " · " + tr("decision model")
+			if id == g.Classifier {
+				note = "● " + tr("now") + " · " + note
+			}
+			items = append(items, agent.Option{Value: id, Note: note})
+		}
 		return items
 	}
 	m.pk = picker{

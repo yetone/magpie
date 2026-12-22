@@ -9,7 +9,7 @@
 // imports this as either draws them (retrievalRows), so it weighs nothing
 // on the core.
 window.retrievalField = function (p, inline) {
-  return [["Embedding models", p.embedIds, "/v1/embeddings", null, "embedding"], ["Rerank models", p.rerankIds, "/v1/rerank", null, "rerank"], ["Speech to text", p.transcribeIds, "/v1/audio/transcriptions", p.audioNames, "transcription"], ["Text to speech", p.speechIds, "/v1/audio/speech", p.audioNames, "speech"]].flatMap(([l, ids, path, names, kind]) => {
+  const rows = [["Embedding models", p.embedIds, "/v1/embeddings", null, "embedding"], ["Rerank models", p.rerankIds, "/v1/rerank", null, "rerank"], ["Speech to text", p.transcribeIds, "/v1/audio/transcriptions", p.audioNames, "transcription"], ["Text to speech", p.speechIds, "/v1/audio/speech", p.audioNames, "speech"]].flatMap(([l, ids, path, names, kind]) => {
     if (!ids?.length) return [];
     const how = p.id ? t("Call them on {path}, e.g. as {model}", { path, model: p.id + "/" + ids[0] }) : t("Call them on {path}", { path });
     // a model's right-click copies its id, and tests an embedding or rerank
@@ -26,4 +26,46 @@ window.retrievalField = function (p, inline) {
     g.append(el("div", "rkind", t(l)), d, el("div", "hint", how));
     return [g];
   });
+  if (!inline && self.mediaChips && p.decisionModels?.length) rows.push(...decisionsField(p));
+  return rows;
 };
+
+// decisionsField: an OpenAI key's Decisions models (new_niu_ma on X: its
+// editor had rows for image, embedding and audio models and none for
+// Decisions), gpt-6-luna and those its list marks, ticked as the others
+// are (draft.hiddenApiModels), and ids added by hand (draft.decisionIds),
+// ticked as they are added. The ticked ones are what /v1/decisions, System
+// One and a routing group's classifier ask this key with.
+function decisionsField(p) {
+  const box = el("div", "stack decisions-models");
+  draft.decisionIds ||= [...(p.decisionIds || [])];
+  const draw = () => {
+    const ids = [...new Set([...p.decisionModels, ...draft.decisionIds])];
+    const chips = mediaChips("mchips apimodels", ids, "hiddenApiModels", { ...p, marksKinds: false }, null, "decision");
+    const foot = el("div", "mfoot");
+    const add = input("", t("add a model id…"));
+    const go = el("button", "text action", t("Add model"));
+    go.type = "button";
+    go.disabled = true;
+    const take = () => {
+      const got = [...new Set(typedIds(add.value))];
+      if (!got.length) return;
+      draft.decisionIds = [...draft.decisionIds, ...got.filter((id) => !ids.includes(id))];
+      // one added again that was unticked is ticked
+      draft.hiddenApiModels = draft.hiddenApiModels.filter((id) => !got.includes(id));
+      draw();
+      box.querySelector(".mfoot input")?.focus();
+    };
+    go.onclick = take;
+    add.oninput = () => { go.disabled = !add.value.trim(); };
+    add.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") { e.preventDefault(); take(); }
+      else if (e.key === "Escape") cancelEdit();
+    };
+    foot.append(add, go);
+    box.replaceChildren(chips, foot);
+  };
+  draw();
+  return field(t("Decisions models"), box, t("Call them on {path}, e.g. as {model}", { path: "/v1/decisions", model: p.id + "/" + p.decisionModels[0] }));
+}

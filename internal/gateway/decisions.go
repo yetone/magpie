@@ -18,12 +18,6 @@ import (
 // can serve the API and list the model (servesKind).
 const kindDecision = "decision"
 
-// decisionModels are the models OpenAI's Decisions API takes
-// (openai-python's DecisionCreateParams.model: gpt-6-luna alone), served
-// by a provider that can serve the API even when its list of models to
-// chat with leaves them out.
-var decisionModels = []string{"gpt-6-luna"}
-
 // decide serves POST /v1/decisions, OpenAI's Decisions API: a model, an
 // input shared by every question (text, images, a conversation's items)
 // and up to 400 questions, each answered with a probability, a choice or
@@ -156,9 +150,13 @@ func canDecide(p provider.Provider) bool {
 }
 
 // servesDecision is servesKind's for the Decisions API: a provider that
-// can serve it with the model on its list, or an OpenAI key asked for a
-// model the API takes. Azure's ids are its deployments' and another
-// magpie's are its own, so each has the model when its list says so.
+// can serve it with the model on its list, or an OpenAI key asked for one
+// of the Decisions models its editor's Decisions row lists (gpt-6-luna,
+// the one OpenAI's API takes, and those the user added by hand,
+// new_niu_ma on X) and leaves ticked, even when its list of models to
+// chat with leaves them out; one unticked there is not served. Azure's
+// ids are its deployments' and another magpie's are its own, so each has
+// the model when its list says so.
 func servesDecision(p provider.Provider, model string) bool {
 	if !canDecide(p) {
 		return false
@@ -166,8 +164,14 @@ func servesDecision(p provider.Provider, model string) bool {
 	if catalog.VercelGateway(p.Base(provider.Chat)) {
 		return p.DecidesModel(model)
 	}
+	ids := p.OpenAIDecisionModels()
+	if slices.Contains(ids, model) {
+		return p.OpenAIDecides(model)
+	}
 	if !offChatList(p, model) {
 		return true
 	}
-	return slices.Contains(decisionModels, model) && !p.IsAzure() && !p.IsRemoteMagpie()
+	// a key whose Decisions API isn't OpenAI's as a decider (a System One
+	// base of another vendor's set beside it) takes gpt-6-luna as before
+	return ids == nil && model == provider.OpenAIDecision && !p.IsAzure() && !p.IsRemoteMagpie()
 }

@@ -30,6 +30,13 @@ type groupsJSON struct {
 	// Deciders: the decision providers' models (Jev), which may only be a
 	// group's classifier
 	Deciders []modelRef `json:"deciders"`
+	// Decisions: the OpenAI keys' Decisions models ticked in their
+	// editors (provider.OpenAIDeciders; new_niu_ma on X), which a
+	// classifier picker offers under System One beside Deciders: asked
+	// at OpenAI's Decisions API there. Apart from Deciders, as these
+	// providers chat too: a member picker reads a Decider as one that
+	// doesn't
+	Decisions []modelRef `json:"decisions"`
 	// Drawers: the providers' image models (gateway.OfferedDrawers) not
 	// among Models, which a group may hold to draw with at the images API
 	// (jzw690 on X); agents are never offered them for a conversation
@@ -489,7 +496,7 @@ func groupAccount(p provider.Provider, a provider.AccountRef) keyModelJSON {
 
 func groupsState() groupsJSON {
 	_, offset := time.Now().Zone()
-	out := groupsJSON{Groups: []groupJSON{}, Models: []modelRef{}, Pools: []poolJSON{}, Deciders: []modelRef{}, Drawers: []modelRef{}, Found: provider.AutoGroupsOn(), OfOne: provider.AutoGroupsOfOneOn(), Templates: provider.Templates(),
+	out := groupsJSON{Groups: []groupJSON{}, Models: []modelRef{}, Pools: []poolJSON{}, Deciders: []modelRef{}, Decisions: []modelRef{}, Drawers: []modelRef{}, Found: provider.AutoGroupsOn(), OfOne: provider.AutoGroupsOfOneOn(), Templates: provider.Templates(),
 		Clock: clockJSON{Zone: provider.LocalZone(), Offset: offset}}
 	out.JSRoutings = middleware.Routings()
 	out.Names = provider.NamesListed("")
@@ -555,6 +562,7 @@ func groupsState() groupsJSON {
 		}
 	}
 	out.Deciders = deciderRefs(testWhyOf)
+	out.Decisions = decisionRefs()
 	out.Accounts = groupAccounts(all)
 	out.GatewayKeys = groupKeys()
 	served := provider.Served()
@@ -600,6 +608,7 @@ func groupsState() groupsJSON {
 	}
 	shownRefs(set, out.Models)
 	shownRefs(set, out.Deciders)
+	shownRefs(set, out.Decisions)
 	shownRefs(set, out.Drawers)
 	// every provider's models read once for the groups, not once a group
 	// (#1762)
@@ -942,6 +951,21 @@ func groupRoutes(mux *http.ServeMux) {
 		st.Moved, st.Shared = moved, shared
 		writeJSON(rw, st)
 	})
+}
+
+// decisionRefs are the OpenAI keys' Decisions models a classifier picker
+// offers under System One (provider.OpenAIDeciders), named as the
+// providers' lists name them.
+func decisionRefs() []modelRef {
+	out := []modelRef{}
+	for _, d := range provider.OpenAIDeciders() {
+		p, name := d.Provider, d.Model
+		if ms := catalog.LiveByIDShared(p.ID, d.Model); len(ms) > 0 && ms[0].Name != "" {
+			name = ms[0].Name
+		}
+		out = append(out, modelRef{ID: p.ID + "/" + d.Model, Name: name, Provider: p.ID, PName: p.Name, Icon: p.Icon, Released: catalog.ReleasedOf(d.Model)})
+	}
+	return out
 }
 
 // deciderRefs are the decision models a picker of one offers
