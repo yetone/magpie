@@ -109,6 +109,10 @@ type subscriptionBridge struct {
 	// refused in the interactive mode as a third-party app's, and when:
 	// their turns run as claude -p until thirdPartyFor has passed (#4503)
 	thirdParty sync.Map
+	// ownSeen are the boundaries of one-shot requests' texts sent within
+	// ownFor, by the hash of what comes before each (ownMarks)
+	ownMu   sync.Mutex
+	ownSeen map[uint64]ownSeen
 	// unpasted is when, in unix nanoseconds, this machine's interactive
 	// Claude Code last didn't take an image pasted into it: turns with
 	// images run as claude -p until unpastedFor has passed (ok123now)
@@ -1793,7 +1797,7 @@ func claudePrint(req *Request, binary claudeCLI) (code, why string) {
 		{urlImages(req.Messages) > 0, "image", "an image known by its URL"},
 		{req.tuiRefused, thirdPartyCode, "Anthropic refused this agent's system prompt in the interactive mode as a third-party app's"},
 		{req.unpasted, unpastedCode, "Claude Code's interactive mode here didn't take this message, or an image pasted into it; the plan counts a -p run at about twice the interactive mode's, and it starts without the interactive run's cache"},
-		{req.clientCache.keptAsPrint(), cacheMarksCode, fmt.Sprintf("the client's cache marks keep %dKB of history, which a fresh interactive run writes again each call", markedHistory(req)>>10)},
+		{req.clientCache.keptAsPrint(), cacheMarksCode, req.clientCache.keptWhy(req)},
 	} {
 		if c.is {
 			return c.code, c.why
@@ -6609,6 +6613,11 @@ func renderClaudePromptAt(req *Request, split int) ([]map[string]any, error) {
 				}
 			}
 		}
+		if c := req.clientCache; c != nil && c.own != nil {
+			// magpie's own blocks and marks of a one-shot text (ownMarks),
+			// kept as long as Claude Code keeps its cache (runMark)
+			parts = c.own.cut(i, parts, cacheTTL(req.runMark()))
+		}
 		if len(parts) > 0 {
 			if labeled {
 				label := "Human"
@@ -9109,6 +9118,21 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 		// the classifier's marks keep more than its fresh interactive
 		// run would write again each call: claude -p keeps them
 		req.clientCache.print, req.clientCache.kept = true, true
+	}
+	if name == "Claude Code" && req.clientCache == nil && !req.leanPrompt {
+		// a one-shot request that repeats a long stretch of a recent one's
+		// text is marked by magpie (ownMarks): a fresh interactive run
+		// would write it all again, as claude -p with Claude Code's own
+		// marks would. With the interactive mode on, only a stretch longer
+		// than marksPrintAt is worth -p's price
+		tui := claudeTUIOn() && !req.tuiRefused && !req.unpasted
+		at := ownMarksAt
+		if tui {
+			at = marksPrintAt
+		}
+		if own := s.subscription.ownMarks(req, owner, at); own != nil {
+			req.clientCache = &clientCache{own: own, count: own.marks, print: claudeTUIOn(), kept: tui}
+		}
 	}
 	if name == "Claude Code" && wantTUI(req) && urlImages(req.Messages) > 0 {
 		// the interactive mode is pasted files: an image known by its URL

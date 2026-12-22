@@ -984,6 +984,36 @@ its marks with the interactive mode on only for this
 (`serveSubscriptionAs`). `TestClaudeTUIClassifierKeepsLongMarksAsPrint`
 holds it, with and without the header.
 
+A one-shot request that marks nothing itself is the same case without
+the marks (`claude_own_marks.go`): no tools, no reply, every message the
+user's and every part that goes as the human's words a text, asked
+afresh each call with a long text grown at its end and a tail that
+changes. DeepSeek Harness's auto review is one (BoxMrChen on X, a fifth
+of a week's plan in a morning): its policy as the system, then one user
+text of the session's instructions and tool calls so far and the action
+to judge. Pasted into a fresh interactive run, or sent by `-p` with
+Claude Code's own marks, each call read only Claude Code's prompt and
+wrote the whole text again. The bridge cuts such a text into blocks
+(`ownCuts`: at a line's end 4–8KB after the last cut, else 8KB on at a
+character's start, so a cut depends on the text before it only) and
+remembers each boundary by a hash of what comes before it, seeded by the
+account, model, system and the other parts of the run's identity
+(`ownSeen`, an hour, 32,768 at most). A request that repeats a boundary
+of a recent one, at `marksPrintAt` or more of its text with the
+interactive mode on, `ownMarksAt` (4KB) when its run is `-p` anyway, is
+given magpie's own marks (`ownMarks`, four at most): on the last
+boundary an earlier run marked, which it reads; the last it repeats; and
+its own last two, which the next call reads. It then runs as a
+`clientCache` whose marks are magpie's (`clientCache.own`): `-p` with
+`DISABLE_PROMPT_CACHING=1`, `claudePrint` code `cache-marks`, the TTL
+the run's. The first long call runs as before (nothing is remembered
+yet), the second writes at the boundaries, and each one after reads all
+but the last block or two. `TestOneShotReviewsReadTheirCache` sends
+eight DSH-shaped reviews through Messages and Chat, the interactive mode
+on and off, and models Anthropic's cache over what each run was told;
+`TestOneShotOnceKeepsInteractive` holds a paste that repeats nothing
+long, and a request with tools, in the interactive mode.
+
 A JSON schema is answered through an answer tool of magpie's
 (`claude_tui_schema.go`): interactive Claude Code takes `--json-schema`
 and does nothing with it (2.1.316, a real run: its result's

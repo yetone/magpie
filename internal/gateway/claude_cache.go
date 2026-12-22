@@ -33,7 +33,10 @@ type clientCache struct {
 	// (Request.tuiRefused)
 	print bool
 	// kept: the run is claude -p for the marks' sake (keptByPrint)
-	kept   bool
+	kept bool
+	// own: the marks are magpie's, on a one-shot request's text that
+	// marks nothing itself (ownMarks)
+	own    *ownMarks
 	report func()
 }
 
@@ -80,6 +83,14 @@ func keptByPrint(req *Request) bool {
 // keptAsPrint reports whether the run is claude -p for the marks' sake.
 func (c *clientCache) keptAsPrint() bool {
 	return c != nil && c.kept
+}
+
+// keptWhy is why the run is claude -p for the marks' sake, for the log.
+func (c *clientCache) keptWhy(req *Request) string {
+	if c != nil && c.own != nil {
+		return fmt.Sprintf("a one-shot request repeats %dKB of an earlier one's text, which a fresh interactive run writes again each call", c.own.repeated>>10)
+	}
+	return fmt.Sprintf("the client's cache marks keep %dKB of history, which a fresh interactive run writes again each call", markedHistory(req)>>10)
 }
 
 func wantsClientCache(r *http.Request, from provider.Protocol) bool {
