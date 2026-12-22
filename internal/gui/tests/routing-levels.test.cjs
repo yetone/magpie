@@ -30,10 +30,10 @@ const groups = () => ({ models, groups: [group("mix", "Mix"), group("own", "Own"
 
 const words = {
   en: { edit: "Edit", save: "Save", levels: "Levels", shared: "Its models' shared", named: "Named",
-    sharedHint: "Agents are offered the levels every model has: low, high, max.", namedHint: "Agents are offered these. A model without the level asked is sent the one it has nearest.",
+    sharedHint: "Agents are offered the levels every model has: low, high, max. Codex also gets Persistent, unless levels are named.", namedHint: "Agents are offered these. A model without the level asked is sent the one it has nearest.",
     none: "Pick a level to offer, or leave them to its models" },
   zh: { edit: "编辑", save: "保存", levels: "推理档位", shared: "成员共有", named: "自定",
-    sharedHint: "对 Agent 提供所有模型都有的档位：low, high, max。", namedHint: "向 Agent 提供这些档位。模型没有所选档位时按最接近的发送。",
+    sharedHint: "对 Agent 提供所有模型都有的档位：low, high, max。 Codex 另有持续，自定后不提供。", namedHint: "向 Agent 提供这些档位。模型没有所选档位时按最接近的发送。",
     none: "请至少选一个档位，或改回成员共有" },
 };
 
@@ -196,4 +196,44 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(errors, []);
     });
   }
+}
+
+// The shared hint says, in one line of the page's own words, that Codex
+// gets Persistent beside the shared levels unless levels are named
+// (zyh6036 on X read Persistent in Codex as one the group shouldn't have),
+// in every language, and fits a narrow window.
+const hints = {
+  en: "Codex also gets Persistent, unless levels are named.",
+  zh: "Codex 另有持续，自定后不提供。",
+  "zh-TW": "Codex 另有持續，自訂後不提供。",
+  ja: "Codex には持続も提示します（指定時は除く）。",
+  de: "Codex erhält auch dauerhaft, außer bei benannten Stufen.",
+  ko: "Codex에는 지속도 제공해요(직접 지정 시 제외).",
+};
+const edits = { en: "Edit", zh: "编辑", "zh-TW": "編輯", ja: "編集", de: "Bearbeiten", ko: "편집" };
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: the shared hint names Codex's Persistent in every language, narrow`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const [lang, hint] of Object.entries(hints)) {
+      const page = await (await browser.newContext({ viewport: { width: 420, height: 900 }, reducedMotion: "reduce" })).newPage();
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.route("**/*", serve(lang, []));
+      await page.goto("http://magpie.test/?view=groups");
+      await page.locator(".rt-group").first().waitFor();
+      await page.locator(".rt-group", { hasText: "Mix" }).locator("button", { hasText: edits[lang] }).click();
+      const h = page.locator(".rt-gedit .hint", { hasText: "Codex" });
+      await h.waitFor({ state: "attached" });
+      await settled(page);
+      const text = await h.textContent();
+      assert(text.endsWith(" " + hint), `${engine} ${lang}: ${text}`);
+      const fit = await h.evaluate((e) => ({ over: e.scrollWidth - e.clientWidth, right: e.getBoundingClientRect().right, win: innerWidth }));
+      assert(fit.over <= 0 && fit.right <= fit.win, `${engine} ${lang}: the hint overflows ${JSON.stringify(fit)}`);
+      assert.deepEqual(errors, [], `${engine} ${lang}`);
+      await page.close();
+    }
+  });
 }

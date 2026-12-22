@@ -3,7 +3,7 @@
 // by id, name, provider and a group's models, and each row ends with what
 // agents are told of the model — its reasoning levels, whether it takes
 // images, video or audio, its context, its reply limit — the full detail in the chips' tooltip; a routing
-// group's levels are what its models all have, its images any one's and its context the largest unless it follows its smallest, its tooltip naming them.
+// group's levels are what its models all have (Codex's own beside them said apart) or the ones named on it, its images any one's and its context the largest unless it follows its smallest, its tooltip naming them.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -27,10 +27,10 @@ const providers = {
   ],
   gateway: { running: true, window: true, mine: true, url: "http://127.0.0.1:3999", models: 7, calls: [], groups: [
     { id: "group/smart", name: "Smart", icons: ["generic", "generic"], providers: ["Acme", "Zeta Cloud"],
-      efforts: ["low", "medium", "high"], images: true, inputs: ["video"], context: 272000, output: 64000, members: ["acme/gpt-5.5-mini", "zeta/kimi-k3"] },
+      efforts: ["low", "medium", "high", "persistent"], shared: ["low", "medium", "high"], images: true, inputs: ["video"], context: 272000, output: 64000, members: ["acme/gpt-5.5-mini", "zeta/kimi-k3"] },
     // one told its smallest model's window (GokoShiki on Discord: its
     // tooltip said the largest's)
-    { id: "group/tight", name: "Tight", icons: ["generic"], providers: ["Zeta Cloud"], efforts: ["high"], context: 1000000, follows: "smallest", members: ["zeta/glm-5"] },
+    { id: "group/tight", name: "Tight", icons: ["generic"], providers: ["Zeta Cloud"], efforts: ["high"], named: true, context: 1000000, follows: "smallest", members: ["zeta/glm-5"] },
   ] },
 };
 const state = { agents: [], profiles: [], settings: { lang: "en", theme: "light" } };
@@ -114,9 +114,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     i = await info("group/smart");
     assert.deepEqual(i.chips, ["low–high", "", "", "272K"]);
     assert.deepEqual(i.media, ["mi-video"]);
-    assert.equal(i.tip, "Reasoning: low, medium, high (the levels every model in it has)\nAccepts images (one of its models does)\nAccepts video (one of its models does)\nContext: 272,000 tokens (the largest of its models')\nOutput: up to 64,000 tokens\nModels: acme/gpt-5.5-mini, zeta/kimi-k3");
+    // Codex's Persistent, offered beside the shared levels, said apart
+    // (zyh6036 on X read it as one every model has)
+    assert.equal(i.tip, "Reasoning: low, medium, high (the levels every model in it has)\nCodex also: persistent (sent as each model's strongest)\nAccepts images (one of its models does)\nAccepts video (one of its models does)\nContext: 272,000 tokens (the largest of its models')\nOutput: up to 64,000 tokens\nModels: acme/gpt-5.5-mini, zeta/kimi-k3");
     i = await info("group/tight");
     assert(i.tip.includes("Context: 1,000,000 tokens (the smallest of its models')"), i.tip);
+    // levels the user named on it are said as theirs
+    assert(i.tip.startsWith("Reasoning: high (the levels named on the group)\n"), i.tip);
     // the chips sit at the row's end, before its copy button
     const [infoBox, copyBox, whoBox] = await Promise.all([".minfo", ".copy", ".who"].map((s) => rowOf(page, "acme/gpt-5.5").locator(s).boundingBox()));
     assert(infoBox.x > whoBox.x && infoBox.x + infoBox.width <= copyBox.x + 1, "info between the name and the copy button");

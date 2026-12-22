@@ -1152,6 +1152,12 @@ type gwGroupJSON struct {
 	// whether it takes images (every member does) and the context and
 	// output its members all hold
 	Efforts []string `json:"efforts,omitempty"`
+	// Shared: the levels every member has, beside which Efforts may hold
+	// Codex's Persistent or Ultra (provider.Entry.Shared); Named: Efforts
+	// are the levels the user named on the group (Entry.LevelsNamed), which
+	// the row's tooltip says, not "every model has" (zyh6036 on X)
+	Shared  []string `json:"shared,omitempty"`
+	Named   bool     `json:"named,omitempty"`
 	Images  bool     `json:"images,omitempty"`
 	Inputs  []string `json:"inputs,omitempty"` // video and audio, when one of its models takes them (provider.Entry.Inputs)
 	Context int      `json:"context,omitempty"`
@@ -2459,7 +2465,7 @@ func providersStateIn(rows *modelRows) providersJSON {
 		}
 		// its lists are [] when empty, never null, which the page can't
 		// read as a list (#1585)
-		g := gwGroupJSON{ID: e.ID, Name: e.Name, Icons: append([]string{}, e.Icons...), Providers: []string{}, Efforts: e.Efforts, Images: e.Images, Inputs: mediaInputs(e.Inputs), Context: e.Context, Output: e.PublishedOutput()}
+		g := gwGroupJSON{ID: e.ID, Name: e.Name, Icons: append([]string{}, e.Icons...), Providers: []string{}, Efforts: e.Efforts, Shared: e.Shared, Named: e.LevelsNamed, Images: e.Images, Inputs: mediaInputs(e.Inputs), Context: e.Context, Output: e.PublishedOutput()}
 		if gr, ms, ok := findGroup(e.ID); ok {
 			g.Follows = groupFollows(gr)
 			g.addMembers(ms, false)

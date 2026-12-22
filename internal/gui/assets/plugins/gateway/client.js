@@ -596,7 +596,7 @@ function gatewayModels() {
   // every model off the list
   const out = (providers.gateway.groups || []).filter((g) => g && typeof g.id === "string").map((g) => ({ id: g.id, name: g.name || g.id, icons: g.icons || [], group: true,
     provider: { name: [t("routing group"), (g.providers || []).join(", ")].filter(Boolean).join(" · ") },
-    efforts: g.efforts || [], images: !!g.images, inputs: g.inputs || [], context: g.context, follows: g.follows, output: g.output, members: g.members || [] }));
+    efforts: g.efforts || [], shared: g.shared || [], named: !!g.named, images: !!g.images, inputs: g.inputs || [], context: g.context, follows: g.follows, output: g.output, members: g.members || [] }));
   // then the groups of decision models, which only System One asks: no
   // agent is offered one, but the gateway serves it (KaCli on Discord)
   for (const g of providers.gateway.decisionGroups || []) if (g && typeof g.id === "string") out.push({ id: g.id, name: g.name || g.id, icons: g.icons || [], group: true, decides: true,
@@ -1645,16 +1645,26 @@ function effortSpan(levels) {
 function modelInfo(m) {
   const box = el("span", "minfo");
   const lines = [];
-  const levels = m.efforts || [];
+  // a group left to its models' levels says the ones they share; Codex's
+  // Persistent and Ultra, offered beside them, are said apart (codex)
+  const all = m.efforts || [];
+  const levels = m.group && !m.named && m.shared?.length ? all.filter((l) => m.shared.includes(l)) : all;
+  const codex = all.filter((l) => !levels.includes(l));
   // a decision model answers a routing group's questions, it doesn't reason
   if (decideEntry(m)) lines.push(t(m.group ? "Decision group: System One and routing groups ask it, agents never see it" : "Decision model: routing groups ask it, agents never see it"));
   else if (levels.length) {
     box.append(el("span", "badge mi-effort", effortSpan(levels)));
     // a group's levels are not its own: they are the ones every model in it
-    // has, as its images are whichever member's and its window the largest's
-    lines.push(m.group
-      ? t("Reasoning: {levels} (the levels every model in it has)", { levels: levels.map((l) => t(l)).join(", ") })
-      : t("Reasoning: {levels}", { levels: levels.map((l) => t(l)).join(", ") }));
+    // has, as its images are whichever member's and its window the largest's,
+    // or the ones the user named on it. Codex's Persistent and Ultra, offered
+    // beside the shared ones, are said apart: a member without one is sent
+    // its strongest (zyh6036 on X read Persistent as one every model has)
+    const say = (ls) => ls.map((l) => t(l)).join(", ");
+    if (m.group && m.named) lines.push(t("Reasoning: {levels} (the levels named on the group)", { levels: say(levels) }));
+    else if (m.group) {
+      lines.push(t("Reasoning: {levels} (the levels every model in it has)", { levels: say(levels) }));
+      if (codex.length) lines.push(t("Codex also: {levels} (sent as each model's strongest)", { levels: say(codex) }));
+    } else lines.push(t("Reasoning: {levels}", { levels: say(levels) }));
   } else lines.push(t("Reasoning levels: none known"));
   // nothing read of its images either way: magpie counts it text-only for a
   // describer (gateway.blindTo), which is not the same as its list saying so,

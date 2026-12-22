@@ -15733,8 +15733,8 @@ function routingPage(part) {
       chips.hidden = !own;
       lHint.textContent = own
         ? t("Agents are offered these. A model without the level asked is sent the one it has nearest.")
-        : shared?.length ? t("Agents are offered the levels every model has: {levels}.", { levels: shared.join(", ") })
-        : t("Agents are offered the levels every model has.");
+        : (shared?.length ? t("Agents are offered the levels every model has: {levels}.", { levels: shared.join(", ") })
+          : t("Agents are offered the levels every model has.")) + " " + t("Codex also gets Persistent, unless levels are named.");
     };
     for (const v of LEVELS) {
       // a toggle each, said as one (aria-pressed), as the provider
