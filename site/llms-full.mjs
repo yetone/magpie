@@ -41,7 +41,7 @@ export function article(html) {
     .replace(/<span class="lang">[\s\S]*?<\/span>/g, "")
     .replace(/<script[\s\S]*?<\/script>/g, "");
   const out = [];
-  const blocks = /<(h[1-4])[^>]*>([\s\S]*?)<\/\1>|<pre[^>]*>([\s\S]*?)<\/pre>|<(ol|ul)[^>]*>([\s\S]*?)<\/\4>|<table[^>]*>([\s\S]*?)<\/table>|<p[^>]*>([\s\S]*?)<\/p>|<div class="callout"[^>]*>([\s\S]*?)<\/div>|<(?:details)[^>]*>\s*<summary[^>]*>([\s\S]*?)<\/summary>/g;
+  const blocks = /<(h[1-4])[^>]*>([\s\S]*?)<\/\1>|<pre[^>]*>([\s\S]*?)<\/pre>|<(ol|ul)[^>]*>([\s\S]*?)<\/\4>|<table[^>]*>([\s\S]*?)<\/table>|<p[^>]*>([\s\S]*?)<\/p>|<div class="callout(?: [^"]*)?"[^>]*>([\s\S]*?)<\/div>|<(?:details)[^>]*>\s*<summary[^>]*>([\s\S]*?)<\/summary>/g;
   let b;
   while ((b = blocks.exec(a))) {
     if (b[1]) out.push("#".repeat(Number(b[1][1])) + " " + inline(b[2]));

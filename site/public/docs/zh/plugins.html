@@ -160,6 +160,7 @@
   <article>
     <p class="eyebrow" id="overview">文档 · 插件</p>
     <h1>编写插件</h1>
+    <div class="callout lead" id="own-repo"><b>插件放在你自己的仓库就行。</b>不用提交到 <a href="https://github.com/magpie-community/plugins">magpie-community/plugins</a>，那个仓库也不收外部的新插件。放在你自己的 GitHub 仓库里，给仓库打上 <code>magpie-plugin</code> 这个 topic，几分钟内 magpie 的<span class="ui">插件</span>页就会列出它，署你自己的名字。详见<a href="#publish">发布与上架</a>。</div>
     <p class="lede">插件负责登录某个服务、替它发请求。magpie 把插件变成一个供应商，所有 agent 都能用，多账号、故障切换、用量这些也都有。magpie 运行的是 <a href="https://opencode.ai/docs/plugins/">OpenCode 的供应商插件</a>，为 OpenCode 写的插件不用改就能在这里用；注册了供应商的 <a href="https://github.com/earendil-works/pi">pi</a> 扩展包也能直接用（见 <a href="#pi">pi 扩展包</a>）。本页讲插件作者需要知道的：magpie 调用哪些钩子、拿到返回值后做什么，以及怎么测试、发布和上架插件。</p>
 
     <div class="callout"><b>一段话说清楚。</b>插件是一个 npm 包、一个 git 仓库或一个文件夹。它的模块导出一个 async 函数，形式是 OpenCode v1 插件。magpie 把所有插件加载进同一个 <a href="https://bun.sh">Bun</a> 进程，也就是<em>插件宿主</em>。函数返回一组钩子：

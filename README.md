@@ -218,6 +218,8 @@ magpie plugin login google-plugin        # its own sign-in flow, in magpie
 
 Plugins run on [Bun](https://bun.sh), downloaded the first time one needs it. A plugin signs in, lists its models and makes each request; agents use those models like any other provider's. Browse **[magpie-community/plugins](https://github.com/magpie-community/plugins)**, or [write your own](https://usemagpie.ai/docs/plugins).
 
+> **Wrote a plugin? Keep it in your own repository.** You don't need to send it to magpie-community/plugins. Give your GitHub repository the `magpie-plugin` topic, and magpie's Plugins page lists it within minutes, under your name.
+
 A plugin can also be **gateway middleware**: JavaScript that sees what every agent sends and gets back. `onRequest` can rewrite a request or turn it away, `onEvent` sees each streamed event, `onResponse` the whole reply. A hook that throws or runs too long leaves the request as it was.
 
 ```js

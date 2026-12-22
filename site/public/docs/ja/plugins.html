@@ -160,6 +160,7 @@
   <article>
     <p class="eyebrow" id="overview">ドキュメント · プラグイン</p>
     <h1>プラグインを書く</h1>
+    <div class="callout lead" id="own-repo"><b>プラグインは自分のリポジトリに置いたままで構いません。</b><a href="https://github.com/magpie-community/plugins">magpie-community/plugins</a> に送る必要はなく、そのリポジトリは外部からの新しいプラグインを受け付けていません。自分の GitHub リポジトリに置き、リポジトリに <code>magpie-plugin</code> トピックを付けてください。数分で magpie の<span class="ui">プラグイン</span>ページに、あなたの名前で表示されます。詳しくは<a href="#publish">公開と掲載</a>を。</div>
     <p class="lede">プラグインはサービスにサインインし、そのサービスへのリクエストを送ります。magpie はそれを、すべてのエージェントが使えるプロバイダに変えます。複数アカウント、フェイルオーバー、使用量表示なども備わります。magpie は <a href="https://opencode.ai/docs/plugins/">OpenCode のプロバイダプラグイン</a>を動かすので、OpenCode 向けに書いたプラグインはそのままここで動きます。プロバイダを登録する <a href="https://github.com/earendil-works/pi">pi</a> のパッケージも動きます（<a href="#pi">pi パッケージ</a>を参照）。このページでは、プラグイン作者に必要なこと、つまり magpie が呼び出すフック、その戻り値を magpie がどう扱うか、そしてプラグインのテスト・公開・掲載の方法を説明します。</p>
 
     <div class="callout"><b>ひとことで言うと。</b>プラグインは npm パッケージ、git リポジトリ、またはフォルダです。そのモジュールは OpenCode v1 プラグイン形式の async 関数をエクスポートします。magpie はすべてのプラグインをひとつの <a href="https://bun.sh">Bun</a> プロセス、つまり<em>プラグインホスト</em>に読み込みます。関数はフックを返します：

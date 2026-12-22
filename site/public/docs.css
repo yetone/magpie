@@ -349,6 +349,7 @@ input.bad { border-color: var(--warn); }
 .callout { border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 14px 18px 14px 36px; margin: 0 0 20px; font-size: 14.5px; color: var(--ink2); position: relative; }
 .callout::before { content: ""; position: absolute; left: 17px; top: 23px; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); }
 .callout b { color: var(--ink); }
+.callout.lead { color: var(--ink); font-size: 15.5px; border-color: var(--ink2); }
 .ui { font-weight: 600; color: var(--ink); }
 
 footer { border-top: 1px solid var(--line); padding: 28px 0 40px; font-size: 13.5px; color: var(--ink3); }

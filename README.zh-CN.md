@@ -218,6 +218,8 @@ magpie plugin login google-plugin        # 在 magpie 里走它自己的登录�
 
 插件运行在 [Bun](https://bun.sh) 上，第一次需要时自动下载。插件负责登录、列出模型和发送请求，Agent 像用其他 provider 一样用它的模型。去 **[magpie-community/plugins](https://github.com/magpie-community/plugins)** 逛逛，或者[自己写一个](https://usemagpie.ai/docs/zh/plugins)。
 
+> **写好了插件？放在你自己的仓库就行。** 不用提交到 magpie-community/plugins。给你的 GitHub 仓库打上 `magpie-plugin` 这个 topic，几分钟内 magpie 的插件页就会列出它，署你自己的名字。
+
 插件还可以是**网关中间件**：一段 JavaScript，能看到每个 Agent 发出和收到的内容。`onRequest` 可以改写或拒绝请求，`onEvent` 看到每个流式事件，`onResponse` 看到完整回复。钩子抛错或超时，请求原样放行。
 
 ```js

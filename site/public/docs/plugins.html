@@ -160,6 +160,7 @@
   <article>
     <p class="eyebrow" id="overview">Docs · Plugins</p>
     <h1>Writing a plugin</h1>
+    <div class="callout lead" id="own-repo"><b>Your plugin stays in your own repository.</b> You don’t need to send it to <a href="https://github.com/magpie-community/plugins">magpie-community/plugins</a>, and that repository takes no new plugins from outside. Keep it in your own GitHub repository and give the repository the <code>magpie-plugin</code> topic: magpie’s <span class="ui">Plugins</span> page lists it within minutes, under your name. See <a href="#publish">Publishing and listing</a>.</div>
     <p class="lede">A plugin signs in to a service and makes its requests. magpie turns it into a provider that every agent can use, with several accounts, failover, usage and the rest. magpie runs <a href="https://opencode.ai/docs/plugins/">OpenCode’s provider plugins</a>, so a plugin written for OpenCode works here unchanged, and it runs <a href="https://github.com/earendil-works/pi">pi</a>’s packages that register a provider too (see <a href="#pi">pi packages</a>). This page covers what a plugin author needs: the hooks magpie calls, what it does with their answers, and how to test, publish and list a plugin.</p>
 
     <div class="callout"><b>In one paragraph.</b> A plugin is an npm package, a git repository or a folder. Its module exports an async function in OpenCode’s v1 plugin shape. magpie loads every plugin into one <a href="https://bun.sh">Bun</a> process, the <em>plugin host</em>. The function returns hooks:
