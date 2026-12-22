@@ -216,8 +216,7 @@ func agyAutoReading(ctx context.Context, pp plugin.Provider, on Login) Subscript
 		return kept
 	}
 	forgetLoginReading(on)
-	agyAskedRoom(pp, on.User, q)
-	q = keepReading(rctx, q, on.User)
+	q = agyKeep(rctx, pp, on.User, q)
 	agyAuto.Lock()
 	if agyAuto.tried == nil {
 		agyAuto.tried = map[string]time.Time{}

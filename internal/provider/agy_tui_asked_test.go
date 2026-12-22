@@ -171,7 +171,7 @@ func TestAgyTUIUsageReadWhenAsked(t *testing.T) {
 	}
 }
 
-// agy-tui's refresh is a reading routing takes none of either, so what an
+// agy-tui's refresh is a reading routing makes none of itself either, so what an
 // account's refresh finds room for is told (OnEased) as agy-cli's is
 // (mayne_wong on X): for that account alone, the full model left out,
 // and nothing for a refresh that failed. A refresh naming no account

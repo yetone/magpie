@@ -1285,6 +1285,12 @@ func readAllowances(agent string) map[string]Allowance {
 			share := renewalShare(agent) // read before the lock: it reads providers.json
 			all := map[string]Allowance{}
 			readings, readAt, states := loginUsageAt(ctx, agent)
+			// an Antigravity account's usage is read only when the user
+			// asks: what was kept of it is what routing knows of it
+			kept := keptForRouting(agent)
+			if kept != nil {
+				readings = kept
+			}
 			for user, q := range readings {
 				if q.Error != "" || len(q.Windows) == 0 {
 					continue
@@ -1317,7 +1323,7 @@ func readAllowances(agent string) map[string]Allowance {
 			eased := map[string]func(string) bool{}
 			for user, a := range all {
 				key := agent + "/" + strings.ToLower(user)
-				if readings[user].AsOf != nil {
+				if readings[user].AsOf != nil && kept == nil {
 					// a read that failed hands back the last good reading
 					// (keepLast, AsOf), which hasn't what replies told since
 					// (NoteCodexLimits): the allowance known stands. Taken
@@ -1635,18 +1641,24 @@ func StaleAllowance(agent, user string) {
 	delete(loginUsageCache.m, key)
 	delete(loginUsageCache.pending, key) // nor a reading asked for before
 	loginUsageCache.Unlock()
+	allowancesAgain(agent)
+}
+
+// allowancesAgain has agent's allowances read again at the next ask,
+// past their minute, and once more after a reading out now is back: it
+// was asked before.
+func allowancesAgain(agent string) {
 	usedCache.Lock()
+	defer usedCache.Unlock()
 	if usedCache.at != nil {
 		usedCache.at[agent] = time.Time{}
 	}
-	// a reading out now was asked before: read again once it is back
 	if usedCache.loading[agent] != nil {
 		if usedCache.stale == nil {
 			usedCache.stale = map[string]bool{}
 		}
 		usedCache.stale[agent] = true
 	}
-	usedCache.Unlock()
 }
 
 // restartedBy marks every window as started again by a reset spent

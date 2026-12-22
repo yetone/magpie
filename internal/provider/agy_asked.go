@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/plugin"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/update"
 )
 
@@ -252,18 +253,58 @@ func agyAskedCard(ctx context.Context, pp plugin.Provider, ls []Login, user stri
 	agyAutoAsked(target.User, time.Now())
 	rctx := context.WithValue(ctx, agyAskedKey{}, true)
 	q := readNow(namedFor(target, agyReadLoginQuota(rctx, target)))
-	agyAskedRoom(pp, target.User, q)
-	return keepReading(rctx, q, target.User), target.User
+	return agyKeep(rctx, pp, target.User, q), target.User
+}
+
+// agyKeep keeps q, a reading of agy's account user that the user asked
+// for (or agy-cli's own read of the account agy is on, agy_auto_read.go):
+// what it finds room for is told (agyAskedRoom), and routing takes it at
+// its next ask (keptForRouting), so a usage cap it finds reached holds
+// from then on.
+func agyKeep(ctx context.Context, pp plugin.Provider, user string, q SubscriptionQuota) SubscriptionQuota {
+	agyAskedRoom(pp, user, q)
+	q = keepReading(ctx, q, user)
+	allowancesAgain(pluginAgent(pp))
+	return q
+}
+
+// keptForRouting is what routing knows of the accounts of a provider
+// whose usage magpie reads only when asked (usageWithheld), agent its
+// plugin's: each account's last reading kept, as its card and row show
+// it, asking no one; nil for any other agent. An account with nothing
+// kept is not known. Before, routing knew nothing of them, so a usage cap
+// set on one of an Antigravity account's windows never held it: its
+// Gemini week read 91.4% used past a 90% cap and the account still had
+// every Gemini request (chet030714 on X).
+func keptForRouting(agent string) map[string]SubscriptionQuota {
+	pp, ok := pluginOfAgent(agent)
+	if !ok || !usageWithheld[pp.ID] {
+		return nil
+	}
+	out := map[string]SubscriptionQuota{}
+	if settings.AccountDiscoveryOff() || leftAlone(agent) {
+		return out
+	}
+	for _, l := range pluginAskableLogins(pp) {
+		q := keptAgyReading(l)
+		if pp.ID == agyTUIID {
+			q = keptAgyTUIReading(l)
+		}
+		if q.AsOf != nil && q.Error == "" && len(q.Windows) > 0 {
+			out[l.User] = q
+		}
+	}
+	return out
 }
 
 // agyReadLoginQuota reads one agy-cli account's usage (tests set it).
 var agyReadLoginQuota = pluginLoginQuota
 
 // agyAskedRoom tells the gateway (OnEased) what a reading the user asked
-// for found room for: routing reads none of agy's usage (usageWithheld),
-// so a refusal agy timed (Resets in 115h) was held till that time though
-// the plan was upgraded and the user's refresh showed the room (mayne_wong
-// on X). A model the reading finds room for is asked once again; one it
+// for found room for: routing reads none of agy's usage itself
+// (usageWithheld), so a refusal agy timed (Resets in 115h) was held till
+// that time though the plan was upgraded and the user's refresh showed
+// the room (mayne_wong on X). A model the reading finds room for is asked once again; one it
 // finds full, and every model after a reading that failed or read no
 // window, is not. agy-cli's reading and each agy-tui account's tell it.
 func agyAskedRoom(pp plugin.Provider, user string, q SubscriptionQuota) {
@@ -371,8 +412,7 @@ func agyTUICardFetches(ctx context.Context, via func(string) context.Context, hi
 				defer cancel()
 				context.AfterFunc(rctx, release)
 				q := readNow(namedFor(l, pluginLoginQuota(rctx, l)))
-				agyAskedRoom(pp, l.User, q)
-				return named(keepReading(rctx, q, l.User), l.User)
+				return named(agyKeep(rctx, pp, l.User, q), l.User)
 			})
 		}
 	}
