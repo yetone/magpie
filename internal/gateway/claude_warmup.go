@@ -702,6 +702,14 @@ func withAnthropicModels(settings string) string {
 // no quota.
 var claudeRunSettings = withAnthropicModels(`{"disableDeepLinkRegistration":"disable","showThinkingSummaries":true}`)
 
+// claudeFastRunSettings are claudeRunSettings for a run in Claude Code's
+// fast mode: its fastMode setting, which -p takes from --settings as the
+// interactive mode does (code.claude.com/docs/en/fast-mode). Claude Code
+// then sends its model requests with speed "fast" and the
+// fast-mode-2026-02-01 beta itself, on the models it has fast mode on
+// (2.1.355: Opus 5, Opus 5.5 and Fable 5.2).
+var claudeFastRunSettings = withAnthropicModels(`{"disableDeepLinkRegistration":"disable","showThinkingSummaries":true,"fastMode":true}`)
+
 func claudeUsageArgs() []string {
 	return []string{"-p", "/usage", "--output-format", "json",
 		// verbose: the array of every message, whose usage_report holds

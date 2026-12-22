@@ -93,7 +93,7 @@ func sameOption(a, b Option) bool {
 		a.Ref == b.Ref && a.Free == b.Free && a.Zero == b.Zero && a.Rate == b.Rate && a.RateWas == b.RateWas && a.Tag == b.Tag &&
 		a.Context == b.Context && a.Whole == b.Whole && a.Takes == b.Takes && a.Direct == b.Direct && a.Via == b.Via &&
 		a.Same == b.Same && a.Served == b.Served && a.Alias == b.Alias && a.FastFor == b.FastFor &&
-		a.Fast == b.Fast && a.OwnFast == b.OwnFast && a.UltraOK == b.UltraOK && a.Ultra == b.Ultra && a.Opens == b.Opens &&
+		a.Fast == b.Fast && a.OwnFast == b.OwnFast && a.FastExtra == b.FastExtra && a.UltraOK == b.UltraOK && a.Ultra == b.Ultra && a.Opens == b.Opens &&
 		a.own == b.own && a.sub == b.sub && a.described == b.described
 }
 
@@ -180,6 +180,7 @@ func buildVia(agent, prefix string) []Option {
 		if provider.CanFast(*e.Provider, e.Model) {
 			o.FastFor, o.Fast = agent, slices.Contains(fast, e.ID)
 			o.OwnFast = provider.OwnFast(*e.Provider, e.Model)
+			o.FastExtra = provider.FastExtra(*e.Provider, e.Model)
 			if tiered == nil {
 				tiered = provider.UltraModels()
 			}

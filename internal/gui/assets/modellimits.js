@@ -173,7 +173,9 @@ function modelSpeedFill(at, m, changed) {
   const items = [["", t("Standard speed")], ["priority", t("Fast")]];
   if (m.canUltra || own() === "ultrafast") items.push(["ultrafast", t("Ultrafast")]);
   const box = el("div", "mspeed");
-  box.title = t("Sent at this speed with every request for {id} from an agent with no fast pick of its own; where an account has no Ultrafast it goes fast", { id });
+  // a Claude account's fast mode is billed as extra usage (k0255947 on X)
+  box.title = m.fastExtra ? t("Sent at this speed with every request for {id} from an agent with no fast pick of its own. Fast is quicker, at a higher price, billed by Anthropic as extra usage", { id })
+    : t("Sent at this speed with every request for {id} from an agent with no fast pick of its own; where an account has no Ultrafast it goes fast", { id });
   const draw = () => { box.replaceChildren(segs(items, own(), (v) => stage(v))); };
   const stage = (v) => {
     const x = prefs[id] = prefs[id] || {};

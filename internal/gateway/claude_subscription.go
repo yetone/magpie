@@ -348,6 +348,9 @@ type subscriptionRun struct {
 	// interactive run asks at by itself.
 	effort    string
 	ownEffort string
+	// fast: its Claude Code runs in its fast mode, as it started (fastMode
+	// in its --settings) or was told since (setFast)
+	fast bool
 
 	// loginVersion is the credential the run's account had when it
 	// started (provider.ClaudeLoginVersion), which a refusal it reports is
@@ -986,7 +989,8 @@ func (c claudeCLI) asRoot(env []string) []string {
 // one in WSL is handed (wslrun's Env).
 var claudeEnvVars = []string{"ENABLE_CLAUDEAI_MCP_SERVERS", "DISABLE_AUTO_COMPACT", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
 	"DISABLE_TELEMETRY", "DO_NOT_TRACK", "DISABLE_ERROR_REPORTING", "DISABLE_AUTOUPDATER", "ANTHROPIC_BETAS",
-	"CLAUDE_CODE_EXTRA_BODY", "CLAUDE_CODE_DISABLE_ARTIFACT", "DISABLE_PROMPT_CACHING", "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS", "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT"}
+	"CLAUDE_CODE_EXTRA_BODY", "CLAUDE_CODE_DISABLE_ARTIFACT", "DISABLE_PROMPT_CACHING", "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS", "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT",
+	"CLAUDE_CODE_SKIP_FAST_MODE_NETWORK_ERRORS"}
 
 // env is env for a run in config directory configDir ("" for the account
 // Claude Code is signed in to): for one in WSL, what of it goes in.
@@ -1243,7 +1247,7 @@ func (b *subscriptionBridge) startRun(ctx context.Context, req *Request, model, 
 	mcpConfig, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
 		bridgeMCPServer: map[string]any{"command": exe, "args": []string{claudetui.MCPCommand, callbackPath, toolsPath, filepath.Join(tmp, "listed")}},
 	}})
-	args := claudeCLIArgs(claudeRunName(model), string(mcpConfig), req.Effort, req.WebSearch)
+	args := claudeCLIArgs(claudeRunName(model), string(mcpConfig), req.Effort, req.WebSearch, req.claudeFast)
 	if req.ThinkOff {
 		// the client turned thinking off, as Claude Code's auto mode
 		// classifier and its small asks do: a run at Claude Code's own
@@ -1576,6 +1580,7 @@ func (b *subscriptionBridge) startRun(ctx context.Context, req *Request, model, 
 		run.guard = guard
 	}
 	run.ownEffort = req.Effort
+	run.fast = req.claudeFast
 	run.allowed = allowedTools(req)
 	if user, _ := ownerAccount(owner); user != "" {
 		run.loginVersion = provider.ClaudeLoginVersion(user)
@@ -2402,6 +2407,25 @@ func (b *subscriptionBridge) resume(req *Request, owner string) (*subscriptionRu
 			return nil, nil
 		}
 	}
+	// a turn asked fast after one that wasn't, or the other way (a fast
+	// pick switched, an agent's /fast): Claude Code's -p is told so as
+	// its SDK's applyFlagSettings tells it, and goes on in the same run;
+	// the interactive mode reads fastMode as it starts alone, so its run
+	// is let go and one started in the mode the turn asks
+	if req.claudeFast != run.fast {
+		if run.tui {
+			why := "its fast mode is set at its start, and the next turn asks it off"
+			if req.claudeFast {
+				why = "its fast mode is set at its start, and the next turn asks it on"
+			}
+			run.abortFor(why)
+			return nil, nil
+		}
+		if err := run.setFast(req.claudeFast); err != nil {
+			run.abortFor("it could not be told the next turn's speed: " + err.Error())
+			return nil, nil
+		}
+	}
 	// told before the turn, as its rate_limit_event may come before
 	// resume returns (#9148)
 	if req.runTold != nil {
@@ -2696,6 +2720,21 @@ func (r *subscriptionRun) setEffort(effort string) error {
 		return err
 	}
 	r.effort = effort
+	return nil
+}
+
+// setFast turns the run's Claude Code's fast mode on or off from its next
+// turn, as setEffort tells its effort: apply_flag_settings' fastMode, the
+// setting Claude Code's /fast keeps for a session (2.1.355 sends the next
+// request with speed "fast" and its beta after one turning it on, and
+// none after one turning it off).
+func (r *subscriptionRun) setFast(on bool) error {
+	line, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": "fast-" + randomToken()[:12],
+		"request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"fastMode": on}}})
+	if err := r.tell(line); err != nil {
+		return err
+	}
+	r.fast = on
 	return nil
 }
 
@@ -4812,16 +4851,21 @@ func claudeRunName(model string) string {
 // claudeCLIArgs runs Claude Code with none of its own tools but, when the
 // client offered a web search (Claude Code's own WebSearch tool asks for
 // Anthropic's), its WebSearch, which searches as the subscription does.
-func claudeCLIArgs(model, mcpConfig, effort string, web bool) []string {
+// fast starts it in its fast mode (claudeFastRunSettings).
+func claudeCLIArgs(model, mcpConfig, effort string, web, fast bool) []string {
 	own := ""
 	if web {
 		own = "WebSearch"
+	}
+	settings := claudeRunSettings
+	if fast {
+		settings = claudeFastRunSettings
 	}
 	args := []string{
 		"-p", "--output-format", "stream-json", "--input-format", "stream-json",
 		"--include-partial-messages", "--verbose", "--model", model,
 		"--tools", own, "--strict-mcp-config", "--mcp-config", mcpConfig,
-		"--setting-sources", "", "--settings", claudeRunSettings, "--dangerously-skip-permissions",
+		"--setting-sources", "", "--settings", settings, "--dangerously-skip-permissions",
 		// the run's history lives in the process; start keeps it on disk
 		// where a turn after the run is let go can go on with it
 		// (savedSession), in the folder all runs share
@@ -5085,6 +5129,15 @@ func claudeRunEnv(env []string, ttl string) []string {
 			out = append(out, kv)
 		}
 	}
+	// a run asked fast (claudeFast) has Claude Code check the account's
+	// fast mode with Anthropic. With a quiet variable above set by the
+	// user that check isn't made, and by the fast mode guide Claude Code
+	// then calls fast mode unavailable and goes at the usual speed
+	// (code.claude.com/docs/en/fast-mode): this has it go on with fast
+	// mode all the same, as the guide says for a network that blocks the
+	// check. Anthropic still decides: an account it serves no fast mode
+	// goes at the usual speed.
+	out = append(out, "CLAUDE_CODE_SKIP_FAST_MODE_NETWORK_ERRORS=1")
 	return append(out, "DISABLE_AUTOUPDATER=1", "DISABLE_ERROR_REPORTING=1")
 }
 
@@ -8882,6 +8935,10 @@ func (s *Server) serveClaudeSubscription(w http.ResponseWriter, r *http.Request,
 	start := func(ctx context.Context, req *Request) (*subscriptionRun, <-chan Event, error) {
 		// the account's own proxy, its CLI run's too, or the model's own
 		ctx = p.Via(provider.WithModel(ctx, p.ID, model))
+		if req.claudeFast = claudeRunsFast(req, p, model); req.claudeFast {
+			// the log's tier sent (Try.Tier), as a key's speed "fast" is
+			noteWireTier(ctx, provider.Anthropic, []byte(`{"speed":"fast"}`))
+		}
 		if run, events := s.subscription.resume(req, owner); run != nil {
 			return run, events, nil
 		}
@@ -8933,6 +8990,28 @@ func (s *Server) serveClaudeSubscription(w http.ResponseWriter, r *http.Request,
 		return s.subscription.start(ctx, req, p.OwnModelID(model), dir, owner, from)
 	}
 	return s.serveSubscriptionAs(w, r, from, "Claude Code", model, owner, body, usage, start, "", magpieSearches(r.Context(), p))
+}
+
+// claudeRunsFast reports whether a turn on the Claude account p goes in
+// Claude Code's fast mode (k0255947 on X): it was asked fast (speed
+// "fast", service_tier "priority" or a fast pick, Request.Fast), Claude
+// Code has fast mode on the model (provider.ClaudeFast), and the
+// account's usage credits, which Anthropic bills fast mode to whatever
+// the plan has left, may be spent (provider.ClaudeExtraHeld). Otherwise
+// it goes at the usual speed.
+func claudeRunsFast(req *Request, p provider.Provider, model string) bool {
+	if !req.Fast || !provider.ClaudeFast(p.OwnModelID(model)) {
+		return false
+	}
+	user := ""
+	if p.Account != nil {
+		user = p.Account.User
+	}
+	if provider.ClaudeExtraHeld(user, allowances("claude")[user], time.Now()) {
+		log.Printf("claude: %s asked fast goes at the usual speed: fast mode is billed as extra usage, which magpie spends none of on the account now", model)
+		return false
+	}
+	return true
 }
 
 // limitHeaders says on a reply what is kept of the allowance of the account

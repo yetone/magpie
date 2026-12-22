@@ -14008,11 +14008,12 @@ function routingPage(part) {
               : follows ? t("Sent at the group's speed whatever the agent asks")
               : m.ownFast
               ? (on ? t("Asked for OpenAI's fast mode (service_tier \"priority\") whatever the agent asks: quicker, at a higher price, where your provider serves it. One that turns it away is asked without it") : t("Sent as the agent asks"))
+              : on && m.fastExtra ? t("Sent in its vendor's fast mode whatever the agent asks: quicker, at a higher price, billed by Anthropic as extra usage")
               : (on ? t("Sent in its vendor's fast mode whatever the agent asks: quicker, at a higher price") : t("Sent at its vendor's usual speed"));
             fb.onclick = (ev) => pickFrom(t("Speed"), fb, ev, [
               ...(d.speed ? [{ value: "", label: t("Follow the group"), note: t("the group's speed") }, { value: "standard", label: t("Standard speed"), note: t("as the agent asks") }]
                 : [{ value: "", label: t("Standard speed"), note: t("as the agent asks") }]),
-              { value: "fast", label: t("Fast"), note: t("quicker, at a higher price") },
+              { value: "fast", label: t("Fast"), note: t(m.fastExtra ? "quicker, at a higher price, billed by Anthropic as extra usage" : "quicker, at a higher price") },
               // Ultrafast where an account offers it; else its row, dimmed,
               // says why. Said on Fast's row, it read as Fast turned away
               // (an X report: "无法打开fast模式, 提示这里没有账号…提供极速")

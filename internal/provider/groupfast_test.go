@@ -40,7 +40,14 @@ func TestCanFast(t *testing.T) {
 		want  bool
 	}{
 		{codex, "gpt-6.1-sol", true},
-		{claude, "claude-opus-5-5", false}, // Claude Code's own
+		// Claude Code's own fast mode (k0255947 on X), on the models
+		// it has it on
+		{claude, "claude-opus-5-5", true},
+		{claude, "claude-fable-5-2", true},
+		{claude, "claude-opus-5", true},
+		{claude, "claude-opus-4-8", false},
+		{claude, "claude-opus-5-6", false},
+		{claude, "claude-sonnet-5-5", false},
 		{*oa, "gpt-6.1-sol", true},
 		{*oa, "o4-mini", true},
 		{*oa, "text-embedding-3", false},
@@ -56,6 +63,10 @@ func TestCanFast(t *testing.T) {
 		}
 		if OwnFast(c.p, c.model) {
 			t.Errorf("%s/%s: the vendor's own fast mode taken for the user's provider's", c.p.ID, c.model)
+		}
+		// billed as extra usage: a Claude account's alone (the GUI says so)
+		if got, want := FastExtra(c.p, c.model), c.want && c.p.ID == "claude"; got != want {
+			t.Errorf("%s/%s: FastExtra %v, want %v", c.p.ID, c.model, got, want)
 		}
 	}
 }

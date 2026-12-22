@@ -60,7 +60,7 @@ window.speedField = function (a) {
       : bare.from === "ask" ? t("/fast in Codex") : t("the usual speed");
     const opts = [
       { v: "", name: "Default", note: dflt },
-      { v: "priority", name: "Fast", note: o.ownFast ? "asked of your provider, where it serves it" : "quicker, at a higher price" },
+      { v: "priority", name: "Fast", note: o.ownFast ? "asked of your provider, where it serves it" : o.fastExtra ? "quicker, at a higher price, billed by Anthropic as extra usage" : "quicker, at a higher price" },
       ...(o.ultraOk ? [{ v: "ultrafast", name: "Ultrafast", note: "where the account offers it, Fast where it doesn't" }] : []),
     ];
     const cur = o.fast ? (o.ultra ? "ultrafast" : "priority") : "";

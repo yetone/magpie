@@ -232,8 +232,5 @@ func forgetClaudeAccountSettings(user string) error {
 // account (ClaudeExtraUsage), or its extra usage at the cap set on its
 // Usage credits (Allowance.extraCapped).
 func claudeHeldFull(user string, q SubscriptionQuota, now time.Time) bool {
-	if !ClaudeExtraUsage() {
-		return true
-	}
-	return allowanceOf(q.Windows, now).extraCapped("", AccountCapsOf("claude", user), now).Credits
+	return ClaudeExtraHeld(user, allowanceOf(q.Windows, now), now)
 }

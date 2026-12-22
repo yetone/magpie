@@ -114,10 +114,13 @@ type modelJSON struct {
 	System string `json:"system,omitempty"`
 	// Tier is the speed the user gave the model, "priority" or "ultrafast"
 	// (provider.SetModelTier); CanFast says it has a fast mode to give,
-	// CanUltra that an account offers the faster one (kdajenks on X)
-	Tier     string `json:"tier,omitempty"`
-	CanFast  bool   `json:"canFast,omitempty"`
-	CanUltra bool   `json:"canUltra,omitempty"`
+	// CanUltra that an account offers the faster one (kdajenks on X),
+	// FastExtra that it is a Claude account's, billed by Anthropic as
+	// extra usage (provider.FastExtra)
+	Tier      string `json:"tier,omitempty"`
+	CanFast   bool   `json:"canFast,omitempty"`
+	CanUltra  bool   `json:"canUltra,omitempty"`
+	FastExtra bool   `json:"fastExtra,omitempty"`
 	// Upstream is the provider at OpenRouter the user sends the model to
 	// (provider.SetModelUpstream), "" for OpenRouter's own choice
 	Upstream string `json:"upstream,omitempty"`
@@ -1911,6 +1914,7 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 		if j.CanFast = fast.Can(p, m.ID); j.CanFast {
 			j.Tier = held.ModelTiers[ref]
 			j.CanUltra = provider.UltraOn(p, m.ID, ultraModels())
+			j.FastExtra = provider.FastExtra(p, m.ID)
 		}
 		// a value the page reads as its default isn't sent: the window and
 		// reply limit the vendor listed are the ones in use unless the user

@@ -66,7 +66,7 @@ func TestClaudeRunsAskAnthropicsOwnModels(t *testing.T) {
 		checkOwnModelSettings(t, name, strings.Split(got, "\n"), reporter)
 	}
 	// a bridge's turns
-	args := claudeCLIArgs("claude-opus-5-5[1m]", `{}`, "", false)
+	args := claudeCLIArgs("claude-opus-5-5[1m]", `{}`, "", false, false)
 	var lines []string
 	for _, a := range args {
 		lines = append(lines, "arg:"+a)

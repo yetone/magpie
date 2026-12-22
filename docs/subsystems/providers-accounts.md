@@ -945,7 +945,11 @@ Antigravity's variant (`codeAssistBody`, `SentNameOnIn`), and an
 account's own list, levels and tiers (`Account.Lists` in the fallback,
 `Levels`, `Tiers`, `AccountServes`), and whether the model has a fast mode
 (`CanFast`, `CanUltra`, `OwnFast`: a Codex account's GPT model, an OpenAI
-or Anthropic key's, a relay's GPT, Cursor's -fast variant). Before, those
+or Anthropic key's, a relay's GPT, Cursor's -fast variant, and a Claude
+account's Opus 5.5, Opus 5 and Fable 5.2, the models Claude Code has its
+fast mode on (`ClaudeFast`; `FastExtra` marks them so the GUI says
+Anthropic bills it as extra usage, k0255947 on X; see the
+[Claude subscription bridge](claude-subscription-bridge.md)). Before, those
 read the given id, so a Codex model listed as `luna` had no Fast, and a
 routing group refused it as a Fast or Ultrafast member
 (`TestFastModesByTheVendorsID`). What the user said of the model is kept

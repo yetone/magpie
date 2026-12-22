@@ -1168,6 +1168,33 @@ another, is let go, the log saying why, and the turn starts a run anew
 `TestClaudeTUIEffortRefusedStartsAnew`,
 `TestTapAsksTheGuardFilesEffort`).
 
+A turn asked fast goes in Claude Code's own fast mode (k0255947 on X:
+a Claude subscription had none in magpie): an Anthropic client's
+`speed: "fast"`, a Chat or Responses client's `service_tier: "priority"`
+(Codex's Fast), or magpie's own pick (the bolt, a group member set Fast,
+the model's speed in Model settings), which `withFast` puts on the body
+as for a key (`provider.CanFast` is true for a Claude account's model
+`ClaudeFast` names: Opus 5.5, Opus 5 and Fable 5.2; Opus 4.8's was taken
+away on 11-30). `claudeRunsFast` decides it per turn: asked fast, a
+model with fast mode, and not while magpie spends no extra usage on the
+account (`provider.ClaudeExtraHeld`: Spend extra usage off, or the
+account's Usage credits cap reached), since Anthropic bills a
+subscription's fast mode to its usage credits alone; held so, the turn
+goes at the usual speed and the log says why. A run starts with
+`fastMode: true` in its `--settings` (`claudeFastRunSettings`), which
+Claude Code reads as its `/fast`, and every run sets
+`CLAUDE_CODE_SKIP_FAST_MODE_NETWORK_ERRORS=1`, so a fast-mode check
+that can't reach Anthropic doesn't turn it off. The request is real
+Claude Code's own, with its `speed` and beta; the log's tier says
+`fast` (`noteWireTier`). A later turn asking the other speed goes on in
+a `-p` run, told by `apply_flag_settings` (`setFast`); the interactive
+mode reads `fastMode` only as it starts, so its run is let go and the
+turn starts one anew (`TestClaudeRunGoesFast`,
+`TestClaudeRunFastOnlyWhereItCan`, `TestClaudeTUIRunGoesFast`,
+`TestClaudeFastPick`). Not covered: whether the account may use fast
+mode at all (usage credits on at claude.ai, and on Team or Enterprise
+an Owner's say), which only Anthropic's answer tells.
+
 A run with no `.live` file (no tap, a Claude Code not on
 `FetchSession`, or no request yet) can't be given them. Its classifier
 context also carries parts that change on nearly every request, the

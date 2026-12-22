@@ -99,6 +99,9 @@ type Option struct {
 	// by its address (provider.OwnFast, #1615), asked for there as OpenAI's
 	// priority, which the provider may or may not serve
 	OwnFast bool `json:"ownFast,omitempty"`
+	// FastExtra: its fast mode is a Claude account's, billed by Anthropic
+	// as extra usage (provider.FastExtra)
+	FastExtra bool `json:"fastExtra,omitempty"`
 	// UltraOK: an account offers the model as Ultrafast (provider.CanUltra,
 	// #1954), so the fast switch has a third setting; Ultra is whether it
 	// is on (provider.IsUltraPick)
@@ -134,7 +137,7 @@ func (o *Option) Equal(p *Option) bool {
 		o.Zero == p.Zero && o.Rate == p.Rate && o.RateWas == p.RateWas && o.Tag == p.Tag &&
 		o.Context == p.Context && o.Whole == p.Whole && o.Takes == p.Takes && o.Direct == p.Direct &&
 		o.Via == p.Via && o.Same == p.Same && o.Served == p.Served && o.Alias == p.Alias &&
-		o.FastFor == p.FastFor && o.Fast == p.Fast && o.OwnFast == p.OwnFast && o.UltraOK == p.UltraOK &&
+		o.FastFor == p.FastFor && o.Fast == p.Fast && o.OwnFast == p.OwnFast && o.FastExtra == p.FastExtra && o.UltraOK == p.UltraOK &&
 		o.Ultra == p.Ultra && o.Opens == p.Opens && o.own == p.own && o.sub == p.sub && o.described == p.described
 }
 

@@ -263,6 +263,9 @@ type memberJSON struct {
 	// model has one (provider.CanFast)
 	Fast    bool `json:"fast,omitempty"`
 	CanFast bool `json:"canFast,omitempty"`
+	// FastExtra: that fast mode is a Claude account's, billed by
+	// Anthropic as extra usage (provider.FastExtra, k0255947 on X)
+	FastExtra bool `json:"fastExtra,omitempty"`
 	// Ultra: it is sent in the faster mode still; UltraOK: an account
 	// offers one (provider.UltraOn, kdajenks on X)
 	Ultra   bool `json:"ultra,omitempty"`
@@ -315,8 +318,10 @@ type modelRef struct {
 	// member of it may be fixed at
 	Efforts []string `json:"efforts,omitempty"`
 	// CanFast: a group's member of it may be sent in its vendor's fast
-	// mode (provider.CanFast)
-	CanFast bool `json:"canFast,omitempty"`
+	// mode (provider.CanFast); FastExtra: a Claude account's, billed by
+	// Anthropic as extra usage (provider.FastExtra)
+	CanFast   bool `json:"canFast,omitempty"`
+	FastExtra bool `json:"fastExtra,omitempty"`
 	// UltraOK: an account serves it Ultrafast (provider.UltraOn), so a
 	// member of it may be sent so
 	UltraOK bool `json:"ultraOK,omitempty"`
@@ -371,7 +376,7 @@ func shownRefs(s settings.Settings, rs []modelRef) {
 
 // servedRef is a served model as the Routing page lists it
 func servedRef(e provider.Entry, s settings.Settings) modelRef {
-	return modelRef{Free: e.Free, Zero: !e.Free && e.Provider.PricedFree(s, e.Model), ID: e.ID, Name: e.Name, Provider: e.Provider.ID, PName: e.Provider.Name, Icon: e.Provider.Icon, Context: e.Context, Efforts: e.Efforts, CanFast: provider.CanFast(*e.Provider, e.Model), OwnFast: provider.OwnFast(*e.Provider, e.Model), Images: seesImages(e), ImagesUnknown: imagesUnknown(e), Inputs: mediaInputs(e.Inputs), Sub: e.Provider.Account != nil, Released: e.ReleaseDate()}
+	return modelRef{Free: e.Free, Zero: !e.Free && e.Provider.PricedFree(s, e.Model), ID: e.ID, Name: e.Name, Provider: e.Provider.ID, PName: e.Provider.Name, Icon: e.Provider.Icon, Context: e.Context, Efforts: e.Efforts, CanFast: provider.CanFast(*e.Provider, e.Model), FastExtra: provider.FastExtra(*e.Provider, e.Model), OwnFast: provider.OwnFast(*e.Provider, e.Model), Images: seesImages(e), ImagesUnknown: imagesUnknown(e), Inputs: mediaInputs(e.Inputs), Sub: e.Provider.Account != nil, Released: e.ReleaseDate()}
 }
 
 type poolJSON struct {
@@ -693,6 +698,7 @@ func groupsState() groupsJSON {
 				m.Cards = provider.RemoteCardOf(p, model)
 				m.CanFast = provider.CanFast(p, model)
 				m.OwnFast = m.CanFast && provider.OwnFast(p, model)
+				m.FastExtra = m.CanFast && provider.FastExtra(p, model)
 				m.Fast = m.CanFast && g.IsFast(id)
 				m.UltraOK = m.CanFast && provider.UltraOn(p, model, ultraModels())
 				m.Ultra = m.Fast && m.UltraOK && g.IsUltra(id)

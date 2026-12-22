@@ -88,7 +88,7 @@ func TestClaudeSubscriptionPromptKeepsForeignHarnessOutOfSystem(t *testing.T) {
 	// renderClaudePrompt is the user content passed to the genuine CLI. The
 	// foreign harness is never supplied through --system-prompt, where
 	// Anthropic's subscription classifier rejects it.
-	args := strings.Join(claudeCLIArgs("claude-sonnet-5", `{}`, "medium", false), " ")
+	args := strings.Join(claudeCLIArgs("claude-sonnet-5", `{}`, "medium", false, false), " ")
 	if strings.Contains(args, "system-prompt") {
 		t.Fatal("Claude bridge must retain the genuine Claude Code preset")
 	}
@@ -108,7 +108,7 @@ func TestClaudeSubscriptionPromptKeepsForeignHarnessOutOfSystem(t *testing.T) {
 // output_config.effort "xhigh"; turned into max it used more of the plan (#385).
 func TestClaudeCLIEffortXHigh(t *testing.T) {
 	for _, e := range []string{"low", "medium", "high", "xhigh", "max"} {
-		args := strings.Join(claudeCLIArgs("claude-opus-5-5", `{}`, e, false), " ")
+		args := strings.Join(claudeCLIArgs("claude-opus-5-5", `{}`, e, false, false), " ")
 		if !strings.Contains(args, "--effort "+e+" ") {
 			t.Fatalf("effort %s: %q", e, args)
 		}
@@ -403,8 +403,8 @@ func TestClaudeOwnWebSearchStaysInside(t *testing.T) {
 	if !req.WebSearch || len(req.Tools) != 0 {
 		t.Fatalf("web search not noted: %+v", req)
 	}
-	on := strings.Join(claudeCLIArgs("m", `{}`, "", true), "\x00")
-	off := strings.Join(claudeCLIArgs("m", `{}`, "", false), "\x00")
+	on := strings.Join(claudeCLIArgs("m", `{}`, "", true, false), "\x00")
+	off := strings.Join(claudeCLIArgs("m", `{}`, "", false, false), "\x00")
 	if !strings.Contains(on, "--tools\x00WebSearch\x00") || !strings.Contains(off, "--tools\x00\x00") {
 		t.Fatalf("tools: %q / %q", on, off)
 	}
@@ -553,7 +553,7 @@ func TestClaudeRunLetGoWhenTheConversationMovedOn(t *testing.T) {
 }
 
 func TestClaudeBridgeKeepsNoSessionsOnDisk(t *testing.T) {
-	args := claudeCLIArgs("m", `{}`, "", false)
+	args := claudeCLIArgs("m", `{}`, "", false, false)
 	if !slices.Contains(args, "--no-session-persistence") || !slices.Contains(args, "-p") {
 		t.Fatalf("bridge runs must not persist sessions: %q", args)
 	}

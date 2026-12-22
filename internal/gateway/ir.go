@@ -241,6 +241,10 @@ type Request struct {
 	// after Claude Code's own system prompt (appendsPrompt), set as the
 	// run starts.
 	appendPrompt bool
+	// claudeFast: the Claude bridge's run goes in Claude Code's fast mode
+	// (claudeRunsFast), as Fast asked, where the account's model has it
+	// and its usage credits may be spent
+	claudeFast bool
 	// envElsewhere: the caller's instructions name a working directory the
 	// Claude bridge's run is not in (a client on another computer, or in
 	// Windows with Claude Code in WSL), so the run's own prompt describes
