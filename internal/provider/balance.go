@@ -2271,6 +2271,16 @@ func balanceAsk(ctx context.Context, p Provider, src balanceSource, u, method st
 		}
 	}
 	req.Header.Set("Accept", "application/json")
+	// a pause a 429 asked for is said as such; then each key at its own
+	// pace (BalanceEvery, slowed after a 429), unless the user asked for
+	// the card again
+	if err := balanceReadLimits.cooldownError(req.URL.String()); err != nil {
+		return nil, err
+	}
+	_, again := refreshing(ctx)
+	if err := balanceReadLimits.due(method, req.URL.String(), p.Key+"\x00"+src.token, p.BalanceReadEvery(), again); err != nil {
+		return nil, err
+	}
 	if err := balanceReadLimits.take(ctx, req.URL.String()); err != nil {
 		return nil, err
 	}

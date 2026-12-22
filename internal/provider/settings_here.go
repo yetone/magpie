@@ -36,7 +36,7 @@ var settingFields = []string{
 	"Budgets",
 	// prices and balances
 	"PriceRate", "CountFree", "Billing", "RateWindows", "KeyOwnBalances", "KeyPriceRates", "TopUpRate",
-	"RateReadHours", "KeyRateFactors", "EndpointPriceRates", "BalanceURL", "BalancePath", "BalanceMethod", "QuotaGroups", "NoBalanceProbe", "BalanceToken",
+	"RateReadHours", "KeyRateFactors", "EndpointPriceRates", "BalanceURL", "BalancePath", "BalanceMethod", "BalanceEvery", "QuotaGroups", "NoBalanceProbe", "BalanceToken",
 	"KeyBalanceAuth",
 	// requests
 	"Headers", "ExtraBody", "ReplyHeaders", "PassHeaders", "Searches", "CodexAsSent", "ImageFilesOff", "NativeFetch", "Flex",

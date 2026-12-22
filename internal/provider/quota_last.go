@@ -161,7 +161,7 @@ func hadReading(provider, user string) bool {
 // holdUnasked fails inside the vendor's HTTP call, so its error carries
 // errNotAsked wrapped: "Get \"https://…\": not read yet: …".
 func readDeferred(err string) bool {
-	for _, e := range []error{errNotAsked, errClaudeNotAsked, errClaudeSaved, errLeftAlone, errAgyNotAsked, errAgyTUINotAsked} {
+	for _, e := range []error{errNotAsked, errClaudeNotAsked, errClaudeSaved, errLeftAlone, errAgyNotAsked, errAgyTUINotAsked, errBalanceNotDue} {
 		if strings.Contains(err, e.Error()) {
 			return true
 		}

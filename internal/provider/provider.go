@@ -874,6 +874,11 @@ type Provider struct {
 	// no body, for an endpoint that answers only a POST (#2368). Any other
 	// is refused when the balance is read (balanceMethodOf).
 	BalanceMethod string `json:"balanceMethod,omitempty"`
+	// BalanceEvery is the least time, in minutes, between two reads of
+	// one key's balance, for a relay that limits how often its balance
+	// is asked (cxzlw on Discord); 0 is magpie's own pace, a minute.
+	// Asking a card again reads it at once.
+	BalanceEvery int `json:"balanceEvery,omitempty"`
 	// QuotaGroups are the allowances the user named, each read from the
 	// Balance URL's reply or a URL of its own and shown on the provider's
 	// card as a window of its own (quota_groups.go): a month's total and
@@ -2866,6 +2871,7 @@ func normalize(p Provider) Provider {
 		p.RestCap = min(max(p.RestCap, 0), MaxQuotaRest)
 	}
 	p.LimitRestCap = min(max(p.LimitRestCap, 0), MaxQuotaRest)
+	p.BalanceEvery = min(max(p.BalanceEvery, 0), MaxBalanceEvery)
 	if _, err := ParseResetAt(p.QuotaResetAt); err != nil {
 		p.QuotaResetAt = ""
 	}

@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"net/http"
@@ -17,7 +18,29 @@ const (
 	balanceRetryMax  = 15 * time.Minute
 	// Preserve concurrent key reads but spread their requests to one origin.
 	balanceReadStagger = 50 * time.Millisecond
+	// balanceSlowEvery is the least time between two reads of one key's
+	// balance at an endpoint that answered a rate-limit 429 in the last
+	// balanceSlowFor: a relay that limits its balance query strictly is
+	// not asked every minute again once its pause is over (cxzlw on
+	// Discord, whose own dashboard was refused too while it was).
+	balanceSlowEvery = 10 * time.Minute
+	balanceSlowFor   = 24 * time.Hour
 )
+
+// MaxBalanceEvery is the longest Provider.BalanceEvery, in minutes: a day.
+const MaxBalanceEvery = 24 * 60
+
+// BalanceReadEvery is p's BalanceEvery as a duration, 0 for magpie's own
+// pace.
+func (p Provider) BalanceReadEvery() time.Duration {
+	return time.Duration(min(max(p.BalanceEvery, 0), MaxBalanceEvery)) * time.Minute
+}
+
+// errBalanceNotDue is a key's balance not asked this time, read less
+// than its interval ago (Provider.BalanceEvery, or balanceSlowEvery
+// after a 429): its card shows the last reading. "not read yet" has
+// keepLast keep that reading, and readDeferred knows it.
+var errBalanceNotDue = errors.New("not read yet: this balance is asked less often (Read balance every, or slowed after a 429)")
 
 type balanceRateLimitError struct {
 	until time.Time
@@ -53,8 +76,13 @@ type balanceReadLimitsT struct {
 	mu      sync.Mutex
 	origins map[string]*balanceOriginState
 	retries map[string]balanceRetryState
-	now     func() time.Time
-	jitter  func(time.Duration) time.Duration
+	// slowed is when each endpoint (balanceReadID) last answered a
+	// rate-limit 429, kept after its pause is over (balanceSlowFor);
+	// asked is when each key's read of a URL (due) last went out
+	slowed map[string]time.Time
+	asked  map[string]time.Time
+	now    func() time.Time
+	jitter func(time.Duration) time.Duration
 }
 
 var balanceReadLimits = newBalanceReadLimits()
@@ -63,6 +91,8 @@ func newBalanceReadLimits() *balanceReadLimitsT {
 	return &balanceReadLimitsT{
 		origins: make(map[string]*balanceOriginState),
 		retries: make(map[string]balanceRetryState),
+		slowed:  make(map[string]time.Time),
+		asked:   make(map[string]time.Time),
 		now:     time.Now,
 		jitter:  randomBalanceJitter,
 	}
@@ -141,6 +171,37 @@ func (l *balanceReadLimitsT) take(ctx context.Context, raw string) error {
 	}
 }
 
+// due says whether who's read (a digest of its key and token) of method
+// raw may go out now: every apart at the least, or balanceSlowEvery while
+// raw's endpoint answered a rate-limit 429 in the last balanceSlowFor.
+// One that may is put on record as asked; so is one the user asked for
+// again (now), which goes out whatever the pace. The URL is kept only as
+// a digest, with its query, so a quota group's ?group=a and ?group=b are
+// paced apart.
+func (l *balanceReadLimitsT) due(method, raw, who string, every time.Duration, now bool) error {
+	id := balanceReadID(raw)
+	pace := keyTag("balance-pace", method+" "+strings.TrimSpace(raw)+"\x00"+who)
+	at0 := l.now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if now {
+		l.asked[pace] = at0
+		return nil
+	}
+	if at, ok := l.slowed[id]; ok {
+		if at0.Sub(at) < balanceSlowFor {
+			every = max(every, balanceSlowEvery)
+		} else {
+			delete(l.slowed, id)
+		}
+	}
+	if at, ok := l.asked[pace]; ok && every > 0 && at0.Sub(at) < every {
+		return errBalanceNotDue
+	}
+	l.asked[pace] = at0
+	return nil
+}
+
 func (l *balanceReadLimitsT) cooldownError(raw string) error {
 	id := balanceReadID(raw)
 	now := l.now()
@@ -174,6 +235,7 @@ func (l *balanceReadLimitsT) rateLimited(raw, retryAfter string, body []byte) er
 	}
 	r.until = until
 	l.retries[id] = r
+	l.slowed[id] = now
 	if s := l.origins[balanceReadOrigin(raw)]; s != nil {
 		close(s.changed)
 		s.changed = make(chan struct{})

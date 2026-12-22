@@ -11,6 +11,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { inEditor } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const relay = {
@@ -439,7 +440,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert(await page.locator(".editor details.advanced").evaluate((d) => d.open), "Advanced is open");
           await page.locator(".editor .bal-path").fill(typed);
           const to = "https://relay.example.com" + endpoint;
-          await page.locator(".editor .bal-fix").getByRole("button", { name: "Use " + to, exact: true }).click();
+          // wheeled to, as a reader: the field just typed in is held, and a
+          // scroll no one asked for put back (modalPin), Playwright's too
+          const use = page.locator(".editor .bal-fix").getByRole("button", { name: "Use " + to, exact: true });
+          await inEditor(page, use);
+          await use.click();
           const wanted = replace ? (endpoint === "/api/user/self" ? "$data.quota / 500000" : "$data.balance") : typed;
           assert.equal(await page.locator(".editor .bal-url").inputValue(), to);
           assert.equal(await page.locator(".editor .bal-path").inputValue(), wanted, "a user expression survives the URL change");
