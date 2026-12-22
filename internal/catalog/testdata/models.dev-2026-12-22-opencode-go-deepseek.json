@@ -1,0 +1,270 @@
+{
+ "opencode-go": {
+  "api": "https://opencode.ai/inference/go/openai/v1",
+  "doc": "https://opencode.ai/v2/docs/console/go/",
+  "env": [
+   "OPENCODE_API_KEY"
+  ],
+  "id": "opencode-go",
+  "models": {
+   "deepseek-v4.1-flash": {
+    "attachment": true,
+    "canonical_model_id": "deepseek/deepseek-v4.1-flash-1214",
+    "cost": {
+     "cache_read": 0.003,
+     "input": 0.15,
+     "output": 0.6
+    },
+    "description": "December 14 update of DeepSeek V4.1 Flash with improved long-horizon agentic tasks, computer use, and project building",
+    "family": "deepseek-flash",
+    "id": "deepseek-v4.1-flash",
+    "interleaved": {
+     "field": "reasoning_content"
+    },
+    "knowledge": "2025-05",
+    "last_updated": "2026-12-14",
+    "limit": {
+     "context": 1000000,
+     "output": 384000
+    },
+    "modalities": {
+     "input": [
+      "text",
+      "image"
+     ],
+     "output": [
+      "text"
+     ]
+    },
+    "name": "DeepSeek V4.1 Flash 1214",
+    "open_weights": true,
+    "provider": {
+     "api": "https://opencode.ai/inference/go/openai/v1"
+    },
+    "reasoning": true,
+    "reasoning_options": [
+     {
+      "type": "effort",
+      "values": [
+       "low",
+       "high",
+       "max"
+      ]
+     }
+    ],
+    "release_date": "2026-12-14",
+    "structured_output": true,
+    "temperature": true,
+    "tool_call": true
+   },
+   "deepseek-v4.1-flash-fast": {
+    "attachment": true,
+    "canonical_model_id": "deepseek/deepseek-v4.1-flash-1214",
+    "cost": {
+     "cache_read": 0.006,
+     "input": 0.3,
+     "output": 1.2
+    },
+    "description": "December 14 update of DeepSeek V4.1 Flash with improved long-horizon agentic tasks, computer use, and project building",
+    "family": "deepseek-flash-fast",
+    "id": "deepseek-v4.1-flash-fast",
+    "interleaved": {
+     "field": "reasoning_content"
+    },
+    "knowledge": "2025-05",
+    "last_updated": "2026-12-15",
+    "limit": {
+     "context": 1000000,
+     "output": 384000
+    },
+    "modalities": {
+     "input": [
+      "text",
+      "image"
+     ],
+     "output": [
+      "text"
+     ]
+    },
+    "name": "DeepSeek V4.1 Flash 1214 Fast",
+    "open_weights": true,
+    "provider": {
+     "api": "https://opencode.ai/inference/go/openai/v1"
+    },
+    "reasoning": true,
+    "reasoning_options": [
+     {
+      "type": "toggle"
+     },
+     {
+      "type": "effort",
+      "values": [
+       "low",
+       "high",
+       "max"
+      ]
+     }
+    ],
+    "release_date": "2026-12-15",
+    "structured_output": true,
+    "temperature": true,
+    "tool_call": true
+   },
+   "deepseek-v4-pro": {
+    "attachment": false,
+    "canonical_model_id": "deepseek/deepseek-v4-pro",
+    "cost": {
+     "cache_read": 0.022,
+     "input": 0.66,
+     "output": 1.98
+    },
+    "description": "Flagship DeepSeek model for coding, reasoning, and agentic work",
+    "family": "deepseek-pro",
+    "id": "deepseek-v4-pro",
+    "interleaved": {
+     "field": "reasoning_content"
+    },
+    "knowledge": "2025-05",
+    "last_updated": "2026-04-24",
+    "limit": {
+     "context": 1000000,
+     "output": 384000
+    },
+    "modalities": {
+     "input": [
+      "text"
+     ],
+     "output": [
+      "text"
+     ]
+    },
+    "name": "DeepSeek V4 Pro",
+    "open_weights": true,
+    "provider": {
+     "api": "https://opencode.ai/inference/go/openai/v1"
+    },
+    "reasoning": true,
+    "reasoning_options": [
+     {
+      "type": "effort",
+      "values": [
+       "high",
+       "max"
+      ]
+     }
+    ],
+    "release_date": "2026-04-24",
+    "structured_output": true,
+    "temperature": true,
+    "tool_call": true
+   },
+   "glm-5.4": {
+    "attachment": true,
+    "canonical_model_id": "zhipuai/glm-5.4",
+    "cost": {
+     "cache_read": 0.26,
+     "input": 1.4,
+     "output": 4.4
+    },
+    "description": "Multimodal GLM flagship model for coding, agents, and complex project delivery",
+    "family": "glm",
+    "id": "glm-5.4",
+    "interleaved": {
+     "field": "reasoning_content"
+    },
+    "last_updated": "2026-12-03",
+    "limit": {
+     "context": 1000000,
+     "output": 131072
+    },
+    "modalities": {
+     "input": [
+      "text",
+      "image",
+      "pdf"
+     ],
+     "output": [
+      "text"
+     ]
+    },
+    "name": "GLM-5.4",
+    "open_weights": false,
+    "provider": {
+     "api": "https://opencode.ai/inference/go/openai/v1"
+    },
+    "reasoning": true,
+    "reasoning_options": [
+     {
+      "type": "effort",
+      "values": [
+       "low",
+       "high",
+       "max"
+      ]
+     }
+    ],
+    "release_date": "2026-12-03",
+    "structured_output": true,
+    "temperature": true,
+    "tool_call": true
+   },
+   "qwen3.8-flash": {
+    "attachment": true,
+    "canonical_model_id": "alibaba/qwen3.8-flash",
+    "cost": {
+     "cache_read": 0.016,
+     "cache_write": 0.2,
+     "input": 0.15,
+     "output": 0.47
+    },
+    "description": "Qwen vision-language model for visual reasoning, documents, and agent tasks",
+    "family": "qwen-flash",
+    "id": "qwen3.8-flash",
+    "last_updated": "2026-08-26",
+    "limit": {
+     "context": 1000000,
+     "output": 131072
+    },
+    "modalities": {
+     "input": [
+      "text",
+      "image",
+      "video"
+     ],
+     "output": [
+      "text"
+     ]
+    },
+    "name": "Qwen3.8 Flash",
+    "open_weights": false,
+    "provider": {
+     "api": "https://opencode.ai/inference/go/anthropic/v1",
+     "npm": "@ai-sdk/anthropic"
+    },
+    "reasoning": true,
+    "reasoning_options": [
+     {
+      "type": "toggle"
+     },
+     {
+      "type": "effort",
+      "values": [
+       "low",
+       "medium",
+       "xhigh"
+      ]
+     },
+     {
+      "type": "budget_tokens"
+     }
+    ],
+    "release_date": "2026-08-26",
+    "structured_output": true,
+    "temperature": true,
+    "tool_call": true
+   }
+  },
+  "name": "OpenCode Go",
+  "npm": "@ai-sdk/openai-compatible"
+ }
+}
