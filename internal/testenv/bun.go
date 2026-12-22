@@ -11,7 +11,7 @@ import (
 // MinBun is the oldest Bun magpie runs plugins on: plugin.BunVersion,
 // which internal/plugin's TestMinBunIsBunVersion keeps it equal to (testenv
 // can't import internal/plugin, whose own tests use it).
-const MinBun = "1.4.2"
+const MinBun = "1.5.0"
 
 // bunRun is what running a bun once found: its version, "" when it didn't
 // say one.

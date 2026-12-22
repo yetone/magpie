@@ -121,7 +121,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.5.0
 
       # A step cap: on 0dbdc7481's macOS run internal/library printed
       # nothing for 44 minutes past go test's own -timeout 30m (no panic, no

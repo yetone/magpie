@@ -21,9 +21,10 @@ func TestBunOlderThanMinSkips(t *testing.T) {
 	}{
 		{"1.3.0", true},
 		{"1.4.1", true},
+		{"1.4.5", true},
 		{"0.9.9", true},
 		{MinBun, false},
-		{"1.4.3-canary.20261010.1", false},
+		{"1.5.1-canary.20261220.1", false},
 		{"1.10.0", false},
 		{"2.0.0", false},
 		{"", false}, // said no version: unknown, so it runs

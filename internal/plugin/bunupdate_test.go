@@ -162,7 +162,7 @@ func TestWindowsOnArmGetsNativeBun(t *testing.T) {
 	if got, err := bunTarget(); err != nil || got != "bun-windows-aarch64" {
 		t.Fatalf("bunTarget = %q, %v; want bun-windows-aarch64", got, err)
 	}
-	if got := bunChecksum(BunVersion, "bun-windows-aarch64"); got != "a7a16b876a305fd1029c66dbd27007b4f6112ae896532f675878731a21e50cfd" {
+	if got := bunChecksum(BunVersion, "bun-windows-aarch64"); got != "57487677cf4310a3770b6eab8758611cb267a40b50df5f13eefd0bcdff2e42c5" {
 		t.Fatalf("bun-windows-aarch64 checksum = %q, not Bun %s's SHASUMS256.txt", got, BunVersion)
 	}
 	asked := bunReleases(t, []byte("windows arm64 build"))

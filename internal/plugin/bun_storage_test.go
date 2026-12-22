@@ -39,7 +39,7 @@ func checkBunPersistentStorage(t *testing.T, musl bool) {
 	if err := os.WriteFile(exe, []byte("saved runtime"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(old, "state.json"), []byte(`{"current":"1.4.2","bad":["9.9.9"]}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(old, "state.json"), []byte(`{"current":"`+BunVersion+`","bad":["9.9.9"]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	want := filepath.Join(appdir.Config(), "runtimes", "bun", BunVersion, magpieBun())
