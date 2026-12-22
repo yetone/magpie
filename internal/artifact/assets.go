@@ -220,6 +220,70 @@ func UploadAsset(id string, body []byte, t string) (*Asset, error) {
 	return &a, nil
 }
 
+// CopyAsset copies asset srcAssetID from artifact srcArtID into dstArtID as a
+// new asset record, preserving its content type and respecting dstArtID's quota.
+func CopyAsset(srcArtID, srcAssetID, dstArtID string) (*Asset, error) {
+	if !ValidID(srcArtID) || !ValidID(dstArtID) {
+		return nil, ErrNotFound
+	}
+	if !ValidAssetID(srcAssetID) {
+		return nil, refuse(ErrAssetRequest, errors.New("that isn't an asset's id or url"))
+	}
+	p, meta, err := blobIn(srcArtID, srcAssetID)
+	if err != nil {
+		return nil, err
+	}
+	body, err := os.ReadFile(p)
+	if err != nil {
+		return nil, err
+	}
+	return UploadAsset(dstArtID, body, meta.ContentType)
+}
+
+// AssetMIMEForPath returns the exact AssetTypes MIME string for filename's
+// extension, or "" when the extension is not an allowed asset type.
+func AssetMIMEForPath(name string) string {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".png":
+		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	case ".svg":
+		return "image/svg+xml"
+	case ".mp4":
+		return "video/mp4"
+	case ".webm":
+		return "video/webm"
+	case ".pdf":
+		return "application/pdf"
+	case ".woff2":
+		return "font/woff2"
+	case ".woff":
+		return "font/woff"
+	case ".ttf":
+		return "font/ttf"
+	case ".otf":
+		return "font/otf"
+	case ".csv":
+		return "text/csv"
+	case ".md", ".markdown":
+		return "text/markdown"
+	case ".json":
+		return "application/json"
+	case ".txt":
+		return "text/plain"
+	case ".css":
+		return "text/css"
+	case ".js", ".mjs":
+		return "text/javascript"
+	}
+	return ""
+}
+
 func writeAssets(id string, list []Asset) error {
 	b, err := json.MarshalIndent(list, "", "  ")
 	if err != nil {

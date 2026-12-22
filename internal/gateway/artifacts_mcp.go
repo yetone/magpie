@@ -52,15 +52,18 @@ const (
 	// <id>@<version>/ for one version, and its files beside it.
 	ArtifactPagePath = "/a/"
 
-	artifactsServerName = "magpie-artifacts"
-	artifactPublishTool = "publish_artifact"
-	artifactReadTool    = "read_artifact"
-	artifactListTool    = "list_artifacts"
-	artifactDeleteTool  = "delete_artifact"
-	artifactOpenTool    = "open_artifact"
-	artifactDataTool    = "artifact_data"
-	artifactGuideTool   = "artifact_guide"
-	artifactShareTool   = "share_artifact"
+	artifactsServerName  = "magpie-artifacts"
+	artifactPublishTool  = "publish_artifact"
+	artifactReadTool     = "read_artifact"
+	artifactListTool     = "list_artifacts"
+	artifactDeleteTool   = "delete_artifact"
+	artifactOpenTool     = "open_artifact"
+	artifactDataTool     = "artifact_data"
+	artifactGuideTool    = "artifact_guide"
+	artifactShareTool    = "share_artifact"
+	artifactCommentsTool = "artifact_comments"
+	artifactCheckTool    = "artifact_check"
+	artifactRoomTool     = "artifact_room"
 
 	// artifactsMCPBody is the most a message may be: 64 MiB given inline
 	// (html, text, base64), in base64, and the JSON around it. The message
@@ -171,43 +174,50 @@ func artifactsMCPTools() []any {
 		map[string]any{
 			"name":  artifactPublishTool,
 			"title": "Publish artifact",
-			"description": "Publishes an HTML page as an artifact: a private page on this computer, kept with every version, that the user opens in their browser. " +
-				"Use it whenever a page would be clearer than text, or when the user would use the page rather than only read it: a report, a chart or dashboard, a diagram, an explainer, a prototype, a small app or game. " +
-				"This is how the user opens a page you make for them: an HTML page, tool, game or app you write for them to open is published, even when they ask for an HTML file or you save it in the folder, and they get its address rather than a file to open. Not a project's own source (a site or an app the folder is the code of). " +
-				"Write the page to a file and pass file_path (or pass the page as html). The page is self-contained HTML; a <title> of two to four words names it. " +
-				"file_path and files' paths are read on the computer magpie runs on: from another computer or container, pass the page as html and its files as text or base64. " +
-				"Supporting files (scripts, styles, data, images, more pages) go in files, by the relative path the page uses, each from a local file. " +
-				"To change an artifact, pass its id: a new version is made at the same address; files left out are kept and null removes one. " +
-				"Pass the version you last read or published to refuse a publish over a newer one. Give the user the address from the answer. " +
-				"It stays private until shared (" + artifactShareTool + ", only when the user asks); once shared, its link shows each version published after.",
+			"description": "Publishes an HTML page as a private local artifact (versioned, opened in browser). " +
+				"Use for reports, charts, dashboards, diagrams, explainers, prototypes, tools or games (even if asked for an HTML file; not a project's own source). " +
+				"Pass file_path or html (self-contained HTML, short <title>); supporting files go in files (local path, {text}, {base64}, {artifact, path}, or null to remove). " +
+				"Update via id (or targeted edits without resending full HTML; pass version for conflict guard). " +
+				"With asset:true uploads file_path/file_paths to /_blob/ or copies asset_ids from from_id. " +
+				"Private until " + artifactShareTool + " (only when asked).",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"file_path":   map[string]any{"type": "string", "description": "The page: a .html file on the computer magpie runs on, absolute or relative to the folder you work in"},
-					"html":        map[string]any{"type": "string", "description": "The page itself, in place of file_path"},
-					"title":       map[string]any{"type": "string", "description": "Its name, when the page has no <title>"},
-					"description": map[string]any{"type": "string", "description": "One sentence on what it is"},
-					"id":          map[string]any{"type": "string", "description": "An artifact to update (its id or address); left out, a new one is made"},
+					"file_path":   map[string]any{"type": "string", "description": "Local .html file path (or asset path when asset:true)"},
+					"html":        map[string]any{"type": "string", "description": "Inline HTML page"},
+					"title":       map[string]any{"type": "string", "description": "Title when page has no <title>"},
+					"description": map[string]any{"type": "string", "description": "One-sentence summary"},
+					"id":          map[string]any{"type": "string", "description": "Artifact id/URL to update; omit for new"},
+					"root":        map[string]any{"type": "string", "description": "Base dir for relative file_path/files paths"},
+					"edits": map[string]any{
+						"type":        "array",
+						"description": "Targeted patches [{path?, old_str, new_str, replace_all?}] on an existing artifact",
+						"items":       map[string]any{"type": "object"},
+					},
 					"files": map[string]any{
 						"type":        "object",
-						"description": "By the relative path the page uses (\"app.js\", \"img/logo.png\"): a local file's path, {\"text\": …} or {\"base64\": …}, or null to remove it from an update. A file is at most " + artifactLimits + ".",
+						"description": "Supporting files by relative path: local path, {text}, {base64}, {artifact, path, version?}, or null to remove. A file is at most " + artifactLimits + ".",
 						"additionalProperties": map[string]any{"anyOf": []any{
 							map[string]any{"type": "string"},
-							map[string]any{"type": "object", "properties": map[string]any{"from": map[string]any{"type": "string"}, "text": map[string]any{"type": "string"}, "base64": map[string]any{"type": "string"}}},
+							map[string]any{"type": "object"},
 							map[string]any{"type": "null"},
 						}},
 					},
 					"capabilities": map[string]any{
 						"type": "object",
-						"description": "What the page may do beyond static HTML, declared as Claude's artifacts do: {\"db\": {}, \"user\": {}}. " +
-							"db: data kept outside the page, which you seed and read with " + artifactDataTool + "; user: who views it; artifact: the page saves itself as a new version; " +
-							"assets: files people add; sample: the page asks a model; comments: ways into the viewer's comments; downloads: hands the viewer a file; " +
-							"tts: reads text aloud; dictation: the viewer's speech as text; mcp: the Library's MCP tools, as the viewer; files: reads the folder you publish from; room: whoever has the page open now. " +
-							"A plain page leaves this out. Before writing a page that uses one, read " + artifactGuideTool + " for how the page calls it and how to declare it. " +
-							"Left out, an update keeps the version before's; {} clears them.",
+						"description": "Declared capabilities ({db:{}, user:{}}): db: external JSON store (" + artifactDataTool + "); user: viewer; artifact: page saves itself; " +
+							"assets: /_blob/ files; sample: model calls; comments: viewer comments; downloads: file save; tts: speech; dictation: mic-to-text; mcp: Library MCP tools; files: project folder; room: live presence. " +
+							"Read " + artifactGuideTool + " first. Omit on update to keep; {} clears.",
 					},
-					"label":   map[string]any{"type": "string", "description": "A short name for this version, at most 60 characters"},
-					"version": map[string]any{"type": "integer", "minimum": 1, "description": "The version this publish was built on; a newer one makes it fail instead of being written over"},
+					"label":           map[string]any{"type": "string", "description": "Version label (<=60 chars)"},
+					"version":         map[string]any{"type": "integer", "minimum": 1, "description": "Expected latest version (optimistic lock)"},
+					"icon":            map[string]any{"type": "string", "description": "Short icon keyword or emoji"},
+					"session_context": map[string]any{"type": "string", "description": "Cross-session memo kept on the artifact"},
+					"pin":             map[string]any{"type": "boolean", "description": "Pin or unpin the artifact"},
+					"asset":           map[string]any{"type": "boolean", "description": "Upload file_path/file_paths or copy from_id/asset_ids to /_blob/"},
+					"file_paths":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Up to 32 local files to upload when asset:true"},
+					"from_id":         map[string]any{"type": "string", "description": "Source artifact id/URL to copy asset_ids from"},
+					"asset_ids":       map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Asset IDs to copy from from_id"},
 				},
 			},
 			"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
@@ -233,13 +243,16 @@ func artifactsMCPTools() []any {
 		map[string]any{
 			"name":        artifactReadTool,
 			"title":       "Read artifact",
-			"description": "Reads an artifact: what it is, its versions and files, and its page as published (or one of its files, with path). Read one before changing it, and build the new version on what comes back.",
+			"description": "Reads an artifact: its metadata, versions, files, assets, open comment count, and its page (or one file with path, up to 256 files with paths, or an asset with asset_id). Pass out_dir to write read files to disk.",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"id":      ref,
-					"path":    map[string]any{"type": "string", "description": "One of its files instead of the page"},
-					"version": map[string]any{"type": "integer", "minimum": 1, "description": "An earlier version; left out, the newest"},
+					"id":       ref,
+					"path":     map[string]any{"type": "string", "description": "One of its files instead of the page"},
+					"paths":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Up to 256 relative paths to read in one call (use \"index.html\" for the page)"},
+					"asset_id": map[string]any{"type": "string", "description": "Read an uploaded /_blob/ asset instead of a version file"},
+					"out_dir":  map[string]any{"type": "string", "description": "Local folder to write the read file(s) or asset into"},
+					"version":  map[string]any{"type": "integer", "minimum": 1, "description": "An earlier version; left out, the newest"},
 				},
 				"required": []string{"id"},
 			},
@@ -248,12 +261,15 @@ func artifactsMCPTools() []any {
 		map[string]any{
 			"name":        artifactListTool,
 			"title":       "List artifacts",
-			"description": "Lists the artifacts on this computer, the most recently updated first, with their titles, addresses and versions. Use it to find an artifact to update or open again.",
+			"description": "Lists artifacts on this computer (newest first, pinned tagged), or with scope \"files\" / \"assets\" lists the files or /_blob/ assets of one artifact (id). Supports cursor pagination.",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"query": map[string]any{"type": "string", "description": "Only those whose title or description has these words"},
-					"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 200, "default": 25},
+					"scope":  map[string]any{"type": "string", "enum": []string{"all", "mine", "public", "pinned", "files", "assets"}, "description": "What to list (default all); files and assets require id"},
+					"id":     ref,
+					"query":  map[string]any{"type": "string", "description": "Filter by words in title, description or icon"},
+					"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 200, "default": 25},
+					"cursor": map[string]any{"type": "string", "description": "Pagination cursor from a previous call"},
 				},
 			},
 			"annotations": map[string]any{"readOnlyHint": true, "openWorldHint": false},
@@ -275,27 +291,94 @@ func artifactsMCPTools() []any {
 			"description": "Reads and writes the data of an artifact whose page declares the db capability: the documents its page reads with claude.use(\"db\"). " +
 				"Paths alternate collection and document: \"tasks\" is a collection, \"tasks/t1\" a document in it; a document's body is a JSON object. " +
 				"Seed a new page's data here after publishing it, never hard-coded in the page. Each write shows at once on every open view of the page. " +
-				"action: get (the document at path), list (the collections, or the documents of the collection at path), query (the collection at path with where, order_by, desc and limit), " +
-				"set (write the whole document), update (merge data into it; nested objects merge, arrays are replaced), str_replace (replace old_str, once, in the document's JSON as get shows it), " +
-				"delete (the document at path), batch (ops, together or not at all).",
+				"action: get, list (collections or documents with cursor), query (where, order_by, desc, limit, cursor), set, update (supports {\"__delete__\": true} at any object depth to remove fields), str_replace, delete, batch (up to 500 ops), profiles (viewer profiles for user_ids). " +
+				"Supports if_version optimistic concurrency, file_path (load JSON body/ops from disk), out_dir (export read docs to disk), and as_level (\"view\"|\"interact\"|\"admin\"|\"owner\") to test db access rules.",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"id":       ref,
-					"action":   map[string]any{"type": "string", "enum": []string{"get", "list", "query", "set", "update", "str_replace", "delete", "batch"}},
-					"path":     map[string]any{"type": "string", "description": "A document's path (an even number of segments) or a collection's (odd)"},
-					"data":     map[string]any{"type": "object", "description": "The document's body, for set and update"},
-					"where":    map[string]any{"type": "array", "description": "For query: at most 10 filters, each {field, op, value}; op is one of == != < <= > >= in not-in array-contains", "items": map[string]any{"type": "object", "properties": map[string]any{"field": map[string]any{"type": "string"}, "op": map[string]any{"type": "string"}, "value": map[string]any{}}}},
-					"order_by": map[string]any{"type": "string", "description": "For query: the field to sort by; left out, by id"},
-					"desc":     map[string]any{"type": "boolean"},
-					"limit":    map[string]any{"type": "integer", "minimum": 1, "maximum": 1000},
-					"old_str":  map[string]any{"type": "string", "description": "For str_replace: text that is in the document's JSON once"},
-					"new_str":  map[string]any{"type": "string", "description": "For str_replace: what takes its place"},
-					"ops":      map[string]any{"type": "array", "description": "For batch: at most 500 writes, each {op: set|update|delete, path, data}", "items": map[string]any{"type": "object", "properties": map[string]any{"op": map[string]any{"type": "string"}, "path": map[string]any{"type": "string"}, "data": map[string]any{"type": "object"}}}},
+					"id":         ref,
+					"action":     map[string]any{"type": "string", "enum": []string{"get", "list", "query", "set", "update", "str_replace", "delete", "batch", "profiles"}},
+					"path":       map[string]any{"type": "string", "description": "A document's path (even segments) or a collection's (odd)"},
+					"data":       map[string]any{"type": "object", "description": "The document's body, for set and update"},
+					"file_path":  map[string]any{"type": "string", "description": "Local JSON file containing document body (set/update) or ops array (batch)"},
+					"out_dir":    map[string]any{"type": "string", "description": "Local folder to export fetched document(s) as .json files"},
+					"if_version": map[string]any{"type": "integer", "minimum": 0, "description": "Optimistic lock: expected document version (0 requires doc not to exist)"},
+					"as_level":   map[string]any{"type": "string", "enum": []string{"view", "interact", "admin", "owner"}, "description": "Simulate db security rules at this viewer access level"},
+					"as_user":    map[string]any{"type": "string", "description": "Optional viewer id when simulating {self} rules with as_level"},
+					"where":      map[string]any{"type": "array", "description": "For query: at most 10 filters, each {field, op, value}", "items": map[string]any{"type": "object", "properties": map[string]any{"field": map[string]any{"type": "string"}, "op": map[string]any{"type": "string"}, "value": map[string]any{}}}},
+					"order_by":   map[string]any{"type": "string", "description": "For query: field to sort by; left out, by id"},
+					"desc":       map[string]any{"type": "boolean"},
+					"limit":      map[string]any{"type": "integer", "minimum": 1, "maximum": 1000},
+					"cursor":     map[string]any{"type": "string", "description": "Pagination cursor from a previous list or query"},
+					"old_str":    map[string]any{"type": "string", "description": "For str_replace: text that is in the document's JSON once"},
+					"new_str":    map[string]any{"type": "string", "description": "For str_replace: what takes its place"},
+					"ops":        map[string]any{"type": "array", "description": "For batch: at most 500 writes, each {op: set|update|delete, path, data?, if_version?}", "items": map[string]any{"type": "object", "properties": map[string]any{"op": map[string]any{"type": "string"}, "path": map[string]any{"type": "string"}, "data": map[string]any{"type": "object"}, "if_version": map[string]any{"type": "integer"}}}},
+					"user_ids":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "For profiles: viewer IDs to resolve (omit for all known)"},
 				},
 				"required": []string{"id", "action"},
 			},
 			"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
+		},
+		map[string]any{
+			"name":  artifactCommentsTool,
+			"title": "Artifact comments",
+			"description": "Reads, replies to, resolves, reopens, deletes, or watches viewer comment threads on an artifact. " +
+				"Use read to inspect open/resolved comments (or one thread_id with its attached images), reply to answer in a thread, resolve/reopen to update thread state, status for counts/stamp, and watch to long-poll for new viewer comments.",
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"id":              ref,
+					"action":          map[string]any{"type": "string", "enum": []string{"read", "reply", "resolve", "reopen", "delete", "status", "watch"}},
+					"thread_id":       map[string]any{"type": "string", "description": "Comment thread id (for single-thread read, reply, resolve, reopen, delete)"},
+					"comment_id":      map[string]any{"type": "string", "description": "Optional single comment id for delete"},
+					"text":            map[string]any{"type": "string", "description": "Reply text (1 to 4096 bytes UTF-8)"},
+					"status":          map[string]any{"type": "string", "enum": []string{"all", "open", "resolved"}, "description": "Filter threads for read"},
+					"limit":           map[string]any{"type": "integer", "minimum": 1, "maximum": 100},
+					"cursor":          map[string]any{"type": "string", "description": "Pagination cursor for read"},
+					"after_stamp":     map[string]any{"type": "string", "description": "For watch: return immediately if comments stamp differs from this"},
+					"since":           map[string]any{"type": "string", "description": "For watch: RFC3339 timestamp; return threads updated after this time"},
+					"timeout_seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": 60, "description": "For watch: seconds to wait (default 25, max 60)"},
+				},
+				"required": []string{"id", "action"},
+			},
+			"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
+		},
+		map[string]any{
+			"name":  artifactCheckTool,
+			"title": "Check artifact",
+			"description": "Verifies an artifact before or after sharing: action \"verify\" runs static checks (doctype, title, script balance, JSON script blocks, broken relative/asset refs, undeclared claude.use() capabilities); " +
+				"action \"preview\" also renders the page in a headless browser across widths and light/dark theme to report console errors, uncaught page errors, failed loads, broken images, horizontal overflow, and optional PNG screenshots in out_dir.",
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"id":      ref,
+					"action":  map[string]any{"type": "string", "enum": []string{"verify", "preview"}},
+					"version": map[string]any{"type": "integer", "minimum": 1, "description": "Version to check (default latest)"},
+					"widths":  map[string]any{"type": "array", "items": map[string]any{"type": "integer", "minimum": 240, "maximum": 3840}, "description": "Viewport widths for preview (up to 4, default [1280])"},
+					"theme":   map[string]any{"type": "string", "enum": []string{"light", "dark"}, "description": "Color scheme for preview (default light)"},
+					"wait_ms": map[string]any{"type": "integer", "minimum": 0, "maximum": 5000, "description": "Settle time after load in ms (default 400)"},
+					"out_dir": map[string]any{"type": "string", "description": "Local folder to save PNG screenshots for each preview width"},
+				},
+				"required": []string{"id"},
+			},
+			"annotations": map[string]any{"readOnlyHint": true, "openWorldHint": false},
+		},
+		map[string]any{
+			"name":        artifactRoomTool,
+			"title":       "Artifact room",
+			"description": "Sends a live room event (action \"send\") to all currently open views of an artifact declaring room, or lists live connected peers and their presence (action \"peers\").",
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"id":     ref,
+					"action": map[string]any{"type": "string", "enum": []string{"send", "peers"}},
+					"room":   map[string]any{"type": "string", "description": "Optional named sub-room (omit for lobby)"},
+					"topic":  map[string]any{"type": "string", "description": "For send: topic name (^[a-z][a-z0-9_.-]{0,47}$)"},
+					"data":   map[string]any{"description": "For send: optional JSON payload (<= 4096 bytes, depth <= 8)"},
+				},
+				"required": []string{"id", "action"},
+			},
+			"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
 		},
 		map[string]any{
 			"name":  artifactShareTool,
@@ -316,11 +399,15 @@ func artifactsMCPTools() []any {
 		map[string]any{
 			"name":        artifactDeleteTool,
 			"title":       "Delete artifact",
-			"description": "Deletes an artifact and every version of it, for good: its address stops working. Only when the user asks for that artifact to be deleted.",
+			"description": "Deletes an artifact and every version of it for good, OR with asset_id/asset_ids deletes only those uploaded /_blob/ assets from the artifact. Only when the user asks.",
 			"inputSchema": map[string]any{
-				"type":       "object",
-				"properties": map[string]any{"id": ref},
-				"required":   []string{"id"},
+				"type": "object",
+				"properties": map[string]any{
+					"id":        ref,
+					"asset_id":  map[string]any{"type": "string", "description": "Delete only this /_blob/ asset instead of the artifact"},
+					"asset_ids": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Delete only these /_blob/ assets instead of the artifact"},
+				},
+				"required": []string{"id"},
 			},
 			"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false},
 		},
@@ -328,9 +415,12 @@ func artifactsMCPTools() []any {
 }
 
 // artifactSource is a supporting file as a publish names it: a local
-// file's path, inline text or base64, or null to remove it.
+// file's path, inline text or base64, a cross-artifact copy, or null to remove it.
 type artifactSource struct {
 	from, text, b64 string
+	copyArt         string
+	copyPath        string
+	copyVer         int
 	inline, remove  bool
 }
 
@@ -343,12 +433,16 @@ func (a *artifactSource) UnmarshalJSON(b []byte) error {
 		return json.Unmarshal(b, &a.from)
 	}
 	var o struct {
-		From   *string `json:"from"`
-		Text   *string `json:"text"`
-		Base64 *string `json:"base64"`
+		From     *string `json:"from"`
+		Text     *string `json:"text"`
+		Base64   *string `json:"base64"`
+		Artifact *string `json:"artifact"`
+		Path     *string `json:"path"`
+		Version  int     `json:"version"`
+		Ver      int     `json:"ver"`
 	}
 	if err := json.Unmarshal(b, &o); err != nil {
-		return errors.New("a file is a path, {\"text\": …}, {\"base64\": …} or null")
+		return errors.New("a file is a path, {\"text\": …}, {\"base64\": …}, {\"artifact\": …, \"path\": …} or null")
 	}
 	switch {
 	case o.Text != nil:
@@ -357,38 +451,81 @@ func (a *artifactSource) UnmarshalJSON(b []byte) error {
 		a.b64, a.inline = *o.Base64, true
 	case o.From != nil:
 		a.from = *o.From
+	case o.Artifact != nil && o.Path != nil:
+		a.copyArt, a.copyPath = *o.Artifact, *o.Path
+		a.copyVer = o.Version
+		if a.copyVer == 0 {
+			a.copyVer = o.Ver
+		}
 	default:
-		return errors.New("a file is a path, {\"text\": …}, {\"base64\": …} or null")
+		return errors.New("a file is a path, {\"text\": …}, {\"base64\": …}, {\"artifact\": …, \"path\": …} or null")
 	}
 	return nil
 }
 
 type artifactArgs struct {
-	FilePath    string                     `json:"file_path"`
-	HTML        *string                    `json:"html"`
-	Title       string                     `json:"title"`
-	Description string                     `json:"description"`
-	ID          string                     `json:"id"`
-	URL         string                     `json:"url"`
-	Files       map[string]*artifactSource `json:"files"`
-	Label       string                     `json:"label"`
-	Version     flexCount                  `json:"version"`
-	Path        string                     `json:"path"`
-	Query       string                     `json:"query"`
-	Limit       flexCount                  `json:"limit"`
+	FilePath       string                     `json:"file_path"`
+	FilePaths      []string                   `json:"file_paths"`
+	HTML           *string                    `json:"html"`
+	Title          string                     `json:"title"`
+	Description    string                     `json:"description"`
+	ID             string                     `json:"id"`
+	URL            string                     `json:"url"`
+	Root           string                     `json:"root"`
+	Files          map[string]*artifactSource `json:"files"`
+	Edits          []artifact.FileEdit        `json:"edits"`
+	Label          string                     `json:"label"`
+	Version        flexCount                  `json:"version"`
+	Path           string                     `json:"path"`
+	Paths          []string                   `json:"paths"`
+	OutDir         string                     `json:"out_dir"`
+	Query          string                     `json:"query"`
+	Scope          string                     `json:"scope"`
+	Cursor         string                     `json:"cursor"`
+	PageToken      string                     `json:"page_token"`
+	Limit          flexCount                  `json:"limit"`
+	Icon           *string                    `json:"icon"`
+	SessionContext *string                    `json:"session_context"`
+	Pin            *bool                      `json:"pin"`
+	// asset upload / copy / read / delete
+	Asset       bool     `json:"asset"`
+	AssetID     string   `json:"asset_id"`
+	AssetIDs    []string `json:"asset_ids"`
+	FromID      string   `json:"from_id"`
+	FromURL     string   `json:"from_url"`
+	ContentType string   `json:"content_type"`
 	// capabilities, for a publish; as given, so ParseCapabilities tells
 	// left out from {}
 	Capabilities json.RawMessage `json:"capabilities"`
 	Contract     string          `json:"contract"`
 	// artifact_data's
-	Action  string            `json:"action"`
-	Data    json.RawMessage   `json:"data"`
-	Where   []artifact.Filter `json:"where"`
-	OrderBy string            `json:"order_by"`
-	Desc    bool              `json:"desc"`
-	OldStr  *string           `json:"old_str"`
-	NewStr  *string           `json:"new_str"`
-	Ops     []artifact.Op     `json:"ops"`
+	Action    string            `json:"action"`
+	Data      json.RawMessage   `json:"data"`
+	IfVersion *int64            `json:"if_version"`
+	AsLevel   string            `json:"as_level"`
+	AsUser    string            `json:"as_user"`
+	UserIDs   []string          `json:"user_ids"`
+	Where     []artifact.Filter `json:"where"`
+	OrderBy   string            `json:"order_by"`
+	Desc      bool              `json:"desc"`
+	OldStr    *string           `json:"old_str"`
+	NewStr    *string           `json:"new_str"`
+	Ops       []artifact.Op     `json:"ops"`
+	// artifact_comments'
+	ThreadID       string    `json:"thread_id"`
+	CommentID      string    `json:"comment_id"`
+	Text           string    `json:"text"`
+	Status         string    `json:"status"`
+	AfterStamp     string    `json:"after_stamp"`
+	Since          string    `json:"since"`
+	TimeoutSeconds flexCount `json:"timeout_seconds"`
+	// artifact_check's
+	Widths []flexCount `json:"widths"`
+	Theme  string      `json:"theme"`
+	WaitMs flexCount   `json:"wait_ms"`
+	// artifact_room's
+	Room  string `json:"room"`
+	Topic string `json:"topic"`
 	// share_artifact's
 	Stop bool `json:"stop"`
 }
@@ -600,12 +737,18 @@ func (s *Server) artifactsMCPCall(r *http.Request, m mcpMessage) (any, map[strin
 		case artifactShareTool:
 			said, err = artifactShare(r.Context(), a)
 		case artifactDataTool:
-			said, err = artifactData(a)
+			said, err = artifactData(c, a)
 		case artifactGuideTool:
 			said, err = artifactGuide(a)
+		case artifactCommentsTool:
+			said, err = artifactCommentsToolCall(r.Context(), c, a)
+		case artifactCheckTool:
+			said, err = artifactCheckToolCall(r.Context(), c, a)
+		case artifactRoomTool:
+			said, err = artifactRoomToolCall(c, a)
 		default:
 			return nil, map[string]any{"code": -32602, "message": "unknown tool " + p.Name + ": this server has " +
-				strings.Join([]string{artifactPublishTool, artifactGuideTool, artifactReadTool, artifactListTool, artifactOpenTool, artifactDataTool, artifactShareTool, artifactDeleteTool}, ", ")}
+				strings.Join([]string{artifactPublishTool, artifactGuideTool, artifactReadTool, artifactListTool, artifactOpenTool, artifactDataTool, artifactCommentsTool, artifactCheckTool, artifactRoomTool, artifactShareTool, artifactDeleteTool}, ", ")}
 		}
 		if err != nil {
 			return toolResult(err.Error(), true), nil
@@ -658,11 +801,217 @@ func artifactNamed(a artifactArgs) (*artifact.Artifact, int, error) {
 	return art, n, nil
 }
 
+// resolveWritableDir resolves a local directory path for out_dir and creates
+// it if needed, refusing remote callers and empty paths.
+func resolveWritableDir(c *artifactCaller, raw string) (string, error) {
+	p := strings.TrimSpace(raw)
+	if p == "" {
+		return "", errors.New("out_dir cannot be empty")
+	}
+	if strings.HasPrefix(p, "~/") || p == "~" {
+		if home, err := os.UserHomeDir(); err == nil {
+			p = filepath.Join(home, p[1:])
+		}
+	}
+	if strings.HasPrefix(p, "file://") {
+		if ds := rootDirs([]string{p}); len(ds) == 1 {
+			p = ds[0]
+		}
+	}
+	if !filepath.IsAbs(p) {
+		d := ""
+		if c != nil {
+			d = c.dir()
+		}
+		if d == "" {
+			return "", fmt.Errorf("%s: give an absolute path; the folder you work in isn't known here", p)
+		}
+		p = filepath.Join(d, p)
+	}
+	p = filepath.Clean(p)
+	if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+		return "", fmt.Errorf("%s exists and is not a directory", p)
+	}
+	if err := os.MkdirAll(p, 0o700); err != nil {
+		return "", err
+	}
+	return p, nil
+}
+
+func (c *artifactCaller) localDir(p string) (string, error) {
+	p = strings.TrimSpace(p)
+	if strings.HasPrefix(p, "~/") || p == "~" {
+		if home, err := os.UserHomeDir(); err == nil {
+			p = filepath.Join(home, p[1:])
+		}
+	}
+	if strings.HasPrefix(p, "file://") {
+		if ds := rootDirs([]string{p}); len(ds) == 1 {
+			p = ds[0]
+		}
+	}
+	if !filepath.IsAbs(p) {
+		if c.away() {
+			return "", artifactFarFile(p)
+		}
+		d := c.dir()
+		if d == "" {
+			return "", fmt.Errorf("%s: give an absolute path; the folder you work in isn't known here", p)
+		}
+		p = filepath.Join(d, p)
+	}
+	fi, err := os.Stat(p)
+	if err != nil {
+		if c.away() && errors.Is(err, fs.ErrNotExist) {
+			return "", artifactFarFile(p)
+		}
+		return "", err
+	}
+	if !fi.IsDir() {
+		return "", fmt.Errorf("%s is not a directory", p)
+	}
+	return filepath.Clean(p), nil
+}
+
+func (c *artifactCaller) localFileUnder(baseDir, p string) (string, fs.FileInfo, error) {
+	if baseDir != "" {
+		raw := strings.TrimSpace(p)
+		if !strings.HasPrefix(raw, "~/") && raw != "~" && !strings.HasPrefix(raw, "file://") && !filepath.IsAbs(raw) {
+			p = filepath.Join(baseDir, raw)
+		}
+	}
+	return c.localFile(p)
+}
+
+func artifactPublishAsset(c *artifactCaller, a artifactArgs, rootDir string) (string, error) {
+	art, _, err := artifactNamed(artifactArgs{ID: a.ID})
+	if err != nil {
+		return "", err
+	}
+	fromRef := strings.TrimSpace(a.FromID)
+	if fromRef == "" {
+		fromRef = strings.TrimSpace(a.FromURL)
+	}
+	uploaded := []map[string]any{}
+	if fromRef != "" {
+		srcID, _, ok := ArtifactRef(fromRef)
+		if !ok {
+			return "", fmt.Errorf("%q isn't an artifact's id or address", fromRef)
+		}
+		ids := slices.Clone(a.AssetIDs)
+		if id1 := strings.TrimSpace(a.AssetID); id1 != "" {
+			ids = append(ids, id1)
+		}
+		if len(ids) == 0 {
+			return "", errors.New("copying assets requires asset_ids (or asset_id)")
+		}
+		if len(ids) > 32 {
+			return "", errors.New("at most 32 assets per copy call")
+		}
+		for _, rawID := range ids {
+			aid := strings.TrimPrefix(strings.TrimSpace(rawID), artifact.BlobPath)
+			as, err := artifact.CopyAsset(srcID, aid, art.ID)
+			if err != nil {
+				return "", fmt.Errorf("asset %s: %w", rawID, err)
+			}
+			uploaded = append(uploaded, map[string]any{
+				"id":          as.ID,
+				"url":         artifact.BlobPath + as.ID,
+				"contentType": as.ContentType,
+				"sizeBytes":   as.Size,
+				"copiedFrom":  aid,
+			})
+		}
+	} else {
+		var paths []string
+		if p := strings.TrimSpace(a.FilePath); p != "" {
+			paths = append(paths, p)
+		}
+		for _, p := range a.FilePaths {
+			if p = strings.TrimSpace(p); p != "" {
+				paths = append(paths, p)
+			}
+		}
+		if len(paths) == 0 {
+			return "", errors.New("asset upload requires file_path, file_paths, or from_id + asset_ids")
+		}
+		if len(paths) > 32 {
+			return "", errors.New("file_paths takes at most 32 files per call")
+		}
+		for _, fp := range paths {
+			where, fi, err := c.localFileUnder(rootDir, fp)
+			if err != nil {
+				return "", fmt.Errorf("%s: %w", fp, err)
+			}
+			ct := strings.TrimSpace(a.ContentType)
+			if ct == "" {
+				ct = artifact.AssetMIMEForPath(where)
+			}
+			if ct == "" {
+				return "", fmt.Errorf("%s: unsupported file extension for assets; pass content_type or use one of %s", fp, strings.Join(artifact.AssetTypes, ", "))
+			}
+			if fi.Size() > int64(artifact.AssetLimit(ct)) {
+				return "", fmt.Errorf("%s is %d bytes; limit for %s is %d", fp, fi.Size(), ct, artifact.AssetLimit(ct))
+			}
+			body, err := os.ReadFile(where)
+			if err != nil {
+				return "", err
+			}
+			as, err := artifact.UploadAsset(art.ID, body, ct)
+			if err != nil {
+				return "", fmt.Errorf("%s: %w", fp, err)
+			}
+			uploaded = append(uploaded, map[string]any{
+				"id":          as.ID,
+				"url":         artifact.BlobPath + as.ID,
+				"contentType": as.ContentType,
+				"sizeBytes":   as.Size,
+				"source":      fp,
+			})
+		}
+	}
+	_, u, _ := artifact.Assets(art.ID)
+	res := map[string]any{
+		"id":     art.ID,
+		"assets": uploaded,
+		"usage":  u,
+	}
+	if !art.Latest().Capabilities.Has("assets") {
+		res["note"] = "This artifact does not declare the assets capability yet; publish with capabilities {\"assets\": {}} if the page uses claude.use(\"assets\")."
+	}
+	b, err := json.MarshalIndent(res, "", "  ")
+	return string(b), err
+}
+
 func artifactPublish(c *artifactCaller, a artifactArgs) (string, error) {
 	if a.Contract != "" && !artifactContractRe.MatchString(a.Contract) {
 		return "", fmt.Errorf("contract %q isn't a runtime contract version (e.g. %s)", a.Contract, artifact.RuntimeContract)
 	}
-	p := artifact.Publish{Title: a.Title, Description: a.Description, Label: a.Label, Agent: c.agent, Cwd: c.dir(), Base: int(a.Version), Contract: a.Contract}
+	var rootDir string
+	if strings.TrimSpace(a.Root) != "" {
+		var err error
+		if rootDir, err = c.localDir(a.Root); err != nil {
+			return "", fmt.Errorf("root: %w", err)
+		}
+	}
+	if a.Asset {
+		return artifactPublishAsset(c, a, rootDir)
+	}
+	p := artifact.Publish{
+		Title:          a.Title,
+		Description:    a.Description,
+		Label:          a.Label,
+		Agent:          c.agent,
+		Cwd:            c.dir(),
+		Base:           int(a.Version),
+		Contract:       a.Contract,
+		Icon:           a.Icon,
+		SessionContext: a.SessionContext,
+		Pin:            a.Pin,
+	}
+	if rootDir != "" && p.Cwd == "" {
+		p.Cwd = rootDir
+	}
 	caps, err := artifact.ParseCapabilities(a.Capabilities)
 	if err != nil {
 		return "", err
@@ -675,21 +1024,80 @@ func artifactPublish(c *artifactCaller, a artifactArgs) (string, error) {
 		}
 		p.ID = id
 	}
-	switch {
-	case a.HTML != nil && a.FilePath != "":
-		return "", errors.New("give the page as file_path or as html, not both")
-	case a.HTML != nil:
-		p.Page = []byte(*a.HTML)
-	case a.FilePath != "":
-		b, err := c.readLocal(a.FilePath, artifact.MaxPage)
+	// Metadata-only update (pin, icon, session_context, title, description) on an
+	// existing artifact without creating a new version.
+	if p.ID != "" && len(a.Edits) == 0 && a.HTML == nil && a.FilePath == "" && len(a.Files) == 0 &&
+		caps == nil && a.Contract == "" && a.Label == "" &&
+		(a.Icon != nil || a.SessionContext != nil || a.Pin != nil || a.Title != "" || a.Description != "") {
+		patch := artifact.MetaPatch{Icon: a.Icon, SessionContext: a.SessionContext, Pinned: a.Pin}
+		if a.Title != "" {
+			t := a.Title
+			patch.Title = &t
+		}
+		if a.Description != "" {
+			d := a.Description
+			patch.Description = &d
+		}
+		art, err := artifact.SetMeta(p.ID, patch)
+		if errors.Is(err, artifact.ErrNotFound) {
+			return "", fmt.Errorf("there is no artifact %s on this computer (%s lists them)", p.ID, artifactListTool)
+		}
 		if err != nil {
 			return "", err
 		}
-		p.Page = b
-	case p.ID == "":
-		return "", errors.New("give the page: file_path (a local .html file) or html")
+		var b strings.Builder
+		fmt.Fprintf(&b, "Updated metadata for %q: %s\nid: %s, version %d", art.Title, c.link(art.ID, 0), art.ID, art.Latest().N)
+		if art.Pinned {
+			b.WriteString(", pinned")
+		}
+		if art.Icon != "" {
+			fmt.Fprintf(&b, ", icon %s", art.Icon)
+		}
+		b.WriteString(".")
+		return b.String(), nil
 	}
-	if len(a.Files) > 0 {
+	if len(a.Edits) > 0 {
+		if p.ID == "" {
+			return "", errors.New("edits require an existing artifact id")
+		}
+		if a.HTML != nil || a.FilePath != "" {
+			return "", errors.New("give edits or html/file_path, not both")
+		}
+		edPage, edFiles, base, err := artifact.ApplyEdits(p.ID, int(a.Version), a.Edits)
+		if err != nil {
+			return "", err
+		}
+		p.Page = edPage
+		if len(edFiles) > 0 {
+			p.Files = edFiles
+		}
+		if p.Base == 0 {
+			p.Base = base
+		}
+	} else {
+		switch {
+		case a.HTML != nil && a.FilePath != "":
+			return "", errors.New("give the page as file_path or as html, not both")
+		case a.HTML != nil:
+			p.Page = []byte(*a.HTML)
+		case a.FilePath != "":
+			where, fi, err := c.localFileUnder(rootDir, a.FilePath)
+			if err != nil {
+				return "", err
+			}
+			if fi.Size() > artifact.MaxPage {
+				return "", fmt.Errorf("%s is %d bytes; the most is %d", where, fi.Size(), artifact.MaxPage)
+			}
+			b, err := os.ReadFile(where)
+			if err != nil {
+				return "", err
+			}
+			p.Page = b
+		case p.ID == "":
+			return "", errors.New("give the page: file_path (a local .html file) or html")
+		}
+	}
+	if len(a.Files) > 0 && p.Files == nil {
 		p.Files = map[string][]byte{}
 	}
 	for name, src := range a.Files {
@@ -704,9 +1112,30 @@ func artifactPublish(c *artifactCaller, a artifactArgs) (string, error) {
 			p.Files[name] = b
 		case src.inline:
 			p.Files[name] = []byte(src.text)
+		case src.copyArt != "":
+			srcID, srcVer, ok := ArtifactRef(src.copyArt)
+			if !ok {
+				return "", fmt.Errorf("%s: %q isn't an artifact's id or address", name, src.copyArt)
+			}
+			if src.copyVer > 0 {
+				srcVer = src.copyVer
+			}
+			copyPath := strings.TrimSpace(src.copyPath)
+			if copyPath == artifact.Page {
+				copyPath = ""
+			}
+			where, _, err := artifact.File(srcID, srcVer, copyPath)
+			if err != nil {
+				return "", fmt.Errorf("%s: copy from %s:%s: %w", name, srcID, src.copyPath, err)
+			}
+			if p.From == nil {
+				p.From = map[string]string{}
+			}
+			p.From[name] = where
+			continue
 		default:
 			// copied into the version by the store, never held here
-			where, _, err := c.localFile(src.from)
+			where, _, err := c.localFileUnder(rootDir, src.from)
 			if err != nil {
 				return "", fmt.Errorf("%s: %w", name, err)
 			}
@@ -808,10 +1237,70 @@ func artifactRead(c *artifactCaller, a artifactArgs) (string, error) {
 		return "", err
 	}
 	v := art.Version(n)
+
+	var outDir string
+	if strings.TrimSpace(a.OutDir) != "" {
+		if c.away() {
+			return "", errors.New("out_dir writes files on magpie's computer and is not available to remote callers")
+		}
+		if outDir, err = resolveWritableDir(c, a.OutDir); err != nil {
+			return "", err
+		}
+	}
+
+	// Read a single uploaded /_blob/ asset when asset_id is given.
+	if rawAsset := strings.TrimSpace(a.AssetID); rawAsset != "" {
+		aid := strings.TrimPrefix(rawAsset, artifact.BlobPath)
+		list, _, err := artifact.Assets(art.ID)
+		if err != nil {
+			return "", err
+		}
+		if !slices.ContainsFunc(list, func(x artifact.Asset) bool { return x.ID == aid }) {
+			return "", fmt.Errorf("artifact %s has no asset %q", art.ID, rawAsset)
+		}
+		where, meta, err := artifact.BlobFile(aid)
+		if err != nil {
+			return "", err
+		}
+		if outDir != "" {
+			ext := ""
+			if exts, _ := mime.ExtensionsByType(meta.ContentType); len(exts) > 0 {
+				ext = exts[0]
+			}
+			dst := filepath.Join(outDir, aid+ext)
+			if body, err := os.ReadFile(where); err != nil {
+				return "", err
+			} else if err := os.WriteFile(dst, body, 0o600); err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("asset %s (%s, %d bytes, url %s%s) written to %s", aid, meta.ContentType, meta.Size, artifact.BlobPath, aid, dst), nil
+		}
+		var b strings.Builder
+		fmt.Fprintf(&b, "asset %s\nurl: %s%s\ntype: %s\nsize: %d bytes\nfile: %s", aid, artifact.BlobPath, aid, meta.ContentType, meta.Size, where)
+		if meta.Size <= artifactTextMost {
+			if body, err := os.ReadFile(where); err == nil && utf8.Valid(body) && !bytes.ContainsRune(body, 0) {
+				fmt.Fprintf(&b, "\n\ncontent:\n%s", body)
+			}
+		}
+		return b.String(), nil
+	}
+
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\naddress: %s\nid: %s, version %d of %d", art.Title, c.link(art.ID, 0), art.ID, v.N, art.Latest().N)
 	if art.Description != "" {
 		fmt.Fprintf(&b, "\ndescription: %s", art.Description)
+	}
+	if art.Pinned {
+		b.WriteString("\npinned: true")
+	}
+	if art.Icon != "" {
+		fmt.Fprintf(&b, "\nicon: %s", art.Icon)
+	}
+	if art.SessionContext != "" {
+		fmt.Fprintf(&b, "\nsession_context: %s", art.SessionContext)
+	}
+	if v.Contract != "" {
+		fmt.Fprintf(&b, "\ncontract: %s", v.Contract)
 	}
 	if l := sharedLine(art.ID); l != "" {
 		fmt.Fprintf(&b, "\n%s", l)
@@ -830,6 +1319,71 @@ func artifactRead(c *artifactCaller, a artifactArgs) (string, error) {
 			fmt.Fprintf(&b, "\nassets: %d, %d bytes, served at %s<id>", u.Files, u.Bytes, artifactBlobPath)
 		}
 	}
+	if ts, err := artifact.Threads(art.ID); err == nil && len(ts) > 0 {
+		openCount := 0
+		for _, th := range ts {
+			if !th.Resolved {
+				openCount++
+			}
+		}
+		fmt.Fprintf(&b, "\ncomments: %d open, %d total (%s reads them)", openCount, len(ts), artifactCommentsTool)
+	}
+
+	// Batch read up to 256 files via paths
+	if len(a.Paths) > 0 {
+		if len(a.Paths) > 256 {
+			return "", errors.New("paths reads at most 256 files per call")
+		}
+		var written []string
+		for _, reqP := range a.Paths {
+			name := strings.TrimSpace(reqP)
+			lookup := name
+			if name == "" || name == artifact.Page {
+				name, lookup = artifact.Page, ""
+			}
+			where, _, err := artifact.File(art.ID, v.N, lookup)
+			if err != nil {
+				return "", fmt.Errorf("%s: %w", name, err)
+			}
+			if outDir != "" {
+				dst := filepath.Join(outDir, filepath.FromSlash(name))
+				if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+					return "", err
+				}
+				body, err := os.ReadFile(where)
+				if err != nil {
+					return "", err
+				}
+				if err := os.WriteFile(dst, body, 0o600); err != nil {
+					return "", err
+				}
+				written = append(written, dst)
+				continue
+			}
+			fi, err := os.Stat(where)
+			if err != nil {
+				return "", err
+			}
+			if fi.Size() > artifactTextMost && name != artifact.Page {
+				fmt.Fprintf(&b, "\n\n%s is %d bytes, at %s", name, fi.Size(), where)
+				continue
+			}
+			body, err := os.ReadFile(where)
+			if err != nil {
+				return "", err
+			}
+			if !utf8.Valid(body) {
+				fmt.Fprintf(&b, "\n\n%s is %d bytes of binary data, at %s", name, len(body), where)
+				continue
+			}
+			fmt.Fprintf(&b, "\n\n%s:\n%s", name, body)
+		}
+		if outDir != "" {
+			fmt.Fprintf(&b, "\n\nwritten %d files to %s:\n- %s", len(written), outDir, strings.Join(written, "\n- "))
+		}
+		return b.String(), nil
+	}
+
 	where, _, err := artifact.File(art.ID, v.N, a.Path)
 	if err != nil {
 		return "", fmt.Errorf("%v (its files: %s)", err, strings.Join(append([]string{artifact.Page}, v.Files...), ", "))
@@ -837,6 +1391,21 @@ func artifactRead(c *artifactCaller, a artifactArgs) (string, error) {
 	name := a.Path
 	if name == "" {
 		name = artifact.Page
+	}
+	if outDir != "" {
+		dst := filepath.Join(outDir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+			return "", err
+		}
+		body, err := os.ReadFile(where)
+		if err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(dst, body, 0o600); err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "\n\nwritten %s (%d bytes) to %s", name, len(body), dst)
+		return b.String(), nil
 	}
 	fi, err := os.Stat(where)
 	if err != nil {
@@ -859,19 +1428,112 @@ func artifactRead(c *artifactCaller, a artifactArgs) (string, error) {
 }
 
 func artifactList(c *artifactCaller, a artifactArgs) (string, error) {
-	all, err := artifact.List()
-	if len(all) == 0 && err != nil {
-		return "", err
+	scope := strings.ToLower(strings.TrimSpace(a.Scope))
+	cursor := strings.TrimSpace(a.Cursor)
+	if cursor == "" {
+		cursor = strings.TrimSpace(a.PageToken)
+	}
+	offset := 0
+	if cursor != "" {
+		n, err := strconv.Atoi(cursor)
+		if err != nil || n < 0 {
+			return "", fmt.Errorf("invalid cursor %q", cursor)
+		}
+		offset = n
 	}
 	limit := int(a.Limit)
 	if limit <= 0 {
 		limit = 25
 	}
+	if limit > 200 {
+		limit = 200
+	}
+
+	if scope == "files" {
+		art, n, err := artifactNamed(a)
+		if err != nil {
+			return "", err
+		}
+		v := art.Version(n)
+		allFiles := append([]string{artifact.Page}, v.Files...)
+		var entries []map[string]any
+		for _, f := range allFiles {
+			lookup := f
+			if f == artifact.Page {
+				lookup = ""
+			}
+			var sz int64
+			if fp, _, ferr := artifact.File(art.ID, v.N, lookup); ferr == nil {
+				if fi, serr := os.Stat(fp); serr == nil {
+					sz = fi.Size()
+				}
+			}
+			sha, _, _ := artifact.FileSHA(art.ID, v.N, lookup)
+			entries = append(entries, map[string]any{"path": f, "sizeBytes": sz, "sha256": sha})
+		}
+		out := map[string]any{"id": art.ID, "version": v.N, "files": entries}
+		b, err := json.MarshalIndent(out, "", "  ")
+		return string(b), err
+	}
+
+	if scope == "assets" {
+		art, _, err := artifactNamed(artifactArgs{ID: a.ID})
+		if err != nil {
+			return "", err
+		}
+		list, u, err := artifact.Assets(art.ID)
+		if err != nil {
+			return "", err
+		}
+		var page []artifact.Asset
+		next := ""
+		if offset < len(list) {
+			end := offset + limit
+			if end >= len(list) {
+				end = len(list)
+			} else {
+				next = strconv.Itoa(end)
+			}
+			page = list[offset:end]
+		}
+		items := make([]map[string]any, 0, len(page))
+		for _, as := range page {
+			items = append(items, map[string]any{
+				"id":          as.ID,
+				"url":         artifact.BlobPath + as.ID,
+				"contentType": as.ContentType,
+				"sizeBytes":   as.Size,
+				"createdAt":   as.Created.UTC().Format(time.RFC3339),
+			})
+		}
+		out := map[string]any{"id": art.ID, "assets": items, "usage": u}
+		if next != "" {
+			out["next_cursor"] = next
+		}
+		b, err := json.MarshalIndent(out, "", "  ")
+		return string(b), err
+	}
+
+	if scope != "" && scope != "all" && scope != "mine" && scope != "shared" && scope != "public" && scope != "pinned" {
+		return "", fmt.Errorf("scope must be all, mine, public, pinned, files or assets, not %q", a.Scope)
+	}
+
+	all, err := artifact.List()
+	if len(all) == 0 && err != nil {
+		return "", err
+	}
 	words := strings.Fields(strings.ToLower(a.Query))
-	var b strings.Builder
-	shown := 0
+	matched := make([]*artifact.Artifact, 0, len(all))
 	for _, art := range all {
-		hay := strings.ToLower(art.Title + " " + art.Description)
+		if scope == "pinned" && !art.Pinned {
+			continue
+		}
+		if scope == "shared" || scope == "public" {
+			if sh, serr := artifact.Shared(art.ID); serr != nil || sh == nil {
+				continue
+			}
+		}
+		hay := strings.ToLower(art.Title + " " + art.Description + " " + art.Icon)
 		match := true
 		for _, w := range words {
 			if !strings.Contains(hay, w) {
@@ -879,29 +1541,57 @@ func artifactList(c *artifactCaller, a artifactArgs) (string, error) {
 				break
 			}
 		}
-		if !match {
-			continue
+		if match {
+			matched = append(matched, art)
 		}
-		if shown == limit {
-			fmt.Fprintf(&b, "… and more: ask for a higher limit\n")
-			break
-		}
-		shown++
-		v := art.Latest()
-		fmt.Fprintf(&b, "- %s — %s (id %s, version %d, updated %s)", art.Title, c.link(art.ID, 0), art.ID, v.N, art.Updated.Local().Format(time.DateTime))
-		if art.Description != "" {
-			fmt.Fprintf(&b, ": %s", art.Description)
-		}
-		if l := sharedLine(art.ID); l != "" {
-			fmt.Fprintf(&b, "; %s", l)
-		}
-		b.WriteString("\n")
 	}
-	if shown == 0 {
+	if len(matched) == 0 {
 		if len(words) > 0 {
 			return "No artifact's title or description has those words.", nil
 		}
+		if scope == "shared" {
+			return "No artifacts are currently shared.", nil
+		}
+		if scope == "pinned" {
+			return "No artifacts are pinned.", nil
+		}
 		return "There are no artifacts on this computer yet.", nil
+	}
+	var b strings.Builder
+	shown := 0
+	next := ""
+	if offset < len(matched) {
+		end := offset + limit
+		if end < len(matched) {
+			next = strconv.Itoa(end)
+		} else {
+			end = len(matched)
+		}
+		for _, art := range matched[offset:end] {
+			shown++
+			v := art.Latest()
+			prefix := "- "
+			if art.Pinned {
+				prefix = "- [pinned] "
+			}
+			if art.Icon != "" {
+				prefix += art.Icon + " "
+			}
+			fmt.Fprintf(&b, "%s%s — %s (id %s, version %d, updated %s)", prefix, art.Title, c.link(art.ID, 0), art.ID, v.N, art.Updated.Local().Format(time.DateTime))
+			if art.Description != "" {
+				fmt.Fprintf(&b, ": %s", art.Description)
+			}
+			if l := sharedLine(art.ID); l != "" {
+				fmt.Fprintf(&b, "; %s", l)
+			}
+			b.WriteString("\n")
+		}
+	}
+	if next != "" {
+		fmt.Fprintf(&b, "… and more: ask for a higher limit or pass cursor %q\n", next)
+	}
+	if shown == 0 && offset > 0 {
+		return "No more artifacts past that cursor.", nil
 	}
 	if err != nil {
 		fmt.Fprintf(&b, "Some couldn't be read: %v\n", err)
@@ -930,6 +1620,31 @@ func artifactDelete(c *artifactCaller, a artifactArgs) (string, error) {
 	art, _, err := artifactNamed(a)
 	if err != nil {
 		return "", err
+	}
+	assetTargets := slices.Clone(a.AssetIDs)
+	if id1 := strings.TrimSpace(a.AssetID); id1 != "" {
+		assetTargets = append(assetTargets, id1)
+	}
+	if len(assetTargets) > 0 {
+		var deleted, missing []string
+		for _, raw := range assetTargets {
+			aid := strings.TrimPrefix(strings.TrimSpace(raw), artifact.BlobPath)
+			ok, err := artifact.DeleteAsset(art.ID, aid)
+			if err != nil {
+				return "", fmt.Errorf("asset %s: %w", raw, err)
+			}
+			if ok {
+				deleted = append(deleted, aid)
+			} else {
+				missing = append(missing, aid)
+			}
+		}
+		res := map[string]any{"id": art.ID, "deleted": deleted}
+		if len(missing) > 0 {
+			res["not_found"] = missing
+		}
+		b, err := json.MarshalIndent(res, "", "  ")
+		return string(b), err
 	}
 	sh, _ := artifact.Shared(art.ID)
 	if err := artifact.Delete(art.ID); err != nil {

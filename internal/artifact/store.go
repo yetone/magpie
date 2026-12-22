@@ -68,19 +68,24 @@ const (
 	// MaxFiles is the most files a version holds besides its page
 	MaxFiles = 255
 	// maxTitle and maxDescription are in characters
-	maxTitle       = 200
-	maxDescription = 1000
-	maxLabel       = 60
+	maxTitle          = 200
+	maxDescription    = 1000
+	maxLabel          = 60
+	maxIcon           = 32
+	maxSessionContext = 8192
 )
 
 // Artifact is one artifact as meta.json keeps it.
 type Artifact struct {
-	ID          string    `json:"id"`
-	Title       string    `json:"title"`
-	Description string    `json:"description,omitempty"`
-	Created     time.Time `json:"created"`
-	Updated     time.Time `json:"updated"`
-	Versions    []Version `json:"versions"`
+	ID             string    `json:"id"`
+	Title          string    `json:"title"`
+	Description    string    `json:"description,omitempty"`
+	Icon           string    `json:"icon,omitempty"`
+	SessionContext string    `json:"sessionContext,omitempty"`
+	Pinned         bool      `json:"pinned,omitempty"`
+	Created        time.Time `json:"created"`
+	Updated        time.Time `json:"updated"`
+	Versions       []Version `json:"versions"`
 }
 
 // Version is one publish of an artifact.
@@ -160,6 +165,27 @@ type Publish struct {
 	// Contract: runtime contract version (empty carries forward or defaults
 	// to RuntimeContract)
 	Contract string
+	// Optional artifact-level metadata updates (nil keeps existing value)
+	Icon           *string
+	SessionContext *string
+	Pin            *bool
+}
+
+// MetaPatch updates artifact-level metadata without creating a new version.
+type MetaPatch struct {
+	Title          *string
+	Description    *string
+	Icon           *string
+	SessionContext *string
+	Pinned         *bool
+}
+
+// FileEdit is one targeted search-and-replace edit against a file of an artifact.
+type FileEdit struct {
+	Path       string `json:"path,omitempty"`
+	OldStr     string `json:"old_str"`
+	NewStr     string `json:"new_str"`
+	ReplaceAll bool   `json:"replace_all,omitempty"`
 }
 
 var (
@@ -649,6 +675,15 @@ func PublishPage(p Publish) (*Artifact, error) {
 	if desc != "" || prev == nil {
 		a.Description = desc
 	}
+	if p.Icon != nil {
+		a.Icon = oneLine(*p.Icon, maxIcon)
+	}
+	if p.SessionContext != nil {
+		a.SessionContext = cleanSessionContext(*p.SessionContext)
+	}
+	if p.Pin != nil {
+		a.Pinned = *p.Pin
+	}
 	a.Updated = now
 	a.Versions = append(a.Versions, Version{N: n, At: now, Label: label, Agent: oneLine(p.Agent, 64), Cwd: p.Cwd, Files: all, Size: size, Capabilities: caps, Contract: contract, FilesDir: filesDir})
 	if err := writeMeta(a); err != nil {
@@ -657,6 +692,141 @@ func PublishPage(p Publish) (*Artifact, error) {
 	}
 	notifyVersion(a.ID, n)
 	return a, nil
+}
+
+func cleanSessionContext(s string) string {
+	s = strings.TrimSpace(strings.ToValidUTF8(s, ""))
+	for len(s) > maxSessionContext {
+		_, sz := utf8.DecodeLastRuneInString(s)
+		s = s[:len(s)-sz]
+	}
+	return s
+}
+
+// SetMeta updates artifact-level metadata (title, description, icon,
+// sessionContext, pinned) without publishing a new version.
+func SetMeta(id string, patch MetaPatch) (*Artifact, error) {
+	defer lock()()
+	a, err := readMeta(id)
+	if err != nil {
+		return nil, err
+	}
+	if patch.Title != nil {
+		t := oneLine(*patch.Title, maxTitle)
+		if t == "" {
+			return nil, refuse(ErrInvalid, errors.New("title cannot be empty"))
+		}
+		a.Title = t
+	}
+	if patch.Description != nil {
+		a.Description = oneLine(*patch.Description, maxDescription)
+	}
+	if patch.Icon != nil {
+		a.Icon = oneLine(*patch.Icon, maxIcon)
+	}
+	if patch.SessionContext != nil {
+		a.SessionContext = cleanSessionContext(*patch.SessionContext)
+	}
+	if patch.Pinned != nil {
+		a.Pinned = *patch.Pinned
+	}
+	if err := writeMeta(a); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+// ApplyEdits applies search-and-replace edits against version n (0: newest)
+// of artifact id, returning the resulting page and/or supporting files to pass
+// into PublishPage, along with the base version number that was read.
+func ApplyEdits(id string, version int, edits []FileEdit) (page []byte, files map[string][]byte, base int, err error) {
+	if len(edits) == 0 {
+		return nil, nil, 0, refuse(ErrInvalid, errors.New("edits must not be empty"))
+	}
+	if len(edits) > 100 {
+		return nil, nil, 0, refuse(ErrInvalid, errors.New("at most 100 edits per call"))
+	}
+	a, err := readMeta(id)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	v := a.Version(version)
+	if v == nil {
+		return nil, nil, 0, ErrNotFound
+	}
+	base = v.N
+	loaded := map[string]string{}
+	load := func(target string) (string, error) {
+		if s, ok := loaded[target]; ok {
+			return s, nil
+		}
+		reqPath := target
+		if reqPath == Page {
+			reqPath = ""
+		}
+		where, _, err := File(id, base, reqPath)
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", target, err)
+		}
+		fi, err := os.Stat(where)
+		if err != nil {
+			return "", err
+		}
+		if fi.Size() > MaxPage {
+			return "", refuse(ErrTooLarge, fmt.Errorf("%s is over %s; edit smaller text files", target, mib(MaxPage)))
+		}
+		b, err := os.ReadFile(where)
+		if err != nil {
+			return "", err
+		}
+		if !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
+			return "", refuse(ErrInvalid, fmt.Errorf("%s is binary data and cannot be patched with edits", target))
+		}
+		loaded[target] = string(b)
+		return loaded[target], nil
+	}
+	for i, ed := range edits {
+		if ed.OldStr == "" {
+			return nil, nil, 0, refuse(ErrInvalid, fmt.Errorf("edit %d: old_str cannot be empty", i))
+		}
+		target := strings.TrimSpace(ed.Path)
+		if target == "" || target == Page {
+			target = Page
+		} else {
+			clean, cerr := CleanPath(target)
+			if cerr != nil {
+				return nil, nil, 0, refuse(ErrInvalid, fmt.Errorf("edit %d: %w", i, cerr))
+			}
+			target = clean
+		}
+		cur, err := load(target)
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		count := strings.Count(cur, ed.OldStr)
+		if count == 0 {
+			return nil, nil, 0, refuse(ErrInvalid, fmt.Errorf("edit %d (%s): old_str not found", i, target))
+		}
+		if count > 1 && !ed.ReplaceAll {
+			return nil, nil, 0, refuse(ErrInvalid, fmt.Errorf("edit %d (%s): old_str matched %d times; include more context or set replace_all: true", i, target, count))
+		}
+		if ed.ReplaceAll {
+			loaded[target] = strings.ReplaceAll(cur, ed.OldStr, ed.NewStr)
+		} else {
+			loaded[target] = strings.Replace(cur, ed.OldStr, ed.NewStr, 1)
+		}
+	}
+	for target, body := range loaded {
+		if target == Page {
+			page = []byte(body)
+		} else {
+			if files == nil {
+				files = map[string][]byte{}
+			}
+			files[target] = []byte(body)
+		}
+	}
+	return page, files, base, nil
 }
 
 // fileFits refuses file name of size bytes when it is over its limit:

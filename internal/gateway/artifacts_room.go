@@ -344,6 +344,73 @@ func (h *roomHub) gone(c *roomConn) {
 	}
 }
 
+// Broadcast sends one live event from an agent (artifact_room send) to every
+// page currently connected to roomName ("" for the lobby) of artifact artID.
+// Returns the number of live peers reached.
+func (h *roomHub) Broadcast(artID, roomName, topic string, data any, hasData bool, agent string) (int, error) {
+	if roomName != "" && !roomNameRe.MatchString(roomName) {
+		return 0, errors.New("room name must match ^[a-z0-9][a-z0-9_.-]{0,47}$")
+	}
+	if !roomTopicRe.MatchString(topic) {
+		return 0, errors.New("topic must match ^[a-z][a-z0-9_.-]{0,47}$")
+	}
+	if hasData && roomTooBig(data) {
+		return 0, errors.New("data is 4096 bytes of JSON at most, 8 deep")
+	}
+	peerID := "agent"
+	if agent != "" {
+		peerID = "agent:" + agent
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	art := h.arts[artID]
+	if art == nil {
+		return 0, nil
+	}
+	room := art.rooms[roomName]
+	if len(room) == 0 {
+		return 0, nil
+	}
+	h.tell(room, nil, func(*roomConn) any {
+		msg := map[string]any{
+			"t":     "msg",
+			"room":  roomName,
+			"topic": topic,
+			"from":  map[string]any{"peer": peerID, "by": nil, "isMe": false, "sameTab": false, "kind": "agent", "guest": false},
+		}
+		if hasData {
+			msg["data"] = data
+		}
+		return msg
+	})
+	return len(room), nil
+}
+
+// Peers lists the peers currently connected to roomName ("" for the lobby) of
+// artifact artID, along with their presence maps.
+func (h *roomHub) Peers(artID, roomName string) []map[string]any {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	art := h.arts[artID]
+	if art == nil {
+		return []map[string]any{}
+	}
+	room := art.rooms[roomName]
+	if len(room) == 0 {
+		return []map[string]any{}
+	}
+	all := make([]*roomConn, 0, len(room))
+	for p := range room {
+		all = append(all, p)
+	}
+	sort.Slice(all, func(i, j int) bool { return room[all[i]].seq < room[all[j]].seq })
+	out := make([]map[string]any, 0, len(all))
+	for _, p := range all {
+		out = append(out, h.peer(p, room[p], nil))
+	}
+	return out
+}
+
 // artifactLive is a page's room socket, GET <page>/_api/live?t=<token>.
 // The page's origin is opaque (Origin: null) and its token is what lets
 // it in, as for every call of its API, so the socket takes any origin.

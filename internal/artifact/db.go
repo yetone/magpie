@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -140,6 +141,7 @@ type Query struct {
 	OrderBy    string   `json:"orderBy,omitempty"`
 	Desc       bool     `json:"desc,omitempty"`
 	Limit      int      `json:"limit,omitempty"`
+	Cursor     string   `json:"cursor,omitempty"`
 }
 
 // DB is one artifact's store, as one viewer reaches it.
@@ -294,6 +296,50 @@ func (db *DB) Get(p string) (*Doc, error) {
 		return nil, unavailable(err)
 	}
 	return readDoc(p, body, version, updated)
+}
+
+// RunPage returns one page of documents matching q, with next set to an
+// opaque cursor when more matching documents follow.
+func (db *DB) RunPage(q Query) ([]*Doc, string, error) {
+	offset := 0
+	if q.Cursor != "" {
+		raw, ok := strings.CutPrefix(q.Cursor, "o:")
+		if !ok {
+			return nil, "", invalid("invalid cursor %q", q.Cursor)
+		}
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			return nil, "", invalid("invalid cursor %q", q.Cursor)
+		}
+		offset = n
+	}
+	limit := q.Limit
+	if limit == 0 && offset > 0 {
+		limit = 100
+	}
+	inner := q
+	inner.Cursor = ""
+	if limit > 0 {
+		// fetch up to offset+limit+1 so we know if another page exists
+		need := offset + limit + 1
+		if need > maxLimit {
+			inner.Limit = 0 // let full scan handle offsets beyond maxLimit cleanly
+		} else {
+			inner.Limit = need
+		}
+	}
+	all, err := db.Run(inner)
+	if err != nil {
+		return nil, "", err
+	}
+	if offset >= len(all) {
+		return []*Doc{}, "", nil
+	}
+	all = all[offset:]
+	if limit > 0 && len(all) > limit {
+		return all[:limit], fmt.Sprintf("o:%d", offset+limit), nil
+	}
+	return all, "", nil
 }
 
 // Run is the documents q matches that the viewer can see, in its order.
@@ -1007,23 +1053,80 @@ func depth(v any) int {
 	return 0
 }
 
+// isDeleteSentinel reports whether v is {"__delete__": true}.
+func isDeleteSentinel(v any) bool {
+	m, ok := v.(map[string]any)
+	if !ok || len(m) != 1 {
+		return false
+	}
+	b, ok := m["__delete__"].(bool)
+	return ok && b
+}
+
+// hasDeleteSentinel reports whether v contains {"__delete__": true} anywhere.
+func hasDeleteSentinel(v any) bool {
+	if isDeleteSentinel(v) {
+		return true
+	}
+	switch x := v.(type) {
+	case map[string]any:
+		for _, val := range x {
+			if hasDeleteSentinel(val) {
+				return true
+			}
+		}
+	case []any:
+		for _, val := range x {
+			if hasDeleteSentinel(val) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // merge puts patch into base, nested objects recursively; anything else,
 // arrays included, replaces the field.
 func merge(base, patch map[string]any) map[string]any {
+	out, _ := mergeDelete(base, patch)
+	return out
+}
+
+// mergeDelete merges patch into base, deleting any key whose patch value is
+// {"__delete__": true} at any object depth and rejecting the sentinel inside arrays.
+func mergeDelete(base, patch map[string]any) (map[string]any, error) {
 	out := make(map[string]any, len(base)+len(patch))
 	for k, v := range base {
 		out[k] = v
 	}
 	for k, v := range patch {
-		pm, pok := v.(map[string]any)
-		bm, bok := out[k].(map[string]any)
-		if pok && bok {
-			out[k] = merge(bm, pm)
+		if isDeleteSentinel(v) {
+			delete(out, k)
 			continue
+		}
+		if pm, pok := v.(map[string]any); pok {
+			if bm, bok := out[k].(map[string]any); bok {
+				merged, err := mergeDelete(bm, pm)
+				if err != nil {
+					return nil, err
+				}
+				out[k] = merged
+				continue
+			}
+			// even if key didn't exist in base, strip nested __delete__ sentinels & reject in arrays
+			cleaned, err := mergeDelete(map[string]any{}, pm)
+			if err != nil {
+				return nil, err
+			}
+			out[k] = cleaned
+			continue
+		}
+		if arr, ok := v.([]any); ok && hasDeleteSentinel(arr) {
+			return nil, invalid(`{"__delete__": true} cannot be used inside arrays (field %q)`, k)
 		}
 		out[k] = v
 	}
-	return out
+	return out, nil
 }
 
 // Change is a write the store made: the paths it touched.
@@ -1097,9 +1200,10 @@ func DataVersion(id string) int64 {
 
 // Op is one write of a batch: set, update or delete.
 type Op struct {
-	Op   string         `json:"op"`
-	Path string         `json:"path"`
-	Data map[string]any `json:"data,omitempty"`
+	Op        string         `json:"op"`
+	Path      string         `json:"path"`
+	Data      map[string]any `json:"data,omitempty"`
+	IfVersion *int64         `json:"if_version,omitempty"`
 }
 
 // Set writes the whole document at p, making it if there is none.
@@ -1139,9 +1243,15 @@ func (db *DB) Batch(ops []Op) error {
 		if !db.rules.can(db.who, segs, true) {
 			return invalid("this viewer can't write %s", o.Path)
 		}
+		if o.IfVersion != nil && *o.IfVersion < 0 {
+			return invalid("if_version must be >= 0 (0 requires the document not to exist)")
+		}
 		p := prepared{op: o}
 		switch o.Op {
 		case "set":
+			if hasDeleteSentinel(o.Data) {
+				return invalid(`{"__delete__": true} is for update, not set`)
+			}
 			if p.body, err = checkBody(o.Data); err != nil {
 				return err
 			}
@@ -1222,6 +1332,19 @@ func (db *DB) Batch(ops []Op) error {
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return unavailable(err)
 		}
+		if o.IfVersion != nil {
+			want := *o.IfVersion
+			if want == 0 && exists {
+				return &DBError{Code: "conflict", Message: fmt.Sprintf("%s already exists at version %d (if_version was 0)", o.Path, version)}
+			}
+			if want > 0 && (!exists || version != want) {
+				cur := int64(0)
+				if exists {
+					cur = version
+				}
+				return &DBError{Code: "conflict", Message: fmt.Sprintf("%s is at version %d (if_version was %d)", o.Path, cur, want)}
+			}
+		}
 		switch o.Op {
 		case "delete":
 			if !exists {
@@ -1246,7 +1369,11 @@ func (db *DB) Batch(ops []Op) error {
 			if err := json.Unmarshal([]byte(oldBody), &base); err != nil {
 				base = map[string]any{}
 			}
-			if p.body, err = checkBody(merge(base, o.Data)); err != nil {
+			merged, err := mergeDelete(base, o.Data)
+			if err != nil {
+				return err
+			}
+			if p.body, err = checkBody(merged); err != nil {
 				return err
 			}
 		}

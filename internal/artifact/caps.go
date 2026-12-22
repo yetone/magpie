@@ -642,6 +642,21 @@ func splitPath(p string) []string {
 	return strings.Split(p, "/")
 }
 
+// ParseLevel parses an access level name ("view", "interact", "admin", "owner").
+func ParseLevel(s string) (Level, bool) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "view":
+		return LevelView, true
+	case "interact":
+		return LevelInteract, true
+	case "admin":
+		return LevelAdmin, true
+	case "owner":
+		return LevelOwner, true
+	}
+	return 0, false
+}
+
 // Viewer is who reaches into an artifact's data: the person viewing its
 // page, at their level, or an agent, which reaches everything.
 type Viewer struct {

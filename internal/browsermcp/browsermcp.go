@@ -145,7 +145,7 @@ func RunArtifacts(args []string) error {
 // serveMemory does. A publish may carry a version's files inline, up to
 // what the gateway takes.
 func serveArtifacts(in io.Reader, out io.Writer, base, wd string, toLocal func(string) string) error {
-	b := withFolder(&bridge{base: base, path: gateway.ArtifactsMCPPath, title: "Magpie Artifacts", client: &http.Client{Timeout: 2 * time.Minute}, out: out, most: 96 << 20}, wd)
+	b := withFolder(&bridge{base: base, path: gateway.ArtifactsMCPPath, title: "Magpie Artifacts", client: &http.Client{Timeout: 3 * time.Minute}, out: out, most: 96 << 20}, wd)
 	if toLocal != nil {
 		rememberClient := b.fix
 		b.fix = func(body []byte) []byte {
@@ -155,44 +155,77 @@ func serveArtifacts(in io.Reader, out io.Writer, base, wd string, toLocal func(s
 	return relay(in, b)
 }
 
-// artifactPaths translates only the local sources of a publish. The
-// gateway still reads the files, and relative paths use the bridge's cwd.
+// artifactPaths translates local file/directory arguments of artifacts MCP tools
+// from WSL paths to Windows paths. Relative paths still use the bridge's cwd.
 func artifactPaths(body []byte, toLocal func(string) string) []byte {
 	var msg, params, args map[string]json.RawMessage
 	if json.Unmarshal(body, &msg) != nil || string(msg["method"]) != `"tools/call"` ||
-		json.Unmarshal(msg["params"], &params) != nil || string(params["name"]) != `"publish_artifact"` ||
+		json.Unmarshal(msg["params"], &params) != nil ||
 		json.Unmarshal(params["arguments"], &args) != nil {
 		return body
 	}
-
-	page := artifactPath(args["file_path"], toLocal)
-	if page != nil {
-		args["file_path"] = page
+	var tool string
+	if json.Unmarshal(params["name"], &tool) != nil {
+		return body
 	}
-	var files map[string]json.RawMessage
-	filesChanged := false
-	if json.Unmarshal(args["files"], &files) == nil {
-		for name, raw := range files {
-			if p := artifactPath(raw, toLocal); p != nil {
-				files[name] = p
-				filesChanged = true
-				continue
+	changed := false
+	mapField := func(key string) {
+		if p := artifactPath(args[key], toLocal); p != nil {
+			args[key] = p
+			changed = true
+		}
+	}
+	switch tool {
+	case "publish_artifact":
+		mapField("file_path")
+		mapField("root")
+		var paths []string
+		if json.Unmarshal(args["file_paths"], &paths) == nil && len(paths) > 0 {
+			pChanged := false
+			for i, p := range paths {
+				if local := wslFilePath(p, toLocal); local != p {
+					paths[i] = local
+					pChanged = true
+				}
 			}
-			var source map[string]json.RawMessage
-			if json.Unmarshal(raw, &source) == nil {
-				if p := artifactPath(source["from"], toLocal); p != nil {
-					source["from"] = p
-					files[name], _ = json.Marshal(source)
+			if pChanged {
+				args["file_paths"], _ = json.Marshal(paths)
+				changed = true
+			}
+		}
+		var files map[string]json.RawMessage
+		filesChanged := false
+		if json.Unmarshal(args["files"], &files) == nil {
+			for name, raw := range files {
+				if p := artifactPath(raw, toLocal); p != nil {
+					files[name] = p
 					filesChanged = true
+					continue
+				}
+				var source map[string]json.RawMessage
+				if json.Unmarshal(raw, &source) == nil {
+					if p := artifactPath(source["from"], toLocal); p != nil {
+						source["from"] = p
+						files[name], _ = json.Marshal(source)
+						filesChanged = true
+					}
 				}
 			}
 		}
-	}
-	if page == nil && !filesChanged {
+		if filesChanged {
+			args["files"], _ = json.Marshal(files)
+			changed = true
+		}
+	case "read_artifact", "artifact_check":
+		mapField("out_dir")
+	case "artifact_data":
+		mapField("file_path")
+		mapField("out_dir")
+	default:
 		return body
 	}
-	if filesChanged {
-		args["files"], _ = json.Marshal(files)
+	if !changed {
+		return body
 	}
 	params["arguments"], _ = json.Marshal(args)
 	msg["params"], _ = json.Marshal(params)
