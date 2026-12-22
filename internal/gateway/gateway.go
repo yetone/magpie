@@ -5788,9 +5788,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			}
 		}
 		// Codex's Persistent mode, which a group offers for the member
-		// that has it, at its top level to a member that hasn't
+		// that has it, at its top level to a member that hasn't, and at
+		// the top of the levels the user named on the group to any
 		if isGroup {
-			attemptBody = persistentFor(from, attemptBody, c.p.Efforts(c.model))
+			attemptBody = persistentFor(from, attemptBody, c.p.Efforts(c.model), levels)
 		}
 		// a member sent fast is, in its vendor's words, where its model
 		// has a fast mode; else it goes as the agent asked

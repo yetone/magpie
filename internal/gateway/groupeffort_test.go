@@ -430,10 +430,69 @@ func TestGroupPersistent(t *testing.T) {
 	}
 }
 
+// A group whose levels the user named sends each model the nearest of
+// those, whatever the agent asks (zyh6036 on X: a group's levels seemed
+// to do nothing in Codex and MiniMax Code): Codex's Persistent, sent as
+// "disabled", and its Ultra go as the group's top level, MiniMax Code's
+// output_config.effort max too, and a level among them goes as it is; so
+// under a member's own levels. Without named levels each goes as the agent
+// asked, Persistent as the model's strongest.
+func TestGroupNamedLevelsBoundEveryAgent(t *testing.T) {
+	s, _, b := ruled(t)
+	p, err := provider.Find("b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SaveLive("b", p.Chat, []catalog.Model{{ID: "big", Efforts: []string{"low", "medium", "high", "xhigh", "max"}}}); err != nil {
+		t.Fatal(err)
+	}
+	codex := func(e string) string {
+		return `{"model":"group/r","stream":false,"reasoning":{"effort":"` + e + `"},"input":"hi"}`
+	}
+	mcode := func(e string) string {
+		return `{"model":"group/r","max_tokens":2048,"thinking":{"type":"adaptive"},"output_config":{"effort":"` + e + `"},"messages":[{"role":"user","content":"hi"}]}`
+	}
+	for _, c := range []struct {
+		levels     []string
+		path, body string
+		want       string
+	}{
+		{[]string{"low", "medium", "high"}, "/v1/responses", codex("disabled"), "high"},
+		{[]string{"low", "medium", "high"}, "/v1/responses", codex("ultra"), "high"},
+		{[]string{"low", "medium", "high"}, "/v1/responses", codex("xhigh"), "high"},
+		{[]string{"low", "medium", "high"}, "/v1/responses", codex("low"), "low"},
+		{[]string{"low", "medium", "high"}, "/v1/messages", mcode("max"), "high"},
+		{[]string{"low", "medium", "high"}, "/v1/messages", mcode("medium"), "medium"},
+		{[]string{"medium"}, "/v1/messages", mcode("low"), "medium"},
+		{nil, "/v1/responses", codex("disabled"), "max"},
+		{nil, "/v1/responses", codex("xhigh"), "xhigh"},
+		{nil, "/v1/messages", mcode("max"), "max"},
+		// a member given levels of its own ("provider/model:low+medium")
+		{[]string{"+"}, "/v1/responses", codex("disabled"), "medium"},
+	} {
+		g, _, _ := provider.FindGroup("group/r")
+		g.Members, g.Levels = []string{"b/big"}, c.levels
+		if slices.Equal(c.levels, []string{"+"}) {
+			g.Members, g.Levels = []string{"b/big:low+medium"}, nil
+		}
+		if err := provider.SaveGroup(g); err != nil {
+			t.Fatal(err)
+		}
+		if code, out := postTo(t, s, c.path, c.body); code != 200 {
+			t.Fatalf("%v %s: %d %s", c.levels, c.path, code, out)
+		}
+		if sent := sentBody(t, b); sent["reasoning_effort"] != c.want {
+			t.Errorf("%v %s %s: sent %v, want %s", c.levels, c.path, c.body, sent["reasoning_effort"], c.want)
+		}
+	}
+}
+
 // persistentFor: Persistent, as Codex sends it ("disabled", in the body or
 // in the thread's last configuration_update), goes to a member without it
 // at the most it has below Ultra, high when its levels aren't known; to a
-// member that lists it, and any other level or API, as it is.
+// member that lists it, and any other level or API, as it is. Under levels
+// the user named on the group, every member at the strongest of them its
+// model has nearest, one that lists Persistent too.
 func TestPersistentFor(t *testing.T) {
 	body := func(e string) []byte { return []byte(`{"reasoning":{"effort":"` + e + `"},"input":"hi"}`) }
 	upToUltra := []string{"low", "medium", "high", "xhigh", "max", "ultra"}
@@ -442,22 +501,32 @@ func TestPersistentFor(t *testing.T) {
 		body   []byte
 		levels []string
 		want   string
+		bound  []string
 	}{
-		{provider.Responses, body("disabled"), upToUltra, "max"},
-		{provider.Responses, body("persistent"), upToUltra, "max"},
-		{provider.Responses, body("disabled"), []string{"low", "medium", "high", "xhigh"}, "xhigh"},
-		{provider.Responses, body("disabled"), nil, "high"},
-		{provider.Responses, body("disabled"), append(slices.Clone(upToUltra), "persistent"), "disabled"},
-		{provider.Responses, body("xhigh"), upToUltra, "xhigh"},
-		{provider.Chat, []byte(`{"reasoning_effort":"disabled"}`), upToUltra, "disabled"},
+		{provider.Responses, body("disabled"), upToUltra, "max", nil},
+		{provider.Responses, body("persistent"), upToUltra, "max", nil},
+		{provider.Responses, body("disabled"), []string{"low", "medium", "high", "xhigh"}, "xhigh", nil},
+		{provider.Responses, body("disabled"), nil, "high", nil},
+		{provider.Responses, body("disabled"), append(slices.Clone(upToUltra), "persistent"), "disabled", nil},
+		{provider.Responses, body("xhigh"), upToUltra, "xhigh", nil},
+		{provider.Chat, []byte(`{"reasoning_effort":"disabled"}`), upToUltra, "disabled", nil},
+		{provider.Responses, body("disabled"), upToUltra, "high", []string{"low", "medium", "high"}},
+		{provider.Responses, body("persistent"), upToUltra, "high", []string{"low", "medium", "high"}},
+		{provider.Responses, body("disabled"), append(slices.Clone(upToUltra), "persistent"), "high", []string{"low", "medium", "high"}},
+		{provider.Responses, body("disabled"), []string{"low", "medium"}, "medium", []string{"low", "high"}},
+		{provider.Responses, body("disabled"), nil, "medium", []string{"low", "medium"}},
+		{provider.Responses, body("medium"), upToUltra, "medium", []string{"low", "medium", "high"}},
 	} {
-		got := agentEffort(c.proto, persistentFor(c.proto, c.body, c.levels))
+		got := agentEffort(c.proto, persistentFor(c.proto, c.body, c.levels, c.bound))
 		if got != c.want {
 			t.Errorf("%s %s %v: %q, want %q", c.proto, c.body, c.levels, got, c.want)
 		}
 	}
 	updated := []byte(`{"reasoning":{"effort":"medium"},"input":[{"type":"configuration_update","reasoning":{"effort":"disabled"}}]}`)
-	if got := effortUpdated(persistentFor(provider.Responses, updated, upToUltra)); got != "max" {
+	if got := effortUpdated(persistentFor(provider.Responses, updated, upToUltra, nil)); got != "max" {
 		t.Errorf("configuration_update: %q", got)
+	}
+	if got := effortUpdated(persistentFor(provider.Responses, updated, upToUltra, []string{"low", "high"})); got != "high" {
+		t.Errorf("configuration_update under named levels: %q", got)
 	}
 }

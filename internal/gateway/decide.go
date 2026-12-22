@@ -1416,16 +1416,27 @@ func withinLevels(want string, levels []string) string {
 // relay's) would be sent an effort no API of theirs takes. A member whose
 // levels aren't known is asked high, as one is for any level
 // (fitLevel). Any other effort goes as it is.
-func persistentFor(proto provider.Protocol, body []byte, levels []string) []byte {
-	if proto != provider.Responses || slices.Contains(levels, provider.PersistentEffort) {
+//
+// bound are the levels the group offers the member where the user named
+// them (groupLevels): Persistent is none of them, so every member, one
+// that has it too, is sent the strongest of them at the level its model
+// has nearest (zyh6036 on X: a group named low to high sent Codex's
+// Persistent at max). The bound before it (withinLevels) doesn't see
+// "disabled", the Responses word, as a level.
+func persistentFor(proto provider.Protocol, body []byte, levels, bound []string) []byte {
+	if proto != provider.Responses || len(bound) == 0 && slices.Contains(levels, provider.PersistentEffort) {
 		return body
 	}
 	if e := agentEffort(proto, body); e != "disabled" && e != provider.PersistentEffort {
 		return body
 	}
 	top := "high"
-	if own := slices.DeleteFunc(slices.Clone(levels), func(l string) bool { return l == "ultra" }); len(own) > 0 {
+	own := slices.DeleteFunc(slices.Clone(levels), func(l string) bool { return l == "ultra" || l == provider.PersistentEffort })
+	if len(own) > 0 {
 		top = fitEffort("max", own)
+	}
+	if len(bound) > 0 {
+		top = fitLevel(fitEffort(provider.PersistentEffort, bound), own)
 	}
 	return withEffort(proto, body, top)
 }
