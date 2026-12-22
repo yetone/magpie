@@ -401,8 +401,8 @@ body:not(.side-nav) .lib-subbar { top: var(--head-h, 0px); }
   border-left: 2px solid color-mix(in srgb, var(--accent) 32%, var(--line));
   background: color-mix(in srgb, var(--card) 45%, transparent);
 }
-.lib-subtab.lib-subtab-child { cursor: grab; }
-.lib-subtab.lib-subtab-child.dragging { opacity: .45; cursor: grabbing; }
+.lib-subtab.lib-subtab-child { cursor: var(--grab); }
+.lib-subtab.lib-subtab-child.dragging { opacity: .45; cursor: var(--grabbing); }
 .lib-subtab.lib-subtab-child[data-drop="before"]::before,
 .lib-subtab.lib-subtab-child[data-drop="after"]::before {
   content: ""; position: absolute; top: 3px; bottom: 3px; width: 2px; border-radius: 1px; background: var(--accent);
