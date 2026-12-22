@@ -2683,7 +2683,7 @@ func buildGroupEntries(entries []Entry) []Entry {
 		}
 		e.Shared = e.Efforts
 		if len(g.Levels) > 0 {
-			e.Efforts = slices.Clone(g.Levels)
+			e.Efforts, e.LevelsNamed = slices.Clone(g.Levels), true
 		}
 		if ultra && slices.Contains(e.Efforts, "max") && !slices.Contains(e.Efforts, "ultra") {
 			e.Efforts = append(e.Efforts, "ultra")

@@ -4754,6 +4754,11 @@ type Entry struct {
 	// Shared are a group's levels its members have in common: its Efforts,
 	// unless the group names its own (Group.Levels).
 	Shared []string `json:"-"`
+	// LevelsNamed is set on a routing group whose levels the user named
+	// (Group.Levels): its Efforts are theirs, which Codex isn't offered
+	// Persistent beside, nor Ultra unless max is among them (codexcat's
+	// ultraHere and persistentHere), as the group's own list isn't
+	LevelsNamed bool `json:"-"`
 	// Reasoning is set on a model that thinks, levels or not: one with a
 	// thinking switch alone has it and no Efforts (a group's: a member
 	// thinks).

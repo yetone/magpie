@@ -447,7 +447,7 @@ func buildModels(agent string) []catalog.Model {
 		// agent that can send them is told of (zcodeInputs, #5098)
 		inputs, outputs := e.Modalities()
 		m := catalog.Model{ID: e.ID, Name: labels[i], Provider: firstOf(e.Provider.Catalogs()), Efforts: efforts, Images: e.Images || seen, ImageInput: e.ImageInput, InputModalities: inputs, OutputModalities: outputs, Context: e.Context, Output: e.Output, OutputSet: e.OutputSet, AgentsV2: e.AgentsV2, Reasoning: e.Thinks(),
-			AlwaysThinks: e.AlwaysThinks, DynamicTools: e.DynamicTools, DefaultEffort: e.DefaultEffort}
+			AlwaysThinks: e.AlwaysThinks, DynamicTools: e.DynamicTools, DefaultEffort: e.DefaultEffort, LevelsNamed: e.LevelsNamed}
 		if codexCatalog {
 			m.Apart = apart[i]
 			m.AgentsV1 = e.AgentsV1

@@ -902,8 +902,16 @@ func LevelsOf(ms []catalog.Model, id string) []string {
 // Nor a model whose lead seals its subagents' tasks, which V2 Ultra needs
 // to read (a ChatGPT account's, a group one is in, a relay of the ChatGPT
 // backend: Fast, Seals, #141).
+//
+// A routing group whose levels the user named (LevelsNamed) offers Ultra
+// only with max among them, as the group's list does (the gateway sends
+// Ultra as max with agents of its own): its levels are the user's, which
+// magpie's default doesn't add to (zyh6036 on X).
 func ultraHere(m catalog.Model) bool {
 	if len(m.Efforts) == 0 || slices.Contains(m.Efforts, "ultra") || m.Fast || m.Seals || strings.HasPrefix(m.ID, "codex/") {
+		return false
+	}
+	if m.LevelsNamed && !slices.Contains(m.Efforts, "max") {
 		return false
 	}
 	return !openAIModelAs(m.ID)
@@ -933,8 +941,12 @@ const persistentWindow = 128_000
 // list gives it (provider.OffersPersistent), never added here, as with
 // Ultra, by its id or by what models.dev or the user says it is (a relay's
 // rename the user said is gpt-6.1-sol); nor a ChatGPT account's own (codex/).
+// Nor a routing group whose levels the user named (LevelsNamed): the
+// gateway sends each of its models the nearest of those, so Persistent
+// there would be the group's top level under another name (zyh6036 on X:
+// a group with its own levels was offered 持续 in Codex all the same).
 func persistentHere(m catalog.Model) bool {
-	if len(m.Efforts) == 0 || slices.Contains(m.Efforts, "persistent") || m.Context < persistentWindow || strings.HasPrefix(m.ID, "codex/") || m.Provider == "openai" {
+	if len(m.Efforts) == 0 || slices.Contains(m.Efforts, "persistent") || m.Context < persistentWindow || strings.HasPrefix(m.ID, "codex/") || m.Provider == "openai" || m.LevelsNamed {
 		return false
 	}
 	return !openAIModelAs(m.ID)
