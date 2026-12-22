@@ -5528,6 +5528,12 @@ body.panel #find { display: none; }
 .plugin-panel-frame { flex: none; min-height: 0; height: 48px; }
 .plugin-panel-broke { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 12px 14px; }
 .plugin-panel-broke .note { flex: 1 1 200px; color: var(--muted); overflow-wrap: anywhere; }
+/* a panel on a page (Settings, Agents, Usage) is inset in its card, as a
+   built-in card's rows are: Gray's and ShyPie's panels pad their own body
+   2px a side, and their title and button sat on the card's edge. A
+   provider editor's panel is a field of its row and stays flush. */
+.plugin-slot:not([data-slot="provider"]) .plugin-panel-body { padding: 8px 14px; }
+.plugin-slot:not([data-slot="provider"]) .plugin-panel-broke { padding: 4px 0; }
 /* a provider's panels are rows of its editor: the title in the names'
    column, the panel in the fields'. Set in the editor's grid as one item,
    the slot fell in the names' column, 132px wide (Marvis's first line,

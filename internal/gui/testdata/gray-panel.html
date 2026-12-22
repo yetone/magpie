@@ -1,0 +1,80 @@
+<!doctype html>
+<!-- @gray-ai/magpie 0.1.7 Settings panel (src/model-panel-service.mjs
+     panelHtml), its style as published, drawn as it is before Gray
+     Graphite is installed. Its own app.js is left out: it reaches its
+     loopback service. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gray Graphite</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 4px 2px 6px;
+    background: transparent;
+    color: var(--magpie-fg, #18181b);
+    font: 13px/1.5 var(--magpie-font, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .title { font-weight: 600; font-size: 13px; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 500;
+    border: 1px solid var(--magpie-line, rgba(128,128,128,0.22));
+    color: var(--magpie-muted, #63636e);
+    background: var(--magpie-card, transparent);
+  }
+  .badge .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .badge[data-tone="success"] { color: var(--magpie-green, #15803d); border-color: color-mix(in srgb, currentColor 32%, transparent); }
+  .badge[data-tone="warning"] { color: var(--magpie-amber, #b45309); border-color: color-mix(in srgb, currentColor 32%, transparent); }
+  .badge[data-tone="info"] { color: var(--magpie-accent, #2563eb); border-color: color-mix(in srgb, currentColor 32%, transparent); }
+  .desc { margin: 6px 0 0; color: var(--magpie-muted, #63636e); font-size: 12px; }
+  .notice {
+    margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; font-size: 12px;
+    border: 1px solid color-mix(in srgb, var(--magpie-amber, #b45309) 35%, transparent);
+    background: color-mix(in srgb, var(--magpie-amber, #b45309) 8%, transparent);
+    color: var(--magpie-fg, #18181b);
+  }
+  .notice[data-tone="danger"] {
+    border-color: color-mix(in srgb, var(--magpie-red, #dc2626) 40%, transparent);
+    background: color-mix(in srgb, var(--magpie-red, #dc2626) 9%, transparent);
+    color: var(--magpie-red, #dc2626);
+  }
+  .prog { margin: 10px 0 0; height: 5px; border-radius: 999px; overflow: hidden; background: var(--magpie-line, rgba(128,128,128,0.2)); }
+  .prog > span { display: block; height: 100%; background: var(--magpie-accent, #2563eb); transition: width 160ms ease; }
+  button {
+    appearance: none; cursor: pointer; font: inherit; font-size: 12px; font-weight: 500;
+    padding: 5px 12px; border-radius: 7px;
+    border: 1px solid var(--magpie-line, rgba(128,128,128,0.28));
+    background: var(--magpie-card, transparent);
+    color: var(--magpie-fg, #18181b);
+  }
+  button.primary {
+    background: var(--magpie-accent, #18181b);
+    color: var(--magpie-accent-fg, #ffffff);
+    border-color: transparent;
+  }
+  button:disabled { opacity: 0.52; cursor: not-allowed; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+  <div class="row">
+    <div class="head">
+      <span class="title">Gray Graphite</span>
+      <span id="badge" class="badge" data-tone="neutral"><span class="dot" hidden></span><span id="badgeText">未安装</span></span>
+    </div>
+    <button id="actionBtn" type="button" class="primary">安装</button>
+  </div>
+  <p id="desc" class="desc">下载 Gray Graphite（约 136 MB，已有 Gray 客户端权重则直接复用）并注册到「设置 → 隐私」下拉框。</p>
+  <script>
+  function postSize() { parent.postMessage({ magpie: 1, method: "size", params: { height: Math.ceil(document.documentElement.scrollHeight) } }, "*"); }
+  new ResizeObserver(postSize).observe(document.body);
+  parent.postMessage({ magpie: 1, id: "h", method: "hello", params: {} }, "*");
+  </script>
+</body>
+</html>

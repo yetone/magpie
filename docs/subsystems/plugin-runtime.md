@@ -346,7 +346,13 @@ starts a Bun host.
   (#7570, `plugin-provider-panel.test.cjs`). Safari before 16 has no
   `clip` and keeps `hidden`, so there the row can still be squeezed. A
   panel that throws, or doesn't say hello in 10s, is replaced by its own
-  card ("{name} stopped working", Try again); the page around it and the panels beside it go on. The size
+  card ("{name} stopped working", Try again); the page around it and the panels beside it go on. A
+  panel on a page (Settings, Agents, Usage) sits 8px by 14px inside its
+  card, as a built-in card's rows do: Gray's and ShyPie's panels pad their
+  own body 2px a side, and Gray Graphite's title and 安装 sat on the card's
+  edge. A provider editor's panel is a field of its row and stays flush
+  (`plugin-panel-inset.test.cjs`, Gray's published style in
+  `testdata/gray-panel.html`). The size
   watch's own "ResizeObserver loop" notice, which WebKit gives a sandboxed
   page as a bare "Script error.", is not a throw.
 - **Titles and look.** `magpie.page.titles` and a panel's `titles`, an
