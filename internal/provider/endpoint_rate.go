@@ -80,7 +80,7 @@ func (p Provider) atCallRate(keyID string, endpoint Protocol) Provider {
 		}
 	}
 	if r, ok := p.EndpointPriceRate(endpoint); ok {
-		p.PriceRate, p.zeroRate, p.keyPeak, p.relayPriced, p.relayRate = r, false, nil, false, 0
+		p.PriceRate, p.zeroRate, p.keyPeak, p.relayPriced, p.relayRate, p.ownKeyRate = r, false, nil, false, 0, 0
 		return p
 	}
 	return p.atKeyRate(keyID)

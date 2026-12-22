@@ -4061,6 +4061,13 @@ func tariffOf(s settings.Settings, p Provider, known bool, model string) (catalo
 		// hours: the user's is the off-peak one, as its list price is, so
 		// setting one keeps the split (treeman on Discord)
 		pr.Peak = p.PeakOf(model)
+		// a key's own rate (KeyPriceRates) bills against it too: one
+		// price for the model can't be what two keys at 0.08 and 0.15
+		// both pay (cxzlw on Discord); the provider's rate leaves it as
+		// set
+		if p.ownKeyRate > 0 {
+			pr = pr.Times(p.ownKeyRate)
+		}
 		return pr, true
 	}
 	if !known {

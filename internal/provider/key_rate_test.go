@@ -109,8 +109,10 @@ func TestParseKeyPriceRate(t *testing.T) {
 
 // Each key's calls are priced at its own rate: two keys of one relay
 // count one model's list price apart, a key without a rate and a call
-// whose key isn't known at the provider's, and a price the user set for
-// the model stands as set for every key.
+// whose key isn't known at the provider's. A price the user set for the
+// model is billed at a key's own rate too (cxzlw on Discord: two keys at
+// 0.08 and 0.15 can't both pay one price), and stands as set under the
+// provider's.
 func TestKeyPriceRatePrices(t *testing.T) {
 	priceHome(t)
 	priceCatalog(t)
@@ -141,9 +143,16 @@ func TestKeyPriceRatePrices(t *testing.T) {
 		t.Fatal(err)
 	}
 	s = settings.Load()
-	for _, k := range []string{half, premium, ""} {
-		if pr, ok, _ := BaseKeyPriceIn(s, "openai", k, "sol"); !ok || pr.Input != 7 {
-			t.Errorf("key %q: a price set for the model is not scaled: %+v %v", k, pr, ok)
+	for _, c := range []struct {
+		key  string
+		want float64
+	}{{half, 3.5}, {premium, 10.5}, {keyID("sk-plain"), 7}, {"", 7}} {
+		if pr, ok, _ := BaseKeyPriceIn(s, "openai", c.key, "sol"); !ok || pr.Input != c.want {
+			t.Errorf("key %q: a price set for the model: $%v in, want $%v (%v)", c.key, pr.Input, c.want, ok)
 		}
+	}
+	q.Key = "sk-half"
+	if pr, ok := q.PriceAt(s, "sol", time.Time{}); !ok || pr.Input != 3.5 {
+		t.Fatalf("PriceAt with Half on a price set for the model: %+v %v", pr, ok)
 	}
 }

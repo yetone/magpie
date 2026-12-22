@@ -848,6 +848,10 @@ type Provider struct {
 	// (relay_price_read.go); set by atKeyRate alone
 	relayPriced bool
 	relayRate   float64
+	// ownKeyRate is the key's own rate (KeyPriceRates) when it prices at
+	// one, which a price the user set for a model is billed at too; set by
+	// atKeyRate alone
+	ownKeyRate float64
 	// modelAPIs holds unsaved per-model API overrides for one in-memory
 	// operation (such as testing a model in the editor before Save); set by
 	// WithModelAPIs alone. An empty protocol clears a saved override to Auto.
