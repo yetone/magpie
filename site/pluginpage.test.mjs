@@ -242,3 +242,51 @@ test("pluginpage: escapes untrusted metadata and ignores unsafe icon/source URLs
   assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
   assert.ok(html.includes('href="https://www.npmjs.com/package/opencode-xss-test"'));
 });
+
+test("pluginpage: a data:image icon from package.json shows, served from the page's own ?icon", async () => {
+  // magpie-gemini-web's own magpie.icon is a data:image/svg+xml URI, as
+  // 596 of the 1121 Discover plugins' are; the page drew the plug for them
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#3B82F6"/></svg>`;
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const tagged = {
+    plugins: [
+      { spec: "magpie-gemini-web", owner: "501NoClue", icon: "data:image/svg+xml;base64," + btoa(svg) },
+      { spec: "github:someone/pngicon", repo: "someone/pngicon", icon: "data:image/png;base64," + png },
+      { spec: "plain-svg", icon: "data:image/svg+xml," + encodeURIComponent(svg) },
+      { spec: "not-a-picture", icon: "data:image/png;base64," + btoa("<html><script>alert(1)</script></html>") },
+      { spec: "too-big", icon: "data:image/png;base64," + "A".repeat(3 << 19) },
+    ],
+  };
+  const opts = { registry: async () => ({ plugins: [] }), tagged: async () => tagged };
+  const get = (path) => page(new Request("https://usemagpie.ai" + path), {}, ctx, opts);
+
+  const res = await get("/p/magpie-gemini-web");
+  const html = await res.text();
+  assert.ok(html.includes('<img id="icon" src="/p/magpie-gemini-web?icon"'), "the page's tile is the plugin's own icon");
+  assert.ok(!html.includes("data:image"), "the page itself stays small");
+  assert.match(res.headers.get("Content-Security-Policy"), /img-src 'self';/);
+
+  const pic = await get("/p/magpie-gemini-web?icon");
+  assert.equal(pic.status, 200);
+  assert.equal(pic.headers.get("Content-Type"), "image/svg+xml");
+  assert.match(pic.headers.get("Content-Security-Policy"), /sandbox/);
+  assert.equal(pic.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.equal(await pic.text(), svg);
+
+  const gh = await (await get("/p/github/someone/pngicon")).text();
+  assert.ok(gh.includes('<img id="icon" src="/p/github/someone/pngicon?icon"'));
+  const ghPic = await get("/p/github/someone/pngicon?icon");
+  assert.equal(ghPic.headers.get("Content-Type"), "image/png");
+  assert.equal(Buffer.from(await ghPic.arrayBuffer()).toString("base64"), png);
+
+  const plain = await get("/p/plain-svg?icon");
+  assert.equal(plain.headers.get("Content-Type"), "image/svg+xml");
+  assert.equal(await plain.text(), svg);
+
+  // bytes that aren't a picture are never served, whatever the URI says
+  assert.equal((await get("/p/not-a-picture?icon")).status, 404);
+  // over the app's 1.5 MB data URI bound: the plug, and no ?icon
+  assert.ok((await (await get("/p/too-big")).text()).includes('class="pz"'));
+  assert.equal((await get("/p/too-big?icon")).status, 404);
+  assert.equal((await get("/p/nobody-lists-me?icon")).status, 404);
+});

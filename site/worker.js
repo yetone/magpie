@@ -94,6 +94,7 @@ import { SPONSORS } from "./sponsors.js";
 import { serve as serveFile, held, onR2, mirror, githubFile } from "./files.js";
 import { handle as pluginStats, prune as prunePlugins } from "./pluginstats.js";
 import { page as pluginPage } from "./pluginpage.js";
+import { ICON_MAX, imageType, pictureHeaders } from "./picture.js";
 import { api as shareAPI, page as sharePage, content as shareContent, prune as pruneShares, CONTENT as SHARE_HOST } from "./shares.js";
 import { api as groupAPI, page as groupPage, prune as pruneGroups } from "./groups.js";
 import { api as libraryAPI, page as libraryPage, prune as pruneLibrary } from "./libshares.js";
@@ -1546,8 +1547,6 @@ async function signature(tag, env, direct, viaAPI) {
 // looks: a plugin author's https picture would otherwise see the IP of
 // everyone who opened Discover. Nothing of the asker's request is passed
 // on, only the picture comes back, and Cloudflare keeps it a day.
-export const ICON_MAX = 1 << 20; // the app's MaxIcon
-
 export async function icon(raw) {
   let u;
   try {
@@ -1578,14 +1577,7 @@ export async function icon(raw) {
   if (b.byteLength > ICON_MAX) return new Response("the picture is over 1 MB\n", { status: 413 });
   const type = imageType(new Uint8Array(b));
   if (!type) return new Response("not a picture\n", { status: 415 });
-  return new Response(b, {
-    headers: {
-      "Content-Type": type,
-      "Cache-Control": "public, max-age=86400",
-      "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-    },
-  });
+  return new Response(b, { headers: pictureHeaders(type, 86400) });
 }
 
 async function readUpTo(res, max) {
@@ -1608,19 +1600,6 @@ async function readUpTo(res, max) {
     if (at >= out.length) break;
   }
   return out.buffer;
-}
-
-// imageType is the picture's type by its bytes, as the app's StoreIcon
-// takes them: PNG, JPEG, GIF, WebP, ICO or SVG; "" for anything else.
-export function imageType(b) {
-  const at = (i, ...xs) => xs.every((x, k) => b[i + k] === x);
-  if (at(0, 0x89, 0x50, 0x4e, 0x47)) return "image/png";
-  if (at(0, 0xff, 0xd8, 0xff)) return "image/jpeg";
-  if (at(0, 0x47, 0x49, 0x46, 0x38)) return "image/gif";
-  if (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return "image/webp";
-  if (at(0, 0, 0, 1, 0)) return "image/x-icon";
-  if (new TextDecoder().decode(b.subarray(0, 1024)).toLowerCase().includes("<svg")) return "image/svg+xml";
-  return "";
 }
 
 function json(v, status = 200, headers = {}) {
