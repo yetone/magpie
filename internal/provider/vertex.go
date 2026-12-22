@@ -371,36 +371,72 @@ func vertexGeneration(model string) int {
 // VertexPartner); Gemini 3's Flash models at us and eu, which serve no
 // Pro, preview or 2.5, and Gemini 4, which Google's model pages give
 // PayGo at global, us and eu; Gemini 2.5 at a region, where a few add one
-// more (asia-northeast1's gemini-3.5-flash), typed in by hand. A Gemini 4
-// or later model that models.dev's google-vertex entry has and these
-// don't yet joins global, us and eu (vertexNewGemini).
+// more (asia-northeast1's gemini-3.5-flash), typed in by hand. A current
+// Gemini that the synced catalog has and these don't yet joins global,
+// us and eu (vertexNewGemini).
 func vertexModels(loc string) []string {
-	switch cmp.Or(loc, "global") {
+	switch loc = cmp.Or(loc, "global"); loc {
 	case "global":
-		return vertexNewGemini(Preset(VertexPreset).Models)
+		return vertexNewGemini(Preset(VertexPreset).Models, loc)
 	case "us", "eu":
 		return vertexNewGemini([]string{"gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite",
-			"gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-argon", "gemini-3.1-flash-lite"})
+			"gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-argon", "gemini-3.1-flash-lite"}, loc)
 	}
 	return []string{"gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite"}
 }
 
-// vertexNewGemini is list with each Gemini model of generation 4 or later
-// that models.dev's google-vertex entry (the synced catalog) has and list
-// hasn't, newest first, ahead of list's own Gemini 4: a model Google
-// releases is offered once models.dev has it, not once magpie is given
-// its id (T_t__biu on X: no Gemini 4 Neon, a week after Google's
-// 2026-11-18 release, as Carbon and Hydrogen before it, #6452). Every
-// Gemini 4 so far is served at global, us and eu, which Google's model
-// pages say of each. Left out: a preview, which us and eu have never
-// served, and a cyber model (gemini-4-neon-cyber-permissive), which
-// Google gives on its allowlist alone.
-func vertexNewGemini(list []string) []string {
+// vertexGeminiCatalogs are the models.dev entries a new Gemini is read
+// from: Vertex AI's own, and Google's Gemini API's, which has had each
+// one first. models.dev's google-vertex entry had no Gemini Helium four
+// days after Google released it on 2026-12-18 on both (Vertex AI's
+// model page gives the id gemini-helium), while its google entry had it
+// the same day (T_t__biu on X, as with Neon before it). Google has
+// served every current Gemini under one id on both.
+var vertexGeminiCatalogs = []string{"google-vertex", "google"}
+
+// vertexNotAt are the locations of global, us and eu a current Gemini
+// isn't served at, by its id, as its Vertex AI model page gives PayGo:
+// Gemini Helium's (read 2026-12-22) at global and us alone.
+var vertexNotAt = map[string][]string{
+	"gemini-helium": {"eu"},
+}
+
+// vertexNewGemini is list, at loc, with each current Gemini model the
+// synced catalog (vertexGeminiCatalogs) has and list hasn't, newest
+// first, ahead of list's own Gemini 4: a model Google releases is
+// offered once models.dev has it, not once magpie is given its id
+// (T_t__biu on X: no Gemini 4 Neon a week after Google's 2026-11-18
+// release, as Carbon and Hydrogen before it, #6452; then no Gemini
+// Helium). A current Gemini is one of generation 4 or later, or one
+// named with no generation (gemini-helium) released since the first of
+// those. Every one so far is served at global and us, and each but
+// Helium at eu too, which Google's model pages say of each (vertexNotAt).
+// Left out: a preview, which us and eu have never served, a cyber model
+// (gemini-4-neon-cyber-permissive), which Google gives on its allowlist
+// alone, an alias (gemini-flash-latest), which Vertex AI doesn't serve,
+// and a model that answers in more than text (gemini-nano-banana-2.1).
+func vertexNewGemini(list []string, loc string) []string {
+	var rows []catalog.Model
+	for _, c := range vertexGeminiCatalogs {
+		rows = append(rows, catalog.ProviderShared(c)...)
+	}
+	// the first Gemini 4's release: a Gemini named with no generation
+	// before it is an older one's alias, never a new model
+	first := ""
+	for _, m := range rows {
+		if vertexGeneration(strings.ToLower(m.ID)) >= 4 && m.Released != "" && (first == "" || m.Released < first) {
+			first = m.Released
+		}
+	}
+	slices.SortStableFunc(rows, func(a, b catalog.Model) int { return strings.Compare(b.Released, a.Released) })
 	var add []string
-	for _, m := range catalog.ProviderShared("google-vertex") {
+	for _, m := range rows {
 		id := strings.ToLower(m.ID)
-		if vertexGeneration(id) < 4 || strings.Contains(id, "preview") || strings.Contains(id, "cyber") ||
-			slices.Contains(list, id) || slices.Contains(add, id) {
+		current := vertexGeneration(id) >= 4 || vertexNamed(id) && first != "" && m.Released >= first
+		// a model that draws or speaks too (Nano Banana) is no chat model
+		drawn := slices.ContainsFunc(m.OutputModalities, func(o string) bool { return o != "text" })
+		if !current || drawn || strings.Contains(id, "preview") || strings.Contains(id, "cyber") ||
+			slices.Contains(vertexNotAt[id], loc) || slices.Contains(list, id) || slices.Contains(add, id) {
 			continue
 		}
 		add = append(add, id)
@@ -413,6 +449,22 @@ func vertexNewGemini(list []string) []string {
 		i = 0
 	}
 	return slices.Concat(list[:i], add, list[i:])
+}
+
+// vertexNamed is whether id is a Gemini named with no generation or
+// version, the way Google named Gemini Helium (gemini-helium): words of
+// letters alone after gemini-, and no alias (gemini-flash-latest).
+func vertexNamed(id string) bool {
+	rest, ok := strings.CutPrefix(id, "gemini-")
+	if !ok || rest == "" || strings.HasSuffix(rest, "-latest") || rest[0] == '-' || rest[len(rest)-1] == '-' {
+		return false
+	}
+	for _, r := range rest {
+		if (r < 'a' || r > 'z') && r != '-' {
+			return false
+		}
+	}
+	return true
 }
 
 // vertexScope is what a token is minted for: Google Cloud's APIs.

@@ -4484,9 +4484,10 @@ func grokBuildBase(l string) (string, bool) {
 // agyGeminiNames are Antigravity's ids of Gemini models whose Gemini API
 // id names no generation, by that id. yapechan on Discord: Usage showed
 // gemini-4-helium with tokens and no cost. Antigravity lists it beside
-// gemini-4-hydrogen and gemini-4-neon; Google's Gemini API, and models.dev's
-// google and google-vertex entries, name it gemini-helium (released
-// 2026-12-18, $1.50 in, $7.50 out, $0.075 cached, as Gemini 4 Hydrogen).
+// gemini-4-hydrogen and gemini-4-neon; Google's Gemini API and Vertex AI,
+// and models.dev's google entry, name it gemini-helium (released
+// 2026-12-18, $1.50 in, $7.50 out, $0.075 cached, as Gemini 4 Hydrogen;
+// models.dev's google-vertex entry had no Helium on 12-22).
 var agyGeminiNames = map[string]string{
 	"gemini-4-helium": "gemini-helium",
 }

@@ -555,9 +555,10 @@ func TestVertexProviderListed(t *testing.T) {
 // models.dev's google-vertex entry has it, not once magpie is given its id
 // (T_t__biu on X: no Gemini 4 Neon a week after its release): at global,
 // us and eu and in express mode, ahead of the Gemini 4 models listed, and
-// not at a region. A preview, a cyber model Google gives on its allowlist,
-// an older Gemini, another vendor's model and AI Studio's own entry add
-// nothing, and a model already listed isn't listed twice.
+// not at a region. Google's Gemini API entry (google) counts too, since
+// models.dev has had each Gemini there first. A preview, a cyber model
+// Google gives on its allowlist, an older Gemini and another vendor's
+// model add nothing, and a model already listed isn't listed twice.
 func TestVertexNewGeminiFromCatalog(t *testing.T) {
 	vertexHome(t)
 	os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755)
@@ -577,7 +578,7 @@ func TestVertexNewGeminiFromCatalog(t *testing.T) {
 	}
 	catalog.Reset()
 	t.Cleanup(catalog.Reset)
-	never := []string{"gemini-4-xenon-preview", "gemini-4-neon-cyber-permissive", "gemini-3.9-flash", "claude-opus-6@default", "gemini-4-krypton"}
+	never := []string{"gemini-4-xenon-preview", "gemini-4-neon-cyber-permissive", "gemini-3.9-flash", "claude-opus-6@default"}
 	for _, loc := range []string{"global", "us", "eu", "us-central1"} {
 		if err := Save(Provider{ID: "vertex-prod", Name: "Vertex prod", Preset: VertexPreset, Vertex: &Vertex{Project: "acme-vertex", Location: loc}}); err != nil {
 			t.Fatal(err)
@@ -601,9 +602,9 @@ func TestVertexNewGeminiFromCatalog(t *testing.T) {
 			}
 			continue
 		}
-		x, n := slices.Index(got, "gemini-4-xenon"), slices.Index(got, "gemini-4-neon")
-		if x < 0 || n < 0 || x > n || x != slices.IndexFunc(got, func(m string) bool { return strings.HasPrefix(m, "gemini-4-") }) {
-			t.Errorf("at %s: want gemini-4-xenon first of Gemini 4, before gemini-4-neon: %v", loc, got)
+		k, x, n := slices.Index(got, "gemini-4-krypton"), slices.Index(got, "gemini-4-xenon"), slices.Index(got, "gemini-4-neon")
+		if k < 0 || x < 0 || n < 0 || k > x || x > n || k != slices.IndexFunc(got, func(m string) bool { return strings.HasPrefix(m, "gemini-4-") }) {
+			t.Errorf("at %s: want gemini-4-krypton, then gemini-4-xenon, first of Gemini 4, before gemini-4-neon: %v", loc, got)
 		}
 		seen := map[string]bool{}
 		for _, m := range got {
@@ -612,13 +613,84 @@ func TestVertexNewGeminiFromCatalog(t *testing.T) {
 			}
 			seen[m] = true
 		}
-		if loc == "global" && len(got) != len(Preset(VertexPreset).Models)+1 {
-			t.Errorf("at %s: %d models, want the preset's %d and xenon: %v", loc, len(got), len(Preset(VertexPreset).Models), got)
+		if loc == "global" && len(got) != len(Preset(VertexPreset).Models)+2 {
+			t.Errorf("at %s: %d models, want the preset's %d, krypton and xenon: %v", loc, len(got), len(Preset(VertexPreset).Models), got)
 		}
 	}
 	express := vertexExpressModels()
-	if !slices.Contains(express, "gemini-4-xenon") || slices.ContainsFunc(express, func(m string) bool { return slices.Contains(never, m) || VertexPartner(m) || VertexClaude(m) }) {
+	if !slices.Contains(express, "gemini-4-xenon") || !slices.Contains(express, "gemini-4-krypton") || slices.ContainsFunc(express, func(m string) bool { return slices.Contains(never, m) || VertexPartner(m) || VertexClaude(m) }) {
 		t.Errorf("express: %v", express)
+	}
+}
+
+// Gemini Helium, which Google released on 2026-12-18 with no generation
+// in its id, is on a Vertex AI provider's list (T_t__biu on X: "vertex
+// 模型列表里面没有最新的helium"), read from models.dev as it was on
+// 2026-12-22, its google and google-vertex entries as they came:
+// google-vertex had no Helium yet, google did. Vertex AI's model page
+// gives the id gemini-helium and PayGo at global and us alone, so it is
+// listed there, in express mode (the global endpoint) and at us, ahead
+// of the Gemini 4 models, and not at eu or a region. None of the other
+// rows named with no generation (gemini-flash-latest, an alias;
+// gemini-nano-banana-2.1, which draws) is listed.
+func TestVertexListsGeminiHelium(t *testing.T) {
+	vertexHome(t)
+	b, err := os.ReadFile(filepath.Join("testdata", "models-dev-google-2026-12-22.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755)
+	if err := os.WriteFile(catalog.CachePath(), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	catalog.Reset()
+	t.Cleanup(catalog.Reset)
+	never := []string{"gemini-flash-latest", "gemini-pro-latest", "gemini-flash-lite-latest", "gemini-nano-banana-2.1", "gemini-embedding-2", "gemini-4-neon-cyber-permissive"}
+	for _, c := range []struct {
+		loc    string
+		helium bool
+	}{{"global", true}, {"us", true}, {"eu", false}, {"us-central1", false}} {
+		if err := Save(Provider{ID: "vertex-prod", Name: "Vertex prod", Preset: VertexPreset, Vertex: &Vertex{Project: "acme-vertex", Location: c.loc}}); err != nil {
+			t.Fatal(err)
+		}
+		p, err := Find("vertex-prod")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.Fetch(context.Background()); err != nil {
+			t.Fatalf("at %s: %v", c.loc, err)
+		}
+		got := modelIDs(p.Available())
+		h := slices.Index(got, "gemini-helium")
+		switch {
+		case !c.helium && h >= 0:
+			t.Errorf("at %s, which doesn't serve it: %v", c.loc, got)
+		case c.helium && (h < 0 || h > slices.Index(got, "gemini-4-neon")):
+			t.Errorf("at %s: want gemini-helium before gemini-4-neon: %v", c.loc, got)
+		}
+		for _, m := range never {
+			if slices.Contains(got, m) {
+				t.Errorf("at %s: %s offered: %v", c.loc, m, got)
+			}
+		}
+	}
+	for _, key := range []Provider{
+		{ID: "vertex-key", Name: "Vertex key", Preset: VertexPreset, Key: "AQ.test-key"},
+		{ID: "vertex-key-us", Name: "Vertex key us", Preset: VertexPreset, Key: "AQ.test-key", Vertex: &Vertex{Project: "acme-vertex", Location: "us"}},
+	} {
+		if err := Save(key); err != nil {
+			t.Fatal(err)
+		}
+		p, err := Find(key.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.Fetch(context.Background()); err != nil {
+			t.Fatalf("%s: %v", key.ID, err)
+		}
+		if got := modelIDs(p.Available()); !slices.Contains(got, "gemini-helium") {
+			t.Errorf("%s (an API key): no gemini-helium in %v", key.ID, got)
+		}
 	}
 }
 
