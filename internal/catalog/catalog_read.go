@@ -467,7 +467,7 @@ func (d *catalogReader) v2(src io.Reader) (map[string]v2Provider, error) {
 	if d.peek() != '{' {
 		return nil, errUnsure
 	}
-	kinds, costs := map[string]v2Modalities{}, map[string]*v2Cost{}
+	kinds, costs := map[string]v2Modalities{}, newV2Costs(d.held)
 	all := map[string]v2Provider{}
 	d.object(func(key []byte) {
 		id := d.held.bytes(key)
@@ -503,7 +503,7 @@ func (d *catalogReader) v2(src io.Reader) (map[string]v2Provider, error) {
 	return all, nil
 }
 
-func (d *catalogReader) v2Model(m *v2Model, kinds map[string]v2Modalities, costs map[string]*v2Cost) {
+func (d *catalogReader) v2Model(m *v2Model, kinds map[string]v2Modalities, costs *v2Costs) {
 	var seen uint32
 	d.object(func(key []byte) {
 		switch string(key) {
@@ -545,7 +545,7 @@ func (d *catalogReader) v2Model(m *v2Model, kinds map[string]v2Modalities, costs
 			})
 		case "cost":
 			d.once(&seen, 1<<8)
-			m.Cost = keptValue(d, costs, nil)
+			m.Cost = costs.read(&d.jsonPieces)
 		default:
 			d.passed(key)
 		}

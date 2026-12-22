@@ -33,7 +33,19 @@ const readSample = `{
 const readV2Sample = `{"x":{"name":"X","models":{
  "e":{"id":"e","canonical_id":"x/e","type":"embedding","name":"E","family":"f","release_date":"2026-01-01","modalities":{"input":["text"]},
   "limit":{"context":8192,"output":1},"cost":{"text":{"input":{"price":0.1,"cache":{"read":0.01}},"output":{"price":0}}},"more":[{}]},
- "n":null}},"y":{"models":null},"z":null}`
+ "n":null,
+ "t":{"type":"text","cost":{"multipliers":[{"when":{"batch":true},"by":0.5}],"text":{
+   "input":{"price":1.25,"cache":{"read":0.125,"write":{"1h":2.5,"5m":1.5625}},"overrides":[
+     {"when":{"context":{"gt":200000}},"price":2.5,"cache":{"read":0.25,"write":3.125}},{"when":{"region":"eu"},"price":1.4},null]},
+   "output":{"price":10,"reasoning":{"price":10},"overrides":[{"when":{"context":{"gt":200000}},"price":15}]}}}},
+ "v":{"type":"video","cost":{"video":{"output":{"price":0.4,"unit":"second","overrides":[{"when":{"resolution":{"equals":"4k"}},"price":0.6}]}},
+   "audio":{"input":{"price":6e-3,"unit":"minute","cache":null,"overrides":null}},"image":{"input":null},"web_search":{},"text":null}},
+ "w":{"cost":{"text":{"input":{"price":null,"unit":null,"cache":{"read":null,"write":null},"overrides":[]}}}},
+ "same":{"cost":{"text":{"input":{"price":0.1,"cache":{"read":0.01}},"output":{"price":0}}}},"free":{"cost":{}},"odd":{"cost":[1]},
+ "words":{"cost":{"text":{"input":{"price":"dear"}},"audio":{"output":{"price":1}}}},
+ "twice":{"cost":{"text":{"input":{"price":1,"price":2}},"text":{"output":{"price":3}}}},
+ "again":{"cost":{"text":{"input":{"price":4}},"text":[1]}},"gone":{"cost":{"text":{"input":{"price":5}},"text":{}}},
+ "case":{"cost":{"text":{"Input":{"Price":7}}}}}},"y":{"models":null},"z":null}`
 
 // scraps gives what it holds a few bytes at a time.
 type scraps struct {
