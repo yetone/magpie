@@ -127,3 +127,24 @@ func TestLedgerAgyLogModels(t *testing.T) {
 		}
 	}
 }
+
+// huipeng on Discord: Usage → Overview → Models had a row for each level
+// of one agy model. agy's calls now ask for the model and carry the level
+// as their effort (sessions' agyModelEffort), so a row of each level asks
+// for, sends and names one model, and keeps its own effort.
+func TestLedgerAgyLevelsOneModel(t *testing.T) {
+	now := time.Now()
+	logs := []sessions.Call{
+		{Time: now.Add(-time.Minute), Agent: "agy", Session: "a", Model: "gemini-4-neon", Requested: "gemini-4-neon", Effort: "xhigh", Tokens: sessions.Tokens{Input: 16963, Output: 848}},
+		{Time: now.Add(-2 * time.Minute), Agent: "agy", Session: "a", Model: "gemini-4-neon", Requested: "gemini-4-neon", Effort: "low", Tokens: sessions.Tokens{Input: 11519, Output: 781}},
+	}
+	rows, _, _, _ := ledgerWith(now.Add(-time.Hour), Filter{}, nil, logs)
+	if len(rows) != 2 {
+		t.Fatalf("rows %+v", rows)
+	}
+	for i, effort := range []string{"xhigh", "low"} {
+		if r := rows[i]; r.Requested != "gemini-4-neon" || r.Model != "gemini-4-neon" || r.Effort != effort || r.Swapped {
+			t.Errorf("row %d: %+v", i, r.Record)
+		}
+	}
+}

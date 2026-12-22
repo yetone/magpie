@@ -230,11 +230,11 @@ func TestAgyCallsNameTheModelAskedFor(t *testing.T) {
 		Reset()
 		return dir
 	}
-	type m struct{ requested, model string }
+	type m struct{ requested, effort, model string }
 	models := func(got []Call) []m {
 		var out []m
 		for _, c := range got {
-			out = append(out, m{c.Requested, c.Model})
+			out = append(out, m{c.Requested, c.Effort, c.Model})
 		}
 		return out
 	}
@@ -243,7 +243,7 @@ func TestAgyCallsNameTheModelAskedFor(t *testing.T) {
 		dir := put(t)
 		putAgyModelDBServing(t, dir, "gemini-4-neon-control")
 		got := agyCallsNow()
-		want := []m{{"gemini-4-neon-high", "gemini-4-neon-control"}, {"", "gemini-3.8-flash"}}
+		want := []m{{"gemini-4-neon", "high", "gemini-4-neon-control"}, {"", "", "gemini-3.8-flash"}}
 		if !slices.Equal(models(got), want) {
 			t.Fatalf("got %+v, want %+v", models(got), want)
 		}
@@ -258,9 +258,31 @@ func TestAgyCallsNameTheModelAskedFor(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(conv, agyModelConv+".db"), []byte("SQLite format 3\x00"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		want := []m{{"gemini-4-neon-high", ""}, {"", ""}}
+		want := []m{{"gemini-4-neon", "high", ""}, {"", "", ""}}
 		if got := models(agyCallsNow()); !slices.Equal(got, want) {
 			t.Fatalf("got %+v, want %+v", got, want)
 		}
 	})
+}
+
+// huipeng on Discord: Usage → Overview → Models had a row for each level
+// of one agy model. The level agy writes after the id is the call's
+// effort, for every level its transcripts on this Mac name, and an id that
+// ends in none (or is a level alone) is kept whole.
+func TestAgyModelEffort(t *testing.T) {
+	for _, c := range []struct{ id, model, effort string }{
+		{"gemini-4-neon-xhigh", "gemini-4-neon", "xhigh"},
+		{"gemini-4-neon-high", "gemini-4-neon", "high"},
+		{"gemini-4-neon-medium", "gemini-4-neon", "medium"},
+		{"gemini-4-hydrogen-low", "gemini-4-hydrogen", "low"},
+		{"claude-opus-5-5-high", "claude-opus-5-5", "high"},
+		{"gemini-3.8-flash", "gemini-3.8-flash", ""},
+		{"gemini-4-highlands", "gemini-4-highlands", ""},
+		{"high", "high", ""},
+		{"", "", ""},
+	} {
+		if m, e := agyModelEffort(c.id); m != c.model || e != c.effort {
+			t.Errorf("%q: got (%q, %q), want (%q, %q)", c.id, m, e, c.model, c.effort)
+		}
+	}
 }

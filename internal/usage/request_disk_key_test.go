@@ -14,7 +14,10 @@ import "testing"
 // moved it too: the sums are built in request_page.go. Antigravity's
 // gemini-4-helium read as gemini-helium (b5b504706a, 12-21) moved it in
 // served.go without saying so; v0.1.6994 shipped that key, so it stays.
-const rowSourceKey = "source f5c9c999efe1e4659aad6ecb21e478de58284125bda6e95e035c5221ba979156"
+// agy's level read as the call's effort (huipeng on Discord, 12-22) moved
+// it on purpose: agy's call parse version went to 4, so its calls cached
+// with the level in their model are read again.
+const rowSourceKey = "source 1c176cd173b099caa8114d5e9e54bfb676c9d3355ebefcaa06d35032a5deace1"
 
 // When this is red, the change touched a file in rowSource's go:embed.
 // Move the change out of it if it can live elsewhere (log_index.go and

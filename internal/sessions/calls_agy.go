@@ -392,6 +392,27 @@ func readAgyCalls(f file) (*callFile, bool) {
 }
 
 // agyCall is a model's step as a call.
+// agyLevels are the thinking levels agy writes after the id of the model
+// a step asked for: gemini-4-neon-xhigh, gemini-4-hydrogen-low,
+// claude-opus-5-5-high (this Mac's transcripts, agy up to 1.6.1, and
+// huipeng's on Discord). agy's transcript has no effort field of its own.
+var agyLevels = []string{"minimal", "low", "medium", "high", "xhigh", "max"}
+
+// agyModelEffort splits the model a step asked for into the model and the
+// level it was asked at, so Usage counts gemini-4-neon once whatever its
+// level (huipeng on Discord: Usage → Overview → Models had a row for each
+// of gemini-4-neon-xhigh, -high and -low), as it does Codex's and Claude
+// Code's calls, whose effort is a field of its own. An id that ends in no
+// level is itself with none.
+func agyModelEffort(id string) (model, effort string) {
+	for _, l := range agyLevels {
+		if m, ok := strings.CutSuffix(id, "-"+l); ok && m != "" {
+			return m, l
+		}
+	}
+	return id, ""
+}
+
 func agyCall(st *callFile, s agyStep) (Call, bool) {
 	if s.Source != "MODEL" || s.Step == nil || s.Input == nil || s.Output == nil {
 		return Call{}, false
@@ -400,7 +421,8 @@ func agyCall(st *callFile, s agyStep) (Call, bool) {
 	if err != nil {
 		return Call{}, false
 	}
-	c := Call{Agent: "agy", Time: t, Session: st.Session, File: st.Path, Requested: st.str(strings.TrimSpace(s.Model)), Tokens: Tokens{Input: *s.Input, Output: *s.Output}}
+	model, effort := agyModelEffort(strings.TrimSpace(s.Model))
+	c := Call{Agent: "agy", Time: t, Session: st.Session, File: st.Path, Requested: st.str(model), Effort: st.str(effort), Tokens: Tokens{Input: *s.Input, Output: *s.Output}}
 	if s.CacheRead != nil {
 		c.CacheRead = *s.CacheRead
 	}
