@@ -25,6 +25,7 @@ const clients = [
   { id: "lobehub", name: "LobeHub", icon: "lobehub-color" },
   { id: "infinitary", name: "Infinitary", icon: "infinitary-color" },
   { id: "proval", name: "Proval", icon: "proval-color" },
+  { id: "delta", name: "Delta", icon: "delta" },
 ];
 const routes = clients.map((c, i) => ({
   id: 100 + i, seq: 100 + i, time: at(i), agent: c.id, model: "kimi-k3", provider: "kimi-code",

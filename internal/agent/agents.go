@@ -364,6 +364,16 @@ var others = []*Agent{
 	// packages/asset/mark.svg, its corners rounded as its dashboard draws it
 	// (Norcleeh on Discord).
 	{ID: "proval", Name: "Proval", Icon: "proval-color"},
+	// Delta (delta.dev) is the Zed team's agent app: threads of agent
+	// work over its own version control, run as a desktop app or in the
+	// browser. Its model calls name it as their User-Agent's first word,
+	// which reads "delta" and is its id, matched whole as a name, so no
+	// UA prefix a longer name ("deltachat") could begin is needed.
+	// Unknown, it was drawn as the cube under the name "Delta" (Chars
+	// Whitney on Discord). The icon is delta.dev's own favicon.svg, one
+	// tone, drawn as a mask in the text colour, as the site's dark-mode
+	// style draws it white.
+	{ID: "delta", Name: "Delta", Icon: "delta"},
 	// Magpie Memory reading conversations into memories: its requests are
 	// made as memdistill.Agent, by its token and never a User-Agent, and
 	// drawn with the brain the Library's Memory tab has (the owner, 11-12)
