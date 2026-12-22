@@ -16,7 +16,7 @@ var (
 		"ID", "Name", "Was", "Gave", "Icon", "IconFrom", "Preset", "Catalog", "Website", "KeysURL", "IconURL",
 		"Hidden", "Quiet", "Tucked", "Forgot", "AccountNames",
 		"Key", "AccessKeyID", "SecretAccessKey", "SessionToken", "KeyAccessKeys", "KeyName", "Keys", "KeyProtocol", "KeyWeight", "KeyPlan",
-		"Chat", "Responses", "Anthropic", "Gemini", "GeminiFilled", "Decide", "BaseAPI", "ModelsURL", "MediaURL", "MediaAPI", "Addresses",
+		"Chat", "Responses", "Decisions", "Anthropic", "Gemini", "GeminiFilled", "Decide", "BaseAPI", "ModelsURL", "MediaURL", "MediaAPI", "Addresses",
 		"SyncLocal", // goes with the URLs: whether a loopback provider syncs at all
 		"AuthHeader", "ClientCert", "ClientKey", "ServerCA", "ServerPin", "ZhipuTeam", "Vertex",
 		"Edited", // when the user last changed it anywhere: what a sync conflict goes by

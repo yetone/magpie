@@ -25,7 +25,7 @@ func (p Provider) SkipsRedaction() bool {
 	if p.Account != nil {
 		return true // the agent's sign-in or a plugin's: its vendor is where it goes
 	}
-	for _, b := range []string{p.Chat, p.Responses, p.Anthropic, p.Gemini, p.Decide} {
+	for _, b := range []string{p.Chat, p.Responses, p.Anthropic, p.Gemini, p.Decide, p.Decisions} {
 		if b != "" {
 			return true
 		}

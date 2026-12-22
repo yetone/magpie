@@ -32,7 +32,7 @@ func (p Provider) OnThisDevice() bool {
 // local server's own docs give), with at least one set.
 func (p Provider) OnLoopback() bool {
 	n := 0
-	for _, raw := range []string{p.Chat, p.Responses, p.Anthropic, p.Gemini, p.Decide} {
+	for _, raw := range []string{p.Chat, p.Responses, p.Anthropic, p.Gemini, p.Decide, p.Decisions} {
 		raw = strings.TrimSpace(raw)
 		if raw == "" {
 			continue

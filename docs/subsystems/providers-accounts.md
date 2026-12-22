@@ -540,6 +540,35 @@ An older peer without the decision-list extension continues serving its
 other APIs but must be updated before its decisions can be discovered.
 See [`decide.go`](../../internal/provider/decide.go).
 
+An API key's provider may have a Decisions URL of its own
+(`Provider.Decisions`, #5749; shin4 asked, IceCodeNew's reference was
+ported): the base OpenAI's Decisions API is asked under, apart from its
+Chat URL, such as a relay for chat beside `https://api.openai.com/v1` for
+decisions. `normalize` gives it a scheme and drops a pasted `/decisions`
+(`decisionsBase`); Vertex has it cleared. `DecisionsBase()` is it for a key
+(not a signed-in account, a plugin, Azure, another magpie or Vertex), else
+`OpenAIBase()`, so `/v1/decisions` and `/v1/systemone`'s
+`systemOneByDecisions` ask there (`serveRetrieval`), `canDecide` takes a
+key that has one whatever its Chat host, and `OpenAIDecider` gives a
+routing classifier it as its `Decide` (`DecideVia` `ViaOpenAI`, `DecideURL`
+the base + `/decisions`, with no `/v1` added). Empty, the default and every
+provider saved before it, nothing changes: no preset fills it, so a Chat
+URL moved to a relay never leaves the key's decisions at OpenAI's host.
+The editor shows it under Advanced (`decisionsurl.js`) for an OpenAI key's
+provider (`TakesDecisions`: the openai preset, a Chat URL on
+`api.openai.com`, or one set already), the Chat URL as its placeholder,
+and Advanced opens with it set; a save that leaves it out (any other
+provider's editor) keeps it, and an empty one clears it. It is synced
+with the provider's URLs (`keyAndListFields`), counts among its own hosts
+for `InsecureTLS`, a pinned certificate, Only on this device and Send
+requests unmasked, and names the provider by host for old records
+(`rename.go`). A model's Test still asks `gpt-6-luna` through chat.
+`TestDecisionsURLNormalized`, `TestDecisionsURLNoDefault`,
+`TestDecisionsBaseOwners`, `TestDecisionsURLDecider`,
+`TestDecisionsURLAsksThere`, `TestDecisionsURLBesideRelayChat`,
+`TestDecisionsURLClassifier`, `TestProviderDecisionsURL`,
+`provider-decisions-url.test.cjs`.
+
 oMLX (#1641) and MLX-Serve are such mixed providers too: oMLX's server lists
 Clef, Clef-Flash and OpenJev among its chat models with nothing to tell them
 apart, so its decision models are the ones its `/v1/models/status` gives

@@ -151,7 +151,8 @@ func canDecide(p provider.Provider) bool {
 		return true
 	}
 	base := p.Base(provider.Chat)
-	return p.Account == nil && p.Key != "" && (provider.HostOf(base) == "api.openai.com" || catalog.VercelGateway(base))
+	// a key with a Decisions URL of its own (#5749) is asked there
+	return p.Account == nil && p.Key != "" && (p.Decisions != "" || provider.HostOf(base) == "api.openai.com" || catalog.VercelGateway(base))
 }
 
 // servesDecision is servesKind's for the Decisions API: a provider that

@@ -91,7 +91,7 @@ func pinName(u string) string { return strings.ToLower(hostnameOf(strings.TrimSp
 // MediaURL), never a models, balance or image URL elsewhere.
 func (p Provider) UncheckedHosts() []string {
 	var out []string
-	for _, u := range append([]string{p.Chat, p.Responses, p.Anthropic, p.Gemini, p.Decide, p.MediaURL}, p.Addresses...) {
+	for _, u := range append([]string{p.Chat, p.Responses, p.Anthropic, p.Gemini, p.Decide, p.Decisions, p.MediaURL}, p.Addresses...) {
 		if u != "" {
 			out = append(out, u)
 		}

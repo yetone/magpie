@@ -558,7 +558,7 @@ func renamesOf(ps []Provider, deleted []Deleted) Renames {
 		if p.Hidden {
 			continue
 		}
-		for _, u := range []string{p.Chat, p.Responses, p.Anthropic, p.Gemini, p.Decide} {
+		for _, u := range []string{p.Chat, p.Responses, p.Anthropic, p.Gemini, p.Decide, p.Decisions} {
 			h := HostOf(u)
 			// a provider's id (one stored by hand can have a dot, b.ai)
 			// is that provider's, never a host's

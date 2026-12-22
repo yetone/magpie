@@ -110,6 +110,13 @@ type Provider struct {
 	// the Anthropic base is the root (what ANTHROPIC_BASE_URL takes).
 	Chat      string `json:"chat,omitempty"`
 	Responses string `json:"responses,omitempty"`
+	// Decisions is where an API key's OpenAI Decisions API is asked
+	// (POST {Decisions}/decisions), set by the user apart from Chat's
+	// (shin4, IceCodeNew, #5749). Empty, the default and every provider
+	// saved before it, it is asked under OpenAIBase as it always was
+	// (DecisionsBase): no preset fills it, so a Chat URL moved to a relay
+	// never leaves the key's decisions at the vendor's own host.
+	Decisions string `json:"decisions,omitempty"`
 	Anthropic string `json:"anthropic,omitempty"`
 	// Gemini is the base of Google's Gemini API, or of one that answers as
 	// it does (…/v1beta): models/{model}:streamGenerateContent is asked
@@ -2544,6 +2551,20 @@ func ownNetwork(hostport string) bool {
 // and Responses'), which a base given whole is cut of (openAIBase).
 var openAIEndpoints = [...]string{"/chat/completions", "/responses"}
 
+// decisionsBase is u, a Decisions base, without the /decisions a user may
+// have pasted with it (…/v1/decisions is …/v1), so the endpoint is asked
+// once; any case, a trailing slash or none.
+func decisionsBase(u string) string {
+	t := trimBase(u)
+	const end = "/decisions"
+	if len(t) > len(end) && strings.EqualFold(t[len(t)-len(end):], end) {
+		if b := trimBase(t[:len(t)-len(end)]); hasHost(b) && HostOf(b) == HostOf(t) {
+			return b
+		}
+	}
+	return t
+}
+
 // openAIBase is u, an OpenAI base URL (Chat's or Responses'), without the
 // endpoint it was given with: …/v1/responses or …/v1/chat/completions,
 // any case, a trailing slash or none, is …/v1, which magpie asks
@@ -2697,7 +2718,7 @@ func normalize(p Provider) Provider {
 		// BaseURL, with a key), with a Google token that no other address
 		// is to be sent: the URLs of a provider put in providers.json by
 		// hand are dropped. It has one key, or none.
-		p.Chat, p.Responses, p.Anthropic, p.Gemini, p.Decide, p.MediaURL = "", "", "", "", "", ""
+		p.Chat, p.Responses, p.Decisions, p.Anthropic, p.Gemini, p.Decide, p.MediaURL = "", "", "", "", "", "", ""
 		p.Key = strings.TrimSpace(p.Key)
 		p.KeyName, p.Keys, p.KeyProtocol, p.KeyWeight, p.KeyPlan = "", nil, "", 0, ""
 		if p.Key == "" && p.Vertex != nil && p.Vertex.BaseURL != "" {
@@ -2708,7 +2729,7 @@ func normalize(p Provider) Provider {
 		}
 	}
 	p.remoteMagpieEndpoints()
-	for _, u := range []*string{&p.Chat, &p.Responses, &p.Anthropic, &p.Gemini, &p.Decide, &p.MediaURL, &p.Website, &p.KeysURL} {
+	for _, u := range []*string{&p.Chat, &p.Responses, &p.Decisions, &p.Anthropic, &p.Gemini, &p.Decide, &p.MediaURL, &p.Website, &p.KeysURL} {
 		// a scheme already there stays (WithScheme), whatever its case; one
 		// saved twice by an older editor is one again
 		*u = strings.TrimRight(WithScheme(*u, "https"), "/")
@@ -2719,6 +2740,7 @@ func normalize(p Provider) Provider {
 	// a 404, whatever was typed); and the Anthropic base is the root
 	// /v1/messages is asked at (anthropicBase)
 	p.Chat, p.Responses = openAIBase(p.Chat), openAIBase(p.Responses)
+	p.Decisions = decisionsBase(p.Decisions)
 	p.Anthropic = anthropicBase(p.Anthropic)
 	p.Gemini = GeminiBase(p.Gemini)
 	p.Decide = DecideBase(p.Decide)

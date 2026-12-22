@@ -273,6 +273,10 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 		last := i == len(tries)-1
 		call.Provider, went = c.p.ID, c.model
 		base := strings.TrimRight(c.p.OpenAIBase(), "/")
+		if _, ok := req.(*decisionRequest); ok {
+			// the Decisions URL the user gave the key, else the same base (#5749)
+			base = strings.TrimRight(c.p.DecisionsBase(), "/")
+		}
 		tried := side.try(c)
 		msg := ""
 		// asked in the vendor's own shape where it has no OpenAI-style one

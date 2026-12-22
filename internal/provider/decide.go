@@ -281,7 +281,8 @@ func openaiDecides(base string) bool {
 // (ChatGPT's backend has no Decisions route), a plugin, a remote magpie,
 // Azure, a relay that lists gpt-6-luna, and a provider with another
 // decision API of its own keep how they were asked; one whose decision
-// base the user set to api.openai.com (#4316) is p as it is. p itself is
+// base the user set to api.openai.com (#4316) is p as it is, and one with
+// a Decisions URL (#5749) is asked there whatever its Chat host. p itself is
 // unchanged, so gpt-6-luna stays a conversation model everywhere else,
 // and in groups.
 func (p Provider) OpenAIDecider(model string) (Provider, bool) {
@@ -291,12 +292,49 @@ func (p Provider) OpenAIDecider(model string) (Provider, bool) {
 	if p.Decides() {
 		return p, p.DecideVia() == ViaOpenAI
 	}
+	// the Decisions URL the user gave the key (#5749) is where
+	// /v1/decisions asks it too (DecisionsBase), whatever host Chat is on
+	if p.Decisions != "" {
+		p.Decide = p.Decisions
+		return p, true
+	}
 	base := strings.TrimRight(p.Base(Chat), "/")
 	if !openaiDecides(base) {
 		return Provider{}, false
 	}
 	p.Decide = base
 	return p, true
+}
+
+// DecisionsBase is the base p's OpenAI Decisions API is asked under
+// (/decisions after it): the Decisions URL the user set (#5749), else
+// OpenAIBase, where it was asked before there was one. A signed-in
+// account, a plugin, Azure, a remote magpie and Vertex keep their own.
+func (p Provider) DecisionsBase() string {
+	if p.Decisions != "" && p.decisionsOwn() {
+		return p.Decisions
+	}
+	return p.OpenAIBase()
+}
+
+// decisionsOwn reports whether p is a provider a Decisions URL of its own
+// is for: an API key's, not a plugin's (its fetch serves it), Azure's
+// (asked at its deployment's /openai/v1), a remote magpie's or Vertex's.
+func (p Provider) decisionsOwn() bool {
+	return p.Account == nil && !p.IsPlugin() && !p.IsRemoteMagpie() && !p.IsVertex() && !p.IsAzure()
+}
+
+// TakesDecisions reports whether p's editor shows its Decisions URL: an
+// OpenAI API key's, by its preset or its Chat URL at api.openai.com, or
+// one that has a Decisions URL set already.
+func (p Provider) TakesDecisions() bool {
+	return p.decisionsOwn() && (p.Preset == "openai" || openaiDecides(p.OpenAIBase()) || p.Decisions != "")
+}
+
+// decidesAtDecisions reports whether p's decision base is the Decisions
+// URL the user set (OpenAIDecider's): OpenAI's API, asked there as it is.
+func (p Provider) decidesAtDecisions() bool {
+	return p.Decisions != "" && strings.TrimRight(p.Decide, "/") == p.Decisions
 }
 
 // vendorDecisions are the decision models of the vendor whose decision
@@ -740,6 +778,8 @@ func (p Provider) DecideVia() string {
 	base := strings.TrimRight(p.Decide, "/")
 	u, uerr := urlmemo.Parse(base)
 	switch h := HostOf(base); {
+	case p.decidesAtDecisions():
+		return ViaOpenAI
 	case googleDecides(base):
 		return ViaGoogle
 	case openaiDecides(base):
@@ -1000,6 +1040,10 @@ func (p Provider) DecideURL(ctx context.Context) (string, error) {
 	case ViaGoogle:
 		return strings.TrimSuffix(strings.TrimRight(p.Decide, "/"), "/decisions") + "/decisions", nil
 	case ViaOpenAI:
+		if p.decidesAtDecisions() {
+			// the user's Decisions URL, as /v1/decisions asks it
+			return p.Decisions + "/decisions", nil
+		}
 		// OpenAI's API is under /v1; a base given as the bare host is too
 		base := strings.TrimSuffix(strings.TrimRight(p.Decide, "/"), "/decisions")
 		if u, err := url.Parse(base); err == nil && strings.Trim(u.Path, "/") == "" {
