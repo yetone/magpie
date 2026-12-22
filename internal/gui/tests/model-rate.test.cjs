@@ -2,7 +2,8 @@
 // A model's credit rate, as its vendor lists it, shows by the model so a
 // cheap one is picked without opening the vendor's app (01huadalang on
 // Discord: qcoder 或者 workbuddy 能不能…展示列表模型的积分消耗倍率): Qoder's
-// 0.5×, WorkBuddy's x0.03 as 0.03×, a discount's price before it struck
+// 0.5×, WorkBuddy's x0.03 as 0.03×, InkStone's 书生-A1.5 as 0.004× (not
+// "<0.01×", iwege on X), a discount's price before it struck
 // through (Qwen3.8-Flash free, 0.1× struck through; 0.2× with 0.5× struck
 // through). A small grey badge on the provider editor's model chips and in
 // an agent's model picker, its title saying it; a model with no rate has
@@ -24,6 +25,9 @@ const qoder = {
     { id: "qmodel_offpeak", name: "Qwen3.8-Max Off-Peak", on: false, rate: 0.2, rateWas: 0.5 },
     { id: "qfmodel", name: "Qwen3.8-Flash", on: false, free: true, rateWas: 0.1 },
     { id: "wb-sg", name: "Deepseek-V4.1-Flash (SG)", on: false, rate: 0.03 },
+    // InkStone's 书生-A1.5, 4 ink points a 1M tokens where 1000 is 1× (iwege
+    // on X): its three decimals show, not "<0.01×"
+    { id: "Sage-A1.5", name: "书生-A1.5", on: false, rate: 0.004 },
     { id: "plain", name: "Plain", on: false },
   ],
   chosen: [], fetched, agents: [], fallback: [], headers: {},
@@ -32,6 +36,7 @@ const qoder = {
 const options = [
   { value: "magpie/qoder/qmodel_38max", ref: "qoder/qmodel_38max", label: "Qwen3.8-Max", note: "Qoder · via magpie", group: "Qoder", rate: 0.5 },
   { value: "magpie/qoder/qfmodel", ref: "qoder/qfmodel", label: "Qwen3.8-Flash", note: "Qoder · via magpie", group: "Qoder", free: true, rateWas: 0.1 },
+  { value: "magpie/qoder/Sage-A1.5", ref: "qoder/Sage-A1.5", label: "书生-A1.5", note: "Qoder · via magpie", group: "Qoder", rate: 0.004 },
   { value: "magpie/qoder/plain", ref: "qoder/plain", label: "Plain", note: "Qoder · via magpie", group: "Qoder" },
 ];
 const agents = [{ id: "claude", name: "Claude Code", path: "/test/claude", wired: true, fields: [{ key: "model", label: "model", value: "magpie/qoder/plain", options }] }];
@@ -94,6 +99,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         ["Qwen3.8-Max Off-Peak", ["0.5×", "0.2×", w.was]],
         ["Qwen3.8-Flash", ["0.1×", "", w.free]],
         ["Deepseek-V4.1-Flash (SG)", ["", "0.03×", lang === "en" ? "costs 0.03× credits a request" : "每次请求消耗 0.03× 积分"]],
+        ["书生-A1.5", ["", "0.004×", lang === "en" ? "costs 0.004× credits a request" : "每次请求消耗 0.004× 积分"]],
         ["Plain", null],
       ]);
       // muted and small: grey, as the context badge, not the green FREE;
@@ -142,7 +148,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // the models' rows, by name (the picker's Default aside, the current
       // one shown first)
       const by = Object.fromEntries(rows.map((r) => [r[0], r.slice(1)]));
-      assert.deepEqual([by["Qwen3.8-Max"], by["Qwen3.8-Flash"], by["Plain"]], [[false, "0.5×"], [true, "0.1×"], [false, null]]);
+      assert.deepEqual([by["Qwen3.8-Max"], by["Qwen3.8-Flash"], by["书生-A1.5"], by["Plain"]], [[false, "0.5×"], [true, "0.1×"], [false, "0.004×"], [false, null]]);
       assert.equal(await list.locator("li .badge.rate").first().getAttribute("title"), w.costs);
 
       const missing = await page.evaluate(() => ["costs {rate} credits a request", "costs {rate} credits a request, {was} before the discount", "free now, {was} before the discount"].filter((k) => !I18N.zh[k]));

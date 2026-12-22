@@ -5546,7 +5546,9 @@ function freeBadge(plan, zero) {
 // client shows it (a free one's beside its FREE)
 function rateTag(rate = 0, was = 0) {
   if (!(rate > 0) && !(was > rate)) return null;
-  const times = (n) => (n < 0.01 ? "<0.01" : String(+n.toFixed(2))) + "×";
+  // three decimals, as peaktag's creditRate: InkStone's 书生-A1.5 is 0.004×
+  // and its S2.1-Flash 0.008×, which two decimals both read as "<0.01×"
+  const times = (n) => (n < 0.001 ? "<0.001" : String(+n.toFixed(3))) + "×";
   const tag = el("span", "badge rate");
   if (was > rate) tag.append(el("s", "", times(was)));
   if (rate > 0) tag.append(el("span", "", times(rate)));
