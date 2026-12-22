@@ -158,6 +158,10 @@ func snapshotted(b string) bool {
 	return i > 0 && snapshotDate(b[i+1:])
 }
 
+// Qoder's mode ids are opaque. Even a key made up entirely of digits
+// says nothing about the release in the provider's name (#11059).
+var qoderModeID = lazyre.New(`^mode-[[:xdigit:]]{32}$`)
+
 // stamps are the dates and release numbers in a model's id that tell it
 // from the model's other releases: a run of four or more digits after the
 // id's first word (deepseek-v4.1-flash-1214's 1214, Ark's 261017,
@@ -165,7 +169,7 @@ func snapshotted(b string) bool {
 // and OpenAI's dashed date as one (gpt-4o-2024-08-06's 20240806). A
 // version's dots (v4.1), a size (30b) and a window mark ([1m]) are none.
 func stamps(id string) []string {
-	if !hasRun4(id) {
+	if !hasRun4(id) || qoderModeID.MatchString(id) {
 		return nil // most ids: nothing to cut up
 	}
 	b, _ := unmarked(bareID(id))
@@ -282,7 +286,7 @@ func hasRun4(s string) bool {
 // qwen3.5-plus-02-15, "Qwen3.5 Plus 2026-02-15"). A version (V4.1), a
 // size (235B) and any other number stand.
 func overdated(id, name string) (string, bool) {
-	if !hasRun4(name) {
+	if !hasRun4(name) || qoderModeID.MatchString(id) {
 		return "", false
 	}
 	var own []byte

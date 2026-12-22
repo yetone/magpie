@@ -220,6 +220,10 @@ func TestNoNameSaysAReleaseItsIDDoesnt(t *testing.T) {
 // What overdated cuts from a name: only a release the id doesn't say.
 func TestOverdated(t *testing.T) {
 	for _, c := range []struct{ id, name, want string }{
+		{"mode-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "Flash 1214", ""},
+		{"mode-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "Flash 1214", "Flash"},
+		{"mode-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaag", "Flash 1214", "Flash"},
+		{"mode-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "Flash 1214", "Flash"},
 		{"deepseek-v4.1-flash", "DeepSeek V4.1 Flash 1017", "DeepSeek V4.1 Flash"},
 		{"deepseek-v4.1-flash-fast", "DeepSeek V4.1 Flash 1017 Fast", "DeepSeek V4.1 Flash Fast"},
 		{"deepseek-v4.1-flash-1017", "DeepSeek V4.1 Flash 1214", "DeepSeek V4.1 Flash"},
@@ -290,5 +294,27 @@ func TestStampsAndCarries(t *testing.T) {
 		if got := carries(c.name, []string{c.stamp}); got != c.want {
 			t.Errorf("carries(%q, %s) = %v, want %v", c.name, c.stamp, got, c.want)
 		}
+	}
+}
+
+func TestNamedKeepsQoderReleases(t *testing.T) {
+	useReleasesCatalog(t)
+	a := Model{ID: "mode-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Name: "Deepseek-V4.1-Flash-1214"}
+	b := Model{ID: "mode-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Name: "Deepseek-V4.1-Flash-1017"}
+	for _, in := range [][]Model{
+		{a}, {b}, {a, b}, {b, a},
+		{{ID: "mode-1a2b1c4deeeeeeeeeeeeeeeeeeeeeeee", Name: a.Name}},
+		{{ID: "mode-12345678901234567890123456789012", Name: a.Name}},
+	} {
+		got := Named(in)
+		for i, m := range in {
+			if got[i].ID != m.ID || got[i].Name != m.Name {
+				t.Errorf("Named(%d models)[%d] = %q %q, want %q %q", len(in), i, got[i].ID, got[i].Name, m.ID, m.Name)
+			}
+		}
+	}
+	got := Named([]Model{a, {ID: b.ID, Name: a.Name}})
+	if got[0].Name != a.ID || got[1].Name != b.ID {
+		t.Errorf("shared name: got %q and %q, want both ids", got[0].Name, got[1].Name)
 	}
 }

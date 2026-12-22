@@ -31,10 +31,14 @@ func TestProviderModelsSayTheirMaker(t *testing.T) {
 		{ID: "Qwen3.8-Max"},
 		{ID: "glm-plan", Name: "GLM-5.3"},
 		{ID: "llama-4-maverick"},
+		// two releases under Qoder's opaque ids, apart by their names (#11059)
+		{ID: "mode-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Name: "Deepseek-V4.1-Flash-1214"},
+		{ID: "mode-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Name: "Deepseek-V4.1-Flash-1017"},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]string{
+		"mode-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "deepseek-color", "mode-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "deepseek-color",
 		"gpt-6.1": "openai", "claude-opus-5-5": "claude-color", "us.anthropic.claude-sonnet-4-5-20250929-v1:0": "claude-color",
 		"global.zai.glm-5.4":     "zhipu-color",
 		"deepseek/deepseek-v4.1": "deepseek-color", "Qwen3.8-Max": "qwen-color", "glm-plan": "zhipu-color", "llama-4-maverick": "",
