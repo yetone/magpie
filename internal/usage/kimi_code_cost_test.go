@@ -180,6 +180,10 @@ func TestKimiCodeSessionCost(t *testing.T) {
 			prices: map[string]settings.ModelPrice{"kimi-code-cn/k3-256k": set(1, 4, 0.1), UnknownProvider + "/*": set(5, 5, 5)},
 			model:  "kimi-code/k3-256k", priced: true, want: at(5, 5, 5)},
 		{name: "K2.8 Preview", saved: []string{"kimi-code-cn"}, model: "kimi-code/kimi-for-coding"},
+		// WestLinkin on X: K3.2 Flash, at Kimi's published price
+		{name: "K3.2 Flash at a membership", saved: []string{"kimi-code-cn"},
+			model: "kimi-code-cn/k3.2-flash", priced: true, want: at(0.30, 1.20, 0.006)},
+		{name: "K3.2 Flash with no membership added", model: "kimi-code/k3.2-flash", priced: true, want: at(0.30, 1.20, 0.006)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			now := time.Now().Add(-time.Hour)

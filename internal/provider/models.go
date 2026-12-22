@@ -3245,7 +3245,7 @@ func (c priceCats) priceNames(dst []string, model string) []string {
 	}
 	names := pricedNamesTo(dst, model)
 	if c.kimi {
-		if id, ok := kimiCodeAPI[strings.ToLower(strings.TrimSpace(model))]; ok {
+		if id, ok := kimiCodeAPIOf(strings.ToLower(strings.TrimSpace(model))); ok {
 			names = append(names, id)
 		}
 	}
@@ -3564,13 +3564,35 @@ func (p Provider) kimiCodeMember() bool {
 // $0.30 cached; kimi-k3.1-pro $2, $10, $0.20; kimi-k3.1-pro-highspeed
 // $4, $20, $0.20; kimi-k2.7-code-highspeed $1.90, $8, $0.38).
 // kimi-for-coding is "K2.8 Preview", which the API doesn't sell, so it has
-// no API price and stays unpriced.
+// no API price and stays unpriced. These are the ids the API names
+// otherwise than "kimi-" and the plan's id; every other k<version> id is
+// that (kimiCodeAPIOf).
 var kimiCodeAPI = map[string]string{
 	"k3":                        "kimi-k3",
 	"k3-256k":                   "kimi-k3",
 	"k3.1-pro":                  "kimi-k3.1-pro",
 	"k3.1-pro-highspeed":        "kimi-k3.1-pro-highspeed",
 	"kimi-for-coding-highspeed": "kimi-k2.7-code-highspeed",
+}
+
+// kimiCodeAPIOf is the Kimi API model a Kimi Code model id is: the one
+// kimiCodeAPI names, else, for a k<version> id, "kimi-" and the id, as
+// Kimi names each of its plan's models on the API (k3.2-flash, added
+// 2026-12-22, is the API's kimi-k3.2-flash: Kimi Code's model list
+// https://www.kimi.com/code/docs/en/kimi-code/models.html and the API's
+// pricing page https://platform.kimi.ai/docs/pricing/chat-k3 both list it
+// as K3.2 Flash), so a model Kimi Code adds is priced as the API's of
+// that name the day it is listed (WestLinkin on X: K3.2 Flash had no
+// price). id is lower case. kimi-for-coding is no k<version> id, and the
+// API sells no K2.8 Preview: false.
+func kimiCodeAPIOf(id string) (string, bool) {
+	if api, ok := kimiCodeAPI[id]; ok {
+		return api, true
+	}
+	if len(id) > 1 && id[0] == 'k' && id[1] >= '0' && id[1] <= '9' && !strings.Contains(id, "/") {
+		return "kimi-" + id, true
+	}
+	return "", false
 }
 
 // MakerPrice is a model's list price as the first vendor among the presets
@@ -3724,7 +3746,7 @@ func KimiCodeSessionPrice(s settings.Settings, model string) (catalog.Price, boo
 			return pr, true, p.RateWindowsForModel(id)
 		}
 	}
-	if api, ok := kimiCodeAPI[strings.ToLower(id)]; ok {
+	if api, ok := kimiCodeAPIOf(strings.ToLower(id)); ok {
 		if pr, ok := makerListPrice(api); ok {
 			return pr, true, nil
 		}
@@ -3773,7 +3795,39 @@ func makerListPrice(m string) (catalog.Price, bool) {
 	if pr, ok := catalog.MakerPriced(makerPriceCatalogs(), m); ok {
 		return pr, true
 	}
-	return catalog.PricedBy(makerPriceCatalogs(), m)
+	if pr, ok := catalog.PricedBy(makerPriceCatalogs(), m); ok {
+		return pr, true
+	}
+	return publishedPrice(m)
+}
+
+// publishedPrices are list prices a maker publishes for a model models.dev
+// doesn't list yet, by its SameModel key: what a call on it costs until
+// models.dev lists it, whose price then stands (makerListPrice asks the
+// catalogs first). Each is the vendor's own page, read on the day given;
+// one goes when models.dev's maker catalog prices the model.
+var publishedPrices = map[string]catalog.Price{
+	// Kimi K3.2 Flash (WestLinkin on X, 2026-12-22): Kimi Code's plans
+	// list k3.2-flash (models.dev's kimi-code-plan-global and -cn, at the
+	// plan's $0), its API's moonshotai catalogs don't list it yet. Kimi's
+	// pricing page lists kimi-k3.2-flash (read 2026-12-22), per 1M tokens:
+	//   https://platform.kimi.ai/docs/pricing/chat-k3: $0.30 input,
+	//     $1.20 output, $0.006 cached input, $0.30 5-minute cache write,
+	//     $0.60 1-hour cache write;
+	//   https://platform.kimi.com/docs/pricing/chat-k3: ¥2.00 input,
+	//     ¥8.00 output, ¥0.04 cached input, ¥2.00 and ¥4.00 cache writes.
+	// The page says the API doesn't sell it yet ("isn't available on the
+	// Kimi API Platform yet", sales only); a Kimi Code membership's call is
+	// priced at it all the same, as the plan's other models are at theirs
+	// (kimiCodeAPIOf). Dollars, as magpie prices Kimi (China) too.
+	catalog.SameModel("kimi-k3.2-flash"): {Input: 0.30, Output: 1.20, CacheRead: 0.006, CacheWrite: 0.30, CacheWrite1h: 0.60},
+}
+
+// publishedPrice is m's price in publishedPrices, by any spelling
+// (SameModel: kimi-k3-2-flash, moonshotai/kimi-k3.2-flash).
+func publishedPrice(m string) (catalog.Price, bool) {
+	pr, ok := publishedPrices[catalog.SameModel(m)]
+	return pr, ok
 }
 
 // SamePriceIn is the maker's list price of the model the user said
@@ -4579,7 +4633,7 @@ func PricedNameFor(providerID, model string) string {
 		return model // free, not priced as another model (codexReviewFree)
 	}
 	if ok && p.kimiCodeMember() {
-		if id, ok := kimiCodeAPI[strings.ToLower(strings.TrimSpace(model))]; ok {
+		if id, ok := kimiCodeAPIOf(strings.ToLower(strings.TrimSpace(model))); ok {
 			return id
 		}
 	}

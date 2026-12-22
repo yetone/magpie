@@ -129,3 +129,77 @@ func TestKimiCodeListPrice(t *testing.T) {
 		t.Errorf("PricedNameFor(codex, codex-auto-review) = %q", got)
 	}
 }
+
+// WestLinkin on X (2026-12-22): Kimi Code added K3.2 Flash (k3.2-flash),
+// and magpie had no price for it. Kimi Code's other models are priced as
+// the Kimi API model each is, and kimiCodeAPI named only the five it knew
+// on 11-01; models.dev's moonshotai doesn't list kimi-k3.2-flash yet. Now a
+// k<version> id is the API's kimi-<id>, and kimi-k3.2-flash is at the
+// price Kimi's pricing page lists ($0.30 in, $1.20 out, $0.006 cached,
+// $0.30 and $0.60 cache writes) by any spelling, at Kimi Code, at the
+// Kimi API and with no provider. kimi-for-coding stays unpriced, and a
+// relay's own k3.2-flash isn't taken for Kimi's.
+func TestKimiCodeK32FlashPrice(t *testing.T) {
+	useKimiCodeCatalog(t)
+	flash := catalog.Price{Input: 0.30, Output: 1.20, CacheRead: 0.006, CacheWrite: 0.30, CacheWrite1h: 0.60}
+	for _, preset := range []string{"kimi-code", "kimi-code-cn"} {
+		p, err := FromPreset(preset)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, model := range []string{"k3.2-flash", "K3.2-Flash"} {
+			if pr, ok := p.ListPrice(model); !ok || !pr.Same(flash) {
+				t.Errorf("%s %s: %+v %v, want %+v", preset, model, pr, ok, flash)
+			}
+		}
+		if pr, ok := p.ListPrice("kimi-for-coding"); ok {
+			t.Errorf("%s kimi-for-coding priced at %+v", preset, pr)
+		}
+	}
+	for _, preset := range []string{"moonshot", "moonshot-cn"} {
+		p, _ := FromPreset(preset)
+		if pr, ok := p.ListPrice("kimi-k3.2-flash"); !ok || !pr.Same(flash) {
+			t.Errorf("%s kimi-k3.2-flash: %+v %v", preset, pr, ok)
+		}
+	}
+	for _, m := range []string{"kimi-k3.2-flash", "moonshotai/kimi-k3.2-flash", "kimi-k3-2-flash", "kimi-k3-2-flash-261222"} {
+		if pr, ok := MakerPrice(m); !ok || !pr.Same(flash) {
+			t.Errorf("MakerPrice(%s) = %+v %v", m, pr, ok)
+		}
+	}
+	// another model's name around it is not it
+	for _, m := range []string{"kimi-k3.2-flash-free", "kimi-k3.2", "kimi-k3", "k3.2-flash"} {
+		if pr, ok := MakerPrice(m); ok && pr.Same(flash) {
+			t.Errorf("MakerPrice(%s) took K3.2 Flash's price", m)
+		}
+	}
+	for id, want := range map[string]string{"k3.2-flash": "kimi-k3.2-flash", "k3.3-pro-highspeed": "kimi-k3.3-pro-highspeed",
+		"k3": "kimi-k3", "k3-256k": "kimi-k3", "kimi-for-coding-highspeed": "kimi-k2.7-code-highspeed"} {
+		if got, ok := kimiCodeAPIOf(id); !ok || got != want {
+			t.Errorf("kimiCodeAPIOf(%s) = %q %v, want %q", id, got, ok, want)
+		}
+	}
+	for _, id := range []string{"kimi-for-coding", "k", "kx-1", "moonshotai/k3"} {
+		if got, ok := kimiCodeAPIOf(id); ok {
+			t.Errorf("kimiCodeAPIOf(%s) = %q", id, got)
+		}
+	}
+	kc, _ := FromPreset("kimi-code-cn")
+	kc.Key = "sk-test"
+	if err := Save(kc); err != nil {
+		t.Fatal(err)
+	}
+	if got := PricedNameFor("kimi-code-cn", "k3.2-flash"); got != "kimi-k3.2-flash" {
+		t.Errorf("PricedNameFor(kimi-code-cn, k3.2-flash) = %q", got)
+	}
+	relay := Provider{ID: "relay", Name: "Relay", Key: "sk-test", Chat: "https://relay.example/v1", Catalog: "freebie"}
+	if err := Save(relay); err != nil {
+		t.Fatal(err)
+	}
+	if got := PricedNameFor("relay", "k3.2-flash"); got != "k3.2-flash" {
+		t.Errorf("PricedNameFor(relay, k3.2-flash) = %q", got)
+	}
+	if pr, ok := relay.ListPrice("k3.2-flash"); ok {
+		t.Errorf("relay k3.2-flash priced at %+v: the alias is Kimi Code's alone", pr)
+	}
+}
