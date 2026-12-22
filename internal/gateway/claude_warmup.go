@@ -224,6 +224,9 @@ func claudeUsage(ctx context.Context, configDir string) (string, error) {
 		return "", err
 	}
 	cmd.Env = binary.env(env, configDir)
+	if binary.wsl == nil {
+		cmd.Env = usageApart(cmd.Env, filepath.Join(tmp, "config"))
+	}
 	var out, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &stderr
 	runErr := runClaudeTree(ctx, cmd, "a Claude Code /usage read")
@@ -245,6 +248,34 @@ func claudeUsage(ctx context.Context, configDir string) (string, error) {
 		return "", runErr
 	}
 	return "", errors.New("Claude Code: " + clip(msg))
+}
+
+// usageApart is env for a /usage read of the account Claude Code is
+// signed in to by default (no CLAUDE_CONFIG_DIR or
+// CLAUDE_SECURESTORAGE_CONFIG_DIR in env), run with dir, empty, as its
+// config directory and its sign-in still read where it is kept (an empty
+// CLAUDE_SECURESTORAGE_CONFIG_DIR is the default ~/.claude, under the same
+// keychain item). Claude Code 2.1.332's -p /usage also draws "What's
+// contributing to your usage?" by reading, whole, every session
+// transcript under the config directory's projects/ written in the last
+// seven days, with no cache: ~30s of CPU and 360MB on a test Mac with 48GB
+// of them, every 5 to 15 minutes while Claude Code is used. magpie reads
+// only the windows above it (parseClaudeUsage, which that section once
+// misread, #4995), and those are the same read apart: the plan's windows
+// and usage_report come from the usage endpoint, with the same token. A
+// saved account's folder (inClaudeDir) and a directory the user set are
+// left as they are: magpie's own keep no transcripts, and Claude Code's
+// keychain item for one the user named is keyed by how it resolves it.
+func usageApart(env []string, dir string) []string {
+	for _, e := range env {
+		if k, _, _ := strings.Cut(e, "="); k == "CLAUDE_CONFIG_DIR" || k == "CLAUDE_SECURESTORAGE_CONFIG_DIR" {
+			return env
+		}
+	}
+	if os.Mkdir(dir, 0o700) != nil {
+		return env
+	}
+	return append(slices.Clip(env), "CLAUDE_CONFIG_DIR="+dir, "CLAUDE_SECURESTORAGE_CONFIG_DIR=")
 }
 
 // claudeExtraUsage is what the gateway adds under -p /usage's text from
