@@ -1,9 +1,10 @@
 package gateway
 
 import (
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // Reads that go through another shell: ssh's remote command, cmd.exe's /c
@@ -191,7 +192,7 @@ func cmdRetrieval(words []string, depth int) bool {
 
 // quietRedirect is a redirect that writes no file: errors onto the
 // output, or either to nowhere.
-var quietRedirect = regexp.MustCompile(`(?i)([0-9*]?>&1|[0-9*]?>\s*(?:\$null|nul))([\s;|&"']|$)`)
+var quietRedirect = lazyre.New(`(?i)([0-9*]?>&1|[0-9*]?>\s*(?:\$null|nul))([\s;|&"']|$)`)
 
 func dropQuietRedirects(s string) string { return quietRedirect.ReplaceAllString(s, " ${2}") }
 
@@ -235,7 +236,7 @@ var psReads = []string{
 // psPreludes are the settings a script sets before it reads, to what.
 var (
 	psPreludes  = []string{"[console]::outputencoding", "[console]::inputencoding", "$outputencoding", "$progresspreference", "$erroractionpreference", "$warningpreference"}
-	psStatic    = regexp.MustCompile(`^\[[a-z0-9_.]+\]::[a-z0-9_]+$`)
+	psStatic    = lazyre.New(`^\[[a-z0-9_.]+\]::[a-z0-9_]+$`)
 	psSplitter  = strings.NewReplacer("&&", ";", "||", ";", "|", ";", "\n", ";", "\r", ";", `"`, " ", "'", " ", "&", " & ", "=", " = ")
 	psCallsOnly = []string{".exe", ".cmd", ".bat", ".com"}
 )
