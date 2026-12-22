@@ -3219,7 +3219,17 @@ group carries a change onto each of its keys, so an action `groupShared`
 lists on a key whose group has another such key, and `add-key` or
 `group-key` into such a group, is 403 too (the caller's own key aside):
 else setting a plain key's models, limits or masking would set the
-managing key's (`TestAdminAPILeavesKeptKeysOfAGroup`). The route is in `readOnlyRefused`, so a read-only key never reaches
+managing key's (`TestAdminAPILeavesKeptKeysOfAGroup`). A provider action
+lays its body over the saved provider it names (`id`, `copyOf`, `from`),
+a blank key keeping the saved one, so a body that changes where that
+provider's requests go (a URL, `base`, headers, `authHeader`, proxy,
+addresses, certificates, type, …) is 403 (`adminKeepsWhereKeysGo`): else a
+save, test, list, models, detect or balance at the caller's own host would
+send it the saved key the API never tells. Only the fields in
+`adminProviderFree` (name, icon, a key of the caller's, models, routing
+among its keys, limits, retries, prices, the actions' own parameters) may
+differ from the saved value; a field added later is held until listed
+(`TestAdminAPIKeepsWhereSavedKeysGo`). The route is in `readOnlyRefused`, so a read-only key never reaches
 it. The handlers are built with no window, so a sign-in opens no browser.
 Routing Groups go to `/api/groups` (`adminGroupActions`; `found` and `skip`
 are left out, as they set this computer's agents), with

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -133,6 +134,9 @@ func adminAPI() http.Handler {
 				return
 			}
 			if strings.HasPrefix(ar.pattern, "POST /gateway-keys/") && !adminMayChangeKey(w, r) {
+				return
+			}
+			if ar.pattern == "POST /provider/{action}" && !adminKeepsWhereKeysGo(w, r) {
 				return
 			}
 			to := r.URL.Path
@@ -391,4 +395,158 @@ func adminError(w http.ResponseWriter, status int, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
+
+// adminKeepsWhereKeysGo refuses, with 403, a provider action through the
+// API that would send a saved provider's keys somewhere it doesn't send
+// them. Every provider action takes the saved provider the body names
+// (id, a copy's copyOf, detect's from) with the body's fields laid over
+// it, a blank key keeping the saved one: so a save with a Chat URL of the
+// caller's, or a test, list, models, detect or balance asked at one,
+// would hand the caller the user's key, which the API never tells
+// ("key" is not one of its actions). A field of the body is let through
+// when it is in adminProviderFree (names, models, limits and the
+// actions' own parameters, which send nothing elsewhere) or when it is
+// what the saved provider has; any other (a URL, header, proxy,
+// certificate, address, type, …, and a field added later) is 403. Names
+// are matched as encoding/json matches them, without case. A body naming
+// no saved provider is a new one with no saved keys, and goes through.
+// The body is read and put back for the handler.
+func adminKeepsWhereKeysGo(w http.ResponseWriter, r *http.Request) bool {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		adminError(w, http.StatusBadRequest, err.Error())
+		return false
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	var raw map[string]json.RawMessage
+	if json.Unmarshal(body, &raw) != nil {
+		return true // the handler refuses it the same way
+	}
+	in := map[string]json.RawMessage{}
+	for k, v := range raw {
+		lk := strings.ToLower(k)
+		if _, twice := in[lk]; twice {
+			adminError(w, http.StatusBadRequest, "the field "+strconv.Quote(lk)+" is given twice")
+			return false
+		}
+		in[lk] = v
+	}
+	var saved []map[string]any
+	for _, name := range []string{"id", "copyof", "from"} {
+		var id string
+		if json.Unmarshal(in[name], &id) != nil || strings.TrimSpace(id) == "" {
+			continue
+		}
+		p, err := provider.Find(strings.TrimSpace(id))
+		if err != nil || p == nil {
+			continue
+		}
+		low, ok := adminProviderFields(p)
+		if !ok {
+			adminError(w, http.StatusServiceUnavailable, "magpie couldn't read the provider "+strconv.Quote(id))
+			return false
+		}
+		saved = append(saved, low)
+	}
+	if len(saved) == 0 {
+		return true
+	}
+	for k, v := range in {
+		if adminProviderFree[k] {
+			continue
+		}
+		var got any
+		if json.Unmarshal(v, &got) != nil {
+			return true // the handler refuses it the same way
+		}
+		for _, old := range saved {
+			if was, ok := old[k]; ok && reflect.DeepEqual(was, got) || !ok && adminZero(got) {
+				continue
+			}
+			adminError(w, http.StatusForbidden, "the management API doesn't change a saved provider's "+strconv.Quote(k)+
+				", as its saved keys would be sent with it: change it in the app or with `magpie provider`")
+			return false
+		}
+	}
+	return true
+}
+
+// adminProviderFields is a saved provider as JSON, its field names
+// lower-cased.
+func adminProviderFields(p *provider.Provider) (map[string]any, bool) {
+	b, err := json.Marshal(p)
+	if err != nil {
+		return nil, false
+	}
+	var m map[string]any
+	if json.Unmarshal(b, &m) != nil {
+		return nil, false
+	}
+	low := make(map[string]any, len(m))
+	for k, v := range m {
+		low[strings.ToLower(k)] = v
+	}
+	return low, true
+}
+
+// adminZero is whether a JSON value says nothing: null, "", false, 0, []
+// or {}, as a field the saved provider leaves out (omitempty) reads.
+func adminZero(v any) bool {
+	switch v := v.(type) {
+	case nil:
+		return true
+	case string:
+		return v == ""
+	case bool:
+		return !v
+	case float64:
+		return v == 0
+	case []any:
+		return len(v) == 0
+	case map[string]any:
+		return len(v) == 0
+	}
+	return false
+}
+
+// adminProviderFree are the provider actions' fields, lower-cased, that
+// change nothing about where a provider's requests go or what goes with
+// them: which provider, its name and picture, a key of the caller's own,
+// its models and their settings, routing among its keys, limits, retries
+// and rests, prices and spend, how a reply is read, dropping a saved
+// secret, and the actions' own parameters. Any field not listed must be
+// what the saved provider has (adminKeepsWhereKeysGo).
+var adminProviderFree = map[string]bool{
+	"id": true, "copyof": true, "from": true, "new": true, "first": true,
+	"name": true, "icon": true, "iconfrom": true, "key": true, "keyname": true,
+	"keyweight": true, "keyplan": true,
+
+	"models": true, "model": true, "modelname": true, "efforts": true, "images": true,
+	"modelprefs": true, "outputs": true, "compacts": true, "detectmodels": true,
+	"picked": true, "allow": true, "offered": true, "alias": true, "typed": true,
+	"nomodels": true, "bestinfamily": true, "freeonly": true, "listoff": true,
+	"fallback": true, "accountmodels": true, "accountmodelsall": true,
+
+	"routing": true, "affinity": true, "sink": true, "usefirst": true, "nostandin": true,
+	"accountorder": true, "accountweights": true, "accountconcurrency": true,
+	"account": true, "agent": true, "allkeys": true, "weight": true,
+
+	"maxconcurrency": true, "maxaccounts": true, "queuelimit": true, "queuewait": true,
+	"noqueue": true, "firsttoken": true, "maxrpm": true, "maxsessions": true,
+	"maximages": true, "imageside": true, "limit": true, "ratewindows": true,
+	"limitrestoff": true, "limitrestcap": true, "retryinplaceoff": true,
+	"retrycount": true, "retrycodes": true, "passcodes": true, "restcap": true,
+	"quotarest": true, "quotaresetat": true, "hours": true,
+
+	"pricerate": true, "topuprate": true, "ratereadhours": true, "countfree": true,
+	"billing": true, "cap": true, "window": true, "windows": true, "amount": true,
+	"spend": true, "period": true, "tokens": true, "balance": true, "currency": true, "refill": true,
+	"expiring": true, "nobalanceprobe": true,
+
+	"streamoff": true, "streamonly": true, "passerrors": true, "replayreasoning": true,
+	"nativecompaction": true, "imagefilesoff": true, "flex": true,
+	"clearbalancetoken": true, "clearaccesskey": true, "clearsessiontoken": true,
+
+	"test": true, "every": true, "as": true, "run": true, "remove": true,
 }
