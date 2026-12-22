@@ -53,6 +53,25 @@ func SummariesWhere(p Period, f Filter) (Summary, Summary) {
 	})
 }
 
+// ownCallsIn is ownCalls of a slice the caller owns, as sessions.Calls
+// hands back: the calls through the gateway are dropped where they lie.
+// A copy of the rest was another slice the size of the period's calls,
+// live beside cs while it was made: ~435MB on an All page's first read
+// on a test Mac's history.
+func ownCallsIn(cs []sessions.Call) []sessions.Call {
+	n := 0
+	for i := range cs {
+		if !viaGateway(cs[i]) {
+			if n != i {
+				cs[n] = cs[i]
+			}
+			n++
+		}
+	}
+	clear(cs[n:]) // the strings of the calls dropped
+	return cs[:n]
+}
+
 // directRows are the rows of LedgerOfAt(p, Filter{}, now) that Direct sums,
 // the calls the agents' session files record that the gateway did not see,
 // worked out without the rest: the gateway's own calls are only matched
@@ -77,11 +96,13 @@ func SummarizeAllTopIn(p Period, n int, zone *time.Location) Summary {
 func directRowsEach(p Period, now time.Time, yield func([]Row)) {
 	readCleared()
 	since, until := p.Since(now), p.Until(now)
-	reader := LogCalls
-	if reader == nil {
-		reader = sessions.Calls
+	var logs []sessions.Call
+	if LogCalls != nil { // a test's calls, which it may keep
+		logs = ownCalls(LogCalls(since))
+	} else {
+		logs = ownCallsIn(sessions.Calls(since))
 	}
-	logs, others := ownCalls(reader(since)), sharedRecords(since)
+	others := sharedRecords(since)
 	matched := map[int]bool{}
 	actors := map[int]string{}
 	_, _, compactions := duplicateCodexCalls(logs)
@@ -191,11 +212,14 @@ func directEach(p Period, now time.Time, each func(yield func([]Row))) Summary {
 	s.Period = p.shown()
 	until := p.Until(now)
 	agents, models, accounts, sessions := map[string]*Group{}, map[string]*Group{}, map[string]*Group{}, map[string]*Group{}
-	put := func(m map[string]*Group, k string, g Group, r Row) {
+	// each row counted once, and its sum added to its groups' in place,
+	// as mergeDirectEach's
+	own := ownRates{}
+	put := func(m map[string]*Group, k string, g Group, d *Totals) {
 		if m[k] == nil {
 			m[k] = &g
 		}
-		m[k].addRow(r)
+		own.plus(&m[k].Totals, d)
 	}
 	alias := provider.UsageAlias() // each row priced by its own id already
 	each(func(rows []Row) {
@@ -203,22 +227,25 @@ func directEach(p Period, now time.Time, each func(yield func([]Row))) Summary {
 			if r.Source != "log" || r.IsRejected() || r.Time.Before(s.Since) || after(until, r.Time) {
 				continue
 			}
-			s.Totals.addRow(r)
+			var d Totals
+			d.addRow(r)
+			own.plus(&s.Totals, &d)
 			id := ReportedAs(r.Agent)
-			put(agents, id, Group{ID: id}, r)
+			put(agents, id, Group{ID: id}, &d)
 			if a := agents[id]; r.Time.After(a.Last) {
 				a.Last = r.Time
 			}
 			key, model := pickedKey(r.Provider, r.Model, r.Served, alias)
-			put(models, key, Group{ID: key, Provider: r.Provider, Model: model}, r)
+			put(models, key, Group{ID: key, Provider: r.Provider, Model: model}, &d)
 			if who := r.Account(); who != "" {
-				put(accounts, r.Provider+"@"+who, Group{ID: r.Provider + "@" + who, Provider: r.Provider, Account: who}, r)
+				put(accounts, r.Provider+"@"+who, Group{ID: r.Provider + "@" + who, Provider: r.Provider, Account: who}, &d)
 			}
 			if r.Session != "" {
-				put(sessions, id+"|"+r.Session, Group{ID: r.Session, Agent: id}, r)
+				put(sessions, id+"|"+r.Session, Group{ID: r.Session, Agent: id}, &d)
 			}
 		}
 	})
+	own.done()
 	list := func(m map[string]*Group) []Group {
 		gs := []Group{}
 		for _, g := range m {
@@ -287,9 +314,14 @@ func mergeDirectEach(gw Summary, p Period, now time.Time, each func(yield func([
 		cp := g
 		sessions[cp.Agent+"|"+cp.ID] = &cp
 	}
+	// a row is counted once (addRow), and its sum added to each group it is
+	// in, their Rates counted in place: each group's addRow made the group
+	// a new Rates for every row, its histograms copied (~0.8GB on an All
+	// page's first read on a test Mac's history)
+	own := ownRates{}
 	// a Group is made only for a key not seen yet: taking g's address made
 	// one on the heap for every row and every list
-	put := func(m map[string]*Group, k string, g Group, r Row) bool {
+	put := func(m map[string]*Group, k string, g Group, d *Totals) bool {
 		p := m[k]
 		added := p == nil
 		if added {
@@ -297,7 +329,7 @@ func mergeDirectEach(gw Summary, p Period, now time.Time, each func(yield func([
 			*p = g
 			m[k] = p
 		}
-		p.addRow(r)
+		own.plus(&p.Totals, d)
 		return added
 	}
 
@@ -306,7 +338,7 @@ func mergeDirectEach(gw Summary, p Period, now time.Time, each func(yield func([
 	// the account and session keys are built in kb and looked up as they are
 	// (m[string(kb)] makes no string); one is kept only for a new key
 	var kb []byte
-	putKey := func(m map[string]*Group, a string, sep byte, b string, r *Row, g Group) bool {
+	putKey := func(m map[string]*Group, a string, sep byte, b string, d *Totals, g Group) bool {
 		kb = append(append(append(kb[:0], a...), sep), b...)
 		p := m[string(kb)]
 		added := p == nil
@@ -319,7 +351,7 @@ func mergeDirectEach(gw Summary, p Period, now time.Time, each func(yield func([
 			*p = g
 			m[k] = p
 		}
-		p.addRow(*r)
+		own.plus(&p.Totals, d)
 		return added
 	}
 	each(func(rows []Row) {
@@ -332,29 +364,31 @@ func mergeDirectEach(gw Summary, p Period, now time.Time, each func(yield func([
 			if firstDirect.IsZero() || r.Time.Before(firstDirect) {
 				firstDirect = r.Time
 			}
-			s.Totals.addRow(r)
+			var d Totals
+			d.addRow(r)
+			own.plus(&s.Totals, &d)
 			t := r.Time.In(loc)
 			if all {
-				d := int32(t.Year())<<9 | int32(t.Month())<<5 | int32(t.Day())
-				if days[d] == nil {
-					days[d] = &Totals{}
+				day := int32(t.Year())<<9 | int32(t.Month())<<5 | int32(t.Day())
+				if days[day] == nil {
+					days[day] = &Totals{}
 				}
-				days[d].addRow(r)
+				own.plus(days[day], &d)
 			} else if i := bucketIndex(s.Bucket, s.Since, t); i >= 0 && i < len(s.Series) {
-				s.Series[i].Totals.addRow(r)
+				own.plus(&s.Series[i].Totals, &d)
 			}
 			id := ReportedAs(r.Agent)
-			put(agents, id, Group{ID: id}, r)
+			put(agents, id, Group{ID: id}, &d)
 			if a := agents[id]; r.Time.After(a.Last) {
 				a.Last = r.Time
 			}
 			key, model := pickedKey(r.Provider, r.Model, r.Served, alias)
-			put(models, key, Group{ID: key, Provider: r.Provider, Model: model}, r)
+			put(models, key, Group{ID: key, Provider: r.Provider, Model: model}, &d)
 			if who := r.Account(); who != "" {
-				putKey(accounts, r.Provider, '@', who, &r, Group{Provider: r.Provider, Account: who})
+				putKey(accounts, r.Provider, '@', who, &d, Group{Provider: r.Provider, Account: who})
 			}
 			if r.Session != "" {
-				if putKey(sessions, id, '|', r.Session, &r, Group{ID: r.Session, Agent: id}) {
+				if putKey(sessions, id, '|', r.Session, &d, Group{ID: r.Session, Agent: id}) {
 					extraSessions++
 				}
 			}
@@ -363,6 +397,7 @@ func mergeDirectEach(gw Summary, p Period, now time.Time, each func(yield func([
 	if !some {
 		return gw
 	}
+	own.done()
 	if all {
 		if !firstDirect.IsZero() && (gw.Calls == 0 || firstDirect.In(loc).Before(gw.Since)) {
 			since, bucket, pts := timeline(All, now, firstDirect)

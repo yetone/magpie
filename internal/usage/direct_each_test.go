@@ -169,6 +169,149 @@ func TestDirectLedgerEachHoldsAChunk(t *testing.T) {
 	}
 }
 
+// Direct's sums count each row once and add it to its groups', their
+// Rates in place: the summary is what each group's addRow of the row made.
+func TestDirectEachSumsAsBefore(t *testing.T) {
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.FixedZone("UTC+8", 8*3600))
+	rows := directFixture(now, 3000)
+	each := func(yield func([]Row)) {
+		for lo := 0; lo < len(rows); lo += 97 {
+			yield(rows[lo:min(lo+97, len(rows))])
+		}
+	}
+	for _, p := range []Period{Today, Week, Month, All} {
+		want := oldDirectEach(p, now, each)
+		if got := directEach(p, now, each); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: summary differs\n got %+v\nwant %+v", p, got.Totals, want.Totals)
+		}
+		if p == All && (want.Totals.Rates == nil || len(want.Totals.Rates.Speed) < 2) {
+			t.Fatal("the fixture's rows have no speeds to count")
+		}
+	}
+}
+
+// Each group a row is in counted it again, and made the group a new Rates
+// with its histograms copied, for every row: ~0.8GB on an All page's first
+// read on a test Mac's history. The row is counted once, and its Rates go
+// in each sum in place.
+func TestMergeDirectCountsARowOnce(t *testing.T) {
+	if raceOn {
+		t.Skip("allocation bound")
+	}
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	rows := directFixture(now, 20000)
+	for i := range rows {
+		rows[i].Source = "log"
+		rows[i].TTFT, rows[i].Millis, rows[i].FirstText = 300, 2300+int64(i%97)*37, 300
+		rows[i].Output = 400 + i%500
+	}
+	mergeDirect(Summary{}, All, now, rows[:500], 100) // warm what is read once
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	s := mergeDirect(Summary{}, All, now, rows, 100)
+	runtime.ReadMemStats(&after)
+	if s.Calls == 0 || s.Rates == nil || len(s.Rates.Speed) < 50 {
+		t.Fatalf("%d calls, rates %v: the fixture is not what the test is about", s.Calls, s.Rates)
+	}
+	made := after.TotalAlloc - before.TotalAlloc
+	// each group's addRow made ~3KB a row here, once each ~140 bytes
+	if made > uint64(len(rows))*750 {
+		t.Fatalf("%d bytes made for %d rows, %d speed bins", made, len(rows), len(s.Rates.Speed))
+	}
+}
+
+func oldDirectEach(p Period, now time.Time, each func(yield func([]Row))) Summary {
+	s := Summary{Period: p, Since: p.Since(now), Bucket: "day", Agents: []Group{}, Models: []Group{}, ProviderKeys: []Group{}, Accounts: []Group{}, CallerKeys: []Group{}, Sessions: []Group{}, Series: []Point{}}
+	s.Period = p.shown()
+	until := p.Until(now)
+	agents, models, accounts, sessions := map[string]*Group{}, map[string]*Group{}, map[string]*Group{}, map[string]*Group{}
+	put := func(m map[string]*Group, k string, g Group, r Row) {
+		if m[k] == nil {
+			m[k] = &g
+		}
+		m[k].addRow(r)
+	}
+	alias := provider.UsageAlias() // each row priced by its own id already
+	each(func(rows []Row) {
+		for _, r := range rows {
+			if r.Source != "log" || r.IsRejected() || r.Time.Before(s.Since) || after(until, r.Time) {
+				continue
+			}
+			s.Totals.addRow(r)
+			id := ReportedAs(r.Agent)
+			put(agents, id, Group{ID: id}, r)
+			if a := agents[id]; r.Time.After(a.Last) {
+				a.Last = r.Time
+			}
+			key, model := pickedKey(r.Provider, r.Model, r.Served, alias)
+			put(models, key, Group{ID: key, Provider: r.Provider, Model: model}, r)
+			if who := r.Account(); who != "" {
+				put(accounts, r.Provider+"@"+who, Group{ID: r.Provider + "@" + who, Provider: r.Provider, Account: who}, r)
+			}
+			if r.Session != "" {
+				put(sessions, id+"|"+r.Session, Group{ID: r.Session, Agent: id}, r)
+			}
+		}
+	})
+	list := func(m map[string]*Group) []Group {
+		gs := []Group{}
+		for _, g := range m {
+			gs = append(gs, *g)
+		}
+		sort.SliceStable(gs, func(i, j int) bool {
+			if a, b := gs[i].Tokens(), gs[j].Tokens(); a != b {
+				return a > b
+			}
+			if gs[i].Calls != gs[j].Calls {
+				return gs[i].Calls > gs[j].Calls
+			}
+			return gs[i].ID < gs[j].ID
+		})
+		return gs
+	}
+	s.Agents, s.Models, s.Accounts, s.Sessions = list(agents), list(models), list(accounts), list(sessions)
+	s.SessionCount = len(s.Sessions)
+	return s
+}
+
+// ownCallsIn drops the calls through the gateway in the caller's own
+// slice, making none, and keeps what ownCalls keeps, in its order.
+func TestOwnCallsInPlace(t *testing.T) {
+	mk := func() []sessions.Call {
+		cs := make([]sessions.Call, 200)
+		for i := range cs {
+			cs[i] = sessions.Call{Agent: "claude", Model: "claude-opus-5", Session: fmt.Sprint("s", i)}
+			switch i % 7 {
+			case 2:
+				cs[i].Model = "magpie/group/fast"
+			case 5:
+				cs[i].Requested = "claude-magpie-0123456789"
+			}
+		}
+		return cs
+	}
+	want := ownCalls(mk())
+	if len(want) == 200 {
+		t.Fatal("the fixture has no call through the gateway")
+	}
+	cs := mk()
+	got := ownCallsIn(cs)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %d calls, want %d, or they differ", len(got), len(want))
+	}
+	if len(got) > 0 && &got[0] != &cs[0] {
+		t.Fatal("ownCallsIn made another slice")
+	}
+	for i := len(got); i < len(cs); i++ {
+		if cs[i] != (sessions.Call{}) {
+			t.Fatalf("call %d left past the kept ones holds %+v", i, cs[i])
+		}
+	}
+	if a := testing.AllocsPerRun(20, func() { got = ownCallsIn(got) }); a > 0 || len(got) != len(want) {
+		t.Fatalf("%v allocations reading %d calls again", a, len(got))
+	}
+}
+
 // oldMergeDirect is mergeDirect as it was, two passes over rows made first.
 func oldMergeDirect(gw Summary, p Period, now time.Time, rows []Row, n int) Summary {
 	from, until := p.Since(now), p.Until(now)
