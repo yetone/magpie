@@ -377,7 +377,7 @@ func vertexGeneration(model string) int {
 func vertexModels(loc string) []string {
 	switch loc = cmp.Or(loc, "global"); loc {
 	case "global":
-		return vertexNewGemini(Preset(VertexPreset).Models, loc)
+		return vertexNewClaude(vertexNewGemini(Preset(VertexPreset).Models, loc))
 	case "us", "eu":
 		return vertexNewGemini([]string{"gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite",
 			"gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-argon", "gemini-3.1-flash-lite"}, loc)
@@ -447,6 +447,51 @@ func vertexNewGemini(list []string, loc string) []string {
 	i := slices.IndexFunc(list, func(m string) bool { return vertexGeneration(m) >= 4 })
 	if i < 0 {
 		i = 0
+	}
+	return slices.Concat(list[:i], add, list[i:])
+}
+
+// vertexNewClaude is list with each Claude model models.dev's
+// google-vertex entry has and list hasn't, newest first, ahead of list's
+// own Claude: as with Gemini, a Claude Google serves is offered once
+// models.dev has it, not once magpie is given its id (#11122: no Claude
+// Opus 5.6 or Sonnet 5.6, released 2026-12-21, on the typed-in list).
+// The entry names a current Claude <id>@default, and Vertex AI serves it
+// as <id> (Google's Opus 5.6 and Sonnet 5.6 pages, read 2026-12-22, give
+// claude-opus-5-6 and claude-sonnet-5-6), the id list has too. One with
+// a date (claude-opus-4-5@20251101) is a pinned older version, typed in.
+// A Claude released before the oldest of list's own is not current, and
+// with none of list's own in the catalog that floor is unknown, so
+// nothing is added.
+func vertexNewClaude(list []string) []string {
+	rows := slices.Clone(catalog.ProviderShared(VertexPreset))
+	floor := ""
+	for _, m := range rows {
+		id, ok := strings.CutSuffix(strings.ToLower(m.ID), "@default")
+		if ok && slices.Contains(list, id) && m.Released != "" && (floor == "" || m.Released < floor) {
+			floor = m.Released
+		}
+	}
+	if floor == "" {
+		return list
+	}
+	slices.SortStableFunc(rows, func(a, b catalog.Model) int { return strings.Compare(b.Released, a.Released) })
+	var add []string
+	for _, m := range rows {
+		id, ok := strings.CutSuffix(strings.ToLower(m.ID), "@default")
+		drawn := slices.ContainsFunc(m.OutputModalities, func(o string) bool { return o != "text" })
+		if !ok || !VertexClaude(id) || m.Released < floor || drawn || strings.Contains(id, "preview") ||
+			slices.Contains(list, id) || slices.Contains(add, id) {
+			continue
+		}
+		add = append(add, id)
+	}
+	if len(add) == 0 {
+		return list
+	}
+	i := slices.IndexFunc(list, VertexClaude)
+	if i < 0 {
+		i = len(list)
 	}
 	return slices.Concat(list[:i], add, list[i:])
 }

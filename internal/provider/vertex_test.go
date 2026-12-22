@@ -1897,3 +1897,66 @@ func TestVertexClaudeRequest(t *testing.T) {
 		t.Error("a body with no model was given a path")
 	}
 }
+
+// Claude Opus 5.6 and Sonnet 5.6, released 2026-12-21, are on a Vertex
+// AI provider's list at global as Vertex AI serves them, claude-opus-5-6
+// and claude-sonnet-5-6, read from models.dev's google-vertex entry of
+// 2026-12-22 (#11122), newest first ahead of the typed-in Claude. A Claude
+// older than the list's own (claude-opus-5@default), a pinned one
+// (claude-opus-4-5@20251101) and the @default form are never listed, and
+// an API key (express mode, Gemini alone) gets no Claude. They are priced
+// from the entry.
+func TestVertexListsNewClaude(t *testing.T) {
+	vertexHome(t)
+	b, err := os.ReadFile(filepath.Join("testdata", "models-dev-google-2026-12-22.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// and Anthropic's own entry, which prices Vertex AI's Claude (its
+	// google-vertex rows are named @default), as models.dev had it then
+	var cat map[string]json.RawMessage
+	if err := json.Unmarshal(b, &cat); err != nil {
+		t.Fatal(err)
+	}
+	cat["anthropic"] = json.RawMessage(`{"id":"anthropic","models":{
+	  "claude-opus-5-6":{"id":"claude-opus-5-6","release_date":"2026-12-21","modalities":{"input":["text"],"output":["text"]},"cost":{"input":4,"output":20,"cache_read":0.2,"cache_write":5}},
+	  "claude-opus-5-5":{"id":"claude-opus-5-5","release_date":"2026-09-22","modalities":{"input":["text"],"output":["text"]},"cost":{"input":4,"output":20,"cache_read":0.2,"cache_write":5}}}}`)
+	if b, err = json.Marshal(cat); err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755)
+	if err := os.WriteFile(catalog.CachePath(), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	catalog.Reset()
+	t.Cleanup(catalog.Reset)
+	if err := Save(Provider{ID: "vertex-prod", Name: "Vertex prod", Preset: VertexPreset, Vertex: &Vertex{Project: "acme-vertex", Location: "global"}}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Find("vertex-prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Fetch(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got := modelIDs(p.Available())
+	o, s, first := slices.Index(got, "claude-opus-5-6"), slices.Index(got, "claude-sonnet-5-6"), slices.IndexFunc(got, VertexClaude)
+	if o < 0 || s < 0 || min(o, s) != first || slices.Index(got, "claude-opus-5-5") < max(o, s) {
+		t.Errorf("want claude-opus-5-6 and claude-sonnet-5-6 first of Claude, before claude-opus-5-5: %v", got)
+	}
+	for _, m := range []string{"claude-opus-5", "claude-opus-4-8", "claude-opus-4-5@20251101", "claude-opus-4-5", "claude-opus-5-6@default"} {
+		if slices.Contains(got, m) {
+			t.Errorf("%s listed: %v", m, got)
+		}
+	}
+	if n := len(got) - len(Preset(VertexPreset).Models); n != 3 {
+		t.Errorf("%d models over the preset's, want gemini-helium and the two Claude: %v", n, got)
+	}
+	if pr, ok := p.ListPrice("claude-opus-5-6"); !ok || pr.Input != 4 || pr.Output != 20 {
+		t.Errorf("claude-opus-5-6 priced %+v %v, want $4 / $20 as Anthropic's entry has it", pr, ok)
+	}
+	if slices.ContainsFunc(vertexExpressModels(), VertexClaude) {
+		t.Errorf("express lists Claude: %v", vertexExpressModels())
+	}
+}

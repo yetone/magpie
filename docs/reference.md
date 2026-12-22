@@ -1613,7 +1613,9 @@ starts with `claude-` is asked on Anthropic's Messages API in your project
 `:rawPredict` for one answer whole, `count-tokens:rawPredict` for Claude
 Code's token counts), as Claude Code asks it with `CLAUDE_CODE_USE_VERTEX`.
 Every agent can use it, whatever API it speaks. `global` lists the current
-models under the ids Claude Code gives them for Vertex AI; an older one goes
+models under the ids Claude Code gives them for Vertex AI, and a newer one
+once models.dev's `google-vertex` entry has it (Claude Opus 5.6 and Sonnet 5.6
+as `claude-opus-5-6` and `claude-sonnet-5-6`); an older one goes
 under Vertex's id with its date, such as `claude-sonnet-4-5@20250929`, typed
 in as any model is. At another location (`us-east5`, `europe-west1`), type in
 the Claude models it serves. Turn each Claude model on in Model Garden first,

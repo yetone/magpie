@@ -266,7 +266,8 @@ var presets = []PresetDef{
 	// Experimental, is left to be typed in); and Anthropic's Claude
 	// (VertexClaude) on its Messages API there, the current ones under the
 	// ids Claude Code asks Vertex AI for (an older one, claude-…@date, is
-	// typed in). It has no list to ask that says which models a location
+	// typed in; a newer one comes from the catalog, vertexNewClaude). It
+	// has no list to ask that says which models a location
 	// serves, so they are given: these, every one global serves;
 	// vertexModels has the others'. Its Priority PayGo and Flex PayGo are
 	// asked for with the two headers.
