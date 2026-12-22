@@ -28,6 +28,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -1638,20 +1639,31 @@ func (s *shim) status() string {
 	return ""
 }
 
-var imageShown = lazyre.New(`\[Image #(\d+)\]`)
+// imageShown is Claude Code's mark of an image it took, as a screen may
+// show it wrapped (wrapped).
+var imageShown = lazyre.New(wrapped("[Image #") + markDigits + `\n?\]`)
+
+// markDigits is a mark's number (markNumber), a row's end anywhere in it.
+const markDigits = `\n?(\d(?:\n?\d)*)`
+
+// markNumber is the number markDigits matched.
+func markNumber(m string) int {
+	n, _ := strconv.Atoi(strings.ReplaceAll(m, "\n", ""))
+	return n
+}
 
 // promptRule is a row of the rules Claude Code draws over and under its
 // prompt.
 var promptRule = lazyre.New(`^\s*─{20,}\s*$`)
 
-// prompt is the prompt as the screen shows it, its words one space apart:
-// the rows between the screen's last two rules, "" with no such rows. A
-// prompt grown past a row is drawn again only where it changed, the cells
-// already right skipped by a move of the cursor: what was drawn since a
-// paste (plain) held "3" of the "[Image #33]" it took, and "[Pasted t xt
-// #16" of a paste taken before (#5654, Claude Code 2.1.319). Its words
-// wrap where the row ends, so a mark can start on one row and end on the
-// next.
+// prompt is the prompt as the screen shows it (screenText): the rows
+// between the screen's last two rules, a line break between two, "" with
+// no such rows. A prompt grown past a row is drawn again only where it
+// changed, the cells already right skipped by a move of the cursor: what
+// was drawn since a paste (plain) held "3" of the "[Image #33]" it took,
+// and "[Pasted t xt #16" of a paste taken before (#5654, Claude Code
+// 2.1.319). Its words wrap where the row ends, so words and a mark can
+// start on one row and end on the next (wrapped).
 func (s *shim) prompt() string {
 	rows := strings.Split(s.Now(), "\n")
 	end := -1
@@ -1663,9 +1675,111 @@ func (s *shim) prompt() string {
 			end = i
 			continue
 		}
-		return strings.Join(strings.Fields(strings.Join(rows[i+1:end], " ")), " ")
+		return screenText(strings.Join(rows[i+1:end], "\n"))
 	}
 	return ""
+}
+
+// screenText is text a screen shows with each run of white space made
+// one: a line break where the run holds one, a row's end ("\r" too: what
+// is drawn goes back to a row's start with it), and a space where it
+// doesn't. A row's end and a space are kept apart: words with no space
+// for a row's width wrap in the middle (Chinese, Japanese and Korean
+// written without spaces, a mark's "[Ima" and "ge #1]"), so a row's end
+// says nothing of a space there, while a space inside a row is one
+// (#11113).
+func screenText(text string) string {
+	var b strings.Builder
+	b.Grow(len(text))
+	white, row := false, false
+	for i, r := range text {
+		if unicode.IsSpace(r) {
+			if !white {
+				white, row = true, false
+			}
+			row = row || r == '\n' || r == '\r'
+			continue
+		}
+		if white && b.Len() > 0 {
+			if row {
+				b.WriteByte('\n')
+			} else {
+				b.WriteByte(' ')
+			}
+		}
+		white = false
+		_, n := utf8.DecodeRuneInString(text[i:])
+		b.WriteString(text[i : i+n])
+	}
+	return b.String()
+}
+
+// wrapped is the pattern of a mark's words as a screen shows them
+// (screenText): a row may end between any two of their characters, and a
+// space of theirs is a space or a row's end, as a row ending on one
+// doesn't draw it.
+func wrapped(words string) string {
+	var b strings.Builder
+	space := true
+	for _, r := range words {
+		if unicode.IsSpace(r) {
+			b.WriteString(`[ \n]`)
+			space = true
+			continue
+		}
+		if !space {
+			b.WriteString(`\n?`)
+		}
+		b.WriteString(regexp.QuoteMeta(string(r)))
+		space = false
+	}
+	return b.String()
+}
+
+// wordsAt is where words (a space between two) end when text
+// (screenText's) shows them from i, -1 where it doesn't: as wrapped
+// matches, a row's end in text may come between any two of their
+// characters, and stands for a space of theirs.
+func wordsAt(text string, i int, words string) int {
+	for j := 0; j < len(words); {
+		if i >= len(text) {
+			return -1
+		}
+		switch {
+		case words[j] == ' ' && (text[i] == ' ' || text[i] == '\n'):
+			i, j = i+1, j+1
+		case text[i] == '\n' && words[j] != ' ':
+			i++
+		default:
+			r, n := utf8.DecodeRuneInString(words[j:])
+			t, m := utf8.DecodeRuneInString(text[i:])
+			if r != t || n != m {
+				return -1
+			}
+			i, j = i+m, j+n
+		}
+	}
+	return i
+}
+
+// wordsIn says whether text (screenText's) shows words (wordsAt), ending
+// it when end is set. No words are nowhere.
+func wordsIn(text, words string, end bool) bool {
+	if words == "" {
+		return false
+	}
+	first, size := utf8.DecodeRuneInString(words)
+	for at := 0; at < len(text); {
+		k := strings.IndexRune(text[at:], first)
+		if k < 0 {
+			return false
+		}
+		if e := wordsAt(text, at+k, words); e >= 0 && (!end || e == len(text)) {
+			return true
+		}
+		at += k + size
+	}
+	return false
 }
 
 // lastMark is the number of the mark re matches at the end of the prompt
@@ -1676,12 +1790,12 @@ func lastMark(re *lazyre.RE, prompt string) int {
 	if len(m) == 0 || m[len(m)-1][1] != len(prompt) {
 		return 0
 	}
-	n, _ := strconv.Atoi(prompt[m[len(m)-1][2]:m[len(m)-1][3]])
-	return n
+	return markNumber(prompt[m[len(m)-1][2]:m[len(m)-1][3]])
 }
 
-// textLast is Claude Code's whole mark of a long paste.
-var textLast = lazyre.New(`\[Pasted text #(\d+) \+\d+ lines\]`)
+// textLast is Claude Code's whole mark of a long paste, as a screen may
+// show it wrapped (wrapped).
+var textLast = lazyre.New(wrapped("[Pasted text #") + markDigits + `[ \n]\+\n?\d(?:\n?\d)*[ \n]` + wrapped("lines]"))
 
 // path is where Claude Code reads a file of the helper's at path: one in
 // WSL under the distro's mount of the drive.
@@ -1764,8 +1878,8 @@ func (e *imageUnpasted) Error() string {
 // past after: drawn since the paste, or ending the prompt as the screen
 // shows it (prompt). 0 while it shows none.
 func (s *shim) imageTaken(after int) int {
-	for _, m := range imageShown.FindAllStringSubmatch(s.Plain(), -1) {
-		if n, _ := strconv.Atoi(m[1]); n > after {
+	for _, m := range imageShown.FindAllStringSubmatch(screenText(s.Plain()), -1) {
+		if n := markNumber(m[1]); n > after {
 			return n
 		}
 	}
@@ -1782,7 +1896,9 @@ func shownWait(n int) time.Duration {
 	return pasteWait + time.Duration(n/(64<<10))*time.Second
 }
 
-var textShown = lazyre.New(`\[Pasted text #(\d+)`)
+// textShown is the start of Claude Code's mark of a long paste, as a
+// screen may show it wrapped (wrapped).
+var textShown = lazyre.New(wrapped("[Pasted text #") + markDigits)
 
 // shown waits for the prompt to show pasted text: its last words, or
 // Claude Code's "[Pasted text #<n>" for a long one, numbered past after,
@@ -1820,24 +1936,25 @@ func (s *shim) shown(text string, after int, wait time.Duration) (int, error) {
 
 // textTaken says whether the prompt shows pasted words taken: a "[Pasted
 // text #<n>" numbered past after, or the words' last, tail, drawn since
-// the paste or ending the prompt as the screen shows it (prompt). It is
-// the number shown, or after where the words show as themselves.
+// the paste or ending the prompt as the screen shows it (prompt), a row's
+// end anywhere in them (wordsIn). It is the number shown, or after where
+// the words show as themselves.
 func (s *shim) textTaken(tail string, after int) (int, bool) {
-	p := s.Plain()
+	p := screenText(s.Plain())
 	for _, m := range textShown.FindAllStringSubmatch(p, -1) {
-		if n, _ := strconv.Atoi(m[1]); n > after {
+		if n := markNumber(m[1]); n > after {
 			return n, true
 		}
 	}
 	words := strings.Join(strings.Fields(tail), " ")
-	if words != "" && strings.Contains(strings.Join(strings.Fields(p), " "), words) {
+	if wordsIn(p, words, false) {
 		return after, true
 	}
 	on := s.prompt()
 	if n := lastMark(textLast, on); n > after {
 		return n, true
 	}
-	if words != "" && strings.HasSuffix(on, words) {
+	if wordsIn(on, words, true) {
 		return after, true
 	}
 	return 0, false

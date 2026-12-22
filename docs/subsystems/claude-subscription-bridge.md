@@ -539,7 +539,17 @@ talks to it as it talks to `-p`: stream-json in and out. The helper:
   images between words, 2.1.319 drew "3" of `[Image #33]`, the helper
   waited out `pasteWait` and ended with exit status 1, a 502 to the
   client (#5654, `TestShimSeesPastesOnAPromptDrawnInPart`, a real run's
-  bytes). The transcript holds real image blocks, and
+  bytes). Claude Code 2.1.332 wraps the prompt at 98 wide characters a
+  row, in the middle of a word where it has no space (Chinese, Japanese,
+  Korean, a mark: `[Ima` and `ge #1]`), so a row's end is kept as a line
+  break (`screenText`) and the words and marks are matched with a line
+  break allowed between any two characters, or for a space of theirs
+  (`wordsIn`, `wrapped`). A space within a row is still needed: words
+  read with spaces left out would take another message's. Rows joined
+  with a space made 99 to 113 characters of Chinese wait out `pasteWait`
+  every turn, and an image after them fall back to `claude -p` (#11113,
+  `TestPromptWrappedMidWordSeenTaken`, `TestPromptSpaceAtWrapOnly`).
+  The transcript holds real image blocks, and
   Claude Code notes each one's path to the model (`[Image: source: …]`).
   The folder is removed once its message is sent (Claude Code has read
   the files by then), and when the helper ends, on SIGINT, SIGTERM and
