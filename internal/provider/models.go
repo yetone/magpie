@@ -29,6 +29,13 @@ func errorf(format string, a ...any) error { return fmt.Errorf(format, a...) }
 // manyModels is where "expose everything" stops being helpful.
 const manyModels = 24
 
+// bestMany is where Best in family stops. Its list is one model a family,
+// so it runs past manyModels on a vendor with many families: OpenCode Go
+// listed 30 on 12-22, its newest last, and deepseek-v4.1-flash-fast, 36th
+// of 40, was cut at the 24th family (Clay on Discord). Only a list of
+// more than bestMany families is cut, at its first bestMany.
+const bestMany = 48
+
 // Available lists every model the vendor is known to serve: the list fetched
 // from the vendor itself when there is one, over the models.dev catalog (or,
 // for an account, whatever the agent's own sign-in can see).
@@ -2247,7 +2254,20 @@ func (p Provider) exposedOf(avail []catalog.Model) []catalog.Model {
 	if p.FreeOnly {
 		return p.FreeOf(heldSettings(), avail)
 	}
+	if p.BestInFamily {
+		return p.firstBest(avail)
+	}
 	return p.firstMany(avail)
+}
+
+// firstBest is Best in family's cut of best (catalog.BestInFamily): the
+// first bestMany of it, or all of it for another magpie, as firstMany has
+// it.
+func (p Provider) firstBest(best []catalog.Model) []catalog.Model {
+	if len(best) <= bestMany || p.IsRemoteMagpie() {
+		return best
+	}
+	return best[:bestMany]
 }
 
 // firstMany is the first manyModels of avail: more than an agent's picker
@@ -2271,12 +2291,13 @@ func (p Provider) servable(avail []catalog.Model) []catalog.Model {
 // NewestInFamily is the models Best in family serves of avail, the
 // vendor's list (Available): the newest of each family among those it can
 // be asked for (catalog.BestInFamily), each in its family's place, then
-// the first 24 of them, whichever mode is on, so the editor draws what it
-// will serve before it is saved. The cut is the one ExposedOf makes, so a
-// model the editor marks best is one an agent is given (#9871: a newer
-// GLM the vendor listed last was marked and not served).
+// the first 48 of them (firstBest), whichever mode is on, so the editor
+// draws what it will serve before it is saved. The cut is the one
+// ExposedOf makes, so a model the editor marks best is one an agent is
+// given (#9871: a newer GLM the vendor listed last was marked and not
+// served).
 func (p Provider) NewestInFamily(avail []catalog.Model) []catalog.Model {
-	return p.firstMany(catalog.BestInFamily(p.servable(avail)))
+	return p.firstBest(catalog.BestInFamily(p.servable(avail)))
 }
 
 // FreeOf is the models of avail p marks free (ListsFree): what Free only

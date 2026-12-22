@@ -602,8 +602,9 @@ func notExposed(p provider.Provider) ([]string, string) {
 	why := "not picked"
 	if !p.Picking() && p.BestInFamily {
 		why = "best in family: an older one of its family"
-		// a family past the first 24 is left out whole (#9871)
-		if len(shown) >= 24 && len(catalog.BestInFamily(p.Available())) > len(shown) {
+		// a family past the first 48 is left out whole (#9871,
+		// provider's bestMany)
+		if len(shown) >= 48 && len(catalog.BestInFamily(p.Available())) > len(shown) {
 			why += fmt.Sprintf(", or past the first %d", len(shown))
 		}
 	} else if !p.Picking() && p.FreeOnly {

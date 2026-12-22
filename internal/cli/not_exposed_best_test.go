@@ -8,8 +8,8 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// Best in family serves the first 24 families' newest (#9871), so what it
-// leaves out is an older one of its family, or a family past the 24th:
+// Best in family serves the first 48 families' newest (#9871), so what it
+// leaves out is an older one of its family, or a family past the 48th:
 // `magpie provider show` says both, not only the first.
 func TestNotExposedBestInFamilyPastTheFirst(t *testing.T) {
 	cliHome(t)
@@ -21,7 +21,7 @@ func TestNotExposedBestInFamilyPastTheFirst(t *testing.T) {
 		t.Helper()
 		ms := []catalog.Model{{ID: "glm-5.4"}, {ID: "glm-5.3"}}
 		for i := range n {
-			ms = append(ms, catalog.Model{ID: fmt.Sprintf("fam%c-1", 'a'+i)})
+			ms = append(ms, catalog.Model{ID: fmt.Sprintf("fam%c%c-1", 'a'+i/26, 'a'+i%26)})
 		}
 		if err := catalog.SaveLive("fam", chat, ms); err != nil {
 			t.Fatal(err)
@@ -40,8 +40,12 @@ func TestNotExposedBestInFamilyPastTheFirst(t *testing.T) {
 	if ids, why := notExposed(find()); fmt.Sprint(ids) != "[glm-5.3]" || why != "best in family: an older one of its family" {
 		t.Errorf("6 families: %v (%s)", ids, why)
 	}
-	list(25) // 26 families: famx-1 and famy-1 are past the first 24
-	if ids, why := notExposed(find()); fmt.Sprint(ids) != "[glm-5.3 famx-1 famy-1]" || why != "best in family: an older one of its family, or past the first 24" {
-		t.Errorf("26 families: %v (%s)", ids, why)
+	list(29) // 30 families, as OpenCode Go had on 12-22: none past the first 48
+	if ids, why := notExposed(find()); fmt.Sprint(ids) != "[glm-5.3]" || why != "best in family: an older one of its family" {
+		t.Errorf("30 families: %v (%s)", ids, why)
+	}
+	list(49) // 50 families: fambv-1 and fambw-1 are past the first 48
+	if ids, why := notExposed(find()); fmt.Sprint(ids) != "[glm-5.3 fambv-1 fambw-1]" || why != "best in family: an older one of its family, or past the first 48" {
+		t.Errorf("50 families: %v (%s)", ids, why)
 	}
 }
