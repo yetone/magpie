@@ -133,6 +133,9 @@ type pluginEntryJSON struct {
 	// the page can show it: the plugin's, which its row shows before any
 	// of its providers' own (#1775)
 	Icon string `json:"icon,omitempty"`
+	// Malware is the advisory that calls the installed version malware:
+	// magpie switched it off, and the page says so (Stephen_Liam_ on X)
+	Malware *plugin.Malware `json:"malware,omitempty"`
 	// Package is the package installed from a git repository, which its
 	// own package.json names
 	Package string `json:"package,omitempty"`
@@ -404,6 +407,7 @@ func pluginsState(ctx context.Context, w Windows) pluginsJSON {
 	for _, wt := range pu.Waiting {
 		pending[wt.Spec] = wt
 	}
+	flagged := plugin.Flagged()
 	for _, e := range l.Plugins {
 		j := pluginEntryJSON{Entry: e, Error: errs[e.Spec], Providers: names[e.Spec], Version: plugin.Installed(e.Spec), Named: answered, OwnName: plugin.InstalledName(e.Spec), Auto: plugin.AutoUpdates(e), AutoWanted: plugin.AutoUpdateWanted(e), Pinned: plugin.Pinned(e.Spec)}
 		if plugin.Gateway(plugin.Target(e.Spec)) != "" {
@@ -419,6 +423,9 @@ func pluginsState(ctx context.Context, w Windows) pluginsJSON {
 		}
 		if npmPlugin(e.Spec) {
 			j.Latest = known[plugin.Name(e.Spec)].Version
+		}
+		if m, ok := flagged[e.Spec]; ok {
+			j.Malware = &m
 		}
 		if j.Providers == nil {
 			j.Providers = []string{}

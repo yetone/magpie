@@ -1138,6 +1138,13 @@ func SetOff(name string, off bool) error {
 	if i < 0 {
 		return fmt.Errorf("no plugin %q", name)
 	}
+	// a version flagged as malware stays off (CheckInstalled): it runs
+	// again only once another version is installed
+	if e := l.Plugins[i]; !off && !IsPath(e.Spec) && !IsGit(e.Spec) {
+		if m, ok := flaggedInstalled(Name(e.Spec), Installed(e.Spec)); ok {
+			return &MalwareError{m}
+		}
+	}
 	l.Plugins[i].Off = off
 	if err := save(l); err != nil {
 		return err
@@ -1360,8 +1367,17 @@ func downloadCut(err error) bool {
 
 var bunDownloadCut = lazyre.New(`(?m)^\s*error: [A-Za-z][A-Za-z0-9_]* downloading (?:package manifest|tarball) `)
 
-// installOnce is one try of install.
+// installOnce is one try of install. An npm version flagged as malware,
+// or one the advisories can't be asked of now, is never installed:
+// refused before Bun runs when the version is known, and taken out again
+// when Bun picked it (afterInstall). Every install of an npm plugin comes
+// here: the Plugins page's, an update (by hand or by itself), a moved
+// subscription's, a preset's, a plugin installed again for being missing,
+// pi for a pi plugin.
 func installOnce(ctx context.Context, spec string) error {
+	if err := refuseMalware(ctx, spec); err != nil {
+		return err
+	}
 	bun, err := Bun(ctx)
 	if err != nil {
 		return err
@@ -1438,6 +1454,9 @@ func installOnce(ctx context.Context, spec string) error {
 		// nothing of a failed add stays: a dependency left in package.json
 		// is installed again at every bun command, and no plugin lists it
 		before.undo()
+		return err
+	}
+	if err := afterInstall(ctx, bun, spec, before); err != nil {
 		return err
 	}
 	pruneDist()

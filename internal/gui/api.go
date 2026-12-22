@@ -5101,6 +5101,16 @@ func fail(rw http.ResponseWriter, err error) {
 	if errors.As(err, &cut) {
 		out["code"], out["said"], out["limit"] = "too_large", tooLargeSaid, sizeName(cut.Limit)
 	}
+	// a plugin version an advisory calls malware, or one that couldn't be
+	// checked, said in the reader's language (Stephen_Liam_ on X)
+	var mal *plugin.MalwareError
+	if errors.As(err, &mal) {
+		out["code"], out["said"], out["name"], out["v"], out["url"] = "malware", malwareSaid, mal.Package, mal.Version, mal.URL
+	}
+	var unchecked *plugin.AdvisoryUnknownError
+	if errors.As(err, &unchecked) {
+		out["code"], out["said"], out["name"], out["v"] = "advisory_unknown", advisoryUnknownSaid, unchecked.Package, unchecked.Version
+	}
 	var unavailable *agent.RuntimeUnavailableError
 	if errors.As(err, &unavailable) {
 		out["code"] = "runtime_unavailable"
@@ -5414,6 +5424,14 @@ var unreachableSaid = map[bool]string{
 const (
 	optionsTooLargeSaid = "A plugin's options can be at most {limit}, and these are more"
 	tooLargeSaid        = "This is more than magpie takes at once ({limit} at most)"
+)
+
+// malwareSaid and advisoryUnknownSaid are what the page says for a plugin
+// version refused as malware and for one the advisories couldn't be read
+// for: i18n.js keys, with {name} and {v} from the reply
+const (
+	malwareSaid         = "{name} v{v} is flagged as malware, so magpie won't install it or switch it on. Treat a computer that installed or ran it as compromised: change its keys and passwords from another computer"
+	advisoryUnknownSaid = "Couldn't check {name} v{v} against the malware advisories, so it wasn't installed. Try again when npm or GitHub can be reached"
 )
 
 // sizeName is n bytes as a limit is said: 64 KiB, 1 MiB.

@@ -534,3 +534,9 @@ body.window .pm-manual { --bleed-l: 16px; }
 .pm-chg .pm-md { font-size: 12px; line-height: 1.5; margin-top: 2px; }
 .pm-chg .pm-md :is(h3, h4, h5, h6) { font-size: 12px; font-weight: calc(600 + var(--ui-shift, 0)); margin: 6px 0 2px; }
 .pm-chg .pm-md > :last-child { margin-bottom: 0; }
+/* an installed plugin an advisory calls malware: over every tab of the page */
+.pm-mal { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 10px; margin: 0 0 12px; padding: 9px 10px 9px 12px; border-radius: 10px; background: var(--red-soft); color: var(--red); font-size: 12px; line-height: 1.35; }
+.pm-mal b { font-weight: calc(600 + var(--ui-shift, 0)); overflow-wrap: anywhere; }
+.pm-mal p { grid-column: 1 / -1; margin: 0; color: var(--fg-2); overflow-wrap: anywhere; }
+.pm-mal .text { color: var(--red); }
+.pm-act.bad { color: var(--red); }

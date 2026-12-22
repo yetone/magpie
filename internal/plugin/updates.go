@@ -472,7 +472,11 @@ func InstallMissing(ctx context.Context) (int, error) {
 // KeepUpdated looks for plugin updates a little after magpie starts, then
 // every updateEvery, run by the magpie serving the gateway (one magpie,
 // never two at once).
+//
+// Each look, and magpie's start, asks the malware advisories of every
+// npm plugin at its version installed first (CheckInstalled).
 func KeepUpdated(ctx context.Context) {
+	lookForMalware(ctx)
 	t := time.NewTimer(30 * time.Second)
 	defer t.Stop()
 	for {
@@ -486,6 +490,7 @@ func KeepUpdated(ctx context.Context) {
 			if n, err := InstallMissing(cctx); n > 0 || err != nil {
 				log.Printf("installed %d missing plugins again: %v", n, err)
 			}
+			lookForMalware(cctx)
 			_, _ = CheckUpdates(cctx)
 			cancel()
 		}
@@ -554,6 +559,7 @@ var checkEach = 15 * time.Second
 // for the reader (someone else's, or pinned) wait for them as the
 // background look's do, putting the dot on Plugins.
 func CheckNow(ctx context.Context, only ...string) VersionChecks {
+	lookForMalware(ctx)
 	es := Load().Plugins
 	if len(only) > 0 {
 		es = slices.DeleteFunc(slices.Clone(es), func(e Entry) bool { return !slices.Contains(only, e.Spec) })
@@ -744,4 +750,15 @@ func whyNot(err error) string {
 		return "offline"
 	}
 	return "registry"
+}
+
+// lookForMalware is CheckInstalled, its failure logged: a plugin that
+// couldn't be checked keeps what was found of it before.
+func lookForMalware(ctx context.Context) {
+	if len(Load().Plugins) == 0 {
+		return
+	}
+	if err := CheckInstalled(ctx); err != nil {
+		log.Printf("plugins: %v", err)
+	}
 }

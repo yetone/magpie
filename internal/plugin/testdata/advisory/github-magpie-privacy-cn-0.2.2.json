@@ -1,0 +1,65 @@
+[
+  {
+    "ghsa_id": "GHSA-wq6g-hg93-jv76",
+    "cve_id": null,
+    "url": "https://api.github.com/advisories/GHSA-wq6g-hg93-jv76",
+    "html_url": "https://github.com/advisories/GHSA-wq6g-hg93-jv76",
+    "summary": "Malware in magpie-privacy-cn",
+    "description": "Any computer that has this package installed or running should be considered fully compromised. All secrets and keys stored on that computer should be rotated immediately from a different computer. The package should be removed, but as full control of the computer may have been given to an outside entity, there is no guarantee that removing the package will remove all malicious software resulting from installing it.",
+    "type": "malware",
+    "severity": "critical",
+    "repository_advisory_url": null,
+    "source_code_location": "",
+    "identifiers": [
+      {
+        "value": "GHSA-wq6g-hg93-jv76",
+        "type": "GHSA"
+      }
+    ],
+    "references": [
+      "https://github.com/advisories/GHSA-wq6g-hg93-jv76"
+    ],
+    "published_at": "2026-12-20T11:32:31Z",
+    "updated_at": "2026-12-20T11:32:32Z",
+    "github_reviewed_at": "2026-12-20T11:32:31Z",
+    "nvd_published_at": null,
+    "withdrawn_at": null,
+    "vulnerabilities": [
+      {
+        "package": {
+          "ecosystem": "npm",
+          "name": "magpie-privacy-cn"
+        },
+        "vulnerable_version_range": "= 0.2.2",
+        "first_patched_version": null,
+        "vulnerable_functions": [
+
+        ]
+      }
+    ],
+    "cvss_severities": {
+      "cvss_v3": {
+        "vector_string": null,
+        "score": 0.0
+      },
+      "cvss_v4": {
+        "vector_string": null,
+        "score": 0.0
+      }
+    },
+    "cwes": [
+      {
+        "cwe_id": "CWE-506",
+        "name": "Embedded Malicious Code"
+      }
+    ],
+    "credits": [
+
+    ],
+    "comments": 0,
+    "cvss": {
+      "vector_string": null,
+      "score": null
+    }
+  }
+]

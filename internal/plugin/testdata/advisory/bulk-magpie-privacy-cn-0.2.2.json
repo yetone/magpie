@@ -1,0 +1,1 @@
+{"magpie-privacy-cn":[{"id":1253638,"url":"https://github.com/advisories/GHSA-wq6g-hg93-jv76","title":"Malware in magpie-privacy-cn","severity":"critical","vulnerable_versions":"=0.2.2","cwe":["CWE-506"],"cvss":{"score":0,"vectorString":null}}]}

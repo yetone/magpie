@@ -81,7 +81,8 @@ window.pmDrawInstalled = function (ctx) {
   const head = pmOffHead(offList);
   const fill = () => {
     const rows = [...f.shown].sort(byName(sortOf("plugins"), shownName));
-    const on = rows.filter((e) => !e.off), off = rows.filter((e) => e.off);
+    // one switched off as malware stays in sight, not folded away
+    const on = rows.filter((e) => !e.off || e.malware), off = rows.filter((e) => e.off && !e.malware);
     const apart = on.length > 0 && off.length > 0;
     list.replaceChildren(...(apart ? on : rows).map(installedRow));
     offList.replaceChildren(...(apart ? off : []).map(installedRow));

@@ -915,6 +915,9 @@ type Hit struct {
 	Package     string `json:"package"`
 	Kind        string `json:"kind,omitempty"`
 	KindUnknown bool   `json:"kindUnknown,omitempty"`
+	// Malware is the advisory that calls the version found malware: its
+	// install is refused (Stephen_Liam_ on X)
+	Malware *Malware `json:"malware,omitempty"`
 	NPM
 }
 
@@ -968,7 +971,29 @@ func Search(ctx context.Context, q string) ([]Hit, error) {
 	// npm's search says nothing of what a package is to magpie: each
 	// version's own package.json does, read once (npmKinds)
 	npmKinds(ctx, out)
+	markMalware(ctx, out)
 	return out, nil
+}
+
+// markMalware marks the hits whose version an advisory calls malware. A
+// hit that couldn't be checked isn't marked: its install is checked as
+// any other (refuseMalware).
+func markMalware(ctx context.Context, hits []Hit) {
+	want := map[string]string{}
+	for _, h := range hits {
+		if checkedVersion(h.Version) {
+			want[h.Package] = h.Version
+		}
+	}
+	if len(want) == 0 {
+		return
+	}
+	flagged, _ := MalwareOf(ctx, want)
+	for i, h := range hits {
+		if m, ok := flagged[h.Package]; ok && m.Version == h.Version {
+			hits[i].Malware = &m
+		}
+	}
 }
 
 // searchNPM is npm's search for text, the packages keep says are plugins

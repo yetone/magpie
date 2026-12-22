@@ -614,6 +614,14 @@
       return b;
     }
     if (!e) {
+      // a version an advisory calls malware: never installed (Stephen_Liam_ on X)
+      const mal = listed?.npm?.malware;
+      if (mal) {
+        b.textContent = t("Flagged as malware");
+        b.className += " bad";
+        b.disabled = true;
+        return b;
+      }
       if (listed && !listed.github && !isGit(pkg) && !listed.npm?.version && !listed.npm.u) {
         b.textContent = t("Coming soon");
         b.disabled = true;
@@ -1111,6 +1119,14 @@
   page.addEventListener("scroll", () => page.querySelector(".pm-head")?.classList.toggle("stuck", page.scrollTop > 0), { passive: true });
 
   let body = null;
+  // an installed plugin an advisory calls malware: the line over every tab
+  // and the advisory's buttons come from pluginmalware.js (Stephen_Liam_ on X)
+  const mload = () => mload.p ||= import("./pluginmalware.js").then(draw, () => {});
+  function malLine() {
+    const bad = (mine?.plugins || []).filter((e) => e.malware);
+    return bad[0] ? window.pmMalLine?.(bad, shownName) || void mload() : null;
+  }
+
   function draw() {
     vload();
     iload();
@@ -1119,7 +1135,7 @@
     body = body || el("div", "lib-body pm-body");
     // the listings' translation asked for first, over them (abouts.js)
     const ask = window.translateAskLine?.("plugins");
-    replaceKeeping(page, ask ? [head(), ask, body] : [head(), body]);
+    replaceKeeping(page, [head(), ask, malLine(), body].filter(Boolean));
     shelfKept = false;
     drawBody();
     if (!shelfKept) page.scrollTop = scroll;
@@ -1462,7 +1478,8 @@
     } else if (ask) {
       sub.textContent = t("{names} stops working while the plugin is off. Its accounts are kept.", { names });
       sub.classList.add("ask");
-    } else if (e.off) sub.textContent = t("Off");
+    } else if (e.malware) { sub.textContent = t("v{v} is flagged as malware, so magpie switched it off", { v: e.version }); sub.classList.add("bad"); }
+    else if (e.off) sub.textContent = t("Off");
     else if (e.error) { sub.textContent = t("Didn't load: {error}", { error: e.error }); sub.classList.add("bad"); sub.title = e.error; }
     else if (subs.length) {
       for (const [i, x] of subs.entries()) {
@@ -1563,7 +1580,8 @@
       val.append(o);
     }
     const onoff = el("button", "text", t(e.off ? "Switch on" : "Switch off"));
-    onoff.disabled = !!b;
+    onoff.disabled = !!b || !!e.malware;
+    if (e.malware && window.pmMalAdvisory) val.append(pmMalAdvisory(e.malware));
     onoff.onclick = () => { if (!e.off && moved.length) { asking = { pkg, op: "off" }; draw(); } else off(); };
     const rm = el("button", "text quiet", b === "remove" ? t("Removing…") : t("Remove"));
     rm.title = moved.length ? t("{names} runs on this plugin: removed, it stops working until the plugin is installed again", { names }) : t("Removes the plugin and what it installed; its sign-ins are kept until you sign out");

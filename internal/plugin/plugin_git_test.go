@@ -178,6 +178,11 @@ func fakeBun(args []string) error {
 				return err
 			}
 			v := strings.TrimPrefix(strings.TrimPrefix(spec, name), "@")
+			// the version npm's newest is ($MAGPIE_FAKE_BUN_LATEST), for a
+			// spec that names none
+			if l := os.Getenv("MAGPIE_FAKE_BUN_LATEST"); l != "" && (v == "" || v == "latest") {
+				v = l
+			}
 			// a file to load, as a plugin's package has: add says why it
 			// won't take a package that names none (notPlugin)
 			b, _ := json.Marshal(map[string]string{"name": name, "version": v, "main": "index.js"})
