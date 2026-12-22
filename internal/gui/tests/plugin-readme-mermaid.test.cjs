@@ -215,6 +215,31 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   });
 }
 
+// With motion on, a README is put in the page only once its card's bounce
+// has ended (plugins.js); its diagrams found it not in the page yet and
+// stopped before the first, so only reduced motion ever showed one. They
+// wait for it now.
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(engine + ": a README's diagrams are drawn with motion on", { timeout: 120000 }, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const ctx = await browser.newContext({ viewport: { width: 980, height: 820 }, reducedMotion: "no-preference" });
+    t.after(() => ctx.close());
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(15000);
+    const asked = [], errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.route("**/*", server("en", "light", asked));
+    await page.goto("http://magpie.test/?view=plugins");
+    await open(page, "magpie-advanced-provider");
+    const ok = await page.waitForFunction(() => document.querySelectorAll("#modal .pm-readme .pm-diagram img").length >= 4, null, { timeout: 60000 }).then(() => true, () => false);
+    const drawn = await page.locator("#modal .pm-readme .pm-diagram img").count();
+    assert.ok(ok, `${drawn} diagrams drawn, want 4`);
+    assert.deepEqual(asked.filter((u) => !u.startsWith("magpie.test/")), []);
+    assert.ok(errors.every((m) => /syntax|unexpected|expected/i.test(m)), errors.join("\n"));
+  });
+}
+
 // Where Mermaid can't run (Safari 15.0 on macOS 12 can't parse its class
 // static blocks; old-webkit.test.cjs leaves it out for that), the README
 // shows each diagram's source, as before magpie drew any, and the rest of

@@ -98,13 +98,25 @@ function picture(svg) {
   return img;
 }
 
+// placed waits, a while, for root to be put in the page: a README is made
+// before it is shown, and plugins.js puts it in only once its card's bounce
+// has ended. With motion on, the diagrams waited for nothing and were
+// never drawn (only reduced motion showed them).
+async function placed(root) {
+  for (const end = performance.now() + 30000; !root.isConnected; await new Promise((r) => setTimeout(r, 50))) {
+    if (performance.now() > end) return false;
+  }
+  return true;
+}
+
 let n = 0;
 // mdMermaid draws root's diagrams one at a time, giving the window back
-// between them; it stops once root is gone
+// between them, once root is in the page; it stops once root is gone
 window.mdMermaid = async function (root) {
   const blocks = [...root.querySelectorAll("pre.pm-mermaid")];
   if (!blocks.length) return;
-  const mm = await load();
+  const [mm, there] = await Promise.all([load(), placed(root)]);
+  if (!there) return;
   mm.initialize({
     startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true,
     theme: "base", themeVariables: theme(root), htmlLabels: false, flowchart: { htmlLabels: false },
