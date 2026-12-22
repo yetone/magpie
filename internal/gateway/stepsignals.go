@@ -359,12 +359,16 @@ func containsAny(s string, subs []string) bool {
 
 // retrievalCall is whether a call's output is what it read: a read tool,
 // an editor's view, or a shell command every part of which only looks
-// (PowerShell's quoting isn't read).
+// (a PowerShell tool's script is read as psRetrieval reads one).
 func retrievalCall(name string, cmd any) bool {
 	if slices.Contains(readToolNames, name) || slices.Contains(editorTools, name) && isView(cmd) {
 		return true
 	}
-	if name == "powershell" || !slices.Contains(shellTools, name) {
+	if name == "powershell" {
+		c, ok := cmd.(string)
+		return ok && psRetrieval(c, 0)
+	}
+	if !slices.Contains(shellTools, name) {
 		return false
 	}
 	switch c := cmd.(type) {
@@ -604,6 +608,15 @@ func retrievalCommand(words []string, depth int) bool {
 		return len(args) >= 2 && shortFlag(args[0], "c") && shellRetrieval(args[1], depth+1)
 	case "git":
 		return gitRetrieval(args)
+	case "ssh":
+		remote, ok := sshRemote(args)
+		return ok && (shellRetrieval(remote, depth+1) || cmdLineRetrieval(remote, depth+1))
+	case "cmd", "cmd.exe":
+		line, ok := cmdSlashC(args)
+		return ok && cmdLineRetrieval(line, depth+1)
+	case "powershell", "powershell.exe", "pwsh", "pwsh.exe":
+		script, ok := psCommand(args)
+		return ok && psRetrieval(script, depth+1)
 	}
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "--version") {
 		return true
@@ -831,10 +844,19 @@ func shellRead(command string) bool {
 }
 
 // missingFile: a read of a path that isn't there, as common where a task
-// goes well as where it doesn't.
+// goes well as where it doesn't, as POSIX, Claude Code's Read, cmd.exe and
+// PowerShell say it, in English and Chinese (a path written wrong is one
+// too).
 func missingFile(text string) bool {
-	l := strings.ToLower(text)
-	return strings.Contains(l, "no such file or directory") || strings.Contains(l, "file does not exist")
+	return containsAny(strings.ToLower(text), missingFileTexts)
+}
+
+var missingFileTexts = []string{
+	"no such file or directory", "file does not exist",
+	"cannot find path", "找不到路径",
+	"file not found", "找不到文件",
+	"the system cannot find the path specified", "the system cannot find the file specified", "系统找不到指定的",
+	"the filename, directory name, or volume label syntax is incorrect", "文件名、目录名或卷标语法不正确",
 }
 
 // shellResult is a result that is a JSON object, the first value of the
