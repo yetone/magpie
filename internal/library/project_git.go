@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/yetone/magpie/internal/edit"
 )
@@ -158,7 +159,12 @@ func excludeBegin(dir string) string {
 // the project's two lines; every other line is git's or the user's.
 func (p *Project) writeExclude(g gitWhere, entries []string) error {
 	f := filepath.Join(g.Common, "info", "exclude")
-	b, err := os.ReadFile(f)
+	// every project and worktree of a repository shares the file, and
+	// projects are synced side by side (project_parallel.go): its read
+	// and write are one step, whichever projects call it at once
+	excludeMu.Lock()
+	defer excludeMu.Unlock()
+	b, err := readExclude(f)
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
@@ -198,6 +204,13 @@ func (p *Project) writeExclude(g gitWhere, entries []string) error {
 	}
 	return edit.WriteAtomic(f, []byte(out))
 }
+
+// excludeMu holds a read of info/exclude and the write after it together.
+var excludeMu sync.Mutex
+
+// readExclude is os.ReadFile; a test holds it to widen the gap before the
+// write.
+var readExclude = os.ReadFile
 
 // stripBlock removes complete managed blocks and their separator, keeping
 // the other lines byte for byte, including their line endings.

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // Syncing projects with copied skills used to resolve the project root and
@@ -110,5 +111,67 @@ func TestProjectSyncReusesHashesParentChecksAndMarks(t *testing.T) {
 	}
 	if got := read(t, filepath.Join(projs[0], ".claude/skills", names[0], "SKILL.md")); !strings.Contains(got, "new body") {
 		t.Fatalf("project copy did not update after library edit: %q", got)
+	}
+}
+
+// Project.place reuses takeEdits' untouched mark so syncProjects skips walking
+// already-verified copies (preserving an edit made between takeEdits and
+// syncProjects for the next sync, matching agent copies) while still recopying
+// when the library skill's hash changes.
+func TestProjectSyncReusesTakeEditsUntouchedMark(t *testing.T) {
+	sandbox(t)
+	src := filepath.Join(t.TempDir(), "src")
+	const name = "untouched-skill"
+	write(t, filepath.Join(src, name, "SKILL.md"), "---\nname: "+name+"\ndescription: fixture\n---\nv1\n")
+	ok(t)(InstallSkills(src, []string{name}, nil))
+
+	proj := filepath.Join(t.TempDir(), "proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ok(t)(AddProject(proj))
+	ok(t)(ProjectCopy(proj, true))
+	ok(t)(ProjectSkill(proj, name, []string{"claude"}))
+
+	copyPath := filepath.Join(proj, ".claude", "skills", name)
+	l, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := &Result{}
+	l.takeEdits(nil, res)
+	if !l.untouched[copyPath] {
+		t.Fatalf("takeEdits did not mark %s untouched", copyPath)
+	}
+
+	// Simulate an edit arriving after takeEdits and before syncProjects.
+	// With untouched=true passed to copyHoldsWithMark, syncProjects skips
+	// changedAt and checks only m.hash == lib, leaving the edit intact for the
+	// next takeEdits rather than overwriting it.
+	note := filepath.Join(copyPath, "user-note.txt")
+	write(t, note, "keep me for next takeEdits\n")
+	later := time.Now().Add(time.Minute)
+	if err := os.Chtimes(note, later, later); err != nil {
+		t.Fatal(err)
+	}
+	l.syncProjects(res)
+	if len(res.Problems) > 0 {
+		t.Fatalf("unexpected problems: %+v", res.Problems)
+	}
+	if got := read(t, note); got != "keep me for next takeEdits\n" {
+		t.Fatalf("syncProjects overwrote untouched-marked copy instead of skipping changedAt walk; note = %q", got)
+	}
+
+	// When the library skill itself changes, m.hash != lib so syncProjects
+	// still recopies even with untouched[copyPath] set.
+	write(t, filepath.Join(skillDir(name), "SKILL.md"), "---\nname: "+name+"\ndescription: updated\n---\nupdated-library-body\n")
+	l.hashes = nil
+	res = &Result{}
+	l.syncProjects(res)
+	if len(res.Problems) > 0 {
+		t.Fatalf("problems after library update: %+v", res.Problems)
+	}
+	if got := read(t, filepath.Join(copyPath, "SKILL.md")); !strings.Contains(got, "updated-library-body") {
+		t.Fatalf("syncProjects did not recopy after library hash changed: %q", got)
 	}
 }

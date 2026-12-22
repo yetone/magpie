@@ -10,11 +10,16 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/yetone/magpie/internal/claudelock"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/gateway"
 )
+
+// claudeLocalMu serializes in-process writes to ~/.claude.json when
+// independent projects sync concurrently.
+var claudeLocalMu sync.Mutex
 
 // A project is the library's global set, the servers and skills given to
 // each agent, with its own added (Project.Servers, Project.Skills) and
@@ -131,7 +136,7 @@ func (l *Library) projectHubs(p *Project) map[string]*Server {
 		}) {
 			continue
 		}
-		t := targetByID(id)
+		t := l.findTarget(id)
 		if t == nil || t.MCP == nil {
 			continue
 		}
@@ -190,6 +195,8 @@ func (l *Library) syncClaudeLocal(p *Project, hub *Server, fail func(what string
 		}
 		return
 	}
+	claudeLocalMu.Lock()
+	defer claudeLocalMu.Unlock()
 	release, err := claudelock.Config(path)
 	if err != nil {
 		fail("claude", err)
@@ -332,7 +339,7 @@ func (l *Library) syncCodexOff(p *Project, fail func(what string, err error)) {
 	}
 	var have map[string]map[string]any
 	if len(want) > 0 {
-		if t := targetByID("codex"); t != nil && t.MCP != nil {
+		if t := l.findTarget("codex"); t != nil && t.MCP != nil {
 			have, _ = t.MCP.entries()
 		}
 	}
@@ -496,8 +503,8 @@ func (l *Library) syncTrees(p *Project, res *Result, hubs map[string]*Server) {
 	if !p.MainOnly {
 		dirs = p.treeDirs()
 	}
-	var trees []*Project
-	for _, d := range dirs {
+	active := make([]*Project, len(dirs))
+	for i, d := range dirs {
 		t := p.tree(d)
 		if t == nil {
 			t = &Project{Dir: d}
@@ -505,13 +512,24 @@ func (l *Library) syncTrees(p *Project, res *Result, hubs map[string]*Server) {
 		t.Copy, t.Skills, t.Servers, t.ServersOff, t.SkillsOff, t.Subagents = p.Copy, p.Skills, p.Servers, p.ServersOff, p.SkillsOff, p.Subagents
 		t.Instr, t.InstrAgents, t.Plugins, t.ClaudePlugins, t.Hooks, t.Pi = p.Instr, p.InstrAgents, p.Plugins, p.ClaudePlugins, p.Hooks, p.Pi
 		t.piFromOld = p.piFromOld
-		l.syncFolder(t, res, hubs)
+		active[i] = t
+	}
+	activeRes := make([]Result, len(active))
+	runWithPool(len(active), l.syncSem, func(i int) {
+		l.syncFolder(active[i], &activeRes[i], hubs)
+	})
+	var trees []*Project
+	for i, t := range active {
+		res.Problems = append(res.Problems, activeRes[i].Problems...)
 		trees = append(trees, t)
 	}
+	var stale []*Project
+	seenStale := map[string]bool{}
 	for _, t := range p.Trees {
-		if slices.ContainsFunc(trees, func(x *Project) bool { return x.Dir == t.Dir }) {
+		if seenStale[t.Dir] || slices.ContainsFunc(trees, func(x *Project) bool { return x.Dir == t.Dir }) {
 			continue
 		}
+		seenStale[t.Dir] = true
 		if fi, err := os.Stat(t.Dir); err != nil || !fi.IsDir() {
 			continue
 		}
@@ -519,7 +537,14 @@ func (l *Library) syncTrees(p *Project, res *Result, hubs map[string]*Server) {
 		// project's: what magpie put there comes out
 		t.Skills, t.Servers, t.ServersOff, t.SkillsOff, t.Subagents = nil, nil, nil, nil, nil
 		t.Instr, t.InstrAgents, t.Plugins, t.ClaudePlugins, t.Hooks, t.Pi = "", nil, nil, nil, nil, nil
-		l.syncFolder(t, res, nil)
+		stale = append(stale, t)
+	}
+	staleRes := make([]Result, len(stale))
+	runWithPool(len(stale), l.syncSem, func(i int) {
+		l.syncFolder(stale[i], &staleRes[i], nil)
+	})
+	for i, t := range stale {
+		res.Problems = append(res.Problems, staleRes[i].Problems...)
 		if t.holds() {
 			trees = append(trees, t)
 		}
@@ -611,7 +636,7 @@ func keepProjectTrees() {
 	if err != nil || !l.treesChanged() {
 		return
 	}
-	if _, err := change(func(*Library) error { return nil }); err != nil {
+	if _, err := change(func(l *Library) error { l.bg = true; return nil }); err != nil {
 		log.Println("library: a project's worktrees:", err)
 	}
 }

@@ -47,25 +47,91 @@ func (l *Library) takeEdits(targets []*Target, res *Result) {
 		doneParts()
 		doneParts = func() {}
 	}
-	// Index project and worktree Placed entries once by skill name rather
-	// than scanning every project for every skill.
-	placedBySkill := map[string][]string{}
+	workers := syncWorkersFn(l.bg)
+	if workers > 1 && len(l.Skills) > 1 {
+		runBounded(len(l.Skills), workers, func(i int) {
+			l.libHash(l.Skills[i].Name)
+		})
+	}
+
+	type edit struct {
+		agent, path string
+		at          time.Time
+	}
+	type projCand struct {
+		skill, path, lib string
+	}
+	type projScan struct {
+		valid     bool
+		real      string
+		untouched bool
+		edited    bool
+		at        time.Time
+	}
+
+	libBySkill := make(map[string]string, len(l.Skills))
+	for _, s := range l.Skills {
+		lib := realDir(skillDir(s.Name))
+		if l.libHash(s.Name) != "" {
+			libBySkill[s.Name] = lib
+		}
+	}
+
+	// Collect project and worktree Placed entries once by skill name and scan
+	// non-link copies with bounded concurrency.
+	var cands []projCand
+	candIdxBySkill := map[string][]int{}
 	for _, p := range l.Projects {
 		for _, f := range append([]*Project{p}, p.Trees...) {
 			for _, e := range f.Placed {
 				name := filepath.Base(filepath.FromSlash(e))
-				placedBySkill[name] = append(placedBySkill[name], filepath.Join(f.Dir, filepath.FromSlash(e)))
+				lib, ok := libBySkill[name]
+				if !ok {
+					continue
+				}
+				idx := len(cands)
+				cands = append(cands, projCand{
+					skill: name,
+					path:  filepath.Join(f.Dir, filepath.FromSlash(e)),
+					lib:   lib,
+				})
+				candIdxBySkill[name] = append(candIdxBySkill[name], idx)
 			}
 		}
 	}
-	for _, s := range l.Skills {
-		lib := realDir(skillDir(s.Name))
-		if l.libHash(s.Name) == "" {
-			continue
+	scans := make([]projScan, len(cands))
+	runBounded(len(cands), workers, func(i int) {
+		c := cands[i]
+		fi, err := os.Lstat(c.path)
+		if err != nil || linkEntry(fi) || !fi.IsDir() {
+			return
 		}
-		type edit struct {
-			agent, path string
-			at          time.Time
+		m, ok := readCopyMark(c.path)
+		if !ok || !m.isOurs(c.skill) || m.modTime.IsZero() {
+			return
+		}
+		real := realDir(c.path)
+		at, err := changedAt(c.path)
+		if err != nil {
+			// A project copy that can't be read is reported by syncProjects.
+			scans[i] = projScan{valid: true, real: real}
+			return
+		}
+		if !at.After(m.modTime) {
+			scans[i] = projScan{valid: true, real: real, untouched: true}
+			return
+		}
+		if !sameAsLibrary(c.path, c.lib) {
+			scans[i] = projScan{valid: true, real: real, edited: true, at: at}
+			return
+		}
+		scans[i] = projScan{valid: true, real: real}
+	})
+
+	for _, s := range l.Skills {
+		lib, ok := libBySkill[s.Name]
+		if !ok {
+			continue
 		}
 		var edits []edit
 		seen := map[string]bool{}
@@ -165,8 +231,22 @@ func (l *Library) takeEdits(targets []*Target, res *Result) {
 		// a project's copies: of a project that takes copies, and those
 		// of an agent that skips a junction (#6610), where a link was
 		// edited in place in the library's own folder
-		for _, p := range placedBySkill[s.Name] {
-			other("project", p)
+		for _, idx := range candIdxBySkill[s.Name] {
+			sc := scans[idx]
+			if !sc.valid || seen[sc.real] {
+				continue
+			}
+			seen[sc.real] = true
+			p := cands[idx].path
+			switch {
+			case sc.untouched:
+				if l.untouched == nil {
+					l.untouched = map[string]bool{}
+				}
+				l.untouched[p] = true
+			case sc.edited:
+				edits = append(edits, edit{"project", p, sc.at})
+			}
 		}
 		if len(edits) == 0 {
 			continue
@@ -203,12 +283,14 @@ func (l *Library) takeEdits(targets []*Target, res *Result) {
 				}
 			}
 			err := mirrorDir(e.path, lib)
+			l.cacheMu.Lock()
 			for _, otherSkill := range l.Skills {
 				if otherSkill.Name == s.Name || samePlace(realDir(skillDir(otherSkill.Name)), lib) {
 					delete(l.hashes, otherSkill.Name)
 				}
 			}
 			l.specNames = nil
+			l.cacheMu.Unlock()
 			if err != nil {
 				res.fail(e.agent, "skill:"+s.Name, err)
 				continue

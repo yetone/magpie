@@ -25,7 +25,7 @@ func seedLibrary(t *testing.T, servers ...Server) {
 	for i := range servers {
 		l.MCP = append(l.MCP, &servers[i])
 	}
-	b, err := json.MarshalIndent(l, "", "  ")
+	b, err := json.MarshalIndent(&l, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}

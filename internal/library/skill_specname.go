@@ -119,6 +119,8 @@ func taggedName(base, name string) string {
 // has no front matter to name it in, is left as it is. Read once for a
 // change.
 func (l *Library) agentNames() map[string]string {
+	l.cacheMu.Lock()
+	defer l.cacheMu.Unlock()
 	if l.specNames != nil {
 		return l.specNames
 	}

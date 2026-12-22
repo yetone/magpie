@@ -598,14 +598,19 @@ func copyIsFreshWithMark(p, lib string, untouched bool, m copyMark, hasMark bool
 // libHash is hashDir of the library's skill by that name, read once for
 // a change rather than once for each agent given it.
 func (l *Library) libHash(name string) string {
-	if h, ok := l.hashes[name]; ok {
+	l.cacheMu.Lock()
+	h, ok := l.hashes[name]
+	l.cacheMu.Unlock()
+	if ok {
 		return h
 	}
-	h := hashDir(realDir(skillDir(name)))
+	h = hashDir(realDir(skillDir(name)))
+	l.cacheMu.Lock()
 	if l.hashes == nil {
 		l.hashes = map[string]string{}
 	}
 	l.hashes[name] = h
+	l.cacheMu.Unlock()
 	return h
 }
 

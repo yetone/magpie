@@ -178,7 +178,7 @@ func (l *Library) syncMCPOnly() *Result {
 			l.syncMCP(t, b, res)
 		}
 	}
-	l.syncProjects(res)
+	l.syncProjectsWith(res, all, true)
 	res.Backup = b.dir
 	if b.dir != "" {
 		pruneBackups()
@@ -307,7 +307,7 @@ func syncSteps(all, gone []*Target, b *backups, res *Result) []func(*Library) {
 	}
 	// magpie's copies in a WSL distro no agent there is linked to any more
 	steps = append(steps, func(l *Library) { l.sweepWSLStores(append(slices.Clone(all), gone...), res) })
-	return append(steps, func(l *Library) { l.syncProjects(res) }, func(l *Library) { l.writeSubagentFiles() })
+	return append(steps, func(l *Library) { l.syncProjectsWith(res, all, true) }, func(l *Library) { l.writeSubagentFiles() })
 }
 
 // Sync writes the library into the agents again: after an agent is
@@ -365,7 +365,13 @@ func Sync() (*Result, error) {
 			return err
 		}
 		if memo != nil && mu.held == heldAt+1 {
-			l.hashes, l.untouched = memo.hashes, memo.untouched
+			memo.cacheMu.Lock()
+			hashes := memo.hashes
+			memo.cacheMu.Unlock()
+			l.cacheMu.Lock()
+			l.hashes = hashes
+			l.cacheMu.Unlock()
+			l.untouched = memo.untouched
 		}
 		f(l)
 		if err := l.save(); err != nil {

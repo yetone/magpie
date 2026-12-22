@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/tidwall/jsonc"
 
@@ -388,7 +389,13 @@ var piKey = lazyre.New(`^[A-Za-z0-9_-]+$`)
 // serversOnly moves the other way, mcp-adapter.json's servers into the
 // mcp.json Pi 0.99 reads itself: only servers, never the whole file, the
 // adapter's settings, imports and claudePlugins staying where they are.
+// piMoveMu serializes one-time Pi mcp.json / mcp-adapter.json migrations so
+// concurrent Targets() calls cannot race on backup, rename or rollback.
+var piMoveMu sync.Mutex
+
 func piMove(from, to string, serversOnly bool) {
+	piMoveMu.Lock()
+	defer piMoveMu.Unlock()
 	raw, err := edit.Read(from)
 	if err != nil || len(bytes.TrimSpace(raw)) == 0 {
 		return

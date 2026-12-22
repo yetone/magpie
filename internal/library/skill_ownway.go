@@ -133,8 +133,10 @@ func PickSkillCopy(name, from string) (*Result, error) {
 				return err
 			}
 			err := mirrorDir(realDir(from), lib)
+			l.cacheMu.Lock()
 			delete(l.hashes, name)
 			l.specNames = nil
+			l.cacheMu.Unlock()
 			if err != nil {
 				return err
 			}

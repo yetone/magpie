@@ -108,14 +108,14 @@ func projectInstrRel(dir, id, renamed string) string {
 // projectInstrRenames are, for the picked agents whose settings can name
 // their instructions file, the name there; found only when one is picked,
 // as finding the agents looks through every agent's folders.
-func projectInstrRenames(agents []string) map[string]string {
+func (l *Library) projectInstrRenames(agents []string) map[string]string {
 	out := map[string]string{}
 	if !slices.ContainsFunc(agents, func(id string) bool {
 		return id == "gemini" || id == "qwen" || id == "qoder" || id == "qoder-cn"
 	}) {
 		return out
 	}
-	for _, t := range everyTarget() {
+	for _, t := range l.allEveryTarget() {
 		id := t.Agent.ID
 		if !slices.Contains(agents, id) || t.Instructions == "" {
 			continue
@@ -148,7 +148,7 @@ func (l *Library) syncProjectInstr(p *Project, fail func(what string, err error)
 	text := markersOut(strings.TrimSpace(strings.ReplaceAll(p.Instr, "\r\n", "\n")))
 	wanted := map[string]bool{}
 	if text != "" {
-		renames := projectInstrRenames(p.InstrAgents)
+		renames := l.projectInstrRenames(p.InstrAgents)
 		for _, id := range p.InstrAgents {
 			if rel := projectInstrRel(p.Dir, id, renames[id]); rel != "" {
 				wanted[rel] = true
@@ -282,7 +282,7 @@ func withEnds(next, file string) string {
 // over the same lines, so it is left alone.
 func (l *Library) globalInstrFiles() map[string]bool {
 	out := map[string]bool{realBelow(l.sharedPath()): true}
-	for _, t := range everyTarget() {
+	for _, t := range l.allEveryTarget() {
 		if t.Instructions != "" {
 			out[realBelow(t.Instructions)] = true
 		}

@@ -185,6 +185,21 @@ type Library struct {
 	// raw holds the bytes read from from, so save skips rewriting the file
 	// when a step left library.json byte-for-byte unchanged
 	raw []byte
+	// bg marks a background KeepLinked sync so project scans use fewer workers
+	bg bool
+	// cacheMu guards hashes and specNames consistently across serial and
+	// concurrent paths; during syncProjects fan-out, specNames is read-only
+	// after pre-warm and libHash accesses hashes under cacheMu
+	cacheMu sync.Mutex
+	// syncSem limits total active workers across syncProjects and nested syncTrees
+	syncSem chan struct{}
+	// syncTargets and syncEveryTarget cache Targets()/everyTarget() for the
+	// duration of syncProjects so concurrent project workers never rebuild
+	// targets or trigger user-wide migrations (e.g. piMove) in parallel
+	syncTargets        []*Target
+	hasSyncTargets     bool
+	syncEveryTarget    []*Target
+	hasSyncEveryTarget bool
 }
 
 // Instructions are the shared texts, and for each agent whether it gets
@@ -630,12 +645,28 @@ func changeLocked(f func(l *Library) error, mcp bool) (*Result, error) {
 // them, as saved: a change to the servers alone leaves it as it was. Nil
 // when it can't be told.
 func (l *Library) beyondMCP() []byte {
-	c := *l
-	c.MCP, c.Away, c.Projects, c.Applied, c.Icons = nil, nil, nil, nil, nil
-	c.MCPHub, c.BridgesOn, c.BridgesOffered, c.PluginsOffered = false, nil, nil, nil
-	c.RemoteAgents, c.RemoteSeen = nil, nil // magpie writes nothing for them (remote_agents.go)
-	c.ArtifactsOffered, c.ArtifactsWithdrawn = false, false
-	b, err := json.Marshal(&c)
+	mcp, away, projects, applied, icons := l.MCP, l.Away, l.Projects, l.Applied, l.Icons
+	mcpHub, bridgesOn, bridgesOffered, pluginsOffered := l.MCPHub, l.BridgesOn, l.BridgesOffered, l.PluginsOffered
+	remoteAgents, remoteSeen := l.RemoteAgents, l.RemoteSeen
+	artifactsOffered, artifactsWithdrawn := l.ArtifactsOffered, l.ArtifactsWithdrawn
+	restored := false
+	restore := func() {
+		if restored {
+			return
+		}
+		restored = true
+		l.MCP, l.Away, l.Projects, l.Applied, l.Icons = mcp, away, projects, applied, icons
+		l.MCPHub, l.BridgesOn, l.BridgesOffered, l.PluginsOffered = mcpHub, bridgesOn, bridgesOffered, pluginsOffered
+		l.RemoteAgents, l.RemoteSeen = remoteAgents, remoteSeen
+		l.ArtifactsOffered, l.ArtifactsWithdrawn = artifactsOffered, artifactsWithdrawn
+	}
+	defer restore()
+	l.MCP, l.Away, l.Projects, l.Applied, l.Icons = nil, nil, nil, nil, nil
+	l.MCPHub, l.BridgesOn, l.BridgesOffered, l.PluginsOffered = false, nil, nil, nil
+	l.RemoteAgents, l.RemoteSeen = nil, nil // magpie writes nothing for them (remote_agents.go)
+	l.ArtifactsOffered, l.ArtifactsWithdrawn = false, false
+	b, err := json.Marshal(l)
+	restore()
 	if err != nil {
 		return nil
 	}

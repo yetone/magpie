@@ -8,7 +8,12 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 )
+
+// codexHookTrustMu serializes writes to Codex's shared ~/.codex/config.toml
+// when multiple projects or worktrees sync hooks concurrently.
+var codexHookTrustMu sync.Mutex
 
 // A project's plugins (jinpwng on X): a plugin the library keeps is given
 // to a project whole, for some of its agents, and taken out of it whole.
@@ -250,10 +255,16 @@ func (l *Library) syncProjectHooks(p *Project, fail func(what string, err error)
 			made = true
 		}
 		w := &hookWrite{id: id, sp: sp, want: want[id], recs: p.HookRecs[id], fail: fail}
+		var recs []HookEntry
+		var ok bool
 		if id == "codex" {
 			w.rekeyCfg = filepath.Join(codexDir(), "config.toml")
+			codexHookTrustMu.Lock()
+			recs, _, ok = w.run()
+			codexHookTrustMu.Unlock()
+		} else {
+			recs, _, ok = w.run()
 		}
-		recs, _, ok := w.run()
 		if !ok {
 			continue
 		}
