@@ -64,9 +64,9 @@ const LANGS = ["en", "zh", "zh-TW", "ja", "de"];
 // the hint names the message you send as what goes round
 const SAYS = { en: /Each message you send goes to the next/i, zh: /你每发一条消息/, "zh-TW": /你每發一則訊息/, ja: /メッセージを送るたびに/, de: /Jede Nachricht, die Sie senden/ };
 const HINTS = [
-  "Each message you send goes to the next one, round the list; the agent's tool calls for it stay on the same one. A move costs some prompt cache; with Stays on Session, a whole conversation stays on one instead.",
-  "In turn: each message you send goes to the next member's account or key, round the list; the agent's tool calls for it stay on the same one. A move costs some prompt cache; with Stays on Session, a whole conversation stays on one instead.",
-  "In turn: each message you send goes to the next account, round the list; the agent's tool calls for it stay on the same one. With Stays on Session, a whole conversation stays on one instead.",
+  "Each message you send goes to the next one, round the list; its tool calls stay on the same one. A move costs some prompt cache, so with Stays on Auto a DeepSeek conversation stays while DeepSeek has it cached; on Session, every conversation stays.",
+  "In turn: each message you send goes to the next member's account or key, round the list; the agent's tool calls for it stay on the same one. A move costs some prompt cache, so with Stays on Auto a conversation on DeepSeek's API stays on one while DeepSeek still has it cached; with Stays on Session, a whole conversation stays on one instead.",
+  "In turn: each message you send goes to the next account, round the list; the agent's tool calls for it stay on the same one. With Stays on Auto, a conversation on DeepSeek's API stays on one while DeepSeek still has it cached; with Stays on Session, a whole conversation stays on one instead.",
   "Your message", "Tool calls",
 ];
 // what the figure draws: each conversation's three messages, the account

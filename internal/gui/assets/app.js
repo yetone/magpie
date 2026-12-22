@@ -12453,7 +12453,7 @@ const ROUTINGS = [
   // picked as Use before expiry picks, kept as Until used up keeps
   // (guhailin3 on X; routes.PaceDrain)
   ["pace-drain", "Before expiry, one by one", "Requests go to the subscription with the most left per hour until it is lost, as Use before expiry picks, and stay on it until it is used up or fails; then the next is picked the same way."],
-  ["rotate", "In turn", "Each message you send goes to the next one, round the list; the agent's tool calls for it stay on the same one. A move costs some prompt cache; with Stays on Session, a whole conversation stays on one instead."],
+  ["rotate", "In turn", "Each message you send goes to the next one, round the list; its tool calls stay on the same one. A move costs some prompt cache, so with Stays on Auto a DeepSeek conversation stays while DeepSeek has it cached; on Session, every conversation stays."],
   ["usage", "Least used first", "Each request goes to the one used least: a subscription by the share of its allowance used, a key by the tokens it served in the last hours."],
   ["pace", "Use before expiry", "Each request goes to the subscription with the most left per hour until it is lost, at its reset or as credits expire, counting no more than its five hours still let through before they renew; one at 90% of its five hours waits until the others can't answer, a week at 90% is still spent before its reset. A key goes by the tokens it served in the last hours."],
   ["weight", "By weight", "Requests spread over the keys or accounts by the weight set beside each: one weighing 3 takes three requests for every one weighing 1 takes, evenly over a few requests. One that fails is passed over while it rests, and the others share its requests; a conversation stays with it as Stays says."],
@@ -12467,7 +12467,7 @@ const drawRotFig = (b, on, a) => (b.hidden = !on) ? b.replaceChildren() : (drawR
 // (plugins/rotation): off, their options leave the page (data-feature),
 // and Smart is left — one in use keeps it on. A group's own ones are
 // added by the routing plugin (routing/client.js GROUP_ROUTE_OPTS).
-const ROTATION = new Set(["order", "drain", "pace-drain", "rotate", "usage", "pace", "weight", "free", "fast"]);
+const ROTATION = new Set(ROUTINGS.map((r) => r[0]).filter(Boolean));
 // jsRoutings: the routings JS gateway plugins serve now ("<plugin>/<name>",
 // plugins/middleware's: the state's jsRoutings, which the Routing and
 // Plugins pages' own reads bring up to date too), and saved, a routing

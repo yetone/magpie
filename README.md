@@ -181,7 +181,7 @@ A **routing group** is several models an agent picks as one, such as `group/dail
 | :-- | :-- |
 | **`smart`** | Of the subscriptions with quota left, use the one that renews soonest, so less is wasted at the reset |
 | **`order`** | Use the first model until it can't answer, then the next |
-| **`rotate`** | Move to the next member on each turn |
+| **`rotate`** | Move to the next member on each turn; with Stays on Auto, a DeepSeek API conversation stays while DeepSeek still has it cached |
 | **`usage`** | Use the least-used member first |
 | **`pace`** | Use the account with the most of its week left per hour until it resets |
 
