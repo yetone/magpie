@@ -151,20 +151,23 @@ func forgetOwnSessions() {
 
 // agentsHereKept is agentsHere looked at most every half minute: it looks
 // for every agent's files and commands. Another HOME or PATH (a test's
-// sandbox) is looked at afresh.
+// sandbox) is looked at afresh. It is asked on every read of a session
+// (ownSessionsOff), ~50,000 times as the Sessions page warms up: HOME and
+// PATH are compared as they are, since joining them made a copy of PATH
+// each time (44 MB of a warm-up's 613 MB on a test Mac).
 var agentsSeen struct {
 	sync.Mutex
-	at   time.Time
-	on   string // the HOME and PATH it was looked for in
-	here bool
+	at         time.Time
+	home, path string // the HOME and PATH it was looked for in
+	here       bool
 }
 
 func agentsHereKept() bool {
 	agentsSeen.Lock()
 	defer agentsSeen.Unlock()
-	on := os.Getenv("HOME") + "\x00" + os.Getenv("PATH")
-	if agentsSeen.at.IsZero() || agentsSeen.on != on || time.Since(agentsSeen.at) > 30*time.Second {
-		agentsSeen.here, agentsSeen.at, agentsSeen.on = agentsHere(), time.Now(), on
+	home, path := os.Getenv("HOME"), os.Getenv("PATH")
+	if agentsSeen.at.IsZero() || agentsSeen.home != home || agentsSeen.path != path || time.Since(agentsSeen.at) > 30*time.Second {
+		agentsSeen.here, agentsSeen.at, agentsSeen.home, agentsSeen.path = agentsHere(), time.Now(), home, path
 	}
 	return agentsSeen.here
 }
