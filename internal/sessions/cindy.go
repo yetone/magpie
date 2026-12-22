@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/yetone/magpie/internal/dirent"
 )
@@ -30,7 +31,12 @@ func CindyDirs() []string {
 	if err != nil {
 		return nil
 	}
-	return []string{filepath.Join(d, "Cindy"), filepath.Join(d, "CindyGlobal")}
+	return cindyDirsIn(d)
+}
+
+// cindyDirsIn are CindyDirs under the config folder config.
+func cindyDirsIn(config string) []string {
+	return []string{filepath.Join(config, "Cindy"), filepath.Join(config, "CindyGlobal")}
 }
 
 func cindySessionDirs() []string {
@@ -167,17 +173,35 @@ func cindyCodexFiles() [][]file {
 
 // cindyRoots are CindyDirs, each ending in a separator, as cindyOwned
 // compares a path with them; lower case on Windows, whose paths aren't.
+// They are asked for once for each Codex or agy session listed
+// (assembleListed), so the last ones are kept until the config folder is
+// another: only to be read.
 func cindyRoots() []string {
+	config, err := os.UserConfigDir()
+	if err != nil {
+		return nil
+	}
+	if kept := cindyRootsKept.Load(); kept != nil && kept.config == config {
+		return kept.roots
+	}
 	var out []string
-	for _, d := range CindyDirs() {
+	for _, d := range cindyDirsIn(config) {
 		d = filepath.Clean(d) + string(filepath.Separator)
 		if runtime.GOOS == "windows" {
 			d = strings.ToLower(d)
 		}
 		out = append(out, d)
 	}
+	cindyRootsKept.Store(&cindyRootsIn{config, out})
 	return out
 }
+
+type cindyRootsIn struct {
+	config string // the config folder they are under
+	roots  []string
+}
+
+var cindyRootsKept atomic.Pointer[cindyRootsIn]
 
 // cindyRan says a file of Codex's or agy's is one Cindy ran: a rollout of
 // its Codex homes (cindyCodexDirs) or a conversation of an agy account it
