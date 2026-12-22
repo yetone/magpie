@@ -13531,18 +13531,8 @@ function firstNoteOf(p, user) {
   return t("{user} is first in the order; {routing} still goes by each account's quota, so the order only settles ties. In order uses the first first.", { user: shownText(p, user), routing: t(byQuotaOf(p)) });
 }
 
-function putFirst(a, p, l) {
-  const own = subOf(a.agent)?.own, user = shownText(p, l.user), on = !l.paused && (l.active || l.on), gw = t("The gateway now uses {user} first", { user }), as = t("{agent} is now signed in as {user}", { agent: a.agentName, user });
-  // under Smart a new account renews last, so it waited for the others to
-  // run low while it read First (dugujie62 on Discord): first: true
-  // routes it In order
-  const note = p?.account && !p.routing ? t("Routing is now In order: requests go to {user} first", { user }) : byQuotaOf(p) && firstNoteOf(p, l.user);
-  if (keptLogin(p)) {
-    const ls = loginsInOrder(a, p);
-    return accountAction("provider/arrange", { id: p.id, accountOrder: [l.user, ...ls.filter((x) => x !== l).map((x) => x.user)], first: true }, note || gw);
-  }
-  return accountAction("login/switch", { agent: a.agent, user: l.user, first: true }, on && note ? (own ? "" : as + " ") + note : own ? gw : as);
-}
+// putFirst, in panelfirst.js with the panel's pick, which shares it
+const putFirstNow = (a, p, l) => import("./panelfirst.js").then(() => putFirst(a, p, l), statusErr);
 
 function renderAccounts(a, p) {
   const sub = subOf(a.agent);
@@ -13565,11 +13555,12 @@ function renderAccounts(a, p) {
   // kept signed in to one (#524): the first is the order's
   const kept = keptLogin(p);
   const firstUser = firstLogin(a, p);
-  const byQuota = byQuotaOf(p);
+  // magpie only switches the agent's own sign-in (Only switch): no order
+  const switchOnly = p?.switchOnly, byQuota = !switchOnly && byQuotaOf(p);
   const makeFirst = (l) => {
     const b = el("button", "text", t("Make first"));
     b.title = byQuota ? firstNoteOf(p, l.user) : p.isolated ? t("The gateway uses this account first") : t("The gateway uses this account first; {agent} stays signed in to {user}", { agent: a.agentName, user: shownText(p, kept) });
-    b.onclick = () => { b.classList.add("busy"); putFirst(a, p, l); };
+    b.onclick = () => { b.classList.add("busy"); putFirstNow(a, p, l); };
     return b;
   };
   // pausable while another is on (#263)
@@ -13704,17 +13695,19 @@ function renderAccounts(a, p) {
       // First beside any other account, on or off, as the other's Make
       // first says; In use alone (canlee886 on X: 使用中 beside 使用 read as
       // two other words for 首选 and 设为首选)
-      const using = el("span", "using", l.paused ? t("Paused") : back ? t("First for now") : ls[1] ? t("First") : t("In use"));
+      // Only switch its sign-in: there is no order, only the one it is on
+      // (the owner, 12-22: 正在使用此账号 beside 切换到此账号)
+      const using = el("span", "using", l.paused ? t("Paused") : switchOnly ? t(back ? "Using this account for now" : "Using this account") : back ? t("First for now") : ls[1] ? t("First") : t("In use"));
       if (back && !l.paused) using.title = t("{user} was nearly used up, so magpie signed {agent} in to this one; it goes back to {user} once that has room again", { user: shownText(p, back.user), agent: a.agentName });
       // By weight it is only the one signed in to: the weights share the
       // conversations out, not the order (Wing8Aqua on X read First as the
       // account used most); drawRouting tells it the routing picked now
-      else if (several && !l.paused) (list.onrouting = () => { const w = list.matches(".weighted"); using.textContent = t(w ? "Signed in" : "First"); w ? using.title = t("By weight, each new conversation goes to an account by its weight and stays there") : using.removeAttribute("title"); })();
+      else if (several && !l.paused && !switchOnly) (list.onrouting = () => { const w = list.matches(".weighted"); using.textContent = t(w ? "Signed in" : "First"); w ? using.title = t("By weight, each new conversation goes to an account by its weight and stays there") : using.removeAttribute("title"); })();
       line.append(using, rmInUse());
     } else {
       const forget = forgetOf(true);
       if (l === back) {
-        const again = el("span", "using", t("First again once it has room"));
+        const again = el("span", "using", t(switchOnly ? "Switched back once it has room" : "First again once it has room"));
         again.title = t("magpie signs {agent} back in to this account once it has room again", { agent: a.agentName }) + (a.agent === "codex" ? " " + t("To spend its credits first: ⋯ › Use credits › Before moving to another account.") : "");
         line.append(again);
       }
@@ -13740,9 +13733,9 @@ function renderAccounts(a, p) {
       } else {
         // off or on, it puts the account first (putFirst), so it says so;
         // its tick only turns it on beside the first
-        const use = el("button", "text", t("Make first"));
+        const use = el("button", "text", t(switchOnly ? "Switch to this account" : "Make first"));
         use.title = on && byQuota ? firstNoteOf(p, l.user) : sub?.own ? t("The gateway uses this account first") : t("Sign {agent} in to this account", { agent: a.agentName });
-        use.onclick = () => { use.classList.add("busy"); putFirst(a, p, l); };
+        use.onclick = () => { use.classList.add("busy"); putFirstNow(a, p, l); };
         line.append(forget, use);
       }
     }
