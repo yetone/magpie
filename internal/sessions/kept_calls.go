@@ -376,10 +376,20 @@ func withKept(live []Call, since time.Time, agent string) []Call {
 	// a live call alike takes out every kept call alike: its file is back
 	// (moved, put back). One for one would take one more out on each read,
 	// so what is counted would shrink read by read.
+	// msgs holds only the live calls of a message some kept call is of:
+	// has asks of a message only its own calls, in their order. Every
+	// live call's was a map of the period's every message, ~164MB made
+	// on an All page's first read on a test Mac's history.
+	keptMsgs := map[string]struct{}{}
+	for i := range kept {
+		if kept[i].Msg != "" {
+			keptMsgs[kept[i].Msg] = struct{}{}
+		}
+	}
 	msgs, keys := newMsgCalls(), map[string]bool{}
 	for i := range live {
 		c := &live[i]
-		if c.Msg != "" {
+		if _, ok := keptMsgs[c.Msg]; ok && c.Msg != "" {
 			msgs.seen(c)
 		}
 		if sessions[[2]string{c.Agent, c.Session}] {

@@ -1,8 +1,10 @@
 package sessions
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -101,5 +103,54 @@ func TestCallsSharedMessageReporterCase(t *testing.T) {
 	}
 	if len(cs) != 2 || in != 300 {
 		t.Fatalf("%d calls, %d input, want 2 and 300: %+v", len(cs), in, cs)
+	}
+}
+
+// withKept holds the messages of the live calls only where a kept call
+// is of the same message: a table of every live call's was a map of the
+// period's every message, made on each read.
+func TestKeptCallsTableOnlyKeptMessages(t *testing.T) {
+	if raceOn {
+		t.Skip("allocations differ under -race")
+	}
+	d := setupCalls(t)
+	a := filepath.Join(d.claude, "projects", "-p", "sess1.jsonl")
+	writeLines(t, a, claudeMsg("m1", "claude-opus-5-5", 1, 1, 0, 0, 1))
+	os.Chtimes(a, callT0.Add(2*time.Second), callT0.Add(2*time.Second))
+	live := Calls(time.Time{})
+	if len(live) != 1 {
+		t.Fatalf("live: %+v", live)
+	}
+	kept := live[0]
+	kept.RequestID, kept.Input, kept.Time = "req_x", 5, kept.Time.Add(time.Second)
+	if _, err := keepCallNumbers([]Call{kept}, ""); err != nil {
+		t.Fatal(err)
+	}
+	const n = 20000
+	many := make([]Call, 0, n+1)
+	many = append(many, live[0])
+	for i := range n {
+		c := live[0]
+		c.Msg, c.RequestID, c.Session = fmt.Sprintf("other-%d", i), fmt.Sprintf("req-%d", i), "elsewhere"
+		many = append(many, c)
+	}
+	read := func(cs []Call) (got []Call, made uint64) {
+		in := append(make([]Call, 0, len(cs)+4), cs...)
+		var m0, m1 runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&m0)
+		got = withKept(in, time.Time{}, "")
+		runtime.ReadMemStats(&m1)
+		return got, m1.TotalAlloc - m0.TotalAlloc
+	}
+	read(many[:1]) // the kept file read once
+	_, few := read(many[:1])
+	got, made := read(many)
+	if len(got) != n+2 {
+		t.Fatalf("%d calls, want the %d live and the kept one", len(got), n+1)
+	}
+	// a table of 20000 messages is ~2MB made; the sort of the calls none
+	if extra := int64(made) - int64(few); extra > 256<<10 {
+		t.Errorf("%d bytes more for %d live calls of other messages (%d for one)", extra, n, few)
 	}
 }
