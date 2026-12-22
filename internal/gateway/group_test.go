@@ -89,6 +89,9 @@ func fresh(t *testing.T) {
 	poolRefused.Lock()
 	poolRefused.m = map[string]time.Time{}
 	poolRefused.Unlock()
+	refusedConvs.Lock()
+	refusedConvs.m = map[string]convRefusals{}
+	refusedConvs.Unlock()
 	sealedWho.Lock()
 	sealedWho.m = map[[sha256.Size]byte]sealing{}
 	sealedWho.Unlock()

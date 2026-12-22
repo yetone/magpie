@@ -4161,6 +4161,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		// one for every group the request goes through
 		ask = s.askWaited(r.Context())
 	}
+	// the conversation a refusal is kept for (refusedConvs), hashed
+	// only when some conversation was refused: the rules read it, routing
+	// passes over who refused it, and a refusal is noted under it
+	refusedBody := body
+	refusedKey := sync.OnceValue(func() string { return refusedKeyOf(r.Header, refusedBody) })
 	if isGroup && slices.ContainsFunc(ms, func(m provider.Member) bool {
 		return g.Ruled() || slices.ContainsFunc(m.Via, provider.Group.Ruled)
 	}) {
@@ -4169,6 +4174,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			ruleReq.subagent = subOf(r.Header) != "" ||
 				(agent == "codex" || fromCodex(r.Header)) && usage.PurposeOf(call.Kind) == "kind:collab_spawn"
 			ruleReq.sessioned = sessionNamed(r.Header)
+			ruleReq.refused = anyRefused() && len(refusedIn(refusedKey())) > 0
 		}
 	}
 	if ruleReq != nil && g.Ruled() {
@@ -4636,6 +4642,17 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			picked = hit.Pick
 		}
 		nested, nestedAt, cands, pl = s.nestedRules(ruleAt, ruleReq, ruleAgent, ask, ruled, cands, pl, aff, picked)
+	}
+	if anyRefused() {
+		// who refused this conversation before goes after the others,
+		// the rule's pick too: its words are still in it (refusedConvs)
+		if by := refusedIn(refusedKey()); len(by) > 0 {
+			var moved bool
+			cands, pl, moved = passRefused(cands, pl, by, wiresOf(r.Context()))
+			if moved && aff.Kept {
+				aff.Kept, aff.Why = false, "refused"
+			}
+		}
 	}
 	// the effort a group's decision model picked for the turn: the
 	// outermost group's that did
@@ -6795,6 +6812,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		}
 		if hw.failed() && hw.refused {
 			refusals++
+			// the conversation's later requests go to others first
+			noteConvRefused(refusedKey(), c, safeguardsAUPRefusal(hw.failMsg))
 			// the member's filter refused beside its thinking: its
 			// reasoning is held again (holdsThinking, #4512)
 			s.thoughtRefused(c)

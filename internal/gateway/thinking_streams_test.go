@@ -298,8 +298,9 @@ func TestDeepSeekRefusalHoldsATrustedMemberAgain(t *testing.T) {
 		t.Fatalf("trusted refusal: %d %s (a %d, b %d)", code, body, a.n, b.n)
 	}
 	// and the member is held again: the same refusal now goes to the next
-	// member, its reasoning with nothing shown
-	if code, body := sendTo(s, "/v1/messages", claudeCodeAsk); code != 200 || !strings.Contains(body, "from b") || strings.Contains(body, "The user is asking") || a.n != thoughtCleanMost+2 || b.n != 2 {
+	// member, its reasoning with nothing shown. Another conversation's, as
+	// this one's next request goes to b first (refusedConvs)
+	if code, body := sendTo(s, "/v1/messages", strings.Replace(claudeCodeAsk, `"hi"`, `"hello"`, 1)); code != 200 || !strings.Contains(body, "from b") || strings.Contains(body, "The user is asking") || a.n != thoughtCleanMost+2 || b.n != 2 {
 		t.Fatalf("held again: %d %s (a %d, b %d)", code, body, a.n, b.n)
 	}
 	if r := lastRoute(s); len(r.Tries) != 2 || r.Tries[0].Fail != failRefused || r.Tries[1].Fail != "" {
@@ -364,8 +365,9 @@ func TestClaudeThinkingStreamsOnceTrusted(t *testing.T) {
 		t.Fatalf("tries: %+v", r.Tries)
 	}
 	// and the member is held again: the same refusal goes to the next
-	// member with its reasoning shown to nobody
-	code, body = sendTo(s, "/v1/messages", claudeCodeAsk)
+	// member with its reasoning shown to nobody. Another conversation's,
+	// as this one's next request goes to b first (refusedConvs)
+	code, body = sendTo(s, "/v1/messages", strings.Replace(claudeCodeAsk, `"hi"`, `"hello"`, 1))
 	if code != 200 || !strings.Contains(body, "from b") || strings.Contains(body, "The user wants a plan for") || a.n != thoughtCleanMost+2 || b.n != 2 {
 		t.Fatalf("held again: %d %s (a %d, b %d)", code, body, a.n, b.n)
 	}

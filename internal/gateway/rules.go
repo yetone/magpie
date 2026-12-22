@@ -473,7 +473,7 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 	turn, within, began := turnBegun(req)
 	now := ruleClock()
 	size := estimate(req)
-	q := provider.RuleRequest{Tokens: size, Thinking: req.Thinking, Effort: req.Effort, Off: req.ThinkOff, Agent: agent, At: now, Subagent: req.subagent}
+	q := provider.RuleRequest{Tokens: size, Thinking: req.Thinking, Effort: req.Effort, Off: req.ThinkOff, Agent: agent, At: now, Subagent: req.subagent, Refused: req.refused}
 	if provider.RulesRead(g.Rules, "message") {
 		_, q.Message = lastSaid(req, len(req.Messages)) // the user's own words, as the turn began
 	}

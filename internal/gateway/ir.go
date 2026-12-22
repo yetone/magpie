@@ -396,6 +396,9 @@ type Request struct {
 	// Claude Code (x-claude-code-agent-id) and Codex (collab_spawn) tell
 	// it, for a rule's subagent condition. Other agents don't say.
 	subagent bool
+	// refused: a member turned this request's conversation away earlier
+	// (refusedConvs), for a rule's refused condition
+	refused bool
 	// sessioned: the agent named its session in a header (affinityID
 	// read one), so its rule keys are its own conversation's and not any
 	// that opens with the same words; a compaction's turn is carried

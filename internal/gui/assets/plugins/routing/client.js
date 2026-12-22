@@ -1563,6 +1563,7 @@ function routingPage(part) {
     // held back, the provider's accounts at once taken by those before it
     // in the list (01huadalang on Discord, ZCode)
     for (const x of r.order.filter((x) => x.reserve)) of(x, t("{who} is in reserve: {n} of its provider's accounts or keys take requests at once, the first in the list, so it's tried only once they have all failed.", { who: who(x), n: x.reserve }));
+    for (const x of r.order.filter((x) => x.refused)) of(x, t("{who} refused this conversation earlier, so it is tried only after the others.", { who: who(x) }));
     for (const x of r.order.filter((x) => x.aside && !x.reserve)) of(x, t("{who} is made for {api}, not {other} as the keys routed over are, so it isn't one of them: it's tried after them.", { who: who(x), api: API[x.speaks] || x.speaks || t("any API"), other: API[pooled?.speaks] || pooled?.speaks || t("any API") }));
     for (const x of r.left || []) of(x, leftWhy(x));
     return out;
@@ -1608,6 +1609,7 @@ function routingPage(part) {
       case "measured": return t("{who} answered the last turn as Speed first's try of it, and is measured now, so turn {n} goes back to the fastest, {first}.", { who: last, first: who(r.order[0]), n: a.turn });
       // By weight: the one kept for its cache ran past its share
       case "share": return t("{who} answered this conversation last, but it has taken more than its share by weight, so turn {n} goes to {first}, which is sent the conversation afresh.", { who: last, first: who(r.order[0]), n: a.turn });
+      case "refused": return t("{who} answered this conversation last, but refused it since, so the conversation goes to {first}.", { who: last, first: who(r.order[0]) });
       case "hours": return t("{who} answered this conversation last, by rule {rule}, but the rule's hours are over, so turn {n} goes where the group routes it.", { who: last, rule: r.rule?.ended, n: a.turn });
       case "no-cache": return t("{who} answered this conversation last, but the vendor then read only {r} tokens of it from its cache and wrote {w} — not worth staying for.", { who: last, r: tokens(a.cacheRead || 0), w: tokens(a.cacheWrite || 0) });
       case "cold": return t("{who} answered this conversation {d} ago, longer than the 5 minutes a vendor keeps a prompt cached — so routing decides afresh.", { who: last, d: ago });
@@ -1827,6 +1829,7 @@ function routingPage(part) {
     if ((m = /^effort (is not|is|≤) (\w+)$/.exec(c))) return whereText({ field: "effort", op: { "is not": "not", is: "is", "≤": "lte" }[m[1]], value: m[2] });
     if ((m = /^agent (is not|is) (.+)$/.exec(c))) return whereText({ field: "agent", op: m[1] === "is" ? "is" : "not", value: m[2].split("|").join(",") });
     if (c === "subagent" || c === "not subagent") return whereText({ field: "subagent", op: c === "subagent" ? "is" : "not" });
+    if (c === "refused" || c === "not refused") return whereText({ field: "refused", op: c === "refused" ? "is" : "not" });
     if ((m = /^(message|system|last) (contains|doesn't contain|starts with|matches) (".*")$/.exec(c))) {
       let v = m[3];
       try { v = JSON.parse(v); } catch { v = v.slice(1, -1); }
@@ -8732,6 +8735,7 @@ function routingPage(part) {
         return c.op === "not" ? t("not {agents}", { agents }) : agents;
       }
       case "subagent": return c.op === "not" ? t("not sent by a subagent") : t("sent by a subagent");
+      case "refused": return c.op === "not" ? t("not refused earlier in this conversation") : t("refused earlier in this conversation");
       case "message": return t("message {op} “{text}”", { op: t(MESSAGE_OPS[c.op] || c.op), text: v });
       case "system": return t("system prompt {op} “{text}”", { op: t(MESSAGE_OPS[c.op] || c.op), text: v });
       case "last": return t("last user message {op} “{text}”", { op: t(MESSAGE_OPS[c.op] || c.op), text: v });
@@ -14752,13 +14756,14 @@ function routingPage(part) {
       ["compact", "compacting", false],
       ["agents", "Agents", true],
       ["subagent", "Subagent", false],
+      ["refused", "Refused before", false],
       ["folders", "in folder", true],
       ["exceptFolders", "not in folder", true],
       ["time", "Hours and days", true],
     ];
     // the field of a kind's conditions in the rule's where
-    const KIND_FIELD = { tokens: "tokens", effort: "effort", agents: "agent", subagent: "subagent", message: "message", system: "system", last: "last" };
-    const keepWhere = (c) => c.field === "subagent" || (String(c.value ?? "").trim() && !(c.field === "tokens" && !(+c.value > 0)));
+    const KIND_FIELD = { tokens: "tokens", effort: "effort", agents: "agent", subagent: "subagent", refused: "refused", message: "message", system: "system", last: "last" };
+    const keepWhere = (c) => c.field === "subagent" || c.field === "refused" || (String(c.value ?? "").trim() && !(c.field === "tokens" && !(+c.value > 0)));
     const condSet = (r, k) => {
       const c = KIND_FIELD[k] && whereOf(r, KIND_FIELD[k]);
       if (c && keepWhere(c)) return true;
@@ -14773,7 +14778,7 @@ function routingPage(part) {
       if (k !== "intent" && !r.intent?.trim()) openedOf(r).delete("intent");
       openedOf(r).add(k);
       if (k === "images" || k === "compact") r[k] = true;
-      if (k === "subagent") setWhere(r, "subagent", { op: "is" });
+      if (k === "subagent" || k === "refused") setWhere(r, k, { op: "is" });
       if (TEXT_FIELDS.includes(k) && !whereOf(r, k)) setWhere(r, k, { op: "contains", value: "" });
       if (k === "intent" && !d.classifier && deciders.length) d.classifier = deciders[0].id;
       focusCond = { r, k };
@@ -15122,6 +15127,21 @@ function routingPage(part) {
           wrap("subagent", sb);
           if (mine === "subagent") focus = () => sb.focus({ preventScroll: true });
         }
+        // a member turned the conversation away earlier, for its content
+        // (FremontDango on Discord): the rule sends it to one that answers
+        if (kinds.includes("refused")) {
+          const rc = whereOf(r, "refused") || (setWhere(r, "refused", { op: "is" }), whereOf(r, "refused"));
+          inPill.add(rc);
+          const name = () => rc.op === "not" ? t("not refused earlier in this conversation") : t("refused earlier in this conversation");
+          const rb = el("button", "rt-cond on rt-sub", name());
+          rb.type = "button";
+          rb.title = t("A member turned this conversation away for its content (a safety filter) in the last 6 hours");
+          rb.onclick = (ev) => pickFrom("rule-op", rb, ev, [
+            { value: "is", label: t("refused earlier in this conversation") }, { value: "not", label: t("not refused earlier in this conversation") },
+          ], (v) => { rc.op = v; rb.textContent = name(); warn(); }, rc.op);
+          wrap("refused", rb);
+          if (mine === "refused") focus = () => rb.focus({ preventScroll: true });
+        }
         // folders: the project the agent works in, as it tells its model
         // (Cario0x on X), typed comma separated; a folder inside one counts
         if (kinds.includes("folders")) {
@@ -15204,7 +15224,7 @@ function routingPage(part) {
         }
         // a condition no pill shows (a second on one field, typed in the
         // CLI): said in words, and taken off by its ×
-        for (const c of (r.where || []).filter((c) => !inPill.has(c) && (c.field === "subagent" || String(c.value ?? "").trim()))) {
+        for (const c of (r.where || []).filter((c) => !inPill.has(c) && (c.field === "subagent" || c.field === "refused" || String(c.value ?? "").trim()))) {
           const w = el("span", "rt-c");
           const x = el("button", "rt-cx");
           x.type = "button";

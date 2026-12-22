@@ -553,6 +553,9 @@ type Weighed struct {
 	// Aside: a key made for another protocol than the keys routed over,
 	// tried only after them
 	Aside bool `json:"aside,omitempty"`
+	// Refused: it turned this conversation away earlier (refusedConvs),
+	// so it is tried only after the others
+	Refused bool `json:"refused,omitempty"`
 	// Reserve: an account or key held back, its provider's accounts at
 	// once (provider.AtOnce, this many) taken by those before it in the
 	// user's order: tried, aside, only after they all failed

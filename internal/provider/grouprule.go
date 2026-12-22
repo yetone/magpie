@@ -519,7 +519,7 @@ func cleanRules(rules []Rule, members []string) ([]Rule, error) {
 		case len([]rune(r.Intent)) > MaxIntent:
 			return nil, fmt.Errorf("rule %d: an intent is at most %d characters", n, MaxIntent)
 		case len(r.Conditions()) == 0:
-			return nil, fmt.Errorf("rule %d: it needs a condition (tokens, images, effort, agents, subagent, message, system, last, intent, compacting, time or folders)", n)
+			return nil, fmt.Errorf("rule %d: it needs a condition (tokens, images, effort, agents, subagent, refused, message, system, last, intent, compacting, time or folders)", n)
 		case r.Pause && (r.Tokens > 0 || r.Images || r.Effort != "" || r.Intent != "" || r.Compact):
 			return nil, fmt.Errorf("rule %d: a pause holds by hours, days, agents or folders only", n)
 		}
@@ -556,6 +556,10 @@ type RuleRequest struct {
 	// agent tells it (Claude Code's and Codex's do); false when it can't
 	// be told.
 	Subagent bool
+	// Refused: a member turned this conversation away earlier in it, a
+	// refusal about its content (the gateway's refusedConvs), within the
+	// hours that is kept.
+	Refused bool
 	// Message is the user's own words at the turn's start, read only when
 	// a rule has a message condition (RulesRead).
 	Message string

@@ -24,7 +24,7 @@ type Cond struct {
 	Op string `json:"op"`
 	// Value is what it is compared with: a length in tokens; off, on or a
 	// reasoning level; agents, comma separated; the text to find in the
-	// message. A subagent condition has none.
+	// message. A subagent or refused condition has none.
 	Value string `json:"value,omitempty"`
 }
 
@@ -32,8 +32,10 @@ type Cond struct {
 // are the request's texts as the agent sent them (SucroseMoE on X: a
 // harness's title or compaction call told apart by its prompt, with no
 // model asked): system, each of its system prompt's blocks; last, each
-// text of its last user message.
-var CondFields = []string{"tokens", "effort", "agent", "subagent", "message", "system", "last"}
+// text of its last user message. refused: a member turned this
+// conversation away (a content refusal) earlier in it (FremontDango on
+// Discord: a rule sends it to a model that answers instead).
+var CondFields = []string{"tokens", "effort", "agent", "subagent", "refused", "message", "system", "last"}
 
 // CondOps are each field's ways to compare.
 var CondOps = map[string][]string{
@@ -41,6 +43,7 @@ var CondOps = map[string][]string{
 	"effort":   {"is", "not", "gte", "lte"},
 	"agent":    {"is", "not"},
 	"subagent": {"is", "not"},
+	"refused":  {"is", "not"},
 	"message":  {"contains", "excludes", "starts", "matches"},
 	"system":   {"contains", "excludes", "starts", "matches"},
 	"last":     {"contains", "excludes", "starts", "matches"},
@@ -113,7 +116,7 @@ func (c *Cond) clean() error {
 			return fmt.Errorf("an agent condition names the agents: agent is not codex")
 		}
 		c.Value = strings.Join(agents, ",")
-	case "subagent":
+	case "subagent", "refused":
 		c.Value = ""
 	case "message", "system", "last":
 		if c.Value = strings.TrimSpace(c.Value); c.Value == "" {
@@ -201,6 +204,13 @@ func (c Cond) Holds(q RuleRequest) bool {
 		case "not":
 			return !q.Subagent
 		}
+	case "refused":
+		switch c.Op {
+		case "is":
+			return q.Refused
+		case "not":
+			return !q.Refused
+		}
 	case "message":
 		return c.holdsIn([]string{q.Message})
 	case "system":
@@ -253,11 +263,8 @@ func (c Cond) Text() string {
 		return "effort " + map[string]string{"is": "is", "not": "is not", "gte": "≥", "lte": "≤"}[c.Op] + " " + c.Value
 	case "agent":
 		return "agent " + map[string]string{"is": "is", "not": "is not"}[c.Op] + " " + strings.ReplaceAll(c.Value, ",", "|")
-	case "subagent":
-		if c.Op == "not" {
-			return "not subagent"
-		}
-		return "subagent"
+	case "subagent", "refused":
+		return c.Words()
 	case "message", "system", "last":
 		return c.Field + " " + textOps[c.Op] + " " + strconv.Quote(c.Value)
 	}
@@ -267,11 +274,11 @@ func (c Cond) Text() string {
 // Words is the condition as ParseCond reads it back: "effort is not
 // off", "tokens < 20000", "not subagent".
 func (c Cond) Words() string {
-	if c.Field == "subagent" {
+	if c.Field == "subagent" || c.Field == "refused" {
 		if c.Op == "not" {
-			return "not subagent"
+			return "not " + c.Field
 		}
-		return "subagent"
+		return c.Field
 	}
 	op := map[string]string{"not": "is not", "gte": ">=", "gt": ">", "lt": "<", "lte": "<=", "excludes": "does not contain", "starts": "starts with"}[c.Op]
 	if op == "" {
@@ -295,6 +302,7 @@ var condOpWords = []struct{ word, op string }{
 
 // ParseCond reads a typed condition: "effort is not off", "tokens <
 // 20k", "agent is not codex,opencode", "subagent", "not subagent",
+// "refused", "not refused",
 // "message contains run the tests".
 func ParseCond(s string) (Cond, error) {
 	s = strings.TrimSpace(s)
@@ -304,6 +312,10 @@ func ParseCond(s string) (Cond, error) {
 		return Cond{Field: "subagent", Op: "is"}, nil
 	case "not subagent", "subagent not", "subagent is not", "no subagent":
 		return Cond{Field: "subagent", Op: "not"}, nil
+	case "refused", "refused is", "refused is yes", "is refused", "was refused":
+		return Cond{Field: "refused", Op: "is"}, nil
+	case "not refused", "refused not", "refused is not", "never refused":
+		return Cond{Field: "refused", Op: "not"}, nil
 	}
 	field, rest, _ := strings.Cut(s, " ")
 	field = strings.ToLower(field)
