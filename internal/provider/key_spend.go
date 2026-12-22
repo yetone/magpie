@@ -61,7 +61,17 @@ type SpendCap struct {
 	// Since is when a cap in all was set, what it counts from; kept while
 	// the cap stays one in all, its amount changed or not
 	Since time.Time `json:"since,omitzero"`
+	// Tokens, on a provider's budget only (budget.go), makes it a budget
+	// of tokens instead of money: what its calls may use in the period,
+	// counted as a gateway key's token limit counts them (uncached input,
+	// output and cache writes; cache reads too when CacheReads), USD, CNY
+	// and Rate then 0. A key's spend cap is money alone (checkSpendCap).
+	Tokens     int64 `json:"tokens,omitempty"`
+	CacheReads bool  `json:"cacheReads,omitempty"`
 }
+
+// IsTokens says c is a budget of tokens, not money.
+func (c SpendCap) IsTokens() bool { return c.Tokens > 0 }
 
 // Amount is the cap as typed and its currency, "cny" or "usd".
 func (c SpendCap) Amount() (float64, string) {
@@ -253,6 +263,9 @@ func normalizeSpendCap(c SpendCap) SpendCap {
 // its own currency, with a cap in yuan also carrying the rate it was set
 // at and the USD it worked out to.
 func checkSpendCap(c SpendCap) error {
+	if c.Tokens != 0 || c.CacheReads {
+		return fmt.Errorf("a spend cap is an amount of money; a budget of tokens is the whole provider's (magpie provider budget <id> day 100m tokens)")
+	}
 	switch c.Period {
 	case SpendDay, SpendMonth, SpendTotal:
 	default:

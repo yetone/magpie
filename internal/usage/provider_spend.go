@@ -8,8 +8,9 @@ import (
 	"time"
 )
 
-// providerSpendMemo keeps what each provider has spent from a start on,
-// for its budgets (provider.Budgets, #1410), as spendMemo keeps a key's:
+// providerSpendMemo keeps what each provider has spent and used from a
+// start on, for its budgets (provider.Budgets, #1410: of money and of
+// tokens), as spendMemo keeps a key's:
 // read from usage.jsonl once, counted up by Append after, read again once
 // spendFresh old. A provider has a sum a budget, its day's, week's and
 // month's.
@@ -22,9 +23,42 @@ var providerSpendMemo struct {
 }
 
 type providerSum struct {
-	usd   float64
-	calls int
-	at    time.Time
+	ProviderUse
+	at time.Time
+}
+
+// ProviderUse is what the calls magpie sent a provider from a start on
+// cost and used: USD at the Usage page's prices (a call with no known
+// price adding none), how many calls, and their tokens as the records
+// have them, Input being the uncached input.
+type ProviderUse struct {
+	USD                                  float64
+	Calls                                int
+	Input, Output, CacheRead, CacheWrite int64
+}
+
+// Tokens is what a budget of tokens counts of u: uncached input, output
+// and cache writes, as a gateway key's token limit does, and the cache
+// reads when cacheReads.
+func (u ProviderUse) Tokens(cacheReads bool) int64 {
+	n := u.Input + u.Output + u.CacheWrite
+	if cacheReads {
+		n += u.CacheRead
+	}
+	return n
+}
+
+// add counts r, which cost c, in u. A try that handed the request on is
+// counted for what it used, not as a call (budget.sums.add).
+func (u *ProviderUse) add(r Record, c float64) {
+	u.USD += c
+	if !r.HandedOn {
+		u.Calls++
+	}
+	u.Input += int64(r.Input)
+	u.Output += int64(r.Output)
+	u.CacheRead += int64(r.CacheRead)
+	u.CacheWrite += int64(r.CacheWrite)
 }
 
 // providerSpendCounts reports whether r spends from its provider's budget:
@@ -41,6 +75,15 @@ func providerSpendCounts(r Record) bool {
 // counts nothing. ok is false when the usage log is there but can't be
 // read: what it spent is unknown, never nothing.
 func ProviderSpent(id string, start time.Time) (usd float64, calls int, ok bool) {
+	u, ok := ProviderUsed(id, start)
+	return u.USD, u.Calls, ok
+}
+
+// ProviderUsed is what the calls magpie sent to the provider id from
+// start on cost and used, every key and model of it, whoever asked: a
+// gateway key's call, one from this computer with no key, a LAN
+// caller's. ok is false when the usage log is there but can't be read.
+func ProviderUsed(id string, start time.Time) (ProviderUse, bool) {
 	path := Path()
 	slot := spendSlot{id, start.UTC()}
 	for try := 0; ; try++ {
@@ -51,7 +94,7 @@ func ProviderSpent(id string, start time.Time) (usd float64, calls int, ok bool)
 		}
 		if v, ok := m.sums[slot]; ok && time.Since(v.at) < spendFresh && !v.at.After(time.Now()) {
 			m.Unlock()
-			return v.usd, v.calls, true
+			return v.ProviderUse, true
 		}
 		if m.reading == nil {
 			m.reading, m.dirty = map[string]int{}, map[string]bool{}
@@ -62,7 +105,7 @@ func ProviderSpent(id string, start time.Time) (usd float64, calls int, ok bool)
 		}
 		m.Unlock()
 		read := time.Now()
-		v, n, readOK := readProviderSpent(path, id, start)
+		v, readOK := readProviderSpent(path, id, start)
 		m.Lock()
 		dirty := m.dirty[id]
 		if m.reading[id]--; m.reading[id] == 0 {
@@ -70,7 +113,7 @@ func ProviderSpent(id string, start time.Time) (usd float64, calls int, ok bool)
 		}
 		if !readOK {
 			m.Unlock()
-			return 0, 0, false
+			return ProviderUse{}, false
 		}
 		// a read Append wrote a call of the provider into meanwhile may
 		// count it or not: read again, and past three such reads go by
@@ -87,10 +130,10 @@ func ProviderSpent(id string, start time.Time) (usd float64, calls int, ok bool)
 						delete(m.sums, s)
 					}
 				}
-				m.sums[slot] = providerSum{v, n, read}
+				m.sums[slot] = providerSum{v, read}
 			}
 			m.Unlock()
-			return v, n, true
+			return v, true
 		}
 		m.Unlock()
 	}
@@ -100,27 +143,23 @@ func ProviderSpent(id string, start time.Time) (usd float64, calls int, ok bool)
 // that isn't there is one with nothing spent; one there that can't be
 // opened is not ok: the ledger's reader keeps what it read before, or
 // nothing, and either would let a budget through on a guess.
-func readProviderSpent(path, id string, start time.Time) (float64, int, bool) {
+func readProviderSpent(path, id string, start time.Time) (ProviderUse, bool) {
 	f, err := os.Open(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return 0, 0, false
+		return ProviderUse{}, false
 	}
 	if f != nil {
 		f.Close()
 	}
 	cost := NewCoster()
-	var spent float64
-	var n int
+	var u ProviderUse
 	Visit(start, func(r Record) {
 		if r.Provider == id && providerSpendCounts(r) && !r.Time.Before(start) {
 			c, _ := cost(r)
-			spent += c
-			if !r.HandedOn {
-				n++
-			}
+			u.add(r, c)
 		}
 	})
-	return spent, n, true
+	return u, true
 }
 
 // providerSpentNew counts a call Append wrote in the sums of its provider
@@ -144,10 +183,7 @@ func providerSpentNew(r Record) {
 			cost = NewCoster()
 		}
 		c, _ := cost(r)
-		v.usd += c
-		if !r.HandedOn {
-			v.calls++
-		}
+		v.add(r, c)
 		m.sums[s] = v
 	}
 }

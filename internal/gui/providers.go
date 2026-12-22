@@ -789,9 +789,11 @@ type providerJSON struct {
 // budgetJSON is a provider's budget, what was spent of it as the gateway
 // counts it (gateway.budgetHeld), and when it renews. Held: spent, or
 // Unknown: the usage log can't be read, which holds the provider too.
+// Used is, for a budget of tokens, the tokens it counts used.
 type budgetJSON struct {
 	provider.SpendCap
 	Spent   float64   `json:"spent"`
+	Used    int64     `json:"used,omitempty"`
 	Reset   time.Time `json:"reset"`
 	Held    bool      `json:"held,omitempty"`
 	Unknown bool      `json:"unknown,omitempty"`
@@ -1677,8 +1679,13 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 	// provider at them by the same count, gateway.budgetHeld)
 	for _, b := range p.BudgetsOn() {
 		start, reset := b.Window(time.Now())
-		spent, _, ok := usage.ProviderSpent(p.ID, start)
-		out.Budgets = append(out.Budgets, budgetJSON{SpendCap: b, Spent: spent, Reset: reset, Held: !ok || spent >= b.USD, Unknown: !ok})
+		use, ok := usage.ProviderUsed(p.ID, start)
+		j := budgetJSON{SpendCap: b, Spent: use.USD, Reset: reset, Held: !ok || use.USD >= b.USD, Unknown: !ok}
+		if b.IsTokens() {
+			j.Spent, j.Used = 0, use.Tokens(b.CacheReads)
+			j.Held = !ok || j.Used >= b.Tokens
+		}
+		out.Budgets = append(out.Budgets, j)
 	}
 	// a key whose windows magpie reads takes a usage cap as an account
 	// does, and says when the cap holds it (the gateway holds it by the
@@ -3078,8 +3085,10 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			// it off
 			Spend *provider.SpendCap `json:"spend"`
 			// Period, for budget: the budget's period (day, week or month)
-			// that Spend sets, none or an amount of 0 taking it off
+			// that Spend sets, none taking it off; Spend with tokens sets
+			// its budget of tokens, and with Tokens none takes that off
 			Period string `json:"period"`
+			Tokens bool   `json:"tokens"`
 			// Balance, for keyownbalance: the balance typed for the key
 			// Account (its id), counted from now, in USD or, with Currency
 			// "cny", in yuan; none takes it off
@@ -4241,9 +4250,13 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			// a spend given is a budget, checked: none (null) takes it
 			// off, an amount of 0 or below is refused, never taken for off
 			if req.Spend != nil {
-				c = &provider.SpendCap{USD: req.Spend.USD, CNY: req.Spend.CNY}
+				c = &provider.SpendCap{USD: req.Spend.USD, CNY: req.Spend.CNY, Tokens: req.Spend.Tokens, CacheReads: req.Spend.CacheReads}
 			}
-			if err := provider.SetBudget(in.ID, req.Period, c); err != nil {
+			set := provider.SetBudget
+			if req.Tokens || c != nil && (c.Tokens != 0 || c.CacheReads) {
+				set = provider.SetTokenBudget
+			}
+			if err := set(in.ID, req.Period, c); err != nil {
 				fail(rw, err)
 				return
 			}

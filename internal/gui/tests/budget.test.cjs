@@ -8,8 +8,12 @@
 // (no native select) of the periods with none, and an amount typed in
 // place is posted to provider/budget, one that isn't an amount refused
 // with nothing posted; a pill's Remove posts none. Its hint says the
-// figures are a local estimate. Nothing scrolls sideways at a phone's
-// width. In every language.
+// figures are a local estimate. A budget of tokens (vkbr8958's mail) is
+// added from the same menu ("Tokens per day…"), a count typed as 100m,
+// posted with tokens: true, its pill "0 of 100M tokens today · 100M left"
+// beside the day's money one, its menu turning cache reads on; a count
+// that isn't one is refused with nothing posted. Nothing scrolls sideways
+// at a phone's width. In every language.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -47,9 +51,10 @@ function serve(lang, posts) {
       const action = url.pathname.slice("/api/provider/".length), body = route.request().postDataJSON();
       posts.push({ action, body });
       if (action === "budget") {
-        const bs = (ds.budgets || []).filter((b) => b.period !== body.period);
-        if (body.spend) bs.push({ ...body.spend, period: body.period, spent: 0, reset: back });
-        ds.budgets = ["day", "week", "month"].flatMap((p) => bs.filter((b) => b.period === p));
+        // a period's money budget and its budget of tokens are each their own
+        const tokens = !!body.tokens, bs = (ds.budgets || []).filter((b) => !(b.period === body.period && !!b.tokens === tokens));
+        if (body.spend) bs.push({ ...body.spend, period: body.period, spent: 0, used: 0, reset: back });
+        ds.budgets = ["day", "week", "month"].flatMap((p) => [false, true].flatMap((k) => bs.filter((b) => b.period === p && !!b.tokens === k)));
       }
       return json(providers);
     }
@@ -61,11 +66,16 @@ function serve(lang, posts) {
 }
 
 const words = {
-  en: { label: "Budget", day: "$1.25 of $5.00 today · $3.75 left", month: "$22.00 of $20.00 this month · back ", week: "$0.00 of $12.00 this week · $12.00 left", add: "Add", per: "Per week…", remove: "Remove", set: "DeepSeek stops at $12.00 a week", off: "DeepSeek has no daily budget", bad: "A budget is an amount in USD or in yuan (¥) above 0, up to 1,000,000", note: "local estimate" },
-  zh: { label: "预算", day: "今日 $1.25 / $5.00 · 剩余 $3.75", month: "本月 $22.00 / $20.00 · ", week: "本周 $0.00 / $12.00 · 剩余 $12.00", add: "添加", per: "每周…", remove: "移除", set: "DeepSeek 每周花到 $12.00 即停用", off: "DeepSeek 已无每日预算", bad: "预算是大于 0、不超过 1,000,000 的美元或人民币（¥）金额", note: "估算" },
-  "zh-TW": { label: "預算", day: "今日 $1.25 / $5.00 · 剩餘 $3.75", month: "本月 $22.00 / $20.00 · ", week: "本週 $0.00 / $12.00 · 剩餘 $12.00", add: "新增", per: "每週…", remove: "移除", set: "DeepSeek 每週花到 $12.00 即停用", off: "DeepSeek 已無每日預算", bad: "預算是大於 0、不超過 1,000,000 的美元或人民幣（¥）金額", note: "估算" },
-  ja: { label: "予算", day: "今日 $1.25 / $5.00 · 残り $3.75", month: "今月 $22.00 / $20.00 · ", week: "今週 $0.00 / $12.00 · 残り $12.00", add: "追加", per: "1週間あたり…", remove: "削除", set: "DeepSeek は1週間 $12.00 で止まります", off: "DeepSeek の1日の予算を外しました", bad: "予算は 0 より大きく 1,000,000 以下の USD または人民元（¥）の金額です", note: "見積もり" },
-  de: { label: "Budget", day: "Heute $1.25 von $5.00 · $3.75 übrig", month: "Diesen Monat $22.00 von $20.00 · zurück ", week: "Diese Woche $0.00 von $12.00 · $12.00 übrig", add: "Hinzufügen", per: "Pro Woche…", remove: "Entfernen", set: "DeepSeek stoppt bei $12.00 pro Woche", off: "DeepSeek hat kein Tagesbudget mehr", bad: "Ein Budget ist ein Betrag in USD oder Yuan (¥) über 0, bis 1.000.000", note: "Schätzung" },
+  en: { label: "Budget", day: "$1.25 of $5.00 today · $3.75 left", month: "$22.00 of $20.00 this month · back ", week: "$0.00 of $12.00 this week · $12.00 left", add: "Add", per: "Per week…", remove: "Remove", set: "DeepSeek stops at $12.00 a week", off: "DeepSeek has no daily budget", bad: "A budget is an amount in USD or in yuan (¥) above 0, up to 1,000,000", note: "local estimate",
+    tokens: ["Tokens per day…", "Tokens per week…", "Tokens per month…"], tset: "DeepSeek stops at 100M tokens a day", tpill: "0 of 100M tokens today · 100M left", tbad: "A budget of tokens is a count above 0, as 500K, 100M or 2B", reads: "Count cache reads" },
+  zh: { label: "预算", day: "今日 $1.25 / $5.00 · 剩余 $3.75", month: "本月 $22.00 / $20.00 · ", week: "本周 $0.00 / $12.00 · 剩余 $12.00", add: "添加", per: "每周…", remove: "移除", set: "DeepSeek 每周花到 $12.00 即停用", off: "DeepSeek 已无每日预算", bad: "预算是大于 0、不超过 1,000,000 的美元或人民币（¥）金额", note: "估算",
+    tokens: ["每天 token…", "每周 token…", "每月 token…"], tset: "DeepSeek 每天用到 100M token 即停用", tpill: "今日 0 / 100M token · 剩余 100M", tbad: "token 预算是大于 0 的数量，如 500K、100M 或 2B", reads: "计入缓存读取" },
+  "zh-TW": { label: "預算", day: "今日 $1.25 / $5.00 · 剩餘 $3.75", month: "本月 $22.00 / $20.00 · ", week: "本週 $0.00 / $12.00 · 剩餘 $12.00", add: "新增", per: "每週…", remove: "移除", set: "DeepSeek 每週花到 $12.00 即停用", off: "DeepSeek 已無每日預算", bad: "預算是大於 0、不超過 1,000,000 的美元或人民幣（¥）金額", note: "估算",
+    tokens: ["每天 token…", "每週 token…", "每月 token…"], tset: "DeepSeek 每天用到 100M token 即停用", tpill: "今日 0 / 100M token · 剩餘 100M", tbad: "token 預算是大於 0 的數量，如 500K、100M 或 2B", reads: "計入快取讀取" },
+  ja: { label: "予算", day: "今日 $1.25 / $5.00 · 残り $3.75", month: "今月 $22.00 / $20.00 · ", week: "今週 $0.00 / $12.00 · 残り $12.00", add: "追加", per: "1週間あたり…", remove: "削除", set: "DeepSeek は1週間 $12.00 で止まります", off: "DeepSeek の1日の予算を外しました", bad: "予算は 0 より大きく 1,000,000 以下の USD または人民元（¥）の金額です", note: "見積もり",
+    tokens: ["1日あたりのトークン…", "1週間あたりのトークン…", "1か月あたりのトークン…"], tset: "DeepSeek は1日 100M トークンで止まります", tpill: "今日 0 / 100M トークン · 残り 100M", tbad: "トークンの予算は 0 より大きい数です（500K、100M、2B など）", reads: "キャッシュ読み取りを数える" },
+  de: { label: "Budget", day: "Heute $1.25 von $5.00 · $3.75 übrig", month: "Diesen Monat $22.00 von $20.00 · zurück ", week: "Diese Woche $0.00 von $12.00 · $12.00 übrig", add: "Hinzufügen", per: "Pro Woche…", remove: "Entfernen", set: "DeepSeek stoppt bei $12.00 pro Woche", off: "DeepSeek hat kein Tagesbudget mehr", bad: "Ein Budget ist ein Betrag in USD oder Yuan (¥) über 0, bis 1.000.000", note: "Schätzung",
+    tokens: ["Token pro Tag…", "Token pro Woche…", "Token pro Monat…"], tset: "DeepSeek stoppt bei 100M Token pro Tag", tpill: "Heute 0 von 100M Token · 100M übrig", tbad: "Ein Token-Budget ist eine Anzahl über 0, etwa 500K, 100M oder 2B", reads: "Cache-Lesevorgänge zählen" },
 };
 // the status line says want: waited for, as the POST's answer and the
 // redraw after it come when they come, and a load-slow one read too soon
@@ -130,7 +140,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const over = await box.evaluate((b) => [...b.children].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length);
         assert.equal(over, 0, "a pill past the window's edge");
 
-        // Add: the app's menu of the periods with none, the week alone
+        // Add: the app's menu of the periods with none, the week alone of
+        // money, and every period's budget of tokens
         const add = box.locator(".budget-add");
         assert.equal(await add.textContent(), w.add);
         const menu = page.locator(".proto-menu");
@@ -139,7 +150,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await add.click();
         await menu.waitFor();
         await page.waitForTimeout(200);
-        assert.deepEqual(await menu.locator(".pm-item .pm-name").allTextContents(), [w.per]);
+        assert.deepEqual(await menu.locator(".pm-item .pm-name").allTextContents(), [w.per, ...w.tokens]);
         await menu.locator(".pm-item").first().click();
         const input = page.locator(".editor input.budget-in");
         await input.waitFor();
@@ -163,7 +174,57 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await statusIs(page, w.set);
         assert.equal(await page.locator(".editor .budgets .budget-pill").count(), 3);
         assert.equal(await page.locator(".editor .budgets .budget-pill").nth(1).textContent(), w.week);
-        assert.equal(await page.locator(".editor .budgets .budget-add").count(), 0, "Add with every period set");
+
+        // Add again: only budgets of tokens are left to set; one for the day
+        const add2 = page.locator(".editor .budgets .budget-add");
+        await add2.click();
+        await menu.waitFor();
+        await page.waitForTimeout(200);
+        assert.deepEqual(await menu.locator(".pm-item .pm-name").allTextContents(), w.tokens, "money periods offered with every one set");
+        await menu.locator(".pm-item").first().click();
+        await input.waitFor();
+        n = posts.length;
+        await input.fill("lots");
+        await page.keyboard.press("Enter");
+        await statusIs(page, w.tbad);
+        assert.equal(posts.length, n, "a bad count was posted");
+        // the menu the refused Enter opens again can be closing as it is
+        // read: open it until its first item takes the click
+        await page.locator(".editor .budgets .budget-add").waitFor();
+        for (let i = 0; ; i++) {
+          await page.waitForTimeout(300);
+          if (!(await menu.isVisible())) await page.locator(".editor .budgets .budget-add").click();
+          try {
+            await menu.locator(".pm-item").first().click({ timeout: 2000 });
+            break;
+          } catch (e) {
+            if (i === 3) throw e;
+          }
+        }
+        await input.waitFor();
+        await input.fill("100m");
+        await page.keyboard.press("Enter");
+        for (let i = 0; i < 60 && posts.length === n; i++) await page.waitForTimeout(50);
+        assert.deepEqual(posts.at(-1), { action: "budget", body: { id: "ds", period: "day", tokens: true, spend: { tokens: 100e6, cacheReads: false } } });
+        await statusIs(page, w.tset);
+        const tpill = page.locator(".editor .budgets .budget-pill").nth(1);
+        assert.equal(await page.locator(".editor .budgets .budget-pill").count(), 4);
+        assert.equal(await tpill.textContent(), w.tpill);
+        assert.equal(await page.locator(".editor .budgets .budget-pill").nth(0).textContent(), w.day, "the day's money budget changed");
+        // its menu counts cache reads; the row is drawn again once the
+        // answer comes, so the old pill is marked and waited gone
+        n = posts.length;
+        await tpill.scrollIntoViewIfNeeded();
+        await tpill.evaluate((e) => (e.dataset.drawn = "before"));
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        await tpill.click();
+        await menu.waitFor();
+        await menu.locator(".pm-item", { has: page.locator(".pm-name", { hasText: w.reads }) }).click();
+        for (let i = 0; i < 60 && posts.length === n; i++) await page.waitForTimeout(50);
+        assert.deepEqual(posts.at(-1), { action: "budget", body: { id: "ds", period: "day", tokens: true, spend: { tokens: 100e6, cacheReads: true } } });
+        await statusIs(page, w.tset);
+        await page.waitForFunction(() => !document.querySelector('.editor .budgets [data-drawn="before"]') && document.querySelectorAll(".editor .budgets .budget-pill").length === 4);
+        await page.waitForTimeout(300);
 
         // a pill's Remove posts none. The pill is scrolled into view, and
         // its scroll let fire, before the click: a scroll that comes after
@@ -178,7 +239,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         for (let i = 0; i < 60 && posts.length === n; i++) await page.waitForTimeout(50);
         assert.deepEqual(posts.at(-1), { action: "budget", body: { id: "ds", period: "day", spend: null } });
         await statusIs(page, w.off);
-        assert.equal(await page.locator(".editor .budgets .budget-pill").count(), 2);
+        // the day's budget of tokens stays
+        assert.equal(await page.locator(".editor .budgets .budget-pill").count(), 3);
+        assert.equal(await page.locator(".editor .budgets .budget-pill").first().textContent(), w.tpill);
         assert.deepEqual(errors, []);
       });
     }

@@ -131,3 +131,89 @@ func TestBudgetWeekWindow(t *testing.T) {
 		t.Errorf("local: from %v", s)
 	}
 }
+
+// A budget of tokens is typed as a count, k/m/b/t or a bare number,
+// "tokens" after it or not, and refused past what one holds; off is none.
+func TestParseTokenBudget(t *testing.T) {
+	for in, want := range map[string]int64{"100m": 100e6, "100M tokens": 100e6, "2.5B": 2.5e9, "500k": 500e3, "100000000": 100e6, "100_000_000": 100e6, "1,000": 1000, "3t": 3e12, "7 tokens": 7} {
+		if got, err := ParseTokenCount(in); err != nil || got != want {
+			t.Errorf("%q: %d %v, want %d", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"", "0", "-5", "abc", "1.5x", "--help", "2000t", "$5"} {
+		if got, err := ParseTokenCount(in); err == nil {
+			t.Errorf("%q taken as %d", in, got)
+		}
+	}
+	c, err := ParseTokenBudget("day", "100m", true)
+	if err != nil || c == nil || c.Tokens != 100e6 || !c.CacheReads || c.Period != SpendDay || c.USD != 0 {
+		t.Fatalf("day 100m: %+v %v", c, err)
+	}
+	if c, err := ParseTokenBudget("week", "off", false); err != nil || c != nil {
+		t.Fatalf("off: %+v %v", c, err)
+	}
+	if _, err := ParseTokenBudget("year", "100m", false); err == nil {
+		t.Fatal("a year's budget of tokens")
+	}
+}
+
+// A period holds a budget of money and one of tokens, each set and taken
+// off on its own; one budget is never of both, a key's spend cap never of
+// tokens.
+func TestSetTokenBudget(t *testing.T) {
+	signIn(t)
+	if err := Save(Provider{ID: "ds", Name: "DeepSeek", Chat: "https://api.deepseek.test/v1", Key: "sk-ds"}); err != nil {
+		t.Fatal(err)
+	}
+	budgets := func() []SpendCap {
+		t.Helper()
+		p, err := Find("ds")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.BudgetsOn()
+	}
+	if err := SetBudget("ds", "day", &SpendCap{USD: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetTokenBudget("ds", "day", &SpendCap{Tokens: 100e6}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetTokenBudget("ds", "month", &SpendCap{Tokens: 1e9, CacheReads: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetTokenBudget("ds", "day", &SpendCap{Tokens: 200e6}); err != nil {
+		t.Fatal(err)
+	}
+	bs := budgets()
+	if len(bs) != 3 || bs[0].USD != 5 || bs[0].IsTokens() || bs[1].Tokens != 200e6 || bs[1].Period != SpendDay || bs[2].Tokens != 1e9 || !bs[2].CacheReads {
+		t.Fatalf("kept %+v", bs)
+	}
+	// the money budget off leaves the tokens, and the other way
+	if err := SetBudget("ds", "day", nil); err != nil {
+		t.Fatal(err)
+	}
+	if bs := budgets(); len(bs) != 2 || bs[0].Tokens != 200e6 {
+		t.Fatalf("money off: %+v", bs)
+	}
+	if err := SetTokenBudget("ds", "day", nil); err != nil {
+		t.Fatal(err)
+	}
+	if bs := budgets(); len(bs) != 1 || bs[0].Period != SpendMonth {
+		t.Fatalf("tokens off: %+v", bs)
+	}
+	// refused: both at once, a count past what one holds, a key's cap of
+	// tokens
+	if err := SetTokenBudget("ds", "day", &SpendCap{Tokens: 5, USD: 1}); err == nil {
+		t.Fatal("a budget of money and tokens kept")
+	}
+	if err := SetTokenBudget("ds", "day", &SpendCap{Tokens: MaxBudgetTokens + 1}); err == nil {
+		t.Fatal("too many tokens kept")
+	}
+	if err := SetKeySpendCap("ds", "sk-ds", &SpendCap{Tokens: 5}); err == nil || !strings.Contains(err.Error(), "tokens") {
+		t.Fatalf("a key's spend cap of tokens: %v", err)
+	}
+	if bs := budgets(); len(bs) != 1 {
+		t.Fatalf("a refused budget changed what was kept: %+v", bs)
+	}
+}

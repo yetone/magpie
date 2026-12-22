@@ -290,3 +290,145 @@ func TestBudgetHoldsEmbeddings(t *testing.T) {
 		t.Fatalf("at its budget: %d %s, vendor sent %d", code, raw, len(l.got("/v1/embeddings")))
 	}
 }
+
+// postLocal is postBody as an agent on this computer sends it: from
+// loopback, with no gateway key (bearer, the bare "magpie" token or
+// none). It gives the Retry-After too.
+func postLocal(t *testing.T, h http.Handler, bearer, body string) (int, string, string, string) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(body))
+	r.RemoteAddr = "127.0.0.1:5000"
+	if bearer != "" {
+		r.Header.Set("Authorization", "Bearer "+bearer)
+	}
+	h.ServeHTTP(w, r)
+	var e struct{ Error struct{ Message string } }
+	json.Unmarshal(w.Body.Bytes(), &e)
+	return w.Code, w.Body.String(), e.Error.Message, w.Header().Get("Retry-After")
+}
+
+// vkbr8958's mail: a budget of tokens on a provider holds every caller,
+// an agent on this computer with no gateway key included, and a model
+// with no price (a money budget never fills on it): the calls magpie
+// sent it count their uncached input, output and cache writes; at the
+// limit the provider is passed over, to a fallback or a group's next
+// member, else 429 naming the budget, with Retry-After until it renews.
+// Cache reads count only when the budget says so.
+func TestTokenBudgetHoldsLocalCallsWithNoKey(t *testing.T) {
+	calls := budgetHome(t, 300, 0) // each call 300 in, 1 out: 301 tokens
+	s := settings.Load()
+	s.ModelPrices = nil // no price: a money budget would never fill
+	if err := settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetBudget("plan", "day", &provider.SpendCap{USD: 0.01}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetTokenBudget("plan", "day", &provider.SpendCap{Tokens: 1000}); err != nil {
+		t.Fatal(err)
+	}
+	h := New().Handler()
+	// 0, 301 and 602 used are under 1000: three serve, without a key or
+	// with the bare magpie token; at 903 + this call's hold it stops
+	for i, bearer := range []string{"", "magpie", ""} {
+		if code, body, _, _ := postLocal(t, h, bearer, chatReq); code != 200 || strings.Join(calls(), ",") != "plan" {
+			t.Fatalf("call %d under the budget: %d %s", i+1, code, body)
+		}
+	}
+	use, ok := usage.ProviderUsed("plan", time.Now().Add(-time.Hour))
+	if !ok || use.Tokens(false) != 903 || use.USD != 0 {
+		t.Fatalf("counted %+v (%v): want 903 tokens at $0", use, ok)
+	}
+	if code, body, _, _ := postLocal(t, h, "", chatReq); code != 200 {
+		t.Fatalf("903 of 1000 turned away: %d %s", code, body)
+	}
+	calls()
+	code, body, msg, retry := postLocal(t, h, "", chatReq)
+	if code != 429 || len(calls()) != 0 || !strings.Contains(msg, "budget reached") || !strings.Contains(msg, "Plan has used 1.2K of the 1K tokens daily budget") ||
+		strings.Contains(msg, "local estimate") || !strings.Contains(msg, "renews") || retry == "" {
+		t.Fatalf("at its budget of tokens: %d %s (Retry-After %q)", code, body, retry)
+	}
+	// a fallback serves
+	p, _ := provider.Find("plan")
+	p.Fallback = []string{"spare/m2"}
+	if err := provider.Save(*p); err != nil {
+		t.Fatal(err)
+	}
+	if code, body, _, _ := postLocal(t, h, "", chatReq); code != 200 || strings.Join(calls(), ",") != "spare" {
+		t.Fatalf("with a fallback: %d %s", code, body)
+	}
+	p, _ = provider.Find("plan")
+	p.Fallback = nil
+	if err := provider.Save(*p); err != nil {
+		t.Fatal(err)
+	}
+	// raised, it serves; cache reads count only when it says so
+	if err := provider.SetTokenBudget("plan", "day", &provider.SpendCap{Tokens: 50_000}); err != nil {
+		t.Fatal(err)
+	}
+	usage.Append(usage.Record{Time: time.Now(), Agent: "claude", Provider: "plan", Model: "m1", CacheRead: 100_000, Status: 200})
+	if code, body, _, _ := postLocal(t, h, "", chatReq); code != 200 || strings.Join(calls(), ",") != "plan" {
+		t.Fatalf("cache reads counted unasked: %d %s", code, body)
+	}
+	if err := provider.SetTokenBudget("plan", "day", &provider.SpendCap{Tokens: 50_000, CacheReads: true}); err != nil {
+		t.Fatal(err)
+	}
+	if code, body, msg, _ := postLocal(t, h, "", chatReq); code != 429 || len(calls()) != 0 || !strings.Contains(msg, "cache reads") {
+		t.Fatalf("cache reads asked for: %d %s", code, body)
+	}
+	// it renews with the day, by itself
+	p, _ = provider.Find("plan")
+	var tb provider.SpendCap
+	for _, b := range p.BudgetsOn() {
+		if b.IsTokens() {
+			tb = b
+		}
+	}
+	_, reset := tb.Window(time.Now())
+	if h := budgetHeld(*p, time.Now()); h == nil || !h.back.Equal(reset) {
+		t.Fatalf("held until %v, want %v", h, reset)
+	}
+	if h := budgetHeld(*p, reset.Add(time.Minute)); h != nil {
+		t.Fatalf("still held the next day, until %v", h.back)
+	}
+}
+
+// N requests at once against a budget of tokens: each try holds a call's
+// tokens until it is in the log, so the provider goes past by about one
+// call, not by N.
+func TestTokenBudgetHoldsParallelRequests(t *testing.T) {
+	calls := budgetHome(t, 300, 80*time.Millisecond)
+	const perCall, limit = 301, 2000
+	if err := provider.SetTokenBudget("plan", "day", &provider.SpendCap{Tokens: limit}); err != nil {
+		t.Fatal(err)
+	}
+	h := New().Handler()
+	if code, body, _, _ := postLocal(t, h, "", chatReq); code != 200 {
+		t.Fatalf("first call: %d %s", code, body)
+	}
+	calls()
+	var wg sync.WaitGroup
+	var ok, refused atomic.Int64
+	for range 20 {
+		wg.Go(func() {
+			switch code, _, _, _ := postLocal(t, h, "", chatReq); code {
+			case 200:
+				ok.Add(1)
+			case 429:
+				refused.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	use, read := usage.ProviderUsed("plan", time.Now().Add(-time.Hour))
+	if !read || use.Tokens(false) > limit+perCall || refused.Load() == 0 || ok.Load()+refused.Load() != 20 {
+		t.Fatalf("20 at once: %d let in, %d refused, %d tokens of %d, upstream sent %d", ok.Load(), refused.Load(), use.Tokens(false), limit, len(calls()))
+	}
+	budgetFlight.Lock()
+	left := len(budgetFlight.held) + len(budgetFlight.n)
+	budgetFlight.Unlock()
+	if left != 0 {
+		t.Fatal("holds left behind", left)
+	}
+}

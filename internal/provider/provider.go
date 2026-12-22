@@ -794,9 +794,10 @@ type Provider struct {
 	// until the period renews (see key_spend.go).
 	KeySpendCaps map[string]SpendCap `json:"keySpendCaps,omitempty"`
 	// Budgets is, for a provider of API keys, how much the whole provider
-	// may spend a day, a week or a month, at most one a period, as the
-	// Usage page prices its calls (#1410): past one, routing takes the
-	// provider for used up until that period renews (see budget.go).
+	// may spend a day, a week or a month, as the Usage page prices its
+	// calls (#1410), or how many tokens it may use (SpendCap.Tokens), at
+	// most one of each a period: past one, routing takes the provider for
+	// used up until that period renews (see budget.go).
 	Budgets []SpendCap `json:"budgets,omitempty"`
 	// KeyOwnBalances is, for a provider of API keys whose vendor tells no
 	// balance, what the user typed is left on each key, by its KeyID: the

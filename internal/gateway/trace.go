@@ -525,6 +525,13 @@ type Weighed struct {
 	Budget       bool    `json:"budget,omitempty"`
 	BudgetUnread bool    `json:"budgetUnread,omitempty"`
 	SpendFlight  float64 `json:"spendFlight,omitempty"`
+	// BudgetTokens: the Budget is one of tokens (SpendCap 0): TokensUsed
+	// of BudgetTokens over SpendPeriod, TokensFlight held by requests
+	// under way, BudgetCacheReads that cache reads count
+	BudgetTokens     int64 `json:"budgetTokens,omitempty"`
+	TokensUsed       int64 `json:"tokensUsed,omitempty"`
+	TokensFlight     int64 `json:"tokensFlight,omitempty"`
+	BudgetCacheReads bool  `json:"budgetCacheReads,omitempty"`
 	// Credits: an account that goes on past its allowance on its credits
 	// (spendsCredits: a Codex account let spend them, a plugin's holding a
 	// trial's): all but used up, it still answers, and goes before those

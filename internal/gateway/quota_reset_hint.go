@@ -48,7 +48,7 @@ func cappedQuotaResetBack(ws []Weighed, now time.Time) time.Time {
 		if w.Barred || w.Held || w.StandIn {
 			continue
 		}
-		if w.Capped == 0 || w.Unread != "" || w.SpendCap > 0 || w.CapBack == nil || !w.CapBack.After(now) {
+		if w.Capped == 0 || w.Unread != "" || w.SpendCap > 0 || w.Budget || w.CapBack == nil || !w.CapBack.After(now) {
 			return time.Time{}
 		}
 		if back.IsZero() || w.CapBack.Before(back) {

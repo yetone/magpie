@@ -101,3 +101,36 @@ func TestProviderSpentUnreadable(t *testing.T) {
 		t.Fatalf("readable again: %v %v", got, ok)
 	}
 }
+
+// ProviderUsed (a budget of tokens) counts every call's tokens whether a
+// price is known or not: uncached input, output and cache writes, cache
+// reads apart for a budget that counts them. Not another provider's, not
+// one turned away, and one Append writes after the sum is read at once.
+func TestProviderUsedCountsTokensUnpriced(t *testing.T) {
+	spendHome(t)
+	forgetProviderSpend()
+	t.Cleanup(forgetProviderSpend)
+	now := time.Now()
+	start := now.Add(-2 * time.Hour)
+	// "free/x" has no price: it costs $0, its tokens still count
+	call := func(prov string, in, out, cr, cw int) Record {
+		return Record{Time: now.Add(-time.Hour), Agent: "claude", Provider: prov, Model: "x", Input: in, Output: out, CacheRead: cr, CacheWrite: cw, Status: 200}
+	}
+	Append(call("free", 100, 20, 1000, 5))
+	Append(call("other", 9e6, 9e6, 9e6, 9e6))
+	rejected := call("free", 9e6, 0, 0, 0)
+	rejected.Rejected = true
+	Append(rejected)
+	u, ok := ProviderUsed("free", start)
+	if !ok || u.USD != 0 || u.Calls != 1 || u.Tokens(false) != 125 || u.Tokens(true) != 1125 {
+		t.Fatalf("free used %+v (%v): want $0, 1 call, 125 tokens, 1125 with cache reads", u, ok)
+	}
+	Append(call("free", 10, 1, 0, 0))
+	if u, _ := ProviderUsed("free", start); u.Tokens(false) != 136 || u.Calls != 2 {
+		t.Fatalf("after one more: %+v", u)
+	}
+	forgetProviderSpend()
+	if u, _ := ProviderUsed("free", start); u.Tokens(false) != 136 || u.Tokens(true) != 1136 {
+		t.Fatalf("read fresh: %+v", u)
+	}
+}
