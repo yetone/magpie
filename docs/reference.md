@@ -2666,7 +2666,9 @@ each of these groups ordered by the share used.
   the most at its reset first.
 - **In turn**: each turn of a conversation goes to the next account. A new
   conversation goes to the account the fewest other conversations of the
-  last 30 minutes are on.
+  last 30 minutes are on. An account with any window used up (its week as
+  much as its 5 hours) is passed over while another has room, under every
+  routing; alone, or with every one used up, it is still asked.
 - **Least used first**: the lowest share used first; then the account
   magpie sent the fewest tokens lately (half of them stop counting after an
   hour). An account not known counts as unused.

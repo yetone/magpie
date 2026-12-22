@@ -3502,6 +3502,20 @@ func (c candidate) full(now time.Time) time.Time {
 	return full
 }
 
+// usedUp: by its last reading a window of c's for the model is used up
+// (full), and nothing says it goes on past it. A Codex account the user
+// lets spend its credits may go on on them though its reading says none:
+// ChatGPT may say it holds them on the refusal alone (@123xtv03k on X,
+// TestCodexCreditsHeardOnTheRefusal), so it is asked in its place and
+// rests if refused. One that is used up goes behind every one with room
+// (behindOthers, spentBehind).
+func (c candidate) usedUp(now time.Time) bool {
+	if acct := c.p.Account; acct != nil && acct.UsageAgent() == "codex" && provider.CodexCredits(acct.User) {
+		return false
+	}
+	return !c.full(now).IsZero()
+}
+
 // onCredits: c is a Codex account that goes on past its allowance on its
 // credits, as its last reading says, and the user lets it spend them
 // (provider.CodexCredits): its allowance used up, the vendor spends the
@@ -3639,7 +3653,16 @@ func (c candidate) creditsBehind(now time.Time) bool {
 
 // behindOthers is cs with those on credits that go behind (creditsBehind)
 // after the others with room, and before those used up with nothing to go
-// on with (full), each in its order, and their rest keys.
+// on with (usedUp), each in its order, and the rest keys of those on
+// credits. One used up goes behind whatever the routing, with or without
+// one on credits: any window of it read used up, the week as much as the
+// five hours. Before, only Quota first's own tiers (and Until used up's)
+// put it there, and In order, In turn, by weight, Free first and Speed
+// first sent it requests in its turn while another had room
+// (gaubeebangeel on X: an Open Design account's 7 days used up, its 5
+// hours not, was still sent requests, which Open Design answers on the
+// wallet). It is never dropped: when it is the only one, or every one is
+// used up, it is still asked, its refusal resting it as before.
 func behindOthers(cs []candidate, now time.Time) ([]candidate, map[string]bool) {
 	var ahead, behind, spent []candidate
 	var keys map[string]bool
@@ -3651,13 +3674,13 @@ func behindOthers(cs []candidate, now time.Time) ([]candidate, map[string]bool) 
 				keys = map[string]bool{}
 			}
 			keys[c.rest] = true
-		case !c.full(now).IsZero():
+		case c.usedUp(now):
 			spent = append(spent, c)
 		default:
 			ahead = append(ahead, c)
 		}
 	}
-	if len(behind) == 0 {
+	if len(behind) == 0 && (len(spent) == 0 || len(ahead) == 0) {
 		return cs, nil
 	}
 	return append(append(ahead, behind...), spent...), keys

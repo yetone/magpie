@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -33,12 +34,16 @@ func burstSpread(routing string, g *provider.Group, sameMember, reorder bool, cs
 	if len(cs) == 0 {
 		return cs, pl, func() {}
 	}
+	var spent []bool
+	if reorder && len(cs) > 1 && len(pl.order) >= len(cs) {
+		spent = spentBehind(cs, time.Now()) // read before the lock
+	}
 	inFlight.Lock()
 	defer inFlight.Unlock()
 	if reorder && len(cs) > 1 && len(pl.order) >= len(cs) {
 		best := 0
 		for i := 1; i < len(cs); i++ {
-			if burstAlike(routing, g, sameMember, cs, pl.order, i) && inFlight.m[cs[i].who()] < inFlight.m[cs[best].who()] {
+			if burstAlike(routing, g, sameMember, cs, pl.order, spent, i) && inFlight.m[cs[i].who()] < inFlight.m[cs[best].who()] {
 				best = i
 			}
 		}
@@ -75,14 +80,15 @@ func burstSpread(routing string, g *provider.Group, sameMember, reorder bool, cs
 // Other routings pick for their own reasons and keep their order. In a
 // group, one of a provider routed its own way is alike only to its own
 // provider's, by its provider's routing; a group in the group keeps its
-// own order.
-func burstAlike(routing string, g *provider.Group, sameMember bool, cs []candidate, order []Weighed, i int) bool {
+// own order. spent is spentBehind of cs: one with a window used up is
+// never alike to cs[0] with room.
+func burstAlike(routing string, g *provider.Group, sameMember bool, cs []candidate, order []Weighed, spent []bool, i int) bool {
 	a, b := order[0], order[i]
 	c0, ci := cs[0], cs[i]
 	if a.Rest != nil || a.Aside || a.Reserve > 0 || c0.capped != nil || ci.capped != nil {
 		return false
 	}
-	if b.Rest != nil || b.Aside || b.Reserve > 0 || b.Barred || b.Held || standsIn(order, i) || lastBehind(order, i) || busyBehind(order, i) {
+	if b.Rest != nil || b.Aside || b.Reserve > 0 || b.Barred || b.Held || standsIn(order, i) || lastBehind(order, i) || busyBehind(order, i) || spent[i] {
 		return false
 	}
 	if a.Fallback != b.Fallback || a.Fit != b.Fit || a.Speaks != b.Speaks || c0.noURL != ci.noURL || !slices.Equal(a.Via, b.Via) {
