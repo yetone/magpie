@@ -37,7 +37,7 @@ func guiSettingsKeys(t *testing.T) []string {
 		}
 	}
 	err := filepath.WalkDir(assets, func(p string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".js") || strings.Contains(p, "vendor") {
+		if skip, err := notPageScript(p, d, err); skip {
 			return err
 		}
 		b, err := os.ReadFile(p)
@@ -153,13 +153,41 @@ var ownRoute = map[string]struct{ call, field string }{
 	"groupPatience":   {`api("groups/defaults"`, "patience"},
 }
 
+// notPageScript is whether p, met in a walk of the window's assets, isn't
+// one of the pages' own scripts, and the walk's answer when it isn't: a
+// library shipped as published (assets/vendor/, Mermaid and Temml) is a
+// folder left out whole. It is matched by the folder's name, not a
+// substring of the path, so a script of magpie's own named like one
+// (vendorrows.js) is still read.
+func notPageScript(p string, d os.DirEntry, err error) (bool, error) {
+	if err != nil {
+		return true, err
+	}
+	if d.IsDir() && d.Name() == "vendor" {
+		return true, filepath.SkipDir
+	}
+	return d.IsDir() || !strings.HasSuffix(p, ".js"), nil
+}
+
+// The walks read magpie's own scripts, vendorrows.js among them, and no
+// vendored library.
+func TestPagesSourceIsMagpiesOwn(t *testing.T) {
+	pages := pagesSource(t)
+	if !strings.Contains(pages, "window.vendorRows = function rows(") {
+		t.Error("vendorrows.js, a page script of magpie's own, isn't read")
+	}
+	if strings.Contains(pages, "__esbuild_esm_mermaid_nm") {
+		t.Error("vendor/mermaid/mermaid.min.js, a library shipped as published, is read as a page")
+	}
+}
+
 // pagesSource is every page script the window serves, the built-in
 // plugins' among them, as one text.
 func pagesSource(t *testing.T) string {
 	t.Helper()
 	var all strings.Builder
 	err := filepath.WalkDir(filepath.Join("..", "gui", "assets"), func(p string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".js") || strings.Contains(p, "vendor") {
+		if skip, err := notPageScript(p, d, err); skip {
 			return err
 		}
 		b, err := os.ReadFile(p)
