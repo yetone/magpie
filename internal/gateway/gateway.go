@@ -5190,6 +5190,17 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			skipped = append(skipped, c.label()+": model not served, resting")
 			continue
 		}
+		if i < len(cands)-1 && creditResting(c) {
+			// an account out of its credit, its rest not over nor asked
+			// again by a reading (accountCredit): skip while another
+			// candidate is left, whatever it rests for. Asked as the one
+			// back soonest, a WorkBuddy account out of its package was
+			// refused again on each request its group's other member
+			// failed (FarSignalX on X). The last one left is answered
+			// from its rest (quotaHeld)
+			skipped = append(skipped, c.label()+": out of credit, resting")
+			continue
+		}
 		if by := accountSkipped(r.Context(), c.p, c.model); by != "" {
 			// a middleware's onAccount passed the account over for this
 			// request: the next is asked, as past one that can't be used,

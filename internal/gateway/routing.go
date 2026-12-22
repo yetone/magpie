@@ -1621,9 +1621,28 @@ func eased(agent, user string, room func(model string) bool) {
 
 // easedAsks is whether r is a rest of user of agent that an eased reading
 // with room for its model asks again: out of quota (or a ChatGPT
-// account's credit), till a time the vendor gave.
+// account's credit), till a time the vendor gave, or another account's
+// out of its credit on creditLadder (creditAsked).
 func easedAsks(r Rest, agent, user string) bool {
-	return r.agent == agent && strings.EqualFold(r.user, user) && (r.Why == failQuota || r.Why == failCredit && agent == "codex") && (r.By == "resets" || r.By == "retry-after")
+	return r.agent == agent && strings.EqualFold(r.user, user) && ((r.Why == failQuota || r.Why == failCredit && agent == "codex") && (r.By == "resets" || r.By == "retry-after") || creditAsked(r))
+}
+
+// accountCredit says r, c's rest, is an account's out of its credit on
+// creditLadder: a subscription's or a plugin's account other than a
+// ChatGPT one, whose credit comes back with its plan (chatgptCreditRest).
+func accountCredit(c candidate, r Rest) bool {
+	a := c.p.Account
+	return a != nil && a.UsageAgent() != "codex" && ladderRest(r) && !r.there
+}
+
+// creditAsked says r is an account's rest out of its credit on
+// creditLadder (accountCredit), which a reading of the account's windows
+// finding it renewed or roomier has asked once again (askOnRenewalLocked)
+// rather than lifted: a top-up or a new package reads so, and so does a
+// window of the plan renewing while the credit is still spent, which an
+// account refused again pays for with one try, its rung kept.
+func creditAsked(r Rest) bool {
+	return r.agent != "" && r.agent != "codex" && ladderRest(r) && !r.there
 }
 
 // restarted lifts what a reading's word alone may not: the rests the
@@ -1645,6 +1664,11 @@ func liftRests(agent, user string, vendorTill bool) {
 	defer restingUntil.Unlock()
 	now := time.Now()
 	for k, r := range restingUntil.note {
+		if r.agent == agent && strings.EqualFold(r.user, user) && creditAsked(r) {
+			// asked again, not lifted (creditAsked)
+			askOnRenewalLocked(k, r, now)
+			continue
+		}
 		if r.agent != agent || !strings.EqualFold(r.user, user) || !(r.Why == failQuota || r.By == "window" || r.Why == failCredit && agent == "codex") {
 			continue
 		}
@@ -2544,11 +2568,18 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 				d = chatgptCreditRest
 			}
 			d, guessed = min(d, longestMonthly), false
-		} else if c.p.Account == nil && !remoteModelRest(c, why, header) {
-			// a key out of money: longer each time it is refused so
-			// again (creditLadder). Rested by the id the rest is kept
-			// under below; another computer's magpie rests its model
-			// for it, as before
+		} else if !remoteModelRest(c, why, header) {
+			// a key out of money, or a subscription's or plugin's account
+			// out of its credit: longer each time it is refused so again
+			// (creditLadder). Rested by the id the rest is kept under
+			// below; another computer's magpie rests its model for it, as
+			// before. An account's rest is asked again before it ends only
+			// when a reading of its windows finds it renewed or roomier
+			// (renewed, eased): a WorkBuddy account answering 429
+			// insufficient_quota 「额度已用尽」 for its credit package
+			// rested a flat half hour, was asked and refused again every
+			// half hour for good, and on each request when the rest of
+			// its group rested too (FarSignalX on X)
 			id := c.restKey()
 			if c.p.PaidBesideFree(c.model) || c.p.FreeBesidePaid(c.model) || modelLimited(c, why, body) {
 				id = c.restID()
@@ -2896,6 +2927,12 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 			prev, had := restingUntil.note[id]
 			r.first = !had || prev.Why != failQuota && prev.Why != failCredit
 			r.askAt = now.Add(fallbackCooldown)
+			if accountCredit(c, r) {
+				// an account out of its credit says so of the account,
+				// not of a relay's moment: held till its rest ends
+				// (quotaHeld), or a reading has it asked (renewed, eased)
+				r.first, r.askAt = false, r.Until
+			}
 		}
 	}
 	confirmedUnserved := false

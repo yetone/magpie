@@ -144,16 +144,18 @@ func TestKeyCreditSoonDoesNotClimb(t *testing.T) {
 	}
 }
 
-// What doesn't climb: a subscription account other than ChatGPT's, and
-// another computer's magpie, whose model rests for its own provider there.
-func TestCreditLadderIsKeysOnly(t *testing.T) {
+// A subscription account other than ChatGPT's climbs the ladder as a key
+// does (FarSignalX on X: a WorkBuddy account out of its package was asked
+// every 30 minutes for good); another computer's magpie doesn't, its
+// model resting for its own provider there.
+func TestCreditLadderLeavesRemoteMagpie(t *testing.T) {
 	near := func(d, want time.Duration) bool { return restNear(d, want, time.Minute) }
 	fresh(t)
 	s := New()
 	other := candidate{p: provider.Provider{ID: "claude", Account: &provider.Account{Agent: "claude", User: "me@example.com"}}, model: "claude-x", rest: "claude@me@example.com"}
-	for range 3 {
-		if r := s.restAfter(other, http.StatusPaymentRequired, http.Header{}, nil); r.Failures != 0 || !near(time.Until(r.Until), creditRest) {
-			t.Fatalf("account: %v failures %d", time.Until(r.Until).Round(time.Second), r.Failures)
+	for i := range 3 {
+		if r := s.restAfter(other, http.StatusPaymentRequired, http.Header{}, nil); r.Failures != i+1 || !near(time.Until(r.Until), creditLadder[i]) {
+			t.Fatalf("account, refusal %d: %v failures %d", i+1, time.Until(r.Until).Round(time.Second), r.Failures)
 		}
 		expire(other.restKey())
 	}
