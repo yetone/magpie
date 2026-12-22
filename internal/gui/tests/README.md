@@ -26,6 +26,20 @@ Windows' title bar takes the new theme within a second. At 1000px and
 420px, in Chromium and WebKit; `MAGPIE_ASSETS` selects older assets to
 see it fail, `BROWSER` narrows a run.
 
+# A page switch styles the page once
+
+`models-switch-restyle.test.cjs` checks that switching between My models'
+pages from the sidebar (Providers, Routing, Routing groups, Gateway)
+writes nothing on `<html>`'s style (jimlee0824v2 on X: switching there
+stuttered). The title bar's room was a custom property on the root, moved
+by each page's title width, so the whole open page was styled a second
+time on every switch; it is on the breadcrumb and the heads that read it
+now, and Settings' tabs up in the title bar still start where it says. Counted,
+not timed. In every language at
+1100px and 420px (the sidebar opened by its button), Chromium and WebKit;
+`MAGPIE_ASSETS` selects older assets to see it fail, `BROWSER`, `LANGS`
+and `WIDTHS` narrow a run.
+
 # Dropdown browser regression
 
 `library-bring-in-pinned.test.cjs` checks that Bring in stays at the foot
