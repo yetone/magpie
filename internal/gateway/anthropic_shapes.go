@@ -572,6 +572,7 @@ func withSystemOnTop(body []byte) []byte {
 	var moved []any // text blocks for the top-level system
 	out := make([]json.RawMessage, 0, len(v.Messages))
 	replied, found := false, false
+	plan := planMode{entry: -1} // each moved block is the block plan saw as such
 	for _, raw := range v.Messages {
 		role := topGet(raw, "role").String()
 		if role == "assistant" {
@@ -595,6 +596,9 @@ func withSystemOnTop(body []byte) []byte {
 				}
 			}
 		}
+		for _, b := range texts {
+			plan.see(gjson.GetBytes(b, "text").String(), replied)
+		}
 		if !replied {
 			for _, b := range texts {
 				moved = append(moved, b)
@@ -607,6 +611,21 @@ func withSystemOnTop(body []byte) []byte {
 	}
 	if !found {
 		return body
+	}
+	if plan.left() {
+		// the exit notice's words where the entry notice's were (planMode,
+		// #10332); the block keeps its other fields
+		var block map[string]json.RawMessage
+		b := moved[plan.entry].(json.RawMessage)
+		if json.Unmarshal(b, &block) == nil {
+			t, err := marshalPlain(plan.said(plan.entry, gjson.GetBytes(b, "text").String()))
+			if err == nil {
+				block["text"] = t
+				if said, err := marshalPlain(block); err == nil {
+					moved[plan.entry] = json.RawMessage(said)
+				}
+			}
+		}
 	}
 	fields := map[string]any{"messages": out}
 	if len(moved) > 0 {
