@@ -306,8 +306,12 @@ var (
 // claudeFastModels are the Claude models with fast mode (speed "fast",
 // beta fast-mode-2026-02-01). Fable 5.2 has it from its launch
 // (2026-11-09, $16/$80 per Mtok; Claude Code 2.1.321 offers it on Fable
-// 5.2 and Mythos 5.2); Fable 5.1 and before never had it.
-var claudeFastModels = []string{"claude-opus-4-8", "claude-opus-5", "claude-opus-5-5", "claude-fable-5-2"}
+// 5.2 and Mythos 5.2); Fable 5.1 and before never had it. Opus 4.8's
+// was taken away on 2026-11-30: Anthropic's API turns a fast request
+// for it away since (code.claude.com/docs/en/fast-mode), so it is sent
+// at the usual speed. Opus 5.6 has none yet: Claude Code runs it at the
+// usual speed when fast is asked.
+var claudeFastModels = []string{"claude-opus-5", "claude-opus-5-5", "claude-fable-5-2"}
 
 // openAIUltraModels are the models OpenAI's API serves at service_tier
 // "ultrafast" (OoopsHh on X): GPT-6.2 Astra, GPT-6.2 Sol, GPT-6 Astra and
@@ -356,7 +360,7 @@ func cleanFast(entries []Entry, g *Group) error {
 			return fmt.Errorf("%s is a group: its models are sent as it says, so it takes no :%s", model, FastWord)
 		}
 		if p, m, ok := resolveIn(entries, model); ok && !CanFast(p, m) {
-			return fmt.Errorf("%s has no fast mode magpie can ask for (ChatGPT and OpenAI GPT models, a GPT model on a provider you added by its address, Cursor's with a fast one, a plugin's it says are served at priority, another magpie's it offers Fast on, and Claude Opus 4.8 and 5 on an Anthropic key have)", model)
+			return fmt.Errorf("%s has no fast mode magpie can ask for (ChatGPT and OpenAI GPT models, a GPT model on a provider you added by its address, Cursor's with a fast one, a plugin's it says are served at priority, another magpie's it offers Fast on, and Claude Opus 5 and 5.5 and Fable 5.2 on an Anthropic key have)", model)
 		}
 		out = append(out, f)
 	}

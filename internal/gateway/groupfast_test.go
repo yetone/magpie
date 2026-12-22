@@ -334,7 +334,8 @@ func TestWithFastWire(t *testing.T) {
 		want        bool
 	}{
 		{"api.anthropic.com", "claude-opus-5-5", true},
-		{"api.anthropic.com", "claude-opus-4-8-20260101", true},
+		{"api.anthropic.com", "claude-opus-4-8-20260101", false}, // taken away on 11-30
+		{"api.anthropic.com", "claude-fable-5-2", true},
 		{"api.anthropic.com", "claude-sonnet-5", false},
 		{"relay.example", "claude-opus-5-5", false},
 	} {

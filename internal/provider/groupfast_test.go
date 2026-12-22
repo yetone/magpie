@@ -45,7 +45,7 @@ func TestCanFast(t *testing.T) {
 		{*oa, "o4-mini", true},
 		{*oa, "text-embedding-3", false},
 		{*an, "claude-opus-5-5", true},
-		{*an, "claude-opus-4-8-20260501", true},
+		{*an, "claude-opus-4-8-20260501", false}, // taken away on 11-30
 		{*an, "claude-sonnet-5", false},
 		{*an, "claude-fable-5-2", true}, // fast mode from its launch
 		{*an, "claude-fable-5-1", false},
