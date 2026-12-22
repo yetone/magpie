@@ -45,6 +45,16 @@ func claudeMadeFirst(t *testing.T, bRefuses bool) {
 	}
 	noRests() // a rest an earlier test left must not hold this account (#6717)
 	t.Cleanup(noRests)
+	// nor what Claude Code told of these accounts' allowance in an earlier
+	// test, kept for the process: read within claudeAskFloor of it, a /usage
+	// read is not run again, and the test would see the last test's reading
+	// in place of this one's
+	forgetLimits := func() {
+		provider.ForgetClaudeLimitsForTest("a@example.com")
+		provider.ForgetClaudeLimitsForTest("b@example.com")
+	}
+	forgetLimits()
+	t.Cleanup(forgetLimits)
 	home := testenv.TempDir(t) // names what is left after the test (#9282)
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
