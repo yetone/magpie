@@ -1555,6 +1555,7 @@ func startOn(ctx context.Context, bun string) (*host, bool, error) {
 	}
 	var items []item
 	var held []Loaded
+	moved := MovedServices(l)
 	for _, e := range l.Plugins {
 		// a plugin that is only gateway middleware or an agent runs in
 		// magpie (internal/middleware, internal/agentplug), not here
@@ -1569,7 +1570,7 @@ func startOn(ctx context.Context, bun string) (*host, bool, error) {
 			held = append(held, Loaded{Spec: e.Spec, Error: why})
 			continue
 		}
-		items = append(items, item{e.Spec, Target(e.Spec), hostOptions(Target(e.Spec), e.Options), Gateway(Target(e.Spec)), IsPath(e.Spec)})
+		items = append(items, item{e.Spec, Target(e.Spec), hostOptions(Target(e.Spec), e.Options, moved[e.Spec]), Gateway(Target(e.Spec)), IsPath(e.Spec)})
 	}
 	var res struct {
 		Plugins []Loaded `json:"plugins"`
@@ -1633,11 +1634,13 @@ var noPageServices atomic.Bool
 // hostOptions are the options the host hands the plugin at target. In a
 // magpie that runs no page services, a service the plugin's option
 // moves is moved to a free port of its own, so the plugin's other parts
-// load at once beside the app's host holding the real one. One no
-// option moves is handed the plugin's options as they are.
-func hostOptions(target string, options map[string]any) map[string]any {
+// load at once beside the app's host holding the real one. In one that
+// does, a service another plugin's shares a port with runs where moved
+// puts it (MovedServices), as its page is told. One no option moves is
+// handed the plugin's options as they are.
+func hostOptions(target string, options map[string]any, moved *MovedService) map[string]any {
 	if !noPageServices.Load() {
-		return options
+		return moved.Apply(options)
 	}
 	w, _ := Window(target)
 	if w == nil || w.Page == nil || w.Page.Service == nil || w.Page.Service.Option == "" {

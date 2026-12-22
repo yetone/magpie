@@ -417,3 +417,72 @@ func TestServiceSelf(t *testing.T) {
 		}
 	}
 }
+
+// page-contributors and magpie-model-pulse both name port 3498 for their
+// services, and the contributors wall's tab showed ModelPulse: its page
+// asked for its port, got 3498, and went to ModelPulse's service there.
+// The later one is given a port of its own, which its page reads as its
+// option and magpie web's proxy goes to; the first keeps 3498. A page
+// that saves its options with the port it was handed doesn't make it
+// the user's.
+func TestPluginPagesOnOnePortMoveApart(t *testing.T) {
+	pagePlugins(t)
+	home := os.Getenv("HOME")
+	var specs []string
+	for _, name := range []string{"pulse", "wall"} {
+		dir := filepath.Join(home, "src", name)
+		if err := os.CopyFS(dir, os.DirFS("testdata/page-plugin")); err != nil {
+			t.Fatal(err)
+		}
+		pkg := `{"name": "` + name + `", "main": "./index.mjs", "magpie": {"page": {"title": "` + name + `", "file": "page/index.html", "service": {"port": 3498, "option": "port"}}}}`
+		if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(pkg), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "index.mjs"), []byte("export default {}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		specs = append(specs, dir)
+	}
+	pulse, wall := specs[0], specs[1]
+	b, _ := json.Marshal(map[string]any{"plugins": []map[string]any{{"spec": pulse}, {"spec": wall, "options": map[string]any{"siteUrl": "x"}}}})
+	if err := os.WriteFile(filepath.Join(settings.Dir(), "plugins.json"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MAGPIE_ADDR", "127.0.0.1:3425")
+
+	ports := map[string]int{}
+	for _, p := range pluginPages() {
+		ports[p.Spec] = p.servicePort()
+	}
+	if ports[pulse] != 3498 || ports[wall] == 3498 || ports[wall] <= 0 {
+		t.Fatalf("service ports %v, want pulse on 3498 and wall on one of its own", ports)
+	}
+	h := serviceMux(false)
+	optionsOf := func(spec string, set string) map[string]any {
+		t.Helper()
+		s, _ := json.Marshal(spec)
+		body := `{"spec":` + string(s) + set + `}`
+		w := do(h, httptest.NewRequest("POST", "/api/plugin-pages/options", strings.NewReader(body)))
+		var o map[string]any
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &o) != nil {
+			t.Fatalf("options of %s: %d %s", spec, w.Code, w.Body)
+		}
+		return o
+	}
+	if o := optionsOf(wall, ""); o["port"] != float64(ports[wall]) || o["siteUrl"] != "x" {
+		t.Errorf("wall's page reads %v, want port %d and its own siteUrl", o, ports[wall])
+	}
+	if o := optionsOf(pulse, ""); o["port"] != nil {
+		t.Errorf("pulse's page reads %v, want its options as they are", o)
+	}
+	// wall's page saves what it read, with one change
+	o := optionsOf(wall, `,"options":{"port":`+strconv.Itoa(ports[wall])+`,"siteUrl":"y"}`)
+	if o["port"] != float64(ports[wall]) || o["siteUrl"] != "y" {
+		t.Errorf("after saving, wall's page reads %v", o)
+	}
+	for _, e := range plugin.Load().Plugins {
+		if e.Spec == wall && (e.Options["port"] != nil || e.Options["siteUrl"] != "y") {
+			t.Errorf("plugins.json keeps wall's options as %v, want siteUrl y and no port", e.Options)
+		}
+	}
+}

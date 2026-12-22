@@ -152,7 +152,10 @@ func windowParts() (pages []pluginPage, panels []pluginPanel) {
 		}
 		return gives[spec]
 	}
-	for _, e := range plugin.Load().Plugins {
+	l := plugin.Load()
+	// a service another plugin's shares a port with runs on one of its own
+	moved := plugin.MovedServices(l)
+	for _, e := range l.Plugins {
 		if e.Off {
 			continue
 		}
@@ -180,7 +183,7 @@ func windowParts() (pages []pluginPage, panels []pluginPanel) {
 			tok := pageToken(e.Spec)
 			rel, _ := filepath.Rel(spec.Dir, spec.File)
 			p := pluginPage{Spec: e.Spec, Name: name, Key: key, Title: spec.Title, Titles: spec.Titles, Reads: reads, token: tok, dir: spec.Dir,
-				URL: pluginPagePrefix + tok + "/" + filepath.ToSlash(rel), file: filepath.ToSlash(rel), hosted: !only, options: e.Options, KeepAlive: spec.KeepAlive}
+				URL: pluginPagePrefix + tok + "/" + filepath.ToSlash(rel), file: filepath.ToSlash(rel), hosted: !only, options: moved[e.Spec].Apply(e.Options), KeepAlive: spec.KeepAlive}
 			if !only {
 				p.service = spec.Service
 			}
@@ -710,6 +713,19 @@ func pluginPageRoutes(mux *http.ServeMux, web bool) {
 				http.Error(rw, "a page sets its options once a second at most", http.StatusTooManyRequests)
 				return
 			}
+			// the port magpie moved its service to, handed back as the
+			// page was told it, is not one to keep: what plugins.json had
+			// for it stays
+			if m := plugin.MovedServices(plugin.Load())[in.Spec]; m != nil {
+				if p, ok := opts[m.Option].(float64); ok && p == float64(m.Port) {
+					delete(opts, m.Option)
+					for _, e := range plugin.Load().Plugins {
+						if v, had := e.Options[m.Option]; e.Spec == in.Spec && had {
+							opts[m.Option] = v
+						}
+					}
+				}
+			}
 			if err := plugin.SetPageOptions(in.Spec, opts); err != nil {
 				fail(rw, err)
 				return
@@ -717,7 +733,9 @@ func pluginPageRoutes(mux *http.ServeMux, web bool) {
 		}
 		for _, e := range plugin.Load().Plugins {
 			if e.Spec == in.Spec {
-				opts := e.Options
+				// as the plugin runs with them: its service's port is the
+				// one magpie moved it to, if it did
+				opts := plugin.RunOptions(e.Spec, e.Options)
 				if opts == nil {
 					opts = map[string]any{}
 				}

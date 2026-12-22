@@ -61,11 +61,11 @@ func TestHostOptionsMoveOnlyTheService(t *testing.T) {
 	opts := map[string]any{"port": float64(3477), "other": "kept"}
 
 	ServePages(true)
-	if got := hostOptions(dir, opts); got["port"] != float64(3477) || got["other"] != "kept" {
+	if got := hostOptions(dir, opts, nil); got["port"] != float64(3477) || got["other"] != "kept" {
 		t.Errorf("serving pages, options = %v, want them as they are", got)
 	}
 	ServePages(false)
-	got := hostOptions(dir, opts)
+	got := hostOptions(dir, opts, nil)
 	p, ok := portOf(got["port"])
 	if !ok || p == 3477 || got["other"] != "kept" {
 		t.Errorf("serving no pages, options = %v, want port moved and other kept", got)
@@ -77,7 +77,7 @@ func TestHostOptionsMoveOnlyTheService(t *testing.T) {
 	fake, _ := filepath.Abs("testdata/fake/index.js")
 	plain, _ := filepath.Abs("testdata/options")
 	for _, target := range []string{fake, plain} {
-		if got := hostOptions(target, opts); got["port"] != float64(3477) {
+		if got := hostOptions(target, opts, nil); got["port"] != float64(3477) {
 			t.Errorf("%s: options = %v, want them as they are", target, got)
 		}
 	}
