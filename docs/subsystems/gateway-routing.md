@@ -1796,6 +1796,21 @@ request alone. `Server.gatewayTrace` in
 `TestHeldKeyToldNoAccounts` in
 [`quotas_held_key_test.go`](../../internal/gateway/quotas_held_key_test.go).
 
+A request one magpie passes on to another names every magpie it came
+through, the sender last (`X-Magpie-Selves`, `passOnCaller`), and so does
+a list one asks of another (`listHeaders`). A request that came back to
+a magpie it already passed is answered 508 before any vendor is asked
+(`cameBack` in `withCaller`); routing leaves out a Remote magpie's
+candidate whose `magpie_via` names a magpie in the chain (`notBack`), a
+Remote's 508 is a closed way that rests nothing (`loopedBack`), and the
+list leaves out the rows and routing groups that would only go back to
+the asker (`listedBack`), all in
+[`remote_loop.go`](../../internal/gateway/remote_loop.go) (eachg0 on X;
+[providers and accounts](providers-accounts.md), "Two magpies each the
+other's remote", has the whole
+story). The header goes only to a Remote magpie and is taken off every
+request as it arrives.
+
 `GET /v1/magpie/route?id=<route>[&at=<unix seconds>]` answers one route
 by its id, for the Routing page of a magpie that sent this one the request
 (enocxzlw on X: show the routing behind a Remote magpie). A reply to

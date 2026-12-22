@@ -107,6 +107,10 @@ type caller struct {
 	// chain: the computers the request came through before this one, via
 	// first (ViaChainHeader); none for this computer's own
 	chain []string
+	// selves: the magpies the request was passed on through, by their
+	// catalog.Self, the one that sent it here last; of a model list, the
+	// magpie asking for it (provider.SelvesHeader, remote_loop.go)
+	selves []string
 }
 
 type callerCtx struct{}
@@ -171,6 +175,10 @@ func passOnHold(ctx context.Context, req *http.Request, p provider.Provider) err
 func withCaller(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c := callerFrom(r)
+		if cameBack(c.selves) {
+			writeError(w, protoOfPath(r.URL.Path), http.StatusLoopDetected, cameBackError)
+			return
+		}
 		if c.hops >= catalog.MaxVia {
 			writeError(w, protoOfPath(r.URL.Path), http.StatusLoopDetected, "this request went round magpies that are each other's Remote magpie "+strconv.Itoa(c.hops)+" times: on one of them, turn off or remove the Remote magpie provider that points back")
 			return
@@ -190,6 +198,7 @@ func withCaller(next http.Handler) http.Handler {
 		r.Header.Del(ClaudeCacheTTLHeader)
 		r.Header.Del(MaskedAsHeader)
 		r.Header.Del(ViaChainHeader)
+		r.Header.Del(provider.SelvesHeader)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
@@ -212,6 +221,12 @@ func callerFrom(r *http.Request) caller {
 		}
 	}
 	c.keepTurn = keepTurnAsks(r)
+	if magpieAsks(r) || r.Header.Get(provider.DrawersHeader) != "" {
+		// a magpie's request, or its model list (asked as "magpie", with
+		// provider.listHeaders): either can only take away from what it
+		// is given here
+		c.selves = selvesOf(r.Header.Get(provider.SelvesHeader))
+	}
 	if magpieAsks(r) {
 		if n, err := strconv.Atoi(strings.TrimSpace(r.Header.Get(HopsHeader))); err == nil && n > 0 {
 			c.hops = min(n, 1<<20)
@@ -351,6 +366,9 @@ func passOnCaller(ctx context.Context, req *http.Request) {
 	}
 	c, ok := ctx.Value(callerCtx{}).(caller)
 	req.Header.Set(HopsHeader, strconv.Itoa(c.hops+1))
+	// the magpies it came through, and this one, for the remote to leave
+	// out a way back to any of them (remote_loop.go)
+	req.Header.Set(provider.SelvesHeader, strings.Join(append(slices.Clip(c.selves), catalog.Self()), ","))
 	req.Header.Del(MaskedAsHeader)
 	if fp := maskedAsOf(ctx); fp != "" {
 		// masked here already: the other magpie, masking by the same

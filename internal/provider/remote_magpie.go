@@ -85,6 +85,18 @@ const PricesHeader = "X-Magpie-Prices"
 // DecidersHeader asks a magpie's model list for its decision models too.
 const DecidersHeader = "X-Magpie-Deciders"
 
+// SelvesHeader names magpies by their catalog.Self, comma-separated. On
+// a model list it asks for, it is the magpie asking: the list it gets
+// leaves out what would lead back to it, a model it had from the asker
+// and a routing group whose every member goes back there (@eachg0 on X:
+// two magpies each the other's remote, and the found group of a model
+// both had held the asker's own one). On a request passed on to a remote
+// magpie it is every magpie the request has come through, this one
+// last: the remote passes over a member that goes back to one of them,
+// and a magpie that finds itself in it before the last answers 508
+// (the gateway's withCaller). Only a remote magpie is sent it.
+const SelvesHeader = "X-Magpie-Selves"
+
 // RemoteMagpiePreset is the preset's id.
 const RemoteMagpiePreset = "remote-magpie"
 
@@ -349,6 +361,7 @@ func (p Provider) listHeaders() map[string]string {
 	h[PricesHeader] = "1"
 	h[DecidersHeader] = "1"
 	h[ServingHeader] = "1"
+	h[SelvesHeader] = catalog.Self()
 	return h
 }
 

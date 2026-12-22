@@ -2390,6 +2390,11 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 		// on Discord: six ChatGPT Team accounts "502 · failed" on EOF)
 		return Rest{Why: failUnreached, Status: status, By: "off", Until: now}
 	}
+	if loopedBack(c, status) {
+		// a remote magpie the request came back to: the way is closed
+		// for this request, not the remote (remote_loop.go)
+		return Rest{Why: why, Status: status, By: "off", Until: now}
+	}
 	if lanUnreached(c, status, body) {
 		// a Remote magpie on a network this computer isn't on now: it
 		// is passed over while it can't be reached, and asked again the
