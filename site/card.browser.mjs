@@ -38,7 +38,7 @@ function png(n, rgb) {
 }
 const RED = png(64, [200, 40, 40]);
 
-const types = { html: "text/html; charset=utf-8", js: "text/javascript", css: "text/css", json: "application/json", svg: "image/svg+xml", png: "image/png" };
+const types = { html: "text/html; charset=utf-8", js: "text/javascript", css: "text/css", json: "application/json", svg: "image/svg+xml", png: "image/png", woff2: "font/woff2" };
 const env = { ASSETS: { fetch: async (r) => {
   const m = new URL(r.url).pathname.match(/^\/contributors\/c\/(.+)\.json$/);
   const c = m && all.get(decodeURIComponent(m[1]));
@@ -118,6 +118,9 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
           await page.waitForSelector(".cc-card[data-ready]", { timeout: 5000 });
           await page.waitForFunction(() => !document.querySelector(".cc-stage").getAnimations().length);
           assert.equal(await page.getAttribute(".cc-card", "aria-label"), flip);
+          // the name and number are in the card's own serif, let in by the
+          // page's CSP (font-src), not the system's
+          assert.ok(await page.evaluate(() => document.fonts.check('40px "Newsreader"') && document.fonts.check('italic 40px "Newsreader"') && [...document.fonts].some((f) => f.family.replace(/"/g, "") === "Newsreader" && f.status === "loaded")), "the card's serif didn't load");
           // drawn at the screen's pixels, the card's ratio
           const dims = await page.$eval(".cc-front canvas", (cv) => ({ w: cv.width, h: cv.height, cw: cv.clientWidth, ch: cv.clientHeight }));
           assert.ok(Math.abs(dims.w - dims.cw * 2) <= 1, `canvas not at the screen's pixels: ${JSON.stringify(dims)}`);

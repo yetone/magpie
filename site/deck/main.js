@@ -71,6 +71,8 @@ async function main() {
   const [list, bird] = await Promise.all([
     fetch(words.deckUrl || "/contributors/deck.json").then((r) => (r.ok ? r.json() : null)).catch(() => null),
     MC.load(words.birdUrl || "/img/magpie-small.svg"),
+    // the serif the cards' names are set in, so none is drawn in another
+    MC.fonts,
   ]);
   if (!list || !list.length) return off();
   const deck = start(list, renderer, canvas, MC, bird);

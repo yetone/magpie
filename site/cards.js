@@ -110,7 +110,7 @@ function headers(nonce, cache, connect = false) {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": cache,
     Vary: "Accept-Language",
-    "Content-Security-Policy": `default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'nonce-${nonce}';${connect ? " connect-src 'self';" : ""} img-src 'self' data: blob: ${PICS}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    "Content-Security-Policy": `default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'nonce-${nonce}'; font-src 'self';${connect ? " connect-src 'self';" : ""} img-src 'self' data: blob: ${PICS}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
   };
