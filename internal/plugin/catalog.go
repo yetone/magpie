@@ -69,8 +69,11 @@ func parseCatalog(b []byte, now time.Time) ([]Tagged, error) {
 			continue
 		}
 		// every kind readTagged gives (manifestKind)
+		if t.Kind == "" && t.ToolKind {
+			t.Kind = "tools"
+		}
 		switch t.Kind {
-		case "", "middleware", "agent", "page", "hooks", "privacy":
+		case "", "middleware", "agent", "page", "hooks", "privacy", "tools":
 		default:
 			continue
 		}

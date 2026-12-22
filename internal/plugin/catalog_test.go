@@ -127,9 +127,10 @@ func TestBuiltListKeepsEveryKind(t *testing.T) {
 		kinds[m.kind()] = true
 		ps = append(ps, Tagged{Spec: "github:o/" + name, Repo: "o/" + name, Package: name, Kind: m.kind()})
 	}
-	if !kinds["hooks"] || !kinds["privacy"] || !kinds[""] {
+	if !kinds["hooks"] || !kinds["privacy"] || !kinds["tools"] || !kinds[""] {
 		t.Fatalf("kindManifests gives %v", kinds)
 	}
+	ps = append(ps, Tagged{Spec: "github:o/tool-hint", Repo: "o/tool-hint", Package: "tool-hint", ToolKind: true})
 	b, _ := json.Marshal(catalogFile{Version: 1, Generated: time.Now().UTC().Format(time.RFC3339), Plugins: ps})
 	l, err := parseCatalog(b, time.Now())
 	if err != nil {
@@ -140,6 +141,9 @@ func TestBuiltListKeepsEveryKind(t *testing.T) {
 		kept[x.Package] = x.Kind
 	}
 	for _, p := range ps {
+		if p.ToolKind && p.Kind == "" {
+			p.Kind = "tools"
+		}
 		if k, ok := kept[p.Package]; !ok || k != p.Kind {
 			t.Errorf("%s of kind %q: kept %v as %q", p.Package, p.Kind, ok, k)
 		}

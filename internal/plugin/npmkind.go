@@ -35,7 +35,7 @@ type manifestKind struct {
 func (m manifestKind) runs() bool { return hasHostEntry(m.Main, m.Exports) }
 
 // kind is what Discover calls the package: "middleware", "agent", "page",
-// "hooks" or "privacy", "" for a provider.
+// "hooks", "privacy" or "tools", "" for a provider.
 func (m manifestKind) kind() string {
 	runs := m.runs()
 	mg := m.Magpie
@@ -63,6 +63,8 @@ func (m manifestKind) kind() string {
 	// entry (#10170)
 	case !runs && (privacyModelsPresent(mg.PrivacyModels, mg.PrivacyRules) || privacyRulesPresent(mg.PrivacyRules)):
 		return "privacy"
+	case runs && keyword(m.Keywords, "magpie-tools"):
+		return "tools"
 	}
 	return ""
 }

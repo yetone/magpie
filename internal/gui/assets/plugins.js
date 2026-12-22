@@ -1223,7 +1223,8 @@
     // npm's card goes where a card above is its package (a listing, or a
     // tagged repository npm has), not where a repository's package.json
     // only names it (#3685)
-    const known = new Set([...listings.map((l) => l.package), ...(tagged || []).map((l) => l.package)]);
+    // Deduplicate the cards that matched this query, not hidden catalog entries.
+    const known = new Set(all.map((l) => l.package));
     const ls = all;
     const box = el("section", "pm-sec");
     const h = el("div", "pm-sechead");

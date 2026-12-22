@@ -36,7 +36,7 @@ const CHIP = {
   "magpie-kind-down": null,
 };
 
-function server(lang, fetched, searched) {
+function server(lang, fetched, searched, repos = [], hits = HITS) {
   return async (route) => {
     const url = new URL(route.request().url());
     const json = (data) => route.fulfill({ json: data });
@@ -49,8 +49,8 @@ function server(lang, fetched, searched) {
     if (url.pathname === "/api/plugins") return json({ bun: true, bunVersion: "1.4.2", plugins: [], picker: false, movable: [] });
     if (url.pathname === "/api/plugins/listings") return json({ listings: [] });
     if (url.pathname === "/api/plugins/npm") return json({ npm: {} });
-    if (url.pathname === "/api/plugins/github") return json({ repos: [], topic: "magpie-plugin" });
-    if (url.pathname === "/api/plugins/search") { searched.push(url.searchParams.get("q")); return json({ hits: HITS }); }
+    if (url.pathname === "/api/plugins/github") return json({ repos, topic: "magpie-plugin" });
+    if (url.pathname === "/api/plugins/search") { searched.push(url.searchParams.get("q")); return json({ hits }); }
     if (url.pathname === "/api/plugins/updates") return json({ waiting: [], updated: [] });
     if (url.pathname.startsWith("/api/")) return json({});
     if (url.host !== "magpie.test" || !/^\/[\w./-]*$/.test(url.pathname)) { fetched.push(url.href); return route.fulfill({ status: 404, body: "" }); }
@@ -107,3 +107,28 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     }
   });
 }
+
+test("a tagged repository hidden by the search does not suppress a matching npm result", async (t) => {
+  const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" });
+  t.after(() => browser.close());
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  const pkg = "magpie-search-mix";
+  const repos = [{ spec: pkg, package: pkg, repo: "author/" + pkg, name: pkg, kind: "tools", description: "Web queries", stars: 1 }];
+  const hits = [{ package: pkg, version: "0.3.1", kind: "tools", description: "Search Mix" }];
+  const searched = [];
+  await page.route("**/*", server("en", [], searched, repos, hits));
+  await page.addInitScript(() => localStorage.setItem("magpie.pluginTab", "discover"));
+  await page.goto("http://magpie.test/?view=plugins");
+  const view = page.locator("#view-plugins");
+  const card = view.locator(`.pm-card[data-pkg="${pkg}"]`);
+  await card.waitFor();
+  await view.locator(".pm-find input").fill("Search Mix");
+  await page.waitForFunction(() => document.querySelector(".pm-card[data-pkg='magpie-search-mix']")?.textContent.includes("Search Mix"));
+  assert.equal(await card.count(), 1);
+  assert.ok(searched.some((q) => q.toLowerCase().includes("search mix")));
+  await view.locator(".pm-find input").fill(pkg);
+  await page.waitForFunction(() => document.querySelector(".pm-card[data-pkg='magpie-search-mix']")?.textContent.includes("Web queries"));
+  assert.equal(await card.count(), 1);
+  assert.equal(await card.locator(".pm-chip.kind.tl").count(), 1);
+})

@@ -21,6 +21,7 @@ var kindManifests = map[string]string{
 	"magpie-kind-agent":      `"main":"index.js","magpie":{"agent":"agent.json"}`,
 	"magpie-kind-page":       `"magpie":{"page":{"file":"page.html"}}`,
 	"magpie-kind-rules":      `"magpie":{"privacyRules":{"command":"bin/rules","categories":[{"id":"x"}]}}`,
+	"magpie-kind-tools":      `"main":"index.js","keywords":["magpie-tools"]`,
 	"magpie-kind-provider":   `"main":"index.js","magpie":{"icon":"https://example.com/i.png"}`,
 	// a provider with a settings page beside it stays a provider
 	"magpie-kind-provider-page": `"main":"index.js","magpie":{"page":{"file":"settings.html"}}`,
@@ -122,6 +123,7 @@ func TestNPMHitCarriesItsKind(t *testing.T) {
 		"magpie-kind-agent":         "agent",
 		"magpie-kind-page":          "page",
 		"magpie-kind-rules":         "privacy",
+		"magpie-kind-tools":         "tools",
 		"magpie-kind-provider":      "",
 		"magpie-kind-provider-page": "",
 	}
