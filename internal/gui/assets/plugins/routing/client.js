@@ -3334,22 +3334,65 @@ function routingPage(part) {
     commandcode: 1, mimocode: 8, deveco: 7,
   };
   const given = new Map(); // agent → its colour
+  // An agent's colour of the reader's own (cxzlw on Discord: the one
+  // magpie gave DeepSeek Harness looked wrong, and with several agents at
+  // once the dots stay): right-click its node on the stage, Custom
+  // color (Settings' accent picker, colorPop) or Automatic color. Kept
+  // in localStorage magpie.routingAgentHues, an agent → #rrggbb. An agent
+  // magpie colours itself is never given one the reader chose for another.
+  const HUE_KEY = "magpie.routingAgentHues";
+  let chosen = {};
+  try { const v = JSON.parse(localStorage.getItem(HUE_KEY) || "{}"); if (v && typeof v === "object" && !Array.isArray(v)) chosen = v; } catch {}
+  const ownHue = (id) => typeof chosen[id] === "string" && /^#[0-9a-f]{6}$/i.test(chosen[id]) ? chosen[id].toLowerCase() : "";
   function hueOf(id, near) {
+    const own = ownHue(id);
+    if (own) return own;
     let c = given.get(id);
     if (c && !near?.has(c)) return c;
     let h = HUES[id];
     if (h == null) { h = 0; for (const ch of String(id || "")) h = (h * 31 + ch.charCodeAt(0)) >>> 0; }
-    const had = new Set(given.values()), from = (k) => PALETTE[(h + k) % PALETTE.length];
+    const had = new Set([...given.values(), ...Object.keys(chosen).map(ownHue)]), from = (k) => PALETTE[(h + k) % PALETTE.length];
     const ks = [...PALETTE.keys()];
     c = from(ks.find((k) => !had.has(from(k)) && !near?.has(from(k))) ?? ks.find((k) => !near?.has(from(k))) ?? 0);
     given.set(id, c);
     return c;
   }
-  // hues: the agents shown together, each its own colour
+  // hues: the agents shown together, each its own colour; the ones the
+  // reader chose are held first, so the others go round them
   function hues(ids) {
-    const near = new Set();
+    const near = new Set(ids.map(ownHue).filter(Boolean));
     for (const id of ids) near.add(hueOf(id, near));
   }
+  // setHue: an agent's own colour, or "" for magpie's again. An agent
+  // magpie had given that colour is given another; the stage, its wires,
+  // the list's swatches and the panel's stage take it at once
+  function setHue(id, c) {
+    if (c) chosen[id] = c.toLowerCase(); else delete chosen[id];
+    try { if (Object.keys(chosen).length) localStorage.setItem(HUE_KEY, JSON.stringify(chosen)); else localStorage.removeItem(HUE_KEY); } catch {}
+    given.delete(id);
+    if (c) for (const [k, v] of given) if (v === c.toLowerCase()) given.delete(k);
+    sync();
+    render();
+    renderHist();
+    pDraw();
+  }
+  const HUE_GLYPH = "M8 2.5s4.25 4.4 4.25 7.25a4.25 4.25 0 0 1-8.5 0C3.75 6.9 8 2.5 8 2.5Z";
+  function hueMenu(e) {
+    const n = e.target.closest?.(".rt-src[data-agent]");
+    if (!n) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const id = n.dataset.agent, again = agentMenu?.anchor === n || protoMenu?.anchor === n;
+    closeAgentMenu();
+    closeProtoMenu();
+    if (again) return;
+    const acts = [{ name: "Custom color", icon: HUE_GLYPH, run: () => {
+      import(new URL("appearance.js", document.baseURI).href).then(() => window.colorPop?.(n, hueOf(id), (v) => setHue(id, v)), () => {});
+    } }];
+    if (ownHue(id)) acts.push({ name: "Automatic color", icon: REAPPLY, run: () => setHue(id, "") });
+    openRowMenu(n, acts, { x: e.clientX, y: e.clientY });
+  }
+  srcs.addEventListener("contextmenu", hueMenu);
 
   // foldersOf: the folders routes say, each once, in their order;
   // lastLevel, a folder's last level ("workspace/magpie" → "magpie")
@@ -3364,6 +3407,7 @@ function routingPage(part) {
     sub.append(mdl, ef);
     node.append(ic, name, sub);
     a = { node, ic, name, sub, mdl, ef, wire: path() };
+    node.dataset.agent = id;
     node.style.setProperty("--agent", hueOf(id));
     a.wire.style.setProperty("--agent", hueOf(id));
     agents.set(id, a);
@@ -6110,18 +6154,18 @@ function routingPage(part) {
   const rowSaid = new WeakMap(); // route → { lang, shows, name, icon, cost, said, how, tr, ag, meta, metrics, title, sig }
   function rowSays(r) {
     const lang = document.documentElement.lang, shows = visibleMetrics.join();
-    const ag = agentOf(r.agent), name = agentName(r.agent), icon = ag?.icon, cost = routeCost(r);
+    const ag = agentOf(r.agent), name = agentName(r.agent), icon = ag?.icon, cost = routeCost(r), hue = hueOf(srcOf(r));
     let s = rowSaid.get(r);
-    if (s && s.lang === lang && s.shows === shows && s.name === name && s.icon === icon && s.cost === cost) { s.ag = ag; return s; }
+    if (s && s.lang === lang && s.shows === shows && s.name === name && s.icon === icon && s.cost === cost && s.hue === hue) { s.ag = ag; return s; }
     const [said, how, tr] = outcome(r);
     const meta = [];
     if (r.tries.length > 1) meta.push(t("{n} tries", { n: r.tries.length }));
     const metrics = requestMetrics(r, how);
     // all the row says, and its titles
     const title = reqTitle(r, how, tr);
-    const sig = JSON.stringify([lang, said, how, title, r.time, r.agent, name, ag?.icon, r.model, r.provider, tagKind(r), r.effort,
+    const sig = JSON.stringify([lang, said, how, title, r.time, r.agent, name, ag?.icon, hue, r.model, r.provider, tagKind(r), r.effort,
       tr?.effort, tr?.picked, tr?.fixed, tr?.fast, r.tier, tr?.tier, tr?.tierServed, tr?.done, tr?.entry, tr?.entryWhy, tr?.swapped && tr.done && tryOk(tr) ? [tr.model, tr.served] : 0, tr?.routed && tr.done && tryOk(tr) ? tr.served : 0, tr?.done && tryOk(tr) ? tr.upstream : 0, meta, metrics, cost]);
-    s = { lang, shows, name, icon, cost, said, how, tr, ag, meta, metrics, title, sig };
+    s = { lang, shows, name, icon, cost, hue, said, how, tr, ag, meta, metrics, title, sig };
     rowSaid.set(r, s);
     return s;
   }
@@ -7924,7 +7968,7 @@ function routingPage(part) {
     const on = p.plan.filter((g) => playing.has(g.r.id) || (p.routes.has(g.r.id) && !p.routes.get(g.r.id).done));
     const shown_ = on.length ? on : p.plan.filter((g) => p.routes.has(g.r.id)).slice(-1);
     for (const g of p.plan) g.mark.classList.toggle("on", on.includes(g));
-    const key = shown_.map((g) => g.r.id + ":" + p.routes.get(g.r.id)?.tries.length + ":" + p.routes.get(g.r.id)?.done).join(",") + (shown_.length ? "" : "-");
+    const key = shown_.map((g) => g.r.id + ":" + p.routes.get(g.r.id)?.tries.length + ":" + p.routes.get(g.r.id)?.done + ":" + hueOf(srcOf(g.r))).join(",") + (shown_.length ? "" : "-");
     if (rWhat.dataset.key === key) return;
     rWhat.dataset.key = key;
     rWhat.replaceChildren(...(shown_.length ? shown_.map((g) => {

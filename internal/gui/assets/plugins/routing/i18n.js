@@ -2,6 +2,7 @@
 // kernel adds them to i18n.js's (magpie.strings).
 magpie.strings({
   zh: {
+    "Automatic color": "自动颜色",
     "Show the live routing": "展开实时路由",
     "Fold the live routing away": "收起实时路由",
     "The account whose quota renews soonest goes first.": "额度最早重置的账号先用。",
@@ -1159,6 +1160,7 @@ magpie.strings({
     "Couldn't read the routing there: {error}": "读不到那边的路由：{error}",
   },
   "zh-TW": {
+    "Automatic color": "自動顏色",
     "Show the live routing": "展開即時路由",
     "Fold the live routing away": "收起即時路由",
     "The account whose quota renews soonest goes first.": "額度最早重置的帳號先用。",
@@ -2316,6 +2318,7 @@ magpie.strings({
     "Couldn't read the routing there: {error}": "讀不到那邊的路由：{error}",
   },
   ja: {
+    "Automatic color": "自動の色",
     "Show the live routing": "ライブのルーティングを表示",
     "Fold the live routing away": "ライブのルーティングを折りたたむ",
     "The account whose quota renews soonest goes first.": "枠が最も早くリセットされるアカウントから使います。",
@@ -3473,6 +3476,7 @@ magpie.strings({
     "Couldn't read the routing there: {error}": "向こうのルーティングを読めませんでした：{error}",
   },
   de: {
+    "Automatic color": "Automatische Farbe",
     "Show the live routing": "Live-Weiterleitung anzeigen",
     "Fold the live routing away": "Live-Weiterleitung einklappen",
     "The account whose quota renews soonest goes first.": "Das Konto, dessen Kontingent sich am frühesten erneuert, kommt zuerst.",
@@ -4630,6 +4634,7 @@ magpie.strings({
     "Couldn't read the routing there: {error}": "Die Weiterleitung dort ließ sich nicht lesen: {error}",
   },
   ko: {
+    "Automatic color": "자동 색상",
     "Show the live routing": "실시간 라우팅 표시",
     "Fold the live routing away": "실시간 라우팅 접기",
     "The account whose quota renews soonest goes first.": "할당량이 가장 먼저 초기화되는 계정을 먼저 써요.",

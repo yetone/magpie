@@ -96,6 +96,7 @@ function drawAccent(s, keep) {
 // of greys, and a hex field for any other. A click on one, or Enter in the
 // field, picks it. No transparency: the accent is text and fills, which
 // must read on every ground.
+// Routing gives it an agent's colour too (window.colorPop).
 const HUES = [0, 20, 38, 52, 90, 140, 170, 192, 212, 232, 262, 300, 330];
 const TONES = [[80, 74], [72, 58], [70, 44], [62, 32]];
 function hsl(h, sat, l) {
@@ -154,6 +155,7 @@ function colorPop(anchor, now, pick) {
   holdMenu(box, anchor, keys, (e) => scrollCloses(box, e) && closeProtoMenu());
   (dots.find((b) => b.classList.contains("on")) || dots[0]).focus(NO_SCROLL);
 }
+window.colorPop = colorPop;
 
 // wallShow: how much of the picture shows through the page (mirror960896
 // on X), a drawn slider as the agents' effort one. Dragged, the page shows
