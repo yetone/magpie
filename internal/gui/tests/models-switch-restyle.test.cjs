@@ -119,4 +119,42 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       });
     }
   });
+
+  // pluginpages.js tells a plugin's page the theme on each change to
+  // <html>; with no page there to hear it, it reads no computed style,
+  // which laid the open page out again at once on each such write
+  test(engine + ": a write on <html> with no plugin page reads no style", async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const lang of LANGS) for (const width of WIDTHS) {
+      await t.test(`${lang} ${width}px`, async (st) => {
+        const context = await browser.newContext({ viewport: { width, height: 760 } });
+        const page = await context.newPage();
+        st.after(() => context.close());
+        page.setDefaultTimeout(8000);
+        page.setDefaultNavigationTimeout(60000);
+        await page.addInitScript(() => {
+          const gcs = window.getComputedStyle;
+          window.__rootReads = 0;
+          window.getComputedStyle = function (e, ...rest) { if (e === document.documentElement) window.__rootReads++; return gcs.call(this, e, ...rest); };
+        });
+        await page.route("**/*", serve(lang));
+        await page.goto("http://magpie.test/?view=routing");
+        await page.waitForSelector('#nav button[data-view="routing"].on', { state: "attached", timeout: 15000 });
+        await frames(page);
+        assert.equal(await page.locator("#view-plugins iframe, .view iframe").count(), 0, "a plugin page is open");
+        const reads = await page.evaluate(async () => {
+          const st = document.documentElement.style, out = [];
+          for (const v of ["1px", "2px", "3px"]) {
+            window.__rootReads = 0;
+            st.setProperty("--probe", v);
+            await new Promise((r) => setTimeout(r));
+            out.push(window.__rootReads);
+          }
+          return out;
+        });
+        assert.deepEqual(reads, [0, 0, 0], "a write on <html> read its computed style with nobody to tell");
+      });
+    }
+  });
 }

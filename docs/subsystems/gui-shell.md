@@ -2028,7 +2028,10 @@ not translated; `renderCrumb` and the sub-nav's label read its plain
 `<span>` where a built-in tab has `span[data-t]`. The frame is made the
 first time the page opens and fills the view (`.view.plugin-page`,
 `.plugin-frame`). The theme and language reach it on every change of
-`data-theme`, `lang`, `class` or `style` on `:root`. A page gone off or
+`data-theme`, `lang`, `class` or `style` on `:root`; with no page or panel
+that has said hello nothing is read (`pushTheme`), since its computed-style
+read laid the open page out again on each such write (jimlee0824v2 on X,
+`models-switch-restyle.test.cjs`). A page gone off or
 away loses its tab, and the window goes to Plugins if it was on it. The
 security model, the bridge and the reads are in
 [plugin-runtime.md](plugin-runtime.md#p4-community-plugins-at-every-point).

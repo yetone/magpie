@@ -53,9 +53,15 @@
   function post(win, msg) { win?.postMessage({ magpie: 1, ...msg }, "*"); }
 
   // the theme or the language changed: every page open is told
+  // Read only when a frame is there to hear it: theme() reads the computed
+  // style, and run on every write to <html>'s style it laid the whole open
+  // page out again at once (jimlee0824v2 on X). A frame that says hello
+  // later is sent the theme then
   function pushTheme() {
+    const to = [...pages.values(), ...panels.values()].filter((p) => p.hello);
+    if (!to.length) return;
     const data = theme();
-    for (const p of [...pages.values(), ...panels.values()]) if (p.hello) post(p.frame?.contentWindow, { event: "theme", data });
+    for (const p of to) post(p.frame?.contentWindow, { event: "theme", data });
   }
   new MutationObserver(pushTheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "lang", "class", "style"] });
   // the look's stylesheet taken again (appearance.js lookPaint): a picture
