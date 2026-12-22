@@ -900,6 +900,15 @@ var presets = []PresetDef{
 	{ID: "aigocode", Name: "AIGoCode", Icon: "aigocode", Kind: KindRelay,
 		Chat: "https://api.aigocode.dev/v1", Responses: "https://api.aigocode.dev/v1", Anthropic: "https://api.aigocode.dev",
 		Website: "https://www.aigocode.net/invite/MAGPIE?utm_source=magpie&utm_medium=app", KeysURL: "https://www.aigocode.net/dashboard/keys"},
+	// a new-api relay, also called PackyCode (the owner's ask, 12-22): one
+	// root for every protocol, docs.packyapi.ai's Global Endpoint, Chat
+	// and Responses at /v1 (its Codex page sets wire_api responses) and
+	// Messages at the root (its Claude Code page). The API host answers no
+	// balance query; www.packyapi.ai, its console, does (relayPanels).
+	// Keys are made under 令牌管理, each for one group.
+	{ID: "packyapi", Name: "PackyAPI", Icon: "packyapi", Kind: KindRelay,
+		Chat: "https://cf.api.fan/v1", Responses: "https://cf.api.fan/v1", Anthropic: "https://cf.api.fan",
+		Website: "https://www.packyapi.net/register?aff=VU4a", KeysURL: "https://www.packyapi.ai/console/token"},
 
 	// Jev answers no conversation: it decides which of a routing group's
 	// models takes a turn, and how hard it thinks

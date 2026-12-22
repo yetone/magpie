@@ -208,11 +208,25 @@ func probeOrigins(p Provider) []string {
 			continue
 		}
 		o := u.Scheme + "://" + strings.ToLower(u.Host)
+		if panel, ok := relayPanels[strings.ToLower(u.Hostname())]; ok {
+			o = panel
+		}
 		if !contains(out, o) {
 			out = append(out, o)
 		}
 	}
 	return out
+}
+
+// relayPanels are relays whose API host serves the API alone: their
+// queries (balance, a key's group rate) are asked at the panel's origin.
+// PackyAPI's cf.api.fan and slb-v1.api.fan answer /api/usage/token with
+// 404 (or an empty 200), its console www.packyapi.ai with the key's
+// new-api usage, the origin its docs' CC Switch usage page names. A
+// provider added by hand on those hosts is asked there too.
+var relayPanels = map[string]string{
+	"cf.api.fan":     "https://www.packyapi.ai",
+	"slb-v1.api.fan": "https://www.packyapi.ai",
 }
 
 // notProbed is a host never asked a relay's query: this computer, or a
