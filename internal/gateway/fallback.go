@@ -1725,19 +1725,23 @@ func asideOf(cs []candidate, q provider.Provider, fallback bool, from provider.P
 // (lacking) behind all, those in their own order. Ahead of the
 // resting, a model its plugin says is busier than the user's
 // settings.BusyLoad (busyOf) goes behind the ready ones: it answers, only
-// after a wait in its vendor's queue (axelburks on Discord).
+// after a wait in its vendor's queue (axelburks on Discord). An account
+// signed out (provider.SignedOut) goes behind them all, whatever else it
+// is: asked only when nothing else is left (signed_out.go).
 func restLast(out []candidate, pl planned) ([]candidate, planned) {
 	if len(out) == 1 {
 		if r, ok := restingOf(out[0]); ok {
 			pl.order[0].Rest = &r // tried all the same: there is no other
 		}
 		pl.order[0].CreditsLast = out[0].creditsLast(time.Now())
+		pl.order[0].SignedOut = provider.SignedOut()(out[0].p)
 		return out, pl
 	}
 	now := time.Now()
 	over := settings.Shared().BusyLoad
-	var ready, busy, resting, last, lack, lackResting []candidate
-	var wReady, wBusy, wResting, wLast, wLack, wLackResting []Weighed
+	signedOut := provider.SignedOut()
+	var ready, busy, resting, last, lack, lackResting, gone []candidate
+	var wReady, wBusy, wResting, wLast, wLack, wLackResting, wGone []Weighed
 	for i, c := range out {
 		r, isResting := restingOf(c)
 		if isResting {
@@ -1745,6 +1749,11 @@ func restLast(out []candidate, pl planned) ([]candidate, planned) {
 		}
 		load, isBusy := busyOf(c, over, now)
 		switch {
+		case signedOut(c.p):
+			// its sign-in is gone (signed_out.go): behind everything, kept
+			// for when nothing else is left
+			pl.order[i].SignedOut = true
+			gone, wGone = append(gone, c), append(wGone, pl.order[i])
 		case lacksModel(c, now) && isResting:
 			// of those, the resting go last too: when every candidate
 			// lacks the model, each is asked (and rested) in turn, not
@@ -1764,8 +1773,8 @@ func restLast(out []candidate, pl planned) ([]candidate, planned) {
 			ready, wReady = append(ready, c), append(wReady, pl.order[i])
 		}
 	}
-	pl.order = slices.Concat(wReady, wBusy, wResting, wLast, wLack, wLackResting)
-	return slices.Concat(ready, busy, resting, last, lack, lackResting), pl
+	pl.order = slices.Concat(wReady, wBusy, wResting, wLast, wLack, wLackResting, wGone)
+	return slices.Concat(ready, busy, resting, last, lack, lackResting, gone), pl
 }
 
 // busyOf is the load c's plugin last reported for its model on c's own

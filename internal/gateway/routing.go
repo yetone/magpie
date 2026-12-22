@@ -1133,6 +1133,11 @@ func failureOf(c candidate, status int, body []byte) string {
 	if provider.RevokedAccount(c.p.Account) && provider.SignInRevoked(status, raw) {
 		return failAuth
 	}
+	// an account its own code marks signed out, refused (signed_out.go):
+	// its plugin, GitHub or a refused refresh said so, so no wait mends it
+	if signedOutRefused(c, status) {
+		return failAuth
+	}
 	if restrictedRefused(c.p, status, raw) {
 		return failRestricted
 	}

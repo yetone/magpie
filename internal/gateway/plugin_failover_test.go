@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -257,6 +258,25 @@ func TestPluginFailover(t *testing.T) {
 		}
 	}
 	streamed, claude = false, false
+	// the account the "gone" round marked signed out is asked after
+	// every other while so (signed_out.go): signed in again, it is asked
+	// in its turn
+	reset(map[string]string{})
+	for _, l := range provider.Logins("fakeco") {
+		if l.Lapsed == "" {
+			continue
+		}
+		st, err := provider.StartPluginSignIn("fakeco", 1, map[string]string{"where": "work", "team": strings.TrimSuffix(l.User, "@fake")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := provider.SubmitSignInCallback(st.ID, "good"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ls := provider.Logins("fakeco"); len(ls) != 3 || slices.ContainsFunc(ls, func(l provider.Login) bool { return l.Lapsed != "" }) {
+		t.Fatalf("signed in again: %+v", ls)
+	}
 
 	// full@fake, switched to, is the account in use
 	if err := provider.SwitchLogin("fakeco", "full@fake"); err != nil {

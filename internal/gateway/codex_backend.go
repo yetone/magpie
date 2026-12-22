@@ -949,8 +949,9 @@ func compactOn(r *http.Request, model string) *provider.Provider {
 		return nil
 	}
 	others := p.AlsoOn()
-	// one whose sign-in its vendor revoked is the last asked (#1793)
-	revoked := func(o provider.Provider) bool { return provider.SignInMarked(o.Account) }
+	// one whose sign-in its vendor revoked is the last asked (#1793), as
+	// is one signed out otherwise, its refresh refused (signed_out.go)
+	revoked := provider.SignedOut()
 	// one held at its usage cap after those that aren't: the compact is
 	// refused at its cap (compactCapped), not spent past it
 	now := time.Now()

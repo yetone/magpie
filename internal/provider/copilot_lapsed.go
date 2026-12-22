@@ -138,9 +138,11 @@ func copilotSessionDone(app copilotApp, err error) {
 		// refusal of the sign-in: a mark an earlier such refusal left,
 		// read as one, goes (copilot_tos.go)
 		copilotUnlapse(app)
+		copilotOutNote(app.User, false)
 		return
 	}
 	if copilotLapsedBy(app) {
 		copilotLapse(app)
+		copilotOutNote(app.User, true)
 	}
 }

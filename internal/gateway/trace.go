@@ -531,6 +531,9 @@ type Weighed struct {
 	// them only after everything else (restLast), or a plugin's, after its
 	// provider's other accounts (creditsBehind)
 	CreditsLast bool `json:"creditsLast,omitempty"`
+	// SignedOut: an account its own code marks signed out
+	// (provider.SignedOut), tried after every other candidate (restLast)
+	SignedOut bool `json:"signedOut,omitempty"`
 	// Busy: the load its plugin reported for the model, a percent over
 	// the user's settings.BusyLoad, so it was tried after every ready
 	// candidate that isn't (restLast)
