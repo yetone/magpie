@@ -149,8 +149,9 @@ func TestKeptCallsTableOnlyKeptMessages(t *testing.T) {
 	if len(got) != n+2 {
 		t.Fatalf("%d calls, want the %d live and the kept one", len(got), n+1)
 	}
-	// a table of 20000 messages is ~2MB made; the sort of the calls none
-	if extra := int64(made) - int64(few); extra > 256<<10 {
+	// a table of 20000 messages is ~2MB made; the sort of the calls a
+	// 16-byte key a call (sortCalls)
+	if extra := int64(made) - int64(few); extra > int64(n+2)*16+64<<10 {
 		t.Errorf("%d bytes more for %d live calls of other messages (%d for one)", extra, n, few)
 	}
 }

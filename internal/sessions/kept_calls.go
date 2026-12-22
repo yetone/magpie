@@ -1,11 +1,13 @@
 package sessions
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -516,13 +518,77 @@ func forgetKeptReads() {
 
 // sortCalls sorts cs newest first, as callsFor gives them.
 func sortCalls(out []Call) {
-	sort.SliceStable(out, func(i, j int) bool {
-		if !out[i].Time.Equal(out[j].Time) {
-			return out[i].Time.After(out[j].Time)
+	if len(out) < 2 {
+		return
+	}
+	i := 1
+	for i < len(out) && callBefore(&out[i-1], &out[i]) <= 0 {
+		i++
+	}
+	if i == len(out) {
+		return // in order already, as a stable sort would leave it
+	}
+	if len(out) > math.MaxInt32 {
+		sort.SliceStable(out, func(i, j int) bool { return callBefore(&out[i], &out[j]) < 0 })
+		return
+	}
+	// sort.SliceStable moved the ~380-byte calls themselves, by
+	// reflection, many times over: 1.08 s for a test Mac's 1.2M calls of
+	// a cold All read, files read oldest first and the calls wanted
+	// newest first. A 16-byte key of each call's time and place is sorted
+	// instead (30 ms), its place breaking the last tie as a stable sort's
+	// order would, and each call is then moved once.
+	type key struct {
+		sec      int64
+		nsec, at int32
+	}
+	keys := make([]key, len(out))
+	for i := range out {
+		keys[i] = key{out[i].Time.Unix(), int32(out[i].Time.Nanosecond()), int32(i)}
+	}
+	order := func(a, b key) int {
+		if a.sec != b.sec {
+			return cmp.Compare(b.sec, a.sec)
 		}
-		if out[i].File != out[j].File {
-			return out[i].File > out[j].File
+		if a.nsec != b.nsec {
+			return cmp.Compare(b.nsec, a.nsec)
 		}
-		return out[i].To > out[j].To
-	})
+		if c := callBefore(&out[a.at], &out[b.at]); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.at, b.at)
+	}
+	slices.SortFunc(keys, order)
+	// keys[i].at is the call that goes to i: each cycle is followed once
+	for i := range keys {
+		if keys[i].at < 0 || int(keys[i].at) == i {
+			continue
+		}
+		held, j := out[i], i
+		for {
+			k := int(keys[j].at)
+			keys[j].at = -1
+			if k == i {
+				out[j] = held
+				break
+			}
+			out[j] = out[k]
+			j = k
+		}
+	}
+}
+
+// callBefore is sortCalls' order of two calls: the later first, and of
+// one time the greater File, then the greater To.
+func callBefore(a, b *Call) int {
+	if !a.Time.Equal(b.Time) {
+		if a.Time.After(b.Time) {
+			return -1
+		}
+		return 1
+	}
+	if a.File != b.File {
+		return -cmp.Compare(a.File, b.File)
+	}
+	return -cmp.Compare(a.To, b.To)
 }
