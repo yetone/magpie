@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/yetone/magpie/internal/lazyre"
@@ -196,17 +197,46 @@ type CallView struct {
 	Lacks []string `json:"lacks,omitempty"`
 }
 
-// callViews are what s, a skill from a repository, calls and the agents
-// it goes to don't get, from its SKILL.md md as it is now: an update or
-// an edit that stops calling one stops naming it. Those it called when
-// added (Skill.Calls) are named even when the library doesn't have them;
-// another it calls now is named only as a skill of the library from the
-// same repository, which is known to be there.
+// callViews are what s, a skill from a repository or a folder on this
+// computer, calls and the agents it goes to don't get, from its SKILL.md
+// md as it is now: an update or an edit that stops calling one stops
+// naming it. Those it called when added (Skill.Calls) are named even when
+// the library doesn't have them; another it calls now is named only as a
+// skill of the library from the same repository or folder, which is known
+// to be there.
 func (l *Library) callViews(s *Skill, md []byte) []CallView {
-	if !s.Source.remote() || !skillToolRe.Match(md) && !requiredRe.Match(md) {
+	if s.Source == nil || !skillToolRe.Match(md) && !requiredRe.Match(md) {
 		return nil
 	}
-	names := skillCalls(md, []string{srcFolder(*s.Source)})
+	// beside is whether t is from the same source as s, at whether it is
+	// the skill at path in it
+	var beside func(t *Skill) bool
+	var at func(t *Skill, path string) bool
+	var ns, roots []string
+	switch {
+	case s.Source.remote():
+		ns = []string{srcFolder(*s.Source)}
+		beside = func(t *Skill) bool { return sameRepo(t.Source, *s.Source) }
+		at = func(t *Skill, path string) bool { return t.Source.Path == path }
+	case s.Source.Kind == "folder":
+		// a folder the user added skills from is its repository (seeridia
+		// on X: a clone of mattpocock/skills added from its folder)
+		if roots = l.callRoots(s.Source.Dir); len(roots) == 0 {
+			return nil
+		}
+		for _, r := range roots {
+			ns = append(ns, sourceNames(r, Source{Kind: "folder", Dir: r})...)
+		}
+		beside = func(t *Skill) bool {
+			return t.Source != nil && t.Source.Kind == "folder" && slices.ContainsFunc(roots, func(r string) bool { _, in := relUnder(r, t.Source.Dir); return in })
+		}
+		at = func(t *Skill, path string) bool {
+			return slices.ContainsFunc(roots, func(r string) bool { rel, in := relUnder(r, t.Source.Dir); return in && rel == path })
+		}
+	default:
+		return nil
+	}
+	names := skillCalls(md, ns)
 	var out []CallView
 	for _, n := range names {
 		var call *SkillCall
@@ -218,12 +248,12 @@ func (l *Library) callViews(s *Skill, md []byte) []CallView {
 		}
 		var have []*Skill
 		for _, t := range l.Skills {
-			if t == s || !sameRepo(t.Source, *s.Source) {
+			if t == s || !beside(t) {
 				continue
 			}
 			switch {
-			case call != nil && t.Source.Path == call.Path,
-				call == nil && (strings.EqualFold(t.Name, n) || strings.EqualFold(t.Called, n) || strings.EqualFold(lastPart(t.Source.Path), n)):
+			case call != nil && at(t, call.Path),
+				call == nil && (strings.EqualFold(t.Name, n) || strings.EqualFold(t.Called, n) || strings.EqualFold(lastPart(t.Source.Path), n) || t.Source.Kind == "folder" && strings.EqualFold(filepath.Base(t.Source.Dir), n)):
 				have = append(have, t)
 			}
 		}
@@ -240,7 +270,9 @@ func (l *Library) callViews(s *Skill, md []byte) []CallView {
 			if len(lacks) > 0 && !s.OffHere {
 				out = append(out, CallView{Name: have[0].Name, Have: have[0].Name, Lacks: lacks})
 			}
-		case len(have) == 0 && call != nil && s.Source.Path != call.Path && !slices.ContainsFunc(l.Skills, func(t *Skill) bool { return strings.EqualFold(t.Name, call.Name) }):
+		case len(have) == 0 && call != nil && !at(s, call.Path) && !slices.ContainsFunc(l.Skills, func(t *Skill) bool { return strings.EqualFold(t.Name, call.Name) }) &&
+			// a folder's is named while it is there to be added
+			(roots == nil || callRoot(roots, call.Path) != ""):
 			// one by that name from elsewhere is what the agent finds
 			// by it: another beside it wouldn't be
 			out = append(out, CallView{Name: call.Name, Path: call.Path})
@@ -249,10 +281,37 @@ func (l *Library) callViews(s *Skill, md []byte) []CallView {
 	return out
 }
 
-// AddSkillCalls adds to the library the skills of its repository that the
-// skill called name calls and the library doesn't have (callViews), from
-// where it came, and gives them to the agents it goes to. Only what the
-// user asked: one the library has already is left as it is.
+// callRoots are the folders the user added skills from (SeenSkills'
+// folder keys) that hold dir, a linked skill's folder: the paths its
+// Calls keep are in one of them.
+func (l *Library) callRoots(dir string) []string {
+	var out []string
+	for k := range l.SeenSkills {
+		if r, ok := strings.CutPrefix(k, foldersKey); ok && r != "" {
+			if _, in := relUnder(r, dir); in {
+				out = append(out, r)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// callRoot is the one of roots that has a skill at path now, or "".
+func callRoot(roots []string, path string) string {
+	for _, r := range roots {
+		if isFile(filepath.Join(r, filepath.FromSlash(path), "SKILL.md")) {
+			return r
+		}
+	}
+	return ""
+}
+
+// AddSkillCalls adds to the library the skills of its repository or
+// folder that the skill called name calls and the library doesn't have
+// (callViews), from where it came, and gives them to the agents it goes
+// to. Only what the user asked: one the library has already is left as
+// it is.
 func AddSkillCalls(ctx context.Context, name string) (*Result, error) {
 	mu.Lock()
 	l, err := load()
@@ -277,6 +336,41 @@ func AddSkillCalls(ctx context.Context, name string) (*Result, error) {
 	if len(paths) == 0 {
 		return nil, fmt.Errorf("the library has every skill %s calls", name)
 	}
+	agents := slices.Clone(s.Agents)
+	if s.Source.Kind == "folder" {
+		// linked from the folder the user added it from, as Add from
+		// folder links them
+		roots := l.callRoots(s.Source.Dir)
+		var order []string
+		byRoot := map[string][]string{}
+		for _, p := range paths {
+			if r := callRoot(roots, p); r != "" {
+				if byRoot[r] == nil {
+					order = append(order, r)
+				}
+				byRoot[r] = append(byRoot[r], p)
+			}
+		}
+		var probes []*Probe
+		for _, r := range order {
+			p, err := cachedProbe(ctx, r)
+			if err != nil {
+				return nil, err
+			}
+			probes = append(probes, p)
+		}
+		if len(probes) == 0 {
+			return nil, fmt.Errorf("the folder %s was added from no longer has the skills it calls", name)
+		}
+		return installChange(func(l *Library, in *installed) error {
+			for i, p := range probes {
+				if err := installFrom(l, p, byRoot[order[i]], agents, false, in); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
 	src := *s.Source
 	src.Path = ""
 	p, err := cachedProbe(ctx, src.String())
@@ -286,7 +380,6 @@ func AddSkillCalls(ctx context.Context, name string) (*Result, error) {
 	if !dlInstalling(ctx) {
 		return nil, ErrCancelled
 	}
-	agents := slices.Clone(s.Agents)
 	return installChange(func(l *Library, in *installed) error {
 		return installFrom(l, p, paths, agents, false, in)
 	})

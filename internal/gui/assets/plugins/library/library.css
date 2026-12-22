@@ -717,6 +717,12 @@ input.lib-setname.lib-subname:disabled { opacity: .65; cursor: not-allowed; }
 .lib-skillfile .ehead { min-width: 0; }
 /* where the skill came from, under its name: in the sheet, not on its row */
 .lib-skillfile .lib-skillsrc { flex: none; align-self: stretch; margin: 0 0 10px; }
+/* what it calls and its agents don't get (skillCallsLine), under that:
+   the sheet has the room a row hasn't, so the words wrap, not cut short */
+.lib-skillfile .lib-skillcalls { flex: none; margin: -4px 0 10px; }
+.lib-skillfile .lib-skillcalls[hidden] { display: none; }
+.lib-skillfile .lib-callsline { flex-wrap: wrap; margin-top: 0; row-gap: 2px; }
+.lib-skillfile .lib-callsline > .note { white-space: normal; overflow: visible; }
 .lib-filepick { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 50%; height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg-2); font: inherit; font-size: 12px; cursor: pointer; }
 .lib-filepick span { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .lib-filepick:hover { color: var(--fg); border-color: var(--line-2); }

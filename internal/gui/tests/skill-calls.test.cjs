@@ -6,8 +6,11 @@
 // under the list, in words with a link that picks those too (Find skills
 // and a repository's sheet in Discover); in the Library a skill that calls
 // one the library hasn't, or has and doesn't give its agents, says so on a
-// line under its name, with Add or Give. Nothing is added unasked. Every
-// language, wide and narrow, both engines. No backend: the API is faked.
+// line under its name, with Add or Give, and so does its sheet when it is
+// opened (seeridia again: "本地启动（打开这个 skill）的时候也应该提示"), a
+// skill added from a folder on this computer as one from GitHub. Nothing
+// is added unasked. Every language, wide and narrow, both engines. No
+// backend: the API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -15,6 +18,8 @@ const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
+// the repository's real SKILL.md files, as the Go tests read them
+const repo = path.resolve(__dirname, "../../library/testdata/skillcalls/mattpocock");
 const HOME = "/Users/seeridia";
 const P = { gwd: "skills/engineering/grill-with-docs", gm: "skills/productivity/grill-me", gr: "skills/productivity/grilling", dm: "skills/engineering/domain-modeling", tdd: "skills/engineering/tdd", h: "skills/productivity/handoff" };
 // as the Library's probe of mattpocock/skills answers (skill_calls.go):
@@ -54,9 +59,15 @@ function serve(lang, st) {
     if (url.pathname === "/api/library/market/skills") return json({ items: structuredClone(items) });
     if (url.pathname === "/api/library/market/servers") return json({ items: [] });
     if (url.pathname === "/api/library/market/about") return json({});
+    if (url.pathname === "/api/library/skill") {
+      const s = st.skills.find((x) => x.name === url.searchParams.get("name"));
+      const dir = s.kind === "folder" ? s.source : `${HOME}/.magpie/library/skills/${s.name}`;
+      return json({ file: "SKILL.md", files: ["SKILL.md"], path: `${dir}/SKILL.md`, text: await fs.readFile(path.join(repo, P[s.key], "SKILL.md"), "utf8") });
+    }
     if (url.pathname === "/api/library/skills/probe") return json({ source: "mattpocock/skills", kind: "github", candidates: candidates().map((c) => c.name === "grilling" ? { ...c, have: st.haveGrilling } : c) });
     if (url.pathname.startsWith("/api/library/skills/") && req.method() === "POST" && !url.pathname.endsWith("/probe")) {
       st.posts.push([url.pathname.replace("/api/library/", ""), req.postDataJSON()]);
+      st.after?.(url.pathname.replace("/api/library/", ""));
       return json({ ...library(), result: { changed: [], problems: [], installed: ["grilling", "domain-modeling"] } });
     }
     if (url.pathname === "/api/library/icon") return route.fulfill({ status: 404, body: "" });
@@ -233,6 +244,67 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await Promise.all([posted("skills/agents-some"), line("grill-me").locator("button.link").click()]);
         assert.deepEqual(st.posts, [["skills/add-calls", { name: "grill-with-docs" }], ["skills/agents-some", { names: ["handoff"], agents: ["codex"], on: true }]]);
         assert.equal(await page.locator("#modal .lib-editor").count(), 0, "a click on the line opened the skill");
+        assert.deepEqual(errors, []);
+        await ctx.close();
+      });
+
+      await t.test(`a skill opened, added from a folder, ${lang} at ${width}px`, async () => {
+        // a clone of mattpocock/skills on this computer: grill-with-docs and
+        // grill-me linked from it, as the Library answers for a folder
+        // (skill_calls.go callViews): neither has what it calls yet
+        const dir = `${HOME}/code/skills/`;
+        const fold = (key, name, agents, extra) => ({ key, name, description: `About ${name}`, kind: "folder", source: dir + P[key], agents, ...extra });
+        const st = { posts: [], skills: [
+          fold("gwd", "grill-with-docs", ["claude"], { calls: [{ name: "grilling", path: P.gr }, { name: "domain-modeling", path: P.dm }] }),
+          fold("gm", "grill-me", ["codex"], { calls: [{ name: "grilling", path: P.gr }] }),
+        ] };
+        // Add links the two for Claude Code, so grill-me's grilling is in
+        // the library and not given to Codex; Give gives it
+        st.after = (p) => {
+          if (p === "skills/add-calls") st.skills = [fold("gwd", "grill-with-docs", ["claude"]), fold("gm", "grill-me", ["codex"], { calls: [{ name: "grilling", have: "grilling", lacks: ["codex"] }] }),
+            fold("gr", "grilling", ["claude"]), fold("dm", "domain-modeling", ["claude"])];
+          if (p === "skills/agents-some") st.skills = st.skills.map((s) => s.name === "grilling" ? { ...s, agents: ["claude", "codex"] } : { ...s, calls: undefined });
+        };
+        const { ctx, page, errors, list } = await open(browser, lang, width, "library", st);
+        const v = page.locator("#view-library");
+        const row = (n) => v.locator(".lib-skill", { has: page.locator(".name", { hasText: new RegExp("^" + n) }) });
+        await row("grill-with-docs").waitFor();
+        assert.equal((await row("grill-with-docs").locator(".lib-callsline .note").textContent()).trim(), fill(w.missing, { names: await list(["grilling", "domain-modeling"]) }));
+        const sheet = page.locator("#modal .lib-skillfile"), line = sheet.locator(".lib-skillcalls .lib-callsline");
+        // the whole line in the sheet, under where it came from, its words
+        // not cut short, and the reader's file under it
+        const whole = () => line.evaluate((l) => {
+          const box = l.closest(".dialog").getBoundingClientRect(), b = l.getBoundingClientRect(), src = l.closest(".lib-skillfile").querySelector(".lib-skillsrc").getBoundingClientRect();
+          return { inside: b.left >= box.left - 0.5 && b.right <= box.right + 0.5, under: b.top >= src.bottom - 0.5, cut: [...l.querySelectorAll(".note")].some((n) => n.scrollWidth > n.clientWidth + 1) };
+        });
+        await row("grill-with-docs").locator(".name").click();
+        await sheet.locator(".lib-mdview").waitFor();
+        assert.equal((await line.locator(".note").textContent()).trim(), fill(w.missing, { names: await list(["grilling", "domain-modeling"]) }));
+        assert.equal((await line.locator("button.link").textContent()).trim(), w.addThem);
+        assert.deepEqual(await whole(), { inside: true, under: true, cut: false });
+        assert.equal(st.posts.length, 0, "added unasked");
+        // Add brings the two, and the sheet, still open, says nothing more
+        await line.locator("button.link").click();
+        await line.waitFor({ state: "detached" });
+        assert.equal(await sheet.isVisible(), true, "Add closed the sheet");
+        assert.deepEqual(st.posts, [["skills/add-calls", { name: "grill-with-docs" }]]);
+        await page.keyboard.press("Escape");
+        await sheet.waitFor({ state: "detached" });
+        // grill-me's grilling, now in the library, isn't Codex's: said in its sheet
+        await row("grill-me").locator(".name").click();
+        await sheet.locator(".lib-mdview").waitFor();
+        assert.equal((await line.locator(".note").textContent()).trim(), fill(w.ungiven, { names: "grilling", agents: "Codex" }));
+        assert.equal((await line.locator("button.link").textContent()).trim(), w.giveIt);
+        assert.deepEqual(await whole(), { inside: true, under: true, cut: false });
+        await line.locator("button.link").click();
+        await line.waitFor({ state: "detached" });
+        assert.deepEqual(st.posts[1], ["skills/agents-some", { names: ["grilling"], agents: ["codex"], on: true }]);
+        // one that calls nothing says nothing in its sheet
+        await page.keyboard.press("Escape");
+        await sheet.waitFor({ state: "detached" });
+        await row("grilling").locator(".name").click();
+        await sheet.locator(".lib-mdview").waitFor();
+        assert.equal(await sheet.locator(".lib-callsline").count(), 0);
         assert.deepEqual(errors, []);
         await ctx.close();
       });

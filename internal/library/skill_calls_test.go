@@ -193,3 +193,74 @@ func TestCarryKeepsWhatASkillCalls(t *testing.T) {
 		t.Errorf("after the sync: %q", got)
 	}
 }
+
+// A clone of mattpocock/skills added from its folder on this computer
+// (seeridia on X: "本地" too, not only installing from GitHub):
+// grill-with-docs linked alone names grilling and domain-modeling, Add
+// links them from that folder for the agents it goes to, and one linked
+// that an agent isn't given is named again. One added before calls were
+// kept takes them when added again; one gone from the folder since isn't
+// offered.
+func TestFolderSkillNamesWhatItCalls(t *testing.T) {
+	h := sandbox(t)
+	root := filepath.Join(h, "code", "skills")
+	for p, b := range repoFiles(t, "mattpocock") {
+		write(t, filepath.Join(root, filepath.FromSlash(p)), b)
+	}
+	ok(t)(InstallSkills(root, []string{"skills/engineering/grill-with-docs"}, []string{"claude"}))
+	l, _ := load()
+	if len(l.Skills) != 1 || l.Skills[0].Source.Kind != "folder" {
+		t.Fatalf("added: %+v", l.Skills)
+	}
+	if got := callNames(skillView(t, "grill-with-docs").Calls); !slices.Equal(got, []string{"grilling||", "domain-modeling||"}) {
+		t.Fatalf("calls: %q", got)
+	}
+
+	r := ok(t)(AddSkillCalls(context.Background(), "grill-with-docs"))
+	slices.Sort(r.Installed)
+	if !slices.Equal(r.Installed, []string{"domain-modeling", "grilling"}) {
+		t.Errorf("installed %q", r.Installed)
+	}
+	l, _ = load()
+	for n, p := range map[string]string{"grilling": "skills/productivity/grilling", "domain-modeling": "skills/engineering/domain-modeling"} {
+		s := l.skill(n)
+		if s == nil || s.Source.Kind != "folder" || realDir(s.Source.Dir) != realDir(filepath.Join(root, filepath.FromSlash(p))) || !slices.Equal(s.Agents, []string{"claude"}) {
+			t.Errorf("%s: %+v", n, s)
+		}
+	}
+	if sv := skillView(t, "grill-with-docs"); len(sv.Calls) > 0 {
+		t.Errorf("still calls %q", callNames(sv.Calls))
+	}
+
+	ok(t)(SkillAgents("grilling", []string{}))
+	if got := callNames(skillView(t, "grill-with-docs").Calls); !slices.Equal(got, []string{"grilling|grilling|claude"}) {
+		t.Errorf("grilling given to no agent: %q", got)
+	}
+
+	// grill-me, linked before calls were kept: grilling, linked from the
+	// same folder, is named all the same; with grilling out of the
+	// library, added again, it keeps what it calls
+	ok(t)(InstallSkills(root, []string{"skills/productivity/grill-me"}, []string{"codex"}))
+	if _, err := change(func(l *Library) error { l.skill("grill-me").Calls = nil; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got := callNames(skillView(t, "grill-me").Calls); !slices.Equal(got, []string{"grilling|grilling|codex"}) {
+		t.Errorf("grill-me: %q", got)
+	}
+	ok(t)(RemoveSkills([]string{"grilling", "domain-modeling"}))
+	if got := callNames(skillView(t, "grill-me").Calls); len(got) > 0 {
+		t.Errorf("grill-me, nothing kept and grilling not in the library: %q", got)
+	}
+	ok(t)(InstallSkills(root, []string{"skills/productivity/grill-me"}, []string{"codex"}))
+	if got := callNames(skillView(t, "grill-me").Calls); !slices.Equal(got, []string{"grilling||"}) {
+		t.Errorf("grill-me added again: %q", got)
+	}
+
+	// grilling taken out of the folder: nothing to add from there
+	if err := os.RemoveAll(filepath.Join(root, "skills", "productivity", "grilling")); err != nil {
+		t.Fatal(err)
+	}
+	if got := callNames(skillView(t, "grill-with-docs").Calls); !slices.Equal(got, []string{"domain-modeling||"}) {
+		t.Errorf("grilling gone from the folder: %q", got)
+	}
+}

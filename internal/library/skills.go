@@ -2093,7 +2093,9 @@ func installFrom(l *Library, p *Probe, paths, agents []string, shown bool, in *i
 				s.Source, s.Gone = &moved, ""
 				forgetCheck(s.Name)
 			}
-			if s.Calls == nil && sameRepo(s.Source, src) {
+			// one added before calls were kept takes them now, from its
+			// repository or, linked, the folder it is in
+			if s.Calls == nil && (sameRepo(s.Source, src) || src.Kind == "folder" && s.Source != nil && s.Source.Kind == "folder") {
 				s.Calls = p.calls[c.Path]
 			}
 			in.had = append(in.had, s.Name)
