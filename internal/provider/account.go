@@ -1289,14 +1289,27 @@ type refreshRefused string
 
 func (e refreshRefused) Error() string { return string(e) }
 
-// refreshFailed is a refresh that didn't go through: refused when the vendor
-// turned the token down (400 invalid_grant, 401), a hiccup otherwise — a 403
-// is as likely a proxy or bot check in the way as the vendor's answer.
-func refreshFailed(status int, agent, msg string) error {
-	if status == http.StatusBadRequest || status == http.StatusUnauthorized {
-		return refreshRefused(msg)
+// codexRefreshFailed is a ChatGPT refresh answered with no new token:
+// refused only by Codex's own rule (codexRefreshGone: a 400 invalid_grant,
+// refresh_token_expired, _reused or _invalidated, or a 401 with OpenAI's
+// code in it), a hiccup otherwise, which may go through next time. Any 400
+// or 401 used to be a refusal, so a 400 with another code, or a proxy's
+// 401 page, marked the account signed out ("sign-in has expired") while
+// its refresh token was good: the JSON exported from magpie refreshed
+// elsewhere (AAAblwzw on X). A 403 is as likely a proxy or bot check in
+// the way as OpenAI's answer.
+func codexRefreshFailed(status int, b []byte) error {
+	if status != http.StatusOK && codexRefreshGone(status, b) {
+		// refused for good, by Codex's own rule (#4308)
+		return codexRefreshGoneError{refreshRefused("Codex is signed out (token refresh failed); sign in to this account again")}
 	}
-	return fmt.Errorf("%s token refresh failed (HTTP %d)", agent, status)
+	if status == http.StatusOK {
+		return errors.New("Codex token refresh: the answer had no access token")
+	}
+	if code := codexRefreshCode(b); code != "" && len(code) <= 64 {
+		return fmt.Errorf("Codex token refresh failed (HTTP %d, %s)", status, code)
+	}
+	return fmt.Errorf("Codex token refresh failed (HTTP %d)", status)
 }
 
 // Accounts lists the signed-in agents as providers.
@@ -1692,12 +1705,7 @@ func codexRefresh(ctx context.Context, raw map[string]any, reason string) (strin
 		RefreshToken string `json:"refresh_token"`
 	}
 	if res.StatusCode != 200 || json.Unmarshal(b, &fresh) != nil || fresh.AccessToken == "" {
-		err := refreshFailed(res.StatusCode, "Codex", "Codex is signed out (token refresh failed); sign in to this account again")
-		if res.StatusCode != 200 && codexRefreshGone(res.StatusCode, b) {
-			// refused for good, by Codex's own rule (#4308)
-			err = codexRefreshGoneError{err}
-		}
-		return "", err
+		return "", codexRefreshFailed(res.StatusCode, b)
 	}
 	toks["access_token"] = fresh.AccessToken
 	if fresh.IDToken != "" {

@@ -119,7 +119,8 @@ func TestRevokedSignInLeavesOthersMarks(t *testing.T) {
 
 // A saved ChatGPT account is refreshed before it is marked, as Codex does
 // on a 401: a refresh that goes through is a new sign-in. A refresh refused
-// marks it, and the account's row says so.
+// marks it, and the account's row says so. (A refresh with no answer marks
+// nothing: TestRevokedCodexRefreshHiccupLeavesItUnmarked.)
 func TestRevokedCodexRefreshedFirst(t *testing.T) {
 	home := signIn(t)
 	resetRevoked()
@@ -164,9 +165,17 @@ func TestRevokedCodexRefreshedFirst(t *testing.T) {
 		return ""
 	}
 
-	NoteRevokedSignIn(context.Background(), a, revokedReq(t, "stale"))
-	if _, ok := RevokedSignIn(a, revokedReq(t, "stale")); ok {
+	// refreshed in place of the token sent, as Codex refreshes on a 401
+	sent, err := a.token(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	NoteRevokedSignIn(context.Background(), a, revokedReq(t, sent))
+	if _, ok := RevokedSignIn(a, revokedReq(t, sent)); ok {
 		t.Fatal("marked although its refresh went through")
+	}
+	if tok, _ := a.token(context.Background()); tok != "fresh-old" {
+		t.Fatalf("not refreshed: the next request goes with %q", tok)
 	}
 	if got := lapsed(); got != "" {
 		t.Fatalf("refreshed, still said signed out: %q", got)

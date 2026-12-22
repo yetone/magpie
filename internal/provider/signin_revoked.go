@@ -20,6 +20,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -137,9 +139,18 @@ func SignInMarked(a *Account) bool {
 }
 
 // NoteRevokedSignIn keeps that the vendor revoked the credential req went
-// to account a with. A saved ChatGPT account is refreshed first, as Codex
-// does on a 401: a refresh that goes through is a new sign-in, and the
-// account isn't marked.
+// to account a with. A ChatGPT account is refreshed first, in place of the
+// access token sent, as Codex does on a 401 (codex-rs auth manager,
+// UnauthorizedRecovery): a refresh that goes through is a new sign-in, and
+// the account isn't marked. Only a refresh OpenAI refused marks it. One
+// that got no answer, or a 5xx, says nothing of the sign-in: it was marked
+// all the same, and the gateway then answered every request for it itself,
+// never asking OpenAI, till the access token's exp came near, days on;
+// the account read as signed out while its refresh token was good
+// (AAAblwzw on X). It is left unmarked now, and the next 401 tries again.
+// Codex's own sign-in (and a saved account Codex holds) was marked with
+// no refresh tried at all: renew is the account's own, so it is renewed
+// where its sign-in is kept (codexTokenRenewing, renewSavedLoginFrom).
 func NoteRevokedSignIn(ctx context.Context, a *Account, req *http.Request) {
 	if !RevokedAccount(a) {
 		return
@@ -148,13 +159,18 @@ func NoteRevokedSignIn(ctx context.Context, a *Account, req *http.Request) {
 	if m == "" {
 		return
 	}
-	if a.Agent == "codex" && a.token != nil {
-		// refreshed, the next request goes with the new token; refused
-		// or unanswered, the token sent is revoked all the same
+	stale, _ := strings.CutPrefix(req.Header.Get("Authorization"), "Bearer ")
+	if a.Agent == "codex" && a.renew != nil && stale != "" {
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
-		_, _, err := renewSavedLogin(rctx, a.Agent, a.User, true)
+		tok, _, err := a.renew(rctx, stale)
 		cancel()
-		if err == nil {
+		switch {
+		case err == nil && tok != "" && tok != stale:
+			// refreshed, or renewed since this was sent: the next
+			// request goes with the new token
+			return
+		case err != nil && !errors.As(err, new(refreshRefused)):
+			log.Printf("codex: %s's token was called revoked and its refresh didn't go through: %v", a.User, err)
 			return
 		}
 	}

@@ -19,11 +19,30 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
+// refreshRefused stands in for ChatGPT's token endpoint with every
+// refresh refused, as OpenAI answers one for a revoked sign-in (Codex's
+// refresh_token_invalidated). magpie refreshes an account called revoked
+// before it marks it, and marks it only on a refusal: the real endpoint is
+// out of reach here (testenv.Offline), and a refresh with no answer marks
+// nothing (AAAblwzw on X).
+func refreshRefused(t *testing.T) {
+	t.Helper()
+	tokens := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		io.WriteString(w, `{"error":{"message":"Your refresh token has been invalidated.","code":"refresh_token_invalidated"}}`)
+	}))
+	t.Cleanup(tokens.Close)
+	t.Cleanup(provider.CodexTokenURLForTest(tokens.URL))
+}
+
 // revokedUpstream stands in for the ChatGPT backend with the sign-in of
 // the access token revoked revoked, as ChatGPT answers one (#1793); tried
 // is the accounts asked a turn, and with reset starts the list again.
 func revokedUpstream(t *testing.T, revoked string) (tried func(reset bool) []string) {
 	t.Helper()
+	refreshRefused(t)
 	var mu sync.Mutex
 	var asked []string
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -184,6 +203,7 @@ func TestRevokedWordsFromAKeyRestAsBefore(t *testing.T) {
 // not to it again.
 func TestRevokedSignInNotCompactedOnAgain(t *testing.T) {
 	codexSignedIn(t, "spare@example.com", "third@example.com")
+	refreshRefused(t)
 	var mu sync.Mutex
 	var tried []string
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -240,6 +260,7 @@ func TestRevokedSignInNotCompactedOnAgain(t *testing.T) {
 func TestUsedUpAccountStaysSignedIn(t *testing.T) {
 	codexSignedIn(t, "spare@example.com")
 	mine := codexAccessToken(t)
+	refreshRefused(t)
 	var mu sync.Mutex
 	status, body := http.StatusTooManyRequests,
 		`{"error":{"type":"usage_limit_reached","message":"The usage limit has been reached","plan_type":"plus","resets_in_seconds":7200}}`
