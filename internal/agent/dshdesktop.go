@@ -31,6 +31,8 @@ const dshDesktopProfile = "desktop"
 // uses the same product name and executable path.
 var dshDesktopMarker = filepath.Join("resources", "dsh-desktop.patch.yml")
 
+var dshDesktopHarness = dshPathUnder(filepath.Join("dsh-desktop", "harness"))
+
 // dshDesktopHome is DataElement DSH Desktop's DSH_HOME:
 // <userConfigDir>/dsh-desktop/harness (~/Library/Application Support/
 // dsh-desktop/harness on macOS, %APPDATA%\dsh-desktop\harness on Windows,
@@ -41,7 +43,7 @@ func dshDesktopHome() (string, bool) {
 	if err != nil || cfg == "" {
 		return "", false
 	}
-	return filepath.Join(cfg, "dsh-desktop", "harness"), true
+	return dshDesktopHarness(cfg), true
 }
 
 // dshDesktopDataDir is dshDesktopHome, "" when unknown, with the folder

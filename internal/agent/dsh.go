@@ -3892,6 +3892,22 @@ func dshModelsStale(at, now time.Time) bool {
 	return y1 != y2 || m1 != m2 || d1 != d2
 }
 
+// The idle wiring rounds repeatedly join the same paths even on machines
+// with no DSH apps (#10863). Keep one root per fixed suffix, never the
+// result of a filesystem or environment lookup.
+func dshPathUnder(suffix string) func(string) string {
+	type joined struct{ root, path string }
+	var last satomic.Pointer[joined]
+	return func(root string) string {
+		if v := last.Load(); v != nil && v.root == root {
+			return v.path
+		}
+		path := filepath.Join(root, suffix)
+		last.Store(&joined{root, path})
+		return path
+	}
+}
+
 // dshHomesRounds are a round for each dsh home magpie keeps wired: dsh's
 // own, DataElement's DSH Desktop, and DS Bot's, each running its own dsh
 // on a home of its own and reading its patch list live as dsh does.

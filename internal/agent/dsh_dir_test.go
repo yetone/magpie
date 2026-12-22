@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/yetone/magpie/internal/sessions"
@@ -49,4 +50,23 @@ func TestDshFollowsDSHNextMovedDataDirectory(t *testing.T) {
 	if a.Path != desktopPatch {
 		t.Fatalf("dsh.Path = %q, want %q", a.Path, desktopPatch)
 	}
+}
+
+// A wiring round and a settings read may see different roots. A hit must
+// return a path for the caller's root, even as the other root replaces it.
+func TestDshPathUnderConcurrentRoots(t *testing.T) {
+	path := dshPathUnder("locations.json")
+	var wg sync.WaitGroup
+	for _, root := range []string{t.TempDir(), t.TempDir()} {
+		wg.Go(func() {
+			want := filepath.Join(root, "locations.json")
+			for range 100 {
+				if got := path(root); got != want {
+					t.Errorf("got %q, want %q", got, want)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
 }
