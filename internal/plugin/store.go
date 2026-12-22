@@ -68,6 +68,10 @@ type Entry struct {
 	// Preserved across updates/re-adds; empty for plugins installed before
 	// this field was recorded (see InstalledAt).
 	AddedAt time.Time `json:"addedAt,omitzero"`
+	// Kept is set on a plugin the user keeps though it goes unused: the
+	// Plugins page no longer offers to switch it off or remove it as
+	// unused (Freedom on Discord, #11126).
+	Kept bool `json:"kept,omitempty"`
 }
 
 // List is plugins.json.
@@ -101,6 +105,7 @@ type Left struct {
 	Options    map[string]any `json:"options,omitempty"`
 	Off        bool           `json:"off,omitempty"`
 	AutoUpdate string         `json:"autoUpdate,omitempty"`
+	Kept       bool           `json:"kept,omitempty"`
 	Prefer     []string       `json:"prefer,omitempty"`
 	At         int            `json:"at"`
 }
@@ -121,7 +126,7 @@ func setLeft(l *List, e Entry, i int) {
 	}
 	slices.Sort(ids)
 	l.Left = slices.DeleteFunc(l.Left, func(x Left) bool { return x.Package == key })
-	l.Left = append(l.Left, Left{Package: key, Options: cloneMap(e.Options), Off: e.Off, AutoUpdate: e.AutoUpdate, Prefer: ids, At: i})
+	l.Left = append(l.Left, Left{Package: key, Options: cloneMap(e.Options), Off: e.Off, AutoUpdate: e.AutoUpdate, Kept: e.Kept, Prefer: ids, At: i})
 	if n := len(l.Left) - leftKeep; n > 0 {
 		l.Left = slices.Delete(l.Left, 0, n)
 	}
@@ -141,7 +146,7 @@ func takeLeft(l *List, e *Entry, spec, pkg string) int {
 	if len(l.Left) == 0 {
 		l.Left = nil
 	}
-	e.Options, e.Off, e.AutoUpdate = x.Options, x.Off, x.AutoUpdate
+	e.Options, e.Off, e.AutoUpdate, e.Kept = x.Options, x.Off, x.AutoUpdate, x.Kept
 	for _, id := range x.Prefer {
 		if _, taken := l.Prefer[id]; taken {
 			continue
@@ -911,6 +916,7 @@ func add(ctx context.Context, spec, version string) (Entry, error) {
 		e.Off = l.Plugins[i].Off
 		e.AutoUpdate = l.Plugins[i].AutoUpdate
 		e.AddedAt = l.Plugins[i].AddedAt
+		e.Kept = l.Plugins[i].Kept
 		// a provider id the user picked it for stays its (another version,
 		// or its package from a git repository in place of npm's)
 		for id, s := range l.Prefer {

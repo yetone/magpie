@@ -60,6 +60,15 @@ func TestPluginIdleOf(t *testing.T) {
 	if got := pluginIdleOf(pStale, []plugin.Provider{{ID: "cursor", SignedIn: true}}, nil, false, now); got != nil {
 		t.Fatalf("a used plugin with the log unread = %+v, want nil", got)
 	}
+	// one the user keeps is never flagged (Freedom on Discord, #11126)
+	pKept := pluginEntryJSON{Entry: plugin.Entry{Spec: "magpie-plugin-msmoli@latest", AddedAt: oldAdded, Kept: true}}
+	if got := pluginIdleOf(pKept, []plugin.Provider{{ID: "msmoli", SignedIn: true}}, map[string]time.Time{"msmoli": now.Add(-32 * 24 * time.Hour)}, true, now); got != nil {
+		t.Fatalf("kept plugin = %+v, want nil", got)
+	}
+	pKept.Kept = false
+	if got := pluginIdleOf(pKept, []plugin.Provider{{ID: "msmoli", SignedIn: true}}, map[string]time.Time{"msmoli": now.Add(-32 * 24 * time.Hour)}, true, now); got == nil {
+		t.Fatal("the same plugin not kept isn't flagged: the test proves nothing")
+	}
 	pErr := pluginEntryJSON{Entry: plugin.Entry{Spec: "pkg-err@latest", AddedAt: oldAdded}, Error: "boom"}
 	if got := pluginIdleOf(pErr, []plugin.Provider{{ID: "er", SignedIn: false}}, nil, true, now); got != nil {
 		t.Fatalf("errored plugin = %+v, want nil", got)
@@ -68,8 +77,8 @@ func TestPluginIdleOf(t *testing.T) {
 
 func TestPluginBatchEndpoints(t *testing.T) {
 	t.Setenv("MAGPIE_HOME", t.TempDir())
-	origOff, origRm := setPluginOff, removePlugin
-	t.Cleanup(func() { setPluginOff, removePlugin = origOff, origRm })
+	origOff, origRm, origKeep := setPluginOff, removePlugin, keepPlugins
+	t.Cleanup(func() { setPluginOff, removePlugin, keepPlugins = origOff, origRm, origKeep })
 
 	var offGot, rmGot []string
 	setPluginOff = func(_ context.Context, spec string, off bool) error {
@@ -81,6 +90,11 @@ func TestPluginBatchEndpoints(t *testing.T) {
 	}
 	removePlugin = func(_ context.Context, spec string) error {
 		rmGot = append(rmGot, spec)
+		return nil
+	}
+	var keepGot []string
+	keepPlugins = func(specs []string) error {
+		keepGot = append(keepGot, specs...)
 		return nil
 	}
 
@@ -105,6 +119,16 @@ func TestPluginBatchEndpoints(t *testing.T) {
 	}
 	if !slices.Equal(rmGot, []string{"c@latest", "d@latest"}) {
 		t.Fatalf("batch-remove specs = %v, want [c@latest d@latest]", rmGot)
+	}
+
+	req = httptest.NewRequest("POST", "/api/plugins/batch-keep", strings.NewReader(`{"specs":["magpie-plugin-msmoli@latest"]}`))
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("batch-keep: %d %s", rec.Code, rec.Body)
+	}
+	if !slices.Equal(keepGot, []string{"magpie-plugin-msmoli@latest"}) {
+		t.Fatalf("batch-keep specs = %v, want [magpie-plugin-msmoli@latest]", keepGot)
 	}
 
 	// Empty selection fails cleanly with 400/500 error JSON.

@@ -356,6 +356,7 @@ body.window .pm-manual { --bleed-l: 16px; }
 .pm-idle .pm-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
 .pm-idle-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .pm-idle .pm-act.danger { color: var(--red); }
+.pm-idle .pm-idle-keep { margin-inline-end: 10px; }
 .pm-idle-ask { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line-2); }
 .pm-idle-list { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; }
 .pm-idle-item { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 7px; cursor: pointer; }

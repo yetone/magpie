@@ -83,6 +83,31 @@ func SetAutoUpdate(name, value string) error {
 	return save(l)
 }
 
+// Keep marks each plugin named as one the user keeps though it goes
+// unused (Entry.Kept); none named, or a name no plugin has, is an error,
+// and nothing is written then.
+func Keep(names []string) error {
+	if len(names) == 0 {
+		return errors.New("no plugin to keep was picked")
+	}
+	listFileMu.Lock()
+	listMu.Lock()
+	defer listMu.Unlock()
+	defer listFileMu.Unlock()
+	l, err := LoadNow()
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		i := indexOf(l, name)
+		if i < 0 {
+			return fmt.Errorf("no plugin %q", name)
+		}
+		l.Plugins[i].Kept = true
+	}
+	return save(l)
+}
+
 // InstallVersion installs the version given of the npm plugin named, its
 // spec kept as it is: what a moved subscription needs (its mover's min)
 // when the user turned the plugin's automatic updates off, so it is raised

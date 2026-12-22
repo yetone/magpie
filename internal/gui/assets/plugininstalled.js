@@ -217,6 +217,19 @@ window.pmIdle = function (body, { es, shownName, busy, checking, idleAsk, setIdl
     const pool = op === "off" ? idleOn : idle;
     setIdleAsk({ op, pick: new Set(pool.map((e) => e.spec)) });
   };
+  const keptMsg = (n) => (n === 1 ? t("1 plugin kept") : t("{n} plugins kept", { n }));
+  // Keep: it stays as it is and isn't brought up here again (Freedom on
+  // Discord, #11126); set apart from Disable and Remove, so a slip doesn't
+  // land on Remove. One plugin is kept at once, several are picked first.
+  const keep = el("button", "pm-act pm-idle-keep", busy.get("*") === "batch-keep" ? t("Keeping…") : t("Keep"));
+  keep.type = "button";
+  keep.disabled = busy.size > 0 || checking;
+  keep.onclick = () => {
+    if (idle.length > 1) { openAsk("keep"); return; }
+    setIdleAsk(null);
+    act("*", "batch-keep", { specs: [idle[0].spec] }, () => status(keptMsg(1), "ok"));
+  };
+  acts.append(keep);
   if (idleOn.length) {
     const b = el("button", "pm-act pm-idle-off", busy.get("*") === "batch-off" ? t("Switching off…") : t("Disable unused ({n})", { n: idleOn.length }));
     b.type = "button";
@@ -252,8 +265,9 @@ window.pmIdle = function (body, { es, shownName, busy, checking, idleAsk, setIdl
         const moved = (e.moved || []).map((id) => SUBS.find((x) => x.agent === id)?.name || id);
         if (moved.length) meta.push(t("Serves {names}", { names: moved.join(t(", ")) }));
         info.append(el("span", "pm-idle-meta", meta.join(" · ")));
-        // what a built-in moved onto it loses, as the row's own ask says
-        if (moved.length) {
+        // what a built-in moved onto it loses, as the row's own ask says;
+        // keeping it loses nothing
+        if (moved.length && idleAsk.op !== "keep") {
           info.append(el("span", "pm-idle-meta pm-idle-loses", t(idleAsk.op === "remove"
             ? "{names} stops working until the plugin is installed again. Its accounts are kept."
             : "{names} stops working while the plugin is off. Its accounts are kept.", { names: moved.join(t(", ")) })));
@@ -272,16 +286,20 @@ window.pmIdle = function (body, { es, shownName, busy, checking, idleAsk, setIdl
         go.disabled = n === 0 || busy.size > 0;
         go.textContent = idleAsk.op === "off"
           ? (n === 1 ? t("Disable 1 plugin") : t("Disable {n} plugins", { n }))
-          : (n === 1 ? t("Remove 1 plugin") : t("Remove {n} plugins", { n }));
+          : idleAsk.op === "keep"
+            ? (n === 1 ? t("Keep 1 plugin") : t("Keep {n} plugins", { n }))
+            : (n === 1 ? t("Remove 1 plugin") : t("Remove {n} plugins", { n }));
       };
       syncGo();
       go.onclick = () => {
         const chosen = pool.filter((e) => idleAsk.pick.has(e.spec)).map((e) => e.spec);
         if (!chosen.length) return;
-        const op = idleAsk.op === "off" ? "batch-off" : "batch-remove";
+        const op = { off: "batch-off", keep: "batch-keep" }[idleAsk.op] || "batch-remove";
         const okMsg = idleAsk.op === "off"
           ? (chosen.length === 1 ? t("1 plugin switched off") : t("{n} plugins switched off", { n: chosen.length }))
-          : (chosen.length === 1 ? t("1 plugin removed") : t("{n} plugins removed", { n: chosen.length }));
+          : idleAsk.op === "keep"
+            ? keptMsg(chosen.length)
+            : (chosen.length === 1 ? t("1 plugin removed") : t("{n} plugins removed", { n: chosen.length }));
         setIdleAsk(null);
         act("*", op, { specs: chosen }, () => status(okMsg, "ok"));
       };
