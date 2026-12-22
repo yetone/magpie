@@ -94,6 +94,22 @@ func MoveRound(pool, picked, kept string) {
 	r.last = kept
 }
 
+// Ahead is how many requests over its share by weight key has taken in
+// pool's round: a kept conversation's are charged to it (MoveRound), so
+// one long conversation kept on one account runs it ahead of the others.
+// Between -1 and 1 in a round where nothing moved, below zero for one
+// owed requests.
+func Ahead(pool, key string) float64 {
+	pool, _ = peeked(pool)
+	rounds.Lock()
+	defer rounds.Unlock()
+	r := rounds.m[pool]
+	if r == nil || r.total <= 0 {
+		return 0
+	}
+	return -float64(r.cur[key]) / float64(r.total)
+}
+
 // Forget drops what pool's round, turn and drain hold, every pool's with none
 // named: a test starts each anew.
 func Forget(pools ...string) {

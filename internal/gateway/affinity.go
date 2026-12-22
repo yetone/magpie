@@ -138,7 +138,10 @@ type Affinity struct {
 	// key or account its session's main conversation is on: withSession),
 	// "probe" (a group or keys routed Speed first gave its turn to one not
 	// measured lately, at a new turn: probeLead), "measured" (that probe
-	// answered the last turn, and routing puts another first now).
+	// answered the last turn, and routing puts another first now),
+	// "share" (routed by weight, the one that answered it has run more
+	// than weightSlack requests further over its share than the round's
+	// pick, at a new turn: weightedAhead).
 	Why string `json:"why"`
 	// pin is the account the gone one named by X-Magpie-Account, for the
 	// refusal of a strict group set to refuse it (goneError)
@@ -1121,6 +1124,15 @@ func affineAt(key, scope, mode string, rotate, spread, inOrder, hoursOver bool, 
 		// one key or account it has (#1016), or every one used up — it
 		// doesn't move
 		a.Why = "spent"
+	case !a.Within && !rotate && mode == "" && at > 0 && pl.order[0].Rest == nil && !pl.order[0].Aside && weightedAhead(cs[0], cs[at]):
+		// routed by weight, the one that kept it has run more than
+		// weightSlack requests further over its share than the round's
+		// pick: the new turn goes to the pick, sent the conversation
+		// afresh, or one cached conversation took every request while
+		// accounts weighted alike sat idle (gaubeebangeel on X). Within
+		// a turn it stays; Stays: Session or Strict, the user's own,
+		// keep it where it is
+		a.Why = "share"
 	case mode == provider.AffinitySession:
 		a.Why = "session"
 	case a.Within:

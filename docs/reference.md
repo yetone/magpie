@@ -2597,6 +2597,11 @@ result for every request: who went first, and why.
    of a window (100% In order). *Stays: Strict* does, and asks no other:
    the conversation stays on its account, resting, spent or past its cap,
    and its errors go to the agent.
+   By weight in auto mode, a conversation whose account has taken more than
+   20 requests over its share, beyond the account the weights pick next,
+   goes to that account at its next turn (never within a turn) and is sent
+   afresh there once, so one long conversation doesn't keep every request
+   on one account while the others sit idle.
    With *Stays: Session* or *Strict* under Quota first, Least used first or
    Use before expiry, a new conversation goes to the account the fewest other
    conversations of the last 30 minutes are on (of those not resting and
