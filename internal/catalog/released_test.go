@@ -42,9 +42,13 @@ func TestReleasedOf(t *testing.T) {
 
 // A tie between two dates goes to the earlier, whichever is read first.
 func TestMostDatedTie(t *testing.T) {
-	for range 20 {
-		if got := mostDated(map[string]int{"2025-11-18": 1, "2025-09-29": 1}); got != "2025-09-29" {
-			t.Fatalf("mostDated = %q, want the earlier", got)
+	for _, days := range [][]string{{"2025-11-18", "2025-09-29"}, {"2025-09-29", "2025-11-18"}} {
+		var dated tally[string]
+		for _, d := range days {
+			dated.add(0, d, 0)
+		}
+		if got, ok := dated.most(0, earlier); !ok || got != "2025-09-29" {
+			t.Fatalf("most of %v = %q, want the earlier", days, got)
 		}
 	}
 }

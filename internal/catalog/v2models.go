@@ -84,20 +84,22 @@ type v2Provider struct {
 }
 
 type v2Model struct {
-	ID          string `json:"id"`
-	Canonical   string `json:"canonical_id"`
-	Type        string `json:"type"`
-	Name        string `json:"name"`
-	Family      string `json:"family"`
-	ReleaseDate string `json:"release_date"`
-	Modalities  struct {
-		Input []string `json:"input"`
-	} `json:"modalities"`
-	Limit struct {
+	ID          string       `json:"id"`
+	Canonical   string       `json:"canonical_id"`
+	Type        string       `json:"type"`
+	Name        string       `json:"name"`
+	Family      string       `json:"family"`
+	ReleaseDate string       `json:"release_date"`
+	Modalities  v2Modalities `json:"modalities"`
+	Limit       struct {
 		Context int `json:"context"`
 		Output  int `json:"output"`
 	} `json:"limit"`
 	Cost *v2Cost `json:"cost"`
+}
+
+type v2Modalities struct {
+	Input []string `json:"input"`
 }
 
 // v2Cost is a model's price by modality (text, image, audio, video), each
@@ -281,16 +283,8 @@ func (m v2Model) price() (*Price, bool) {
 
 // readV2 is the v2 models Sync kept, by provider, or none when it has
 // none or can't be read: v1 answers alone, as before.
-func readV2() map[string]v2Provider {
-	b, err := os.ReadFile(v2Source())
-	if err != nil {
-		return nil
-	}
-	var m map[string]v2Provider
-	if json.Unmarshal(b, &m) != nil {
-		return nil
-	}
-	return m
+func readV2(d *catalogReader) map[string]v2Provider {
+	return readPieces(v2Source(), d.v2, nil)
 }
 
 // addV2 gives each provider of the v1 catalog all the v2 embedding and
@@ -301,7 +295,7 @@ func readV2() map[string]v2Provider {
 // and nothing else: TypeSafe, Jev's maker, is in v2 alone, and its own
 // price is the one a host with no price of its own (the TypeSafe Jev
 // preset, Vercel's /typesafe) and the price sheet take (MakerPriced).
-func addV2(all map[string]mdProvider, v2 map[string]v2Provider) {
+func addV2(all map[string]mdProvider, v2 map[string]v2Provider, held *shared) {
 	for pid, p := range v2 {
 		have, ok := all[pid]
 		if !ok {
@@ -334,7 +328,7 @@ func addV2(all map[string]mdProvider, v2 map[string]v2Provider) {
 				x.ID = id
 			}
 			m := mdModel{ID: x.ID, Name: x.Name, ReleaseDate: x.ReleaseDate, Family: x.Family, Canonical: x.Canonical}
-			m.Modalities.Input, m.Modalities.Output = Kinds(x.Modalities.Input), []string{x.Type}
+			m.Modalities.Input, m.Modalities.Output = held.list(Kinds(x.Modalities.Input)), held.list([]string{x.Type})
 			m.Limit.Context, m.Limit.Output = x.Limit.Context, x.Limit.Output
 			if priced {
 				m.Cost = pr

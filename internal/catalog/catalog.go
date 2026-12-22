@@ -448,7 +448,7 @@ func (p *Price) UnmarshalJSON(b []byte) error {
 // unset, its writes all at the 5-minute price: only Anthropic has a 1-hour
 // one (PAMI on Discord: gpt-6-astra was shown a $20 one that isn't).
 func OneHourFor(id string, p *Price) {
-	if p == nil || p.CacheWrite <= 0 || p.CacheWrite1h > 0 || !strings.Contains(strings.ToLower(id), "claude") {
+	if p == nil || p.CacheWrite <= 0 || p.CacheWrite1h > 0 || !isClaude(id) {
 		return
 	}
 	p.CacheWrite1h = 2 * p.Input
@@ -458,6 +458,8 @@ func OneHourFor(id string, p *Price) {
 		}
 	}
 }
+
+func isClaude(id string) bool { return strings.Contains(strings.ToLower(id), "claude") }
 
 // Times is the price at r times each of its parts.
 func (p Price) Times(r float64) Price {
@@ -535,33 +537,17 @@ type mdModel struct {
 	Status string `json:"status"`
 	// Family is the line models.dev puts the model in (gpt-sol, mimo):
 	// the levels a new one it lists without any most likely takes
-	Family      string `json:"family"`
-	Temperature *bool  `json:"temperature"` // false: rejects temperature/top_p
-	Thinks      bool   `json:"reasoning"`
-	Reasoning   []struct {
-		Type   string   `json:"type"`
-		Values []string `json:"values"`
-	} `json:"reasoning_options"`
-	Modalities struct {
-		Input  []string `json:"input"`
-		Output []string `json:"output"`
-	} `json:"modalities"`
-	Cost *Price `json:"cost"`
+	Family      string        `json:"family"`
+	Temperature *bool         `json:"temperature"` // false: rejects temperature/top_p
+	Thinks      bool          `json:"reasoning"`
+	Reasoning   []mdReasoning `json:"reasoning_options"`
+	Modalities  mdModalities  `json:"modalities"`
+	Cost        *Price        `json:"cost"`
 	// Experimental's modes are the other ways the vendor serves the model
 	// and what each costs: OpenAI's "fast" is service_tier "priority",
 	// its "ultrafast" and "flex" those tiers, Anthropic's "fast" speed
 	// "fast" (TierPrice)
-	Experimental struct {
-		Modes map[string]struct {
-			Cost     *Price `json:"cost"`
-			Provider struct {
-				Body struct {
-					ServiceTier string `json:"service_tier"`
-					Speed       string `json:"speed"`
-				} `json:"body"`
-			} `json:"provider"`
-		} `json:"modes"`
-	} `json:"experimental"`
+	Experimental mdExperimental `json:"experimental"`
 	// Canonical is the model models.dev says this entry is, as
 	// "maker/model": DeepSeek lists V4.1 Flash as deepseek-flash, its
 	// canonical deepseek/deepseek-v4.1-flash, the id everyone else serves
@@ -569,14 +555,38 @@ type mdModel struct {
 	Canonical string `json:"canonical_model_id"`
 	// Provider, on a model its vendor serves another way than the rest,
 	// names the SDK that talks to it ("@ai-sdk/openai": the Responses API)
-	Provider *struct {
-		NPM string `json:"npm"`
-	} `json:"provider"`
-	Limit struct {
+	Provider *mdSDK `json:"provider"`
+	Limit    struct {
 		Context int `json:"context"`
 		Input   int `json:"input"`
 		Output  int `json:"output"`
 	} `json:"limit"`
+}
+
+type mdReasoning struct {
+	Type   string   `json:"type"`
+	Values []string `json:"values"`
+}
+
+type mdModalities struct {
+	Input  []string `json:"input"`
+	Output []string `json:"output"`
+}
+
+type mdExperimental struct {
+	Modes map[string]struct {
+		Cost     *Price `json:"cost"`
+		Provider struct {
+			Body struct {
+				ServiceTier string `json:"service_tier"`
+				Speed       string `json:"speed"`
+			} `json:"body"`
+		} `json:"provider"`
+	} `json:"modes"`
+}
+
+type mdSDK struct {
+	NPM string `json:"npm"`
 }
 
 // reasoningOffProviders are models.dev providers whose APIs have verified
@@ -802,279 +812,40 @@ func loadGen() (map[string]mdProvider, int) {
 	}
 	if !loaded {
 		loaded = true
-		func() {
-			// models.dev's v2 models (v2models.go); the media models' prices
-			// are kept apart (media.go), whichever v1 is read, or none
-			v2 := readV2()
-			setMedia(v2)
-			// magpie's own copy, OpenCode's, then the one magpie ships
-			// with (bundled.go): a file that can't be read or parsed is
-			// passed over for the next, never read as no catalog
-			for _, read := range []func() ([]byte, error){
-				func() ([]byte, error) { return os.ReadFile(CachePath()) },
-				func() ([]byte, error) { return os.ReadFile(opencodeCache()) },
-				func() ([]byte, error) { return bundledCatalog(), nil },
-			} {
-				b, err := read()
-				if err != nil || b == nil {
-					continue
-				}
-				var m map[string]mdProvider
-				if json.Unmarshal(b, &m) == nil && len(m) > 0 {
-					// and the embedding and decision models v1 leaves out, which
-					// models.dev's v2 lists and prices (v2models.go)
-					addV2(m, v2)
-					shareCatalog(m)
-					mdev = m
-					votes, reasons := map[string]int{}, map[string]int{}
-					named, stale := map[string]map[string]int{}, map[string]map[string]int{}
-					dated := map[string]map[string]int{}
-					sizes, outs := map[string]map[int]int{}, map[string]map[int]int{}
-					whole := map[string]map[int]map[int]int{}
-					levels := map[string]map[string]int{}
-					kinds := map[string]map[string]int{}
-					voted := map[string]bool{}
-					spelt := map[string]int{}
-					listed = map[string]bool{}
-					canonical = map[string]bool{}
-					// vote is what one entry says of a model, counted for
-					// the id it names it by: its window, reply limit,
-					// thinking, images, levels and name. One vote a
-					// provider for each list it gives a model: a gateway
-					// listing it under each host it routes to (llmgateway's
-					// deepinfra/…, xiaomi/…) votes its levels once, not
-					// once a host.
-					vote := func(who, own, by string, x mdModel) {
-						if routerIDs[who] {
-							return
-						}
-						spelt[who]++
-						// a router's "Anthropic: Claude Mythos 5.2" is the
-						// maker's name with the router's prefix (kilo,
-						// helicone): counted as the name it prefixes
-						if n := unrouted(x.Name); n != "" && n != own && n != who {
-							// a name that says a release its id doesn't
-							// (lyceum's "DeepSeek V4.1 Flash 1017" for
-							// deepseek-v4.1-flash) is the model's name
-							// without it, and counts only where no entry
-							// names the model without one
-							to := named
-							if c, ok := overdated(who, n); ok {
-								to, n = stale, c
-							}
-							if n != own && n != who {
-								if to[who] == nil {
-									to[who] = map[string]int{}
-								}
-								to[who][n]++
-							}
-						}
-						if x.ReleaseDate != "" {
-							if dated[who] == nil {
-								dated[who] = map[string]int{}
-							}
-							dated[who][x.ReleaseDate]++
-						}
-						// This vote answers what the catalog lists for the
-						// model across providers. A verified provider's toggle
-						// support is applied only when that provider itself is
-						// queried; it must not leak into relays or aggregates.
-						if e := x.efforts(""); len(e) > 0 {
-							l := strings.Join(e, ",")
-							if levels[who] == nil {
-								levels[who] = map[string]int{}
-							}
-							if k := by + "\x00" + who + "\x00" + l; !voted[k] {
-								voted[k] = true
-								levels[who][l]++
-							}
-						}
-						if x.Thinks || len(x.efforts("")) > 0 {
-							reasons[who]++
-						} else {
-							reasons[who]--
-						}
-						if slices.Contains(x.Modalities.Input, "image") {
-							votes[who]++
-						} else {
-							votes[who]--
-						}
-						if x.Modalities.Input != nil {
-							l := strings.Join(kindOrder(Kinds(x.Modalities.Input)), ",")
-							if kinds[who] == nil {
-								kinds[who] = map[string]int{}
-							}
-							if k := by + "\x00" + who + "\x00in\x00" + l; !voted[k] {
-								voted[k] = true
-								kinds[who][l]++
-							}
-						}
-						if w := x.window(); w > 0 {
-							if sizes[who] == nil {
-								sizes[who] = map[int]int{}
-							}
-							sizes[who][w]++
-						}
-						if in, ctx := Window(x.Limit.Input), Window(x.Limit.Context); in > 0 && ctx > in {
-							if whole[who] == nil {
-								whole[who] = map[int]map[int]int{}
-							}
-							if whole[who][in] == nil {
-								whole[who][in] = map[int]int{}
-							}
-							whole[who][in][ctx]++
-						}
-						if o := x.Limit.Output; o > 0 {
-							if outs[who] == nil {
-								outs[who] = map[int]int{}
-							}
-							outs[who][o]++
-						}
-					}
-					for pid, p := range m {
-						for id, x := range p.Models {
-							listed[bareID(id)] = true
-							if _, _, ok := strings.Cut(x.Canonical, "/"); ok {
-								canonical[bareID(x.Canonical)] = true
-							}
-							OneHourFor(id, x.Cost)
-							vote(bareID(id), id, pid, x)
-						}
-					}
-					// and a model no catalog lists by its id, one entries
-					// only name as their canonical_model_id (#1520), takes
-					// their word for it too: its window, thinking, images
-					// and name are the model's, whoever serves it. One
-					// listed by its id keeps the answers it has, so nothing
-					// known changes.
-					for pid, p := range m {
-						for id, x := range p.Models {
-							if _, _, ok := strings.Cut(x.Canonical, "/"); !ok {
-								continue
-							}
-							if c := bareID(x.Canonical); !listed[c] {
-								vote(c, id, pid, x)
-							}
-						}
-					}
-					// and a model no provider lists at all, only its lab
-					// (models.dev's models.json): a gated one, as Claude
-					// Mythos 5.1 is since models.dev took it out of
-					// anthropic's list, that a vendor's own list or the
-					// account's still serves (iebb on Discord). Its lab
-					// file holds what is the model's on every host — name,
-					// window, reply limit, thinking, images — and no
-					// price. One a provider lists keeps its answers.
-					labs = map[string]mdModel{}
-					labFile := readLabs()
-					for id, x := range labFile {
-						b := bareID(id)
-						if listed[b] || canonical[b] {
-							continue
-						}
-						if x.ID == "" {
-							x.ID = id
-						}
-						if _, ok := labs[b]; !ok || id < labs[b].ID {
-							labs[b] = x
-						}
-						vote(b, b, "lab:"+id, x)
-					}
-					for b := range labs {
-						listed[b] = true
-					}
-					windows = map[string]int{}
-					for id, by := range sizes {
-						windows[id] = mostGiven(by)
-					}
-					wholes = map[string]map[int]int{}
-					for id, ins := range whole {
-						wholes[id] = map[int]int{}
-						for in, by := range ins {
-							wholes[id][in] = mostGiven(by)
-						}
-					}
-					outputs = map[string]int{}
-					for id, by := range outs {
-						outputs[id] = mostGiven(by)
-					}
-					inputs = map[string][]string{}
-					for id, by := range kinds {
-						if l := mostListed(by); l != "" {
-							inputs[id] = strings.Split(l, ",")
-						}
-					}
-					labMedia(inputs, labFile)
-					efforts = map[string][]string{}
-					for id, by := range levels {
-						efforts[id] = strings.Split(mostListed(by), ",")
-					}
-					normal = map[string]string{}
-					for id, n := range spelt {
-						k := SameModel(id)
-						if was, ok := normal[k]; !ok || n > spelt[was] || n == spelt[was] && id < was {
-							normal[k] = id
-						}
-					}
-					names = map[string]string{}
-					for id, by := range named {
-						names[id] = mostNamed(by)
-					}
-					for id, by := range stale {
-						if _, ok := names[id]; !ok {
-							names[id] = mostNamed(by)
-						}
-					}
-					// the lab's name is its maker's, over what the
-					// providers serving the model call it: OpenAI's
-					// "o3", not a host's "OpenAI o3"; Mistral's
-					// "Mistral Large", not "Large" (shangyuan0818 on X)
-					// by every spelling of it (SameModel): kiro's
-					// claude-sonnet-4.5 is Claude Sonnet 4.5 as
-					// anthropic's claude-sonnet-4-5 is. One its lab names
-					// by its very id, "o3", is called by its id. A
-					// snapshot's dated id is named by those listing it:
-					// Volcengine's deepseek-v4-1-flash-261017 is "DeepSeek
-					// V4.1 Flash 1017", not the lab's undated model.
-					if lab := labNames(labFile); len(lab) > 0 {
-						for id := range spelt {
-							if snapshotted(id) {
-								continue
-							}
-							if n, ok := lab[SameModel(id)]; ok && n != "" {
-								if c, ok := overdated(id, n); ok {
-									n = c
-								}
-								names[id] = n
-							} else if ok {
-								delete(names, id)
-							}
-						}
-					}
-					dates = map[string]string{}
-					for id, by := range dated {
-						dates[id] = mostDated(by)
-					}
-					thinks = map[string]bool{}
-					for id, v := range reasons {
-						if v > 0 {
-							thinks[id] = true
-						}
-					}
-					images = map[string]bool{}
-					for id, v := range votes {
-						if v > 0 {
-							images[id] = true
-						}
-					}
-					labKinEfforts(m)
-					return
-				}
-			}
-		}()
+		readCatalog()
 	}
 	loadedSnap.Store(&loadedCatalog{mdev: mdev, gen: gen})
 	return mdev, gen
+}
+
+// readCatalog reads models.dev's files into mdev and what is counted of it.
+// loadMu is held.
+func readCatalog() {
+	held := newShared()
+	d := newCatalogReader(held)
+	// models.dev's v2 models (v2models.go); the media models' prices are
+	// kept apart (media.go), whichever v1 is read, or none
+	v2 := readV2(d)
+	setMedia(v2)
+	// magpie's own copy, OpenCode's, then the one magpie ships with
+	// (bundled.go): a file that can't be read or parsed is passed over for
+	// the next, never read as no catalog
+	for _, read := range []func() map[string]mdProvider{
+		func() map[string]mdProvider { return providersAt(d, CachePath()) },
+		func() map[string]mdProvider { return providersAt(d, opencodeCache()) },
+		func() map[string]mdProvider { return providersIn(d, bundledCatalog()) },
+	} {
+		m := read()
+		if len(m) == 0 {
+			continue
+		}
+		// and the embedding and decision models v1 leaves out, which
+		// models.dev's v2 lists and prices (v2models.go)
+		addV2(m, v2, held)
+		mdev = m
+		countCatalog(m, readLabs(d), held)
+		return
+	}
 }
 
 // Reset forgets the loaded catalog so the next call re-reads the cache,
@@ -2948,54 +2719,6 @@ func cutAt(s string, sep byte) string {
 		return s[:i]
 	}
 	return s
-}
-
-// mostListed is the list most providers give; a tie goes to the shorter,
-// then the first in order, so the answer doesn't change from run to run.
-func mostListed(by map[string]int) string {
-	best, n := "", 0
-	for l, c := range by {
-		if c > n || c == n && (strings.Count(l, ",") < strings.Count(best, ",") || strings.Count(l, ",") == strings.Count(best, ",") && l < best) {
-			best, n = l, c
-		}
-	}
-	return best
-}
-
-// mostNamed is the name most providers give; a tie goes to the shorter,
-// then the first in order, so the answer doesn't change from run to run.
-func mostNamed(by map[string]int) string {
-	best, n := "", 0
-	for s, c := range by {
-		if c > n || c == n && (len(s) < len(best) || len(s) == len(best) && s < best) {
-			best, n = s, c
-		}
-	}
-	return best
-}
-
-// mostDated is the release date most providers give; a tie goes to the
-// earlier, the day the first of them served it.
-func mostDated(by map[string]int) string {
-	best, n := "", 0
-	for d, c := range by {
-		if c > n || c == n && d < best {
-			best, n = d, c
-		}
-	}
-	return best
-}
-
-// mostGiven is the size most providers give; a tie goes to the smaller,
-// which a prompt fits either way.
-func mostGiven(by map[int]int) int {
-	best, n := 0, 0
-	for w, c := range by {
-		if c > n || c == n && w < best {
-			best, n = w, c
-		}
-	}
-	return best
 }
 
 // routerIDs are ids that name a vendor's router, not a model: OpenRouter's

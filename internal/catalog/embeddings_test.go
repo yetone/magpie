@@ -195,7 +195,7 @@ func TestEmbeddingsLeaveV1Prices(t *testing.T) {
 		m.Cost = &v2Cost{Text: &v2IO{Input: &v2Part{Price: in(0.1)}}}
 		v2["x"].Models[id] = m
 	}
-	addV2(all, v2)
+	addV2(all, v2, newShared())
 	if got := all["x"].Models["e1"].Cost.Input; got != 0.5 {
 		t.Errorf("v1's price %v changed to v2's", got)
 	}
