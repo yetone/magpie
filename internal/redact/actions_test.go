@@ -177,6 +177,10 @@ func TestMaskedWordsWinOverAllow(t *testing.T) {
 // stand for nothing afterwards, and its values aren't masked later as
 // values seen before.
 func TestPreviewRemembersNothing(t *testing.T) {
+	// what an earlier test (or -count's run before) masked is known, and
+	// a preview of it would rightly reuse its placeholder
+	Forget()
+	defer Forget()
 	const key = "sk-proj-Pr3vIewQ8m3Rt6YxN2vL"
 	var hits []Hit
 	out := Preview("key "+key, Options{Secrets: true, Seen: func(h Hit) { hits = append(hits, h) }})
