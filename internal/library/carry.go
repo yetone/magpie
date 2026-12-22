@@ -111,6 +111,9 @@ type CarriedSkill struct {
 	Fetch  bool   `json:"fetch,omitempty"`
 	Hash   string `json:"hash,omitempty"`
 	Commit string `json:"commit,omitempty"`
+	// Calls is Skill.Calls: the skills of its source it calls, for the
+	// other computer's page to name too
+	Calls []SkillCall `json:"calls,omitempty"`
 }
 
 // A skill's file bigger than maxCarried is left out, and so are the
@@ -231,6 +234,7 @@ func Collect() (*Bundle, error) {
 			c.From = tr.repoOf(s)
 		}
 		c.Name, c.Source, c.Agents, c.Called, c.Note, c.Router = s.Name, carriedSource(s), orNone(slices.Sorted(slices.Values(s.Agents))), s.Called, s.Note, s.Router
+		c.Calls = s.Calls
 		b.Skills = append(b.Skills, c)
 	}
 	subs := []*Subagent{}
@@ -801,7 +805,7 @@ func Put(b *Bundle) (*Result, error) {
 			for _, s := range b.Skills {
 				// turned off here stays off here: that is this computer's own
 				off := l.skill(s.Name) != nil && l.skill(s.Name).OffHere
-				n := &Skill{Name: s.Name, Source: s.Source, Agents: slices.Clone(orNone(s.Agents)), OffHere: off, Called: s.Called, Note: s.Note, Router: s.Router}
+				n := &Skill{Name: s.Name, Source: s.Source, Agents: slices.Clone(orNone(s.Agents)), OffHere: off, Called: s.Called, Note: s.Note, Router: s.Router, Calls: s.Calls}
 				// where it came from: the other computer's trace, else what
 				// this one has found itself (Group again) for the same skill,
 				// which a bundle from before From was carried says nothing of

@@ -83,6 +83,14 @@ func (m *model) reloadLibrary() {
 		if s.OffHere {
 			// ticked agents are other computers' too; none gets it here
 			r.about = trf("off on this computer · magpie library skill on-here %s", s.Name)
+		} else if s.Gone == "" && !s.Missing {
+			// the skills of its repository it calls (seeridia on X)
+			missing, ungiven, agents := library.CallsApart(s.Calls)
+			if len(missing) > 0 {
+				r.about = trf("calls %s, not in the library yet · magpie library skill add-calls %s", strings.Join(missing, ", "), s.Name)
+			} else if len(ungiven) > 0 {
+				r.about = trf("calls %s, not given to %s", strings.Join(ungiven, ", "), strings.Join(agents, ", "))
+			}
 		}
 		m.lib = append(m.lib, r)
 	}
@@ -511,8 +519,20 @@ func probeCmd(source string) tea.Cmd {
 // library.
 func (m *model) openProbe(p *library.Probe) {
 	var items []agent.Option
+	names := map[string]string{}
+	for _, c := range p.Candidates {
+		names[c.Path] = c.Name
+	}
 	for _, c := range p.Candidates {
 		note := c.Description
+		// the skills of this source it calls (seeridia on X), to add too
+		if len(c.Calls) > 0 {
+			var calls []string
+			for _, k := range c.Calls {
+				calls = append(calls, names[k])
+			}
+			note = trf("calls %s", strings.Join(calls, ", ")) + " · " + note
+		}
 		switch {
 		case c.Have && c.As != "":
 			note = trf("in the library as %s", c.As) + " · " + note

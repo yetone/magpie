@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -50,6 +51,7 @@ const libraryUsage = `magpie library                     what the library gives 
   magpie library skill router <name> routed|direct   with the router on, list the skill there (the default) or keep it each agent's own
   magpie library skill off-here <name>   turn it off on this computer only: a sync neither carries that nor turns it back on
   magpie library skill on-here <name>    …and on again here
+  magpie library skill add-calls <name>  add the skills of its repository it calls that the library hasn't, for its agents
   magpie library skill hand-over <name…>|--all   move skills kept in ~/.agents/skills into the library's folder: the agents that read them
                                      there keep them, ticked, and you can turn each off
   magpie library skill hand-back <name>  …and back into ~/.agents/skills, where those agents read it whatever is ticked
@@ -269,6 +271,9 @@ func libraryCmd(args []string) error {
 			res, err = library.SkillRouterHow(rest[1], rest[2] == "direct")
 		case len(rest) == 2 && (rest[0] == "off-here" || rest[0] == "on-here") && !strings.HasPrefix(rest[1], "-"):
 			res, err = library.SkillHere(rest[1], rest[0] == "on-here")
+		case len(rest) == 2 && rest[0] == "add-calls" && !strings.HasPrefix(rest[1], "-"):
+			// the skills of its repository it calls (seeridia on X)
+			res, err = library.AddSkillCalls(context.Background(), rest[1])
 		case len(rest) >= 2 && rest[0] == "hand-over":
 			if res, err = handOverSkills(rest[1:]); res == nil && err == nil {
 				return nil
@@ -703,6 +708,13 @@ func libraryStatus() error {
 		}
 		if s.OffHere {
 			fmt.Println("   ", muted.Render("off on this computer · magpie library skill on-here "+s.Name))
+		}
+		missing, ungiven, agents := library.CallsApart(s.Calls)
+		if len(missing) > 0 {
+			fmt.Println("   ", muted.Render("calls "+strings.Join(missing, ", ")+", not in the library yet · magpie library skill add-calls "+s.Name))
+		}
+		if len(ungiven) > 0 {
+			fmt.Println("   ", muted.Render("calls "+strings.Join(ungiven, ", ")+", not given to "+strings.Join(agents, ", ")))
 		}
 	}
 	fmt.Println(muted.Render("  kept in " + v.Dir + " · magpie library help"))

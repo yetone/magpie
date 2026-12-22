@@ -1528,6 +1528,12 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 				res, err = library.InstallSkillsCtx(ctx, in.Source, in.Paths, in.Agents)
 			}
 			done()
+		case "skills/add-calls":
+			// the skills of its repository a skill calls, added when the
+			// user asks (skill_calls.go)
+			ctx, done := library.WithDownload(r.Context(), in.Job)
+			res, err = library.AddSkillCalls(ctx, in.Name)
+			done()
 		case "skills/create":
 			res, err = library.CreateSkill(in.Name, in.Description, in.Agents)
 		case "skills/update":

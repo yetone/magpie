@@ -262,6 +262,14 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 .lib-hereline { display: flex; margin-top: 3px; min-width: 0; }
 .lib-hereline > .lib-tag.lib-offhere { cursor: pointer; margin-left: 0; flex: 0 1 auto; max-width: 100%; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
 .lib-tag.lib-offhere:hover { color: var(--fg); }
+/* what a skill calls of its repository and its agents don't get
+   (skillCallsLine): words and a link, the words cut short first */
+.lib-callsline { align-items: baseline; gap: 4px; font-size: 11.5px; }
+.lib-callsline > .note { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.lib-callsline > button.link { flex: none; font-size: 11.5px; padding: 0; }
+.lib-callsline > button.link + .note { margin-left: 6px; }
+/* clear of the hover actions over the end of its column (client.js --lib-acts) */
+.lib-groups .lib-vl > .row.lib-skill.calls .lib-callsline { padding-right: var(--lib-acts, 0px); }
 .lib-icon.lib-here.on { color: var(--accent); }
 .lib-icon.lib-routedirect.on { color: var(--accent); }
 .lib-src { display: flex; align-items: center; gap: 5px; margin-top: 3px; font-size: 11px; color: var(--faint); min-width: 0; }
@@ -1081,7 +1089,7 @@ input.lib-setname.lib-routername { width: min(220px, 100%); }
 .lib-vl > .row.lib-skill.click:hover { --lib-row-bg: var(--card-2); }
 /* the "Off on this computer" tag's line (.lib-hereline: 20px and 3px
    above it) is room the list counts too (library.js, HERE_H) */
-.lib-vl > .row.lib-skill.offhere { height: 74px; }
+.lib-vl > .row.lib-skill:is(.offhere, .calls) { height: 74px; }
 .lib-vl > .lib-skill .sub { display: block; white-space: nowrap; -webkit-line-clamp: none; }
 /* drop the repetitive grey-boxed default icon on skill rows: a group head
    already carries the repo avatar or folder mark, and flat lists with no
@@ -1323,6 +1331,9 @@ body.window .lib-list .lib-row { --lib-indent: 38px; }
   /* a handover link is a word in the source line, not a 44px button: at its
      height the line pushed a skill's name out of the top of its row (#8883) */
   body.web .lib-src > .lib-handover { min-height: 0; padding: 0 2px; }
+  /* and so is the link after what a skill calls: at 44px the row's
+     description fell under its bottom */
+  body.web :is(.lib-callsline, .lib-callspick) > button.link { min-height: 0; }
 }
 
 /* the ⋯ at a list's heading (ryanpascal on Discord), and its Remove all red as the bar's was */
@@ -1693,8 +1704,10 @@ button.lib-scanat { cursor: pointer; transition: color .15s ease; }
 .lib-scanmore, .lib-scanwait, .lib-scanclean, .lib-scanerr, .lib-scanhint { font-size: 11.5px; }
 .lib-scanhint { margin-top: -2px; line-height: 1.45; color: var(--muted); }
 .lib-scanpickhint-wrap:empty, .lib-scanlisthint-wrap:empty { display: none; }
-.lib-scanpickhint { margin-top: 0; padding: 0 4px; }
-.mk-reposheet .lib-scanpickhint { padding: 0 6px; }
+.lib-scanpickhint, .lib-callspick { margin-top: 0; padding: 0 4px; }
+.mk-reposheet :is(.lib-scanpickhint, .lib-callspick) { padding: 0 6px; }
+.lib-callspick[hidden] { display: none; }
+.lib-callspick > button.link { font-size: 11.5px; padding: 0; }
 .lib-scanlisthint { margin: 0 0 8px; padding: 0 2px; }
 .lib-scanreport { color: var(--fg-2); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 2px; transition: color .15s ease, text-decoration-color .15s ease; }
 @media (hover: hover) and (pointer: fine) { .lib-scanreport:hover { color: var(--fg); text-decoration-color: currentColor; } }
