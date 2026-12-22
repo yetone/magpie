@@ -220,8 +220,20 @@ func TestGatewayBudgetMirrorsHost(t *testing.T) {
 		float64(15000): 15 * time.Second, 15000: 15 * time.Second, float64(99): 100 * time.Millisecond,
 		float64(-5): 100 * time.Millisecond, float64(130000): 30 * time.Second, json.Number("2000"): 2 * time.Second,
 	} {
-		if got := gatewayTimeout(map[string]any{"gatewayTimeoutMs": v}); got != want {
+		if got := gatewayTimeout(map[string]any{"gatewayTimeoutMs": v}, nil); got != want {
 			t.Errorf("gatewayTimeout(%v) = %v, want %v", v, got, want)
+		}
+		// with none saved, the package's own value is taken the same way
+		if got := gatewayTimeout(nil, map[string]any{"gatewayTimeoutMs": v}); got != want {
+			t.Errorf("gatewayTimeout(nil, declared %v) = %v, want %v", v, got, want)
+		}
+	}
+	// the user's value wins over the package's; one that isn't a whole
+	// number leaves the package's in force, as host.js does
+	declared := map[string]any{"gatewayTimeoutMs": float64(5000)}
+	for saved, want := range map[any]time.Duration{float64(2000): 2 * time.Second, "2000": 5 * time.Second, nil: 5 * time.Second} {
+		if got := gatewayTimeout(map[string]any{"gatewayTimeoutMs": saved}, declared); got != want {
+			t.Errorf("gatewayTimeout(saved %v, declared 5000) = %v, want %v", saved, got, want)
 		}
 	}
 	s := time.Second
@@ -252,5 +264,54 @@ func TestGatewayBudgetMirrorsHost(t *testing.T) {
 	}
 	if got := gatewayWait(); got != 16*s {
 		t.Fatalf("RPC bound for 15000: %v, want 16s", got)
+	}
+}
+
+// TestGatewayHookTakesTheDeclaredTimeout (plugins#2864): a package that
+// declares magpie.options.gatewayTimeoutMs gets it while the user has saved
+// none, as its options editor shows and its code assumes. Hindsight
+// declares 5000 and recalls in 3–4s; the host cut it at the default second,
+// so every recall was dropped. A value the user saved still wins.
+func TestGatewayHookTakesTheDeclaredTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		saved map[string]any
+		kept  bool
+	}{{"declared", nil, true}, {"saved wins", map[string]any{"gatewayTimeoutMs": 1000}, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			sandbox(t)
+			// the first request only starts the host, as in
+			// TestGatewayHookDefaultBudgetStillCuts; the second is measured
+			spec := gatewayFixture(t, `let seen = 0;
+export async function onRequest(body) {
+  if (seen++ === 0) return body;
+  await new Promise(resolve => setTimeout(resolve, 2500));
+  return {...body, note: "recalled"};
+}`)
+			if err := os.WriteFile(filepath.Join(spec, "package.json"), []byte(`{"magpie":{"hooks":"./request.js","options":{"gatewayTimeoutMs":6000}}}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if tc.saved != nil {
+				if err := SetOptions(spec, tc.saved); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := 6 * time.Second
+			if !tc.kept {
+				want = time.Second
+			}
+			if got := gatewayTimeout(Load().Plugins[0].Options, OptionsExample(spec)); got != want {
+				t.Fatalf("gateway.go reckons %v, want %v", got, want)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+			defer cancel()
+			if out := gatewayRequest(ctx, []byte(`{"note":"original"}`), GatewayContext{}); string(out) != `{"note":"original"}` {
+				t.Fatalf("the warming request came back changed: %s", out)
+			}
+			out := gatewayRequest(ctx, []byte(`{"note":"original"}`), GatewayContext{})
+			if got := strings.Contains(string(out), `"recalled"`); got != tc.kept {
+				t.Fatalf("recall kept = %v, want %v: %s (%+v)", got, tc.kept, out, GatewayStates(t.Context())[spec])
+			}
+		})
 	}
 }

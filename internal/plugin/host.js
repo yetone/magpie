@@ -1912,7 +1912,7 @@ async function loadPlugins(list) {
       continue
     }
     for (const x of r.got) hooks.push(x)
-    if (r.gateway) gatewayHooks.push({ spec: p.spec, options: p.options ?? {}, onRequest: r.gateway.onRequest,
+    if (r.gateway) gatewayHooks.push({ spec: p.spec, options: p.options ?? {}, declared: declaredOptions(p.target), onRequest: r.gateway.onRequest,
       onResponse: r.gateway.onResponse, onSignIn: r.gateway.onSignIn,
       state: { calls: 0, failures: 0, totalMillis: 0, lastOutcome: "idle", lastBytes: 0 } })
     if (!isPi) loaded.push({ spec: p.spec })
@@ -1976,9 +1976,21 @@ const GATEWAY_RUN_LIMIT = 128
 const GATEWAY_RUN_TTL = 15 * 60 * 1000
 // A hook's own timeout: gatewayTimeoutMs, an integer clamped to 100–30000
 // ms (a slow deep recall may take 20s, #5890), or 1000 when it isn't one.
+// The user's saved value wins; with none, the package's own
+// magpie.options.gatewayTimeoutMs, which its options editor shows and its
+// code assumes (Hindsight's 5000 was cut at 1000, plugins#2864).
 // Keep gatewayTimeout in gateway.go the same.
 const GATEWAY_HOOK_LEAST = 100, GATEWAY_HOOK_MOST = 30000
-const gatewayTimeout = (h) => Number.isInteger(h.options.gatewayTimeoutMs) ? Math.min(GATEWAY_HOOK_MOST, Math.max(GATEWAY_HOOK_LEAST, h.options.gatewayTimeoutMs)) : 1000
+const gatewayTimeout = (h) => {
+  const ms = Number.isInteger(h.options.gatewayTimeoutMs) ? h.options.gatewayTimeoutMs : h.declared?.gatewayTimeoutMs
+  return Number.isInteger(ms) ? Math.min(GATEWAY_HOOK_MOST, Math.max(GATEWAY_HOOK_LEAST, ms)) : 1000
+}
+// declaredOptions is a package's magpie.options: what it suggests before
+// the user saves any. A lone hook file has none.
+function declaredOptions(target) {
+  const o = readJSON(path.join(target, "package.json"))?.magpie?.options
+  return o && typeof o === "object" && !Array.isArray(o) ? o : {}
+}
 // The chain's budget: the hooks' timeouts summed within 2–10s, as before,
 // or the longest one's own timeout when that is longer, so a hook given
 // more than 10s gets it (at most 30s). gatewayBudget in gateway.go mirrors it.

@@ -164,8 +164,8 @@ func gatewayLook() *gatewaySeen {
 	}
 	var each []time.Duration
 	for _, e := range Load().Plugins {
-		if !e.Off && Gateway(Target(e.Spec)) != "" {
-			each = append(each, gatewayTimeout(e.Options))
+		if t := Target(e.Spec); !e.Off && Gateway(t) != "" {
+			each = append(each, gatewayTimeout(e.Options, OptionsExample(t)))
 		}
 	}
 	c := &gatewaySeen{on: len(each) > 0, budget: gatewayBudget(each), gen: g, list: list, until: now + int64(time.Second)}
@@ -185,11 +185,24 @@ type gatewaySeen struct {
 }
 
 // gatewayTimeout is a hook's own timeout, as host.js's gatewayTimeout
-// reckons it: gatewayTimeoutMs, a whole number clamped to 100–30000 ms, or
-// one second when it isn't one.
-func gatewayTimeout(opts map[string]any) time.Duration {
+// reckons it: the user's gatewayTimeoutMs, or with none the package's own
+// magpie.options one (declared), a whole number clamped to 100–30000 ms, or
+// one second when neither is one.
+func gatewayTimeout(opts, declared map[string]any) time.Duration {
+	ms, ok := wholeMs(opts["gatewayTimeoutMs"])
+	if !ok {
+		ms, ok = wholeMs(declared["gatewayTimeoutMs"])
+	}
+	if !ok {
+		return time.Second
+	}
+	return time.Duration(min(30000, max(100, ms))) * time.Millisecond
+}
+
+// wholeMs is v as a whole number, as JavaScript's Number.isInteger takes it.
+func wholeMs(v any) (float64, bool) {
 	var ms float64
-	switch v := opts["gatewayTimeoutMs"].(type) {
+	switch v := v.(type) {
 	case float64:
 		ms = v
 	case int:
@@ -199,16 +212,16 @@ func gatewayTimeout(opts map[string]any) time.Duration {
 	case json.Number:
 		f, err := v.Float64()
 		if err != nil {
-			return time.Second
+			return 0, false
 		}
 		ms = f
 	default:
-		return time.Second
+		return 0, false
 	}
-	if math.IsNaN(ms) || ms != math.Trunc(ms) {
-		return time.Second
+	if math.IsNaN(ms) || math.IsInf(ms, 0) || ms != math.Trunc(ms) {
+		return 0, false
 	}
-	return time.Duration(min(30000, max(100, ms))) * time.Millisecond
+	return ms, true
 }
 
 // gatewayBudget is the hook chain's budget, as host.js's gatewayBudget

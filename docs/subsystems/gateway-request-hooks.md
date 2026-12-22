@@ -104,7 +104,9 @@ key's secret.
 
 The `gatewayTimeoutMs` option is an integer from 100 to 30000 ms (default
 1000 ms); a value outside the range is clamped to the nearer bound, and one that
-isn't an integer gets the default. The request hook chain's budget is the hooks'
+isn't an integer gets the default. Until the user saves one, the package's own
+`magpie.options.gatewayTimeoutMs` applies, the value its options editor shows
+(plugins#2864: Hindsight declared 5000 and was cut at 1000). The request hook chain's budget is the hooks'
 timeouts summed within two to ten seconds, or the longest hook's own timeout when
 that is longer, so a slow deep recall configured for 15 seconds gets them (#5890,
 plugins#926). Starting the host, including waiting for one already starting
