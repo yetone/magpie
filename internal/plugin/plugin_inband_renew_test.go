@@ -3,6 +3,7 @@ package plugin
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -315,5 +316,69 @@ func TestRefusedReadAfterOwnWriteIsNotTheSpentToken(t *testing.T) {
 			t.Errorf("requests went with %v, want the renewed token", auths)
 			break
 		}
+	}
+}
+
+// plugins#2156: another host renewed a sign-in (r1 → r2) and was still
+// writing plugin-auth.json when this one's request found the sign-in due.
+// The lock handed the plugin the sign-in from plugin-auth.json.bak, the
+// one before: r1, spent already, so the plugin spent it again and the
+// vendor revoked the sign-in (WorkBuddy's 12153, five accounts at once).
+// A sign-in that can't be read as saved now is renewed from nothing: the
+// lock throws, nothing is spent, and once the file reads the renewed
+// sign-in is taken.
+func TestInBandRenewNeverFromAnOlderCopy(t *testing.T) {
+	sandbox(t)
+	t.Setenv("INBAND_NO_MEMO", "1")
+	v := newFamilyVendor(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	key := inbandAccount(t, ctx)
+	if _, err := get(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// the other host has spent r1, and its write of r2 is half done
+	v.mu.Lock()
+	v.spent["r1"] = true
+	v.mu.Unlock()
+	before, err := os.ReadFile(AuthPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(AuthPath()+".bak", before, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(AuthPath(), before[:len(before)/2], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// the request may fail while the file doesn't read; what matters is
+	// that r1 is not sent again
+	inbandSend(ctx, key)
+	if exchanges, _, revoked := v.state(); len(exchanges) != 0 || revoked {
+		t.Fatalf("exchanges = %v, revoked %v: the spent r1 was sent again", exchanges, revoked)
+	}
+
+	// the other host's write lands
+	var all map[string]map[string]any
+	if err := json.Unmarshal(before, &all); err != nil {
+		t.Fatal(err)
+	}
+	all[key]["refresh"] = "r2"
+	all[key]["access"] = "a-r2"
+	all[key]["expires"] = time.Now().Add(time.Hour).UnixMilli()
+	b, _ := json.Marshal(all)
+	if err := os.WriteFile(AuthPath(), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := inbandSend(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	exchanges, auths, revoked := v.state()
+	if len(exchanges) != 0 || revoked {
+		t.Errorf("exchanges = %v, revoked %v: want none", exchanges, revoked)
+	}
+	if len(auths) == 0 || auths[len(auths)-1] != "Bearer a-r2" {
+		t.Errorf("requests went with %v, want the other host's a-r2 last", auths)
 	}
 }
