@@ -26,6 +26,10 @@ var groupShared = map[string]bool{
 	"sessions-key": true, "tier-key": true, "routing-key": true, "redact-key": true,
 }
 
+// GroupShared says whether action's setting is shared by the keys of a
+// group (groupShared), so that making it on one key makes it on each.
+func GroupShared(action string) bool { return groupShared[action] }
+
 // CleanGroup reads a key group's name: trimmed, "" for none, at most
 // MaxGroupName characters, and nothing a list or a terminal would show
 // wrong.

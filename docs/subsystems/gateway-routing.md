@@ -2349,8 +2349,10 @@ began or was last reset (`sinceOf`), as `reset-limit-key` stays per key.
 The sharing key, a read-only or Browser key and an issued key can't join
 (`groupRefusal`), and a key in a group can't be made read-only; one made
 the sharing key while in a group is left out of it, neither given nor
-giving its settings. Tests: `TestGroupedKey*` in `internal/access`,
-`TestGatewayKeyGroupCLI`,
+giving its settings. The management API changes no group that holds a
+managing, Memory or Library key other than the caller's
+(`adminMayChangeKey`, below). Tests: `TestGroupedKey*` in `internal/access`,
+`TestGatewayKeyGroupCLI`, `TestAdminAPILeavesKeptKeysOfAGroup`,
 `gateway-key-group.test.cjs`.
 
 A key's `Redact` (y0ngb1n on X; `access.Key`, set by the `redact-key` action,
@@ -3212,7 +3214,12 @@ anywhere else the key must be `AdminAny`. `Key.Admin` is set only by
 key. A key action through the API on another key that has `Admin`
 (`adminMayChangeKey`) is 403: rotating it would hand the caller its new
 secret, or set one the caller chose, so a `local` key would get an `any`
-one or take over a peer's. The caller's own key is its to change. The route is in `readOnlyRefused`, so a read-only key never reaches
+one or take over a peer's. The caller's own key is its to change. A key
+group carries a change onto each of its keys, so an action `groupShared`
+lists on a key whose group has another such key, and `add-key` or
+`group-key` into such a group, is 403 too (the caller's own key aside):
+else setting a plain key's models, limits or masking would set the
+managing key's (`TestAdminAPILeavesKeptKeysOfAGroup`). The route is in `readOnlyRefused`, so a read-only key never reaches
 it. The handlers are built with no window, so a sign-in opens no browser.
 Routing Groups go to `/api/groups` (`adminGroupActions`; `found` and `skip`
 are left out, as they set this computer's agents), with

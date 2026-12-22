@@ -191,8 +191,16 @@ func adminAPI() http.Handler {
 // managing magpie doesn't give, and memory-key is left out above too; and
 // a key that may write the Library (access.Key.Library), for the same
 // reason, library-key left out as well. The
-// caller's own key stays its to change. The body is read and put back for
-// the handler.
+// caller's own key stays its to change.
+//
+// A key group (access.Key.Group) carries a change to one key onto every
+// key of the group (access.GroupShared), and a key made in a group or
+// joining one has the group's settings written to each of its keys. So
+// those actions are refused too when another key of the group the action
+// reaches is one of these, the caller's own key aside: else setting the
+// models, limits or redaction of a plain key in a managing key's group
+// would set the managing key's. The body is read and put back for the
+// handler.
 func adminMayChangeKey(w http.ResponseWriter, r *http.Request) bool {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -201,35 +209,73 @@ func adminMayChangeKey(w http.ResponseWriter, r *http.Request) bool {
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	var in struct {
-		Key string `json:"key"`
+		Key   string `json:"key"`
+		Group string `json:"group"`
 	}
-	if json.Unmarshal(body, &in) != nil || in.Key == "" {
-		return true // add-key, or a body the handler refuses itself
+	if json.Unmarshal(body, &in) != nil {
+		return true // a body the handler refuses itself
 	}
-	if in.Key == access.Caller(r.Context()).KeyID {
-		return true
+	action := r.PathValue("action")
+	joins := (action == "add-key" || action == "group-key") && strings.TrimSpace(in.Group) != ""
+	if in.Key == "" && !joins {
+		return true // add-key in no group, or a body the handler refuses itself
 	}
+	caller := access.Caller(r.Context()).KeyID
 	keys, err := access.List()
 	if err != nil {
 		// unknown: refused, not let through
 		adminError(w, http.StatusServiceUnavailable, "the gateway keys can't be read: "+err.Error())
 		return false
 	}
+	if in.Key != "" && in.Key != caller {
+		for _, k := range keys {
+			if k.ID == in.Key {
+				if why := adminKeptKey(k); why != "" {
+					adminError(w, http.StatusForbidden, "this key "+why+", so the management API doesn't change it: use `magpie gateway-key` or the app")
+					return false
+				}
+			}
+		}
+	}
+	// the group the action reaches: the one joined, or the key's own for
+	// a setting its group shares
+	group := ""
+	if joins {
+		group = strings.TrimSpace(in.Group)
+	} else if access.GroupShared(action) {
+		for _, k := range keys {
+			if k.ID == in.Key {
+				group = k.Group
+			}
+		}
+	}
+	if group == "" {
+		return true
+	}
 	for _, k := range keys {
-		if k.ID == in.Key && k.Admin != "" {
-			adminError(w, http.StatusForbidden, "this key may manage magpie, so the management API doesn't change it: use `magpie gateway-key` or the app")
-			return false
+		if k.Group != group || k.ID == caller || k.ID == in.Key {
+			continue
 		}
-		if k.ID == in.Key && k.Memory {
-			adminError(w, http.StatusForbidden, "this key may use Magpie Memory from another computer, so the management API doesn't change it: use `magpie gateway-key` or the app")
-			return false
-		}
-		if k.ID == in.Key && k.Library != "" {
-			adminError(w, http.StatusForbidden, "this key may write the Library's instructions and skills, so the management API doesn't change it: use `magpie gateway-key` or the app")
+		if why := adminKeptKey(k); why != "" {
+			adminError(w, http.StatusForbidden, "the key group "+strconv.Quote(group)+" has a key that "+why+", and a change to one key of a group is made to each, so the management API doesn't change the group's keys: use `magpie gateway-key` or the app")
 			return false
 		}
 	}
 	return true
+}
+
+// adminKeptKey is why the management API leaves k to the command line
+// and the app (adminMayChangeKey), "" when it doesn't.
+func adminKeptKey(k access.Key) string {
+	switch {
+	case k.Admin != "":
+		return "may manage magpie"
+	case k.Memory:
+		return "may use Magpie Memory from another computer"
+	case k.Library != "":
+		return "may write the Library's instructions and skills"
+	}
+	return ""
 }
 
 // adminGroup is the routing group id as the Routing page reads it
