@@ -37,6 +37,11 @@ type RuntimeConfig struct {
 	// Origin is magpie's origin, as the browser names it: the viewer
 	// shell's, which the page's runtime speaks to (shell.js)
 	Origin string `json:"origin,omitempty"`
+	// Theme is magpie's theme setting ("light", "dark", or "system"),
+	// mirrored onto <html data-theme> and synced when changed
+	Theme string `json:"theme,omitempty"`
+	// Contract is the runtime contract version (e.g. "0.2.110")
+	Contract string `json:"contract,omitempty"`
 	// Blobs is where the page's assets are served, for a browser signed
 	// in to magpie web from another computer: an element or a fetch at
 	// /_blob/<id> is sent to <Blobs><id> (runtime.js)
@@ -77,10 +82,13 @@ func PageRuntime(a *Artifact, n int, api string) (*RuntimeConfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &RuntimeConfig{API: api, Token: tok, Caps: map[string]any{}}
+	c := &RuntimeConfig{API: api, Token: tok, Caps: map[string]any{}, Contract: RuntimeContract}
 	v := a.Version(n)
 	if v != nil {
 		c.Version, c.Pinned = v.N, n > 0
+		if v.Contract != "" {
+			c.Contract = v.Contract
+		}
 		for _, name := range ServedCaps {
 			raw, ok := v.Capabilities[name]
 			if !ok {

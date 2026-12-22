@@ -22,10 +22,20 @@ import (
 // the one before forward, an empty object clears it, and any other object
 // is the whole set.
 
-// Capability names as Claude's runtime contract 0.2.99 has them. Those in
+// RuntimeContract is the Claude artifact runtime contract version this
+// magpie implements.
+const RuntimeContract = "0.2.110"
+
+// Capability names as Claude's runtime contract 0.2.110 has them. Those in
 // ServedCaps are what this magpie serves; the rest are kept as declared and
 // resolve null on the page, as an unserved capability does on claude.ai.
-var capabilityNames = []string{"artifact", "assets", "comments", "db", "dictation", "downloads", "files", "mcp", "room", "sample", "self", "tts", "user"}
+var capabilityNames = []string{
+	"artifact", "assets", "call", "camera", "comments", "db", "desktop",
+	"dictation", "downloads", "embed", "endpoints", "files", "geolocation",
+	"mcp", "microphone", "midi", "motion", "network", "notifications",
+	"paste", "reads", "room", "sample", "screenshare", "self", "server",
+	"session", "speech", "trace", "tts", "ui", "user",
+}
 
 // ServedCaps are the capabilities the page runtime gives a page that declares
 // them; permissions is built in and never declared. self is artifact's
@@ -165,9 +175,13 @@ func ParseAssetsConfig(raw json.RawMessage) (*AssetsConfig, error) {
 }
 
 // ArtifactConfig is the artifact capability's declaration (and self's,
-// its former name): {publish: false} keeps the page from saving itself.
+// its former name): {publish: false} keeps the page from saving itself,
+// {search: true} lets the page search artifacts, and kind names special
+// document kinds (e.g. "live_doc").
 type ArtifactConfig struct {
-	Publish *bool `json:"publish,omitempty"`
+	Publish *bool  `json:"publish,omitempty"`
+	Search  bool   `json:"search,omitempty"`
+	Kind    string `json:"kind,omitempty"`
 }
 
 // ParseArtifactConfig reads the artifact capability's declaration.
@@ -175,10 +189,28 @@ func ParseArtifactConfig(raw json.RawMessage) (*ArtifactConfig, error) {
 	a := &ArtifactConfig{}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, a); err != nil {
-			return nil, errors.New("it is {} or {\"publish\": false}")
+			return nil, errors.New("it is {}, {\"publish\": false}, or {\"search\": true}")
 		}
 	}
+	if len(a.Kind) > 64 || strings.ContainsFunc(a.Kind, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return nil, errors.New("kind is a short plain name")
+	}
 	return a, nil
+}
+
+// ArtifactSearch is whether the version's page declares artifact (or self)
+// with search: true.
+func (c Capabilities) ArtifactSearch() bool {
+	for _, name := range []string{"artifact", "self"} {
+		raw, ok := c[name]
+		if !ok {
+			continue
+		}
+		if a, err := ParseArtifactConfig(raw); err == nil && a.Search {
+			return true
+		}
+	}
+	return false
 }
 
 // CommentsConfig is the comments capability's declaration:
@@ -212,16 +244,25 @@ func CommentsComposerOnly(c Capabilities) bool {
 }
 
 // SampleConfig is the sample capability's declaration: {images: true}
-// lets the page send images with its calls.
+// lets the page send images with its calls; {webSearch: true} or
+// {webSearch: {maxSearches: N}} lets the page ask the model to search the web.
 type SampleConfig struct {
-	Images bool `json:"images,omitempty"`
+	Images      bool            `json:"images,omitempty"`
+	WebSearch   json.RawMessage `json:"webSearch,omitempty"`
+	maxSearches int             // parsed from WebSearch (0 when disabled)
 }
 
+const (
+	sampleWebSearchDefault = 5
+	sampleWebSearchMax     = 20
+)
+
 // RoomConfig is the room capability's declaration: the event topics
-// opened below Editors (admin), each to "interact" or "admin". Presence
-// is anyone's in the room.
+// opened below Editors (admin), each to "interact" or "admin", and
+// followView: true to expose room.follow(). Presence is anyone's in the room.
 type RoomConfig struct {
-	Topics map[string]string `json:"topics,omitempty"`
+	Topics     map[string]string `json:"topics,omitempty"`
+	FollowView bool              `json:"followView,omitempty"`
 }
 
 var (
@@ -256,7 +297,27 @@ func ParseSampleConfig(raw json.RawMessage) (*SampleConfig, error) {
 	c := &SampleConfig{}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, c); err != nil {
-			return nil, errors.New("it is {} or {\"images\": true}")
+			return nil, errors.New("it is {}, {\"images\": true}, or {\"webSearch\": true}")
+		}
+	}
+	if ws := bytes.TrimSpace(c.WebSearch); len(ws) > 0 && string(ws) != "null" && string(ws) != "false" {
+		if string(ws) == "true" {
+			c.maxSearches = sampleWebSearchDefault
+		} else {
+			var obj struct {
+				MaxSearches *int `json:"maxSearches"`
+			}
+			if ws[0] != '{' || json.Unmarshal(ws, &obj) != nil {
+				return nil, errors.New("webSearch is true, false, or {\"maxSearches\": 1..20}")
+			}
+			n := sampleWebSearchDefault
+			if obj.MaxSearches != nil {
+				n = *obj.MaxSearches
+				if n < 1 || n > sampleWebSearchMax {
+					return nil, fmt.Errorf("webSearch.maxSearches is 1 to %d, not %d", sampleWebSearchMax, n)
+				}
+			}
+			c.maxSearches = n
 		}
 	}
 	return c, nil
@@ -271,6 +332,20 @@ func (c Capabilities) SampleImages() bool {
 	}
 	s, err := ParseSampleConfig(raw)
 	return err == nil && s.Images
+}
+
+// SampleWebSearch reports whether the version's page may enable webSearch on
+// sample calls, and the maximum searches allowed per call.
+func (c Capabilities) SampleWebSearch() (bool, int) {
+	raw, ok := c["sample"]
+	if !ok {
+		return false, 0
+	}
+	s, err := ParseSampleConfig(raw)
+	if err != nil || s.maxSearches <= 0 {
+		return false, 0
+	}
+	return true, s.maxSearches
 }
 
 // MCPConfig is the mcp capability's declaration: the manifest of the

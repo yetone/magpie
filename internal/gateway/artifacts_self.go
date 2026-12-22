@@ -399,6 +399,69 @@ func (s *Server) artifactMeta(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"artifacts": out})
 }
 
+// artifactSearch searches artifacts on this computer for a page declaring
+// {artifact: {search: true}} (or {self: {search: true}}).
+func (s *Server) artifactSearch(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	body, err := io.ReadAll(io.LimitReader(r.Body, artifactAPIBody+1))
+	if err != nil || len(body) > artifactAPIBody {
+		artifactAPIError(w, http.StatusBadRequest, "invalid_argument", "a call is at most 1 MiB")
+		return
+	}
+	var c struct {
+		Token  string `json:"t"`
+		Query  string `json:"query"`
+		Type   string `json:"type"`
+		Cursor string `json:"cursor"`
+	}
+	if err := json.Unmarshal(body, &c); err != nil {
+		artifactAPIError(w, http.StatusBadRequest, "transform_error", "the call isn't JSON: "+err.Error())
+		return
+	}
+	a, n, ok := artifactAPIOpen(w, r, c.Token, "artifact", "self")
+	if !ok {
+		return
+	}
+	v := a.Version(n)
+	if v == nil || !v.Capabilities.ArtifactSearch() {
+		artifactAPIError(w, http.StatusForbidden, "not_granted", "this version of the page doesn't declare {artifact: {search: true}}")
+		return
+	}
+	if len(c.Query) > 100 {
+		writeJSON(w, http.StatusOK, map[string]any{"entries": []any{}})
+		return
+	}
+	list, _ := artifact.List()
+	q := strings.ToLower(strings.TrimSpace(c.Query))
+	var matched []map[string]any
+	for _, it := range list {
+		if q != "" && !strings.Contains(strings.ToLower(it.Title), q) && !strings.Contains(strings.ToLower(it.Description), q) && !strings.Contains(strings.ToLower(it.ID), q) {
+			continue
+		}
+		matched = append(matched, map[string]any{"id": it.ID, "title": it.Title, "type": nil})
+	}
+	const pageSize = 20
+	offset := 0
+	if c.Cursor != "" {
+		if o, err := strconv.Atoi(c.Cursor); err == nil && o >= 0 {
+			offset = o
+		}
+	}
+	if offset > len(matched) {
+		offset = len(matched)
+	}
+	end := min(offset+pageSize, len(matched))
+	entries := matched[offset:end]
+	if entries == nil {
+		entries = []map[string]any{}
+	}
+	out := map[string]any{"entries": entries}
+	if end < len(matched) {
+		out["cursor"] = strconv.Itoa(end)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 // artifactLinked is the artifact id a page names: the id itself, or a
 // link whose path is an artifact's (/a/<id>/, or claude.ai's
 // /artifact/<id>); only the path is read, never the host.

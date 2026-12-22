@@ -553,7 +553,7 @@ func TestArtifactPageSampleImages(t *testing.T) {
 func TestSampleRequest(t *testing.T) {
 	raw := func(s string) json.RawMessage { b, _ := json.Marshal(s); return b }
 	c := &sampleCall{Messages: []sampleTurn{{Role: "user", Content: raw("a")}, {Role: "user", Content: raw("b")}}, Images: []sampleImage{{Type: "image/png", Data: "iVBORw0KGgo="}}}
-	req, e := sampleRequest(c, "m")
+	req, e := sampleRequest(c, "m", 0)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -572,7 +572,7 @@ func TestSampleRequest(t *testing.T) {
 		t.Error("bad base64 was taken")
 	}
 	bad := &sampleCall{Messages: []sampleTurn{{Role: "user", Content: json.RawMessage(`[{"type":"tool_result","tool_use_id":"x","content":[{"type":"image"}]}]`)}}}
-	if _, e := sampleRequest(bad, "m"); e == nil {
+	if _, e := sampleRequest(bad, "m", 0); e == nil {
 		t.Error("a tool result holding an image was taken")
 	}
 	for in, ok := range map[string]bool{`{"a":1}`: true, "Here:\n```json\n[1,2]\n```": true, `Sure! {"a": [1]} done`: true, "no json": false, "```\n{bad\n```": false} {

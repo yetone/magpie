@@ -78,12 +78,14 @@ type sampleCall struct {
 	Messages []sampleTurn `json:"messages"`
 	Tools    []sampleTool `json:"tools"`
 	// Last: the call's last round, which answers rather than calls a tool
-	Last   bool          `json:"last"`
-	Tier   string        `json:"modelTier"`
-	Model  string        `json:"model"`
-	Effort string        `json:"effort"`
-	Images []sampleImage `json:"images"`
-	Cache  struct {
+	Last      bool          `json:"last"`
+	Tier      string        `json:"modelTier"`
+	Model     string        `json:"model"`
+	Effort    string        `json:"effort"`
+	Fast      string        `json:"fast"`
+	WebSearch bool          `json:"webSearch"`
+	Images    []sampleImage `json:"images"`
+	Cache     struct {
 		Off     bool  `json:"off"`
 		GC      int64 `json:"gcTime"`
 		Refresh bool  `json:"refresh"`
@@ -209,7 +211,7 @@ func sampleModel(shown []provider.Entry, c *sampleCall, images bool, now time.Ti
 // sampleRequest is the Messages request a round is: the turns checked,
 // a turn's string its text, consecutive turns of one role as one, the
 // images with the last turn the page wrote, the tools as Anthropic's.
-func sampleRequest(c *sampleCall, model string) (map[string]any, *sampleError) {
+func sampleRequest(c *sampleCall, model string, webSearchMax int) (map[string]any, *sampleError) {
 	if len(c.Messages) == 0 {
 		return nil, sampleRefuse(http.StatusBadRequest, "invalid_request", "the input is empty")
 	}
@@ -266,10 +268,10 @@ func sampleRequest(c *sampleCall, model string) (map[string]any, *sampleError) {
 		system += sampleFramingJSON
 	}
 	req := map[string]any{"model": model, "max_tokens": artifactSampleTokens, "stream": true, "messages": msgs}
+	var tools []map[string]any
 	if len(c.Tools) > 0 {
 		system += sampleFramingTools
 		names := map[string]bool{}
-		var tools []map[string]any
 		for i, t := range c.Tools {
 			if !sampleToolName.MatchString(t.Name) || names[t.Name] {
 				return nil, sampleRefuse(http.StatusBadRequest, "invalid_request", fmt.Sprintf("tools[%d]'s name is 1-128 of A-Z a-z 0-9 _ -, unique in the list", i))
@@ -288,10 +290,15 @@ func sampleRequest(c *sampleCall, model string) (map[string]any, *sampleError) {
 			}
 			tools = append(tools, map[string]any{"name": t.Name, "description": t.Description, "input_schema": schema})
 		}
-		req["tools"] = tools
 		if c.Last {
 			req["tool_choice"] = map[string]any{"type": "none"}
 		}
+	}
+	if webSearchMax > 0 {
+		tools = append(tools, map[string]any{"type": "web_search_20250305", "name": "web_search", "max_uses": webSearchMax})
+	}
+	if len(tools) > 0 {
+		req["tools"] = tools
 	}
 	req["system"] = system
 	return req, nil
@@ -412,10 +419,10 @@ var sampleCache = struct {
 }{m: map[string]*sampleAnswer{}}
 
 // sampleKey is what makes two calls the same: the artifact, the verb,
-// every turn, the tier, the model, the effort and the images.
+// every turn, the tier, the model, the effort, fast, webSearch and the images.
 func sampleKey(id string, c *sampleCall) string {
 	h := sha256.New()
-	b, _ := json.Marshal([]any{id, c.JSON, c.Messages, c.Tier, c.Model, c.Effort, c.Images})
+	b, _ := json.Marshal([]any{id, c.JSON, c.Messages, c.Tier, c.Model, c.Effort, c.Fast, c.WebSearch, c.Images})
 	h.Write(b)
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -548,6 +555,21 @@ func (s *Server) artifactSample(w http.ResponseWriter, r *http.Request) {
 	if !slices.Contains([]string{"low", "medium", "high"}, c.Effort) {
 		c.Effort = ""
 	}
+	if c.Fast != "off" && c.Fast != "auto" {
+		c.Fast = ""
+	}
+	webSearchMax := 0
+	if c.WebSearch {
+		if v := a.Version(n); v != nil {
+			if okWS, maxWS := v.Capabilities.SampleWebSearch(); okWS {
+				webSearchMax = maxWS
+			} else {
+				c.WebSearch = false
+			}
+		} else {
+			c.WebSearch = false
+		}
+	}
 	if len(c.Tools) > artifactSampleTools {
 		artifactAPIError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("a call offers at most %d tools", artifactSampleTools))
 		return
@@ -575,7 +597,7 @@ func (s *Server) artifactSample(w http.ResponseWriter, r *http.Request) {
 		artifactAPIError(w, http.StatusServiceUnavailable, "sampling_disabled", "magpie has no model to answer with: add a provider in magpie first")
 		return
 	}
-	req, e := sampleRequest(&c, model)
+	req, e := sampleRequest(&c, model, webSearchMax)
 	if e != nil {
 		artifactAPIError(w, e.status, e.code, e.msg)
 		return
@@ -632,7 +654,7 @@ func (s *Server) artifactSample(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		model = next
-		if req, e = sampleRequest(&c, model); e != nil {
+		if req, e = sampleRequest(&c, model, webSearchMax); e != nil {
 			artifactAPIError(w, e.status, e.code, e.msg)
 			return
 		}

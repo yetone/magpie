@@ -31,7 +31,7 @@ var artifactDictationPieces = newMinuteLimit(artifactDictationMost)
 // with the file name the vendor reads the format from.
 var artifactAudioTypes = map[string]string{"audio/webm": "speech.webm", "audio/ogg": "speech.ogg", "audio/mp4": "speech.mp4", "audio/wav": "speech.wav"}
 
-var dictationLang = lazyre.New(`^[a-z]{2}(-[A-Za-z]{2})?$`)
+var dictationLang = lazyre.New(`^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8}){0,4}$`)
 
 // artifactDictation is POST <page>/_api/dictation: a piece of recording
 // as the body (its Content-Type a browser recording's), the shell's token

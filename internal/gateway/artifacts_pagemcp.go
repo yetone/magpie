@@ -1,14 +1,19 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/artifact"
@@ -175,13 +180,15 @@ func (s *Server) artifactMCP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var man *artifact.MCPConfig
-	if v := a.Version(c.Version); v != nil {
+	v := a.Version(c.Version)
+	if v != nil {
 		man = v.Capabilities.MCP()
 	}
 	if man == nil {
 		artifactMCPError(w, http.StatusForbidden, "not_granted", "", "this version of the page doesn't declare mcp", nil)
 		return
 	}
+	hasFileArgs := v.Capabilities.Has("assets") || (v.Capabilities.Has("files") && v.FilesDir != "")
 	on := MCPHub != nil && MCPHub.On()
 	var ss []HubServer
 	if on {
@@ -209,6 +216,9 @@ func (s *Server) artifactMCP(w http.ResponseWriter, r *http.Request) {
 		// the manifest too: the shell asks the viewer about its servers,
 		// and lists one not asked about yet from it alone
 		res := map[string]any{"servers": out, "manifest": man.Servers}
+		if hasFileArgs {
+			res["fileArgs"] = true
+		}
 		if !on {
 			res["off"] = errHubOff
 		}
@@ -269,6 +279,18 @@ func (s *Server) artifactMCP(w http.ResponseWriter, r *http.Request) {
 	if input[0] != '{' {
 		artifactMCPError(w, http.StatusBadRequest, "bad_request", c.Server, "a tool's input is a JSON object", nil)
 		return
+	}
+	if bytes.Contains(input, []byte(`"$file"`)) {
+		resolved, code, msg := resolveMCPFileArgs(a, v, input)
+		if code != "" {
+			status := http.StatusBadRequest
+			if code == "capability_disabled" {
+				status = http.StatusForbidden
+			}
+			artifactMCPError(w, status, code, c.Server, msg, nil)
+			return
+		}
+		input = resolved
 	}
 	if !artifactMCPCalls.allow(a.ID) {
 		artifactMCPError(w, http.StatusTooManyRequests, "rate_limited", c.Server, fmt.Sprintf("a page makes at most %d MCP calls a minute", artifactMCPMost), map[string]any{"retryable": true, "retryAfterMs": 10000})
@@ -351,4 +373,160 @@ func (s *Server) pageTools(ctx context.Context, man *artifact.MCPConfig, ss []Hu
 		}
 	}
 	return out
+}
+
+const mcpFileArgMaxBytes = 10 << 20
+
+// resolveMCPFileArgs walks an MCP tool input JSON object and replaces any
+// {"$file": ...} markers with the resolved content of an artifact asset or
+// project file (when the artifact version declares assets or files).
+func resolveMCPFileArgs(a *artifact.Artifact, v *artifact.Version, raw json.RawMessage) (json.RawMessage, string, string) {
+	var parsed any
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return nil, "bad_request", "a tool's input isn't valid JSON"
+	}
+	hasAssets := v.Capabilities.Has("assets")
+	hasFiles := v.Capabilities.Has("files") && v.FilesDir != ""
+	var walk func(node any, depth int) (any, string, string)
+	walk = func(node any, depth int) (any, string, string) {
+		if depth > 64 {
+			return nil, "bad_request", "input nests too deep"
+		}
+		switch x := node.(type) {
+		case []any:
+			for i, item := range x {
+				nv, code, msg := walk(item, depth+1)
+				if code != "" {
+					return nil, code, msg
+				}
+				x[i] = nv
+			}
+			return x, "", ""
+		case map[string]any:
+			if len(x) == 1 {
+				if fv, ok := x["$file"]; ok {
+					if !hasAssets && !hasFiles {
+						return nil, "capability_disabled", "file arguments need assets or files declared on this artifact"
+					}
+					return loadMCPFileArg(a, v, hasAssets, hasFiles, fv)
+				}
+			}
+			for k, val := range x {
+				nv, code, msg := walk(val, depth+1)
+				if code != "" {
+					return nil, code, msg
+				}
+				x[k] = nv
+			}
+			return x, "", ""
+		}
+		return node, "", ""
+	}
+	out, code, msg := walk(parsed, 0)
+	if code != "" {
+		return nil, code, msg
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return nil, "bad_request", err.Error()
+	}
+	return b, "", ""
+}
+
+func loadMCPFileArg(a *artifact.Artifact, v *artifact.Version, hasAssets, hasFiles bool, fv any) (any, string, string) {
+	var assetID, relPath, encoding string
+	switch f := fv.(type) {
+	case string:
+		assetID = strings.TrimPrefix(f, artifact.BlobPath)
+	case map[string]any:
+		if s, ok := f["asset"].(string); ok {
+			assetID = strings.TrimPrefix(s, artifact.BlobPath)
+		}
+		if s, ok := f["assetId"].(string); ok && assetID == "" {
+			assetID = strings.TrimPrefix(s, artifact.BlobPath)
+		}
+		if s, ok := f["path"].(string); ok {
+			relPath = s
+		}
+		if s, ok := f["encoding"].(string); ok {
+			encoding = s
+		}
+	default:
+		return nil, "bad_request", "$file takes an asset id or {asset | path, encoding?}"
+	}
+	if (assetID == "") == (relPath == "") {
+		return nil, "bad_request", "$file takes either an asset id or a project file path"
+	}
+	if encoding != "" && encoding != "utf8" && encoding != "base64" && encoding != "dataUrl" {
+		return nil, "bad_request", "$file encoding is utf8, base64 or dataUrl"
+	}
+	var data []byte
+	var contentType string
+	if assetID != "" {
+		if !hasAssets {
+			return nil, "capability_disabled", "asset $file arguments require the assets capability"
+		}
+		p, meta, err := artifact.AssetFile(a.ID, assetID)
+		if err != nil {
+			return nil, "bad_request", "no such asset on this artifact"
+		}
+		if meta.Size > mcpFileArgMaxBytes {
+			return nil, "bad_request", fmt.Sprintf("asset is over %d MiB", mcpFileArgMaxBytes>>20)
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return nil, "upstream_error", "the asset couldn't be read"
+		}
+		data, contentType = b, meta.ContentType
+	} else {
+		if !hasFiles {
+			return nil, "capability_disabled", "project file $file arguments require the files capability"
+		}
+		clean, ok := filesPath(relPath)
+		if !ok || clean == "." || filesInGit(v.FilesDir, clean) {
+			return nil, "bad_request", "invalid project file path in $file"
+		}
+		root, err := os.OpenRoot(v.FilesDir)
+		if err != nil {
+			return nil, "bad_request", "the project folder isn't available"
+		}
+		defer root.Close()
+		f, err := root.Open(filepath.FromSlash(clean))
+		if err != nil {
+			return nil, "bad_request", "no such project file: " + relPath
+		}
+		defer f.Close()
+		fi, err := f.Stat()
+		if err != nil || !fi.Mode().IsRegular() {
+			return nil, "bad_request", "project path isn't a regular file: " + relPath
+		}
+		if fi.Size() > mcpFileArgMaxBytes {
+			return nil, "bad_request", fmt.Sprintf("project file is over %d MiB", mcpFileArgMaxBytes>>20)
+		}
+		b, err := io.ReadAll(io.LimitReader(f, mcpFileArgMaxBytes+1))
+		if err != nil || len(b) > mcpFileArgMaxBytes {
+			return nil, "bad_request", "project file couldn't be read"
+		}
+		data = b
+		contentType = artifactType(clean)
+	}
+	if encoding == "" {
+		if (strings.HasPrefix(contentType, "text/") || strings.HasPrefix(contentType, "application/json")) && utf8.Valid(data) && !bytes.ContainsRune(data, 0) {
+			encoding = "utf8"
+		} else {
+			encoding = "base64"
+		}
+	}
+	switch encoding {
+	case "utf8":
+		return string(data), "", ""
+	case "dataUrl":
+		ct, _, _ := strings.Cut(contentType, ";")
+		if ct == "" {
+			ct = "application/octet-stream"
+		}
+		return "data:" + ct + ";base64," + base64.StdEncoding.EncodeToString(data), "", ""
+	default:
+		return base64.StdEncoding.EncodeToString(data), "", ""
+	}
 }

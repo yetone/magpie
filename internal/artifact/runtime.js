@@ -1,6 +1,6 @@
 // The page runtime (docs/subsystems/artifacts.md, "Page runtime"): the
 // window.claude.use(name) a page written for claude.ai's artifact runtime
-// (contract 0.2.99) calls, served by magpie. It goes into the page's
+// (contract 0.2.110) calls, served by magpie. It goes into the page's
 // <head> ahead of the page's own scripts, with its config: the API it
 // calls, the token that names this artifact's page, the capabilities the
 // version declares, the viewer, who on this computer is the artifact's
@@ -8,6 +8,22 @@
 (function (C) {
   "use strict";
   if (window.claude && window.claude.use) return;
+  // -- theme sync ---------------------------------------------------------
+  var themeSet = false;
+  function applyTheme(t) {
+    var root = document.documentElement;
+    if (!root) return;
+    if (t === "light" || t === "dark") {
+      root.dataset.theme = t;
+      root.style.colorScheme = t;
+      themeSet = true;
+    } else if (themeSet) {
+      delete root.dataset.theme;
+      root.style.colorScheme = "";
+      themeSet = false;
+    }
+  }
+  applyTheme(C.theme);
   // a shared copy (usemagpie.ai) is served its data, its room and who is
   // viewing there, once the link's page hands it a session (adopt); every
   // other capability resolves null, as it does for a page's visitor that
@@ -474,13 +490,18 @@
     var color = uid ? colorOf(uid) : "#8E8E93";
     var owner = !C.shared || !!v.owner;
     me = freeze({ id: uid, name: C.shared && scoped("profile") ? v.name || "" : "", avatarUrl: avatar(color), color: color, email: null, isOwner: owner, canEdit: level >= LEVELS.admin });
-    can = { "data.write": level >= LEVELS.interact, "files.write": false, "assets.write": false, "people.add": false };
+    can = {
+      "data.write": level >= LEVELS.interact,
+      "files.write": !C.shared || level >= LEVELS.admin,
+      "assets.write": !C.shared || level >= LEVELS.admin,
+      "people.add": !C.shared || level >= LEVELS.admin,
+    };
     profileCache = new Map();
   }
   whoAmI();
-  function profile(id, name, guest) {
+  function profile(id, name, guest, roles) {
     var c = colorOf(id);
-    return freeze({ id: id, name: name || "", avatarUrl: avatar(c), color: c, email: null, isMe: id === uid, guest: !!guest, roles: null });
+    return freeze({ id: id, name: name || "", avatarUrl: avatar(c), color: c, email: null, isMe: id === uid, guest: !!guest, roles: roles !== undefined ? roles : null });
   }
   // the names of ids, as usemagpie.ai knows them; reads never reject
   function sharedProfiles(ids) {
@@ -509,19 +530,27 @@
     name: function () { return Promise.resolve(me.name); },
     avatarUrl: function () { return Promise.resolve(uid ? me.avatarUrl : null); },
     email: function () { return Promise.resolve(null); },
-    profiles: function (ids) {
+    profiles: function (ids, opts) {
       if (!C.caps.user) return Promise.resolve(freeze({}));
-      var list = [].concat(ids == null ? [] : ids).map(String);
+      var raw = typeof ids === "string" ? [ids] : Array.isArray(ids) ? ids : [];
+      var seen = {}, list = [];
+      for (var i = 0; i < raw.length; i++) {
+        var s = String(raw[i]);
+        if (!seen[s]) { seen[s] = true; list.push(s); }
+      }
+      if (!list.length) return Promise.resolve(freeze({}));
       if (C.shared) return sharedProfiles(list);
+      var wantRoles = !!(opts && typeof opts === "object" && opts.roles === true) && list.length <= 32;
       var out = {};
       list.forEach(function (id) {
-        if (!profileCache.has(id)) profileCache.set(id, profile(id, "", false));
-        out[id] = profileCache.get(id);
+        if (!profileCache.has(id)) profileCache.set(id, profile(id, "", false, null));
+        var p = profileCache.get(id);
+        out[id] = wantRoles && id === uid ? profile(id, p.name, p.guest, freeze(["owner"])) : p;
       });
       return Promise.resolve(freeze(out));
     },
     // hits always have a name, and no one here has one to give
-    search: function () { return Promise.resolve(freeze([])); },
+    search: function (query, opts) { return Promise.resolve(freeze([])); },
   });
 
   // -- artifact -----------------------------------------------------------
@@ -540,6 +569,8 @@
   }
   // {publish: false} on either name keeps the page from saving itself
   var mayPublish = [declared("artifact"), declared("self")].every(function (c) { return !c || c.publish !== false; });
+  var maySearch = [declared("artifact"), declared("self")].some(function (c) { return !!(c && c.search === true); });
+  var artifactKind = (declared("artifact") && declared("artifact").kind) || (declared("self") && declared("self").kind) || "";
   function bytes64(buf) {
     var u = new Uint8Array(buf), s = "";
     for (var i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
@@ -615,13 +646,14 @@
     if (e && e.code === "conflict") reload();
     throw e;
   }
-  var artifact = freeze({
+  var artifactNS = {
     publish: publish,
     edit: function () { return Promise.reject(artifactError("not_granted", "a page here changes itself with publish")); },
     sync: function (fn) {
-      if (!mayPublish) return Promise.reject(artifactError("not_granted", "the artifact declares artifact with publish: false"));
-      return Promise.resolve().then(function () { return typeof fn === "function" ? fn() : undefined; }).then(function () {
-        if (document.querySelector("artifact-sync, [artifact-sync]")) throw artifactError("invalid_content", "artifact-sync saves nothing: publish the page instead");
+      if (typeof fn !== "function") return Promise.reject(artifactError("transform_error", "sync takes a function"));
+      if (!mayPublish) return Promise.resolve().then(function () { return fn(); }).then(function () { throw artifactError("not_granted", "the artifact declares artifact with publish: false"); });
+      return Promise.resolve().then(function () { return fn(); }).then(function () {
+        if (artifactKind === "live_doc" || document.querySelector("artifact-sync, [artifact-sync]")) throw artifactError("invalid_content", "artifact-sync saves nothing: publish the page instead");
       });
     },
     metadata: function (refs) {
@@ -641,7 +673,32 @@
         return freeze(out);
       }, empty);
     },
-  });
+  };
+  if (maySearch) {
+    artifactNS.search = function (query, opts) {
+      var o = opts && typeof opts === "object" ? opts : {};
+      var type = o.type === "" || o.type == null ? undefined : o.type;
+      var cursor = o.cursor === "" || o.cursor == null ? undefined : o.cursor;
+      var fallback = freeze(cursor !== undefined ? { entries: freeze([]), cursor: cursor } : { entries: freeze([]) });
+      if (typeof query !== "string" || query.length > 100) return Promise.resolve(freeze({ entries: freeze([]) }));
+      if ((type !== undefined && typeof type !== "string") || (cursor !== undefined && typeof cursor !== "string")) return Promise.resolve(freeze({ entries: freeze([]) }));
+      var body = { t: C.token, query: query };
+      if (type !== undefined) body.type = type;
+      if (cursor !== undefined) body.cursor = cursor;
+      return post("search", body, artifactError, "upstream_error").then(function (j) {
+        var list = Array.isArray(j && j.entries) ? j.entries : [];
+        var entries = [];
+        for (var i = 0; i < list.length; i++) {
+          var e = list[i];
+          if (e && typeof e.id === "string" && e.id) entries.push(freeze({ id: e.id, title: typeof e.title === "string" ? e.title : "", type: typeof e.type === "string" && e.type ? e.type : null }));
+        }
+        var out = { entries: freeze(entries) };
+        if (typeof j.cursor === "string" && j.cursor) out.cursor = j.cursor;
+        return freeze(out);
+      }, function () { return fallback; });
+    };
+  }
+  var artifact = freeze(artifactNS);
   if (served.artifact) {
     // claude.ai's elements for a sync no page here uses take no box
     var css = document.createElement("style");
@@ -681,9 +738,21 @@
         });
     },
     list: function () {
-      return post("assets", { t: C.token, op: "list" }, assetsError, "upstream_error").then(function (j) {
-        return deepFreeze({ assets: j.assets || [], usage: j.usage });
-      });
+      var all = [];
+      function page(cursor, depth) {
+        var body = { t: C.token, op: "list" };
+        if (cursor) body.cursor = cursor;
+        return post("assets", body, assetsError, "upstream_error").then(function (j) {
+          var items = Array.isArray(j && j.assets) ? j.assets : [];
+          for (var i = 0; i < items.length; i++) all.push(items[i]);
+          if (typeof j.next === "string" && j.next) {
+            if (depth + 1 >= 16) throw assetsError("upstream_error", "asset listing did not terminate");
+            return page(j.next, depth + 1);
+          }
+          return deepFreeze({ assets: all, usage: j.usage });
+        });
+      }
+      return page("", 0);
     },
     delete: function (ref) {
       if (typeof ref !== "string" || !ref) return Promise.reject(assetsError("invalid_request", "delete takes an asset's id or its url"));
@@ -736,6 +805,15 @@
   var sampleTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
   var sampleTiers = ["default", "complex", "quick"];
   var sampleImages = !!(C.caps.sample && C.caps.sample.images);
+  var sampleWebSearch = (function () {
+    var ws = C.caps.sample && C.caps.sample.webSearch;
+    if (ws === true) return 5;
+    if (ws && typeof ws === "object" && !Array.isArray(ws)) {
+      var n = ws.maxSearches === undefined ? 5 : Number(ws.maxSearches);
+      if (Math.floor(n) === n && n >= 1 && n <= 20) return n;
+    }
+    return null;
+  })();
   function sampleErr(code, message, text, extra) {
     var e = { code: code, message: message || code };
     if (text) e.text = text;
@@ -790,6 +868,14 @@
     if (o.effort !== undefined) {
       if (["low", "medium", "high"].indexOf(o.effort) >= 0) out.body.effort = o.effort;
       else console.warn("claude.use(\"sample\"): effort is low, medium or high; " + JSON.stringify(o.effort) + " is left out");
+    }
+    if (o.fast !== undefined) {
+      if (o.fast === false) out.body.fast = "off";
+      else if (o.fast !== "auto") console.warn('claude.use("sample"): fast is "auto" or false; ignored');
+    }
+    if (o.webSearch !== undefined) {
+      if (o.webSearch === true && sampleWebSearch !== null) out.body.webSearch = true;
+      else if (o.webSearch) console.warn('claude.use("sample"): webSearch ignored' + (sampleWebSearch !== null ? "" : " (not declared)"));
     }
     if (o.tools !== undefined) {
       if (!Array.isArray(o.tools)) throw sampleErr("invalid_request", "tools is a list");
@@ -1032,10 +1118,12 @@
     });
   }
   var sample = function (input, opts) { return runSample(input, opts, false); };
+  sample.sample = sample;
   sample.json = function (input, opts) { return runSample(input, opts, true); };
   sample.limits = function () {
     var l = { maxPromptBytes: sampleLim.prompt, tools: freeze({ maxCount: sampleLim.tools }), modelTiers: freeze(sampleTiers.slice()) };
     if (sampleImages) l.images = freeze({ maxCount: sampleLim.images, maxInputBytes: sampleLim.imageInput, mediaTypes: freeze(sampleTypes.slice()) });
+    if (sampleWebSearch !== null) l.webSearch = freeze({ maxSearches: sampleWebSearch });
     return Promise.resolve(freeze(l));
   };
   freeze(sample);
@@ -1048,6 +1136,134 @@
   var SH = "artifact-shell", framed = !C.shared && !!C.origin && window.parent !== window;
   var shellUp = false, shellWait = [], cmode = false, cpins = [], cstyle = null, creq = 0, cwait = {};
   var askers = [], asking = {};
+  // -- hot reload state & scroll/focus handoff ----------------------------
+  var SECRET_TYPES = { password: 1, hidden: 1, file: 1 };
+  var SECRET_AUTO = /(^|\s)(cc-|one-time-code|current-password|new-password)/i;
+  function isSecretInput(el) {
+    if (!el || el.tagName !== "INPUT") return false;
+    if (SECRET_TYPES[String(el.type || "").toLowerCase()]) return true;
+    var ac = (el.getAttribute("autocomplete") || "") + " " + (el.autocomplete || "");
+    if (SECRET_AUTO.test(ac)) return true;
+    try { if (el.matches(":autofill") || el.matches(":-webkit-autofill")) return true; } catch (e) {}
+    return false;
+  }
+  function captureScrollFocus() {
+    var scroll = { x: window.scrollX || 0, y: window.scrollY || 0 };
+    var focus = null;
+    try {
+      var ae = document.activeElement;
+      if (ae && ae.nodeType === 1 && ae !== document.body && ae !== document.documentElement && ae.isConnected && !isSecretInput(ae)) {
+        focus = { path: pathOf(ae) };
+        if (ae.tagName === "TEXTAREA" || ae.tagName === "INPUT") {
+          try {
+            if (typeof ae.selectionStart === "number") focus.start = ae.selectionStart;
+            if (typeof ae.selectionEnd === "number") focus.end = ae.selectionEnd;
+          } catch (e) {}
+        }
+      }
+    } catch (e) {}
+    return { scroll: scroll, focus: focus };
+  }
+  function restoreScrollFocus(scroll, focus) {
+    var apply = function () {
+      try {
+        if (scroll && (scroll.x || scroll.y) && !location.hash) {
+          window.scrollTo({ left: Number(scroll.x) || 0, top: Number(scroll.y) || 0, behavior: "instant" });
+        }
+      } catch (e) {}
+      try {
+        if (focus && typeof focus.path === "string") {
+          var el = find(focus.path);
+          if (el && !isSecretInput(el) && typeof el.focus === "function") {
+            el.focus({ preventScroll: true });
+            if (typeof focus.start === "number" && typeof el.setSelectionRange === "function") {
+              try { el.setSelectionRange(focus.start, typeof focus.end === "number" ? focus.end : focus.start); } catch (e) {}
+            }
+          }
+        }
+      } catch (e) {}
+    };
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", function () { apply(); requestAnimationFrame(apply); }, { once: true });
+    } else {
+      apply();
+      requestAnimationFrame(apply);
+    }
+  }
+  var hotData = {}, hotFrom = null, hotGen = 0, hotRestored = false, hotReadyRan = false;
+  var hotAC = new AbortController(), hotSnapFn = null, hotReadyFn = null, hotAcceptFn = null;
+  var HOT_RESTART = freeze({ restart: true });
+  function runHotReady() {
+    if (!hotReadyFn || !hotRestored || hotReadyRan) return;
+    hotReadyRan = true;
+    var fn = hotReadyFn, data = hotData;
+    Promise.resolve().then(function () { fn(data); }).catch(function (e) { fail(null, e); });
+  }
+  function handleHotSnapshot(d) {
+    try { hotAC.abort(); } catch (e) {}
+    var sf = captureScrollFocus();
+    var gen = d.gen | 0;
+    var finish = function (handoff, data) {
+      toShell({ type: "hot-snapshotted", gen: gen, handoff: handoff, data: data, scroll: sf.scroll, focus: sf.focus });
+    };
+    if (!hotSnapFn) return finish("empty", {});
+    var done = false;
+    var ms = typeof d.timeoutMs === "number" && d.timeoutMs >= 0 ? Math.min(d.timeoutMs, 10000) : 800;
+    var timer = setTimeout(function () { if (!done) { done = true; finish("snapshot_timeout", {}); } }, ms);
+    var ctx = freeze({ handoff: d.handoff !== false, timeoutMs: ms, deadline: freeze({ until: null, now: false }) });
+    Promise.resolve().then(function () { return hotSnapFn(ctx); }).then(function (val) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      var str;
+      try { str = JSON.stringify(val); } catch (e) { return finish("unclonable", {}); }
+      if (typeof str !== "string") return finish("unclonable", {});
+      if (new TextEncoder().encode(str).length > 262144) return finish("oversize", {});
+      finish("ok", JSON.parse(str));
+    }, function () {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      finish("snapshot_error", {});
+    });
+  }
+  function handleHotUpdate(d) {
+    if (!hotAcceptFn) return toShell({ type: "hot-verdict", id: d.id, verdict: "restart" });
+    var chosen = null, closed = false, done = false;
+    var pick = function (v) { if (closed || chosen !== null) return false; chosen = v; return true; };
+    var u = freeze({
+      from: freeze(d.from || { ver: String(version), seq: version }),
+      to: freeze(d.to || { ver: String(version), seq: version }),
+      changed: Array.isArray(d.changed) ? freeze(d.changed) : null,
+      required: d.required || "hot-restart",
+      deadline: freeze(d.deadline || { until: null, now: false }),
+      adopt: function () { if (pick("adopt") && d.required !== "none") chosen = "restart"; },
+      defer: function () { pick("defer"); return HOT_RESTART; },
+      restart: function () { pick("restart"); return HOT_RESTART; },
+    });
+    var send = function (how) {
+      if (done) return;
+      done = true;
+      closed = true;
+      clearTimeout(timer);
+      var v = how === "threw" || chosen === null || chosen === "restart" ? "restart" : chosen === "adopt" ? "applied" : "deferred";
+      toShell({ type: "hot-verdict", id: d.id, verdict: v });
+    };
+    var timer = setTimeout(function () { send("timeout"); }, typeof d.verdictTimeoutMs === "number" ? d.verdictTimeoutMs : 1500);
+    Promise.resolve().then(function () { return hotAcceptFn(u); }).then(function () { send("settled"); }, function () { send("threw"); });
+  }
+  var hot = freeze({
+    get data() { return hotData; },
+    get from() { return hotFrom; },
+    get gen() { return hotGen; },
+    signal: hotAC.signal,
+    snapshot: function (fn) { if (typeof fn === "function") hotSnapFn = fn; },
+    ready: function (fn) { if (typeof fn === "function" && !hotReadyFn) { hotReadyFn = fn; runHotReady(); } },
+    accept: function (fn) { if (typeof fn === "function") hotAcceptFn = fn; },
+    restart: function (o) {
+      toShell({ type: "hot-restart", note: o && typeof o.note === "string" ? o.note : undefined, required: o && o.required === "hard-reload" ? "hard-reload" : undefined });
+    },
+  });
   function toShell(m) {
     if (!framed) return;
     m.magpie = SH;
@@ -1120,8 +1336,17 @@
       toShell({ type: "placed", map: map });
     });
   }
-  function setCMode(on) {
+  function setCMode(on, byKey) {
+    var changed = cmode !== on;
     cmode = on;
+    if (ca) {
+      if (cstyle) { cstyle.remove(); cstyle = null; }
+      if (changed) {
+        try { byKey !== undefined ? ca.mode(on, { byKey: !!byKey }) : ca.mode(on); } catch (e) { fail(null, e); }
+      }
+      if (on && caPlacedMap) caSendPlaced();
+      return;
+    }
     if (on && !cstyle) {
       cstyle = document.createElement("style");
       cstyle.textContent = "*{cursor:crosshair!important}[data-uncommentable],[data-uncommentable] *{cursor:default!important}";
@@ -1142,19 +1367,71 @@
           if (d.grants && typeof d.grants.files === "string") fgrant = d.grants.files;
           if (d.grants && typeof d.grants.comments === "string") cgrant = d.grants.comments;
           if (d.grants) mGrants(d.grants.mcp);
+          if (typeof d.theme === "string") applyTheme(d.theme);
           shellUp = true;
           shellWait.splice(0).forEach(function (f) { f(true); });
           break;
+        case "theme":
+          if (typeof d.theme === "string") applyTheme(d.theme);
+          break;
+        case "hot-snapshot":
+          handleHotSnapshot(d);
+          break;
+        case "hot-update":
+          handleHotUpdate(d);
+          break;
+        case "hot-restore":
+          hotGen = d.gen | 0;
+          hotFrom = d.from && typeof d.from === "object" ? freeze(Object.assign({}, d.from)) : null;
+          hotData = d.data && typeof d.data === "object" ? d.data : {};
+          hotRestored = true;
+          runHotReady();
+          restoreScrollFocus(d.scroll, d.focus);
+          break;
         case "mode":
-          setCMode(!!d.on);
+          caAreas = !!d.on && !!d.areas;
+          setCMode(!!d.on, d.byKey);
           break;
         case "pins":
           cpins = Array.isArray(d.list) ? d.list.slice(0, 500) : [];
-          place();
+          if (!ca) place();
           break;
         case "reveal":
           var el = find(d.path);
           if (el && el.scrollIntoView) el.scrollIntoView({ block: "center", behavior: "smooth" });
+          break;
+        case "ca-threads":
+          caThreads = Array.isArray(d.threads) ? d.threads : [];
+          if (ca && ca.threads) try { ca.threads(caThreads.map(function (x) { return Object.assign({}, x); })); } catch (e) { fail(null, e); }
+          break;
+        case "ca-composing":
+          caComposing = !!d.on;
+          if (ca && ca.composing) try { ca.composing(caComposing); } catch (e) { fail(null, e); }
+          break;
+        case "ca-claude":
+          if (ca && ca.claude && d.info) try { ca.claude(d.info); } catch (e) { fail(null, e); }
+          break;
+        case "ca-reveal":
+          if (ca && ca.reveal && typeof d.id === "string") try { ca.reveal(d.id); } catch (e) { fail(null, e); }
+          break;
+        case "ca-move":
+          if (ca && ca.move && typeof d.id === "string") {
+            Promise.resolve().then(function () { return ca.move(d.id, { x: Number(d.x) + (window.scrollX || 0), y: Number(d.y) + (window.scrollY || 0) }); }).then(function (r) {
+              if (!r || typeof r !== "object" || typeof r.anchor !== "string") return toShell({ type: "ca-moved", n: d.n, id: d.id, refused: true });
+              toShell({ type: "ca-moved", n: d.n, id: d.id, anchor: r.anchor, label: r.label, detail: r.detail });
+            }, function () { toShell({ type: "ca-moved", n: d.n, id: d.id, refused: true }); });
+          } else {
+            toShell({ type: "ca-moved", n: d.n, id: d.id, refused: true });
+          }
+          break;
+        case "ca-ui":
+          if (cui) {
+            cuiState = d.state || { comments: {}, composer: null };
+            try { cui.change(cuiSnapshot()); } catch (e) { fail(null, e); }
+          }
+          break;
+        case "ca-ui-done":
+          if (cwait[d.req]) cwait[d.req](d);
           break;
         case "composed":
           if (cwait[d.req]) cwait[d.req](d);
@@ -1168,6 +1445,9 @@
         case "ask":
           askListeners(d);
           break;
+        case "export-request":
+          if (typeof d.request === "string" && d.request) exportReqs.add(d.request);
+          break;
         case "saved":
           if (swait[d.req]) swait[d.req](d);
           break;
@@ -1176,6 +1456,12 @@
           break;
         case "tts-stop":
           if (reading) viewerStop();
+          break;
+        case "tts-sound":
+          ttsSoundUpdate(!!d.drawn, !!d.on);
+          break;
+        case "tts-sound-done":
+          if (twait[d.req]) twait[d.req](d);
           break;
         case "dict-state":
           dictState(d);
@@ -1202,6 +1488,19 @@
         case "files-done":
           if (fwait[d.req]) fwait[d.req](d);
           break;
+        case "room-can-sent":
+        case "room-sent":
+          if (rwait[d.req]) rwait[d.req](d);
+          break;
+        case "room-send-status":
+          roomSendStatus(d);
+          break;
+        case "room-follow":
+          if (followCmd) followCmd("follow", d.peer);
+          break;
+        case "room-follow-stop":
+          if (followCmd) followCmd("stop");
+          break;
         case "abort":
           if (asking[d.id]) asking[d.id].abort();
           break;
@@ -1209,13 +1508,13 @@
     });
     // comment mode: a click on the page is a comment there, not the page's
     var swallow = function (e) {
-      if (!cmode || !e.isTrusted) return;
+      if (!cmode || ca || !e.isTrusted) return;
       e.preventDefault();
       e.stopImmediatePropagation();
     };
     ["pointerdown", "mousedown", "pointerup", "mouseup", "dblclick", "auxclick", "submit"].forEach(function (k) { window.addEventListener(k, swallow, true); });
     window.addEventListener("click", function (e) {
-      if (!cmode || !e.isTrusted) return;
+      if (!cmode || ca || !e.isTrusted) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       var tgt = targetOf(e.target);
@@ -1224,7 +1523,7 @@
     }, true);
     var hovered = null;
     window.addEventListener("mousemove", function (e) {
-      if (!cmode) return;
+      if (!cmode || ca) return;
       var tgt = targetOf(e.target);
       if (tgt === hovered) return;
       hovered = tgt;
@@ -1234,8 +1533,8 @@
     window.addEventListener("keydown", function (e) {
       if (e.key === "Escape" && (cmode || Object.keys(swait).length || dstate === "starting" || Object.keys(pwait).length || Object.keys(mwait).some(function (k) { return mwait[k].asks; }))) toShell({ type: "escape" });
     }, true);
-    window.addEventListener("scroll", function () { if (cpins.length) place(); if (cmode && hovered) { hovered = null; toShell({ type: "hover", rect: null }); } }, true);
-    window.addEventListener("resize", function () { if (cpins.length) place(); });
+    window.addEventListener("scroll", function () { if (ca && caPlacedMap) caSchedulePlaced(); else if (cpins.length) place(); if (cmode && !ca && hovered) { hovered = null; toShell({ type: "hover", rect: null }); } }, true);
+    window.addEventListener("resize", function () { if (ca && caPlacedMap) caSchedulePlaced(); else if (cpins.length) place(); });
     var hello = function () {
       toShell({ type: "hello", follows: follows });
       if (typeof MutationObserver === "function") {
@@ -1384,15 +1683,227 @@
       return cwrite("delete", { thread: String(id) }).then(function () {});
     };
   }
+  var ca = null, caThreads = [], caComposing = false, caAreas = false, caPlacedMap = null, caPlacedRAF = false, caZoom, caFrames = [];
+  var cui = null, cuiState = { comments: {}, composer: null }, cuiAt = new Map(), cuiLit = new Set(), cuiCompAt = null;
+  function caSendPlaced() {
+    if (!ca || !caPlacedMap) return;
+    var map = {};
+    Object.keys(caPlacedMap).forEach(function (k) {
+      var pt = caPlacedMap[k];
+      map[k] = pt ? { x: pt.x - (window.scrollX || 0), y: pt.y - (window.scrollY || 0) } : null;
+    });
+    var msg = { type: "ca-placed", map: map };
+    if (caZoom !== undefined && !cui) msg.zoom = caZoom;
+    if (caFrames.length && !cui) msg.frames = caFrames.map(function (f) { return Object.assign({}, f, { x: f.x - (window.scrollX || 0), y: f.y - (window.scrollY || 0) }); });
+    toShell(msg);
+  }
+  function caSchedulePlaced() {
+    if (caPlacedRAF) return;
+    caPlacedRAF = true;
+    requestAnimationFrame(function () { caPlacedRAF = false; caSendPlaced(); });
+  }
+  function caDomAnchor(el, ev) {
+    if (!el || el.nodeType !== 1 || !el.isConnected) throw new TypeError("domAnchor takes an Element in the document");
+    var p = pathOf(el), r = el.getBoundingClientRect();
+    var hasEv = ev && typeof ev === "object" && typeof ev.clientX === "number" && typeof ev.clientY === "number";
+    var cx = hasEv ? ev.clientX : (r.left + r.right) / 2;
+    var cy = hasEv ? ev.clientY : (r.top + r.bottom) / 2;
+    return [p, { x: cx + (window.scrollX || 0), y: cy + (window.scrollY || 0) }];
+  }
+  function caPointOf(target) {
+    if (target && target.nodeType === 1) {
+      if (!target.isConnected) return null;
+      if (target.closest("[data-uncommentable]")) return { excluded: true };
+      var r = target.getBoundingClientRect();
+      return { vx: (r.left + r.right) / 2, vy: (r.top + r.bottom) / 2, el: target };
+    }
+    if (target && typeof target === "object" && typeof target.x === "number" && typeof target.y === "number" && isFinite(target.x) && isFinite(target.y)) {
+      return { vx: target.x - (window.scrollX || 0), vy: target.y - (window.scrollY || 0) };
+    }
+    return null;
+  }
+  function caValidName(name) {
+    return typeof name === "string" && name.length > 0 && new TextEncoder().encode(name).length <= 256 && !/[\u0000-\u001f\u007f\u200b\ufeff]/.test(name);
+  }
+  function cuiSnapshot() {
+    var commentsOut = {};
+    var src = (cuiState && cuiState.comments) || {};
+    Object.keys(src).forEach(function (id) {
+      var item = Object.assign({}, src[id]);
+      if (cuiAt.has(id)) item.at = Object.assign({}, cuiAt.get(id));
+      if (cuiLit.has(id)) item.hovered = true;
+      commentsOut[id] = item;
+    });
+    var comp = cuiState && cuiState.composer ? Object.assign({}, cuiState.composer) : null;
+    if (comp && cuiCompAt && cuiCompAt.anchor === comp.anchor && cuiCompAt.at) comp.at = Object.assign({}, cuiCompAt.at);
+    return { comments: commentsOut, composer: comp };
+  }
+  function cuiSyncPlaced() {
+    var map = {};
+    cuiAt.forEach(function (pt, id) { map[id] = pt; });
+    if (cuiCompAt && cuiCompAt.at) map.composer = cuiCompAt.at;
+    caPlacedMap = map;
+    caSchedulePlaced();
+  }
   if (cdecl.customAnchors) {
-    comments.customAnchors = function () { return Promise.reject(cErr("capability_disabled", "custom anchors aren't served here yet: the shell anchors comments to elements")); };
+    comments.customAnchors = function (handlers) {
+      if (!handlers || typeof handlers !== "object" || typeof handlers.mode !== "function" || typeof handlers.threads !== "function" || typeof handlers.reveal !== "function" ||
+        (handlers.composing !== undefined && typeof handlers.composing !== "function") ||
+        (handlers.drafts !== undefined && typeof handlers.drafts !== "function") ||
+        (handlers.claude !== undefined && typeof handlers.claude !== "function") ||
+        (handlers.posted !== undefined && typeof handlers.posted !== "function") ||
+        (handlers.move !== undefined && typeof handlers.move !== "function") ||
+        (handlers.hotkey !== undefined && typeof handlers.hotkey !== "boolean") ||
+        (handlers.pinsOutsideMode !== undefined && typeof handlers.pinsOutsideMode !== "boolean")) {
+        return Promise.reject(cErr("invalid", "customAnchors takes {mode, threads, reveal} callbacks"));
+      }
+      if (ca) return Promise.reject(cErr("invalid", "a customAnchors or ui registration is already live - release() it first"));
+      var reg = {
+        mode: handlers.mode, threads: handlers.threads, reveal: handlers.reveal,
+        composing: handlers.composing, drafts: handlers.drafts, claude: handlers.claude,
+        posted: handlers.posted, move: handlers.move,
+      };
+      ca = reg;
+      if (cstyle) { cstyle.remove(); cstyle = null; }
+      toShell({
+        type: "ca-reg", on: true,
+        claude: !!reg.claude, drafts: !!reg.drafts, posted: !!reg.posted, move: !!reg.move,
+        hotkey: !!handlers.hotkey, pinsOutsideMode: !!handlers.pinsOutsideMode,
+      });
+      var alive = function () { return ca === reg; };
+      Promise.resolve().then(function () {
+        if (!alive()) return;
+        if (cmode) try { reg.mode(true); } catch (e) { fail(null, e); }
+        if (caComposing && reg.composing) try { reg.composing(true); } catch (e) { fail(null, e); }
+      });
+      var handle = {
+        compose: function (anchorName, target, opts) {
+          if (!alive()) return Promise.reject(cErr("invalid", "this customAnchors registration was released"));
+          if (!caValidName(anchorName)) return Promise.reject(cErr("invalid", "compose takes a non-empty anchor name of at most 256 bytes"));
+          var pt = caPointOf(target);
+          if (!pt) return Promise.reject(cErr("invalid", "compose takes an Element or a {x, y} point in document CSS px"));
+          if (pt.excluded) return Promise.resolve(freeze({ opened: false }));
+          var o = opts && typeof opts === "object" ? opts : {};
+          var anc = pt.el ? { path: pathOf(pt.el), x: 0.5, y: 0.5, name: anchorName } : { name: anchorName, x: 0.5, y: 0.5 };
+          return shellAsk({
+            type: "ca-compose", anchor: anc, at: { x: pt.vx, y: pt.vy },
+            label: typeof o.label === "string" ? o.label : "",
+            detail: typeof o.detail === "string" ? o.detail : "",
+            area: !!o.area,
+          }).then(function (d) { return freeze({ opened: !!d.opened }); });
+        },
+        open: function (id, target) {
+          if (!alive()) return Promise.reject(cErr("invalid", "this customAnchors registration was released"));
+          if (typeof id !== "string" || !id || id.length > 256) return Promise.reject(cErr("invalid", "open takes a thread id"));
+          var pt = caPointOf(target);
+          if (!pt || pt.excluded) return Promise.reject(cErr("invalid", "open takes an Element or a {x, y} point in document CSS px"));
+          toShell({ type: "ca-open", id: id, at: { x: pt.vx, y: pt.vy } });
+          return Promise.resolve();
+        },
+        placed: function (map, opts) {
+          if (!alive() || !map || typeof map !== "object") return;
+          var next = {};
+          Object.keys(map).forEach(function (k) {
+            if (!k || k.length > 256) return;
+            var pt = map[k];
+            if (pt === null && k === "composer") { next[k] = null; return; }
+            if (pt && typeof pt === "object" && typeof pt.x === "number" && typeof pt.y === "number" && isFinite(pt.x) && isFinite(pt.y)) {
+              next[k] = { x: pt.x, y: pt.y };
+            }
+          });
+          caZoom = opts && typeof opts.zoom === "number" && opts.zoom > 0 ? opts.zoom : undefined;
+          caFrames = opts && Array.isArray(opts.frames) ? opts.frames.slice(0, 256) : [];
+          caPlacedMap = next;
+          caSchedulePlaced();
+        },
+        domAnchor: caDomAnchor,
+        enterMode: function () { if (alive() && !cmode) toShell({ type: "ca-enter" }); },
+        exitMode: function () { if (alive() && cmode) toShell({ type: "ca-exit" }); },
+        openClaude: function (id) { if (alive() && typeof id === "string" && id && id.length <= 256) toShell({ type: "ca-claude-open", id: id }); },
+        stopClaude: function (id, opts) { if (alive() && typeof id === "string" && id && id.length <= 256) toShell({ type: "ca-claude-stop", id: id, keep: !!(opts && opts.keep) }); },
+        release: function () {
+          if (!alive()) return;
+          ca = null; caThreads = []; caPlacedMap = null;
+          toShell({ type: "ca-reg", on: false });
+        },
+        get areas() { return alive() && caAreas; },
+      };
+      return Promise.resolve(handle);
+    };
+    comments.ui = function (handlers) {
+      if (!handlers || typeof handlers !== "object" || typeof handlers.change !== "function" || (handlers.move !== undefined && typeof handlers.move !== "function")) {
+        return Promise.reject(cErr("invalid", "ui takes {change, move?}"));
+      }
+      if (ca) return Promise.reject(cErr("invalid", "a customAnchors or ui registration is already live - release() it first"));
+      var noop = function () {};
+      var reg = { mode: noop, threads: noop, reveal: noop, move: handlers.move };
+      ca = reg;
+      cui = { change: handlers.change };
+      cuiState = { comments: {}, composer: null };
+      cuiAt = new Map(); cuiLit = new Set(); cuiCompAt = null;
+      toShell({ type: "ca-reg", on: true, ui: true, move: !!handlers.move });
+      var alive = function () { return ca === reg; };
+      return Promise.resolve({
+        set: function (patch) {
+          if (!alive()) return Promise.reject(cErr("invalid", "this ui registration was released"));
+          if (!patch || typeof patch !== "object") return Promise.reject(cErr("invalid", "set takes {comments?, composer?}"));
+          var wire = {};
+          if (patch.comments && typeof patch.comments === "object") {
+            var wc = {};
+            Object.keys(patch.comments).forEach(function (id) {
+              var it = patch.comments[id];
+              if (!it || typeof it !== "object") return;
+              if (it.at === null) cuiAt.delete(id);
+              else if (it.at && typeof it.at.x === "number" && typeof it.at.y === "number") cuiAt.set(id, { x: it.at.x, y: it.at.y });
+              if (typeof it.hovered === "boolean") { if (it.hovered) cuiLit.add(id); else cuiLit.delete(id); }
+              if (it.display !== undefined) wc[id] = { display: it.display };
+            });
+            if (Object.keys(wc).length) wire.comments = wc;
+          }
+          if (patch.composer === null) {
+            wire.composer = null;
+            cuiCompAt = null;
+          } else if (patch.composer && typeof patch.composer === "object") {
+            if (!caValidName(patch.composer.anchor) || typeof patch.composer.sendToClaude !== "boolean") {
+              return Promise.reject(cErr("invalid", "composer takes {anchor, sendToClaude, at?, label?, detail?, area?} or null"));
+            }
+            var pt = patch.composer.at ? { x: patch.composer.at.x, y: patch.composer.at.y } : null;
+            cuiCompAt = { anchor: patch.composer.anchor, at: pt };
+            wire.composer = {
+              anchor: { name: patch.composer.anchor, x: 0.5, y: 0.5 },
+              at: pt ? { x: pt.x - (window.scrollX || 0), y: pt.y - (window.scrollY || 0) } : undefined,
+              label: patch.composer.label || "", detail: patch.composer.detail || "",
+              sendToClaude: patch.composer.sendToClaude,
+            };
+          }
+          cuiSyncPlaced();
+          if (!Object.keys(wire).length) return Promise.resolve(cuiSnapshot());
+          return shellAsk({ type: "ca-ui-set", patch: wire }).then(function (d) {
+            if (d.error) throw cErr(d.error.code || "upstream_error", d.error.message);
+            if (d.state) cuiState = d.state;
+            return cuiSnapshot();
+          });
+        },
+        focus: function (id, on) {
+          if (!alive()) return Promise.reject(cErr("invalid", "this ui registration was released"));
+          if (typeof id !== "string" || !id || (on !== "card" && on !== "reply")) return Promise.reject(cErr("invalid", 'focus takes (id, "card" | "reply")'));
+          return shellAsk({ type: "ca-ui-set", patch: { focus: { id: id, on: on } } }).then(function (d) { return !!(d && d.landed); });
+        },
+        domAnchor: caDomAnchor,
+        release: function () {
+          if (!alive()) return;
+          ca = null; cui = null; caPlacedMap = null; cuiAt.clear(); cuiLit.clear(); cuiCompAt = null;
+          toShell({ type: "ca-reg", on: false });
+        },
+      });
+    };
   }
   freeze(comments);
 
   // -- downloads ----------------------------------------------------------
   // the page offers a file; the shell asks the viewer, at magpie's origin,
   // and saves it only when they accept. The page never downloads itself.
-  var swait = {}, sreq = 0;
+  var swait = {}, sreq = 0, exportReqs = new Set();
   function sErr(code, message) {
     var e = new Error(message || code);
     e.name = "DownloadsError";
@@ -1400,7 +1911,7 @@
     return e;
   }
   var dTypes = { gif: "image/gif", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime", txt: "text/plain;charset=utf-8", json: "application/json", md: "text/markdown;charset=utf-8",
-    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", epub: "application/epub+zip", csv: "text/csv;charset=utf-8", ttf: "font/ttf", html: "text/html;charset=utf-8", svg: "image/svg+xml", pdf: "application/pdf",
+    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", epub: "application/epub+zip", csv: "text/csv;charset=utf-8", ics: "text/calendar;charset=utf-8", ttf: "font/ttf", html: "text/html;charset=utf-8", svg: "image/svg+xml", pdf: "application/pdf",
     xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", zip: "application/zip", fig: "application/octet-stream" };
   // the name as the viewer is shown it: no invisible characters or path,
   // one space for a run of them, at most 240 bytes of UTF-8
@@ -1418,7 +1929,12 @@
   var downloads = freeze({
     save: function (o) {
       if (!o || typeof o !== "object") return Promise.reject(sErr("bad_request", "save takes {filename, data}"));
-      if (o.request !== undefined) return Promise.reject(sErr("request_unknown", "no export was asked of this page"));
+      var reqId;
+      if (o.request !== undefined) {
+        if (typeof o.request !== "string" || !o.request || o.request.length > 64) return Promise.reject(sErr("bad_request", "request must be a non-empty string of at most 64 characters"));
+        if (!exportReqs.has(o.request)) return Promise.reject(sErr("request_unknown", "no export was asked of this page"));
+        reqId = o.request;
+      }
       if (typeof o.filename !== "string" || o.filename.length > 512) return Promise.reject(sErr("bad_request", "filename is a string of at most 512 characters"));
       var name = cleanName(o.filename), dot = name.lastIndexOf("."), ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
       if (!ext || !dTypes[ext]) return Promise.reject(sErr("rejected_extension", "the extension is one of " + Object.keys(dTypes).join(" ")));
@@ -1436,6 +1952,7 @@
       if (blob.size > 64 << 20) return Promise.reject(sErr("too_large", "a file is at most 64 MiB"));
       return whenShell().then(function (up) {
         if (!up) throw sErr("unavailable", "files are saved from magpie's viewer: open the page in its own tab");
+        if (reqId) exportReqs.delete(reqId);
         var req = ++sreq;
         return new Promise(function (res, rej) {
           swait[req] = function (a) {
@@ -1443,7 +1960,9 @@
             if (a.status === "saved") res(freeze({ status: "saved" }));
             else rej(sErr(a.error || "declined", a.error === "rate_limited" ? "another file is waiting for the viewer" : "the viewer didn't save it"));
           };
-          toShell({ type: "save", req: req, filename: name, size: blob.size, blob: blob });
+          var msg = { type: "save", req: req, filename: name, size: blob.size, blob: blob };
+          if (reqId) msg.request = reqId;
+          toShell(msg);
         });
       });
     },
@@ -1454,8 +1973,14 @@
   // magpie for each line's audio, and it plays here, in the frame the
   // viewer clicked in. The shell draws the Stop; Escape here stops too.
   var VOICES = ["buttery", "airy", "glassy", "rounded"];
+  var TTS_LANGS = freeze(["en", "zh", "ja", "ko", "es", "fr", "de", "it", "pt", "ru", "ar", "hi", "nl", "pl", "sv", "tr", "vi", "th", "id", "uk"]);
   var twait = {}, treq = 0, tstate = "idle", reading = null, trate = 1, coolUntil = 0;
-  var tl = { state: [], line: [], position: [] };
+  var tl = { state: [], line: [], position: [], sound: [] };
+  var soundState = null, soundWatch = null;
+  function ttsSoundUpdate(drawn, on) {
+    soundState = freeze({ drawn: !!drawn, on: !!on });
+    emit("sound", soundState);
+  }
   function tErr(code, message, more) {
     var e = new Error(message || code);
     e.name = "TTSError";
@@ -1523,7 +2048,9 @@
     var req = ++treq;
     line.audio = new Promise(function (res) {
       twait[req] = function (d) { delete twait[req]; res(d); };
-      toShell({ type: "tts-line", req: req, text: line.text, voice: line.voice });
+      var msg = { type: "tts-line", req: req, text: line.text, voice: line.voice };
+      if (line.language) msg.language = line.language;
+      toShell(msg);
     });
     return line.audio;
   }
@@ -1661,8 +2188,53 @@
       if (reading && reading.el) reading.el.playbackRate = trate;
       return Promise.resolve(trate);
     },
-    active: function () { return Promise.resolve(tstate !== "idle"); },
+    active: function () { return tstate !== "idle"; },
     voices: function () { return Promise.resolve(freeze(VOICES.map(function (v) { return freeze({ id: v, default: v === "buttery" }); }))); },
+    languages: function () { return Promise.resolve(TTS_LANGS); },
+    soundButton: function (el, opts) {
+      if (el !== null && !(el instanceof Element)) return Promise.reject(tErr("invalid_argument", "soundButton() takes an element or null"));
+      var tone = opts && typeof opts === "object" ? opts.tone : undefined;
+      if (tone !== undefined && tone !== "light" && tone !== "dark") return Promise.reject(tErr("invalid_argument", 'tone must be "light" or "dark"'));
+      if (soundWatch !== null) { clearInterval(soundWatch); soundWatch = null; }
+      var rectOf = function () {
+        var r = el && el.isConnected ? el.getBoundingClientRect() : null;
+        return r && r.width > 0 && r.height > 0 ? { x: r.x, y: r.y, w: r.width, h: r.height, tone: tone } : null;
+      };
+      var last = JSON.stringify(rectOf());
+      return whenShell().then(function (up) {
+        if (!up) return false;
+        var req = ++treq;
+        return new Promise(function (res) {
+          twait[req] = function (d) {
+            delete twait[req];
+            var drawn = !!(d && d.drawn);
+            if (drawn && el !== null) {
+              soundWatch = setInterval(function () {
+                var r = rectOf(), cur = JSON.stringify(r);
+                if (cur !== last) { last = cur; toShell({ type: "tts-sound-button", rect: r }); }
+              }, 100);
+            }
+            res(drawn);
+          };
+          toShell({ type: "tts-sound-button", req: req, rect: rectOf() });
+        });
+      });
+    },
+    mute: function () {
+      if (reading) endReading(reading, "stopped");
+      toShell({ type: "tts-mute" });
+      ttsSoundUpdate(!!(soundState && soundState.drawn), false);
+      return Promise.resolve();
+    },
+    onSound: function (fn) {
+      if (typeof fn !== "function") throw new TypeError("handler must be a function");
+      tl.sound.push(fn);
+      var alive = true;
+      Promise.resolve().then(function () {
+        if (alive && soundState !== null) try { fn(soundState); } catch (e) { setTimeout(function () { throw e; }); }
+      });
+      return function () { alive = false; var i = tl.sound.indexOf(fn); if (i >= 0) tl.sound.splice(i, 1); };
+    },
     onState: on("state"),
     onLine: on("line"),
     onPosition: on("position"),
@@ -1756,7 +2328,7 @@
     start: function (o) {
       if (o !== undefined && (!o || typeof o !== "object")) return Promise.reject(dErr("invalid_argument", "options are an object"));
       var lang = o && o.language;
-      if (lang !== undefined && (typeof lang !== "string" || !/^[a-z]{2}(-[A-Za-z]{2})?$/.test(lang))) return Promise.reject(dErr("invalid_argument", "language is a two-letter language, optionally with a region, such as \"es\" or \"es-MX\""));
+      if (lang !== undefined && (typeof lang !== "string" || !/^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8}){0,4}$/.test(lang))) return Promise.reject(dErr("invalid_argument", "language is a BCP 47 tag such as \"es\" or \"es-MX\""));
       if (dstate === "listening") return Promise.resolve();
       if (dstate === "starting" && dstart) return dstart.p;
       if (dnext) return dnext.p;
@@ -1848,6 +2420,22 @@
     });
   }
   // the input as plain JSON, or the error the call rejects with
+  var mcpFileArgsOK = !!(served.assets || served.files);
+  function checkFileArg(fv) {
+    if (!mcpFileArgsOK) return "capability_disabled";
+    if (typeof fv === "string") {
+      if (!served.assets) return "capability_disabled";
+      return fv.length > 0 && fv.length <= 256 ? "" : "bad_request";
+    }
+    if (!fv || typeof fv !== "object" || Array.isArray(fv)) return "bad_request";
+    var hasAsset = typeof fv.asset === "string" && fv.asset || typeof fv.assetId === "string" && fv.assetId;
+    var hasPath = typeof fv.path === "string" && fv.path;
+    if (!!hasAsset === !!hasPath) return "bad_request";
+    if (hasAsset && !served.assets) return "capability_disabled";
+    if (hasPath && !served.files) return "capability_disabled";
+    if (fv.encoding !== undefined && fv.encoding !== "utf8" && fv.encoding !== "base64" && fv.encoding !== "dataUrl") return "bad_request";
+    return "";
+  }
   function plainErr(v, depth) {
     if (depth > 100) return "bad_request";
     if (v === null || typeof v === "string" || typeof v === "boolean") return "";
@@ -1861,7 +2449,7 @@
     }
     if (proto !== Object.prototype && proto !== null) return "bad_request";
     var ks = Object.keys(v);
-    if (ks.length === 1 && ks[0] === "$file") return "capability_disabled";
+    if (ks.length === 1 && ks[0] === "$file") return checkFileArg(v.$file);
     for (var j = 0; j < ks.length; j++) {
       if (v[ks[j]] === undefined) continue;
       var b = plainErr(v[ks[j]], depth + 1);
@@ -2106,7 +2694,9 @@
         var st = s.authStatus === "connected" || s.authStatus === "needs_reauth" ? s.authStatus : "unknown";
         return { server: String(s.server), kind: "connector", authStatus: st, tools: tools };
       });
-      return deepFreeze({ servers: out });
+      var res = { servers: out };
+      if (server === undefined && j.fileArgs === true) res.fileArgs = true;
+      return deepFreeze(res);
     });
   }
   function describeTool(server, tool) {
@@ -2441,6 +3031,7 @@
     this.peerFns = new Set();
     this.topicFns = new Map();
     this.connFns = new Set();
+    this.followFns = new Set();
     this.lastUp = false;
     this.mine = {};
     this.patch = null;
@@ -2519,7 +3110,7 @@
     this.state = "ended";
     this.ended = { code: code, message: message };
     var e = { code: code, message: message };
-    [this.peerFns, this.connFns].forEach(function (set) { set.forEach(function (l) { if (l.onError) try { l.onError(e); } catch (x) { fail(null, x); } }); set.clear(); });
+    [this.peerFns, this.connFns, this.followFns].forEach(function (set) { set.forEach(function (l) { if (l.onError) try { l.onError(e); } catch (x) { fail(null, x); } }); set.clear(); });
     this.topicFns.forEach(function (set) { set.forEach(function (l) { if (l.onError) try { l.onError(e); } catch (x) { fail(null, x); } }); });
     this.topicFns.clear();
     this.alone();
@@ -2649,6 +3240,17 @@
       fn(self.up());
     });
     return function () { self.connFns.delete(l); };
+  };
+  Room.prototype.onFollow = function (fn, onError) {
+    if (typeof fn !== "function") throw new TypeError("room.onFollow requires a handler function");
+    var l = { fn: fn, onError: typeof onError === "function" ? onError : null, dead: false }, self = this;
+    var no = this.refused();
+    if (no) {
+      tick(function () { if (!l.dead && l.onError) l.onError({ code: no.code, message: no.message }); });
+      return function () { l.dead = true; };
+    }
+    this.followFns.add(l);
+    return function () { l.dead = true; self.followFns.delete(l); };
   };
   Room.prototype.heard = function (m) {
     switch (m.t) {
@@ -2795,7 +3397,175 @@
   }
   // a shared copy hears its documents' changes on the relay, room or not
   if (waitsSession) fromShare = heardLive;
-  var room = freeze({
+  // -- room follow & sendToClaudeSession ----------------------------------
+  var rwait = {}, rreq = 0, rsendListeners = new Map(), rsendN = 0, followCmd = null;
+  var RSEND_KEY = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
+  function checkRoomSendData(v, depth) {
+    if (v === null || typeof v === "boolean") return "";
+    if (typeof v === "number") return isFinite(v) ? "" : "data must contain only finite numbers";
+    if (typeof v === "string") {
+      if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\ufeff]/.test(v)) return "data has a control or invisible character";
+      return "";
+    }
+    if (typeof v !== "object" || depth >= MAX_DEPTH) return "data must be plain JSON data up to " + MAX_DEPTH + " levels deep";
+    if (Array.isArray(v)) {
+      if (v.length > 64) return "array has more than 64 entries";
+      for (var i = 0; i < v.length; i++) { var e = checkRoomSendData(v[i], depth + 1); if (e) return e; }
+      return "";
+    }
+    if (!plainObj(v)) return "data must be a plain object";
+    var ks = Object.keys(v);
+    if (ks.length > 64) return "object has more than 64 keys";
+    for (var j = 0; j < ks.length; j++) {
+      var k = ks[j];
+      if (!RSEND_KEY.test(k) || badKey[k] === 1 || k in Object.prototype) return "key " + JSON.stringify(k) + " is not a valid identifier";
+      var err = checkRoomSendData(v[k], depth + 1);
+      if (err) return err;
+    }
+    return "";
+  }
+  function roomSendStatus(d) {
+    var fn = typeof d.id === "string" ? rsendListeners.get(d.id) : null;
+    if (!fn || typeof d.state !== "string") return;
+    var ev = { state: d.state };
+    if (typeof d.reason === "string" && d.reason) ev.reason = d.reason;
+    if (d.state === "done" || d.state === "failed" || d.state === "cancelled") rsendListeners.delete(d.id);
+    try { fn(freeze(ev)); } catch (e) { fail(null, e); }
+  }
+  function roomSendToClaude(data, opts) {
+    if (!plainObj(data)) return Promise.reject(roomError("invalid_argument", "room.sendToClaudeSession takes one plain object"));
+    var bad = checkRoomSendData(data, 0);
+    if (bad) return Promise.reject(roomError("invalid_argument", bad));
+    var raw = JSON.stringify(data);
+    if (new TextEncoder().encode(raw).length > MAX_DATA) return Promise.reject(roomError("invalid_argument", "data may be at most " + MAX_DATA + " bytes of JSON"));
+    var clean = JSON.parse(raw);
+    if (!Object.keys(clean).length) return Promise.reject(roomError("invalid_argument", "nothing to send: the object has no fields"));
+    if (opts !== undefined && (!opts || typeof opts !== "object" || Array.isArray(opts))) return Promise.reject(roomError("invalid_argument", "options must be a plain object"));
+    var o = opts || {};
+    if (o.onStatus !== undefined && typeof o.onStatus !== "function") return Promise.reject(roomError("invalid_argument", "onStatus must be a function"));
+    var deliver = o.deliver === "send" ? "send" : "stage";
+    var attachPresence = o.attachPresence !== false;
+    if (C.shared || !framed) return Promise.reject(roomError("claude_unavailable", "no agent session is beside this view"));
+    return whenShell().then(function (up) {
+      if (!up) throw roomError("claude_unavailable", "no agent session is beside this view");
+      var id = "s" + (++rsendN) + "-" + Math.random().toString(36).slice(2, 10);
+      if (o.onStatus) {
+        if (rsendListeners.size >= 32) rsendListeners.delete(rsendListeners.keys().next().value);
+        rsendListeners.set(id, o.onStatus);
+      }
+      var req = ++rreq;
+      return new Promise(function (res, rej) {
+        rwait[req] = function (d) {
+          delete rwait[req];
+          if (d.error) {
+            rsendListeners.delete(id);
+            rej(roomError(d.error.code || "claude_unavailable", d.error.message || "could not send to agent"));
+            return;
+          }
+          var to = d.to === "session" || d.to === "new" ? d.to : "pane";
+          if (to === "pane") { rsendListeners.delete(id); res(freeze({ to: to })); }
+          else res(freeze({ to: to, id: id }));
+        };
+        toShell({ type: "room-send", req: req, id: id, data: clean, deliver: deliver, attachPresence: attachPresence, presence: attachPresence ? lobby().mine : undefined });
+      });
+    });
+  }
+  function roomCanSend() {
+    if (C.shared || !framed) return Promise.resolve("unsupported");
+    return whenShell().then(function (up) {
+      if (!up) return "unsupported";
+      var req = ++rreq;
+      return new Promise(function (res) {
+        var timer = setTimeout(function () { delete rwait[req]; res("no_session"); }, 5000);
+        rwait[req] = function (d) { clearTimeout(timer); delete rwait[req]; res(typeof d.can === "string" ? d.can : "no_session"); };
+        toShell({ type: "room-can-send", req: req });
+      });
+    });
+  }
+  function makeRoomFollow() {
+    var active = null, target = null, docId = Math.random().toString(36).slice(2, 8), lastSent = "", timer = 0, lastPres = null, missed = 0;
+    var followOf = function (p) { return (p && p.presence && p.presence.follow && typeof p.presence.follow === "object") ? p.presence.follow : {}; };
+    var sync = function () {
+      var others = lobby().list().filter(function (p) { return !p.sameTab; });
+      var someoneFollowing = target === null && others.some(function (p) { return !!followOf(p).of; });
+      var f = null;
+      if (active) {
+        f = { doc: docId };
+        if (target !== null) f.of = target;
+        if (someoneFollowing) {
+          var center = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2) || document.body;
+          var r = center ? center.getBoundingClientRect() : { top: 0, height: 1 };
+          var se = document.scrollingElement || document.documentElement;
+          f.at = pathOf(center || document.body);
+          f.y = (window.innerHeight / 2 - r.top) / (r.height || 1);
+          f.s = se.scrollTop / (se.scrollHeight - se.clientHeight || 1);
+        }
+      }
+      var sig = JSON.stringify([f, others.map(function (p) { return followOf(p).doc; })]);
+      if (sig !== lastSent) { lastSent = sig; lobby().presence({ follow: f }).catch(function () {}); }
+    };
+    var notify = function (peer) {
+      if (!active || !active.go) return;
+      try { active.go(peer); } catch (e) { fail(null, e); }
+    };
+    var setTarget = function (peerId) {
+      if (peerId === target) return;
+      target = peerId; lastPres = null; missed = 0;
+      sync();
+      if (peerId === null) notify(null);
+    };
+    var step = function () {
+      if (!active) { timer = 0; return; }
+      if (target !== null) {
+        var peer = lobby().list().filter(function (p) { return p.peer === target; })[0];
+        var fl = followOf(peer);
+        if (peer && fl.doc && !fl.of) {
+          missed = 0;
+          var presSig = JSON.stringify(Object.keys(peer.presence || {}).filter(function (k) { return k !== "follow"; }).map(function (k) { return [k, peer.presence[k]]; }));
+          if (presSig !== lastPres) { lastPres = presSig; notify(peer); }
+          if (typeof fl.at === "string") {
+            var el = find(fl.at);
+            if (el && el.getBoundingClientRect) {
+              el.scrollIntoView({ block: "center", behavior: "instant" });
+              var r = el.getBoundingClientRect();
+              window.scrollBy({ top: r.top + Number(fl.y || 0) * r.height - window.innerHeight / 2, behavior: "instant" });
+            } else if (typeof fl.s === "number") {
+              var se = document.scrollingElement || document.documentElement;
+              se.scrollTo({ top: fl.s * (se.scrollHeight - se.clientHeight), behavior: "instant" });
+            }
+          }
+        } else if (++missed > 10 || (peer && fl.of && lastPres !== null)) {
+          setTarget(null);
+        }
+      }
+      sync();
+      timer = setTimeout(step, 200);
+    };
+    followCmd = function (cmd, peerId) {
+      if (!active) return;
+      if (cmd === "stop") setTarget(null);
+      else if (cmd === "follow" && typeof peerId === "string") setTarget(peerId);
+    };
+    ["wheel", "pointerdown", "keydown"].forEach(function (ev) {
+      window.addEventListener(ev, function (e) { if (e.isTrusted && target !== null) setTarget(null); }, { capture: true, passive: true });
+    });
+    return function (fn) {
+      if (fn != null && typeof fn !== "function") throw new TypeError("room.follow takes a function, or nothing");
+      var cur = { go: fn || null };
+      active = cur; lastPres = null;
+      sync();
+      if (!timer) step();
+      return function () {
+        if (active === cur) {
+          setTarget(null);
+          active = null;
+          if (timer) { clearTimeout(timer); timer = 0; }
+          sync();
+        }
+      };
+    };
+  }
+  var roomNS = {
     emit: function (topic, data) { return lobby().emit(topic, data); },
     on: function (topic, fn, onError) { return lobby().on(topic, fn, onError); },
     presence: function (patch) { return lobby().presence(patch); },
@@ -2803,11 +3573,19 @@
     onPeers: function (fn, onError) { return lobby().onPeers(fn, onError); },
     connected: function () { return lobby().up(); },
     onConnection: function (fn, onError) { return lobby().onConnection(fn, onError); },
+    onFollow: function (fn, onError) { return lobby().onFollow(fn, onError); },
+    followControls: function () {
+      var no = lobby().refused();
+      return no ? Promise.reject(no) : Promise.resolve("none");
+    },
     join: joinRoom,
-    // magpie has no Claude session beside the page to send to
-    sendToClaudeSession: function () { return Promise.reject(roomError("claude_unavailable", "nothing beside this page takes it: use comments' sendToClaude")); },
-    canSendToClaudeSession: function () { return Promise.resolve("unsupported"); },
-  });
+    sendToClaudeSession: roomSendToClaude,
+    canSendToClaudeSession: roomCanSend,
+  };
+  if (C.caps.room && C.caps.room.followView === true) {
+    roomNS.follow = makeRoomFollow();
+  }
+  var room = freeze(roomNS);
 
   // -- claude.use ---------------------------------------------------------
   // what each name is, if this view serves it: a shared copy knows once
@@ -2828,5 +3606,7 @@
       });
     }));
   }
-  Object.defineProperty(window, "claude", { value: freeze({ use: use }), writable: false, configurable: false, enumerable: true });
+  var claudeObj = { use: use };
+  Object.defineProperty(claudeObj, "hot", { value: hot, writable: false, configurable: false, enumerable: false });
+  Object.defineProperty(window, "claude", { value: freeze(claudeObj), writable: false, configurable: false, enumerable: true });
 })

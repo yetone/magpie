@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // Comments (docs/subsystems/artifacts.md, "Comments"): threads people
@@ -40,6 +41,12 @@ const (
 	maxDetail      = 512
 	maxQuote       = 512
 	maxAnchor      = 1024
+	// MaxCommentImages is the most images one comment holds; MaxCommentImage
+	// is the largest image in bytes; maxCommentImagesTotal caps disk per artifact.
+	MaxCommentImages      = 4
+	MaxCommentImage       = 5 << 20
+	maxCommentImagesTotal = 200
+	commentImagesDir      = "comment-images"
 )
 
 // Anchor is where a thread sits on the page: an element, by the path the
@@ -58,9 +65,12 @@ type Comment struct {
 	ID     string `json:"id"`
 	Author string `json:"author"`
 	// Agent, for a comment an agent wrote: who (claude, codex, …)
-	Agent string    `json:"agent,omitempty"`
-	Text  string    `json:"text"`
-	At    time.Time `json:"at"`
+	Agent  string     `json:"agent,omitempty"`
+	Text   string     `json:"text"`
+	At     time.Time  `json:"at"`
+	Edited *time.Time `json:"edited,omitempty"`
+	// Images are comment-image IDs stored under <artifact>/comment-images/
+	Images []string `json:"images,omitempty"`
 	// Sent: the comment was sent to an agent
 	Sent bool `json:"sent,omitempty"`
 }
@@ -177,6 +187,7 @@ type NewThread struct {
 	Label, Detail, Quote string
 	Version              int
 	Author, Agent, Text  string
+	Images               []string
 	Sent                 bool
 }
 
@@ -282,6 +293,107 @@ func notFound(what string) error {
 	return &CommentError{Code: "not_found", Message: "no such " + what}
 }
 
+var commentImageIDRe = lazyre.New(`^ci_[a-z2-7]{16}\.(jpg|png|webp|gif)$`)
+
+var commentImageTypes = map[string]string{
+	"image/jpeg": ".jpg",
+	"image/png":  ".png",
+	"image/webp": ".webp",
+	"image/gif":  ".gif",
+}
+
+var commentImageMIME = map[string]string{
+	".jpg":  "image/jpeg",
+	".png":  "image/png",
+	".webp": "image/webp",
+	".gif":  "image/gif",
+}
+
+// ValidCommentImageID reports whether name is a valid comment image identifier.
+func ValidCommentImageID(name string) bool { return commentImageIDRe.MatchString(name) }
+
+func commentImageMagicOK(data []byte, ct string) bool {
+	switch ct {
+	case "image/jpeg":
+		return len(data) >= 3 && data[0] == 0xff && data[1] == 0xd8 && data[2] == 0xff
+	case "image/png":
+		return len(data) >= 8 && string(data[:8]) == "\x89PNG\r\n\x1a\n"
+	case "image/gif":
+		return len(data) >= 6 && (string(data[:6]) == "GIF87a" || string(data[:6]) == "GIF89a")
+	case "image/webp":
+		return len(data) >= 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WEBP"
+	}
+	return false
+}
+
+// SaveCommentImage stores one image attachment for artifact id's comments and
+// returns its ID.
+func SaveCommentImage(id string, data []byte, contentType string) (string, error) {
+	ct, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(contentType)), ";")
+	ext := commentImageTypes[ct]
+	if ext == "" {
+		return "", commentInvalid("a comment image is JPEG, PNG, WebP or GIF")
+	}
+	if len(data) == 0 || len(data) > MaxCommentImage {
+		return "", commentInvalid("a comment image is 1 byte to %d MiB", MaxCommentImage>>20)
+	}
+	if !commentImageMagicOK(data, ct) {
+		return "", commentInvalid("the file's bytes don't match %s", ct)
+	}
+	defer lock()()
+	if _, err := readMeta(id); err != nil {
+		return "", err
+	}
+	dir := filepath.Join(folder(id), commentImagesDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	if ents, err := os.ReadDir(dir); err == nil && len(ents) >= maxCommentImagesTotal {
+		return "", &CommentError{Code: "upstream_error", Message: fmt.Sprintf("an artifact keeps at most %d comment images", maxCommentImagesTotal)}
+	}
+	imgID := "ci_" + randomID() + ext
+	if err := os.WriteFile(filepath.Join(dir, imgID), data, 0o600); err != nil {
+		return "", err
+	}
+	return imgID, nil
+}
+
+// CommentImageFile returns the on-disk path and MIME type of comment image imgID
+// on artifact id.
+func CommentImageFile(id, imgID string) (string, string, error) {
+	if !ValidID(id) || !ValidCommentImageID(imgID) {
+		return "", "", notFound("image")
+	}
+	p := filepath.Join(folder(id), commentImagesDir, imgID)
+	fi, err := os.Stat(p)
+	if err != nil || !fi.Mode().IsRegular() {
+		return "", "", notFound("image")
+	}
+	return p, commentImageMIME[filepath.Ext(imgID)], nil
+}
+
+func checkCommentImages(id string, imgs []string) ([]string, error) {
+	if len(imgs) == 0 {
+		return nil, nil
+	}
+	if len(imgs) > MaxCommentImages {
+		return nil, commentInvalid("a comment attaches at most %d images", MaxCommentImages)
+	}
+	out := make([]string, 0, len(imgs))
+	for _, img := range imgs {
+		if !ValidCommentImageID(img) {
+			return nil, commentInvalid("invalid comment image id")
+		}
+		if _, _, err := CommentImageFile(id, img); err != nil {
+			return nil, notFound("image")
+		}
+		if !slices.Contains(out, img) {
+			out = append(out, img)
+		}
+	}
+	return out, nil
+}
+
 // StartThread starts a thread on artifact id with its first comment.
 func StartThread(id string, n NewThread) (Thread, error) {
 	text, err := CheckCommentText(n.Text)
@@ -292,11 +404,15 @@ func StartThread(id string, n NewThread) (Thread, error) {
 	if err != nil {
 		return Thread{}, err
 	}
+	imgs, err := checkCommentImages(id, n.Images)
+	if err != nil {
+		return Thread{}, err
+	}
 	now := time.Now().UTC()
 	t := Thread{
 		ID: "t_" + randomID(), Anchor: anchor, Version: n.Version, Author: n.Author, Created: now,
 		Label: plainLine(n.Label, maxThreadLabel), Detail: plainLine(n.Detail, maxDetail), Quote: plainLine(n.Quote, maxQuote),
-		Comments: []Comment{{ID: "c_" + randomID(), Author: n.Author, Agent: n.Agent, Text: text, At: now, Sent: n.Sent}},
+		Comments: []Comment{{ID: "c_" + randomID(), Author: n.Author, Agent: n.Agent, Text: text, At: now, Images: imgs, Sent: n.Sent}},
 	}
 	err = changeThreads(id, func(ts []Thread) ([]Thread, error) {
 		if len(ts) >= MaxThreads {
@@ -310,11 +426,20 @@ func StartThread(id string, n NewThread) (Thread, error) {
 // Reply adds a comment to thread tid; agent names the agent that wrote
 // it, if one did.
 func Reply(id, tid, author, agent, text string, sent bool) (Comment, error) {
+	return ReplyWithImages(id, tid, author, agent, text, sent, nil)
+}
+
+// ReplyWithImages adds a comment with optional image attachments to thread tid.
+func ReplyWithImages(id, tid, author, agent, text string, sent bool, images []string) (Comment, error) {
 	text, err := CheckCommentText(text)
 	if err != nil {
 		return Comment{}, err
 	}
-	c := Comment{ID: "c_" + randomID(), Author: author, Agent: agent, Text: text, At: time.Now().UTC(), Sent: sent}
+	imgs, err := checkCommentImages(id, images)
+	if err != nil {
+		return Comment{}, err
+	}
+	c := Comment{ID: "c_" + randomID(), Author: author, Agent: agent, Text: text, At: time.Now().UTC(), Images: imgs, Sent: sent}
 	err = changeThreads(id, func(ts []Thread) ([]Thread, error) {
 		i := threadAt(ts, tid)
 		if i < 0 {
@@ -331,6 +456,36 @@ func Reply(id, tid, author, agent, text string, sent bool) (Comment, error) {
 		return ts, nil
 	})
 	return c, err
+}
+
+// EditComment updates the text of an existing human comment in thread tid.
+func EditComment(id, tid, cid, author, text string) (Comment, error) {
+	text, err := CheckCommentText(text)
+	if err != nil {
+		return Comment{}, err
+	}
+	var updated Comment
+	err = changeThreads(id, func(ts []Thread) ([]Thread, error) {
+		i := threadAt(ts, tid)
+		if i < 0 {
+			return nil, notFound("thread")
+		}
+		j := slices.IndexFunc(ts[i].Comments, func(c Comment) bool { return c.ID == cid })
+		if j < 0 {
+			return nil, notFound("comment")
+		}
+		cm := ts[i].Comments[j]
+		if cm.Agent != "" || (cm.Author != "" && cm.Author != author) {
+			return nil, &CommentError{Code: "not_granted", Message: "only your own comments can be edited"}
+		}
+		now := time.Now().UTC()
+		cm.Text = text
+		cm.Edited = &now
+		ts[i].Comments[j] = cm
+		updated = cm
+		return ts, nil
+	})
+	return updated, err
 }
 
 // Resolve marks thread tid resolved, or open again.

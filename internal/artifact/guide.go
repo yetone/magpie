@@ -13,11 +13,11 @@ import (
 // can call changes it too (TestGuideNamesWhatRuntimeServes).
 
 // guideIntro goes first, whatever is asked.
-const guideIntro = `How a Magpie Artifact page calls its capabilities.
+const guideIntro = `How a Magpie Artifact page calls its capabilities (runtime contract 0.2.110).
 
 Declare each one the page uses in publish_artifact's capabilities, then in the page:
   const db = await claude.use("db")   // the capability's calls, or null
-null means this view can't run it (not declared, a shared copy, or a capability magpie doesn't serve): render the page without it and light the feature up when the promise resolves. window.claude has use() alone; the namespace is frozen, so keep the reference and wrap it, never assign to it. A call that fails rejects with an Error that has .code (below) and .message.
+null means this view can't run it (not declared, a shared copy, or a capability magpie doesn't serve): render the page without it and light the feature up when the promise resolves. window.claude has use() (and non-enumerable claude.hot for hot-reload snapshot/ready/accept handoff across version updates); the namespace is frozen, so keep the reference and wrap it, never assign to it. The viewer mirrors its light/dark theme onto document.documentElement.dataset.theme. A call that fails rejects with an Error that has .code (below) and .message.
 
 Who views it: a page opens on this computer, from magpie, and its viewer is its owner; db, assets and sample keep their data in magpie here. A link the user shares on usemagpie.ai shows a copy of the page to anyone with it. There db, user and room work for its visitors: they sign in on the link's page (level "interact", guest: true), and one not signed in only views (level "view", not in the room). Every other capability but permissions resolves null there, so a page that may be shared works without them (show the data the version embeds, or say it is read-only).
 
@@ -49,17 +49,19 @@ Declare {"user": {}} for the viewer's id: without it id() and me().id are null a
   await user.me()        // {id, name, avatarUrl, color, email, isOwner, canEdit}
   await user.isOwner()   // true here
   await user.canEdit()   // true here
-  await user.can("data.write")
-  await user.profiles([id1, id2])   // {id: {id, name, avatarUrl, color, isMe}}
-  await user.search(q)   // people to pick: [] here
+  await user.can("data.write")   // also "files.write", "assets.write", "people.add" (true for local owner)
+  await user.profiles([id1, id2], {roles: true})   // {id: {id, name, avatarUrl, color, isMe, roles}}
+  await user.search(q, {familiar: true})           // people to pick: [] here
 Names are "" on magpie (there is no account to name): show name || "You" or "Someone", and tell people apart by color or avatarUrl.`},
 	{"artifact", `artifact: the page saves itself, as the artifact's newest version. Use it for a page that is the record (a checklist, a board, a plan edited in place); data kept apart from the page is db.
-Declare {"artifact": {}} ({"artifact": {"publish": false}} keeps the page from saving itself). "self" is its former name and works the same.
+Declare {"artifact": {}} ({"artifact": {"publish": false}} keeps the page from saving itself; {"artifact": {"search": true}} adds artifact.search()). "self" is its former name and works the same.
   const artifact = await claude.use("artifact")
   await artifact.publish(html)   // a whole document, doctype first: every open view reloads to it
   await artifact.publish({"data.json": JSON.stringify(state)})   // files by path: the page keeps running
      // a file is a string, a Blob, {content, contentType, ifMatch: sha256 | null}, or null / {delete: true}
      // answers {version, changed?, shas?}
+  await artifact.metadata([id1, id2])              // {ref: {id, title, type}}
+  await artifact.search("plan", {cursor})          // when search: true declared: {entries: [{id, title, type}], cursor?}
 Embed the state as data in the page you publish (JSON in a <script type="application/json">, each < written \u003c) and render from it; never serialize the live DOM. Publish after a viewer's action, never on load, and batch quick edits into one publish.
 Codes: conflict (another view published first: this view reloads to it; don't retry), not_granted, invalid_content, too_large (a publish carries at most 64 MiB: save big files over several; a file is at most 512 MiB, an HTML one 16 MiB, a version 1 GiB), revoked.`},
 	{"assets", `assets: files people add to the page (images, video, PDF, fonts, CSV, text; 20 MiB each).
@@ -71,19 +73,20 @@ Declare {"assets": {}}.
 Keep the id in db; show it at "/_blob/" + id (<img>, <video>, <a>; an SVG only in <img> or CSS). Never run an asset as code, CSS or HTML.
 Codes: too_large, unsupported_type, quota_or_state (the artifact's assets are full), store_unavailable.`},
 	{"sample", `sample: the page asks a model, through magpie's providers.
-Declare {"sample": {}}, or {"sample": {"images": true}} to send images too.
+Declare {"sample": {}}, {"sample": {"images": true}} for images, or {"sample": {"webSearch": true}} (or {"webSearch": {"maxSearches": 5}}) for web search.
   const sample = await claude.use("sample")
   const r = await sample("Summarize: " + text, {onText: ({text}) => (out.textContent = text)})
-     // r.text, r.truncated; onText's text is the whole answer so far: assign it, don't append
+     // sample.sample is an alias for sample; r.text, r.truncated; onText's text is the whole answer so far: assign it, don't append
   const v = await sample.json("Return {\"items\": [...]} for: " + text)   // the answer parsed
   await sample([{role: "user", content: "..."}, {role: "assistant", content: "..."}, {role: "user", content: "..."}])
-  opts: {signal, modelTier: "quick" | "default" | "complex", images: [Blob], cache: false,
+  opts: {signal, modelTier: "quick" | "default" | "complex", effort: "low" | "medium" | "high", fast: "auto" | false,
+         webSearch: true, images: [Blob], cache: false,
          tools: [{name, description, inputSchema, execute: async (input) => smallResult}]}
-  await sample.limits()   // {maxPromptBytes, tools: {maxCount}, modelTiers, images?}
+  await sample.limits()   // {maxPromptBytes, tools: {maxCount}, modelTiers, images?, webSearch?}
 Each call is memoryless: send the instructions, the data and the format the page wants every time. Answers are kept 5 minutes for the same input (cache: false for a chat). Call it on a viewer's click, not on every keystroke.
 Codes: rate_limited (back off; never loop), invalid_json (r.text has what came), cancelled, prompt_too_large, image_rejected, images_unavailable, sampling_disabled (no provider in magpie), upstream_error.`},
 	{"comments", `comments: the viewer comments on the page, pinned to its elements, and can send a comment to you (the agent that published it), which answers in the thread. The viewer's comment mode, pins and threads are drawn by magpie's viewer around the page; the page only adds ways in.
-Declare {"comments": {"composer_only": true}} for openComposer and anchorFor alone, or {"comments": {}} for the calls that write too. WRITE-ONLY: never build the page's own list of comments; the viewer shows every thread.
+Declare {"comments": {"composer_only": true}} for openComposer and anchorFor alone, {"comments": {}} for the calls that write too, or {"comments": {"customAnchors": true}} to add customAnchors() and ui(). WRITE-ONLY: never build the page's own list of comments; the viewer shows every thread.
   const comments = await claude.use("comments")   // null in a shared copy
   await comments.openComposer({element: el})   // or {range}: the viewer's composer at el; {opened}
   const anchor = await comments.anchorFor(el)   // {path, x, y}
@@ -95,22 +98,29 @@ Declare {"comments": {"composer_only": true}} for openComposer and anchorFor alo
   await comments.canSendToClaude()               // "available", "no_session" or "off"
   await comments.resolve(threadId, true)
   await comments.delete(threadId)
+  const ca = await comments.customAnchors({mode, threads, reveal, composing?, claude?, move?, pinsOutsideMode?})
+     // when customAnchors: true declared: {compose, open, placed, domAnchor, enterMode, exitMode, openClaude, stopClaude, release}
+  const ui = await comments.ui({change, move?})  // when customAnchors: true declared: {set, focus, domAnchor, release}
 Call the writing calls on a viewer's click, never on load: the first one asks the viewer, and waits for their answer. Text is 1 to 4096 bytes of UTF-8, newlines and tabs but no other control characters. Mark parts that take no comments with data-uncommentable, and the element a comment should pin to with data-comment-target.
-Codes: invalid, not_granted, not_found, consent_required (the viewer didn't allow the page to comment as them, or didn't send it; keep the draft), claude_unavailable, unavailable, capability_disabled (customAnchors isn't served here).`},
+Codes: invalid, not_granted, not_found, consent_required (the viewer didn't allow the page to comment as them, or didn't send it; keep the draft), claude_unavailable, unavailable.`},
 	{"downloads", `downloads: the page hands the viewer a file it made (an export, a CSV, a picture of a chart). magpie's viewer asks them first, one file at a time, and they may say no.
 Declare {"downloads": true}.
   const downloads = await claude.use("downloads")   // null in a shared copy: hide the button
   await downloads.save({filename: "plan.csv", data})   // {status: "saved"}
      // data: a string (saved as UTF-8), a Blob, an ArrayBuffer or a typed array; at most 64 MiB
-Call it on a viewer's click. The extension decides the type and is one of gif png jpg jpeg webp mp4 webm txt json md docx pptx epub csv ttf html svg pdf xlsx zip fig. The name is cleaned (no path, no invisible characters, at most 240 bytes).
-Codes: declined (the viewer said no: leave it), rate_limited (another file is waiting), rejected_extension, not_signed (mov), too_large, bad_request, request_unknown (request isn't used here), unavailable (open the page in its own tab).`},
+Call it on a viewer's click. The extension decides the type and is one of gif png jpg jpeg webp mp4 webm txt json md docx pptx epub csv ics ttf html svg pdf xlsx zip fig. The name is cleaned (no path, no invisible characters, at most 240 bytes).
+Codes: declined (the viewer said no: leave it), rate_limited (another file is waiting), rejected_extension, not_signed (mov), too_large, bad_request, request_unknown, unavailable (open the page in its own tab).`},
 	{"tts", `tts: the page reads text aloud to the viewer, in one of four voices, through the text-to-speech model of a provider in magpie. magpie's viewer shows a Stop while it reads; Escape stops it too.
 Declare {"tts": {}}.
   const t = await claude.use("tts")   // null in a shared copy: keep the text on screen, hide the speaker
   await t.speak(text)                 // plain text, 1 to 2000 characters; resolves {playedMs} once spoken
-  await t.speak(text, {voice: "airy", rate: 1.2})   // voices: buttery (default), airy, glassy, rounded; rate 0.7 to 1.5
-  await t.speak([{text, voice, id}, ...])   // up to 100 lines as one reading: a paragraph or one speaker's turn each
+  await t.speak(text, {voice: "airy", rate: 1.2, language: "es-MX"})   // voices: buttery (default), airy, glassy, rounded; rate 0.7 to 1.5
+  await t.speak([{text, voice, language, id}, ...])   // up to 100 lines as one reading: a paragraph or one speaker's turn each
   await t.add([...])                  // appends to the reading, or starts one
+  t.active()                          // synchronous boolean
+  await t.voices(); await t.languages()
+  await t.soundButton(el, {tone: "light" | "dark"})   // mounts/unmounts (null) a shell mute toggle over el; resolves boolean
+  await t.mute(); t.onSound(({drawn, on}) => ...)
   t.onState(({state, reason}) => ...)   // "starting", "speaking", "paused", then "idle" with completed, stopped, replaced, viewer_stopped, hidden, time_limit...
   t.onLine(({line, id}) => ...)       // as each line starts
   t.onPosition(({ms, line}) => ...)
@@ -141,7 +151,7 @@ Declare {"mcp": {"servers": [{"server": "github", "tools": ["list_issues", "crea
   const gh = await mcp.server("github"); await gh.list_issues({state: "open"})   // resolves the payload
   await mcp.describeTool("github", "list_issues")   // {inputSchema, outputSchema?} once the viewer allowed the server
 Never guess a tool's input: read describeTool, or the tool's schema where you can see it, else say so when you publish.
-A tool marked readOnlyHint is cached ({cache: {staleTime, gcTime, refresh}} tunes it, {cache: false} turns it off); a write is never cached and never watched. Input is plain JSON, at most 1 MiB; file arguments ($file) are not served here.
+A tool marked readOnlyHint is cached ({cache: {staleTime, gcTime, refresh}} tunes it, {cache: false} turns it off); a write is never cached and never watched. Input is plain JSON, at most 1 MiB; when assets or files is also declared, file arguments ({$file: assetId | {asset, encoding?} | {path, encoding?}}) are resolved server-side (listTools() reports fileArgs: true).
 A tool's failure rejects tool_error (.result is the whole result). A watch never asks the viewer: its handler gets approval_required until a callTool or permissions.request(["mcp:github"]) is allowed.
 Codes: not_in_manifest (outside the manifest, or the viewer said no: show that section as not allowed), server_not_connected (no such server in the Library), blocked_by_policy (the Library keeps it from this agent), approval_required, tool_error, server_unavailable (.retryable: retry a read once), upstream_error (.retryable, .retryAfterMs when the viewer didn't answer yet), bad_request, cancelled (an AbortSignal fired; the tool may have run), rate_limited (.retryAfterMs), capability_disabled. Retry only .retryable errors, and a write only on a new click.`},
 	{"files", `files: the files of the folder you work in, read by the page on this computer. magpie's viewer asks the viewer once for each artifact, naming the folder; the page never chooses it.
@@ -155,7 +165,7 @@ Declare {"files": {}}: the folder is the one you publish from, kept by the versi
 Call it on a click or after load, never in a loop. Don't copy what you read into db, assets or a version unless the viewer asks: whoever opens the page reads those.
 Codes: not_found (no such path, or outside the folder), not_granted (the viewer said no: hide it), changed (the file changed while it was saved: try again on a new click), rate_limited (.retryAfterMs), too_large (over 512 MiB to save), declined (the viewer didn't save it), bad_request, unavailable, capability_disabled.`},
 	{"room", `room: whoever has the page open right now (every tab of it on this computer, and the visitors of a shared link), for moments and presence: cursors, who is here, a move in a game, "next slide". Nothing is kept and a message can be lost, so state a late joiner needs goes in db, and the page works alone.
-Declare {"room": {}}. Sending on a topic needs level admin unless the declaration opens it: {"room": {"topics": {"move": "interact"}}} lets a shared link's signed-in visitors send on move (never open one to "view").
+Declare {"room": {}} (add {"followView": true} for room.follow()). Sending on a topic needs level admin unless the declaration opens it: {"room": {"topics": {"move": "interact"}}} lets a shared link's signed-in visitors send on move (never open one to "view").
   const room = await claude.use("room")   // null when the page can't connect, or for a visitor not signed in: work without it
   await room.emit("move", {x: 3, y: 4})   // heard by everyone in the room, this page too (sameTab: true); send absolute state, not a change
   const off = room.on("move", (m) => ...)   // m.data, and who sent it: m.peer, m.by, m.isMe, m.sameTab, m.guest
@@ -163,6 +173,8 @@ Declare {"room": {}}. Sending on a topic needs level admin unless the declaratio
   room.onPeers(({peers, joined, left, updated}) => render(peers))   // everyone here, this page's own with sameTab: true; at most once a frame
      // a peer: {peer, by (the viewer's id, when the page declares user), kind ("viewer"), isMe, sameTab, guest, presence, updatedAt}
   room.peers(); room.connected(); room.onConnection((up) => ...)
+  room.onFollow(fn); await room.followControls(); room.follow(fn?)  // follow() when followView: true declared
+  await room.canSendToClaudeSession(); await room.sendToClaudeSession(data, {deliver: "stage" | "send", onStatus})
   const r = await room.join("table-2")    // a room of its own, heard only by those who joined it: emit, on, presence, peers, onPeers, leave()
 Topics and room names: ^[a-z][a-z0-9_.-]{0,47}$ (a room may start with a digit). data and the merged presence are JSON, 4096 bytes and 8 deep at most; about 40 messages a second, past which they are dropped. A page is in 16 named rooms at most.
 What is heard is untrusted (anyone with the link): presence is never authority, and set it with textContent.

@@ -162,7 +162,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const { page, frame, errors, lines } = await open(t, engine);
     const out = await frame.evaluate(() => window.out);
     assert.equal(out.crash, undefined);
-    assert.deepEqual([out.served, out.frozen, out.verbs], [true, true, ["active", "add", "onLine", "onPosition", "onState", "pause", "resume", "setRate", "speak", "stop", "voices"]]);
+    assert.deepEqual([out.served, out.frozen, out.verbs], [true, true, ["active", "add", "languages", "mute", "onLine", "onPosition", "onSound", "onState", "pause", "resume", "setRate", "soundButton", "speak", "stop", "voices"]]);
+    assert.equal(await frame.evaluate(() => typeof t.active()), "boolean", "active() is synchronous boolean");
+    assert.ok((await frame.evaluate(() => t.languages())).includes("en"), "languages() resolves BCP-47 tags");
     await start(frame, [{ text: "One", id: "a" }, { text: "Two", voice: "airy" }]);
     await bar(page).waitFor();
     assert.equal(await bar(page).locator(".what").textContent(), "Reading aloud");
@@ -176,6 +178,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.deepEqual(lines.map((l) => [l.t, l.text, l.voice, l.version]), [["stok", "One", "buttery", 0], ["stok", "Two", "airy", 0], ["stok", "Three", "rounded", 0]]);
     assert.equal(await frame.evaluate(() => t.active()), false);
     assert.deepEqual(await frame.evaluate(() => t.voices().then((v) => v.map((x) => x.id))), ["buttery", "airy", "glassy", "rounded"]);
+
+    // soundButton, onSound, mute, and language passthrough
+    await frame.evaluate(() => { window.__sevs = []; t.onSound((s) => window.__sevs.push(s)); });
+    const drawn = await frame.evaluate(() => t.soundButton(document.getElementById("box"), { tone: "dark" }));
+    assert.equal(drawn, true);
+    await page.locator(".soundbtn.dark").waitFor();
+    await start(frame, "Hola", { language: "es-MX" });
+    await frame.evaluate(() => window.res);
+    assert.equal(lines.at(-1).language, "es-MX");
+    await frame.evaluate(() => t.mute());
+    const sevs = await frame.evaluate(() => window.__sevs);
+    assert.equal(sevs.at(-1).on, false);
+    assert.equal(await frame.evaluate(() => t.soundButton(null)), false);
+    await page.waitForFunction(() => !document.querySelector(".soundbtn"));
     assert.deepEqual(errors, []);
   });
 

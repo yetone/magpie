@@ -136,6 +136,7 @@ func ArtifactsOpenAway() bool { return remoteKeyed() }
 var openArtifactURL = proc.OpenBrowser
 
 var artifactRefRe = lazyre.New(`(?:^|/a/)([a-z2-7]{26})(?:@(\d+))?(?:/|$)`)
+var artifactContractRe = lazyre.New(`^\d+\.\d+\.\d+$`)
 
 // ArtifactRef reads an artifact named by its id, id@version or address.
 func ArtifactRef(s string) (id string, version int, ok bool) {
@@ -378,6 +379,7 @@ type artifactArgs struct {
 	// capabilities, for a publish; as given, so ParseCapabilities tells
 	// left out from {}
 	Capabilities json.RawMessage `json:"capabilities"`
+	Contract     string          `json:"contract"`
 	// artifact_data's
 	Action  string            `json:"action"`
 	Data    json.RawMessage   `json:"data"`
@@ -657,7 +659,10 @@ func artifactNamed(a artifactArgs) (*artifact.Artifact, int, error) {
 }
 
 func artifactPublish(c *artifactCaller, a artifactArgs) (string, error) {
-	p := artifact.Publish{Title: a.Title, Description: a.Description, Label: a.Label, Agent: c.agent, Cwd: c.dir(), Base: int(a.Version)}
+	if a.Contract != "" && !artifactContractRe.MatchString(a.Contract) {
+		return "", fmt.Errorf("contract %q isn't a runtime contract version (e.g. %s)", a.Contract, artifact.RuntimeContract)
+	}
+	p := artifact.Publish{Title: a.Title, Description: a.Description, Label: a.Label, Agent: c.agent, Cwd: c.dir(), Base: int(a.Version), Contract: a.Contract}
 	caps, err := artifact.ParseCapabilities(a.Capabilities)
 	if err != nil {
 		return "", err
@@ -1126,6 +1131,7 @@ func serveArtifact(s *Server, w http.ResponseWriter, r *http.Request, base, ref,
 			}
 			rt.Home = at + id + "/"
 			rt.Origin = viewerOrigin(r)
+			rt.Theme = settings.Shared().Theme
 			if signedInViewer(r) != nil {
 				rt.Blobs = artifactAssetAt(r)
 			}
@@ -1186,6 +1192,7 @@ func (s *Server) artifactShell(w http.ResponseWriter, r *http.Request, art *arti
 		Pinned:  n > 0,
 		Origin:  viewerOrigin(r),
 		Lang:    settings.Shared().Lang,
+		Theme:   settings.Shared().Theme,
 		Base:    at,
 		App:     app,
 	})

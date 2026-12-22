@@ -98,6 +98,9 @@ type Version struct {
 	Size  int64    `json:"size"`
 	// Capabilities are what the page may do beyond static HTML (caps.go)
 	Capabilities Capabilities `json:"capabilities,omitempty"`
+	// Contract is the runtime contract version declared for this version
+	// (empty defaults to RuntimeContract).
+	Contract string `json:"contract,omitempty"`
 	// FilesDir is the folder the page reads with files (FilesDir in
 	// caps.go), set at publish; a publish with no folder of its own (a
 	// page publishing itself) keeps the one before
@@ -154,6 +157,9 @@ type Publish struct {
 	// Capabilities: nil keeps the version before's, an empty map
 	// clears them, any other is the whole set (ParseCapabilities)
 	Capabilities Capabilities
+	// Contract: runtime contract version (empty carries forward or defaults
+	// to RuntimeContract)
+	Contract string
 }
 
 var (
@@ -503,6 +509,10 @@ func PublishPage(p Publish) (*Artifact, error) {
 	if len(caps) == 0 {
 		caps = nil
 	}
+	contract := strings.TrimSpace(p.Contract)
+	if contract == "" && prev != nil {
+		contract = prev.Contract
+	}
 	cwd := p.Cwd
 	if cwd == "" && prev != nil {
 		cwd = prev.FilesDir
@@ -640,7 +650,7 @@ func PublishPage(p Publish) (*Artifact, error) {
 		a.Description = desc
 	}
 	a.Updated = now
-	a.Versions = append(a.Versions, Version{N: n, At: now, Label: label, Agent: oneLine(p.Agent, 64), Cwd: p.Cwd, Files: all, Size: size, Capabilities: caps, FilesDir: filesDir})
+	a.Versions = append(a.Versions, Version{N: n, At: now, Label: label, Agent: oneLine(p.Agent, 64), Cwd: p.Cwd, Files: all, Size: size, Capabilities: caps, Contract: contract, FilesDir: filesDir})
 	if err := writeMeta(a); err != nil {
 		os.RemoveAll(versionDir(a.ID, n))
 		return nil, err

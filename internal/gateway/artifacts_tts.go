@@ -10,6 +10,7 @@ import (
 
 	"github.com/yetone/magpie/internal/artifact"
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // A page's tts reads a line aloud through the viewer's shell: the page
@@ -26,7 +27,9 @@ var artifactTTSLines = newMinuteLimit(artifactTTSMost)
 // artifactVoices are the contract's voice names as OpenAI's voices.
 var artifactVoices = map[string]string{"buttery": "nova", "airy": "shimmer", "glassy": "alloy", "rounded": "onyx"}
 
-// artifactTTS is POST <page>/_api/tts: {t, text, voice, version} from the
+var ttsLangRe = lazyre.New(`^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8}){0,4}$`)
+
+// artifactTTS is POST <page>/_api/tts: {t, text, voice, language?, version} from the
 // shell, answered with the line's audio (mp3), or an error the shell
 // turns into the page's code.
 func (s *Server) artifactTTS(w http.ResponseWriter, r *http.Request) {
@@ -34,10 +37,11 @@ func (s *Server) artifactTTS(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
 	var c struct {
-		Token   string `json:"t"`
-		Text    string `json:"text"`
-		Voice   string `json:"voice"`
-		Version int    `json:"version"`
+		Token    string `json:"t"`
+		Text     string `json:"text"`
+		Voice    string `json:"voice"`
+		Language string `json:"language"`
+		Version  int    `json:"version"`
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 16<<10+1))
 	if err != nil || len(body) > 16<<10 || json.Unmarshal(body, &c) != nil {
@@ -85,6 +89,10 @@ func (s *Server) artifactTTS(w http.ResponseWriter, r *http.Request) {
 		artifactAPIError(w, http.StatusBadRequest, "invalid_argument", "voice is buttery, airy, glassy or rounded")
 		return
 	}
+	if c.Language != "" && !ttsLangRe.MatchString(c.Language) {
+		artifactAPIError(w, http.StatusBadRequest, "invalid_argument", "language is a BCP 47 tag such as en or pt-BR")
+		return
+	}
 	model := AudioModel(catalog.ServesSpeech)
 	if model == "" {
 		artifactAPIError(w, http.StatusServiceUnavailable, "unavailable", audioUnset(catalog.ServesSpeech, "reading aloud needs a text-to-speech model (tts-1, gpt-4o-mini-tts…): add a provider that serves one in magpie"))
@@ -95,7 +103,11 @@ func (s *Server) artifactTTS(w http.ResponseWriter, r *http.Request) {
 		artifactAPIError(w, http.StatusTooManyRequests, "rate_limited", fmt.Sprintf("a page reads at most %d lines a minute", artifactTTSMost))
 		return
 	}
-	b, _ := json.Marshal(map[string]any{"model": model, "input": text, "voice": voice, "response_format": "mp3"})
+	reqBody := map[string]any{"model": model, "input": text, "voice": voice, "response_format": "mp3"}
+	if c.Language != "" && strings.Contains(strings.ToLower(model), "4o") {
+		reqBody["instructions"] = "Speak in " + c.Language
+	}
+	b, _ := json.Marshal(reqBody)
 	in := sampleInner(r, b)
 	in.URL.Path, in.RequestURI, in.Pattern = "/v1/audio/speech", "/v1/audio/speech", "POST /v1/audio/speech"
 	in.Header.Del("Accept")

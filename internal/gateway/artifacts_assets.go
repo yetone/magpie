@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,9 +29,10 @@ var artifactUploads = newMinuteLimit(artifactUploadMost)
 
 // artifactAssetsCall is a list or a delete, as runtime.js sends it.
 type artifactAssetsCall struct {
-	Token string `json:"t"`
-	Op    string `json:"op"`
-	Ref   string `json:"ref"`
+	Token  string `json:"t"`
+	Op     string `json:"op"`
+	Ref    string `json:"ref"`
+	Cursor string `json:"cursor"`
 }
 
 // artifactAssetError maps the store's refusals onto the codes a page
@@ -116,12 +118,27 @@ func (s *Server) artifactAssets(w http.ResponseWriter, r *http.Request) {
 			artifactAssetError(w, err)
 			return
 		}
-		out := make([]map[string]any, 0, len(list))
-		for _, x := range list {
+		const pageSize = 100
+		offset := 0
+		if c.Cursor != "" {
+			if o, err := strconv.Atoi(c.Cursor); err == nil && o >= 0 {
+				offset = o
+			}
+		}
+		if offset > len(list) {
+			offset = len(list)
+		}
+		end := min(offset+pageSize, len(list))
+		out := make([]map[string]any, 0, end-offset)
+		for _, x := range list[offset:end] {
 			out = append(out, artifactAssetJSON(r, x))
 		}
+		resp := map[string]any{"assets": out, "usage": u}
+		if end < len(list) {
+			resp["next"] = strconv.Itoa(end)
+		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"assets": out, "usage": u})
+		json.NewEncoder(w).Encode(resp)
 	case "delete":
 		// an id, or the url upload and list gave
 		aid := strings.TrimPrefix(c.Ref, artifact.BlobPath)
