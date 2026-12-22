@@ -80,6 +80,11 @@ func TestChatThinkCloseInCode(t *testing.T) {
 		{"#2634 a byte a chunk", strings.Split(exampleClose, ""), want, "最终正文。"},
 		{"a double-backtick span", []string{"<think>a ``x`</think>`` b</think>c"}, "a ``x`</think>`` b", "c"},
 		{"a fenced block", runes("<think>like\n```xml\n</think>\n```\nso</think>\nok"), "like\n```xml\n</think>\n```\nso", "ok"},
+		{"a tilde-fenced block", runes("<think>like\n~~~xml\n</think>\n~~~\nso</think>\nok"), "like\n~~~xml\n</think>\n~~~\nso", "ok"},
+		{"a tilde fence isn't closed by backticks", runes("<think>like\n~~~\n```\n</think>\n~~~\nso</think>\nok"), "like\n~~~\n```\n</think>\n~~~\nso", "ok"},
+		{"a backtick fence isn't closed by tildes", runes("<think>like\n```\n~~~\n</think>\n```\nso</think>\nok"), "like\n```\n~~~\n</think>\n```\nso", "ok"},
+		{"a longer tilde fence needs as many tildes", runes("<think>like\n~~~~\n~~~\n</think>\n~~~~\nso</think>\nok"), "like\n~~~~\n~~~\n</think>\n~~~~\nso", "ok"},
+		{"tildes inside a line aren't a fence", []string{"<think>a ~~~b</think>c"}, "a ~~~b", "c"},
 		{"a span ends with its line", []string{"<think>a `b\n</think>\nok"}, "a `b\n", "ok"},
 		{"backticks after the close", runes("<think>a</think>\n`x` y"), "a", "`x` y"},
 		{"a close tag split by a chunk", []string{"<think>a `", "x` b</th", "ink>c"}, "a `x` b", "c"},
@@ -205,6 +210,9 @@ func TestAfterThoughtCloseInCode(t *testing.T) {
 	}
 	if got := descriptionJSON("<think>`</think>` is a tag</think>\nFix the parser"); !strings.Contains(got, "Fix the parser") || strings.Contains(got, "is a tag") {
 		t.Errorf("descriptionJSON = %q", got)
+	}
+	if got := afterThought("<think>like\n~~~\n</think>\n~~~\n</think>\n\nok"); got != "ok" {
+		t.Errorf("afterThought past a tilde fence = %q", got)
 	}
 	if got := afterThought("<think>never closed"); got != "<think>never closed" {
 		t.Errorf("afterThought of an open block = %q", got)

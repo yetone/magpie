@@ -1855,23 +1855,27 @@ func (d *chatDecoder) text(s string, emit func(Event)) {
 }
 
 // mdCode follows whether text read piece by piece is in Markdown code: an
-// inline span, taken to end with its line, or a fenced block.
+// inline span, taken to end with its line, or a fenced block of backticks
+// or tildes (~~~, which only a run of tildes closes; plugins#2866).
 type mdCode struct {
-	span  int  // the backticks the open inline span began with; 0 for none
-	fence int  // the backticks the open fenced block began with; 0 for none
-	mid   bool // past the line's leading spaces
+	span    int  // the backticks the open inline span began with; 0 for none
+	fence   int  // the markers the open fenced block began with; 0 for none
+	fenceCh byte // the open fenced block's marker, '`' or '~'
+	mid     bool // past the line's leading spaces
 }
 
 // find gives where close is first outside code in s, read on from the
 // pieces before, or -1 and how many bytes at the end of s are held back
-// for the next piece: a close tag or a run of backticks that may go on
-// there. Unless last, that is; then nothing is held.
+// for the next piece: a close tag or a run of fence markers that may go
+// on there. Unless last, that is; then nothing is held. A tilde is code
+// only as a fence at a line's start; it never opens an inline span.
+// Keep the think-tags middleware's findClose the same.
 func (m *mdCode) find(s, close string, last bool) (at, hold int) {
 	for j := 0; j < len(s); {
 		switch c := s[j]; {
-		case c == '`':
+		case c == '`' || c == '~' && !m.mid && m.span == 0:
 			k := j
-			for k < len(s) && s[k] == '`' {
+			for k < len(s) && s[k] == c {
 				k++
 			}
 			if k == len(s) && !last {
@@ -1879,16 +1883,16 @@ func (m *mdCode) find(s, close string, last bool) (at, hold int) {
 			}
 			switch n := k - j; {
 			case m.fence > 0:
-				if !m.mid && n >= m.fence {
-					m.fence = 0
+				if !m.mid && c == m.fenceCh && n >= m.fence {
+					m.fence, m.fenceCh = 0, 0
 				}
 			case m.span > 0:
-				if n == m.span {
+				if c == '`' && n == m.span {
 					m.span = 0
 				}
 			case !m.mid && n >= 3:
-				m.fence = n
-			default:
+				m.fence, m.fenceCh = n, c
+			case c == '`':
 				m.span = n
 			}
 			m.mid = true
