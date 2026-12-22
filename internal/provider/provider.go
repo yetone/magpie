@@ -253,6 +253,12 @@ type Provider struct {
 	// (case-insensitive). Empty means every eligible enabled ChatGPT account
 	// not held by Codex is a candidate. Kept on this computer.
 	PiPool []string `json:"piPool,omitempty"`
+	// CodexContinue, on Codex's subscription, is the word magpie sends
+	// in a Codex session whose task stopped because its account was used
+	// up, once magpie has switched Codex to another (codex_continue.go,
+	// AAAblwzw on X); "" sends none. Off by default, kept on this
+	// computer.
+	CodexContinue string `json:"codexContinue,omitempty"`
 	// KeepSelf, on a Remote magpie that turned out to be this magpie
 	// (SelfAnswered), keeps it in routing anyway: left alone, such a
 	// provider is left out (SelfLeftOut). It is this computer's own, as
@@ -1586,6 +1592,7 @@ func accountSettings(a, pk Provider) Provider {
 	a.OffUntil = pk.OffUntil // a timed stop (provider_off_until.go)
 	a.SwitchOnly, a.RestartApp, a.AutoSwitch, a.AutoSwitchSet = pk.SwitchOnly, pk.RestartApp, pk.AutoSwitch, pk.AutoSwitchSet
 	a.PiAutoSwitch, a.PiPool = pk.PiAutoSwitch, slices.Clone(pk.PiPool)
+	a.CodexContinue = pk.CodexContinue
 
 	a.Isolated = pk.Isolated
 	a.Sink, a.NoModels, a.BestInFamily, a.FreeOnly = pk.Sink, pk.NoModels, pk.BestInFamily, pk.FreeOnly

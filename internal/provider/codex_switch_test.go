@@ -72,6 +72,12 @@ func TestCodexSwitchedWhenUsedUp(t *testing.T) {
 	if to := switched(); to != "spare@example.com" {
 		t.Fatalf("switched to %q", to)
 	}
+	// a Codex task the used-up account stopped may be gone on with
+	// (codex_continue.go): the switch is noted for it
+	t.Cleanup(func() { codexContinueDone(codexContinuePending()) })
+	if w := codexContinuePending(); w.at.IsZero() || w.to != "spare@example.com" {
+		t.Fatalf("the switch off the used-up account isn't noted to go on with: %+v", w)
+	}
 	// the Codex app's app-server is restarted past a turn left stuck on
 	// the account used up (TestCodexAppServerRestartedPastATurnStuckOnTheSpentAccount)
 	codexApp.Lock()

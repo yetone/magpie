@@ -1,6 +1,7 @@
 // The ticks under an agent's accounts that only a Claude, Codex or
 // Antigravity CLI editor shows: Only switch {agent}'s sign-in, agy's
-// Switch automatically under it (#1908), and Restart the Codex app.
+// Switch automatically under it (#1908), Restart the Codex app and
+// Continue the task after switching.
 // renderAccounts imports this when one of them applies, so it weighs
 // nothing on the core for everyone else; so does agy's switch with Only
 // switch off (switchEntry), for switchTurningOn, and any pick of another
@@ -33,6 +34,14 @@ window.switchTicks = function (a, p, several) {
     re.title = t("Off, the {agent} app stays on its account until you restart it. A used-up account restarts it anyway.", ag);
     cb.onchange = () => accountAction("provider/restartapp", { id: p.id, restartApp: cb.checked }, t(cb.checked ? "magpie restarts the {agent} app when it switches accounts back" : "magpie leaves the {agent} app running when it switches accounts back", ag));
     rows.push(el("div", "restart-app", re));
+  }
+  // a Codex task the used-up account stopped, gone on with once magpie has
+  // switched (AAAblwzw on X): the word sent is "Continue" in the user's
+  // language; off sends none (provider/codex_continue.go)
+  if (cx && several && p.switchOnly && p.autoSwitch !== false) {
+    const [go, cb] = tick(t("Continue the task after switching"), !!p.codexContinue);
+    cb.onchange = () => accountAction("provider/codexcontinue", { id: p.id, codexContinue: cb.checked ? t("Continue") : "" }, t("Saved"));
+    rows.push(el("div", "codex-continue", go));
   }
   if (cx && several && state.agents?.some((x) => x.id === "pi")) rows.push(piAutoSwitch(a, p));
   return rows;

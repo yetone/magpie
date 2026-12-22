@@ -1196,6 +1196,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		// and signs Codex and Claude Code in to their next account when the
 		// one they are on is spent
 		bg.Go("provider.KeepOnAnAccountWithRoom", func() { provider.KeepOnAnAccountWithRoom(ctx) })
+		bg.Go("provider.KeepCodexContinuing", func() { provider.KeepCodexContinuing(ctx) })
 		// and has the Codex app read its provider again as magpie becomes it
 		// for a used-up ChatGPT account, and after (its Send greys otherwise)
 		bg.Go("provider.KeepCodexAppOnItsProvider", func() { provider.KeepCodexAppOnItsProvider(ctx, s.CodexBusy) })

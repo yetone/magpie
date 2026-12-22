@@ -21,7 +21,7 @@ var (
 		"AuthHeader", "ClientCert", "ClientKey", "ServerCA", "ServerPin", "ZhipuTeam", "Vertex",
 		"Edited", // when the user last changed it anywhere: what a sync conflict goes by
 	}
-	hereFields = []string{"KeepLogin", "KeepLoginAs", "SwitchOnly", "Isolated", "AutoSwitch", "AutoSwitchSet", "PiAutoSwitch", "PiPool", "RestartApp", "KeepSelf", "ThisDevice", "Account", "CapsPassed"}
+	hereFields = []string{"KeepLogin", "KeepLoginAs", "SwitchOnly", "Isolated", "AutoSwitch", "AutoSwitchSet", "PiAutoSwitch", "PiPool", "CodexContinue", "RestartApp", "KeepSelf", "ThisDevice", "Account", "CapsPassed"}
 )
 
 // Every field of Provider is either a setting, kept on each computer when

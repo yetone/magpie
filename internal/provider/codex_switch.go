@@ -699,6 +699,7 @@ func SwitchWhenSpent(ctx context.Context, agent string) (string, error) {
 		log.Printf("%s: %s has used %g%% or more of its allowance; signed it in to %s", agent, from, share, to)
 		if agent == "codex" {
 			codexAppSwitched(true, true)
+			noteCodexContinue(from, to, time.Now())
 		}
 	}
 	if agent == "codex" {

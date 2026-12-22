@@ -29,6 +29,7 @@ import (
 // `magpie accounts alias <agent> <email> [<name>|--clear]`
 // `magpie accounts switch-only <codex|claude|agy-cli> [on|off]`
 // `magpie accounts auto-switch <codex|claude|agy-cli> [on|off]`
+// `magpie accounts auto-continue codex [on|off|<word>]`
 // `magpie accounts signin <workbuddy|workbuddy-ai> [switch|forget <name>]`
 // — the subscriptions magpie remembers, how much of each one's allowance is
 // used, and switching the agent between them.
@@ -36,7 +37,7 @@ func accountsCmd(args []string) error {
 	if len(args) > 1 && args[1] == "discovery" {
 		return accountsDiscoveryCmd(args[2:])
 	}
-	const usage = "usage: magpie accounts [claude|codex|grok|copilot|gemini|antigravity|zed|factory|mimo|<plugin>] [--json] | magpie accounts add <claude|codex|gemini|antigravity|zed|factory|mimo|<plugin>> | magpie accounts add copilot [--host <name>.ghe.com] | magpie accounts import <codex|claude|antigravity|factory|<plugin>> <file>... [--yes] | magpie accounts import codex <file>... --access-only [--yes] | magpie accounts access-only codex <email> [on|off] | magpie accounts pi [<email>|next|off|auto [on|off]|pool [all|<email>...]] | magpie accounts refresh [--json] | magpie accounts checkin [--json] | magpie accounts switch|forget <claude|codex|gemini|antigravity|zed|factory|mimo|<plugin>> <email> | magpie accounts switch <claude|codex> next | magpie accounts switch|forget copilot <login>[@<name>.ghe.com] [--host <name>.ghe.com] | magpie accounts project <gemini|antigravity> <email> <gcp-project-id> | magpie accounts alias <agent|<plugin>> <email> [<name>|--clear] | magpie accounts switch-only <codex|claude|agy-cli> [on|off] | magpie accounts auto-switch <codex|claude|agy-cli> [on|off] | magpie accounts apart claude [on|off] | magpie accounts signin <workbuddy|workbuddy-ai> [switch|forget <name>]"
+	const usage = "usage: magpie accounts [claude|codex|grok|copilot|gemini|antigravity|zed|factory|mimo|<plugin>] [--json] | magpie accounts add <claude|codex|gemini|antigravity|zed|factory|mimo|<plugin>> | magpie accounts add copilot [--host <name>.ghe.com] | magpie accounts import <codex|claude|antigravity|factory|<plugin>> <file>... [--yes] | magpie accounts import codex <file>... --access-only [--yes] | magpie accounts access-only codex <email> [on|off] | magpie accounts pi [<email>|next|off|auto [on|off]|pool [all|<email>...]] | magpie accounts refresh [--json] | magpie accounts checkin [--json] | magpie accounts switch|forget <claude|codex|gemini|antigravity|zed|factory|mimo|<plugin>> <email> | magpie accounts switch <claude|codex> next | magpie accounts switch|forget copilot <login>[@<name>.ghe.com] [--host <name>.ghe.com] | magpie accounts project <gemini|antigravity> <email> <gcp-project-id> | magpie accounts alias <agent|<plugin>> <email> [<name>|--clear] | magpie accounts switch-only <codex|claude|agy-cli> [on|off] | magpie accounts auto-switch <codex|claude|agy-cli> [on|off] | magpie accounts auto-continue codex [on|off|<word>] | magpie accounts apart claude [on|off] | magpie accounts signin <workbuddy|workbuddy-ai> [switch|forget <name>]"
 	agentID := func(s string) (string, error) {
 		switch strings.ToLower(s) {
 		case "claude", "cc":
@@ -134,6 +135,9 @@ func accountsCmd(args []string) error {
 	}
 	if len(args) > 1 && args[1] == "auto-switch" {
 		return autoSwitchCmd(args[2:])
+	}
+	if len(args) > 1 && args[1] == "auto-continue" {
+		return autoContinueCmd(args[2:])
 	}
 	if len(args) > 1 && args[1] == "apart" {
 		return apartCmd(args[2:])
@@ -1648,6 +1652,59 @@ func autoSwitchCmd(args []string) error {
 		fmt.Println(green.Render("✓"), "when the account "+name+" is on runs low, magpie signs it in to the next account with room")
 	default:
 		fmt.Println(green.Render("✓"), name+"'s account changes only when you pick one (magpie accounts switch "+id+" <email>)")
+	}
+	return nil
+}
+
+// autoContinueCmd is `magpie accounts auto-continue codex [on|off|<word>]`:
+// once magpie has switched Codex off an account that was used up, a Codex
+// session whose task stopped there gets one turn of <word> ("继续" for
+// on), so the task goes on (provider.Provider.CodexContinue, AAAblwzw on
+// X). With nothing after codex it says which it is.
+func autoContinueCmd(args []string) error {
+	const usage = "usage: magpie accounts auto-continue codex [on|off|<word>]"
+	if len(args) < 1 || len(args) > 2 || strings.ToLower(args[0]) != "codex" {
+		return fmt.Errorf("%s", usage)
+	}
+	only := "magpie goes on with a Codex task only with switch-only on (magpie accounts switch-only codex on), where it switches Codex's own sign-in"
+	switchOnly := func() bool {
+		p, err := provider.Find("codex")
+		return err == nil && p.SwitchOnly
+	}
+	if len(args) == 1 {
+		switch w := provider.CodexContinueOf(); {
+		case w == "":
+			fmt.Println("off · a Codex task the used-up account stopped waits for you")
+		case !switchOnly():
+			fmt.Println("off ·", only)
+		default:
+			fmt.Printf("on · when magpie switches Codex off an account that was used up, a Codex session whose task stopped there is sent %q\n", w)
+		}
+		return nil
+	}
+	word := strings.TrimSpace(args[1])
+	switch strings.ToLower(word) {
+	case "on":
+		word = provider.CodexContinueWord
+	case "off":
+		word = ""
+	case "":
+		return fmt.Errorf("%s", usage)
+	default:
+		if strings.HasPrefix(word, "-") {
+			return fmt.Errorf("%s", usage) // a flag, never the word to send
+		}
+	}
+	if err := provider.SetCodexContinue("codex", word); err != nil {
+		return err
+	}
+	if word == "" {
+		fmt.Println(green.Render("✓"), "a Codex task the used-up account stopped waits for you")
+	} else {
+		fmt.Println(green.Render("✓"), fmt.Sprintf("when magpie switches Codex off an account that was used up, a Codex session whose task stopped there is sent %q", word))
+		if !switchOnly() {
+			fmt.Println(only)
+		}
 	}
 	return nil
 }

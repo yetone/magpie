@@ -5,9 +5,11 @@ package provider
 // started by the CLI and left running — and it reads the ChatGPT sign-in
 // once, when it starts. So when magpie switches the account Codex is signed
 // in to, a Codex session opened after that still runs on the account before
-// until the daemon is restarted. magpie doesn't restart it on its own:
-// that ends the sessions running on it. It says so instead, and restarts it
-// when asked (RestartCodexDaemon).
+// until the daemon is restarted. magpie doesn't restart it on its own
+// while sessions are attached: a turn running would be cut short, and an
+// older Codex's sessions end. It says so instead, and restarts it when
+// asked (RestartCodexDaemon), or when the user had magpie go on with a
+// task a used-up account stopped (codex_continue.go), once no turn runs.
 //
 // The daemon is told apart by --managed-daemon: the app-servers other apps
 // run for themselves (the ChatGPT app's own codex, an editor's) are started

@@ -3753,7 +3753,7 @@ body.panel .row.provider.pv-added::before { border-radius: 10px; }
 .accts > .none { padding: 13px 14px; color: var(--muted); font-size: 11.5px; line-height: 1.45; }
 /* every row of the box ruled off from the one above it, a setting's too
    (the owner, 10-29: Add another sat unruled under Only switch) */
-.accts > :is(.auto-switch, .switch-only, .restart-app, .pool-ends) + .acc { border-top: 1px solid var(--line-2); }
+.accts > :is(.auto-switch, .switch-only, .restart-app, .codex-continue, .pool-ends) + .acc { border-top: 1px solid var(--line-2); }
 /* Select at the box's head, and its mode (accountsbox.js) */
 .accts .login-pick-start { align-self: flex-end; height: 24px; margin: 3px 5px; padding: 0 8px; font-size: 12px; }
 .accts .login-pick-start + .acc { border-top: 1px solid var(--line-2); }
@@ -3798,7 +3798,7 @@ body.panel .row.provider.pv-added::before { border-radius: 10px; }
 .acct-proxy-tick { margin: 0 6px 0 0; vertical-align: -2px; accent-color: var(--fg); }
 .editor .accts .agy-on { display: flex; align-items: flex-start; gap: 7px; padding: 8px 11px; font-size: 12px; line-height: 18px; border-top: 1px solid var(--line-2); overflow-wrap: anywhere; }
 .editor .accts .agy-on::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); margin-top: 6px; }
-.editor .accts .switch-only, .editor .accts .restart-app, .editor .accts .pool-ends { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 34px; padding: 6px 11px; font-size: 12px; border-top: 1px solid var(--line-2); }
+.editor .accts .switch-only, .editor .accts .restart-app, .editor .accts .codex-continue, .editor .accts .pool-ends { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 34px; padding: 6px 11px; font-size: 12px; border-top: 1px solid var(--line-2); }
 .editor .accts .auto-switch { display: flex; flex-direction: column; gap: 6px; padding: 8px 11px; font-size: 12px; border-top: 1px solid var(--line-2); }
 .editor .accts .auto-switch .as-head { display: flex; text-align: left; padding-top: 0; align-items: center; gap: 8px; min-height: 18px; cursor: pointer; }
 .editor .accts .auto-switch .as-name { flex: 1; min-width: 0; }

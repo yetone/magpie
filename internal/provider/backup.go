@@ -151,6 +151,7 @@ func mirror(ps []Provider, gs []Group, settingsHere bool) error {
 			p.KeepLogin, p.KeepLoginAs, p.SwitchOnly, p.RestartApp = h.KeepLogin, h.KeepLoginAs, h.SwitchOnly, h.RestartApp
 			p.KeepSelf, p.AutoSwitch, p.AutoSwitchSet = h.KeepSelf, h.AutoSwitch, h.AutoSwitchSet
 			p.PiAutoSwitch, p.PiPool = h.PiAutoSwitch, slices.Clone(h.PiPool)
+			p.CodexContinue = h.CodexContinue
 			p.Isolated = h.Isolated
 			if settingsHere {
 				p = WithSettingsOf(p, h)
@@ -162,6 +163,7 @@ func mirror(ps []Provider, gs []Group, settingsHere bool) error {
 			// automatic switching is turned on here only by a word given here
 			p.AutoSwitch, p.AutoSwitchSet = false, false
 			p.PiAutoSwitch, p.PiPool = false, nil
+			p.CodexContinue = ""
 
 		}
 		out = append(out, p)
