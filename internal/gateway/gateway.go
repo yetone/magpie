@@ -4641,7 +4641,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		if hit != nil {
 			picked = hit.Pick
 		}
-		nested, nestedAt, cands, pl = s.nestedRules(ruleAt, ruleReq, ruleAgent, ask, ruled, cands, pl, aff, picked)
+		// a group in it the turn is moved into part way through decides
+		// then, when this group saw the turn begin (ruleIn)
+		nested, nestedAt, cands, pl = s.nestedRules(ruleAt, ruleReq, ruleAgent, ask, ruled, cands, pl, aff, picked, hit != nil && !hit.Waits)
 	}
 	if anyRefused() {
 		// who refused this conversation before goes after the others,

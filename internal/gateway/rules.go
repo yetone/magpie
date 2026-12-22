@@ -472,6 +472,17 @@ func firstWords(req *Request) string {
 // still this group's own routing. It returns nil for a group that decides
 // nothing.
 func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, agent string, ask classifier, pick string) *RuleHit {
+	return ruleIn(key, g, ms, req, agent, ask, pick, false)
+}
+
+// ruleIn is ruleFor for a group in a group. movedIn says the group above
+// saw the turn begin: a turn it moves into this group part way through
+// (a step up from auto-flash into pro, Pluviophile on Discord) is one this
+// group has decided nothing of yet, and it decides now, by its own rules,
+// classifier and effort, as at a turn's start; the turn's later requests
+// keep that. Without it, a group with nothing decided for the turn waits
+// for the next one: magpie didn't see this one begin.
+func ruleIn(key string, g provider.Group, ms []provider.Member, req *Request, agent string, ask classifier, pick string, movedIn bool) *RuleHit {
 	if !g.Ruled() || req == nil {
 		return nil
 	}
@@ -503,6 +514,9 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 		// the turn a compaction came in the middle of goes on as it
 		// was decided
 		tr, had, within = was, true, true
+	}
+	if within && movedIn && (!had || tr.turn != turn && turn > 0) {
+		within = false // moved in part way through: decided now
 	}
 	turnRules.Unlock()
 	if had && tr.input > q.Tokens {
@@ -1408,7 +1422,7 @@ func keepsEffort(tr turnRule, pick string, tokens int, now time.Time) bool {
 // their own key (at, the group's, and the group's way down), asking ask
 // of the message as the group's own rules do. It gives what each decided
 // and their keys.
-func (s *Server) nestedRules(at string, req *Request, agent string, ask classifier, ms []provider.Member, cands []candidate, pl planned, aff *Affinity, picked string) ([]NestedRule, []string, []candidate, planned) {
+func (s *Server) nestedRules(at string, req *Request, agent string, ask classifier, ms []provider.Member, cands []candidate, pl planned, aff *Affinity, picked string, seen bool) ([]NestedRule, []string, []candidate, planned) {
 	var out []NestedRule
 	var keys []string
 	for depth := 0; ; depth++ { // as deep as the one going first is
@@ -1431,7 +1445,8 @@ func (s *Server) nestedRules(at string, req *Request, agent string, ask classifi
 		// the outermost pick stands (#4358): a group in the group asked
 		// once one above it has picked only pays for an answer the turn
 		// would throw away
-		h := ruleFor(at, sub, subMs, req, agent, ask, picked)
+		h := ruleIn(at, sub, subMs, req, agent, ask, picked, seen)
+		seen = h != nil && !h.Waits // what moves the turn further down saw it begin
 		keys = append(keys, at)
 		out = append(out, NestedRule{Group: sub.ID, Name: sub.Name, Rule: h})
 		if h != nil && h.Pick != "" && picked == "" {
