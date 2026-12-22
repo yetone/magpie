@@ -85,6 +85,11 @@ func (sr *sideRoute) tryAt(c candidate, at time.Time) func(status int, err error
 			if err != nil {
 				try.Error = err.Error()
 			}
+			// the vendor's moderation refusing the prompt, which the
+			// next member is asked (#11111), as a chat's refusal is
+			if mediaRefused(status, err) {
+				try.Fail = failRefused
+			}
 		})
 	}
 }

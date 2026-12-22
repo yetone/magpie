@@ -5400,6 +5400,9 @@ var filterReasons = map[string]string{
 	"content_filter":           "content_filter",
 	"content-filter":           "content_filter",
 	"content_policy_violation": "content_filter",
+	// OpenAI's images API's code when its moderation refuses a prompt or
+	// an image: "Your request was rejected by the safety system" (#11111)
+	"moderation_blocked": "moderation_blocked",
 	// Factory's usage policy check, a 403 whose code droid 0.245.0 tells
 	// apart from an account's 403 the same way (the Factory plugin keeps
 	// the code on the error it hands magpie): handed on as its 403, the
@@ -5996,6 +5999,47 @@ var sensitiveCode = lazyre.New(`SensitiveContentDetected$`)
 // its usage policy, rather than malformed.
 var flaggedWords = lazyre.New(`(?i)flagged|usage polic`)
 
+// moderationWords are how a vendor's own error message says its content
+// moderation turned the request's prompt or images away, where its code
+// says nothing of it or the code is gone (a drawing's error keeps the
+// message alone): a relay's 400 "image content moderation rejected (policy
+// violation 1/15)" (#11111, tianxia3111), OpenAI's moderation_blocked
+// "Your request was rejected by the safety system" and DALL·E's
+// content_policy_violation "Your request was rejected as a result of our
+// safety system", Azure's "Your task failed as a result of our safety
+// system", DashScope's DataInspectionFailed "Input data may contain
+// inappropriate content" and Ark's "the input text may contain sensitive
+// information" where a path kept no code, and a Chinese relay's
+// 内容审核未通过 / 图片审核不通过. Only words
+// that name the moderation refusing or the content as against a policy:
+// a 400 for a malformed request ("Invalid size", OpenAI's own `moderation`
+// parameter given a bad value) names neither, and still stops.
+var moderationWords = lazyre.New(`(?i)\bcontent[ _-]?moderation\b|\bmoderation[ _-]?(?:blocked|rejected|refused|failed|flagged)\b|\b(?:rejected|blocked|refused|flagged|filtered|failed) (?:by|as a result of|due to) (?:the |our )?(?:safety|moderation|content) (?:system|filters?|polic(?:y|ies))\b|\bcontent[ _-]?policy[ _-]?violation\b|\bmay contain (?:inappropriate content|sensitive information)\b|内容审核|审核(?:未|不)通过|(?:涉嫌|包含|含有)(?:违规|敏感)内容`)
+
+// moderationAccountWords name an account or key beside moderation words:
+// a vendor suspending the account over what it moderated, or a review of
+// who holds it (实名认证审核未通过), speaks of the account, which
+// moderationSaid leaves to the account's own reading.
+var moderationAccountWords = lazyre.New(`(?i)\baccount\b|\borganization\b|\bapi[ _-]?key\b|账号|账户|实名|认证`)
+
+// quotedWords are what a message quotes: a field's value, a stop
+// sequence, the request's own text, in double quotes, curly quotes,
+// backticks, or single quotes opened after no letter (so OpenAI's "safety
+// system" keeps its apostrophes).
+var quotedWords = lazyre.New("\"[^\"]*\"|“[^”]*”|`[^`]*`|(?:^|[^\\pL])'[^']*'")
+
+// moderationSaid says an error's message is the vendor's content
+// moderation refusing the request's content (moderationWords), and not an
+// account's ruling (moderationAccountWords). What the message quotes is
+// left out: a 400 saying a stop sequence "image content moderation
+// rejected" is invalid is about the field. The content is the request's,
+// not the account's: another member, another vendor, may take it, and
+// nobody rests for it.
+func moderationSaid(msg string) bool {
+	msg = quotedWords.ReplaceAllString(msg, " ")
+	return moderationWords.MatchString(msg) && !moderationAccountWords.MatchString(msg)
+}
+
 // anthropicSafeguardsWords are Anthropic's safeguards/AUP refusal messages
 // (Claude Code's "API Error: Opus 5.5's safeguards flagged this message
 // (https://www.anthropic.com/legal/aup)...", Anthropic's AUP URL in an
@@ -6098,6 +6142,10 @@ func policyRefusal(raw []byte) (string, bool) {
 		return note(senseTimeRefusedCode)
 	case anthropicContentFilterWords.MatchString(strings.TrimSpace(msg)):
 		return note("content_filter")
+	case moderationSaid(msg):
+		// the vendor's moderation in its own message, with no code of it
+		// (#11111): a chat's group asks the next member, as for a code
+		return note("moderation")
 	}
 	if m := magpieRefusedLine.FindStringSubmatch(msg); m != nil {
 		// another magpie's refusal (a remote magpie a provider points

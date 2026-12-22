@@ -945,8 +945,10 @@ func (s *Server) imagesWithDefaultFormat(edit bool, format string) http.HandlerF
 			drew, out, code, capBack, err = s.drawOnAccounts(tryCtx, memberOn(r, g, m), m.Provider, m.Model, d)
 			// a group's next member is asked as a chat's would be: while
 			// this one's vendor fails, is out of quota or doesn't serve the
-			// model; a refusal of the request itself is the request's
-			if err == nil || ctx.Err() != nil || i+1 == len(tries) || !retryableOn(drew, code, []byte(err.Error())) {
+			// model, or its moderation turned the prompt or images away,
+			// which another vendor may take (mediaRefused, #11111); any
+			// other refusal of the request itself is the request's
+			if err == nil || ctx.Err() != nil || i+1 == len(tries) || !retryableOn(drew, code, []byte(err.Error())) && !mediaRefused(code, err) {
 				break
 			}
 			skipped = append(skipped, m.Provider.ID+"/"+m.Model+": "+err.Error())
@@ -1442,11 +1444,14 @@ func (s *Server) drawOnAccounts(ctx context.Context, r *http.Request, p provider
 		tried(code, err)
 		if err == nil {
 			servedSideKey(c)
-		} else if ctx.Err() == nil {
+		} else if ctx.Err() == nil && !mediaRefused(code, err) {
+			// a moderation refusal is the content's, not the account's:
+			// nothing rests for it, whatever its words read as
 			restDrawer(c, code, err.Error())
 			s.restSuspendedSide(c, code, err.Error())
 		}
-		if err == nil || ctx.Err() != nil || i+1 == len(cs) || !accountRefusedDrawing(code) && !keyLacksModel(code, err) && !arkAccountOut(c.p, code, []byte(err.Error())) {
+		// another account at the same vendor meets the same moderation
+		if err == nil || ctx.Err() != nil || i+1 == len(cs) || mediaRefused(code, err) || !accountRefusedDrawing(code) && !keyLacksModel(code, err) && !arkAccountOut(c.p, code, []byte(err.Error())) {
 			break
 		}
 	}
@@ -1583,6 +1588,33 @@ func saidStatus(msg string) int {
 // asked; a bare 404, a wrong address, is the request's and asks none.
 func keyLacksModel(code int, err error) bool {
 	return code == http.StatusNotFound && err != nil && modelRefused(code, []byte(err.Error()))
+}
+
+// mediaRefusal is a drawing's or a video's HTTP error whose body is the
+// vendor's safety filter refusing the request (policyRefusal), kept for
+// mediaRefused: the error's text keeps the vendor's message alone, not
+// the code (moderation_blocked, content_policy_violation, Ark's
+// InputTextSensitiveContentDetected) that says it is one.
+type mediaRefusal struct{ error }
+
+func (e mediaRefusal) Unwrap() error { return e.error }
+
+// mediaRefused says a drawing or a video failed for the vendor's content
+// moderation turning the request's prompt or images away: its error
+// object's code or message as policyRefusal reads it (mediaRefusal), or
+// its message's moderation words (moderationSaid) where a path kept the
+// words alone. It is the content at that vendor, not the account: a
+// group's next member is asked, as a chat's refusal goes on (failRefused),
+// and nobody rests (#11111, tianxia3111: a relay's 400 "image content
+// moderation rejected (policy violation 1/15)" ended the group at its
+// first member). A 400 for a malformed request says neither, and still
+// ends it.
+func mediaRefused(code int, err error) bool {
+	if err == nil || code < 400 {
+		return false
+	}
+	var r mediaRefusal
+	return errors.As(err, &r) || moderationSaid(err.Error())
 }
 
 // accountRefusedDrawing says a failure to draw was the account's — its
@@ -1767,7 +1799,11 @@ func (s *Server) sendWith(ctx context.Context, p provider.Provider, method, url,
 		if drawsCodex(p) && res.StatusCode == http.StatusForbidden {
 			hint = fmt.Sprintf(" — ChatGPT turned %s's images away: its plan or workspace may not draw, or not with this model (Codex CLI draws with %s)", p.Name, codexDrawer)
 		}
-		return b, res.StatusCode, fmt.Errorf("%s: %d %s%s%s", provider.HostOf(url), res.StatusCode, http.StatusText(res.StatusCode), errorSaid(b), hint)
+		err := fmt.Errorf("%s: %d %s%s%s", provider.HostOf(url), res.StatusCode, http.StatusText(res.StatusCode), errorSaid(b), hint)
+		if _, refused := policyRefusal(b); refused {
+			err = mediaRefusal{err}
+		}
+		return b, res.StatusCode, err
 	}
 	return b, res.StatusCode, nil
 }

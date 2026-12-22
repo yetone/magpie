@@ -15,8 +15,10 @@ import (
 // whose first member's relay answers 502 is drawn by the next member, as a
 // chat to the group would be, for generations and edits alike; the member
 // that failed is named in the call. A refusal of the request itself (a 400
-// with no words of quota or an unserved model) is the request's, and is
-// answered as it came, without asking the next member.
+// with no words of quota, an unserved model or moderation) is the
+// request's, and is answered as it came, without asking the next member;
+// the vendor's moderation turning the prompt away goes on (#11111,
+// moderation_refusal_test.go).
 func TestImageGroupMovesOnToTheNextMember(t *testing.T) {
 	s, e := easeled(t)
 	var mu sync.Mutex
@@ -67,13 +69,13 @@ func TestImageGroupMovesOnToTheNextMember(t *testing.T) {
 		t.Fatalf("the group's second member didn't edit: %d %s", code, raw)
 	}
 
-	// a refusal of the prompt itself would be the same on every member
+	// a malformed request would be the same on every member
 	mu.Lock()
-	status, said = 400, `{"error":{"message":"Your request was rejected by the safety system.","type":"invalid_request_error"}}`
+	status, said = 400, `{"error":{"message":"Invalid size '13x13'. Supported sizes are 1024x1024, 1024x1536, 1536x1024, and auto.","type":"invalid_request_error","param":"size","code":"invalid_value"}}`
 	mu.Unlock()
 	before := len(e.got("/v1/images/generations"))
 	code, _, raw = postImages(t, s, "/v1/images/generations", "application/json", `{"model":"group/gpt-image-2.5-flare","prompt":"a magpie"}`)
-	if code != 400 || !strings.Contains(raw, "safety system") {
+	if code != 400 || !strings.Contains(raw, "Invalid size") {
 		t.Fatalf("the request's own refusal: %d %s", code, raw)
 	}
 	if n := len(e.got("/v1/images/generations")); n != before {
