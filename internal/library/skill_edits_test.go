@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -262,5 +263,81 @@ func TestSkillCopyIgnoresPythonRuntimeCaches(t *testing.T) {
 	}
 	if got := read(t, filepath.Join(lib, "scripts/__pycache__/keep.pyc")); got != "local-cache" {
 		t.Errorf("source's own __pycache__/keep.pyc was removed: %q", got)
+	}
+}
+
+// takeEdits must skip realDir resolution on symlinked project skills while
+// still marking untouched copies and taking edits from copied project skills.
+func TestTakeEditsSkipsSymlinkRealDir(t *testing.T) {
+	sandbox(t)
+	src := filepath.Join(t.TempDir(), "src")
+	write(t, filepath.Join(src, "te-link", "SKILL.md"), "---\nname: te-link\ndescription: link\n---\nbody\n")
+	write(t, filepath.Join(src, "te-copy", "SKILL.md"), "---\nname: te-copy\ndescription: copy\n---\nbody\n")
+	ok(t)(InstallSkills(src, []string{"te-link", "te-copy"}, nil))
+
+	projLink := filepath.Join(t.TempDir(), "proj-link")
+	projCopy := filepath.Join(t.TempDir(), "proj-copy")
+	if err := os.MkdirAll(projLink, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(projCopy, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ok(t)(AddProject(projLink))
+	ok(t)(ProjectSkill(projLink, "te-link", []string{"claude"}))
+	ok(t)(AddProject(projCopy))
+	ok(t)(ProjectCopy(projCopy, true))
+	ok(t)(ProjectSkill(projCopy, "te-copy", []string{"claude"}))
+
+	linkPath := filepath.Join(projLink, ".claude", "skills", "te-link")
+	copyPath := filepath.Join(projCopy, ".claude", "skills", "te-copy")
+	wantLink := filepath.Clean(linkPath)
+	wantLinkReal := filepath.Join(realDir(filepath.Dir(linkPath)), filepath.Base(linkPath))
+
+	l, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var linkLooks atomic.Int64
+	origLook := lookAt
+	lookAt = func(p string) (part, bool) {
+		c := filepath.Clean(p)
+		if c == wantLink || c == wantLinkReal {
+			linkLooks.Add(1)
+		}
+		return origLook(p)
+	}
+	t.Cleanup(func() { lookAt = origLook })
+
+	res := &Result{}
+	l.takeEdits(nil, res)
+	if isLink(t, linkPath) && linkLooks.Load() > 0 {
+		t.Fatalf("takeEdits called lookAt/realDir %d times on symlinked project skill %s", linkLooks.Load(), linkPath)
+	}
+	if !l.untouched[copyPath] {
+		t.Fatalf("takeEdits did not mark untouched project copy %s", copyPath)
+	}
+
+	// Verify an actual edit inside a project copy is still taken into the library.
+	// Push mtime forward explicitly so Linux coarse timestamps never fall on the
+	// same tick as the copy's mark.
+	editedFile := filepath.Join(copyPath, "SKILL.md")
+	const wantEdited = "---\nname: te-copy\ndescription: edited\n---\nedited-in-project\n"
+	write(t, editedFile, wantEdited)
+	later := time.Now().Add(time.Minute)
+	if err := os.Chtimes(editedFile, later, later); err != nil {
+		t.Fatal(err)
+	}
+	l2, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	res2 := &Result{}
+	l2.takeEdits(nil, res2)
+	if len(res2.Problems) > 0 {
+		t.Fatalf("takeEdits problems: %+v", res2.Problems)
+	}
+	if got := read(t, filepath.Join(skillDir("te-copy"), "SKILL.md")); got != wantEdited {
+		t.Fatalf("project copy edit did not propagate to library: %q", got)
 	}
 }

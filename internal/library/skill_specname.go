@@ -343,39 +343,32 @@ func renameMark(as, from, was string) string {
 // skill it was made from, and the name line the SKILL.md had. named is ""
 // for a copy as the library has it.
 func renamed(p string) (named, from, was string) {
-	b, err := os.ReadFile(filepath.Join(p, marker))
-	if err != nil {
+	m, ok := readCopyMark(p)
+	if !ok {
 		return "", "", ""
 	}
-	for _, line := range strings.Split(string(b), "\n") {
-		line = strings.TrimSpace(line)
-		if v, ok := strings.CutPrefix(line, "named "); ok {
-			named = v
-		} else if v, ok := strings.CutPrefix(line, "from "); ok {
-			from = v
-		} else if v, ok := strings.CutPrefix(line, "was "); ok {
-			json.Unmarshal([]byte(v), &was)
-		}
-	}
-	return named, from, was
+	return m.named, m.renFrom, m.was
 }
 
 // copyHolds is whether magpie's copy at p is the library's skill hashed
 // as lib, given under the name as (the library's own for ""), and nothing
 // changed in it since: copyIsFresh for a copy that may be renamed.
 func copyHolds(p, lib, as string, untouched bool) (bool, error) {
-	named, from, _ := renamed(p)
-	if named != as {
+	m, hasMark := readCopyMark(p)
+	return copyHoldsWithMark(p, lib, as, untouched, m, hasMark)
+}
+
+func copyHoldsWithMark(p, lib, as string, untouched bool, m copyMark, hasMark bool) (bool, error) {
+	if m.named != as {
 		return false, nil
 	}
 	if as == "" {
-		return copyIsFresh(p, lib, untouched)
+		return copyIsFreshWithMark(p, lib, untouched, m, hasMark)
 	}
-	h, ok := markedHash(p)
-	if lib == "" || from != lib || !ok {
+	if lib == "" || m.renFrom != lib || !hasMark || m.hash == "" {
 		return false, nil
 	}
-	return copyIsFresh(p, h, untouched)
+	return copyIsFreshWithMark(p, m.hash, untouched, m, hasMark)
 }
 
 // sameAsLibrary reports whether the copy matches what magpie put there

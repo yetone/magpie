@@ -263,6 +263,7 @@ func (l *Library) syncFolder(p *Project, res *Result, hubs map[string]*Server) {
 			}
 		}
 	}
+	guard := p.guard()
 	var placed []string
 	for _, e := range p.Placed {
 		if _, ok := want[e]; ok {
@@ -272,7 +273,7 @@ func (l *Library) syncFolder(p *Project, res *Result, hubs map[string]*Server) {
 		if !ours(abs, name) {
 			continue // gone, or the user's own by now: forgotten, left as it is
 		}
-		if err := p.inside(filepath.Dir(abs)); err != nil {
+		if err := guard.inside(filepath.Dir(abs)); err != nil {
 			fail(name, err)
 			placed = append(placed, e)
 			continue
@@ -291,7 +292,7 @@ func (l *Library) syncFolder(p *Project, res *Result, hubs map[string]*Server) {
 	})
 	for _, e := range entries {
 		name := want[e]
-		switch err := p.place(e, name, copies[e], as[e]); {
+		switch err := p.place(e, name, copies[e], as[e], guard, l.libHash); {
 		case err == nil:
 			placed = append(placed, e)
 		case errors.Is(err, errForeign):
@@ -344,25 +345,33 @@ var errForeign = errors.New("not magpie's")
 // place puts a skill at e in the project: a link to the library's, or a
 // copy made again whenever the library's differs from it. Given a name it
 // is a copy whose SKILL.md names it so (copyInAs).
-func (p *Project) place(e, name string, asCopy bool, named string) error {
+func (p *Project) place(e, name string, asCopy bool, named string, guard *folderGuard, libHash func(string) string) error {
 	asCopy = asCopy || named != ""
 	abs := filepath.Join(p.Dir, filepath.FromSlash(e))
 	// the entry is magpie's own link to the library: the folder it is in
 	// is what must be the project's
-	if err := p.inside(filepath.Dir(abs)); err != nil {
+	if err := guard.inside(filepath.Dir(abs)); err != nil {
 		return err
 	}
 	if fi, err := os.Lstat(abs); err == nil {
-		if !ours(abs, name) {
-			return errForeign
-		}
 		link := linkEntry(fi)
-		// a copy stands for a link on Windows without the right to make one
-		if !asCopy && link {
-			return nil
-		}
-		if !link {
-			current, err := copyHolds(abs, hashDir(realDir(skillDir(name))), named, false)
+		if link {
+			if !oursLink(abs, name) {
+				return errForeign
+			}
+			// a copy stands for a link on Windows without the right to make one
+			if !asCopy {
+				return nil
+			}
+		} else {
+			if !fi.IsDir() {
+				return errForeign
+			}
+			m, ok := readCopyMark(abs)
+			if !ok || !m.isOurs(name) {
+				return errForeign
+			}
+			current, err := copyHoldsWithMark(abs, libHash(name), named, false, m, true)
 			if err != nil {
 				return err
 			}
@@ -383,6 +392,50 @@ func (p *Project) place(e, name string, asCopy bool, named string) error {
 	return copyInAs(abs, name, named)
 }
 
+// evalSymlinks is filepath.EvalSymlinks; tests swap it to count resolutions.
+var evalSymlinks = filepath.EvalSymlinks
+
+// folderGuard caches project-root and folder containment checks within one
+// sync or read pass, so a skills folder's parent is resolved once rather
+// than once per skill.
+type folderGuard struct {
+	p    *Project
+	root string
+	rerr error
+	done bool
+	seen map[string]error
+}
+
+func (p *Project) guard() *folderGuard {
+	return &folderGuard{p: p, seen: map[string]error{}}
+}
+
+func (g *folderGuard) rootDir() (string, error) {
+	if !g.done {
+		g.root, g.rerr = evalSymlinks(g.p.Dir)
+		g.done = true
+	}
+	return g.root, g.rerr
+}
+
+func (g *folderGuard) inside(abs string) error {
+	abs = filepath.Clean(abs)
+	if err, ok := g.seen[abs]; ok {
+		return err
+	}
+	err := g.insideUncached(abs)
+	g.seen[abs] = err
+	return err
+}
+
+func (g *folderGuard) insideUncached(abs string) error {
+	root, err := g.rootDir()
+	if err != nil {
+		return err
+	}
+	return g.p.insideRoot(root, abs)
+}
+
 // inside is an error when abs, links followed, isn't in the project's
 // folder. A project is often a repository someone else wrote, and a link
 // in it (CLAUDE.md to ~/.zshrc, .claude to a folder anyone can read)
@@ -390,10 +443,14 @@ func (p *Project) place(e, name string, asCopy bool, named string) error {
 // wherever the link's author chose. A link to nothing is refused too:
 // where a write through it lands can't be told before it is made.
 func (p *Project) inside(abs string) error {
-	root, err := filepath.EvalSymlinks(p.Dir)
+	root, err := evalSymlinks(p.Dir)
 	if err != nil {
 		return err
 	}
+	return p.insideRoot(root, abs)
+}
+
+func (p *Project) insideRoot(root, abs string) error {
 	q, rest := filepath.Clean(abs), ""
 	for {
 		if _, err := os.Lstat(q); err == nil {
@@ -406,7 +463,7 @@ func (p *Project) inside(abs string) error {
 		rest = filepath.Join(filepath.Base(q), rest)
 		q = up
 	}
-	real, err := filepath.EvalSymlinks(q)
+	real, err := evalSymlinks(q)
 	if err != nil {
 		return fmt.Errorf("%s is a link to nothing: magpie leaves it as it is", p.rel(abs))
 	}

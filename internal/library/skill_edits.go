@@ -41,6 +41,23 @@ func (l *Library) takeEdits(targets []*Target, res *Result) {
 		}
 		l.blockedSkills[realDir(p)] = true
 	}
+	doneParts := scanParts()
+	defer func() { doneParts() }()
+	dropParts := func() {
+		doneParts()
+		doneParts = func() {}
+	}
+	// Index project and worktree Placed entries once by skill name rather
+	// than scanning every project for every skill.
+	placedBySkill := map[string][]string{}
+	for _, p := range l.Projects {
+		for _, f := range append([]*Project{p}, p.Trees...) {
+			for _, e := range f.Placed {
+				name := filepath.Base(filepath.FromSlash(e))
+				placedBySkill[name] = append(placedBySkill[name], filepath.Join(f.Dir, filepath.FromSlash(e)))
+			}
+		}
+	}
 	for _, s := range l.Skills {
 		lib := realDir(skillDir(s.Name))
 		if l.libHash(s.Name) == "" {
@@ -66,20 +83,25 @@ func (l *Library) takeEdits(targets []*Target, res *Result) {
 			if t.Store != "" && ours(p, s.Name) && linked(p) {
 				p = filepath.Join(t.Store, s.Name)
 			}
-			if !ours(p, s.Name) || linked(p) || seen[realDir(p)] {
+			fi, err := os.Lstat(p)
+			if err != nil || linkEntry(fi) || !fi.IsDir() {
 				continue
 			}
-			seen[realDir(p)] = true
-			made, ok := copiedAt(p)
-			if !ok {
+			m, ok := readCopyMark(p)
+			if !ok || !m.isOurs(s.Name) || m.modTime.IsZero() {
 				continue
 			}
+			real := realDir(p)
+			if seen[real] {
+				continue
+			}
+			seen[real] = true
 			at, err := changedAt(p)
 			if err != nil {
 				failed(t.Agent.ID, s.Name, p, err)
 				continue
 			}
-			if !at.After(made) {
+			if !at.After(m.modTime) {
 				if l.untouched == nil {
 					l.untouched = map[string]bool{}
 				}
@@ -95,21 +117,26 @@ func (l *Library) takeEdits(targets []*Target, res *Result) {
 		// library's to take as one in an agent's copy is
 		// (a project's that can't be read is said by its sync, as one)
 		other := func(agent, p string) {
-			if seen[realDir(p)] || !ours(p, s.Name) || linked(p) {
+			fi, err := os.Lstat(p)
+			if err != nil || linkEntry(fi) || !fi.IsDir() {
 				return
 			}
-			seen[realDir(p)] = true
-			made, ok := copiedAt(p)
-			if !ok {
+			m, ok := readCopyMark(p)
+			if !ok || !m.isOurs(s.Name) || m.modTime.IsZero() {
 				return
 			}
+			real := realDir(p)
+			if seen[real] {
+				return
+			}
+			seen[real] = true
 			at, err := changedAt(p)
 			switch {
 			case err != nil:
 				if agent != "project" {
 					failed(agent, s.Name, p, err)
 				}
-			case !at.After(made):
+			case !at.After(m.modTime):
 				if l.untouched == nil {
 					l.untouched = map[string]bool{}
 				}
@@ -138,18 +165,13 @@ func (l *Library) takeEdits(targets []*Target, res *Result) {
 		// a project's copies: of a project that takes copies, and those
 		// of an agent that skips a junction (#6610), where a link was
 		// edited in place in the library's own folder
-		for _, p := range l.Projects {
-			for _, f := range append([]*Project{p}, p.Trees...) {
-				for _, e := range f.Placed {
-					if filepath.Base(filepath.FromSlash(e)) == s.Name {
-						other("project", filepath.Join(f.Dir, filepath.FromSlash(e)))
-					}
-				}
-			}
+		for _, p := range placedBySkill[s.Name] {
+			other("project", p)
 		}
 		if len(edits) == 0 {
 			continue
 		}
+		dropParts()
 		// the newest edit, unless the library changed after it
 		slices.SortStableFunc(edits, func(a, b edit) int { return b.at.Compare(a.at) })
 		at, err := changedAt(lib)
@@ -181,7 +203,11 @@ func (l *Library) takeEdits(targets []*Target, res *Result) {
 				}
 			}
 			err := mirrorDir(e.path, lib)
-			delete(l.hashes, s.Name)
+			for _, otherSkill := range l.Skills {
+				if otherSkill.Name == s.Name || samePlace(realDir(skillDir(otherSkill.Name)), lib) {
+					delete(l.hashes, otherSkill.Name)
+				}
+			}
 			l.specNames = nil
 			if err != nil {
 				res.fail(e.agent, "skill:"+s.Name, err)

@@ -100,3 +100,72 @@ func TestReadDuringSyncWaitsForOnePart(t *testing.T) {
 		t.Errorf("the read went after the whole sync, every agent's skills given back")
 	}
 }
+
+// A no-op Sync leaves library.json untouched instead of rewriting it on
+// every step, while a real change or a pending reshape backup still writes.
+func TestSyncSkipsUnchangedLibrarySave(t *testing.T) {
+	sandbox(t)
+	ok(t)(SaveServer("", Server{Name: "fs", Transport: "stdio", Command: "npx", Agents: []string{"claude"}}))
+	// Prime any Sync normalization once.
+	ok(t)(Sync())
+
+	var writes atomic.Int64
+	origWrite := writeLibrary
+	writeLibrary = func(path string, data []byte) error {
+		writes.Add(1)
+		return origWrite(path, data)
+	}
+	t.Cleanup(func() { writeLibrary = origWrite })
+
+	ok(t)(Sync())
+	if got := writes.Load(); got != 0 {
+		t.Fatalf("no-op Sync rewrote library.json %d times, want 0", got)
+	}
+	ok(t)(ServerOn("fs", false))
+	if got := writes.Load(); got == 0 {
+		t.Fatal("real change did not write library.json")
+	}
+
+	// A library.json read in another build's shape must write
+	// library.json.before-reshape and rewrite library.json in magpie's shape.
+	projDir := filepath.Join(t.TempDir(), "reshaped-proj")
+	if err := os.MkdirAll(projDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	libPath := path()
+	backupPath := libPath + ".before-reshape"
+	rawReshaped := fmt.Sprintf("{\n  \"instructions\": {\n    \"agents\": []\n  },\n  \"projects\": [\n    {\n      \"dir\": %q,\n      \"claudePlugins\": {\n        \"demo@market\": true\n      }\n    }\n  ]\n}\n", projDir)
+	write(t, libPath, rawReshaped)
+	writes.Store(0)
+	ok(t)(Sync())
+	if got := writes.Load(); got == 0 {
+		t.Fatal("Sync on reshaped library.json did not rewrite library.json")
+	}
+	if got := read(t, backupPath); got != rawReshaped {
+		t.Fatalf("library.json.before-reshape = %q, want original reshaped bytes %q", got, rawReshaped)
+	}
+
+	// Even if marshaled bytes match l.raw, a pending reshape flag must bypass
+	// the unchanged-save skip so .before-reshape is written.
+	if err := os.Remove(backupPath); err != nil {
+		t.Fatal(err)
+	}
+	l, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(l.Projects) == 0 {
+		t.Fatal("expected reshaped project to remain loaded")
+	}
+	l.Projects[0].reshaped = true
+	writes.Store(0)
+	if err := l.save(); err != nil {
+		t.Fatal(err)
+	}
+	if got := writes.Load(); got != 1 {
+		t.Fatalf("save with reshaped=true wrote %d times, want 1", got)
+	}
+	if _, err := os.Stat(backupPath); err != nil {
+		t.Fatalf("save with reshaped=true did not write .before-reshape: %v", err)
+	}
+}

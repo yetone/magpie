@@ -182,6 +182,9 @@ type Library struct {
 	// again at the save, one begun before the folder of magpie's files
 	// changed wrote its library over the new folder's (#8960)
 	from string
+	// raw holds the bytes read from from, so save skips rewriting the file
+	// when a step left library.json byte-for-byte unchanged
+	raw []byte
 }
 
 // Instructions are the shared texts, and for each agent whether it gets
@@ -356,6 +359,7 @@ func readSaved() (*Library, error) {
 		if err := json.Unmarshal(b, l); err != nil {
 			return nil, fmt.Errorf("%s: %w", l.from, err)
 		}
+		l.raw = bytes.Clone(b)
 	}
 	return l, nil
 }
@@ -462,18 +466,27 @@ func (l *Library) save() error {
 	if err != nil {
 		return err
 	}
+	out := append(b, '\n')
+	if len(l.raw) > 0 && bytes.Equal(l.raw, out) && !l.hasReshaped() {
+		noteRouterName(l)
+		return nil
+	}
 	to := l.file()
 	if err := l.reshapedCopy(); err != nil {
 		return fmt.Errorf("keeping %s before writing it in magpie's shape: %w", to, err)
 	}
 	savedMu.Lock()
 	defer savedMu.Unlock()
-	if err := edit.WriteAtomic(to, append(b, '\n')); err != nil {
+	if err := writeLibrary(to, out); err != nil {
 		return err
 	}
+	l.raw = out
 	noteRouterName(l)
 	return nil
 }
+
+// writeLibrary is edit.WriteAtomic; tests swap it to count saves.
+var writeLibrary = edit.WriteAtomic
 
 func (l *Library) applied(agent string) *Applied {
 	a := l.Applied[agent]
