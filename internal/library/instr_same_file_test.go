@@ -10,7 +10,7 @@ import (
 )
 
 // ggbr on Discord: the Instructions tab listed Antigravity and Antigravity
-// CLI as two rows of the one ~/.gemini/config/GEMINI.md. Agents reading one
+// CLI as two rows of the one GEMINI.md they read. Agents reading one
 // file are one row, named for all of them; switching it on or off writes
 // the file once, and the row is on while the file holds the part of any
 // of them. The same for Claude Code and cc-haha's CLAUDE.md.
@@ -20,7 +20,7 @@ func TestOneInstructionsRowAFile(t *testing.T) {
 		ids             []string
 		setup           func(t *testing.T, h string)
 	}{
-		{"antigravity", ".gemini/config/GEMINI.md", "Antigravity · Antigravity CLI", []string{"agy", "antigravity"}, func(t *testing.T, h string) {
+		{"antigravity", ".gemini/GEMINI.md", "Gemini CLI · Antigravity · Antigravity CLI", []string{"agy", "antigravity", "gemini"}, func(t *testing.T, h string) {
 			agyHere(t, h)
 			write(t, filepath.Join(h, ".gemini/antigravity/agyhub_summaries_proto.pb"), "x")
 		}},
@@ -234,8 +234,9 @@ func TestTwinOnAnotherComputerOfOneHere(t *testing.T) {
 			rows = append(rows, a)
 		}
 	}
-	if len(rows) != 1 || rows[0].Agent != "antigravity" || !slices.Equal(rows[0].Same, []string{"agy"}) || rows[0].Name != "Antigravity · Antigravity CLI" ||
-		rows[0].Path != filepath.Join(h, ".gemini/config/GEMINI.md") {
+	// Gemini CLI, here too, reads the file Antigravity does: the row is its
+	if len(rows) != 1 || rows[0].Agent != "gemini" || !slices.Equal(slices.Sorted(slices.Values(rows[0].Same)), []string{"agy", "antigravity"}) ||
+		rows[0].Name != "Gemini CLI · Antigravity · Antigravity CLI" || rows[0].Path != filepath.Join(h, ".gemini/GEMINI.md") {
 		t.Fatalf("Antigravity's instructions rows: %+v", rows)
 	}
 }
@@ -269,7 +270,7 @@ func TestNoTwinOnAnotherComputerReadingItsOwn(t *testing.T) {
 	}
 	n := 0
 	for _, a := range v.Agents {
-		if a.Agent == "agy" || a.Agent == "antigravity" {
+		if a.Agent == "agy" || a.Agent == "antigravity" || slices.Contains(a.Same, "agy") || slices.Contains(a.Same, "antigravity") {
 			n++
 		}
 	}

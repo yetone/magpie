@@ -10507,7 +10507,7 @@ Instructions market, at the top of the Instructions tab, lists sets others share
 | Claude Code | `~/.claude/CLAUDE.md` |
 | Codex | `~/.codex/AGENTS.md` (or `AGENTS.override.md` when you use one) |
 | Gemini CLI | `~/.gemini/GEMINI.md` |
-| Antigravity | `~/.gemini/config/GEMINI.md` |
+| Antigravity | `~/.gemini/GEMINI.md` |
 | OpenCode | `AGENTS.md` in its config folder |
 | Copilot CLI | `~/.copilot/copilot-instructions.md` |
 | Goose, Crush, Qwen Code, CodeBuddy | `.goosehints`, `CRUSH.md`, `QWEN.md`, `CODEBUDDY.md` |

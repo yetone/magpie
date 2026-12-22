@@ -35,6 +35,11 @@ type Target struct {
 	// but the string at this key path of the JSON file Instructions names
 	// (WorkBuddy's personalization.customPrompt): instr_field.go.
 	Field string
+	// Former are files an older magpie wrote the agent's part into, which
+	// the agent may still read: magpie's part there is taken out once the
+	// agent's own file is written, if it is still as magpie wrote it
+	// (instr_former.go).
+	Former []string
 	// Front, when it is set, is the front matter the agent needs at the
 	// top of the instructions file before it reads the text after it as
 	// instructions (Cursor's rule file: cursorFront); a file that has its
@@ -259,13 +264,22 @@ func targetOf(a *agent.Agent) *Target {
 		t.Skills = filepath.Join(d, "skills")
 	case "agy", "antigravity":
 		// Antigravity — the app and agy alike — reads its user-wide
-		// customizations from ~/.gemini/config: GEMINI.md there (as well as
-		// Gemini CLI's ~/.gemini/GEMINI.md), mcp_config.json and skills
-		// (antigravity.google/docs/rules, /mcp, /skills; agy 1.2's `mcp
-		// add` writes that file); agy 1.2 reads no mcp_config.json from the
-		// IDE's older ~/.gemini/antigravity.
+		// customizations from ~/.gemini/config: mcp_config.json and skills
+		// there (antigravity.google/docs/mcp, /skills; agy 1.2's `mcp add`
+		// writes that file); agy 1.2 reads no mcp_config.json from the
+		// IDE's older ~/.gemini/antigravity. Its global rules are
+		// ~/.gemini/GEMINI.md, ~/.gemini/AGENTS.md and their config/
+		// counterparts, every one of them read (antigravity.google/docs/
+		// rules; agy 1.6.2's changelog: "global rules being added ... more
+		// than once when ~/.gemini/GEMINI.md, ~/.gemini/AGENTS.md, or their
+		// ~/.gemini/config/ counterparts are symlinks to the same file").
+		// ~/.gemini/GEMINI.md is the one the app, agy, Antigravity IDE and
+		// Gemini CLI all read, so magpie's part goes there, once for all of
+		// them: in config/GEMINI.md, where magpie wrote it before, it was
+		// read twice beside Gemini CLI's (MEGA_COOKING on X).
 		d := filepath.Join(h, ".gemini", "config")
-		t.Instructions = filepath.Join(d, "GEMINI.md")
+		t.Instructions = filepath.Join(h, ".gemini", "GEMINI.md")
+		t.Former = []string{filepath.Join(d, "GEMINI.md")}
 		t.MCP = &mcpFile{Path: filepath.Join(d, "mcp_config.json"), Format: fmtAntigravity}
 		t.Skills = filepath.Join(d, "skills")
 		t.Copy = skipsLinks(a.ID)
@@ -1183,8 +1197,10 @@ func wslTargetOf(a *agent.Agent) *Target {
 		t.MCP = &mcpFile{Path: filepath.Join(d, "settings.json"), Format: fmtGemini}
 		t.Skills = filepath.Join(d, "skills")
 	case "agy":
+		// as targetOf's, under the distro's home
 		d := j(h, ".gemini", "config")
-		t.Instructions = filepath.Join(d, "GEMINI.md")
+		t.Instructions = j(h, ".gemini", "GEMINI.md")
+		t.Former = []string{filepath.Join(d, "GEMINI.md")}
 		t.MCP = &mcpFile{Path: filepath.Join(d, "mcp_config.json"), Format: fmtAntigravity}
 		t.Skills = filepath.Join(d, "skills")
 		// copies, not links to magpie's copy in the distro (linkBlind)

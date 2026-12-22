@@ -14,7 +14,7 @@ func TestTwinExtraFollowsTheFileOwner(t *testing.T) {
 	h := sandbox(t)
 	agyHere(t, h)
 	write(t, filepath.Join(h, ".gemini/antigravity/agyhub_summaries_proto.pb"), "x")
-	p := filepath.Join(h, ".gemini/config/GEMINI.md")
+	p := filepath.Join(h, ".gemini/GEMINI.md")
 	for _, id := range []string{"agy", "antigravity"} {
 		if tg := targetByID(id); tg == nil || tg.Instructions != p {
 			t.Fatalf("%s: %+v", id, tg)

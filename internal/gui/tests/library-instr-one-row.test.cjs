@@ -1,10 +1,11 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // ggbr on Discord (Windows, the library synced with a Mac): Library ›
 // Instructions listed Antigravity and Antigravity CLI as two rows of one
-// /Users/…/.gemini/config/GEMINI.md on the Mac. The backend now gives
-// agents reading one file one row (same: the others), named for all of
-// them. The page hides it only with all of them hidden, gives it agy's
-// aside when agy is one of them, and switching it off posts none of them.
+// GEMINI.md on the Mac. The backend now gives agents reading one file one
+// row (same: the others), named for all of them. The page hides it only
+// with all of them hidden, and switching it off posts none of them. The
+// file is ~/.gemini/GEMINI.md, which Gemini CLI reads too (MEGA_COOKING on
+// X), so no aside says Antigravity reads a second file beside it.
 // On Skills the Mac's two are one chip, as this computer's twins are.
 // Every language, both engines, 980px and 420px. No backend: the API is
 // faked here.
@@ -18,6 +19,7 @@ const { strings } = require("./strings.cjs");
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "C:\\Users\\ggbr";
 const MAC = "/Users/ggbr/.gemini/config";
+const GEM = "/Users/ggbr/.gemini/GEMINI.md";
 const ON = ["Mo's Mac"];
 let hidden = [];
 const instructions = () => ({
@@ -25,15 +27,15 @@ const instructions = () => ({
   sets: [{ id: "default", name: "", on: true, text: "Be brief." }],
   agents: [
     { agent: "codex", name: "Codex", icon: "", path: `${HOME}\\.codex\\AGENTS.md`, on: true, extra: "" },
-    { agent: "antigravity", name: "Antigravity · Antigravity CLI", icon: "antigravity-color", path: `${MAC}/GEMINI.md`, on: true, extra: "", elsewhere: ON, same: ["agy"] },
+    { agent: "antigravity", name: "Antigravity · Antigravity CLI", icon: "antigravity-color", path: GEM, on: true, extra: "", elsewhere: ON, same: ["agy"] },
   ],
 });
 const fixture = () => ({
   dir: `${HOME}\\.magpie\\library`, backups: `${HOME}\\.magpie\\backups`, home: HOME,
   agents: [
     { id: "codex", name: "Codex", icon: "", instructions: `${HOME}\\.codex\\AGENTS.md`, skills: `${HOME}\\.codex\\skills` },
-    { id: "agy", name: "Antigravity CLI", icon: "antigravity-color", elsewhere: ON, instructions: `${MAC}/GEMINI.md`, skills: `${MAC}/skills`, mcp: `${MAC}/mcp_config.json`, sameSkills: ["antigravity"], sameMCP: ["antigravity"] },
-    { id: "antigravity", name: "Antigravity", icon: "antigravity-color", elsewhere: ON, instructions: `${MAC}/GEMINI.md`, skills: `${MAC}/skills`, mcp: `${MAC}/mcp_config.json`, sameSkills: ["agy"], sameMCP: ["agy"] },
+    { id: "agy", name: "Antigravity CLI", icon: "antigravity-color", elsewhere: ON, instructions: GEM, skills: `${MAC}/skills`, mcp: `${MAC}/mcp_config.json`, sameSkills: ["antigravity"], sameMCP: ["antigravity"] },
+    { id: "antigravity", name: "Antigravity", icon: "antigravity-color", elsewhere: ON, instructions: GEM, skills: `${MAC}/skills`, mcp: `${MAC}/mcp_config.json`, sameSkills: ["agy"], sameMCP: ["agy"] },
   ],
   instructions: instructions(), foundSkills: [], problems: [], foundServers: [], projects: [], servers: [],
   skills: [{ name: "pdf", kind: "folder", description: "Read PDFs", source: `${HOME}\\skills\\pdf`, agents: ["agy", "antigravity"] }],
@@ -122,11 +124,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await row.locator(".lib-tag", { hasText: tr(lang, "Hidden") }).count(), 0, "hidden with agy shown");
         assert.deepEqual(await sideways(page), [], "past the row's edge");
 
-        // open: agy's aside is said, as for agy's own row
+        // open: no aside of a second GEMINI.md read beside this one
         await row.click();
         const det = v.locator('.lib-detail[data-detail="agent:antigravity"]');
         await det.waitFor();
-        assert.equal(await det.locator(".lib-aside", { hasText: tr(lang, "Antigravity reads Gemini CLI's ~/.gemini/GEMINI.md as well as this file, so text given to both is read twice.") }).count(), 1, "agy's aside");
+        assert.equal(await det.locator(".lib-aside", { hasText: "GEMINI.md" }).count(), 0, "an aside of a second GEMINI.md");
 
         // off: neither of them is posted, Codex stays
         const sent = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/library/instructions/save");

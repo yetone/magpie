@@ -20,14 +20,16 @@ func antigravity(t *testing.T) (home, cfg string) {
 	return h, filepath.Join(h, ".gemini", "config")
 }
 
-// #277: Antigravity is a target, reading each from ~/.gemini/config.
+// #277: Antigravity is a target, reading its servers and skills from
+// ~/.gemini/config, and its instructions from the ~/.gemini/GEMINI.md that
+// Gemini CLI reads too (MEGA_COOKING on X).
 func TestAntigravityTarget(t *testing.T) {
-	_, cfg := antigravity(t)
+	h, cfg := antigravity(t)
 	tg := targetByID("agy")
 	if tg == nil {
 		t.Fatalf("agy isn't a target: %v", ids(Targets()))
 	}
-	if tg.Instructions != filepath.Join(cfg, "GEMINI.md") || tg.MCP == nil ||
+	if tg.Instructions != filepath.Join(h, ".gemini", "GEMINI.md") || tg.MCP == nil ||
 		tg.MCP.Path != filepath.Join(cfg, "mcp_config.json") || tg.Skills != filepath.Join(cfg, "skills") {
 		t.Errorf("target: %+v %+v", tg, tg.MCP)
 	}
@@ -111,17 +113,19 @@ func TestAntigravityMCP(t *testing.T) {
 	}
 }
 
-// Instructions go into ~/.gemini/config/GEMINI.md, which Antigravity alone
-// reads, not Gemini CLI's ~/.gemini/GEMINI.md; skills into its skills.
+// Instructions go into ~/.gemini/GEMINI.md, which Antigravity reads (and
+// Gemini CLI, and the Antigravity IDE, which reads no ~/.gemini/config/
+// GEMINI.md), not into ~/.gemini/config/GEMINI.md, where they were read a
+// second time beside it (MEGA_COOKING on X); skills into its skills.
 func TestAntigravityInstructionsAndSkills(t *testing.T) {
 	h, cfg := antigravity(t)
 	shared := "Use tabs."
 	ok(t)(SaveInstructions(InstructionsChange{Shared: &shared, Agents: []string{"agy"}}))
-	if s := read(t, filepath.Join(cfg, "GEMINI.md")); s != blockBegin+"\nUse tabs.\n"+blockEnd+"\n" {
-		t.Errorf("~/.gemini/config/GEMINI.md:\n%q", s)
+	if s := read(t, filepath.Join(h, ".gemini", "GEMINI.md")); s != blockBegin+"\nUse tabs.\n"+blockEnd+"\n" {
+		t.Errorf("~/.gemini/GEMINI.md:\n%q", s)
 	}
-	if s := read(t, filepath.Join(h, ".gemini", "GEMINI.md")); s != "" {
-		t.Errorf("Gemini CLI's GEMINI.md was written:\n%q", s)
+	if _, err := os.Stat(filepath.Join(cfg, "GEMINI.md")); !os.IsNotExist(err) {
+		t.Errorf("~/.gemini/config/GEMINI.md was written: %v", err)
 	}
 
 	src := filepath.Join(h, "src/skills")
@@ -149,7 +153,7 @@ func TestAntigravityAppTarget(t *testing.T) {
 	}
 	tg := targetOf(a)
 	if tg == nil || tg.MCP == nil || tg.MCP.Path != filepath.Join(cfg, "mcp_config.json") ||
-		tg.Skills != filepath.Join(cfg, "skills") || tg.Instructions != filepath.Join(cfg, "GEMINI.md") {
+		tg.Skills != filepath.Join(cfg, "skills") || tg.Instructions != filepath.Join(h, ".gemini", "GEMINI.md") {
 		t.Fatalf("target: %+v", tg)
 	}
 	if ProjectSkillsDir("antigravity") != ".agents/skills" {
@@ -215,8 +219,8 @@ func TestAntigravityReadsSharedSkillsFromItsVersion(t *testing.T) {
 	}
 }
 
-// vizmoe42 on X: agy switched on in Instructions, and no GEMINI.md in
-// ~/.gemini/config. The Antigravity app, here too and switched off, reads
+// vizmoe42 on X: agy switched on in Instructions, and no GEMINI.md of
+// its. The Antigravity app, here too and switched off, reads
 // the same file, and its write took agy's part out again at once. One
 // switched on keeps the file it shares with one switched off, whichever
 // comes first; the one off doesn't call the part "edited"; and a file the
@@ -225,9 +229,9 @@ func TestAntigravityReadsSharedSkillsFromItsVersion(t *testing.T) {
 func TestAntigravitySharedInstructionsFile(t *testing.T) {
 	for _, on := range []string{"agy", "antigravity"} {
 		t.Run(on, func(t *testing.T) {
-			h, cfg := antigravity(t)
+			h, _ := antigravity(t)
 			write(t, filepath.Join(h, ".gemini/antigravity/agyhub_summaries_proto.pb"), "x")
-			p := filepath.Join(cfg, "GEMINI.md")
+			p := filepath.Join(h, ".gemini", "GEMINI.md")
 			for _, id := range []string{"agy", "antigravity"} {
 				if tg := targetByID(id); tg == nil || tg.Instructions != p {
 					t.Fatalf("%s: %+v", id, tg)

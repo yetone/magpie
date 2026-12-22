@@ -282,7 +282,8 @@ func (l *Library) wanted(agent string, all []*Target) string {
 
 // extraFor is what the agent gets besides the shared text: its own
 // additions, else those of an agent reading the very same file (a twin,
-// oneRowAFile's Same). Antigravity's app and agy read one GEMINI.md, and
+// oneRowAFile's Same). Antigravity's app, agy and Gemini CLI read one
+// GEMINI.md, and
 // the file holds the part of whichever is switched on: text kept for the
 // one switched on before was lost when the other took the file over.
 func (l *Library) extraFor(agent string, all []*Target) string {
@@ -549,13 +550,31 @@ func (l *Library) syncInstructions(t *Target, all []*Target, b *backups, res *Re
 		return
 	}
 	id := t.Agent.ID
+	former := l.formerOurs(t, all)
+	if len(former) > 0 && !(auto && l.instructionsLost()) {
+		// magpie's part in a file an older magpie wrote it into goes once
+		// this one is written (instr_former.go); not while the library
+		// reads empty, when that part may be the only copy left (#5709)
+		before := len(res.Problems)
+		defer func() {
+			if !slices.ContainsFunc(res.Problems[before:], func(p Problem) bool { return p.Agent == id }) && l.formerDone(t, all) {
+				leaveFormer(id, former, b, res)
+			}
+		}()
+	} else {
+		former = nil
+	}
 	a := l.applied(id)
 	if o := l.instrOwner(t, all); o != "" && o != id {
 		// the file is the part of another agent that reads it, switched
 		// on: Antigravity's app, switched off, took agy's part out of
-		// ~/.gemini/config/GEMINI.md they both read, as soon as agy's
-		// was written (vizmoe42 on X). Its sub-rules' files are the
-		// other's to write now, at the same places: left as they are
+		// the file they both read, as soon as agy's was written
+		// (vizmoe42 on X). Its sub-rules' files are the other's to write
+		// now, at the same places: left as they are, but for those
+		// beside a former file, whose part goes (instr_former.go)
+		if len(former) > 0 {
+			syncSubFiles(t, besideFormer(a.InstrFiles, former), nil, b, res)
+		}
 		a.Instructions, a.InstrHash, a.InstrFiles = false, "", nil
 		return
 	}
@@ -688,8 +707,8 @@ func (l *Library) syncInstructions(t *Target, all []*Target, b *backups, res *Re
 
 // instrOwner is the agent whose part the file t's instructions are in
 // holds when it is also the file of other agents in all: the first of
-// them switched on, "" when none is. Antigravity's app and agy both read
-// ~/.gemini/config/GEMINI.md; one switched off takes nothing out of the
+// them switched on, "" when none is. Antigravity's app, agy and Gemini
+// CLI all read ~/.gemini/GEMINI.md; one switched off takes nothing out of the
 // file the other is switched on for. A file is the same one through a
 // link too (instrFile): ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md linked
 // to one ~/.agents/AGENTS.md had Codex, switched on, write its part and
@@ -891,7 +910,7 @@ func (l *Library) instructionsView(targets []*Target, asleep []*agent.Agent) *In
 
 // oneRowAFile folds the rows of agents that read one file, keyed alike in
 // keys, into one row named for all of them (ggbr on Discord: Antigravity
-// and Antigravity CLI were two rows of ~/.gemini/config/GEMINI.md). The
+// and Antigravity CLI were two rows of one GEMINI.md). The
 // file holds one part, the first agent's switched on (instrOwner, whose
 // order rows have), so the row is that one's, with the others in Same;
 // none on, the first's. Switching the row off takes them all off, and on
