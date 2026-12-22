@@ -135,9 +135,9 @@ export const PARTNERS = [
     website: "https://cn.sidrune.ai/register?source=github&campaign=github_2612_magpie",
     iconUrl: "https://usemagpie.ai/img/partner-sidrune.png",
     notes: {
-      en: "Claude at 85% off",
-      zh: "满血 Claude 低至 1.5 折，中国区注册送 $3",
-      "zh-TW": "滿血 Claude 低至 1.5 折，中國區註冊送 $3",
+      en: "Claude Opus 5.6 Enterprise at 87% off",
+      zh: "Claude Opus 5.6 企业方案低至 1.3 折，注册领 $3",
+      "zh-TW": "Claude Opus 5.6 企業方案低至 1.3 折，註冊領 $3",
     },
     langs: ["zh", "en"],
     from: "2026-10-26T00:00:00+08:00",
