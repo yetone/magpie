@@ -1107,9 +1107,59 @@ type Hit struct {
 // remembers it.
 func Value(p string) (string, bool) {
 	mu.RLock()
-	defer mu.RUnlock()
 	v, ok := values[p]
-	return v, ok
+	mu.RUnlock()
+	if ok {
+		return v, true
+	}
+	warnedMu.Lock()
+	defer warnedMu.Unlock()
+	w, ok := warned[p]
+	return w.v, ok
+}
+
+// warned is what each value sent as written (Warn) was, by the placeholder
+// its record names it by, for Value alone: the Masking page marks such a
+// value where it stands in the request, as it marks one masked (Mahiro on
+// Discord: under Warn the page couldn't show where in the text a value
+// was found). Kept apart from values, so nothing that masks, puts back or
+// tells placeholders apart reads it; in memory only, as values are, and
+// never for a preview (#1977). Past maxWarned the half kept longest ago
+// is let go.
+var (
+	warnedMu    sync.Mutex
+	warned      = map[string]warnedValue{}
+	warnedClock uint64
+)
+
+type warnedValue struct {
+	v  string
+	at uint64
+}
+
+const maxWarned = 20_000
+
+func rememberWarned(p, v string) {
+	warnedMu.Lock()
+	defer warnedMu.Unlock()
+	warnedClock++
+	if w, ok := warned[p]; ok {
+		w.at = warnedClock
+		warned[p] = w
+		return
+	}
+	if len(warned) >= maxWarned {
+		ps := make([]string, 0, len(warned))
+		for q := range warned {
+			ps = append(ps, q)
+		}
+		sort.Slice(ps, func(i, j int) bool { return warned[ps[i]].at < warned[ps[j]].at })
+		for _, q := range ps[:len(ps)/2] {
+			delete(warned, q)
+		}
+	}
+	// a clone, as placeholder keeps: v is a cut of the request's text (#9996)
+	warned[p] = warnedValue{v: strings.Clone(v), at: warnedClock}
 }
 
 // Hint is as much of v as may be kept where v itself may not: its first
@@ -2228,6 +2278,10 @@ func apply(s string, found []span, put func(kind, v string) string, o Options) (
 				h.Placeholder = tag(f.kind, v)
 			}
 			if o.Seen != nil {
+				if o.sent {
+					// a request's, not a preview's (Mask, MaskJSON)
+					rememberWarned(h.Placeholder, v)
+				}
 				o.Seen(h)
 			}
 			if o.at != nil {

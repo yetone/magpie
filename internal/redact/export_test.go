@@ -17,5 +17,8 @@ func Forget() {
 	reindexKnown()
 	reindexLooks()
 	mu.Unlock()
+	warnedMu.Lock()
+	warned = map[string]warnedValue{}
+	warnedMu.Unlock()
 	resetSent()
 }

@@ -26,8 +26,8 @@ func TestActionWarnSendsAsWritten(t *testing.T) {
 	if len(hits) != 2 || warned == nil || warned.Action != Warn || warned.Head != "w" || warned.Len != len(mail) {
 		t.Fatalf("hits %+v", hits)
 	}
-	if _, ok := Value(warned.Placeholder); ok || strings.Contains(out, warned.Placeholder) {
-		t.Fatalf("a value sent as written is remembered or placed: %+v in %q", warned, out)
+	if strings.Contains(out, warned.Placeholder) {
+		t.Fatalf("a value sent as written is placed: %+v in %q", warned, out)
 	}
 
 	// in a JSON body the same
@@ -35,6 +35,43 @@ func TestActionWarnSendsAsWritten(t *testing.T) {
 	b, n := MaskJSON([]byte(`{"messages":[{"role":"user","content":"mail `+mail+`"}]}`), o)
 	if !strings.Contains(string(b), mail) || n != 0 || len(hits) != 1 || hits[0].Action != Warn {
 		t.Fatalf("json %s n %d hits %+v", b, n, hits)
+	}
+}
+
+// A value sent as written is told to the Masking page by its record's
+// placeholder, so the page can mark where it stood in the request
+// (Mahiro on Discord). Nothing else knows it: a reply that writes the
+// placeholder gets nothing put back, the value isn't masked later as one
+// seen before, and a preview's warned value is told to no one.
+func TestWarnedValueToldToThePageAlone(t *testing.T) {
+	const mail, other = "told.only@vexmarrow.io", "previewed.only@vexmarrow.io"
+	var hits []Hit
+	o := Options{Personal: true, Actions: map[string]string{"EMAIL": Warn}, Seen: func(h Hit) { hits = append(hits, h) }}
+	if out, n := Mask("mail "+mail, o); out != "mail "+mail || n != 0 || len(hits) != 1 {
+		t.Fatalf("out %q n %d hits %+v", out, n, hits)
+	}
+	p := hits[0].Placeholder
+	if v, ok := Value(p); !ok || v != mail {
+		t.Fatalf("the page can't tell the warned value: %q %v", v, ok)
+	}
+	if back := Restore("you wrote "+p, false); back != "you wrote "+p {
+		t.Fatalf("a warned placeholder was put back: %q", back)
+	}
+	if spans := knownSpans("again "+mail, Options{Personal: true}); len(spans) != 0 {
+		t.Fatalf("the warned value is known as masked: %v", spans)
+	}
+	hits = nil
+	b, _ := MaskJSON([]byte(`{"messages":[{"role":"user","content":"mail `+mail+`"}]}`), o)
+	if !strings.Contains(string(b), mail) || len(hits) != 1 || hits[0].Placeholder != p {
+		t.Fatalf("json %s hits %+v", b, hits)
+	}
+	hits = nil
+	Preview("mail "+other, o)
+	if len(hits) != 1 || hits[0].Action != Warn {
+		t.Fatalf("preview hits %+v", hits)
+	}
+	if _, ok := Value(hits[0].Placeholder); ok {
+		t.Fatal("a preview's warned value is remembered")
 	}
 }
 

@@ -959,6 +959,13 @@ function drawMaskOne() {
   if (!r) return void box.append(el("div", "msk-none", t("Loading…")));
 
   const info = new Map((r.values || []).map((x) => [x.p, x]));
+  // a value sent as written (Warn) is in the text as itself: once its
+  // value is read, it is marked where it stands as a masked one is
+  // (Mahiro on Discord)
+  for (const x of r.values || []) {
+    const v = x.a === "warn" ? o.vals.get(x.p) : null;
+    if (typeof v === "string" && v && !v.startsWith("{{") && !info.has(v)) info.set(v, x);
+  }
   // the request: who to whom, and what happened to it in order
   const card = el("section", "msk-req");
   const who = el("div", "msk-who");
@@ -1046,7 +1053,13 @@ function maskInk(into, text, here, o, info) {
     if (!x) continue;
     into.append(document.createTextNode(text.slice(at, m.index)));
     let mark;
-    if (here) {
+    if (x.p !== m[0]) {
+      // sent as written: the same text in both columns
+      mark = el("mark", "msk-orig warned", m[0]);
+      mark.style.setProperty("--k", maskColor(x.k));
+      mark.tabIndex = 0;
+      maskTipOn(mark, { p: x.p, kind: x.k, by: x.b, meta: t("Sent as written"), gone: maskGone(o.r?.restarted) });
+    } else if (here) {
       const v = o.vals.get(m[0]);
       mark = el("mark", "msk-orig" + (typeof v === "string" ? "" : " gone"), typeof v === "string" ? v : maskShape(x.h, x.l));
       mark.style.setProperty("--k", maskColor(x.k));
@@ -1057,7 +1070,7 @@ function maskInk(into, text, here, o, info) {
       mark = maskPlace("msk-ph", m[0], x);
       maskTipOn(mark, { p: m[0], kind: x.k || m[0].slice(2, -2).replace(/_[^_]*$/, ""), by: x.b || "known", gone: maskGone(o.r?.restarted) });
     }
-    mark.dataset.p = m[0];
+    mark.dataset.p = x.p;
     maskActsOn(mark, x, o);
     into.append(mark);
     at = m.index + m[0].length;
@@ -1332,9 +1345,9 @@ function maskHow(r, o, info) {
   aside.append(head);
   const where = new Map();
   for (const l of o.leaves || []) for (const m of maskMatches(l.text, info)) if (info.has(m[0]) && l.path) {
-    const w = where.get(m[0]) || new Set();
+    const p = info.get(m[0]).p, w = where.get(p) || new Set();
     w.add(l.path);
-    where.set(m[0], w);
+    where.set(p, w);
   }
   const memory = o.sent || o.vals.size || r.held;
   for (const x of vs) {
