@@ -404,6 +404,10 @@ type SubscriptionQuota struct {
 	// handed out, never cached.
 	Alias string `json:"alias,omitempty"`
 	Seat  string `json:"seat,omitempty"`
+	// Wallet is the plugin provider (PluginProvider) whose vendor bills
+	// this account's wallet past its plan (WalletPastPlan), for the card's
+	// Use wallet balance switch (SetSpendsWallet); "" for any other.
+	Wallet string `json:"wallet,omitempty"`
 	// Named is set when Alias is the user's own name (AccountNames), not
 	// the plugin's name for the account (PluginUserOf, a masked phone) or
 	// Seat: the GUI's Hide accounts keeps the user's own name in sight

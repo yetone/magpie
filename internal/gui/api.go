@@ -3378,6 +3378,29 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		writeJSON(rw, settingsState())
 	})
+	// whether a plugin's account spends its vendor's wallet past its plan
+	// (Open Design's), the Usage card's Use wallet balance, off unless
+	// turned on (provider.SetSpendsWallet)
+	mux.HandleFunc("POST /api/settings/plugin-wallet", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Wallet string
+			User   string
+			On     bool
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		if !provider.WalletPastPlan(in.Wallet) || strings.TrimSpace(in.User) == "" {
+			fail(rw, fmt.Errorf("which account?"))
+			return
+		}
+		if err := provider.SetSpendsWallet(in.Wallet, in.User, in.On); err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, settingsState())
+	})
 	// whether WorkBuddy's daily check-in is pressed each day, the Usage
 	// card's toggle (#694), set on its own as Settings' is
 	mux.HandleFunc("POST /api/settings/workbuddy-checkin", func(rw http.ResponseWriter, r *http.Request) {

@@ -251,6 +251,7 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 		CodexNoCredits:          []string{"me@example.com"},
 		CodexCreditsLast:        []string{"two@example.com"},
 		CodexCreditsFirst:       []string{"three@example.com"},
+		PluginSpendsWallet:      []string{"opendesign:me@example.com"},
 		CodexWarmAtOf:           map[string]string{"me@example.com": "09:00"},
 		ClaudeWarmAtOf:          map[string]string{"me@example.com": "11:00"},
 		TextSize:                125,

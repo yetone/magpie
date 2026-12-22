@@ -690,6 +690,12 @@ type Settings struct {
 	// account goes on on its credits (jojonas_xyz on X). Not one of
 	// CodexNoCredits nor CodexCreditsLast.
 	CodexCreditsFirst []string `json:"codexCreditsFirst,omitempty"`
+	// PluginSpendsWallet are the plugin accounts ("<provider>:<account>",
+	// lower-case) let spend their vendor's wallet balance once a plan
+	// window is used up (Open Design's): any other is held there, so
+	// magpie never spends a wallet the user didn't say it may (see
+	// provider.SpendsWallet).
+	PluginSpendsWallet []string `json:"pluginSpendsWallet,omitempty"`
 	// WorkBuddyCheckin presses WorkBuddy's daily check-in (签到) for each
 	// signed-in WorkBuddy (China) account once a Beijing day, claiming the
 	// credits it gives while its event runs.
@@ -4065,6 +4071,10 @@ func saveOwn(s Settings, recording, reads bool) error {
 		s.CodexCreditsFirst[i] = strings.ToLower(u)
 	}
 	s.CodexCreditsFirst = ids(s.CodexCreditsFirst)
+	for i, u := range s.PluginSpendsWallet {
+		s.PluginSpendsWallet[i] = strings.ToLower(u)
+	}
+	s.PluginSpendsWallet = ids(s.PluginSpendsWallet)
 	s.TrayUsage = ""
 	if len(s.TrayUsages) > 0 {
 		s.TrayUsage = s.TrayUsages[0]

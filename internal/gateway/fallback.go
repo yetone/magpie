@@ -156,7 +156,9 @@ func (c candidate) unmasked() bool { return provider.UnmaskedBy(c.redact, c.p) }
 // renews (zero when one doesn't say). noCredits: it is a Codex account
 // held at 100% as it is set not to spend its credits (cap is 100 then),
 // or with extra a Claude account as it is set not to spend extra usage
-// (provider.ClaudeExtraUsage) or its extra usage is at its cap.
+// (provider.ClaudeExtraUsage) or its extra usage is at its cap, or with
+// wallet a plugin's account as it isn't let spend its vendor's wallet past
+// the plan (provider.HoldsWallet).
 type capHold struct {
 	cap  float64
 	used float64
@@ -167,6 +169,7 @@ type capHold struct {
 	back          time.Time
 	noCredits     bool
 	extra         bool
+	wallet        bool
 	// unread: held by a careful provider as its usage can't be told, why
 	// (carefulDoubt), cap then the account's own
 	unread string
@@ -191,13 +194,17 @@ type capHold struct {
 // the window and the cap there, and what a cap the user set keeps it from
 // spending past its vendor's 100%.
 func capHoldOf(h *provider.CapHold, a *provider.Account, caps provider.WindowCaps) *capHold {
-	out := &capHold{cap: h.Cap, used: h.Used, back: h.Back, noCredits: h.Credits, extra: h.Credits && a.Agent == "claude", amount: h.Amount, count: h.Count, unit: h.Unit, window: h.Window, own: h.Own}
+	id, plugin := strings.CutPrefix(a.UsageAgent(), "plugin:")
+	wallet := plugin && provider.WalletPastPlan(id)
+	out := &capHold{cap: h.Cap, used: h.Used, back: h.Back, noCredits: h.Credits, extra: h.Credits && a.Agent == "claude", wallet: h.Credits && wallet, amount: h.Amount, count: h.Count, unit: h.Unit, window: h.Window, own: h.Own}
 	if !h.Credits && !caps.Credits {
-		switch a.Agent {
-		case "codex":
+		switch {
+		case a.Agent == "codex":
 			out.spends = "credits"
-		case "claude":
+		case a.Agent == "claude":
 			out.spends = "extra usage"
+		case wallet:
+			out.spends = "wallet balance"
 		}
 	}
 	return out
@@ -1389,6 +1396,9 @@ func heldReasons(ws []Weighed, now time.Time) ([]string, time.Time) {
 			if w.ExtraUsage {
 				s = fmt.Sprintf("%s (%s) has used up a usage window and is set not to spend extra usage", w.Name, w.shown())
 			}
+			if w.Wallet {
+				s = fmt.Sprintf("%s (%s) has used up a usage window, and magpie doesn't spend its wallet balance past the plan unless it is let", w.Name, w.shown())
+			}
 		}
 		if w.Unread != "" {
 			s = fmt.Sprintf("%s (%s) is held, as %s and its provider is set to check usage near the cap", w.Name, w.shown(), w.Unread)
@@ -1517,8 +1527,11 @@ func heldAdvice(ws []Weighed) string {
 	if !noCredits {
 		return capAdvice(ws)
 	}
-	credits, extra := heldSpends(ws)
+	credits, extra, wallet := heldSpends(ws)
 	var let []string
+	if wallet {
+		let = append(let, "let the account spend its wallet balance past the plan (Usage → the account's Use wallet balance)")
+	}
 	if credits {
 		let = append(let, "if an account holds credits, let it spend them (Usage → the account's Use credits, or magpie quota credits <account> on)")
 	}
@@ -1532,25 +1545,35 @@ func heldAdvice(ws []Weighed) string {
 }
 
 // heldSpends says what the accounts of ws held at 100% are held from
-// spending: a Codex account's credits, a Claude account's extra usage.
-func heldSpends(ws []Weighed) (credits, extra bool) {
+// spending: a Codex account's credits, a Claude account's extra usage,
+// a plugin account's wallet balance.
+func heldSpends(ws []Weighed) (credits, extra, wallet bool) {
 	for _, w := range ws {
 		if w.Capped > 0 && w.NoCredits {
-			credits, extra = credits || !w.ExtraUsage, extra || w.ExtraUsage
+			credits = credits || !w.ExtraUsage && !w.Wallet
+			extra, wallet = extra || w.ExtraUsage, wallet || w.Wallet
 		}
 	}
-	return credits, extra
+	return credits, extra, wallet
 }
 
 // notSpent names what heldSpends says ws's accounts don't spend.
 func notSpent(ws []Weighed) string {
-	switch credits, extra := heldSpends(ws); {
-	case extra && credits:
-		return "its credits or extra usage"
-	case extra:
-		return "extra usage"
+	credits, extra, wallet := heldSpends(ws)
+	var them []string
+	if credits {
+		them = append(them, "its credits")
 	}
-	return "its credits"
+	if extra {
+		them = append(them, "extra usage")
+	}
+	if wallet {
+		them = append(them, "its wallet balance")
+	}
+	if len(them) == 0 {
+		return "its credits"
+	}
+	return strings.Join(them, " or ")
 }
 
 // heldBy says what holds the accounts of ws held at a share: a usage cap
@@ -1673,7 +1696,7 @@ func barredOf(cs []candidate, q provider.Provider, fallback bool, from provider.
 		w.Unlisted, w.Via = true, via
 		if h := c.capped; h != nil {
 			w.Capped, w.CapShare = traceCap(h.cap)
-			w.Used, w.NoCredits, w.ExtraUsage, w.Unread, w.CapTurn, w.CapAhead = h.used, h.noCredits, h.extra, h.unread, h.turn, h.ahead
+			w.Used, w.NoCredits, w.ExtraUsage, w.Wallet, w.Unread, w.CapTurn, w.CapAhead = h.used, h.noCredits, h.extra, h.wallet, h.unread, h.turn, h.ahead
 			w.CapAmount, w.CapCount, w.CapUnit = h.amount, h.count, h.unit
 			w.CapWindow, w.CapOwn, w.CapSpends = h.window, h.own, h.spends
 			if sp := h.spend; sp != nil {

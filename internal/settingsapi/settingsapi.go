@@ -612,6 +612,8 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	in.CodexNoCredits = cur.CodexNoCredits
 	in.CodexCreditsLast = cur.CodexCreditsLast   // and which only after everything else
 	in.CodexCreditsFirst = cur.CodexCreditsFirst // and which before another account
+	// and which plugin accounts spend their wallet past the plan, set there too
+	in.PluginSpendsWallet = cur.PluginSpendsWallet
 	// and each Codex and Claude account's own daily warm-up (codex-warm-at,
 	// claude-warm-at)
 	in.CodexWarmAtOf, in.ClaudeWarmAtOf = cur.CodexWarmAtOf, cur.ClaudeWarmAtOf

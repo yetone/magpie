@@ -3941,6 +3941,14 @@ spend them and those that spend them first or last, `magpie quota credits
 never the account Codex is signed in to. The credits an account holds show beside its windows in `magpie quota`,
 `magpie accounts`, the Usage page and the menu bar panel.
 
+Open Design bills a request to the account's wallet once a plan window is
+used up. magpie doesn't spend that wallet unless you let it: by default an
+Open Design account with a window used up, by magpie's latest reading, is
+held till the window renews, even when it is the only account or every
+account is used up, and the request goes to the other accounts, groups and
+fallbacks, or gets a 429 saying why. *Use wallet balance* on the account's
+Usage card or menu bar card (off by default) lets that account spend it.
+
 An account can have a name of your own, for telling apart seats the vendor
 names alike (a team's GLM seats under masked emails): click the account's
 name in its provider's editor, or `magpie accounts alias <agent> <email>

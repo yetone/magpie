@@ -197,6 +197,9 @@ func pluginLoginQuota(ctx context.Context, l Login) SubscriptionQuota {
 	pp, ok := pluginOfAgent(l.Agent)
 	name, icon := pluginCard(pp)
 	q := SubscriptionQuota{Provider: PluginID(pp.ID), Name: name, Icon: icon, Plan: l.Plan, User: l.User, Windows: []QuotaWindow{}}
+	if WalletPastPlan(pp.ID) {
+		q.Wallet = pp.ID
+	}
 	if !ok {
 		q.Error = "no such plugin provider"
 		return q

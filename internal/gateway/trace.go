@@ -498,6 +498,10 @@ type Weighed struct {
 	// not to spend extra usage, or its extra usage is at the cap set on
 	// its Usage credits (provider.ClaudeExtraUsage)
 	ExtraUsage bool `json:"extraUsage,omitempty"`
+	// Wallet: beside NoCredits, a plugin's account held so as it isn't let
+	// spend its vendor's wallet balance past the plan, Open Design's
+	// (provider.HoldsWallet)
+	Wallet bool `json:"wallet,omitempty"`
 	// Unread: held (Capped) by a careful provider as its usage can't be
 	// told, why: not read yet, the read failed, or too old near its cap
 	// (provider.Provider.CapCareful)

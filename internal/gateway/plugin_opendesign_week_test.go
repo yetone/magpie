@@ -200,15 +200,39 @@ func TestPluginOpenDesignWeekUsedUpHolds(t *testing.T) {
 		}
 	})
 
-	// both used up: neither is dropped, the first in order still asked,
-	// its refusal (if any) resting it as before
-	t.Run("both used up", func(t *testing.T) {
+	// both used up: past the Design Plan, Open Design bills the request
+	// to the account's wallet, which magpie doesn't spend unless the
+	// account is let (provider.SpendsWallet). Neither is asked, under
+	// any routing, and the caller is told why, as with every account
+	// used up.
+	for _, routing := range []string{"", provider.Ordered, provider.Rotate, provider.Weighted} {
+		t.Run(cmpOr(routing, "smart")+", both used up", func(t *testing.T) {
+			if err := provider.SetRouting("opendesign", routing); err != nil {
+				t.Fatal(err)
+			}
+			usage(t, map[string][]map[string]any{"a@fake": weekOut, "b@fake": fiveOut})
+			code, body, seen := ask(t)
+			if code != http.StatusTooManyRequests || len(seen) != 0 || !strings.Contains(body, "wallet balance") {
+				t.Fatalf("both used up: %d %s (tried %v), want 429 naming the wallet, none asked", code, body, seen)
+			}
+		})
+	}
+
+	// a let spend its wallet: asked once every account with room is used
+	// up, b, not let, still held
+	t.Run("both used up, a let spend its wallet", func(t *testing.T) {
 		if err := provider.SetRouting("opendesign", provider.Ordered); err != nil {
 			t.Fatal(err)
 		}
-		usage(t, map[string][]map[string]any{"a@fake": weekOut, "b@fake": fiveOut})
-		if code, body, seen := ask(t); code != 200 || strings.Join(seen, " ") != "a" {
-			t.Fatalf("both used up, In order: %d %s (tried %v), want a, first in order", code, body, seen)
+		if err := provider.SetSpendsWallet("opendesign", "A@fake", true); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { provider.SetSpendsWallet("opendesign", "a@fake", false) })
+		usage(t, map[string][]map[string]any{"a@fake": fiveOut, "b@fake": weekOut})
+		for i := range 2 {
+			if code, body, seen := ask(t); code != 200 || strings.Join(seen, " ") != "a" {
+				t.Fatalf("request %d: %d %s (tried %v), want a alone", i, code, body, seen)
+			}
 		}
 	})
 }
