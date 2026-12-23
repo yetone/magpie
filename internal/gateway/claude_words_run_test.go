@@ -131,16 +131,21 @@ done
 			}
 			r, w := io.Pipe()
 			beside := &subscriptionRun{stdin: w, words: run.words}
-			beside.exited = make(chan struct{})
-			close(beside.exited)
 			got := make(chan string, 1)
 			go func() {
 				b := make([]byte, 64<<10)
 				n, _ := r.Read(b)
 				got <- string(b[:n])
 				r.Close()
+				// Claude Code says it queued them
+				beside.mu.Lock()
+				defer beside.mu.Unlock()
+				for id, in := range beside.queued {
+					in <- ""
+					delete(beside.queued, id)
+				}
 			}()
-			if err := beside.queue("/beside @agent-Plan and @"+there, nil); err != nil {
+			if err := beside.queue(t.Context(), "/beside @agent-Plan and @"+there, nil); err != nil {
 				t.Fatal(err)
 			}
 			words := want("/beside @agent-Plan and @" + there)
