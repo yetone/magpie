@@ -128,7 +128,7 @@ An agent on this computer is told no base and answered as before.
 | Tool | Does |
 | --- | --- |
 | `publish_artifact` | Publishes a page from `file_path` (read on magpie's computer, relative to `root` or the agent's folder, `~` and `file://` read) or `html`, with `files` (a local path, `{text}`, `{base64}`, cross-artifact `{artifact, path, version?}`, or null to remove one), `edits` (targeted search-and-replace patches against an existing version), `title`, `description`, `label`, `icon`, `session_context`, `pin`, `contract` and `capabilities` ([Page runtime](#page-runtime)). With `id` and only metadata/pin fields, updates metadata in place without creating a new version. With `asset: true`, uploads `file_path`/`file_paths` (up to 32 files) to `/_blob/` or copies `asset_ids` from `from_id`. With `version` refuses a publish over a newer one. Answers the page's address. |
-| `artifact_guide` | How a page calls each capability (`db`, `user`, `artifact`, `assets`, `sample`, `comments`, `downloads`, `tts`, `dictation`, `mcp`, `files`, `room`, `permissions`): the calls' shapes, answers and error codes as the page runtime serves them, and what differs from claude.ai, for the ones `capabilities` names (a list or a declaration) or all of them ([guide.go](../../internal/artifact/guide.go), `Guide`). Publish's `capabilities` names each capability in a few words and points to it for the calls and declarations, and a db rule that doesn't read names the levels. Unlike publish it is not marked always loaded: an agent's tool search finds it when a page uses a capability (czr on Discord: both marked, the two cost ~2.4K tokens every turn of sessions that never made a page). `TestArtifactsAlwaysLoadedStaySmall` fails when another artifacts tool is marked or publish's `tools/list` entry passes 4000 bytes (6458 before the page calls moved here, 3836 after). `TestGuideNamesWhatRuntimeServes` fails when `runtime.js` serves a namespace (its `impls`) or a `user` call the guide lacks. The guide's opening says what a shared link serves its visitors (db, user and room, [Live sharing](#live-sharing)). |
+| `artifact_guide` | How a page calls each capability (`db`, `user`, `artifact`, `assets`, `sample`, `comments`, `downloads`, `tts`, `dictation`, `mcp`, `files`, `room`, `paste`, `network`, `reads`, `embed`, `ui`, `trace`, `session`, `permissions`): the calls' shapes, answers and error codes as the page runtime serves them, and what differs from claude.ai, for the ones `capabilities` names (a list or a declaration) or all of them ([guide.go](../../internal/artifact/guide.go), `Guide`). Publish's `capabilities` names each capability in a few words and points to it for the calls and declarations, and a db rule that doesn't read names the levels. Unlike publish it is not marked always loaded: an agent's tool search finds it when a page uses a capability (czr on Discord: both marked, the two cost ~2.4K tokens every turn of sessions that never made a page). `TestArtifactsAlwaysLoadedStaySmall` fails when another artifacts tool is marked or publish's `tools/list` entry passes 4000 bytes (6458 before the page calls moved here, 3836 after). `TestGuideNamesWhatRuntimeServes` fails when `runtime.js` serves a namespace (its `impls`) or a `user` call the guide lacks. The guide's opening says what a shared link serves its visitors (db, user and room, [Live sharing](#live-sharing)). |
 | `read_artifact` | What it is (including `pinned`, `icon`, `session_context`, `contract`, assets and open comment count), its versions and files, its capabilities and how many documents its data holds, and the page as published, one file with `path`, up to 256 files with `paths`, or an uploaded asset with `asset_id`. Supports `out_dir` to write read files or assets to disk. |
 | `artifact_data` | The page's data, as its owner (or simulated at `as_level` `view`/`interact`/`admin`/`owner` with optional `as_user`): `get`, `list`, `query` (with `cursor` pagination), `set`, `update` (supports `{"__delete__": true}` at any object depth; rejected in `set` and arrays), `str_replace`, `delete`, `batch`, and `profiles` (`user_ids`). Supports `if_version` optimistic concurrency, `file_path` bulk import, and `out_dir` JSON export. A write is told to every open view of the page. |
 | `artifact_comments` | Reads, replies to, resolves, reopens, deletes, checks `status`, or long-poll `watch`es viewer comment threads on an artifact ([artifacts_comments_mcp.go](../../internal/gateway/artifacts_comments_mcp.go)). Single-thread reads include local file paths for comment image attachments. |
@@ -272,22 +272,25 @@ before the page's own scripts, alongside non-enumerable `window.claude.hot`
 for in-memory hot-reload state and scroll/focus preservation across version
 updates (skipping password/hidden/file/autofill inputs). The shell mirrors
 magpie's theme setting (`light` / `dark` / `system`) onto
-`document.documentElement.dataset.theme` (`data-theme`). `use()` resolves
-`db`, `user`, `artifact` (and `self`, its former name), `assets`, `sample`,
-`comments` ([Comments](#comments)), `downloads`, `tts` ([Reading
-aloud](#reading-aloud)), `dictation` ([Dictation](#dictation)), `mcp`
-([MCP](#mcp)), `files` ([Files](#files)), `room` ([Room](#room)) and the
+`document.documentElement.dataset.theme` (`data-theme`). `use()` resolves `db`, `user`, `artifact` (and `self`, its former name),
+`assets`, `sample`, `comments` ([Comments](#comments)), `downloads`, `tts`
+([Reading aloud](#reading-aloud)), `dictation` ([Dictation](#dictation)),
+`mcp` ([MCP](#mcp)), `files` ([Files](#files)), `room` ([Room](#room)),
+`paste`, `network`, `reads`, `embed`, `ui`, `trace`, `session` and the
 built-in `permissions`
 ([internal/artifact/runtime.js](../../internal/artifact/runtime.js),
 [runtime.go](../../internal/artifact/runtime.go),
 [caps.go](../../internal/artifact/caps.go),
 [db.go](../../internal/artifact/db.go),
+[session.go](../../internal/artifact/session.go),
 [artifacts_api.go](../../internal/gateway/artifacts_api.go),
 [artifacts_self.go](../../internal/gateway/artifacts_self.go),
 [assets.go](../../internal/artifact/assets.go),
 [svg.go](../../internal/artifact/svg.go),
 [artifacts_assets.go](../../internal/gateway/artifacts_assets.go),
-[artifacts_sample.go](../../internal/gateway/artifacts_sample.go)).
+[artifacts_sample.go](../../internal/gateway/artifacts_sample.go),
+[artifacts_reads.go](../../internal/gateway/artifacts_reads.go),
+[artifacts_session.go](../../internal/gateway/artifacts_session.go)).
 
 Declaring:
 
@@ -296,16 +299,27 @@ Declaring:
   forward; `{}` clears them; any other object is the whole set. A version
   keeps the declaration it was published with (`Version.Capabilities`) and
   optional `Version.Contract`.
-- All 32 capability names in contract `0.2.110` are accepted and kept; only
-  `ServedCaps` (`db`, `user`, `artifact`, `self`, `assets`, `sample`,
-  `comments`, `downloads`, `tts`, `dictation`, `mcp`, `files`, `room`) are
-  served yet, and the rest resolve null on the page, as an unserved
-  capability does on claude.ai. Declaring `permissions` is refused: it is
-  built in. `db`'s `rules`, `user`'s `scopes`, `artifact`'s `publish` /
-  `search` / `kind`, `assets`' `upload` (`"interact"` or `"admin"`),
+- All 32 capability names in contract `0.2.110` are accepted and kept;
+  `ServedCaps` covers the 19 `claude.use()` namespaces above (plus `self`)
+  and the 7 browser device permissions (`camera`, `microphone`,
+  `geolocation`, `midi`, `motion`, `screenshare`, `speech`), which are
+  shimmed in `runtime.js`, consented via `permissions` in `shell.js`, and
+  delegated via dynamic `<iframe allow="...">` + hot-reload. Unserved
+  capabilities resolve null on the page, as on claude.ai. Declaring
+  `permissions` is refused: it is built in. `db`'s `rules`, `user`'s
+  `scopes`, `artifact`'s `publish` / `search` / `kind`, `assets`' `upload`,
   `sample`'s `images` / `webSearch`, `comments`' `composer_only` /
-  `customAnchors`, and `room`'s `topics` / `followView` are checked at
-  publish.
+  `customAnchors`, `room`'s `topics` / `followView`, `network`'s `origins`,
+  `reads`' `sources` / `aliases`, `embed`'s `pins` / `frames`, `ui`'s
+  `composer`, and `session`'s `model` / `system` are checked at publish.
+- Cross-artifact read-only data (`reads`): `POST /a/<ref>/_api/reads`
+  (`get`/`query`, never mutates) and `GET /a/<ref>/_api/reads/events` (SSE)
+  serve live read-only snapshots of another local artifact's `db` declared
+  under `capabilities.reads`.
+- Persistent AI threads (`session`): `POST /a/<ref>/_api/session` (`list`,
+  `warm`, `send`, `stop`) and `GET /a/<ref>/_api/session/events` (SSE) keep
+  per-artifact threads in `<artifact>/sessions.json` and stream assistant
+  replies through the gateway's Messages routing under `SampleAgent`.
 
 On the page:
 

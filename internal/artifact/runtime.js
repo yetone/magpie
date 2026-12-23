@@ -30,7 +30,28 @@
   // claude.ai can't serve
   var publishing = !!(C.caps.artifact || C.caps.self);
   var sockets = typeof WebSocket === "function";
-  var served = C.shared ? { permissions: true } : { db: !!C.caps.db, user: true, permissions: true, artifact: publishing, self: publishing, assets: !!C.caps.assets, sample: !!C.caps.sample, comments: !!C.caps.comments && !!C.origin, downloads: !!C.caps.downloads && !!C.origin, tts: !!C.caps.tts && !!C.origin && typeof Audio === "function", dictation: !!C.caps.dictation && !!C.origin && typeof MediaRecorder === "function", mcp: !!C.caps.mcp && !!C.origin && window.parent !== window, files: !!C.caps.files && !!C.origin && window.parent !== window, room: !!C.caps.room && sockets };
+  var DEVICE_CAPS = ["camera", "microphone", "geolocation", "midi", "motion", "screenshare", "speech"];
+  var declaredDevices = DEVICE_CAPS.filter(function (dc) { return !!C.caps[dc]; });
+  var served = C.shared ? { permissions: true } : {
+    db: !!C.caps.db, user: true, permissions: true, artifact: publishing, self: publishing,
+    assets: !!C.caps.assets, sample: !!C.caps.sample,
+    comments: !!C.caps.comments && !!C.origin, downloads: !!C.caps.downloads && !!C.origin,
+    tts: !!C.caps.tts && !!C.origin && typeof Audio === "function",
+    dictation: !!C.caps.dictation && !!C.origin && typeof MediaRecorder === "function",
+    mcp: !!C.caps.mcp && !!C.origin && window.parent !== window,
+    files: !!C.caps.files && !!C.origin && window.parent !== window,
+    room: !!C.caps.room && sockets,
+    paste: !!C.caps.paste && !!C.origin && window.parent !== window,
+    network: !!C.caps.network,
+    reads: !!C.caps.reads,
+    embed: !!C.caps.embed,
+    ui: !!C.caps.ui && !!C.origin && window.parent !== window,
+    trace: !!C.caps.trace,
+    session: !!C.caps.session,
+  };
+  if (!C.shared) {
+    DEVICE_CAPS.forEach(function (dc) { served[dc] = !!C.caps[dc] && !!C.origin && window.parent !== window; });
+  }
   // levels, as the store and the room rank them
   var LEVELS = { view: 0, interact: 1, admin: 2, owner: 3 };
   var level = LEVELS.owner;
@@ -1136,6 +1157,26 @@
   var SH = "artifact-shell", framed = !C.shared && !!C.origin && window.parent !== window;
   var shellUp = false, shellWait = [], cmode = false, cpins = [], cstyle = null, creq = 0, cwait = {};
   var askers = [], asking = {};
+  var pgrant = "prompt", devGrants = {}, devDelegated = {}, pasteWait = {}, pasteReq = 0;
+  var uiLastState = {}, uiListeners = new Set();
+  function applyGrants(g, delegated) {
+    if (g) {
+      if (typeof g.dictation === "string") dgrant = g.dictation;
+      if (typeof g.files === "string") fgrant = g.files;
+      if (typeof g.comments === "string") cgrant = g.comments;
+      if (typeof g.paste === "string") pgrant = g.paste;
+      if (g.devices && typeof g.devices === "object") {
+        DEVICE_CAPS.forEach(function (dc) {
+          if (typeof g.devices[dc] === "string") devGrants[dc] = g.devices[dc];
+        });
+      }
+      mGrants(g.mcp);
+    }
+    if (Array.isArray(delegated)) {
+      devDelegated = {};
+      delegated.forEach(function (dc) { if (typeof dc === "string") devDelegated[dc] = true; });
+    }
+  }
   // -- hot reload state & scroll/focus handoff ----------------------------
   var SECRET_TYPES = { password: 1, hidden: 1, file: 1 };
   var SECRET_AUTO = /(^|\s)(cc-|one-time-code|current-password|new-password)/i;
@@ -1363,10 +1404,7 @@
       if (e.source !== window.parent || e.origin !== C.origin || !d || d.magpie !== SH) return;
       switch (d.type) {
         case "hi":
-          if (d.grants && typeof d.grants.dictation === "string") dgrant = d.grants.dictation;
-          if (d.grants && typeof d.grants.files === "string") fgrant = d.grants.files;
-          if (d.grants && typeof d.grants.comments === "string") cgrant = d.grants.comments;
-          if (d.grants) mGrants(d.grants.mcp);
+          applyGrants(d.grants, d.delegated);
           if (typeof d.theme === "string") applyTheme(d.theme);
           shellUp = true;
           shellWait.splice(0).forEach(function (f) { f(true); });
@@ -1473,11 +1511,17 @@
           dictFinal(String(d.text || ""));
           break;
         case "grants":
-          if (d.grants && typeof d.grants.dictation === "string") dgrant = d.grants.dictation;
-          if (d.grants && typeof d.grants.files === "string") fgrant = d.grants.files;
-          if (d.grants && typeof d.grants.comments === "string") cgrant = d.grants.comments;
-          if (d.grants) mGrants(d.grants.mcp);
+          applyGrants(d.grants, d.delegated);
           if (d.req && pwait[d.req]) pwait[d.req]();
+          break;
+        case "paste-done":
+          if (pasteWait[d.req]) pasteWait[d.req](d);
+          break;
+        case "ui-state":
+          ["share", "comment", "people"].forEach(function (k) {
+            if (d[k] !== undefined) uiLastState[k] = d[k];
+          });
+          uiListeners.forEach(function (sub) { sub.notify(); });
           break;
         case "perms-closed":
           if (pwait[d.req]) pwait[d.req]();
@@ -1536,7 +1580,7 @@
     window.addEventListener("scroll", function () { if (ca && caPlacedMap) caSchedulePlaced(); else if (cpins.length) place(); if (cmode && !ca && hovered) { hovered = null; toShell({ type: "hover", rect: null }); } }, true);
     window.addEventListener("resize", function () { if (ca && caPlacedMap) caSchedulePlaced(); else if (cpins.length) place(); });
     var hello = function () {
-      toShell({ type: "hello", follows: follows });
+      toShell({ type: "hello", follows: follows, devices: declaredDevices });
       if (typeof MutationObserver === "function") {
         new MutationObserver(function () { if (cpins.length) place(); }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
       }
@@ -2847,12 +2891,16 @@
   var files = freeze({ list: filesList, read: filesRead, download: filesDownload, asSampleTools: filesTools });
 
   // -- permissions --------------------------------------------------------
-  // dictation, files, comments declared in full (the page writes as the
-  // viewer) and each MCP server ("mcp:<server>"; "mcp" for all of them)
-  // are the viewer's to allow, once for each artifact, in the shell;
-  // every other capability is granted with the page
+  // dictation, paste, declared browser devices, files, comments declared in
+  // full (the page writes as the viewer) and each MCP server ("mcp:<server>";
+  // "mcp" for all of them) are the viewer's to allow, once for each artifact,
+  // in the shell; every other capability is granted with the page
+  var netOrigins = (C.caps.network && Array.isArray(C.caps.network.origins))
+    ? C.caps.network.origins.filter(function (s) { return typeof s === "string"; })
+    : [];
   var cAsks = served.comments && !composerOnly;
-  var asksViewer = served.dictation || served.mcp || served.files || cAsks;
+  var anyDevice = declaredDevices.length > 0 && framed;
+  var asksViewer = served.dictation || served.mcp || served.files || cAsks || served.paste || anyDevice || (served.network && netOrigins.length > 0);
   function mState(server) {
     if (!served.mcp || !shellUp) return "unavailable";
     if (server === null) {
@@ -2862,13 +2910,20 @@
     }
     return inManifest(server) ? mgrant[server] || "prompt" : "unavailable";
   }
+  function isDeviceCap(n) { return DEVICE_CAPS.indexOf(n) >= 0; }
   function states(names) {
     var out = {};
     var all = names || Object.keys(C.caps).concat(served.mcp ? MAN.map(function (m) { return "mcp:" + m.server; }) : []);
     all.forEach(function (n) {
       if (n === "mcp" || n.indexOf("mcp:") === 0) out[n] = mState(n === "mcp" ? null : n.slice(4));
-      else if (served[n] && (n === "user" || C.caps[n] || (n === "artifact" || n === "self") && publishing)) out[n] = n === "dictation" ? (shellUp ? dgrant : "unavailable") : n === "files" ? (shellUp ? fgrant : "unavailable") : n === "comments" && cAsks ? (shellUp ? cgrant : "unavailable") : "granted";
-      else if (names) out[n] = "unavailable";
+      else if (served[n] && (n === "user" || C.caps[n] || (n === "artifact" || n === "self") && publishing)) {
+        if (n === "dictation") out[n] = shellUp ? dgrant : "unavailable";
+        else if (n === "paste") out[n] = shellUp ? pgrant : "unavailable";
+        else if (isDeviceCap(n)) out[n] = shellUp ? (devGrants[n] || "prompt") : "unavailable";
+        else if (n === "files") out[n] = shellUp ? fgrant : "unavailable";
+        else if (n === "comments" && cAsks) out[n] = shellUp ? cgrant : "unavailable";
+        else out[n] = "granted";
+      } else if (names) out[n] = "unavailable";
       if (!names && out[n] === "unavailable") delete out[n];
     });
     return freeze(out);
@@ -2887,12 +2942,21 @@
         return one ? states([String(name)])[String(name)] : states(null);
       });
     },
-    // one question at a time: dictation, files, comments, then the MCP servers asked for
+    // one question at a time: dictation, paste, devices, files, comments, then MCP servers
     request: function (names) {
       var list = names ? [].concat(names).map(String) : null;
       return (asksViewer ? whenShell() : Promise.resolve()).then(function () {
         var ask = served.dictation && shellUp && dgrant === "prompt" && (!list || list.indexOf("dictation") >= 0);
         return ask ? viaShell("dict-ask") : null;
+      }).then(function () {
+        var ask = served.paste && shellUp && pgrant === "prompt" && (!list || list.indexOf("paste") >= 0);
+        return ask ? viaShell("paste-ask") : null;
+      }).then(function () {
+        if (!anyDevice || !shellUp) return null;
+        var wantDevs = declaredDevices.filter(function (dc) {
+          return (!list || list.indexOf(dc) >= 0) && (devGrants[dc] || "prompt") === "prompt";
+        });
+        return wantDevs.length ? viaShell("dev-ask", { devices: wantDevs }) : null;
       }).then(function () {
         var ask = served.files && shellUp && fgrant === "prompt" && (!list || list.indexOf("files") >= 0);
         return ask ? viaShell("files-ask") : null;
@@ -2909,10 +2973,124 @@
       if (!asksViewer) return Promise.reject(dbError("unavailable", "this page has nothing for the viewer to allow: what it may do is set when it is published"));
       return whenShell().then(function (up) {
         if (!up) throw dbError("unavailable", "the Permissions panel is in magpie's viewer: open the page in its own tab");
-        return viaShell("perms", { serves: { dictation: !!served.dictation, mcp: !!served.mcp, files: !!served.files, comments: !!cAsks } });
+        return viaShell("perms", {
+          serves: {
+            dictation: !!served.dictation,
+            paste: !!served.paste,
+            devices: declaredDevices.slice(),
+            mcp: !!served.mcp,
+            files: !!served.files,
+            comments: !!cAsks,
+            network: netOrigins.slice(),
+          }
+        });
       }).then(function () {});
     },
   });
+
+  // -- browser device permission shims (camera/microphone/geolocation/midi/motion/screenshare/speech) --
+  (function installDeviceShims() {
+    if (!anyDevice || window.__frameDeviceShim) return;
+    window.__frameDeviceShim = true;
+    var declSet = {};
+    declaredDevices.forEach(function (dc) { declSet[dc] = true; });
+    function notAllowed() {
+      return typeof DOMException === "function"
+        ? new DOMException("The viewer has not allowed this artifact to use this device.", "NotAllowedError")
+        : Object.assign(new Error("The viewer has not allowed this artifact to use this device."), { name: "NotAllowedError" });
+    }
+    function gateDevices(need, proceed) {
+      return whenShell().then(function (up) {
+        if (up && need.every(function (dc) { return !!devDelegated[dc]; })) return proceed();
+        return permissions.request(need).then(function (res) {
+          var allGranted = need.every(function (dc) { return res && res[dc] === "granted"; });
+          if (allGranted && need.every(function (dc) { return !!devDelegated[dc]; })) return proceed();
+          if (allGranted) {
+            return new Promise(function (_, rej) { setTimeout(function () { rej(notAllowed()); }, 10000); });
+          }
+          throw notAllowed();
+        });
+      });
+    }
+    var md = navigator && navigator.mediaDevices;
+    if (md) {
+      if (typeof md.getUserMedia === "function" && (declSet.camera || declSet.microphone)) {
+        var origGUM = md.getUserMedia.bind(md);
+        md.getUserMedia = function (constraints) {
+          var need = [];
+          if (constraints && constraints.video && declSet.camera) need.push("camera");
+          if (constraints && constraints.audio && declSet.microphone) need.push("microphone");
+          return need.length ? gateDevices(need, function () { return origGUM(constraints); }) : origGUM(constraints);
+        };
+      }
+      if (typeof md.getDisplayMedia === "function" && declSet.screenshare) {
+        var origGDM = md.getDisplayMedia.bind(md);
+        md.getDisplayMedia = function (constraints) {
+          return gateDevices(["screenshare"], function () { return origGDM(constraints); });
+        };
+      }
+    }
+    var geo = navigator && navigator.geolocation;
+    if (geo && declSet.geolocation) {
+      var origPos = geo.getCurrentPosition && geo.getCurrentPosition.bind(geo);
+      var origWatch = geo.watchPosition && geo.watchPosition.bind(geo);
+      var geoDenied = function (errCb) {
+        if (typeof errCb === "function") errCb({ code: 1, message: "User denied Geolocation", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 });
+      };
+      geo.getCurrentPosition = function (okCb, errCb, opts) {
+        gateDevices(["geolocation"], function () { if (origPos) origPos(okCb, errCb, opts); }).catch(function () { geoDenied(errCb); });
+      };
+      var watchSeq = 0;
+      geo.watchPosition = function (okCb, errCb, opts) {
+        var id = ++watchSeq;
+        gateDevices(["geolocation"], function () { if (origWatch) origWatch(okCb, errCb, opts); }).catch(function () { geoDenied(errCb); });
+        return id;
+      };
+    }
+    if (navigator && typeof navigator.requestMIDIAccess === "function" && declSet.midi) {
+      var origMIDI = navigator.requestMIDIAccess.bind(navigator);
+      navigator.requestMIDIAccess = function (opts) {
+        return gateDevices(["midi"], function () { return origMIDI(opts); });
+      };
+    }
+    if (declSet.speech) {
+      ["SpeechRecognition", "webkitSpeechRecognition"].forEach(function (k) {
+        var proto = window[k] && window[k].prototype;
+        if (proto && typeof proto.start === "function") {
+          var origStart = proto.start;
+          proto.start = function () {
+            var self = this;
+            gateDevices(["speech"], function () { return origStart.call(self); }).catch(function () {
+              var ev = new Event("error");
+              Object.defineProperty(ev, "error", { value: "not-allowed" });
+              if (self.dispatchEvent) { self.dispatchEvent(ev); self.dispatchEvent(new Event("end")); }
+            });
+          };
+        }
+      });
+    }
+    if (declSet.motion) {
+      var motionEvents = { devicemotion: 1, deviceorientation: 1, deviceorientationabsolute: 1 };
+      var motionAsked = false;
+      var origAdd = window.addEventListener.bind(window);
+      window.addEventListener = function (type, listener, opts) {
+        if (motionEvents[type] && !motionAsked && !devDelegated.motion) {
+          motionAsked = true;
+          gateDevices(["motion"], function () {}).catch(function () {});
+        }
+        return origAdd(type, listener, opts);
+      };
+      ["DeviceMotionEvent", "DeviceOrientationEvent"].forEach(function (k) {
+        var ctor = window[k];
+        if (ctor && typeof ctor.requestPermission === "function") {
+          var origPerm = ctor.requestPermission.bind(ctor);
+          ctor.requestPermission = function () {
+            return gateDevices(["motion"], origPerm).catch(function () { return "denied"; });
+          };
+        }
+      });
+    }
+  })();
 
   // -- room ---------------------------------------------------------------
   // Whoever has the page open now (contract 0.2.99's room): one socket
@@ -3587,10 +3765,924 @@
   }
   var room = freeze(roomNS);
 
+  // -- paste --------------------------------------------------------------
+  function pasteErr(code, message) {
+    var e = new Error(message || code);
+    e.name = "PasteError";
+    e.code = code;
+    return e;
+  }
+  var paste = freeze({
+    read: function () {
+      return whenShell().then(function (up) {
+        if (!up) throw pasteErr("unavailable", "paste requires magpie's viewer");
+        var req = ++pasteReq;
+        return new Promise(function (res, rej) {
+          var timer = setTimeout(function () { delete pasteWait[req]; rej(pasteErr("unavailable", "the platform did not answer")); }, 130000);
+          pasteWait[req] = function (d) {
+            clearTimeout(timer);
+            delete pasteWait[req];
+            if (d.error) return rej(pasteErr(d.error.code || "unavailable", d.error.message || "could not paste"));
+            var raw = d.result;
+            if (!raw || typeof raw !== "object") return rej(pasteErr("empty", "nothing to paste"));
+            var out = {};
+            if (typeof raw.text === "string" && raw.text !== "") out.text = raw.text;
+            if (raw.image instanceof Blob) {
+              out.image = raw.image;
+            } else if (raw.image && raw.image.bytes) {
+              out.image = new Blob([raw.image.bytes], { type: raw.image.type || "image/png" });
+            }
+            if (out.image && typeof raw.imageAlt === "string" && raw.imageAlt !== "") {
+              out.imageAlt = Array.from(raw.imageAlt).slice(0, 250).join("");
+            }
+            if (out.text === undefined && out.image === undefined) return rej(pasteErr("empty", "nothing to paste"));
+            res(freeze(out));
+          };
+          toShell({ type: "paste-read", req: req });
+        });
+      });
+    },
+  });
+
+  // -- network ------------------------------------------------------------
+  var network = freeze({
+    origins: function () { return Promise.resolve(freeze(netOrigins.slice())); },
+  });
+
+  // -- reads --------------------------------------------------------------
+  var readsAliases = new Set();
+  (function () {
+    var rc = C.caps.reads;
+    if (!rc || typeof rc !== "object") return;
+    if (Array.isArray(rc.aliases)) rc.aliases.forEach(function (a) { if (typeof a === "string" && a) readsAliases.add(a); });
+    if (rc.sources && typeof rc.sources === "object") {
+      if (Array.isArray(rc.sources)) rc.sources.forEach(function (it) { if (it && typeof it.alias === "string" && it.alias) readsAliases.add(it.alias); });
+      else Object.keys(rc.sources).forEach(function (k) { if (k) readsAliases.add(k); });
+    }
+  })();
+  var readsStreams = new Map(); // alias -> { es, poll, listeners: Set }
+  function readsCall(alias, op, body) {
+    return post("reads", Object.assign({ t: C.token, alias: alias, op: op }, body), dbError, "unavailable");
+  }
+  function readsListen(alias, l, error) {
+    var entry = readsStreams.get(alias);
+    if (!entry) {
+      entry = { es: null, poll: null, listeners: new Set() };
+      readsStreams.set(alias, entry);
+      var notify = function (paths) {
+        entry.listeners.forEach(function (x) { if (!paths || x.touches(paths)) x.refresh(); });
+      };
+      if (typeof EventSource === "function" && !C.shared) {
+        entry.es = new EventSource(C.api + "/reads/events?t=" + encodeURIComponent(C.token) + "&alias=" + encodeURIComponent(alias));
+        entry.es.onmessage = function (e) {
+          var m;
+          try { m = JSON.parse(e.data); } catch (_) { return; }
+          if (m && m.error) {
+            var err = dbError(m.error.code || "unavailable", m.error.message || "source unavailable");
+            Array.from(entry.listeners).forEach(function (x) {
+              x.dead = true;
+              entry.listeners.delete(x);
+              fail(x.error, err);
+            });
+            return;
+          }
+          notify(Array.isArray(m && m.paths) ? m.paths : null);
+        };
+        entry.es.onopen = function () { if (entry.poll) { clearInterval(entry.poll); entry.poll = null; notify(null); } };
+        entry.es.onerror = function () { if (!entry.poll) entry.poll = setInterval(function () { notify(null); }, 30000); };
+      } else {
+        entry.poll = setInterval(function () { notify(null); }, 5000);
+      }
+    }
+    l.error = error;
+    entry.listeners.add(l);
+    l.refresh();
+    return function () {
+      l.dead = true;
+      entry.listeners.delete(l);
+      if (!entry.listeners.size) {
+        if (entry.es) { entry.es.close(); entry.es = null; }
+        if (entry.poll) { clearInterval(entry.poll); entry.poll = null; }
+        readsStreams.delete(alias);
+      }
+    };
+  }
+  function makeReadsSource(alias) {
+    function rDocRef(path) {
+      checkPath(path, true);
+      var id = path.slice(path.lastIndexOf("/") + 1);
+      return freeze({
+        id: id,
+        path: path,
+        get: function () { return readsCall(alias, "get", { path: path }).then(function (j) { return docSnap(id, j.doc, false); }); },
+        onSnapshot: function (next, error) {
+          if (typeof next !== "function") throw new TypeError("reads onSnapshot requires a handler function");
+          var lastKey = null, l;
+          l = reader(function () {
+            return readsCall(alias, "get", { path: path }).then(function (j) {
+              if (l.dead) return;
+              var k = key(j.doc);
+              if (k === lastKey) return;
+              lastKey = k;
+              next(docSnap(id, j.doc, false));
+            });
+          }, error);
+          l.touches = function (paths) { return paths.indexOf(path) >= 0; };
+          return readsListen(alias, l, error);
+        },
+        collection: function (sub) { return rCollRef(path + "/" + checkSegs(sub)); },
+      });
+    }
+    function rQuery(coll, q) {
+      function run() {
+        if (q.orderBy.length > 1) return Promise.reject(dbError("invalid_argument", "a query has at most one orderBy"));
+        var o = q.orderBy[0] || {}, lim = q.limit;
+        if (lim !== undefined && (typeof lim !== "number" || lim !== Math.floor(lim) || lim < 1 || lim > 1000)) {
+          return Promise.reject(dbError("invalid_argument", "a limit is 1 to 1000"));
+        }
+        return readsCall(alias, "query", { collection: coll, where: q.where, orderBy: o.field || "", desc: !!o.desc, limit: lim || 0 }).then(function (j) { return j.docs || []; });
+      }
+      return {
+        where: function (field, op, value) { return rQuery(coll, Object.assign({}, q, { where: q.where.concat([{ field: String(field), op: String(op), value: value }]) })); },
+        orderBy: function (field, dir) { return rQuery(coll, Object.assign({}, q, { orderBy: q.orderBy.concat([{ field: String(field), desc: dir === "desc" }]) })); },
+        limit: function (n) { return rQuery(coll, Object.assign({}, q, { limit: n })); },
+        get: function () { return run().then(function (docs) { return querySnap(docs.map(function (d) { return docSnap(d.id, d, false); }), null); }); },
+        onSnapshot: function (next, error) {
+          if (typeof next !== "function") throw new TypeError("reads onSnapshot requires a handler function");
+          var prev = null, byPath = new Map(), l;
+          l = reader(function () {
+            return run().then(function (docs) {
+              if (l.dead) return;
+              var now = new Map(), changed = !prev || prev.docs.length !== docs.length;
+              var snaps = docs.map(function (d, i) {
+                var k = key(d), was = byPath.get(d.path);
+                var s = was && was.k === k ? was.s : docSnap(d.id, d, false);
+                now.set(d.path, { k: k, s: s, i: i });
+                if (!prev || prev.docs[i] !== s) changed = true;
+                return s;
+              });
+              if (!changed) return;
+              var changes = [];
+              byPath.forEach(function (v, p) { if (!now.has(p)) changes.push(freeze({ type: "removed", doc: v.s, oldIndex: v.i, newIndex: -1 })); });
+              now.forEach(function (v, p) {
+                var was = byPath.get(p);
+                if (!was) changes.push(freeze({ type: "added", doc: v.s, oldIndex: -1, newIndex: v.i }));
+                else if (was.s !== v.s || was.i !== v.i) changes.push(freeze({ type: "modified", doc: v.s, oldIndex: was.i, newIndex: v.i }));
+              });
+              byPath = now;
+              prev = querySnap(snaps, freeze(changes));
+              next(prev);
+            });
+          }, error);
+          l.touches = function (paths) { return paths.some(function (p) { return parentOf(p) === coll; }); };
+          return readsListen(alias, l, error);
+        },
+      };
+    }
+    function rCollRef(path) {
+      checkPath(path, false);
+      return freeze(Object.assign({}, rQuery(path, { where: [], orderBy: [] }), {
+        path: path,
+        doc: function (id) {
+          if (typeof id !== "string" || !id) throw new TypeError("reads collection.doc(): a document id must be a string");
+          return rDocRef(path + "/" + checkSegs(id));
+        },
+      }));
+    }
+    return freeze({
+      doc: function (p) { return rDocRef(checkPath(p, true)); },
+      collection: function (p) { return rCollRef(checkPath(p, false)); },
+    });
+  }
+  var reads = freeze({
+    source: function (alias) {
+      var a = String(alias);
+      if (!readsAliases.has(a)) throw new TypeError('reads source(): "' + a + '" is not an alias this artifact declared');
+      return makeReadsSource(a);
+    },
+  });
+
+  // -- embed --------------------------------------------------------------
+  var embedCfg = (C.caps.embed && typeof C.caps.embed === "object") ? C.caps.embed : {};
+  var embedPins = Array.isArray(embedCfg.pins) ? embedCfg.pins.filter(function (p) { return p && typeof p === "object" && typeof p.path === "string"; }) : [];
+  var embedBase = (C.home || (C.api || "").replace(/[^/]+\/_api$/, "")).replace(/[^/]+\/$/, "");
+  var embedSelfId = C.id || "";
+  var embedChain = [];
+  var embedDepth = 0;
+  try {
+    var wn = JSON.parse(String(window.name || "{}"));
+    if (wn && Array.isArray(wn.__magpie_embed_chain)) embedChain = wn.__magpie_embed_chain;
+    if (wn && typeof wn.__magpie_embed_depth === "number") embedDepth = wn.__magpie_embed_depth;
+  } catch (e) {}
+  var embedRefRe = /(?:^|\/a\/)([a-z2-7]{26})(?:@(\d+))?(?:\/|$)/;
+  function parseEmbedRef(raw) {
+    if (typeof raw !== "string") return null;
+    var s = raw.trim();
+    var m = embedRefRe.exec(s);
+    if (!m) return null;
+    return { id: m[1], version: m[2] ? Number(m[2]) : 0 };
+  }
+  function embedIsCyclic(id) {
+    if (!id) return false;
+    return id === embedSelfId || embedChain.indexOf(id) >= 0 || embedDepth >= 4;
+  }
+  function embedURL(ref) {
+    var base = embedBase || "/a/";
+    if (base.charAt(base.length - 1) !== "/") base += "/";
+    return base + ref.id + (ref.version > 0 ? "@" + ref.version : "") + "/";
+  }
+  var embedInputFns = new Set();
+  var embedChildInput = null;
+  function embedRender(el, target) {
+    if (!(el instanceof HTMLElement)) {
+      var err = new TypeError("render needs an element.");
+      err.code = "invalid";
+      return Promise.reject(err);
+    }
+    var status = { status: "loading" }, statusFns = new Set(), msgFns = new Set(), keyFns = new Set();
+    var root = el.shadowRoot || el.attachShadow({ mode: "open" });
+    var iframe = null, gone = false;
+    function setStatus(st, reason) {
+      status = reason ? { status: st, reason: reason } : { status: st };
+      statusFns.forEach(function (fn) { try { fn(Object.assign({}, status)); } catch (e) { fail(null, e); } });
+    }
+    function extractTarget(t) {
+      if (typeof t === "string") return t;
+      if (t && typeof t === "object") {
+        if (typeof t.slug === "string") return t.slug;
+        if (t.input && typeof t.input.slug === "string") return t.input.slug;
+      }
+      return "";
+    }
+    function onWinMsg(e) {
+      if (!iframe || e.source !== iframe.contentWindow || !e.data || typeof e.data !== "object") return;
+      if (typeof e.data.__frame_embed_emit === "string") {
+        try {
+          var parsed = JSON.parse(e.data.__frame_embed_emit);
+          msgFns.forEach(function (fn) { try { fn(parsed); } catch (x) { fail(null, x); } });
+        } catch (x) {}
+      }
+      if (e.data.__frame_embed_child && typeof e.data.__frame_embed_child.height === "number" && e.data.__frame_embed_child.height > 0) {
+        iframe.style.height = Math.ceil(e.data.__frame_embed_child.height) + "px";
+      }
+    }
+    window.addEventListener("message", onWinMsg);
+    function mount(t) {
+      if (gone) return;
+      var raw = extractTarget(t);
+      var ref = parseEmbedRef(raw);
+      if (!ref) {
+        root.textContent = "";
+        setStatus("fallback", "failed");
+        return;
+      }
+      if (embedIsCyclic(ref.id)) {
+        root.textContent = "";
+        setStatus("fallback", "nested");
+        return;
+      }
+      setStatus("loading");
+      var fr = document.createElement("iframe");
+      fr.setAttribute("sandbox", "allow-scripts allow-forms allow-modals allow-popups");
+      fr.referrerPolicy = "no-referrer";
+      fr.title = el.title || "Embedded artifact";
+      fr.style.cssText = "display:block;width:100%;min-height:240px;height:100%;border:0;border-radius:10px";
+      fr.name = JSON.stringify({ __magpie_embed_depth: embedDepth + 1, __magpie_embed_chain: embedChain.concat(embedSelfId ? [embedSelfId] : []) });
+      fr.addEventListener("load", function () { if (!gone && iframe === fr) setStatus("live"); });
+      fr.addEventListener("error", function () { if (!gone && iframe === fr) setStatus("fallback", "failed"); });
+      fr.src = embedURL(ref);
+      iframe = fr;
+      root.replaceChildren(fr);
+    }
+    mount(target);
+    return Promise.resolve(freeze({
+      get status() { return status.status; },
+      onStatus: function (fn) { statusFns.add(fn); try { fn(Object.assign({}, status)); } catch (e) { fail(null, e); } return function () { statusFns.delete(fn); }; },
+      onMessage: function (fn) { msgFns.add(fn); return function () { msgFns.delete(fn); }; },
+      onKey: function (fn) { keyFns.add(fn); return function () { keyFns.delete(fn); }; },
+      takes: function () {},
+      chip: function () {},
+      zooms: function () {},
+      update: function (next) { mount(next); },
+      remove: function () {
+        gone = true;
+        window.removeEventListener("message", onWinMsg);
+        if (iframe) { iframe.remove(); iframe = null; }
+        root.textContent = "";
+      },
+    }));
+  }
+  var embed = freeze({
+    list: function () { return Promise.resolve(deepFreeze(embedPins.map(function (p) { return Object.assign({}, p); }))); },
+    render: embedRender,
+    input: function () { return embedChildInput; },
+    onInput: function (fn) { embedInputFns.add(fn); return function () { embedInputFns.delete(fn); }; },
+    fit: function (h) {
+      if (window.parent !== window) {
+        try { window.parent.postMessage({ __frame_embed_child: { height: typeof h === "number" && h > 0 ? h : document.documentElement.scrollHeight } }, "*"); } catch (e) {}
+      }
+    },
+    emit: function (data) {
+      var s = JSON.stringify(data);
+      if (s === undefined) throw new TypeError("emit needs JSON.");
+      if (window.parent !== window) {
+        try { window.parent.postMessage({ __frame_embed_emit: s }, "*"); } catch (e) {}
+      }
+    },
+  });
+  if (served.embed && typeof customElements !== "undefined" && !customElements.get("artifact-embed")) {
+    var pinById = new Map();
+    embedPins.forEach(function (p) {
+      if (p.uuid) pinById.set(p.uuid.toLowerCase(), p);
+      if (p.id) pinById.set(p.id.toLowerCase(), p);
+    });
+    var pinCache = new Map();
+    function isNestedEmbed(el) {
+      for (var cur = el; ;) {
+        var r = cur.getRootNode && cur.getRootNode();
+        if (!(r instanceof ShadowRoot)) return false;
+        if (r.host && r.host.localName === "artifact-embed") return true;
+        cur = r.host;
+      }
+    }
+    function rewritePinURLs(frag, baseUrl) {
+      var isRel = function (u) { return !/^[a-z][a-z0-9+.-]*:/i.test(u) && !u.startsWith("#") && !u.startsWith("//"); };
+      frag.querySelectorAll("[src],[href],[poster]").forEach(function (n) {
+        if (n.localName === "artifact-embed") return;
+        ["src", "href", "poster"].forEach(function (a) {
+          var v = n.getAttribute(a);
+          if (v && isRel(v)) try { n.setAttribute(a, new URL(v, baseUrl).href); } catch (e) {}
+        });
+      });
+    }
+    function loadPin(pin) {
+      var key = pin.path;
+      if (pinCache.has(key)) return pinCache.get(key);
+      var base = new URL(pin.path.endsWith("/") ? pin.path : pin.path + "/", document.baseURI);
+      var p = fetch(new URL("index.html", base).href).then(function (r) {
+        if (!r.ok) throw new Error("pin fetch " + r.status);
+        return r.text();
+      }).then(function (html) {
+        var doc = new DOMParser().parseFromString(html, "text/html");
+        var tpl = doc.querySelector("template[shadowrootmode]");
+        if (!tpl) throw new Error("pin has no template[shadowrootmode]");
+        rewritePinURLs(tpl.content, base);
+        return { tpl: tpl, base: base.href };
+      });
+      p.catch(function () { pinCache.delete(key); });
+      pinCache.set(key, p);
+      return p;
+    }
+    var embedDOMReady = document.readyState === "loading"
+      ? new Promise(function (res) { document.addEventListener("DOMContentLoaded", function () { res(); }, { once: true }); })
+      : Promise.resolve();
+    customElements.define("artifact-embed", class extends HTMLElement {
+      static get observedAttributes() { return ["src"]; }
+      constructor() { super(); this._seq = 0; }
+      connectedCallback() { if (this._seq === 0) this._load(); }
+      attributeChangedCallback() { if (this._seq > 0) this._load(); }
+      _emit(state, detail) {
+        var seq = this._seq;
+        this.dataset.state = state;
+        var evDetail = Object.assign({ state: state }, detail || {});
+        embedDOMReady.then(() => {
+          if (seq === this._seq) {
+            this.dispatchEvent(new CustomEvent("claude:embed", { bubbles: true, detail: evDetail }));
+          }
+        });
+      }
+      _load() {
+        var seq = ++this._seq;
+        var src = (this.getAttribute("src") || "").trim();
+        if (!src || isNestedEmbed(this)) {
+          if (this.shadowRoot) this.shadowRoot.textContent = "";
+          this._emit("unresolved");
+          return;
+        }
+        var pin = pinById.get(src.toLowerCase());
+        if (pin) {
+          this.dataset.state = "loading";
+          loadPin(pin).then((loaded) => {
+            if (seq !== this._seq) return;
+            var sr = this.shadowRoot || this.attachShadow({ mode: "open" });
+            sr.replaceChildren(loaded.tpl.content.cloneNode(true));
+            this._emit("ready", { uuid: pin.uuid || pin.id, id: pin.id || pin.uuid });
+          }, () => {
+            if (seq !== this._seq) return;
+            if (this.shadowRoot) this.shadowRoot.textContent = "";
+            this._emit("error", { uuid: pin.uuid || pin.id, id: pin.id || pin.uuid });
+          });
+          return;
+        }
+        var ref = parseEmbedRef(src);
+        if (!ref || embedIsCyclic(ref.id)) {
+          if (this.shadowRoot) this.shadowRoot.textContent = "";
+          this._emit("unresolved");
+          return;
+        }
+        this.dataset.state = "loading";
+        var sr = this.shadowRoot || this.attachShadow({ mode: "open" });
+        var fr = document.createElement("iframe");
+        fr.setAttribute("sandbox", "allow-scripts allow-forms allow-modals allow-popups");
+        fr.referrerPolicy = "no-referrer";
+        fr.title = this.title || "Embedded artifact";
+        fr.style.cssText = "display:block;width:100%;min-height:240px;height:100%;border:0;border-radius:10px";
+        fr.name = JSON.stringify({ __magpie_embed_depth: embedDepth + 1, __magpie_embed_chain: embedChain.concat(embedSelfId ? [embedSelfId] : []) });
+        fr.addEventListener("load", () => { if (seq === this._seq) this._emit("ready", { id: ref.id }); });
+        fr.addEventListener("error", () => { if (seq === this._seq) this._emit("error", { id: ref.id }); });
+        fr.src = embedURL(ref);
+        sr.replaceChildren(fr);
+      }
+    });
+  }
+
+  // -- session ------------------------------------------------------------
+  function sessionErr(code, message) {
+    var e = new Error(message || code);
+    e.name = "SessionError";
+    e.code = code;
+    return e;
+  }
+  var sessES = null, sessPoll = null, sessCache = null, sessSubs = new Set();
+  function sessDeliver(msgs, problem) {
+    sessCache = [Array.isArray(msgs) ? msgs : [], problem];
+    Array.from(sessSubs).forEach(function (fn) {
+      if (sessSubs.has(fn)) {
+        try { fn(sessCache[0], sessCache[1]); } catch (e) { fail(null, e); }
+      }
+    });
+  }
+  function sessFetchAll() {
+    post("session", { t: C.token, op: "list" }, sessionErr, "unavailable").then(function (j) {
+      sessDeliver(Array.isArray(j && j.messages) ? j.messages : [], undefined);
+    }, function (e) {
+      sessDeliver([], e && e.code ? e.code : "unavailable");
+    });
+  }
+  function sessConnect() {
+    if (sessES || sessPoll || !sessSubs.size) return;
+    if (typeof EventSource === "function" && !C.shared) {
+      sessES = new EventSource(C.api + "/session/events?t=" + encodeURIComponent(C.token));
+      sessES.onmessage = function (e) {
+        var m;
+        try { m = JSON.parse(e.data); } catch (_) { return; }
+        if (m && Array.isArray(m.messages)) sessDeliver(m.messages, m.problem);
+      };
+      sessES.onerror = function () {
+        if (!sessPoll) sessPoll = setInterval(sessFetchAll, 15000);
+      };
+      sessES.onopen = function () {
+        if (sessPoll) { clearInterval(sessPoll); sessPoll = null; }
+      };
+    } else {
+      sessFetchAll();
+      sessPoll = setInterval(sessFetchAll, 3000);
+    }
+  }
+  function sessDisconnect() {
+    if (sessSubs.size) return;
+    if (sessES) { sessES.close(); sessES = null; }
+    if (sessPoll) { clearInterval(sessPoll); sessPoll = null; }
+    sessCache = null;
+  }
+  var session = freeze({
+    open: function (thread) {
+      if (thread !== undefined && typeof thread !== "string") throw new TypeError("thread must be a string");
+      var th = thread || undefined;
+      return freeze({
+        send: function (text, opts) {
+          if (typeof text !== "string" || !text.trim()) return Promise.reject(sessionErr("invalid_request", "message text must be a non-empty string"));
+          var o = opts && typeof opts === "object" ? opts : {};
+          return post("session", {
+            t: C.token,
+            op: "send",
+            thread: th || "",
+            text: text,
+            modelTier: typeof o.modelTier === "string" ? o.modelTier : "",
+            model: typeof o.model === "string" ? o.model : "",
+          }, sessionErr, "upstream_error").then(function (j) {
+            if (!sessES && sessSubs.size) sessFetchAll();
+            return deepFreeze(j);
+          });
+        },
+        warm: function () {
+          return post("session", { t: C.token, op: "warm" }, sessionErr, "unavailable").then(function () {}, function () {});
+        },
+        onMessages: function (fn) {
+          if (typeof fn !== "function") throw new TypeError("handler must be a function");
+          var wrap = function (msgs, problem) {
+            var filtered = th === undefined ? msgs : msgs.filter(function (m) { return (m.thread || "") === th; });
+            fn(JSON.parse(JSON.stringify(filtered)), problem);
+          };
+          sessSubs.add(wrap);
+          if (sessSubs.size === 1) sessConnect();
+          else if (sessCache) Promise.resolve().then(function () { if (sessSubs.has(wrap) && sessCache) wrap(sessCache[0], sessCache[1]); });
+          return function () {
+            if (sessSubs.delete(wrap) && sessSubs.size === 0) sessDisconnect();
+          };
+        },
+        stop: function (id) {
+          return post("session", { t: C.token, op: "stop", thread: th || "", id: typeof id === "string" ? id : "" }, sessionErr, "unavailable").then(function () {});
+        },
+      });
+    },
+  });
+
+  // -- trace --------------------------------------------------------------
+  var trace = (function makeTrace() {
+    var SYM_PLACES = Symbol.for("claude.places");
+    var SYM_TRACED = Symbol.for("claude.traced");
+    var evalFn = function (v, arg) { return typeof v === "function" ? v(arg) : v; };
+    var flatten = function (v) {
+      if (v && v.call && !v.later) return flatten(v());
+      var arr = v && v.records !== undefined ? v.records : v;
+      if (Array.isArray(arr)) {
+        var out = [];
+        arr.forEach(function (x) { out = out.concat(flatten(x)); });
+        return out;
+      }
+      return v && !v.onInspect ? [v] : [];
+    };
+    var isInspecting = function () { return !!(document.documentElement && document.documentElement.hasAttribute("data-inspecting")); };
+    var placed = function (x) { var p = window[SYM_PLACES]; return (p && typeof p.placed === "function" ? p.placed(x) : null) || {}; };
+    var pathOfRef = function (x) {
+      if (!x) return "";
+      if (x.ref || (x.path && x.get)) {
+        var p = window[SYM_PLACES];
+        return (p && typeof p.path === "function" ? p.path(x) : null) || (x.ref || x).path;
+      }
+      return x.path !== undefined ? x.path : x;
+    };
+    function resolveList(kind, items, fieldSpec) {
+      var fields = flatten(fieldSpec), list = flatten(items);
+      var extra = list.length > 200 && !list[200][SYM_TRACED] ? list.splice(200) : [];
+      var out = [];
+      list.forEach(function (it) {
+        if (it[SYM_TRACED]) {
+          var v = it.valueOf();
+          var hasOther = Object.keys(v).some(function (k) { return !/^(from|writes|code)$/.test(k); });
+          if ((v.code && v.code.trim) || hasOther) out.push(it);
+          else out = out.concat(evalFn(v[kind] || v.from || []));
+          return;
+        }
+        var p = pathOfRef(it);
+        if (typeof p === "string" && p.trim()) {
+          (fields.length ? fields : [undefined]).forEach(function (f) {
+            out.push(Object.assign({ path: p, field: f }, placed(it)));
+          });
+        } else if (p && typeof p.code === "string" && p.code.trim()) {
+          out.push(p);
+        } else {
+          out.push({ label: "Not traced" });
+        }
+      });
+      if (extra.length) {
+        var firstPath = String(pathOfRef(extra[0]) || "");
+        out.push(Object.assign({ path: firstPath.slice(0, firstPath.lastIndexOf("/") + 1), label: extra.length + " more" }, placed(extra[0])));
+      }
+      return out;
+    }
+    var ATTRS = ["from", "writes", "label", "value", "props", "code", "draft", "at"].map(function (k) {
+      return {
+        k: k,
+        enumerable: true,
+        get: function () {
+          try {
+            var v = evalFn(this.valueOf()[k]);
+            if (v === undefined) v = null;
+            if (k === "code" && v && v.stack) {
+              return JSON.stringify(String(v.stack).replace(/\?\S*(?=:\d+:\d+)/g, "").split(/[\s(@)]/).filter(function (s) { return /:\d+:\d+$/.test(s); }).slice(2, 5));
+            }
+            return JSON.stringify(k === "code" && v !== null ? [].concat(v) : v);
+          } catch (e) { fail(null, e); return "null"; }
+        },
+      };
+    });
+    function TraceNode(parent, kind, target, fieldSpec, dp, df) {
+      this._p = parent;
+      this._k = kind;
+      this._t = target;
+      this._f = fieldSpec;
+      this._err = null;
+      var pathVal = dp !== undefined ? dp : parent && parent["data-path"];
+      var fieldVal = df !== undefined ? df : parent && parent["data-field"];
+      if (typeof pathVal === "string" && pathVal.trim()) {
+        this["data-path"] = pathVal;
+        if (fieldVal) this["data-field"] = String(fieldVal);
+      }
+      if (parent && isInspecting()) {
+        this._err = new Error();
+        for (var i = 0; i < ATTRS.length; i++) {
+          if (this[SYM_TRACED](ATTRS[i].k)) Object.defineProperty(this, "data-trace-" + ATTRS[i].k, ATTRS[i]);
+        }
+      }
+    }
+    TraceNode.prototype[SYM_TRACED] = function (k, tgt) {
+      tgt = tgt !== undefined ? tgt : this._t;
+      if (k === "code" || k === this._k) return true;
+      if (!this._k && placed(tgt)[k]) return true;
+      if (this._k === "with" && tgt && (tgt[SYM_TRACED] ? tgt[SYM_TRACED](k) : tgt[k] !== undefined)) return true;
+      return !!(this._p && this._p[SYM_TRACED](k));
+    };
+    TraceNode.prototype.shows = function (target, field) {
+      var p = target && pathOfRef(target);
+      if (field && (field.map || field.call)) return new TraceNode(this, "from", target, field);
+      if (target && typeof p === "string" && p.trim()) return new TraceNode(this, "", target, 0, p, field == null ? null : field);
+      return new TraceNode(this, "with", p && typeof p.code === "string" && p.code.trim() ? p : null, 0);
+    };
+    TraceNode.prototype.from = function (src, field) { return new TraceNode(this, "from", src, field); };
+    TraceNode.prototype.writes = function (dst, field) { return new TraceNode(this, "writes", dst, field); };
+    TraceNode.prototype.with = function (extra) {
+      var dp = extra && extra["data-path"];
+      return new TraceNode(this, "with", extra && !extra.onInspect ? extra : null, 0, dp, dp ? (extra["data-field"] == null ? null : extra["data-field"]) : undefined);
+    };
+    TraceNode.prototype.on = function (el) {
+      if (!el || el.canvas) { if (el && typeof el.trace === "function") el.trace(this); return el; }
+      if (typeof el.setAttribute === "function") {
+        if (el.trace) {
+          for (var oldK in el.trace) if (Object.prototype.hasOwnProperty.call(el.trace, oldK) && !(oldK in this)) el.removeAttribute(oldK);
+        }
+        for (var k in this) if (k.indexOf("data-") === 0) el.setAttribute(k, this[k]);
+      } else if (!el.trace && !this._err) {
+        this._err = new Error();
+      }
+      el.trace = this;
+      return el;
+    };
+    TraceNode.prototype.valueOf = function (arg) {
+      var k = this._k;
+      var base = this._p ? this._p.valueOf(arg) : {};
+      var own = null;
+      if (k === "with") {
+        var r = evalFn(this._t, arg);
+        own = r && typeof r.valueOf === "function" ? r.valueOf(arg) : r;
+      } else if (k) {
+        own = {};
+        var self = this;
+        own[k] = function () { return resolveList(k, self._t, self._f); };
+      }
+      var merged = Object.assign({}, base, own || {});
+      ["from", "writes"].forEach(function (fk) {
+        if (base[fk] && own && own[fk]) merged[fk] = function () { return [].concat(evalFn(base[fk]), evalFn(own[fk])); };
+      });
+      if (!k) {
+        merged.path = this["data-path"];
+        merged.field = this["data-field"];
+        Object.assign(merged, placed(this._t));
+      }
+      if (this._err && (!merged.code || merged.code.stack)) merged.code = this._err;
+      return merged;
+    };
+    TraceNode.prototype.toJSON = function () {
+      var v = this.valueOf();
+      ["from", "writes", "props"].forEach(function (k) { if (v[k] !== undefined) v[k] = evalFn(v[k]); });
+      if (v.code && v.code.stack) delete v.code;
+      return JSON.parse(JSON.stringify(v));
+    };
+    TraceNode.prototype[Symbol.toPrimitive] = function () {
+      var t = !this._err && isInspecting() ? new TraceNode(this, "with", 0, 0) : this;
+      var out = "";
+      for (var k in t) {
+        if (k.indexOf("data-") === 0) {
+          out += " " + k + "='" + String(t[k]).replace(/['&<]/g, function (ch) { return "&#" + ch.charCodeAt(0) + ";"; }) + "'";
+        }
+      }
+      return out;
+    };
+    var rootNode = new TraceNode(null, "with", 0, 0);
+    return freeze({
+      shows: rootNode.shows.bind(rootNode),
+      from: rootNode.from.bind(rootNode),
+      writes: rootNode.writes.bind(rootNode),
+      with: rootNode.with.bind(rootNode),
+      on: function (el) { return new TraceNode(rootNode, "with", 0, 0).on(el); },
+      canvas: function (el, info) { if (el) el.inspect = Object.assign({}, el.inspect, info); },
+      inspecting: isInspecting,
+      onInspect: function (fn) {
+        if (typeof fn !== "function") throw new TypeError("onInspect takes a function");
+        var cur = isInspecting(), el = document.documentElement;
+        var mo = el && typeof MutationObserver === "function" ? new MutationObserver(function () {
+          var next = isInspecting();
+          if (next !== cur) { cur = next; fn(next); }
+        }) : null;
+        if (mo) mo.observe(el, { attributeFilter: ["data-inspecting"] });
+        return function () { if (mo) mo.disconnect(); };
+      },
+      toString: function () { return ""; },
+    });
+  })();
+
+  // -- ui -----------------------------------------------------------------
+  var uiHelloSent = false;
+  function ensureUIHello() {
+    if (!uiHelloSent && framed) {
+      uiHelloSent = true;
+      whenShell().then(function (up) { if (up) toShell({ type: "ui-hello" }); });
+    }
+  }
+  function makeUIControl(kind, opts) {
+    if (!opts || typeof opts.change !== "function" || (opts.at !== undefined && !(opts.at instanceof HTMLElement))) {
+      return Promise.reject(dbError("invalid_argument", "ui." + kind + "() needs a change function. If you pass at, it must be an HTML element."));
+    }
+    ensureUIHello();
+    var alive = true, lastSig = null;
+    var sub = {
+      kind: kind,
+      notify: function () {
+        if (!alive) return;
+        var val = uiLastState[kind] !== undefined ? JSON.parse(JSON.stringify(uiLastState[kind])) : null;
+        if (kind === "people" && served.room && val) {
+          var peers = lobby().list();
+          if (peers.length) {
+            val.total = peers.length;
+            val.faces = peers.slice(0, 4).map(function (p) { return { initials: p.isMe ? "Y" : "P", color: colorOf(p.peer) }; });
+          }
+        }
+        var sig = JSON.stringify(val);
+        if (sig === lastSig) return;
+        lastSig = sig;
+        try { opts.change(val); } catch (e) { fail(null, e); }
+      },
+    };
+    uiListeners.add(sub);
+    sub.notify();
+    return Promise.resolve(freeze({
+      set: function (patch) {
+        if (!alive || !patch || typeof patch !== "object") return Promise.resolve();
+        var msg = { type: "ui-action", kind: kind };
+        if (patch.open !== undefined) msg.open = !!patch.open;
+        if (patch.menu !== undefined) msg.menu = !!patch.menu;
+        if (patch.list !== undefined) msg.list = !!patch.list;
+        toShell(msg);
+        return Promise.resolve();
+      },
+      release: function () {
+        alive = false;
+        uiListeners.delete(sub);
+      },
+    }));
+  }
+  function makeUIComposer(opts) {
+    var o = opts && typeof opts === "object" ? opts : {};
+    if ((o.in !== undefined && !(o.in instanceof Element)) || (o.change !== undefined && typeof o.change !== "function")) {
+      return Promise.reject(dbError("invalid_argument", "composer takes {in, change}: an element and a function"));
+    }
+    var host = o.in || null, wrap = null, input = null, btn = null, working = false, focused = false, alive = true, about = o.about;
+    function emit() {
+      if (!alive || typeof o.change !== "function") return;
+      var empty = !input || !input.value.trim();
+      var h = wrap ? Math.max(44, Math.round(wrap.getBoundingClientRect().height)) : 44;
+      try { o.change({ working: working, empty: empty, focused: focused, height: h }); } catch (e) { fail(null, e); }
+    }
+    if (host) {
+      wrap = document.createElement("div");
+      wrap.style.cssText = "display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:12px;border:1px solid rgba(128,128,128,.28);background:Canvas;color:CanvasText;box-sizing:border-box;min-height:44px;width:100%";
+      input = document.createElement("input");
+      input.type = "text";
+      input.placeholder = "Ask…";
+      input.style.cssText = "flex:1;min-width:0;border:0;outline:0;background:transparent;color:inherit;font:14px/1.3 system-ui,sans-serif";
+      btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = "Send";
+      btn.style.cssText = "border:0;border-radius:8px;padding:5px 10px;background:#0a84ff;color:#fff;font:500 13px/1 system-ui,sans-serif;cursor:pointer";
+      var send = function () {
+        var txt = input.value.trim();
+        if (!txt || working) return;
+        input.value = "";
+        working = true;
+        btn.disabled = true;
+        emit();
+        var done = function () { working = false; btn.disabled = false; emit(); };
+        if (served.session) {
+          session.open().send(txt).then(done, done);
+        } else if (served.comments && !composerOnly) {
+          comments.sendToClaude({ anchor: { path: "body", x: 0.5, y: 0.5 }, text: txt }).then(done, done);
+        } else {
+          done();
+        }
+      };
+      input.addEventListener("input", emit);
+      input.addEventListener("focus", function () { focused = true; emit(); });
+      input.addEventListener("blur", function () { focused = false; emit(); });
+      input.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); send(); } else if (e.key === "Escape") wrap.dispatchEvent(new Event("cancel", { bubbles: true })); });
+      btn.addEventListener("click", send);
+      wrap.appendChild(input);
+      wrap.appendChild(btn);
+      host.appendChild(wrap);
+      emit();
+    } else if (typeof o.change === "function") {
+      emit();
+    }
+    return Promise.resolve(freeze({
+      set: function (patch) {
+        if (!alive || !patch || typeof patch !== "object") return Promise.resolve();
+        if (patch.about !== undefined) about = patch.about;
+        if (patch.mode === "open" && input) input.focus();
+        if (patch.mode === "hidden" && wrap) wrap.hidden = true;
+        if (patch.mode === "open" && wrap) wrap.hidden = false;
+        emit();
+        return Promise.resolve();
+      },
+      release: function () {
+        alive = false;
+        if (wrap) { wrap.remove(); wrap = null; }
+        if (typeof o.change === "function") try { o.change(null); } catch (e) {}
+      },
+    }));
+  }
+  var ui = freeze({
+    share: function (o) { return makeUIControl("share", o); },
+    comment: function (o) { return makeUIControl("comment", o); },
+    people: function (o) { return makeUIControl("people", o); },
+    composer: makeUIComposer,
+  });
+  if (served.ui && typeof customElements !== "undefined") {
+    var UI_STYLE = ":host{display:inline-flex;vertical-align:middle}:host([hidden]){display:none!important}button{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:8px;font:13px/1 system-ui,sans-serif;cursor:pointer;background:color-mix(in srgb,currentColor 6%,transparent)}:host([open]) button{background:color-mix(in srgb,currentColor 14%,transparent)}";
+    ["share", "comment", "people"].forEach(function (kind) {
+      var tag = "claude-" + kind;
+      if (customElements.get(tag)) return;
+      customElements.define(tag, class extends HTMLElement {
+        constructor() {
+          super();
+          var sr = this.attachShadow({ mode: "open" });
+          var st = document.createElement("style");
+          st.textContent = UI_STYLE;
+          this._btn = document.createElement("button");
+          this._btn.type = "button";
+          this._state = null;
+          this._ctl = null;
+          sr.append(st, document.createElement("slot"), this._btn);
+          this._btn.addEventListener("click", () => {
+            if (this._ctl && this._state && !this._state.disabled) {
+              this._ctl.set({ open: !this._state.open });
+            }
+          });
+        }
+        connectedCallback() {
+          this._p = ui[kind]({
+            at: this,
+            change: (s) => {
+              this._state = s;
+              this.hidden = !s;
+              if (!s) return;
+              this.toggleAttribute("open", !!s.open);
+              this.toggleAttribute("disabled", !!s.disabled);
+              if (s.count != null) this.setAttribute("count", String(s.count));
+              if (s.total != null) this.setAttribute("total", String(s.total));
+              if (s.badge) this.setAttribute("badge", String(s.badge));
+              else this.removeAttribute("badge");
+              this._btn.textContent = kind === "people" ? (s.label || "People") + " (" + (s.total || 1) + ")" : (s.label || kind) + (s.count ? " " + s.count : "");
+            },
+          });
+          this._p.then((ctl) => { this._ctl = ctl; });
+        }
+        disconnectedCallback() {
+          if (this._p) this._p.then((ctl) => ctl.release());
+        }
+      });
+    });
+    if (!customElements.get("claude-header")) {
+      customElements.define("claude-header", class extends HTMLElement {
+        constructor() {
+          super();
+          var sr = this.attachShadow({ mode: "open" });
+          var st = document.createElement("style");
+          st.textContent = ":host{display:flex;align-items:center;gap:6px;padding:4px 8px}div{display:flex;align-items:center;gap:4px;margin-inline-start:auto}";
+          var right = document.createElement("div");
+          ["people", "comment", "share"].forEach(function (k) { right.appendChild(document.createElement("claude-" + k)); });
+          sr.append(st, document.createElement("slot"), right);
+        }
+      });
+    }
+    if (!customElements.get("claude-composer")) {
+      customElements.define("claude-composer", class extends HTMLElement {
+        constructor() {
+          super();
+          var sr = this.attachShadow({ mode: "open" });
+          var st = document.createElement("style");
+          st.textContent = ":host{display:block;max-width:100%}@media print{:host{display:none}}";
+          this._seat = document.createElement("div");
+          sr.append(st, this._seat, document.createElement("slot"));
+        }
+        connectedCallback() {
+          this._p = ui.composer({
+            in: this._seat,
+            grows: "up",
+            about: this.about,
+            change: (s) => { this.toggleAttribute("available", !!s); },
+          });
+        }
+        disconnectedCallback() {
+          if (this._p) this._p.then((ctl) => ctl.release());
+        }
+      });
+    }
+  }
+
   // -- claude.use ---------------------------------------------------------
   // what each name is, if this view serves it: a shared copy knows once
   // its session is here
-  var impls = { db: db, user: user, permissions: permissions, artifact: artifact, self: artifact, assets: assets, sample: sample, comments: comments, downloads: downloads, tts: tts, dictation: dictation, mcp: mcp, files: files, room: room };
+  var impls = { db: db, user: user, permissions: permissions, artifact: artifact, self: artifact, assets: assets, sample: sample, comments: comments, downloads: downloads, tts: tts, dictation: dictation, mcp: mcp, files: files, room: room, paste: paste, network: network, reads: reads, embed: embed, ui: ui, trace: trace, session: session };
   var memo = {};
   function use(name) {
     name = String(name);

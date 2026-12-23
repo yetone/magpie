@@ -19,6 +19,8 @@ var runtimeJS []byte
 
 // RuntimeConfig is what the page runtime is given about its page.
 type RuntimeConfig struct {
+	// ID is the artifact's own id, used for embed self-recursion guards.
+	ID string `json:"id,omitempty"`
 	// API is where the page's store calls go: <page's folder>_api
 	API   string `json:"api"`
 	Token string `json:"token"`
@@ -82,7 +84,7 @@ func PageRuntime(a *Artifact, n int, api string) (*RuntimeConfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &RuntimeConfig{API: api, Token: tok, Caps: map[string]any{}, Contract: RuntimeContract}
+	c := &RuntimeConfig{ID: a.ID, API: api, Token: tok, Caps: map[string]any{}, Contract: RuntimeContract}
 	v := a.Version(n)
 	if v != nil {
 		c.Version, c.Pinned = v.N, n > 0

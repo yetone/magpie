@@ -179,15 +179,61 @@ Declare {"room": {}} (add {"followView": true} for room.follow()). Sending on a 
 Topics and room names: ^[a-z][a-z0-9_.-]{0,47}$ (a room may start with a digit). data and the merged presence are JSON, 4096 bytes and 8 deep at most; about 40 messages a second, past which they are dropped. A page is in 16 named rooms at most.
 What is heard is untrusted (anyone with the link): presence is never authority, and set it with textContent.
 Codes (on emit, presence, join, and on's and onPeers' onError): invalid_argument, not_permitted (the topic isn't open to this viewer's level), rate_limited, limit_reached, upstream_error, revoked (the artifact was deleted).`},
+	{"paste", `paste: read text or an image from the viewer's clipboard on a viewer click. magpie's viewer asks the viewer once per artifact.
+Declare {"paste": {}}.
+  const paste = await claude.use("paste")   // null in a shared copy or outside the viewer
+  const {text, image, imageAlt} = await paste.read()   // image is a Blob when present
+Codes: empty (nothing to paste), not_granted, unavailable.`},
+	{"network", `network: declares external origins the page reaches (disclosed to the viewer in Permissions).
+Declare {"network": {"origins": ["https://api.example.com"]}} (up to 32 http/https origins).
+  const net = await claude.use("network")
+  await net.origins()   // ["https://api.example.com"]`},
+	{"reads", `reads: read-only access and live snapshots of another local artifact's db.
+Declare {"reads": {"sources": {"inventory": "<artifact-id-or-url>"}}} (or {"aliases": ["..."]}; up to 32 aliases).
+  const reads = await claude.use("reads")
+  const inv = reads.source("inventory")   // throws TypeError for undeclared aliases
+  const snap = await inv.doc("items/a").get()
+  const qs = await inv.collection("items").where("active", "==", true).orderBy("name").limit(50).get()
+  const off = inv.collection("items").onSnapshot((qs) => render(qs.docs), (err) => show(err))
+Read-only: no set/update/delete/add. Codes: invalid_argument, not_granted, unavailable.`},
+	{"embed", `embed: embed pinned components or other local artifacts inside the page via <artifact-embed src="..."> or embed.render(el, target).
+Declare {"embed": {}} (or {"embed": {"frames": true, "pins": [{"uuid": "...", "path": "_dep/0/"}]}}).
+  const embed = await claude.use("embed")
+  await embed.list()                          // pinned components
+  const h = await embed.render(el, {slug: "<id-or-url>"})   // {status, onStatus, onMessage, update, remove, chip, zooms}
+  // Declarative custom element: <artifact-embed src="<id-or-url>"></artifact-embed> (dispatches "claude:embed" with detail.state: loading|ready|error|unresolved)`},
+	{"ui", `ui: native viewer controls and custom elements (<claude-share>, <claude-comment>, <claude-people>, <claude-header>, <claude-composer>) bridged to the viewer shell.
+Declare {"ui": {}} (add {"composer": true} for <claude-composer>).
+  const ui = await claude.use("ui")
+  const ctl = await ui.comment({at: btn, change: (s) => ...})   // {set({open, menu, list}), release()}
+  await ui.share({at: btn, change: (s) => ...})
+  await ui.people({at: btn, change: (s) => ...})
+  await ui.composer({in: host, grows: "up", change: (s) => ...})`},
+	{"trace", `trace: provenance tagging for DOM elements and canvases (data-path, data-field, and lazy data-trace-* attributes when inspecting).
+Declare {"trace": {}}.
+  const trace = await claude.use("trace")
+  trace.shows(docRef, "title").on(el)
+  trace.from([refA, refB]).writes(outRef).with({label: "Total"}).on(el)
+  trace.inspecting(); const off = trace.onInspect((on) => ...)`},
+	{"session", `session: persistent per-artifact multi-turn AI conversation threads backed by magpie's providers.
+Declare {"session": {}}.
+  const session = await claude.use("session")
+  const chat = session.open("main")   // omit thread name to see all threads
+  const off = chat.onMessages((msgs, problem) => render(msgs))   // live streaming updates
+  await chat.warm()
+  await chat.send("Summarize the board")
+  await chat.stop()
+Codes: invalid_request, rate_limited, unavailable, upstream_error.`},
 	{"permissions", `permissions: built in, never declared.
   const p = await claude.use("permissions")
   await p.state("db")          // "granted" for what the page declared, else "unavailable"
   await p.state("dictation")   // "prompt" until the viewer answers, then "granted" or "denied"
+  await p.state("camera")      // browser device permissions (camera, microphone, geolocation, midi, motion, screenshare, speech) and paste: "prompt" | "granted" | "denied"
   await p.state("mcp:github")  // the same for one MCP server; "mcp" is every server in the manifest
   await p.state("files")       // the same for the project's files
-  await p.request(names)       // asks for what is still "prompt" (dictation, files, then the MCP servers in one dialog); never rejects
+  await p.request(names)       // asks for what is still "prompt" (dictation, paste, device permissions, files, comments, MCP servers); never rejects
   await p.manage()             // opens the Permissions panel and resolves when it closes; on a button, never on load
-Everything but dictation, MCP servers and files is set when the page is published. "prompt" means go ahead: the first call asks. A "denied" is final: branch on it, never ask again.`},
+Declaring camera, microphone, geolocation, midi, motion, screenshare or speech gates the browser API through viewer consent and delegates iframe permissions upon grant. "prompt" means go ahead: the first call asks. A "denied" is final: branch on it, never ask again.`},
 }
 
 // GuideNames are the capabilities the guide covers, in its order.

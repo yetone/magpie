@@ -174,12 +174,10 @@ func artifactsMCPTools() []any {
 		map[string]any{
 			"name":  artifactPublishTool,
 			"title": "Publish artifact",
-			"description": "Publishes an HTML page as a private local artifact (versioned, opened in browser). " +
-				"Use for reports, charts, dashboards, diagrams, explainers, prototypes, tools or games (even if asked for an HTML file; not a project's own source). " +
-				"Pass file_path or html (self-contained HTML, short <title>); supporting files go in files (local path, {text}, {base64}, {artifact, path}, or null to remove). " +
-				"Update via id (or targeted edits without resending full HTML; pass version for conflict guard). " +
-				"With asset:true uploads file_path/file_paths to /_blob/ or copies asset_ids from from_id. " +
-				"Private until " + artifactShareTool + " (only when asked).",
+			"description": "Publishes an HTML page as a private local artifact (versioned, browser-opened). " +
+				"Use for reports, charts, dashboards, diagrams, explainers, prototypes, tools or games (even if asked for an HTML file; not a project's source). " +
+				"Pass file_path or html (<title>); files takes local path, {text}, {base64}, {artifact, path}, or null. " +
+				"Update via id or edits (version locks); asset:true uploads/copies /_blob/. Private until " + artifactShareTool + ".",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -205,9 +203,10 @@ func artifactsMCPTools() []any {
 					},
 					"capabilities": map[string]any{
 						"type": "object",
-						"description": "Declared capabilities ({db:{}, user:{}}): db: external JSON store (" + artifactDataTool + "); user: viewer; artifact: page saves itself; " +
-							"assets: /_blob/ files; sample: model calls; comments: viewer comments; downloads: file save; tts: speech; dictation: mic-to-text; mcp: Library MCP tools; files: project folder; room: live presence. " +
-							"Read " + artifactGuideTool + " first. Omit on update to keep; {} clears.",
+						"description": "Declared capabilities ({db:{}, user:{}}): db: JSON store (" + artifactDataTool + "); user: viewer; artifact: self-save; " +
+							"assets: /_blob/; sample: model calls; comments: viewer comments; downloads: file save; tts: speech; dictation: mic-to-text; mcp: Library MCP; files: project dir; room: live presence; " +
+							"paste: clipboard; network: origins; reads: read other db; embed: sub-artifacts; ui: viewer controls; trace: provenance; session: AI threads; plus device perms (camera/microphone/geolocation/midi/motion/display/speech). " +
+							"Read " + artifactGuideTool + " first. Omit to keep; {} clears.",
 					},
 					"label":           map[string]any{"type": "string", "description": "Version label (<=60 chars)"},
 					"version":         map[string]any{"type": "integer", "minimum": 1, "description": "Expected latest version (optimistic lock)"},
@@ -228,7 +227,7 @@ func artifactsMCPTools() []any {
 		map[string]any{
 			"name":  artifactGuideTool,
 			"title": "Artifact capabilities guide",
-			"description": "How an artifact's page calls the capabilities publish_artifact declares (db, user, artifact, assets, sample, comments, downloads, tts, dictation, mcp, files, room, permissions): each call's shape, what it answers and its error codes, as Magpie's page runtime serves them. " +
+			"description": "How an artifact's page calls the capabilities publish_artifact declares (db, user, artifact, assets, sample, comments, downloads, tts, dictation, mcp, files, room, paste, network, reads, embed, ui, trace, session, permissions): each call's shape, what it answers and its error codes, as Magpie's page runtime serves them. " +
 				"Read it before writing a page that uses one.",
 			"inputSchema": map[string]any{
 				"type": "object",
