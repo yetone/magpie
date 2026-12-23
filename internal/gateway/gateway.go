@@ -4833,6 +4833,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			return
 		}
 	}
+	// nor is a ChatGPT account whose plan's refusal of the model another of
+	// the provider's was given already (not one pinned: it is alone)
+	cands, pl = alikeLeft(cands, pl, time.Now())
 	// a member whose model is known to take less than the request isn't
 	// asked: it would only refuse it. Those left out are the last resort,
 	// once every one with room is out of its allowance (small, below)
@@ -7544,10 +7547,25 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		if !held && hw.failed() && !hw.passing && unservedTry(c, hw.code(), hw.errBody()) {
 			// it doesn't serve the model: remembered, for it to go behind
 			// those that may (lacking)
-			noteLacks(c, time.Now())
+			now := time.Now()
+			noteLacks(c, now)
 			if len(unlisted) > 0 {
 				unservedBy[c.p.ID+"/"+c.model] = true
 			}
+			// the ChatGPT accounts its refusal goes for as well, on its
+			// plan and their lists without the model, aren't asked it: one
+			// typed in by hand (Provider.ByHand) would be refused by each
+			// in turn, a request at a time or all in one
+			// (sleepy_bin_cat). Another plan's, or another member, is
+			if next, _ := withoutAlike(cands[i+1:], nil, c, now); len(next) < len(cands)-i-1 {
+				cands = append(cands[:i+1:i+1], next...)
+				last = i == len(cands)-1
+			}
+			busyNow = slices.DeleteFunc(busyNow, func(b busyTry) bool { return refusedAlike(c, b.c, now) })
+			strictLeft, _ = withoutAlike(strictLeft, nil, c, now)
+			briefLeft, _ = withoutAlike(briefLeft, nil, c, now)
+			unlisted, unlistedW = withoutAlike(unlisted, unlistedW, c, now)
+			small, smallW = withoutAlike(small, smallW, c, now)
 			if last && len(strictLeft) > 0 && hw.mayAskAgain() {
 				// the one a strict conversation is kept on doesn't serve
 				// the model at all: what it cached is no use to a model it

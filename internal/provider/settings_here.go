@@ -22,7 +22,7 @@ import (
 // field of Provider that is in neither it nor the fields that sync.
 var settingFields = []string{
 	// models
-	"ListOff", "Models", "Match", "NoModels", "BestInFamily", "FreeOnly", "PickedFrom", "Delisted", "DelistedAt",
+	"ListOff", "Models", "Match", "NoModels", "BestInFamily", "FreeOnly", "PickedFrom", "Delisted", "DelistedAt", "ByHand",
 	"RefreshEvery", "AutoInclude", "Unlisted", "HiddenDrawers", "HiddenVideomakers", "HiddenAPIModels", "DecisionIDs", "Contexts", "Family",
 	"AccountModels", "AccountModelsAll", "AccountModelsSeen", "AccountAdded",
 	// on or off

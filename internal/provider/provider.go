@@ -990,6 +990,14 @@ type Provider struct {
 	// (maxleebeta on Discord). Zero, while some pick is still in Models, or
 	// for picks set aside before it was kept.
 	DelistedAt time.Time `json:"delistedAt,omitzero"`
+	// ByHand are the Models the user typed in while the account's list
+	// didn't have them, on an account offered only what its list has
+	// (Account.listedOnly, Account.unusable): they are offered all the same,
+	// where a pick made from the list that dropped it since isn't (#4772).
+	// ChatGPT answers for some models it lists for nobody (sleepy_bin_cat
+	// on X: gpt-5.6-sol). Whoever saves the picks says which were typed;
+	// byHandWith keeps those the list lacks. See by_hand.go.
+	ByHand []string `json:"byHand,omitempty"`
 	// RefreshEvery, for a provider of the user's own, is how often the
 	// gateway fetches its model list by itself ("6h", "1d"; none, only when
 	// asked), as Fetch models does (#2135). See autolist.go.
@@ -1383,6 +1391,7 @@ func (p Provider) clone() Provider {
 	p.Match = slices.Clone(p.Match)
 	p.PickedFrom = slices.Clone(p.PickedFrom)
 	p.Delisted = slices.Clone(p.Delisted)
+	p.ByHand = slices.Clone(p.ByHand)
 	p.AutoInclude = slices.Clone(p.AutoInclude)
 	p.Headers = maps.Clone(p.Headers)
 	p.ExtraBody = maps.Clone(p.ExtraBody)
@@ -1592,7 +1601,7 @@ func withPicks(a, pk Provider) Provider {
 // back but never written, and its rests out of quota and after failures
 // written but never read back.
 func accountSettings(a, pk Provider) Provider {
-	a.PickedFrom, a.Delisted, a.DelistedAt = pk.PickedFrom, pk.Delisted, pk.DelistedAt
+	a.PickedFrom, a.Delisted, a.DelistedAt, a.ByHand = pk.PickedFrom, pk.Delisted, pk.DelistedAt, pk.ByHand
 	a.Models, a.Unlisted, a.Off, a.Fallback, a.Routing, a.Affinity, a.KeepLogin, a.KeepLoginAs, a.Contexts, a.Family = pk.Models, pk.Unlisted, pk.Off, pk.Fallback, pk.Routing, pk.Affinity, pk.KeepLogin, pk.KeepLoginAs, pk.Contexts, pk.Family
 	a.OffUntil = pk.OffUntil // a timed stop (provider_off_until.go)
 	a.SwitchOnly, a.RestartApp, a.AutoSwitch, a.AutoSwitchSet = pk.SwitchOnly, pk.RestartApp, pk.AutoSwitch, pk.AutoSwitchSet
@@ -2000,6 +2009,7 @@ func save(p Provider, picked bool, stamps stampMode) error {
 	p.PickedFrom = listedWith(p, was, picked)
 	p.Delisted = delistedWith(p, was)
 	p.DelistedAt = delistedAtWith(p, was)
+	p.ByHand = byHandWith(p, was)
 	if was != nil {
 		if p.Was == nil {
 			p.Was = was.Was
@@ -2788,7 +2798,7 @@ func normalize(p Provider) Provider {
 	if !p.IsRemoteMagpie() {
 		p.customAddresses() // against its base URL as written above
 	}
-	p.Models = cleanList(p.Models)
+	p.Models, p.ByHand = cleanList(p.Models), cleanList(p.ByHand)
 	if p.ID == "devin" {
 		// picked from the built-in's list before its API was served
 		// (ce8d0e065), which had Adaptive and Fusion: Devin's chat API

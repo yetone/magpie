@@ -1050,6 +1050,7 @@ func providerCmd(args []string) error {
 			}
 			groupsByModel := routingGroupsByModel(p.ID)
 			p.Models, p.NoModels, p.BestInFamily, p.FreeOnly = picks, none, best, free
+			p.ByHand = append(p.ByHand, namedPicks(p.ID, picks, rest[1:])...)
 			if err := provider.Save(*p); err != nil {
 				return err
 			}
@@ -1605,6 +1606,7 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 			p.Catalog = v
 		case "models":
 			p.Models = splitIDs(v, nil)
+			p.ByHand = append(p.ByHand, p.Models...) // named here, listed or not
 		case "website":
 			p.Website = v
 		case "keys":
@@ -3292,6 +3294,23 @@ func editPicks(p provider.Provider, args []string) ([]string, error) {
 		return nil, fmt.Errorf("that leaves no model exposed · to serve none of %s's models: magpie provider models %s none; to keep them for routing groups alone: magpie provider listed %s no", p.Name, p.ID, p.ID)
 	}
 	return picks, nil
+}
+
+// namedPicks are the picks args names, for Provider.ByHand: every id of a
+// whole list, and each +id of a change. Those of them a ChatGPT or Copilot
+// account's list doesn't have are offered as typed (provider.Save), where
+// a pick kept from before is not once the list drops it.
+func namedPicks(pid string, picks, args []string) []string {
+	var out []string
+	for _, a := range args {
+		if len(a) > 1 && a[0] == '+' {
+			a = strings.TrimPrefix(a[1:], pid+"/")
+		}
+		if slices.Contains(picks, a) {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // routingGroupsByModel records the groups routing to a provider's models

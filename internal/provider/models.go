@@ -2211,19 +2211,20 @@ func (p Provider) exposedOf(avail []catalog.Model) []catalog.Model {
 		return out
 	}
 	picks := p.Models
-	if _, _, ok := p.live(); ok && p.Account != nil && (p.Account.unusable != nil || p.Account.listedOnly) {
+	if _, _, ok := p.live(); ok && p.listBinds() {
 		// A Copilot account is served what its list offers it, less what
 		// it was refused: a pick its list doesn't have (#371: gpt-6-luna,
 		// not in a Student plan's) or that it was refused is left out;
 		// with none left, as if none were picked. A ChatGPT account's
 		// too: a pick made while its list had gpt-5.5 stayed offered after
 		// the list dropped it, and the backend refused every request for
-		// it (#4772). It comes back when the list has it again.
-		picks = slices.DeleteFunc(slices.Clone(picks), func(id string) bool { _, ok := at[id]; return !ok })
+		// it (#4772). It comes back when the list has it again. One the
+		// user typed in while the list lacked it is offered (ByHand).
+		picks = slices.DeleteFunc(slices.Clone(picks), func(id string) bool { _, ok := at[id]; return !ok && !p.typedByHand(id) })
 	} else if p.Account != nil && p.Account.unusable != nil {
 		// with no list fetched, a pick the account can't be served (a
 		// ZCode Start Plan account's GLM-5.3) is left out all the same
-		picks = slices.DeleteFunc(slices.Clone(picks), p.Account.unusable)
+		picks = slices.DeleteFunc(slices.Clone(picks), func(id string) bool { return p.Account.unusable(id) && !p.typedByHand(id) })
 	}
 	if len(picks) > 0 || len(p.Match) > 0 {
 		// with patterns (Match), the models they match after the picks,

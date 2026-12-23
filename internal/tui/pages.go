@@ -729,6 +729,9 @@ func (m *model) openProviderModels(id string) {
 				verb = "off"
 			} else {
 				ids = append(slices.Clone(ids), model)
+				// one turned off here and on again that a ChatGPT
+				// account's list doesn't have is still offered
+				p.ByHand = append(p.ByHand, model)
 			}
 			p.Models = ids
 			// a toggle is a pick made now: the last model listed since

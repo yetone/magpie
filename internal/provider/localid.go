@@ -363,7 +363,7 @@ func moveModelRefs(pid, from, to string, account bool) error {
 	}
 	if i >= 0 {
 		q := &f.Providers[i]
-		q.Models, q.PickedFrom, q.Delisted = moved(q.Models), moved(q.PickedFrom), moved(q.Delisted)
+		q.Models, q.PickedFrom, q.Delisted, q.ByHand = moved(q.Models), moved(q.PickedFrom), moved(q.Delisted), moved(q.ByHand)
 		for i := range q.RateWindows {
 			q.RateWindows[i].Models = moved(q.RateWindows[i].Models)
 		}

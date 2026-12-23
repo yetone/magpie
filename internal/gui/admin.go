@@ -523,7 +523,7 @@ var adminProviderFree = map[string]bool{
 	"keyweight": true, "keyplan": true,
 
 	"models": true, "model": true, "modelname": true, "efforts": true, "images": true,
-	"modelprefs": true, "outputs": true, "compacts": true, "detectmodels": true,
+	"byhand": true, "modelprefs": true, "outputs": true, "compacts": true, "detectmodels": true,
 	"picked": true, "allow": true, "offered": true, "alias": true, "typed": true,
 	"nomodels": true, "bestinfamily": true, "freeonly": true, "listoff": true,
 	"fallback": true, "accountmodels": true, "accountmodelsall": true,

@@ -171,7 +171,8 @@ func (s *Server) compactOut(p provider.Provider, model string, from provider.Pro
 // try rests out of its limit, so it would be answered with the refusal
 // held for it (quotaHeld, timedHeld, unservedHeld) without asking anyone.
 func (s *Server) allResting(p provider.Provider, model string, from provider.Protocol) bool {
-	cs := s.candidates(p, model, from)
+	cs, pl := s.plan(p, model, from)
+	cs, _ = alikeLeft(cs, pl, time.Now()) // as serve asks them
 	if _, _, ok := quotaHeld(cs); ok {
 		return true
 	}

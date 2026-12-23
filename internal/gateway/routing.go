@@ -97,6 +97,7 @@ func servedCandidate(c candidate, tokens int) {
 	routed.answered[c.p.ID] = time.Now()
 	routed.Unlock()
 	provider.NoteServed(c.p, time.Now())
+	noteHas(c, time.Now())
 	provider.Unretire(c.p.ID, c.model) // back in service, if it was said retired
 	if id := c.restID(); id != c.restKey() {
 		routed.Lock()
