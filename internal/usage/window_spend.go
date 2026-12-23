@@ -284,11 +284,7 @@ func (p *spendPlan) see(qs []provider.SubscriptionQuota, r Record, priceOf func(
 		return
 	}
 	r.Provider = renamed.Own(r.Provider, r.Time)
-	who := r.Account()
-	if who == "" {
-		who = r.ProviderKeyName
-	}
-	acct := p.keys.of(r.Provider, who)
+	acct := p.keys.of(r.Provider, callerOf(&r).who)
 	if to, ok := same[acct]; ok {
 		acct = to
 	}

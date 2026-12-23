@@ -1330,7 +1330,16 @@ A refill observed later than reset minus span (`QuotaPoint.StartsCycleAfter`,
 the same boundaries history sampling keeps) starts what is reckoned, so calls
 before a fixed-deadline refill stay in the cycle before it. The card's window
 keeps its span, so its Pace is the vendor's (`withSpansOf`). A first reading
-with no recorded start is not a reset. `HistoricalWindowHolds`
+with no recorded start is not a reset. The log is read by the block, and only
+the blocks with a call a window may count: which accounts' calls a block
+holds, and from when to when, is kept beside it once it has been read
+([`window_callers.go`](../../internal/usage/window_callers.go), `visitCallers`),
+so an ask, once a minute while Routing or Providers is in sight, doesn't
+unpack a month of calls for the few that are the cards'. A window's rule for
+which calls it counts and what `wantedCallers` asks for change together: a
+call left out there is counted nowhere
+(`TestWindowHoldsFromItsCallersBlocksAreTheWholeLogs` compares both with a
+walk of the whole log). `HistoricalWindowHolds`
 ([`window_holds_history.go`](../../internal/usage/window_holds_history.go))
 reckons a past cycle's windows the same way, each at its own last reading in
 the range, with that reading's percentage and bounds, the cached card's model

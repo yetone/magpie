@@ -13,7 +13,28 @@ import (
 // because the windows may have been sampled at different times.
 // A shorter window is its last observed cycle, not all its cycles added.
 func HistoricalWindowHolds(cards []provider.SubscriptionQuota, hist []provider.QuotaHistory, from, to time.Time) []provider.SubscriptionQuota {
-	snapshots := []provider.SubscriptionQuota{}
+	snapshots, past := pastWindows(cards, hist, from, to)
+	since, ok := holdsSince(snapshots, to)
+	if !ok { // none can be reckoned: each one only says why, as a live card does
+		return windowHolds(snapshots, to, time.Time{}, nil, provider.Renames{}, nil, nil, func(func(Record)) {})
+	}
+	s := readLogSnapshot()
+	renamed, same, dry := provider.UsageRenames(), provider.SamePlanAccounts(), dryRuns(snapshots, past, to)
+	wanted := wantCallers(renamed, same)
+	wanted.holds(heldWindowsOf(snapshots, to, s.firstOwn), dry)
+	return windowHolds(snapshots, to, s.firstOwn, apiPricer(), renamed, same, dry, func(fn func(Record)) {
+		s.visitCallers(since, wanted, func(r Record) {
+			if r.Time.Before(to) {
+				fn(r)
+			}
+		})
+	})
+}
+
+// pastWindows is each window of cards at its last reading in [from, to),
+// on a card of its own, and hist before to.
+func pastWindows(cards []provider.SubscriptionQuota, hist []provider.QuotaHistory, from, to time.Time) (snapshots []provider.SubscriptionQuota, past []provider.QuotaHistory) {
+	snapshots = []provider.SubscriptionQuota{}
 	for _, q := range cards {
 		if q.From != "" || q.User == "" {
 			continue
@@ -52,12 +73,8 @@ func HistoricalWindowHolds(cards []provider.SubscriptionQuota, hist []provider.Q
 		}
 	}
 	snapshots = withRecordedWindowStarts(snapshots, hist, to)
-	since, ok := holdsSince(snapshots, to)
-	if !ok { // none can be reckoned: each one only says why, as a live card does
-		return windowHolds(snapshots, to, time.Time{}, nil, provider.Renames{}, nil, nil, func(func(Record)) {})
-	}
 	// No later reading or call can change what this historical range held.
-	past := make([]provider.QuotaHistory, 0, len(hist))
+	past = make([]provider.QuotaHistory, 0, len(hist))
 	for _, h := range hist {
 		a := provider.QuotaHistory{Provider: h.Provider, User: h.User}
 		for _, l := range h.Lines {
@@ -71,14 +88,7 @@ func HistoricalWindowHolds(cards []provider.SubscriptionQuota, hist []provider.Q
 		}
 		past = append(past, a)
 	}
-	s := readLogSnapshot()
-	return windowHolds(snapshots, to, s.firstOwn, apiPricer(), provider.UsageRenames(), provider.SamePlanAccounts(), dryRuns(snapshots, past, to), func(fn func(Record)) {
-		s.visit(since, func(r Record) {
-			if r.Time.Before(to) {
-				fn(r)
-			}
-		})
-	})
+	return snapshots, past
 }
 
 // An observed refill can begin a window later than reset minus span.
