@@ -88,6 +88,19 @@ func TestTitleAnswersSettled(t *testing.T) {
 	if !slices.Equal(a.none, []string{"a", "b", "c"}) || cap(a.none) != len(a.none) {
 		t.Fatalf("none %v, cap %d", a.none, cap(a.none))
 	}
+	// and what a later read asked again, and asked first
+	for _, id := range []string{"b", "d", "a", "aa", "d"} {
+		a.note(id, "")
+	}
+	a.settle()
+	if !slices.Equal(a.none, []string{"a", "aa", "b", "c", "d"}) {
+		t.Fatalf("none after more were asked for: %v", a.none)
+	}
+	a.note("c", "")
+	a.settle()
+	if !slices.Equal(a.none, []string{"a", "aa", "b", "c", "d"}) {
+		t.Fatalf("none after one was asked for again: %v", a.none)
+	}
 	if !a.still(func(id string) string { return map[string]string{"n": "Named"}[id] }) {
 		t.Fatal("unchanged answers read as changed")
 	}
