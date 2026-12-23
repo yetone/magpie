@@ -200,9 +200,13 @@ func (s *Server) artifactMCP(w http.ResponseWriter, r *http.Request) {
 	switch c.Op {
 	case "list":
 		out := []map[string]any{}
+		allDecls := man.AllServers()
 		if on {
 			lib := s.pageTools(r.Context(), man, ss)
-			for _, d := range man.Servers {
+			for _, d := range allDecls {
+				if d.Kind == "artifact" {
+					continue
+				}
 				name := libraryServerOf(d.Server, ss)
 				if name == "" {
 					continue
@@ -216,9 +220,17 @@ func (s *Server) artifactMCP(w http.ResponseWriter, r *http.Request) {
 				out = append(out, map[string]any{"server": d.Server, "kind": "connector", "authStatus": "connected", "tools": tools})
 			}
 		}
+		for _, d := range allDecls {
+			if d.Kind != "artifact" {
+				continue
+			}
+			if tools, ok := artifactServerTools(d, false); ok {
+				out = append(out, map[string]any{"server": d.Server, "kind": "artifact", "authStatus": "connected", "tools": tools})
+			}
+		}
 		// the manifest too: the shell asks the viewer about its servers,
 		// and lists one not asked about yet from it alone
-		res := map[string]any{"servers": out, "manifest": man.Servers}
+		res := map[string]any{"servers": out, "manifest": allDecls}
 		if hasFileArgs {
 			res["fileArgs"] = true
 		}
@@ -234,6 +246,10 @@ func (s *Server) artifactMCP(w http.ResponseWriter, r *http.Request) {
 	}
 	if !man.Allows(c.Server, c.Tool) {
 		artifactMCPError(w, http.StatusForbidden, "not_in_manifest", c.Server, fmt.Sprintf("%s's %s isn't in the page's manifest", c.Server, c.Tool), nil)
+		return
+	}
+	if decl := man.ServerDecl(c.Server); decl != nil && decl.Kind == "artifact" {
+		s.handleArtifactMCPServer(w, r, a, decl, c.Op, c.Tool, c.Input, c.Watch)
 		return
 	}
 	if !on {

@@ -419,16 +419,20 @@ func (c Capabilities) SampleWebSearch() (bool, int) {
 
 // MCPConfig is the mcp capability's declaration: the manifest of the
 // servers, and each one's tools, the page may call. A server is a
-// Library MCP server's name, or host:<name> for one on this computer,
-// which in magpie is every Library server too.
+// Library MCP server's name, host:<name> for one on this computer, or an
+// artifact-backed server (kind: "artifact" or listed in artifactServers)
+// exposing another artifact's OpenAPI endpoints as MCP tools.
 type MCPConfig struct {
-	Servers []MCPServerDecl `json:"servers"`
+	Servers         []MCPServerDecl `json:"servers"`
+	ArtifactServers []MCPServerDecl `json:"artifactServers,omitempty"`
 }
 
 // MCPServerDecl is one server of the mcp manifest.
 type MCPServerDecl struct {
-	Server string   `json:"server"`
-	Tools  []string `json:"tools"`
+	Server   string   `json:"server"`
+	Kind     string   `json:"kind,omitempty"`     // "" | "connector" | "artifact"
+	Artifact string   `json:"artifact,omitempty"` // target artifact id when Kind == "artifact"
+	Tools    []string `json:"tools"`
 }
 
 const (
@@ -455,41 +459,95 @@ func ParseMCPConfig(raw json.RawMessage) (*MCPConfig, error) {
 	if len(raw) == 0 || json.Unmarshal(raw, c) != nil {
 		return nil, shape
 	}
-	if len(c.Servers) == 0 || len(c.Servers) > mcpMostServers {
+	total := len(c.Servers) + len(c.ArtifactServers)
+	if total == 0 || total > mcpMostServers {
 		return nil, fmt.Errorf("servers lists 1 to %d servers: %w", mcpMostServers, shape)
 	}
 	seen := map[string]bool{}
-	for _, s := range c.Servers {
-		if s.Server == "" || len(s.Server) > 200 || strings.ContainsFunc(s.Server, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
-			return nil, fmt.Errorf("server %q isn't a server's name", s.Server)
-		}
-		if seen[s.Server] {
-			return nil, fmt.Errorf("server %q is listed twice", s.Server)
-		}
-		seen[s.Server] = true
-		if len(s.Tools) == 0 || len(s.Tools) > mcpMostTools {
-			return nil, fmt.Errorf("server %q lists 1 to %d tools", s.Server, mcpMostTools)
-		}
-		tools := map[string]bool{}
-		for _, t := range s.Tools {
-			if !mcpToolName(t) {
-				return nil, fmt.Errorf("server %q: %q isn't a tool's name", s.Server, t)
+	checkList := func(list []MCPServerDecl, defaultKind string) error {
+		for i := range list {
+			s := &list[i]
+			if s.Kind == "" {
+				s.Kind = defaultKind
 			}
-			if tools[t] {
-				return nil, fmt.Errorf("server %q lists tool %q twice", s.Server, t)
+			if s.Kind != "" && s.Kind != "connector" && s.Kind != "artifact" {
+				return fmt.Errorf("server %q: kind must be connector or artifact", s.Server)
 			}
-			tools[t] = true
+			if s.Server == "" || len(s.Server) > 200 || strings.ContainsFunc(s.Server, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+				return fmt.Errorf("server %q isn't a server's name", s.Server)
+			}
+			if s.Kind == "artifact" {
+				target := s.Artifact
+				if target == "" {
+					target = s.Server
+				}
+				if !ValidID(target) {
+					return fmt.Errorf("artifact server %q must specify a valid target artifact id", s.Server)
+				}
+				s.Artifact = target
+			}
+			if seen[s.Server] {
+				return fmt.Errorf("server %q is listed twice", s.Server)
+			}
+			seen[s.Server] = true
+			if len(s.Tools) == 0 || len(s.Tools) > mcpMostTools {
+				return fmt.Errorf("server %q lists 1 to %d tools", s.Server, mcpMostTools)
+			}
+			tools := map[string]bool{}
+			for _, t := range s.Tools {
+				if !mcpToolName(t) {
+					return fmt.Errorf("server %q: %q isn't a tool's name", s.Server, t)
+				}
+				if tools[t] {
+					return fmt.Errorf("server %q lists tool %q twice", s.Server, t)
+				}
+				tools[t] = true
+			}
 		}
+		return nil
+	}
+	if err := checkList(c.Servers, ""); err != nil {
+		return nil, err
+	}
+	if err := checkList(c.ArtifactServers, "artifact"); err != nil {
+		return nil, err
 	}
 	return c, nil
 }
 
+// AllServers returns connector servers followed by artifact-backed servers.
+func (c *MCPConfig) AllServers() []MCPServerDecl {
+	if c == nil {
+		return nil
+	}
+	out := make([]MCPServerDecl, 0, len(c.Servers)+len(c.ArtifactServers))
+	out = append(out, c.Servers...)
+	out = append(out, c.ArtifactServers...)
+	return out
+}
+
+// ServerDecl returns the manifest declaration for server, or nil.
+func (c *MCPConfig) ServerDecl(server string) *MCPServerDecl {
+	if c == nil {
+		return nil
+	}
+	for i := range c.Servers {
+		if c.Servers[i].Server == server {
+			return &c.Servers[i]
+		}
+	}
+	for i := range c.ArtifactServers {
+		if c.ArtifactServers[i].Server == server {
+			return &c.ArtifactServers[i]
+		}
+	}
+	return nil
+}
+
 // Tools is the manifest's tools of server, nil if it isn't listed.
 func (c *MCPConfig) Tools(server string) []string {
-	for _, s := range c.Servers {
-		if s.Server == server {
-			return s.Tools
-		}
+	if d := c.ServerDecl(server); d != nil {
+		return d.Tools
 	}
 	return nil
 }

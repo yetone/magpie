@@ -210,16 +210,18 @@ func artifactsMCPTools() []any {
 							"endpoints: HTTP API; server: sync; call: voice; desktop: native app; plus device perms (camera/microphone/geolocation/midi/motion/display/speech). " +
 							"Read " + artifactGuideTool + " first. Omit to keep; {} clears.",
 					},
-					"label":           map[string]any{"type": "string", "description": "Version label (<=60 chars)"},
-					"version":         map[string]any{"type": "integer", "minimum": 1, "description": "Expected latest version (optimistic lock)"},
-					"type":            map[string]any{"type": "string", "description": "Starter template: docs, slides, design, sheets, data, whiteboard, 3d"},
-					"icon":            map[string]any{"type": "string", "description": "Short icon keyword or emoji"},
-					"session_context": map[string]any{"type": "string", "description": "Cross-session memo kept on the artifact"},
-					"pin":             map[string]any{"type": "boolean", "description": "Pin or unpin the artifact"},
-					"asset":           map[string]any{"type": "boolean", "description": "Upload file_path/file_paths or copy from_id/asset_ids to /_blob/"},
-					"file_paths":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Up to 32 local files to upload when asset:true"},
-					"from_id":         map[string]any{"type": "string", "description": "Source artifact id/URL to copy asset_ids from"},
-					"asset_ids":       map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Asset IDs to copy from from_id"},
+					"label":            map[string]any{"type": "string", "description": "Version label (<=60 chars)"},
+					"version":          map[string]any{"type": "integer", "minimum": 1, "description": "Expected latest version (optimistic lock)"},
+					"force":            map[string]any{"type": "boolean", "description": "Bypass version lock"},
+					"overwrite_unread": map[string]any{"type": "boolean", "description": "Bypass unread-version check"},
+					"type":             map[string]any{"type": "string", "description": "Starter template: docs, slides, design, sheets, data, whiteboard, 3d"},
+					"icon":             map[string]any{"type": "string", "description": "Short icon keyword or emoji"},
+					"session_context":  map[string]any{"type": "string", "description": "Cross-session memo kept on the artifact"},
+					"pin":              map[string]any{"type": "boolean", "description": "Pin or unpin the artifact"},
+					"asset":            map[string]any{"type": "boolean", "description": "Upload file_path/file_paths or copy from_id/asset_ids to /_blob/"},
+					"file_paths":       map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Up to 32 local files to upload when asset:true"},
+					"from_id":          map[string]any{"type": "string", "description": "Source artifact id/URL to copy asset_ids from"},
+					"asset_ids":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Asset IDs to copy from from_id"},
 				},
 			},
 			"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
@@ -331,7 +333,7 @@ func artifactsMCPTools() []any {
 				"type": "object",
 				"properties": map[string]any{
 					"id":              ref,
-					"action":          map[string]any{"type": "string", "enum": []string{"read", "reply", "resolve", "reopen", "delete", "status", "watch"}},
+					"action":          map[string]any{"type": "string", "enum": []string{"read", "reply", "resolve", "reopen", "delete", "status", "watch", "unwatch", "resume_replies"}},
 					"thread_id":       map[string]any{"type": "string", "description": "Comment thread id (for single-thread read, reply, resolve, reopen, delete)"},
 					"comment_id":      map[string]any{"type": "string", "description": "Optional single comment id for delete"},
 					"text":            map[string]any{"type": "string", "description": "Reply text (1 to 4096 bytes UTF-8)"},
@@ -384,6 +386,7 @@ func artifactsMCPTools() []any {
 			"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
 		},
 		artifactEndpointsToolDef(ref),
+		artifactReplToolDef(ref),
 		map[string]any{
 			"name":  artifactShareTool,
 			"title": "Share artifact",
@@ -476,29 +479,31 @@ func (a *artifactSource) UnmarshalJSON(b []byte) error {
 }
 
 type artifactArgs struct {
-	FilePath       string                     `json:"file_path"`
-	FilePaths      []string                   `json:"file_paths"`
-	HTML           *string                    `json:"html"`
-	Title          string                     `json:"title"`
-	Description    string                     `json:"description"`
-	ID             string                     `json:"id"`
-	URL            string                     `json:"url"`
-	Root           string                     `json:"root"`
-	Files          map[string]*artifactSource `json:"files"`
-	Edits          []artifact.FileEdit        `json:"edits"`
-	Label          string                     `json:"label"`
-	Version        flexCount                  `json:"version"`
-	Path           string                     `json:"path"`
-	Paths          []string                   `json:"paths"`
-	OutDir         string                     `json:"out_dir"`
-	Query          string                     `json:"query"`
-	Scope          string                     `json:"scope"`
-	Cursor         string                     `json:"cursor"`
-	PageToken      string                     `json:"page_token"`
-	Limit          flexCount                  `json:"limit"`
-	Icon           *string                    `json:"icon"`
-	SessionContext *string                    `json:"session_context"`
-	Pin            *bool                      `json:"pin"`
+	FilePath        string                     `json:"file_path"`
+	FilePaths       []string                   `json:"file_paths"`
+	HTML            *string                    `json:"html"`
+	Title           string                     `json:"title"`
+	Description     string                     `json:"description"`
+	ID              string                     `json:"id"`
+	URL             string                     `json:"url"`
+	Root            string                     `json:"root"`
+	Files           map[string]*artifactSource `json:"files"`
+	Edits           []artifact.FileEdit        `json:"edits"`
+	Label           string                     `json:"label"`
+	Version         flexCount                  `json:"version"`
+	Force           bool                       `json:"force"`
+	OverwriteUnread bool                       `json:"overwrite_unread"`
+	Path            string                     `json:"path"`
+	Paths           []string                   `json:"paths"`
+	OutDir          string                     `json:"out_dir"`
+	Query           string                     `json:"query"`
+	Scope           string                     `json:"scope"`
+	Cursor          string                     `json:"cursor"`
+	PageToken       string                     `json:"page_token"`
+	Limit           flexCount                  `json:"limit"`
+	Icon            *string                    `json:"icon"`
+	SessionContext  *string                    `json:"session_context"`
+	Pin             *bool                      `json:"pin"`
 	// asset upload / copy / read / delete
 	Asset       bool     `json:"asset"`
 	AssetID     string   `json:"asset_id"`
@@ -786,9 +791,11 @@ func (s *Server) artifactsMCPCall(r *http.Request, m mcpMessage) (any, map[strin
 			said, err = artifactRoomToolCall(c, a)
 		case artifactEndpointsTool:
 			said, err = artifactEndpointsToolCall(r.Context(), p.Arguments)
+		case artifactReplTool:
+			said, err = artifactReplToolCall(r.Context(), c, p.Arguments)
 		default:
 			return nil, map[string]any{"code": -32602, "message": "unknown tool " + p.Name + ": this server has " +
-				strings.Join([]string{artifactPublishTool, artifactGuideTool, artifactReadTool, artifactListTool, artifactOpenTool, artifactDataTool, artifactCommentsTool, artifactCheckTool, artifactRoomTool, artifactEndpointsTool, artifactShareTool, artifactDeleteTool}, ", ")}
+				strings.Join([]string{artifactPublishTool, artifactGuideTool, artifactReadTool, artifactListTool, artifactOpenTool, artifactDataTool, artifactCommentsTool, artifactCheckTool, artifactRoomTool, artifactEndpointsTool, artifactReplTool, artifactShareTool, artifactDeleteTool}, ", ")}
 		}
 		if err != nil {
 			return toolResult(err.Error(), true), nil
@@ -1007,6 +1014,9 @@ func artifactPublish(c *artifactCaller, a artifactArgs) (string, error) {
 		Icon:           a.Icon,
 		SessionContext: a.SessionContext,
 		Pin:            a.Pin,
+	}
+	if a.Force || a.OverwriteUnread {
+		p.Base = 0
 	}
 	if rootDir != "" && p.Cwd == "" {
 		p.Cwd = rootDir

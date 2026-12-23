@@ -142,7 +142,7 @@ Declare {"dictation": {}}.
 A session ends after 60 minutes (time_limit). Escape, the viewer's Stop or a hidden page ends it too.
 Codes: invalid_argument, no_gesture, not_granted (the viewer said no: keep typing, don't ask again), dismissed (may be retried on a later click), stopped (.reason), unavailable (no speech-to-text model in magpie, or open the page in its own tab), rate_limited, upstream_error.`},
 	{"mcp", `mcp: the tools of MCP servers in the Library on this computer, called as the viewer. The viewer is asked once for each server, on the first call that needs it; tokens never reach the page.
-Declare {"mcp": {"servers": [{"server": "github", "tools": ["list_issues", "create_issue"]}]}}: each server by its name in the Library (or "host:<name>", the name with anything outside A-Z a-z 0-9 _ - as _), and only the tools the page calls. Keep it short: the viewer allows what it names.
+Declare {"mcp": {"servers": [{"server": "github", "tools": ["list_issues", "create_issue"]}]}} (and optional "artifactServers": [{"server": "calc", "artifact": "<id>", "tools": ["post_eval"]}] to expose another artifact's endpoints as MCP tools): each server by its name in the Library (or "host:<name>", the name with anything outside A-Z a-z 0-9 _ - as _), and only the tools the page calls. Keep it short: the viewer allows a tool once, always allows one tool, or allows the whole server.
   const mcp = await claude.use("mcp")       // null in a shared copy: render the page without it
   const r = await mcp.callTool("github", "create_issue", {title: "Bug"})   // an action, once, on the viewer's click
   r.payload                                  // structuredContent, else the first text parsed as JSON, else that text; r.content has every block
@@ -226,21 +226,22 @@ Declare {"session": {}}.
   await chat.send("Summarize the board")
   await chat.stop()
 Codes: invalid_request, rate_limited, unavailable, upstream_error.`},
-	{"endpoints", `endpoints: custom OpenAPI HTTP endpoints backed by a sandboxed JS handler (_endpoints.js or entry) with db access.
+	{"endpoints", `endpoints: custom OpenAPI HTTP endpoints backed by a sandboxed JS handler (_endpoints.js or entry) running in-process in moejs (no host/Node module access) with db access and per-artifact secret ctx.env.
 Declare {"endpoints": {"openapi": "3.1.0", "paths": {"/items": {"get": {}, "post": {}}}}}.
   const ep = await claude.use("endpoints")
   const spec = await ep.openapi()
   const res = await ep.fetch("/items", {method: "POST", query: {filter: "open"}, body: {name: "Milk"}})   // standard Response
-Codes: invalid_request, tool_error, cancelled, upstream_error.`},
-	{"server", `server: local-first sync engine with journal, offline unsent queue, computed projections, collaborative text, and scoped files.
+Codes: invalid_request, not_granted, tool_error, cancelled, upstream_error.`},
+	{"server", `server: local-first sync engine with journal, offline unsent queue, computed projections, OT concurrent text splices, scoped files, and lazy/digest/capture/follow sub-modules.
 Declare {"server": {}} (optional {"entry": "_server.js"}). Everyone who has the page has the same state, and sees each op; what is one viewer's own goes in db, with rules. At most 256 KiB a text or file, and 8 MiB in all.
   const srv = await claude.use("server")
   await srv.journal.append({kind: "set", key: "count", value: 1})
   srv.computed.get("count"); srv.unsent.count(); await srv.sync()
   await srv.text.splice("notes", 0, 0, "Hello"); srv.text.onChange("notes", fn)
   await srv.files.put("draft.txt", "hi"); await srv.files.list()
+  await srv.lazy.load("count"); await srv.digest.hash(); const snap = srv.capture.snapshot(); await srv.capture.restore(snap); srv.follow.follow(peerId)
 An op refused for good (over a limit) leaves the queue, and srv.sync() fails with its code.`},
-	{"call", `call: full-duplex voice conversation session with page tools, audio/screen/camera sharing, and live events.
+	{"call", `call: full-duplex voice conversation session over Realtime WebSocket (OpenAI/Qwen/OpenRouter Realtime or Gemini Live with barge-in, server VAD & PCM16 streaming, automatically falling back to STT+LLM+TTS pipeline), with page tools, audio/screen/camera sharing, and live events.
 Declare {"call": {}} (optional {"voice": "buttery" | "airy" | "glassy" | "rounded", "canShare": true}).
   const call = await claude.use("call")
   await call.start({prompt: "You are a helpful tutor", voice: "buttery", tools: [...]})

@@ -17,7 +17,7 @@ import (
 // artifact, reply to a thread, resolve/reopen, delete, check status, or
 // long-poll watch for new viewer comments.
 
-const artifactCommentsActions = "read, reply, resolve, reopen, delete, status or watch"
+const artifactCommentsActions = "read, reply, resolve, reopen, delete, status, watch, unwatch or resume_replies"
 
 func artifactCommentsToolCall(ctx context.Context, c *artifactCaller, a artifactArgs) (string, error) {
 	art, _, err := artifactNamed(artifactArgs{ID: a.ID})
@@ -55,12 +55,14 @@ func artifactCommentsToolCall(ctx context.Context, c *artifactCaller, a artifact
 				}
 			}
 		}
+		ws, _ := artifact.GetCommentWatch(art.ID)
 		res := map[string]any{
-			"id":       art.ID,
-			"open":     openCount,
-			"resolved": resolvedCount,
-			"total":    len(ts),
-			"stamp":    artifact.CommentsStamp(art.ID),
+			"id":          art.ID,
+			"open":        openCount,
+			"resolved":    resolvedCount,
+			"total":       len(ts),
+			"stamp":       artifact.CommentsStamp(art.ID),
+			"watch_state": ws,
 		}
 		if !latest.IsZero() {
 			res["latest_at"] = latest.UTC().Format(time.RFC3339Nano)
@@ -190,7 +192,22 @@ func artifactCommentsToolCall(ctx context.Context, c *artifactCaller, a artifact
 		}
 		return show(map[string]any{"deleted": true, "thread_id": tid})
 
+	case "unwatch":
+		st, err := artifact.SetCommentWatch(art.ID, false, true, c.agent)
+		if err != nil {
+			return "", err
+		}
+		return show(map[string]any{"id": art.ID, "watch_state": st})
+
+	case "resume_replies":
+		st, err := artifact.SetCommentWatch(art.ID, true, false, c.agent)
+		if err != nil {
+			return "", err
+		}
+		return show(map[string]any{"id": art.ID, "watch_state": st})
+
 	case "watch":
+		_, _ = artifact.SetCommentWatch(art.ID, true, false, c.agent)
 		timeoutSec := int(a.TimeoutSeconds)
 		if timeoutSec <= 0 {
 			timeoutSec = 25

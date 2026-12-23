@@ -46,6 +46,8 @@ type artifactPublishCall struct {
 	Base  int                        `json:"base"`
 	HTML  *string                    `json:"html"`
 	Files map[string]json.RawMessage `json:"files"`
+	Edits []artifact.FileEdit        `json:"edits,omitempty"`
+	Label string                     `json:"label,omitempty"`
 }
 
 type artifactFileCall struct {
@@ -138,11 +140,30 @@ func (s *Server) artifactPublish(w http.ResponseWriter, r *http.Request) {
 		artifactAPIError(w, http.StatusForbidden, "not_granted", "the artifact declares artifact with publish: false")
 		return
 	}
-	p := artifact.Publish{ID: a.ID, Agent: artifact.PageAgent, Base: c.Base}
+	p := artifact.Publish{ID: a.ID, Agent: artifact.PageAgent, Base: c.Base, Label: c.Label}
+	modes := 0
+	if c.HTML != nil {
+		modes++
+	}
+	if c.Files != nil {
+		modes++
+	}
+	if len(c.Edits) > 0 {
+		modes++
+	}
 	switch {
-	case (c.HTML == nil) == (c.Files == nil):
-		artifactAPIError(w, http.StatusBadRequest, "invalid_content", "publish takes the page's html or its files")
+	case modes != 1:
+		artifactAPIError(w, http.StatusBadRequest, "invalid_content", "publish takes the page's html, its files, or edits")
 		return
+	case len(c.Edits) > 0:
+		page, files, base, err := artifact.ApplyEdits(a.ID, c.Base, c.Edits)
+		if err != nil {
+			artifactAPIError(w, http.StatusBadRequest, "invalid_content", err.Error())
+			return
+		}
+		p.Page = page
+		p.Files = files
+		p.Base = base
 	case c.HTML != nil:
 		if !artifact.Whole([]byte(*c.HTML)) {
 			artifactAPIError(w, http.StatusBadRequest, "invalid_content", "the page must be a whole document, <!doctype html> first")

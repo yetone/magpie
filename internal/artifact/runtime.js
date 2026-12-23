@@ -320,10 +320,12 @@
     else if (typeof reportError === "function") reportError(e);
     else setTimeout(function () { throw e; }, 0);
   }
-  // listener: reads one at a time, again when asked mid-read
+  // listener: reads one at a time, again when asked mid-read, with write-storm
+  // detection (>50 refreshes/sec warns once per burst and debounces to 50ms)
   function reader(read, error) {
     var l = { busy: false, again: false, dead: false };
-    l.refresh = function () {
+    var winStart = 0, winCount = 0, stormWarned = false, stormTimer = 0;
+    function runRead() {
       if (l.dead) return;
       if (l.busy) { l.again = true; return; }
       l.busy = true;
@@ -339,6 +341,23 @@
         disconnect();
         fail(error, e);
       });
+    }
+    l.refresh = function () {
+      if (l.dead) return;
+      var now = Date.now();
+      if (now - winStart >= 1000) { winStart = now; winCount = 0; stormWarned = false; }
+      winCount++;
+      if (winCount > 50) {
+        if (!stormWarned) {
+          stormWarned = true;
+          try { console.warn("db.onSnapshot: high-frequency refresh storm detected (>50/sec); throttling listener"); } catch (e) {}
+        }
+        if (!stormTimer) {
+          stormTimer = setTimeout(function () { stormTimer = 0; runRead(); }, 50);
+        }
+        return;
+      }
+      runRead();
     };
     return l;
   }
@@ -690,14 +709,45 @@
     if (e && e.code === "conflict") reload();
     throw e;
   }
+  function serializeLiveDoc() {
+    var clone = document.documentElement.cloneNode(true);
+    var rm = clone.querySelectorAll("artifact-local, [data-artifact-local], style[data-magpie-sync]");
+    for (var i = 0; i < rm.length; i++) rm[i].remove();
+    var scripts = clone.querySelectorAll("script");
+    for (var j = 0; j < scripts.length; j++) {
+      var t = scripts[j].textContent || "";
+      if (t.indexOf("window.claude && window.claude.use") >= 0) scripts[j].remove();
+    }
+    return "<!doctype html>\n" + clone.outerHTML;
+  }
   var artifactNS = {
     publish: publish,
-    edit: function () { return Promise.reject(artifactError("not_granted", "a page here changes itself with publish")); },
+    edit: function (spec) {
+      if (!arguments.length || spec == null) return Promise.reject(artifactError("not_granted", "a page here changes itself with publish"));
+      if (!mayPublish) return Promise.reject(artifactError("not_granted", "the artifact declares artifact with publish: false"));
+      var edits = Array.isArray(spec) ? spec : (spec && Array.isArray(spec.edits) ? spec.edits : null);
+      if (!edits || !edits.length) return Promise.reject(artifactError("invalid_content", "edit takes an array of {old_str, new_str, path?, replace_all?} patches"));
+      var body = { t: C.token, base: version, edits: edits };
+      if (spec && typeof spec.label === "string" && spec.label) body.label = spec.label;
+      inflight++;
+      return post("publish", body, artifactError, "upstream_error").then(function (j) {
+        mine.add(+j.version);
+        settled();
+        reload();
+        return freeze({ version: j.version });
+      }, function (e) {
+        settled();
+        return lost(e);
+      });
+    },
     sync: function (fn) {
       if (typeof fn !== "function") return Promise.reject(artifactError("transform_error", "sync takes a function"));
       if (!mayPublish) return Promise.resolve().then(function () { return fn(); }).then(function () { throw artifactError("not_granted", "the artifact declares artifact with publish: false"); });
       return Promise.resolve().then(function () { return fn(); }).then(function () {
-        if (artifactKind === "live_doc" || document.querySelector("artifact-sync, [artifact-sync]")) throw artifactError("invalid_content", "artifact-sync saves nothing: publish the page instead");
+        if (artifactKind === "live_doc") {
+          return publish(serializeLiveDoc());
+        }
+        if (document.querySelector("artifact-sync, [artifact-sync]")) throw artifactError("invalid_content", "artifact-sync saves nothing: publish the page instead");
       });
     },
     metadata: function (refs) {
@@ -746,9 +796,33 @@
   if (served.artifact) {
     // claude.ai's elements for a sync no page here uses take no box
     var css = document.createElement("style");
+    css.setAttribute("data-magpie-sync", "1");
     css.textContent = "artifact-sync,artifact-local{display:contents}";
     (document.head || document.documentElement).appendChild(css);
     connect();
+  }
+  // Real-visit runtime error telemetry (local views only, capped at 10 beacons/session)
+  if (!C.shared && C.api && C.token && typeof addEventListener === "function") {
+    var telSent = 0;
+    var sendTel = function (kind, msg, src, line, col) {
+      if (telSent >= 10 || !msg) return;
+      telSent++;
+      try {
+        fetch(C.api + "/telemetry", {
+          method: "POST",
+          headers: { "Content-Type": "text/plain" },
+          body: JSON.stringify({ t: C.token, kind: kind, message: String(msg).slice(0, 1000), source: String(src || "").slice(0, 300), line: line | 0, col: col | 0, version: version | 0 }),
+          keepalive: true,
+        }).catch(function () {});
+      } catch (e) {}
+    };
+    addEventListener("error", function (ev) {
+      sendTel("error", (ev && ev.message) || (ev && ev.error && ev.error.message) || "Script error", ev && ev.filename, ev && ev.lineno, ev && ev.colno);
+    });
+    addEventListener("unhandledrejection", function (ev) {
+      var r = ev && ev.reason;
+      sendTel("unhandledrejection", (r && r.message) ? r.message : String(r || "Unhandled rejection"), "", 0, 0);
+    });
   }
 
   // -- assets -------------------------------------------------------------

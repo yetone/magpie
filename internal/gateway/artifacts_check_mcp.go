@@ -79,6 +79,7 @@ func artifactCheckToolCall(ctx context.Context, c *artifactCaller, a artifactArg
 		return "", err
 	}
 	hasErr := slices.ContainsFunc(issues, func(it checkIssue) bool { return it.Severity == "error" })
+	telemetry := recentArtifactTelemetry(art.ID, v.N)
 	out := map[string]any{
 		"id":           art.ID,
 		"version":      v.N,
@@ -87,6 +88,9 @@ func artifactCheckToolCall(ctx context.Context, c *artifactCaller, a artifactArg
 		"issues":       issues,
 		"stats":        stats,
 		"capabilities": sortedCapNames(v.Capabilities),
+	}
+	if len(telemetry) > 0 {
+		out["runtime_telemetry"] = telemetry
 	}
 
 	if action == "preview" {
@@ -343,6 +347,18 @@ func artifactPreviewHandler(art *artifact.Artifact, v *artifact.Version, theme s
 			http.Error(w, "not this server's name", http.StatusForbidden)
 			return
 		}
+		if libName, ok := strings.CutPrefix(r.URL.Path, ArtifactLibsPath); ok {
+			data, ct, _, lerr := artifact.ReadLib(libName, ArtifactLibsPath, false)
+			if lerr != nil {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", ct)
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			_, _ = w.Write(data)
+			return
+		}
 		if aid, ok := strings.CutPrefix(r.URL.Path, artifact.BlobPath); ok {
 			// an asset is named at the root, by an id that can't be guessed
 			fp, meta, err := artifact.AssetFile(art.ID, aid)
@@ -362,10 +378,7 @@ func artifactPreviewHandler(art *artifact.Artifact, v *artifact.Version, theme s
 			return
 		}
 		if strings.HasPrefix(p, "_api/") {
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("Access-Control-Allow-Origin", "*")
-			w.WriteHeader(http.StatusOK)
-			io.WriteString(w, `{}`)
+			servePreviewAPI(w, r, art, v, strings.TrimPrefix(p, "_api/"))
 			return
 		}
 		where, _, err := artifact.File(art.ID, v.N, p)
@@ -395,6 +408,93 @@ func artifactPreviewHandler(art *artifact.Artifact, v *artifact.Version, theme s
 		}
 		http.ServeFile(w, r, where)
 	}), home, nil
+}
+
+// servePreviewAPI serves real read-only db and reads queries to headless
+// preview/REPL sessions while refusing writes so inspection never mutates user
+// data.
+func servePreviewAPI(w http.ResponseWriter, r *http.Request, art *artifact.Artifact, v *artifact.Version, sub string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	if sub == "events" || strings.HasSuffix(sub, "/events") {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, ": preview\n\n")
+		return
+	}
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 512<<10))
+	var req map[string]any
+	_ = json.Unmarshal(body, &req)
+	op, _ := req["op"].(string)
+	previewViewer := artifact.Viewer{ID: "u_preview", Level: artifact.LevelOwner, Agent: true}
+
+	if sub == "db" && v.Capabilities.Has("db") {
+		db, err := artifact.OpenDB(art.ID, v.N, previewViewer)
+		if err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{})
+			return
+		}
+		switch op {
+		case "get":
+			p, _ := req["path"].(string)
+			doc, err := db.Get(p)
+			if err != nil {
+				artifactAPIError(w, http.StatusBadRequest, "invalid_argument", err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"doc": doc})
+			return
+		case "query":
+			var q artifact.Query
+			_ = json.Unmarshal(body, &q)
+			docs, err := db.Run(q)
+			if err != nil {
+				artifactAPIError(w, http.StatusBadRequest, "invalid_argument", err.Error())
+				return
+			}
+			if docs == nil {
+				docs = []*artifact.Doc{}
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"docs": docs})
+			return
+		case "set", "update", "delete", "batch", "acquire":
+			artifactAPIError(w, http.StatusForbidden, "not_permitted", "preview mode is read-only")
+			return
+		}
+	}
+	if sub == "reads" && v.Capabilities.Has("reads") {
+		rc, err := artifact.ParseReadsConfig(v.Capabilities["reads"])
+		if err == nil {
+			alias, _ := req["source"].(string)
+			targetID := rc.Resolve(alias)
+			if targetID != "" {
+				if targetDB, derr := artifact.OpenDB(targetID, 0, previewViewer); derr == nil {
+					switch op {
+					case "get":
+						p, _ := req["path"].(string)
+						doc, err := targetDB.Get(p)
+						if err == nil {
+							writeJSON(w, http.StatusOK, map[string]any{"doc": doc})
+							return
+						}
+					case "query":
+						var q artifact.Query
+						_ = json.Unmarshal(body, &q)
+						docs, err := targetDB.Run(q)
+						if err == nil {
+							if docs == nil {
+								docs = []*artifact.Doc{}
+							}
+							writeJSON(w, http.StatusOK, map[string]any{"docs": docs})
+							return
+						}
+					}
+				}
+			}
+		}
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.WriteString(w, `{}`)
 }
 
 func findHeadlessChrome() string {
