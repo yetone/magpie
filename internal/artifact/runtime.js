@@ -5102,7 +5102,30 @@
     var scope = cfg.scope || "artifact";
     var seq = 0, journal = [], state = {}, computed = {}, texts = {}, files = {}, unsent = [];
     var syncState = "idle", es = null, syncing = null;
-    var jSubs = new Set(), uSubs = new Set(), cSubs = new Set(), sSubs = new Set(), tSubs = {};
+    var jSubs = new Set(), uSubs = new Set(), cSubs = new Set(), sSubs = new Set(), tSubs = {}, fSubs = new Set();
+    var lazyCache = {}, followingPeer = null;
+    function canonJSON(v) {
+      if (v === null || typeof v !== "object") return JSON.stringify(v);
+      if (Array.isArray(v)) return "[" + v.map(canonJSON).join(",") + "]";
+      var ks = Object.keys(v).sort();
+      return "{" + ks.map(function (k) { return JSON.stringify(k) + ":" + canonJSON(v[k]); }).join(",") + "}";
+    }
+    function fnvHex(str) {
+      var h = 2166136261 >>> 0;
+      for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+      return ("00000000" + h.toString(16)).slice(-8);
+    }
+    function digestHash() {
+      var raw = canonJSON({ state: state, texts: texts, files: Object.keys(files).sort() });
+      if (typeof crypto !== "undefined" && crypto.subtle && typeof crypto.subtle.digest === "function") {
+        return crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw)).then(function (buf) {
+          var arr = new Uint8Array(buf), out = "";
+          for (var i = 0; i < arr.length; i++) out += (arr[i] < 16 ? "0" : "") + arr[i].toString(16);
+          return out;
+        });
+      }
+      return Promise.resolve("fnv_" + fnvHex(raw));
+    }
     var UKEY = "magpie.srv." + (C.id || "local") + ".unsent";
     try {
       var saved = localStorage.getItem(UKEY);
@@ -5276,7 +5299,7 @@
       text: freeze({
         get: function (k) { return texts[k] || ""; },
         set: function (k, v) { return enqueue({ kind: "text", key: String(k), textOp: { set: String(v) } }); },
-        splice: function (k, index, delCount, insert) { return enqueue({ kind: "text", key: String(k), textOp: { index: index | 0, delete: delCount | 0, insert: String(insert || "") } }); },
+        splice: function (k, index, delCount, insert) { return enqueue({ kind: "text", key: String(k), textOp: { index: index | 0, delete: delCount | 0, insert: String(insert || ""), baseSeq: seq } }); },
         onChange: function (k, fn) {
           k = String(k);
           (tSubs[k] = tSubs[k] || new Set()).add(fn);
@@ -5298,6 +5321,69 @@
             return !!(r && r.deleted);
           });
         }
+      }),
+      lazy: freeze({
+        load: function (key, loader) {
+          key = String(key);
+          if (Object.prototype.hasOwnProperty.call(lazyCache, key)) return lazyCache[key];
+          var p = (typeof loader === "function" ? Promise.resolve().then(function () { return loader(key); }) : doSync().then(function () {
+            return Object.prototype.hasOwnProperty.call(state, key) ? state[key] : (Object.prototype.hasOwnProperty.call(files, key) ? files[key] : null);
+          }));
+          lazyCache[key] = p;
+          return p;
+        },
+        loaded: function () { return Object.keys(lazyCache); },
+        invalidate: function (key) {
+          if (key === undefined) lazyCache = {};
+          else delete lazyCache[String(key)];
+        }
+      }),
+      digest: freeze({
+        hash: digestHash,
+        verify: function (expected) {
+          return digestHash().then(function (h) { return h === String(expected || ""); });
+        }
+      }),
+      capture: freeze({
+        snapshot: function () {
+          return deepFreeze({
+            seq: seq,
+            state: JSON.parse(JSON.stringify(state)),
+            computed: JSON.parse(JSON.stringify(computed)),
+            texts: JSON.parse(JSON.stringify(texts)),
+            files: JSON.parse(JSON.stringify(files)),
+            capturedAt: new Date().toISOString()
+          });
+        },
+        restore: function (snap) {
+          if (!snap || typeof snap !== "object") return Promise.reject(dbError("invalid_argument", "restore requires a snapshot object"));
+          var ops = [];
+          var targetState = snap.state && typeof snap.state === "object" ? snap.state : {};
+          Object.keys(state).forEach(function (k) {
+            if (!Object.prototype.hasOwnProperty.call(targetState, k)) ops.push({ kind: "delete", key: k });
+          });
+          Object.keys(targetState).forEach(function (k) {
+            ops.push({ kind: "set", key: k, value: targetState[k] });
+          });
+          var targetTexts = snap.texts && typeof snap.texts === "object" ? snap.texts : {};
+          Object.keys(targetTexts).forEach(function (k) {
+            ops.push({ kind: "text", key: k, textOp: { set: String(targetTexts[k]) } });
+          });
+          return ops.reduce(function (p, op) { return p.then(function () { return enqueue(op); }); }, Promise.resolve()).then(function () { return doSync(); });
+        }
+      }),
+      follow: freeze({
+        follow: function (peerId) {
+          followingPeer = peerId ? String(peerId) : null;
+          fSubs.forEach(function (fn) { try { fn(followingPeer); } catch (e) { fail(null, e); } });
+          return followingPeer;
+        },
+        unfollow: function () {
+          followingPeer = null;
+          fSubs.forEach(function (fn) { try { fn(null); } catch (e) { fail(null, e); } });
+        },
+        following: function () { return followingPeer; },
+        onFollow: function (fn) { fSubs.add(fn); return function () { fSubs.delete(fn); }; }
       })
     });
   })();

@@ -20,20 +20,22 @@ func artifactEndpointsToolDef(ref map[string]any) map[string]any {
 	return map[string]any{
 		"name":  artifactEndpointsTool,
 		"title": "Artifact endpoints and scripts",
-		"description": "Inspects and calls an artifact's endpoints capability or runs an isolated JavaScript snippet against its db. " +
-			"action: get_endpoints (OpenAPI spec + handler file), call_endpoint (invoke method + path + query/body), run_script (run JS code with db & args).",
+		"description": "Inspects and calls an artifact's endpoints capability, manages per-artifact secret env vars, or runs an isolated JavaScript snippet against its db. " +
+			"action: get_endpoints (OpenAPI spec + handler file), call_endpoint (invoke method + path + query/body), run_script (run JS code with db, env, scoped fetch & args), list_env (list configured secret key names), set_env (set secret env map), delete_env (remove one env key).",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"id":      ref,
-				"action":  map[string]any{"type": "string", "enum": []string{"get_endpoints", "call_endpoint", "run_script"}},
+				"action":  map[string]any{"type": "string", "enum": []string{"get_endpoints", "call_endpoint", "run_script", "list_env", "set_env", "delete_env"}},
 				"version": map[string]any{"type": "integer", "minimum": 1, "description": "Optional version number (default latest)"},
 				"method":  map[string]any{"type": "string", "enum": []string{"GET", "POST", "PUT", "PATCH", "DELETE"}, "description": "HTTP method for call_endpoint"},
 				"path":    map[string]any{"type": "string", "description": "Endpoint path starting with '/' for call_endpoint"},
 				"query":   map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "Query string params for call_endpoint"},
 				"body":    map[string]any{"description": "JSON request body for call_endpoint"},
-				"code":    map[string]any{"type": "string", "description": "Async JS body for run_script (has db, args, console; return value is returned)"},
+				"code":    map[string]any{"type": "string", "description": "Async JS body for run_script (has db, args, env, scoped fetch, console; return value is returned)"},
 				"args":    map[string]any{"type": "object", "description": "Arguments exposed as `args` for run_script"},
+				"env":     map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "Key-value secrets for set_env (empty string removes a key)"},
+				"key":     map[string]any{"type": "string", "description": "Secret env key name for delete_env"},
 			},
 			"required": []string{"id", "action"},
 		},
@@ -52,6 +54,8 @@ func artifactEndpointsToolCall(ctx context.Context, rawArgs json.RawMessage) (st
 		Body    any               `json:"body"`
 		Code    string            `json:"code"`
 		Args    json.RawMessage   `json:"args"`
+		Env     map[string]string `json:"env"`
+		Key     string            `json:"key"`
 	}
 	if err := json.Unmarshal(rawArgs, &in); err != nil {
 		return "", fmt.Errorf("invalid arguments: %w", err)
@@ -122,7 +126,37 @@ func artifactEndpointsToolCall(ctx context.Context, rawArgs json.RawMessage) (st
 		b, _ := json.MarshalIndent(res, "", "  ")
 		return string(b), nil
 
+	case "list_env":
+		keys, err := artifact.EndpointEnvKeys(a.ID)
+		if err != nil {
+			return "", err
+		}
+		b, _ := json.MarshalIndent(map[string]any{"id": a.ID, "keys": keys}, "", "  ")
+		return string(b), nil
+
+	case "set_env":
+		if len(in.Env) == 0 {
+			return "", errors.New("set_env requires env object")
+		}
+		keys, err := artifact.SetEndpointEnv(a.ID, in.Env)
+		if err != nil {
+			return "", err
+		}
+		b, _ := json.MarshalIndent(map[string]any{"id": a.ID, "keys": keys}, "", "  ")
+		return string(b), nil
+
+	case "delete_env":
+		if strings.TrimSpace(in.Key) == "" {
+			return "", errors.New("delete_env requires key")
+		}
+		deleted, err := artifact.DeleteEndpointEnv(a.ID, in.Key)
+		if err != nil {
+			return "", err
+		}
+		b, _ := json.MarshalIndent(map[string]any{"id": a.ID, "key": in.Key, "deleted": deleted}, "", "  ")
+		return string(b), nil
+
 	default:
-		return "", fmt.Errorf("unknown action %q: use get_endpoints, call_endpoint, or run_script", in.Action)
+		return "", fmt.Errorf("unknown action %q: use get_endpoints, call_endpoint, run_script, list_env, set_env, or delete_env", in.Action)
 	}
 }

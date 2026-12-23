@@ -1584,3 +1584,59 @@ test("live: owner session X-Owner-Key can fetch an invite-only share's bundle fo
   const ok = await shareAPI(req("GET", `/api/shares/${sh.id}/bundle`, { headers: { "X-Owner-Key": os.ownerKey } }), s.env, s.ctx);
   assert.equal(ok.status, 200);
 });
+
+test("live: server OT transforms concurrent text splices by baseSeq and endpoints filter/sort/validate", async () => {
+  const s = setup();
+  const caps = {
+    server: {},
+    endpoints: {
+      openapi: "3.1.0",
+      paths: {
+        "/tasks": {
+          get: {},
+          post: {
+            requestBody: {
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["title", "prio"],
+                    properties: { title: { type: "string" }, prio: { type: "integer" } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+  const sh = await share(s, caps, undefined);
+  const v = await visitor(s, "Ada");
+  const { token: t } = await session(s, sh.id, { visitor: v.key });
+  const srv = async (json) => (await call(s, `/api/shares/${sh.id}/rt/server`, { json: { t, ...json } })).json();
+
+  const s1 = await srv({ op: "sync", ops: [{ id: "o1", kind: "text", key: "doc", textOp: { set: "Hello World" } }] });
+  assert.equal(s1.seq, 1);
+  // Concurrent edits both at baseSeq 1
+  await srv({ op: "sync", ops: [{ id: "o2", kind: "text", key: "doc", textOp: { index: 6, delete: 0, insert: "Kind ", baseSeq: 1 } }] });
+  const s3 = await srv({ op: "sync", ops: [{ id: "o3", kind: "text", key: "doc", textOp: { index: 11, delete: 0, insert: "!", baseSeq: 1 } }] });
+  assert.equal(s3.texts.doc, "Hello Kind World!");
+
+  // OpenAPI requestBody schema validation + query filter/sort/limit
+  const ep = async (body) => (await call(s, `/api/shares/${sh.id}/rt/endpoints`, { json: { t, ...body } })).json();
+  const badMissing = await ep({ method: "POST", path: "/tasks", body: { title: "Missing prio" } });
+  assert.equal(badMissing.status, 400);
+  const badType = await ep({ method: "POST", path: "/tasks", body: { title: "Bad prio", prio: "high" } });
+  assert.equal(badType.status, 400);
+
+  await ep({ method: "POST", path: "/tasks", body: { title: "A", status: "open", prio: 1 } });
+  await ep({ method: "POST", path: "/tasks", body: { title: "B", status: "done", prio: 3 } });
+  await ep({ method: "POST", path: "/tasks", body: { title: "C", status: "open", prio: 2 } });
+
+  const filtered = await ep({ method: "GET", path: "/tasks", query: { status: "open", _sort: "-prio", _limit: "1" } });
+  assert.equal(filtered.status, 200);
+  assert.equal(filtered.body.total, 2);
+  assert.equal(filtered.body.items.length, 1);
+  assert.equal(filtered.body.items[0].title, "C");
+});

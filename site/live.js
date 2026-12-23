@@ -1304,22 +1304,51 @@ export class ShareLive {
           if (this.sql.exec("SELECT 1 FROM server_ops WHERE id = ?", oid).toArray().length) continue;
           const kind = String(item.kind || "set").slice(0, 32);
           const k = String(item.key || "").slice(0, 200);
+          if (kind === "text" && k && item.textOp && typeof item.textOp === "object") {
+            let cur = this.sql.exec("SELECT v FROM server_texts WHERE k = ?", k).toArray()[0]?.v || "";
+            let effTextOp = item.textOp;
+            if (typeof item.textOp.set === "string") cur = item.textOp.set;
+            else {
+              let idx = Math.max(0, item.textOp.index | 0);
+              let del = Math.max(0, item.textOp.delete | 0);
+              const baseSeq = Number(item.textOp.baseSeq) || 0;
+              if (baseSeq > 0) {
+                const prior = this.sql.exec("SELECT payload FROM server_ops WHERE kind = 'text' AND k = ? AND seq > ? ORDER BY seq ASC", k, baseSeq).toArray();
+                for (const pr of prior) {
+                  let po = null;
+                  try { po = JSON.parse(pr.payload)?.textOp; } catch {}
+                  if (!po || typeof po.set === "string") continue;
+                  const pIdx = Math.max(0, po.index | 0);
+                  const pDel = Math.max(0, po.delete | 0);
+                  const pIns = [...String(po.insert || "")].length;
+                  const pEnd = pIdx + pDel;
+                  const myEnd = idx + del;
+                  if (pEnd <= idx) idx += pIns - pDel;
+                  else if (pIdx >= myEnd) {}
+                  else if (pIdx <= idx && pEnd >= myEnd) { idx = pIdx + pIns; del = 0; }
+                  else if (pIdx < idx) { del = Math.max(0, del - (pEnd - idx)); idx = pIdx + pIns; }
+                  else { del = Math.max(0, del - (Math.min(myEnd, pEnd) - pIdx)); }
+                }
+              }
+              const runes = [...cur];
+              idx = Math.max(0, Math.min(runes.length, idx));
+              del = Math.max(0, Math.min(runes.length - idx, del));
+              const ins = String(item.textOp.insert || "");
+              cur = runes.slice(0, idx).join("") + ins + runes.slice(idx + del).join("");
+              effTextOp = { ...item.textOp, index: idx, delete: del, insert: ins };
+            }
+            if (enc(cur).length > MAX_SERVER_TEXT) throw new ServerFull(`a text is at most ${MAX_SERVER_TEXT >> 10} KiB`);
+            this.sql.exec("INSERT INTO server_ops (id, kind, k, payload, by_id, at) VALUES (?, ?, ?, ?, ?, ?)", oid, kind, k, JSON.stringify({ ...item, textOp: effTextOp }), viewer.id || "", now);
+            advanced = true;
+            this.sql.exec("INSERT INTO server_texts (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v", k, cur);
+            continue;
+          }
           this.sql.exec("INSERT INTO server_ops (id, kind, k, payload, by_id, at) VALUES (?, ?, ?, ?, ?, ?)", oid, kind, k, JSON.stringify(item), viewer.id || "", now);
           advanced = true;
           if (kind === "set" && k) {
             this.sql.exec("INSERT INTO server_kv (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v", k, JSON.stringify(item.value ?? null));
           } else if (kind === "delete" && k) {
             this.sql.exec("DELETE FROM server_kv WHERE k = ?", k);
-          } else if (kind === "text" && k && item.textOp && typeof item.textOp === "object") {
-            let cur = this.sql.exec("SELECT v FROM server_texts WHERE k = ?", k).toArray()[0]?.v || "";
-            if (typeof item.textOp.set === "string") cur = item.textOp.set;
-            else {
-              const idx = Math.max(0, Math.min(cur.length, item.textOp.index | 0));
-              const del = Math.max(0, Math.min(cur.length - idx, item.textOp.delete | 0));
-              cur = cur.slice(0, idx) + String(item.textOp.insert || "") + cur.slice(idx + del);
-            }
-            if (enc(cur).length > MAX_SERVER_TEXT) throw new ServerFull(`a text is at most ${MAX_SERVER_TEXT >> 10} KiB`);
-            this.sql.exec("INSERT INTO server_texts (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v", k, cur);
           }
         }
         this.sql.exec("DELETE FROM server_ops WHERE seq <= (SELECT MAX(seq) FROM server_ops) - ?", MAX_JOURNAL);
@@ -1403,6 +1432,37 @@ export class ShareLive {
       const r = matchedOp["x-response"];
       return json({ status: Number(r.status) || 200, headers: cleanHeaders(r.headers), body: r.body ?? null });
     }
+    // Validate OpenAPI requestBody JSON schema (required + primitive property types) when declared
+    if ((method === "POST" || method === "PUT" || method === "PATCH") && plain(matchedOp?.requestBody?.content?.["application/json"]?.schema)) {
+      const schema = matchedOp.requestBody.content["application/json"].schema;
+      const bVal = body.body;
+      if (schema.type === "object" && !plain(bVal)) {
+        return json({ status: 400, headers: cleanHeaders(), body: { error: "invalid_request", message: "request body must be a JSON object" } });
+      }
+      if (Array.isArray(schema.required) && plain(bVal)) {
+        for (const reqField of schema.required) {
+          if (bVal[reqField] === undefined) {
+            return json({ status: 400, headers: cleanHeaders(), body: { error: "invalid_request", message: `missing required field: ${reqField}` } });
+          }
+        }
+      }
+      if (plain(schema.properties) && plain(bVal)) {
+        for (const [pk, ps] of Object.entries(schema.properties)) {
+          if (bVal[pk] === undefined || !plain(ps) || !ps.type) continue;
+          const v = bVal[pk];
+          const okType =
+            (ps.type === "string" && typeof v === "string") ||
+            (ps.type === "number" && typeof v === "number") ||
+            (ps.type === "integer" && Number.isInteger(v)) ||
+            (ps.type === "boolean" && typeof v === "boolean") ||
+            (ps.type === "array" && Array.isArray(v)) ||
+            (ps.type === "object" && plain(v));
+          if (!okType) {
+            return json({ status: 400, headers: cleanHeaders(), body: { error: "invalid_request", message: `field ${pk} must be ${ps.type}` } });
+          }
+        }
+      }
+    }
     // Store-backed OpenAPI REST dispatch over ShareLive SQLite Store (ep_<collection>/<id>)
     const col = "ep_" + (segs[0] || "root").replace(/[^A-Za-z0-9_-]/g, "_");
     const docId = segs.length >= 2 ? segs.slice(1).join("_").replace(/[^A-Za-z0-9_.-]/g, "_") : "";
@@ -1416,8 +1476,25 @@ export class ShareLive {
         return json({ status: 200, headers: cleanHeaders(), body: { id: docId, ...res.body.doc.data } });
       }
       const res = this.store.call(who, rules, { op: "query", collection: col }, now);
-      const items = (res.body?.docs || []).map((d) => ({ id: d.id, ...d.data }));
-      return json({ status: 200, headers: cleanHeaders(), body: { items, query: body.query || {}, params } });
+      let items = (res.body?.docs || []).map((d) => ({ id: d.id, ...d.data }));
+      const q = plain(body.query) ? body.query : {};
+      for (const [qk, qv] of Object.entries(q)) {
+        if (qk.startsWith("_")) continue;
+        items = items.filter((it) => String(it[qk] ?? "") === String(qv));
+      }
+      if (typeof q._sort === "string" && q._sort) {
+        const desc = q._sort.startsWith("-");
+        const field = desc ? q._sort.slice(1) : q._sort;
+        items.sort((a, b) => {
+          const av = a[field] ?? "", bv = b[field] ?? "";
+          return (av < bv ? -1 : av > bv ? 1 : 0) * (desc ? -1 : 1);
+        });
+      }
+      const total = items.length;
+      const offset = Math.max(0, parseInt(q._offset, 10) || 0);
+      const limit = Math.max(0, parseInt(q._limit, 10) || 0);
+      if (offset > 0 || limit > 0) items = limit > 0 ? items.slice(offset, offset + limit) : items.slice(offset);
+      return json({ status: 200, headers: cleanHeaders(), body: { items, total, query: q, params } });
     }
     if (method === "POST") {
       const id = docId || viewerID();

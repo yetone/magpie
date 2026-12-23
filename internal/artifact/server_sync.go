@@ -32,11 +32,15 @@ const (
 )
 
 // ServerTextOp describes an atomic text mutation (set or splice).
+// When BaseSeq > 0 on a splice, the server transforms (Index, Delete) against
+// intervening text ops on the same key with Seq > BaseSeq (Operational
+// Transformation) so concurrent editors do not corrupt offsets.
 type ServerTextOp struct {
-	Set    *string `json:"set,omitempty"`
-	Index  int     `json:"index,omitempty"`
-	Delete int     `json:"delete,omitempty"`
-	Insert string  `json:"insert,omitempty"`
+	Set     *string `json:"set,omitempty"`
+	Index   int     `json:"index,omitempty"`
+	Delete  int     `json:"delete,omitempty"`
+	Insert  string  `json:"insert,omitempty"`
+	BaseSeq int64   `json:"baseSeq,omitempty"`
 }
 
 // ServerFileMeta records a file stored under the server capability.
@@ -301,6 +305,57 @@ func GetServerState(id string, version int, sinceSeq int64) (*ServerSnapshot, er
 	return s.since(sinceSeq), nil
 }
 
+// transformServerTextOp transforms a concurrent splice op against all prior
+// journaled text ops on the same key whose Seq > op.BaseSeq.
+func transformServerTextOp(op *ServerTextOp, journal []ServerOp, key string) *ServerTextOp {
+	if op == nil || op.Set != nil || op.BaseSeq <= 0 {
+		return op
+	}
+	idx := max(op.Index, 0)
+	del := max(op.Delete, 0)
+	for _, prev := range journal {
+		if prev.Seq <= op.BaseSeq || prev.Kind != "text" || prev.Key != key || prev.TextOp == nil {
+			continue
+		}
+		pt := prev.TextOp
+		if pt.Set != nil {
+			// A full replacement intervened; clamp index safely on apply.
+			continue
+		}
+		pIdx := max(pt.Index, 0)
+		pDel := max(pt.Delete, 0)
+		pIns := len([]rune(pt.Insert))
+		pEnd := pIdx + pDel
+		myEnd := idx + del
+
+		if pEnd <= idx {
+			// Intervening edit finished completely before our start.
+			idx += pIns - pDel
+		} else if pIdx >= myEnd {
+			// Intervening edit started at or after our end; no shift.
+		} else if pIdx <= idx && pEnd >= myEnd {
+			// Intervening delete fully covered our range.
+			idx = pIdx + pIns
+			del = 0
+		} else if pIdx < idx {
+			// Intervening delete overlapped our start.
+			overlap := pEnd - idx
+			del = max(0, del-overlap)
+			idx = pIdx + pIns
+		} else {
+			// Intervening edit started inside our deletion range [idx, myEnd).
+			overlap := min(myEnd, pEnd) - pIdx
+			del = max(0, del-overlap)
+		}
+	}
+	return &ServerTextOp{
+		Index:   max(idx, 0),
+		Delete:  max(del, 0),
+		Insert:  op.Insert,
+		BaseSeq: op.BaseSeq,
+	}
+}
+
 func applyServerTextOp(cur string, op *ServerTextOp) (string, error) {
 	if op == nil {
 		return cur, nil
@@ -441,7 +496,9 @@ func applyServerOps(s *ServerSnapshot, incoming []ServerOp, who Viewer) ([]Serve
 			if op.Key == "" {
 				return nil, errors.New("invalid_argument: text op requires key")
 			}
-			next, terr := applyServerTextOp(s.Texts[op.Key], op.TextOp)
+			effOp := transformServerTextOp(op.TextOp, s.Journal, op.Key)
+			op.TextOp = effOp
+			next, terr := applyServerTextOp(s.Texts[op.Key], effOp)
 			if terr != nil {
 				return nil, terr
 			}

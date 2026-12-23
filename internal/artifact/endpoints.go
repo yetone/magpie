@@ -422,8 +422,15 @@ func InvokeEndpoint(ctx context.Context, id string, version int, req EndpointReq
 	if err != nil {
 		return nil, err
 	}
+	envMap, _ := GetEndpointEnv(a.ID)
+	var allowedOrigins []string
+	if rawNet, hasNet := v.Capabilities["network"]; hasNet {
+		if nc, nerr := ParseNetworkConfig(rawNet); nerr == nil {
+			allowedOrigins = nc.Origins
+		}
+	}
 
-	reqJSON, _ := json.Marshal(map[string]any{
+	reqObj := map[string]any{
 		"method": req.Method,
 		"path":   req.Path,
 		"params": req.Params,
@@ -434,8 +441,31 @@ func InvokeEndpoint(ctx context.Context, id string, version int, req EndpointReq
 			"level":   who.Level.String(),
 			"isOwner": who.Level >= LevelOwner || who.Agent,
 		},
-	})
-	artJSON, _ := json.Marshal(map[string]any{"id": a.ID, "version": v.N})
+	}
+	artObj := map[string]any{"id": a.ID, "version": v.N}
+
+	if bunBin := endpointBunBin(); bunBin != "" {
+		raw, _, rerr := runBunSandbox(ctx, bunBin, bunSandboxSpec{
+			Mode:           "endpoint",
+			Code:           handlerSrc,
+			Req:            reqObj,
+			Artifact:       artObj,
+			Env:            envMap,
+			DB:             db,
+			AllowedOrigins: allowedOrigins,
+		})
+		if rerr != nil {
+			if strings.HasPrefix(rerr.Error(), "not_granted:") {
+				return nil, rerr
+			}
+			return nil, fmt.Errorf("tool_error: %w", rerr)
+		}
+		return normalizeEndpointResponse(raw)
+	}
+
+	reqJSON, _ := json.Marshal(reqObj)
+	artJSON, _ := json.Marshal(artObj)
+	envJSON, _ := json.Marshal(envMap)
 
 	driver := fmt.Sprintf(`
 const module = { exports: {} };
@@ -450,7 +480,7 @@ const db = {
 %s;
 (async () => {
   const req = %s;
-  const ctx = { db, artifact: %s, env: {} };
+  const ctx = { db, artifact: %s, env: %s };
   const target = globalThis.__epExport || module.exports.default || module.exports;
   let res;
   if (typeof target === "function") {
@@ -473,7 +503,7 @@ const db = {
   }
   return { status: 200, body: res === undefined ? null : res };
 })().then(__epResolve, (e) => __epReject(e && e.message ? e.message : String(e)));
-`, normalizeHandlerModule(handlerSrc), string(reqJSON), string(artJSON))
+`, normalizeHandlerModule(handlerSrc), string(reqJSON), string(artJSON), string(envJSON))
 
 	raw, _, rerr := runMoeJSAsync(ctx, driver, db)
 	if rerr != nil {
@@ -532,10 +562,33 @@ func RunEndpointScript(ctx context.Context, id string, version int, code string,
 	if err != nil {
 		return nil, err
 	}
+	envMap, _ := GetEndpointEnv(a.ID)
+	var allowedOrigins []string
+	if rawNet, hasNet := v.Capabilities["network"]; hasNet {
+		if nc, nerr := ParseNetworkConfig(rawNet); nerr == nil {
+			allowedOrigins = nc.Origins
+		}
+	}
+	if bunBin := endpointBunBin(); bunBin != "" {
+		res, logs, rerr := runBunSandbox(ctx, bunBin, bunSandboxSpec{
+			Mode:           "script",
+			Code:           code,
+			Args:           args,
+			Env:            envMap,
+			DB:             db,
+			AllowedOrigins: allowedOrigins,
+		})
+		out := &ScriptRunResult{Result: res, Logs: logs}
+		if rerr != nil {
+			out.Error = rerr.Error()
+		}
+		return out, nil
+	}
 	argsLiteral := "{}"
 	if len(args) > 0 && json.Valid(args) {
 		argsLiteral = string(args)
 	}
+	envJSON, _ := json.Marshal(envMap)
 	driver := fmt.Sprintf(`
 const db = {
   get: async (p) => __magpieDB.get(p),
@@ -545,10 +598,11 @@ const db = {
   query: async (c, o) => __magpieDB.query(c, o),
 };
 const args = %s;
+const env = %s;
 (async () => {
 %s
 })().then(__epResolve, (e) => __epReject(e && e.message ? e.message : String(e)));
-`, argsLiteral, code)
+`, argsLiteral, string(envJSON), code)
 
 	res, logs, rerr := runMoeJSAsync(ctx, driver, db)
 	out := &ScriptRunResult{Result: res, Logs: logs}

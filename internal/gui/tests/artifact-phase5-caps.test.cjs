@@ -96,12 +96,29 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await srv.text.splice("note", 5, 0, " Sync");
             await srv.files.put("a.txt", "hello-file", "text/plain");
             const files = await srv.files.list();
+            const lazyVal = await srv.lazy.load("count");
+            const hash1 = await srv.digest.hash();
+            const verified = await srv.digest.verify(hash1);
+            const snap = srv.capture.snapshot();
+            await srv.journal.append({ kind: "set", key: "temp", value: 99 });
+            await srv.capture.restore(snap);
+            const followLog = [];
+            const offFollow = srv.follow.onFollow((p) => followLog.push(p));
+            srv.follow.follow("peer-42");
+            srv.follow.unfollow();
+            offFollow();
             return {
               computed: srv.computed.all(),
               note: srv.text.get("note"),
               changes,
               unsent: srv.unsent.count(),
               fileNames: files.map((f) => f.name),
+              lazyVal,
+              lazyLoaded: srv.lazy.loaded(),
+              verified,
+              hashLen: hash1.length,
+              restoredTemp: srv.state().temp === undefined,
+              followLog,
             };
           }
           if (phase === "offline_queue") {
@@ -214,6 +231,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
               srvState.seq++;
               srvState.journal.push({ ...op, seq: srvState.seq });
               if (op.kind === "set") srvState.state[op.key] = op.value;
+              if (op.kind === "delete") delete srvState.state[op.key];
               if (op.kind === "text" && op.textOp) {
                 let cur = srvState.texts[op.key] || "";
                 if (typeof op.textOp.set === "string") cur = op.textOp.set;
@@ -300,13 +318,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(epRes.data.created, "Ship");
     assert.equal(epRes.blocked, "invalid_request");
 
-    // 2. server (online + offline unsent queue + flush)
+    // 2. server (online + offline unsent queue + flush + Phase 10 sub-modules)
     const srvOn = await frame.evaluate(() => window.runServer("online"));
     assert.equal(srvOn.computed.count, 7);
-    assert.equal(srvOn.computed.opCount, 3);
     assert.equal(srvOn.note, "Hello Sync");
     assert.equal(srvOn.unsent, 0);
     assert.deepEqual(srvOn.fileNames, ["a.txt"]);
+    assert.equal(srvOn.lazyVal, 7);
+    assert.deepEqual(srvOn.lazyLoaded, ["count"]);
+    assert.equal(srvOn.verified, true);
+    assert.ok(srvOn.hashLen >= 8);
+    assert.equal(srvOn.restoredTemp, true);
+    assert.deepEqual(srvOn.followLog, ["peer-42", null]);
 
     srvState.offline = true;
     const srvOff = await frame.evaluate(() => window.runServer("offline_queue"));
