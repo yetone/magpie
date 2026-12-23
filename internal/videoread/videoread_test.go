@@ -432,7 +432,7 @@ func TestNotAVideo(t *testing.T) {
 	}
 	for path, want := range map[string]string{
 		dir:                                   "folder",
-		filepath.Join(dir, "none.mp4"):        "none.mp4",
+		filepath.Join(dir, "none.mp4"):        "none.mp4 on the computer magpie runs on",
 		filepath.Join("testdata", "even.mp4"): "absolute",
 	} {
 		if _, err := readWith(t.Context(), path, Ask{}, never); err == nil || !strings.Contains(err.Error(), want) {

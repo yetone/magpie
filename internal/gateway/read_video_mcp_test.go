@@ -174,7 +174,7 @@ func TestReadVideoIsForThisComputersAgents(t *testing.T) {
 	if got := listedTools(readMCP(t, visionPost(h, here, list, key(0)...))); !slices.Contains(got, readVideoTool) {
 		t.Errorf("a full key here is listed %v", got)
 	}
-	if m := readMCP(t, visionPost(h, here, videoCall(map[string]any{"path": gone}), key(0)...)); !m.Result.IsError || !strings.Contains(m.Result.Content[0].Text, "couldn't read the video") {
+	if m := readMCP(t, visionPost(h, here, videoCall(map[string]any{"path": gone}), key(0)...)); !m.Result.IsError || !strings.Contains(m.Result.Content[0].Text, "couldn't read the video: there is no "+gone+" on the computer magpie runs on") {
 		t.Errorf("a full key here: %+v", m)
 	}
 }
@@ -203,6 +203,14 @@ func TestReadVideoTakesAWholePath(t *testing.T) {
 			t.Errorf("%s: %q", p, got)
 		}
 	}
+	// another computer's, by a tunnel or from WSL, can't be there at all
+	away := `C:\Users\me\clip.mp4`
+	if runtime.GOOS == "windows" {
+		away = "/home/me/clip.mp4"
+	}
+	if got := says(map[string]any{"path": away}); !strings.Contains(got, "files only of the computer magpie runs on, and "+away) {
+		t.Errorf("%s: %q", away, got)
+	}
 	for _, args := range []map[string]any{{}, {"path": " "}, {"video": aVideo(t)}, {"prompt": "look at " + aVideo(t)}} {
 		if got := says(args); !strings.Contains(got, "needs path") {
 			t.Errorf("%v: %q", args, got)
@@ -221,6 +229,18 @@ func TestReadVideoTakesAWholePath(t *testing.T) {
 	// a wrong kind of argument is the message's error, not a crash
 	if m := readMCP(t, visionPost(h, "127.0.0.1:50000", videoCall(map[string]any{"path": 7}))); m.Error == nil {
 		t.Errorf("path 7: %+v", m)
+	}
+}
+
+func TestForeignPath(t *testing.T) {
+	for path, want := range map[string][2]bool{ // on Windows, elsewhere
+		`C:\a.mp4`: {false, true}, "d:/a.mp4": {false, true}, `\\nas\v\a.mp4`: {false, true},
+		"/home/me/a.mp4": {true, false}, "/c/Users/me/a.mp4": {true, false},
+		"a.mp4": {}, "./a.mp4": {}, "a:b.mp4": {}, "C:": {}, "~other/a.mp4": {},
+	} {
+		if got := [2]bool{foreignPath("windows", path), foreignPath("darwin", path)}; got != want || foreignPath("linux", path) != want[1] {
+			t.Errorf("%s: %v, want %v", path, got, want)
+		}
 	}
 }
 

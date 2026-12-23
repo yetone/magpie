@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -16,6 +17,9 @@ func open(path string) (*source, error) {
 		return nil, errors.New("the path has to be an absolute one")
 	}
 	f, err := openFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("there is no %s on the computer magpie runs on, and it reads files of that computer only", path)
+	}
 	if err != nil {
 		return nil, err
 	}

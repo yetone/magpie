@@ -5175,7 +5175,9 @@ a prompt, and Codex's own `video_read` is still relayed as it was sent.
   `/mcp/run/magpie-vision`, where `ServeRun` passes on what the program
   lists and refuses the call (`HeldFromVideo`). A URL, a relative path, a
   folder, a pipe or device, and content whose bytes aren't MP4, MOV, MKV,
-  WebM or AVI (`sniff`) are refused too.
+  WebM or AVI (`sniff`) are refused too. A file that isn't there, or a path
+  of another system (`foreignPath`: an agent in WSL, a container or behind a
+  tunnel), is answered with whose files the tool reads.
 - **No path on a stranger's computer (Windows):** opening `\\host\share\x`
   sends host the user's sign-in (a hash of their password), and a model may
   have read the path on a web page. Every tool that opens a path a model

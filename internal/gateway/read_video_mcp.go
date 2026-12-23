@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -176,6 +177,9 @@ func videoPath(path string) (string, error) {
 			path = filepath.Join(home, path[2:])
 		}
 	}
+	if foreignPath(runtime.GOOS, path) {
+		return "", searchMCPError("read_video reads files only of the computer magpie runs on, and " + path + " is a path of another system than that computer's")
+	}
 	if !filepath.IsAbs(path) {
 		return "", searchMCPError("read_video takes an absolute path (magpie doesn't know your working folder): " + path + " isn't one")
 	}
@@ -183,6 +187,17 @@ func videoPath(path string) (string, error) {
 		return "", searchMCPError("read_video " + why)
 	}
 	return path, nil
+}
+
+// foreignPath is whether path is a whole one, but on another system than
+// goos: an agent in WSL or in a container, or one whose requests come
+// through a tunnel, has files of its own.
+func foreignPath(goos, path string) bool {
+	if goos == "windows" {
+		return strings.HasPrefix(path, "/")
+	}
+	drive := len(path) > 2 && path[1] == ':' && (path[2] == '\\' || path[2] == '/')
+	return drive || strings.HasPrefix(path, `\\`)
 }
 
 // videoContent is c as a tool result's blocks: what was read, each frame
