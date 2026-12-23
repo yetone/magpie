@@ -21,7 +21,7 @@ func artifactEndpointsToolDef(ref map[string]any) map[string]any {
 		"name":  artifactEndpointsTool,
 		"title": "Artifact endpoints and scripts",
 		"description": "Inspects and calls an artifact's endpoints capability, manages per-artifact secret env vars, or runs an isolated JavaScript snippet against its db. " +
-			"action: get_endpoints (OpenAPI spec + handler file), call_endpoint (invoke method + path + query/body), run_script (run JS code with db, env, scoped fetch & args), list_env (list configured secret key names), set_env (set secret env map), delete_env (remove one env key).",
+			"action: get_endpoints (OpenAPI spec + handler file), call_endpoint (invoke method + path + query/body), run_script (run JS code with db, env & args), list_env (list configured secret key names), set_env (set secret env map), delete_env (remove one env key).",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -32,7 +32,7 @@ func artifactEndpointsToolDef(ref map[string]any) map[string]any {
 				"path":    map[string]any{"type": "string", "description": "Endpoint path starting with '/' for call_endpoint"},
 				"query":   map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "Query string params for call_endpoint"},
 				"body":    map[string]any{"description": "JSON request body for call_endpoint"},
-				"code":    map[string]any{"type": "string", "description": "Async JS body for run_script (has db, args, env, scoped fetch, console; return value is returned)"},
+				"code":    map[string]any{"type": "string", "description": "Async JS body for run_script (has db, args, env, console; return value is returned)"},
 				"args":    map[string]any{"type": "object", "description": "Arguments exposed as `args` for run_script"},
 				"env":     map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "Key-value secrets for set_env (empty string removes a key)"},
 				"key":     map[string]any{"type": "string", "description": "Secret env key name for delete_env"},

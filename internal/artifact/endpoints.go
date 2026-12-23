@@ -423,12 +423,6 @@ func InvokeEndpoint(ctx context.Context, id string, version int, req EndpointReq
 		return nil, err
 	}
 	envMap, _ := GetEndpointEnv(a.ID)
-	var allowedOrigins []string
-	if rawNet, hasNet := v.Capabilities["network"]; hasNet {
-		if nc, nerr := ParseNetworkConfig(rawNet); nerr == nil {
-			allowedOrigins = nc.Origins
-		}
-	}
 
 	reqObj := map[string]any{
 		"method": req.Method,
@@ -443,25 +437,6 @@ func InvokeEndpoint(ctx context.Context, id string, version int, req EndpointReq
 		},
 	}
 	artObj := map[string]any{"id": a.ID, "version": v.N}
-
-	if bunBin := endpointBunBin(); bunBin != "" {
-		raw, _, rerr := runBunSandbox(ctx, bunBin, bunSandboxSpec{
-			Mode:           "endpoint",
-			Code:           handlerSrc,
-			Req:            reqObj,
-			Artifact:       artObj,
-			Env:            envMap,
-			DB:             db,
-			AllowedOrigins: allowedOrigins,
-		})
-		if rerr != nil {
-			if strings.HasPrefix(rerr.Error(), "not_granted:") {
-				return nil, rerr
-			}
-			return nil, fmt.Errorf("tool_error: %w", rerr)
-		}
-		return normalizeEndpointResponse(raw)
-	}
 
 	reqJSON, _ := json.Marshal(reqObj)
 	artJSON, _ := json.Marshal(artObj)
@@ -563,27 +538,6 @@ func RunEndpointScript(ctx context.Context, id string, version int, code string,
 		return nil, err
 	}
 	envMap, _ := GetEndpointEnv(a.ID)
-	var allowedOrigins []string
-	if rawNet, hasNet := v.Capabilities["network"]; hasNet {
-		if nc, nerr := ParseNetworkConfig(rawNet); nerr == nil {
-			allowedOrigins = nc.Origins
-		}
-	}
-	if bunBin := endpointBunBin(); bunBin != "" {
-		res, logs, rerr := runBunSandbox(ctx, bunBin, bunSandboxSpec{
-			Mode:           "script",
-			Code:           code,
-			Args:           args,
-			Env:            envMap,
-			DB:             db,
-			AllowedOrigins: allowedOrigins,
-		})
-		out := &ScriptRunResult{Result: res, Logs: logs}
-		if rerr != nil {
-			out.Error = rerr.Error()
-		}
-		return out, nil
-	}
 	argsLiteral := "{}"
 	if len(args) > 0 && json.Valid(args) {
 		argsLiteral = string(args)
