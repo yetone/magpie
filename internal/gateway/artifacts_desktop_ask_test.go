@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -228,6 +229,63 @@ func TestDesktopWindowFitsAQuestion(t *testing.T) {
 	}
 }
 
+// fakeDialogs has the system's dialogs be goos's, answered by run and never
+// shown. Only the programs named in tools are found.
+func fakeDialogs(t *testing.T, goos string, run func(*exec.Cmd) ([]byte, error), tools ...string) {
+	t.Helper()
+	wasOS, wasRun := desktopDialogOS, runDesktopDialogCmd
+	t.Cleanup(func() { desktopDialogOS, runDesktopDialogCmd = wasOS, wasRun })
+	desktopDialogOS, runDesktopDialogCmd = goos, run
+	bin := t.TempDir()
+	for _, name := range tools {
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+}
+
+// A dialog is asked of the system's own program, and on a Linux with none the
+// page hears that there is none, not that the viewer canceled.
+func TestDesktopDialogPrograms(t *testing.T) {
+	id, _, call := deskPage(t)
+	if err := artifact.SetDesktopTier(id, artifact.DesktopTierApp); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		goos  string
+		tools []string
+		runs  string
+		code  string
+	}{
+		{"darwin", nil, "osascript", ""},
+		{"windows", nil, "powershell", ""},
+		{"linux", []string{"zenity", "kdialog"}, "zenity", ""},
+		{"linux", []string{"kdialog"}, "kdialog", ""},
+		{"linux", nil, "", "ENOSYS"},
+	} {
+		for _, m := range []string{"showOpenDialog", "showSaveDialog"} {
+			t.Run(strings.Join(append([]string{m, tc.goos}, tc.tools...), " "), func(t *testing.T) {
+				ran := ""
+				fakeDialogs(t, tc.goos, func(cmd *exec.Cmd) ([]byte, error) {
+					ran = strings.TrimSuffix(filepath.Base(cmd.Args[0]), ".exe")
+					return []byte("/tmp/picked.txt\n"), nil
+				}, tc.tools...)
+				code, v := call("dialog", m, map[string]any{"title": "Pick"})
+				if code != tc.code || ran != tc.runs {
+					t.Fatalf("ran %q: %q %v", ran, code, v)
+				}
+				if got, _ := v.(map[string]any); code == "" && got["canceled"] != false {
+					t.Errorf("picked: %v", v)
+				}
+			})
+		}
+	}
+}
+
 // One dialog is open at a time, any page's, none while the viewer is asked
 // something, and a question that comes up while one is open closes it: the
 // second click of a double click on it would answer the question.
@@ -237,14 +295,12 @@ func TestDesktopDialogsLeaveAQuestionAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := New().Handler()
-	was := runDesktopDialogCmd
-	t.Cleanup(func() { runDesktopDialogCmd = was })
 	opened, gone := make(chan struct{}, 8), make(chan struct{})
-	runDesktopDialogCmd = func(*exec.Cmd) ([]byte, error) {
+	fakeDialogs(t, "linux", func(*exec.Cmd) ([]byte, error) {
 		opened <- struct{}{}
 		<-gone // it leaves the screen a while after it is told to
 		return nil, errors.New("canceled")
-	}
+	}, "zenity")
 	type answer struct {
 		code string
 		val  any

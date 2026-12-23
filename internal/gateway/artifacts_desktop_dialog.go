@@ -26,6 +26,7 @@ const (
 
 // Test hooks for native dialog and clipboard operations.
 var (
+	desktopDialogOS     = runtime.GOOS
 	runDesktopDialogCmd = func(cmd *exec.Cmd) ([]byte, error) { return cmd.Output() }
 	clipboardReadFn     = clipboard.ReadAll
 	clipboardWriteFn    = clipboard.WriteAll
@@ -278,7 +279,7 @@ func handleDesktopDialog(ctx context.Context, method string, args []any) map[str
 				}
 			}
 		}
-		cmd, err := desktopOpenDialogCommand(dctx, runtime.GOOS, title, defPath, multiple, directory)
+		cmd, err := desktopOpenDialogCommand(dctx, desktopDialogOS, title, defPath, multiple, directory)
 		if err != nil {
 			return desktopErr("ENOSYS", err.Error())
 		}
@@ -300,7 +301,7 @@ func handleDesktopDialog(ctx context.Context, method string, args []any) map[str
 		return desktopOK(map[string]any{"canceled": false, "filePaths": paths})
 
 	default: // showSaveDialog
-		cmd, err := desktopSaveDialogCommand(dctx, runtime.GOOS, title, defPath)
+		cmd, err := desktopSaveDialogCommand(dctx, desktopDialogOS, title, defPath)
 		if err != nil {
 			return desktopErr("ENOSYS", err.Error())
 		}

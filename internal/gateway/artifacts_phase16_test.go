@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -33,18 +34,17 @@ func TestPhase16DesktopDialogAndClipboardTiersAndArgvSafety(t *testing.T) {
 	h := New().Handler()
 
 	// Stub clipboard and dialog execution cleanly.
-	prevRead, prevWrite, prevDlg := clipboardReadFn, clipboardWriteFn, runDesktopDialogCmd
+	prevRead, prevWrite := clipboardReadFn, clipboardWriteFn
 	t.Cleanup(func() {
 		clipboardReadFn = prevRead
 		clipboardWriteFn = prevWrite
-		runDesktopDialogCmd = prevDlg
 	})
 	var clipBuf string
 	clipboardWriteFn = func(s string) error { clipBuf = s; return nil }
 	clipboardReadFn = func() (string, error) { return clipBuf, nil }
-	runDesktopDialogCmd = func(_ *exec.Cmd) ([]byte, error) {
+	fakeDialogs(t, runtime.GOOS, func(*exec.Cmd) ([]byte, error) {
 		return []byte("/tmp/picked-a.txt\n/tmp/picked-b.txt\n"), nil
-	}
+	}, "zenity")
 
 	callDesk := func(body map[string]any) *httptest.ResponseRecorder {
 		body["t"] = stok
