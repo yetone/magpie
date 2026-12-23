@@ -22,7 +22,7 @@ import (
 type fakeMistralConsole struct {
 	srv       *httptest.Server
 	mu        sync.Mutex
-	polls     []string // "pending", "completed", "denied", "expired", "error", "410", "500"
+	polls     []string // "pending", "completed", "denied", "expired", "error", "410", "429", "500"; "429 1" asks for a second
 	exchange  func(w http.ResponseWriter)
 	challenge string
 	verifier  string
@@ -74,6 +74,12 @@ func newFakeMistralConsole(t *testing.T) *fakeMistralConsole {
 				w.WriteHeader(http.StatusGone)
 			case "500":
 				w.WriteHeader(500)
+			case "429", "429 1":
+				if s != "429" {
+					w.Header().Set("Retry-After", "1")
+				}
+				w.WriteHeader(429)
+				io.WriteString(w, `{"detail":"Rate limit exceeded"}`)
 			case "completed":
 				io.WriteString(w, `{"status":"completed","exchange_token":"ex-1"}`)
 			case "error":
@@ -158,6 +164,8 @@ func TestMistralSignInEnds(t *testing.T) {
 		{"error", []string{"error"}, nil, "Workspace suspended."},
 		{"failing", []string{"500"}, nil, "500"},
 		{"one bad poll", []string{"500", "completed"}, nil, ""},
+		{"asked too often", []string{"429", "429", "429", "429", "completed"}, nil, ""},
+		{"asked too often, then failing", []string{"429", "429", "429", "500"}, nil, "500"},
 		{"workspace", []string{"completed"}, func(w http.ResponseWriter) {
 			w.WriteHeader(403)
 			io.WriteString(w, `{"detail":"forbidden","error_code":9004}`)
@@ -185,6 +193,56 @@ func TestMistralSignInEnds(t *testing.T) {
 				t.Fatalf("got %q %q %q, want failed with %q", state, why, key, c.want)
 			}
 		})
+	}
+}
+
+// Mistral's console takes about 10 requests in 30 seconds from one address.
+// Refused for that, the polls and the exchange wait longer each time, or as
+// long as Mistral asks for, and the sign-in goes on (plugins#2854).
+func TestMistralSignInAskedTooOften(t *testing.T) {
+	f := newFakeMistralConsole(t)
+	f.polls = []string{"429", "429", "429", "429 1", "completed"}
+	asked := 0
+	f.exchange = func(w http.ResponseWriter) {
+		if asked++; asked == 1 {
+			w.WriteHeader(429)
+			io.WriteString(w, `{"detail":"Rate limit exceeded"}`)
+			return
+		}
+		io.WriteString(w, `{"api_key":"vibe-plan-key-1"}`)
+	}
+	start := time.Now()
+	id, _, err := StartMistralSignIn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, why, key := waitMistral(t, id)
+	if state != "done" || key != "vibe-plan-key-1" {
+		t.Fatalf("got %q %q %q, want the key", state, why, key)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if asked != 2 {
+		t.Fatalf("exchange asked %d times, want 2", asked)
+	}
+	// a second for Retry-After, then twice that for the exchange
+	if d := time.Since(start); d < 2900*time.Millisecond {
+		t.Fatalf("signed in after %s, want the waits kept to", d)
+	}
+	for _, c := range []struct {
+		every time.Duration
+		after string
+		want  time.Duration
+	}{
+		{3 * time.Second, "", 6 * time.Second},
+		{3 * time.Second, "2", 6 * time.Second},
+		{3 * time.Second, "20", 20 * time.Second},
+		{3 * time.Second, "600", mistralSlowest},
+		{20 * time.Second, "", mistralSlowest},
+	} {
+		if got := mistralSlower(c.every, http.Header{"Retry-After": {c.after}}); got != c.want {
+			t.Fatalf("after %s, Retry-After %q: waits %s, want %s", c.every, c.after, got, c.want)
+		}
 	}
 }
 

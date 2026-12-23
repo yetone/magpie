@@ -77,18 +77,18 @@ func mistralPKCE() (verifier, challenge string) {
 
 // mistralAsk sends a JSON body (or none, a GET) to the console, the reply
 // read whole (up to 1MB).
-func mistralAsk(ctx context.Context, method, u string, body any) (int, []byte, error) {
+func mistralAsk(ctx context.Context, method, u string, body any) (int, http.Header, []byte, error) {
 	var rd io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
-			return 0, nil, err
+			return 0, nil, nil, err
 		}
 		rd = bytes.NewReader(b)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u, rd)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, nil, err
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -96,11 +96,28 @@ func mistralAsk(ctx context.Context, method, u string, body any) (int, []byte, e
 	req.Header.Set("Accept", "application/json")
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, nil, err
 	}
 	defer res.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	return res.StatusCode, b, err
+	return res.StatusCode, res.Header, b, err
+}
+
+// mistralSlowest is the longest a refused poll waits.
+const mistralSlowest = 30 * time.Second
+
+// mistralSlower is the wait after a 429: twice the last one, or as long as
+// Mistral asked for, up to mistralSlowest. The console takes about 10
+// requests in 30 seconds from one address (mistralai/mistral-vibe#1723),
+// which a poll every 3 seconds is already at, so the slower pace is kept
+// for the rest of the sign-in.
+func mistralSlower(every time.Duration, h http.Header) time.Duration {
+	every *= 2
+	now := time.Now()
+	if t := balanceRetryAfter(h.Get("Retry-After"), now); t.Sub(now) > every {
+		every = t.Sub(now)
+	}
+	return min(every, mistralSlowest)
 }
 
 // mistralUnder reports whether u is at base's origin and under its path,
@@ -135,7 +152,7 @@ func mistralBrowserBase(api string) string {
 func StartMistralSignIn(ctx context.Context) (id, page string, err error) {
 	api, every := mistralConsoleAPI, mistralSignInPoll
 	verifier, challenge := mistralPKCE()
-	code, raw, err := mistralAsk(ctx, http.MethodPost, api+"/vibe/sign-in",
+	code, _, raw, err := mistralAsk(ctx, http.MethodPost, api+"/vibe/sign-in",
 		map[string]string{"code_challenge": challenge, "code_challenge_method": "S256"})
 	if err != nil {
 		return "", "", fmt.Errorf("couldn't reach Mistral: %w", err)
@@ -211,8 +228,9 @@ func CancelMistralSignIn(id string) {
 
 // mistralWait polls the sign-in until the user has signed in, then trades
 // it for the key, as Vibe's _wait_for_completion and exchange do: three
-// polls in a row that fail end it. api is the console, every the poll
-// interval.
+// polls in a row that fail end it. A 429 says nothing of the sign-in, so
+// it only slows the polls (magpie-community/plugins#2854). api is the
+// console, every the poll interval.
 func mistralWait(ctx context.Context, api string, every time.Duration, process, poll, verifier string) (string, error) {
 	t := time.NewTimer(every)
 	defer t.Stop()
@@ -226,8 +244,13 @@ func mistralWait(ctx context.Context, api string, every time.Duration, process, 
 			return "", ctx.Err()
 		case <-t.C:
 		}
+		code, h, raw, err := mistralAsk(ctx, http.MethodGet, poll, nil)
+		if err == nil && code == http.StatusTooManyRequests {
+			every = mistralSlower(every, h)
+			t.Reset(every)
+			continue
+		}
 		t.Reset(every)
-		code, raw, err := mistralAsk(ctx, http.MethodGet, poll, nil)
 		if code == http.StatusGone {
 			return "", errors.New("the sign-in page ran out before you signed in: sign in again")
 		}
@@ -256,7 +279,7 @@ func mistralWait(ctx context.Context, api string, every time.Duration, process, 
 			if r.ExchangeToken == "" {
 				return "", errors.New("you signed in, but Mistral gave nothing to finish it with: sign in again")
 			}
-			return mistralExchange(ctx, api, process, r.ExchangeToken, verifier)
+			return mistralExchange(ctx, api, every, process, r.ExchangeToken, verifier)
 		case "expired":
 			return "", errors.New("the sign-in page ran out before you signed in: sign in again")
 		case "denied":
@@ -273,9 +296,23 @@ func mistralWait(ctx context.Context, api string, every time.Duration, process, 
 }
 
 // mistralExchange trades a finished sign-in for its key at the console api.
-func mistralExchange(ctx context.Context, api, process, token, verifier string) (string, error) {
-	code, raw, err := mistralAsk(ctx, http.MethodPost, api+"/vibe/sign-in/"+url.PathEscape(process)+"/exchange",
-		map[string]string{"exchange_token": token, "code_verifier": verifier})
+// The polls may have used up the address's requests: a 429 waits, from
+// every on, and asks again until the page runs out.
+func mistralExchange(ctx context.Context, api string, every time.Duration, process, token, verifier string) (string, error) {
+	ask := func() (int, http.Header, []byte, error) {
+		return mistralAsk(ctx, http.MethodPost, api+"/vibe/sign-in/"+url.PathEscape(process)+"/exchange",
+			map[string]string{"exchange_token": token, "code_verifier": verifier})
+	}
+	code, h, raw, err := ask()
+	for err == nil && code == http.StatusTooManyRequests {
+		every = mistralSlower(every, h)
+		select {
+		case <-ctx.Done():
+			return "", fmt.Errorf("Mistral didn't finish the sign-in: %d %s", code, volcHead(raw))
+		case <-time.After(every):
+		}
+		code, h, raw, err = ask()
+	}
 	if err != nil {
 		return "", fmt.Errorf("couldn't reach Mistral to finish the sign-in: %w", err)
 	}
