@@ -40,9 +40,35 @@ func (p Provider) NeedsAWSReview(model string) bool {
 // family that needs nothing: both are served, that one first. Opus 5.6,
 // once in the built-in list, would have taken away the Opus 5.5 a user
 // works with and left one AWS refuses (#11158). A family with none but
-// such models has its newest, as ever.
+// such models has its newest, as ever. One found for Bedrock since
+// (newBedrock), which the account may not have either, is served after
+// what its family had without it, and takes nobody's place.
 func (p Provider) BestOf(avail []catalog.Model) []catalog.Model {
+	found := p.foundBedrock()
+	isFound := func(m catalog.Model) bool { return found[p.OwnModelID(m.ID)] }
 	best := catalog.BestInFamily(avail)
+	if len(found) == 0 || !slices.ContainsFunc(best, isFound) {
+		return p.bestReady(best, avail)
+	}
+	without := slices.DeleteFunc(slices.Clone(avail), isFound)
+	had := map[string][]catalog.Model{}
+	for _, m := range p.bestReady(catalog.BestInFamily(without), without) {
+		f := catalog.FamilyOf(m.ID).Name
+		had[f] = append(had[f], m)
+	}
+	var out []catalog.Model
+	for _, m := range best {
+		out = append(out, had[catalog.FamilyOf(m.ID).Name]...)
+		if isFound(m) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// bestReady is best, the newest of each family of avail, with the newest
+// that needs no AWS review before one that does (BestOf).
+func (p Provider) bestReady(best, avail []catalog.Model) []catalog.Model {
 	review := func(m catalog.Model) bool { return p.NeedsAWSReview(m.ID) }
 	if !slices.ContainsFunc(best, review) {
 		return best

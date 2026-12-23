@@ -98,6 +98,7 @@ func Rename(from, to string) error {
 	// the vendor's list last fetched goes with it
 	os.Rename(catalog.LivePath(from), catalog.LivePath(to))
 	os.Rename(catalog.LivePath(decisionsID(from)), catalog.LivePath(decisionsID(to)))
+	os.Rename(bedrockPath(from), bedrockPath(to))
 	if err := store(f); err != nil {
 		return err
 	}

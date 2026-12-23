@@ -392,6 +392,7 @@ func foldWhere(candidates func([]Provider) [][]int) (int, error) {
 		// the list last fetched for it is the one it went into's
 		_ = os.Remove(catalog.LivePath(id))
 		_ = os.Remove(catalog.LivePath(decisionsID(id)))
+		_ = os.Remove(bedrockPath(id))
 	}
 	foldSettings(&s, gone, ref)
 	foldHistories(folds, ps)

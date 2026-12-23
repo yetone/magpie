@@ -4,10 +4,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -154,6 +157,51 @@ func TestDshCompactFitsAModelBedrockAnswers(t *testing.T) {
 				t.Fatal(err)
 			}
 			p.Preset, p.Models, p.Contexts = "bedrock", c.models, map[string]int{opus56: 200000, opus55: 200000}
+			if err := provider.Save(*p); err != nil {
+				t.Fatal(err)
+			}
+			s := New()
+			dshSend(s, "kimi/kimi-for-coding", "go on")
+			if code, body := dshSend(s, "kimi/kimi-for-coding", dshCompactAsk); code != 200 {
+				t.Fatalf("the compaction for the switch: %d %s", code, body)
+			}
+			if got := asked("other"); len(got) != 1 || got[0] != c.want {
+				t.Fatalf("Bedrock asked for %v, want %s", got, c.want)
+			}
+		})
+	}
+}
+
+// So may it refuse one found since its preset was written (#11158): served
+// under Best in family after the Opus the preset has, it is asked only when
+// nothing else fits.
+func TestDshCompactFitsBeforeAModelFoundOnBedrock(t *testing.T) {
+	const found, own = "global.anthropic.claude-opus-5-9", "global.anthropic.claude-sonnet-5-6"
+	for _, c := range []struct {
+		name   string
+		window int
+		want   string
+	}{{"both", 200000, own}, {"alone", 1000, found}} {
+		t.Run(c.name, func(t *testing.T) {
+			asked := dshKimiOut(t, true, 200000)
+			if err := os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(catalog.CachePath(), []byte(`{"amazon-bedrock":{"id":"amazon-bedrock","models":{"`+found+`":{"id":"`+found+`","name":"Claude Opus 5.9 (Global)","release_date":"2027-01-05"}}}}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			catalog.Reset()
+			t.Cleanup(catalog.Reset)
+			p, err := provider.Find("other")
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.Preset, p.Models, p.BestInFamily = "bedrock", nil, true
+			p.Contexts = map[string]int{found: 200000}
+			for _, id := range provider.Preset("bedrock").Models {
+				p.Contexts[id] = 1000
+			}
+			p.Contexts[own] = c.window
 			if err := provider.Save(*p); err != nil {
 				t.Fatal(err)
 			}

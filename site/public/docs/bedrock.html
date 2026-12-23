@@ -93,7 +93,7 @@
      "name": "Bedrock or Bedrock Mantle?",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "Both take the same key. The runtime has global. profiles and a given model list; Mantle lists your account's own models, Mantle-only ones included, under in-region ids alone."
+      "text": "Both take the same key. The runtime has global. profiles and a list from magpie, with AWS's newer models after it; Mantle lists your account's own models, Mantle-only ones included, under in-region ids alone."
      }
     }
    ]
@@ -191,10 +191,11 @@ magpie provider set bedrock region=eu-west-1
 magpie provider test bedrock</pre></div>
     <p>The runtime preset's regions are us-east-1, us-east-2, us-west-2, eu-central-1, eu-west-1, eu-west-3, ap-northeast-1, ap-southeast-1, ap-southeast-2, ap-south-1. Each has its own Claude (Anthropic Messages), Chat Completions and Responses address, and a change of region moves all three.</p>
     <h2 id="models"><a class="anchor" href="#models">Models</a></h2>
-    <p>The Bedrock runtime has no model list to ask, so magpie gives it one:</p>
+    <p>magpie gives the Bedrock runtime a list to start with:</p>
     <ul><li>Claude: <code>global.anthropic.claude-opus-5-5</code>, <code>global.anthropic.claude-sonnet-5-5</code>, <code>global.anthropic.claude-haiku-4-5-20251001-v1:0</code> and more, as global. inference profiles, which every commercial region routes.</li><li>OpenAI GPT: <code>global.openai.gpt-6-astra</code>, <code>global.openai.gpt-6-sol</code>, <code>global.openai.gpt-6-luna</code>, global. profiles too.</li><li>Other makers: in-region ids such as <code>openai.gpt-oss-120b-1:0</code>, <code>qwen.qwen3-coder-480b-a35b-v1:0</code>, <code>deepseek.v3.2</code>, <code>moonshotai.kimi-k2.5</code>, <code>zai.glm-5</code>, <code>minimax.minimax-m2.5</code>, which not every region serves (gpt-oss isn't in ap-southeast-1).</li></ul>
+    <p>Models AWS adds later are listed after these by themselves. Once a day magpie asks AWS, with the same key, which models your region has; if AWS doesn't say, it uses the model catalog already on your computer. The key needs <code>bedrock:ListFoundationModels</code> and <code>bedrock:ListInferenceProfiles</code> for that; without them everything else works as before. A new model is served once you pick it, or by itself if you had picked every model or <span class="ui">Best in family</span> is on.</p>
     <p>Claude Opus 5.6, Fable 5.1 and Fable 5.2 answer only when the account's <a href="https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html">data retention mode</a> in AWS is <code>aws_review</code> (or the older <code>provider_data_share</code>) for the region you use. Bedrock Mantle keeps a setting of its own. With <span class="ui">Best in family</span> on, such a model is served beside the newest one of its family that needs no change in AWS, such as Opus 5.5, and doesn't take its place.</p>
-    <p>A profile kept in one geography (<code>us.</code>, <code>eu.</code>, <code>apac.</code>, <code>jp.</code>, <code>au.</code>) isn't in the list; type it in, as any model of your own is.</p>
+    <p>A profile kept in one geography (<code>us.</code>, <code>eu.</code>, <code>apac.</code>, <code>jp.</code>, <code>au.</code>) isn't in the list; type it in, as any model of your own is. After that, the other models are listed under that geography too.</p>
     <h2 id="agents"><a class="anchor" href="#agents">Use it in an agent</a></h2>
     <p>magpie picks Bedrock's API per model: Claude on Anthropic Messages alone, OpenAI's GPT models (not gpt-oss) on Responses first, the rest on Chat Completions. Whatever API an agent speaks, magpie translates, so Codex can use Claude on Bedrock and Claude Code can use GPT there:</p>
     <div class="code"><span class="lang">Terminal</span><button class="copy" data-copy="br-use">Copy</button><pre id="br-use">magpie claude bedrock/global.anthropic.claude-sonnet-5-5
@@ -217,7 +218,7 @@ magpie provider test bedrock-mantle</pre></div>
     <h3>Why can't I use some models in my region?</h3>
     <p>The global. Claude and GPT profiles are routed in every commercial region; other makers' in-region ids aren't in every region. Pick another region, or type in an id your region serves.</p>
     <h3>Bedrock or Bedrock Mantle?</h3>
-    <p>Both take the same key. The runtime has global. profiles and a given model list; Mantle lists your account's own models, Mantle-only ones included, under in-region ids alone.</p>
+    <p>Both take the same key. The runtime has global. profiles and a list from magpie, with AWS's newer models after it; Mantle lists your account's own models, Mantle-only ones included, under in-region ids alone.</p>
 
     <p style="margin-top:48px">Related: <a href="/docs/anthropic">Anthropic in Claude Code, Codex, Gemini CLI and OpenCode</a>, <a href="/docs/vertex">Google Vertex AI in Claude Code, Codex and other agents</a>. If something fails, see <a href="/docs/troubleshooting">Fixing common errors: 401, 429, 502, 504 and more</a> or ask on <a href="https://discord.gg/vGSnD3ZKQF">Discord</a>.</p>
   </article>

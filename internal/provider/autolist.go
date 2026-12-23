@@ -382,6 +382,7 @@ func KeepListsFresh(ctx context.Context) {
 		case <-wait:
 		}
 		refreshDueLists(ctx, time.Now())
+		refreshDueBedrock(ctx, time.Now())
 		wait = beat.Next(listsEvery)
 	}
 }

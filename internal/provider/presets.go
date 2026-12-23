@@ -632,11 +632,13 @@ var presets = []PresetDef{
 	// /anthropic/v1/messages and the other models on chat completions at
 	// /openai/v1, and OpenAI's GPT models (not gpt-oss) on the Responses
 	// API there too, each in the region picked. It has no list to ask, so the
-	// models are given: Claude and GPT-6 as their global. inference
+	// models are given, and the ones AWS launched since are found beside them
+	// (bedrock_new.go): Claude and GPT-6 as their global. inference
 	// profiles, which every commercial region routes (GPT-6 has no in-region
 	// id there), then the in-region ids of the others, which not every
 	// region serves (gpt-oss isn't in ap-southeast-1); one kept in a
-	// geography (us., eu., apac., jp., au.) is typed in by hand. Each new id
+	// geography (us., eu., apac., jp., au.) is typed in by hand, and the
+	// found ones are then of that geography. Each new id
 	// is the Global inference ID its AWS model card gives (Opus 5.6, Sonnet
 	// 5.6, Haiku 5.5, GPT-6.3 Astra and GPT-6.2 Sol, read 2026-12-24), at
 	// every region below. Opus 5.5 stays first: an agent given no model of

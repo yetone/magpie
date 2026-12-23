@@ -131,8 +131,8 @@ type rated struct {
 	maker bool
 	small bool // its id says it is a small model
 	tiny  bool
-	// review: Amazon Bedrock refuses it until the account's data
-	// retention mode is changed (NeedsAWSReview)
+	// review: Amazon Bedrock may refuse the account it: until its data
+	// retention mode is changed, or as one found since (AWSMayRefuse)
 	review bool
 }
 
@@ -161,7 +161,7 @@ func ratedIn(entries []Entry) []rated {
 			r.out = pr.Output
 		}
 		r.small, r.tiny = sizeOf(e.Model)
-		r.review = e.Provider.NeedsAWSReview(e.Model)
+		r.review = e.Provider.AWSMayRefuse(e.Model)
 		out = append(out, r)
 	}
 	return out
