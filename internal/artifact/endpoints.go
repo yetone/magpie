@@ -174,6 +174,10 @@ func EndpointHandlerFile(a *Artifact, n int) (name string, src string, err error
 	return "", "", ErrNotFound
 }
 
+// errEndpointEnv: secrets that can't be read are not "none set". The page
+// reads this error, so it says nothing of the file.
+var errEndpointEnv = errors.New("tool_error: the endpoint's secrets (env.json) can't be read")
+
 func normalizeHandlerModule(code string) string {
 	// Rewrite leading `export default` into `__epExport =` so plain ES modules run in moejs.
 	if loc := endpointExportDefaultRe.FindStringIndex(code); loc != nil {
@@ -465,7 +469,10 @@ func InvokeEndpoint(ctx context.Context, id string, version int, req EndpointReq
 	if err != nil {
 		return nil, err
 	}
-	envMap, _ := GetEndpointEnv(a.ID)
+	envMap, err := GetEndpointEnv(a.ID)
+	if err != nil {
+		return nil, errEndpointEnv
+	}
 
 	reqObj := map[string]any{
 		"method": req.Method,
@@ -580,7 +587,10 @@ func RunEndpointScript(ctx context.Context, id string, version int, code string,
 	if err != nil {
 		return nil, err
 	}
-	envMap, _ := GetEndpointEnv(a.ID)
+	envMap, err := GetEndpointEnv(a.ID)
+	if err != nil {
+		return nil, errEndpointEnv
+	}
 	argsLiteral := "{}"
 	if len(args) > 0 && json.Valid(args) {
 		argsLiteral = string(args)

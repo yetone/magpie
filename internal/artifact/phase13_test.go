@@ -7,9 +7,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
+	"os"
 	"strings"
 	"testing"
 )
@@ -94,16 +95,23 @@ export default async function(req, ctx) {
 func TestPhase13MoeJSScopedFetchAndSSRFProtection(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 
-	// 1. Direct SSRF IP classification check (production default: loopback forbidden).
+	// 1. Where a fetch may connect (production default: loopback refused).
 	endpointAllowLoopbackForTest.Store(false)
-	for _, blocked := range []string{"127.0.0.1", "::1", "::ffff:127.0.0.1", "10.0.0.1", "172.16.0.5", "192.168.1.1", "169.254.169.254", "100.64.0.1", "fe80::1", "0.0.0.0"} {
-		ip := net.ParseIP(blocked)
-		if !isForbiddenEndpointIP(ip) {
-			t.Fatalf("expected IP %s to be forbidden by SSRF guard", blocked)
+	for _, blocked := range []string{
+		"127.0.0.1", "::1", "::ffff:127.0.0.1", "10.0.0.1", "172.16.0.5", "192.168.1.1",
+		"169.254.169.254", "100.64.0.1", "fe80::1", "fd00::1", "0.0.0.0", "198.18.0.7",
+		// an IPv4 address inside an IPv6 one
+		"64:ff9b::a9fe:a9fe", "64:ff9b::7f00:1", "64:ff9b:1::a00:1", "2002:7f00:1::", "2002:a9fe:a9fe::1",
+		"2001::1", "::127.0.0.1", "fec0::1", "2001:db8::1",
+	} {
+		if endpointAddrOK(netip.MustParseAddr(blocked)) {
+			t.Errorf("an endpoint's fetch may connect to %s", blocked)
 		}
 	}
-	if isForbiddenEndpointIP(net.ParseIP("93.184.216.34")) {
-		t.Fatal("expected public IP 93.184.216.34 to be allowed")
+	for _, open := range []string{"93.184.216.34", "2606:4700:4700::1111"} {
+		if !endpointAddrOK(netip.MustParseAddr(open)) {
+			t.Errorf("an endpoint's fetch may not connect to %s", open)
+		}
 	}
 
 	// Spin up two loopback servers: one allowed, one disallowed (to verify origin & redirect blocks).
@@ -162,8 +170,8 @@ export default async function(req) {
 		Method: "POST",
 		Path:   "/proxy",
 		Body:   map[string]any{"url": allowedSrv.URL + "/ok"},
-	}, Viewer{ID: "u1", Level: LevelOwner}); err == nil || !strings.Contains(err.Error(), "SSRF") {
-		t.Fatalf("expected SSRF refusal on loopback in default mode, got err=%v", err)
+	}, Viewer{ID: "u1", Level: LevelOwner}); err == nil || !strings.Contains(err.Error(), "not on the public internet") {
+		t.Fatalf("expected a refusal of loopback in default mode, got err=%v", err)
 	}
 
 	// 4. Enable loopback ONLY for test server verification: declared origin succeeds,
@@ -199,6 +207,81 @@ export default async function(req) {
 		Body:   map[string]any{"url": allowedSrv.URL + "/redirect-away"},
 	}, Viewer{ID: "u1", Level: LevelOwner}); err == nil || !strings.Contains(err.Error(), "not declared") {
 		t.Fatalf("expected redirect to undeclared origin to be blocked, got %v", err)
+	}
+}
+
+// What a name resolved to is judged whole: one address on the user's network
+// refuses it. A fake-IP resolver's answers (Clash's TUN) still work.
+func TestEndpointFetchResolvedAddresses(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		answers []string
+		dial    []string // nil: refused
+	}{
+		{"public", []string{"93.184.216.34", "2606:4700:4700::1111"}, []string{"93.184.216.34", "2606:4700:4700::1111"}},
+		{"private beside public", []string{"93.184.216.34", "192.168.1.1"}, nil},
+		{"NAT64 of the metadata address", []string{"64:ff9b::a9fe:a9fe"}, nil},
+		{"6to4 of loopback", []string{"2002:7f00:1::"}, nil},
+		{"none", nil, nil},
+		{"fake IP", []string{"198.18.0.7"}, []string{"198.18.0.7"}},
+		{"fake IP and its made-up AAAA", []string{"198.18.0.7", "fdfe:dcba:9876::7"}, []string{"198.18.0.7"}},
+		{"that AAAA alone", []string{"fdfe:dcba:9876::7"}, nil},
+		{"private beside a fake IP", []string{"198.18.0.7", "10.0.0.1"}, nil},
+	} {
+		var in []netip.Addr
+		for _, a := range c.answers {
+			in = append(in, netip.MustParseAddr(a))
+		}
+		out, err := endpointAddrs("api.example.com", in)
+		var got []string
+		for _, a := range out {
+			got = append(got, a.String())
+		}
+		if (err != nil) != (c.dial == nil) || strings.Join(got, " ") != strings.Join(c.dial, " ") {
+			t.Errorf("%s: dials %v, %v; want %v", c.name, got, err, c.dial)
+		}
+	}
+}
+
+// An env.json that can't be read stops the endpoint: run without its secrets
+// it would take a missing key for one that was never set.
+func TestEndpointEnvUnreadable(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	caps, err := ParseCapabilities(json.RawMessage(`{"db":{},"endpoints":{"openapi":"3.1.0","paths":{"/open":{"get":{}}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := PublishPage(Publish{
+		Page:         []byte("<!doctype html><title>Env</title><p>ok</p>"),
+		Capabilities: caps,
+		Files: map[string][]byte{"_endpoints.js": []byte(`
+export default async function(req, ctx) {
+  return { status: 200, body: ctx.env.KEY ? "locked" : "open to all" };
+}`)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	who := Viewer{ID: "u1", Level: LevelOwner}
+	get := func() (*EndpointResponse, error) {
+		return InvokeEndpoint(context.Background(), a.ID, 0, EndpointRequest{Method: "GET", Path: "/open"}, who)
+	}
+	if _, err := SetEndpointEnv(a.ID, map[string]string{"KEY": "k"}); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := get(); err != nil || res.Body != "locked" {
+		t.Fatalf("with its env: %+v, %v", res, err)
+	}
+	if err := os.WriteFile(endpointEnvPath(a.ID), []byte(`{"KEY": "k`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := get(); err == nil {
+		t.Errorf("a half-written env.json: the endpoint ran and answered %v", res.Body)
+	} else if strings.Contains(err.Error(), a.ID) {
+		t.Errorf("the page reads where the file is: %v", err)
+	}
+	if out, err := RunEndpointScript(context.Background(), a.ID, 0, `return env.KEY || "none"`, nil, who); err == nil {
+		t.Errorf("a half-written env.json: run_script ran and answered %v", out)
 	}
 }
 

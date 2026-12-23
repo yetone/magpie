@@ -1721,8 +1721,11 @@ usemagpie.ai, so its visitors use it together
     Web Crypto (`crypto.randomUUID`/`getRandomValues`/`subtle.digest` & HMAC
     `sign`/`verify`), `URL`/`URLSearchParams`/`TextEncoder`/`TextDecoder`/`atob`/`btoa`,
     and SSRF-safe `fetch` restricted strictly to declared `capabilities.network.origins`
-    and verified public IPs (blocking loopback/private/link-local/CGNAT and
-    cross-origin redirects).
+    and public addresses: `internal/netguard`'s rule, as for the gateway's
+    image downloads, so an IPv4 address inside an IPv6 one (NAT64, 6to4,
+    Teredo) is refused too. A fake-IP resolver's answer (Clash's TUN) is
+    dialled; the same address written in the URL is not. Each redirect is
+    judged again. An `env.json` that can't be read fails the call.
   - `server` supports `baseSeq` Operational Transformation for concurrent text
     splices (local + Cloudflare ShareLive), plus `server.lazy`, `server.digest`,
     `server.capture`, and `server.follow`. Shared `rt/endpoints` adds query

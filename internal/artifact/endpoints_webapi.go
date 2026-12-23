@@ -14,12 +14,15 @@ import (
 	"hash"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/MoeForge/moejs"
+
+	"github.com/yetone/magpie/internal/netguard"
 )
 
 const (
@@ -33,51 +36,35 @@ const (
 // round-trips over loopback while keeping production SSRF protection strict.
 var endpointAllowLoopbackForTest atomic.Bool
 
-var extraForbiddenCIDRs = func() []*net.IPNet {
-	raw := []string{
-		"0.0.0.0/8",
-		"100.64.0.0/10",
-		"192.0.0.0/24",
-		"192.0.2.0/24",
-		"198.18.0.0/15",
-		"198.51.100.0/24",
-		"203.0.113.0/24",
-		"240.0.0.0/4",
-		"255.255.255.255/32",
-		"2001:db8::/32",
-	}
-	out := make([]*net.IPNet, 0, len(raw))
-	for _, s := range raw {
-		_, n, err := net.ParseCIDR(s)
-		if err == nil {
-			out = append(out, n)
-		}
-	}
-	return out
-}()
+// endpointAddrOK says an endpoint's fetch may connect to a: one on the open
+// internet (netguard.Public, the gateway's rule for a URL magpie didn't
+// choose). An IPv4 address inside an IPv6 one (NAT64, 6to4) is judged as
+// itself.
+func endpointAddrOK(a netip.Addr) bool {
+	a = a.Unmap()
+	return netguard.Public(a) || endpointAllowLoopbackForTest.Load() && a.IsLoopback()
+}
 
-// isForbiddenEndpointIP reports whether ip must never be contacted by an
-// untrusted artifact endpoint script (loopback, private, link-local/metadata,
-// CGNAT, multicast, reserved, or IPv4-mapped equivalents).
-func isForbiddenEndpointIP(ip net.IP) bool {
-	if ip == nil {
-		return true
-	}
-	if v4 := ip.To4(); v4 != nil {
-		ip = v4
-	}
-	if endpointAllowLoopbackForTest.Load() && ip.IsLoopback() {
-		return false
-	}
-	if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
-		return true
-	}
-	for _, cidr := range extraForbiddenCIDRs {
-		if cidr.Contains(ip) {
-			return true
+// endpointAddrs is the addresses to dial of what a name resolved to: an
+// error when any is not public. As for a provider's icon, a fake-IP
+// resolver's answer (netguard.FakeIP: Clash's TUN, Surge) is dialled, since
+// the TUN carries it to the host the name stands for, and the AAAA such a
+// resolver makes up beside it is left out.
+func endpointAddrs(host string, answers []netip.Addr) ([]netip.Addr, error) {
+	var out []netip.Addr
+	for _, a := range answers {
+		switch {
+		case endpointAddrOK(a) || netguard.FakeIP(a):
+			out = append(out, a)
+		case netguard.LoonPaired(a.Unmap(), answers) || netguard.FakePaired(a, answers):
+		default:
+			return nil, fmt.Errorf("%s is not on the public internet: an endpoint can't reach this computer or its network", host)
 		}
 	}
-	return false
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no IP addresses resolved for %s", host)
+	}
+	return out, nil
 }
 
 func normalizeOriginURL(u *url.URL) string {
@@ -160,8 +147,8 @@ func newEndpointFetchClient(allowedOrigins []string) (*http.Client, func(*http.R
 		if !allowed[orig] {
 			return fmt.Errorf("origin %s is not declared in capabilities.network.origins", orig)
 		}
-		if ip := net.ParseIP(req.URL.Hostname()); ip != nil && isForbiddenEndpointIP(ip) {
-			return fmt.Errorf("address %s is blocked by SSRF policy", ip.String())
+		if a, err := netip.ParseAddr(req.URL.Hostname()); err == nil && !endpointAddrOK(a) {
+			return fmt.Errorf("%s is not on the public internet: an endpoint can't reach this computer or its network", a)
 		}
 		return nil
 	}
@@ -172,21 +159,18 @@ func newEndpointFetchClient(allowedOrigins []string) (*http.Client, func(*http.R
 		if err != nil {
 			return nil, err
 		}
-		ips, err := net.DefaultResolver.LookupIPAddr(dctx, host)
+		// each answer is dialled by address, so nothing resolves twice
+		answers, err := net.DefaultResolver.LookupNetIP(dctx, "ip", host)
 		if err != nil {
 			return nil, err
 		}
-		if len(ips) == 0 {
-			return nil, fmt.Errorf("no IP addresses resolved for %s", host)
-		}
-		for _, ipa := range ips {
-			if isForbiddenEndpointIP(ipa.IP) {
-				return nil, fmt.Errorf("address %s is blocked by SSRF policy", ipa.IP.String())
-			}
+		addrs, err := endpointAddrs(host, answers)
+		if err != nil {
+			return nil, err
 		}
 		var lastErr error
-		for _, ipa := range ips {
-			c, derr := dialer.DialContext(dctx, network, net.JoinHostPort(ipa.IP.String(), port))
+		for _, a := range addrs {
+			c, derr := dialer.DialContext(dctx, network, net.JoinHostPort(a.Unmap().String(), port))
 			if derr == nil {
 				return c, nil
 			}
