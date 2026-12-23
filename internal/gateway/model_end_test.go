@@ -781,3 +781,20 @@ func TestCallVoicePassesOverAnEndedModel(t *testing.T) {
 		t.Errorf("with gpt-realtime alone, its day come: %q", got)
 	}
 }
+
+// Nor does it speak with a realtime model that only transcribes, reads aloud
+// or translates, though it comes first.
+func TestCallVoicePassesOverOneThatDoesNotTalk(t *testing.T) {
+	clockAt(t, "2026-12-24T12:00:00Z")
+	for _, id := range []string{"gpt-realtime-whisper", "gpt-realtime-translate", "qwen3-asr-flash-realtime", "qwen3-tts-flash-realtime",
+		"paraformer-realtime-v2", "elevenlabs/scribe-v2-realtime", "inworld/inworld-tts-2-realtime"} {
+		openAIHas(t, "gpt-6", id)
+		if got := callSpeaksWith(""); got != "" {
+			t.Errorf("a call speaks with %s", got)
+		}
+		openAIHas(t, "gpt-6", id, "gpt-realtime-2.1")
+		if got := callSpeaksWith(""); got != "openai/gpt-realtime-2.1" {
+			t.Errorf("after %s: a call speaks with %q, want gpt-realtime-2.1", id, got)
+		}
+	}
+}

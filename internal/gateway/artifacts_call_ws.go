@@ -24,6 +24,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/yetone/magpie/internal/artifact"
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -96,6 +97,11 @@ func isRealtimeVoiceModelID(id string) bool {
 	low := strings.ToLower(strings.TrimSpace(id))
 	return strings.Contains(low, "realtime")
 }
+
+// callNoTalk are realtime models that are none to talk with: they transcribe,
+// read aloud or translate what they are given (gpt-realtime-whisper,
+// qwen3-tts-flash-realtime, scribe-v2-realtime).
+var callNoTalk = lazyre.New(`(?i)whisper|transcri|translat|scribe|paraformer|gummy|cosyvoice|(^|[^a-z])(asr|tts|stt)($|[^a-z])`)
 
 func isGeminiLiveModelID(id string) bool {
 	low := strings.ToLower(strings.TrimSpace(id))
@@ -197,9 +203,9 @@ func (rs *realtimeSession) liveCounted() {
 }
 
 // callRealtimeTarget is the model a call's voice goes to: the one asked
-// for when it is a realtime one, or the first the user has that its vendor
-// still serves (provider.ModelEnded), that is on and that the caller may
-// use. Nil when there is none.
+// for when it is a realtime one, or the first the user has that talks
+// (callNoTalk), that its vendor still serves (provider.ModelEnded), that is
+// on and that the caller may use. Nil when there is none.
 func callRealtimeTarget(r *http.Request, requested string) *realtimeCallTarget {
 	in := sampleInner(r, nil)
 	who, held := keyHolds(in)
@@ -246,7 +252,7 @@ func callRealtimeTarget(r *http.Request, requested string) *realtimeCallTarget {
 	for _, p := range provider.All() {
 		for _, live := range []bool{false, true} {
 			for _, m := range p.Models {
-				if isGeminiLiveModelID(m) != live || p.ModelEnded(m) {
+				if isGeminiLiveModelID(m) != live || p.ModelEnded(m) || callNoTalk.MatchString(m) {
 					continue
 				}
 				if t := of(p, m); t != nil {
