@@ -323,10 +323,11 @@ func claudeRefusalNext(l savedLogin, doubted bool) string {
 
 // NoteClaudeSignInWorked clears a refusal not known to be one
 // (doubtClaudeLogin) of the Claude account user's credential version,
-// when a run on that credential went through: until then every request
-// on an account that works was refused as needing a new sign-in, up to
-// claudeRetryMost apart. own is a run of Claude Code's own sign-in, which
-// says nothing of user once Claude Code was moved off it.
+// when Anthropic answers a run on that credential, as the answer begins:
+// until then every request on an account that works was refused as needing
+// a new sign-in, up to claudeRetryMost apart. own is a run of Claude
+// Code's own sign-in, which says nothing of user once Claude Code was
+// moved off it.
 func NoteClaudeSignInWorked(user, version string, own bool) {
 	if version == "" || !claudeDoubtOf(user, version) {
 		return
@@ -349,8 +350,8 @@ func NoteClaudeSignInWorked(user, version string, own bool) {
 }
 
 // claudeDoubtOf says the Claude account user has a doubted refusal of
-// version, from the shared copy: asked after every turn that went
-// through, which is almost never one.
+// version, from the shared copy: asked of every message Anthropic answers
+// with, which is almost never one.
 func claudeDoubtOf(user, version string) bool {
 	loginsMu.Lock()
 	defer loginsMu.Unlock()

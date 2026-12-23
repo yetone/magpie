@@ -5549,6 +5549,16 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 	ownSearches := 0
 	begin := func(id, model string, u cliUsage) {
 		own, theirs, stopped, shown = map[int]bool{}, false, false, false
+		// Anthropic answers on the account's sign-in: a refusal it had
+		// that wasn't known to be one is none (provider/claude_auth.go),
+		// and is gone before the client hears of the answer. Cleared only
+		// at the turn's result, an account that served again was refused
+		// to every request made meanwhile: the result comes after the
+		// reply ends, and after a reply that calls the client's tools only
+		// once they are all answered, minutes on (#11012)
+		if user, own := ownerAccount(r.owned()); user != "" {
+			provider.NoteClaudeSignInWorked(user, r.loginVersion, own)
+		}
 		if inside || cut {
 			inside, cut, refused, syntheticRefusal, refusedDetails = false, false, false, false, nil
 			before, this = before.plus(this, false), Usage{}
@@ -5907,14 +5917,6 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 		}
 		if envelope.Type == "result" {
 			retell, answerAsked = false, false
-			if !envelope.IsError {
-				// a turn that went through on the account's sign-in: a
-				// refusal it had that wasn't known to be one is none
-				// (provider/claude_auth.go)
-				if user, own := ownerAccount(r.owned()); user != "" {
-					provider.NoteClaudeSignInWorked(user, r.loginVersion, own)
-				}
-			}
 			defer func() { refusedTill = time.Time{} }() // the next turn's is its own
 			silent, said := !begun, aside
 			begun, aside = false, ""
