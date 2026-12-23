@@ -656,7 +656,8 @@ off until switched on under Memory → Tidy up every night.
 
 - Due once a day from 03:00 local (`DreamHour`), never before the first
   03:00 after it was switched on (`Dreams`, `TestDreamsOnceANight`). `Keep`
-  runs it after the hourly distill run; Tidy now runs it at once. It
+  runs it after the hourly distill run, reading conversations on or off
+  (`TestKeepTidiesWithReadingOff`); Tidy now runs it at once. It
   shares distillation's model, run lock and `distill.json`.
 - What is sent: the code finds what may say the same thing and the
   model judges only that (#8815, ApocalypseYun). Before, each scope went

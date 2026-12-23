@@ -163,6 +163,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     }
   });
 
+  // the nightly tidy runs with reading off (memdistill's Keep): turning
+  // reading off leaves its switch on and in sight, with the model it asks
+  test(`${engine}: turning off Learn from conversations leaves the nightly tidy on, and shows it`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 980, height: 860 }, reducedMotion: "reduce" });
+    await page.addInitScript(() => localStorage.setItem("magpie.libTab", "memory"));
+    const sent = [], dist = { ...distill(), on: true, dream: true };
+    await page.route("**/*", server("en", memories(), sent, dist, semantic()));
+    await page.goto("http://magpie.test/");
+    await page.locator('button[data-view="library"]').click();
+    const learn = page.locator(`${view} .lib-memdistill`), tidy = page.locator(`${view} .lib-memdream`);
+    await learn.locator('button.lib-switch[aria-checked="true"]').click();
+    await learn.locator('button.lib-switch[aria-checked="false"]').waitFor();
+    assert.ok(await tidy.locator('button.lib-switch[aria-checked="true"]').isVisible(), "the tidy's switch is hidden or off");
+    assert.match(await tidy.locator(".lib-distmodel").textContent(), /Automatic · Small/);
+    assert.ok(await tidy.locator(".lib-dreamnow").isVisible());
+    assert.equal(sent.filter((x) => x.path === "/api/memory/dream").length, 0, "the tidy was switched too");
+    if (process.env.SHOTS) await page.locator(`${view} .lib-memcard`).screenshot({ path: path.join(process.env.SHOTS, `tidy-alone-${engine}.png`) });
+  });
+
   test(engine + ": the Library's Memory tab lists, searches, adds, edits, keeps and deletes memories", async (t) => {
     assert(["chromium", "webkit"].includes(engine), "BROWSER must be chromium or webkit");
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));

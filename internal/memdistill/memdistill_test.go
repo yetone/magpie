@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -594,6 +595,102 @@ func TestKeepOffAsksNoModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-asked // the round after, waited on and not timed
+}
+
+// The nightly tidy has a switch of its own: with reading conversations
+// off, a tidy that is due runs, on the model picked or the automatic one,
+// and nothing of the reading does. No session is listed or read, nothing
+// is marked read, no cursor moves and nothing is saved from one.
+func TestKeepTidiesWithReadingOff(t *testing.T) {
+	for _, c := range []struct{ name, picked, asks string }{
+		{"no model picked", "", "a/m"},
+		{"a model picked", "p/q", "p/q"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			sb := newSandbox(t)
+			sb.session("s1", time.Hour, "I always use pnpm here")
+			var looked atomic.Int32
+			listed, opened := list, read
+			list = func() []sessions.Session { looked.Add(1); return listed() }
+			read = func(s sessions.Session) (sessions.Transcript, error) { looked.Add(1); return opened(s) }
+			at := sb.at.Add(-time.Hour)
+			src := []memory.Source{{Agent: "codex", Session: "c1"}}
+			if n, err := memory.Import([]*memory.Memory{
+				{ID: "m_a", Text: "Deploys go out on Fridays", Kind: memory.Fact, Scope: memory.Global, Origin: memory.FromAgent, Status: memory.Active, Created: at, Updated: at, Sources: src},
+				{ID: "m_b", Text: "Deploys go out on a Friday", Kind: memory.Fact, Scope: memory.Global, Origin: memory.FromAgent, Status: memory.Active, Created: at, Updated: at, Sources: src},
+			}, nil); n != 2 || err != nil {
+				t.Fatal(n, err)
+			}
+			// both switched on two days ago, which each does for itself
+			// alone, then reading off: the tidy stays on, and what was
+			// read stays as it was
+			was, today := sb.at.Add(-72*time.Hour), sb.at
+			sb.at = today.Add(-48 * time.Hour)
+			on(t, c.picked)
+			if st, err := Load(); err != nil || st.Dream {
+				t.Fatalf("reading switched the tidy on: %+v %v", st, err)
+			}
+			if _, err := SetDream(true); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := change(func(s *State) {
+				s.Done, s.Cursors = map[string]time.Time{"codex/s0": was}, map[string]Cursor{"codex/s0": {N: 3, Sum: "x", At: was}}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if st, err := Set(false, c.picked); err != nil || st.On || !st.Dream {
+				t.Fatalf("reading off, the tidy still on: %+v %v", st, err)
+			}
+			sb.at = today
+			before, err := Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			asked := make(chan [2]string, 40)
+			done := make(chan struct{})
+			t.Cleanup(func() { cancel(); <-done })
+			rounds := make(chan struct{})
+			go func() {
+				defer close(done)
+				Keep(ctx, time.Millisecond, time.Millisecond, func() string { return "a/m" },
+					func(_ context.Context, model, _, system, _ string) (string, error) {
+						asked <- [2]string{model, system}
+						return `{"merge":[],"stale":[]}`, nil
+					}, func() bool {
+						select {
+						case rounds <- struct{}{}:
+						case <-ctx.Done():
+						}
+						return true
+					})
+			}()
+			// a round begins once the one before it is over: twenty, counted
+			for range 20 {
+				<-rounds
+			}
+			if n := len(asked); n != 1 {
+				t.Fatalf("asked %d times, want the one tidy that was due", n)
+			}
+			if got := <-asked; got != [2]string{c.asks, dreamPrompt} {
+				t.Fatalf("asked %s with %.60q, want the tidy on %s", got[0], got[1], c.asks)
+			}
+			st, err := Load()
+			if err != nil || !st.Dreamt.Equal(sb.at) {
+				t.Fatalf("not tidied: %+v %v", st, err)
+			}
+			if n := looked.Load(); n != 0 {
+				t.Fatalf("sessions listed or read %d times with reading off", n)
+			}
+			if st.On || !st.Last.IsZero() || st.Read+st.Added+st.Left != 0 || st.Error != "" ||
+				!reflect.DeepEqual(st.Done, before.Done) || !reflect.DeepEqual(st.Cursors, before.Cursors) {
+				t.Fatalf("the tidy moved the reading's record: %+v, was %+v", st, before)
+			}
+			if ms := memories(t); len(ms) != 2 {
+				t.Fatalf("%d memories, want the two there were", len(ms))
+			}
+		})
+	}
 }
 
 // A magpie that doesn't serve the gateway (the app beside the service,

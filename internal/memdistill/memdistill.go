@@ -1325,15 +1325,15 @@ func Keep(ctx context.Context, first, interval time.Duration, auto func() string
 				log.Printf("memory: %d memories found in what a program wrote, tagged %q", n, memory.Automated)
 			}
 		}
-		// switched off (the default): nothing to read, nor a model to
-		// ask. auto picks one from every provider's models, and that
+		// reading switched off (the default): nothing to read, nor a model
+		// to ask. auto picks one from every provider's models, and that
 		// loaded the whole catalog (3.6 MB) for a run that read nothing
-		if st, err := Load(); err == nil && !st.On {
-			continue
+		if st, err := Load(); err != nil || st.On {
+			if _, err := Run(ctx, auto(), complete); err != nil && !errors.Is(err, ErrRunning) {
+				log.Println("memory: reading conversations:", err) // and in the Memory tab
+			}
 		}
-		if _, err := Run(ctx, auto(), complete); err != nil && !errors.Is(err, ErrRunning) {
-			log.Println("memory: reading conversations:", err) // and in the Memory tab
-		}
+		// the tidy has a switch of its own, reading on or off
 		if st, err := Load(); err == nil && Dreams(st, now()) {
 			if _, err := Dream(ctx, auto(), complete); err != nil && !errors.Is(err, ErrRunning) {
 				log.Println("memory: tidying:", err)
