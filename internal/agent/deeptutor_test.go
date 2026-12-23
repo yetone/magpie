@@ -373,6 +373,71 @@ func TestDeepTutorNoticeNamesMagpiesEmbeddings(t *testing.T) {
 	}
 }
 
+// Another model picked in magpie changes that model in DeepTutor and
+// nothing else of magpie's provider there: the list DeepTutor fetched from
+// it, without which its Models pages don't offer it, the services the user
+// set it to be used for, a model they added under it and its name stay.
+// What DeepTutor kept of the model before goes with that model.
+func TestDeepTutorModelChangeKeepsTheProvider(t *testing.T) {
+	home, path := deeptutorSandbox(t, deeptutorUser)
+	a := deeptutorAgent(home)
+	if err := a.Pick("model", "relay/glm-4.6"); err != nil {
+		t.Fatal(err)
+	}
+	const at = "services.llm.profiles.2."
+	theirs := map[string]string{
+		"name":              `"My magpie"`,
+		"extra_headers":     `{"X-Team":"a"}`,
+		"discovery":         `{"status":"connected","models":[{"id":"relay/glm-4.6"},{"id":"relay/bge-m3","services":["embedding"]}],"capabilities":[{"category":"embedding","evidence":"metadata"}]}`,
+		"service_overrides": `{"tts":{"enabled":false},"search":{"enabled":true,"binding":"tavily","base_url":"https://mine.example/search"}}`,
+		"models":            `[{"id":"mine","name":"Mine","model":"relay/qwen3"},{"id":"llm-model-magpie","name":"relay/glm-4.6","model":"relay/glm-4.6","context_window":"200000"}]`,
+	}
+	var set []edit.KV
+	for k, v := range theirs {
+		set = append(set, edit.KV{Path: at + k, Value: json.RawMessage(v)})
+	}
+	// and what is magpie's to set right again
+	set = append(set, edit.KV{Path: at + "api_key", Value: "sk-other"}, edit.KV{Path: at + "wire_api", Value: "responses"}, edit.KV{Path: at + "provider_only", Value: true})
+	if err := edit.SetJSON(path, set...); err != nil {
+		t.Fatal(err)
+	}
+	same := func(a, b string) bool { return gjson.Get(a, "@ugly").Raw == gjson.Get(b, "@ugly").Raw }
+	theirs["models"] = strings.Replace(theirs["models"], `"name":"relay/glm-4.6","model":"relay/glm-4.6","context_window":"200000"`, `"name":"relay/kimi-k3","model":"relay/kimi-k3"`, 1)
+	for range 2 { // the same model picked again changes nothing
+		if err := a.Pick("model", "relay/kimi-k3"); err != nil {
+			t.Fatal(err)
+		}
+		got := gjson.Get(mustRead(t, path), strings.TrimSuffix(at, "."))
+		for k, v := range theirs {
+			if !same(got.Get(k).Raw, v) {
+				t.Fatalf("%s is now %s, not %s", k, got.Get(k).Raw, v)
+			}
+		}
+		if got.Get("api_key").String() != agentKeyAt(deeptutorID, gateway.URL()) || got.Get("wire_api").String() != "chat_completions" || got.Get("provider_only").Bool() {
+			t.Fatalf("magpie's own fields: %s", got.Raw)
+		}
+		if a.Field("model").Get() != "relay/kimi-k3" || !a.Wired() {
+			t.Fatalf("model %q, wired %v", a.Field("model").Get(), a.Wired())
+		}
+	}
+	// magpie's own model removed there: back, before the user's
+	if err := edit.SetJSON(path, edit.KV{Path: at + "models", Value: json.RawMessage(`[{"id":"mine","name":"Mine","model":"relay/qwen3"}]`)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Pick("model", "relay/glm-4.6"); err != nil {
+		t.Fatal(err)
+	}
+	if got := gjson.Get(mustRead(t, path), at+"models").Raw; !same(got, `[{"id":"llm-model-magpie","name":"relay/glm-4.6","model":"relay/glm-4.6"},{"id":"mine","name":"Mine","model":"relay/qwen3"}]`) {
+		t.Fatalf("models %s", got)
+	}
+	if err := a.Disconnect(); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustRead(t, path); !jsonSame(t, gjson.Get(got, "services.llm").Raw, gjson.Get(deeptutorUser, "services.llm").Raw) {
+		t.Fatalf("after Disconnect:\n%s", got)
+	}
+}
+
 // Before Open DeepTutor first ran there is no catalog: magpie asks for
 // one run rather than make a file DeepTutor would merge its defaults
 // into. A catalog magpie can't read is left alone, never written over.

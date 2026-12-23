@@ -269,6 +269,47 @@ func deeptutorEntryFor(gw, model string) deeptutorEntry {
 	}
 }
 
+// deeptutorKept is what changes to make have, magpie's profile at path at,
+// one for entry again: the address, the key, the formats and magpie's own
+// model of it. What the user or DeepTutor added stays: the services it is
+// set to be used for (service_overrides), the list DeepTutor fetched from
+// it (discovery), without which its Models pages don't offer the provider,
+// further models, headers, a name of the user's.
+func deeptutorKept(at string, have gjson.Result, entry deeptutorEntry) []edit.KV {
+	var set []edit.KV
+	for _, f := range []struct{ key, val string }{
+		{"binding", entry.Binding}, {"base_url", entry.BaseURL}, {"api_key", entry.APIKey},
+		{"api_format", entry.APIFormat}, {"wire_api", entry.WireAPI},
+	} {
+		if r := have.Get(f.key); r.Type != gjson.String || r.String() != f.val {
+			set = append(set, edit.KV{Path: at + "." + f.key, Value: f.val})
+		}
+	}
+	// a profile whose last model was removed in DeepTutor is kept as a
+	// provider for the other services, which is no chat model's
+	if have.Get("provider_only").Bool() {
+		set = append(set, edit.KV{Path: at + ".provider_only", Value: false})
+	}
+	own := entry.Models[0]
+	ms := have.Get("models").Array()
+	for i, m := range ms {
+		if m.Get("id").String() != own.ID {
+			continue
+		}
+		// another model's: what DeepTutor keeps of the old one (its context
+		// window) isn't this one's
+		if m.Get("model").String() != own.Model {
+			set = append(set, edit.KV{Path: fmt.Sprintf("%s.models.%d", at, i), Value: own})
+		}
+		return set
+	}
+	list := []any{own}
+	for _, m := range ms {
+		list = append(list, json.RawMessage(m.Raw))
+	}
+	return append(set, edit.KV{Path: at + ".models", Value: list})
+}
+
 // deeptutorWithout is the profiles with the one at i left out, each
 // other one as it was written.
 func deeptutorWithout(ps []gjson.Result, i int) json.RawMessage {
@@ -357,7 +398,7 @@ func deeptutor(home, cfg string) *Agent {
 			{Path: "services.llm.active_model_id", Value: deeptutorModel},
 		}
 		if i, ps := deeptutorOurs(root); i >= 0 {
-			set = append(set, edit.KV{Path: fmt.Sprintf("services.llm.profiles.%d", i), Value: entry})
+			set = append(set, deeptutorKept(fmt.Sprintf("services.llm.profiles.%d", i), ps[i], entry)...)
 		} else {
 			list := make([]any, 0, len(ps)+1)
 			for _, p := range ps {
