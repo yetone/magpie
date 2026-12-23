@@ -38,7 +38,6 @@ package agent
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -121,11 +120,8 @@ type vibeConf struct {
 // one that doesn't parse is an error, never taken as empty.
 func vibeRead(path string) (vibeConf, error) {
 	var c vibeConf
-	b, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return c, nil
-	}
-	if err != nil {
+	b, err := edit.Read(path)
+	if err != nil || b == nil {
 		return c, err
 	}
 	if err := edit.UnmarshalTOML(b, &c); err != nil {
@@ -235,16 +231,18 @@ func vibeAt(at place) *Agent {
 		c, _ := vibeRead(path)
 		return c.ActiveModel
 	}
-	setPick := func(v string) error {
+	// setPick, wire and unwire are each some of one change's edits of file,
+	// the config in edit.Once
+	setPick := func(file, v string) error {
 		if v == "" {
-			return edit.DelTOMLTop(path, "active_model")
+			return edit.DelTOMLTop(file, "active_model")
 		}
-		return edit.SetTOMLTop(path, edit.KV{Path: "active_model", Value: v})
+		return edit.SetTOMLTop(file, edit.KV{Path: "active_model", Value: v})
 	}
-	// wire writes magpie's provider and models; it writes nothing when the
-	// file has them all already
-	wire := func() error {
-		c, err := vibeRead(path)
+	// wire puts magpie's provider and models in file; it changes nothing
+	// when the file has them all already
+	wire := func(file string) error {
+		c, err := vibeRead(file)
 		if err != nil {
 			return err
 		}
@@ -255,39 +253,33 @@ func vibeAt(at place) *Agent {
 				have = append(have, m)
 			}
 		}
-		if err := edit.SetTOMLArrayTables(path, "providers", "name", magpieID, []string{vibeProviderBlock(at.v1(), key())}); err != nil {
+		if err := edit.SetTOMLArrayTables(file, "providers", "name", magpieID, []string{vibeProviderBlock(at.v1(), key())}); err != nil {
 			return err
 		}
 		if vibeSame(have, want) {
 			return nil
 		}
-		return edit.SetTOMLArrayTables(path, "models", "provider", magpieID, vibeBlocks(want))
+		return edit.SetTOMLArrayTables(file, "models", "provider", magpieID, vibeBlocks(want))
 	}
-	unwire := func(own string) error {
-		c, err := vibeRead(path)
+	unwire := func(file string, then func(func()), own string) error {
+		c, err := vibeRead(file)
 		if err != nil {
 			return err
 		}
-		if ours(c) {
-			was := unstash(keyPick)
-			if own != "" {
-				was = own
-			}
-			if err := setPick(was); err != nil {
+		was := stashShared()[keyPick]
+		then(func() { forget(keyPick) })
+		if own != "" {
+			was = own
+		}
+		if ours(c) || own != "" {
+			if err := setPick(file, was); err != nil {
 				return err
 			}
-		} else {
-			forget(keyPick)
-			if own != "" {
-				if err := setPick(own); err != nil {
-					return err
-				}
-			}
 		}
-		if err := edit.SetTOMLArrayTables(path, "models", "provider", magpieID, nil); err != nil {
+		if err := edit.SetTOMLArrayTables(file, "models", "provider", magpieID, nil); err != nil {
 			return err
 		}
-		return edit.SetTOMLArrayTables(path, "providers", "name", magpieID, nil)
+		return edit.SetTOMLArrayTables(file, "providers", "name", magpieID, nil)
 	}
 	return atomic(&Agent{
 		ID: vibeID, Name: "Mistral Vibe", Icon: "mistral-color", Aliases: []string{"mistral-vibe"},
@@ -320,7 +312,7 @@ func vibeAt(at place) *Agent {
 			if !slices.ContainsFunc(c.Models, vibeMine) {
 				return nil
 			}
-			return wire()
+			return edit.Once(path, wire)
 		},
 		Check: func() string {
 			c, err := vibeRead(path)
@@ -361,15 +353,17 @@ func vibeAt(at place) *Agent {
 					if !ours(c) {
 						stash(map[string]string{keyPick: c.ActiveModel})
 					}
-					if err := wire(); err != nil {
-						return err
-					}
-					return setPick(v)
+					return edit.Once(path, func(file string) error {
+						if err := wire(file); err != nil {
+							return err
+						}
+						return setPick(file, v)
+					})
 				}
 				if slices.ContainsFunc(c.Models, vibeMine) || ours(c) {
-					return unwire(v)
+					return onceThen(path, func(file string, then func(func())) error { return unwire(file, then, v) })
 				}
-				return setPick(v)
+				return setPick(path, v)
 			},
 			Options: func(cur map[string]string) []Option {
 				return withVia(vibeOwn(path, keyPick, cur["model"]), "vibe", magpieID+"/")

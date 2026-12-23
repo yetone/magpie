@@ -48,7 +48,6 @@ var severalWrites = []string{
 	"reasonix",
 	"stepcode",
 	"t3code",
-	"vibe",
 	"zed",
 }
 
