@@ -76,8 +76,9 @@ type Options struct {
 	// is its own to keep. It holds up that channel alone.
 	Message func(Message) (on, back []byte)
 	// Live says whether the session may go on; nil is always. It is asked
-	// every Look, 0 for 5s.
-	Live func() bool
+	// every Look, 0 for 5s. Of one that may not, last is a message the
+	// client is told before it ends, nil for none.
+	Live func() (last []byte, on bool)
 	Look time.Duration
 	// Ended is told once, when a session Answer started is over.
 	Ended func(Stats)
@@ -560,7 +561,8 @@ func (b *Bridge) failed(f *far, err error) {
 // watch ends the session once it may not go on.
 func (b *Bridge) watch() {
 	for b.o.Live != nil && pause(b.ctx, cmp.Or(b.o.Look, 5*time.Second)) {
-		if !b.o.Live() {
+		if last, on := b.o.Live(); !on {
+			b.channels.say(last)
 			b.end(nil, "it may no longer go on")
 			return
 		}

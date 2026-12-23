@@ -74,6 +74,7 @@ async function loadGatewayKeys() {
     gatewayAccountNames = out.accountNames || gatewayAccountNames;
     gatewayAccountGroups = out.accountGroups || gatewayAccountGroups;
     gatewayUsageHidden = !!out.usageHidden;
+    gatewaySkydiveOn = !!out.skydive;
     gatewayKeysErr = "";
     renderGatewayKeys();
     if (view === "gateway" && providers) selectConnectKey(connectKeyID);
@@ -277,7 +278,7 @@ function renderGatewayKeys() {
     tick.onclick = () => gatewayKeyAction(k.off ? "on-key" : "off-key", { key: k.id });
     // the copy sits by the key it copies (the owner: stranded among the
     // badges it read as nobody's); Rotate and Remove wait in the row's menu
-    row.append(tick, gatewayRename(k), el("span", "plan mono", k.masked), copyCallerKeyBtn(k), el("span", "grow"), ...gatewayGroupBadge(k), ...(k.browser ? [gatewayBrowserTag()] : k.readOnly ? [gatewayReadOnlyTag()] : k.admin && gatewayKeyCanAdmin(k) ? [gatewayAdminTag(k)] : []), ...(k.memory && gatewayKeyCanAdmin(k) ? [gatewayMemoryTag()] : []), ...(k.library && gatewayKeyCanAdmin(k) ? [gatewayLibraryTag(k)] : []), gatewayModelsBadge(k), ...gatewayKeptOutBadge(k), ...gatewayMCPBadge(k), gatewayQuotasBadge(k), ...(k.browser || k.readOnly ? [] : [gatewayConcurrencyBadge(k), ...gatewaySessionsBadge(k), gatewayTierBadge(k), gatewayRoutingBadge(k), gatewayRedactBadge(k)]), gatewayLimitBadge(k), gatewayKeyMore(k));
+    row.append(tick, gatewayRename(k), el("span", "plan mono", k.masked), copyCallerKeyBtn(k), el("span", "grow"), ...gatewayGroupBadge(k), ...(k.browser ? [gatewayBrowserTag()] : k.readOnly ? [gatewayReadOnlyTag()] : k.admin && gatewayKeyCanAdmin(k) ? [gatewayAdminTag(k)] : []), ...(k.memory && gatewayKeyCanAdmin(k) ? [gatewayMemoryTag()] : []), ...(k.library && gatewayKeyCanAdmin(k) ? [gatewayLibraryTag(k)] : []), gatewayModelsBadge(k), ...gatewayKeptOutBadge(k), ...gatewayMCPBadge(k), gatewayQuotasBadge(k), ...(k.browser || k.readOnly ? [] : [gatewayConcurrencyBadge(k), ...gatewaySessionsBadge(k), ...gatewaySkydiveBadge(k), gatewayTierBadge(k), gatewayRoutingBadge(k), gatewayRedactBadge(k)]), gatewayLimitBadge(k), gatewayKeyMore(k));
     const under = gatewayLimit?.id === k.id ? [gatewayLimitEditor(k)] : [...keyUsed(k).map((u) => gatewayLimitLine(k, u)), ...(gatewayUsageHidden ? [] : gatewaySpendLine(k))];
     if (under.length) row.classList.add("with-limit"), row.append(...under);
     list.append(row);
@@ -445,6 +446,7 @@ function gatewayKeyCanAdmin(k) {
 function gatewayAdvanced(k, anchor) {
   openRowMenu(anchor, [
     ...(!gatewayKeyCanList(k) ? [] : [{ name: "Models listed", icon: LIST_GLYPH, run: () => gatewayKindsPick(k, anchor) }]),
+    ...(k.browser || k.readOnly || !(gatewaySkydiveOn || k.skydiveMinutes) ? [] : [{ name: "Skydive", icon: SKYDIVE_GLYPH, run: () => gatewaySkydivePick(k, anchor) }]),
     ...(gatewayKeyCanAdmin(k) ? [{ name: "Management API", icon: ADVANCED_GLYPH, run: () => gatewayAdminPick(k, anchor) }] : []),
     ...(gatewayKeyCanAdmin(k) ? [{ name: "Library API", icon: LIBRARY_GLYPH, run: () => gatewayLibraryPick(k, anchor) }] : []),
     { name: "Magpie Memory", icon: MEMORY_GLYPH, run: () => gatewayMemoryPick(k, anchor), off: !gatewayKeyCanAdmin(k), why: gatewayMemoryWhyNot(k) },
@@ -1290,6 +1292,75 @@ function gatewaySessionsPick(k, anchor) {
     }
     if (v !== own) gatewaySessionsSet(k, v);
   }, "Sessions at once", "sess-menu");
+}
+
+// a key's minutes of Skydive a day, which its sessions share and are ended
+// by: ChatGPT doesn't say what one spends, so a key with a limit of tokens
+// or cost has no Skydive until it is given some. Seldom set, so under
+// Advanced, and its badge shows once it is
+const SKYDIVE_GLYPH = "M8 13.5V9M2.5 7.5a5.5 5.5 0 0 1 11 0zM2.5 7.5 8 13.5l5.5-6";
+const SKYDIVE_MINUTES = [15, 30, 60, 120, 240];
+let gatewaySkydiveOn = false, gatewaySkydiveTyping = null;
+function gatewaySkydiveBadge(k) {
+  const own = k.skydiveMinutes || 0;
+  if (gatewaySkydiveTyping === k.id) {
+    // Other…: a number of the user's own, where the badge goes
+    const i = input(own ? String(own) : "", "1–1440", "text");
+    i.className = "rename-in alane-in key-sessions-in";
+    i.inputMode = "numeric";
+    i.setAttribute("aria-label", t("Skydive minutes a day"));
+    let done = false;
+    const finish = (save) => {
+      if (done) return;
+      done = true;
+      gatewaySkydiveTyping = null;
+      const s = i.value.trim();
+      const v = /^\d+$/.test(s) && +s <= 1440 ? +s : null;
+      if (save && s && v == null) { status(t("Skydive a day: a whole number of minutes from 0 to 1440"), "err"); return renderGatewayKeys(); }
+      if (save && s && v !== own) gatewaySkydiveSet(k, v);
+      else renderGatewayKeys();
+    };
+    i.onkeydown = boxKeys(finish);
+    i.onblur = () => finish(true);
+    requestAnimationFrame(() => i.isConnected && i.focus({ preventScroll: true }));
+    return [i];
+  }
+  if (!own) return [];
+  const b = el("button", "amodels key-sessions key-skydive set");
+  b.type = "button";
+  b.textContent = t("Skydive {n} min a day", { n: own });
+  b.title = k.skydiveUsed == null ? "" : t("{n} min used today", { n: Math.floor(k.skydiveUsed / 60) });
+  b.setAttribute("aria-label", t("Skydive minutes a day"));
+  b.setAttribute("aria-haspopup", "menu");
+  b.setAttribute("aria-expanded", "false");
+  b.onclick = (e) => {
+    e.stopPropagation();
+    if (b.classList.contains("open")) return closeProtoMenu();
+    gatewaySkydivePick(k, b);
+  };
+  return [b];
+}
+async function gatewaySkydiveSet(k, v) {
+  const out = await gatewayKeyAction("skydive-key", { key: k.id, skydiveMinutes: v });
+  if (out) status(v ? t("{who}: {n} min of Skydive a day", { who: k.name, n: v }) : gatewaySkydiveNone(k) ? t("{who}: no Skydive", { who: k.name }) : t("{who}: no limit on Skydive", { who: k.name }), "ok");
+}
+// gatewaySkydiveNone: no minutes is no Skydive at all, not no limit
+function gatewaySkydiveNone(k) {
+  return !!(k.limit || k.moreLimits?.length);
+}
+function gatewaySkydivePick(k, anchor) {
+  const own = k.skydiveMinutes || 0;
+  const nums = !own || SKYDIVE_MINUTES.includes(own) ? SKYDIVE_MINUTES : [...SKYDIVE_MINUTES, own].sort((x, y) => x - y);
+  const opts = [gatewaySkydiveNone(k) ? { v: 0, name: "No Skydive", note: "This key's limit can't count what Skydive uses" } : { v: 0, name: "No limit", note: "" },
+    ...nums.map((n) => ({ v: n, name: t("{n} min", { n }), note: "", literalName: true })),
+    { v: -1, name: "Other…", note: "Up to 1440 minutes" }];
+  openProtoMenu(anchor, opts, own, (v) => {
+    if (v === -1) {
+      gatewaySkydiveTyping = k.id;
+      return renderGatewayKeys();
+    }
+    if (v !== own) gatewaySkydiveSet(k, v);
+  }, "Skydive minutes a day", "sess-menu");
 }
 
 // A key's group (Firefox on Discord: a key for each person, set up once):

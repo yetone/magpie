@@ -29,7 +29,6 @@ import (
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/provider"
-	"github.com/yetone/magpie/internal/settings"
 	skyrelay "github.com/yetone/magpie/internal/skydive/relay"
 )
 
@@ -190,11 +189,22 @@ func skydiveDoors(r *http.Request) (skyrelay.Options, bool) {
 	}, true
 }
 
-// skydiveLive says whether r's session may go on: Skydive is on, and its
-// key may still be used.
+// skydiveLive says whether r's session, carried sealed, may go on: what may
+// (skydiveMay), but for one of a key that has been given a time since,
+// which isn't counted here.
 func skydiveLive(r *http.Request) func() bool {
 	who := access.Caller(r.Context())
-	return func() bool { return settings.Shared().Skydive && (who.KeyID == "" || access.Current(who)) }
+	return func() bool {
+		if _, why := skydiveMay(who); why != "" {
+			return false
+		}
+		now, ok := access.Lately(who)
+		if !ok {
+			return true // no key's
+		}
+		t, err := access.SkydiveLeft(now)
+		return t == nil && err == nil
+	}
 }
 
 // skydiveGoesOut is how r's session on c's account goes out: over TCP

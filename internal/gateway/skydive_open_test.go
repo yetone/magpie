@@ -15,6 +15,7 @@ import (
 	"github.com/pion/webrtc/v4"
 	"github.com/tidwall/gjson"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/maskrec"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
@@ -460,11 +461,13 @@ func TestSkydiveOutOfReach(t *testing.T) {
 	far, _ := skydiveChatGPT(t, nil)
 	_, offer := skydiveOffered(t, "")
 	p, _, _ := provider.Resolve("codex/sd-fast")
+	who := access.Identity{}
 	try := func(remote string) *skydiveTry {
 		t.Helper()
 		r := httptest.NewRequest("POST", "/realtime/sd", nil)
 		r.RemoteAddr = remote
 		r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, net.Addr(&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3425})))
+		r = r.WithContext(access.WithIdentity(r.Context(), who))
 		got, err := s.skydives.begin(r, nil, candidate{p: p, model: "sd-fast"}, []byte(offer))
 		if err != nil {
 			t.Fatal(err)
@@ -516,6 +519,11 @@ func TestSkydiveOutOfReach(t *testing.T) {
 		}
 	}
 	s.skydives.heard(a, false)
+	who = access.Identity{KeyID: "a", KeyName: "Team", SkydiveMinutes: 30}
+	if try("192.0.2.9:5000").bridge == nil {
+		t.Error("one whose time is to be counted goes uncounted")
+	}
+	who = access.Identity{}
 	if err := settings.Save(settings.Settings{Redact: true, Skydive: true}); err != nil {
 		t.Fatal(err)
 	}

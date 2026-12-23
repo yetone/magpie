@@ -6258,8 +6258,10 @@ side's far end and so has what they say in the clear. What follows:
   computer's own, `KeepOwn`), and a settings file that can't be read is off:
   403, and nothing is sent (`TestSkydiveOffAsksNobody`).
 - A gateway key with a limit is refused with why, since ChatGPT doesn't say
-  what a session uses, and so is one whose requests are set to be masked,
-  since the picture can't be (`skydiveBarred`, its issuer's too). So are one
+  what a session uses, unless it is given
+  [Skydive minutes a day](#a-keys-skydive-minutes), and so is one whose
+  requests are set to be masked, since the picture can't be (`skydiveBarred`,
+  its issuer's too). So are one
   held to other models or accounts, as on every route (`TestSkydiveKeys`). Any
   other model the offer of a key held to some names is taken out of it (`heldBody`,
   `TestSkydiveHeldKeyNamesNoOtherModel`).
@@ -6337,6 +6339,44 @@ on this computer without a key, the user's own client, is told in that header
 which account answered, so it can show that account's allowance while the
 session lasts; a key's caller isn't.
 
+### A key's Skydive minutes
+
+ChatGPT doesn't say what a session spends, so what a gateway key is held to is
+time: `access.Key.SkydiveMinutes`, how many minutes a day all its sessions go
+on together, 0 to 1440 (`MaxSkydiveMinutes`). It is set by the `skydive-key`
+action, by the key row's menu under Advanced or its badge, and by
+`magpie gateway-key skydive <id> [<minutes>|off]`.
+
+| The key has | Its sessions |
+| --- | --- |
+| Neither minutes nor a limit | Go on as long as they like |
+| A limit, and no minutes | Are refused with 403 (`skydiveBarred`) |
+| Minutes, with a limit or without | Go on till the minutes are used up. A new one is then refused with 429 and a `Retry-After` to the day's end (`skydiveSpent`) |
+
+- Each of the key and its issuer is held so, and a session counts on both.
+- `goesOn` ([`skydive_time.go`](../../internal/gateway/skydive_time.go)) counts
+  while the session goes on, from the client's first packet, every 5s
+  (`skydiveLook`), and ends it once the time is used up. So one may go on 5s
+  past it. Two at once count twice.
+- The client is told first, with an `error` of the type `magpie` and the code
+  `rate_limit_exceeded` (`TestSkydiveMinutesUsedUp`). It is told as well when
+  Skydive is turned off, or its key is removed or given a limit, while the
+  session goes on (`TestSkydiveKeySetMeanwhile`).
+- Every key's time is counted, with minutes set or not, so one given some later
+  in the day has used what it has (`TestSkydiveIsCounted`).
+- The count is in `skydive-time.json`
+  ([`skydive_time.go`](../../internal/access/skydive_time.go)), written each
+  minute and at a session's end, so a restart gives no time back
+  (`TestSkydiveTimeIsSaved`). A file that can't be read is an error and never
+  no time used: a session is refused with 503, and the file is left as it is
+  (`TestSkydiveTimeUnread`).
+- `GET /v1/magpie/limit` has `skydive` and `issuerSkydive`, each with its
+  `minutes` and `usedSeconds`.
+
+Tests: `internal/access/skydive_time_test.go`,
+`internal/gateway/skydive_time_test.go`, `TestGatewayKeySkydiveCLI`,
+`gateway-key-skydive.test.cjs`.
+
 ### What a Skydive session is carried by
 
 The gateway is the far end of both sides
@@ -6376,6 +6416,9 @@ what. So go:
 
 With masking on, none of these is carried sealed: the last is tried again, and
 the others are refused with 403 (`TestSkydiveCantBeRead`).
+
+Nor is one of a key held to minutes a day, which are counted while the gateway
+reads the session: 403 for all three.
 
 An account can't be changed under a session that runs. What the client is told,
 in either way:

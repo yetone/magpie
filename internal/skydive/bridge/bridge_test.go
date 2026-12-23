@@ -505,12 +505,19 @@ func TestEnds(t *testing.T) {
 	t.Run("it may not go on", func(t *testing.T) {
 		var mu sync.Mutex
 		live := true
-		s := start(t, how{o: Options{Look: 20 * time.Millisecond, Live: func() bool { mu.Lock(); defer mu.Unlock(); return live }}})
+		s := start(t, how{o: Options{Look: 20 * time.Millisecond, Live: func() ([]byte, bool) {
+			mu.Lock()
+			defer mu.Unlock()
+			return []byte("time is up"), live
+		}}})
 		s.words(t)
 		none(t, s.ended, "an end")
 		mu.Lock()
 		live = false
 		mu.Unlock()
+		if m := take(t, s.atClient, "why"); string(m.Data) != "time is up" {
+			t.Fatalf("got %q", m.Data)
+		}
 		if st := take(t, s.ended, "the end"); st.Why != "it may no longer go on" {
 			t.Fatalf("got %+v", st)
 		}

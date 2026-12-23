@@ -146,6 +146,18 @@ func (b *Bridge) tell(ch *channel, up bool) {
 	}
 }
 
+// say tells the client msg on each channel, as if ChatGPT had.
+func (c *channels) say(msg []byte) {
+	if len(msg) == 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, ch := range c.on {
+		_, _ = ch.client.WriteSCTP(msg, sctp.PayloadTypeWebRTCString)
+	}
+}
+
 func (ch *channel) name() string {
 	ch.mu.Lock()
 	defer ch.mu.Unlock()

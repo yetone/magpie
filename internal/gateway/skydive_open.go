@@ -23,6 +23,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/gwmw"
 	skybridge "github.com/yetone/magpie/internal/skydive/bridge"
 	skyrelay "github.com/yetone/magpie/internal/skydive/relay"
@@ -64,6 +65,10 @@ type skydiveTry struct {
 	// bridge is the gateway's two ends, nil for a session carried sealed
 	bridge *skybridge.Bridge
 	away   func() bool // stops the wait for a client that never comes
+	// timed is the time its key is held to, nil for none
+	timed *access.SkydiveTime
+	// counted is until when the session's time was counted
+	counted time.Time
 }
 
 // begin readies a session on c's account for r's client, whose offer is
@@ -89,6 +94,10 @@ func (t *skydiveTry) ready() error {
 			return skydiveRefused{maskStatus(err), err}
 		}
 	}
+	var err error
+	if t.timed, err = access.SkydiveLeft(access.Caller(t.r.Context())); err != nil {
+		return skydiveRefused{http.StatusServiceUnavailable, err}
+	}
 	at, reached := skydiveDoors(t.r)
 	why := ""
 	switch {
@@ -96,7 +105,7 @@ func (t *skydiveTry) ready() error {
 		why = "its client came through a tunnel or a proxy, which carries no WebRTC"
 	case skydiveMapped(t.r, at):
 		why = "its client reaches the gateway by an address that isn't this computer's own, as through a container's published port"
-	case t.mask == nil && t.s.isDeaf(skydiveClient(t.r)):
+	case t.mask == nil && t.timed == nil && t.s.isDeaf(skydiveClient(t.r)):
 		why = "its client's packets didn't reach the gateway the last time"
 	default:
 		err := t.open(at)
@@ -107,6 +116,9 @@ func (t *skydiveTry) ready() error {
 	}
 	if t.mask != nil {
 		return skydiveRefused{http.StatusForbidden, fmt.Errorf("magpie is set to mask what goes to ChatGPT, and can't read this session to do it: %s", why)}
+	}
+	if t.timed != nil {
+		return skydiveRefused{http.StatusForbidden, fmt.Errorf("the gateway key %q has %s a day, and magpie can't count this session's: %s", t.timed.Key, skydiveMinutes(t.timed.Minutes), why)}
 	}
 	log.Printf("skydive: the gateway can't read a session on %s: %s", t.c.label(), why)
 	return nil
@@ -119,7 +131,7 @@ func (t *skydiveTry) open(at skyrelay.Options) error {
 	if v := gjson.GetBytes(t.offer, "transport.sdp"); v.Type == gjson.String {
 		offered = v.Str
 	}
-	o := skybridge.Options{At: at.At, From: at.From, Message: t.message, Look: skydiveLook, Live: skydiveLive(t.r)}
+	o := skybridge.Options{At: at.At, From: at.From, Message: t.message, Look: skydiveLook, Live: t.goesOn}
 	for _, a := range ownAddrs() {
 		if a.Is4() && a.IsPrivate() { // a public one is the user's own to tell
 			o.Own = append(o.Own, a)
@@ -168,6 +180,7 @@ func (t *skydiveTry) answer(body []byte) ([]byte, error) {
 		})
 		t.away = wait.Stop
 	}
+	t.counted = time.Now()
 	got, err := skydiveAnswered(body, t.bridge.Answer)
 	if err != nil {
 		t.drop()
@@ -206,6 +219,7 @@ func (t *skydiveTry) ended(proxied bool, st skybridge.Stats) {
 		t.away()
 	}
 	if st.Client {
+		t.count(true)
 		t.s.heard(skydiveClient(t.r), true)
 	}
 	t.notes.say("ended: " + st.Why)
@@ -234,8 +248,7 @@ func (t *skydiveTry) message(m skybridge.Message) (on, back []byte) {
 	on, err := t.maskMessage(m.Data)
 	if err != nil {
 		t.notes.say("a message was held back: " + err.Error())
-		back, _ = json.Marshal(map[string]any{"type": "error", "error": map[string]any{"type": "magpie", "code": "held_back", "message": err.Error()}})
-		return nil, back
+		return nil, skydiveError("held_back", err.Error())
 	}
 	t.notes.up(on)
 	return on, nil

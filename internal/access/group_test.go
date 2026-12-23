@@ -34,6 +34,7 @@ func TestGroupedKeysShare(t *testing.T) {
 		{"models-key", Change{Key: a, Models: []string{"anthropic/*"}}},
 		{"quotas-key", Change{Key: a, Quotas: true}},
 		{"sessions-key", Change{Key: a, MaxSessions: 3}},
+		{"skydive-key", Change{Key: a, SkydiveMinutes: 30}},
 		{"limit-key", Change{Key: a, Limit: &Limit{Period: "day", Tokens: 1000}}},
 		{"aliases-key", Change{Key: a, Aliases: map[string]string{"fast": "anthropic/haiku"}}},
 	} {
@@ -51,7 +52,7 @@ func TestGroupedKeysShare(t *testing.T) {
 		t.Fatal(err)
 	}
 	kb := keyByID(t, b)
-	if !slices.Equal(kb.Models, []string{"anthropic/*"}) || !kb.Quotas || kb.MaxSessions != 3 ||
+	if !slices.Equal(kb.Models, []string{"anthropic/*"}) || !kb.Quotas || kb.MaxSessions != 3 || kb.SkydiveMinutes != 30 ||
 		kb.Aliases["fast"] != "anthropic/haiku" || len(keyLimits(t, b)) != 1 || keyLimits(t, b)[0].Tokens != 1000 {
 		t.Fatalf("joining didn't take the group's settings: %+v", kb)
 	}

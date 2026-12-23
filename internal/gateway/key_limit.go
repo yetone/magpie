@@ -262,6 +262,15 @@ func (s *Server) keyLimit(w http.ResponseWriter, r *http.Request) {
 	if who.KeyID != "" && who.Issuer != nil && who.Issuer.MaxSessions > 0 {
 		out["issuerMaxSessions"] = who.Issuer.MaxSessions
 	}
+	// "skydive", how many minutes a day its Skydive sessions may go on
+	// (skydive_time.go), and its issuer's; "usedSeconds" is left out when
+	// it can't be read
+	if s := skydiveToday(&who); s != nil {
+		out["skydive"] = s
+	}
+	if s := skydiveToday(who.Issuer); s != nil {
+		out["issuerSkydive"] = s
+	}
 	if !who.Limited() {
 		writeJSON(w, 200, out)
 		return

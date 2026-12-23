@@ -73,6 +73,10 @@ func (s *Server) skydive(w http.ResponseWriter, r *http.Request) {
 		turnAway(http.StatusForbidden, msg)
 		return
 	}
+	if code, msg := skydiveSpent(w, access.Caller(r.Context())); code != 0 {
+		turnAway(code, msg)
+		return
+	}
 	body, admitted := s.requestBody(w, r, provider.Chat)
 	if !admitted {
 		return
@@ -202,18 +206,19 @@ func (s *Server) skydive(w http.ResponseWriter, r *http.Request) {
 
 // skydiveBarred is why who may open no Skydive session, "" when it may. A
 // key's limit counts what its requests spend, which ChatGPT doesn't say of
-// a session. A key set to mask has the pictures it sends masked too, which
+// a session, so a key with one has sessions only for the time it is given
+// (access.Key.SkydiveMinutes). A key set to mask has the pictures it sends masked too, which
 // can't be done for a session's moving one, so such a key gets none rather
 // than one it doesn't hold.
 func skydiveBarred(who access.Identity) string {
 	limited, masks := false, false
 	for id := &who; id != nil; id = id.Issuer {
-		limited = limited || len(id.Limits()) > 0
+		limited = limited || len(id.Limits()) > 0 && id.SkydiveMinutes == 0
 		masks = masks || id.Redact == access.RedactOn
 	}
 	switch {
 	case limited:
-		return fmt.Sprintf("the gateway key %q has a limit, and magpie can't count what a Skydive session uses: use a key without one", who.KeyName)
+		return fmt.Sprintf("the gateway key %q has a limit, and magpie can't count what a Skydive session uses: give the key Skydive minutes a day in magpie, or use one without a limit", who.KeyName)
 	case masks:
 		return "this caller's requests are set to be masked, and magpie can't mask what a Skydive session sees of the screen"
 	}

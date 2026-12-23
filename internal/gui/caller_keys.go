@@ -28,6 +28,9 @@ type keyRow struct {
 	Used    *budget.Status   `json:"used,omitempty"`
 	UsedAll []budget.Status  `json:"usedAll,omitempty"`
 	Spend   *budget.Spending `json:"spend,omitempty"`
+	// SkydiveUsed is the seconds of its SkydiveMinutes used today, nil
+	// for a key without them and when it can't be read
+	SkydiveUsed *int `json:"skydiveUsed,omitempty"`
 }
 
 // keyModelJSON is a model a gateway key may be held to, as its picker
@@ -85,6 +88,12 @@ func withLimits(keys []access.Key) []keyRow {
 		if len(row.UsedAll) > 0 {
 			row.Used = &row.UsedAll[0]
 		}
+		if k.SkydiveMinutes > 0 {
+			if used, err := access.SkydiveUsed(k.ID); err == nil {
+				s := int(used.Seconds())
+				row.SkydiveUsed = &s
+			}
+		}
 		out = append(out, row)
 	}
 	return out
@@ -104,7 +113,8 @@ func callerKeyRoutes(mux *http.ServeMux) {
 			// is waited for here
 			go remoteAccountsJSON(context.Background())
 		}
-		writeJSON(w, map[string]any{"keys": withLimits(keys), "accountNames": provider.AccountNames(), "accountGroups": accountGroupsJSON(), "usageHidden": settings.Load().GatewayKeysUsageHidden})
+		set := settings.Load()
+		writeJSON(w, map[string]any{"keys": withLimits(keys), "accountNames": provider.AccountNames(), "accountGroups": accountGroupsJSON(), "usageHidden": set.GatewayKeysUsageHidden, "skydive": set.Skydive})
 	})
 	// the keys' usage lines hidden on the Gateway page, or shown again
 	// (GatewayKeysUsageHidden, chen on Discord): kept in settings.json, so
