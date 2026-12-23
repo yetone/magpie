@@ -259,7 +259,42 @@ func renewSavedLoginFrom(ctx context.Context, agent, user, stale string) (tok, a
 	return renewSaved(ctx, agent, user, false, stale)
 }
 
+// savedTokenInHand is the token of a saved ChatGPT account with time left,
+// as nearly every request finds it: taken with no lock. savedTokenMu is
+// held through a refresh, a round trip to OpenAI that can take half a
+// minute, and it is one for all the accounts, so one account's refresh
+// held the requests of every other (#11204). false for an account renewed
+// elsewhere (Codex's own now, or Pi's), for one kept access token only and
+// for one with nothing usable, which renewSaved goes into.
+func savedTokenInHand(agent, user string) (tok, accountID string, ok bool) {
+	if agent != "codex" {
+		return "", "", false
+	}
+	ls := freshLogins()
+	// the last of the name, as renewSaved takes it
+	i := len(ls) - 1
+	for i >= 0 && !(ls[i].Agent == agent && strings.EqualFold(ls[i].User, user)) {
+		i--
+	}
+	if i < 0 || ls[i].AccessOnly || ls[i].Pi {
+		return "", "", false
+	}
+	var a codexAuth
+	if json.Unmarshal(ls[i].Auth, &a) != nil || !codexTokenGood(a.Tokens.AccessToken) {
+		return "", "", false
+	}
+	if _, held := heldByCodex(ls[i]); held || codexHeldIn(ls[i]) != "" {
+		return "", "", false
+	}
+	return a.Tokens.AccessToken, codexAccountID(a), true
+}
+
 func renewSaved(ctx context.Context, agent, user string, force bool, stale string) (tok, accountID string, err error) {
+	if !force && stale == "" {
+		if tok, accountID, ok := savedTokenInHand(agent, user); ok {
+			return tok, accountID, nil
+		}
+	}
 	ctx = ViaLogin(ctx, agent, user) // refreshed through the account's own proxy
 	savedTokenMu.Lock()
 	defer savedTokenMu.Unlock()
@@ -343,10 +378,7 @@ func renewSaved(ctx context.Context, agent, user string, force bool, stale strin
 		if json.Unmarshal(l.Auth, &raw) != nil || json.Unmarshal(l.Auth, &a) != nil || a.Tokens.AccessToken == "" {
 			return "", "", errors.New("the saved ChatGPT sign-in of " + user + " is unreadable")
 		}
-		accountID = a.Tokens.AccountID
-		if accountID == "" {
-			accountID = claimString(jwtClaims(a.Tokens.IDToken), "https://api.openai.com/auth", "chatgpt_account_id")
-		}
+		accountID = codexAccountID(a)
 		if l.AccessOnly {
 			// never refreshed: that would sign out where it came from
 			return accessOnlyToken(user, l.Lapsed, a, accountID, force, stale)
@@ -355,7 +387,7 @@ func renewSaved(ctx context.Context, agent, user string, force bool, stale strin
 			if a.Tokens.AccessToken != stale {
 				return a.Tokens.AccessToken, accountID, nil
 			}
-		} else if exp, _ := jwtClaims(a.Tokens.AccessToken)["exp"].(float64); !force && (exp == 0 || time.Until(time.Unix(int64(exp), 0)) > 5*time.Minute) {
+		} else if !force && codexTokenGood(a.Tokens.AccessToken) {
 			return a.Tokens.AccessToken, accountID, nil
 		}
 		reason := codexRefreshExpiry
