@@ -59,7 +59,9 @@ type DesktopWindowExtras interface {
 
 // DesktopHostBridge provides OS-level desktop capabilities registered by
 // Magpie's GUI host (displays, cursor position, notifications, global
-// shortcuts, dock, tray, and popup menus).
+// shortcuts, dock, tray, and popup menus). RegisterShortcut refuses a key that
+// types something with no Command, Control or Alt: a page would have every
+// key pressed in every app.
 type DesktopHostBridge interface {
 	AllDisplays() []map[string]any
 	CursorScreenPoint() (x, y int, ok bool)
@@ -707,6 +709,12 @@ func handleDesktopShortcuts(st *desktopState, method string, args []any) map[str
 				st.mu.Unlock()
 				return desktopOK(false)
 			}
+		}
+		// the viewer may have taken the access back while the key was being
+		// registered, after its shortcuts were
+		if tier, err := artifact.GetDesktopTier(st.artID); err == nil && !artifact.DesktopTierAllows(tier, artifact.DesktopTierApp) {
+			st.held(tier)
+			return desktopErr("EPERM", "the viewer took the access back")
 		}
 		return desktopOK(true)
 	case "unregister":

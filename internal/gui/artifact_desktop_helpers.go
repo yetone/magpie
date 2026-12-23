@@ -128,6 +128,7 @@ var macKeyCodes = map[string]uint32{
 
 // parseMacAccelerator parses an Electron/Claude shortcut string such as
 // "CommandOrControl+Shift+K" into a macOS Carbon virtual keycode and modifier mask.
+// It needs Command, Control or Option, or is a function key.
 func parseMacAccelerator(accel string) (keyCode uint32, mods uint32, ok bool) {
 	parts := strings.Split(accel, "+")
 	if len(parts) == 0 {
@@ -160,6 +161,12 @@ func parseMacAccelerator(accel string) (keyCode uint32, mods uint32, ok bool) {
 	}
 	code, found := macKeyCodes[keyPart]
 	if !found {
+		return 0, 0, false
+	}
+	// A shortcut works in every app, and takes the key from the one in front.
+	// A key that types something, with Shift or alone, is not one: a page
+	// with all of them would read, and swallow, whatever is typed.
+	if mods&(carbonCmdKey|carbonControlKey|carbonOptionKey) == 0 && !functionKey(keyPart) {
 		return 0, 0, false
 	}
 	return code, mods, true
@@ -219,6 +226,10 @@ func parseWinAccelerator(accel string) (vk uint32, mods uint32, ok bool) {
 	if keyPart == "" {
 		return 0, 0, false
 	}
+	// as parseMacAccelerator: never a key that types something
+	if mods&(winModControl|winModAlt|winModWin) == 0 && !functionKey(keyPart) {
+		return 0, 0, false
+	}
 	if len(keyPart) == 1 {
 		c := keyPart[0]
 		if c >= 'a' && c <= 'z' {
@@ -232,4 +243,10 @@ func parseWinAccelerator(accel string) (vk uint32, mods uint32, ok bool) {
 		return code, mods | winModNoRepeat, true
 	}
 	return 0, 0, false
+}
+
+// functionKey is whether key is F1 to F12.
+func functionKey(key string) bool {
+	n, err := strconv.Atoi(strings.TrimPrefix(key, "f"))
+	return err == nil && key[0] == 'f' && n >= 1 && n <= 12
 }

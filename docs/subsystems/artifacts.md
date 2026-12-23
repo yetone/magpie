@@ -442,7 +442,9 @@ Declaring:
   and the user, and a click-through window is refused, below `app`.
   Commands (`artifacts_desktop_proc.go`) run in a `proc.Tree`, 64 at most,
   and end when Full is taken back, when the artifact is deleted, or a minute
-  after its last tab closes. In Magpie's Wails v3 desktop build
+  after its last tab closes. A global shortcut has Command, Control or
+  Option, or is a function key (`parseMacAccelerator`): with plain keys a page
+  would read what is typed in every app. In Magpie's Wails v3 desktop build
   (`internal/gui/artifact_desktop.go`), `install.request()` opens a real
   native standalone `WebviewWindow` controlled via `DesktopWindowController`,
   once the viewer says so: the shell asks first (`askDesktopInstall`), as it

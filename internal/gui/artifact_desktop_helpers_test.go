@@ -1,6 +1,10 @@
 package gui
 
-import "testing"
+import (
+	"maps"
+	"slices"
+	"testing"
+)
 
 func TestComputeWindowPlacement(t *testing.T) {
 	wa := desktopRect{X: 100, Y: 50, Width: 1600, Height: 900}
@@ -76,5 +80,42 @@ func TestParseWinAccelerator(t *testing.T) {
 	}
 	if _, _, ok := parseWinAccelerator("Ctrl+BogusKey"); ok {
 		t.Fatal("expected invalid key to fail")
+	}
+}
+
+// A global shortcut is taken in every app, before the app in front sees the
+// key. With plain keys a page could have the whole keyboard: what the user
+// types anywhere, passwords too.
+func TestShortcutIsNoPlainKey(t *testing.T) {
+	win := slices.Collect(maps.Keys(winSpecialVK))
+	for c := '0'; c <= 'z'; c++ {
+		if c <= '9' || c >= 'a' {
+			win = append(win, string(c))
+		}
+	}
+	for _, o := range []struct {
+		os    string
+		keys  []string
+		parse func(string) (uint32, uint32, bool)
+	}{
+		{"macOS", slices.Collect(maps.Keys(macKeyCodes)), parseMacAccelerator},
+		{"Windows", win, parseWinAccelerator},
+	} {
+		if len(o.keys) < 40 {
+			t.Fatalf("%s: %d keys", o.os, len(o.keys))
+		}
+		for _, key := range o.keys {
+			isF := slices.Contains([]string{"f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12"}, key)
+			for _, accel := range []string{key, "Shift+" + key} {
+				if _, _, ok := o.parse(accel); ok != isF {
+					t.Errorf("%s: %q as a shortcut everywhere: %v, want %v", o.os, accel, ok, isF)
+				}
+			}
+			for _, mod := range []string{"Cmd", "Ctrl", "Alt", "CmdOrCtrl+Shift"} {
+				if _, _, ok := o.parse(mod + "+" + key); !ok {
+					t.Errorf("%s: %s+%s is refused", o.os, mod, key)
+				}
+			}
+		}
 	}
 }

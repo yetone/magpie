@@ -134,6 +134,7 @@ type fakeDesktopBridge struct {
 	popupHandle string
 	popupItems  []map[string]any
 	popupEmit   DesktopEventSink
+	registering func() // as a shortcut is being registered
 }
 
 func (f *fakeDesktopBridge) AllDisplays() []map[string]any {
@@ -153,6 +154,9 @@ func (f *fakeDesktopBridge) ShowNotification(title, body string) error {
 	return nil
 }
 func (f *fakeDesktopBridge) RegisterShortcut(artID, handleID, accelerator string, emit DesktopEventSink) bool {
+	if f.registering != nil {
+		f.registering()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.shortcuts == nil {
@@ -370,6 +374,26 @@ func TestDesktopHostBridgeDelegationAndCallbacks(t *testing.T) {
 	bridge.mu.Unlock()
 	if remShortcuts != 0 || !trayRemoved {
 		t.Fatalf("expected tier downgrade to clear shortcuts (%d) and remove tray (%v)", remShortcuts, trayRemoved)
+	}
+}
+
+// The viewer takes the access back while the system is being given the key:
+// their click has nothing to unregister yet, and the key stays taken.
+func TestDesktopShortcutEndsWithTheAccess(t *testing.T) {
+	id, _, call := deskPage(t)
+	setTier(t, id, artifact.DesktopTierApp)
+	bridge := &fakeDesktopBridge{registering: func() {
+		setTier(t, id, artifact.DesktopTierDefault)
+		desktopStateOf(id, nil).held(artifact.DesktopTierDefault)
+	}}
+	SetDesktopHostBridge(bridge)
+	t.Cleanup(func() { SetDesktopHostBridge(nil) })
+
+	if code, _ := call("globalShortcut", "register", "gs", "Cmd+V"); code != "EPERM" {
+		t.Errorf("a shortcut registered past the access: %q", code)
+	}
+	if n := len(bridge.shortcuts); n != 0 {
+		t.Errorf("%d shortcuts are still the page's", n)
 	}
 }
 
