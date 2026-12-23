@@ -362,21 +362,21 @@ func TestOwnRequestsRestingKeyFallsBack(t *testing.T) {
 func TestOwnAccountOnPicksMagpiesKey(t *testing.T) {
 	agentRelay(t)
 	p, _ := provider.Find("relay")
-	if q, ok := ownAccountOn(*p); !ok || q.Key != "sk-0" {
-		t.Fatalf("unset: %v %s", ok, q.Key)
+	if q, err := ownAccountOn(t.Context(), *p); err != nil || q.Key != "sk-0" {
+		t.Fatalf("unset: %v %s", err, q.Key)
 	}
 	if err := provider.SetAgentAccount("relay", OwnAgent, provider.KeyID("sk-B")); err != nil {
 		t.Fatal(err)
 	}
 	p, _ = provider.Find("relay")
-	if q, ok := ownAccountOn(*p); !ok || q.Key != "sk-B" {
-		t.Fatalf("set: %v %s", ok, q.Key)
+	if q, err := ownAccountOn(t.Context(), *p); err != nil || q.Key != "sk-B" {
+		t.Fatalf("set: %v %s", err, q.Key)
 	}
 	if err := provider.SetKeyOn("relay", provider.KeyID("sk-B"), false); err != nil {
 		t.Fatal(err)
 	}
 	p, _ = provider.Find("relay")
-	if q, ok := ownAccountOn(*p); ok {
+	if q, err := ownAccountOn(t.Context(), *p); err == nil {
 		t.Fatalf("off: on %s", q.Key)
 	}
 }

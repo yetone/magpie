@@ -2252,8 +2252,9 @@ func drawerObjects(r *http.Request) []map[string]any {
 	who, held := keyListHolds(r)
 	named := mediaNamer(r)
 	var out []map[string]any
+	barred := barredFor(heldAs(r)) // kept to other agents
 	for _, p := range provider.All() {
-		if !p.On() || p.DecideOnly() {
+		if !p.On() || p.DecideOnly() || slices.Contains(barred, p.ID) {
 			continue
 		}
 		// less those unticked in its editor, as Settings › Models › Images lists them
@@ -2296,8 +2297,9 @@ func videomakerObjects(r *http.Request) []map[string]any {
 	who, held := keyListHolds(r)
 	named := mediaNamer(r)
 	var out []map[string]any
+	barred := barredFor(heldAs(r)) // kept to other agents
 	for _, p := range provider.All() {
-		if !p.On() || p.DecideOnly() {
+		if !p.On() || p.DecideOnly() || slices.Contains(barred, p.ID) {
 			continue
 		}
 		for _, m := range OfferedVideomakers(p) {
@@ -2399,8 +2401,9 @@ func retrievalListed(r *http.Request, kind string) []listedModel {
 		who = access.Identity{}
 	}
 	var out []listedModel
+	barred := barredFor(heldAs(r)) // kept to other agents
 	for _, p := range provider.All() {
-		if !p.On() || p.DecideOnly() {
+		if !p.On() || p.DecideOnly() || slices.Contains(barred, p.ID) {
 			continue
 		}
 		for _, m := range apiListed(p, kind, who) {
@@ -2469,11 +2472,12 @@ type EmbeddingModel struct {
 // lists (apiListed of every provider switched on), each named as the
 // agent of that id's list names a chat model: "text-embedding-v4 · Qwen
 // (China)", the name the user gave it, or with Model IDs as names its id.
+// A provider kept to other agents gives it none.
 func EmbeddingModelsFor(agent string) []EmbeddingModel {
 	names := provider.HeldSettings().ModelNames
 	var es []provider.Entry
 	for _, p := range provider.All() {
-		if !p.On() || p.DecideOnly() {
+		if !p.On() || p.DecideOnly() || !p.ServesAgent(agent) {
 			continue
 		}
 		for _, m := range apiListed(p, catalog.ServesEmbedding, access.Identity{}) {

@@ -199,6 +199,22 @@ func (who Identity) AllowsAccount(pid, ref string) bool {
 // a provider has, so the list names the provider and allows none of it.
 const heldToNone = "\x00"
 
+// NoneOf is the entry that names provider pid and none of its accounts:
+// given to HeldToAgent it keeps a request off the provider altogether (the
+// gateway's barredHold, a provider kept to other agents).
+func NoneOf(pid string) string { return pid + "/" + heldToNone }
+
+// IsNone is whether an entry names a provider and none of its accounts
+// (NoneOf).
+func IsNone(entry string) bool { return strings.HasSuffix(entry, "/"+heldToNone) }
+
+// Bars is whether who is held to none of provider pid (NoneOf): one with
+// no account and no key to hold (a local ollama) is asked this in place
+// of AllowsAccount, where a list naming it holds nothing else of it.
+func (who Identity) Bars(pid string) bool {
+	return slices.ContainsFunc(who.Accounts, func(a string) bool { return strings.EqualFold(a, NoneOf(pid)) })
+}
+
 // HeldToGroup is who held to a routing group's accounts too (accounts,
 // a Group's Accounts, in the key's form): a provider the group names is
 // used only on the accounts the group names that the key may use as well,
@@ -310,6 +326,18 @@ func (who Identity) RemoteHeld(pid string) ([]string, bool) {
 // AgentOnly says every account who is held to is the one its agent was
 // set to use (HeldToAgent), none a gateway key's or a routing group's.
 func (who Identity) AgentOnly() bool { return who.agentOnly }
+
+// AsJudged is who marked as held already to all that an ask of magpie's own
+// is, for one sent in a context of its own, which tells nothing of the
+// request it is made for: judged from there it would be held as one made
+// for no request.
+func (who Identity) AsJudged() Identity {
+	who.judged = true
+	return who
+}
+
+// Judged says who was marked by AsJudged.
+func (who Identity) Judged() bool { return who.judged }
 
 // BeforeAgent is who without the accounts its agent was set to use
 // (HeldToAgent): what its gateway key, and a routing group, hold it to.

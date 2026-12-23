@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -178,6 +179,20 @@ func orNone(xs []string) string {
 // on the Agents page leaves out besides — the ones not picked, for an
 // agent shown only the models picked for it.
 func explainHidden(id string, hidden []provider.Entry) {
+	// first the ones of providers kept to other agents, which no visibility
+	// or pick brings back
+	if barred := provider.KeptEntries(id); len(barred) > 0 {
+		var on []string
+		for _, e := range barred {
+			if n := cmp.Or(e.Group, e.Provider.ID); !slices.Contains(on, n) {
+				on = append(on, n)
+			}
+		}
+		fmt.Println(faint.Render(fmt.Sprintf("  %d kept to other agents (%s) · magpie provider agents <id> all lets %s use it", len(barred), strings.Join(on, ", "), id)))
+		hidden = slices.DeleteFunc(slices.Clone(hidden), func(e provider.Entry) bool {
+			return slices.ContainsFunc(barred, func(b provider.Entry) bool { return b.ID == e.ID })
+		})
+	}
 	_, kept := provider.ListedFor(id)
 	// after the ones its visibility keeps, the ones its picks leave out,
 	// and those turned off for every agent on the Gateway page

@@ -1673,6 +1673,50 @@ every caller does.
 `TestHeldToAgent`, `TestBeforeAgent`, `TestAgentAccountsDoNotHoldGatewayKey`,
 `TestSetAgentAccount`, `TestAgentAccountRoute`, `agent-accounts.test.cjs`.
 
+### A provider kept to some agents
+
+`Provider.OnlyAgents` names the agents that may use a provider
+(CyberCaius on Discord: only Claude Code on their own subscription, no
+other agent). With none named every agent uses it. To any other agent, and
+to a caller whose agent magpie can't tell, the provider is as if it weren't
+there.
+
+- `agentHeld` holds the request off it: `barredHold` adds
+  `access.NoneOf(id)` (`<provider>/\x00`, an account no provider has) to
+  what the agent's own accounts hold it to, so every route that picks an
+  account by the caller's hold passes the provider over. One with no key
+  and no account is asked about by name (`Identity.Bars`).
+- The agent is `heldAs(r)`: the key magpie wrote in its settings, else its
+  User-Agent; for a request another magpie passed on, the agent there. So
+  this keeps a subscription from the wrong agent, not from someone set on
+  using it. A gateway key held to some accounts does that.
+- A request that names one of its models goes on to the model's fallbacks,
+  and with none is refused with `keptError`, which names the provider, the
+  agent and where to change it. A routing group passes its members over
+  and says so when none is left (`WhyGroupKept`).
+- Its models are left out of the agent's lists: `/v1/models`, what magpie
+  writes in the agent's settings (`provider.KeptFrom`), and an agent's
+  image models. Connecting an agent every provider is kept from says so
+  ([agent wiring](agent-wiring.md)).
+- magpie's own requests are held off it unless `magpie` is among the
+  agents. One made while an agent's request is served (an image described,
+  a search, routing's classifier) is also let through when that agent is
+  (`ownBarred`). Settings' check (`CheckAgent`) is never held.
+- What magpie picks by itself for every agent (image recognition, web
+  search, drawing, video) goes to such a provider last (`KeptToSome`). A
+  searcher picked in Settings that the asking agent may not use is asked
+  nothing, and the next searcher takes the search.
+- A page call's voice is dialled past the routes, so `callRealtimeTarget`
+  asks `barredFor` itself.
+- A Skydive model is refused as the session is offered (`skydiveWorker`),
+  not at its first step, unless its provider has fallbacks a step could go
+  on to.
+
+`only_agents_test.go` in `internal/provider`, `internal/gateway` and
+`internal/gui`, `TestCallVoiceOfAProviderKeptToOthers`,
+`TestConnectWithEveryProviderKeptToOthers`, `TestProviderAgentsCommand`,
+`only-agents.test.cjs`.
+
 ## A route group bound to chosen gateway keys
 
 A routing group may be bound to some gateway keys (`Group.Keys`, key ids;

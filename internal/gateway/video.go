@@ -358,19 +358,32 @@ func VideomakerMissingOf(v string) string {
 // second from the key's balance, and a key set up for chat would
 // otherwise take videos a subscription made before. A WorkBuddy plan's
 // are never picked, as its images aren't (AutoDrawer): each costs the
-// plan's credits.
+// plan's credits. One kept to some agents (provider.KeptToSome) only when
+// no other can: not every agent may film with it.
 func AutoVideomaker() string {
 	// the provider the pick is held to makes them while it can (heldPick,
 	// auto_picks.go): one added later doesn't take it over
 	held := heldPick(slotVideo)
-	m := autoVideomaker(held)
-	settlePick(slotVideo, held, held != "" && providerOfRef(m) == held, providerOfRef(m))
+	m := autoVideomaker(held, false)
+	films := held != "" && providerOfRef(m) == held
+	if m == "" || held != "" && !films {
+		// the held one is kept to some agents: its hold stays for when it
+		// is every agent's again
+		k := autoVideomaker(held, true)
+		films = held != "" && providerOfRef(k) == held
+		if m == "" {
+			m = k
+		}
+	}
+	settlePick(slotVideo, held, films, providerOfRef(m))
 	return m
 }
 
-func autoVideomaker(held string) string {
+// autoVideomaker is AutoVideomaker's pick of the providers that are kept
+// to some agents, or of those that are not.
+func autoVideomaker(held string, kept bool) string {
 	if held != "" {
-		if p, err := provider.Find(held); err == nil && p.On() && !p.DecideOnly() && !filmsWorkBuddy(*p) {
+		if p, err := provider.Find(held); err == nil && p.KeptToSome() == kept && p.On() && !p.DecideOnly() && !filmsWorkBuddy(*p) {
 			if ms := autoVideomakers(*p); len(ms) > 0 {
 				return p.ID + "/" + ms[0].ID
 			}
@@ -378,7 +391,7 @@ func autoVideomaker(held string) string {
 	}
 	paid := ""
 	for _, p := range provider.All() {
-		if !p.On() || p.DecideOnly() || filmsWorkBuddy(p) {
+		if !p.On() || p.DecideOnly() || p.KeptToSome() != kept || filmsWorkBuddy(p) {
 			// a WorkBuddy plan's videos cost its credits: it makes them
 			// only with its model picked or named, as it draws
 			continue
@@ -1591,7 +1604,7 @@ func videoAsker(r *http.Request, p provider.Provider) (provider.Provider, string
 		return p, ""
 	}
 	if !p.IsRemoteMagpie() && (filmsOpenAI(p) || filmsMiniMax(p) || filmsDashScope(p) || filmsWorkBuddy(p) || arkMedia(p) && len(customVideomakers(p)) > 0) {
-		if p.Key == "" && p.Account == nil || accountAllowed(who, candidate{p: p}) {
+		if p.Key == "" && p.Account == nil && !who.Bars(p.ID) || accountAllowed(who, candidate{p: p}) {
 			return p, ""
 		}
 		return p, keyAccountsError(who, p.ID)

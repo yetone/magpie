@@ -244,6 +244,9 @@ func voiceRefused(r *http.Request) (int, string) {
 		return http.StatusForbidden, "magpie joins a voice call for Codex only, on Codex's own ChatGPT sign-in. For a realtime model, open GET /v1/realtime?model=<provider>/<model>"
 	}
 	who, held := keyHolds(r)
+	if who.Bars("codex") {
+		return http.StatusForbidden, "ChatGPT is kept to other agents (the provider's settings in magpie, Advanced, Allowed agents), and a voice call goes on Codex's own ChatGPT sign-in"
+	}
 	if held || accountHoldsOn(r, "codex") {
 		return http.StatusForbidden, "the gateway key " + quoteName(who.KeyName) + " is held to some models or accounts, and a voice call goes on Codex's own ChatGPT sign-in, outside them"
 	}

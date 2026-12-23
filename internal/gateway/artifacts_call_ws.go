@@ -201,8 +201,11 @@ func (rs *realtimeSession) liveCounted() {
 func callRealtimeTarget(r *http.Request, requested string) *realtimeCallTarget {
 	in := sampleInner(r, nil)
 	who, held := keyHolds(in)
+	// a session is dialled here, past the chain that keeps an agent from
+	// the providers kept to others (agentHeld)
+	barred := barredFor(heldAs(in))
 	of := func(p provider.Provider, model string) *realtimeCallTarget {
-		if !p.On() || p.DecideOnly() {
+		if !p.On() || p.DecideOnly() || slices.Contains(barred, p.ID) {
 			return nil
 		}
 		t := &realtimeCallTarget{Provider: p, Model: model, Display: p.ID + "/" + model}

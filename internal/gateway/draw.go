@@ -199,7 +199,10 @@ func drawsModel(p provider.Provider, model string) bool {
 	return slices.ContainsFunc(Drawers(p), func(m catalog.Model) bool { return m.ID == id })
 }
 
-func resolveDrawing(id string) (provider.Provider, string, bool) {
+// resolveDrawing is the provider that draws with id, an image model or a
+// routing group with one, and its own name of it. barred are the providers
+// the agent asking may not use (barredFor).
+func resolveDrawing(id string, barred ...string) (provider.Provider, string, bool) {
 	if provider.IsGroupRef(id) {
 		// its first member that draws: a group of image models only
 		// isn't among the models agents are offered, which Resolve reads
@@ -224,7 +227,13 @@ func resolveDrawing(id string) (provider.Provider, string, bool) {
 		}
 		return provider.Resolve(id)
 	}
-	for _, p := range provider.All() {
+	// those kept from the agent asking come last: another with the same
+	// model draws it for them, and with none the refusal says why
+	all := provider.All()
+	slices.SortStableFunc(all, func(a, b provider.Provider) int {
+		return boolInt(slices.Contains(barred, a.ID)) - boolInt(slices.Contains(barred, b.ID))
+	})
+	for _, p := range all {
 		if !p.On() || p.DecideOnly() {
 			continue
 		}
@@ -236,7 +245,7 @@ func resolveDrawing(id string) (provider.Provider, string, bool) {
 	}
 	// a subscription's newer image model, named before magpie lists it
 	// (grok-imagine-image-2.0, #1857): its vendor draws it, or says why not
-	for _, p := range provider.All() {
+	for _, p := range all {
 		if p.On() && !p.DecideOnly() && drawsFamily(p, id) {
 			return p, drawnAs(p, id), true
 		}
@@ -571,8 +580,29 @@ func kindModel(p provider.Provider, id string) catalog.Model {
 // choice (StarBits on X): an OpenAI key lists gpt-image-2.6-sunburst with no
 // price, so cost alone left Automatic on the priced gpt-image-2. A GPT Image
 // with no price is costed as the newest priced one, as OpenAI has priced each
-// alike (gpt-image-2 to 2.6: $5 in, $30 out). "" when none can.
+// alike (gpt-image-2 to 2.6: $5 in, $30 out). One kept to some agents
+// (provider.KeptToSome) only when no other can: not every agent may draw
+// with it. "" when none can.
 func AutoDrawer() string {
+	// the provider the pick is held to draws while it can (heldPick,
+	// auto_picks.go): a ChatGPT account added later doesn't take it over
+	held := heldPick(slotDrawer)
+	best, heldDraws := autoDrawer(held, false)
+	if best == "" || held != "" && !heldDraws {
+		// the held one is kept to some agents: its hold stays for when it
+		// is every agent's again
+		var k string
+		if k, heldDraws = autoDrawer(held, true); best == "" {
+			best = k
+		}
+	}
+	settlePick(slotDrawer, held, heldDraws, providerOfRef(best))
+	return best
+}
+
+// autoDrawer is AutoDrawer's pick of the providers that are kept to some
+// agents, or of those that are not, and whether held's is among them.
+func autoDrawer(held string, kept bool) (string, bool) {
 	type cand struct {
 		ref, released string
 		cost          float64
@@ -583,7 +613,7 @@ func AutoDrawer() string {
 	newest, newestPriced := gptImageGen{}, gptImageGen{}
 	familyCost, haveFamilyCost := 0.0, false
 	for _, p := range provider.All() {
-		if !p.On() || p.DecideOnly() || drawsWorkBuddy(p) {
+		if !p.On() || p.DecideOnly() || p.KeptToSome() != kept || drawsWorkBuddy(p) {
 			// WorkBuddy's images cost the plan's credits: it draws only
 			// with its model picked or named
 			continue
@@ -621,9 +651,6 @@ func AutoDrawer() string {
 			cands = append(cands, c)
 		}
 	}
-	// the provider the pick is held to draws while it can (heldPick,
-	// auto_picks.go): a ChatGPT account added later doesn't take it over
-	held := heldPick(slotDrawer)
 	heldDraws := held != "" && slices.ContainsFunc(cands, func(c cand) bool {
 		return providerOfRef(c.ref) == held && !(c.gen && c.key.less(newest))
 	})
@@ -639,8 +666,7 @@ func AutoDrawer() string {
 			best, bestCost, bestDate = c.ref, c.cost, c.released
 		}
 	}
-	settlePick(slotDrawer, held, heldDraws, providerOfRef(best))
-	return best
+	return best, heldDraws
 }
 
 // gptImageGen orders OpenAI's image models: by version (gpt-image-2.6 over
@@ -1426,7 +1452,11 @@ func answersInImages(p provider.Provider, model string) bool {
 // model, it is refused with why, as a chat is.
 func (s *Server) drawOnAccounts(ctx context.Context, r *http.Request, p provider.Provider, model string, d drawing) (provider.Provider, drawn, int, time.Time, error) {
 	if p.Account == nil && p.Key == "" {
-		// no key and no account (a local ollama): nothing to go over
+		// no key and no account (a local ollama): nothing to go over, and
+		// none for a hold to pass over
+		if who := access.Caller(r.Context()); who.Bars(p.ID) {
+			return p, drawn{}, http.StatusForbidden, time.Time{}, errors.New(keptError(who, p.ID+"/"+model))
+		}
 		tried := sideOf(ctx).try(candidateOf(p, model))
 		heardReply(ctx, p, nil)
 		out, code, err := s.draw(ctx, p, model, d)

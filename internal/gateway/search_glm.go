@@ -62,6 +62,9 @@ func (s *Server) glmSearch(ctx context.Context, p provider.Provider, query strin
 	if len(keys) == 0 {
 		return "", nil, fmt.Errorf("%s: no GLM Coding Plan key to search with", p.Name)
 	}
+	if slices.Contains(ownBarred(ctx), p.ID) {
+		return "", nil, errOwnBarred(p)
+	}
 	// the key magpie's own requests are set to use, if any, alone
 	if ref := agentRef(OwnAgent, p.ID); ref != "" {
 		keys = slices.DeleteFunc(keys, func(k provider.Provider) bool { return !strings.EqualFold(k.AccountID(), ref) })

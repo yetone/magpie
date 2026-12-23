@@ -862,6 +862,10 @@ type Provider struct {
 	// relay key for Claude Code, another for Codex); an agent not in it
 	// uses every one (agent_accounts.go)
 	AgentAccounts map[string]string `json:"agentAccounts,omitempty"`
+	// OnlyAgents is the agents that may use the provider at all, by the
+	// ids AgentAccounts has (CyberCaius on Discord: only Claude Code on
+	// their own subscription); none for every agent (only_agents.go)
+	OnlyAgents []string `json:"onlyAgents,omitempty"`
 	// zeroRate marks a PriceRate of 0 that is a rate, a free group's, not
 	// the price as listed; set by atKeyRate alone
 	zeroRate bool
@@ -1431,6 +1435,7 @@ func (p Provider) clone() Provider {
 	p.KeyAccessKeys = maps.Clone(p.KeyAccessKeys)
 	p.QuotaGroups = cloneQuotaGroups(p.QuotaGroups)
 	p.AgentAccounts = maps.Clone(p.AgentAccounts)
+	p.OnlyAgents = slices.Clone(p.OnlyAgents)
 	if p.AccountWindowCaps != nil {
 		p.AccountWindowCaps = cloneNested(p.AccountWindowCaps)
 	}
@@ -1659,6 +1664,7 @@ func accountSettings(a, pk Provider) Provider {
 	a.NoStandIn = pk.NoStandIn
 	a.AccountNames = pk.AccountNames
 	a.AgentAccounts = pk.AgentAccounts // the account each agent uses
+	a.OnlyAgents = pk.OnlyAgents       // the agents that may use it at all
 	a.MaxConcurrency, a.PinUpstream = pk.MaxConcurrency, pk.PinUpstream
 	a.MaxAccounts = pk.MaxAccounts
 	a.AccountConcurrency, a.QueueLimit, a.QueueWait, a.NoQueue = pk.AccountConcurrency, pk.QueueLimit, pk.QueueWait, pk.NoQueue
@@ -2759,6 +2765,7 @@ func normalize(p Provider) Provider {
 	p.KeyRateFactors = normalKeyRateFactors(p.KeyRateFactors)
 	p.EndpointPriceRates = normalEndpointPriceRates(p)
 	p.AgentAccounts = normalAgentAccounts(p.AgentAccounts)
+	p.OnlyAgents = normalOnlyAgents(p.OnlyAgents)
 	p.KeyBalanceAuth = normalKeyBalanceAuth(p.KeyBalanceAuth, p)
 	p.KeyAccessKeys = normalKeyAccessKeys(p.KeyAccessKeys, p)
 	p.QuotaGroups = normalQuotaGroups(p.QuotaGroups)

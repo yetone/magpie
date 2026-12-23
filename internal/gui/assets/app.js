@@ -8040,11 +8040,12 @@ function proxyPicker() {
 
 // gatewayKeysRow: the gateway keys that may use a saved provider, ticked
 // here as in each key's models (justforlxz on X), by providerkeys.js
-// the account or key each agent uses (nb5p on Discord), in agentaccounts.js
+// the agents that may use a provider (CyberCaius on Discord) and the
+// account or key each uses (nb5p on Discord), in agentaccounts.js
 // Keep accounts apart from Claude Code (#9811) and Download Claude Code
 // automatically (Alex on Discord), in claudeapart.js
 const apartRow = (p, at = new Comment()) => p?.account?.agent === "claude" ? (import("./claudeapart.js").then(() => claudeRows(p, at), () => {}), [at]) : [];
-const agentAccountsRow = (p, at = new Comment()) => p?.id && p.agentChoices?.length > 1 ? (import("./agentaccounts.js").then(() => at.isConnected && at.replaceWith(...agentAccountsField(p)), () => {}), [at]) : [];
+const agentAccountsRow = (p, at = new Comment()) => p?.id ? (import("./agentaccounts.js").then(() => at.isConnected && at.replaceWith(...agentAccountsField(p)), () => {}), [at]) : [];
 function gatewayKeysRow(p) {
   const b = el("button", "rt-cond on gw-keys", "…"), row = p?.id ? field(t("Gateway keys"), b) : [];
   if (p?.id) import("./providerkeys.js").then(() => gatewayKeysFill(p, b, row), () => {});

@@ -711,9 +711,20 @@ func (e *NoModelsError) Error() string {
 // it can't be connected sent the user looking at the agent, when its model
 // list is what emptied it. The GUI says it in the reader's language by its
 // code (all_hidden).
-type AllHiddenError struct{ Agent string }
+//
+// Kept: they are all of providers kept to other agents (OnlyAgents), which
+// no pick of the agent's brings back.
+type AllHiddenError struct {
+	Agent string
+	Kept  bool
+}
 
 func (e *AllHiddenError) Error() string {
+	if e.Kept {
+		// the same words for every agent: the window says them in the
+		// reader's language
+		return "Every provider in magpie is kept to other agents: allow this one in a provider's settings (Advanced, Allowed agents), then connect it"
+	}
 	return "None of magpie's models is left in " + e.Agent + "'s model list: pick one under Model list › Pick on the Agents page, then connect " + e.Agent
 }
 
@@ -794,7 +805,7 @@ func (a *Agent) noModelLeft() error {
 	// hand): saying the agent can't be connected sends the user looking
 	// at the agent, when its model list is what emptied it (#1989)
 	if len(shown) == 0 {
-		return &AllHiddenError{Agent: a.Name}
+		return &AllHiddenError{Agent: a.Name, Kept: len(provider.KeptEntries(a.ListsFor())) == len(hidden)}
 	}
 	return nil
 }

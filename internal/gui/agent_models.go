@@ -421,8 +421,9 @@ type leftOutJSON struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Icon string `json:"icon,omitempty"`
-	// Reason is "off" or "usage" for a provider serving no models. Only
-	// the providers left out for routing groups have a list to count.
+	// Reason is "off" or "usage" for a provider serving no models, "kept"
+	// for one kept to other agents (OnlyAgents). Only the providers left
+	// out for routing groups have a list to count.
 	Reason string   `json:"reason,omitempty"`
 	Models []string `json:"models"`
 	// Unlisted: its own "Only through routing groups"; else By are the
@@ -438,9 +439,11 @@ type leftOutJSON struct {
 
 // agentLeftOut is every provider missing from an agent's list: first those
 // serving only through routing groups (in providers' order), then those
-// switched off or set to Usage only without fetching their catalogs (#10181).
-func agentLeftOut(models []agentModelJSON) []leftOutJSON {
+// switched off, set to Usage only or kept to other agents, without fetching
+// their catalogs (#10181).
+func agentLeftOut(agentID string, models []agentModelJSON) []leftOutJSON {
 	out := []leftOutJSON{}
+	barred := provider.BarredFor(agentID)
 	at := map[string]int{}
 	// the providers some model of which the list has: a provider's id
 	// has no slash, so a model's "provider/model" starts with it
@@ -464,7 +467,7 @@ func agentLeftOut(models []agentModelJSON) []leftOutJSON {
 		set := settings.Shared() // Model IDs as names, read once for the list
 		for _, e := range es {
 			pid := e.Provider.ID
-			if shown[pid] {
+			if shown[pid] || slices.Contains(barred, pid) {
 				continue
 			}
 			i, ok := at[pid]
@@ -517,6 +520,8 @@ func agentLeftOut(models []agentModelJSON) []leftOutJSON {
 			reason = "off"
 		case p.ServesNone():
 			reason = "usage"
+		case slices.Contains(barred, p.ID):
+			reason = "kept"
 		default:
 			continue
 		}
@@ -564,7 +569,7 @@ func agentModelsAPI(mux *http.ServeMux) {
 		// left: the providers its list leaves out and why (agentLeftOut)
 		models := agentModelList(a)
 		id := a.ListsFor()
-		writeJSON(rw, map[string]any{"models": models, "left": agentLeftOut(models), "ordered": len(provider.ModelOrder(id)) > 0, "only": only,
+		writeJSON(rw, map[string]any{"models": models, "left": agentLeftOut(id, models), "ordered": len(provider.ModelOrder(id)) > 0, "only": only,
 			"disabledRules": len(provider.DisabledModels()),
 			"joins":         provider.PicksJoin(id),
 			"own":           a.OwnModels(a.Values()), "ownHidden": provider.OwnModelsLeftOut(id),

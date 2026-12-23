@@ -10,7 +10,7 @@ import (
 
 func (server *Server) drawingModel(request *http.Request, id string) (provider.Provider, string, bool) {
 	if agentOf(request) != "codex" || strings.Contains(id, "/") {
-		return resolveDrawing(id)
+		return resolveDrawing(id, barredFor(heldAs(request))...)
 	}
 	preferred, group := server.codexDrawingProvider(request)
 	if group != "" && GroupDraws(group) {

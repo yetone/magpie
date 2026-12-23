@@ -11,6 +11,7 @@ const amLeftNames = (gs) => gs.slice(0, 3).join(", ") + (gs.length > 3 ? ", …"
 const amLeftSay = (l, agent) => {
   if (l.reason === "off") return t("Switched off");
   if (l.reason === "usage") return t("Usage only");
+  if (l.reason === "kept") return t("Kept to other agents");
   if (!l.unlisted) return t("Listed only as {groups}: that routing group keeps its members out of agents' lists.", { groups: amLeftNames(l.by) });
   return l.via.length ? t("Only through routing groups: {agent} reaches its models by picking {groups}.", { agent, groups: amLeftNames(l.via) })
     : t("Only through routing groups, and no group has its models, so no agent can use them.");

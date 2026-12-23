@@ -895,9 +895,13 @@ func withoutSealedAgentMessage(raw []byte, strip func(string) bool) ([]byte, boo
 // auth_mode) spends no account the key's list governs, and is the one
 // allowance. A key held to some models alone (#882) still compacts as
 // it always did, its holds asked on /responses where its turns go.
+//
+// One held by its agent alone (HeldToAgent) is only where that names
+// Codex's accounts: a relay kept to other agents says nothing of the
+// sign-in.
 func compactSigninHeld(r *http.Request, model string, on *provider.Provider) (access.Identity, bool) {
-	who, held := accountHolds(r)
-	if !held || provider.CodexAPIKeySignedIn() {
+	who := access.Caller(r.Context())
+	if !accountHoldsOn(r, "codex") || provider.CodexAPIKeySignedIn() {
 		return who, false
 	}
 	if on != nil {
@@ -917,7 +921,13 @@ func compactSigninHeld(r *http.Request, model string, on *provider.Provider) (ac
 // native compaction has no other route — the encrypted history in the
 // request is bound to that account — so the message says the two ways
 // out, not the accounts alone.
+//
+// Held by the agent asking alone, no key is named: it is told what its
+// turns are (agentAccountsError).
 func compactHeldError(who access.Identity, model string) string {
+	if who.AgentOnly() {
+		return fmt.Sprintf("Native compaction for %s goes through the account Codex is signed in to, and has no other route. %s", model, agentAccountsError(who, "codex/"+model))
+	}
 	return fmt.Sprintf("Native compaction for %s goes through the account Codex is signed in to, which the gateway key %q may not use; it may use %s. Native compaction has no other route: add the signed-in account to the key in magpie's Gateway page, or use one of magpie's models, whose compaction goes through a compaction_trigger on /responses and the key's accounts.",
 		model, who.KeyName, keyAccountNames(who))
 }
@@ -926,6 +936,9 @@ func compactHeldError(who access.Identity, model string) string {
 // writer, another of Codex's accounts, which only it can read (#2727).
 func sealedCompactHeldError(who access.Identity, model string, writer *provider.Provider) string {
 	shown := writer.AccountShown(writer.Account.User) // as the user named it
+	if who.AgentOnly() {
+		return fmt.Sprintf("This conversation's native compaction for %s was sealed by %s, and only that account can read it. %s Or start a new conversation.", model, shown, agentAccountsError(who, "codex/"+model))
+	}
 	return fmt.Sprintf("This conversation's native compaction for %s was sealed by %s, and only that account can read it; the gateway key %q may not use it; it may use %s. Add %s to the key in magpie's Gateway page, or start a new conversation.",
 		model, shown, who.KeyName, keyAccountNames(who), shown)
 }

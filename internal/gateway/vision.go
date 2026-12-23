@@ -254,7 +254,7 @@ func seersRanked(skip func(string) bool) []rankedSeer {
 // recognition's Automatic pick is held to (heldPick), before every other
 // of its readiness: a Claude account added later doesn't take it over. A
 // Claude or Codex account held to with only a flagship that sees is not
-// held first (#8989).
+// held first (#8989). A provider kept to some agents goes after the rest.
 func seersRankedHeld(skip func(string) bool, held string) []rankedSeer {
 	tier := func(p provider.Provider, c smallCand) int {
 		// a Claude or Codex account whose only model that sees is a
@@ -263,6 +263,8 @@ func seersRankedHeld(skip func(string) bool, held string) []rankedSeer {
 		// with other accounts, after every API key's model, by cost
 		plan := p.Account != nil && (p.Account.Agent == "claude" || p.Account.Agent == "codex")
 		switch {
+		case p.KeptToSome():
+			return 4 // not every agent's images may be asked of it
 		case plan && c.large:
 			return 3
 		case held != "" && p.ID == held:

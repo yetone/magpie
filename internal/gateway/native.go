@@ -108,6 +108,10 @@ func (s *Server) native(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusNotFound, fmt.Sprintf("magpie has no provider %q turned on", id))
 		return
 	}
+	if slices.Contains(barredFor(heldAs(r)), found.ID) {
+		refuse(http.StatusForbidden, fmt.Sprintf("%s is kept to other agents (the provider's settings in magpie, Advanced, Allowed agents)", found.ID))
+		return
+	}
 	// on the account or key its agent is set to use (agentHeld)
 	p := nativeAgentAccount(r, *found)
 	if !p.IsRemoteMagpie() && arkMedia(p) && nativeArkPath(r.Method, path) {

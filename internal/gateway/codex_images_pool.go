@@ -19,16 +19,24 @@ import (
 // it goes to the first account that draws, past the ones whose allowance
 // is spent (drawOnAccounts), signed with that account's own token and id.
 // False leaves the call to the relay: an API key, a request signed by an
-// account magpie doesn't have, one named account, or a sign-in alone.
+// account magpie doesn't have, or, when nothing holds the request to some
+// of Codex's accounts, one named account or a sign-in alone.
 func (s *Server) codexDrawsOnPool(w http.ResponseWriter, r *http.Request, rest string, body []byte) bool {
-	if apiKey(r.Header) || r.Header.Get(AccountHeader) != "" {
+	held := accountHoldsOn(r, "codex")
+	if apiKey(r.Header) || r.Header.Get(AccountHeader) != "" && !held {
 		return false
 	}
 	if acct := r.Header.Get("chatgpt-account-id"); acct != "" && acct != provider.CodexSignedInAccount() {
 		return false
 	}
 	p, err := provider.Find("codex")
-	if err != nil || p.Account == nil || p.Account.Agent != "codex" || len(p.AlsoOn()) == 0 {
+	if err != nil || p.Account == nil || p.Account.Agent != "codex" {
+		return false
+	}
+	// with the sign-in alone there is no pool, but one held to some of
+	// Codex's accounts, or kept from it altogether, is held as its turns are
+	// (codexAccounts): the relay asks nobody
+	if len(p.AlsoOn()) == 0 && !held {
 		return false
 	}
 	model := modelOf(body)

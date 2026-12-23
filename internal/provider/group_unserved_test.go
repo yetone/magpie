@@ -124,6 +124,11 @@ func TestUnservedGroupsSayWhy(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, WhyGroupNarrowed},
+		{"kept to another agent", func(t *testing.T) {
+			if err := SetOnlyAgents("deepseek-agents", []string{"claude"}); err != nil {
+				t.Fatal(err)
+			}
+		}, WhyGroupKept},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

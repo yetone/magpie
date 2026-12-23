@@ -16,6 +16,7 @@ package gateway
 // video alone is turned away, as nothing here reads one.
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -200,6 +201,15 @@ func (s *Server) skydiveWorker(w http.ResponseWriter, r *http.Request, asked str
 	}
 	if !isGroup {
 		ms = []provider.Member{{Provider: p, Model: model}}
+	}
+	// a provider kept to other agents (Provider.OnlyAgents) works no step of
+	// r's; one its steps would fall back to may
+	caller := access.Caller(r.Context())
+	ms = slices.DeleteFunc(slices.Clone(ms), func(m provider.Member) bool {
+		return caller.Bars(m.Provider.ID) && len(provider.Fallbacks(m.Provider)) == 0
+	})
+	if len(ms) == 0 {
+		return no(http.StatusForbidden, cmp.Or(keptError(caller, id), keyAccountsError(caller, asked)))
 	}
 	if !slices.ContainsFunc(ms, func(m provider.Member) bool { return !s.skydiveBlind(m.Provider, m.Model) }) {
 		return no(http.StatusBadRequest, fmt.Sprintf("%s takes no images, so it can't see the screen: pick a model that does", asked))

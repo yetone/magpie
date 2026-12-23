@@ -107,8 +107,12 @@ func ImageModelsFor(agent string) []ImageModel {
 		}
 	}
 	labels := provider.LabelsFor(agent, es)
+	barred := barredFor(agent)
 	out := make([]ImageModel, 0, len(all))
 	for _, ref := range all {
+		if pid, _, _ := strings.Cut(ref, "/"); slices.Contains(barred, pid) {
+			continue // the agent may not draw on it (OnlyAgents)
+		}
 		m := ImageModel{ID: ref, Name: ref}
 		if i, ok := known[ref]; ok {
 			m.Name, m.Images = labels[i], takes[i]

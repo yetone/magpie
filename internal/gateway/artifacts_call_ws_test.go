@@ -651,6 +651,28 @@ func TestCallVoiceModelOff(t *testing.T) {
 	}
 }
 
+// A provider kept to some agents (provider.SetOnlyAgents) takes no page's
+// call: the next provider with a voice does, asked for by name or not.
+func TestCallVoiceOfAProviderKeptToOthers(t *testing.T) {
+	v := callVoiceServe(t, callVoiceOpenAISays)
+	pid, _, _ := strings.Cut(callVoiceOpenAI, "/")
+	if err := provider.SetOnlyAgents(pid, []string{"claude"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, asked := range []string{callVoiceOpenAI, ""} {
+		if got := v.start(t, map[string]any{"model": asked}); got.Get("protocol").String() == callProtoOpenAIRealtime {
+			t.Errorf("asked for %q: %s", asked, got)
+		}
+	}
+	// pages among its agents: it takes the call again
+	if err := provider.SetOnlyAgents(pid, []string{"claude", SampleAgent}); err != nil {
+		t.Fatal(err)
+	}
+	if got := v.start(t, map[string]any{"model": callVoiceOpenAI}); got.Get("protocol").String() != callProtoOpenAIRealtime {
+		t.Errorf("with pages among its agents: %s", got)
+	}
+}
+
 // Each turn of a call's voice counts with the page's other calls to a
 // model, and what a page sends beside them is bounded too.
 func TestCallVoiceTurnsAreCounted(t *testing.T) {

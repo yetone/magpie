@@ -96,6 +96,9 @@ func ShownEntry(agent, id string) (Entry, bool) {
 	if names, ok := VisibleTo(agent); ok && !Shows(names, e) || ModelOff(agent)(e.ID) {
 		return Entry{}, false
 	}
+	if bars := KeptFrom(agent); bars != nil && bars(e) {
+		return Entry{}, false
+	}
 	st := heldSettings()
 	return forAgentLevels(agent, withFullWindows(st, agent, withAgentWindows(st, agent, []Entry{e})))[0], true
 }
@@ -183,21 +186,38 @@ func catalogFor(agent string) (shown, hidden []Entry) {
 	shown = withAgentWindows(heldSettings(), agent, shown)
 	// and, under Full window, the most each model takes
 	shown = withFullWindows(heldSettings(), agent, shown)
-	return shown, hidden
+	return shown, append(hidden, KeptEntries(agent)...)
+}
+
+// KeptEntries are the entries of the catalog agent may not use at all:
+// those of the providers kept to other agents (OnlyAgents), and the
+// routing groups with no member left. nil when no provider is kept from
+// it.
+func KeptEntries(agent string) []Entry {
+	bars := KeptFrom(agent)
+	if bars == nil {
+		return nil
+	}
+	return slices.DeleteFunc(catalogOf(agent), func(e Entry) bool { return !bars(e) })
 }
 
 // ListedFor is the catalog agent's visibility gives it, the models it may
-// pick to show or not among, and what the visibility keeps from it.
+// pick to show or not among, and what the visibility keeps from it. The
+// models of a provider kept to other agents (OnlyAgents) are in neither:
+// no pick of the agent's shows them.
 func ListedFor(agent string) (listed, kept []Entry) {
 	all := catalogOf(agent)
 	names, ok := VisibleTo(agent)
-	if !ok {
+	bars := KeptFrom(agent)
+	if !ok && bars == nil {
 		return InOrder(agent, all), nil
 	}
 	for _, e := range all {
-		if Shows(names, e) {
+		switch {
+		case bars != nil && bars(e):
+		case !ok || Shows(names, e):
 			listed = append(listed, e)
-		} else {
+		default:
 			kept = append(kept, e)
 		}
 	}

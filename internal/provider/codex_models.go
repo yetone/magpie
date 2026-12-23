@@ -841,11 +841,13 @@ func CodexCatalog(shown []Entry) []catalog.Model {
 // CodexNativeHidden is the ChatGPT account's own model slugs the user took
 // out of Codex's list (HiddenModels), or didn't pick for it when it is
 // shown only the models picked (PickedModels), or turned off for every
-// agent (AgentsOff): the backend lists them, and the gateway drops them
+// agent (AgentsOff), or every one of them when the account is kept to other
+// agents (OnlyAgents): the backend lists them, and the gateway drops them
 // from its /models answer as it does the ones not picked.
 func CodexNativeHidden() map[string]bool {
 	_, only := PickedModels("codex")
-	if !only && len(HiddenModels("codex")) == 0 && len(AgentsOff()) == 0 {
+	bars := KeptFrom("codex")
+	if !only && len(HiddenModels("codex")) == 0 && len(AgentsOff()) == 0 && bars == nil {
 		return nil
 	}
 	off := ModelOff("codex")
@@ -855,7 +857,7 @@ func CodexNativeHidden() map[string]bool {
 	// the whole catalog was 9 MB of what 16 GUI polls allocated in a
 	// sandbox, and on every Codex request for its models
 	for _, e := range providerEntries() {
-		if CodexOwn(e) && off(e.ID) {
+		if CodexOwn(e) && (off(e.ID) || bars != nil && bars(e)) {
 			out[e.Model] = true
 		}
 	}

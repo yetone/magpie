@@ -15,6 +15,7 @@ const (
 	WhyGroupTurnedOff = "its models are turned off for every request"
 	WhyGroupNoServer  = "no provider serves its models now"
 	WhyGroupAgentCant = "this agent can't use its models"
+	WhyGroupKept      = "its models are kept to other agents"
 	// the three below the gateway serves: only the agent's lists leave
 	// it out, and picking it puts it back in them (ShowFor)
 	WhyGroupNarrowed  = "this agent is shown other providers and groups only"
@@ -70,6 +71,7 @@ func UnservedGroups(agent string) []UnservedGroup {
 	// read only for a group the agent's lists keep out
 	listed := sync.OnceValue(func() []Entry { l, _ := ListedFor(agent); return l })
 	_, only := PickedModels(agent)
+	bars := KeptFrom(agent) // OnlyAgents
 	var (
 		find entryOf
 		off  func(pid, model string) bool
@@ -88,6 +90,8 @@ func UnservedGroups(agent string) []UnservedGroup {
 		if e, ok := in(hidden, g.ID); ok {
 			u.Icons = e.Icons
 			switch {
+			case bars != nil && bars(e):
+				u.Why = WhyGroupKept
 			case !slices.ContainsFunc(listed(), func(x Entry) bool { return x.Group == g.ID }):
 				u.Why = WhyGroupNarrowed
 			case only:

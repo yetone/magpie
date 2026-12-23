@@ -216,6 +216,10 @@ const providerUsage = `usage:
                                           off: one that fails without saying why (a relay's 5xx) doesn't
                                           rest at all, while out of quota, its key refused or rate limited
                                           still rests it
+  magpie provider agents <id> [all|<agent>,…]
+                                          the agents that alone may use it (claude,codex; magpie for magpie's
+                                          own requests), or all: another agent isn't shown its models, and a
+                                          request of its for one goes to the model's fallbacks or is refused
   magpie provider limit-rest <id> [both|quota|never]
                                           what sets a key or account aside: out of quota or rate limited
                                           (both, the default), only once its quota is used up, so a 429 with
@@ -540,7 +544,9 @@ func models(args []string) error {
 		v1 = a.V1(advertisedURL()) // the address magpie writes it (#10853)
 		entries, hidden = provider.CatalogFor(agentID)
 	}
-	if _, only := provider.PickedModels(agentID); len(entries) == 0 && agentID != "" && only {
+	if _, only := provider.PickedModels(agentID); len(entries) == 0 && len(hidden) > 0 && len(provider.KeptEntries(agentID)) == len(hidden) {
+		fmt.Println(amber.Render("!"), agentID, "is shown none of them: every provider is kept to other agents", muted.Render("· magpie provider agents <id> all"))
+	} else if len(entries) == 0 && agentID != "" && only {
 		fmt.Println(amber.Render("!"), agentID, "is shown none of them: it is shown only the models picked for it, and none is", muted.Render("· tick some in its list on the Agents page, or magpie visible "+agentID+" --show-new"))
 	} else if len(entries) == 0 && agentID != "" {
 		names, _ := provider.VisibleTo(agentID)
@@ -895,6 +901,8 @@ func providerCmd(args []string) error {
 		return quotaRestCmd(rest)
 	case "rest-cap":
 		return restCapCmd(rest)
+	case "agents":
+		return onlyAgentsCmd(rest)
 	case "limit-rest":
 		return limitRestCmd(rest)
 	case "limit-rest-cap":
@@ -1308,6 +1316,9 @@ func showProviderAsking(p provider.Provider, ask bool) error {
 		kv("stream", "off"+muted.Render("  replies asked whole and streamed to the agent"))
 	} else if p.AsksStreamOnly() {
 		kv("stream", "only"+muted.Render("  non-streaming requests asked streamed and gathered into JSON"))
+	}
+	if len(p.OnlyAgents) > 0 {
+		kv("agents", strings.Join(p.OnlyAgents, ", ")+muted.Render("  no other agent may use it"))
 	}
 	if v := p.LimitRests(); v != provider.LimitRestBoth {
 		kv("limit-rest", v+muted.Render("  "+limitRestSaid(v)))
@@ -3209,6 +3220,67 @@ func restCapCmd(rest []string) error {
 		fmt.Printf("%s · a key or account that keeps failing sits out at most 10 minutes, 30 when rate limited (magpie's own)\n", p.Name)
 	}
 	return nil
+}
+
+// onlyAgentsCmd sets or shows the agents a provider is kept to
+// (provider.SetOnlyAgents).
+func onlyAgentsCmd(rest []string) error {
+	const usage = "magpie provider agents <id> [all|<agent>,…]"
+	if len(rest) < 1 || len(rest) > 1 && strings.HasPrefix(rest[1], "-") {
+		return errors.New(usage)
+	}
+	p, err := provider.Find(rest[0])
+	if err != nil {
+		return err
+	}
+	if len(rest) > 1 {
+		only, err := agentIDsOf(strings.Join(rest[1:], ","))
+		if err != nil {
+			return err
+		}
+		if err := provider.SetOnlyAgents(p.ID, only); err != nil {
+			return err
+		}
+		if p, err = provider.Find(p.ID); err != nil {
+			return err
+		}
+	}
+	if len(p.OnlyAgents) == 0 {
+		fmt.Println(green.Render("✓"), bold.Render(p.ID), muted.Render("every agent may use it"))
+		return nil
+	}
+	fmt.Println(green.Render("✓"), bold.Render(p.ID), strings.Join(p.OnlyAgents, ", "), muted.Render("no other agent may use it"))
+	return nil
+}
+
+// agentIDsOf is the agents named in a comma-separated list by their ids,
+// nil for "all" alone. One magpie doesn't know is refused: kept to a name
+// misspelled, a provider would serve nobody.
+func agentIDsOf(list string) ([]string, error) {
+	var out []string
+	all := false
+	for _, w := range strings.Split(list, ",") {
+		switch w = strings.TrimSpace(w); {
+		case w == "":
+		case strings.EqualFold(w, "all"):
+			all = true
+		case strings.EqualFold(w, gateway.OwnAgent):
+			out = append(out, gateway.OwnAgent)
+		default:
+			a, err := agent.Find(w)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, a.ID)
+		}
+	}
+	if all && len(out) > 0 {
+		return nil, errors.New("all, or the agents by name, not both")
+	}
+	if !all && len(out) == 0 {
+		return nil, errors.New("which agents? all for every one")
+	}
+	return out, nil
 }
 
 // limitRestCmd sets or shows what a provider's keys and accounts rest for

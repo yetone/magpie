@@ -5230,7 +5230,7 @@ func fail(rw http.ResponseWriter, err error) {
 	}
 	// magpie has models, and none is left in the agent's lists (#1989)
 	var allHidden *agent.AllHiddenError
-	if errors.As(err, &allHidden) {
+	if errors.As(err, &allHidden) && !allHidden.Kept {
 		out["code"] = "all_hidden"
 		out["agent"] = allHidden.Agent
 	}

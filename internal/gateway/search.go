@@ -464,6 +464,11 @@ const manualRelayRank = 6
 // no other provider can search.
 const choreFlagshipRank = 6
 
+// keptSearcherRank is the rank of a searcher kept to some agents
+// (provider.KeptToSome), held or not: the last of those with allowance, as
+// not every agent's searches may be asked of it.
+const keptSearcherRank = choreFlagshipRank + 1
+
 // namedSearcherRank is searchRank as Settings may name it: a Kimi Code
 // plan, by its search service, and a relay said to search on Anthropic's or
 // Responses' API come last, and only by hand.
@@ -508,6 +513,8 @@ func autoSearcherReady() (provider.Provider, string, bool, bool) {
 		}
 		if held != "" && p.ID == held {
 			r = -1
+		} else if p.KeptToSome() {
+			r = keptSearcherRank
 		}
 		if have && bestReady && r >= top {
 			continue
@@ -523,6 +530,9 @@ func autoSearcherReady() (provider.Provider, string, bool, bool) {
 			// to search on it while a key or another searcher has a model
 			// of its own, nor is its hold (#8989)
 			r = choreFlagshipRank
+		}
+		if p.KeptToSome() {
+			r = keptSearcherRank
 		}
 		if m == "" || have && (bestReady && !ready || ready == bestReady && r >= top) {
 			continue
@@ -1120,9 +1130,10 @@ func (s *Server) searchInTurn(ctx context.Context, query string, tried []searchP
 
 // searchTurn is the order searchInTurn asks searchers in: those with
 // allowance left, a Claude account that would search on a flagship after
-// the others (claudeFlagshipSearcher, #8989), then those out of it.
+// the others (claudeFlagshipSearcher, #8989), then one kept to some agents
+// (keptSearcherRank), then those out of it.
 func searchTurn() []SearcherChoice {
-	var turn, flagship, spent []SearcherChoice
+	var turn, flagship, kept, spent []SearcherChoice
 	for _, c := range Searchers() {
 		if c.ManualOnly || c.Small == "" {
 			continue
@@ -1130,6 +1141,8 @@ func searchTurn() []SearcherChoice {
 		switch {
 		case searcherSpent(c.Provider, turnModel(c)) != nil:
 			spent = append(spent, c)
+		case c.Provider.KeptToSome():
+			kept = append(kept, c)
 		case claudeFlagshipSearcher(c.Provider):
 			// as autoSearcherReady ranks it (choreFlagshipRank, #8989)
 			flagship = append(flagship, c)
@@ -1137,7 +1150,7 @@ func searchTurn() []SearcherChoice {
 			turn = append(turn, c)
 		}
 	}
-	return slices.Concat(turn, flagship, spent)
+	return slices.Concat(turn, flagship, kept, spent)
 }
 
 // errCantServe is a searcher that can't serve a search now: every account
@@ -1315,6 +1328,11 @@ func (s *Server) searchWith(ctx context.Context, p provider.Provider, model, que
 		err := fmt.Errorf("%s/%s: %s", p.ID, model, msg)
 		switch failure(w.Code, w.Body.Bytes()) {
 		case failQuota, failCredit, failRate:
+			err = cantServe{err}
+		}
+		// kept to other agents than the one that asks (ownBarred): another
+		// searcher takes the search, as with a plan's own search service
+		if who, _ := ownIdentity(ctx); who.Bars(p.ID) {
 			err = cantServe{err}
 		}
 		return "", nil, err

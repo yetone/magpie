@@ -26,6 +26,10 @@ import (
 // models the agent sees are its usual ones. The native route takes the
 // account itself (nativeAgentAccount).
 //
+// A provider kept to other agents (Provider.OnlyAgents) is held the same
+// way, to none of its accounts (barredHold), so no route that picks an
+// account picks one of its; the native route asks for itself (native.go).
+//
 // It is also where a request's masking is settled (agentRedacted): the
 // key's own and its agent's, before the native route goes its way, so
 // every route reads the one Identity.Redact.
@@ -36,11 +40,11 @@ func agentHeld(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		// who the request is before its agent's hold or a group's, for
-		// magpie's own asks made while serving it (ownHeld)
-		ctx := context.WithValue(r.Context(), beforeAgentKey{}, access.Caller(r.Context()))
 		agent := heldAs(r)
-		set := agentAccounts(agent)
+		// who the request is before its agent's hold or a group's, and
+		// which agent, for magpie's own asks made while serving it (ownHeld)
+		ctx := context.WithValue(r.Context(), beforeAgentKey{}, beforeHold{access.Caller(r.Context()), agent})
+		set := barredHold(agentAccounts(agent), barredFor(agent))
 		if len(set) == 0 {
 			next.ServeHTTP(w, r.WithContext(ctx))
 			return
@@ -173,8 +177,55 @@ func agentShown(agent string) string {
 }
 
 // beforeAgentKey keeps who a request is before agentHeld held it to its
-// agent's accounts.
+// agent's accounts (beforeHold).
 type beforeAgentKey struct{}
+
+// beforeHold is who a request is before its agent's hold, and the agent it
+// is held as (heldAs).
+type beforeHold struct {
+	who   access.Identity
+	agent string
+}
+
+// barredFor is the providers a request held as agent may not use
+// (provider.BarredFor), those kept to other agents. A check the user runs
+// of a route (CheckAgent) is no agent's use of it, and is kept off none.
+func barredFor(agent string) []string {
+	if agent == CheckAgent {
+		return nil
+	}
+	return provider.BarredFor(agent)
+}
+
+// barredHold is set, the accounts an agent is held to, with none of each
+// provider in barred: an account set for the agent on one is passed over,
+// the provider being kept from it altogether.
+func barredHold(set, barred []string) []string {
+	if len(barred) == 0 {
+		return set
+	}
+	set = slices.DeleteFunc(slices.Clone(set), func(a string) bool { return slices.Contains(barred, entryProvider(a)) })
+	for _, pid := range barred {
+		set = append(set, access.NoneOf(pid))
+	}
+	return set
+}
+
+// ownBarred is the providers magpie's own ask made for ctx's request may
+// not use: those kept both from the agent it is made for and from magpie's
+// own requests (OwnAgent). A group's classifier, a search or an image read
+// for an agent is part of serving it, so a provider kept to that agent
+// does them, and one kept to magpie's own requests does them for any
+// agent. One made for no request is OwnAgent's alone.
+func ownBarred(ctx context.Context) []string {
+	own := barredFor(OwnAgent)
+	b, ok := ctx.Value(beforeAgentKey{}).(beforeHold)
+	if !ok || len(own) == 0 {
+		return own
+	}
+	theirs := barredFor(b.agent)
+	return slices.DeleteFunc(own, func(pid string) bool { return !slices.Contains(theirs, pid) })
+}
 
 // ownAsked says r is one of magpie's own asks made in process while it
 // serves an agent's request, which reach serve past the Handler's chain.
@@ -197,32 +248,52 @@ func ownCall(r *http.Request) bool {
 	return ownReview(r) || holdAgent(ruleAgentOf(r)) == OwnAgent
 }
 
-// ownIdentity is who magpie's own ask made for ctx's request is, and
-// whether OwnAgent is set to some accounts: the request's identity
-// before its agent's hold (a gateway key's accounts and limits still
-// hold it), held to OwnAgent's accounts instead. With none set it is the
-// request's identity as it is.
-func ownIdentity(ctx context.Context) (access.Identity, bool) {
-	set := provider.AgentAccounts(OwnAgent)
-	if len(set) == 0 {
-		return access.Caller(ctx), false
+// ownHold is how magpie's own ask made for ctx's request is held: who, the
+// identity to hold, to set's accounts as agent's (HeldToAgent), and false
+// when that is the request's identity as it is.
+//
+// With OwnAgent set to some accounts, who is the request's identity before
+// its agent's hold (a gateway key's accounts and limits still hold it),
+// and set those accounts. With none set the request's own agent's hold it.
+// Either way it is kept off ownBarred's providers alone, not every one its
+// agent is.
+func ownHold(ctx context.Context) (who access.Identity, agent string, set []string, held bool) {
+	barred := ownBarred(ctx)
+	if own := provider.AgentAccounts(OwnAgent); len(own) > 0 {
+		return beforeAgent(ctx), OwnAgent, barredHold(own, barred), true
 	}
-	return beforeAgent(ctx).HeldToAgent(OwnAgent, set), true
+	who = access.Caller(ctx)
+	b, ok := ctx.Value(beforeAgentKey{}).(beforeHold)
+	switch {
+	case !ok:
+		return who, OwnAgent, barredHold(nil, barred), len(barred) > 0
+	case len(barredFor(b.agent)) == 0: // kept off nothing: held as the request is
+		return who, "", nil, false
+	}
+	return who.BeforeAgent(), b.agent, barredHold(agentAccounts(b.agent), barred), true
+}
+
+// ownIdentity is who magpie's own ask made for ctx's request is (ownHold),
+// and whether that is another than the request's.
+func ownIdentity(ctx context.Context) (access.Identity, bool) {
+	who, agent, set, held := ownHold(ctx)
+	return who.HeldToAgent(agent, set), held
 }
 
 // beforeAgent is ctx's identity before agentHeld held it to its agent's
 // accounts, its identity when it went through no agentHeld.
 func beforeAgent(ctx context.Context) access.Identity {
-	if who, ok := ctx.Value(beforeAgentKey{}).(access.Identity); ok {
-		return who
+	if b, ok := ctx.Value(beforeAgentKey{}).(beforeHold); ok {
+		return b.who
 	}
 	return access.Caller(ctx)
 }
 
-// ownHeld is r held as OwnAgent when it is one of magpie's own asks
-// (ownAsked) and OwnAgent is set to some accounts; r otherwise.
+// ownHeld is r held as ownIdentity says when it is one of magpie's own
+// asks (ownAsked); r otherwise, and for a classifier's, which askWaited
+// held before it was sent in a context of its own (Judged).
 func ownHeld(r *http.Request) *http.Request {
-	if !ownAsked(r) {
+	if !ownAsked(r) || access.Caller(r.Context()).Judged() {
 		return r
 	}
 	who, ok := ownIdentity(r.Context())
@@ -233,11 +304,19 @@ func ownHeld(r *http.Request) *http.Request {
 }
 
 // ownAccountOn is p on the account or key OwnAgent is set to use on it,
-// for magpie's own ask a plan's own service answers with p's key itself
-// (a Kimi Code plan's or a ChatGPT account's search): p itself when none
-// is set; false when the one set is off, so the ask goes to no other.
-func ownAccountOn(p provider.Provider) (provider.Provider, bool) {
-	return agentAccountOn(OwnAgent, p)
+// for magpie's own ask for ctx's request that a plan's own service answers
+// with p's key itself (a Kimi Code plan's or a ChatGPT account's search): p
+// itself when none is set, and an error when the one set is off, so the ask
+// goes to no other, or when p is kept to other agents (ownBarred).
+func ownAccountOn(ctx context.Context, p provider.Provider) (provider.Provider, error) {
+	if slices.Contains(ownBarred(ctx), p.ID) {
+		return p, errOwnBarred(p)
+	}
+	q, ok := agentAccountOn(OwnAgent, p)
+	if !ok {
+		return p, errOwnAccountOff(p)
+	}
+	return q, nil
 }
 
 // nativeAgentAccount is p on the account or key r's agent is set to use
@@ -287,4 +366,11 @@ func agentRef(agent, pid string) string {
 // account or key magpie's own requests are set to use on it is off.
 func errOwnAccountOff(p provider.Provider) error {
 	return cantServe{fmt.Errorf("%s: the account or key magpie's own requests are set to use is off (the provider's settings in magpie, Advanced, Accounts by agent)", p.Name)}
+}
+
+// errOwnBarred is magpie's own ask of a plan's own service whose provider
+// is kept to other agents than the one it is for and magpie's own requests
+// (ownBarred).
+func errOwnBarred(p provider.Provider) error {
+	return cantServe{fmt.Errorf("%s is kept to other agents (the provider's settings in magpie, Advanced, Allowed agents)", p.Name)}
 }
