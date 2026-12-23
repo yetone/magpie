@@ -595,11 +595,14 @@ top bar's foot; under the held toolbar it starts at the foot of the
 toolbar's frost (`::before`, 6px past the row, which is held at -2px in a
 window), with no strip of rows between (chen, 12-19,
 `group-head-flush.test.cjs`).
-Over a wallpaper that ground is whole: `.rt-gedit > .ehead.stuck` is in
-`wallOpaque`, and `--ged-bg` is declared again on it so it resolves from
-that whole `--card` (a `::before` can't be in `wallCSS`'s `:is()`;
-`TestWallOverlaysStayOpaque` checks one by its element). Clicked while
-held, it folds the group as it does in place, unless something is
+Over a wallpaper that ground is frosted glass (`--wall-bar` and
+`--wall-bar-blur` in `wallCSS`), as the editor's Save bar and the bars
+over picked rows (`wallBars`) are: the card's whole colour was a black
+block over the picture (chen, 12-23, `wallpaper-frosted-bars.test.cjs`).
+The Linux app blurs nothing, so there the card is laid over the picture
+itself (`--ground`), and under Increase contrast all of them stay whole.
+Each is still in `wallOpaque`, whose `--card` they mix from
+(`TestWallOverlaysStayOpaque`). Clicked while held, it folds the group as it does in place, unless something is
 unsaved, and `gFoldTo` makes the fold's scroll (`foldInSight`, or
 `foldTo` without motion) bring the row's top to where the heading was.
 See `group-head-sticky.test.cjs`.

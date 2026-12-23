@@ -153,6 +153,10 @@ var wallOpaque = []string{
 	".rt-gedit > .ehead.stuck",
 }
 
+// wallBars are the bars of wallOpaque that stay in sight while a page's rows
+// scroll under them. (.lib-subbar has its own glass.)
+const wallBars = ".rt-gedit>.bar,#view-groups .rt-gsel,#view-providers .pv-sel,.lib-pickbar"
+
 // wallCSS draws s's picture behind the window's pages: under a veil of
 // the theme's background (one colour, the top layer), and under the cards
 // too, which keep wallPane of their colour. The body's colour is still the
@@ -216,6 +220,19 @@ func wallCSS(s settings.Settings) string {
 	fmt.Fprintf(&b, "%s .view :is(%s){background:var(--wall-hover);box-shadow:var(--wall-hover-ring);backdrop-filter:var(--wall-hover-blur);-webkit-backdrop-filter:var(--wall-hover-blur)}\n", body, wallHoverRows)
 	fmt.Fprintf(&b, "%s .view :is(%s){background:var(--wall-hover);backdrop-filter:var(--wall-hover-blur);-webkit-backdrop-filter:var(--wall-hover-blur)}\n", body, wallHoverControls)
 	fmt.Fprintf(&b, "%s .view :is(%s){--card:var(--wall-card);--card-2:var(--wall-card-2)}\n", body, strings.Join(wallOpaque, ","))
+	// a bar held over the rows that scroll by (a routing group's title and
+	// its Save, the bars over picked rows): the card's whole colour was a
+	// block over the picture, black in the dark theme, so it is frosted glass
+	// (chen on Discord). The Linux app draws no backdrop-filter, and glass
+	// without one lets the rows read through it: there the card is laid over
+	// the picture itself, which hides them.
+	fmt.Fprintf(&b, "%s{--wall-bar:color-mix(in srgb,var(--wall-card) 56%%,transparent);--wall-bar-blur:blur(18px) saturate(1.35)}\n", body)
+	fmt.Fprintf(&b, "%[1]s.linux{--wall-bar:linear-gradient(color-mix(in srgb,var(--wall-card) %[2]d%%,transparent),color-mix(in srgb,var(--wall-card) %[2]d%%,transparent)),var(--ground);--wall-bar-blur:none}\n", body, wallPane)
+	fmt.Fprintf(&b, "%[1]s .view :is(%[2]s),%[1]s .view .rt-gedit>.ehead.stuck::before{background:var(--wall-bar);backdrop-filter:var(--wall-bar-blur);-webkit-backdrop-filter:var(--wall-bar-blur)}\n", body, wallBars)
+	// a provider's row under the pointer a shade darker, as a routing group's
+	// is: a page's card is glass here, and nothing said which row it was on
+	// (chen on Discord)
+	fmt.Fprintf(&b, "%s .view:not(.pv-lifting) .row.provider:hover:not(.dragging){background:var(--card-2)}\n", body)
 	// the Routing stage's idle wires (routing.css .rt-wires path) in the dark
 	// theme: --line is a dark grey drawn for an opaque card, near black over
 	// the picture seen through the cards, so they are drawn in light ink
@@ -225,7 +242,7 @@ func wallCSS(s settings.Settings) string {
 	fmt.Fprintf(&b, "@media (prefers-color-scheme: dark){html:not(.omarchy):root:not([data-theme=\"light\"]) body:not(.panel) .rt-wires{%s}}\n", wire)
 	fmt.Fprintf(&b, "html:not(.omarchy):root[data-theme=\"dark\"] body:not(.panel) .rt-wires{%s}\n", wire)
 	if s.Contrast != settings.ContrastNormal {
-		more := fmt.Sprintf("%[1]s{--wall-veil:%[2]s;--wall-hover:var(--pill);--wall-hover-ring:none;--wall-hover-blur:none}\n%[1]s :is(.view,.sidebar .sv-side){--card:var(--wall-card);--card-2:var(--wall-card-2);--lit-bg:var(--green-soft)}\n%[1]s.side-nav :is(#nav:not(.hl-on) button[data-view].on,#prefs.on,#nav>.nav-top-hl:not([hidden])){background:var(--wall-card);box-shadow:var(--seg-edge);backdrop-filter:none;-webkit-backdrop-filter:none}\n%[1]s #addSheet .tile:hover:not(.on){background:var(--pill);box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}\n", body, wallVeil(min(show, settings.WallpaperShowSelf)))
+		more := fmt.Sprintf("%[1]s{--wall-veil:%[2]s;--wall-hover:var(--pill);--wall-hover-ring:none;--wall-hover-blur:none}\n%[1]s,%[1]s.linux{--wall-bar:var(--wall-card);--wall-bar-blur:none}\n%[1]s :is(.view,.sidebar .sv-side){--card:var(--wall-card);--card-2:var(--wall-card-2);--lit-bg:var(--green-soft)}\n%[1]s.side-nav :is(#nav:not(.hl-on) button[data-view].on,#prefs.on,#nav>.nav-top-hl:not([hidden])){background:var(--wall-card);box-shadow:var(--seg-edge);backdrop-filter:none;-webkit-backdrop-filter:none}\n%[1]s #addSheet .tile:hover:not(.on){background:var(--pill);box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}\n", body, wallVeil(min(show, settings.WallpaperShowSelf)))
 		if s.Contrast == "" {
 			more = "@media (prefers-contrast: more){\n" + more + "}\n"
 		}
