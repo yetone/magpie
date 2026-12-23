@@ -39,10 +39,14 @@ func cliHome(t *testing.T) {
 // folders, with each file's contents. Not magpie's cli-identity.json: who
 // Cursor's and Devin's CLIs say is signed in, asked again behind a look a
 // minute after the last answer and kept when it comes, which may be during
-// a later command, or in a later test's home.
+// a later command, or in a later test's home. Nor the empty lock file of its
+// logins.json: any command looks at the agents' sign-ins again 30 seconds
+// after the last look, which takes that lock and writes nothing with no agent
+// signed in, and a test that goes on for longer than that meets it halfway.
 func homeFiles(t *testing.T) map[string]string {
 	t.Helper()
 	identities := filepath.Join(filepath.Dir(provider.Path()), "cli-identity.json")
+	loginsLock := filepath.Join(filepath.Dir(provider.Path()), "logins.json.lock")
 	m := map[string]string{}
 	for _, root := range []string{os.Getenv("HOME"), os.Getenv("XDG_CONFIG_HOME"), os.Getenv("XDG_CACHE_HOME")} {
 		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
@@ -57,6 +61,9 @@ func homeFiles(t *testing.T) map[string]string {
 				return nil
 			}
 			b, err := os.ReadFile(p)
+			if p == loginsLock && err == nil && len(b) == 0 {
+				return nil
+			}
 			m[p] = string(b)
 			return err
 		})
