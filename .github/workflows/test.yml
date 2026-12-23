@@ -162,6 +162,12 @@ jobs:
           bun --version
           go test -v -count=1 ./internal/plugin/ -run '^(TestHostStartsPastAnOverlongStderrLine|TestDrainStderrKeepsTheChildGoing)$'
 
+      # PowerShell runs what follows -Command, and a page writes its own
+      # notifications: only the real one says whether their words are run.
+      - name: Desktop notifications (Windows)
+        if: runner.os == 'Windows'
+        run: go test -v -count=1 ./internal/gateway -run '^TestDesktopNotification'
+
       - name: Production plugin flow
         if: runner.os == 'Linux' && matrix.part == ''
         timeout-minutes: 10
