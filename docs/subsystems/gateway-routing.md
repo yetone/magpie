@@ -230,6 +230,17 @@ now" (or, by its note, that its provider is switched off), picked or not,
 and its tooltip gives the reason before what a click does. Picking another member saves the group with its members unchanged
 (#7337; `TestManualPickUnavailable`, `group-pick-unavailable.test.cjs`).
 
+A member made for an API that is no chat (videos, embeddings, rerank,
+speech, transcriptions) is in no chat list. It is served when that API's
+route would ask it: `MediaMember` in
+[`media_group.go`](../../internal/gateway/media_group.go) applies the
+route's own rule (`servesKind`). The Routing page (`groupsState`, the
+member's `ready`, and `serves` or `makes` for its kind) and `magpie groups`
+(`servedEntry`) both read it, and the page takes the name and icon of a
+member in none of its lists from there (`keptOf`)
+(`TestGroupMemberOfAnotherAPIIsReady`,
+`TestGroupsMemberOfAnotherAPIIsServed`, `group-api-member.test.cjs`).
+
 ## Routing recipes
 
 A routing group's templates (`provider.Templates` in

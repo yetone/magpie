@@ -9002,14 +9002,15 @@ function routingPage(part) {
   }
   function groupIndexOf() {
     if (!groupIndex || groupIndex.source !== groups) {
-      const off = new Map();
+      const off = new Map(), kept = new Map();
       for (const g of groups?.groups || []) for (const i of g.memberInfo || []) {
         if (i.providerOff && !off.has(i.id)) off.set(i.id, i);
+        if (i.ready && !i.group) for (const id of [i.id, i.of]) if (id && !kept.has(id)) kept.set(id, i);
       }
       groupIndex = { source: groups, models: firstBy(groups?.models), deciders: firstBy(groups?.deciders),
         drawers: firstBy(groups?.drawers), groups: firstBy((groups?.groups || []).filter((g) => !g.hidden), (g) => "group/" + g.id),
         accounts: new Map(Object.entries(groups?.accounts || {}).map(([pid, xs]) => [pid, firstBy(xs)])),
-        off, members: new Map(), info: new WeakMap(), search: new WeakMap(), searchLocale: locale };
+        off, kept, members: new Map(), info: new WeakMap(), search: new WeakMap(), searchLocale: locale };
       keepGroupCaches();
     }
     return groupIndex;
@@ -9198,10 +9199,14 @@ function routingPage(part) {
   // chats never go to it, only its image and video tools do (Sun QAQ on
   // Discord: a chat handed on to Hy-Image-3.5-preview and seedance-2-5)
   const makesOf = (id, g) => (g && memberInfoOf(g, id)?.makes) || groupIndexOf().models.get(id)?.makes || (drawerOf(id) ? "image" : "");
-  const makesWord = (k) => k === "video" ? t("Video model") : k === "image" ? t("Image model") : "";
+  // servesOf: the API that is no chat a member's model is made for
+  // (memberJSON.Serves): "embedding", "rerank", "speech", "transcription"
+  const servesOf = (id, g) => (g && memberInfoOf(g, id) || keptOf(id))?.serves || "";
+  const KINDS = { video: "Video model", image: "Image model", embedding: "Embedding model", rerank: "Rerank model", speech: "Speech model", transcription: "Transcription model" };
+  const kindWord = (id, g) => { const k = KINDS[makesOf(id, g) || servesOf(id, g)]; return k ? t(k) : ""; };
   // skipsChat: a member that makes images or videos in a group that chats
   // too, which a chat sent to the group passes over
-  const skipsChat = (members, id, g) => !!makesOf(id, g) && members.some((x) => !subOf(x) && !makesOf(x, g)) && !subOf(id);
+  const skipsChat = (members, id, g) => !!makesOf(id, g) && members.some((x) => !subOf(x) && !makesOf(x, g) && !servesOf(x, g)) && !subOf(id);
   const skipsChatWords = () => t("It makes images or videos and answers no chat, so a chat sent to this group goes on past it. magpie's image and video tools still use it");
   const modelOf = (id) => {
     const ix = groupIndexOf(), exact = ix.models.get(id);
@@ -9379,13 +9384,18 @@ function routingPage(part) {
   // agy's own sign-in was said as switched off while its switch in
   // Providers was on (Kelen_Yc on X)
   const offOf = (id) => groupIndexOf().off.get(id);
+  // keptOf: a member that is served and in none of the lists modelOf
+  // reads: one made for another API than chat, or typed for a provider
+  // that lists none. Struck by its missing from those lists, an embedding
+  // model that answered its group read as unavailable (小八 on Discord)
+  const keptOf = (id) => subOf(id) || modelOf(id) ? undefined : groupIndexOf().kept.get(id) || groupIndexOf().kept.get(splitMember(id)[0]);
   const offShort = (i) => i.offWhy === "kept" ? t("only switching {agent}'s sign-in", { agent: i.keptTo })
     : i.offWhy === "unready" ? t("setup isn't finished") : i.offWhy === "self" ? t("it is this same magpie") : t("switched off");
   const offWords = (i) => i.offWhy === "kept" ? t("{name} only switches {agent}'s sign-in, so no request goes to it through magpie and the group skips it. To use it here, untick Only switch {agent}'s sign-in under its accounts in Providers", { name: i.name, agent: i.keptTo })
     : i.offWhy === "unready" ? t("{name} isn't set up, so the group skips it: finish setting it up in Providers", { name: i.name })
       : i.offWhy === "self" ? t("{name} is this magpie itself, so the group skips it: tick Use it anyway on it in Providers to send to it", { name: i.name })
         : t("{name} is switched off: the group skips it until it is on again", { name: i.name });
-  const memberIcon = (id) => { const s = subOf(id); return s ? stackIcon(groupIcons(s)) : icon(modelOf(id)?.icon || offOf(id)?.icon || "generic"); };
+  const memberIcon = (id) => { const s = subOf(id); return s ? stackIcon(groupIcons(s)) : icon((modelOf(id) || keptOf(id) || offOf(id))?.icon || "generic"); };
   // models of one provider that would read alike (several "DeepSeek-V4.1-Flash"
   // of a plugin's sources) are said with what tells them apart (app.js's
   // modelTells), worked out once for each list the groups' state brings
@@ -9396,8 +9406,8 @@ function routingPage(part) {
     return tellsOf.get(m.id) || "";
   };
   const modelName = (m) => { const tell = tellOf(m); return (m.name || m.id) + (tell ? " · " + tell : ""); };
-  const memberName = (id) => { const s = subOf(id), m = modelOf(id), o = !m && offOf(id); return s ? s.name : m ? modelName(m) : o ? o.model : id; };
-  const memberNote = (id, g) => { const o = !subOf(id) && !modelOf(id) && offOf(id); return subOf(id) ? t("routing group") : [modelOf(id)?.providerName || o && `${o.name} · ${offShort(o)}`, memberAccount(id)?.name, makesWord(makesOf(id, g)), fixedOf(id) && fixedWords(fixedOf(id))].filter(Boolean).join(" · "); };
+  const memberName = (id) => { const s = subOf(id), m = modelOf(id), o = !m && (keptOf(id) || offOf(id)); return s ? s.name : m ? modelName(m) : o ? o.model : id; };
+  const memberNote = (id, g) => { const o = !subOf(id) && !modelOf(id) && offOf(id); return subOf(id) ? t("routing group") : [modelOf(id)?.providerName || keptOf(id)?.name || o && `${o.name} · ${offShort(o)}`, memberAccount(id)?.name, kindWord(id, g), fixedOf(id) && fixedWords(fixedOf(id))].filter(Boolean).join(" · "); };
   // a member the group sends in its vendor's fast mode: of its own
   // (Group.Fast), or at the group's speed where its model has one and it
   // isn't held at the usual (Group.Speed, provider.MemberSpeed)
@@ -14065,6 +14075,8 @@ function routingPage(part) {
       const model = info?.model || (provider && m?.id?.startsWith(provider + "/") ? m.id.slice(provider.length + 1) : "");
       if (!provider || !model) return { why: t("No provider serves {id} now; it is skipped", { id }) };
       const why = info ? info.modelTest : m?.modelTest;
+      // the test is a short chat, or a text to embed or rank
+      if (!m && (info?.makes || /^(speech|transcription)$/.test(info?.serves))) return { why: t("{kind}: magpie has no test request for it", { kind: kindWord(id, g) }) };
       if (why) return { why: modelTestWhy({ modelTest: why, name: info?.name || m?.providerName || provider }) };
       return { provider, model, account: splitMember(id)[2] || "" };
     };
@@ -14145,7 +14157,7 @@ function routingPage(part) {
       // the names line up, as on the groups' cards (#4549)
       list.classList.toggle("rt-mstacks", d.members.some((id) => { const s = subOf(id); return s && groupIcons(s).length > 1; }));
       d.members.forEach((id, i) => {
-        const m = modelOf(id), s = subOf(id);
+        const m = modelOf(id), s = subOf(id), kept = keptOf(id);
         // a member that is itself a group is in none of groups.models
         // (groupsState leaves groups out of it), so it is read from its own
         // memberInfo instead: without this its row carried no chips at all,
@@ -14158,8 +14170,9 @@ function routingPage(part) {
         const nm = el("span", "", memberName(id));
         nm.title = memberName(id);
         n.append(nm);
-        const out = m && !s && memberOut(d.accounts, id);
-        if (m || s) n.append(subOf(id) || makesOf(id, g) ? el("small", "", memberNote(id, g)) : providerNote(m.provider, m.providerName, [memberAccount(id)?.name, out && t("not allowed in this group")]));
+        const out = (m || kept) && !s && memberOut(d.accounts, id);
+        if (m || s) n.append(subOf(id) || makesOf(id, g) ? el("small", "", memberNote(id, g)) : providerNote(m.provider, m.providerName, [memberAccount(id)?.name, kindWord(id, g), out && t("not allowed in this group")]));
+        else if (kept) n.append(providerNote(kept.provider, kept.name, [memberAccount(id)?.name, kindWord(id, g), out && t("not allowed in this group")]));
         else if (info?.providerOff) n.append(providerNote(info.provider, info.name, [offShort(info)]));
         if (info?.free && !s) {
           const fr = el("small", "rt-free", t("free"));
@@ -14208,7 +14221,7 @@ function routingPage(part) {
         // (blank), or one of its own whatever the agent asks. A group in
         // it reasons as it says.
         // a decision model reasons at no level of the group's or its own
-        if (!s && !deciderOf(id, g) && !makesOf(id, g)) {
+        if (!s && !deciderOf(id, g) && !makesOf(id, g) && !servesOf(id, g)) {
           const [model, fixed, acct] = splitMember(id);
           // the member at a level ("" the group's), on its own account still
           const at = (v) => memberId(model, v, acct);
@@ -14412,7 +14425,7 @@ function routingPage(part) {
         // in and the members it is passed over for (#4540)
         row.append(testButton(id));
         if (s) row.title = s.members.map((x) => memberLabel(s, x)).join(memberJoin(s));
-        if (!m && !s) { row.classList.add("off"); row.title = info?.providerOff ? offWords(info) : t("No provider serves {id} now; it is skipped", { id }); }
+        if (!m && !s && !kept) { row.classList.add("off"); row.title = info?.providerOff ? offWords(info) : t("No provider serves {id} now; it is skipped", { id }); }
         else if (skipsChat(d.members, id, g)) {
           row.classList.add("nochat");
           row.title = skipsChatWords();

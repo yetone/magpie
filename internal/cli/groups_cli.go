@@ -11,6 +11,7 @@ import (
 
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -1229,7 +1230,9 @@ func catalogByID() map[string]provider.Entry {
 // deepseek-agents/DeepSeek-V4-Pro read "not served"). A member its
 // provider serves without listing (codex/codex-auto-review, or a model
 // typed for a provider with no picks and no fetched list) falls back to
-// provider.ResolveRoute, as the gateway and Routing page do (#10276).
+// provider.ResolveRoute, as the gateway and Routing page do (#10276). One
+// made for an API that is no chat (an embedding model) is in no list, and
+// is the one that API's route sends the group to (gateway.MediaMember).
 func servedEntry(names map[string]provider.Entry, model string) (provider.Entry, bool) {
 	if e, ok := names[model]; ok {
 		return e, true
@@ -1246,6 +1249,9 @@ func servedEntry(names map[string]provider.Entry, model string) (provider.Entry,
 		return e, ok
 	}
 	if p, m, ok := provider.ResolveRoute(model); ok {
+		return provider.Entry{ID: p.ID + "/" + m, Provider: &p, Model: m, Name: m}, true
+	}
+	if p, m, _, ok := gateway.MediaMember(model); ok {
 		return provider.Entry{ID: p.ID + "/" + m, Provider: &p, Model: m, Name: m}, true
 	}
 	return provider.Entry{}, false
