@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -9,16 +10,38 @@ import (
 // codexUsedDays is how far back CodexUsed and AntigravityUsed look.
 const codexUsedDays = 30
 
-// usedMemo is one agent's models used (agentUsed), kept for a minute.
+// usedFresh is how long the lists are used once read.
+const usedFresh = time.Minute
+
+// usedMemo is one agent's models used (agentUsed), kept for usedFresh.
 type usedMemo struct {
 	sync.Mutex
 	agent string
-	path  string
-	at    time.Time
-	gen   int // counted up by usedNew: a read begun before it is not kept
+	path  string    // the log the lists are of, "" for none read
+	at    time.Time // when they were read, zero when usedNew has a newer model
 	all   []string
 	byKey map[string][]string
+	rows  usedRows  // what was counted for them, which the next read goes on from
+	load  *usedLoad // the read under way
 }
+
+// usedLoad is the read of the log under way.
+type usedLoad struct {
+	path string
+	done chan struct{} // closed when it is over
+	// stale: usedNew was told of a model since it began, which it may not
+	// have seen
+	stale bool
+}
+
+// usedRows is when each model was last used, by the caller's key, in the
+// full blocks of the log up to cur.
+type usedRows struct {
+	cur  Cursor
+	last map[keyModel]time.Time
+}
+
+type keyModel struct{ key, model string }
 
 var (
 	codexUsedMemo       = usedMemo{agent: "codex"}
@@ -30,8 +53,10 @@ var (
 // recently used first, at most 100. Codex's model list puts these where the
 // Codex app reads it (codexcat.Fit). It is read again at most once a
 // minute, the list's ETag being on every reply Codex gets, or at once when
-// Codex uses a model it hadn't (codexUsedNew). A call that failed counts:
-// the user chose that model all the same.
+// Codex uses a model it hadn't (codexUsedNew). One caller reads it, the
+// calls since the last read alone; the others have the list as it was
+// meanwhile. A call that failed counts: the user chose that model all the
+// same.
 func CodexUsed() []string {
 	all, _ := codexUsedMemo.used()
 	return all
@@ -55,44 +80,92 @@ func AntigravityUsed() []string {
 	return all
 }
 
+// used is m's lists, read when they aren't fresh: by one caller at a time,
+// the others going by the lists there are until it is done, or waiting for
+// it when there are none. Each reply to Codex asks, so a read that every
+// caller did for itself, and that was a minute old when it ended on a busy
+// computer, was done over and over (#11204).
 func (m *usedMemo) used() ([]string, map[string][]string) {
-	path, now := Path(), time.Now()
-	m.Lock()
-	if m.path == path && now.Sub(m.at) < time.Minute && !m.at.After(now) {
-		all, byKey := m.all, m.byKey
+	for {
+		path := Path()
+		m.Lock()
+		load := m.load
+		if load != nil && load.path != path {
+			load = nil // another log's
+		}
+		// kept from the read's end on: a slow one is no older than a quick one
+		if age := time.Since(m.at); m.path == path && (load != nil || age >= 0 && age < usedFresh) {
+			all, byKey := m.all, m.byKey
+			m.Unlock()
+			return all, byKey
+		}
+		if load != nil {
+			m.Unlock()
+			<-load.done
+			continue
+		}
+		load = &usedLoad{path: path, done: make(chan struct{})}
+		m.load = load
+		rows := m.rows
+		m.rows = usedRows{} // this read's alone until it is done
 		m.Unlock()
-		return all, byKey
+		return m.read(load, rows)
 	}
-	gen := m.gen
-	m.Unlock() // the read is done outside: a reply's ETag waits on the lock
-	last := map[string]time.Time{}
-	keyLast := map[string]map[string]time.Time{}
-	readLogSnapshot().visit(now.Add(-codexUsedDays*24*time.Hour), func(r Record) {
-		if !m.choice(r) {
-			return
+}
+
+// read reads the log on from rows for load, and keeps the lists it returns.
+func (m *usedMemo) read(load *usedLoad, rows usedRows) (all []string, byKey map[string][]string) {
+	done := false
+	defer func() { // after a panic too: those waiting then read it themselves
+		m.Lock()
+		if m.load == load {
+			m.load = nil
+			if done {
+				m.path, m.at, m.all, m.byKey, m.rows = load.path, time.Now(), all, byKey, rows
+				if load.stale {
+					m.at = time.Time{}
+				}
+			}
 		}
-		if r.Time.After(last[r.Requested]) {
-			last[r.Requested] = r.Time
+		m.Unlock()
+		close(load.done)
+	}()
+	count := func(last map[keyModel]time.Time, r Record) {
+		if k := (keyModel{r.CallerKeyID, r.Requested}); m.choice(r) && r.Time.After(last[k]) {
+			last[k] = r.Time
 		}
-		k := keyLast[r.CallerKeyID]
-		if k == nil {
-			k = map[string]time.Time{}
-			keyLast[r.CallerKeyID] = k
-		}
-		if r.Time.After(k[r.Requested]) {
-			k[r.Requested] = r.Time
-		}
-	})
-	all := mostRecent(last)
-	byKey := make(map[string][]string, len(keyLast))
-	for id, k := range keyLast {
-		byKey[id] = mostRecent(k)
 	}
-	m.Lock()
-	if m.gen == gen {
-		m.path, m.at, m.all, m.byKey = path, now, all, byKey
+	if rows.last == nil {
+		rows.last = map[keyModel]time.Time{}
 	}
-	m.Unlock()
+	since := time.Now().Add(-codexUsedDays * 24 * time.Hour)
+	tail := map[keyModel]time.Time{} // the last block's, read again each time
+	rows.cur = visitLog(since, rows.cur,
+		func() { clear(rows.last) },
+		func(r Record) { count(rows.last, r) },
+		func(r Record) { count(tail, r) })
+	maps.DeleteFunc(rows.last, func(_ keyModel, at time.Time) bool { return at.Before(since) })
+	last, keyLast := map[string]time.Time{}, map[string]map[string]time.Time{}
+	for _, from := range []map[keyModel]time.Time{rows.last, tail} {
+		for k, at := range from {
+			of := keyLast[k.key]
+			if of == nil {
+				of = map[string]time.Time{}
+				keyLast[k.key] = of
+			}
+			if at.After(of[k.model]) {
+				of[k.model] = at
+			}
+			if at.After(last[k.model]) {
+				last[k.model] = at
+			}
+		}
+	}
+	all, byKey = mostRecent(last), make(map[string][]string, len(keyLast))
+	for id, of := range keyLast {
+		byKey[id] = mostRecent(of)
+	}
+	done = true
 	return all, byKey
 }
 
@@ -120,7 +193,9 @@ func (m *usedMemo) usedNew(r Record) {
 	isNew := func(l []string) bool { return len(l) < 100 && !slices.Contains(l, r.Requested) }
 	if isNew(m.all) || isNew(m.byKey[r.CallerKeyID]) {
 		m.at = time.Time{}
-		m.gen++
+		if m.load != nil {
+			m.load.stale = true
+		}
 	}
 }
 

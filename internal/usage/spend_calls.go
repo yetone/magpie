@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
@@ -50,30 +49,34 @@ type spendCalls struct {
 // start a little later each minute.
 func keySpendsLocal(keyID string, start time.Time) []provider.Spend {
 	start = start.UTC()
-	return spendRead(keyID, func() ([]provider.Spend, bool) {
-		s, ok := spendMemo.calls[keyID]
-		if !ok || s.start.After(start) || time.Since(s.at) >= spendFresh || s.at.After(time.Now()) {
-			return nil, false
-		}
-		return slices.Clone(s.calls), true
-	}, func() []provider.Spend {
-		cost := NewCoster()
-		var calls []provider.Spend
-		Visit(start, func(r Record) {
-			if r.ProviderKeyID == keyID && spendCounts(r) && !r.Time.Before(start) {
-				if c, _ := cost(r); c != 0 {
-					calls = append(calls, provider.Spend{At: r.Time, USD: c})
-				}
+	type calls struct{ spendSlot } // not KeySpent's sum from the same start
+	cost := lateCoster()
+	read := tally(start, func(calls *[]provider.Spend, r Record) {
+		if r.ProviderKeyID == keyID && spendCounts(r) && !r.Time.Before(start) {
+			if c, _ := cost(r); c != 0 {
+				*calls = append(*calls, provider.Spend{At: r.Time, USD: c})
 			}
-		})
-		return calls
-	}, func(calls []provider.Spend, read time.Time) {
-		if spendMemo.calls == nil {
-			spendMemo.calls = map[string]spendCalls{}
 		}
-		// one start a key is read from is kept
-		spendMemo.calls[keyID] = spendCalls{start: start, at: read, calls: slices.Clone(calls)}
-	})
+	}, slices.Clone)
+	out, _ := spendAsk[[]provider.Spend]{
+		id: keyID, want: calls{spendSlot{keyID, start}}, forget: forgetSpend,
+		hit: func() ([]provider.Spend, bool) {
+			s, ok := spendMemo.calls[keyID]
+			if !ok || s.start.After(start) || !isFresh(s.at) {
+				return nil, false
+			}
+			return slices.Clone(s.calls), true
+		},
+		read: func() ([]provider.Spend, bool) { return read(), true },
+		keep: func(v []provider.Spend, at time.Time) {
+			if spendMemo.calls == nil {
+				spendMemo.calls = map[string]spendCalls{}
+			}
+			// one start a key is read from is kept
+			spendMemo.calls[keyID] = spendCalls{start: start, at: at, calls: slices.Clone(v)}
+		},
+	}.get(&spendMemo.spendBook)
+	return out
 }
 
 // keySpendsShared is KeySpends' calls synced from the other computers,
@@ -84,42 +87,49 @@ func keySpendsShared(keyID string, start time.Time) ([]provider.Spend, bool) {
 	for _, s := range srcs {
 		fmt.Fprintf(&seen, "%s|%d|%d\n", s.path, s.size, s.mod.UnixNano())
 	}
-	sharedSpendsMemo.Lock()
-	if v, ok := sharedSpendsMemo.series[keyID]; ok && v.seen == seen.String() && !v.start.After(start) && time.Since(v.at) < spendFresh && !v.at.After(time.Now()) {
-		sharedSpendsMemo.Unlock()
-		return v.calls, true
+	days := seen.String()
+	type want struct {
+		spendSlot
+		seen string
 	}
-	sharedSpendsMemo.Unlock()
-	read := time.Now()
-	cost := NewCoster()
-	var calls []provider.Spend
-	for _, s := range srcs {
-		d, ok := readSharedDay(s.path)
-		if !ok {
-			return nil, false
-		}
-		for _, c := range d.Calls {
-			if c.Time.Before(start) || c.ProviderKeyID != keyID || c.IsRejected() || c.IsReported() {
-				continue
+	return spendAsk[[]provider.Spend]{
+		id: keyID, want: want{spendSlot{keyID, start.UTC()}, days}, forget: func() { sharedSpendsMemo.series = nil },
+		hit: func() ([]provider.Spend, bool) {
+			v, ok := sharedSpendsMemo.series[keyID]
+			return v.calls, ok && v.seen == days && !v.start.After(start) && isFresh(v.at)
+		},
+		read: func() ([]provider.Spend, bool) {
+			cost := NewCoster()
+			var calls []provider.Spend
+			for _, s := range srcs {
+				d, ok := readSharedDay(s.path)
+				if !ok {
+					return nil, false
+				}
+				for _, c := range d.Calls {
+					if c.Time.Before(start) || c.ProviderKeyID != keyID || c.IsRejected() || c.IsReported() {
+						continue
+					}
+					if v, _ := cost(c.Record); v != 0 {
+						calls = append(calls, provider.Spend{At: c.Time, USD: v})
+					}
+				}
 			}
-			if v, _ := cost(c.Record); v != 0 {
-				calls = append(calls, provider.Spend{At: c.Time, USD: v})
+			return calls, true
+		},
+		keep: func(v []provider.Spend, at time.Time) {
+			if sharedSpendsMemo.series == nil {
+				sharedSpendsMemo.series = map[string]sharedSpends{}
 			}
-		}
-	}
-	sharedSpendsMemo.Lock()
-	if sharedSpendsMemo.series == nil {
-		sharedSpendsMemo.series = map[string]sharedSpends{}
-	}
-	sharedSpendsMemo.series[keyID] = sharedSpends{start: start, at: read, seen: seen.String(), calls: calls}
-	sharedSpendsMemo.Unlock()
-	return calls, true
+			sharedSpendsMemo.series[keyID] = sharedSpends{start: start, at: at, seen: days, calls: v}
+		},
+	}.get(&sharedSpendsMemo.spendBook)
 }
 
 // sharedSpendsMemo keeps keySpendsShared's calls with the synced days they
 // were read from, as sharedSpendMemo keeps its sums.
 var sharedSpendsMemo struct {
-	sync.Mutex
+	spendBook
 	series map[string]sharedSpends
 }
 

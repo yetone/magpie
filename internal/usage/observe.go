@@ -151,10 +151,12 @@ func ObservedBodies() Bodies {
 	return b
 }
 
+// observeLedger is the first of Append's steps, before r's line is written.
 func observeLedger(r Record) {
 	for _, o := range Observers() {
 		o.Ledger(r)
 	}
+	spentWriting(r)
 }
 
 // BodyCut ends a body the gateway captured only the start of.

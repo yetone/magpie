@@ -2,11 +2,13 @@ package gateway
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -130,6 +132,84 @@ func TestKeySpendCapPassesTheKeyOver(t *testing.T) {
 	}
 	if code, body, got := post(); code != 200 || len(got) != 1 || got[0] != "spare sk-other" {
 		t.Fatalf("both at their caps, Stop at the caps on: %d %s, upstream got %v", code, body, got)
+	}
+}
+
+// Requests in flight share one read of what a key has spent (#11204), and
+// one sent once the call that reached the key's cap was written is never let
+// through by it: Spare serves it, Team never does. The call comes during the
+// read, which is read on for it, and during each read there is, when the
+// answer has all but the last and is for those who asked before it alone.
+func TestKeySpendCapHoldsRequestsInFlight(t *testing.T) {
+	for _, writes := range []int{1, 3} {
+		t.Run(fmt.Sprintf("%d calls", writes), func(t *testing.T) { capInFlight(t, writes) })
+	}
+}
+
+func capInFlight(t *testing.T, writes int) {
+	fresh(t)
+	s := settings.Load()
+	s.ModelPrices = map[string]settings.ModelPrice{
+		"plan/m1": {Input: new(1.0), Output: new(1.0), CacheRead: new(0.0), CacheWrite: new(0.0)},
+	}
+	if err := settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	var onTeam, onSpare atomic.Int64 // the requests sent after
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(body), "after") {
+			if r.Header.Get("Authorization") == "Bearer sk-team" {
+				onTeam.Add(1)
+			} else {
+				onSpare.Add(1)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":1}}`)
+	}))
+	t.Cleanup(up.Close)
+	// each call written costs $1, and the last reaches the cap
+	if err := provider.Save(provider.Provider{ID: "plan", Name: "Plan", Key: "sk-team", KeyName: "Team", Keys: []provider.KeyAccount{{Name: "Spare", Key: "sk-spare"}},
+		Chat: up.URL + "/v1", Models: []string{"m1"}, Routing: provider.Ordered,
+		KeySpendCaps: map[string]provider.SpendCap{provider.KeyID("sk-team"): {USD: float64(writes), Period: provider.SpendTotal, Since: time.Now().Add(-time.Hour).UTC().Truncate(time.Second)}}}); err != nil {
+		t.Fatal(err)
+	}
+	h := New().Handler()
+	const each = 6
+	var wg sync.WaitGroup
+	send := func(says string) {
+		for range each {
+			wg.Go(func() {
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(strings.Replace(chatReq, `"hi"`, `"`+says+`"`, 1))))
+				if w.Code != 200 {
+					t.Errorf("sent %s: %d %s", says, w.Code, w.Body)
+				}
+			})
+		}
+	}
+	var reads atomic.Int64
+	t.Cleanup(usage.SpendReadsForTest(func() {
+		n := int(reads.Add(1))
+		if n > writes {
+			return
+		}
+		usage.Append(usage.Record{Time: time.Now(), Agent: "codex", Provider: "plan", Model: "m1", ProviderKeyID: provider.KeyID("sk-team"), Input: 1e6, Status: 200})
+		if n == writes {
+			send("after")
+			// for them to be waiting for this read; one that comes later
+			// proves less and is served by Spare all the same
+			time.Sleep(100 * time.Millisecond)
+		}
+	}))
+	send("before")
+	wg.Wait()
+	if n := int(reads.Load()); n <= writes {
+		t.Fatalf("the log was read %d times, want more than the %d a call was written in", n, writes)
+	}
+	if team, spare := onTeam.Load(), onSpare.Load(); team != 0 || spare != each {
+		t.Errorf("sent after the cap was reached: Team served %d and Spare %d, want 0 and %d", team, spare, each)
 	}
 }
 
