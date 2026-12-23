@@ -228,14 +228,25 @@ func (w *callerWords) breaks(s string) []int {
 // wordSpace is whether r parts two words, for Go or for JavaScript.
 func wordSpace(r rune) bool { return unicode.IsSpace(r) || r == '\ufeff' }
 
-// unshown is whether r is a control, a format or another character that
-// shows nothing, which may be taken out of a message before it is read, or
-// be left in, or part two words.
+// unshown is whether r may be taken out of a message before it is read, or
+// be left in, or part two words. That is every character but the ones seen
+// by themselves (letters, digits, punctuation and symbols), and those of
+// these that show as nothing or as a blank: which of them a Claude Code
+// takes out is its own to change.
 func unshown(r rune) bool {
-	if r < 0x7f {
+	switch {
+	case r < 0x7f:
 		return r < ' ' && r != '\t' && r != '\n' && r != '\r'
+	case unicode.In(r, unicode.Z):
+		return false // a space, which wordSpace has
+	case !unicode.In(r, unicode.L, unicode.N, unicode.P, unicode.S):
+		return true
 	}
-	return unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+	switch r {
+	case '\u2800', '\ufffc', '\ufffd', '\U00013441', '\U00013442', '\U0001d159':
+		return true // blanks, and what stands for something not there
+	}
+	return unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 }
 
 // blankWord is whether r is one of either.
@@ -532,12 +543,13 @@ func (w *callerWords) cutShort(dir, name string) bool {
 	return l.unread || l.starts[plainWord(strings.TrimRight(name, `\`))]
 }
 
-// plainWord is a name without what two that are taken for one may differ in.
+// plainWord is a name without what two that are taken for one may differ in:
+// a letter's marks are parted from it, and gone with all that is unshown.
 func plainWord(s string) string {
 	return strings.Map(func(r rune) rune {
 		if blankWord(r) {
 			return -1
 		}
 		return unicode.ToLower(r)
-	}, norm.NFKC.String(s))
+	}, norm.NFKD.String(s))
 }

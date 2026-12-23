@@ -67,6 +67,10 @@ func TestCallerWordsStayAsWritten(t *testing.T) {
 		"@.", "@...", "@()", "@source/main.go", "@notes.txt2", "@notes", "@src-utils/x", "@src/gone.txt", "@src2/#L1",
 		`NSString *s = @"text";`, `x = @"";`, `c = @"#ff0000";`,
 		"s = @\"on two\nlines\"", `s = @"a \"quoted\" word"`, `s = @"notes.txt2"`, `s = @"src/gone.txt"`, `s = @"my"`,
+		"@Override\npublic String toString() { return name; }",
+		// languages, whose joiners, fillers and marks are the caller's
+		"谢谢 @小明，请看这里。", "@철수 한글\u3164과 채움", "@someone ❤\ufe0f 👩\u200d💻 ok", "@علی می\u200cخواهم این را", "شكرًا @محمد، السلام عليكم",
+		"@राम को नमस्ते", "ขอบคุณที่ @สมชาย", "@Zoe\u0308 a\u0300 la carte",
 	} {
 		asWritten(t, w, s)
 	}
@@ -116,9 +120,10 @@ func TestCallerWordsAreText(t *testing.T) {
 		abs, `"` + abs + `"`, "/" + abs, "/", "~/x", "~/", "~", "~someone/x", "file://" + abs, `"a/../../b"`,
 		// characters that may be taken out on the way
 		"\u2060notes.txt", "no\u200btes.txt", "\u200e" + abs, "\x0b" + abs, "\ufeffnotes.txt", "\x1b\"my notes.txt\"", "notes.txt\ufeffand",
+		"\u0301notes.txt", "\ue000notes.txt", "\u0378notes.txt", "\u3164notes.txt", "\u2800notes.txt", "\ufffdnotes.txt", "no\ue000tes.txt", "note\u0301s.txt", "\u0301" + abs, "\"\ue000notes.txt\"",
 		".\u200b./x", "src/.\u2060./gone.txt", "src/\u200b./main.go", "src/\u200b/main.go", "no\vtes.txt\ufeffand", "\"no\u200btes.txt\"", "notes\ufe0f.txt",
 	} {
-		for _, before := range []string{"", "read ", "line\n", "see\t", "看这里。", "x\u2060"} {
+		for _, before := range []string{"", "read ", "line\n", "see\t", "看这里。", "x\u2060", "x\ue000", "看\u0378"} {
 			s := before + "@" + name + " please"
 			want := before + "@ " + name + " please"
 			if got := w.text(s); got != want {
@@ -149,6 +154,48 @@ func TestCallerWordsAreText(t *testing.T) {
 	}
 }
 
+// What isn't seen by itself counts as one that may be gone when a message
+// is read, by its kind and not by a list. A letter or a symbol that shows as
+// nothing or as a blank is one of them, so both halves of the rule are held.
+func TestUnshown(t *testing.T) {
+	for what, rs := range map[string][]rune{
+		"a mark":        {0x0301, 0x0488, 0x093e, 0x20e3, 0x3099, 0xfe0f},
+		"a control":     {0, 0x0b, 0x1b, 0x7f, 0x9b},
+		"a format":      {0x00ad, 0x061c, 0x200b, 0x200d, 0x202e, 0x2060, 0xfeff, 0xe0041},
+		"private use":   {0xe000, 0xf0000, 0x10fffd},
+		"no character":  {0x0378, 0x2065, 0xffff, 0xe0fff},
+		"blank letters": {0x115f, 0x1160, 0x3164, 0xffa0, 0x13441, 0x13442},
+		"blank symbols": {0x2800, 0xfffc, 0xfffd, 0x1d159},
+	} {
+		for _, r := range rs {
+			if !unshown(r) {
+				t.Errorf("%s: %U counts as seen", what, r)
+			}
+		}
+	}
+	for what, rs := range map[string][]rune{
+		"letters":     []rune("aZéßжשعकกあ가漢ー"),
+		"digits":      []rune("07٣Ⅷ"),
+		"punctuation": []rune("!-_/.\"'#@。、？！…“”"),
+		"symbols":     []rune("$+<~^`€∑→▪😀"),
+		"spaces":      []rune(" \t\r\n\u00a0\u2003\u2028\u202f\u3000"),
+	} {
+		for _, r := range rs {
+			if unshown(r) {
+				t.Errorf("%s: %U counts as unseen", what, r)
+			}
+		}
+	}
+	// broken text is read as the character for it
+	for _, s := range []string{"\xff", "\xed\xa0\x80"} {
+		for _, r := range s {
+			if !unshown(r) {
+				t.Errorf("%q counts as seen", s)
+			}
+		}
+	}
+}
+
 // A word that names an agent is text too, by the words in both modes: -p's
 // rule covers none, and leaves the rest of a message as it is.
 func TestCallerWordsAskForNoAgent(t *testing.T) {
@@ -158,7 +205,7 @@ func TestCallerWordsAskForNoAgent(t *testing.T) {
 	for _, name := range []string{
 		"agent-Plan", "agent-Plan.", "agent-Plan,", "agent-general-purpose", "agent-of-mine", "agent-a:b.c@d", "agent-Plan是", "agent-Plan/x", "agent-general-purpose/",
 		`"Plan (agent)"`, `"general-purpose (agent)"`, `"one of mine (agent)"`, `"agent-Plan (agent)"`,
-		"\u200bagent-Plan", "ag\u200bent-Plan", "agent-\u2060Plan/x", "\"Plan (ag\u200bent)\"", "agent-" + strings.Repeat("a", 2*asksMax) + "/x",
+		"\u200bagent-Plan", "ag\u200bent-Plan", "\u0301agent-Plan", "agent-\ue000Plan", "agent-\u2060Plan/x", "\"Plan (ag\u200bent)\"", "agent-" + strings.Repeat("a", 2*asksMax) + "/x",
 	} {
 		for _, before := range []string{"", "ask ", "line\n", "see\t", "看这里。", "x\u2060"} {
 			s := before + "@" + name + " please"
@@ -314,6 +361,35 @@ func TestCallerWordsOverParts(t *testing.T) {
 	}
 	if got := (*callerWords)(nil).content(parts); !reflect.DeepEqual(got, parts) {
 		t.Errorf("without callerWords: %v", got)
+	}
+}
+
+// What a request says in broken text is written so too: what is read is what
+// the JSON says, the character for it where it says none.
+func TestCallerWordsBrokenText(t *testing.T) {
+	w := newCallerWords(wordsDir(t), false, true)
+	for _, raw := range []string{`"see @\ud800notes.txt"`, `"see \udfff@notes.txt"`, "\"see @\xffnotes.txt\"", "\"see @no\xc3tes.txt\"", `"see @\u0000notes.txt"`} {
+		var s string
+		if err := json.Unmarshal([]byte(raw), &s); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := w.text(s), strings.Replace(s, "@", "@ ", 1); got != want {
+			t.Errorf("%q became %q, want %q", s, got, want)
+		}
+	}
+	for s, want := range map[string]string{
+		"see\r@notes.txt\rnow": "see\r@ notes.txt\rnow",
+		"see @\rnotes.txt":     "see @\rnotes.txt", // a line break
+		"@\ue000@notes.txt":    "@\ue000@ notes.txt",
+	} {
+		if got := w.text(s); got != want {
+			t.Errorf("%q became %q, want %q", s, got, want)
+		}
+	}
+	parts := []map[string]any{{"type": "text", "text": "see @\ue000"}, {"type": "text", "text": "notes.txt, and x\ue000"}, {"type": "text", "text": "@notes.txt"}}
+	want := []map[string]any{{"type": "text", "text": "see @ \ue000"}, {"type": "text", "text": "notes.txt, and x\ue000"}, {"type": "text", "text": "@ notes.txt"}}
+	if got := w.content(parts); !reflect.DeepEqual(got, want) {
+		t.Errorf("over parts: %q", got)
 	}
 }
 
