@@ -101,7 +101,9 @@ done
 	bb, _ := os.ReadFile(filepath.Join(dir, "dirs"))
 	e, _ := os.ReadFile(filepath.Join(dir, "env"))
 	m, _ := os.ReadFile(filepath.Join(dir, "told"))
-	return strings.Fields(string(bb)), evalSymlinks(work), s, string(e), string(m)
+	// a folder a line: the temp folder's own path can hold a space
+	dirs = strings.FieldsFunc(string(bb), func(r rune) bool { return r == '\n' })
+	return dirs, evalSymlinks(work), s, string(e), string(m)
 }
 
 // Every run works in the same folder: Claude Code puts its working
