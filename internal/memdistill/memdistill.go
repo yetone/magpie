@@ -464,13 +464,7 @@ func (r *ran) cursor(k string, c Cursor) {
 // sessions, none read).
 func listed() []sessions.Session {
 	native := sessions.List(Listed)
-	keys := map[string]bool{}
-	for _, s := range native {
-		for _, k := range sessions.GatewayKeys(s) {
-			keys[k] = true
-		}
-	}
-	all := sessions.MergeExternal(native, usage.ListedGateway(keys, Listed))
+	all := sessions.MergeExternal(native, usage.GatewayBeside(native, Listed).All())
 	return all[:min(len(all), Listed)]
 }
 

@@ -58,26 +58,38 @@ func raftFilesIn(dir string) []file {
 // bare id is a key too: without it the same session was a row under its
 // folder and again a gateway-only row.
 func GatewayKeys(s Session) []string {
-	k := append(make([]string, 0, 3+len(s.Copies)+len(s.Subs)), s.Agent+"|"+s.ID)
-	if s.Agent == "raft" {
-		k = append(k, "pi|"+s.ID)
-	}
-	if s.App != "" {
-		k = append(k, s.App+"|"+s.ID)
+	k := make([]string, 0, 3+len(s.Copies)+len(s.Subs))
+	EachGatewayKey(&s, func(agent, id string) bool {
+		k = append(k, agent+"|"+id)
+		return true
+	})
+	return k
+}
+
+// EachGatewayKey calls each with the agent and the id of every key
+// GatewayKeys gives, in its order, until each returns false. The Sessions
+// page looks each session's keys up on every poll: made as strings, and a
+// set of them, they were ~1.5 MB of one over ~6,600 sessions.
+func EachGatewayKey(s *Session, each func(agent, id string) bool) {
+	if !each(s.Agent, s.ID) || s.Agent == "raft" && !each("pi", s.ID) || s.App != "" && !each(s.App, s.ID) {
+		return
 	}
 	for _, id := range s.Copies {
-		k = append(k, s.Agent+"|"+id)
+		if !each(s.Agent, id) {
+			return
+		}
 	}
 	for _, id := range s.Subs {
-		k = append(k, s.Agent+"|"+id)
-		if bare, ok := bareRequestID(s.Agent, id); ok {
-			k = append(k, s.Agent+"|"+bare)
+		if !each(s.Agent, id) {
+			return
+		}
+		if bare, ok := bareRequestID(s.Agent, id); ok && !each(s.Agent, bare) {
+			return
 		}
 	}
 	if bare, ok := bareRequestID(s.Agent, s.ID); ok {
-		k = append(k, s.Agent+"|"+bare)
+		each(s.Agent, bare)
 	}
-	return k
 }
 
 // requestIDs are the ids a request through the gateway can name the

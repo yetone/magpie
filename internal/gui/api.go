@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -4895,16 +4896,57 @@ func writeSame(rw http.ResponseWriter, r *http.Request, write func(w io.Writer) 
 	return tag
 }
 
-// sentRows is each row's hash in the last few lists writeJSONRows sent, by
+// jsonRows is a list writeJSONRows writes, a row at a time.
+type jsonRows interface {
+	Len() int
+	// Sum tells row i's JSON from another's: rows of one sum are written
+	// alike. The error is what Marshal says of a row it can't write.
+	Sum(i int) (uint64, error)
+	// Row is row i for the encoder, a pointer good until the next call.
+	Row(i int) any
+}
+
+// sentRows is each row's sum in the last few lists writeJSONRows sent, by
 // the answer's tag, oldest first: a few, for a window and a browser tab or
 // two asking at once.
 var sentRows struct {
 	sync.Mutex
 	tags []string
-	rows map[string][][16]byte
+	rows map[string][]uint64
 }
 
 const sentRowsKept = 4
+
+// rowFinder finds where a row of sum s is in was, the list the page has;
+// -1 when it isn't there. Rows keep their order, so it is looked for at
+// next, right after the row before, then in the rest: a poll has a row or
+// two that aren't at next, and a map of every row, made for them, was
+// ~1 MB. More than a few, as after a sort by something else, get the map.
+func rowFinder(was []uint64) func(s uint64, next int) int {
+	var at map[uint64]int32
+	far := 0
+	return func(s uint64, next int) int {
+		if next < len(was) && was[next] == s {
+			return next
+		}
+		if far++; far <= 64 {
+			if j := slices.Index(was[next:], s); j >= 0 {
+				return next + j
+			}
+			return slices.Index(was[:next], s)
+		}
+		if at == nil {
+			at = make(map[uint64]int32, len(was))
+			for j := len(was) - 1; j >= 0; j-- {
+				at[was[j]] = int32(j)
+			}
+		}
+		if j, ok := at[s]; ok {
+			return int(j)
+		}
+		return -1
+	}
+}
 
 // writeJSONRows is writeJSONSame for an answer that is a long list, key,
 // beside the fields of rest: one asked with the tag of a list sent before
@@ -4914,14 +4956,13 @@ const sentRowsKept = 4
 // session's row changes every poll, and the Sessions tab read all ~5000
 // rows (~8 MB) again for it.
 //
-// The answer is never held whole. A first pass encodes each row into one
-// small buffer, for its hash and the answer's tag; what is sent is
-// encoded again, straight to rw, and in a delta only the rows the page
-// hasn't got. The whole answer, built in a buffer to hash and send, was
-// 25 MB of a warm start's 183 MB live heap over a full history (16,600
-// sessions), kept between polls and grown again by each (#2278).
+// The answer is never held whole: built in a buffer to hash and send, it
+// was 25 MB of a warm start's 183 MB live heap over a full history (16,600
+// sessions), kept between polls and grown again by each (#2278). A first
+// pass takes each row's sum, for the delta and the answer's tag, and only
+// a row that is sent is made and encoded.
 // It returns the tag, or "" when a row could not be encoded.
-func writeJSONRows[T any](rw http.ResponseWriter, r *http.Request, key string, rows []T, rest any) string {
+func writeJSONRows(rw http.ResponseWriter, r *http.Request, key string, rows jsonRows, rest any) string {
 	tail, err := json.Marshal(rest)
 	if err != nil {
 		fail(rw, err)
@@ -4936,34 +4977,21 @@ func writeJSONRows[T any](rw http.ResponseWriter, r *http.Request, key string, r
 		end = append(end, '}')
 	}
 	end = append(end, '\n')
-	var row bytes.Buffer
-	enc := json.NewEncoder(&row)
-	// encode is row i as Marshal gives it: Encode ends it with a newline.
-	// It is handed a pointer: rows[i] as an any was a copy of the row
-	// allocated for each row of each poll, ~2.7 MB a Sessions poll.
-	encode := func(i int) ([]byte, error) {
-		row.Reset()
-		if err := enc.Encode(&rows[i]); err != nil {
-			return nil, err
-		}
-		return row.Bytes()[:row.Len()-1], nil
-	}
 	whole := sha256.New()
 	whole.Write(head)
-	sums := make([][16]byte, len(rows))
-	for i := range rows {
-		b, err := encode(i)
-		if err != nil {
+	sums := make([]uint64, rows.Len())
+	block := make([]byte, 0, 1<<10)
+	for i := range sums {
+		if sums[i], err = rows.Sum(i); err != nil {
 			fail(rw, err)
 			return ""
 		}
-		if i > 0 {
-			whole.Write([]byte{','})
+		if block = binary.LittleEndian.AppendUint64(block, sums[i]); len(block) == cap(block) {
+			whole.Write(block)
+			block = block[:0]
 		}
-		whole.Write(b)
-		sum := sha256.Sum256(b)
-		sums[i] = [16]byte(sum[:16])
 	}
+	whole.Write(block)
 	whole.Write(end)
 	tag := hex.EncodeToString(whole.Sum(nil)[:16])
 	rw.Header().Set("X-Magpie-Tag", tag)
@@ -4977,7 +5005,7 @@ func writeJSONRows[T any](rw http.ResponseWriter, r *http.Request, key string, r
 	was, ok := sentRows.rows[had]
 	if _, kept := sentRows.rows[tag]; !kept {
 		if sentRows.rows == nil {
-			sentRows.rows = map[string][][16]byte{}
+			sentRows.rows = map[string][]uint64{}
 		}
 		if len(sentRows.tags) == sentRowsKept {
 			delete(sentRows.rows, sentRows.tags[0])
@@ -4999,21 +5027,25 @@ func writeJSONRows[T any](rw http.ResponseWriter, r *http.Request, key string, r
 		first = false
 		out.Write(b)
 	}
+	var row bytes.Buffer
+	enc := json.NewEncoder(&row)
+	// send is row i as Marshal gives it: Encode ends it with a newline
+	send := func(i int) bool {
+		row.Reset()
+		if enc.Encode(rows.Row(i)) != nil {
+			return false // its sum said it could be: nothing else changes a row
+		}
+		item(row.Bytes()[:row.Len()-1])
+		return true
+	}
 	if !ok || had == "" {
-		for i := range rows {
-			b, err := encode(i)
-			if err != nil {
-				// the first pass encoded it: nothing else changes a row
+		for i := range sums {
+			if !send(i) {
 				return tag
 			}
-			item(b)
 		}
 		out.Write(end)
 		return tag
-	}
-	at := make(map[[16]byte][]int, len(was))
-	for j, s := range was {
-		at[s] = append(at[s], j)
 	}
 	rw.Header().Set("X-Magpie-Delta", key)
 	from, n := 0, 0
@@ -5023,25 +5055,21 @@ func writeJSONRows[T any](rw http.ResponseWriter, r *http.Request, key string, r
 		}
 		n = 0
 	}
+	next, find := 0, rowFinder(was)
 	for i, s := range sums {
-		js := at[s]
-		if len(js) == 0 {
+		j := find(s, next)
+		if j < 0 {
 			run()
-			b, err := encode(i)
-			if err != nil {
+			if !send(i) {
 				return tag
 			}
-			item(b)
 			continue
 		}
-		j := js[0]
-		at[s] = js[1:]
-		if n > 0 && j == from+n {
-			n++
-			continue
+		if n == 0 || j != next {
+			run()
+			from = j
 		}
-		run()
-		from, n = j, 1
+		n, next = n+1, j+1
 	}
 	run()
 	out.Write(end)

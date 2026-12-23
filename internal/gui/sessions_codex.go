@@ -72,13 +72,22 @@ func codexEffortNow(p usage.Period) map[string][]sessions.ModelEffort {
 }
 
 func addCodexModelEffort(s *sessions.Session, byThread map[string][]sessions.ModelEffort) {
+	seenCodexModelEffort(s, byThread)
+	if s.Agent == "codex" {
+		s.ModelEffort = slices.Clone(s.ModelEffort)
+	}
+}
+
+// seenCodexModelEffort is addCodexModelEffort with byThread's own list, for
+// a row that is only read.
+func seenCodexModelEffort(s *sessions.Session, byThread map[string][]sessions.ModelEffort) {
 	if s.Agent != "codex" {
 		return
 	}
 	if s.Role == "" {
 		s.Role = "unknown"
 	}
-	s.ModelEffort = slices.Clone(byThread[s.ID])
+	s.ModelEffort = byThread[s.ID]
 }
 
 // addCodexSummaryModelEffort gives a top row its conversation's models

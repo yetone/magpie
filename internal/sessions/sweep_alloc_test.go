@@ -127,12 +127,35 @@ func TestListedNamesAllocations(t *testing.T) {
 	if got := GatewayKeys(z); !slices.Equal(got, want) {
 		t.Fatalf("keys %q, want %q", got, want)
 	}
+	// what a list looks keys up by is the same keys, until it has one
+	for _, s := range []Session{s, z, {Agent: "raft", ID: "r", App: "orca", Copies: []string{"c"}}} {
+		want := GatewayKeys(s)
+		for most := range len(want) + 1 {
+			var got []string
+			EachGatewayKey(&s, func(agent, id string) bool {
+				got = append(got, agent+"|"+id)
+				return len(got) != most
+			})
+			if most == 0 {
+				most = len(want)
+			}
+			if !slices.Equal(got, want[:most]) {
+				t.Fatalf("stopped after %d: keys %q of %q", most, got, want)
+			}
+		}
+	}
 	if raceOn {
 		return
 	}
 	// a string a key, and their list
 	if n := testing.AllocsPerRun(200, func() { GatewayKeys(s) }); n > 7 {
 		t.Errorf("6 keys took %v allocations, want at most 7", n)
+	}
+	keys := 0
+	if n := testing.AllocsPerRun(200, func() {
+		EachGatewayKey(&s, func(agent, id string) bool { keys += len(agent) + len(id); return true })
+	}); n > 0 {
+		t.Errorf("6 keys read took %v allocations, want none", n)
 	}
 	if runtime.GOOS == "windows" {
 		return // the environment is read into strings of its own

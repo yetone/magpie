@@ -452,7 +452,7 @@ further (`State.Since`), unless a range is picked.
 - The conversations are those the Sessions page lists (`listed`): the
   agents' own files, read-only ones included (the Antigravity app's,
   Cursor's editor's), and the sessions only the gateway recorded
-  (`usage.ListedGateway`, as the page lists them), each read where it is
+  (`usage.GatewayBeside`, as the page lists them), each read where it is
   kept (`transcriptOf`, `sessions.GatewayTranscript` for a gateway-only
   one). Before, only the files were read, and an agent seen only through
   the gateway was never learnt from (bxgz233 on X: 1000+ WorkBuddy

@@ -42,47 +42,51 @@ func MergeExternal(native []Session, external []ExternalSession) []Session {
 	return out
 }
 
-// EachMerged calls each with every session MergeExternal(native, external)
-// lists, in its order, until each returns false, without making that list:
-// the Sessions page's poll copied all ~17k sessions into it, then into its
-// own rows. external holds none of native's sessions, as GatewaySessions
-// gives them for native's GatewayKeys: the set of native's keys made again
-// to look was ~2 MB a poll. native is written by neither; when it isn't
-// newest first, as List gives it, it is sorted in a copy first.
-func EachMerged(native []Session, external []ExternalSession, each func(*Session) bool) {
-	newest := func(a, b Session) int { return b.Last.Compare(a.Last) }
-	if !slices.IsSortedFunc(native, newest) {
-		native = slices.Clone(native)
-		slices.SortStableFunc(native, newest)
-	}
-	// external's sessions in the order externalSessions then a stable
-	// sort by Last give them, as indexes: a row is made only when it is
-	// reached. Every gateway session past what native lists was made into
-	// a row on each poll, ~22 MB of a poll over ~15k sessions while one
-	// grew, though the page stops at sessions.All rows.
-	added := make([]int, 0, len(external))
-	for k, e := range external {
-		if e.Agent != "" && e.ID != "" {
-			added = append(added, k)
+// MergedOrder is the order MergeExternal(native, external) lists its
+// sessions in, at most limit of them, without making that list: i for
+// native[i] and ^i for external[i], of which there are n and last(i) is the
+// last moment. external holds none of native's sessions and no nameless
+// one, as usage.GatewayBeside gives them. The Sessions page's poll copied
+// every session into the merged list, then into its own rows.
+func MergedOrder(native []Session, n int, last func(i int) time.Time, limit int) []int32 {
+	mine := newestFirst(len(native), func(i int) time.Time { return native[i].Last })
+	added := newestFirst(n, last)
+	at := func(order []int32, i int) int {
+		if order == nil {
+			return i
 		}
+		return int(order[i])
 	}
-	slices.SortStableFunc(added, func(a, b int) int { return external[b].Last.Compare(external[a].Last) })
-	names := desktopExternalTitles(external)
+	out := make([]int32, 0, min(limit, len(native)+n))
 	// a merge of the two, natives first among equals, as SliceStable over
 	// native then added gives
 	i, j := 0, 0
-	for i < len(native) || j < len(added) {
-		var s *Session
-		if j < len(added) && (i == len(native) || external[added[j]].Last.After(native[i].Last)) {
-			row := externalSession(external[added[j]], names)
-			s, j = &row, j+1
+	for len(out) < limit && (i < len(native) || j < n) {
+		if j < n && (i == len(native) || last(at(added, j)).After(native[at(mine, i)].Last)) {
+			out, j = append(out, int32(^at(added, j))), j+1
 		} else {
-			s, i = &native[i], i+1
-		}
-		if !each(s) {
-			return
+			out, i = append(out, int32(at(mine, i))), i+1
 		}
 	}
+	return out
+}
+
+// newestFirst is the order that puts n moments newest first, equals as
+// they were; nil when they are in it already, as a listing's are.
+func newestFirst(n int, last func(i int) time.Time) []int32 {
+	sorted := true
+	for i := 1; i < n && sorted; i++ {
+		sorted = !last(i).After(last(i - 1))
+	}
+	if sorted {
+		return nil
+	}
+	order := make([]int32, n)
+	for i := range order {
+		order[i] = int32(i)
+	}
+	slices.SortStableFunc(order, func(a, b int32) int { return last(int(b)).Compare(last(int(a))) })
+	return order
 }
 
 // externalAdded are the external sessions MergeExternal adds to native, in
@@ -125,11 +129,18 @@ func externalSessions(external []ExternalSession) []Session {
 // externalSession is e as a list shows it; names are
 // desktopExternalTitles'.
 func externalSession(e ExternalSession, names map[string]string) Session {
+	return ExternalRow(e, names, make([]Model, 0, len(e.Models)))
+}
+
+// ExternalRow is e as a list shows it, named from names (ExternalNames),
+// its models in models' room.
+func ExternalRow(e ExternalSession, names map[string]string, models []Model) Session {
 	name := ""
 	if len(names) > 0 {
-		name = names[e.Agent+"|"+e.ID]
+		var room [96]byte
+		name = names[string(append(append(append(room[:0], e.Agent...), '|'), e.ID...))]
 	}
-	s := Session{ReadOnly: true, Gateway: true, Transcript: true, Agent: e.Agent, ID: e.ID, Title: cmp.Or(name, e.Title, e.ID), Start: e.Start, Last: e.Last, Models: []Model{}, Unpriced: e.Unpriced}
+	s := Session{ReadOnly: true, Gateway: true, Transcript: true, Agent: e.Agent, ID: e.ID, Title: cmp.Or(name, e.Title, e.ID), Start: e.Start, Last: e.Last, Models: models[:0], Unpriced: e.Unpriced}
 	for _, m := range e.Models {
 		s.Models = append(s.Models, Model{Model: m.Model, Tokens: m.Tokens, Cost: m.Cost, Priced: m.Priced})
 		s.Tokens.add(m.Tokens)
@@ -143,14 +154,24 @@ func externalSession(e ExternalSession, names map[string]string) Session {
 // (PIDesktopTitles, #1967) and Orca's (orcaTitlesFor). They come before the
 // gateway's recorded first prompt.
 func desktopExternalTitles(external []ExternalSession) map[string]string {
+	return ExternalNames(len(external), func(i int) (string, string) { return external[i].Agent, external[i].ID })
+}
+
+// ExternalNames are desktopExternalTitles of n sessions, who(i) being the
+// i'th's agent and id.
+func ExternalNames(n int, who func(i int) (agent, id string)) map[string]string {
 	var ids, pi, orca []string
-	for _, e := range external {
-		if e.Agent == "claude-desktop" {
-			ids = append(ids, e.ID)
-		} else if isPIDesktop(e.Agent) {
-			pi = append(pi, e.ID)
-		} else if orcaAgentBit(e.Agent) != 0 {
-			orca = append(orca, e.Agent+":"+e.ID)
+	// Orca's names are asked for by a key made for each: only where there
+	// are some
+	path, mask := OrcaTitleDBPath(), orcaMask()
+	for i := range n {
+		agent, id := who(i)
+		if agent == "claude-desktop" {
+			ids = append(ids, id)
+		} else if isPIDesktop(agent) {
+			pi = append(pi, id)
+		} else if path != "" && orcaAgentBit(agent)&mask != 0 {
+			orca = append(orca, agent+":"+id)
 		}
 	}
 	out := map[string]string{}
@@ -159,13 +180,13 @@ func desktopExternalTitles(external []ExternalSession) map[string]string {
 	}
 	if len(pi) > 0 {
 		names := PIDesktopTitles(pi)
-		for _, e := range external {
-			if name := names[e.ID]; name != "" && isPIDesktop(e.Agent) {
-				out[e.Agent+"|"+e.ID] = name
+		for i := range n {
+			if agent, id := who(i); isPIDesktop(agent) && names[id] != "" {
+				out[agent+"|"+id] = names[id]
 			}
 		}
 	}
-	for k, n := range orcaTitlesFor(orca) {
+	for k, n := range orcaTitlesAt(path, orca, mask) {
 		agent, id, _ := strings.Cut(k, ":")
 		out[agent+"|"+id] = n.name
 	}

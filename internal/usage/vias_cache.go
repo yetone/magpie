@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/sessions"
 )
 
 // viaLists is what the gateway sent each session's calls to, and when each
@@ -55,14 +56,33 @@ type ViaIndex struct {
 // the index's time, the most calls first; nil for a session it sent none
 // of.
 func (x ViaIndex) Of(key string) []Via {
-	vs, ok := x.all.m[key]
+	return slices.Clone(x.of([]byte(key)))
+}
+
+// of is Of's list as the index holds it, never to be written.
+func (x ViaIndex) of(key []byte) []Via {
+	vs, ok := x.all.m[string(key)]
 	if !ok {
 		return nil
 	}
-	if x.since.IsZero() || !x.all.first[key].Before(x.since) {
-		return slices.Clone(vs)
+	if x.since.IsZero() || !x.all.first[string(key)].Before(x.since) {
+		return vs
 	}
-	return slices.Clone(x.window()[key])
+	return x.window()[string(key)]
+}
+
+// SeenOf is OfSession's list as the index holds it, for one who only reads
+// it: the Sessions page's rows look for each session's on every poll, a
+// key made for each and a copy of each found ~0.8 MB of one.
+func (x ViaIndex) SeenOf(s *sessions.Session) (vs []Via) {
+	var room [96]byte
+	key := room[:0]
+	sessions.EachGatewayKey(s, func(agent, id string) bool {
+		key = append(append(append(key[:0], agent...), '|'), id...)
+		vs = x.of(key)
+		return vs == nil
+	})
+	return vs
 }
 
 // Len is how many sessions have a list.

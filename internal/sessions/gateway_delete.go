@@ -97,7 +97,12 @@ func hiddenIn(list []hiddenGateway) func(agent, id string, last time.Time) bool 
 		m[h.Agent+"|"+h.ID] = h.Last
 	}
 	return func(agent, id string, last time.Time) bool {
-		at, ok := m[agent+"|"+id]
+		if len(m) == 0 {
+			return false
+		}
+		// asked of every session a list shows: no string made for it
+		var room [96]byte
+		at, ok := m[string(append(append(append(room[:0], agent...), '|'), id...))]
 		return ok && !last.After(at)
 	}
 }

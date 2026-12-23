@@ -3,6 +3,7 @@ package gui
 import (
 	"bytes"
 	"encoding/json"
+	"hash/maphash"
 	"net/http/httptest"
 	"testing"
 )
@@ -12,6 +13,29 @@ type rowsBufRow struct {
 	Note string  `json:"note,omitempty"`
 	N    float64 `json:"n"`
 }
+
+// madeRows are rows held whole, for writeJSONRows, their sums taken of
+// their JSON, all in one buffer: what a row allocates is writeJSONRows' own.
+type madeRows[T any] struct {
+	rows []T
+	b    *bytes.Buffer
+	enc  *json.Encoder
+}
+
+func rowsMade[T any](rows []T) madeRows[T] {
+	b := new(bytes.Buffer)
+	return madeRows[T]{rows, b, json.NewEncoder(b)}
+}
+
+func (l madeRows[T]) Len() int { return len(l.rows) }
+
+func (l madeRows[T]) Sum(i int) (uint64, error) {
+	l.b.Reset()
+	err := l.enc.Encode(&l.rows[i])
+	return maphash.Bytes(rowSeed, l.b.Bytes()), err
+}
+
+func (l madeRows[T]) Row(i int) any { return &l.rows[i] }
 
 // writeJSONRows writes the rows straight into the answer, and the answer is
 // byte for byte what Marshal of each row, joined, gave: the page's delta
@@ -50,7 +74,7 @@ func TestWriteJSONRowsWritesWhatMarshalDid(t *testing.T) {
 			// twice, so the second is written into a buffer sized from the first
 			for range 2 {
 				w := httptest.NewRecorder()
-				writeJSONRows(w, httptest.NewRequest("GET", "/x", nil), "rows", rows[:n], rest)
+				writeJSONRows(w, httptest.NewRequest("GET", "/x", nil), "rows", rowsMade(rows[:n]), rest)
 				if want := old(rows[:n], rest); !bytes.Equal(w.Body.Bytes(), want) {
 					t.Fatalf("%d rows, rest %v:\n got %q\nwant %q", n, rest, w.Body.Bytes(), want)
 				}
@@ -60,14 +84,14 @@ func TestWriteJSONRowsWritesWhatMarshalDid(t *testing.T) {
 
 	// a row that changed goes in a delta as its own bytes, and the rest as runs
 	w := httptest.NewRecorder()
-	writeJSONRows(w, httptest.NewRequest("GET", "/x", nil), "rows", rows, struct{}{})
+	writeJSONRows(w, httptest.NewRequest("GET", "/x", nil), "rows", rowsMade(rows), struct{}{})
 	tag := w.Header().Get("X-Magpie-Tag")
 	changed := append([]rowsBufRow(nil), rows...)
 	changed[1].Name = "new"
 	r := httptest.NewRequest("GET", "/x", nil)
 	r.Header.Set("X-Magpie-Had", tag)
 	w = httptest.NewRecorder()
-	writeJSONRows(w, r, "rows", changed, struct{}{})
+	writeJSONRows(w, r, "rows", rowsMade(changed), struct{}{})
 	if w.Header().Get("X-Magpie-Delta") != "rows" {
 		t.Fatalf("no delta: %q", w.Body)
 	}
@@ -89,11 +113,11 @@ func TestJSONRowsNotCopiedEach(t *testing.T) {
 		rows[i] = rowsBufRow{Name: "row", Note: "a note", N: float64(i)}
 	}
 	w := httptest.NewRecorder()
-	writeJSONRows(w, httptest.NewRequest("GET", "/x", nil), "rows", rows, struct{}{})
+	writeJSONRows(w, httptest.NewRequest("GET", "/x", nil), "rows", rowsMade(rows), struct{}{})
 	r := httptest.NewRequest("GET", "/x", nil)
 	r.Header.Set("X-Magpie-Had", w.Header().Get("X-Magpie-Tag"))
 	allocs := testing.AllocsPerRun(5, func() {
-		writeJSONRows(httptest.NewRecorder(), r, "rows", rows, struct{}{})
+		writeJSONRows(httptest.NewRecorder(), r, "rows", rowsMade(rows), struct{}{})
 	})
 	if allocs > float64(len(rows))/10 {
 		t.Fatalf("a poll of %d rows the page has made %.0f allocations", len(rows), allocs)

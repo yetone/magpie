@@ -44,14 +44,6 @@ type sessionJSON struct {
 	Via []usage.Via `json:"via,omitempty"`
 }
 
-type sessionsJSON struct {
-	Sessions []sessionJSON `json:"sessions"`
-	// Terminal is set where magpie can open Terminal on the session: the
-	// Mac app, not a browser tab that may be on another computer.
-	Terminal bool     `json:"terminal"`
-	Dirs     []string `json:"dirs"` // where they were read from
-}
-
 // gatewayExternal is a gateway session without its days: a list, a manage
 // page and a detail (MergeExternal) never read them, and copying every
 // session's days for each poll of an open Sessions page was ~1.8 GB in 4
@@ -74,18 +66,6 @@ func gatewayListed(g usage.GatewaySession, title func(agent, id string) string) 
 	e := gatewayExternal(g)
 	e.Title = title(g.Agent, g.ID)
 	return e
-}
-
-// listedExternal are the gateway's sessions a list of n rows can show:
-// those native doesn't hold (nativeKeys), as listedGateway keeps them and
-// gatewayListed makes them, newest first as EachGatewaySession gives them,
-// and no more than n, as a merge with the natives shows the newest n at
-// most. Each of ~10k gateway sessions past the natives' cap was copied
-// three times on every poll while a session grew, ~20 MB of a poll's
-// ~150 MB, and each was looked for in the store of what was asked
-// (GatewayTitler).
-func listedExternal(nativeKeys map[string]bool, n int) []sessions.ExternalSession {
-	return usage.ListedGateway(nativeKeys, n)
 }
 
 func gatewaySession(g usage.GatewaySession) sessions.Session {
@@ -115,11 +95,10 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 			agents[a.ID] = a
 			drawn.WriteString(a.ID + "\x00" + a.Shared + "\x00" + a.Icon + "\x00")
 		}
-		out := sessionsJSON{Sessions: []sessionJSON{}, Terminal: terminalHere() && !isWeb(w),
-			Dirs: []string{}}
+		dirs := []string{}
 		for _, d := range sessions.Dirs() {
-			out.Dirs = append(out.Dirs, tilde(d))
-			drawn.WriteString("\x01" + out.Dirs[len(out.Dirs)-1])
+			dirs = append(dirs, tilde(d))
+			drawn.WriteString("\x01" + dirs[len(dirs)-1])
 		}
 		// the page has this very answer when the listing, the usage log,
 		// the aliases and the agents are what they were when it was sent:
@@ -142,60 +121,15 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 		}
 		// an uninstalled agent's rows that were taken off the list
 		list = sessions.ForgottenOut(list)
-		nativeKeys := make(map[string]bool, len(list))
-		for _, s := range list {
-			// its copies' and subagents' ids among them
-			for _, k := range sessions.GatewayKeys(s) {
-				nativeKeys[k] = true
-			}
-		}
-		ext := listedExternal(nativeKeys, n)
-		// made to size: up to sessions.All rows, grown by append each poll
-		// was copied through every size on the way, ~140 MB of eight (#2278).
-		// The rows are made from the list and the gateway's sessions as
-		// they merge, not from a merged copy of the list.
-		out.Sessions = make([]sessionJSON, 0, min(n, len(list)+len(ext)))
-		codex := false
-		sessions.EachMerged(list, ext, func(s *sessions.Session) bool {
-			if len(out.Sessions) == n {
-				return false
-			}
-			codex = codex || s.Agent == "codex"
-			out.Sessions = append(out.Sessions, sessionJSON{Session: *s})
-			return true
-		})
-		var modelEffort map[string][]sessions.ModelEffort
-		if codex {
-			modelEffort = codexEffortNow(usage.All)
-		}
-		since := time.Now()
-		for i := range out.Sessions {
-			s := &out.Sessions[i].Session
-			addCodexModelEffort(s, modelEffort)
-			if !s.Start.IsZero() && s.Start.Before(since) {
-				since = s.Start
-			}
-		}
-		vias := usage.Vias(since.Add(-time.Minute))
-		for i := range out.Sessions {
-			j := &out.Sessions[i]
-			s := j.Session
-			// drawn as the agent it ran in: Claude Desktop's Code tab's
-			// sessions are in Claude Code's folder (Session.App)
-			j.Name, j.Icon, j.Via = s.Agent, "generic", viaOf(vias, s)
-			// plain claude's or claude-magpie's, by where its last turn went
-			sessions.ClaudeSide(&j.Session, usage.LastVia(j.Via))
-			if a, ok := agents[cmp.Or(s.App, s.Agent)]; ok {
-				j.Name, j.Icon = a.Shared, a.Icon
-			}
-			j.Name = wslName(j.Name, s)
-			j.Path = tilde(j.Path)
-		}
+		rows := newListRows(list, n, agents)
 		listsRowed.Add(1)
-		tag := writeJSONRows(rw, r, "sessions", out.Sessions, struct {
+		tag := writeJSONRows(rw, r, "sessions", rows, struct {
+			// Terminal is set where magpie can open Terminal on the
+			// session: the Mac app, not a browser tab that may be on
+			// another computer.
 			Terminal bool     `json:"terminal"`
-			Dirs     []string `json:"dirs"`
-		}{out.Terminal, out.Dirs})
+			Dirs     []string `json:"dirs"` // where they were read from
+		}{terminalHere() && !isWeb(w), dirs})
 		if tag != "" && logKnown {
 			now.made, now.tag = made, tag
 			listTags.Lock()

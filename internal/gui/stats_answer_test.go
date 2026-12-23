@@ -101,12 +101,12 @@ func TestJSONRowsNotHeldWhole(t *testing.T) {
 		rows[i] = rowsBufRow{Name: big, N: float64(i)}
 	}
 	w := httptest.NewRecorder()
-	writeJSONRows(w, httptest.NewRequest("GET", "/x", nil), "rows", rows, struct{}{}) // warm
+	writeJSONRows(w, httptest.NewRequest("GET", "/x", nil), "rows", rowsMade(rows), struct{}{}) // warm
 	got := leastAlloc(func() {
 		w = httptest.NewRecorder()
 		w.Body.Grow(len(rows)*len(big) + 1<<20) // the recorder's copy isn't magpie's
 	}, func() {
-		writeJSONRows(w, httptest.NewRequest("GET", "/x", nil), "rows", rows, struct{}{})
+		writeJSONRows(w, httptest.NewRequest("GET", "/x", nil), "rows", rowsMade(rows), struct{}{})
 	})
 	answer := uint64(w.Body.Len())
 	if got > answer/4 {

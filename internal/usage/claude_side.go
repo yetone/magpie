@@ -2,6 +2,7 @@ package usage
 
 import (
 	"cmp"
+	"slices"
 	"time"
 
 	"github.com/yetone/magpie/internal/sessions"
@@ -10,12 +11,7 @@ import (
 // OfSession is what the gateway sent a listed session's calls to, under
 // the first of the keys it goes by (sessions.GatewayKeys) that has any.
 func (x ViaIndex) OfSession(s sessions.Session) []Via {
-	for _, k := range sessions.GatewayKeys(s) {
-		if v := x.Of(k); v != nil {
-			return v
-		}
-	}
-	return nil
+	return slices.Clone(x.SeenOf(&s))
 }
 
 // LastVia is when the last call of vs was sent, zero for none.
@@ -47,7 +43,7 @@ func ClaudeSides(list []sessions.Session) {
 	x := Vias(since.Add(-time.Minute))
 	for i := range list {
 		if claudeCarried(list[i]) {
-			sessions.ClaudeSide(&list[i], LastVia(x.OfSession(list[i])))
+			sessions.ClaudeSide(&list[i], LastVia(x.SeenOf(&list[i])))
 		}
 	}
 }
