@@ -1545,7 +1545,8 @@ that can't load its session does): a new Claude Code told the whole
 conversation waits on the same thing, and the turn was answered 502 after
 twice 45s (sowhynot). `TestClaudeTUINoPromptNotTriedAgain` holds both.
 A Claude Code that drew nothing in that time (0 bytes read) is said with
-what it runs meanwhile, from `ps` (`undrawn`, macOS and Linux): its
+what it runs meanwhile, asked of the kernel (`undrawn`, macOS and Linux;
+not of `ps`, whose answer can come after the caller is gone, #11233): its
 Keychain read of its sign-in, `security find-generic-password`, has no
 time limit in Claude Code, and one held by a Keychain window or a locked
 keychain is named with what to do; any other command is named by its

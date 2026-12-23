@@ -52,7 +52,7 @@ func keychainRead(args string) (string, bool) {
 	svc := "its item"
 	for i := at + 1; i+1 < len(f); i++ {
 		if f[i] == "-s" {
-			// ps joins the arguments with spaces: the service is the rest,
+			// the arguments come joined with spaces: the service is the rest,
 			// up to the next flag
 			var w []string
 			for _, v := range f[i+1:] {

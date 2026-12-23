@@ -154,7 +154,7 @@ func TestReadyDropsStaleBuilds(t *testing.T) {
 // packages, whose inits each helper ran for nothing (2.2 MB of heap, 424
 // inits), are linked into it, nor proc, whose settings brought catalog,
 // redact and edit with them (1.5 MB of program, 21 inits): tuidrive runs
-// the agent and asks ps through proc/bare. It links 8 of magpie's
+// the agent and reads its memory through proc/bare. It links 8 of magpie's
 // packages, itself among them.
 func TestSmallProgramLinksNoApp(t *testing.T) {
 	if testing.Short() {

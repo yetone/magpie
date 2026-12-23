@@ -3,45 +3,102 @@
 package tuidrive
 
 import (
-	"strings"
+	"os/exec"
+	"slices"
+	"syscall"
 	"testing"
 	"time"
 )
 
-func TestDescendants(t *testing.T) {
-	ps := `    1     0  1000  10-01:00:00 /sbin/launchd
-  100     1 43000     00:52 /usr/local/bin/claude --mcp-config x
-  101   100  2000     00:50 /usr/bin/security find-generic-password -a me -w -s Claude Code-credentials
-  102   101   100     00:10 /bin/sleep 5
-  103     1   100     01:00 /bin/other
-  bad line
-`
-	cmds, rss, ok := descendants(ps, 100)
-	if !ok || rss != 43000 || len(cmds) != 2 {
-		t.Fatalf("%v %d %v", cmds, rss, ok)
+func TestUnder(t *testing.T) {
+	all := []process{
+		{pid: 1, name: "launchd"},
+		// a child listed before its parent
+		{pid: 102, ppid: 101, name: "sleep"},
+		{pid: 100, ppid: 1, name: "claude"},
+		{pid: 101, ppid: 100, name: "security"},
+		{pid: 103, ppid: 1, name: "other"},
 	}
-	if cmds[0].Age != 50*time.Second || !strings.HasPrefix(cmds[0].Args, "/usr/bin/security") || cmds[1].Age != 10*time.Second {
-		t.Fatalf("%v", cmds)
+	var got []string
+	for _, p := range under(all, 100) {
+		got = append(got, p.name)
 	}
-	if _, _, ok := descendants(ps, 999); ok {
-		t.Fatal("a pid ps doesn't list read as known")
+	if !slices.Equal(got, []string{"security", "sleep"}) {
+		t.Fatalf("%q", got)
+	}
+	if got := under(all, 999); len(got) != 0 {
+		t.Fatalf("under a pid that isn't there: %v", got)
 	}
 }
 
-func TestEtime(t *testing.T) {
-	for v, want := range map[string]time.Duration{
-		"00:05":       5 * time.Second,
-		"01:02:03":    time.Hour + 2*time.Minute + 3*time.Second,
-		"2-00:00:01":  48*time.Hour + time.Second,
-		"10-01:00:00": 241 * time.Hour,
-	} {
-		if d, err := etime(v); err != nil || d != want {
-			t.Errorf("%s: %s %v", v, d, err)
+// What an agent runs is read with no other program: none is on the PATH.
+func TestWaitingRunsNothing(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	cmd := exec.Command("/bin/sh", "-c", "/bin/sleep 61 & wait")
+	// a group of its own, for both to be ended
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	begun := time.Now()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	term := &Term{child: child{cmd: cmd}}
+	t.Cleanup(func() {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		_ = cmd.Wait()
+	})
+	// the shell first, then its fork, then sleep; and a second of age, for
+	// one in another unit to show
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		cmds, rss, ok := term.Waiting()
+		if ok && rss > 0 && len(cmds) == 1 && cmds[0].Args == "/bin/sleep 61" && cmds[0].Age >= time.Second {
+			if most := time.Since(begun) + time.Second; cmds[0].Age > most {
+				t.Fatalf("sleep has run %s, begun at most %s ago", cmds[0].Age, most)
+			}
+			if rss > 256<<10 {
+				t.Fatalf("a shell of %d KiB", rss)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%+v, %d KiB, %v", cmds, rss, ok)
 		}
 	}
-	for _, v := range []string{"5", "a:b", "1:2:3:4", "x-00:01"} {
-		if _, err := etime(v); err == nil {
-			t.Errorf("%s read", v)
+}
+
+// A process that is gone is not known to run nothing.
+func TestWaitingOnOneGone(t *testing.T) {
+	cmd := exec.Command("/bin/sh", "-c", "exit 0")
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if cmds, rss, ok := (&Term{child: child{cmd: cmd}}).Waiting(); ok {
+		t.Fatalf("%+v, %d KiB", cmds, rss)
+	}
+}
+
+// A look the kernel holds isn't waited for past waitingLongest: the line
+// it is for has to be out before its caller is gone.
+func TestWaitingIsBounded(t *testing.T) {
+	was, look := waitingLongest, lookUnder
+	held := make(chan struct{})
+	t.Cleanup(func() { waitingLongest, lookUnder = was, look; close(held) })
+	waitingLongest = 20 * time.Millisecond
+	lookUnder = func(int) ([]Running, int64, error) { <-held; return nil, 1, nil }
+	cmd := exec.Command("/bin/sh", "-c", "exit 0")
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan bool, 1)
+	go func() {
+		_, _, ok := (&Term{child: child{cmd: cmd}}).Waiting()
+		done <- ok
+	}()
+	select {
+	case ok := <-done:
+		if ok {
+			t.Fatal("a look that never came back told something")
 		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("still waiting for the look")
 	}
 }

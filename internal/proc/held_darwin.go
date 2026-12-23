@@ -79,6 +79,7 @@ type rusageInfoV0 struct {
 // proc_info's calls and flavors that proc_pid_rusage(pid, RUSAGE_INFO_V0)
 // and proc_pidpath make.
 const (
+	procInfoCallPidinfo   = 2
 	procInfoCallPidRusage = 9
 	rusageInfoV0Flavor    = 0
 	procPidPathInfo       = 11

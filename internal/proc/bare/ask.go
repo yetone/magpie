@@ -1,9 +1,10 @@
 // Package bare is the part of proc that needs none of magpie's settings:
-// asking a system tool (Ask, AskWith) and, on Unix, making a command. A
-// program that runs nothing else, the helper (internal/helperexe/cmd),
-// uses it in place of proc, which links settings and through it catalog,
-// redact and edit, for a WSL switch that is Windows-only: 1.5 MB of
-// program and 21 package inits at every start of a helper.
+// asking a system tool (AskWith), on Unix making a command, and on macOS
+// reading a process's memory. A program that runs nothing else, the helper
+// (internal/helperexe/cmd), uses it in place of proc, which links settings
+// and through it catalog, redact and edit, for a WSL switch that is
+// Windows-only: 1.5 MB of program and 21 package inits at every start of a
+// helper.
 package bare
 
 import (

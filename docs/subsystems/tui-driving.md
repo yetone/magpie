@@ -63,8 +63,13 @@ read from belong to that agent's driver.
   heading. `LastMatchNear`, `LastAt` and `TailAfter` are the pieces.
 - **What a silent agent waits on** (`Waiting`,
   [`waiting_unix.go`](../../internal/tuidrive/waiting_unix.go)). It lists
-  the agent's descendants with their age, and the agent's RSS, from `ps`.
-  There is none on Windows.
+  the agent's descendants with their age, and the agent's RSS. The kernel
+  is asked, `sysctl` on macOS and `/proc` on Linux, for at most
+  `waitingLongest` (2s): the answer is part of an error written as the run
+  ends, in the 3s its caller kept to read it. `ps -A` was run for this, and
+  on a busy computer it answered too late (#11233;
+  `TestShimSaysWhatAnUndrawnClaudeWaitsOn` gives the helper a `ps` that
+  never answers). There is none on Windows.
 - **`Deadline`** reads a caller's deadline given as Unix milliseconds.
 
 ## What a driver owns
@@ -128,7 +133,7 @@ that program while the file is there and as `MAGPIE_EXE` otherwise; the tool
 server the helper names is then the small program too (`os.Executable`). Each
 helper takes ~3 MB less footprint and less than half the instructions to start
 than the whole magpie, whose 400-odd inits it never used. It links 8 of
-magpie's packages: tuidrive starts the agent and asks `ps` through
+magpie's packages: tuidrive starts the agent and reads its memory through
 [`internal/proc/bare`](../../internal/proc/bare/ask.go), the part of proc that
 reads no settings (on Unix a command needs no window hidden, no batch wrapped
 and no WSL switch read), so proc's settings, catalog, redact and edit stay out.
