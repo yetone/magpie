@@ -746,6 +746,17 @@ at 440px, in English, Chinese, Japanese and German on Chromium and WebKit.
 node --test internal/gui/tests/agent-unreachable.test.cjs
 ```
 
+`model-unserved.test.cjs` checks an agent on a model magpie can't serve any
+more: its line names the model and says to pick another, with no Reconnect,
+the tray's pill says the same in a dialog, and a refused pick is said in the
+window's language. An entry gone from the agent's file only keeps its
+Reconnect. Set `SHOTS` to a folder to keep screenshots. The window at 980 and
+420px and the tray panel, in every language, on Chromium and WebKit.
+
+```sh
+node --test internal/gui/tests/model-unserved.test.cjs
+```
+
 `agent-layout.test.cjs` keeps the main window's agent names readable at 520,
 560 and 600 CSS pixels, while the model and effort controls stay inside their
 rows. At 601, the default 660 and 960 pixels, controls remain aligned beside

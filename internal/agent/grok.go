@@ -56,10 +56,12 @@ var grokModelTable = `model."` + magpieID + "/"
 // User-Agent beginning "Cursor" and Cursor's tool names; on magpie's plain
 // key the gateway took those turns for Cursor Private Inference's (#8838,
 // xxm459259 on X). The key is read before the User-Agent (agentOf).
-func grokModelTables(agent, v1, prefix string, had grokHad, wrote, wrotePct map[string]int) ([]edit.Table, map[string]int, map[string]int) {
+//
+// refs are the models it must have a table of besides (sharedModelsWith).
+func grokModelTables(agent, v1, prefix string, had grokHad, wrote, wrotePct map[string]int, refs ...string) ([]edit.Table, map[string]int, map[string]int) {
 	var out []edit.Table
 	st, gave, gavePct := settings.Load().ForAgent(agent), map[string]int{}, map[string]int{}
-	for _, m := range sharedModels(agent) {
+	for _, m := range sharedModelsWith(agent, refs...) {
 		kvs := []edit.KV{
 			{Path: "model", Value: m.ID},
 			{Path: "name", Value: m.Name},
@@ -316,7 +318,9 @@ func grokLikeIn(k grokKind, at place) *Agent {
 	// auto_compact_threshold_percent magpie last gave each of its models, so
 	// one the user set by hand since is told from it and kept
 	keyWindows, keyPercents := k.id+":"+path+":windows", k.id+":"+path+":percents"
-	writeMagpie := func() error {
+	// writeMagpie writes magpie's tables, that of on among them: the
+	// default, unless the gateway refuses it (sharedModelsWith)
+	writeMagpie := func(on string) error {
 		had, err := grokHadIn(path)
 		if err != nil {
 			return err
@@ -330,7 +334,18 @@ func grokLikeIn(k grokKind, at place) *Agent {
 		if savedPct != "" {
 			json.Unmarshal([]byte(savedPct), &wrotePct)
 		}
-		tables, gave, gavePct := grokModelTables(k.id, at.v1(), grokPrefix(at, had), had, wrote, wrotePct)
+		tables, gave, gavePct := grokModelTables(k.id, at.v1(), grokPrefix(at, had), had, wrote, wrotePct, strings.TrimPrefix(on, magpieID+"/"))
+		ref := strings.TrimPrefix(on, magpieID+"/")
+		kept, err := keepUnsure(k.id, ref, path, tables, "model."+strconv.Quote(on), "base_url", "api_key")
+		if err != nil {
+			return err
+		}
+		if n, ok := wrote[ref]; ok && kept {
+			gave[ref] = n
+		}
+		if n, ok := wrotePct[ref]; ok && kept {
+			gavePct[ref] = n
+		}
 		if err := edit.SetTOMLTables(path, []string{grokModelTable}, tables); err != nil {
 			return err
 		}
@@ -420,7 +435,7 @@ func grokLikeIn(k grokKind, at place) *Agent {
 		if !ok {
 			return nil
 		}
-		return catalog.Efforts(sharedModels(k.id), ref) // only read
+		return catalog.Efforts(sharedModelsWith(k.id, ref), ref) // only read
 	}
 	a := atomic(&Agent{
 		ID: k.id, Name: k.name, Icon: k.icon, Aliases: k.aliases, Spelled: prefixed,
@@ -428,12 +443,20 @@ func grokLikeIn(k grokKind, at place) *Agent {
 		Dir: dir, Path: path,
 		Sync: func() error {
 			ok, err := wired()
-			if err != nil || !ok {
+			if err != nil {
 				return err
 			}
 			model, err := get("default")
 			if err != nil {
 				return err
+			}
+			// on magpie's model with none of its tables left: they are what
+			// it lost
+			on := ""
+			if usesMagpie(model) {
+				on = model
+			} else if !ok {
+				return nil
 			}
 			if model != "" {
 				features, err := edit.GetTOMLTable(path, "features")
@@ -444,7 +467,7 @@ func grokLikeIn(k grokKind, at place) *Agent {
 					return err
 				}
 			}
-			if err := writeMagpie(); err != nil {
+			if err := writeMagpie(on); err != nil {
 				return err
 			}
 			return titlesFollow(model)
@@ -468,7 +491,7 @@ func grokLikeIn(k grokKind, at place) *Agent {
 				return err.Error()
 			}
 			if t == nil {
-				return k.name + "'s [model." + strconv.Quote(v) + "] (config.toml) is gone, so it no longer reaches magpie"
+				return modelGone(k.id, k.name, v, path, strings.TrimPrefix(v, magpieID+"/"))
 			}
 			// the plain key an older magpie wrote still reaches it; the
 			// next sync (magpie's start) writes the one naming the agent
@@ -484,6 +507,10 @@ func grokLikeIn(k grokKind, at place) *Agent {
 				Key: "model", Label: "model",
 				Get: func() string { v, _ := get("default"); return v },
 				Set: func(v string) error {
+					ref, ours := strings.CutPrefix(v, magpieID+"/")
+					if ours && refused(k.id, ref) {
+						return unserved(k.name, ref)
+					}
 					e, err := get("default_reasoning_effort")
 					if err != nil {
 						return err
@@ -504,8 +531,8 @@ func grokLikeIn(k grokKind, at place) *Agent {
 						}
 						return dropMagpie()
 					}
-					if ref, ok := strings.CutPrefix(v, magpieID+"/"); ok && isMagpie(ref) {
-						if err := writeMagpie(); err != nil {
+					if ours {
+						if err := writeMagpie(v); err != nil {
 							return err
 						}
 					} else if err := dropMagpie(); err != nil {

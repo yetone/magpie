@@ -3,6 +3,7 @@ package edit
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/pelletier/go-toml/v2/unstable"
 )
@@ -165,6 +166,46 @@ func SetTOMLArrayTables(path, name, key, value string, blocks []string) error {
 		return nil
 	}
 	return writeTOML(path, out)
+}
+
+// TOMLArrayEntry is the text of the first entry of the array table name
+// that has all of keys, strings, its child tables with it: a block
+// SetTOMLArrayTables takes. "" when the file or such an entry is absent.
+func TOMLArrayEntry(path, name string, keys ...KV) (string, error) {
+	if len(keys) == 0 {
+		return "", nil
+	}
+	raw, err := Read(path)
+	if err != nil {
+		return "", err
+	}
+	lines := splitLines(string(raw))
+	doc, err := parseTOMLFile(lines)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", path, err)
+	}
+	want := tomlHeaderParts(name)
+	for i, table := range doc.tables {
+		if !table.array || !slices.Equal(tomlHeaderParts(table.name), want) || slices.ContainsFunc(keys, func(k KV) bool {
+			return !slices.ContainsFunc(table.keys, func(kv tomlKeySpan) bool {
+				return kv.name == k.Path && kv.scalar && kv.value == k.Value
+			})
+		}) {
+			continue
+		}
+		block := slices.Clone(lines[table.from:tomlContentEnd(table)])
+		for _, child := range doc.tables[i+1:] {
+			parts := tomlHeaderParts(child.name)
+			if slices.Equal(parts, want) {
+				break
+			}
+			if tomlDescendant(parts, want) {
+				block = append(append(block, ""), lines[child.from:tomlContentEnd(child)]...)
+			}
+		}
+		return strings.Join(block, "\n") + "\n", nil
+	}
+	return "", nil
 }
 
 type tomlArraySpan struct{ from, to int }

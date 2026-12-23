@@ -3,6 +3,8 @@ package agent
 import (
 	"slices"
 	"strings"
+
+	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // notice is advice an agent gives after a change (Agent.Notice), as an
@@ -33,6 +35,24 @@ func (n notice) say(kv ...string) string {
 	}
 	return s
 }
+
+// said reports whether s is the notice with its slots filled.
+func (n notice) said(s string) bool {
+	fixed := noticeSlot.Split(string(n), -1)
+	s, ok := strings.CutPrefix(s, fixed[0])
+	for _, f := range fixed[1:] {
+		if !ok {
+			return false
+		}
+		if f == "" {
+			continue
+		}
+		_, s, ok = strings.Cut(s, f)
+	}
+	return ok
+}
+
+var noticeSlot = lazyre.New(`\{\w+\}`)
 
 // String is the notice as it reads with no slots to fill.
 func (n notice) String() string { return string(n) }

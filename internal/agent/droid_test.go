@@ -570,7 +570,11 @@ func TestDroidKeepsAGoneFoundGroupItStandsInFor(t *testing.T) {
 	if err := a.Apply("model", ""); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range droidCustoms(path, droidModels) {
+	customs, err := droidCustoms(path, droidModels)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range customs {
 		if strings.HasPrefix(c.id, droidID) {
 			t.Errorf("magpie's entry %s left after stepping out", c.id)
 		}

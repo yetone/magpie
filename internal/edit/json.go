@@ -133,7 +133,7 @@ func setJSONBytes(raw []byte, keyPath string, value any) ([]byte, error) {
 	// map 1:1 back onto the original bytes.
 	stripped := jsonc.ToJSONInPlace(append([]byte(nil), raw...))
 	if !json.Valid(stripped) {
-		return nil, fmt.Errorf("invalid JSON/JSONC")
+		return nil, invalidJSON(raw)
 	}
 	root := gjson.ParseBytes(stripped)
 	if !root.IsObject() {
@@ -355,7 +355,7 @@ func pastLineEnd(raw []byte, i int) int {
 func delJSONBytes(raw []byte, keyPath string) ([]byte, bool, error) {
 	stripped := jsonc.ToJSONInPlace(append([]byte(nil), raw...))
 	if !json.Valid(stripped) {
-		return nil, false, fmt.Errorf("invalid JSON/JSONC")
+		return nil, false, invalidJSON(raw)
 	}
 	r := gjson.GetBytes(stripped, keyPath)
 	if !r.Exists() || r.Index == 0 {

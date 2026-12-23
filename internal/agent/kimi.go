@@ -61,12 +61,13 @@ func kimiDir(at place) (dir string, legacy bool) {
 // kimiModelTables are magpie's model tables; the new Kimi Code is told of
 // tool calling too, which kimi-cli has no word for and refuses. wrote is
 // what magpie wrote in them last (kimiOwn), and the tables come back with
-// what this write puts there.
-func kimiModelTables(path string, legacy bool, wrote map[string]map[string]string) ([]edit.Table, map[string]map[string]string) {
+// what this write puts there. refs are the models it must have a table of
+// besides (sharedModelsWith).
+func kimiModelTables(path string, legacy bool, wrote map[string]map[string]string, refs ...string) ([]edit.Table, map[string]map[string]string) {
 	var out []edit.Table
 	now := map[string]map[string]string{}
 	names, _ := edit.TOMLTables(path)
-	for _, m := range sharedModels("kimi") {
+	for _, m := range sharedModelsWith("kimi", refs...) {
 		name := "models." + strconv.Quote(magpieID+"/"+m.ID)
 		ctx := m.Context
 		if ctx <= 0 {
@@ -258,7 +259,9 @@ func kimiIn(at place) *Agent {
 	key := "kimi:" + path + ":default_model"
 	get := func() string { v, _ := edit.GetTOMLTop(path, "default_model"); return v }
 	providerTable := "providers." + magpieID
-	writeMagpie := func() error {
+	// writeMagpie writes magpie's tables, that of on among them: the model
+	// sessions start on, unless the gateway refuses it (sharedModelsWith)
+	writeMagpie := func(on string) error {
 		// magpie's tables a magpie before 0.1.5239 left after another
 		// tool's block at the end (moshi-hook's), before it, once
 		if err := edit.LiftTOMLTables(path, []string{providerTable, kimiSecondary, kimiSecondary + ".models"}, []string{kimiModelTable}); err != nil {
@@ -271,7 +274,16 @@ func kimiIn(at place) *Agent {
 		); err != nil {
 			return err
 		}
-		tables, wrote := kimiModelTables(path, legacy, kimiWrote(path))
+		last := kimiWrote(path)
+		tables, wrote := kimiModelTables(path, legacy, last, on)
+		name := "models." + strconv.Quote(magpieID+"/"+on)
+		kept, err := keepUnsure("kimi", on, path, tables, name)
+		if err != nil {
+			return err
+		}
+		if m, ok := last[name]; ok && kept {
+			wrote[name] = m
+		}
 		if !legacy {
 			// a model gone from the catalog out of the subagents' first:
 			// Kimi refuses a pool naming a model it doesn't have
@@ -328,6 +340,13 @@ func kimiIn(at place) *Agent {
 		t, err := edit.GetTOMLTable(path, providerTable)
 		return err == nil && t != nil
 	}
+	// leads is the model of magpie's sessions start on, "" for any other
+	leads := func() string {
+		if v := get(); usesMagpie(v) {
+			return strings.TrimPrefix(v, magpieID+"/")
+		}
+		return ""
+	}
 	// the footer's quota (kimi_statusline.go), taken out with magpie
 	statusField := kimiStatusField(at, dir, legacy)
 	a := &Agent{
@@ -340,10 +359,15 @@ func kimiIn(at place) *Agent {
 		ListOnly: true,
 		Sync: func() error {
 			t, err := edit.GetTOMLTable(path, providerTable)
-			if err != nil || t == nil {
+			if err != nil {
 				return err
 			}
-			return writeMagpie()
+			// on magpie's model with its provider gone: that is what it lost
+			on := leads()
+			if t == nil && on == "" {
+				return nil
+			}
+			return writeMagpie(on)
 		},
 		Joined: joined,
 		// Disconnect on a lead of the user's own takes magpie out and
@@ -370,7 +394,7 @@ func kimiIn(at place) *Agent {
 				return err.Error()
 			}
 			if m == nil {
-				return "Kimi Code's [models." + strconv.Quote(v) + "] (config.toml) is gone, so it no longer reaches magpie"
+				return modelGone("kimi", "Kimi Code", v, path, leads())
 			}
 			t, err := edit.GetTOMLTable(path, providerTable)
 			if err != nil {
@@ -387,11 +411,14 @@ func kimiIn(at place) *Agent {
 			Get: get,
 			Set: func(v string) error {
 				cur := get()
-				if ref, ok := strings.CutPrefix(v, magpieID+"/"); ok && isMagpie(ref) {
+				if ref, ok := strings.CutPrefix(v, magpieID+"/"); ok {
+					if refused("kimi", ref) {
+						return unserved("Kimi Code", ref)
+					}
 					if !usesMagpie(cur) {
 						stash(map[string]string{key: cur})
 					}
-					if err := writeMagpie(); err != nil {
+					if err := writeMagpie(ref); err != nil {
 						return err
 					}
 					return setDefault(v)
@@ -420,7 +447,7 @@ func kimiIn(at place) *Agent {
 			Options: func(cur map[string]string) []Option {
 				return withVia(kimiOwnOptions(path, cur["model"]), "kimi", magpieID+"/")
 			},
-		}, kimiThinkingField(path, legacy, at.cold)}, kimiSubagents(path, legacy, at.cold, joined, writeMagpie)...),
+		}, kimiThinkingField(path, legacy, at.cold)}, kimiSubagents(path, legacy, at.cold, joined, func() error { return writeMagpie(leads()) })...),
 	}
 	if legacy {
 		return atomic(a, path)

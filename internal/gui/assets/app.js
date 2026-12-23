@@ -471,7 +471,7 @@ function saidOk(msg, ms, a, c, notice = state.notice) {
   status(notice ? withNotice(msg, notice) : msg, notice ? "warn" : "ok", notice ? 9000 : ms);
 }
 // statusErr: a failed call's message, as the status line's error
-function statusErr(e) { status(e.message, "err"); }
+function statusErr(e) { status(tNotice(e.message), "err"); }
 function statusTErr(e) { status(t(e.message), "err"); }
 function settingsErr(e) { statusTErr(e); renderSettings(); }
 function status(msg, kind = "", ms = kind === "err" ? 8000 : 3500, act) {
@@ -1210,11 +1210,12 @@ function driftFix(a, label = "Apply again") {
   const want = (f && optionFor(f, d.want)?.label) || d.want;
   const fix = el("button", "ag-fix");
   fix.type = "button";
-  fix.title = `${t(DRIFT_WHY[d.kind] || DRIFT_WHY.unwired, { agent: a.name, model: want })}\n${tNotice(d.detail)}`;
+  fix.title = `${driftWhy(a, d, want)}\n${tNotice(d.detail)}`;
   // "outside": something past its config (Claude Code's managed settings,
   // a provider switch) that setting it again can't change, so the pill
-  // says how to fix it instead (jimlee0824v2 on X)
-  const deaf = d.kind === "unreachable" || d.kind === "proxied" || d.kind === "outside";
+  // says how to fix it instead (jimlee0824v2 on X); so does a model the
+  // gateway no longer takes (Drift.Unserved)
+  const deaf = d.unserved || d.kind === "unreachable" || d.kind === "proxied" || d.kind === "outside";
   if (deaf && d.move) label = t("Use {url}", { url: d.move.replace(/^https?:\/\//, "") });
   else if (deaf) label = "How to fix";
   fix.setAttribute("aria-label", t(label));
@@ -1234,7 +1235,7 @@ function driftFix(a, label = "Apply again") {
 function explainDrift(a) {
   const ed = el("div", "editor");
   const head = el("div", "ehead");
-  head.append(el("b", "", t(DRIFT_WHY[a.drift.kind] || DRIFT_WHY.unreachable, { agent: a.name })));
+  head.append(el("b", "", a.drift.unserved ? a.name : driftWhy(a)));
   ed.append(head);
   ed.append(el("p", "lib-confirm drift-why", tNotice(a.drift.detail)));
   const bar = el("div", "bar");
@@ -1263,6 +1264,10 @@ const DRIFT_WHY = {
   proxied: "{agent} reaches magpie through a proxy that doesn't pass its requests on",
   outside: "{agent} is set up, but a setting outside its config takes it past magpie",
 };
+
+// driftWhy: what is off, in one line. A model magpie can't serve any more
+// is said by name, with what to do.
+const driftWhy = (a, d = a.drift, model = d.want) => d.unserved ? tNotice(d.detail) : t(DRIFT_WHY[d.kind] || DRIFT_WHY.unwired, { agent: a.name, model });
 
 // an i in a circle: the pill that explains rather than acts
 const INFO_I = "M8 14.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM8 7.25V11M8 5v.01";
@@ -1572,9 +1577,11 @@ function connectLine(a, kind) {
     return line;
   }
   if (a.drift) {
-    say(t(DRIFT_WHY[a.drift.kind] || DRIFT_WHY.unwired, { agent: a.name, model: a.drift.want }), "bad");
+    say(driftWhy(a), "bad");
     words.title = tNotice(a.drift.detail) || "";
-    line.append(driftFix(a, "Reconnect"));
+    // another model is picked right beside it: that is never cut short
+    if (a.drift.unserved) line.classList.add("why");
+    else line.append(driftFix(a, "Reconnect"));
     return line;
   }
   line.classList.add("on");
@@ -2618,7 +2625,7 @@ async function reapplyAgent(a, btn) {
     // set again, it may still not go through magpie: say why, never that
     // it does (jimlee0824v2 on X)
     const left = state.agents?.find((x) => x.id === a.id)?.drift;
-    if (left) return status(tNotice(left.detail) || t(DRIFT_WHY[left.kind] || DRIFT_WHY.unwired, { agent: a.name, model: left.want }), "err");
+    if (left) return status(tNotice(left.detail) || driftWhy(a, left), "err");
     const msg = t("{agent} goes through magpie again", { agent: a.name });
     saidOk(msg, undefined, a);
   } catch (e) {

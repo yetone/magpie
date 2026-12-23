@@ -50,7 +50,7 @@ func SetJSONItem(path string, where map[string]string, value any) error {
 	}
 	stripped := jsonc.ToJSONInPlace(append([]byte(nil), raw...))
 	if !json.Valid(stripped) {
-		return fmt.Errorf("%s: invalid JSON/JSONC", path)
+		return fmt.Errorf("%s: %w", path, invalidJSON(raw))
 	}
 	root, open, close := topArray(stripped)
 	if close < 0 {
@@ -97,7 +97,7 @@ func DelJSONItem(path string, where map[string]string) error {
 	for {
 		stripped := jsonc.ToJSONInPlace(append([]byte(nil), raw...))
 		if !json.Valid(stripped) {
-			return fmt.Errorf("%s: invalid JSON/JSONC", path)
+			return fmt.Errorf("%s: %w", path, invalidJSON(raw))
 		}
 		r, ok := findItem(stripped, where)
 		if !ok {

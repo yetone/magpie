@@ -222,18 +222,19 @@ func agyDistroFunction(kind, key, gw string) string {
 		"  GEMINI_API_KEY=" + q(key) + " GOOGLE_GEMINI_BASE_URL=" + q(gw) + ` command agy "$@"` + "\n}"
 }
 
-// agyCustom reads customModels as it is, raw JSON by key.
-func agyCustom(path string) map[string]json.RawMessage {
+// agyCustom reads customModels as it is, raw JSON by key: none in a file
+// that isn't there, an error for one that can't be read.
+func agyCustom(path string) (map[string]json.RawMessage, error) {
 	out := map[string]json.RawMessage{}
 	raw, err := edit.Read(path)
 	if err != nil || len(raw) == 0 {
-		return out
+		return out, err
 	}
 	gjson.GetBytes(jsonc.ToJSONInPlace(raw), agyModels).ForEach(func(k, v gjson.Result) bool {
 		out[k.String()] = json.RawMessage(v.Raw)
 		return true
 	})
-	return out
+	return out, nil
 }
 
 func agy(home string) *Agent { return agyIn(here(home)) }
@@ -295,24 +296,50 @@ func agyIn(at place) *Agent {
 		return edit.SetJSON(path, edit.KV{Path: key, Value: v})
 	}
 	// ownModels is the user's own custom models, as settings.json has them
-	ownModels := func() map[string]any {
+	ownModels := func() (map[string]any, error) {
+		custom, err := agyCustom(path)
+		if err != nil {
+			return nil, err // unread, they would be written away
+		}
 		ms := map[string]any{}
-		for k, v := range agyCustom(path) {
+		for k, v := range custom {
 			if !strings.HasPrefix(k, magpieID+"/") {
 				ms[k] = v
 			}
 		}
-		return ms
+		return ms, nil
 	}
 	// writeOver writes magpie's settings file: the provider, the model and
-	// every custom model, the user's own too, as agy takes the key whole
+	// every custom model, the user's own too, as agy takes the key whole,
+	// and the model's own unless the gateway refuses it (sharedModelsWith)
 	writeOver := func(model string) error {
-		ms := ownModels()
-		for _, m := range sharedModels("agy") {
+		ms, err := ownModels()
+		if err != nil {
+			return err
+		}
+		for _, m := range sharedModelsWith("agy", agyRef(model)) {
 			ms[magpieID+"/"+m.ID] = agyCustomModel(m, "")
 			for _, l := range agyLevels(m.Efforts) {
 				ms[agyLevelKey(magpieID+"/"+m.ID, l)] = agyCustomModel(m, l)
 			}
+		}
+		if ref := agyRef(model); unsure("agy", ref) {
+			had, err := agyCustom(over)
+			if err != nil {
+				return err
+			}
+			for k, v := range had {
+				if agyRef(k) == ref {
+					ms[k] = v
+				}
+			}
+			if of := agyLevelOf(model); of != model && ms[model] == nil {
+				ms[model] = agyCustomModel(catalog.Model{ID: ref}, model[len(of)+1:])
+			}
+		}
+		// a level the model has lost since: the model at its own
+		if of := agyLevelOf(model); ms[model] == nil && ms[of] != nil {
+			model = of
 		}
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
@@ -352,7 +379,11 @@ func agyIn(at place) *Agent {
 		if err := put("model", unstash(stashModel)); err != nil {
 			return m, err
 		}
-		if ms := ownModels(); len(ms) > 0 {
+		ms, err := ownModels()
+		if err != nil {
+			return m, err
+		}
+		if len(ms) > 0 {
 			return m, edit.SetJSON(path, edit.KV{Path: agyModels, Value: ms})
 		}
 		if err := edit.DelJSON(path, agyModels); err != nil {
@@ -391,7 +422,8 @@ func agyIn(at place) *Agent {
 		return agyLaunchAt(gw(), key(), strings.TrimRight(filepath.ToSlash(home), "/")+"/.gemini/antigravity-cli/"+agyOverride, model, false)
 	}
 	return &Agent{
-		ID: "agy", Name: "Antigravity CLI", Icon: "antigravity-color", Aliases: []string{"antigravity-cli"}, Spelled: prefixed, NoNames: true,
+		files: []string{over},
+		ID:    "agy", Name: "Antigravity CLI", Icon: "antigravity-color", Aliases: []string{"antigravity-cli"}, Spelled: prefixed, NoNames: true,
 		Bin: "agy", Dir: dir, Path: path,
 		ThroughApp: agyThroughApp(at),
 		Launch: func() string {
@@ -451,8 +483,12 @@ func agyIn(at place) *Agent {
 			if !usesMagpie(v) {
 				return ""
 			}
-			if _, ok := agyCustom(over)[v]; !ok {
-				return "Antigravity CLI's custom model " + v + " (" + agyOverride + ") is gone, so it no longer reaches magpie"
+			custom, err := agyCustom(over)
+			if err != nil {
+				return unread("Antigravity CLI", over, err)
+			}
+			if _, ok := custom[v]; !ok {
+				return modelGone("agy", "Antigravity CLI", v, over, agyRef(v))
 			}
 			if p := provider(); p != "gemini" {
 				return "Antigravity CLI's modelProvider (" + agyOverride + ") is " + orDefault(p) + ", not gemini, so it asks Google directly"
@@ -473,11 +509,15 @@ func agyIn(at place) *Agent {
 			// a level's custom model is its model's, the level agy's
 			Get: func() string { return agyLevelOf(get()) },
 			Set: func(v string) error {
+				ref := agyRef(v)
+				if ref != "" && refused("agy", ref) {
+					return unserved("Antigravity CLI", ref)
+				}
 				if _, err := migrate(); err != nil {
 					return err
 				}
 				cur := overModel()
-				if ref, ok := strings.CutPrefix(agyLevelOf(v), magpieID+"/"); ok && isMagpie(ref) {
+				if ref != "" {
 					if err := writeOver(v); err != nil {
 						return err
 					}
@@ -497,7 +537,7 @@ func agyIn(at place) *Agent {
 				return put("model", v)
 			},
 			Options: func(cur map[string]string) []Option {
-				custom := agyCustom(path)
+				custom, _ := agyCustom(path)
 				// its own say they go to their provider, not through magpie,
 				// as every agent's own do (EZN7L2C3, #834)
 				var own []Option
@@ -627,6 +667,16 @@ func agyLevelOf(key string) string {
 		return key
 	}
 	return key[:i]
+}
+
+// agyRef is the model of magpie's a custom model's key asks, a level's
+// too: "" for one of the user's own.
+func agyRef(key string) string {
+	ref, ok := strings.CutPrefix(agyLevelOf(key), magpieID+"/")
+	if !ok {
+		return ""
+	}
+	return ref
 }
 
 // agyConnectWas is the model agy was on when magpie was switched on for

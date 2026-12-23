@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"maps"
 	"os"
@@ -15,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/lastgood"
@@ -191,6 +194,9 @@ type Drift struct {
 	Now    string `json:"now,omitempty"` // what that field says now
 	Want   string `json:"want"`          // what setting it again sets
 	Detail string `json:"detail"`        // what exactly is off, for a tooltip
+	// Unserved says the gateway doesn't take the model any more, so
+	// setting it again can't help; Detail says to pick another
+	Unserved bool `json:"unserved,omitempty"`
 	// Addr is where an unreachable agent is pointed; Move, when set, the
 	// address WSL reaches Windows at now, which Reapply points it at.
 	Addr string `json:"addr,omitempty"`
@@ -223,6 +229,25 @@ func (a *Agent) DriftShown() *Drift {
 }
 
 func (a *Agent) drift(memo *valueMemo) *Drift {
+	d := a.driftRead(memo)
+	// a config that can't be read has none of what magpie wrote in it, as
+	// far as each look at it can tell: the file is what is wrong, not that
+	if d != nil && a.Native == nil && !d.Unserved && (d.Kind == "unwired" || d.Kind == "replaced") {
+		for _, p := range append([]string{a.Path}, a.files...) {
+			if p == stashPath() {
+				continue // magpie's own
+			}
+			if why := unreadable(a.Name, p); why != "" {
+				d.Kind, d.Detail = "unwired", why
+				break
+			}
+		}
+	}
+	return d
+}
+
+// driftRead is drift as the agent's files read.
+func (a *Agent) driftRead(memo *valueMemo) *Drift {
 	if a.Native != nil {
 		s := a.Native.Read()
 		if s.Provider == "invalid" {
@@ -258,7 +283,7 @@ func (a *Agent) drift(memo *valueMemo) *Drift {
 	}
 	if a.Check != nil {
 		if d := a.Check(); d != "" {
-			return &Drift{Kind: "unwired", Field: on.Key, Now: vals[on.Key], Want: vals[on.Key], Detail: d}
+			return &Drift{Kind: "unwired", Field: on.Key, Now: vals[on.Key], Want: vals[on.Key], Detail: d, Unserved: noticeUnserved.said(d)}
 		}
 	}
 	if a.Outside != nil {
@@ -474,6 +499,16 @@ func magpieValueIn(a *Agent, f Field, v string, vals map[string]string, opts fie
 		}
 	}
 	return false
+}
+
+// refIn is the model a field's value v names, without the agent's own
+// suffix or its spelling of magpie as the provider: "" for several.
+func (a *Agent) refIn(v string) string {
+	m, _, one := a.split(v)
+	if !one {
+		return ""
+	}
+	return strings.TrimPrefix(m, magpieID+"/")
 }
 
 // groupNamed is the routing group ("group/<id>") a model value reaches at
@@ -1171,6 +1206,14 @@ func (a *Agent) reconnect(now map[string]string) (bool, error) {
 		if f == nil || rec.Magpie[k] != magpieID && !magpieValue(a, *f, rec.Magpie[k], rec.Magpie) {
 			return false, nil
 		}
+		// a main model the gateway has refused since (turned off, or left
+		// unticked in its provider's list) would connect the agent to
+		// nothing: it is connected as at first
+		if k == a.Fields[0].Key {
+			if ref := a.refIn(rec.Magpie[k]); isMagpie(ref) && refused(a.ListsFor(), ref) {
+				return false, nil
+			}
+		}
 	}
 	// joined first, where the agent can be (Codex signed in with ChatGPT),
 	// as the switch connects it the first time: its own models stay
@@ -1293,12 +1336,97 @@ func whatsOff(name, file, k, v, want string) string {
 	where := name + "'s " + k + " (" + filepath.Base(file) + ")"
 	switch {
 	case v == "":
+		if why := unreadable(name, file); why != "" {
+			return why
+		}
 		return where + " is gone, so it no longer reaches magpie"
 	case strings.Contains(strings.ToLower(k), "url"):
 		return where + " is " + gateway.HideLocalKey(v) + ", not magpie's gateway at " + gateway.HideLocalKey(want)
 	default:
 		return where + " was changed, so magpie's gateway won't take its requests"
 	}
+}
+
+// what Check says of a config file that can't be read, which says nothing
+// about what is in it (unread)
+var (
+	noticeUnread  = newNotice("magpie can't read {agent}'s {file}: {error}")
+	noticeBadJSON = newNotice("magpie can't read {agent}'s {file}: line {line} isn't valid JSON.")
+	noticeComma   = newNotice("{agent} can't read {file}: there is a comma too many on line {line}.")
+)
+
+// unread is what an agent's Check says of its config file that can't be
+// read, for err: the line of one that isn't JSON (edit.JSONFault), else
+// what the system said, without the file's whole path.
+func unread(name, file string, err error) string {
+	base := filepath.Base(file)
+	var bad *edit.BadJSON
+	if errors.As(err, &bad) {
+		n := noticeBadJSON
+		if bad.Comma {
+			n = noticeComma
+		}
+		return n.say("agent", name, "file", base, "line", strconv.Itoa(bad.Line))
+	}
+	why := err.Error()
+	var at *fs.PathError
+	if errors.As(err, &at) {
+		why = at.Err.Error()
+	}
+	return noticeUnread.say("agent", name, "file", base, "error", why)
+}
+
+// unreadable is unread for the config file at path when it can't be read
+// now, "" when it can, isn't there, or isn't a config magpie reads whole.
+func unreadable(name, path string) string {
+	if !filepath.IsAbs(path) {
+		return ""
+	}
+	json := false
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".json", ".jsonc":
+		json = true
+	case ".toml", ".yaml", ".yml", ".conf", ".ini", ".env":
+	default:
+		return ""
+	}
+	// read itself first: what was read of it before may still answer
+	_, err := edit.Read(path)
+	if err == nil && json {
+		err = edit.JSONFault(path, false)
+	}
+	if err == nil {
+		return ""
+	}
+	return unread(name, path, err)
+}
+
+// what Check says while the config names a model of magpie's and has no
+// entry for it (modelGone)
+var (
+	noticeModelGone = newNotice("{agent}'s model {model} ({file}) is gone, so it no longer reaches magpie")
+	noticeUnserved  = newNotice("magpie can't serve {model} any more. Pick another model for {agent}.")
+)
+
+// modelGone is what an agent's Check says while its config (file) is on
+// magpie's model ref, written there as v, and has no entry for it. Setting
+// it again writes the entry back, unless the gateway wouldn't take the
+// model (refused): then only another model helps, and it says that.
+func modelGone(id, name, v, file, ref string) string {
+	if why := unreadable(name, file); why != "" {
+		return why
+	}
+	if refused(id, ref) {
+		return noticeUnserved.say("model", ref, "agent", name)
+	}
+	return noticeModelGone.say("agent", name, "model", v, "file", filepath.Base(file))
+}
+
+// unserved is the error of an agent asked to go on magpie's model ref,
+// one the gateway wouldn't take: written, it would leave the agent with a
+// model that nothing answers for.
+func unserved(name, ref string) error {
+	return errors.New(noticeUnserved.say("model", ref, "agent", name))
 }
 
 // ownServes is provider.OwnServes; a test sets its own.

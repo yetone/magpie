@@ -227,6 +227,10 @@ type Agent struct {
 	Bin     string // executable name, used for detection
 	Dir     string // config directory, used for detection
 	Path    string // config file magpie edits
+	// files are the ones magpie writes for the agent, Path among them or
+	// not: one that can't be read is why what magpie wrote isn't found
+	// (drift)
+	files []string
 	// Plugin is the spec of the plugin that adds this agent (plugged.go),
 	// "" for magpie's own
 	Plugin string
@@ -1323,6 +1327,7 @@ func (a *Agent) split(v string) (model, suffix string, one bool) {
 // rather than leaving, say, Codex's config.toml with magpie's provider table
 // written but its model not (#253).
 func atomic(a *Agent, paths ...string) *Agent {
+	a.files = paths
 	for i := range a.Fields {
 		if set := a.Fields[i].Set; set != nil {
 			a.Fields[i].Set = func(v string) error {

@@ -44,6 +44,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -77,6 +78,14 @@ func (r *penguinRef) value() string {
 		return ""
 	}
 	return r.Provider + "/" + r.ModelID
+}
+
+// magpie is the model of magpie's the pair names, "" for any other.
+func (r *penguinRef) magpie() string {
+	if r == nil || r.Provider != magpieID {
+		return ""
+	}
+	return r.ModelID
 }
 
 // readPenguin is the config at path; a missing file is an empty one, and
@@ -126,7 +135,10 @@ func penguinIn(at place) *Agent {
 	absentKey := at.key("penguin.before.absent")
 	key := func() string { return agentKeyAt("penguin", at.gw()) }
 	get := func() string { c, _ := readPenguin(path); return c.DefaultModel.value() }
-	writeMagpie := func() error {
+	// writeMagpie writes magpie's provider and models, on's entry among
+	// them (the default, unless the gateway refuses it: sharedModelsWith) and
+	// that of a vision model picked among them in Penguin
+	writeMagpie := func(on string) error {
 		// Penguin keeps its config private (it holds API keys), so a file
 		// magpie starts is made the same way.
 		if _, err := os.Stat(path); os.IsNotExist(err) {
@@ -153,7 +165,26 @@ func penguinIn(at place) *Agent {
 				return err
 			}
 		}
-		return edit.SetTOMLArrayTables(path, "models", "provider", magpieID, penguinBlocks(magpieModels("penguin")))
+		c, err := readPenguin(path)
+		if err != nil {
+			return err
+		}
+		refs := []string{on, c.VisionModel.magpie()}
+		ms := sharedModelsWith("penguin", refs...)
+		blocks := penguinBlocks(ms)
+		for _, ref := range refs {
+			if !unsure("penguin", ref) {
+				continue
+			}
+			was, err := edit.TOMLArrayEntry(path, "models", edit.KV{Path: "provider", Value: magpieID}, edit.KV{Path: "model_id", Value: ref})
+			if err != nil {
+				return err
+			}
+			if i := slices.IndexFunc(ms, func(m catalog.Model) bool { return m.ID == ref }); i >= 0 && was != "" {
+				blocks[i] = was
+			}
+		}
+		return edit.SetTOMLArrayTables(path, "models", "provider", magpieID, blocks)
 	}
 	dropMagpie := func() error {
 		if err := edit.SetTOMLArrayTables(path, "models", "provider", magpieID, nil); err != nil {
@@ -195,10 +226,19 @@ func penguinIn(at place) *Agent {
 		ListOnly: true,
 		Sync: func() error {
 			t, err := edit.GetTOMLTable(path, providerTable)
-			if err != nil || t == nil {
+			if err != nil {
 				return err
 			}
-			return writeMagpie()
+			c, err := readPenguin(path)
+			if err != nil {
+				return err
+			}
+			// on magpie's model with its provider gone: that is what it lost
+			on := c.DefaultModel.magpie()
+			if t == nil && on == "" {
+				return nil
+			}
+			return writeMagpie(on)
 		},
 		Check: func() string {
 			c, err := readPenguin(path)
@@ -213,7 +253,7 @@ func penguinIn(at place) *Agent {
 				found = found || m.Provider == magpieID && m.ModelID == c.DefaultModel.ModelID
 			}
 			if !found {
-				return "PenguinHarness's model " + c.DefaultModel.ModelID + " (.project_config.toml) is gone, so it no longer reaches magpie"
+				return modelGone("penguin", "PenguinHarness", c.DefaultModel.ModelID, path, c.DefaultModel.ModelID)
 			}
 			t, err := edit.GetTOMLTable(path, providerTable)
 			if err != nil {
@@ -249,7 +289,10 @@ func penguinIn(at place) *Agent {
 			Get: get,
 			Set: func(v string) error {
 				cur := get()
-				if ref, ok := strings.CutPrefix(v, magpieID+"/"); ok && isMagpie(ref) {
+				if ref, ok := strings.CutPrefix(v, magpieID+"/"); ok {
+					if refused("penguin", ref) {
+						return unserved("PenguinHarness", ref)
+					}
 					if !usesMagpie(cur) {
 						kept := map[string]string{stashKey: cur}
 						if t, _ := edit.GetTOMLTable(path, providerTable); t == nil {
@@ -261,7 +304,7 @@ func penguinIn(at place) *Agent {
 						}
 						stash(kept)
 					}
-					if err := writeMagpie(); err != nil {
+					if err := writeMagpie(ref); err != nil {
 						return err
 					}
 					return setRef("default_model", v)

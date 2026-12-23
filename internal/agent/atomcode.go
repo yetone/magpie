@@ -104,8 +104,15 @@ func atomcodeIn(at place) *Agent {
 		}
 		return edit.SetTOMLTop(path, edit.KV{Path: "default_model", Value: v})
 	}
-	writeMagpie := func() error {
-		return edit.SetTOMLTablesMatching(path, atomcodeAccountNames, atomcodeTablePrefixes, atomcodeTablesAt(path, at.v1(), agentKeyAt("atomcode", at.gw())))
+	// writeMagpie writes magpie's tables, that of on among them: the model
+	// AtomCode is on, unless the gateway refuses it (sharedModelsWith)
+	writeMagpie := func(on string) error {
+		ref := strings.TrimPrefix(on, magpieID+"/")
+		tables := atomcodeTablesAt(path, at.v1(), agentKeyAt("atomcode", at.gw()), ref)
+		if _, err := keepUnsure("atomcode", ref, path, tables, "models."+strconv.Quote(on), "account"); err != nil {
+			return err
+		}
+		return edit.SetTOMLTablesMatching(path, atomcodeAccountNames, atomcodeTablePrefixes, tables)
 	}
 	dropMagpie := func() error {
 		return edit.SetTOMLTablesMatching(path, atomcodeAccountNames, atomcodeTablePrefixes, nil)
@@ -120,12 +127,16 @@ func atomcodeIn(at place) *Agent {
 			if err != nil {
 				return err
 			}
-			for _, t := range ts {
-				if atomcodeAccountTable(t) || atomcodeMagpieModelTable(t) {
-					return writeMagpie()
+			// on magpie's model with none of its tables left: they are what
+			// it lost
+			on := cur()
+			if !usesMagpie(on) {
+				if !slices.ContainsFunc(ts, func(t string) bool { return atomcodeAccountTable(t) || atomcodeMagpieModelTable(t) }) {
+					return nil
 				}
+				on = ""
 			}
-			return nil
+			return writeMagpie(on)
 		},
 		Notice: func() string {
 			if Running(`(^|/)atomcode( |$)`) {
@@ -143,7 +154,7 @@ func atomcodeIn(at place) *Agent {
 				return err.Error()
 			}
 			if t == nil {
-				return "AtomCode's [models." + strconv.Quote(k) + "] (config.toml) is gone, so it no longer reaches magpie"
+				return modelGone("atomcode", "AtomCode", k, path, strings.TrimPrefix(k, magpieID+"/"))
 			}
 			a, err := atomcodeAccountValues(path)
 			if err != nil {
@@ -160,14 +171,17 @@ func atomcodeIn(at place) *Agent {
 			Get: cur,
 			Set: func(v string) error {
 				was := cur()
-				if ref, ok := strings.CutPrefix(v, magpieID+"/"); ok && isMagpie(ref) {
+				if ref, ok := strings.CutPrefix(v, magpieID+"/"); ok {
+					if refused("atomcode", ref) {
+						return unserved("AtomCode", ref)
+					}
 					if !usesMagpie(was) {
 						stash(map[string]string{
 							key + ":default_provider": get("default_provider"),
 							key + ":default_model":    get("default_model"),
 						})
 					}
-					if err := writeMagpie(); err != nil {
+					if err := writeMagpie(v); err != nil {
 						return err
 					}
 					return setDefaults(v)
@@ -261,7 +275,7 @@ func atomcodeIn(at place) *Agent {
 				}
 				ref := strings.TrimPrefix(k, magpieID+"/")
 				var offered []string
-				for _, m := range sharedModels("atomcode") {
+				for _, m := range sharedModelsWith("atomcode", ref) {
 					if m.ID == ref {
 						offered = atomcodeSupportedEfforts(m.Efforts)
 						break
@@ -274,7 +288,7 @@ func atomcodeIn(at place) *Agent {
 			},
 			Options: func(c map[string]string) []Option {
 				if ref, ok := strings.CutPrefix(c["model"], magpieID+"/"); ok {
-					for _, m := range sharedModels("atomcode") {
+					for _, m := range sharedModelsWith("atomcode", ref) {
 						if m.ID == ref {
 							return static(atomcodeSupportedEfforts(m.Efforts)...)
 						}
@@ -297,8 +311,9 @@ func atomcodeTables(path string) []edit.Table {
 }
 
 // atomcodeTablesAt is atomcodeTables for an AtomCode reaching the
-// gateway's /v1 at v1 with key.
-func atomcodeTablesAt(path, v1, key string) []edit.Table {
+// gateway's /v1 at v1 with key, with the tables of the models it must
+// have besides (sharedModelsWith).
+func atomcodeTablesAt(path, v1, key string, refs ...string) []edit.Table {
 	efforts := atomcodeExistingEfforts(path)
 	out := []edit.Table{{Name: atomcodeAccount, KVs: []edit.KV{
 		// openai-compatible is the documented preset for a custom endpoint
@@ -306,7 +321,7 @@ func atomcodeTablesAt(path, v1, key string) []edit.Table {
 		{Path: "base_url", Value: v1},
 		{Path: "api_key", Value: key},
 	}}}
-	for _, m := range sharedModels("atomcode") {
+	for _, m := range sharedModelsWith("atomcode", refs...) {
 		ctx := m.Context
 		if ctx <= 0 {
 			ctx = unknownWindow(atomcodeContext)

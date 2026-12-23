@@ -103,6 +103,89 @@ func ShownEntry(agent, id string) (Entry, bool) {
 	return forAgentLevels(agent, withFullWindows(st, agent, withAgentWindows(st, agent, []Entry{e})))[0], true
 }
 
+// ServedFor is ref as the gateway answers agent for it, whether or not the
+// agent's list has it: a model unchecked for the agent, one no list of its
+// provider's has (#2642), a group by the name it had before, a found group
+// the gateway stands in for (AutoStandInFor), a value with Claude Code's
+// [1m] mark. The entry's ID is the one it is served under, not always ref.
+// ok is false for what the gateway refuses now: no provider takes it, or
+// Resolve answers it while the user turned it off (DisableModels) or left
+// it unticked in its provider's list (Unticked), or its provider is kept to
+// other agents (KeptFrom) with no fallback agent may use. That can be for a
+// moment, a plugin not having answered yet; Refuses says whether it is for
+// good.
+// An agent that keeps magpie's models in its own file asks it for the model
+// it starts on, whose entry outlives its place in the list.
+func ServedFor(agent, ref string) (Entry, bool) {
+	e, ok := servedEntry(agent, ThroughSelf(strings.TrimSuffix(strings.TrimSpace(ref), "[1m]")))
+	if !ok {
+		return Entry{}, false
+	}
+	st := heldSettings()
+	return forAgentLevels(agent, withFullWindows(st, agent, withAgentWindows(st, agent, []Entry{e})))[0], true
+}
+
+// servedEntry is ServedFor before the agent's own windows and levels, for
+// an id with no mark on it.
+func servedEntry(agent, id string) (Entry, bool) {
+	e, ok := answeredEntry(agent, id)
+	if !ok || barsEntry(agent, e) && !fallsBackFor(agent, e) {
+		return Entry{}, false
+	}
+	return e, true
+}
+
+// barsEntry reports whether e is kept from agent (KeptFrom).
+func barsEntry(agent string, e Entry) bool {
+	bars := KeptFrom(agent)
+	return bars != nil && bars(e)
+}
+
+// fallsBackFor reports whether a request of agent's for e, a model of a
+// provider kept to other agents, goes on to a fallback agent may use. A
+// routing group's doesn't: its members' fallbacks are not followed.
+func fallsBackFor(agent string, e Entry) bool {
+	return e.Group == "" && slices.ContainsFunc(FallbackModels(*e.Provider), func(m Member) bool { return m.Provider.ServesAgent(agent) })
+}
+
+// answeredEntry is servedEntry for an agent no provider is kept from.
+func answeredEntry(agent, id string) (Entry, bool) {
+	entries := providerEntries()
+	if gid, ok := GroupIDOf(id); ok {
+		groups := groupEntries(entries)
+		if e, ok := entryIn(groups, id); ok {
+			return e, true
+		}
+		// renamed since: routing answers it by the name it has now
+		if g, ok := routedGroupOf(sharedGroupsIn(entries), gid); ok && g.ID != gid {
+			return entryIn(groups, GroupPrefix+g.ID)
+		}
+		if sid, ok := AutoStandInFor(agent, id); ok {
+			return entryIn(entries, sid)
+		}
+		return Entry{}, false
+	}
+	if e, ok := entryIn(entries, id); ok {
+		return e, true
+	}
+	p, model, ok := Resolve(id)
+	if !ok || disabledNow()(p.ID, model) {
+		return Entry{}, false
+	}
+	if _, _, off := Unticked(id); off {
+		return Entry{}, false
+	}
+	id = p.ID + "/" + model
+	if e, ok := entryIn(entries, id); ok {
+		return e, true
+	}
+	if e, ok := ServedEntryOf(id); ok {
+		return e, true
+	}
+	// a model no list of the provider's has, which it is asked for as it is
+	return EntriesOf(p, []catalog.Model{{ID: model}})[0], true
+}
+
 // catalogEntry is the entry id of catalogOf(agent), found without a copy
 // of the catalog (catalogKeeping).
 func catalogEntry(agent, id string) (Entry, bool) {

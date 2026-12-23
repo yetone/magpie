@@ -32,8 +32,14 @@ package agent
 //
 // droid looks each turn's model up in customModels, re-read whenever
 // settings.json changes, and moves a session whose custom model is gone
-// onto a Factory model, billed to the Factory account: an entry for a
-// found group the gateway still stands in for stays (droidStoodIn).
+// onto a Factory model, billed to the Factory account. So the model it
+// starts on has its entry for as long as the gateway takes it, on magpie's
+// list for Droid or not (sharedModelsWith), and an entry for a found group
+// the gateway still stands in for stays (droidStoodIn). So does the
+// default's while magpie can't tell whether it is still served (unsure): a
+// plugin that hasn't answered yet, an account signed out, a file that
+// can't be read. A default the gateway is known to refuse (refused) loses
+// its entry with the list, and Check says to pick another.
 //
 // A model that reasons is given reasoningEffort, the effort droid starts
 // it at: droid offers a custom model it doesn't know as one of its own
@@ -51,6 +57,7 @@ package agent
 
 import (
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -99,10 +106,11 @@ type droidEntry struct {
 // droidEntries are magpie's custom models as the catalog is now.
 func droidEntries() []droidEntry { return droidEntriesAt(gateway.URL()) }
 
-// droidEntriesAt are droidEntries for a droid reaching the gateway at gw.
-func droidEntriesAt(gw string) []droidEntry {
+// droidEntriesAt are droidEntries for a droid reaching the gateway at gw,
+// with those of the models it must have besides (sharedModelsWith).
+func droidEntriesAt(gw string, refs ...string) []droidEntry {
 	var out []droidEntry
-	for _, m := range sharedModels("droid") {
+	for _, m := range sharedModelsWith("droid", refs...) {
 		e := droidEntry{Model: m.ID, ID: droidID + m.ID, APIKey: keyAt(gw),
 			Provider: "generic-chat-completion-api", MaxContextLimit: m.Context, MaxOutputTokens: maxTokens(m), NoImageSupport: !m.Images}
 		switch want := droidWants(m.ID); {
@@ -338,6 +346,27 @@ func droidMerge(gw string, e droidEntry, had gjson.Result, last map[string]json.
 	return json.RawMessage(sb.String())
 }
 
+// droidRewired is an entry the file has as it is, with the gateway's
+// address and key as they are now.
+func droidRewired(gw string, had gjson.Result) json.RawMessage {
+	now := map[string]string{"baseUrl": droidBase(gw, had.Get("provider").String()), "apiKey": keyAt(gw)}
+	var sb strings.Builder
+	had.ForEach(func(k, v gjson.Result) bool {
+		if sb.Len() > 0 {
+			sb.WriteByte(',')
+		}
+		sb.WriteString(k.Raw + ":")
+		if s, ok := now[k.String()]; ok {
+			b, _ := json.Marshal(s)
+			sb.Write(b)
+		} else {
+			sb.WriteString(v.Raw)
+		}
+		return true
+	})
+	return json.RawMessage("{" + sb.String() + "}")
+}
+
 // droidStoodIn reports whether ref, the model of one of magpie's entries
 // no longer in the catalog, is a group magpie found that is gone while
 // the gateway still serves its model (provider.AutoStandInFor: a provider
@@ -364,19 +393,26 @@ type droidCustom struct {
 }
 
 // droidCustoms reads the custom models of a settings file (key
-// customModels, camelCase) or a legacy config.json (custom_models).
-func droidCustoms(path, key string) []droidCustom {
+// customModels, camelCase) or a legacy config.json (custom_models). A file
+// that isn't there has none; one that can't be read (another program holds
+// it, on Windows) is an error, never none.
+func droidCustoms(path, key string) ([]droidCustom, error) {
 	raw, err := edit.Read(path)
-	if err != nil || len(raw) == 0 {
-		return nil
+	if err != nil {
+		return nil, err
 	}
+	return droidCustomsIn(raw, key), nil
+}
+
+// droidCustomsIn is droidCustoms of the file's bytes.
+func droidCustomsIn(raw []byte, key string) []droidCustom {
 	var out []droidCustom
 	seen := map[string]int{}
 	nameKey := "displayName"
 	if key == "custom_models" {
 		nameKey = "model_display_name"
 	}
-	gjson.GetBytes(jsonc.ToJSONInPlace(raw), key).ForEach(func(_, v gjson.Result) bool {
+	gjson.GetBytes(jsonc.ToJSON(raw), key).ForEach(func(_, v gjson.Result) bool {
 		c := droidCustom{raw: json.RawMessage(v.Raw), of: v.Get("model").String(), name: v.Get(nameKey).String()}
 		if c.name == "" {
 			c.name = c.of
@@ -403,7 +439,6 @@ func droidIn(at place) *Agent {
 	if h := at.getenv("FACTORY_HOME_OVERRIDE"); h != "" {
 		home = h
 	}
-	droidEntries := func() []droidEntry { return droidEntriesAt(at.gw()) }
 	dir := at.open(filepath.Join(home, ".factory"))
 	path := filepath.Join(dir, "settings.json")
 	legacy := filepath.Join(dir, "config.json")
@@ -428,13 +463,32 @@ func droidIn(at place) *Agent {
 		}
 		return v
 	}
-	// setModels writes customModels with the user's own and, when with,
-	// magpie's after them; none left takes the key out
-	setModels := func(with bool) error {
+	// write is one edit of settings.json: customModels with the user's own
+	// and, when with, magpie's after them, on's among them (the model droid
+	// starts on) for as long as the gateway takes it, none left taking the
+	// key out; and the default, when not nil, "" taking it out. Both go in
+	// one write: droid saves the same file, and between two of magpie's its
+	// copy could keep the default and lose the entries. A comma after a
+	// list's last value goes too, which droid takes none of its settings
+	// past (droid 1.40.0).
+	write := func(with bool, on string, starts *string) error {
+		raw, err := edit.Read(path)
+		if err != nil {
+			// unread, the user's own would be written away
+			return errors.New(unread("Droid", path, err))
+		}
+		customs := droidCustomsIn(raw, droidModels)
+		var set []edit.KV
+		var del []string
+		if starts != nil && *starts != "" {
+			set = append(set, edit.KV{Path: droidModel, Value: *starts})
+		} else if starts != nil {
+			del = append(del, droidModel)
+		}
 		var ms []any
 		had := map[string]gjson.Result{}
 		var hadIDs []string
-		for _, c := range droidCustoms(path, droidModels) {
+		for _, c := range customs {
 			if strings.HasPrefix(c.id, droidID) {
 				had[c.id] = gjson.ParseBytes(c.raw)
 				hadIDs = append(hadIDs, c.id)
@@ -448,23 +502,31 @@ func droidIn(at place) *Agent {
 			json.Unmarshal([]byte(saved), &last)
 			wrote := map[string]map[string]json.RawMessage{}
 			gw := at.gw()
-			for _, e := range droidEntries() {
+			stays := unsure("droid", on)
+			for _, e := range droidEntriesAt(gw, on) {
+				h, ok := had[e.ID]
+				if ok && stays && e.Model == on {
+					continue // stays as it is, below
+				}
 				wrote[e.ID] = droidWrote(e)
-				if h, ok := had[e.ID]; ok {
+				if ok {
 					ms = append(ms, droidMerge(gw, e, h, last[e.ID]))
 				} else {
 					ms = append(ms, e)
 				}
 			}
 			// a found group gone from the catalog stays while the gateway
-			// stands in for it (droidStoodIn): droid looks every turn's
-			// model up in customModels, re-read as the file changes, and
-			// a session on one no longer there goes to Factory's own model
+			// stands in for it (droidStoodIn), and so does the model droid
+			// starts on while magpie can't tell about it (unsure): droid
+			// looks every turn's model up in customModels, re-read as the
+			// file changes, and a session on one no longer there goes to
+			// Factory's own model
 			for _, id := range hadIDs {
-				if _, ok := wrote[id]; ok || !droidStoodIn(strings.TrimPrefix(id, droidID)) {
+				ref := strings.TrimPrefix(id, droidID)
+				if _, ok := wrote[id]; ok || !(stays && ref == on) && !droidStoodIn(ref) {
 					continue
 				}
-				ms = append(ms, json.RawMessage(had[id].Raw))
+				ms = append(ms, droidRewired(gw, had[id]))
 				if l, ok := last[id]; ok {
 					wrote[id] = l
 				}
@@ -472,37 +534,40 @@ func droidIn(at place) *Agent {
 			if b, _ := json.Marshal(wrote); string(b) != saved {
 				stash(map[string]string{keyWrote: string(b)})
 			}
-		} else if len(had) == 0 {
+		}
+		if with || len(had) > 0 {
+			if len(ms) > 0 {
+				set = append(set, edit.KV{Path: droidModels, Value: ms})
+			} else {
+				del = append(del, droidModels)
+			}
+		}
+		if len(raw) == 0 && len(set) == 0 {
 			return nil
-		} else {
-			forget(keyWrote)
 		}
-		if len(ms) > 0 {
-			return edit.SetJSON(path, edit.KV{Path: droidModels, Value: ms})
+		out, err := edit.PatchJSON(raw, set, del)
+		if err == nil && slices.Contains(del, droidModel) {
+			if v := gjson.GetBytes(jsonc.ToJSON(out), "sessionDefaultSettings"); v.Raw == "{}" {
+				out, err = edit.PatchJSON(out, nil, []string{"sessionDefaultSettings"})
+			}
 		}
-		return edit.DelJSON(path, droidModels)
-	}
-	// put sets the default model to v, or takes it out for ""
-	put := func(v string) error {
-		if v != "" {
-			return edit.SetJSON(path, edit.KV{Path: droidModel, Value: v})
+		if err != nil {
+			return errors.New(unread("Droid", path, err))
 		}
-		if err := edit.DelJSON(path, droidModel); err != nil {
+		if err := edit.WriteAtomic(path, edit.DropTrailingCommas(out)); err != nil {
 			return err
 		}
-		if v, ok := edit.GetJSON(path, "sessionDefaultSettings"); ok && strings.TrimSpace(v) == "{}" {
-			return edit.DelJSON(path, "sessionDefaultSettings")
+		if !with {
+			forget(keyWrote)
 		}
 		return nil
 	}
-	// mine finds a custom model of magpie's by id
-	mine := func(id string) (droidCustom, bool) {
-		for _, c := range droidCustoms(path, droidModels) {
-			if c.id == id {
-				return c, true
-			}
+	// starts is the model of magpie's droid starts on, "" for any other
+	starts := func() string {
+		if ref, ok := strings.CutPrefix(raw(), droidID); ok {
+			return ref
 		}
-		return droidCustom{}, false
+		return ""
 	}
 	return &Agent{
 		ID: "droid", Name: "Droid", Icon: "factory", Aliases: []string{"factory", "factory-droid"}, Spelled: prefixed,
@@ -511,12 +576,19 @@ func droidIn(at place) *Agent {
 		Bin: "droid", Dir: dir, Path: path,
 		ListOnly: true,
 		Sync: func() error {
-			for _, c := range droidCustoms(path, droidModels) {
-				if strings.HasPrefix(c.id, droidID) {
-					return setModels(true)
+			// droid started on one of magpie's models is on magpie with none
+			// of its entries left too: they are what it lost
+			on := starts()
+			if on == "" {
+				customs, err := droidCustoms(path, droidModels)
+				if err != nil {
+					return errors.New(unread("Droid", path, err))
+				}
+				if !slices.ContainsFunc(customs, func(c droidCustom) bool { return strings.HasPrefix(c.id, droidID) }) {
+					return nil
 				}
 			}
-			return nil
+			return write(true, on, nil)
 		},
 		Notice: func() string {
 			if Running(`(^|/)droid( |$)`) {
@@ -526,14 +598,24 @@ func droidIn(at place) *Agent {
 		},
 		Check: func() string {
 			v := raw()
-			if !strings.HasPrefix(v, droidID) {
+			ref, ok := strings.CutPrefix(v, droidID)
+			if !ok {
 				return ""
 			}
-			c, ok := mine(v)
-			if !ok {
-				return "Droid's custom model " + v + " (settings.json) is gone, so it no longer reaches magpie"
+			// a file droid can't read, or magpie, says nothing of what is
+			// in it
+			customs, err := droidCustoms(path, droidModels)
+			if err == nil {
+				err = edit.JSONFault(path, true)
 			}
-			r := gjson.ParseBytes(c.raw)
+			if err != nil {
+				return unread("Droid", path, err)
+			}
+			i := slices.IndexFunc(customs, func(c droidCustom) bool { return c.id == v })
+			if i < 0 {
+				return modelGone("droid", "Droid", v, path, ref)
+			}
+			r := gjson.ParseBytes(customs[i].raw)
 			base := at.v1()
 			if r.Get("provider").String() == "anthropic" {
 				base = at.gw()
@@ -547,7 +629,12 @@ func droidIn(at place) *Agent {
 			Set: func(v string) error {
 				cur := raw()
 				ours := strings.HasPrefix(cur, droidID)
-				if ref, ok := strings.CutPrefix(v, magpieID+"/"); ok && isMagpie(ref) {
+				if ref, ok := strings.CutPrefix(v, magpieID+"/"); ok {
+					if refused("droid", ref) {
+						// written, droid would start on a model it has no entry
+						// for; what it had before stays put back by ""
+						return unserved("Droid", ref)
+					}
 					if !ours {
 						if sd, ok := edit.GetJSON(path, droidModel); ok {
 							stash(map[string]string{key: sd})
@@ -555,10 +642,8 @@ func droidIn(at place) *Agent {
 							forget(key)
 						}
 					}
-					if err := setModels(true); err != nil {
-						return err
-					}
-					return put(droidID + ref)
+					v := droidID + ref
+					return write(true, ref, &v)
 				}
 				if ours {
 					// back to what the user had
@@ -568,15 +653,14 @@ func droidIn(at place) *Agent {
 						forget(key)
 					}
 				}
-				if err := put(v); err != nil {
-					return err
-				}
-				return setModels(false)
+				return write(false, "", &v)
 			},
 			Options: func(cur map[string]string) []Option {
 				var own []Option
 				seen := map[string]bool{}
-				for _, c := range append(droidCustoms(path, droidModels), droidCustoms(legacy, "custom_models")...) {
+				customs, _ := droidCustoms(path, droidModels)
+				older, _ := droidCustoms(legacy, "custom_models")
+				for _, c := range append(customs, older...) {
 					if seen[c.id] || strings.HasPrefix(c.id, droidID) {
 						continue
 					}
