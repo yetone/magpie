@@ -11,7 +11,7 @@ import (
 
 // open opens the file at path once, and judges what it opened rather than
 // what path names: a file put in its place later is never read.
-func open(ctx context.Context, path string) (*source, error) {
+func open(path string) (*source, error) {
 	if !filepath.IsAbs(path) {
 		return nil, errors.New("the path has to be an absolute one")
 	}
@@ -20,14 +20,14 @@ func open(ctx context.Context, path string) (*source, error) {
 		return nil, err
 	}
 	s := &source{file: f}
-	if err := s.judge(ctx); err != nil {
+	if err := s.judge(); err != nil {
 		s.close()
 		return nil, err
 	}
 	return s, nil
 }
 
-func (s *source) judge(ctx context.Context) error {
+func (s *source) judge() error {
 	st, err := s.file.Stat()
 	if err != nil {
 		return err
@@ -46,6 +46,12 @@ func (s *source) judge(ctx context.Context) error {
 	if s.kind = sniff(head[:n]); s.kind == notVideo {
 		return errors.New("its content is not a video this reads: MP4, MOV, MKV, WebM or AVI")
 	}
+	return nil
+}
+
+// ready gives the opened file the path it is decoded by. That may copy all
+// of it (see pin on macOS), so only a read whose turn it is does this.
+func (s *source) ready(ctx context.Context) (err error) {
 	if s.dir, err = os.MkdirTemp("", "magpie-video-"); err != nil {
 		return err
 	}

@@ -134,7 +134,7 @@ func readWith(ctx context.Context, path string, ask Ask, decode func(*source) (d
 	}
 	ctx, cancel := context.WithTimeoutCause(ctx, timeLimit, errTime)
 	defer cancel()
-	src, err := open(ctx, path)
+	src, err := open(path)
 	if err != nil {
 		return nil, err
 	}
@@ -144,6 +144,12 @@ func readWith(ctx context.Context, path string, ask Ask, decode func(*source) (d
 		defer func() { <-turns }()
 	case <-ctx.Done():
 		return nil, context.Cause(ctx)
+	}
+	if err := src.ready(ctx); err != nil {
+		if ctx.Err() != nil {
+			return nil, context.Cause(ctx)
+		}
+		return nil, err
 	}
 	d, err := decode(src)
 	if err != nil {

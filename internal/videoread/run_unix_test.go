@@ -88,11 +88,14 @@ func TestDecodingEnds(t *testing.T) {
 
 func opened(t *testing.T) *source {
 	t.Helper()
-	s, err := open(t.Context(), clip(t, "even.mp4"))
+	s, err := open(clip(t, "even.mp4"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.close)
+	if err := s.ready(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	return s
 }
 
