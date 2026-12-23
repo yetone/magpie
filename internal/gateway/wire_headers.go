@@ -38,6 +38,9 @@ type headerLog struct {
 	in    http.Header
 	tries []headerTry
 	more  int
+	// hear is told of each answer as it comes, before its body is read:
+	// set for a check's call alone (served_top_p.go), nil for every other
+	hear func(*http.Request, *http.Response)
 }
 
 type headerTry struct {
@@ -101,6 +104,9 @@ func upstreamBegins(req *http.Request, plugin string) func(*http.Response, error
 			t.err = err.Error()
 		} else if res != nil {
 			t.status, t.proto, t.got = res.StatusCode, res.Proto, res.Header.Clone()
+			if l.hear != nil {
+				l.hear(req, res)
+			}
 		}
 		l.mu.Lock()
 		defer l.mu.Unlock()

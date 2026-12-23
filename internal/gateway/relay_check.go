@@ -209,14 +209,14 @@ var relayCheckTools = json.RawMessage(`[{"type":"function","function":{"name":"g
 // gateway and reads its reply: the text, or the tool calls as
 // name(arguments), and the last answered try's usage record.
 func (s *Server) relayCall(ctx context.Context, ref, prompt string, tools bool) RelayPart {
-	p, _ := s.relayCallRec(ctx, ref, prompt, tools, "")
+	p, _ := s.relayCallRec(ctx, ref, prompt, tools, "", nil)
 	return p
 }
 
 // relayCallRec is relayCall pinned to the account pin names
 // (AccountHeader), none for "", with the answered try's record, nil for
-// none.
-func (s *Server) relayCallRec(ctx context.Context, ref, prompt string, tools bool, pin string) (RelayPart, *usage.Record) {
+// none. hear, nil for none, hears the top_p its reply names.
+func (s *Server) relayCallRec(ctx context.Context, ref, prompt string, tools bool, pin string, hear *topPHearing) (RelayPart, *usage.Record) {
 	var p RelayPart
 	body := map[string]any{
 		"model":      ref,
@@ -236,6 +236,10 @@ func (s *Server) relayCallRec(ctx context.Context, ref, prompt string, tools boo
 	req.Header.Set("Authorization", "Bearer "+TokenFor(CheckAgent))
 	if pin != "" {
 		req.Header.Set(AccountHeader, pin)
+	}
+	if hear != nil {
+		l := &headerLog{in: req.Header.Clone(), hear: hear.answered}
+		req = req.WithContext(context.WithValue(ctx, headerLogKey{}, l))
 	}
 	start := time.Now()
 	rec := httptest.NewRecorder()

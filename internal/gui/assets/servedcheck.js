@@ -5,7 +5,10 @@
 // reply's speed is told beside the provider's other accounts, as a
 // speed: slow and right is not another model. The account rows read the
 // calls already made, and send nothing; a check asks each account once,
-// on the user's pick. It weighs nothing on the core.
+// on the user's pick. There a ChatGPT account whose reply names another
+// top_p than the other accounts' says so in a line of its own, a hint and
+// no verdict (#9435, gateway/served_top_p.go). It weighs nothing on the
+// core.
 
 // servedStats: each provider's read, and when, so a redraw asks again
 // only after a minute
@@ -68,12 +71,17 @@ window.checkServed = async (p, model, anchor) => {
     if (protoMenu !== menu) return;
     const note = menu.box.querySelectorAll(".pm-item .pm-note")[i];
     note?.replaceChildren(el("span", dot(x)), said(x));
+    if (x?.others_top_p) note?.after(el("span", "pm-why", t("The reply's top_p is {mine}, the other accounts' {others}. It may not be the same setup; a hint only.", { mine: x.top_p, others: x.others_top_p })));
   };
   picks.forEach((_, i) => show(i, null));
   let res;
   try { res = await api("served/check", { provider: p.id, model }); } catch (e) { return statusErr(e); }
   const xs = res?.accounts || [], of = (k) => xs.find((x) => String(x.account).toLowerCase() === String(k.id).toLowerCase());
   picks.forEach((k, i) => show(i, of(k) || { ok: false, error: t("No answer") }));
+  // the answers are taller than the wait was: placed again where they
+  // would run past the window's foot
+  const { box } = menu;
+  if (protoMenu === menu && box.offsetTop + box.offsetHeight > innerHeight - 8) box.placed();
   delete servedStats[p.id];
   const n = xs.length, moved = xs.filter((x) => x.ok && x.moved).length, bad = xs.filter((x) => !x.ok).length;
   if (!moved && !bad) return status(t("{model} answered right on each of {n} accounts, and no other model answered", { model, n }), "ok");

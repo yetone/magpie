@@ -1535,18 +1535,46 @@ and `TestHistoricalWindowHoldsUsesEachWindowsOwnReading`.
     another model. Its time and speed are given, with `unlike` when it
     is 1.5x off the others' median. A slow right answer is told as slow,
     never as another model.
+  - The check also compares the `top_p` its replies name (zyh6036 on X,
+    #9435, after ninehills/codex-probe;
+    [`served_top_p.go`](../../internal/gateway/served_top_p.go)). The
+    ChatGPT backend writes the setting it ran at in `response.created` and
+    `response.completed`. It goes by the model: 0.98 on gpt-5.x to
+    gpt-6.1-sol, 1 on gpt-6.2 and gpt-6.3, in every public capture we
+    found, and no capture shows it changing with the effort or the tier.
+    Whether it goes by the plan is not known. So no value is called the
+    usual one. An account is told (`others_top_p`) only when its reply
+    names another value than more than half of the other accounts' do, at
+    the same model, tier and effort, with three or more accounts naming
+    one. Of two accounts neither is the odd one, so nothing is said, and
+    neither is it when the accounts are split evenly. That users read
+    this as another setup of the model is community experience, not
+    OpenAI's word: it is a line of its own under the answer, a hint that
+    leaves the dot, the status and every account as they were.
+    Only the check's own replies are read, one an account, and nothing of
+    it is kept. `relayCallRec` sets `headerLog.hear` for them, which is nil
+    for every other call. A reply is unknown, and not compared, when
+    another address than `provider.CodexBase` gave it, when its request
+    named a `top_p` itself (the provider's `extraBody`), when the backend
+    moved it to another model, and when its value is missing or no number
+    in (0, 1].
   - Not detectable: a backend that serves a cheaper model under the
     requested name, and says the requested name in its header and body.
-    No reply field differs then, and only the speed and reasoning hints
-    remain. Nothing asks the model what it is, and no question has an
-    answer magpie would need to keep up to date.
+    No reply field is known to tell it then, and only the speed,
+    reasoning and `top_p` hints remain. Nothing asks the model what it
+    is, and no question has an answer magpie would need to keep up to
+    date.
   - `ServedStats` and `CheckServed` cover every account provider with two
     or more accounts on (`servedCheckable`); the header signal is the
     ChatGPT backend's alone. `TestChatGPTMovedTurnRecordedAsServed`,
     `TestServedHeaderOnlyTheChatGPTBackends`,
     `TestKeptSocketModelNotSaidOfAnotherModel`, `TestServedStatsVerdicts`,
     `TestServedCheckUnlikeOthers`, `TestCheckServedAsksEachAccount`,
-    `TestServedCheckOfferedForTwoAccountsOn` and `served-check.test.cjs`.
+    `TestServedCheckOfferedForTwoAccountsOn`,
+    `TestCheckServedSaysAnotherTopP`, `TestCheckServedTopPOverTheSocket`,
+    `TestCheckServedNotWhereTheRequestNamesTopP`, `TestTopPHeard`,
+    `TestTopPOnlyTheChatGPTBackends`, `TestTopPNotHeardOnOrdinaryCalls`,
+    `TestTellTopP` and `served-check.test.cjs`.
 
 ### Plan model catalogs
 

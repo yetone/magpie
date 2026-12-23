@@ -7,8 +7,11 @@
 // chip's right-click has Check each account's model: one request to each
 // account that is on (/api/served/check), listing what answered each,
 // whether its answer was right and how fast; slow and right is not
-// another model. In every language, at a narrow width too, in Chromium
-// and WebKit.
+// another model. zyh6036 on X (#9435): in the check, an account whose
+// reply names another top_p than the other accounts' says so in a line
+// of its own, a hint: its dot and the status stay as they were, and its
+// row says nothing of it. In every language, at a narrow width too, in
+// Chromium and WebKit.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -16,8 +19,8 @@ const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
-const USERS = ["a@gmail.com", "b@gmail.com", "c@gmail.com", "d@gmail.com"];
-const MOVED = "b@gmail.com", SLOW = "c@gmail.com", OFF = "d@gmail.com";
+const USERS = ["a@gmail.com", "b@gmail.com", "c@gmail.com", "d@gmail.com", "e@gmail.com"];
+const MOVED = "b@gmail.com", SLOW = "c@gmail.com", OFF = "d@gmail.com", TOPP = "e@gmail.com";
 const MODEL = "gpt-6.1", NAME = "GPT-6.1";
 const row = {
   id: "agy-tui", name: "Antigravity", icon: "generic", chat: "plugin://agy-tui/v1", responses: "", anthropic: "", catalog: "", routing: "smart",
@@ -32,17 +35,20 @@ const stats = {
     { account: USERS[0], model: MODEL, n: 30, latest: 20, moved: 0, tps: 61, speed_n: 25, others_tps: 40, others_n: 50 },
     { account: MOVED, model: MODEL, n: 30, latest: 20, moved: 17, served: "gpt-5.6-luna", tps: 60, speed_n: 25, others_tps: 40, others_n: 50, verdict: "moved" },
     { account: SLOW, model: MODEL, n: 30, latest: 20, moved: 0, tps: 20, speed_n: 25, others_tps: 60, others_n: 50, verdict: "slower" },
+    { account: TOPP, model: MODEL, n: 30, latest: 20, moved: 0, tps: 60, speed_n: 25, others_tps: 40, others_n: 50 },
   ],
 };
 const check = {
   provider: "agy-tui", model: MODEL, accounts: [
-    { account: USERS[0], id: "x0", ok: true, ms: 2400, tps: 58, output: 120 },
+    { account: USERS[0], id: "x0", ok: true, ms: 2400, tps: 58, output: 120, top_p: 1 },
     { account: MOVED, id: "x1", ok: true, ms: 1800, tps: 90, output: 120, moved: true, served: "gpt-5.6-luna", unlike: "faster" },
     { account: SLOW, id: "x2", ok: false, wrong: true, ms: 7100, tps: 18, output: 60, error: "the reply was not the count asked for" },
+    { account: TOPP, id: "x4", ok: true, ms: 2300, tps: 57, output: 120, top_p: 0.98, others_top_p: 1 },
   ],
 };
 const NEW = ["Check each account's model", "Another model", "Slower", "Faster", "Right", "Wrong answer", "No answer", "Answered by {model}",
   "slower than the others", "faster than the others",
+  "The reply's top_p is {mine}, the other accounts' {others}. It may not be the same setup; a hint only.",
   "The backend said {served} answered {moved} of this account's latest {n} {model} requests",
   "{model} wrote {tps} here and {others} on the other accounts, over {n} requests. Speed alone doesn't prove another model.",
   "{model} answered right on each of {n} accounts, and no other model answered",
@@ -80,8 +86,8 @@ function serve(lang, seen) {
 }
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
-    for (const width of [1100, 420]) {
+  for (const lang of ["en", "zh", "zh-TW", "ja", "de", "ko"]) {
+    for (const width of [1100, 980, 420]) {
       test(`${engine} ${lang} ${width}px: each account says which model answered it`, async (t) => {
         const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" }));
         t.after(() => browser.close());
@@ -110,9 +116,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await slow.waitFor();
         assert.equal(await slow.locator(".sword").textContent(), await tr("Slower"));
         const tps = (n) => page.evaluate((n) => t("{n} tok/s", { n }), n);
+        const topP = await tr("The reply's top_p is {mine}, the other accounts' {others}. It may not be the same setup; a hint only.", { mine: 0.98, others: 1 });
         assert.equal(await slow.getAttribute("title"), await tr("{model} wrote {tps} here and {others} on the other accounts, over {n} requests. Speed alone doesn't prove another model.", { model: MODEL, tps: await tps(20), others: await tps(60), n: 25 }));
         assert.equal(await acc(USERS[0]).locator(".served-mark").count(), 0);
         assert.equal(await acc(OFF).locator(".served-mark").count(), 0);
+        assert.equal(await acc(TOPP).locator(".served-mark").count(), 0);
         assert.deepEqual(seen.stats[0], { provider: "agy-tui" });
         // the marks leave the rows under the accounts as they were
         assert.ok(await page.locator(".editor .accts .acc.add").count() >= 1, "the add row is still drawn");
@@ -143,13 +151,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           [await tr("Right"), await took(2400), await tps(58)].join(" · "),
           [await tr("Answered by {model}", { model: "gpt-5.6-luna" }), await took(1800), await tps(90), await tr("faster than the others")].join(" · "),
           [await tr("Wrong answer"), await took(7100)].join(" · "),
+          [await tr("Right"), await took(2300), await tps(57)].join(" · "),
         ]);
-        assert.deepEqual(await list.locator(".pm-note .tdot").evaluateAll((ds) => ds.map((d) => d.className)), ["tdot ok", "tdot warn", "tdot bad"]);
+        assert.deepEqual(await list.locator(".pm-why").allTextContents(), [topP], "the hint is on the one account it is about");
+        assert.equal(await list.locator(".pm-item").nth(3).locator(".pm-why").count(), 1);
+        // the menu as it stands once it has faded in
+        await list.evaluate((b) => Promise.all(b.getAnimations().map((a) => a.finished)));
+        if (process.env.ARTIFACT_DIR) await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `served-check-${engine}-${lang}-${width}.png`) });
+        assert.deepEqual(await list.locator(".pm-note .tdot").evaluateAll((ds) => ds.map((d) => d.className)), ["tdot ok", "tdot warn", "tdot bad", "tdot ok"], "a hint is no verdict");
         const box = await list.boundingBox();
-        assert.ok(box.x >= 0 && box.x + box.width <= width, `the menu fits: ${JSON.stringify(box)}`);
+        assert.ok(box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= 900, `the menu fits: ${JSON.stringify(box)}`);
         const status = await page.locator("#status").textContent();
-        assert.equal(status, [await tr("{model} was answered by another model on {moved} of {n} accounts", { model: MODEL, moved: 1, n: 3 }),
-          await tr("{model} answered wrong or not at all on {bad} of {n} accounts", { model: MODEL, bad: 1, n: 3 })].join(" · "));
+        assert.equal(status, [await tr("{model} was answered by another model on {moved} of {n} accounts", { model: MODEL, moved: 1, n: 4 }),
+          await tr("{model} answered wrong or not at all on {bad} of {n} accounts", { model: MODEL, bad: 1, n: 4 })].join(" · "));
         assert.deepEqual(errors, []);
       });
     }
