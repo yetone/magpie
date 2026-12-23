@@ -3829,7 +3829,7 @@ so descenders (`g`, `p`) in custom routing group names aren't clipped by
   `TestChatPageUnsupportedFileExplainsFormats`).
 - Voice input and read-aloud (`/v1/tools/asr`, `/v1/tools/tts`) use
   Settings › Models › Speech's model (`AudioModel`: Automatic is the
-  first speech-to-text or text-to-speech model a provider serves), and
+  first speech-to-text or text-to-speech model a provider still serves), and
   say so when there is none or it is off.
 - A LazyCat box's manifest makes `/deepseek-chat` public, as it does the
   key page, for a key's holder who isn't signed in to the box
@@ -5766,8 +5766,9 @@ and read-aloud (`chatASR`, `chatTTS`), a page's dictation and tts
 body or `/v1/audio/transcriptions` (and translations) form that names
 no model, which was a 400 "name the model" before and is now served by
 it (a form gets a `model` part, `audioForm.unnamed`). A request that
-names a model is served as named. Automatic is `FirstServing(kind)` as
-before. A pick is taken while `AudioMissing` finds it among
+names a model is served as named. Automatic is `FirstServing(kind)`: the
+first model left ticked that its vendor still serves (Models a vendor
+ends, below). A pick is taken while `AudioMissing` finds it among
 `ServingAll(kind)` (FirstServing's models, each once) or, for a group,
 while a member serves that API (`AudioGroup`); otherwise the row says it
 is missing and Automatic serves meanwhile. Off makes those routes answer
@@ -5788,6 +5789,47 @@ rows are drawn by `visionpref.js` (`renderSpeech`).
 `TestSpeechPickServesEveryRoute`, `TestSpeechPickServesPages`,
 `TestSpeechPickOff`, `TestSpeechPickMissing`, `TestSpeechPickGroup`,
 `TestSpeechModelsListed`, `TestSpeechPicksChecked`,
+`speech-pick.test.cjs`.
+
+### Models a vendor ends
+
+OpenAI ends every model of `/v1/audio/speech` on 2027-01-06 and all but
+gpt-transcribe of `/v1/audio/transcriptions` on 2027-02-26 (#11242,
+[its deprecations page](https://developers.openai.com/api/docs/deprecations)).
+`Provider.ModelEnds` ([`modelend.go`](../../internal/provider/modelend.go))
+is a model's last day: the `shutdown_date` of OpenAI's own list
+(`catalog.LiveEnds`; one missing or unreadable is unknown, never ended),
+else the `openAIEnds` table, whose source is beside it. Both are read at
+OpenAI's own host alone (`OpenAIs`): Azure keeps its own days for the same
+names and a relay may go on serving them. Days are compared in UTC
+(`EndToday`). `ModelEnded` is a model whose day has come, or that its
+vendor answered is retired (`Retire`: wording or a code that says so of
+that model, never a bare 404) and hasn't listed since.
+
+- Automatic (`autoAudio`) passes over an ended model and, before its day,
+  keeps it: a voice in use doesn't change, nor what it costs, before it
+  must. Only a model of the same key that does the same for no more
+  (`ModelNext`: whisper-1 and gpt-4o-transcribe to gpt-transcribe) takes
+  its place sooner, and not for a request gpt-transcribe can't answer
+  (`audioForm.asIs`: subtitles, plain text, timestamps, translations).
+  `AutoDrawer` passes over an ended image model too.
+- A request on Automatic's model that is answered "retired" goes on to
+  Automatic's next (`audioChoice.after`, `serveRetrieval` returning
+  `again`), so the user hears something; it is two rows in Requests.
+  `instructions` are dropped when it goes on from a model that takes them
+  to another vendor's.
+- A model the user picked, or a request named, is never changed for
+  another. Past its day a pick still counts as set (`pickEnded`), and its
+  failure says why and where to pick another before the vendor's words
+  (`endedSaid`).
+- Settings › Models has one quiet line with the day (`AudioEnding`,
+  `PickEnding`; `endsLine` in `visionpref.js`) under a picked model that
+  has one, and under Automatic only while nothing set up would take over
+  that day. A group has none. With OpenAI alone after 2027-01-06, the row,
+  Quick check and the routes say `speechEndedSaid`.
+
+`TestOpenAIEndsAreDays`, `TestARetiredModelComesBackWithTheList`,
+`TestEndsOn`, `model_end_test.go`, `TestSpeechRowsSayTheLastDay`,
 `speech-pick.test.cjs`.
 
 Covered by `TestHiddenDrawerLeavesListsButStillDraws`,

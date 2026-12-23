@@ -5,8 +5,8 @@
 // takes, the picker lists each API's models with Automatic and Off first,
 // picking one saves speechToText or textToSpeech, Off saves "off", and a
 // pick magpie can't find any more says so, with what serves in its place.
-// Every language; wide and at a phone's width; no backend, the API is
-// faked here.
+// A model OpenAI stops serving has the day in its row. Every language; wide
+// and at a phone's width; no backend, the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -76,6 +76,16 @@ const want = {
   "zh-TW": { head: "語音", stt: "語音轉文字", tts: "文字轉語音", auto: "自動", off: "關閉", offNote: "不朗讀", none: "沒有語音轉文字模型", missing: "已失效", gone: /volc\/doubao-seed-tts-2\.0[^]*tts-1 · OpenAI/, goneNone: /volc\/doubao-seed-tts-2\.0/ },
   ja: { head: "音声", stt: "音声からテキスト", tts: "テキストから音声", auto: "自動", off: "オフ", offNote: "読み上げない", none: "音声認識モデルがありません", missing: "見つかりません", gone: /volc\/doubao-seed-tts-2\.0[^]*tts-1 · OpenAI/, goneNone: /volc\/doubao-seed-tts-2\.0/ },
   de: { head: "Sprache", stt: "Sprache zu Text", tts: "Text zu Sprache", auto: "Automatisch", off: "Aus", offNote: "kein Vorlesen", none: "kein Spracherkennungsmodell", missing: "fehlt", gone: /volc\/doubao-seed-tts-2\.0[^]*tts-1 · OpenAI/, goneNone: /volc\/doubao-seed-tts-2\.0/ },
+};
+// a row whose model OpenAI stops serving, by its state's …Ends: a model
+// picked, before that day and after; Automatic's, with nothing to take over;
+// and OpenAI's speech over, with nothing left
+const ends = {
+  en: ["OpenAI ends tts-1 on 2027-01-06.", "OpenAI ended tts-1 on 2027-01-06. Pick another model here.", "OpenAI ends tts-1 on 2027-01-06. Add another provider before then, such as Gemini.", "OpenAI ended its text-to-speech models on 2027-01-06. Add another provider that has one, such as Gemini."],
+  zh: ["OpenAI 将于 2027-01-06 停用 tts-1。", "OpenAI 已于 2027-01-06 停用 tts-1。请在这里另选一个模型。", "OpenAI 将于 2027-01-06 停用 tts-1。请在此之前添加另一个供应商，例如 Gemini。", "OpenAI 已于 2027-01-06 停用它的文字转语音模型。请添加另一个有这类模型的供应商，例如 Gemini。"],
+  "zh-TW": ["OpenAI 將於 2027-01-06 停用 tts-1。", "OpenAI 已於 2027-01-06 停用 tts-1。請在這裡另選一個模型。", "OpenAI 將於 2027-01-06 停用 tts-1。請在此之前新增另一個供應商，例如 Gemini。", "OpenAI 已於 2027-01-06 停用它的文字轉語音模型。請新增另一個有這類模型的供應商，例如 Gemini。"],
+  ja: ["OpenAI は 2027-01-06 に tts-1 の提供を終了します。", "OpenAI は 2027-01-06 に tts-1 の提供を終了しました。ここで別のモデルを選んでください。", "OpenAI は 2027-01-06 に tts-1 の提供を終了します。それまでに、Gemini など別のプロバイダを追加してください。", "OpenAI は 2027-01-06 にテキストから音声のモデルの提供を終了しました。Gemini など、このモデルがある別のプロバイダを追加してください。"],
+  de: ["OpenAI stellt tts-1 am 2027-01-06 ein.", "OpenAI hat tts-1 am 2027-01-06 eingestellt. Wähle hier ein anderes Modell.", "OpenAI stellt tts-1 am 2027-01-06 ein. Füge vorher einen anderen Anbieter hinzu, etwa Gemini.", "OpenAI hat seine Modelle für Text zu Sprache am 2027-01-06 eingestellt. Füge einen anderen Anbieter mit einem solchen Modell hinzu, etwa Gemini."],
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -177,6 +187,48 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.deepEqual(posted, []);
           assert.deepEqual(page.errors, []);
           await page.context().close();
+        });
+      }
+      for (const width of [980, 420]) {
+        await t.test(`${lang} at ${width}px: a row says the day its model ends, in one line of its own`, async () => {
+          const day = { model: "tts-1", day: "2027-01-06" }, none = { textToSpeechAuto: "", textToSpeechModels: [] };
+          for (const [i, [name, state, button]] of [
+            ["picked", { textToSpeech: "openai/tts-1", textToSpeechEnds: day }, "tts-1 · OpenAI"],
+            ["picked-ended", { textToSpeech: "openai/tts-1", textToSpeechEnds: { ...day, past: true } }, "tts-1 · OpenAI"],
+            ["automatic", { textToSpeechEnds: day }, `${w.auto} · tts-1 · OpenAI`],
+            ["none-left", { ...none, textToSpeechEnds: { day: day.day, past: true } }, null],
+          ].entries()) {
+            const page = await open(lang, settingsPayload(lang, state), width, []);
+            const row = page.locator("#textToSpeechRow"), line = row.locator(".model-ends");
+            assert.equal((await line.textContent()).trim(), ends[lang][i], name);
+            assert.equal(await page.locator("#speechList .sub").count(), 1, name + ": the only line of both rows");
+            // told at rest and whole, not held for the pointer as a row's
+            // explanation is
+            const seen = await line.evaluate((e) => ({ h: e.clientHeight, w: e.clientWidth, all: e.scrollWidth, err: e.classList.contains("err") }));
+            assert(seen.h >= 12 && seen.w > 60 && seen.all <= seen.w, name + ": " + JSON.stringify(seen));
+            assert.equal(seen.err, name === "picked-ended", name + ": red only once the pick answers no more");
+            if (button) assert.equal((await row.locator("button.rt-cond").textContent()).trim(), button, name);
+            assert.equal(await fits(page), 0, name);
+            // by the wheel: the page undoes a scroll the reader didn't make
+            await page.mouse.move(width / 2, 400);
+            await page.mouse.wheel(0, (await row.boundingBox()).y - 380);
+            await page.waitForFunction(() => { const r = document.querySelector("#textToSpeechRow").getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight - 60; });
+            shots.push([`${lang}-${width}-ends-${name}`, await page.screenshot()]);
+            assert.deepEqual(page.errors, []);
+            await page.context().close();
+          }
+          // Images' pick says it too; one missing altogether, only that
+          for (const [state, n] of [
+            [{ imageGen: "openai/gpt-image-2", imageGenEnds: { model: "gpt-image-2", day: "2027-02-10" } }, 1],
+            [{ imageGen: "openai/gpt-image-2", imageGenMissing: "openai/gpt-image-2", imageGenEnds: { model: "gpt-image-2", day: "2027-02-10", past: true } }, 0],
+          ]) {
+            const page = await open(lang, settingsPayload(lang, state), width, []);
+            const line = page.locator("#imageGenRow .model-ends");
+            assert.equal(await line.count(), n);
+            if (n) assert.equal((await line.textContent()).trim(), ends[lang][0].replace("tts-1", "gpt-image-2").replace("2027-01-06", "2027-02-10"));
+            assert.equal(await fits(page), 0);
+            await page.context().close();
+          }
         });
       }
     }

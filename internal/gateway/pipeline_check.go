@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"mime/multipart"
@@ -67,18 +68,12 @@ type SearchCheck struct {
 // Automatic takes (audioModel). A model the user disabled is passed over.
 //
 // One unticked in its provider's editor (provider.HiddenAPIModels) is
-// passed over too, as Images' Automatic passes over a hidden image model.
+// passed over too, as Images' Automatic passes over a hidden image model,
+// and one its vendor no longer serves (autoAudio).
 func FirstServing(kind string) string {
-	ref := ""
-	servingEach(kind, func(r string) bool {
-		pid, id, _ := strings.Cut(r, "/")
-		if p, err := provider.Find(pid); err == nil && p.APIModelHidden(id) {
-			return true
-		}
-		ref = r
-		return false
-	})
-	return ref
+	a := autoAudio{day: provider.EndToday()}
+	servingEach(kind, a.take)
+	return a.pick()
 }
 
 // ServingAll is every model of kind's API FirstServing takes from, in its
@@ -195,23 +190,25 @@ func (s *Server) CheckPipeline(ctx context.Context, kind string) PipelineCheck {
 				if kind == PipelineSpeech {
 					c.Error = "Text to speech is off"
 				}
+			} else if speechEnded(api) {
+				c.Error = speechEndedSaid
 			}
 			return c
 		}
 		c.Model = ref
-		model := ref
 		if kind == PipelineSpeech {
-			b, _ := json.Marshal(map[string]any{"model": model, "input": "Hi.", "voice": "alloy"})
+			b, _ := json.Marshal(map[string]any{"input": "Hi.", "voice": "alloy"})
 			s.checkCall(ctx, &c, "/v1/audio/speech", "application/json", b)
+			c.Model = cmp.Or(AudioModel(api), ref) // another when ref turned out retired
 			break
 		}
 		var form bytes.Buffer
 		w := multipart.NewWriter(&form)
-		_ = w.WriteField("model", model)
 		f, _ := w.CreateFormFile("file", "silence.wav")
 		_, _ = f.Write(silentWAV(time.Second))
 		_ = w.Close()
 		s.checkCall(ctx, &c, "/v1/audio/transcriptions", w.FormDataContentType(), form.Bytes())
+		c.Model = cmp.Or(AudioModel(api), ref)
 	case PipelineSearch:
 		s.checkSearch(ctx, &c)
 		if c.Unset {

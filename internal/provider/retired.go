@@ -105,18 +105,17 @@ func Retire(pid, model string) {
 	if pid == "" || model == "" {
 		return
 	}
-	k := pid + "/" + model
-	retired.Lock()
-	readRetired()
-	at, was := retired.at[k]
-	if was && time.Since(at) < retiredFor {
-		retired.Unlock()
+	// said again: noted anew once the vendor's list was read since and still
+	// had the model, which is when ModelEndedBy took it back
+	if at, was := retiredAt(pid, model); was && !catalog.LiveListedSince(pid, model, at) {
 		return
 	}
+	retired.Lock()
+	readRetired()
 	if retired.at == nil {
 		retired.at = map[string]time.Time{}
 	}
-	retired.at[k] = time.Now()
+	retired.at[pid+"/"+model] = time.Now()
 	writeRetired()
 	retired.Unlock()
 	catalog.Touched()
@@ -141,11 +140,18 @@ func Unretire(pid, model string) {
 // Retired says whether provider pid's vendor said model is retired, within
 // retiredFor.
 func Retired(pid, model string) bool {
+	_, ok := retiredAt(pid, model)
+	return ok
+}
+
+// retiredAt is when provider pid's vendor said model is retired, within
+// retiredFor.
+func retiredAt(pid, model string) (time.Time, bool) {
 	retired.Lock()
 	defer retired.Unlock()
 	readRetired()
 	at, ok := retired.at[pid+"/"+model]
-	return ok && time.Since(at) < retiredFor
+	return at, ok && time.Since(at) < retiredFor
 }
 
 // retiredNow is the models retired now, by "provider/model", read once for

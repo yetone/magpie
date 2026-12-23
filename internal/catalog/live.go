@@ -477,6 +477,9 @@ func Unique(ms []Model) []Model {
 		if k.Prefers == "" {
 			k.Prefers = m.Prefers
 		}
+		if k.Ends == "" {
+			k.Ends = m.Ends
+		}
 		if k.ImageInput == nil && m.ImageInput != nil {
 			k.ImageInput, k.Images = m.ImageInput, m.Images
 		}
@@ -547,6 +550,28 @@ func LiveSince(provider, model string) (since time.Time, ok bool) {
 		return t, true
 	}
 	return f.Fetched, true
+}
+
+// LiveEnds is the last day (2006-01-02) the provider's fetched list gives
+// model (Model.Ends), "" when it says none.
+func LiveEnds(provider, model string) string {
+	f, err := readLive(provider)
+	if err != nil {
+		return ""
+	}
+	for i := range f.Models {
+		if f.Models[i].ID == model {
+			return f.Models[i].Ends
+		}
+	}
+	return ""
+}
+
+// LiveListedSince is whether the provider's list was fetched after t and
+// has model.
+func LiveListedSince(provider, model string, t time.Time) bool {
+	f, err := readLive(provider)
+	return err == nil && f.Fetched.After(t) && slices.ContainsFunc(f.Models, func(m Model) bool { return m.ID == model })
 }
 
 // LiveNewest is when the newest model in provider's list was first in it
@@ -1444,6 +1469,7 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 			m.Images = *input
 		}
 		m.Tiers = tiersOf(r.Tiers)
+		m.Ends = endsOn(r.ShutdownDate)
 		var pr *Price
 		if len(r.Price) > 0 && json.Unmarshal(r.Price, &pr) == nil && pr != nil && pr.sane() {
 			m.Price = pr
@@ -1535,6 +1561,18 @@ func (m *liveModalities) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// endsOn is the day a list's shutdown_date gives (2027-01-06, or a time on
+// it), "" for null, none or anything that is no date: a day that can't be
+// read is not known, never past.
+func endsOn(v any) string {
+	s, _ := v.(string)
+	day, _, _ := strings.Cut(strings.TrimSpace(s), "T")
+	if _, err := time.Parse(time.DateOnly, day); err != nil {
+		return ""
+	}
+	return day
+}
+
 type liveModel struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
@@ -1550,6 +1588,9 @@ type liveModel struct {
 	// what Volcengine Ark's list says a model is for: "LLM",
 	// "VideoGeneration", "ImageGeneration"…
 	Domain string `json:"domain"`
+	// the day the vendor stops serving the model, or null (OpenAI's); any,
+	// as an odd value mustn't lose the whole list
+	ShutdownDate any `json:"shutdown_date"`
 	// the paths the model is served on, where the vendor says: Command
 	// Code's Claude models on /messages alone, its open ones on
 	// /chat/completions and /responses

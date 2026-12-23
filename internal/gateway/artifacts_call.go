@@ -558,8 +558,7 @@ func lookupCallSession(callID, artID string) *callSession {
 }
 
 func (s *Server) transcribeCallAudio(r *http.Request, audio []byte, mimeType, lang string) (string, error) {
-	model := AudioModel(catalog.ServesTranscription)
-	if model == "" {
+	if AudioModel(catalog.ServesTranscription) == "" {
 		return "", fmt.Errorf("no speech-to-text model configured in magpie")
 	}
 	ctype, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(mimeType)), ";")
@@ -569,7 +568,6 @@ func (s *Server) transcribeCallAudio(r *http.Request, audio []byte, mimeType, la
 	}
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
-	_ = mw.WriteField("model", model)
 	if lang != "" {
 		_ = mw.WriteField("language", lang)
 	}
@@ -611,8 +609,8 @@ func (s *Server) synthesizeCallTTS(r *http.Request, text, voice, lang string) (s
 	if v == "" {
 		v = artifactVoices["buttery"]
 	}
-	reqBody := map[string]any{"model": model, "input": plainOfMarkdown(text), "voice": v, "response_format": "mp3"}
-	if lang != "" && strings.Contains(strings.ToLower(model), "4o") {
+	reqBody := map[string]any{"input": plainOfMarkdown(text), "voice": v, "response_format": "mp3"}
+	if lang != "" && takesInstructions(model) {
 		reqBody["instructions"] = "Speak in " + lang
 	}
 	b, _ := json.Marshal(reqBody)

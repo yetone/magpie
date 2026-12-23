@@ -103,8 +103,9 @@ func (s *Server) artifactTTS(w http.ResponseWriter, r *http.Request) {
 		artifactAPIError(w, http.StatusTooManyRequests, "rate_limited", fmt.Sprintf("a page reads at most %d lines a minute", artifactTTSMost))
 		return
 	}
-	reqBody := map[string]any{"model": model, "input": text, "voice": voice, "response_format": "mp3"}
-	if c.Language != "" && strings.Contains(strings.ToLower(model), "4o") {
+	// named by speak, which picks another when Automatic's is retired
+	reqBody := map[string]any{"input": text, "voice": voice, "response_format": "mp3"}
+	if c.Language != "" && takesInstructions(model) {
 		reqBody["instructions"] = "Speak in " + c.Language
 	}
 	b, _ := json.Marshal(reqBody)

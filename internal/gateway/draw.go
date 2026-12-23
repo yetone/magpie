@@ -580,9 +580,10 @@ func kindModel(p provider.Provider, id string) catalog.Model {
 // choice (StarBits on X): an OpenAI key lists gpt-image-2.6-sunburst with no
 // price, so cost alone left Automatic on the priced gpt-image-2. A GPT Image
 // with no price is costed as the newest priced one, as OpenAI has priced each
-// alike (gpt-image-2 to 2.6: $5 in, $30 out). One kept to some agents
-// (provider.KeptToSome) only when no other can: not every agent may draw
-// with it. "" when none can.
+// alike (gpt-image-2 to 2.6: $5 in, $30 out). One whose last day has come
+// (provider.ModelEnded) is passed over, and one kept to some agents
+// (provider.KeptToSome) is taken only when no other can: not every agent
+// may draw with it. "" when none can.
 func AutoDrawer() string {
 	// the provider the pick is held to draws while it can (heldPick,
 	// auto_picks.go): a ChatGPT account added later doesn't take it over
@@ -629,6 +630,9 @@ func autoDrawer(held string, kept bool) (string, bool) {
 				// Codex CLI draws with gpt-image-2 only; a plan may be
 				// refused the others (chatgpt.com: 403, #545)
 				continue
+			}
+			if p.ModelEnded(m.ID) {
+				continue // its vendor no longer serves it (#11242)
 			}
 			c := cand{ref: p.ID + "/" + m.ID, released: m.Released, cost: 1e9}
 			switch {

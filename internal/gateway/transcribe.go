@@ -42,13 +42,16 @@ func (s *Server) transcribe(path, operation string) http.HandlerFunc {
 		if a.model == "" {
 			// a form that names no model is served by Settings › Models
 			// › Speech's pick, as an image request's is by Images'
-			if a.model = AudioModel(catalog.ServesTranscription); a.model == "" {
+			a.pick = &audioChoice{kind: catalog.ServesTranscription, asIs: a.asIs()}
+			if !a.pick.choose() {
 				writeError(w, provider.Chat, 400, audioUnset(catalog.ServesTranscription, "name the model: the form's \"model\" is a magpie model id, provider/model (openai/whisper-1, groq/whisper-large-v3)"))
 				return
 			}
-			a.unnamed = true
+			a.model = a.pick.ref
 		}
-		s.serveRetrieval(w, r, path, operation, start, a.model, a)
+		for s.serveRetrieval(w, r, path, operation, start, a.model, a) {
+			a.model, a.masked = a.pick.ref, nil
+		}
 	}
 }
 
@@ -60,9 +63,9 @@ type audioForm struct {
 	boundary string
 	model    string
 	prompt   string
-	// unnamed: the form named no model, so the one Settings picks
-	// (audioModel) is written into it
-	unnamed bool
+	// pick is Settings' choice of the model when the form named none, to be
+	// written into it
+	pick *audioChoice
 	// named is how many parts of the form the vendor could read a model
 	// in, one with a file name among them
 	named int
@@ -138,6 +141,15 @@ func readAudioForm(ctype string, body []byte) (*audioForm, error) {
 	return a, nil
 }
 
+func (a *audioForm) chosen() *audioChoice { return a.pick }
+
+// asIs is whether the form asks what whisper-1 does and gpt-transcribe
+// doesn't: a transcript in another format than json, or timed, or a
+// translation. Automatic leaves such a request on the model it has.
+func (a *audioForm) asIs() bool {
+	return a.op == "translations" || len(a.granularities) > 0 || a.format != "" && !strings.EqualFold(a.format, "json")
+}
+
 // file is the form's first file part: its bytes, name and type. It is read
 // only for a vendor that takes the audio in a shape of its own, so a form
 // passed on as sent is never copied.
@@ -181,7 +193,7 @@ func (a *audioForm) mask(ctx context.Context, w http.ResponseWriter) (http.Respo
 // reads it (manyLanguages).
 func (a *audioForm) forModel(model string) ([]byte, string, error) {
 	many := a.language != "" && manyLanguages(model)
-	if model == a.model && a.masked == nil && !a.unnamed && a.named == 1 && a.held == nil && !many {
+	if model == a.model && a.masked == nil && a.pick == nil && a.named == 1 && a.held == nil && !many {
 		return a.raw, a.ctype, nil
 	}
 	named, spoken := false, a.languages

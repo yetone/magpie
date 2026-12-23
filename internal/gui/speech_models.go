@@ -2,6 +2,7 @@ package gui
 
 import (
 	"cmp"
+	"slices"
 	"strings"
 
 	"github.com/yetone/magpie/internal/gateway"
@@ -16,24 +17,24 @@ import (
 // One unticked in its provider's editor (provider.HiddenAPIModels) is
 // left out, but the one picked, as Images keeps its hidden pick.
 func audioRefs(kind, picked string) []modelRef {
-	_, _, out := audioSettings(kind, picked)
+	_, _, _, out := audioSettings(kind, picked)
 	return out
 }
 
 // audioSettings builds Settings › Models › Speech's auto pick, missing
-// indicator and model list for kind from a single ServingAll(kind) scan.
-func audioSettings(kind, picked string) (auto, missing string, out []modelRef) {
+// indicator, last day (gateway.AudioEnding) and model list for kind from a
+// single ServingAll(kind) scan.
+func audioSettings(kind, picked string) (auto, missing string, ends *gateway.Ending, out []modelRef) {
 	out = []modelRef{}
 	names := map[string]map[string]string{}
 	serving := gateway.ServingAll(kind)
 	auto = gateway.FirstServingIn(serving)
-	servingLower := make(map[string]struct{}, len(serving))
-	for _, ref := range serving {
-		servingLower[strings.ToLower(ref)] = struct{}{}
+	ends = gateway.AudioEnding(kind, picked, serving)
+	list := func(ref string) {
 		pid, id, _ := strings.Cut(ref, "/")
 		p, err := provider.Find(pid)
 		if err != nil || p.APIModelHidden(id) && ref != picked {
-			continue
+			return
 		}
 		if names[pid] == nil {
 			names[pid] = map[string]string{}
@@ -43,9 +44,19 @@ func audioSettings(kind, picked string) (auto, missing string, out []modelRef) {
 		}
 		out = append(out, modelRef{ID: ref, Name: cmp.Or(names[pid][id], id), Provider: p.ID, PName: p.Name, Icon: p.Icon})
 	}
+	servingLower := make(map[string]struct{}, len(serving))
+	for _, ref := range serving {
+		servingLower[strings.ToLower(ref)] = struct{}{}
+		list(ref)
+	}
 	// judged against the one list above, not one listed again a group
 	audio := gateway.AudioGroupsIn(kind, serving)
 	missing = gateway.AudioMissingIn(kind, picked, serving, audio)
+	// a pick whose vendor ended it and lists it no more is still the pick,
+	// named as such
+	if ends != nil && ends.Past && missing == "" && picked != "" && !slices.Contains(serving, picked) {
+		list(picked)
+	}
 	hasServesNone, hasPlugin := false, false
 	for _, p := range provider.All() {
 		if !p.On() || p.DecideOnly() {
@@ -59,7 +70,7 @@ func audioSettings(kind, picked string) (auto, missing string, out []modelRef) {
 		}
 	}
 	if len(serving) == 0 && !hasServesNone {
-		return auto, missing, out
+		return auto, missing, ends, out
 	}
 	canSkipFlat := !hasServesNone && !hasPlugin
 	for _, g := range provider.Groups() {
@@ -73,7 +84,7 @@ func audioSettings(kind, picked string) (auto, missing string, out []modelRef) {
 			out = append(out, modelRef{ID: ref, Name: cmp.Or(g.Name, g.ID), PName: g.ID})
 		}
 	}
-	return auto, missing, out
+	return auto, missing, ends, out
 }
 
 // groupMayServe reports whether any direct member of a flat group (no Match

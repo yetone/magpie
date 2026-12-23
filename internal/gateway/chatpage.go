@@ -488,8 +488,7 @@ func chatFileBlock(f *chatUpload) map[string]any {
 // Speech picks, else the first one a provider that is on serves
 // (audioModel), answering {"text"} as the page reads it.
 func (s *Server) chatASR(w http.ResponseWriter, r *http.Request) {
-	model := AudioModel(catalog.ServesTranscription)
-	if model == "" {
+	if AudioModel(catalog.ServesTranscription) == "" {
 		chatError(w, http.StatusNotImplemented, audioUnset(catalog.ServesTranscription, "voice input needs a speech-to-text model (whisper, gpt-4o-transcribe…): add a provider that serves one in magpie"))
 		return
 	}
@@ -502,7 +501,6 @@ func (s *Server) chatASR(w http.ResponseWriter, r *http.Request) {
 	defer f.Close()
 	var form bytes.Buffer
 	mw := multipart.NewWriter(&form)
-	mw.WriteField("model", model)
 	mw.WriteField("response_format", "json")
 	name := hdr.Filename
 	if name == "" {
@@ -525,8 +523,7 @@ var chatVoices = map[string]string{"stella": "nova", "tide": "onyx"}
 // one a provider that is on serves (audioModel), asked for raw PCM (24
 // kHz, 16-bit, mono on OpenAI's API, which is what the page plays).
 func (s *Server) chatTTS(w http.ResponseWriter, r *http.Request) {
-	model := AudioModel(catalog.ServesSpeech)
-	if model == "" {
+	if AudioModel(catalog.ServesSpeech) == "" {
 		chatError(w, http.StatusNotImplemented, audioUnset(catalog.ServesSpeech, "reading aloud needs a text-to-speech model (tts-1, gpt-4o-mini-tts…): add a provider that serves one in magpie"))
 		return
 	}
@@ -547,7 +544,7 @@ func (s *Server) chatTTS(w http.ResponseWriter, r *http.Request) {
 	if voice == "" {
 		voice = "nova"
 	}
-	b, _ := json.Marshal(map[string]any{"model": model, "input": text, "voice": voice, "response_format": "pcm"})
+	b, _ := json.Marshal(map[string]any{"input": text, "voice": voice, "response_format": "pcm"})
 	s.speak(w, chatInner(r, "/v1/audio/speech", "application/json", b))
 }
 

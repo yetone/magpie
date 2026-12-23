@@ -86,8 +86,7 @@ func (s *Server) artifactDictation(w http.ResponseWriter, r *http.Request) {
 		artifactAPIError(w, http.StatusBadRequest, "invalid_argument", fmt.Sprintf("a piece of dictation is 1 byte to %d MiB", artifactDictationAudio>>20))
 		return
 	}
-	model := AudioModel(catalog.ServesTranscription)
-	if model == "" {
+	if AudioModel(catalog.ServesTranscription) == "" {
 		artifactAPIError(w, http.StatusServiceUnavailable, "unavailable", audioUnset(catalog.ServesTranscription, "dictation needs a speech-to-text model (whisper, gpt-4o-transcribe…): add a provider that serves one in magpie"))
 		return
 	}
@@ -98,7 +97,6 @@ func (s *Server) artifactDictation(w http.ResponseWriter, r *http.Request) {
 	}
 	var form bytes.Buffer
 	mw := multipart.NewWriter(&form)
-	mw.WriteField("model", model)
 	mw.WriteField("response_format", "json")
 	if lang != "" {
 		base, _, _ := strings.Cut(lang, "-") // ISO-639-1, as OpenAI's language takes it

@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
@@ -35,20 +37,40 @@ func (s *Server) speak(w http.ResponseWriter, r *http.Request) {
 	}
 	var asked string
 	json.Unmarshal(req["model"], &asked)
+	var pick *audioChoice
 	if asked == "" {
 		// a request that names no model is served by Settings › Models ›
 		// Speech's pick, as an image request's is by Images'
-		if asked = AudioModel(catalog.ServesSpeech); asked == "" {
+		pick = &audioChoice{kind: catalog.ServesSpeech}
+		if !pick.choose() {
 			writeError(w, provider.Chat, 400, audioUnset(catalog.ServesSpeech, "name the model: \"model\" is a magpie model id, provider/model (openai/gpt-4o-mini-tts, groq/playai-tts)"))
 			return
 		}
+		asked = pick.ref
 	}
-	s.serveRetrieval(w, r, "/audio/speech", "speech", start, asked, &speechRequest{req: req})
+	for s.serveRetrieval(w, r, "/audio/speech", "speech", start, asked, &speechRequest{req: maps.Clone(req), pick: pick}) {
+		if takesInstructions(asked) && !takesInstructions(pick.ref) {
+			delete(req, "instructions")
+		}
+		asked = pick.ref
+	}
+}
+
+// takesInstructions is whether magpie's own requests for speech tell model
+// how to speak: OpenAI's gpt-4o-mini-tts does as told, and tts-1 and another
+// vendor's may not take the field.
+func takesInstructions(model string) bool {
+	return strings.Contains(strings.ToLower(model), "4o")
 }
 
 // speechRequest is a text-to-speech body: a JSON object, its text fields
 // the only ones masked.
-type speechRequest struct{ req map[string]json.RawMessage }
+type speechRequest struct {
+	req  map[string]json.RawMessage
+	pick *audioChoice // Settings' choice of the model, nil when req named it
+}
+
+func (sp *speechRequest) chosen() *audioChoice { return sp.pick }
 
 // spoken are the fields of a speech request that carry the user's text:
 // what is read aloud, and OpenAI's instructions for how. Nothing else is

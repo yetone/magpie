@@ -2601,6 +2601,22 @@ func modelRetired(status int, body []byte) bool {
 	return retiredWords.Match(body) || provider.OpenCodeNotIncluded(string(body))
 }
 
+// retiredCode is a vendor's code for it, said of the model asked for.
+var retiredCode = lazyre.New(`(?i)"ModelDeprecated"|model_deprecated`)
+
+// retiredItself is modelRetired for a speech model, which has no other to
+// rest beside it: the refusal is of model by name, or by a code that is
+// about the one asked. A 404 that says neither may be a wrong address, or
+// a key with no access to the model (OpenAI's "does not exist or you do not
+// have access to it").
+func retiredItself(status int, body []byte, model string) bool {
+	if !modelRetired(status, body) {
+		return false
+	}
+	said := wordsOf(body)
+	return retiredCode.Match(said) || bytes.Contains(bytes.ToLower(said), bytes.ToLower([]byte(model)))
+}
+
 // zenModelGone is OpenCode Zen's 401 for a model it no longer serves,
 // as it answered glm-5-free and kimi-k2.5-free on 2026-10-10 once they
 // left its free list: {"type":"error","error":{"type":"ModelError",

@@ -217,6 +217,9 @@ type Model struct {
 	// their groups of one kind (provider.KindGroup), never offered to
 	// agents as a model to talk to (#5339, XYenon on Discord).
 	Serves string `json:",omitempty"`
+	// Ends is the last day (2006-01-02) its vendor's list gives the model
+	// (OpenAI's shutdown_date): the day it stops being served.
+	Ends string `json:",omitempty"`
 	// Decides marks a decision model another magpie explicitly lists,
 	// including models whose ids don't name Jev.
 	Decides bool `json:",omitempty"`

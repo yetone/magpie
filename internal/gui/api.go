@@ -776,6 +776,11 @@ type settingsJSON struct {
 	TextToSpeechAuto    string     `json:"textToSpeechAuto,omitempty"`
 	TextToSpeechMissing string     `json:"textToSpeechMissing,omitempty"`
 	TextToSpeechModels  []modelRef `json:"textToSpeechModels"`
+	// the last day of the model each of those rows and Images' uses, when
+	// its vendor stops serving it (gateway.AudioEnding, PickEnding)
+	SpeechToTextEnds *gateway.Ending `json:"speechToTextEnds,omitempty"`
+	TextToSpeechEnds *gateway.Ending `json:"textToSpeechEnds,omitempty"`
+	ImageGenEnds     *gateway.Ending `json:"imageGenEnds,omitempty"`
 	// the web search APIs a model's search goes to when no provider can
 	// search (#419), their keys masked; the ones that can be added; and
 	// the provider that searches first, if one does
@@ -1321,6 +1326,7 @@ func settingsState() settingsJSON {
 		s.ImageGenShown = v
 	}
 	s.ImageGenHidden = gateway.DrawerHidden(s.ImageGen)
+	s.ImageGenEnds = gateway.PickEnding(s.ImageGen)
 	s.VideoGenAuto, s.VideoGenModels, s.VideoGenMissing = gateway.AutoVideomaker(), []modelRef{}, gateway.VideomakerMissing()
 	for _, p := range provider.All() {
 		if !p.On() || p.DecideOnly() {
@@ -1335,8 +1341,8 @@ func settingsState() settingsJSON {
 		}
 	}
 	shownRefs(s.Settings, s.VideoGenModels)
-	s.SpeechToTextAuto, s.SpeechToTextMissing, s.SpeechToTextModels = audioSettings(catalog.ServesTranscription, s.SpeechToText)
-	s.TextToSpeechAuto, s.TextToSpeechMissing, s.TextToSpeechModels = audioSettings(catalog.ServesSpeech, s.TextToSpeech)
+	s.SpeechToTextAuto, s.SpeechToTextMissing, s.SpeechToTextEnds, s.SpeechToTextModels = audioSettings(catalog.ServesTranscription, s.SpeechToText)
+	s.TextToSpeechAuto, s.TextToSpeechMissing, s.TextToSpeechEnds, s.TextToSpeechModels = audioSettings(catalog.ServesSpeech, s.TextToSpeech)
 	shownRefs(s.Settings, s.SpeechToTextModels)
 	shownRefs(s.Settings, s.TextToSpeechModels)
 	// the Codex subagents row's warning: magpie's multi-agent V1 doesn't reach

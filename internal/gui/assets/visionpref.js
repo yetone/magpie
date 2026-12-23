@@ -89,6 +89,7 @@ function renderImageGen(s, keep, box) {
   if (gone) who.append(el("div", "sub err image-gen-missing", s.imageGenAuto
     ? t("{model}, picked here, isn't set up any more: its provider was removed or turned off, or no longer has it. {auto}, the automatic choice, draws in its place. Pick another model here.", { model: v, auto: named(s.imageGenAuto) })
     : t("{model}, picked here, isn't set up any more: its provider was removed or turned off, or no longer has it. No other model draws, so a request that names no model is turned away. Pick another model here.", { model: v })));
+  if (!gone) who.append(...endsLine(s.imageGenEnds, v));
   const b = el("button", "rt-cond on");
   if (v === "off") b.append(el("span", "", t("Off")));
   else if (gone) b.append(icon("generic"), el("span", "", v + " · " + t("missing")));
@@ -123,6 +124,20 @@ function renderImageGen(s, keep, box) {
     [5, 10, 15, 30, 60], s.imageTimeout > 0 ? s.imageTimeout : 5, "{n} min", (n) => savePrefs({ ...keep, imageTimeout: n })));
 }
 
+// endsLine: the line of a row whose model its vendor stops serving, picked
+// being the row's setting: the day it ends; once it has come, for a model
+// the user picked, that another is to be picked; for Automatic, only said
+// when nothing takes over, that another provider is needed.
+function endsLine(ends, picked) {
+  if (!ends) return [];
+  const at = { model: ends.model, date: ends.day };
+  return [el("div", "sub wraps model-ends" + (ends.past && picked ? " err" : ""),
+    !ends.model ? t("OpenAI ended its text-to-speech models on 2027-01-06. Add another provider that has one, such as Gemini.")
+    : !picked ? t("OpenAI ends {model} on {date}. Add another provider before then, such as Gemini.", at)
+    : ends.past ? t("OpenAI ended {model} on {date}. Pick another model here.", at)
+    : t("OpenAI ends {model} on {date}.", at))];
+}
+
 // renderSpeech: Settings › Models › Speech (Hank on Discord), the model
 // speech is turned into text with and the one text is read aloud with,
 // picked as Images' image generation model is: Automatic (the first one
@@ -145,6 +160,7 @@ function renderSpeech(s, keep) {
     if (gone) who.append(el("div", "sub err speech-missing", auto
       ? t("{model}, picked here, isn't set up any more: its provider was removed or turned off, or no longer has it. {auto}, the automatic choice, is used in its place. Pick another model here.", { model: v, auto: named(auto) })
       : t("{model}, picked here, isn't set up any more: its provider was removed or turned off, or no longer has it. No other model serves, so a request that names no model is turned away. Pick another model here.", { model: v })));
+    else who.append(...endsLine(s[key + "Ends"], v));
     const b = el("button", "rt-cond on");
     b.setAttribute("aria-label", name);
     if (v === "off") b.append(el("span", "", t("Off")));
