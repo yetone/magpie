@@ -378,7 +378,10 @@
     // (chen on Discord, 2026-12-21-B4): fetches 240px GitHub / 400px X
     // portraits ONLY for faces currently visible in the zoomed viewport,
     // bounded by an LRU of HI_MAX images so full-bird memory stays flat.
+    // A page whose server keeps avatars (magpie's plugin page) names it in
+    // data-avatars; without one they come from GitHub and X themselves.
     const HI_MAX = 160, HI_FLIGHTS = 12;
+    const FROM = root.dataset.avatars || "", HD_FROM = FROM && FROM + "/hd";
     const hiCache = new Map(), hiQueued = new Set(), hiBad = new Set();
     const hiQueue = [];
     let hiInFlight = 0, hiReady = [];
@@ -427,12 +430,17 @@
             done();
           });
         };
-        im.onerror = () => { hiQueued.delete(i); hiBad.add(i); done(); };
-        im.src = src;
+        const failed = () => { hiQueued.delete(i); hiBad.add(i); done(); };
+        im.onerror = HD_FROM ? () => { im.onerror = failed; im.src = src; } : failed;
+        im.src = HD_FROM ? HD_FROM + "?u=" + encodeURIComponent(d.p[i][1]) : src;
       }
     };
+    // Only for a reader who has zoomed in: while the bird builds, its first
+    // faces are larger than the sprites too, and their portraits would be
+    // fetched ahead of the faces still on their way (chen on Discord).
+    const zoomedIn = () => own && cam > target() * 1.02;
     const needHi = (i) => {
-      if (!d.p[i][1] || hiBad.has(i)) return;
+      if (!d.p[i][1] || hiBad.has(i) || !zoomedIn()) return;
       const hit = hiCache.get(i);
       if (hit) {
         hiCache.delete(i);
@@ -447,29 +455,39 @@
     };
 
     const queue = [];
-    let qi = 0, inFlight = 0, open = false;
-    const FLIGHTS = 16;
+    let qi = 0, inFlight = 0, open = false, sent = false;
+    const FLIGHTS = 32, BIG = 32; // the first BIG faces are drawn large: they keep the full picture
+    const early = new Set();
+    // the smallest picture that fills a sprite
+    const loUrl = (src) => {
+      if (/^https:\/\/avatars\.githubusercontent\.com\//.test(src)) return src.replace(/([?&])s=\d+/, `$1s=${SPRITE}`);
+      if (/^https:\/\/pbs\.twimg\.com\/profile_images\//.test(src)) return src.replace(/_bigger(?=\.\w+$|$)/, "_normal");
+      return src;
+    };
+    const landed = (i, im) => {
+      const av = packAvatar(im, early.has(i));
+      if (hiCache.has(i)) av.hi = hiCache.get(i);
+      av.at = slot[i] >= 0 ? performance.now() : 0;
+      faces[i] = av;
+      if (kept[i] === 1) fading.push(i);
+      wake();
+    };
     const pump = () => {
       while (open && inFlight < FLIGHTS && qi < queue.length) {
         const i = queue[qi++], im = new Image();
+        if (faces[i]) continue; // came another way
         inFlight++;
         im.referrerPolicy = "no-referrer";
         im.decoding = "async";
         const done = () => { inFlight--; pump(); };
         im.onload = () => {
           (im.decode ? im.decode() : Promise.resolve()).catch(() => {}).then(() => {
-            // Keep full-res img only for the first ~30 early faces when zoomed > 48px
-            const av = packAvatar(im, slot[i] >= 0 && slot[i] < 32);
-            if (hiCache.has(i)) av.hi = hiCache.get(i);
-            av.at = slot[i] >= 0 ? performance.now() : 0;
-            faces[i] = av;
-            if (kept[i] === 1) fading.push(i);
-            wake();
+            if (!faces[i]) landed(i, im);
             done();
           });
         };
         im.onerror = done;
-        im.src = d.p[i][1];
+        im.src = early.has(i) ? d.p[i][1] : loUrl(d.p[i][1]);
       }
       if (qi > 512 && qi === queue.length) { queue.length = 0; qi = 0; }
     };
@@ -489,15 +507,82 @@
       queue.splice(qi, 0, i);
       pump();
     };
+    // Every face in the order they arrive, from the start: asked for only as
+    // the bird reached them, the outermost ring stayed letters on a slow
+    // line (chen on Discord).
+    const loadAll = () => {
+      const seq = [], got = new Uint8Array(N);
+      for (const p of evP) if (!got[p]) { got[p] = 1; seq.push(p); if (seq.length <= BIG) early.add(p); }
+      const direct = () => { for (const i of seq) load(i); };
+      if (!FROM || !window.ReadableStream) { direct(); return; }
+      const by = new Map();
+      for (const i of seq) if (d.p[i][1]) { const a = by.get(d.p[i][1]); if (a) a.push(i); else by.set(d.p[i][1], [i]); }
+      stored(by, direct);
+    };
+    // The faces the page's server keeps, in one answer (a browser opens only
+    // six connections to it): each is its address's length, the address, the
+    // picture's length and the picture; an empty one the server couldn't get.
+    // What it doesn't bring, or is slow about, comes from GitHub and X.
+    const stored = async (by, direct) => {
+      // slow: three seconds of waiting with nothing read. Counted in ticks, so
+      // a page held up (or its pictures decoding) isn't the server's silence.
+      let quiet = 0, waiting = true;
+      const timer = setInterval(() => { if (waiting && ++quiet === 12) direct(); }, 250);
+      const show = (addr, bytes) => {
+        const is = by.get(addr);
+        if (!is) return;
+        if (!bytes.length) { for (const i of is) load(i); return; }
+        const blob = new Blob([bytes]);
+        const pic = window.createImageBitmap ? createImageBitmap(blob) : new Promise((ok, no) => {
+          const im = new Image(), u = URL.createObjectURL(blob);
+          im.onload = () => { URL.revokeObjectURL(u); ok(im); };
+          im.onerror = () => { URL.revokeObjectURL(u); no(); };
+          im.src = u;
+        });
+        return pic.then((im) => {
+          for (const i of is) if (!faces[i]) landed(i, im);
+          if (im.close && !is.some((i) => early.has(i))) im.close();
+        }, () => { for (const i of is) load(i); });
+      };
+      try {
+        const r = await fetch(FROM);
+        if (!r.ok || !r.body) throw new Error("no avatars");
+        const rd = r.body.getReader(), td = new TextDecoder();
+        let buf = new Uint8Array(0), at = 0;
+        for (;;) {
+          const { done, value } = await rd.read();
+          if (done) break;
+          quiet = 0;
+          waiting = false;
+          const rest = buf.length - at, next = new Uint8Array(rest + value.length);
+          next.set(buf.subarray(at)); next.set(value, rest);
+          buf = next; at = 0;
+          const v = new DataView(buf.buffer), batch = [];
+          for (;;) {
+            if (buf.length - at < 2) break;
+            const an = v.getUint16(at);
+            if (buf.length - at < 6 + an) break;
+            const n = v.getUint32(at + 2 + an), from = at + 6 + an;
+            if (buf.length - from < n) break;
+            batch.push(show(td.decode(buf.subarray(at + 2, at + 2 + an)), buf.slice(from, from + n)));
+            at = from + n;
+          }
+          await Promise.all(batch);
+          waiting = true;
+        }
+      } catch { /* the rest is fetched directly */ }
+      clearInterval(timer);
+      direct();
+    };
 
     // --- the history so far, by step ---
-    let pos = 0, T = 0, ei = 0, vi = -1, placed = 0, ahead = 0;
+    let pos = 0, T = 0, ei = 0, vi = -1, placed = 0;
     // someone the list sent here (show, below): their face glows blue
     let found = -1, foundAt = 0, foundY = NaN, foundStill = 0, foundAsked = 0, foundX = 0, foundYs = 0, hovering = false;
     const slot = new Int32Array(N).fill(-1), order = [], born = new Float64Array(N), lit = new Float64Array(N);
     let threads = [], rings = [], waves = [], litNow = [], cam = MAXPX, panX = 0, panY = 0, feedAt = 0, lastBeat = -1, lastPhrase = -1;
     const reset = () => {
-      pos = 0; T = 0; ei = 0; ahead = 0; vi = -1; placed = 0; slot.fill(-1); order.length = 0; born.fill(-1e9); lit.fill(-1e9);
+      pos = 0; T = 0; ei = 0; vi = -1; placed = 0; slot.fill(-1); order.length = 0; born.fill(-1e9); lit.fill(-1e9);
       threads = []; rings = []; waves = []; litNow = []; lastBeat = -1; lastPhrase = -1; feed.textContent = "";
       found = -1;
     };
@@ -506,15 +591,13 @@
       pos = Math.min(STEPS, p);
       T = Math.min(END, (pos / STEPS) * END);
       const upto = pos >= STEPS ? STEPS : Math.floor(pos);
-      if (ahead < ei) ahead = ei;
-      while (ahead < evS.length && evS[ahead] <= upto + 20) load(evP[ahead++]);
       while (vi + 1 < V && d.t[vi + 1] <= T) vi++;
       let group = [], gv = -1;
       const tie = () => { if (group.length > 1 && threads.length < 40) threads.push({ ps: group.slice(0, 8), at: now, k: level(pos) }); group = []; };
       while (ei < evS.length && evS[ei] <= upto) {
         const i = evP[ei], v = evV[ei]; ei++;
         if (slot[i] < 0) {
-          slot[i] = placed++; order.push(i); born[i] = quiet ? -1e9 : now; load(i);
+          slot[i] = placed++; order.push(i); born[i] = quiet ? -1e9 : now;
           if (!quiet && now - feedAt > 140) { feedAt = now; arrive(d.p[i][0]); }
         } else if (!quiet) { if (now - lit[i] >= PULSE) litNow.push(i); lit[i] = now; }
         if (!quiet) { if (v !== gv) { tie(); gv = v; } group.push(i); }
@@ -1206,12 +1289,12 @@
       // pans freely in 2D once zoomed in (or fullscreen).
       const wd = Math.abs(e.wheelDeltaY || 0);
       const ady = Math.abs(dy);
-      const zoomedIn = cam > target() * 1.02;
+      const zoomed = cam > target() * 1.02;
       const pageCanScroll = document.documentElement.scrollHeight > (window.innerHeight || 0) + 4;
       const discrete = e.deltaMode !== 0 || (dx === 0 && (
         (wd > 0 && wd % 120 === 0) ||
         ady >= 40 ||
-        (!pageCanScroll && !zoomedIn && ady > 0)
+        (!pageCanScroll && !zoomed && ady > 0)
       ));
       const doZoom = e.ctrlKey || e.metaKey || (discrete && now >= panLock) || (dx === 0 && now < zoomLock);
       if (doZoom) {
@@ -1224,7 +1307,7 @@
       // Trackpad two-finger slide: when on a scrollable page at default fit
       // zoom (nothing to pan yet), let vertical scrolling move the page
       // naturally; once zoomed in or in the full window, freely pan in 2D.
-      if (!full && !zoomedIn && dx === 0) return;
+      if (!full && !zoomed && dx === 0) return;
       e.preventDefault();
       panLock = now + 280;
       hovering = false;
@@ -1334,7 +1417,7 @@
     matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", recolour);
     layout();
     let loaded = document.readyState === "complete", near = false;
-    const gate = () => { if (!open && loaded && near) { open = true; pump(); pumpHi(); } };
+    const gate = () => { if (!open && loaded && near) { open = true; if (!sent) { sent = true; loadAll(); } pump(); pumpHi(); } };
     if (!loaded) addEventListener("load", () => { loaded = true; gate(); }, { once: true });
     new IntersectionObserver((es) => {
       near = es[es.length - 1].isIntersecting; gate();

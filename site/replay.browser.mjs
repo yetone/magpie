@@ -20,12 +20,14 @@ const shots = process.argv[2];
 if (shots) await mkdir(shots, { recursive: true });
 
 const N = 900, V = 90;
-const AV_ID = "p5"; // tested for on-demand HD avatar upgrade (?s=96 -> ?s=240) when zoomed in
+// p5 is among the first faces, drawn large (?s=96); p55 and p895 are of the
+// small ones (?s=48), p895 of the outermost ring
+const AV = [5, 55, 895];
 const replay = JSON.stringify({
   t0: 1750000000,
   v: Array.from({ length: V }, (_, i) => `0.1.${i + 1}`),
   t: Array.from({ length: V }, (_, i) => i * 600),
-  p: Array.from({ length: N }, (_, i) => [`Person ${i}`, i === 5 || i === 55 ? `https://avatars.githubusercontent.com/p${i}?s=96` : "", `p${i}`]),
+  p: Array.from({ length: N }, (_, i) => [`Person ${i}`, AV.includes(i) ? `https://avatars.githubusercontent.com/p${i}?s=96` : "", `p${i}`]),
   e: Array.from({ length: V }, (_, vi) => [vi, ...Array.from({ length: 10 }, (_, k) => vi * 10 + k), ...(vi > 3 ? [(vi * 7) % (vi * 10)] : [])]),
 });
 const AV_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240"><rect width="240" height="240" fill="#4f46e5"/><circle cx="120" cy="120" r="80" fill="#ffffff"/></svg>`;
@@ -66,6 +68,8 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       return route.fulfill({ status: 200, contentType: "image/svg+xml", body: AV_SVG });
     });
     const frames = () => page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(ok)))));
+    // each avatar asked for, "p5 96"
+    const asked = () => avatarReqs.map((u) => u.replace(/^.*\/(p\d+)\?s=(\d+)$/, "$1 $2"));
     // the found face's place on the stage, once the camera has come to rest
     const where = async () => {
       let a = null;
@@ -84,6 +88,11 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
     try {
       await page.goto(base + "/docs/contributors", { waitUntil: "load" });
       await page.waitForFunction(() => window.magpieBird && !document.getElementById("replay").hidden);
+      // every face is asked for as the bird starts, the outermost ring's too,
+      // and at the size it is drawn (chen on Discord: the ring stayed letters)
+      await page.locator("#replay .rp-stage").scrollIntoViewIfNeeded();
+      for (let k = 0; k < 60 && asked().length < AV.length; k++) await page.waitForTimeout(50);
+      assert.deepEqual(asked().sort(), ["p5 96", "p55 48", "p895 48"], `asked for within three seconds of the start: ${asked().join(", ") || "none"}`);
       await page.evaluate((id) => window.magpieBird.show(id), ID);
       await page.waitForFunction(() => { const w = window.magpieBird.where(); return w && w.at > 0; });
       let st = await box();
@@ -149,7 +158,7 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       assert.equal(v1.own, false);
       const p = { x: f1.x - 120, y: f1.y - 80 };
       await page.mouse.move(st.x + p.x, st.y + p.y);
-      // At default fitted zoom (~14px/face), only base ?s=96 avatars load — no ?s=240 HD fetches yet.
+      // At default fitted zoom (~14px/face), only the small avatars load — no ?s=240 HD fetches yet.
       assert.ok(!avatarReqs.some((u) => u.includes("s=240")), `HD avatars loaded before zoom: ${JSON.stringify(avatarReqs)}`);
       // a small pinch (ctrl+wheel): the layer itself scales about the cursor,
       // by its transform alone (under the 2% that redraws it)
