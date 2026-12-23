@@ -21,8 +21,8 @@ import (
 // 8192 was the relay's own default, which a thinking Gemini spends on
 // reasoning alone. A request that names no limit, to a model whose API's
 // default cut a reply void, is asked again at once for the room the model
-// has (voidRoom), and every later one asks for it from the start. A limit
-// the client named goes as it is.
+// has (voidRoom), and every later one asks for it from the start. One that
+// named a limit is void_more_test.go's.
 
 // voidRelay is a relay that cuts a reply naming no max_tokens, or one
 // under 32768, at 8192 tokens of reasoning, as a relay's Gemini default
@@ -127,30 +127,6 @@ func TestVoidAtDefaultAsksForRoom(t *testing.T) {
 				t.Errorf("next request: %d after asks %v, not asked for the room at once: %s", code, asked, body)
 			}
 		})
-	}
-}
-
-// A limit the client named is its own: a void under it fails as before
-// (#2972), asked once, and the room isn't asked for after it either.
-func TestVoidUnderNamedLimitStays(t *testing.T) {
-	fresh(t)
-	v := newVoidRelay(t, 0)
-	if err := provider.Save(provider.Provider{ID: "rl", Name: "Relay", Key: "k", Models: []string{"gemini-4-hydrogen"}, Chat: v.srv.URL + "/v1"}); err != nil {
-		t.Fatal(err)
-	}
-	h := New()
-	for _, a := range []struct{ name, path, body string }{
-		{"relay", "/v1/chat/completions", `{"model":"rl/gemini-4-hydrogen","stream":true,"max_tokens":8192,"messages":[{"role":"user","content":"hi"}]}`},
-		{"messages", "/v1/messages", `{"model":"rl/gemini-4-hydrogen","stream":true,"max_tokens":8192,"messages":[{"role":"user","content":"hi"}]}`},
-		{"responses", "/v1/responses", `{"model":"rl/gemini-4-hydrogen","stream":true,"max_output_tokens":8192,"input":"hi"}`},
-	} {
-		for range 2 {
-			_, body := postTo(t, h, a.path, a.body)
-			asked := v.take()
-			if !strings.Contains(body, "cut at its length") || len(asked) != 1 || asked[0] != 8192 {
-				t.Errorf("%s: a void under the client's 8192 asked %v: %s", a.name, asked, body)
-			}
-		}
 	}
 }
 

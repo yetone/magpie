@@ -563,6 +563,9 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 	// named: the reply limit the client named, which a void's error
 	// names (a limit asked for in its place, voidRoom, isn't the agent's)
 	named := request.MaxTokens
+	// voided: what the reply's void failed with, once it is asked again
+	// for more than it named (Server.voided)
+	voided := ""
 	empties := 0 // the times such a reply was asked again here
 	said, stop := false, ""
 	var kept []Event       // the reply's end, while nothing is said in it
@@ -680,6 +683,14 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 			req = cont.request(request)
 		}
 		res, actual, err := s.forwardTranslated(r.Context(), p, to, req, model, r.Header)
+		if voided != "" && !cont.resume && r.Context().Err() == nil {
+			if said, ok := voidAskOf(r.Context()).failedAgain(res, err); ok {
+				// the ask with more room failed before a word of it: the
+				// reply ends as the void it was, in the stream it began
+				failed = cmp.Or(said, voided)
+				break
+			}
+		}
 		if err != nil {
 			if !cont.resume {
 				return writeForwardError(w, from, p, err)
@@ -742,6 +753,10 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 				b, _ := io.ReadAll(io.LimitReader(rd, 1<<20))
 				res.Body.Close()
 				failed = p.Name + " " + didNotStream + ": " + provider.APIError(b, "unexpected reply")
+				if voided != "" && !cont.resume {
+					failed = voided
+					break
+				}
 				if !cont.resume {
 					return writeError(w, from, 502, failed), failed
 				}
@@ -878,10 +893,28 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 				break
 			}
 			if voids && replyCheck(r.Context()) == nil && cutVoid(stop, !said, this.Output, request.MaxTokens) {
-				// a void cut at its length fails at once, asked again
-				// nowhere: its budget is spent, and a second ask at the
-				// same max_tokens would mostly spend it twice over before
-				// the error (#2972, its review)
+				// a void cut at its length fails at once, never asked again
+				// at the same limit: its budget is spent, and a second ask
+				// at the same max_tokens would mostly spend it twice over
+				// before the error (#2972, its review)
+				if named > 0 {
+					// asked again here, once, for more than the request
+					// named (voided), the reasoning the client has staying
+					// and the next try's following it
+					msg, more := s.voided(r.Context(), p, model, request.MaxTokens, this)
+					if more > 0 && r.Context().Err() == nil {
+						roomed := *request
+						roomed.MaxTokens, request = more, &roomed
+						voided = msg
+						before, this = before.plus(this, false), Usage{}
+						kept, stop = nil, ""
+						voidAskOf(r.Context()).askedAgain(more, msg)
+						enc.keepalive()
+						continue
+					}
+					failed = msg
+					break
+				}
 				if request.MaxTokens <= 0 && s.noteVoid(p, model, this.Output) && r.Context().Err() == nil {
 					// the request named no limit, and the API's own
 					// default cut it: asked again here, once, for the
@@ -896,7 +929,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 						continue
 					}
 				}
-				failed = cutVoidFailed(p.Name, named)
+				failed = cutVoidFailed(p.Name, 0, 0)
 				break
 			}
 			for _, ev := range kept {

@@ -515,6 +515,13 @@ func (s *Server) refitOverOutput(ctx context.Context, p provider.Provider, to pr
 		if n <= 0 {
 			return res, nil
 		}
+		if a := voidAskOf(ctx); a.isFor(p, model) && a.raised > 0 && n < moreWorthAsking(a.named) {
+			// a larger limit than the request named, asked for after a
+			// void, turned away with a figure that leaves no more room:
+			// the request goes on as it was, and a figure misread doesn't
+			// hold every later one to less than it names
+			return res, nil
+		}
 		if n = s.outputCaps.learn(p.ID, model, n); n >= asked {
 			return res, nil
 		}
@@ -730,7 +737,8 @@ func (s *Server) forgetVoidRoom(providerID, model string) {
 // withVoidRoom is body, in proto's words, asking p's model for the room
 // noteVoid remembered when it names no reply limit of its own (the
 // window it shares with the prompt allowing), and whether it was. A
-// limit the client named goes as it is: its own choice.
+// limit the client named goes as it is, until its model spent that one on
+// reasoning alone (voidTurn).
 func (s *Server) withVoidRoom(p provider.Provider, model string, proto provider.Protocol, body []byte) ([]byte, bool) {
 	if namesOutput(proto, body) {
 		return body, false

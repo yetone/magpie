@@ -3853,6 +3853,9 @@ type holdWriter struct {
 	// said anything, may be let go for the request to ask it again
 	// (loopReasks, #2436); relooped says it was
 	reloop, relooped bool
+	// voided: cut at the limit its request named with nothing said, and
+	// let go to be asked again with more room (letGoVoid)
+	voided bool
 
 	// wantWhole: a reply wanted only whole, a compaction's summary (#2274): its
 	// stream is held to its end, never let through at its first content,
@@ -4005,7 +4008,7 @@ func (h *holdWriter) Write(b []byte) (int, error) {
 	if h.slow {
 		return 0, errSlowStart
 	}
-	if h.looped != "" || h.relooped || h.stuck != "" {
+	if h.looped != "" || h.relooped || h.voided || h.stuck != "" {
 		return 0, errLooped
 	}
 	if h.handedOver {
@@ -5208,7 +5211,7 @@ func (h *holdWriter) watch() func() {
 // candidate; one that ended, failed, was let go or handed over is the
 // gateway's to settle.
 func (h *holdWriter) onClock() {
-	if !h.stream || h.passing || h.whole || h.held.Len() == 0 || h.failure != 0 || h.ended || h.handedOver || h.slow || h.stuck != "" || h.looped != "" || h.relooped || h.ctx != nil && h.ctx.Err() != nil {
+	if !h.stream || h.passing || h.whole || h.held.Len() == 0 || h.failure != 0 || h.ended || h.handedOver || h.slow || h.stuck != "" || h.looped != "" || h.relooped || h.voided || h.ctx != nil && h.ctx.Err() != nil {
 		return
 	}
 	h.scan()
@@ -5229,7 +5232,7 @@ func (h *holdWriter) onClock() {
 // comments only (keepAlive), none of the try, which another account may
 // still answer instead; passed, a comment goes between two lines of it.
 func (h *holdWriter) keepQuiet() {
-	if h.slow || h.relooped || h.ended || h.stuck != "" || h.alive == nil || h.alive.proto == provider.Gemini || h.ctx != nil && h.ctx.Err() != nil {
+	if h.slow || h.relooped || h.voided || h.ended || h.stuck != "" || h.alive == nil || h.alive.proto == provider.Gemini || h.ctx != nil && h.ctx.Err() != nil {
 		return
 	}
 	if !h.heard.IsZero() && time.Since(h.heard) >= translatedQuietLongest {

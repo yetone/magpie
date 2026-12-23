@@ -131,6 +131,13 @@ func (n *netTrace) hooks(asking, asked, wrote *atomic.Int64) *httptrace.ClientTr
 	}
 }
 
+// again starts the timing over: the try's next request is a try of its own.
+func (n *netTrace) again() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.first, n.last, n.asks = time.Time{}, netCycle{}, 0
+}
+
 // sentAt is when the try's request that answered went to the vendor, its
 // last write; began when none was timed (a plugin's fetch, which goes out
 // of the plugin host).

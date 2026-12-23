@@ -747,6 +747,9 @@ type Server struct {
 	// when a request names none, once its API's own default cut a reply
 	// that said nothing (voidRoom)
 	voidRooms map[string]int
+	// voidMores is the reply limits requests named that models spent on
+	// reasoning alone, asked for more from the start (void_more.go)
+	voidMores voidMores
 	// refusedThinking is the thinking blocks each provider and account
 	// refused as signed for another conversation (thinking_bound.go)
 	refusedThinking map[string]bool
@@ -4930,6 +4933,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// the account and model asked again for the room its model has after
 	// its API's default cut a reply void (noteVoid), once a request
 	voidFor := ""
+	// a reply cut void at the limit the request itself named is asked for
+	// again with more room (void_more.go)
+	mostOutput := 0
+	if isGroup {
+		mostOutput = g.Output
+	}
+	voids := s.voidTurnOf(r.Context(), from, body, stuck, mostOutput)
 	// the key or subscription account the last try went to (#557)
 	providerKeyID, providerKeyName, providerAccount := "", "", ""
 	// the native compaction's writer's own failure, told when the other
@@ -5792,10 +5802,20 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		roomless := !namesOutput(from, attemptBody)
 		attemptBody, voidRoomed := s.withVoidRoom(c.p, c.model, from, attemptBody)
 		attemptBody = withThinkingRoom(c.p, c.model, from, attemptBody)
+		// a request naming a limit its model spent on reasoning alone
+		// asks for more than it named (voidTurn.ask)
+		var askMore *voidAsk
+		askMore, attemptBody = voids.ask(c.p, c.model, c.who()+"|"+c.model, from, attemptBody)
 		if roomFor == c.who()+"|"+c.model {
 			if b, ok := withReplyCap(from, attemptBody, roomCap); ok {
 				attemptBody = b
+				askMore.within(roomCap)
 			}
+		}
+		if askMore.asksMore() {
+			// held, for a refusal of the larger limit not to be the
+			// agent's: it is asked again as it was
+			hw.hold = true
 		}
 		picked := false // the effort asked for in place of the agent's
 		// a member fixed at an effort (#189), else the model asked for at
@@ -6090,6 +6110,25 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			if isGroup {
 				ctx = groupTry(ctx)
 			}
+			ctx = withVoidAsk(ctx, askMore)
+			if askMore != nil {
+				askMore.again = func(msg string) {
+					// cut void and asked again in place with more room
+					// (streamTranslated): a try of its own in the route
+					now := time.Now()
+					s.trace.update(tr, func(t *Route) {
+						was := &t.Tries[len(t.Tries)-1]
+						next := *was
+						was.Done, was.Status, was.Error, was.Fail = true, http.StatusBadGateway, c.p.MaskError(msg), failRoom
+						was.Millis, was.Queued = now.Sub(began).Milliseconds(), queued
+						next.Start = now
+						t.Tries = append(t.Tries, next)
+					})
+					began, queued = now, 0
+					nt.again()
+					hw.startOver(now)
+				}
+			}
 			if ownFast {
 				ctx = withOwnFast(ctx)
 			}
@@ -6362,7 +6401,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			provider.Retire(c.p.ID, c.model)
 		}
 		outgrew := false // a failure that didn't say so was the request's length
-		if !hw.passing && !hw.refused && hw.code() >= 400 {
+		// the larger limit asked for after a void turned away (voidAsk)
+		turnedMore := !held && !hw.passing && !hw.refused && !hw.voided && askMore.refuses(hw.code(), hw.errBody(), roomFor == c.who()+"|"+c.model)
+		if !turnedMore && !hw.passing && !hw.refused && hw.code() >= 400 {
 			size := func() int {
 				req, err := parse(from, attemptBody)
 				if err != nil {
@@ -6609,8 +6650,38 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			i--
 			continue
 		}
+		if hw.voided {
+			// cut at the limit its request named, all of it reasoning, and
+			// let go: the same one is asked again at once, for the room
+			// its model has (voidTurn.ask), once. The agent keeps the
+			// reasoning it has, and the next try's stream follows it.
+			// Nobody rests: the limit was the request's
+			try.Fail = failRoom
+			call.TTFT, call.FirstText, call.Flow, call.FirstReasoning = 0, 0, 0, 0
+			watched.attempt(call, try, c.p.ID, sent, hw, capture)
+			s.trace.update(tr, func(t *Route) { t.Tries[len(t.Tries)-1] = try })
+			i--
+			continue
+		}
 		try.Reviewed = reviewedAs
 		watched.attempt(call, try, c.p.ID, sent, hw, capture)
+		if turnedMore {
+			void := askMore.turnedAway()
+			if void == "" {
+				// asked for more from the start, as an earlier request's
+				// void had it: asked again for what this one named, and so
+				// is every one for a while
+				try.Fail = failRoom
+				s.trace.update(tr, func(t *Route) { t.Tries[len(t.Tries)-1] = try })
+				i--
+				continue
+			}
+			// asked again after its void: the void is what it failed with,
+			// for the next candidate or the agent, and nobody rests for a
+			// limit magpie asked for
+			hw.failAs(from, http.StatusBadGateway, void)
+			call.Status, call.Error, call.Usage.ErrType = http.StatusBadGateway, c.p.MaskError(void), ""
+		}
 		c.retryDeclined = hw.noRetry
 		// its vendor said it is overloaded (vendorOverloaded): it rests,
 		// longer each time (restOverload), and is asked no more than
@@ -11394,11 +11465,12 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			// it: the held end is dropped, the error said in its place,
 			// [DONE] after — no reply that ended as it should with nothing
 			// in it, and no ask again for the budget to burn twice (#2972)
-			if capped <= 0 {
-				s.noteVoid(p, model, sniff.u.Output)
-			}
-			msg := cutVoidFailed(p.Name, capped)
+			// But once, with more room than it named (voided)
+			msg, more := s.voided(r.Context(), p, model, capped, sniff.u)
 			dropHalf()
+			if h := holdOf(w); more > 0 && h != nil && h.letGoVoid(apart(), msg) {
+				return http.StatusBadGateway, msg, true
+			}
 			w.Write(append(apart(), streamFailure(provider.Chat, msg)...))
 			w.Write([]byte("data: [DONE]\n\n"))
 			if f != nil {
@@ -11444,10 +11516,12 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		stop := upstreamStop(heldBody)
 		if cutVoid(stop, !sniff.tail.said(), spent, capped) &&
 			replyCheck(r.Context()) == nil {
-			if capped <= 0 {
-				s.noteVoid(p, model, spent)
+			vu := sniff.u
+			vu.Output = spent
+			msg, more := s.voided(r.Context(), p, model, capped, vu)
+			if h := holdOf(w); more > 0 && h != nil && h.letGoVoid(nil, msg) {
+				return http.StatusBadGateway, msg, true
 			}
-			msg := cutVoidFailed(p.Name, capped)
 			return writeError(w, proto, 502, msg), msg, true
 		}
 		if chatThoughtEmpty(proto, sniff.tail.thought, sniff.tail.hasUsage, stop) &&
@@ -13505,15 +13579,19 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request, p provider.Pr
 	}
 	if cutVoidAt(actual) && replyCheck(r.Context()) == nil &&
 		cutVoid(col.res.Stop, !saidAnything(col.res.Parts), col.res.Usage.Output, request.MaxTokens) {
-		// at once, asked again nowhere: a void's budget is spent, and a
-		// second ask at the same max_tokens would mostly spend it twice
-		// over before the error (#2972, its review). One that named no
-		// limit was cut by the API's own default: the model is asked for
-		// more from now on (noteVoid), this request again by the routing
-		if request.MaxTokens <= 0 {
-			s.noteVoid(p, model, col.res.Usage.Output)
+		// at once, never asked again at the same limit: a void's budget
+		// is spent, and a second ask at the same max_tokens would mostly
+		// spend it twice over before the error (#2972, its review). One
+		// that named no limit was cut by the API's own default: the model
+		// is asked for more from now on (noteVoid), this request again by
+		// the routing. One that named one is asked again there with more
+		// room than it named (voided). What it spent is billed: the
+		// ledger has it beside the next ask's
+		u.add(col.res.Usage)
+		msg, more := s.voided(r.Context(), p, model, request.MaxTokens, col.res.Usage)
+		if h := holdOf(w); more > 0 && h != nil && h.letGoVoid(nil, msg) {
+			return http.StatusBadGateway, msg
 		}
-		msg := cutVoidFailed(p.Name, request.MaxTokens)
 		return writeError(w, from, 502, msg), msg
 	}
 	if zen != nil {
@@ -13646,9 +13724,16 @@ func CutVoid(body []byte) bool { return bytes.Contains(body, []byte(cutVoidWords
 // with: the empty reply's error — a group asks its next member for one
 // and rests nobody (#1221) — said with why, for the agent to try again or
 // ask for less reasoning rather than go on (#2972).
-func cutVoidFailed(name string, cappedAt int) string {
+//
+// raised is the larger limit it was cut at when magpie had asked for that in
+// the place of the request's own (voidTurn), 0 when it hadn't.
+func cutVoidFailed(name string, cappedAt, raised int) string {
 	msg := name + ": " + emptyReply + " — " + cutVoidWords
-	if cappedAt > 0 {
+	switch {
+	case raised > cappedAt && cappedAt > 0:
+		// more of it was asked for already: raising it is no advice
+		msg += fmt.Sprintf(" (the request's limit was %d tokens, and %d were asked for in its place: ask for less reasoning)", cappedAt, raised)
+	case cappedAt > 0:
 		// the limit the request itself named, and what to do about it
 		msg += fmt.Sprintf(" (the request's limit was %d tokens: raise max_tokens in the agent, or ask for less reasoning)", cappedAt)
 	}
