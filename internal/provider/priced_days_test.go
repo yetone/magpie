@@ -224,12 +224,14 @@ type machine struct {
 	// only the build does.
 	quiet int
 	runs  int
+	// flash is what a call of the two models' costs under "now"
+	flash float64
 }
 
 func newMachine(t *testing.T, quiet int) *machine {
 	t.Helper()
 	home := t.TempDir()
-	m := &machine{t: t, home: home, quiet: quiet}
+	m := &machine{t: t, home: home, quiet: quiet, flash: flashCost}
 	for k, v := range m.vars() {
 		t.Setenv(k, v)
 	}
@@ -418,10 +420,13 @@ func (m *machine) wantAll(what string, got answers, rules string) {
 		if n == 0 {
 			continue
 		}
-		if cost == flashCost && rules != "now" {
-			c.add(n, 2e6*n, n, 0)
-		} else {
+		switch {
+		case cost != flashCost:
 			c.add(n, 2e6*n, 0, float64(n)*cost)
+		case rules == "now":
+			c.add(n, 2e6*n, 0, float64(n)*m.flash)
+		default:
+			c.add(n, 2e6*n, n, 0)
 		}
 		models[model] = c
 		all.add(c.Calls, c.Tokens, c.Unpriced, c.Cost)

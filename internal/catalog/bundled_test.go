@@ -59,6 +59,7 @@ func pointAt(t *testing.T, url string) {
 func freshCache(t *testing.T) {
 	t.Helper()
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // what makers last charged (KeptPath)
 	Reset()
 	t.Cleanup(Reset)
 }

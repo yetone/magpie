@@ -17,14 +17,15 @@ import (
 
 // DiskKey names the catalog kept on disk, models.dev's provider catalog
 // and the lab catalog and v2 embedding and decision models beside it (a
-// price one of them gives re-prices the ledger's calls), by what the files
+// price one of them gives re-prices the ledger's calls), and what makers
+// last charged for the models they dropped (KeptPath), by what the files
 // hold, not by when they were written, and the build that reads them
 // (Build). A Claude account's model list fetches the catalog again every 45
 // minutes (Asked), and usage keyed its whole index on the file's mtime:
 // each fetch, the same bytes, had the next usage query read every session
 // file again, ~15 s of CPU over a long history.
 func DiskKey() string {
-	return fileKey(CachePath()) + "|" + fileKey(LabsPath()) + "|" + fileKey(v2Source()) + "|" + buildKey()
+	return fileKey(CachePath()) + "|" + fileKey(LabsPath()) + "|" + fileKey(v2Source()) + "|" + fileKey(KeptPath()) + "|" + buildKey()
 }
 
 // CacheKey is DiskKey as what counts calls by it is to take it (KeyedBy).
@@ -50,7 +51,9 @@ func KeyedBy(by func(string) string) { keyedBy.Store(&by) }
 // is answered by an older one (OpenCode's, the bundled), or not at all.
 func Unread(was string) bool {
 	had := strings.Split(was, "|")
-	for i, p := range []string{CachePath(), LabsPath(), v2Source()} {
+	// by its place in DiskKey: a key from before KeptPath has the build in
+	// its place, which is no file read
+	for i, p := range []string{CachePath(), LabsPath(), v2Source(), KeptPath()} {
 		b, err := os.ReadFile(p)
 		if err == nil && parses(b) {
 			continue

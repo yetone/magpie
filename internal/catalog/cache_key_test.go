@@ -246,7 +246,7 @@ func TestCacheKeySettledCaching(t *testing.T) {
 	if err := os.Remove(p); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := CacheKey(), "missing|missing|missing|"+buildKey(); got != want {
+	if got, want := CacheKey(), "missing|missing|missing|missing|"+buildKey(); got != want {
 		t.Fatalf("removed catalog key = %q, want %s", got, want)
 	}
 	fileKeys.Lock()

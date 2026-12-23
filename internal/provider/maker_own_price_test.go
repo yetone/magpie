@@ -42,7 +42,9 @@ const makerOwnCatalog = `
 "nvidia":{"id":"nvidia","models":{
 "nvidia/nemotron-3-ultra-550b-a55b":{"id":"nvidia/nemotron-3-ultra-550b-a55b","name":"Nemotron 3 Ultra 550B A55B","description":"Largest Nemotron 3 model for maximum open-weight reasoning and agent accuracy","family":"nemotron","attachment":false,"reasoning":true,"reasoning_options":[{"type":"effort","values":["none","medium","high"]},{"type":"budget_tokens","min":-1,"max":32768}],"tool_call":true,"structured_output":true,"temperature":true,"knowledge":"2025-09","release_date":"2026-06-04","last_updated":"2026-06-04","modalities":{"input":["text"],"output":["text"]},"open_weights":true,"limit":{"context":1000000,"output":65536},"cost":{"input":0,"output":0},"canonical_model_id":"nvidia/nemotron-3-ultra-550b-a55b"}}}}`
 
-func useMakerOwnCatalog(t *testing.T) {
+func useMakerOwnCatalog(t *testing.T) { t.Helper(); useCatalog(t, makerOwnCatalog) }
+
+func useCatalog(t *testing.T, models string) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -50,7 +52,7 @@ func useMakerOwnCatalog(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 	os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755)
-	if err := os.WriteFile(catalog.CachePath(), []byte(makerOwnCatalog), 0o644); err != nil {
+	if err := os.WriteFile(catalog.CachePath(), []byte(models), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	catalog.Reset()

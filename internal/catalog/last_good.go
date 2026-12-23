@@ -37,7 +37,7 @@ func keepCopy(p string, b []byte) {
 // keepCopies copies each file that parses and has no copy yet: those an
 // older magpie fetched. Two or three stats when each has one.
 func keepCopies() {
-	for _, p := range []string{CachePath(), LabsPath(), V2Path()} {
+	for _, p := range []string{CachePath(), LabsPath(), V2Path(), KeptPath()} {
 		if _, err := os.Stat(lastgood.Bak(p)); err == nil {
 			continue
 		}

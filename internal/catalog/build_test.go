@@ -53,7 +53,7 @@ func TestUnread(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, p := range []string{CachePath(), LabsPath(), V2Path()} {
+	for _, p := range []string{CachePath(), LabsPath(), V2Path(), KeptPath()} {
 		never := DiskKey()
 		put(p, lastGood)
 		had := DiskKey()
@@ -81,8 +81,12 @@ func TestUnread(t *testing.T) {
 		os.Remove(p)
 	}
 	// the key of a file that is there but couldn't be opened is none
-	if Unread("stat:12:34|missing|missing|dev@") {
+	if Unread("stat:12:34|missing|missing|missing|dev@") {
 		t.Error("waits for a file no key says was read")
+	}
+	// nor is a key from before what makers last charged was in it
+	if Unread("missing|missing|missing|0.1.7229") {
+		t.Error("waits for a record no magpie before this one kept")
 	}
 }
 
