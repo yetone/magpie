@@ -4227,3 +4227,14 @@ and 420px; `BROWSER`, `LANGS` and `WIDTHS` narrow a run:
 ```sh
 node --test internal/gui/tests/gateway-lan-fold.test.cjs
 ```
+
+`provider-replay-thinking.test.cjs` checks a provider's Thinking tick under
+Advanced (mx_albert on Discord): off by default and posted once ticked; one
+saved on opens with Advanced open; left alone, a Save sends none; it shows
+only with a Chat address, as the address is typed or its API picked, and a
+signed-in account has none. Every language, Chromium and WebKit, at 1100px
+and 420px; `BROWSER` narrows a run:
+
+```sh
+node --test internal/gui/tests/provider-replay-thinking.test.cjs
+```
