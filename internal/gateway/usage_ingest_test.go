@@ -541,8 +541,8 @@ func TestUsageIngestAccountIsALabel(t *testing.T) {
 	}
 	// no key: a reported line that names one, by hand, spends from it neither
 	usage.Append(usage.Record{Time: now, Agent: "my-app", Provider: "claude", ProviderAccount: "dee@example.com", ProviderKeyID: "k-1", Model: "claude-opus-5-5", Input: 5000, Output: 5000, Status: 200, RequestID: "r-hand", Source: usage.SourceReported})
-	if s := usage.KeySpent("k-1", now.Add(-time.Hour)); s != 0 {
-		t.Fatal("a reported call spent from a key:", s)
+	if s, err := usage.KeySpent("k-1", now.Add(-time.Hour), time.Time{}); s != 0 || err != nil {
+		t.Fatal("a reported call spent from a key:", s, err)
 	}
 	if after := holds(); after != before {
 		t.Fatalf("a reported call naming a key moved the account's week:\n%s\n%s", before, after)

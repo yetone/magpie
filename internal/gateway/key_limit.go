@@ -229,7 +229,7 @@ func (s *Server) keyLimit(w http.ResponseWriter, r *http.Request) {
 	// too, which count every key issued under it: "issuerLimits"
 	var issuerLimits []budget.Status
 	if who.KeyID != "" && who.Issuer != nil && len(who.Issuer.Limits()) > 0 {
-		issuerLimits = accountUnnamed(budget.All(access.Key{ID: who.Issuer.KeyID, Name: who.Issuer.KeyName, Limit: who.Issuer.Limit, More: who.Issuer.More}, limitClock()))
+		issuerLimits = forHolder(budget.All(access.Key{ID: who.Issuer.KeyID, Name: who.Issuer.KeyName, Limit: who.Issuer.Limit, More: who.Issuer.More}, limitClock()))
 		out["issuerLimits"] = issuerLimits
 	}
 	// "mcp", the MCP servers and tools a key is held to (access.Key.MCP)
@@ -277,7 +277,7 @@ func (s *Server) keyLimit(w http.ResponseWriter, r *http.Request) {
 	}
 	var all []budget.Status
 	if len(who.Limits()) > 0 {
-		all = accountUnnamed(budget.All(access.Key{ID: who.KeyID, Name: who.KeyName, Limit: who.Limit, More: who.More}, limitClock()))
+		all = forHolder(budget.All(access.Key{ID: who.KeyID, Name: who.KeyName, Limit: who.Limit, More: who.More}, limitClock()))
 	}
 	for _, st := range issuerLimits {
 		st.Issuer = true
@@ -287,12 +287,16 @@ func (s *Server) keyLimit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
-// accountUnnamed is limits with no account named: an "account" limit
-// says its window and not whose, the account being the owner's
-// subscription, often an email (#8362), as /v1/magpie/me says it.
-func accountUnnamed(limits []budget.Status) []budget.Status {
+// forHolder is limits as the key's holder, who may be someone else on the
+// network, is told them, at /v1/magpie/me too: an "account" limit says its
+// window and not whose, the account being the owner's subscription, often
+// an email (#8362), and a usage log that can't be read isn't said where.
+func forHolder(limits []budget.Status) []budget.Status {
 	for i := range limits {
-		limits[i].Account = ""
+		limits[i].Account, limits[i].UnreadFile = "", nil
+		if limits[i].Unread != "" {
+			limits[i].Unread = usage.LogUnreadable
+		}
 	}
 	return limits
 }

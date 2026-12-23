@@ -1,11 +1,6 @@
 package usage
 
-import (
-	"errors"
-	"io/fs"
-	"os"
-	"time"
-)
+import "time"
 
 // providerSpendMemo keeps what each provider has spent and used from a
 // start on, for its budgets (provider.Budgets, #1410: of money and of
@@ -20,7 +15,8 @@ var providerSpendMemo struct {
 
 type providerSum struct {
 	ProviderUse
-	at time.Time
+	at  time.Time
+	own bool // begun before its period, as spendSum.own
 }
 
 // ProviderUse is what the calls magpie sent a provider from a start on
@@ -71,15 +67,16 @@ func providerSpendCounts(r Record) bool {
 // counts nothing. ok is false when the usage log is there but can't be
 // read: what it spent is unknown, never nothing.
 func ProviderSpent(id string, start time.Time) (usd float64, calls int, ok bool) {
-	u, ok := ProviderUsed(id, start)
-	return u.USD, u.Calls, ok
+	u, err := ProviderUsed(id, start, time.Time{})
+	return u.USD, u.Calls, err == nil
 }
 
 // ProviderUsed is what the calls magpie sent to the provider id from
 // start on cost and used, every key and model of it, whoever asked: a
 // gateway key's call, one from this computer with no key, a LAN
-// caller's. ok is false when the usage log is there but can't be read.
-func ProviderUsed(id string, start time.Time) (ProviderUse, bool) {
+// caller's. reset and the error are KeySpent's: when the usage log can't be
+// read whole, what was last read of it goes on being counted up.
+func ProviderUsed(id string, start, reset time.Time) (ProviderUse, error) {
 	slot := spendSlot{id, start.UTC()}
 	cost := lateCoster()
 	sum := tally(start, func(u *ProviderUse, r Record) {
@@ -88,39 +85,35 @@ func ProviderUsed(id string, start time.Time) (ProviderUse, bool) {
 			u.add(r, c)
 		}
 	}, asIs)
+	keep := func(slot spendSlot, v providerSum) {
+		if providerSpendMemo.sums == nil {
+			providerSpendMemo.sums = map[spendSlot]providerSum{}
+		}
+		providerSpendMemo.sums[slot] = v
+	}
 	return spendAsk[ProviderUse]{
 		id: id, want: slot, forget: func() { providerSpendMemo.sums = nil },
 		hit: func() (ProviderUse, bool) {
 			v, ok := providerSpendMemo.sums[slot]
-			return v.ProviderUse, ok && isFresh(v.at)
+			return v.ProviderUse, ok && !v.own && isFresh(v.at)
 		},
-		read: func() (ProviderUse, bool) {
-			if !logOpens() {
-				return ProviderUse{}, false
-			}
-			return sum(), true
-		},
+		read: sum,
 		keep: func(v ProviderUse, at time.Time) {
-			if providerSpendMemo.sums == nil {
-				providerSpendMemo.sums = map[spendSlot]providerSum{}
-			}
 			dropStale(providerSpendMemo.sums, id, func(v providerSum) time.Time { return v.at })
-			providerSpendMemo.sums[slot] = providerSum{v, at}
+			keep(slot, providerSum{ProviderUse: v, at: at})
+		},
+		last: func() (ProviderUse, bool) {
+			v, ok := providerSpendMemo.sums[slot]
+			return v.ProviderUse, ok && (!v.own || logOwnSince(start))
+		},
+		soon: func() {
+			if next, ok := slot.next(reset); ok {
+				if _, begun := providerSpendMemo.sums[next]; !begun {
+					keep(next, providerSum{at: reset, own: true})
+				}
+			}
 		},
 	}.get(&providerSpendMemo.spendBook)
-}
-
-// logOpens reports whether the usage log can be read. One that isn't there
-// has nothing spent in it; one there that can't be opened is unknown: the
-// ledger's reader keeps what it read before, or nothing, and either would
-// let a budget through on a guess.
-func logOpens() bool {
-	f, err := os.Open(Path())
-	if err != nil {
-		return errors.Is(err, fs.ErrNotExist)
-	}
-	f.Close()
-	return true
 }
 
 // providerSpentNew counts a call Append wrote in the sums of its provider

@@ -35,6 +35,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/lazy"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/plugin"
@@ -226,9 +227,12 @@ type spendHold struct {
 	rate       float64
 	// budget: the provider's budget, not a key's spend cap
 	// (provider_budget.go); flight what requests under way are held at
-	// in it, unread that what it spent can't be read
-	budget, unread bool
-	flight         float64
+	// in it
+	budget bool
+	flight float64
+	// unread: why what was spent can't be told (usage.LogFault), "" when
+	// it can
+	unread string
 	// tokens: a budget of tokens (usd 0), tokensUsed of it used and
 	// tokensFlight held by requests under way; cacheReads that they count
 	tokens, tokensUsed, tokensFlight int64
@@ -236,15 +240,16 @@ type spendHold struct {
 }
 
 // spendHeld is how the key k of p is held at the spend cap set on it at
-// now, nil when it has none or is below it.
+// now, nil when it has none or is below it. One whose spend can't be told
+// is held too, as a provider at a budget is (budgetHoldOf).
 func spendHeld(p provider.Provider, k provider.KeyAccount, now time.Time) *capHold {
 	sc, ok := p.KeySpendCap(provider.KeyID(k.Key))
 	if !ok {
 		return nil
 	}
 	start, reset := sc.Window(now)
-	spent := usage.KeySpent(provider.KeyID(k.Key), start)
-	if spent < sc.USD {
+	spent, err := usage.KeySpent(provider.KeyID(k.Key), start, reset)
+	if err == nil && spent < sc.USD {
 		return nil
 	}
 	amount, cur := sc.Amount()
@@ -252,6 +257,9 @@ func spendHeld(p provider.Provider, k provider.KeyAccount, now time.Time) *capHo
 	if sc.CNY != nil {
 		// a cap typed in yuan is told in yuan, at the rate it was set at
 		sp.amount, sp.cur, sp.rate = amount, cur, sc.Rate
+	}
+	if err != nil {
+		reset, sp.unread = now.Add(budgetUnreadRetry), err.Error()
 	}
 	return &capHold{cap: 100, used: 100 * spent / sc.USD, back: reset, spend: sp}
 }
@@ -1292,21 +1300,41 @@ func capHeld(p, acct provider.Provider, model string, now time.Time) *capHold {
 	return capHoldOf(h, a, caps)
 }
 
+// toldTo is ws as a request is told why they are held: one that came with a
+// gateway key (keyed), whose holder may be someone else on the network,
+// that the usage log can't be read and not where it is, which magpie's log
+// and the Routing record keep.
+func toldTo(keyed bool, ws []Weighed) []Weighed {
+	if !keyed || !slices.ContainsFunc(ws, func(w Weighed) bool { return w.SpendUnread != "" }) {
+		return ws
+	}
+	ws = slices.Clone(ws)
+	for i := range ws {
+		if ws[i].SpendUnread != "" {
+			ws[i].SpendUnread = usage.LogUnreadable
+		}
+	}
+	return ws
+}
+
+// withKey says the request of ctx came with a gateway key.
+func withKey(ctx context.Context) bool { return access.Caller(ctx).KeyID != "" }
+
 // cappedError says why a request for model went nowhere when every account
 // that could take it is held at its usage cap, as the vendor's own refusal
 // would when all are used up; the soonest one is back is the wait.
 func cappedError(model string, ws []Weighed, now time.Time) (string, time.Time) {
 	held, soonest := heldReasons(ws, now)
 	if budgetOnly(ws) {
-		if budgetUnreadOnly(ws) {
+		if spendUnreadOnly(ws) {
 			return fmt.Sprintf("budget unknown: every provider that serves %q has a budget set on it in magpie that can't be checked right now — %s. magpie reads its usage again in a minute; %s", model, strings.Join(held, "; "), budgetAdvice), soonest
 		}
 		// a budget of money is a spend magpie estimates; one of tokens is
 		// the tokens its usage counted, no estimate (vkbr8958's mail)
 		if !slices.ContainsFunc(ws, func(w Weighed) bool { return w.Budget && w.SpendCap > 0 }) {
-			return fmt.Sprintf("budget reached: every provider that serves %q has used up a budget set on it in magpie — %s. magpie uses the provider again once that period renews; %s", model, strings.Join(held, "; "), budgetAdvice), soonest
+			return fmt.Sprintf("budget reached: every provider that serves %q has used up a budget set on it in magpie%s — %s. magpie uses the provider again once that period renews; %s", model, orUnread(ws), strings.Join(held, "; "), budgetAdvice), soonest
 		}
-		return fmt.Sprintf("budget reached: every provider that serves %q has spent a budget set on it in magpie — %s. The spend is magpie's local estimate. magpie uses the provider again once that period renews; %s", model, strings.Join(held, "; "), budgetAdvice), soonest
+		return fmt.Sprintf("budget reached: every provider that serves %q has spent a budget set on it in magpie%s — %s. The spend is magpie's local estimate. magpie uses the provider again once that period renews; %s", model, orUnread(ws), strings.Join(held, "; "), budgetAdvice), soonest
 	}
 	if slices.ContainsFunc(ws, func(w Weighed) bool { return w.Capped > 0 && w.Budget }) {
 		msg, _ := cappedError(model, slices.DeleteFunc(slices.Clone(ws), func(w Weighed) bool { return w.Budget }), now)
@@ -1320,11 +1348,14 @@ func cappedError(model string, ws []Weighed, now time.Time) (string, time.Time) 
 		return msg + "; and " + strings.Join(budgets, "; ") + " (to use it, " + budgetAdvice + ")", soonest
 	}
 	if spendOnly(ws) {
+		if spendUnreadOnly(ws) {
+			return fmt.Sprintf("spend unknown: every key that serves %q has a spend cap set on it in magpie that can't be checked right now — %s. magpie reads its usage again in a minute; %s", model, strings.Join(held, "; "), spendAdvice), soonest
+		}
 		again := "once that period renews"
 		if soonest.IsZero() {
 			again = "once its cap is raised"
 		}
-		return fmt.Sprintf("spend cap reached: every key that serves %q has spent the spend cap set on it in magpie — %s. magpie uses it again %s; %s", model, strings.Join(held, "; "), again, spendAdvice), soonest
+		return fmt.Sprintf("spend cap reached: every key that serves %q has spent the spend cap set on it in magpie%s — %s. magpie uses it again %s; %s", model, orUnread(ws), strings.Join(held, "; "), again, spendAdvice), soonest
 	}
 	capped, noCredits := heldBy(ws)
 	if slices.ContainsFunc(ws, func(w Weighed) bool { return w.SpendCap > 0 }) {
@@ -1427,6 +1458,9 @@ func heldReasons(ws []Weighed, now time.Time) ([]string, time.Time) {
 				}
 			}
 			s = fmt.Sprintf("%s (%s) has spent %s of the %s spend cap set on it %s, as magpie's usage prices its calls", w.Name, w.shown(), spentText, capText, spendPeriod(w.SpendPeriod, w.SpendSince, now))
+			if w.SpendUnread != "" {
+				s = fmt.Sprintf("%s (%s)'s spend cap of %s %s can't be checked, as %s, so the key is held rather than spend past it", w.Name, w.shown(), capText, spendPeriod(w.SpendPeriod, w.SpendSince, now), w.SpendUnread)
+			}
 			if w.Budget {
 				s = budgetReason(w)
 			}
@@ -1646,12 +1680,15 @@ func checkpointCappedRecord(ws []Weighed) string {
 // told apart the same way.
 func cappedRecord(ws []Weighed) string {
 	if budgetOnly(ws) {
-		if budgetUnreadOnly(ws) {
+		if spendUnreadOnly(ws) {
 			return "every provider at a budget that can't be checked"
 		}
 		return "every provider at its budget"
 	}
 	if spendOnly(ws) {
+		if spendUnreadOnly(ws) {
+			return "every key at a spend cap that can't be checked"
+		}
 		return "every key at its spend cap"
 	}
 	if unread(ws) {
@@ -1745,7 +1782,7 @@ func barredOf(cs []candidate, q provider.Provider, fallback bool, from provider.
 			if sp := h.spend; sp != nil {
 				w.SpendCap, w.Spent, w.SpendPeriod = sp.usd, sp.spent, sp.period
 				w.SpendAmount, w.SpendCur, w.SpendRate = sp.amount, sp.cur, sp.rate
-				w.Budget, w.BudgetUnread, w.SpendFlight = sp.budget, sp.unread, sp.flight
+				w.Budget, w.SpendUnread, w.SpendFlight = sp.budget, sp.unread, sp.flight
 				w.BudgetTokens, w.TokensUsed, w.TokensFlight, w.BudgetCacheReads = sp.tokens, sp.tokensUsed, sp.tokensFlight, sp.cacheReads
 				if sp.period == provider.SpendTotal {
 					w.SpendSince = &sp.since
@@ -6806,7 +6843,7 @@ func pinTo(raw string, cands []candidate, pl planned, from provider.Protocol, of
 		case w.Held:
 			return nil, pl, http.StatusForbidden, fmt.Sprintf("%s: the gateway key may not use %s's account", AccountHeader, name(w))
 		case w.Capped > 0 && told(w):
-			msg, _ := cappedError(w.Model, []Weighed{w}, time.Now())
+			msg, _ := cappedError(w.Model, toldTo(sc != nil && sc.keyed, []Weighed{w}), time.Now())
 			return nil, pl, http.StatusTooManyRequests, AccountHeader + ": " + msg + "; no other account is tried in its place"
 		case w.Capped > 0:
 			return nil, pl, http.StatusTooManyRequests, fmt.Sprintf("%s: %s is past the cap magpie sets on it; no other account is tried in its place", AccountHeader, name(w))

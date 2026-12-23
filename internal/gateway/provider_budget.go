@@ -20,9 +20,13 @@ package gateway
 //     and the request's body at its model's input price
 //     (budget.HoldPrice). Parallel requests so go past a budget by about
 //     one call, as a gateway key's limit does (internal/budget).
-//   - A usage log that can't be read holds the provider, told so, and it
-//     is asked again a minute later: what was spent is unknown, never
-//     nothing (fail toward not overspending).
+//   - While the usage log can't be read, the last sum read of it whole
+//     for the period and the calls since are what was spent. With no such
+//     sum the provider is held, told so and which file it is, and it is
+//     asked again a minute later: what was spent is unknown, never
+//     nothing (fail toward not overspending). A key's spend cap is held
+//     the same way (spendHeld), and a gateway key's limit
+//     (internal/budget).
 //   - Images, videos and embeddings are counted, and held at plan time
 //     (perKeyBarred), but hold nothing in flight.
 //   - A budget of tokens (provider.SpendCap.Tokens) is held the same way,
@@ -45,8 +49,8 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 )
 
-// budgetUnreadRetry is when a provider held as its spend can't be read is
-// asked again.
+// budgetUnreadRetry is when a provider or a key held as its spend can't be
+// read is asked again.
 const budgetUnreadRetry = time.Minute
 
 // budgetWindow is a provider's budget's window: its period, its start,
@@ -72,7 +76,7 @@ type budgetRead struct {
 	b            provider.SpendCap
 	start, reset time.Time
 	use          usage.ProviderUse
-	ok           bool
+	err          error // why what was spent can't be told
 }
 
 func (r budgetRead) window(id string) budgetWindow {
@@ -109,8 +113,8 @@ func budgetReads(p provider.Provider, now time.Time) []budgetRead {
 	out := make([]budgetRead, 0, len(bs))
 	for _, b := range bs {
 		start, reset := b.Window(now)
-		use, ok := usage.ProviderUsed(p.ID, start)
-		out = append(out, budgetRead{b: b, start: start, reset: reset, use: use, ok: ok})
+		use, err := usage.ProviderUsed(p.ID, start, reset)
+		out = append(out, budgetRead{b: b, start: start, reset: reset, use: use, err: err})
 	}
 	return out
 }
@@ -123,17 +127,18 @@ func budgetHoldOf(p provider.Provider, reads []budgetRead, now time.Time) *capHo
 	var out *capHold
 	for _, r := range reads {
 		flight := budgetFlight.held[r.window(p.ID)]
-		if r.ok && r.used()+flight < r.limit() {
+		if r.err == nil && r.used()+flight < r.limit() {
 			continue
 		}
 		back := r.reset
-		if !r.ok {
-			back = now.Add(budgetUnreadRetry)
+		unread := ""
+		if r.err != nil {
+			back, unread = now.Add(budgetUnreadRetry), r.err.Error()
 		}
 		if out != nil && !back.After(out.back) {
 			continue
 		}
-		sp := &spendHold{usd: r.b.USD, spent: r.use.USD, period: r.b.Period, since: r.start, budget: true, flight: flight, unread: !r.ok}
+		sp := &spendHold{usd: r.b.USD, spent: r.use.USD, period: r.b.Period, since: r.start, budget: true, flight: flight, unread: unread}
 		if r.b.CNY != nil {
 			sp.amount, sp.cur, sp.rate = *r.b.CNY, "cny", r.b.Rate
 		}
@@ -254,8 +259,8 @@ func budgetReason(w Weighed) string {
 			spentText, flightText = moneyIn(w.Spent*w.SpendRate, "cny"), moneyIn(w.SpendFlight*w.SpendRate, "cny")
 		}
 	}
-	if w.BudgetUnread {
-		return fmt.Sprintf("%s's %s budget of %s can't be checked: magpie's usage log can't be read right now, so the provider is held rather than spend past it", w.Name, budgetName(w.SpendPeriod), capText)
+	if w.SpendUnread != "" {
+		return fmt.Sprintf("%s's %s budget of %s can't be checked, as %s, so the provider is held rather than spend past it", w.Name, budgetName(w.SpendPeriod), capText, w.SpendUnread)
 	}
 	s := fmt.Sprintf("%s has spent %s of the %s %s budget set on it", w.Name, spentText, capText, budgetName(w.SpendPeriod))
 	if w.SpendFlight > 0 {
@@ -267,8 +272,8 @@ func budgetReason(w Weighed) string {
 // tokenBudgetReason is budgetReason of a budget of tokens.
 func tokenBudgetReason(w Weighed) string {
 	capText := provider.TokensText(w.BudgetTokens) + " tokens"
-	if w.BudgetUnread {
-		return fmt.Sprintf("%s's %s budget of %s can't be checked: magpie's usage log can't be read right now, so the provider is held rather than use past it", w.Name, budgetName(w.SpendPeriod), capText)
+	if w.SpendUnread != "" {
+		return fmt.Sprintf("%s's %s budget of %s can't be checked, as %s, so the provider is held rather than use past it", w.Name, budgetName(w.SpendPeriod), capText, w.SpendUnread)
 	}
 	s := fmt.Sprintf("%s has used %s of the %s %s budget set on it", w.Name, provider.TokensText(w.TokensUsed), capText, budgetName(w.SpendPeriod))
 	if w.TokensFlight > 0 {
@@ -300,11 +305,22 @@ func budgetOnly(ws []Weighed) bool {
 	return n > 0
 }
 
-// budgetUnreadOnly says whether every one of ws held at a budget is held
-// as its spend can't be read.
-func budgetUnreadOnly(ws []Weighed) bool {
+// orUnread is what a refusal that says every one of ws spent its budget or
+// spend cap adds when one of them is held as its spend can't be read.
+func orUnread(ws []Weighed) string {
 	for _, w := range ws {
-		if w.Capped > 0 && w.Budget && !w.BudgetUnread {
+		if w.Capped > 0 && w.SpendUnread != "" {
+			return ", or has one that can't be checked right now"
+		}
+	}
+	return ""
+}
+
+// spendUnreadOnly says whether every one of ws held at a budget or a
+// key's spend cap is held as its spend can't be read.
+func spendUnreadOnly(ws []Weighed) bool {
+	for _, w := range ws {
+		if w.Capped > 0 && (w.Budget || w.SpendCap > 0) && w.SpendUnread == "" {
 			return false
 		}
 	}

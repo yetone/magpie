@@ -203,8 +203,9 @@ type BalanceEstimate struct {
 	Set   float64   `json:"set"`
 	At    time.Time `json:"at"`
 	Spent float64   `json:"spent"`
-	// SpentUnknown is set when a synced day of usage could not be read;
-	// Left is then nil, not the amount typed less a part of the spend.
+	// SpentUnknown is set when the usage log, or a synced day of usage,
+	// could not be read; Left is then nil, not the amount typed less a
+	// part of the spend.
 	SpentUnknown bool `json:"spentUnknown,omitempty"`
 	// Currency is the amount's, "cny" when typed in yuan, else unset (USD)
 	Currency string `json:"currency,omitempty"`
@@ -238,9 +239,11 @@ type ExpiringLeft struct {
 }
 
 // KeySpent is usage.KeySpent, which package usage sets: what the calls
-// magpie sent on the key keyID from start on cost, in USD. nil (a test
-// of this package alone) counts nothing.
-var KeySpent func(keyID string, start time.Time) float64
+// magpie sent on the key keyID from start on cost, in USD. ok is false
+// when the usage log can't be read, and was never read from start: a typed
+// balance is then unknown. nil (a test of this package alone) counts
+// nothing.
+var KeySpent func(keyID string, start time.Time) (usd float64, ok bool)
 
 // KeySpentShared is what package usage counts from the other computers'
 // calls synced here (usage-others) on the key keyID from start on, in USD
@@ -287,26 +290,30 @@ func (p Provider) OwnBalanceEstimate(keyID string) (BalanceEstimate, bool) {
 		next := r.Next(now)
 		e.Next = &next
 	}
-	sharedUnknown := false
+	unread := false
 	spent := func(start time.Time) float64 {
 		if !start.Before(now) {
 			return 0
 		}
 		v := 0.0
 		if KeySpent != nil {
-			v = KeySpent(keyID, start)
+			own, ok := KeySpent(keyID, start)
+			if !ok {
+				unread = true
+			}
+			v = own
 		}
 		if KeySpentShared != nil {
 			more, ok := KeySpentShared(keyID, start)
 			if !ok {
-				sharedUnknown = true
+				unread = true
 			}
 			v += more
 		}
 		return v
 	}
 	e.Spent = spent(e.From)
-	if sharedUnknown {
+	if unread {
 		e.SpentUnknown = true
 		e.Left = nil
 		return e, true
@@ -331,6 +338,12 @@ func (p Provider) OwnBalanceEstimate(keyID string) (BalanceEstimate, bool) {
 	// rest's to pay
 	took, unknown := 0.0, false
 	e.Expiring, e.Expired, took, unknown = spendGrants(b.Expiring, e.From, now, spent, inCur)
+	if unread {
+		// from a grant typed before the balance, which From's sum isn't
+		e.Expiring, e.Expired = nil, nil
+		e.SpentUnknown = true
+		return e, true
+	}
 	if unknown {
 		e.Expiring, e.Expired = nil, nil
 		return e, true // spend counted at no rate: unknown
@@ -468,7 +481,7 @@ func ownBalanceCard(p Provider, key, user string) (SubscriptionQuota, bool) {
 		ReadAt:   &now,
 	}
 	if e.SpentUnknown {
-		q.Error = "some synced usage couldn't be read, so what is left can't be counted"
+		q.Error = "some usage couldn't be read, so what is left can't be counted"
 	} else if e.Left == nil {
 		q.Error = "the dollar's rate in yuan isn't known yet, so what is left of the balance in yuan can't be counted"
 	} else {

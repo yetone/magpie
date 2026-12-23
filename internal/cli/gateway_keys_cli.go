@@ -381,7 +381,17 @@ func gatewayKeyLimit(out io.Writer, args []string) error {
 			ends = "when the account's window resets (not readable now; counted from the earliest it can have begun)"
 		}
 		fmt.Fprintf(w, "Window\tthis %s, %s – %s (local time)\n", statusLimit(st).Per(), st.Start.Format("2006-01-02 15:04"), ends)
-		if st.TokenLimit > 0 {
+		if st.Unread != "" {
+			// what a magpie serving the gateway holds the key to meanwhile,
+			// the sum it read before, isn't known here
+			fmt.Fprintf(w, "Used\tunknown: %s\n", st.Unread)
+			if st.TokenLimit > 0 {
+				fmt.Fprintf(w, "Tokens\t? used of %d\n", st.TokenLimit)
+			}
+			if st.CostLimit > 0 {
+				fmt.Fprintf(w, "Cost\t? used of $%.2f\n", st.CostLimit)
+			}
+		} else if st.TokenLimit > 0 {
 			counted := "input, output and cache writes"
 			if st.CacheReads {
 				counted += ", and cache reads"
@@ -394,7 +404,9 @@ func gatewayKeyLimit(out io.Writer, args []string) error {
 		if st.Unpriced > 0 {
 			unpriced = fmt.Sprintf(", %d calls without a known price not in it", st.Unpriced)
 		}
-		if st.CostLimit > 0 {
+		if st.Unread != "" {
+			// said above
+		} else if st.CostLimit > 0 {
 			fmt.Fprintf(w, "Cost\t$%.2f used of $%.2f, $%.2f left (estimate at Usage prices%s)\n", st.Cost, st.CostLimit, st.CostLeft, unpriced)
 		} else {
 			fmt.Fprintf(w, "Cost\t$%.2f used, no cap (estimate%s)\n", st.Cost, unpriced)
@@ -782,10 +794,14 @@ func limitWords(k access.Key, now time.Time) string {
 	var each []string
 	for _, st := range all {
 		var parts []string
-		if st.TokenLimit > 0 {
+		if st.Unread != "" && st.TokenLimit > 0 {
+			parts = append(parts, fmt.Sprintf("?/%d tokens", st.TokenLimit))
+		} else if st.TokenLimit > 0 {
 			parts = append(parts, fmt.Sprintf("%d/%d tokens", st.Tokens, st.TokenLimit))
 		}
-		if st.CostLimit > 0 {
+		if st.Unread != "" && st.CostLimit > 0 {
+			parts = append(parts, fmt.Sprintf("?/$%.2f", st.CostLimit))
+		} else if st.CostLimit > 0 {
 			parts = append(parts, fmt.Sprintf("$%.2f/$%.2f", st.Cost, st.CostLimit))
 		}
 		if st.UsedPct > 0 && st.AccountUsedUnknown {
@@ -800,6 +816,8 @@ func limitWords(k access.Key, now time.Time) string {
 			} else {
 				s += " (spent until " + st.Reset.Format("01-02 15:04") + ")"
 			}
+		} else if st.Unread != "" {
+			s += " (" + st.Unread + ")"
 		}
 		each = append(each, s)
 	}

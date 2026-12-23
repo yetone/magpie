@@ -8,6 +8,7 @@
 // core. A budget is of money or of tokens (tokens set): how many tokens
 // the provider's calls may use, counted from magpie's usage whoever asked,
 // a period having one of each at most.
+import "./logunread.js";
 const BUDGET_PERIODS = ["day", "week", "month"];
 const budgetMoney = (v, cny) => (cny ? "¥" : "$") + Math.max(v, 0).toFixed(2);
 // a budget's figures in its own currency: one typed in yuan tells what was
@@ -57,6 +58,7 @@ const budgetNote = (b) => b?.tokens
   : t("A local estimate: what this computer sent the provider, at the Usage page's prices. The vendor's bill may differ");
 function budgetTip(b) {
   const lines = [b.unknown ? t("magpie's usage can't be read right now, so the provider is held rather than spend past its budget") : b.held ? t(b.tokens ? "Used up: magpie passes this provider over, to a group's other providers and the fallbacks, until the budget renews" : "Spent: magpie passes this provider over, to a group's other providers and the fallbacks, until the budget renews") : ""];
+  if (b.unreadFile) lines.push(logUnreadTip(b.unreadFile));
   if (b.reset && !b.unknown) lines.push(resetTip(new Date(b.reset)));
   return lines.filter(Boolean).concat(budgetNote(b)).join("\n");
 }

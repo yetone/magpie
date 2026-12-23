@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"hash"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -66,6 +67,9 @@ type logSnapshot struct {
 	hosts map[string]string
 	// full is where the full blocks end, for log-v1.bin
 	full logFull
+	// broke is why its read stopped before the log's end; nil for one read
+	// whole, whose last line may be half written
+	broke *LogFault
 }
 
 var logIndex struct {
@@ -104,7 +108,18 @@ func (s *logSnapshot) sawHost(r Record) {
 	}
 }
 
+// readLogSnapshot is the log as far as it could be read, for what shows
+// it; what holds a cap to it asks for it whole (wholeLog).
 func readLogSnapshot() *logSnapshot {
+	s, _ := readLog(false)
+	return s
+}
+
+// readLog is the log's snapshot and, when the log is there and couldn't be
+// read to its end, why. whole reads on from one that broke off, though the
+// log is as it was then: that is what is asked about.
+func readLog(whole bool) (*logSnapshot, *LogFault) {
+	began := time.Now()
 	// the clients the user counts as agents, read once for the pass the
 	// snapshot is read for (#1958)
 	readClientAgents()
@@ -127,8 +142,9 @@ func readLogSnapshot() *logSnapshot {
 		// the last good read stays, or every page reads an empty ledger
 		// until the next good stat. With none, the log is unknown, not
 		// empty: a snapshot that never reached its end.
+		fault := logFaultOf(path, err)
 		if old != nil && old.path == path {
-			return old
+			return old, fault
 		}
 		// (Its info is usage.jsonl's, or its folder's, so a reader that
 		// asks whether it was read whole is told no.)
@@ -136,7 +152,7 @@ func readLogSnapshot() *logSnapshot {
 		if unknown.info, err = statLogFile(path); err != nil {
 			unknown.info, _ = os.Stat(filepath.Dir(path))
 		}
-		return unknown
+		return unknown, fault
 	}
 	size := stream.size()
 	unchanged := old != nil && old.path == path && old.parts == stream.key && (err != nil && old.info == nil || err == nil && sameLogInfo(old.info, info))
@@ -159,17 +175,18 @@ func readLogSnapshot() *logSnapshot {
 			unchanged = old.settled && settled
 		}
 	}
-	if unchanged {
-		return old
+	if unchanged && old.broke == nil {
+		ownLogRead(path, info, began)
 	}
-	if !unchanged {
-		logIndex.version++
+	if unchanged && (old.broke == nil || !whole) {
+		return old, old.broke
 	}
+	logIndex.version++
 
 	next := &logSnapshot{path: path, info: info, base: stream.base, parts: stream.key, settled: settled, version: logIndex.version, keyProviders: map[string]bool{}, hosts: map[string]string{}}
 	if err != nil {
 		logIndex.snapshot = next
-		return next
+		return next, nil // there is none, which isn't one that can't be read
 	}
 	logAppends.Lock()
 	notePath, noteBase, noteLast := logAppends.path, logAppends.base, logAppends.last
@@ -180,7 +197,7 @@ func readLogSnapshot() *logSnapshot {
 	// the same bytes at the same offsets: what was read of it stands
 	// while its hash says so
 	continued := old != nil && old.path == path && old.info != nil &&
-		(sameParts && sameLogFile(old.info, info) && size > old.size() && (trusted || old.hash != "" && logRecordHash(path, old.off) == old.hash) ||
+		(sameParts && sameLogFile(old.info, info) && (size > old.size() || old.broke != nil && size == old.size()) && (trusted || old.hash != "" && logRecordHash(path, old.off) == old.hash) ||
 			!sameParts && old.off <= size && old.hash != "" && logRecordHash(path, old.off) == old.hash)
 	// The parse is the fingerprint: it hashes the lines it reads, continuing
 	// the old snapshot's hash when it continues its blocks.
@@ -216,7 +233,7 @@ func readLogSnapshot() *logSnapshot {
 	}
 	f, err := stream.open(next.off)
 	if err != nil {
-		return kept()
+		return kept(), logFaultOf(path, err)
 	}
 	defer f.Close()
 	var tail *rowChunk
@@ -251,6 +268,9 @@ func readLogSnapshot() *logSnapshot {
 		var e error
 		b, long, e = readLine(rd, long)
 		if e != nil {
+			if e != io.EOF {
+				next.broke = logFaultOf(path, e)
+			}
 			break
 		} // a partial final line is read again after it completes
 		next.off += int64(len(b))
@@ -291,6 +311,15 @@ func readLogSnapshot() *logSnapshot {
 			full()
 		}
 	}
+	if next.off == size && next.broke == nil {
+		// a gzipped part is checked at its end, past its last line
+		if _, e := rd.Peek(1); e != nil && e != io.EOF {
+			next.broke = logFaultOf(path, e)
+		}
+	}
+	if unchanged && next.broke != nil && continued && next.off == old.off {
+		return old, next.broke // no further than before: nothing to publish
+	}
 	if tail != nil {
 		next.blocks = append(next.blocks, tail.freeze())
 	}
@@ -319,8 +348,12 @@ func readLogSnapshot() *logSnapshot {
 		next.bytes += c.Bytes
 	}
 	logIndex.snapshot = next
+	if next.broke != nil {
+		return next, next.broke
+	}
+	ownLogRead(path, info, began)
 	logDiskWrite(next)
-	return next
+	return next, nil
 }
 
 // readLine is rd's next line, '\n' included, in rd's own buffer, valid
@@ -663,4 +696,45 @@ func noteLogAppend(path string, before, after os.FileInfo) {
 		logAppends.path, logAppends.base = path, before
 	}
 	logAppends.last = after
+	ownLogWrite(path, before, after)
+}
+
+// logOwn is how long every write to usage.jsonl has been this process's
+// own: a period that began since then, while the log can't be read, has
+// no call but those this process counted (logOwnSince). Another magpie on
+// the same log, or an edit of it, starts it over.
+var logOwn struct {
+	sync.Mutex
+	path  string
+	last  os.FileInfo // usage.jsonl as this process left it, or read it whole
+	since time.Time
+}
+
+// sameLogContent is sameLogInfo but for the change time, which a change of
+// the file's mode moves too: that the log can't be opened any more says
+// nothing of who wrote to it.
+func sameLogContent(a, b os.FileInfo) bool {
+	return a != nil && b != nil && sameLogFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
+}
+
+// ownLogWrite notes a write of this process's, before and after it.
+func ownLogWrite(path string, before, after os.FileInfo) {
+	logOwn.Lock()
+	defer logOwn.Unlock()
+	if logOwn.path != path || !sameLogContent(before, logOwn.last) {
+		logOwn.path, logOwn.since = path, time.Now()
+	}
+	logOwn.last = after
+}
+
+// ownLogRead notes that the log was read whole as info, looked at at at:
+// whoever wrote it, its calls until then were counted.
+func ownLogRead(path string, info os.FileInfo, at time.Time) {
+	logOwn.Lock()
+	defer logOwn.Unlock()
+	if logOwn.path == path && logOwn.last != nil && info != nil &&
+		(sameLogContent(info, logOwn.last) || sameLogFile(info, logOwn.last) && logOwn.last.ModTime().After(info.ModTime())) {
+		return // nothing written, or a call of this process's since it was looked at
+	}
+	logOwn.path, logOwn.last, logOwn.since = path, info, at
 }

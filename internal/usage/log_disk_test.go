@@ -78,6 +78,9 @@ func restartLog() {
 	logDiskWrote.Lock()
 	logDiskWrote.path, logDiskWrote.off, logDiskWrote.at = "", 0, time.Time{}
 	logDiskWrote.Unlock()
+	logWholeReads.Lock()
+	logSince.path, logSince.got, logSince.fault = "", nil, nil
+	logWholeReads.Unlock()
 }
 
 // A start reads the log's full blocks from log-v1.bin and parses only the

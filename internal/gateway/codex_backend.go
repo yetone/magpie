@@ -1015,7 +1015,7 @@ func (s *Server) compactCapped(ctx context.Context, on *provider.Provider, model
 		return "", time.Time{}, false
 	}
 	c.capped = h
-	ws := barredOf([]candidate{c}, c.p, false, provider.Responses, nil)
+	ws := toldTo(withKey(ctx), barredOf([]candidate{c}, c.p, false, provider.Responses, nil))
 	if cp, ok := checkpointOf(body); ok && sealed {
 		msg, back := checkpointCappedError(model, cp, ws, now)
 		return msg, back, true

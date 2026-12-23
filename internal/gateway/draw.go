@@ -1535,7 +1535,7 @@ func (s *Server) drawingAccounts(r *http.Request, p provider.Provider, model, as
 	}
 	if len(cs) == 0 && slices.ContainsFunc(barred, func(c candidate) bool { return c.capped != nil }) {
 		// every account is held at its usage cap
-		msg, back := cappedError(model, barredOf(barred, q, false, provider.Chat, nil), time.Now())
+		msg, back := cappedError(model, toldTo(withKey(r.Context()), barredOf(barred, q, false, provider.Chat, nil)), time.Now())
 		return nil, http.StatusTooManyRequests, back, msg
 	}
 	if len(cs) == 0 && len(barred) > 0 {

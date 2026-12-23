@@ -32,9 +32,11 @@ type spendCap struct {
 	Used  int64      `json:"used,omitempty"`
 	Reset *time.Time `json:"reset,omitempty"` // none for a cap in all
 	Held  bool       `json:"held,omitempty"`
-	// Unknown: magpie's usage can't be read, so what a budget has spent
-	// isn't known (the gateway holds the provider then).
-	Unknown bool `json:"unknown,omitempty"`
+	// Unknown: magpie's usage can't be read, nor was it since the period
+	// began, so what was spent isn't known (the gateway holds the key or
+	// the provider then).
+	Unknown    bool                 `json:"unknown,omitempty"`
+	UnreadFile *provider.UnreadFile `json:"unreadFile,omitempty"` // which file that is of
 }
 
 // traySpend starts the id of a spend cap's or a budget's card (spendCap),
@@ -76,11 +78,11 @@ func spendCaps(now time.Time, want func(id string) bool) []spendCap {
 				continue
 			}
 			start, reset := b.Window(now)
-			use, ok := usage.ProviderUsed(p.ID, start)
-			c.SpendCap, c.Spent, c.Held, c.Unknown = b, use.USD, !ok || use.USD >= b.USD, !ok
+			use, err := usage.ProviderUsed(p.ID, start, reset)
+			c.SpendCap, c.Spent, c.Held, c.Unknown, c.UnreadFile = b, use.USD, err != nil || use.USD >= b.USD, err != nil, usage.UnreadFileOf(err)
 			if b.IsTokens() {
 				c.Spent, c.Used = 0, use.Tokens(b.CacheReads)
-				c.Held = !ok || c.Used >= b.Tokens
+				c.Held = err != nil || c.Used >= b.Tokens
 			}
 			if !reset.IsZero() {
 				c.Reset = &reset
@@ -102,8 +104,8 @@ func spendCaps(now time.Time, want func(id string) bool) []spendCap {
 				c.Key = k.Masked
 			}
 			start, reset := sc.Window(now)
-			c.SpendCap, c.Spent = sc, usage.KeySpent(k.ID, start)
-			c.Held = c.Spent >= sc.USD
+			spent, err := usage.KeySpent(k.ID, start, reset)
+			c.SpendCap, c.Spent, c.Held, c.Unknown, c.UnreadFile = sc, spent, err != nil || spent >= sc.USD, err != nil, usage.UnreadFileOf(err)
 			if !reset.IsZero() {
 				c.Reset = &reset
 			}
@@ -157,9 +159,9 @@ var spendLines = map[bool]map[string]string{
 	true:  {provider.SpendDay: "{spent} of {cap} today · {left} left", provider.SpendWeek: "{spent} of {cap} this week · {left} left", provider.SpendMonth: "{spent} of {cap} this month · {left} left"},
 }
 
-// spendUnknownLines are a budget's words when its spend can't be read.
+// spendUnknownLines are the words when what was spent can't be read.
 var spendUnknownLines = map[string]string{
-	provider.SpendDay: "{cap} a day · spend unknown", provider.SpendWeek: "{cap} a week · spend unknown", provider.SpendMonth: "{cap} a month · spend unknown",
+	provider.SpendDay: "{cap} a day · spend unknown", provider.SpendWeek: "{cap} a week · spend unknown", provider.SpendMonth: "{cap} a month · spend unknown", provider.SpendTotal: "{cap} in all · spend unknown",
 }
 
 // tokenLines and tokenUnknownLines are a budget of tokens' words

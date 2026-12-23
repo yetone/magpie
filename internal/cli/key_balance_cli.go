@@ -180,7 +180,7 @@ func keyBalanceLine(e provider.BalanceEstimate) string {
 	}
 	left := "what is left can't be told yet: the dollar's rate in yuan isn't known"
 	if e.SpentUnknown {
-		left = "what is left can't be told yet: some synced usage couldn't be read"
+		left = "what is left can't be told yet: some usage couldn't be read"
 	} else if e.Left != nil {
 		left = "about " + money(*e.Left) + " left"
 	}

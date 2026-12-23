@@ -4646,10 +4646,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// only the account that sealed the conversation's native
 			// compaction was a candidate, and it is held: the others
 			// weren't tried for that, not for being held too (#2517)
-			msg, back = checkpointCappedError(call.Model, *checkpoint, sealer, time.Now())
+			msg, back = checkpointCappedError(call.Model, *checkpoint, toldTo(withKey(r.Context()), sealer), time.Now())
 			record = checkpointCappedRecord(sealer)
 		} else {
-			msg, back = cappedError(call.Model, held, time.Now())
+			msg, back = cappedError(call.Model, toldTo(withKey(r.Context()), held), time.Now())
 			if strictHeld != nil {
 				msg += ". The conversation stays strictly on that account (Stays: Strict), so magpie doesn't move it to another"
 			}
@@ -5567,7 +5567,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				}
 				c.capped = h
 				ws := barredOf([]candidate{c}, c.p, false, from, nil)
-				msg, back := cappedError(call.Model, ws, time.Now())
+				msg, back := cappedError(call.Model, toldTo(withKey(r.Context()), ws), time.Now())
 				skipped = append(skipped, c.label()+": "+msg)
 				if i < len(cands)-1 {
 					continue
@@ -5602,7 +5602,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			} else {
 				c.capped = h
 				ws := barredOf([]candidate{c}, c.p, false, from, nil)
-				msg, back := cappedError(call.Model, ws, time.Now())
+				msg, back := cappedError(call.Model, toldTo(withKey(r.Context()), ws), time.Now())
 				skipped = append(skipped, c.label()+": "+msg)
 				if i < len(cands)-1 {
 					continue
@@ -6925,7 +6925,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			case writerFailed != nil:
 				call.Status, call.Error, call.Usage.ErrType = writerFailed.Status, writerFailed.Error+".", writerFailed.errType
 			case held != nil:
-				msg, back := checkpointCappedError(call.Model, *checkpoint, held, time.Now())
+				msg, back := checkpointCappedError(call.Model, *checkpoint, toldTo(withKey(r.Context()), held), time.Now())
 				if d := time.Until(back); d > 0 {
 					w.Header().Set("Retry-After", strconv.Itoa(int(d.Seconds())+1))
 				}

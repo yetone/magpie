@@ -100,12 +100,26 @@ type KeyInfo struct {
 
 // KeySpend is a key's spend cap as its row tells it: the cap, what magpie
 // counted spent in its period, when that renews (none for a cap in all),
-// and whether routing holds the key at it now.
+// and whether routing holds the key at it now. Unknown: magpie's usage
+// can't be read, so what was spent isn't known and the key is held.
 type KeySpend struct {
 	SpendCap
-	Spent float64    `json:"spent"`
-	Reset *time.Time `json:"reset,omitempty"`
-	Held  bool       `json:"held,omitempty"`
+	Spent   float64    `json:"spent"`
+	Reset   *time.Time `json:"reset,omitempty"`
+	Held    bool       `json:"held,omitempty"`
+	Unknown bool       `json:"unknown,omitempty"`
+	// UnreadFile is which file of the usage log it is of
+	UnreadFile *UnreadFile `json:"unreadFile,omitempty"`
+}
+
+// UnreadFile is a file of magpie's usage log that can't be read, as its
+// owner's pages tell it (usage.UnreadFileOf): what is wrong with it, and
+// whether it is a part in usage-archive/, which can be moved out for the
+// rest to be read.
+type UnreadFile struct {
+	File     string `json:"file"`
+	Why      string `json:"why"`
+	Archived bool   `json:"archived,omitempty"`
 }
 
 // KeyCapState is a key held at its usage cap: the share used of the fullest

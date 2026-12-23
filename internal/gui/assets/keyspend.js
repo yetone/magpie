@@ -7,6 +7,7 @@
 // field, the cap held at the rate magpie last learned. app.js imports this
 // when the provider editor draws a key's row (keySpend), so it weighs
 // nothing on the core.
+import "./logunread.js";
 const spendMoney = (v, cny) => (v < 0 ? "-" : "") + (cny ? "¥" : "$") + Math.abs(v).toFixed(2);
 const SPEND_PERIODS = { day: "a day", month: "a month", total: "in all" };
 const spendClock = (r) => String(r.hour || 0).padStart(2, "0") + ":" + String(r.minute || 0).padStart(2, "0");
@@ -27,7 +28,9 @@ function keySpendPill(p, k) {
     spent: spendMoney(cny ? (sc.spent || 0) * (sc.rate || 0) : sc.spent || 0, cny),
     cap: spendMoney(cny ? sc.cny : sc.usd, cny),
   };
-  pill.textContent = !sc ? t("No spend cap") : t(sc.period === "month" ? "{spent} of {cap} this month" : sc.period === "total" ? "{spent} of {cap} in all" : "{spent} of {cap} today", v);
+  pill.textContent = !sc ? t("No spend cap")
+    : sc.unknown ? t(sc.period === "month" ? "{cap} a month · spend unknown" : sc.period === "total" ? "{cap} in all · spend unknown" : "{cap} a day · spend unknown", v)
+    : t(sc.period === "month" ? "{spent} of {cap} this month" : sc.period === "total" ? "{spent} of {cap} in all" : "{spent} of {cap} today", v);
   const schedule = sc?.monthly ? "\n" + t("Renews on day {day} at {time} ({zone}). Next reset: {next}", {
     day: sc.monthly.day, time: spendClock(sc.monthly), zone: sc.monthly.zone || t("the magpie time zone"), next: spendNext(sc) || "…",
   }) : "";
@@ -209,9 +212,10 @@ function keySpendLine(k) {
   if (!sc?.held && !sc?.monthly) return null;
   const next = spendNext(sc), zone = sc.monthly?.zone || t("the magpie time zone");
   const s = el("span", "key-rest" + (sc.held ? "" : " key-spend-next"),
-    sc.held ? (sc.reset ? t("At its spend cap · back {in}", { in: untilText(new Date(sc.reset)) }) : t("At its spend cap · until it is raised"))
+    sc.unknown ? t("Held until magpie's usage can be read") : sc.held ? (sc.reset ? t("At its spend cap · back {in}", { in: untilText(new Date(sc.reset)) }) : t("At its spend cap · until it is raised"))
       : t("Next reset {when} ({zone})", { when: next, zone }));
-  s.title = (sc.held ? t("This key has spent its cap, so the gateway passes it over and tries the next key or a fallback. With none, requests are refused with a spend-cap error") : "")
+  s.title = (sc.unknown ? t("magpie's usage can't be read right now, so the key is held rather than spend past its cap") : sc.held ? t("This key has spent its cap, so the gateway passes it over and tries the next key or a fallback. With none, requests are refused with a spend-cap error") : "")
+    + (sc.unreadFile ? "\n" + logUnreadTip(sc.unreadFile) : "")
     + (sc.monthly ? "\n" + t("Renews on day {day} at {time} ({zone}). Next reset: {next}", { day: sc.monthly.day, time: spendClock(sc.monthly), zone, next: next || "…" }) : "")
     + (sc.reset ? "\n" + resetTip(new Date(sc.reset)) : "");
   const line = el("div", "key-rest-line key-spend-line");

@@ -150,7 +150,9 @@ func askAll(t *testing.T) (a answers) {
 		t.Fatal(err)
 	}
 	a.Recap.sum(r.Totals)
-	a.Capped = usage.KeySpent("kid", ledgerNow.AddDate(0, 0, -30))
+	if a.Capped, err = usage.KeySpent("kid", ledgerNow.AddDate(0, 0, -30), time.Time{}); err != nil {
+		t.Fatal(err)
+	}
 	return a
 }
 

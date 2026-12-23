@@ -6,6 +6,8 @@
 // (traywindows.js). app.js imports this when the panel draws its
 // Allowances tab, so it weighs nothing on the core.
 
+import "./logunread.js";
+
 // what was read last; null until the first answer
 window.spendCaps = null;
 let spendAt = 0, spendReading = null;
@@ -51,12 +53,12 @@ const CAP_PERIOD = { day: "Today", week: "This week", month: "This month", total
 // pill (keyspend.js), a budget as the editor's (budget.js)
 function capLine(c) {
   const f = capFigures(c);
-  if (c.key) return t(c.period === "month" ? "{spent} of {cap} this month" : c.period === "total" ? "{spent} of {cap} in all" : "{spent} of {cap} today", f);
+  if (c.key && !c.unknown) return t(c.period === "month" ? "{spent} of {cap} this month" : c.period === "total" ? "{spent} of {cap} in all" : "{spent} of {cap} today", f);
   if (c.tokens) {
     if (c.unknown) return t({ week: "{cap} tokens a week · use unknown", month: "{cap} tokens a month · use unknown" }[c.period] || "{cap} tokens a day · use unknown", f);
     return t({ week: "{spent} of {cap} tokens this week · {left} left", month: "{spent} of {cap} tokens this month · {left} left" }[c.period] || "{spent} of {cap} tokens today · {left} left", f);
   }
-  if (c.unknown) return t({ week: "{cap} a week · spend unknown", month: "{cap} a month · spend unknown" }[c.period] || "{cap} a day · spend unknown", f);
+  if (c.unknown) return t({ week: "{cap} a week · spend unknown", month: "{cap} a month · spend unknown", total: "{cap} in all · spend unknown" }[c.period] || "{cap} a day · spend unknown", f);
   return t({ week: "{spent} of {cap} this week · {left} left", month: "{spent} of {cap} this month · {left} left" }[c.period] || "{spent} of {cap} today · {left} left", f);
 }
 // the note a Settings menu bar pick has under its name
@@ -79,7 +81,7 @@ window.panelSpend = function (box, caps) {
       const f = capFigures(c), card = el("div", "pq-card bal");
       card.dataset.card = c.id;
       const reset = c.reset && new Date(c.reset);
-      card.title = [spendCapName(c), capLine(c), reset ? resetTip(reset) : ""].filter(Boolean).join("\n");
+      card.title = [spendCapName(c), capLine(c), c.unreadFile ? logUnreadTip(c.unreadFile) : "", reset ? resetTip(reset) : ""].filter(Boolean).join("\n");
       const who = el("span", "pq-sub pq-bn");
       who.append(icon(c.icon || "generic"), el("span", "", spendCapName(c)));
       const lead = el("span", "pq-lead");

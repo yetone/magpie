@@ -121,16 +121,16 @@ func TestProviderUsedCountsTokensUnpriced(t *testing.T) {
 	rejected := call("free", 9e6, 0, 0, 0)
 	rejected.Rejected = true
 	Append(rejected)
-	u, ok := ProviderUsed("free", start)
-	if !ok || u.USD != 0 || u.Calls != 1 || u.Tokens(false) != 125 || u.Tokens(true) != 1125 {
-		t.Fatalf("free used %+v (%v): want $0, 1 call, 125 tokens, 1125 with cache reads", u, ok)
+	u, err := ProviderUsed("free", start, time.Time{})
+	if err != nil || u.USD != 0 || u.Calls != 1 || u.Tokens(false) != 125 || u.Tokens(true) != 1125 {
+		t.Fatalf("free used %+v (%v): want $0, 1 call, 125 tokens, 1125 with cache reads", u, err)
 	}
 	Append(call("free", 10, 1, 0, 0))
-	if u, _ := ProviderUsed("free", start); u.Tokens(false) != 136 || u.Calls != 2 {
+	if u, _ := ProviderUsed("free", start, time.Time{}); u.Tokens(false) != 136 || u.Calls != 2 {
 		t.Fatalf("after one more: %+v", u)
 	}
 	forgetProviderSpend()
-	if u, _ := ProviderUsed("free", start); u.Tokens(false) != 136 || u.Tokens(true) != 1136 {
+	if u, _ := ProviderUsed("free", start, time.Time{}); u.Tokens(false) != 136 || u.Tokens(true) != 1136 {
 		t.Fatalf("read fresh: %+v", u)
 	}
 }

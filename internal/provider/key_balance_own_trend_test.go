@@ -10,14 +10,14 @@ import (
 func spendsStub(t *testing.T, spends map[string][]Spend, ok bool) {
 	t.Helper()
 	oldSpent, oldShared, oldSpends := KeySpent, KeySpentShared, KeySpends
-	KeySpent = func(id string, start time.Time) float64 {
+	KeySpent = func(id string, start time.Time) (float64, bool) {
 		v := 0.0
 		for _, s := range spends[id] {
 			if !s.At.Before(start) {
 				v += s.USD
 			}
 		}
-		return v
+		return v, true
 	}
 	KeySpentShared = nil
 	KeySpends = func(id string, start time.Time) ([]Spend, bool) {

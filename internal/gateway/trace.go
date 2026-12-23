@@ -524,11 +524,13 @@ type Weighed struct {
 	SpendRate   float64    `json:"spendRate,omitempty"`
 	// Budget: the SpendCap is the provider's budget for SpendPeriod (day,
 	// week or month, #1410), not a key's; SpendFlight is what its
-	// requests under way are held at besides Spent, BudgetUnread that
-	// what it spent can't be read, so it is held rather than guessed
-	Budget       bool    `json:"budget,omitempty"`
-	BudgetUnread bool    `json:"budgetUnread,omitempty"`
-	SpendFlight  float64 `json:"spendFlight,omitempty"`
+	// requests under way are held at besides Spent
+	Budget      bool    `json:"budget,omitempty"`
+	SpendFlight float64 `json:"spendFlight,omitempty"`
+	// SpendUnread: why what the key or the provider spent can't be told,
+	// so it is held rather than guessed: which file of the usage log can't
+	// be read
+	SpendUnread string `json:"spendUnread,omitempty"`
 	// BudgetTokens: the Budget is one of tokens (SpendCap 0): TokensUsed
 	// of BudgetTokens over SpendPeriod, TokensFlight held by requests
 	// under way, BudgetCacheReads that cache reads count

@@ -20,7 +20,11 @@ type Cursor struct {
 // reader of the Gateway page's key limits read a month of the log, row by
 // row, for each poll.
 func VisitFrom(since time.Time, cur Cursor, reset func(), settled, tail func(Record)) Cursor {
-	s := readLogSnapshot()
+	return readLogSnapshot().visitFrom(since, cur, reset, settled, tail)
+}
+
+// visitFrom is VisitFrom of s.
+func (s *logSnapshot) visitFrom(since time.Time, cur Cursor, reset func(), settled, tail func(Record)) Cursor {
 	n := cur.n
 	full := len(s.blocks)
 	if full > 0 && s.blocks[full-1].Count < logBlockRows {

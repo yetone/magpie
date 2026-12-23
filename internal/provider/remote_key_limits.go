@@ -90,6 +90,9 @@ type remoteKeyLimit struct {
 	TokensLeft int64     `json:"tokensLeft"`
 	CostLeft   float64   `json:"costLeft"`
 	Spent      bool      `json:"spent"`
+	// Unread is why the remote can't tell what the key has used, and
+	// refuses it until it can: not until Reset, as when Spent
+	Unread string `json:"unread"`
 	// Issuer: the limit is the key's issuer's, not the key's own (#10948)
 	Issuer bool `json:"issuer"`
 	// Models are the models a limit counts, none for the whole key
@@ -237,11 +240,11 @@ func keyLimitCard(a *remoteKeyAnswer) (*GatewayKeyLimit, []QuotaWindow) {
 	g := &GatewayKeyLimit{Limited: true, Period: base.Period, Days: base.Days, Hours: base.Hours, Start: base.Start, Reset: base.Reset, Calls: base.Calls, Unpriced: base.Unpriced}
 	if whole != nil {
 		g.Spent = whole.Spent
-		if whole.TokenLimit > 0 {
+		if whole.TokenLimit > 0 && whole.Unread == "" {
 			left := whole.TokensLeft
 			g.TokensLeft = &left
 		}
-		if whole.CostLimit > 0 {
+		if whole.CostLimit > 0 && whole.Unread == "" {
 			left := whole.CostLeft
 			g.CostLeft = &left
 		}
@@ -254,6 +257,17 @@ func keyLimitCard(a *remoteKeyAnswer) (*GatewayKeyLimit, []QuotaWindow) {
 			// it never ends by itself, or follows an account's window
 			// whose reset the remote can't read now
 			resets = nil
+		}
+		if x.Unread != "" {
+			// it holds the key, as a cap reached does, and may let it go in
+			// a minute
+			if x.TokenLimit > 0 {
+				ws = append(ws, QuotaWindow{Name: keyLimitWindowName("Tokens", x.Period, x.Models, x.Issuer), Used: 100})
+			}
+			if x.CostLimit > 0 {
+				ws = append(ws, QuotaWindow{Name: keyLimitWindowName("Spend", x.Period, x.Models, x.Issuer), Used: 100})
+			}
+			x.TokenLimit, x.CostLimit = 0, 0
 		}
 		if x.TokenLimit > 0 {
 			ws = append(ws, QuotaWindow{Name: keyLimitWindowName("Tokens", x.Period, x.Models, x.Issuer), Used: share(float64(x.Tokens), float64(x.TokenLimit)), ResetsAt: resets,
@@ -280,7 +294,8 @@ func keyLimitCard(a *remoteKeyAnswer) (*GatewayKeyLimit, []QuotaWindow) {
 }
 
 // bindingLimit picks the limit holding the key most among all, matching
-// budget.Binding: a spent one (latest reset) before the fullest share. When
+// budget.Binding: a spent one (latest reset) before one that can't be
+// checked, and that before the fullest share. When
 // wholeOnly is true, model-scoped limits are skipped.
 func bindingLimit(all []remoteKeyLimit, wholeOnly bool) *remoteKeyLimit {
 	var b *remoteKeyLimit
@@ -311,6 +326,10 @@ func bindingLimit(all []remoteKeyLimit, wholeOnly bool) *remoteKeyLimit {
 			}
 		case x.Spent:
 			if b.Reset.IsZero() || (!x.Reset.IsZero() && x.Reset.After(b.Reset)) {
+				b = x
+			}
+		case (x.Unread != "") != (b.Unread != ""):
+			if x.Unread != "" {
 				b = x
 			}
 		case shareOf(x) > shareOf(b):

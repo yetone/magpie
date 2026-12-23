@@ -67,9 +67,13 @@ func spendCapCmd(rest []string) error {
 			continue
 		}
 		start, reset := sc.Window(now)
-		spent := stats.KeySpent(k.ID, start)
+		spent, err := stats.KeySpent(k.ID, start, reset)
 		amount, cur := sc.Amount()
 		spentText, capText := spendMoney(spent, "usd"), spendMoney(amount, cur)
+		if err != nil {
+			fmt.Printf("%s · %s %s · spend unknown: %v\n", name, capText, spendCapPeriod(sc, start), err)
+			continue
+		}
 		if cur == "cny" && sc.Rate > 0 {
 			spentText = spendMoney(spent*sc.Rate, "cny")
 		}

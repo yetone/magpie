@@ -823,6 +823,8 @@ type budgetJSON struct {
 	Reset   time.Time `json:"reset"`
 	Held    bool      `json:"held,omitempty"`
 	Unknown bool      `json:"unknown,omitempty"`
+	// UnreadFile is as provider.KeySpend's
+	UnreadFile *provider.UnreadFile `json:"unreadFile,omitempty"`
 }
 
 type moveJSON struct {
@@ -1703,8 +1705,8 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 			continue
 		}
 		start, reset := sc.Window(time.Now())
-		ks := &provider.KeySpend{SpendCap: sc, Spent: usage.KeySpent(k.ID, start)}
-		ks.Held = ks.Spent >= sc.USD
+		spent, err := usage.KeySpent(k.ID, start, reset)
+		ks := &provider.KeySpend{SpendCap: sc, Spent: spent, Held: err != nil || spent >= sc.USD, Unknown: err != nil, UnreadFile: usage.UnreadFileOf(err)}
 		if !reset.IsZero() {
 			ks.Reset = &reset
 		}
@@ -1714,11 +1716,11 @@ func providerInfoIn(p provider.Provider, ls provider.Listing, agents []agentUse,
 	// provider at them by the same count, gateway.budgetHeld)
 	for _, b := range p.BudgetsOn() {
 		start, reset := b.Window(time.Now())
-		use, ok := usage.ProviderUsed(p.ID, start)
-		j := budgetJSON{SpendCap: b, Spent: use.USD, Reset: reset, Held: !ok || use.USD >= b.USD, Unknown: !ok}
+		use, err := usage.ProviderUsed(p.ID, start, reset)
+		j := budgetJSON{SpendCap: b, Spent: use.USD, Reset: reset, Held: err != nil || use.USD >= b.USD, Unknown: err != nil, UnreadFile: usage.UnreadFileOf(err)}
 		if b.IsTokens() {
 			j.Spent, j.Used = 0, use.Tokens(b.CacheReads)
-			j.Held = !ok || j.Used >= b.Tokens
+			j.Held = err != nil || j.Used >= b.Tokens
 		}
 		out.Budgets = append(out.Budgets, j)
 	}

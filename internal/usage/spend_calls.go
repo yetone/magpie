@@ -13,12 +13,13 @@ import (
 // key keyID from start on, from this computer and the others synced here,
 // with what it cost in USD, oldest first. A typed balance's curve is drawn
 // from it (TonyRL on Discord): what was typed less what was spent by each
-// hour. ok is false when a synced day that could hold such calls can't be
-// read, as KeySpentShared's. Calls that cost nothing are left out.
+// hour. ok is false when the usage log, or a synced day that could hold
+// such calls, can't be read, as KeySpent's and KeySpentShared's. Calls that
+// cost nothing are left out.
 func KeySpends(keyID string, start time.Time) ([]provider.Spend, bool) {
-	local := keySpendsLocal(keyID, start)
+	local, err := keySpendsLocal(keyID, start)
 	shared, ok := keySpendsShared(keyID, start)
-	if !ok {
+	if err != nil || !ok {
 		return nil, false
 	}
 	out := make([]provider.Spend, 0, len(local)+len(shared))
@@ -47,7 +48,7 @@ type spendCalls struct {
 // keySpendsLocal is KeySpends' calls from this computer, kept spendFresh
 // and served to any start at or after the one read: the curve asks from a
 // start a little later each minute.
-func keySpendsLocal(keyID string, start time.Time) []provider.Spend {
+func keySpendsLocal(keyID string, start time.Time) ([]provider.Spend, error) {
 	start = start.UTC()
 	type calls struct{ spendSlot } // not KeySpent's sum from the same start
 	cost := lateCoster()
@@ -58,16 +59,23 @@ func keySpendsLocal(keyID string, start time.Time) []provider.Spend {
 			}
 		}
 	}, slices.Clone)
-	out, _ := spendAsk[[]provider.Spend]{
+	last := func() ([]provider.Spend, bool) {
+		s, ok := spendMemo.calls[keyID]
+		if !ok || s.start.After(start) {
+			return nil, false
+		}
+		return slices.Clone(s.calls), true
+	}
+	return spendAsk[[]provider.Spend]{
 		id: keyID, want: calls{spendSlot{keyID, start}}, forget: forgetSpend,
 		hit: func() ([]provider.Spend, bool) {
-			s, ok := spendMemo.calls[keyID]
-			if !ok || s.start.After(start) || !isFresh(s.at) {
+			if s, ok := spendMemo.calls[keyID]; !ok || !isFresh(s.at) {
 				return nil, false
 			}
-			return slices.Clone(s.calls), true
+			return last()
 		},
-		read: func() ([]provider.Spend, bool) { return read(), true },
+		read: read,
+		last: last,
 		keep: func(v []provider.Spend, at time.Time) {
 			if spendMemo.calls == nil {
 				spendMemo.calls = map[string]spendCalls{}
@@ -76,7 +84,6 @@ func keySpendsLocal(keyID string, start time.Time) []provider.Spend {
 			spendMemo.calls[keyID] = spendCalls{start: start, at: at, calls: slices.Clone(v)}
 		},
 	}.get(&spendMemo.spendBook)
-	return out
 }
 
 // keySpendsShared is KeySpends' calls synced from the other computers,
@@ -92,19 +99,19 @@ func keySpendsShared(keyID string, start time.Time) ([]provider.Spend, bool) {
 		spendSlot
 		seen string
 	}
-	return spendAsk[[]provider.Spend]{
+	calls, err := spendAsk[[]provider.Spend]{
 		id: keyID, want: want{spendSlot{keyID, start.UTC()}, days}, forget: func() { sharedSpendsMemo.series = nil },
 		hit: func() ([]provider.Spend, bool) {
 			v, ok := sharedSpendsMemo.series[keyID]
 			return v.calls, ok && v.seen == days && !v.start.After(start) && isFresh(v.at)
 		},
-		read: func() ([]provider.Spend, bool) {
+		read: func() ([]provider.Spend, error) {
 			cost := NewCoster()
 			var calls []provider.Spend
 			for _, s := range srcs {
 				d, ok := readSharedDay(s.path)
 				if !ok {
-					return nil, false
+					return nil, errSharedDay
 				}
 				for _, c := range d.Calls {
 					if c.Time.Before(start) || c.ProviderKeyID != keyID || c.IsRejected() || c.IsReported() {
@@ -115,7 +122,7 @@ func keySpendsShared(keyID string, start time.Time) ([]provider.Spend, bool) {
 					}
 				}
 			}
-			return calls, true
+			return calls, nil
 		},
 		keep: func(v []provider.Spend, at time.Time) {
 			if sharedSpendsMemo.series == nil {
@@ -124,6 +131,7 @@ func keySpendsShared(keyID string, start time.Time) ([]provider.Spend, bool) {
 			sharedSpendsMemo.series[keyID] = sharedSpends{start: start, at: at, seen: days, calls: v}
 		},
 	}.get(&sharedSpendsMemo.spendBook)
+	return calls, err == nil
 }
 
 // sharedSpendsMemo keeps keySpendsShared's calls with the synced days they

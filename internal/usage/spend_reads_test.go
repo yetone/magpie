@@ -2,6 +2,7 @@ package usage
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -30,17 +31,16 @@ func countLogReads(t *testing.T) *logReads {
 	// a bubble, it ends the test binary once a test outside one reads
 	lingerScratch()
 	reads := &logReads{}
-	visit, clock := visitLog, logIndexNow
-	t.Cleanup(func() { visitLog, logIndexNow = visit, clock })
+	visit, sum, clock := visitLog, visitSum, logIndexNow
+	t.Cleanup(func() { visitLog, visitSum, logIndexNow = visit, sum, clock })
 	// the log is written at the disk's time and read at a bubble's: its
 	// last change is always long ago
 	logIndexNow = func() time.Time { return time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC) }
-	visitLog = func(since time.Time, cur Cursor, reset func(), settled, tail func(Record)) Cursor {
+	count := func(read func(count func(func(Record)) func(Record))) {
 		given := 0
-		count := func(fn func(Record)) func(Record) {
+		read(func(fn func(Record)) func(Record) {
 			return func(r Record) { given++; fn(r) }
-		}
-		next := visit(since, cur, reset, count(settled), count(tail))
+		})
 		reads.mu.Lock()
 		reads.calls = append(reads.calls, given)
 		n, after := len(reads.calls), reads.after
@@ -48,7 +48,14 @@ func countLogReads(t *testing.T) *logReads {
 		if after != nil {
 			after(n)
 		}
+	}
+	visitLog = func(since time.Time, cur Cursor, reset func(), settled, tail func(Record)) (next Cursor) {
+		count(func(c func(func(Record)) func(Record)) { next = visit(since, cur, reset, c(settled), c(tail)) })
 		return next
+	}
+	visitSum = func(since time.Time, cur Cursor, reset func(), settled, tail func(Record)) (next Cursor, err error) {
+		count(func(c func(func(Record)) func(Record)) { next, err = sum(since, cur, reset, c(settled), c(tail)) })
+		return next, err
 	}
 	return reads
 }
@@ -113,7 +120,7 @@ var spendReaders = []struct {
 	usd  func(o spendOn, start time.Time) float64
 	kept func() int // the answers held
 }{
-	{"KeySpent", func(o spendOn, start time.Time) float64 { return KeySpent(provider.KeyID(o.key), start) },
+	{"KeySpent", func(o spendOn, start time.Time) float64 { return keyUSD(provider.KeyID(o.key), start) },
 		func() int { return len(spendMemo.sums) }},
 	{"KeySpends", func(o spendOn, start time.Time) float64 {
 		calls, _ := KeySpends(provider.KeyID(o.key), start)
@@ -124,7 +131,7 @@ var spendReaders = []struct {
 		return usd
 	}, nil},
 	{"ProviderUsed", func(o spendOn, start time.Time) float64 {
-		use, _ := ProviderUsed(o.provider, start)
+		use, _ := ProviderUsed(o.provider, start, time.Time{})
 		return use.USD
 	}, func() int { return len(providerSpendMemo.sums) }},
 }
@@ -360,7 +367,7 @@ func TestSpendStartsKeptTogether(t *testing.T) {
 		if ask(); reads.n() != 4 || kept() != 2 {
 			t.Errorf("%d reads and %d sums kept once those got old, want 4 and 2", reads.n(), kept())
 		}
-		time.Sleep(spendFresh)
+		time.Sleep(sumKept)
 		if usd(spendA, week); kept() != 1 {
 			t.Errorf("%d sums kept, want the one asked still", kept())
 		}
@@ -400,7 +407,7 @@ func TestSpendAskThatFails(t *testing.T) {
 		v  int
 		ok bool
 	}
-	run := func(t *testing.T, read func(n int32) (int, bool)) (answers []answer, reads int32) {
+	run := func(t *testing.T, read func(n int32) (int, error)) (answers []answer, reads int32) {
 		var book spendBook
 		var begun atomic.Int32
 		var kept *int
@@ -412,7 +419,7 @@ func TestSpendAskThatFails(t *testing.T) {
 				}
 				return *kept, true
 			},
-			read: func() (int, bool) { return read(begun.Add(1)) },
+			read: func() (int, error) { return read(begun.Add(1)) },
 			keep: func(v int, _ time.Time) { kept = &v },
 		}
 		out := make(chan answer, n)
@@ -420,7 +427,8 @@ func TestSpendAskThatFails(t *testing.T) {
 			go func() {
 				got := answer{-1, false}
 				defer func() { recover(); out <- got }()
-				got.v, got.ok = ask.get(&book)
+				v, err := ask.get(&book)
+				got = answer{v, err == nil}
 			}()
 		}
 		for range n {
@@ -433,16 +441,16 @@ func TestSpendAskThatFails(t *testing.T) {
 		return answers, begun.Load()
 	}
 	synctest.Test(t, func(t *testing.T) {
-		got, reads := run(t, func(int32) (int, bool) { time.Sleep(time.Second); return 0, false })
+		got, reads := run(t, func(int32) (int, error) { time.Sleep(time.Second); return 0, errors.New("unreadable") })
 		if want := []answer{{}, {}, {}, {}}; !slices.Equal(got, want) || reads != 1 {
 			t.Errorf("unreadable: answers %v after %d reads, want %v after 1", got, reads, want)
 		}
-		got, reads = run(t, func(n int32) (int, bool) {
+		got, reads = run(t, func(n int32) (int, error) {
 			time.Sleep(time.Second)
 			if n == 1 {
 				panic("the first read")
 			}
-			return 7, true
+			return 7, nil
 		})
 		if want := []answer{{-1, false}, {7, true}, {7, true}, {7, true}}; !slices.Equal(got, want) || reads != 2 {
 			t.Errorf("a panic: answers %v after %d reads, want %v after 2", got, reads, want)

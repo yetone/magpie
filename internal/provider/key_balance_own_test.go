@@ -18,11 +18,11 @@ func spentStub(t *testing.T, spent map[string]float64) map[string]time.Time {
 	asked := map[string]time.Time{}
 	var mu sync.Mutex // the cards are drawn at once
 	old := KeySpent
-	KeySpent = func(id string, start time.Time) float64 {
+	KeySpent = func(id string, start time.Time) (float64, bool) {
 		mu.Lock()
 		defer mu.Unlock()
 		asked[id] = start
-		return spent[id]
+		return spent[id], true
 	}
 	t.Cleanup(func() { KeySpent = old })
 	return asked
@@ -493,14 +493,14 @@ func TestOwnBalanceParsedInYuanAndRefill(t *testing.T) {
 func spendAt(t *testing.T, calls map[time.Time]float64) {
 	t.Helper()
 	old := KeySpent
-	KeySpent = func(_ string, start time.Time) float64 {
+	KeySpent = func(_ string, start time.Time) (float64, bool) {
 		n, sum := ownNow(), 0.0
 		for at, usd := range calls {
 			if !at.Before(start) && !at.After(n) {
 				sum += usd
 			}
 		}
-		return sum
+		return sum, true
 	}
 	t.Cleanup(func() { KeySpent = old })
 }

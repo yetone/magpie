@@ -63,8 +63,8 @@ func TestKeySpendsCallByCall(t *testing.T) {
 	for _, s := range got {
 		sum += s.USD
 	}
-	if shared, _ := KeySpentShared(a, start); math.Abs(sum-(KeySpent(a, start)+shared)) > 1e-9 {
-		t.Errorf("the calls add up to %v, KeySpent and KeySpentShared to %v and %v", sum, KeySpent(a, start), shared)
+	if shared, _ := KeySpentShared(a, start); math.Abs(sum-(keyUSD(a, start)+shared)) > 1e-9 {
+		t.Errorf("the calls add up to %v, KeySpent and KeySpentShared to %v and %v", sum, keyUSD(a, start), shared)
 	}
 	// a later start: the calls from it on
 	if got, _ := KeySpends(a, now.Add(-52*time.Minute)); !same(got, spend{50 * time.Minute, 2}) {

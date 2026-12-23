@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -10,7 +11,10 @@ import (
 
 // a key's balance typed by hand is shown less what this counts spent
 func init() {
-	provider.KeySpent = KeySpent
+	provider.KeySpent = func(keyID string, start time.Time) (float64, bool) {
+		usd, err := KeySpent(keyID, start, time.Time{})
+		return usd, err == nil
+	}
 	provider.KeySpentShared = KeySpentShared
 	provider.KeySpends = KeySpends
 }
@@ -32,9 +36,21 @@ type spendSlot struct {
 	start time.Time
 }
 
+// next is the slot of the period that begins at reset, false when there is
+// none to begin a sum for now: no period comes after this one, or it has
+// come. A sum begun before its period does has every call of it that Append
+// counts, so it needs no log to be read, as long as no other magpie writes
+// to that log too (logOwnSince).
+func (s spendSlot) next(reset time.Time) (spendSlot, bool) {
+	return spendSlot{s.key, reset.UTC()}, !reset.IsZero() && reset.After(time.Now())
+}
+
 type spendSum struct {
 	usd float64
 	at  time.Time
+	// own is a sum begun before its period (spendSlot.next), at being when
+	// that begins: used only when the log can't be read
+	own bool
 }
 
 // spendFresh is how long a key's sum read from the log is kept, counted up
@@ -51,8 +67,13 @@ func spendCounts(r Record) bool {
 // KeySpent is what the calls magpie sent on the API key keyID (its
 // provider.KeyID) from start on cost, in USD at the Usage page's prices,
 // under whichever provider sent them. A call with no known price counts
-// nothing.
-func KeySpent(keyID string, start time.Time) float64 {
+// nothing. reset is when a cap's next period begins, zero for a sum that
+// has none.
+//
+// When the usage log is there but can't be read whole, it is the sum last
+// read from start, with the calls Append counted since; an error
+// (*LogFault) when there is none: what it spent is unknown, never nothing.
+func KeySpent(keyID string, start, reset time.Time) (float64, error) {
 	slot := spendSlot{keyID, start.UTC()}
 	cost := lateCoster()
 	sum := tally(start, func(usd *float64, r Record) {
@@ -61,22 +82,35 @@ func KeySpent(keyID string, start time.Time) float64 {
 			*usd += c
 		}
 	}, asIs)
-	usd, _ := spendAsk[float64]{
+	keep := func(slot spendSlot, v spendSum) {
+		if spendMemo.sums == nil {
+			spendMemo.sums = map[spendSlot]spendSum{}
+		}
+		spendMemo.sums[slot] = v
+	}
+	return spendAsk[float64]{
 		id: keyID, want: slot, forget: forgetSpend,
 		hit: func() (float64, bool) {
 			v, ok := spendMemo.sums[slot]
-			return v.usd, ok && isFresh(v.at)
+			return v.usd, ok && !v.own && isFresh(v.at)
 		},
-		read: func() (float64, bool) { return sum(), true },
+		read: sum,
 		keep: func(v float64, at time.Time) {
-			if spendMemo.sums == nil {
-				spendMemo.sums = map[spendSlot]spendSum{}
-			}
 			dropStale(spendMemo.sums, keyID, func(v spendSum) time.Time { return v.at })
-			spendMemo.sums[slot] = spendSum{v, at}
+			keep(slot, spendSum{usd: v, at: at})
+		},
+		last: func() (float64, bool) {
+			v, ok := spendMemo.sums[slot]
+			return v.usd, ok && (!v.own || logOwnSince(start))
+		},
+		soon: func() {
+			if next, ok := slot.next(reset); ok {
+				if _, begun := spendMemo.sums[next]; !begun {
+					keep(next, spendSum{at: reset, own: true})
+				}
+			}
 		},
 	}.get(&spendMemo.spendBook)
-	return usd
 }
 
 // forgetSpend drops what spendMemo keeps.
@@ -106,19 +140,19 @@ func KeySpentShared(keyID string, start time.Time) (float64, bool) {
 		spendSlot
 		seen string
 	}
-	return spendAsk[float64]{
+	usd, err := spendAsk[float64]{
 		id: keyID, want: want{slot, days}, forget: func() { sharedSpendMemo.sums = nil },
 		hit: func() (float64, bool) {
 			v, ok := sharedSpendMemo.sums[slot]
 			return v.usd, ok && v.seen == days && isFresh(v.at)
 		},
-		read: func() (float64, bool) {
+		read: func() (float64, error) {
 			cost := NewCoster()
 			var spent float64
 			for _, s := range srcs {
 				d, ok := readSharedDay(s.path)
 				if !ok {
-					return 0, false
+					return 0, errSharedDay
 				}
 				for _, c := range d.Calls {
 					if c.Time.Before(start) || c.ProviderKeyID != keyID || c.IsRejected() || c.IsReported() {
@@ -128,7 +162,7 @@ func KeySpentShared(keyID string, start time.Time) (float64, bool) {
 					spent += v
 				}
 			}
-			return spent, true
+			return spent, nil
 		},
 		keep: func(v float64, at time.Time) {
 			if sharedSpendMemo.sums == nil {
@@ -138,7 +172,11 @@ func KeySpentShared(keyID string, start time.Time) (float64, bool) {
 			sharedSpendMemo.sums[slot] = sharedSpendSum{usd: v, at: at, seen: days}
 		},
 	}.get(&sharedSpendMemo.spendBook)
+	return usd, err == nil
 }
+
+// errSharedDay is a synced day that is there and can't be read.
+var errSharedDay = errors.New("usage: a synced day can't be read")
 
 // sharedSpendMemo keeps KeySpentShared's sums with the synced days they
 // were read from (path, size, time written): a day synced since, or

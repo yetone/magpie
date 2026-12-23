@@ -120,7 +120,12 @@ func TestScopedBesideTheWholeKey(t *testing.T) {
 	}
 	release()
 	state.Lock()
-	kept := len(state.sums[slot(who.KeyID)])
+	kept := 0
+	for _, s := range state.sums[slot(who.KeyID)] {
+		if !s.own { // the windows after these, begun ahead (sumsFor)
+			kept++
+		}
+	}
 	state.Unlock()
 	if kept != 2 {
 		t.Fatalf("%d windows kept after another model's request, want 2", kept)

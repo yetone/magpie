@@ -18,7 +18,7 @@ func TestTypedBalanceCountsSyncedUsage(t *testing.T) {
 	key := provider.KeyID("sk-a")
 	// B serves nothing itself: the local spend the balance used to read is 0.
 	old := provider.KeySpent
-	provider.KeySpent = func(string, time.Time) float64 { return 0 }
+	provider.KeySpent = func(string, time.Time) (float64, bool) { return 0, true }
 	t.Cleanup(func() { provider.KeySpent = old })
 
 	if err := provider.SetKeyOwnBalance("relay", key, &provider.OwnBalance{USD: 51.71}); err != nil {
@@ -59,7 +59,7 @@ func TestTypedBalanceUnreadableSyncedUsageIsUnknown(t *testing.T) {
 	spendHome(t)
 	key := provider.KeyID("sk-a")
 	old := provider.KeySpent
-	provider.KeySpent = func(string, time.Time) float64 { return 0 }
+	provider.KeySpent = func(string, time.Time) (float64, bool) { return 0, true }
 	t.Cleanup(func() { provider.KeySpent = old })
 
 	if err := provider.SetKeyOwnBalance("relay", key, &provider.OwnBalance{USD: 51.71}); err != nil {
@@ -87,7 +87,7 @@ func TestTypedBalanceSyncedDaysReadOnce(t *testing.T) {
 	spendHome(t)
 	key := provider.KeyID("sk-a")
 	old := provider.KeySpent
-	provider.KeySpent = func(string, time.Time) float64 { return 0 }
+	provider.KeySpent = func(string, time.Time) (float64, bool) { return 0, true }
 	t.Cleanup(func() { provider.KeySpent = old })
 	reads := 0
 	oldRead := readSharedDay

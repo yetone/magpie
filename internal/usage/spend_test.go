@@ -29,6 +29,15 @@ func spendHome(t *testing.T) {
 	spendMemo.Unlock()
 }
 
+// keyUSD is KeySpent of a log that can be read.
+func keyUSD(keyID string, start time.Time) float64 {
+	usd, err := KeySpent(keyID, start, time.Time{})
+	if err != nil {
+		panic(err)
+	}
+	return usd
+}
+
 // KeySpent (sparkling_lemur_62868's spend cap) is what magpie's calls on a
 // key cost from a start on, at the Usage page's prices: the key's own calls
 // alone, not another key's, not one before the start, not one turned away
@@ -55,25 +64,25 @@ func TestKeySpentCountsTheKeysCalls(t *testing.T) {
 	reported.Source = SourceReported
 	Append(reported)
 	near := func(got, want float64) bool { return math.Abs(got-want) < 1e-9 }
-	if got := KeySpent(a, start); !near(got, 3) {
+	if got := keyUSD(a, start); !near(got, 3) {
 		t.Fatalf("key a spent %v, want 3", got)
 	}
-	if got := KeySpent(b, start); !near(got, 5) {
+	if got := keyUSD(b, start); !near(got, 5) {
 		t.Fatalf("key b spent %v, want 5", got)
 	}
 	// counted from earlier, the call before the old start is in
-	if got := KeySpent(a, now.Add(-4*time.Hour)); !near(got, 10) {
+	if got := keyUSD(a, now.Add(-4*time.Hour)); !near(got, 10) {
 		t.Fatalf("key a from 4h back spent %v, want 10", got)
 	}
-	if got := KeySpent(a, start); !near(got, 3) {
+	if got := keyUSD(a, start); !near(got, 3) {
 		t.Fatalf("key a read again spent %v, want 3", got)
 	}
 	// a new call is counted in the sum kept, without a read of the log
 	Append(call(now, a, 4e6))
-	if got := KeySpent(a, start); !near(got, 7) {
+	if got := keyUSD(a, start); !near(got, 7) {
 		t.Fatalf("after a new call key a spent %v, want 7", got)
 	}
-	if got := KeySpent(provider.KeyID("sk-none"), start); got != 0 {
+	if got := keyUSD(provider.KeyID("sk-none"), start); got != 0 {
 		t.Fatalf("a key never used spent %v", got)
 	}
 }

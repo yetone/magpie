@@ -1652,11 +1652,12 @@ function limitDraft(k, n) {
 }
 // bindingUsed is the limit holding a key most: of those spent, the one
 // that resets last, as it is refused until then (one whose reset isn't
-// known now after every other); else the first
+// known now after every other); else one that can't be checked, which
+// refuses it too; else the first
 function bindingUsed(k) {
   const all = keyUsed(k), spent = all.filter((u) => u.spent);
   const later = (a, b) => a.resetUnknown || b.resetUnknown ? !!b.resetUnknown && !a.resetUnknown : new Date(b.reset) > new Date(a.reset);
-  return spent.length ? spent.reduce((a, b) => (later(a, b) ? b : a)) : all[0];
+  return spent.length ? spent.reduce((a, b) => (later(a, b) ? b : a)) : all.find((u) => u.unread) || all[0];
 }
 
 // gatewayLimitBadge opens a key's limit editor: "Limit" on hover when it
@@ -1664,13 +1665,13 @@ function bindingUsed(k) {
 // several limits, the one holding it most and how many more there are.
 function gatewayLimitBadge(k) {
   const u = bindingUsed(k), more = keyUsed(k).length - 1;
-  const b = el("button", "amodels limit" + (u ? " set" : "") + (u?.spent ? " spent" : "") + (gatewayLimit?.id === k.id ? " open" : ""));
+  const b = el("button", "amodels limit" + (u ? " set" : "") + (u?.spent || u?.unread ? " spent" : "") + (gatewayLimit?.id === k.id ? " open" : ""));
   b.type = "button";
   if (!u) b.textContent = t("Limit");
   else {
     const parts = [];
-    if (u.tokenLimit) parts.push(fmtN(u.tokens) + " / " + fmtN(u.tokenLimit));
-    if (u.costLimit) parts.push(usd(u.cost) + " / " + usd(u.costLimit));
+    if (u.tokenLimit) parts.push((u.unread ? "?" : fmtN(u.tokens)) + " / " + fmtN(u.tokenLimit));
+    if (u.costLimit) parts.push((u.unread ? "?" : usd(u.cost)) + " / " + usd(u.costLimit));
     if (u.usedPct) parts.push((u.accountUsedUnknown ? "?" : Math.round(u.accountUsed || 0) + "%") + " / " + u.usedPct + "%");
     b.textContent = (u.spent ? t("Spent") + " · " : "") + parts.join(" · ") + " · " + perWords(u.period, u.days, u.hours, u)
       + (u.models?.length ? " · " + limitModels(u.models) : "")
@@ -1692,12 +1693,16 @@ function gatewayLimitBadge(k) {
 // left and when it resets, under its row; with several, each says its
 // window first.
 function gatewayLimitLine(k, u) {
-  const line = el("div", "key-limit" + (u.spent ? " spent" : ""));
+  const line = el("div", "key-limit" + (u.spent || u.unread ? " spent" : ""));
   const parts = [];
   if (keyUsed(k).length > 1) parts.push(perWords(u.period, u.days, u.hours, u));
   if (u.models?.length) parts.push(limitModels(u.models));
-  if (u.tokenLimit) parts.push(t("{used} of {limit} tokens · {left} left", { used: fmtN(u.tokens), limit: fmtN(u.tokenLimit), left: fmtN(u.tokensLeft) }));
-  if (u.costLimit) parts.push(t("{used} of {limit} estimated · {left} left", { used: usd(u.cost), limit: usd(u.costLimit), left: usd(u.costLeft) }));
+  // the usage log is there and can't be read: what it has used isn't
+  // known, and the key is refused until it is (#11204)
+  if (u.unread && u.tokenLimit) parts.push(t("{limit} tokens · use unknown", { limit: fmtN(u.tokenLimit) }));
+  else if (u.tokenLimit) parts.push(t("{used} of {limit} tokens · {left} left", { used: fmtN(u.tokens), limit: fmtN(u.tokenLimit), left: fmtN(u.tokensLeft) }));
+  if (u.unread && u.costLimit) parts.push(t("{limit} estimated · use unknown", { limit: usd(u.costLimit) }));
+  else if (u.costLimit) parts.push(t("{used} of {limit} estimated · {left} left", { used: usd(u.cost), limit: usd(u.costLimit), left: usd(u.costLeft) }));
   // an account limit's stop (pppuuu on Discord): the account's window's
   // share as last read; one that can't be read holds the key
   if (u.usedPct) parts.push(u.accountUsedUnknown ? t("stops at {pct}% of the account · its use can't be read now", { pct: u.usedPct })
@@ -1705,7 +1710,8 @@ function gatewayLimitLine(k, u) {
   const at = new Date(u.reset);
   // an account's window whose reset can't be read now: the key is held
   // to what it spent since the earliest the window can have begun
-  if (u.stopped && u.accountUsedUnknown) parts.push(t("refused until the account's use can be read"));
+  if (u.unread && !u.spent) parts.push(t("refused until magpie's usage can be read"));
+  else if (u.stopped && u.accountUsedUnknown) parts.push(t("refused until the account's use can be read"));
   else if (u.resetUnknown) parts.push(t(u.spent ? "refused until the account's window resets" : "resets with the account's window"));
   else if (u.period !== "total") parts.push(t(u.spent ? "refused until {when}" : "resets {when}", { when: resetClock(at) }));
   else if (u.spent) parts.push(t("refused until reset"));
@@ -1719,6 +1725,7 @@ function gatewayLimitLine(k, u) {
       : t("Counted from {start}; resets {when}", { start: new Date(u.start).toLocaleString(intlLang()), when: at.toLocaleString(intlLang()) }))
     + (u.monthly ? "\n" + t("Renews on day {day} at {time} ({zone}). Next reset: {next}", { day: u.monthly.day, time: limitClock(u.monthly), zone: u.monthly.zone || t("the magpie time zone"), next: limitZoned(at, u.monthly.zone) }) : "")
     + (u.unpriced ? "\n" + t("{n} calls without a known price aren't in the cost", { n: u.unpriced }) : "");
+  if (u.unreadFile) import(new URL("logunread.js", document.baseURI).href).then(() => { line.title += "\n" + logUnreadTip(u.unreadFile); }, () => {});
   return line;
 }
 

@@ -150,7 +150,7 @@ func TestKeySpentTakesTheEndpointRate(t *testing.T) {
 	}
 	Append(call("/v1beta/models/sol:streamGenerateContent?alt=sse")) // $1
 	Append(call("/v1/chat/completions"))                             // $1.6
-	if got := KeySpent(plain, now.Add(-time.Hour)); math.Abs(got-2.6) > 1e-9 {
+	if got := keyUSD(plain, now.Add(-time.Hour)); math.Abs(got-2.6) > 1e-9 {
 		t.Fatalf("spent $%v, want $2.6", got)
 	}
 }

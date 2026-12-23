@@ -48,17 +48,17 @@ func budgetCmd(rest []string) error {
 	money := false
 	for _, b := range bs {
 		start, reset := b.Window(now)
-		use, ok := stats.ProviderUsed(p.ID, start)
+		use, err := stats.ProviderUsed(p.ID, start, reset)
 		if b.IsTokens() {
-			fmt.Println(tokenBudgetLine(p.Name, b, use, ok, reset))
+			fmt.Println(tokenBudgetLine(p.Name, b, use, err, reset))
 			continue
 		}
 		money = true
 		spent := use.USD
 		amount, cur := b.Amount()
 		capText := spendMoney(amount, cur)
-		if !ok {
-			fmt.Printf("%s · %s %s · %s\n", p.Name, capText, budgetPeriodText(b.Period), "spend unknown: the usage log can't be read, so the provider is held")
+		if err != nil {
+			fmt.Printf("%s · %s %s · spend unknown: %v\n", p.Name, capText, budgetPeriodText(b.Period), err)
 			continue
 		}
 		spentText := spendMoney(spent, "usd")
@@ -146,13 +146,13 @@ func setBudgetArgs(id, period string, args []string) error {
 
 // tokenBudgetLine is a budget of tokens' line: used of it, left, or when
 // it renews used up.
-func tokenBudgetLine(name string, b provider.SpendCap, use stats.ProviderUse, ok bool, reset time.Time) string {
+func tokenBudgetLine(name string, b provider.SpendCap, use stats.ProviderUse, err error, reset time.Time) string {
 	limit := provider.TokensText(b.Tokens) + " tokens"
 	if b.CacheReads {
 		limit += " (cache reads counted)"
 	}
-	if !ok {
-		return fmt.Sprintf("%s · %s %s · use unknown: the usage log can't be read, so the provider is held", name, limit, budgetPeriodText(b.Period))
+	if err != nil {
+		return fmt.Sprintf("%s · %s %s · use unknown: %v", name, limit, budgetPeriodText(b.Period), err)
 	}
 	used := use.Tokens(b.CacheReads)
 	if used >= b.Tokens {

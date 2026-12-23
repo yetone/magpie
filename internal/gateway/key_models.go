@@ -805,7 +805,7 @@ func (s *Server) onKeysPlanned(r *http.Request, p provider.Provider, model, aske
 		// every key held at its spend cap, or the provider at its
 		// budget (#1410): refused as a chat or a drawing is
 		// (drawingAccounts), never sent on regardless
-		msg, _ := cappedError(asked, pl.left, time.Now())
+		msg, _ := cappedError(asked, toldTo(withKey(r.Context()), pl.left), time.Now())
 		return nil, pl, http.StatusTooManyRequests, msg
 	}
 	if len(cs) == 0 && slices.ContainsFunc(pl.left, func(w Weighed) bool { return w.Barred }) && !slices.ContainsFunc(pl.left, func(w Weighed) bool { return !w.Barred && !w.StandIn }) {

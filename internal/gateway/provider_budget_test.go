@@ -336,9 +336,9 @@ func TestTokenBudgetHoldsLocalCallsWithNoKey(t *testing.T) {
 			t.Fatalf("call %d under the budget: %d %s", i+1, code, body)
 		}
 	}
-	use, ok := usage.ProviderUsed("plan", time.Now().Add(-time.Hour))
-	if !ok || use.Tokens(false) != 903 || use.USD != 0 {
-		t.Fatalf("counted %+v (%v): want 903 tokens at $0", use, ok)
+	use, err := usage.ProviderUsed("plan", time.Now().Add(-time.Hour), time.Time{})
+	if err != nil || use.Tokens(false) != 903 || use.USD != 0 {
+		t.Fatalf("counted %+v (%v): want 903 tokens at $0", use, err)
 	}
 	if code, body, _, _ := postLocal(t, h, "", chatReq); code != 200 {
 		t.Fatalf("903 of 1000 turned away: %d %s", code, body)
@@ -421,8 +421,8 @@ func TestTokenBudgetHoldsParallelRequests(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	use, read := usage.ProviderUsed("plan", time.Now().Add(-time.Hour))
-	if !read || use.Tokens(false) > limit+perCall || refused.Load() == 0 || ok.Load()+refused.Load() != 20 {
+	use, err := usage.ProviderUsed("plan", time.Now().Add(-time.Hour), time.Time{})
+	if err != nil || use.Tokens(false) > limit+perCall || refused.Load() == 0 || ok.Load()+refused.Load() != 20 {
 		t.Fatalf("20 at once: %d let in, %d refused, %d tokens of %d, upstream sent %d", ok.Load(), refused.Load(), use.Tokens(false), limit, len(calls()))
 	}
 	budgetFlight.Lock()
