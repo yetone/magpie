@@ -483,6 +483,8 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	in.MTLS = cur.MTLS                           // set on its own (mtls)
 	in.Tunnels = cur.Tunnels                     // set on its own (tunnels)
 	in.LocalKey = cur.LocalKey                   // set on its own (local-key)
+	in.Skydive = cur.Skydive                     // set on its own (skydive)
+	in.SkydivePrefs = cur.SkydivePrefs           // set on its own (skydive/prefs)
 	in.HTTPS = cur.HTTPS                         // set on its own (https)
 	in.FetchPrivate = cur.FetchPrivate           // in settings.json only
 	in.RouterNote = cur.RouterNote               // set on its own (the Library's servers/hub-note)
