@@ -2,11 +2,11 @@ package gui
 
 import (
 	"math"
-	"os"
+	"net/http"
+	"net/http/httptest"
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
-	"strconv"
 	"testing"
 	"time"
 )
@@ -247,35 +247,45 @@ func TestSteadyGCRetunesAfterACollection(t *testing.T) {
 	retuned()
 }
 
-// A read under a tight GC runs on tightProcs Ps, and the last of two at
-// once ends puts back Go's default; a GOMAXPROCS the user set is kept.
-func TestTightGCNarrowsProcs(t *testing.T) {
-	defer debug.SetGCPercent(debug.SetGCPercent(100))
-	if runtime.NumCPU() <= tightProcs {
-		t.Skipf("%d CPUs: nothing to narrow", runtime.NumCPU())
+// A page's read leaves the process its cores: the gateway serves requests
+// on them, and the local masking model fills four, so a read that kept the
+// process to four had every request wait behind the model for as long as
+// the page's request was open, one waiting on vendors too (#11204).
+func TestPageReadKeepsTheCores(t *testing.T) {
+	for _, set := range []string{"", "12"} { // none set by the user, and theirs
+		t.Run("GOMAXPROCS="+set, func(t *testing.T) { pageReadKeepsTheCores(t, set) })
 	}
-	if os.Getenv("GOMAXPROCS") != "" {
-		t.Skip("GOMAXPROCS is set for this run")
-	}
-	def := runtime.GOMAXPROCS(0)
-	first := tightenGC()
-	second := tightenGC()
-	if p := runtime.GOMAXPROCS(0); p != tightProcs {
-		t.Fatalf("two reads on %d Ps, want %d", p, tightProcs)
-	}
-	first()
-	if p := runtime.GOMAXPROCS(0); p != tightProcs {
-		t.Errorf("one read still in flight on %d Ps, want %d", p, tightProcs)
-	}
-	second()
-	if p := runtime.GOMAXPROCS(0); p != def {
-		t.Errorf("after both reads %d Ps, want Go's default %d", p, def)
-	}
+}
 
-	t.Setenv("GOMAXPROCS", strconv.Itoa(def))
-	underTightGC(func() {
-		if p := runtime.GOMAXPROCS(0); p != def {
-			t.Errorf("the user's GOMAXPROCS=%d: read on %d Ps", def, p)
+func pageReadKeepsTheCores(t *testing.T, set string) {
+	defer debug.SetGCPercent(debug.SetGCPercent(100))
+	t.Setenv("GOMAXPROCS", set)
+	const cores = 12
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(cores))
+	check := func(when string) {
+		t.Helper()
+		if p := runtime.GOMAXPROCS(0); p != cores {
+			t.Errorf("%s: the process runs on %d cores, want its %d", when, p, cores)
+			runtime.GOMAXPROCS(cores)
 		}
-	})
+	}
+	for _, path := range []string{"/api/usage/quotas", "/api/usage", "/api/usage/requests", "/api/sessions", "/api/sessions/manage", "/api/state"} {
+		asked := false
+		held(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			asked = true
+			check("during " + path)
+		})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", path, nil))
+		if !asked {
+			t.Fatalf("%s: never asked", path)
+		}
+		check("after " + path)
+	}
+	first, second := tightenGC(), tightenGC()
+	check("during two reads at once")
+	first()
+	check("with one of them ended")
+	second()
+	check("after both")
+	underTightGC(func() { check("during the warm-up's read") })
+	check("after the warm-up's read")
 }
