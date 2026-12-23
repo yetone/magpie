@@ -184,6 +184,10 @@ body #view-plugins.pm-hold { scroll-padding-top: calc(var(--pm-pt, 0px) + var(--
 .pm-by { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 .pm-by > span { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
 .pm-source { font-size: 11.5px; line-height: 1.4; color: var(--fg-2); overflow-wrap: anywhere; }
+/* on a card it takes the first of the summary's two lines, so a card with
+   one is as tall as those beside it (chen on Discord) */
+.pm-card > .pm-source { height: 17.4px; line-height: 17.4px; margin-bottom: -8px; flex: none; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
+.pm-card > .pm-source + .pm-sum { -webkit-line-clamp: 1; min-height: 1.45em; }
 .pm-verified { display: inline-flex; align-items: center; gap: 3px; color: var(--green); font-weight: calc(500 + var(--ui-shift, 0)); }
 .pm-verified svg, .pm-dl svg { flex: none; }
 .pm-sum {

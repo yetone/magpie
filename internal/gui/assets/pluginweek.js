@@ -81,8 +81,6 @@ export function draw(grid, p, { opens, byline, showSource, logo, kindOf, usersOf
       const who = el("div", "pm-rwho");
       who.append(el("b", "", l.name), el("span", "", line(l)));
       showSource(who, l);
-      const src = who.querySelector(".pm-source");
-      if (src) src.title = src.textContent;
       row.append(el("span", "pm-rnum", String(i + 1)), logo(l.icon || l.npm?.icon, false, kindOf(l)), who, actionFor(l.package, l.name, l));
       box.append(row);
     });

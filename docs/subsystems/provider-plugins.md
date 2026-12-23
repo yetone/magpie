@@ -517,10 +517,13 @@ and `TestPluginTokenNotCarried`.
 
 Discover compares names across the registry and the GitHub listings it adds,
 before a search or a filter narrows the list. For a shared name, the card,
-daily pick and rankings show the full GitHub `owner/repo` or the registry
-package name under the name; the by-line then leaves out its package-name
-fallback. The source can wrap so the end of a long name stays readable on a
-phone (`showSource` in [`plugins.js`](../../internal/gui/assets/plugins.js),
+daily pick and rankings show the GitHub `owner/repo` or the registry package
+name of one that isn't the community's; the by-line then leaves out its
+package-name fallback. The community's own shows none: its badge tells it
+from the others, and the kind's chip tells two of its own by one name apart. On a card the source is one line, the first of the
+summary's two, so every card is as tall as its neighbours, and the whole of
+it is in its title (chen on Discord: a row with a WorkBuddy in it stood
+taller than the next); the daily pick's can wrap (`showSource` in [`plugins.js`](../../internal/gui/assets/plugins.js),
 which hands it to the week's pick in
 [`pluginweek.js`](../../internal/gui/assets/pluginweek.js);
 `plugin-own-words.test.cjs`, #10175).

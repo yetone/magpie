@@ -827,8 +827,13 @@
       seen.add(name);
     }
   }
+  // The community's own says so by itself; another by its name says where it
+  // is from.
   function showSource(box, l) {
-    if (sameNames.has(listingName(l))) box.append(el("div", "pm-source", l.github?.repo || l.package));
+    if (l.community || !sameNames.has(listingName(l))) return;
+    const src = el("div", "pm-source", l.github?.repo || l.package);
+    src.title = src.textContent;
+    box.append(src);
   }
 
   // who it is from, under its name: magpie's community, its author, or

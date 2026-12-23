@@ -110,10 +110,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await plain.locator(".pm-source").count(), 0);
         assert.equal(await office.locator(".pm-by .warn").count(), 1);
         assert.equal(await community.locator(".pm-verified").count(), 1);
-        for (const [item, source] of [[office, repos[0].repo], [second, repos[3].repo], [community, listings[0].package]]) {
+        for (const [item, source] of [[office, repos[0].repo], [second, repos[3].repo]]) {
           assert((await item.innerText()).includes(source), `missing source: ${source}`);
-          assert(await item.locator(".pm-source").evaluate((el) => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight));
+          assert.equal(await item.locator(".pm-source").getAttribute("title"), source);
+          assert(await item.locator(".pm-source").evaluate((el) => el.clientWidth > 0 && el.scrollHeight <= el.clientHeight));
         }
+        // The community's own is told by its badge, and a card that says
+        // where it is from is no taller than one that doesn't (chen on
+        // Discord: a row with a WorkBuddy in it stood taller than the next).
+        assert.equal(await community.locator(".pm-source").count(), 0);
+        const tall = await page.evaluate((sels) => sels.map((s) => {
+          const c = document.querySelector(s), top = c.querySelector(".pm-top"), meta = c.querySelector(".pm-meta");
+          return Math.round((meta.getBoundingClientRect().top - top.getBoundingClientRect().bottom) * 10) / 10;
+        }), [cardSel("magpie-officeace"), cardSel("magpie-officeace-for-other-workspaces"), cardSel("magpie-plain"), '#view-plugins .pm-card[data-pkg="@magpie-community/officeace"]']);
+        assert.ok(tall.every((h) => Math.abs(h - tall[2]) <= 0.5), `every card's words take the same room: ${tall}`);
         await page.locator("#view-plugins .pm-find input").fill("other-workspaces");
         await office.waitFor({ state: "detached" });
         assert.equal(await second.locator(".pm-source").innerText(), repos[3].repo);
