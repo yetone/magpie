@@ -2284,7 +2284,7 @@ func (p Provider) exposedOf(avail []catalog.Model) []catalog.Model {
 	avail = p.servable(avail)
 	// Best in family: the newest of each family the list has
 	if p.BestInFamily {
-		avail = catalog.BestInFamily(avail)
+		avail = p.BestOf(avail)
 	}
 	// Free only: every model the list marks free, none of them cut at
 	// manyModels, as the picks the editor's Free only button made weren't
@@ -2297,7 +2297,7 @@ func (p Provider) exposedOf(avail []catalog.Model) []catalog.Model {
 	return p.firstMany(avail)
 }
 
-// firstBest is Best in family's cut of best (catalog.BestInFamily): the
+// firstBest is Best in family's cut of best (BestOf): the
 // first bestMany of it, or all of it for another magpie, as firstMany has
 // it.
 func (p Provider) firstBest(best []catalog.Model) []catalog.Model {
@@ -2327,14 +2327,14 @@ func (p Provider) servable(avail []catalog.Model) []catalog.Model {
 
 // NewestInFamily is the models Best in family serves of avail, the
 // vendor's list (Available): the newest of each family among those it can
-// be asked for (catalog.BestInFamily), each in its family's place, then
+// be asked for (BestOf), each in its family's place, then
 // the first 48 of them (firstBest), whichever mode is on, so the editor
 // draws what it will serve before it is saved. The cut is the one
 // ExposedOf makes, so a model the editor marks best is one an agent is
 // given (#9871: a newer GLM the vendor listed last was marked and not
 // served).
 func (p Provider) NewestInFamily(avail []catalog.Model) []catalog.Model {
-	return p.firstBest(catalog.BestInFamily(p.servable(avail)))
+	return p.firstBest(p.BestOf(p.servable(avail)))
 }
 
 // FreeOf is the models of avail p marks free (ListsFree): what Free only
@@ -2574,7 +2574,8 @@ func (p Provider) PicksOf(avail []catalog.Model) []string {
 }
 
 // withNewlyListed is picks with the models the vendor has listed since
-// they were saved put first, when they held every model listed then. A
+// they were saved put first (newFirst), when they held every model listed
+// then. A
 // Claude account whose user picked every model (Select all, or the TUI's
 // toggles) was served the list as it was then, and never Haiku 5.5 when
 // models.dev listed it (wakaka on Discord, after 9b51428e). A model that
@@ -2652,7 +2653,7 @@ func (p Provider) withNewlyListed(picks []string, avail []catalog.Model) []strin
 	if len(added) == 0 {
 		return picks
 	}
-	return append(added, picks...)
+	return p.newFirst(added, picks)
 }
 
 // RejectsTemperature reports whether the model is known to refuse

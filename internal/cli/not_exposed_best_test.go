@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/yetone/magpie/internal/catalog"
@@ -47,5 +48,33 @@ func TestNotExposedBestInFamilyPastTheFirst(t *testing.T) {
 	list(49) // 50 families: fambv-1 and fambw-1 are past the first 48
 	if ids, why := notExposed(find()); fmt.Sprint(ids) != "[glm-5.3 fambv-1 fambw-1]" || why != "best in family: an older one of its family, or past the first 48" {
 		t.Errorf("50 families: %v (%s)", ids, why)
+	}
+}
+
+// On Amazon Bedrock Opus 5.5 is served beside Opus 5.6, which AWS refuses
+// until the account's data retention mode is changed (#11158), so neither
+// is told as left out.
+func TestNotExposedBestInFamilyOnBedrock(t *testing.T) {
+	cliHome(t)
+	p, err := provider.FromPreset("bedrock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Key, p.BestInFamily = "k", true
+	if err := provider.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	q, err := provider.Find(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, why := notExposed(*q)
+	if why != "best in family: an older one of its family" || !slices.Contains(ids, "global.anthropic.claude-opus-5") {
+		t.Errorf("%v (%s)", ids, why)
+	}
+	for _, id := range []string{"global.anthropic.claude-opus-5-5", "global.anthropic.claude-opus-5-6"} {
+		if slices.Contains(ids, id) {
+			t.Errorf("%s is told as not exposed: %v", id, ids)
+		}
 	}
 }

@@ -131,6 +131,9 @@ type rated struct {
 	maker bool
 	small bool // its id says it is a small model
 	tiny  bool
+	// review: Amazon Bedrock refuses it until the account's data
+	// retention mode is changed (NeedsAWSReview)
+	review bool
 }
 
 // templateModels are the models a template may be made of: every model
@@ -158,6 +161,7 @@ func ratedIn(entries []Entry) []rated {
 			r.out = pr.Output
 		}
 		r.small, r.tiny = sizeOf(e.Model)
+		r.review = e.Provider.NeedsAWSReview(e.Model)
 		out = append(out, r)
 	}
 	return out
@@ -165,7 +169,10 @@ func ratedIn(entries []Entry) []rated {
 
 // strongest are the models ranked strongest first: a known maker's
 // before the rest, those priced as a flagship before the rest, a small one
-// last; within each the newest, then the dearest. A model past tooDear is
+// last; within each the newest, then the dearest, one Amazon Bedrock may
+// refuse (rated.review) after those it answers: a group following a
+// template is made again as models are listed, and its strong model would
+// have moved to one the account can't be served. A model past tooDear is
 // left out.
 func strongest(ms []rated) []rated {
 	var out []rated
@@ -179,6 +186,7 @@ func strongest(ms []rated) []rated {
 			-cmp.Compare(btoi(a.maker), btoi(b.maker)),
 			-cmp.Compare(btoi(a.out >= frontierOut), btoi(b.out >= frontierOut)),
 			cmp.Compare(btoi(a.small), btoi(b.small)),
+			cmp.Compare(btoi(a.review), btoi(b.review)),
 			-cmp.Compare(a.e.Released, b.e.Released),
 			-cmp.Compare(a.out, b.out))
 	})

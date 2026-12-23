@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"cmp"
 	"log"
 	"net/http"
 	"time"
@@ -126,11 +127,14 @@ func (s *Server) dshCompactElsewhere(r *http.Request, agent, kind, asked string,
 // a compaction of body: allowed to the key, not out of its limit itself,
 // and with a window known to hold body's tokens with room for the
 // summary. A routing group of the list counts by its own window; it goes
-// past a resting member by itself. "" when none does.
+// past a resting member by itself. A model Amazon Bedrock may refuse for
+// the account's data retention mode (NeedsAWSReview) is taken only when no
+// other does. "" when none does.
 func (s *Server) dshCompactFits(r *http.Request, agent, out string, body []byte, from provider.Protocol) string {
 	need := tokensOf(string(body))
 	need += need/8 + 8192
 	shown, _ := provider.CatalogFor(agent)
+	last := ""
 	for _, e := range provider.PickOrder(agent, shown) {
 		if e.Context < need || e.Group == "" && (e.Provider == nil || e.Provider.ID == out) {
 			continue
@@ -141,9 +145,13 @@ func (s *Server) dshCompactFits(r *http.Request, agent, out string, body []byte,
 		if e.Group == "" && s.compactOut(*e.Provider, e.Model, from) {
 			continue
 		}
+		if e.Group == "" && e.Provider.NeedsAWSReview(e.Model) {
+			last = cmp.Or(last, e.ID)
+			continue
+		}
 		return e.ID
 	}
-	return ""
+	return last
 }
 
 // compactOut says whether every candidate a request for p's model would

@@ -136,3 +136,35 @@ func TestDshCompactFitsOnlyWhenOut(t *testing.T) {
 		t.Fatalf("moved %+v", r.Moved)
 	}
 }
+
+// Amazon Bedrock refuses Opus 5.6 until the account's data retention mode
+// is changed (#11158), so a compaction moved off Kimi goes on the model it
+// answers, and on Opus 5.6 only when no other fits.
+func TestDshCompactFitsAModelBedrockAnswers(t *testing.T) {
+	const opus56, opus55 = "global.anthropic.claude-opus-5-6", "global.anthropic.claude-opus-5-5"
+	for _, c := range []struct {
+		name   string
+		models []string
+		want   string
+	}{{"both", []string{opus56, opus55}, opus55}, {"alone", []string{opus56}, opus56}} {
+		t.Run(c.name, func(t *testing.T) {
+			asked := dshKimiOut(t, true, 200000)
+			p, err := provider.Find("other")
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.Preset, p.Models, p.Contexts = "bedrock", c.models, map[string]int{opus56: 200000, opus55: 200000}
+			if err := provider.Save(*p); err != nil {
+				t.Fatal(err)
+			}
+			s := New()
+			dshSend(s, "kimi/kimi-for-coding", "go on")
+			if code, body := dshSend(s, "kimi/kimi-for-coding", dshCompactAsk); code != 200 {
+				t.Fatalf("the compaction for the switch: %d %s", code, body)
+			}
+			if got := asked("other"); len(got) != 1 || got[0] != c.want {
+				t.Fatalf("Bedrock asked for %v, want %s", got, c.want)
+			}
+		})
+	}
+}

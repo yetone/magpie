@@ -2891,9 +2891,9 @@ func zdrRefused(status int, body []byte) bool {
 }
 
 // retentionWords are Bedrock's 400 ValidationException for a model whose
-// maker requires human review (Claude Opus 5.6, Fable 5.1 and 5.2), asked
-// from an account whose data retention mode allows none: "data retention
-// mode 'default' is not available for this model".
+// maker requires human review (provider.NeedsAWSReview), asked from an
+// account whose data retention mode allows none: "data retention mode
+// 'default' is not available for this model".
 var retentionWords = lazyre.New(`(?i)data retention mode \S{1,40} is not available for this model`)
 
 // retentionRefused says Bedrock turned the request away for the account's

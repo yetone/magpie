@@ -117,7 +117,7 @@ const providerUsage = `usage:
   magpie provider models <id> [ids…]      fetch the vendor's model list, or choose which models to expose:
                                           ids… replace the list, +id adds one, -id takes one out, all: the default,
                                           none: serve none of them, its balance and usage still shown,
-                                          best: only the newest of each family it lists (Opus 5.6 replaces 5.5 once listed),
+                                          best: only the newest of each family it lists (Opus 5.6 replaces 5.5 once listed; Bedrock serves both),
                                           free: only those it lists free, as they change (both fetch its list every 6h)
   magpie provider refresh <id>            fetch the vendor's model list again (as the app's Fetch models)
   magpie provider refresh-every <id> [6h|1d|off]
@@ -623,7 +623,7 @@ func notExposed(p provider.Provider) ([]string, string) {
 		why = "best in family: an older one of its family"
 		// a family past the first 48 is left out whole (#9871,
 		// provider's bestMany)
-		if len(shown) >= 48 && len(catalog.BestInFamily(p.Available())) > len(shown) {
+		if len(shown) >= 48 && len(p.BestOf(p.Available())) > len(shown) {
 			why += fmt.Sprintf(", or past the first %d", len(shown))
 		}
 	} else if !p.Picking() && p.FreeOnly {

@@ -640,9 +640,8 @@ var presets = []PresetDef{
 	// is the Global inference ID its AWS model card gives (Opus 5.6, Sonnet
 	// 5.6, Haiku 5.5, GPT-6.3 Astra and GPT-6.2 Sol, read 2026-12-24), at
 	// every region below. Opus 5.5 stays first: an agent given no model of
-	// its own takes the first, and Opus 5.6, as Fable 5.1 and 5.2, answers
-	// only an account whose data retention mode is aws_review or the legacy
-	// provider_data_share (AWS's data-retention page). No more than
+	// its own takes the first, and AWS refuses Opus 5.6 until the account's
+	// data retention mode is changed (NeedsAWSReview). No more than
 	// manyModels are listed: with none picked that many are served, and one
 	// past it would leave the agents.
 	{ID: "bedrock", Name: "Amazon Bedrock", Icon: "bedrock-color", Kind: KindVendor,
