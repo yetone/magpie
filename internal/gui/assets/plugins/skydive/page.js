@@ -272,7 +272,7 @@ window.skydivePage = (() => {
       }
       parts.push(title(t("How it works for you")), choices(), seldom());
     }
-    parts.push(el("p", "usage-note", t("The screen, your voice and your words go straight to ChatGPT, so magpie's masking doesn't cover them.")));
+    parts.push(el("p", "usage-note", t("The screen, your voice and your words are encrypted all the way to ChatGPT, so magpie's masking doesn't cover them.")));
     box.replaceChildren(...parts);
     if (had != null) [...box.querySelectorAll("[data-at], [data-seg]")].find((x) => (x.dataset.at || x.dataset.seg) === had)?.focus({ preventScroll: true });
   }

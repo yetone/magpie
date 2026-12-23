@@ -825,6 +825,8 @@ type Server struct {
 	sockets clientSockets
 	// realtimes are the Realtime API sessions being served (realtime.go)
 	realtimes realtimeSessions
+	// skydives are the Skydive sessions carried (skydive_relay.go)
+	skydives skydiveRelays
 	// what it serves other computers TLS with, nil without (tls.go)
 	tls *tlsServer
 	// the images described for models that can't see them (vision.go);
@@ -1314,6 +1316,8 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		go func() { defer close(sockets); s.sockets.drain(c); s.realtimes.wait(c) }()
 		s.shutdownServer(srv, c)
 		<-sockets
+		// nor has a Skydive session: it goes on while anything else does
+		s.skydives.end()
 		// An inline description may still have to save after its request
 		// ended, or was canceled: wait for every such description to save or
 		// give up, rather than have the next start describe the images again.

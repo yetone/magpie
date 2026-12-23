@@ -30,7 +30,7 @@ func Main() int {
 
 	out := newNotes(os.Stdout)
 	e := &Engine{Host: &mac{}, Tell: out.put,
-		NewLink: func(on LinkEvents) (Link, error) { return newPeer(on, false) }}
+		NewLink: func(on LinkEvents) (Link, error) { return newPeer(on) }}
 	native.Store(&hooks{video: e.Picture, audio: e.Sound, user: e.Input, failed: e.Failed, clear: e.Cleared,
 		moved: func() { go e.Arranged() }, away: e.Away})
 	limit := sync.OnceFunc(func() {

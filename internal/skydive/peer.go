@@ -5,6 +5,8 @@ package skydive
 import (
 	"context"
 	"errors"
+	"net/netip"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -78,9 +80,9 @@ func (t *track) write(b []byte, start, at time.Time, marker bool) {
 	}
 }
 
-// newPeer makes the link. loopback lets both ends be on this computer, for
-// tests.
-func newPeer(on LinkEvents, loopback bool) (*peer, error) {
+// newPeer makes the link. Its far side is the gateway's relay, on this
+// computer.
+func newPeer(on LinkEvents) (*peer, error) {
 	p := &peer{on: on, start: time.Now()}
 	m := &webrtc.MediaEngine{}
 	if err := m.RegisterCodec(webrtc.RTPCodecParameters{
@@ -123,11 +125,12 @@ func newPeer(on LinkEvents, loopback bool) (*peer, error) {
 	reg.Add(sender)
 
 	var s webrtc.SettingEngine
-	// UDP first, and TCP to the far side's 443 where UDP doesn't get out
+	// UDP is what the relay is reached by; TCP is offered beside it, as a
+	// browser does
 	s.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4, webrtc.NetworkTypeUDP6, webrtc.NetworkTypeTCP4, webrtc.NetworkTypeTCP6})
 	s.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 	s.SetICETimeouts(8*time.Second, 25*time.Second, 2*time.Second)
-	s.SetIncludeLoopbackCandidate(loopback)
+	s.SetIncludeLoopbackCandidate(true) // where the relay is
 	api := webrtc.NewAPI(webrtc.WithMediaEngine(m), webrtc.WithInterceptorRegistry(reg), webrtc.WithSettingEngine(s))
 	p.pc, err = api.NewPeerConnection(webrtc.Configuration{BundlePolicy: webrtc.BundlePolicyMaxBundle})
 	if err != nil {
@@ -237,7 +240,9 @@ func roundTrip(r rtcp.ReceptionReport, now time.Time) time.Duration {
 	return time.Duration(float64(d) / 65536 * float64(time.Second))
 }
 
-// Offer is this side's description, with every way to reach it in it.
+// Offer is this side's description. The session goes through the gateway,
+// so an address OpenAI could reach this computer at itself isn't in it, nor
+// is the loopback one, which means nothing elsewhere.
 func (p *peer) Offer(ctx context.Context) (string, error) {
 	o, err := p.pc.CreateOffer(nil)
 	if err != nil {
@@ -253,7 +258,21 @@ func (p *peer) Offer(ctx context.Context) (string, error) {
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}
-	return p.pc.LocalDescription().SDP, nil
+	return withoutDirect(p.pc.LocalDescription().SDP), nil
+}
+
+// withoutDirect is sdp less its loopback and public addresses.
+func withoutDirect(sdp string) string {
+	var out strings.Builder
+	for line := range strings.Lines(sdp) {
+		if f := strings.Fields(line); strings.HasPrefix(line, "a=candidate:") && len(f) > 4 {
+			if a, err := netip.ParseAddr(f[4]); err == nil && (a.IsLoopback() || a.IsGlobalUnicast() && !a.IsPrivate()) {
+				continue
+			}
+		}
+		out.WriteString(line)
+	}
+	return out.String()
 }
 
 func (p *peer) Answer(sdp string) error {

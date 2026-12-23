@@ -1,0 +1,218 @@
+package gateway
+
+// A Skydive session's picture, sound and commands go through the gateway:
+// the answer ChatGPT gives names OpenAI's addresses, and the client is
+// handed the gateway's own in their place (internal/skydive/relay). So a
+// client reaches ChatGPT the way its other requests do: by the proxy set
+// for the account, and until Skydive or its key is turned off.
+//
+// What is carried stays sealed between the client and OpenAI: the gateway
+// can end a session and say how much went through it, not what.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/netproxy"
+	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
+	skyrelay "github.com/yetone/magpie/internal/skydive/relay"
+)
+
+// skydiveLook is how often a session carried is held to what the user has
+// set since; a test looks sooner.
+var skydiveLook = 5 * time.Second
+
+// skydiveRelays are the sessions the gateway carries now.
+type skydiveRelays struct {
+	mu    sync.Mutex
+	on    map[*skyrelay.Relay]bool
+	ended bool
+}
+
+// open starts one for answer and gives the answer the client is to have.
+func (s *skydiveRelays) open(answer string, o skyrelay.Options) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ended {
+		return "", errors.New("magpie is restarting")
+	}
+	var r *skyrelay.Relay
+	told := o.Ended
+	o.Ended = func(st skyrelay.Stats) {
+		s.mu.Lock()
+		delete(s.on, r)
+		s.mu.Unlock()
+		if told != nil {
+			told(st)
+		}
+	}
+	sdp, opened, err := skyrelay.Open(answer, o)
+	if err != nil {
+		return "", err
+	}
+	if r = opened; s.on == nil {
+		s.on = map[*skyrelay.Relay]bool{}
+	}
+	s.on[r] = true
+	return sdp, nil
+}
+
+// end ends every session, and has no other start.
+func (s *skydiveRelays) end() {
+	s.mu.Lock()
+	s.ended = true
+	var on []*skyrelay.Relay
+	for r := range s.on {
+		on = append(on, r)
+	}
+	s.mu.Unlock()
+	for _, r := range on {
+		r.Close()
+	}
+}
+
+// carry has the gateway carry the session body, ChatGPT's answer on c's
+// account, describes, and gives the body for r's client. It is body as it
+// came where nothing can be carried: a client a tunnel stands before, which
+// no packet reaches, or an answer that names no address.
+func (s *skydiveRelays) carry(r *http.Request, c candidate, body []byte) ([]byte, error) {
+	o, ok := skydiveDoors(r)
+	if !ok {
+		log.Printf("skydive: a session on %s isn't carried by the gateway: its client came through a tunnel or a proxy, which carries no WebRTC", c.label())
+		return body, nil
+	}
+	out := skydiveOut(context.WithoutCancel(r.Context()), c.p)
+	proxy, only, err := out()
+	o.NoUDP = only || err != nil
+	o.Dial = func(ctx context.Context, addr string) (net.Conn, error) {
+		proxy, _, err := out() // asked anew: a group's proxy may be another by now
+		if err != nil {
+			return nil, err
+		}
+		return netproxy.DialVia(ctx, proxy, addr)
+	}
+	who := access.Caller(r.Context())
+	o.Look = skydiveLook
+	o.Live = func() bool { return settings.Shared().Skydive && (who.KeyID == "" || access.Current(who)) }
+	o.Ended = func(st skyrelay.Stats) { log.Printf("skydive: %s", skydiveCarried(c.label(), proxy != nil, st)) }
+	carried, err := skydiveAnswered(body, func(sdp string) (string, error) { return s.open(sdp, o) })
+	if errors.Is(err, skyrelay.ErrNoAddress) {
+		log.Printf("skydive: a session on %s isn't carried by the gateway: %v", c.label(), err)
+		return body, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("magpie couldn't carry the session: %w", err)
+	}
+	return carried, nil
+}
+
+// skydiveDoors is where r's client reaches the relay, and from where; not
+// ok when it can't.
+//
+// One on this computer is given the loopback address and, for a browser,
+// which may have no socket there, each address of the computer's own; every
+// packet of its session then goes through the gateway. One elsewhere is
+// given the address it reached the gateway at, and OpenAI's own after it,
+// since a firewall may let the gateway's port alone through.
+func skydiveDoors(r *http.Request) (skyrelay.Options, bool) {
+	if FromThisComputer(r) {
+		o := skyrelay.Options{
+			At: []netip.Addr{netip.AddrFrom4([4]byte{127, 0, 0, 1})},
+			From: func(at, src netip.Addr) bool {
+				return src == at || at.IsLoopback() && src.IsLoopback()
+			},
+		}
+		for _, a := range ownAddrs() {
+			if a.Is4() && a.IsGlobalUnicast() && !slices.Contains(o.At, a) {
+				o.At = append(o.At, a)
+			}
+		}
+		return o, true
+	}
+	if proxied(r) || viaPagePort(r) {
+		return skyrelay.Options{}, false
+	}
+	here, _ := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	if here == nil {
+		return skyrelay.Options{}, false
+	}
+	at, err := netip.ParseAddrPort(here.String())
+	from, err2 := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil || err2 != nil || at.Addr().IsUnspecified() {
+		return skyrelay.Options{}, false
+	}
+	client := from.Addr().Unmap()
+	return skyrelay.Options{
+		At:   []netip.Addr{at.Addr().Unmap()},
+		From: func(_, src netip.Addr) bool { return src == client },
+		Keep: true,
+	}, true
+}
+
+// skydiveOut is how a session on p's account goes out: the proxy its offer
+// took, and whether the user set that one, which then carries all of it.
+// One found on the system is for TCP, with UDP tried beside it, as a
+// browser does.
+func skydiveOut(ctx context.Context, p provider.Provider) func() (*url.URL, bool, error) {
+	return func() (*url.URL, bool, error) {
+		req, err := http.NewRequestWithContext(p.Via(ctx), http.MethodPost, p.SkydiveURL(), nil)
+		if err != nil {
+			return nil, false, err
+		}
+		return netproxy.ForRequest(req)
+	}
+}
+
+// skydiveAnswered is body, ChatGPT's answer, with its transport.sdp as f
+// makes it.
+func skydiveAnswered(body []byte, f func(string) (string, error)) ([]byte, error) {
+	var top, transport map[string]json.RawMessage
+	var sdp string
+	if json.Unmarshal(body, &top) != nil || json.Unmarshal(top["transport"], &transport) != nil || json.Unmarshal(transport["sdp"], &sdp) != nil {
+		return nil, skyrelay.ErrNoAddress
+	}
+	sdp, err := f(sdp)
+	if err != nil {
+		return nil, err
+	}
+	if transport["sdp"], err = json.Marshal(sdp); err != nil {
+		return nil, err
+	}
+	if top["transport"], err = json.Marshal(transport); err != nil {
+		return nil, err
+	}
+	return json.Marshal(top)
+}
+
+// skydiveCarried is the log's line for a session that is over.
+func skydiveCarried(account string, proxied bool, st skyrelay.Stats) string {
+	msg := fmt.Sprintf("a session on %s ended after %s (%s): ", account, st.For.Round(time.Second), st.Why)
+	switch {
+	case st.Out == 0:
+		return msg + "its client sent nothing through the gateway; if it is on another computer, a firewall may hold its UDP"
+	case st.In == 0:
+		msg += fmt.Sprintf("OpenAI answered none of the %d KB sent", st.Out>>10)
+	default:
+		msg += fmt.Sprintf("%d KB sent and %d KB received over %s", st.Out>>10, st.In>>10, st.Via)
+		if proxied && strings.HasPrefix(st.Via, "tcp") {
+			msg += ", through the proxy"
+		}
+	}
+	if st.FarError != "" {
+		msg += "; last error: " + st.FarError
+	}
+	return msg
+}

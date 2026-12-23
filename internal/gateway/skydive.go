@@ -1,18 +1,18 @@
 package gateway
 
 // A Skydive session: ChatGPT's desktop model watches a computer's screen
-// and uses its mouse and keyboard over WebRTC. magpie takes part in its
-// first step alone, the exchange of the two sides' addresses:
+// and uses its mouse and keyboard over WebRTC. It starts with an exchange
+// of the two sides' addresses:
 //
 //	POST <ChatGPT's origin>/realtime/sd
 //	{"session": {"type": "skydive", "model": "sd-fast", …},
 //	 "transport": {"type": "webrtc", "sdp": "<the client's offer>"}}
 //	→ 201 {"session": {"id": …}, "transport": {"type": "webrtc", "sdp": "<the answer>"}}
 //
-// The picture, the sound and the model's commands then go between the
-// client and OpenAI directly. magpie never sees them, so it can neither
-// mask nor count them, nor end the session; what asks for one of those
-// is refused here (skydiveBarred).
+// The picture, the sound and the model's commands then go through the
+// gateway too (skydive_relay.go), sealed between the client and OpenAI:
+// magpie can end a session, but neither mask nor count what is in it;
+// what asks for one of those is refused here (skydiveBarred).
 
 import (
 	"bytes"
@@ -150,6 +150,9 @@ func (s *Server) skydive(w http.ResponseWriter, r *http.Request) {
 		}
 		if err == nil {
 			servedSideKey(c)
+			if ans.body, err = s.skydives.carry(r, c, ans.body); err != nil {
+				ans.status = http.StatusBadGateway
+			}
 		}
 		call.Status, call.Millis, call.Fallback = ans.status, time.Since(start).Milliseconds(), strings.Join(skipped, "; ")
 		side.end(c.p, c.model, ans.status, err, Usage{})
@@ -179,8 +182,9 @@ func (s *Server) skydive(w http.ResponseWriter, r *http.Request) {
 
 // skydiveBarred is why who may open no Skydive session, "" when it may. A
 // key's limit counts what its requests spend, and a key set to mask has
-// its secrets taken out of them; magpie can do neither for a session that
-// goes past it, so such a key gets none rather than one it doesn't hold.
+// its secrets taken out of them; magpie can do neither for a session it
+// carries but can't read, so such a key gets none rather than one it
+// doesn't hold.
 func skydiveBarred(who access.Identity) string {
 	limited, masks := false, false
 	for id := &who; id != nil; id = id.Issuer {

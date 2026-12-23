@@ -5,6 +5,9 @@ package skydive
 import (
 	"bytes"
 	"context"
+	"net"
+	"net/netip"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -12,13 +15,25 @@ import (
 	"github.com/pion/rtp"
 	"github.com/pion/rtp/codecs"
 	"github.com/pion/webrtc/v4"
+
+	"github.com/yetone/magpie/internal/skydive/relay"
 )
 
-// far is the model's end, on this computer.
-func far(t *testing.T, offer string, video chan<- *rtp.Packet) (*webrtc.PeerConnection, string) {
+// far is the model's end, on this computer, reached over UDP or TCP. It is
+// told no address of the client's, as OpenAI has none it can reach.
+func far(t *testing.T, offer string, tcp bool, video chan<- *rtp.Packet) (*webrtc.PeerConnection, string) {
 	t.Helper()
 	var s webrtc.SettingEngine
 	s.SetIncludeLoopbackCandidate(true)
+	if tcp {
+		ln, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ln.Close() })
+		s.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeTCP4})
+		s.SetICETCPMux(webrtc.NewICETCPMux(nil, ln, 64))
+	}
 	pc, err := webrtc.NewAPI(webrtc.WithSettingEngine(s)).NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +56,13 @@ func far(t *testing.T, offer string, video chan<- *rtp.Packet) (*webrtc.PeerConn
 			d.OnMessage(func(m webrtc.DataChannelMessage) { _ = d.SendText("back " + string(m.Data)) })
 		}
 	})
-	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: offer}); err != nil {
+	var unreached strings.Builder
+	for line := range strings.Lines(offer) {
+		if !strings.HasPrefix(line, "a=candidate:") {
+			unreached.WriteString(line)
+		}
+	}
+	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: unreached.String()}); err != nil {
 		t.Fatal(err)
 	}
 	a, err := pc.CreateAnswer(nil)
@@ -56,9 +77,38 @@ func far(t *testing.T, offer string, video chan<- *rtp.Packet) (*webrtc.PeerConn
 	return pc, pc.LocalDescription().SDP
 }
 
+// relayed carries answer's session as the gateway does, and gives the
+// answer for the client, the port it names, and what was carried.
+func relayed(t *testing.T, answer string) (string, map[int]bool, func() relay.Stats) {
+	t.Helper()
+	ended := make(chan relay.Stats, 1)
+	here := netip.MustParseAddr("127.0.0.1")
+	sdp, r, err := relay.Open(answer, relay.Options{At: []netip.Addr{here}, From: func(_, src netip.Addr) bool { return src == here },
+		Ended: func(s relay.Stats) { ended <- s }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.Close)
+	ports := map[int]bool{}
+	for line := range strings.Lines(sdp) {
+		if f := strings.Fields(line); strings.HasPrefix(line, "a=candidate:") {
+			n, _ := strconv.Atoi(f[5])
+			ports[n] = true
+		}
+	}
+	return sdp, ports, func() relay.Stats { r.Close(); return <-ended }
+}
+
+// A session over the gateway's relay: what is said and shown gets there
+// whole, over UDP and over TCP, and none of it goes another way.
 func TestPeer(t *testing.T) {
+	t.Run("udp", func(t *testing.T) { testPeer(t, false) })
+	t.Run("tcp", func(t *testing.T) { testPeer(t, true) })
+}
+
+func testPeer(t *testing.T, tcp bool) {
 	msgs, video := make(chan string, 16), make(chan *rtp.Packet, 256)
-	p, err := newPeer(LinkEvents{Message: func(b []byte) { msgs <- string(b) }}, true)
+	p, err := newPeer(LinkEvents{Message: func(b []byte) { msgs <- string(b) }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,12 +122,13 @@ func TestPeer(t *testing.T) {
 			t.Errorf("the offer lacks %s", want)
 		}
 	}
-	for _, no := range []string{"VP8", "AV1", ".local"} {
+	for _, no := range []string{"VP8", "AV1", ".local", " 127.0.0.1 ", " ::1 "} {
 		if strings.Contains(offer, no) {
 			t.Errorf("the offer has %s", no)
 		}
 	}
-	_, answer := far(t, offer, video)
+	_, answer := far(t, offer, tcp, video)
+	answer, ports, carried := relayed(t, answer)
 	if err := p.Answer(answer); err != nil {
 		t.Fatal(err)
 	}
@@ -134,5 +185,22 @@ func TestPeer(t *testing.T) {
 	}
 	if gap := stamps[1] - stamps[0]; gap < videoClock-90 || gap > videoClock+90 {
 		t.Errorf("a second between frames is %d ticks", gap)
+	}
+	pair, err := p.pc.SCTP().Transport().ICETransport().GetSelectedCandidatePair()
+	if err != nil || pair == nil || pair.Remote.Address != "127.0.0.1" || !ports[int(pair.Remote.Port)] {
+		t.Errorf("connected to %v (%v), not to the relay at %v", pair, err, ports)
+	}
+	if s := carried(); s.Out < 10_000 || s.In == 0 || strings.HasPrefix(s.Via, "tcp ") != tcp {
+		t.Errorf("the relay carried %+v", s)
+	}
+}
+
+// An offer names no address OpenAI could go around the gateway by.
+func TestOfferIsNotDirect(t *testing.T) {
+	c := func(addr string) string { return "a=candidate:1 1 udp 9 " + addr + " 5000 typ host\r\n" }
+	keep := "v=0\r\nc=IN IP4 0.0.0.0\r\n" + c("192.168.1.7") + c("fd00::7") + c("10.0.0.7") + "a=end-of-candidates\r\n"
+	got := withoutDirect("v=0\r\nc=IN IP4 0.0.0.0\r\n" + c("127.0.0.1") + c("192.168.1.7") + c("::1") + c("2001:db8::7") + c("fd00::7") + c("203.0.113.7") + c("10.0.0.7") + "a=end-of-candidates\r\n")
+	if got != keep {
+		t.Errorf("offered %q", got)
 	}
 }

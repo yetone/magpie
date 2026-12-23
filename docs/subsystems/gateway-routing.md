@@ -6181,11 +6181,12 @@ desktop model, which watches a computer's screen and uses its mouse and
 keyboard over WebRTC (`skydive` in
 [`skydive.go`](../../internal/gateway/skydive.go)). The body is the client's
 offer, `{"session":{"type":"skydive","model":"sd-fast",…},"transport":{"type":"webrtc","sdp":…}}`,
-and the 201's `transport.sdp` is ChatGPT's answer. This one exchange is all
-that passes through magpie. The picture, the sound and the model's commands
-then go between the client and OpenAI directly, so **a session can't be
-followed, counted, masked or ended by the gateway once its offer is
-answered**. What follows from that:
+and the 201's `transport.sdp` is ChatGPT's answer, naming the gateway where it
+named OpenAI: the picture, the sound and the model's commands go through the
+gateway too ([below](#what-a-skydive-session-is-carried-by)). They are sealed
+between the client and OpenAI, so the gateway can end a session and say how
+much went through it, but **what a session says can't be read, counted or
+masked by the gateway**. What follows from that:
 
 - It is off until the user turns it on (`settings.Skydive`, `SetSkydive`; the
   computer's own, `KeepOwn`), and a settings file that can't be read is off:
@@ -6251,6 +6252,48 @@ and no other is asked in its place (`TestSkydiveOnTheAccountNamed`,
 on this computer without a key, the user's own client, is told in that header
 which account answered, so it can show that account's allowance while the
 session lasts; a key's caller isn't.
+
+### What a Skydive session is carried by
+
+ChatGPT's answer lists the addresses its media server is reached at, as ICE
+candidates. The gateway opens a UDP socket of its own for each
+([`internal/skydive/relay`](../../internal/skydive/relay/relay.go)), gives the
+client those in their place ([`skydive_relay.go`](../../internal/gateway/skydive_relay.go),
+`carry`), and carries every packet between the two. It ends no DTLS and holds
+no key of the session's, so what it carries is as sealed as it was, and an
+account can't be changed under a session that runs. The rest of the answer
+stays as it was (`TestSkydiveCarried`, `TestAnswer`).
+
+| Client | Told | Packets taken from |
+| --- | --- | --- |
+| On this computer (`FromThisComputer`) | 127.0.0.1, and for a browser, which may have no socket there, each IPv4 address of the computer's | This computer |
+| Elsewhere | The address it reached the gateway at, then OpenAI's own at half their priority, since a firewall may let the gateway's port alone through | The IP that sent the offer |
+| Behind a tunnel or a proxy, or on `magpie web`'s port | ChatGPT's answer as it came: no UDP of its reaches the gateway | |
+
+`TestSkydiveDoors` holds the table. A port forward such as `ssh -L` looks like
+a client on this computer, and its session doesn't connect: only the forwarded
+port gets through.
+
+**Out**, the session goes the way the account's requests do (`skydiveOut`,
+`TestSkydiveOut`). A proxy the user set, for the account or for magpie, carries
+all of it, over TCP to the TCP candidates of the answer (`netproxy.DialVia`,
+RFC 4571's frames), and UDP is used only if the answer has none. A proxy found
+on the system carries TCP while UDP is tried beside it, and ICE takes the one
+that works. The proxy is asked for anew at each connection.
+
+A session is ended when Skydive is turned off or its gateway key is turned
+off, removed or expires (looked at every 5s, `skydiveLook`), when nothing has
+come from its client for 45s, and when the gateway stops, an update
+included, after the replies in flight are done (`skydiveRelays.end`;
+`TestSkydiveCarried`). One the gateway can't open a socket for is a 502. The
+log says when a session is over: on which account, for how long, how much each
+way and by which candidate, or that nothing came and from which side
+(`skydiveCarried`).
+
+A client that names its own public address in its offer could be reached by
+OpenAI around the gateway. magpie's engine leaves its loopback and public
+addresses out (`withoutDirect`, `TestOfferIsNotDirect`); another client's offer
+goes as it wrote it.
 
 ## A Responses request that names the response it follows
 
