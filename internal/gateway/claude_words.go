@@ -24,7 +24,7 @@ import (
 // that in one of two ways:
 //
 //   - in -p, by a rule in its settings (textOnlyRule), which leaves the
-//     words as the caller wrote them;
+//     words as the caller wrote them, but for the name of an agent;
 //   - in the interactive mode, whose images are pasted as files the rule
 //     would refuse, and with a Claude Code older than textRuleFrom or of
 //     unknown version, by its words (callerWords).
@@ -71,14 +71,16 @@ func textOnlyArgs(args []string) []string {
 
 // callerWords writes a caller's message so that an agent takes it as text:
 // an @ that begins a word is followed by a space when the word is a path,
-// whether or not anything is there, and when it is a name the folder the
-// agent runs in has. Every other @ (a package's scope, a decorator, an
-// address) is as the caller wrote it. Where it can't be told, the space is
-// there. Who the caller is, and from where, makes no difference.
+// whether or not anything is there, when it is a name the folder the agent
+// runs in has, and when it names an agent of Claude Code's (asks). Every
+// other @ (a package's scope, a decorator, an address) is as the caller
+// wrote it. Where it can't be told, the space is there. Who the caller is,
+// and from where, makes no difference.
 type callerWords struct {
 	dir   string // the folder the agent runs in
 	wsl   bool   // it runs in WSL, with Windows' paths and its own
-	known bool   // it is a Claude Code whose reading of a quoted word is known
+	known bool   // it is a Claude Code whose reading of a word is known
+	ruled bool   // it has textOnlyRule: only what that doesn't cover is written so
 	blind bool   // the folder can't be looked in: it may have every name
 
 	// of one message
@@ -217,7 +219,7 @@ func (w *callerWords) breaks(s string) []int {
 				continue
 			}
 		}
-		if w.opens(s[i+1:]) {
+		if word := s[i+1:]; w.asks(word) || !w.ruled && w.opens(word) {
 			out = append(out, i+1)
 		}
 	}
@@ -244,6 +246,51 @@ func blankWord(r rune) bool { return wordSpace(r) || unshown(r) }
 func inWord(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsNumber(r) }
 
 func pathSlash(r rune) bool { return r == '/' || r == '\\' }
+
+// claudeAgents are the agents a Claude Code of the bridge's has: its own
+// (2.1.312 to 2.1.356), as it is given no other.
+var claudeAgents = []string{"Explore", "Plan", "claude", "claude-code-guide", "comment-thread-analyst", "fork", "general-purpose", "statusline-setup", "web-fetch", "worker"}
+
+// asksMax is the longest name looked at: a longer one is taken for an
+// agent's.
+const asksMax = 128
+
+// asks is whether the word text begins with names an agent, which Claude
+// Code takes for the user asking it to start that agent, and says so to the
+// model: "agent-" and a name, or in quotes a name and " (agent)". A
+// package's scope that begins so (@agent-infra/x) names none.
+func (w *callerWords) asks(text string) bool {
+	word, quoted := strings.CutPrefix(strings.TrimLeftFunc(text, unshown), `"`)
+	if quoted {
+		n := strings.IndexByte(word, '"')
+		return n >= 0 && strings.HasSuffix(strings.Map(func(r rune) rune {
+			if unshown(r) {
+				return -1
+			}
+			return r
+		}, word[:n]), " (agent)")
+	}
+	const of = "agent-"
+	var shown strings.Builder
+	var end rune // what the name ends at
+	for _, r := range word {
+		if unshown(r) {
+			continue
+		}
+		if r >= 0x80 || !inWord(r) && !strings.ContainsRune(":.@-", r) {
+			end = r
+			break
+		}
+		if n := shown.Len(); n > asksMax {
+			return true
+		} else if n < len(of) && r != rune(of[n]) {
+			return false
+		}
+		shown.WriteRune(r)
+	}
+	name, ok := strings.CutPrefix(shown.String(), of)
+	return ok && name != "" && (end != '/' || !w.known || slices.Contains(claudeAgents, name))
+}
 
 // opens is whether the word text begins with is a path, or a name the
 // folder has. One in quotes ends at the next quote, whatever is before that

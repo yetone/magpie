@@ -190,8 +190,7 @@ type subscriptionRun struct {
 	model  string
 	cmd    *exec.Cmd
 	tree   *proc.Tree // cmd once started, with all it starts
-	// words writes the caller's messages so they are taken as text; nil
-	// where the run's settings see to it (textOnlyRule)
+	// words writes the caller's messages so they are taken as text
 	words *callerWords
 	// the read ends of Claude Code's output, and their readers
 	outputs []*os.File
@@ -1459,14 +1458,13 @@ func (b *subscriptionBridge) startRun(ctx context.Context, req *Request, model, 
 	}
 	defer turn()
 	// the caller's message goes as text only, by a rule in -p's settings
-	// or by its words (callerWords): one of the two for every caller, one
-	// on this computer included, as what comes through a tunnel or a proxy
-	// here looks like one
-	var words *callerWords
-	if known := binary.hasTextRule(); known && !tui {
-		args = textOnlyArgs(args)
-	} else {
-		words = newCallerWords(work, binary.wsl != nil, known)
+	// and by its words (callerWords), or by its words alone: for every
+	// caller, one on this computer included, as what comes through a tunnel
+	// or a proxy here looks like one
+	known := binary.hasTextRule()
+	words := newCallerWords(work, binary.wsl != nil, known)
+	if known && !tui {
+		args, words.ruled = textOnlyArgs(args), true
 	}
 	// a schema is the request's, of any size: -p is given one that fits
 	// a command line there (startValueMax), and a larger one with its

@@ -62,6 +62,8 @@ func TestCallerWordsStayAsWritten(t *testing.T) {
 		"git@github.com:yetone/magpie.git",
 		"thanks @someone, and @someone-else! @…",
 		"@", "a @ b", "@@", "@@types/node", "@ notes.txt", "x@notes.txt", "'@notes.txt'",
+		"npx @agent-infra/mcp-server-browser, and @agent-client-protocol/sdk", "@agents", "@agent", "@agent-", "@agent-/x", "@agent_x and @reagent-x", "x@agent-Plan",
+		`@"Plan"`, `@"Plan(agent)"`, `@"Plan (agent) "`,
 		"@.", "@...", "@()", "@source/main.go", "@notes.txt2", "@notes", "@src-utils/x", "@src/gone.txt", "@src2/#L1",
 		`NSString *s = @"text";`, `x = @"";`, `c = @"#ff0000";`,
 		"s = @\"on two\nlines\"", `s = @"a \"quoted\" word"`, `s = @"notes.txt2"`, `s = @"src/gone.txt"`, `s = @"my"`,
@@ -144,6 +146,43 @@ func TestCallerWordsAreText(t *testing.T) {
 	// another agent, or an older Claude Code, may end a quoted word elsewhere
 	if got := newCallerWords(dir, false, false).text(`s = @"text", @types/node`); got != `s = @ "text", @types/node` {
 		t.Errorf("a quoted word of unknown end: %q", got)
+	}
+}
+
+// A word that names an agent is text too, by the words in both modes: -p's
+// rule covers none, and leaves the rest of a message as it is.
+func TestCallerWordsAskForNoAgent(t *testing.T) {
+	dir := wordsDir(t)
+	w, ruled := newCallerWords(dir, false, true), newCallerWords(dir, false, true)
+	ruled.ruled = true
+	for _, name := range []string{
+		"agent-Plan", "agent-Plan.", "agent-Plan,", "agent-general-purpose", "agent-of-mine", "agent-a:b.c@d", "agent-Plan是", "agent-Plan/x", "agent-general-purpose/",
+		`"Plan (agent)"`, `"general-purpose (agent)"`, `"one of mine (agent)"`, `"agent-Plan (agent)"`,
+		"\u200bagent-Plan", "ag\u200bent-Plan", "agent-\u2060Plan/x", "\"Plan (ag\u200bent)\"", "agent-" + strings.Repeat("a", 2*asksMax) + "/x",
+	} {
+		for _, before := range []string{"", "ask ", "line\n", "see\t", "看这里。", "x\u2060"} {
+			s := before + "@" + name + " please"
+			want := before + "@ " + name + " please"
+			for _, w := range []*callerWords{w, ruled} {
+				if got := w.text(s); got != want {
+					t.Errorf("ruled %v: %q became %q, want %q", w.ruled, s, got, want)
+				}
+			}
+		}
+	}
+	for _, s := range []string{
+		"npx @agent-infra/mcp-server-browser, @types/node and a@b.example", "x@agent-Plan", "@agents and @agent-",
+		"see @notes.txt, @" + filepath.Join(dir, "notes.txt") + `, @"my notes.txt" and @"gone`, `@"Plan"`, "@ agent-Plan",
+	} {
+		asWritten(t, ruled, s)
+	}
+	parts := []map[string]any{{"type": "text", "text": "ask @agent-"}, {"type": "text", "text": "Plan, @notes.txt"}}
+	if got := ruled.content(parts); got[0]["text"] != "ask @ agent-" || got[1]["text"] != "Plan, @notes.txt" {
+		t.Errorf("over two parts: %v", got)
+	}
+	// which agents there are isn't known: a scope may be one's name
+	if got := newCallerWords(dir, false, false).text("@agent-infra/x, @agents"); got != "@ agent-infra/x, @agents" {
+		t.Errorf("of another agent: %q", got)
 	}
 }
 

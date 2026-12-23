@@ -84,12 +84,13 @@ done
 				}
 			}
 			msg := func(role, text string) any { return map[string]any{"role": role, "content": text} }
-			first := "first @" + there + " with @types/node, @\"text\" and a@b.example"
-			later := "later @" + there + " and @Component()"
+			first := "first @" + there + " with @types/node, @\"text\", a@b.example and @agent-Plan"
+			later := "later @" + there + ", @agent-Plan and @Component()"
 			ask(msg("user", first))
 			ask(msg("user", first), msg("assistant", "pong"), msg("user", later))
 
 			want := func(s string) string {
+				s = strings.ReplaceAll(s, "@agent-", "@ agent-")
 				if c.rule {
 					return s
 				}
@@ -135,10 +136,10 @@ done
 				got <- string(b[:n])
 				r.Close()
 			}()
-			if err := beside.queue("beside @"+there, nil); err != nil {
+			if err := beside.queue("beside @agent-Plan and @"+there, nil); err != nil {
 				t.Fatal(err)
 			}
-			b, _ := json.Marshal(want("beside @" + there))
+			b, _ := json.Marshal(want("beside @agent-Plan and @" + there))
 			if line := <-got; !strings.Contains(line, string(b)) {
 				t.Errorf("queued %s\nwant in it %s", line, b)
 			}
