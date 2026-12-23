@@ -26,6 +26,13 @@ import (
 //go:embed libs/*.gz libs/*.css libs/*.woff2
 var bundledLibsFS embed.FS
 
+// markedSafe is added to marked.js as it is served: Marked itself passes raw
+// HTML and any link through, and what a page renders is often another
+// viewer's or a model's text.
+//
+//go:embed marked_safe.js
+var markedSafe []byte
+
 var decompressedLibCache sync.Map // canonical name -> []byte
 
 // LibEntry describes one offline library or font served under /a/_libs/.
@@ -45,7 +52,7 @@ var bundledLibMeta = map[string]struct{ version, global, desc string }{
 	"grid.js":             {"5.0.2", "gridjs / MagpieGrid", "Full Grid.js 5.0.2 UMD plus MagpieGrid sortable/filterable CSV table wrapper"},
 	"grid.css":            {"5.0.2", "", "Grid.js 5.0.2 mermaid theme stylesheet"},
 	"mermaid.js":          {"11.17.2", "mermaid / MagpieMermaid", "Full Mermaid 11.17.2 diagram renderer (flowchart, sequence, gantt, class, state, ER, mindmap, timeline)"},
-	"marked.js":           {"15.0.12", "marked / MagpieMarked", "Full Marked 15.0.12 GFM Markdown parser"},
+	"marked.js":           {"15.0.12", "marked / MagpieMarked", "Full Marked 15.0.12 GFM Markdown parser, safe for text from others: raw HTML comes out as text (bare tags such as <br> aside), a javascript: link as its text"},
 	"fonts.css":           {"1.0", "", "Offline @font-face declarations for Inter, DM Sans, and Space Grotesk"},
 	"inter.woff2":         {"4.0", "", "Inter variable webfont (SIL OFL 1.1)"},
 	"dm-sans.woff2":       {"4.0", "", "DM Sans variable webfont (SIL OFL 1.1)"},
@@ -106,6 +113,9 @@ func readBundledLibBytes(canonical string) ([]byte, error) {
 	raw, err := io.ReadAll(gr)
 	if err != nil {
 		return nil, err
+	}
+	if canonical == "marked.js" {
+		raw = append(raw, markedSafe...)
 	}
 	decompressedLibCache.Store(canonical, raw)
 	return raw, nil

@@ -77,13 +77,19 @@ const DEFAULT_MD = `# {{TITLE}}\n\n{{DESC}}\n\n## Overview\n\nWrite collaborativ
 const mdEl = document.getElementById("md"), prevEl = document.getElementById("preview"), tocEl = document.getElementById("toc"), statsEl = document.getElementById("stats"), ws = document.getElementById("ws");
 let db = null, saveTimer = 0;
 
+// marked.js writes others' raw HTML as text; this holds too when the user has a
+// marked.js of their own in _libs.
 function sanitizeHTML(html) {
   const tpl = document.createElement("template");
   tpl.innerHTML = html;
-  tpl.content.querySelectorAll("script,iframe,object,embed,style").forEach((n) => n.remove());
+  tpl.content.querySelectorAll("script,iframe,object,embed,style,link,meta,base,form,svg,math,template").forEach((n) => n.remove());
   tpl.content.querySelectorAll("*").forEach((el) => {
     for (const a of [...el.attributes]) {
-      if (/^on/i.test(a.name) || (/^(href|src)$/i.test(a.name) && /^\s*javascript:/i.test(a.value))) el.removeAttribute(a.name);
+      if (!/^(href|src|alt|title|class|align|start|type|checked|disabled|open|colspan|rowspan|width|height)$/i.test(a.name)) { el.removeAttribute(a.name); continue; }
+      if (!/^(href|src)$/i.test(a.name)) continue;
+      let scheme = "";
+      try { scheme = new URL(a.value, "https://page.invalid/").protocol; } catch {}
+      if (!/^(https?|mailto|tel):$/.test(scheme) && !(el.tagName === "IMG" && /^(blob:|data:image\/)/i.test(a.value))) el.removeAttribute(a.name);
     }
   });
   return tpl.content;
@@ -91,8 +97,8 @@ function sanitizeHTML(html) {
 
 function render() {
   const text = mdEl.value;
-  const raw = window.marked && typeof window.marked.parse === "function" ? window.marked.parse(text, { gfm: true, breaks: false }) : text;
-  prevEl.replaceChildren(sanitizeHTML(raw));
+  if (window.marked && typeof window.marked.parse === "function") prevEl.replaceChildren(sanitizeHTML(window.marked.parse(text, { gfm: true, breaks: false })));
+  else prevEl.textContent = text;
   tocEl.textContent = "";
   let idx = 0;
   prevEl.querySelectorAll("h1,h2,h3").forEach((h) => {

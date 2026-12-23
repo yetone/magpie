@@ -1604,10 +1604,17 @@ usemagpie.ai, so its visitors use it together
     reopenable onboarding Guide toggle.
 - **Offline bundled libraries (`GET /a/_libs/{name}`,
   `internal/artifact/libs.go`)**:
-  - Serves zero-dependency Magpie-authored offline scripts
-    (`chart.js`, `grid.js`, `mermaid.js`, `marked.js`) and
-    `manifest.json` with CORS and `nosniff`, plus optional local disk
-    overrides placed in `~/.magpie/artifacts/_libs/`.
+  - Serves the upstream builds of Chart.js, Grid.js, Mermaid and Marked
+    (`chart.js`, `grid.js`, `mermaid.js`, `marked.js`, kept gzipped), web
+    fonts, and `manifest.json` with CORS and `nosniff`, plus optional local
+    disk overrides placed in `~/.magpie/artifacts/_libs/`.
+  - `marked.js` is served with `internal/artifact/marked_safe.js` after it.
+    Marked itself passes raw HTML and `javascript:` links through and leaves
+    an image's alt text unescaped, and what a page renders is often another
+    viewer's or a model's text, which would run with the page's grants. The
+    guard writes raw HTML as text (bare tags such as `<br>` aside) and drops
+    such links, in every `Renderer` and `Marked` a page makes. A page's own
+    renderer method answers for itself, and so does a `marked.js` in `_libs/`.
   - It is guarded as an artifact's files are: this computer's browser at
     its own name, or one elsewhere while magpie is on the network, and
     served under the page's sandbox CSP, so a file opened in its own tab

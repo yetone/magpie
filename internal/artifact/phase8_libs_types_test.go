@@ -66,6 +66,12 @@ func TestPhase8UpstreamOfflineLibsAndFonts(t *testing.T) {
 		}
 	}
 
+	// marked.js comes with the guard that keeps others' Markdown from running;
+	// what the guard does is internal/gui/tests/artifact-marked-safe.test.cjs.
+	if data, _, _, err := ReadLib("marked.js", "/a/_libs/", true); err != nil || len(markedSafe) == 0 || !strings.HasSuffix(string(data), string(markedSafe)) {
+		t.Errorf("marked.js is served without marked_safe.js (err=%v)", err)
+	}
+
 	// Ensure bundled license notice exists alongside redistributed libraries.
 	if b, err := os.ReadFile(filepath.Join("libs", "THIRD_PARTY_LICENSES.txt")); err != nil || !strings.Contains(string(b), "Chart.js v4.5.0") || !strings.Contains(string(b), "SIL OFL") {
 		t.Fatalf("THIRD_PARTY_LICENSES.txt missing or incomplete: err=%v", err)

@@ -10,6 +10,7 @@ const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const http = require("node:http");
 const path = require("node:path");
+const zlib = require("node:zlib");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
@@ -85,7 +86,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const origin = "http://" + req.headers.host;
       if (url.pathname.startsWith("/a/_libs/")) {
         const name = path.basename(url.pathname);
-        const body = fs.readFileSync(path.join(libsDir, name));
+        // as ReadLib serves them: unzipped, marked.js with its guard
+    let body = zlib.gunzipSync(fs.readFileSync(path.join(libsDir, name + ".gz")));
+    if (name === "marked.js") body = Buffer.concat([body, fs.readFileSync(path.join(artDir, "marked_safe.js"))]);
         res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Access-Control-Allow-Origin": "*" });
         return res.end(body);
       }
