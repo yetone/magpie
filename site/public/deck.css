@@ -56,7 +56,8 @@ body { color: var(--ink); font-family: var(--sans); background: radial-gradient(
 .dk-find input { width: 200px; height: 34px; padding: 0 12px 0 32px; border: 0; border-radius: 9px; background: rgba(0, 0, 0, .4); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); font: 14px var(--sans); outline: none; transition: box-shadow .15s ease; -webkit-appearance: none; appearance: none; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 .dk-find input:focus { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .28); }
 .dk-find input::placeholder { color: var(--ink3); }
-.dk-find svg { position: absolute; left: 10px; top: 9px; width: 16px; height: 16px; stroke: var(--ink3); fill: none; stroke-width: 1.6; pointer-events: none; }
+/* over the input: its frosted glass paints on top of whatever comes before it */
+.dk-find svg { position: absolute; z-index: 1; left: 10px; top: 9px; width: 16px; height: 16px; stroke: var(--ink3); fill: none; stroke-width: 1.6; pointer-events: none; }
 .dk-read { position: fixed; left: 0; right: 0; bottom: max(22px, env(safe-area-inset-bottom)); z-index: 20; display: none; justify-content: center; align-items: baseline; gap: 12px; padding: 0 16px; pointer-events: none; font-size: 14px; color: var(--ink2); transition: opacity .2s var(--out); }
 .dk-on .dk-read { display: flex; }
 .dk-no { font-family: var(--mono); color: var(--ink3); letter-spacing: .04em; }

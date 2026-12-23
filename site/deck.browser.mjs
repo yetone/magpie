@@ -105,6 +105,24 @@ async function lit(page, name) {
     return n / (p.length / 4);
   }, [a, b]);
 }
+// how light the search's glass shows at its brightest, as a share of the
+// colour it is drawn in: 1 when nothing lies over it
+async function glass(page) {
+  const b64 = (await page.locator(".dk-find svg").screenshot()).toString("base64");
+  return page.evaluate(async (b64) => {
+    const im = new Image();
+    im.src = "data:image/png;base64," + b64;
+    await im.decode();
+    const cv = document.createElement("canvas");
+    cv.width = im.width; cv.height = im.height;
+    const x = cv.getContext("2d");
+    x.drawImage(im, 0, 0);
+    const d = x.getImageData(0, 0, im.width, im.height).data;
+    let top = 0;
+    for (let i = 0; i < d.length; i += 4) top = Math.max(top, d[i + 1]);
+    return top / Number(getComputedStyle(document.querySelector(".dk-find svg")).stroke.match(/\d+/g)[1]);
+  }, b64);
+}
 // how light the middle of the screen is, 0 to 255, on the card's face in
 // the hand and in the deal's shot alike; and its glare, the share of a
 // wider middle lit over 120 (the night card's own gold feather stays
@@ -220,6 +238,8 @@ for (const [ename, engine] of engines) {
           // the first card is up, and the cards are drawn
           assert.deepEqual(await readOut(page), [no(list[0]), list[0].name]);
           await settle(page);
+          const g = await glass(page);
+          assert.ok(g > 0.85, `the search's glass is covered: ${g.toFixed(2)} of its colour`);
           const l0 = await lit(page, `${name}-book`);
           const seen = [l0];
           assert.ok(l0 > 0.04, `the deck isn't drawn: ${l0}`);
