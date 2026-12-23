@@ -173,7 +173,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await frame.waitForFunction(() => Object.keys(window.got).length === 1);
     // the second question is open, for the calls that waited: none ran
     await ask(page).waitFor();
-    assert.deepEqual(site.calls.map((c) => c.input.q), ["one"], "one Allow once, one call");
+    // which of the three asked first is up to the order they reached magpie in
+    assert.deepEqual(site.calls.map((c) => c.input.q), await frame.evaluate(() => Object.keys(window.got)), "one Allow once, one call: the one that asked");
     await allow(page, "Allow once");
     await frame.waitForFunction(() => Object.keys(window.got).length === 2);
     assert.equal(site.calls.length, 2);
