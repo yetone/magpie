@@ -103,7 +103,8 @@ func TestDecodingHoldsOnlySoMuch(t *testing.T) {
 	set(t, &memoryLimit, 40<<20)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	_, err := opened(t).run(ctx, 100, "/bin/sh", "-c", `x=$(head -c 120000000 /dev/zero | tr '\0' a); sleep 300`)
+	// one read fills its buffer, so it holds too much at once on a busy machine too
+	_, err := opened(t).run(ctx, 100, "/bin/dd", "if=/dev/zero", "of=/dev/null", "bs=120000000")
 	if err == nil || !strings.Contains(err.Error(), "more than 40 MB of memory") {
 		t.Errorf("ended with %v", err)
 	}
