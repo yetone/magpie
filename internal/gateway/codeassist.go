@@ -1001,7 +1001,8 @@ func pairFunctionTurns(contents []map[string]any, ag, agClaude bool) []map[strin
 // Gemini 3's levels: medium goes as medium to Flash, and up to high to
 // Pro, which took low and high only (3 Pro). A later Gemini is sent the
 // medium it was asked, already fitted to its own levels (fitFor):
-// gemini-4-argon has low, medium and high (#2083). Minimal goes only to a
+// gemini-4-argon has low, medium and high (#2083); so is one named with no
+// generation whose levels have it (gemini-pro-latest). Minimal goes only to a
 // Flash variant at minimal: 3.7 and 3.8 Flash have none (AI Studio
 // answers 3.8's with a 400), and the id here doesn't say which Flash serves it (Gemini
 // CLI's 3.5 Flash goes out as 3.8 Flash where that is rolled out).
@@ -1034,7 +1035,8 @@ func thinkingConfig(r *Request, model string, claude bool, at string) map[string
 				level = "minimal"
 			case offEffort(effort) && !catalog.DrawsID(m):
 				level = "low"
-			case effort == "medium" && (strings.Contains(m, "flash") || gen > 3):
+			case effort == "medium" && (strings.Contains(m, "flash") || gen > 3 ||
+				!geminiVersion.MatchString(m) && slices.Contains(catalog.EffortsOf(m), "medium")):
 				level = "medium"
 			case effort == "xhigh" && gen >= 4:
 				// xhigh is Gemini 4's own level (Google's generateContent
@@ -1078,19 +1080,37 @@ func thinkingConfig(r *Request, model string, claude bool, at string) map[string
 // names it: gemini-4-argon, models/gemini-3.8-flash, gemini-2.5-pro.
 var geminiVersion = lazyre.New(`(?:^|/)gemini-(\d+)`)
 
-// geminiGeneration is the generation of Gemini model names, 0 for an id
-// that names none (a non-Gemini model, or an alias such as
-// gemini-flash-latest, which may still be a 2.5). From Gemini 3 a model is
-// told a thinking level; Gemini 4 turns a budget away with "Thinking
-// budget is not supported for this model. Use thinking level instead."
-// (#2083), so a new generation isn't sent one either.
+// geminiUnnumbered is a Gemini id that names no generation: gemini-helium,
+// gemini-flash-latest, a vendor's prefix before it or not.
+var geminiUnnumbered = lazyre.New(`(?:^|/)gemini-[a-z]`)
+
+// geminiGeneration is the generation of Gemini model names. From Gemini 3 a
+// model is told a thinking level; Gemini 4 turns a budget away with
+// "Thinking budget is not supported for this model. Use thinking level
+// instead." (#2083), so a new generation isn't sent one either.
+//
+// Google names some models with no generation at all: Gemini 4 Helium is
+// gemini-helium, and it was asked a budget it turns away (#10702). For such
+// an id the thinking levels models.dev lists say it: it lists levels for a
+// model told a level and a budget's range for one told a budget (2.5), so
+// one with levels is a 3 at least, and one with xhigh, a level Gemini 4
+// brought, is a 4. An id with no levels known is 0, and keeps its budget
+// until it turns one away (geminiBudgetAsLevel).
 func geminiGeneration(model string) int {
-	m := geminiVersion.FindStringSubmatch(model)
-	if m == nil {
+	if m := geminiVersion.FindStringSubmatch(model); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		return n
+	}
+	if !geminiUnnumbered.MatchString(model) {
 		return 0
 	}
-	n, _ := strconv.Atoi(m[1])
-	return n
+	switch levels := catalog.EffortsOf(model); {
+	case slices.Contains(levels, "xhigh"):
+		return 4
+	case len(levels) > 0:
+		return 3
+	}
+	return 0
 }
 
 // plainSchema is a JSON schema cut down to what Antigravity's function

@@ -36,9 +36,10 @@ func budgetRefused(model string) string { return "thinking budget\x00" + model }
 // that API's body alone).
 //
 // Gemini 2.5 takes budgets only and Gemini 3 takes both, so either one's
-// body goes as it came; so does one whose id names no generation, until
-// it turns a budget away (refused: the model is then asked a level, the
-// request again and the model's later ones, budgetRefused).
+// body goes as it came; so does one whose id names no generation and whose
+// levels aren't known (geminiGeneration), until it turns a budget away
+// (refused: the model is then asked a level, the request again and the
+// model's later ones, budgetRefused).
 func geminiBudgetAsLevel(p provider.Provider, proto provider.Protocol, model, upstream string, body []byte, refused bool) []byte {
 	m := strings.ToLower(model)
 	later := geminiGeneration(m) >= 4 || geminiGeneration(strings.ToLower(upstream)) >= 4
