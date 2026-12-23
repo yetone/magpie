@@ -95,18 +95,59 @@ func TestRouteCmd(t *testing.T) {
 	}
 }
 
-// A magpie too old to look a route up by its id, and none running, each say
-// so, and not that the request isn't there.
+// An answer that isn't marked as this command's own (RouteAnswered) is never
+// printed: a magpie from before redact=1 (v0.1.7293) names accounts, passes
+// a vendor's words on as they came and finds only the last requests, one
+// older still knows sessions alone, and v0.1.7293's own can't be told from
+// theirs. They are told to restart, and not that the request isn't there.
+// Another program on the port is no magpie to restart. A refusal is still
+// told as it is, and so is none running.
 func TestRouteCmdWithAnOlderOrNoGateway(t *testing.T) {
 	groupsHome(t)
+	status, body, root := 0, "", ""
 	old := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"session":"s","seq":0,"route":null}`))
+		if r.URL.Path == "/" {
+			w.Write([]byte(root))
+			return
+		}
+		w.WriteHeader(status)
+		w.Write([]byte(body))
 	}))
 	defer old.Close()
 	t.Setenv("MAGPIE_ADDR", strings.TrimPrefix(old.URL, "http://"))
-	if _, err := runOut(t, "route", "7001"); err == nil || !strings.Contains(err.Error(), "update it") {
-		t.Errorf("an older one: %v", err)
+	const (
+		magpie   = `{"name":"magpie","version":"0.1.7280"}`
+		older    = "the running gateway is older than this command: restart magpie"
+		cantTell = "can't tell: what answers on "
+		today    = `{"route":{"id":7001,"time":"2026-12-24T06:00:00Z","asked":"rk/m","done":true,"status":200,"tries":[{"model":"rk/m","name":"RK","who":"bob@kelvarn.io","kind":"key","done":true,"status":429,"fail":"rate"}],"error":"slow down ops@kelvarn.io"}}`
+		gone     = `{"error":{"code":null,"message":"no route 7001 here: it is no longer in the trace or the history","param":null,"type":"not_found_error"}}`
+	)
+	for name, c := range map[string]struct {
+		root   string
+		status int
+		body   string
+		say    string
+	}{
+		"v0.1.7280, one of today's": {magpie, 200, today, older},
+		"v0.1.7280, an earlier one": {magpie, 404, gone, older},
+		"v0.1.7293's own, masked":   {magpie, 200, `{"route":{"id":7001,"time":"2026-12-24T06:00:00Z","asked":"rk/m","done":true,"status":200,"tries":[{"model":"rk/m","name":"RK","account":"rk/k1","kind":"key","done":true,"status":200}],"order":[{"model":"rk/m","account":"rk/k1"}]}}`, older},
+		"one with sessions alone":   {magpie, 200, `{"session":"s","seq":0,"route":null}`, older},
+		"another program's 404":     {"<h1>kelvarn</h1>", 404, "<h1>kelvarn: no route</h1>", cantTell},
+		"another program's page":    {"<h1>kelvarn</h1>", 200, "<h1>kelvarn: no route</h1>", cantTell},
+		"another program's JSON":    {`{"name":"kelvarn"}`, 200, today, cantTell},
+		"another program's refusal": {`{"name":"kelvarn"}`, 502, `{"error":{"message":"kelvarn: no route"}}`, cantTell},
+	} {
+		root, status, body = c.root, c.status, c.body
+		for _, args := range [][]string{{"route", "7001"}, {"route", "7001", "--json"}, {"route", "7001", "--accounts"}} {
+			out, err := runOut(t, args...)
+			if err == nil || out != "" || !strings.Contains(err.Error(), c.say) || strings.Contains(err.Error(), "kelvarn") || strings.Contains(err.Error(), "no route") {
+				t.Errorf("%s, %v: %v %q", name, args, err, out)
+			}
+		}
+	}
+	root, status, body = magpie, 403, `{"error":{"message":"not for this key"}}`
+	if _, err := runOut(t, "route", "7001"); err == nil || !strings.Contains(err.Error(), "not for this key") {
+		t.Errorf("a refusal: %v", err)
 	}
 	t.Setenv("MAGPIE_ADDR", "127.0.0.1:1")
 	if _, err := runOut(t, "route", "7001"); err == nil || !strings.Contains(err.Error(), "no magpie answers on") {

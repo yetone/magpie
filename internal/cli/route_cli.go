@@ -32,6 +32,11 @@ const routeUsage = `usage: magpie route <route id> [--json] [--accounts]
               name in a path are masked in an error, so what is printed can go in a report.
   --json      the same as one JSON object`
 
+// olderGateway is why the magpie that serves can't answer a command it
+// doesn't know yet: magpie was updated and the one running wasn't started
+// again.
+const olderGateway = "the running gateway is older than this command: restart magpie, or update it if it still says so"
+
 func routeCmd(args []string) error {
 	return routeTo(os.Stdout, args, time.Now())
 }
@@ -73,6 +78,16 @@ func routeTo(out io.Writer, args []string, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	if !gateway.RouteAnswered(res, id) {
+		// a page of something else on the port is no answer, and what an
+		// older magpie says masks nothing: neither is printed
+		switch {
+		case !gateway.ServedAt(base).Running:
+			return fmt.Errorf("can't tell: what answers on %s doesn't answer as magpie does. Open magpie, or run magpie serve", base)
+		case res.StatusCode == http.StatusOK || res.StatusCode == http.StatusNotFound:
+			return errors.New(base + ": " + olderGateway)
+		}
+	}
 	if res.StatusCode != http.StatusOK {
 		return errors.New(termsafe.Text(pr.APIError(body, res.Status)))
 	}
@@ -81,7 +96,7 @@ func routeTo(out io.Writer, args []string, now time.Time) error {
 	}
 	var r gateway.SessionRoute
 	if err := json.Unmarshal(body, &got); err != nil || json.Unmarshal(got.Route, &r) != nil || r.ID != id {
-		return fmt.Errorf("the magpie on %s doesn't look a route up by its id: update it", base)
+		return fmt.Errorf("the magpie on %s gave no route in its answer", base)
 	}
 	if asJSON {
 		b, err := json.MarshalIndent(got.Route, "", "  ")

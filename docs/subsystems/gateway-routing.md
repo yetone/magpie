@@ -1915,7 +1915,11 @@ comes from the trace, else the history of the day `at` names
 member name, `who` and `kind`. It is guarded as every `/v1/magpie/` route
 is (`sharedWith`); a held key (`heldKey`) is told only routes whose
 `CallerKey` is its own, 404 otherwise, and no try's `who`, `account`,
-`error` or `rest`. A missing route
+`error` or `rest`. Its 200 and
+404 carry the id back in `X-Magpie-Route` (`RouteAnswered`): a magpie before
+v0.1.7293 takes `id` but not `redact`, so `magpie route` prints nothing of an
+answer without it: it says the running gateway is older, or, of something
+else on the port, that it can't tell. A missing route
 is 404 and no id 400, which an older magpie also answers (it asks for a
 session), so the page says the remote no longer has it or is too old; a
 403, 401 or unreachable remote says what the provider's quota cards say.
