@@ -52,7 +52,7 @@ func kdialogPath(defPath string) string {
 	return defPath
 }
 
-// desktopDialogs is the one dialog that is open, any page's: a page can't
+// desktopDialogs is the one dialog or popup menu that is open, any page's: a page can't
 // cover the screen with them, and none lies over a question of the shell's.
 var desktopDialogs struct {
 	mu    sync.Mutex
@@ -66,7 +66,7 @@ func openDesktopDialog(ctx context.Context) (dctx context.Context, done func(), 
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.close != nil {
-		return nil, nil, "a dialog is open already"
+		return nil, nil, "a dialog or a menu is open already"
 	}
 	// under the lock closeDesktopDialog takes after a question is up: this
 	// one sees the question, or that one sees the dialog

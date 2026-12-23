@@ -3,6 +3,7 @@
 package gui
 
 import (
+	"context"
 	"maps"
 	"strings"
 	"sync"
@@ -400,7 +401,7 @@ func (a *wailsArtifactWindow) SetApplicationMenuWithSink(handleID string, items 
 }
 
 func (a *wailsArtifactWindow) PopupMenu(items []map[string]any) {
-	_ = nativePopupMenu("", items, nil)
+	_ = nativePopupMenu(context.Background(), "", items, nil)
 }
 
 func (a *wailsArtifactWindow) SetDockBadge(badge string) {
@@ -591,8 +592,8 @@ func (d *wailsDesktopHost) RemoveTray(artID string) {
 	}
 }
 
-func (d *wailsDesktopHost) PopupMenu(_ string, handleID string, items []map[string]any, emit gateway.DesktopEventSink) error {
-	return nativePopupMenu(handleID, items, emit)
+func (d *wailsDesktopHost) PopupMenu(ctx context.Context, _, handleID string, items []map[string]any, emit gateway.DesktopEventSink) error {
+	return nativePopupMenu(ctx, handleID, items, emit)
 }
 
 func (h *host) installArtifactDesktopHost() {

@@ -190,7 +190,15 @@ static void mpDesktopSetDockIcon(const void *bytes, int length) {
 }
 @end
 
-static int mpDesktopPopupMenu(const char *jsonStr) {
+// the popup menu that is open, and which one it is
+static NSMenu *mpOpenMenu = nil;
+static uint32_t mpOpenMenuID = 0;
+
+static void mpDesktopClosePopupMenu(uint32_t menuID) {
+	if (mpOpenMenu != nil && mpOpenMenuID == menuID) [mpOpenMenu cancelTracking];
+}
+
+static int mpDesktopPopupMenu(uint32_t menuID, const char *jsonStr) {
 	if (!jsonStr) return -1;
 	@autoreleasepool {
 		NSData *d = [NSData dataWithBytes:jsonStr length:strlen(jsonStr)];
@@ -234,7 +242,10 @@ static int mpDesktopPopupMenu(const char *jsonStr) {
 		weakBuild = build;
 
 		NSMenu *root = build((NSArray *)parsed);
+		mpOpenMenu = root;
+		mpOpenMenuID = menuID;
 		[root popUpMenuPositioningItem:nil atLocation:[NSEvent mouseLocation] inView:nil];
+		mpOpenMenu = nil;
 		int result = (int)target->picked;
 		[target release];
 		return result;
@@ -281,7 +292,9 @@ static void mpUnregisterHotKey(void *ref) {
 import "C"
 
 import (
+	"context"
 	"encoding/json"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -393,7 +406,9 @@ func nativeSetDockIcon(pngBytes []byte) error {
 	return nil
 }
 
-func nativePopupMenu(handleID string, items []map[string]any, emit gateway.DesktopEventSink) error {
+var popupMenuID atomic.Uint32
+
+func nativePopupMenu(ctx context.Context, handleID string, items []map[string]any, emit gateway.DesktopEventSink) error {
 	var clickIDs []string
 	var annotate func(list []map[string]any) []map[string]any
 	annotate = func(list []map[string]any) []map[string]any {
@@ -433,11 +448,20 @@ func nativePopupMenu(handleID string, items []map[string]any, emit gateway.Deskt
 	if err != nil {
 		return err
 	}
-	var picked int
+	picked := -1
+	id := popupMenuID.Add(1)
+	// the run loop goes on turning while a menu is open, so this reaches it
+	stop := context.AfterFunc(ctx, func() {
+		application.InvokeAsync(func() { C.mpDesktopClosePopupMenu(C.uint32_t(id)) })
+	})
+	defer stop()
 	application.InvokeSync(func() {
+		if ctx.Err() != nil {
+			return
+		}
 		cs := C.CString(string(payload))
 		defer C.free(unsafe.Pointer(cs))
-		picked = int(C.mpDesktopPopupMenu(cs))
+		picked = int(C.mpDesktopPopupMenu(C.uint32_t(id), cs))
 	})
 	if picked >= 0 && picked < len(clickIDs) && emit != nil {
 		emit(handleID, "click", map[string]any{"item": clickIDs[picked]})

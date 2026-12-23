@@ -454,7 +454,12 @@ Declaring:
   deleted or a minute after its last tab closes, and commands and shortcuts
   when the tier that gave them is taken back, by this magpie or another
   (`watch` in `artifacts_desktop_kept.go`). There is one Dock: a page takes
-  off it only what it put there. A global shortcut has Command, Control or
+  off it only what it put there. What any page may have the system
+  draw is bounded and paced (`artifacts_desktop_bounds.go`): a menu's items,
+  depth and labels, the tray's texts, the badge, how often a menu opens or a
+  notification shows. `Menu.popup` has the one dialog's place, so a question
+  of the shell's closes it. On Windows the
+  menu likely never opens (#11287). A global shortcut has Command, Control or
   Option, or is a function key (`parseMacAccelerator`): with plain keys a page
   would read what is typed in every app. In Magpie's Wails v3 desktop build
   (`internal/gui/artifact_desktop.go`), `install.request()` opens a real

@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"os/exec"
@@ -133,9 +134,9 @@ type fakeDesktopBridge struct {
 	trayRemoved bool
 	popupHandle string
 	popupItems  []map[string]any
-	popupEmit   DesktopEventSink
-	registering func() // as a shortcut is being registered
-	showing     func() // as a tray icon is being shown
+	popping     func(ctx context.Context) // while a popup menu is open
+	registering func()                    // as a shortcut is being registered
+	showing     func()                    // as a tray icon is being shown
 }
 
 func (f *fakeDesktopBridge) AllDisplays() []map[string]any {
@@ -212,10 +213,15 @@ func (f *fakeDesktopBridge) RemoveTray(_ string) {
 	defer f.mu.Unlock()
 	f.trayRemoved = true
 }
-func (f *fakeDesktopBridge) PopupMenu(_ string, handleID string, items []map[string]any, emit DesktopEventSink) error {
+func (f *fakeDesktopBridge) PopupMenu(ctx context.Context, _, handleID string, items []map[string]any, emit DesktopEventSink) error {
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.popupHandle, f.popupItems, f.popupEmit = handleID, items, emit
+	f.popupHandle, f.popupItems = handleID, items
+	open := f.popping
+	f.mu.Unlock()
+	if open != nil {
+		open(ctx)
+	}
+	emit(handleID, "click", map[string]any{"item": "c2"})
 	return nil
 }
 
@@ -345,8 +351,16 @@ func TestDesktopHostBridgeDelegationAndCallbacks(t *testing.T) {
 	if code, _ := call("Menu", "popup", "pop-1", []any{map[string]any{"label": "Copy", "click": "c2"}}); code != "" {
 		t.Fatalf("Menu.popup failed: %s", code)
 	}
-	if bridge.popupEmit == nil || bridge.popupHandle != "pop-1" {
+	if bridge.popupHandle != "pop-1" {
 		t.Fatal("expected bridge popup menu call")
+	}
+	select {
+	case ev := <-evCh:
+		if ev.ID != "pop-1" || ev.Event != "click" {
+			t.Fatalf("unexpected popup menu event: %#v", ev)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for popup menu SSE event")
 	}
 
 	// Tray set & click

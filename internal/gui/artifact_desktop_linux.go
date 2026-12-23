@@ -82,7 +82,7 @@ func nativeSetDockBadge(badge string) error {
 }
 
 // nativePopupMenu displays a desktop menu using zenity --list when available.
-func nativePopupMenu(handleID string, items []map[string]any, sink gateway.DesktopEventSink) error {
+func nativePopupMenu(ctx context.Context, handleID string, items []map[string]any, sink gateway.DesktopEventSink) error {
 	bin, err := proc.LookPath("zenity")
 	if err != nil || len(items) == 0 {
 		return nil
@@ -105,24 +105,22 @@ func nativePopupMenu(handleID string, items []map[string]any, sink gateway.Deskt
 	if len(choices) == 0 {
 		return nil
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer cancel()
-		labels := make([]string, len(choices))
-		for i, c := range choices {
-			labels[i] = c.label
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	labels := make([]string, len(choices))
+	for i, c := range choices {
+		labels[i] = c.label
+	}
+	out, err := proc.CommandContext(ctx, bin, zenityMenuArgs(labels)...).Output()
+	if err != nil || sink == nil {
+		return nil
+	}
+	picked := strings.TrimSpace(string(out))
+	for _, c := range choices {
+		if c.label == picked && c.clickID != "" {
+			sink(handleID, "click", map[string]any{"item": c.clickID})
+			break
 		}
-		out, err := proc.CommandContext(ctx, bin, zenityMenuArgs(labels)...).Output()
-		if err != nil || sink == nil {
-			return
-		}
-		picked := strings.TrimSpace(string(out))
-		for _, c := range choices {
-			if c.label == picked && c.clickID != "" {
-				sink(handleID, "click", c.clickID)
-				return
-			}
-		}
-	}()
+	}
 	return nil
 }

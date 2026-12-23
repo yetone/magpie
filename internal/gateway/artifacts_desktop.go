@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -77,7 +78,8 @@ type DesktopHostBridge interface {
 	SetDockIcon(icon string) error
 	SetTray(artID, handleID string, opts map[string]any, emit DesktopEventSink) error
 	RemoveTray(artID string)
-	PopupMenu(artID, handleID string, items []map[string]any, emit DesktopEventSink) error
+	// PopupMenu returns once the menu is closed, which ctx's end does.
+	PopupMenu(ctx context.Context, artID, handleID string, items []map[string]any, emit DesktopEventSink) error
 }
 
 // DesktopWindowOpener opens a native standalone desktop window for artifact id
@@ -364,6 +366,10 @@ func (s *Server) artifactDesktop(w http.ResponseWriter, r *http.Request) {
 		opts := argMap(c.Args, 0)
 		title, _ := opts["title"].(string)
 		msg, _ := opts["body"].(string)
+		if !desktopNotifyPace.take(time.Now()) {
+			writeJSON(w, http.StatusOK, desktopErr("EBUSY", "too many notifications: show the next one later"))
+			return
+		}
 		st.mu.Lock()
 		ctrl := st.ctrl
 		st.mu.Unlock()
@@ -384,7 +390,7 @@ func (s *Server) artifactDesktop(w http.ResponseWriter, r *http.Request) {
 	case "globalShortcut":
 		writeJSON(w, http.StatusOK, handleDesktopShortcuts(st, c.Method, c.Args))
 	case "Menu":
-		writeJSON(w, http.StatusOK, handleDesktopMenu(st, c.Method, c.Args))
+		writeJSON(w, http.StatusOK, handleDesktopMenu(r.Context(), st, c.Method, c.Args))
 	case "app":
 		writeJSON(w, http.StatusOK, handleDesktopApp(st, c.Method, c.Args))
 	case "tray":
@@ -789,7 +795,7 @@ func handleDesktopShortcuts(st *desktopState, method string, args []any) map[str
 	}
 }
 
-func handleDesktopMenu(st *desktopState, method string, args []any) map[string]any {
+func handleDesktopMenu(ctx context.Context, st *desktopState, method string, args []any) map[string]any {
 	st.mu.Lock()
 	ctrl := st.ctrl
 	if method == "setApplicationMenu" {
@@ -802,7 +808,7 @@ func handleDesktopMenu(st *desktopState, method string, args []any) map[string]a
 		handleID := argStr(args, 0)
 		var items []map[string]any
 		if argAny(args, 0) != nil {
-			items = argItems(args, 1)
+			items = desktopMenu(argAny(args, 1))
 		}
 		if ext, ok := ctrl.(DesktopWindowExtras); ok {
 			_ = ext.SetApplicationMenuWithSink(handleID, items, st.sink())
@@ -811,15 +817,34 @@ func handleDesktopMenu(st *desktopState, method string, args []any) map[string]a
 		}
 		return desktopOK(true)
 	case "popup":
-		if desktopAsked() {
-			return desktopErr("EBUSY", desktopAsking)
+		items := desktopMenu(argAny(args, 1))
+		// a dialog's place: a question of the shell's closes it, for it
+		// holds the app's main thread
+		mctx, done, busy := openDesktopDialog(ctx)
+		if busy != "" {
+			return desktopErr("EBUSY", busy)
 		}
-		handleID := argStr(args, 0)
-		items := argItems(args, 1)
+		if len(items) == 0 {
+			done()
+			return desktopOK(true)
+		}
+		if !desktopMenuPace.take(time.Now()) {
+			done()
+			return desktopErr("EBUSY", "too many menus: open the next one later")
+		}
+		// said once the menu's place is free: the page may open a dialog then
+		var said []func()
+		say := func(id, event string, payload any) {
+			said = append(said, func() { st.sink()(id, event, payload) })
+		}
 		if bridge != nil {
-			_ = bridge.PopupMenu(st.artID, handleID, items, st.sink())
+			_ = bridge.PopupMenu(mctx, st.artID, argStr(args, 0), items, say)
 		} else if ctrl != nil {
 			ctrl.PopupMenu(items)
+		}
+		done()
+		for _, f := range said {
+			f()
 		}
 		return desktopOK(true)
 	default:
@@ -830,7 +855,7 @@ func handleDesktopMenu(st *desktopState, method string, args []any) map[string]a
 func handleDesktopApp(st *desktopState, method string, args []any) map[string]any {
 	switch method {
 	case "setDockBadge":
-		st.setDock(&desktopDock.badge, argStr(args, 0))
+		st.setDock(&desktopDock.badge, desktopText(argStr(args, 0), desktopBadgeMax))
 		return desktopOK(true)
 	case "setDockIcon":
 		st.setDock(&desktopDock.icon, argStr(args, 0))
@@ -843,7 +868,7 @@ func handleDesktopApp(st *desktopState, method string, args []any) map[string]an
 func handleDesktopTray(st *desktopState, method string, args []any) map[string]any {
 	switch method {
 	case "set":
-		handleID, opts := argStr(args, 0), argMap(args, 1)
+		handleID, opts := argStr(args, 0), desktopTray(argMap(args, 1))
 		st.mu.Lock()
 		st.tray = true
 		st.look()

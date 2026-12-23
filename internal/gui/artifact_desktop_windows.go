@@ -3,6 +3,7 @@
 package gui
 
 import (
+	"context"
 	"runtime"
 	"strings"
 	"sync"
@@ -195,11 +196,13 @@ func buildWinPopupMenu(items []map[string]any, nextID *uint32, idMap map[uint32]
 	return hmenu
 }
 
-func nativePopupMenu(handleID string, items []map[string]any, sink gateway.DesktopEventSink) error {
+func nativePopupMenu(ctx context.Context, handleID string, items []map[string]any, sink gateway.DesktopEventSink) error {
 	if len(items) == 0 {
 		return nil
 	}
+	picked := make(chan string, 1)
 	go func() {
+		defer close(picked)
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
 		var nextID uint32 = 100
@@ -216,12 +219,17 @@ func nativePopupMenu(handleID string, items []map[string]any, sink gateway.Deskt
 			_, _, _ = deskProcSetForegroundWindow.Call(hwnd)
 		}
 		chosen, _, _ := deskProcTrackPopupMenuEx.Call(hmenu, winTPMReturnCmd|winTPMNonotify, uintptr(pt.X), uintptr(pt.Y), hwnd, 0)
-		if chosen != 0 && sink != nil {
-			if clickID, ok := idMap[uint32(chosen)]; ok {
-				sink(handleID, "click", clickID)
-			}
+		if clickID := idMap[uint32(chosen)]; clickID != "" {
+			picked <- clickID
 		}
 	}()
+	select {
+	case clickID := <-picked:
+		if clickID != "" && sink != nil {
+			sink(handleID, "click", map[string]any{"item": clickID})
+		}
+	case <-ctx.Done():
+	}
 	return nil
 }
 

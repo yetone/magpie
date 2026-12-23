@@ -41,6 +41,11 @@ func deskPage(t *testing.T) (id, project string, call func(module, method string
 	}
 	// nothing of the page's goes on into the next test
 	t.Cleanup(func() { desktopStateOf(a.ID, nil).end() })
+	for _, p := range []*desktopPace{desktopMenuPace, desktopNotifyPace} {
+		p.mu.Lock()
+		p.owed = time.Time{}
+		p.mu.Unlock()
+	}
 	h := New().Handler()
 	return a.ID, project, func(module, method string, args ...any) (string, any) {
 		t.Helper()
