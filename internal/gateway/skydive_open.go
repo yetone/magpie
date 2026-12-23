@@ -160,7 +160,7 @@ func (t *skydiveTry) open(at skyrelay.Options) error {
 		return skydiveMember(v, "sdp", func([]byte) ([]byte, error) { return json.Marshal(sdp) })
 	})
 	if err == nil && t.mask != nil {
-		offer, err = skydiveMember(offer, "session", t.maskSession)
+		offer, err = t.maskOffer(offer)
 	}
 	if err != nil {
 		b.Close()
@@ -270,7 +270,7 @@ func (t *skydiveTry) maskMessage(msg []byte) ([]byte, error) {
 	if !json.Valid(msg) {
 		return nil, errors.New("magpie can't read this message to mask it, so it wasn't sent")
 	}
-	out, hits, err := maskJSONHits(t.mctx, t.mask, msg)
+	out, hits, err := t.maskWords(msg)
 	if err != nil {
 		return nil, err
 	}
@@ -278,27 +278,67 @@ func (t *skydiveTry) maskMessage(msg []byte) ([]byte, error) {
 	return out, nil
 }
 
-// maskSession is an offer's session with what the user wrote in it masked:
-// all but the names of the session's kind and its model, and the list of
-// what the computer can do.
-func (t *skydiveTry) maskSession(session []byte) ([]byte, error) {
-	ms := bodyMembers(session)
+// maskWords is v, a JSON value of any kind, masked. The masker takes what
+// it is given for a request to a model, whose own "text", "tools" or
+// "reasoning", when an object, is a setting that goes as written. Nothing
+// here is one, so v is given it further in, as the text of a message is,
+// whatever it is called: a context that was an object, not a string, went
+// to ChatGPT with the user's secrets in it.
+func (t *skydiveTry) maskWords(v []byte) ([]byte, maskHits, error) {
+	const before, after = `{"said":{"text":`, `}}`
+	out, hits, err := maskJSONHits(t.mctx, t.mask, slices.Concat([]byte(before), v, []byte(after)))
+	if err != nil {
+		return nil, maskHits{}, err
+	}
+	if hits.n == 0 {
+		return v, hits, nil
+	}
+	for range 2 {
+		in := bodyMembers(out)
+		if len(in) != 1 {
+			return nil, maskHits{}, errors.New("magpie couldn't mask this session, so it wasn't sent to ChatGPT")
+		}
+		out = in[0].val
+	}
+	return out, hits, nil
+}
+
+// maskOffer is an offer, its description the gateway's own by now, with
+// what the user wrote in it masked: all of its session but the names of
+// its kind and its model, and the list of what the computer can do, and
+// whatever else is beside the session or the description, since that goes
+// to ChatGPT as well.
+func (t *skydiveTry) maskOffer(offer []byte) ([]byte, error) {
+	offer, err := skydiveMember(offer, "session", func(v []byte) ([]byte, error) {
+		return t.maskBut(v, "type", "model", "computer")
+	})
+	if err != nil {
+		return nil, err
+	}
+	offer, err = skydiveMember(offer, "transport", func(v []byte) ([]byte, error) {
+		return t.maskBut(v, "type", "sdp")
+	})
+	if err != nil {
+		return nil, err
+	}
+	return t.maskBut(offer, "session", "transport")
+}
+
+// maskBut is obj, an object of an offer's, with each member masked but
+// those called one of plain.
+func (t *skydiveTry) maskBut(obj []byte, plain ...string) ([]byte, error) {
+	ms := bodyMembers(obj)
 	var all maskHits
 	for i, m := range ms {
-		switch string(m.key) {
-		case `"type"`, `"model"`, `"computer"`:
+		var key string
+		if json.Unmarshal(m.key, &key) == nil && slices.Contains(plain, key) {
 			continue
 		}
-		// as the text of a message is, whatever it is called here
-		out, hits, err := maskJSONHits(t.mctx, t.mask, objectOf([]bodyMember{{[]byte(`"text"`), m.val}}))
+		out, hits, err := t.maskWords(m.val)
 		if err != nil {
 			return nil, err
 		}
-		got := bodyMembers(out)
-		if len(got) != 1 {
-			return nil, errors.New("magpie couldn't mask this session, so ChatGPT wasn't asked")
-		}
-		ms[i].val = got[0].val
+		ms[i].val = out
 		all.add(hits)
 	}
 	out := objectOf(ms)

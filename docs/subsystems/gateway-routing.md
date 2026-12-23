@@ -6285,8 +6285,9 @@ account, the masking and the key's limits is of ChatGPT's. What follows:
   asks no account. Each session has sockets of its own, and one that names
   another model costs its sender nothing (`TestSkydiveSessionsAtOnce`).
 - The user's own masking covers the words: the offer's `session` but for its
-  `type`, `model` and `computer` (`maskSession`), and each message the client
-  sends as it goes on (`maskMessage`). What ChatGPT says has the values back,
+  `type`, `model` and `computer`, whatever else the offer has beside its
+  description (`maskOffer`), and each message the client sends as it goes on
+  (`maskMessage`). What ChatGPT says has the values back,
   so a masked address is typed as the user wrote it. The results of the
   model's commands go unmasked, since they come many times a second and have
   no words in them: `skydivePlain` takes one only if it has nothing but the

@@ -317,9 +317,31 @@ func TestSkydiveMasked(t *testing.T) {
 	}
 	far, seen := skydiveChatGPT(t, nil)
 	client, offer := skydiveOffered(t, "my key is "+skydiveSecret)
+	// what is beside the session and the description goes to ChatGPT too
+	for old, with := range map[string]string{
+		`"extra":[1.50]`:  `"extra":[1.50], "note":{"said":["` + skydiveSecret + ` here"]}`,
+		`"type":"webrtc"`: `"type":"webrtc","hint":"` + skydiveSecret + `"`,
+		// an object in the session, as well as its string
+		`"computer":{`: `"about":{"notes":["` + skydiveSecret + ` too"]}, "computer":{`,
+	} {
+		if strings.Count(offer, old) != 1 {
+			t.Fatalf("the offer has no %s", old)
+		}
+		offer = strings.Replace(offer, old, with, 1)
+	}
 	w := skydivePost(s, offer, nil)
 	skydiveJoin(t, client, far, w)
-	asked := gjson.Get(seen()[0].body, "session")
+	whole := gjson.Parse(seen()[0].body)
+	if note := whole.Get("note.said.0").Str; strings.Contains(whole.Raw, skydiveSecret) || !strings.HasSuffix(note, " here") || whole.Get("transport.hint").Str == "" {
+		t.Errorf("ChatGPT was asked with the note %q and the hint %s", note, whole.Get("transport.hint").Raw)
+	}
+	if whole.Get("extra").Raw != "[1.50]" || whole.Get("transport.type").Str != "webrtc" || !strings.HasPrefix(whole.Get("transport.sdp").Str, "v=0") {
+		t.Errorf("masking changed what has nothing in it: %s", whole.Get("extra").Raw)
+	}
+	asked := whole.Get("session")
+	if about := asked.Get("about.notes.0").Str; !strings.HasSuffix(about, " too") {
+		t.Errorf("ChatGPT was asked with the notes %q", about)
+	}
 	if c := gjson.Get(w.Body.String(), "session.context").Str; c != "my key is "+skydiveSecret {
 		t.Errorf("the client was answered with %q", c)
 	}
@@ -347,6 +369,12 @@ func TestSkydiveMasked(t *testing.T) {
 		t.Errorf("ChatGPT was told %s", got)
 	}
 
+	// nor is one of its fields a setting, called as a request's are
+	client.send(t, `{"type":"input.text.append","text":{"value":"`+skydiveSecret+`"},"reasoning":{"why":"`+skydiveSecret+`"}}`)
+	if got := far.hears(t); strings.Contains(got, skydiveSecret) || gjson.Get(got, "text.value").Str == "" || gjson.Get(got, "reasoning.why").Str == "" {
+		t.Errorf("ChatGPT was told %s", got)
+	}
+
 	client.send(t, "not JSON "+skydiveSecret)
 	if got := client.hears(t); gjson.Get(got, "type").Str != "error" || gjson.Get(got, "error.code").Str != "held_back" || gjson.Get(got, "error.message").Str == "" {
 		t.Errorf("the client was told %s", got)
@@ -369,8 +397,8 @@ func TestSkydiveMasked(t *testing.T) {
 			n++
 		}
 	}
-	if n != 3 {
-		t.Errorf("%d records of what was masked, want 3", n)
+	if n != 6 { // the session, the hint, the note and three messages
+		t.Errorf("%d records of what was masked, want 6", n)
 	}
 }
 
