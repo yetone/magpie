@@ -31,8 +31,23 @@ import (
 // plugin is asked about. A plugin in magpie's own folder (npm, git) is
 // read as before.
 
-// pathWait is how long a read of a path plugin is waited for.
-var pathWait = time.Second
+// pathWait is how long a read of a path plugin is waited for, a second
+// unless a test of the wait sets it.
+var pathWait time.Duration
+
+// waitForPath is pathWait as it is now. A test binary waits far longer: its
+// plugins are the repo's own, and a machine busy with other suites took over
+// a second to read one, so a sign-in test found no plugin (#3100's
+// TestSignInDoneOnceTheAccountIsBack, TestPluginSignInGoesThroughItsProxy).
+func waitForPath() time.Duration {
+	switch {
+	case pathWait > 0:
+		return pathWait
+	case os.Getenv(testSandbox) != "":
+		return time.Minute
+	}
+	return time.Second
+}
 
 // ErrPathHeld is a path plugin's read that hasn't come back, with no
 // answer from before to give: what the plugin has is unknown.
@@ -76,7 +91,7 @@ func onPath[T any](target, key string, read func() (T, error)) (T, error) {
 		if g.busy == nil {
 			return startRead(g, target, key, read)
 		}
-		busy, left := g.busy, pathWait-time.Since(g.started)
+		busy, left := g.busy, waitForPath()-time.Since(g.started)
 		if left <= 0 {
 			defer pathGates.Unlock()
 			return lastAnswer[T](g, target, key)
@@ -115,7 +130,7 @@ func startRead[T any](g *pathGate, target, key string, read func() (T, error)) (
 		pathGates.Unlock()
 	}()
 	pathGates.Unlock()
-	t := time.NewTimer(pathWait)
+	t := time.NewTimer(waitForPath())
 	defer t.Stop()
 	select {
 	case <-done:
@@ -152,7 +167,7 @@ func Held(target string) string {
 	pathGates.Lock()
 	defer pathGates.Unlock()
 	g := pathGates.m[target]
-	if g == nil || g.busy == nil || time.Since(g.started) < pathWait {
+	if g == nil || g.busy == nil || time.Since(g.started) < waitForPath() {
 		return ""
 	}
 	return heldWhy(target)
