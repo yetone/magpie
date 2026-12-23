@@ -2228,6 +2228,13 @@ there before the row; in the row they have as much room either side, give or
 take the header's padding against the gap before the buttons; Chromium and
 WebKit, in English and Chinese, with `/api/plugins` faked.
 
+`header-fewer-tabs.test.cjs` leaves three pages out of a Windows window 826px
+wide from Settings' own menu (煮酒 on Discord): the header is fitted again, so
+the six tabs left stand in the middle, and all of them back stand as they
+did; and at each width from 1000 to 560 tabs left out or put back, a
+plugin's page's among them, stand as a fresh fit stands them; Windows and
+Linux, Chromium and WebKit, in English and Chinese.
+
 `library-row-open-scroll.test.cjs` opens the Default set of Library →
 Instructions, wheels down to the foot of the agents' list and clicks an
 agent's row open and shut (emo172, #458): the Library draws its whole page

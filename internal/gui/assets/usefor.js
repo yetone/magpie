@@ -267,7 +267,6 @@ self.useForSet = function (s) {
   }
   if (mode !== "window") return;
   navHides();
-  if (!sideNav()) slide($("#nav"), "nav");
   navSubsAt = "";
   navSubs();
   useForDrawn();
