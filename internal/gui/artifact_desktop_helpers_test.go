@@ -1,0 +1,66 @@
+package gui
+
+import "testing"
+
+func TestComputeWindowPlacement(t *testing.T) {
+	wa := desktopRect{X: 100, Y: 50, Width: 1600, Height: 900}
+	cases := []struct {
+		pos  string
+		x, y int
+	}{
+		{"center", 100 + 400, 50 + 150},
+		{"top-left", 100 + 16, 50 + 16},
+		{"top-right", 100 + 1600 - 800 - 16, 50 + 16},
+		{"bottom-left", 100 + 16, 50 + 900 - 600 - 16},
+		{"bottom-right", 100 + 1600 - 800 - 16, 50 + 900 - 600 - 16},
+		{"top", 100 + 400, 50 + 16},
+		{"bottom", 100 + 400, 50 + 900 - 600 - 16},
+		{"left", 100 + 16, 50 + 150},
+		{"right", 100 + 1600 - 800 - 16, 50 + 150},
+	}
+	for _, tc := range cases {
+		x, y := computeWindowPlacement(tc.pos, wa, 800, 600)
+		if x != tc.x || y != tc.y {
+			t.Errorf("place(%q) = (%d,%d), want (%d,%d)", tc.pos, x, y, tc.x, tc.y)
+		}
+	}
+}
+
+func TestParseHexColor(t *testing.T) {
+	if r, g, b, a, ok := parseHexColor("#f0a"); !ok || r != 255 || g != 0 || b != 170 || a != 255 {
+		t.Fatalf("short hex failed: %d %d %d %d %v", r, g, b, a, ok)
+	}
+	if r, g, b, a, ok := parseHexColor("#11223380"); !ok || r != 0x11 || g != 0x22 || b != 0x33 || a != 0x80 {
+		t.Fatalf("8-digit hex failed: %d %d %d %d %v", r, g, b, a, ok)
+	}
+	if _, _, _, a, ok := parseHexColor("transparent"); !ok || a != 0 {
+		t.Fatalf("transparent failed: %d %v", a, ok)
+	}
+	if _, _, _, _, ok := parseHexColor("#zzzzzz"); ok {
+		t.Fatal("expected invalid hex to fail")
+	}
+}
+
+func TestDecodeDesktopIcon(t *testing.T) {
+	b, ok := decodeDesktopIcon("data:image/png;base64,aGVsbG8=")
+	if !ok || string(b) != "hello" {
+		t.Fatalf("data url decode failed: %q %v", b, ok)
+	}
+	if _, ok := decodeDesktopIcon("not-base64!!!"); ok {
+		t.Fatal("expected invalid base64 to fail")
+	}
+}
+
+func TestParseMacAccelerator(t *testing.T) {
+	code, mods, ok := parseMacAccelerator("CommandOrControl+Shift+K")
+	if !ok || code != 40 || mods != (carbonCmdKey|carbonShiftKey) {
+		t.Fatalf("CommandOrControl+Shift+K -> code=%d mods=%d ok=%v", code, mods, ok)
+	}
+	code, mods, ok = parseMacAccelerator("Ctrl+Option+Space")
+	if !ok || code != 49 || mods != (carbonControlKey|carbonOptionKey) {
+		t.Fatalf("Ctrl+Option+Space -> code=%d mods=%d ok=%v", code, mods, ok)
+	}
+	if _, _, ok := parseMacAccelerator("Command+NonexistentKey"); ok {
+		t.Fatal("expected invalid key to fail")
+	}
+}

@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,9 +30,10 @@ const (
 var desktopWatchEvery, desktopAlone = 5 * time.Second, time.Minute
 
 type desktopProc struct {
-	stdin io.WriteCloser
-	tree  *proc.Tree // nil until it has started
-	ended bool       // killed, maybe before it started
+	stdin     io.WriteCloser
+	ptyMaster *os.File   // non-nil when backed by a real OS pseudo-terminal
+	tree      *proc.Tree // nil until it has started
+	ended     bool       // killed, maybe before it started
 }
 
 // hold keeps a place for a command under key, or answers why it can't.
@@ -53,12 +56,15 @@ func (st *desktopState) hold(key string) (*desktopProc, map[string]any) {
 }
 
 // started has dp be tree, ended at once when dp was killed meanwhile.
-func (st *desktopState) started(dp *desktopProc, tree *proc.Tree, stdin io.WriteCloser) {
+func (st *desktopState) started(dp *desktopProc, tree *proc.Tree, stdin io.WriteCloser, ptyMaster *os.File) {
 	st.mu.Lock()
-	dp.tree, dp.stdin = tree, stdin
+	dp.tree, dp.stdin, dp.ptyMaster = tree, stdin, ptyMaster
 	ended := dp.ended
 	st.mu.Unlock()
 	if ended {
+		if ptyMaster != nil {
+			_ = ptyMaster.Close()
+		}
 		tree.Kill()
 	}
 }
@@ -72,16 +78,24 @@ func (st *desktopState) drop(key string) {
 // kill ends the command at key, or every one with key "".
 func (st *desktopState) kill(key string) {
 	var trees []*proc.Tree
+	var masters []*os.File
 	st.mu.Lock()
 	for k, dp := range st.procs {
 		if key == "" || k == key {
 			dp.ended = true
+			if dp.ptyMaster != nil {
+				masters = append(masters, dp.ptyMaster)
+				dp.ptyMaster = nil
+			}
 			if dp.tree != nil {
 				trees = append(trees, dp.tree)
 			}
 		}
 	}
 	st.mu.Unlock()
+	for _, m := range masters {
+		_ = m.Close()
+	}
 	for _, t := range trees {
 		t.Kill()
 	}
@@ -159,8 +173,60 @@ func argAny(args []any, i int) any {
 	return args[i]
 }
 
+func argInt(args []any, i, def int) int {
+	if i >= len(args) || args[i] == nil {
+		return def
+	}
+	switch v := args[i].(type) {
+	case float64:
+		return int(v)
+	case int:
+		return v
+	default:
+		return def
+	}
+}
+
+func desktopProcEnv(opts map[string]any, pty bool, cols, rows int) []string {
+	var extra map[string]any
+	if opts != nil {
+		extra, _ = opts["env"].(map[string]any)
+	}
+	if !pty && len(extra) == 0 {
+		return nil
+	}
+	env := append([]string{}, os.Environ()...)
+	hasTerm := false
+	for _, e := range env {
+		if strings.HasPrefix(e, "TERM=") {
+			hasTerm = true
+			break
+		}
+	}
+	if pty {
+		if !hasTerm {
+			env = append(env, "TERM=xterm-256color")
+		}
+		env = append(env, "COLUMNS="+strconv.Itoa(cols), "LINES="+strconv.Itoa(rows))
+	}
+	added := 0
+	for k, v := range extra {
+		if added >= 64 {
+			break
+		}
+		vs, ok := v.(string)
+		if !ok || k == "" || len(k) > 128 || len(vs) > 4096 || strings.ContainsAny(k, "=\x00") || strings.ContainsRune(vs, 0) {
+			continue
+		}
+		env = append(env, k+"="+vs)
+		added++
+	}
+	return env
+}
+
 // spawn starts the page's command under its id: childProcess's, whose
-// stdout and stderr come apart, or pty's, whose output is one stream.
+// stdout and stderr come apart, or pty's, backed by a real OS PTY on Unix
+// (falling back to a merged pipe where native PTY is unavailable).
 func (st *desktopState) spawn(args []any, pty bool) map[string]any {
 	id, bin := argStr(args, 0), argStr(args, 1)
 	if bin == "" && pty {
@@ -176,28 +242,93 @@ func (st *desktopState) spawn(args []any, pty bool) map[string]any {
 	if no != nil {
 		return no
 	}
-	cmd := proc.CommandContext(context.Background(), bin, desktopArgs(argAny(args, 2))...)
-	cmd.Dir, _ = argMap(args, 3)["cwd"].(string)
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		st.drop(id)
-		return desktopErr("EIO", err.Error())
+	opts := argMap(args, 3)
+	cols, rows := 80, 24
+	if opts != nil {
+		if c, ok := opts["cols"].(float64); ok && c >= 1 && c <= 500 {
+			cols = int(c)
+		}
+		if r, ok := opts["rows"].(float64); ok && r >= 1 && r <= 500 {
+			rows = int(r)
+		}
 	}
+	cmd := proc.CommandContext(context.Background(), bin, desktopArgs(argAny(args, 2))...)
+	if opts != nil {
+		cmd.Dir, _ = opts["cwd"].(string)
+	}
+	if env := desktopProcEnv(opts, pty, cols, rows); len(env) > 0 {
+		cmd.Env = env
+	}
+
+	var stdin io.WriteCloser
+	var ptyMaster *os.File
+	var ptySlave *os.File
 	if pty {
-		out := desktopOut{st, id, "data"}
-		cmd.Stdout, cmd.Stderr = out, out
-	} else {
-		cmd.Stdout, cmd.Stderr = desktopOut{st, id, "stdout"}, desktopOut{st, id, "stderr"}
+		if m, sl, perr := openDesktopPTY(cols, rows); perr == nil {
+			ptyMaster, ptySlave = m, sl
+			cmd.Stdin, cmd.Stdout, cmd.Stderr = sl, sl, sl
+			setDesktopPTYAttr(cmd)
+			stdin = m
+		}
+	}
+	if ptyMaster == nil {
+		var err error
+		stdin, err = cmd.StdinPipe()
+		if err != nil {
+			st.drop(id)
+			return desktopErr("EIO", err.Error())
+		}
+		if pty {
+			out := desktopOut{st, id, "data"}
+			cmd.Stdout, cmd.Stderr = out, out
+		} else {
+			cmd.Stdout, cmd.Stderr = desktopOut{st, id, "stdout"}, desktopOut{st, id, "stderr"}
+		}
 	}
 	tree, err := proc.StartTree(cmd)
+	if ptySlave != nil {
+		_ = ptySlave.Close()
+	}
 	if err != nil {
-		stdin.Close()
+		if ptyMaster != nil {
+			_ = ptyMaster.Close()
+		} else if stdin != nil {
+			_ = stdin.Close()
+		}
 		st.drop(id)
 		return desktopErr("ENOENT", err.Error())
 	}
-	st.started(dp, tree, stdin)
+	st.started(dp, tree, stdin, ptyMaster)
+	var readDone chan struct{}
+	if ptyMaster != nil {
+		readDone = make(chan struct{})
+		go func(m *os.File) {
+			defer close(readDone)
+			buf := make([]byte, 8192)
+			for {
+				n, rerr := m.Read(buf)
+				if n > 0 {
+					st.emit(desktopEvent{ID: id, Event: "data", Payload: string(buf[:n])})
+				}
+				if rerr != nil {
+					return
+				}
+			}
+		}(ptyMaster)
+	}
 	go func() {
 		err := tree.Wait()
+		// Give PTY reader a brief moment to drain buffered output before closing master.
+		if ptyMaster != nil {
+			select {
+			case <-readDone:
+			case <-time.After(150 * time.Millisecond):
+			}
+			_ = ptyMaster.Close()
+			if readDone != nil {
+				<-readDone
+			}
+		}
 		st.drop(id)
 		code := desktopExit(cmd.ProcessState.ExitCode(), err)
 		exit := map[string]any{"code": code, "signal": nil}
@@ -206,7 +337,7 @@ func (st *desktopState) spawn(args []any, pty bool) map[string]any {
 		}
 		st.emit(desktopEvent{ID: id, Event: "exit", Payload: exit})
 	}()
-	return desktopOK(map[string]any{"pid": cmd.Process.Pid})
+	return desktopOK(map[string]any{"pid": cmd.Process.Pid, "nativePty": ptyMaster != nil})
 }
 
 // desktopExit is a command's exit code. One whose output a child of its
@@ -248,7 +379,7 @@ func (st *desktopState) exec(ctx context.Context, args []any) map[string]any {
 	if err != nil {
 		return desktopErr("EIO", err.Error())
 	}
-	st.started(dp, tree, nil)
+	st.started(dp, tree, nil, nil)
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	stop := context.AfterFunc(ctx, tree.Kill)
@@ -304,6 +435,20 @@ func handleDesktopPTY(st *desktopState, method string, args []any) map[string]an
 	case "write", "kill":
 		return handleDesktopChildProcess(context.Background(), st, method, args)
 	case "resize":
+		id := argStr(args, 0)
+		cols := argInt(args, 1, 80)
+		rows := argInt(args, 2, 24)
+		st.mu.Lock()
+		var master *os.File
+		if dp := st.procs[id]; dp != nil {
+			master = dp.ptyMaster
+		}
+		st.mu.Unlock()
+		if master != nil {
+			if err := resizeDesktopPTY(master, cols, rows); err != nil {
+				return desktopErr("EIO", err.Error())
+			}
+		}
 		return desktopOK(true)
 	default:
 		return desktopErr("EINVAL", "unknown pty method "+method)

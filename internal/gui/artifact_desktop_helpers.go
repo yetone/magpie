@@ -1,0 +1,166 @@
+package gui
+
+import (
+	"encoding/base64"
+	"strconv"
+	"strings"
+)
+
+// Pure-Go desktop window geometry, color, icon, and accelerator helpers shared
+// across platforms and unit-tested independently of the native GUI host.
+
+type desktopRect struct {
+	X, Y, Width, Height int
+}
+
+// computeWindowPlacement returns the top-left (x, y) for a window of size
+// (winW, winH) placed at pos inside screen work area wa.
+func computeWindowPlacement(pos string, wa desktopRect, winW, winH int) (int, int) {
+	if winW <= 0 {
+		winW = 800
+	}
+	if winH <= 0 {
+		winH = 600
+	}
+	cx := wa.X + (wa.Width-winW)/2
+	cy := wa.Y + (wa.Height-winH)/2
+	const pad = 16
+	switch strings.ToLower(strings.TrimSpace(pos)) {
+	case "", "center", "centre":
+		return cx, cy
+	case "top-left", "topleft", "northwest":
+		return wa.X + pad, wa.Y + pad
+	case "top-right", "topright", "northeast":
+		return wa.X + wa.Width - winW - pad, wa.Y + pad
+	case "bottom-left", "bottomleft", "southwest":
+		return wa.X + pad, wa.Y + wa.Height - winH - pad
+	case "bottom-right", "bottomright", "southeast":
+		return wa.X + wa.Width - winW - pad, wa.Y + wa.Height - winH - pad
+	case "top", "north":
+		return cx, wa.Y + pad
+	case "bottom", "south":
+		return cx, wa.Y + wa.Height - winH - pad
+	case "left", "west":
+		return wa.X + pad, cy
+	case "right", "east":
+		return wa.X + wa.Width - winW - pad, cy
+	default:
+		return cx, cy
+	}
+}
+
+// parseHexColor parses "#RGB", "#RRGGBB", or "#RRGGBBAA" (also "transparent").
+func parseHexColor(s string) (r, g, b, a uint8, ok bool) {
+	s = strings.TrimSpace(strings.ToLower(s))
+	if s == "transparent" {
+		return 0, 0, 0, 0, true
+	}
+	s = strings.TrimPrefix(s, "#")
+	switch len(s) {
+	case 3:
+		rr, e1 := strconv.ParseUint(s[0:1]+s[0:1], 16, 8)
+		gg, e2 := strconv.ParseUint(s[1:2]+s[1:2], 16, 8)
+		bb, e3 := strconv.ParseUint(s[2:3]+s[2:3], 16, 8)
+		if e1 != nil || e2 != nil || e3 != nil {
+			return 0, 0, 0, 0, false
+		}
+		return uint8(rr), uint8(gg), uint8(bb), 255, true
+	case 6, 8:
+		rr, e1 := strconv.ParseUint(s[0:2], 16, 8)
+		gg, e2 := strconv.ParseUint(s[2:4], 16, 8)
+		bb, e3 := strconv.ParseUint(s[4:6], 16, 8)
+		aa := uint64(255)
+		var e4 error
+		if len(s) == 8 {
+			aa, e4 = strconv.ParseUint(s[6:8], 16, 8)
+		}
+		if e1 != nil || e2 != nil || e3 != nil || e4 != nil {
+			return 0, 0, 0, 0, false
+		}
+		return uint8(rr), uint8(gg), uint8(bb), uint8(aa), true
+	default:
+		return 0, 0, 0, 0, false
+	}
+}
+
+// decodeDesktopIcon decodes a data:image/...;base64,... URL or raw base64 PNG/icon
+// payload up to 2 MiB.
+func decodeDesktopIcon(raw string) ([]byte, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || len(raw) > 3<<20 {
+		return nil, false
+	}
+	if strings.HasPrefix(raw, "data:") {
+		idx := strings.Index(raw, ";base64,")
+		if idx < 0 {
+			return nil, false
+		}
+		raw = raw[idx+len(";base64,"):]
+	}
+	b, err := base64.StdEncoding.DecodeString(raw)
+	if err != nil || len(b) == 0 || len(b) > 2<<20 {
+		return nil, false
+	}
+	return b, true
+}
+
+// Carbon modifier masks (match <Carbon/Carbon.h> Events.h).
+const (
+	carbonCmdKey     uint32 = 1 << 8
+	carbonShiftKey   uint32 = 1 << 9
+	carbonOptionKey  uint32 = 1 << 11
+	carbonControlKey uint32 = 1 << 12
+)
+
+var macKeyCodes = map[string]uint32{
+	"a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9,
+	"b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17,
+	"1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24, "9": 25, "7": 26,
+	"-": 27, "8": 28, "0": 29, "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35,
+	"return": 36, "enter": 36, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42,
+	",": 43, "/": 44, "n": 45, "m": 46, ".": 47, "tab": 48, "space": 49, "`": 50,
+	"backspace": 51, "delete": 51, "escape": 53, "esc": 53,
+	"f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97,
+	"f7": 98, "f8": 100, "f9": 101, "f10": 109, "f11": 103, "f12": 111,
+	"left": 123, "right": 124, "down": 125, "up": 126,
+	"home": 115, "end": 119, "pageup": 116, "pagedown": 121,
+}
+
+// parseMacAccelerator parses an Electron/Claude shortcut string such as
+// "CommandOrControl+Shift+K" into a macOS Carbon virtual keycode and modifier mask.
+func parseMacAccelerator(accel string) (keyCode uint32, mods uint32, ok bool) {
+	parts := strings.Split(accel, "+")
+	if len(parts) == 0 {
+		return 0, 0, false
+	}
+	var keyPart string
+	for _, raw := range parts {
+		p := strings.ToLower(strings.TrimSpace(raw))
+		if p == "" {
+			continue
+		}
+		switch p {
+		case "cmd", "command", "commandorcontrol", "cmdorctrl", "meta", "super":
+			mods |= carbonCmdKey
+		case "ctrl", "control":
+			mods |= carbonControlKey
+		case "alt", "option", "opt":
+			mods |= carbonOptionKey
+		case "shift":
+			mods |= carbonShiftKey
+		default:
+			if keyPart != "" {
+				return 0, 0, false
+			}
+			keyPart = p
+		}
+	}
+	if keyPart == "" {
+		return 0, 0, false
+	}
+	code, found := macKeyCodes[keyPart]
+	if !found {
+		return 0, 0, false
+	}
+	return code, mods, true
+}
