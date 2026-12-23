@@ -183,25 +183,25 @@ func grokApp(home string) *Agent {
 	}
 	// setDefault names the route the App starts on, the key taken out for "".
 	// Magpie calls it only to put a route back, never to name itself.
-	setDefault := func(v string) error {
+	setDefault := func(file, v string) error {
 		if v == "" {
-			return edit.DelTOMLKey(path, "models", "default")
+			return edit.DelTOMLKey(file, "models", "default")
 		}
-		return edit.SetTOMLKey(path, "models", "default", v)
+		return edit.SetTOMLKey(file, "models", "default", v)
 	}
 	// releaseRoute puts back a route an older magpie set to itself, once.
 	// The App stops working when that route is magpie. A route the user
 	// picks in the App after this stays.
-	releaseRoute := func() error {
+	releaseRoute := func(file string) error {
 		if stashShared()[grokAppReleased] == "1" {
 			return nil
 		}
-		def, _, err := grokAppRead(path)
+		def, _, err := grokAppRead(file)
 		if err != nil {
 			return err
 		}
 		if def == magpieID {
-			if err := setDefault(unstash(keyDefault)); err != nil {
+			if err := setDefault(file, unstash(keyDefault)); err != nil {
 				return err
 			}
 		}
@@ -212,8 +212,8 @@ func grokApp(home string) *Agent {
 	// nothing when the file has it all already. The channel's own extras
 	// (context window, images, efforts) are the model's, as the App copies
 	// them onto the channel when a model is picked in its composer.
-	wire := func(model string) error {
-		_, ch, err := grokAppRead(path)
+	wire := func(file, model string) error {
+		_, ch, err := grokAppRead(file)
 		if err != nil {
 			return err
 		}
@@ -283,12 +283,12 @@ func grokApp(home string) *Agent {
 			if x.bare {
 				v = edit.Raw(x.v)
 			}
-			if err := edit.SetTOMLKey(path, grokAppChannel, x.k, v); err != nil {
+			if err := edit.SetTOMLKey(file, grokAppChannel, x.k, v); err != nil {
 				return err
 			}
 		}
 		for _, k := range gone {
-			if err := edit.DelTOMLKey(path, grokAppChannel, k); err != nil {
+			if err := edit.DelTOMLKey(file, grokAppChannel, k); err != nil {
 				return err
 			}
 		}
@@ -309,19 +309,19 @@ func grokApp(home string) *Agent {
 	// unwire takes magpie's channel out. The route is touched only when it
 	// still names magpie, which is a route that doesn't run: put back the
 	// one remembered, or clear it. Any other route is the App's and stays.
-	unwire := func() error {
-		def, _, err := grokAppRead(path)
+	unwire := func(file string) error {
+		def, _, err := grokAppRead(file)
 		if err != nil {
 			return err
 		}
 		if def == magpieID {
-			if err := setDefault(unstash(keyDefault)); err != nil {
+			if err := setDefault(file, unstash(keyDefault)); err != nil {
 				return err
 			}
 		} else {
 			forget(keyDefault)
 		}
-		return edit.SetTOMLTablesMatching(path, []string{grokAppChannel}, []string{grokAppChannel + "."}, nil)
+		return edit.SetTOMLTablesMatching(file, []string{grokAppChannel}, []string{grokAppChannel + "."}, nil)
 	}
 	return atomic(&Agent{
 		ID: "grok-app", Name: "Grok App", Icon: "grok", Aliases: []string{"grokapp"}, Spelled: prefixed,
@@ -343,13 +343,12 @@ func grokApp(home string) *Agent {
 			if err := rememberRoute(); err != nil {
 				return err
 			}
-			if err := releaseRoute(); err != nil {
-				return err
-			}
-			if ch == nil {
-				return nil
-			}
-			return wire("")
+			return edit.Once(path, func(file string) error {
+				if err := releaseRoute(file); err != nil || ch == nil {
+					return err
+				}
+				return wire(file, "")
+			})
 		},
 		Check: func() string {
 			def, ch, err := grokAppRead(path)
@@ -382,34 +381,38 @@ func grokApp(home string) *Agent {
 					if err := rememberRoute(); err != nil {
 						return err
 					}
-					if err := releaseRoute(); err != nil {
-						return err
-					}
-					return wire(ref)
+					return edit.Once(path, func(file string) error {
+						if err := releaseRoute(file); err != nil {
+							return err
+						}
+						return wire(file, ref)
+					})
 				}
 				if v == "" {
-					return unwire()
+					return edit.Once(path, unwire)
 				}
 				// one of the App's own routes: magpie's channel goes, the
 				// way picking another provider leaves magpie elsewhere, and
 				// the route is the one picked. Disconnect comes here to put
 				// back the route the App had before.
-				def, ch, err := grokAppRead(path)
-				if err != nil {
-					return err
-				}
-				if ch != nil {
-					if err := unwire(); err != nil {
+				return edit.Once(path, func(file string) error {
+					def, ch, err := grokAppRead(file)
+					if err != nil {
 						return err
 					}
-					if def, _, err = grokAppRead(path); err != nil {
-						return err
+					if ch != nil {
+						if err := unwire(file); err != nil {
+							return err
+						}
+						if def, _, err = grokAppRead(file); err != nil {
+							return err
+						}
 					}
-				}
-				if def == v {
-					return nil
-				}
-				return setDefault(v)
+					if def == v {
+						return nil
+					}
+					return setDefault(file, v)
+				})
 			},
 			Options: func(cur map[string]string) []Option {
 				return withVia(grokAppOwn(path, keyDefault, cur["model"]), "grok-app", magpieID+"/")

@@ -30,7 +30,6 @@ var severalWrites = []string{
 	"dsh-desktop",
 	"gemini",
 	"grok",
-	"grok-app",
 	"hermes",
 	"jcode",
 	"kigi",
