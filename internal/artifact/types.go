@@ -146,8 +146,9 @@ func ArtifactTypeByID(id string) (ArtifactType, bool) {
 	return ArtifactType{}, false
 }
 
-// RenderTypeStarter renders the interactive starter HTML for type t with
-// escaped title & description.
+// RenderTypeStarter renders the interactive starter HTML for type t, its title
+// and description as text wherever they stand: {{TITLE}} in the markup,
+// {{TITLE_JS}} in a script.
 func RenderTypeStarter(t ArtifactType, title, desc string) []byte {
 	if strings.TrimSpace(title) == "" {
 		title = t.Name
@@ -159,9 +160,21 @@ func RenderTypeStarter(t ArtifactType, title, desc string) []byte {
 	if err != nil {
 		return []byte("<!doctype html><title>" + html.EscapeString(title) + "</title><p>" + html.EscapeString(desc) + "</p>")
 	}
-	out := strings.ReplaceAll(string(raw), "{{TITLE}}", html.EscapeString(title))
-	out = strings.ReplaceAll(out, "{{DESC}}", html.EscapeString(desc))
-	return []byte(out)
+	// one pass: a title that spells a placeholder is a title
+	return []byte(strings.NewReplacer(
+		"{{TITLE}}", html.EscapeString(title), "{{DESC}}", html.EscapeString(desc),
+		"{{TITLE_JS}}", scriptString(title), "{{DESC_JS}}", scriptString(desc),
+	).Replace(string(raw)))
+}
+
+// scriptString is s as a string of a page's script, with its quotes. Marshal
+// writes <, > and & as escapes, so none ends the script.
+func scriptString(s string) string {
+	b, err := json.Marshal(s)
+	if err != nil {
+		return `""`
+	}
+	return string(b)
 }
 
 // TypeCapabilities parses the recommended capabilities of type t.

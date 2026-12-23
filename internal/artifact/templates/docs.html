@@ -73,7 +73,7 @@ textarea{flex:1;width:100%;border:0;resize:none;padding:20px;background:transpar
 </div>
 <script src="/a/_libs/marked.js"></script>
 <script>
-const DEFAULT_MD = `# {{TITLE}}\n\n{{DESC}}\n\n## Overview\n\nWrite collaboratively in Markdown with live outline navigation, persistent storage, and one-click export.\n\n> **Tip:** Switch to **Split** or **Edit** mode above to edit Markdown directly, or use comments to review any section.\n\n## Key Milestones\n\n| Milestone | Owner | Status |\n| --- | --- | --- |\n| Draft specification | Product | In Progress |\n| Technical review | Engineering | Planned |\n\n## Action Items\n\n- [x] Seed structured live document\n- [ ] Gather inline feedback via Comments\n- [ ] Export final Markdown or PDF\n`;
+const DEFAULT_MD = "# " + {{TITLE_JS}} + "\n\n" + {{DESC_JS}} + `\n\n## Overview\n\nWrite collaboratively in Markdown with live outline navigation, persistent storage, and one-click export.\n\n> **Tip:** Switch to **Split** or **Edit** mode above to edit Markdown directly, or use comments to review any section.\n\n## Key Milestones\n\n| Milestone | Owner | Status |\n| --- | --- | --- |\n| Draft specification | Product | In Progress |\n| Technical review | Engineering | Planned |\n\n## Action Items\n\n- [x] Seed structured live document\n- [ ] Gather inline feedback via Comments\n- [ ] Export final Markdown or PDF\n`;
 const mdEl = document.getElementById("md"), prevEl = document.getElementById("preview"), tocEl = document.getElementById("toc"), statsEl = document.getElementById("stats"), ws = document.getElementById("ws");
 let db = null, saveTimer = 0;
 

@@ -68,7 +68,7 @@ footer textarea{flex:1;width:100%;border:1px solid var(--line);border-radius:8px
 <div class="print-all" id="printAll"></div>
 <script>
 const DEFAULT_SLIDES = [
-  { layout: "title", title: "{{TITLE}}", body: "{{DESC}}", notes: "Welcome everyone and frame the core theme of this presentation." },
+  { layout: "title", title: {{TITLE_JS}}, body: {{DESC_JS}}, notes: "Welcome everyone and frame the core theme of this presentation." },
   { layout: "metrics", title: "Key Highlights", body: "Core numbers driving our decision:", metrics: [["3.2x", "Throughput"], ["99.9%", "Reliability"], ["-42%", "Latency"]], notes: "Walk through each metric briefly before diving into details." },
   { layout: "bullets", title: "Next Steps", body: "• Align on Q1 deliverables\n• Validate prototypes with early users\n• Ship iteratively every week", notes: "Confirm owners and timeline before Q&A." }
 ];
