@@ -1543,9 +1543,7 @@ func mask(raw string, o Options, put func(kind, v string) string, escaped bool) 
 // the text the finders read.
 func ruleSpans(s string, o Options) []span {
 	return memoRules(s, o, func() []span {
-		if len(s) >= ruleMemoMin {
-			ruleRuns.Add(1)
-		}
+		ruleRuns.Add(1)
 		var found []span
 		all := rules
 		if o.Secrets && len(o.Rules) > 0 {
