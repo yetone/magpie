@@ -22,8 +22,12 @@ import (
 // embedding.values with usageMetadata.promptTokenCount. One text a
 // request: a list of more is turned away, as is a token list. nil for
 // every other provider, model and retrieval (rerank, decisions), which
-// are asked as before.
+// are asked as before, but for DashScope's multimodal embedding models,
+// asked in DashScope's own shape (dashscopeEmbed).
 func (j *jsonRetrieval) nativeAt(p provider.Provider, model string) (*vendorAsk, string) {
+	if j.embeds && p.DashScopeEmbeds(model) {
+		return j.dashScopeAt(p, model)
+	}
 	if !j.embeds || !p.IsVertex() || p.IsPlugin() || p.IsRemoteMagpie() || p.Account != nil {
 		return nil, ""
 	}
@@ -43,19 +47,12 @@ func (j *jsonRetrieval) nativeAt(p provider.Provider, model string) (*vendorAsk,
 		return nil, "\"input\" is empty: there is nothing to embed"
 	}
 	body := map[string]any{"content": map[string]any{"parts": []map[string]string{{"text": input}}}}
-	if raw := j.req["dimensions"]; len(raw) > 0 && string(raw) != "null" {
-		var n int
-		if json.Unmarshal(raw, &n) != nil || n <= 0 {
-			return nil, "\"dimensions\" is a positive whole number"
-		}
-		body["embedContentConfig"] = map[string]any{"outputDimensionality": n}
+	dimensions, b64, msg := j.embeddingAs()
+	if msg != "" {
+		return nil, msg
 	}
-	var format string
-	json.Unmarshal(j.req["encoding_format"], &format)
-	switch format {
-	case "", "float", "base64":
-	default:
-		return nil, fmt.Sprintf("encoding_format %q isn't float or base64", format)
+	if dimensions > 0 {
+		body["embedContentConfig"] = map[string]any{"outputDimensionality": dimensions}
 	}
 	out, err := json.Marshal(body)
 	if err != nil {
@@ -66,7 +63,7 @@ func (j *jsonRetrieval) nativeAt(p provider.Provider, model string) (*vendorAsk,
 		body:  out,
 		proto: provider.Gemini,
 		answer: func(_ context.Context, b []byte) ([]byte, string, int, int, error) {
-			return vertexEmbedding(b, model, format == "base64")
+			return vertexEmbedding(b, model, b64)
 		},
 	}, ""
 }
@@ -89,19 +86,49 @@ func vertexEmbedding(b []byte, model string, b64 bool) ([]byte, string, int, int
 	if len(res.Embedding.Values) == 0 {
 		return nil, "", 0, 0, errors.New("Vertex AI's embedContent answer has no embedding")
 	}
-	var emb any = res.Embedding.Values
-	if b64 {
-		buf := make([]byte, 4*len(res.Embedding.Values))
-		for i, v := range res.Embedding.Values {
-			binary.LittleEndian.PutUint32(buf[4*i:], math.Float32bits(float32(v)))
-		}
-		emb = base64.StdEncoding.EncodeToString(buf)
-	}
-	out, err := json.Marshal(map[string]any{
-		"object": "list",
-		"data":   []map[string]any{{"object": "embedding", "index": 0, "embedding": emb}},
-		"model":  model,
-		"usage":  map[string]int{"prompt_tokens": res.Usage.Prompt, "total_tokens": res.Usage.Prompt},
-	})
+	out, err := embeddingList(model, [][]float64{res.Embedding.Values}, b64, res.Usage.Prompt)
 	return out, "application/json", res.Usage.Prompt, 0, err
+}
+
+// embeddingList is vectors as OpenAI's embeddings list, with the tokens the
+// vendor counted; base64 is each vector as OpenAI gives it so,
+// little-endian float32s.
+func embeddingList(model string, vectors [][]float64, b64 bool, tokens int) ([]byte, error) {
+	data := make([]map[string]any, len(vectors))
+	for i, vec := range vectors {
+		var emb any = vec
+		if b64 {
+			buf := make([]byte, 4*len(vec))
+			for j, v := range vec {
+				binary.LittleEndian.PutUint32(buf[4*j:], math.Float32bits(float32(v)))
+			}
+			emb = base64.StdEncoding.EncodeToString(buf)
+		}
+		data[i] = map[string]any{"object": "embedding", "index": i, "embedding": emb}
+	}
+	return json.Marshal(map[string]any{
+		"object": "list",
+		"data":   data,
+		"model":  model,
+		"usage":  map[string]int{"prompt_tokens": tokens, "total_tokens": tokens},
+	})
+}
+
+// embeddingAs reads the two of OpenAI's embedding settings a vendor's own
+// API is given in another shape: dimensions (0 when unset) and whether the
+// answer is asked as base64. msg is why the request can't be sent.
+func (j *jsonRetrieval) embeddingAs() (dimensions int, b64 bool, msg string) {
+	if raw := j.req["dimensions"]; len(raw) > 0 && string(raw) != "null" {
+		if json.Unmarshal(raw, &dimensions) != nil || dimensions <= 0 {
+			return 0, false, "\"dimensions\" is a positive whole number"
+		}
+	}
+	var format string
+	json.Unmarshal(j.req["encoding_format"], &format)
+	switch format {
+	case "", "float", "base64":
+	default:
+		return 0, false, fmt.Sprintf("encoding_format %q isn't float or base64", format)
+	}
+	return dimensions, format == "base64", ""
 }

@@ -337,6 +337,9 @@ func tiny(ctx context.Context, q Provider, proto Protocol, model string) (url, b
 		// /embeddings or /rerank (heatonz on Discord: a relay serving
 		// only those detected nothing, asked on /chat/completions; #10274:
 		// a Responses-only custom provider uses its Responses base)
+		if q.DashScopeEmbeds(model) {
+			return q.tinyDashScopeEmbed(model) // as the gateway asks it
+		}
 		if base := q.OpenAIBase(); base != "" {
 			return tinyRetrieval(base, kind, model)
 		}

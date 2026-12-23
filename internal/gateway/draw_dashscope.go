@@ -41,20 +41,9 @@ func dashScopeDraws(p provider.Provider, model string) bool {
 		m == "z-image" || strings.HasPrefix(m, "z-image-"))
 }
 
-// dashScopeRoot is the host's root the native API is under: the base given
-// with its compatible-mode, Anthropic or native path cut off.
-func dashScopeRoot(p provider.Provider) string {
-	base := strings.TrimRight(p.Base(provider.Chat), "/")
-	if base == "" {
-		base = strings.TrimRight(p.Base(provider.Anthropic), "/")
-	}
-	for _, cut := range []string{"/compatible-mode/", "/apps/", "/api/v1"} {
-		if i := strings.Index(base, cut); i >= 0 {
-			return base[:i]
-		}
-	}
-	return base
-}
+// dashScopeRoot is the host's root the native API is under
+// (provider.Provider.DashScopeRoot).
+func dashScopeRoot(p provider.Provider) string { return p.DashScopeRoot() }
 
 // dashScopeSize is size as DashScope takes it, W*H, or "" for the model's
 // own pick. A ratio is an error saying what to send instead.

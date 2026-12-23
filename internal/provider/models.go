@@ -1277,7 +1277,7 @@ func (p Provider) fetchOne(ctx context.Context) (fetched, error) {
 	}
 	out = p.withOllamaWindows(ctx, base, out)
 	return fetched{
-		catalog.WithDrawers(p.planModels(out), catalog.PublicDrawers(ctx, base)),
+		catalog.WithDrawers(p.withDashScopeEmbedders(ctx, p.planModels(out)), catalog.PublicDrawers(ctx, base)),
 		base,
 		parts,
 		answered,

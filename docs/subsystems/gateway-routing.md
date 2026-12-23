@@ -3095,6 +3095,23 @@ back as OpenAI's list, base64 float32s when `encoding_format` asks, with
 `usageMetadata.promptTokenCount` as its tokens. A rerank or decision
 request is asked as before (`TestVertexGeminiEmbeddingsAskEmbedContent`).
 
+DashScope's multimodal embedding models (`Provider.DashScopeEmbeds`:
+`qwen3-vl-embedding`, `qwen2.5-vl-embedding`,
+`tongyi-embedding-vision-plus` and `-flash`, `multimodal-embedding-v1`)
+aren't served by its OpenAI-compatible API either (its docs say so;
+TJHHHH on Discord), so `/v1/embeddings` for one goes to
+`POST <host>/api/v1/services/embeddings/multimodal-embedding/multimodal-embedding`
+([`embeddings_dashscope.go`](../../internal/gateway/embeddings_dashscope.go)).
+An input is a string, or DashScope's own content object (`text`, `image`,
+`video`, `multi_images`), as OpenAI's API has no shape for a picture; a
+list of either is one vector each, but `qwen2.5-vl-embedding` makes one
+vector of all it is given, so more than one input for it is a 400.
+`dimensions` is sent as `parameters.dimension`. The vectors come back in
+the order of the inputs, and an answer short of one is an error. Its text
+models (`text-embedding-v4`, `qwen3.7-text-embedding`) are asked on
+`/embeddings` as before (`TestDashScopeMultimodalEmbeddings`,
+`TestDashScopeEmbeddingFormats`, `TestDashScopeEmbeddingRefusals`).
+
 ## A key's model patterns and names
 
 A gateway key's models (`Key.Models`, [`access/models.go`](../../internal/access/models.go), tsingchao on X) are named one by one (`provider/model`), by a provider's whole list (`provider/*`), or by a pattern: an entry that starts with `re:` is a regular expression, RE2 syntax (Go's `regexp`), case-insensitive and not anchored (`re:^gpt-`, `re:claude.*(sonnet|opus)`). It is tried on the whole `provider/model` id and on the model part alone, so `re:^gpt-` and `re:^openai/gpt-` both take `openai/gpt-5`. It never takes a routing group (`group/…`), which a key names itself. Every route that holds a key to its models asks `access.ModelAllowed` (through `Identity.Allows`, `allows`, `modelAllowed`, `keyAllowed`), so a pattern holds chat, Responses, Messages, `count_tokens`, Gemini's path, `/v1/systemone`, the decision models and every list alike (`TestGatewayKeyModelPatternHoldsEveryRoute`). `CleanModels` compiles a pattern when a key is saved and refuses one that is empty or isn't a regular expression; one that fails to compile later (a hand-edited file) matches nothing, never every model. A pattern is for the keys the user makes: `IssueKey` refuses one, since an issued key's models are named one by one or with `*`. The model picker (Gateway page, the key's models badge) has a search box over a model's name and id; typing `re:` and a pattern and pressing Enter adds the pattern; `magpie gateway-key models <id> 're:^gpt-'` does the same.
