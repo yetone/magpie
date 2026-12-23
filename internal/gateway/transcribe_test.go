@@ -7,6 +7,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -239,6 +240,81 @@ func TestTranscriptionRefusals(t *testing.T) {
 	if sent, _ := sc.got("/v1/audio/transcriptions"); len(sent) != 0 {
 		t.Fatalf("vendor was sent %d", len(sent))
 	}
+}
+
+// gpt-transcribe reads the language from languages[], and its API takes one
+// of the two fields and not both, while every client written for whisper-1
+// sends language: it goes there as languages[], once, whichever way the
+// form is written again. Any other model is sent the form as it came.
+func TestGPTTranscribeGetsItsLanguages(t *testing.T) {
+	s, sc := scribed(t)
+	ears, err := provider.Find("ears")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ears.Models = []string{"whisper-1", "gpt-transcribe", "gpt-transcribe-2026-08-26"}
+	if err := provider.Save(*ears); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		model  string
+		fields []string
+		want   map[string][]string // of the languages, as the vendor reads them
+	}{
+		{"ears/gpt-transcribe", []string{"language", "zh"}, map[string][]string{"languages[]": {"zh"}}},
+		{"gpt-transcribe", []string{"language", "zh", "response_format", "json"}, map[string][]string{"languages[]": {"zh"}}},
+		{"ears/gpt-transcribe-2026-08-26", []string{"language", "zh"}, map[string][]string{"languages[]": {"zh"}}},
+		{"ears/gpt-transcribe", []string{"language", "zh", "languages[]", "zh", "languages[]", "en"}, map[string][]string{"languages[]": {"zh", "en"}}},
+		{"ears/gpt-transcribe", nil, map[string][]string{}},
+		{"ears/whisper-1", []string{"language", "zh"}, map[string][]string{"language": {"zh"}}},
+	} {
+		body, ctype := audioFormBody(t, append([]string{"model", c.model}, c.fields...)...)
+		if code, _, raw := postAudio(t, s, "/v1/audio/transcriptions", ctype, body); code != 200 {
+			t.Fatalf("%s %v: %d %s", c.model, c.fields, code, raw)
+		}
+		sent, types := sc.got("/v1/audio/transcriptions")
+		last := len(sent) - 1
+		if got := languagesOf(t, types[last], sent[last]); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s %v: the vendor reads %v, not %v", c.model, c.fields, got, c.want)
+		}
+		if vals, audio := formOf(t, types[last], sent[last]); !bytes.Equal(audio, voice) || vals["model"] != strings.TrimPrefix(c.model, "ears/") {
+			t.Errorf("%s: %d bytes of audio to %q", c.model, len(audio), vals["model"])
+		}
+	}
+	// a key held to some models has its form's fields read one by one
+	body, ctype := audioFormBody(t, "model", "ears/gpt-transcribe", "language", "zh")
+	a, err := readAudioForm(ctype, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.held = func(string) bool { return true }
+	out, ctype, err := a.forModel("gpt-transcribe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := languagesOf(t, ctype, out); !reflect.DeepEqual(got, map[string][]string{"languages[]": {"zh"}}) {
+		t.Errorf("with a held key the vendor reads %v", got)
+	}
+}
+
+// languagesOf is each language a form sent names, by its field.
+func languagesOf(t *testing.T, ctype string, body []byte) map[string][]string {
+	t.Helper()
+	_, params, err := mime.ParseMediaType(ctype)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := multipart.NewReader(bytes.NewReader(body), params["boundary"]).ReadForm(32 << 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string][]string{}
+	for k, v := range f.Value {
+		if strings.HasPrefix(k, "language") {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // With secrets kept, the prompt goes out masked and the transcript gets

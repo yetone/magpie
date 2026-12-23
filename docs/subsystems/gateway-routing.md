@@ -2669,8 +2669,11 @@ bodies and options (`serveRetrieval`, under `Provider.OpenAIBase`: Chat
 base, or Responses base for an unrestricted Responses-only key provider, or
 a plugin's fetch whatever API its chat models are on), and
 [`transcribe.go`](../../internal/gateway/transcribe.go) speech-to-text's
-multipart forms through it as sent, rewriting only the model and a masked
-prompt under the form's own boundary (#2053) — except for vendors with a
+multipart forms through it as sent, rewriting only the model, a masked
+prompt, and `language` as `languages[]` for OpenAI's gpt-transcribe, whose
+API takes one of the two and not both (`manyLanguages`,
+`TestGPTTranscribeGetsItsLanguages`), under the form's own boundary (#2053)
+— except for vendors with a
 dictation API of their own (DashScope in [`speech_dashscope.go`](../../internal/gateway/speech_dashscope.go),
 Volcengine openspeech in [`speech_volcengine.go`](../../internal/gateway/speech_volcengine.go),
 and a ChatGPT/Codex account's `POST /backend-api/transcribe` in

@@ -22,9 +22,10 @@ import (
 // response_format…); it goes to the model's provider at its OpenAI-style
 // base + path as the client sent it, boundary and all, and the vendor's
 // answer comes back as it said it, in its own type (json, text, srt, vtt).
-// Only the form's model, the provider's own id of it, and a prompt masked
-// as the settings say are ever rewritten. It is routed, limited and
-// recorded as an embeddings call is (serveRetrieval).
+// Only the form's model, the provider's own id of it, a prompt masked as the
+// settings say, and the language where the model reads it (manyLanguages) are
+// ever rewritten. It is routed, limited and recorded as an embeddings call is
+// (serveRetrieval).
 func (s *Server) transcribe(path, operation string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, admitted := s.requestBody(w, r, provider.Chat)
@@ -74,6 +75,9 @@ type audioForm struct {
 	// language and format are the form's language and response_format,
 	// for a vendor asked in its own shape (DashScope's, speech_dashscope.go)
 	language, format string
+	// languages: the form names its languages as gpt-transcribe reads them
+	// (languages[]), so a language beside them isn't sent there too
+	languages bool
 	// granularities are the form's timestamp_granularities (word,
 	// segment), for a vendor that times the words only when asked
 	// (Gemini Transcribe's, transcribe_gemini.go)
@@ -103,6 +107,8 @@ func readAudioForm(ctype string, body []byte) (*audioForm, error) {
 			a.named++
 		}
 		switch p.FormName() {
+		case "languages[]", "languages":
+			a.languages = true
 		case "model", "prompt", "language", "response_format", "timestamp_granularities[]", "timestamp_granularities":
 			if p.FileName() != "" {
 				continue
@@ -171,12 +177,14 @@ func (a *audioForm) mask(ctx context.Context, w http.ResponseWriter) (http.Respo
 
 // forModel is the form as sent when nothing in it changes; otherwise it is
 // written again part by part, under the same boundary, with the model the
-// provider's own id and the prompt masked.
+// provider's own id, the prompt masked, and the language where the model
+// reads it (manyLanguages).
 func (a *audioForm) forModel(model string) ([]byte, string, error) {
-	if model == a.model && a.masked == nil && !a.unnamed && a.named == 1 && a.held == nil {
+	many := a.language != "" && manyLanguages(model)
+	if model == a.model && a.masked == nil && !a.unnamed && a.named == 1 && a.held == nil && !many {
 		return a.raw, a.ctype, nil
 	}
-	named := false
+	named, spoken := false, a.languages
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
 	if err := mw.SetBoundary(a.boundary); err != nil {
@@ -202,7 +210,20 @@ func (a *audioForm) forModel(model string) ([]byte, string, error) {
 			}
 			continue
 		}
-		if name := p.FormName(); a.held != nil && p.FileName() == "" && name != "file" && name != "prompt" {
+		name := p.FormName()
+		if many && name == "language" && p.FileName() == "" {
+			if spoken {
+				continue
+			}
+			spoken, name = true, "languages[]"
+			if a.held == nil {
+				if err := mw.WriteField(name, a.language); err != nil {
+					return nil, "", err
+				}
+				continue
+			}
+		}
+		if a.held != nil && p.FileName() == "" && name != "file" && name != "prompt" {
 			v, err := io.ReadAll(io.LimitReader(p, 1<<20))
 			if err != nil {
 				return nil, "", errors.New("the multipart form doesn't parse: " + err.Error())
@@ -238,6 +259,16 @@ func (a *audioForm) forModel(model string) ([]byte, string, error) {
 		return nil, "", err
 	}
 	return buf.Bytes(), mw.FormDataContentType(), nil
+}
+
+// manyLanguages is whether model reads the language spoken from languages[],
+// several of them, and not from language: OpenAI's gpt-transcribe, whose
+// API takes one of the two fields and not both
+// (developers.openai.com/api/docs/guides/transcription). Every client
+// written for whisper-1 sends language.
+func manyLanguages(model string) bool {
+	own := strings.ToLower(model[strings.LastIndex(model, "/")+1:])
+	return own == "gpt-transcribe" || strings.HasPrefix(own, "gpt-transcribe-20")
 }
 
 // namesModelPart says a part of a form is one a vendor may take the model
