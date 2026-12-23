@@ -1,0 +1,483 @@
+package gateway
+
+import (
+	"bytes"
+	"encoding/json"
+	"strconv"
+	"strings"
+
+	"github.com/tidwall/gjson"
+)
+
+// unendedTidy ends, in a relayed Responses stream the vendor itself ended
+// as completed, the items it added and never ended: a call streamed whole
+// with no output_item.done after it. OpenAI's own API ends each, and its
+// clients count on it: Pi (Infinitary) refuses the whole reply for an
+// unfinished tool call, and Codex keeps only what an output_item.done
+// carries, so the call never ran (found looking into #11235, jinpwng on
+// X; not known to be the shape that reply had).
+//
+// The events go in before response.completed, and only for an item whose
+// content is known to be whole: a call whose arguments are a whole JSON
+// object, a custom tool's input that the vendor said was done or listed in
+// response.completed. A reply that broke off, failed or ended incomplete
+// gets nothing: a call cut short must not look finished. A stream that
+// ends its items goes through as it came.
+//
+// Only what is open is kept, as the deltas wrote it: an item's end lets it
+// go, and response.completed's output, the whole reply again, is looked
+// into only when something is open.
+type unendedTidy struct {
+	buf  stageBuf
+	open []*openItem // in the order they were added
+	gave int64       // the events put in: later sequence_numbers move on by it
+}
+
+// openItem is an output item whose output_item.done hasn't come.
+type openItem struct {
+	at      int64 // its output_index, -1 when its event gave none
+	id, typ string
+	callID  string
+	item    []byte // the item as it was added
+	// said is a call's arguments, or a custom tool's input, so far: the
+	// insides of the JSON strings the deltas were, joined, so a delta is
+	// copied and never decoded
+	said     []byte
+	saidDone bool // the vendor said it is whole (its …done event came)
+	parts    []*openPart
+	// lost: it grew past openItemMost, and what is kept can't end it
+	lost bool
+	// clash: another item was added in its place while it was open, so
+	// that an event there is about either, for the client too
+	clash bool
+}
+
+// openPart is a part of an open message.
+type openPart struct {
+	at          int64 // its content_index
+	typ         string
+	text        []byte // as openItem.said
+	added       bool   // its content_part.added came
+	said, ended bool   // its text's done event, its content_part.done
+	part        []byte // as its content_part.done gave it
+}
+
+// openItemMost is the most of one open item's content kept. A longer item
+// is ended only when response.completed lists it.
+const openItemMost = 8 << 20
+
+func (t *unendedTidy) write(b []byte) []byte {
+	t.buf.add(b)
+	return tidyEvents(&t.buf, t.event)
+}
+
+// flush is the stream's last event when no blank line came after it.
+func (t *unendedTidy) flush() []byte {
+	b := t.buf.take()
+	if len(b) == 0 {
+		return nil
+	}
+	return t.event(b)
+}
+
+func (t *unendedTidy) event(ev []byte) []byte {
+	data := eventData(ev)
+	if len(data) == 0 {
+		return ev
+	}
+	// read up to its type, which comes first: a response.completed holds the
+	// whole reply again
+	switch typ := gjson.Get(bytesStr(data), "type").Str; typ {
+	case "response.output_item.added":
+		t.add(data)
+	case "response.output_item.done":
+		t.done(data)
+	case "response.completed":
+		return t.completed(ev, data)
+	case "response.function_call_arguments.delta", "response.custom_tool_call_input.delta":
+		if it := t.of(data); it != nil {
+			it.keep(&it.said, inside(gjson.Get(bytesStr(data), "delta")))
+		}
+	case "response.function_call_arguments.done", "response.custom_tool_call_input.done":
+		if it := t.of(data); it != nil {
+			if s := gjson.Get(bytesStr(data), it.key()); s.Type == gjson.String {
+				it.said, it.saidDone = it.said[:0], true
+				it.keep(&it.said, inside(s))
+			}
+		}
+	case "response.content_part.added", "response.content_part.done",
+		"response.output_text.delta", "response.output_text.done",
+		"response.refusal.delta", "response.refusal.done":
+		if it := t.of(data); it != nil && it.typ == "message" {
+			it.partEvent(typ, data)
+		}
+	}
+	return t.numbered(ev, data)
+}
+
+// inside is a JSON string as it is written, without its quotes, in place.
+func inside(s gjson.Result) string {
+	if s.Type != gjson.String || len(s.Raw) < 2 {
+		return ""
+	}
+	return s.Raw[1 : len(s.Raw)-1]
+}
+
+// jsonQuoted is what insides were joined into, as the JSON string it is.
+func jsonQuoted(s []byte) json.RawMessage {
+	b := make([]byte, 0, len(s)+2)
+	return append(append(append(b, '"'), s...), '"')
+}
+
+func (it *openItem) keep(to *[]byte, s string) {
+	if len(*to)+len(s) > openItemMost {
+		it.lost, *to = true, nil
+	}
+	if !it.lost {
+		*to = append(*to, s...)
+	}
+}
+
+// key is where a call has what it was called with.
+func (it *openItem) key() string {
+	if it.typ == "custom_tool_call" {
+		return "input"
+	}
+	return "arguments"
+}
+
+// of is the open item an event is about: by its output_index, or by its id
+// when the event has none.
+func (t *unendedTidy) of(data []byte) *openItem {
+	if len(t.open) == 0 {
+		return nil
+	}
+	e := gjson.Parse(bytesStr(data))
+	if at := e.Get("output_index"); at.Type == gjson.Number {
+		for _, it := range t.open {
+			if it.at == at.Int() {
+				return it
+			}
+		}
+		return nil
+	}
+	id := e.Get("item_id").Str
+	if id == "" {
+		id = e.Get("item.id").Str
+	}
+	for _, it := range t.open {
+		if id != "" && it.id == id {
+			return it
+		}
+	}
+	return nil
+}
+
+func (t *unendedTidy) add(data []byte) {
+	e := gjson.Parse(bytesStr(data))
+	item := e.Get("item")
+	if !item.IsObject() {
+		return
+	}
+	it := &openItem{at: -1, id: strings.Clone(item.Get("id").Str), typ: strings.Clone(item.Get("type").Str),
+		callID: strings.Clone(item.Get("call_id").Str), item: []byte(item.Raw)}
+	if at := e.Get("output_index"); at.Type == gjson.Number {
+		it.at = at.Int()
+	}
+	it.keep(&it.said, inside(item.Get(it.key())))
+	for _, o := range t.open {
+		if o.at == it.at && (it.at >= 0 || o.id == it.id) {
+			o.clash, it.clash = true, true
+		}
+	}
+	t.open = append(t.open, it)
+}
+
+func (t *unendedTidy) done(data []byte) {
+	it := t.of(data)
+	for i, o := range t.open {
+		if o == it {
+			t.open = append(t.open[:i], t.open[i+1:]...)
+			return
+		}
+	}
+}
+
+// partKey is where a message's part has its text.
+func partKey(typ string) string {
+	if typ == "refusal" {
+		return "refusal"
+	}
+	return "text"
+}
+
+func (it *openItem) partEvent(typ string, data []byte) {
+	e := gjson.Parse(bytesStr(data))
+	at := e.Get("content_index").Int()
+	var p *openPart
+	for _, o := range it.parts {
+		if o.at == at {
+			p = o
+		}
+	}
+	if p == nil {
+		p = &openPart{at: at, typ: "output_text"}
+		if strings.HasPrefix(typ, "response.refusal") {
+			p.typ = "refusal"
+		}
+		it.parts = append(it.parts, p)
+	}
+	switch typ {
+	case "response.content_part.added":
+		p.added = true
+		if s := e.Get("part.type").Str; s != "" {
+			p.typ = strings.Clone(s)
+		}
+		it.keep(&p.text, inside(e.Get("part").Get(partKey(p.typ))))
+	case "response.content_part.done":
+		p.ended = true
+		if part := e.Get("part"); part.IsObject() && len(part.Raw) <= openItemMost {
+			p.part = []byte(part.Raw)
+		}
+	case "response.output_text.done", "response.refusal.done":
+		p.said = true
+		if s := e.Get(partKey(p.typ)); s.Type == gjson.String {
+			p.text = p.text[:0]
+			it.keep(&p.text, inside(s))
+		}
+	default:
+		it.keep(&p.text, inside(e.Get("delta")))
+	}
+}
+
+// completed is response.completed with the events that end what is still
+// open before it.
+func (t *unendedTidy) completed(ev, data []byte) []byte {
+	open := t.open
+	t.open = nil
+	if len(open) == 0 || !gjson.ValidBytes(data) {
+		return t.numbered(ev, data)
+	}
+	res := topView(data, "response")
+	if !endedWhole(res) {
+		return t.numbered(ev, data)
+	}
+	out := relayOut{named: bytes.HasPrefix(ev, []byte("event:")), seq: -1}
+	if sq := topView(data, "sequence_number"); sq.Type == gjson.Number {
+		out.seq = sq.Int() + t.gave
+	}
+	output := res.Get("output").Array()
+	for _, it := range open {
+		if !it.clash {
+			it.end(&out, it.listedIn(output))
+		}
+	}
+	if out.n == 0 {
+		return t.numbered(ev, data)
+	}
+	t.gave += out.n
+	return append(out.b, t.numbered(ev, data)...)
+}
+
+// endedWhole says whether a response.completed's response is one the
+// vendor ended as completed, and not another end under that name.
+func endedWhole(res gjson.Result) bool {
+	if st := res.Get("status"); st.Exists() && st.Str != "completed" {
+		return false
+	}
+	return !res.Get("error").IsObject() && !res.Get("incomplete_details").IsObject()
+}
+
+// numbered is ev with its sequence_number moved on past the events put in
+// before it; ev itself while there were none.
+func (t *unendedTidy) numbered(ev, data []byte) []byte {
+	if t.gave == 0 {
+		return ev
+	}
+	sq := topView(data, "sequence_number")
+	if sq.Type != gjson.Number || sq.Index <= 0 {
+		return ev
+	}
+	nd := append([]byte(nil), data[:sq.Index]...)
+	nd = strconv.AppendInt(nd, sq.Int()+t.gave, 10)
+	return withData(ev, append(nd, data[sq.Index+len(sq.Raw):]...))
+}
+
+// listedIn is the item as response.completed lists it: under its call_id or
+// its id, or as the same kind of item in its place (GitHub Copilot gives
+// an item another id in every event, itemids.go). An item listed as cut
+// short, a call under another call_id than the client was given, and a
+// message that reads otherwise than it streamed are not it.
+func (it *openItem) listedIn(output []gjson.Result) gjson.Result {
+	for _, l := range output {
+		if (it.id != "" && l.Get("id").Str == it.id || it.callID != "" && l.Get("call_id").Str == it.callID) && it.is(l) {
+			return l
+		}
+	}
+	if it.at >= 0 && it.at < int64(len(output)) && it.is(output[it.at]) {
+		return output[it.at]
+	}
+	return gjson.Result{}
+}
+
+func (it *openItem) is(l gjson.Result) bool {
+	if l.Get("type").Str != it.typ || l.Get("call_id").Str != it.callID || listedShort(l) {
+		return false
+	}
+	content := l.Get("content").Array()
+	for i, p := range it.parts {
+		if len(p.text) > 0 && (i >= len(content) || content[i].Get(partKey(p.typ)).Str != gjson.ParseBytes(jsonQuoted(p.text)).Str) {
+			return false
+		}
+	}
+	return true
+}
+
+// listedShort says whether an item is listed as one that didn't finish.
+func listedShort(item gjson.Result) bool {
+	st := item.Get("status").Str
+	return st != "" && st != "completed"
+}
+
+// end puts in the events that end the item, when it can be told whole.
+func (it *openItem) end(out *relayOut, listed gjson.Result) {
+	switch it.typ {
+	case "function_call", "custom_tool_call":
+		it.endCall(out, listed)
+	case "message":
+		it.endMessage(out, listed)
+	default:
+		// what else a reply holds (a sealed thought, a search the vendor
+		// ran) is ended only as the vendor lists it
+		if listed.Exists() {
+			out.event("output_item.done", it.at, "", map[string]any{"item": json.RawMessage(listed.Raw)})
+		}
+	}
+}
+
+func (it *openItem) endCall(out *relayOut, listed gjson.Result) {
+	key := it.key()
+	said := jsonQuoted(it.said)
+	if l := listed.Get(key); l.Type == gjson.String {
+		said = json.RawMessage(l.Raw)
+	} else {
+		listed = gjson.Result{}
+	}
+	if !listed.Exists() && (it.lost || it.typ == "custom_tool_call" && !it.saidDone) {
+		// a custom tool's input is any text: a part of it can't be told
+		// from all of it, unless the vendor says so
+		return
+	}
+	if it.typ == "function_call" && !wholeObject(gjson.ParseBytes(said).Str) {
+		return
+	}
+	item := json.RawMessage(listed.Raw)
+	if !listed.Exists() {
+		if item = it.with(key, said); item == nil {
+			return
+		}
+	}
+	if !it.saidDone {
+		done := "function_call_arguments.done"
+		if it.typ == "custom_tool_call" {
+			done = "custom_tool_call_input.done"
+		}
+		out.event(done, it.at, it.id, map[string]any{key: said})
+	}
+	out.event("output_item.done", it.at, "", map[string]any{"item": item})
+}
+
+// wholeObject says whether a call's arguments are a whole JSON object.
+func wholeObject(s string) bool {
+	return gjson.Valid(s) && gjson.Parse(s).IsObject()
+}
+
+// with is the item as it was added, completed, its key now v.
+func (it *openItem) with(key string, v any) json.RawMessage {
+	var m map[string]any
+	if decodeNumbers(it.item, &m) != nil {
+		return nil
+	}
+	m[key], m["status"] = v, "completed"
+	b, err := marshalPlain(m)
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+func (it *openItem) endMessage(out *relayOut, listed gjson.Result) {
+	if !listed.Exists() && it.lost {
+		return
+	}
+	content := []any{}
+	listedParts := listed.Get("content").Array()
+	for i, p := range it.parts {
+		key := partKey(p.typ)
+		part := json.RawMessage(p.part)
+		if len(part) == 0 && i < len(listedParts) {
+			part = json.RawMessage(listedParts[i].Raw)
+		}
+		if len(part) == 0 {
+			m := map[string]any{"type": p.typ, key: jsonQuoted(p.text)}
+			if p.typ == "output_text" {
+				m["annotations"] = []any{}
+			}
+			b, err := marshalPlain(m)
+			if err != nil {
+				return
+			}
+			part = b
+		}
+		if !p.said && (p.typ == "output_text" || p.typ == "refusal") {
+			f := map[string]any{"content_index": p.at, key: jsonQuoted(p.text)}
+			if p.typ == "output_text" {
+				f["logprobs"] = []any{}
+			}
+			out.event(p.typ+".done", it.at, it.id, f)
+		}
+		if p.added && !p.ended {
+			out.event("content_part.done", it.at, it.id, map[string]any{"content_index": p.at, "part": part})
+		}
+		content = append(content, part)
+	}
+	item := json.RawMessage(listed.Raw)
+	if !listed.Exists() {
+		if item = it.with("content", content); item == nil {
+			return
+		}
+	}
+	out.event("output_item.done", it.at, "", map[string]any{"item": item})
+}
+
+// relayOut is events of magpie's own put into a relayed Responses stream:
+// numbered from seq on when the stream numbers its events (-1 when it
+// doesn't), and with an event: line when it has them.
+type relayOut struct {
+	b     []byte
+	n     int64
+	seq   int64
+	named bool
+}
+
+func (o *relayOut) event(typ string, at int64, itemID string, fields map[string]any) {
+	fields["type"] = "response." + typ
+	if at >= 0 {
+		fields["output_index"] = at
+	}
+	if itemID != "" {
+		fields["item_id"] = itemID
+	}
+	if o.seq >= 0 {
+		fields["sequence_number"] = o.seq + o.n
+	}
+	b, err := marshalPlain(fields)
+	if err != nil {
+		return
+	}
+	if o.named {
+		o.b = append(o.b, "event: response."+typ+"\n"...)
+	}
+	o.b = append(append(append(o.b, "data: "...), b...), "\n\n"...)
+	o.n++
+}
