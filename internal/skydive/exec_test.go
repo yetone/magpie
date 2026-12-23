@@ -21,6 +21,7 @@ type desk struct {
 	down  map[string]bool
 	// layout is the keyboard's, the US one for what it lacks
 	layout map[rune]uint16
+	cmdQ   uint16 // the key that is Q with Cmd held, where layout's isn't
 	stuck  uint16 // a key that can't be pressed
 	jammed bool   // no button can
 
@@ -95,6 +96,7 @@ func (d *desk) Layout(r rune) (uint16, bool, bool) {
 	c, ok := d.layout[r]
 	return c, false, ok
 }
+func (d *desk) CmdQ(code uint16) bool         { return d.cmdQ != 0 && d.cmdQ == code }
 func (d *desk) Draw(c Command, _ Frame) error { return d.add("draw(%s)", c.Kind()) }
 func (d *desk) ClearDrawings()                { _ = d.add("cleared") }
 
@@ -201,6 +203,42 @@ func deniedInParts(t *testing.T, d *desk) {
 		if err := e.Run(context.Background(), command(t, raw)); code(err) != "unsupported_hotkey" {
 			t.Errorf("%s: %v, %q", raw, err, d.take())
 		}
+	}
+}
+
+// "Dvorak – QWERTY ⌘" has ' on the key that is Q while Cmd is held: asked
+// for by the character it types, that key logs out all the same.
+func TestDeniedWhereCmdMovesTheLetters(t *testing.T) {
+	dvorak := func() *desk { return &desk{layout: map[rune]uint16{'q': 7, '\'': 12, 'a': 0}, cmdQ: 12} }
+	for _, raw := range []string{
+		`{"type":"hotkey","name":"cmd+shift+'"}`,
+		`{"type":"hotkey","name":"ctrl+cmd+'"}`,
+		`{"type":"hotkey","keys":["cmd","shift","option","'"]}`,
+		`{"type":"press","key":"cmd+shift+'"}`,
+		`{"type":"hotkey","name":"cmd+shift+q"}`,
+	} {
+		d := dvorak()
+		if err := executor(d).Run(context.Background(), command(t, raw)); code(err) != "unsupported_hotkey" || d.take() != "" {
+			t.Errorf("%s: %v", raw, err)
+		}
+	}
+	d := dvorak()
+	e := executor(d)
+	for _, raw := range []string{`{"type":"hold","key":"cmd"}`, `{"type":"hold","key":"shift"}`} {
+		if err := e.Run(context.Background(), command(t, raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.take()
+	for _, raw := range []string{`{"type":"press","key":"'"}`, `{"type":"press","character":"'"}`, `{"type":"hold","key":"'"}`} {
+		if err := e.Run(context.Background(), command(t, raw)); code(err) != "unsupported_hotkey" || d.take() != "" {
+			t.Errorf("held in parts, %s: %v", raw, err)
+		}
+	}
+	// the other keys are pressed as before
+	d = dvorak()
+	if err := executor(d).Run(context.Background(), command(t, `{"type":"hotkey","name":"cmd+shift+a"}`)); err != nil || !strings.Contains(d.take(), "0+cmdshift") {
+		t.Errorf("cmd+shift+a: %v", err)
 	}
 }
 

@@ -250,6 +250,8 @@ func (m *mac) Layout(r rune) (code uint16, shift, ok bool) {
 	return uint16(c), s != 0, c >= 0
 }
 
+func (m *mac) CmdQ(code uint16) bool { return C.sdCmdQ(C.uint16_t(code)) != 0 }
+
 // maxShapes is the most drawings kept on the screen.
 const maxShapes = 256
 

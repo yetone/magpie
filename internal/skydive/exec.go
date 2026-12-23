@@ -23,6 +23,9 @@ type Desktop interface {
 	// Layout is a character's key on the keyboard in use, and whether it
 	// takes Shift
 	Layout(r rune) (code uint16, shift, ok bool)
+	// CmdQ says a key is Q while Cmd is held: a layout can have its
+	// letters elsewhere then, as "Dvorak – QWERTY ⌘" does
+	CmdQ(code uint16) bool
 	// Draw does a drawing command
 	Draw(c Command, f Frame) error
 	// ClearDrawings takes every drawing off the screen
@@ -487,8 +490,10 @@ func (e *Executor) denied(mods Mod, k Key) bool {
 	if k.Mod != 0 || !slices.Contains(deniedQ, mods&^ModFn) {
 		return false
 	}
-	q, ok := KeyNamed("q", e.Desk.Layout)
-	return ok && q == k
+	if q, ok := KeyNamed("q", e.Desk.Layout); ok && q.Code == k.Code {
+		return true
+	}
+	return e.Desk.CmdQ(k.Code)
 }
 
 func (e *Executor) keyDown(ctx context.Context, k Key) error {

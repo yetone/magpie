@@ -262,6 +262,10 @@ other is asked, and the window says to choose another.
 - In a password field macOS shows no key to the event tap (secure input), so
   Esc isn't heard there. Cmd+Shift+Period is a hot key for as long as that
   lasts (`watchSecure`).
+- The shortcuts that lock the Mac or log out are never pressed (`denied`). Q is
+  the key that types it, and the one that is Q while Cmd is held: "Dvorak –
+  QWERTY ⌘" has another character there
+  (`TestDeniedWhereCmdMovesTheLetters`).
 - The session ends when the Mac is locked, sleeps or goes to another user
   (`Away`).
 - At half of the account's fuller window it is paused until the user says to

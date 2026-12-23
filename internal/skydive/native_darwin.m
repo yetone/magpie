@@ -781,6 +781,33 @@ void sdType(const uint16_t *s, int n) {
 	}
 }
 
+// the one character a key gives with those of Carbon's modifiers, 0 for none
+static UniChar typed(const UCKeyboardLayout *l, uint16_t code, UInt32 mods) {
+	UInt32 dead = 0;
+	UniChar out[4];
+	UniCharCount n = 0;
+	OSStatus st = UCKeyTranslate(l, code, kUCKeyActionDown, mods >> 8, LMGetKbdType(), kUCKeyTranslateNoDeadKeysMask, &dead, 4, &n, out);
+	return st == noErr && n == 1 ? out[0] : 0;
+}
+
+// whether a shortcut with Cmd reads the key as Q
+static int cmdQ(const UCKeyboardLayout *l, uint16_t code) {
+	UniChar bare = typed(l, code, cmdKey), shifted = typed(l, code, cmdKey | shiftKey);
+	return bare == 'q' || bare == 'Q' || shifted == 'q' || shifted == 'Q';
+}
+
+int sdCmdQ(uint16_t code) {
+	__block int is = 0;
+	onMain(^{
+		TISInputSourceRef src = TISCopyCurrentKeyboardLayoutInputSource();
+		if (!src) return;
+		CFDataRef data = TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData);
+		if (data) is = cmdQ((const UCKeyboardLayout *)CFDataGetBytePtr(data), code);
+		CFRelease(src);
+	});
+	return is;
+}
+
 // the key a character is on, and whether with Shift: without comes first
 int sdKeyFor(uint32_t ch, int *shift) {
 	__block int found = -1, with = 0;
@@ -793,10 +820,7 @@ int sdKeyFor(uint32_t ch, int *shift) {
 			for (int i = 0; i < 256 && found < 0; i++) {
 				uint16_t code = i % 128;
 				if (code >= 65 && code <= 92 && code != 0) continue; // the keypad's
-				UInt32 dead = 0;
-				UniChar out[4];
-				UniCharCount n = 0;
-				if (UCKeyTranslate(l, code, kUCKeyActionDown, i < 128 ? 0 : shiftKey >> 8, LMGetKbdType(), kUCKeyTranslateNoDeadKeysMask, &dead, 4, &n, out) == noErr && n == 1 && out[0] == ch) {
+				if (ch && typed(l, code, i < 128 ? 0 : shiftKey) == ch) {
 					found = code;
 					with = i >= 128;
 				}
