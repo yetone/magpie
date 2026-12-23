@@ -17,6 +17,9 @@ import { cards, deck } from "./credits.mjs";
 import { deckPage } from "./cards.js";
 
 const { chromium, webkit } = createRequire(import.meta.url)("playwright");
+// ENGINE=chromium or webkit runs that one alone, so the two can run side by side
+const engines = [["chromium", chromium], ["webkit", webkit]].filter(([n]) => !process.env.ENGINE || n === process.env.ENGINE);
+assert.ok(engines.length, "ENGINE is chromium or webkit");
 const pub = new URL("./public/", import.meta.url);
 const shots = process.argv[2];
 if (shots) await mkdir(shots, { recursive: true });
@@ -104,7 +107,7 @@ async function lit(page, name) {
 }
 // how light the middle of the screen is, 0 to 255, on the card's face in
 // the hand and in the deal's shot alike; and its glare, the share of a
-// wider middle lit over 120 (the night card's own moon and blossoms stay
+// wider middle lit over 120 (the night card's own gold feather stays
 // under it face on; a glare's veil over its dark sky doesn't)
 async function tone(page) {
   const b64 = (await page.screenshot()).toString("base64");
@@ -191,7 +194,7 @@ const aFrame = (page) => page.evaluate(() => new Promise((ok) => requestAnimatio
 const readOut = (page) => page.$eval(".dk-read", (r) => [r.querySelector(".dk-no").textContent, r.querySelector(".dk-name").textContent]);
 const no = (c) => "No. " + String(c.no).padStart(4, "0");
 
-for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
+for (const [ename, engine] of engines) {
   // Chromium on the GPU, as people have it, not headless SwiftShader
   const browser = await engine.launch(ename === "chromium" ? { args: ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] } : {});
   for (const width of [1280, 390]) {
@@ -958,12 +961,12 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       assert.ok(shot.face > 0.9, `the card doesn't face the camera: ${shot.face}`);
       assert.ok(shot.fov < before.fov - 1, `the camera didn't narrow: ${shot.fov}`);
       // lit as in the hand: the room's light off its face doesn't wash the
-      // night card's dark print out to grey
+      // night card's black lacquer out to grey
       const got = await tone(page), shotTone = got.mean;
       glare.push(got.glare);
       console.log(`  ${name}: face ${shotTone.toFixed(1)} in the shot, ${handTone.toFixed(1)} in the hand; glare ${glare.map((g) => g.toFixed(3))}, ${hand.glare.toFixed(3)} in the hand`);
       // close up, the key light's glare isn't a veil on its face (not a
-      // quarter round: there the night card's moon faces the key light and
+      // quarter round: there the night card's feather faces the key light and
       // is lit full, paint as bright as any glare)
       assert.ok(Math.max(...glare) < 0.05, `the key light's glare sits on the card's face: ${glare.map((g) => g.toFixed(3))} at the stop and in the shot`);
       // nor its lacquer's mirror of the room a milky veil over the black:

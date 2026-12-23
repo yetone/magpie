@@ -19,6 +19,9 @@ import { renderWall, cards } from "./credits.mjs";
 import { page as cardPage } from "./cards.js";
 
 const { chromium, webkit } = createRequire(import.meta.url)("playwright");
+// ENGINE=chromium or webkit runs that one alone, so the two can run side by side
+const engines = [["chromium", chromium], ["webkit", webkit]].filter(([n]) => !process.env.ENGINE || n === process.env.ENGINE);
+assert.ok(engines.length, "ENGINE is chromium or webkit");
 const pub = new URL("./public/", import.meta.url);
 const shots = process.argv[2];
 if (shots) await mkdir(shots, { recursive: true });
@@ -92,7 +95,7 @@ const pixel = (page, sel, x, y) => page.$eval(sel, (cv, [x, y]) => {
   return Array.from(cv.getContext("2d").getImageData(Math.round(x * k), Math.round(y * k), 1, 1).data);
 }, [x, y]);
 
-for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
+for (const [ename, engine] of engines) {
   const browser = await engine.launch();
   for (const width of [1280, 390]) {
     for (const [lang, [flip, copied, link]] of Object.entries(words)) {
@@ -118,9 +121,10 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
           await page.waitForSelector(".cc-card[data-ready]", { timeout: 5000 });
           await page.waitForFunction(() => !document.querySelector(".cc-stage").getAnimations().length);
           assert.equal(await page.getAttribute(".cc-card", "aria-label"), flip);
-          // the name and number are in the card's own serif, let in by the
-          // page's CSP (font-src), not the system's
-          assert.ok(await page.evaluate(() => document.fonts.check('40px "Newsreader"') && document.fonts.check('italic 40px "Newsreader"') && [...document.fonts].some((f) => f.family.replace(/"/g, "") === "Newsreader" && f.status === "loaded")), "the card's serif didn't load");
+          // the lettering is in the card's own serif, both its weights, let
+          // in by the page's CSP (font-src), not the system's
+          const faces = await page.evaluate(() => [...document.fonts].filter((f) => f.family.replace(/"/g, "") === "Newsreader" && f.status === "loaded").map((f) => f.weight).sort());
+          assert.deepEqual(faces, ["300", "400"], "the card's serif didn't load");
           // drawn at the screen's pixels, the card's ratio
           const dims = await page.$eval(".cc-front canvas", (cv) => ({ w: cv.width, h: cv.height, cw: cv.clientWidth, ch: cv.clientHeight }));
           assert.ok(Math.abs(dims.w - dims.cw * 2) <= 1, `canvas not at the screen's pixels: ${JSON.stringify(dims)}`);
@@ -143,7 +147,7 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
           // a black band across a light card mid-turn
           assert.ok(await page.evaluate(() => !document.querySelector(".cc-card .cc-ground") && !!document.querySelector(".cc-stage > .cc-ground")), "the card's shadow is inside its 3D");
           // its tier and edition: the card says which, and its front is
-          // that edition's sky above the moon and the lettering
+          // that edition's lacquer above the feather and the lettering
           assert.ok(await page.$eval(".cc-card", (el, t) => el.classList.contains("cc-" + t), tier), `not a ${tier} card`);
           const ed = await page.evaluate(() => [...document.querySelector(".cc-card").classList].map((c) => c.slice(3)).find((c) => c in window.magpieCard.EDITION));
           assert.ok(ed, "the card names no edition");
@@ -153,12 +157,12 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
           const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
           const near = (px, h, d) => rgb(h).every((v, i) => Math.abs(px[i] - v) <= d);
           const skyPx = await pixel(page, ".cc-front canvas", 500, 20);
-          assert.ok(near(skyPx, K.sky, 6) && skyPx[3] === 255, `the front isn't ${ed}'s sky (${K.sky}): ${skyPx}`);
+          assert.ok(near(skyPx, K.sky, 6) && skyPx[3] === 255, `the front isn't ${ed}'s lacquer (${K.sky}): ${skyPx}`);
           // the picture, on the back: GitHub's in its colours (the fake is
-          // red), X's a letter on the paper
-          const face = await pixel(page, ".cc-back canvas", 64 + 20, 148 + 20);
+          // red), X's a letter on a disc a shade off the card
+          const face = await pixel(page, ".cc-back canvas", 64 + 16, 58 + 42);
           if (who.github) assert.ok(face[0] > 140 && face[0] > 2.5 * face[1] && face[0] > 2.5 * face[2], `the picture isn't drawn in its colours: ${face}`);
-          else assert.ok(near(face, K.paper, 40), `a missing picture isn't left as the paper (${K.paper}): ${face}`);
+          else assert.ok(near(face, K.paper, 60) && !near(face, K.paper, 4), `a missing picture isn't a disc a shade off the card (${K.paper}): ${face}`);
           // everything credited is listed as text
           assert.equal(await page.locator(".cc-list li").count(), who.lines.length);
           if (shots) await page.screenshot({ path: `${shots}/${ename}-${width}-${lang}-${who.id}-front.png` });
@@ -301,12 +305,18 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
           // tilts under a mouse (not on a phone's width, where none is)
           if (width === 1280) {
             const box = await page.locator(".cc-card").boundingBox();
+            // and the light runs along the feather as it does, and is back
+            // where it was once the mouse has left
+            const drawn = () => page.$eval(".cc-front canvas", (cv) => cv.toDataURL());
+            const flat = await drawn();
             await page.mouse.move(box.x + box.width * 0.9, box.y + box.height * 0.2);
             await page.waitForTimeout(350);
             const ry = await page.$eval(".cc-card", (el) => el.style.getPropertyValue("--ry"));
             assert.ok(parseFloat(ry) > 5, `doesn't tilt: ${ry}`);
             if (shots) await page.screenshot({ path: `${shots}/${ename}-${lang}-${who.id}-tilt.png` });
+            assert.notEqual(await drawn(), flat, "the light on the feather doesn't move as the card tilts");
             await page.mouse.move(2, 2);
+            await page.waitForFunction((was) => document.querySelector(".cc-front canvas").toDataURL() === was, flat, { timeout: 5000 });
           }
           assert.deepEqual(errors, []);
         } catch (e) {

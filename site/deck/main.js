@@ -68,29 +68,27 @@ async function main() {
   }
   document.documentElement.classList.add("dk-on");
   for (const el of document.querySelectorAll(".dk-modes, .dk-tools, .dk-find, .dk-sound")) el.hidden = false;
-  const [list, bird] = await Promise.all([
+  const [list] = await Promise.all([
     fetch(words.deckUrl || "/contributors/deck.json").then((r) => (r.ok ? r.json() : null)).catch(() => null),
-    MC.load(words.birdUrl || "/img/magpie-small.svg"),
     // the serif the cards' names are set in, so none is drawn in another
     MC.fonts,
   ]);
   if (!list || !list.length) return off();
-  const deck = start(list, renderer, canvas, MC, bird);
+  const deck = start(list, renderer, canvas, MC);
   wire(deck);
 }
 
-function start(cards, renderer, canvas, MC, bird) {
+function start(cards, renderer, canvas, MC) {
   const N = cards.length;
   // what each card's two sides say, in the page's language
   const wordsOf = (c) => ({ role: c.t[LI] || c.t[0], contributor: words.contributor, built: words.built, since: words.since, releases: words.releases, more: words.more });
   function artOf(c, face) {
     const a = MC.art(c, wordsOf(c));
-    a.assets.bird = bird;
     a.assets.face = face || null;
     return a;
   }
 
-  // ---- the card: 1 wide, as the printed card's 1000x631, corner 38 ----
+  // ---- the card: 1 wide, as the drawn card's 1000x631, corner 38 ----
   const CW = 1, CH = 0.631, CR = 0.038, T = 0.011;
   const shape = new THREE.Shape();
   {
@@ -166,16 +164,15 @@ function start(cards, renderer, canvas, MC, bird) {
   // the lights light both passes (FRONT, below)
   for (const l of [key, amb]) { l.layers.enableAll(); scene.add(l); }
 
-  // each card's edge: the colour of its core, black for night, off-white
-  // for every other edition (card.js EDITION core, for the page's)
+  // each card's edge: the colour of its core, a shade off its lacquer
+  // (card.js EDITION core, which the card's own page draws too)
   const lin = (hex) => new THREE.Color(hex).toArray().map((v) => v.toFixed(4)).join(", ");
   const core = (ed) => new THREE.Color().setRGB(...MC.EDITION[ed].core.map((v) => v / 255), THREE.SRGBColorSpace).getHex();
-  const RIM = { plat: core("snow"), black: core("night"), gold: core("sand") };
-  const TIER = { plat: 0, black: 1, gold: 2 };
+  const EDS = Object.keys(MC.EDITION), RIM = EDS.map(core);
   // per card: its two cells, how lit (1 = as is, lower = dimmed), and its
-  // tier (card.js tierOf: 0 snow, 1 night, 2 a season), for its edge
+  // edition's place in EDS, for its edge
   const aCell = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4);
-  const aTier = new THREE.InstancedBufferAttribute(new Float32Array(N).map((_, i) => TIER[MC.tierOf(cards[i])]), 1);
+  const aEd = new THREE.InstancedBufferAttribute(new Float32Array(N).map((_, i) => EDS.indexOf(MC.editionOf(cards[i]))), 1);
   const aShade = new THREE.InstancedBufferAttribute(new Float32Array(N).fill(1), 1);
   aShade.setUsage(THREE.DynamicDrawUsage);
   for (let i = 0; i < N; i++) {
@@ -184,20 +181,20 @@ function start(cards, renderer, canvas, MC, bird) {
   }
   geo.setAttribute("aCell", aCell);
   geo.setAttribute("aShade", aShade);
-  geo.setAttribute("aTier", aTier);
+  geo.setAttribute("aEd", aEd);
   const grid = new THREE.Vector2(AT / cellW, AT / cellH), inset = new THREE.Vector2(1.5 / cellW, 1.5 / cellH);
   function patch(m, side) {
     m.onBeforeCompile = (s) => {
       s.uniforms.uGrid = { value: grid };
       s.uniforms.uInset = { value: inset };
       s.vertexShader = s.vertexShader
-        .replace("#include <common>", "#include <common>\nattribute vec4 aCell;\nattribute float aShade;\nattribute float aTier;\nvarying float vShade;\nvarying float vTier;\nuniform vec2 uGrid;\nuniform vec2 uInset;")
-        .replace("#include <uv_vertex>", "#include <uv_vertex>\nvShade = aShade;\nvTier = aTier;" + (side ? `\n#ifdef USE_MAP\nvMapUv = (aCell.${side} + uInset + vMapUv * (1.0 - 2.0 * uInset)) / uGrid;\n#endif` : ""));
+        .replace("#include <common>", "#include <common>\nattribute vec4 aCell;\nattribute float aShade;\nattribute float aEd;\nvarying float vShade;\nvarying float vEd;\nuniform vec2 uGrid;\nuniform vec2 uInset;")
+        .replace("#include <uv_vertex>", "#include <uv_vertex>\nvShade = aShade;\nvEd = aEd;" + (side ? `\n#ifdef USE_MAP\nvMapUv = (aCell.${side} + uInset + vMapUv * (1.0 - 2.0 * uInset)) / uGrid;\n#endif` : ""));
       s.fragmentShader = s.fragmentShader
-        .replace("#include <common>", "#include <common>\nvarying float vShade;\nvarying float vTier;")
+        .replace("#include <common>", "#include <common>\nvarying float vShade;\nvarying float vEd;")
         .replace("#include <dithering_fragment>", "gl_FragColor.rgb *= vShade;\n#include <dithering_fragment>");
       // the edge in its card's core
-      if (!side) s.fragmentShader = s.fragmentShader.replace("vec4 diffuseColor = vec4( diffuse, opacity );", `vec4 diffuseColor = vec4( vTier > 1.5 ? vec3(${lin(RIM.gold)}) : vTier > .5 ? vec3(${lin(RIM.black)}) : vec3(${lin(RIM.plat)}), opacity );`);
+      if (!side) s.fragmentShader = s.fragmentShader.replace("vec4 diffuseColor = vec4( diffuse, opacity );", `vec4 diffuseColor = vec4( ${RIM.map((c, i) => (i < RIM.length - 1 ? `vEd < ${i}.5 ? ` : "") + `vec3(${lin(c)})`).join(" : ")}, opacity );`);
     };
     m.customProgramCacheKey = () => "deck-" + side;
   }
@@ -205,7 +202,7 @@ function start(cards, renderer, canvas, MC, bird) {
   const COAT = 0.8, COAT1 = 0.25;
   const faceMat = (map) => new THREE.MeshPhysicalMaterial({ map, roughness: 0.55, metalness: 0.1, clearcoat: COAT, clearcoatRoughness: 0.3 });
   const mFront = faceMat(atlas), mBack = faceMat(atlas);
-  const mRim = new THREE.MeshPhysicalMaterial({ color: RIM.plat, metalness: 0, roughness: 0.6 });
+  const mRim = new THREE.MeshPhysicalMaterial({ color: RIM[0], metalness: 0, roughness: 0.6 });
   patch(mFront, "xy"); patch(mBack, "zw"); patch(mRim, "");
   const mesh = new THREE.InstancedMesh(geo, [mFront, mBack, mRim], N);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -225,7 +222,7 @@ function start(cards, renderer, canvas, MC, bird) {
   const geo1 = geo.clone();
   geo1.setAttribute("aCell", new THREE.InstancedBufferAttribute(new Float32Array(4), 4));
   geo1.setAttribute("aShade", new THREE.InstancedBufferAttribute(new Float32Array(1), 1));
-  geo1.setAttribute("aTier", new THREE.InstancedBufferAttribute(new Float32Array(1), 1));
+  geo1.setAttribute("aEd", new THREE.InstancedBufferAttribute(new Float32Array(1), 1));
   const one = new THREE.InstancedMesh(geo1, [mFront, mBack, mRim], 1);
   one.frustumCulled = false;
   one.layers.set(FRONT);
@@ -1409,8 +1406,8 @@ function start(cards, renderer, canvas, MC, bird) {
         one.setMatrixAt(0, tmpM);
         geo1.attributes.aCell.setXYZW(0, aCell.getX(i), aCell.getY(i), aCell.getZ(i), aCell.getW(i));
         geo1.attributes.aShade.setX(0, SH[i]);
-        geo1.attributes.aTier.setX(0, aTier.getX(i));
-        for (const a of [one.instanceMatrix, geo1.attributes.aCell, geo1.attributes.aShade, geo1.attributes.aTier]) a.needsUpdate = true;
+        geo1.attributes.aEd.setX(0, aEd.getX(i));
+        for (const a of [one.instanceMatrix, geo1.attributes.aCell, geo1.attributes.aShade, geo1.attributes.aEd]) a.needsUpdate = true;
         tmpM.makeScale(0, 0, 0);
       }
       // state.solo draws the card in the hand alone (deck.browser.mjs holds
@@ -1465,7 +1462,7 @@ function start(cards, renderer, canvas, MC, bird) {
       m.userData.i = i;
       m.matrix.compose(P[i], Q[i], tmpV.set(S[i], S[i], S[i] * TH[i]));
       m.matrixWorldNeedsUpdate = true;
-      m.material[2].color.setHex(RIM[got.a.tier]);
+      m.material[2].color.setHex(RIM[EDS.indexOf(got.a.edition)]);
       const sh = Math.min(1, SH[i]);
       m.material[0].color.setScalar(sh); m.material[1].color.setScalar(sh);
       // the dealt card close up: its lacquer's mirror of the room is a

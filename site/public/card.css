@@ -69,7 +69,7 @@
 /* each face's light as it turns: a shade as it faces away from the light,
    a glare crossing it where the light glances off (--dim, --glare, --gx) */
 .cc-shade, .cc-glare { position: absolute; inset: 0; pointer-events: none; }
-/* the shade is the print's own deep ink (card.js --shade): black would
+/* the shade is the card's own deepest colour (card.js --shade): black would
    turn a light card a dirty grey as it faces away */
 .cc-shade { background: var(--shade, #000); opacity: var(--dim, 0); }
 .cc-glare {
