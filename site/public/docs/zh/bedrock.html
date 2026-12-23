@@ -193,6 +193,7 @@ magpie provider test bedrock</pre></div>
     <h2 id="models"><a class="anchor" href="#models">模型</a></h2>
     <p>Bedrock 运行时没有可以查询的模型列表，所以 magpie 预设了一组模型：</p>
     <ul><li>Claude：<code>global.anthropic.claude-opus-5-5</code>、<code>global.anthropic.claude-sonnet-5-5</code>、<code>global.anthropic.claude-haiku-4-5-20251001-v1:0</code> 等，用的是 global. 推理配置，所有商业区域都能转发。</li><li>OpenAI GPT：<code>global.openai.gpt-6-astra</code>、<code>global.openai.gpt-6-sol</code>、<code>global.openai.gpt-6-luna</code>，同样是 global. 推理配置。</li><li>其他厂商：<code>openai.gpt-oss-120b-1:0</code>、<code>qwen.qwen3-coder-480b-a35b-v1:0</code>、<code>deepseek.v3.2</code>、<code>moonshotai.kimi-k2.5</code>、<code>zai.glm-5</code>、<code>minimax.minimax-m2.5</code> 等区域内 id，并不是每个区域都有（比如 ap-southeast-1 没有 gpt-oss）。</li></ul>
+    <p>Claude Opus 5.6、Fable 5.1 和 Fable 5.2 要先在 AWS 里把所用区域的<a href="https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html">数据保留模式</a>设为 <code>aws_review</code>（或旧的 <code>provider_data_share</code>）才能用。Bedrock Mantle 的这项设置是单独的。打开 <span class="ui">每系最新</span> 时，这类模型不会顶替同系列里不用改设置就能用的最新模型（比如 Opus 5.5），两个都会提供。</p>
     <p>限定在某个地区的推理配置（<code>us.</code>、<code>eu.</code>、<code>apac.</code>、<code>jp.</code>、<code>au.</code> 开头）不在预设里，需要手动填入，和其他自填的模型一样。</p>
     <h2 id="agents"><a class="anchor" href="#agents">给 Agent 用</a></h2>
     <p>magpie 按模型选 Bedrock 的 API：Claude 只走 Anthropic Messages，OpenAI 的 GPT（不含 gpt-oss）优先走 Responses，其余走 Chat Completions。Agent 说哪种 API 都可以，magpie 负责转换，所以 Codex 也能用 Bedrock 上的 Claude，Claude Code 也能用 Bedrock 上的 GPT：</p>

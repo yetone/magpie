@@ -9638,6 +9638,8 @@ The Bedrock runtime has no model list to ask, so magpie gives it one:
 - OpenAI GPT: `global.openai.gpt-6-astra`, `global.openai.gpt-6-sol`, `global.openai.gpt-6-luna`, global. profiles too.
 - Other makers: in-region ids such as `openai.gpt-oss-120b-1:0`, `qwen.qwen3-coder-480b-a35b-v1:0`, `deepseek.v3.2`, `moonshotai.kimi-k2.5`, `zai.glm-5`, `minimax.minimax-m2.5`, which not every region serves (gpt-oss isn't in ap-southeast-1).
 
+Claude Opus 5.6, Fable 5.1 and Fable 5.2 answer only when the account's [data retention mode](https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html) in AWS is `aws_review` (or the older `provider_data_share`) for the region you use. Bedrock Mantle keeps a setting of its own. With Best in family on, such a model is served beside the newest one of its family that needs no change in AWS, such as Opus 5.5, and doesn't take its place.
+
 A profile kept in one geography (`us.`, `eu.`, `apac.`, `jp.`, `au.`) isn't in the list; type it in, as any model of your own is.
 
 ## Use it in an agent
