@@ -27,9 +27,9 @@ func TestManageAnswersBeforeFirstReads(t *testing.T) {
 	t.Cleanup(func() { open(); behindRuns.Wait(); parseHook, quickBytes = nil, old })
 
 	claude := func([]AgentCount, map[string]map[string]bool) string { return "claude" }
-	got := make(chan ManageView, 1)
-	go func() { got <- Manage(map[string]bool{"codex": true, "claude": true}, claude) }()
-	var v ManageView
+	got := make(chan managed, 1)
+	go func() { got <- manageAll(map[string]bool{"codex": true, "claude": true}, claude) }()
+	var v managed
 	select {
 	case v = <-got:
 	case <-time.After(30 * time.Second): // a fail-safe: the old code never answers
@@ -83,7 +83,7 @@ func TestManageAnswersBeforeFirstReads(t *testing.T) {
 	mu.Unlock()
 
 	// asked again while the read is under way: still answered, still pending
-	go func() { got <- Manage(map[string]bool{"codex": true}, claude) }()
+	go func() { got <- manageAll(map[string]bool{"codex": true}, claude) }()
 	select {
 	case v = <-got:
 	case <-time.After(30 * time.Second):
@@ -97,7 +97,7 @@ func TestManageAnswersBeforeFirstReads(t *testing.T) {
 
 	open()
 	behindRuns.Wait()
-	v = Manage(map[string]bool{"codex": true}, claude)
+	v = manageAll(map[string]bool{"codex": true}, claude)
 	spent := false
 	for _, m := range v.Sessions {
 		if m.Pending {

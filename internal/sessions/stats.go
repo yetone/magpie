@@ -882,13 +882,12 @@ func (st Stats) Overview(agent, model, cwd string, n int) Overview {
 // buckets conversations, as the lists show them (Whole). A conversation
 // with subagents is a copy; every other is in's own pointer.
 func conversationsOf(in []*Summary) []*Summary {
-	key := func(agent, id string) string { return agent + "\x00" + id }
-	t := tops(len(in), func(i int) (string, string) {
+	t := tops(len(in), func(i int) (sessionAt, string) {
 		s := in[i]
-		if s.Role != codexRoleSubagent || s.ParentSession == "" {
-			return key(s.Agent, s.ID), ""
+		if s.Role != codexRoleSubagent {
+			return sessionAt{agent: s.Agent, id: s.ID}, ""
 		}
-		return key(s.Agent, s.ID), key(s.Agent, s.ParentSession)
+		return sessionAt{agent: s.Agent, id: s.ID}, s.ParentSession
 	})
 	var under map[int][]int
 	for i, top := range t {

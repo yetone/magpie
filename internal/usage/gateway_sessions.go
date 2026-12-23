@@ -127,9 +127,42 @@ func (s *GatewaySession) external(models []sessions.ExternalModel) sessions.Exte
 	return e
 }
 
+// GatewayRows are every session of the gateway's, of all time, read where
+// the projection has them: the management page looks at each to list the
+// few hundred it shows, and a copy of all of them (GatewaySessions) was
+// ~8 MB of every open. What At gives is the projection's own, never
+// written.
+type GatewayRows struct {
+	all  []GatewaySession
+	byID map[string]int // in all, by "agent|id"
+}
+
+// EveryGatewaySession is GatewaySessions of all time, not copied.
+func EveryGatewaySession() GatewayRows {
+	e := gatewayProjection()
+	return GatewayRows{all: e.sessions, byID: e.byID}
+}
+
+// Len is how many there are.
+func (r GatewayRows) Len() int { return len(r.all) }
+
+// At is the i'th, only to be read.
+func (r GatewayRows) At(i int) *GatewaySession { return &r.all[i] }
+
+// Find is where agent's session id is, -1 for one the gateway served
+// nothing of.
+func (r GatewayRows) Find(agent, id string) int {
+	var room [128]byte // enough for any agent's id, so the key is not kept
+	key := append(append(append(room[:0], agent...), '|'), id...)
+	if i, ok := r.byID[string(key)]; ok {
+		return i
+	}
+	return -1
+}
+
 // Beside are the gateway's sessions a list shows beside its natives
 // (GatewayBeside), read where the projection has them: a copy of each was
-// ~5 MB of every poll of the Sessions page while a session grew, with
+// ~5 MB of every poll of Usage › Sessions while a session grew, with
 // ~5,000 of them.
 type Beside struct {
 	all   []GatewaySession // the projection's own, never written
@@ -142,8 +175,8 @@ type Beside struct {
 // first, then by agent and id, titled by what each was first asked
 // (sessions.GatewayTitler), without those deleted from the list
 // (sessions.GatewayHidden) or that spent nothing (SpentNothing), and no
-// more than n. The Sessions page and memory's reading of conversations
-// both list them so.
+// more than n. Usage › Sessions and memory's reading of conversations both
+// list them so.
 func GatewayBeside(native []sessions.Session, n int) Beside {
 	hidden := sessions.GatewayHidden()
 	p := gatewayProjection()

@@ -22,7 +22,7 @@ computed from the usage ledger and is not persisted. Window projections and
 routing summaries reuse versioned log snapshots; appends and rewrites invalidate
 them, and price/provider changes also invalidate priced projections. Single-session
 lookups use the cached identity index. Native exclusions are applied per caller.
-The kept projection goes with the Sessions page's stats, once no page has
+The kept projection goes with Usage › Sessions' stats, once no page has
 asked for two minutes or the app's page has gone away (`letGoStats`,
 `usage.ForgetGatewaySessions`); the next ask counts the ledger again. It was
 kept for the life of the process, and the start's warm-up builds it, so an
@@ -194,7 +194,16 @@ The page asks for the agent's newest 500 rows (`?limit=500`), and the next
 older sessions; `total` is the agent's rows and `more` says there are rows
 after the page. The rows are placed by their last activity first, from what
 is known of them already, and only the page's are given a title, a size and
-their calls (`usage.Vias` from the page's oldest start). One
+their calls (`usage.Vias` from the page's oldest start). The agent's own are
+placed the same way: `sessions.Manage` hands the page its rows' ids, last
+moments and conversation count (`ManagedRows`), and prices, titles and adds
+up the subagents of only the rows the page picks (`ManageAsk.Page`). The
+gateway's are read where the projection has them (`usage.GatewayRows`).
+Every one of ~11k Codex threads was made whole for the 500 shown before,
+~190 MB allocated an open. See
+[`internal/sessions/manage_page.go`](../../internal/sessions/manage_page.go),
+`TestManagePageIsPartOfTheList`, `TestManageMakesOnlyThePageWhole` and
+`TestSessionsManagePagesMergeBoth`. One
 `sessions.ReadGatewayRecords` a request indexes the recording store once
 for every title and size: each gateway row's title walked every day folder
 again before, and ~12,000 gateway sessions held the page for minutes

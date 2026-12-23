@@ -164,7 +164,7 @@ func TestCodexConversationIsSummedWhole(t *testing.T) {
 		managed = append(managed, m.Session)
 	}
 	check("ListAgent", managed)
-	v := Manage(nil, func([]AgentCount, map[string]map[string]bool) string { return "codex" })
+	v := manageAll(nil, func([]AgentCount, map[string]map[string]bool) string { return "codex" })
 	managed = managed[:0]
 	for _, m := range v.Sessions {
 		managed = append(managed, m.Session)

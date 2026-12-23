@@ -1964,6 +1964,44 @@ func writeCache(c *save) {
 	writeCodexWindows(c.Files)
 }
 
+// unread reports whether f is to be parsed: s, the parse kept of it, is nil
+// or was read before f last changed.
+func unread(f *file, s *state) bool {
+	if s == nil || s.Size != f.size || s.Mod != f.mod.UnixNano() || ccStale(*f, s) {
+		return true
+	}
+	switch f.agent {
+	case "hermes":
+		return f.m().hermes == nil || f.m().rev == "" || s.more().DBRevision != f.m().rev
+	case "kirocrew", "alma", "openmausbot", "catpaw", "dim", "cursor", "agy", "antigravity":
+		return s.more().DBRevision != f.m().rev
+	}
+	return false
+}
+
+// unnamed reports whether s, a parse of f that stands, is to be marked with
+// f's agent, or as one whose folder was read (refresh).
+func unnamed(f *file, s *state) bool {
+	return s.Agent != f.agent || f.agent == "claude" && !s.CdRead
+}
+
+// holdsCache reports whether every parse kept is of a file of all, whose
+// paths are each there once (distinctPaths): then as many of them have a
+// parse as there are parses. Nearly every refresh finds it so, and the set
+// of every path it makes otherwise is one of ~25k.
+func holdsCache(all []file) bool {
+	if len(all) < len(cache) {
+		return false
+	}
+	n := 0
+	for i := range all {
+		if _, ok := cache[all[i].path]; ok {
+			n++
+		}
+	}
+	return n == len(cache)
+}
+
 // refresh parses those of want that changed since their parse was kept, a
 // few files at a time, and keeps the parses of every file still on disk
 // (all of them), read by List or by Stats. With no all-set it leaves other
@@ -1976,7 +2014,7 @@ func refresh(want, all []file) {
 		if f.cold {
 			continue // in a stopped WSL distro: what was read of it stands
 		}
-		if s := parsed(f.path); s == nil || s.Size != f.size || s.Mod != f.mod.UnixNano() || ccStale(f, s) || (f.agent == "hermes" && (f.m().hermes == nil || f.m().rev == "" || s.more().DBRevision != f.m().rev)) || ((f.agent == "kirocrew" || f.agent == "alma" || f.agent == "openmausbot" || f.agent == "catpaw" || f.agent == "dim" || f.agent == "cursor" || f.agent == "agy" || f.agent == "antigravity") && s.more().DBRevision != f.m().rev) {
+		if s := parsed(f.path); unread(&f, s) {
 			if parsing[f.path] != nil {
 				// a refresh is reading it, another or this one (a path
 				// listed twice): its last parse stands until that one is
@@ -1991,7 +2029,7 @@ func refresh(want, all []file) {
 			// publish closed a nil channel (#2932)
 			parsing[f.path] = make(chan struct{})
 			todo = append(todo, f)
-		} else if (s.Agent != f.agent || f.agent == "claude" && !s.CdRead) && parsing[f.path] == nil {
+		} else if unnamed(&f, s) && parsing[f.path] == nil {
 			// kept by a magpie that didn't name the agent: named now, so
 			// a raise of another agent's parseVersions keeps it. A Claude
 			// Code parse whose folder is the file's (not ccStale) is as a
@@ -2008,7 +2046,7 @@ func refresh(want, all []file) {
 		defer waitParsing(waits)
 	}
 	gone := false
-	if len(cache) > 0 && all != nil {
+	if len(cache) > 0 && all != nil && !holdsCache(all) {
 		on := pathSet()
 		defer putPathSet(on)
 		for _, f := range all {

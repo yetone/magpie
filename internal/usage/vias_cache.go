@@ -72,7 +72,7 @@ func (x ViaIndex) of(key []byte) []Via {
 }
 
 // SeenOf is OfSession's list as the index holds it, for one who only reads
-// it: the Sessions page's rows look for each session's on every poll, a
+// it: Usage › Sessions' rows look for each session's on every poll, a
 // key made for each and a copy of each found ~0.8 MB of one.
 func (x ViaIndex) SeenOf(s *sessions.Session) (vs []Via) {
 	var room [96]byte

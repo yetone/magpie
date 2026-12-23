@@ -63,7 +63,7 @@ func TestSessionsFoundGroupNames(t *testing.T) {
 	} else {
 		check(s)
 	}
-	for _, list := range [][]Managed{ListAgent("claude"), Manage(nil, func([]AgentCount, map[string]map[string]bool) string { return "claude" }).Sessions} {
+	for _, list := range [][]Managed{ListAgent("claude"), manageAll(nil, func([]AgentCount, map[string]map[string]bool) string { return "claude" }).Sessions} {
 		found := false
 		for _, s := range list {
 			if s.ID == id {

@@ -13,7 +13,7 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 )
 
-// listRows are the Sessions page's rows, each made when it is read, in the
+// listRows are Usage › Sessions' rows, each made when it is read, in the
 // one row there is: from the list, the gateway's sessions beside it and
 // what the gateway sent, all read where they are. Every poll while an
 // agent works made all ~6,600 rows and encoded each for its hash, ~19 MB

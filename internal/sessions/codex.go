@@ -506,8 +506,14 @@ func (s *state) codexAgentStarted(id, thread string) {
 	}
 }
 
+// untitledSubagent reports whether s is a Codex subagent thread with no
+// title of its own, which its parent's task names (codexTaskTitle).
+func untitledSubagent(s *Session) bool {
+	return s.Agent == "codex" && s.Title == "" && s.Role == codexRoleSubagent && s.ParentSession != ""
+}
+
 func setSessionCodexTaskTitle(s *Session, titles map[codexTaskTitle]string) {
-	if s.Agent != "codex" || s.Title != "" || s.Role != codexRoleSubagent || s.ParentSession == "" {
+	if !untitledSubagent(s) {
 		return
 	}
 	if name, ok := titles[codexTaskTitle{child: s.ID, parent: s.ParentSession}]; ok {

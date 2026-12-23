@@ -163,8 +163,9 @@ func codexStateDBs(home string) []string {
 }
 
 // codexProviders fills in each Codex session's provider, and the one its
-// Codex uses now: read from the file once, then kept in the cache.
-func codexProviders(out []Managed, groups map[string][]file) {
+// Codex uses now: read from the file once, then kept in the cache. files
+// gives a session's files by its key.
+func codexProviders(out []Managed, files func(key string) []file) {
 	homes := map[string]string{}
 	paged := map[string]map[string]string{}
 	filled := false
@@ -173,7 +174,7 @@ func codexProviders(out []Managed, groups map[string][]file) {
 		if m.Agent != "codex" || m.ReadOnly {
 			continue
 		}
-		fs := groups["codex:"+m.ID]
+		fs := files("codex:" + m.ID)
 		var main *file
 		for j := range fs {
 			if fs[j].main && (main == nil || fs[j].path == m.Path) {

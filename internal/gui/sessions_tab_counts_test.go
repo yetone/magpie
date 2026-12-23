@@ -19,7 +19,7 @@ import (
 // tab, opened, said 0 and "no sessions yet", and Pi's said 6 from any
 // other tab. Deleting a Pi row titled "Task: …" said "no such session".
 // The Codex rollouts were subagent threads whose parent thread was gone,
-// listed as no row (keptSubagents) but counted. The Pi ones were a
+// listed as no row (orphanSubagents) but counted. The Pi ones were a
 // pi-subagents scout's calls through the gateway, named by the scout's
 // own session id: the lead's row counts them (NativeIDs), yet the Pi
 // tab listed them again as a gateway session of their own, which delete

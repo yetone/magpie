@@ -69,9 +69,9 @@ func TestReadNotHeldByAnotherRead(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("List waited for another read of the same files to end")
 	}
-	managed := make(chan ManageView, 1)
+	managed := make(chan managed, 1)
 	go func() {
-		managed <- Manage(map[string]bool{"claude": true}, func([]AgentCount, map[string]map[string]bool) string { return "claude" })
+		managed <- manageAll(map[string]bool{"claude": true}, func([]AgentCount, map[string]map[string]bool) string { return "claude" })
 	}()
 	select {
 	case v := <-managed:

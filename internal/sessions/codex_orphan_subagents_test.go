@@ -5,7 +5,7 @@ import "testing"
 // Deleting a thread in Codex leaves its subagent rollouts behind: a review
 // thread whose parent thread is gone was a row of its own, titled by the
 // prompt Codex asked it (flandern). One whose parent is here is listed, to
-// sit under it (keptSubagents).
+// sit under it (orphanSubagents).
 func TestCodexSubagentWhoseParentIsGoneIsNoRow(t *testing.T) {
 	d := setupCalls(t)
 	spawn := func(parent string) string {

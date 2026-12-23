@@ -25,7 +25,12 @@ func TestAPassReadsSettingsOnce(t *testing.T) {
 		}},
 		{"a range's statistics", func([]string) int { return len(statsAt(0, time.Now()).Sessions) }},
 		{"the titles of keys", func(keys []string) int { return len(Titles(keys)) }},
-		{"the management page", func([]string) int { return len(listAgentWith("claude", allFiles(), false)) }},
+		{"the management page", func([]string) int {
+			all := allFiles()
+			l := rowsOf("claude", all, groupFiles(all), false)
+			defer l.done()
+			return len(l.everyRow(nil))
+		}},
 		{"the search index", func([]string) int { return len(saidSessions()) }},
 	}
 	// asked is how often a pass over n sessions asks, by its name

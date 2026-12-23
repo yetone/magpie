@@ -6,7 +6,11 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -211,5 +215,137 @@ func TestSessionsManagePagesOfOneTime(t *testing.T) {
 	get("/api/sessions/search?agent=opencode&q=zanzibarquokka", &found)
 	if len(found.Hits) != 1 || found.Hits[0].ID != lastID {
 		t.Fatalf("the search of what was said: %+v, want only %s, on the last page", found.Hits, lastID)
+	}
+}
+
+// TestSessionsManagePagesMergeBoth: an agent's own sessions and the
+// gateway's that it has no file of are one list, newest first, and the
+// pages of it, whatever their size, put together are the list asked for
+// whole: none given twice, none left out, each with the same words. A
+// session both have is one row, the agent's.
+func TestSessionsManagePagesMergeBoth(t *testing.T) {
+	home := sandboxHome(t)
+	sessions.Reset()
+	t.Cleanup(sessions.Reset)
+	if err := sessions.SetGatewayRecording(true, false); err != nil {
+		t.Fatal(err)
+	}
+	day := time.Now().Add(-48 * time.Hour).UTC().Truncate(time.Second)
+	dir := filepath.Join(home, ".codex", "sessions", day.Format("2006"), day.Format("01"), day.Format("02"))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	own := func(i int, at time.Time) string {
+		id := fmt.Sprintf("%08x-0000-4000-8000-%012x", i+1, i+1)
+		ts := at.Format(time.RFC3339)
+		file := filepath.Join(dir, "rollout-"+at.Format("2006-01-02T15-04-05")+"-"+id+".jsonl")
+		if err := os.WriteFile(file, fmt.Appendf(nil, `{"timestamp":%q,"type":"session_meta","payload":{"id":%q,"timestamp":%q,"cwd":"/work"}}
+{"timestamp":%q,"type":"event_msg","payload":{"type":"user_message","message":"own question %d"}}
+`, ts, id, ts, ts, i), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	sent := func(id string, at time.Time) {
+		usage.Append(usage.Record{Time: at, Agent: "codex", Session: id, Provider: "fake", Model: "m", Input: 10, Output: 5, Status: 200})
+		if err := sessions.SaveGatewayTurn(sessions.GatewayTurn{Agent: "codex", Session: id, Time: at,
+			Input: []sessions.Part{{Role: "user", Kind: "text", Text: "question " + id}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// two of the agent's, one of the gateway's, and so on; of the times
+	// shared by both, and two of the agent's that the gateway served too
+	var both []string
+	for i := range 12 {
+		both = append(both, own(i, day.Add(-time.Duration(i)*time.Minute)))
+	}
+	for i := range 7 {
+		// one of a time shared comes before the agent's by its id, the
+		// others after
+		id := fmt.Sprintf("only-%d", i)
+		if i == 2 {
+			id = "0-" + id
+		}
+		sent(id, day.Add(-time.Duration(i*2)*time.Minute-time.Duration(i%2)*30*time.Second))
+	}
+	sent(both[2], day.Add(-2*time.Minute))
+	sent(both[9], day.Add(-9*time.Minute))
+	// one deleted here, and not used since, is on neither page nor count
+	sent("only-deleted", day.Add(-3*time.Minute))
+	if _, err := sessions.DeleteGateway("codex", "only-deleted", "", day.Add(-3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	sessionManageRoutes(mux, folderOnly{})
+	type row struct {
+		ID    string    `json:"id"`
+		Title string    `json:"title"`
+		Last  time.Time `json:"last"`
+		Size  int64     `json:"size"`
+		Via   []any     `json:"via"`
+	}
+	type page struct {
+		Agents []struct {
+			Agent string `json:"agent"`
+			Count int    `json:"count"`
+		} `json:"agents"`
+		Sessions []row `json:"sessions"`
+		Total    int   `json:"total"`
+		More     bool  `json:"more"`
+	}
+	get := func(q string) page {
+		t.Helper()
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/sessions/manage?agent=codex"+q, nil))
+		var p page
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &p) != nil {
+			t.Fatalf("%s: %d %s", q, w.Code, w.Body)
+		}
+		return p
+	}
+	all := get("")
+	if len(all.Sessions) != 19 || all.Total != 19 || all.More || len(all.Agents) != 1 || all.Agents[0].Count != 19 {
+		t.Fatalf("%d rows, total %d, more %v, tabs %+v; want 19", len(all.Sessions), all.Total, all.More, all.Agents)
+	}
+	seen, turns := map[string]bool{}, 0
+	for i, s := range all.Sessions {
+		if seen[s.ID] || s.Size == 0 || !strings.Contains(s.Title, "question") {
+			t.Fatalf("row %d: %+v", i, s)
+		}
+		seen[s.ID] = true
+		if i > 0 {
+			before := all.Sessions[i-1]
+			if s.Last.After(before.Last) || s.Last.Equal(before.Last) && s.ID < before.ID {
+				t.Fatalf("row %d (%s, %s) comes after %s, %s", i, s.ID, s.Last, before.ID, before.Last)
+			}
+			if strings.Contains(s.ID, "only-") != strings.Contains(before.ID, "only-") {
+				turns++
+			}
+		}
+		if called := strings.Contains(s.ID, "only-") || s.ID == both[2] || s.ID == both[9]; called != (len(s.Via) > 0) {
+			t.Fatalf("row %d: %+v", i, s)
+		}
+	}
+	if turns < 6 {
+		t.Fatalf("the two kinds take %d turns: they are not one list", turns)
+	}
+	for limit := 1; limit <= 20; limit++ {
+		var got []row
+		for {
+			p := get(fmt.Sprintf("&limit=%d&offset=%d", limit, len(got)))
+			got = append(got, p.Sessions...)
+			if p.Total != 19 || p.Agents[0].Count != 19 || p.More != (len(got) < 19) {
+				t.Fatalf("limit %d after %d rows: total %d, count %d, more %v", limit, len(got), p.Total, p.Agents[0].Count, p.More)
+			}
+			if !p.More {
+				break
+			}
+			if len(p.Sessions) != limit {
+				t.Fatalf("limit %d gave %d rows", limit, len(p.Sessions))
+			}
+		}
+		if !reflect.DeepEqual(got, all.Sessions) {
+			t.Fatalf("pages of %d:\n%+v\nthe whole list\n%+v", limit, got, all.Sessions)
+		}
 	}
 }

@@ -15,7 +15,7 @@ import (
 func TestManageReadsOnlyTheAgentsItShows(t *testing.T) {
 	_, codex := setup(t)
 	claude := func([]AgentCount, map[string]map[string]bool) string { return "claude" }
-	Manage(map[string]bool{}, claude)
+	manageAll(map[string]bool{}, claude)
 	now := time.Now()
 	err := filepath.WalkDir(filepath.Join(codex, "sessions"), func(p string, d os.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
@@ -32,7 +32,7 @@ func TestManageReadsOnlyTheAgentsItShows(t *testing.T) {
 	parseHook = func() { parsed.Add(1) }
 	t.Cleanup(func() { parseHook = nil })
 
-	v := Manage(map[string]bool{}, claude)
+	v := manageAll(map[string]bool{}, claude)
 	if n := parsed.Load(); n != 0 {
 		t.Fatalf("Codex's files changed and Claude Code's page read %d of them", n)
 	}
@@ -48,7 +48,7 @@ func TestManageReadsOnlyTheAgentsItShows(t *testing.T) {
 	}
 
 	// asked for Codex's ids: its changed files are read, as the id is in them
-	v = Manage(map[string]bool{"codex": true, "claude": true}, claude)
+	v = manageAll(map[string]bool{"codex": true, "claude": true}, claude)
 	if parsed.Load() == 0 {
 		t.Fatal("Codex's ids were asked for and its changed files not read")
 	}

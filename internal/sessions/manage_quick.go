@@ -66,28 +66,34 @@ func current(f file, s *state) bool {
 	return s != nil && s.Size == f.size && s.Mod == f.mod.UnixNano()
 }
 
+// waits reports whether f would be read whole.
+func waits(f *file) bool {
+	old := cache[f.path]
+	return !f.cold && !current(*f, old) && readsWhole(*f, old)
+}
+
 // quickRead is refresh for the Sessions page, under mu: what is cheap is
 // read now, and what would be read whole is read behind. pending are the
 // paths not read yet, and done takes the glances back out of the cache;
 // nothing may let mu go between the two.
 func quickRead(want, all []file) (pending map[string]bool, done func()) {
-	var now, later []file
-	for _, f := range want {
-		if f.cold {
-			continue
-		}
-		if old := cache[f.path]; !current(f, old) && readsWhole(f, old) {
-			later = append(later, f)
-			continue
-		}
-		now = append(now, f)
-	}
+	var later []file
 	var whole int64
-	for _, f := range later {
-		whole += f.size
+	for i := range want {
+		if f := &want[i]; waits(f) {
+			later = append(later, *f)
+			whole += f.size
+		}
 	}
 	if whole <= quickBytes {
-		now, later = append(now, later...), nil
+		refresh(want, all)
+		return nil, func() {}
+	}
+	now := make([]file, 0, len(want)-len(later))
+	for i := range want {
+		if f := &want[i]; !waits(f) {
+			now = append(now, *f)
+		}
 	}
 	refresh(now, all)
 	pending = map[string]bool{}

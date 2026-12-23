@@ -43,13 +43,13 @@ func ccCopies(files []file) map[string]string {
 // it is listed under that session (ParentSession, Role "branch"), not
 // beside it, and reads from the conversation's first line (TranscriptOf).
 
-// ccFamily is ccCopies, and for each session (by key) that is a branch,
+// ccFamilyJudged is ccCopies, and for each session (by key) that is a branch,
 // the key of the session that holds its conversation from the start, the
 // one of its files no copy and no branch: the one that holds the others'
 // first message as they don't hold its (it was compacted after they
 // started; they start from its summary), else the one a branch names in
 // forkedFrom (/branch), else the earliest, then the lowest key.
-func ccFamily(files []file) (copies, branches map[string]string) {
+func ccFamilyJudged(files []file) (copies, branches map[string]string) {
 	// files start alike when they start with the same message, or one
 	// starts with a compaction's summary the other holds: a copy made
 	// after /compact holds only what follows the summary
