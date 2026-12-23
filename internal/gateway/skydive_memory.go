@@ -35,7 +35,10 @@ func (t *skydiveTry) remember(offer []byte) ([]byte, error) {
 	store, masking := memory.Open(""), "plain"
 	var mask *memory.Mask
 	if t.mask != nil {
-		masking = "masked" // what is sealed in it is as it was sent
+		// what is sealed in it is as it was sent. Not "masked", as the
+		// first releases with a memory (v0.1.7282 on) had it: a file of
+		// that name may have a value where nothing is masked anew
+		masking = "masked anew"
 		mask = &memory.Mask{Mask: t.maskAll, Restore: func(s string) string { return t.mask.Restore(s, true) }}
 	}
 	if skydiveRemembers() {

@@ -444,6 +444,55 @@ func TestMasked(t *testing.T) {
 	}
 }
 
+// What ChatGPT wrote where nothing is masked anew (a file's name, a note's
+// parts, a member of a task's this doesn't know) is kept as it came: put
+// back there, the value would go to it in the clear the next time.
+func TestMaskedElsewhere(t *testing.T) {
+	mask := &Mask{
+		Mask: func(l []string) ([]string, error) {
+			out := slices.Clone(l)
+			for i := range out {
+				out[i] = strings.ReplaceAll(out[i], "bob", "{{NAME}}")
+			}
+			return out, nil
+		},
+		Restore: func(s string) string { return strings.ReplaceAll(s, "{{NAME}}", "bob") },
+	}
+	left := func(id string, base, n int) map[string]any {
+		k := aTask(n, "done", false, noon)
+		k["request"], k["plan"], k["Reason"] = "write to {{NAME}}", map[string]any{"text": "ask {{NAME}}"}, "{{NAME}} asked"
+		it := note("i"+id, noon, noon.Add(time.Hour))
+		it["text"], it["content"] = "told {{NAME}}", []any{map[string]any{"text": "{{NAME}} said so"}}
+		f := map[string]any{"id": "f" + id, "owner_task_id": n, "name": "{{NAME}}.pdf", "title": "{{NAME}}", "text": "of {{NAME}}"}
+		return map[string]any{"update_id": id, "base_revision": base, "next_task_id": n + 1,
+			"upsert_tasks": []any{k}, "upsert_items": []any{it}, "upsert_files": []any{f}}
+	}
+	p := filepath.Join(t.TempDir(), "m")
+	m, err := Open(p).Begin(noon, mask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	told(t, m, left("a", 0, 1)) // the whole of the file is written
+	told(t, m, left("b", 1, 2)) // and this is added to it
+	b, _ := os.ReadFile(p)
+	if n, held := strings.Count(string(b), "bob"), strings.Count(string(b), "{{NAME}}"); n != 4 || held != 12 {
+		t.Errorf("the file has %d values and %d in their place, want 4 and 12: %s", n, held, b)
+	}
+	// twice: a session that goes on from a file writes it whole again
+	for i, id := range []string{"c", "d"} {
+		n, err := Open(p).Begin(noon, mask)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, snap := n.Offer()
+		got := string(snap) + fmt.Sprintf("%s", read(t, n))
+		if strings.Contains(got, "bob") || strings.Count(got, "{{NAME}}") != 8*(2+i) {
+			t.Errorf("session %d began with %s", i, got)
+		}
+		told(t, n, left(id, 2+i, 3+i))
+	}
+}
+
 func TestTasks(t *testing.T) {
 	for _, p := range []string{"", filepath.Join(t.TempDir(), "in", "t")} {
 		k := OpenTasks(p)

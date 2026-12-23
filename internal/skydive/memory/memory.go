@@ -71,7 +71,9 @@ func Open(path string) *Store { return &Store{path: path} }
 // Mask is what what the user wrote goes through before ChatGPT has it
 // again. Restore takes a JSON text that ChatGPT had masked back to what
 // was written, for the file: a value is masked the same each time, but
-// what it was is known only once it has been.
+// what it was is known only once it has been. Both are for what spoken
+// finds and nothing else: a value put back anywhere else would go out as
+// it is the next time.
 type Mask struct {
 	Mask    func([]string) ([]string, error)
 	Restore func(string) string
@@ -358,33 +360,79 @@ func (s *Store) Begin(at time.Time, mask *Mask) (*Session, error) {
 	return m, nil
 }
 
+// spoken is where in the object obj its words in the clear are, each a
+// string in JSON: what is masked as it goes out, and so all that the file
+// has as it was written.
+func spoken(obj json.RawMessage) (at [][2]int) {
+	d := json.NewDecoder(bytes.NewReader(obj))
+	if t, err := d.Token(); err != nil || t != json.Delim('{') {
+		return nil
+	}
+	for d.More() {
+		k, err := d.Token()
+		if err != nil {
+			return nil
+		}
+		var v json.RawMessage
+		if d.Decode(&v) != nil {
+			return nil
+		}
+		switch k {
+		case "title", "request", "reason", "text":
+			if end := int(d.InputOffset()); v[0] == '"' {
+				at = append(at, [2]int{end - len(v), end})
+			}
+		}
+	}
+	return at
+}
+
+// put is obj with vals, one for each of at, there.
+func put(obj json.RawMessage, at [][2]int, vals [][]byte) json.RawMessage {
+	var out []byte
+	from := 0
+	for i, p := range at {
+		out = append(append(out, obj[from:p[0]]...), vals[i]...)
+		from = p[1]
+	}
+	return append(out, obj[from:]...)
+}
+
 // mask has what is in the clear go through f.
 func (s *state) mask(f func([]string) ([]string, error)) error {
 	type place struct {
-		raw  *json.RawMessage
-		name string
+		raw *json.RawMessage
+		at  [][2]int
 	}
-	var at []place
+	var in []place
 	var said []string
-	find := func(raw *json.RawMessage) {
-		var in map[string]json.RawMessage
-		_ = json.Unmarshal(*raw, &in)
-		for _, name := range []string{"title", "request", "reason", "text"} {
+	find := func(raw *json.RawMessage) error {
+		at := spoken(*raw)
+		for _, p := range at {
 			var v string
-			if json.Unmarshal(in[name], &v) == nil && v != "" {
-				at, said = append(at, place{raw, name}), append(said, v)
+			if err := json.Unmarshal((*raw)[p[0]:p[1]], &v); err != nil {
+				return err
 			}
+			said = append(said, v)
 		}
+		if len(at) > 0 {
+			in = append(in, place{raw, at})
+		}
+		return nil
 	}
 	for id, t := range s.tasks {
 		own := *t
 		s.tasks[id] = &own
-		find(&own.raw)
+		if err := find(&own.raw); err != nil {
+			return err
+		}
 	}
 	for i, it := range s.items {
 		own := *it
 		s.items[i] = &own
-		find(&own.raw)
+		if err := find(&own.raw); err != nil {
+			return err
+		}
 	}
 	if len(said) == 0 {
 		return nil
@@ -396,14 +444,16 @@ func (s *state) mask(f func([]string) ([]string, error)) error {
 	if len(got) != len(said) {
 		return errors.New("what was said before couldn't be masked")
 	}
-	for i, p := range at {
-		if got[i] == said[i] {
-			continue
+	n := 0
+	for _, p := range in {
+		vals := make([][]byte, len(p.at))
+		for i, at := range p.at {
+			if vals[i] = (*p.raw)[at[0]:at[1]]; got[n] != said[n] {
+				vals[i] = quoted(got[n])
+			}
+			n++
 		}
-		v := quoted(got[i])
-		if *p.raw = with(*p.raw, p.name, v); *p.raw == nil {
-			return errors.New("what was said before couldn't be masked")
-		}
+		*p.raw = put(*p.raw, p.at, vals)
 	}
 	return nil
 }
@@ -601,7 +651,7 @@ func (m *Session) keep(b []byte) []byte {
 	if u.ID != m.st.Last {
 		m.st.apply(u)
 		if s := m.s; s.owner == m {
-			m.write(squeezed(b))
+			m.write(u)
 		} else if !m.told && (s.owner == nil || s.owner.number < m.number) {
 			m.own()
 		}
@@ -625,16 +675,16 @@ func (m *Session) own() {
 		return
 	}
 	var b bytes.Buffer
-	line := func(name string, v []byte) { fmt.Fprintf(&b, "{%q:%s}\n", name, m.plain(v)) }
+	line := func(name string, v []byte) { fmt.Fprintf(&b, "{%q:%s}\n", name, v) }
 	line("head", quoted(m.st.head))
 	for _, id := range slices.Sorted(maps.Keys(m.st.tasks)) {
-		line("task", m.st.tasks[id].raw)
+		line("task", m.plain(m.st.tasks[id].raw))
 	}
 	for _, id := range slices.Sorted(maps.Keys(m.st.files)) {
 		line("file", m.st.files[id].raw)
 	}
 	for _, it := range m.st.items {
-		line("item", it.raw)
+		line("item", m.plain(it.raw))
 	}
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		log.Printf("skydive: what this session leaves isn't kept: %v", err)
@@ -643,19 +693,24 @@ func (m *Session) own() {
 	}
 }
 
-// plain is v as the file has it.
-func (m *Session) plain(v []byte) []byte {
+// plain is obj, a task or an item, as the file has it.
+func (m *Session) plain(obj json.RawMessage) json.RawMessage {
 	if m.mask == nil {
-		return v
+		return obj
 	}
-	if p := []byte(m.mask.Restore(string(v))); json.Valid(p) {
-		return p
+	at := spoken(obj)
+	vals := make([][]byte, len(at))
+	for i, p := range at {
+		vals[i] = obj[p[0]:p[1]]
+		if v := []byte(m.mask.Restore(string(vals[i]))); json.Valid(v) {
+			vals[i] = v
+		}
 	}
-	return v
+	return put(obj, at, vals)
 }
 
 // write adds an update to the file, if it is still there.
-func (m *Session) write(b []byte) {
+func (m *Session) write(u update) {
 	if m.s.path == "" {
 		return
 	}
@@ -664,7 +719,8 @@ func (m *Session) write(b []byte) {
 		return
 	}
 	defer f.Close()
-	_, _ = f.Write(slices.Concat([]byte(`{"update":`), m.plain(b), []byte("}\n")))
+	u.Tasks, u.Items = raws(u.Tasks, m.plain), raws(u.Items, m.plain)
+	_, _ = f.Write(append(quoted(row{Update: &u}), '\n'))
 }
 
 // pages are the messages of the history as the session began: 24 bytes that

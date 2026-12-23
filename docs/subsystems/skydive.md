@@ -166,9 +166,12 @@ that every client has it and any model can.
   the next session begins, or it would take them up again unasked
   (`TestOldAndTooMuch`).
 - **Masking**: the file has the user's own words, and what goes out is masked
-  anew (`Mask`, `TestSkydiveRemembersMasked`). Notes from sessions with masking
-  off are never sent with it on, since nobody can mask what is sealed: the two
-  have files of their own.
+  anew (`Mask`, `TestSkydiveRemembersMasked`). That is the `title`, `request`,
+  `reason` and `text` of a task or a note (`spoken`), and only there is a
+  value put back for the file: anything else ChatGPT wrote stays as it came,
+  or it would go out in the clear the next time (`TestMaskedElsewhere`).
+  Notes from sessions with masking off are never sent with it on, since nobody
+  can mask what is sealed: the two have files of their own.
 - **Two sessions at once**: the newer one's is kept from the first it leaves,
   and the older is told its own is too (`TestTwoSessions`).
 - "Remember earlier sessions" on the page turns it off
