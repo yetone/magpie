@@ -10,6 +10,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { boxes, cutOff } = require("./one-step.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/mem";
@@ -128,14 +129,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         if (w.everywhere) assert.equal((await pnpm.locator("button").first().textContent()).trim(), w.everywhere);
         if (w.skill) assert.equal((await rel.locator("button").first().textContent()).trim(), w.skill);
         if (w.later) assert.equal((await pnpm.locator("button").last().textContent()).trim(), w.later);
-        const listBox = await page.locator(`${view} .lib-mems`).boundingBox();
-        assert.ok((await page.locator(`${view} .lib-memsugg`).boundingBox()).y < listBox.y, "suggestions not over the list");
+        const [[above], [list]] = await boxes(page, `${view} .lib-memsugg`, `${view} .lib-mems`);
+        assert.ok(above.y < list.y, "suggestions not over the list");
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "the page scrolls sideways");
-        const body = await page.locator(`${view} .lib-body`).boundingBox();
-        for (const b of await page.locator(`${view} .lib-memsugg button`).all()) {
-          const r = await b.boundingBox();
-          assert.ok(r.x + r.width <= body.x + body.width + 1, "a suggestion's button is cut off");
-        }
+        assert.deepEqual(await cutOff(page, `${view} .lib-body`, `${view} .lib-memsugg button`), [], "a suggestion's button is cut off");
 
         // taken: held everywhere, the other superseded, the suggestion gone
         await pnpm.locator("button").first().click();

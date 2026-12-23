@@ -14,6 +14,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { boxes, cutOff, overflows } = require("./one-step.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const HOME = "/Users/mem";
@@ -152,7 +153,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // four tiles, in order, named in the reader's language, above the switches
         const tiles = card.locator(".ms-tile");
         assert.equal(await tiles.count(), 4);
-        const box = await card.boundingBox(), switches = await page.locator(`${view} .lib-memcard`).boundingBox();
+        const [[box], [switches]] = await boxes(page, `${view} .lib-memstats`, `${view} .lib-memcard`);
         assert.ok(box.y + box.height <= switches.y, "the numbers aren't above the switches");
         for (let i = 0; i < 4; i++) {
           const tile = tiles.nth(i);
@@ -161,21 +162,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.match(await tile.locator(".ms-sub").textContent(), w.subs[i]);
           // a column a day
           assert.equal(await tile.locator(".ms-spark > span").count(), 7);
-          const r = await tile.boundingBox();
-          assert.ok(r.x >= box.x - 1 && r.x + r.width <= box.x + box.width + 1, `tile ${i} is cut off`);
-          for (const part of await tile.locator(".ms-name, .ms-value, .ms-sub").all()) {
-            assert.ok(await part.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), `tile ${i}'s text overflows`);
-          }
         }
+        assert.deepEqual(await cutOff(page, `${view} .lib-memstats`, `${view} .lib-memstats .ms-tile`), [], "a tile is cut off");
+        const text = [".ms-name", ".ms-value", ".ms-sub"].map((c) => `${view} .lib-memstats .ms-tile ${c}`).join(", ");
+        assert.deepEqual(await overflows(page, text), [], "a tile's text overflows");
         assert.match(await tiles.nth(1).getAttribute("title"), w.recallAbout);
         // what was made counts every day, a day no file names as 0; what
         // was updated has nothing before counting began
         assert.equal(await tiles.nth(0).locator(".ms-spark > span:not(:has(i))").count(), 0);
         assert.equal(await tiles.nth(2).locator(".ms-spark > span:not(:has(i))").count(), 2);
         // wide, a row of four; narrow, two rows of two
-        const ys = new Set();
-        for (const tile of await tiles.all()) ys.add(Math.round((await tile.boundingBox()).y));
-        assert.equal(ys.size, width > 560 ? 1 : 2);
+        const [placed] = await boxes(page, `${view} .lib-memstats .ms-tile`);
+        assert.equal(new Set(placed.map((r) => Math.round(r.y))).size, width > 560 ? 1 : 2);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "the page scrolls sideways");
 
         // nothing is charted until a tile is picked, and there's no chart style to pick
@@ -193,14 +191,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // the day's exact numbers on hover, read out over the plot, never on a bar
         const read = chart.locator(".ms-read");
         assert.match(await read.textContent(), w.recallAbout);
-        const c4 = await cols.nth(4).boundingBox();
-        await page.mouse.move(c4.x + c4.width / 2, c4.y + c4.height - 4);
+        const recall = `${view} .lib-memstats .ms-chart[data-metric="recall"]`;
+        const c4 = (await boxes(page, `${recall} .ms-col`))[0][4];
+        await page.mouse.move(c4.cx, c4.y + c4.height - 4);
         await chart.locator(".ms-read.on").waitFor();
         assert.match(await read.textContent(), /50\s?%/);
         assert.match(await read.textContent(), w.searches);
-        const rb = await read.boundingBox(), pb = await chart.locator(".ms-plot").boundingBox(), cb = await chart.boundingBox();
+        const [[rb], [pb]] = await boxes(page, `${recall} .ms-read`, `${recall} .ms-plot`);
         assert.ok(rb.y + rb.height <= pb.y + 1, "the day's numbers are on the plot");
-        assert.ok(rb.x >= cb.x - 1 && rb.x + rb.width <= cb.x + cb.width + 1, "the day's numbers are cut off");
+        assert.deepEqual(await cutOff(page, recall, `${recall} .ms-read`), [], "the day's numbers are cut off");
         await page.mouse.move(1, 1);
         await chart.locator(".ms-read:not(.on)").waitFor();
         assert.match(await read.textContent(), w.recallAbout);
@@ -210,8 +209,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await style("bars").getAttribute("aria-label"), w.bar);
         assert.equal(await style("line").getAttribute("title"), w.line);
         assert.equal(await style("bars").getAttribute("aria-pressed"), "true");
-        const sb = await style("line").boundingBox(), pr = await card.locator(".ms-range").boundingBox();
-        assert.ok(Math.abs(sb.y + sb.height / 2 - (pr.y + pr.height / 2)) < 2 && sb.x < pr.x, "the chart style isn't beside the period");
+        const [[sb], [pr]] = await boxes(page, `${view} .lib-memstats .ms-head .ms-style .opt[data-seg="line"]`, `${view} .lib-memstats .ms-range`);
+        assert.ok(Math.abs(sb.cy - pr.cy) < 2 && sb.x < pr.x, "the chart style isn't beside the period");
         await style("line").click();
         const lined = page.locator(`${view} .lib-memstats .ms-chart[data-metric="recall"] .ms-plot.line`);
         await lined.waitFor();
@@ -221,16 +220,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await lined.locator(".ms-pt").count(), 1);
         assert.equal(await lined.locator(".ms-dot").count(), 0);
         // hovered, the day's dot sits on its value and its numbers above the plot
-        const l4 = await lined.locator(".ms-col").nth(4).boundingBox();
-        await page.mouse.move(l4.x + l4.width / 2, l4.y + 8);
+        const l4 = (await boxes(page, `${recall} .ms-plot.line .ms-col`))[0][4];
+        await page.mouse.move(l4.cx, l4.y + 8);
         const lread = page.locator(`${view} .lib-memstats .ms-chart .ms-read.on`);
         await lread.waitFor();
         assert.match(await lread.textContent(), /50\s?%/);
         assert.match(await lread.textContent(), w.searches);
-        const dot = await lined.locator(".ms-dot").boundingBox(), marks = await lined.locator(".ms-marks").boundingBox();
-        assert.ok(Math.abs(dot.x + dot.width / 2 - (l4.x + l4.width / 2)) < 2, "the dot isn't on its day");
-        assert.ok(Math.abs(dot.y + dot.height / 2 - (marks.y + marks.height / 2)) < 2, "the dot isn't at 50%");
-        assert.ok((await lread.boundingBox()).y + (await lread.boundingBox()).height <= (await lined.boundingBox()).y + 1, "the day's numbers are on the plot");
+        const [[dot], [marks], [said], [plot]] = await boxes(page, `${recall} .ms-dot`, `${recall} .ms-marks`, `${recall} .ms-read.on`, `${recall} .ms-plot.line`);
+        assert.ok(Math.abs(dot.cx - l4.cx) < 2, "the dot isn't on its day");
+        assert.ok(Math.abs(dot.cy - marks.cy) < 2, "the dot isn't at 50%");
+        assert.ok(said.y + said.height <= plot.y + 1, "the day's numbers are on the plot");
         await page.mouse.move(1, 1);
         await lined.locator(".ms-dot").waitFor({ state: "detached" });
 
@@ -261,11 +260,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await made.locator(".ms-plot.line").waitFor();
         assert.equal(await made.locator(".ms-stroke").count(), 1);
         assert.equal(await made.locator(".ms-pt").count(), 0);
-        const z1 = await made.locator(".ms-col").nth(1).boundingBox();
-        await page.mouse.move(z1.x + z1.width / 2, z1.y + 8);
+        const created = `${view} .lib-memstats .ms-chart[data-metric="created"]`;
+        const z1 = (await boxes(page, `${created} .ms-col`))[0][1];
+        await page.mouse.move(z1.cx, z1.y + 8);
         await made.locator(".ms-dot").waitFor();
-        const zdot = await made.locator(".ms-dot").boundingBox(), zmarks = await made.locator(".ms-marks").boundingBox();
-        assert.ok(Math.abs(zdot.y + zdot.height / 2 - (zmarks.y + zmarks.height)) < 2, "a day with nothing made isn't on the baseline");
+        const [[zdot], [zmarks]] = await boxes(page, `${created} .ms-dot`, `${created} .ms-marks`);
+        assert.ok(Math.abs(zdot.cy - (zmarks.y + zmarks.height)) < 2, "a day with nothing made isn't on the baseline");
         assert.match(await made.locator(".ms-read.on strong").textContent(), /^0$/);
         await page.mouse.move(1, 1);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "the chart scrolls the page sideways");
@@ -320,11 +320,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(shown.slice(1), [dec(lang, "41.7") + "%", dec(lang, "18.6") + perDay[lang], dec(lang, "99.1") + "%"]);
         assert.ok(shown[0].startsWith(dec(lang, "34.1")), `made a day reads ${shown[0]}`);
         for (const v of shown) if (v.endsWith("%")) assert.ok(parseFloat(v.replace(",", ".")) <= 100, `${v} is over 100%`);
-        for (const tile of await tiles.all()) {
-          for (const part of await tile.locator(".ms-name, .ms-value, .ms-sub").all()) {
-            assert.ok(await part.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), `${await part.textContent()} overflows its tile`);
-          }
-        }
+        const text = [".ms-name", ".ms-value", ".ms-sub"].map((c) => `${view} .lib-memstats .ms-tile ${c}`).join(", ");
+        assert.deepEqual(await overflows(page, text), [], "a tile's text overflows");
         const tile = tiles.nth(1);
         await tile.click();
         const lined = page.locator(`${view} .lib-memstats .ms-chart[data-metric="recall"] .ms-plot.line`);
@@ -335,20 +332,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await stroke.count(), 1);
         assert.equal(await lined.locator(".ms-pt").count(), 0);
         assert.doesNotMatch(await stroke.getAttribute("d"), /NaN/);
-        const cols = lined.locator(".ms-col");
-        const c2 = await cols.nth(2).boundingBox(), c5 = await cols.nth(5).boundingBox(), sb = await stroke.boundingBox();
-        assert.ok(sb && Math.abs(sb.x - (c2.x + c2.width / 2)) < 3 && Math.abs(sb.x + sb.width - (c5.x + c5.width / 2)) < 3, "the line doesn't run from the day that found nothing to the last day that found some");
+        const recall = `${view} .lib-memstats .ms-chart[data-metric="recall"]`;
+        const [cols, [sb]] = await boxes(page, `${recall} .ms-col`, `${recall} .ms-stroke`);
+        const c2 = cols[2], c5 = cols[5];
+        assert.ok(Math.abs(sb.x - c2.cx) < 3 && Math.abs(sb.x + sb.width - c5.cx) < 3, "the line doesn't run from the day that found nothing to the last day that found some");
         // nothing on the card reads NaN, nor places a mark at NaN
         assert.equal(await card.evaluate((c) => /NaN/.test(c.textContent + [...c.querySelectorAll("[aria-label], [style]")].map((e) => e.getAttribute("aria-label") + e.getAttribute("style")).join(""))), false);
 
         // that day hovered: 0%, its dot on the baseline
-        await page.mouse.move(c2.x + c2.width / 2, c2.y + 8);
+        await page.mouse.move(c2.cx, c2.y + 8);
         const read = page.locator(`${view} .lib-memstats .ms-chart .ms-read.on`);
         await read.waitFor();
         assert.equal((await read.locator("strong").textContent()).replace(/\s/g, ""), "0%");
         assert.doesNotMatch(await read.textContent(), /NaN/);
-        const dot = await lined.locator(".ms-dot").boundingBox(), marks = await lined.locator(".ms-marks").boundingBox();
-        assert.ok(Math.abs(dot.y + dot.height / 2 - (marks.y + marks.height)) < 2, "the day that found nothing isn't on the baseline");
+        const [[dot], [marks]] = await boxes(page, `${recall} .ms-dot`, `${recall} .ms-marks`);
+        assert.ok(Math.abs(dot.cy - (marks.y + marks.height)) < 2, "the day that found nothing isn't on the baseline");
 
         // the line and the dot read on the card: 3:1, WCAG's bar for a mark
         const [line, mark, ground] = await page.evaluate((v) => {

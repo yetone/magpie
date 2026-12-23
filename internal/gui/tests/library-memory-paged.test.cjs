@@ -12,6 +12,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { cutOff } = require("./one-step.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/mem";
@@ -99,11 +100,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const count = (n) => page.waitForFunction((n) => document.querySelectorAll("#view-library .lib-mems .lib-mem").length === n, n);
         const fits = async () => {
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "the page scrolls sideways");
-          const body = await page.locator(`${view} .lib-body`).boundingBox();
-          for (const b of await page.locator(`${view} .lib-membar > *, ${view} .lib-memnext, ${view} .lib-mempickbar > *`).all()) {
-            const r = await b.boundingBox();
-            if (r) assert.ok(r.x + r.width <= body.x + body.width + 1, "a control is cut off");
-          }
+          assert.deepEqual(await cutOff(page, `${view} .lib-body`, `${view} .lib-membar > *, ${view} .lib-memnext, ${view} .lib-mempickbar > *`), [], "a control is cut off");
         };
 
         // the first 100 of 251, newest first, and how many are left

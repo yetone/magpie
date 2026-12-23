@@ -7,6 +7,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { cutOff } = require("./one-step.cjs");
 
 const assets = process.env.MAGPIE_MEMORY_ASSETS || path.resolve(__dirname, "../assets");
 const selector = "#view-library input.lib-memq";
@@ -167,11 +168,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await rows.first().waitFor();
         await kept(page, "你好");
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-        const bar = await page.locator("#view-library .lib-membar").boundingBox();
-        for (const control of await page.locator("#view-library .lib-membar > *").all()) {
-          const r = await control.boundingBox();
-          if (r) assert.ok(r.x >= bar.x - 1 && r.x + r.width <= bar.x + bar.width + 1, "a search control overflows");
-        }
+        assert.deepEqual(await cutOff(page, "#view-library .lib-membar", "#view-library .lib-membar > *"), [], "a search control overflows");
         if (process.env.ARTIFACT_DIR && (lang === "zh" || lang === "en" && width === 980)) {
           await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
           await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `memory-ime-${engine}-${lang}-${width}.png`), fullPage: true });

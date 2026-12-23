@@ -12,6 +12,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { cutOff } = require("./one-step.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/mem";
@@ -125,9 +126,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await keep.locator("button.lib-switch").getAttribute("aria-checked"), "false");
         assert.equal(await keep.locator(".sub").count(), 0, "a line under the switch");
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "the page scrolls sideways");
-        const card = await page.locator(`${view} .lib-memcard`).boundingBox();
-        const sw = await keep.locator("button.lib-switch").boundingBox();
-        assert.ok(sw.x + sw.width <= card.x + card.width + 1, "the switch is cut off");
+        assert.deepEqual(await cutOff(page, `${view} .lib-memcard`, `${view} details.lib-memmore .lib-memkeep button.lib-switch`), [], "the switch is cut off");
 
         // on: sent with the row's own on and model; the last read's
         // still waited To review, and the next one's are in use

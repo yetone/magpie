@@ -83,12 +83,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator('button[data-view="library"]').click();
         const row = page.locator(`${view} .lib-mems .lib-mem[data-id="a1"]`);
         await row.waitFor();
-        const name = row.locator(".who .name");
-        const lineH = await name.evaluate((e) => parseFloat(getComputedStyle(e).lineHeight) || parseFloat(getComputedStyle(e).fontSize) * 1.3);
+        // The tab draws its rows anew when more of it has loaded, so the row
+        // is looked up and measured in one step in the page: a locator finds
+        // it first and measures it in a second message, and one replaced in
+        // between has no line height and no height (#7735).
+        const look = () => page.evaluate(() => {
+          const e = document.querySelector('#view-library .lib-mems .lib-mem[data-id="a1"] .who .name'), s = getComputedStyle(e);
+          const line = parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.3;
+          return { text: e.textContent, space: s.whiteSpace, lines: e.getBoundingClientRect().height / line };
+        });
 
         // folded: the first line and an ellipsis, on one line
-        assert.equal(await name.textContent(), "Release steps: …");
-        assert((await name.evaluate((e) => e.getBoundingClientRect().height)) < lineH * 1.5, "the folded row is more than a line");
+        const folded = await look();
+        assert.equal(folded.text, "Release steps: …");
+        assert(folded.lines > 0.5 && folded.lines < 1.5, `the folded row is ${folded.lines} lines high`);
         // a suggestion folds the same way
         assert.equal(await page.locator(`${view} .lib-memsugg [data-sugg="skill:a1"] .name`).textContent(), "Release steps: …");
 
@@ -96,9 +104,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await row.evaluate((e) => e.click()); // at 420px the header can sit over it while the page settles
         const ta = page.locator(`${view} textarea[data-lib="mem:a1"]`);
         await ta.waitFor();
-        assert.equal(await name.textContent(), STEPS);
-        assert.equal(await name.evaluate((e) => getComputedStyle(e).whiteSpace), "pre-wrap");
-        assert((await name.evaluate((e) => e.getBoundingClientRect().height)) >= lineH * 3.5, "the open row ran its lines together");
+        const open = await look();
+        assert.equal(open.text, STEPS);
+        assert.equal(open.space, "pre-wrap");
+        assert(open.lines >= 3.5, `the open row is ${open.lines} lines high: it ran its lines together`);
         assert.equal(await ta.inputValue(), STEPS);
 
         // a line added in the editor is saved with its break

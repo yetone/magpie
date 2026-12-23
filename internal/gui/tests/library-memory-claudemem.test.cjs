@@ -11,6 +11,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { cutOff } = require("./one-step.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/mem";
@@ -96,11 +97,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     };
     const fits = async (page) => {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "the page scrolls sideways");
-      const card = await page.locator(`${view} .lib-memcard`).boundingBox();
-      for (const b of await page.locator(`${view} .lib-memclaudemem > *`).all()) {
-        const r = await b.boundingBox();
-        if (r) assert.ok(r.x + r.width <= card.x + card.width + 1, "the row is cut off");
-      }
+      assert.deepEqual(await cutOff(page, `${view} .lib-memcard`, `${view} .lib-memclaudemem > *`), [], "the row is cut off");
     };
     for (const lang of Object.keys(words)) for (const width of [980, 420]) {
       await t.test(`${lang} ${width}`, async () => {
