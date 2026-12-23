@@ -27,7 +27,8 @@ import (
 // every frame it was sent and answers as say has it ("close 1011" ends the
 // session with that code). At /v1/realtime and at
 // OpenRouter's address it takes what OpenAI does now and refuses its beta
-// (callVoiceRefusal); at DashScope's it takes anything.
+// (callVoiceRefusal); at DashScope's, what DashScope does
+// (callDashScopeRefusal).
 type callVendor struct {
 	mu     sync.Mutex
 	opened []*http.Request
@@ -56,6 +57,44 @@ func callVoiceRefusal(frame string, spoke bool) string {
 	}
 	if spoke && sess.Get("audio.output.voice").Exists() {
 		return refuse("cannot_update_voice", "session.audio.output.voice")
+	}
+	return ""
+}
+
+// callDashScopeRefusal is callVoiceRefusal for DashScope: an update with a
+// field outside the client events of Qwen-Omni-Realtime and
+// Qwen-Audio-Realtime, or a value they don't list, is refused whole.
+func callDashScopeRefusal(frame, model string) string {
+	refuse := func(field string) string {
+		return `{"type":"error","error":{"type":"invalid_request_error","code":"invalid_value","message":"refused","param":"session.` + field + `"}}`
+	}
+	omni := strings.Contains(model, "omni")
+	for f, v := range gjson.Get(frame, "session").Map() {
+		switch f {
+		case "modalities", "instructions":
+		case "turn_detection":
+			for k := range v.Map() {
+				if !slices.Contains([]string{"type", "threshold", "silence_duration_ms"}, k) {
+					return refuse(f + "." + k)
+				}
+			}
+		case "input_audio_format", "output_audio_format":
+			if v.String() != "pcm" {
+				return refuse(f)
+			}
+		case "input_audio_transcription":
+			if !omni || v.Raw != `{"model":"qwen3-asr-flash-realtime"}` {
+				return refuse(f)
+			}
+		case "tools":
+			for _, tool := range v.Array() {
+				if tool.Get("type").String() != "function" || tool.Get("function.name").String() == "" {
+					return refuse(f)
+				}
+			}
+		default: // a voice too: the page's names are none of its own
+			return refuse(f)
+		}
 	}
 	return ""
 }
@@ -100,7 +139,11 @@ func (u *callVendor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		u.mu.Unlock()
 		says := u.say(string(b))
 		if gjson.GetBytes(b, "type").String() == "session.update" {
-			if no := callVoiceRefusal(string(b), spoke); current && no != "" {
+			no := callVoiceRefusal(string(b), spoke)
+			if !current {
+				no = callDashScopeRefusal(string(b), r.URL.Query().Get("model"))
+			}
+			if no != "" {
 				says = []string{no}
 			} else {
 				u.mu.Lock()
@@ -215,6 +258,7 @@ type callVoicePage struct {
 	art        string
 	page, tok  string
 	callID, ws string
+	micRate    int    // what the shell is told to record at
 	up         string // the vendor's address
 }
 
@@ -272,7 +316,7 @@ func (v *callVoicePage) start(t *testing.T, more map[string]any) gjson.Result {
 		t.Fatalf("start: %d %s", rr.Code, rr.Body)
 	}
 	got := gjson.Parse(rr.Body.String())
-	v.callID, v.ws = got.Get("callId").String(), got.Get("wsPath").String()
+	v.callID, v.ws, v.micRate = got.Get("callId").String(), got.Get("wsPath").String(), int(got.Get("micRate").Int())
 	return got
 }
 
@@ -453,16 +497,21 @@ func TestCallVoiceSettingsOnceItSpoke(t *testing.T) {
 }
 
 // Each other vendor on the Realtime API is asked as its own docs have it:
-// DashScope in the beta's shape, OpenRouter in OpenAI's current one, with
-// the transcript and the voice only of a model that takes them.
+// DashScope in a shape of its own (callDashScopeRefusal) and at 16 kHz,
+// OpenRouter in OpenAI's current one, with the transcript and the voice
+// only of a model that takes them.
 func TestCallVoiceOtherVendors(t *testing.T) {
-	const flat, now = `{"modalities":["text","audio"],"voice":"alloy","input_audio_format":"pcm16","output_audio_format":"pcm16","input_audio_transcription":{"model":"whisper-1"}}`,
+	const flat, now = `{"modalities":["text","audio"],"input_audio_format":"pcm","output_audio_format":"pcm"}`,
 		`{"type":"realtime","output_modalities":["audio"]}`
-	for _, tc := range []struct{ model, path, beta, sess, heard, voice string }{
-		{"ds/qwen3-omni-flash-realtime", "/api-ws/v1/realtime", "realtime=v1", flat, "", ""},
-		{"or/openai/gpt-realtime-2.1", "/api/alpha/realtime", "", now, `{"model":"gpt-transcribe"}`, `"alloy"`},
-		{"or/elevenlabs/realtime-v1-mini", "/api/alpha/realtime", "", now, `{}`, ""},
-		{"or/qwen/qwen-audio-3.1-realtime-plus", "/api/alpha/realtime", "", now, "", ""},
+	for _, tc := range []struct {
+		model, path, beta, sess, heard, voice string
+		micRate                               int
+	}{
+		{"ds/qwen3-omni-flash-realtime", "/api-ws/v1/realtime", "realtime=v1", flat, "", "", 16000},
+		{"ds/qwen-audio-3.0-realtime-plus", "/api-ws/v1/realtime", "realtime=v1", flat, "", "", 16000},
+		{"or/openai/gpt-realtime-2.1", "/api/alpha/realtime", "", now, `{"model":"gpt-transcribe"}`, `"shimmer"`, 24000},
+		{"or/elevenlabs/realtime-v1-mini", "/api/alpha/realtime", "", now, `{}`, "", 24000},
+		{"or/qwen/qwen-audio-3.1-realtime-plus", "/api/alpha/realtime", "", now, "", "", 24000},
 	} {
 		t.Run(tc.model, func(t *testing.T) {
 			v := callVoiceServe(t, func(frame string) []string {
@@ -488,7 +537,10 @@ func TestCallVoiceOtherVendors(t *testing.T) {
 			if err := provider.Save(p); err != nil {
 				t.Fatal(err)
 			}
-			c := v.open(t, tc.model, nil)
+			c := v.open(t, tc.model, map[string]any{"voice": "airy", "tools": []map[string]any{{"name": "weather", "description": "Get weather"}}})
+			if v.micRate != tc.micRate {
+				t.Errorf("the shell records at %d, not %d", v.micRate, tc.micRate)
+			}
 			sess := v.u.waitTaken(t, 1)
 			for at, want := range gjson.Parse(tc.sess).Map() {
 				if got := sess.Get(at).Raw; got != want.Raw {
@@ -534,18 +586,78 @@ func TestCallVoiceCurrentAPI(t *testing.T) {
 		{"https://relay.example/v1", "gpt-realtime", true, "gpt-transcribe"},
 		{"https://relay.example/v1", "openai/gpt-realtime", true, "gpt-transcribe"},
 		{"https://relay.example/v1", "step-realtime", false, "whisper-1"},
-		{"https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen3-omni-flash-realtime", false, "whisper-1"},
+		{"https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen3-omni-flash-realtime", false, "qwen3-asr-flash-realtime"},
 	} {
 		got := at(tc.base, tc.model)
 		if got.currentAPI() != tc.now || got.transcription()["model"] != tc.heard {
 			t.Errorf("%s at %s: current %v, heard by %v", tc.model, tc.base, got.currentAPI(), got.transcription())
 		}
 	}
-	if err := provider.SetDisabledModels([]string{"p/gpt-transcribe"}); err != nil {
+	if err := provider.SetDisabledModels([]string{"p/gpt-transcribe", "p/qwen3-asr-flash-realtime"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := at("https://api.openai.com/v1", "gpt-realtime").transcription(); got != nil {
-		t.Errorf("with its model off: %v", got)
+	for base, model := range map[string]string{
+		"https://api.openai.com/v1":                         "gpt-realtime",
+		"https://dashscope.aliyuncs.com/compatible-mode/v1": "qwen3-omni-flash-realtime",
+	} {
+		if got := at(base, model).transcription(); got != nil {
+			t.Errorf("%s with its model off: %v", model, got)
+		}
+	}
+}
+
+// The session each vendor is asked for, whole. DashScope's has PCM at 16 kHz
+// under its own name, a tool inside "function", its own transcriber and no
+// OpenAI voice, as its client events have it; everyone else's is as it was.
+func TestCallVoiceSessions(t *testing.T) {
+	fresh(t)
+	const (
+		nested = `"tools":[{"function":{"description":"Get weather","name":"weather","parameters":{"properties":{},"type":"object"}},"type":"function"}]`
+		plain  = `"tools":[{"description":"Get weather","name":"weather","parameters":{"properties":{},"type":"object"},"type":"function"}]`
+		vad    = `"turn_detection":{"prefix_padding_ms":300,"silence_duration_ms":500,"threshold":0.5,"type":"server_vad"}`
+		dash   = `"turn_detection":{"silence_duration_ms":500,"threshold":0.5,"type":"server_vad"}`
+		pcm    = `"format":{"rate":24000,"type":"audio/pcm"}`
+
+		openAI = `{"audio":{"input":{` + pcm + `,"transcription":{"model":"gpt-transcribe"},` + vad + `},"output":{` + pcm + `,"voice":"shimmer"}},"instructions":"Be helpful","output_modalities":["audio"],` + plain + `,"type":"realtime"}`
+		beta   = `{"input_audio_format":"pcm16","input_audio_transcription":{"model":"whisper-1"},"instructions":"Be helpful","modalities":["text","audio"],"output_audio_format":"pcm16",` + plain + `,` + vad + `,"voice":"shimmer"}`
+		omni   = `{"input_audio_format":"pcm","input_audio_transcription":{"model":"qwen3-asr-flash-realtime"},"instructions":"Be helpful","modalities":["text","audio"],"output_audio_format":"pcm",` + nested + `,` + dash + `}`
+		audio  = `{"input_audio_format":"pcm","instructions":"Be helpful","modalities":["text","audio"],"output_audio_format":"pcm",` + nested + `,` + dash + `}`
+	)
+	const ds, magpie = "https://dashscope.aliyuncs.com/compatible-mode/v1", "http://192.168.1.9:3425/v1"
+	for _, tc := range []struct {
+		preset, base, model string
+		micRate             int
+		want                string
+	}{
+		{"", "https://api.openai.com/v1", "gpt-realtime-2.1", 24000, openAI},
+		{"", "https://relay.example/v1", "gpt-realtime", 24000, openAI},
+		{"", "https://openrouter.ai/api/v1", "openai/gpt-realtime", 24000, openAI},
+		{"", "https://me.openai.azure.com/openai/v1", "my-voice", 24000, strings.Replace(openAI, "gpt-transcribe", "whisper-1", 1)},
+		{"", "https://relay.example/v1", "step-realtime", 24000, beta},
+		{provider.RemoteMagpiePreset, magpie, "oa/gpt-realtime", 24000, openAI},
+		{provider.RemoteMagpiePreset, magpie, "step/step-realtime", 24000, beta},
+		{"", ds, "qwen3-omni-flash-realtime", 16000, omni},
+		{"", ds, "qwen3.5-omni-plus-realtime", 16000, omni},
+		{"", ds, "qwen-audio-3.0-realtime-plus", 16000, audio},
+		{provider.RemoteMagpiePreset, magpie, "ds/qwen3-omni-flash-realtime", 16000, omni},
+	} {
+		target := &realtimeCallTarget{Protocol: callProtoOpenAIRealtime, Provider: provider.Provider{ID: "p", Preset: tc.preset, Chat: tc.base}, Model: tc.model}
+		b := &callBridge{target: target, cs: &callSession{prompt: "Be helpful", voice: "airy", tools: []callToolDef{{Name: "weather", Description: "Get weather"}}}}
+		got, err := json.Marshal(b.setup())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := `{"session":` + tc.want + `,"type":"session.update"}`; string(got) != want {
+			t.Errorf("%s at %s is asked for\n%s\nnot\n%s", tc.model, tc.base, got, want)
+		}
+		if target.micRate() != tc.micRate {
+			t.Errorf("%s at %s listens at %d", tc.model, tc.base, target.micRate())
+		}
+		b.cs.held = true
+		held, _ := json.Marshal(b.sessionUpdate())
+		if at := gjson.GetManyBytes(held, "session.turn_detection", "session.audio.input.turn_detection"); at[0].Raw+at[1].Raw != "null" {
+			t.Errorf("%s at %s, a held turn: %s", tc.model, tc.base, held)
+		}
 	}
 }
 

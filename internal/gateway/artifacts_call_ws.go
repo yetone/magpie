@@ -272,13 +272,34 @@ func callRealtimeTarget(r *http.Request, requested string) *realtimeCallTarget {
 func (t *realtimeCallTarget) currentAPI() bool {
 	p := t.Provider
 	switch {
-	case dashScopeBase(p.OpenAIBase()):
+	case t.dashScope():
 		return false
 	case isOpenRouter(p), p.IsAzure(), provider.OpenAIHost(provider.HostOf(p.OpenAIBase())):
 		return true
 	}
-	model := strings.ToLower(t.Model[strings.LastIndex(t.Model, "/")+1:])
-	return strings.HasPrefix(model, "gpt-")
+	return strings.HasPrefix(t.bareModel(), "gpt-")
+}
+
+// bareModel is the model's own name, in lower case.
+func (t *realtimeCallTarget) bareModel() string {
+	return strings.ToLower(t.Model[strings.LastIndex(t.Model, "/")+1:])
+}
+
+// dashScope: the target takes the Realtime API as DashScope has it (the
+// client events of Qwen-Omni-Realtime and Qwen-Audio-Realtime), there or
+// through another magpie, which passes a session on as it is.
+func (t *realtimeCallTarget) dashScope() bool {
+	return dashScopeBase(t.Provider.OpenAIBase()) ||
+		t.Provider.IsRemoteMagpie() && strings.HasPrefix(t.bareModel(), "qwen")
+}
+
+// micRate is the rate of the audio the model is sent, in Hz: at DashScope
+// 16 kHz is the one every model takes, and what it assumes unless told.
+func (t *realtimeCallTarget) micRate() int {
+	if t.dashScope() {
+		return 16000
+	}
+	return 24000
 }
 
 // routedVendor is whose model an OpenRouter one is, "" at any other
@@ -292,10 +313,10 @@ func (t *realtimeCallTarget) routedVendor() string {
 }
 
 // voice is the vendor's name for the voice the call asks for, "" to leave
-// it to the model: OpenAI's names mean nothing to the other models
-// OpenRouter has.
+// it to the model: OpenAI's names mean nothing to DashScope's or to the
+// other models OpenRouter has.
 func (t *realtimeCallTarget) voice(cs *callSession) string {
-	if v := t.routedVendor(); v != "" && v != "openai" {
+	if v := t.routedVendor(); v != "" && v != "openai" || t.dashScope() {
 		return ""
 	}
 	cs.mu.Lock()
@@ -309,6 +330,11 @@ func (t *realtimeCallTarget) voice(cs *callSession) string {
 func (t *realtimeCallTarget) transcription() map[string]any {
 	model := "whisper-1"
 	switch vendor := t.routedVendor(); {
+	case t.dashScope():
+		if !strings.Contains(t.bareModel(), "omni") {
+			return nil // Qwen-Audio writes it down unasked
+		}
+		model = "qwen3-asr-flash-realtime" // the one it takes
 	case vendor == "openai":
 		model = "openai/gpt-transcribe"
 	case slices.Contains([]string{"x-ai", "elevenlabs", "google", "meta"}, vendor):
@@ -932,13 +958,16 @@ func buildOpenAISessionUpdate(cs *callSession, target *realtimeCallTarget, voice
 	if lang != "" {
 		instr += "\nRespond in language: " + lang
 	}
-	var vad any
+	dash := target.dashScope()
+	var vad map[string]any
 	if !held {
 		vad = map[string]any{
 			"type":                "server_vad",
 			"threshold":           0.5,
-			"prefix_padding_ms":   300,
 			"silence_duration_ms": 500,
+		}
+		if !dash { // its reference doesn't list it
+			vad["prefix_padding_ms"] = 300
 		}
 	}
 	heard := target.transcription()
@@ -959,13 +988,19 @@ func buildOpenAISessionUpdate(cs *callSession, target *realtimeCallTarget, voice
 			"audio":             map[string]any{"input": in, "output": out},
 		}
 	} else {
+		pcm := "pcm16"
+		if dash {
+			pcm = "pcm" // 16 kHz in (micRate), 24 kHz out
+		}
 		sess = map[string]any{
 			"modalities":          []string{"text", "audio"},
 			"instructions":        instr,
-			"voice":               voice,
-			"input_audio_format":  "pcm16",
-			"output_audio_format": "pcm16",
+			"input_audio_format":  pcm,
+			"output_audio_format": pcm,
 			"turn_detection":      vad,
+		}
+		if voice != "" {
+			sess["voice"] = voice
 		}
 		if heard != nil {
 			sess["input_audio_transcription"] = heard
@@ -978,12 +1013,12 @@ func buildOpenAISessionUpdate(cs *callSession, target *realtimeCallTarget, voice
 			if schema == nil {
 				schema = map[string]any{"type": "object", "properties": map[string]any{}}
 			}
-			outTools = append(outTools, map[string]any{
-				"type":        "function",
-				"name":        td.Name,
-				"description": td.Description,
-				"parameters":  schema,
-			})
+			tool := map[string]any{"name": td.Name, "description": td.Description, "parameters": schema}
+			if dash {
+				tool = map[string]any{"function": tool}
+			}
+			tool["type"] = "function"
+			outTools = append(outTools, tool)
 		}
 		sess["tools"] = outTools
 	}

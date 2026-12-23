@@ -2284,7 +2284,7 @@
   }
   function sendPCM16Samples(inp, inRate) {
     if (!callSess || callMuted(callSess) || !callWS || callWS.readyState !== 1) return;
-    var outRate = 24000;
+    var outRate = callSess.micRate || 24000; // what the model listens at
     var ratio = (inRate || 48000) / outRate;
     var outLen = Math.max(1, Math.floor(inp.length / ratio));
     var bytes = new Uint8Array(outLen * 2);
@@ -2616,6 +2616,7 @@
           if (!callSess) return done(null, { code: "ended", message: "call ended" });
           callSess.id = j.callId;
           callSess.canShare = !!j.canShare;
+          callSess.micRate = j.micRate;
           setCallState("listening");
           if (j.mode === "realtime" && j.wsPath) openCallRealtimeWS(j.wsPath, j.callId);
           deliverCallReply(j);

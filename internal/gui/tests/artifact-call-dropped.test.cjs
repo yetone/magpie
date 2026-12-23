@@ -24,6 +24,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     let calls = 0, ended = [], posts = [];
     let refuse = null, held = null; // what a turn is refused with, and waits for
     let noDial = false; // the voice isn't opened
+    let micRate; // what the model listens at, when the gateway says
     const server = http.createServer((req, res) => {
       const url = new URL(req.url, "http://127.0.0.1");
       const send = (code, type, body, more) => { res.writeHead(code, { "Content-Type": type, "Access-Control-Allow-Origin": "*", ...more }); res.end(body); };
@@ -57,7 +58,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const b = raw ? JSON.parse(raw) : {};
         posts.push([url.pathname, b]);
         if (url.pathname === api + "/call") {
-          if (b.op === "start") return json({ callId: "c" + ++calls, mode: "realtime", wsPath: api + "/call/ws" });
+          if (b.op === "start") return json({ callId: "c" + ++calls, mode: "realtime", wsPath: api + "/call/ws", micRate });
           if (b.op === "end") ended.push(b.callId);
           if (b.op !== "turn") return json({ ended: true });
           turns.push([b.note ? "note" : "type", b.text, !!b.frameBase64]);
@@ -328,6 +329,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await deaf("this browser can't use a microphone");
       await call("end");
       await page.evaluate(() => { window.noMic = false; });
+    });
+
+    await t.test("the microphone is sent at the rate the model listens at", async () => {
+      await open(false);
+      await page.locator(".call-bar .what").click(); // sound runs once the page is touched
+      await call("end");
+      const from = await page.evaluate(() => new AudioContext().sampleRate);
+      for (micRate of [16000, undefined]) {
+        await open(true);
+        await until("heard sound", () => heard.some((m) => m.type === "audio"));
+        const n = Buffer.from(heard.find((m) => m.type === "audio").data, "base64").length / 2;
+        const want = [2048, 4096].map((k) => Math.floor(k / (from / (micRate || 24000)))); // a worklet's, a script's
+        assert.ok(want.includes(n), `at ${micRate}: ${n} samples a piece, not ${want}`);
+        await call("end");
+      }
     });
 
     await t.test("Unmute tries the microphone again, and the call hears once it opens", async () => {

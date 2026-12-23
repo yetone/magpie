@@ -367,6 +367,7 @@ func (s *Server) artifactCall(w http.ResponseWriter, r *http.Request) {
 		if cs.realtimeTarget != nil {
 			resp["protocol"] = cs.realtimeTarget.Protocol
 			resp["realtimeModel"] = cs.realtimeTarget.Display
+			resp["micRate"] = cs.realtimeTarget.micRate()
 			resp["wsPath"] = ArtifactPath(a.ID, 0) + artifactAPIDir + "call/ws"
 		}
 		if strings.TrimSpace(c.Opening) != "" {

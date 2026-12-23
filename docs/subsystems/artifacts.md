@@ -1844,7 +1844,8 @@ usemagpie.ai, so its visitors use it together
 - **Full-Duplex Realtime WebSocket Voice (`internal/gateway/artifacts_call_ws.go`,
   `internal/artifact/shell.js`, `internal/artifact/runtime.js`)**:
   - `GET /a/{ref}/_api/call/ws` (ShellToken-gated, classified under `keyModelRoutes`)
-    turns the shell's PCM16 24kHz audio (preferring `AudioWorkletNode` with
+    turns the shell's PCM16 audio (24 kHz, or the start answer's `micRate`: 16
+    kHz for DashScope; preferring `AudioWorkletNode` with
     `ScriptProcessorNode` fallback), continuous `call.share` screen/camera/canvas
     JPEG frame streaming (1 fps deduplicated), `holdTurn`/`endTurn` VAD toggling,
     text and barge-in into the events of OpenAI/Qwen/OpenRouter Realtime
@@ -1868,12 +1869,17 @@ usemagpie.ai, so its visitors use it together
     asks for the beta (`beta_api_shape_disabled`), so `currentAPI` says yes for
     its host, for a relay's GPT model, for Azure (which keeps `whisper-1`) and
     for OpenRouter, where only a model that takes a transcript or OpenAI's
-    voices is asked for them. DashScope documents the beta's flat shape and
-    keeps it, as any other vendor's model does. Events are read under both
-    names. A voice is sent once, and not after the model has spoken: OpenAI
-    refuses the whole update for it, so a `setVoice` then waits for the next
-    call. `TestCallVoiceOpenAICurrentAPI`, `TestCallVoiceSettingsOnceItSpoke`,
-    `TestCallVoiceOtherVendors`, `TestCallVoiceCurrentAPI`.
+    voices is asked for them. Any other vendor's model keeps the beta's flat
+    shape, DashScope's in a form of its own (`dashScope`, its Qwen models
+    through another magpie too): `pcm`, a tool inside `function`, no voice of
+    OpenAI's, and `qwen3-asr-flash-realtime` for Qwen-Omni, while Qwen-Audio
+    writes the words down unasked. That is by its documentation, not tried
+    with a key (#11296). Events are read under both names. A voice is sent
+    once, and not after the model has spoken: OpenAI refuses the whole update
+    for it, so a `setVoice` then waits for the next call.
+    `TestCallVoiceOpenAICurrentAPI`, `TestCallVoiceSettingsOnceItSpoke`,
+    `TestCallVoiceOtherVendors`, `TestCallVoiceCurrentAPI`,
+    `TestCallVoiceSessions`.
   - A page's turn (text, a tool's result, `commit`) counts in the 60 AI calls
     a minute an artifact may make (`artifactSamples`); frames and notes have
     limits of their own, and each message a size (`callBridge.refused`,
