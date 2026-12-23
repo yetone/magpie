@@ -4315,7 +4315,7 @@ the matching `magpie://plugin?name=…` link (with *Open in magpie* and
 Opening the `magpie://plugin` link brings up magpie's Plugins on the
 plugin's sheet: its README, publisher, license and *Install*. Nothing is
 installed until you press *Install*. A plugin magpie's list doesn't have
-says that nobody at magpie has reviewed it. Only an npm package's name or
+says that magpie doesn't review it. Only an npm package's name or
 `github:owner/repo` is taken (no version, ref, path, other git host or URL),
 and a link that comes within two seconds of the last is dropped.
 `magpie import <link>` prints the plugin and the `magpie plugin add` command

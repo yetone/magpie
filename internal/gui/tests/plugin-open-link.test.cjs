@@ -38,11 +38,11 @@ const pages = [{ spec: "/x/free-tokens", name: "free-tokens", key: "plugin-free-
 const html = `<!doctype html><meta charset="utf-8"><script src="_magpie/bridge.js"></script>
 <script>window.go = (n) => magpie.openPlugin(n).then((r) => ({ ok: r }), (e) => ({ err: String(e.message) }));</script><p>page</p>`;
 const NOTE = {
-  en: "nobody at magpie has reviewed it",
-  zh: "也没有人审核过它",
-  "zh-TW": "也沒有人審核過它",
-  ja: "magpie の誰もレビューしていません",
-  de: "niemand bei magpie hat es geprüft",
+  en: "magpie doesn't review it",
+  zh: "也不审阅它",
+  "zh-TW": "也不審閱它",
+  ja: "magpie はレビューを行いません",
+  de: "und prüft es nicht",
 };
 
 function server(lang, asked) {
