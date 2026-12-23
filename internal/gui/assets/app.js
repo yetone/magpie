@@ -23245,8 +23245,10 @@ import("./plugindot.js").catch(() => {});
 // the accounts the API's answers named (noteAccounts).
 const accountNames = new Set();
 // words no account is named, lest each is hidden: "api key", "signed in"
-// (and "(2)") name a plugin's nameless account (pluginLabels, outloudvi)
-const NOT_ACCOUNTS = new Set(["default", "own", "desktop", "account", "main", "local", "unknown", "none", "free", "pro", "api key", "signed in"]);
+// (and "(2)") name a plugin's nameless account (pluginLabels, outloudvi).
+// magpie's own name is on every page: an account, a sync or proxy user or a
+// provider called just that hides none of them (chen on Discord)
+const NOT_ACCOUNTS = new Set(["magpie", "default", "own", "desktop", "account", "main", "local", "unknown", "none", "free", "pro", "api key", "signed in"]);
 // one letter is a name past ASCII only: 他 (Shinji_Zl), never "a"
 const nameLike = (s) => [...s].length > 1 || /^(?!\p{ASCII})\p{L}$/u.test(s);
 function noteAccount(s) {
@@ -23338,7 +23340,7 @@ window.noteAccounts = noteAccounts;
   // a provider's own word; lean is a label's, an address and a provider's
   // own word, never an account's name (#3656)
   function finder() {
-    const own = [...providerWords], ns = [...new Set([...names(), ...own])].sort(byLength), key = ns.join("\n");
+    const own = [...providerWords].filter((w) => low(w) !== "magpie"), ns = [...new Set([...names(), ...own])].sort(byLength), key = ns.join("\n");
     if (key !== findKey) {
       findKey = key;
       find = pattern(ns);
