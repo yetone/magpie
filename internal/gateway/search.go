@@ -98,8 +98,9 @@ type CallFor struct {
 	// (VisionMissing), and the Routing view names both.
 	Missing string `json:"missing,omitempty"`
 	// MCP, on a web search or an image's description, is that the agent
-	// called magpie's MCP server (SearchMCPPath, VisionMCPPath) itself, for
-	// no model of magpie's.
+	// called magpie's MCP server (SearchMCPPath, VisionMCPPath) itself, or
+	// its search in Firecrawl's shape (FirecrawlSearchPath), for no model
+	// of magpie's.
 	MCP bool `json:"mcp,omitempty"`
 	// Instead, on a web search, is the searcher asked first that failed
 	// or found nothing (Why, NothingFound): the searcher that did search
@@ -1365,6 +1366,9 @@ func (s *Server) searchWith(ctx context.Context, p provider.Provider, model, que
 			return "", nil, fmt.Errorf("%s/%s %w", p.ID, model, errNotSearched)
 		}
 		return "", nil, fmt.Errorf("%s/%s %w", p.ID, model, errFoundNothing)
+	}
+	if report, _ := ctx.Value(searchReportKey{}).(*string); report != nil {
+		*report = said
 	}
 	if len(sources) > 0 && len(sources) <= 20 {
 		said += "\n\nSources:\n" + strings.Join(sources, "\n")

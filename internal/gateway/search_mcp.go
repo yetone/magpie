@@ -52,7 +52,10 @@ var OwnMCPServers = []struct{ Name, Path string }{
 // a client asking for one of them is answered in it, any other in the first.
 var searchMCPVersions = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
 
-const searchMCPTool = "web_search"
+const (
+	searchMCPTool   = "web_search"
+	searchMCPServer = "magpie-web-search"
+)
 
 // searchMCPSchema is web_search's input: the query, and how many results,
 // held to 1 through searchHitsMost; when not given, n, the count the user
@@ -100,7 +103,7 @@ type mcpMessage struct {
 }
 
 func (s *Server) searchMCP(w http.ResponseWriter, r *http.Request) {
-	serveMCP(w, r, "magpie's web search", "magpie-web-search", 1<<20, s.searchMCPCall)
+	serveMCP(w, r, "magpie's web search", searchMCPServer, 1<<20, s.searchMCPCall)
 }
 
 // mcpServes is whether one of magpie's own MCP servers may answer r at
@@ -222,7 +225,7 @@ func (s *Server) searchMCPCall(r *http.Request, m mcpMessage) (any, map[string]a
 		return map[string]any{
 			"protocolVersion": mcpVersion(m),
 			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": "magpie-web-search", "title": "Magpie Web Search", "version": Version},
+			"serverInfo":      map[string]any{"name": searchMCPServer, "title": "Magpie Web Search", "version": Version},
 			"instructions":    "web_search searches the web with the search magpie gives its models: a provider that can search, or the search APIs set up in magpie (Settings → Models → Web search). web_fetch reads a page it found, by its URL.",
 		}, nil
 	case "ping":
@@ -301,26 +304,44 @@ func (s *Server) searchMCPRun(r *http.Request, query string, count *int, scope *
 		return "", err
 	}
 	defer release()
-	ctx := context.WithValue(r.Context(), searchForKey{}, &CallFor{Agent: callerOf(r).agent, MCP: true})
+	said, _, err := s.searchAsked(r.Context(), r, query, count, scope)
+	if err != nil {
+		return "", err
+	}
+	// what was masked on the way out (maskedQuery, or the searcher's
+	// request) is the agent's own: it gets it back
+	return restored(said, false), nil
+}
+
+// searchAsked searches for a query r's agent asks magpie itself, for no
+// model of magpie's: by the web_search tool above, or in Firecrawl's shape
+// (firecrawlSearch). It returns what was found as the searcher said it,
+// values masked on the way out still masked, and the pages; its error says
+// why nothing was, and where to set a search up when none is.
+func (s *Server) searchAsked(ctx context.Context, r *http.Request, query string, count *int, scope *searchScope) (string, []Hit, error) {
+	ctx = context.WithValue(ctx, searchForKey{}, &CallFor{Agent: callerOf(r).agent, MCP: true})
 	ctx = withAdviseFor(ctx, r.Header)
 	if count != nil {
 		ctx = withSearchCount(ctx, *count)
 	}
 	ctx = withScope(ctx, scope)
-	said, _, err := s.webSearch(ctx, query)
+	said, hits, err := s.webSearch(ctx, query)
 	if err != nil {
 		if r.Context().Err() == nil {
-			log.Printf("web search MCP: %v", err)
+			log.Printf("web search asked at %s: %v", r.URL.Path, err)
 		}
-		msg := "magpie couldn't search the web: " + err.Error()
-		if errors.Is(err, errNoSearcher) {
-			msg += ": add a search API in magpie's Settings → Models → Web search (or magpie search add <api> <key>), or a provider that can search"
-		}
-		return "", searchMCPError(msg)
+		return "", nil, searchAskedError(err)
 	}
-	// what was masked on the way out (maskedQuery, or the searcher's
-	// request) is the agent's own: it gets it back
-	return restored(said, false), nil
+	return said, hits, nil
+}
+
+// searchAskedError is why a search asked of magpie itself failed, with
+// where to set one up when there is none.
+func searchAskedError(err error) error {
+	if errors.Is(err, errNoSearcher) {
+		return fmt.Errorf("magpie couldn't search the web: %w: add a search API in magpie's Settings → Models → Web search (or magpie search add <api> <key>), or a provider that can search", err)
+	}
+	return fmt.Errorf("magpie couldn't search the web: %w", err)
 }
 
 // readMCPBody reads a request body of at most limit bytes, answering 413

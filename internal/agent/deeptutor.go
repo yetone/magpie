@@ -20,7 +20,9 @@ package agent
 //	 "base_url":"http://127.0.0.1:3425/v1","api_key":"<key>",
 //	 "api_version":"","extra_headers":{},"api_format":"openai_chat",
 //	 "wire_api":"chat_completions",
-//	 "models":[{"id":"llm-model-magpie","name":"<model>","model":"<model>"}]}
+//	 "models":[{"id":"llm-model-magpie","name":"<model>","model":"<model>"}],
+//	 "service_overrides":{"search":{"enabled":true,"binding":"firecrawl",
+//	  "base_url":"http://127.0.0.1:3425/firecrawl/v2/search"}}}
 //
 // and makes it the active one (services.llm.active_profile_id and
 // active_model_id). Binding custom is DeepTutor's OpenAI-compatible
@@ -45,6 +47,23 @@ package agent
 // one magpie switched would leave every index unreadable, so magpie never
 // sets or changes it, and the row says where to pick one while none is
 // set.
+//
+// Search is offered the same way, for DeepTutor to use the search set up in
+// magpie rather than ask for a search key of its own: service_overrides
+// says which services a provider is for and with which of DeepTutor's
+// adapters, and its Firecrawl one posts to the base_url given as it is, so
+// magpie's provider names the gateway's Firecrawl route
+// (internal/gateway/firecrawl.go). That lists magpie among the providers a
+// search can be added from; the search DeepTutor uses is the user's pick
+// there, and never magpie's to change. A service_overrides.search of the
+// user's own, off included, stays.
+//
+// What the user picked of magpie's for the other services stays through a
+// Disconnect, broken until they connect again under the same profile id.
+// Search can't: one search setup whose provider is gone fails every search
+// (provider_runtime.py resolves them all, and raises), where DeepTutor
+// would go on to another. So those on magpie's profile go out with it and
+// come back with it (deeptutorSearchOut, deeptutorSearchBack).
 //
 // A running DeepTutor keeps the chat settings it resolved
 // (services/llm/config.py's cache, cleared only by its own Settings), so
@@ -252,6 +271,17 @@ type deeptutorEntry struct {
 	APIFormat    string            `json:"api_format"`
 	WireAPI      string            `json:"wire_api"`
 	Models       []deeptutorModelE `json:"models"`
+	// Services is what the profile is for besides its own service, by
+	// DeepTutor's name of each
+	Services map[string]deeptutorService `json:"service_overrides"`
+}
+
+// deeptutorService is a service a profile is used for (DeepTutor's
+// ProviderServiceOverrides): the adapter it is asked with and where.
+type deeptutorService struct {
+	Enabled bool   `json:"enabled"`
+	Binding string `json:"binding"`
+	BaseURL string `json:"base_url"`
 }
 
 type deeptutorModelE struct {
@@ -265,8 +295,121 @@ func deeptutorEntryFor(gw, model string) deeptutorEntry {
 		ID: deeptutorProfile, Name: "magpie", Binding: "custom",
 		BaseURL: gw + "/v1", APIKey: agentKeyAt(deeptutorID, gw),
 		ExtraHeaders: map[string]string{}, APIFormat: "openai_chat", WireAPI: "chat_completions",
-		Models: []deeptutorModelE{{ID: deeptutorModel, Name: model, Model: model}},
+		Models:   []deeptutorModelE{{ID: deeptutorModel, Name: model, Model: model}},
+		Services: map[string]deeptutorService{"search": deeptutorSearchAt(gw)},
 	}
+}
+
+// deeptutorSearchAt is magpie's search as DeepTutor's Firecrawl adapter
+// asks it, at the gateway gw.
+func deeptutorSearchAt(gw string) deeptutorService {
+	return deeptutorService{Enabled: true, Binding: "firecrawl", BaseURL: gw + gateway.FirecrawlSearchPath}
+}
+
+// deeptutorSearch is what offers magpie's search on have, magpie's profile
+// at path at: written when nothing is said of search there, and following
+// the gateway's address; a search of the user's own is left as it is, and
+// so is one they turned off.
+func deeptutorSearch(at string, have gjson.Result, gw string) []edit.KV {
+	want := deeptutorSearchAt(gw)
+	services := have.Get("service_overrides")
+	if !services.IsObject() {
+		return []edit.KV{{Path: at + ".service_overrides", Value: map[string]deeptutorService{"search": want}}}
+	}
+	search := services.Get("search")
+	if !search.IsObject() {
+		return []edit.KV{{Path: at + ".service_overrides.search", Value: want}}
+	}
+	u := search.Get("base_url").String()
+	if search.Get("binding").String() != want.Binding || !strings.HasSuffix(u, gateway.FirecrawlSearchPath) || u == want.BaseURL {
+		return nil
+	}
+	// not magpie's own on an older port: the user's proxy or a Firecrawl of
+	// theirs, unless it is where this profile's models were asked too
+	was := strings.TrimSuffix(have.Get("base_url").String(), "/v1") + gateway.FirecrawlSearchPath
+	if _, elsewhere := proxyBase(u, want.BaseURL); elsewhere && (u != was || reachesMagpie(u, want.BaseURL)) {
+		return nil
+	}
+	return []edit.KV{{Path: at + ".service_overrides.search.base_url", Value: want.BaseURL}}
+}
+
+// deeptutorSearches is the search setups a Disconnect took out with
+// magpie's profile, for the next connect to put back.
+type deeptutorSearches struct {
+	Profiles []json.RawMessage `json:"profiles"`
+	// Active is the one of them DeepTutor searched with, and Then what it
+	// was left on instead
+	Active string `json:"active,omitempty"`
+	Then   string `json:"then,omitempty"`
+}
+
+// deeptutorSearchOut is what takes the search setups on magpie's profile
+// out of root, and what they were. With the one in use among them DeepTutor
+// is left on the first of the user's own, else on none, which is its
+// DuckDuckGo, as when one is deleted there (registry_edit.py's
+// _select_remaining).
+func deeptutorSearchOut(root gjson.Result) (set []edit.KV, out deeptutorSearches) {
+	search := root.Get("services.search")
+	active := search.Get("active_profile_id").String()
+	keep := []json.RawMessage{}
+	for _, p := range search.Get("profiles").Array() {
+		if ref := p.Get("provider_ref"); ref.Get("service").String() == "llm" && ref.Get("profile_id").String() == deeptutorProfile {
+			out.Profiles = append(out.Profiles, json.RawMessage(p.Raw))
+			if id := p.Get("id").String(); id != "" && id == active {
+				out.Active = id
+			}
+			continue
+		}
+		keep = append(keep, json.RawMessage(p.Raw))
+		if out.Then == "" && !p.Get("provider_only").Bool() {
+			out.Then = p.Get("id").String()
+		}
+	}
+	if len(out.Profiles) == 0 {
+		return nil, out
+	}
+	set = []edit.KV{{Path: "services.search.profiles", Value: keep}}
+	if out.Active == "" {
+		out.Then = ""
+		return set, out
+	}
+	var then any // null
+	if out.Then != "" {
+		then = out.Then
+	}
+	return append(set, edit.KV{Path: "services.search.active_profile_id", Value: then}), out
+}
+
+// deeptutorSearchBack is what puts back into root the search setups a
+// Disconnect took out, was, and the pick among them unless the user has
+// picked another search since.
+func deeptutorSearchBack(root gjson.Result, was string) []edit.KV {
+	var out deeptutorSearches
+	if was == "" || json.Unmarshal([]byte(was), &out) != nil {
+		return nil
+	}
+	search := root.Get("services.search")
+	have := map[string]bool{}
+	var list []json.RawMessage
+	for _, p := range search.Get("profiles").Array() {
+		have[p.Get("id").String()] = true
+		list = append(list, json.RawMessage(p.Raw))
+	}
+	n := len(list)
+	for _, p := range out.Profiles {
+		if id := gjson.GetBytes(p, "id").String(); !have[id] {
+			have[id] = true
+			list = append(list, p)
+		}
+	}
+	var set []edit.KV
+	if len(list) > n {
+		set = append(set, edit.KV{Path: "services.search.profiles", Value: list})
+	}
+	if out.Active != "" && have[out.Active] && search.Get("active_profile_id").String() == out.Then {
+		set = append(set, edit.KV{Path: "services.search.active_profile_id", Value: out.Active})
+	}
+	return set
 }
 
 // deeptutorKept is what changes to make have, magpie's profile at path at,
@@ -327,6 +470,7 @@ func deeptutor(home, cfg string) *Agent {
 	dir := deeptutorHome(home, cfg)
 	path := filepath.Join(dir, "data", "user", "settings", "model_catalog.json")
 	keyWas := "deeptutor:" + path + ":was"
+	keySearch := "deeptutor:" + path + ":search"
 	// read is the catalog for a look, which writes nothing: read again
 	// only once the file changed (edit's held read), as a row's poll
 	// asks on() and the model several times
@@ -398,7 +542,8 @@ func deeptutor(home, cfg string) *Agent {
 			{Path: "services.llm.active_model_id", Value: deeptutorModel},
 		}
 		if i, ps := deeptutorOurs(root); i >= 0 {
-			set = append(set, deeptutorKept(fmt.Sprintf("services.llm.profiles.%d", i), ps[i], entry)...)
+			at := fmt.Sprintf("services.llm.profiles.%d", i)
+			set = append(append(set, deeptutorKept(at, ps[i], entry)...), deeptutorSearch(at, ps[i], gateway.URL())...)
 		} else {
 			list := make([]any, 0, len(ps)+1)
 			for _, p := range ps {
@@ -406,11 +551,17 @@ func deeptutor(home, cfg string) *Agent {
 			}
 			set = append(set, edit.KV{Path: "services.llm.profiles", Value: append(list, entry)})
 		}
-		return edit.SetJSON(path, set...)
+		searches := peek(keySearch)
+		if err := edit.SetJSON(path, append(set, deeptutorSearchBack(root, searches[keySearch])...)...); err != nil {
+			return err
+		}
+		forgetValues(searches)
+		return nil
 	}
 	// restore takes magpie's profile out and puts back the active ids the
 	// user had where magpie's are still the active ones, then v as the
-	// model when it is one; the stash goes once that is written
+	// model when it is one; the stash goes once that is written. The search
+	// setups on magpie's profile go with it, kept aside for the next connect
 	restore := func(v string, held map[string]string) error {
 		unlock, err := deeptutorLock(path)
 		if err != nil {
@@ -433,6 +584,8 @@ func deeptutor(home, cfg string) *Agent {
 		if i, ps := deeptutorOurs(root); i >= 0 {
 			set = append(set, edit.KV{Path: "services.llm.profiles", Value: deeptutorWithout(ps, i)})
 		}
+		out, searches := deeptutorSearchOut(root)
+		set = append(set, out...)
 		// a fallback the user added on magpie's profile would name one gone
 		if fb := root.Get("services.llm.fallbacks"); fb.IsArray() {
 			var keep []json.RawMessage
@@ -466,6 +619,15 @@ func deeptutor(home, cfg string) *Agent {
 				return err
 			}
 			set = append(set, kv...)
+		}
+		if len(searches.Profiles) > 0 {
+			b, err := json.Marshal(searches)
+			if err != nil {
+				return err
+			}
+			if err := stashSave(map[string]string{keySearch: string(b)}); err != nil {
+				return err
+			}
 		}
 		if len(set) > 0 {
 			if err := edit.SetJSON(path, set...); err != nil {
@@ -508,7 +670,8 @@ func deeptutor(home, cfg string) *Agent {
 			return wiringOff("DeepTutor", path, ours, "base_url", gw+"/v1", "api_key", agentKeyAt(deeptutorID, gw))
 		},
 		// the gateway's address or key moved: follow it while a model of
-		// magpie's is picked, and write nothing when nothing moved
+		// magpie's is picked, and write nothing when nothing moved. One
+		// connected before magpie offered its search gets it here
 		Sync: func() error {
 			if !on() || !isMagpie(model()) {
 				return nil
@@ -528,13 +691,13 @@ func deeptutor(home, cfg string) *Agent {
 			}
 			gw := gateway.URL()
 			key := agentKeyAt(deeptutorID, gw)
-			at := fmt.Sprintf("services.llm.profiles.%d.", i)
-			var set []edit.KV
+			at := fmt.Sprintf("services.llm.profiles.%d", i)
+			set := deeptutorSearch(at, ps[i], gw)
 			if u := ps[i].Get("base_url").String(); u != gw+"/v1" && !(u != "" && reachesMagpie(u, gw+"/v1")) {
-				set = append(set, edit.KV{Path: at + "base_url", Value: gw + "/v1"})
+				set = append(set, edit.KV{Path: at + ".base_url", Value: gw + "/v1"})
 			}
 			if k := ps[i].Get("api_key").String(); !keyHolds(k, key) {
-				set = append(set, edit.KV{Path: at + "api_key", Value: key})
+				set = append(set, edit.KV{Path: at + ".api_key", Value: key})
 			}
 			if len(set) == 0 {
 				return nil

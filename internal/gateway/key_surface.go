@@ -76,9 +76,11 @@ var keyModelRoutes = map[string]bool{
 
 // keyMCPRoutes are the routes that reach an MCP server: the hub, the
 // Library's servers relayed or run, magpie's own servers and the files
-// they made, and the list of magpie's own.
+// they made, the list of magpie's own, and their web search in Firecrawl's
+// shape.
 var keyMCPRoutes = map[string]bool{
 	"/mcp/{name}": true, "/mcp/run/{name}": true,
+	"POST " + FirecrawlSearchPath: true, FirecrawlPath + "/": true,
 	SearchMCPPath: true, VisionMCPPath: true, ImageMCPPath: true, ImageMCPFiles + "{name}": true,
 	BrowserMCPPath: true, MemoryMCPPath: true, SessionsMCPPath: true, SettingsMCPPath: true, MailboxMCPPath: true, ArtifactsMCPPath: true,
 	ToolsMCPPath: true, ToolsMCPOne + "{plugin}": true,
