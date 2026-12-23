@@ -1,41 +1,55 @@
 package artifact
 
 import (
+	"bytes"
+	"compress/gzip"
 	"embed"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 )
 
-// Offline bundled libraries served at /a/_libs/{name} so artifact pages can
-// render charts, data grids, diagrams and Markdown with zero external CDN
-// dependency. Users or tools may also place additional or overriding files
-// under ~/.magpie/artifacts/_libs/.
+// Offline bundled libraries and web fonts served at /a/_libs/{name} so
+// artifact pages can render charts, data grids, Mermaid diagrams, Markdown,
+// and modern typography with zero external CDN dependency. Large JS/CSS
+// bundles are embedded gzip-compressed (*.gz) and transparently decompressed
+// (memoized) when served. Users or tools may place overriding files under
+// ~/.magpie/artifacts/_libs/.
 
-//go:embed libs/*.js
+//go:embed libs/*.gz libs/*.css libs/*.woff2
 var bundledLibsFS embed.FS
 
-// LibEntry describes one offline library served under /a/_libs/.
+var decompressedLibCache sync.Map // canonical name -> []byte
+
+// LibEntry describes one offline library or font served under /a/_libs/.
 type LibEntry struct {
 	Name        string `json:"name"`
 	URL         string `json:"url"`
 	ContentType string `json:"contentType"`
 	Size        int64  `json:"size"`
 	Source      string `json:"source"` // "bundled" or "local"
+	Version     string `json:"version,omitempty"`
 	Global      string `json:"global,omitempty"`
 	Description string `json:"description,omitempty"`
 }
 
-var bundledLibMeta = map[string]struct{ global, desc string }{
-	"chart.js":   {"Chart / MagpieChart", "Canvas bar, line, pie, doughnut and scatter charts"},
-	"grid.js":    {"MagpieGrid", "Sortable, filterable data table with CSV export"},
-	"mermaid.js": {"mermaid / MagpieMermaid", "SVG flowchart, sequence and pie diagram renderer"},
-	"marked.js":  {"marked / MagpieMarked", "Safe Markdown to HTML parser"},
+var bundledLibMeta = map[string]struct{ version, global, desc string }{
+	"chart.js":            {"4.5.0", "Chart / MagpieChart", "Full Chart.js 4.5.0 UMD (bar, line, pie, doughnut, radar, polarArea, scatter, bubble)"},
+	"grid.js":             {"5.0.2", "gridjs / MagpieGrid", "Full Grid.js 5.0.2 UMD plus MagpieGrid sortable/filterable CSV table wrapper"},
+	"grid.css":            {"5.0.2", "", "Grid.js 5.0.2 mermaid theme stylesheet"},
+	"mermaid.js":          {"11.17.2", "mermaid / MagpieMermaid", "Full Mermaid 11.17.2 diagram renderer (flowchart, sequence, gantt, class, state, ER, mindmap, timeline)"},
+	"marked.js":           {"15.0.12", "marked / MagpieMarked", "Full Marked 15.0.12 GFM Markdown parser"},
+	"fonts.css":           {"1.0", "", "Offline @font-face declarations for Inter, DM Sans, and Space Grotesk"},
+	"inter.woff2":         {"4.0", "", "Inter variable webfont (SIL OFL 1.1)"},
+	"dm-sans.woff2":       {"4.0", "", "DM Sans variable webfont (SIL OFL 1.1)"},
+	"space-grotesk.woff2": {"2.0", "", "Space Grotesk variable webfont (SIL OFL 1.1)"},
 }
 
 func cleanLibName(name string) (string, bool) {
@@ -69,9 +83,37 @@ func libContentType(name string) string {
 	}
 }
 
-// LibManifest returns the sorted list of available offline libraries; mine:
-// with the user's own, in ~/.magpie/artifacts/_libs/, which take precedence
-// over bundled.
+func readBundledLibBytes(canonical string) ([]byte, error) {
+	if cached, ok := decompressedLibCache.Load(canonical); ok {
+		return cached.([]byte), nil
+	}
+	// Prefer exact uncompressed file (e.g. .woff2, fonts.css), then .gz twin.
+	if b, err := bundledLibsFS.ReadFile("libs/" + canonical); err == nil {
+		return b, nil
+	}
+	gz, err := bundledLibsFS.ReadFile("libs/" + canonical + ".gz")
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	gr, err := gzip.NewReader(bytes.NewReader(gz))
+	if err != nil {
+		return nil, err
+	}
+	defer gr.Close()
+	raw, err := io.ReadAll(gr)
+	if err != nil {
+		return nil, err
+	}
+	decompressedLibCache.Store(canonical, raw)
+	return raw, nil
+}
+
+// LibManifest returns the sorted list of available offline libraries and fonts;
+// mine: with the user's own, in ~/.magpie/artifacts/_libs/, which take
+// precedence over bundled.
 func LibManifest(prefix string, mine bool) []LibEntry {
 	byName := map[string]LibEntry{}
 	if ents, err := bundledLibsFS.ReadDir("libs"); err == nil {
@@ -79,17 +121,24 @@ func LibManifest(prefix string, mine bool) []LibEntry {
 			if e.IsDir() {
 				continue
 			}
-			fi, err := e.Info()
-			if err != nil {
-				continue
+			rawName := e.Name()
+			canon := strings.TrimSuffix(rawName, ".gz")
+			var sz int64
+			if strings.HasSuffix(rawName, ".gz") {
+				if raw, err := readBundledLibBytes(canon); err == nil {
+					sz = int64(len(raw))
+				}
+			} else if fi, err := e.Info(); err == nil {
+				sz = fi.Size()
 			}
-			m := bundledLibMeta[e.Name()]
-			byName[e.Name()] = LibEntry{
-				Name:        e.Name(),
-				URL:         prefix + e.Name(),
-				ContentType: libContentType(e.Name()),
-				Size:        fi.Size(),
+			m := bundledLibMeta[canon]
+			byName[canon] = LibEntry{
+				Name:        canon,
+				URL:         prefix + canon,
+				ContentType: libContentType(canon),
+				Size:        sz,
 				Source:      "bundled",
+				Version:     m.version,
 				Global:      m.global,
 				Description: m.desc,
 			}
@@ -118,6 +167,7 @@ func LibManifest(prefix string, mine bool) []LibEntry {
 			ContentType: libContentType(name),
 			Size:        fi.Size(),
 			Source:      "local",
+			Version:     prev.Version,
 			Global:      prev.Global,
 			Description: prev.Description,
 		}
@@ -151,28 +201,26 @@ func ReadLib(name, prefix string, mine bool) (data []byte, contentType string, b
 		}
 		return b, libContentType(clean), false, nil
 	}
-	// Fall back to embedded bundled library.
-	b, rerr := bundledLibsFS.ReadFile("libs/" + clean)
-	if errors.Is(rerr, fs.ErrNotExist) {
-		return nil, "", false, ErrNotFound
-	}
+	// Fall back to embedded bundled library or font.
+	b, rerr := readBundledLibBytes(clean)
 	if rerr != nil {
 		return nil, "", false, rerr
 	}
 	return b, libContentType(clean), true, nil
 }
 
-// BundledLibNames returns the sorted filenames embedded in libs/.
+// BundledLibNames returns the sorted canonical filenames embedded in libs/.
 func BundledLibNames() []string {
 	ents, err := bundledLibsFS.ReadDir("libs")
 	if err != nil {
 		return nil
 	}
-	var names []string
+	names := make([]string, 0, len(ents))
 	for _, e := range ents {
-		if !e.IsDir() {
-			names = append(names, e.Name())
+		if e.IsDir() {
+			continue
 		}
+		names = append(names, strings.TrimSuffix(e.Name(), ".gz"))
 	}
 	slices.Sort(names)
 	return names

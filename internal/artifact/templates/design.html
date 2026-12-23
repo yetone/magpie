@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}}</title>
+<link rel="stylesheet" href="/a/_libs/fonts.css">
+<style>
+:root{color-scheme:light dark;--bg:#eceef2;--dot:rgba(0,0,0,.13);--panel:#fff;--fg:#18181b;--mute:#6b7280;--line:rgba(0,0,0,.1);--accent:#0a84ff}
+[data-theme="dark"]{--bg:#121318;--dot:rgba(255,255,255,.12);--panel:#1b1d24;--fg:#f4f4f5;--mute:#a1a1aa;--line:rgba(255,255,255,.12)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font:13px/1.45 'Inter',-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;color:var(--fg);overflow:hidden}
+.app{display:grid;grid-template-columns:210px 1fr 220px;grid-template-rows:44px 1fr;height:100%}
+header{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+header strong{margin-right:auto;font-family:'Space Grotesk','Inter',sans-serif}
+button,input,select{font:inherit;color:inherit}
+button{padding:4px 9px;border-radius:7px;border:1px solid var(--line);background:transparent;cursor:pointer}
+button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+aside{background:var(--panel);padding:12px;overflow:auto;display:flex;flex-direction:column;gap:8px}
+aside.left{border-right:1px solid var(--line)}
+aside.right{border-left:1px solid var(--line)}
+h4{margin:0;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute)}
+.layer{display:flex;align-items:center;justify-content:space-between;padding:6px 8px;border-radius:7px;border:1px solid transparent;cursor:pointer}
+.layer.on{background:rgba(10,132,255,.12);border-color:var(--accent)}
+.viewport{position:relative;overflow:hidden;background:radial-gradient(var(--dot) 1px,transparent 1px) 0 0/20px 20px,var(--bg);cursor:grab}
+.viewport:active{cursor:grabbing}
+.canvas-wrap{position:absolute;left:50%;top:50%;transform-origin:center}
+.artboard{background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 20px 54px rgba(0,0,0,.15);position:relative;overflow:hidden}
+.node{position:absolute;cursor:move;user-select:none;display:flex;align-items:center;justify-content:center;padding:8px}
+.node.sel{outline:2px solid var(--accent);outline-offset:2px}
+.field{display:flex;flex-direction:column;gap:4px}
+.field label{font-size:11px;color:var(--mute)}
+.field input{padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:transparent}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <strong>{{TITLE}}</strong>
+    <button id="addCard" type="button">+ Frame</button>
+    <button id="addText" type="button">+ Text</button>
+    <button id="addBtn" type="button">+ Button</button>
+    <button id="zmOut" type="button">-</button>
+    <span id="zmVal">100%</span>
+    <button id="zmIn" type="button">+</button>
+    <button id="exportSvg" type="button">Export SVG</button>
+  </header>
+  <aside class="left">
+    <h4>Layers</h4>
+    <div id="layers"></div>
+  </aside>
+  <div class="viewport" id="vp">
+    <div class="canvas-wrap" id="wrap">
+      <div class="artboard" id="board" style="width:520px;height:360px" data-comment-target="artboard"></div>
+    </div>
+  </div>
+  <aside class="right">
+    <h4>Inspector</h4>
+    <div id="insp"><span style="color:var(--mute)">Select a layer to edit its properties.</span></div>
+  </aside>
+</div>
+<script>
+let nodes = [
+  { id: "n1", kind: "text", label: "Hero Title", text: "{{TITLE}}", x: 32, y: 28, w: 320, h: 48, bg: "transparent", color: "#0a84ff", radius: 0, size: 26 },
+  { id: "n2", kind: "card", label: "Feature Card", text: "{{DESC}}", x: 32, y: 96, w: 456, h: 140, bg: "rgba(10,132,255,0.08)", color: "inherit", radius: 14, size: 14 },
+  { id: "n3", kind: "button", label: "Primary CTA", text: "Get Started", x: 32, y: 264, w: 148, h: 42, bg: "#0a84ff", color: "#ffffff", radius: 10, size: 14 }
+];
+let selId = "n1", zoom = 1, panX = 0, panY = 0, db = null, saveT = 0;
+const board = document.getElementById("board"), wrap = document.getElementById("wrap"), layersEl = document.getElementById("layers"), inspEl = document.getElementById("insp"), zmVal = document.getElementById("zmVal");
+
+function applyTransform() {
+  wrap.style.transform = `translate(calc(-50% + ${panX}px), calc(-50% + ${panY}px)) scale(${zoom})`;
+  zmVal.textContent = Math.round(zoom * 100) + "%";
+}
+function save() {
+  clearTimeout(saveT);
+  saveT = setTimeout(() => { if (db) db.doc("design/main").set({ nodes, updatedAt: Date.now() }).catch(() => {}); }, 350);
+}
+function render() {
+  board.textContent = "";
+  layersEl.textContent = "";
+  nodes.forEach((n) => {
+    const el = document.createElement("div");
+    el.className = "node" + (n.id === selId ? " sel" : "");
+    el.style.cssText = `left:${n.x}px;top:${n.y}px;width:${n.w}px;height:${n.h}px;background:${n.bg};color:${n.color};border-radius:${n.radius}px;font-size:${n.size}px;font-weight:${n.kind === "text" || n.kind === "button" ? 600 : 400}`;
+    el.textContent = n.text;
+    el.onpointerdown = (e) => {
+      e.stopPropagation(); selId = n.id; render();
+      const sx = e.clientX, sy = e.clientY, ox = n.x, oy = n.y;
+      const move = (ev) => { n.x = Math.round(ox + (ev.clientX - sx) / zoom); n.y = Math.round(oy + (ev.clientY - sy) / zoom); el.style.left = n.x + "px"; el.style.top = n.y + "px"; };
+      const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); renderInspector(); save(); };
+      addEventListener("pointermove", move); addEventListener("pointerup", up);
+    };
+    board.appendChild(el);
+    const row = document.createElement("div");
+    row.className = "layer" + (n.id === selId ? " on" : "");
+    row.textContent = n.label;
+    row.onclick = () => { selId = n.id; render(); };
+    layersEl.appendChild(row);
+  });
+  renderInspector();
+}
+function renderInspector() {
+  const n = nodes.find((x) => x.id === selId);
+  inspEl.textContent = "";
+  if (!n) return;
+  [["Text", "text", "text"], ["X", "x", "number"], ["Y", "y", "number"], ["Width", "w", "number"], ["Height", "h", "number"], ["Radius", "radius", "number"], ["Background", "bg", "text"], ["Text Color", "color", "text"]].forEach(([lbl, key, type]) => {
+    const f = document.createElement("div"); f.className = "field";
+    const l = document.createElement("label"); l.textContent = lbl;
+    const inp = document.createElement("input"); inp.type = type; inp.value = n[key];
+    inp.oninput = () => { n[key] = type === "number" ? Number(inp.value) || 0 : inp.value; render(); save(); };
+    f.append(l, inp); inspEl.appendChild(f);
+  });
+  const del = document.createElement("button"); del.type = "button"; del.textContent = "Delete Layer";
+  del.onclick = () => { nodes = nodes.filter((x) => x.id !== selId); selId = nodes[0]?.id || ""; render(); save(); };
+  inspEl.appendChild(del);
+}
+const vp = document.getElementById("vp");
+vp.onpointerdown = (e) => {
+  if (e.target !== vp) return;
+  const sx = e.clientX, sy = e.clientY, ox = panX, oy = panY;
+  const mv = (ev) => { panX = ox + (ev.clientX - sx); panY = oy + (ev.clientY - sy); applyTransform(); };
+  const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); };
+  addEventListener("pointermove", mv); addEventListener("pointerup", up);
+};
+vp.onwheel = (e) => { e.preventDefault(); zoom = Math.min(2.5, Math.max(0.4, zoom * (e.deltaY < 0 ? 1.08 : 0.92))); applyTransform(); };
+document.getElementById("zmIn").onclick = () => { zoom = Math.min(2.5, zoom + 0.15); applyTransform(); };
+document.getElementById("zmOut").onclick = () => { zoom = Math.max(0.4, zoom - 0.15); applyTransform(); };
+const addNode = (kind, label, text, w, h, bg, color) => {
+  const id = "n" + Date.now().toString(36);
+  nodes.push({ id, kind, label, text, x: 48, y: 48, w, h, bg, color, radius: 10, size: 15 });
+  selId = id; render(); save();
+};
+document.getElementById("addCard").onclick = () => addNode("card", "Frame", "Container", 220, 110, "rgba(10,132,255,0.1)", "inherit");
+document.getElementById("addText").onclick = () => addNode("text", "Heading", "New Heading", 220, 40, "transparent", "inherit");
+document.getElementById("addBtn").onclick = () => addNode("button", "Button", "Action", 130, 40, "#0a84ff", "#ffffff");
+document.getElementById("exportSvg").onclick = async () => {
+  const rects = nodes.map((n) => `<g><rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="${n.radius}" fill="${n.bg === "transparent" ? "none" : n.bg}"/><text x="${n.x + n.w/2}" y="${n.y + n.h/2 + 5}" text-anchor="middle" font-family="Inter,sans-serif" font-size="${n.size}" fill="${n.color === "inherit" ? "#18181b" : n.color}">${String(n.text).replace(/[<>&]/g, "")}</text></g>`).join("");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="520" height="360" viewBox="0 0 520 360"><rect width="520" height="360" fill="#ffffff"/>${rects}</svg>`;
+  const dl = await window.claude?.use("downloads");
+  if (dl) await dl.save({ filename: "design.svg", data: svg });
+};
+applyTransform(); render();
+(async () => {
+  db = await window.claude?.use("db");
+  if (!db) return;
+  const snap = await db.doc("design/main").get().catch(() => null);
+  if (snap && snap.exists && Array.isArray(snap.data().nodes)) { nodes = snap.data().nodes; selId = nodes[0]?.id || ""; render(); }
+})();
+</script>
+</body>
+</html>

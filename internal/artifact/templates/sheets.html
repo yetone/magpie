@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}}</title>
+<link rel="stylesheet" href="/a/_libs/fonts.css">
+<style>
+:root{color-scheme:light dark;--bg:#fff;--surf:#f5f6f8;--fg:#18181b;--mute:#6b7280;--line:rgba(0,0,0,.11);--accent:#0a84ff}
+[data-theme="dark"]{--bg:#141519;--surf:#1c1e24;--fg:#f4f4f5;--mute:#a1a1aa;--line:rgba(255,255,255,.12)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:13px/1.4 'Inter',-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:8px;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--surf)}
+header strong{margin-right:auto;font-family:'Space Grotesk','Inter',sans-serif}
+button{font:inherit;padding:5px 10px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--fg);cursor:pointer}
+.fxbar{display:flex;align-items:center;gap:8px;padding:6px 14px;border-bottom:1px solid var(--line)}
+.fxbar span{min-width:44px;font-weight:600;color:var(--accent)}
+.fxbar input{flex:1;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--fg);font:13px ui-monospace,SFMono-Regular,Menlo,monospace}
+.wrap{flex:1;overflow:auto}
+table{border-collapse:collapse;width:100%;table-layout:fixed}
+th,td{border:1px solid var(--line);padding:0;height:30px}
+th{background:var(--surf);font-weight:600;color:var(--mute);font-size:12px;width:140px}
+th.rn{width:42px}
+td input{width:100%;height:100%;border:0;padding:4px 8px;background:transparent;color:var(--fg);font:inherit;outline:none}
+td.sel{outline:2px solid var(--accent);outline-offset:-2px}
+td.num input{text-align:right;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<header>
+  <strong>{{TITLE}}</strong>
+  <button id="addRow" type="button">+ Row</button>
+  <button id="addCol" type="button">+ Column</button>
+  <button id="csvBtn" type="button">Export CSV</button>
+  <button id="jsonBtn" type="button">Export JSON</button>
+</header>
+<div class="fxbar">
+  <span id="addr">A1</span>
+  <input id="fx" placeholder="Value or formula (=SUM(C2:C5), =AVG(C2:C5), =C2*D2)">
+</div>
+<div class="wrap"><table id="tbl"></table></div>
+<script>
+let cols = 5, rows = 8;
+let cells = {
+  A1: "Item", B1: "Category", C1: "Qty", D1: "Unit Price", E1: "Total",
+  A2: "Cloud Compute", B2: "Infra", C2: "12", D2: "180", E2: "=C2*D2",
+  A3: "Design Tools", B3: "Software", C3: "5", D3: "45", E3: "=C3*D3",
+  A4: "Analytics", B4: "Data", C4: "1", D4: "420", E4: "=C4*D4",
+  A5: "Grand Total", B5: "", C5: "=SUM(C2:C4)", D5: "=AVG(D2:D4)", E5: "=SUM(E2:E4)"
+};
+let sel = "A1", db = null, saveT = 0;
+const tbl = document.getElementById("tbl"), addrEl = document.getElementById("addr"), fxEl = document.getElementById("fx");
+const colName = (i) => String.fromCharCode(65 + i);
+
+function expandRange(a, b) {
+  const c1 = a.charCodeAt(0) - 65, r1 = parseInt(a.slice(1), 10);
+  const c2 = b.charCodeAt(0) - 65, r2 = parseInt(b.slice(1), 10);
+  const out = [];
+  for (let r = Math.min(r1, r2); r <= Math.max(r1, r2); r++)
+    for (let c = Math.min(c1, c2); c <= Math.max(c1, c2); c++) out.push(colName(c) + r);
+  return out;
+}
+function evalCell(ref, seen = new Set()) {
+  const raw = cells[ref] ?? "";
+  if (typeof raw !== "string" || !raw.startsWith("=")) return raw;
+  if (seen.has(ref)) return "#CYCLE";
+  seen.add(ref);
+  try {
+    let expr = raw.slice(1).trim().toUpperCase();
+    expr = expr.replace(/\b(SUM|AVG|MIN|MAX|COUNT)\(([A-Z]\d+):([A-Z]\d+)\)/g, (_, fn, a, b) => {
+      const vals = expandRange(a, b).map((k) => Number(evalCell(k, new Set(seen)))).filter((n) => Number.isFinite(n));
+      if (!vals.length) return "0";
+      if (fn === "SUM") return String(vals.reduce((x, y) => x + y, 0));
+      if (fn === "AVG") return String(vals.reduce((x, y) => x + y, 0) / vals.length);
+      if (fn === "MIN") return String(Math.min(...vals));
+      if (fn === "MAX") return String(Math.max(...vals));
+      return String(vals.length);
+    });
+    expr = expr.replace(/\b([A-Z]\d+)\b/g, (_, k) => {
+      const v = Number(evalCell(k, new Set(seen)));
+      return Number.isFinite(v) ? String(v) : "0";
+    });
+    if (!/^[0-9.+\-*/()\s]+$/.test(expr)) return "#ERR";
+    const val = Function('"use strict";return (' + expr + ')')();
+    return Number.isFinite(val) ? (Math.round(val * 10000) / 10000) : "#ERR";
+  } catch { return "#ERR"; }
+}
+function save() {
+  clearTimeout(saveT);
+  saveT = setTimeout(() => { if (db) db.doc("sheet/main").set({ cols, rows, cells, updatedAt: Date.now() }).catch(() => {}); }, 350);
+}
+function render() {
+  tbl.textContent = "";
+  const thead = document.createElement("thead"), hr = document.createElement("tr");
+  const corner = document.createElement("th"); corner.className = "rn"; hr.appendChild(corner);
+  for (let c = 0; c < cols; c++) { const th = document.createElement("th"); th.textContent = colName(c); hr.appendChild(th); }
+  thead.appendChild(hr); tbl.appendChild(thead);
+  const tbody = document.createElement("tbody");
+  for (let r = 1; r <= rows; r++) {
+    const tr = document.createElement("tr");
+    const rh = document.createElement("th"); rh.className = "rn"; rh.textContent = r; tr.appendChild(rh);
+    for (let c = 0; c < cols; c++) {
+      const ref = colName(c) + r;
+      const td = document.createElement("td");
+      const shown = evalCell(ref);
+      if (ref === sel) td.classList.add("sel");
+      if (shown !== "" && Number.isFinite(Number(shown))) td.classList.add("num");
+      const inp = document.createElement("input");
+      inp.value = ref === sel && document.activeElement === inp ? (cells[ref] ?? "") : String(shown);
+      inp.onfocus = () => { sel = ref; addrEl.textContent = ref; fxEl.value = cells[ref] ?? ""; inp.value = cells[ref] ?? ""; tbl.querySelectorAll("td.sel").forEach((x) => x.classList.remove("sel")); td.classList.add("sel"); };
+      inp.oninput = () => { cells[ref] = inp.value; fxEl.value = inp.value; save(); };
+      inp.onblur = () => render();
+      td.appendChild(inp); tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+  tbl.appendChild(tbody);
+  addrEl.textContent = sel;
+  fxEl.value = cells[sel] ?? "";
+}
+fxEl.oninput = () => { cells[sel] = fxEl.value; save(); };
+fxEl.onkeydown = (e) => { if (e.key === "Enter") { render(); } };
+document.getElementById("addRow").onclick = () => { rows++; render(); save(); };
+document.getElementById("addCol").onclick = () => { if (cols < 26) { cols++; render(); save(); } };
+document.getElementById("csvBtn").onclick = async () => {
+  const lines = [];
+  for (let r = 1; r <= rows; r++) {
+    const row = [];
+    for (let c = 0; c < cols; c++) {
+      const s = String(evalCell(colName(c) + r));
+      row.push(/[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s);
+    }
+    lines.push(row.join(","));
+  }
+  const dl = await window.claude?.use("downloads");
+  if (dl) await dl.save({ filename: "sheet.csv", data: lines.join("\r\n") });
+};
+document.getElementById("jsonBtn").onclick = async () => {
+  const dl = await window.claude?.use("downloads");
+  if (dl) await dl.save({ filename: "sheet.json", data: JSON.stringify({ cols, rows, cells }, null, 2) });
+};
+render();
+(async () => {
+  db = await window.claude?.use("db");
+  if (!db) return;
+  const snap = await db.doc("sheet/main").get().catch(() => null);
+  if (snap && snap.exists && snap.data().cells) { cols = snap.data().cols || cols; rows = snap.data().rows || rows; cells = snap.data().cells; render(); }
+})();
+</script>
+</body>
+</html>

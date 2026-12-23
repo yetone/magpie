@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}}</title>
+<link rel="stylesheet" href="/a/_libs/fonts.css">
+<style>
+:root{color-scheme:light dark;--bg:#f8f9fb;--dot:rgba(0,0,0,.1);--panel:#fff;--fg:#18181b;--line:rgba(0,0,0,.12);--accent:#0a84ff}
+[data-theme="dark"]{--bg:#121318;--dot:rgba(255,255,255,.1);--panel:#1c1e26;--fg:#f4f4f5;--line:rgba(255,255,255,.13)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:radial-gradient(var(--dot) 1px,transparent 1px) 0 0/22px 22px,var(--bg);color:var(--fg);font:13px/1.4 'Inter',-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;overflow:hidden}
+.bar{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:5;display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:12px;background:var(--panel);border:1px solid var(--line);box-shadow:0 8px 28px rgba(0,0,0,.14);flex-wrap:wrap}
+button{font:inherit;padding:5px 9px;border-radius:7px;border:1px solid var(--line);background:transparent;color:var(--fg);cursor:pointer}
+button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+input[type=color]{width:26px;height:26px;border:0;background:none;cursor:pointer}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+.mermaid-box{position:fixed;bottom:16px;right:16px;z-index:4;width:min(360px,90vw);padding:12px;border-radius:12px;background:var(--panel);border:1px solid var(--line);box-shadow:0 12px 32px rgba(0,0,0,.18)}
+.mermaid-box[hidden]{display:none}
+.mermaid-box textarea{width:100%;height:84px;font:12px ui-monospace,monospace;background:transparent;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px}
+.mermaid-out{margin-top:8px;max-height:220px;overflow:auto}
+</style>
+</head>
+<body>
+<div class="bar">
+  <button data-tool="pen" class="on" type="button">Pen</button>
+  <button data-tool="rect" type="button">Rect</button>
+  <button data-tool="arrow" type="button">Arrow</button>
+  <button data-tool="note" type="button">Sticky</button>
+  <input id="col" type="color" value="#0a84ff" title="Stroke color">
+  <button id="undo" type="button">Undo</button>
+  <button id="redo" type="button">Redo</button>
+  <button id="mmdBtn" type="button">Mermaid</button>
+  <button id="clr" type="button">Clear</button>
+  <button id="pngBtn" type="button">Save PNG</button>
+</div>
+<canvas id="cv"></canvas>
+<div class="mermaid-box" id="mmdBox" hidden>
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+    <strong>Mermaid Diagram</strong>
+    <button id="mmdRun" type="button">Render</button>
+  </div>
+  <textarea id="mmdIn">flowchart LR
+  Idea --> Prototype --> Ship</textarea>
+  <div class="mermaid-out" id="mmdOut"></div>
+</div>
+<script src="/a/_libs/mermaid.js"></script>
+<script>
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d"), colEl = document.getElementById("col");
+let tool = "pen", items = [], redoStack = [], draft = null, db = null, room = null, saveT = 0;
+
+function resize() { cv.width = innerWidth; cv.height = innerHeight; redraw(); }
+addEventListener("resize", resize);
+
+function drawItem(it) {
+  ctx.save();
+  ctx.strokeStyle = it.color || "#0a84ff";
+  ctx.fillStyle = it.color || "#0a84ff";
+  ctx.lineWidth = it.w || 2.5;
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  if (it.kind === "pen" && it.pts.length) {
+    ctx.beginPath(); ctx.moveTo(it.pts[0][0], it.pts[0][1]);
+    for (let i = 1; i < it.pts.length; i++) ctx.lineTo(it.pts[i][0], it.pts[i][1]);
+    ctx.stroke();
+  } else if (it.kind === "rect") {
+    ctx.strokeRect(it.x, it.y, it.w2, it.h2);
+  } else if (it.kind === "arrow") {
+    ctx.beginPath(); ctx.moveTo(it.x, it.y); ctx.lineTo(it.x2, it.y2); ctx.stroke();
+    const ang = Math.atan2(it.y2 - it.y, it.x2 - it.x), sz = 12;
+    ctx.beginPath();
+    ctx.moveTo(it.x2, it.y2);
+    ctx.lineTo(it.x2 - sz * Math.cos(ang - 0.5), it.y2 - sz * Math.sin(ang - 0.5));
+    ctx.lineTo(it.x2 - sz * Math.cos(ang + 0.5), it.y2 - sz * Math.sin(ang + 0.5));
+    ctx.closePath(); ctx.fill();
+  } else if (it.kind === "note") {
+    ctx.fillStyle = "#fef08a"; ctx.strokeStyle = "#eab308"; ctx.lineWidth = 1.5;
+    ctx.fillRect(it.x, it.y, 150, 90); ctx.strokeRect(it.x, it.y, 150, 90);
+    ctx.fillStyle = "#18181b"; ctx.font = "13px Inter, sans-serif";
+    ctx.fillText(it.text || "Note", it.x + 10, it.y + 26, 130);
+  }
+  ctx.restore();
+}
+function redraw() {
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  items.forEach(drawItem);
+  if (draft) drawItem(draft);
+}
+function save() {
+  clearTimeout(saveT);
+  saveT = setTimeout(() => { if (db) db.doc("board/main").set({ items: items.slice(-200), updatedAt: Date.now() }).catch(() => {}); }, 350);
+}
+
+cv.onpointerdown = (e) => {
+  if (tool === "note") {
+    const txt = prompt("Sticky note text:", "Idea") || "";
+    if (!txt.trim()) return;
+    const it = { kind: "note", x: e.clientX - 75, y: e.clientY - 45, text: txt.trim() };
+    items.push(it); redoStack = []; redraw(); save();
+    if (room) room.emit("stroke", it);
+    return;
+  }
+  if (tool === "pen") draft = { kind: "pen", color: colEl.value, pts: [[e.clientX, e.clientY]] };
+  else if (tool === "rect") draft = { kind: "rect", color: colEl.value, x: e.clientX, y: e.clientY, w2: 0, h2: 0 };
+  else if (tool === "arrow") draft = { kind: "arrow", color: colEl.value, x: e.clientX, y: e.clientY, x2: e.clientX, y2: e.clientY };
+};
+cv.onpointermove = (e) => {
+  if (!draft) return;
+  if (draft.kind === "pen") draft.pts.push([e.clientX, e.clientY]);
+  else if (draft.kind === "rect") { draft.w2 = e.clientX - draft.x; draft.h2 = e.clientY - draft.y; }
+  else if (draft.kind === "arrow") { draft.x2 = e.clientX; draft.y2 = e.clientY; }
+  redraw();
+};
+cv.onpointerup = () => {
+  if (!draft) return;
+  items.push(draft); redoStack = [];
+  if (room) room.emit("stroke", draft);
+  draft = null; redraw(); save();
+};
+
+document.querySelectorAll("[data-tool]").forEach((b) => {
+  b.onclick = () => { tool = b.dataset.tool; document.querySelectorAll("[data-tool]").forEach((x) => x.classList.toggle("on", x === b)); };
+});
+document.getElementById("undo").onclick = () => { if (items.length) { redoStack.push(items.pop()); redraw(); save(); } };
+document.getElementById("redo").onclick = () => { if (redoStack.length) { items.push(redoStack.pop()); redraw(); save(); } };
+document.getElementById("clr").onclick = () => { items = []; redoStack = []; redraw(); save(); };
+document.getElementById("pngBtn").onclick = async () => {
+  const dl = await window.claude?.use("downloads");
+  cv.toBlob(async (b) => { if (dl && b) await dl.save({ filename: "whiteboard.png", data: b }); });
+};
+const mmdBox = document.getElementById("mmdBox"), mmdOut = document.getElementById("mmdOut"), mmdIn = document.getElementById("mmdIn");
+document.getElementById("mmdBtn").onclick = () => { mmdBox.hidden = !mmdBox.hidden; if (!mmdBox.hidden) renderMermaid(); };
+async function renderMermaid() {
+  if (!window.mermaid) return;
+  window.mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: document.documentElement.dataset.theme === "dark" ? "dark" : "default" });
+  try {
+    const { svg } = await window.mermaid.render("mmd-" + Date.now(), mmdIn.value);
+    mmdOut.innerHTML = svg;
+  } catch (e) { mmdOut.textContent = String(e.message || e); }
+}
+document.getElementById("mmdRun").onclick = renderMermaid;
+
+resize();
+(async () => {
+  db = await window.claude?.use("db");
+  room = await window.claude?.use("room");
+  if (db) {
+    const snap = await db.doc("board/main").get().catch(() => null);
+    if (snap && snap.exists && Array.isArray(snap.data().items)) { items = snap.data().items; redraw(); }
+  }
+  if (room) {
+    room.on("stroke", (ev) => { if (ev && ev.data) { items.push(ev.data); redraw(); } });
+  }
+})();
+</script>
+</body>
+</html>

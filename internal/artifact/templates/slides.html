@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}}</title>
+<link rel="stylesheet" href="/a/_libs/fonts.css">
+<style>
+:root{color-scheme:light dark;--bg:#0d1017;--panel:#151923;--card:#1b202d;--fg:#f5f7fb;--mute:#94a3b8;--line:rgba(255,255,255,.11);--accent:#4f8cff}
+[data-theme="light"]{--bg:#eef2f7;--panel:#fff;--card:#fff;--fg:#111827;--mute:#64748b;--line:rgba(0,0,0,.1)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.5 'Inter',-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;overflow:hidden}
+.app{display:grid;grid-template-columns:200px 1fr;grid-template-rows:46px 1fr 120px;height:100%}
+.app.present{grid-template-columns:1fr;grid-template-rows:1fr}.app.present header,.app.present aside,.app.present footer{display:none}
+header{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:0 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+header strong{margin-right:auto;font-family:'Space Grotesk','Inter',sans-serif}
+button{font:inherit;font-size:12.5px;padding:5px 10px;border-radius:7px;border:1px solid var(--line);background:transparent;color:var(--fg);cursor:pointer}
+button.pri{background:var(--accent);color:#fff;border-color:var(--accent)}
+aside{grid-row:2/4;background:var(--panel);border-right:1px solid var(--line);padding:10px;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.thumb{padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--card);cursor:pointer;text-align:left;color:var(--fg)}
+.thumb.on{border-color:var(--accent);box-shadow:0 0 0 2px rgba(79,140,255,.28)}
+.thumb small{display:block;color:var(--mute);font-size:11px;margin-bottom:2px}
+.thumb b{display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+main{display:grid;place-items:center;padding:24px;overflow:hidden;position:relative}
+.stage{width:min(100%,960px);aspect-ratio:16/9;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:48px 56px;display:flex;flex-direction:column;justify-content:center;gap:14px;box-shadow:0 24px 64px rgba(0,0,0,.28);position:relative;overflow:hidden}
+.stage::before{content:"";position:absolute;inset:0 0 auto 0;height:4px;background:var(--accent)}
+.stage h1{margin:0;font-family:'Space Grotesk','Inter',sans-serif;font-size:clamp(26px,4vw,48px);line-height:1.14;outline:none}
+.stage .body{font-size:clamp(15px,1.9vw,22px);color:var(--mute);white-space:pre-wrap;outline:none;line-height:1.55}
+.stage .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:8px}
+.stage .metric{padding:16px;border-radius:12px;border:1px solid var(--line);background:rgba(79,140,255,.08)}
+.stage .metric strong{display:block;font-size:28px;color:var(--accent)}
+.progress{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(128,128,128,.2)}
+.progress i{display:block;height:100%;background:var(--accent);transition:width .2s}
+.counter{position:absolute;bottom:14px;right:20px;font-size:12px;color:var(--mute)}
+footer{background:var(--panel);border-top:1px solid var(--line);padding:10px 16px;display:flex;flex-direction:column;gap:6px}
+footer label{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute)}
+footer textarea{flex:1;width:100%;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:transparent;color:var(--fg);font:inherit;resize:none}
+.print-all{display:none}
+@media print{body{overflow:visible;background:#fff;color:#000}.app{display:none}.print-all{display:block}.pslide{page-break-after:always;padding:48px;border:1px solid #ddd;margin-bottom:24px}}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header>
+    <strong>{{TITLE}}</strong>
+    <button id="addSlide" type="button">+ Slide</button>
+    <button id="dupSlide" type="button">Duplicate</button>
+    <button id="layoutBtn" type="button">Layout</button>
+    <button id="delSlide" type="button">Delete</button>
+    <button id="presentBtn" class="pri" type="button">Present (P)</button>
+    <button id="printBtn" type="button">Print / PDF</button>
+  </header>
+  <aside id="rail"></aside>
+  <main>
+    <section class="stage" id="stage" data-comment-target="active-slide">
+      <h1 id="sTitle" contenteditable="true"></h1>
+      <div class="body" id="sBody" contenteditable="true"></div>
+      <div class="metrics" id="sMetrics" hidden></div>
+      <span class="counter" id="counter"></span>
+      <div class="progress"><i id="prog"></i></div>
+    </section>
+  </main>
+  <footer>
+    <label for="notes">Speaker Notes</label>
+    <textarea id="notes" placeholder="Add presenter notes for this slide…"></textarea>
+  </footer>
+</div>
+<div class="print-all" id="printAll"></div>
+<script>
+const DEFAULT_SLIDES = [
+  { layout: "title", title: "{{TITLE}}", body: "{{DESC}}", notes: "Welcome everyone and frame the core theme of this presentation." },
+  { layout: "metrics", title: "Key Highlights", body: "Core numbers driving our decision:", metrics: [["3.2x", "Throughput"], ["99.9%", "Reliability"], ["-42%", "Latency"]], notes: "Walk through each metric briefly before diving into details." },
+  { layout: "bullets", title: "Next Steps", body: "• Align on Q1 deliverables\n• Validate prototypes with early users\n• Ship iteratively every week", notes: "Confirm owners and timeline before Q&A." }
+];
+let slides = structuredClone(DEFAULT_SLIDES), cur = 0, db = null, saveT = 0;
+const rail = document.getElementById("rail"), sTitle = document.getElementById("sTitle"), sBody = document.getElementById("sBody"), sMetrics = document.getElementById("sMetrics"), notes = document.getElementById("notes"), counter = document.getElementById("counter"), prog = document.getElementById("prog"), app = document.getElementById("app");
+
+function save() {
+  clearTimeout(saveT);
+  saveT = setTimeout(() => { if (db) db.doc("deck/main").set({ slides, updatedAt: Date.now() }).catch(() => {}); }, 350);
+}
+
+function render() {
+  if (cur >= slides.length) cur = slides.length - 1;
+  if (cur < 0) cur = 0;
+  const s = slides[cur];
+  sTitle.textContent = s.title;
+  sBody.textContent = s.body;
+  notes.value = s.notes || "";
+  sMetrics.hidden = s.layout !== "metrics";
+  sMetrics.textContent = "";
+  if (s.layout === "metrics") {
+    (s.metrics || [["100%", "Metric A"], ["24/7", "Metric B"], ["10x", "Metric C"]]).forEach(([v, k]) => {
+      const d = document.createElement("div"); d.className = "metric";
+      const st = document.createElement("strong"); st.textContent = v;
+      const sp = document.createElement("span"); sp.textContent = k;
+      d.append(st, sp); sMetrics.appendChild(d);
+    });
+  }
+  counter.textContent = (cur + 1) + " / " + slides.length;
+  prog.style.width = (((cur + 1) / slides.length) * 100) + "%";
+  rail.textContent = "";
+  slides.forEach((sl, i) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "thumb" + (i === cur ? " on" : "");
+    const sm = document.createElement("small"); sm.textContent = "Slide " + (i + 1);
+    const bt = document.createElement("b"); bt.textContent = sl.title || "Untitled";
+    b.append(sm, bt);
+    b.onclick = () => { cur = i; render(); };
+    rail.appendChild(b);
+  });
+}
+
+sTitle.oninput = () => { slides[cur].title = sTitle.textContent; save(); rail.children[cur].querySelector("b").textContent = slides[cur].title || "Untitled"; };
+sBody.oninput = () => { slides[cur].body = sBody.textContent; save(); };
+notes.oninput = () => { slides[cur].notes = notes.value; save(); };
+document.getElementById("addSlide").onclick = () => { slides.splice(cur + 1, 0, { layout: "bullets", title: "New Slide", body: "• Add your key point here", notes: "" }); cur++; render(); save(); };
+document.getElementById("dupSlide").onclick = () => { slides.splice(cur + 1, 0, structuredClone(slides[cur])); cur++; render(); save(); };
+document.getElementById("layoutBtn").onclick = () => {
+  const order = ["title", "bullets", "metrics"];
+  slides[cur].layout = order[(order.indexOf(slides[cur].layout) + 1) % order.length];
+  render(); save();
+};
+document.getElementById("delSlide").onclick = () => { if (slides.length > 1) { slides.splice(cur, 1); render(); save(); } };
+document.getElementById("presentBtn").onclick = () => app.classList.toggle("present");
+document.getElementById("printBtn").onclick = () => {
+  const p = document.getElementById("printAll"); p.textContent = "";
+  slides.forEach((sl, i) => {
+    const d = document.createElement("div"); d.className = "pslide";
+    const h = document.createElement("h1"); h.textContent = (i + 1) + ". " + sl.title;
+    const pre = document.createElement("p"); pre.style.whiteSpace = "pre-wrap"; pre.textContent = sl.body;
+    d.append(h, pre); p.appendChild(d);
+  });
+  window.print();
+};
+addEventListener("keydown", (e) => {
+  if (e.target.isContentEditable || e.target.tagName === "TEXTAREA") return;
+  if (e.key === "ArrowRight" || e.key === " ") { cur = Math.min(slides.length - 1, cur + 1); render(); }
+  else if (e.key === "ArrowLeft") { cur = Math.max(0, cur - 1); render(); }
+  else if (e.key === "p" || e.key === "P") app.classList.toggle("present");
+  else if (e.key === "Escape") app.classList.remove("present");
+});
+render();
+(async () => {
+  db = await window.claude?.use("db");
+  if (!db) return;
+  const snap = await db.doc("deck/main").get().catch(() => null);
+  if (snap && snap.exists && Array.isArray(snap.data().slides) && snap.data().slides.length) { slides = snap.data().slides; render(); }
+})();
+</script>
+</body>
+</html>

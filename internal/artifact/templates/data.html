@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}}</title>
+<link rel="stylesheet" href="/a/_libs/fonts.css">
+<link rel="stylesheet" href="/a/_libs/grid.css">
+<style>
+:root{color-scheme:light dark;--bg:#f5f7fa;--card:#fff;--fg:#18181b;--mute:#64748b;--line:rgba(0,0,0,.09);--accent:#0a84ff}
+[data-theme="dark"]{--bg:#111318;--card:#191c24;--fg:#f4f4f5;--mute:#94a3b8;--line:rgba(255,255,255,.11)}
+*{box-sizing:border-box}
+body{margin:0;padding:24px;background:var(--bg);color:var(--fg);font:14px/1.5 'Inter',-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+.wrap{max-width:1120px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+header h1{margin:0;margin-right:auto;font-family:'Space Grotesk','Inter',sans-serif;font-size:22px}
+button{font:inherit;font-size:12.5px;padding:6px 11px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.kpi-l{font-size:12px;color:var(--mute)}
+.kpi-v{font-size:28px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
+.charts{display:grid;grid-template-columns:2fr 1fr;gap:14px}
+.chart-box{position:relative;height:280px}
+@media(max-width:820px){.charts{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>{{TITLE}}</h1>
+    <button data-type="bar" class="on" type="button">Bar</button>
+    <button data-type="line" type="button">Line</button>
+    <button id="exportCsv" type="button">Export CSV</button>
+  </header>
+  <div class="kpis" id="kpis"></div>
+  <div class="charts">
+    <div class="card"><div class="chart-box"><canvas id="mainChart"></canvas></div></div>
+    <div class="card"><div class="chart-box"><canvas id="mixChart"></canvas></div></div>
+  </div>
+  <div class="card">
+    <h3 style="margin:0 0 12px;font-size:15px">Detailed Records</h3>
+    <div id="grid"></div>
+  </div>
+</div>
+<script src="/a/_libs/chart.js"></script>
+<script src="/a/_libs/grid.js"></script>
+<script>
+const DEFAULT_ROWS = [
+  { Period: "Q1", Region: "North America", Revenue: 420, Users: 1480, Margin: 34 },
+  { Period: "Q2", Region: "Europe", Revenue: 515, Users: 1920, Margin: 37 },
+  { Period: "Q3", Region: "Asia Pacific", Revenue: 610, Users: 2340, Margin: 39 },
+  { Period: "Q4", Region: "North America", Revenue: 745, Users: 2890, Margin: 42 }
+];
+let rows = DEFAULT_ROWS.slice(), chartType = "bar", mainChart = null, mixChart = null, gridInst = null;
+
+function renderKPIs() {
+  const rev = rows.reduce((s, r) => s + Number(r.Revenue || 0), 0);
+  const usr = rows.reduce((s, r) => s + Number(r.Users || 0), 0);
+  const avgM = rows.length ? (rows.reduce((s, r) => s + Number(r.Margin || 0), 0) / rows.length).toFixed(1) : "0";
+  const kpis = document.getElementById("kpis");
+  kpis.textContent = "";
+  [["Total Revenue", "$" + rev.toLocaleString() + "k"], ["Active Users", usr.toLocaleString()], ["Avg Margin", avgM + "%"], ["Records", String(rows.length)]].forEach(([l, v]) => {
+    const c = document.createElement("div"); c.className = "card";
+    const dl = document.createElement("div"); dl.className = "kpi-l"; dl.textContent = l;
+    const dv = document.createElement("div"); dv.className = "kpi-v"; dv.textContent = v;
+    c.append(dl, dv); kpis.appendChild(c);
+  });
+}
+
+function renderCharts() {
+  if (mainChart) mainChart.destroy();
+  if (mixChart) mixChart.destroy();
+  const labels = rows.map((r) => r.Period);
+  mainChart = new Chart(document.getElementById("mainChart"), {
+    type: chartType,
+    data: {
+      labels,
+      datasets: [
+        { label: "Revenue ($k)", data: rows.map((r) => r.Revenue), backgroundColor: "rgba(10,132,255,0.75)", borderColor: "#0a84ff", borderWidth: 2, tension: 0.3 },
+        { label: "Margin (%)", data: rows.map((r) => r.Margin), backgroundColor: "rgba(48,209,88,0.7)", borderColor: "#30d158", borderWidth: 2, tension: 0.3 }
+      ]
+    },
+    options: { responsive: true, maintainAspectRatio: false }
+  });
+  const byReg = {};
+  rows.forEach((r) => { byReg[r.Region] = (byReg[r.Region] || 0) + Number(r.Revenue || 0); });
+  mixChart = new Chart(document.getElementById("mixChart"), {
+    type: "doughnut",
+    data: {
+      labels: Object.keys(byReg),
+      datasets: [{ data: Object.values(byReg), backgroundColor: ["#0a84ff", "#30d158", "#ff9f0a", "#bf5af2"] }]
+    },
+    options: { responsive: true, maintainAspectRatio: false }
+  });
+}
+
+function renderGrid() {
+  gridInst = new MagpieGrid("#grid", { columns: [{ key: "Period", label: "Period" }, { key: "Region", label: "Region" }, { key: "Revenue", label: "Revenue ($k)" }, { key: "Users", label: "Users" }, { key: "Margin", label: "Margin (%)" }], rows });
+}
+
+function renderAll() { renderKPIs(); renderCharts(); renderGrid(); }
+document.querySelectorAll("[data-type]").forEach((b) => {
+  b.onclick = () => {
+    chartType = b.dataset.type;
+    document.querySelectorAll("[data-type]").forEach((x) => x.classList.toggle("on", x === b));
+    renderCharts();
+  };
+});
+document.getElementById("exportCsv").onclick = async () => {
+  const dl = await window.claude?.use("downloads");
+  if (dl && gridInst) await dl.save({ filename: "dashboard.csv", data: gridInst.toCSV() });
+};
+renderAll();
+(async () => {
+  const db = await window.claude?.use("db");
+  if (!db) return;
+  const snap = await db.doc("dashboard/rows").get().catch(() => null);
+  if (snap && snap.exists && Array.isArray(snap.data().rows) && snap.data().rows.length) { rows = snap.data().rows; renderAll(); }
+})();
+</script>
+</body>
+</html>

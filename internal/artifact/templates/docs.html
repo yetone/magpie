@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}}</title>
+<link rel="stylesheet" href="/a/_libs/fonts.css">
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#18181b;--mute:#6b7280;--line:rgba(0,0,0,.1);--surf:#f4f4f5;--accent:#0a84ff}
+@media(prefers-color-scheme:dark){:root{--bg:#141417;--fg:#f4f4f5;--mute:#a1a1aa;--line:rgba(255,255,255,.12);--surf:#1f1f24}}
+[data-theme="dark"]{--bg:#141417;--fg:#f4f4f5;--mute:#a1a1aa;--line:rgba(255,255,255,.12);--surf:#1f1f24}
+[data-theme="light"]{--bg:#fff;--fg:#18181b;--mute:#6b7280;--line:rgba(0,0,0,.1);--surf:#f4f4f5}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:15px/1.7 'Inter',-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+.app{display:grid;grid-template-columns:230px 1fr;grid-template-rows:48px 1fr;height:100%}
+header{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--bg)}
+header strong{font-size:14px;margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stat{font-size:12px;color:var(--mute);margin-right:8px}
+button{font:inherit;font-size:12.5px;padding:5px 10px;border-radius:7px;border:1px solid var(--line);background:var(--surf);color:var(--fg);cursor:pointer}
+button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+aside{border-right:1px solid var(--line);padding:16px 12px;overflow:auto}
+aside h4{margin:0 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}
+.toc a{display:block;padding:4px 8px;border-radius:6px;color:var(--mute);text-decoration:none;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.toc a:hover{background:var(--surf);color:var(--fg)}
+.toc a.h3{padding-left:20px;font-size:12px}
+.workspace{display:grid;grid-template-columns:1fr 1fr;min-height:0;overflow:hidden}
+.workspace.mode-read{grid-template-columns:1fr}.workspace.mode-read .editor-col{display:none}
+.workspace.mode-edit{grid-template-columns:1fr}.workspace.mode-edit .preview-col{display:none}
+.editor-col{display:flex;flex-direction:column;border-right:1px solid var(--line);min-height:0}
+.quick{display:flex;gap:6px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line)}
+.quick button{padding:3px 8px;font-size:11.5px}
+textarea{flex:1;width:100%;border:0;resize:none;padding:20px;background:transparent;color:var(--fg);font:13.5px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace;outline:none}
+.preview-col{overflow:auto;padding:36px 40px 96px}
+.doc{max-width:740px;margin:0 auto}
+.doc h1{font-family:'Space Grotesk','Inter',sans-serif;font-size:2rem;line-height:1.2;margin:0 0 12px}
+.doc h2{margin-top:28px;padding-top:16px;border-top:1px solid var(--line)}
+.doc blockquote{margin:16px 0;padding:10px 16px;border-left:3px solid var(--accent);background:var(--surf);border-radius:0 8px 8px 0}
+.doc pre{background:var(--surf);padding:12px 14px;border-radius:8px;overflow:auto;font-size:13px}
+.doc table{border-collapse:collapse;width:100%;margin:16px 0}
+.doc th,.doc td{border:1px solid var(--line);padding:8px 10px;text-align:left}
+@media(max-width:860px){.app{grid-template-columns:1fr}aside{display:none}.workspace{grid-template-columns:1fr}}
+@media print{header,aside,.editor-col{display:none!important}.app,.workspace{display:block;height:auto}.preview-col{padding:0;overflow:visible}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <strong id="docTitle">{{TITLE}}</strong>
+    <span class="stat" id="stats"></span>
+    <button data-mode="read" class="on" type="button">Read</button>
+    <button data-mode="split" type="button">Split</button>
+    <button data-mode="edit" type="button">Edit</button>
+    <button id="exportMd" type="button">Export .md</button>
+    <button id="printBtn" type="button">Print</button>
+  </header>
+  <aside>
+    <h4>Outline</h4>
+    <nav class="toc" id="toc"></nav>
+  </aside>
+  <div class="workspace mode-read" id="ws">
+    <div class="editor-col">
+      <div class="quick">
+        <button data-ins="\n## New Section\n\n" type="button">+ Heading</button>
+        <button data-ins="\n> **Note:** Key insight here.\n" type="button">+ Callout</button>
+        <button data-ins="\n- [ ] Action item\n" type="button">+ Task</button>
+        <button data-ins="\n| Column A | Column B |\n| --- | --- |\n| Value 1 | Value 2 |\n" type="button">+ Table</button>
+        <button data-ins="\n```js\nconsole.log('hello');\n```\n" type="button">+ Code</button>
+      </div>
+      <textarea id="md" spellcheck="true"></textarea>
+    </div>
+    <div class="preview-col"><article class="doc" id="preview"></article></div>
+  </div>
+</div>
+<script src="/a/_libs/marked.js"></script>
+<script>
+const DEFAULT_MD = `# {{TITLE}}\n\n{{DESC}}\n\n## Overview\n\nWrite collaboratively in Markdown with live outline navigation, persistent storage, and one-click export.\n\n> **Tip:** Switch to **Split** or **Edit** mode above to edit Markdown directly, or use comments to review any section.\n\n## Key Milestones\n\n| Milestone | Owner | Status |\n| --- | --- | --- |\n| Draft specification | Product | In Progress |\n| Technical review | Engineering | Planned |\n\n## Action Items\n\n- [x] Seed structured live document\n- [ ] Gather inline feedback via Comments\n- [ ] Export final Markdown or PDF\n`;
+const mdEl = document.getElementById("md"), prevEl = document.getElementById("preview"), tocEl = document.getElementById("toc"), statsEl = document.getElementById("stats"), ws = document.getElementById("ws");
+let db = null, saveTimer = 0;
+
+function sanitizeHTML(html) {
+  const tpl = document.createElement("template");
+  tpl.innerHTML = html;
+  tpl.content.querySelectorAll("script,iframe,object,embed,style").forEach((n) => n.remove());
+  tpl.content.querySelectorAll("*").forEach((el) => {
+    for (const a of [...el.attributes]) {
+      if (/^on/i.test(a.name) || (/^(href|src)$/i.test(a.name) && /^\s*javascript:/i.test(a.value))) el.removeAttribute(a.name);
+    }
+  });
+  return tpl.content;
+}
+
+function render() {
+  const text = mdEl.value;
+  const raw = window.marked && typeof window.marked.parse === "function" ? window.marked.parse(text, { gfm: true, breaks: false }) : text;
+  prevEl.replaceChildren(sanitizeHTML(raw));
+  tocEl.textContent = "";
+  let idx = 0;
+  prevEl.querySelectorAll("h1,h2,h3").forEach((h) => {
+    const id = "sec-" + (++idx);
+    h.id = id;
+    h.dataset.commentTarget = id;
+    if (h.tagName === "H1") document.getElementById("docTitle").textContent = h.textContent;
+    const a = document.createElement("a");
+    a.href = "#" + id;
+    a.textContent = h.textContent;
+    if (h.tagName === "H3") a.className = "h3";
+    a.onclick = (e) => { e.preventDefault(); h.scrollIntoView({ behavior: "smooth", block: "start" }); };
+    tocEl.appendChild(a);
+  });
+  const words = (text.trim().match(/\S+/g) || []).length;
+  statsEl.textContent = words + " words · " + Math.max(1, Math.ceil(words / 220)) + " min read";
+}
+
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    if (db) db.doc("doc/main").set({ markdown: mdEl.value, updatedAt: Date.now() }).catch(() => {});
+  }, 400);
+}
+
+mdEl.value = DEFAULT_MD;
+render();
+mdEl.addEventListener("input", () => { render(); scheduleSave(); });
+document.querySelectorAll("[data-mode]").forEach((b) => {
+  b.onclick = () => {
+    document.querySelectorAll("[data-mode]").forEach((x) => x.classList.toggle("on", x === b));
+    ws.className = "workspace mode-" + b.dataset.mode;
+  };
+});
+document.querySelectorAll("[data-ins]").forEach((b) => {
+  b.onclick = () => {
+    const pos = mdEl.selectionStart || mdEl.value.length;
+    const ins = b.dataset.ins.replace(/\\n/g, "\n");
+    mdEl.value = mdEl.value.slice(0, pos) + ins + mdEl.value.slice(pos);
+    render(); scheduleSave(); mdEl.focus();
+  };
+});
+document.getElementById("exportMd").onclick = async () => {
+  const dl = await window.claude?.use("downloads");
+  if (dl) await dl.save({ filename: "document.md", data: mdEl.value });
+};
+document.getElementById("printBtn").onclick = () => window.print();
+
+(async () => {
+  db = await window.claude?.use("db");
+  if (!db) return;
+  const snap = await db.doc("doc/main").get().catch(() => null);
+  if (snap && snap.exists && snap.data().markdown) { mdEl.value = snap.data().markdown; render(); }
+})();
+</script>
+</body>
+</html>

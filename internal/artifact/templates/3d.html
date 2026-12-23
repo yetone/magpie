@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}}</title>
+<link rel="stylesheet" href="/a/_libs/fonts.css">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0b0e16;color:#f4f4f5;font:13px/1.4 'Inter',-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;overflow:hidden}
+.hud{position:fixed;top:14px;left:14px;z-index:2;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 10px;border-radius:12px;background:rgba(17,20,30,.82);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(8px)}
+.hud strong{margin-right:6px;font-family:'Space Grotesk','Inter',sans-serif}
+button{font:inherit;padding:4px 9px;border-radius:7px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#fff;cursor:pointer}
+button.on{background:#3b82f6;border-color:#3b82f6}
+canvas{display:block;width:100%;height:100%;cursor:grab}
+canvas:active{cursor:grabbing}
+</style>
+</head>
+<body>
+<div class="hud">
+  <strong>{{TITLE}}</strong>
+  <button data-mesh="cube" class="on" type="button">Cube</button>
+  <button data-mesh="octa" type="button">Octahedron</button>
+  <button data-mesh="torus" type="button">Torus</button>
+  <button id="wireBtn" type="button">Wireframe</button>
+  <button id="rotBtn" class="on" type="button">Auto-Orbit</button>
+  <button id="isoBtn" type="button">Iso View</button>
+  <button id="snapBtn" type="button">Save PNG</button>
+</div>
+<canvas id="c"></canvas>
+<script>
+const c = document.getElementById("c"), g = c.getContext("2d");
+let rx = 0.52, ry = 0.72, dist = 4.6, drag = null, meshKind = "cube", wire = false, autoRot = true;
+
+function makeCube() {
+  const v = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
+  const f = [[0,1,2,3],[4,7,6,5],[0,4,5,1],[2,6,7,3],[0,3,7,4],[1,5,6,2]];
+  return { v, f };
+}
+function makeOcta() {
+  const v = [[0,1.45,0],[1.2,0,0],[0,0,1.2],[-1.2,0,0],[0,0,-1.2],[0,-1.45,0]];
+  const f = [[0,1,2],[0,2,3],[0,3,4],[0,4,1],[5,2,1],[5,3,2],[5,4,3],[5,1,4]];
+  return { v, f };
+}
+function makeTorus(R = 1.15, r = 0.42, nu = 20, nv = 12) {
+  const v = [], f = [];
+  for (let i = 0; i < nu; i++) {
+    const u = (i / nu) * Math.PI * 2;
+    for (let j = 0; j < nv; j++) {
+      const w = (j / nv) * Math.PI * 2;
+      v.push([(R + r * Math.cos(w)) * Math.cos(u), r * Math.sin(w), (R + r * Math.cos(w)) * Math.sin(u)]);
+    }
+  }
+  for (let i = 0; i < nu; i++) {
+    const ni = (i + 1) % nu;
+    for (let j = 0; j < nv; j++) {
+      const nj = (j + 1) % nv;
+      f.push([i * nv + j, ni * nv + j, ni * nv + nj, i * nv + nj]);
+    }
+  }
+  return { v, f };
+}
+const MESHES = { cube: makeCube(), octa: makeOcta(), torus: makeTorus() };
+function resize() { c.width = innerWidth; c.height = innerHeight; }
+resize(); addEventListener("resize", resize);
+c.onpointerdown = (e) => { drag = [e.clientX, e.clientY]; };
+addEventListener("pointermove", (e) => { if (!drag) return; ry += (e.clientX - drag[0]) * 0.01; rx += (e.clientY - drag[1]) * 0.01; drag = [e.clientX, e.clientY]; });
+addEventListener("pointerup", () => { drag = null; });
+c.onwheel = (e) => { e.preventDefault(); dist = Math.min(9, Math.max(2.6, dist + e.deltaY * 0.004)); };
+
+const light = [0.45, -0.65, -0.6];
+function rot([x, y, z]) {
+  const x1 = x * Math.cos(ry) - z * Math.sin(ry), z1 = x * Math.sin(ry) + z * Math.cos(ry);
+  const y2 = y * Math.cos(rx) - z1 * Math.sin(rx), z2 = y * Math.sin(rx) + z1 * Math.cos(rx);
+  return [x1, y2, z2];
+}
+function draw() {
+  const grad = g.createRadialGradient(c.width/2, c.height/2, 40, c.width/2, c.height/2, Math.max(c.width, c.height)*0.7);
+  grad.addColorStop(0, "#172038"); grad.addColorStop(1, "#090b12");
+  g.fillStyle = grad; g.fillRect(0, 0, c.width, c.height);
+  if (!drag && autoRot) ry += 0.008;
+  const m = MESHES[meshKind], cx = c.width / 2, cy = c.height / 2, sc = Math.min(c.width, c.height) * 0.72;
+  const tv = m.v.map(rot);
+  const proj = tv.map(([x, y, z]) => [cx + (x / (z + dist)) * sc, cy + (y / (z + dist)) * sc]);
+  const faces = m.f.map((idx) => {
+    const p0 = tv[idx[0]], p1 = tv[idx[1]], p2 = tv[idx[2]];
+    const ux = p1[0]-p0[0], uy = p1[1]-p0[1], uz = p1[2]-p0[2];
+    const vx = p2[0]-p0[0], vy = p2[1]-p0[1], vz = p2[2]-p0[2];
+    const nx = uy*vz - uz*vy, ny = uz*vx - ux*vz, nz = ux*vy - uy*vx;
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    const zavg = idx.reduce((s, k) => s + tv[k][2], 0) / idx.length;
+    const shade = Math.max(0.18, Math.min(1, ((nx*light[0] + ny*light[1] + nz*light[2]) / nl) * 0.55 + 0.52));
+    return { idx, zavg, shade };
+  }).sort((a, b) => b.zavg - a.zavg);
+
+  for (const fc of faces) {
+    g.beginPath();
+    fc.idx.forEach((k, i) => { const [px, py] = proj[k]; if (i === 0) g.moveTo(px, py); else g.lineTo(px, py); });
+    g.closePath();
+    if (!wire) {
+      const r = Math.round(52 * fc.shade), gr = Math.round(138 * fc.shade), b = Math.round(248 * fc.shade);
+      g.fillStyle = `rgb(${r},${gr},${b})`; g.fill();
+    }
+    g.strokeStyle = wire ? "#60a5fa" : "rgba(255,255,255,0.22)";
+    g.lineWidth = wire ? 1.5 : 1;
+    g.stroke();
+  }
+  requestAnimationFrame(draw);
+}
+draw();
+document.querySelectorAll("[data-mesh]").forEach((b) => {
+  b.onclick = () => { meshKind = b.dataset.mesh; document.querySelectorAll("[data-mesh]").forEach((x) => x.classList.toggle("on", x === b)); };
+});
+document.getElementById("wireBtn").onclick = (e) => { wire = !wire; e.target.classList.toggle("on", wire); };
+document.getElementById("rotBtn").onclick = (e) => { autoRot = !autoRot; e.target.classList.toggle("on", autoRot); };
+document.getElementById("isoBtn").onclick = () => { rx = 0.615; ry = 0.785; dist = 4.6; };
+document.getElementById("snapBtn").onclick = async () => {
+  const dl = await window.claude?.use("downloads");
+  c.toBlob(async (b) => { if (dl && b) await dl.save({ filename: "scene-3d.png", data: b }); });
+};
+</script>
+</body>
+</html>
