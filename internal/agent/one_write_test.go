@@ -28,7 +28,6 @@ var severalWrites = []string{
 	"ds-bot",
 	"dsh",
 	"dsh-desktop",
-	"empryo",
 	"gemini",
 	"grok",
 	"grok-app",
