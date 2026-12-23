@@ -2532,7 +2532,7 @@ func modelRefused(status int, body []byte) bool {
 	}
 	// the words are matched decoded, too (#1669)
 	body = wordsOf(body)
-	return unservedWords.Match(body) && !quotaWords.Match(body) && !refusedWords.Match(body) && !zdrRefused(status, body)
+	return unservedWords.Match(body) && !quotaWords.Match(body) && !refusedWords.Match(body) && !zdrRefused(status, body) && !retentionRefused(status, body)
 }
 
 // poolLastError is a relay that pools accounts (CLIProxyAPI) answering,
@@ -2893,8 +2893,10 @@ func zdrRefused(status int, body []byte) bool {
 // retentionWords are Bedrock's 400 ValidationException for a model whose
 // maker requires human review (provider.NeedsAWSReview), asked from an
 // account whose data retention mode allows none: "data retention mode
-// 'default' is not available for this model".
-var retentionWords = lazyre.New(`(?i)data retention mode \S{1,40} is not available for this model`)
+// 'default' is not available for this model". Bedrock Mantle's words for
+// the same are "This model is not available under data retention mode
+// 'default'."
+var retentionWords = lazyre.New(`(?i)data retention mode \S{1,40} is not available for this model|model is not available under data retention mode '`)
 
 // retentionRefused says Bedrock turned the request away for the account's
 // data retention mode, set in AWS for each Region (aws_review, or the
@@ -3230,7 +3232,7 @@ func tooLongUnsaidOf(p provider.Provider, model string, tokens func() int, held,
 		return "", false
 	}
 	if overflowed(status, body) || failure(status, body) != failOther || quotaWords.Match(body) ||
-		unservedWords.Match(body) || refusedWords.Match(body) || provider.EdgeBlocked(body) || regionRefused(status, body) || zdrRefused(status, body) {
+		unservedWords.Match(body) || refusedWords.Match(body) || provider.EdgeBlocked(body) || regionRefused(status, body) || zdrRefused(status, body) || retentionRefused(status, body) {
 		return "", false
 	}
 	window := windowOf(p, model)

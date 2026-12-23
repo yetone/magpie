@@ -18,14 +18,19 @@ import (
 // posit-dev/ai-lib#35: a 400 ValidationException.
 const retentionSaid = "data retention mode 'default' is not available for this model"
 
+// mantleRetentionSaid is why Bedrock Mantle says such a model is
+// unavailable (its models list's status_reason, AWS's data-retention page).
+const mantleRetentionSaid = "This model is not available under data retention mode 'default'."
+
 // Bedrock refusing Claude Opus 5.6 for the account's data retention mode
 // is about that setting and that model alone: neither the key nor its
 // other models rest, the agent is told AWS's own words whichever API it
 // speaks, and the model answers at once when the mode is set in AWS.
 func TestBedrockRetentionRefusalRestsNothing(t *testing.T) {
-	for _, x := range []struct{ name, body string }{
-		{"aws", `{"message":"` + retentionSaid + `"}`},
-		{"anthropic", `{"type":"error","error":{"type":"invalid_request_error","message":"` + retentionSaid + `"}}`},
+	for _, x := range []struct{ name, said, body string }{
+		{"aws", retentionSaid, `{"message":"` + retentionSaid + `"}`},
+		{"anthropic", retentionSaid, `{"type":"error","error":{"type":"invalid_request_error","message":"` + retentionSaid + `"}}`},
+		{"mantle", mantleRetentionSaid, `{"error":{"type":"invalid_request_error","code":"validation_error","message":"` + mantleRetentionSaid + `"}}`},
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			fresh(t)
@@ -78,7 +83,7 @@ func TestBedrockRetentionRefusalRestsNothing(t *testing.T) {
 			} {
 				ask := func(model string) (int, string) { return post(t, a.path, strings.Replace(a.body, "%", model, 1)) }
 				code, body := ask("global.anthropic.claude-opus-5-6")
-				if code != http.StatusBadRequest || !strings.Contains(body, retentionSaid) || n() != 1 {
+				if code != http.StatusBadRequest || !strings.Contains(body, x.said) || n() != 1 {
 					t.Errorf("%s: Opus 5.6: %d %s", a.name, code, body)
 				}
 				noneRested(t, "bedrock")

@@ -56,8 +56,8 @@ func TestBedrockBestInFamilyKeepsTheModelThatAnswers(t *testing.T) {
 	}
 }
 
-// Every form of the rule: which models it keeps, and that it is
-// bedrock-runtime's alone.
+// Every form of the rule: which models it keeps, and that it is Amazon
+// Bedrock's alone, Mantle among it.
 func TestBestOfKeepsOneOnlyOnBedrock(t *testing.T) {
 	const runtime = "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1"
 	bedrock := Provider{ID: "b", Chat: runtime}
@@ -82,8 +82,11 @@ func TestBestOfKeepsOneOnlyOnBedrock(t *testing.T) {
 			[]string{"global.anthropic.claude-fable-5-2", "global.anthropic.claude-fable-5-1", "global.anthropic.claude-fable-5"},
 			[]string{"global.anthropic.claude-fable-5-2"}},
 		{"Mantle", Provider{ID: "m", Preset: "bedrock-mantle", Chat: "https://bedrock-mantle.us-west-2.api.aws/v1"},
+			[]string{"anthropic.claude-opus-5-6", "anthropic.claude-opus-5-5", "anthropic.claude-fable-5-2", "anthropic.claude-fable-5-1"},
+			[]string{"anthropic.claude-opus-5-5", "anthropic.claude-opus-5-6", "anthropic.claude-fable-5-2"}},
+		{"Mantle by its address", Provider{ID: "m", Chat: "https://bedrock-mantle.eu-west-1.api.aws/v1"},
 			[]string{"anthropic.claude-opus-5-6", "anthropic.claude-opus-5-5"},
-			[]string{"anthropic.claude-opus-5-6"}},
+			[]string{"anthropic.claude-opus-5-5", "anthropic.claude-opus-5-6"}},
 		{"a relay with Bedrock's ids", Provider{ID: "r", Chat: "https://relay.example.invalid/v1"},
 			[]string{"global.anthropic.claude-opus-5-6", "global.anthropic.claude-opus-5-5"},
 			[]string{"global.anthropic.claude-opus-5-6"}},
@@ -113,6 +116,13 @@ func TestBedrockPicksKeepTheirFirst(t *testing.T) {
 	want := []string{"global.anthropic.claude-opus-5-5", "global.anthropic.claude-sonnet-5-5", "global.anthropic.claude-opus-5-6", "global.anthropic.claude-sonnet-5-6"}
 	if got := p.PicksOf(list); !slices.Equal(got, want) {
 		t.Errorf("Bedrock: %v, want %v", got, want)
+	}
+	// Mantle's list is AWS's own: only what the account may be refused goes after
+	mantle := Provider{ID: "m", Chat: "https://bedrock-mantle.us-west-2.api.aws/v1",
+		Models: []string{"anthropic.claude-opus-5-5"}, PickedFrom: []string{"anthropic.claude-opus-5-5"}}
+	want = []string{"anthropic.claude-sonnet-5-6", "anthropic.claude-opus-5-5", "anthropic.claude-opus-5-6"}
+	if got := mantle.PicksOf(modelsNamed("anthropic.claude-opus-5-6", "anthropic.claude-sonnet-5-6", "anthropic.claude-opus-5-5")); !slices.Equal(got, want) {
+		t.Errorf("Mantle: %v, want %v", got, want)
 	}
 	relay := Provider{ID: "r", Chat: "https://relay.example.invalid/v1", Models: before, PickedFrom: before}
 	want = []string{"global.anthropic.claude-opus-5-6", "global.anthropic.claude-sonnet-5-6", "global.anthropic.claude-opus-5-5", "global.anthropic.claude-sonnet-5-5"}

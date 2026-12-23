@@ -8,28 +8,29 @@ import (
 	"github.com/yetone/magpie/internal/lazyre"
 )
 
-// bedrockReviewed are the Claude models bedrock-runtime answers only for
+// bedrockReviewed are the Claude models Amazon Bedrock answers only for
 // an account whose data retention mode in that Region is aws_review, or
 // the older provider_data_share: Opus 5.6, Fable 5.2, 5.1 and 5
 // (docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html,
 // "Models that require human review", read 2026-12-24). At the default
 // mode every request for one is a 400, "data retention mode 'default' is
 // not available for this model" (the gateway's retentionRefused), and the
-// mode is set with the AWS CLI alone. The id is without its geography.
+// mode is set with the AWS CLI alone. Bedrock Mantle has the same rule and
+// a setting of its own: at the default mode its list keeps such a model,
+// "status": "unavailable". The id is without its geography.
 var bedrockReviewed = lazyre.New(`^anthropic\.claude-(?:opus-5-6|fable-5(?:-[12])?)(?:-\d{8})?(?:-v\d.*)?$`)
 
 // NeedsAWSReview reports whether model, on p, is one Amazon Bedrock
 // answers only once the account's data retention mode is changed
 // (bedrockReviewed): one magpie doesn't choose for the user over a model
-// that answers as the account is. bedrock-runtime alone: Mantle's own list
-// says which of its models the account may use, and every other provider
-// serves these models with no such setting.
+// that answers as the account is. bedrock-runtime and Bedrock Mantle alone:
+// every other provider serves these models with no such setting.
 func (p Provider) NeedsAWSReview(model string) bool {
 	id := strings.ToLower(model)
 	if bare, ok := catalog.Unprofiled(id); ok {
 		id = bare
 	}
-	return bedrockReviewed.MatchString(id) && p.onBedrockRuntime()
+	return bedrockReviewed.MatchString(id) && p.IsBedrock()
 }
 
 // BestOf is what Best in family serves of avail, before its cut
@@ -63,15 +64,26 @@ func (p Provider) BestOf(avail []catalog.Model) []catalog.Model {
 }
 
 // newFirst is picks with added, models listed since, put before them, as a
-// vendor's list has its new ones. On bedrock-runtime they go after: AWS may
-// refuse a new one until the account is changed (NeedsAWSReview), the list
-// magpie gives it isn't newest first, and an agent given no model of its
-// own takes the first, which stays the one it had.
+// vendor's list has its new ones. An agent given no model of its own takes
+// the first. So on bedrock-runtime they go after, and the first stays the
+// one it had: the list magpie gives it isn't newest first, and AWS may
+// refuse a new one until the account is changed (NeedsAWSReview). On
+// Bedrock Mantle, whose list is its own, only such ones go after.
 func (p Provider) newFirst(added, picks []string) []string {
 	if p.onBedrockRuntime() {
 		return slices.Concat(picks, added)
 	}
-	return append(added, picks...)
+	var last []string
+	if p.IsBedrock() {
+		added = slices.DeleteFunc(slices.Clone(added), func(id string) bool {
+			if !p.NeedsAWSReview(id) {
+				return false
+			}
+			last = append(last, id)
+			return true
+		})
+	}
+	return slices.Concat(added, picks, last)
 }
 
 // onBedrockRuntime reports whether p is Amazon Bedrock's bedrock-runtime,
