@@ -831,24 +831,48 @@ export function shell(cfg) {
   sheet.querySelector(".out").textContent = OUT;
   document.querySelector(".report").textContent = { en: "Report", zh: "举报", "zh-tw": "檢舉", ja: "報告", de: "Melden" }[lang];
   let pending = null; // an emailed code's challenge, and the name typed
+  // tab keeps what the browser won't (its cookies are blocked, or it has
+  // no room) in this history entry: a page loaded again still has it, and
+  // nothing but this site can read it
+  const tab = {
+    get: (k) => (history.state && history.state.magpie && history.state.magpie[k]) || null,
+    set(k, v) {
+      if (v == null && !tab.get(k)) return;
+      const all = Object.assign({}, history.state && history.state.magpie);
+      if (v == null) delete all[k];
+      else all[k] = v;
+      try {
+        history.replaceState({ magpie: all }, "");
+      } catch {}
+    },
+  };
   const store = {
     get(k) {
       try {
-        return JSON.parse(localStorage.getItem(k) || "null");
+        return tab.get(k) || JSON.parse(localStorage.getItem(k) || "null");
       } catch {
         return null;
       }
     },
     set(k, v) {
+      let kept = v == null;
       try {
-        v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v));
+        if (v == null) localStorage.removeItem(k);
+        else localStorage.setItem(k, JSON.stringify(v));
+        kept = true;
       } catch {}
+      tab.set(k, kept ? null : v);
     },
+  };
+  // again loads the page again, with the words typed in the comments
+  const again = () => {
+    if (comments) comments.stay();
+    location.reload();
   };
   const OWNER = "magpie.owner." + ID, VISITOR = "magpie.visitor";
   let code = (location.hash.match(/(?:^#|&)owner=([A-Za-z0-9_-]+)/) || [])[1] || "";
   let invite = (location.hash.match(/(?:^#|&)invite=([A-Za-z0-9_-]+)/) || [])[1] || "";
-  if (code || invite) history.replaceState(null, "", location.pathname + location.search);
+  if (code || invite) history.replaceState(history.state, "", location.pathname + location.search);
   const remixBtn = document.querySelector(".remix-btn"), qrBtn = document.querySelector(".qr-btn"), followTag = document.querySelector(".follow-tag");
   const gate = document.querySelector(".gate"), qrModal = document.querySelector(".qr-modal");
   let session = null, port = null, ws = null, wait = 1000, timer = 0, renewal = 0, followingPeer = "";
@@ -862,7 +886,7 @@ export function shell(cfg) {
   };
   // the comments, on a link that takes them (linkcomments.js, whose talk
   // the page has beside this)
-  const comments = document.querySelector(".cmt-btn") && window.talk({ id: ID, lang, toFrame, signIn: () => show(true) });
+  const comments = document.querySelector(".cmt-btn") && window.talk({ id: ID, lang, toFrame, tab, signIn: () => show(true) });
 
   // the page's address as a QR code; null when it is too long for one
   function drawQR(text) {
@@ -923,10 +947,10 @@ export function shell(cfg) {
     }
     code = "";
     invite = "";
-    if (r.status === 404) return location.reload();
+    if (r.status === 404) return again();
     if (r.status === 403) {
       // shown before, and not to be seen any more
-      if (base) return location.reload();
+      if (base) return again();
       if (gate) gate.hidden = false;
       me.textContent = (v && v.name) || IN;
       me.hidden = false;
@@ -937,7 +961,7 @@ export function shell(cfg) {
     // access changed since this page was made: it is made again. An
     // invited share's content is at the address its session says, others'
     // at the one the page came with.
-    if (base ? !!got.content && !base.startsWith(got.content) : !got.content) return location.reload();
+    if (base ? !!got.content && !base.startsWith(got.content) : !got.content) return again();
     if (gate) gate.hidden = true;
     session = got;
     if (!base) {
@@ -1000,11 +1024,11 @@ export function shell(cfg) {
       } catch {
         return;
       }
-      if (m.t === "version") return location.reload();
+      if (m.t === "version") return again();
       if (m.t === "comments") {
         // the owner asked for comments on a page opened without, or
         // stopped them
-        if (m.on && !(comments && session.comments)) return location.reload();
+        if (m.on && !(comments && session.comments)) return again();
         if (comments) typeof m.on === "boolean" ? m.on || comments.off() : comments.heard(m);
         return;
       }
@@ -1017,8 +1041,8 @@ export function shell(cfg) {
       showPeers();
       toFrame({ type: "live", msg: { t: "closed" } });
       if (comments) comments.down();
-      if (e.code === 4000) return location.reload();
-      if (e.code === 4001) return location.reload();
+      if (e.code === 4000) return again();
+      if (e.code === 4001) return again();
       // refused at once: the session may have been ended, so another is
       // asked for
       if (e.code === 4002 || lapsed() || !up) return later(open);
@@ -1167,7 +1191,7 @@ export function shell(cfg) {
       }
       const got = await r.json();
       store.set(VISITOR, { key: got.key, name: got.name, signed: true });
-      return location.reload();
+      return again();
     }
     const name = field.value.trim();
     if (!name) return;
@@ -1183,7 +1207,7 @@ export function shell(cfg) {
     const got = await r.json();
     store.set(VISITOR, { key: v ? v.key : got.key, name: got.name, signed: !!(v && v.signed) });
     if (comments && session && session.comments) comments.named();
-    location.reload();
+    again();
   });
   sheet.querySelector(".out").addEventListener("click", async () => {
     const v = store.get(VISITOR);
@@ -1191,7 +1215,7 @@ export function shell(cfg) {
     if (v && v.signed) await fetch("/api/visitors/me", { method: "DELETE", headers: { Authorization: "Bearer " + v.key } }).catch(() => null);
     store.set(VISITOR, null);
     store.set(OWNER, null);
-    location.reload();
+    again();
   });
 
   open();

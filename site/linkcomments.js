@@ -102,7 +102,9 @@ export const COMMENTS_MARKUP = `<aside class="cmt-drawer" hidden><div class="cmt
 //   bye()        it is gone
 //   esc()        Escape was pressed
 //   named()      a name was given
-// h is {id, lang, toFrame(msg), signIn()}
+//   stay()       the page is about to load again
+// h is {id, lang, toFrame(msg), signIn(), tab}: tab.get(k) and tab.set(k, v)
+// keep a value where the browser won't
 export function talk(h) {
   const WORDS = {
     en: { title: "Comments", add: "Add a comment", post: "Comment", reply: "Reply", resolve: "Resolve", reopen: "Reopen", resolved: "Resolved ({n})", others: "Other versions ({n})", version: "Version {n}", page: "The whole page", del: "Delete", all: "Delete everything from this visitor", cancel: "Cancel", close: "Close", visitor: "Visitor", owner: "Owner", one: "1 reply", many: "{n} replies", none: "No comments yet", pick: "Click the page to comment on a part of it", aim: "Pick a place", unaim: "Stop picking", name: "Add your name to comment", again: "Couldn't load the comments; try again", fail: "Couldn't post; try again", busy: "Too many this hour; try again later", full: "No more comments fit on this page", off: "Comments are closed" },
@@ -124,14 +126,22 @@ export function talk(h) {
   // open: a new version, a name given and a sign-out all load the page
   // again, and none of them may lose words
   const KEEP = "magpie.comments." + h.id;
-  let keep = { open: false, pick: true, thread: "", text: "", spot: null, label: "", quote: "", replies: {} };
+  let keep = { open: false, pick: true, thread: "", text: "", spot: null, label: "", quote: "", replies: {}, sent: null };
   try {
-    keep = Object.assign(keep, JSON.parse(sessionStorage.getItem(KEEP) || "{}"));
+    keep = Object.assign(keep, h.tab.get(KEEP) || JSON.parse(sessionStorage.getItem(KEEP) || "{}"));
   } catch {}
+  let late = 0; // browsers limit how often a tab's own may be set, and typing is faster
+  const stay = () => {
+    if (late) h.tab.set(KEEP, keep);
+    late = clearTimeout(late) || 0;
+  };
   const save = () => {
     try {
       sessionStorage.setItem(KEEP, JSON.stringify(keep));
-    } catch {}
+      h.tab.set(KEEP, null);
+    } catch {
+      late = late || setTimeout(stay, 500);
+    }
   };
 
   // -- DOM: text goes in as text ------------------------------------------
@@ -204,9 +214,22 @@ export function talk(h) {
       loaded = true;
       threads = r.j.threads || [];
       early.forEach(take);
-      if (first) unfold(threads.find((t) => t.id === keep.thread));
+      if (first) settle(), unfold(threads.find((t) => t.id === keep.thread));
     }
     draw();
+  }
+  // settle lets go of words that were on their way when the page was left,
+  // and got there: still in their box, they would be sent twice
+  function settle() {
+    const s = keep.sent;
+    if (!s) return;
+    keep.sent = null;
+    const there = (t) => (s.thread ? t.id === s.thread && t.comments.slice(1) : t.comments.slice(0, 1)) || [];
+    if (threads.some((t) => there(t).some((c) => mine(c) && c.text === s.text.trim()))) {
+      if (s.thread) delete keep.replies[s.thread];
+      else (box.value = ""), typed(), aim(null);
+    }
+    save();
   }
   // take is one change, as the socket or the answer to a write tells it.
   // Told twice, or told of what the list already had, it changes nothing.
@@ -449,7 +472,12 @@ export function talk(h) {
       if (busy || !t.value.trim() || !session) return;
       busy = go.disabled = true;
       no.textContent = "";
-      const text = t.value, sent = body(), r = await ask(sent);
+      const text = t.value, sent = body();
+      keep.sent = { thread: sent.thread || "", text };
+      save();
+      const r = await ask(sent);
+      keep.sent = null;
+      save();
       busy = false;
       go.disabled = !t.value.trim();
       if (r.ok) {
@@ -458,7 +486,7 @@ export function talk(h) {
       }
       // the page changed under it: the words are kept, and come back with
       // the new version
-      if (r.code === "changed") return location.reload();
+      if (r.code === "changed") return stay(), location.reload();
       no.textContent = why(r);
     });
     t.addEventListener("keydown", (e) => {
@@ -659,6 +687,7 @@ export function talk(h) {
       keep.open = keep.pick = true;
       save();
     },
+    stay,
     up: load,
     // no socket: they are read once at least
     down: () => loaded || loading || load(),

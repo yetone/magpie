@@ -1441,6 +1441,15 @@ What the link's page does with them (asked for by GeorgeGogoC on X), in
   that way. Comments show at once to everyone with the page open, over the
   share's socket (`{t: "comments", …}`), and are read whole only when it
   opens.
+- The name is asked for once. It stays in that browser's `localStorage`
+  (`magpie.visitor`, with the key the site knows them by), so it is there
+  on the next visit, under a newer version and on every other link of the
+  site; the page in the frame, of another origin and sandboxed, can't read
+  it. The name in the header changes it. A comment keeps the name it was
+  written under, and two visitors may use the same one. A browser that
+  blocks storage or has no room keeps the name, and the words being typed,
+  in the tab's history entry (`tab` in shares.js): a page that loads again
+  still has them, a later visit doesn't.
 - Who wrote one is the server's word: `owner`, from the session, is drawn
   before the name as its own mark, and everyone else is a visitor whatever
   they typed. Text goes in as text, a link in it included. A name loses
@@ -1463,7 +1472,8 @@ What the link's page does with them (asked for by GeorgeGogoC on X), in
   and a comment sent for a version the link has left is refused
   (409 `changed`) and stays in its box. The page loads again when a version
   comes; what was being written, the place picked and the open thread are
-  kept in `sessionStorage`. Older versions' comments fold under Other
+  kept in `sessionStorage`; words whose sending was under way are dropped
+  if they arrived (`settle`). Older versions' comments fold under Other
   versions.
 - Bounds (live.js): 2,000 characters a comment, 1,000 comments a link and
   200 of one visitor's, 300 writes an hour an address, 80 characters of a

@@ -482,6 +482,139 @@ const TESTS = {
     assert.deepEqual(a.errors, []);
   },
 
+  // a name given once is used from then on: on the next visit, under a
+  // newer version, on another link. It is changed from the header, and
+  // what was said before keeps the name it was said under.
+  async name(browser, ename) {
+    const W = world(), sh = await W.share(served(PLAN.zh), { artifactVersion: 4 }), other = await W.share(served(PLAN.en));
+    const a = await W.person(browser, { locale: "zh-CN" }), b = await W.person(browser, { locale: "zh-CN" });
+    const me = (who) => who.p.locator("header .me");
+    const names = (who) => who.p.locator(".cmt-item .name").allTextContents();
+    await a.go(sh.id);
+    await a.join_("小王");
+    // left at once, before the answer to it came
+    a.held = new Promise(() => {});
+    await a.say("第四版的评论");
+    assert.equal(await a.box.inputValue(), "第四版的评论");
+    await a.p.goto("about:blank");
+    a.held = null;
+    await W.update(sh, served(PLAN.zh.replace("8 日", "5 日")), { artifactVersion: 7 });
+
+    // back: nothing to fill in, and the comment is under the same name
+    for (const width of [980, 420]) {
+      await a.p.setViewportSize({ width, height: 640 });
+      await a.go(sh.id);
+      await a.f.locator("#cell", { hasText: "5 日" }).waitFor();
+      assert.equal(await a.sheet.isVisible(), false, "asked for the name again");
+      assert.equal(await me(a).textContent(), "小王");
+      if (!(await a.drawer.isVisible())) await a.btn.click();
+      await a.box.waitFor();
+      assert.equal(await a.p.locator(".cmt-name").isVisible(), false, "asked for the name again");
+      await a.p.locator(".others").waitFor();
+      assert.equal(await a.box.inputValue(), "", "sent words came back");
+      if (shots && ename === "chromium") await a.still(), await a.p.screenshot({ path: `${shots}/zh-${width}-second-visit.png` });
+    }
+    await a.p.setViewportSize({ width: 980, height: 640 });
+    await a.say("第七版的评论");
+    await a.p.waitForFunction(() => !document.querySelector(".cmt-in").value);
+
+    // another link of the site's has it too, and no page can read it
+    await a.go(other.id);
+    assert.equal(await me(a).textContent(), "小王");
+    const reach = await a.f.locator("body").evaluate(() =>
+      [() => localStorage.length, () => sessionStorage.length, () => document.cookie, () => top.history.state, () => top.localStorage.length].map((f) => {
+        try {
+          return "read " + f();
+        } catch (e) {
+          return e.name;
+        }
+      }),
+    );
+    assert.deepEqual(reach, Array(5).fill("SecurityError"));
+
+    // the same name on somebody else is nobody's business, and gives them
+    // nothing of the first one's
+    await b.go(sh.id);
+    await b.join_("小王");
+    await b.items.first().waitFor();
+    await b.items.first().locator(".fold").click();
+    assert.equal(await b.p.locator(".cmt-item.open .cmt-top .icon").count(), 0);
+
+    // changed: from here on, and only from here on
+    await a.go(sh.id);
+    await me(a).click();
+    assert.equal(await a.name.inputValue(), "小王");
+    if (shots && ename === "chromium") await a.still(), await a.p.screenshot({ path: `${shots}/zh-980-change-name.png` });
+    await a.name.fill("王老师");
+    await a.join.click();
+    await me(a).filter({ hasText: "王老师" }).waitFor();
+    if (!(await a.drawer.isVisible())) await a.btn.click();
+    await a.box.waitFor();
+    await a.say("改名以后的评论");
+    const said = await names(a);
+    assert.equal(said.length, 2);
+    assert.match(said[0], /小王/);
+    assert.match(said[1], /王老师/);
+
+    // what the browser kept is only what the header shows: the name on a
+    // comment is the site's own, as long and as plain as it allows
+    await a.p.evaluate(() => {
+      const v = JSON.parse(localStorage.getItem("magpie.visitor"));
+      localStorage.setItem("magpie.visitor", JSON.stringify({ ...v, name: "<b>别人</b>\n" + "长".repeat(5000) }));
+    });
+    await a.go(sh.id);
+    assert.equal(await me(a).textContent(), "王老师");
+    if (!(await a.drawer.isVisible())) await a.btn.click();
+    await a.say("再说一句");
+    assert.match((await names(b)).at(-1), /王老师/);
+    assert.deepEqual([...a.errors, ...b.errors], []);
+  },
+
+  // a browser that keeps nothing (cookies blocked) or has no room left:
+  // the name and the words typed last while the page is open, one loaded
+  // again included
+  async blocked(browser) {
+    for (const how of ["blocked", "full"]) {
+      const W = world(), sh = await W.share(served(PLAN.zh), { artifactVersion: 4 });
+      const a = await W.person(browser, { locale: "zh-CN" }), b = await W.person(browser, { locale: "zh-CN" });
+      await a.context.addInitScript((how) => {
+        const no = () => {
+          throw new DOMException("no", how === "full" ? "QuotaExceededError" : "SecurityError");
+        };
+        if (how === "full") Storage.prototype.setItem = no;
+        else for (const k of ["localStorage", "sessionStorage"]) Object.defineProperty(window, k, { get: no });
+      }, how);
+      await a.go(sh.id);
+      await a.join_("小王");
+      assert.equal(await a.p.locator("header .me").textContent(), "小王");
+      await a.say("第一条");
+      const cell = await middle(a.f.locator("#cell"));
+      await a.p.mouse.click(cell.x, cell.y);
+      await a.spot.filter({ hasText: "8 日" }).waitFor();
+      await a.box.fill("还没写完的");
+      await W.update(sh, served(PLAN.zh.replace("8 日", "5 日")), { artifactVersion: 5 });
+      await a.f.locator("#cell", { hasText: "5 日" }).waitFor();
+      await a.drawer.waitFor();
+      assert.equal(await a.box.inputValue(), "还没写完的", how);
+      await a.spot.filter({ hasText: "8 日" }).waitFor();
+      await a.post.click();
+      await b.go(sh.id);
+      await b.btn.click();
+      await b.items.first().locator(".cmt-first", { hasText: "还没写完的" }).waitFor();
+      assert.match(await b.items.first().locator(".name").textContent(), /小王/);
+      // sent words are gone from what is kept, and so is a visitor who left
+      await a.p.waitForFunction(() => !document.querySelector(".cmt-in").value);
+      await a.p.waitForTimeout(700);
+      await a.p.reload();
+      await a.box.waitFor();
+      assert.equal(await a.box.inputValue(), "", how);
+      await a.p.locator("header .me").click();
+      await a.p.locator(".sheet .out").click();
+      await a.p.locator(".cmt-name").waitFor();
+      assert.deepEqual([...a.errors, ...b.errors], []);
+    }
+  },
+
   // a pin leaves the words it is on to be read, whatever is around them:
   // the page's edges, a paragraph as wide as a phone, a word with a comment
   // already; one on a picture has its tip where the click was
