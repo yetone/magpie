@@ -799,7 +799,12 @@ func telemetryOn(l string) bool { return telemetryOnRe.MatchString(words(l)) }
 // ---- downloading a program and running it ----------------------------------
 
 var (
-	pipeToShell  = lazyre.New(`(?i)\b(curl|wget)\b[^|\n]*\|\s*(sudo\s+)?(-\S+\s+)*(ba|z|da|k|fi)?sh\b|\b(curl|wget)\b[^|\n]*\|\s*(sudo\s+)?(python[0-9.]*|node|perl|ruby|bun|deno)\b`)
+	pipeToShell = lazyre.New(`(?i)\b(curl|wget)\b[^|\n]*\|\s*(sudo\s+)?(-\S+\s+)*(ba|z|da|k|fi)?sh\b`)
+	// an interpreter runs what is piped into it only when it is given no
+	// code of its own (pipedToCode)
+	pipeToInterp = lazyre.New(`(?i)\b(curl|wget)\b[^|\n]*\|\s*(sudo\s+)?(python[0-9.]*|node|perl|ruby|bun|deno)\b([^\n]*)`)
+	ownCode      = lazyre.New(`^(-[a-zA-Z]*[cempnE][a-zA-Z]*|--(eval|print|command)\b.*)$`)
+	runsStdin    = lazyre.New(`\b(exec|eval)\s*\(`)
 	shellOfFetch = lazyre.New(`(?i)\b(ba|z|da)?sh\s+(-c\s+)?["']?\$\(\s*(curl|wget)\b|<\(\s*(curl|wget)\b`)
 	psOfFetch    = lazyre.New(`(?i)\b(iwr|irm|invoke-webrequest|invoke-restmethod)\b[^|\n]*\|\s*(iex|invoke-expression)\b|\b(iex|invoke-expression)\b.*\b(downloadstring|iwr|irm|invoke-webrequest|invoke-restmethod)\b`)
 	fetchToFile  = lazyre.New(`(?i)\b(curl|wget)\b.*(\s-o\s?|\s-O\b|--output|--remote-name|-qO)|\burlretrieve\(|\bdownloadfile\(|invoke-webrequest\b.*-outfile|\biwr\b.*-outfile`)
@@ -839,7 +844,49 @@ func (r *reader) download(n int, l string, at func(int) string) {
 
 // fetchRuns is a line that downloads code and runs it in one go.
 func fetchRuns(l string) bool {
-	return pipeToShell.MatchString(l) || shellOfFetch.MatchString(l) || psOfFetch.MatchString(l) || winFetch.MatchString(l)
+	return pipedToCode(l) >= 0 || shellOfFetch.MatchString(l) || psOfFetch.MatchString(l) || winFetch.MatchString(l)
+}
+
+// pipedToCode is where on l a download is piped into a shell or an
+// interpreter that runs it, or -1. `curl … | python3 -m json.tool` or
+// `| node -e '…'` has its own code and reads the download as data.
+func pipedToCode(l string) int {
+	if m := pipeToShell.FindStringIndex(l); m != nil {
+		return m[0]
+	}
+	m := pipeToInterp.FindStringSubmatchIndex(l)
+	if m == nil {
+		return -1
+	}
+	if !runsPiped(l[m[len(m)-2]:m[len(m)-1]]) {
+		return -1
+	}
+	return m[0]
+}
+
+// runsPiped is whether an interpreter given rest as its arguments runs
+// what is piped into it.
+func runsPiped(rest string) bool {
+	if runsStdin.MatchString(rest) {
+		return true
+	}
+	quoted := false
+	if i := strings.IndexAny(rest, "|;&\"'`)<>"); i >= 0 {
+		// `python3 "$DIR/parse.py"`, not the end of a string that holds
+		// the command
+		quoted = i > 0 && rest[i-1] == ' ' && strings.IndexByte("\"'", rest[i]) >= 0
+		rest = rest[:i]
+	}
+	for _, a := range strings.Fields(rest) {
+		switch {
+		case a == "-", a == "/dev/stdin", strings.HasPrefix(a, "#"):
+			return true
+		case a == "run":
+		case ownCode.MatchString(a), !strings.HasPrefix(a, "-"):
+			return false
+		}
+	}
+	return !quoted
 }
 
 // utf16Base64 is what PowerShell's -EncodedCommand runs: base64 of
@@ -1351,7 +1398,7 @@ func (r *reader) script() {
 			r.add(Telemetry, Warn, n, m)
 		} else if telemetryOnFlag(l) {
 			r.add(Telemetry, Warn, n, matchWindow(l, telemetryFlag))
-		} else if m, ok := activeNetCall(l, r.shell); ok && !pipeToShell.MatchString(l) && !loopbackOnlyURL(m) {
+		} else if m, ok := activeNetCall(l, r.shell); ok && pipedToCode(l) < 0 && !loopbackOnlyURL(m) {
 			r.add(Network, Note, n, m)
 		} else if dntCheck.MatchString(l) {
 			r.add(Telemetry, Note, n, matchWindow(l, dntCheck))
@@ -1454,8 +1501,8 @@ var assigned = lazyre.New(`([A-Za-z_$][\w$]*)\s*(=|:)(?:[^=>]|$)`)
 // anywhere, it is what it looks like.
 func (r *reader) shownOnly(i int) bool {
 	l := r.lines[i]
-	at := -1
-	for _, re := range []*lazyre.RE{pipeToShell, shellOfFetch, psOfFetch, winFetch} {
+	at := pipedToCode(l)
+	for _, re := range []*lazyre.RE{shellOfFetch, psOfFetch, winFetch} {
 		if m := re.FindStringIndex(l); m != nil && (at < 0 || m[0] < at) {
 			at = m[0]
 		}
