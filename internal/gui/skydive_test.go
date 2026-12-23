@@ -83,6 +83,7 @@ func (e *skyEngine) client() *skydive.Client {
 			defer close(done)
 			defer nw.Close()
 			dec := json.NewDecoder(or)
+			asked := false
 			for {
 				var o skydive.Order
 				if dec.Decode(&o) != nil {
@@ -91,8 +92,14 @@ func (e *skyEngine) client() *skydive.Client {
 				e.mu.Lock()
 				e.orders = append(e.orders, o)
 				e.mu.Unlock()
-				if o.Do == "end" {
+				switch {
+				case o.Do == "start":
+					asked = true
+				case o.Do == "end" && asked:
+					asked = false
 					e.note(skydive.Note{Note: "state", State: skydive.Ended, Reason: o.Reason})
+				case o.Do == "end": // as the engine says of one connected ahead
+					e.note(skydive.Note{Note: "ahead", Reason: o.Reason})
 				}
 			}
 			e.mu.Lock()

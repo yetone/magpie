@@ -79,6 +79,9 @@ beside them, then `ended`.
   - Nobody asks for it within a minute: it ends (`aheadFor`). One that fails
     is not tried again for 5 minutes (`aheadAgain`); a `start` is, at once,
     and says what is wrong.
+  - A setting that it was offered with changes: it ends (order `unasked`). The
+    client drops that order when the user has a session on, so one asked for in
+    the same moment goes on (`TestClientUnasked`).
   - It never asks macOS for a permission, and there is none for another model
     (`TestAheadOfNothing`).
   - It isn't begun before the capture runs, so a capture that fails then is

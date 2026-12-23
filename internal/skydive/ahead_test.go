@@ -382,3 +382,32 @@ func TestClientAheadOver(t *testing.T) {
 }
 
 func (d *duo) offered() int { d.mu.Lock(); defer d.mu.Unlock(); return len(d.offers) }
+
+// What a session connected ahead was offered with is no longer so: that one
+// ends. One the user asked for in the same moment goes on.
+func TestClientUnasked(t *testing.T) {
+	d := newDuo(t)
+	d.order(Order{Do: "unasked"})
+	if d.spawns != 0 {
+		t.Fatal("it started the engine")
+	}
+	d.used(10)
+	d.order(Order{Do: "ahead", Config: &Config{}})
+	reads := func(want bool) func() bool {
+		return func() bool { d.Client.mu.Lock(); defer d.Client.mu.Unlock(); return (d.reading != nil) == want }
+	}
+	d.until("a reading", reads(true))
+	d.order(Order{Do: "unasked"})
+	d.until("the end of it", reads(false))
+	d.order(Order{Do: "start", Config: &Config{}})
+	d.order(Order{Do: "unasked"})
+	d.order(Order{Do: "text", Text: "open the door"})
+	d.until("another offer", func() bool { return d.offered() == 2 })
+	d.until("the task", func() bool {
+		d.wire.on.Message([]byte(`{"type":"session.created","session":{"id":"s"}}`))
+		return d.wire.texts() == "open the door"
+	})
+	if v := d.View(); !v.Live() {
+		t.Errorf("the session is %s", v.State)
+	}
+}

@@ -237,8 +237,8 @@ func (d *skydiveDesk) unasked() {
 	d.mu.Lock()
 	c := d.client
 	d.mu.Unlock()
-	if c != nil && !c.View().Live() {
-		_ = c.Do(skydive.Order{Do: "end"})
+	if c != nil {
+		_ = c.Do(skydive.Order{Do: "unasked"})
 	}
 }
 

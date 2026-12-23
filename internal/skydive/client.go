@@ -121,7 +121,7 @@ func (c *Client) Do(o Order) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.proc == nil {
-		if o.Do == "end" || o.Do == "composer" {
+		if o.Do == "end" || o.Do == "unasked" || o.Do == "composer" {
 			return nil // nothing to end, or to say it to
 		}
 		if err := c.spawn(); err != nil {
@@ -139,6 +139,11 @@ func (c *Client) Do(o Order) error {
 		if c.view.Live() {
 			return nil
 		}
+	case "unasked": // ends what was connected ahead, never what the user asked for
+		if c.view.Live() {
+			return nil
+		}
+		o.Do = "end"
 	case "resume", "text", "voice":
 		if c.view.State == Paused && c.view.Reason == "usage" {
 			c.going = true
