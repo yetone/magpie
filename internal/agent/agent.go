@@ -205,6 +205,19 @@ func (f Field) owns(v string) bool {
 	return f.Own || f.OwnValue != nil && f.OwnValue(v)
 }
 
+// Chosen is what an app that is given magpie's file and key by hand has to
+// be told (Agent.ChosenIn).
+type Chosen struct {
+	Where string // where in the app the file is chosen, in its own words
+	Key   string // the key to type there, "" when Err says why there is none
+	// Old: the app still sends the key it was given before it had one of
+	// its own (gateway.AppKeyOld), a word its replies may have in them
+	Old bool
+	Err error
+	// Say is Old or Err in words for the user, one of Notices
+	Say string
+}
+
 // Agent is one supported coding agent.
 type Agent struct {
 	ID      string
@@ -275,9 +288,9 @@ type Agent struct {
 	// Disconnect left says the same. Disconnect runs it last.
 	Restore func() error
 	// Left, for an agent magpie made something for outside its config
-	// (Claude Desktop's Claude Magpie.app), takes that away once the user
-	// has disconnected it (Leave). A pause's or a quit's Disconnect, which
-	// connects it again after, leaves it.
+	// (Claude Desktop's Claude Magpie.app, the key made for Infinitary),
+	// takes that away once the user has disconnected it (Leave). A pause's
+	// or a quit's Disconnect, which connects it again after, leaves it.
 	Left func() error
 	// Join, for an agent that can have magpie's models in its own list
 	// while it stays on the model it was on (Codex signed in with ChatGPT),
@@ -372,8 +385,9 @@ type Agent struct {
 	// once the user chooses it in the app and approves it there, typing
 	// the key in the app (Infinitary's connection file), is where in the
 	// app the file is chosen and the key to type. The Agents page says so,
-	// with the path and the key to copy.
-	ChosenIn func() (where, key string)
+	// with the path and the key to copy. It makes the key, so it is asked
+	// only while the agent is connected.
+	ChosenIn func() Chosen
 	// MenuOf is the id of the agent MenuIn names (Paseo's: claude). The
 	// app passes each model to that agent here, which serves it only
 	// while it is on magpie itself (MenuNotOn; BoYanZh on Discord).

@@ -14,9 +14,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/usage"
 )
 
 // On loopback the gateway takes any token: agents insist on one, and only
@@ -72,16 +72,7 @@ func LocalKey() string {
 		return ""
 	}
 	k := localKeyPrefix + hex.EncodeToString(buf)
-	if err := os.MkdirAll(settings.Dir(), 0o700); err != nil {
-		return ""
-	}
-	// made 0600 first, so the write keeps that mode
-	if f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600); err == nil {
-		f.Close()
-	} else if !errors.Is(err, os.ErrExist) {
-		return ""
-	}
-	if err := edit.WriteAtomic(path, []byte(k+"\n")); err != nil {
+	if writeKeyFile(path, k) != nil {
 		return ""
 	}
 	localKey.v, localKey.at = k, path
@@ -301,6 +292,17 @@ func keylessHere(r *http.Request) bool {
 // keyHereRefusal is what a request from this computer without a key is
 // told while one is asked here.
 const keyHereRefusal = "magpie asks a key of the apps on this computer too (Settings → Network and sharing → Advanced → Require a key on this computer): send the key magpie wrote into the agents it connected, or an enabled gateway key (Gateway → Gateway keys), as Authorization: Bearer <key> or x-api-key; connect the agent again from magpie to have it written"
+
+// keyHereRefused is keyHereRefusal for r: an app whose key the user pastes
+// in it (appkey.go) is told where to copy it, as connecting it again writes
+// none.
+func keyHereRefused(r *http.Request) string {
+	if id := pathAgent(r); HasAppKey(id) {
+		name := usage.AgentName(id)
+		return "magpie asks a key of the apps on this computer too (Settings → Network and sharing → Advanced → Require a key on this computer): copy " + name + "'s key from its row on magpie's Agents page (Copy key) and paste it in " + name
+	}
+	return keyHereRefusal
+}
 
 // SelfTransport is next (http.DefaultTransport when nil) with the local key
 // put on a request of magpie's own to the gateway on this computer's

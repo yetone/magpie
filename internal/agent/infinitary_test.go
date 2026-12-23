@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -13,13 +14,15 @@ import (
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
 )
 
 // Infinitary (#8465) reaches the gateway as a Custom API connection, and
 // its requests carry no User-Agent (node:http, customApiTransport.ts), so
-// it is known by the key it is given, magpie-infinitary, which the gateway
-// reads as the id after "magpie-", or by its address,
+// it is known by the key it is given (gateway.AppKey, or magpie-infinitary,
+// the one before it), which the gateway reads as the token
+// magpie-infinitary, the id after "magpie-", or by its address,
 // <gateway>/agent/infinitary/v1. Since jinpwng asked on X it is an agent
 // row too: magpie writes a connection file of its own (infinitary.go),
 // and stays a client the gateway names.
@@ -273,9 +276,8 @@ func TestInfinitaryConnectionFile(t *testing.T) {
 	if strings.Contains(readFile(path), gateway.Token) && strings.Contains(readFile(path), "apiKey") {
 		t.Error("the file carries a key")
 	}
-	where, key := a.ChosenIn()
-	if where != "Settings › Intelligence › Connection file" || key != gateway.TokenFor("infinitary") {
-		t.Errorf("ChosenIn = %q, %q", where, key)
+	if c := a.ChosenIn(); c.Where != "Settings › Intelligence › Connection file" || c.Key == "" || c.Err != nil || strings.Contains(readFile(path), c.Key) {
+		t.Errorf("ChosenIn = %+v", c)
 	}
 
 	// a model magpie adds is in the file on the next sync
@@ -310,6 +312,209 @@ func TestInfinitaryConnectionFile(t *testing.T) {
 	}
 	if after := snapshot(t, data); !maps2Equal(before, after) {
 		t.Errorf("Infinitary's own folder changed:\nbefore %v\nafter  %v", before, after)
+	}
+}
+
+// Infinitary refuses a whole reply with its connection's key anywhere in it
+// (echoes, src/core/pi/customApiTransport.ts at c6e78e76da), so the key it
+// is given can't be a word a reply may have: jinpwng's agent worked in
+// runbooks/magpie-infinitary-models with the key magpie-infinitary, and
+// every reply naming a file there was thrown away (#11235). Nor one of the
+// words magpie itself writes for it, which an agent asked about its own
+// setup reads back.
+func TestInfinitaryKeyIsNoWordOfAReply(t *testing.T) {
+	home := syncHome(t)
+	a := infinitary(home, filepath.Join(home, ".config"))
+	if err := a.Field("provider").Set(magpieID); err != nil {
+		t.Fatal(err)
+	}
+	k := a.ChosenIn().Key
+	for name, reply := range map[string]string{
+		"the reporter's folder":    "{\"path\":\"/Users/u/work/runbooks/magpie-infinitary-models/README.md\"}",
+		"magpie's connection file": a.Path + "\n" + readFile(a.Path),
+		"magpie's address":         gateway.AgentURL(gateway.URL(), "infinitary") + "/v1",
+		"magpie by name":           "magpie, magpie-infinitary, Magpie and Infinitary",
+	} {
+		if strings.Contains(reply, k) {
+			t.Errorf("the key %q is in a reply with %s: %s", k, name, reply)
+		}
+	}
+	// what Infinitary's form takes: printable ASCII with no space at an end
+	for _, c := range k {
+		if c <= ' ' || c > '~' {
+			t.Errorf("Infinitary's form refuses the key: %q", k)
+		}
+	}
+}
+
+// Every app whose key the user pastes in it (ChosenIn) has one made for it,
+// and no other agent has.
+func TestAppKeyForEveryPastedKey(t *testing.T) {
+	syncHome(t)
+	n := 0
+	for _, a := range All() {
+		if a.ChosenIn != nil {
+			n++
+		}
+		if has := gateway.HasAppKey(a.ID); has != (a.ChosenIn != nil) {
+			t.Errorf("%s: a key of its own %v, pasted by the user %v (gateway's appKeyAgents)", a.ID, has, a.ChosenIn != nil)
+		}
+		if a.ChosenIn != nil && a.Left == nil {
+			t.Errorf("%s: its key isn't ended by the user's Disconnect", a.ID)
+		}
+	}
+	if n == 0 {
+		t.Fatal("no agent has a key pasted")
+	}
+}
+
+// The user's own Disconnect ends the pasted key, and connecting again gives
+// a new one. A pause's or a quit's Disconnect, which connects it again
+// after, keeps it, as do a sync and a key asked on this computer: it is
+// still the one in the app.
+func TestInfinitaryKeyEndsWithTheUsersDisconnect(t *testing.T) {
+	home := syncHome(t)
+	a := infinitary(home, filepath.Join(home, ".config"))
+	f := a.Field("provider")
+	if err := f.Set(magpieID); err != nil {
+		t.Fatal(err)
+	}
+	k := a.ChosenIn().Key
+	if err := a.Disconnect(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Set(magpieID); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if now := a.ChosenIn().Key; now != k {
+		t.Fatalf("after a pause %q, was %q", now, k)
+	}
+	if gateway.LocalKey() == "" {
+		t.Fatal("no local key")
+	}
+	for _, on := range []bool{true, false} {
+		if err := settings.SetLocalKey(on); err != nil {
+			t.Fatal(err)
+		}
+		if now := a.ChosenIn().Key; now != k {
+			t.Fatalf("a key asked here %v: %q, was %q", on, now, k)
+		}
+	}
+	if err := a.Leave(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Set(magpieID); err != nil {
+		t.Fatal(err)
+	}
+	if now := a.ChosenIn(); now.Err != nil || now.Key == "" || now.Key == k {
+		t.Fatalf("after the user's Disconnect: %+v, was %q", now, k)
+	}
+}
+
+// While Infinitary still sends a word it was given before, its new key is
+// given with what the old one does, by name: nobody would guess why a key
+// turns up in a reply. The new key is never in the line.
+func TestInfinitaryOldKeyIsSaid(t *testing.T) {
+	home := syncHome(t)
+	a := infinitary(home, filepath.Join(home, ".config"))
+	if err := a.Field("provider").Set(magpieID); err != nil {
+		t.Fatal(err)
+	}
+	if c := a.ChosenIn(); c.Old || c.Say != "" {
+		t.Fatalf("before any request: %+v", c)
+	}
+	for _, word := range []string{"magpie-infinitary", "magpie"} {
+		writeFile(t, filepath.Join(settings.Dir(), "app-key-infinitary-old"), word+"\n")
+		c := a.ChosenIn()
+		if !c.Old || c.Key == "" || c.Say != oldKeyNotice.say("key", word, "agent", "Infinitary") {
+			t.Fatalf("with its old key %s: %+v", word, c)
+		}
+		if !strings.Contains(c.Say, " "+word+":") || strings.Contains(c.Say, c.Key) {
+			t.Fatalf("the line doesn't name the old key, or has the new one: %q", c.Say)
+		}
+	}
+}
+
+// A key file that can't be read is said, with where it is, and no key is
+// given in its place.
+func TestInfinitaryKeyUnreadIsSaid(t *testing.T) {
+	home := syncHome(t)
+	a := infinitary(home, filepath.Join(home, ".config"))
+	if err := a.Field("provider").Set(magpieID); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(settings.Dir(), "app-key-infinitary")
+	writeFile(t, file, "not a key")
+	if c := a.ChosenIn(); c.Key != "" || c.Err == nil || !strings.Contains(c.Err.Error(), file) ||
+		c.Say != unreadKeyNotice.say("agent", "Infinitary", "error", c.Err.Error()) {
+		t.Fatalf("ChosenIn = %+v", c)
+	}
+	if readFile(file) != "not a key" {
+		t.Fatalf("written over: %q", readFile(file))
+	}
+}
+
+// The line over a key that can't be read says to disconnect and connect
+// again for a new one, and that is what it gives, whatever is in the key's
+// place. What was in a folder there is still on the disk.
+func TestInfinitaryUnreadKeyEndsWithADisconnect(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		put  func(t *testing.T, file string)
+	}{
+		{"a file no one may read", func(t *testing.T, file string) {
+			if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+				t.Skip("a file's mode keeps no one out here")
+			}
+			writeFile(t, file, "local-x\n")
+			if err := os.Chmod(file, 0); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"another file", func(t *testing.T, file string) { writeFile(t, file, "not a key") }},
+		{"an empty folder", func(t *testing.T, file string) {
+			if err := os.MkdirAll(file, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a folder with a file in it", func(t *testing.T, file string) { writeFile(t, filepath.Join(file, "mine.txt"), "kept") }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home := syncHome(t)
+			a := infinitary(home, filepath.Join(home, ".config"))
+			f := a.Field("provider")
+			if err := f.Set(magpieID); err != nil {
+				t.Fatal(err)
+			}
+			file := filepath.Join(settings.Dir(), "app-key-infinitary")
+			os.Remove(file)
+			c.put(t, file)
+			if got := a.ChosenIn(); got.Err == nil || got.Key != "" || got.Say == "" {
+				t.Fatalf("before: %+v", got)
+			}
+			if err := a.Leave(); err != nil {
+				t.Fatalf("the Disconnect: %v", err)
+			}
+			if err := f.Set(magpieID); err != nil {
+				t.Fatal(err)
+			}
+			got := a.ChosenIn()
+			if got.Err != nil || got.Say != "" || !strings.HasPrefix(got.Key, "local-") {
+				t.Fatalf("connected again: %+v", got)
+			}
+			if again := a.ChosenIn(); again.Key != got.Key {
+				t.Fatalf("not kept: %q, then %q", got.Key, again.Key)
+			}
+			if c.name == "a folder with a file in it" {
+				l, _ := filepath.Glob(file + "-aside-*/mine.txt")
+				if len(l) != 1 || readFile(l[0]) != "kept" {
+					t.Fatalf("what the folder held is gone: %v", l)
+				}
+			}
+		})
 	}
 }
 

@@ -23,7 +23,7 @@ const protocols = [
 ];
 const inf = (proto) => ({
   id: "infinitary", name: "Infinitary", path: "~/.config/magpie/infinitary/models.json", icon: "infinitary-color", wired: true, menu: true,
-  chosenIn: { where: "Settings › Intelligence › Connection file", path: "/Users/u/.config/magpie/infinitary/models.json", key: "magpie-infinitary" },
+  chosenIn: { where: "Settings › Intelligence › Connection file", path: "/Users/u/.config/magpie/infinitary/models.json", key: "local-0123456789abcdef0123456789abcdef0123456789abcdef-infinitary" },
   fields: [
     { key: "provider", label: "provider", value: "magpie", options: [{ value: "magpie", label: "magpie", icon: "magpie", note: "every magpie model in Infinitary, once its connection file is approved there" }] },
     { key: "protocol", label: "protocol", value: proto, options: protocols, quiet: true },

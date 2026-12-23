@@ -20,6 +20,11 @@ package agent
 // once. A changed address pauses the connection until it is approved
 // again; Disconnect takes the block out, which pauses it, never deletes it.
 //
+// The key typed there is one made for it alone, long and random
+// (gateway.AppKey). Infinitary throws away a whole reply that has its
+// connection's key in it anywhere, and the word given before,
+// magpie-infinitary, turns up in ordinary paths (#11235).
+//
 // What the file can't do: pick the model Infinitary uses. A new task's
 // model is routed by its model slots (Settings › Intelligence › Models,
 // settings row model-slots) and the first mate's by firstmate-model, both
@@ -77,10 +82,11 @@ func infinitary(home, cfg string) *Agent {
 		ID: "infinitary", Name: "Infinitary", Icon: "infinitary-color",
 		Dir: data, Path: path,
 		// its data folder once it has run, else its app on a Mac
-		detect: func() bool { return isDir(data) || infinitaryApp(home) },
-		ChosenIn: func() (string, string) {
-			return infinitaryWhere, agentKeyAt("infinitary", gateway.URL())
-		},
+		detect:   func() bool { return isDir(data) || infinitaryApp(home) },
+		ChosenIn: func() Chosen { return chosenIn("infinitary", "Infinitary", infinitaryWhere) },
+		// the key made for it ends with the user's own Disconnect; its
+		// next one is new, and pasted when it is approved again
+		Left:     func() error { return gateway.DropAppKey("infinitary") },
 		ListOnly: true,
 		Sync: func() error {
 			return syncJSON(path, key, block)

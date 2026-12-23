@@ -6874,6 +6874,19 @@ details.adv-fold { display: block; }
 /* Codex's daemon: restarted from its line, a button that sits in the sentence */
 .ag-stale-copy .ag-quiet { height: 20px; margin-left: 4px; padding: 0 6px; vertical-align: middle; }
 .ag-stale-copy .ag-quiet.busy { opacity: .6; cursor: progress; }
+/* a status line's buttons go to the next line together, the first one's label
+   under the words: the gap before them is a space, which a line's end drops */
+.ag-st-t > .ag-stale-copy { white-space: nowrap; }
+.ag-st-t > .ag-stale-copy::before { content: " "; white-space: normal; word-spacing: 7px; }
+.ag-st-t > .ag-stale-copy .ag-quiet:first-child { margin-left: -6px; }
+.ag-st.why .ag-st-t:has(> .ag-stale-copy) { overflow: visible; }
+/* a phone's line can be shorter than the two (ja, de): they start under the
+   words there, and one that doesn't fit goes under the other */
+@media (max-width: 480px) {
+  .ag-st-t > .ag-stale-copy:has(> :nth-child(2)) { display: flex; flex-wrap: wrap; margin-left: -10px; }
+  .ag-st-t > .ag-stale-copy:has(> :nth-child(2))::before { content: none; }
+  .ag-st-t > .ag-stale-copy:has(> :nth-child(2)) .ag-quiet { margin-left: 4px; }
+}
 .ag-hint { font-size: 12px; color: var(--muted); }
 /* what an agent's last change said past the status line (agentnote.js):
    words to read at leisure, select and copy */

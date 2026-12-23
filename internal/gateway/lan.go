@@ -854,16 +854,23 @@ func lanGuard(next http.Handler) http.Handler {
 			http.Error(w, "magpie isn't shared on the local network", http.StatusForbidden)
 			return
 		}
+		// an app's own key, pasted into it by the user, is the token that
+		// names the app, from this computer alone (appkey.go)
+		appKey := false
+		if !remote {
+			r, appKey = appKeyed(r)
+		}
 		// what carries a proof of its own in place of a key (keyless)
 		if remote && keyless(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
 		// this computer's callers, while a key is asked of them too
-		// (localkey.go): the local key, an enabled gateway key, or a route
-		// that needs none here; a WSL distro's came with the WSL key
+		// (localkey.go): the local key, an app's own (appkey.go), an enabled
+		// gateway key, or a route that needs none here; a WSL distro's came
+		// with the WSL key
 		if !remote && !wslKeyed && KeyHere() {
-			if r2, ok := localKeyed(r); ok {
+			if r2, ok := localKeyed(r); ok || appKey {
 				next.ServeHTTP(w, r2)
 				return
 			}
@@ -877,7 +884,7 @@ func lanGuard(next http.Handler) http.Handler {
 			}
 			if access.Caller(r.Context()).KeyID == "" {
 				log.Printf("refused %s %s from %s: no key, and one is asked on this computer", r.Method, r.URL.Path, PeerText(r))
-				writeError(w, provider.Chat, http.StatusUnauthorized, keyHereRefusal)
+				writeError(w, provider.Chat, http.StatusUnauthorized, keyHereRefused(r))
 				return
 			}
 			next.ServeHTTP(w, r)

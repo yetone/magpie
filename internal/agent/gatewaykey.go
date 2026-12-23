@@ -179,6 +179,41 @@ func agentKeyAt(agent, gw string) string {
 	return gateway.TokenFor(agent)
 }
 
+// oldKeyNotice and unreadKeyNotice are what Chosen.Say has to say: replies
+// with the old key in them are refused whole by the app (#11235), and there
+// is no key to give.
+var (
+	oldKeyNotice    = newNotice("Still on its old key {key}: {agent} rejects any reply with that word in it. Edit the magpie connection there and paste the new key.")
+	unreadKeyNotice = newNotice("{agent}'s key can't be read: {error}. Disconnect and connect again for a new one.")
+)
+
+// chosenIn is Agent.ChosenIn for the agent id, name to the user, that takes
+// its key pasted at where.
+func chosenIn(id, name, where string) Chosen {
+	k, err := pastedKey(id)
+	c := Chosen{Where: where, Key: k, Err: err}
+	if err != nil {
+		// Windows ends its own errors with a full stop
+		c.Say = unreadKeyNotice.say("agent", name, "error", strings.TrimSuffix(err.Error(), "."))
+	} else if old := gateway.AppKeyOld(id); old != "" {
+		c.Old = true
+		c.Say = oldKeyNotice.say("key", old, "agent", name)
+	}
+	return c
+}
+
+// pastedKey is the key the user types into an app that takes it in its own
+// form (Agent.ChosenIn): one made for the app alone (gateway.AppKey),
+// whether or not a key is asked here, so turning that on or off doesn't end
+// the one pasted; the sharing key where MAGPIE_ADDR pins the gateway beyond
+// loopback, as agentKeyAt.
+func pastedKey(agent string) (string, error) {
+	if k := agentKey(agent); !namedKey(k, agent) {
+		return k, nil
+	}
+	return gateway.AppKey(agent)
+}
+
 // hereKey is keyAt for the gateway's own address, gateway.URL(): an agent
 // on this machine given that address sends the gateway's own token, unless
 // MAGPIE_ADDR pins it to an address beyond loopback, which the gateway

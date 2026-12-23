@@ -240,11 +240,27 @@ type unservedJSON struct {
 
 // chosenInJSON is agent.Agent.ChosenIn: where in the app its file is
 // chosen, the file's whole path (Path is shortened with ~, which a file
-// picker on Windows doesn't read), and the key typed there.
+// picker on Windows doesn't read), and the key typed there. Say: what is
+// wrong instead (agent.Chosen.Say), Mark how the row draws it, with no file
+// to choose again: the app still sends the plain word it was given before
+// ("wait"), or there is no key to give ("bad").
 type chosenInJSON struct {
 	Where string `json:"where"`
 	Path  string `json:"path"`
 	Key   string `json:"key"`
+	Say   string `json:"say,omitempty"`
+	Mark  string `json:"mark,omitempty"`
+}
+
+// chosenInOf is c of the agent whose file is at path, as the row has it.
+func chosenInOf(path string, c agent.Chosen) *chosenInJSON {
+	switch {
+	case c.Err != nil:
+		return &chosenInJSON{Where: c.Where, Say: c.Say, Mark: "bad"}
+	case c.Old:
+		return &chosenInJSON{Where: c.Where, Key: c.Key, Say: c.Say, Mark: "wait"}
+	}
+	return &chosenInJSON{Where: c.Where, Path: path, Key: c.Key}
 }
 
 type agentJSON struct {
@@ -4751,9 +4767,8 @@ func state() stateJSON {
 			}
 			aj.Telemetry = &st
 		}
-		if a.ChosenIn != nil {
-			where, key := a.ChosenIn()
-			aj.ChosenIn = &chosenInJSON{Where: where, Path: a.Path, Key: key}
+		if a.ChosenIn != nil && aj.Wired {
+			aj.ChosenIn = chosenInOf(a.Path, a.ChosenIn())
 		}
 		if a.Import != nil {
 			aj.Import = a.Import()
