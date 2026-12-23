@@ -38,7 +38,7 @@ var (
 
 // folders are the folders magpie keeps its SQLite files in: Artifacts'
 // data (artifacts/<id>/data.db) under Config, the Sessions search index
-// (said-v3.db) under Cache. Config holds everything else of magpie's too.
+// (said-v4.db) under Cache. Config holds everything else of magpie's too.
 var folders = func() []string { return []string{appdir.Config(), appdir.Cache()} }
 
 var magpie = sync.OnceValue(func() []Mount { return find(folders()) })

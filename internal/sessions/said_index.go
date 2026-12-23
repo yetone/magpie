@@ -38,15 +38,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
-	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/yetone/magpie/internal/catalog"
 )
 
 // SaidHit is one session a search found, and the words round where.
@@ -87,39 +84,34 @@ const (
 	saidWait = 2 * time.Second
 	// saidChunk is how many words of one read go in one row
 	saidChunk = 50_000
+	// saidRowBytes is how much of a file that grows a row's words are read
+	// from at most, but for a longer line
+	saidRowBytes = 4 << 20
 	// saidWordMax is the runes of a word kept: a long run (a hash, base64)
 	// is found by its start
 	saidWordMax = 32
 )
 
-// saidSession is a session the index holds: its listing, and what says
-// whether its file changed.
-type saidSession struct {
-	s    Session
-	size int64 // the main file's
-	sig  string
-	// grow: its file is only ever added to (Claude Code's, Codex's), so
-	// a longer one is read from where the last read ended
-	grow bool
-}
-
 type saidIndex struct {
 	where func() string // the index's file
 	list  func() []saidSession
+	whole func([]*saidSession) []Session // those of list, whole
 
 	mu       sync.Mutex
 	db       *sql.DB
+	conn     *sql.Conn // a refresh's, which version is of
+	version  int64     // SQLite's data_version when the last refresh began
 	file     string
 	running  chan struct{} // closed when the refresh running ends
 	at       time.Time     // when the last refresh began
-	sessions map[string]saidSession
+	sessions []saidSession // the last refresh's list, only read since
 	indexed  int
 	total    int
 	listed   bool        // the sessions to index were found once
 	quit     atomic.Bool // the refresh running stops at its next session
 }
 
-var saidIdx = &saidIndex{where: SaidPath, list: saidSessions}
+var saidIdx = &saidIndex{where: SaidPath, list: saidSessions, whole: saidWhole}
 
 // SaidPath is the index's file.
 //
@@ -129,10 +121,14 @@ var saidIdx = &saidIndex{where: SaidPath, list: saidSessions}
 // are taken away when it is opened. v3 holds the words of text with URL
 // escapes undone too (lucgry on Discord: api.example.com didn't find
 // %2Fapi.example.com), which v2 never read, so it is made anew again.
-func SaidPath() string { return filepath.Join(filepath.Dir(CachePath()), "said-v3.db") }
+// v4 keeps where in its session's file each row's words were read, so a
+// search reads those lines alone and not a file that may be gigabytes, and
+// never held the base64 of the pictures a Codex tool answered with, which
+// made v3 as large as gigabytes itself (#2278).
+func SaidPath() string { return filepath.Join(filepath.Dir(CachePath()), "said-v4.db") }
 
 // saidOld are the files of the indexes before SaidPath's.
-var saidOld = []string{"said-v1.db", "said-v2.db"}
+var saidOld = []string{"said-v1.db", "said-v2.db", "said-v3.db"}
 
 // SearchSaid finds needle (NeedleOf) in what was said in every agent's
 // sessions, or in agent's alone when it is given, leaving out not's when
@@ -212,11 +208,20 @@ func ForgetSaid() {
 	}
 	saidIdx.mu.Lock()
 	defer saidIdx.mu.Unlock()
-	if saidIdx.db != nil {
-		saidIdx.db.Close()
-	}
-	saidIdx.db, saidIdx.file, saidIdx.sessions, saidIdx.at, saidIdx.indexed, saidIdx.total = nil, "", nil, time.Time{}, 0, 0
+	saidIdx.close()
+	saidIdx.file, saidIdx.indexed, saidIdx.total = "", 0, 0
 	saidIdx.listed = false
+}
+
+// close closes the index's database. x.mu is held.
+func (x *saidIndex) close() {
+	if x.conn != nil {
+		x.conn.Close()
+	}
+	if x.db != nil {
+		x.db.Close()
+	}
+	x.db, x.conn, x.sessions, x.at = nil, nil, nil, time.Time{}
 }
 
 // saidTuned has FTS5 write and merge less while the index is filled: it
@@ -236,10 +241,7 @@ func (x *saidIndex) open() (*sql.DB, error) {
 	if x.db != nil && x.file == file {
 		return x.db, nil
 	}
-	if x.db != nil {
-		x.db.Close()
-		x.db, x.sessions, x.at = nil, nil, time.Time{}
-	}
+	x.close()
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return nil, err
 	}
@@ -257,7 +259,7 @@ func (x *saidIndex) open() (*sql.DB, error) {
 	db.SetMaxOpenConns(4)
 	for _, q := range []string{
 		`CREATE TABLE IF NOT EXISTS files(key TEXT PRIMARY KEY, path TEXT NOT NULL, sig TEXT NOT NULL, upto INTEGER NOT NULL)`,
-		`CREATE TABLE IF NOT EXISTS chunks(rowid INTEGER PRIMARY KEY, key TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS chunks(rowid INTEGER PRIMARY KEY, key TEXT NOT NULL, lo INTEGER NOT NULL, hi INTEGER NOT NULL)`,
 		`CREATE INDEX IF NOT EXISTS chunks_key ON chunks(key)`,
 		`CREATE VIRTUAL TABLE IF NOT EXISTS said USING fts5(t, content='', contentless_delete=1, detail='none', tokenize='unicode61 remove_diacritics 2')`,
 	} {
@@ -311,68 +313,74 @@ type saidRow struct {
 	upto      int64
 }
 
+// unwritten is the last refresh's list and the connection to write by. The
+// list is nil when the index may hold something else than what that
+// refresh found and wrote: another magpie wrote to it since, or it is the
+// first refresh.
+func (x *saidIndex) unwritten(db *sql.DB) (saidConn, []saidSession) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	ctx := context.Background()
+	if x.conn == nil {
+		c, err := db.Conn(ctx)
+		if err != nil {
+			return db, nil
+		}
+		x.conn, x.version = c, -1
+	}
+	was := x.version
+	// it is another number once any connection but this one has written
+	if err := x.conn.QueryRowContext(ctx, `PRAGMA data_version`).Scan(&x.version); err != nil {
+		x.conn.Close()
+		x.conn = nil
+		return db, nil
+	}
+	if x.version != was {
+		return x.conn, nil
+	}
+	return x.conn, x.sessions
+}
+
 // refresh brings the index up to date with the sessions listed now: the
 // newest first, so a search while it is first made finds the latest.
 func (x *saidIndex) refresh(db *sql.DB) {
 	list := x.list()
-	sort.SliceStable(list, func(i, j int) bool { return list[i].s.Last.After(list[j].s.Last) })
-	now := make(map[string]saidSession, len(list))
-	for _, ss := range list {
-		now[ss.s.Agent+":"+ss.s.ID] = ss
-	}
-	rows := map[string]saidRow{}
-	if rs, err := db.Query(`SELECT key, path, sig, upto FROM files`); err == nil {
-		for rs.Next() {
-			var k string
-			var r saidRow
-			if rs.Scan(&k, &r.path, &r.sig, &r.upto) == nil {
-				rows[k] = r
-			}
-		}
-		rs.Close()
-	}
-	done := 0
-	for _, ss := range list {
-		if r, ok := rows[ss.s.Agent+":"+ss.s.ID]; ok && saidSame(ss, r) {
-			done++
-		}
-	}
+	conn, was := x.unwritten(db)
+	todo, gone := saidUnheld(conn, list, was)
 	x.mu.Lock()
-	x.sessions, x.indexed, x.total, x.listed = now, done, len(list), true
+	x.sessions, x.indexed, x.total, x.listed = list, len(list)-len(todo), len(list), true
 	x.mu.Unlock()
 	// gone, or of an agent magpie may no longer read
-	for k := range rows {
-		if _, ok := now[k]; !ok {
-			saidDrop(db, k)
+	for _, k := range gone {
+		if !saidDrop(conn, k) {
+			x.mu.Lock()
+			x.version = -1 // the next refresh looks again
+			x.mu.Unlock()
 		}
 	}
 	var words saidWordSet
-	batch := saidBatch{db: db, wrote: func(n int) {
+	batch := saidBatch{db: conn, wrote: func(n int) {
 		x.mu.Lock()
 		x.indexed += n
 		x.mu.Unlock()
 	}}
 	defer batch.flush()
-	for _, ss := range list {
+	for _, t := range todo {
 		if x.quit.Load() {
 			return
 		}
-		k := ss.s.Agent + ":" + ss.s.ID
-		r, had := rows[k]
-		if had && saidSame(ss, r) {
+		ss := t.ss
+		if !Reads(ss.agent) {
 			continue
 		}
-		if !Reads(ss.s.Agent) {
-			continue
-		}
-		w := saidWritten{key: k, path: ss.s.Path, sig: ss.sig, drop: true}
+		w := saidWritten{key: ss.key, path: ss.path, sig: ss.sig(), drop: true}
 		from := int64(0)
-		if had && ss.grow && r.path == ss.s.Path && ss.size >= r.upto {
+		if t.had && ss.grow && t.row.path == ss.path && ss.size >= t.row.upto {
 			// what it holds stays, and the rest is added
-			w.drop, from = false, r.upto
+			w.drop, from = false, t.row.upto
 		}
 		var err error
-		if w.upto, err = saidRead(ss, from, &words); err == nil {
+		if w.upto, err = x.read(ss, from, &words); err == nil {
 			w.chunks = words.take()
 			batch.add(w)
 		} else {
@@ -381,26 +389,14 @@ func (x *saidIndex) refresh(db *sql.DB) {
 	}
 }
 
-// saidSame says whether the index holds a session as it is now.
-func saidSame(ss saidSession, r saidRow) bool {
-	if r.path != ss.s.Path {
+// saidDrop takes a session out of the index, and says whether it is out.
+func saidDrop(db saidConn, key string) bool {
+	tx, err := db.BeginTx(context.Background(), nil)
+	if err != nil {
 		return false
 	}
-	if ss.grow {
-		return r.upto == ss.size || r.upto == lineEnd(ss.s.Path, ss.size)
-	}
-	return r.sig == ss.sig
-}
-
-func saidDrop(db *sql.DB, key string) {
-	tx, err := db.Begin()
-	if err != nil {
-		return
-	}
 	defer tx.Rollback()
-	if saidDropIn(tx, key) == nil {
-		tx.Commit()
-	}
+	return saidDropIn(tx, key) == nil && tx.Commit() == nil
 }
 
 func saidDropIn(tx *sql.Tx, key string) error {
@@ -423,24 +419,24 @@ func saidDropIn(tx *sql.Tx, key string) error {
 	return err
 }
 
-// saidRead gathers the words said in a session, from the byte from on
-// when it grows, and says up to which byte it was read.
-func saidRead(ss saidSession, from int64, words *saidWordSet) (upto int64, err error) {
+// read gathers the words said in a session, from the byte from on when it
+// grows, and says up to which byte it was read.
+func (x *saidIndex) read(ss *saidSession, from int64, words *saidWordSet) (upto int64, err error) {
 	add := func(_ bool, p Part) bool {
 		words.text(p)
 		return true
 	}
 	upto = ss.size
 	if ss.grow {
-		upto = lineEnd(ss.s.Path, ss.size)
-		c := Call{Agent: ss.s.Agent, File: ss.s.Path, From: from, To: upto}
-		if ss.s.Agent == "codex" {
-			err = codexContentOf(c, codexIndexLine, add)
+		upto = lineEnd(ss.path, ss.size)
+		c := Call{Agent: ss.agent, File: ss.path, From: from, To: upto}
+		if ss.agent == "codex" {
+			err = codexContentOf(c, codexIndexLine, words.lineAt, add)
 		} else {
-			err = claudeContentOf(c, nil, add)
+			err = claudeContentOf(c, nil, words.lineAt, add)
 		}
 	} else {
-		err = readTranscriptOf(ss.s, nil, add)
+		err = readTranscriptOf(x.whole([]*saidSession{ss})[0], nil, add)
 	}
 	if err != nil && !errors.Is(err, io.EOF) {
 		return 0, err
@@ -617,41 +613,57 @@ func saidTerms(needle string) []string {
 	return out
 }
 
-// saidKeys are the sessions whose index holds every term.
-func saidKeys(ctx context.Context, db *sql.DB, terms []string) (map[string]bool, error) {
-	var keys map[string]bool
-	for _, t := range terms {
-		rs, err := db.QueryContext(ctx, `SELECT DISTINCT c.key FROM said JOIN chunks c ON c.rowid = said.rowid WHERE said MATCH ?`, t)
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			// a term FTS5 won't take narrows nothing: the files
-			// are read for the words in any case
-			continue
-		}
-		got := map[string]bool{}
-		for rs.Next() {
-			var k string
-			if rs.Scan(&k) == nil && (keys == nil || keys[k]) {
-				got[k] = true
-			}
-		}
-		err = rs.Err()
-		rs.Close()
-		if err != nil {
+// saidFind are the sessions that have a row holding every term, and where in
+// their files those rows were read, in the order they were. The words of a
+// part are all in one row, so one with some of the terms alone can't be it.
+func saidFind(ctx context.Context, db *sql.DB, terms []string) (map[string][]saidSpan, error) {
+	rs, err := db.QueryContext(ctx, `SELECT c.key, c.lo, c.hi FROM said JOIN chunks c ON c.rowid = said.rowid WHERE said MATCH ? ORDER BY said.rowid`, strings.Join(terms, " AND "))
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	at := map[string][]saidSpan{}
+	for rs.Next() {
+		var k string
+		var s saidSpan
+		if err := rs.Scan(&k, &s.lo, &s.hi); err != nil {
 			return nil, err
 		}
-		keys = got
-		if len(keys) == 0 {
-			break
+		if s.hi > 0 {
+			at[k] = append(at[k], s)
+		} else {
+			at[k] = nil
 		}
 	}
-	return keys, nil
+	return at, rs.Err()
+}
+
+// searchFound is searchSession of a session the index found the needle's
+// words in, reading the lines they are in alone when its file is as the
+// index read it, or longer. Once up is done those of them give what they have.
+func searchFound(ctx context.Context, db *sql.DB, ss *saidSession, s Session, at []saidSpan, needle string, typed bool, up context.Context) (Hit, bool, error) {
+	var path string
+	var upto int64
+	if len(at) == 0 || !ss.grow ||
+		db.QueryRowContext(ctx, `SELECT path, upto FROM files WHERE key = ?`, ss.key).Scan(&path, &upto) != nil ||
+		path != ss.path || upto > ss.size {
+		return searchSession(ctx, s, needle, typed)
+	}
+	return searchLines(ctx, s, at, needle, typed, up)
 }
 
 // saidReadMost is how long a search reads the files the index named.
 const saidReadMost = 6 * time.Second
+
+// saidReading is done when that time is up. A var for tests, as
+// saidReadOnce is.
+var saidReading = func(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, saidReadMost)
+}
+
+// saidReadOnce is how much of a session searchLines reads before it looks
+// at the time again: a disk others are at gives no more than this in 100 ms.
+var saidReadOnce int64 = 8 << 20
 
 func (x *saidIndex) search(ctx context.Context, needle, agent string, limit int) (SaidFound, error) {
 	return x.searchPick(ctx, needle, saidPick{agent: agent}, limit)
@@ -670,8 +682,8 @@ type saidPick struct {
 	typed      bool // only what the user typed (SearchSessionTyped)
 }
 
-func (p saidPick) has(s Session) bool {
-	return (p.agent == "" || s.Agent == p.agent) && (p.not == "" || s.Agent != p.not) && !s.Last.Before(p.since)
+func (p saidPick) has(ss *saidSession) bool {
+	return (p.agent == "" || ss.agent == p.agent) && (p.not == "" || ss.agent != p.not) && !ss.last.Before(p.since)
 }
 
 func (x *saidIndex) searchPick(ctx context.Context, needle string, pick saidPick, limit int, not ...Caller) (SaidFound, error) {
@@ -688,108 +700,69 @@ func (x *saidIndex) searchPick(ctx context.Context, needle string, pick saidPick
 		return out, err
 	}
 	x.fresh(ctx, db, saidWait)
-	keys, err := saidKeys(ctx, db, terms)
+	in, err := saidFind(ctx, db, terms)
 	if err != nil {
 		return out, err
 	}
 	x.mu.Lock()
-	var found, self []saidSession
-	for k := range keys {
-		if ss, ok := x.sessions[k]; ok && pick.has(ss.s) && Reads(ss.s.Agent) {
-			// left out before the reads, so that limit counts other
-			// sessions only
-			if calledFrom(ss.s, not) {
-				self = append(self, ss)
-			} else {
-				found = append(found, ss)
-			}
-		}
-	}
+	list := x.sessions
 	out.Indexed, out.Total, out.Listing = x.indexed, x.total, !x.listed
 	x.mu.Unlock()
-	sort.SliceStable(found, func(i, j int) bool {
-		if !found[i].s.Last.Equal(found[j].s.Last) {
-			return found[i].s.Last.After(found[j].s.Last)
+	var found, self []*saidSession
+	for i := range list {
+		ss := &list[i]
+		if _, ok := in[ss.key]; !ok || !pick.has(ss) || !Reads(ss.agent) {
+			continue
 		}
-		return found[i].s.ID < found[j].s.ID
-	})
-	for _, ss := range self {
-		if _, ok, err := searchSession(ctx, ss.s, needle, pick.typed); err == nil && ok {
-			out.LeftOut = append(out.LeftOut, SessionRef(ss.s))
+		// left out before the reads, so that limit counts other
+		// sessions only
+		if calledFrom(Session{Agent: ss.agent, ID: ss.id}, not) {
+			self = append(self, ss)
+		} else {
+			found = append(found, ss)
 		}
 	}
-	until := time.Now().Add(saidReadMost)
-	for _, ss := range found {
+	slices.SortStableFunc(found, func(a, b *saidSession) int { return b.last.Compare(a.last) })
+	first, done := context.WithCancel(ctx) // no more than a first hit
+	done()
+	for i, s := range x.whole(self) {
+		if _, ok, err := searchFound(ctx, db, self[i], s, in[self[i].key], needle, pick.typed, first); err == nil && ok {
+			out.LeftOut = append(out.LeftOut, SessionRef(s))
+		}
+	}
+	var whole []Session // those of found read next
+	up, done := saidReading(ctx)
+	defer done()
+	for i := range found {
 		if len(out.Hits) == limit {
 			out.Cut = true
-			break
-		}
-		if time.Now().After(until) {
-			out.Cut, out.Slow = true, true
 			break
 		}
 		if ctx.Err() != nil {
 			return out, ctx.Err()
 		}
-		h, ok, err := searchSession(ctx, ss.s, needle, pick.typed)
-		if err == nil && ok {
-			out.Hits = append(out.Hits, SaidHit{Session: ss.s, Hit: h})
+		if up.Err() != nil {
+			out.Cut, out.Slow = true, true
+			break
+		}
+		if len(whole) == 0 {
+			whole = x.whole(found[i:min(len(found), i+min(limit, 20))])
+		}
+		s := whole[0]
+		whole = whole[1:]
+		read := ctx
+		if len(out.Hits) > 0 { // a search with nothing yet reads this one to its end
+			read = up
+		}
+		h, ok, err := searchFound(read, db, found[i], s, in[found[i].key], needle, pick.typed, up)
+		late := read.Err() != nil && ctx.Err() == nil
+		if ok && (err == nil || late) {
+			out.Hits = append(out.Hits, SaidHit{Session: s, Hit: h})
+		}
+		if late {
+			out.Cut, out.Slow = true, true
+			break
 		}
 	}
 	return out, nil
-}
-
-// saidSessions are every session whose conversation can be read, of the
-// agents magpie may read, as the Sessions page lists them.
-func saidSessions() []saidSession {
-	storeMu.RLock()
-	defer storeMu.RUnlock()
-	mu.Lock()
-	defer mu.Unlock()
-	loadCache()
-	defer useDBs()()
-	files := allFiles()
-	refresh(files, files)
-	groups := byKey(files, nil)
-	copies, branches := ccFamily(files)
-	titles, orca := codexTitleOf(), orcaTitleOf()
-	price := func(string) *catalog.Price { return nil }
-	reads := currentReads()
-	out := make([]saidSession, 0, len(groups))
-	for k, fs := range groups {
-		if copies[k] != "" || len(fs) == 0 || !HasTranscript(fs[0].agent) || !reads.Reads(fs[0].agent) {
-			continue
-		}
-		s, ok := assembleListed(fs, price, titles, orca)
-		if !ok || !readable(s) || s.Path == "" {
-			continue
-		}
-		setBranch(&s, branches[k], groups)
-		ss := saidSession{s: s}
-		var mod modTime
-		var size int64
-		for _, f := range fs {
-			size += f.size
-			mod = max(mod, f.mod)
-			if f.path == s.Path {
-				ss.size = f.size
-			}
-		}
-		ss.sig = strconv.FormatInt(size, 10) + "/" + strconv.FormatInt(int64(mod), 10)
-		if s.Agent == "kirocrew" {
-			ss.sig += "/" + fs[0].m().rev
-		}
-		ss.grow = saidGrows(s)
-		out = append(out, ss)
-	}
-	return out
-}
-
-// saidGrows: a session whose file is only added to, line by line.
-func saidGrows(s Session) bool {
-	switch s.Agent {
-	case "claude", "qoder", "qoder-cn", "codex":
-		return !packed(s.Path) && linesFile(s)
-	}
-	return false
 }

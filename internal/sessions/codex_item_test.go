@@ -287,8 +287,16 @@ func TestCodexAnswerWithPicture(t *testing.T) {
 		for _, p := range parts {
 			words.text(p)
 		}
-		if got := strings.Join(words.take(), ""); strings.Contains(got, "picture77") || !strings.Contains(got, "saved ") {
+		if got := saidWordsIn(words.take()); strings.Contains(got, "picture77") || !strings.Contains(got, "saved ") {
 			t.Errorf("%s: the index keeps %q", kind, got)
 		}
 	}
+}
+
+func saidWordsIn(rows []saidRead) string {
+	var b strings.Builder
+	for _, r := range rows {
+		b.WriteString(r.words)
+	}
+	return b.String()
 }

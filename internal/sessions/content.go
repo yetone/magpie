@@ -156,12 +156,16 @@ type ccBlock struct {
 // lines of its own message what it said. add is told each part, and says
 // whether to read on.
 func claudeContent(c Call, add func(input bool, p Part) bool) error {
-	return claudeContentOf(c, nil, add)
+	return claudeContentOf(c, nil, nil, add)
 }
+
+// lineAt is told where a line of a session's file is, from its first byte
+// to the one after its last, before the parts read from it are added.
+type lineAt func(start, end int64)
 
 // claudeContentOf is claudeContent reading only the lines keep (when given)
 // says yes to: a search's cheap test of a line's bytes before it is decoded.
-func claudeContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part) bool) error {
+func claudeContentOf(c Call, keep func([]byte) bool, at lineAt, add func(input bool, p Part) bool) error {
 	_, err := scanAt(c.File, c.From, nil, func(b []byte, start, end int64) bool {
 		if start >= c.To {
 			return false
@@ -189,6 +193,9 @@ func claudeContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part
 		}
 		if json.Unmarshal(b, &l) != nil {
 			return true
+		}
+		if at != nil {
+			at(start, end)
 		}
 		more := true
 		switch {
@@ -304,12 +311,12 @@ var cxItem = []byte(`"type":"response_item"`)
 // unpacked) since the call was read is read in its new form: its lines and
 // their places are the same. add is as claudeContent's.
 func codexContent(c Call, add func(input bool, p Part) bool) error {
-	return codexContentOf(c, nil, add)
+	return codexContentOf(c, nil, nil, add)
 }
 
 // codexContentOf is codexContent reading only the lines keep (when given)
 // says yes to, as claudeContentOf.
-func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part) bool) error {
+func codexContentOf(c Call, keep func([]byte) bool, at lineAt, add func(input bool, p Part) bool) error {
 	path := c.File
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		if _, err := os.Stat(rolloutTwin(path)); err == nil {
@@ -365,6 +372,9 @@ func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part)
 		p, ok := cxItemOf(b)
 		if !ok {
 			return true
+		}
+		if at != nil {
+			at(start, end)
 		}
 		switch p.Type {
 		case "message":

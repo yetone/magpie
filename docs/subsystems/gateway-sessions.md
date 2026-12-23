@@ -1496,15 +1496,18 @@ browser `sessions-search-typed.test.cjs`.
 The same search over every agent at once (cryingLiu on X) can't read the
 files each query: this computer's Claude Code history alone is 29 GB in
 7,390 files. `sessions.SearchSaid` asks an index of the words said in them,
-`said-v3.db` beside `sessions.json`: an SQLite FTS5 table with no text kept,
+`said-v4.db` beside `sessions.json`: an SQLite FTS5 table with no text kept,
 only which words are in which session (`content=''`, `detail='none'`; the
 user's and the model's text, and each tool's call and answer, `indexed`,
 each also with its URL escapes undone). `said-v1.db` held the text alone,
 so a domain or a word only a command or its output had was found by
 nothing (cryingLiu on X); `said-v2.db` held the words as written, so
 `%2Fapi.example.com` was `2fapi` and `api` didn't find it (lucgry on
-Discord). Both are deleted when `said-v3.db` is opened (`saidOld`) and the
-new one is made again. It is made the first
+Discord); `said-v3.db` said which session has the words but not where in
+it, so a search read the whole file of each, 11 GB of one, and it held the
+base64 of the pictures a Codex tool answered with (18 GB of an 18,181
+session history's words, 80 MB without). They are deleted when
+`said-v4.db` is opened (`saidOld`) and the new one is made again. It is made the first
 time a search asks, in the background, the newest sessions first, from the
 sessions `sessions.json` already lists (`saidSessions`), and brought up to
 date by the next search more than 10 s on (`saidStale`): a Claude Code or
@@ -1518,8 +1521,17 @@ a cold `sessions.json`) it says `listing` instead, so neither the page nor
 the MCP server reads an empty first answer as "no session says it". Words are letter-or-digit runs matched by their start
 (`auth` finds `authentication`); Chinese, Japanese and Korean go as each
 two characters side by side (`saidWords`, `saidTerms`). The index only says
-which sessions are worth reading: those are read newest first with
-`SearchSession` for the hit and the words round it, to `limit` hits.
+which sessions are worth reading: those are read newest first
+(`searchFound`) for the hit and the words round it, to `limit` hits. A row
+holds the words of up to 50,000 distinct ones (`saidChunk`) and, of a file
+that only grows (`saidGrows`), of 4 MB of it (`saidRowBytes`), with where
+those lines are (`chunks.lo`, `chunks.hi`). A part's words are all in one
+row, so a search asks for rows that hold every term and reads their lines
+alone (`searchLines`); another session, or a file shorter than the index
+read or moved since, is read whole with `SearchSession`.
+After 6 s of reading (`saidReadMost`) a search with a hit gives what it has,
+in the middle of a session too; one with none yet reads the session it is at
+to its end or first hit.
 `SaidFound.Cut` says there may be more, and `Slow` that the reads ran out
 of time; `SaidText` then names the most one search gives (`TextHow.Most`)
 and how to narrow it (`TextHow.Narrow`), and never says to ask for a

@@ -407,25 +407,74 @@ func searchSession(ctx context.Context, s Session, needle string, typed bool) (H
 	if linesFile(s) && !mayHold(ctx, s.Path, raw) {
 		return Hit{}, false, nil
 	}
-	var keep func([]byte) bool
-	if raw != "" {
-		// only a line holding every word is decoded: in a long session
-		// most lines don't, and a part is a line's
-		var words [][]byte
-		for _, w := range rawWords(needle) {
-			words = append(words, []byte(w))
-		}
-		keep = func(b []byte) bool {
-			for _, w := range words {
-				if !containsFold(b, w) {
-					return false
-				}
-			}
-			return true
-		}
+	if err := ctx.Err(); err != nil {
+		return Hit{}, false, err
 	}
 	m := matcher{needle: needle}
-	err := readTranscriptOf(s, keep, func(_ bool, p Part) bool {
+	err := readTranscriptOf(s, lineHolding(needle, raw), m.reading(ctx, typed))
+	if err == nil {
+		err = ctx.Err()
+	}
+	return m.hit, m.found, err
+}
+
+// searchLines is searchSession reading only the lines at of a session whose
+// file is added to line by line (saidGrows). Once up is done it no longer
+// reads on from a hit for one that was said.
+func searchLines(ctx context.Context, s Session, at []saidSpan, needle string, typed bool, up context.Context) (Hit, bool, error) {
+	read := claudeContentOf
+	if s.Agent == "codex" {
+		read = codexContentOf
+	}
+	m := matcher{needle: needle}
+	keep, part := lineHolding(needle, rawNeedle(needle)), m.reading(ctx, typed)
+	more := true
+	add := func(input bool, p Part) bool {
+		more = part(input, p) && more
+		return more
+	}
+	for i := 0; i < len(at) && more && !(m.found && up.Err() != nil); {
+		c := Call{Agent: s.Agent, File: s.Path, From: at[i].lo, To: at[i].hi}
+		// what is near is read along with it: a read is of 1 MiB
+		for i++; i < len(at) && at[i].lo-c.To <= 1<<20 && c.To-c.From < saidReadOnce; i++ {
+			c.To = at[i].hi
+		}
+		err := read(c, keep, nil, add)
+		if err == nil {
+			err = ctx.Err()
+		}
+		if err != nil {
+			return m.hit, m.found, err
+		}
+	}
+	return m.hit, m.found, nil
+}
+
+// lineHolding says of a line whether it holds every word of needle, so that
+// only such a one is decoded: in a long session most lines don't, and a part
+// is a line's. nil when raw is "", needle not to be looked for in the bytes.
+func lineHolding(needle, raw string) func([]byte) bool {
+	if raw == "" {
+		return nil
+	}
+	var words [][]byte
+	for _, w := range rawWords(needle) {
+		words = append(words, []byte(w))
+	}
+	return func(b []byte) bool {
+		for _, w := range words {
+			if !containsFold(b, w) {
+				return false
+			}
+		}
+		return true
+	}
+}
+
+// reading is what a session's reader is given: it tells m of the parts, or
+// of what the user typed alone, until m has its hit.
+func (m *matcher) reading(ctx context.Context, typed bool) func(bool, Part) bool {
+	return func(_ bool, p Part) bool {
 		if typed {
 			q, ok := typedPart(p)
 			if !ok {
@@ -434,11 +483,7 @@ func searchSession(ctx context.Context, s Session, needle string, typed bool) (H
 			p = q
 		}
 		return ctx.Err() == nil && m.add(p)
-	})
-	if err == nil {
-		err = ctx.Err()
 	}
-	return m.hit, m.found, err
 }
 
 // linesFile says whether s.Path is the file its conversation is written in,

@@ -114,19 +114,19 @@ func TestSearchSaidFindsToolCallsAndTheirAnswers(t *testing.T) {
 // beside the new one.
 func TestSaidIndexTakesTheOldOneAway(t *testing.T) {
 	dir := t.TempDir()
-	for _, f := range []string{"said-v1.db", "said-v1.db-wal", "said-v1.db-shm", "said-v2.db", "said-v2.db-wal", "said-v2.db-shm"} {
+	for _, f := range []string{"said-v1.db", "said-v1.db-wal", "said-v1.db-shm", "said-v2.db", "said-v2.db-wal", "said-v2.db-shm", "said-v3.db", "said-v3.db-wal", "said-v3.db-shm"} {
 		if err := os.WriteFile(filepath.Join(dir, f), []byte("old"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	file := filepath.Join(dir, filepath.Base(SaidPath()))
-	x := &saidIndex{where: func() string { return file }, list: func() []saidSession { return nil }}
+	x := &saidIndex{where: func() string { return file }, list: func() []saidSession { return nil }, whole: saidTestWhole}
 	db, err := x.open()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	for _, f := range []string{"said-v1.db", "said-v1.db-wal", "said-v1.db-shm", "said-v2.db", "said-v2.db-wal", "said-v2.db-shm"} {
+	for _, f := range []string{"said-v1.db", "said-v1.db-wal", "said-v1.db-shm", "said-v2.db", "said-v2.db-wal", "said-v2.db-shm", "said-v3.db", "said-v3.db-wal", "said-v3.db-shm"} {
 		if _, err := os.Stat(filepath.Join(dir, f)); !os.IsNotExist(err) {
 			t.Errorf("%s is still there: %v", f, err)
 		}
@@ -192,7 +192,7 @@ func TestReadFindInAToolAnswer(t *testing.T) {
 		sfCall("shell", `{"command":["dig","status.example.org"]}`),
 		sfOutput(strings.Repeat("; <<>> DiG 9.10.6 <<>> noise\r\n", 100)+"status.example.org. 300 IN A 10.0.0.1\r\n"+strings.Repeat("tail\r\n", 50)),
 		cxSaid("assistant", "It resolves."))
-	text, err := SessionText(ss.s, ReadAsk{Find: "example.org 10.0.0.1", MaxChars: 1000}, readHow)
+	text, err := SessionText(saidTestWhole([]*saidSession{&ss})[0], ReadAsk{Find: "example.org 10.0.0.1", MaxChars: 1000}, readHow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +308,7 @@ func TestSearchFindsWordsInsideURLEscapes(t *testing.T) {
 	// a read cut round the words, in a message longer than it has room for
 	long := saidFile(t, dir, "claude", "c2", now,
 		`{"type":"user","message":{"role":"user","content":"`+strings.Repeat("lorem ipsum ", 400)+`the callback is https%3A%2F%2Fapi.example.com%2Fv1%2Flogin `+strings.Repeat("dolor sit ", 400)+`"},"uuid":"u1"}`)
-	text, err := SessionText(long.s, ReadAsk{Find: "api.example.com/v1/login", MaxChars: 1000}, readHow)
+	text, err := SessionText(saidTestWhole([]*saidSession{&long})[0], ReadAsk{Find: "api.example.com/v1/login", MaxChars: 1000}, readHow)
 	if err != nil || !strings.Contains(text, "callback is https://api.example.com/v1/login") {
 		t.Fatalf("read at the escaped words: %v\n%s", err, text)
 	}

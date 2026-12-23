@@ -1,7 +1,7 @@
 package sessions
 
 import (
-	"database/sql"
+	"context"
 	"strings"
 	"time"
 )
@@ -24,13 +24,24 @@ const (
 type saidWritten struct {
 	key, path, sig string
 	upto           int64
-	drop           bool     // what the index holds of it, another magpie's too, goes first
-	chunks         []string // its words, saidChunk of them in one
+	drop           bool       // what the index holds of it, another magpie's too, goes first
+	chunks         []saidRead // its words, saidChunk of them in one
+}
+
+// saidSpan are the lines of a session's file from the byte lo to the one
+// before hi; of no length for a session read whole (saidGrows).
+type saidSpan struct{ lo, hi int64 }
+
+// saidRead are the words of a row of the index, a space after each, and the
+// lines they were read from.
+type saidRead struct {
+	words string
+	at    saidSpan
 }
 
 // saidBatch are the sessions read and not written yet.
 type saidBatch struct {
-	db    *sql.DB
+	db    saidConn
 	wrote func(n int) // told how many sessions a write put in the index
 
 	held  []saidWritten
@@ -44,7 +55,7 @@ func (b *saidBatch) add(w saidWritten) {
 	}
 	b.held = append(b.held, w)
 	for _, c := range w.chunks {
-		b.bytes += len(c)
+		b.bytes += len(c.words)
 	}
 	if b.bytes >= saidBatchBytes || time.Since(b.since) >= saidBatchTime {
 		b.flush()
@@ -75,13 +86,13 @@ func (b *saidBatch) flush() {
 
 // saidWrite puts what was read of the sessions into the index, all of it
 // or none.
-func saidWrite(db *sql.DB, all []saidWritten) error {
-	tx, err := db.Begin()
+func saidWrite(db saidConn, all []saidWritten) error {
+	tx, err := db.BeginTx(context.Background(), nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	insChunk, err := tx.Prepare(`INSERT INTO chunks(key) VALUES(?)`)
+	insChunk, err := tx.Prepare(`INSERT INTO chunks(key, lo, hi) VALUES(?, ?, ?)`)
 	if err != nil {
 		return err
 	}
@@ -104,7 +115,7 @@ func saidWrite(db *sql.DB, all []saidWritten) error {
 			}
 		}
 		for _, c := range w.chunks {
-			r, err := insChunk.Exec(w.key)
+			r, err := insChunk.Exec(w.key, c.at.lo, c.at.hi)
 			if err != nil {
 				return err
 			}
@@ -112,7 +123,7 @@ func saidWrite(db *sql.DB, all []saidWritten) error {
 			if err != nil {
 				return err
 			}
-			if _, err := insSaid.Exec(id, c); err != nil {
+			if _, err := insSaid.Exec(id, c.words); err != nil {
 				return err
 			}
 		}
@@ -128,8 +139,12 @@ func saidWrite(db *sql.DB, all []saidWritten) error {
 type saidWordSet struct {
 	words  map[string]struct{}
 	bytes  int // of the words, a space after each
-	chunks []string
+	chunks []saidRead
+	line   saidSpan // the one being read, its lineAt
+	at     saidSpan // the lines the words gathered were read from
 }
+
+func (s *saidWordSet) lineAt(start, end int64) { s.line = saidSpan{start, end} }
 
 func (s *saidWordSet) put(word []byte, _ saidKind) {
 	if _, ok := s.words[string(word)]; ok {
@@ -153,16 +168,16 @@ func (s *saidWordSet) cut() {
 		b.WriteString(w)
 		b.WriteByte(' ')
 	}
-	s.chunks = append(s.chunks, b.String())
+	s.chunks = append(s.chunks, saidRead{b.String(), s.at})
 	clear(s.words)
 	s.bytes = 0
 }
 
 // take gives the chunks gathered and starts again.
-func (s *saidWordSet) take() []string {
+func (s *saidWordSet) take() []saidRead {
 	s.cut()
 	out := s.chunks
-	s.chunks = nil
+	s.chunks, s.line = nil, saidSpan{}
 	return out
 }
 
@@ -171,6 +186,15 @@ func (s *saidWordSet) text(p Part) {
 	if !indexed(p) {
 		return
 	}
+	// a search reads all the lines of a row that has its words; a part's are
+	// all in one row
+	if s.line.lo > s.at.lo && s.line.hi-s.at.lo > saidRowBytes {
+		s.cut()
+	}
+	if len(s.words) == 0 {
+		s.at.lo = s.line.lo
+	}
+	s.at.hi = s.line.hi
 	saidWords(p.Text, s.put)
 	// and with its URL escapes undone: %2Fapi.example.com is
 	// "2fapi" as written, and api.example.com found it not

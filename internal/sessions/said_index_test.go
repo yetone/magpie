@@ -46,7 +46,7 @@ func TestSaidTerms(t *testing.T) {
 func saidTestIndex(t *testing.T, list func() []saidSession) *saidIndex {
 	t.Helper()
 	file := filepath.Join(t.TempDir(), "said.db")
-	x := &saidIndex{where: func() string { return file }, list: list}
+	x := &saidIndex{where: func() string { return file }, list: list, whole: saidTestWhole}
 	t.Cleanup(func() {
 		x.mu.Lock()
 		run := x.running
@@ -54,9 +54,7 @@ func saidTestIndex(t *testing.T, list func() []saidSession) *saidIndex {
 		if run != nil {
 			<-run
 		}
-		if x.db != nil {
-			x.db.Close()
-		}
+		x.close()
 	})
 	return x
 }
@@ -77,13 +75,28 @@ func saidFile(t *testing.T, dir, agent, id string, last time.Time, lines ...stri
 	return saidOf(t, Session{Agent: agent, ID: id, Path: path, Last: last})
 }
 
+// saidTestWhole is saidWhole, of what a test lists too: no more than where
+// it is.
+func saidTestWhole(list []*saidSession) []Session {
+	var out []Session
+	for _, ss := range list {
+		if len(ss.files) > 0 {
+			out = append(out, saidWhole([]*saidSession{ss})...)
+		} else {
+			out = append(out, Session{Agent: ss.agent, ID: ss.id, Path: ss.path, Last: ss.last})
+		}
+	}
+	return out
+}
+
 func saidOf(t *testing.T, s Session) saidSession {
 	t.Helper()
 	fi, err := os.Stat(s.Path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return saidSession{s: s, size: fi.Size(), sig: fi.ModTime().String(), grow: s.Agent == "claude" || s.Agent == "codex"}
+	return saidSession{key: SessionRef(s), agent: s.Agent, id: s.ID, path: s.Path, last: s.Last,
+		size: fi.Size(), total: fi.Size(), mod: modOf(fi.ModTime()), grow: s.Agent == "claude" || s.Agent == "codex"}
 }
 
 func cxSaid(role, text string) string {
@@ -203,20 +216,20 @@ func TestSearchSaidReadsAGrownFileFromWhereItEnded(t *testing.T) {
 	size := ss.size
 
 	grow := func(text string) {
-		fh, err := os.OpenFile(ss.s.Path, os.O_APPEND|os.O_WRONLY, 0)
+		fh, err := os.OpenFile(ss.path, os.O_APPEND|os.O_WRONLY, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
 		fh.WriteString(text)
 		fh.Close()
 		mu.Lock()
-		list = []saidSession{saidOf(t, ss.s)}
+		list = []saidSession{saidOf(t, Session{Agent: ss.agent, ID: ss.id, Path: ss.path, Last: ss.last})}
 		mu.Unlock()
 		x.stale()
 	}
 	var from []int64
 	scanHook = func(p string, off int64) {
-		if p == ss.s.Path {
+		if p == ss.path {
 			mu.Lock()
 			from = append(from, off)
 			mu.Unlock()
@@ -278,7 +291,7 @@ func TestSearchSaidForgetsGoneAndRewrittenSessions(t *testing.T) {
 	}
 
 	// a session that isn't only added to, changed: read again whole
-	a.sig = "changed"
+	a.total++
 	mu.Lock()
 	list = []saidSession{a}
 	mu.Unlock()
@@ -314,9 +327,9 @@ func TestSaidSessionsListsTheAgentsRead(t *testing.T) {
 	keys := func() map[string]bool {
 		out := map[string]bool{}
 		for _, ss := range saidSessions() {
-			out[ss.s.Agent] = true
-			if ss.size == 0 || ss.sig == "" || !ss.grow {
-				t.Errorf("%s: %+v", ss.s.Agent, ss)
+			out[ss.agent] = true
+			if ss.size == 0 || ss.total != ss.size || ss.mod == 0 || ss.key != ss.agent+":"+ss.id || !ss.grow {
+				t.Errorf("%s: %+v", ss.agent, ss)
 			}
 		}
 		return out
