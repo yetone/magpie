@@ -176,23 +176,41 @@ type Message struct {
 // turn's parallel tool_use blocks split over two of them, answered by one
 // user message (#1275). A builder that closes a turn's calls at the next
 // assistant message would otherwise answer the first calls as interrupted
-// and lose their real results. ms is left as it is.
+// and lose their real results. ms is left as it is, and is what comes back
+// where nothing is joined.
 func joinSplitCalls(ms []Message) []Message {
-	out := make([]Message, 0, len(ms))
-	for _, m := range ms {
-		if n := len(out); n > 0 && m.Role == "assistant" && out[n-1].Role == "assistant" && hasCalls(out[n-1].Parts) {
-			out[n-1].Parts = append(out[n-1].Parts, m.Parts...)
+	at := 1
+	for at < len(ms) && !goesOn(&ms[at-1], &ms[at]) {
+		at++
+	}
+	if at >= len(ms) {
+		return ms
+	}
+	out := append(make([]Message, 0, len(ms)-1), ms[:at]...)
+	own := -1 // the message of out whose parts are its own
+	for i := at; i < len(ms); i++ {
+		n := len(out) - 1
+		if !goesOn(&out[n], &ms[i]) {
+			out = append(out, ms[i])
 			continue
 		}
-		out = append(out, Message{Role: m.Role, Parts: append([]Part(nil), m.Parts...)})
+		if own != n {
+			own, out[n].Parts = n, slices.Clip(out[n].Parts)
+		}
+		out[n].Parts = append(out[n].Parts, ms[i].Parts...)
 	}
 	return out
 }
 
+// goesOn says whether m goes on with before's turn, which made calls.
+func goesOn(before, m *Message) bool {
+	return m.Role == "assistant" && before.Role == "assistant" && hasCalls(before.Parts)
+}
+
 // hasCalls reports whether parts hold a tool call.
 func hasCalls(parts []Part) bool {
-	for _, p := range parts {
-		if p.Kind == ToolCall {
+	for i := range parts {
+		if parts[i].Kind == ToolCall {
 			return true
 		}
 	}

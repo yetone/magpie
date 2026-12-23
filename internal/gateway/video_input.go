@@ -72,7 +72,7 @@ func chatPDFPart(p Part) map[string]any {
 	return map[string]any{
 		"type": "file",
 		"file": map[string]any{
-			"file_data": "data:application/pdf;base64," + p.Data,
+			"file_data": &joinedText{"data:application/pdf;base64,", p.Data},
 		},
 	}
 }
@@ -142,7 +142,7 @@ func chatAudioPart(p Part, shape chatAudioShape) map[string]any {
 	case chatAudioMistral:
 		return map[string]any{"type": "input_audio", "input_audio": p.Data}
 	case chatAudioDashScope:
-		return map[string]any{"type": "input_audio", "input_audio": map[string]any{"data": "data:;base64," + p.Data, "format": audioFormat(p.MediaType)}}
+		return map[string]any{"type": "input_audio", "input_audio": map[string]any{"data": &joinedText{"data:;base64,", p.Data}, "format": audioFormat(p.MediaType)}}
 	}
 	return map[string]any{"type": "input_audio", "input_audio": map[string]any{"data": p.Data, "format": audioFormat(p.MediaType)}}
 }
@@ -256,7 +256,7 @@ func unportableVideo(to provider.Protocol, r *Request) string {
 // chatVideo is a video as Chat's video_url part, the shape the Chat APIs
 // that take video read (DashScope's Qwen, Kimi, Zhipu, OpenRouter, vLLM).
 func chatVideo(p Part) map[string]any {
-	return map[string]any{"type": "video_url", "video_url": map[string]any{"url": dataURL(p)}}
+	return map[string]any{"type": "video_url", "video_url": map[string]any{"url": dataText(p)}}
 }
 
 // videoBlock is a video as a Messages video block, the image block's shape

@@ -118,22 +118,22 @@ func TestDataTextIsDataURL(t *testing.T) {
 func TestRespSlabKeepsItemsApart(t *testing.T) {
 	r := rand.New(rand.NewPCG(5, 1))
 	for _, guess := range []int{0, 1, 40, 1000} {
-		s := &respSlab{itemsLeft: guess, partsLeft: guess}
+		s := &respSlab{items: slab[respItem]{left: guess}, parts: slab[respPart]{left: guess}}
 		var made []*respItem
 		var want []string
 		for i := range 300 {
 			n := r.IntN(5)
 			if i%97 == 0 {
-				n = respSlabMost + 7 // more than an array holds
+				n = slabMost + 7 // more than an array holds
 			}
 			for j := range n {
-				s.part(respPart{typ: "input_text", text: fmt.Sprint(i, "/", j)})
+				s.parts.add(respPart{typ: "input_text", text: fmt.Sprint(i, "/", j)})
 			}
-			parts := s.made()
+			parts := s.parts.made()
 			if (parts == nil) != (n == 0) || len(parts) != n || cap(parts) != n {
 				t.Fatalf("item %d: %d parts of %d, room for %d", i, len(parts), n, cap(parts))
 			}
-			made = append(made, s.item(respItem{kind: respMessage, name: fmt.Sprint("r", i), parts: parts}))
+			made = append(made, s.items.one(respItem{kind: respMessage, name: fmt.Sprint("r", i), parts: parts}))
 			b, _ := json.Marshal(made[i].asMap())
 			want = append(want, string(b))
 		}
@@ -161,8 +161,8 @@ func TestWrittenItemsAreLetGo(t *testing.T) {
 	s, input := newRespSlab(nil)
 	items := make([]*respItem, 5)
 	for i := range items {
-		s.part(respPart{typ: "input_text", text: "said"})
-		items[i] = s.item(respItem{kind: respMessage, name: "user", parts: s.made()})
+		s.parts.add(respPart{typ: "input_text", text: "said"})
+		items[i] = s.items.one(respItem{kind: respMessage, name: "user", parts: s.parts.made()})
 		input = append(input, items[i])
 	}
 	parts := items[2].parts

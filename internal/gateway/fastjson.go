@@ -2467,7 +2467,7 @@ func marshalBody(out map[string]any, spent string) ([]byte, error) {
 				return nil, err
 			}
 			if k == spent {
-				if it, ok := list.Index(j).Interface().(*respItem); ok {
+				if it, ok := list.Index(j).Interface().(bodyItem); ok {
 					it.spend()
 				}
 				list.Index(j).SetZero()
@@ -2573,7 +2573,7 @@ func jsonSize(v any) (int, bool) {
 			n += m
 		}
 		return n, true
-	case *respItem:
+	case bodyItem:
 		return v.size()
 	case *joinedText:
 		return v.size(), true
@@ -2671,7 +2671,7 @@ func appendJSONValue(dst []byte, v any) ([]byte, error) {
 			}
 		}
 		return append(dst, ']'), nil
-	case *respItem:
+	case bodyItem:
 		return v.appendTo(dst)
 	case *joinedText:
 		return v.appendTo(dst), nil

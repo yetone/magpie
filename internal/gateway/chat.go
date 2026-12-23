@@ -671,7 +671,7 @@ func imagePart(u string) Part {
 // the client asked for: Chat takes low, high and auto as they are, and
 // Responses' original, which Chat lacks, is high, the closest it has.
 func chatImage(p Part) map[string]any {
-	u := map[string]any{"url": dataURL(p)}
+	u := map[string]any{"url": dataText(p)}
 	if d := chatDetail(p.Detail); d != "" {
 		u["detail"] = d
 	}
@@ -788,61 +788,13 @@ func kimiOfficialHost(host string) bool {
 	}
 }
 
-// joinTexts joins text parts once, at their joined size: a long turn
-// is many parts, and a Builder grown part by part copied the turn
-// several times over on every request
-// apartPart stands between two user messages buildChat sends as one: a
-// blank line, written as it is into a string (joinTexts, which copies
-// each text once) and put before the next text in a list of parts
-// (withoutApartParts).
-func apartPart() map[string]any {
-	return map[string]any{"type": "text", "text": "\n\n", apartKey: true}
-}
-
-const apartKey = "\x00apart"
-
-// withoutApartParts is content with each apartPart's blank line at the
-// start of the text part after it, and left out where none follows.
-func withoutApartParts(content []map[string]any) []map[string]any {
-	if !slices.ContainsFunc(content, func(c map[string]any) bool { return c[apartKey] != nil }) {
-		return content
-	}
-	out := make([]map[string]any, 0, len(content))
-	for i, c := range content {
-		if c[apartKey] == nil {
-			out = append(out, c)
-			continue
-		}
-		if i+1 < len(content) && content[i+1]["type"] == "text" {
-			if t, ok := content[i+1]["text"].(string); ok {
-				content[i+1]["text"] = "\n\n" + t
-			}
-		}
-	}
-	return out
-}
-
-func joinTexts(content []map[string]any) string {
-	if len(content) == 1 {
-		return content[0]["text"].(string)
-	}
-	n := 0
-	for _, c := range content {
-		n += len(c["text"].(string))
-	}
-	var b strings.Builder
-	b.Grow(n)
-	for _, c := range content {
-		b.WriteString(c["text"].(string))
-	}
-	return b.String()
-}
-
 func buildChat(r *Request, model, host string, rejectTemp bool) []byte {
 	r = responseInstructions(r)
-	var msgs []map[string]any
+	turns := joinSplitCalls(r.Messages)
+	slab, msgs := newChatSlab(turns)
+	say := func(m chatItem) { msgs = append(msgs, slab.msgs.one(m)) }
 	if r.System != "" {
-		msgs = append(msgs, map[string]any{"role": "system", "content": r.System})
+		say(chatItem{role: "system", text: r.System})
 	}
 	replay, wants := chatReplaysReasoning(host, model) || r.replayReasoning, chatWantsReasoning(host, model)
 	// MiniMax's own Chat API gives a model's thinking in the text, between
@@ -860,9 +812,12 @@ func buildChat(r *Request, model, host string, rejectTemp bool) []byte {
 	// the model in a user message after the tool messages, as the start of
 	// the user's own message when one comes next: some models' chat
 	// templates turn away two user messages in a row.
-	names := map[string]string{}
-	var seen []map[string]any
-	seeLater := func(p Part) {
+	var names map[string]string
+	if slab.shown {
+		names = map[string]string{}
+	}
+	var seen []itemPart
+	seeLater := func(p *Part) {
 		if len(p.Images) == 0 {
 			return
 		}
@@ -872,72 +827,69 @@ func buildChat(r *Request, model, host string, rejectTemp bool) []byte {
 		} else if p.Name != "" {
 			of = p.Name + " (" + of + ")"
 		}
-		seen = append(seen, map[string]any{"type": "text", "text": "[From the result of " + of + ":]"})
+		seen = append(seen, itemPart{text: "[From the result of " + of + ":]"})
 		for _, im := range p.Images {
-			seen = append(seen, chatImage(im))
+			seen = append(seen, itemPart{media: chatImage(im)})
 		}
 	}
 	showSeen := func() {
 		if len(seen) > 0 {
-			msgs = append(msgs, map[string]any{"role": "user", "content": seen})
+			say(chatItem{role: "user", parts: seen})
 			seen = nil
 		}
 	}
-	turns := joinSplitCalls(r.Messages)
 	// afterTool: the last message sent is a tool result, with no message
 	// of the user's after it
 	afterTool := false
-	for i, m := range turns {
+	var content []itemPart // of the turn being read, one array for them all
+	for i := range turns {
+		m := &turns[i]
 		if m.Role == "assistant" {
 			showSeen()
-			am := map[string]any{"role": "assistant"}
-			var calls []map[string]any
+			am := chatItem{role: "assistant"}
 			var think string
 			signed := false
-			for _, p := range m.Parts {
-				if p.Kind == ToolCall && p.Signature != "" {
+			for j := range m.Parts {
+				if p := &m.Parts[j]; p.Kind == ToolCall && p.Signature != "" {
 					signed = true
 				}
 			}
-			for _, p := range m.Parts {
-				switch p.Kind {
+			for j := range m.Parts {
+				switch p := &m.Parts[j]; p.Kind {
 				case ToolCall:
 					id := p.ID
 					if id == "" {
 						id = "call_" + newID()
 					}
-					names[id] = p.Name
+					if names != nil {
+						names[id] = p.Name
+					}
 					// an id longer than the 64 characters an upstream
 					// behind OpenAI's schema takes (another provider's:
 					// Cursor's call-<uuid>-<n>__fc_<uuid>_0 is 87, #6941)
 					// goes as provider.BoundCallID has it, as the result
 					// answering it does below: the same id the same way
 					// every turn, so the pair still matches
-					call := map[string]any{"id": provider.BoundCallID(id), "type": "function",
-						"function": map[string]any{"name": p.Name, "arguments": argsString(p)}}
+					call := itemCall{id: provider.BoundCallID(id), name: p.Name, args: bytesStr(argsOf(*p))}
 					if sig := p.Signature; sig != "" && (gemini || r.signer != "" && signerOf(sig) == r.signer) {
 						// Gemini's, or a relay's that gave it there
-						call["extra_content"] = googleExtra(sig)
+						call.extra = googleExtra(sig)
 					} else if gemini && !signed {
 						// a later call of a signed step goes without:
 						// Gemini signs the first
-						call["extra_content"] = googleExtra(skipSignature)
+						call.extra = googleExtra(skipSignature)
 					}
-					calls = append(calls, call)
+					slab.calls.add(call)
 				case Thinking:
 					think += p.Text
 				}
 			}
-			t := text(m.Parts)
+			am.calls = slab.calls.made()
+			am.text = textIn(m.Parts)
 			if think != "" && inlineThink && !(r.Resume && i == len(r.Messages)-1) {
-				t = "<think>" + think + "</think>\n\n" + t
+				am.text = "<think>" + think + "</think>\n\n" + am.text
 			}
-			if t != "" || len(calls) == 0 {
-				am["content"] = t
-			}
-			if len(calls) > 0 {
-				am["tool_calls"] = calls
-			}
+			am.silent = am.text == "" && len(am.calls) > 0
 			// a reply cut short and sent back to go on from (Resume) is marked
 			// with the upstream's own prefill mode — DeepSeek's prefix, Kimi's
 			// partial (continuation.go; an upstream without one is never asked
@@ -945,50 +897,30 @@ func buildChat(r *Request, model, host string, rejectTemp bool) []byte {
 			// reads reasoning_content back, so the going on picks the thought
 			// up where it was cut
 			if r.Resume && i == len(turns)-1 {
-				mode := chatPrefill(host, model)
-				switch mode {
-				case "prefix":
-					am["prefix"] = true
-				case "partial":
-					am["partial"] = true
-				}
-				if think != "" && mode != "" {
-					am["reasoning_content"] = think
+				am.prefill = chatPrefill(host, model)
+				if am.prefill != "" {
+					am.reasoning = think
 				}
 			} else if think != "" && replay {
-				am["reasoning_content"] = think
-			} else if wants && (len(calls) > 0 || afterTool) {
+				am.reasoning = think
+			} else if wants && (len(am.calls) > 0 || afterTool) {
 				// a tool call with no thinking (another model's turn), or a
 				// reply to a tool result with none, which DeepSeek turns the
 				// whole request away for (#1462, #1822)
-				am["reasoning_content"] = noReasoning
+				am.reasoning = noReasoning
 			}
 			afterTool = false
-			msgs = append(msgs, am)
+			say(am)
 			continue
 		}
-		var content []map[string]any
+		clear(content)
+		content = content[:0]
 		plain := true
-		flush := func() {
-			if len(content) == 0 {
-				return
-			}
-			if len(seen) > 0 {
-				content, plain = append(seen, content...), false
-				seen = nil
-			}
-			if plain {
-				msgs = append(msgs, map[string]any{"role": "user", "content": joinTexts(content)})
-			} else {
-				msgs = append(msgs, map[string]any{"role": "user", "content": withoutApartParts(content)})
-			}
-			content, plain = nil, true
-		}
 		// A turn's tool results all go ahead of its own text and images: a
 		// tool message must immediately follow the assistant message whose
 		// tool_calls it answers — a strict upstream (Kimi) refuses the
 		// request otherwise, 400 "tool_call_id is not found".
-		var tools []map[string]any
+		results := 0
 		needApart, emptyText := false, false
 		addText := func(text string) {
 			if text == "" {
@@ -1001,12 +933,13 @@ func buildChat(r *Request, model, host string, rejectTemp bool) []byte {
 				// two messages are apart, or the string runs one into
 				// the next (a compaction's summary into the user's
 				// newest message)
-				content = append(content, apartPart())
+				content = append(content, itemPart{text: "\n\n", apart: true})
 			}
 			needApart = false
-			content = append(content, map[string]any{"type": "text", "text": text})
+			content = append(content, itemPart{text: text})
 		}
-		for _, p := range m.Parts {
+		for j := range m.Parts {
+			p := &m.Parts[j]
 			if p.starts && len(content) > 0 {
 				needApart = true
 			}
@@ -1014,28 +947,28 @@ func buildChat(r *Request, model, host string, rejectTemp bool) []byte {
 			case Text:
 				addText(p.Text)
 			case File:
-				if isVideo(p) && !r.videoOff {
+				if isVideo(*p) && !r.videoOff {
 					plain, needApart = false, false
-					content = append(content, chatVideo(p))
+					content = append(content, itemPart{media: chatVideo(*p)})
 					break
 				}
-				if r.audioOn && isAudio(p) && p.Data != "" && m.Role == "user" {
+				if r.audioOn && isAudio(*p) && p.Data != "" && m.Role == "user" {
 					plain, needApart = false, false
-					content = append(content, chatAudioPart(p, r.chatAudio))
+					content = append(content, itemPart{media: chatAudioPart(*p, r.chatAudio)})
 					break
 				}
-				if r.pdfOn && isPDF(p) && p.Data != "" && m.Role == "user" {
+				if r.pdfOn && isPDF(*p) && p.Data != "" && m.Role == "user" {
 					plain, needApart = false, false
-					content = append(content, chatPDFPart(p))
+					content = append(content, itemPart{media: chatPDFPart(*p)})
 					break
 				}
 				// told of, not carried: Chat upstreams' file support is
 				// uneven, and a 400 here loses the whole turn (#934) — the
 				// Responses and Messages tongues carry it whole (#5452)
-				addText(attachmentText(p))
+				addText(attachmentText(*p))
 			case Image:
 				plain, needApart = false, false
-				content = append(content, chatImage(p))
+				content = append(content, itemPart{media: chatImage(*p)})
 			case ToolResult:
 				out := p.Text
 				if n := len(p.Images); n > 0 {
@@ -1051,27 +984,30 @@ func buildChat(r *Request, model, host string, rejectTemp bool) []byte {
 				if p.IsError && failedAsText[host] {
 					out = "Error: " + out
 				}
-				tool := map[string]any{"role": "tool", "tool_call_id": provider.BoundCallID(p.CallID), "content": out}
-				if p.IsError && host == "cursor" {
+				// the turn's own text and images are sent after its last part
+				say(chatItem{role: "tool", callID: provider.BoundCallID(p.CallID), text: out,
 					// Cursor's plugin reads it, as the built-in told Cursor
 					// isError; another chat upstream has no such field
-					tool["is_error"] = true
-				}
-				tools = append(tools, tool)
+					failed: p.IsError && host == "cursor"})
+				results++
 				seeLater(p)
 			}
 		}
-		if len(content) == 0 && len(tools) == 0 && len(seen) == 0 && emptyText {
-			content = append(content, map[string]any{"type": "text", "text": ""})
+		if len(content) == 0 && results == 0 && len(seen) == 0 && emptyText {
+			content = append(content, itemPart{})
 		}
-		msgs = append(msgs, tools...)
-		afterTool = len(tools) > 0 && len(content) == 0 && len(seen) == 0
-		flush()
+		afterTool = results > 0 && len(content) == 0 && len(seen) == 0
+		switch {
+		case len(content) == 0:
+		case plain && len(seen) == 0:
+			say(chatItem{role: "user", text: joinTexts(content)})
+		default:
+			say(chatItem{role: "user", parts: itemParts(seen, content)})
+			seen = nil
+		}
 	}
 	showSeen()
-	msgs, _ = withoutSilentAssistants(msgs)
-	msgs = pairToolMessages(msgs)
-	out := map[string]any{"model": model, "messages": msgs, "stream": r.Stream}
+	out := map[string]any{"model": model, "messages": mendedChat(msgs), "stream": r.Stream}
 	if r.CacheKey != "" {
 		out["prompt_cache_key"] = r.CacheKey
 	}

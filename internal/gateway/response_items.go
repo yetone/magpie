@@ -15,6 +15,13 @@ type respItem struct {
 	parts  []respPart // a message's, or a result's of text and images
 }
 
+// bodyItem is an item of a body's list that writes itself (marshalBody).
+type bodyItem interface {
+	size() (int, bool)
+	appendTo(dst []byte) ([]byte, error)
+	spend()
+}
+
 type respKind uint8
 
 const (
@@ -131,14 +138,10 @@ func appendRespParts(dst []byte, parts []respPart) (_ []byte, err error) {
 	return append(dst, ']'), nil
 }
 
-// respSlab makes a conversation's items and their parts, 64 to an array:
-// an array of its own for each was an allocation a turn.
+// respSlab makes a conversation's items and their parts.
 type respSlab struct {
-	items []respItem
-	parts []respPart
-	open  int // where the parts of the item being made start
-	// how many are still to be made, for the next array's size
-	itemsLeft, partsLeft int
+	items slab[respItem]
+	parts slab[respPart]
 }
 
 // newRespSlab is one for the messages ms, and the input for their items: a
@@ -151,54 +154,20 @@ func newRespSlab(ms []Message) (*respSlab, []any) {
 		for j := range ms[i].Parts {
 			switch p := &ms[i].Parts[j]; p.Kind {
 			case ToolCall:
-				s.itemsLeft++
+				s.items.left++
 			case ToolResult:
-				s.itemsLeft++
+				s.items.left++
 				if len(p.Images) > 0 {
-					s.partsLeft += 1 + len(p.Images)
+					s.parts.left += 1 + len(p.Images)
 				}
 			default:
 				said = 1
-				s.partsLeft++
+				s.parts.left++
 			}
 		}
-		s.itemsLeft += said
+		s.items.left += said
 	}
-	return s, make([]any, 0, s.itemsLeft)
-}
-
-// respSlabMost is the most items, or parts, of one array (~5 KB).
-const respSlabMost = 64
-
-func (s *respSlab) item(it respItem) *respItem {
-	if len(s.items) == cap(s.items) {
-		s.items = make([]respItem, 0, min(respSlabMost, max(s.itemsLeft, 1)))
-	}
-	s.items = append(s.items, it)
-	s.itemsLeft--
-	return &s.items[len(s.items)-1]
-}
-
-// part adds p to the item being made.
-func (s *respSlab) part(p respPart) {
-	if len(s.parts) == cap(s.parts) {
-		made := s.parts[s.open:]
-		s.parts = append(make([]respPart, 0, len(made)+min(respSlabMost, max(s.partsLeft, 1))), made...)
-		s.open = 0
-	}
-	s.parts = append(s.parts, p)
-	s.partsLeft--
-}
-
-// made is the parts added since it was last called, nil for none: an item's
-// own, capped at their end.
-func (s *respSlab) made() []respPart {
-	if s.open == len(s.parts) {
-		return nil
-	}
-	ps := s.parts[s.open:len(s.parts):len(s.parts)]
-	s.open = len(s.parts)
-	return ps
+	return s, make([]any, 0, s.items.left)
 }
 
 // spend lets go of what the item holds, once it is written (marshalBody):

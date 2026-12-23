@@ -2008,12 +2008,12 @@ func buildResponses(r *Request, model, host string, rejectTemp bool) []byte {
 	for i := range ms {
 		m := &ms[i]
 		flushMsg := func() {
-			content := slab.made()
+			content := slab.parts.made()
 			if content == nil {
 				return
 			}
 			flushLoaded()
-			input = append(input, slab.item(respItem{kind: respMessage, name: m.Role, parts: content}))
+			input = append(input, slab.items.one(respItem{kind: respMessage, name: m.Role, parts: content}))
 		}
 		for _, p := range m.Parts {
 			switch p.Kind {
@@ -2025,17 +2025,17 @@ func buildResponses(r *Request, model, host string, rejectTemp bool) []byte {
 				if m.Role == "assistant" {
 					t = "output_text"
 				}
-				slab.part(respPart{typ: t, text: p.Text})
+				slab.parts.add(respPart{typ: t, text: p.Text})
 			case File:
 				if r.audioOn && isAudio(p) && p.Data != "" && m.Role == "user" {
 					// a sound, to a Codex account's model that hears
 					// one, in the shape Codex sends it (codex_audio.go)
-					slab.part(respPart{media: map[string]any{"type": "input_audio", "audio_url": dataText(p)}})
+					slab.parts.add(respPart{media: map[string]any{"type": "input_audio", "audio_url": dataText(p)}})
 				} else if m.Role != "assistant" && p.MediaType == "application/pdf" && p.Data != "" {
 					// the file itself, in Responses' own tongue (#5452):
 					// file_data goes with a filename, and a PDF is the
 					// file every Responses model reads
-					slab.part(respPart{media: map[string]any{"type": "input_file", "filename": "document.pdf", "file_data": dataText(p)}})
+					slab.parts.add(respPart{media: map[string]any{"type": "input_file", "filename": "document.pdf", "file_data": dataText(p)}})
 				} else {
 					// a file only referenced (a Gemini fileUri, another
 					// host's file id) is told of: Responses' file_id is
@@ -2044,11 +2044,11 @@ func buildResponses(r *Request, model, host string, rejectTemp bool) []byte {
 					if m.Role == "assistant" {
 						t = "output_text"
 					}
-					slab.part(respPart{typ: t, text: attachmentText(p)})
+					slab.parts.add(respPart{typ: t, text: attachmentText(p)})
 				}
 			case Image:
 				if m.Role != "assistant" {
-					slab.part(respPart{media: map[string]any{"type": "input_image", "detail": responsesDetail(p.Detail), "image_url": dataText(p)}})
+					slab.parts.add(respPart{media: map[string]any{"type": "input_image", "detail": responsesDetail(p.Detail), "image_url": dataText(p)}})
 				}
 			case Thinking:
 				if !replay && sealedReasoning(p) {
@@ -2071,7 +2071,7 @@ func buildResponses(r *Request, model, host string, rejectTemp bool) []byte {
 					id = "call_" + newID()
 				}
 				// the arguments are read where the request holds them
-				input = append(input, slab.item(respItem{kind: respCall, name: p.Name, callID: id, text: bytesStr(argsOf(p))}))
+				input = append(input, slab.items.one(respItem{kind: respCall, name: p.Name, callID: id, text: bytesStr(argsOf(p))}))
 			case ToolResult:
 				flushMsg()
 				if p.Standalone != nil {
@@ -2082,14 +2082,14 @@ func buildResponses(r *Request, model, host string, rejectTemp bool) []byte {
 				if len(p.Images) > 0 {
 					// an output can be a list of text and images
 					if strings.TrimSpace(p.Text) != "" {
-						slab.part(respPart{typ: "input_text", text: p.Text})
+						slab.parts.add(respPart{typ: "input_text", text: p.Text})
 					}
 					for _, im := range p.Images {
-						slab.part(respPart{media: map[string]any{"type": "input_image", "detail": responsesDetail(im.Detail), "image_url": dataText(im)}})
+						slab.parts.add(respPart{media: map[string]any{"type": "input_image", "detail": responsesDetail(im.Detail), "image_url": dataText(im)}})
 					}
-					out.parts = slab.made()
+					out.parts = slab.parts.made()
 				}
-				input = append(input, slab.item(out))
+				input = append(input, slab.items.one(out))
 				for _, name := range p.Loads {
 					if t, ok := deferred[name]; ok && !placed[name] {
 						placed[name] = true
