@@ -85,6 +85,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator(".row.provider", { hasText: name }).click();
         await editor.locator(".ehead b", { hasText: name }).waitFor();
         await editor.locator(".mchips .mchip").first().waitFor();
+        // the picks are listed alone till the others are asked for; once
+        // they were, the provider's editor lists them again
+        const rest = editor.locator(".mchips .mchips-rest");
+        if (name === "Claude Relay" && await rest.count()) await rest.click();
       };
       const picks = () => editor.locator(".mchips .mchip.on").evaluateAll((cs) => cs.map((c) => c.textContent).sort());
       const button = (name) => editor.locator(".mfoot").getByRole("button", { name, exact: true });
