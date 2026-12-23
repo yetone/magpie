@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/dirent"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -115,7 +116,7 @@ func TestListGrownCases(t *testing.T) {
 				w.turn(f)
 				w.save(f)
 			}
-			return func() { os.Remove(f.path) }
+			return func() { w.remove(f.path) }
 		}},
 		{"a branch whose first session was named", func(w *statsWorld) func() {
 			f := w.of(false, 3)
@@ -139,7 +140,7 @@ func TestListGrownCases(t *testing.T) {
 			twin := *f
 			twin.path = filepath.Join(w.claude, "projects", "-a", f.id+".jsonl")
 			w.save(&twin)
-			return func() { os.Remove(twin.path) }
+			return func() { w.remove(twin.path) }
 		}},
 		{"a copy that went on", func(w *statsWorld) func() {
 			f := w.of(false, 3)
@@ -160,14 +161,14 @@ func TestListGrownCases(t *testing.T) {
 			g := w.fork(f)
 			g.lines = g.lines[:len(f.lines)]
 			w.save(g)
-			return func() { os.Remove(f.path) }
+			return func() { w.remove(f.path) }
 		}},
 		{"the copy gone", func(w *statsWorld) func() {
 			f := w.of(false, 3)
 			g := w.fork(f)
 			g.lines = g.lines[:len(f.lines)]
 			w.save(g)
-			return func() { os.Remove(g.path) }
+			return func() { w.remove(g.path) }
 		}},
 		{"a thread named by its parent", func(w *statsWorld) func() {
 			f := w.of(true, 2)
@@ -181,7 +182,7 @@ func TestListGrownCases(t *testing.T) {
 			h := w.begin(true, g)
 			w.save(g)
 			w.save(h)
-			return func() { os.Remove(g.path) }
+			return func() { w.remove(g.path) }
 		}},
 		{"the last active cut to before the rest", func(w *statsWorld) func() {
 			f := w.begin(false, nil)
@@ -217,7 +218,7 @@ func TestListGrownCases(t *testing.T) {
 				w.save(twins[4])
 				w.save(twins[1])
 				w.save(twins[2])
-				os.Remove(twins[3].path)
+				w.remove(twins[3].path)
 				// by when its file changed, not its key
 				twins[5].at = twins[5].at.Add(time.Hour)
 				w.save(twins[5])
@@ -230,7 +231,7 @@ func TestListGrownCases(t *testing.T) {
 			}
 			return func() {
 				for _, f := range fs {
-					os.Remove(f.path)
+					w.remove(f.path)
 				}
 			}
 		}},
@@ -323,6 +324,7 @@ func treesAsWere(t *testing.T, dirs ...string) func() {
 		for path := range now {
 			if _, ok := before[path]; !ok {
 				os.Remove(path)
+				dirent.Changed(filepath.Dir(path))
 			}
 		}
 		for path, f := range before {
@@ -335,6 +337,7 @@ func treesAsWere(t *testing.T, dirs ...string) func() {
 			if err := os.Chtimes(path, f.at, f.at); err != nil {
 				t.Fatal(err)
 			}
+			dirent.Changed(filepath.Dir(path))
 		}
 	}
 }
@@ -402,7 +405,7 @@ func TestListGrownAntigravityGone(t *testing.T) {
 	} else if one.sum() < was.sum() {
 		gone, left, was = b, "antigravity:"+first, one
 	}
-	os.Remove(gone)
+	w.remove(gone)
 	out, _, d = listedNow(All)
 	if d != "" {
 		t.Fatal(d)
@@ -458,24 +461,24 @@ func TestListGrownAtItsLimit(t *testing.T) {
 	next("one begun after the last", true)
 	write(g, w.now.Add(2*time.Second))
 	next("one left out went on", true)
-	os.Remove(g.path)
+	w.remove(g.path)
 	next("one listed gone", false)
 	h := w.begin(false, nil)
 	h.lines, h.last = nil, ""
 	write(h, w.now.Add(3*time.Second))
 	next("one more begun", true)
-	os.Remove(h.path)
+	w.remove(h.path)
 	g.lines, g.last = nil, ""
 	write(g, w.now.Add(-900*24*time.Hour))
 	next("one listed gone, and one written to after the last", false)
-	os.Remove(g.path)
+	w.remove(g.path)
 	for _, f := range fs[:3] {
-		os.Remove(f.path)
+		w.remove(f.path)
 	}
 	if out := next("all listed now", false); len(out) != limit {
 		t.Fatalf("%d rows, want %d", len(out), limit)
 	}
-	os.Remove(f.path)
+	w.remove(f.path)
 	if out := next("fewer than its limit", false); len(out) != limit-1 {
 		t.Fatalf("%d rows, want %d", len(out), limit-1)
 	}
@@ -573,7 +576,7 @@ func TestListGrownKeepsCallersRows(t *testing.T) {
 	f.at = w.now
 	w.turn(f)
 	w.save(f)
-	os.Remove(fs[2].path)
+	w.remove(fs[2].path)
 	if _, followed, d := listedNow(All); d != "" || !followed {
 		t.Fatalf("followed %v: %s", followed, d)
 	}

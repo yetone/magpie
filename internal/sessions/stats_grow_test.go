@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/dirent"
 )
 
 // statsWorld is session files a test changes as agents do: written to,
@@ -44,6 +46,13 @@ func (w *statsWorld) id() string {
 
 func (w *statsWorld) save(f *statsFile) {
 	w.t.Helper()
+	made := []string{filepath.Dir(f.path)}
+	for d := made[0]; ; made = append(made, d) {
+		if _, err := os.Stat(d); err == nil {
+			break
+		}
+		d = filepath.Dir(d)
+	}
 	if err := os.MkdirAll(filepath.Dir(f.path), 0o755); err != nil {
 		w.t.Fatal(err)
 	}
@@ -54,6 +63,16 @@ func (w *statsWorld) save(f *statsFile) {
 	if err := os.Chtimes(f.path, f.at, f.at); err != nil {
 		w.t.Fatal(err)
 	}
+	dirent.Changed(made...)
+}
+
+// remove removes a file and says so (dirent.Changed), as save does of what
+// it writes: these tests are about what follows from a change, and the
+// system's word of one can come late on a busy machine. internal/dirent's
+// tests hold the watch to hearing it.
+func (w *statsWorld) remove(path string) {
+	os.Remove(path)
+	dirent.Changed(filepath.Dir(path))
 }
 
 func (w *statsWorld) step(f *statsFile) time.Time {
@@ -208,17 +227,17 @@ func (w *statsWorld) change() string {
 		return "folder"
 	case n < 19 && len(f.subs) > 0 && w.r.IntN(2) == 0:
 		j := w.r.IntN(len(f.subs))
-		os.Remove(f.subs[j].path)
+		w.remove(f.subs[j].path)
 		f.subs = append(f.subs[:j], f.subs[j+1:]...)
 		return "remove subagent"
 	case n < 19 && len(w.main) > 6:
 		if j := slices.Index(w.main, w.forkedOne()); j >= 0 {
 			i, f = j, w.main[j]
 		}
-		os.Remove(f.path)
+		w.remove(f.path)
 		if w.r.IntN(2) == 0 {
 			for _, g := range f.subs {
-				os.Remove(g.path)
+				w.remove(g.path)
 			}
 		}
 		w.main = append(w.main[:i], w.main[i+1:]...)
@@ -420,7 +439,7 @@ func TestStatsGrownCases(t *testing.T) {
 				w.turn(f)
 				w.save(f)
 			}
-			return func() { os.Remove(f.path) }
+			return func() { w.remove(f.path) }
 		}, 0},
 		{"a copy kept in another session", func(w *statsWorld) func() {
 			f := w.of(false, 2)
@@ -445,7 +464,7 @@ func TestStatsGrownCases(t *testing.T) {
 			g.at = w.now // on a day its session has nothing on
 			w.turn(g)
 			w.save(g)
-			return func() { os.Remove(f.path) }
+			return func() { w.remove(f.path) }
 		}, 0},
 		{"a thread named again", func(w *statsWorld) func() {
 			f := w.of(true, 2)
@@ -460,7 +479,7 @@ func TestStatsGrownCases(t *testing.T) {
 			h := w.begin(true, g)
 			w.save(g)
 			w.save(h)
-			return func() { os.Remove(g.path) }
+			return func() { w.remove(g.path) }
 		}, 0},
 		{"a day gone from a file", func(w *statsWorld) func() {
 			f := w.begin(false, nil)
@@ -480,7 +499,7 @@ func TestStatsGrownCases(t *testing.T) {
 			f.lines, f.last, f.at = nil, "", w.now.Add(-200*24*time.Hour)
 			w.turn(f)
 			w.save(f)
-			return func() { os.Remove(f.path) }
+			return func() { w.remove(f.path) }
 		}, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
