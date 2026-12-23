@@ -2174,18 +2174,39 @@
     });
   }
   function askDesktopTier(tier) {
-    if (desktopAsk) return desktopAsk.p;
+    var tierLabel = tier === "full" ? t("Full tier") : tier === "app" ? t("App tier") : t("Default tier");
+    return askDesktop("tier", {
+      q: t("Grant “{name}” {tier} desktop access?", { name: C.title || "", tier: tierLabel }),
+      more: tier === "full" && el("div", "dwarn", [t("Full computer access lets this artifact read/write any file and run commands on this computer.")]),
+      no: t("Don't allow"), yes: t("Allow"), declined: "viewer declined desktop tier upgrade",
+      then: function () { return setDesktopTier(tier); }
+    });
+  }
+  // a window of its own on the viewer's desktop, away from this bar that
+  // says whose page it is: the viewer says yes to the first one
+  function askDesktopInstall(args) {
+    return desktopAPI("install", "state").then(function (j) {
+      var go = function () { return desktopAPI("install", "request", args); };
+      if (j && j.ok && j.value === "installed") return go();
+      return askDesktop("install", {
+        q: t("Install “{name}”?", { name: C.title || "" }),
+        more: el("div", "size", [t("It opens in its own window, always at its newest version.")]),
+        no: t("Cancel"), yes: t("Install"), declined: "viewer declined to install", then: go
+      });
+    });
+  }
+  // one question at a time; asked again while it is up, the same answer
+  function askDesktop(kind, o) {
+    if (desktopAsk) return desktopAsk.kind === kind ? desktopAsk.p : Promise.resolve({ ok: false, error: { code: "EBUSY", message: "the viewer is being asked something else" } });
     var node = el("div", "pop save");
     node.setAttribute("role", "alertdialog");
-    var tierLabel = tier === "full" ? t("Full tier") : tier === "app" ? t("App tier") : t("Default tier");
-    var q = el("div", "ask", [t("Grant “{name}” {tier} desktop access?", { name: C.title || "", tier: tierLabel })]);
-    node.appendChild(q);
-    if (tier === "full") node.appendChild(el("div", "dwarn", [t("Full computer access lets this artifact read/write any file and run commands on this computer.")]));
-    var no = button(t("Don't allow")), yes = button(t("Allow"), "primary");
+    node.appendChild(el("div", "ask", [o.q]));
+    if (o.more) node.appendChild(o.more);
+    var no = button(o.no), yes = button(o.yes, "primary");
     node.appendChild(el("div", "acts", [no, yes]));
     yes.disabled = no.disabled = true;
     var arm = setTimeout(function () { yes.disabled = no.disabled = false; }, ARM);
-    var mine = { node: node };
+    var mine = { node: node, kind: kind };
     mine.p = new Promise(function (res) {
       mine.done = function (ok) {
         if (desktopAsk !== mine) return;
@@ -2193,8 +2214,8 @@
         clearTimeout(arm);
         node.classList.remove("in");
         setTimeout(function () { node.remove(); }, 120);
-        if (!ok) return res({ ok: false, error: { code: "EPERM", message: "viewer declined desktop tier upgrade" } });
-        setDesktopTier(tier).then(res, function (e) { res({ ok: false, error: { code: "EIO", message: e.message } }); });
+        if (!ok) return res({ ok: false, error: { code: "EPERM", message: o.declined } });
+        o.then().then(res, function (e) { res({ ok: false, error: { code: "EIO", message: e.message } }); });
       };
     });
     desktopAsk = mine;
@@ -2223,7 +2244,7 @@
       askDesktopTier(want).then(done);
       return;
     }
-    desktopAPI(d.module, d.method, args).then(done, function (e) { done({ ok: false, error: { code: "EIO", message: e.message } }); });
+    (d.module === "install" && d.method === "request" ? askDesktopInstall(args) : desktopAPI(d.module, d.method, args)).then(done, function (e) { done({ ok: false, error: { code: "EIO", message: e.message } }); });
   }
 
   // the page's Permissions: what the viewer decided for this artifact,

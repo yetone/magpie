@@ -260,6 +260,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           if (b.module === "fs" && b.method === "readFile") return sendJSON(200, { ok: true, value: srvState.desktopFiles[b.args[0]] || "" });
           if (b.module === "window" && b.method === "setBounds") return sendJSON(200, { ok: true, value: b.args[0] });
           if (b.module === "window" && b.method === "setDraggableRegions") { srvState.dragRegions = b.args[0] || []; return sendJSON(200, { ok: true, value: true }); }
+          if (b.module === "install") {
+            if (b.method === "request") srvState.installed = true;
+            return sendJSON(200, { ok: true, value: srvState.installed ? "installed" : "available" });
+          }
           if (b.module === "childProcess" && b.method === "exec") {
             if (srvState.desktopTier !== "full") return sendJSON(403, { ok: false, error: { code: "EPERM", message: "Full Computer Access required" } });
             return sendJSON(200, { ok: true, value: { stdout: "granted\n", stderr: "", code: 0 } });
@@ -394,6 +398,29 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await page.locator(".pop.save").count(), 0, what + " asked");
     }
     assert.deepEqual(srvState.desktopCalls.filter((c) => c.tier || c.method === "setTier"), [], "nothing the page sent carried a tier");
+
+    // A window of the page's own on the desktop opens when the viewer says
+    // so, and not before; once they did, it opens again without asking
+    const installs = () => srvState.desktopCalls.filter((c) => c.module === "install" && c.method === "request").length;
+    const install = () => frame.evaluate(() => claude.use("desktop").then((d) => d.install.request()).then((v) => v, (e) => e.code));
+    let ask = install();
+    await page.locator(".pop.save .ask").waitFor({ state: "visible" });
+    assert.match(await page.locator(".pop.save .ask").textContent(), /^Install “.+”\?$/);
+    assert.equal(await page.locator(".pop.save .acts .btn.primary").isDisabled(), true, "a click meant for the page doesn't answer");
+    assert.equal((await raw({ module: "permissions", method: "request", args: ["full"] })).code, "EBUSY", "another question while this one is up");
+    await page.waitForTimeout(420);
+    assert.equal(installs(), 0, "a window opened before the viewer answered");
+    await page.locator(".pop.save .acts .btn:not(.primary)").click();
+    assert.equal(await ask, "EPERM");
+    assert.equal(installs(), 0, "a window opened after the viewer said no");
+    await page.locator(".pop.save").waitFor({ state: "detached" });
+    ask = install();
+    await page.locator(".pop.save .acts .btn.primary:enabled").click();
+    assert.equal(await ask, "installed");
+    assert.equal(installs(), 1);
+    await page.locator(".pop.save").waitFor({ state: "detached" });
+    assert.equal(await install(), "installed");
+    assert.equal(installs(), 2, "asked once");
 
     // Request Full Computer Access -> consent alertdialog with red .dwarn appears
     const reqFullP = frame.evaluate(() => window.requestDesktopFull());
