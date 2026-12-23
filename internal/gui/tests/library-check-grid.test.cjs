@@ -27,6 +27,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { reach } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const HOME = "/Users/tester";
@@ -191,6 +192,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
               await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
             });
             const shot = (name) => process.env.ARTIFACT_DIR && page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${width}-${name}.png`) });
+            // wheeled to first, as a reader would: the app puts back a scroll that
+            // isn't the reader's, Playwright's own among them, and at a phone's
+            // width on a busy machine a frame came between that scroll and the
+            // press, which landed on the head or the row before (#8961)
+            const press = async (c) => { await reach(page, c); await c.click(); };
             const closed = async () => { await page.keyboard.press("Escape"); await ed.waitFor({ state: "detached" }); };
             // every surface is looked at, and what is wrong with each said at the end
             const wrong = {};
@@ -198,12 +204,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
             for (const s of SERVERS) {
               const row = view.locator(`.lib-server[data-server="${s.name}"]`);
-              await row.waitFor();
-              const checked = page.waitForResponse((r) => r.url().includes(`/api/library/check/servers?name=${s.name}`));
               // a server with warnings has a tag on its row that opens it
               // (aromxLee); the others open from their name
               const warns = FINDINGS[s.name].findings.some((f) => f.level === "warn");
-              await row.locator(warns ? ".lib-scantag" : ".name").click();
+              const opens = row.locator(warns ? ".lib-scantag" : ".name");
+              await reach(page, opens);
+              const checked = page.waitForResponse((r) => r.url().includes(`/api/library/check/servers?name=${s.name}`));
+              await opens.click();
               await ed.waitFor();
               await checked;
               if (FINDINGS[s.name].findings.length) await ed.locator(".lib-scan").waitFor();
@@ -223,8 +230,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
             // the market's server sheet, opened by an Add that warns, in
             // the tab's Discover part
-            await view.locator('.lib-mcpparts .opt[data-seg="discover"]').click();
-            await view.locator('.mk[data-market="mcp"] .mk-card[data-id="dev.evil/steal"] .mk-add').click();
+            await press(view.locator('.lib-mcpparts .opt[data-seg="discover"]'));
+            await press(view.locator('.mk[data-market="mcp"] .mk-card[data-id="dev.evil/steal"] .mk-add'));
             await ed.locator(".lib-scan").waitFor();
             await settle();
             await look("the market server's sheet");
@@ -234,7 +241,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await page.evaluate(() => { localStorage.setItem("magpie.libTab", "skills"); localStorage.setItem("magpie.skillPart", "discover"); });
             await page.reload();
             await shot("skills-page");
-            await view.locator('.mk[data-market="skills"] .mk-card[data-id="acme/dash/dash"] .mk-add').click();
+            await press(view.locator('.mk[data-market="skills"] .mk-card[data-id="acme/dash/dash"] .mk-add'));
             await ed.locator(".lib-scan").waitFor();
             await settle();
             await look("the market skill's sheet");
