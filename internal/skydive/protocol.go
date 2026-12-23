@@ -24,6 +24,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/yetone/magpie/internal/skydive/turn"
 )
 
 const (
@@ -45,8 +47,7 @@ const (
 	MaxContext = 32768
 )
 
-// ntpEpoch is the milliseconds between NTP's epoch (1900) and Unix's.
-const ntpEpoch = 2208988800000
+const ntpEpoch = turn.Epoch
 
 // Coord is one coordinate of a command, in pixels of the picture sent. A
 // relative one counts from where the pointer is.
@@ -283,12 +284,7 @@ func str(b json.RawMessage) string {
 }
 
 // FromNTP is the time ms milliseconds after NTP's epoch, zero for none.
-func FromNTP(ms float64) time.Time {
-	if ms <= ntpEpoch {
-		return time.Time{}
-	}
-	return time.UnixMicro(int64((ms - ntpEpoch) * 1000))
-}
+func FromNTP(ms float64) time.Time { return turn.FromNTP(ms) }
 
 func unixMS(t time.Time) float64 { return float64(t.UnixMicro()) / 1000 }
 
@@ -384,19 +380,21 @@ func (o Offer) Body() []byte {
 	if model == "" {
 		model = ModelDefault
 	}
-	session := map[string]any{
-		"type":  "skydive",
-		"model": model,
-		"computer": map[string]any{
-			"platform":           "macos",
-			"reasoning_effort":   "low",
-			"command_extensions": []string{"hangup"},
-			"drawing":            map[string]any{"supported": list(o.Drawing)},
-			"previews":           []string{},
-			"timing":             map[string]any{"sleep_mode": "relative", "client_monotonic": true, "client_action_freshness": true},
-			"keyboard":           map[string]any{"keys": list(o.Keys), "symbolic_hotkeys": list(o.Hotkeys)},
-		},
+	computer := map[string]any{
+		"platform":           "macos",
+		"reasoning_effort":   "low",
+		"command_extensions": []string{"hangup"},
+		"drawing":            map[string]any{"supported": list(o.Drawing)},
+		"previews":           []string{},
+		"timing":             map[string]any{"sleep_mode": "relative", "client_monotonic": true, "client_action_freshness": true},
+		"keyboard":           map[string]any{"keys": list(o.Keys), "symbolic_hotkeys": list(o.Hotkeys)},
 	}
+	// only for a model of the user's others: ChatGPT is told of nothing its
+	// own client doesn't tell it
+	if turn.ByStills(model) {
+		computer[turn.StillsKey] = map[string]any{"types": []string{turn.StillType}}
+	}
+	session := map[string]any{"type": "skydive", "model": model, "computer": computer}
 	if c := CutText(strings.TrimSpace(o.Context), MaxContext); c != "" {
 		session["context"] = c
 	}

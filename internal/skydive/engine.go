@@ -8,7 +8,10 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"github.com/yetone/magpie/internal/skydive/turn"
 )
 
 // Display is one screen of the Mac.
@@ -72,11 +75,18 @@ type Host interface {
 	Desktop
 	Displays() []Display
 	Permission(p Permission, ask bool) Grant
+	// StartScreen tells the engine's Picture of each picture. At a bitrate
+	// of 0 there is no video: Picture is told of a whole one being there,
+	// with nothing in it, and Still gives them.
 	StartScreen(d Display, f Frame, fps, bitrate int, hide []uint32) error
 	StopScreen()
 	Keyframe()
 	Bitrate(b int)
 	Hide(windows []uint32)
+	// Still is the screen as it is once nothing on it has changed for quiet
+	// since the call, or after most: a JPEG of the frame's size. A change as
+	// small as a text cursor's blink doesn't count.
+	Still(ctx context.Context, quiet, most time.Duration) ([]byte, time.Time, error)
 	StartMic() error
 	StopMic()
 	StartTap() error
@@ -221,6 +231,9 @@ type Engine struct {
 	lastEsc   time.Time
 	review    chan bool
 	bitrate   int
+	stills    bool        // the model works in turns: it asks for each picture
+	atTurn    bool        // it was asked for something and isn't done
+	taking    atomic.Bool // one is being taken
 	idle      *time.Timer
 	settle    *time.Timer
 	answer    chan Order
@@ -343,7 +356,11 @@ func contextText(c Config, f Frame, now time.Time) string {
 	if c.Folder != "" {
 		fmt.Fprintf(&b, "Default save folder: %s\n", c.Folder)
 	}
-	b.WriteString("Before sending, buying or permanently deleting something the user didn't plainly ask for, ask them with a label on the screen and wait for the answer.\n")
+	ask := "ask them with a label on the screen"
+	if turn.ByStills(c.Model) {
+		ask = "ask them"
+	}
+	fmt.Fprintf(&b, "Before sending, buying or permanently deleting something the user didn't plainly ask for, %s and wait for the answer.\n", ask)
 	if s := strings.TrimSpace(c.Instructions); s != "" {
 		fmt.Fprintf(&b, "User's custom instructions:\n%s\n", s)
 	}
@@ -366,6 +383,11 @@ func (e *Engine) start(cfg Config) {
 	e.created, e.seen, e.begun, e.open = false, false, false, false
 	e.hold, e.label, e.drawn, e.dark, e.turning = "", "", false, false, false
 	e.barrier, e.halted, e.quiet, e.bitrate = time.Time{}, time.Time{}, time.Time{}, maxBitrate
+	e.atTurn = false
+	if e.stills = turn.ByStills(cfg.Model); e.stills {
+		e.bitrate = 0
+		e.cfg.Voice = false // it hears nothing
+	}
 	e.queue = make(chan Update, 256)
 	e.answer = make(chan Order, 1)
 	answer := e.answer
@@ -414,13 +436,14 @@ func (e *Engine) connect(ctx context.Context, cfg Config, answer chan Order) err
 		return ctx.Err()
 	}
 	e.link, e.frame, e.shown = link, f, d.ID
+	stills, rate := e.stills, e.bitrate
 	if e.cfg.Display == cfg.Display { // no other chosen since
 		e.cfg.Display = d.ID // this one, whatever is plugged in later
 	}
 	e.mu.Unlock()
 	// the picture comes before the offer: a screen that can't be had costs
 	// no session. None of it is sent until the connection is up
-	if err := e.shoot(ctx, d, f, maxBitrate); err != nil {
+	if err := e.shoot(ctx, d, f, rate); err != nil {
 		return &CommandError{Code: "capture", Message: err.Error()}
 	}
 	if err := e.living(ctx, e.Host.StartTap); err != nil {
@@ -434,7 +457,7 @@ func (e *Engine) connect(ctx context.Context, cfg Config, answer chan Order) err
 		return err
 	}
 	offer := Offer{Model: cfg.Model, Context: contextText(cfg, f, e.clock()), Drawing: cfg.Drawing, SDP: sdp}
-	if offer.Drawing == nil {
+	if offer.Drawing == nil && !stills {
 		offer.Drawing = DrawingNames()
 	}
 	e.Tell(Note{Note: "offer", Body: string(offer.Body())})
@@ -463,7 +486,10 @@ func (e *Engine) connect(ctx context.Context, cfg Config, answer chan Order) err
 		e.mu.Lock()
 		up := e.open
 		e.mu.Unlock()
-		if !up {
+		switch {
+		case !up && stills:
+			return &CommandError{Code: "connection", Message: "no connection in 30 seconds"}
+		case !up:
 			return &CommandError{Code: "connection", Message: "no connection in 30 seconds: UDP 3478 or TCP 443 to OpenAI must be open"}
 		}
 	}
@@ -578,7 +604,7 @@ func (e *Engine) end(reason string, err error) {
 // Picture and Sound hand what the Mac captured to the link.
 func (e *Engine) Picture(b []byte, key bool, at time.Time) {
 	if l := e.linked(); l != nil && e.shared(key) {
-		if l.Video(b, at) && key {
+		if (len(b) == 0 || l.Video(b, at)) && key {
 			e.pictured()
 			go e.say(false)
 		}
@@ -654,7 +680,7 @@ func (e *Engine) say(anyway bool) {
 		return
 	}
 	texts := e.texts
-	e.texts = nil
+	e.texts, e.atTurn = nil, e.stills
 	e.mu.Unlock()
 	for _, t := range texts {
 		e.send(TextEvent(t))
@@ -783,6 +809,14 @@ func (e *Engine) message(b []byte) {
 			e.tellState()
 		}
 		e.mu.Unlock()
+	case turn.RequestEvent:
+		r, err := turn.ParseRequest(b)
+		if err != nil {
+			return
+		}
+		go e.still(r)
+	case turn.FinishedEvent:
+		e.finished(turn.ParseFinished(b))
 	case "computer.safety.started":
 		e.Tell(Note{Note: "safety", State: "started"})
 	case "computer.safety.finished":
@@ -794,6 +828,111 @@ func (e *Engine) message(b []byte) {
 		}
 		e.Tell(Note{Note: "error", Reason: ev.Code, Error: ev.Message})
 	}
+}
+
+// stillWait is the longest a picture asked for waits for the user's hand to
+// be off the mouse and keyboard, and for a display that is changing.
+const stillWait = 5 * time.Minute
+
+// still gives the model the picture it asked for. While the user has the
+// mouse or the keyboard it waits: what it would decide on that picture
+// wouldn't be done. Paused, there is none.
+func (e *Engine) still(r turn.Request) {
+	e.mu.Lock()
+	ctx := e.ctx
+	live := e.gone != nil && e.stills
+	e.mu.Unlock()
+	if !live {
+		return
+	}
+	tell := func(s turn.Still) {
+		s.ID = r.ID
+		for _, b := range s.Events() {
+			if ctx.Err() != nil {
+				return
+			}
+			e.send(b)
+		}
+	}
+	if !e.taking.CompareAndSwap(false, true) {
+		tell(turn.Still{Code: turn.Busy})
+		return
+	}
+	defer e.taking.Store(false)
+	for end := time.Now().Add(stillWait); ; {
+		e.mu.Lock()
+		held, wait, turning, f := e.hold != "", e.quiet.Sub(e.clock()), e.turning, e.frame
+		e.mu.Unlock()
+		if held {
+			tell(turn.Still{Code: turn.Paused})
+			return
+		}
+		if wait <= 0 && !turning {
+			e.working()
+			b, at, err := e.Host.Still(ctx, r.Quiet, r.Most)
+			e.mu.Lock()
+			same := e.hold == "" && !e.turning && e.frame == f
+			after := !at.Before(e.barrier)
+			e.mu.Unlock()
+			switch {
+			case ctx.Err() != nil:
+				return
+			case err != nil && same:
+				tell(turn.Still{Code: turn.Failure, Message: err.Error()})
+				return
+			case same && after:
+				tell(turn.Still{Width: f.W, Height: f.H, Type: turn.StillType, At: at, Data: b})
+				return
+			}
+		}
+		if time.Now().After(end) {
+			tell(turn.Still{Code: turn.Failure, Message: "the user is using the computer"})
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(min(max(wait, 20*time.Millisecond), 500*time.Millisecond)):
+		}
+	}
+}
+
+// settled waits until nothing has changed for quiet since the call, or for
+// most. still is how long nothing has, less than 0 with no picture yet.
+func settled(ctx context.Context, quiet, most time.Duration, still func() time.Duration) error {
+	begun := time.Now()
+	for {
+		same, past := still(), time.Since(begun)
+		if same >= 0 && (min(same, past) >= quiet || past >= most) {
+			return nil
+		}
+		if same < 0 && past >= max(most, 2*time.Second) {
+			return errors.New("the screen gave no picture")
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(15 * time.Millisecond):
+		}
+	}
+}
+
+// finished is the model being done with what it was asked, or waiting for
+// the user: say is its words to them.
+func (e *Engine) finished(say string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.gone == nil || !e.stills {
+		return
+	}
+	if e.idle != nil {
+		e.idle.Stop()
+	}
+	e.atTurn = false
+	if e.label = say; e.state == Working || e.state == Yielding {
+		e.state, e.reason = Ready, ""
+	}
+	e.tellState()
 }
 
 // atOnce is how many results go in one event. The server confirms each event
@@ -881,6 +1020,10 @@ func (e *Engine) run(ctx context.Context) {
 // one, a safety check, was 5.3.
 const atWork = 6 * time.Second
 
+// atWorkInTurns is the same for a model that says itself when it is done:
+// only for one that never does.
+const atWorkInTurns = 3 * time.Minute
+
 // working shows the model at work, until it has sent nothing for a while.
 func (e *Engine) working() {
 	e.mu.Lock()
@@ -892,7 +1035,11 @@ func (e *Engine) working() {
 	if e.idle != nil {
 		e.idle.Stop()
 	}
-	e.idle = time.AfterFunc(atWork, func() {
+	wait := atWork
+	if e.stills {
+		wait = atWorkInTurns
+	}
+	e.idle = time.AfterFunc(wait, func() {
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		if e.state == Working && e.work == nil {
@@ -1003,7 +1150,7 @@ func (e *Engine) Input(u UserInput) {
 		e.quiet = q
 	}
 	wait := e.quiet.Sub(now)
-	busy := e.state == Working || e.state == Reviewing || e.work != nil
+	busy := e.state == Working || e.state == Reviewing || e.work != nil || e.atTurn
 	if busy && e.hold == "" {
 		e.to(Yielding, "")
 	}
@@ -1014,7 +1161,10 @@ func (e *Engine) Input(u UserInput) {
 		e.settle = time.AfterFunc(wait, func() {
 			e.mu.Lock()
 			defer e.mu.Unlock()
-			if e.state == Yielding {
+			switch {
+			case e.state == Yielding && e.atTurn: // it looks again now
+				e.to(Working, "")
+			case e.state == Yielding:
 				e.to(Ready, "")
 			}
 		})
@@ -1096,6 +1246,9 @@ func (e *Engine) text(s string) {
 		return
 	}
 	e.texts = append(e.texts, s)
+	if e.stills {
+		e.label = "" // what it said of the last
+	}
 	open := e.open
 	e.mu.Unlock()
 	if open {
@@ -1112,13 +1265,13 @@ func (e *Engine) stop() {
 		e.mu.Unlock()
 		return
 	}
-	busy := e.state == Working || e.state == Yielding || e.state == Reviewing || e.work != nil
+	busy := e.state == Working || e.state == Yielding || e.state == Reviewing || e.work != nil || e.atTurn
 	e.hold, e.halted = "stopped", e.clock()
 	e.to(Paused, "stopped")
 	e.mu.Unlock()
 	e.drop("execution_failed")
 	if busy {
-		e.send(TextEvent("Stop. Do nothing more until I say so."))
+		e.send(TextEvent(turn.StopText))
 	}
 	e.stillMic()
 }
@@ -1152,7 +1305,7 @@ func (e *Engine) resume(told bool) {
 		e.texts = nil
 	}
 	if e.open && told && len(e.texts) == 0 {
-		e.texts = []string{"Go on."}
+		e.texts = []string{turn.GoOnText}
 	}
 	asked := len(e.texts) > 0
 	switch {
@@ -1175,7 +1328,7 @@ func (e *Engine) resume(told bool) {
 
 func (e *Engine) setVoice(on bool) {
 	e.mu.Lock()
-	if e.gone == nil {
+	if e.gone == nil || on && e.stills {
 		e.mu.Unlock()
 		return
 	}
@@ -1404,6 +1557,10 @@ func (e *Engine) composer(ids []uint32, typing bool) {
 // quality fits the picture to the link.
 func (e *Engine) quality(lost float64, rtt time.Duration) {
 	e.mu.Lock()
+	if e.stills {
+		e.mu.Unlock()
+		return
+	}
 	b := nextBitrate(e.bitrate, lost, rtt)
 	same := b == e.bitrate
 	e.bitrate = b

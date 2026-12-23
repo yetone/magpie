@@ -11,6 +11,7 @@ package skydive
 import "C"
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"sync"
@@ -39,6 +40,16 @@ func unixTime(s float64) time.Time { return time.UnixMicro(int64(s * 1e6)) }
 func sdGoVideo(data unsafe.Pointer, n C.int, key C.int, at C.double) {
 	if h := native.Load(); h != nil && h.video != nil {
 		h.video(C.GoBytes(data, n), key != 0, unixTime(float64(at)))
+	}
+}
+
+// screenStill is how long the picture has been still.
+var screenStill stillness
+
+//export sdGoFrame
+func sdGoFrame(px unsafe.Pointer, stride, w, h C.int) {
+	if px != nil && h > 0 && stride >= 4*w {
+		screenStill.frame(unsafe.Slice((*byte)(px), int(stride)*int(h)), int(stride), int(w), int(h), time.Now())
 	}
 }
 
@@ -301,6 +312,8 @@ func (m *mac) Permission(p Permission, ask bool) Grant {
 }
 
 func (m *mac) StartScreen(d Display, f Frame, fps, bitrate int, hide []uint32) error {
+	C.sdCaptureStop() // none of its pictures come after this
+	screenStill.forget()
 	p, n := windowIDs(hide)
 	return cErr(C.sdCaptureStart(C.uint32_t(d.ID), C.int(f.W), C.int(f.H), C.int(fps), C.int(bitrate), p, n))
 }
@@ -308,11 +321,26 @@ func (m *mac) StopScreen()       { C.sdCaptureStop() }
 func (m *mac) Keyframe()         { C.sdCaptureKeyframe() }
 func (m *mac) Bitrate(b int)     { C.sdCaptureBitrate(C.int(b)) }
 func (m *mac) Hide(ids []uint32) { p, n := windowIDs(ids); C.sdCaptureHide(p, n) }
-func (m *mac) StartMic() error   { return cErr(C.sdMicStart()) }
-func (m *mac) StopMic()          { C.sdMicStop() }
-func (m *mac) StartTap() error   { return cErr(C.sdTapStart()) }
-func (m *mac) StopTap()          { C.sdTapStop() }
-func (m *mac) LetGo()            { C.sdLetGo() }
+
+func (m *mac) Still(ctx context.Context, quiet, most time.Duration) ([]byte, time.Time, error) {
+	if err := settled(ctx, quiet, most, screenStill.since); err != nil {
+		return nil, time.Time{}, err
+	}
+	var n C.int
+	var at C.double
+	p := C.sdCaptureStill(&n, &at)
+	if p == nil {
+		return nil, time.Time{}, errors.New("the screen gave no picture")
+	}
+	defer C.free(p)
+	return C.GoBytes(p, n), unixTime(float64(at)), nil
+}
+
+func (m *mac) StartMic() error { return cErr(C.sdMicStart()) }
+func (m *mac) StopMic()        { C.sdMicStop() }
+func (m *mac) StartTap() error { return cErr(C.sdTapStart()) }
+func (m *mac) StopTap()        { C.sdTapStop() }
+func (m *mac) LetGo()          { C.sdLetGo() }
 func (m *mac) Over(x, y float64, ids []uint32) bool {
 	p, n := windowIDs(ids)
 	return C.sdOverWindow(C.double(x), C.double(y), p, n) != 0

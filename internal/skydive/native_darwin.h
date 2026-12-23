@@ -21,6 +21,9 @@ void sdCaptureStop(void);
 void sdCaptureKeyframe(void);
 void sdCaptureBitrate(int bitrate);
 void sdCaptureHide(const uint32_t *hide, int hidden);
+// the last picture as a JPEG, to be freed; NULL for none. at is when the
+// screen was seen to be like that
+void *sdCaptureStill(int *n, double *at);
 
 char *sdMicStart(void);
 void sdMicStop(void);

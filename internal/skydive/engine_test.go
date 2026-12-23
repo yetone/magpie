@@ -30,6 +30,9 @@ type box struct {
 	asked    func()            // runs as macOS asks for the microphone
 	asks     int
 	arranged []Display // the displays, nil for the usual two
+	rate     int       // the bitrate the capture was last started at
+	stills   int       // how many pictures were asked for one by one
+	still    func() ([]byte, time.Time, error)
 }
 
 func (b *box) begins(what string) {
@@ -65,9 +68,10 @@ func (b *box) Permission(p Permission, ask bool) Grant {
 	}
 	return b.grants[p]
 }
-func (b *box) StartScreen(d Display, _ Frame, _, _ int, hide []uint32) error {
+func (b *box) StartScreen(d Display, _ Frame, _, rate int, hide []uint32) error {
 	b.begins("screen")
 	defer b.lock()()
+	b.rate = rate
 	if len(b.noScreen) > 0 {
 		err := b.noScreen[0]
 		b.noScreen = b.noScreen[1:]
@@ -85,7 +89,15 @@ func (b *box) Keyframe() {
 		f(nil, true, time.Now())
 	}
 }
-func (b *box) Bitrate(int)       {}
+func (b *box) Bitrate(r int) { defer b.lock()(); b.rate = r }
+func (b *box) Still(context.Context, time.Duration, time.Duration) ([]byte, time.Time, error) {
+	b.desk.mu.Lock()
+	b.stills++
+	f := b.still
+	b.desk.mu.Unlock()
+	return f()
+}
+func (b *box) taken() int        { defer b.lock()(); return b.stills }
 func (b *box) Hide(ids []uint32) { defer b.lock()(); b.hidden = ids }
 func (b *box) StartMic() error {
 	b.begins("mic")
