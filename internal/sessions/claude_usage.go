@@ -1,8 +1,9 @@
 package sessions
 
 import (
-	"container/list"
 	"encoding/json"
+	"maps"
+	"slices"
 	"sync/atomic"
 	"time"
 )
@@ -11,15 +12,19 @@ import (
 // kept on disk with the read it belongs to (MarshalJSON, writeCallRevisions);
 // a changed source without one reconstructs it from its first line.
 type claudeUsageState struct {
-	Messages map[string]map[string]*claudeContribution `json:"messages,omitempty"`
-	recent   list.List
-	entries  int
+	// Messages are the contributions by their key, the first one made of
+	// each: nearly every message has one, and one of several requests
+	// links its others (claudeContribution.branch).
+	Messages map[string]*claudeContribution
+	// the least recently used contribution and the most, each linked to
+	// the next (claudeContribution.newer)
+	oldest, newest *claudeContribution
+	entries        int
 	// what finish evicted, for message to use again: a history's read
-	// made a contribution, its branches and its maps for every message,
-	// and threw all but the last few thousand away (~1.5 GB on a first
-	// start's read of a 21 GB Claude Code history, #2278)
-	free         []*claudeContribution
-	freeBranches []map[string]*claudeContribution
+	// made a contribution and its lists for every message, and threw all
+	// but the last few thousand away (~1.5 GB on a first start's read of
+	// a 21 GB Claude Code history, #2278)
+	free []*claudeContribution
 	// weighed is weight()+1 once asked, 0 after a change: a usage build
 	// trimmed the kept windows after every file it read, and walked each
 	// window's maps again each time (0.86s of ~14s rebuilding the request
@@ -32,30 +37,117 @@ type claudeUsageState struct {
 // one is evicted for each one made once the window is full.
 const claudeFree = 16
 
-// claudeFreeMap is the most a map of an evicted contribution may hold to
-// be used again: clear keeps a map's room, and one long message's would
-// stay with a short one's.
-const claudeFreeMap = 64
+// claudeFreeRoom is the most a list of an evicted contribution may have
+// room for to be used again: one long message's would stay with a short
+// one's.
+const claudeFreeRoom = 64
 
 // Each active file keeps a recent window even when the whole source exceeds
 // the shared index budget. Older messages fall back to the original reader
 // behavior; their complete replay history is not retained.
 const claudeRevisionEntries = revisionEntries / revisionFiles
 
+// A window holds hundreds of these, for the summary and again for the
+// calls. Its tools and blocks are lists: a map of one tool took 1.1 KB, and
+// a message's maps ~2 KB of the ~2.3 KB a message was held in.
 type claudeContribution struct {
-	key      string
-	node     *list.Element
-	weight   int
-	Request  string                     `json:"request,omitempty"`
-	Usage    *claudeUsageVersion        `json:"usage,omitempty"`
-	Updated  time.Time                  `json:"updated"`
-	Previous []claudeUsageVersion       `json:"previous,omitempty"`
-	ReplyDay string                     `json:"reply_day,omitempty"`
-	Replied  bool                       `json:"replied,omitempty"`
-	Tools    map[string]claudeToolUsage `json:"tools,omitempty"`
-	Call     int                        `json:"call"`
-	Began    time.Time                  `json:"began"`
-	Blocks   map[string]bool            `json:"blocks,omitempty"`
+	key          string
+	older, newer *claudeContribution // its neighbours in the eviction order
+	branch       *claudeContribution // the same message's next, of another request
+	weight       int
+	Request      string               `json:"request,omitempty"`
+	Usage        *claudeUsageVersion  `json:"usage,omitempty"`
+	Updated      time.Time            `json:"updated"`
+	Previous     []claudeUsageVersion `json:"previous,omitempty"`
+	ReplyDay     string               `json:"reply_day,omitempty"`
+	Replied      bool                 `json:"replied,omitempty"`
+	held         bool                 // it is in the window's order, not evicted or never in one
+	Tools        claudeTools          `json:"tools,omitempty"`
+	Call         int                  `json:"call"`
+	Began        time.Time            `json:"began"`
+	Blocks       claudeBlockIDs       `json:"blocks,omitempty"`
+}
+
+// claudeTools are a message's tool calls in the order they were first
+// seen, each id once. Kept in JSON as the map by id it was.
+type claudeTools []claudeToolCall
+
+type claudeToolCall struct {
+	ID  string
+	Use claudeToolUsage
+}
+
+func (t claudeTools) find(id string) *claudeToolUsage {
+	for i := range t {
+		if t[i].ID == id {
+			return &t[i].Use
+		}
+	}
+	return nil
+}
+
+func (t claudeTools) MarshalJSON() ([]byte, error) {
+	m := make(map[string]claudeToolUsage, len(t))
+	for _, e := range t {
+		m[e.ID] = e.Use
+	}
+	return json.Marshal(m)
+}
+
+func (t *claudeTools) UnmarshalJSON(b []byte) error {
+	var m map[string]claudeToolUsage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	*t = claudeToolsOf(m)
+	return nil
+}
+
+// claudeToolsOf is the tools an older magpie kept as a map.
+func claudeToolsOf(m map[string]claudeToolUsage) claudeTools {
+	if m == nil {
+		return nil
+	}
+	t := make(claudeTools, 0, len(m))
+	for _, id := range slices.Sorted(maps.Keys(m)) {
+		t = append(t, claudeToolCall{id, m[id]})
+	}
+	return t
+}
+
+// claudeBlockIDs are the ids of a message's blocks seen, each once. Kept in
+// JSON as the set by id it was.
+type claudeBlockIDs []string
+
+func (l claudeBlockIDs) MarshalJSON() ([]byte, error) {
+	m := make(map[string]bool, len(l))
+	for _, id := range l {
+		m[id] = true
+	}
+	return json.Marshal(m)
+}
+
+func (l *claudeBlockIDs) UnmarshalJSON(b []byte) error {
+	var m map[string]bool
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	*l = claudeBlockIDsOf(m)
+	return nil
+}
+
+// claudeBlockIDsOf is the blocks an older magpie kept as a set.
+func claudeBlockIDsOf(m map[string]bool) claudeBlockIDs {
+	if m == nil {
+		return nil
+	}
+	l := make(claudeBlockIDs, 0, len(m))
+	for _, id := range slices.Sorted(maps.Keys(m)) {
+		if m[id] {
+			l = append(l, id)
+		}
+	}
+	return l
 }
 
 type claudeUsageVersion struct {
@@ -82,12 +174,86 @@ type claudeWindowEntry struct {
 
 // window is r's contributions in their eviction order, to keep on disk.
 func (r *claudeUsageState) window() []claudeWindowEntry {
-	var out []claudeWindowEntry
-	for e := r.recent.Front(); e != nil; e = e.Next() {
-		m := e.Value.(*claudeContribution)
+	n := 0
+	for m := r.oldest; m != nil; m = m.newer {
+		n++
+	}
+	if n == 0 {
+		return nil
+	}
+	out := make([]claudeWindowEntry, 0, n)
+	for m := r.oldest; m != nil; m = m.newer {
 		out = append(out, claudeWindowEntry{m.key, m})
 	}
 	return out
+}
+
+// push puts m at the end of the eviction order.
+func (r *claudeUsageState) push(m *claudeContribution) {
+	m.older, m.newer, m.held = r.newest, nil, true
+	if r.newest != nil {
+		r.newest.newer = m
+	} else {
+		r.oldest = m
+	}
+	r.newest = m
+}
+
+// unlink takes m out of the eviction order.
+func (r *claudeUsageState) unlink(m *claudeContribution) {
+	if m.older != nil {
+		m.older.newer = m.newer
+	} else {
+		r.oldest = m.newer
+	}
+	if m.newer != nil {
+		m.newer.older = m.older
+	} else {
+		r.newest = m.older
+	}
+	m.older, m.newer, m.held = nil, nil, false
+}
+
+// join files m under its key, whose contributions so far start at first.
+func (r *claudeUsageState) join(first, m *claudeContribution) {
+	m.branch = nil
+	if first == nil {
+		r.Messages[m.key] = m
+		return
+	}
+	for first.branch != nil {
+		first = first.branch
+	}
+	first.branch = m
+}
+
+// leave takes m out of its key's contributions.
+func (r *claudeUsageState) leave(m *claudeContribution) {
+	first := r.Messages[m.key]
+	switch {
+	case first != m:
+		for b := first; b != nil; b = b.branch {
+			if b.branch == m {
+				b.branch = m.branch
+				break
+			}
+		}
+	case m.branch != nil:
+		r.Messages[m.key] = m.branch
+	default:
+		delete(r.Messages, m.key)
+	}
+	m.branch = nil
+}
+
+// of is the contribution of request among first and its branches.
+func (first *claudeContribution) of(request string) *claudeContribution {
+	for m := first; m != nil; m = m.branch {
+		if m.Request == request {
+			return m
+		}
+	}
+	return nil
 }
 
 // claudeWindowOf is the window kept as entries.
@@ -98,30 +264,37 @@ func claudeWindowOf(entries []claudeWindowEntry) *claudeUsageState {
 }
 
 func (r *claudeUsageState) fill(entries []claudeWindowEntry) {
-	r.Messages = map[string]map[string]*claudeContribution{}
+	r.Messages = make(map[string]*claudeContribution, len(entries))
 	for _, e := range entries {
 		m := e.M
 		if m == nil {
 			continue
 		}
-		m.key = e.Key
-		m.weight = m.entryWeight()
-		m.node = r.recent.PushBack(m)
-		r.entries += m.weight
-		branches := r.Messages[e.Key]
-		if branches == nil {
-			branches = map[string]*claudeContribution{}
-			r.Messages[e.Key] = branches
-		}
-		branches[m.Request] = m
+		r.put(e.Key, m)
 	}
+}
+
+// put adds m, a contribution kept on disk, under key as the newest.
+func (r *claudeUsageState) put(key string, m *claudeContribution) {
+	first := r.Messages[key]
+	if first.of(m.Request) != nil {
+		return // no window has a message's request twice
+	}
+	m.key = key
+	if first != nil {
+		m.key = first.key
+	}
+	m.weight = m.entryWeight()
+	r.entries += m.weight
+	r.push(m)
+	r.join(first, m)
 }
 
 // A summary's window is kept in sessions.json with it, so a session that grew
 // while magpie was not running is read on, not again from its first line: a
 // live 2 GB one took seconds of the first Sessions list after every update
 // (#3493). Only a few bounded windows are kept at once (trimSummaryRevisions).
-func (r *claudeUsageState) MarshalJSON() ([]byte, error) { return json.Marshal(r.window()) }
+func (r *claudeUsageState) MarshalJSON() ([]byte, error) { return r.appendJSON(nil) }
 
 func (r *claudeUsageState) UnmarshalJSON(b []byte) error {
 	var entries []claudeWindowEntry
@@ -156,44 +329,25 @@ func (r *claudeUsageState) message(id, request string) *claudeContribution {
 		kb = append(append(buf[:0], "request:"...), request...)
 	}
 	if r.Messages == nil {
-		r.Messages = make(map[string]map[string]*claudeContribution)
+		r.Messages = make(map[string]*claudeContribution)
 	}
-	key := ""
-	branches := r.Messages[string(kb)]
-	if branches == nil {
-		key = string(kb)
-		if n := len(r.freeBranches); n > 0 {
-			branches = r.freeBranches[n-1]
-			r.freeBranches[n-1] = nil
-			r.freeBranches = r.freeBranches[:n-1]
-		} else {
-			branches = make(map[string]*claudeContribution)
-		}
-		r.Messages[key] = branches
-	}
-	if m := branches[request]; m != nil {
+	first := r.Messages[string(kb)]
+	if m := first.of(request); m != nil {
 		return m
 	}
-	if len(branches) == 1 {
+	if first != nil && first.branch == nil {
 		if request == "" {
-			for _, m := range branches {
-				return m
-			}
-		} else if m := branches[""]; m != nil {
-			delete(branches, "")
-			m.Request = request
-			branches[request] = m
-			return m
+			return first
+		} else if first.Request == "" {
+			first.Request = request
+			return first
 		}
 	}
-	if key == "" {
-		for _, m := range branches {
-			key = m.key // the same string, made once
-			break
-		}
-		if key == "" {
-			key = string(kb)
-		}
+	var key string
+	if first != nil {
+		key = first.key // the same string, made once
+	} else {
+		key = string(kb)
 	}
 	var m *claudeContribution
 	if n := len(r.free); n > 0 {
@@ -204,8 +358,8 @@ func (r *claudeUsageState) message(id, request string) *claudeContribution {
 	} else {
 		m = &claudeContribution{Request: request, Call: -1, key: key}
 	}
-	m.node = r.recent.PushBack(m)
-	branches[request] = m
+	r.push(m)
+	r.join(first, m)
 	return m
 }
 
@@ -214,7 +368,7 @@ func (r *claudeUsageState) message(id, request string) *claudeContribution {
 // current message's usage. Weight includes nested revision, block and tool IDs.
 func (r *claudeUsageState) finish(m *claudeContribution) {
 	r.weighed.Store(0)
-	if m.node == nil {
+	if !m.held {
 		return
 	}
 	n := m.entryWeight()
@@ -226,51 +380,45 @@ func (r *claudeUsageState) finish(m *claudeContribution) {
 	}
 	r.entries += n - m.weight
 	m.weight = n
-	r.recent.MoveToBack(m.node)
+	if r.newest != m {
+		r.unlink(m)
+		r.push(m)
+	}
 	for r.entries > claudeRevisionEntries {
-		e := r.recent.Front()
-		old := e.Value.(*claudeContribution)
-		branches := r.Messages[old.key]
-		delete(branches, old.Request)
-		if len(branches) == 0 {
-			delete(r.Messages, old.key)
-			if len(r.freeBranches) < claudeFree {
-				r.freeBranches = append(r.freeBranches, branches)
-			}
-		}
+		old := r.oldest
+		r.unlink(old)
+		r.leave(old)
 		r.entries -= old.weight
-		r.recent.Remove(e)
-		old.node = nil
 		if len(r.free) < claudeFree {
 			r.free = append(r.free, old.reset())
 		}
 	}
 }
 
-// reset is m emptied to be used again, keeping its maps' and list's room
-// when they are small. Nothing else holds an evicted contribution: clone
-// copies each, and window reads only those still in the window.
+// reset is m emptied to be used again, keeping its lists' room when they
+// are small. Nothing else holds an evicted contribution: clone copies
+// each, and window reads only those still in the window.
 func (m *claudeContribution) reset() *claudeContribution {
-	tools, blocks, previous := m.Tools, m.Blocks, m.Previous[:0]
-	if len(tools) > claudeFreeMap {
-		tools = nil
-	}
-	if len(blocks) > claudeFreeMap {
-		blocks = nil
-	}
-	if cap(previous) > claudeFreeMap {
-		previous = nil
-	}
+	tools, blocks, previous := m.Tools, m.Blocks, m.Previous
 	clear(tools)
 	clear(blocks)
-	*m = claudeContribution{Tools: tools, Blocks: blocks, Previous: previous}
+	clear(previous)
+	*m = claudeContribution{Tools: freeRoom(tools), Blocks: freeRoom(blocks), Previous: freeRoom(previous)}
 	return m
+}
+
+// freeRoom is l emptied, or nil when it has more room than is kept.
+func freeRoom[S ~[]E, E any](l S) S {
+	if cap(l) > claudeFreeRoom {
+		return nil
+	}
+	return l[:0]
 }
 
 func (m *claudeContribution) entryWeight() int {
 	n := 2 + len(m.Previous) + len(m.Tools) + len(m.Blocks)
-	for _, tool := range m.Tools {
-		n += len(tool.Previous)
+	for i := range m.Tools {
+		n += len(m.Tools[i].Use.Previous)
 	}
 	return n
 }
@@ -306,43 +454,60 @@ func (m *claudeContribution) accept(at time.Time, model string, tokens Tokens) (
 	return old, true
 }
 
+// clone is r for a read to go on with, sharing nothing it changes. Each
+// append to a live session clones its window, so what the window's
+// contributions hold is copied into one list of each kind, not one a
+// contribution (2,334 allocations a window before).
 func (r *claudeUsageState) clone() *claudeUsageState {
 	if r == nil {
 		return nil
 	}
-	c := &claudeUsageState{Messages: make(map[string]map[string]*claudeContribution, len(r.Messages))}
-	for key, branches := range r.Messages {
-		copied := make(map[string]*claudeContribution, len(branches))
-		for request, m := range branches {
-			n := *m
-			n.node = nil
-			if m.Usage != nil {
-				v := *m.Usage
-				n.Usage = &v
-			}
-			n.Previous = append([]claudeUsageVersion(nil), m.Previous...)
-			if m.Blocks != nil {
-				n.Blocks = make(map[string]bool, len(m.Blocks))
-				for id, seen := range m.Blocks {
-					n.Blocks[id] = seen
-				}
-			}
-			if m.Tools != nil {
-				n.Tools = make(map[string]claudeToolUsage, len(m.Tools))
-				for id, tool := range m.Tools {
-					tool.Previous = append([]claudeToolVersion(nil), tool.Previous...)
-					n.Tools[id] = tool
-				}
-			}
-			copied[request] = &n
+	c := &claudeUsageState{Messages: make(map[string]*claudeContribution, len(r.Messages)), entries: r.entries}
+	var n, used, previous, tools, blocks int
+	for m := r.oldest; m != nil; m = m.newer {
+		n++
+		if m.Usage != nil {
+			used++
 		}
-		c.Messages[key] = copied
+		previous += len(m.Previous)
+		tools += len(m.Tools)
+		blocks += len(m.Blocks)
 	}
-	for e := r.recent.Front(); e != nil; e = e.Next() {
-		m := e.Value.(*claudeContribution)
-		n := c.Messages[m.key][m.Request]
-		n.node = c.recent.PushBack(n)
-		c.entries += n.weight
+	a := claudeArenas{
+		ms: arena[claudeContribution]{make([]claudeContribution, 0, n)},
+		us: arena[claudeUsageVersion]{make([]claudeUsageVersion, 0, used+previous)},
+		ts: arena[claudeToolCall]{make([]claudeToolCall, 0, tools)},
+		bs: arena[string]{make([]string, 0, blocks)},
+	}
+	// the few messages with a contribution of more than one request, whose
+	// copies are linked as they were
+	var branched map[*claudeContribution]*claudeContribution
+	for m := r.oldest; m != nil; m = m.newer {
+		o := &a.ms.add(*m)[0]
+		if first := r.Messages[m.key]; first == m && m.branch == nil {
+			c.Messages[m.key] = o
+		} else {
+			if branched == nil {
+				branched = map[*claudeContribution]*claudeContribution{}
+			}
+			branched[m] = o
+		}
+		if m.Usage != nil {
+			o.Usage = &a.us.add(*m.Usage)[0]
+		}
+		o.Previous = a.us.add(m.Previous...)
+		o.Tools = a.ts.add(m.Tools...)
+		o.Blocks = a.bs.add(m.Blocks...)
+		for i := range o.Tools {
+			o.Tools[i].Use.Previous = slices.Clone(o.Tools[i].Use.Previous)
+		}
+		c.push(o)
+	}
+	for m, o := range branched {
+		o.branch = branched[m.branch]
+		if r.Messages[m.key] == m {
+			c.Messages[m.key] = o
+		}
 	}
 	return c
 }
@@ -370,15 +535,12 @@ func ccTool(s *state, m *claudeContribution, at time.Time, id, name, skill strin
 		s.tool(at, name, skill)
 		return
 	}
-	if m.Tools == nil {
-		m.Tools = make(map[string]claudeToolUsage)
-	}
+	old := m.Tools.find(id)
 	var previous []claudeToolVersion
-	if old, ok := m.Tools[id]; ok {
+	if old != nil {
 		if old.Name == name && old.Skill == skill {
 			if at.After(old.Updated) {
 				old.Updated = at
-				m.Tools[id] = old
 			}
 			return
 		}
@@ -399,6 +561,11 @@ func ccTool(s *state, m *claudeContribution, at time.Time, id, name, skill strin
 			*d.Skills.at(old.Skill)--
 		}
 	}
-	m.Tools[id] = claudeToolUsage{At: at, Updated: at, Name: name, Skill: skill, Previous: previous}
+	used := claudeToolUsage{At: at, Updated: at, Name: name, Skill: skill, Previous: previous}
+	if old != nil {
+		*old = used
+	} else {
+		m.Tools = append(m.Tools, claudeToolCall{id, used})
+	}
 	s.tool(at, name, skill)
 }

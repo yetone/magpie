@@ -29,10 +29,7 @@ func TestClaudeWeightFollowsChanges(t *testing.T) {
 		at = at.Add(time.Second)
 		ccCount(s, m, at, "claude-x", Tokens{Input: i}, true)
 		ccTool(s, m, at, fmt.Sprintf("tool%d", i%5), fmt.Sprintf("Name%d", i%3), "")
-		if m.Blocks == nil {
-			m.Blocks = map[string]bool{}
-		}
-		m.Blocks[fmt.Sprintf("b%d", i)] = true
+		m.Blocks = append(m.Blocks, fmt.Sprintf("b%d", i))
 		r.finish(m)
 		check(fmt.Sprintf("line %d", i))
 	}

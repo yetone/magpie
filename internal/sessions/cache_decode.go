@@ -111,6 +111,28 @@ func keepCurrent(files map[string]*state, was map[string]int, version int) map[s
 // history's 23.7k copies of one ~420-byte title, with its cwds and model
 // names, were 11 of the 54 MB its kept parses held.
 func (st *state) share() {
+	st.trim()
+	for _, s := range []*string{&st.Title, &st.Cwd, &st.Model, &st.Provider} {
+		if *s != "" {
+			*s = unique.Make(*s).Value()
+		}
+	}
+	if m := st.lastMsg(); m != &noMsg {
+		m.MsgModel, m.MsgDay = unique.Make(m.MsgModel).Value(), unique.Make(m.MsgDay).Value()
+	}
+	if id := st.CodexIdentity; id != nil {
+		for _, s := range []*string{&id.Role, &id.ParentSession, &id.RootSession} {
+			if *s != "" {
+				*s = unique.Make(*s).Value()
+			}
+		}
+	}
+}
+
+// trim is what share does for a state whose own strings are held once
+// already, as the binary form's reader has them: its empty parts dropped,
+// its StateMore's strings held once.
+func (st *state) trim() {
 	if st.StateMore.zero() {
 		st.StateMore = nil // an old cache's, or one Unmarshal made for an empty value
 	}
@@ -122,23 +144,8 @@ func (st *state) share() {
 			st.AgentOnly = nil
 		}
 	}
-	for _, s := range []*string{&st.Title, &st.Cwd, &st.Model, &st.Provider} {
-		if *s != "" {
-			*s = unique.Make(*s).Value()
-		}
-	}
-	if m := st.lastMsg(); m != &noMsg {
-		m.MsgModel, m.MsgDay = unique.Make(m.MsgModel).Value(), unique.Make(m.MsgDay).Value()
-	}
 	if m := st.StateMore; m != nil {
 		for _, s := range []*string{&m.First, &m.Named, &m.CodexNickname} {
-			if *s != "" {
-				*s = unique.Make(*s).Value()
-			}
-		}
-	}
-	if id := st.CodexIdentity; id != nil {
-		for _, s := range []*string{&id.Role, &id.ParentSession, &id.RootSession} {
 			if *s != "" {
 				*s = unique.Make(*s).Value()
 			}

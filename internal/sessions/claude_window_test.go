@@ -80,7 +80,7 @@ func TestLargeClaudeFileKeepsAppendContinuation(t *testing.T) {
 	// budget. Replaying the previous final message must not add a call.
 	appendText(t, path, lines[count-1]+"\n")
 	check(count + 3)
-	if old.Messages["message:23999"][""].Usage.Tokens.Output != 2 {
+	if old.Messages["message:23999"].of("").Usage.Tokens.Output != 2 {
 		t.Fatal("mutated published revision snapshot")
 	}
 	Reset()

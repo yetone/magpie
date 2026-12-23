@@ -1224,7 +1224,7 @@ func claudeCall(st *callFile, b []byte, l *ccCall) {
 	defer st.Claude.finish(m)
 	// Materialized rows already carry the last known usage beyond the recent
 	// replay window. Reuse the original row lookup when that history expires.
-	if m.Call < 0 && l.Message.ID != "" && len(st.Claude.Messages[m.key]) == 1 {
+	if m.Call < 0 && l.Message.ID != "" && st.Claude.Messages[m.key] == m && m.branch == nil {
 		if i, ok := st.Msgs[l.Message.ID]; ok {
 			old := st.Calls[i]
 			if m.Request == "" || old.RequestID == "" || m.Request == old.RequestID {
@@ -1249,12 +1249,9 @@ func claudeCall(st *callFile, b []byte, l *ccCall) {
 			blockID = fmt.Sprintf("content:%x", sha256.Sum256(content.Message.Content))
 		}
 	}
-	newBlock := !m.Blocks[blockID]
-	if blockID != "" {
-		if m.Blocks == nil {
-			m.Blocks = map[string]bool{}
-		}
-		m.Blocks[blockID] = true
+	newBlock := !slices.Contains(m.Blocks, blockID)
+	if newBlock {
+		m.Blocks = append(m.Blocks, blockID)
 	}
 	// it was asked when the last user line or, with none since, the last reply ended
 	asked, seen := st.LastUser, false

@@ -22,8 +22,7 @@ func TestSubagentFieldsKeepTheirKeys(t *testing.T) {
 	// as a magpie with them in StateMore wrote them, beside another field
 	old := []byte(`{"named":"n","task":"look","task_read":true,"sub_meta":{"agentType":"Explore","description":"d"}}`)
 	r := &reader{b: append(binary.AppendUvarint(nil, uint64(len(old))), old...)}
-	var m moreBlob
-	r.json(&m)
+	m := readJSON(r, (*jsonIn).more)
 	if r.bad || m.StateMore == nil || m.Named != "n" || m.Task != "look" || !m.TaskRead || !reflect.DeepEqual(m.SubMeta, meta) {
 		t.Fatalf("read back as %+v %+v", m, m.StateMore)
 	}

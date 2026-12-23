@@ -237,8 +237,8 @@ func TestClaudeFastRequestIdentityMatchesFullReader(t *testing.T) {
 			line := claudeUsageLine(time.Now(), "msg", "placeholder", "m", Tokens{Input: 10}, `[{"type":"tool_use","id":"t","name":"Read","input":{"requestId":"nested"}}]`, fast)
 			line = []byte(strings.Replace(string(line), `"requestId":"placeholder"`, `"requestId":`+raw, 1))
 			claudeLine(s, line, true)
-			for _, branches := range s.Claude.Messages {
-				for _, m := range branches {
+			for _, first := range s.Claude.Messages {
+				for m := first; m != nil; m = m.branch {
 					if !fast {
 						expected = m.Request
 					} else if m.Request != expected {

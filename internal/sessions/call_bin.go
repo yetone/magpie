@@ -483,8 +483,9 @@ func appendCallRevisionsBin(dst []byte, r *callRevisions) ([]byte, bool) {
 		}
 		w.str(m.ReplyDay)
 		w.sliceLen(len(m.Tools), m.Tools == nil)
-		for k, tu := range m.Tools {
-			w.str(k)
+		for i := range m.Tools {
+			tu := &m.Tools[i].Use
+			w.str(m.Tools[i].ID)
 			if !w.tm(tu.At) || !w.tm(tu.Updated) {
 				return nil, false
 			}
@@ -501,13 +502,9 @@ func appendCallRevisionsBin(dst []byte, r *callRevisions) ([]byte, bool) {
 			return nil, false
 		}
 		w.sliceLen(len(m.Blocks), m.Blocks == nil)
-		for k, v := range m.Blocks {
-			w.str(k)
-			if v {
-				w.u8(1)
-			} else {
-				w.u8(0)
-			}
+		for _, id := range m.Blocks {
+			w.str(id)
+			w.u8(1) // seen: they were a set by id once
 		}
 	}
 	if r.CX == nil {
@@ -1150,7 +1147,7 @@ func decodeCallRevisionsBin(data []byte, out *callRevisions) error {
 			}
 			m.ReplyDay = r.str()
 			if tn, tNil := r.sliceLen(6); !tNil {
-				m.Tools = make(map[string]claudeToolUsage, tn)
+				m.Tools = make(claudeTools, 0, tn)
 				for range tn {
 					tk := r.str()
 					tu := claudeToolUsage{
@@ -1168,20 +1165,22 @@ func decodeCallRevisionsBin(data []byte, out *callRevisions) error {
 					if !r.ok {
 						return errShardFrame
 					}
-					m.Tools[tk] = tu
+					m.Tools = append(m.Tools, claudeToolCall{tk, tu})
 				}
 			}
 			m.Call = r.intVal()
 			m.Began = r.tm()
 			if bn, bNil := r.sliceLen(2); !bNil {
-				m.Blocks = make(map[string]bool, bn)
+				m.Blocks = make(claudeBlockIDs, 0, bn)
 				for range bn {
 					bk := r.str()
 					bv := r.boolVal()
 					if !r.ok {
 						return errShardFrame
 					}
-					m.Blocks[bk] = bv
+					if bv {
+						m.Blocks = append(m.Blocks, bk)
+					}
 				}
 			}
 			if !r.ok {

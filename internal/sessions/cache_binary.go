@@ -131,14 +131,18 @@ func appendNamedInt(b []byte, n named[int]) []byte {
 
 // appendJSON is v as JSON, its length first: what few states have
 // (Claude Code's revision window, a Codex identity, StateMore) is kept as
-// json.Marshal has it, and read back by json.Unmarshal.
-func appendJSON(b []byte, v any) ([]byte, error) {
-	j, err := json.Marshal(v)
+// json.Marshal has it (cache_json.go).
+func appendJSON[T interface {
+	appendJSON([]byte) ([]byte, error)
+}](b []byte, v T) ([]byte, error) {
+	n := len(b)
+	b, err := v.appendJSON(b)
 	if err != nil {
 		return nil, err
 	}
-	b = binary.AppendUvarint(b, uint64(len(j)))
-	return append(b, j...), nil
+	// its length goes before it: moved up by as much as that takes
+	var size [binary.MaxVarintLen64]byte
+	return slices.Insert(b, n, size[:binary.PutUvarint(size[:], uint64(len(b)-n))]...), nil
 }
 
 // moreBlob is a state's stMore record: its StateMore, and its
@@ -252,8 +256,10 @@ func (st *state) appendBinary(b []byte) ([]byte, error) {
 // reader reads the binary form; a read past its end, or of a number that
 // isn't one, leaves it bad and every later read empty.
 type reader struct {
-	b   []byte
-	bad bool
+	b     []byte
+	bad   bool
+	names map[string]string // what shared gave out, for the states read with it
+	id    string            // the state's own id
 }
 
 func (r *reader) fail() { r.bad, r.b = true, nil }
@@ -302,11 +308,25 @@ func (r *reader) str() string { return string(r.take(r.uvarint())) }
 
 // name is a string many states repeat, held once (unique).
 func (r *reader) name() string {
-	b := r.take(r.uvarint())
+	return r.shared(r.take(r.uvarint()))
+}
+
+// shared is b as the one string held for it (unique). Those a reader gave
+// out it finds without making them again: a file's models, days, tools and
+// folder are mostly the last file's.
+func (r *reader) shared(b []byte) string {
 	if len(b) == 0 {
 		return ""
 	}
-	return unique.Make(string(b)).Value()
+	if s, ok := r.names[string(b)]; ok {
+		return s
+	}
+	s := unique.Make(string(b)).Value()
+	if r.names == nil {
+		r.names = map[string]string{}
+	}
+	r.names[s] = s
+	return s
 }
 
 // count is a number of things to read, each at least a byte long: more
@@ -380,16 +400,27 @@ func (r *reader) namedInt() named[int] {
 	return n
 }
 
-// json reads a value appendJSON wrote into v.
-func (r *reader) json(v any) {
-	j := r.take(r.uvarint())
-	if r.bad || json.Unmarshal(j, v) != nil {
+// readJSON is a value appendJSON wrote, by read when it is as this magpie
+// writes it, by json.Unmarshal when not.
+func readJSON[T any](r *reader, read func(*jsonIn) T) (v T) {
+	b := r.take(r.uvarint())
+	if r.bad {
+		return v
+	}
+	j := jsonIn{r: r, b: b}
+	if v = read(&j); j.done() {
+		return v
+	}
+	var u T
+	if json.Unmarshal(b, &u) != nil {
 		r.fail()
 	}
+	return u
 }
 
-// state reads what appendBinary wrote, and fails on anything left over.
-func (r *reader) state() *state {
+// state reads what appendBinary wrote for the file kept under key, and
+// fails on anything left over.
+func (r *reader) state(key string) *state {
 	st := &state{}
 	flags := r.uvarint()
 	st.Agent = r.name()
@@ -402,11 +433,16 @@ func (r *reader) state() *state {
 		copy(st.ContentHash[:], r.take(uint64(len(st.ContentHash))))
 	}
 	st.Size, st.Mod, st.Off = r.varint(), r.varint(), r.varint()
-	st.ID = r.str()
+	// a file's name has its session's id, which is a part of the key then:
+	// so it was for all 24,704 files of a long history
+	st.ID = sameString(key, r.take(r.uvarint()))
+	r.id = st.ID
 	st.Cwd = r.name()
 	st.Title = r.name()
 	st.Start, st.Last = r.time(), r.time()
+	models := r.b
 	st.Models = r.namedTokens()
+	models = models[:len(models)-len(r.b)]
 	if k := r.count(); k > 0 {
 		st.Days = make(named[*day], 0, k)
 		for range k {
@@ -416,7 +452,15 @@ func (r *reader) state() *state {
 			}
 			var d *day
 			if r.byte() == 1 {
-				d = &day{Models: r.namedTokens(), Active: r.varint()}
+				d = &day{}
+				if k == 1 && !r.bad && bytes.HasPrefix(r.b, models) {
+					// its only day's models are its own (trim), not made
+					// again to find that out
+					d.Models, r.b = st.Models, r.b[len(models):]
+				} else {
+					d.Models = r.namedTokens()
+				}
+				d.Active = r.varint()
 				if h := r.count(); h > 0 {
 					d.Hours = make(hours, h)
 					for i := range d.Hours {
@@ -445,14 +489,13 @@ func (r *reader) state() *state {
 	}
 	st.Provider = r.name()
 	if flags&stClaude != 0 {
-		r.json(&st.Claude)
+		st.Claude = readJSON(r, (*jsonIn).window)
 	}
 	if flags&stCodexIdentity != 0 {
-		r.json(&st.CodexIdentity)
+		st.CodexIdentity = readJSON(r, (*jsonIn).identity)
 	}
 	if flags&stMore != 0 {
-		var m moreBlob
-		r.json(&m)
+		m := readJSON(r, (*jsonIn).more)
 		if !m.StateMore.zero() {
 			st.StateMore = m.StateMore
 		}
@@ -467,7 +510,7 @@ func (r *reader) state() *state {
 	if r.bad {
 		return nil
 	}
-	st.share()
+	st.trim()
 	return st
 }
 
@@ -519,31 +562,33 @@ func readCacheBinary(b []byte) (cacheFile, bool) {
 	}
 	parsed := make([]*state, len(recs))
 	var bad atomic.Bool
-	one := func(i int) {
+	one := func(i int, names map[string]string) {
 		if recs[i] == nil {
 			return
 		}
-		rr := reader{b: recs[i]}
-		if parsed[i] = rr.state(); parsed[i] == nil {
+		rr := reader{b: recs[i], names: names}
+		if parsed[i] = rr.state(keys[i]); parsed[i] == nil {
 			bad.Store(true)
 		}
 	}
 	if workers := min(runtime.GOMAXPROCS(0), 8, len(recs)/1024); workers < 2 {
+		names := map[string]string{}
 		for i := range recs {
-			one(i)
+			one(i, names)
 		}
 	} else {
 		var next atomic.Int64
 		var wg sync.WaitGroup
 		for range workers {
 			wg.Go(func() {
+				names := map[string]string{}
 				for {
 					i := int(next.Add(256)) - 256
 					if i >= len(recs) || bad.Load() {
 						return
 					}
 					for j := i; j < min(i+256, len(recs)); j++ {
-						one(j)
+						one(j, names)
 					}
 				}
 			})

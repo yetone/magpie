@@ -88,7 +88,7 @@ func withCallRevisions(old *callFile) *callFile {
 		if decodeCallRevisionsBin(data, &r) != nil {
 			return old
 		}
-	} else if gob.NewDecoder(bytes.NewReader(data)).Decode(&r) != nil {
+	} else if !decodeGobRevisions(data, &r) {
 		return old
 	}
 	if r.Off != old.Off || parseDigest(r.ContentHash) != old.ContentHash {
@@ -104,6 +104,49 @@ func withCallRevisions(old *callFile) *callFile {
 	}
 	c.Claude, c.CompactMs = claudeWindowOf(r.Window), r.CompactMs
 	return &c
+}
+
+// gobRevisions is callRevisions as it was kept before 2026-12-08, in gob: a
+// contribution's tools and blocks were maps by id. A session not written to
+// since still has one.
+type gobRevisions struct {
+	Off         int64
+	ContentHash string
+	CompactMs   int64
+	Window      []struct {
+		Key string
+		M   *struct {
+			Request  string
+			Usage    *claudeUsageVersion
+			Updated  time.Time
+			Previous []claudeUsageVersion
+			ReplyDay string
+			Replied  bool
+			Tools    map[string]claudeToolUsage
+			Call     int
+			Began    time.Time
+			Blocks   map[string]bool
+		}
+	}
+	CX        *cxRun
+	CXVersion int
+}
+
+func decodeGobRevisions(data []byte, out *callRevisions) bool {
+	var g gobRevisions
+	if gob.NewDecoder(bytes.NewReader(data)).Decode(&g) != nil {
+		return false
+	}
+	*out = callRevisions{Off: g.Off, ContentHash: g.ContentHash, CompactMs: g.CompactMs, CX: g.CX, CXVersion: g.CXVersion}
+	for _, e := range g.Window {
+		var m *claudeContribution
+		if o := e.M; o != nil {
+			m = &claudeContribution{Request: o.Request, Usage: o.Usage, Updated: o.Updated, Previous: o.Previous, ReplyDay: o.ReplyDay,
+				Replied: o.Replied, Tools: claudeToolsOf(o.Tools), Call: o.Call, Began: o.Began, Blocks: claudeBlockIDsOf(o.Blocks)}
+		}
+		out.Window = append(out.Window, claudeWindowEntry{e.Key, m})
+	}
+	return true
 }
 
 // codexCallsKept says whether st is a rollout's calls whose read state is

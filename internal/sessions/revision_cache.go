@@ -85,15 +85,10 @@ func (s *claudeUsageState) weight() int {
 
 func (s *claudeUsageState) countWeight() int {
 	n := len(s.Messages)
-	for _, branches := range s.Messages {
-		for _, m := range branches {
-			n += 1 + len(m.Previous) + len(m.Tools) + len(m.Blocks)
-			for _, tool := range m.Tools {
-				n += len(tool.Previous)
-			}
-			if n > revisionEntries {
-				return n
-			}
+	for m := s.oldest; m != nil; m = m.newer {
+		n += m.entryWeight() - 1
+		if n > revisionEntries {
+			return n
 		}
 	}
 	return n

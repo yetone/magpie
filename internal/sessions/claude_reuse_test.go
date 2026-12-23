@@ -36,18 +36,18 @@ func TestClaudeEvictedContributionsLeaveNothing(t *testing.T) {
 	for j, r := range []*claudeUsageState{s.Claude, st.Claude} {
 		// the Sessions read keeps a message's tools, the calls' read its blocks
 		tools, blocks := 2*(1-j), j
-		for key, branches := range r.Messages {
+		for key, first := range r.Messages {
 			id := strings.TrimPrefix(key, "message:")
-			for request, m := range branches {
-				if request != "r"+id || m.Request != request || m.key != key {
-					t.Fatalf("%s: a branch %q holds %q of %q", key, request, m.Request, m.key)
+			for m := first; m != nil; m = m.branch {
+				if m.Request != "r"+id || m.key != key {
+					t.Fatalf("%s: a branch holds %q of %q", key, m.Request, m.key)
 				}
-				for tool := range m.Tools {
-					if !strings.HasPrefix(tool, "t"+id) || len(tool) != len(id)+2 {
-						t.Fatalf("%s holds another message's tool %s", key, tool)
+				for _, tool := range m.Tools {
+					if !strings.HasPrefix(tool.ID, "t"+id) || len(tool.ID) != len(id)+2 {
+						t.Fatalf("%s holds another message's tool %s", key, tool.ID)
 					}
 				}
-				if len(m.Tools) != tools || len(m.Blocks) != blocks || blocks == 1 && !m.Blocks["uuid:u"+id] {
+				if len(m.Tools) != tools || len(m.Blocks) != blocks || blocks == 1 && m.Blocks[0] != "uuid:u"+id {
 					t.Fatalf("%s: tools %v blocks %v", key, m.Tools, m.Blocks)
 				}
 				if m.Usage == nil || m.Usage.Tokens.Output != atoi(id)+1 || len(m.Previous) != 0 {
@@ -136,10 +136,10 @@ func TestClaudeMessageLookupAllocations(t *testing.T) {
 	if other == m || other.key != m.key || unsafe.StringData(other.key) != unsafe.StringData(m.key) {
 		t.Fatalf("a second branch: %q, its own key made again", other.key)
 	}
-	if len(r.Messages["message:"+id]) != 2 {
+	if first := r.Messages["message:"+id]; first != m || first.branch != other || other.branch != nil {
 		t.Fatalf("branches %v", r.Messages)
 	}
-	if q := r.message("", "req_9"); q.key != "request:req_9" || r.Messages["request:req_9"]["req_9"] != q {
+	if q := r.message("", "req_9"); q.key != "request:req_9" || r.Messages["request:req_9"] != q {
 		t.Fatalf("a message with only its request: %q", q.key)
 	}
 }

@@ -41,6 +41,9 @@ func richCache(t *testing.T) cacheFile {
 	}
 	files := map[string]*state{"/full": full, "/nil": nil, "/empty": {}, "/k\x00e\"y": {Agent: "codex", Size: 1},
 		"/sub": {Agent: "claude", AgentOnly: &AgentOnly{Task: "look", TaskRead: true}}, "/buddy": {Agent: "workbuddy", AgentOnly: &AgentOnly{BuddyMsg: &BuddyMsg{Msg: "m"}}}}
+	// one day whose models are not the file's own, and one with none
+	files["/apart"] = &state{Agent: "codex", Models: named[Tokens]{{"a", tok}}, Days: named[*day]{{"2026-10-24", &day{Models: named[Tokens]{{"a", Tokens{Input: 1}}}, Prompts: 1}}}}
+	files["/none"] = &state{Agent: "codex", Models: named[Tokens]{{"a", tok}}, Days: named[*day]{{"2026-10-24", &day{Prompts: 1}}}}
 	for i := range 3000 {
 		files[fmt.Sprintf("/s/%04d.jsonl", i)] = &state{Size: int64(i), Cwd: strings.Repeat("d", i%300), Title: "t", Start: at, Last: at.Add(time.Duration(i) * time.Second),
 			Models: named[Tokens]{{"m", Tokens{Input: i}}}, Days: named[*day]{{"2026-10-24", &day{Models: named[Tokens]{{"m", Tokens{Input: i}}}}}}}
