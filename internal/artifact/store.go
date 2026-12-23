@@ -772,6 +772,7 @@ func StorageStats(id string) (ArtifactStats, error) {
 	if docs, bytes, err := dbTotals(id); err == nil {
 		st.DBDocs, st.DBBytes = docs, bytes
 	}
+	st.DBBytes += serverBytes(id)
 	if list, err := readAssets(id); err == nil {
 		u := usage(list)
 		st.AssetFiles, st.AssetBytes = u.Files, u.Bytes

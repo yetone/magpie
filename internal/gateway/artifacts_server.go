@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -65,19 +66,21 @@ func (s *Server) artifactServer(w http.ResponseWriter, r *http.Request) {
 	case "sync", "push":
 		snap, err := artifact.SyncServerOps(r.Context(), a.ID, n, c.SinceSeq, c.Ops, who)
 		if err != nil {
-			code := "unavailable"
-			status := http.StatusBadRequest
-			msg := err.Error()
+			code, msg := "unavailable", err.Error()
 			if k, rest, ok := strings.Cut(msg, ": "); ok {
 				code, msg = k, rest
 			}
-			artifactAPIError(w, status, code, msg)
+			artifactAPIError(w, http.StatusBadRequest, code, msg)
 			return
 		}
 		writeJSON(w, http.StatusOK, snap)
 
 	case "file_put":
 		meta, err := artifact.PutServerFile(a.ID, n, c.Name, c.ContentType, c.Text)
+		if full := (*artifact.DBError)(nil); errors.As(err, &full) {
+			artifactAPIError(w, http.StatusBadRequest, full.Code, full.Message)
+			return
+		}
 		if err != nil {
 			artifactAPIError(w, http.StatusBadRequest, "invalid_argument", err.Error())
 			return

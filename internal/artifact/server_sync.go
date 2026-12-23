@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"sync"
@@ -22,9 +21,14 @@ import (
 
 const (
 	serverFileName   = "server.json"
-	maxServerJournal = 5000
 	maxServerTextLen = 256 << 10
 	maxServerOpsCall = 200
+	// the journal keeps its newest, so many and so large
+	maxServerJournal      = 5000
+	maxServerJournalBytes = 4 << 20
+	// state, computed, texts and files together, as a shared copy holds
+	// (site/live.js): each sync reads and writes them whole
+	maxServerBytes = 8 << 20
 )
 
 // ServerTextOp describes an atomic text mutation (set or splice).
@@ -154,12 +158,118 @@ func readServerUnlocked(id, scope string) (*ServerSnapshot, error) {
 	return s, nil
 }
 
+// readServer is readServerUnlocked under the store's lock.
+func readServer(id, scope string) (*ServerSnapshot, error) {
+	defer lock()()
+	return readServerUnlocked(id, scope)
+}
+
+// held is what s takes of maxServerBytes.
+func (s *ServerSnapshot) held() (int, error) {
+	n := 0
+	for _, part := range []any{s.State, s.Computed, s.Texts, s.Files} {
+		b, err := json.Marshal(part)
+		if err != nil {
+			return 0, err
+		}
+		n += len(b)
+	}
+	return n, nil
+}
+
+// trimJournal drops the oldest ops over what the journal keeps.
+func (s *ServerSnapshot) trimJournal() error {
+	first, size := max(0, len(s.Journal)-maxServerJournal), 0
+	for i := len(s.Journal) - 1; i >= first; i-- {
+		b, err := json.Marshal(s.Journal[i])
+		if err != nil {
+			return err
+		}
+		if size += len(b); size > maxServerJournalBytes {
+			first = i + 1
+		}
+	}
+	s.Journal = s.Journal[first:]
+	return nil
+}
+
+// writeServerUnlocked saves s, unless it holds more than an artifact's
+// server state may and more than it did: one made smaller is saved,
+// however large it was.
 func writeServerUnlocked(id string, s *ServerSnapshot) error {
-	b, err := json.MarshalIndent(s, "", "  ")
+	n, err := s.held()
+	if err != nil {
+		return err
+	}
+	if n > maxServerBytes {
+		before, err := readServerUnlocked(id, s.Scope)
+		if err != nil {
+			return err
+		}
+		if was, err := before.held(); err != nil || n > was {
+			return quota("the page's server state would hold over %d MiB, the most it may", maxServerBytes>>20)
+		}
+	}
+	if err := s.trimJournal(); err != nil {
+		return err
+	}
+	b, err := json.Marshal(s)
 	if err != nil {
 		return err
 	}
 	return edit.WriteAtomic(serverStatePath(id), b)
+}
+
+// clearServerUnlocked empties artifact id's server state. Its seq goes on
+// from where it was, so an open page takes the empty state as the newer one
+// and a sync that is running applies its ops to it.
+func clearServerUnlocked(id string) error {
+	if _, err := os.Stat(serverStatePath(id)); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	s := emptyServerSnapshot("")
+	was, err := readServerUnlocked(id, "")
+	if err == nil {
+		s.Scope, s.Seq = was.Scope, was.Seq+1
+	}
+	// one that can't be read is written over: clearing is the way out of it
+	if err := writeServerUnlocked(id, s); err != nil {
+		return err
+	}
+	notifyServer(id, s.Seq)
+	return nil
+}
+
+// serverBytes is the size of artifact id's server state on disk, 0 with
+// nothing in it. The file isn't read: the list of artifacts asks for each.
+func serverBytes(id string) int64 {
+	fi, err := os.Stat(serverStatePath(id))
+	if err != nil {
+		return 0
+	}
+	empty, err := json.Marshal(emptyServerSnapshot("artifact"))
+	if err != nil || fi.Size() <= int64(len(empty)+len("9223372036854775807")) {
+		return 0
+	}
+	return fi.Size()
+}
+
+// writeServerOver saves s if what is saved is still at seq was, the one s
+// was made from, and reports whether it did.
+func writeServerOver(id string, was int64, s *ServerSnapshot) (bool, error) {
+	defer lock()()
+	// deleted meanwhile, its folder isn't made again
+	if _, err := Get(id); err != nil {
+		return false, err
+	}
+	now, err := readServerUnlocked(id, s.Scope)
+	if err != nil {
+		return false, err
+	}
+	if now.Seq != was {
+		return false, nil
+	}
+	return true, writeServerUnlocked(id, s)
 }
 
 func serverScopeOf(a *Artifact, version int) (*ServerConfig, error) {
@@ -184,26 +294,11 @@ func GetServerState(id string, version int, sinceSeq int64) (*ServerSnapshot, er
 	if err != nil {
 		return nil, err
 	}
-	defer lock()()
-	s, err := readServerUnlocked(id, cfg.Scope)
+	s, err := readServer(id, cfg.Scope)
 	if err != nil {
 		return nil, err
 	}
-	out := &ServerSnapshot{
-		Scope:    s.Scope,
-		Seq:      s.Seq,
-		State:    maps.Clone(s.State),
-		Computed: maps.Clone(s.Computed),
-		Texts:    maps.Clone(s.Texts),
-		Files:    maps.Clone(s.Files),
-		Journal:  []ServerOp{},
-	}
-	for _, op := range s.Journal {
-		if op.Seq > sinceSeq {
-			out.Journal = append(out.Journal, op)
-		}
-	}
-	return out, nil
+	return s.since(sinceSeq), nil
 }
 
 func applyServerTextOp(cur string, op *ServerTextOp) (string, error) {
@@ -212,7 +307,7 @@ func applyServerTextOp(cur string, op *ServerTextOp) (string, error) {
 	}
 	if op.Set != nil {
 		if len(*op.Set) > maxServerTextLen {
-			return "", fmt.Errorf("text exceeds %d bytes", maxServerTextLen)
+			return "", quota("a text is at most %d KiB", maxServerTextLen>>10)
 		}
 		return *op.Set, nil
 	}
@@ -221,7 +316,7 @@ func applyServerTextOp(cur string, op *ServerTextOp) (string, error) {
 	del := min(max(op.Delete, 0), len(runes)-idx)
 	next := string(runes[:idx]) + op.Insert + string(runes[idx+del:])
 	if len(next) > maxServerTextLen {
-		return "", fmt.Errorf("text exceeds %d bytes", maxServerTextLen)
+		return "", quota("a text is at most %d KiB", maxServerTextLen>>10)
 	}
 	return next, nil
 }
@@ -237,11 +332,12 @@ func runServerReducer(ctx context.Context, a *Artifact, version int, entry strin
 		if err != nil {
 			continue
 		}
-		b, rerr := os.ReadFile(p)
-		if rerr == nil {
-			scriptSrc = string(b)
-			break
+		src, rerr := readHandler(p)
+		if rerr != nil {
+			return state, nil, rerr
 		}
+		scriptSrc = src
+		break
 	}
 	if scriptSrc == "" {
 		return state, nil, nil
@@ -298,27 +394,9 @@ const exports = module.exports;
 	return nextState, computed, nil
 }
 
-// SyncServerOps applies a batch of idempotent client operations and returns the
-// updated snapshot (with journal entries after sinceSeq).
-func SyncServerOps(ctx context.Context, id string, version int, sinceSeq int64, incoming []ServerOp, who Viewer) (*ServerSnapshot, error) {
-	if len(incoming) > maxServerOpsCall {
-		return nil, fmt.Errorf("invalid_argument: at most %d ops per sync", maxServerOpsCall)
-	}
-	a, err := Get(id)
-	if err != nil {
-		return nil, err
-	}
-	cfg, err := serverScopeOf(a, version)
-	if err != nil {
-		return nil, err
-	}
-	v := a.Version(version)
-
-	defer lock()()
-	s, err := readServerUnlocked(id, cfg.Scope)
-	if err != nil {
-		return nil, err
-	}
+// applyServerOps applies incoming to s, but for the ones it has already,
+// and returns those it applied.
+func applyServerOps(s *ServerSnapshot, incoming []ServerOp, who Viewer) ([]ServerOp, error) {
 	seenIDs := map[string]bool{}
 	for _, op := range s.Journal {
 		if op.ID != "" {
@@ -369,7 +447,7 @@ func SyncServerOps(ctx context.Context, id string, version int, sinceSeq int64, 
 			}
 			s.Texts[op.Key] = next
 		case "custom":
-			// Handled by optional _server.js reducer below
+			// Handled by the optional _server.js reducer
 		default:
 			return nil, fmt.Errorf("invalid_argument: unknown op kind %q", op.Kind)
 		}
@@ -377,11 +455,98 @@ func SyncServerOps(ctx context.Context, id string, version int, sinceSeq int64, 
 		seenIDs[op.ID] = true
 		applied = append(applied, op)
 	}
-	if len(s.Journal) > maxServerJournal {
-		s.Journal = s.Journal[len(s.Journal)-maxServerJournal:]
-	}
+	return applied, nil
+}
 
-	if len(applied) > 0 {
+// since is s as an answer: its journal only after seq.
+func (s *ServerSnapshot) since(seq int64) *ServerSnapshot {
+	out := *s
+	out.Journal = []ServerOp{}
+	for _, op := range s.Journal {
+		if op.Seq > seq {
+			out.Journal = append(out.Journal, op)
+		}
+	}
+	return &out
+}
+
+// serverTurns has the artifacts whose ops are being applied, each with a
+// place its next sync waits for.
+var (
+	serverTurnsMu sync.Mutex
+	serverTurns   = map[string]*serverTurn{}
+)
+
+type serverTurn struct {
+	place chan struct{}
+	n     int // syncs that hold or wait for it
+}
+
+// takeServerTurn waits until no other sync of id's is running, or ctx ends.
+func takeServerTurn(ctx context.Context, id string) (func(), error) {
+	serverTurnsMu.Lock()
+	t := serverTurns[id]
+	if t == nil {
+		t = &serverTurn{place: make(chan struct{}, 1)}
+		serverTurns[id] = t
+	}
+	t.n++
+	serverTurnsMu.Unlock()
+	leave := func() {
+		serverTurnsMu.Lock()
+		if t.n--; t.n == 0 {
+			delete(serverTurns, id)
+		}
+		serverTurnsMu.Unlock()
+	}
+	select {
+	case t.place <- struct{}{}:
+		return func() { <-t.place; leave() }, nil
+	case <-ctx.Done():
+		leave()
+		return nil, ctx.Err()
+	}
+}
+
+// SyncServerOps applies a batch of idempotent client operations and returns the
+// updated snapshot (with journal entries after sinceSeq).
+//
+// The page's reducer runs without the store's lock, which every other
+// artifact waits for: syncs of one artifact go one after another, and what
+// else changed its server state meanwhile (a file put, its data cleared)
+// makes the ops apply again to the state as it is then.
+func SyncServerOps(ctx context.Context, id string, version int, sinceSeq int64, incoming []ServerOp, who Viewer) (*ServerSnapshot, error) {
+	if len(incoming) > maxServerOpsCall {
+		return nil, fmt.Errorf("invalid_argument: at most %d ops per sync", maxServerOpsCall)
+	}
+	a, err := Get(id)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := serverScopeOf(a, version)
+	if err != nil {
+		return nil, err
+	}
+	v := a.Version(version)
+	done, err := takeServerTurn(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("unavailable: %w", err)
+	}
+	defer done()
+
+	for range 5 {
+		s, err := readServer(id, cfg.Scope)
+		if err != nil {
+			return nil, err
+		}
+		was := s.Seq
+		applied, err := applyServerOps(s, incoming, who)
+		if err != nil {
+			return nil, err
+		}
+		if len(applied) == 0 {
+			return s.since(sinceSeq), nil
+		}
 		nextState, computed, rerr := runServerReducer(ctx, a, v.N, cfg.Entry, s.State, applied)
 		if rerr != nil {
 			return nil, fmt.Errorf("reducer_error: %w", rerr)
@@ -396,27 +561,16 @@ func SyncServerOps(ctx context.Context, id string, version int, sinceSeq int64, 
 			s.Computed["seq"] = s.Seq
 			s.Computed["textCount"] = len(s.Texts)
 		}
-		if err := writeServerUnlocked(id, s); err != nil {
+		ok, err := writeServerOver(id, was, s)
+		if err != nil {
 			return nil, err
 		}
-		notifyServer(id, s.Seq)
-	}
-
-	out := &ServerSnapshot{
-		Scope:    s.Scope,
-		Seq:      s.Seq,
-		State:    maps.Clone(s.State),
-		Computed: maps.Clone(s.Computed),
-		Texts:    maps.Clone(s.Texts),
-		Files:    maps.Clone(s.Files),
-		Journal:  []ServerOp{},
-	}
-	for _, op := range s.Journal {
-		if op.Seq > sinceSeq {
-			out.Journal = append(out.Journal, op)
+		if ok {
+			notifyServer(id, s.Seq)
+			return s.since(sinceSeq), nil
 		}
 	}
-	return out, nil
+	return nil, errors.New("unavailable: the page's server state kept changing; try again")
 }
 
 // PutServerFile stores or replaces a named file inside the artifact's server state.

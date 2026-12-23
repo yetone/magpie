@@ -379,7 +379,15 @@ Declaring:
   journal, materialized `state`, `computed` projections (optionally via
   `_server.js` reducer in `moejs`), collaborative `texts` (set/splice), and
   scoped `files` in `<artifact>/server.json`; `runtime.js` queues offline
-  ops in `unsent` (`localStorage`) and flushes automatically. Shared copies
+  ops in `unsent` (`localStorage`) and flushes automatically. A text is at
+  most 256 KiB, `state`, `computed`, `texts` and `files` 8 MiB together
+  (`quota_exceeded`, nothing of the call kept), and the journal keeps its
+  newest 5000 ops or 4 MiB. The reducer runs without the store's lock:
+  syncs of one artifact go one after another, and a state that changed
+  meanwhile has the ops applied to it again. Scripts of artifacts (reducers,
+  endpoint handlers, `run_script`) run four at a time and are at most 1 MiB.
+  "Clear stored data" empties it with the database, its `seq` going on.
+  Shared copies
   on `usemagpie.ai` serve `POST /api/shares/<id>/rt/server` in `ShareLive`
   SQLite and broadcast `{t: "server", seq}` over the live WebSocket. There a
   text is at most 256 KiB, a file 512 KiB, state, texts and files 8 MiB

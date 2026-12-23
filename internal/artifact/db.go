@@ -276,13 +276,16 @@ func dbTotals(id string) (docs, bytes int64, err error) {
 	return docs, bytes, nil
 }
 
-// ClearData deletes all documents stored in artifact id's data.db and notifies
-// any live subscribers. The documents are deleted in the database, not with
+// ClearData deletes all documents stored in artifact id's data.db, and what
+// its `server` keeps, and notifies any live subscribers. The documents are deleted in the database, not with
 // its file: another magpie (the gateway, when the CLI clears) may have it
 // open, and would go on serving, and writing, a file no longer there.
 func ClearData(id string) error {
 	defer lock()()
 	if _, err := readMeta(id); err != nil {
+		return err
+	}
+	if err := clearServerUnlocked(id); err != nil {
 		return err
 	}
 	h, err := handle(id, false)

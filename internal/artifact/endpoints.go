@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -22,9 +23,43 @@ import (
 const (
 	endpointTimeout = 15 * time.Second
 	endpointHeap    = 32 << 20
-	maxEndpointBody = 64 << 10
+	maxHandlerSize  = 1 << 20
 	maxScriptLogs   = 32 << 10
 )
+
+// vmTurns has a place for each script that runs: one takes a core for up to
+// endpointTimeout and endpointHeap of memory, and a page may ask for any
+// number at once.
+var vmTurns = make(chan struct{}, 4)
+
+// takeVMTurn waits for one of vmTurns' places, at most endpointTimeout.
+func takeVMTurn(ctx context.Context) (func(), error) {
+	ctx, cancel := context.WithTimeout(ctx, endpointTimeout)
+	defer cancel()
+	select {
+	case vmTurns <- struct{}{}:
+		return func() { <-vmTurns }, nil
+	case <-ctx.Done():
+		return nil, errors.New("too many scripts of artifacts are running; try again")
+	}
+}
+
+// readHandler reads a handler's or reducer's source.
+func readHandler(p string) (string, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxHandlerSize+1))
+	if err != nil {
+		return "", err
+	}
+	if len(b) > maxHandlerSize {
+		return "", fmt.Errorf("a handler script is at most %d MiB", maxHandlerSize>>20)
+	}
+	return string(b), nil
+}
 
 // EndpointRequest is an incoming call to an artifact's endpoint handler.
 type EndpointRequest struct {
@@ -128,11 +163,11 @@ func EndpointHandlerFile(a *Artifact, n int) (name string, src string, err error
 		if ferr != nil {
 			continue
 		}
-		b, rerr := os.ReadFile(p)
+		src, rerr := readHandler(p)
 		if rerr != nil {
 			return "", "", rerr
 		}
-		return c, string(b), nil
+		return c, src, nil
 	}
 	return "", "", ErrNotFound
 }
@@ -256,6 +291,11 @@ func bindDBHelpers(vm *moejs.Runtime, db *DB) error {
 }
 
 func runMoeJSAsync(ctx context.Context, setupCode string, db *DB) (val any, logs string, err error) {
+	done, err := takeVMTurn(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	defer done()
 	ctx, cancel := context.WithTimeout(ctx, endpointTimeout)
 	defer cancel()
 
