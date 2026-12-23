@@ -42,7 +42,7 @@ func (t *sigFieldTidy) write(b []byte) []byte {
 	if !t.sse {
 		return nil
 	}
-	i := bytes.LastIndexByte(held, '\n')
+	i := lineEnded(held, len(b))
 	if i < 0 {
 		return nil
 	}

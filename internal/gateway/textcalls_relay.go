@@ -562,7 +562,7 @@ func (t *geminiTextCalls) write(b []byte) []byte {
 	if !t.sse {
 		return nil
 	}
-	i := bytes.LastIndexByte(t.buf, '\n')
+	i := lineEnded(t.buf, len(b))
 	if i < 0 {
 		return nil
 	}

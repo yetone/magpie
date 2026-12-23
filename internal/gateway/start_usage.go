@@ -97,7 +97,7 @@ func (f *startFill) write(b []byte) []byte {
 		return b
 	}
 	f.buf = append(f.buf, b...)
-	i := bytes.LastIndexByte(f.buf, '\n')
+	i := lineEnded(f.buf, len(b))
 	if i < 0 {
 		return nil
 	}

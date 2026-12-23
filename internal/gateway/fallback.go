@@ -3708,6 +3708,7 @@ type holdWriter struct {
 	stream     bool      // a stream held until its first content
 	since      time.Time // when it began
 	scanned    int       // how much of held has been read as events
+	unended    int       // how much after it no event ends in (eventUnended)
 	failure    int       // the status the stream's error stands for
 	failMsg    string
 	sharedPool bool // an OpenRouter upstream pool rejected this attempt
@@ -4411,11 +4412,12 @@ func (s *Server) thoughtRefused(c candidate) {
 func (h *holdWriter) scan() {
 	for {
 		rest := h.held.Bytes()[h.scanned:]
-		end := eventEnd(rest)
+		end := eventEndFrom(rest, h.unended)
 		if end < 0 {
+			h.unended = eventUnended(rest)
 			break
 		}
-		h.scanned += end
+		h.scanned, h.unended = h.scanned+end, 0
 		if h.review && !h.reviewCalls && callBegins(rest[:end]) {
 			// a tool call, which streamEvent can take for the reply's
 			// lead: no answer to review, and the rest goes as it comes
@@ -5344,20 +5346,31 @@ func endedIncomplete(ev []byte) (string, bool) {
 const incompleteReply = "the reply ended incomplete"
 
 // eventEnd is where the first whole event in b ends, or -1.
-func eventEnd(b []byte) int {
-	for i := 0; i+1 < len(b); i++ {
-		if b[i] != '\n' {
-			continue
+func eventEnd(b []byte) int { return eventEndFrom(b, 0) }
+
+// eventEndFrom is eventEnd with b's first from bytes known to end no event
+// (eventUnended).
+func eventEndFrom(b []byte, from int) int {
+	for i := from; i < len(b); i++ {
+		n := bytes.IndexByte(b[i:], '\n')
+		if n < 0 {
+			return -1
 		}
-		if b[i+1] == '\n' {
+		i += n
+		switch rest := b[i+1:]; {
+		case len(rest) > 0 && rest[0] == '\n':
 			return i + 2
-		}
-		if b[i+1] == '\r' && i+2 < len(b) && b[i+2] == '\n' {
+		case len(rest) > 1 && rest[0] == '\r' && rest[1] == '\n':
 			return i + 3
 		}
 	}
 	return -1
 }
+
+// eventUnended is how much of b, which holds no whole event, needn't be
+// looked through again once more comes after it: all but its last two
+// bytes, which may be a blank line begun.
+func eventUnended(b []byte) int { return max(0, len(b)-2) }
 
 const (
 	eventContent = iota

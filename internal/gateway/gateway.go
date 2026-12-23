@@ -11121,7 +11121,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			pending = append(pending, b...)
 			src = pending
 		}
-		i := bytes.LastIndexByte(src, '\n')
+		i := lineEnded(src, len(b))
 		if i < 0 {
 			if len(pending) == 0 {
 				pending = append(pending, b...)

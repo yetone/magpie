@@ -400,7 +400,7 @@ type freeHeld struct {
 
 func (t *freeTidy) write(b []byte) []byte {
 	t.buf = append(t.buf, b...)
-	if !t.sse {
+	if !t.sse || lineEnded(t.buf, len(b)) < 0 {
 		return nil
 	}
 	var out []byte

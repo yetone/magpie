@@ -444,7 +444,7 @@ func (t *sigTidy) write(b []byte) []byte {
 			t.buf = append(t.buf, b...)
 		}
 		if t.sse {
-			if i := bytes.LastIndexByte(t.buf, '\n'); i >= 0 {
+			if i := lineEnded(t.buf, len(b)); i >= 0 {
 				noteGeminiSigners(t.buf[:i+1], t.by)
 				t.buf = append(t.buf[:0], t.buf[i+1:]...)
 			}
@@ -455,7 +455,7 @@ func (t *sigTidy) write(b []byte) []byte {
 	if !t.sse {
 		return nil
 	}
-	i := bytes.LastIndexByte(t.buf, '\n')
+	i := lineEnded(t.buf, len(b))
 	if i < 0 {
 		return nil
 	}

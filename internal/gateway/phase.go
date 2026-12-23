@@ -186,6 +186,7 @@ func (t *phaseTidy) write(b []byte) []byte {
 type stageBuf struct {
 	b     []byte
 	gone  int    // b's first gone bytes went on, as a view
+	seen  int    // how many of the bytes after them no event ends in (tidyEvents)
 	spare []byte // the array views were given from before b's
 	// b's and spare's arrays when take gave what was held, for free
 	taken, takenSpare []byte
@@ -312,6 +313,7 @@ func (s *stageBuf) add(p []byte) []byte {
 func (s *stageBuf) give(n int) []byte {
 	v := s.b[s.gone : s.gone+n : s.gone+n]
 	s.gone += n
+	s.seen = max(0, s.seen-n)
 	return v
 }
 
@@ -323,7 +325,7 @@ func (s *stageBuf) take() []byte {
 	if s.taken == nil && s.takenSpare == nil {
 		s.taken, s.takenSpare = s.b, s.spare
 	}
-	s.b, s.spare, s.gone = nil, nil, 0
+	s.b, s.spare, s.gone, s.seen = nil, nil, 0, 0
 	return b
 }
 
@@ -364,16 +366,19 @@ func (s *stageBuf) free() {
 // tidyEvents is each whole event held through event, the events gone from
 // what is held. Events event gives back as they came go on as a view of
 // the held bytes; from the first it changes or holds back, what goes on is
-// built anew.
+// built anew. What is left is looked through once, not again from its start
+// at every write: an event of 24 MB, a picture in its data, comes in some
+// 750 reads, and was 9 GB of looking for its end in each stage.
 func tidyEvents(s *stageBuf, event func(ev []byte) []byte) (out []byte) {
 	held := s.b[s.gone:]
-	at := 0
+	at, seen := 0, s.seen
 	var built []byte
 	for {
-		n := eventEnd(held[at:])
+		n := eventEndFrom(held[at:], seen)
 		if n < 0 {
 			break
 		}
+		seen = 0
 		ev := held[at : at+n : at+n]
 		r := event(ev)
 		if built == nil && sameBytes(r, ev) {
@@ -387,6 +392,7 @@ func tidyEvents(s *stageBuf, event func(ev []byte) []byte) (out []byte) {
 		at += n
 	}
 	v := s.give(at)
+	s.seen = eventUnended(held[at:])
 	if built != nil {
 		return built
 	}
@@ -394,6 +400,17 @@ func tidyEvents(s *stageBuf, event func(ev []byte) []byte) (out []byte) {
 		return nil
 	}
 	return v
+}
+
+// lineEnded is where held's last newline is, or -1. Only its last n bytes
+// are looked through, what this write added: a stage that sends on whole
+// lines holds none before them.
+func lineEnded(held []byte, n int) int {
+	from := max(0, len(held)-n)
+	if i := bytes.LastIndexByte(held[from:], '\n'); i >= 0 {
+		return from + i
+	}
+	return -1
 }
 
 // lineEdits is a stage's lines with some of their data written anew: nil

@@ -148,7 +148,7 @@ var (
 // that is complete, mended.
 func (t *chatTidy) write(b []byte) []byte {
 	t.buf = append(t.buf, b...)
-	i := bytes.LastIndexByte(t.buf, '\n')
+	i := lineEnded(t.buf, len(b))
 	if i < 0 {
 		return nil
 	}
