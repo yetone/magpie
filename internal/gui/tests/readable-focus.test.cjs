@@ -117,14 +117,18 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
       await settingsDrawn(page); // rows found are the ones that stay (#1659)
       const name = page.locator("#gwModels .name").nth(1);
       await name.waitFor();
-      const picked = await page.locator("#gwModels .selected .name").textContent();
+      const lit = () => page.locator("#gwModels .selected .name").allTextContents();
+      assert.deepEqual(await lit(), [], "no model is lit before one is picked");
       assert.equal(await selectText(page, name), await name.textContent());
-      assert.equal(await page.locator("#gwModels .selected .name").textContent(), picked);
+      assert.deepEqual(await lit(), [], "selecting its ID doesn't pick it");
       assert.equal(await page.locator("body").evaluate((e) => getComputedStyle(e).userSelect ?? getComputedStyle(e).webkitUserSelect), "none");
       await page.evaluate(() => { getSelection().removeAllRanges(); status("Connection refused: acme.test", "err", 60000); });
       assert.equal(await selectText(page, page.locator("#status")), "Connection refused: acme.test");
       await name.click();
-      assert.equal(await page.locator("#gwModels .selected .name").textContent(), await name.textContent(), "an ordinary click still picks the model");
+      assert.deepEqual(await lit(), [await name.textContent()], "an ordinary click still picks the model");
+      const other = page.locator("#gwModels .name").first();
+      assert.equal(await selectText(page, other), await other.textContent());
+      assert.deepEqual(await lit(), [await name.textContent()], "selecting another's ID leaves the pick");
       await page.locator('#nav button[data-view="providers"]').click();
       await page.locator("#providers .row.provider").click();
       await page.getByRole("button", { name: "Model settings", exact: true }).click();
