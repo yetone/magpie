@@ -34,7 +34,7 @@ function shellPage(cfg) {
 async function fakeSite(t, { base = "/a/", lang = "en", versions = [] } = {}) {
   let list = versions.slice();
   let listCalls = 0, docLoads = 0, frameLoads = 0;
-  const streams = new Set();
+  const streams = new Set(), creates = [];
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://x");
     if (!url.pathname.startsWith(base)) { res.writeHead(404); return res.end(); }
@@ -79,6 +79,7 @@ async function fakeSite(t, { base = "/a/", lang = "en", versions = [] } = {}) {
           res.writeHead(200, { "Content-Type": "application/json" });
           return res.end(JSON.stringify({ threads: [], version: latest, versions: list, agent: { can: "no_session" }, me: "u_1" }));
         }
+        if (c.op === "create") creates.push(c);
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end("{}");
       });
@@ -92,6 +93,7 @@ async function fakeSite(t, { base = "/a/", lang = "en", versions = [] } = {}) {
   const { port } = server.address();
   return {
     origin: `http://127.0.0.1:${port}`,
+    creates,
     get counts() { return { listCalls, docLoads, frameLoads }; },
     publish(v) {
       list = [v, ...list];
@@ -228,6 +230,44 @@ for (const engine of ["chromium", "webkit"]) {
       page.locator('.menu.ver-menu [role="menuitemradio"]').nth(1).click(),
     ]);
     assert.deepEqual(errors, []);
+  });
+
+  // #10729: a comment on a pinned version was recorded against the newest
+  test(`a comment is recorded on the version shown (${engine})`, async (t) => {
+    const comment = async (site, page, text) => {
+      const n = site.creates.length;
+      await page.getByRole("button", { name: "Comments", exact: true }).click();
+      await page.locator(".drawer .compose textarea").fill(text);
+      await page.locator(".drawer .compose").getByRole("button", { name: "Comment", exact: true }).click();
+      while (site.creates.length === n) await new Promise((r) => setTimeout(r, 15));
+      // the list covers the bar at this width
+      await page.locator(".drawer").getByRole("button", { name: "Close", exact: true }).click();
+      await page.locator(".drawer").waitFor({ state: "detached" });
+      const made = site.creates.at(-1);
+      assert.equal(made.text, text);
+      return made.version;
+    };
+    const three = { n: 3, at: now, label: "Hotfix", agent: "codex", agentName: "Codex" };
+    const menuHas = async (page, n) => {
+      await page.locator(".bar button.ver").click();
+      await page.waitForFunction((n) => document.querySelectorAll('.menu.ver-menu [role="menuitemradio"]').length === n, n);
+      await page.keyboard.press("Escape");
+    };
+
+    const old = await openPage(t, engine, { path: "/a/x@1/", versions: TWO });
+    await menuHas(old.page, 2);
+    assert.equal(await comment(old.site, old.page, "on the first"), 1, "pinned to version 1, with 2 out");
+    old.site.publish(three);
+    await menuHas(old.page, 3);
+    assert.equal(await comment(old.site, old.page, "still on the first"), 1, "and with 3 out since");
+
+    const top = await openPage(t, engine, { versions: TWO });
+    await menuHas(top.page, 2);
+    assert.equal(await comment(top.site, top.page, "on the newest"), 2);
+    top.site.publish(three);
+    await menuHas(top.page, 3);
+    assert.equal(await comment(top.site, top.page, "on the one it moved to"), 3, "the page went on to version 3");
+    assert.deepEqual([...old.errors, ...top.errors], []);
   });
 
   const LOCALES = {

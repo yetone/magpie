@@ -986,9 +986,10 @@
     return true;
   }
   // made: called once the thread is, after o.done (a composer closed
-  // first would tell the page it wasn't sent)
+  // first would tell the page it wasn't sent). The thread is of the
+  // version shown: a pinned one stays, however many come out after it.
   function startThread(o, text, toAgent, made, imgs) {
-    var body = { anchor: o.anchor || null, label: o.label || "", detail: o.detail || "", quote: o.quote || "", text: text, version: latest };
+    var body = { anchor: o.anchor || null, label: o.label || "", detail: o.detail || "", quote: o.quote || "", text: text, version: shown };
     if (imgs && imgs.length) body.images = imgs;
     var go = function () {
       return api("create", Object.assign({ send: !!toAgent, agent: toAgent || "" }, body)).then(function (j) {
