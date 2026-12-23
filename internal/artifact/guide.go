@@ -42,7 +42,7 @@ Paths: segments joined by "/"; an odd count is a collection ("votes"), an even o
   off()                                   // stop listening
   ref.onSnapshot((snap) => ..., (err) => ...)   // one document, the same way
 where's ops: == != < <= > >= in not-in array-contains (in and not-in take an array). orderBy(field, "asc" | "desc").
-onSnapshot calls back at once with what is there, then whenever another view or artifact_data changes it; this page's own writes show at once with snap.metadata.hasPendingWrites true. Subscribe once per query, outside render. An empty db is normal: seed what the page needs with artifact_data after publishing, never data hard-coded in the page.
+onSnapshot calls back at once with what is there, then whenever another view or artifact_data changes it; this page's own writes show at once with snap.metadata.hasPendingWrites true. Offline writes (when offline or passed {offlineQueue: true}) queue in IndexedDB and replay automatically on reconnect (db.pendingCount(), await db.flush()). Subscribe once per query, outside render. An empty db is normal: seed what the page needs with artifact_data after publishing, never data hard-coded in the page.
 Codes: invalid_argument, quota_exceeded, transform_error (data that isn't JSON), unavailable, revoked (the artifact was deleted).`},
 	{"user", `user: who views the page.
 Declare {"user": {}} for the viewer's id: without it id() and me().id are null and profiles() is {}. isOwner(), canEdit() and can(name) need no declaration.
@@ -63,6 +63,7 @@ Declare {"artifact": {}} ({"artifact": {"publish": false}} keeps the page from s
      // a file is a string, a Blob, {content, contentType, ifMatch: sha256 | null}, or null / {delete: true}
      // answers {version, changed?, shas?}
   await artifact.metadata([id1, id2])              // {ref: {id, title, type}}
+  await artifact.sync(fn)                          // diffs <artifact-sync id="..."> regions into surgical edits (live_doc)
   await artifact.search("plan", {cursor})          // when search: true declared: {entries: [{id, title, type}], cursor?}
 Embed the state as data in the page you publish (JSON in a <script type="application/json">, each < written \u003c) and render from it; never serialize the live DOM. Publish after a viewer's action, never on load, and batch quick edits into one publish.
 Codes: conflict (another view published first: this view reloads to it; don't retry), not_granted (also for the script the page's endpoints run: only you publish it), invalid_content, too_large (a publish carries at most 64 MiB: save big files over several; a file is at most 512 MiB, an HTML one 16 MiB, a version 1 GiB), revoked.`},
@@ -152,6 +153,7 @@ Declare {"mcp": {"servers": [{"server": "github", "tools": ["list_issues", "crea
   const {servers} = await mcp.listTools()    // [{server, authStatus, tools: [{name, description, annotations}]}]; one not asked about yet: "unknown", names only
   const gh = await mcp.server("github"); await gh.list_issues({state: "open"})   // resolves the payload
   await mcp.describeTool("github", "list_issues")   // {inputSchema, outputSchema?} once the viewer allowed the server
+  await mcp.listResources("github"); await mcp.readResource("github", uri); await mcp.listPrompts("github"); await mcp.getPrompt("github", name, args)
 Never guess a tool's input: read describeTool, or the tool's schema where you can see it, else say so when you publish.
 A tool marked readOnlyHint is cached ({cache: {staleTime, gcTime, refresh}} tunes it, {cache: false} turns it off); a write is never cached and never watched. Input is plain JSON, at most 1 MiB; when assets or files is also declared, file arguments ({$file: assetId | {asset, encoding?} | {path, encoding?}}) are resolved server-side (listTools() reports fileArgs: true).
 A tool's failure rejects tool_error (.result is the whole result). A watch never asks the viewer: its handler gets approval_required until a callTool or permissions.request(["mcp:github"]) is allowed.

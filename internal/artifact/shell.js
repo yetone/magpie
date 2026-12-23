@@ -1536,7 +1536,8 @@
       mcpList(d.server).then(function (j) { done(j.error ? j : (j.fileArgs ? { servers: j.servers, fileArgs: true } : { servers: j.servers })); });
       return;
     }
-    if (d.op !== "call" && d.op !== "describe") return done(mErr("bad_request", "no such MCP request"));
+    var primOps = { list_resources: 1, read_resource: 1, list_prompts: 1, get_prompt: 1 };
+    if (d.op !== "call" && d.op !== "describe" && !primOps[d.op]) return done(mErr("bad_request", "no such MCP request"));
     var server = String(d.server || ""), g = mGrantOf(server);
     if (g === "denied" || d.op === "describe" && g !== "granted") return done(mErr("not_in_manifest", "the viewer hasn't allowed " + server + " for this page", { server: server }));
     if (g === "prompt" && d.op === "call" && mToolGrantOf(server, d.tool) === "granted") {
@@ -1553,7 +1554,7 @@
         if (!m) return mErr("not_in_manifest", server + " isn't in the page's manifest", { server: server });
         // magpie's hub off runs no server: the page hears that, not a missing name
         if (!j.connected[server]) return mErr("server_not_connected", j.off || "no MCP server named " + server + " is in magpie's Library on this computer", { server: server });
-        return askMCP([m], { once: d.op === "call", tool: d.tool }).then(function (a) {
+        return askMCP([m], { once: d.op === "call" || !!primOps[d.op], tool: d.tool }).then(function (a) {
           if (a === "granted" || a === "once" || a === "tool") return a;
           if (a === "denied") return mErr("not_in_manifest", "the viewer didn't allow " + server + " for this page", { server: server });
           return mErr("upstream_error", "the viewer didn't answer", { server: server, retryable: true, retryAfterMs: 3000 });
@@ -1568,11 +1569,19 @@
         b.input = d.input;
         b.watch = !!d.watch;
         b.files = fGrantOf() === "granted";
+      } else if (primOps[d.op]) {
+        if (d.uri) b.uri = String(d.uri);
+        if (d.prompt) b.prompt = String(d.prompt);
+        if (d.input !== undefined) b.input = d.input;
       }
       mcpFetch(b, ac.signal).then(function (j) {
+        if (j && j.error && j.error.code === "auth_required") {
+          flash(server + ": sign in under Library → MCP");
+          return done(j);
+        }
         // magpie found a project file in the input ({$file: {path}}) the
         // viewer hasn't allowed, and ran nothing: ask, then call again
-        if (b.files || !j.error || j.error.code !== "files_consent_required") return done(j);
+        if (d.op !== "call" || b.files || !j.error || j.error.code !== "files_consent_required") return done(j);
         if (!d.ask) return done(mErr("approval_required", "a watch never asks: read a project file, or call the tool once, to be allowed the folder", { server: server }));
         filesReady().then(function (fno) {
           if (fno) return done(mErr("not_in_manifest", (fno.error && fno.error.message) || "the viewer didn't allow reading project files", { server: server }));

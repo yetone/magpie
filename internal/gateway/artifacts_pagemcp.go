@@ -147,6 +147,8 @@ func (s *Server) artifactMCP(w http.ResponseWriter, r *http.Request) {
 		Op      string          `json:"op"`
 		Server  string          `json:"server"`
 		Tool    string          `json:"tool"`
+		URI     string          `json:"uri"`
+		Prompt  string          `json:"prompt"`
 		Input   json.RawMessage `json:"input"`
 		Watch   bool            `json:"watch"`
 		// Files: the viewer allowed this page to read the project files,
@@ -240,8 +242,11 @@ func (s *Server) artifactMCP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, res)
 		return
 	case "describe", "call":
+	case "list_resources", "read_resource", "list_prompts", "get_prompt":
+		s.handlePageMCPPrimitive(w, r, a, man, ss, on, c.Op, c.Server, c.URI, c.Prompt, c.Input)
+		return
 	default:
-		artifactMCPError(w, http.StatusBadRequest, "bad_request", "", "op is list, describe or call", nil)
+		artifactMCPError(w, http.StatusBadRequest, "bad_request", "", "op is list, describe, call, list_resources, read_resource, list_prompts or get_prompt", nil)
 		return
 	}
 	if !man.Allows(c.Server, c.Tool) {
@@ -338,6 +343,10 @@ func (s *Server) artifactMCP(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			why = hubLate(wait)
 		}
+		if isMCPAuthError(why) {
+			artifactMCPError(w, http.StatusUnauthorized, "auth_required", c.Server, c.Server+" requires sign-in in Magpie Library → MCP: "+why, map[string]any{"reconnect": "/#/library"})
+			return
+		}
 		artifactMCPError(w, http.StatusBadGateway, "server_unavailable", c.Server, "the MCP server "+c.Server+" couldn't run "+c.Tool+": "+why, map[string]any{"retryable": true})
 		return
 	}
@@ -368,6 +377,93 @@ func (s *Server) artifactMCP(w http.ResponseWriter, r *http.Request) {
 		out["annotations"] = info.Annotations
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func isMCPAuthError(msg string) bool {
+	low := strings.ToLower(msg)
+	return strings.Contains(low, "401") || strings.Contains(low, "unauthorized") || strings.Contains(low, "sign in") || strings.Contains(low, "oauth") || strings.Contains(low, "auth_required")
+}
+
+// handlePageMCPPrimitive bridges MCP resources/list, resources/read,
+// prompts/list, and prompts/get for manifest-declared Library servers.
+func (s *Server) handlePageMCPPrimitive(w http.ResponseWriter, r *http.Request, a *artifact.Artifact, man *artifact.MCPConfig, ss []HubServer, on bool, op, server, uri, prompt string, input json.RawMessage) {
+	decl := man.ServerDecl(server)
+	if decl == nil {
+		artifactMCPError(w, http.StatusForbidden, "not_in_manifest", server, server+" isn't in the page's MCP manifest", nil)
+		return
+	}
+	if decl.Kind == "artifact" {
+		artifactMCPError(w, http.StatusBadRequest, "bad_request", server, "artifact MCP servers expose tools only", nil)
+		return
+	}
+	if !on {
+		artifactMCPError(w, http.StatusNotFound, "server_not_connected", server, errHubOff, nil)
+		return
+	}
+	name := libraryServerOf(server, ss)
+	if name == "" {
+		artifactMCPError(w, http.StatusNotFound, "server_not_connected", server, "no MCP server named "+server+" in magpie's Library: add it in Library → MCP", nil)
+		return
+	}
+	prims, ok := MCPHub.(HubPrimitives)
+	if !ok {
+		artifactMCPError(w, http.StatusNotImplemented, "unavailable", server, "MCP resources and prompts are unavailable on this hub", nil)
+		return
+	}
+	if !artifactMCPCalls.allow(a.ID) {
+		artifactMCPError(w, http.StatusTooManyRequests, "rate_limited", server, fmt.Sprintf("a page makes at most %d MCP calls a minute", artifactMCPMost), map[string]any{"retryable": true, "retryAfterMs": 10000})
+		return
+	}
+	var method string
+	var params json.RawMessage
+	switch op {
+	case "list_resources":
+		method = "resources/list"
+		params = json.RawMessage(`{}`)
+	case "read_resource":
+		if strings.TrimSpace(uri) == "" {
+			artifactMCPError(w, http.StatusBadRequest, "bad_request", server, "read_resource requires uri", nil)
+			return
+		}
+		method = "resources/read"
+		params, _ = json.Marshal(map[string]any{"uri": uri})
+	case "list_prompts":
+		method = "prompts/list"
+		params = json.RawMessage(`{}`)
+	case "get_prompt":
+		if strings.TrimSpace(prompt) == "" {
+			artifactMCPError(w, http.StatusBadRequest, "bad_request", server, "get_prompt requires prompt name", nil)
+			return
+		}
+		method = "prompts/get"
+		reqObj := map[string]any{"name": prompt}
+		if len(input) > 0 && string(input) != "null" {
+			var argsMap map[string]any
+			if json.Unmarshal(input, &argsMap) == nil && argsMap != nil {
+				reqObj["arguments"] = argsMap
+			}
+		}
+		params, _ = json.Marshal(reqObj)
+	}
+	var wait time.Duration
+	for _, sv := range ss {
+		if sv.Name == name {
+			wait = sv.Wait
+		}
+	}
+	ctx, cancel := context.WithTimeout(WithHubCaller(r.Context(), HubCaller{Session: "artifact-" + a.ID}), hubWait(wait))
+	defer cancel()
+	res, err := prims.Request(ctx, "", name, method, params)
+	if err != nil {
+		why := err.Error()
+		if isMCPAuthError(why) {
+			artifactMCPError(w, http.StatusUnauthorized, "auth_required", server, server+" requires sign-in in Magpie Library → MCP: "+why, map[string]any{"reconnect": "/#/library"})
+			return
+		}
+		artifactMCPError(w, http.StatusBadGateway, "server_unavailable", server, "the MCP server "+server+" couldn't run "+method+": "+why, map[string]any{"retryable": true})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"result": res})
 }
 
 // pageTools are the tools the Library servers a manifest names list

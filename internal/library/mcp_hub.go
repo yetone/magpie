@@ -718,6 +718,49 @@ func (theHub) Call(ctx context.Context, agentID, server, tool string, args json.
 	return backendOf(s).call(ctx, tool, args, meta)
 }
 
+// Request forwards an MCP resources/* or prompts/* JSON-RPC request to server
+// through the same Library server pool and access checks as Call.
+func (theHub) Request(ctx context.Context, agentID, server, method string, params json.RawMessage) (json.RawMessage, error) {
+	switch method {
+	case "resources/list", "resources/read", "prompts/list", "prompts/get":
+	default:
+		return nil, fmt.Errorf("unsupported MCP primitive method %q", method)
+	}
+	ss := hubServers(agentID)
+	i := slices.IndexFunc(ss, func(s *Server) bool { return s.Name == server })
+	if i >= 0 && !gateway.HubVisitorOf(ctx).Runs(hubServerOf(ss[i])) {
+		return nil, errors.New("it isn't given to this caller. " + gateway.HubHeldReason(hubServerOf(ss[i])))
+	}
+	if i < 0 {
+		return nil, errors.New("it isn't in magpie's Library")
+	}
+	s := ss[i]
+	if s.Bridge != "" && gateway.FromRouter(ctx) {
+		return nil, errors.New("it is another magpie's router, which isn't run for a magpie's router")
+	}
+	c, err := backendOf(s).connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var pObj any
+	if len(params) > 0 && string(params) != "null" {
+		if uerr := json.Unmarshal(params, &pObj); uerr != nil {
+			return nil, fmt.Errorf("invalid params: %w", uerr)
+		}
+	}
+	m, err := c.ask(ctx, method, pObj)
+	if err != nil {
+		return nil, err
+	}
+	if m.Error != nil {
+		return nil, fmt.Errorf("%s: %s", method, m.Error.Message)
+	}
+	if len(m.Result) == 0 {
+		return json.RawMessage(`{}`), nil
+	}
+	return m.Result, nil
+}
+
 // isHubBridge is whether s points at another magpie's MCP router
 // (/mcp/magpie/hub...).
 func isHubBridge(s *Server) bool {

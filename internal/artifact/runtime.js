@@ -362,6 +362,86 @@
     return l;
   }
 
+  // -- offline db write queue (IndexedDB with in-memory fallback) ---------
+  var dbOfflineQueue = [], dbFlushing = false, dbIDBName = "magpie-dbq-" + (C.id || "local");
+  function openQueueIDB() {
+    return new Promise(function (resolve) {
+      try {
+        if (typeof indexedDB === "undefined" || !indexedDB || !indexedDB.open) return resolve(null);
+        var req = indexedDB.open(dbIDBName, 1);
+        req.onupgradeneeded = function () {
+          if (!req.result.objectStoreNames.contains("ops")) req.result.createObjectStore("ops", { keyPath: "qid", autoIncrement: true });
+        };
+        req.onsuccess = function () { resolve(req.result); };
+        req.onerror = function () { resolve(null); };
+      } catch (e) { resolve(null); }
+    });
+  }
+  function persistOfflineQueue() {
+    openQueueIDB().then(function (idb) {
+      if (!idb) return;
+      try {
+        var tx = idb.transaction("ops", "readwrite"), st = tx.objectStore("ops");
+        st.clear();
+        dbOfflineQueue.forEach(function (item) { st.add(item); });
+      } catch (e) {}
+    });
+  }
+  function enqueueOfflineDB(op, body) {
+    if (dbOfflineQueue.length >= 200) throw dbError("limit_reached", "offline write queue is full (200 ops)");
+    dbOfflineQueue.push({ op: op, body: body, at: Date.now() });
+    pendingDocs.set(body.path, (pendingDocs.get(body.path) || 0) + 1);
+    persistOfflineQueue();
+  }
+  function flushOfflineDB() {
+    if (dbFlushing || !dbOfflineQueue.length) return Promise.resolve({ flushed: 0, remaining: dbOfflineQueue.length });
+    dbFlushing = true;
+    var flushed = 0;
+    function step() {
+      if (!dbOfflineQueue.length) {
+        dbFlushing = false;
+        persistOfflineQueue();
+        return Promise.resolve({ flushed: flushed, remaining: 0 });
+      }
+      var next = dbOfflineQueue[0];
+      return call(next.op, next.body).then(function () {
+        dbOfflineQueue.shift();
+        flushed++;
+        var p = next.body.path;
+        var n = (pendingDocs.get(p) || 1) - 1;
+        if (n > 0) pendingDocs.set(p, n); else pendingDocs.delete(p);
+        heard([p]);
+        return step();
+      }, function (err) {
+        dbFlushing = false;
+        persistOfflineQueue();
+        if (err && err.code === "unavailable") return { flushed: flushed, remaining: dbOfflineQueue.length };
+        throw err;
+      });
+    }
+    return step();
+  }
+  if (typeof window !== "undefined" && window.addEventListener) {
+    window.addEventListener("online", function () { flushOfflineDB().catch(function () {}); });
+    openQueueIDB().then(function (idb) {
+      if (!idb) return;
+      try {
+        var req = idb.transaction("ops", "readonly").objectStore("ops").getAll();
+        req.onsuccess = function () {
+          var rows = Array.isArray(req.result) ? req.result : [];
+          if (!rows.length) return;
+          rows.forEach(function (r) {
+            if (r && r.op && r.body && r.body.path) {
+              dbOfflineQueue.push({ op: r.op, body: r.body, at: r.at || Date.now() });
+              pendingDocs.set(r.body.path, (pendingDocs.get(r.body.path) || 0) + 1);
+            }
+          });
+          if (typeof navigator === "undefined" || navigator.onLine !== false) flushOfflineDB().catch(function () {});
+        };
+      } catch (e) {}
+    });
+  }
+
   // -- refs ---------------------------------------------------------------
   var pendingDocs = new Map(); // path → count of this page's writes in flight
   function written(path, p) {
@@ -378,7 +458,7 @@
     var id = path.slice(path.lastIndexOf("/") + 1);
     var self;
     var optimistic = new Set();
-    function write(op, data) {
+    function write(op, data, opts) {
       if (op !== "delete" && (data === null || typeof data !== "object" || Array.isArray(data))) {
         return Promise.reject(dbError("invalid_argument", "a document's body is a JSON object"));
       }
@@ -387,7 +467,17 @@
         try { body.data = JSON.parse(JSON.stringify(data)); } catch (e) { return Promise.reject(dbError("transform_error", e.message)); }
       }
       optimistic.forEach(function (f) { f(op, body.data); });
-      return written(path, call(op, body)).then(function () {});
+      var wantQueue = !!(opts && opts.offlineQueue);
+      if (wantQueue && typeof navigator !== "undefined" && navigator.onLine === false) {
+        try { enqueueOfflineDB(op, body); return Promise.resolve(); } catch (e) { return Promise.reject(e); }
+      }
+      return written(path, call(op, body)).then(function () {}, function (e) {
+        if (e && e.code === "unavailable" && (wantQueue || (typeof navigator !== "undefined" && navigator.onLine === false))) {
+          enqueueOfflineDB(op, body);
+          return;
+        }
+        throw e;
+      });
     }
     self = {
       id: id,
@@ -395,9 +485,9 @@
       get: function () {
         return call("get", { path: path }).then(function (j) { return docSnap(id, j.doc, false); });
       },
-      set: function (data) { return write("set", data); },
-      update: function (data) { return write("update", data); },
-      delete: function () { return write("delete"); },
+      set: function (data, opts) { return write("set", data, opts); },
+      update: function (data, opts) { return write("update", data, opts); },
+      delete: function (opts) { return write("delete", undefined, opts); },
       acquire: function (o) {
         o = o || {};
         return call("acquire", { path: path, holder: String(o.holder == null ? "" : o.holder), ttlMs: o.ttlMs | 0, data: o.data || {} })
@@ -523,10 +613,15 @@
       },
     }));
   }
-  var db = freeze({
+  var dbObj = {
     doc: function (p) { return docRef(checkPath(p, true)); },
     collection: function (p) { return collRef(checkPath(p, false)); },
+  };
+  Object.defineProperties(dbObj, {
+    pendingCount: { value: function () { return dbOfflineQueue.length; }, enumerable: false },
+    flush: { value: flushOfflineDB, enumerable: false },
   });
+  var db = freeze(dbObj);
 
   // -- user ---------------------------------------------------------------
   // on this computer the viewer is the artifact's owner, with no name or
@@ -743,8 +838,29 @@
     sync: function (fn) {
       if (typeof fn !== "function") return Promise.reject(artifactError("transform_error", "sync takes a function"));
       if (!mayPublish) return Promise.resolve().then(function () { return fn(); }).then(function () { throw artifactError("not_granted", "the artifact declares artifact with publish: false"); });
+      var beforeRegions = {};
+      if (artifactKind === "live_doc") {
+        var rNodes = document.querySelectorAll("artifact-sync[id], [artifact-sync][id]");
+        for (var i = 0; i < rNodes.length; i++) {
+          var rid = rNodes[i].getAttribute("id");
+          if (rid) beforeRegions[rid] = rNodes[i].outerHTML;
+        }
+      }
       return Promise.resolve().then(function () { return fn(); }).then(function () {
         if (artifactKind === "live_doc") {
+          var edits = [];
+          var keys = Object.keys(beforeRegions);
+          for (var j = 0; j < keys.length; j++) {
+            var el = document.getElementById(keys[j]);
+            if (el && el.outerHTML !== beforeRegions[keys[j]]) {
+              edits.push({ old_str: beforeRegions[keys[j]], new_str: el.outerHTML });
+            }
+          }
+          if (edits.length > 0) {
+            return artifactNS.edit({ edits: edits, label: "sync" }).catch(function () {
+              return publish(serializeLiveDoc());
+            });
+          }
           return publish(serializeLiveDoc());
         }
         if (document.querySelector("artifact-sync, [artifact-sync]")) throw artifactError("invalid_content", "artifact-sync saves nothing: publish the page instead");
@@ -3131,7 +3247,33 @@
       return freeze(h);
     });
   }
-  var mcp = freeze({ callTool: callTool, watchTool: watchTool, invalidate: invalidate, listTools: listTools, server: serverOf, describeTool: describeTool });
+  function listResources(server) {
+    if (typeof server !== "string" || !server) return Promise.reject(mErr("bad_request", "server is a string"));
+    return viaMcp({ op: "list_resources", server: server, ask: true }).then(function (j) { return deepFreeze((j && j.result) || {}); });
+  }
+  function readResource(server, uri) {
+    if (typeof server !== "string" || !server || typeof uri !== "string" || !uri) return Promise.reject(mErr("bad_request", "server and uri are strings"));
+    return viaMcp({ op: "read_resource", server: server, uri: uri, ask: true }).then(function (j) { return deepFreeze((j && j.result) || {}); });
+  }
+  function listPrompts(server) {
+    if (typeof server !== "string" || !server) return Promise.reject(mErr("bad_request", "server is a string"));
+    return viaMcp({ op: "list_prompts", server: server, ask: true }).then(function (j) { return deepFreeze((j && j.result) || {}); });
+  }
+  function getPrompt(server, name, args) {
+    if (typeof server !== "string" || !server || typeof name !== "string" || !name) return Promise.reject(mErr("bad_request", "server and prompt name are strings"));
+    return viaMcp({ op: "get_prompt", server: server, prompt: name, input: args || {}, ask: true }).then(function (j) { return deepFreeze((j && j.result) || {}); });
+  }
+  var mcpObj = {
+    callTool: callTool, watchTool: watchTool, invalidate: invalidate,
+    listTools: listTools, server: serverOf, describeTool: describeTool,
+  };
+  Object.defineProperties(mcpObj, {
+    listResources: { value: listResources, enumerable: false },
+    readResource: { value: readResource, enumerable: false },
+    listPrompts: { value: listPrompts, enumerable: false },
+    getPrompt: { value: getPrompt, enumerable: false },
+  });
+  var mcp = freeze(mcpObj);
 
   // -- files --------------------------------------------------------------
   // The files of the folder the page's version names. The shell, at

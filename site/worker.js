@@ -97,7 +97,7 @@ import { serve as serveFile, held, onR2, mirror, githubFile } from "./files.js";
 import { handle as pluginStats, prune as prunePlugins } from "./pluginstats.js";
 import { page as pluginPage } from "./pluginpage.js";
 import { ICON_MAX, imageType, pictureHeaders } from "./picture.js";
-import { api as shareAPI, page as sharePage, content as shareContent, prune as pruneShares, moved as shareMoved, PAGES as SHARE_PAGES, CONTENT as SHARE_HOST } from "./shares.js";
+import { api as shareAPI, page as sharePage, content as shareContent, oembed as shareOEmbed, prune as pruneShares, moved as shareMoved, PAGES as SHARE_PAGES, CONTENT as SHARE_HOST } from "./shares.js";
 import { api as groupAPI, page as groupPage, prune as pruneGroups } from "./groups.js";
 import { api as libraryAPI, page as libraryPage, prune as pruneLibrary } from "./libshares.js";
 import { api as liveAPI, ShareLive } from "./live.js";
@@ -134,6 +134,7 @@ const DOC_LANGS = ["zh", "ja"];
 // shares answers a shared page and what it and its magpie ask, or null for
 // another path
 async function shares(req, env, ctx, url) {
+  if (url.pathname === "/api/oembed") return shareOEmbed(req, env);
   if (url.pathname.startsWith("/api/visitors") || url.pathname.startsWith("/api/shares/")) {
     const got = await liveAPI(req, env, ctx);
     if (got) return got;

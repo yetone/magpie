@@ -1747,7 +1747,10 @@ usemagpie.ai, so its visitors use it together
     keeping static shares zero-script.
   - `POST /api/shares/<id>/rt/sample` enables shared-page AI sampling (NDJSON,
     `interact`+ role gate, 20/hr rate limit) when `SHARE_SAMPLE_URL` and
-    `SHARE_SAMPLE_KEY` are configured.
+    `SHARE_SAMPLE_KEY` are configured; `POST /api/shares/<id>/rt/reads` serves
+    read-only cross-share DB lookups (`get`/`query`) against public sibling shares;
+    `GET /api/oembed?url=...` and `?embed=1` enable rich external embeds for
+    public shares while setting `frame-ancestors 'none'` on invited shares.
   - Work › Artifacts includes a full "Manage access…" dialog (`DecideShareRequest`,
     `RevokeShareInviteLink`) in all 6 languages.
 - **`endpoints` In-Process `moejs` Sandbox (`eventloop` + `webapi` + `env.json`) & `server` OT / Sub-modules
@@ -1817,10 +1820,15 @@ usemagpie.ai, so its visitors use it together
 - **Runtime Edge APIs, `artifact_repl` & Real-Visit Telemetry
   (`internal/artifact/runtime.js`, `shell.js`, `comments_watch.go`,
   `internal/gateway/artifacts_{self,pagemcp_artifact,telemetry,repl_mcp,check_mcp}.go`)**:
-  - `artifact.edit({edits})` surgical self-patching, `artifact.sync(fn)` for
-    `kind: "live_doc"`, `db.onSnapshot` >50/sec storm detection & throttling,
-    `mcp.artifactServers` (`kind: "artifact"` exposing another artifact's
-    `endpoints` as MCP tools) and per-tool MCP approval (`Always allow <tool>`).
+  - `artifact.edit({edits})` surgical self-patching, block-level
+    `<artifact-sync id="...">` diffing in `artifact.sync(fn)` for
+    `kind: "live_doc"`, `db` IndexedDB-backed offline write queue
+    (`db.pendingCount()` / `db.flush()` + auto-replay on `online`),
+    `db.onSnapshot` >50/sec storm detection & throttling, `mcp.artifactServers`
+    (`kind: "artifact"` exposing another artifact's `endpoints` as MCP tools),
+    MCP `resources` & `prompts` primitives (`listResources`/`readResource`/
+    `listPrompts`/`getPrompt` via `HubPrimitives`) with `auth_required` OAuth
+    sign-in hints, and per-tool MCP approval (`Always allow <tool>`).
     A tool of an artifact server runs its own endpoint only: a path parameter
     that holds a separator, or makes a path written out for another endpoint,
     is refused before the handler (`artifact.EndpointPath`,

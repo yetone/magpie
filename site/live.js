@@ -488,7 +488,7 @@ export async function api(req, env, ctx, now = Date.now()) {
   const url = new URL(req.url);
   const path = url.pathname;
   const vis = /^\/api\/visitors(\/me|\/email|\/email\/verify)?$/.test(path);
-  const sm = path.match(/^\/api\/shares\/([a-z2-7]{16})\/(session|owner|data|access|links|requests(?:\/[a-z2-7]+)?|rt\/db|rt\/profiles|rt\/live|rt\/server|rt\/endpoints|rt\/comments|rt\/sample)$/);
+  const sm = path.match(/^\/api\/shares\/([a-z2-7]{16})\/(session|owner|data|access|links|requests(?:\/[a-z2-7]+)?|rt\/db|rt\/profiles|rt\/live|rt\/server|rt\/endpoints|rt\/comments|rt\/sample|rt\/reads)$/);
   if (!vis && !sm) return null;
   if (req.method === "OPTIONS")
     return new Response(null, { status: 204, headers: { ...CORS, "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE", "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Owner-Key", "Access-Control-Max-Age": "86400" } });
@@ -907,6 +907,31 @@ export async function api(req, env, ctx, now = Date.now()) {
     if (!caps.endpoints) return rtError(403, "not_granted", "the page doesn't declare endpoints");
     delete b.t;
     return cors(await toLive(env, id, "endpoints", { viewer, caps, body: JSON.stringify(b) }));
+  }
+  if (what === "rt/reads") {
+    if (!caps.reads) return rtError(403, "not_granted", "the page doesn't declare reads");
+    const op = String(b.op || "");
+    if (op !== "get" && op !== "query") return rtError(403, "not_permitted", "reads is strictly read-only (get or query)");
+    const alias = String(b.alias || "");
+    const sources = caps.reads && typeof caps.reads.sources === "object" ? caps.reads.sources : {};
+    const rawTarget = String(sources[alias] || "");
+    const tm = rawTarget.match(/([a-z2-7]{16})/);
+    if (!tm) return rtError(404, "not_found", "reads alias does not point to a shared artifact id");
+    const targetID = tm[1];
+    const targetRow = await db.prepare("SELECT id, caps, access FROM shares WHERE id = ?1").bind(targetID).first();
+    if (!targetRow || targetRow.access === "invited") return rtError(404, "not_found", "target share is not publicly readable");
+    const targetCaps = capsOf(targetRow);
+    if (!targetCaps.db) return rtError(403, "not_granted", "target share does not declare db");
+    const fwd = { op };
+    if (op === "get") fwd.path = b.path;
+    else {
+      fwd.collection = b.collection;
+      if (Array.isArray(b.where)) fwd.where = b.where;
+      if (b.orderBy) fwd.orderBy = b.orderBy;
+      if (b.desc) fwd.desc = true;
+      if (b.limit) fwd.limit = b.limit;
+    }
+    return cors(await toLive(env, targetID, "db", { viewer: { id: viewer.id || "", name: "", level: LEVEL.view, role: "view", guest: true }, caps: targetCaps, body: JSON.stringify(fwd) }));
   }
   if (what === "rt/sample") {
     if (!caps.sample) return rtError(403, "not_granted", "the page doesn't declare sample");

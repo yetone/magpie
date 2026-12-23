@@ -131,6 +131,13 @@ func HubCallerOf(ctx context.Context) HubCaller {
 	return c
 }
 
+// HubPrimitives is an optional extension implemented by MCP hubs that forward
+// MCP resource and prompt RPCs (resources/list, resources/read, prompts/list,
+// prompts/get) in addition to tool calls.
+type HubPrimitives interface {
+	Request(ctx context.Context, agentID, server, method string, params json.RawMessage) (json.RawMessage, error)
+}
+
 // Hub is the servers behind the hub: the library's.
 type Hub interface {
 	// On is whether the Library's switch is on: off, the hub lists no
