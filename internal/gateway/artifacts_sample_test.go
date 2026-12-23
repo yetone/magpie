@@ -548,6 +548,31 @@ func TestArtifactPageSampleImages(t *testing.T) {
 	}
 }
 
+// A voice model takes no chat request: a page's ask never goes to one, picked
+// or named, and a routing group is only its members' word for it.
+func TestSampleModelIsNoVoiceModel(t *testing.T) {
+	voice := []provider.Entry{
+		{ID: "oa/gpt-realtime", Model: "gpt-realtime"},
+		{ID: "gem/gemini-2.5-flash-native-audio-preview", Model: "gemini-2.5-flash-native-audio-preview"},
+		{ID: "gem/gemini-3.1-flash-live-preview", Model: "gemini-3.1-flash-live-preview"},
+	}
+	chats := provider.Entry{ID: "oa/gpt-5.5", Model: "gpt-5.5"}
+	group := provider.Entry{ID: "realtime", Model: "realtime", Group: "realtime"}
+	for _, tier := range []string{"quick", "default", "complex"} {
+		for _, named := range []string{"", "gpt-realtime", "gem/gemini-3.1-flash-live-preview"} {
+			c := &sampleCall{Tier: tier, Model: named}
+			if id, _, _ := sampleModel(voice, c, false, time.Now(), nil); id != "" {
+				t.Errorf("%s, %q named: %s is asked by chat", tier, named, id)
+			}
+			for _, e := range []provider.Entry{chats, group} {
+				if id, _, got := sampleModel(append(slices.Clone(voice), e), c, false, time.Now(), nil); id != e.ID || got != "" {
+					t.Errorf("%s, %q named: %s asked, want %s", tier, named, id, e.ID)
+				}
+			}
+		}
+	}
+}
+
 // The request a round is: turns of one role read as one, images with the
 // last turn the page wrote, and only the blocks a round may hold.
 func TestSampleRequest(t *testing.T) {

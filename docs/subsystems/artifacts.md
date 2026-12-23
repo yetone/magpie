@@ -617,8 +617,9 @@ Sample (`sample`), the page asking a model:
   says so), else the tier's by name (`sampleTierOf`: Haiku and the other
   small ones `quick`, Sonnet `default`, Opus and the other large ones
   `complex`), Claude's first, one with allowance left before one out of
-  it, else the first. With images, only one that takes them. None at all
-  is `sampling_disabled`.
+  it, else the first. With images, only one that takes them; never a voice
+  model (Realtime, Gemini Live), named or not, since a chat request can't
+  reach it. None at all is `sampling_disabled`.
 - The system line is `sampleFraming`, which names no product and no
   vendor (it goes upstream); `json` and tools each add a sentence.
 - Tools run on the page: a round that stops for `tool_use` hands back the

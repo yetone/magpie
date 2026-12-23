@@ -159,10 +159,14 @@ func sampleSpent(e provider.Entry, now time.Time) bool {
 // while the catalog r is shown has it, else the tier's (by its name,
 // Claude's first, one with allowance left before one out of it), else
 // the first. With images, only a model that takes them; never one in
-// tried. "" when none can.
+// tried, nor a voice model, which a chat request can't reach. "" when none
+// can.
 func sampleModel(shown []provider.Entry, c *sampleCall, images bool, now time.Time, tried map[string]bool) (id, tier, named string) {
 	var ok []provider.Entry
 	for _, e := range shown {
+		if e.Group == "" && (isRealtimeVoiceModelID(e.Model) || isGeminiLiveModelID(e.Model)) {
+			continue
+		}
 		if (!images || e.Images) && !tried[e.ID] && (e.Provider == nil || !tried[sampleProviderKey(e.Provider.ID)]) {
 			ok = append(ok, e)
 		}
