@@ -139,9 +139,7 @@ func ClaudeTokenUser() string {
 	if tok == "" {
 		return ""
 	}
-	loginsMu.Lock()
-	defer loginsMu.Unlock()
-	return claudeTokenUserIn(readLogins(), tok)
+	return claudeTokenUserIn(sharedLogins(), tok)
 }
 
 func claudeTokenUserIn(ls []savedLogin, tok string) string {

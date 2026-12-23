@@ -204,8 +204,7 @@ func ImportGoogleAccounts(ctx context.Context, agent string, files []string) ([]
 	}
 	// what magpie has already: refresh token and user of each account
 	haveTok, haveUser := map[string]string{}, map[string]string{}
-	loginsMu.Lock()
-	for _, l := range readLogins() {
+	for _, l := range freshLogins() {
 		if l.Agent != agent {
 			continue
 		}
@@ -216,7 +215,6 @@ func ImportGoogleAccounts(ctx context.Context, agent string, files []string) ([]
 			haveTok[a.RefreshToken] = l.User
 		}
 	}
-	loginsMu.Unlock()
 
 	out := make([]ImportedAccount, len(all))
 	var wg sync.WaitGroup

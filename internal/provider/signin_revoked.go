@@ -84,10 +84,7 @@ func revokedLoad() {
 		return
 	}
 	revoked.loaded = true
-	loginsMu.Lock()
-	ls := readLogins()
-	loginsMu.Unlock()
-	for _, l := range ls {
+	for _, l := range freshLogins() {
 		if m, ok := strings.CutPrefix(l.Refused, revokedPrefix); ok && l.Lapsed != "" && m != "" {
 			revoked.marks[m] = l.Lapsed
 			revoked.accounts[revokedKey(l.Agent, l.User)] = m

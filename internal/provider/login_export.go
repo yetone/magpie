@@ -69,8 +69,7 @@ func ExportLogins(agent, format string, users []string) (ExportResult, error) {
 	if format != ExportSub2API && format != ExportCLIProxy {
 		return ExportResult{}, fmt.Errorf("format %q: sub2api or cliproxyapi", format)
 	}
-	loginsMu.Lock()
-	ls := slices.DeleteFunc(readLogins(), func(l savedLogin) bool { return l.Agent != agent })
+	ls := slices.DeleteFunc(slices.Clone(freshLogins()), func(l savedLogin) bool { return l.Agent != agent })
 	// the account the agent is signed in to is read from its own file: that
 	// is fresher than magpie's copy
 	if live, ok := liveLogin(agent); ok {
@@ -92,7 +91,6 @@ func ExportLogins(agent, format string, users []string) (ExportResult, error) {
 			}
 		}
 	}
-	loginsMu.Unlock()
 
 	var res ExportResult
 	var accts []exportAccount

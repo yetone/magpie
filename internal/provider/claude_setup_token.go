@@ -102,14 +102,11 @@ func AddClaudeSetupToken(token string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	loginsMu.Lock()
-	for _, l := range readLogins() {
+	for _, l := range freshLogins() {
 		if l.Agent == "claude" && claudeSetupToken(l.Auth) == token {
-			loginsMu.Unlock()
 			return l.User, nil
 		}
 	}
-	loginsMu.Unlock()
 	auth, err := json.Marshal(claudeTokenAuth{SetupToken: token})
 	if err != nil {
 		return "", err
@@ -129,9 +126,7 @@ func ClaudeDirToken(dir string) string {
 		return ""
 	}
 	dir = filepath.Clean(dir)
-	loginsMu.Lock()
-	defer loginsMu.Unlock()
-	for _, l := range readLogins() {
+	for _, l := range freshLogins() {
 		if l.Agent != "claude" {
 			continue
 		}
@@ -145,9 +140,7 @@ func ClaudeDirToken(dir string) string {
 // claudeTokenAccount says the saved Claude account user was added by a
 // setup-token.
 func claudeTokenAccount(user string) bool {
-	loginsMu.Lock()
-	defer loginsMu.Unlock()
-	for _, l := range readLogins() {
+	for _, l := range sharedLogins() {
 		if l.Agent == "claude" && strings.EqualFold(l.User, user) {
 			return claudeSetupToken(l.Auth) != ""
 		}

@@ -60,39 +60,39 @@ func refreshCopilotEntitlement(app copilotApp, plan, sku string) {
 	}
 	// Resolve external editor/CLI credentials before taking the shared login lock.
 	own, ownOK := copilotLogin(copilotConfigDir())
+	// the row to change, and what to; -1 when it says so already
+	at := func(ls []savedLogin) (int, string, string) {
+		for i, l := range ls {
+			if l.Agent != "copilot" || !strings.EqualFold(l.User, app.User) {
+				continue
+			}
+			current, valid := copilotSaved(l)
+			if l.own() {
+				current, valid = own, ownOK
+				valid = valid && strings.EqualFold(CopilotAccountName(firstNonEmpty(current.User, "GitHub"), current.Host), app.User)
+			}
+			if !valid || current.Token != app.Token {
+				continue
+			}
+			// Missing fields do not erase the last successful entitlement reading.
+			p, s := firstNonEmpty(plan, l.Plan), firstNonEmpty(sku, l.AccessSKU)
+			if l.Plan == p && l.AccessSKU == s {
+				return -1, "", ""
+			}
+			return i, p, s
+		}
+		return -1, "", ""
+	}
+	// every reading asks, and nearly none changes it: looked at first with
+	// no lock (loginsMu)
+	if i, _, _ := at(sharedLogins()); i < 0 {
+		return
+	}
 	loginsMu.Lock()
 	defer loginsMu.Unlock()
 	ls := readLogins()
-	for i := range ls {
-		l := &ls[i]
-		if l.Agent != "copilot" || !strings.EqualFold(l.User, app.User) {
-			continue
-		}
-		current, valid := copilotSaved(*l)
-		if l.own() {
-			current, valid = own, ownOK
-			valid = valid && strings.EqualFold(CopilotAccountName(firstNonEmpty(current.User, "GitHub"), current.Host), app.User)
-		}
-		if !valid || current.Token != app.Token {
-			continue
-		}
-		if plan == "" {
-			plan = l.Plan
-		}
-		if sku == "" {
-			sku = l.AccessSKU
-		}
-		if l.Plan == plan && l.AccessSKU == sku {
-			return
-		}
-		// Missing fields do not erase the last successful entitlement reading.
-		if plan != "" {
-			l.Plan = plan
-		}
-		if sku != "" {
-			l.AccessSKU = sku
-		}
+	if i, p, s := at(ls); i >= 0 {
+		ls[i].Plan, ls[i].AccessSKU = p, s
 		_ = writeLogins(ls)
-		return
 	}
 }

@@ -773,9 +773,7 @@ func codexLoginAuth(l Login) []byte {
 		b, _, _ := readCodexLogin(codexHome(), false)
 		return b
 	}
-	loginsMu.Lock()
-	defer loginsMu.Unlock()
-	for _, x := range readLogins() {
+	for _, x := range freshLogins() {
 		if x.Agent == "codex" && strings.EqualFold(x.User, l.User) {
 			// as Codex keeps it in its other folder, when it is signed in there
 			// on this account's workspace (codexOtherWorkspace)

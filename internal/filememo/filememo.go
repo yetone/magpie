@@ -51,6 +51,9 @@ var (
 	// on by every write magpie makes (Forget)
 	holds int
 	gen   uint64
+	// looked is how many times a file was asked to be looked at (Look): a
+	// read begun before one doesn't say the file was unchanged after it
+	looked = map[string]uint64{}
 	// gone is the files found not there last time looked at, not waited
 	// on again (steady.Stat): one there before and not now may be being
 	// replaced (Windows), and is
@@ -205,6 +208,7 @@ func Gen() uint64 { return gens.Load() }
 func Look(path string) {
 	mu.Lock()
 	defer mu.Unlock()
+	looked[path]++
 	for k, e := range seen {
 		if k.path == path && e.checked != 0 {
 			e.checked = 0
@@ -258,14 +262,14 @@ func read[T any](kind, path string, parse func([]byte) (T, error), held bool) (T
 		mu.Unlock()
 		return zero, m.err
 	}
-	g := gen
+	at := asOf{gen, looked[path]}
 	mu.Unlock()
 	fi, err := statFile(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			mu.Lock()
-			if holds > 0 && g == gen {
-				missing[path] = missingFile{err, monoNow(), g}
+			if at.holds(path) {
+				missing[path] = missingFile{err, monoNow(), at.gen}
 			}
 			mu.Unlock()
 		}
@@ -273,8 +277,8 @@ func read[T any](kind, path string, parse func([]byte) (T, error), held bool) (T
 	}
 	if ok && e.mod.Equal(fi.ModTime()) && e.size == fi.Size() && e.raw == nil {
 		mu.Lock()
-		if holds > 0 && g == gen {
-			e.checked, e.gen = monoNow(), g
+		if at.holds(path) {
+			e.checked, e.gen = monoNow(), at.gen
 			seen[key] = e
 		}
 		mu.Unlock()
@@ -309,7 +313,7 @@ func read[T any](kind, path string, parse func([]byte) (T, error), held bool) (T
 			return cast[T](e.v), nil
 		}
 		// the buffer was this read's alone: it is what was parsed now
-		return parsed(key, fi, b, parse, g)
+		return parsed(key, fi, b, parse, at)
 	}
 	b, err := steady.ReadThere(path)
 	if err != nil {
@@ -319,7 +323,18 @@ func read[T any](kind, path string, parse func([]byte) (T, error), held bool) (T
 		settle(key, e)
 		return cast[T](e.v), nil
 	}
-	return parsed(key, fi, b, parse, g)
+	return parsed(key, fi, b, parse, at)
+}
+
+// asOf is when a read of a file began: Forget's generation then, and how
+// many times the file had been asked to be looked at.
+type asOf struct{ gen, looked uint64 }
+
+// holds says what a read of path found may be held for the requests under
+// way: no write of magpie's came since it began, nor a Look, whose caller
+// asks for the file as it is from then on. mu is held.
+func (a asOf) holds(path string) bool {
+	return holds > 0 && a.gen == gen && a.looked == looked[path]
 }
 
 // settle drops e's bytes once its file's time is old enough to tell a
@@ -334,8 +349,8 @@ func settle(key memoKey, e entry) {
 }
 
 // parsed is parse of b, the file at key's bytes as fi found it, kept for
-// the next read; g is Forget's generation when it was looked at.
-func parsed[T any](key memoKey, fi os.FileInfo, b []byte, parse func([]byte) (T, error), g uint64) (T, error) {
+// the next read; at is when it was looked at.
+func parsed[T any](key memoKey, fi os.FileInfo, b []byte, parse func([]byte) (T, error), at asOf) (T, error) {
 	v, err := parse(b)
 	if err != nil {
 		var zero T
@@ -345,8 +360,8 @@ func parsed[T any](key memoKey, fi os.FileInfo, b []byte, parse func([]byte) (T,
 	e := entry{mod: fi.ModTime(), size: fi.Size(), v: v, touched: true}
 	if time.Since(e.mod) <= settled {
 		e.raw = b
-	} else if holds > 0 && g == gen {
-		e.checked, e.gen = monoNow(), g
+	} else if at.holds(key.path) {
+		e.checked, e.gen = monoNow(), at.gen
 	}
 	seen[key] = e
 	mu.Unlock()
@@ -370,6 +385,7 @@ func statFile(path string) (os.FileInfo, error) {
 	} else {
 		fi, err = steady.Stat(path)
 	}
+	beforeHeld()
 	mu.Lock()
 	if errors.Is(err, fs.ErrNotExist) {
 		gone[path] = true
@@ -380,6 +396,10 @@ func statFile(path string) (os.FileInfo, error) {
 	mu.Unlock()
 	return fi, err
 }
+
+// beforeHeld runs between a look at a file and what it found being held; a
+// test's write comes there.
+var beforeHeld = func() {}
 
 // DropKind lets go of what was kept of every file read as kind: the next
 // Read of one reads and parses it again.

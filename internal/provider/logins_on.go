@@ -127,17 +127,14 @@ func pausedOwn(ls []savedLogin, agent, user string) bool {
 // OwnPaused says the provider is the account a Claude Code or Codex agent
 // is signed in to, paused while another of its accounts is on (#263): the
 // gateway passes over it, the agent staying signed in to it. A request's
-// plan asks it of every account provider, each ask its own read of
-// logins.json under its lock: listed once a request, as Logins is (#5104),
-// and a write lists it anew.
+// plan asks it of every account provider: listed once a request, as Logins
+// is (#5104), and a write lists it anew.
 func (p Provider) OwnPaused() bool {
 	if p.Account == nil || p.Account.token != nil && !p.Account.standIn || !slices.Contains(loginAgents, p.Account.Agent) {
 		return false
 	}
 	return heldOf("ownPaused\x00"+p.Account.Agent+"\x00"+p.Account.User, func() bool {
-		loginsMu.Lock()
-		defer loginsMu.Unlock()
-		return pausedOwn(readLogins(), p.Account.Agent, p.Account.User)
+		return pausedOwn(sharedLogins(), p.Account.Agent, p.Account.User)
 	})
 }
 
@@ -266,15 +263,13 @@ func renewSaved(ctx context.Context, agent, user string, force bool, stale strin
 	ctx = ViaLogin(ctx, agent, user) // refreshed through the account's own proxy
 	savedTokenMu.Lock()
 	defer savedTokenMu.Unlock()
-	loginsMu.Lock()
 	var l *savedLogin
-	for _, x := range readLogins() {
+	for _, x := range freshLogins() {
 		if x.Agent == agent && strings.EqualFold(x.User, user) {
 			x := x
 			l = &x
 		}
 	}
-	loginsMu.Unlock()
 	if l == nil {
 		return "", "", fmt.Errorf("no saved %s account %q", agent, user)
 	}

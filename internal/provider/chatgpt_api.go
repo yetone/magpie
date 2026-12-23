@@ -187,9 +187,7 @@ func siwcName(ls []savedLogin, l savedLogin) string {
 }
 
 func siwcLookup(user string) (siwcCreds, bool) {
-	loginsMu.Lock()
-	defer loginsMu.Unlock()
-	for _, l := range readLogins() {
+	for _, l := range freshLogins() {
 		if l.Agent == ChatGPTAPIID && strings.EqualFold(l.User, user) {
 			return siwcSaved(l)
 		}

@@ -15,6 +15,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -156,9 +157,7 @@ func claudeAuthOf(auth []byte) claudeAuthFacts {
 // ClaudeLoginVersion is the credential the saved Claude account user has
 // now, which a run started on it goes by (NoteClaudeSignInFailure).
 func ClaudeLoginVersion(user string) string {
-	loginsMu.Lock()
-	defer loginsMu.Unlock()
-	return claudeVersionIn(readLogins(), user)
+	return claudeVersionIn(freshLogins(), user)
 }
 
 func claudeVersionIn(ls []savedLogin, user string) string {
@@ -353,8 +352,6 @@ func NoteClaudeSignInWorked(user, version string, own bool) {
 // version, from the shared copy: asked of every message Anthropic answers
 // with, which is almost never one.
 func claudeDoubtOf(user, version string) bool {
-	loginsMu.Lock()
-	defer loginsMu.Unlock()
 	for _, l := range sharedLogins() {
 		if l.Agent == "claude" && strings.EqualFold(l.User, user) {
 			return l.Refused == version && claudeDoubted(l)
@@ -372,20 +369,32 @@ func claudeOwnRefused(user string) string {
 		return ""
 	}
 	v := c.version()
+	refused := func(l savedLogin) bool {
+		return l.Agent == "claude" && strings.EqualFold(l.User, user) && l.Refused == v && l.Lapsed != ""
+	}
+	// asked before every run, which nearly none is refused: looked at with
+	// no lock (loginsMu), which a try taken alone needs
+	ls := sharedLogins()
+	i := slices.IndexFunc(ls, refused)
+	if i < 0 {
+		return ""
+	}
+	if !claudeRetryDue(ls[i], time.Now()) {
+		return ls[i].Lapsed
+	}
 	loginsMu.Lock()
 	defer loginsMu.Unlock()
-	ls := readLogins()
-	for i, l := range ls {
-		if l.Agent == "claude" && strings.EqualFold(l.User, user) && l.Refused == v && l.Lapsed != "" {
-			if now := time.Now(); claudeRetryDue(l, now) {
-				// a refusal not known to be one, due to be tried: this
-				// run is the try, and the next waits (claudeRetryClaim)
-				claudeRetryClaim(&ls[i], now)
-				_ = writeLogins(ls)
-				return ""
-			}
-			return l.Lapsed
-		}
+	ls = readLogins()
+	if i = slices.IndexFunc(ls, refused); i < 0 {
+		return ""
 	}
+	now := time.Now()
+	if !claudeRetryDue(ls[i], now) {
+		return ls[i].Lapsed // another run took the try meanwhile
+	}
+	// a refusal not known to be one, due to be tried: this run is the try,
+	// and the next waits (claudeRetryClaim)
+	claudeRetryClaim(&ls[i], now)
+	_ = writeLogins(ls)
 	return ""
 }

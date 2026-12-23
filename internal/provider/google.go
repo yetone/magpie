@@ -206,9 +206,7 @@ func envFileValue(path, key string) string {
 // savedGoogleProject is the project the user named for the agent's own
 // account, which logins.json keeps beside it.
 func savedGoogleProject(agent, user string) string {
-	loginsMu.Lock()
-	defer loginsMu.Unlock()
-	for _, l := range readLogins() {
+	for _, l := range sharedLogins() {
 		if l.Agent == agent && strings.EqualFold(l.User, user) {
 			return l.Project
 		}

@@ -48,10 +48,10 @@ func TestLoginsListedOnceARequest(t *testing.T) {
 }
 
 // TestLoginsMissedTogetherListedOnce: a write drops what a request holds,
-// and every request in flight lists again — each taking logins.json's
-// lock (and, before the list, the agents' sign-ins) one after another, a
-// convoy of requests all waiting on the same lock under parallel load
-// (#5104). A list missed together is built once: the rest wait for it.
+// and every request in flight lists again — each took logins.json's lock
+// (and, before the list, the agents' sign-ins) one after another, a convoy
+// of requests all waiting on the same lock under parallel load (#5104). A
+// list missed together is built once: the rest wait for it.
 func TestLoginsMissedTogetherListedOnce(t *testing.T) {
 	signIn(t)
 	loginsSeenAt.Store(0) // another test's look within 30s would skip this HOME's
@@ -63,6 +63,9 @@ func TestLoginsMissedTogetherListedOnce(t *testing.T) {
 	}
 	runs := loginsRuns.Load()
 	dropHeld() // a write magpie made: what is held is listed anew
+	// a look at the agents' sign-ins is due, which the first list makes
+	// under logins.json's lock: a list alone takes none (#11204)
+	loginsSeenAt.Store(0)
 	const n = 20
 	start := make(chan struct{})
 	done := make(chan []Login, n)
@@ -72,7 +75,7 @@ func TestLoginsMissedTogetherListedOnce(t *testing.T) {
 			done <- Logins("codex")
 		}()
 	}
-	// the first list builds behind logins.json's lock, held here: who
+	// the first list waits for logins.json's lock, held here: who
 	// lists before the first is built tells the convoy, whatever the
 	// machine's load — every caller builds again where none waits for
 	// the one building, and only the one building does otherwise
@@ -118,7 +121,7 @@ func TestOwnPausedListedOnceARequest(t *testing.T) {
 	_, cached := held.built["ownPaused\x00codex\x00me@example.com"]
 	held.Unlock()
 	if !cached {
-		t.Fatal("OwnPaused was not listed once a request: it took logins.json's lock again")
+		t.Fatal("OwnPaused was not listed once a request: it was worked out again")
 	}
 	if err := writeLogins(readLogins()); err != nil {
 		t.Fatal(err)

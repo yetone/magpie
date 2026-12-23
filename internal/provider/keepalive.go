@@ -115,15 +115,13 @@ func renewLogins(ctx context.Context, every time.Duration, atOnce int) []Renewal
 		return nil
 	}
 	rememberLogins(false)
-	loginsMu.Lock()
 	active := map[string]string{}
 	for _, a := range loginAgents {
 		if l, ok := liveLogin(a); ok {
 			active[a] = l.User
 		}
 	}
-	ls := readLogins()
-	loginsMu.Unlock()
+	ls := freshLogins()
 	if _, ok := active["claude"]; !ok && claudeSignInUnsure() {
 		// Claude Code's own still, its sign-in read mid-write
 		active["claude"] = claudeHeldUser(ls)

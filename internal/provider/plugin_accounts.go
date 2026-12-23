@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -422,17 +423,24 @@ func keepPluginPlan(pp plugin.Provider, key, plan string) {
 	if plan == "" {
 		return
 	}
+	// every reading asks, and nearly none changes it: looked at first with
+	// no lock (loginsMu)
+	at := func(ls []savedLogin) int {
+		i := slices.IndexFunc(ls, func(l savedLogin) bool { return l.Agent == pluginAgent(pp) && l.Home == key })
+		if i >= 0 && ls[i].Plan == plan {
+			return -1
+		}
+		return i
+	}
+	if at(sharedLogins()) < 0 {
+		return
+	}
 	loginsMu.Lock()
 	defer loginsMu.Unlock()
 	ls := readLogins()
-	for i, l := range ls {
-		if l.Agent == pluginAgent(pp) && l.Home == key {
-			if l.Plan != plan {
-				ls[i].Plan = plan
-				_ = writeLogins(ls)
-			}
-			return
-		}
+	if i := at(ls); i >= 0 {
+		ls[i].Plan = plan
+		_ = writeLogins(ls)
 	}
 }
 
@@ -455,25 +463,65 @@ func notePluginLapse(pp plugin.Provider, key string, status int) {
 	notePluginLapseSince(pp, key, status, toldNow)
 }
 
-// What plugin accounts' sign-ins were told of (a request's answer, a usage
-// reading, a sign-in) is counted, under loginsMu: pluginSignInTold
-// counts it all, and pluginSignInSaid has the count each account was last
-// told of at. A count, not a time: Windows' clock moves in ticks of up to
-// 15.6ms, and a reading begun just after an answer would read as begun
-// with it.
-var (
-	pluginSignInTold uint64
-	pluginSignInSaid = map[string]uint64{}
-)
+// pluginTold is what plugin accounts' sign-ins were told of (a request's
+// answer, a usage reading, a sign-in), counted. A count, not a time:
+// Windows' clock moves in ticks of up to 15.6ms, and a reading begun just
+// after an answer would read as begun with it. Its lock is never held
+// through a file: every request's answer takes it.
+var pluginTold = struct {
+	sync.Mutex
+	now  uint64                // the count of what was told as it happened
+	each uint64                // of all told, a usage reading's too
+	last map[string]pluginTell // by agent/key
+}{last: map[string]pluginTell{}}
+
+// pluginTell is what an account's sign-in was last told of.
+type pluginTell struct {
+	at    uint64                   // the count it stands at
+	n     uint64                   // which one it is: two readings can stand at one count
+	lapse func(user string) string // the refused sign-in's mark; nil for one that went through
+}
+
+// mark is the mark the tell has user's row carry, "" for none.
+func (t pluginTell) mark(user string) string {
+	if t.lapse == nil {
+		return ""
+	}
+	return t.lapse(user)
+}
 
 // toldNow is the began of what is told now, not read from earlier.
 const toldNow = ^uint64(0)
 
 // pluginSignInAt is the count a usage reading beginning now goes by.
 func pluginSignInAt() uint64 {
-	loginsMu.Lock()
-	defer loginsMu.Unlock()
-	return pluginSignInTold
+	pluginTold.Lock()
+	defer pluginTold.Unlock()
+	return pluginTold.now
+}
+
+// tellPlugin notes what the account said was told of, with began and lapse
+// as notePluginLapseOf has them; false when what was told since stands over
+// it.
+func tellPlugin(said string, began uint64, lapse func(user string) string) bool {
+	pluginTold.Lock()
+	defer pluginTold.Unlock()
+	if pluginTold.last[said].at > began {
+		return false
+	}
+	if began == toldNow {
+		pluginTold.now++
+		began = pluginTold.now
+	}
+	pluginTold.each++
+	pluginTold.last[said] = pluginTell{at: began, n: pluginTold.each, lapse: lapse}
+	return true
+}
+
+func lastPluginTell(said string) pluginTell {
+	pluginTold.Lock()
+	defer pluginTold.Unlock()
+	return pluginTold.last[said]
 }
 
 // notePluginLapseSince is notePluginLapse for what a usage reading begun
@@ -488,32 +536,43 @@ func notePluginLapseSince(pp plugin.Provider, key string, status int, began uint
 // notePluginLapseOf is notePluginLapseSince by the account's agent, so a
 // mark can be cleared without the plugin's provider at hand.
 func notePluginLapseOf(agent, key string, status int, began uint64, text func(user string) string) {
-	refused := status == http.StatusUnauthorized
-	if !refused && (status < 200 || status > 299) {
-		return
+	if status != http.StatusUnauthorized {
+		if status < 200 || status > 299 {
+			return
+		}
+		text = nil
 	}
-	loginsMu.Lock()
-	defer loginsMu.Unlock()
 	said := agent + "/" + key
-	if pluginSignInSaid[said] > began {
+	if !tellPlugin(said, began, text) {
 		return
 	}
-	if began == toldNow {
-		pluginSignInTold++
-		began = pluginSignInTold
+	// the row whose mark isn't what the account was last told; -1 for none
+	due := func(ls []savedLogin, t pluginTell) int {
+		i := slices.IndexFunc(ls, func(l savedLogin) bool { return l.Agent == agent && l.Home == key })
+		if i >= 0 && ls[i].Lapsed == t.mark(ls[i].User) {
+			return -1
+		}
+		return i
 	}
-	pluginSignInSaid[said] = began
-	ls := readLogins()
-	for i, l := range ls {
-		if l.Agent == agent && l.Home == key {
-			want := ""
-			if refused {
-				want = text(l.User)
-			}
-			if l.Lapsed != want {
-				ls[i].Lapsed = want
-				_ = writeLogins(ls)
-			}
+	for {
+		// every request's answer comes through here, and nearly none
+		// changes the mark: looked at with no lock (loginsMu), which a
+		// change alone takes. Afresh: another magpie's mark, seen a second
+		// late, would stay on a row this answer says is signed in.
+		t := lastPluginTell(said)
+		if due(freshLogins(), t) < 0 {
+			return
+		}
+		loginsMu.Lock()
+		ls := readLogins()
+		if i := due(ls, t); i >= 0 {
+			ls[i].Lapsed = t.mark(ls[i].User)
+			_ = writeLogins(ls)
+		}
+		loginsMu.Unlock()
+		// told anew while this was written: that one may have found the row
+		// as it was before and left it, so the row goes by it now
+		if lastPluginTell(said).n == t.n {
 			return
 		}
 	}
