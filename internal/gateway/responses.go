@@ -2238,7 +2238,11 @@ func buildResponses(r *Request, model, host string, rejectTemp bool) []byte {
 	if len(include) > 0 {
 		out["include"] = include
 	}
+	settled := toolsSettled(input) // before marshalBody lets the items go
 	b, _ := marshalBody(out, "input")
+	if settled {
+		return b
+	}
 	// an item a steer or a notice put inside a run of calls and results
 	// goes after the run, as a relayed request's does (joinToolRuns):
 	// a strict upstream reads the run as ended there and refuses the
