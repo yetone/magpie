@@ -1,15 +1,20 @@
 package provider
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/yetone/magpie/internal/plugin"
+)
 
 // How a provider bills (EV_John_Liu on X: mark pay as you go apart from a
 // token plan on Providers and Routing): on a plan, a subscription or
 // token package paid ahead, or pay as you go, each call billed as used.
 // The Providers list and a routing group's card say it. The user's word
 // (Provider.Billing) stands; else it is read from what magpie knows of
-// the provider: a signed-in account is a plan, a preset's plan or pay as
-// you go endpoints (its Regions) say theirs, a key of a vendor or relay
-// is pay as you go. A provider added by its address, a local server or
+// the provider: a signed-in account is a plan, unless it is an API key
+// given to somebody else's plugin (keyedPlugin), a preset's plan or pay
+// as you go endpoints (its Regions) say theirs, a key of a vendor or
+// relay is pay as you go. A provider added by its address, a local server or
 // another magpie says nothing until the user sets it.
 const (
 	BillingPlan  = "plan"
@@ -65,6 +70,9 @@ func (p Provider) BillingKind() string {
 		return p.Billing
 	}
 	if p.Account != nil {
+		if p.keyedPlugin() {
+			return BillingPAYG
+		}
 		return BillingPlan
 	}
 	pr := Preset(p.Preset)
@@ -110,4 +118,25 @@ func keyPlans(p Provider) []string {
 		out = append(out, k.Plan)
 	}
 	return out
+}
+
+// keyedPlugin is whether p's account is an API key signed in to a plugin
+// that isn't the community's: a vendor's or relay's key, pay as you go as
+// it is with no plugin between (chen on Discord: two relays' plugins read
+// "Plan"). The community's plugins serve subscriptions, some of them by a
+// key, and so does one in a retired built-in's place.
+func (p Provider) keyedPlugin() bool {
+	if !p.IsPlugin() {
+		return false
+	}
+	pp := p.Account.plugin
+	if !pp.TakesAPIKey() || plugin.Official(plugin.Name(pp.Spec)) || PluginServes(pp.ID) {
+		return false
+	}
+	for _, a := range pp.Accounts {
+		if a.Key == p.Account.pluginKey {
+			return a.Type == "api"
+		}
+	}
+	return pp.AuthType == "api"
 }

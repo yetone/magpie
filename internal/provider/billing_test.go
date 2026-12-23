@@ -3,6 +3,8 @@ package provider
 import (
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/plugin"
 )
 
 // billAt is a provider of preset id sitting at its region rid's endpoints.
@@ -51,6 +53,40 @@ func TestBillingKind(t *testing.T) {
 		{"user's word on an unknown one", Provider{ID: "x", Name: "X", Chat: "https://x.example/v1", Billing: BillingPlan}, BillingPlan},
 	}
 	for _, c := range cases {
+		if got := c.p.BillingKind(); got != c.want {
+			t.Errorf("%s: BillingKind = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// An API key given to somebody else's plugin is pay as you go; signed in
+// to it by OAuth, a plan, and so is every account of the community's own
+// plugins, by a key or not (chen on Discord: two relays read "Plan").
+func TestBillingKindOfPlugins(t *testing.T) {
+	key, oauth := plugin.Method{Type: "api"}, plugin.Method{Type: "oauth"}
+	at := func(id, spec, login string, methods ...plugin.Method) Provider {
+		return Provider{ID: id, Account: &Account{Agent: "plugin", User: "me", pluginKey: login, plugin: &plugin.Provider{
+			ID: id, Spec: spec, Methods: methods, AuthType: "api",
+			Accounts: []plugin.Account{{Key: id, Type: "api"}, {Key: id + "#2", Type: "oauth"}},
+		}}}
+	}
+	said := func(p Provider, b string) Provider { p.Billing = b; return p }
+	for _, c := range []struct {
+		name string
+		p    Provider
+		want string
+	}{
+		{"a relay's plugin, by key", at("xingchi", "xingchi-magpie-bridge@0.1.1", "xingchi", key), BillingPAYG},
+		{"from a folder", at("xingchi", "/Users/me/xingchi", "xingchi", key), BillingPAYG},
+		{"by key or OAuth, this one by key", at("xingchi", "xingchi", "xingchi", oauth, key), BillingPAYG},
+		{"by key or OAuth, this one by OAuth", at("xingchi", "xingchi", "xingchi#2", oauth, key), BillingPlan},
+		{"an account not listed, the provider's own", at("xingchi", "xingchi", "", key), BillingPAYG},
+		{"by OAuth, its token kept as a key", at("some-sub", "some-sub-auth", "some-sub", oauth), BillingPlan},
+		{"no key asked", at("some-cli", "some-cli-auth", "some-cli", plugin.Method{Type: "api", Keyless: true}), BillingPlan},
+		{"the community's, by key", at("agnes", "@magpie-community/opencode-agnes-auth@0.1.2", "agnes", key), BillingPlan},
+		{"in a retired built-in's place", at("kiro", "my-kiro", "kiro", key), BillingPlan},
+		{"the user says plan", said(at("xingchi", "xingchi", "xingchi", key), BillingPlan), BillingPlan},
+	} {
 		if got := c.p.BillingKind(); got != c.want {
 			t.Errorf("%s: BillingKind = %q, want %q", c.name, got, c.want)
 		}
