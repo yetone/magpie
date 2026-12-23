@@ -94,6 +94,9 @@ const COLUMNS = [
   // invited share's content address, are good for the epoch they were
   // given in (live.js)
   ["epoch", "INTEGER NOT NULL DEFAULT 0"],
+  // whether the link takes comments: 1 or 0, and nothing on a share made
+  // before there was a switch (live.js commented)
+  ["comments", "INTEGER"],
 ];
 async function migrate(db) {
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
@@ -226,6 +229,9 @@ async function version(req) {
   }
   if (meta.owner != null && !(typeof meta.owner === "string" && OWNER.test(meta.owner))) return { error: "owner is magpie's viewer id, u_ and 24 hex digits", status: 400 };
   const owner = meta.owner ?? null;
+  // the owner's word on comments; none leaves a share's as it is
+  if (meta.comments != null && typeof meta.comments !== "boolean") return { error: "comments is true or false", status: 400 };
+  const comments = meta.comments ?? null;
   // the page's data, for a share that keeps it here: [{path, data,
   // version?, updated?}], as magpie's store dumps it
   let data = null;
@@ -241,7 +247,7 @@ async function version(req) {
     }
     if (!Array.isArray(data)) return { error: "the data part is a list of documents", status: 400 };
   }
-  return { title, description, files, bytes, caps, owner, data };
+  return { title, description, files, bytes, caps, owner, comments, data };
 }
 
 async function putVersion(bucket, id, n, files) {
@@ -293,6 +299,9 @@ export async function api(req, env, ctx, now = Date.now()) {
   if (bundle) return bundleAPI(req, env, now, bundle[1]);
   if (blob) return blobAPI(req, env, ctx, now, blob[1], blob[2]);
   if (!one) {
+    // what the site does beyond sharing a page, for a magpie to ask before
+    // it offers it: a site from before this answers 405
+    if (req.method === "GET") return json({ comments: !!(env.LIVE && env.LIVE_KEY) });
     if (req.method !== "POST") return refuse(405, "POST shares a page");
     if (await held(db, req, now)) return refuse(429, `at most ${RATE} shares or updates an hour; try again later`);
     const v = await version(req);
@@ -304,8 +313,8 @@ export async function api(req, env, ctx, now = Date.now()) {
       // be opened
       if (v.data && v.caps.db) await Live.seed(env, id, v.caps, v.data);
       await db
-        .prepare("INSERT INTO shares (id, token, title, description, version, files, bytes, created, updated, caps, owner_id) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?7, ?7, ?8, ?9)")
-        .bind(id, await sha256(token), v.title, v.description, JSON.stringify(v.files.map((f) => f.path)), v.bytes, now, JSON.stringify(v.caps), v.owner)
+        .prepare("INSERT INTO shares (id, token, title, description, version, files, bytes, created, updated, caps, owner_id, comments) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?7, ?7, ?8, ?9, ?10)")
+        .bind(id, await sha256(token), v.title, v.description, JSON.stringify(v.files.map((f) => f.path)), v.bytes, now, JSON.stringify(v.caps), v.owner, v.comments ? 1 : 0)
         .run();
     } catch (e) {
       ctx.waitUntil(dropPrefix(bucket, `${id}/`));
@@ -313,11 +322,11 @@ export async function api(req, env, ctx, now = Date.now()) {
       if (e instanceof Live.SeedError) return refuse(400, "the page's data wasn't taken: " + e.message);
       throw e;
     }
-    return json({ id, url: shareURL(id), token, version: 1 }, 201);
+    return json({ id, url: shareURL(id), token, version: 1, comments: !!v.comments }, 201);
   }
   const id = one[1];
   if (req.method !== "PUT" && req.method !== "DELETE") return refuse(405, "PUT updates a shared page, DELETE takes it down");
-  const row = await db.prepare("SELECT token, version, caps, access FROM shares WHERE id = ?1").bind(id).first();
+  const row = await db.prepare("SELECT token, version, caps, access, comments FROM shares WHERE id = ?1").bind(id).first();
   if (!row) return refuse(404, "no such shared page: it was taken down");
   if (!(await authorized(req, env, row))) return refuse(403, "that isn't this page's token");
   if (req.method === "DELETE") {
@@ -343,11 +352,13 @@ export async function api(req, env, ctx, now = Date.now()) {
   }
   const n = row.version + 1;
   await putVersion(bucket, id, n, v.files);
+  // whether a share from before the switch takes comments is told by the
+  // capabilities this version replaces, so it is written down with it
   const done = await db
-    .prepare("UPDATE shares SET version = ?1, title = ?2, description = ?3, files = ?4, bytes = ?5, updated = ?6, caps = ?9 WHERE id = ?7 AND version = ?8")
-    .bind(n, v.title, v.description, JSON.stringify(v.files.map((f) => f.path)), v.bytes, now, id, row.version, JSON.stringify(v.caps))
-    .run();
-  if (!done.meta?.changes) {
+    .prepare("UPDATE shares SET version = ?1, title = ?2, description = ?3, files = ?4, bytes = ?5, updated = ?6, caps = ?9, comments = COALESCE(?10, comments, ?11) WHERE id = ?7 AND version = ?8 RETURNING comments")
+    .bind(n, v.title, v.description, JSON.stringify(v.files.map((f) => f.path)), v.bytes, now, id, row.version, JSON.stringify(v.caps), v.comments == null ? null : +v.comments, +Live.commented(row))
+    .first();
+  if (!done) {
     // taken down, or another update won, while this one went up
     ctx.waitUntil(dropPrefix(bucket, `${id}/${n}/`));
     return refuse(409, "the page changed while this update went up; try again");
@@ -355,8 +366,8 @@ export async function api(req, env, ctx, now = Date.now()) {
   ctx.waitUntil(dropPrefix(bucket, `${id}/${row.version}/`));
   // every open view reloads to it; a share that has never been live has
   // no object to tell
-  if (Live.live(v.caps) || Live.live(capsOf(row)) || row.access === "invited") ctx.waitUntil(Live.version(env, id, n, v.caps));
-  return json({ id, url: shareURL(id), version: n });
+  if (Live.live(v.caps) || Live.live(capsOf(row)) || row.access === "invited" || Live.commented(row)) ctx.waitUntil(Live.version(env, id, n, v.caps));
+  return json({ id, url: shareURL(id), version: n, comments: !!done.comments });
 }
 
 // bundleAPI serves a portable JSON bundle of a share's files so users can
@@ -539,14 +550,17 @@ export async function page(req, env) {
   if (!m || (req.method !== "GET" && req.method !== "HEAD")) return null;
   if (!env.SHARES_DB) return gone();
   await schema(env.SHARES_DB);
-  const row = await env.SHARES_DB.prepare("SELECT title, description, version, caps, access FROM shares WHERE id = ?1").bind(m[1]).first();
+  const row = await env.SHARES_DB.prepare("SELECT title, description, version, caps, access, comments FROM shares WHERE id = ?1").bind(m[1]).first();
   if (!row) return gone();
   const invited = row.access === "invited";
   // who may see an invited share is settled by its session, so where none
   // can be opened nothing is shown
   if (invited && !(env.LIVE && env.LIVE_KEY)) return gone();
-  // a page with data, room, endpoints, server, user, or invite-only access opens a session (live.js)
-  const live = !!env.LIVE && (Live.live(capsOf(row)) || invited);
+  // a page with data, room, endpoints, server, user, invite-only access or
+  // comments opens a session (live.js)
+  const own = !!env.LIVE && (Live.live(capsOf(row)) || invited);
+  const comments = !!(env.LIVE && env.LIVE_KEY) && Live.commented(row);
+  const live = own || comments;
   const nonce = randomToken();
   // the frame's key: its runtime reads it from the address it was opened
   // at and says it with hello, so a page a link in the frame navigates to
@@ -591,10 +605,10 @@ iframe{flex:1;width:100%;border:0}
 ${live ? LIVE_CSS : ""}</style>
 </head>
 <body>
-<header><h1 title="${title}">${title}</h1>${live ? `<span class="peers" hidden></span><button class="follow-tag" type="button" hidden></button><button class="cmt-btn" type="button" hidden>Comments</button><button class="remix-btn" type="button" hidden>Remix</button><button class="qr-btn" type="button" hidden>QR</button><button class="me" type="button" hidden></button>` : ""}<a class="brand" href="${SITE}/" target="_blank" rel="noopener"><img src="${SITE}/img/magpie-small.svg" alt="">magpie</a><a href="${esc(report)}">Report</a></header>
+<header><h1 title="${title}">${title}</h1>${live ? `<span class="peers" hidden></span><button class="follow-tag" type="button" hidden></button>${comments ? `<button class="cmt-btn" type="button" hidden>Comments</button>` : ""}${own ? `<button class="remix-btn" type="button" hidden>Remix</button><button class="qr-btn" type="button" hidden>QR</button>` : ""}<button class="me" type="button" hidden></button>` : ""}<a class="brand" href="${SITE}/" target="_blank" rel="noopener"><img src="${SITE}/img/magpie-small.svg" alt="">magpie</a><a href="${esc(report)}">Report</a></header>
 <iframe${invited ? "" : ` src="${esc(live ? src + "#magpie-share=" + key : src)}"`} title="${title}" sandbox="${SANDBOX}" allow="clipboard-write; fullscreen" referrerpolicy="no-referrer"></iframe>
-${live ? `<aside class="cmt-drawer" hidden><div class="cmt-head"><strong>Comments</strong><button class="cmt-close" type="button">×</button></div><div class="cmt-list"></div><form class="cmt-form"><input class="cmt-in" maxlength="2000" placeholder="Add a comment"><button type="submit">Post</button></form></aside>
-<div class="gate" hidden><div class="gate-card"><h2>Access required</h2><p class="gate-msg">This shared artifact is invite-only.</p><form class="gate-form"><input class="gate-note" maxlength="300" placeholder="Note for the owner (optional)"><button type="submit">Request access</button></form></div></div>
+${comments ? `<aside class="cmt-drawer" hidden><div class="cmt-head"><strong>Comments</strong><button class="cmt-close" type="button">×</button></div><div class="cmt-list"></div><form class="cmt-form"><input class="cmt-in" maxlength="2000" placeholder="Add a comment"><button type="submit">Post</button></form></aside>
+` : ""}${live ? `<div class="gate" hidden><div class="gate-card"><h2>Access required</h2><p class="gate-msg">This shared artifact is invite-only.</p><form class="gate-form"><input class="gate-note" maxlength="300" placeholder="Note for the owner (optional)"><button type="submit">Request access</button></form></div></div>
 <div class="qr-modal" hidden><div class="qr-card"><div class="qr-svg"></div><div class="qr-url"></div><button class="qr-close" type="button">Close</button></div></div>
 <form class="sheet" hidden><input class="nm" maxlength="40" autocomplete="nickname" placeholder="Name others see" required><input class="em" type="email" maxlength="254" autocomplete="email" placeholder="Email, to sign in on any device" hidden><input class="cd" maxlength="6" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" placeholder="Code from the email" hidden><button type="submit">Join</button><button class="out" type="button" hidden>Sign out</button></form>
 <script nonce="${nonce}">var __name = (f) => f, qrMatrix = ${qrMatrix.toString()};(${shell.toString()})(${JSON.stringify(cfg).replace(/</g, "\\u003c")})</script>
@@ -943,7 +957,7 @@ export function shell(cfg) {
       base = got.content + cfg.path;
       frame.src = base + "#magpie-share=" + key;
     }
-    if (cmtBtn) cmtBtn.hidden = false;
+    if (cmtBtn) cmtBtn.hidden = !session.comments;
     if (remixBtn) remixBtn.hidden = false;
     if (qrBtn) qrBtn.hidden = false;
     if (session.ownerKey) store.set(OWNER, session.ownerKey);
@@ -996,7 +1010,16 @@ export function shell(cfg) {
         return;
       }
       if (m.t === "version") return location.reload();
-      if (m.t === "comments") { if (cmtDrawer && !cmtDrawer.hidden) loadComments(); return; }
+      if (m.t === "comments") {
+        // the owner stopped comments, or asked for them on a page that
+        // was opened without
+        if (m.on === false && cmtBtn) {
+          cmtBtn.hidden = cmtDrawer.hidden = true;
+          cmtList.replaceChildren();
+        } else if (m.on && (!cmtBtn || cmtBtn.hidden)) location.reload();
+        else if (cmtDrawer && !cmtDrawer.hidden) loadComments();
+        return;
+      }
       if (m.room === BAR) return heard(m);
       toFrame({ type: "live", msg: m });
     };

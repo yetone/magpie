@@ -298,6 +298,13 @@ const rtError = (status, code, message) => cors(json({ error: { code, message } 
 // page signs in)
 export const live = (caps) => !!(caps && (caps.db || caps.room || caps.user || caps.endpoints || caps.server));
 
+// commented answers whether a share's link takes comments. Its owner says
+// so (the comments a version or PATCH /access carries), and a link made
+// without a word takes none. One from before the switch has no answer in
+// its row: it showed the Comments button when it was live or invited, and
+// keeps it; a plain page's link never did, so what it takes is nothing.
+export const commented = (row) => (row.comments == null ? live(capsOf(row)) || row.access === "invited" : !!row.comments);
+
 function stub(env, id) {
   return env.LIVE.get(env.LIVE.idFromName(id));
 }
@@ -338,6 +345,11 @@ async function restrict(env, id) {
   if (!env.LIVE) return;
   await toLive(env, id, "restrict", {});
 }
+// commenting tells every open page that comments are on, or were stopped
+async function commenting(env, id, on) {
+  if (!env.LIVE) return;
+  await toLive(env, id, "commenting", { body: JSON.stringify({ on }) });
+}
 export async function drop(env, id) {
   if (!env.LIVE) return;
   await toLive(env, id, "drop", {});
@@ -357,7 +369,7 @@ export async function drop(env, id) {
 }
 
 async function shareRow(db, id) {
-  return db.prepare("SELECT token, title, version, caps, owner_id, owner_name, access, default_role, epoch FROM shares WHERE id = ?1").bind(id).first();
+  return db.prepare("SELECT token, title, version, caps, owner_id, owner_name, access, default_role, epoch, comments FROM shares WHERE id = ?1").bind(id).first();
 }
 // tighter is the write that ends what a share's sessions were given: the
 // tokens and the content addresses out there are of an epoch before. It
@@ -393,7 +405,7 @@ async function accessStateOf(db, id, row) {
   const acl = (await db.prepare("SELECT subject, role, label, created FROM share_acl WHERE share = ?1 ORDER BY created ASC").bind(id).all()).results || [];
   const requests = (await db.prepare("SELECT id, visitor, name, note, status, created FROM share_requests WHERE share = ?1 ORDER BY created DESC LIMIT 100").bind(id).all()).results || [];
   const links = (await db.prepare("SELECT id, role, max_uses AS maxUses, uses, exp, created FROM share_links WHERE share = ?1 ORDER BY created DESC LIMIT 50").bind(id).all()).results || [];
-  return { access: row.access || "anyone", defaultRole: row.default_role || "interact", acl, requests, links };
+  return { access: row.access || "anyone", defaultRole: row.default_role || "interact", comments: commented(row), acl, requests, links };
 }
 
 // redeem spends one use of an invite link, and is the role it gives; ""
@@ -561,8 +573,15 @@ export async function api(req, env, ctx, now = Date.now()) {
       if (!VALID_ROLES.includes(b.defaultRole)) return refuse(400, "defaultRole must be view, comment, interact, edit, or admin");
       nextDefault = b.defaultRole;
     }
+    if (b.comments !== undefined && typeof b.comments !== "boolean") return refuse(400, "comments must be true or false");
     // what is taken from anybody ends the sessions they have
     const writes = [];
+    // written down with any change of access, which is what tells whether
+    // a share from before the switch takes comments
+    const had = commented(row);
+    const say = b.comments === undefined ? null : +b.comments;
+    const comments = db.prepare("UPDATE shares SET comments = COALESCE(?1, comments, ?2) WHERE id = ?3").bind(say, +had, id);
+    if (say !== null || row.comments == null) writes.push(comments);
     let less = false;
     if (nextAccess !== (row.access || "anyone") || nextDefault !== (row.default_role || "interact")) {
       writes.push(db.prepare("UPDATE shares SET access = ?1, default_role = ?2 WHERE id = ?3").bind(nextAccess, nextDefault, id));
@@ -591,7 +610,9 @@ export async function api(req, env, ctx, now = Date.now()) {
     }
     if (less) writes.push(tighter(db, id));
     if (writes.length) await db.batch(writes);
+    row.comments = say ?? row.comments ?? +had;
     if (less) await restrict(env, id);
+    else if (commented(row) !== had) await commenting(env, id, !had);
     return json(await accessStateOf(db, id, row));
   }
 
@@ -737,9 +758,11 @@ export async function api(req, env, ctx, now = Date.now()) {
     // an invited share's page says neither its title nor where its content
     // is (shares.js page): who may see it is told here
     const shown = accessMode === "invited" ? { title: row.title, content: `https://${CONTENT}/${id}/${row.version}-${await contentKey(env, id, row)}/` } : {};
+    const comments = commented(row);
+    perms = { ...perms, canComment: perms.canComment && comments };
     // a socket is for a page with something live, or a viewer the bar shows
-    const socket = live(caps) || !!viewer.id;
-    return json({ ...shown, socket, api: `${SITE}/api/shares/${id}/rt`, token, exp, viewer, role: effRole, permissions: perms, caps, access: accessMode, defaultRole: row.default_role || "interact", mail: !!env.EMAIL, ...(ownerKey ? { ownerKey } : {}) });
+    const socket = live(caps) || comments || !!viewer.id;
+    return json({ ...shown, socket, api: `${SITE}/api/shares/${id}/rt`, token, exp, viewer, role: effRole, permissions: perms, comments, caps, access: accessMode, defaultRole: row.default_role || "interact", mail: !!env.EMAIL, ...(ownerKey ? { ownerKey } : {}) });
   }
 
   // the frame's runtime: the token in the body, or for the socket in the
@@ -754,7 +777,7 @@ export async function api(req, env, ctx, now = Date.now()) {
     const c = await claims(url.searchParams.get("t"));
     if (!c) return rtError(401, "expired", "the session ended; open the page again");
     // a signed-in viewer is in the bar's room on any page
-    if (!live(caps) && !c.v) return rtError(403, "not_granted", "the page declares none of db, room and user");
+    if (!live(caps) && !commented(row) && !c.v) return rtError(403, "not_granted", "the page declares none of db, room and user");
     return toLive(env, id, "live", { method: "GET", viewer: { id: c.v, name: c.n, level: c.l, guest: !!c.g, exp: c.e, at: await placeOf(req) }, caps, headers: { Upgrade: "websocket" } });
   }
   if (req.method !== "POST") return rtError(405, "invalid_argument", "POST");
@@ -769,6 +792,9 @@ export async function api(req, env, ctx, now = Date.now()) {
   }
   if (what === "rt/comments") {
     delete b.t;
+    // stopped, a link shows none and takes none. Its own token still reads
+    // what was written, and clears it; it adds nothing either.
+    if (!commented(row) && !(viewer.agent && ["list", "resolve", "delete"].includes(b.op || "list"))) return rtError(403, "comments_off", "this page doesn't take comments");
     // each one written reaches every open page
     if (!viewer.agent && (b.op || "list") !== "list" && (await held(db, req, now, "comments", 300))) return rtError(429, "rate_limited", "too many comments from here this hour; try again later");
     return cors(await toLive(env, id, "comments", { viewer, caps, body: JSON.stringify(b) }));
@@ -925,6 +951,11 @@ export class ShareLive {
         case "restrict":
           this.closeAll({ t: "error", code: "expired", message: "who may see the page changed" }, 4000, "access changed");
           return json({ ok: true });
+        case "commenting": {
+          const { on } = await req.json();
+          this.everyone({ t: "comments", on: !!on });
+          return json({ ok: true });
+        }
         case "drop":
           this.closeAll({ t: "error", code: "revoked", message: "the page isn't shared any more" }, 4001, "unshared");
           await this.ctx.storage.deleteAll();
@@ -969,6 +1000,16 @@ export class ShareLive {
     this.sql.exec("DELETE FROM live_members");
   }
 
+  // everyone sends msg to every open page
+  everyone(msg) {
+    const text = JSON.stringify(msg);
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.send(text);
+      } catch {}
+    }
+  }
+
   // changed tells each page the documents it can read that were written
   changed(paths) {
     const rules = this.rules();
@@ -984,12 +1025,7 @@ export class ShareLive {
   }
 
   broadcastServer(seq) {
-    const text = JSON.stringify({ t: "server", seq });
-    for (const ws of this.ctx.getWebSockets()) {
-      try {
-        ws.send(text);
-      } catch {}
-    }
+    this.everyone({ t: "server", seq });
   }
 
   handleComments(viewer, body) {
@@ -997,12 +1033,7 @@ export class ShareLive {
     const role = viewer?.agent ? "owner" : (viewer?.role || (viewer?.level >= LEVEL.interact ? "interact" : "view"));
     const canComment = !!SHARE_ROLES[role]?.canComment;
     const isAdmin = role === "admin" || role === "owner";
-    const broadcast = () => {
-      const msg = JSON.stringify({ t: "comments" });
-      for (const ws of this.ctx.getWebSockets()) {
-        try { ws.send(msg); } catch {}
-      }
-    };
+    const broadcast = () => this.everyone({ t: "comments" });
     if (op === "list") {
       const rows = this.sql.exec("SELECT id, parent, author_id, author_name, text, resolved, created FROM share_comments ORDER BY created ASC LIMIT ?", MAX_COMMENTS).toArray();
       const threads = [];

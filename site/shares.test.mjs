@@ -124,7 +124,7 @@ test("shares: an update shows at the same link, and the version before is served
   const got = await share(s);
   const up = await api(req("PUT", `/api/shares/${got.id}`, { token: got.token, body: form({ title: "Q3 report, v2" }, [["index.html", "<p>two"]]) }), s.env, s.ctx);
   assert.equal(up.status, 200, await up.clone().text());
-  assert.deepEqual(await up.json(), { id: got.id, url: got.url, version: 2 });
+  assert.deepEqual(await up.json(), { id: got.id, url: got.url, version: 2, comments: false });
   await s.settle();
   assert.ok(!(await page(req("GET", `/a/${got.id}`), s.env).then((r) => r.text())).includes("/1/"));
   assert.match(await page(req("GET", `/a/${got.id}`), s.env).then((r) => r.text()), /Q3 report, v2/);
@@ -186,7 +186,7 @@ test("shares: what isn't a page and its plain relative files is refused, and not
   missing.set("meta", JSON.stringify({ title: "x", files: ["index.html"] }));
   assert.equal((await api(req("POST", "/api/shares", { body: missing }), s.env, s.ctx)).status, 400);
   assert.equal((await api(req("POST", "/api/shares", { body: "not a form" }), s.env, s.ctx)).status, 400);
-  assert.equal((await api(req("GET", "/api/shares"), s.env, s.ctx)).status, 405);
+  assert.equal((await api(req("PATCH", "/api/shares"), s.env, s.ctx)).status, 405);
   assert.equal(s.env.SHARES.objs.size, 0);
   assert.equal(s.env.SHARES_DB.raw.prepare("SELECT count(*) n FROM shares").get().n, 0);
   for (const p of ["a/b.js", "img/x y.png", "日本.css"]) assert.equal(cleanPath(p), p);

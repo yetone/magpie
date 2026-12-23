@@ -1366,6 +1366,32 @@ magpie:
   error, never cut. Only a 404 that says "no such shared page" means the
   share is gone; any other keeps its token.
 
+### Comments on a link
+
+A link takes comments only while its owner asks for them. The site holds
+that in `shares.comments`, and live.js's `commented` is the one place that
+reads it: the link's page, its session, its socket and `rt/comments` all
+ask it, so a button is never shown where the server refuses, nor the
+other way round.
+
+- The owner's word comes with the token: `comments: true|false` in a
+  version's meta (`POST`, `PUT`; none leaves it as it is, and on a new
+  link means no) or in `PATCH /api/shares/<id>/access`. Every answer says
+  what holds now.
+- A link made before the switch has no answer in its row (`NULL`). One
+  that was live or invited showed the Comments button and keeps it; a
+  plain page's link never did, and takes none. The answer is written down
+  with the first change of its version or access, since those are what it
+  is told by.
+- Off, `rt/comments` answers 403 `comments_off` to everyone, a session
+  opened before included, and the open pages take the button and the list
+  away (`{t: "comments", on: false}`). What was written stays on the site:
+  the share's own token still lists, resolves and deletes it, and adds
+  nothing.
+- `GET /api/shares` says what the site can do, `{comments: true}` once
+  `LIVE` and `LIVE_KEY` are there. A site from before it answers 405. A
+  magpie asks before it offers comments, so either half can go out first.
+
 ### Live sharing
 
 A shared page that declares `db`, `room` or `user` is served them on
@@ -1525,7 +1551,7 @@ usemagpie.ai, so its visitors use it together
   - Shared live collaboration adds `POST /api/shares/<id>/rt/comments`
     (`share_comments` in `ShareLive` SQLite with real-time `{t: "comments"}`
     WebSocket broadcast; 1000 a share, 300 written an hour from one
-    address), Follow Me peer toggles on `.peers`, a **Remix**
+    address; only where the owner asked for them, see Comments on a link), Follow Me peer toggles on `.peers`, a **Remix**
     button backed by `GET /api/shares/<id>/bundle` (120 an hour from one
     address; an invited share's needs its token or an invite link in
     `X-Magpie-Invite`, one of whose uses it spends), an inline pure-SVG **QR**
