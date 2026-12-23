@@ -206,18 +206,17 @@ func adminAPI() http.Handler {
 // would set the managing key's. The body is read and put back for the
 // handler.
 func adminMayChangeKey(w http.ResponseWriter, r *http.Request) bool {
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		adminError(w, http.StatusBadRequest, err.Error())
+	body, ok := adminBody(w, r)
+	if !ok {
 		return false
 	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
 	var in struct {
 		Key   string `json:"key"`
 		Group string `json:"group"`
 	}
-	if json.Unmarshal(body, &in) != nil {
-		return true // a body the handler refuses itself
+	if err := json.Unmarshal(body, &in); err != nil {
+		adminError(w, http.StatusBadRequest, err.Error())
+		return false
 	}
 	action := r.PathValue("action")
 	joins := (action == "add-key" || action == "group-key") && strings.TrimSpace(in.Group) != ""
@@ -413,24 +412,18 @@ func adminError(w http.ResponseWriter, status int, msg string) {
 // no saved provider is a new one with no saved keys, and goes through.
 // The body is read and put back for the handler.
 func adminKeepsWhereKeysGo(w http.ResponseWriter, r *http.Request) bool {
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
+	body, ok := adminBody(w, r)
+	if !ok {
+		return false
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(body, &raw); err != nil {
 		adminError(w, http.StatusBadRequest, err.Error())
 		return false
 	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
-	var raw map[string]json.RawMessage
-	if json.Unmarshal(body, &raw) != nil {
-		return true // the handler refuses it the same way
-	}
-	in := map[string]json.RawMessage{}
+	in := map[string]json.RawMessage{} // no two differ by case alone (adminBody)
 	for k, v := range raw {
-		lk := strings.ToLower(k)
-		if _, twice := in[lk]; twice {
-			adminError(w, http.StatusBadRequest, "the field "+strconv.Quote(lk)+" is given twice")
-			return false
-		}
-		in[lk] = v
+		in[strings.ToLower(k)] = v
 	}
 	var saved []map[string]any
 	for _, name := range []string{"id", "copyof", "from"} {
@@ -456,12 +449,12 @@ func adminKeepsWhereKeysGo(w http.ResponseWriter, r *http.Request) bool {
 		if adminProviderFree[k] {
 			continue
 		}
+		// one that can't be read (1e999, which the handler skips in a field
+		// it doesn't know) isn't what the saved provider has
 		var got any
-		if json.Unmarshal(v, &got) != nil {
-			return true // the handler refuses it the same way
-		}
+		unread := json.Unmarshal(v, &got) != nil
 		for _, old := range saved {
-			if was, ok := old[k]; ok && reflect.DeepEqual(was, got) || !ok && adminZero(got) {
+			if was, ok := old[k]; !unread && (ok && reflect.DeepEqual(was, got) || !ok && adminZero(got)) {
 				continue
 			}
 			adminError(w, http.StatusForbidden, "the management API doesn't change a saved provider's "+strconv.Quote(k)+
