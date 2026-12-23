@@ -157,6 +157,12 @@ type savedLogin struct {
 	// claude_auth.go): Lapsed holds while the account has that one, and
 	// says nothing of the one it is refreshed or signed in to next.
 	Refused string `json:"refused,omitempty"`
+	// DirMark tells the sign-in a Claude account has now from the ones
+	// before it: made anew each time the account is signed in to, and
+	// written into the account's config directory with the sign-in put
+	// there (claude_dir_mark.go). Empty for one saved before magpie wrote
+	// it, whose directory is trusted as it is.
+	DirMark string `json:"dirMark,omitempty"`
 	// RetryAt is when a Claude refusal that isn't known to be one (Claude
 	// Code's words, its sign-in still in the account's directory) is next
 	// tried, and Retries how often it has been (claude_auth.go,
@@ -568,6 +574,15 @@ func upsertLogin(ls []savedLogin, l savedLogin) []savedLogin {
 			// and so does a stop for a while (login_off_until.go)
 			l.OffUntil = cmp.Or(l.OffUntil, ls[i].OffUntil)
 			l.Order = ls[i].Order
+			if l.Agent == "claude" && l.DirMark == "" {
+				// read from Claude Code's own store: when it isn't the
+				// sign-in saved here, nor is it the one in the account's
+				// own directory (claude_dir_mark.go)
+				l.DirMark = ls[i].DirMark
+				if claudeLoginVersion(l) != claudeLoginVersion(ls[i]) {
+					l.DirMark = newClaudeDirMark()
+				}
+			}
 			ls[i] = l
 			return ls
 		}

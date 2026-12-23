@@ -77,6 +77,20 @@ bridge reads from that file (cache TTL, env) are still read
 ([providers and accounts](providers-accounts.md), *Accounts kept apart from
 Claude Code*).
 
+A saved account's directory says which sign-in it was made of
+([claude_dir_mark.go](../../internal/provider/claude_dir_mark.go), #11245):
+magpie writes `.magpie-sign-in` beside the sign-in it puts there, the same
+mark as the saved login's `dirMark`, and each sign-in to the account, an
+import, one carried in from another computer and another one found in Claude
+Code's own store make a new mark. `readClaudeDirOf` reads a directory of
+another mark as holding none, so a run still going on the old sign-in,
+which empties or refreshes it once the account has been signed in to again,
+neither marks the new one expired nor replaces it. A mark that can't be
+read is unknown (`errClaudeDirUnread`), and a login saved before the mark
+has none and trusts its directory. The sign-in is put there under Claude
+Code's own refresh locks (`claudeRefreshLocksIn`); `claudeSavedDir` waits
+for a refresh under way without holding `loginsMu`.
+
 Each build magpie downloads is asked whether it loads the helper's tap
 (`internal/claudecode/preload.go`): it is run with `--version` and
 `BUN_OPTIONS=--preload <script>`, the script printing a word of its own

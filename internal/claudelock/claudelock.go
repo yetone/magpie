@@ -56,7 +56,13 @@ func Config(path string) (release func(), err error) {
 // Take makes the lock directory path, waiting while another holds it and
 // taking over one left stale. Held, it is touched until released.
 func Take(path string, stale time.Duration) (release func(), err error) {
-	deadline := time.Now().Add(Wait)
+	return TakeWithin(path, stale, Wait)
+}
+
+// TakeWithin is Take that waits no longer than wait: with none, a lock
+// another holds is ErrHeld at once.
+func TakeWithin(path string, stale, wait time.Duration) (release func(), err error) {
+	deadline := time.Now().Add(wait)
 	for {
 		err := os.Mkdir(path, 0o755)
 		if err == nil {
@@ -72,7 +78,7 @@ func Take(path string, stale time.Duration) (release func(), err error) {
 				continue
 			}
 		}
-		if time.Now().After(deadline) {
+		if !time.Now().Before(deadline) {
 			return nil, ErrHeld
 		}
 		time.Sleep(poll)

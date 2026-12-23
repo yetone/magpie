@@ -264,7 +264,7 @@ func claudeDirHoldsSignIn(l savedLogin, live claudeCredentials, liveOK bool) boo
 	if l.Held {
 		return liveOK && live.OAuth.RefreshToken != ""
 	}
-	c, ok, err := readClaudeDirErr(claudeAccountDir(l.User))
+	c, ok, err := readClaudeDirOf(l)
 	return err != nil || ok && c.OAuth.RefreshToken != ""
 }
 

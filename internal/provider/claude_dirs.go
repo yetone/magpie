@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yetone/magpie/internal/claudelock"
 	"github.com/yetone/magpie/internal/filelock"
 	"github.com/yetone/magpie/internal/settings"
 	"golang.org/x/text/unicode/norm"
@@ -320,7 +321,27 @@ func readSavedClaudeUsage(ctx context.Context, user string) ([]QuotaWindow, erro
 // saved account user: its sign-in is put there from logins.json when there
 // is none yet, and what Claude Code has made of it since is read back. An
 // account that can't be used (claudeSignedOut) gets none.
+//
+// The sign-in isn't put there while a Claude Code there refreshes one,
+// which would write its own over it (#11245). That is waited for here, with
+// none of magpie's locks held.
 func claudeSavedDir(user string) (string, error) {
+	deadline := time.Now().Add(claudelock.Wait)
+	for {
+		dir, err := claudeSavedDirNow(user)
+		if !errors.Is(err, errClaudeLocked) || !time.Now().Before(deadline) {
+			return dir, err
+		}
+		time.Sleep(claudeDirLockPoll)
+	}
+}
+
+// claudeDirLockPoll is how often claudeSavedDir asks for the locks again.
+const claudeDirLockPoll = 100 * time.Millisecond
+
+// claudeSavedDirNow is claudeSavedDir that doesn't wait: errClaudeLocked
+// when the sign-in has to be put there and a Claude Code is refreshing one.
+func claudeSavedDirNow(user string) (string, error) {
 	savedTokenMu.Lock()
 	defer savedTokenMu.Unlock()
 	loginsMu.Lock()
@@ -357,16 +378,30 @@ func claudeSavedDir(user string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if why := claudeSignedOut(ls[i]); why != "" {
-		now := time.Now()
-		if !claudeRetryDue(ls[i], now) {
-			if changed {
-				if err := writeLogins(ls); err != nil {
-					return "", err
-				}
+	why, now := claudeSignedOut(ls[i]), time.Now()
+	if why != "" && !claudeRetryDue(ls[i], now) {
+		if changed {
+			if err := writeLogins(ls); err != nil {
+				return "", err
 			}
-			return "", errors.New(why)
 		}
+		return "", errors.New(why)
+	}
+	if !has {
+		// asked before the try below is taken, which a wait would spend
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return "", err
+		}
+		release, err := claudeRefreshLocksIn(dir, 0)
+		if err != nil {
+			return "", err
+		}
+		defer release()
+		if ls[i].DirMark == "" {
+			ls[i].DirMark, changed = newClaudeDirMark(), true
+		}
+	}
+	if why != "" {
 		// a refusal not known to be one, due to be tried: this run is
 		// the try, and the next waits (claudeRetryClaim)
 		claudeRetryClaim(&ls[i], now)
@@ -386,15 +421,15 @@ func claudeSavedDir(user string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
 	// the sign-in that was there is out first, so the one the saved login
 	// has is the directory's only holder: an older one left in the
 	// directory's keychain item would shadow the fresh file on a Mac, and
 	// be read back over it the next look. Nothing there, this removes
 	// nothing.
 	clearClaudeDir(dir)
+	if err := writePrivate(claudeDirMarkPath(dir), []byte(ls[i].DirMark+"\n")); err != nil {
+		return "", err
+	}
 	if err := writePrivate(filepath.Join(dir, ".credentials.json"), append(b, '\n')); err != nil {
 		return "", err
 	}
@@ -524,11 +559,12 @@ func ClaudeTrustFolder(dir string, keys ...string) error {
 // syncClaudeDir brings the saved Claude login l up to what Claude Code
 // keeps in the account's config directory: the sign-in it refreshed to
 // there, or, when it emptied that sign-in, Anthropic's refusal of the one
-// l has. has says the directory holds a sign-in to run on; changed, that l
+// l has. What a run on an older sign-in of l left there is neither
+// (readClaudeDirOf). has says the directory holds a sign-in to run on; changed, that l
 // changed.
 func syncClaudeDir(l *savedLogin) (has, changed bool, err error) {
 	dir := claudeAccountDir(l.User)
-	c, ok, err := readClaudeDirErr(dir)
+	c, ok, err := readClaudeDirOf(*l)
 	unread := errors.Is(err, errClaudeDirUnread)
 	if unread && !claudeDirUnsure(dir, true) {
 		// unreadable for longer than a write takes: no sign-in being

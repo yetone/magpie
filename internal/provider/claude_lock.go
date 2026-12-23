@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/claudelock"
@@ -29,11 +30,16 @@ var errClaudeLocked = errors.New("Claude Code is refreshing its sign-in: try aga
 // release lets them go in the reverse order. A directory not there yet
 // (Claude Code never run) has no refresh to wait for.
 func claudeRefreshLocks() (release func(), err error) {
-	dir := appdir.ClaudeDir()
+	return claudeRefreshLocksIn(appdir.ClaudeDir(), claudelock.Wait)
+}
+
+// claudeRefreshLocksIn is claudeRefreshLocks for config directory dir,
+// waiting no longer than wait for a refresh there.
+func claudeRefreshLocksIn(dir string, wait time.Duration) (release func(), err error) {
 	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
 		return func() {}, nil
 	}
-	first, err := claudelock.Take(filepath.Join(dir, ".oauth_refresh.lock"), claudelock.RefreshStale)
+	first, err := claudelock.TakeWithin(filepath.Join(dir, ".oauth_refresh.lock"), claudelock.RefreshStale, wait)
 	if err != nil {
 		return nil, claudeHeld(err)
 	}
@@ -41,7 +47,7 @@ func claudeRefreshLocks() (release func(), err error) {
 	if r, err := filepath.EvalSymlinks(dir); err == nil {
 		resolved = r
 	}
-	legacy, err := claudelock.Take(resolved+".lock", claudelock.RefreshStale)
+	legacy, err := claudelock.TakeWithin(resolved+".lock", claudelock.RefreshStale, wait)
 	if err != nil {
 		first()
 		return nil, claudeHeld(err)

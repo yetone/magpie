@@ -776,6 +776,10 @@ func applyLogins(put []signInRec, gone map[string]bool, seen map[string]string, 
 	changed := false
 	for _, r := range put {
 		in := *r.login
+		if in.Agent == "claude" {
+			// not the sign-in its own directory here was made of
+			in.DirMark = newClaudeDirMark()
+		}
 		if now[r.id] != seen[r.id] { // changed here since it was read
 			res.Kept++
 			continue
@@ -810,9 +814,17 @@ func applyLogins(put []signInRec, gone map[string]bool, seen map[string]string, 
 			if credHash(l.Auth) == r.hash {
 				continue
 			}
+			if c, ok := parseClaudeCredentials(in.Auth); in.Agent == "claude" && ok && c.OAuth.ExpiresAt > 0 {
+				// Claude Code refreshed this one further in the account's own
+				// directory, and it isn't read back yet
+				if _, newer := claudeNewerKept(loginImport{expiresAt: c.OAuth.ExpiresAt}, []savedLogin{*l}, in); newer {
+					res.Kept++
+					continue
+				}
+			}
 			l.Auth, l.Profile, l.Plan, l.AccessSKU = in.Auth, in.Profile, in.Plan, in.AccessSKU
 			l.Renewed, l.Lapsed, l.Refused, l.Seen = in.Renewed, in.Lapsed, in.Refused, in.Seen
-			l.RetryAt, l.Retries = in.RetryAt, in.Retries
+			l.RetryAt, l.Retries, l.DirMark = in.RetryAt, in.Retries, in.DirMark
 			res.Updated++
 			changed = true
 		}

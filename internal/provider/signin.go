@@ -1013,6 +1013,11 @@ func addLoginAs(in *savedLogin, update bool) (using bool, err error) {
 		forgetClaudeCredential()
 	}
 	l.Seen = time.Now().UTC().Truncate(time.Second)
+	if l.Agent == "claude" {
+		// a run still going on the sign-in it had leaves that one's end in
+		// the account's directory, which is not this one's (#11245)
+		l.DirMark = newClaudeDirMark()
+	}
 	live, signedIn := liveLogin(l.Agent)
 	ls := readLogins()
 	l.User = codexName(ls, l)

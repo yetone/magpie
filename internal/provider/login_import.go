@@ -697,7 +697,7 @@ func claudeNewerKept(e loginImport, kept []savedLogin, l savedLogin) (savedLogin
 		if c, ok := parseClaudeCredentials(k.Auth); ok {
 			at = c.OAuth.ExpiresAt
 		}
-		c, ok, err := readClaudeDirErr(claudeAccountDir(k.User))
+		c, ok, err := readClaudeDirOf(k)
 		if err != nil {
 			// unknown (the keychain unread, the file being written): it
 			// may be newer than the file, which isn't taken over it
