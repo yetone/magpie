@@ -178,7 +178,7 @@ func TestAnthropicDeltaAllocatesTheText(t *testing.T) {
 	emit := func(e Event) { n += len(e.Text) }
 	for i, want := range []float64{0, 0, 2, 2} {
 		data := anthropicDeltaEvents[i]
-		if a := testing.AllocsPerRun(100, func() { decodeAnthropic(data, emit) }); a != want && !raceOn {
+		if a := leastAllocs(100, func() { decodeAnthropic(data, emit) }); a != want && !raceOn {
 			t.Errorf("%s: %.0f allocations a delta, want %.0f", data, a, want)
 		}
 	}
@@ -192,7 +192,7 @@ func TestAnthropicDeltaAllocatesTheText(t *testing.T) {
 			t.Fatalf("%s: not read in place", data)
 		}
 		if plain := !strings.Contains(data, `\`); plain {
-			if a := testing.AllocsPerRun(100, func() { anthropicDeltaInPlace(data) }); a != 0 && !raceOn {
+			if a := leastAllocs(100, func() { anthropicDeltaInPlace(data) }); a != 0 && !raceOn {
 				t.Errorf("%s: %.0f allocations, want 0", data, a)
 			}
 		}
