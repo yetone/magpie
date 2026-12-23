@@ -197,6 +197,10 @@ type Field struct {
 	// removed took every model of magpie's from its list (Howard on
 	// Discord). dsh's start goes back to its own and the route stays.
 	Unpick func() error
+	// Back, when set, is Set("") and then Set(v) in one write: how
+	// Disconnect puts back the value the field had before Connect. nil,
+	// it sets the one and then the other.
+	Back func(v string) error
 }
 
 // owns says v is the user's own in f: f is Own, or v is a value OwnValue
@@ -1332,6 +1336,11 @@ func atomic(a *Agent, paths ...string) *Agent {
 		if set := a.Fields[i].Set; set != nil {
 			a.Fields[i].Set = func(v string) error {
 				return edit.Atomically(func() error { return set(v) }, paths...)
+			}
+		}
+		if back := a.Fields[i].Back; back != nil {
+			a.Fields[i].Back = func(v string) error {
+				return edit.Atomically(func() error { return back(v) }, paths...)
 			}
 		}
 	}

@@ -1223,18 +1223,22 @@ func wslAgent(k wslKind, d distro) *Agent {
 	}
 	// what a set leaves is kept at once, in case the distro stops before
 	// the next look
+	kept := func(set func(string) error) func(string) error {
+		if set == nil {
+			return nil
+		}
+		return func(v string) error {
+			err := set(v)
+			for _, g := range a.Fields {
+				g.Get()
+			}
+			wslSave()
+			return err
+		}
+	}
 	for i := range a.Fields {
 		f := &a.Fields[i]
-		if set := f.Set; set != nil {
-			f.Set = func(v string) error {
-				err := set(v)
-				for _, g := range a.Fields {
-					g.Get()
-				}
-				wslSave()
-				return err
-			}
-		}
+		f.Set, f.Back = kept(f.Set), kept(f.Back)
 	}
 	return a
 }
@@ -1249,6 +1253,9 @@ func unreached(a *Agent, err error) *Agent {
 	for i := range a.Fields {
 		if a.Fields[i].Set != nil {
 			a.Fields[i].Set = func(string) error { return err }
+		}
+		if a.Fields[i].Back != nil {
+			a.Fields[i].Back = func(string) error { return err }
 		}
 	}
 	if a.Sync != nil {

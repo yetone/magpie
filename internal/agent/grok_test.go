@@ -114,6 +114,53 @@ func TestGrok(t *testing.T) {
 	}
 }
 
+// Disconnected, Grok Build and Kigi go back to the user's own model and
+// effort, and no write on the way leaves the config without a default: one
+// they save themselves in that moment would lose the user's own.
+func TestGrokGoesBackToItsOwnDefault(t *testing.T) {
+	for id, own := range map[string]string{"grok": "my-own", "kigi": "k3"} {
+		t.Run(id, func(t *testing.T) {
+			codexHome(t, "", "")
+			if err := provider.Save(provider.Provider{ID: "fake", Name: "Fake", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"m1"}}); err != nil {
+				t.Fatal(err)
+			}
+			a, err := Find(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Dir(a.Path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(a.Path, []byte(ownConfigs[id]+"default_reasoning_effort = \"low\"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.Connect(); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.Apply("effort", "high"); err != nil {
+				t.Fatal(err)
+			}
+			if v := a.Values(); v["model"] != "magpie/fake/m1" || v["effort"] != "high" {
+				t.Fatalf("connected: %v", v)
+			}
+			if err := edit.Filtered(func(p string, b []byte) []byte {
+				if p == a.Path && !strings.Contains(string(b), "\ndefault = ") {
+					t.Errorf("written with no default model:\n%s", b)
+				}
+				return b
+			}, a.Disconnect); err != nil {
+				t.Fatal(err)
+			}
+			if v := a.Values(); v["model"] != own || v["effort"] != "low" {
+				t.Errorf("disconnected: %v, want %s and low", v, own)
+			}
+			if b, _ := os.ReadFile(a.Path); strings.Contains(string(b), "magpie") {
+				t.Errorf("magpie's still there:\n%s", b)
+			}
+		})
+	}
+}
+
 func TestGrokReadErrorStopsChanges(t *testing.T) {
 	const wired = "[model.\"magpie/keep\"]\nmodel = \"keep\"\n\n"
 	for _, tc := range []struct {
