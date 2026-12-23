@@ -485,7 +485,8 @@ type Group struct {
 	// shared group carries none, and in a group inside a group any RedactOn
 	// among them wins over RedactOff. Saved, "" keeps the group's
 	// (SaveGroup) and RedactFollow clears it, so a caller that doesn't
-	// know of it leaves it be.
+	// know of it leaves it be; a group made with "" starts as Settings
+	// say new ones do (settings.RedactNewGroups, newGroupRedact).
 	Redact string `json:"redact,omitempty"`
 	// Auto is set on a group magpie found: one model served by several
 	// providers. It is derived, never stored.
@@ -2915,6 +2916,28 @@ func CheckGroup(g Group) (Group, error) {
 	return cleanGroup(g, f, false)
 }
 
+// newGroupRedact is how group id, saved with nothing said of masking, is
+// masked where it is being made: RedactOn with settings.RedactNewGroups
+// on (bxgz233 on X), else "". A group there is already, one magpie found
+// too, isn't being made: it keeps following its providers. One removed
+// (its hidden record) is made anew. Settings that can't be read are an
+// error, never taken for off: the group would go unmasked where the user
+// asked for the opposite.
+func newGroupRedact(id string, groups []Group, entries []Entry) (string, error) {
+	there := func(g Group) bool { return g.ID == id && !g.Hidden }
+	if slices.ContainsFunc(groups, there) {
+		return "", nil
+	}
+	s, err := settings.SharedChecked()
+	if err == nil && !s.RedactNewGroups || slices.ContainsFunc(groupsIn(entries), there) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return RedactOn, nil
+}
+
 // cleanGroup is g as it is kept beside f's groups: its lists cleaned, its
 // members, rules and classifier checked. f is read, not changed. whole
 // is saveGroup's: nothing g leaves unset is filled in from f's.
@@ -3043,6 +3066,11 @@ func cleanGroup(g Group, f file, whole bool) (Group, error) {
 	case "":
 		if !whole {
 			g.Redact = redactWas // a caller that doesn't know of it
+			if g.Redact == "" {
+				if g.Redact, err = newGroupRedact(g.ID, f.Groups, entries); err != nil {
+					return Group{}, err
+				}
+			}
 		}
 	case RedactOn, RedactOff:
 	default:

@@ -4,8 +4,8 @@
 // with "Hold back requests with unread images" had another right under
 // it; devjia on Discord: How it's found's Advanced and the page's own were
 // two on one page). The one fold is the page's last line and holds, in the
-// page's order, the local model's Models folder, PP-OCRv6, Hold back and
-// how long recorded gateway conversations are kept. Where nothing reads
+// page's order, the local model's Models folder, PP-OCRv6, Hold back, New routing
+// groups and how long recorded gateway conversations are kept. Where nothing reads
 // images (Docker) it is open of itself; where the system reads them it is
 // folded, and opening it shows all three. In every language, in a wide
 // window and a narrow one, on Chromium and WebKit; `MAGPIE_ASSETS` selects
@@ -87,15 +87,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.locator("#imageReaderRow").waitFor({ state: "attached" });
           await page.locator(".pm-folder").waitFor({ state: "attached" });
           await page.locator("#redactImagesStrictRow").waitFor({ state: "attached" });
+          await page.locator("#redactNewGroupsRow").waitFor({ state: "attached" });
           await page.locator("#gatewayKeepMBRow").waitFor({ state: "attached" });
           await page.locator("#skillCheckRow").waitFor({ state: "attached" });
-          const keep = await page.evaluate(() => [t("Keep recorded gateway conversations"), t("Disk space for recorded gateway conversations"), t("Check plugins and skills before use")]);
+          const keep = await page.evaluate(() => [t("New routing groups"), t("Keep recorded gateway conversations"), t("Disk space for recorded gateway conversations"), t("Check plugins and skills before use")]);
           let m = await folds(page);
           assert.equal(m.folds.length, 1, `one Advanced, not ${JSON.stringify(m.folds)}`);
           const [f] = m.folds;
           assert.equal(f.label, w.adv);
           assert(f.last, "Advanced is the page's last line");
-          assert.deepEqual(f.rows, [w.folder, w.ocr, w.strict, ...keep], "the local model's, the local image reader's, the images' own, the gateway's, then the skill check's");
+          assert.deepEqual(f.rows, [w.folder, w.ocr, w.strict, ...keep], "the local model's, the local image reader's, the images' own, the new groups', the gateway's, then the skill check's");
           assert.equal(f.open, !system, system ? "folded where the system reads images" : "open where nothing reads images");
           if (system) {
             const sum = page.locator("#privacyMore > summary");

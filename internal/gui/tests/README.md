@@ -535,6 +535,17 @@ Off saves false, no click moves the page, and the row goes while masking is
 switched off. Every language at 900
 and 380 wide, in Chromium and WebKit, with the API faked.
 
+`redact-new-groups.test.cjs` checks how a new routing group starts masked
+(bxgz233 on X): New routing groups under Settings › Privacy & Security's
+Advanced, in the group editor's words with no description, saving
+`redactNewGroups` and nothing else of the page, gone while nothing is masked
+or routing groups are off, and opening Advanced once set; the new-group
+editor with Always masked already chosen, saved so untouched, Follow
+providers saved when picked, nothing said with the setting off, a group there
+is still following, and no unsaved change from the default alone. The row in
+every language, the editor in en, zh and zh-TW, at 1100 and 420 wide, in
+Chromium and WebKit, with the API faked.
+
 `local-address.test.cjs` checks the Address of a local server's provider
 (Ollama, LM Studio, oMLX, MLX-Serve): under the key in a Server address
 section, folded unless the provider is away from the preset's default or an address typed or

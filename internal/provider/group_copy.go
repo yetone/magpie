@@ -33,6 +33,9 @@ func CopyGroup(id, name string) (Group, error) {
 	}
 	g.Auto, g.Hidden, g.Disabled, g.Pinned = false, false, false, false
 	g.ListedAs = "" // the name agents are given for the group it copies
+	if g.Redact == "" {
+		g.Redact = RedactFollow // as the group it copies, not as a new one starts
+	}
 
 	name = strings.TrimSpace(name)
 	if name == "" {

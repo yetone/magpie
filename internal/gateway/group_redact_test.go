@@ -1,9 +1,14 @@
 package gateway
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // A routing group says whether a request through it is masked
@@ -194,5 +199,72 @@ func TestMaskedRouteNamesTheGroupAfterTheModel(t *testing.T) {
 	}
 	if got, want := maskedRoute(*near, "m", true, ms), "far\x00near"; got != want {
 		t.Errorf("route of group mixed: %q, want %q", got, want)
+	}
+}
+
+// Settings' "New routing groups" (RedactNewGroups, bxgz233 on X), from
+// the setting to the vendor: a group made with it on masks a request to a
+// provider set to go unmasked, one made with it off sends it as written,
+// and turning it either way changes neither. With masking off nothing is
+// masked, a group made with it on included.
+func TestNewGroupsMaskedReachesTheVendor(t *testing.T) {
+	fresh(t)
+	const secret = "sk-proj-abcdEFGH1234ijklMNOP5678qrst"
+	var sent string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		sent = string(b)
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"id":"c1","object":"chat.completion","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":1}}`)
+	}))
+	defer up.Close()
+	if err := provider.Save(provider.Provider{ID: "near", Name: "Near", Key: "k1", Models: []string{"m"}, Chat: up.URL + "/v1", Unredacted: true}); err != nil {
+		t.Fatal(err)
+	}
+	set := func(newGroups, off bool) {
+		t.Helper()
+		if err := settings.Save(settings.Settings{Redact: true, RedactNewGroups: newGroups, MaskingOff: off}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add := func(id string) {
+		t.Helper()
+		if err := provider.SaveGroup(provider.Group{ID: id, Name: id, Members: []string{"near/m"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv := httptest.NewServer(New().Handler())
+	defer srv.Close()
+	masked := func(id string) bool {
+		t.Helper()
+		sent = ""
+		res, err := http.Post(srv.URL+"/v1/chat/completions", "application/json",
+			strings.NewReader(`{"model":"group/`+id+`","messages":[{"role":"user","content":"OPENAI_API_KEY=`+secret+` `+id+`"}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if b, _ := io.ReadAll(res.Body); res.StatusCode != 200 || !strings.Contains(sent, "OPENAI_API_KEY") {
+			t.Fatalf("%s: %d %s, sent %q", id, res.StatusCode, b, sent)
+		}
+		return !strings.Contains(sent, secret)
+	}
+
+	set(false, false)
+	add("before")
+	set(true, false)
+	add("after")
+	for _, on := range []bool{true, false} {
+		set(on, false)
+		if masked("before") {
+			t.Errorf("setting %v: the group made with it off was masked", on)
+		}
+		if !masked("after") {
+			t.Errorf("setting %v: the group made with it on sent the key as written", on)
+		}
+	}
+	set(true, true)
+	if masked("after") {
+		t.Error("masked with masking off")
 	}
 }

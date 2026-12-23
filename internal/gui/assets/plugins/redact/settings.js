@@ -688,7 +688,8 @@ function privacyModelRow(box, why) {
 // foot, and PP-OCR with Hold back another under it; devjia on Discord:
 // How it's found's Advanced and the page's own were two on one page).
 // It holds each part's rows in the page's order (moreRows): the local
-// model's (pmfolder.js), PP-OCR's (ocrRow), the images' own, then how
+// model's (pmfolder.js), PP-OCR's (ocrRow), the images' own, how a new
+// routing group is masked (newGroupsRow), then how
 // long recorded gateway conversations are kept (sessions' settings.js),
 // then the skill check's switch (skillcheckpref.js, gandli on X).
 // It goes when no part has a row. A part says whether a value of its
@@ -855,8 +856,24 @@ function ocrRow(s) {
     const finds = live && (s.redact || s.redactPersonal);
     // the local model's rows go with it (privacyModelRow draws none then)
     if (!finds) privacyFold("pm", []);
+    newGroupsRow(s, keep, live);
     if (find) imageRows(find, s, keep, finds ? "" : t("Turn on Mask secrets or Mask personal data first"));
   };
+}
+
+// newGroupsRow: how a routing group starts masked as it is made (bxgz233
+// on X, whose groups change often), in the group editor's own words. It
+// changes no group there is, so few set it: under Advanced. Out of sight
+// while nothing is masked or routing groups are off in Plugins › Built-in.
+function newGroupsRow(s, keep, live) {
+  if (!live || featuresOff.has("groups")) return void privacyFold("groups", []);
+  const r = el("div", "row pref new-groups-row");
+  r.id = "redactNewGroupsRow";
+  const who = el("div", "who"), val = el("div", "val");
+  who.append(el("div", "name", t("New routing groups")));
+  val.append(segs([["", t("Follow providers")], ["on", t("Always masked")]], s.redactNewGroups ? "on" : "", (v) => savePrefs({ ...keep, redactNewGroups: v === "on" })));
+  r.append(who, val);
+  privacyFold("groups", [r], !!s.redactNewGroups);
 }
 
 // maskMasterRow: masking's one switch, first on the page (hgk0x on X: the

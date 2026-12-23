@@ -116,11 +116,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           // mode leaves out with the Alerts
           const usage = await page.evaluate(() => [...document.querySelectorAll("#usageMore .row")].filter((r) => !r.hidden).map((r) => r.id));
           assert.equal(usage.at(-1) === "telegramApiRow", !gateway, `Telegram's server last in the app only: ${usage}`);
-          // Privacy & Security: the local model's, PP-OCR's, the images', the gateway's,
-          // then the skill check's switch (gandli on X)
+          // Privacy & Security: the local model's, PP-OCR's, the images', how
+          // a new routing group starts (bxgz233 on X), the gateway's, then
+          // the skill check's switch (gandli on X)
           await page.locator("#privacyMoreList > #skillCheckRow").waitFor({ state: "attached" });
           const parts = await page.evaluate(() => [...document.querySelectorAll("#privacyMoreList > .row")].map((r) => r.dataset.part));
-          assert.deepEqual([...new Set(parts)], ["pm", "ocr", "img", "keep", "check"], parts.join(" "));
+          assert.deepEqual([...new Set(parts)], ["pm", "ocr", "img", "groups", "keep", "check"], parts.join(" "));
           assert(!(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)), "nothing wider than the window");
           if (process.env.ARTIFACT_DIR) {
             await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
