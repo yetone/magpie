@@ -248,10 +248,10 @@ Declare {"call": {}} (optional {"voice": "buttery" | "airy" | "glassy" | "rounde
   const call = await claude.use("call")
   await call.start({prompt: "You are a helpful tutor", voice: "buttery", tools: [...]})
   call.onState(({state}) => ...); call.onUser(fn); call.onReply(fn); call.onReplyText(fn); call.onWord(fn); call.onError(({code, message}) => ...); call.onEnd(fn)
-  call.onSwitch(({mode}) => ...)  // "pipeline": the microphone isn't heard any more; show a text field for call.type
+  call.onSwitch(({mode, message}) => ...)  // "pipeline": the microphone isn't heard any more, and why; show a text field for call.type
   await call.type("Hello"); await call.interrupt(); await call.mute(true); await call.share("screen"); await call.end()
 magpie's viewer holds the microphone, asks the viewer once for each artifact and shows the call with Mute and Hang up; the page gets the words, never the sound. Until they allow it, or while they muted it, call.mute(false) answers true: the call goes on by call.type, so give the page a text field too.
-A reply without its voice still comes as onReplyText; onError says why it wasn't spoken, and the viewer sees it over the call's bar.`},
+A reply without its voice still comes as onReplyText; onError says why it wasn't spoken, or why the microphone didn't open, and the viewer sees it over the call's bar.`},
 	{"desktop", `desktop: native Magpie standalone desktop window & OS bridge with 3-tier permissions (Default / App / Full Computer Access).
 Declare {"desktop": {}} (optional {"title": "...", "width": 1000, "height": 700}).
   const d = await claude.use("desktop")

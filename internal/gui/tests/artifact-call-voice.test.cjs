@@ -1,7 +1,7 @@
 // A call's reply that can't be heard says why (Chromium + WebKit): the page
 // is told (onError), the viewer reads it over the call's bar, once for each
 // reason, in every language and at narrow widths. A reply that was stopped,
-// or that plays, says nothing.
+// or that plays, says nothing. So does a call that can't hear the viewer.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const http = require("node:http");
@@ -15,12 +15,12 @@ const shellJS = read("shell.js"), shellCSS = read("shell.css"), runtimeJS = read
 
 const ENDED = "OpenAI ended gpt-4o-mini-tts on 2027-01-06. magpie has no other text-to-speech model set up: add a provider that has one, such as Gemini. (The model `gpt-4o-mini-tts` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations)";
 const SAID = {
-  en: ["No voice", "No voice: ", "Voice call", "the browser didn't play the reply"],
-  zh: ["没有声音", "没有声音：", "语音通话", "浏览器没有播放这段回复"],
-  "zh-TW": ["沒有聲音", "沒有聲音：", "語音通話", "瀏覽器沒有播放這段回覆"],
-  ja: ["音声なし", "音声なし：", "音声通話", "ブラウザーが返答を再生しませんでした"],
-  de: ["Kein Ton", "Kein Ton: ", "Sprachanruf", "Der Browser hat die Antwort nicht abgespielt"],
-  ko: ["소리 없음", "소리 없음: ", "음성 통화", "브라우저가 답변을 재생하지 않았어요"],
+  en: ["No voice", "No voice: ", "Voice call", "the browser didn't play the reply", "Can't hear you", "Can't hear you: the voice model didn't connect"],
+  zh: ["没有声音", "没有声音：", "语音通话", "浏览器没有播放这段回复", "听不到你", "听不到你说话：语音模型没有连上"],
+  "zh-TW": ["沒有聲音", "沒有聲音：", "語音通話", "瀏覽器沒有播放這段回覆", "聽不到你", "聽不到你說話：語音模型沒有連上"],
+  ja: ["音声なし", "音声なし：", "音声通話", "ブラウザーが返答を再生しませんでした", "声が届いていません", "声が届いていません：音声モデルに接続できませんでした"],
+  de: ["Kein Ton", "Kein Ton: ", "Sprachanruf", "Der Browser hat die Antwort nicht abgespielt", "Nicht zu hören", "Nicht zu hören: Das Sprachmodell hat sich nicht verbunden"],
+  ko: ["소리 없음", "소리 없음: ", "음성 통화", "브라우저가 답변을 재생하지 않았어요", "목소리가 안 들려요", "목소리가 안 들려요: 음성 모델에 연결하지 못했어요"],
 };
 
 const launch = (engine) => (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
@@ -79,7 +79,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.on("pageerror", (e) => errors.push(String(e)));
       // the shell's player: plays until the test ends it, or won't
       await page.addInitScript(() => {
+        // the viewer allowed the microphone, and there is none
+        try { localStorage.setItem("magpie.artifact.call.call", "granted"); } catch {} // the page's frame has none
+        const md = window.MediaDevices ? MediaDevices.prototype : {};
+        if (!navigator.mediaDevices) Object.defineProperty(navigator, "mediaDevices", { value: md });
+        md.getUserMedia = async () => { throw new DOMException("no mic", "NotFoundError"); };
         window.players = [];
+        const later = window.setTimeout; // the line stays while the test reads it
+        window.setTimeout = (fn, ms, ...more) => later(fn, ms === 12000 ? 600000 : ms, ...more);
         window.wontPlay = "";
         window.starts = true;
         window.Audio = class {
@@ -98,11 +105,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       return { context, page, frame, errors, why: page.locator(".call-why"), what: page.locator(".call-bar .what") };
     };
 
-    for (const [lang, [none, lead, on, unplayed]] of Object.entries(SAID)) {
+    for (const [lang, [none, lead, on, unplayed, deaf, unheard]] of Object.entries(SAID)) {
       for (const width of [320, 420, 980]) {
         const { context, page, frame, errors, why, what } = await open(lang, width);
         const at = `${lang} ${width}`;
         const reads = (sel, want) => page.waitForFunction(([s, w]) => document.querySelector(s)?.textContent === w, [sel, want]).catch(async () => assert.equal(await page.locator(sel).textContent().catch(() => null), want, `${at}: ${sel}`));
+
+        const fits = async (at) => {
+          const box = await why.boundingBox(), bar = await page.locator(".call-bar").boundingBox();
+          assert.ok(box.x >= 8 && box.x + box.width <= width - 8, `${at}: the line runs past the window: ${JSON.stringify(box)}`);
+          assert.ok(bar.y - (box.y + box.height) >= 6, `${at}: the line sits ${bar.y - box.y - box.height}px over the bar`);
+          assert.ok(bar.height < 40 && bar.x >= 8 && bar.x + bar.width <= width - 8, `${at}: the bar wraps or runs past the window: ${JSON.stringify(bar)}`);
+          const own = await page.locator(".bar").boundingBox();
+          assert.ok(bar.x + bar.width <= own.x || bar.y + bar.height <= own.y, `${at}: the call's bar covers the viewer's own: ${JSON.stringify([bar, own])}`);
+          assert.equal(await why.evaluate((e) => e.scrollHeight - e.clientHeight), 0, `${at}: the line is cut`);
+        };
 
         // its opening, already unheard
         answers = [{ replyText: "Hi!", speechError: { code: "unavailable", message: ENDED } }];
@@ -111,13 +128,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await reads(".call-bar .what", none);
         assert.equal(await what.getAttribute("title"), ENDED);
         assert.deepEqual(await frame.evaluate(() => [window.told, window.texts]), [[{ code: "unavailable", message: ENDED }], ["Hi!"]], at);
-        const box = await why.boundingBox(), bar = await page.locator(".call-bar").boundingBox();
-        assert.ok(box.x >= 8 && box.x + box.width <= width - 8, `${at}: the line runs past the window: ${JSON.stringify(box)}`);
-        assert.ok(bar.y - (box.y + box.height) >= 6, `${at}: the line sits ${bar.y - box.y - box.height}px over the bar`);
-        assert.ok(bar.height < 40 && bar.x >= 8 && bar.x + bar.width <= width - 8, `${at}: the bar wraps or runs past the window: ${JSON.stringify(bar)}`);
-        const own = await page.locator(".bar").boundingBox();
-        assert.ok(bar.x + bar.width <= own.x || bar.y + bar.height <= own.y, `${at}: the call's bar covers the viewer's own: ${JSON.stringify([bar, own])}`);
-        assert.equal(await why.evaluate((e) => e.scrollHeight - e.clientHeight), 0, `${at}: the line is cut`);
+        await fits(at);
         if (process.env.SHOTS) { fs.mkdirSync(process.env.SHOTS, { recursive: true }); await page.screenshot({ path: path.join(process.env.SHOTS, `call-${engine}-${lang}-${width}.png`) }); }
 
         // the same reason again: the page hears it, the viewer has read it
@@ -168,6 +179,25 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await frame.evaluate(() => window.go({ opening: "Greet them." }));
         await reads(".call-why", "the model is out");
         await reads(".call-bar .what", on);
+        await frame.evaluate(() => window.call("end"));
+
+        // the voice model doesn't open the call: said once, and still so after
+        // a reply that is read aloud
+        await page.evaluate(() => { window.wontPlay = ""; });
+        answers = [{ mode: "realtime", wsPath: `/a/${lang}/_api/call/ws` }];
+        await frame.evaluate(() => window.go());
+        await reads(".call-why", unheard);
+        await reads(".call-bar .what", deaf);
+        await fits(`${at}, unheard`);
+        if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `deaf-${engine}-${lang}-${width}.png`) });
+        answers = [{ replyText: "Heard", audioBase64: "AAAA" }];
+        const played = await page.evaluate(() => window.players.length);
+        await frame.evaluate(() => window.call("type", "x"));
+        await page.waitForFunction((n) => window.players.length > n, played);
+        await page.evaluate(() => new Promise((r) => setTimeout(r, 0))); // it has begun
+        await page.evaluate(() => window.players.at(-1).onended());
+        await reads(".call-bar .what", deaf);
+        assert.equal(await why.textContent(), unheard, at);
         assert.deepEqual(errors, [], at);
         await context.close();
       }
