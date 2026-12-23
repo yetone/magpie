@@ -253,13 +253,19 @@ func (s *Server) sendThread(a *artifact.Artifact, tid, ag string) error {
 	if start {
 		state = "working"
 	}
-	if err := artifact.SetRun(a.ID, tid, &artifact.Run{Agent: ag, State: state, At: time.Now().UTC()}); err != nil {
-		return err
+	err := artifact.SetRun(a.ID, tid, &artifact.Run{Agent: ag, State: state, At: time.Now().UTC()})
+	if err != nil {
+		// the thread is gone, or can't be written: it isn't run, and the
+		// queue it began still goes, for the next and for those that came
+		// behind it
+		sends.Lock()
+		sends.queue[a.ID] = slices.DeleteFunc(sends.queue[a.ID], func(q sendJob) bool { return q.thread == tid })
+		sends.Unlock()
 	}
 	if start {
 		go s.sendQueue(a.ID)
 	}
-	return nil
+	return err
 }
 
 // stopThread stops thread tid's run, or takes it off the queue.

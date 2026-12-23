@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -443,6 +444,40 @@ func sendsIdle(t *testing.T) {
 		}
 	}
 	t.Error("a send queue is still at work")
+}
+
+// A thread that is gone by the time its run is to be noted (deleted in
+// another window) isn't sent, and holds up no other of the page's.
+func TestArtifactSendOfAThreadThatIsGone(t *testing.T) {
+	h := artifacts(t)
+	id := publishFor(t, h, nil)
+	keepSends(t)
+	sendLook = func(ag string) string { return "/fake/" + ag }
+	sendSessions = func() []sessions.Session { return nil }
+	var ran atomic.Int32
+	sendRun = func(context.Context, string, string, []string, string, ...string) ([]byte, []byte, error) {
+		ran.Add(1)
+		return []byte(`{"type":"result","result":"Done.","is_error":false}`), nil, nil
+	}
+	a, err := artifact.Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	if err := s.sendThread(a, "gone", "claude"); err == nil {
+		t.Fatal("a thread that is gone was sent")
+	}
+	th, err := artifact.StartThread(id, artifact.NewThread{Text: "here", Author: "u", Sent: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.sendThread(a, th.ID, "claude"); err != nil {
+		t.Fatal(err)
+	}
+	sendsIdle(t)
+	if th, _ = artifact.GetThread(id, th.ID); th.Run == nil || th.Run.State != "done" || ran.Load() != 1 {
+		t.Fatalf("the next one, after %d runs: %+v", ran.Load(), th.Run)
+	}
 }
 
 // The viewer's list says which threads are on the version shown, and which
