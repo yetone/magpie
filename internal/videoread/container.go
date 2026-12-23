@@ -3,6 +3,7 @@ package videoread
 import (
 	"bytes"
 	"encoding/binary"
+	"io"
 	"slices"
 )
 
@@ -71,3 +72,49 @@ func (k Kind) mime() string {
 func (k Kind) demuxer() string {
 	return map[Kind]string{mp4: "mov", quickTime: "mov", matroska: "matroska", avi: "avi"}[k]
 }
+
+// tracks is whether an MP4 or QuickTime file says that it has a video track
+// and a sound track, whatever their codecs: each track's hdlr box names its
+// kind. The other containers say nothing here.
+func (s *source) tracks() (video, sound bool) {
+	st, err := s.file.Stat()
+	if err != nil || s.kind != mp4 && s.kind != quickTime {
+		return false, false
+	}
+	boxes := 0
+	var walk func(from, to int64)
+	walk = func(from, to int64) {
+		for ; from+8 <= to && boxes < maxBoxes; boxes++ {
+			var b [20]byte
+			n, err := s.file.ReadAt(b[:], from)
+			if n < 8 || err != nil && err != io.EOF {
+				return
+			}
+			size, head := int64(binary.BigEndian.Uint32(b[:])), int64(8)
+			switch size {
+			case 0: // to the end
+				size = to - from
+			case 1: // too long for 32 bits
+				size, head = int64(binary.BigEndian.Uint64(b[8:])), 16
+			}
+			if size < head || size > to-from {
+				return
+			}
+			switch string(b[4:8]) {
+			case "moov", "trak", "mdia":
+				walk(from+head, from+size)
+			case "hdlr":
+				video = video || string(b[16:]) == "vide"
+				sound = sound || string(b[16:]) == "soun"
+			}
+			from += size
+		}
+	}
+	walk(0, st.Size())
+	return video, sound
+}
+
+// maxBoxes is how many boxes tracks looks at: a file has a few of them
+// before its index and a handful for each track, and one in thousands of
+// pieces has its index first.
+const maxBoxes = 10000

@@ -563,3 +563,76 @@ func TestWhatCouldNotBeDecodedIsSaid(t *testing.T) {
 		t.Errorf("%d frames, %d missing, %d bytes of sound, lost %q", len(c.Frames), c.Missing, len(c.WAV), c.SoundLost)
 	}
 }
+
+// recoded is even.mp4 with the codec of a track named from called to.
+func recoded(t *testing.T, from, to string) string {
+	t.Helper()
+	b, err := os.ReadFile(clip(t, "even.mp4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range b[:len(b)-20] { // a sample table's first entry
+		if string(b[i:i+4]) == "stsd" && string(b[i+16:i+20]) == from {
+			copy(b[i+16:], to)
+			p := filepath.Join(t.TempDir(), to+".mp4")
+			if err := os.WriteFile(p, b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return p
+		}
+	}
+	t.Fatalf("no %s in even.mp4", from)
+	return ""
+}
+
+// The tracks a file says it has don't depend on who can decode them.
+func TestTracksOfAFile(t *testing.T) {
+	for path, want := range map[string][2]bool{
+		clip(t, "even.mp4"):        {true, true},
+		recoded(t, "mp4a", "zz01"): {true, true},
+		clip(t, "sdr.mp4"):         {true, false},
+		clip(t, "clip.webm"):       {},
+	} {
+		s, err := open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		video, sound := s.tracks()
+		s.close()
+		if got := [2]bool{video, sound}; got != want {
+			t.Errorf("%s: %v, want %v", filepath.Base(path), got, want)
+		}
+	}
+	// boxes that hold each other, claim more than there is, or never end
+	box := func(size uint32, kind, body string) string {
+		return string(binary.BigEndian.AppendUint32(nil, size)) + kind + body
+	}
+	hdlr := box(24, "hdlr", "\x00\x00\x00\x00\x00\x00\x00\x00soun\x00\x00\x00\x00")
+	for name, x := range map[string]struct {
+		body string
+		want bool
+	}{
+		"to the end":   {box(0, "moov", box(0, "trak", box(0, "mdia", hdlr))), true},
+		"64 bits":      {box(1, "moov", "\x00\x00\x00\x00\x00\x00\x00\x38"+box(40, "trak", box(32, "mdia", hdlr))), true},
+		"too long":     {box(1000, "moov", hdlr), false},
+		"too short":    {box(4, "moov", hdlr), false},
+		"cut":          {box(0, "moov", hdlr[:18]), false},
+		"huge":         {box(1, "moov", strings.Repeat("\xff", 8)+hdlr), false},
+		"without end":  {strings.Repeat(box(8, "free", ""), maxBoxes) + box(0, "moov", hdlr), false},
+		"in no parent": {box(uint32(8+len(hdlr)), "junk", hdlr), false},
+	} {
+		p := filepath.Join(t.TempDir(), "a.mp4")
+		if err := os.WriteFile(p, []byte(x.body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Open(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, sound := (&source{file: f, kind: mp4}).tracks()
+		f.Close()
+		if sound != x.want {
+			t.Errorf("%s: sound %v", name, sound)
+		}
+	}
+}

@@ -1,7 +1,10 @@
 package videoread
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -24,4 +27,52 @@ func TestSoundStartsWithItsRange(t *testing.T) {
 			t.Errorf("%v late in %v: %v, want %v", x.late, x.length, got, x.want)
 		}
 	}
+}
+
+// Pictures in a codec macOS doesn't know, in a file it opens, are a kind of
+// video it can't decode, not a fault in magpie's script; and an AVI of which
+// it lists no track isn't a file with no video in it.
+func TestPicturesMacOSCannotDecode(t *testing.T) {
+	avi := filepath.Join(t.TempDir(), "clip.avi")
+	if err := os.WriteFile(avi, []byte("RIFF\x00\x10\x00\x00AVI LIST"+strings.Repeat("\x00", 1000)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{recoded(t, "avc1", "zz01"), avi} {
+		if _, err := readWith(t.Context(), p, Ask{}, systemDecoder); err != errMacKind {
+			t.Errorf("%s: ended with %v", filepath.Base(p), err)
+		}
+	}
+}
+
+// Sound in a codec macOS doesn't know, whether it lists that track or not,
+// is said to be there.
+func TestSoundMacOSCannotDecode(t *testing.T) {
+	for _, p := range []string{recoded(t, "mp4a", "zz01"), asMP3(t)} {
+		c := mustRead(t, p, Ask{}, systemDecoder)
+		if len(c.Frames) != 8 || !c.HasSound || c.WAV != nil || c.SoundLost != errMacSound.Error() {
+			t.Errorf("%s: %d frames, sound %v, lost %q", filepath.Base(p), len(c.Frames), c.HasSound, c.SoundLost)
+		}
+	}
+}
+
+// asMP3 is even.mp4 saying that its sound is MP3, of which macOS lists no
+// track in an MP4.
+func asMP3(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile(clip(t, "even.mp4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := strings.Index(string(b), "esds"); i > 0 && i < len(b)-1; i++ {
+		if b[i] == 0x40 && b[i+1] == 0x15 { // AAC, a sound stream
+			b[i] = 0x6b
+			p := filepath.Join(t.TempDir(), "mp3.mp4")
+			if err := os.WriteFile(p, b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return p
+		}
+	}
+	t.Fatal("even.mp4 has no AAC")
+	return ""
 }

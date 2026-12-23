@@ -10,12 +10,15 @@ import (
 	"strconv"
 )
 
-var systemDecoder = func(s *source) (decoder, error) { return avFoundation{s}, nil }
+var systemDecoder = func(s *source) (decoder, error) { return &avFoundation{src: s}, nil }
 
 // avFoundation decodes with macOS's own AVFoundation, through osascript.
 // The script is the same for every video: what differs goes to it as
 // arguments, never in its text.
-type avFoundation struct{ src *source }
+type avFoundation struct {
+	src  *source
+	mute bool // the file has a sound track that macOS doesn't list
+}
 
 // avScript answers in JSON. Its classes are looked up by name, since
 // osascript's bridge doesn't bind AVFoundation's; an NSError is never read,
@@ -23,6 +26,8 @@ type avFoundation struct{ src *source }
 // as an NSData, since the bridge hands on a pointer to something else. The asset may open no
 // file but its own (65535 is AVAssetReferenceRestrictionForbidAll), and the
 // key that says what it holds is the one that works on a file with no name.
+// A picture that can't be decoded comes back as a reference to nothing, which
+// is as true as any other: its width is what tells.
 //
 // A frame is drawn into sRGB before it is a JPEG. AVFoundation brings an HDR
 // frame to SDR but leaves it in BT.2020 with a profile that says so, and a
@@ -61,7 +66,7 @@ function run(argv) {
     return JSON.stringify(times.map((t, i) => {
       const got = Ref();
       const img = from.copyCGImageAtTimeActualTimeError(time(Math.max(start, Math.min(+t, end - 0.001))), got, null);
-      if (!img) return {};
+      if (!Number($.CGImageGetWidth(img))) return {};
       const drawn = $.NSBitmapImageRep.alloc.initWithCGImage(img)
         .bitmapImageRepByConvertingToColorSpaceRenderingIntent($.NSColorSpace.sRGBColorSpace, 0);
       const jpeg = drawn.representationUsingTypeProperties(3, $({NSImageCompressionFactor: 0.7}));
@@ -97,7 +102,7 @@ function run(argv) {
 }
 `
 
-func (d avFoundation) script(ctx context.Context, into any, what string, args ...string) error {
+func (d *avFoundation) script(ctx context.Context, into any, what string, args ...string) error {
 	args = append([]string{"-l", "JavaScript", "-e", avScript, what, d.src.path, d.src.kind.mime()}, args...)
 	out, err := d.src.run(ctx, 1<<20, "/usr/bin/osascript", args...)
 	if err != nil {
@@ -106,7 +111,7 @@ func (d avFoundation) script(ctx context.Context, into any, what string, args ..
 	return json.Unmarshal(out, into)
 }
 
-func (d avFoundation) probe(ctx context.Context) (info, error) {
+func (d *avFoundation) probe(ctx context.Context) (info, error) {
 	var said struct {
 		Video, Audio  int
 		Duration      float64
@@ -115,18 +120,25 @@ func (d avFoundation) probe(ctx context.Context) (info, error) {
 	if err := d.script(ctx, &said, "probe"); err != nil {
 		return info{}, err
 	}
+	// macOS lists no track whose codec it doesn't know (MP3 or DTS in an
+	// MP4), nor any of a file it can't open: the file says what it has
+	video, sound := d.src.tracks()
 	if said.Video == 0 {
-		if d.src.kind == matroska {
+		if k := d.src.kind; video || k == matroska || k == avi {
 			return info{}, errMacKind
 		}
 		return info{}, errNoVideo
 	}
-	return info{duration: said.Duration, width: said.Width, height: said.Height, sound: said.Audio > 0}, nil
+	d.mute = said.Audio == 0 && sound
+	return info{duration: said.Duration, width: said.Width, height: said.Height, sound: said.Audio > 0 || sound}, nil
 }
 
-var errMacKind = errors.New("macOS can't decode this kind of video (MKV and WebM, and AV1 on most Macs): convert it to an H.264 or HEVC MP4 first")
+var (
+	errMacKind  = errors.New("macOS can't decode this kind of video (MKV and WebM, and AV1 on most Macs): convert it to an H.264 or HEVC MP4 first")
+	errMacSound = errors.New("macOS can't decode its sound track")
+)
 
-func (d avFoundation) frames(ctx context.Context, times []float64) ([]Frame, error) {
+func (d *avFoundation) frames(ctx context.Context, times []float64) ([]Frame, error) {
 	args := []string{d.src.dir, strconv.Itoa(MaxEdge)}
 	for _, t := range times {
 		args = append(args, seconds(t))
@@ -158,7 +170,10 @@ func (d avFoundation) frames(ctx context.Context, times []float64) ([]Frame, err
 	return got, nil
 }
 
-func (d avFoundation) sound(ctx context.Context, from, length float64) ([]byte, error) {
+func (d *avFoundation) sound(ctx context.Context, from, length float64) ([]byte, error) {
+	if d.mute {
+		return nil, errMacSound
+	}
 	to := filepath.Join(d.src.dir, "sound")
 	var said struct {
 		Failed bool
@@ -168,7 +183,7 @@ func (d avFoundation) sound(ctx context.Context, from, length float64) ([]byte, 
 		return nil, err
 	}
 	if said.Failed {
-		return nil, errors.New("macOS couldn't decode its sound track")
+		return nil, errMacSound
 	}
 	pcm, err := os.ReadFile(to)
 	if err != nil || said.First == nil {
