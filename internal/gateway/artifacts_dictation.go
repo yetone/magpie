@@ -87,7 +87,7 @@ func (s *Server) artifactDictation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if AudioModel(catalog.ServesTranscription) == "" {
-		artifactAPIError(w, http.StatusServiceUnavailable, "unavailable", audioUnset(catalog.ServesTranscription, "dictation needs a speech-to-text model (whisper, gpt-4o-transcribe…): add a provider that serves one in magpie"))
+		artifactAPIError(w, http.StatusServiceUnavailable, "unavailable", audioUnset(catalog.ServesTranscription, "dictation needs a speech-to-text model (whisper-large-v3, gpt-transcribe…): add a provider that serves one in magpie"))
 		return
 	}
 	if !artifactDictationPieces.allow(a.ID) {

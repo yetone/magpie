@@ -44,7 +44,7 @@ func (s *Server) transcribe(path, operation string) http.HandlerFunc {
 			// › Speech's pick, as an image request's is by Images'
 			a.pick = &audioChoice{kind: catalog.ServesTranscription, asIs: a.asIs()}
 			if !a.pick.choose() {
-				writeError(w, provider.Chat, 400, audioUnset(catalog.ServesTranscription, "name the model: the form's \"model\" is a magpie model id, provider/model (openai/whisper-1, groq/whisper-large-v3)"))
+				writeError(w, provider.Chat, 400, audioUnset(catalog.ServesTranscription, "name the model: the form's \"model\" is a magpie model id, provider/model (openai/gpt-transcribe, groq/whisper-large-v3)"))
 				return
 			}
 			a.model = a.pick.ref

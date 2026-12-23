@@ -489,7 +489,7 @@ func chatFileBlock(f *chatUpload) map[string]any {
 // (audioModel), answering {"text"} as the page reads it.
 func (s *Server) chatASR(w http.ResponseWriter, r *http.Request) {
 	if AudioModel(catalog.ServesTranscription) == "" {
-		chatError(w, http.StatusNotImplemented, audioUnset(catalog.ServesTranscription, "voice input needs a speech-to-text model (whisper, gpt-4o-transcribe…): add a provider that serves one in magpie"))
+		chatError(w, http.StatusNotImplemented, audioUnset(catalog.ServesTranscription, "voice input needs a speech-to-text model (whisper-large-v3, gpt-transcribe…): add a provider that serves one in magpie"))
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 30<<20)
@@ -524,7 +524,7 @@ var chatVoices = map[string]string{"stella": "nova", "tide": "onyx"}
 // kHz, 16-bit, mono on OpenAI's API, which is what the page plays).
 func (s *Server) chatTTS(w http.ResponseWriter, r *http.Request) {
 	if AudioModel(catalog.ServesSpeech) == "" {
-		chatError(w, http.StatusNotImplemented, audioUnset(catalog.ServesSpeech, "reading aloud needs a text-to-speech model (tts-1, gpt-4o-mini-tts…): add a provider that serves one in magpie"))
+		chatError(w, http.StatusNotImplemented, audioUnset(catalog.ServesSpeech, "reading aloud needs a text-to-speech model (gemini-3.8-flash-tts, voxtral-mini-tts…): add a provider that serves one in magpie"))
 		return
 	}
 	var in struct {

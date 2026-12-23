@@ -8726,7 +8726,7 @@ If nothing opens, no app on this computer handles Cherry Studio’s links yet: o
 
 Cherry Studio lists a provider’s models from `/v1/models`, so the magpie provider offers every model magpie has, named `provider/model` (for example `deepseek/deepseek-v4-pro`). Add the ones you want to the magpie provider in Cherry Studio, and choose them in a chat like any other model.
 
-The list has magpie’s image and video models too. Cherry Studio knows most of them by name (gpt-image-2, Gemini’s image models, Imagen, Seedream, Grok Imagine…) and offers them on its Paintings page, not in a chat. For one it doesn’t know, open the model’s settings in the magpie provider and tick image generation.
+The list has magpie’s image and video models too. Cherry Studio knows most of them by name (GPT Image, Gemini’s image models, Imagen, Seedream, Grok Imagine…) and offers them on its Paintings page, not in a chat. For one it doesn’t know, open the model’s settings in the magpie provider and tick image generation.
 
 A provider you add in magpie later shows up the next time Cherry Studio fetches the list; there is nothing to change in Cherry Studio. Several accounts behind one model, rest periods after a 429 and failover work as they do for every agent.
 
@@ -9809,7 +9809,7 @@ Most of Groq's models are other makers', and models.dev lists them under Groq, s
 
 ## Speech to text and text to speech
 
-The gateway's `/v1/audio/transcriptions` and `/v1/audio/speech` take Groq too: the form and the audio go to Groq as sent, with only the model set to Groq's own id, and the answer comes back in Groq's own format. Text to speech works the same way, with model `groq/playai-tts`.
+The gateway's `/v1/audio/transcriptions` and `/v1/audio/speech` take Groq too: the form and the audio go to Groq as sent, with only the model set to Groq's own id, and the answer comes back in Groq's own format. Text to speech works the same way, with model `groq/canopylabs/orpheus-v1-english`.
 
 ```
 curl http://127.0.0.1:3425/v1/audio/transcriptions \

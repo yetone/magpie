@@ -197,7 +197,7 @@ magpie codex groq/openai/gpt-oss-120b</pre></div>
     <h2 id="limits"><a class="anchor" href="#limits">限速和上下文</a></h2>
     <ul><li>Groq 的 429 会写出是哪个模型限速了（for model `…`）。magpie 只让这把 Key 上的这个模型休息，其他模型照常可用；没有写出模型的 429 才让整把 Key 休息。</li><li>Groq 说「reduce the length of the messages」时，magpie 把它认作上下文超长，改写成 Agent 认得的超长错误（例如 OpenAI 的 <code>context_length_exceeded</code>），Agent 就会自己压缩上下文，而不是反复重试。</li><li>Groq 不接受某个字段时会回 400 说「unsupported」。对 magpie 自己加的缓存 key 等字段，magpie 会去掉它再问一次，之后也不再发给 Groq。</li></ul>
     <h2 id="audio"><a class="anchor" href="#audio">语音转文字和语音合成</a></h2>
-    <p>magpie 网关的 <code>/v1/audio/transcriptions</code> 和 <code>/v1/audio/speech</code> 也能用 Groq：表单和音频原样发给 Groq，只把模型换成 Groq 自己的 id，返回 Groq 的原始格式。语音合成同理，model 写 <code>groq/playai-tts</code>。</p>
+    <p>magpie 网关的 <code>/v1/audio/transcriptions</code> 和 <code>/v1/audio/speech</code> 也能用 Groq：表单和音频原样发给 Groq，只把模型换成 Groq 自己的 id，返回 Groq 的原始格式。语音合成同理，model 写 <code>groq/canopylabs/orpheus-v1-english</code>。</p>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="gq-stt">复制</button><pre id="gq-stt">curl http://127.0.0.1:3425/v1/audio/transcriptions \
   -H 'Authorization: Bearer magpie' \
   -F model=groq/whisper-large-v3 -F file=@meeting.m4a</pre></div>

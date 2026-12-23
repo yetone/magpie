@@ -3369,19 +3369,25 @@ models are named `provider/model`.
   groups off, it goes to the first of them in that order alone.
 - Speech to text (`/v1/audio/transcriptions`, `/v1/audio/translations`)
   takes OpenAI's multipart form, its `model` a magpie id such as
-  `openai/whisper-1`, `groq/whisper-large-v3` or a custom provider's own
-  (a vLLM `qwen3-asr`). The form goes to that provider's OpenAI-style base
-  as it was sent, the audio byte for byte; only the model is set to the
-  provider's own id, and a `prompt` masked as your redaction settings say.
+  `openai/gpt-transcribe`, `groq/whisper-large-v3` or a custom provider's
+  own (a vLLM `qwen3-asr`). The form goes to that provider's OpenAI-style
+  base as it was sent, the audio byte for byte; only the model is set to
+  the provider's own id, a `prompt` masked as your redaction settings say,
+  and `language` sent to OpenAI's `gpt-transcribe` as the `languages[]` it
+  reads.
   The answer comes back in the vendor's own format (`json`, `text`, `srt`,
   `vtt`). A provider with no OpenAI-style API is refused; one that has no
   such endpoint answers its own 404.
 - Text to speech (`/v1/audio/speech`) takes OpenAI's JSON body
   (`model`, `input`, `voice`, `response_format`, `speed`, `instructions`,
   `stream_format`), its `model` a magpie id such as
-  `openai/gpt-4o-mini-tts` or `groq/playai-tts`. The body goes to that
-  provider's OpenAI-style base with only the model set to the provider's
-  own id; any other field (Mistral's `voice_id`) goes as sent. The answer
+  `google/gemini-3.8-flash-tts` or `groq/canopylabs/orpheus-v1-english`.
+  The body goes to that provider's OpenAI-style base with only the model
+  set to the provider's own id; any other field (Mistral's `voice_id`)
+  goes as sent. A Gemini model on Google's own API or Vertex AI is asked
+  there instead: `voice` is one of Gemini's (an OpenAI voice becomes the
+  nearest), `instructions` say how to speak, `speed` is left out, and the
+  answer is a WAV, or its samples alone for `pcm`. Any other answer
   is passed on as it comes, in the vendor's own type: audio (`mp3`,
   `opus`, `aac`, `flac`, `wav`, `pcm`), SSE for `stream_format: "sse"`,
   or the vendor's own JSON (Mistral answers `{"audio_data": base64}`).

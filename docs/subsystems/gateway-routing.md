@@ -6297,7 +6297,7 @@ the session too (`realtimeHold`, `heldFrame`): a model that a
 taken out as it is from a chat (`heldBody`), and a transcription asked of
 one goes whole, since without its model the vendor picks one of its own.
 To have what is said written down, the key needs that model as well
-(`openai/whisper-1` beside `openai/gpt-realtime`). `app.log` says once a
+(`openai/gpt-transcribe` beside `openai/gpt-realtime-2.1`). `app.log` says once a
 session which model was left out. What was said (an `item`) goes as it
 came, an event in a binary frame is read as one in a text frame, and a text
 frame that isn't a JSON object ends the session

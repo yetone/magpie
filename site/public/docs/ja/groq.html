@@ -197,7 +197,7 @@ magpie codex groq/openai/gpt-oss-120b</pre></div>
     <h2 id="limits"><a class="anchor" href="#limits">レート制限とコンテキスト</a></h2>
     <ul><li>Groq の 429 は制限したモデルを名指しします（for model `…`）。magpie はそのキーのそのモデルだけを休ませ、ほかのモデルはそのまま使います。モデルを名指ししない 429 のときだけキー全体を休ませます。</li><li>Groq が「reduce the length of the messages」と返したとき、magpie はコンテキスト超過と見なし、エージェントが知っているエラー（OpenAI の <code>context_length_exceeded</code> など）に直すので、エージェントは再試行ではなく圧縮します。</li><li>Groq は受け付けないフィールドに「unsupported」の 400 を返します。magpie が加えるキャッシュキーなどのフィールドなら、外して聞き直し、以後 Groq には送りません。</li></ul>
     <h2 id="audio"><a class="anchor" href="#audio">文字起こしと音声合成</a></h2>
-    <p>ゲートウェイの <code>/v1/audio/transcriptions</code> と <code>/v1/audio/speech</code> も Groq に使えます。フォームと音声はそのまま Groq に送り、モデルだけを Groq 自身の ID にして、答えは Groq の形式のまま返します。音声合成も同様で、model は <code>groq/playai-tts</code> です。</p>
+    <p>ゲートウェイの <code>/v1/audio/transcriptions</code> と <code>/v1/audio/speech</code> も Groq に使えます。フォームと音声はそのまま Groq に送り、モデルだけを Groq 自身の ID にして、答えは Groq の形式のまま返します。音声合成も同様で、model は <code>groq/canopylabs/orpheus-v1-english</code> です。</p>
     <div class="code"><span class="lang">ターミナル</span><button class="copy" data-copy="gq-stt">コピー</button><pre id="gq-stt">curl http://127.0.0.1:3425/v1/audio/transcriptions \
   -H 'Authorization: Bearer magpie' \
   -F model=groq/whisper-large-v3 -F file=@meeting.m4a</pre></div>

@@ -43,7 +43,7 @@ func (s *Server) speak(w http.ResponseWriter, r *http.Request) {
 		// Speech's pick, as an image request's is by Images'
 		pick = &audioChoice{kind: catalog.ServesSpeech}
 		if !pick.choose() {
-			writeError(w, provider.Chat, 400, audioUnset(catalog.ServesSpeech, "name the model: \"model\" is a magpie model id, provider/model (openai/gpt-4o-mini-tts, groq/playai-tts)"))
+			writeError(w, provider.Chat, 400, audioUnset(catalog.ServesSpeech, "name the model: \"model\" is a magpie model id, provider/model (google/gemini-3.8-flash-tts, groq/canopylabs/orpheus-v1-english)"))
 			return
 		}
 		asked = pick.ref
