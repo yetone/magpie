@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/atotto/clipboard"
@@ -36,6 +37,68 @@ func cleanDialogArg(s string, max int) string {
 		s = s[:max]
 	}
 	return strings.ToValidUTF8(s, "")
+}
+
+// kdialogPath is defPath as kdialog takes it, by its place: an option when it
+// starts with a dash.
+func kdialogPath(defPath string) string {
+	switch {
+	case defPath == "":
+		return "."
+	case strings.HasPrefix(defPath, "-"):
+		return "./" + defPath
+	}
+	return defPath
+}
+
+// desktopDialogs is the one dialog that is open, any page's: a page can't
+// cover the screen with them, and none lies over a question of the shell's.
+var desktopDialogs struct {
+	mu    sync.Mutex
+	close context.CancelFunc // nil when none is open
+	gone  chan struct{}
+}
+
+// openDesktopDialog takes the one dialog's place; done gives it back.
+func openDesktopDialog(ctx context.Context) (dctx context.Context, done func(), busy string) {
+	d := &desktopDialogs
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.close != nil {
+		return nil, nil, "a dialog is open already"
+	}
+	// under the lock closeDesktopDialog takes after a question is up: this
+	// one sees the question, or that one sees the dialog
+	if desktopAsked() {
+		return nil, nil, desktopAsking
+	}
+	dctx, cancel := context.WithTimeout(ctx, desktopDialogTimeout)
+	gone := make(chan struct{})
+	d.close, d.gone = cancel, gone
+	return dctx, func() {
+		cancel()
+		d.mu.Lock()
+		d.close, d.gone = nil, nil
+		d.mu.Unlock()
+		close(gone)
+	}, ""
+}
+
+// closeDesktopDialog has the open dialog be canceled, and waits for it to
+// leave the screen: the second click of a double click on it would land on
+// the question under it.
+func closeDesktopDialog() {
+	desktopDialogs.mu.Lock()
+	stop, gone := desktopDialogs.close, desktopDialogs.gone
+	desktopDialogs.mu.Unlock()
+	if stop == nil {
+		return
+	}
+	stop()
+	select {
+	case <-gone:
+	case <-time.After(5 * time.Second):
+	}
 }
 
 // desktopOpenDialogCommand constructs an argv-only / env-only command that
@@ -108,11 +171,7 @@ end run`
 			if multiple && !directory {
 				args = append(args, "--multiple", "--separate-output")
 			}
-			if defPath != "" {
-				args = append(args, defPath)
-			} else {
-				args = append(args, ".")
-			}
+			args = append(args, kdialogPath(defPath))
 			if title != "" {
 				args = append(args, "--title", title)
 			}
@@ -173,11 +232,7 @@ end run`
 		}
 		if bin, err := proc.LookPath("kdialog"); err == nil {
 			args := []string{"--getsavefilename"}
-			if defPath != "" {
-				args = append(args, defPath)
-			} else {
-				args = append(args, ".")
-			}
+			args = append(args, kdialogPath(defPath))
 			if title != "" {
 				args = append(args, "--title", title)
 			}
@@ -198,8 +253,16 @@ func handleDesktopDialog(ctx context.Context, method string, args []any) map[str
 	opts := argMap(args, 0)
 	title, _ := opts["title"].(string)
 	defPath, _ := opts["defaultPath"].(string)
-	dctx, cancel := context.WithTimeout(ctx, desktopDialogTimeout)
-	defer cancel()
+	switch method {
+	case "showOpenDialog", "showSaveDialog":
+	default:
+		return desktopErr("EINVAL", "unknown dialog method "+method)
+	}
+	dctx, done, busy := openDesktopDialog(ctx)
+	if busy != "" {
+		return desktopErr("EBUSY", busy)
+	}
+	defer done()
 
 	switch method {
 	case "showOpenDialog":
@@ -236,7 +299,7 @@ func handleDesktopDialog(ctx context.Context, method string, args []any) map[str
 		}
 		return desktopOK(map[string]any{"canceled": false, "filePaths": paths})
 
-	case "showSaveDialog":
+	default: // showSaveDialog
 		cmd, err := desktopSaveDialogCommand(dctx, runtime.GOOS, title, defPath)
 		if err != nil {
 			return desktopErr("ENOSYS", err.Error())
@@ -250,9 +313,6 @@ func handleDesktopDialog(ctx context.Context, method string, args []any) map[str
 			return desktopOK(map[string]any{"canceled": true, "filePath": ""})
 		}
 		return desktopOK(map[string]any{"canceled": false, "filePath": out})
-
-	default:
-		return desktopErr("EINVAL", "unknown dialog method "+method)
 	}
 }
 

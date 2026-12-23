@@ -17,7 +17,8 @@ import (
 //   - "default": safe out-of-the-box window/os/screen/notification/menu/tray/install
 //                and fs sandboxed strictly inside ~/.magpie/artifacts/<id>/appdata/
 //   - "app":     adds project folder fs access (FilesDir), shell file reveal/open/trash
-//                inside allowed directories, and globalShortcut registration
+//                inside allowed directories, file dialogs, and
+//                globalShortcut registration
 //   - "full":    Full Computer Access — unrestricted fs, shell, childProcess, and pty
 
 type DesktopTier string
@@ -77,6 +78,8 @@ func RequiredDesktopTier(module, method string) DesktopTier {
 	case "shell", "globalShortcut", "dialog":
 		return DesktopTierApp
 	case "clipboard":
+		// the shell adds what a tier doesn't say (desktopClipboard in
+		// shell.js): below Full a click, and for reading paste's own grant
 		if method == "writeText" {
 			return DesktopTierDefault
 		}

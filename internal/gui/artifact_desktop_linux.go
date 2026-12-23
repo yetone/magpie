@@ -108,11 +108,11 @@ func nativePopupMenu(handleID string, items []map[string]any, sink gateway.Deskt
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		args := []string{"--list", "--hide-header", "--column=Action"}
-		for _, c := range choices {
-			args = append(args, c.label)
+		labels := make([]string, len(choices))
+		for i, c := range choices {
+			labels[i] = c.label
 		}
-		out, err := proc.CommandContext(ctx, bin, args...).Output()
+		out, err := proc.CommandContext(ctx, bin, zenityMenuArgs(labels)...).Output()
 		if err != nil || sink == nil {
 			return
 		}

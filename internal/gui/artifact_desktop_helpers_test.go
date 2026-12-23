@@ -162,3 +162,19 @@ func TestArtifactWindowHeldPlain(t *testing.T) {
 		t.Errorf("no screen known: %v", got)
 	}
 }
+
+// GTK reads its own options from zenity's command line too, and
+// --gtk-module loads a library.
+func TestZenityMenuLabelIsNoOption(t *testing.T) {
+	labels := []string{"--gtk-module=/tmp/x.so", "Copy", "--help"}
+	args := zenityMenuArgs(labels)
+	end := slices.Index(args, "--")
+	if end < 0 || !slices.Equal(args[end+1:], labels) {
+		t.Fatalf("zenity reads a page's label as an option: %q", args)
+	}
+	for _, a := range args[:end] {
+		if slices.Contains(labels, a) {
+			t.Fatalf("a page's label is before the end of the options: %q", args)
+		}
+	}
+}

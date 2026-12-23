@@ -1900,14 +1900,18 @@
     node.classList.add("in");
     return mine.p;
   }
-  function pasteOp(d) {
-    var done = function (m) { m.type = "paste-done"; m.req = d.req; toPage(m); };
+  // whether the page may read the clipboard: the viewer's answer, asked for
+  // when there is none yet
+  function pasteAllowed() {
     var g = pGrantOf();
-    var ready = g === "granted" ? Promise.resolve("granted")
+    return g === "granted" ? Promise.resolve("granted")
       : g === "denied" ? Promise.resolve("denied")
       : Date.now() < pCool ? Promise.resolve("dismissed")
       : askPaste();
-    ready.then(function (a) {
+  }
+  function pasteOp(d) {
+    var done = function (m) { m.type = "paste-done"; m.req = d.req; toPage(m); };
+    pasteAllowed().then(function (a) {
       if (a !== "granted") {
         return done({ error: { code: "not_granted", message: a === "denied" ? "the viewer did not allow clipboard access" : "the viewer did not answer" } });
       }
@@ -2488,6 +2492,28 @@
     node.classList.add("in");
     return mine.p;
   }
+  // The clipboard holds what the viewer copied anywhere, a password too, and
+  // what they paste next. So below Full, whose commands reach it anyway, a
+  // page writes it when they click, and reads it as paste.read() does: once
+  // they said yes to that, when they click. The question for a tier doesn't
+  // name the clipboard.
+  function desktopClipboard(method, args) {
+    var clicked = function () { var ua = navigator.userActivation; return !!ua && ua.isActive; };
+    var refused = function (why) { return { ok: false, error: { code: "EPERM", message: why } }; };
+    var go = function () { return desktopAPI("clipboard", method, args); };
+    var writes = method === "writeText" || method === "clear";
+    if (writes && clicked()) return go();
+    return desktopAPI("permissions", "state").then(function (j) {
+      var tier = j && j.ok && j.value && j.value.tier;
+      if (tier === "full") return go();
+      if (writes) return refused("the clipboard is written when the viewer clicks: call it from the click");
+      if (tier !== "app") return refused("reading the clipboard needs the App tier");
+      return pasteAllowed().then(function (a) {
+        if (a !== "granted") return refused(a === "denied" ? "the viewer did not allow clipboard access" : "the viewer did not answer");
+        return clicked() ? go() : refused("the clipboard is read when the viewer clicks: call it from the click");
+      });
+    });
+  }
   function handleDesktopRPC(d) {
     ensureDesktopEvents();
     var done = function (j) {
@@ -2506,7 +2532,9 @@
       askDesktopTier(want).then(done);
       return;
     }
-    (d.module === "install" && d.method === "request" ? askDesktopInstall(args) : desktopAPI(d.module, d.method, args)).then(done, function (e) { done({ ok: false, error: { code: "EIO", message: e.message } }); });
+    (d.module === "install" && d.method === "request" ? askDesktopInstall(args)
+      : d.module === "clipboard" ? desktopClipboard(d.method, args)
+      : desktopAPI(d.module, d.method, args)).then(done, function (e) { done({ ok: false, error: { code: "EIO", message: e.message } }); });
   }
 
   // the page's Permissions: what the viewer decided for this artifact,
@@ -2549,7 +2577,8 @@
       node.appendChild(el("div", "perm", [name, seg]));
     }
     if (serves.dictation) row(t("Dictation"), grantOf, setGrant);
-    if (serves.paste) row(t("Clipboard"), pGrantOf, function (g) {
+    // desktop's clipboard asks for it too, and an answer is there to take back
+    if (serves.paste || pGrantOf() !== "prompt") row(t("Clipboard"), pGrantOf, function (g) {
       setPGrant(g);
       toPage({ type: "grants", grants: grantsOf() });
     });

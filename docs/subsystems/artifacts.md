@@ -452,7 +452,9 @@ Declaring:
   While any shell asks the viewer something (`armAsk`, `holdPlain` in
   shell.js; `ask` in `artifacts_desktop_ask.go`), every artifact's window is
   held plain: opaque, not on top of others, whole on the screen, taking
-  clicks, and not moved, shown or hidden by its page (EBUSY). The question's
+  clicks, and not moved, shown or hidden by its page (EBUSY). A file dialog
+  (`artifacts_desktop_dialog.go`, one at a time) is closed first, so none
+  lies over the question. The question's
   buttons answer once the gateway says the windows are, and a tier that gives
   more needs the id of a question of that artifact's which is up. A window
   is 360 by 280 at least, so a question shows in it. A shell that is gone
@@ -1744,7 +1746,9 @@ usemagpie.ai, so its visitors use it together
     `ResizePseudoConsole` + kill-on-close Job Object via `golang.org/x/sys/windows`),
     argv/env-only native OS notifications, native file dialogs (`desktop.dialog`:
     `showOpenDialog`/`showSaveDialog`, App tier) and clipboard (`desktop.clipboard`:
-    `writeText` Default tier, `readText`/`clear`/`readImage` App tier),
+    `writeText` Default tier, `readText`/`clear`/`readImage` App tier; below
+    Full the shell lets a page write only on the viewer's click, and read only
+    on one and with paste's grant, `desktopClipboard` in `shell.js`),
     macOS AppKit/Carbon + Windows Win32 (`SetLayeredWindowAttributes`,
     `RegisterHotKey`/`WM_HOTKEY` loop, `TrackPopupMenuEx`, `FlashWindowEx`) +
     Linux D-Bus Unity badge/`xdotool`/`zenity` native host bridges, and tier-downgrade cleanup.

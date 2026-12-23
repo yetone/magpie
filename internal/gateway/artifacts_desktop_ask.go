@@ -11,8 +11,9 @@ import (
 // what the question says, or moved so that Allow is under a click meant for
 // something else. While a question is up, in any artifact's shell, every
 // artifact's own window is held plain (DesktopWindowController.Hold) and
-// nothing moves it. Only the shell starts and ends one: `ask` is a field of
-// its own, as `tier` is, which no call of the page's carries.
+// nothing moves it; a dialog that was open is gone. Only the shell starts and
+// ends one: `ask` is a field of its own, as `tier` is, which no call of the
+// page's carries.
 
 type desktopAsk struct {
 	artID string
@@ -45,7 +46,7 @@ func desktopAsked() bool {
 }
 
 // desktopAskOp starts, keeps up or ends a question of artID's shell. The
-// windows are held by the time "on" is answered.
+// windows are held, and no dialog is open, by the time "on" is answered.
 func desktopAskOp(op, artID, askID string) map[string]any {
 	switch op {
 	case "on":
@@ -53,6 +54,7 @@ func desktopAskOp(op, artID, askID string) map[string]any {
 		desktopAsksMu.Lock()
 		desktopAsks[id] = &desktopAsk{artID: artID, over: time.AfterFunc(desktopAskLasts, func() { endDesktopAsk(id) })}
 		desktopAsksMu.Unlock()
+		closeDesktopDialog()
 		holdDesktopWindows()
 		desktopAsksMu.Lock()
 		if a := desktopAsks[id]; a != nil {

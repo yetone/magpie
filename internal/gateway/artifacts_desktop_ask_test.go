@@ -2,7 +2,12 @@ package gateway
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"sync"
 	"testing"
@@ -220,5 +225,119 @@ func TestDesktopWindowFitsAQuestion(t *testing.T) {
 	_, v = call("window", "setBounds", map[string]any{"width": 1, "height": 1})
 	if b, _ := v.(map[string]any); b["width"] != 360.0 || b["height"] != 280.0 {
 		t.Errorf("setBounds kept %v", b)
+	}
+}
+
+// One dialog is open at a time, any page's, none while the viewer is asked
+// something, and a question that comes up while one is open closes it: the
+// second click of a double click on it would answer the question.
+func TestDesktopDialogsLeaveAQuestionAlone(t *testing.T) {
+	id, _, call := deskPage(t)
+	if err := artifact.SetDesktopTier(id, artifact.DesktopTierApp); err != nil {
+		t.Fatal(err)
+	}
+	h := New().Handler()
+	was := runDesktopDialogCmd
+	t.Cleanup(func() { runDesktopDialogCmd = was })
+	opened, gone := make(chan struct{}, 8), make(chan struct{})
+	runDesktopDialogCmd = func(*exec.Cmd) ([]byte, error) {
+		opened <- struct{}{}
+		<-gone // it leaves the screen a while after it is told to
+		return nil, errors.New("canceled")
+	}
+	type answer struct {
+		code string
+		val  any
+	}
+	first := make(chan answer, 1)
+	go func() {
+		code, v := call("dialog", "showOpenDialog", map[string]any{})
+		first <- answer{code, v}
+	}()
+	<-opened
+	for _, m := range []string{"showOpenDialog", "showSaveDialog"} {
+		if code, _ := call("dialog", m, map[string]any{}); code != "EBUSY" {
+			t.Fatalf("%s while a dialog is open: %q", m, code)
+		}
+	}
+	asked := make(chan string, 1)
+	go func() {
+		_, v := deskPost(t, h, id, map[string]any{"ask": "on"})
+		ask, _ := v.(string)
+		asked <- ask
+	}()
+	for end := time.Now().Add(30 * time.Second); !desktopAsked(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("no question came up")
+		}
+	}
+	select {
+	case <-asked:
+		t.Fatal("a question may be answered while a dialog lies over it")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(gone)
+	ask := <-asked
+	t.Cleanup(func() { endDesktopAsk(ask) })
+	if a := <-first; a.code != "" {
+		t.Fatalf("the dialog that was closed: %+v", a)
+	}
+	if code, _ := call("dialog", "showOpenDialog", map[string]any{}); code != "EBUSY" {
+		t.Fatalf("a dialog over a question: %q", code)
+	}
+	endDesktopAsk(ask)
+	if code, _ := call("dialog", "showSaveDialog", map[string]any{}); code != "" {
+		t.Fatalf("a dialog after the question: %q", code)
+	}
+}
+
+// The dialog's program ends when a question comes up, not in its own time.
+func TestDesktopQuestionEndsTheDialogsProgram(t *testing.T) {
+	ctx, done, busy := openDesktopDialog(t.Context())
+	if busy != "" {
+		t.Fatal(busy)
+	}
+	go func() {
+		<-ctx.Done()
+		done()
+	}()
+	closeDesktopDialog()
+	if ctx.Err() == nil {
+		t.Fatal("the dialog goes on")
+	}
+	if _, done, busy = openDesktopDialog(t.Context()); busy != "" {
+		t.Fatalf("no other dialog after it: %s", busy)
+	}
+	done()
+}
+
+// kdialog takes the folder a dialog starts in by its place, where a page's
+// path that starts with a dash is an option.
+func TestKdialogPathIsNoOption(t *testing.T) {
+	for in, want := range map[string]string{"": ".", "/home/me": "/home/me", "--gtk-module=x": "./--gtk-module=x", "-h": "./-h"} {
+		if got := kdialogPath(in); got != want {
+			t.Errorf("kdialogPath(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		return // it runs no file of that name
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "kdialog"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	open, err := desktopOpenDialogCommand(t.Context(), "linux", "T", "--help", false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	save, err := desktopSaveDialogCommand(t.Context(), "linux", "T", "--help")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cmd := range []*exec.Cmd{open, save} {
+		if slices.Contains(cmd.Args, "--help") || !slices.Contains(cmd.Args, "./--help") {
+			t.Errorf("the page's path is an option of kdialog's: %q", cmd.Args)
+		}
 	}
 }

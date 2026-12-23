@@ -295,3 +295,9 @@ func windowInside(win, area desktopRect) desktopRect {
 	win.Y = min(max(win.Y, area.Y), area.Y+area.Height-win.Height)
 	return win
 }
+
+// zenityMenuArgs asks zenity for one of labels, the page's own words: after
+// "--", where one like --gtk-module=… is a label and no option.
+func zenityMenuArgs(labels []string) []string {
+	return append([]string{"--list", "--hide-header", "--column=Action", "--"}, labels...)
+}
