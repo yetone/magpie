@@ -82,6 +82,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.route("**/*", serve(lang));
         await page.goto("http://magpie.test/");
         const row = page.locator('.row.agent[data-id="codex"]');
+        // drawn from the page's first read: the load's minute, not a click's 5s
+        await row.waitFor({ timeout: 60000 });
         await row.locator(".ag-link").click();
         const entry = row.locator(".ag-exp .ag-chips .ag-quiet");
         await entry.waitFor();
