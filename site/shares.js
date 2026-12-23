@@ -394,10 +394,11 @@ async function bundleAPI(req, env, now, id) {
   if (await held(db, req, now, "bundles", BUNDLE_RATE)) return refuse(429, `at most ${BUNDLE_RATE} downloads an hour; try again later`);
   if ((row.access || "anyone") === "invited") {
     const okTok = await authorized(req, env, row);
+    const okOwn = !okTok && (await Live.isOwner(db, id, req.headers.get("X-Owner-Key") || ""));
     // the query is where magpies released before the header put it
     const inv = req.headers.get("X-Magpie-Invite") || new URL(req.url).searchParams.get("invite") || "";
-    const okInv = !okTok && inv && (await Live.redeem(db, id, inv, now));
-    if (!okTok && !okInv) return refuse(403, "access_required");
+    const okInv = !okTok && !okOwn && inv && (await Live.redeem(db, id, inv, now));
+    if (!okTok && !okOwn && !okInv) return refuse(403, "access_required");
   }
   let fileList = [];
   try { fileList = JSON.parse(row.files || "[]"); } catch {}
@@ -604,24 +605,32 @@ ${desc ? `<meta name="description" content="${desc}">\n<meta property="og:descri
 <style>
 :root{color-scheme:light dark;--bg:#fff;--fg:#1d1d1f;--mute:#6e6e73;--line:rgba(0,0,0,.1)}
 @media (prefers-color-scheme:dark){:root{--bg:#1c1c1e;--fg:#f5f5f7;--mute:#98989d;--line:rgba(255,255,255,.12)}}
+html[data-theme="dark"]{color-scheme:dark;--bg:#1c1c1e;--fg:#f5f5f7;--mute:#98989d;--line:rgba(255,255,255,.12)}
+html[data-theme="light"]{color-scheme:light;--bg:#fff;--fg:#1d1d1f;--mute:#6e6e73;--line:rgba(0,0,0,.1)}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--fg)}
 body{display:flex;flex-direction:column;font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
-header{flex:none;display:flex;align-items:center;gap:16px;height:40px;padding:0 16px;border-bottom:1px solid var(--line)}
+header{flex:none;display:flex;align-items:center;gap:12px;height:40px;padding:0 16px;border-bottom:1px solid var(--line)}
 h1{flex:1;min-width:0;margin:0;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 a,.me{color:var(--mute);text-decoration:none;white-space:nowrap;transition:color .15s ease}
 a:hover,.me:hover{color:var(--fg)}
 .brand{display:flex;align-items:center;gap:6px;color:var(--fg);font-weight:600}
 .brand img{width:16px;height:16px}
 @media (prefers-color-scheme:dark){.brand img{filter:invert(1)}}
-iframe{flex:1;width:100%;border:0}
+html[data-theme="dark"] .brand img{filter:invert(1)}
+html[data-theme="light"] .brand img{filter:none}
+iframe{flex:1;width:100%;border:0;margin:0 auto;display:block}
 ${live ? LIVE_CSS : ""}${comments ? COMMENTS_CSS : ""}</style>
 </head>
 <body>
-<header><h1 title="${title}">${title}</h1>${live ? `<span class="peers" hidden></span><button class="follow-tag" type="button" hidden></button>${comments ? `<button class="cmt-btn" type="button" hidden></button>` : ""}${own ? `<button class="remix-btn" type="button" hidden>Remix</button><button class="qr-btn" type="button" hidden>QR</button>` : ""}<button class="me" type="button" hidden></button>` : ""}<a class="brand" href="${SITE}/" target="_blank" rel="noopener"><img src="${SITE}/img/magpie-small.svg" alt="">magpie</a><a class="report" href="${esc(report)}">Report</a></header>
+<header><h1 title="${title}">${title}</h1>${live ? `<span class="peers" hidden></span><button class="follow-tag" type="button" hidden></button>${comments ? `<button class="cmt-btn" type="button" hidden></button>` : ""}${own ? `<button class="remix-btn" type="button" hidden>Remix</button><button class="qr-btn" type="button" hidden>QR</button>` : ""}<button class="more-btn" type="button" hidden aria-label="More">⋯</button><button class="me" type="button" hidden></button>` : ""}<a class="brand" href="${SITE}/" target="_blank" rel="noopener"><img src="${SITE}/img/magpie-small.svg" alt="">magpie</a><a class="report" href="${esc(report)}">Report</a></header>
 ${comments ? `<div class="stage"><div class="view">` : ""}<iframe${invited ? "" : ` src="${esc(live ? src + "#magpie-share=" + key : src)}"`} title="${title}" sandbox="${SANDBOX}" allow="clipboard-write; fullscreen" referrerpolicy="no-referrer"></iframe>
 ${comments ? `<div class="pins"></div></div>${COMMENTS_MARKUP}</div>
-` : ""}${live ? `<div class="gate" hidden><div class="gate-card"><h2>Access required</h2><p class="gate-msg">This shared artifact is invite-only.</p><form class="gate-form"><input class="gate-note" maxlength="300" placeholder="Note for the owner (optional)"><button type="submit">Request access</button></form></div></div>
+` : ""}${live ? `<div class="more-menu" hidden><button class="theme-btn" type="button">Theme: Auto</button><button class="width-btn" type="button">Width: Full</button><button class="src-btn" type="button">View source</button><button class="access-btn" type="button" hidden>Manage access</button></div>
+<div class="gate" hidden><div class="gate-card"><h2>Access required</h2><p class="gate-msg">This shared artifact is invite-only.</p><form class="gate-form"><input class="gate-note" maxlength="300" placeholder="Note for the owner (optional)"><button type="submit">Request access</button></form></div></div>
 <div class="qr-modal" hidden><div class="qr-card"><div class="qr-svg"></div><div class="qr-url"></div><button class="qr-close" type="button">Close</button></div></div>
+<div class="src-modal" hidden><div class="src-card"><div class="src-head"><strong class="src-title">Source</strong><div class="src-tabs"></div><button class="src-dl" type="button">Download HTML</button><button class="src-print" type="button">Print</button><button class="src-close" type="button">Close</button></div><pre class="src-code"></pre></div></div>
+<div class="remix-modal" hidden><div class="remix-card"><h3>Remix in Magpie</h3><p class="remix-hint">Open directly in your local Magpie or copy the CLI command.</p><code class="remix-cmd"></code><div class="remix-acts"><a class="remix-open" href="#">Open in Magpie</a><button class="remix-copy" type="button">Copy CLI</button><button class="remix-dl" type="button">Download HTML</button><button class="remix-close" type="button">Close</button></div></div></div>
+<div class="access-modal" hidden><div class="access-card"><div class="access-head"><strong>Share Access</strong><button class="access-close" type="button">Close</button></div><div class="access-body"></div></div></div>
 <form class="sheet" hidden><input class="nm" maxlength="40" autocomplete="nickname" placeholder="Name others see" required><input class="em" type="email" maxlength="254" autocomplete="email" placeholder="Email, to sign in on any device" hidden><input class="cd" maxlength="6" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" placeholder="Code from the email" hidden><button type="submit">Join</button><button class="out" type="button" hidden>Sign out</button></form>
 <script nonce="${nonce}">var __name = (f) => f, qrMatrix = ${qrMatrix.toString()}${comments ? `, talk = ${talk.toString()}` : ""};(${shell.toString()})(${JSON.stringify(cfg).replace(/</g, "\\u003c")})</script>
 ` : ""}</body>
@@ -642,17 +651,32 @@ ${comments ? `<div class="pins"></div></div>${COMMENTS_MARKUP}</div>
   });
 }
 
-const LIVE_CSS = `.me,.cmt-btn,.remix-btn,.qr-btn,.follow-tag{flex:none;font:inherit;background:none;border:0;padding:0;color:var(--mute);cursor:pointer}
-.me:hover,.cmt-btn:hover,.remix-btn:hover,.qr-btn:hover,.follow-tag:hover{color:var(--fg)}
+const LIVE_CSS = `.me,.cmt-btn,.remix-btn,.qr-btn,.follow-tag,.more-btn{flex:none;font:inherit;background:none;border:0;padding:0;color:var(--mute);cursor:pointer;white-space:nowrap}
+.me:hover,.cmt-btn:hover,.remix-btn:hover,.qr-btn:hover,.follow-tag:hover,.more-btn:hover{color:var(--fg)}
+.more-menu{position:fixed;top:44px;right:12px;z-index:4;display:flex;flex-direction:column;gap:2px;min-width:168px;padding:6px;border-radius:10px;background:var(--bg);border:1px solid var(--line);box-shadow:0 8px 28px rgba(0,0,0,.16)}
+.more-menu[hidden]{display:none}
+.more-menu button{font:inherit;text-align:left;padding:6px 10px;border:0;border-radius:6px;background:transparent;color:var(--fg);cursor:pointer}
+.more-menu button:hover{background:var(--line)}
+.more-menu button[hidden]{display:none}
 .follow-tag{padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--fg);font-size:12px}
 .peers{display:flex;align-items:center}
 .peers button{display:grid;place-items:center;width:22px;height:22px;margin-left:-6px;border-radius:50%;border:2px solid var(--bg);background:var(--line);color:var(--fg);font-size:10px;font-weight:600;padding:0;cursor:pointer}
 .peers button.on{outline:2px solid #0a84ff;outline-offset:1px}
-.gate button,.qr-modal button{font:inherit;padding:5px 10px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--fg);cursor:pointer}
-.gate,.qr-modal{position:fixed;inset:40px 0 0 0;z-index:3;display:grid;place-items:center;background:rgba(0,0,0,.45)}
-.gate[hidden],.qr-modal[hidden]{display:none}
-.gate-card,.qr-card{width:min(360px,90vw);padding:20px;border-radius:12px;background:var(--bg);border:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
-.gate-card h2{margin:0;font-size:16px}
+.gate button,.qr-modal button,.src-modal button,.remix-modal button,.remix-open,.access-modal button{font:inherit;padding:5px 10px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--fg);cursor:pointer;text-decoration:none}
+.gate,.qr-modal,.src-modal,.remix-modal,.access-modal{position:fixed;inset:40px 0 0 0;z-index:3;display:grid;place-items:center;background:rgba(0,0,0,.45)}
+.gate[hidden],.qr-modal[hidden],.src-modal[hidden],.remix-modal[hidden],.access-modal[hidden]{display:none}
+.gate-card,.qr-card,.remix-card,.access-card{width:min(440px,92vw);max-height:84vh;overflow:auto;padding:20px;border-radius:12px;background:var(--bg);border:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
+.src-card{width:min(860px,94vw);height:min(78vh,680px);padding:14px;border-radius:12px;background:var(--bg);border:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
+.src-head,.access-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.src-tabs{display:flex;gap:6px;margin-right:auto;overflow:auto}
+.src-tabs button.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.src-code{flex:1;margin:0;padding:12px;overflow:auto;border:1px solid var(--line);border-radius:8px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-word}
+.remix-cmd{padding:8px 10px;border-radius:6px;border:1px solid var(--line);font:12px ui-monospace,monospace;word-break:break-all}
+.remix-acts{display:flex;gap:8px;flex-wrap:wrap}
+.remix-open{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.access-row{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line);font-size:12px}
+.access-card input,.access-card select{font:inherit;padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--fg)}
+.gate-card h2,.remix-card h3{margin:0;font-size:16px}
 .gate-card input{font:inherit;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--fg)}
 .qr-card{align-items:center;text-align:center}.qr-url{font-size:11px;color:var(--mute);word-break:break-all}
 .sheet{position:fixed;top:44px;right:12px;z-index:4;display:flex;flex-wrap:wrap;gap:8px;width:240px;padding:12px;border-radius:10px;background:var(--bg);border:1px solid var(--line);box-shadow:0 8px 28px rgba(0,0,0,.16);transform-origin:top right;transition:opacity .18s cubic-bezier(.23,1,.32,1),transform .18s cubic-bezier(.23,1,.32,1)}
@@ -874,11 +898,36 @@ export function shell(cfg) {
   let invite = (location.hash.match(/(?:^#|&)invite=([A-Za-z0-9_-]+)/) || [])[1] || "";
   if (code || invite) history.replaceState(history.state, "", location.pathname + location.search);
   const remixBtn = document.querySelector(".remix-btn"), qrBtn = document.querySelector(".qr-btn"), followTag = document.querySelector(".follow-tag");
-  const gate = document.querySelector(".gate"), qrModal = document.querySelector(".qr-modal");
-  let session = null, port = null, ws = null, wait = 1000, timer = 0, renewal = 0, followingPeer = "";
+  const moreBtn = document.querySelector(".more-btn"), moreMenu = document.querySelector(".more-menu");
+  const themeBtn = document.querySelector(".theme-btn"), widthBtn = document.querySelector(".width-btn"), srcBtn = document.querySelector(".src-btn"), accessBtn = document.querySelector(".access-btn");
+  const gate = document.querySelector(".gate"), qrModal = document.querySelector(".qr-modal"), srcModal = document.querySelector(".src-modal"), remixModal = document.querySelector(".remix-modal"), accessModal = document.querySelector(".access-modal");
+  let session = null, port = null, ws = null, wait = 1000, timer = 0, renewal = 0, followingPeer = "", cachedBundle = null;
+  let curTheme = store.get("magpie.share.theme") || "system";
+  const WIDTHS = [0, 1280, 700, 400];
+  let widthIdx = 0;
   const toFrame = (m) => port && port.postMessage(Object.assign({ magpie: TAG }, m));
+  const applyTheme = () => {
+    if (curTheme === "dark" || curTheme === "light") document.documentElement.dataset.theme = curTheme;
+    else delete document.documentElement.dataset.theme;
+    if (themeBtn) themeBtn.textContent = "Theme: " + (curTheme === "dark" ? "Dark" : curTheme === "light" ? "Light" : "Auto");
+    toFrame({ type: "theme", theme: curTheme });
+  };
+  const applyWidth = () => {
+    const px = WIDTHS[widthIdx] || 0;
+    frame.style.maxWidth = px ? px + "px" : "";
+    if (widthBtn) widthBtn.textContent = "Width: " + (px ? px + "px" : "Full");
+  };
+  if (moreBtn && moreMenu) {
+    moreBtn.addEventListener("click", (e) => { e.stopPropagation(); moreMenu.hidden = !moreMenu.hidden; });
+    addEventListener("pointerdown", (e) => !moreMenu.hidden && !moreMenu.contains(e.target) && e.target !== moreBtn && (moreMenu.hidden = true));
+    addEventListener("keydown", (e) => { if (e.key === "Escape" && !moreMenu.hidden) moreMenu.hidden = true; });
+  }
+  applyTheme();
   // a page with no use for a session isn't told who is looking at it
-  const give = () => session && Object.keys(session.caps || {}).length && toFrame({ type: "session", api: session.api, token: session.token, viewer: session.viewer, caps: session.caps });
+  const give = () => {
+    if (session && Object.keys(session.caps || {}).length) toFrame({ type: "session", api: session.api, token: session.token, viewer: session.viewer, caps: session.caps, sampleEnabled: !!session.sampleEnabled });
+    toFrame({ type: "theme", theme: curTheme });
+  };
   const drop = () => {
     if (port) port.close();
     port = null;
@@ -902,13 +951,127 @@ export function shell(cfg) {
     return pic;
   }
 
-  if (remixBtn) {
-    remixBtn.addEventListener("click", async () => {
-      const cmd = "magpie artifacts import " + location.origin + "/a/" + ID;
-      try { if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(cmd); } catch {}
-      remixBtn.textContent = "Copied CLI";
-      setTimeout(() => { remixBtn.textContent = "Remix"; }, 1600);
+  async function fetchBundle() {
+    if (cachedBundle) return cachedBundle;
+    const ok = store.get(OWNER);
+    const r = await fetch("/api/shares/" + ID + "/bundle", ok ? { headers: { "X-Owner-Key": ok } } : undefined).catch(() => null);
+    if (!r || !r.ok) return null;
+    cachedBundle = await r.json().catch(() => null);
+    return cachedBundle;
+  }
+  function b64Text(b64) {
+    try { return new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))); } catch { return ""; }
+  }
+  async function downloadHTML() {
+    const b = await fetchBundle();
+    const idx = b && Array.isArray(b.files) ? b.files.find((f) => f.path === "index.html") : null;
+    if (!idx) return;
+    const blob = new Blob([b64Text(idx.contentBase64)], { type: "text/html;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = (document.title || ID).replace(/[^A-Za-z0-9_.-]+/g, "-") + ".html";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  }
+  if (themeBtn) {
+    themeBtn.addEventListener("click", () => {
+      curTheme = curTheme === "system" ? "dark" : curTheme === "dark" ? "light" : "system";
+      store.set("magpie.share.theme", curTheme);
+      applyTheme();
     });
+  }
+  if (widthBtn) {
+    widthBtn.addEventListener("click", () => { widthIdx = (widthIdx + 1) % WIDTHS.length; applyWidth(); });
+  }
+  if (srcBtn && srcModal) {
+    srcBtn.addEventListener("click", async () => {
+      if (moreMenu) moreMenu.hidden = true;
+      srcModal.hidden = false;
+      const codeEl = srcModal.querySelector(".src-code"), tabsEl = srcModal.querySelector(".src-tabs");
+      codeEl.textContent = "Loading…"; tabsEl.replaceChildren();
+      const b = await fetchBundle();
+      if (!b || !Array.isArray(b.files)) { codeEl.textContent = "Source unavailable for this share."; return; }
+      const showFile = (f, btn) => {
+        for (const x of tabsEl.querySelectorAll("button")) x.classList.toggle("on", x === btn);
+        codeEl.textContent = b64Text(f.contentBase64);
+      };
+      b.files.forEach((f, i) => {
+        const tb = document.createElement("button"); tb.type = "button"; tb.textContent = f.path;
+        tb.addEventListener("click", () => showFile(f, tb));
+        tabsEl.append(tb);
+        if (i === 0) showFile(f, tb);
+      });
+    });
+    srcModal.querySelector(".src-dl").addEventListener("click", downloadHTML);
+    srcModal.querySelector(".src-print").addEventListener("click", () => { try { frame.contentWindow.print(); } catch { window.print(); } });
+    srcModal.querySelector(".src-close").addEventListener("click", () => { srcModal.hidden = true; });
+  }
+  if (remixBtn && remixModal) {
+    remixBtn.addEventListener("click", () => {
+      const pageUrl = location.origin + "/a/" + ID;
+      const cmd = "magpie artifacts import " + pageUrl;
+      remixModal.querySelector(".remix-cmd").textContent = cmd;
+      remixModal.querySelector(".remix-open").href = "magpie://artifacts/import?url=" + encodeURIComponent(pageUrl);
+      remixModal.hidden = false;
+    });
+    remixModal.querySelector(".remix-copy").addEventListener("click", async (e) => {
+      const cmd = remixModal.querySelector(".remix-cmd").textContent;
+      try { if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(cmd); } catch {}
+      e.target.textContent = "Copied";
+      setTimeout(() => { e.target.textContent = "Copy CLI"; }, 1400);
+    });
+    remixModal.querySelector(".remix-dl").addEventListener("click", downloadHTML);
+    remixModal.querySelector(".remix-close").addEventListener("click", () => { remixModal.hidden = true; });
+  }
+  if (accessBtn && accessModal) {
+    const loadAccess = async () => {
+      const body = accessModal.querySelector(".access-body");
+      body.textContent = "Loading…";
+      const ok = store.get(OWNER);
+      if (!ok) { body.textContent = "Owner session required."; return; }
+      const r = await fetch("/api/shares/" + ID + "/access", { headers: { "X-Owner-Key": ok } }).catch(() => null);
+      if (!r || !r.ok) { body.textContent = "Could not load access settings."; return; }
+      const st = await r.json();
+      body.replaceChildren();
+      const mkBtn = (label, fn) => { const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.addEventListener("click", fn); return b; };
+      const modeRow = document.createElement("div"); modeRow.className = "access-row";
+      modeRow.append(document.createTextNode("Visibility: " + st.access), mkBtn(st.access === "invited" ? "Switch to Anyone" : "Switch to Invite-only", async () => {
+        await send("/api/shares/" + ID + "/access", { owner: ok, access: st.access === "invited" ? "anyone" : "invited" }, "PATCH");
+        loadAccess();
+      }));
+      body.append(modeRow);
+      const linkRow = document.createElement("div"); linkRow.className = "access-row";
+      linkRow.append(document.createTextNode("Invite links (" + (st.links || []).length + ")"), mkBtn("New 1-time link", async () => {
+        const lr = await send("/api/shares/" + ID + "/links", { owner: ok, role: st.defaultRole || "interact", maxUses: 1 }, "POST");
+        if (lr && lr.ok) {
+          const lj = await lr.json();
+          try { if (navigator.clipboard) await navigator.clipboard.writeText(lj.url); } catch {}
+        }
+        loadAccess();
+      }));
+      body.append(linkRow);
+      for (const rq of (st.requests || []).filter((x) => x.status === "pending")) {
+        const rr = document.createElement("div"); rr.className = "access-row";
+        rr.append(document.createTextNode((rq.name || rq.visitor) + (rq.note ? ": " + rq.note : "")), mkBtn("Approve", async () => {
+          await send("/api/shares/" + ID + "/requests/" + encodeURIComponent(rq.id), { owner: ok, decision: "approve", role: st.defaultRole || "interact" }, "POST");
+          loadAccess();
+        }), mkBtn("Deny", async () => {
+          await send("/api/shares/" + ID + "/requests/" + encodeURIComponent(rq.id), { owner: ok, decision: "deny" }, "POST");
+          loadAccess();
+        }));
+        body.append(rr);
+      }
+      for (const ac of st.acl || []) {
+        const ar = document.createElement("div"); ar.className = "access-row";
+        ar.append(document.createTextNode((ac.label || ac.subject) + " (" + ac.role + ")"), mkBtn("Remove", async () => {
+          await send("/api/shares/" + ID + "/access", { owner: ok, remove: ac.subject }, "PATCH");
+          loadAccess();
+        }));
+        body.append(ar);
+      }
+    };
+    accessBtn.addEventListener("click", () => { if (moreMenu) moreMenu.hidden = true; accessModal.hidden = false; loadAccess(); });
+    accessModal.querySelector(".access-close").addEventListener("click", () => { accessModal.hidden = true; });
   }
   if (qrBtn && qrModal) {
     qrBtn.addEventListener("click", () => {
@@ -970,6 +1133,8 @@ export function shell(cfg) {
       base = got.content + cfg.path;
       frame.src = base + "#magpie-share=" + key;
     }
+    if (moreBtn) moreBtn.hidden = false;
+    if (accessBtn) accessBtn.hidden = !session.viewer.owner;
     if (remixBtn) remixBtn.hidden = false;
     if (qrBtn) qrBtn.hidden = false;
     if (session.ownerKey) store.set(OWNER, session.ownerKey);

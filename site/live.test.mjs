@@ -1504,3 +1504,83 @@ test("live: server's state is everyone's, so a page that asks for its own gets n
     assert.equal((await r.json()).error.code, "not_granted");
   }
 });
+
+test("live: shared-page sample capability respects declaration, env config, role gate, rate limit, and returns NDJSON", async () => {
+  const s = setup();
+  const shNoSample = await share(s, { db: {} }, undefined);
+  const sh = await share(s, { sample: {} }, undefined);
+  const v = await visitor(s, "Sam");
+
+  // Without SHARE_SAMPLE_URL/KEY, session reports no sampleEnabled and rt/sample answers 503.
+  const sessOff = await session(s, sh.id, { visitor: v.key });
+  assert.equal(sessOff.sampleEnabled, undefined);
+  assert.equal((await call(s, `/api/shares/${sh.id}/rt/sample`, { json: { t: sessOff.token, prompt: "hi" } })).status, 503);
+
+  // Configure upstream env and mock global fetch.
+  s.env.SHARE_SAMPLE_URL = "https://llm.example/v1/chat/completions";
+  s.env.SHARE_SAMPLE_KEY = "sk-share-test";
+  s.env.SHARE_SAMPLE_MODEL = "mock-fast";
+  const origFetch = globalThis.fetch;
+  let seenBody = null;
+  globalThis.fetch = async (url, init) => {
+    if (String(url) === s.env.SHARE_SAMPLE_URL) {
+      seenBody = JSON.parse(init.body);
+      return new Response(JSON.stringify({ model: "mock-fast", choices: [{ message: { content: "Hello from shared AI" } }] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return origFetch(url, init);
+  };
+  try {
+    // Share without sample declared is denied 403.
+    const noSess = await session(s, shNoSample.id, { visitor: v.key });
+    assert.equal(noSess.sampleEnabled, undefined);
+    assert.equal((await call(s, `/api/shares/${shNoSample.id}/rt/sample`, { json: { t: noSess.token, prompt: "hi" } })).status, 403);
+
+    // Anonymous viewer (level=view) is denied 403.
+    const anonSess = await session(s, sh.id);
+    assert.equal(anonSess.sampleEnabled, true);
+    const anonRes = await call(s, `/api/shares/${sh.id}/rt/sample`, { json: { t: anonSess.token, prompt: "hi" } });
+    assert.equal(anonRes.status, 403);
+
+    // Signed-in visitor succeeds and gets NDJSON lines.
+    const visSess = await session(s, sh.id, { visitor: v.key });
+    assert.equal(visSess.sampleEnabled, true);
+    const okRes = await call(s, `/api/shares/${sh.id}/rt/sample`, {
+      ip: "203.0.113.55",
+      json: { t: visSess.token, system: "Be brief", messages: [{ role: "user", content: "Say hello" }], maxTokens: 128 },
+    });
+    assert.equal(okRes.status, 200, await okRes.clone().text());
+    assert.match(okRes.headers.get("Content-Type"), /application\/x-ndjson/);
+    const lines = (await okRes.text()).trim().split("\n").map((l) => JSON.parse(l));
+    assert.equal(lines[0].text, "Hello from shared AI");
+    assert.equal(lines[1].end.stop, "end_turn");
+    assert.equal(lines[1].end.model, "mock-fast");
+    assert.equal(seenBody.model, "mock-fast");
+    assert.equal(seenBody.messages[0].role, "system");
+    assert.equal(seenBody.messages[1].content, "Say hello");
+
+    // Hourly rate limit (20/hr per IP) rejects the 21st call with 429.
+    for (let i = 1; i < 20; i++) {
+      const r = await call(s, `/api/shares/${sh.id}/rt/sample`, { ip: "203.0.113.55", json: { t: visSess.token, prompt: "p" + i } });
+      assert.equal(r.status, 200, `call ${i}`);
+    }
+    const over = await call(s, `/api/shares/${sh.id}/rt/sample`, { ip: "203.0.113.55", json: { t: visSess.token, prompt: "over" } });
+    assert.equal(over.status, 429);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("live: owner session X-Owner-Key can fetch an invite-only share's bundle for Source/Download", async () => {
+  const s = setup();
+  const sh = await share(s);
+  await call(s, `/api/shares/${sh.id}/access`, { method: "PATCH", token: sh.token, json: { access: "invited" } });
+  const got = await (await call(s, `/api/shares/${sh.id}/owner`, { token: sh.token })).json();
+  const os = await session(s, sh.id, { code: got.code });
+  assert.ok(os.ownerKey);
+  assert.equal((await shareAPI(req("GET", `/api/shares/${sh.id}/bundle`), s.env, s.ctx)).status, 403);
+  const ok = await shareAPI(req("GET", `/api/shares/${sh.id}/bundle`, { headers: { "X-Owner-Key": os.ownerKey } }), s.env, s.ctx);
+  assert.equal(ok.status, 200);
+});

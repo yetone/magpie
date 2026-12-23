@@ -258,7 +258,7 @@ function artifactsPage() {
         { name: "Move to folder…", icon: FOLDER, run: () => moveFolder(a) },
         { name: "Duplicate", icon: COPY_ICON, run: () => duplicate(a) },
       );
-      if (a.shared) acts.push({ name: "Open shared page", icon: LINK, sep: true, run: () => openShared(a) }, { name: "Copy shared link", icon: COPY_ICON, run: () => copy(a.shared, t("Shared link")) }, { name: "Stop sharing", icon: UNLINK, run: () => unshare(a) });
+      if (a.shared) acts.push({ name: "Open shared page", icon: LINK, sep: true, run: () => openShared(a) }, { name: "Copy shared link", icon: COPY_ICON, run: () => copy(a.shared, t("Shared link")) }, { name: "Manage access…", icon: EDIT, run: () => openAccessDialog(a) }, { name: "Stop sharing", icon: UNLINK, run: () => unshare(a) });
       else acts.push({ name: "Share…", icon: LINK, sep: true, run: () => share(a) });
       acts.push(
         { name: "Storage & data…", icon: DB, sep: true, run: () => openStorageDialog(a) },
@@ -296,6 +296,194 @@ function artifactsPage() {
       draw();
       await copy(r.url, t("Shared link"));
     } catch (e) { statusErr(e); }
+  }
+
+  async function openAccessDialog(a) {
+    const dlg = el("dialog", "art-dialog art-access-dlg");
+    const box = el("div", "art-dbox");
+    const body = el("div", "art-access-body");
+    const close = el("button", "text", t("Close"));
+    close.type = "button";
+    const done = () => { dlg.close(); dlg.remove(); };
+    close.onclick = done;
+    dlg.oncancel = (e) => { e.preventDefault(); done(); };
+    const acts = el("div", "art-dacts");
+    acts.append(close);
+    box.append(el("h3", "", t("Share access") + " · " + a.title), body, acts);
+    dlg.append(box);
+    document.body.append(dlg);
+    dlg.showModal();
+
+    const ROLES = ["view", "comment", "interact", "edit", "admin"];
+    let inviteRole = "interact";
+
+    async function loadAccess() {
+      body.textContent = "…";
+      try {
+        const st = await api("artifacts/share-access", { id: a.id, action: "get" });
+        renderAccess(st || { access: "anyone", defaultRole: "interact", acl: [], links: [], requests: [] });
+      } catch (e) {
+        body.textContent = e?.message || String(e);
+      }
+    }
+
+    function renderAccess(st) {
+      body.textContent = "";
+      // Visibility segmented toggle (Anyone with link / Invite only)
+      const modeRow = el("div", "art-acc-row");
+      const seg = el("div", "segs art-segs");
+      for (const [k, lbl] of [["anyone", t("Anyone with link")], ["invited", t("Invite only")]]) {
+        const b = el("button", "opt" + ((st.access || "anyone") === k ? " on" : ""), lbl);
+        b.type = "button";
+        b.onclick = async () => {
+          try {
+            const next = await api("artifacts/share-access", { id: a.id, action: "set", access: k });
+            status(t("Access settings updated"), "ok");
+            renderAccess(next);
+          } catch (e) { statusErr(e); }
+        };
+        seg.append(b);
+      }
+      const roleBtn = el("button", "art-qbtn", t("Default role") + ": " + (st.defaultRole || "interact"));
+      roleBtn.type = "button";
+      roleBtn.onclick = () => {
+        openProtoMenu(roleBtn, ROLES.map((r) => ({ v: r, literalName: true, name: r })), st.defaultRole || "interact", async (picked) => {
+          try {
+            const next = await api("artifacts/share-access", { id: a.id, action: "set", defaultRole: picked });
+            status(t("Access settings updated"), "ok");
+            renderAccess(next);
+          } catch (e) { statusErr(e); }
+        }, t("Default role"));
+      };
+      modeRow.append(seg, roleBtn);
+      body.append(modeRow);
+
+      // Invite by email form
+      const invForm = el("form", "art-acc-form");
+      const emailIn = el("input");
+      emailIn.type = "email";
+      emailIn.placeholder = t("Invite by email");
+      const pickRole = el("button", "art-qbtn", inviteRole);
+      pickRole.type = "button";
+      pickRole.onclick = () => {
+        openProtoMenu(pickRole, ROLES.map((r) => ({ v: r, literalName: true, name: r })), inviteRole, (picked) => {
+          inviteRole = picked;
+          pickRole.textContent = picked;
+        }, t("Default role"));
+      };
+      const sendBtn = el("button", "pri", t("Send invite"));
+      sendBtn.type = "submit";
+      invForm.append(emailIn, pickRole, sendBtn);
+      invForm.onsubmit = async (e) => {
+        e.preventDefault();
+        const em = emailIn.value.trim();
+        if (!em) return;
+        try {
+          const next = await api("artifacts/share-access", { id: a.id, action: "set", inviteEmail: em, inviteRole });
+          emailIn.value = "";
+          status(t("Access settings updated"), "ok");
+          renderAccess(next);
+        } catch (err) { statusErr(err); }
+      };
+      body.append(invForm);
+
+      // Invited people list
+      body.append(el("div", "art-acc-sec", t("Invited people")));
+      const acl = Array.isArray(st.acl) ? st.acl : [];
+      if (!acl.length) {
+        body.append(el("div", "art-acc-empty", t("No invited people yet")));
+      } else {
+        for (const item of acl) {
+          const r = el("div", "art-acc-item");
+          r.append(el("span", "", (item.label || item.subject) + " · " + t("Role: {role}", { role: item.role })));
+          const rm = el("button", "text", t("Remove"));
+          rm.type = "button";
+          rm.onclick = async () => {
+            try {
+              const next = await api("artifacts/share-access", { id: a.id, action: "set", remove: item.subject });
+              status(t("Access settings updated"), "ok");
+              renderAccess(next);
+            } catch (e) { statusErr(e); }
+          };
+          r.append(rm);
+          body.append(r);
+        }
+      }
+
+      // One-time invite links
+      const linkHead = el("div", "art-acc-row");
+      linkHead.append(el("div", "art-acc-sec", t("One-time invite links")));
+      const mkLink = el("button", "art-qbtn", t("Create invite link"));
+      mkLink.type = "button";
+      mkLink.onclick = async () => {
+        try {
+          const lk = await api("artifacts/share-access", { id: a.id, action: "invite_link", inviteRole, maxUses: 1 });
+          if (lk?.url) await copy(lk.url, t("Invite link copied"));
+          await loadAccess();
+        } catch (e) { statusErr(e); }
+      };
+      linkHead.append(mkLink);
+      body.append(linkHead);
+      const links = Array.isArray(st.links) ? st.links : [];
+      if (!links.length) {
+        body.append(el("div", "art-acc-empty", t("No active invite links")));
+      } else {
+        for (const lk of links) {
+          const r = el("div", "art-acc-item");
+          r.append(el("span", "", t("Role: {role}", { role: lk.role }) + " · " + t("Uses: {used}/{max}", { used: lk.uses || 0, max: lk.maxUses || 1 })));
+          const rv = el("button", "text", t("Revoke"));
+          rv.type = "button";
+          rv.onclick = async () => {
+            try {
+              const next = await api("artifacts/share-access", { id: a.id, action: "revoke_link", linkId: lk.id });
+              status(t("Access settings updated"), "ok");
+              if (next && next.access) renderAccess(next);
+              else await loadAccess();
+            } catch (e) { statusErr(e); }
+          };
+          r.append(rv);
+          body.append(r);
+        }
+      }
+
+      // Pending access requests
+      body.append(el("div", "art-acc-sec", t("Pending access requests")));
+      const reqs = (Array.isArray(st.requests) ? st.requests : []).filter((x) => x.status === "pending");
+      if (!reqs.length) {
+        body.append(el("div", "art-acc-empty", t("No pending requests")));
+      } else {
+        for (const rq of reqs) {
+          const r = el("div", "art-acc-item");
+          r.append(el("span", "", (rq.name || rq.visitor) + (rq.note ? " — " + rq.note : "")));
+          const grp = el("div", "art-acc-btns");
+          const okB = el("button", "art-qbtn", t("Approve request"));
+          okB.type = "button";
+          okB.onclick = async () => {
+            try {
+              const next = await api("artifacts/share-access", { id: a.id, action: "decide", requestId: rq.id, decision: "approve", inviteRole: st.defaultRole || "interact" });
+              status(t("Access settings updated"), "ok");
+              if (next && next.access) renderAccess(next);
+              else await loadAccess();
+            } catch (e) { statusErr(e); }
+          };
+          const noB = el("button", "text", t("Deny request"));
+          noB.type = "button";
+          noB.onclick = async () => {
+            try {
+              const next = await api("artifacts/share-access", { id: a.id, action: "decide", requestId: rq.id, decision: "deny" });
+              status(t("Access settings updated"), "ok");
+              if (next && next.access) renderAccess(next);
+              else await loadAccess();
+            } catch (e) { statusErr(e); }
+          };
+          grp.append(okB, noB);
+          r.append(grp);
+          body.append(r);
+        }
+      }
+    }
+
+    await loadAccess();
   }
 
   // the shared page as its owner sees it there: a one-time code that

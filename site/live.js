@@ -337,7 +337,7 @@ const rtError = (status, code, message) => cors(json({ error: { code, message } 
 // live answers whether a share with these capabilities has anything here
 // (user too: a page that asks who is viewing needs the session the link
 // page signs in)
-export const live = (caps) => !!(caps && (caps.db || caps.room || caps.user || caps.endpoints || caps.server));
+export const live = (caps) => !!(caps && (caps.db || caps.room || caps.user || caps.endpoints || caps.server || caps.sample));
 
 // commented answers whether a share's link takes comments. Its owner says
 // so (the comments a version or PATCH /access carries), and a link made
@@ -464,6 +464,13 @@ async function accessStateOf(db, id, row) {
   return { access: row.access || "anyone", defaultRole: row.default_role || "interact", comments: commented(row), acl, requests, links };
 }
 
+// isOwner reports whether key is an owner key issued for share id.
+export async function isOwner(db, id, key) {
+  if (!key) return false;
+  await liveSchema(db);
+  return !!(await db.prepare("SELECT 1 AS y FROM owners WHERE share = ?1 AND key = ?2").bind(id, await sha256(key)).first());
+}
+
 // redeem spends one use of an invite link, and is the role it gives; ""
 // is a link there isn't, one spent, or one past its time
 export async function redeem(db, id, token, now) {
@@ -481,10 +488,10 @@ export async function api(req, env, ctx, now = Date.now()) {
   const url = new URL(req.url);
   const path = url.pathname;
   const vis = /^\/api\/visitors(\/me|\/email|\/email\/verify)?$/.test(path);
-  const sm = path.match(/^\/api\/shares\/([a-z2-7]{16})\/(session|owner|data|access|links|requests(?:\/[a-z2-7]+)?|rt\/db|rt\/profiles|rt\/live|rt\/server|rt\/endpoints|rt\/comments)$/);
+  const sm = path.match(/^\/api\/shares\/([a-z2-7]{16})\/(session|owner|data|access|links|requests(?:\/[a-z2-7]+)?|rt\/db|rt\/profiles|rt\/live|rt\/server|rt\/endpoints|rt\/comments|rt\/sample)$/);
   if (!vis && !sm) return null;
   if (req.method === "OPTIONS")
-    return new Response(null, { status: 204, headers: { ...CORS, "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Max-Age": "86400" } });
+    return new Response(null, { status: 204, headers: { ...CORS, "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE", "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Owner-Key", "Access-Control-Max-Age": "86400" } });
   const db = env.SHARES_DB;
   if (!db || !env.LIVE || !env.LIVE_KEY) return refuse(503, "live sharing isn't set up here");
   await liveSchema(db);
@@ -816,7 +823,8 @@ export async function api(req, env, ctx, now = Date.now()) {
     const commentToken = comments ? await mint(env, { ...say, c: 1 }) : undefined;
     // a socket is for a page with something live, or a viewer the bar shows
     const socket = live(caps) || comments || !!viewer.id;
-    return json({ ...shown, socket, api: `${SITE}/api/shares/${id}/rt`, token, commentToken, version: row.version, exp, viewer, role: effRole, permissions: perms, comments, caps, access: accessMode, defaultRole: row.default_role || "interact", mail: !!env.EMAIL, ...(ownerKey ? { ownerKey } : {}) });
+    const sampleEnabled = !!(caps.sample && env.SHARE_SAMPLE_URL && env.SHARE_SAMPLE_KEY);
+    return json({ ...shown, socket, api: `${SITE}/api/shares/${id}/rt`, token, commentToken, version: row.version, exp, viewer, role: effRole, permissions: perms, comments, caps, access: accessMode, defaultRole: row.default_role || "interact", mail: !!env.EMAIL, ...(sampleEnabled ? { sampleEnabled: true } : {}), ...(ownerKey ? { ownerKey } : {}) });
   }
 
   // the frame's runtime: the token in the body, or for the socket in the
@@ -897,6 +905,41 @@ export async function api(req, env, ctx, now = Date.now()) {
     if (!caps.endpoints) return rtError(403, "not_granted", "the page doesn't declare endpoints");
     delete b.t;
     return cors(await toLive(env, id, "endpoints", { viewer, caps, body: JSON.stringify(b) }));
+  }
+  if (what === "rt/sample") {
+    if (!caps.sample) return rtError(403, "not_granted", "the page doesn't declare sample");
+    if (!env.SHARE_SAMPLE_URL || !env.SHARE_SAMPLE_KEY) return rtError(503, "sampling_disabled", "shared AI sampling is not configured on this server");
+    if (!viewer.agent && viewer.level < LEVEL.interact) return rtError(403, "not_permitted", "sign in to use AI on this shared page");
+    if (!viewer.agent && (await held(db, req, now, "sample", 20))) return rtError(429, "rate_limited", "at most 20 AI requests an hour on shared pages; try again later");
+    const turns = Array.isArray(b.messages) ? b.messages : [];
+    const prompt = typeof b.prompt === "string" ? b.prompt : "";
+    const msgs = [];
+    if (typeof b.system === "string" && b.system.trim()) msgs.push({ role: "system", content: b.system.slice(0, 8192) });
+    for (const m of turns.slice(-16)) {
+      if (!m || (m.role !== "user" && m.role !== "assistant")) continue;
+      const txt = typeof m.content === "string" ? m.content : Array.isArray(m.content) ? m.content.filter((c) => c && c.type === "text").map((c) => String(c.text || "")).join("\n") : "";
+      if (txt) msgs.push({ role: m.role, content: txt.slice(0, 16384) });
+    }
+    if (prompt && !msgs.some((m) => m.role === "user")) msgs.push({ role: "user", content: prompt.slice(0, 16384) });
+    if (!msgs.length) return rtError(400, "invalid_request", "a prompt or messages array is required");
+    const maxTokens = Math.min(2048, Math.max(16, Number(b.maxTokens) || 1024));
+    const model = String(env.SHARE_SAMPLE_MODEL || b.model || "gpt-4o-mini");
+    let up;
+    try {
+      up = await fetch(String(env.SHARE_SAMPLE_URL), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + String(env.SHARE_SAMPLE_KEY) },
+        body: JSON.stringify({ model, max_tokens: maxTokens, messages: msgs }),
+      });
+    } catch (e) {
+      return rtError(502, "upstream_error", "sampling upstream failed: " + String(e && e.message || e));
+    }
+    if (!up.ok) return rtError(up.status === 429 ? 429 : 502, up.status === 429 ? "rate_limited" : "upstream_error", "sampling upstream answered " + up.status);
+    let data;
+    try { data = await up.json(); } catch { return rtError(502, "upstream_error", "sampling upstream returned invalid JSON"); }
+    const text = String(data?.choices?.[0]?.message?.content ?? data?.content?.find?.((x) => x.type === "text")?.text ?? "");
+    const ndjson = JSON.stringify({ text }) + "\n" + JSON.stringify({ end: { stop: "end_turn", stopReason: "end_turn", model: data?.model || model, tier: typeof b.tier === "string" ? b.tier : "default" } }) + "\n";
+    return cors(new Response(ndjson, { status: 200, headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" } }));
   }
   if (!caps.db) return rtError(403, "not_granted", "the page doesn't declare db");
   delete b.t;

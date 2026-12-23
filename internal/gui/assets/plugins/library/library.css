@@ -1831,3 +1831,12 @@ button.lib-scanat { cursor: pointer; transition: color .15s ease; }
 .art-tpl:hover { border-color: var(--accent); }
 .art-tpl b { font-size: 12.5px; }
 .art-tpl span { font-size: 11px; color: var(--muted); line-height: 1.35; }
+.art-access-dlg .art-dbox { width: min(460px, 92vw); }
+.art-access-body { display: flex; flex-direction: column; gap: 10px; max-height: 62vh; overflow-y: auto; padding: 4px 0; }
+.art-acc-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.art-acc-form { display: flex; gap: 6px; align-items: center; }
+.art-acc-form input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--fg); font-size: 12px; }
+.art-acc-sec { font-size: 11px; font-weight: 600; color: var(--muted); margin-top: 4px; }
+.art-acc-empty { font-size: 12px; color: var(--muted); }
+.art-acc-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: 7px; background: var(--card-2); font-size: 12px; }
+.art-acc-btns { display: flex; gap: 6px; align-items: center; }

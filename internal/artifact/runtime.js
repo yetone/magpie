@@ -74,7 +74,7 @@
   // made. It says hello even when it needs no session, since the link's page
   // may take comments on it.
   var linked = !!C.shared && window.parent !== window;
-  var waitsSession = linked && !!(C.caps.db || C.caps.room || C.caps.user || C.caps.endpoints || C.caps.server);
+  var waitsSession = linked && !!(C.caps.db || C.caps.room || C.caps.user || C.caps.endpoints || C.caps.server || C.caps.sample);
   function adopt(s) {
     if (!s || typeof s.api !== "string" || typeof s.token !== "string" || !s.viewer || typeof s.viewer !== "object") return;
     C.api = s.api;
@@ -83,8 +83,8 @@
     session = s;
     if (!first) return;
     var caps = s.caps && typeof s.caps === "object" ? s.caps : {};
-    C.caps = Object.assign({}, C.caps, { db: caps.db, room: caps.room, user: caps.user, endpoints: caps.endpoints, server: caps.server });
-    ["db", "room", "user", "endpoints", "server"].forEach(function (k) { if (!C.caps[k]) delete C.caps[k]; });
+    C.caps = Object.assign({}, C.caps, { db: caps.db, room: caps.room, user: caps.user, endpoints: caps.endpoints, server: caps.server, sample: caps.sample });
+    ["db", "room", "user", "endpoints", "server", "sample"].forEach(function (k) { if (!C.caps[k]) delete C.caps[k]; });
     C.viewer = { id: typeof s.viewer.id === "string" ? s.viewer.id : "", name: typeof s.viewer.name === "string" ? s.viewer.name : "", owner: !!s.viewer.owner, guest: !!s.viewer.guest };
     level = LEVELS[s.viewer.level] != null ? LEVELS[s.viewer.level] : LEVELS.view;
     served.db = !!C.caps.db;
@@ -93,6 +93,7 @@
     served.room = !!C.caps.room && !!C.viewer.id;
     served.endpoints = !!C.caps.endpoints;
     served.server = !!C.caps.server;
+    served.sample = !!C.caps.sample && !!s.sampleEnabled;
     whoAmI();
     sessionWait.splice(0).forEach(function (f) { f(); });
   }
@@ -129,6 +130,11 @@
         var d = e.data;
         if (!d || d.magpie !== ST) return;
         if (d.type === "session") adopt(d);
+        else if (d.type === "theme") {
+          var th = d.theme === "dark" || d.theme === "light" ? d.theme : "";
+          if (th) document.documentElement.dataset.theme = th;
+          else delete document.documentElement.dataset.theme;
+        }
         else if (d.type === "live" && fromShare && d.msg && typeof d.msg === "object") fromShare(d.msg);
         else pinsFromLink(d);
       };
@@ -5745,7 +5751,7 @@
     name = String(name);
     if (!Object.prototype.hasOwnProperty.call(impls, name)) return later(function () { return null; });
     if (memo[name]) return memo[name];
-    var wait = C.shared && (name === "db" || name === "user" || name === "room" || name === "endpoints" || name === "server") ? whenSession(10000) : Promise.resolve();
+    var wait = C.shared && (name === "db" || name === "user" || name === "room" || name === "endpoints" || name === "server" || name === "sample") ? whenSession(10000) : Promise.resolve();
     return (memo[name] = wait.then(function () {
       return later(function () {
         if (!served[name]) return null;

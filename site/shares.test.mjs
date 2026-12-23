@@ -423,3 +423,22 @@ test("shares: bundles and shares an address asks for are counted by an IPv6 subs
   assert.equal(await ask("2001:db8:1:3::1"), 200);
   assert.equal(await ask("203.0.113.77"), 200);
 });
+
+test("shares: live shared page includes shell parity controls while static page emits zero script", async () => {
+  const s = setup();
+  // Static non-live share: zero <script>
+  const stat = await share(s, [["index.html", PAGE]], { title: "Static" });
+  const statHtml = await (await page(req("GET", `/a/${stat.id}`), s.env)).text();
+  assert.doesNotMatch(statHtml, /<script/);
+
+  // Live-enabled share: emits theme, width, source, remix, access controls & modals
+  s.env.LIVE = { get: () => ({ fetch: async () => new Response("{}") }) };
+  s.env.LIVE_KEY = "test-live-key-0123456789";
+  const liveShare = await share(s, [["index.html", PAGE]], { title: "Live App", capabilities: { db: {} } });
+  const liveHtml = await (await page(req("GET", `/a/${liveShare.id}`), s.env)).text();
+  for (const cls of ["theme-btn", "width-btn", "src-btn", "remix-btn", "access-btn", "src-modal", "remix-modal", "access-modal"]) {
+    assert.ok(liveHtml.includes(cls), `live page missing ${cls}`);
+  }
+  assert.ok(liveHtml.includes("X-Owner-Key"), "owner access drawer must authenticate with X-Owner-Key");
+  assert.equal(liveHtml.match(/<img/g).length, 1, "brand bird stays the sole <img>");
+});

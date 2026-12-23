@@ -370,7 +370,7 @@ func artifactRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/artifacts/share-access", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
 			ID          string `json:"id"`
-			Action      string `json:"action"` // "get" | "set" | "invite_link"
+			Action      string `json:"action"` // "get" | "set" | "invite_link" | "revoke_link" | "decide"
 			Access      string `json:"access"`
 			DefaultRole string `json:"defaultRole"`
 			InviteEmail string `json:"inviteEmail"`
@@ -378,6 +378,9 @@ func artifactRoutes(mux *http.ServeMux) {
 			Remove      string `json:"remove"`
 			MaxUses     int    `json:"maxUses"`
 			TTLHours    int    `json:"ttlHours"`
+			LinkID      string `json:"linkId"`
+			RequestID   string `json:"requestId"`
+			Decision    string `json:"decision"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			fail(rw, err)
@@ -411,8 +414,30 @@ func artifactRoutes(mux *http.ServeMux) {
 				return
 			}
 			writeJSON(rw, link)
+		case "revoke_link":
+			if err := artifact.RevokeShareInviteLink(r.Context(), in.ID, in.LinkID); err != nil {
+				fail(rw, err)
+				return
+			}
+			st, err := artifact.GetShareAccess(r.Context(), in.ID)
+			if err != nil {
+				writeJSON(rw, map[string]bool{"deleted": true})
+				return
+			}
+			writeJSON(rw, st)
+		case "decide":
+			if err := artifact.DecideShareRequest(r.Context(), in.ID, in.RequestID, in.Decision, in.InviteRole); err != nil {
+				fail(rw, err)
+				return
+			}
+			st, err := artifact.GetShareAccess(r.Context(), in.ID)
+			if err != nil {
+				writeJSON(rw, map[string]bool{"ok": true})
+				return
+			}
+			writeJSON(rw, st)
 		default:
-			fail(rw, errors.New("action must be get, set, or invite_link"))
+			fail(rw, errors.New("action must be get, set, invite_link, revoke_link, or decide"))
 		}
 	})
 }

@@ -35,15 +35,15 @@ const artifacts = [
 
 const words = {
   en: { nav: "Artifacts", install: "Install as app", page: "Saved from the page", versions: "2 versions", empty: "No artifacts yet", copy: "Copy link", earlier: "Earlier versions", del: "Delete", v1: "Version 1",
-    share: "Share…", shareGo: "Share", shared: "Shared", copyShared: "Copy shared link", openShared: "Open shared page", stop: "Stop sharing", ask: "Make a one-page report of this week's git commits, with a chart", can: "Agents that can make one: ", turnOn: "Turn it on in the Library", manage: "Manage", many: "25 agents can make one" },
+    share: "Share…", shareGo: "Share", shared: "Shared", copyShared: "Copy shared link", openShared: "Open shared page", manageAccess: "Manage access…", stop: "Stop sharing", ask: "Make a one-page report of this week's git commits, with a chart", can: "Agents that can make one: ", turnOn: "Turn it on in the Library", manage: "Manage", many: "25 agents can make one" },
   zh: { nav: "Artifacts", install: "安装为应用", page: "由页面保存", versions: "2 个版本", empty: "还没有 Artifact", copy: "复制链接", earlier: "之前的版本", del: "删除", v1: "版本 1",
-    share: "分享…", shareGo: "分享", shared: "已分享", copyShared: "复制分享链接", openShared: "打开分享页", stop: "停止分享", ask: "把这周的 git 提交做成一页带图表的周报", can: "可以做 Artifact 的 Agent：", turnOn: "在资源库中开启", manage: "管理", many: "25 个 Agent 可以做 Artifact" },
+    share: "分享…", shareGo: "分享", shared: "已分享", copyShared: "复制分享链接", openShared: "打开分享页", manageAccess: "管理访问权限…", stop: "停止分享", ask: "把这周的 git 提交做成一页带图表的周报", can: "可以做 Artifact 的 Agent：", turnOn: "在资源库中开启", manage: "管理", many: "25 个 Agent 可以做 Artifact" },
   "zh-TW": { nav: "Artifacts", install: "安裝為應用程式", page: "由頁面儲存", versions: "2 個版本", empty: "還沒有 Artifact", copy: "複製連結", earlier: "之前的版本", del: "刪除", v1: "版本 1",
-    share: "分享…", shareGo: "分享", shared: "已分享", copyShared: "複製分享連結", openShared: "開啟分享頁", stop: "停止分享", ask: "把這週的 git 提交做成一頁帶圖表的週報", can: "可以做 Artifact 的 Agent：", turnOn: "在資源庫中開啟", manage: "管理", many: "25 個 Agent 可以做 Artifact" },
+    share: "分享…", shareGo: "分享", shared: "已分享", copyShared: "複製分享連結", openShared: "開啟分享頁", manageAccess: "管理存取權限…", stop: "停止分享", ask: "把這週的 git 提交做成一頁帶圖表的週報", can: "可以做 Artifact 的 Agent：", turnOn: "在資源庫中開啟", manage: "管理", many: "25 個 Agent 可以做 Artifact" },
   ja: { nav: "Artifacts", install: "アプリとしてインストール", page: "ページから保存", versions: "2 個のバージョン", empty: "Artifact はまだありません", copy: "リンクをコピー", earlier: "以前のバージョン", del: "削除", v1: "バージョン 1",
-    share: "共有…", shareGo: "共有", shared: "共有中", copyShared: "共有リンクをコピー", openShared: "共有ページを開く", stop: "共有を停止", ask: "今週の git コミットをグラフ付きの 1 ページのレポートにして", can: "Artifact を作れるエージェント：", turnOn: "ライブラリでオンにする", manage: "管理", many: "25 個のエージェントが Artifact を作れます" },
+    share: "共有…", shareGo: "共有", shared: "共有中", copyShared: "共有リンクをコピー", openShared: "共有ページを開く", manageAccess: "アクセス管理…", stop: "共有を停止", ask: "今週の git コミットをグラフ付きの 1 ページのレポートにして", can: "Artifact を作れるエージェント：", turnOn: "ライブラリでオンにする", manage: "管理", many: "25 個のエージェントが Artifact を作れます" },
   de: { nav: "Artifacts", install: "Als App installieren", page: "Von der Seite gespeichert", versions: "2 Versionen", empty: "Noch keine Artifacts", copy: "Link kopieren", earlier: "Frühere Versionen", del: "Löschen", v1: "Version 1",
-    share: "Teilen …", shareGo: "Teilen", shared: "Geteilt", copyShared: "Geteilten Link kopieren", openShared: "Geteilte Seite öffnen", stop: "Nicht mehr teilen", ask: "Mach aus den Git-Commits dieser Woche einen einseitigen Bericht mit Diagramm", can: "Agents, die eines erstellen können: ", turnOn: "In der Bibliothek einschalten", manage: "Verwalten", many: "25 Agents können eines erstellen" },
+    share: "Teilen …", shareGo: "Teilen", shared: "Geteilt", copyShared: "Geteilten Link kopieren", openShared: "Geteilte Seite öffnen", manageAccess: "Zugriff verwalten…", stop: "Nicht mehr teilen", ask: "Mach aus den Git-Commits dieser Woche einen einseitigen Bericht mit Diagramm", can: "Agents, die eines erstellen können: ", turnOn: "In der Bibliothek einschalten", manage: "Verwalten", many: "25 Agents können eines erstellen" },
 };
 const LINK = "https://usemagpie.ai/a/abcdefghijklmnop";
 
@@ -62,6 +62,25 @@ function serve(lang, web, got, list, off, artifactWebBase) {
     if (url.pathname === "/api/artifacts/share") { const { id } = req.postDataJSON(); got.shared.push(id); return json({ url: LINK, version: 2 }); }
     if (url.pathname === "/api/artifacts/owner-link") { got.owned.push(req.postDataJSON().id); return json({ url: LINK + "#owner=c0de" }); }
     if (url.pathname === "/api/artifacts/unshare") { got.unshared.push(req.postDataJSON().id); return json({ unshared: true }); }
+    if (url.pathname === "/api/artifacts/share-access") {
+      const b = req.postDataJSON();
+      got.accessOps.push(b);
+      if (b.action === "set") {
+        if (b.access) got.accessState.access = b.access;
+        if (b.defaultRole) got.accessState.defaultRole = b.defaultRole;
+        if (b.inviteEmail) got.accessState.acl.push({ subject: "email:" + b.inviteEmail, label: b.inviteEmail, role: b.inviteRole || "interact" });
+        if (b.remove) got.accessState.acl = got.accessState.acl.filter((x) => x.subject !== b.remove);
+      } else if (b.action === "invite_link") {
+        const lk = { id: "lnk1", role: b.inviteRole || "interact", uses: 0, maxUses: b.maxUses || 1, url: LINK + "#invite=tok1" };
+        got.accessState.links.push(lk);
+        return json(lk);
+      } else if (b.action === "revoke_link") {
+        got.accessState.links = got.accessState.links.filter((x) => x.id !== b.linkId);
+      } else if (b.action === "decide") {
+        got.accessState.requests = got.accessState.requests.map((x) => x.id === b.requestId ? { ...x, status: b.decision === "approve" ? "approved" : "denied" } : x);
+      }
+      return json(got.accessState);
+    }
     if (url.pathname === "/api/open") { got.opened.push(req.postDataJSON().url); return json({}); }
     if (url.pathname === "/api/copy") { got.copied.push(req.postDataJSON().text); return json({}); }
     if (url.pathname === "/api/providers") return json({ providers: [], gateway: { running: true } });
@@ -86,7 +105,15 @@ async function openPage(browser, { lang, web, width, items, off = [], agents, ho
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => { if (m.type() === "error" || /scroll not asked for/.test(m.text())) errors.push(m.text()); });
-  const got = { opened: [], copied: [], deleted: [], shared: [], unshared: [], owned: [] };
+  const got = {
+    opened: [], copied: [], deleted: [], shared: [], unshared: [], owned: [], accessOps: [],
+    accessState: {
+      access: "anyone", defaultRole: "interact",
+      acl: [{ subject: "email:ada@example.com", label: "ada@example.com", role: "comment" }],
+      links: [],
+      requests: [{ id: "req1", visitor: "v1", name: "Bob", note: "Please let me in", status: "pending" }],
+    },
+  };
   const list = { items: structuredClone(items), agents };
   // in a browser an artifact opens in a new tab, not through /api/open
   await page.exposeFunction("__opened", (u) => { got.opened.push(u); });
@@ -225,6 +252,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await until(() => got.opened.length);
         assert.deepEqual(got.owned, [A], where);
         assert.deepEqual(got.opened, [LINK + "#owner=c0de"], `${where}: opens the owner link`);
+        // manage share access dialog: visibility toggle, email invite, 1-time link create/revoke, approve request
+        await row.locator(".art-more").click();
+        await item(w.manageAccess).click();
+        const adlg = page.locator("dialog.art-access-dlg");
+        await adlg.waitFor();
+        assert.equal(await adlg.locator("select").count(), 0, `${where}: no native <select> in share access dialog`);
+        await adlg.locator(".art-segs button").nth(1).click();
+        await until(() => got.accessState.access === "invited");
+        await adlg.locator("form.art-acc-form input[type=email]").fill("new@example.com");
+        await adlg.locator("form.art-acc-form button[type=submit]").click();
+        await until(() => got.accessState.acl.some((x) => x.label === "new@example.com"));
+        await adlg.locator(".art-dacts button").click();
+        await adlg.waitFor({ state: "detached" });
         await row.locator(".art-more").click();
         await item(w.stop).click();
         await dialog.waitFor();

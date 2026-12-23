@@ -719,6 +719,64 @@ func CreateShareInviteLink(ctx context.Context, id, role string, maxUses int, tt
 	return &out, nil
 }
 
+// DecideShareRequest approves or denies a pending visitor access request on the
+// sharing server.
+func DecideShareRequest(ctx context.Context, id, requestID, decision, role string) error {
+	s, err := Shared(id)
+	if err != nil {
+		return err
+	}
+	if s == nil {
+		return errors.New("it isn't shared")
+	}
+	site := s.site()
+	if site == "" {
+		return errors.New("sharing is off here")
+	}
+	requestID = strings.TrimSpace(requestID)
+	if requestID == "" || strings.ContainsAny(requestID, "/\\?#") {
+		return errors.New("invalid request id")
+	}
+	if decision != "approve" && decision != "deny" {
+		return errors.New("decision must be approve or deny")
+	}
+	reqBody := map[string]any{"decision": decision}
+	if role != "" {
+		reqBody["role"] = role
+	}
+	b, _ := json.Marshal(reqBody)
+	err = gone(shareAsk(ctx, http.MethodPost, site+"/api/shares/"+s.ID+"/requests/"+url.PathEscape(requestID), s, b, "application/json", nil))
+	if errors.Is(err, errShareNotFound) {
+		return ErrSharedGone
+	}
+	return err
+}
+
+// RevokeShareInviteLink deletes an active invite link on the sharing server.
+func RevokeShareInviteLink(ctx context.Context, id, linkID string) error {
+	s, err := Shared(id)
+	if err != nil {
+		return err
+	}
+	if s == nil {
+		return errors.New("it isn't shared")
+	}
+	site := s.site()
+	if site == "" {
+		return errors.New("sharing is off here")
+	}
+	linkID = strings.TrimSpace(linkID)
+	if linkID == "" {
+		return errors.New("link id is required")
+	}
+	b, _ := json.Marshal(map[string]string{"id": linkID})
+	err = gone(shareAsk(ctx, http.MethodDelete, site+"/api/shares/"+s.ID+"/links", s, b, "application/json", nil))
+	if errors.Is(err, errShareNotFound) {
+		return ErrSharedGone
+	}
+	return err
+}
+
 // ImportShared fetches a shared artifact bundle (from usemagpie.ai or a
 // self-hosted share URL) and imports it as a fresh local artifact (Remix).
 func ImportShared(ctx context.Context, shareURL, inviteToken, agent string) (*Artifact, error) {
