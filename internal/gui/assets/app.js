@@ -11583,9 +11583,11 @@ function renderModels(p) {
   const apis = modelAPIs(p);
   const apiNow = (id) => draft.modelPrefs?.[id]?.api ?? p.models.find((m) => m.id === id)?.api ?? "";
   // a model on none of the provider's APIs isn't offered and is dimmed (#2094)
-  // dashed: what the vendor's list serves (Best in family: m.best; Free
-  // only: every free one, uncut)
-  const dashed = () => p.models.filter((m) => !noAPI(m) && (draft.free ? listsFree(m) : !draft.best || m.best)).slice(0, draft.free ? 1e9 : 24).map((m) => m.id);
+  // dashed: what the vendor's list serves, as provider.Exposed does (Best
+  // in family: m.best, 48 of them; Free only: every free one, uncut, as
+  // another magpie's are; else the first 24, but for those magpie found
+  // for Bedrock)
+  const dashed = () => p.models.filter((m) => !noAPI(m) && (draft.free ? listsFree(m) : draft.best ? m.best : !m.found)).slice(0, draft.free || p.preset === "remote-magpie" ? 1e9 : draft.best ? 48 : 24).map((m) => m.id);
   const noAPI = (m) => {
     const set = draft.modelPrefs?.[m.id]?.api;
     if (set === "decide") return false;

@@ -44,7 +44,7 @@ func (p Provider) NeedsAWSReview(model string) bool {
 // (newBedrock), which the account may not have either, is served after
 // what its family had without it, and takes nobody's place.
 func (p Provider) BestOf(avail []catalog.Model) []catalog.Model {
-	found := p.foundBedrock()
+	found := p.FoundOnBedrock()
 	isFound := func(m catalog.Model) bool { return found[p.OwnModelID(m.ID)] }
 	best := catalog.BestInFamily(avail)
 	if len(found) == 0 || !slices.ContainsFunc(best, isFound) {

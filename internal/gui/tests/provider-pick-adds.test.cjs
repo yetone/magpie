@@ -7,8 +7,13 @@
 // 24 they had. Now the 24 stay and it joins them, as the TUI's toggle does,
 // and so does an id added by hand, by Add model or left in the box at Save.
 // A dashed one clicked is still picked alone (#681), and Best in family's
-// newest ones are kept the same way. In every language, Chromium and
-// WebKit, at 1000 and 420.
+// newest ones are kept the same way, all 48 it serves. In every language,
+// Chromium and WebKit, at 1000 and 420.
+//
+// Amazon Bedrock's models found after its preset's (found) aren't served
+// with none picked. With no Messages address the preset's Claude aren't
+// either, and the editor drew the found ones dashed in their place: a click
+// on one picked it alone. They are drawn plain, and a click adds it.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -24,7 +29,19 @@ const first24 = ids.slice(0, 24);
 // Best in family: one of each family
 const best = ids.slice(0, 10);
 
-function relay(chosen, bestOn) {
+// 40 families, past the 24 the vendor's list is cut at
+const best40 = ids.slice(0, 40);
+// Bedrock's 24, half of them Claude with no address to go to, then 10 found
+const claude = first24.slice(0, 12), gpt = first24.slice(12), found = ids.slice(24, 34);
+
+function relay(chosen, bestOn, of) {
+  if (of === "bedrock") {
+    const on = new Set(chosen.length ? chosen : gpt), r = relay(chosen);
+    r.models = r.models.slice(0, 34).map((m) => ({ ...m, on: on.has(m.id), noAPI: claude.includes(m.id), found: found.includes(m.id) }));
+    return r;
+  }
+  if (of === "remote-magpie") return { ...relay(chosen), preset: of, models: ids.map((id) => ({ id, name: id, on: true })) };
+  const best = bestOn === 40 ? best40 : ids.slice(0, 10);
   const on = new Set(chosen.length ? chosen : bestOn ? best : first24);
   return {
     id: "relay", name: "Relay", icon: "generic", host: "relay.example.com", chat: "https://relay.example.com/v1", responses: "", anthropic: "", catalog: "",
@@ -37,7 +54,7 @@ function serve(lang, saves, at) {
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
     const json = (data) => route.fulfill({ json: data });
-    const providers = () => ({ providers: [relay(at.chosen, at.best)], presets: [], excluded: [], gateway: { running: true, window: true }, plugins: [] });
+    const providers = () => ({ providers: [relay(at.chosen, at.best, at.of)], presets: [], excluded: [], gateway: { running: true, window: true }, plugins: [] });
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light" } });
@@ -78,7 +95,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);
         const errors = [], saves = [], at = { chosen: [], best: false };
-        page.on("pageerror", (e) => errors.push(e.message));
+        page.on("pageerror", (e) => { if (!/due to access control checks/.test(e.message)) errors.push(e.message); }); // a reload in WebKit can cut off a fetch (#1350)
         await page.route("**/*", serve(lang, saves, at));
         await page.goto("http://magpie.test/?view=providers");
         const editor = page.locator("#modal:not([hidden]) .editor");
@@ -148,6 +165,31 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await chip(ids[33]).click();
         await save();
         assert.deepEqual(saves.at(-1), [...best, ids[33]]);
+
+        // all of them where the list has more than 24 families
+        await again([], 40);
+        assert.equal(await editor.locator(".mchips .mchip.auto").count(), 40);
+        await chip(ids[50]).click();
+        await save();
+        assert.deepEqual(saves.at(-1), [...best40, ids[50]]);
+
+        // Bedrock with no Messages address: what it serves is dashed, not
+        // those found after them, and one of these clicked joins
+        at.of = "bedrock";
+        await again([], false);
+        assert.deepEqual(await editor.locator(".mchips .mchip.auto").evaluateAll((cs) => cs.map((c) => c.firstChild.textContent).sort()), [...gpt].sort());
+        await chip(found[2]).click();
+        await save();
+        assert.deepEqual(saves.at(-1), [...gpt, found[2]]);
+
+        // another magpie's are all served, however many, and all kept
+        at.of = "remote-magpie";
+        await again([], false);
+        assert.equal(await editor.locator(".mchips .mchip.auto").count(), ids.length);
+        await editor.locator(".mfoot input").fill("my-own-model");
+        await save();
+        assert.deepEqual(saves.at(-1), [...ids, "my-own-model"]);
+        at.of = "";
 
         // Usage only: nothing served, so a click picks just it
         await again([], false);

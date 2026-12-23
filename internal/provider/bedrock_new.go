@@ -373,9 +373,9 @@ func (p Provider) newBedrockOf(got *bedrockKept) []catalog.Model {
 	return ms
 }
 
-// foundBedrock are the ids of the models p lists after its preset's
+// FoundOnBedrock are the ids of the models p lists after its preset's
 // (newBedrock), its own ids.
-func (p Provider) foundBedrock() map[string]bool {
+func (p Provider) FoundOnBedrock() map[string]bool {
 	ms := p.newBedrock(nil)
 	if len(ms) == 0 {
 		return nil
@@ -387,10 +387,10 @@ func (p Provider) foundBedrock() map[string]bool {
 	return out
 }
 
-// withoutFound is avail less the models found for Bedrock (foundBedrock):
+// withoutFound is avail less the models found for Bedrock (FoundOnBedrock):
 // what p served with nothing picked before there were any.
 func (p Provider) withoutFound(avail []catalog.Model) []catalog.Model {
-	found := p.foundBedrock()
+	found := p.FoundOnBedrock()
 	if len(found) == 0 {
 		return avail
 	}
@@ -404,7 +404,7 @@ func (p Provider) withoutFound(avail []catalog.Model) []catalog.Model {
 // what an account is allowed. What magpie chooses by itself is such a one
 // only when there is no other.
 func (p Provider) AWSMayRefuse(model string) bool {
-	return p.NeedsAWSReview(model) || !slices.Contains(p.Models, model) && p.foundBedrock()[p.OwnModelID(model)]
+	return p.NeedsAWSReview(model) || !slices.Contains(p.Models, model) && p.FoundOnBedrock()[p.OwnModelID(model)]
 }
 
 // bedrockAskFor is how long AWS is waited for with its lists: they come
