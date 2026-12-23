@@ -143,13 +143,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await panel.waitForFunction(() => document.querySelector("#pickRow .pii")?.dataset.raw === "dev.one@example.com");
       const row = await panel.evaluate(() => ({ text: document.querySelector("#pickRow").textContent, title: document.querySelector("#pickRow").title }));
       assert.ok(!/dev\.one/.test(row.text + row.title), JSON.stringify(row));
+      // in front, as a person's click is: Chromium draws a page behind
+      // another too seldom for a click there on a slow machine (#3951)
+      await page.bringToFront();
       await btn.click();
       assert.equal((await btn.textContent()).trim(), w.hide);
+      await panel.bringToFront();
       await panel.waitForFunction(() => !document.querySelector("#panelQuota .pii"));
       await panel.waitForFunction(() => !document.querySelector("#pickRow .pii"));
       assert.equal(await panel.locator("#pickRow").textContent(), "GPT-6-Astra via magpie dev.one@example.com");
       assert.ok(await panel.evaluate(() => [...document.querySelectorAll("#panelQuota .pq-user")].some((e) => e.textContent === "李雷")));
       // and back as they were in the window
+      await page.bringToFront();
       assert.equal(await page.locator("#sample").textContent(), "李雷 checked in · Sleeper Lee · ZCode · or an API key · Signed in · 其他 · 他");
       assert.equal(await page.locator("#sample").getAttribute("title"), "WorkBuddy · 138****5678");
       assert.equal(await page.locator(".subscription-account .user", { hasText: "李雷" }).getAttribute("title"), "李雷");

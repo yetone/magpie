@@ -108,7 +108,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await panel.evaluate(() => setPanelTab("usage"));
         await panel.waitForFunction((m) => document.querySelector("#panelQuota")?.innerText.includes(m), MAIL);
 
+        // each page is brought in front before it is used, as a person would:
+        // Chromium draws one behind another too seldom for a click or a
+        // redraw there to end in time on a slow machine (#5109)
         // turned on Routing: Routing hidden, every button on
+        await page.bringToFront();
         await page.locator("#rtMask").click();
         await page.waitForFunction(() => document.querySelector("#sample .pii"));
         await says(page, true, "after Routing's was turned on");
@@ -127,23 +131,29 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await says(page, true, "on Usage");
 
         // live in the other window and the panel
+        await other.bringToFront();
         await other.waitForFunction(() => document.querySelector("#view-providers .pii"));
         assert.ok(!(await provText(other)).includes(MAIL));
         await says(other, true, "in another window");
+        await panel.bringToFront();
         await panel.waitForFunction((m) => !document.querySelector("#panelQuota").innerText.includes(m), MAIL);
 
         // turned off from Providers, in the other window: every page back
+        await other.bringToFront();
         await other.locator("#pvMask").click();
         await other.waitForFunction(() => !document.querySelector(".pii"));
         assert.ok((await provText(other)).includes(MAIL));
         await says(other, false, "after Providers' was turned off");
+        await page.bringToFront();
         await page.waitForFunction(() => !document.querySelector(".pii"));
         await says(page, false, "in the first window, after the other turned it off");
         await page.evaluate(() => show("routing"));
         assert.equal(await page.locator("#sample").textContent(), "Codex as " + MAIL);
+        await panel.bringToFront();
         await panel.waitForFunction((m) => document.querySelector("#panelQuota").innerText.includes(m), MAIL);
 
         // turned on from Usage: Providers hidden again, after a reload too
+        await page.bringToFront();
         await page.evaluate(() => show("usage"));
         await page.locator("#usageMask").click();
         await page.waitForFunction(() => document.querySelector("#view-usage .pii"));
