@@ -2,7 +2,8 @@
 // window's sidebar keeps no bar beside its pages, and a thin one is laid
 // over the box while it scrolls and fades once it stops. The edge with more
 // past it fades out too (more-above, more-below), so a row cut at the
-// foot's line reads as the list going on. Imported by app.js once the
+// foot's line reads as the list going on. Pulled past an end, the thumb is
+// squeezed against it by as much, as a Mac's is. Imported by app.js once the
 // sidebar is set up; moved out of app.js to keep the core's budget.
 const side = $("#side");
 if (side) for (const box of side.querySelectorAll(".side-scroll, .side-foot")) {
@@ -28,8 +29,11 @@ if (side) for (const box of side.querySelectorAll(".side-scroll, .side-foot")) {
     if (bar.hidden) return;
     bar.style.top = box.offsetTop + "px";
     bar.style.height = ch + "px";
-    const h = Math.max(24, Math.round(ch * ch / sh));
-    const y = Math.round((ch - h) * at / (sh - ch));
+    // WebKit says how far the box is pulled past an end (scrollTop under 0
+    // or over its most)
+    const max = sh - ch, held = Math.min(max, Math.max(0, at));
+    const h = Math.max(8, Math.max(24, Math.round(ch * ch / sh)) - Math.round(Math.abs(at - held)));
+    const y = Math.round((ch - h) * held / max);
     thumb.style.height = h + "px";
     thumb.style.transform = `translateY(${y}px)`;
   };

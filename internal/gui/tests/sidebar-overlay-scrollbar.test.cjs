@@ -2,7 +2,9 @@
 // A short window's sidebar (sidebars.js): its pages run longer than the
 // window, and no bar stands beside them at rest. A thin one is laid over
 // their edge while they scroll and fades once they stop, as a Mac's overlay
-// scroll bar does, and it can be dragged (xybio on Discord).
+// scroll bar does, and it can be dragged (xybio on Discord). Pulled past an
+// end, as the Mac app's WebKit lets it be, the thumb is squeezed against
+// that end by as much (chen on Discord).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -110,6 +112,49 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await context.close();
       });
     }
+
+    await t.test("pulled past an end, the thumb is squeezed against it", async () => {
+      const context = await browser.newContext({ viewport: { width: 1100, height: 320 }, reducedMotion: "reduce" });
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      await page.addInitScript(() => { try { localStorage.setItem("magpie.navLayout", "side"); } catch {} });
+      await page.route("**/*", serve("en"));
+      await page.goto("http://magpie.test/");
+      await page.waitForSelector("#nav button.on");
+      await frame(page);
+      // Neither engine here pulls a box past its end, so scrollTop says what
+      // the Mac app's does meanwhile. The foot is laid from its end, where
+      // its scrollTop is 0.
+      const pulled = await page.evaluate(() => [".side-scroll", ".side-foot"].flatMap((sel, i) => {
+        const box = document.querySelector("#side " + sel), foot = getComputedStyle(box).flexDirection === "column-reverse";
+        if (foot) { // held short, with more than it holds
+          box.style.maxHeight = "100px";
+          box.append(Object.assign(document.createElement("div"), { style: "height: 200px; order: 3" }));
+        }
+        const thumb = document.querySelectorAll("#side .side-bar")[i].firstElementChild, max = box.scrollHeight - box.clientHeight;
+        const look = (at) => {
+          Object.defineProperty(box, "scrollTop", { get: () => foot ? at - max : at, configurable: true });
+          box.dispatchEvent(new Event("scroll"));
+          const t = thumb.getBoundingClientRect(), b = thumb.parentElement.getBoundingClientRect();
+          return { h: t.height, above: Math.round(t.top - b.top), below: Math.round(b.bottom - t.bottom) };
+        };
+        const r = { sel, foot, max, rest: look(0), end: look(max), top: look(-10), past: look(max + 10), far: look(-500), back: look(max / 2) };
+        delete box.scrollTop;
+        return r;
+      }));
+      assert.deepEqual(pulled.map((p) => p.foot), [false, true]);
+      for (const p of pulled) {
+        const said = JSON.stringify(p);
+        assert.ok(p.max > 0 && p.rest.h >= 24, said);
+        assert.equal(p.end.h, p.rest.h, said);
+        assert.deepEqual([p.top.h, p.top.above], [p.rest.h - 10, 0], "past the top: " + said);
+        assert.deepEqual([p.past.h, p.past.below], [p.rest.h - 10, 0], "past the end: " + said);
+        assert.deepEqual([p.far.h, p.far.above], [8, 0], "pulled far, some of it is left: " + said);
+        assert.equal(p.back.h, p.rest.h, "let go, it has its length again: " + said);
+      }
+      await context.close();
+    });
 
     await t.test("a tall window's sidebar has no bar at all", async () => {
       const context = await browser.newContext({ viewport: { width: 1100, height: 1000 }, reducedMotion: "reduce" });
