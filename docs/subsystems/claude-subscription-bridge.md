@@ -516,8 +516,11 @@ talks to it as it talks to `-p`: stream-json in and out. The helper:
   the oldest Claude Code it was measured on (`textRuleFrom`); an older
   one, one in WSL and one of unknown version have all of `callerWords`.
   The interactive mode can't have the rule, which would refuse the images
-  it pastes as files. A new place that tells Claude Code a caller's words
-  passes them through `run.words` (`TestClaudeRunToldTextOnly`);
+  it pastes as files. Claude Code's "ultracode" keyword is off in every
+  run's settings (`claudeRunSettings`): the interactive mode added a line
+  to a message with the word. A new place that tells Claude Code a
+  caller's words passes them through `run.words`
+  (`TestClaudeRunToldTextOnly`);
 - types a message's words in parts (`parts`, `typeText`), each a
   bracketed paste Claude Code takes as typed: at most 780 UTF-16 units (a
   tab counts four), two line breaks and 1000 bytes with its marks. Claude

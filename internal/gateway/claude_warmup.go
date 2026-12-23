@@ -730,8 +730,10 @@ func withAnthropicModels(settings string) string {
 // shown as a summary. -p has --thinking-display, but the interactive mode
 // (interactiveArgs drops that flag) shows none unless showThinkingSummaries
 // is on, so a client saw no thinking at all (DIYgod on X, #5379). It costs
-// no quota.
-var claudeRunSettings = withAnthropicModels(`{"disableDeepLinkRegistration":"disable","showThinkingSummaries":true}`)
+// no quota. The "ultracode" keyword is off: with it on, the interactive mode
+// adds a line to a user's message that has the word, and the message here is
+// the caller's.
+var claudeRunSettings = withAnthropicModels(`{"disableDeepLinkRegistration":"disable","showThinkingSummaries":true,"workflowKeywordTriggerEnabled":false}`)
 
 // claudeFastRunSettings are claudeRunSettings for a run in Claude Code's
 // fast mode: its fastMode setting, which -p takes from --settings as the
@@ -739,7 +741,7 @@ var claudeRunSettings = withAnthropicModels(`{"disableDeepLinkRegistration":"dis
 // then sends its model requests with speed "fast" and the
 // fast-mode-2026-02-01 beta itself, on the models it has fast mode on
 // (2.1.355: Opus 5, Opus 5.5 and Fable 5.2).
-var claudeFastRunSettings = withAnthropicModels(`{"disableDeepLinkRegistration":"disable","showThinkingSummaries":true,"fastMode":true}`)
+var claudeFastRunSettings = withAnthropicModels(`{"disableDeepLinkRegistration":"disable","showThinkingSummaries":true,"workflowKeywordTriggerEnabled":false,"fastMode":true}`)
 
 func claudeUsageArgs() []string {
 	return []string{"-p", "/usage", "--output-format", "json",

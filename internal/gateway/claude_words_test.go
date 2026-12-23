@@ -372,4 +372,9 @@ func TestTextOnlyRule(t *testing.T) {
 	if strings.Contains(claudeRunSettings, "permissions") {
 		t.Error("the interactive mode is started with these settings: its images are pasted as files")
 	}
+	for _, set := range []string{claudeRunSettings, claudeFastRunSettings} {
+		if !strings.Contains(set, `"workflowKeywordTriggerEnabled":false`) {
+			t.Errorf("%s: a word of the caller's adds a line to their message", set)
+		}
+	}
 }
