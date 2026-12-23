@@ -1529,6 +1529,12 @@ those lines are (`chunks.lo`, `chunks.hi`). A part's words are all in one
 row, so a search asks for rows that hold every term and reads their lines
 alone (`searchLines`); another session, or a file shorter than the index
 read or moved since, is read whole with `SearchSession`.
+A Claude Code line is read in one pass (`ccSaidLineOf`), for the index, a
+search and an opened transcript alike: a tool's second copy of its answer
+(`toolUseResult`), a picture's base64 and the message of a line that is
+neither the user's nor the model's are passed over and copied nowhere, and a
+line it isn't sure of (a member twice, in other letters, of another kind) is
+left to encoding/json (`TestClaudeLineAsBefore`).
 After 6 s of reading (`saidReadMost`) a search with a hit gives what it has,
 in the middle of a session too; one with none yet reads the session it is at
 to its end or first hit.

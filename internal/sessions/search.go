@@ -159,10 +159,16 @@ func urlUnescaped(text string) (string, bool) {
 		return 0, false
 	}
 	var b strings.Builder
-	changed := false
+	var room [32]byte
+	done := 0 // text up to here is in b
 	for i := 0; i < len(text); {
+		at := strings.IndexByte(text[i:], '%')
+		if at < 0 {
+			break
+		}
+		i += at
 		// a run is undone together, as one character's bytes are
-		j, run := i, []byte(nil)
+		j, run := i, room[:0]
 		for j+2 < len(text) && text[j] == '%' {
 			h, ok1 := hex(text[j+1])
 			l, ok2 := hex(text[j+2])
@@ -172,22 +178,20 @@ func urlUnescaped(text string) (string, bool) {
 			run = append(run, h<<4|l)
 			j += 3
 		}
-		switch {
-		case len(run) > 0 && utf8.Valid(run):
+		if len(run) > 0 && utf8.Valid(run) {
+			if done == 0 {
+				b.Grow(len(text)) // no text is longer for it
+			}
+			b.WriteString(text[done:i])
 			b.Write(run)
-			changed = true
-			i = j
-		case len(run) > 0:
-			b.WriteString(text[i:j])
-			i = j
-		default:
-			b.WriteByte(text[i])
-			i++
+			done = j
 		}
+		i = max(j, i+1)
 	}
-	if !changed {
+	if done == 0 {
 		return text, false
 	}
+	b.WriteString(text[done:])
 	return b.String(), true
 }
 

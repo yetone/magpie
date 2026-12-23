@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"path/filepath"
 	"reflect"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
 // saidRunsWas and saidWordsWas are how the index took a text's words before
@@ -108,6 +110,112 @@ func TestSaidWordsMakeNothing(t *testing.T) {
 	}
 	if words == 0 {
 		t.Fatal("no words")
+	}
+}
+
+// urlUnescapedWas is urlUnescaped as it was, a byte at a time.
+func urlUnescapedWas(text string) (string, bool) {
+	hex := func(c byte) (byte, bool) {
+		switch {
+		case '0' <= c && c <= '9':
+			return c - '0', true
+		case 'a' <= c && c <= 'f':
+			return c - 'a' + 10, true
+		case 'A' <= c && c <= 'F':
+			return c - 'A' + 10, true
+		}
+		return 0, false
+	}
+	var b []byte
+	changed := false
+	for i := 0; i < len(text); {
+		j, run := i, []byte(nil)
+		for j+2 < len(text) && text[j] == '%' {
+			h, ok1 := hex(text[j+1])
+			l, ok2 := hex(text[j+2])
+			if !ok1 || !ok2 {
+				break
+			}
+			run = append(run, h<<4|l)
+			j += 3
+		}
+		switch {
+		case len(run) > 0 && utf8.Valid(run):
+			b, changed, i = append(b, run...), true, j
+		case len(run) > 0:
+			b, i = append(b, text[i:j]...), j
+		default:
+			b, i = append(b, text[i]), i+1
+		}
+	}
+	if !changed {
+		return text, false
+	}
+	return string(b), true
+}
+
+// TestSaidUnescapedAsBefore: escapes are undone as they were, and the words
+// of the pieces that have one, with those of the text as written, are the
+// words the whole of it undone added.
+func TestSaidUnescapedAsBefore(t *testing.T) {
+	all := func(texts ...string) map[string]bool {
+		set := map[string]bool{}
+		for _, text := range texts {
+			for _, w := range saidWordList(text) {
+				set[w] = true
+			}
+		}
+		return set
+	}
+	undone, whole := 0, 0
+	same := func(text string) {
+		t.Helper()
+		want, escaped := urlUnescapedWas(text)
+		if got, ok := urlUnescaped(text); got != want || ok != escaped {
+			t.Fatalf("%q: undone %q (%v), want %q (%v)", text, got, ok, want, escaped)
+		}
+		pieces := []string{text}
+		saidUnescaped(text, func(plain string) {
+			pieces = append(pieces, plain)
+			undone += len(plain)
+		})
+		if escaped {
+			whole += len(want)
+		}
+		if got, want := all(pieces...), all(text, want); !maps.Equal(got, want) {
+			t.Fatalf("%q: words %v, want %v", text, got, want)
+		}
+	}
+	for _, text := range []string{"", "%", "%2", "%2F", "%%2F", "a%2", "%2F%", "%C3", "%C3%A9", "%C3x%A9", "%ff%2F", "%E4%BD%A0 %E4", "a%20b c", "caf%C3%A9 au lait", "x%0Ay"} {
+		same(text)
+	}
+	r := rand.New(rand.NewPCG(2278, 4))
+	parts := []string{"a", "Z9", " ", " ", "\n", "\t", "%", "%2F", "%20", "%e4%bd%a0", "%e4", "%bd%a0", "%C3%A9", "%4", "2", "F", "%25", "世", "\u00a0", "\u3000", "\xe4", "\xbd\xa0", "_", "."}
+	for range 40000 {
+		var b strings.Builder
+		for range r.IntN(24) {
+			b.WriteString(parts[r.IntN(len(parts))])
+		}
+		same(b.String())
+	}
+	link := strings.Repeat("lorem ipsum ", 5000) + "https%3A%2F%2Fapi.example.com " + strings.Repeat("dolor sit ", 5000)
+	undone, whole = 0, 0
+	same(link)
+	if undone == 0 || undone > whole/100 {
+		t.Errorf("%d bytes undone of %d for one link", undone, whole)
+	}
+}
+
+// TestSaidUnescapedOnce: undoing a text's escapes makes one copy of it, and
+// none when there is nothing to undo.
+func TestSaidUnescapedOnce(t *testing.T) {
+	if raceOn {
+		t.Skip("the race detector allocates of its own")
+	}
+	for text, want := range map[string]float64{strings.Repeat("a%2Fb%E4%BD%A0", 2000): 1, strings.Repeat("50% off, %C3 ", 2000): 0} {
+		if n := testing.AllocsPerRun(20, func() { urlUnescaped(text) }); n != want {
+			t.Errorf("%.20q…: %.0f objects made, want %.0f", text, n, want)
+		}
 	}
 }
 

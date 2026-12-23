@@ -198,10 +198,30 @@ func (s *saidWordSet) text(p Part) {
 	saidWords(p.Text, s.put)
 	// and with its URL escapes undone: %2Fapi.example.com is
 	// "2fapi" as written, and api.example.com found it not
-	if plain, escaped := urlUnescaped(p.Text); escaped {
-		saidWords(plain, s.put)
-	}
+	saidUnescaped(p.Text, func(plain string) { saidWords(plain, s.put) })
 	if len(s.words) >= saidChunk {
 		s.cut()
+	}
+}
+
+// saidUnescaped hands each what lies between two spaces of text and has a
+// URL escape, with it undone (urlUnescaped). A space ends a word, so with the
+// words of text as written these are all that undoing the whole of it would
+// say; a long answer with one link in it was copied and read again for it.
+func saidUnescaped(text string, each func(plain string)) {
+	const spaces = " \t\r\n"
+	for {
+		at := strings.IndexByte(text, '%')
+		if at < 0 {
+			return
+		}
+		lo, hi := strings.LastIndexAny(text[:at], spaces)+1, len(text)
+		if n := strings.IndexAny(text[at:], spaces); n >= 0 {
+			hi = at + n
+		}
+		if plain, escaped := urlUnescaped(text[lo:hi]); escaped {
+			each(plain)
+		}
+		text = text[hi:]
 	}
 }

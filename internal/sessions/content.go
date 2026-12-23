@@ -142,15 +142,6 @@ func FindCall(session string, from, to, at time.Time) (Call, bool) {
 
 // ---- Claude Code
 
-type ccBlock struct {
-	Type     string          `json:"type"`
-	Text     string          `json:"text"`
-	Thinking string          `json:"thinking"`
-	Name     string          `json:"name"`
-	Input    json.RawMessage `json:"input"`
-	Content  json.RawMessage `json:"content"`
-}
-
 // claudeContent reads the lines from where the call was asked to where it ended:
 // the user lines — a prompt, a tool's result — are what it was given, and the
 // lines of its own message what it said. add is told each part, and says
@@ -173,25 +164,8 @@ func claudeContentOf(c Call, keep func([]byte) bool, at lineAt, add func(input b
 		if keep != nil && !keep(b) {
 			return true
 		}
-		user := bytes.Contains(b, ccUserLine)
-		asst := bytes.Contains(b, ccAssistant)
-		if !user && !asst {
-			return true
-		}
-		var l struct {
-			Type         string          `json:"type"`
-			IsMeta       bool            `json:"isMeta"`
-			Entrypoint   string          `json:"entrypoint"`
-			TurnOrigin   string          `json:"turnOrigin"`
-			PromptSource string          `json:"promptSource"`
-			Origin       json.RawMessage `json:"origin"`
-			Message      struct {
-				ID      string          `json:"id"`
-				Model   string          `json:"model"`
-				Content json.RawMessage `json:"content"`
-			} `json:"message"`
-		}
-		if json.Unmarshal(b, &l) != nil {
+		l, ok := ccSaidLineOf(b)
+		if !ok {
 			return true
 		}
 		if at != nil {
@@ -200,21 +174,23 @@ func claudeContentOf(c Call, keep func([]byte) bool, at lineAt, add func(input b
 		more := true
 		switch {
 		case l.Type == "user" && !l.IsMeta:
-			by := ccBy(l.Entrypoint, l.TurnOrigin, l.PromptSource, ccOriginKind(l.Origin))
-			for _, p := range claudeParts(l.Message.Content, "user") {
+			by := ccBy(l.Entrypoint, l.TurnOrigin, l.PromptSource, l.Origin)
+			for _, said := range l.Said {
+				p := said.part("user")
 				if p.Role == "user" {
 					p.By = by
 				}
 				more = add(true, p) && more
 			}
-		case l.Type == "assistant" && (c.Msg == "" || l.Message.ID == c.Msg):
+		case l.Type == "assistant" && (c.Msg == "" || l.ID == c.Msg):
 			// "<synthetic>" is Claude Code's own line (an error, a refusal
 			// it says), which no model wrote
-			model := l.Message.Model
+			model := l.Model
 			if model == "<synthetic>" {
 				model = ""
 			}
-			for _, p := range claudeParts(l.Message.Content, "assistant") {
+			for _, said := range l.Said {
+				p := said.part("assistant")
 				if p.Role == "assistant" {
 					p.Model = model
 				}
@@ -226,32 +202,17 @@ func claudeContentOf(c Call, keep func([]byte) bool, at lineAt, add func(input b
 	return err
 }
 
-// claudeParts are the parts of a message's content, which is words, or blocks.
-func claudeParts(raw json.RawMessage, role string) []Part {
-	var text string
-	if json.Unmarshal(raw, &text) == nil {
-		return []Part{textPart(role, text)}
+// part is the block as a part of a message of role's.
+func (s ccSaid) part(role string) Part {
+	switch s.Kind {
+	case "text":
+		return textPart(role, s.Text)
+	case "tool_result":
+		return Part{Role: "tool", Kind: s.Kind, Text: s.Text}
+	case "image":
+		return Part{Role: role, Kind: s.Kind, Text: "[image]"}
 	}
-	var blocks []ccBlock
-	if json.Unmarshal(raw, &blocks) != nil {
-		return nil
-	}
-	var parts []Part
-	for _, b := range blocks {
-		switch b.Type {
-		case "text":
-			parts = append(parts, textPart(role, b.Text))
-		case "thinking":
-			parts = append(parts, Part{Role: role, Kind: "thinking", Text: b.Thinking})
-		case "tool_use":
-			parts = append(parts, Part{Role: role, Kind: "tool_use", Name: b.Name, Text: pretty(b.Input)})
-		case "tool_result":
-			parts = append(parts, Part{Role: "tool", Kind: "tool_result", Text: resultText(b.Content)})
-		case "image":
-			parts = append(parts, Part{Role: role, Kind: "image", Text: "[image]"})
-		}
-	}
-	return parts
+	return Part{Role: role, Kind: s.Kind, Name: s.Name, Text: s.Text}
 }
 
 // textPart is words said, or, of what the agent put in itself (a reminder, a
