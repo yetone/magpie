@@ -390,11 +390,28 @@ func OpenAIDeciders() []OpenAIDecisionRef {
 // (/decisions after it): the Decisions URL the user set (#5749), else
 // OpenAIBase, where it was asked before there was one. A signed-in
 // account, a plugin, Azure, a remote magpie and Vertex keep their own.
+// The gateway's /v1/decisions, a routing rule's classifier (DecideURL) and
+// the editor's Test all ask here, OpenAI's bare host under its /v1
+// (underV1): the classifier and Test asked https://api.openai.com/v1/decisions
+// while /v1/decisions went to https://api.openai.com/decisions, a 404.
 func (p Provider) DecisionsBase() string {
+	base := p.OpenAIBase()
 	if p.Decisions != "" && p.decisionsOwn() {
-		return p.Decisions
+		base = p.Decisions
 	}
-	return p.OpenAIBase()
+	if openaiDecides(base) {
+		return underV1(base)
+	}
+	return base
+}
+
+// underV1 is base with the /v1 its API is under, when it was given as the
+// bare host.
+func underV1(base string) string {
+	if u, err := url.Parse(base); err == nil && strings.Trim(u.Path, "/") == "" {
+		return strings.TrimRight(base, "/") + "/v1"
+	}
+	return base
 }
 
 // decisionsOwn reports whether p is a provider a Decisions URL of its own
@@ -1122,21 +1139,13 @@ func (p Provider) DecideURL(ctx context.Context) (string, error) {
 	case ViaOpenAI:
 		if p.decidesAtDecisions() {
 			// the user's Decisions URL, as /v1/decisions asks it
-			return p.Decisions + "/decisions", nil
+			return p.DecisionsBase() + "/decisions", nil
 		}
 		// OpenAI's API is under /v1; a base given as the bare host is too
-		base := strings.TrimSuffix(strings.TrimRight(p.Decide, "/"), "/decisions")
-		if u, err := url.Parse(base); err == nil && strings.Trim(u.Path, "/") == "" {
-			base = strings.TrimRight(base, "/") + "/v1"
-		}
-		return base + "/decisions", nil
+		return underV1(strings.TrimSuffix(strings.TrimRight(p.Decide, "/"), "/decisions")) + "/decisions", nil
 	case ViaPerplexity, ViaNVIDIA:
 		// both under /v1, a base given as the bare host too
-		base := strings.TrimSuffix(strings.TrimRight(p.Decide, "/"), "/decisions")
-		if u, err := url.Parse(base); err == nil && strings.Trim(u.Path, "/") == "" {
-			base = strings.TrimRight(base, "/") + "/v1"
-		}
-		return base + "/decisions", nil
+		return underV1(strings.TrimSuffix(strings.TrimRight(p.Decide, "/"), "/decisions")) + "/decisions", nil
 	}
 	// a base given as the endpoint itself (a vendor's …/v1/decisions,
 	// leon38998 on Discord: Perplexity's was asked at

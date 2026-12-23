@@ -553,7 +553,9 @@ decisions. `normalize` gives it a scheme and drops a pasted `/decisions`
 `systemOneByDecisions` ask there (`serveRetrieval`), `canDecide` takes a
 key that has one whatever its Chat host, and `OpenAIDecider` gives a
 routing classifier it as its `Decide` (`DecideVia` `ViaOpenAI`, `DecideURL`
-the base + `/decisions`, with no `/v1` added). Empty, the default and every
+the base + `/decisions`; `/v1` is added only to OpenAI's bare host,
+`underV1`, for the classifier, Test and `/v1/decisions` alike,
+`TestDecisionsOpenAIBareHost`). Empty, the default and every
 provider saved before it, nothing changes: no preset fills it, so a Chat
 URL moved to a relay never leaves the key's decisions at OpenAI's host.
 The editor shows it under Advanced (`decisionsurl.js`) for an OpenAI key's
