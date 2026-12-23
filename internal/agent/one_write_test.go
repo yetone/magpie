@@ -30,7 +30,6 @@ var severalWrites = []string{
 	"gemini",
 	"hermes",
 	"mimocode",
-	"minimax-code",
 	"morph",
 	"mothx",
 	"nanobot",
