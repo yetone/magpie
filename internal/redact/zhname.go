@@ -2,10 +2,12 @@ package redact
 
 import (
 	_ "embed"
+	"encoding/binary"
 	"strings"
 	"sync"
 	"unicode"
 	"unicode/utf8"
+	"unsafe"
 )
 
 // The model misses many Chinese names: 张伟 in "写封信给张伟，他住在…",
@@ -497,10 +499,22 @@ func zhTrim(s string, a, b int) (int, int) {
 }
 
 func hasHan(s string) bool {
-	for _, r := range s {
+	b := unsafe.Slice(unsafe.StringData(s), len(s))
+	for i := 0; i < len(s); {
+		if s[i] < utf8.RuneSelf {
+			// eight at a time where they are all ASCII
+			if i+8 <= len(b) && binary.LittleEndian.Uint64(b[i:])&highBits == 0 {
+				i += 8
+			} else {
+				i++
+			}
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
 		if r >= 0x3400 && unicode.Is(unicode.Han, r) {
 			return true
 		}
+		i += size
 	}
 	return false
 }

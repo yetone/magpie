@@ -275,13 +275,7 @@ func unquoteJSONString(raw []byte) (string, bool) {
 	buf := make([]byte, 0, len(s))
 	for r := 0; r < len(s); {
 		start := r
-		for r < len(s) {
-			c := s[r]
-			if c == '\\' || c == '"' || c < ' ' || c >= utf8.RuneSelf {
-				break
-			}
-			r++
-		}
+		r = plainTo(s, r)
 		if r > start {
 			buf = append(buf, s[start:r]...)
 			if r >= len(s) {
@@ -1477,16 +1471,14 @@ func withEdits(b []byte, edits []strEdit) []byte {
 // jsonEscapedLen is how long writeJSONEscaped writes s.
 func jsonEscapedLen(s string) int {
 	n := len(s)
-	for i := 0; i < len(s); {
-		c := s[i]
-		if c < utf8.RuneSelf {
-			if c < 0x20 || c == '\\' || c == '"' {
-				switch c {
-				case '\\', '"', '\b', '\f', '\n', '\r', '\t':
-					n++
-				default:
-					n += 5 // \u00XX
-				}
+	b := unsafe.Slice(unsafe.StringData(s), len(s))
+	for i := plainTo(b, 0); i < len(s); i = plainTo(b, i) {
+		if c := s[i]; c < utf8.RuneSelf {
+			switch c {
+			case '\\', '"', '\b', '\f', '\n', '\r', '\t':
+				n++
+			default:
+				n += 5 // \u00XX
 			}
 			i++
 			continue
@@ -1796,12 +1788,9 @@ func (w *walker) value(i int, path, key string) (int, bool) {
 func writeJSONEscaped(b *bytes.Buffer, s string) {
 	const hex = "0123456789abcdef"
 	start := 0
-	for i := 0; i < len(s); {
+	sb := unsafe.Slice(unsafe.StringData(s), len(s))
+	for i := plainTo(sb, 0); i < len(s); i = plainTo(sb, i) {
 		if c := s[i]; c < utf8.RuneSelf {
-			if c >= 0x20 && c != '\\' && c != '"' {
-				i++
-				continue
-			}
 			b.WriteString(s[start:i])
 			switch c {
 			case '\\', '"':
@@ -1892,6 +1881,8 @@ func namedSecret(key, s string) bool {
 // Anthropic answers 400 "Invalid `signature` in `thinking` block".
 func MaskJSON(body []byte, o Options) ([]byte, int) {
 	o.sent = true
+	o.keys = takeKeys()
+	defer giveKeys(o.keys)
 	signed, args, defs := scan(body)
 	ri := buildRootIndex(signed, args, defs)
 	masked := func(flags uint8, key, s string) bool {
@@ -2023,7 +2014,7 @@ func MaskJSON(body []byte, o Options) ([]byte, int) {
 // vendor wrote of its own can be one masked in another conversation
 // (13800138000 is in many).
 func maskSigned(s string, remask *remasker, curKey []byte, o Options) (string, int) {
-	ko := Options{Secrets: o.Secrets, Route: o.Route}
+	ko := Options{Secrets: o.Secrets, Route: o.Route, keys: o.keys}
 	known, judged := sentPeek(sentSigned, s, ko)
 	if !judged && len(s) >= minKnown {
 		if _, before := sentPeek(sentSignedAsBefore, s, ko); before || asSentBefore(s, remask, ko) {

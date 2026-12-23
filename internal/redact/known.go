@@ -1,10 +1,6 @@
 package redact
 
 import (
-	"bytes"
-	"crypto/hmac"
-	"crypto/sha256"
-	"hash"
 	"maps"
 	"math"
 	"slices"
@@ -12,7 +8,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"unsafe"
 )
 
 // A value masked once is masked again wherever it is in a request, as it
@@ -822,16 +817,6 @@ func sentSpansOf(pl []sentPlace) []span {
 	return sp
 }
 
-// sentSpans is find()'s spans (modelSpans or knownSpans, as what says) for
-// text going to a vendor: the same as the first time s was masked on
-// o.Route under what o covers.
-type pooledHMAC struct {
-	h   hash.Hash
-	key []byte
-}
-
-var sentHMACPool sync.Pool
-
 // appendSentHeaderV2 is the header previous versions hashed. A text
 // remembered by them stays reachable while this build adds no rule packs
 // to what it masks.
@@ -967,16 +952,15 @@ func sentKnownStored(sp []span) []span {
 
 // restoreSentKnown turns a cached known value's stored finder back into
 // its knownSource, so subsequent texts keep the same switch, including
-// after a restart or when plugins share a label.
+// after a restart or when plugins share a label. It changes sp, which is
+// the caller's own (sentSpansOf).
 func restoreSentKnown(s string, o Options, sp []span) []span {
 	if len(sp) == 0 {
 		return sp
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	out := make([]span, len(sp))
 	for i, f := range sp {
-		out[i] = f
 		if f.start < 0 || f.end > len(s) || f.start > f.end {
 			continue
 		}
@@ -984,7 +968,7 @@ func restoreSentKnown(s string, o Options, sp []span) []span {
 		if f.by == ByKnown {
 			if f.cat != "" || o.unsourcedPluginKind(f.kind) {
 				addKnownSourceLocked(v, knownSource{kind: f.kind, cat: f.cat, by: knownByPlugin, score: f.score})
-				out[i].origin = knownByPlugin
+				sp[i].origin = knownByPlugin
 			}
 			continue
 		}
@@ -993,32 +977,21 @@ func restoreSentKnown(s string, o Options, sp []span) []span {
 			continue
 		}
 		addKnownSourceLocked(v, knownSource{kind: f.kind, cat: f.cat, by: by, score: f.score})
-		out[i].by = ByKnown
-		out[i].origin = by
+		sp[i].by = ByKnown
+		sp[i].origin = by
 	}
-	return out
+	return sp
 }
 
+// sentKeyFor is s's key in sentMemo, by what is remembered of it and what
+// o masks. The keys are kept on disk: what they are made of never changes.
 func sentKeyFor(curKey []byte, s string, what byte, o Options, legacy bool) sentKey {
-	ph, _ := sentHMACPool.Get().(*pooledHMAC)
-	if ph == nil || !bytes.Equal(ph.key, curKey) {
-		ph = &pooledHMAC{h: hmac.New(sha256.New, curKey), key: bytes.Clone(curKey)}
-	} else {
-		ph.h.Reset()
+	k := o.keys
+	if k == nil {
+		k = takeKeys()
+		defer giveKeys(k)
 	}
-	var hdr [256]byte
-	if legacy {
-		ph.h.Write(appendSentHeaderV2(hdr[:0], what, o))
-	} else {
-		ph.h.Write(appendSentHeader(hdr[:0], what, o))
-	}
-	if len(s) > 0 {
-		ph.h.Write(unsafe.Slice(unsafe.StringData(s), len(s)))
-	}
-	var k [32]byte
-	ph.h.Sum(k[:0])
-	sentHMACPool.Put(ph)
-	return sentKey(k[:16])
+	return k.sent(curKey, s, what, &o, legacy)
 }
 
 // sentLegacyHeaderSafe says an entry stored under the previous header may
@@ -1095,6 +1068,9 @@ func sentMark(what byte, s string, o Options) {
 	}
 }
 
+// sentSpans is find()'s spans (modelSpans or knownSpans, as what says) for
+// text going to a vendor: the same as the first time s was masked on
+// o.Route under what o covers.
 func sentSpans(what byte, s string, o Options, find func() []span) []span {
 	knownOnes := what == sentKnown || what == sentSigned
 	if !o.Secrets && !o.Personal || knownOnes && len(s) < minKnown {
