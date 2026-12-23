@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tidwall/jsonc"
+
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/gateway"
@@ -522,4 +524,119 @@ func TestDroidDefaultTickedAgain(t *testing.T) {
 	deepseekServing(t, "pro", "flash")
 	SyncCatalog()
 	droidDefaultHasEntry(t, a, path, "deepseek/pro")
+}
+
+// A settings.json with customModels twice, by hand or by another tool:
+// Droid goes by the last (1.40.0), and magpie went by the first, so what it
+// put there was there for magpie and not for Droid. One list is left, with
+// the user's own from both.
+func TestDroidListsTwice(t *testing.T) {
+	const twice = `{
+  // the first
+  "customModels": [
+    {"model": "kimi-k2", "displayName": "Kimi K2", "id": "custom:kimi", "apiKey": "${OLD}"},
+    {"model": "glm-5", "displayName": "GLM", "baseUrl": "https://glm.example/v1"}, // mine
+    {"model": "deepseek/pro", "id": "custom:magpie/deepseek/pro", "baseUrl": "http://127.0.0.1:1/v1"}
+  ],
+  "sessionDefaultSettings": {"model": "claude-old", "autonomyMode": "low"},
+  "theme": "dark",
+  "customModels": [
+    {"model": "qwen", "displayName": "Qwen"},
+    {"model": "kimi-k2", "displayName": "Kimi K2", "id": "custom:kimi", "apiKey": "${GROQ_API_KEY}"}
+  ],
+  "sessionDefaultSettings": {"model": "claude-opus-4-8", "autonomyMode": "high"}
+}
+`
+	start := func(t *testing.T) (*Agent, string) {
+		_, path := droidHome(t)
+		if err := os.WriteFile(path, []byte(twice), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return droid(os.Getenv("HOME")), path
+	}
+	// once checks the file as Droid reads it, and that nothing is in it
+	// twice
+	once := func(t *testing.T, path, model string, magpies bool) {
+		t.Helper()
+		raw := readFile(path)
+		for _, k := range []string{`"customModels"`, `"sessionDefaultSettings"`, `"theme": "dark"`, "// the first"} {
+			if n := strings.Count(raw, k); n != 1 {
+				t.Errorf("%s is there %d times:\n%s", k, n, raw)
+			}
+		}
+		var f struct {
+			CustomModels           []map[string]any
+			SessionDefaultSettings map[string]any
+		}
+		if err := json.Unmarshal(jsonc.ToJSON([]byte(raw)), &f); err != nil {
+			t.Fatal(err)
+		}
+		if s := f.SessionDefaultSettings; s["model"] != model || s["autonomyMode"] != "high" {
+			t.Errorf("Droid starts on %v, want %s", s, model)
+		}
+		var own []string
+		ours := false
+		for _, m := range f.CustomModels {
+			if id, _ := m["id"].(string); strings.HasPrefix(id, droidID) {
+				ours = ours || id == droidID+"deepseek/pro" && m["baseUrl"] == gatewayV1()
+				continue
+			}
+			key, _ := m["apiKey"].(string)
+			own = append(own, m["model"].(string)+key)
+		}
+		if want := []string{"qwen", "kimi-k2${GROQ_API_KEY}", "glm-5"}; !slices.Equal(own, want) {
+			t.Errorf("the user's own: %v, want %v", own, want)
+		}
+		if ours != magpies {
+			t.Errorf("magpie's entry there: %v, want %v\n%s", ours, magpies, raw)
+		}
+	}
+	t.Run("connected and off", func(t *testing.T) {
+		a, path := start(t)
+		if v := a.Fields[0].Get(); v != "claude-opus-4-8" {
+			t.Errorf("starts on %q", v)
+		}
+		if err := a.Apply("model", "magpie/deepseek/pro"); err != nil {
+			t.Fatal(err)
+		}
+		once(t, path, droidID+"deepseek/pro", true)
+		if d := a.Drift(); d != nil {
+			t.Errorf("drift: %+v", *d)
+		}
+		if err := a.Apply("model", ""); err != nil {
+			t.Fatal(err)
+		}
+		once(t, path, "claude-opus-4-8", false)
+	})
+	t.Run("another of the user's", func(t *testing.T) {
+		a, path := start(t)
+		if err := a.Apply("model", "custom:kimi"); err != nil {
+			t.Fatal(err)
+		}
+		once(t, path, "custom:kimi", false)
+	})
+	t.Run("a second list after connecting", func(t *testing.T) {
+		a, path := droidOn(t)
+		raw := readFile(path)
+		end := strings.LastIndex(raw, "}")
+		at := len(strings.TrimRight(raw[:end], " \r\n"))
+		own := `{"model": "glm-5", "displayName": "GLM"}`
+		if err := os.WriteFile(path, []byte(raw[:at]+",\n  \"customModels\": ["+own+"]\n}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		// Droid has none of magpie's now
+		if d := a.Drift(); d == nil || d.Kind != "unwired" {
+			t.Errorf("drift: %+v", d)
+		}
+		if err := a.Sync(); err != nil {
+			t.Fatal(err)
+		}
+		if d := a.Drift(); d != nil {
+			t.Errorf("drift: %+v", *d)
+		}
+		ms, order, _ := droidFile(t, path)
+		if len(order) < 3 || order[0] != "" || ms[""]["model"] != "glm-5" || order[1] != "custom:Kimi-K2-[Groq]-0" {
+			t.Errorf("the user's own: %v", order)
+		}
+	})
 }

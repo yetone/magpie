@@ -70,6 +70,7 @@ import (
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
@@ -392,6 +393,16 @@ type droidCustom struct {
 	id, name, of string // of: the model asked for
 }
 
+// same reports whether d is c again: the id both name, or, where either has
+// none written, all of it.
+func (c droidCustom) same(d droidCustom) bool {
+	a, b := gjson.ParseBytes(c.raw), gjson.ParseBytes(d.raw)
+	if x, y := a.Get("id").String(), b.Get("id").String(); x != "" && y != "" {
+		return x == y
+	}
+	return reflect.DeepEqual(a.Value(), b.Value())
+}
+
 // droidCustoms reads the custom models of a settings file (key
 // customModels, camelCase) or a legacy config.json (custom_models). A file
 // that isn't there has none; one that can't be read (another program holds
@@ -401,18 +412,33 @@ func droidCustoms(path, key string) ([]droidCustom, error) {
 	if err != nil {
 		return nil, err
 	}
-	return droidCustomsIn(raw, key), nil
+	customs, _ := droidCustomsIn(raw, key)
+	return customs, nil
 }
 
-// droidCustomsIn is droidCustoms of the file's bytes.
-func droidCustomsIn(raw []byte, key string) []droidCustom {
+// droidCustomsIn is droidCustoms of the file's bytes. A file edited by hand
+// can have key twice: droid goes by the last (1.40.0), and before are the
+// ones of those ahead of it.
+func droidCustomsIn(raw []byte, key string) (customs, before []droidCustom) {
+	gjson.ParseBytes(jsonc.ToJSON(raw)).ForEach(func(k, v gjson.Result) bool {
+		if k.String() == key {
+			before = append(before, customs...)
+			customs = droidCustomsOf(v, key)
+		}
+		return true
+	})
+	return customs, before
+}
+
+// droidCustomsOf is one list of custom models, key's.
+func droidCustomsOf(list gjson.Result, key string) []droidCustom {
 	var out []droidCustom
 	seen := map[string]int{}
 	nameKey := "displayName"
 	if key == "custom_models" {
 		nameKey = "model_display_name"
 	}
-	gjson.GetBytes(jsonc.ToJSON(raw), key).ForEach(func(_, v gjson.Result) bool {
+	list.ForEach(func(_, v gjson.Result) bool {
 		c := droidCustom{raw: json.RawMessage(v.Raw), of: v.Get("model").String(), name: v.Get(nameKey).String()}
 		if c.name == "" {
 			c.name = c.of
@@ -427,6 +453,34 @@ func droidCustomsIn(raw []byte, key string) []droidCustom {
 		return true
 	})
 	return out
+}
+
+// droidStart is the model droid starts on as its settings.json has it.
+type droidStart struct {
+	set   bool   // sessionDefaultSettings names one
+	model string // it, or the top-level one droid moves there while none is
+}
+
+// droidStartOf reads droidStart, by the last of a key the file has twice as
+// droid does; made once each time the file changes.
+func droidStartOf(path string) droidStart {
+	s, _ := filememo.Read("droid start", path, func(b []byte) (droidStart, error) {
+		var top, sd gjson.Result
+		gjson.ParseBytes(jsonc.ToJSON(edit.TrimBOM(b))).ForEach(func(k, v gjson.Result) bool {
+			switch k.String() {
+			case "model":
+				top = v
+			case "sessionDefaultSettings":
+				sd = v.Get("model")
+			}
+			return true
+		})
+		if sd.Exists() {
+			return droidStart{true, strings.Clone(sd.String())}, nil
+		}
+		return droidStart{false, strings.Clone(top.String())}, nil
+	})
+	return s
 }
 
 func droid(home string) *Agent { return droidIn(here(home)) }
@@ -448,13 +502,7 @@ func droidIn(at place) *Agent {
 	keyWrote := "droid:" + path + ":wrote"
 	// raw is the model droid starts on as written: sessionDefaultSettings'
 	// or, while that is unset, the top-level one it moves there
-	raw := func() string {
-		if v, ok := edit.GetJSON(path, droidModel); ok {
-			return v
-		}
-		v, _ := edit.GetJSON(path, "model")
-		return v
-	}
+	raw := func() string { return droidStartOf(path).model }
 	// get spells magpie's custom models as the catalog does
 	get := func() string {
 		v := raw()
@@ -477,7 +525,9 @@ func droidIn(at place) *Agent {
 			// unread, the user's own would be written away
 			return errors.New(unread("Droid", path, err))
 		}
-		customs := droidCustomsIn(raw, droidModels)
+		customs, before := droidCustomsIn(raw, droidModels)
+		// one of each is left, the one droid reads
+		raw = edit.DropRepeated(raw, droidModels, "sessionDefaultSettings")
 		var set []edit.KV
 		var del []string
 		if starts != nil && *starts != "" {
@@ -495,6 +545,19 @@ func droidIn(at place) *Agent {
 				continue
 			}
 			ms = append(ms, c.raw)
+		}
+		// the user's own in a list before the one droid reads come after
+		// its own, whose ids can go by their place, each once
+		for _, c := range before {
+			if strings.HasPrefix(c.id, droidID) {
+				if _, ok := had[c.id]; !ok {
+					had[c.id] = gjson.ParseBytes(c.raw)
+					hadIDs = append(hadIDs, c.id)
+				}
+			} else if !slices.ContainsFunc(customs, c.same) {
+				ms = append(ms, c.raw)
+				customs = append(customs, c)
+			}
 		}
 		if with {
 			saved := stashShared()[keyWrote]
@@ -535,7 +598,7 @@ func droidIn(at place) *Agent {
 				stash(map[string]string{keyWrote: string(b)})
 			}
 		}
-		if with || len(had) > 0 {
+		if with || len(had) > 0 || len(before) > 0 {
 			if len(ms) > 0 {
 				set = append(set, edit.KV{Path: droidModels, Value: ms})
 			} else {
@@ -636,8 +699,8 @@ func droidIn(at place) *Agent {
 						return unserved("Droid", ref)
 					}
 					if !ours {
-						if sd, ok := edit.GetJSON(path, droidModel); ok {
-							stash(map[string]string{key: sd})
+						if sd := droidStartOf(path); sd.set {
+							stash(map[string]string{key: sd.model})
 						} else {
 							forget(key)
 						}

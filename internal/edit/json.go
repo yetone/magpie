@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"unsafe"
 
@@ -350,6 +351,49 @@ func pastLineEnd(raw []byte, i int) int {
 		return i + 1
 	}
 	return i
+}
+
+// DropRepeated is raw, JSON or JSONC, with one top-level member left of each
+// of keys: the last, which is the one JSON.parse goes by. The look-ups and
+// edits here go by the first, so a file that has a key twice is edited after
+// this. Raw that isn't valid comes back as it is.
+func DropRepeated(raw []byte, keys ...string) []byte {
+	b := jsonc.ToJSONInPlace(append([]byte(nil), raw...))
+	if !json.Valid(b) {
+		return raw
+	}
+	type span struct {
+		key      string
+		from, to int
+	}
+	var all []span
+	last := map[string]int{}
+	gjson.ParseBytes(b).ForEach(func(k, v gjson.Result) bool {
+		if name := k.String(); slices.Contains(keys, name) {
+			last[name] = len(all)
+			all = append(all, span{name, k.Index, v.Index + len(v.Raw)})
+		}
+		return true
+	})
+	if len(all) == len(last) {
+		return raw
+	}
+	out := make([]byte, 0, len(raw))
+	at := 0
+	for i, m := range all {
+		if i == last[m.key] {
+			continue
+		}
+		// one more of the name follows, so a comma does
+		from, to := m.from, m.to+bytes.IndexByte(b[m.to:], ',')+1
+		if ls := bytes.LastIndexByte(raw[:from], '\n') + 1; ls >= at && len(bytes.TrimSpace(raw[ls:from])) == 0 {
+			// alone on its line, which goes with it
+			from, to = ls, pastLineEnd(raw, to)
+		}
+		out = append(out, raw[at:from]...)
+		at = to
+	}
+	return append(out, raw[at:]...)
 }
 
 func delJSONBytes(raw []byte, keyPath string) ([]byte, bool, error) {

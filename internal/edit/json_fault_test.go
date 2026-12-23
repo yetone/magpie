@@ -121,3 +121,22 @@ func TestDropTrailingCommas(t *testing.T) {
 		}
 	}
 }
+
+// A key twice at the top level leaves its last, the one JSON.parse reads,
+// with everything around it as it was.
+func TestDropRepeated(t *testing.T) {
+	for in, want := range map[string]string{
+		"{\n  // mine\n  \"a\": [\n    1, // one, \"a\"\n    2\n  ],\n  \"b\": {\"a\": 1, \"a\": 2},\n  \"a\": [3], // last\n  \"c\": 1\n}\n": "{\n  // mine\n  \"b\": {\"a\": 1, \"a\": 2},\n  \"a\": [3], // last\n  \"c\": 1\n}\n",
+		"{\r\n  \"a\": 1,\r\n  \"a\": 2 /* , */ ,\r\n  \"b\": 0,\r\n  \"a\": 3,\r\n}\r\n":                                                     "{\r\n  \"b\": 0,\r\n  \"a\": 3,\r\n}\r\n",
+		`{"a":"}","b":1,"\u0061":2,"d":3,"d":4}`: `{"b":1,"\u0061":2,"d":3,"d":4}`,
+		`{"x":0,"a":1,"a":2}`:                    `{"x":0,"a":2}`,
+		`{"a":1,"b":2}`:                          `{"a":1,"b":2}`,
+		`{"a":1,"a":2`:                           `{"a":1,"a":2`,
+		`[{"a":1,"a":2}]`:                        `[{"a":1,"a":2}]`,
+		``:                                       ``,
+	} {
+		if got := string(DropRepeated([]byte(in), "a", "c")); got != want {
+			t.Errorf("%q\n got %q\nwant %q", in, got, want)
+		}
+	}
+}
