@@ -418,6 +418,12 @@ func quotaOfPlugin(q SubscriptionQuota, u plugin.Usage) SubscriptionQuota {
 		if t, err := time.Parse(time.RFC3339, x.ResetsAt); err == nil {
 			w.ResetsAt = &t
 		}
+		// when the window began, in the vendor's words: a subscription's
+		// month has no length its name or span tells (plugins#2849). One
+		// that isn't before the reset says nothing.
+		if t, err := time.Parse(time.RFC3339, x.StartsAt); err == nil && (w.ResetsAt == nil || t.Before(*w.ResetsAt)) {
+			w.StartsAt = &t
+		}
 		if t, err := time.Parse(time.RFC3339, x.RunsOutAt); err == nil {
 			w.RunsOutAt, w.RunsOut = &t, x.RunsOut
 		}

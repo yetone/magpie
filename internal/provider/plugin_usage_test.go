@@ -69,6 +69,11 @@ func TestPluginUsage(t *testing.T) {
 		if week.ResetsAt == nil || time.Until(*week.ResetsAt) < 23*time.Hour || time.Until(*week.ResetsAt) > 25*time.Hour {
 			t.Fatalf("%s: week = %+v", agent, week)
 		}
+		// when it began, through the host (plugins#2849); one it can't read,
+		// or none told, is not known here
+		if week.StartsAt == nil || time.Since(*week.StartsAt) < 71*time.Hour || time.Since(*week.StartsAt) > 73*time.Hour || w.StartsAt != nil || extra.StartsAt != nil {
+			t.Fatalf("%s: starts: week %v, five hours %v, extra %v", agent, week.StartsAt, w.StartsAt, extra.StartsAt)
+		}
 		// its count, through the host (#659)
 		if week.Amount != 120 || week.Limit != 1200 || week.Unit != "credits" || w.Limit != 0 {
 			t.Fatalf("%s: week = %+v", agent, week)

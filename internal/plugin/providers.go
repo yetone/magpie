@@ -2180,6 +2180,7 @@ type UsageWindow struct {
 	Name      string   `json:"name"`
 	Used      *float64 `json:"used"`     // percent; nil when the plugin didn't say
 	ResetsAt  string   `json:"resetsAt"` // RFC 3339
+	StartsAt  string   `json:"startsAt"` // RFC 3339, "": the plugin didn't say
 	ResetSecs int64    `json:"resetSecs"`
 	Display   string   `json:"display"`
 	Amount    float64  `json:"amount"` // of Limit, in Unit: the window's own count, used

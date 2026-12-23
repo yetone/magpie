@@ -648,6 +648,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     used: 37,                   <span class="c">// 百分比；超用时大于 100</span>
     resetsAt: <span class="s">"2026-10-03T18:00:00Z"</span>, <span class="c">// 或 resetSecs: 3600</span>
     span: 18000,                <span class="c">// 窗口长度，单位秒</span>
+    startsAt: <span class="s">"2026-10-03T13:00:00Z"</span>, <span class="c">// 窗口的开始时间，厂商给了就写；额度条用它标出时间过了多少</span>
     display: <span class="s">"370 / 1000 credits"</span>,
     amount: 370, limit: 1000, unit: <span class="s">"credits"</span>, <span class="c">// 按数量计时，窗口自己的用量</span>
     model: <span class="s">"opus"</span>,              <span class="c">// 只统计 id 含这个词的模型</span>

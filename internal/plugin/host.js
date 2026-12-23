@@ -4427,7 +4427,8 @@ async function load({ provider, account, proxy }) {
 //       account may spend),
 //     windows?: [{ name, used (percent, 0–100; left out: the plugin didn't
 //       say, which is no share and not 0%), resetsAt? (ISO or ms),
-//       resetSecs?, display?, amount? / limit? / unit? (the window's own
+//       startsAt? (ISO or ms: when the window began, for the mark of the
+//       time gone by on its meter), resetSecs?, display?, amount? / limit? / unit? (the window's own
 //       count, when it counts in amounts: amount of limit used, in unit,
 //       "credits"), span? (seconds the window runs), model? (a
 //       word in the ids of the only models it counts), models? / notModels?
@@ -4538,6 +4539,7 @@ async function usageOf(provider, account, signal, printOnly = false, asked = fal
       name: text(w?.name),
       used: w?.used == null ? null : Math.max(0, num(w?.used)), // past 100 when overspent; null: not said
       resetsAt: when(w?.resetsAt),
+      startsAt: when(w?.startsAt),
       resetSecs: Math.max(0, Math.round(num(w?.resetSecs))),
       display: text(w?.display),
       amount: Math.max(0, num(w?.amount)),

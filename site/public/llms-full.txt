@@ -11930,6 +11930,7 @@ throw Object.assign(new Error("Acme refused the sign-in; sign in again"), { sign
     used: 37,                   // percent; past 100 when overspent
     resetsAt: "2026-10-03T18:00:00Z", // or resetSecs: 3600
     span: 18000,                // seconds the window runs
+    startsAt: "2026-10-03T13:00:00Z", // when the window began, if the vendor says; its meter marks the time gone by from it
     display: "370 / 1000 credits",
     amount: 370, limit: 1000, unit: "credits", // its own count, when it counts amounts
     model: "opus",              // counts only models whose ids hold this word

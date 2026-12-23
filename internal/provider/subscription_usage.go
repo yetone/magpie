@@ -200,9 +200,10 @@ type QuotaWindow struct {
 	// isn't told, why (Spend*). Neither on any other window.
 	Spend    *WindowSpend `json:"spend,omitempty"`
 	SpendWhy string       `json:"spendWhy,omitempty"`
-	// StartsAt is when the window began (Bounds), for the GUI only
-	// (WithWindowStarts): with ResetsAt it places an even pace through the
-	// window, which the card's Pace number is measured from (fflake33).
+	// StartsAt is when the window began, as a plugin says (startsAt) or,
+	// for the GUI only, from its bounds (Bounds, WithWindowStarts): with
+	// ResetsAt it places an even pace through the window, which the card's
+	// Pace number is measured from (fflake33).
 	StartsAt *time.Time `json:"startsAt,omitempty"`
 	// Period is, for the GUI only (WithWindowPeriods), how long the window
 	// runs in seconds, as magpie knows it (Length): the Usage table puts

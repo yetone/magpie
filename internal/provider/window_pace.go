@@ -14,6 +14,9 @@ func (w QuotaWindow) Pace(readAt, now time.Time) (pace float64, ok bool) {
 		return 0, false
 	}
 	start, end, ok := w.Bounds(readAt)
+	if w.StartsAt != nil && w.ResetsAt != nil {
+		start, end, ok = *w.StartsAt, *w.ResetsAt, true // as the GUI's tick goes by them
+	}
 	if !ok || !end.After(start) || now.Before(start) || !now.Before(end) {
 		return 0, false
 	}
