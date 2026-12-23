@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/skydive"
@@ -425,6 +426,94 @@ func TestSkydiveAccountChosen(t *testing.T) {
 	if st := s.ok("/api/skydive/prefs", `{"account":""}`); st.Prefs.Account != "" {
 		t.Errorf("Automatic is %+v", st.Prefs)
 	}
+}
+
+// Another model than ChatGPT's can work the screen: any of the user's that
+// sees images, which is typed to alone.
+func TestSkydiveByModel(t *testing.T) {
+	s := newSky(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("CODEX_HOME", "")
+	if err := provider.Save(provider.Provider{ID: "plan", Name: "Plan", Key: "k", Models: []string{"m1", "blind"}, Chat: "http://127.0.0.1:1/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	yes, no := true, false
+	if err := catalog.SaveLive("plan", "http://127.0.0.1:1/v1", []catalog.Model{{ID: "m1", Name: "Model One", Images: true, ImageInput: &yes}, {ID: "blind", ImageInput: &no}}); err != nil {
+		t.Fatal(err)
+	}
+	get := func(srv http.Handler) (int, string) {
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, skyRequest("GET", "/api/skydive/models", ""))
+		return w.Code, w.Body.String()
+	}
+	code, body := get(s.srv)
+	var got struct{ Models []modelRef }
+	if err := json.Unmarshal([]byte(body), &got); err != nil || code != http.StatusOK {
+		t.Fatalf("%d %s", code, body)
+	}
+	if len(got.Models) != 1 || got.Models[0].ID != "plan/m1" || got.Models[0].Name != "Model One" || got.Models[0].PName != "Plan" {
+		t.Errorf("offers %s", body)
+	}
+	web := http.NewServeMux()
+	s.desk.routes(web, skyTab{s.host})
+	if code, body := get(ownWindow(web)); code != http.StatusBadRequest || strings.Contains(body, "m1") {
+		t.Errorf("a browser's page is told %d %s", code, body)
+	}
+
+	s.ok("/api/skydive/on", `{"on":true}`)
+	if st := s.ok("/api/skydive/prefs", `{"model":"fastest"}`); st.ByName != "" {
+		t.Errorf("ChatGPT's own is called %q", st.ByName)
+	}
+	for _, id := range []string{"sd-fast", " m", "a\nb"} {
+		if _, err := s.ask("/api/skydive/prefs", `{"by":"`+id+`"}`); err == "" {
+			t.Errorf("took %q", id)
+		}
+	}
+	// one that is no longer there is still named, by its id
+	if st := s.ok("/api/skydive/prefs", `{"by":"gone/some/model"}`); st.ByName != "some/model" {
+		t.Errorf("one that is gone is called %q", st.ByName)
+	}
+	if st := s.ok("/api/skydive/prefs", `{"by":"plan/m1"}`); st.ByName != "Model One" || st.Prefs.By != "plan/m1" || st.Prefs.Model != "fastest" {
+		t.Errorf("chosen: %q %+v", st.ByName, st.Prefs)
+	}
+	skydivePicturesMasked(t, s)
+	if _, err := s.ask("/api/skydive/do", `{"do":"voice","on":true}`); err != errSkydiveTyped.Error() || s.eng.runs != 0 {
+		t.Errorf("spoken to, it said %q, %d engines", err, s.eng.runs)
+	}
+	s.ok("/api/skydive/do", `{"do":"text","text":"Open Notes"}`)
+	s.orders("start composer text:Open Notes")
+	if c := s.eng.config(); c.Model != "plan/m1" || c.Voice {
+		t.Errorf("started with %+v", c)
+	}
+}
+
+// skydivePicturesMasked: the page says of the model chosen whether masking
+// covers the pictures it is given, and of ChatGPT's never.
+func skydivePicturesMasked(t *testing.T, s *sky) {
+	t.Helper()
+	was := readerNow
+	t.Cleanup(func() { readerNow = was })
+	for _, c := range []struct {
+		by, reader string
+		off, want  bool
+	}{
+		{"plan/m1", "Vision", false, true},
+		{"plan/m1", "Vision", true, false},
+		{"plan/m1", "", false, false},
+		{"", "Vision", false, false},
+	} {
+		readerNow = func() string { return c.reader }
+		if err := settings.Edit(func(st *settings.Settings) error { st.RedactImagesOff = c.off; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if st := s.ok("/api/skydive/prefs", `{"by":"`+c.by+`"}`); st.ReadsPictures != c.want {
+			t.Errorf("%+v: said %v", c, st.ReadsPictures)
+		}
+	}
+	readerNow = was
+	s.ok("/api/skydive/prefs", `{"by":"plan/m1"}`)
 }
 
 func skyJWT(claims map[string]any) string {

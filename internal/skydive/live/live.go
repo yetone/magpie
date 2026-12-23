@@ -69,7 +69,7 @@ func offer(ctx context.Context, body string) skydive.Reply {
 	}
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer "+gateway.OwnKeyFor("skydive"))
-	if id := settings.Load().SkydivePrefs.Account; id != "" {
+	if id := settings.Load().SkydivePrefs.Account; id != "" && ofChatGPT(body) {
 		r.Header.Set(gateway.AccountHeader, "codex/"+id)
 	}
 	res, err := loopback.Do(r)
@@ -82,6 +82,14 @@ func offer(ctx context.Context, body string) skydive.Reply {
 		return fail(err)
 	}
 	return skydive.Reply{Status: res.StatusCode, Body: string(b), Account: res.Header.Get(gateway.AccountHeader)}
+}
+
+// ofChatGPT says an offer is for ChatGPT's own model: the account chosen on
+// the Skydive page is a ChatGPT one, which another model's session isn't
+// opened on.
+func ofChatGPT(offer string) bool {
+	var o struct{ Session struct{ Model string } }
+	return json.Unmarshal([]byte(offer), &o) == nil && provider.SkydiveModel(o.Session.Model)
 }
 
 // used is how much of its fullest window the account has spent, and false

@@ -1,5 +1,6 @@
-// Skydive's own window: what the user types or says goes to ChatGPT, which
-// works on this Mac's screen, and a line under it says how that goes. The
+// Skydive's own window: what the user types or says goes to ChatGPT, or what
+// they type to another model of theirs, which works on this Mac's screen, and
+// a line under it says how that goes. The
 // session is magpie's (internal/skydive), told here by /api/skydive; the
 // window is internal/gui/skydive_darwin.go's.
 (() => {
@@ -73,11 +74,20 @@
     }
   }
 
+  // other is the model chosen in ChatGPT's place, "" for ChatGPT: it is typed
+  // to alone, and what it says when it is done is the line's.
+  const other = () => (now?.prefs?.by ? now.byName || now.prefs.by : "");
   const live = () => !["idle", "ended", "", undefined].includes(now?.view?.state);
   const lacks = () => [0, 1].filter((i) => now?.view?.grants && now.view.grants[i] !== 1);
 
   // ended is why there is no session any more, for one the user didn't end.
   function ended(v) {
+    if (other()) {
+      // the gateway's own words of that model, and why it can't
+      if (v.reason === "refused" && v.error) return v.error.replace(/^HTTP \d+: /, "");
+      if (["hangup", "closed"].includes(v.reason)) return t("The session ended");
+      if (["usage", "connection"].includes(v.reason)) return t("The session ended: {why}", { why: v.error || v.reason });
+    }
     const status = v.reason === "refused" ? +(/^HTTP (\d+)/.exec(v.error)?.[1] || 0) : 0;
     // magpie's own no to the account chosen on the Skydive page: signed out
     // since, resting or past its cap. No other is asked in its place.
@@ -92,7 +102,7 @@
       case "away": return t("Ended, as this Mac was locked or went to sleep");
       case "crashed": return t("Skydive stopped by itself. Ask again to start it.");
       case "connection": return t("The connection to ChatGPT was lost. Skydive needs UDP port 3478 or TCP port 443.");
-      case "capture": return t("The screen could not be shown to ChatGPT");
+      case "capture": return t("The screen could not be shown");
     }
     return t("The session ended: {why}", { why: v.error || v.reason });
   }
@@ -109,7 +119,7 @@
       return ["bad", v.troubleSaid || v.trouble];
     }
     switch (v.state) {
-      case "connecting": return ["busy", t("Connecting to ChatGPT…")];
+      case "connecting": return ["busy", other() ? t("Connecting…") : t("Connecting to ChatGPT…")];
       case "working": return ["busy", v.label || t("Working on it…")];
       case "yielding": return ["wait", t("You have the mouse and keyboard")];
       case "paused":
@@ -118,7 +128,7 @@
         return ["wait", t("Skydive is paused")];
       case "ready":
         if (v.voice) return v.muted ? ["", t("Your voice is muted")] : ["hear", t("Listening to you…")];
-        return ["good", t("Ready for the next task")];
+        return ["good", (other() && v.label) || t("Ready for the next task")];
       case "ended": return ended(v) ? ["bad", ended(v)] : null;
     }
     return null;
@@ -138,13 +148,14 @@
 
   function draw() {
     const v = now?.view || {}, on = live(), busy = BUSY.includes(v.state), typed = !!text.value.trim();
-    const mic = $("mic"), go = $("go");
+    const mic = $("mic"), go = $("go"), model = other();
+    mic.hidden = !!model;
     mic.className = "ic" + (on && v.voice ? (v.muted ? " off" : " on") : "");
     name(mic, !on || !v.voice ? t("Talk to Skydive") + " (⌘D)" : v.muted ? t("Let Skydive hear you") : t("Mute your voice"));
     go.className = "ic go" + (busy && !typed ? " stop" : "");
     go.disabled = !busy && !typed;
     name(go, busy && !typed ? t("Stop this task") + " (esc esc)" : t("Give it to Skydive") + " (⏎)");
-    text.placeholder = on && v.voice && !v.muted ? t("Say it, or type here") : busy ? t("Add to the task") : t("What should ChatGPT do on this Mac?");
+    text.placeholder = on && v.voice && !v.muted ? t("Say it, or type here") : busy ? t("Add to the task") : model ? t("What should {model} do on this Mac?", { model }) : t("What should ChatGPT do on this Mac?");
     text.setAttribute("aria-label", text.placeholder);
 
     const l = line(v), review = v.state === "reviewing", paused = v.state === "paused";
@@ -257,6 +268,7 @@
   }
 
   const talk = () => {
+    if (other()) return;
     const v = now?.view || {}, on = !live() || !v.voice || v.muted || v.state === "paused";
     return ask("voice", on ? { on } : { on, stay: true }); // back to typing, the keyboard stays
   };

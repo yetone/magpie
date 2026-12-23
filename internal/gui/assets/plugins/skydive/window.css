@@ -44,6 +44,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   flex: 1; min-width: 0; height: 32px; padding: 6px 4px; resize: none; overflow: hidden; outline: 0;
   font-size: 14px; line-height: 20px; user-select: text; -webkit-user-select: text; cursor: text;
 }
+#text:placeholder-shown { text-overflow: ellipsis; white-space: nowrap; } /* a model's name can be long */
 #text::placeholder { color: var(--muted); opacity: 1; white-space: nowrap; }
 #mic .slash { display: none; }
 #mic.on { color: var(--accent); }

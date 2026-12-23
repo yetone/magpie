@@ -25,6 +25,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/capre"
@@ -1988,7 +1989,11 @@ type Settings struct {
 // SkydivePrefs are the choices of magpie's own Skydive window. The zero
 // value is how it comes.
 type SkydivePrefs struct {
-	// Model is "" for the default model, "fastest" for the one ChatGPT
+	// By is the model that works the screen, as the gateway names it
+	// (provider/model, or a routing group): one that is shown still
+	// pictures, a step at a time. "" is ChatGPT's own desktop model.
+	By string `json:"by,omitempty"`
+	// Model is "" for ChatGPT's default model, "fastest" for the one it
 	// gives its largest plan.
 	Model string `json:"model,omitempty"`
 	// Account is the ChatGPT account its sessions are opened on, by its
@@ -2026,6 +2031,8 @@ const SkydiveInstructionsMost = 16 << 10
 // saved. The shortcut is the app's to judge.
 func (p SkydivePrefs) Check() error {
 	switch {
+	case len(p.By) > 300 || p.By != strings.TrimSpace(p.By) || strings.ContainsFunc(p.By, unicode.IsControl):
+		return fmt.Errorf("%.40q isn't a model", p.By)
 	case p.Model != "" && p.Model != "fastest":
 		return fmt.Errorf("%q isn't a Skydive model", p.Model)
 	case p.Speed != "" && p.Speed != "deliberate" && p.Speed != "fast":

@@ -1221,11 +1221,7 @@ func settingsState() settingsJSON {
 	// (elis_pina on X)
 	newest := provider.NewestFirst(provider.Served())
 	for _, e := range newest {
-		if e.Images && (e.ImageInput == nil || *e.ImageInput) && (e.Group != "" || e.Provider.Ready()) {
-			m := modelRef{ID: e.ID, Name: e.Name, Provider: e.Provider.ID, PName: e.Provider.Name, Icon: e.Provider.Icon}
-			if e.Group != "" {
-				m.Provider, m.PName = "", e.Group
-			}
+		if m, ok := sightRef(e); ok {
 			s.VisionModels = append(s.VisionModels, m)
 		} else if e.Group == "" && !e.Images && e.ImageInput == nil && e.Provider.AddedByAddress() && e.Provider.Ready() &&
 			!slices.Contains(s.VisionNotMarked, cmp.Or(e.Provider.Name, e.Provider.ID)) {

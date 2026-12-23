@@ -1,8 +1,8 @@
 // The Skydive page's code: run after app.js, whose helpers it shares (el,
 // svg, segs, advFold, keyName, statusTErr). Off, the page is its switch
 // alone. On, it has what macOS still has to allow (gone once it does), how
-// the window is opened, and how ChatGPT works; what is seldom set is under
-// Advanced.
+// the window is opened, and which model works the screen and how; what is
+// seldom set is under Advanced.
 //
 // Every call carries the header internal/gui/skydive.go asks for, so it has
 // its own call instead of api().
@@ -14,6 +14,8 @@ window.skydivePage = (() => {
   let watching = null;
   // the shortcut's field listens; the permissions macOS was asked for
   let rec = false, tried = new Set();
+  // the user's models that see pictures, read each time the page opens
+  let models = [];
 
   async function call(path, body, signal) {
     const r = await fetch(path, {
@@ -55,6 +57,10 @@ window.skydivePage = (() => {
     if (w.signal.aborted) return;
     look();
     follow(w.signal);
+    try {
+      models = (await call("/api/skydive/models", null, w.signal)).models || [];
+      draw();
+    } catch { /* left, or ChatGPT is all there is to pick */ }
   }
   function leave() {
     watching?.abort();
@@ -74,10 +80,11 @@ window.skydivePage = (() => {
   }
 
   // the first two are needed for anything; the microphone is asked for the
-  // first time the user talks, so only a no is shown here
+  // first time the user talks, so only a no is shown here, and nothing for a
+  // model that can't hear
   const missing = () => {
     const g = now?.view?.grants;
-    return g ? [0, 1, 2].filter((i) => i < 2 ? g[i] !== 1 : g[i] === 0) : [];
+    return g ? [0, 1, 2].filter((i) => i < 2 ? g[i] !== 1 : g[i] === 0 && !now.prefs?.by) : [];
   };
   // look asks the engine for the displays and what macOS allows, again and
   // again only while something is missing
@@ -162,14 +169,22 @@ window.skydivePage = (() => {
   function choices() {
     const p = now.prefs, list = el("div", "list prefs");
     list.append(opener());
-    list.append(pick(t("Model speed"), t("The fastest one needs ChatGPT Pro 500"),
+    // ChatGPT's own desktop model, or any of the user's that see
+    const m = modelButton("val", {
+      models, value: p.by || "", name: p.by ? now.byName || p.by : "ChatGPT", any: false,
+      extras: [{ value: "", label: "ChatGPT", icon: "openai" }],
+      onPick: (v) => set({ by: v }),
+    });
+    m.dataset.at = "by";
+    list.append(ui.row(t("Model"), p.by ? t("It works step by step, and can't hear you") : "", m));
+    if (!p.by) list.append(pick(t("Model speed"), t("The fastest one needs ChatGPT Pro 500"),
       [["default", t("Default")], ["fastest", t("Fastest")]], p.model || "default", (v) => set({ model: v === "default" ? "" : v }, true)));
     list.append(pick(t("Action speed"), t("How quickly it moves the mouse and types"),
       [["deliberate", t("Deliberate")], ["balanced", t("Balanced")], ["fast", t("Fast")]], p.speed || "balanced", (v) => set({ speed: v }, true)));
     // one account is no choice; one chosen before and signed out since is
     // still what is chosen, and its sessions are refused until it changes
     const who = now.accounts || [];
-    if (who.length > 1 || p.account) {
+    if (!p.by && (who.length > 1 || p.account)) {
       const plan = (a) => a.plan && planName(a.plan).replace(/^./, (c) => c.toUpperCase());
       const opts = [{ v: "", name: t("Automatic") }, ...who.map((a) => ({ v: a.id, name: [a.name, plan(a)].filter(Boolean).join(" · ") }))];
       if (p.account && !who.some((a) => a.id === p.account)) opts.push({ v: p.account, name: t("An account that isn't signed in") });
@@ -204,7 +219,7 @@ window.skydivePage = (() => {
     say.setAttribute("aria-label", t("What it should always know"));
     say.onkeydown = (e) => e.stopPropagation();
     say.onblur = () => { if (say.value !== (now.prefs.instructions || "")) set({ instructions: say.value }); else draw(); };
-    const told = ui.row(t("What it should always know"), t("Told to ChatGPT at the start of each session"), say);
+    const told = ui.row(t("What it should always know"), t("Told to it at the start of each session"), say);
     told.classList.add("sky-tall");
 
     const where = el("div", "val sky-folder");
@@ -224,7 +239,7 @@ window.skydivePage = (() => {
     choose.dataset.at = "folder";
     where.append(choose);
 
-    const see = t("Let ChatGPT see Skydive's window");
+    const see = t("Let it see Skydive's window");
     const sees = ui.toggle(!!p.seeComposer, see, (v) => set({ seeComposer: v }, true));
     sees.dataset.at = "see";
     body.append(told,
@@ -236,19 +251,21 @@ window.skydivePage = (() => {
   // ---- drawing
 
   // the switch stays as it is while the rest is drawn again, so it slides
-  let sw = null;
+  let sw = null, of = "";
   function head() {
-    const say = t("Let ChatGPT use this Mac");
+    const by = now.prefs?.by, say = by ? t("Let {model} use this Mac", { model: now.byName || by }) : t("Let ChatGPT use this Mac");
     sw = ui.toggle(now.on, say, (on) => {
       call("/api/skydive/on", { on }).then((a) => { take(a); look(); }, (e) => { statusTErr(e); draw(true); });
     });
     sw.dataset.at = "on";
+    of = by || "";
     const list = el("div", "list prefs");
-    list.append(ui.row(say, t("It sees the screen, moves the mouse and types, as you ask it to. This uses your ChatGPT allowance. OpenAI hasn't said that other apps may do this."), sw));
+    list.append(ui.row(say, by ? t("It sees the screen, moves the mouse and types, as you ask it to. Each step sends it a picture of the screen.")
+      : t("It sees the screen, moves the mouse and types, as you ask it to. This uses your ChatGPT allowance. OpenAI hasn't said that other apps may do this."), sw));
     return list;
   }
 
-  const shows = () => JSON.stringify([now.on, now.shortcut, now.shortcutTaken, now.prefs, now.view?.displays, now.accounts, missing(), [...tried], rec]);
+  const shows = () => JSON.stringify([now.on, now.shortcut, now.shortcutTaken, now.prefs, now.byName, now.readsPictures, models.length, now.view?.displays, now.accounts, missing(), [...tried], rec]);
   function draw(again) {
     const box = $("#skyPage");
     if (!box || !now) return;
@@ -261,7 +278,7 @@ window.skydivePage = (() => {
     }
     const key = shows();
     if (key === drawn && !again) return;
-    const fresh = !sw || !box.contains(sw) || sw.getAttribute("aria-checked") !== String(now.on);
+    const fresh = !sw || !box.contains(sw) || sw.getAttribute("aria-checked") !== String(now.on) || of !== (now.prefs?.by || "");
     drawn = key;
     const had = box.contains(document.activeElement) ? document.activeElement.dataset.at || document.activeElement.dataset.seg : null;
     const parts = [fresh ? head() : box.firstElementChild];
@@ -272,7 +289,9 @@ window.skydivePage = (() => {
       }
       parts.push(title(t("How it works for you")), choices(), seldom());
     }
-    parts.push(el("p", "usage-note", t("With masking on, what you type is masked. The screen and your voice aren't.")));
+    parts.push(el("p", "usage-note", !now.prefs?.by ? t("With masking on, what you type is masked. The screen and your voice aren't.")
+      : now.readsPictures ? t("With masking on, private text is masked in what you type and in the pictures of the screen.")
+        : t("With masking on, what you type is masked. The pictures of the screen aren't.")));
     box.replaceChildren(...parts);
     if (had != null) [...box.querySelectorAll("[data-at], [data-seg]")].find((x) => (x.dataset.at || x.dataset.seg) === had)?.focus({ preventScroll: true });
   }

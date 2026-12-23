@@ -410,6 +410,19 @@ type poolJSON struct {
 // says so, and nothing said otherwise (provider.Entry).
 func seesImages(e provider.Entry) bool { return e.Images && (e.ImageInput == nil || *e.ImageInput) }
 
+// sightRef is e as a picker of models that see lists it, false for one that
+// isn't to be offered: it takes no images, or its provider isn't set up.
+func sightRef(e provider.Entry) (modelRef, bool) {
+	if !seesImages(e) || e.Group == "" && !e.Provider.Ready() {
+		return modelRef{}, false
+	}
+	m := modelRef{ID: e.ID, Name: e.Name, Provider: e.Provider.ID, PName: e.Provider.Name, Icon: e.Provider.Icon}
+	if e.Group != "" {
+		m.Provider, m.PName = "", e.Group
+	}
+	return m, true
+}
+
 // imagesUnknown is whether nothing was read of the model's images either way:
 // no list said so, and what magpie reads of it doesn't say it sees. Such a
 // model counts text-only for a describer (gateway.blindTo), which is not its

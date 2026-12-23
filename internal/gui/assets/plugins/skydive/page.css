@@ -1,6 +1,7 @@
 /* The Skydive page (page.js). What it shares with Settings' rows is
    app.css's; here are its shortcut's field, its text and its folder. */
 #skyPage .row-head { margin: 14px 0 6px; padding: 0 2px; }
+#skyPage .row.pref .name { white-space: normal; overflow-wrap: anywhere; } /* a model's name can be long */
 #skyPage .val { flex: none; display: flex; align-items: center; gap: 6px; min-width: 0; }
 #skyPage .key-rec { min-width: 104px; height: 24px; padding: 0 8px; font: inherit; font-size: 12px; color: var(--fg); border: 1px solid var(--line); border-radius: 7px; background: var(--card); white-space: nowrap; cursor: default; }
 #skyPage .key-rec.on { color: var(--fg-2); border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }

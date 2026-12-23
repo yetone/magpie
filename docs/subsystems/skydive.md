@@ -8,6 +8,10 @@ commands. The gateway is the far end the engine connects to, and has a
 connection of its own to OpenAI, so it keeps what was typed and done and masks
 what is typed ([A Skydive session's offer](gateway-routing.md#a-skydive-sessions-offer)).
 
+Any other model magpie serves that sees images can work the screen in its
+place, over the same protocol ([Another model](#another-model)). What the rest
+of this page says of a session holds for both, but where it names one.
+
 Only in a Mac build with cgo (`skydive.Available`). It is off until the user
 turns it on.
 
@@ -18,6 +22,8 @@ turns it on.
 | Engine | [`internal/skydive`](../../internal/skydive): `engine.go`, `exec.go`, `drawing.go`, `peer.go`, `native_darwin.*` | A process of its own, magpie's binary run as `skydive-engine` (`EngineCommand`). Captures the screen and the microphone, holds the WebRTC connection, does the commands, watches the user's own input. |
 | Client | `client.go`, [`live`](../../internal/skydive/live) | In the app. Starts the engine, posts its offer to the gateway, keeps the `View` that the window shows, reads the allowance. |
 | Bridge | [`bridge`](../../internal/skydive/bridge) | In the gateway. Ends the engine's connection and has its own to OpenAI: passes the picture and the sound on, and gives each data channel message to the gateway first. |
+| Driver | [`driver`](../../internal/skydive/driver) | In the gateway, for a session another model works. Has the model do the task a picture at a time. |
+| Turns | [`turn`](../../internal/skydive/turn) | The events such a session has beside ChatGPT's. The engine and the driver both import it, and it imports nothing of magpie's. |
 | Relay | [`relay`](../../internal/skydive/relay) | In the gateway, for a session the bridge can't be the far end of. Carries its packets sealed. |
 | Window | [`internal/gui/skydive.go`](../../internal/gui/skydive.go), `skydive_darwin.go`, `assets/plugins/skydive/window.*` | A floating panel that doesn't take the front app's place, its shortcut, and when an unused session ends. |
 | Page | [Plugin runtime](plugin-runtime.md), `plugins/skydive` | The switch, the permissions and the settings. |
@@ -54,6 +60,64 @@ beside them, then `ended`.
   `hangup` alone.
 - A capture macOS doesn't start in time is tried once more in a new process
   (`Client.afresh`, `TestClientNoPicture`).
+
+## Another model
+
+The page's Model is ChatGPT's own, or one the user picks (`settings.Skydive.By`,
+an id the gateway serves, a group's too). The client puts it in the offer's
+`session.model`, and `turn.ByStills` says of that id which kind of session it
+is, to the client and the gateway alike: ChatGPT's own are `sd-…` and nothing
+else is.
+
+ChatGPT's watches a video and acts as it sees. Any other is shown a picture,
+says what to do, and is shown the next (`driver.task`):
+
+`computer.still.request → computer.still → the model → computer.commands →
+computer.command.results → computer.still.request → …`, till the model calls
+`done`, which is `computer.turn.finished`.
+
+- **No video is sent.** The offer has `session.computer.stills`, which says the
+  client gives pictures when asked, and the engine opens no encoder (`TestTurns`;
+  `TestTurnsNotForChatGPT` holds ChatGPT's session to what it was). A picture is
+  a JPEG of at most 1280 a side, in parts, since an event has at most 65536
+  bytes (`TestStillParts`).
+- **A picture is taken once the screen has kept still** for 150 ms since what
+  the model did, or after 1.2s whatever moves (`settled`, `TestSettled`). A
+  change of less than 1/400 of the picture doesn't count (`stillness`,
+  `TestStillness`): a text cursor fades in and out without end, so each step in
+  a text field took the whole 1.2s. The pictures themselves are compared, as
+  ScreenCaptureKit's dirty rects are of the whole desktop, windows that aren't
+  in the picture too, and there are some several times a second.
+- **Every ask stands on its own**: the words of what was said and done so far,
+  and the newest picture alone (`driver.ask`). So a long task costs no more a
+  step than a short one, and no vendor's rule about an earlier turn is broken by
+  leaving old pictures out. At most 60 lines are kept (`trim`, `TestLongTask`).
+- **Several actions in one answer** are done in order without a picture between
+  them. One that fails ends the rest, and the model is told which was
+  (`TestNotDone`).
+- **Where a model points** is in the picture's pixels, or in thousandths of its
+  sides for those that learned that (`GridOf`: Gemini, Qwen 3 and later, GLM-V),
+  each by its maker's own documents (`TestGrid`). A model that is in neither
+  list and misses by a steady factor belongs in the second.
+- What the user says while it works is read before the next action, and Stop
+  ends the ask the model is at (`TestUserSpeaks`, `TestStop`). A picture isn't
+  given while the session is paused (`TestTurnsPaused`), and waits while the
+  user has the mouse (`TestTurnsYield`).
+- After 100 steps it asks whether to go on. An answer with nothing in it is
+  asked for twice more (`TestFails`).
+- There is **no voice**: the window has no microphone for such a session. The
+  half-of-the-allowance pause and the ChatGPT account are ChatGPT's session's
+  alone.
+- What the model is told names neither magpie nor a vendor
+  (`TestNamesNobody`).
+
+The user's masking covers the pictures too, which it can't in ChatGPT's
+session: see [Another model's session](gateway-routing.md#another-models-session).
+The page says which of the two holds.
+
+It is slower than ChatGPT's, which answers in under a second: each step waits
+for a whole answer. The log and the call's own record say how long each step
+took to see, to think and to act.
 
 ## The account
 
@@ -114,7 +178,8 @@ Screen Recording and Accessibility are needed, the microphone for voice. macOS
 gives them to magpie, not to the engine alone, so what magpie starts, an agent
 included, can use them too (#11191). The page says so under the list. The microphone
 is asked for on the first use of voice, and the question may stand while the
-session goes on (`TestMicrophoneQuestionStands`).
+session goes on (`TestMicrophoneQuestionStands`). The page doesn't list it while
+another model is chosen: that one can't hear.
 
 ## Lock order
 
@@ -126,11 +191,16 @@ either nothing posted or what to let go of (`TestLetGoAsItIsPressed`).
 ## Not covered
 
 ChatGPT's memory and task recordings, sound the server sends, and thumbnails
-of the displays (a menu names them). Windows and Linux have no engine.
+of the displays (a menu names them). Windows and Linux have no engine. Another
+model has no voice, and works for no client that sends a video alone: nothing
+here decodes one.
 
 ## Verify
 
 - `go test -race ./internal/skydive/... && go test -run Skydive ./internal/gui ./internal/gateway`
+- With another model, a session's line in magpie's log has its steps and how
+  long they took. A step that always takes 1.2s to see means something on the
+  screen never keeps still.
 - `skydive-page.test.cjs`, `skydive-window.test.cjs` in `internal/gui/tests`
 - The native half (capture, event tap, key posting) has no test: it needs the
   grants and a real session. Try it on a Mac that may be typed on, for a model

@@ -74,14 +74,16 @@ func TestOffer(t *testing.T) {
 	if path != "/realtime/sd" || auth != "Bearer "+gateway.OwnKeyFor("skydive") || body != `{"o":1}` {
 		t.Errorf("asked %s with %q and %q", path, auth, body)
 	}
-	// the account chosen on the Skydive page, from the next offer on
+	// the account chosen on the Skydive page, from the next offer on, for
+	// ChatGPT's own model alone
 	for _, id := range []string{"abc", ""} {
 		if err := settings.SetSkydivePrefs(settings.SkydivePrefs{Account: id}); err != nil {
 			t.Fatal(err)
 		}
-		offer(t.Context(), "{}")
+		offer(t.Context(), `{"session":{"model":"sd-fast"}}`)
+		offer(t.Context(), `{"session":{"model":"claude/opus"}}`)
 	}
-	if got := strings.Join(named, ","); got != ",codex/abc," {
+	if got := strings.Join(named, ","); got != ",codex/abc,,," {
 		t.Errorf("named the accounts %q", got)
 	}
 	srv.Close()

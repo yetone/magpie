@@ -17,10 +17,10 @@ const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
 function desk(boot = {}) {
   let wake = [];
   const d = {
-    seq: 1, asked: [], refuse: "", available: true, tall: 0,
+    seq: 1, asked: [], refuse: "", available: true, tall: 0, prefs: {}, byName: undefined,
     view: { state: "idle", used: -1, grants: [1, 1, 2] },
     set(v) { d.view = { ...d.view, ...v }; d.seq++; wake.splice(0).forEach((f) => f()); },
-    state: () => (d.available ? { available: true, on: true, shown: true, shortcut: "Ctrl+Space", prefs: {}, view: { ...d.view, seq: d.seq } } : { available: false }),
+    state: () => (d.available ? { available: true, on: true, shown: true, shortcut: "Ctrl+Space", prefs: d.prefs, byName: d.byName, view: { ...d.view, seq: d.seq } } : { available: false }),
     // the asks but for the reads of the permissions and the window's height
     did: () => d.asked.filter((a) => a.do !== "status" && a.do !== "fit").map(({ do: what, stay, ...rest }) => [what, ...Object.values(rest)].join(":") + (stay ? "+stay" : "")),
     async route(route) {
@@ -180,6 +180,45 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.context().close();
     });
 
+    await t.test("another model than ChatGPT's", async () => {
+      const d = desk();
+      d.prefs = { by: "claude/opus" };
+      d.byName = "Claude Opus";
+      const page = await open(browser, d), text = page.locator("#text");
+      assert.equal(await text.getAttribute("placeholder"), "What should Claude Opus do on this Mac?");
+      assert.equal(await page.locator("#mic").isVisible(), false, "it can't hear");
+      await page.keyboard.press("Meta+d");
+      await text.fill("Open Notes");
+      await text.press("Enter");
+      await until(() => d.did().length);
+      assert.deepEqual(d.did(), ["text:Open Notes"]);
+      d.set({ state: "connecting" });
+      await said(page, "Connecting…");
+      d.set({ state: "working", label: "Clicking Notes" });
+      await said(page, "Clicking Notes");
+      // what it says when it is done, however long, and nothing said
+      const long = "I opened Notes and wrote the list you asked for, but the second item was there already, so I left it as it was. ".repeat(3).trim();
+      d.set({ state: "ready", label: long });
+      await said(page, long);
+      await until(() => page.evaluate(() => { const s = document.getElementById("say"); return s.scrollWidth <= s.clientWidth + 1 && s.getBoundingClientRect().bottom <= document.getElementById("sky").getBoundingClientRect().bottom + 1; }), "all of it can be read");
+      d.set({ label: "" });
+      await said(page, "Ready for the next task");
+      for (const [v, s] of [
+        [{ reason: "refused", error: "HTTP 400: This model can't see pictures" }, "This model can't see pictures"],
+        [{ reason: "refused", error: "HTTP 403: this key can't use Skydive" }, "this key can't use Skydive"],
+        [{ reason: "usage", error: "plan has used its limit" }, "The session ended: plan has used its limit"],
+        [{ reason: "connection", error: "no connection in 30 seconds" }, "The session ended: no connection in 30 seconds"],
+        [{ reason: "hangup", error: "" }, "The session ended"],
+        [{ reason: "closed", error: "" }, "The session ended"],
+        [{ reason: "idle", error: "" }, "Ended, as nothing was asked for a while"],
+      ]) {
+        d.set({ state: "ended", ...v });
+        await said(page, s);
+      }
+      assert.deepEqual(page.errors, []);
+      await page.context().close();
+    });
+
     await t.test("voice, a review, the usage pause and drawings", async () => {
       const d = desk(), page = await open(browser, d);
       const mic = page.locator("#mic"), text = page.locator("#text");
@@ -261,6 +300,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     });
 
     await t.test("every language fits, light and dark", async () => {
+      for (const lang of ["en", "zh", "zh-TW", "ja", "de", "ko"]) {
+        const d = desk({ lang });
+        d.prefs = { by: "p/m" };
+        d.byName = "Model 4.5 Flash";
+        const page = await open(browser, d), say = (s) => (lang === "en" ? s : I18N[lang][s]);
+        const f = await page.evaluate(() => { const f = document.getElementById("text"), c = document.createElement("canvas").getContext("2d"); c.font = getComputedStyle(f).font; return [f.placeholder, c.measureText(f.placeholder).width - (f.clientWidth - 8)]; });
+        assert.equal(f[0], say("What should {model} do on this Mac?").replace("{model}", d.byName));
+        assert.ok(f[1] <= 0, `${lang}: the placeholder is ${f[1]}px too long`);
+        d.set({ state: "connecting" });
+        await said(page, say("Connecting…"));
+        d.set({ state: "ended", reason: "hangup" });
+        await said(page, say("The session ended"));
+        assert.deepEqual(page.errors, []);
+        await page.context().close();
+      }
       for (const lang of ["en", "zh", "zh-TW", "ja", "de", "ko"]) for (const theme of ["light", "dark"]) {
         const d = desk({ lang, theme }), page = await open(browser, d);
         const say = (s) => (lang === "en" ? s : I18N[lang][s]);
