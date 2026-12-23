@@ -166,8 +166,9 @@ for (const [ename, engine] of engines) {
           const skyPx = await ground(page, ".cc-front canvas", 500, 20);
           assert.ok(near(skyPx, K.sky, 12) && skyPx[3] === 255, `the front isn't ${ed}'s lacquer (${K.sky}): ${skyPx}`);
           // the bird stands free: nothing round it, only the lacquer to
-          // either side, over it and between it and the name
-          for (const [px, py] of [[250, 200], [750, 200], [330, 90], [670, 330], [500, 385]]) {
+          // either side, over it and between it and the name; and nothing in
+          // its beak (it carried a ring there: the last three)
+          for (const [px, py] of [[250, 200], [750, 200], [330, 90], [670, 330], [500, 385], [638, 174], [662, 150], [655, 167]]) {
             const free = await ground(page, ".cc-front canvas", px, py);
             assert.ok(near(free, K.sky, 14), `something stands by the bird at ${px},${py}: ${free}`);
           }

@@ -1,9 +1,8 @@
 // A contributor's card (cards.js serves the page, its data in #cc-data).
-// The front is the house's bird, struck in metal and set free on a black or
-// white card, a small ring in its beak: in the old story a bird someone
-// set free comes back with a ring as its thanks. Under it are a name, what
-// magpie calls them and their number, and nothing else; the rest of the
-// card is left empty. The feathers of its breast are engraved from the
+// The front is the house's bird, struck in metal on a black or white card,
+// with nothing round it or in its beak. Under it are a name, what magpie
+// calls them and their number, and nothing else; the rest of the card is
+// left empty. The feathers of its breast are engraved from the
 // person's id, so no two are alike. The back is a wing, too large for the
 // card, with since when and the card's address under it; what they built
 // is the page's own list. The card is black or white and its metal gold,
@@ -91,12 +90,11 @@
   };
 
   // The bird is a piece of metal of its own, with nothing round it (it stood
-  // within the ring of a medal, and looked caged). UNIT is one unit of its
-  // drawing in the card's; the box it is struck in starts at LEFT, TOP and
-  // is ACROSS by DOWN of them, with room for the shade it throws. HOOP is
-  // the ring it carries
-  const UNIT = 7.3, LEFT = -4, TOP = 1.5, ACROSS = 55, DOWN = 43, PARTS = BIRD.split(/(?=M)/);
-  const HOOP = { x: 42.15, y: 14.55, r: 3.3, t: 0.58, flutes: 32 };
+  // within the ring of a medal, and looked caged) and nothing in its beak.
+  // UNIT is one unit of its drawing in the card's; the box it is struck in
+  // starts at LEFT, TOP and is ACROSS by DOWN of them, with room for the
+  // shade it throws
+  const UNIT = 7.3, LEFT = -4, TOP = 1.5, ACROSS = 52, DOWN = 43, PARTS = BIRD.split(/(?=M)/);
   const dist = (a, b) => Math.sqrt(a * a + b * b); // Math.hypot is many times slower
   const facing = (nx, ny, finish) => {
     const l = (2 * SCALE) / (nx * nx + ny * ny + 1), o = SPAN * SCALE + 0.5;
@@ -234,33 +232,22 @@
       if (eye < 8) { e -= 2.2 * ramp(4.6, 2.2, eye); l *= 1 - 0.97 * ramp(3.7, 2.7, eye); }
       high[k] = e; keep[k] = l;
     }
-    // each pixel: four points of the bird, sixteen of the ring where the
-    // ring shows, and under both the shade they throw on the card
+    // each pixel: four points of the bird, and under it the shade it throws
+    // on the card
     const at = [], end = [], look = [], kind = [], mul = [], from = [], pic = new Uint8ClampedArray(w * h * 4);
-    const HX = (HOOP.x - LEFT) * UNIT, HY = (HOOP.y - TOP) * UNIT, HR = HOOP.r * UNIT, HT = HOOP.t * UNIT, fluted = ramp(1.3 * px, 2.6 * px, (2 * Math.PI * HR) / HOOP.flutes);
-    const thrown = (map, i, j) => (i < 0 || j < 0 || i >= nw || j >= nh ? 0 : between(map, far, i, j)), hoopShade = (x, y, s) => 1 - ramp(-s, s, Math.abs(dist(x - HX, y - HY) - HR) - HT);
+    const thrown = (map, i, j) => (i < 0 || j < 0 || i >= nw || j >= nh ? 0 : between(map, far, i, j));
     for (let j = 0; j < h; j++, yield) for (let i = 0; i < w; i++) {
-      const k0 = 2 * j * nw + 2 * i, cover = (all[k0] + all[k0 + 1] + all[k0 + nw] + all[k0 + nw + 1]) / 4, x = (i + 0.5 - ox) / kx, y = (j + 0.5 - oy) / ky, ring = cover < 1 && Math.abs(dist(x - HX, y - HY) - HR) < HT + 2 * Math.max(1, px);
-      let hits = 0;
-      const start = look.length;
-      if (ring) for (let s = 0; s < 16; s++) {
-        const u = (i + ((s & 3) + 0.5) / 4 - ox) / kx - HX, v = (j + ((s >> 2) + 0.5) / 4 - oy) / ky - HY, r = dist(u, v), t = (r - HR) / HT;
-        if (Math.abs(t) > 1) continue;
-        hits++;
-        const a = (Math.atan2(v, u) * HOOP.flutes) / (2 * Math.PI), f = a - Math.floor(a) - 0.5, lean = 0.42 * fluted * Math.max(-1, Math.min(1, f * 9)) * Math.min(1, (0.5 - Math.abs(f)) * 9), ex = u / r, ey = v / r;
-        look.push(facing(ex * 0.9 * t - ey * lean, ey * 0.9 * t + ex * lean, 0)); kind.push(2); from.push(0);
-        mul.push(1 - 0.5 * ramp(0.75, 1, Math.abs(t)));
-      }
-      const a1 = Math.max(thrown(under, 2 * i - 5 * q, 2 * j - 11 * q), hoopShade(x - 4, y - 8, 8) * 0.55), a2 = Math.max(thrown(close, 2 * i - 1.6 * q, 2 * j - 3.4 * q), hoopShade(x - 1.4, y - 2.6, 3) * 0.8);
-      const shade = 1 - (1 - a1 * (white ? 0.17 : 0.5)) * (1 - a2 * (white ? 0.36 : 0.7)), hoop = hits / 16, whole = cover + (1 - cover) * (hoop + (1 - hoop) * shade);
+      const k0 = 2 * j * nw + 2 * i, cover = (all[k0] + all[k0 + 1] + all[k0 + nw] + all[k0 + nw + 1]) / 4;
+      const a1 = thrown(under, 2 * i - 5 * q, 2 * j - 11 * q), a2 = thrown(close, 2 * i - 1.6 * q, 2 * j - 3.4 * q);
+      const shade = 1 - (1 - a1 * (white ? 0.17 : 0.5)) * (1 - a2 * (white ? 0.36 : 0.7)), whole = cover + (1 - cover) * shade;
       if (whole < 0.003) continue;
       pic[(j * w + i) * 4 + 3] = whole * 255;
-      for (let s = start; s < look.length; s++) mul[s] *= ((1 - cover) * hoop) / hits / whole;
-      if (cover > 0) for (let s = 0; s < 4; s++) {
+      if (!(cover > 0)) continue;
+      for (let s = 0; s < 4; s++) {
         const k = Math.min(nh - 2, Math.max(1, 2 * j + (s >> 1))) * nw + Math.min(nw - 2, Math.max(1, 2 * i + (s & 1)));
         look.push(0); from.push(k); kind.push(edge[k] > 0.5 ? 1 : 0); mul.push((keep[k] * cover) / 4 / whole);
       }
-      if (look.length > start) { at.push(j * w + i); end.push(look.length); }
+      at.push(j * w + i); end.push(look.length);
     }
     const m = { w, h, nw, q, px, pic, high, edge, at: Uint32Array.from(at), end: Uint32Array.from(end), look: Uint32Array.from(look), kind: Uint8Array.from(kind), mul: Float32Array.from(mul), from: Uint32Array.from(from), rx: null, ry: null };
     // which way the body turns at each point, which no engraving changes
@@ -268,8 +255,7 @@
     const skin = [];
     for (let s = 0; s < m.from.length; s++) {
       if (!(s & 8191)) yield;
-      const k = m.from[s]; if (!k) continue;
-      const i = k % nw, j = (k / nw) | 0;
+      const k = m.from[s], i = k % nw, j = (k / nw) | 0;
       m.rx[s] = between(bx, mid, i, j) + between(dx, far, i, j); m.ry[s] = between(by, mid, i, j) + between(dy, far, i, j);
       if (edge[k] > 0.004) skin.push(s);
       else m.look[s] = facing(-m.rx[s] - ((high[k + 1] - high[k - 1]) * q) / 2, -m.ry[s] - ((high[k + nw] - high[k - nw]) * q) / 2, 0);
@@ -368,7 +354,7 @@
       struck = { key, m, cv, x, im, tones, ...engrave(m, cut) };
     }
     const { m, cv, x, im, tones, look, mul } = struck, E = lamps(), d = im.data, { at, end, kind } = m;
-    const shift = Math.round(tilt[1] * SCALE) * SIDE + Math.round(tilt[0] * SCALE), gain = [1.12, 1.1, 1], add = [0.05, 0.14, 0.05], lo = [0, STEPS, STEPS];
+    const shift = Math.round(tilt[1] * SCALE) * SIDE + Math.round(tilt[0] * SCALE), gain = [1.12, 1.1], add = [0.05, 0.14], lo = [0, STEPS];
     for (let p = 0, s = 0; p < at.length; p++) {
       let r = 0, g = 0, b = 0;
       for (const n = end[p]; s < n; s++) {
