@@ -8,7 +8,9 @@
 // or five lines instead of meeting its name. Each row's name, tags' right
 // edge and Edit now stand at one x whatever its logos and switch, and the
 // logos' top meets the top of the name's letters (usage-row-logo-top,
-// partner-tile-top), measured on the rendered pixels at 3x. Chromium and
+// partner-tile-top), measured on the rendered pixels at 3x. Plan or Pay as
+// you go is a row's last tag, beside Edit, whatever tags stand before it
+// (chen on Discord: it moved about from row to row). Chromium and
 // WebKit, en/zh/zh-TW/ja/de, the window at 1280px and 640px.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -27,7 +29,7 @@ const groups = { models, pools: [], groups: [
     patterns: [{ pattern: "opus-*", models: 3 }, { pattern: "fable-*", models: 0 }], classifierFailed: { at: new Date().toISOString(), error: "timeout" } }),
   grp("coord", "coord", 4, { note: "常驻会话（main、daily、loop）：Opus high", affinity: "session" }),
   grp("build", "Build", 3, { patterns: [{ pattern: "opus-*", models: 3 }] }),
-  grp("solo", "solo", 1, {}),
+  grp("solo", "solo", 1, { firstToken: 8, disabled: true }),
   grp("gpt-5.4", "GPT-5.4", 2, { auto: true, ref: "auto/gpt-5.4", routing: "quota" }),
 ] };
 
@@ -109,7 +111,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             const rb = r.getBoundingClientRect(), at = (s) => r.querySelector(s)?.getBoundingClientRect();
             const disc = at(".rt-ghandle .disc, .rt-ghandle > .ic"), edit = [...r.children].find((e) => e.matches("button.text"));
             return { id: r.dataset.id, rowTop: rb.top, mainX: at(".main").left, logoTop: disc.top - rb.top, logoX: disc.left, lines: r.querySelectorAll(".main > *").length,
-              tagsRight: at(".tags").right, editX: edit.getBoundingClientRect().left };
+              tags: [...r.querySelectorAll(".tags > *")].map((e) => e.className), tagsRight: at(".tags").right, editX: edit.getBoundingClientRect().left };
           });
           seen.push({ ...m, nameY: await nameInk(page, row) });
         }
@@ -123,6 +125,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         one("logoX", "first logo");
         one("editX", "Edit");
         one("tagsRight", "tags' right edge");
+        for (const s of seen) assert.equal(s.tags.at(-1), "tag bill", `${s.id}: how it bills is its last tag: ${s.tags.join(" | ")}`);
+        assert(seen.filter((s) => s.tags.length > 1).length >= 4, "rows with tags before it");
         // the logos' disc lands on a whole pixel and the letters needn't:
         // within 1px of a name's capitals; a CJK name's letters stand a
         // pixel taller than capitals, so within 1.25px; a lower-case name

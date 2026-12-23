@@ -13458,10 +13458,6 @@ function routingPage(part) {
       k.title = t(LIST_HINT.unlists);
       tags.append(k);
     }
-    // on a plan, pay as you go or both, as its members' providers bill
-    // (EV_John_Liu on X); said only when magpie knows of every one
-    const bill = billTag(g);
-    if (bill) tags.append(bill);
     if (g.firstToken > 0 && !manual) tags.append(el("span", "tag", t("Next after {n} without a first token", { n: took(g.firstToken * 1000) })));
     if (g.rules?.length) {
       const r = el("span", "tag" + (manual ? " idle" : ""), t(g.rules.length === 1 ? "1 rule" : "{n} rules", { n: g.rules.length }));
@@ -13477,6 +13473,11 @@ function routingPage(part) {
     }
     const said = stateTag(g);
     if (said) tags.append(said);
+    // on a plan, pay as you go or both, as its members' providers bill
+    // (EV_John_Liu on X); said only when magpie knows of every one. Last,
+    // beside Edit, so it stands in one place down the list (chen on Discord)
+    const bill = billTag(g);
+    if (bill) tags.append(bill);
     const edit = el("button", "text", t("Edit"));
     edit.onclick = (e) => { e.stopPropagation(); open(); };
     const open = () => openGroupEditor(g);
