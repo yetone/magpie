@@ -433,6 +433,11 @@ type MCPServerDecl struct {
 	Kind     string   `json:"kind,omitempty"`     // "" | "connector" | "artifact"
 	Artifact string   `json:"artifact,omitempty"` // target artifact id when Kind == "artifact"
 	Tools    []string `json:"tools"`
+	// Resources and Prompts: the page reads all of the server's resources,
+	// or gets all of its prompts. A manifest doesn't pick among them, so
+	// it says that it reads them, and the viewer is asked in those words.
+	Resources bool `json:"resources,omitempty"`
+	Prompts   bool `json:"prompts,omitempty"`
 }
 
 const (
@@ -455,7 +460,7 @@ func mcpToolName(t string) bool {
 // ParseMCPConfig reads the mcp capability's declaration.
 func ParseMCPConfig(raw json.RawMessage) (*MCPConfig, error) {
 	c := &MCPConfig{}
-	shape := errors.New(`it is {"servers": [{"server": "<name>", "tools": ["<tool>", ...]}]}`)
+	shape := errors.New(`it is {"servers": [{"server": "<name>", "tools": ["<tool>", ...], "resources": <true to read its resources>, "prompts": <true to get its prompts>}]}`)
 	if len(raw) == 0 || json.Unmarshal(raw, c) != nil {
 		return nil, shape
 	}
@@ -485,13 +490,19 @@ func ParseMCPConfig(raw json.RawMessage) (*MCPConfig, error) {
 					return fmt.Errorf("artifact server %q must specify a valid target artifact id", s.Server)
 				}
 				s.Artifact = target
+				if s.Resources || s.Prompts {
+					return fmt.Errorf("artifact server %q has tools only, no resources or prompts", s.Server)
+				}
 			}
 			if seen[s.Server] {
 				return fmt.Errorf("server %q is listed twice", s.Server)
 			}
 			seen[s.Server] = true
-			if len(s.Tools) == 0 || len(s.Tools) > mcpMostTools {
+			if len(s.Tools) == 0 && !s.Resources && !s.Prompts || len(s.Tools) > mcpMostTools {
 				return fmt.Errorf("server %q lists 1 to %d tools", s.Server, mcpMostTools)
+			}
+			if s.Tools == nil {
+				s.Tools = []string{}
 			}
 			tools := map[string]bool{}
 			for _, t := range s.Tools {

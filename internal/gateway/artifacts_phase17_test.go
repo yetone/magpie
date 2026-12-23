@@ -67,7 +67,7 @@ func TestPhase17PageMCPResourcesPromptsAndOAuthHint(t *testing.T) {
 	}
 	MCPHub = fh
 
-	caps, err := artifact.ParseCapabilities(json.RawMessage(`{"mcp":{"servers":[{"server":"docs-srv","tools":["search"]}]}}`))
+	caps, err := artifact.ParseCapabilities(json.RawMessage(`{"mcp":{"servers":[{"server":"docs-srv","tools":["search"],"resources":true,"prompts":true}]}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,6 +86,7 @@ func TestPhase17PageMCPResourcesPromptsAndOAuthHint(t *testing.T) {
 
 	postMCP := func(body map[string]any) *httptest.ResponseRecorder {
 		body["t"] = stok
+		body["allowed"] = map[string]any{"kind": "connector", "tools": []string{"search"}, "resources": true, "prompts": true}
 		b, _ := json.Marshal(body)
 		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:3425"+ArtifactPagePath+art.ID+"/_api/mcp", strings.NewReader(string(b)))
 		req.RemoteAddr = "127.0.0.1:54321"

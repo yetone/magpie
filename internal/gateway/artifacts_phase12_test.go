@@ -78,6 +78,7 @@ func TestPhase12ArtifactEditMCPArtifactServerTelemetryPreviewAndRepl(t *testing.
 	}
 	rrCall := postLocalJSON(t, h, "/a/"+art.ID+"/_api/mcp", map[string]any{
 		"t": stok, "op": "call", "server": "calc", "tool": "double_num", "input": map[string]any{"x": 21},
+		"allowed": map[string]any{"kind": "artifact", "artifact": epArt.ID, "tools": []string{"double_num"}},
 	})
 	if rrCall.Code != http.StatusOK || !strings.Contains(rrCall.Body.String(), `"doubled":42`) {
 		t.Fatalf("mcp call artifactServer failed: %d %s", rrCall.Code, rrCall.Body.String())

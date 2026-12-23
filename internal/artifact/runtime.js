@@ -2890,7 +2890,7 @@
   // manifest names. The shell, at magpie's origin, asks the viewer about
   // each server once and makes the calls with its own token; this keeps
   // the page's cache, its watches and their polling.
-  var MAN = (C.caps.mcp && Array.isArray(C.caps.mcp.servers) ? C.caps.mcp.servers : []).filter(function (s) { return s && typeof s.server === "string"; });
+  var MAN = [].concat(C.caps.mcp && C.caps.mcp.servers || [], C.caps.mcp && C.caps.mcp.artifactServers || []).filter(function (s) { return s && typeof s.server === "string"; });
   var mgrant = {}, mwait = {}, mreq = 0, mnotes = {}, mcache = {}, mflights = {}, mwatches = {}, mwatchN = 0;
   var MDENIALS = { not_in_manifest: 1, needs_reauth: 1, server_not_connected: 1, blocked_by_policy: 1, approval_required: 1 };
   var MREPLY = 130000, MWEEK = 604800000, MGC = 300000, MFLOOR = 30000, MWATCHES = 64, MINPUT = 1 << 20;

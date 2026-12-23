@@ -40,7 +40,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const caps = {
       db: {},
       artifact: { publish: true, kind: "live_doc" },
-      mcp: { servers: [{ server: "docs-srv", tools: ["search"] }] },
+      mcp: { servers: [{ server: "docs-srv", tools: ["search"], resources: true, prompts: true }] },
     };
     const bodyHTML = `<!doctype html><html><head><title>Phase 17 Test</title></head><body>
       <artifact-sync id="sec1"><p>Original block</p></artifact-sync>
@@ -117,7 +117,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           if (b.op === "list") {
             return sendJSON(200, {
               servers: [{ server: "docs-srv", kind: "connector", authStatus: "connected", tools: [{ name: "search", description: "search docs" }] }],
-              manifest: [{ server: "docs-srv", tools: ["search"] }],
+              manifest: caps.mcp.servers,
             });
           }
           if (b.op === "list_resources") return sendJSON(200, { result: { resources: [{ uri: "doc://guide", name: "Guide" }] } });

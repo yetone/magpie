@@ -996,25 +996,44 @@ served only in the shell, in a browser with `MediaRecorder`.
 `mcp` lets a page call the tools of MCP servers in the Library, as the
 viewer ([internal/gateway/artifacts_pagemcp.go](../../internal/gateway/artifacts_pagemcp.go)),
 served only in the shell.
-- The manifest is `{"servers": [{"server", "tools"}]}` (`MCPConfig`,
-  checked at publish: 1 to 32 servers, 1 to 128 tools each, names of
-  `[A-Za-z0-9_.-]`). `server` is a Library server's name, or
+- The manifest is `{"servers": [{"server", "tools", "resources"?,
+  "prompts"?}]}` (`MCPConfig`, checked at publish: 1 to 32 servers, 1 to
+  128 tools each, names of `[A-Za-z0-9_.-]`). `resources: true` and
+  `prompts: true` say that the page reads the server's resources and
+  prompts, all of them, since neither has names to list; with either,
+  `tools` may be empty. An `artifactServers` entry has tools only. `server` is a Library server's name, or
   `host:<name>` for the server whose name, with anything outside
   `[A-Za-z0-9_-]` as `_`, reads so (`libraryServerOf`). Every server here
   is on this computer, so `host:` and plain names reach the same ones.
 - Consent is the viewer's, once for each server and artifact, kept in the
-  shell's `localStorage` (`magpie.artifact.<id>.mcp:<server>`). The first
+  shell's `localStorage` (`magpie.artifact.<id>.mcp:<server>`) as what
+  they were told: `{g, kind, artifact, tools, resources, prompts}`, `g`
+  being `granted` (all that the manifest said), `some` (Always allow of
+  single tools) or `denied`. The shell sends it with each call as
+  `allowed`, and the gateway runs nothing outside it
+  (`pageMCPAllowed.covers`), so a later version that adds tools,
+  resources or prompts, or names another artifact, is asked about again.
+  A plain `granted` from before counts for the tools of a Library server
+  and is rewritten with the manifest of the day it is next read. The first
   `callTool` on a server not asked about yet asks "Let “name” use
-  server?", naming up to six of its tools. Don't allow is kept
+  server?", naming up to six of its tools, the called one first (all of
+  them in its title), and saying so when it can read the server's
+  resources or prompts; an artifact is named by its title. The question
+  names only what the manifest says: a tool, resource or prompt outside it
+  is `not_in_manifest` before anything is asked. Don't allow is kept
   (`not_in_manifest` from then on); a dialog closed unanswered, or one
   that can't open while another is up, is `upstream_error` with
   `retryable` and `retryAfterMs`, and the call never ran. A watch never
   asks (`approval_required`); `permissions.request(["mcp:<server>"])`
   asks for several in one dialog, and the Permissions panel has a row per
-  manifest server. `describeTool` answers only once the server is
+  manifest server, and one more for what stays allowed of a server that is
+  back at Ask. The shell has one question of any kind up at a time. `describeTool` answers only once the server is
   allowed.
 - The route, `POST <page>/_api/mcp`, takes the shell's token alone, from
   this computer, for a version whose manifest names the server and tool.
+  A resource or prompt read (`pageMCPPrimitive`) is held as a call is: the
+  key's rules, the usage record, the input cap and the rate limit. A key
+  held to some tools of a server reads none of its resources or prompts.
   `list` answers the manifest's servers found in the Library with the
   tools the manifest lists (no schemas), and the manifest itself, so the
   shell lists a server not asked about yet from it (`authStatus:
@@ -1846,7 +1865,8 @@ usemagpie.ai, so its visitors use it together
     (`kind: "artifact"` exposing another artifact's `endpoints` as MCP tools),
     MCP `resources` & `prompts` primitives (`listResources`/`readResource`/
     `listPrompts`/`getPrompt` via `HubPrimitives`) with `auth_required` OAuth
-    sign-in hints, and per-tool MCP approval (`Always allow <tool>`).
+    sign-in hints, and per-tool MCP approval (`Always allow <tool>`); what a grant covers is
+    under [MCP](#mcp).
     A tool of an artifact server runs its own endpoint only: a path parameter
     that holds a separator, or makes a path written out for another endpoint,
     is refused before the handler (`artifact.EndpointPath`,

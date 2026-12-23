@@ -25,6 +25,10 @@ func TestMCPManifest(t *testing.T) {
 		`{"mcp":{"servers":"github"}}`,
 		`{"mcp":{"servers":[{"server":"github"}]}}`,
 		`{"mcp":{"servers":[{"server":"github","tools":[]}]}}`,
+		`{"mcp":{"servers":[{"server":"github","resources":false,"prompts":false}]}}`,
+		`{"mcp":{"servers":[{"server":"github","tools":["a"],"resources":"yes"}]}}`,
+		`{"mcp":{"artifactServers":[{"server":"items","artifact":"abcdefghijklmnopqrstuvwxyz","tools":["a"],"resources":true}]}}`,
+		`{"mcp":{"artifactServers":[{"server":"items","artifact":"abcdefghijklmnopqrstuvwxyz","tools":["a"],"prompts":true}]}}`,
 		`{"mcp":{"servers":[{"server":"","tools":["a"]}]}}`,
 		`{"mcp":{"servers":[{"server":"git\nhub","tools":["a"]}]}}`,
 		`{"mcp":{"servers":[{"server":"github","tools":["a b"]}]}}`,
@@ -46,6 +50,21 @@ func TestMCPManifest(t *testing.T) {
 	m := c.MCP()
 	if m == nil || !m.Allows("Google Calendar", "create-event") || !m.Allows("host:my_fs", "read_file") || m.Allows("Google Calendar", "read_file") || m.Allows("github", "list_events") {
 		t.Fatalf("%+v", m)
+	}
+	if d := m.ServerDecl("Google Calendar"); d.Resources || d.Prompts {
+		t.Fatalf("a manifest of tools reads more than its tools: %+v", d)
+	}
+	// resources and prompts are said, and need no tool beside them
+	c, err = ParseCapabilities(json.RawMessage(`{"mcp":{"servers":[{"server":"docs","resources":true},{"server":"notes","tools":["add"],"prompts":true}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = c.MCP()
+	if d := m.ServerDecl("docs"); d == nil || !d.Resources || d.Prompts || d.Tools == nil || len(d.Tools) != 0 {
+		t.Fatalf("%+v", d)
+	}
+	if d := m.ServerDecl("notes"); d == nil || d.Resources || !d.Prompts || len(d.Tools) != 1 {
+		t.Fatalf("%+v", d)
 	}
 	if (Capabilities{"db": json.RawMessage(`{}`)}).MCP() != nil {
 		t.Fatal("a version without mcp has a manifest")

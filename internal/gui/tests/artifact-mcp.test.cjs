@@ -65,10 +65,22 @@ const MANIFEST = { servers: [
 
 // a fake magpie: the shell, the page, an empty comments store, and the
 // MCP route with github (list_issues reads, create_issue writes); Linear
-// is in the manifest and not in the Library
-async function fakeMagpie(t, lang, caps, floor) {
+// is in the manifest and not in the Library. Like the real route it runs
+// nothing the manifest doesn't name, and nothing outside what the shell says
+// the viewer allowed (without that, a yes from before, a Library server's
+// tools)
+const PRIMS = { list_resources: "resources", read_resource: "resources", list_prompts: "prompts", get_prompt: "prompts" };
+async function fakeMagpie(t, lang, caps, floor, manifest) {
   const streams = new Set(), calls = [];
-  const site = { calls, n: 0, fail: null, hold: null };
+  const site = { calls, reads: [], allowed: [], n: 0, fail: null, hold: null, manifest: manifest || MANIFEST.servers };
+  const refusal = (b) => {
+    const m = site.manifest.find((x) => x.server === b.server), prim = PRIMS[b.op];
+    if (!m || (prim ? !m[prim] : !(m.tools || []).includes(b.tool))) return "not_in_manifest";
+    const kind = m.kind === "artifact" ? "artifact" : "connector", a = b.allowed;
+    const ok = !a ? kind === "connector" && !prim
+      : a.kind === kind && (a.artifact || "") === (m.artifact || "") && (prim ? a[prim] === true : a.tools.includes(b.tool));
+    return ok ? "" : "approval_required";
+  };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://x");
     if (req.method === "GET" && url.pathname === "/a/x/") {
@@ -98,11 +110,18 @@ async function fakeMagpie(t, lang, caps, floor) {
         // the folder the files question names
         if (url.pathname.endsWith("/files")) return json(200, { name: "proj", folder: "/work/proj" });
         if (b.op === "list") {
-          if (site.off) return json(200, { manifest: MANIFEST.servers, servers: [], off: site.off });
-          return json(200, { manifest: MANIFEST.servers, servers: [{ server: "github", kind: "connector", authStatus: "connected", tools: [
+          if (site.off) return json(200, { manifest: site.manifest, servers: [], off: site.off });
+          return json(200, { manifest: site.manifest, servers: [{ server: "github", kind: "connector", authStatus: "connected", tools: [
             { name: "list_issues", description: "Lists issues.", annotations: { readOnlyHint: true } },
             { name: "create_issue", description: "Opens an issue.", annotations: { readOnlyHint: false } },
-          ] }] });
+          ] }].concat(site.linear ? [{ server: "Linear", kind: "artifact", authStatus: "connected", tools: [] }] : []) });
+        }
+        const no = refusal(b);
+        if (no) return json(403, { error: { code: no, message: "magpie says " + no, server: b.server } });
+        site.allowed.push(b.allowed);
+        if (PRIMS[b.op]) {
+          site.reads.push(b.op);
+          return json(200, { result: { of: b.uri || b.prompt || b.op } });
         }
         if (b.op === "describe") return json(200, { name: b.tool, description: "Lists issues.", inputSchema: { type: "object", properties: { q: { type: "string" } } } });
         calls.push({ token: b.t, version: b.version, server: b.server, tool: b.tool, input: b.input, watch: b.watch, files: b.files });
@@ -129,7 +148,7 @@ async function fakeMagpie(t, lang, caps, floor) {
 const launch = (engine) => (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
 async function open(t, engine, opts) {
   opts = opts || {};
-  const site = await fakeMagpie(t, opts.lang || "en", opts.caps || { mcp: MANIFEST }, opts.floor);
+  const site = await fakeMagpie(t, opts.lang || "en", opts.caps || { mcp: MANIFEST }, opts.floor, opts.manifest);
   const browser = await launch(engine);
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: opts.viewport || { width: 1200, height: 800 } });
@@ -153,6 +172,21 @@ async function allow(page, name) {
   await page.waitForTimeout(450);
   await ask(page).getByRole("button", { name: name || "Allow", exact: true }).click();
 }
+// what the shell keeps of the viewer's answer for github
+const kept = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("magpie.artifact.x.mcp:github")));
+const record = (more) => JSON.stringify({ g: "granted", kind: "connector", artifact: "", tools: [], resources: false, prompts: false, ...more });
+// a read of the page's, started and left running: listResources and so on
+const read = (frame, fn, ...args) => frame.evaluate(([fn, args]) => { window.res = undefined; window.ans(m[fn](...args)).then((r) => { window.res = r; }); }, [fn, args]);
+const lines = (page) => ask(page).locator(".size").allTextContents();
+const buttons = (page) => ask(page).locator("button").allTextContents();
+const manage = async (page, frame) => {
+  await frame.evaluate(() => { document.getElementById("go").onclick = () => { window.managed = p.manage().then(() => "closed"); }; });
+  await frame.locator("#go").click();
+  const panel = page.locator(".pop.save.perms.in");
+  await panel.waitFor();
+  await page.waitForTimeout(450);
+  return panel;
+};
 // a watch's events, as plain data, in window.events[name]
 const watch = (frame, name, server, tool, input, o) => frame.evaluate(([n, s, tl, i, o]) => {
   window.events = window.events || {};
@@ -241,7 +275,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const r = await result(frame);
     assert.deepEqual(r.ok.payload, { n: 1, q: "open" });
     assert.deepEqual(site.calls, [{ token: "stok", version: 0, server: "github", tool: "list_issues", input: { q: "open" }, watch: false, files: false }]);
-    assert.equal(await page.evaluate(() => localStorage.getItem("magpie.artifact.x.mcp:github")), "granted");
+    // what is kept is what the viewer was told, and it went with the call
+    const told = { kind: "connector", artifact: "", tools: ["list_issues", "create_issue"], resources: false, prompts: false };
+    assert.deepEqual(await kept(page), { g: "granted", ...told });
+    assert.deepEqual(site.allowed, [told]);
     assert.deepEqual(await frame.evaluate(() => p.state()), { mcp: "prompt", "mcp:github": "granted", "mcp:Linear": "prompt" });
 
     // asked once: the next call runs at once; the handle answers the payload
@@ -403,6 +440,156 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     site.hold = null;
   });
 
+  test(`what the manifest doesn't name is refused, and nobody is asked (${engine})`, async (t) => {
+    for (const grant of ["", "granted", record({ tools: ["list_issues", "create_issue"] })]) {
+      const { page, frame, errors, site } = await open(t, engine, { grant });
+      for (const go of [() => call(frame, "github", "delete_repo"), () => read(frame, "listResources", "github"), () => read(frame, "readResource", "github", "doc://a"), () => read(frame, "listPrompts", "github"), () => read(frame, "getPrompt", "github", "sum")]) {
+        await go();
+        // a question would hold the answer back: whichever comes first is it
+        await Promise.race([result(frame), ask(page).waitFor()]);
+        assert.equal(await ask(page).count(), 0, "asked about what the page never said it uses");
+        assert.equal((await result(frame)).code, "not_in_manifest");
+      }
+      assert.deepEqual([site.calls, site.reads], [[], []]);
+      assert.deepEqual(errors, []);
+    }
+  });
+
+  test(`a server's resources and prompts are asked about by name, a yes to its tools isn't one to them (${engine})`, async (t) => {
+    const servers = [{ server: "github", tools: ["list_issues"], resources: true, prompts: true }];
+    const { page, frame, errors, site } = await open(t, engine, { caps: { mcp: { servers } }, manifest: servers, grant: record({ tools: ["list_issues"] }) });
+    await call(frame, "github", "list_issues", { q: "a" });
+    assert.ok((await result(frame)).ok);
+    assert.equal(await ask(page).count(), 0, "the tool was allowed");
+    await read(frame, "readResource", "github", "doc://a");
+    await ask(page).waitFor();
+    assert.deepEqual(await lines(page), ["It can read all resources of github.", "It can run list_issues as you.", "It can get all prompts of github."]);
+    assert.deepEqual(await buttons(page), ["Don't allow", "Allow once", "Allow"], "no tool to always allow");
+    assert.deepEqual(site.reads, []);
+    await allow(page, "Allow once");
+    assert.deepEqual((await result(frame)).ok, { of: "doc://a" });
+    assert.deepEqual((await kept(page)).resources, false, "once is once");
+    await read(frame, "getPrompt", "github", "sum", { topic: "x" });
+    await ask(page).waitFor();
+    assert.equal((await lines(page))[0], "It can get all prompts of github.");
+    await allow(page);
+    assert.deepEqual((await result(frame)).ok, { of: "sum" });
+    assert.deepEqual(await kept(page), JSON.parse(record({ tools: ["list_issues"], resources: true, prompts: true })));
+    await read(frame, "listResources", "github");
+    assert.ok((await result(frame)).ok);
+    assert.equal(await ask(page).count(), 0, "asked once for all it said");
+    assert.deepEqual(site.reads, ["read_resource", "get_prompt", "list_resources"]);
+    assert.deepEqual(errors, []);
+  });
+
+  test(`a yes from before is one to a server's tools, not its resources (${engine})`, async (t) => {
+    const servers = [{ server: "github", tools: ["list_issues"], resources: true }];
+    const { page, frame, site } = await open(t, engine, { caps: { mcp: { servers } }, manifest: servers, grant: "granted" });
+    await read(frame, "listResources", "github");
+    await allow(page, "Don't allow");
+    assert.equal((await result(frame)).code, "not_in_manifest");
+    assert.deepEqual(site.reads, []);
+    assert.equal(await frame.evaluate(() => p.state("mcp:github")), "denied");
+  });
+
+  test(`a version that says more is asked about again (${engine})`, async (t) => {
+    const { page, frame, errors, site } = await open(t, engine, { grant: record({ tools: ["list_issues"] }) });
+    await call(frame, "github", "list_issues", { q: "a" });
+    assert.ok((await result(frame)).ok, "what was allowed still runs");
+    assert.equal(await ask(page).count(), 0);
+    await call(frame, "github", "create_issue", { title: "a" });
+    await ask(page).waitFor();
+    assert.deepEqual(site.calls.map((c) => c.tool), ["list_issues"]);
+    assert.deepEqual(await lines(page), ["It can run create_issue, list_issues as you."], "the tool called is named first");
+    await allow(page);
+    assert.ok((await result(frame)).ok);
+    assert.deepEqual((await kept(page)).tools, ["list_issues", "create_issue"]);
+    assert.deepEqual(errors, []);
+  });
+
+  test(`an artifact's tools are asked about by its title, and again when the name is another's (${engine})`, async (t) => {
+    const mine = { server: "github", artifact: "b".repeat(26), tools: ["list_issues"] };
+    for (const grant of ["granted", record({ tools: ["list_issues"] }), record({ kind: "artifact", artifact: "a".repeat(26), tools: ["list_issues"] })]) {
+      const { page, frame, errors, site } = await open(t, engine, { caps: { mcp: { artifactServers: [mine] } }, manifest: [{ ...mine, kind: "artifact", title: "Bank accounts" }], grant });
+      await call(frame, "github", "list_issues", { q: "a" });
+      await ask(page).waitFor();
+      assert.equal(await ask(page).locator(".ask").textContent(), "Let “Issues” use the artifact “Bank accounts”?");
+      assert.equal(site.calls.length, 0, "nothing runs on a yes to something else");
+      await allow(page);
+      assert.ok((await result(frame)).ok);
+      assert.deepEqual(await kept(page), JSON.parse(record({ kind: "artifact", artifact: mine.artifact, tools: ["list_issues"] })));
+      const panel = await manage(page, frame);
+      assert.deepEqual(await panel.locator(".perm > span").allTextContents(), ["the artifact “Bank accounts”"]);
+      assert.deepEqual(errors, []);
+    }
+  });
+
+  test(`Always allow is for its tool only, and Permissions takes it back (${engine})`, async (t) => {
+    const { page, frame, errors, site } = await open(t, engine);
+    // two tools called at once: one question, about one of them
+    await frame.evaluate(() => {
+      window.got = {};
+      for (const tool of ["list_issues", "create_issue"]) window.ans(m.callTool("github", tool, {}, { cache: false })).then((r) => { window.got[tool] = r.code || "ok"; });
+    });
+    await ask(page).waitFor();
+    const always = (await buttons(page)).find((b) => b.startsWith("Always allow "));
+    const tool = always.slice("Always allow ".length), other = tool === "list_issues" ? "create_issue" : "list_issues";
+    await allow(page, always);
+    await frame.waitForFunction((n) => window.got[n], tool);
+    // the other waited with it, and asks itself
+    await ask(page).getByRole("button", { name: "Always allow " + other, exact: true }).waitFor();
+    assert.deepEqual(site.calls.map((c) => c.tool), [tool]);
+    await allow(page, "Allow once");
+    await frame.waitForFunction((n) => window.got[n], other);
+    assert.deepEqual(site.calls.map((c) => c.tool), [tool, other]);
+    assert.deepEqual((await kept(page)), JSON.parse(record({ g: "some", tools: [tool] })));
+    assert.equal(await frame.evaluate(() => p.state("mcp:github")), "prompt", "not all of the server");
+    await call(frame, "github", tool, { q: "b" });
+    assert.ok((await result(frame)).ok);
+    assert.equal(await ask(page).count(), 0);
+    const panel = await manage(page, frame);
+    assert.deepEqual(await panel.locator(".perm > span").allTextContents(), ["github", "Always allow " + tool, "Linear"]);
+    const row = panel.locator(".perm").nth(1);
+    assert.equal(await row.locator("button.on").textContent(), "Allow");
+    await row.getByRole("button", { name: "Ask", exact: true }).click();
+    assert.equal(await kept(page), null);
+    await panel.getByRole("button", { name: "Close" }).click();
+    await call(frame, "github", tool, { q: "c" });
+    await ask(page).waitFor();
+    assert.deepEqual(errors, []);
+  });
+
+  test(`one question at a time, and no Permissions panel over one (${engine})`, async (t) => {
+    const { page, frame, errors, site } = await open(t, engine, { caps: { mcp: MANIFEST, paste: {}, comments: {} } });
+    const open1 = async () => {
+      await page.waitForTimeout(300);
+      return [await page.locator(".pop.save.in").count(), await ask(page).locator(".ask").textContent()];
+    };
+    // the clipboard's first: the page's call is told nobody answered
+    await frame.evaluate(() => { window.asked = p.request(["paste"]).then(() => "answered"); });
+    await ask(page).waitFor();
+    const first = await ask(page).locator(".ask").textContent();
+    await call(frame, "github", "list_issues");
+    assert.deepEqual(await open1(), [1, first], "a server's question over the clipboard's");
+    assert.deepEqual(await result(frame), { code: "upstream_error", name: "McpError", server: "github", retryable: true, retryAfterMs: 3000 });
+    // nor does the page open its panel under the viewer's pointer
+    await frame.evaluate(() => { window.managed = p.manage().then(() => "closed"); });
+    assert.equal(await frame.evaluate(() => window.managed), "closed");
+    assert.deepEqual(await open1(), [1, first], "the panel over the clipboard's question");
+    await allow(page, "Don't allow");
+    assert.equal(await frame.evaluate(() => window.asked), "answered");
+    // and the other way round
+    await call(frame, "github", "list_issues");
+    await ask(page).waitFor();
+    const second = await ask(page).locator(".ask").textContent();
+    await frame.evaluate(() => p.request(["comments"]));
+    assert.deepEqual(await open1(), [1, second]);
+    assert.equal(site.calls.length, 0);
+    await allow(page);
+    assert.ok((await result(frame)).ok);
+    assert.deepEqual(errors, []);
+  });
+
   test(`with magpie's hub off the page hears so, and nobody is asked (${engine})`, async (t) => {
     const { page, frame, site } = await open(t, engine);
     site.off = "magpie's MCP hub is off, so it runs no server's tools: turn it on in magpie's Library → MCP";
@@ -439,6 +626,30 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     for (const row of await panel.locator(".perm").all()) {
       const r = await row.boundingBox();
       assert.ok(r.x >= b.x && r.x + r.width <= b.x + b.width + 0.5, `a row inside the panel: ${JSON.stringify([r, b])}`);
+    }
+  });
+
+  const MORE = {
+    en: ["Let “Issues” use github, the artifact “Bank”?", "It can read all resources of github.", "It can get all prompts of github."],
+    zh: ["允许“Issues”使用 github, Artifact“Bank”？", "它能读取 github 的所有资源。", "它能获取 github 的所有提示词。"],
+    "zh-TW": ["允許「Issues」使用 github, Artifact「Bank」？", "它能讀取 github 的所有資源。", "它能取得 github 的所有提示詞。"],
+    ja: ["「Issues」に github, アーティファクト「Bank」 の使用を許可しますか？", "github のすべてのリソースを読み取れます。", "github のすべてのプロンプトを取得できます。"],
+    de: ["„Issues“ github, das Artifact „Bank“ verwenden lassen?", "Die Seite kann alle Ressourcen von github lesen.", "Die Seite kann alle Prompts von github abrufen."],
+    ko: [null, "github의 모든 리소스를 읽을 수 있어요.", "github의 모든 프롬프트를 가져올 수 있어요."],
+  };
+  test(`a question about resources, prompts and an artifact, in every language (${engine})`, async (t) => {
+    const shop = { server: "Linear", artifact: "b".repeat(26), tools: ["get"] };
+    for (const [lang, [question, resources, prompts]] of Object.entries(MORE)) {
+      const { page, frame, site } = await open(t, engine, { lang, viewport: { width: 320, height: 568 }, caps: { mcp: { servers: [{ server: "github", resources: true, prompts: true }], artifactServers: [shop] } }, manifest: [{ server: "github", tools: [], resources: true, prompts: true }, { ...shop, kind: "artifact", title: "Bank" }] });
+      site.linear = true;
+      await frame.evaluate(() => { p.request(["mcp"]); });
+      await ask(page).waitFor();
+      await page.waitForTimeout(250);
+      if (question) assert.equal(await ask(page).locator(".ask").textContent(), question);
+      assert.deepEqual((await lines(page)).slice(1), [resources, prompts], lang);
+      const q = await ask(page).boundingBox();
+      assert.ok(q.x >= 0 && q.x + q.width <= 320 && q.y >= 0 && q.y + q.height <= 568, lang + ` inside the window: ${JSON.stringify(q)}`);
+      await page.context().browser().close();
     }
   });
 

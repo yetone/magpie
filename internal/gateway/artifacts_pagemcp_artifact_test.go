@@ -57,6 +57,7 @@ func TestArtifactServerToolStaysOnItsEndpoint(t *testing.T) {
 		t.Helper()
 		rr := postLocalJSON(t, h, "/a/"+page.ID+"/_api/mcp", map[string]any{
 			"t": stok, "op": "call", "server": "items", "tool": tool, "input": json.RawMessage(input),
+			"allowed": map[string]any{"kind": "artifact", "artifact": target.ID, "tools": []string{"get_item", "get_of", "twice"}},
 		})
 		return rr.Code, rr.Body.String()
 	}
