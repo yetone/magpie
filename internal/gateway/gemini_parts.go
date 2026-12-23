@@ -1,11 +1,9 @@
 package gateway
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"slices"
-	"unicode/utf8"
 )
 
 // gemKind is what a geminiPart holds.
@@ -304,135 +302,17 @@ func sortedJSON(raw json.RawMessage) json.RawMessage {
 	return appendSortedJSON(make([]byte, 0, n), raw)
 }
 
-// sortedDeepest is how deep appendSortedJSON goes by itself: it looks
-// through an object once for each object around it.
-const sortedDeepest = 64
-
 // appendSortedJSON appends raw, valid JSON, as json.Marshal writes the maps
 // that decoding it makes: compact, each object's keys in order and once,
 // with the last value it gave, and its numbers as they are. The keys went
 // so to Google before the request was built without decoding it, and a
 // change of their order would make a conversation's cached start another.
 func appendSortedJSON(dst []byte, raw json.RawMessage) []byte {
-	i := skipJSONSpace(raw, 0)
+	t := tidy{html: true}
 	from := len(dst)
-	if out, ok := appendSortedValue(dst, raw[i:skipJSONValue(raw, i)], 0); ok {
-		return out
+	out, _, ok := t.value(dst, raw, skipJSONSpace(raw, 0), 0)
+	if !ok {
+		return appendCompactJSON(dst[:from], raw, true)
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	var v any
-	if dec.Decode(&v) == nil {
-		if b, err := json.Marshal(v); err == nil {
-			return append(dst[:from], b...)
-		}
-	}
-	return appendCompactJSON(dst[:from], raw, true)
-}
-
-// keyedValue is where a member of an object is in its JSON.
-type keyedValue struct {
-	name               []byte // the key as it is read
-	key, colon, at, to int    // the key's start and end, the value's start and end
-}
-
-// appendSortedValue is appendSortedJSON of one value with no space around
-// it; false when it goes deeper than sortedDeepest.
-func appendSortedValue(dst, v []byte, depth int) ([]byte, bool) {
-	if depth > sortedDeepest {
-		return dst, false
-	}
-	switch v[0] {
-	case '"':
-		return appendSortedString(dst, v), true
-	case '[':
-		dst = append(dst, '[')
-		for i := skipJSONSpace(v, 1); v[i] != ']'; {
-			to := skipJSONValue(v, i)
-			var ok bool
-			if dst, ok = appendSortedValue(dst, v[i:to], depth+1); !ok {
-				return dst, false
-			}
-			if i = skipJSONSpace(v, to); v[i] == ',' {
-				dst = append(dst, ',')
-				i = skipJSONSpace(v, i+1)
-			}
-		}
-		return append(dst, ']'), true
-	case '{':
-	default:
-		return append(dst, v...), true
-	}
-	var few [16]keyedValue
-	ms, sorted := few[:0], true
-	for i := skipJSONSpace(v, 1); v[i] != '}'; {
-		m := keyedValue{key: i, colon: skipJSONString(v, i)}
-		m.name, _ = keyName(v[i:m.colon])
-		m.at = skipJSONSpace(v, skipJSONSpace(v, m.colon)+1)
-		m.to = skipJSONValue(v, m.at)
-		if n := len(ms); n > 0 && bytes.Compare(ms[n-1].name, m.name) > 0 {
-			sorted = false
-		}
-		ms = append(ms, m)
-		if i = skipJSONSpace(v, m.to); v[i] == ',' {
-			i = skipJSONSpace(v, i+1)
-		}
-	}
-	if !sorted {
-		slices.SortStableFunc(ms, func(a, b keyedValue) int { return bytes.Compare(a.name, b.name) })
-	}
-	dst = append(dst, '{')
-	first := true
-	for i, m := range ms {
-		if i+1 < len(ms) && bytes.Equal(m.name, ms[i+1].name) {
-			continue
-		}
-		if !first {
-			dst = append(dst, ',')
-		}
-		first = false
-		dst = append(appendSortedString(dst, v[m.key:m.colon]), ':')
-		var ok bool
-		if dst, ok = appendSortedValue(dst, v[m.at:m.to], depth+1); !ok {
-			return dst, false
-		}
-	}
-	return append(dst, '}'), true
-}
-
-// appendSortedString appends q, a JSON string, as json.Marshal writes the
-// string it holds.
-func appendSortedString(dst, q []byte) []byte {
-	if escapedAsMarshaled(q) {
-		return appendHTMLEscaped(dst, q)
-	}
-	s, _ := unquoteJSON(q)
-	return appendJSONString(dst, s)
-}
-
-// escapedAsMarshaled says that json.Marshal writes the string q holds as q,
-// but for the characters appendHTMLEscaped escapes. A \u escape is nearly
-// always another way to write one, and is not looked into further than
-// those json.Marshal makes itself of <, > and &.
-func escapedAsMarshaled(q []byte) bool {
-	if bytes.IndexByte(q, '\\') < 0 {
-		return utf8.Valid(q)
-	}
-	for i := 0; i < len(q); i++ {
-		if q[i] != '\\' {
-			continue
-		}
-		i++
-		switch q[i] {
-		case '/':
-			return false
-		case 'u':
-			switch string(q[i+1 : i+5]) {
-			case "003c", "003e", "0026":
-			default:
-				return false
-			}
-		}
-	}
-	return utf8.Valid(q)
+	return out
 }

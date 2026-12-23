@@ -189,10 +189,9 @@ func TestSortedJSON(t *testing.T) {
 	}
 }
 
-// TestSortedJSONDeep: JSON nested deeper than it goes by itself is read and
-// written whole, and takes no longer for each level around it.
+// TestSortedJSONDeep: JSON is read and written as deep as a decoder reads it.
 func TestSortedJSONDeep(t *testing.T) {
-	for _, n := range []int{sortedDeepest - 1, sortedDeepest, sortedDeepest + 1, jsonMaxDepth - 10} {
+	for _, n := range []int{63, 64, 65, jsonMaxDepth - 1} {
 		raw := strings.Repeat(`{"b":`, n) + `{"z":1,"a":"\/"}` + strings.Repeat(`,"a":1}`, n)
 		if got, want := string(appendSortedJSON([]byte("x:"), []byte(raw))), "x:"+decodedAndEncoded(t, raw); got != want {
 			t.Errorf("%d deep: %.200q", n, got)
