@@ -4,11 +4,40 @@ import (
 	"bytes"
 	"encoding/json"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// cxItemWas is how codexContentOf read a line before cxItemOf (#2278).
+// cxItemsWant is a tool's answer in items as encoding/json reads it: each
+// item's text on a line of its own, a picture as [image], and a list of
+// anything else as it is written.
+func cxItemsWant(raw []byte) string {
+	var items []struct{ Type, Text string }
+	if json.Unmarshal(raw, &items) != nil {
+		return string(raw)
+	}
+	out := ""
+	for _, it := range items {
+		text := it.Text
+		if it.Type == "" {
+			return string(raw)
+		} else if it.Type == "input_image" || it.Type == "image" {
+			text = "[image]"
+		} else if text == "" && it.Type != "text" && it.Type != "input_text" && it.Type != "output_text" {
+			text = "[" + it.Type + "]"
+		}
+		if out != "" && text != "" && !strings.HasSuffix(out, "\n") {
+			out += "\n"
+		}
+		out += text
+	}
+	return out
+}
+
+// cxItemWas is how codexContentOf read a line before cxItemOf (#2278), but
+// for a tool's answer in items, which was given as it is written.
 func cxItemWas(b []byte) (l cxItemLine, ok bool) {
 	var was struct {
 		Payload struct {
@@ -51,6 +80,8 @@ func cxItemWas(b []byte) (l cxItemLine, ok bool) {
 		Output  string `json:"output"`
 	}
 	switch raw := p.Output; {
+	case len(raw) > 0 && raw[0] == '[':
+		l.Output = cxItemsWant(raw)
 	case json.Unmarshal(raw, &l.Output) == nil:
 	case json.Unmarshal(raw, &o) == nil && o.Content != "":
 		l.Output = o.Content
@@ -96,6 +127,10 @@ var cxItemLines = []string{
 	`{"type":"response_item","payload":{"type":"function_call_output","call_id":"call_1","output":{"content":"in content","success":true}}}`,
 	`{"type":"response_item","payload":{"type":"function_call_output","call_id":"call_1","output":{"output":"in output","metadata":{"exit_code":0}}}}`,
 	`{"type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"call_2","output":[{"type":"input_text","text":"seen"}, {"type":"input_image","image_url":"data:image/png;base64,AAAA"}]}}`,
+	`{"type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"call_2","output":[{"type":"input_text","text":"Script completed\nOutput:\n"},{"type":"input_text","text":"世界 \"x\""},{"type":"input_text","text":""},{"type":"input_image","detail":"high","image_url":"data:image/png;base64,AAAA"},{"type":"input_text","text":"last"}],"status":"completed"}}`,
+	`{"type":"response_item","payload":{"type":"function_call_output","call_id":"call_2","output":[{"type":"input_text","text":"one"}]}}`,
+	`{"type":"response_item","payload":{"type":"function_call_output","call_id":"call_2","output":[{"type":"input_audio","audio_url":"data:audio/wav;base64,AAAA"},{"type":"new_kind","text":"said"}]}}`,
+	`{"type":"response_item","payload":{"type":"function_call_output","call_id":"call_2","output":[]}}`,
 	`{"type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"call_2","output":null}}` + "\n",
 }
 
@@ -181,6 +216,7 @@ func TestCodexItemKeepsLittle(t *testing.T) {
 	const size = 1 << 20
 	answer := []byte(`{"type":"response_item","payload":{"type":"function_call_output","output":"` + strings.Repeat(`word \"x\"\n`, size/11) + `"}}`)
 	picture := []byte(`{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_image","image_url":"` + strings.Repeat("A", size) + `"},{"type":"input_text","text":"look"}]}}`)
+	drawn := []byte(`{"type":"response_item","payload":{"type":"custom_tool_call_output","output":[{"type":"input_text","text":"Output:\n"},{"type":"input_image","image_url":"data:image/png;base64,` + strings.Repeat("A", size) + `"}]}}`)
 	made := func(b []byte) int64 {
 		r := testing.Benchmark(func(tb *testing.B) {
 			tb.ReportAllocs()
@@ -198,7 +234,61 @@ func TestCodexItemKeepsLittle(t *testing.T) {
 	if n := made(picture); n > size/64 {
 		t.Errorf("%d bytes made passing over a picture of %d", n, size)
 	}
+	if n := made(drawn); n > size/64 {
+		t.Errorf("%d bytes made for an answer with a picture of %d", n, size)
+	}
 	if !bytes.Contains(answer, cxItem) {
 		t.Fatal("not a response_item line")
+	}
+}
+
+// TestCodexAnswerWithPicture: what a Codex tool answered in items is read as
+// its words and [image], never the line's JSON with the picture's base64 in
+// it: by a transcript, a session carried to another agent, and the search
+// index, which kept hundreds of thousands of its pieces as words.
+func TestCodexAnswerWithPicture(t *testing.T) {
+	const want = "Script completed\nOutput:\nsaved \"a.png\"\n[image]"
+	drawn := `[{"type":"input_text","text":"Script completed\nOutput:\n"},{"type":"input_text","text":"saved \"a.png\""},{"type":"input_image","image_url":"data:image/png;base64,iVBORw0KGgo+Qz9Kvn3zw/zzpicture77","detail":"high"}]`
+	for _, c := range []struct{ in, want string }{
+		{drawn, want},
+		{" " + drawn, " " + drawn}, // never written so
+		{`[{"Type":"input_text","TEXT":"a"},{"type":"input_text","text":"b"}]`, "a\nb"},
+		{`[{"type":"input_text","text":"a","text":"b"}]`, "b"},
+		{`[{"type":"input_text","text":"a","text":null}]`, "a"},
+		{`["a","b"]`, `["a","b"]`},
+		{`[{"text":"a"}]`, `[{"text":"a"}]`},
+		{`[null]`, `[null]`},
+		{`[{"type":"input_text","text":null}]`, ""},
+		{`[{"type":"input_text","text":"cut`, `[{"type":"input_text","text":"cut`},
+		{`[{"type":"input_text","text":"a"}] b`, `[{"type":"input_text","text":"a"}] b`},
+	} {
+		if got := codexOutput([]byte(c.in)); got != c.want {
+			t.Errorf("%s\n got %q\nwant %q", c.in, got, c.want)
+		}
+	}
+
+	for _, kind := range []string{"function_call_output", "custom_tool_call_output"} {
+		line := `{"timestamp":"2026-12-23T01:02:03.004Z","type":"response_item","payload":{"type":"` + kind + `","call_id":"call_1","output":` + drawn + `}}`
+		var parts []Part
+		file := filepath.Join(t.TempDir(), "rollout.jsonl")
+		if err := os.WriteFile(file, []byte(line+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := readTranscript(Session{Agent: "codex", ID: "p1", Path: file}, func(_ bool, p Part) bool {
+			parts = append(parts, p)
+			return true
+		}); err != nil || len(parts) != 1 || parts[0].Text != want {
+			t.Errorf("%s: %+v (%v)", kind, parts, err)
+		}
+		if items, err := codexCarryItems(file); err != nil || len(items) != 1 || items[0].Text != want {
+			t.Errorf("%s: carried %+v (%v)", kind, items, err)
+		}
+		words := &saidWordSet{}
+		for _, p := range parts {
+			words.text(p)
+		}
+		if got := strings.Join(words.take(), ""); strings.Contains(got, "picture77") || !strings.Contains(got, "saved ") {
+			t.Errorf("%s: the index keeps %q", kind, got)
+		}
 	}
 }

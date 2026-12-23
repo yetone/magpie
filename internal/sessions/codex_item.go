@@ -131,6 +131,13 @@ func cxItemOnce(b []byte) (l cxItemLine, ok bool) {
 			return str(&l.Output)
 		}
 		at := r.I
+		if r.Peek() == '[' {
+			if s, ok := cxItemsOnce(r); ok {
+				l.Output = s
+				return true
+			}
+			r.I = at
+		}
 		if !r.Skip() {
 			return false
 		}
@@ -179,6 +186,98 @@ func cxItemOnce(b []byte) (l cxItemLine, ok bool) {
 		return cxItemLine{}, false
 	}
 	return l, true
+}
+
+// cxItem1 is one of the items a tool answered with: words, or a picture
+// as a data: URL, which may be megabytes.
+type cxItem1 struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+// cxItemsText is what a tool answered in items, as text; !ok when raw
+// isn't such a list. A picture is [image], as in every other agent's
+// (resultText): the line's own JSON was given whole, so a picture's
+// base64 was shown, carried to another agent, and made hundreds of
+// thousands of words of the search index.
+func cxItemsText(raw []byte) (string, bool) {
+	r := &jsonread.Reader{B: raw}
+	if s, ok := cxItemsOnce(r); ok {
+		if r.Space(); r.I == len(raw) {
+			return s, true
+		}
+	}
+	var items []cxItem1
+	if json.Unmarshal(raw, &items) != nil {
+		return "", false
+	}
+	return cxItemsJoined(items)
+}
+
+// cxItemsOnce is cxItemsText in one pass from where r is, which copies
+// nothing of a picture; !ok where encoding/json may read it another way
+// too.
+func cxItemsOnce(r *jsonread.Reader) (string, bool) {
+	var room [4]cxItem1
+	items := room[:0]
+	ok := r.Array(func() bool {
+		var it cxItem1
+		ok := r.Object(func(name []byte) (ok bool) {
+			// the last of a member said twice, as encoding/json; a null,
+			// which leaves the one before, is no string to String
+			switch string(name) {
+			case "type":
+				it.Type, ok = r.String()
+				return ok
+			case "text":
+				it.Text, ok = r.String()
+				return ok
+			}
+			return cxOtherName(name) && r.Skip()
+		})
+		items = append(items, it)
+		return ok
+	})
+	if !ok {
+		return "", false
+	}
+	return cxItemsJoined(items)
+}
+
+// cxItemsJoined is the items' text, each on a line of its own; !ok when
+// one doesn't say what it is.
+func cxItemsJoined(items []cxItem1) (string, bool) {
+	if len(items) == 1 && items[0].Type == "input_text" {
+		return items[0].Text, true
+	}
+	size := 0
+	for _, it := range items {
+		size += max(len(it.Text), len("[image]")) + 1
+	}
+	var b strings.Builder
+	b.Grow(size)
+	for _, it := range items {
+		text := it.Text
+		switch it.Type {
+		case "":
+			return "", false
+		case "input_text", "output_text", "text":
+		case "input_image", "image":
+			text = "[image]"
+		default:
+			if text == "" {
+				text = "[" + it.Type + "]"
+			}
+		}
+		if text == "" {
+			continue
+		}
+		if s := b.String(); s != "" && s[len(s)-1] != '\n' {
+			b.WriteByte('\n')
+		}
+		b.WriteString(text)
+	}
+	return b.String(), true
 }
 
 // cxOtherName says a member's name, which isn't one looked for, is another's to
