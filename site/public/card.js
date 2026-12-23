@@ -389,8 +389,10 @@
     const LX = -0.5, LY = -0.42, LZ = 0.757;
     // each feather's own: its length, the set of its barbs and its tilt
     const each = WING.map((R, q) => Array.from({ length: 40 }, (_, n) => [R.reach + R.fall * n * R.step + 10 * Math.sin(n * 2.4 + q), 1 + 0.12 * Math.sin(n * 1.7 + q), 0.3 + 0.1 * Math.sin(n * 3.1 + 2 * q)]));
+    // its two distances are written out: with dist() in here, WebKit drew the
+    // first wing six times slower on about half the loads of the deck
     for (let j = 0; j < h; j++, yield) for (let i = 0; i < w; i++) {
-      const cx = (i + 0.5) / kx, cy = (j + 0.5) / ky, X = cx - HUB[0], Y = cy - HUB[1], r = dist(X, Y);
+      const cx = (i + 0.5) / kx, cy = (j + 0.5) / ky, X = cx - HUB[0], Y = cy - HUB[1], r = Math.sqrt(X * X + Y * Y);
       if (r > 1190) continue;
       const an = Math.atan2(Y, X), a0 = 180 - an / deg + 11 * (r / 1000) * (r / 1000);
       // glow is the light it gives back, dark the shade on the lacquer, over
@@ -406,7 +408,7 @@
           // its outline: straight sided, then a leaning round end. e is how
           // far within it this point is, past it when less than nothing
           const s = (a0 - n * R.step) * deg * r, back = reach - r, p = Math.max(0, 1 - back / R.tip), v0 = s / half - 0.16 * Math.min(1.3, p), pp = p > 0 ? Math.pow(p, 1.1) : 0, F = v0 * v0 + p * pp;
-          const slope = dist((2 * v0) / half, (2.1 * pp) / R.tip), e = Math.min((1 - Math.abs(v0)) * half, (1 - F) / Math.max(slope, 1e-4));
+          const sx = (2 * v0) / half, sy = (2.1 * pp) / R.tip, slope = Math.sqrt(sx * sx + sy * sy), e = Math.min((1 - Math.abs(v0)) * half, (1 - F) / Math.max(slope, 1e-4));
           if (e <= 0) { over = Math.min(over, -e); continue; }
           const sg = s < 0 ? -1 : 1, av = Math.min(1, Math.abs(v0) / Math.sqrt(Math.max(0.05, 1 - p * pp))), th = an + sg * (0.62 - 0.22 * av) * set, fall = tilt - 0.62 * av;
           const dot = (Math.cos(th) * LX + Math.sin(th) * LY + fall * LZ) / Math.sqrt(1 + fall * fall), flat = 1 - Math.min(1, dot * dot), flat3 = flat * flat * flat, sheen = flat3 * flat3 * flat3;

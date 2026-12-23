@@ -404,7 +404,10 @@ for (const [ename, engine] of engines) {
           const e = (a, b) => Math.hypot(c[a][0] - c[b][0], c[a][1] - c[b][1]);
           return { w: Math.round(Math.max(e(0, 1), e(2, 3), (Math.max(e(0, 2), e(1, 3)) * d.CW) / d.CH)), tex: shown && b ? b.w : 0 };
         };
-        const r = await page.waitForFunction((src) => { const r = eval("(" + src + ")")(); return r.tex >= Math.min(r.w, 2048) && r; }, read.toString(), { timeout: 30000, polling: 200 }).then((h) => h.jsonValue(), async () => ({ ...(await page.evaluate((src) => eval("(" + src + ")")(), read.toString())), late: true }));
+        // asked again from here: the page's policy lets no eval run later on,
+        // so a drawing not ready at the first look was called one never made
+        let r = await page.evaluate(read);
+        for (const end = Date.now() + 30000; r.tex < Math.min(r.w, 2048) && !r.late; r = { ...(await page.evaluate(read)), late: Date.now() > end }) await page.waitForTimeout(200);
         got.push(`${m} ${r.tex}/${r.w}`);
         assert.ok(!r.late, `${m}: the card read shows ${r.w}px wide, drawn ${r.tex ? r.tex + "px wide" : "from the atlas"}`);
       }
