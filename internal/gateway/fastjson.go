@@ -2467,6 +2467,9 @@ func marshalBody(out map[string]any, spent string) ([]byte, error) {
 				return nil, err
 			}
 			if k == spent {
+				if it, ok := list.Index(j).Interface().(*respItem); ok {
+					it.spend()
+				}
 				list.Index(j).SetZero()
 			}
 		}
@@ -2570,6 +2573,10 @@ func jsonSize(v any) (int, bool) {
 			n += m
 		}
 		return n, true
+	case *respItem:
+		return v.size()
+	case *joinedText:
+		return v.size(), true
 	}
 	b, err := json.Marshal(v)
 	return len(b), err == nil
@@ -2664,6 +2671,10 @@ func appendJSONValue(dst []byte, v any) ([]byte, error) {
 			}
 		}
 		return append(dst, ']'), nil
+	case *respItem:
+		return v.appendTo(dst)
+	case *joinedText:
+		return v.appendTo(dst), nil
 	}
 	return appendMarshalled(dst, v)
 }
@@ -2741,8 +2752,12 @@ func jsonStringSize(s string) int {
 // characters escaped: invalid UTF-8 as \ufffd, and U+2028 and U+2029
 // escaped.
 func appendJSONString(dst []byte, s string) []byte {
+	return append(appendJSONText(append(dst, '"'), s), '"')
+}
+
+// appendJSONText is appendJSONString without the quotes.
+func appendJSONText(dst []byte, s string) []byte {
 	const hex = "0123456789abcdef"
-	dst = append(dst, '"')
 	start := 0
 	for i := htmlPlainTo(s, 0); i < len(s); i = htmlPlainTo(s, i) {
 		c := s[i]
@@ -2785,6 +2800,5 @@ func appendJSONString(dst []byte, s string) []byte {
 		}
 		i += size
 	}
-	dst = append(dst, s[start:]...)
-	return append(dst, '"')
+	return append(dst, s[start:]...)
 }

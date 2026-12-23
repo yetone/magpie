@@ -92,6 +92,21 @@ func readToolItems(body []byte) *toolItems {
 func toolsSettled(input []any) bool {
 	open := map[string]bool{} // the calls whose result is still ahead
 	for _, item := range input {
+		if it, ok := item.(*respItem); ok {
+			switch {
+			case it.kind == respMessage:
+				if len(open) > 0 {
+					return false
+				}
+			case it.callID == "":
+				return false
+			case it.kind == respCall:
+				open[it.callID] = true
+			default:
+				delete(open, it.callID)
+			}
+			continue
+		}
 		m, built := item.(map[string]any)
 		if !built {
 			// a client's own reasoning, sent back as it came

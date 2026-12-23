@@ -71,24 +71,31 @@ func builtItems(r *rand.Rand, n int) []any {
 		}
 		return fmt.Sprintf("c%d", r.IntN(4))
 	}
+	// as buildResponses makes them, and as the map of the same fields
+	item := func(it respItem) any {
+		if r.IntN(4) == 0 {
+			return it.asMap()
+		}
+		return &it
+	}
 	var input []any
 	var due []string // calls to answer soon, so that many inputs are whole
 	for len(input) < n {
 		switch k := r.IntN(24); {
 		case len(due) > 0 && k < 18:
-			input = append(input, map[string]any{"type": "function_call_output", "call_id": due[0], "output": "ok"})
+			input = append(input, item(respItem{kind: respOutput, callID: due[0], text: "ok"}))
 			due = due[1:]
 		case k < 6:
 			c := id()
-			input = append(input, map[string]any{"type": "function_call", "call_id": c, "name": "ls", "arguments": "{}"})
+			input = append(input, item(respItem{kind: respCall, callID: c, name: "ls", text: "{}"}))
 			if r.IntN(20) > 0 {
 				due = append(due, c)
 			}
 		case k < 7:
-			input = append(input, map[string]any{"type": "function_call_output", "call_id": id(), "output": "late"})
+			input = append(input, item(respItem{kind: respOutput, callID: id(), text: "late"}))
 		case k < 13:
-			input = append(input, map[string]any{"type": "message", "role": []string{"user", "assistant", "developer"}[r.IntN(3)],
-				"content": []map[string]any{{"type": "input_text", "text": `a "function_call" in words`}}})
+			input = append(input, item(respItem{kind: respMessage, name: []string{"user", "assistant", "developer"}[r.IntN(3)],
+				parts: []respPart{{typ: "input_text", text: `a "function_call" in words`}}}))
 		case k < 16:
 			input = append(input, map[string]any{"type": "reasoning", "summary": []any{}})
 		case k < 20:
@@ -105,7 +112,7 @@ func builtItems(r *rand.Rand, n int) []any {
 		}
 	}
 	for _, c := range due {
-		input = append(input, map[string]any{"type": "function_call_output", "call_id": c, "output": "ok"})
+		input = append(input, item(respItem{kind: respOutput, callID: c, text: "ok"}))
 	}
 	return input
 }
@@ -117,6 +124,7 @@ func TestToolsSettledIsLeftAsWritten(t *testing.T) {
 	for _, item := range []any{
 		json.RawMessage(`{"type":"message","role":"user","content":[]}`), json.RawMessage(`{"type":"function_call","name":"ls"}`),
 		json.RawMessage(`{"summary":[]}`), json.RawMessage(`7`), map[string]any{"type": "web_search_call"}, "text", nil,
+		&respItem{kind: respOutput, text: "ok"}, &respItem{kind: respCall, name: "ls", text: "{}"},
 	} {
 		if toolsSettled([]any{item}) {
 			t.Errorf("%s is said to be settled", item)
