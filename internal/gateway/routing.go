@@ -2406,6 +2406,11 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 		// as soon as the switch is off
 		return Rest{Why: why, Status: status, By: "off", Until: now}
 	}
+	if retentionRefused(status, body) {
+		// the account's data retention mode at Bedrock refused the model:
+		// nothing else is affected, and it answers once the mode is set
+		return Rest{Why: why, Status: status, By: "off", Until: now}
+	}
 	if s.offlineFailure(c, status, body) {
 		// this computer had no network: the provider is as good as it
 		// was, and is asked again once the network is back (offline.go)

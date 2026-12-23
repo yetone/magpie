@@ -2890,6 +2890,22 @@ func zdrRefused(status int, body []byte) bool {
 	return (status == 400 || status == 422) && zdrCoded.Match(body)
 }
 
+// retentionWords are Bedrock's 400 ValidationException for a model whose
+// maker requires human review (Claude Opus 5.6, Fable 5.1 and 5.2), asked
+// from an account whose data retention mode allows none: "data retention
+// mode 'default' is not available for this model".
+var retentionWords = lazyre.New(`(?i)data retention mode \S{1,40} is not available for this model`)
+
+// retentionRefused says Bedrock turned the request away for the account's
+// data retention mode, set in AWS for each Region (aws_review, or the
+// legacy provider_data_share, serves these models). The key and its other
+// models are as good as they were and this one answers as soon as the
+// mode is set, so nothing rests; the agent has AWS's words, and in a
+// group the next member is asked.
+func retentionRefused(status int, body []byte) bool {
+	return status == http.StatusBadRequest && retentionWords.Match(wordsOf(body))
+}
+
 // zdrHeader carries, from keepRetry to the routing loop and restAfter,
 // that a vendor's error was zdrRefused: the error the agent gets keeps
 // Command Code's words but, in Anthropic's shape or for the 400 whose
@@ -3044,6 +3060,9 @@ func retryable(status int, body []byte) bool {
 			// a model's demand for an earlier turn's reasoning (EDwinpzy):
 			// another member's model may not make it
 			reasoningBackRefused(body) ||
+			// the account's data retention mode at Bedrock: another
+			// member's model may need no such mode, or its account has it
+			retentionRefused(status, body) ||
 			// a stream-only member refusing a non-streaming request when it
 			// could not be upgraded in place (e.g. StreamOff / PassesErrors /
 			// sealed, #10957): another member in the group may serve it whole

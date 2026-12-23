@@ -77,7 +77,7 @@ func (s *Server) decideTries(g provider.Group, ms []provider.Member) ([]candidat
 // it rests.
 func (s *Server) decideFailed(c candidate, status int, header http.Header, body []byte) (string, *Rest) {
 	body = provider.Unechoed(body) // the vendor's words, not an echoed request (#10873)
-	if shapeRefused(status, body) || promptRefused(status, body) || protectionRefused(status, body) || zdrRefused(status, body) || !retryableOn(c.p, status, body) {
+	if shapeRefused(status, body) || promptRefused(status, body) || protectionRefused(status, body) || zdrRefused(status, body) || retentionRefused(status, body) || !retryableOn(c.p, status, body) {
 		return failureOf(c, status, body), nil
 	}
 	rest := s.restAfter(c, status, header, body)
