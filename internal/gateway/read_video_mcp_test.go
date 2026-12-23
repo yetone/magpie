@@ -293,6 +293,11 @@ func TestHeldFromVideo(t *testing.T) {
 		`{"id":1,"method":"tools/call","params":{"name":"read_video","Name":"analyze_image","arguments":{"path":"a.mp4"}}}`,
 		`{"id":1,"method":"tools/call","Method":"tools/list","params":{"name":"read_video"}}`,
 		`{"id":1,"method":"tools/call","params":{"name":"read\u005fvideo"}}`,
+		// a number no float64 holds, before the name
+		`{"id":1,"x":1e999,"method":"tools/call","params":{"name":"read_video","arguments":{"path":"/a.mp4"}}}`,
+		`{"id":1,"method":"tools/call","params":{"arguments":{"path":"/a.mp4","fps":-1e999},"name":"read_video"}}`,
+		// what can't be read to its end
+		`{"id":1,"method":"tools/call","params":{"x":tru,"name":"read_video"}}`,
 	} {
 		if HeldFromVideo(held, []byte(body)) == "" {
 			t.Errorf("passed on for a held key: %s", body)
@@ -301,8 +306,13 @@ func TestHeldFromVideo(t *testing.T) {
 			t.Errorf("refused this computer's agent: %q", why)
 		}
 	}
-	if why := HeldFromVideo(held, []byte(analyzeCall("/a.png", "is read_video there?"))); why != "" {
-		t.Errorf("analyze_image refused: %q", why)
+	for _, body := range []string{
+		analyzeCall("/a.png", "is read_video there?"),
+		`{"id":1e999,"method":"tools/call","params":{"name":"analyze_image","arguments":{"image":"/a.png"}}}`,
+	} {
+		if why := HeldFromVideo(held, []byte(body)); why != "" {
+			t.Errorf("analyze_image refused: %q for %s", why, body)
+		}
 	}
 }
 

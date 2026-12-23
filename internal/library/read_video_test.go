@@ -85,6 +85,7 @@ func TestRunGivesNoHeldKeyReadVideo(t *testing.T) {
 		`{"name":"read_video","arguments":{"path":"/a.mp4"}}`,
 		`{"name":"read_video","Name":"analyze_image","arguments":{"path":"/a.mp4"}}`,
 		`{"Name":"read_video","name":"analyze_image","arguments":{"path":"/a.mp4"}}`,
+		`{"x":1e999,"name":"read_video","arguments":{"path":"/a.mp4"}}`,
 	} {
 		if got, _ := call(t, srv, "", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":`+params+`}`); !strings.Contains(got, "held to some models") {
 			t.Errorf("%s: %s", params, got)

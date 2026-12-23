@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -109,16 +111,22 @@ func HubVideoRefusal(ctx context.Context) string {
 // program too asks as this computer's own, whatever key r came with. From
 // a refused caller no message that says the tool's name anywhere is: it is
 // read again on its way, and {"name":…,"Name":…} needn't read the same.
+// Nor is one that can't be read to its end: numbers are kept as written,
+// or 1e999, which no float64 holds, would end the reading before the name.
 func HeldFromVideo(r *http.Request, body []byte) string {
 	why := videoRefusal(r)
 	if why == "" {
 		return ""
 	}
 	d := json.NewDecoder(bytes.NewReader(body))
+	d.UseNumber()
 	for {
 		tok, err := d.Token()
-		if err != nil {
+		if errors.Is(err, io.EOF) {
 			return ""
+		}
+		if err != nil {
+			return why
 		}
 		if s, ok := tok.(string); ok && s == readVideoTool {
 			return why
