@@ -244,9 +244,10 @@ func (m *mac) Type(text string) error {
 	return nil
 }
 
-func (m *mac) Layout(r rune) (uint16, bool) {
-	c := C.sdKeyFor(C.uint32_t(r))
-	return uint16(c), c >= 0
+func (m *mac) Layout(r rune) (code uint16, shift, ok bool) {
+	var s C.int
+	c := C.sdKeyFor(C.uint32_t(r), &s)
+	return uint16(c), s != 0, c >= 0
 }
 
 // maxShapes is the most drawings kept on the screen.

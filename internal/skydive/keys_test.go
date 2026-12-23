@@ -6,15 +6,18 @@ import (
 )
 
 func TestKeyNamed(t *testing.T) {
-	azerty := func(r rune) (uint16, bool) {
-		if r == 'a' {
-			return 12, true
+	azerty := func(r rune) (uint16, bool, bool) {
+		switch r {
+		case 'a':
+			return 12, false, true
+		case '1', '?':
+			return map[rune]uint16{'1': 18, '?': 46}[r], true, true
 		}
-		return 0, false
+		return 0, false, false
 	}
 	for _, c := range []struct {
 		name   string
-		layout func(rune) (uint16, bool)
+		layout func(rune) (uint16, bool, bool)
 		want   Key
 		ok     bool
 	}{
@@ -26,6 +29,15 @@ func TestKeyNamed(t *testing.T) {
 		{"A", nil, Key{Code: 0}, true},
 		{"a", azerty, Key{Code: 12}, true}, // where the user's keyboard has it
 		{"b", azerty, Key{Code: 11}, true},
+		{"+", nil, Key{Code: 24, Shift: true}, true},
+		{"plus", nil, Key{Code: 24, Shift: true}, true},
+		{"=", nil, Key{Code: 24}, true},
+		{"~", nil, Key{Code: 50, Shift: true}, true},
+		{"?", nil, Key{Code: 44, Shift: true}, true},
+		{"\\", nil, Key{Code: 42}, true},
+		{"|", nil, Key{Code: 42, Shift: true}, true},
+		{"?", azerty, Key{Code: 46, Shift: true}, true},
+		{"1", azerty, Key{Code: 18}, true},
 		{"command", nil, Key{Code: 55, Mod: ModCmd}, true},
 		{"Alt", nil, Key{Code: 58, Mod: ModOption}, true},
 		{" ", nil, Key{Code: 49}, true},
@@ -45,7 +57,7 @@ func TestHotkeys(t *testing.T) {
 		"Mission Control": {ModControl, "up"},
 		"cmd+shift+4":     {ModCmd | ModShift, "4"},
 		"ctrl+Page_Down":  {ModControl, "pagedown"},
-		"cmd++":           {ModCmd, "="},
+		"cmd++":           {ModCmd, "+"},
 	} {
 		if c, ok := hotkeyChord(name, nil); !ok || c != want {
 			t.Errorf("%s: %+v %v", name, c, ok)

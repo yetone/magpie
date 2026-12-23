@@ -36,7 +36,7 @@ void sdScroll(double dx, double dy, uint64_t flags);
 void sdKey(uint16_t code, int down, uint64_t flags, int modifier);
 void sdType(const uint16_t *s, int n);
 void sdLetGo(void);
-int sdKeyFor(uint32_t ch);
+int sdKeyFor(uint32_t ch, int *shift);
 void sdPlainKeyboard(int on);
 int sdOverWindow(double x, double y, const uint32_t *ids, int n);
 

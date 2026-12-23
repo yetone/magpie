@@ -91,9 +91,9 @@ func (d *desk) Key(k Key, down bool, m Mod) error {
 	return d.add("%d%s%s", k.Code, sign(down), strings.Join(m.Names(), ""))
 }
 func (d *desk) Type(s string) error { return d.add("type(%s)", s) }
-func (d *desk) Layout(r rune) (uint16, bool) {
+func (d *desk) Layout(r rune) (uint16, bool, bool) {
 	c, ok := d.layout[r]
-	return c, ok
+	return c, false, ok
 }
 func (d *desk) Draw(c Command, _ Frame) error { return d.add("draw(%s)", c.Kind()) }
 func (d *desk) ClearDrawings()                { _ = d.add("cleared") }
@@ -133,6 +133,8 @@ func TestExecutor(t *testing.T) {
 		{"a character is text", `{"type":"press","character":"é"}`, "type(é)", ""},
 		{"a shortcut", `{"type":"hotkey","name":"cmd+shift+4"}`, "55+cmd 56+cmdshift 21+cmdshift 21-cmdshift 56-cmd 55-", ""},
 		{"a shortcut as a key", `{"type":"press","key":"cmd+c"}`, "55+cmd 8+cmd 8-cmd 55-", ""},
+		{"a character with Shift", `{"type":"press","key":"cmd++"}`, "55+cmd 56+cmdshift 24+cmdshift 24-cmdshift 56-cmd 55-", ""},
+		{"that alone", `{"type":"press","key":"?"}`, "56+shift 44+shift 44-shift 56-", ""},
 		{"locking the Mac", `{"type":"hotkey","name":"ctrl+cmd+q"}`, "", "unsupported_hotkey"},
 		{"logging out", `{"type":"hotkey","keys":["cmd","shift","q"]}`, "", "unsupported_hotkey"},
 		{"no such key", `{"type":"press","key":"hyperspace"}`, "", "unsupported_key"},
@@ -152,6 +154,30 @@ func TestExecutor(t *testing.T) {
 				t.Errorf("still held: %v", d.down)
 			}
 		})
+	}
+}
+
+// The model zooms in by holding Cmd and pressing the character it wants.
+func TestShiftedCharacterWithAModifierHeld(t *testing.T) {
+	d := &desk{}
+	e := executor(d)
+	for _, c := range []struct{ raw, want string }{
+		{`{"type":"computer.hold","key":"cmd"}`, "55+cmd"},
+		{`{"type":"computer.press","character":"+"}`, "56+cmdshift 24+cmdshift 24-cmdshift 56-cmd"},
+		{`{"type":"computer.press","character":"="}`, "24+cmd 24-cmd"},
+		{`{"type":"computer.hold","key":"+"}`, "24+cmd"},
+		{`{"type":"computer.release","key":"+"}`, "24-cmd"},
+		{`{"type":"computer.release"}`, "55-"},
+	} {
+		if err := e.Run(context.Background(), command(t, c.raw)); err != nil {
+			t.Fatalf("%s: %v", c.raw, err)
+		}
+		if got := d.take(); got != c.want {
+			t.Errorf("%s did %q, want %q", c.raw, got, c.want)
+		}
+	}
+	if d.held() != 0 {
+		t.Errorf("still held: %v", d.down)
 	}
 }
 

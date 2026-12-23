@@ -64,7 +64,7 @@ func (d *desk) Key(k skydive.Key, down bool, m skydive.Mod) error {
 	return d.add("key %d mods %d", k.Code, m)
 }
 func (d *desk) Type(s string) error                       { return d.add("type %s", s) }
-func (d *desk) Layout(rune) (uint16, bool)                { return 0, false }
+func (d *desk) Layout(rune) (uint16, bool, bool)          { return 0, false, false }
 func (d *desk) Draw(skydive.Command, skydive.Frame) error { return nil }
 func (d *desk) ClearDrawings()                            {}
 

@@ -20,8 +20,9 @@ type Desktop interface {
 	Key(k Key, down bool, mods Mod) error
 	// Type types text as it is, whatever the keyboard's layout
 	Type(text string) error
-	// Layout is a character's key on the keyboard in use
-	Layout(r rune) (uint16, bool)
+	// Layout is a character's key on the keyboard in use, and whether it
+	// takes Shift
+	Layout(r rune) (code uint16, shift, ok bool)
 	// Draw does a drawing command
 	Draw(c Command, f Frame) error
 	// ClearDrawings takes every drawing off the screen
@@ -442,7 +443,7 @@ func (e *Executor) hold(ctx context.Context, c Command) error {
 		if !ok {
 			return fails("unsupported_key", c.Key)
 		}
-		return e.keyDown(ctx, k)
+		return e.keyDown(ctx, k.bare())
 	}
 	button, ok := buttonNamed(c.Button)
 	if !ok {
@@ -467,7 +468,7 @@ func (e *Executor) release(c Command) error {
 		if !ok {
 			return fails("unsupported_key", c.Key)
 		}
-		return e.keyUp(k)
+		return e.keyUp(k.bare())
 	case c.Button != "":
 		button, ok := buttonNamed(c.Button)
 		if !ok {
@@ -576,6 +577,9 @@ func (e *Executor) chord(ctx context.Context, c chord) error {
 	k, ok := KeyNamed(c.key, e.Desk.Layout)
 	if !ok {
 		return fails("unsupported_key", c.key)
+	}
+	if k.Shift {
+		k, c.mods = k.bare(), c.mods|ModShift
 	}
 	held := e.heldMods()
 	if e.denied(held|c.mods, k) { // before a modifier goes down

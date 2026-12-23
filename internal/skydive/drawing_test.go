@@ -151,7 +151,7 @@ func TestDrawingNames(t *testing.T) {
 		t.Error("the server's shortcut isn't known")
 	}
 	for _, k := range []string{"backspace", "cmd", "ctrl", "delete", "down", "end", "enter", "escape", "fn", "home", "left", "option", "pagedown", "pageup", "right", "shift", "space", "tab", "up"} {
-		_, key := KeyNamed(k, func(rune) (uint16, bool) { return 0, false })
+		_, key := KeyNamed(k, func(rune) (uint16, bool, bool) { return 0, false, false })
 		_, mod := modAliases[k]
 		if !key && !mod {
 			t.Errorf("the server's key %q isn't known", k)
