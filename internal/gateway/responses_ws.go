@@ -166,7 +166,8 @@ type responsesSocket struct {
 	path string
 	c    *websocket.Conn
 	ctx  context.Context
-	live context.Context // the socket's, for writes (send)
+	live context.Context    // the socket's, for writes (send)
+	gone context.CancelFunc // ends live and every turn's context
 
 	writeMu sync.Mutex
 	turns   []heldTurn // the newest last
@@ -260,7 +261,7 @@ func (rs *responsesSocket) serve() {
 	ctx, cancel := context.WithCancel(rs.ctx)
 	defer cancel()
 	defer rs.c.CloseNow()
-	rs.live = ctx
+	rs.live, rs.gone = ctx, cancel
 	in := make(chan socketMsg)
 	go func() {
 		for {
@@ -354,6 +355,9 @@ func (rs *responsesSocket) serve() {
 		rs.turning = false
 		away := rs.away
 		rs.mu.Unlock()
+		if ctx.Err() != nil {
+			return // the client is gone: a turn it queued is nobody's
+		}
 		if t.cut {
 			// the reply ended before its end: as over HTTP, Codex asks
 			// again, on a new socket, with the conversation whole
@@ -382,13 +386,20 @@ func interruptReply(kind, id string) []byte {
 // write sends frame unless ctx, a turn's, has ended (interrupted, or the
 // client gone). The write itself is under the socket's context: one whose
 // context ends mid-write closes the socket, which an interrupt mustn't.
+// One that fails is the client gone, which the turn's context says from
+// then on, as an HTTP request's does: the socket's reader may tell it only
+// after the turn is judged, as the vendor's cut (#11238).
 func (rs *responsesSocket) write(ctx context.Context, frame []byte) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	rs.writeMu.Lock()
 	defer rs.writeMu.Unlock()
-	return rs.c.Write(rs.live, websocket.MessageText, frame)
+	err := rs.c.Write(rs.live, websocket.MessageText, frame)
+	if err != nil {
+		rs.gone()
+	}
+	return err
 }
 
 // writeError is an error frame as Codex reads one: the HTTP status and

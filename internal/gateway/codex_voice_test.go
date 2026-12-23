@@ -38,6 +38,7 @@ type voiceUp struct {
 	asked  []*http.Request
 	frames []string
 	closed chan websocket.StatusCode
+	call   *websocket.Conn // the newest, for a test to speak or hang up on
 }
 
 func (u *voiceUp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -66,6 +67,9 @@ func (u *voiceUp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer c.CloseNow()
+	u.mu.Lock()
+	u.call = c
+	u.mu.Unlock()
 	ctx := context.Background()
 	c.Write(ctx, websocket.MessageText, []byte(`{"type":"session.created","session":{"id":"sess_1"}}`))
 	c.Write(ctx, websocket.MessageText, []byte(`{"type":"delegation.created","item":{"id":"item_1","type":"delegation","content":[{"type":"input_text","text":"run the tests"}]}}`))
@@ -87,6 +91,12 @@ func (u *voiceUp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (u *voiceUp) conn() *websocket.Conn {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.call
+}
+
 func (u *voiceUp) asks() []*http.Request {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -95,7 +105,11 @@ func (u *voiceUp) asks() []*http.Request {
 
 // voiceServe is magpie with Codex signed in to ChatGPT (acct-1) on this
 // computer, and OpenAI holding the call that sign-in made.
-func voiceServe(t *testing.T) (*voiceUp, *Server, *httptest.Server) {
+func voiceServe(t *testing.T) (*voiceUp, *Server, *httptest.Server) { return voiceServeOn(t, nil) }
+
+// voiceServeOn is voiceServe with its clients' connections on held, when
+// there is one.
+func voiceServeOn(t *testing.T, held *heldEnd) (*voiceUp, *Server, *httptest.Server) {
 	t.Helper()
 	codexSignedIn(t)
 	t.Setenv("MAGPIE_ADDR", "")
@@ -113,7 +127,7 @@ func voiceServe(t *testing.T) (*voiceUp, *Server, *httptest.Server) {
 	was := codexAPIBase
 	codexAPIBase = up.URL + "/v1"
 	t.Cleanup(func() { codexAPIBase = was })
-	s, ts := sockServer(t)
+	s, ts := sockServerOn(t, held)
 	t.Cleanup(func() {
 		s.realtimes.end()
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

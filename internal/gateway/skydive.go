@@ -154,14 +154,17 @@ func (s *Server) skydive(w http.ResponseWriter, r *http.Request) {
 				ans.status = http.StatusBadGateway
 			}
 		}
+		ans.status, err = agentLeft(r, ans.status, err)
 		call.Status, call.Millis, call.Fallback = ans.status, time.Since(start).Milliseconds(), strings.Join(skipped, "; ")
 		side.end(c.p, c.model, ans.status, err, Usage{})
-		appendUsage(r, usage.Record{RouteID: side.id(), Operation: "skydive", Time: start, Agent: call.Agent, Via: call.Via,
+		rec := usage.Record{RouteID: side.id(), Operation: "skydive", Time: start, Agent: call.Agent, Via: call.Via,
 			Provider: c.p.ID, Host: c.p.Where(), Model: c.model, Requested: asked, ProviderAccount: accountOf(c.p),
-			Millis: call.Millis, Status: ans.status, Session: sessionOf(r.Header)})
+			Millis: call.Millis, Status: ans.status, Session: sessionOf(r.Header)}
+		canceledOn(&rec, ans.status, err)
+		appendUsage(r, rec)
 		if err != nil {
 			msg := err.Error()
-			if len(skipped) > 0 {
+			if len(skipped) > 0 && msg != usage.AgentCanceled {
 				msg += " (tried first: " + call.Fallback + ")"
 			}
 			refuse(ans.status, msg)

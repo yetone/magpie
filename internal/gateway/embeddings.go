@@ -383,6 +383,7 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 			skipped = append(skipped, c.label()+": "+err.Error())
 			continue
 		}
+		code, err = agentLeft(r, code, err)
 		call.Status = code
 		in, outTokens := retrievedTokens(b), answeredTokens(b)
 		if nat != nil {
@@ -404,6 +405,9 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 			call.Millis = time.Since(start).Milliseconds()
 			if cut != nil {
 				call.Error = "the answer was cut off: " + cut.Error()
+				if code, cut = agentLeft(r, code, cut); code == usage.StatusCanceled {
+					call.Status, call.Error, err = code, cut.Error(), cut
+				}
 			}
 		}
 		call.Usage.Input, call.Usage.Output = in, outTokens
@@ -414,13 +418,17 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 			providerKeyID, providerKeyName = provider.KeyID(c.p.Key), c.p.KeyName
 		}
 		side.end(c.p, c.model, code, err, Usage{Input: in, Output: outTokens, CacheRead: cached.CacheRead, CacheWrite: cached.CacheWrite})
-		var cost *float64 // speech by its characters, a transcription by its length (tmr11235 on X)
-		if mr, ok := req.(mediaRetrieval); ok && err == nil && code < 400 {
+		// Speech costs by its characters, a transcription by its length
+		// (tmr11235 on X), and an answer its agent left is made all the same.
+		var cost *float64
+		if mr, ok := req.(mediaRetrieval); ok && (err == nil && code < 400 || res != nil) {
 			cost = mediaCost(c.p, c.model, start, mr.mediaUse(b, in, outTokens))
 		}
-		appendUsage(r, usage.Record{RouteID: side.id(), Operation: operation, Time: start, Agent: call.Agent, Via: call.Via, Provider: c.p.ID, Host: c.p.Where(), Model: c.model, Requested: asked, ProviderKeyID: providerKeyID, ProviderKeyName: providerKeyName, ProviderAccount: accountOf(c.p),
-			Input: in, Output: outTokens, CacheRead: cached.CacheRead, CacheWrite: cached.CacheWrite, Millis: call.Millis, Status: code, Session: sessionOf(r.Header), OwnCost: cost})
-		if err != nil {
+		rec := usage.Record{RouteID: side.id(), Operation: operation, Time: start, Agent: call.Agent, Via: call.Via, Provider: c.p.ID, Host: c.p.Where(), Model: c.model, Requested: asked, ProviderKeyID: providerKeyID, ProviderKeyName: providerKeyName, ProviderAccount: accountOf(c.p),
+			Input: in, Output: outTokens, CacheRead: cached.CacheRead, CacheWrite: cached.CacheWrite, Millis: call.Millis, Status: code, Session: sessionOf(r.Header), OwnCost: cost}
+		canceledOn(&rec, code, err)
+		appendUsage(r, rec)
+		if err != nil && res == nil {
 			call.Error = err.Error()
 			s.record(call)
 			msg := err.Error()

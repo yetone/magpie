@@ -192,7 +192,8 @@ func (s *Server) nativeArk(w http.ResponseWriter, r *http.Request, p provider.Pr
 	}
 	res, err := p.Do(s.client, req)
 	if err != nil {
-		fail(http.StatusBadGateway, fmt.Sprintf("%s didn't answer: %v", p.Name, err))
+		code, err := agentLeft(r, http.StatusBadGateway, fmt.Errorf("%s didn't answer: %v", p.Name, err))
+		fail(code, err.Error())
 		return
 	}
 	defer res.Body.Close()
@@ -488,7 +489,8 @@ func (s *Server) nativeAny(w http.ResponseWriter, r *http.Request, p provider.Pr
 		res, err = provider.RetryGeminiBearer(p, req, res, func(q *http.Request) (*http.Response, error) { return p.Do(s.client, q) })
 	}
 	if err != nil {
-		fail(http.StatusBadGateway, fmt.Sprintf("%s didn't answer: %v", p.Name, err))
+		code, err := agentLeft(r, http.StatusBadGateway, fmt.Errorf("%s didn't answer: %v", p.Name, err))
+		fail(code, err.Error())
 		return
 	}
 	defer res.Body.Close()

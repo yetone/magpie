@@ -215,7 +215,8 @@ func (s *Server) codexVoice(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// as OpenAI said it, for Codex to act on: it asks again on a 404,
 		// for a call not there yet. No account is rested for it
-		refuse(code, told.Replace(err.Error()))
+		code, err = agentLeft(r, code, errors.New(told.Replace(err.Error())))
+		refuse(code, err.Error())
 		return
 	}
 	defer up.CloseNow()

@@ -77,14 +77,18 @@ func sockUp(t *testing.T, u *respUp) {
 // sockServer serves the gateway as the real server does (Front), where a
 // request's address and Host can be set by the test (X-Test-Remote,
 // X-Test-Host): a test's dial comes from 127.0.0.1 to the server's own.
-func sockServer(t *testing.T) (*Server, *httptest.Server) {
+func sockServer(t *testing.T) (*Server, *httptest.Server) { return sockServerOn(t, nil) }
+
+// sockServerOn is sockServer with its clients' connections on held, when
+// there is one.
+func sockServerOn(t *testing.T, held *heldEnd) (*Server, *httptest.Server) {
 	t.Helper()
 	s := New()
 	front := s.Front()
 	// the whole of each request, what Front does after its socket's session
 	// included (a key's conversation let go, #11202)
 	var out sync.WaitGroup
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		out.Add(1)
 		defer out.Done()
 		if v := r.Header.Get("X-Test-Remote"); v != "" {
@@ -97,6 +101,10 @@ func sockServer(t *testing.T) (*Server, *httptest.Server) {
 		r.Header.Del("X-Test-Host")
 		front.ServeHTTP(w, r)
 	}))
+	if held != nil {
+		ts.Listener = endListener{ts.Listener, held}
+	}
+	ts.Start()
 	// a socket's handler outlives ts.Close (hijacked): it ends before
 	// the test's folders, and what the test has changed, go
 	t.Cleanup(func() {

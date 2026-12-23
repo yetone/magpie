@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/usage"
 )
 
 // sideRoute is the Routing page's route of a request the chat path doesn't
@@ -20,6 +21,7 @@ import (
 // A nil sideRoute does nothing, so a caller with none goes on as before.
 type sideRoute struct {
 	s     *Server
+	r     *http.Request
 	tr    *Route
 	start time.Time
 }
@@ -31,7 +33,7 @@ func (s *Server) beginSide(r *http.Request, start time.Time, asked, prov string,
 	who := callerOf(r)
 	tr := s.trace.beginFor(r, Route{Time: start, Agent: who.agent, Session: sessionOf(r.Header), Model: asked, Provider: prov,
 		Group: group, Order: []Weighed{}})
-	return &sideRoute{s: s, tr: tr, start: start}
+	return &sideRoute{s: s, r: r, tr: tr, start: start}
 }
 
 // id is the route's id, which its usage row names (RouteID); 0 for none.
@@ -76,6 +78,7 @@ func (sr *sideRoute) tryAt(c candidate, at time.Time) func(status int, err error
 	sr.s.trace.update(sr.tr, func(t *Route) { i = len(t.Tries) - 1 })
 	return func(status int, err error) {
 		ms := time.Since(at).Milliseconds()
+		status, err = agentLeft(sr.r, status, err)
 		sr.s.trace.update(sr.tr, func(t *Route) {
 			if i < 0 || i >= len(t.Tries) {
 				return
@@ -89,6 +92,8 @@ func (sr *sideRoute) tryAt(c candidate, at time.Time) func(status int, err error
 			// next member is asked (#11111), as a chat's refusal is
 			if mediaRefused(status, err) {
 				try.Fail = failRefused
+			} else if err != nil && usage.CanceledBy(status, err.Error()) {
+				try.Fail = failCanceled
 			}
 		})
 	}
