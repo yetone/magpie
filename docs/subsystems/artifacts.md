@@ -430,7 +430,9 @@ Declaring:
   didn't answer is `replyError`; sound that can't be transcribed fails the
   turn with the reason. `callTrouble` in `shell.js` tells the page each time
   (`onError`) and the viewer over the bar, once for each reason, and a sound
-  the browser won't play the same way.
+  the browser won't play the same way. Of a voice OpenAI has ended the viewer
+  reads what to do about it, in their language (`callSaid`); the page is told
+  the whole reason.
 - Native desktop bridge (`desktop`): `POST /a/<ref>/_api/desktop` and
   `GET /a/<ref>/_api/desktop/events` (SSE, shell-token-only) implement the
   `claude.use("desktop")` surface (`fs`, `os`, `shell`, `window`,

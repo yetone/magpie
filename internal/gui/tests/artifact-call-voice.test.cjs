@@ -14,6 +14,20 @@ const read = (f) => fs.readFileSync(path.join(artDir, f), "utf8");
 const shellJS = read("shell.js"), shellCSS = read("shell.css"), runtimeJS = read("runtime.js");
 
 const ENDED = "OpenAI ended gpt-4o-mini-tts on 2027-01-06. magpie has no other text-to-speech model set up: add a provider that has one, such as Gemini. (The model `gpt-4o-mini-tts` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations)";
+const PICKED = "OpenAI ended tts-1 on 2027-01-06. Pick another text-to-speech model in magpie's Settings › Models › Speech. (The model `tts-1` has been deprecated)";
+const NONE = "OpenAI ended its text-to-speech models on 2027-01-06. Add another provider that has one, such as Gemini.";
+// the same as the viewer reads it: what to do, without OpenAI's answer
+const SHORT = {
+  en: ["OpenAI ended gpt-4o-mini-tts on 2027-01-06. Add another provider, such as Gemini.", "OpenAI ended tts-1 on 2027-01-06. Pick another model in Settings.", NONE],
+  zh: ["OpenAI 已于 2027-01-06 停用 gpt-4o-mini-tts。请添加另一个供应商，例如 Gemini。", "OpenAI 已于 2027-01-06 停用 tts-1。请在设置里另选一个模型。", "OpenAI 已于 2027-01-06 停用它的文字转语音模型。请添加另一个供应商，例如 Gemini。"],
+  "zh-TW": ["OpenAI 已於 2027-01-06 停用 gpt-4o-mini-tts。請新增另一個供應商，例如 Gemini。", "OpenAI 已於 2027-01-06 停用 tts-1。請在設定裡另選一個模型。", "OpenAI 已於 2027-01-06 停用它的文字轉語音模型。請新增另一個供應商，例如 Gemini。"],
+  ja: ["OpenAI は 2027-01-06 に gpt-4o-mini-tts の提供を終了しました。Gemini など、別のプロバイダを追加してください。", "OpenAI は 2027-01-06 に tts-1 の提供を終了しました。設定で別のモデルを選んでください。", "OpenAI は 2027-01-06 にテキストから音声のモデルの提供を終了しました。Gemini など、別のプロバイダを追加してください。"],
+  de: ["OpenAI hat gpt-4o-mini-tts am 2027-01-06 eingestellt. Füge einen anderen Anbieter hinzu, z. B. Gemini.", "OpenAI hat tts-1 am 2027-01-06 eingestellt. Wähle in den Einstellungen ein anderes Modell.", "OpenAI hat seine Modelle für Text zu Sprache am 2027-01-06 eingestellt. Füge einen anderen Anbieter hinzu, z. B. Gemini."],
+  ko: ["OpenAI가 2027-01-06에 gpt-4o-mini-tts 제공을 종료했어요. Gemini 같은 다른 provider를 추가하세요.", "OpenAI가 2027-01-06에 tts-1 제공을 종료했어요. 설정에서 다른 모델을 고르세요.", "OpenAI가 2027-01-06에 텍스트 음성 변환 모델 제공을 종료했어요. Gemini 같은 다른 provider를 추가하세요."],
+};
+// any other reason is the vendor's own words
+const VENDORS = "OpenAI no longer serves tts-1. magpie has no other text-to-speech model set up: add a provider that has one, such as Gemini. (gone)";
+const OUT = "the voice's account is out of credit (insufficient_quota)";
 const SAID = {
   en: ["No voice", "No voice: ", "Voice call", "the browser didn't play the reply", "Can't hear you", "Can't hear you: ", "the voice model didn't connect"],
   zh: ["没有声音", "没有声音：", "语音通话", "浏览器没有播放这段回复", "听不到你", "听不到你说话：", "语音模型没有连上"],
@@ -138,9 +152,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // its opening, already unheard
         answers = [{ replyText: "Hi!", speechError: { code: "unavailable", message: ENDED } }];
         await frame.evaluate(() => window.go({ opening: "Greet them." }));
-        await reads(".call-why", lead + ENDED);
+        await reads(".call-why", lead + SHORT[lang][0]);
         await reads(".call-bar .what", none);
-        assert.equal(await what.getAttribute("title"), ENDED);
+        assert.equal(await what.getAttribute("title"), SHORT[lang][0]);
         assert.deepEqual(await frame.evaluate(() => [window.told, window.texts]), [[{ code: "unavailable", message: ENDED }], ["Hi!"]], at);
         await fits(at);
         if (process.env.SHOTS) { fs.mkdirSync(process.env.SHOTS, { recursive: true }); await page.screenshot({ path: path.join(process.env.SHOTS, `call-${engine}-${lang}-${width}.png`) }); }
@@ -193,6 +207,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await frame.evaluate(() => window.go({ opening: "Greet them." }));
         await reads(".call-why", "the model is out");
         await reads(".call-bar .what", on);
+        await frame.evaluate(() => window.call("end"));
+
+        // what the viewer can do about a voice that ended, and any other
+        // reason as it came; the page is told all of it
+        await frame.evaluate(() => window.go());
+        for (const [message, shown] of [[PICKED, SHORT[lang][1]], [NONE, SHORT[lang][2]], [VENDORS, VENDORS], [OUT, OUT]]) {
+          answers = [{ replyText: "Hi", speechError: { code: "unavailable", message } }];
+          await frame.evaluate(() => { window.told = []; });
+          await frame.evaluate(() => window.call("type", "x"));
+          await reads(".call-why", lead + shown);
+          await fits(`${at}, ${message}`);
+          await frame.waitForFunction(() => window.told.length); // once for each go() so far
+          assert.deepEqual(await frame.evaluate(() => [...new Set(window.told.map((e) => e.message))]), [message], at);
+          if (message === PICKED && process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `pick-${engine}-${lang}-${width}.png`) });
+        }
         await frame.evaluate(() => window.call("end"));
 
         // the voice model doesn't open the call: said once, and still so after

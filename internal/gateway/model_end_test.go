@@ -6,7 +6,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -638,6 +640,45 @@ func TestOpenAIAloneHasNoSpeechAfterTheDay(t *testing.T) {
 	}
 	if c := s.CheckPipeline(context.Background(), PipelineSpeech); c.OK {
 		t.Fatalf("Quick check: %+v", c)
+	}
+}
+
+// The bar of an artifact's call reads what a call says of a voice OpenAI
+// ended (callSaid in shell.js), to say it short and in the viewer's language.
+func TestCallBarReadsAnEndedVoice(t *testing.T) {
+	js, err := os.ReadFile("../artifact/shell.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, src, _ := strings.Cut(string(js), "var ended = /")
+	src, _, _ = strings.Cut(src, "/.exec(")
+	reads := regexp.MustCompile(src)
+	o := newEndedAI("gpt-6", "tts-1")
+	s := openAIUp(t, o)
+	otherUp(t)
+	clockAt(t, speechAfter)
+	o.retire(openAIWords, "tts-1")
+	said := func() string {
+		t.Helper()
+		v := s.synthesizeCallTTS(httptest.NewRequest("POST", "http://127.0.0.1/", nil), "Hi.", "", "")
+		if v.why == nil {
+			t.Fatal("it spoke")
+		}
+		return v.why.msg
+	}
+	pickSpeech(t, "", "openai/tts-1")
+	if m := reads.FindStringSubmatch(said()); m == nil || m[1] != "tts-1" || m[2] != provider.SpeechEndsOn || m[3] == "" {
+		t.Errorf("picked, with another: %q in %q", m, said())
+	}
+	if err := provider.Delete("b"); err != nil {
+		t.Fatal(err)
+	}
+	if m := reads.FindStringSubmatch(said()); m == nil || m[1] != "tts-1" || m[2] != provider.SpeechEndsOn || m[3] != "" {
+		t.Errorf("picked, with no other: %q in %q", m, said())
+	}
+	pickSpeech(t, "", "")
+	if got := said(); strings.Count(string(js), `"`+got+`": "`) != 5 {
+		t.Errorf("not in the words of all five languages: %q", got)
 	}
 }
 
