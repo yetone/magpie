@@ -313,7 +313,8 @@ func CheckUpdates(ctx context.Context) (Updates, error) {
 	var errs []error
 	// the plugins updated, whose providers alone are listed again
 	var updated []string
-	// the updates held while the plugins answer requests (UpdateWaits);
+	// the updates held while the plugins answer requests (UpdateWaits),
+	// and those whose install failed, which keep how long they waited;
 	// every other plugin looked at has none held now
 	holds := map[string]bool{}
 	defer func() {
@@ -352,6 +353,7 @@ func CheckUpdates(ctx context.Context) (Updates, error) {
 			continue
 		}
 		if err := reinstallGit(ctx, e.Spec); err != nil {
+			holds[e.Spec] = true
 			errs = append(errs, err)
 			log.Printf("updating the plugin %s: %s", e.Spec, err)
 			waiting = append(waiting, w)
@@ -390,6 +392,7 @@ func CheckUpdates(ctx context.Context) (Updates, error) {
 			continue
 		}
 		if err := installNewest(ctx, pkg, now); err != nil {
+			holds[e.Spec] = true
 			errs = append(errs, err)
 			log.Printf("updating the plugin %s: %s", pkg, err)
 			waiting = append(waiting, Waiting{Spec: e.Spec, Package: pkg, Version: have, Latest: now})

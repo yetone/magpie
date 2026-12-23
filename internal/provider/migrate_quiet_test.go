@@ -2,10 +2,12 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/plugin"
 )
@@ -64,5 +66,54 @@ func TestKeepMovedCurrentWaitsWhileInUse(t *testing.T) {
 	keepMovedCurrent(context.Background())
 	if strings.Join(asked, ",") != "fake" {
 		t.Fatalf("the plugins quiet: upgraded %v, want fake", asked)
+	}
+}
+
+// A held update whose wait is over goes in. One that fails, npm out of
+// reach, is tried again at the next look, not held from scratch; one that
+// installs a version still below min replaced the host all the same, so it
+// waits again before another try.
+func TestKeepMovedCurrentTriesAFailedUpdateAgain(t *testing.T) {
+	claudeHome(t)
+	real := installPlugin
+	fakeMover(t)
+	installPlugin = real
+	movers["fakeco"].min = "0.2.0"
+	if err := setMigration("fakeco", func(m *Migration) { m.State = MovePlugin }); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Dir(plugin.Dir())
+	pkg := filepath.Join(plugin.Dir(), "node_modules", "fake")
+	held := filepath.Join(config, "plugin-holds.json")
+	long := time.Now().Add(-13 * time.Hour).UTC().Format(time.RFC3339)
+	for _, f := range []struct{ path, body string }{
+		{filepath.Join(config, "plugins.json"), `{"plugins":[{"spec":"fake@latest"}]}`},
+		{filepath.Join(pkg, "package.json"), `{"name":"fake","version":"0.1.5"}`},
+		{held, `{"fake":"` + long + `"}`},
+	} {
+		if err := os.MkdirAll(filepath.Dir(f.path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f.path, []byte(f.body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldUp := upgradePlugin
+	t.Cleanup(func() { upgradePlugin = oldUp; plugin.UpdateGoes("fake") })
+	tries, fails := 0, errors.New("ECONNRESET")
+	upgradePlugin = func(context.Context, string) error { tries++; return fails }
+	defer plugin.InUseForTest(true)()
+
+	keepMovedCurrent(context.Background())
+	keepMovedCurrent(context.Background())
+	if tries != 2 {
+		t.Fatalf("an update held its 12 hours failed, and two looks tried it %d times, want 2: it was held from scratch", tries)
+	}
+	// npm answers with a version still below min
+	fails = nil
+	keepMovedCurrent(context.Background())
+	keepMovedCurrent(context.Background())
+	if tries != 3 {
+		t.Fatalf("an update that installed too old a version was tried %d times, want 1: every look replaces the host", tries-2)
 	}
 }

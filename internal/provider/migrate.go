@@ -635,6 +635,13 @@ var (
 		} else {
 			_, err = addPlugin(ctx, found)
 		}
+		if err == nil {
+			// installed, and the host replaced for it: what was held
+			// went in, even where bun installed a version still below
+			// min. Kept, its wait being over, every look would replace
+			// the host again
+			plugin.UpdateGoes(pkg)
+		}
 		if err == nil && min != "" {
 			if v := plugin.Version(pkg); update.Newer(min, v) {
 				return fmt.Errorf("%s %s is installed; moving needs %s or newer", pkg, v, min)

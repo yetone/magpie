@@ -143,8 +143,12 @@ func hostInUse() bool {
 
 // UpdateWaits says whether an update magpie would make by itself to the
 // plugin key (its spec, or a package name) waits for the plugins to be
-// quiet, logging it once for each version. One that doesn't wait is
-// forgotten, so its next update is held from scratch.
+// quiet, logging it once for each version. One that doesn't wait keeps
+// when it was first held until it is installed (updateGoes): an install
+// that failed, npm out of reach, is tried again at the next look, where
+// forgotten here it was held from scratch, another holdAtMost
+// (yemu2407099285-bit, plugins#2836: Trae's fix, held its 12 hours, met an
+// ECONNRESET and waited them again).
 func UpdateWaits(key, version string) bool {
 	busy := pluginsInUse()
 	heldUpdates.Lock()
@@ -153,10 +157,6 @@ func UpdateWaits(key, version string) bool {
 	first, ok := since[key]
 	if !busy || (ok && time.Since(first) >= holdAtMost) {
 		delete(heldUpdates.said, key)
-		if ok {
-			delete(since, key)
-			writeHeld(since)
-		}
 		return false
 	}
 	if !ok {
@@ -170,8 +170,9 @@ func UpdateWaits(key, version string) bool {
 	return true
 }
 
-// updateGoes forgets what was held for the key: it is up to date, or no
-// longer updated by itself.
+// updateGoes forgets what was held for the key: it is up to date, just
+// installed, or no longer updated by itself. Its next update is held from
+// scratch.
 func updateGoes(key string) {
 	heldUpdates.Lock()
 	defer heldUpdates.Unlock()
@@ -207,11 +208,16 @@ func UpdateGoes(key string) { updateGoes(key) }
 // nextLook is how long KeepUpdated waits before it looks again: when an
 // update is held, until the plugins have been quiet quietFor, or the
 // first held update's holdAtMost is up, whichever is sooner; never sooner
-// than lookAgainAtLeast nor later than every.
+// than lookAgainAtLeast nor later than every. One whose holdAtMost is up
+// already went in at the look just made, or its install failed: that one
+// is tried again every, not every lookAgainAtLeast.
 func nextLook(every time.Duration) time.Duration {
 	heldUpdates.Lock()
 	var first time.Time
 	for _, at := range heldSince() {
+		if time.Since(at) >= holdAtMost {
+			continue
+		}
 		if first.IsZero() || at.Before(first) {
 			first = at
 		}

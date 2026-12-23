@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -235,4 +236,67 @@ func TestHeldUpdateOfARemovedPluginIsForgotten(t *testing.T) {
 	if d := nextLook(updateEvery); d != updateEvery {
 		t.Fatalf("the plugin is gone, and the next look is in %s, want %s", d, updateEvery)
 	}
+	heldUpdates.Lock()
+	defer heldUpdates.Unlock()
+	if since := heldSince(); len(since) != 0 {
+		t.Fatalf("the plugin is gone, and its hold is kept: %v", since)
+	}
+}
+
+// TestFailedUpdateKeepsHowLongItWaited (yemu2407099285-bit, plugins#2836):
+// a fix held its 12 hours, its install met an ECONNRESET, and it was held
+// another 12 from scratch, Trae answering nothing meanwhile. It is tried
+// again at each look until it is in, an hour apart, not every
+// lookAgainAtLeast; the update after it is held from scratch.
+func TestFailedUpdateKeepsHowLongItWaited(t *testing.T) {
+	storeSandbox(t)
+	defer InUseForTest(true)()
+	const ours = "@magpie-community/opencode-trae-auth"
+	l := Load()
+	l.Plugins = append(l.Plugins, Entry{Spec: ours + "@latest"})
+	if err := save(l); err != nil {
+		t.Fatal(err)
+	}
+	installedAt(t, ours, "0.2.82")
+	newest, fails, tries := "0.2.83", errors.New("ECONNRESET"), 0
+	wasLatest, wasInstall := latestOf, installNewest
+	t.Cleanup(func() {
+		latestOf, installNewest = wasLatest, wasInstall
+		updateGoes(ours + "@latest")
+	})
+	latestOf = func(context.Context, []string) map[string]NPM { return versionsOnly(map[string]string{ours: newest}) }
+	installNewest = func(_ context.Context, pkg, v string) error {
+		tries++
+		if fails == nil {
+			installedAt(t, pkg, v)
+		}
+		return fails
+	}
+	look := func(why string, want int) {
+		t.Helper()
+		tries = 0
+		_, _ = CheckUpdates(context.Background())
+		if tries != want {
+			t.Fatalf("%s: tried %d times, want %d", why, tries, want)
+		}
+	}
+
+	look("just found", 0)
+	heldUpdates.Lock()
+	since := heldSince()
+	since[ours+"@latest"] = time.Now().Add(-holdAtMost)
+	writeHeld(since)
+	heldUpdates.Unlock()
+	look("held for holdAtMost, the install fails", 1)
+	if d := nextLook(updateEvery); d != updateEvery {
+		t.Fatalf("after a failed install the next look is in %s, want %s", d, updateEvery)
+	}
+	look("the look after a failed install", 1)
+	fails = nil
+	look("npm answers again", 1)
+	if v := Installed(ours + "@latest"); v != newest {
+		t.Fatalf("installed %s, want %s", v, newest)
+	}
+	newest = "0.2.84"
+	look("the update after it", 0)
 }
