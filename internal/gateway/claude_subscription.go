@@ -1463,6 +1463,7 @@ func (b *subscriptionBridge) startRun(ctx context.Context, req *Request, model, 
 	// or a proxy here looks like one
 	known := binary.hasTextRule()
 	words := newCallerWords(work, binary.wsl != nil, known)
+	words.print = !tui
 	if known && !tui {
 		args, words.ruled = textOnlyArgs(args), true
 	}
@@ -8052,7 +8053,7 @@ func (r *subscriptionRun) queue(said string, images []Part) error {
 	}()
 	var content []map[string]any
 	if said != "" {
-		content = append(content, map[string]any{"type": "text", "text": said})
+		content = append(content, map[string]any{"type": "text", "text": r.words.queued(said)})
 	}
 	for _, im := range images {
 		switch {

@@ -15,6 +15,7 @@ import (
 
 	"github.com/yetone/magpie/internal/browserext"
 	"github.com/yetone/magpie/internal/claudecode"
+	"github.com/yetone/magpie/internal/claudetui"
 	"github.com/yetone/magpie/internal/lazyre"
 	"golang.org/x/text/unicode/norm"
 )
@@ -24,7 +25,8 @@ import (
 // that in one of two ways:
 //
 //   - in -p, by a rule in its settings (textOnlyRule), which leaves the
-//     words as the caller wrote them, but for the name of an agent;
+//     words as the caller wrote them, but for the name of an agent and a
+//     text that begins with a slash;
 //   - in the interactive mode, whose images are pasted as files the rule
 //     would refuse, and with a Claude Code older than textRuleFrom or of
 //     unknown version, by its words (callerWords).
@@ -74,14 +76,17 @@ func textOnlyArgs(args []string) []string {
 // whether or not anything is there, when it is a name the folder the agent
 // runs in has, and when it names an agent of Claude Code's (asks). Every
 // other @ (a package's scope, a decorator, an address) is as the caller
-// wrote it. Where it can't be told, the space is there. Who the caller is,
-// and from where, makes no difference.
+// wrote it. Where it can't be told, the space is there. In -p a text that
+// begins with a slash has a space before it, whatever follows; the
+// interactive mode's are marked where they are typed (claudetui). Who the
+// caller is, and from where, makes no difference.
 type callerWords struct {
 	dir   string // the folder the agent runs in
 	wsl   bool   // it runs in WSL, with Windows' paths and its own
 	known bool   // it is a Claude Code whose reading of a word is known
 	ruled bool   // it has textOnlyRule: only what that doesn't cover is written so
 	blind bool   // the folder can't be looked in: it may have every name
+	print bool   // it is -p, where a text that begins with a slash has a space before it
 
 	// of one message
 	places map[string]wordPlace
@@ -143,8 +148,29 @@ func (w *callerWords) text(s string) string {
 	return w.texts([]string{s})[0]
 }
 
+func slashFirst(s string) bool { return strings.HasPrefix(s, "/") }
+
+// queued is said as it is queued beside a tool's result. In -p Claude Code
+// keeps one that begins with a slash, blanks before it or none, until the
+// turn is over, and the model answers the result without it: it is marked as
+// the user's words, as the interactive mode's are.
+func (w *callerWords) queued(said string) string {
+	if w == nil || !w.print || !slashFirst(strings.TrimLeftFunc(said, claudetui.Blank)) {
+		return said
+	}
+	return "[user message]\n" + said
+}
+
 // texts are the texts of one message written so.
 func (w *callerWords) texts(texts []string) []string {
+	if w.print && slices.ContainsFunc(texts, slashFirst) {
+		texts = slices.Clone(texts) // the caller's are left as they are
+		for i, s := range texts {
+			if slashFirst(s) {
+				texts[i] = " " + s
+			}
+		}
+	}
 	if !slices.ContainsFunc(texts, func(s string) bool { return strings.Contains(s, "@") }) {
 		return texts
 	}

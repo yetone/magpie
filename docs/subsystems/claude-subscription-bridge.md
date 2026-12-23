@@ -518,9 +518,14 @@ talks to it as it talks to `-p`: stream-json in and out. The helper:
   The interactive mode can't have the rule, which would refuse the images
   it pastes as files. Claude Code's "ultracode" keyword is off in every
   run's settings (`claudeRunSettings`): the interactive mode added a line
-  to a message with the word. A new place that tells Claude Code a
-  caller's words passes them through `run.words`
-  (`TestClaudeRunToldTextOnly`);
+  to a message with the word. In `-p` a text that begins with "/" has a
+  space before it (`callerWords.print`), so it goes to the model as it was
+  written; every text of a message alike, and in a later turn too. One
+  queued beside a tool's result is marked `[user message]` instead
+  (`callerWords.queued`): with a space Claude Code kept it until the turn
+  was over, and the model answered without it. A new place that tells
+  Claude Code a caller's words passes them through `run.words`
+  (`TestClaudeRunToldTextOnly`, `TestClaudeRunToldSlashFirst`);
 - types a message's words in parts (`parts`, `typeText`), each a
   bracketed paste Claude Code takes as typed: at most 780 UTF-16 units (a
   tab counts four), two line breaks and 1000 bytes with its marks. Claude

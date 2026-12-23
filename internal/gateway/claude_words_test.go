@@ -393,6 +393,69 @@ func TestCallerWordsBrokenText(t *testing.T) {
 	}
 }
 
+// In -p a text that begins with a slash has one space before it, each text
+// of a message alike and whatever follows the slash; every other text, and
+// every one of the interactive mode's, is as the caller wrote it.
+func TestCallerWordsSlashFirst(t *testing.T) {
+	print, ruled, tui := newCallerWords(wordsDir(t), false, false), newCallerWords(wordsDir(t), false, true), newCallerWords(wordsDir(t), false, true)
+	print.print, ruled.print, ruled.ruled = true, true, true
+	for s, changed := range map[string]bool{
+		"/": true, "/x": true, "/x y z": true, "/a-b:c": true, "//": true, "// a note": true, "/\n": true,
+		"/etc/hosts is what?": true, "/x\nand more": true, "/字": true, "/x a@b.example": true,
+		"": false, " /x": false, "\n/x": false, "\t/x": false, "\u00a0/x": false, "\u3000/x": false, "\ufeff/x": false,
+		"\u0085/x": false, "\u200b/x": false, "\ufeff\n \u3000/x": false,
+		"see /x": false, "a/b": false, "\\x": false, "!x": false, "# x": false, "&x": false, "say\n/x": false,
+	} {
+		want := s
+		if changed {
+			want = " " + s
+		}
+		if got := print.text(s); got != want {
+			t.Errorf("%q became %q, want %q", s, got, want)
+		}
+		if got := ruled.text(s); got != want {
+			t.Errorf("with the rule %q became %q, want %q", s, got, want)
+		}
+		wantQueued := s
+		if strings.HasPrefix(strings.TrimLeft(s, "\n\t \u00a0\u3000\ufeff"), "/") {
+			wantQueued = "[user message]\n" + s
+		}
+		if got := print.queued(s); got != wantQueued {
+			t.Errorf("queued, %q became %q, want %q", s, got, wantQueued)
+		}
+		if got := tui.queued(s); got != s {
+			t.Errorf("queued in the interactive mode, %q became %q", s, got)
+		}
+		if got := print.text(want); got != want {
+			t.Errorf("%q became %q when told again", want, got)
+		}
+		if got := tui.text(s); got != s {
+			t.Errorf("in the interactive mode %q became %q", s, got)
+		}
+	}
+
+	mark := map[string]any{"type": "ephemeral"}
+	parts := []map[string]any{
+		{"type": "text", "text": "/x", "cache_control": mark},
+		{"type": "image", "source": "/x"},
+		{"type": "text", "text": "and"},
+		{"type": "text", "text": "/y @agent-Plan"},
+	}
+	before, _ := json.Marshal(parts)
+	want := []map[string]any{
+		{"type": "text", "text": " /x", "cache_control": mark},
+		{"type": "image", "source": "/x"},
+		{"type": "text", "text": "and"},
+		{"type": "text", "text": " /y @ agent-Plan"},
+	}
+	if got := ruled.content(parts); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v", got)
+	}
+	if after, _ := json.Marshal(parts); string(after) != string(before) {
+		t.Errorf("the message itself was changed: %s", after)
+	}
+}
+
 // A folder that can't be looked in is taken to have every name.
 func TestCallerWordsFolderUnknown(t *testing.T) {
 	w := newCallerWords(filepath.Join(t.TempDir(), "gone"), true, true)

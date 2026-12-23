@@ -1261,6 +1261,10 @@ func pasteable(text string) string {
 	return text
 }
 
+// Blank reports whether Claude Code trims r from the ends of a message: what
+// JavaScript's trim does, so the byte order mark too, and not U+0085.
+func Blank(r rune) bool { return r == 0xfeff || r != 0x85 && unicode.IsSpace(r) }
+
 // pasteClean is text without an escape that would end a paste early, nor
 // other control characters (C0, DEL and C1) or bidi marks, its lines
 // ended by \n (U+2028 and U+2029 too, which Claude Code would remove).
