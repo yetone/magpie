@@ -812,8 +812,10 @@ try { modelsFolded = localStorage.getItem("magpie.gwModelsFolded") === "1"; } ca
 // provider editor's order and words, each with the route the gateway serves
 // it on (SeraphHsing and tmr11235 on X: an embedding model's route was only
 // in a tooltip in its provider's editor). A kind of more than six starts
-// folded; a fold the user set is kept.
-const MEDIA_KINDS = [["image", "Image models"], ["video", "Video models"], ["embedding", "Embedding models"], ["rerank", "Rerank models"], ["transcription", "Speech to text"], ["speech", "Text to speech"]];
+// folded; a fold the user set is kept. An OpenAI key's Decisions models are
+// one (new_niu_ma on X: gpt-6-luna, ticked as one, was found nowhere here);
+// one that chats too is among the chat models as well.
+const MEDIA_KINDS = [["image", "Image models"], ["video", "Video models"], ["embedding", "Embedding models"], ["rerank", "Rerank models"], ["transcription", "Speech to text"], ["speech", "Text to speech"], ["decision", "Decisions models"]];
 let kindsFolded = {};
 try { kindsFolded = JSON.parse(localStorage.getItem("magpie.gwKindsFolded") || "{}") || {}; } catch {}
 let modelKind = "";
@@ -822,6 +824,10 @@ function gatewayMedia() {
   const byId = new Map(providers.providers.map((p) => [p.id, p]));
   return (providers.gateway?.media || []).map((m) => ({ ...m, provider: byId.get(m.provider) || { id: m.provider, name: m.provider } }));
 }
+
+// how many models the lists hold: one in two of them (gpt-6-luna, a chat
+// and a Decisions model) is one model
+const distinct = (...lists) => new Set(lists.flat().map((m) => m.id)).size;
 
 const mediaMatch = (m, words) => {
   const hay = `${m.id} ${m.name || ""} ${m.provider.name} ${t(MEDIA_KINDS.find(([k]) => k === m.kind)?.[1] || "")}`.toLowerCase();
@@ -879,7 +885,7 @@ function renderGatewayModels() {
   const fold = $("#foldModels");
   fold.setAttribute("aria-expanded", String(!modelsFolded));
   fold.title = t(modelsFolded ? "Show the models" : "Fold the models away");
-  $("#modelsCount").textContent = all.length ? String(all.length) : "";
+  $("#modelsCount").textContent = String(distinct(all, media) || "");
   const foldedAll = modelsFolded && all.length + media.length > 0;
   list.hidden = foldedAll;
   // the search sits in the section head, beside Copy all ids; typing
@@ -916,7 +922,7 @@ function renderGatewayModels() {
       const prevScroll = bar.firstElementChild?.scrollLeft || 0;
       const focused = bar.contains(document.activeElement) ? document.activeElement.dataset?.seg : null;
       const items = [["", t("All")], ...kinds.map(([k, label]) => [k, t(label)])];
-      const counts = new Map([["", chatMatched.length + mediaMatched.length], ["chat", chatMatched.length]]);
+      const counts = new Map([["", distinct(chatMatched, mediaMatched)], ["chat", chatMatched.length]]);
       for (const m of mediaMatched) counts.set(m.kind, (counts.get(m.kind) || 0) + 1);
       const pick = segs(items, modelKind, (k) => { modelKind = k; renderGatewayModels(); });
       pick.setAttribute("role", "group");
@@ -931,7 +937,7 @@ function renderGatewayModels() {
   const models = !modelKind || modelKind === "chat" ? chatMatched : [];
   // every id the page shows, the kinds' too, folded or not
   const mediaShown = modelKind === "chat" ? [] : modelKind ? mediaMatched.filter((m) => m.kind === modelKind) : mediaMatched;
-  const ids = [...models.map((m) => m.id), ...MEDIA_KINDS.flatMap(([k]) => mediaShown.filter((m) => m.kind === k).map((m) => m.id))];
+  const ids = [...new Set([...models, ...MEDIA_KINDS.flatMap(([k]) => mediaShown.filter((m) => m.kind === k))].map((m) => m.id))];
   $("#copyModels").hidden = !ids.length || foldedAll;
   $("#copyModels").onclick = () => copy(ids.join("\n"), t("Model ids"));
   // a provider's models are turned off for agents, or on, several at once:

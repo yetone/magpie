@@ -288,6 +288,20 @@ func callerKeyRoutes(mux *http.ServeMux) {
 					}
 				}
 			}
+			// and an OpenAI key's Decisions models, held to at
+			// /v1/decisions and System One: one not ticked to chat with
+			// too (gpt-6-luna on a key kept for Decisions, new_niu_ma on
+			// X) was in no list to pick from. One unticked in the editor's
+			// Decisions row is left out, not folded: unlike the kinds
+			// above, no route serves it (provider.OpenAIDecides).
+			if !p.DecideOnly() {
+				disabled := provider.DisabledPattern()
+				for _, id := range p.OpenAIDecisionModels() {
+					if !p.APIModelHidden(id) && disabled(p.ID, id) == "" {
+						media = append(media, catalog.Model{ID: id})
+					}
+				}
+			}
 			for _, e := range media {
 				id := p.ID + "/" + e.ID
 				if slices.ContainsFunc(out, func(m keyModelJSON) bool { return strings.EqualFold(m.ID, id) }) {

@@ -142,7 +142,7 @@ func bareRef(ref string) bool {
 // preset names it (PlanRetrieval).
 func servesKind(kind string) func(p provider.Provider, model string) bool {
 	is := func(m catalog.Model, model string) bool { return m.ID == model }
-	if kind == kindDecision {
+	if kind == KindDecision {
 		return servesDecision
 	}
 	if kind == provider.KindVideo {
@@ -199,7 +199,7 @@ func retrievalKind(operation string) string {
 	case "transcriptions", "translations":
 		return catalog.ServesTranscription
 	case "decisions":
-		return kindDecision
+		return KindDecision
 	}
 	return catalog.ServesEmbedding
 }

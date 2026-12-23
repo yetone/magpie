@@ -19,7 +19,9 @@ import (
 // for a caller held to nothing, so the page offers none the gateway
 // doesn't serve: an unticked one, one disabled in Settings › Models, one
 // of a provider switched off, Select none's audio and an embedding model
-// whose keys are held to an API without /embeddings are left out.
+// whose keys are held to an API without /embeddings are left out. An
+// OpenAI key's Decisions models are a kind too (new_niu_ma on X: gpt-6-luna
+// ticked on one was found nowhere on the page), Select none's as well.
 func TestGatewayMediaIsWhatTheGatewayLists(t *testing.T) {
 	sandboxHome(t)
 	ms := []catalog.Model{{ID: "text"},
@@ -31,8 +33,10 @@ func TestGatewayMediaIsWhatTheGatewayLists(t *testing.T) {
 		{ID: "tts-a", Serves: catalog.ServesSpeech}, {ID: "tts-hidden", Serves: catalog.ServesSpeech}}
 	for _, p := range []provider.Provider{
 		{ID: "apis", Name: "APIs", Chat: "https://apis.example/v1", Key: "k", Models: []string{"text"},
-			HiddenDrawers: []string{"img-hidden"}, HiddenVideomakers: []string{"vid-hidden"}, HiddenAPIModels: []string{"emb-hidden", "tts-hidden"}},
-		{ID: "gone", Name: "Gone", Chat: "https://gone.example/v1", Key: "k", Models: []string{"text"}, Off: true},
+			HiddenDrawers: []string{"img-hidden"}, HiddenVideomakers: []string{"vid-hidden"}, HiddenAPIModels: []string{"emb-hidden", "tts-hidden", "dec-hidden"},
+			Decisions: "https://dec.example/v1", DecisionIDs: []string{"dec-hidden", "dec-off"}},
+		{ID: "gone", Name: "Gone", Chat: "https://gone.example/v1", Key: "k", Models: []string{"text"}, Off: true, Decisions: "https://dec.example/v1"},
+		{ID: "luna", Name: "OpenAI Decisions API", Chat: "https://api.openai.com/v1", Key: "k", NoModels: true},
 		{ID: "none", Name: "None", Chat: "https://none.example/v1", Key: "k", NoModels: true},
 		// its one key held to Gemini's API, which has no /embeddings (#9957)
 		{ID: "gem", Name: "Gem", Chat: "https://gem.example/v1", Key: "k", KeyProtocol: provider.Gemini, Models: []string{"text"}},
@@ -44,7 +48,7 @@ func TestGatewayMediaIsWhatTheGatewayLists(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := provider.SetDisabledModels([]string{"apis/img-off", "apis/vid-off", "apis/emb-off", "apis/stt-off"}); err != nil {
+	if err := provider.SetDisabledModels([]string{"apis/img-off", "apis/vid-off", "apis/emb-off", "apis/stt-off", "apis/dec-off"}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = provider.SetDisabledModels(nil) })
@@ -82,7 +86,7 @@ func TestGatewayMediaIsWhatTheGatewayLists(t *testing.T) {
 	// what the gateway serves of APIs': one of each kind, the rest
 	// unticked or disabled; Select none's provider serves no audio
 	for kind, id := range map[string]string{"image": "apis/img-a", "video": "apis/vid-a", "embedding": "apis/emb-a",
-		"rerank": "apis/rr-a", "transcription": "apis/stt-a", "speech": "apis/tts-a"} {
+		"rerank": "apis/rr-a", "transcription": "apis/stt-a", "speech": "apis/tts-a", "decision": "apis/gpt-6-luna"} {
 		var apis []string
 		for _, g := range got[kind] {
 			if strings.HasPrefix(g, "apis/") {
@@ -95,5 +99,8 @@ func TestGatewayMediaIsWhatTheGatewayLists(t *testing.T) {
 		if !slices.Equal(apis, []string{id}) {
 			t.Errorf("%s: the page lists %v of APIs', want %s", kind, apis, id)
 		}
+	}
+	if !slices.Contains(got["decision"], "luna/gpt-6-luna") {
+		t.Errorf("a key kept for Decisions, nothing ticked to chat with: %v", got["decision"])
 	}
 }

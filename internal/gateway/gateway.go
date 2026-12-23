@@ -2279,21 +2279,25 @@ var MediaPaths = map[string]string{
 	catalog.ServesRerank:        "/v1/rerank",
 	catalog.ServesTranscription: "/v1/audio/transcriptions",
 	catalog.ServesSpeech:        "/v1/audio/speech",
+	KindDecision:                "/v1/decisions",
 }
 
 // retrievalObjects are the models of kind's API other than chat, images
 // and video that magpie serves: embedding or rerank models on
 // /v1/embeddings or /v1/rerank (RetrievalModels), text-to-speech or
 // speech-to-text ones on /v1/audio/speech or /v1/audio/transcriptions
-// (provider.AudioModels, those Settings › Models › Speech offers), as a
-// client asks for them (?kind=embedding,rerank,speech,transcription,
-// listKinds) or another magpie does (provider.ServingHeader): "kind" is
-// the API's ("embedding", "rerank", "speech", "transcription"), each
-// provider's by "provider/model", the id the route takes.
+// (provider.AudioModels, those Settings › Models › Speech offers), an
+// OpenAI key's Decisions models on /v1/decisions
+// (provider.OpenAIDecisionModels), as a client asks for them
+// (?kind=embedding,rerank,speech,transcription,decision, listKinds) or
+// another magpie does (provider.ServingHeader; never the Decisions ones,
+// listModels): "kind" is the API's ("embedding", "rerank", "speech",
+// "transcription", "decision"), each provider's by "provider/model", the
+// id the route takes.
 // supported_endpoint_types is new-api's word for the route, which Cherry
 // Studio's new-api provider reads the model's kind from (listModels.ts
-// ENDPOINT_TYPE_ALIASES: "embeddings", "jina-rerank"); an audio model's
-// has no such word, and says none. Models disabled in magpie are left
+// ENDPOINT_TYPE_ALIASES: "embeddings", "jina-rerank"); an audio or
+// Decisions model's has no such word, and says none. Models disabled in magpie are left
 // out, and so are those unticked in their provider's editor
 // (provider.HiddenAPIModels; a request that names one is still served),
 // and a gateway key held to some models or accounts is told of those
@@ -2304,7 +2308,7 @@ func retrievalObjects(r *http.Request, kind string) []map[string]any {
 	switch kind {
 	case catalog.ServesRerank:
 		ends = []string{"jina-rerank"}
-	case catalog.ServesSpeech, catalog.ServesTranscription:
+	case catalog.ServesSpeech, catalog.ServesTranscription, KindDecision:
 		ends = nil
 	}
 	var out []map[string]any
@@ -2359,15 +2363,25 @@ func retrievalListed(r *http.Request, kind string) []listedModel {
 // them: its speech or transcription models as Settings › Models › Speech
 // offers them (AudioModels: the user's own, a plugin's own list's, the
 // vendor's list's and the preset's), its embedding or rerank models as
-// their routes take them (RetrievalModels).
+// their routes take them (RetrievalModels), an OpenAI key's Decisions
+// models as its editor's Decisions row has them ticked.
 func servedModels(p provider.Provider, kind string) []catalog.Model {
-	if kind != catalog.ServesSpeech && kind != catalog.ServesTranscription {
+	var out []catalog.Model
+	switch kind {
+	case KindDecision:
+		for _, id := range p.OpenAIDecisionModels() {
+			if p.OpenAIDecides(id) { // one unticked is served by no route
+				out = append(out, catalog.Model{ID: id})
+			}
+		}
+		return out
+	case catalog.ServesSpeech, catalog.ServesTranscription:
+	default:
 		return RetrievalModels(p, kind)
 	}
 	if p.ServesNone() {
 		return nil
 	}
-	var out []catalog.Model
 	for _, m := range p.AudioModels() {
 		if m.Serves == kind {
 			out = append(out, m)
@@ -2525,10 +2539,12 @@ func listKinds(r *http.Request) (k listKind, err error) {
 				k.speech = true
 			case "transcription":
 				k.transcription = true
+			case KindDecision:
+				k.decision = true
 			case "all":
-				k = listKind{chat: true, image: true, video: true, embedding: true, rerank: true, speech: true, transcription: true}
+				k = listKind{chat: true, image: true, video: true, embedding: true, rerank: true, speech: true, transcription: true, decision: true}
 			default:
-				return listKind{}, fmt.Errorf("kind %q: /v1/models lists the kinds chat, image, video, embedding, rerank, speech and transcription (or all), comma separated", kind)
+				return listKind{}, fmt.Errorf("kind %q: /v1/models lists the kinds chat, image, video, embedding, rerank, speech, transcription and decision (or all), comma separated", kind)
 			}
 		}
 	}
@@ -2537,7 +2553,7 @@ func listKinds(r *http.Request) (k listKind, err error) {
 
 // listKind is which kinds of model a /v1/models call lists (listKinds).
 type listKind struct {
-	chat, image, video, embedding, rerank, speech, transcription bool
+	chat, image, video, embedding, rerank, speech, transcription, decision bool
 }
 
 // cherryStudio is a request of Cherry Studio's: with the key magpie's link
@@ -2778,6 +2794,22 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 	if kinds.transcription || serving {
 		data = append(data, retrievalObjects(r, catalog.ServesTranscription)...)
 	}
+	// an OpenAI key's Decisions models, only when asked for by kind: the
+	// row another magpie reads as "decision" is a model it never chats
+	// with (catalog's DecidersHeader), and gpt-6-luna chats too. For the
+	// same reason one already listed to chat with isn't listed twice: a
+	// client that keeps one row an id would ask it on /v1/decisions alone
+	if kinds.decision {
+		listed := map[any]bool{}
+		for _, m := range data {
+			listed[m["id"]] = true
+		}
+		for _, m := range retrievalObjects(r, KindDecision) {
+			if !listed[m["id"]] {
+				data = append(data, m)
+			}
+		}
+	}
 	if r.Header.Get(provider.DecidersHeader) != "" {
 		// the decision models its own pickers offer: of a provider with
 		// picks (OpenRouter's twenty-odd), the picked ones, so another
@@ -2869,8 +2901,8 @@ func (s *Server) model(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// an image, video, embedding, rerank, speech or transcription model,
-	// as /v1/models?kind= lists it, of those the key may use: a client
+	// an image, video, embedding, rerank, speech, transcription or
+	// Decisions model, as /v1/models?kind= lists it, of those the key may use: a client
 	// that looks a model up by the id it was given found none and took
 	// it for gone (hanzai on Discord)
 	if o, ok := otherKindModel(r, id); ok {
@@ -2893,6 +2925,7 @@ func otherKindModel(r *http.Request, id string) (map[string]any, bool) {
 		func() []map[string]any { return retrievalObjects(r, catalog.ServesRerank) },
 		func() []map[string]any { return retrievalObjects(r, catalog.ServesSpeech) },
 		func() []map[string]any { return retrievalObjects(r, catalog.ServesTranscription) },
+		func() []map[string]any { return retrievalObjects(r, KindDecision) },
 	} {
 		for _, o := range list() {
 			if o["id"] == id {

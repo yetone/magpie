@@ -13,10 +13,12 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// kindDecision is the kind of model OpenAI's Decisions API is asked of
+// KindDecision is the kind of model OpenAI's Decisions API is asked of
 // (serveRetrieval's "decisions"): a group of it is the providers that
-// can serve the API and list the model (servesKind).
-const kindDecision = "decision"
+// can serve the API and list the model (servesKind), and an OpenAI key's
+// are listed as /v1/models?kind=decision and on the Gateway page
+// (retrievalObjects).
+const KindDecision = "decision"
 
 // decide serves POST /v1/decisions, OpenAI's Decisions API: a model, an
 // input shared by every question (text, images, a conversation's items)

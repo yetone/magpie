@@ -296,10 +296,10 @@ or video its credits) says `magpie_picked_only`, kept as
 other magpie's `AutoDrawer` and `AutoVideomaker` don't pick it either; it
 draws there when picked in Settings › Models › Images or named
 (hxy920830 on X, `TestRemoteMagpieDrawsWithWorkBuddy`). Any other
-client asks for image, video, embedding, rerank, speech and
-transcription models with `?kind=` (`chat`, `image`, `video`,
-`embedding`, `rerank`, `speech`, `transcription`, comma separated, or
-`all`; `listKinds` in
+client asks for image, video, embedding, rerank, speech,
+transcription and OpenAI Decisions models with `?kind=` (`chat`, `image`,
+`video`, `embedding`, `rerank`, `speech`, `transcription`, `decision`,
+comma separated, or `all`; `listKinds` in
 [`gateway.go`](../../internal/gateway/gateway.go)); without it the list is
 chat models alone, so no agent's chat picker offers an image or video
 model, and an unknown kind is a 400 (axelburks on Discord;
@@ -612,9 +612,12 @@ before a Save (`typed` takes the row and the Decisions URL); with none
 ticked it says so and sends nothing. `TestOpenAIDecisionModelsRow`,
 `TestEndpointsTestAsksDecisions`, `TestDecisionsRowSaved`,
 `TestDecisionsRowHandAdded`, `TestDecisionsRowClassifier`,
-`TestClassifierOffersDecisionsRow`, `decisions-row.test.cjs`. Not
-changed: `/v1/models`' `X-Magpie-Deciders`, an agent's `decisionModels`
-and the Gateway view list decision providers, not these ids.
+`TestClassifierOffersDecisionsRow`, `decisions-row.test.cjs`. The
+ticked ones are also what `/v1/models?kind=decision` and the Gateway
+page's Decisions models list (gateway-routing.md), and what a gateway key
+may be held to (`TestCallerKeyModelsOfferDecisions`). Not
+changed: `/v1/models`' `X-Magpie-Deciders` and an agent's
+`decisionModels` list decision providers, not these ids.
 
 oMLX (#1641) and MLX-Serve are such mixed providers too: oMLX's server lists
 Clef, Clef-Flash and OpenJev among its chat models with nothing to tell them

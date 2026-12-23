@@ -5457,13 +5457,16 @@ Gemini-only key without that endpoint returns 400 and names the restriction.
 The Gateway page lists these kinds under its chat models, each kind with
 the route that serves it (`gateway.MediaPaths`, which `retrievalObjects`
 reads too): image (`POST /v1/images/generations`), video (`/v1/videos`),
-embedding, rerank, speech to text (`/v1/audio/transcriptions`) and text
-to speech (`/v1/audio/speech`); SeraphHsing and tmr11235 on X, as an
-embedding model's route was only in a tooltip in its provider's editor.
+embedding, rerank, speech to text (`/v1/audio/transcriptions`), text
+to speech (`/v1/audio/speech`) and an OpenAI key's Decisions models
+(`/v1/decisions`); SeraphHsing and tmr11235 on X, as an
+embedding model's route was only in a tooltip in its provider's editor,
+and new_niu_ma on X, who found gpt-6-luna, ticked as a Decisions model,
+nowhere on the page.
 `/api/providers`' `gateway.media` (`gatewayMedia` in
 `internal/gui/providers.go`) is built from each provider's editor lists
 already read for the page (`drawIds`, `filmIds`, `embedIds`, `rerankIds`,
-`transcribeIds`, `speechIds`), less what `/v1/models?kind=` leaves out: a
+`transcribeIds`, `speechIds`, `decisionModels`), less what `/v1/models?kind=` leaves out: a
 provider off or decide-only, a model unticked or disabled, and speech for
 Select none. `TestGatewayMediaIsWhatTheGatewayLists` holds the two lists
 equal, kind by kind. A routing group of such models is not listed there,
@@ -5472,7 +5475,13 @@ as `/v1/models?kind=` lists none. The page (`renderGatewayMedia` in
 reader opens it (localStorage `magpie.gwKindsFolded`), and the model
 search over the list (`#findModel`) finds them too, by id, name,
 provider or kind, folded or not; Copy all ids copies them with the chat
-models (`gateway-media-kinds.test.cjs`).
+models. A Decisions model that chats too (`gpt-6-luna`, picked as both) is
+in both lists and is one model in All, in the Models head's count, in Copy
+all ids and in `?kind=chat,decision` or `all`, where its row is the chat
+model's (`TestModelsListDecisionsWhenAsked`). `X-Magpie-Serving`, Cherry
+Studio's list and a gateway key's `Kinds` never have a `decision` row:
+another magpie reads that kind as a model that only decides
+(`gateway-media-kinds.test.cjs`).
 
 Settings › Models › Images › Video generation (`#videoGenRow`, under
 Image generation, gone while that is Off) picks the model a video

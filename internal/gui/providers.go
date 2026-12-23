@@ -1117,7 +1117,7 @@ type gatewayJSON struct {
 // and tmr11235 on X: an embedding model's route was only in a tooltip in
 // its provider's editor).
 type gwMediaJSON struct {
-	Kind     string `json:"kind"`           // image, video, embedding, rerank, transcription or speech
+	Kind     string `json:"kind"`           // image, video, embedding, rerank, transcription, speech or decision
 	ID       string `json:"id"`             // provider/model, what a request names
 	Name     string `json:"name,omitempty"` // where it isn't the model's id
 	Provider string `json:"provider"`       // the provider's id
@@ -1156,6 +1156,9 @@ func gatewayMedia(p provider.Provider, info providerJSON) []gwMediaJSON {
 		add(catalog.ServesTranscription, info.TranscribeIDs, info.HiddenAPIModels, info.AudioNames)
 		add(catalog.ServesSpeech, info.SpeechIDs, info.HiddenAPIModels, info.AudioNames)
 	}
+	// an OpenAI key's Decisions models (new_niu_ma on X), Select none's
+	// too: /v1/decisions asks those ticked, whatever is ticked to chat with
+	add(gateway.KindDecision, info.DecisionModels, info.HiddenAPIModels, nil)
 	return out
 }
 
