@@ -14,10 +14,10 @@ import (
 )
 
 // A user on X: SenseNova's plugin answers 429s that pass in a moment, and
-// the editor's "Set it aside when out of quota or rate limited" was offered
-// for a provider of the user's alone. A plugin's provider is offered it
-// now (takesLimitRestOff), saved as the editor saves it, kept by a Save
-// that leaves it out, and ticked again rests as before.
+// the editor's choice of what sets it aside (Rests) was offered for a
+// provider of the user's alone. A plugin's provider is offered it now
+// (takesLimitRestOff), saved as the editor saves it, kept by a Save that
+// leaves it out, and set back rests as before.
 func TestPluginProviderSaveLimitRestOff(t *testing.T) {
 	bun := testenv.Bun(t)
 	dir := t.TempDir()
@@ -84,6 +84,17 @@ func TestPluginProviderSaveLimitRestOff(t *testing.T) {
 	post(edit + `,"limitRestOff":false}`)
 	if off() {
 		t.Fatal("ticked again, still never rests")
+	}
+
+	// the third choice, only out of quota (asterwyx on X), the same way
+	post(edit + `,"limitRestOff":false,"rateRestOff":true}`)
+	post(edit + `}`)
+	if p, err := provider.Find(id); err != nil || p.LimitRests() != provider.LimitRestQuota || !providerInfo(*p, nil).RateRestOff {
+		t.Fatalf("only out of quota, saved %+v %v", p, err)
+	}
+	post(edit + `,"limitRestOff":false,"rateRestOff":false}`)
+	if p, err := provider.Find(id); err != nil || p.LimitRests() != provider.LimitRestBoth {
+		t.Fatalf("both again, saved %+v %v", p, err)
 	}
 
 	// its own retry rules (#10287, HeavenZhi on X) are saved on the

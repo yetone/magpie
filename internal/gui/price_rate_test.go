@@ -39,12 +39,9 @@ func TestPriceRateOf(t *testing.T) {
 	}
 }
 
-// The Codex editor's Save, as the GUI posts it, keeps its Price rate and
-// /api/providers gives it back (PaulT on Discord, v0.1.1805: Codex's 价格倍率
-// couldn't be saved). A signed-in account's save kept its picks and
-// limits only, so the rate was written away and the field came back empty.
-func TestAccountSaveKeepsPriceRate(t *testing.T) {
-	home := sandboxHome(t)
+// codexSignIn signs a ChatGPT account in to the Codex in home.
+func codexSignIn(t *testing.T, home string) {
+	t.Helper()
 	codexHome := filepath.Join(home, ".codex")
 	t.Setenv("CODEX_HOME", codexHome)
 	jwt := func(c any) string {
@@ -60,6 +57,15 @@ func TestAccountSaveKeepsPriceRate(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(codexHome, "auth.json"), auth, 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// The Codex editor's Save, as the GUI posts it, keeps its Price rate and
+// /api/providers gives it back (PaulT on Discord, v0.1.1805: Codex's 价格倍率
+// couldn't be saved). A signed-in account's save kept its picks and
+// limits only, so the rate was written away and the field came back empty.
+func TestAccountSaveKeepsPriceRate(t *testing.T) {
+	home := sandboxHome(t)
+	codexSignIn(t, home)
 	mux := http.NewServeMux()
 	providerRoutes(mux, nil)
 	rate := func() any {

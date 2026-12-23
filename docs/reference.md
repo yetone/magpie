@@ -2897,7 +2897,13 @@ it as above. `magpie provider limit-rest-cap <id> 30m` bounds those last
 ones, out of quota or credit or rate limited, a reset time the vendor names
 included, so a key told it is back in five hours is asked again after
 half an hour (5 minutes up to 8 days; `default`, as long as the vendor
-says). The last key or account left is asked again in place after a 429, a
+says). `magpie provider limit-rest <id> quota` rests them only once a quota
+is used up: the vendor says so, a window magpie reads is at 100%, or the
+vendor names a wait of more than 5 minutes. A 429 with quota left, or with
+nothing to tell it by, then rests nothing, and the next request asks it
+again; `never` rests nothing for a limit at all, and `both` is the default.
+It is *Rests* in a provider's editor, under Advanced, for one you added and
+a plugin's. The last key or account left is asked again in place after a 429, a
 busy moment or a dropped connection before its error reaches the agent;
 `magpie provider retry-in-place <id> no` sends the agent that error at once,
 for an agent that retries and fails over by itself. A provider you added

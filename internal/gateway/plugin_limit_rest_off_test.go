@@ -17,11 +17,11 @@ import (
 // A user on X: SenseNova, through its plugin, answers 429 for a moment
 // that isn't a real limit, and the account rested for it held the next
 // requests back, where asking again would have been answered. The
-// editor's "Set it aside when out of quota or rate limited" was offered
-// for a provider of the user's alone. Unticked on a plugin's provider,
-// saved as the editor saves it, a 429 from the plugin goes to the agent
+// editor's choice of what it rests for (Rests) was offered for a
+// provider of the user's alone. "Never" on a plugin's provider, saved as
+// the editor saves it, a 429 from the plugin goes to the agent
 // as it came, none of its accounts is set aside, and the next request
-// asks each again; ticked (the default), the same 429 rests the account
+// asks each again; on both (the default), the same 429 rests the account
 // another one stands behind, as ever.
 func TestPluginLimitRestOffKeepsAsking(t *testing.T) {
 	var failing atomic.Int32

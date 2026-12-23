@@ -231,7 +231,7 @@
     <ul>
       <li><b>Ask it again now.</b> <span class="ui">Try now</span> ends the rest: the next request asks it again. Refused again, it rests again.</li>
       <li><b>Cap the rest.</b> <code>magpie provider rest-cap &lt;id&gt; 4h</code> sets the longest rest for a provider; <code>off</code> stops it resting for failures that say nothing of why.</li>
-      <li><b>A relay whose limits pass in a moment.</b> Untick <span class="ui">Set it aside when out of quota or rate limited</span> in the provider editor’s <span class="ui">Advanced</span>: a 429 then rests nothing, and the next request goes to it as usual.</li>
+      <li><b>A relay whose limits pass in a moment.</b> Set <span class="ui">Rests</span> to <span class="ui">Only out of quota</span> in the provider editor’s <span class="ui">Advanced</span>: a 429 that passes then rests nothing, and the next request goes to it as usual, while one whose quota is used up still rests until the reset. With <span class="ui">Never</span>, neither rests it.</li>
       <li><b>Never all at once.</b> Add a second account or a fallback model, so a spent one never stops the agent. <code>magpie accounts</code> shows how much of each account’s allowance is used.</li>
     </ul>
     <p>Rests are kept across restarts, so quitting magpie doesn’t bring a resting account back early.</p>

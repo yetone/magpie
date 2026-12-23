@@ -18,6 +18,12 @@ async function formRows(page, root = ".editor") {
             const s = getComputedStyle(n), lh = parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.2;
             const top = r.top + parseFloat(s.borderTopWidth) + parseFloat(s.paddingTop);
             r = { top, height: lh };
+          } else if (n.matches(".sess-pick")) {
+            // a menu whose words run to two lines (What a provider rests
+            // for, in Japanese or German on a phone): its first one
+            const s = [...n.children].find((x) => x.localName === "span" && x.textContent.trim());
+            const one = s && lineOf(s);
+            if (one && s.getBoundingClientRect().height > one.height * 1.8) r = one;
           }
           return { r, what: n.tagName.toLowerCase() + "." + [...n.classList].join(".") };
         }

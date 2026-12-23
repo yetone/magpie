@@ -231,7 +231,7 @@
     <ul>
       <li><b>现在就再试。</b><span class="ui">立即重试</span> 会结束暂停：下一个请求会再次使用它。再被拒绝时，会照常再次暂停。</li>
       <li><b>限制暂停时长。</b><code>magpie provider rest-cap &lt;id&gt; 4h</code> 设置一个供应商最长暂停多久；<code>off</code> 让它在原因不明的失败后不暂停。</li>
-      <li><b>限额很快恢复的中转站。</b>在供应商编辑器的 <span class="ui">高级</span> 里取消勾选 <span class="ui">额度用完或被限流时暂停它</span>：之后 429 不再暂停它，下一个请求照常发给它。</li>
+      <li><b>限额很快恢复的中转站。</b>在供应商编辑器的 <span class="ui">高级</span> 里把 <span class="ui">暂停</span> 设为 <span class="ui">仅额度用完时</span>：短暂的 429 不再暂停它，下一个请求照常发给它；额度用完时仍会暂停到重置。设为 <span class="ui">从不</span>，两种情况都不暂停。</li>
       <li><b>不要只靠一个。</b>再加一个账号或备用模型，一个用完不会让 Agent 停下来。<code>magpie accounts</code> 显示每个账号用掉了多少额度。</li>
     </ul>
     <p>暂停状态在重启后保留，退出 magpie 不会让暂停中的账号提前回来。</p>

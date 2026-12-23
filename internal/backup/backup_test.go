@@ -144,6 +144,43 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+// What a provider's keys rest for goes out and comes back as it was set,
+// all three of the choices (provider.LimitRests).
+func TestLimitRestsBackup(t *testing.T) {
+	home(t)
+	rests := []string{provider.LimitRestBoth, provider.LimitRestQuota, provider.LimitRestNever}
+	for _, v := range rests {
+		p, err := provider.Provider{ID: v + "-relay", Name: v, Chat: "https://" + v + ".example.com/v1", Key: "sk-" + v}.WithLimitRests(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := provider.Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := Collect(true, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := Seal(b, "correct horse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	home(t) // another machine
+	got, err := Open(data, "correct horse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Restore(got, All); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range rests {
+		if p, err := provider.Find(v + "-relay"); err != nil || p.LimitRests() != v {
+			t.Errorf("set to %s, restored %+v %v", v, p, err)
+		}
+	}
+}
+
 // Without keys, nothing secret leaves; restored over a machine that has the
 // provider, its keys there stay, and one new there is named as needing a key.
 func TestNoKeys(t *testing.T) {

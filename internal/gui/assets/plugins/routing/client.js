@@ -1155,6 +1155,8 @@ function routingPage(part) {
       // its provider set never to rest after an unknown failure
       // (`magpie provider rest-cap <id> off`): asked again next time
       case "off": return t("It doesn't rest: its provider is set to ask it again after an error like this");
+      // its provider set to rest only out of quota (provider.RateRestOff)
+      case "rate-off": return t("It doesn't rest: it was rate limited with no sign of a used-up quota, and its provider rests only for that");
       // the vendor restricted the account itself (#1849): only its lifting,
       // which the vendor's appeal asks for, brings it back
       case "restricted": return t("The vendor restricted the account: it rests {d}, as only the vendor lifting the restriction brings it back. Appeal with the vendor; once it's lifted, try it again here", { d });

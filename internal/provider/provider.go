@@ -370,6 +370,13 @@ type Provider struct {
 	// upstreams, and a rest of half an hour held every request back until
 	// magpie restarted). Off by default: such a refusal rests it as ever.
 	LimitRestOff bool `json:"limitRestOff,omitempty"`
+	// RateRestOff rests them for a limit only once a quota is used up, as
+	// the vendor says it or a window read at 100% does: a 429 with quota
+	// left sets nothing aside (asterwyx on X: LimitRestOff, turned on for a
+	// vendor's passing 429s, left an account whose week was used up asked
+	// too). LimitRestOff stands over it. A magpie that doesn't know the
+	// field rests for both, as with neither set (RestsOnlySpent).
+	RateRestOff bool `json:"rateRestOff,omitempty"`
 	// LimitRestCap is the most, in minutes, one of its keys or accounts
 	// sits out once the vendor says it is out of quota or credit or rate
 	// limited, a time the vendor names included: a relay's "resets in 7
@@ -1652,6 +1659,7 @@ func accountSettings(a, pk Provider) Provider {
 	// how long its accounts rest out of quota, and the most they rest
 	// while they keep failing (#2008); or not at all for a limit
 	a.QuotaRest, a.QuotaResetAt, a.RestCap, a.LimitRestOff = pk.QuotaRest, pk.QuotaResetAt, pk.RestCap, pk.LimitRestOff
+	a.RateRestOff = pk.RateRestOff
 	// and the most they rest for a limit, and whether one is asked again
 	// in place (#1421)
 	a.LimitRestCap, a.RetryInPlaceOff = pk.LimitRestCap, pk.RetryInPlaceOff
@@ -2894,6 +2902,7 @@ func normalize(p Provider) Provider {
 		p.RestCap = min(max(p.RestCap, 0), MaxQuotaRest)
 	}
 	p.LimitRestCap = min(max(p.LimitRestCap, 0), MaxQuotaRest)
+	p.RateRestOff = p.RestsOnlySpent()
 	p.BalanceEvery = min(max(p.BalanceEvery, 0), MaxBalanceEvery)
 	if _, err := ParseResetAt(p.QuotaResetAt); err != nil {
 		p.QuotaResetAt = ""

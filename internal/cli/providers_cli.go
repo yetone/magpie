@@ -212,6 +212,10 @@ const providerUsage = `usage:
                                           off: one that fails without saying why (a relay's 5xx) doesn't
                                           rest at all, while out of quota, its key refused or rate limited
                                           still rests it
+  magpie provider limit-rest <id> [both|quota|never]
+                                          what sets a key or account aside: out of quota or rate limited
+                                          (both, the default), only once its quota is used up, so a 429 with
+                                          quota left doesn't, or never; for a provider you added or a plugin's
   magpie provider limit-rest-cap <id> [5m|30m|2h|1d|default]
                                           the most a key or account sits out once the vendor says it is out of
                                           quota or credit or rate limited, a reset time it names included
@@ -887,6 +891,8 @@ func providerCmd(args []string) error {
 		return quotaRestCmd(rest)
 	case "rest-cap":
 		return restCapCmd(rest)
+	case "limit-rest":
+		return limitRestCmd(rest)
 	case "limit-rest-cap":
 		return limitRestCapCmd(rest)
 	case "retry-in-place":
@@ -1298,6 +1304,9 @@ func showProviderAsking(p provider.Provider, ask bool) error {
 		kv("stream", "off"+muted.Render("  replies asked whole and streamed to the agent"))
 	} else if p.AsksStreamOnly() {
 		kv("stream", "only"+muted.Render("  non-streaming requests asked streamed and gathered into JSON"))
+	}
+	if v := p.LimitRests(); v != provider.LimitRestBoth {
+		kv("limit-rest", v+muted.Render("  "+limitRestSaid(v)))
 	}
 	if p.MagpieUserAgent {
 		kv("user-agent", "magpie's"+muted.Render("  not the one the agent gave"))
@@ -3173,6 +3182,39 @@ func restCapCmd(rest []string) error {
 		fmt.Printf("%s · a key or account that keeps failing sits out at most 10 minutes, 30 when rate limited (magpie's own)\n", p.Name)
 	}
 	return nil
+}
+
+// limitRestCmd sets or shows what a provider's keys and accounts rest for
+// (provider.LimitRests).
+func limitRestCmd(rest []string) error {
+	if len(rest) < 1 || len(rest) > 2 {
+		return fmt.Errorf("magpie provider limit-rest <id> [both|quota|never]")
+	}
+	p, err := provider.Find(rest[0])
+	if err != nil {
+		return err
+	}
+	if len(rest) > 1 {
+		if err := provider.SetLimitRests(p.ID, strings.ToLower(rest[1])); err != nil {
+			return err
+		}
+		if p, err = provider.Find(p.ID); err != nil {
+			return err
+		}
+	}
+	fmt.Printf("%s · %s\n", p.Name, limitRestSaid(p.LimitRests()))
+	return nil
+}
+
+// limitRestSaid says what a provider's keys and accounts rest for.
+func limitRestSaid(v string) string {
+	switch v {
+	case provider.LimitRestQuota:
+		return "a key or account rests only once its quota is used up: rate limited with quota left, the next request asks it as usual"
+	case provider.LimitRestNever:
+		return "a key or account never rests for a limit: the next request asks it as usual"
+	}
+	return "a key or account rests when it is out of quota or rate limited (magpie's own)"
 }
 
 // limitRestCapCmd sets or shows the most a provider's keys and accounts

@@ -1,8 +1,8 @@
-// A provider editor's rests and retries under Advanced. "Set it aside
-// when out of quota or rate limited" (provider.LimitRestOff), ticked by
-// default: unticked, a 429 or a quota or credit refusal rests none of its
-// keys or accounts, and the next request is sent to it as usual: a
-// relay's moment of "quota exhausted" while it switches upstreams
+// A provider editor's rests and retries under Advanced. What its keys and
+// accounts rest for is a menu of three (provider.LimitRests): out of quota
+// or rate limited, the default; only out of quota (RateRestOff, asterwyx
+// on X), so a 429 with quota left rests nothing; or never (LimitRestOff):
+// a relay's moment of "quota exhausted" while it switches upstreams
 // (zoecats on Discord), SenseNova's plugin's 429s that pass in a moment
 // (a user on X). "Longest rest for a limit" (provider.LimitRestCap, #1421,
 // LoneFireBlossom): the vendor's time by default, else the most such a
@@ -16,16 +16,31 @@
 // moved built-in's among them (provider.TakesLimitRestOff). app.js
 // imports this when it draws the editor, so it weighs nothing on the core.
 window.limitRestRow = function ({ draft, at }) {
-  const [rtk, rcb] = tick(t("Set it aside when out of quota or rate limited"), !draft.limitRestOff);
-  const rests = field(t("Rests"), rtk, t("Off: a 429 or an out-of-quota refusal rests nothing, and the next request goes to it as usual."));
+  const RESTS = [["both", "Out of quota or rate limited"], ["quota", "Only out of quota"], ["never", "Never"]];
+  const kind = () => RESTS[draft.limitRestOff ? 2 : draft.rateRestOff ? 1 : 0];
+  const rb = el("button", "sess-pick limit-rests");
+  rb.type = "button";
+  rb.setAttribute("aria-haspopup", "menu");
+  rb.setAttribute("aria-expanded", "false");
+  rb.replaceChildren(el("span", "", t(kind()[1])), svg(CHEV, 11, 1.6));
+  rb.onclick = (e) => {
+    e.stopPropagation();
+    if (rb.classList.contains("open")) return closeProtoMenu();
+    openProtoMenu(rb, RESTS.map(([v, name]) => ({ v, name })), kind()[0], (v) => {
+      draft.limitRestOff = v === "never";
+      draft.rateRestOff = v === "quota";
+      rb.firstChild.textContent = t(kind()[1]);
+      showMost();
+    }, "Rests", "sess-menu");
+  };
+  const rests = field(t("Rests"), rb);
   const caps = [["", t("Vendor's time")], ...[5, 30].map((n) => [String(n), t("{n} min", { n })]), ["120", t("{n} h", { n: 2 })]];
   const cur = draft.limitRestCap > 0 ? String(draft.limitRestCap) : "";
   if (cur && !caps.some(([id]) => id === cur)) caps.push([cur, t("{n} min", { n: cur })]); // set by hand
   const seg = segs(caps, cur, (v) => { draft.limitRestCap = v ? Number(v) : 0; });
   seg.classList.add("limit-rest-cap");
   const most = field(t("Longest rest for a limit"), seg, t("The most it sits out after a 429 or an out-of-quota refusal, a reset time the vendor names included."));
-  const showMost = () => { for (const e of most) e.style.display = rcb.checked ? "" : "none"; };
-  rcb.onchange = () => { draft.limitRestOff = !rcb.checked; showMost(); };
+  const showMost = () => { for (const e of most) e.style.display = draft.limitRestOff ? "none" : ""; };
   showMost();
   const [atk, acb] = tick(t("Ask again in place"), !draft.retryInPlaceOff);
   atk.classList.add("retry-in-place");

@@ -1495,7 +1495,9 @@ type Rest struct {
 	// "off" (no rest: its provider is set not to rest after an unknown
 	// failure, provider.RestCapOff), "once" (no rest: an account a
 	// provider keeps at once failed a 5xx the first time in a row, its
-	// failure counted; keepAtOnce), "suspended" (an Azure key that
+	// failure counted; keepAtOnce), "rate-off" (no rest: rate limited,
+	// nothing says its quota is used up, and its provider rests only for
+	// that, provider.RateRestOff), "suspended" (an Azure key that
 	// answered before refused 401: a day, or until its probe answers),
 	// "overloaded" (its vendor too busy for the model: from 30s, twice as
 	// long each spell again up to 10 minutes, Failures the spells in a
@@ -2514,6 +2516,18 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 	// the vendor too busy for the request: the model's moment, not the
 	// account's fault (vendorOverloaded)
 	overloaded := why == failOther && !unserved && c.model != "" && vendorOverloaded(status, body)
+	// its provider rests only for a quota used up (rate_rest_off.go): a
+	// 429 that names none is one when a window is at 100%, spent till then,
+	// and otherwise a moment's, for which it doesn't rest
+	var spent time.Time
+	rateOff := false
+	if c.p.RestsOnlySpent() && (why == failRate || why == failOther && status == http.StatusTooManyRequests && !unserved) {
+		if spent = c.spentTill(sharedPool, now); !spent.IsZero() {
+			why, pooled = failQuota, c.spentPooled(now)
+		} else {
+			rateOff = passingRate(header, body, now)
+		}
+	}
 	said := c.p.MaskError(provider.APIError(body, http.StatusText(status)))
 	r := Rest{Why: why, Status: status, By: "cooldown", Error: clipRunes(strings.TrimSpace(said), restErrorRunes)}
 	if hint := c.p.RefusalHint(status, body); hint != "" {
@@ -2543,6 +2557,17 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 		// key refused, a model not served or a plain failure rests it as
 		// before
 		r.By, r.Until = "off", now
+		return r
+	}
+	if rateOff {
+		// neither rested nor counted. It still sinks where the user has
+		// the rate limited sent to the back, and its windows are read
+		// again, for the one that filled since
+		if why == failRate {
+			c.sinkRated(header, body, sharedPool, now)
+		}
+		c.rereadRated(now)
+		r.By, r.Until = "rate-off", now
 		return r
 	}
 	if why == failCredit || why == failQuota {
@@ -2644,7 +2669,11 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 		if own > 0 {
 			d = own
 		}
-		if w := resetsAt(body, now); w > 0 {
+		if w := max(resetsAt(body, now), resetsNoted(header, now)); !spent.IsZero() && spent.Sub(now) >= w {
+			// a rate limit's own reset, sooner than the window it is
+			// out of, says nothing of the window
+			d, r.By = spent.Sub(now), "window"
+		} else if w := resetsAt(body, now); w > 0 {
 			d, r.By = w, "resets"
 		} else if w := clineBackIn(c, body); w > 0 {
 			d, r.By = w, "resets"
@@ -2690,17 +2719,7 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 	case failRate:
 		d, r.By, r.Failures = s.rateRest(c, header, body, sharedPool, now)
 		// rate limited with quota left: to the back, where the order sinks
-		if c.full(now).IsZero() && !(c.isOpenRouterFree() && sharedPool) {
-			// a remote magpie's rest is the model's alone (caa53673, the
-			// key's own limit apart): the sink keeps the same scope, or
-			// one model's 429 would send the remote's other models, never
-			// limited, behind the others too
-			if remoteModelRest(c, failRate, header) || modelLimitedBy(c, failRate, header, body) || freeRateAlone(c, failRate) {
-				sink(c.restID(), now)
-			} else {
-				sink(c.restKey(), now)
-			}
-		}
+		c.sinkRated(header, body, sharedPool, now)
 	case failRestricted:
 		// out until the vendor lifts it: an appeal, not a wait (#1849).
 		// Its words, for restrictedHeld to give again while it rests
@@ -3541,11 +3560,16 @@ func (s *Server) rateRest(c candidate, header http.Header, body []byte, sharedPo
 // nor is a key whose vendor goes on past its windows on a balance it
 // holds (Kimi Code's booster, #5721).
 func (c candidate) full(now time.Time) time.Time {
+	return c.fullAt(provider.SpentShareOf(c.p.Routing), now)
+}
+
+// fullAt is full with a window used up at share.
+func (c candidate) fullAt(share float64, now time.Time) time.Time {
 	a, _ := c.allowance()
 	if spendsCredits(c.p, a) || c.p.Account == nil && a.OnCredits() {
 		return time.Time{}
 	}
-	full := a.Full(c.windowsModel(), provider.SpentShareOf(c.p.Routing), now)
+	full := a.Full(c.windowsModel(), share, now)
 	// a Claude account Claude Code said is out for the model's family
 	// alone ("You've hit your Fable limit", claude-limits.json: from the
 	// warm-up, a /usage run or a refusal it wrote) is full for that

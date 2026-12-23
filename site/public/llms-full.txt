@@ -8809,7 +8809,7 @@ A 429 means the provider is out of quota, out of credit or rate limiting you. ma
 
 - **Ask it again now..** Try now ends the rest: the next request asks it again. Refused again, it rests again.
 - **Cap the rest..** `magpie provider rest-cap <id> 4h` sets the longest rest for a provider; `off` stops it resting for failures that say nothing of why.
-- **A relay whose limits pass in a moment..** Untick Set it aside when out of quota or rate limited in the provider editor’s Advanced: a 429 then rests nothing, and the next request goes to it as usual.
+- **A relay whose limits pass in a moment..** Set Rests to Only out of quota in the provider editor’s Advanced: a 429 that passes then rests nothing, and the next request goes to it as usual, while one whose quota is used up still rests until the reset. With Never, neither rests it.
 - **Never all at once..** Add a second account or a fallback model, so a spent one never stops the agent. `magpie accounts` shows how much of each account’s allowance is used.
 
 Rests are kept across restarts, so quitting magpie doesn’t bring a resting account back early.

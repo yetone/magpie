@@ -222,6 +222,8 @@ func (m model) updateProviders(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			what = tr("serves only through routing groups")
 		}
 		return m, saveProvider(p.ID, func(p *provider.Provider) { p.Unlisted = on }, p.Name+" "+what)
+	case "l":
+		m.openLimitRests(p)
 	case "o":
 		off := !p.Off
 		what := tr("switched on")
@@ -248,6 +250,52 @@ func (m model) updateProviders(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, reseatCmd(func() error { return provider.Delete(id) }, trf("removed %s", p.Name))
 	}
 	return m, nil
+}
+
+// limitRestName names what a provider's keys and accounts rest for
+// (provider.LimitRests), in the app editor's words.
+func limitRestName(v string) string {
+	switch v {
+	case provider.LimitRestQuota:
+		return tr("Only out of quota")
+	case provider.LimitRestNever:
+		return tr("Never")
+	}
+	return tr("Out of quota or rate limited")
+}
+
+// openLimitRests picks what p's keys and accounts rest for, where the
+// app's editor offers it.
+func (m *model) openLimitRests(p provider.Provider) {
+	if !p.TakesLimitRestOff() {
+		m.flash, m.flashOK = trf("%s's limits are the vendor's own: it always rests for them", p.Name), false
+		return
+	}
+	var items []agent.Option
+	for _, v := range []string{provider.LimitRestBoth, provider.LimitRestQuota, provider.LimitRestNever} {
+		note := limitRestName(v)
+		if v == p.LimitRests() {
+			note = "● " + tr("now") + " · " + note
+		}
+		items = append(items, agent.Option{Value: v, Note: note})
+	}
+	id, name := p.ID, p.Name
+	m.pk = picker{
+		crumbs: []string{tr("providers"), name, tr("rests")},
+		input:  newInput(""),
+		items:  items,
+		onPick: func(v string) tea.Cmd {
+			return func() tea.Msg {
+				if err := provider.SetLimitRests(id, v); err != nil {
+					return flashMsg{text: err.Error()}
+				}
+				return flashMsg{text: trf("%s rests: %s", name, limitRestName(v)), ok: true}
+			}
+		},
+	}
+	m.pk.refilter()
+	m.mode = modePick
+	m.back = modeList
 }
 
 type quotaGroupStep int
@@ -1130,6 +1178,9 @@ func (m model) viewProviders() string {
 		}
 		if p.Unlisted {
 			notes = append(notes, tr("groups only"))
+		}
+		if v := p.LimitRests(); v != provider.LimitRestBoth {
+			notes = append(notes, trf("rests: %s", limitRestName(v)))
 		}
 		r.note = strings.Join(notes, " · ")
 		// a plugin's account showing its defaults alone says why, as the

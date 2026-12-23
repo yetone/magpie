@@ -1816,12 +1816,13 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 			// (the most the user set a limit rests it: its account's, or
 			// the Codex subscription's for Codex's own sign-in, #1421)
 			var most time.Duration
+			onlySpent := false
 			if on != nil {
-				most = on.LimitRestMost()
+				most, onlySpent = on.LimitRestMost(), on.RestsOnlySpent()
 			} else if p, err := provider.Find("codex"); err == nil {
-				most = p.LimitRestMost()
+				most, onlySpent = p.LimitRestMost(), p.RestsOnlySpent()
 			}
-			noteCodexHold(holdKey, res.StatusCode, res.Header, msg, relayOnCredits(on), most)
+			noteCodexHold(holdKey, res.StatusCode, res.Header, msg, relayOnCredits(on), onlySpent, most)
 			if codexBusy(res.StatusCode, msg) {
 				restOver(res.StatusCode, res.Header, msg)
 			}

@@ -66,7 +66,10 @@ func codexHoldKey(base string, on *provider.Provider) string {
 // the window renews with its credits unspent.
 // most, when not 0, is the most the user set a limit rests the account
 // (provider.LimitRestCap, #1421).
-func noteCodexHold(who string, status int, header http.Header, body []byte, onCredits bool, most time.Duration) {
+// onlySpent: the user has it rest only for a quota used up
+// (provider.RateRestOff), so a rate limit back within farWait holds
+// nothing, as the accounts loop rests nothing for one.
+func noteCodexHold(who string, status int, header http.Header, body []byte, onCredits, onlySpent bool, most time.Duration) {
 	if who == "" || status != http.StatusTooManyRequests || !vendorSaidWhen(header, body) {
 		return
 	}
@@ -77,6 +80,9 @@ func noteCodexHold(who string, status int, header http.Header, body []byte, onCr
 	now := time.Now()
 	d := retryAfter(header, now)
 	d = max(d, min(resetsNoted(header, now), longestQuota), min(resetsAt(body, now), longestQuota))
+	if onlySpent && why == failRate && passingRate(header, body, now) {
+		return
+	}
 	if onCredits && why == failQuota {
 		d = min(d, fallbackCooldown)
 	}
