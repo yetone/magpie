@@ -14208,6 +14208,17 @@ function quotaShown(q) {
   if (q.alias) return { text: q.alias, own: !!q.named };
   return shownOf(q.provider, q.user, "", q.name);
 }
+
+// boxKeys: the keys of a box typed in in place: Enter ends it kept, Escape
+// as it was. The redraw that follows can put the focus on what the box stood
+// for, and Enter's default would then press that and open the box again.
+function boxKeys(end) {
+  return (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") { e.preventDefault(); end(true); } else if (e.key === "Escape") end(false);
+  };
+}
+
 // renameIn: Enter saves, Escape keeps; the blur after a redraw does nothing (#3944)
 function renameIn(at, own, hint, save) {
   const i = input(own, hint);
@@ -14219,8 +14230,7 @@ function renameIn(at, own, hint, save) {
     else renderProviders();
   };
   i.className = "rename-in";
-  // the redraw puts the focus on the name, which this Enter would open again
-  i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); done(true); } else if (e.key === "Escape") done(false); };
+  i.onkeydown = boxKeys(done);
   i.onblur = () => done(true);
   at.replaceWith(i);
   i.focus();
@@ -14357,7 +14367,7 @@ function pillNumber(at, val, ph, cls, label, parse, bad, own, set) {
     if (save && s && v !== own) set(v);
     else renderProviders();
   };
-  i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") finish(true); else if (e.key === "Escape") finish(false); };
+  i.onkeydown = boxKeys(finish);
   i.onblur = () => finish(true);
   at.replaceWith(i);
   i.focus(NO_SCROLL);
@@ -14906,12 +14916,11 @@ function keyWeight(p, k, w, total, path = "keys/weight", body = { id: p.id, ref:
     const save = (keep) => {
       if (done) return;
       done = true;
-      const n = Math.round(Number(i.value) * 10) / 10; // one decimal (whqtian)
+      const n = Math.round(Number(i.value) * 10) / 10;
       if (keep && n >= 0.1 && n <= 1000 && n !== w) accountAction(path, { ...body, weight: n }, t("{key} weighs {n}", { key: keyShown(k), n }));
       else renderProviders();
     };
-    // Enter's default would press the weight the redraw focuses (renameIn)
-    i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); save(true); } else if (e.key === "Escape") save(false); };
+    i.onkeydown = boxKeys(save);
     i.onblur = () => save(true);
     b.replaceWith(i);
     i.focus(NO_SCROLL);

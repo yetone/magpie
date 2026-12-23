@@ -188,7 +188,7 @@ function gatewayRename(k) {
       i.replaceWith(b);
       if (save && i.value.trim() !== k.name) await gatewayKeyAction("rename-key", { key: k.id, name: i.value });
     };
-    i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") done(true); else if (e.key === "Escape") done(false); };
+    i.onkeydown = boxKeys(done);
     i.onblur = () => done(true);
     b.replaceWith(i);
     i.focus({ preventScroll: true });
@@ -1206,7 +1206,7 @@ function gatewayConcurrencyBadge(k) {
       if (save && s && v !== own) set(v);
       else renderGatewayKeys();
     };
-    i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") finish(true); else if (e.key === "Escape") finish(false); };
+    i.onkeydown = boxKeys(finish);
     i.onblur = () => finish(true);
     b.replaceWith(i);
     i.focus({ preventScroll: true });
@@ -1254,7 +1254,7 @@ function gatewaySessionsBadge(k) {
       if (save && s && v !== own) gatewaySessionsSet(k, v);
       else renderGatewayKeys();
     };
-    i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") finish(true); else if (e.key === "Escape") finish(false); };
+    i.onkeydown = boxKeys(finish);
     i.onblur = () => finish(true);
     requestAnimationFrame(() => i.isConnected && i.focus({ preventScroll: true }));
     return [i];
@@ -1322,7 +1322,7 @@ function gatewayGroupBadge(k) {
       if (save && g && g !== (k.group || "")) gatewayGroupSet(k, g);
       else renderGatewayKeys();
     };
-    i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") finish(true); else if (e.key === "Escape") finish(false); };
+    i.onkeydown = boxKeys(finish);
     i.onblur = () => finish(true);
     requestAnimationFrame(() => i.isConnected && i.focus({ preventScroll: true }));
     return [i];

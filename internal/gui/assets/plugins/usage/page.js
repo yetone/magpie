@@ -4727,7 +4727,7 @@ function ledProviderMore(p) {
         await reload();
       } catch (err) { status(err.message, "err"); }
     };
-    i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") done(true); else if (e.key === "Escape") done(false); };
+    i.onkeydown = boxKeys(done);
     i.onblur = () => done(true);
     pick.hidden = true;
     b.hidden = true;

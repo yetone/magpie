@@ -14018,7 +14018,7 @@ function routingPage(part) {
           else if (yes && i.value.trim()) status(t("A weight is 0.1 to 1000"), "warn");
           draw();
         };
-        i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") keep(true); else if (e.key === "Escape") keep(false); };
+        i.onkeydown = boxKeys(keep);
         i.onblur = () => keep(true);
         b.replaceWith(i);
         i.focus({ preventScroll: true });
@@ -14048,7 +14048,7 @@ function routingPage(part) {
         else if (yes) status(t("Requests at once is 1 to 1000, or empty for no limit"), "warn");
         draw();
       };
-      i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") keep(true); else if (e.key === "Escape") keep(false); };
+      i.onkeydown = boxKeys(keep);
       i.onblur = () => keep(true);
       return i;
     };
