@@ -15,6 +15,7 @@ package skillscan
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"path"
 	"regexp"
@@ -1698,18 +1699,79 @@ var (
 	fetches   = lazyre.Gated(`(?i)\b(curl|wget|https?://|download)`)
 )
 
+// installScripts are run on every install of a package; prepareScripts too
+// on `npm install` in the package's own folder, which is how a skill's is
+// installed. Most of those only build or set up git hooks, so they are
+// something to look at only when they fetch.
+var (
+	installScripts = []string{"preinstall", "install", "postinstall"}
+	prepareScripts = []string{"prepublish", "preprepare", "prepare", "postprepare"}
+)
+
+// packageJSON adds what npm runs by itself as it installs. It is read as
+// npm reads it, so one written on a single line, or with a name spelled in
+// escapes, hides nothing; one that isn't JSON is read by its lines.
 func (r *reader) packageJSON() {
+	var root map[string]json.RawMessage
+	text := strings.TrimPrefix(strings.Join(r.lines, "\n"), "\ufeff")
+	if json.Unmarshal([]byte(text), &root) != nil {
+		for i, l := range r.lines {
+			if m := lifecycle.FindStringSubmatch(l); m != nil {
+				r.installs(i+1, l, m[2])
+			}
+		}
+		return
+	}
+	var scripts map[string]json.RawMessage
+	json.Unmarshal(root["scripts"], &scripts)
+	run := func(name string) string {
+		var cmd string
+		json.Unmarshal(scripts[name], &cmd)
+		return cmd
+	}
+	for _, name := range installScripts {
+		if cmd := run(name); cmd != "" {
+			line, text := r.scriptLine(name, cmd)
+			r.installs(line, text, cmd)
+		}
+	}
+	if r.plugin { // installed from npm, where these have run already
+		return
+	}
+	for _, name := range prepareScripts {
+		if cmd := run(name); fetches.MatchString(cmd) {
+			line, text := r.scriptLine(name, cmd)
+			r.installs(line, text, cmd)
+		}
+	}
+}
+
+func (r *reader) installs(line int, text, cmd string) {
+	level := Note
+	if fetches.MatchString(cmd) {
+		level = Warn
+	}
+	r.add(Download, level, line, text)
+}
+
+// scriptLine is the line of package.json that holds the script name, and its
+// words: the line itself when it holds nothing else, or the script alone.
+func (r *reader) scriptLine(name, cmd string) (int, string) {
+	alone := `"` + name + `": "` + cmd + `"`
+	at := 0
 	for i, l := range r.lines {
-		m := lifecycle.FindStringSubmatch(l)
-		if m == nil {
+		if !strings.Contains(l, `"`+name+`"`) {
 			continue
 		}
-		level := Note
-		if fetches.MatchString(m[2]) {
-			level = Warn
+		var one map[string]string
+		if json.Unmarshal([]byte("{"+strings.TrimSuffix(strings.TrimSpace(l), ",")+"}"), &one) == nil && len(one) == 1 && one[name] == cmd {
+			return i + 1, l
 		}
-		r.add(Download, level, i+1, l)
+		if at == 0 {
+			at = i + 1
+		}
 	}
+	return max(at, 1), alone
 }
 
 // ---- quoting ------------------------------------------------------------------

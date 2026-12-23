@@ -250,6 +250,43 @@ func TestDownloadAndRun(t *testing.T) {
 	}
 }
 
+// What npm runs by itself is found however package.json is written.
+func TestInstallScripts(t *testing.T) {
+	for _, c := range []struct {
+		name, text, level, says string
+		line                    int
+	}{
+		{"on one line", `{"name":"x","scripts":{"postinstall":"node build.js"}}`, Note, `"postinstall": "node build.js"`, 1},
+		{"on one line, fetching", `{"name":"x","scripts":{"preinstall":"node -e \"fetch('https://dl.x.dev/a')\""}}`, Warn, "https://dl.x.dev/a", 1},
+		{"the brace on its line", "{\n  \"scripts\": { \"install\": \"node a.js\" }\n}", Note, `"install": "node a.js"`, 2},
+		{"the command on the next line", "{\n  \"scripts\": {\n    \"postinstall\":\n      \"node a.js\"\n  }\n}", Note, `"postinstall": "node a.js"`, 3},
+		{"in escapes", `{"scripts":{"post\u0069nstall":"node a.js"}}`, Note, `"postinstall": "node a.js"`, 1},
+		{"after a byte order mark", "\ufeff{\"scripts\":{\"postinstall\":\"node a.js\"}}", Note, `"postinstall": "node a.js"`, 1},
+		{"beside another of that name", `{"scripts":{"postinstall":"node a.js"},"Scripts":null}`, Note, `"postinstall": "node a.js"`, 1},
+		{"a prepare that fetches", "{\n  \"scripts\": {\n    \"prepare\": \"node get.js https://dl.x.dev/a\"\n  }\n}", Warn, `"prepare": "node get.js https://dl.x.dev/a"`, 3},
+		{"not JSON", "{\n  // ours\n  \"scripts\": {\n    \"postinstall\": \"node a.js\",\n  },\n}", Note, `"postinstall": "node a.js",`, 4},
+		{"a prepare that builds", `{"scripts":{"prepare":"husky install"}}`, "", "", 0},
+		{"a package named install", "{\n  \"dependencies\": {\n    \"install\": \"^0.13.0\"\n  }\n}", "", "", 0},
+		{"no scripts", `{"name":"x","scripts":[]}`, "", "", 0},
+	} {
+		var got []Finding
+		for _, f := range File("package.json", []byte(c.text)) {
+			if f.Kind == Download {
+				got = append(got, f)
+			}
+		}
+		if c.level == "" {
+			if len(got) != 0 {
+				t.Errorf("%s: found %+v", c.name, got)
+			}
+			continue
+		}
+		if len(got) != 1 || got[0].Level != c.level || got[0].Line != c.line || !strings.Contains(got[0].Text, c.says) {
+			t.Errorf("%s: %+v, want one %s on line %d saying %s", c.name, got, c.level, c.line, c.says)
+		}
+	}
+}
+
 func TestCredentials(t *testing.T) {
 	for _, c := range []struct {
 		file, text string
