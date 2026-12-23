@@ -91,7 +91,7 @@ function maskDemoStage() {
 
   const browser = at(el("div", "xq-box"), "browser"), bar = el("div", "xq-bbar");
   bar.innerHTML = `<i></i><i></i><i></i><div class="xq-url">${xqdIcon.lock}github.com/login</div>`;
-  const form = el("div", "xq-bform"), fu = at(el("div", "xq-field"), "fu"), fp = at(el("div", "xq-field"), "fp"), btn = el("div", "xq-bbtn");
+  const form = at(el("div", "xq-bform"), "form"), fu = at(el("div", "xq-field"), "fu"), fp = at(el("div", "xq-field"), "fp"), btn = el("div", "xq-bbtn");
   btn.append(xqdSay("", "Sign in"));
   form.append(fu, fp, btn);
   const ok = at(el("div", "xq-bok xq-mv"), "bok"), chk = el("div", "xq-chk");
@@ -185,7 +185,7 @@ function maskDemoBuild(body) {
   const flyers = ["f0", "f1", "g0", "g1"].map(q), rows = [q("row0"), q("row1")], rowCodes = rows.map((r) => r.querySelector(".xq-lc"));
   const trails = [0, 1, 2, 3, 4, 5].map((i) => q("t" + i)), thinkDots = [...q("think").children];
   const e = {};
-  for (const k of ["envA", "envB", "letter", "reply", "reqmsg", "lempty", "pin", "pout", "think", "pcode", "pnote", "fu", "fp", "bok"]) e[k] = q(k);
+  for (const k of ["envA", "envB", "letter", "reply", "reqmsg", "lempty", "pin", "pout", "think", "pcode", "pnote", "form", "fu", "fp", "bok"]) e[k] = q(k);
 
   // stage-space box from offsets, which ignore transforms, so a sheet is
   // measured where it lies on the desk whatever frame it is drawn in
@@ -348,6 +348,7 @@ function maskDemoBuild(body) {
     cls(e.fp, "on", t0 >= 24.1 && t0 < 24.7);
     const ok = eo(seg(t0, 25.0, 25.4));
     op(e.bok, ok);
+    op(e.form, 1 - ok); // over a picture (appearance.go wallGlass) it would read through what is said over it
     css(e.bok, "transform", `scale(${f2(lerp(.97, 1, ok))})`);
 
     let si = 0;

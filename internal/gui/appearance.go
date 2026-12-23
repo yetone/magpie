@@ -149,9 +149,16 @@ var wallOpaque = []string{
 	".dragging", ".thumb", ".led-spd thead th", ".heat-grid .wd", ".sess-menu .sc-top",
 	"#view-providers .pv-sel", "#view-groups .rt-gsel", ".mnhead", ".snip-wrap > .copy", ".cc-tip", ".mask-tip", ".action-confirm",
 	".update-hide", ".status.lift", ".ctx-spark .at", ".ctx-tile", ".lib-pickbar", ".lib-subbar", ".lib-ag.profiles .cnt",
-	".msk-ctip", ".msk-hub", ".xq-divider span", ".xq-box", ".xq-bok", ".rt-gedit > .bar", ".rt-cx",
+	".msk-ctip", ".msk-hub", ".rt-gedit > .bar", ".rt-cx",
 	".rt-gedit > .ehead.stuck",
 }
+
+// wallGlass are the masking demo's boxes (redact.css), drawn in --card over
+// the card it plays in: nothing scrolls under them, so they are glass, not
+// blocks of the card's whole colour (chen on Discord). What the last of
+// them says once the browser is signed in lies over the form it signed in
+// with, which demo.js fades out.
+var wallGlass = []string{".xq-box", ".xq-divider span", ".xq-bok"}
 
 // wallBars are the bars of wallOpaque that stay in sight while a page's rows
 // scroll under them. (.lib-subbar has its own glass.)
@@ -229,6 +236,10 @@ func wallCSS(s settings.Settings) string {
 	fmt.Fprintf(&b, "%s{--wall-bar:color-mix(in srgb,var(--wall-card) 56%%,transparent);--wall-bar-blur:blur(18px) saturate(1.35)}\n", body)
 	fmt.Fprintf(&b, "%[1]s.linux{--wall-bar:linear-gradient(color-mix(in srgb,var(--wall-card) %[2]d%%,transparent),color-mix(in srgb,var(--wall-card) %[2]d%%,transparent)),var(--ground);--wall-bar-blur:none}\n", body, wallPane)
 	fmt.Fprintf(&b, "%[1]s .view :is(%[2]s),%[1]s .view .rt-gedit>.ehead.stuck::before{background:var(--wall-bar);backdrop-filter:var(--wall-bar-blur);-webkit-backdrop-filter:var(--wall-bar-blur)}\n", body, wallBars)
+	// the masking demo's boxes. The label on its dashed line stays whole in
+	// the Linux app, which blurs nothing: the dashes would strike it through.
+	fmt.Fprintf(&b, "%[1]s{--wall-glass:color-mix(in srgb,var(--wall-card) 56%%,transparent)}\n%[1]s .view :is(%[2]s){background:var(--wall-glass);backdrop-filter:var(--wall-bar-blur);-webkit-backdrop-filter:var(--wall-bar-blur)}\n", body, strings.Join(wallGlass[:2], ","))
+	fmt.Fprintf(&b, "%[1]s .view %[2]s{background:none}\n%[1]s.linux .view .xq-divider span{background:var(--wall-card)}\n", body, wallGlass[2])
 	// a provider's row under the pointer a shade darker, as a routing group's
 	// is: a page's card is glass here, and nothing said which row it was on
 	// (chen on Discord)
@@ -245,7 +256,7 @@ func wallCSS(s settings.Settings) string {
 	fmt.Fprintf(&b, "@media (prefers-color-scheme: dark){html:not(.omarchy):root:not([data-theme=\"light\"]) body:not(.panel) .rt-wires{%s}}\n", wire)
 	fmt.Fprintf(&b, "html:not(.omarchy):root[data-theme=\"dark\"] body:not(.panel) .rt-wires{%s}\n", wire)
 	if s.Contrast != settings.ContrastNormal {
-		more := fmt.Sprintf("%[1]s{--wall-veil:%[2]s;--wall-hover:var(--pill);--wall-hover-ring:none;--wall-hover-blur:none}\n%[1]s,%[1]s.linux{--wall-bar:var(--wall-card);--wall-bar-blur:none}\n%[1]s :is(.view,.sidebar .sv-side){--card:var(--wall-card);--card-2:var(--wall-card-2);--lit-bg:var(--green-soft)}\n%[1]s.side-nav :is(#nav:not(.hl-on) button[data-view].on,#prefs.on,#nav>.nav-top-hl:not([hidden])){background:var(--wall-card);box-shadow:var(--seg-edge);backdrop-filter:none;-webkit-backdrop-filter:none}\n%[1]s #addSheet .tile:hover:not(.on){background:var(--pill);box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}\n%[1]s .view .row.model.selected{background:var(--sel)}\n", body, wallVeil(min(show, settings.WallpaperShowSelf)))
+		more := fmt.Sprintf("%[1]s{--wall-veil:%[2]s;--wall-hover:var(--pill);--wall-hover-ring:none;--wall-hover-blur:none}\n%[1]s,%[1]s.linux{--wall-bar:var(--wall-card);--wall-bar-blur:none;--wall-glass:var(--wall-card)}\n%[1]s :is(.view,.sidebar .sv-side){--card:var(--wall-card);--card-2:var(--wall-card-2);--lit-bg:var(--green-soft)}\n%[1]s.side-nav :is(#nav:not(.hl-on) button[data-view].on,#prefs.on,#nav>.nav-top-hl:not([hidden])){background:var(--wall-card);box-shadow:var(--seg-edge);backdrop-filter:none;-webkit-backdrop-filter:none}\n%[1]s #addSheet .tile:hover:not(.on){background:var(--pill);box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}\n%[1]s .view .row.model.selected{background:var(--sel)}\n", body, wallVeil(min(show, settings.WallpaperShowSelf)))
 		if s.Contrast == "" {
 			more = "@media (prefers-contrast: more){\n" + more + "}\n"
 		}
