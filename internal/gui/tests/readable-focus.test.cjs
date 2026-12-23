@@ -26,6 +26,8 @@ async function serve(route) {
   if (url.pathname === "/api/groups") return json({ groups: [], models: [] });
   if (url.pathname === "/api/usage/quotas") return json([]);
   if (url.pathname === "/api/plugins") return json({ plugins: [] });
+  // a list, as the server gives: without one the first line is an error in red
+  if (url.pathname === "/api/fonts") return json([{ name: "Arial", styles: [{ family: "Arial", name: "Regular", weight: 400, style: "normal", stretch: 100 }] }]);
   if (url.pathname.startsWith("/api/")) return json({});
   const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
   await route.fulfill({ body: await fs.readFile(file), contentType: { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)] });
