@@ -4473,7 +4473,7 @@ func (h *holdWriter) scan() {
 			// filter's own finish code is — for an agent on any protocol,
 			// where #5075's handover after the line went out reaches
 			// only one reading Chat chunks
-			switch h.canned.read(rest[:end], kind == eventEmptyEnd) {
+			switch h.canned.read(rest[:end]) {
 			case cannedSoFar:
 				h.spoke = true
 				continue
@@ -5489,6 +5489,17 @@ func outputEmpty(raw json.RawMessage) bool {
 	return string(raw) == "null" || string(raw) == "[]"
 }
 
+// outputSays tells whether a response's output has text or a call in it:
+// an upstream may give an item in its last event alone, and that reply is
+// no empty one (giveListed).
+func outputSays(raw json.RawMessage) bool {
+	var items []streamPart
+	if json.Unmarshal(raw, &items) != nil {
+		return false
+	}
+	return slices.ContainsFunc(items, func(p streamPart) bool { return p.Type != "reasoning" && p.said() })
+}
+
 // refusedNote is what a refusal is noted as: the vendor's own reason.
 func refusedNote(reason string) string {
 	return "safety filter: " + reason
@@ -5781,7 +5792,7 @@ func eventOf(name string, data []byte) (kind, status int, msg string) {
 		// beside it — so nothing of the try has reached the agent, and
 		// the failure is still held for the group's next candidate
 		return eventError, streamStatus(emptyCompleted), emptyCompleted
-	case typ == "response.completed" && v.Response.Status == "completed":
+	case typ == "response.completed" && v.Response.Status == "completed" && !outputSays(v.Response.Output):
 		// a reply's end; read before anything was said, it said nothing
 		return eventEmptyEnd, 0, ""
 	case typ == "" && v.Candidates != nil:

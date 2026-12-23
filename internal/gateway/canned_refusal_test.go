@@ -177,6 +177,10 @@ func TestCannedWordsThatSayMoreGoAsTheyCame(t *testing.T) {
 		{"the line cut at its length", codeArtsCannedStream(codeArtsCanned, "length"), "作为一个人工智能", provider.Chat},
 		{"an ordinary answer", chatStreamsAnswer, "a pool is a container", provider.Chat},
 		{"another vendor's answer", anthropicAnswer, "from b", provider.Anthropic},
+		{"the line, a call listed at the end", sse(`data: {"type":"response.created","response":{"id":"resp_1","status":"in_progress","output":[]}}`,
+			`data: {"type":"response.output_text.delta","item_id":"msg_1","output_index":0,"delta":"`+codeArtsCanned+`"}`,
+			`data: {"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"`+codeArtsCanned+`"}]},{"type":"function_call","id":"fc_1","call_id":"call_1","name":"exec_command","arguments":"{}","status":"completed"}],"usage":{"input_tokens":3,"output_tokens":5,"total_tokens":8}}}`),
+			"exec_command", provider.Responses},
 	} {
 		for _, client := range cannedClients {
 			t.Run(up.name+" to "+client.name, func(t *testing.T) {
@@ -251,8 +255,7 @@ func TestCannedReadOnEveryStream(t *testing.T) {
 		var c cannedRead
 		got := cannedNot
 		for i, ev := range evs {
-			kind, _, _ := streamEvent([]byte(ev))
-			if got = c.read([]byte(ev), kind == eventEmptyEnd); got != cannedSoFar && i < len(evs)-1 {
+			if got = c.read([]byte(ev)); got != cannedSoFar && i < len(evs)-1 {
 				return got
 			}
 		}

@@ -103,7 +103,7 @@ func (h *holdWriter) passOver(b []byte) {
 			// the answer's text begins: a canned line said as all of it
 			// is handed over as the filter's refusal is (#10389), and
 			// what isn't one goes as it came
-			switch o.canned.read(ev, kind == eventEmptyEnd) {
+			switch o.canned.read(ev) {
 			case cannedSoFar:
 				o.cannedHeld = append(o.cannedHeld, ev...)
 				o.pending = p[end:]
