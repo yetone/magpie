@@ -114,9 +114,10 @@ func nanobotAt(at place) *Agent {
 		return out
 	}
 	// prune takes out agents.defaults, agents and providers where magpie
-	// left them empty, and the file where magpie made it and left nothing
-	prune := func(made bool) error {
-		raw, err := edit.Read(path)
+	// left them empty in file, the config in edit.Once, and the file where
+	// magpie made it and left nothing
+	prune := func(file string, made bool) error {
+		raw, err := edit.Read(file)
 		if err != nil {
 			return nil
 		}
@@ -131,13 +132,13 @@ func nanobotAt(at place) *Agent {
 			del = append(del, "providers")
 		}
 		if len(del) > 0 {
-			if err := edit.DelJSON(path, del...); err != nil {
+			if err := edit.DelJSON(file, del...); err != nil {
 				return err
 			}
 		}
 		if made {
-			if raw, err := edit.Read(path); err == nil && len(gjson.ParseBytes(raw).Map()) == 0 {
-				return edit.Remove(path)
+			if raw, err := edit.Read(file); err == nil && len(gjson.ParseBytes(raw).Map()) == 0 {
+				return edit.Remove(file)
 			}
 		}
 		return nil
@@ -145,10 +146,13 @@ func nanobotAt(at place) *Agent {
 	// restore takes magpie out: its provider, and agents.defaults back to
 	// what the user had; then v, if any, as the model
 	restore := func(v string) error {
-		made := unstash(keyNew) != ""
+		saved := stashShared()
+		made := saved[keyNew] != ""
+		stashed := []string{keyNew}
 		var kvs []edit.KV
 		for _, k := range nanobotDefaults {
-			was := unstash(key + k.key)
+			was := saved[key+k.key]
+			stashed = append(stashed, key+k.key)
 			switch {
 			case was == "":
 			case k.key == "contextWindowTokens":
@@ -162,18 +166,23 @@ func nanobotAt(at place) *Agent {
 		if v != "" {
 			kvs = append(kvs, edit.KV{Path: "agents.defaults.model", Value: v})
 		}
-		if !isFile(path) {
-			return nil
-		}
-		if err := edit.DelJSON(path, append(dels(), "providers."+magpieID)...); err != nil {
-			return err
-		}
-		if len(kvs) > 0 {
-			if err := edit.SetJSON(path, kvs...); err != nil {
+		if isFile(path) {
+			if err := edit.Once(path, func(file string) error {
+				if err := edit.DelJSON(file, append(dels(), "providers."+magpieID)...); err != nil {
+					return err
+				}
+				if len(kvs) > 0 {
+					if err := edit.SetJSON(file, kvs...); err != nil {
+						return err
+					}
+				}
+				return prune(file, made)
+			}); err != nil {
 				return err
 			}
 		}
-		return prune(made)
+		forget(stashed...)
+		return nil
 	}
 	return atomic(&Agent{
 		ID: "nanobot", Name: "nanobot", Icon: "nanobot-color", Aliases: []string{"nanobot-ai"}, Spelled: prefixed, NoNames: true,
@@ -218,9 +227,6 @@ func nanobotAt(at place) *Agent {
 						}
 						stash(kv)
 					}
-					if err := edit.DelJSON(path, dels()...); err != nil && isFile(path) {
-						return err
-					}
 					kvs := []edit.KV{
 						{Path: "providers." + magpieID, Value: map[string]any{
 							"apiKey":       at.gwKey(),
@@ -233,7 +239,12 @@ func nanobotAt(at place) *Agent {
 					if n := window(ref); n > 0 {
 						kvs = append(kvs, edit.KV{Path: "agents.defaults.contextWindowTokens", Value: n})
 					}
-					return edit.SetJSON(path, kvs...)
+					return edit.Once(path, func(file string) error {
+						if err := edit.DelJSON(file, dels()...); err != nil && isFile(path) {
+							return err
+						}
+						return edit.SetJSON(file, kvs...)
+					})
 				}
 				if on() || ours() != "" {
 					return restore(v)

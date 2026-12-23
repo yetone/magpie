@@ -32,7 +32,6 @@ var severalWrites = []string{
 	"mimocode",
 	"morph",
 	"mothx",
-	"nanobot",
 	"oi",
 	"omp",
 	"openchamber",
