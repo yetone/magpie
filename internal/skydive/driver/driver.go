@@ -82,6 +82,9 @@ type Options struct {
 	// Memory, when set, is what the model was asked in earlier sessions,
 	// which it is told, and where what it is asked now is kept.
 	Memory *memory.Tasks
+	// Keeps, when set, says whether a task that is over now may be added
+	// to it.
+	Keeps func() bool
 }
 
 // Step is how one step went, and how long each part of it took: the screen
@@ -390,7 +393,7 @@ func (d *Driver) finish(why, say string) {
 func (d *Driver) keep(said, why string) {
 	asked := strings.Join(d.asks, "\n")
 	d.asks = nil
-	if asked == "" || d.o.Memory == nil {
+	if asked == "" || d.o.Memory == nil || d.o.Keeps != nil && !d.o.Keeps() {
 		return
 	}
 	if err := d.o.Memory.Add(memory.Task{At: time.Now(), Asked: asked, Said: said, Ended: why}); err != nil {

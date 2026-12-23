@@ -21,6 +21,8 @@ import (
 
 // skydiveRemembers says what a session leaves is kept for the next one:
 // unless the user turned that off, or has magpie keep no request's words.
+// It is asked as a session begins and again each time there is something
+// to keep, since either may be turned off while one goes on.
 func skydiveRemembers() bool {
 	return !settings.Shared().SkydivePrefs.NoMemory && !HidesRequestText()
 }
@@ -92,6 +94,9 @@ func (t *skydiveTry) maskAll(said []string) ([]string, error) {
 func (t *skydiveTry) remembered(msg []byte, stream func(iter.Seq[[]byte])) (back []byte, ok bool) {
 	if t.memory == nil {
 		return nil, false
+	}
+	if gjson.GetBytes(msg, "type").Str == "memory.update" && !skydiveRemembers() {
+		t.memory.Quit()
 	}
 	back, pages, ok := t.memory.Take(msg)
 	if pages != nil {

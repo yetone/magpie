@@ -392,6 +392,55 @@ func TestForgotten(t *testing.T) {
 	}
 }
 
+// Nothing a session is told to keep once it has quit is kept, by it or by
+// an older one that is told to later; ChatGPT hears that it is. What there
+// was is what the next begins with, and that one keeps its own.
+func TestQuit(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "m")
+	s := Open(p)
+	one := func(id string, n int) map[string]any {
+		return map[string]any{"update_id": id, "base_revision": n, "next_task_id": n + 2, "upsert_tasks": []any{aTask(n+1, "done", false, noon)}}
+	}
+	older := begin(t, s, noon)
+	a := begin(t, s, noon)
+	told(t, a, one("a", 0))
+	is := func(when string) {
+		t.Helper()
+		for name, s := range map[string]*Store{"the gateway": s, "after a restart": Open(p)} {
+			if _, got := offered(t, begin(t, s, noon)); ids(got.Tasks) != "1" || *got.Last != "a" || got.Revision != 1 {
+				t.Errorf("%s, %s: tasks %s, the last %s", when, name, ids(got.Tasks), *got.Last)
+			}
+		}
+	}
+	a.Quit()
+	if got := told(t, a, one("a2", 1)); got["outcome"] != "committed" || got["revision"] != 2.0 {
+		t.Errorf("ChatGPT was told %v", got)
+	}
+	is("quit")
+	told(t, older, one("o", 0))
+	is("an older one told to")
+	never := begin(t, s, noon)
+	never.Quit()
+	told(t, never, one("n", 1))
+	is("quit before its first")
+	b := begin(t, s, noon)
+	told(t, b, one("b", 1))
+	told(t, a, one("a3", 2))
+	for name, s := range map[string]*Store{"the gateway": s, "after a restart": Open(p)} {
+		if _, got := offered(t, begin(t, s, noon)); ids(got.Tasks) != "2 1" && ids(got.Tasks) != "1 2" || *got.Last != "b" {
+			t.Errorf("the next one's, %s: tasks %s, the last %s", name, ids(got.Tasks), *got.Last)
+		}
+	}
+
+	// one with no file has nothing to quit
+	c := begin(t, Open(""), noon)
+	told(t, c, one("c", 0))
+	c.Quit()
+	if got := told(t, c, one("c2", 1)); got["outcome"] != "committed" || got["revision"] != 2.0 {
+		t.Errorf("ChatGPT was told %v", got)
+	}
+}
+
 // A file that can't be read isn't written over.
 func TestUnreadable(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "m")

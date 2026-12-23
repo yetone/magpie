@@ -497,3 +497,49 @@ func TestSkydiveByModelMasked(t *testing.T) {
 		}
 	}
 }
+
+// Turned on while a session goes on, masking holds for its next step, and
+// the session's own notes, which had the words as they were typed, are let
+// go of.
+func TestSkydiveByModelMaskedMeanwhile(t *testing.T) {
+	was := skydiveLook
+	skydiveLook = 10 * time.Millisecond
+	t.Cleanup(func() { skydiveLook = was })
+	s, eye := skydiveEyed(t, func(int, string) ([]string, int, string) { return []string{skydiveDone}, 0, "" })
+	c, offer := skydiveAsksModel(t, "plan/m1", true)
+	m := skydiveMacs(t, c, skydivePost(s, offer, nil))
+	skydiveTypes(t, m, "type my key "+skydiveSecret+" please")
+	skydiveGets(t, m.said, "It is open.")
+	noted := func() string {
+		for _, c := range s.Recent() {
+			if c.told != nil {
+				text, _ := c.told.Text()
+				return text
+			}
+		}
+		t.Fatal("no call of the session's")
+		return ""
+	}
+	if text := noted(); !strings.Contains(text, skydiveSecret) {
+		t.Fatalf("noted: %q", text)
+	}
+	skydiveMasking(t, true)
+	for end := time.Now().Add(20 * time.Second); noted() != "" && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	n := len(eye.all())
+	skydiveTypes(t, m, "and "+skydiveSecret+" again")
+	skydiveGets(t, m.said, "It is open.")
+	if text := noted(); text != "" {
+		t.Errorf("noted: %q", text)
+	}
+	all := eye.all()
+	if len(all) == n {
+		t.Fatal("the model wasn't asked")
+	}
+	for _, a := range all[n:] {
+		if strings.Contains(a, skydiveSecret) {
+			t.Errorf("a step had the secret: %.3000s", a)
+		}
+	}
+}

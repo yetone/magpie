@@ -218,6 +218,10 @@ that every client has it and any model can.
   (`SkydivePrefs.NoMemory`), as does turning off Show request content. Forget
   deletes the folder, everyone's (`POST /api/skydive/forget`); a session that is
   open then brings none of it back (`TestForgotten`).
+  Turned off while a session goes on, nothing more of that session is kept, and
+  nothing of it once it is on again, as its updates build on each other
+  (`Session.Quit`, `TestQuit`, `TestSkydiveRemembersNoMore`). ChatGPT is still
+  told each is kept, or it would never be done.
 - A file that can't be read costs the session its memory and nothing else, and
   isn't written over (`TestSkydiveMemoryUnreadable`, `TestTasks`).
 - ChatGPT can ask for a file it was given earlier

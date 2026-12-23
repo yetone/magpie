@@ -326,6 +326,7 @@ type Session struct {
 	parts  map[string]*parts
 	told   bool // an update came
 	had    bool // there was something in the file as it began
+	quit   bool // nothing more of it is kept (Quit)
 
 	// as the session began, which is what the history is of
 	history, snapshot json.RawMessage
@@ -650,7 +651,9 @@ func (m *Session) keep(b []byte) []byte {
 	defer m.s.mu.Unlock()
 	if u.ID != m.st.Last {
 		m.st.apply(u)
-		if s := m.s; s.owner == m {
+		if s := m.s; m.quit {
+			// only ChatGPT goes by it
+		} else if s.owner == m {
 			m.write(u)
 		} else if !m.told && (s.owner == nil || s.owner.number < m.number) {
 			m.own()
@@ -658,6 +661,18 @@ func (m *Session) keep(b []byte) []byte {
 		m.told = true
 	}
 	return event("memory.updated", map[string]any{"update_id": u.ID, "revision": m.st.Revision, "outcome": "committed"})
+}
+
+// Quit has nothing more of the session be kept for a later one, for good:
+// an update on top of one the file misses would be of nothing. ChatGPT is
+// told each is kept all the same, or it would never be done, and m stays
+// the one that is remembered, as far as it came.
+func (m *Session) Quit() {
+	m.s.mu.Lock()
+	defer m.s.mu.Unlock()
+	if m.quit = true; m.s.owner == m && m.s.path != "" {
+		m.s.st = nil // what the file has, from now on
+	}
 }
 
 // own has m be the session that is remembered, now that ChatGPT goes by

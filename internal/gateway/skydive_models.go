@@ -147,7 +147,7 @@ func (s *Server) skydiveByModel(w http.ResponseWriter, r *http.Request, call *Ca
 	t.driver = driver.New(ctx, driver.Options{
 		Context:  gjson.GetBytes(body, "session.context").String(),
 		Platform: skydivePlatform(gjson.GetBytes(body, "session.computer.platform").Str),
-		Grid:     grid, Model: t.ask, Tell: t.tell, Note: t.step, Memory: past,
+		Grid:     grid, Model: t.ask, Tell: t.tell, Note: t.step, Memory: past, Keeps: skydiveRemembers,
 	})
 	err = t.s.add(t, skydiveWhose(r))
 	close(t.ready)
@@ -296,6 +296,9 @@ func (t *skydiveSession) goesOn() (last []byte, on bool) {
 	<-t.ready
 	if t.bridge.Came() {
 		t.counted = skydiveCount(t.r, t.counted, false)
+	}
+	if redactionWantedFor(access.WithIdentity(t.r.Context(), skydiveNow(t.r))) {
+		t.notes.forget() // as one that begins now has none
 	}
 	code, why := skydiveMay(t.r, true)
 	if why == "" {

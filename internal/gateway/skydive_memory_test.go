@@ -181,6 +181,71 @@ func TestSkydiveRemembersNothing(t *testing.T) {
 	}
 }
 
+// Turned off while a session goes on, nothing it is told to keep from then
+// on is kept, nor once it is on again: the next session begins with what
+// there was.
+func TestSkydiveRemembersNoMore(t *testing.T) {
+	for name, off := range map[string]settings.Settings{
+		"memory off":      {Skydive: true, SkydivePrefs: settings.SkydivePrefs{NoMemory: true}},
+		"no words of any": {Skydive: true, HideRequestText: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, left := skydiveSessions(t)
+			_, _, far := left(t, skydiveUpdate("u1", "0", "fill in the form"))
+			tells := func(id, base, words string) {
+				t.Helper()
+				far.send(t, skydiveUpdate(id, base, words))
+				if got := far.hears(t); gjson.Get(got, "update_id").Str != id || gjson.Get(got, "outcome").Str != "committed" {
+					t.Fatalf("ChatGPT was told %s", got)
+				}
+			}
+			if err := settings.Save(off); err != nil {
+				t.Fatal(err)
+			}
+			tells("u2", "1", "said since")
+			if err := settings.Save(settings.Settings{Skydive: true}); err != nil {
+				t.Fatal(err)
+			}
+			tells("u3", "2", "said after")
+			if all, n := skydiveKept(t); n != 1 || strings.Contains(all, "said ") || !strings.Contains(all, "fill in the form") {
+				t.Errorf("%d files: %s", n, all)
+			}
+			if asked, _, _ := left(t, ""); asked.Get("state_snapshot.revision").Raw != "1" || strings.Contains(asked.Raw, "said ") {
+				t.Errorf("the next session began with %s", asked.Raw)
+			}
+		})
+	}
+}
+
+// Nor is a task of another vendor's model that is over with then.
+func TestSkydiveByModelRemembersNoMore(t *testing.T) {
+	s, _ := skydiveEyed(t, func(int, string) ([]string, int, string) { return []string{skydiveDone}, 0, "" })
+	c, offer := skydiveAsksModel(t, "plan/m1", true)
+	m := skydiveMacs(t, c, skydivePost(s, offer, nil))
+	for _, one := range []struct {
+		set  settings.Settings
+		says string
+	}{
+		{settings.Settings{Skydive: true}, "open the mail"},
+		{settings.Settings{Skydive: true, SkydivePrefs: settings.SkydivePrefs{NoMemory: true}}, "with memory off"},
+		{settings.Settings{Skydive: true, HideRequestText: true}, "with no words kept"},
+		{settings.Settings{Skydive: true}, "and the next"},
+	} {
+		if err := settings.Save(one.set); err != nil {
+			t.Fatal(err)
+		}
+		skydiveTypes(t, m, one.says)
+		skydiveGets(t, m.said, "It is open.")
+	}
+	var kept []string
+	for _, k := range s.skydives.book.Tasks("plan", "").Last(time.Now()) {
+		kept = append(kept, k.Asked)
+	}
+	if got := strings.Join(kept, "; "); got != "open the mail; and the next" {
+		t.Errorf("kept: %s", got)
+	}
+}
+
 // With masking on ChatGPT is given what it was told, not what the file
 // has; and not what was said with masking off, whose sealed notes nobody
 // can mask.
