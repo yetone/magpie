@@ -140,7 +140,7 @@ func (e *recallEntry) thinkingBlock(from string) json.RawMessage {
 // "" for none (a Chat reply's).
 func (e *recallEntry) input(id string) string {
 	for i, c := range e.calls {
-		if c.id == id && i < len(e.ins) {
+		if (c.id == id || c.id == firstCallID(id)) && i < len(e.ins) {
 			return e.ins[i]
 		}
 	}

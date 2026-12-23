@@ -14213,6 +14213,9 @@ func encoder(proto provider.Protocol, w *sseWriter, r *Request, usage ...*Usage)
 		// JSON it asked for (format_fence.go)
 		enc = &fenceEncoder{streamEncoder: enc}
 	}
+	// a call whose id another has goes out under one of its own
+	// (distinct_call_ids.go, #11235)
+	enc = &distinctIDEncoder{streamEncoder: enc, msgs: r.Messages}
 	// a call naming no function reaches no client, nor any encoder
 	// beneath (nameless_calls.go, #7565)
 	return &namelessEncoder{streamEncoder: enc}
@@ -14238,6 +14241,9 @@ func render(proto provider.Protocol, res Result, r *Request) []byte {
 	res = wholeResult(res, r.Namespaced)
 	// a call naming no function reaches no client (nameless_calls.go, #7565)
 	res = namelessResult(res)
+	// a call whose id another has goes out under one of its own
+	// (distinct_call_ids.go, #11235)
+	res = distinctIDResult(res, r.Messages)
 	if r.CR {
 		res = crResult(res)
 	}

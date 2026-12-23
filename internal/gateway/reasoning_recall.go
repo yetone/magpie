@@ -133,6 +133,11 @@ func (rr *reasoningRecall) recall(scope, id, name string) (*recallEntry, bool) {
 	rr.expireLocked()
 	e := rr.byCall[scope+"\x00"+id]
 	if e == nil {
+		// an id the upstream had given before (distinct_call_ids.go)
+		id = firstCallID(id)
+		e = rr.byCall[scope+"\x00"+id]
+	}
+	if e == nil {
 		return nil, false
 	}
 	for _, c := range e.calls {

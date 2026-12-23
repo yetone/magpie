@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -26,6 +27,7 @@ type deepseekToolLoop struct {
 	got   [][]byte
 	n     int
 	think string
+	id    string // every call's, one of its own each when empty
 }
 
 func (u *deepseekToolLoop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -33,7 +35,7 @@ func (u *deepseekToolLoop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	u.mu.Lock()
 	u.got = append(u.got, body)
 	u.n++
-	id := fmt.Sprintf("call_00_Ab3x%d", u.n)
+	id := cmp.Or(u.id, fmt.Sprintf("call_00_Ab3x%d", u.n))
 	u.mu.Unlock()
 	if code, reply := deepseekRefuseToolTurns(body); code != 0 {
 		w.Header().Set("Content-Type", "application/json")
