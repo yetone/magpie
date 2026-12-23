@@ -14,6 +14,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { inEditor } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const SA = "magpie@my-project-123.iam.gserviceaccount.com";
@@ -140,8 +141,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   const endpointsOf = (ed) => ed.locator(".eps .ep").evaluateAll((es) => es.map((e) => [e.querySelector(".pl").textContent, e.querySelector("code").textContent]));
   // a click, the page left where it was
   const click = async (page, loc) => {
-    await loc.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(200);
+    await inEditor(page, loc);
     const before = await loc.evaluate((e) => e.getBoundingClientRect().top);
     await loc.click();
     await page.waitForTimeout(250);

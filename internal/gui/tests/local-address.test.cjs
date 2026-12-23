@@ -15,6 +15,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const reader = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 
@@ -107,7 +108,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           };
           const tested = async () => {
             const n = asks.length;
-            await ed.locator(".eps").getByRole("button", { name: w.test, exact: true }).click();
+            await reader.press(page, ed.locator(".eps").getByRole("button", { name: w.test, exact: true }));
             for (let i = 0; i < 50 && asks.length === n; i++) await page.waitForTimeout(50);
             assert.equal(asks.length, n + 1, "a Test asked");
             return asks.at(-1);

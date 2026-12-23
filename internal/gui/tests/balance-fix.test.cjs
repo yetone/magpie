@@ -11,7 +11,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { inEditor } = require("./reader.cjs");
+const { inEditor, press } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const relay = {
@@ -76,7 +76,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const fix = page.locator(".editor .bal-fix");
     await fix.waitFor();
     assert(await fix.evaluate((e) => e.classList.contains("warn")), "the saved token beside /api/usage/token is a warning");
-    assert.match(await fix.textContent(), /\/api\/usage\/token takes the API key, not this token/);
+    await fix.filter({ hasText: /\/api\/usage\/token takes the API key, not this token/ }).waitFor();
     const use = fix.getByRole("button", { name: "Use https://relay.example.com/api/user/self" });
     await use.click();
 
@@ -86,8 +86,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert(!(await fix.evaluate((e) => e.classList.contains("warn"))));
     const uid = fix.locator(".bal-uid input");
     assert.equal(await uid.inputValue(), "", "the user id /api/user/self wants is asked for");
-    assert.match(await fix.textContent(), /User ID/);
-    assert.match(await fix.textContent(), /asks for your user ID with the token/);
+    await fix.filter({ hasText: /User ID/ }).waitFor();
+    await fix.filter({ hasText: /asks for your user ID with the token/ }).waitFor();
 
     // asked as the form has it, without the header: the fix said plainly
     const check = page.getByRole("button", { name: "Check balance" });
@@ -230,8 +230,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     // the account's token is under Advanced
     await page.locator(".editor details.advanced > summary").click();
     await tok.fill("access-token");
-    assert.match(await fix.textContent(), /The token needs a Balance URL/);
-    await fix.getByRole("button", { name: "Use https://relay.example.com/api/user/self" }).click();
+    // waited for: the hint is drawn once its module (balfound.js) is here
+    await fix.filter({ hasText: /The token needs a Balance URL/ }).waitFor();
+    await press(page, fix.getByRole("button", { name: "Use https://relay.example.com/api/user/self" }));
     assert.equal(await page.locator(".editor .bal-url").inputValue(), "https://relay.example.com/api/user/self");
     assert.equal(await page.locator(".editor .bal-path").inputValue(), "$data.quota / 500000");
     assert.equal(await page.locator(".editor .bal-res").count(), 0, "a provider not yet added has nothing to check with");
@@ -257,7 +258,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const fix = page.locator(".editor .bal-fix");
     await fix.waitFor();
     assert(await fix.evaluate((e) => e.classList.contains("warn")), "the saved token beside /v1/usage is a warning");
-    assert.match(await fix.textContent(), /…\/v1\/usage takes the API key, not this token/);
+    await fix.filter({ hasText: /…\/v1\/usage takes the API key, not this token/ }).waitFor();
     assert.equal(await fix.getByRole("button").count(), 1, "only sub2api's account query is offered");
     await fix.getByRole("button", { name: "Use https://relay.example.com/api/v1/user/profile", exact: true }).click();
     assert.equal(await page.locator(".editor .bal-url").inputValue(), "https://relay.example.com/api/v1/user/profile");
@@ -316,8 +317,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             const fix = page.locator(".editor .bal-fix");
             await fix.waitFor();
             assert.equal(await fix.getByRole("button").count(), 2, "both account balance shortcuts are offered");
-            assert.match(await fix.textContent(), /\/api\/user\/self/);
-            assert.match(await fix.textContent(), /\/api\/v1\/user\/profile/);
+            await fix.filter({ hasText: /\/api\/user\/self/ }).waitFor();
+            await fix.filter({ hasText: /\/api\/v1\/user\/profile/ }).waitFor();
             const to = "https://relay.example.com/api/v1/user/profile";
             const label = await page.evaluate((url) => t("Use {url}", { url }), to);
             const use = fix.getByRole("button", { name: label, exact: true });
@@ -335,7 +336,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             });
             assert.deepEqual(layout, { fits: true, buttonsFit: true, pageFits: true }, "the shortcuts fit without sideways scroll");
             assert.equal(posted.length, 0, "showing the shortcuts writes nothing");
-            await use.click();
+            await press(page, use);
             assert.equal(await page.locator(".editor .bal-url").inputValue(), to);
             assert.equal(await page.locator(".editor .bal-path").inputValue(), "$data.balance");
             assert(await page.locator(".editor .bal-url").isVisible(), "what changed is in view");
@@ -446,8 +447,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           // wheeled to, as a reader: the field just typed in is held, and a
           // scroll no one asked for put back (modalPin), Playwright's too
           const use = page.locator(".editor .bal-fix").getByRole("button", { name: "Use " + to, exact: true });
-          await inEditor(page, use);
-          await use.click();
+          await press(page, use);
           const wanted = replace ? (endpoint === "/api/user/self" ? "$data.quota / 500000" : "$data.balance") : typed;
           assert.equal(await page.locator(".editor .bal-url").inputValue(), to);
           assert.equal(await page.locator(".editor .bal-path").inputValue(), wanted, "a user expression survives the URL change");

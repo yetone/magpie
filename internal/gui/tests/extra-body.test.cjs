@@ -12,6 +12,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { press } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const relay = {
@@ -107,7 +108,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.ok(!(await box.evaluate((e) => e.classList.contains("bad"))));
       assert.equal(await box.getAttribute("aria-invalid"), "false");
       assert.ok(!(await why.isVisible()));
-      await ed.locator(".mfoot").getByRole("button", { name: w.test, exact: true }).click();
+      await press(page, ed.locator(".mfoot").getByRole("button", { name: w.test, exact: true }));
       for (let i = 0; i < 60 && !calls.length; i++) await page.waitForTimeout(50);
       assert.equal(calls[0][0], "test");
       assert.deepEqual(calls[0][1].extraBody, good, "Test asks with the extra body typed");

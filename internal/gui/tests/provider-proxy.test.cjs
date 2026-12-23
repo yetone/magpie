@@ -10,6 +10,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { inEditor } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 // the editor folds what few need under Advanced, this field among them:
@@ -88,8 +89,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     // a click on one of the row's options, the page left where it was
     const pick = async (page, name) => {
       const b = page.locator(".editor .proxy-mode .opt", { hasText: name });
-      await b.scrollIntoViewIfNeeded();
-      await page.waitForTimeout(200);
+      await inEditor(page, b);
       const before = await b.evaluate((e) => e.getBoundingClientRect().top);
       await b.click();
       await page.waitForTimeout(250);

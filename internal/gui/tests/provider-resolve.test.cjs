@@ -11,6 +11,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { press } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const base = {
@@ -114,7 +115,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.ok(r.width > 60 && r.x >= 0 && r.x + r.width <= width, `the row fits: ${JSON.stringify(r)}`);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "no sideways scroll");
         await box(page).fill("LLM.corp.example = dns:gw.managed.test, 10.0.0.1\napi2.corp.example = 10.0.0.2:8443");
-        await page.locator(".editor .mfoot").getByRole("button", { name: w["Fetch models"], exact: true }).click();
+        await press(page, page.locator(".editor .mfoot").getByRole("button", { name: w["Fetch models"], exact: true }));
         for (let i = 0; i < 50 && !posts.some((p) => p.action === "models"); i++) await page.waitForTimeout(50);
         const asked = posts.find((p) => p.action === "models");
         assert.ok(asked, "Fetch models asked");
