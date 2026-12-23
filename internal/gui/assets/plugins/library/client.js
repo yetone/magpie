@@ -5021,6 +5021,10 @@ magpie.plugin("library", (ctx) => {
         // several brought in at once, and given to the others from the bar
         if (found.length > 1 && all.length) rh.append(foundPickButton("servers"));
         body.append(rh);
+        const scanHint = el("div", "lib-scanlisthint-wrap");
+        scanHint.hidden = true;
+        body.append(scanHint);
+        withCheck((c) => c.foundServers.listHint(lib, scanHint, found.map((f) => f.server.name)));
         // a part of its own: every one shown, none folded away
         body.append(foldedFound("mcp", found.map(foundServerRow), true));
         if (pickFound === "servers") body.append(foundPickBar("servers"));
@@ -7057,6 +7061,7 @@ magpie.plugin("library", (ctx) => {
     const row = el("div", "row lib-row lib-foundserver");
     const who = el("div", "who");
     const nm = el("div", "name mono", s.name);
+    withCheck((c) => c.foundServers.rowTag(s.name, lib, nm, () => openFoundCheck(s.name, [{ key: s.name, line: serverLine(s), remove: () => confirmRemoveFoundServer(f) }], true)));
     who.append(nm);
     const sub = el("div", "sub mono", serverLine(s));
     sub.title = serverLine(s);
@@ -14232,24 +14237,26 @@ magpie.plugin("library", (ctx) => {
   // What the skill check found in skills outside the library (Hexguu on X:
   // the ones already installed), opened by their tag, before any is brought
   // in. Each is { key: its name in the check, name: said when the sheet has
-  // several, path: where it is, rel: its place under path, remove }.
+  // several, path: where it is, rel: its place under path, remove }. An
+  // MCP server outside it is opened the same way: { key, line: what it
+  // runs or reaches, remove }, server set.
   const foundCheck = (f) => ({ key: f.name, name: f.name, path: f.path, remove: () => confirmRemoveFoundSkill(f) });
-  function openFoundCheck(title, list) {
+  function openFoundCheck(title, list, server) {
     const ed = el("div", "editor lib-editor lib-reader lib-foundcheck");
     const head = el("div", "ehead");
-    head.append(glyph(GLYPH.skills), el("b", "", title));
+    head.append(glyph(server ? GLYPH.cmd : GLYPH.skills), el("b", "", title));
     ed.append(head);
     const body = el("div", "lib-foundchecks");
     const many = list.length > 1;
     list.forEach((f, i) => {
       const src = el("div", "lib-src");
-      src.append(pathLink(f.path));
+      src.append(server ? el("span", "mono", f.line) : pathLink(f.path));
       if (f.rel) src.append(el("span", "mono", f.rel));
       const box = el("div", "lib-scanbox");
       if (!many) body.append(src);
       body.append(box);
       // of several, each is titled by its name, its place under that
-      withCheck((c) => c.found.viewSection(f.key, box, { remove: f.remove, title: many ? f.name : "", plain: i > 0 })
+      withCheck((c) => (server ? c.foundServers : c.found).viewSection(f.key, box, { remove: f.remove, title: server ? t("Found in its settings and code") : many ? f.name : "", plain: i > 0 })
         .then(() => many && box.querySelector(".lib-scantitle")?.after(src)));
     });
     const bar = el("div", "bar");

@@ -1762,11 +1762,11 @@ button.lib-scanat { cursor: pointer; transition: color .15s ease; }
 .lib-tag:is(.lib-scantag, .lib-held) { cursor: pointer; transition: background-color .15s ease; }
 @media (hover: hover) and (pointer: fine) { .lib-tag:is(.lib-scantag, .lib-held):hover { background: color-mix(in srgb, var(--amber) 22%, var(--amber-soft)); } }
 .lib-scanunder { margin: 0 6px 6px 32px; }
-/* a found skill's row keeps its buttons beside its name at every width: its
+/* a found skill's or server's row keeps its buttons beside its name at every width: its
    check's tag, on a line of its own there, is cut short (its title says it
    whole) rather than run under them */
-.lib-row:is(.lib-found, .lib-newfound-row, .lib-projhead, .lib-projownrow) .name > .lib-scantag { display: inline-block; max-width: calc(100% - 7px); line-height: 17px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; vertical-align: middle; }
-.lib-row:is(.lib-found, .lib-newfound-row, .lib-projhead, .lib-projownrow) .name > .lib-scantag::before { display: inline-block; margin-right: 5px; vertical-align: 1px; }
+.lib-row:is(.lib-found, .lib-foundserver, .lib-newfound-row, .lib-projhead, .lib-projownrow) .name > .lib-scantag { display: inline-block; max-width: calc(100% - 7px); line-height: 17px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; vertical-align: middle; }
+.lib-row:is(.lib-found, .lib-foundserver, .lib-newfound-row, .lib-projhead, .lib-projownrow) .name > .lib-scantag::before { display: inline-block; margin-right: 5px; vertical-align: 1px; }
 /* skills outside the library, by their tag: where each is, what was found */
 .lib-foundchecks { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .lib-foundchecks .lib-scanbox + .lib-scanbox { margin-top: 6px; }

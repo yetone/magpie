@@ -548,6 +548,7 @@ var notYet = map[string]string{
 	"GET /api/library/check/subagents":           L,  // library.go: the prompt check's findings (gandli on X); no command yet
 	"GET /api/library/check/commands":            L,  // library.go: the prompt check's findings (gandli on X); no command yet
 	"GET /api/library/check/found-skills":        L,  // library.go: the skill check of the skills outside the library (Hexguu on X); `skill take-over` says its warnings
+	"GET /api/library/check/found-servers":       L,  // library.go: the MCP server check of the ones only an agent has; no command yet
 	"POST /api/library/check/market-server":      L,  // library.go: a market MCP server's check before it is added
 	"POST /api/library/market/translate":         L,  // library.go: Discover's descriptions in the GUI's language
 	"POST /api/library/mcp-account":              L,  // library.go

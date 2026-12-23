@@ -421,6 +421,8 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 	// the skill check of the skills outside the library: the agents' own
 	// and a project's, by the key their rows have (Hexguu on X)
 	mux.HandleFunc("GET /api/library/check/found-skills", checkOf(library.ScanFoundSkill, library.ScanFoundSkills))
+	// and of the MCP servers the agents have that the library doesn't
+	mux.HandleFunc("GET /api/library/check/found-servers", checkOf(library.ScanFoundServer, library.ScanFoundServers))
 	// a market server's check before it is added, filled in as adding it
 	// would: its package is read only where a runner keeps it already
 	mux.HandleFunc("POST /api/library/check/market-server", func(rw http.ResponseWriter, r *http.Request) {

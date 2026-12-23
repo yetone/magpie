@@ -2633,6 +2633,9 @@ type Found struct {
 	// (Codex's node_repl and cua_repl): it isn't one to bring in, and
 	// taking it out doesn't last.
 	Own bool `json:"own,omitempty"`
+	// different are the Others' servers, each with its agent, for the
+	// check (ScanFoundServer): the row is all there is of them
+	different []*Server
 }
 
 // appOwned is whether a server runs from inside the agent's own app
@@ -2709,6 +2712,8 @@ func foundServersOf(l *Library, targets []*Target) []Found {
 				f.Server.Agents = append(f.Server.Agents, t.Agent.ID)
 			default:
 				f.Others = append(f.Others, t.Agent.ID)
+				s.Agents = []string{t.Agent.ID}
+				f.different = append(f.different, s)
 			}
 		}
 	}
