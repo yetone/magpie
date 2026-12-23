@@ -14,7 +14,12 @@ import (
 
 func codexHome(t *testing.T, auth, config string) (home string, read func() string) {
 	t.Helper()
-	home = t.TempDir()
+	return codexHomeAt(t, t.TempDir(), auth, config)
+}
+
+// codexHomeAt is codexHome in a folder the test made itself.
+func codexHomeAt(t *testing.T, home, auth, config string) (_ string, read func() string) {
+	t.Helper()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))

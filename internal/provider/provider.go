@@ -994,9 +994,10 @@ type Provider struct {
 	// didn't have them, on an account offered only what its list has
 	// (Account.listedOnly, Account.unusable): they are offered all the same,
 	// where a pick made from the list that dropped it since isn't (#4772).
-	// ChatGPT answers for some models it lists for nobody (sleepy_bin_cat
-	// on X: gpt-5.6-sol). Whoever saves the picks says which were typed;
-	// byHandWith keeps those the list lacks. See by_hand.go.
+	// ChatGPT answers for some models it offers nobody (sleepy_bin_cat
+	// on X: gpt-5.6-sol, hidden in its list). Whoever saves the picks says
+	// which were typed; byHandWith keeps those the list lacks. See
+	// by_hand.go.
 	ByHand []string `json:"byHand,omitempty"`
 	// RefreshEvery, for a provider of the user's own, is how often the
 	// gateway fetches its model list by itself ("6h", "1d"; none, only when

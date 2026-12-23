@@ -3027,6 +3027,23 @@ func codexMerged(own []any, cached, audio bool) []any {
 			}
 		}
 	}
+	// a model the user typed in that the list hides, as ChatGPT hides
+	// gpt-5.6-sol while it retires it, is shown: Codex offers no hidden
+	// one, and by magpie's id beside it it would lose the entry's own
+	// instructions, tool search and limits (sleepy_bin_cat on X). All else
+	// of the entry stays, the upgrade it names too, which Codex asks about
+	// once and moves nobody by itself. Every other hidden one stays hidden.
+	// Codex's last list has the entry as it was handed it: hidden again
+	// once the user took the model out.
+	see := codexVisibility(cached)
+	for _, m := range own {
+		if o, ok := m.(map[string]any); ok {
+			slug, _ := o["slug"].(string)
+			if v, _ := o["visibility"].(string); v != see(slug, v) {
+				o["visibility"] = see(slug, v)
+			}
+		}
+	}
 	// the windows the user set on the codex provider, as /v1/models says
 	// them (#674); a cached entry, which keeps what magpie handed Codex
 	// last, takes the account's own list's back when none is set
@@ -3161,6 +3178,28 @@ func codexMerged(own []any, cached, audio bool) []any {
 	// among the 100, wherever the user's order put them (maiya on Discord)
 	codexcat.FitOwn(all, usage.CodexUsed(), func(slug string) bool { return mine[slug] })
 	return all
+}
+
+// codexVisibility is the visibility magpie hands Codex a model of its own
+// with, given the one its entry has: a hidden one the user typed in is
+// listed (provider.CodexTyped). cached is for an entry read from Codex's
+// last list, which has it as magpie handed it: listed there, hidden by the
+// backend and not typed now, it is hidden again.
+func codexVisibility(cached bool) func(slug, was string) string {
+	typed := provider.CodexTyped()
+	var hides []string
+	if cached {
+		hides = provider.CodexHides()
+	}
+	return func(slug, was string) string {
+		switch {
+		case was == "hide" && typed[slug]:
+			return "list"
+		case was == "list" && !typed[slug] && slices.Contains(hides, slug):
+			return "hide"
+		}
+		return was
+	}
 }
 
 // modelsEtag is the X-Models-Etag of a backend reply as Codex should read

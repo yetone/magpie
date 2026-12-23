@@ -23,6 +23,7 @@ type chatgptPool struct {
 	mu     sync.Mutex
 	sent   []string                    // account:model of each turn
 	lists  map[string][]string         // plan → the models its list has
+	hides  []string                    // the slugs every list has besides, marked hidden (codexHiddenEntry)
 	serves map[string]map[string]bool  // account → models it answers beyond its list
 	refuse func(model string) []string // the refusal: status, body
 }
@@ -39,6 +40,31 @@ func (f *chatgptPool) set(do func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	do()
+}
+
+// codexHiddenEntry is an entry ChatGPT's list marks hidden, with the fields
+// the real one had for gpt-5.6-sol on 2026-12-23, the day it retired, as
+// Codex 0.179.0 was handed it: its long texts cut short.
+func codexHiddenEntry(slug string, priority int) map[string]any {
+	e := map[string]any{"slug": slug, "display_name": strings.ToUpper(slug), "description": "Legacy model for coding and everyday work.",
+		"visibility": "hide", "priority": priority, "supported_in_api": true, "shell_type": "unified_exec",
+		"supported_reasoning_levels": []map[string]any{{"effort": "low", "description": "Fast responses with lighter reasoning"},
+			{"effort": "medium", "description": "Balances speed and reasoning depth for everyday tasks"}, {"effort": "high", "description": "Greater reasoning depth for complex problems"}},
+		"default_reasoning_level": "low", "default_reasoning_summary": "none", "support_verbosity": true, "default_verbosity": "low",
+		"base_instructions":     "You are Codex, an agent based on GPT-5. (" + slug + ")",
+		"model_messages":        map[string]any{"instructions_template": "You are Codex, an agent based on GPT-5. (" + slug + ")"},
+		"apply_patch_tool_type": "freeform", "web_search_tool_type": "text_and_image", "truncation_policy": map[string]any{"mode": "tokens", "limit": 10000},
+		"supports_parallel_tool_calls": true, "supports_image_detail_original": true, "context_window": 272000, "max_context_window": 872000,
+		"effective_context_window_percent": 95, "experimental_supported_tools": []string{}, "input_modalities": []string{"text", "image"},
+		"supports_search_tool": true, "use_responses_lite": true, "tool_mode": "code_mode_only", "multi_agent_version": "v2",
+		"service_tiers": []map[string]any{{"id": "priority", "name": "Fast", "description": "1.5x speed, increased usage"}},
+		"upgrade":       nil}
+	if slug != "codex-auto-review" {
+		e["upgrade"] = map[string]any{"model": "gpt-6-sol",
+			"migration_markdown": strings.ToUpper(slug) + " retires on December 23, 2026.\n\nSwitch to GPT-6-SOL to continue working in Codex.",
+			"retirement_at":      "2026-12-23T20:00:00Z"}
+	}
+	return e
 }
 
 // The two ways the ChatGPT backend says it doesn't serve a model.
@@ -98,6 +124,10 @@ func codexPool(t *testing.T, accounts ...string) *chatgptPool {
 					"supported_reasoning_levels": []map[string]any{{"effort": "low"}, {"effort": "high"}}, "default_reasoning_level": "low",
 					"input_modalities": []string{"text"}, "context_window": 272000, "supported_in_api": true})
 			}
+			for i, id := range f.hides {
+				ms = append(ms, codexHiddenEntry(id, len(listed)+i+1))
+			}
+			w.Header().Set("ETag", `"v1"`)
 			w.Write(mustJSON(map[string]any{"models": ms}))
 			return
 		}

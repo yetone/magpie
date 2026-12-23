@@ -38,8 +38,13 @@ func LivePath(provider string) string {
 
 type liveFile struct {
 	Fetched time.Time `json:"fetched"`
-	Base    string    `json:"base"`
-	Models  []Model   `json:"models"`
+	// Hidden is the ids the vendor's list has but marks hidden, each once,
+	// a space between them: they aren't in Models, which is what it offers
+	// (SaveLiveHiding, LiveHidden). On one line after Fetched, which
+	// liveKey leaves out with it.
+	Hidden string  `json:"hidden,omitempty"`
+	Base   string  `json:"base"`
+	Models []Model `json:"models"`
 	// Sides, for a provider whose protocols are served at bases of their
 	// own, is what each of those bases listed, before the lists were
 	// merged into Models. A base that can't be asked keeps its own part
@@ -162,14 +167,22 @@ func LiveKey(provider string) (key string, ok bool) {
 }
 
 // liveKey hashes a saved list's bytes without its fetch time, the first
-// key saveLive writes. A list saved before Since was kept is dated by its
-// fetch (LiveSince), so its fetch time is part of what it holds.
+// key saveLive writes, and the ids it hides, the second: no call is priced
+// or named by those, and Usage's index of a long history isn't read again
+// for them. A list saved before Since was kept is dated by its fetch
+// (LiveSince), so its fetch time is part of what it holds.
 func liveKey(b []byte, dropFetched bool) string {
 	h := sha256.New()
 	if i := bytes.Index(b, []byte(`"fetched":`)); dropFetched && i >= 0 {
 		if j := bytes.IndexByte(b[i:], '\n'); j >= 0 {
+			rest := b[i+j:]
+			if next := rest[1:]; bytes.HasPrefix(bytes.TrimLeft(next, " "), []byte(`"hidden":`)) {
+				if k := bytes.IndexByte(next, '\n'); k >= 0 {
+					rest = next[k:]
+				}
+			}
 			h.Write(b[:i])
-			h.Write(b[i+j:])
+			h.Write(rest)
 			return hex.EncodeToString(h.Sum(nil))
 		}
 	}
@@ -484,13 +497,30 @@ func Unique(ms []Model) []Model {
 
 // SaveLive stores a fetched list; an empty list forgets it.
 func SaveLive(provider, base string, models []Model) error {
-	return saveLive(provider, base, "", models, nil)
+	return saveLive(provider, base, "", models, nil, nil)
 }
 
 // SaveLiveAsked is SaveLive for a list whose answer depends on what it was
 // asked as (liveFile.Asked), kept beside it for LiveAsked.
 func SaveLiveAsked(provider, base, asked string, models []Model) error {
-	return saveLive(provider, base, asked, models, nil)
+	return saveLive(provider, base, asked, models, nil, nil)
+}
+
+// SaveLiveHiding is SaveLiveAsked for a list that also names models it
+// marks hidden, kept by their ids alone (LiveHidden).
+func SaveLiveHiding(provider, base, asked string, models []Model, hidden []string) error {
+	return saveLive(provider, base, asked, models, nil, hidden)
+}
+
+// LiveHidden is the ids the provider's fetched list has but marks hidden
+// (SaveLiveHiding); none when there is no list, or it was saved before
+// they were kept.
+func LiveHidden(provider string) []string {
+	f, err := readLive(provider)
+	if err != nil {
+		return nil
+	}
+	return strings.Fields(f.Hidden)
 }
 
 // LiveAsked is what the provider's fetched list was asked as
@@ -573,10 +603,10 @@ func LiveRecent(provider string, d time.Duration, now time.Time) map[string]bool
 // their own asks every base, and a base that can't be asked next time has to
 // know which of the models were its own to keep (#904).
 func SaveLiveSides(provider, base string, models []Model, sides map[string][]Model) error {
-	return saveLive(provider, base, "", models, sides)
+	return saveLive(provider, base, "", models, sides, nil)
 }
 
-func saveLive(provider, base, asked string, models []Model, sides map[string][]Model) error {
+func saveLive(provider, base, asked string, models []Model, sides map[string][]Model, hidden []string) error {
 	p := LivePath(provider)
 	if len(models) == 0 {
 		err := os.Remove(p)
@@ -601,7 +631,8 @@ func saveLive(provider, base, asked string, models []Model, sides map[string][]M
 		}
 	}
 	now := time.Now()
-	f := liveFile{Fetched: now, Base: base, Models: models, Sides: sides, Kinded: true,
+	hidden = slices.Compact(slices.Sorted(slices.Values(hidden)))
+	f := liveFile{Fetched: now, Hidden: strings.Join(hidden, " "), Base: base, Models: models, Sides: sides, Kinded: true,
 		Since: liveSince(provider, models, now), Asked: asked}
 	same := sameLive(p, f)
 	b, _ := json.MarshalIndent(f, "", "  ")

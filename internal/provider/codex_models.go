@@ -42,20 +42,39 @@ const codexClientVersion = "0.169.1"
 // models_cache.json, but that one is of whichever account Codex CLI last
 // asked with, if it ran at all.
 func codexModels(ctx context.Context, sign func(context.Context, *http.Request, []byte) error) ([]catalog.Model, error) {
-	ms, _, err := codexModelsAsked(ctx, sign)
-	return ms, err
+	l, err := codexModelsAsked(ctx, sign)
+	return l.models, err
 }
 
-// codexModelsAsked is codexModels, and the client version the list was
-// asked for: the backend lists a model only to a client new enough for
-// it, so a list is kept with it (codexListBehind).
-func codexModelsAsked(ctx context.Context, sign func(context.Context, *http.Request, []byte) error) ([]catalog.Model, string, error) {
-	ver := codexVersion()
-	ms, err := codexModelsAt(ctx, sign, ver)
-	return ms, ver, err
+// codexList is a ChatGPT account's list as it was fetched: its models, the
+// slugs it marks hidden (parseCodexHidden), and the client version it was
+// asked for: the backend lists a model only to a client new enough for it,
+// so a list is kept with it (codexListBehind).
+type codexList struct {
+	models []catalog.Model
+	hidden []string
+	asked  string
 }
 
-func codexModelsAt(ctx context.Context, sign func(context.Context, *http.Request, []byte) error, ver string) ([]catalog.Model, error) {
+// save keeps the list as user's own.
+func (l codexList) save(user string) {
+	catalog.SaveLiveHiding(accountModels("codex", user), CodexBase, l.asked, l.models, l.hidden)
+}
+
+// codexModelsAsked is codexModels, with all codexList keeps of the answer.
+func codexModelsAsked(ctx context.Context, sign func(context.Context, *http.Request, []byte) error) (codexList, error) {
+	l := codexList{asked: codexVersion()}
+	b, err := codexModelsAt(ctx, sign, l.asked)
+	if err != nil {
+		return l, err
+	}
+	if l.models, l.hidden = parseCodexModels(b), parseCodexHidden(b); len(l.models) == 0 {
+		return l, errors.New("ChatGPT listed no Codex models")
+	}
+	return l, nil
+}
+
+func codexModelsAt(ctx context.Context, sign func(context.Context, *http.Request, []byte) error, ver string) ([]byte, error) {
 	u := CodexBase + "/models?client_version=" + url.QueryEscape(ver)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
@@ -74,11 +93,7 @@ func codexModelsAt(ctx context.Context, sign func(context.Context, *http.Request
 		return nil, fmt.Errorf("ChatGPT models: %s", resp.Status)
 	}
 	saveCodexPrompts(b)
-	ms := parseCodexModels(b)
-	if len(ms) == 0 {
-		return nil, errors.New("ChatGPT listed no Codex models")
-	}
-	return ms, nil
+	return b, nil
 }
 
 // CodexLiveList is the ChatGPT backend's model list for the account Codex
@@ -414,6 +429,29 @@ func parseCodexModels(b []byte) []catalog.Model {
 	return out
 }
 
+// parseCodexHidden is the slugs the backend's list has with their
+// visibility set to hide: a model ChatGPT is retiring, which it still
+// answers, and the ones Codex uses for jobs of its own (codex-auto-review).
+// Codex shows none of them in its picker.
+func parseCodexHidden(b []byte) []string {
+	var list struct {
+		Models []struct {
+			Slug       string `json:"slug"`
+			Visibility string `json:"visibility"`
+		} `json:"models"`
+	}
+	if json.Unmarshal(b, &list) != nil {
+		return nil
+	}
+	var out []string
+	for _, m := range list.Models {
+		if m.Slug != "" && m.Visibility == "hide" {
+			out = append(out, m.Slug)
+		}
+	}
+	return out
+}
+
 // accountModels names where one account's own model list is kept.
 func accountModels(agent, user string) string {
 	return agent + "@" + keyID(strings.ToLower(user))
@@ -571,6 +609,21 @@ func (a *Account) Tiers(model string) (tiers []string, ok bool) {
 // (Account.Lists, Account.Levels) first.
 func codexPoolModels(ms []catalog.Model) []catalog.Model { return poolModels("codex", ms) }
 
+// codexPoolHidden is hidden, the slugs the list of the ChatGPT account in
+// use marks hidden, with those of the accounts codexPoolModels adds to ms:
+// less the ones any of them lists, which ms has.
+func codexPoolHidden(ms []catalog.Model, hidden []string) []string {
+	out := slices.Clone(hidden)
+	for _, l := range Logins("codex") {
+		if !l.Active && !l.first && l.On {
+			out = append(out, catalog.LiveHidden(accountModels("codex", l.User))...)
+		}
+	}
+	return slices.DeleteFunc(out, func(slug string) bool {
+		return slices.ContainsFunc(ms, func(m catalog.Model) bool { return m.ID == slug })
+	})
+}
+
 // poolModels is ms, the list of agent's account in use first, with what
 // the agent's other accounts on add to it, as codexPoolModels says: a
 // Copilot account's plan lists other models than another's too
@@ -713,8 +766,8 @@ func codexFetchSaved(ctx context.Context) {
 		user := d.user
 		sign := codexSign(func(ctx context.Context) (string, string, error) { return savedLoginToken(ctx, "codex", user) })
 		// through the account's own proxy, if it has one
-		if ms, ver, err := codexModelsAsked(ViaLogin(ctx, "codex", user), sign); err == nil {
-			catalog.SaveLiveAsked(accountModels("codex", user), CodexBase, ver, ms)
+		if l, err := codexModelsAsked(ViaLogin(ctx, "codex", user), sign); err == nil {
+			l.save(user)
 		}
 	}
 }
@@ -740,6 +793,42 @@ func CodexListedBeside(backend map[string]bool) []catalog.Model {
 	shown, _ := CatalogFor("codex")
 	return codexListedIf(shown, GroupFinder(), func(e Entry) bool { return !CodexOwn(e) || !backend[e.Model] })
 }
+
+// CodexTyped is the ChatGPT account's own model slugs the user has Codex
+// offered though no account's list offers them: ids typed in by hand, and
+// picks the list still has but hides (keptPick). The sign-in's list hides
+// gpt-5.6-sol while ChatGPT retires it, and Codex shows no hidden model, so
+// the gateway hands Codex that entry shown (codexMerged). One the user took
+// out of Codex's list, disabled, or whose provider is off isn't among them,
+// nor is any other model the list hides.
+func CodexTyped() map[string]bool {
+	p, ok := find(All(), "codex")
+	if !ok || p.Off {
+		return nil
+	}
+	live, _, listed := p.live()
+	var out map[string]bool
+	shown, _ := CatalogFor("codex")
+	for _, e := range shown {
+		if !CodexOwn(e) || e.Provider.ID != p.ID {
+			continue
+		}
+		if !p.typedByHand(e.Model) && (!listed || slices.ContainsFunc(live, func(m catalog.Model) bool { return m.ID == e.Model })) {
+			continue
+		}
+		if out == nil {
+			out = map[string]bool{}
+		}
+		out[e.Model] = true
+	}
+	return out
+}
+
+// CodexHides is the slugs the ChatGPT accounts' lists mark hidden, as they
+// were last fetched. Codex's models_cache.json keeps what magpie handed it,
+// a typed model's entry shown among it (CodexTyped): read back once the
+// user took that model out, it is hidden again by this.
+func CodexHides() []string { return catalog.LiveHidden("codex") }
 
 // CodexCatalog is shown as a Codex that names magpie its model_provider is
 // handed it from GET /v1/codex/models (#1281): every model, a ChatGPT
@@ -854,6 +943,11 @@ func buildCodexListTag(kind string) string {
 				ms = append(ms, catalog.Model{ID: "+" + e.ID})
 			}
 		}
+	}
+	// and the hidden ones its list has shown, typed in by the user
+	// (CodexTyped): the entry is the backend's in both of its lists
+	for _, slug := range slices.Sorted(maps.Keys(CodexTyped())) {
+		ms = append(ms, catalog.Model{ID: "~typed:" + slug})
 	}
 	// and Codex's own models left out of its list (OwnModelsHidden)
 	if OwnModelsHidden("codex") {

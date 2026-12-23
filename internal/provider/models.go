@@ -2219,8 +2219,9 @@ func (p Provider) exposedOf(avail []catalog.Model) []catalog.Model {
 		// too: a pick made while its list had gpt-5.5 stayed offered after
 		// the list dropped it, and the backend refused every request for
 		// it (#4772). It comes back when the list has it again. One the
-		// user typed in while the list lacked it is offered (ByHand).
-		picks = slices.DeleteFunc(slices.Clone(picks), func(id string) bool { _, ok := at[id]; return !ok && !p.typedByHand(id) })
+		// user typed in while the list lacked it is offered (ByHand), and
+		// so is one the list still has but hides (keptPick).
+		picks = slices.DeleteFunc(slices.Clone(picks), func(id string) bool { _, ok := at[id]; return !ok && !p.keptPick(id) })
 	} else if p.Account != nil && p.Account.unusable != nil {
 		// with no list fetched, a pick the account can't be served (a
 		// ZCode Start Plan account's GLM-5.3) is left out all the same

@@ -10,9 +10,9 @@ import (
 // A ChatGPT or Copilot account is offered only the picks its list has
 // (exposedOf): the backend refused every request for gpt-5.5 once ChatGPT
 // stopped listing it, and the old pick still led Cindy's list (#4772). But
-// a list isn't everything the backend answers for: gpt-5.6-sol left
-// ChatGPT's list and sleepy_bin_cat's sessions on it went on, while the id
-// typed in Codex's editor was refused a setting ("codex has no model
+// a list isn't everything the backend answers for: gpt-5.6-sol was hidden
+// in ChatGPT's list and sleepy_bin_cat's sessions on it went on, while the
+// id typed in Codex's editor was refused a setting ("codex has no model
 // gpt-5.6-sol") and offered nowhere. They reached it by adding magpie to
 // itself as a provider. An id typed while the list lacks it is the user's
 // own choice, and is kept apart from a pick made from the list
@@ -27,6 +27,16 @@ func (p Provider) listBinds() bool {
 
 // typedByHand says the user typed model in while the list lacked it.
 func (p Provider) typedByHand(model string) bool { return slices.Contains(p.ByHand, model) }
+
+// keptPick says a pick the account's list doesn't offer is offered all the
+// same: one the user typed in, or one ChatGPT's list still has but hides.
+// ChatGPT hides a model it is retiring, with an upgrade to the next on it,
+// and still answers it: gpt-5.6-sol on 12-23, which sleepy_bin_cat had
+// typed before ByHand was kept. gpt-5.5 was gone from the list altogether
+// when the backend refused it (#4772), and such a pick stays out.
+func (p Provider) keptPick(model string) bool {
+	return p.typedByHand(model) || p.Account.listedOnly && slices.Contains(catalog.LiveHidden(p.ID), p.OwnModelID(model))
+}
 
 // byHandWith is what p.ByHand is saved as: those kept before, and those
 // this save says were typed that the list doesn't have now, of the ids

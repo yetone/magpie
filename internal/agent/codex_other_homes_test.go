@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -80,6 +81,44 @@ func TestCodexOtherHomesCatalogSync(t *testing.T) {
 		st, err := os.Stat(path)
 		if err != nil || !st.ModTime().Equal(old) || readFile(path) != got {
 			t.Errorf("%s: unchanged catalog was rewritten: %v", a.dir, err)
+		}
+	}
+}
+
+// Another home's file keeps its account's own entries as they are. Its list
+// has gpt-5.6-sol hidden, which Codex offers nowhere: typed in the ChatGPT
+// subscription, it is added there by magpie's id. codex-auto-review, hidden
+// and not typed, isn't.
+func TestCodexOtherHomesHiddenTypedModel(t *testing.T) {
+	home, _ := codexHome(t, `{"tokens":{"access_token":"x","id_token":"x.e30.x"}}`, "model = \"gpt-6-sol\"\n")
+	if err := catalog.SaveLiveHiding("codex", provider.CodexBase, "", []catalog.Model{{ID: "gpt-6-sol", Name: "GPT-6-Sol"}}, []string{"gpt-5.6-sol", "codex-auto-review"}); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, ".codex-work")
+	path := filepath.Join(dir, "magpie-desktop-models.json")
+	writeFile(t, filepath.Join(dir, "config.toml"), fmt.Sprintf("openai_base_url = %q\nmodel_catalog_json = %q\n", gateway.URL()+gateway.CodexPath, path))
+	writeFile(t, path, `{"models":[{"slug":"gpt-6-sol","visibility":"list","priority":1},{"slug":"gpt-5.6-sol","visibility":"hide","priority":2},{"slug":"codex-auto-review","visibility":"hide","priority":3}]}`)
+	p, err := provider.Find("codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, typed := range []bool{true, false} {
+		p.Models, p.ByHand = []string{"gpt-6-sol"}, nil
+		if typed {
+			p.Models, p.ByHand = []string{"gpt-6-sol", "gpt-5.6-sol"}, []string{"gpt-5.6-sol"}
+		}
+		if err := provider.Save(*p); err != nil {
+			t.Fatal(err)
+		}
+		if err := syncCodexCatalogIn(dir); err != nil {
+			t.Fatal(err)
+		}
+		got := readFile(path)
+		if strings.Contains(got, `"codex/gpt-5.6-sol"`) != typed || strings.Contains(got, `"codex/codex-auto-review"`) || strings.Contains(got, `"codex/gpt-6-sol"`) {
+			t.Errorf("typed %v: %s", typed, got)
+		}
+		if n := strings.Count(got, `"hide"`); n != 2 {
+			t.Errorf("typed %v: %d of the account's own entries hidden, want its 2", typed, n)
 		}
 	}
 }

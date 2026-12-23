@@ -112,6 +112,9 @@ func syncCodexCatalogIn(dir string) error {
 		// Keep this account's native (bare) slugs and their metadata;
 		// qualified slugs in this managed file are magpie's additions.
 		native := map[string]bool{}
+		// one that list hides and the user typed in Codex offers nowhere:
+		// it is magpie's to add, by its id (provider.CodexTyped)
+		typed := provider.CodexTyped()
 		var own []any
 		for _, m := range models {
 			slug := m["slug"].(string)
@@ -126,7 +129,9 @@ func syncCodexCatalogIn(dir string) error {
 				}
 				m["priority"] = priority
 			}
-			native[slug] = true
+			if v, _ := m["visibility"].(string); v != "hide" || !typed[slug] {
+				native[slug] = true
+			}
 			own = append(own, m)
 		}
 		more := provider.CodexListedBeside(native)

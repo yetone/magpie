@@ -383,8 +383,11 @@ func spawnChoices(r *http.Request, lead string, codexPath bool) []spawnChoice {
 		}
 		var owns []own
 		cached := codexcat.CacheListings()
+		// a hidden one the user typed in is in its list, as codexMerged
+		// has it
+		see := codexVisibility(true)
 		for slug, e := range cached {
-			if e.Visibility != "list" || hidden[slug] || narrowed && !keep[slug] || leftOut != nil && leftOut(slug) {
+			if see(slug, e.Visibility) != "list" || hidden[slug] || narrowed && !keep[slug] || leftOut != nil && leftOut(slug) {
 				continue
 			}
 			owns = append(owns, own{spawnChoice{slug, e.Name}, e.Priority})
