@@ -669,13 +669,17 @@
       p.classList.toggle("resolved", !!cur.resolved);
       p.classList.toggle("working", !!(cur.run && (cur.run.state === "working" || cur.run.state === "waiting")));
       p.classList.toggle("open", !!(pop && pop.thread === th.id));
-      var x = f.left + at.x, y = f.top + at.y;
-      // a pin shows while its anchor is in the frame, and stays inside it:
-      // it hangs 26px above its tip, so near the top edge it drops to fit
-      var off = x < f.left - 4 || y < f.top - 4 || x > f.right + 4 || y > f.bottom + 4;
+      // where the page says its box goes, beside the words it is on; a page
+      // that places its own anchors says a point, and the box hangs over it.
+      // It shows while its place is in the frame, and stays inside that.
+      var box = typeof at.left === "number" && typeof at.top === "number";
+      var x = f.left + (box ? at.left : at.x - 4), y = f.top + (box ? at.top : at.y - 22);
+      var off = box ? x + 13 < f.left || y + 13 < f.top || x + 13 > f.right || y + 13 > f.bottom
+        : at.x < -4 || at.y < -4 || at.x > f.width + 4 || at.y > f.height + 4;
       p.style.display = off ? "none" : "";
-      p.style.left = Math.min(x - 4, f.right - 28) + "px";
-      p.style.top = Math.min(Math.max(y + 4, f.top + 28), f.bottom) + "px";
+      p.style.left = Math.min(box ? Math.max(x, f.left) : x, f.right - 28) + "px";
+      p.style.top = Math.min(Math.max(y + 26, f.top + 28), f.bottom) + "px";
+      p.dataset.tip = box ? at.tip : "bl";
     });
     Object.keys(pins).forEach(function (id) {
       if (!seen[id]) { pins[id].remove(); delete pins[id]; }
@@ -2559,6 +2563,7 @@
     else if (p) { x = f.left + p.x; y = f.top + p.y; }
     else { x = innerWidth - (drawer ? 360 : 40); y = innerHeight / 3; }
     if (drawer && x > innerWidth - 360) x = innerWidth - 352 - 14 - 320;
+    else if (p && typeof p.left === "number") { x = f.left + p.left + 4; y = f.top + p.top + 22; } // under its pin
     place(node, Math.max(12, x), y);
     drawPins();
     if (caReg) toPage({ type: "ca-reveal", id: id });

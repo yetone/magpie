@@ -73,7 +73,7 @@ document.getElementById("own").addEventListener("click", () => out.clicks++);
 </script></body></html>`;
 
 // a fake magpie: the shell, the page, the comments API and the shell's stream
-async function fakeMagpie(t, lang, sendTo) {
+async function fakeMagpie(t, lang, sendTo, html = PAGE) {
   const threads = [], calls = [], streams = new Set(), dests = [];
   // slow.ms holds each list's answer back, as a busy magpie does
   const slow = { ms: 0 };
@@ -93,7 +93,7 @@ async function fakeMagpie(t, lang, sendTo) {
         return res.end(html);
       }
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": PAGE_CSP, "Vary": "Sec-Fetch-Mode, Sec-Fetch-Dest" });
-      return res.end(served(PAGE, { api: "/a/x/_api", token: "ptok", caps: { comments: {} }, viewer: { id: "u_0123456789abcdef01234567" }, version: 1, home: "/a/x/", origin: "http://" + req.headers.host }));
+      return res.end(served(html, { api: "/a/x/_api", token: "ptok", caps: { comments: {} }, viewer: { id: "u_0123456789abcdef01234567" }, version: 1, home: "/a/x/", origin: "http://" + req.headers.host }));
     }
     if (req.method === "GET" && url.pathname === "/a/x/_api/shell") {
       if (url.searchParams.get("t") !== "stok") return err("not_granted");
@@ -182,7 +182,7 @@ async function fakeMagpie(t, lang, sendTo) {
 
 const launch = (engine) => (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
 async function open(t, engine, opts) {
-  const site = await fakeMagpie(t, opts && opts.lang || "en", opts && opts.agent);
+  const site = await fakeMagpie(t, opts && opts.lang || "en", opts && opts.agent, opts && opts.html);
   const browser = await launch(engine);
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: opts && opts.viewport || { width: 1200, height: 800 }, locale: opts && opts.locale });
@@ -290,6 +290,54 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.waitForFunction(() => !document.querySelector(".pop.in") && !document.querySelector(".drawer .item"));
     assert.equal(site.threads.length, 0);
     assert.deepEqual(errors, []);
+  });
+
+  // a pin stands by the words it is on and covers none, near an edge of a
+  // narrow window too, and two on one word stand side by side
+  test(`a pin covers no words (${engine})`, async (t) => {
+    const ids = ["top", "l", "r", "mid", "long", "deep", "two", "two"];
+    const html = `<!doctype html><html><head><style>body{margin:0;font:16px/1.9 sans-serif;padding:0 16px 60px}#r{text-align:right}#mid{text-align:center}#g{height:60px;background:#8882}</style></head><body>
+<div id=top>顶上</div><p id=l>左</p><p id=r>右边的字</p><p id=mid>中</p><p id=long>先把三件事做完：新的首页、更快的搜索、手机上的付款；做完再看下一步，时间不够就先放下最后一件。</p><p><span id=two>两条评论</span></p><div id=g></div><p id=deep><b>深</b><i>一点</i><span>的字</span></p><script>window.out={ready:true}</script></body></html>`;
+    for (const width of [980, 420, 320]) {
+      const { site, page, frame, errors } = await open(t, engine, { html, viewport: { width, height: 700 } });
+      // the boxes of the words in an element, as tall as their letters
+      const words = (id) => frame.evaluate((id) => {
+        const r = document.createRange();
+        r.selectNodeContents(document.getElementById(id));
+        return [...r.getClientRects()].filter((q) => q.width).map((q) => ({ x: q.x, y: q.y + q.height * 0.15, width: q.width, height: q.height * 0.7 }));
+      }, id);
+      const meet = (a, b) => Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+      const spots = [];
+      for (const [i, id] of ids.entries()) {
+        const l = await words(id), q = l[Math.floor(l.length / 2)], at = { x: q.x + q.width / 2, y: q.y + q.height / 2 };
+        const box = await frame.locator("#" + id).evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+        spots.push(at);
+        site.threads.push({ id: "p" + i, anchor: { path: "#" + id, x: (at.x - box.x) / box.w, y: (at.y - box.y) / box.h }, label: id, version: 1, author: "u_0123456789abcdef01234567", created: new Date().toISOString(), comments: [{ id: "q" + i, author: "u_0123456789abcdef01234567", text: id, at: new Date().toISOString() }] });
+      }
+      // and one on no words keeps its tip at the click
+      const g = await frame.locator("#g").evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+      site.threads.push({ id: "g", anchor: { path: "#g", x: 0.5, y: 0.5 }, label: "g", version: 1, author: "u_0123456789abcdef01234567", created: new Date().toISOString(), comments: [{ id: "gg", author: "u_0123456789abcdef01234567", text: "g", at: new Date().toISOString() }] });
+      site.tell();
+      await page.waitForFunction((n) => document.querySelectorAll(".pin").length === n && [...document.querySelectorAll(".pin")].every((p) => p.style.display !== "none"), ids.length + 1);
+      const check = async () => {
+        const pins = [];
+        for (const p of await page.locator(".pin").all()) pins.push(await p.boundingBox());
+        for (const id of new Set(ids)) for (const l of await words(id)) for (const b of pins) assert.ok(meet(b, l) < 5, `${width}: a pin covers the words of ${id}: ${JSON.stringify({ b, l })}`);
+        for (const [i, a] of pins.entries()) {
+          assert.ok(a.x >= 0 && a.y >= 0 && a.x + a.width <= width && a.y + a.height <= 700, `${width}: a pin is out of sight: ${JSON.stringify(a)}`);
+          for (const b of pins.slice(i + 1)) assert.ok(meet(a, b) < 5, `${width}: two pins on one another: ${JSON.stringify(pins)}`);
+        }
+        for (const at of spots) assert.ok(pins.some((b) => Math.hypot(Math.max(b.x - at.x, 0, at.x - b.x - b.width), Math.max(b.y - at.y, 0, at.y - b.y - b.height)) < 90), `${width}: no pin by ${JSON.stringify(at)}`);
+        assert.ok(pins.some((b) => Math.abs(b.x + 4 - g.x) < 2 && Math.abs(b.y + b.height - 4 - g.y) < 2), `${width}: no pin's tip is at the click: ${JSON.stringify({ g, pins })}`);
+      };
+      await check();
+      // the page changes under them: they are put again
+      await frame.evaluate(() => { document.getElementById("two").textContent = "两条评论在这里"; });
+      await page.waitForTimeout(900);
+      await check();
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
   });
 
   test(`a comment goes to the agent, and the page takes part (${engine})`, async (t) => {

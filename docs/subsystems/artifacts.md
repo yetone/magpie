@@ -675,8 +675,12 @@ The viewer shell:
   comment; `[data-comment-target]` takes the click to itself. Escape
   ends the mode.
 - Pins follow the page as it scrolls (the runtime reports each pin's
-  place). A pin shows while its anchor is in the frame, dropped or moved
-  to stay inside it at an edge (`drawPins`). A card replies, resolves, reopens and deletes (asking once);
+  place). A pin covers no words: its tip is at its point where there is
+  room, and else it stands beside the nearest line, inside the page's
+  edges (`measure` in runtime.js, measured again when the page changes, at
+  most twice a second). A page that places its own anchors gives a point
+  only, and the pin hangs over it. A pin shows while its place is in the
+  frame, and stays inside it (`drawPins`). A card replies, resolves, reopens and deletes (asking once);
   the list holds Open and Resolved and a composer for the whole page.
   ⌘↩ posts, ⌘⇧↩ sends to the agent picked. Which threads show depends on
   the version ([Comments by version](#comments-by-version)).

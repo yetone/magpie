@@ -1368,20 +1368,110 @@
     var x = r.width ? (cx - r.left) / r.width : 0.5, y = r.height ? (cy - r.top) / r.height : 0.5;
     return { path: pathOf(e), x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
   }
-  // where each pin goes, in the frame's own coordinates
-  var placing = false;
+  // where each pin goes, in the frame's own coordinates: its point (x, y),
+  // and the corner (left, top) of the box it is drawn in, with the corner
+  // of the box that points back (tip). The box has its tip at the point
+  // where that covers no words, and stands beside the nearest ones else;
+  // where the page has no room for it, over as little of them as can be.
+  // It is kept as a distance from the point, so scrolling measures nothing;
+  // a page that changes is measured again, twice a second at most.
+  var PIN = 26, REACH = 120, placing = false, seats = {}, stale = true, measured = 0, again = 0;
+  function pointOf(p) {
+    var e = find(p.path), r = e && e.getBoundingClientRect();
+    return r && (r.width || r.height) ? { x: r.left + p.x * r.width, y: r.top + p.y * r.height, r: r } : null;
+  }
+  // the words within reach of any of the points, a box for each run of them
+  // on a line, about as tall as its letters
+  function wordsNear(points) {
+    var out = [], left = 20000, range = document.createRange();
+    function near(top, bottom) {
+      return points.some(function (p) { return p && bottom > p.y - REACH && top < p.y + REACH; });
+    }
+    function add(r) {
+      if (!r.width || !r.height || !near(r.top, r.bottom)) return;
+      var o = { l: r.left, r: r.right, t: r.top + r.height * 0.15, b: r.bottom - r.height * 0.15 }, was = out[out.length - 1];
+      if (was && Math.abs(was.t - o.t) < 3 && Math.abs(was.b - o.b) < 3 && o.l > was.l && o.l - was.r < 10) was.r = Math.max(was.r, o.r);
+      else out.push(o);
+    }
+    // 1 takes a node, 2 leaves it out with what is in it, 3 goes into it
+    var walk = document.createTreeWalker(document.body, 5, { acceptNode: function (n) {
+      if (--left < 0) return 2;
+      if (n.nodeType === 3) return /\S/.test(n.data) ? 1 : 3;
+      if (/^(script|style|template|noscript)$/i.test(n.tagName)) return 2;
+      var r = n.getBoundingClientRect();
+      if ((r.width || r.height) && !near(r.top, Math.max(r.bottom, r.top + (n.scrollHeight || 0)))) return 2;
+      return /^(input|textarea|select)$/i.test(n.tagName) ? 1 : 3;
+    } });
+    for (var n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (n.nodeType === 1) { add(n.getBoundingClientRect()); continue; }
+      range.selectNodeContents(n);
+      [].forEach.call(range.getClientRects(), add);
+    }
+    return out;
+  }
+  function measure(points) {
+    var all = document.body && points.some(Boolean) ? wordsNear(points) : [], taken = [];
+    var doc = document.documentElement, sx = window.scrollX, sy = window.scrollY;
+    var tall = Math.max(doc.scrollHeight, window.innerHeight);
+    seats = {};
+    cpins.forEach(function (pin, i) {
+      var p = points[i];
+      if (!p) return;
+      // the page's own edges; what is off to its side is not to be found
+      var wide = p.x + sx <= doc.clientWidth ? doc.clientWidth : doc.scrollWidth;
+      var best = null, words = all.filter(function (o) { return o.b > p.y - REACH - 2 * PIN && o.t < p.y + REACH + 2 * PIN; });
+      function over(o, x, y) {
+        return Math.max(0, Math.min(o.r, x + PIN) - Math.max(o.l, x)) * Math.max(0, Math.min(o.b, y + PIN) - Math.max(o.t, y));
+      }
+      function offer(x, y, more) {
+        if (x + sx < 0 || x + sx + PIN > wide || y + sy < 0 || y + sy + PIN > tall) return;
+        var hid = 0, dx = Math.max(x - p.x, 0, p.x - x - PIN), dy = Math.max(y - p.y, 0, p.y - y - PIN);
+        words.forEach(function (o) { hid += over(o, x, y); });
+        taken.forEach(function (o) { hid += over(o, x, y); });
+        var cost = Math.sqrt(dx * dx + dy * dy) + more + (hid > 4 ? 1e5 + 10 * hid : 0);
+        if (!best || cost < best.cost) best = { cost: cost, x: x, y: y };
+      }
+      [[-4, 4 - PIN], [4 - PIN, 4 - PIN], [-4, -4], [4 - PIN, -4]].forEach(function (d) { offer(p.x + d[0], p.y + d[1], 0); });
+      words.forEach(function (o) {
+        var mid = (o.t + o.b) / 2;
+        if (o.r < p.r.left || o.l > p.r.right || mid < p.r.top || mid > p.r.bottom || Math.abs(mid - p.y) > REACH) return;
+        // beside a line rather than over or under it: it is that line's then
+        for (var k = 0; k < 3; k++) {
+          var by = 3 + k * (PIN + 2);
+          offer(k ? o.r + by : Math.min(o.r + by, wide - sx - PIN), mid - PIN / 2, 0);
+          offer(k ? o.l - by - PIN : Math.max(o.l - by - PIN, -sx), mid - PIN / 2, 0);
+        }
+        var x = Math.max(o.l, Math.min(p.x - PIN / 2, o.r - PIN));
+        offer(x, o.t - 1 - PIN, 60);
+        offer(x, o.b + 1, 60);
+      });
+      if (!best) best = { x: Math.max(-sx, Math.min(p.x - 4, wide - sx - PIN)), y: Math.max(-sy, p.y + 4 - PIN) };
+      taken.push({ l: best.x, r: best.x + PIN, t: best.y, b: best.y + PIN });
+      seats[pin.id] = { x: best.x - p.x, y: best.y - p.y, tip: (p.y < best.y + PIN / 2 - 1 ? "t" : "b") + (p.x > best.x + PIN / 2 ? "r" : "l") };
+    });
+  }
   function place() {
     if (placing) return;
     placing = true;
     requestAnimationFrame(function () {
       placing = false;
-      var map = {};
-      cpins.forEach(function (p) {
-        var e = find(p.path), r = e && e.getBoundingClientRect();
-        map[p.id] = r && (r.width || r.height) ? { x: r.left + p.x * r.width, y: r.top + p.y * r.height } : null;
+      var map = {}, points = cpins.map(pointOf), now = Date.now();
+      if (stale && now - measured >= 500) {
+        stale = false;
+        measured = now;
+        measure(points);
+      } else if (stale && !again) again = setTimeout(function () { again = 0; place(); }, 500 - (now - measured));
+      cpins.forEach(function (p, i) {
+        var at = points[i], s = seats[p.id];
+        map[p.id] = at && s ? { x: at.x, y: at.y, left: at.x + s.x, top: at.y + s.y, tip: s.tip } : at && { x: at.x, y: at.y };
       });
       toShell({ type: "placed", map: map });
     });
+  }
+  // the page isn't as it was measured
+  function moved() {
+    stale = true;
+    if (cpins.length) place();
   }
   function setCMode(on, byKey) {
     var changed = cmode !== on;
@@ -1448,6 +1538,8 @@
           break;
         case "pins":
           cpins = Array.isArray(d.list) ? d.list.slice(0, 500) : [];
+          stale = true;
+          measured = 0;
           if (!ca) place();
           break;
         case "reveal":
@@ -1738,11 +1830,12 @@
       if (e.key === "Escape" && (cmode || Object.keys(swait).length || dstate === "starting" || Object.keys(pwait).length || Object.keys(desktopWait).length || Object.keys(mwait).some(function (k) { return mwait[k].asks; }))) toShell({ type: "escape" });
     }, true);
     window.addEventListener("scroll", function () { if (ca && caPlacedMap) caSchedulePlaced(); else if (cpins.length) place(); if (cmode && !ca && hovered) { hovered = null; toShell({ type: "hover", rect: null }); } }, true);
-    window.addEventListener("resize", function () { if (ca && caPlacedMap) caSchedulePlaced(); else if (cpins.length) place(); });
+    window.addEventListener("resize", function () { if (ca && caPlacedMap) caSchedulePlaced(); else moved(); });
+    window.addEventListener("load", moved, true); // a picture's too
     var hello = function () {
       toShell({ type: "hello", follows: follows, devices: declaredDevices, desktop: !!served.desktop });
       if (typeof MutationObserver === "function") {
-        new MutationObserver(function () { if (cpins.length) place(); }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+        new MutationObserver(moved).observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
       }
     };
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", hello);
