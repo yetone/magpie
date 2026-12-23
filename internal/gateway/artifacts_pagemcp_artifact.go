@@ -1,8 +1,10 @@
 package gateway
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -35,7 +37,15 @@ func artifactEndpointToolName(method, epPath string, opSpec json.RawMessage) str
 	return strings.ToLower(method) + "_" + slug
 }
 
-func resolveArtifactServerEndpoints(d artifact.MCPServerDecl, schemas bool) ([]artifactEndpointTool, bool) {
+// artifactServer is the artifact behind an artifact-backed server: the
+// version its tools were read from, which a call runs too.
+type artifactServer struct {
+	version int
+	cfg     *artifact.EndpointsConfig
+	tools   []artifactEndpointTool
+}
+
+func resolveArtifactServerEndpoints(d artifact.MCPServerDecl, schemas bool) (*artifactServer, bool) {
 	targetID := d.Artifact
 	if targetID == "" {
 		targetID = d.Server
@@ -52,14 +62,20 @@ func resolveArtifactServerEndpoints(d artifact.MCPServerDecl, schemas bool) ([]a
 	if err != nil {
 		return nil, false
 	}
-	var out []artifactEndpointTool
-	for epPath, ops := range cfg.Paths {
-		for method, rawOp := range ops {
+	out := &artifactServer{version: v.N, cfg: cfg}
+	// in order: of two endpoints with one name, the tool listed is the one
+	// a call runs
+	named := map[string]bool{}
+	for _, epPath := range slices.Sorted(maps.Keys(cfg.Paths)) {
+		ops := cfg.Paths[epPath]
+		for _, method := range slices.Sorted(maps.Keys(ops)) {
+			rawOp := ops[method]
 			m := strings.ToUpper(method)
 			name := artifactEndpointToolName(m, epPath, rawOp)
-			if !slices.Contains(d.Tools, name) {
+			if named[name] || !slices.Contains(d.Tools, name) {
 				continue
 			}
+			named[name] = true
 			var desc struct {
 				Summary     string `json:"summary"`
 				Description string `json:"description"`
@@ -78,34 +94,46 @@ func resolveArtifactServerEndpoints(d artifact.MCPServerDecl, schemas bool) ([]a
 			if schemas {
 				ti.InputSchema = json.RawMessage(`{"type":"object","properties":{"params":{"type":"object"},"query":{"type":"object"},"body":{}}}`)
 			}
-			out = append(out, artifactEndpointTool{info: ti, method: m, path: epPath})
+			out.tools = append(out.tools, artifactEndpointTool{info: ti, method: m, path: epPath})
 		}
 	}
 	return out, true
 }
 
 func artifactServerTools(d artifact.MCPServerDecl, schemas bool) ([]pageToolInfo, bool) {
-	eps, ok := resolveArtifactServerEndpoints(d, schemas)
+	srv, ok := resolveArtifactServerEndpoints(d, schemas)
 	if !ok {
 		return nil, false
 	}
-	out := make([]pageToolInfo, 0, len(eps))
-	for _, e := range eps {
+	out := make([]pageToolInfo, 0, len(srv.tools))
+	for _, e := range srv.tools {
 		out = append(out, e.info)
 	}
 	return out, true
 }
 
+// endpointText is a parameter's value as a path or a query has it, not ok for
+// one that isn't one value.
+func endpointText(v any) (string, bool) {
+	switch v := v.(type) {
+	case string:
+		return v, true
+	case json.Number, bool:
+		return fmt.Sprint(v), true
+	}
+	return "", false
+}
+
 func (s *Server) handleArtifactMCPServer(w http.ResponseWriter, r *http.Request, callerArt *artifact.Artifact, d *artifact.MCPServerDecl, op, tool string, rawInput json.RawMessage, watch bool) {
-	eps, ok := resolveArtifactServerEndpoints(*d, op == "describe")
+	srv, ok := resolveArtifactServerEndpoints(*d, op == "describe")
 	if !ok {
 		artifactMCPError(w, http.StatusNotFound, "server_not_connected", d.Server, "target artifact "+d.Artifact+" is not found or does not declare endpoints", nil)
 		return
 	}
 	var found *artifactEndpointTool
-	for i := range eps {
-		if eps[i].info.Name == tool {
-			found = &eps[i]
+	for i := range srv.tools {
+		if srv.tools[i].info.Name == tool {
+			found = &srv.tools[i]
 			break
 		}
 	}
@@ -127,27 +155,34 @@ func (s *Server) handleArtifactMCPServer(w http.ResponseWriter, r *http.Request,
 	}
 
 	var inp map[string]any
-	if len(rawInput) > 0 && string(rawInput) != "null" {
-		_ = json.Unmarshal(rawInput, &inp)
-	}
-	if inp == nil {
-		inp = map[string]any{}
-	}
-	reqPath := found.path
-	if pm, ok := inp["params"].(map[string]any); ok {
-		for k, v := range pm {
-			reqPath = strings.ReplaceAll(reqPath, "{"+k+"}", fmt.Sprint(v))
+	if len(rawInput) > 0 {
+		dec := json.NewDecoder(bytes.NewReader(rawInput))
+		dec.UseNumber() // an id of eight digits stays as it was written
+		if err := dec.Decode(&inp); err != nil {
+			artifactMCPError(w, http.StatusBadRequest, "bad_request", d.Server, "a tool's input is a JSON object", nil)
+			return
 		}
 	}
-	for k, v := range inp {
-		if strings.Contains(reqPath, "{"+k+"}") {
-			reqPath = strings.ReplaceAll(reqPath, "{"+k+"}", fmt.Sprint(v))
+	params, _ := inp["params"].(map[string]any)
+	reqPath, err := artifact.EndpointPath(srv.cfg, found.method, found.path, func(name string) (string, bool) {
+		if v, ok := params[name]; ok {
+			return endpointText(v)
 		}
+		return endpointText(inp[name])
+	})
+	if err != nil {
+		artifactMCPError(w, http.StatusBadRequest, "bad_request", d.Server, err.Error(), nil)
+		return
 	}
 	query := map[string]string{}
 	if qm, ok := inp["query"].(map[string]any); ok {
 		for k, v := range qm {
-			query[k] = fmt.Sprint(v)
+			t, ok := endpointText(v)
+			if !ok {
+				artifactMCPError(w, http.StatusBadRequest, "bad_request", d.Server, "query's "+k+" is text, a number or true or false", nil)
+				return
+			}
+			query[k] = t
 		}
 	}
 	var body any
@@ -162,7 +197,7 @@ func (s *Server) handleArtifactMCPServer(w http.ResponseWriter, r *http.Request,
 		artifactMCPError(w, http.StatusInternalServerError, "upstream_error", d.Server, err.Error(), nil)
 		return
 	}
-	res, err := artifact.InvokeEndpoint(r.Context(), d.Artifact, 0, artifact.EndpointRequest{
+	res, err := artifact.InvokeEndpoint(r.Context(), d.Artifact, srv.version, artifact.EndpointRequest{
 		Method: found.method,
 		Path:   reqPath,
 		Query:  query,

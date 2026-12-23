@@ -1032,8 +1032,9 @@ served only in the shell.
   and calls again with `files: true` (a watch never asks: it hears
   `approval_required`). The MCP approval dialog also offers
   "Allow once" alongside "Allow" and "Don't allow": it is for the call that
-  asked, and one that waited on the same question asks again. Claude's own
-  artifact-scoped servers (`kind: "artifact"`) are not served yet.
+  asked, and one that waited on the same question asks again.
+  Artifact-scoped servers (`kind: "artifact"`) are another artifact's
+  endpoints, see the Runtime Edge APIs entry.
 
 ### Files
 
@@ -1782,6 +1783,11 @@ usemagpie.ai, so its visitors use it together
     `kind: "live_doc"`, `db.onSnapshot` >50/sec storm detection & throttling,
     `mcp.artifactServers` (`kind: "artifact"` exposing another artifact's
     `endpoints` as MCP tools) and per-tool MCP approval (`Always allow <tool>`).
+    A tool of an artifact server runs its own endpoint only: a path parameter
+    that holds a separator, or makes a path written out for another endpoint,
+    is refused before the handler (`artifact.EndpointPath`,
+    `TestArtifactServerToolStaysOnItsEndpoint`), and a path two templates fit
+    is the one written out furthest (`matchEndpoint`).
   - Non-always-loaded `artifact_repl` MCP tool (`eval`, `query`, `click`,
     `type`, `state`, `close`) backed by a bounded stateful CDP browser session
     pool (up to 4 tabs, 5m idle TTL, version-bump invalidation, `reset: true`)

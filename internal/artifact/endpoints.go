@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -97,53 +98,91 @@ func MatchEndpointPath(paths map[string]map[string]json.RawMessage, method, reqP
 	if len(paths) == 0 {
 		return nil, true
 	}
+	_, params, ok := matchEndpoint(paths, method, reqPath)
+	return params, ok
+}
+
+// endpointSegs is a path's or a template's segments, one "/" at its end left
+// out.
+func endpointSegs(p string) []string {
+	if len(p) > 1 {
+		p = strings.TrimSuffix(p, "/")
+	}
+	return strings.Split(strings.TrimPrefix(p, "/"), "/")
+}
+
+// endpointParam is the parameter a template's segment names, "" for one that
+// is written as it is.
+func endpointParam(seg string) string {
+	if len(seg) > 2 && strings.HasPrefix(seg, "{") && strings.HasSuffix(seg, "}") {
+		return seg[1 : len(seg)-1]
+	}
+	return ""
+}
+
+// matchEndpoint is the declared template method + reqPath is, with its
+// parameters: where several fit, the one written out furthest, as OpenAPI
+// has it (/items/mine before /items/{id}).
+func matchEndpoint(paths map[string]map[string]json.RawMessage, method, reqPath string) (tmpl string, params map[string]string, ok bool) {
 	method = strings.ToUpper(strings.TrimSpace(method))
-	clean := reqPath
-	if len(clean) > 1 && strings.HasSuffix(clean, "/") {
-		clean = clean[:len(clean)-1]
-	}
-	gotSegs := strings.Split(strings.TrimPrefix(clean, "/"), "/")
-	for tmpl, ops := range paths {
-		if !strings.HasPrefix(tmpl, "/") {
-			continue
-		}
-		hasMethod := false
+	got := endpointSegs(reqPath)
+	var best string // tmpl with each parameter as \xff, which sorts last
+	for t, ops := range paths {
+		declared := false
 		for m := range ops {
-			if strings.ToUpper(m) == method {
-				hasMethod = true
-				break
-			}
+			declared = declared || strings.ToUpper(m) == method
 		}
-		if !hasMethod {
+		segs := endpointSegs(t)
+		if !declared || !strings.HasPrefix(t, "/") || len(segs) != len(got) {
 			continue
 		}
-		tClean := tmpl
-		if len(tClean) > 1 && strings.HasSuffix(tClean, "/") {
-			tClean = tClean[:len(tClean)-1]
-		}
-		tSegs := strings.Split(strings.TrimPrefix(tClean, "/"), "/")
-		if len(tSegs) != len(gotSegs) {
-			continue
-		}
-		params := map[string]string{}
-		matched := true
-		for i, ts := range tSegs {
-			if strings.HasPrefix(ts, "{") && strings.HasSuffix(ts, "}") && len(ts) > 2 {
-				if gotSegs[i] == "" {
-					matched = false
-					break
-				}
-				params[ts[1:len(ts)-1]] = gotSegs[i]
-			} else if ts != gotSegs[i] {
-				matched = false
-				break
+		ps, fits := map[string]string{}, true
+		for i, seg := range segs {
+			if name := endpointParam(seg); name != "" {
+				fits = fits && got[i] != ""
+				ps[name], segs[i] = got[i], "\xff"
+			} else {
+				fits = fits && seg == got[i]
 			}
 		}
-		if matched {
-			return params, true
+		if key := strings.Join(segs, "/"); fits && (!ok || key < best || key == best && t < tmpl) {
+			tmpl, params, best, ok = t, ps, key, true
 		}
 	}
-	return nil, false
+	return tmpl, params, ok
+}
+
+// EndpointPath is the path of a call to the declared endpoint tmpl, its
+// parameters from param. A caller allowed this endpoint alone (a tool of
+// another page's manifest) can't reach another through a parameter: one that
+// holds a separator, or makes the path of an endpoint written out, is
+// refused.
+func EndpointPath(cfg *EndpointsConfig, method, tmpl string, param func(name string) (string, bool)) (string, error) {
+	segs := endpointSegs(tmpl)
+	for i, seg := range segs {
+		name := endpointParam(seg)
+		if name == "" {
+			continue
+		}
+		v, ok := param(name)
+		if !ok || v == "" {
+			return "", fmt.Errorf("%s %s needs %s", method, tmpl, name)
+		}
+		// read as a URL's too: a handler may take the path apart as one
+		plain := v
+		if u, err := url.PathUnescape(v); err == nil {
+			plain = u
+		}
+		if strings.ContainsAny(v+plain, `/\?#`) || plain == "." || plain == ".." {
+			return "", fmt.Errorf("%s %s: %q can't be its %s", method, tmpl, v, name)
+		}
+		segs[i] = v
+	}
+	p := "/" + strings.Join(segs, "/")
+	if got, _, ok := matchEndpoint(cfg.Paths, method, p); !ok || got != tmpl {
+		return "", fmt.Errorf("%s %s is another endpoint than %s", method, p, tmpl)
+	}
+	return p, nil
 }
 
 // endpointHandlers is the files an artifact with caps may run as its
