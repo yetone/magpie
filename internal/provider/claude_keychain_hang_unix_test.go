@@ -186,8 +186,12 @@ func TestClaudeKeychainHangHoldsNoRequest(t *testing.T) {
 	case <-time.After(time.Minute):
 		t.Fatal("Accounts waited on a keychain read that gets no answer")
 	}
-	if !f.has("started") {
-		t.Fatal("the keychain was never asked")
+	// Accounts goes on after keychainHold, on a busy machine before the
+	// `security` it started has run a line (#9925)
+	for by := time.Now().Add(time.Minute); !f.has("started"); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(by) {
+			t.Fatal("the keychain was never asked")
+		}
 	}
 	if f.has("ended") {
 		t.Fatal("the read ended before the accounts were read: nothing was held")
@@ -220,11 +224,19 @@ func TestClaudeKeychainNoAnswerIsNotASignOut(t *testing.T) {
 	f.mode(t, "hang")
 	t.Cleanup(func() { f.release(t) })
 	defer func(a time.Duration) { keychainAsk = a }(keychainAsk)
-	keychainAsk = 200 * time.Millisecond
-	ForgetAccounts()
-	rememberLogins(true)
-	if !f.has("started") {
-		t.Fatal("the keychain was never asked")
+	// a busy machine can end the ask before `security` has run a line of
+	// it (#10065): it gets longer until the read was under way
+	for keychainAsk = 200 * time.Millisecond; ; keychainAsk *= 12 {
+		ForgetAccounts()
+		rememberLogins(true)
+		if f.has("started") {
+			break
+		}
+		if keychainAsk > 20*time.Second {
+			t.Fatal("the keychain was never asked")
+		}
+		endKeychainRuns(t)
+		f.mode(t, "hang")
 	}
 	if !claudeSignInUnsure() {
 		t.Error("a keychain that got no answer reads as known")
