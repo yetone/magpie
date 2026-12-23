@@ -243,6 +243,18 @@ func CommentsComposerOnly(c Capabilities) bool {
 	return err != nil || cc.ComposerOnly
 }
 
+// CommentsCustomAnchors is whether the version's page declares comments
+// with customAnchors: it places the pins itself, and may stop an agent's
+// run on a thread (stopClaude).
+func CommentsCustomAnchors(c Capabilities) bool {
+	raw, ok := c["comments"]
+	if !ok {
+		return false
+	}
+	cc, err := ParseCommentsConfig(raw)
+	return err == nil && cc.CustomAnchors
+}
+
 // SampleConfig is the sample capability's declaration: {images: true}
 // lets the page send images with its calls; {webSearch: true} or
 // {webSearch: {maxSearches: N}} lets the page ask the model to search the web.

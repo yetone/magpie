@@ -577,7 +577,11 @@ The store and API:
   `comments.customAnchors(handlers)` (`compose`, `open`, `placed`,
   `domAnchor`, `enterMode`, `exitMode`, `openClaude`, `stopClaude`,
   `release`, `areas`) and `comments.ui({change, move?})` (`set`, `focus`,
-  `domAnchor`, `release`), bridged to the viewer shell.
+  `domAnchor`, `release`), bridged to the viewer shell. The shell passes
+  threads on, and `stopClaude`, only when magpie says the version shown
+  declares it (`customAnchors` in the list's answer, `page` on a stop): any
+  page can post what the runtime does. A card the page opens takes no
+  click for its first moment, as its composer does.
 - A page's own token, from a version declaring `comments` in full, may
   ask `can` only; a write with it is `consent_required`. The page's
   create, reply, resolve and delete go to the shell (`comment`), which
@@ -810,10 +814,13 @@ served only in the shell.
 - File arguments (`$file`) are served when the artifact version also
   declares `assets` or `files` (`listTools()` includes `fileArgs: true`,
   and `artifacts_pagemcp.go` resolves `{$file: assetId | {asset} | {path}}`
-  with optional `encoding: "utf8" | "base64" | "dataUrl"`, enforcing
-  `files` viewer consent when referencing project paths); otherwise `$file`
-  rejects `capability_disabled`. The MCP approval dialog also offers
-  "Allow once" alongside "Allow" and "Don't allow". Claude's own
+  with optional `encoding: "utf8" | "base64" | "dataUrl"`); otherwise
+  `$file` rejects `capability_disabled`. A project path needs the viewer's
+  `files` consent: magpie alone decides which input reads one, refuses the
+  call with `files_consent_required` and nothing read, and the shell asks
+  and calls again with `files: true`. The MCP approval dialog also offers
+  "Allow once" alongside "Allow" and "Don't allow": it is for the call that
+  asked, and one that waited on the same question asks again. Claude's own
   artifact-scoped servers (`kind: "artifact"`) are not served yet.
 
 ### Files

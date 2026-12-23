@@ -111,7 +111,9 @@
   var base = C.base || (C.api || "").replace(/[^/]+\/_api$/, "");
   var mode = false, tab = "open", drawer = null, pop = null, hoverBox = null, verBtn = null, verMenu = null, verKey = "";
   var placed = {}, pins = {}, pageFollows = false, pageThere = false;
-  var caReg = null, caPlaced = {}, hotGen = 0, hotPending = null, hotWait = null;
+  // caWant: the page's registration; caOK: the version it is of declares
+  // customAnchors (magpie's word, with the list); caReg: both
+  var caReg = null, caWant = null, caOK = false, caPlaced = {}, hotGen = 0, hotPending = null, hotWait = null;
   var roomSends = {}, roomSendStates = {};
   if (C.theme === "light" || C.theme === "dark") document.documentElement.dataset.theme = C.theme;
   function byId(id) {
@@ -122,7 +124,7 @@
   // is waited for, not called missing
   var loading = null;
   function load() {
-    var p = api("list").then(function (j) {
+    var p = api("list", { version: C.pinned ? C.version : 0 }).then(function (j) {
       threads = j.threads || [];
       versions = Array.isArray(j.versions) ? j.versions : [];
       var top = Math.max(latest, j.version || 0, versions.length ? versions[0].n || 0 : 0);
@@ -132,7 +134,9 @@
       }
       agent = j.agent || { can: "no_session" };
       me = j.me || "";
+      caOK = !!j.customAnchors;
       render();
+      caSettle();
     }, function () {}).then(function () { if (loading === p) loading = null; });
     loading = p;
     return p;
@@ -205,9 +209,9 @@
         drawPins();
         break;
       case "ca-reg":
-        caReg = d.on ? d : null;
-        if (!caReg) { caPlaced = {}; drawPins(); }
-        else { caSendThreads(); if (caReg.ui) caSendUI(); }
+        caWant = d.on ? d : null;
+        caSettle();
+        if (caWant && !caOK && !loading) load();
         break;
       case "ca-placed":
         caPlaced = d.map || {};
@@ -219,7 +223,7 @@
         break;
       case "ca-open": {
         var fRect = frame.getBoundingClientRect();
-        openCard(d.id, d.at ? { x: fRect.left + d.at.x, y: fRect.top + d.at.y } : null);
+        openCard(d.id, d.at ? { x: fRect.left + d.at.x, y: fRect.top + d.at.y } : null, null, true);
         break;
       }
       case "ca-enter":
@@ -229,10 +233,10 @@
         setMode(false);
         break;
       case "ca-claude-open":
-        openCard(d.id);
+        openCard(d.id, null, null, true);
         break;
       case "ca-claude-stop":
-        api("stop", { thread: d.id }).then(load, function () {});
+        api("stop", { thread: d.id, page: true, version: C.pinned ? C.version : 0 }).then(load, function () {});
         break;
       case "ca-ui-set":
         caHandleUISet(d);
@@ -335,7 +339,7 @@
     pageThere = false;
     drawReading("idle");
     if (soundBtn) { soundBtn.remove(); soundBtn = null; }
-    caReg = null;
+    caReg = caWant = null;
     caPlaced = {};
     // the page that asked is gone: so is its dictation
     if (dict) endDict(dict, "hidden");
@@ -381,6 +385,16 @@
   }
 
   // -- customAnchors / comments.ui bridge -------------------------------
+  // the threads' ids, anchors and counts go only to a page whose version
+  // declares customAnchors: any page can post what the runtime does
+  function caSettle() {
+    var reg = caOK ? caWant : null;
+    if (reg === caReg) return;
+    caReg = reg;
+    if (!reg) { caPlaced = {}; drawPins(); return; }
+    caSendThreads();
+    caSendUI();
+  }
   function caSendThreads() {
     if (!caReg) return;
     var list = threads.map(function (th) {
@@ -419,7 +433,7 @@
     if (p.comments && typeof p.comments === "object") {
       Object.keys(p.comments).forEach(function (id) {
         var disp = p.comments[id] && p.comments[id].display;
-        if (disp && disp.type === "card") openCard(id);
+        if (disp && disp.type === "card") openCard(id, null, null, true);
         else if ((disp === null || (disp && disp.type === "pin")) && pop && pop.thread === id) closePop();
       });
     }
@@ -911,13 +925,19 @@
         syncSoundBtn();
         toPage({ type: "tts-sound", drawn: true, on: soundOn });
       });
-      ui.appendChild(soundBtn);
+      // under all the shell draws: the page says where it goes, and a
+      // question or the bar is never covered by it
+      ui.insertBefore(soundBtn, ui.firstChild);
     }
     var f = frame.getBoundingClientRect();
-    soundBtn.style.left = f.left + r.x + "px";
-    soundBtn.style.top = f.top + r.y + "px";
-    soundBtn.style.width = r.w + "px";
-    soundBtn.style.height = r.h + "px";
+    // inside the page, whatever it says
+    var x0 = Math.min(Math.max(+r.x || 0, 0), f.width), y0 = Math.min(Math.max(+r.y || 0, 0), f.height);
+    var x1 = Math.min(Math.max((+r.x || 0) + +r.w, x0), f.width), y1 = Math.min(Math.max((+r.y || 0) + +r.h, y0), f.height);
+    soundBtn.style.left = f.left + x0 + "px";
+    soundBtn.style.top = f.top + y0 + "px";
+    soundBtn.style.width = x1 - x0 + "px";
+    soundBtn.style.height = y1 - y0 + "px";
+    soundBtn.style.display = x1 > x0 && y1 > y0 ? "" : "none";
     soundBtn.classList.toggle("light", r.tone === "light");
     soundBtn.classList.toggle("dark", r.tone === "dark");
     syncSoundBtn();
@@ -1219,7 +1239,9 @@
   // "dismissed" when closed unanswered or another question is open
   function askMCP(list, opts) {
     var names = list.map(function (m) { return m.server; }).join(", ");
-    if (mAsk) return mAsk.names === names ? mAsk.p : Promise.resolve("dismissed");
+    // a call that joins an open question takes its Allow or Don't allow;
+    // Allow once was for the call that asked, so this one asks itself
+    if (mAsk) return mAsk.names === names ? mAsk.p.then(function (a) { return a === "once" ? askMCP(list, opts) : a; }) : Promise.resolve("dismissed");
     if (saving || dAsk || fAsk || cAsk || perms) return Promise.resolve("dismissed");
     var tools = [];
     list.forEach(function (m) { (m.tools || []).forEach(function (n) { if (tools.indexOf(n) < 0) tools.push(n); }); });
@@ -1261,13 +1283,6 @@
     node.getBoundingClientRect();
     node.classList.add("in");
     return mine.p;
-  }
-  function mcpUsesFilePath(v, depth) {
-    if (!v || typeof v !== "object" || depth > 40) return false;
-    if (Array.isArray(v)) return v.some(function (x) { return mcpUsesFilePath(x, depth + 1); });
-    var ks = Object.keys(v);
-    if (ks.length === 1 && ks[0] === "$file" && v.$file && typeof v.$file === "object" && typeof v.$file.path === "string" && v.$file.path) return true;
-    return ks.some(function (k) { return mcpUsesFilePath(v[k], depth + 1); });
   }
   // permissions.request: one question for every server named that is
   // connected and not asked about yet
@@ -1314,16 +1329,22 @@
     ready.then(function (a) {
       if (a !== "granted" && a !== "once") return done(a);
       if (ac.signal.aborted) return done(mErr("cancelled", "the call was cancelled", { server: server }));
-      var needFiles = d.op === "call" && mcpUsesFilePath(d.input, 0);
-      (needFiles ? filesReady() : Promise.resolve(null)).then(function (fno) {
-        if (fno) return done(mErr("not_in_manifest", (fno.error && fno.error.message) || "the viewer didn't allow reading project files", { server: server }));
-        if (ac.signal.aborted) return done(mErr("cancelled", "the call was cancelled", { server: server }));
-        var b = { op: d.op, server: server, tool: d.tool };
-        if (d.op === "call") {
-          b.input = d.input;
-          b.watch = !!d.watch;
-        }
-        mcpFetch(b, ac.signal).then(done);
+      var b = { op: d.op, server: server, tool: d.tool };
+      if (d.op === "call") {
+        b.input = d.input;
+        b.watch = !!d.watch;
+        b.files = fGrantOf() === "granted";
+      }
+      mcpFetch(b, ac.signal).then(function (j) {
+        // magpie found a project file in the input ({$file: {path}}) the
+        // viewer hasn't allowed, and ran nothing: ask, then call again
+        if (b.files || !j.error || j.error.code !== "files_consent_required") return done(j);
+        filesReady().then(function (fno) {
+          if (fno) return done(mErr("not_in_manifest", (fno.error && fno.error.message) || "the viewer didn't allow reading project files", { server: server }));
+          if (ac.signal.aborted) return done(mErr("cancelled", "the call was cancelled", { server: server }));
+          b.files = true;
+          mcpFetch(b, ac.signal).then(done);
+        });
       });
     });
   }
@@ -1612,7 +1633,9 @@
 
   // a thread's card
   // prefill: the page's sendToClaude into the thread {text, sent(j), onClose}
-  function openCard(id, at, prefill) {
+  // byPage: the page opened it, where it chose, so no click or key meant
+  // for the page lands on Resolve, Delete, Try again or a send
+  function openCard(id, at, prefill, byPage) {
     var th = byId(id);
     if (!th) return;
     if (pop && pop.thread === id) { closePop(); return; }
@@ -1758,8 +1781,8 @@
     else if (th.anchor && th.anchor.path) toPage({ type: "reveal", path: th.anchor.path });
     if (caReg && caReg.ui) caSendUI();
     c.ta.focus();
-    if (prefill) {
-      c.set(prefill.text);
+    if (prefill) c.set(prefill.text);
+    if (prefill || byPage) {
       c.hold();
       holdClicks(node);
     }

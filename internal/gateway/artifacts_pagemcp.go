@@ -149,6 +149,9 @@ func (s *Server) artifactMCP(w http.ResponseWriter, r *http.Request) {
 		Tool    string          `json:"tool"`
 		Input   json.RawMessage `json:"input"`
 		Watch   bool            `json:"watch"`
+		// Files: the viewer allowed this page to read the project files,
+		// said by the shell, never by the page
+		Files bool `json:"files"`
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, artifactMCPInput+64<<10))
 	if err != nil || len(body) > artifactMCPInput+32<<10 || json.Unmarshal(body, &c) != nil {
@@ -281,10 +284,10 @@ func (s *Server) artifactMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if bytes.Contains(input, []byte(`"$file"`)) {
-		resolved, code, msg := resolveMCPFileArgs(a, v, input)
+		resolved, code, msg := resolveMCPFileArgs(a, v, input, c.Files)
 		if code != "" {
 			status := http.StatusBadRequest
-			if code == "capability_disabled" {
+			if code == "capability_disabled" || code == mcpFilesConsent {
 				status = http.StatusForbidden
 			}
 			artifactMCPError(w, status, code, c.Server, msg, nil)
@@ -377,10 +380,18 @@ func (s *Server) pageTools(ctx context.Context, man *artifact.MCPConfig, ss []Hu
 
 const mcpFileArgMaxBytes = 10 << 20
 
+// mcpFilesConsent is the refusal of a call that reads a project file the
+// viewer hasn't allowed: the shell (shell.js, mcpOp) asks, and calls again.
+const mcpFilesConsent = "files_consent_required"
+
 // resolveMCPFileArgs walks an MCP tool input JSON object and replaces any
 // {"$file": ...} markers with the resolved content of an artifact asset or
-// project file (when the artifact version declares assets or files).
-func resolveMCPFileArgs(a *artifact.Artifact, v *artifact.Version, raw json.RawMessage) (json.RawMessage, string, string) {
+// project file (when the artifact version declares assets or files). A
+// project file is read only when allowed, the viewer's answer to the files
+// question: without it the call is refused with mcpFilesConsent, nothing
+// read, and the shell asks. This walk is the only judge of what reads a
+// file: a second one in the shell saw other values than JSON gives here.
+func resolveMCPFileArgs(a *artifact.Artifact, v *artifact.Version, raw json.RawMessage, allowed bool) (json.RawMessage, string, string) {
 	var parsed any
 	if err := json.Unmarshal(raw, &parsed); err != nil {
 		return nil, "bad_request", "a tool's input isn't valid JSON"
@@ -408,7 +419,7 @@ func resolveMCPFileArgs(a *artifact.Artifact, v *artifact.Version, raw json.RawM
 					if !hasAssets && !hasFiles {
 						return nil, "capability_disabled", "file arguments need assets or files declared on this artifact"
 					}
-					return loadMCPFileArg(a, v, hasAssets, hasFiles, fv)
+					return loadMCPFileArg(a, v, hasAssets, hasFiles, allowed, fv)
 				}
 			}
 			for k, val := range x {
@@ -433,7 +444,7 @@ func resolveMCPFileArgs(a *artifact.Artifact, v *artifact.Version, raw json.RawM
 	return b, "", ""
 }
 
-func loadMCPFileArg(a *artifact.Artifact, v *artifact.Version, hasAssets, hasFiles bool, fv any) (any, string, string) {
+func loadMCPFileArg(a *artifact.Artifact, v *artifact.Version, hasAssets, hasFiles, allowed bool, fv any) (any, string, string) {
 	var assetID, relPath, encoding string
 	switch f := fv.(type) {
 	case string:
@@ -482,6 +493,9 @@ func loadMCPFileArg(a *artifact.Artifact, v *artifact.Version, hasAssets, hasFil
 		if !hasFiles {
 			return nil, "capability_disabled", "project file $file arguments require the files capability"
 		}
+		if !allowed {
+			return nil, mcpFilesConsent, "the viewer hasn't allowed this page to read the project files"
+		}
 		clean, ok := filesPath(relPath)
 		if !ok || clean == "." || filesInGit(v.FilesDir, clean) {
 			return nil, "bad_request", "invalid project file path in $file"
@@ -491,15 +505,20 @@ func loadMCPFileArg(a *artifact.Artifact, v *artifact.Version, hasAssets, hasFil
 			return nil, "bad_request", "the project folder isn't available"
 		}
 		defer root.Close()
+		// a pipe or a device is refused before it is opened: opening a
+		// pipe waits for its writer
+		fi, err := root.Stat(filepath.FromSlash(clean))
+		if err != nil {
+			return nil, "bad_request", "no such project file: " + relPath
+		}
+		if !fi.Mode().IsRegular() {
+			return nil, "bad_request", "project path isn't a regular file: " + relPath
+		}
 		f, err := root.Open(filepath.FromSlash(clean))
 		if err != nil {
 			return nil, "bad_request", "no such project file: " + relPath
 		}
 		defer f.Close()
-		fi, err := f.Stat()
-		if err != nil || !fi.Mode().IsRegular() {
-			return nil, "bad_request", "project path isn't a regular file: " + relPath
-		}
 		if fi.Size() > mcpFileArgMaxBytes {
 			return nil, "bad_request", fmt.Sprintf("project file is over %d MiB", mcpFileArgMaxBytes>>20)
 		}

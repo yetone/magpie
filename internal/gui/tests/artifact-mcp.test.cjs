@@ -85,13 +85,15 @@ async function fakeMagpie(t, lang, caps) {
       req.on("close", () => streams.delete(res));
       return;
     }
-    if (req.method === "POST" && (url.pathname === "/a/x/_api/comments" || url.pathname === "/a/x/_api/mcp")) {
+    if (req.method === "POST" && ["/a/x/_api/comments", "/a/x/_api/mcp", "/a/x/_api/files"].includes(url.pathname)) {
       const chunks = [];
       req.on("data", (c) => chunks.push(c));
       req.on("end", async () => {
         const json = (code, v) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(JSON.stringify(v)); };
         if (url.pathname.endsWith("/comments")) return json(200, { threads: [], version: 1, agent: { can: "no_session" }, me: "u_0123456789abcdef01234567" });
         const b = JSON.parse(Buffer.concat(chunks).toString());
+        // the folder the files question names
+        if (url.pathname.endsWith("/files")) return json(200, { name: "proj", folder: "/work/proj" });
         if (b.op === "list") {
           if (site.off) return json(200, { manifest: MANIFEST.servers, servers: [], off: site.off });
           return json(200, { manifest: MANIFEST.servers, servers: [{ server: "github", kind: "connector", authStatus: "connected", tools: [
@@ -100,7 +102,9 @@ async function fakeMagpie(t, lang, caps) {
           ] }] });
         }
         if (b.op === "describe") return json(200, { name: b.tool, description: "Lists issues.", inputSchema: { type: "object", properties: { q: { type: "string" } } } });
-        calls.push({ token: b.t, version: b.version, server: b.server, tool: b.tool, input: b.input, watch: b.watch });
+        calls.push({ token: b.t, version: b.version, server: b.server, tool: b.tool, input: b.input, watch: b.watch, files: b.files });
+        // a project file, wherever the input holds it, needs the files consent
+        if (/"\$file":\{"path":/.test(JSON.stringify(b.input || {})) && !b.files) return json(403, { error: { code: "files_consent_required", message: "not allowed yet", server: b.server } });
         if (b.server === "Linear") return json(404, { error: { code: "server_not_connected", message: "no Linear here", server: "Linear" } });
         if (site.hold) await site.hold;
         if (site.fail) return json(site.fail[0], { error: Object.assign({ message: "magpie says " + site.fail[1], server: b.server }, site.fail[2] || {}, { code: site.fail[1] }) });
@@ -156,6 +160,53 @@ const watch = (frame, name, server, tool, input, o) => frame.evaluate(([n, s, tl
 const events = (frame, name, n) => frame.waitForFunction(([name, n]) => window.events[name].length >= n && window.events[name], [name, n], { timeout: 15000 }).then((h) => h.jsonValue());
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`Allow once runs the call that asked, and one that waited with it asks again (${engine})`, async (t) => {
+    const { page, frame, errors, site } = await open(t, engine);
+    await frame.evaluate(() => {
+      window.got = {};
+      for (const q of ["one", "two", "three"]) window.ans(m.callTool("github", "list_issues", { q }, { cache: false })).then((r) => { window.got[q] = r; });
+    });
+    await allow(page, "Allow once");
+    await frame.waitForFunction(() => Object.keys(window.got).length === 1);
+    // the second question is open, for the calls that waited: none ran
+    await ask(page).waitFor();
+    assert.deepEqual(site.calls.map((c) => c.input.q), ["one"], "one Allow once, one call");
+    await allow(page, "Allow once");
+    await frame.waitForFunction(() => Object.keys(window.got).length === 2);
+    assert.equal(site.calls.length, 2);
+    await allow(page, "Don't allow");
+    await frame.waitForFunction(() => Object.keys(window.got).length === 3);
+    assert.equal(site.calls.length, 2, "the last was not allowed");
+    assert.deepEqual((await frame.evaluate(() => Object.values(window.got).map((r) => r.code || "ok"))).sort(), ["not_in_manifest", "ok", "ok"]);
+    assert.deepEqual(errors, []);
+  });
+
+  test(`a project file in a tool's input is asked about, whatever shape the page gives it (${engine})`, async (t) => {
+    const { page, frame, errors, site } = await open(t, engine, { grant: "granted", caps: { mcp: MANIFEST, files: { project: "." } } });
+    // each reaches magpie as {"$file":{"path":"note.txt"}}
+    const shapes = {
+      plain: () => ({ $file: { path: "note.txt" } }),
+      undef: () => ({ $file: { path: "note.txt" }, y: undefined }),
+      deep: () => { let v = { $file: { path: "note.txt" } }; for (let i = 0; i < 45; i++) v = { in: v }; return v; },
+    };
+    for (const [name, make] of Object.entries(shapes)) {
+      await frame.evaluate((src) => { window.res = undefined; window.ans(m.callTool("github", "list_issues", { doc: (0, eval)("(" + src + ")")() }, { cache: false })).then((r) => { window.res = r; }); }, make.toString());
+      await ask(page).waitFor();
+      assert.ok(site.calls.every((c) => !c.files), name + ": magpie isn't told the viewer allowed it");
+      await allow(page);
+      assert.ok((await result(frame)).ok, name);
+      assert.equal(site.calls.at(-1).files, true, name + ": called again once allowed");
+      await page.evaluate(() => localStorage.removeItem("magpie.artifact.x.files"));
+      site.calls.length = 0;
+    }
+    // a no: nothing is called again
+    await frame.evaluate(() => { window.res = undefined; window.ans(m.callTool("github", "list_issues", { doc: { $file: { path: "note.txt" } } }, { cache: false })).then((r) => { window.res = r; }); });
+    await allow(page, "Don't allow");
+    assert.equal((await result(frame)).code, "not_in_manifest");
+    assert.deepEqual(site.calls.map((c) => c.files), [false]);
+    assert.deepEqual(errors, []);
+  });
+
   test(`a page runs a tool, the server asked about once (${engine})`, async (t) => {
     const { page, frame, errors, site } = await open(t, engine);
     const out = await frame.evaluate(() => window.out);
@@ -175,7 +226,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await allow(page);
     const r = await result(frame);
     assert.deepEqual(r.ok.payload, { n: 1, q: "open" });
-    assert.deepEqual(site.calls, [{ token: "stok", version: 0, server: "github", tool: "list_issues", input: { q: "open" }, watch: false }]);
+    assert.deepEqual(site.calls, [{ token: "stok", version: 0, server: "github", tool: "list_issues", input: { q: "open" }, watch: false, files: false }]);
     assert.equal(await page.evaluate(() => localStorage.getItem("magpie.artifact.x.mcp:github")), "granted");
     assert.deepEqual(await frame.evaluate(() => p.state()), { mcp: "prompt", "mcp:github": "granted", "mcp:Linear": "prompt" });
 

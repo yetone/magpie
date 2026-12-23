@@ -222,7 +222,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         if (url.pathname === "/a/c/_api/comments") {
           const author = "u_0123456789abcdef01234567";
           const agent = { id: "claude", name: "Claude Code", can: "available" };
-          if (b.op === "list") return ok({ threads, version: 1, agent, me: author });
+          if (b.op === "list") return ok({ threads, version: 1, agent, me: author, customAnchors: true });
           if (b.op === "create") {
             const th = { id: "t" + ++n, anchor: b.anchor, label: b.label, version: 1, author, created: now(), comments: [{ id: "c" + ++n, author, text: b.text, images: b.images, at: now(), sent: !!b.send }] };
             if (b.send) th.run = { agent: "claude", state: "working", at: now() };

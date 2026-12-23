@@ -162,7 +162,7 @@ async function fakeMagpie(t, lang, sendTo) {
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   return {
     base: `http://127.0.0.1:${server.address().port}`,
-    threads, calls, dests, slow,
+    threads, calls, dests, slow, tell,
     // the agent's answer, as artifacts_send posts it
     finish(id, text) {
       const th = find(id);
@@ -490,6 +490,28 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.waitForFunction(() => !document.querySelector(".pop.in textarea"));
     await first();
 
+    // a thread's card the page opens, wherever it says: Resolve, Delete,
+    // Stop and Try again wait too
+    const wrote = () => site.calls.filter((c) => /^(resolve|delete|send|stop)$/.test(c.c.op)).length;
+    const acted = wrote();
+    await page.evaluate(() => {
+      new MutationObserver((ms, o) => {
+        for (const m of ms) for (const n of m.addedNodes) {
+          if (n.nodeType !== 1 || !n.classList.contains("pop") || !n.querySelector(".msgs")) continue;
+          o.disconnect();
+          for (let i = 0; i < 2; i++) for (const b of [...n.querySelectorAll(".head button, .run button")]) if (!/Close/.test(b.getAttribute("aria-label") || b.title || "")) b.click();
+        }
+      }).observe(document.getElementById("ui"), { childList: true });
+    });
+    await frame.evaluate((id) => { parent.postMessage({ magpie: "artifact-shell", type: "ca-open", id, at: { x: 200, y: 200 } }, "*"); }, id);
+    await page.locator(".pop.in .msgs").waitFor();
+    await page.waitForTimeout(450);
+    assert.equal(wrote(), acted, "a click in the first moment did nothing to the thread");
+    assert.equal(await page.locator(".pop.in .icon.danger").count(), 0, "and didn't arm Delete");
+    await pop(page).getByRole("button", { name: "Close" }).click();
+    await page.waitForFunction(() => !document.querySelector(".pop.in textarea"));
+    await first();
+
     // Permissions, opened by the page: its choices wait, as a question's do
     await frame.evaluate(() => {
       const b = document.createElement("button");
@@ -505,6 +527,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(await frame.evaluate(() => claude.use("permissions").then((p) => p.state("comments"))), "prompt", "the click in the first moment allowed nothing");
     await panel.getByRole("button", { name: "Allow", exact: true }).click();
     assert.equal(await frame.evaluate(() => claude.use("permissions").then((p) => p.state("comments"))), "granted");
+    assert.deepEqual(errors, []);
+  });
+
+  test(`a page that doesn't declare customAnchors hears of no thread (${engine})`, async (t) => {
+    const { site, page, frame, errors } = await open(t, engine);
+    site.threads.push({ id: "t900", anchor: { name: "secret-node" }, label: "", version: 1, author: "u_0123456789abcdef01234567", created: new Date().toISOString(), comments: [{ id: "c900", author: "u_0123456789abcdef01234567", text: "Private", at: new Date().toISOString() }] });
+    await page.reload();
+    const f = await (await page.waitForSelector("#page")).contentFrame();
+    await f.waitForFunction(() => window.out && window.out.ready, null, { timeout: 15000 });
+    await f.evaluate(() => {
+      window.heard = [];
+      addEventListener("message", (e) => { if (e.data && /^ca-(threads|ui|claude)$/.test(e.data.type)) window.heard.push(e.data); });
+      for (const m of [{ type: "ca-reg", on: true, claude: true, pinsOutsideMode: true }, { type: "ca-reg", on: true, ui: true }]) parent.postMessage({ magpie: "artifact-shell", ...m }, "*");
+    });
+    // two lists later, the shell has heard the page and magpie's answer
+    const lists = () => site.calls.filter((c) => c.c.op === "list").length;
+    const n = lists();
+    for (let i = 0; i < 100 && lists() < n + 2; i++) { site.tell(); await page.waitForTimeout(50); }
+    assert.ok(lists() >= n + 2);
+    await page.waitForTimeout(200);
+    assert.deepEqual(await f.evaluate(() => window.heard), []);
     assert.deepEqual(errors, []);
   });
 

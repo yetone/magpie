@@ -372,6 +372,12 @@ func filesOpen(w http.ResponseWriter, root *os.Root, p, given string) (*os.File,
 		artifactFilesError(w, http.StatusBadRequest, "bad_request", "read takes a file's path", nil)
 		return nil, nil, false
 	}
+	// a pipe or a device is refused before it is opened: opening a pipe
+	// waits for its writer
+	if fi, err := root.Stat(filepath.FromSlash(p)); err != nil || !fi.Mode().IsRegular() && !fi.IsDir() {
+		artifactFilesError(w, http.StatusNotFound, "not_found", "no file at "+given, nil)
+		return nil, nil, false
+	}
 	f, err := root.Open(filepath.FromSlash(p))
 	if err != nil {
 		artifactFilesError(w, http.StatusNotFound, "not_found", "no file at "+given, nil)

@@ -195,6 +195,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.deepEqual(errors, []);
   });
 
+  test(`the page's sound button stays in the page and under what the shell draws (${engine})`, async (t) => {
+    const { page, frame } = await open(t, engine);
+    await start(frame, "long one");
+    await bar(page).waitFor();
+    const draw = (rect) => frame.evaluate((rect) => { parent.postMessage({ magpie: "artifact-shell", type: "tts-sound-button", req: 900, rect }, "*"); }, rect);
+    await draw({ x: -500, y: -500, w: 9000, h: 9000, tone: "dark" });
+    await page.locator(".soundbtn").waitFor({ state: "attached" });
+    const at = await page.evaluate(() => {
+      const s = document.querySelector(".soundbtn").getBoundingClientRect(), f = document.getElementById("page").getBoundingClientRect();
+      const b = document.querySelector(".reading button").getBoundingClientRect();
+      const top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+      return { inside: s.left >= f.left - 1 && s.top >= f.top - 1 && s.right <= f.right + 1 && s.bottom <= f.bottom + 1, bar: !!top.closest(".reading") };
+    });
+    assert.deepEqual(at, { inside: true, bar: true });
+    // no size, or one that isn't a number: nothing to click
+    for (const rect of [{ x: 10, y: 10, w: "junk", h: 40 }, { x: 99999, y: 10, w: 40, h: 40 }]) {
+      await draw(rect);
+      await page.waitForFunction(() => { const s = document.querySelector(".soundbtn"); return !s || s.getBoundingClientRect().width === 0; });
+    }
+  });
+
   test(`the viewer stops it, from the bar or with Escape (${engine})`, async (t) => {
     const { page, frame } = await open(t, engine);
     await start(frame, "long one");

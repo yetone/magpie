@@ -226,7 +226,7 @@ func TestArtifactMCPFileArgs(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, _, e = pageMCPCall(h, id, map[string]any{
-		"t": tok, "op": "call", "server": "github", "tool": "upload",
+		"t": tok, "op": "call", "server": "github", "tool": "upload", "files": true,
 		"input": map[string]any{
 			"a": map[string]any{"$file": asset.ID},
 			"b": map[string]any{"$file": map[string]any{"asset": asset.ID, "encoding": "base64"}},
@@ -252,7 +252,7 @@ func TestArtifactMCPFileArgs(t *testing.T) {
 	// .git and traversal are refused
 	for _, badPath := range []string{".git/HEAD", "../escape.txt"} {
 		code, _, e = pageMCPCall(h, id, map[string]any{
-			"t": tok, "op": "call", "server": "github", "tool": "upload",
+			"t": tok, "op": "call", "server": "github", "tool": "upload", "files": true,
 			"input": map[string]any{"c": map[string]any{"$file": map[string]any{"path": badPath}}},
 		})
 		if code != 400 || e == nil || e["code"] != "bad_request" {
@@ -275,5 +275,92 @@ func TestArtifactThemeInShellAndRuntime(t *testing.T) {
 	pageBody := pageGet(h, ArtifactPagePath+id+"/", "Sec-Fetch-Dest", "iframe").Body.String()
 	if !strings.Contains(pageBody, `"theme":"dark"`) || !strings.Contains(pageBody, `"contract":"0.2.110"`) {
 		t.Fatalf("runtime missing theme/contract: %.800s", pageBody)
+	}
+}
+
+// A project file in a tool's input is read only once the viewer allowed the
+// page to read the files, however deep the input holds it: without the
+// shell's word nothing is read, no tool runs, and the shell is told to ask.
+func TestArtifactMCPFileArgsNeedTheFilesConsent(t *testing.T) {
+	h := artifacts(t)
+	proj := t.TempDir()
+	os.WriteFile(filepath.Join(proj, "note.txt"), []byte("hello from disk"), 0o600)
+	f := &fakeHub{
+		on:      true,
+		servers: map[string][]HubServer{"": {{Name: "github"}}},
+		tools:   map[string][]HubTool{"": {{Server: "github", Tool: "upload", Spec: hubSpec("upload")}}},
+	}
+	withHub(t, f)
+	id := publishFor(t, h, map[string]any{
+		"assets": map[string]any{},
+		"files":  map[string]any{"project": proj},
+		"mcp":    map[string]any{"servers": []any{map[string]any{"server": "github", "tools": []string{"upload"}}}},
+	})
+	tok := shellTokenOf(t, h, id)
+	asset, err := artifact.UploadAsset(id, []byte("hello asset"), "text/plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nested := func(depth int) map[string]any {
+		in := map[string]any{"$file": map[string]any{"path": "note.txt"}}
+		for range depth {
+			in = map[string]any{"in": in}
+		}
+		return in
+	}
+	for _, depth := range []int{1, 39, 45, 60} {
+		code, _, e := pageMCPCall(h, id, map[string]any{"t": tok, "op": "call", "server": "github", "tool": "upload", "input": nested(depth)})
+		if code != 403 || e == nil || e["code"] != "files_consent_required" {
+			t.Errorf("a project file %d deep, not allowed: %d %v", depth, code, e)
+		}
+	}
+	if ran := f.ran(); len(ran) != 0 {
+		t.Fatalf("a tool ran without the viewer's files consent: %v", ran)
+	}
+	// an asset is the page's own: no question
+	if code, _, e := pageMCPCall(h, id, map[string]any{"t": tok, "op": "call", "server": "github", "tool": "upload", "input": map[string]any{"a": map[string]any{"$file": asset.ID}}}); code != 200 || e != nil {
+		t.Fatalf("an asset: %d %v", code, e)
+	}
+	if code, _, e := pageMCPCall(h, id, map[string]any{"t": tok, "op": "call", "server": "github", "tool": "upload", "files": true, "input": nested(45)}); code != 200 || e != nil {
+		t.Fatalf("allowed: %d %v", code, e)
+	}
+	if ran := f.ran(); len(ran) != 2 || !strings.Contains(ran[1], "hello from disk") {
+		t.Fatalf("allowed, the tool heard %v", ran)
+	}
+}
+
+// A page stops an agent's run, and hears which threads there are, only
+// when its version declares customAnchors; the viewer's own Stop always
+// works.
+func TestArtifactPageStopNeedsCustomAnchors(t *testing.T) {
+	noAgents(t)
+	h := artifacts(t)
+	for _, c := range []struct {
+		decl map[string]any
+		want bool
+	}{{map[string]any{}, false}, {map[string]any{"customAnchors": true}, true}} {
+		id := publishFor(t, h, map[string]any{"comments": c.decl})
+		tok := shellTokenOf(t, h, id)
+		code, out := commentCall(h, id, map[string]any{"t": tok, "op": "create", "text": "Look here"})
+		if code != 200 {
+			t.Fatalf("create: %d %v", code, out)
+		}
+		tid := out["threadId"].(string)
+		if code, out = commentCall(h, id, map[string]any{"t": tok, "op": "list"}); code != 200 || out["customAnchors"] != c.want {
+			t.Errorf("%v: the list says customAnchors=%v", c.decl, out["customAnchors"])
+		}
+		// queued, so a stop takes it out
+		sends.Lock()
+		sends.queue[id] = []sendJob{{thread: tid}}
+		sends.Unlock()
+		t.Cleanup(func() { sends.Lock(); delete(sends.queue, id); sends.Unlock() })
+		queued := func() int { sends.Lock(); defer sends.Unlock(); return len(sends.queue[id]) }
+		code, out = commentCall(h, id, map[string]any{"t": tok, "op": "stop", "thread": tid, "page": true})
+		if stopped := code == 200 && queued() == 0; stopped != c.want {
+			t.Errorf("%v: the page's stop: %d %v, %d queued", c.decl, code, out, queued())
+		}
+		if code, out = commentCall(h, id, map[string]any{"t": tok, "op": "stop", "thread": tid}); code != 200 || queued() != 0 {
+			t.Errorf("%v: the viewer's stop: %d %v, %d queued", c.decl, code, out, queued())
+		}
 	}
 }

@@ -39,6 +39,9 @@ type artifactCommentCall struct {
 	// (commentAgentInfo's Agents), else commentSendAgent's
 	Send  bool   `json:"send"`
 	Agent string `json:"agent"`
+	// Page: the shell passes on what the page asked (stopClaude), which
+	// only a version declaring customAnchors may
+	Page bool `json:"page"`
 	// Version is the version the comment was made on
 	Version int `json:"version"`
 }
@@ -51,6 +54,13 @@ var commentPageOps = []string{"can"}
 
 // commentWrites are the calls that write as the viewer.
 var commentWrites = []string{"create", "reply", "resolve", "delete"}
+
+// pageAnchors is whether the artifact's version n declares customAnchors:
+// its page may hear which threads there are and stop an agent's run.
+func pageAnchors(a *artifact.Artifact, n int) bool {
+	v := a.Version(n)
+	return v != nil && artifact.CommentsCustomAnchors(v.Capabilities)
+}
 
 func (s *Server) artifactComments(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
@@ -125,7 +135,7 @@ func (s *Server) artifactComments(w http.ResponseWriter, r *http.Request) {
 			if ts == nil {
 				ts = []artifact.Thread{}
 			}
-			out = map[string]any{"threads": ts, "version": a.Latest().N, "versions": shellVersions(a), "agent": s.commentAgent(a), "me": who.ID}
+			out = map[string]any{"threads": ts, "version": a.Latest().N, "versions": shellVersions(a), "agent": s.commentAgent(a), "me": who.ID, "customAnchors": pageAnchors(a, c.Version)}
 		}
 	case "can":
 		out = map[string]any{"can": s.commentAgent(a).Can}
@@ -178,6 +188,12 @@ func (s *Server) artifactComments(w http.ResponseWriter, r *http.Request) {
 			err = s.sendThread(a, c.Thread, ag)
 		}
 	case "stop":
+		if c.Page {
+			if !pageAnchors(a, c.Version) {
+				err = &artifact.CommentError{Code: "not_granted", Message: "this version of the page doesn't declare {comments: {customAnchors: true}}"}
+				break
+			}
+		}
 		err = s.stopThread(id, c.Thread)
 	case "resolve":
 		err = artifact.Resolve(id, c.Thread, c.Resolved)
