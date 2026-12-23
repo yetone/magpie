@@ -1711,13 +1711,18 @@ usemagpie.ai, so its visitors use it together
     `SHARE_SAMPLE_KEY` are configured.
   - Work › Artifacts includes a full "Manage access…" dialog (`DecideShareRequest`,
     `RevokeShareInviteLink`) in all 6 languages.
-- **`endpoints` In-Process `moejs` Sandbox (`env.json`) & `server` OT / Sub-modules
-  (`internal/artifact/endpoints.go`, `endpoints_env.go`, `server_sync.go`, `runtime.js`,
+- **`endpoints` In-Process `moejs` Sandbox (`eventloop` + `webapi` + `env.json`) & `server` OT / Sub-modules
+  (`internal/artifact/endpoints.go`, `endpoints_webapi.go`, `endpoints_env.go`, `server_sync.go`, `runtime.js`,
   `site/live.js`)**:
   - `_endpoints.js` and `run_script` execute strictly inside Magpie's
-    in-process `moejs` engine (no host Node/Bun runtime or module imports),
-    exposing `db` access and per-artifact secrets `ctx.env`
-    (`<artifact>/env.json` mode `0600`, managed via `list_env`/`set_env`/`delete_env`).
+    in-process `moejs` engine (`moejs/eventloop` + `moejs/webapi`, zero host
+    Node/Bun runtime or module imports), exposing `db`, per-artifact secrets
+    `ctx.env` (`<artifact>/env.json` mode `0600`), timers (`setTimeout`/`setInterval`),
+    Web Crypto (`crypto.randomUUID`/`getRandomValues`/`subtle.digest` & HMAC
+    `sign`/`verify`), `URL`/`URLSearchParams`/`TextEncoder`/`TextDecoder`/`atob`/`btoa`,
+    and SSRF-safe `fetch` restricted strictly to declared `capabilities.network.origins`
+    and verified public IPs (blocking loopback/private/link-local/CGNAT and
+    cross-origin redirects).
   - `server` supports `baseSeq` Operational Transformation for concurrent text
     splices (local + Cloudflare ShareLive), plus `server.lazy`, `server.digest`,
     `server.capture`, and `server.follow`. Shared `rt/endpoints` adds query

@@ -50,6 +50,7 @@ var keyModelRoutes = map[string]bool{
 	"POST " + ArtifactPagePath + "{ref}/_api/sample":    true,
 	"POST " + ArtifactPagePath + "{ref}/_api/session":   true,
 	"POST " + ArtifactPagePath + "{ref}/_api/call":      true,
+	"GET " + ArtifactPagePath + "{ref}/_api/call/ws":    true,
 
 	"POST /v1/chat/completions": true, "POST /chat/completions": true,
 	"POST /v1/responses": true, "POST /responses": true, "GET /v1/responses": true, "GET /responses": true,

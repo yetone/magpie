@@ -226,7 +226,7 @@ Declare {"session": {}}.
   await chat.send("Summarize the board")
   await chat.stop()
 Codes: invalid_request, rate_limited, unavailable, upstream_error.`},
-	{"endpoints", `endpoints: custom OpenAPI HTTP endpoints backed by a sandboxed JS handler (_endpoints.js or entry) running in-process in moejs (no host/Node module access) with db access and per-artifact secret ctx.env.
+	{"endpoints", `endpoints: custom OpenAPI HTTP endpoints backed by a sandboxed JS handler (_endpoints.js or entry) running in-process in moejs (zero host/Node module access) with eventloop timers, Web Crypto (randomUUID/getRandomValues/subtle SHA & HMAC), TextEncoder/TextDecoder, URL, db access, per-artifact secret ctx.env, and SSRF-safe fetch strictly scoped to capabilities.network.origins.
 Declare {"endpoints": {"openapi": "3.1.0", "paths": {"/items": {"get": {}, "post": {}}}}}.
   const ep = await claude.use("endpoints")
   const spec = await ep.openapi()
