@@ -160,3 +160,98 @@ func TestHandoverLetsArtifactRunsFinish(t *testing.T) {
 		t.Errorf("the thread's run is %+v, with %d comments, want done, with its answer", th.Run, len(th.Comments))
 	}
 }
+
+// lookOften has a run see soon that what it is for is gone.
+func lookOften(t *testing.T) {
+	was := goneLook
+	goneLook = 5 * time.Millisecond
+	t.Cleanup(func() { endPageWork(t); goneLook = was })
+}
+
+// Deleting a page, or the thread, ends the agent at work on it, whatever
+// deleted it; what else is written in the page's threads doesn't, and the
+// agent at work on another page goes on.
+func TestDeletedEndsArtifactRuns(t *testing.T) {
+	for name, del := range map[string]func(t *testing.T, h http.Handler, a *artifact.Artifact, tid string){
+		"the page, by an agent's tool": func(t *testing.T, h http.Handler, a *artifact.Artifact, _ string) {
+			if said, isErr := artifactsCall(t, h, "delete_artifact", map[string]any{"id": a.ID}); isErr {
+				t.Fatal(said)
+			}
+		},
+		"the page, by another magpie": func(t *testing.T, _ http.Handler, a *artifact.Artifact, _ string) {
+			if err := artifact.Delete(a.ID); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"the thread, by an agent's tool": func(t *testing.T, h http.Handler, a *artifact.Artifact, tid string) {
+			if said, isErr := artifactsCall(t, h, "artifact_comments", map[string]any{"id": a.ID, "action": "delete", "thread_id": tid}); isErr {
+				t.Fatal(said)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := artifacts(t)
+			lookOften(t)
+			release := make(chan struct{})
+			b, _, btid := sentThread(t, h, func(ctx context.Context) ([]byte, []byte, error) {
+				select {
+				case <-release:
+					return madeBigger(ctx)
+				case <-ctx.Done():
+					return nil, nil, ctx.Err()
+				}
+			})
+			ended := make(chan struct{})
+			a, _, tid := sentThread(t, h, func(ctx context.Context) ([]byte, []byte, error) {
+				defer close(ended)
+				return untilStopped(ctx)
+			})
+			if _, err := artifact.Reply(a.ID, tid, "viewer", "", "and blue", false); err != nil {
+				t.Fatal(err)
+			}
+			other, err := artifact.StartThread(a.ID, artifact.NewThread{Version: 1, Author: "viewer", Text: "x"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := artifact.DeleteThread(a.ID, other.ID); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-ended:
+				t.Fatal("its agent was stopped with its thread still there")
+			case <-time.After(20 * goneLook):
+			}
+			del(t, h, a, tid)
+			select {
+			case <-ended:
+			case <-time.After(30 * time.Second):
+				t.Fatal("its agent is still at work")
+			}
+			time.Sleep(20 * goneLook)
+			close(release)
+			run := runOf(t, b.ID, btid, func(r *artifact.Run) bool { return r == nil || r.State != "working" })
+			if run == nil || run.State != "done" {
+				t.Errorf("another page's run is %+v, want done", run)
+			}
+		})
+	}
+}
+
+// As does a session's turn with its page.
+func TestDeletedPageEndsItsSessionTurn(t *testing.T) {
+	lookOften(t)
+	id, post, up := sessionPage(t)
+	if code, out := post(map[string]any{"op": "send", "thread": "main", "text": "Hi"}); code != http.StatusOK {
+		t.Fatalf("send: %d %v", code, out)
+	}
+	out := func() int {
+		up.Lock()
+		defer up.Unlock()
+		return up.out
+	}
+	soon(t, "the model's turn", func() bool { return out() == 1 })
+	if err := artifact.Delete(id); err != nil {
+		t.Fatal(err)
+	}
+	soon(t, "the turn's end", func() bool { return out() == 0 })
+}

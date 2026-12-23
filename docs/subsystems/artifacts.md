@@ -357,8 +357,8 @@ Declaring:
   goes on after the page is closed, so it spends the page's `sample` calls a
   minute and waits in the same queue (2 running, 6 waiting, more refused with
   `rate_limited`), and carries the newest 256 KiB of its thread. It
-  ends with its magpie; one whose magpie is gone reads as `stopped`
-  (`SessionMessage.By`).
+  ends with its magpie, and with its page once that is deleted; one whose
+  magpie is gone reads as `stopped` (`SessionMessage.By`).
 - What the viewer (`shell.js`) shows of a page's devices is what the frame's
   `allow` holds, never what the page says it uses. A device given or taken
   back opens the page again (`openAgain`), for `allow` counts from the next
@@ -802,6 +802,12 @@ Sending to the agent:
   (`waiting`); Stop cancels it; at most 20 minutes. What the agent says
   at the end is posted in the thread, and a version it published shows
   in the shell at once.
+- A new send whose run can't be written on its thread, say one deleted
+  that moment, is refused and taken off the queue, which goes on with the
+  threads behind it (`sendThread`).
+- A run ends within seconds of its thread or page being deleted, whoever
+  deleted it: `endWhenGone` looks every 2 seconds. A thread that can't be
+  read just then is not a deleted one.
 - A run belongs to the magpie that started it (`Run.By`, its pid and start
   time, never shown to a reader). One that quits stops its runs before it
   waits for their requests, and their threads read as failed, "It quit

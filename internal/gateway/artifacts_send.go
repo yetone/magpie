@@ -325,6 +325,7 @@ func (s *Server) sendOne(ctx context.Context, id, tid, ag string) {
 	run := &artifact.Run{Agent: ag, State: "working", At: time.Now().UTC()}
 	artifact.SetRun(id, tid, run)
 	before := a.Latest().N
+	looked := endWhenGone(ctx, cancel, threadGone(id, tid))
 	answer, err := sendAgent(ctx, a, t, ag)
 	after := before
 	if b, gerr := artifact.Get(id); gerr == nil {
@@ -336,6 +337,8 @@ func (s *Server) sendOne(ctx context.Context, id, tid, ag string) {
 	}
 	ended := ctx.Err()
 	why := context.Cause(ctx)
+	cancel()
+	<-looked
 	switch {
 	case errors.Is(ended, context.Canceled) && errors.Is(why, context.Canceled):
 		// stopped: it shows no run, but one that had published keeps its
@@ -358,6 +361,57 @@ func (s *Server) sendOne(ctx context.Context, id, tid, ag string) {
 		artifact.Reply(id, tid, "agent:"+ag, ag, answer, false)
 	}
 	artifact.SetRun(id, tid, run)
+}
+
+// goneLook is how often a run looks whether what it is for is still there.
+var goneLook = 2 * time.Second
+
+// endWhenGone ends a run once what it is for was deleted, however that was:
+// here, by an agent's tool, or by another magpie. It went on for as long as
+// it liked, on the user's plan, for an answer nobody could get. What it
+// returns is closed once it looks no more, after ctx has ended.
+func endWhenGone(ctx context.Context, end func(), gone func() bool) <-chan struct{} {
+	over := make(chan struct{})
+	go func() {
+		defer close(over)
+		t := time.NewTicker(goneLook)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if gone() {
+					end()
+					return
+				}
+			}
+		}
+	}()
+	return over
+}
+
+// pageGone is whether artifact id was deleted; one that can't be read is
+// there for all it says.
+func pageGone(id string) bool {
+	_, err := artifact.Get(id)
+	return errors.Is(err, artifact.ErrNotFound)
+}
+
+// threadGone is whether thread tid was, or its page. It reads the threads
+// again only once they were written.
+func threadGone(id, tid string) func() bool {
+	seen := ""
+	return func() bool {
+		stamp := artifact.CommentsStamp(id)
+		if stamp != "" && stamp == seen {
+			return false
+		}
+		seen = stamp
+		_, err := artifact.GetThread(id, tid)
+		var ce *artifact.CommentError
+		return errors.Is(err, artifact.ErrNotFound) || errors.As(err, &ce) && ce.Code == "not_found"
+	}
 }
 
 func oneLineErr(err error) string {

@@ -129,6 +129,12 @@ func writeSessionMessages(id string, msgs []SessionMessage) error {
 	if err := edit.WriteAtomic(sessionsPath(id), b); err != nil {
 		return err
 	}
+	if _, err := os.Stat(filepath.Join(folder(id), metaName)); errors.Is(err, fs.ErrNotExist) {
+		// deleted while this was written, which made its folder again
+		os.Remove(sessionsPath(id))
+		os.Remove(folder(id))
+		return ErrNotFound
+	}
 	_ = os.Chmod(sessionsPath(id), 0o600)
 	notifySession(id)
 	return nil

@@ -284,6 +284,8 @@ func (s *Server) runSessionTurn(ctx context.Context, cancel context.CancelFunc, 
 	defer cancel()
 	defer clearSessionRun(artID, thread, msgID)
 	defer turn.done()
+	looked := endWhenGone(ctx, cancel, func() bool { return pageGone(artID) })
+	defer func() { cancel(); <-looked }()
 	if turn.wait(ctx) != nil {
 		_ = artifact.SessionUpdate(artID, msgID, func(m *artifact.SessionMessage) { m.Status = "stopped" })
 		return
