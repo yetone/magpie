@@ -46,6 +46,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       seenOps: new Set(),
       desktopTier: "default",
       desktopFiles: {},
+      desktopCalls: [],
+      callOps: [],
       dragRegions: [],
       callToolResults: [],
       callEnded: false,
@@ -226,6 +228,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           });
         }
         if (url.pathname === "/a/p5demo/_api/call") {
+          srvState.callOps.push(b);
           if (b.op === "start") return sendJSON(200, { callId: "call_1", canShare: true });
           if (b.op === "turn") {
             return sendJSON(200, { toolCalls: [{ id: "tc_1", name: "get_temp", input: { city: "Tokyo" } }] });
@@ -241,8 +244,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           return sendJSON(200, { ok: true });
         }
         if (url.pathname === "/a/p5demo/_api/desktop") {
+          srvState.desktopCalls.push(b);
+          if (b.tier) { srvState.desktopTier = b.tier; return sendJSON(200, { ok: true, value: { tier: b.tier } }); }
           if (b.module === "permissions") {
             if (b.method === "state") return sendJSON(200, { ok: true, value: { tier: srvState.desktopTier } });
+            // as a gateway that trusts the relay would: the shell alone holds here
             if (b.method === "setTier") { srvState.desktopTier = b.args[0]; return sendJSON(200, { ok: true, value: { tier: srvState.desktopTier } }); }
           }
           if (b.module === "os" && b.method === "platform") return sendJSON(200, { ok: true, value: "darwin" });
@@ -315,6 +321,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(srvState.callEnded, true);
     await page.locator(".call-bar").waitFor({ state: "hidden" });
 
+    // The page posts to the shell itself, past runtime.js: what it adds to a
+    // start stays out of the call's op, token and version
+    srvState.callOps.length = 0;
+    await frame.evaluate(() => parent.postMessage({ magpie: "artifact-shell", type: "call-rpc", req: "raw-call", method: "start", args: [{ prompt: "hi", op: "end", callId: "other", t: "x", version: 9 }] }, "*"));
+    for (let i = 0; i < 100 && !srvState.callOps.length; i++) await page.waitForTimeout(50);
+    const { t: callTok, ...rawStart } = srvState.callOps[0];
+    assert.deepEqual(rawStart, { op: "start", prompt: "hi", version: 1 });
+    assert.notEqual(callTok, "x", "the call keeps the shell's token");
+    await frame.evaluate(() => window.runCallEnd());
+
     // 4. desktop (default tier + app-region drag + 3-tier full prompt + exec + Permissions selector)
     const deskBasic = await frame.evaluate(() => window.runDesktopBasic());
     assert.equal(deskBasic.plat, "darwin");
@@ -326,6 +342,35 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     // Wait briefly for CSS app-region drag observer to report draggable regions
     await page.waitForTimeout(220);
     assert.ok(srvState.dragRegions.length >= 1, "app-region:drag reported via setDraggableRegions");
+
+    // No message of the page's own may set the tier, and none may show a
+    // question that names another tier than the one it gives
+    const raw = (msg) => frame.evaluate((m) => new Promise((res) => {
+      const req = "raw" + Math.random();
+      addEventListener("message", function on(e) {
+        if (!e.data || e.data.type !== "desktop-done" || e.data.req !== req) return;
+        removeEventListener("message", on);
+        res({ value: e.data.value, code: e.data.error && e.data.error.code });
+      });
+      parent.postMessage(Object.assign({ magpie: "artifact-shell", type: "desktop-rpc", req }, m), "*");
+      setTimeout(() => res({ code: "TIMEOUT" }), 3000);
+    }), msg);
+    for (const m of [
+      { module: "permissions", method: "setTier", args: ["full"] },
+      { module: ["permissions"], method: "setTier", args: ["full"] },
+      { module: "permissions", method: ["setTier"], args: ["full"] },
+      { module: "permissions", method: "request", args: ["Full"] },
+      { module: "permissions", method: "request", args: [["full"]] },
+      { module: "permissions", method: "request", args: [" full "] },
+      { module: "os", method: "platform", args: [], tier: "full" },
+    ]) {
+      const got = await raw(m);
+      const what = JSON.stringify(m);
+      assert.equal(srvState.desktopTier, "default", what + " set the tier");
+      if (m.module !== "os") assert.match(got.code || "", /^(EPERM|EINVAL)$/, what + " got " + JSON.stringify(got));
+      assert.equal(await page.locator(".pop.save").count(), 0, what + " asked");
+    }
+    assert.deepEqual(srvState.desktopCalls.filter((c) => c.tier || c.method === "setTier"), [], "nothing the page sent carried a tier");
 
     // Request Full Computer Access -> consent alertdialog with red .dwarn appears
     const reqFullP = frame.evaluate(() => window.requestDesktopFull());

@@ -312,12 +312,30 @@ func TestPhase5DesktopShellTokenTierGatesAndNativeHost(t *testing.T) {
 		t.Fatalf("expected dock badge '7' on native controller, got %q", stubWin.badge)
 	}
 
-	// Upgrade to full tier -> childProcess.exec now succeeds.
+	// The shell relays the page's own module calls with its token, so none of
+	// them may change the tier, whatever they are named or carry.
+	for _, m := range []map[string]any{
+		{"module": "permissions", "method": "setTier", "args": []any{"full"}},
+		{"module": "permissions", "method": "request", "args": []any{"full"}},
+		{"module": "permissions", "method": "state", "args": []any{"full"}, "tier": "full"},
+		{"module": "os", "method": "platform", "args": []any{}, "tier": "full"},
+	} {
+		m["t"] = stok
+		rr := postLocalJSON(t, srv.Handler(), "/a/"+a.ID+"/_api/desktop", m)
+		if rr.Code == http.StatusOK {
+			t.Errorf("%v.%v went through: %s", m["module"], m["method"], rr.Body.String())
+		}
+		if got, _ := artifact.GetDesktopTier(a.ID); got != artifact.DesktopTierDefault {
+			t.Fatalf("%v.%v set the tier to %q", m["module"], m["method"], got)
+		}
+	}
+
+	// The viewer's choice, in its own field -> childProcess.exec now succeeds.
 	rrUp := postLocalJSON(t, srv.Handler(), "/a/"+a.ID+"/_api/desktop", map[string]any{
-		"t": stok, "module": "permissions", "method": "setTier", "args": []any{"full"},
+		"t": stok, "tier": "full",
 	})
 	if rrUp.Code != http.StatusOK || !strings.Contains(rrUp.Body.String(), `"full"`) {
-		t.Fatalf("setTier(full) failed: %d %s", rrUp.Code, rrUp.Body.String())
+		t.Fatalf("tier full failed: %d %s", rrUp.Code, rrUp.Body.String())
 	}
 	cmd := "echo magpie_desktop_ok"
 	if runtime.GOOS == "windows" {

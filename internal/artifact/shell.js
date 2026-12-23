@@ -1983,10 +1983,12 @@
 
   // -- call (full-duplex voice session host bridge) ---------------------
   var callSess = null, callBar = null, callAudio = null;
+  // what the page may set of a call it starts; the rest is the shell's
+  var CALL_OPTS = ["prompt", "opening", "voice", "language", "speed", "model", "replies", "tools", "noTools", "history", "timeZone", "redial"];
   function callAPI(body) {
     return fetch(C.api + "/call", {
       method: "POST",
-      body: JSON.stringify(Object.assign({ t: C.token, version: C.pinned ? C.version : shown }, body || {})),
+      body: JSON.stringify(Object.assign({}, body, { t: C.token, version: C.pinned ? C.version : shown })),
       headers: { "Content-Type": "text/plain" },
       cache: "no-store"
     }).then(function (r) {
@@ -2071,7 +2073,9 @@
         var opts = args[0] || {};
         callSess = { id: "", state: "starting", muted: false, speed: Number(opts.speed) || 1, shared: null, pendingFrame: null };
         setCallState("starting");
-        callAPI(Object.assign({ op: "start" }, opts)).then(function (j) {
+        var start = { op: "start" };
+        CALL_OPTS.forEach(function (k) { if (opts[k] !== undefined) start[k] = opts[k]; });
+        callAPI(start).then(function (j) {
           if (j && j.error) { endCallSess(j.error.code); return done(null, j.error); }
           if (!callSess) return done(null, { code: "ended", message: "call ended" });
           callSess.id = j.callId;
@@ -2154,9 +2158,15 @@
     };
   }
   function desktopAPI(module, method, args) {
+    return desktopPost({ module: module, method: method, args: args || [] });
+  }
+  // the viewer's own choice of tier: a field of its own, which nothing the
+  // page asks for through desktopAPI can carry
+  function setDesktopTier(tier) { return desktopPost({ tier: tier }); }
+  function desktopPost(body) {
     return fetch(C.api + "/desktop", {
       method: "POST",
-      body: JSON.stringify({ t: C.token, version: C.pinned ? C.version : shown, module: module, method: method, args: args || [] }),
+      body: JSON.stringify(Object.assign({}, body, { t: C.token, version: C.pinned ? C.version : shown })),
       headers: { "Content-Type": "text/plain" },
       cache: "no-store"
     }).then(function (r) {
@@ -2184,7 +2194,7 @@
         node.classList.remove("in");
         setTimeout(function () { node.remove(); }, 120);
         if (!ok) return res({ ok: false, error: { code: "EPERM", message: "viewer declined desktop tier upgrade" } });
-        desktopAPI("permissions", "setTier", [tier]).then(res, function (e) { res({ ok: false, error: { code: "EIO", message: e.message } }); });
+        setDesktopTier(tier).then(res, function (e) { res({ ok: false, error: { code: "EIO", message: e.message } }); });
       };
     });
     desktopAsk = mine;
@@ -2201,12 +2211,19 @@
       if (j && j.ok) toPage({ type: "desktop-done", req: d.req, value: j.value });
       else toPage({ type: "desktop-done", req: d.req, error: (j && j.error) || { code: "EIO", message: "desktop call failed" } });
     };
-    if (d.module === "permissions" && d.method === "request") {
-      var want = (Array.isArray(d.args) && d.args[0]) || "app";
-      askDesktopTier(String(want)).then(done);
+    var no = function (code, message) { done({ ok: false, error: { code: code, message: message } }); };
+    if (typeof d.module !== "string" || typeof d.method !== "string") return no("EINVAL", "module and method are strings");
+    var args = Array.isArray(d.args) ? d.args : [];
+    // the page may read its tier and ask for one; only the viewer sets it
+    if (d.module === "permissions" && d.method !== "state") {
+      if (d.method !== "request") return no("EPERM", "only the viewer sets the desktop tier");
+      // one of two exact words, so the question names the tier it gives
+      var want = args[0] || "app";
+      if (want !== "app" && want !== "full") return no("EINVAL", "tier must be app or full");
+      askDesktopTier(want).then(done);
       return;
     }
-    desktopAPI(d.module, d.method, d.args).then(done, function (e) { done({ ok: false, error: { code: "EIO", message: e.message } }); });
+    desktopAPI(d.module, d.method, args).then(done, function (e) { done({ ok: false, error: { code: "EIO", message: e.message } }); });
   }
 
   // the page's Permissions: what the viewer decided for this artifact,
@@ -2300,7 +2317,7 @@
         dBtns.push({ tier: pair[0], btn: b });
         b.setAttribute("aria-pressed", String(dCur === pair[0]));
         b.addEventListener("click", function () {
-          desktopAPI("permissions", "setTier", [pair[0]]).then(function (j) {
+          setDesktopTier(pair[0]).then(function (j) {
             if (!j || !j.ok) return;
             dCur = pair[0];
             dBtns.forEach(function (x) { x.btn.className = x.tier === dCur ? "on" : ""; x.btn.setAttribute("aria-pressed", String(x.tier === dCur)); });

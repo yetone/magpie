@@ -395,7 +395,11 @@ Declaring:
   (`desktop_perms.json`): `default` (sandboxed `appdata/`), `app` (adds
   project `FilesDir`, `shell`, `globalShortcut`), and `full` (Full Computer
   Access with explicit red-warning confirmation for arbitrary `fs`,
-  `childProcess`, `pty`). In Magpie's Wails v3 desktop build
+  `childProcess`, `pty`). Only the viewer sets the tier, in the shell's
+  question or its Permissions panel: it goes as the request's own `tier`
+  field, sent alone. What the page asks for goes as `module`/`method`/`args`,
+  which the shell relays with its token and the gateway never lets change the
+  tier. In Magpie's Wails v3 desktop build
   (`internal/gui/artifact_desktop.go`), `install.request()` opens a real
   native standalone `WebviewWindow` controlled via `DesktopWindowController`.
 

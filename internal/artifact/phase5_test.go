@@ -295,3 +295,29 @@ func TestPhase5DesktopThreeTierPermissions(t *testing.T) {
 		t.Fatalf("full tier should allow outside file: req=%q err=%v", reqTier, err)
 	}
 }
+
+// A tier saved by v0.1.7135 may be one the page gave itself: it says no
+// viewer chose it, so it counts for nothing and the viewer is asked again.
+func TestDesktopTierWithoutViewerIsAskedAgain(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	caps, err := ParseCapabilities(json.RawMessage(`{"desktop": {}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := PublishPage(Publish{Page: []byte("<!doctype html><title>Desk</title>"), Capabilities: caps})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(desktopPermsPath(a.ID), []byte(`{"tier":"full","updatedAt":"2026-12-23T02:00:00Z"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := GetDesktopTier(a.ID); err != nil || got != DesktopTierDefault {
+		t.Fatalf("a tier with no viewer behind it reads %q, %v", got, err)
+	}
+	if err := SetDesktopTier(a.ID, DesktopTierFull); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := GetDesktopTier(a.ID); got != DesktopTierFull {
+		t.Fatalf("the viewer's tier reads %q", got)
+	}
+}

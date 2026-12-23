@@ -35,6 +35,9 @@ const (
 type DesktopPermsRecord struct {
 	Tier      DesktopTier `json:"tier"`
 	UpdatedAt time.Time   `json:"updatedAt"`
+	// Viewer says the viewer chose it. In v0.1.7135 a page could set its own
+	// tier, so a record without this is no one's word, and is asked again.
+	Viewer bool `json:"viewer"`
 }
 
 // ParseDesktopTier parses a tier string ("default", "app", "full").
@@ -111,7 +114,7 @@ func GetDesktopTier(id string) (DesktopTier, error) {
 	if err := json.Unmarshal(b, &rec); err != nil {
 		return DesktopTierDefault, nil
 	}
-	if t, ok := ParseDesktopTier(string(rec.Tier)); ok {
+	if t, ok := ParseDesktopTier(string(rec.Tier)); ok && rec.Viewer {
 		return t, nil
 	}
 	return DesktopTierDefault, nil
@@ -129,6 +132,7 @@ func SetDesktopTier(id string, tier DesktopTier) error {
 	b, err := json.MarshalIndent(DesktopPermsRecord{
 		Tier:      tier,
 		UpdatedAt: time.Now().UTC().Truncate(time.Second),
+		Viewer:    true,
 	}, "", "  ")
 	if err != nil {
 		return err

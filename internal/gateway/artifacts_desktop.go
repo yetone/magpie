@@ -204,6 +204,10 @@ func (s *Server) artifactDesktop(w http.ResponseWriter, r *http.Request) {
 		Module  string `json:"module"`
 		Method  string `json:"method"`
 		Args    []any  `json:"args"`
+		// Tier is the viewer's own choice, from the shell's question or its
+		// Permissions. It is not a module's method: those carry whatever the
+		// page asked for, and the page must never set its own tier.
+		Tier string `json:"tier"`
 	}
 	if err := json.Unmarshal(body, &c); err != nil {
 		writeJSON(w, http.StatusBadRequest, desktopErr("EINVAL", "invalid JSON: "+err.Error()))
@@ -240,7 +244,19 @@ func (s *Server) artifactDesktop(w http.ResponseWriter, r *http.Request) {
 	tier, _ := artifact.GetDesktopTier(id)
 	st := desktopStateOf(id, cfg)
 
-	// Permissions management is always allowed from the shell.
+	if c.Tier != "" {
+		next, ok := artifact.ParseDesktopTier(c.Tier)
+		if !ok || c.Module != "" || c.Method != "" {
+			writeJSON(w, http.StatusBadRequest, desktopErr("EINVAL", "tier must be default, app, or full, and sent alone"))
+			return
+		}
+		if err := artifact.SetDesktopTier(id, next); err != nil {
+			writeJSON(w, http.StatusInternalServerError, desktopErr("EIO", err.Error()))
+			return
+		}
+		writeJSON(w, http.StatusOK, desktopOK(map[string]any{"tier": string(next)}))
+		return
+	}
 	if c.Module == "permissions" {
 		switch c.Method {
 		case "state":
@@ -253,21 +269,8 @@ func (s *Server) artifactDesktop(w http.ResponseWriter, r *http.Request) {
 			}
 			writeJSON(w, http.StatusOK, desktopOK(map[string]any{"tier": string(tier)}))
 			return
-		case "setTier":
-			nextStr := argStr(c.Args, 0)
-			next, ok := artifact.ParseDesktopTier(nextStr)
-			if !ok {
-				writeJSON(w, http.StatusBadRequest, desktopErr("EINVAL", "tier must be default, app, or full"))
-				return
-			}
-			if err := artifact.SetDesktopTier(id, next); err != nil {
-				writeJSON(w, http.StatusInternalServerError, desktopErr("EIO", err.Error()))
-				return
-			}
-			writeJSON(w, http.StatusOK, desktopOK(map[string]any{"tier": string(next)}))
-			return
 		default:
-			writeJSON(w, http.StatusOK, desktopOK(map[string]any{"tier": string(tier)}))
+			writeJSON(w, http.StatusForbidden, desktopErr("EPERM", "only the viewer sets the desktop tier"))
 			return
 		}
 	}
