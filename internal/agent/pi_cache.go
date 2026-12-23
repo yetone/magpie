@@ -32,7 +32,7 @@ func piPromptCache(id, api string) map[string]any {
 		// members are found once while the files stay the same
 		l = provider.Kept("pi prompt cache "+api+" "+id, func() piLife { return piGroupLife(id, api) })
 	} else if p, model, ok := provider.Resolve(id); ok && !(piSeveral(p) && piGoesRound(p.Routing, p.Affinity)) {
-		l = piLifeOf(p, model, api)
+		l = piLifeOf(p, model, api, true)
 	}
 	if l.costly || l.short == 0 {
 		return nil
@@ -61,7 +61,7 @@ func piGroupLife(id, api string) piLife {
 	}
 	short, claude, unknown := 0, false, false
 	for _, m := range ms {
-		l := piLifeOf(m.Provider, m.Model, api)
+		l := piLifeOf(m.Provider, m.Model, api, len(ms) == 1)
 		switch {
 		case l.costly:
 			return piLife{costly: true}
@@ -91,10 +91,19 @@ func piGroupLife(id, api string) piLife {
 //   - GPT, on OpenAI's Responses API: 5 to 10 minutes in memory
 //     (https://developers.openai.com/api/docs/guides/prompt-caching). Only
 //     some models offer the 24h retention, so no long.
+//   - Kimi K3 and K3.1 Pro, on Moonshot's own API: 5 minutes on every API
+//     unless the request asks an hour, which Pi doesn't
+//     (https://platform.kimi.ai/docs/guide/context-caching and
+//     https://platform.kimi.com/docs/guide/context-caching). An
+//     organization's cache is its own there, so only where one key can
+//     answer: with several, or beside a group's other members, a
+//     conversation's first request isn't kept to where it went until it is
+//     answered, and Pi replays one while it still streams.
 //
 // Every other vendor's is unknown: it publishes none, a range with no low
-// end, or one for requests marked as Pi doesn't mark them.
-func piLifeOf(p provider.Provider, model, api string) piLife {
+// end, or one for requests marked as Pi doesn't mark them. alone is whether
+// nothing but p can answer: false beside a group's other members.
+func piLifeOf(p provider.Provider, model, api string, alone bool) piLife {
 	if piReplayCostly(p, model, api) {
 		return piLife{costly: true}
 	}
@@ -111,9 +120,22 @@ func piLifeOf(p provider.Provider, model, api string) piLife {
 		if api == "openai-responses" {
 			return piLife{short: 300}
 		}
+	case slices.Contains(piKimiCached, name):
+		if alone && !piSeveral(p) && slices.Contains(piKimiHosts, p.Host()) {
+			return piLife{short: 300}
+		}
 	}
 	return piLife{}
 }
+
+// piKimiCached are the Kimi models whose cache lifetime Moonshot publishes:
+// K2 and kimi-k3.2-flash have none on that page. piKimiHosts are its own
+// API's: a Kimi Code membership's endpoints publish none, and a relay's
+// kimi-k3 may be served by anyone.
+var (
+	piKimiCached = []string{"kimi-k3", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"}
+	piKimiHosts  = []string{"api.moonshot.ai", "api.moonshot.cn"}
+)
 
 // piModelName is a model's own name, after any vendor prefix.
 func piModelName(model string) string {

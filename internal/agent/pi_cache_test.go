@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -76,6 +77,76 @@ func wantPiCache(t *testing.T, entries map[string]map[string]any, want map[strin
 	}
 }
 
+// fysly on X: Pi warms a model's cache only when the model declares how
+// long it lasts, and none of the models they had through magpie did. Kimi
+// publishes five minutes for K3 and K3.1 Pro on its own API, so those say
+// so, with the price of a cache read Pi weighs a replay by. Not the Kimi
+// models it publishes none for, the same name at a relay or on a Kimi Code
+// membership, another vendor's model, or a provider with a second key: a
+// conversation's first request isn't kept to its key until it is answered,
+// and each organization has its own cache.
+func TestPiKimiPromptCache(t *testing.T) {
+	short, none := []float64{300}, []float64(nil)
+	want := map[string][]float64{
+		"moonshot/kimi-k3":                 short,
+		"moonshot/kimi-k3.1-pro":           short,
+		"moonshot/kimi-k3.1-pro-highspeed": short,
+		"moonshot/kimi-k2.7-code":          none,
+		"moonshot/kimi-k3.2-flash":         none,
+		"cn/kimi-k3":                       short,
+		"one-on/kimi-k3":                   short,
+		"two/kimi-k3":                      none,
+		"relay/kimi-k3":                    none,
+		"relay/moonshotai/kimi-k3":         none,
+		"code/kimi-k3":                     none,
+		"deepseek/deepseek-v4":             none,
+		"claude-key/claude-opus-5-5":       {300, 3600},
+	}
+	for _, api := range []string{"", "openai-completions", "openai-responses", "anthropic-messages"} {
+		t.Run(api, func(t *testing.T) {
+			home := syncHome(t)
+			if err := os.WriteFile(catalog.CachePath(), []byte(`{"moonshotai":{"id":"moonshotai","models":{
+				"kimi-k3":{"id":"kimi-k3","reasoning":true,"cost":{"input":3,"output":15,"cache_read":0.3,"cache_write":3}},
+				"kimi-k3.1-pro":{"id":"kimi-k3.1-pro","reasoning":true,"cost":{"input":2,"output":10,"cache_read":0.2,"cache_write":2}},
+				"kimi-k3.1-pro-highspeed":{"id":"kimi-k3.1-pro-highspeed","reasoning":true,"cost":{"input":4,"output":20,"cache_read":0.2,"cache_write":4}}}}}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			catalog.Reset()
+			kimi := provider.Provider{ID: "moonshot", Preset: "moonshot", Catalog: "moonshotai", Chat: "https://api.moonshot.ai/v1", Anthropic: "https://api.moonshot.ai/anthropic",
+				Models: []string{"kimi-k3", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed", "kimi-k2.7-code", "kimi-k3.2-flash"}}
+			cn := provider.Provider{ID: "cn", Preset: "moonshot-cn", Catalog: "moonshotai", Chat: "https://api.moonshot.cn/v1", Anthropic: "https://api.moonshot.cn/anthropic", Models: []string{"kimi-k3"}}
+			two, off := kimi, kimi
+			two.ID, two.Models, two.Keys = "two", []string{"kimi-k3"}, []provider.KeyAccount{{Key: "k2"}}
+			off.ID, off.Models, off.Keys = "one-on", []string{"kimi-k3"}, []provider.KeyAccount{{Key: "k2", Off: true}}
+			piSave(t, kimi, cn, two, off,
+				provider.Provider{ID: "relay", Chat: "https://relay.example/v1", Models: []string{"kimi-k3", "moonshotai/kimi-k3"}},
+				provider.Provider{ID: "code", Chat: "https://api.kimi.com/coding/v1", Models: []string{"kimi-k3"}},
+				provider.Provider{ID: "deepseek", Chat: "https://api.deepseek.com/v1", Models: []string{"deepseek-v4"}},
+				provider.Provider{ID: "claude-key", Anthropic: "http://127.0.0.1:2", Models: []string{"claude-opus-5-5"}})
+			w := want
+			if api != "" && api != "anthropic-messages" {
+				// the gateway asks it on Messages and marks five minutes
+				w = map[string][]float64{}
+				for k, v := range want {
+					w[k] = v
+				}
+				w["claude-key/claude-opus-5-5"] = short
+			}
+			entries := piWritten(t, home, "moonshot/kimi-k3", api)
+			wantPiCache(t, entries, w)
+			for _, ref := range []string{"moonshot/kimi-k3", "moonshot/kimi-k3.1-pro", "moonshot/kimi-k3.1-pro-highspeed", "cn/kimi-k3"} {
+				if c, _ := entries[ref]["cost"].(map[string]any); c == nil || c["cacheRead"] == nil || c["cacheRead"] == 0.0 {
+					t.Errorf("%s: cost %v has no price of a cache read, so Pi warms nothing", ref, entries[ref]["cost"])
+				}
+				// Pi doesn't replay a Messages request that thinks on a budget
+				if got := entries[ref]["api"]; api == "" && got != nil {
+					t.Errorf("%s is asked on %v, want Chat", ref, got)
+				}
+			}
+		})
+	}
+}
+
 // A Claude Pi asks on Chat, by hand or in a provider that lists it there,
 // is asked on Messages by the gateway where the provider has them, which
 // marks the prompt for five minutes; at a relay of Chat alone nobody marks
@@ -113,17 +184,21 @@ func TestPiClaudeOnChatPromptCache(t *testing.T) {
 // replay kept.
 func TestPiGroupPromptCacheByMembers(t *testing.T) {
 	home := syncHome(t)
+	kimi := provider.Provider{ID: "moonshot", Preset: "moonshot", Chat: "https://api.moonshot.ai/v1", Models: []string{"kimi-k3", "kimi-k3.1-pro"}}
 	keys := provider.Provider{ID: "keys", Anthropic: "http://127.0.0.1:2", Models: []string{"claude-opus-5-5"}, Keys: []provider.KeyAccount{{Key: "k2"}}}
 	turns := keys
 	turns.ID, turns.Routing = "turns", provider.Rotate
 	stays := turns
 	stays.ID, stays.Affinity = "stays", provider.AffinitySession
-	piSave(t, keys, turns, stays,
+	piSave(t, kimi, keys, turns, stays,
 		provider.Provider{ID: "ap", Anthropic: "http://127.0.0.1:2", Models: []string{"claude-opus-5-5", "claude-sonnet-5"}},
 		provider.Provider{ID: "oa", Responses: "http://127.0.0.1:2/v1", Models: []string{"gpt-6-sol", "gpt-6.2-astra"}},
 		provider.Provider{ID: "google", Chat: "https://generativelanguage.googleapis.com/v1beta/openai", Models: []string{"gemini-4-hydrogen"}},
 		provider.Provider{ID: "ds", Chat: "http://127.0.0.1:2/v1", Models: []string{"deepseek-v4"}})
 	piGroups(t,
+		provider.Group{ID: "kimi-one", Members: []string{"moonshot/kimi-k3"}},
+		provider.Group{ID: "kimi-two", Members: []string{"moonshot/kimi-k3", "moonshot/kimi-k3.1-pro"}},
+		provider.Group{ID: "kimi-ds", Members: []string{"moonshot/kimi-k3", "ds/deepseek-v4"}},
 		provider.Group{ID: "claudes", Members: []string{"ap/claude-opus-5-5", "ap/claude-sonnet-5"}},
 		provider.Group{ID: "claude-ds", Members: []string{"ap/claude-opus-5-5", "ds/deepseek-v4"}},
 		provider.Group{ID: "both-gpt", Members: []string{"oa/gpt-6-sol", "oa/gpt-6.2-astra"}},
@@ -135,6 +210,9 @@ func TestPiGroupPromptCacheByMembers(t *testing.T) {
 		provider.Group{ID: "in-turn-stays", Members: []string{"ap/claude-opus-5-5", "ap/claude-sonnet-5"}, Routing: provider.Rotate, Affinity: provider.AffinitySession},
 		provider.Group{ID: "in-turn-keys", Members: []string{"keys/claude-opus-5-5"}, Routing: provider.Rotate})
 	wantPiCache(t, piWritten(t, home, "ap/claude-opus-5-5", ""), map[string][]float64{
+		"group/kimi-one":        {300},
+		"group/kimi-two":        nil,
+		"group/kimi-ds":         nil,
 		"group/claudes":         {300},
 		"group/claude-ds":       {300},
 		"group/both-gpt":        {300},
@@ -156,6 +234,7 @@ func TestPiGroupPromptCacheByMembers(t *testing.T) {
 			"group/gpt-ds":      nil,
 			"group/claude-best": nil,
 			"group/claudes":     {300},
+			"group/kimi-ds":     nil,
 		})
 	}
 }
