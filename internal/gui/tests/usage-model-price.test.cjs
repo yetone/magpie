@@ -15,6 +15,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { inView } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 
@@ -153,6 +154,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // a model with no list price needs its input and output
         const other = p.locator(`#usageModels .row.stat[data-id="${AGENT.id}"]`);
+        // brought into sight first, as a reader does: scrolled to by the
+        // click itself, that scroll closes the menu it opened (#11004)
+        await inView(p, other);
         await other.click({ button: "right" });
         await p.locator(".row-menu .rm-item", { hasText: w.item }).click();
         await sheet.waitFor();
