@@ -125,6 +125,27 @@ func pluginHookEnv(cmd, name string) (string, string) {
 	return "export CLAUDE_PLUGIN_ROOT=" + q(root) + " CLAUDE_PLUGIN_DATA=" + q(data) + "; " + cmd, ""
 }
 
+// pluginHookOf is the plugin of this library whose hook cmd is, as
+// pluginHookEnv wrote it (for either shell), or "".
+func pluginHookOf(cmd string) string {
+	in := pluginsDir() + string(filepath.Separator)
+	for _, f := range []struct{ root, data, quote string }{
+		{"export CLAUDE_PLUGIN_ROOT='", "' CLAUDE_PLUGIN_DATA='", `'\''`},
+		{"$env:CLAUDE_PLUGIN_ROOT='", "'; $env:CLAUDE_PLUGIN_DATA='", "''"},
+	} {
+		q := func(s string) string { return strings.ReplaceAll(s, "'", f.quote) }
+		rest, ok := strings.CutPrefix(cmd, f.root+q(in))
+		if !ok {
+			continue
+		}
+		name, rest, ok := strings.Cut(rest, f.data)
+		if ok && name != "" && !strings.ContainsAny(name, `'/\`) && strings.HasPrefix(rest, q(pluginData(name))+"'") {
+			return name
+		}
+	}
+	return ""
+}
+
 // codexPluginHookEnv is cmd, a Codex plugin's hook (one of Codex's own
 // events, read from its .codex-plugin manifest) given to Codex, with
 // the variables Codex's plugin runtime sets for a plugin's own hook set in
