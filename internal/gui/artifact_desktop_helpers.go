@@ -1,10 +1,17 @@
 package gui
 
 import (
+	"bytes"
 	"encoding/base64"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	"image/png"
 	"maps"
 	"strconv"
 	"strings"
+
+	_ "golang.org/x/image/webp"
 )
 
 // Pure-Go desktop window geometry, color, icon, and accelerator helpers shared
@@ -84,8 +91,13 @@ func parseHexColor(s string) (r, g, b, a uint8, ok bool) {
 	}
 }
 
-// decodeDesktopIcon decodes a data:image/...;base64,... URL or raw base64 PNG/icon
-// payload up to 2 MiB.
+// desktopIconMax is the most pixels an icon has a side.
+const desktopIconMax = 1024
+
+// decodeDesktopIcon is the picture of a data:image/...;base64,... URL or of
+// plain base64, up to 2 MiB, as a PNG. Any page may set one, so it is read
+// here: the system's own reader takes dozens of formats, in magpie's process,
+// at whatever size their header names.
 func decodeDesktopIcon(raw string) ([]byte, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || len(raw) > 3<<20 {
@@ -102,7 +114,19 @@ func decodeDesktopIcon(raw string) ([]byte, bool) {
 	if err != nil || len(b) == 0 || len(b) > 2<<20 {
 		return nil, false
 	}
-	return b, true
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(b))
+	if err != nil || cfg.Width < 1 || cfg.Height < 1 || cfg.Width > desktopIconMax || cfg.Height > desktopIconMax {
+		return nil, false
+	}
+	img, _, err := image.Decode(bytes.NewReader(b))
+	if err != nil {
+		return nil, false
+	}
+	var out bytes.Buffer
+	if err := png.Encode(&out, img); err != nil {
+		return nil, false
+	}
+	return out.Bytes(), true
 }
 
 // Carbon modifier masks (match <Carbon/Carbon.h> Events.h).

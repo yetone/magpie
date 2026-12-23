@@ -1,6 +1,15 @@
 package gui
 
 import (
+	"bytes"
+	"encoding/base64"
+	"encoding/binary"
+	"hash/crc32"
+	"image"
+	"image/color"
+	"image/gif"
+	"image/jpeg"
+	"image/png"
 	"maps"
 	"slices"
 	"testing"
@@ -46,12 +55,58 @@ func TestParseHexColor(t *testing.T) {
 }
 
 func TestDecodeDesktopIcon(t *testing.T) {
-	b, ok := decodeDesktopIcon("data:image/png;base64,aGVsbG8=")
-	if !ok || string(b) != "hello" {
-		t.Fatalf("data url decode failed: %q %v", b, ok)
+	pic := func(w, h int) image.Image {
+		m := image.NewPaletted(image.Rect(0, 0, w, h), color.Palette{color.Transparent, color.Black})
+		m.SetColorIndex(0, 0, 1)
+		return m
 	}
-	if _, ok := decodeDesktopIcon("not-base64!!!"); ok {
-		t.Fatal("expected invalid base64 to fail")
+	enc := func(f func(b *bytes.Buffer) error) string {
+		var b bytes.Buffer
+		if err := f(&b); err != nil {
+			t.Fatal(err)
+		}
+		return base64.StdEncoding.EncodeToString(b.Bytes())
+	}
+	asPNG := func(w, h int) string {
+		return enc(func(b *bytes.Buffer) error { return png.Encode(b, pic(w, h)) })
+	}
+	for what, s := range map[string]string{
+		"a PNG":        "data:image/png;base64," + asPNG(16, 16),
+		"plain base64": asPNG(1024, 1024),
+		"a JPEG":       "data:image/jpeg;base64," + enc(func(b *bytes.Buffer) error { return jpeg.Encode(b, pic(16, 16), nil) }),
+		"a GIF":        "data:image/gif;base64," + enc(func(b *bytes.Buffer) error { return gif.Encode(b, pic(16, 16), nil) }),
+		"a WebP":       "data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA",
+	} {
+		b, ok := decodeDesktopIcon(s)
+		if !ok {
+			t.Errorf("%s isn't taken", what)
+			continue
+		}
+		if _, err := png.Decode(bytes.NewReader(b)); err != nil {
+			t.Errorf("%s doesn't reach the system as a PNG: %v", what, err)
+		}
+	}
+	// a header that says 60000 x 60000 over no pixels at all
+	bomb, _ := base64.StdEncoding.DecodeString(asPNG(16, 16))
+	binary.BigEndian.PutUint32(bomb[16:], 60000)
+	binary.BigEndian.PutUint32(bomb[20:], 60000)
+	binary.BigEndian.PutUint32(bomb[29:], crc32.ChecksumIEEE(bomb[12:29]))
+	short, _ := base64.StdEncoding.DecodeString(asPNG(16, 16))
+	raw := func(b string) string { return base64.StdEncoding.EncodeToString([]byte(b)) }
+	for what, s := range map[string]string{
+		"no base64":        "not-base64!!!",
+		"no picture":       raw("hello"),
+		"a TIFF":           raw("II*\x00\x08\x00\x00\x00\x00\x00"),
+		"a PDF":            raw("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n"),
+		"an SVG":           raw(`<svg xmlns="http://www.w3.org/2000/svg"/>`),
+		"a side too long":  asPNG(1025, 1),
+		"a height too big": asPNG(1, 1025),
+		"a PNG bomb":       base64.StdEncoding.EncodeToString(bomb),
+		"half a PNG":       base64.StdEncoding.EncodeToString(short[:len(short)-20]),
+	} {
+		if _, ok := decodeDesktopIcon(s); ok {
+			t.Errorf("%s is handed to the system", what)
+		}
 	}
 }
 
