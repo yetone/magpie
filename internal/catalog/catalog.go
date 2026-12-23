@@ -2846,12 +2846,17 @@ const (
 // bge-reranker-v2-m3, tts-1, gpt-4o-mini-tts, whisper-1,
 // gpt-4o-transcribe). Voyage AI makes embedding models alone, and names
 // them voyage-* (voyage-4, voyage-code-3), with no "embed" in the id.
+// OpenAI's gpt-live-transcribe and gpt-realtime-whisper transcribe over its
+// Realtime API alone, not in answer to a file
+// (developers.openai.com/api/docs/guides/speech-to-text): none of these.
 func ServesOf(id string) string {
 	id = strings.ToLower(id)
 	if i := strings.LastIndex(id, "/"); i >= 0 {
 		id = id[i+1:]
 	}
 	switch {
+	case strings.HasPrefix(id, "gpt-live-") || strings.HasPrefix(id, "gpt-realtime-"):
+		return ""
 	case strings.Contains(id, "rerank"):
 		return ServesRerank
 	case strings.Contains(id, "embed") || strings.HasPrefix(id, "bge-") || strings.HasPrefix(id, "voyage-"):
