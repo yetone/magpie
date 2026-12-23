@@ -4,7 +4,7 @@ package provider
 // sub2api tells each key the rate its group bills at against the official
 // price, at GET /v1/sub2api/billing, and relays sell their credit at
 // different prices (¥1 for $1 at one, ¥7 for $100 at another). The user
-// says once, on the provider, what a relay dollar cost them (TopUpRate),
+// says once, on the provider, what a relay dollar cost them in US dollars (TopUpRate),
 // and each key bills at its group's rate times that, read again every few
 // hours, so a relay changing its prices needs nothing typed again.
 //
@@ -51,7 +51,7 @@ var (
 )
 
 // TopUpRateOK says what is wrong with a provider's top-up rate, "" when
-// nothing: above 0 up to 1000, at most four decimals (¥5 for $70 is
+// nothing: above 0 up to 1000, at most four decimals ($5 for $70 is
 // 0.0714). None (0) is no rate: no key's group rate is read.
 func TopUpRateOK(r float64) string {
 	if math.IsNaN(r) || r < 0 || r > 1000 {

@@ -9,16 +9,17 @@
 // A relay's top-up rate (@YIXIE233 on X): a relay built on sub2api tells
 // each key its group's rate, and relays sell their dollars at their own
 // prices (¥1 for $1 at one, ¥7 for $100 at another). The user types once
-// what a dollar of the relay cost them; magpie reads each key's group
+// what a dollar of the relay cost them, in US dollars as magpie counts
+// (@cxzlw on Discord: ¥7 for $100 is about 0.01, not 0.07); magpie reads each key's group
 // rate from the relay and counts its calls at the two multiplied
 // (provider/key_rate_read.go).
 window.topUpRateField = function (p) {
-  const box = input(draft.topUpRate ?? (p?.topUpRate ? String(p.topUpRate) : ""), "0.07");
+  const box = input(draft.topUpRate ?? (p?.topUpRate ? String(p.topUpRate) : ""), "0.01");
   box.classList.add("top-up-rate");
   box.inputMode = "decimal";
   box.oninput = () => { draft.topUpRate = box.value; };
   const rates = Object.entries(p?.keyGroupRates || {});
-  let hint = t("What one dollar of the relay cost you, like 0.07 for ¥7 per $100. Each key's group rate is read from the relay, and its calls cost the two multiplied");
+  let hint = t("What one dollar of the relay cost you, in US dollars, like 0.01 for ¥7 per $100. Each key's group rate is read from the relay, and its calls cost the two multiplied");
   if (rates.length) {
     const name = (id) => shownText(p, "", id);
     const read = rates.length === 1 ? "×" + rates[0][1] : rates.map(([id, r]) => name(id) + " ×" + r).join(", ");

@@ -55,7 +55,7 @@ function serve(lang, posts) {
   };
 }
 
-const strings = ["Save", "Top-up rate", "What one dollar of the relay cost you, like 0.07 for ¥7 per $100. Each key's group rate is read from the relay, and its calls cost the two multiplied",
+const strings = ["Save", "Top-up rate", "What one dollar of the relay cost you, in US dollars, like 0.01 for ¥7 per $100. Each key's group rate is read from the relay, and its calls cost the two multiplied",
   "Read from the relay: {rates}", "Top-up rate: a number above 0 up to 1000, at most four decimals",
   "Read rates every (hours)", "Read rates every: a whole number of hours from 1 to 168"];
 
