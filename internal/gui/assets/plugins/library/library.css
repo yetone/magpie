@@ -249,7 +249,8 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 .lib-row.open .chev { transform: rotate(90deg); }
 .lib-row.open { background: var(--card-2); }
 .lib-skill .sub { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.4; }
-.lib-skill.missing .name { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--faint); }
+.lib-skill.missing .name { color: var(--muted); }
+.lib-skill.missing .name > .nm { text-decoration: line-through; text-decoration-color: var(--faint); }
 .lib-skill.missing .sub { color: var(--amber); }
 /* off on this computer: its agents' ticks are the other computers', shown faded and not to be changed here */
 .lib-skill.offhere > .lib-glyph, .lib-skill.offhere > .lib-logo, .lib-skill.offhere .sub { opacity: .55; }
@@ -1102,6 +1103,15 @@ input.lib-setname.lib-routername { width: min(220px, 100%); }
    above it) is room the list counts too (library.js, HERE_H) */
 .lib-vl > .row.lib-skill:is(.offhere, .calls) { height: 74px; }
 .lib-vl > .lib-skill .sub { display: block; white-space: nowrap; -webkit-line-clamp: none; }
+/* the name and its tags on the row's one line: a tag that can be clicked
+   wraps under the name elsewhere (.name:has(> .lib-tag.link)), and here the
+   fixed height cut the name off. The tags give way first, to their dot and
+   first letters, so a short name stays whole: by so much that the name's
+   share is no part of a pixel, for which WebKit would cut it short too */
+.lib-vl > .row.lib-skill > .who > .name:has(> .lib-tag) { display: flex; align-items: center; white-space: nowrap; }
+.lib-vl > .row.lib-skill > .who > .name > .nm { flex: 0 1 auto; min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
+.lib-vl > .row.lib-skill > .who > .name > .lib-tag { display: block; flex: 0 1000000 auto; min-width: 44px; overflow: var(--line-clip, hidden); text-overflow: ellipsis; line-height: 17px; }
+.lib-vl > .row.lib-skill > .who > .name > .lib-tag::before { display: inline-block; margin-right: 5px; vertical-align: 1.5px; }
 /* drop the repetitive grey-boxed default icon on skill rows: a group head
    already carries the repo avatar or folder mark, and flat lists with no
    custom avatars read cleaner without 30+ identical document boxes */

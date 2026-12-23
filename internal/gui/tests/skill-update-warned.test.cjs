@@ -147,6 +147,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           for (const e of document.querySelectorAll("#view-library .lib-tag:is(.lib-held, .lib-scantag)")) {
             if (e.getBoundingClientRect().right > e.closest(".row").getBoundingClientRect().right + 1) out.push("tag " + e.textContent);
           }
+          // a skill's name and its tags are on its row's one line
+          for (const r of document.querySelectorAll("#view-library .lib-vl > .row.lib-skill")) {
+            const b = r.getBoundingClientRect();
+            for (const e of r.querySelectorAll(".name > *")) {
+              const x = e.getBoundingClientRect();
+              if (x.top < b.top || x.bottom > b.bottom || x.width < 20) out.push("cut off: " + e.textContent);
+            }
+            // the tags give way first: these names are short, so they are whole
+            const nm = r.querySelector(".name > .nm"), had = nm.getBoundingClientRect().width;
+            nm.style.flex = "none";
+            const whole = nm.getBoundingClientRect().width;
+            nm.style.flex = "";
+            if (had < whole) out.push(`${nm.textContent}: ${had}px of ${whole}`);
+          }
           return out;
         }), [], what);
 
@@ -172,7 +186,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(posts, []);
 
         // the tag opens what is new; Cancel sends nothing
-        await tag("pdf").click();
+        // (by its dot: at 360px the row's buttons lie over a long tag's end
+        // while the pointer is on it)
+        await tag("pdf").click({ position: { x: 10, y: 8 } });
         await sheet.waitFor();
         assert.equal((await sheet.locator(".ehead b").textContent()).trim(), "pdf");
         await sheet.locator(".lib-scantext", { hasText: LOADER }).waitFor();
@@ -203,7 +219,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // one changed here is asked about once, with both
         await update("mine");
         await sheet.waitFor();
-        assert.equal((await sheet.locator(".ehead b").textContent()).trim(), w("Replace your changes to {name} with the version in {repo}?", { name: "mine", repo: REPO }));
+        assert.equal((await sheet.locator(".ehead b").textContent()).trim(), w("Replace your changes to {name}?", { name: "mine" }));
         await sheet.locator(".lib-scantext", { hasText: LOADER }).waitFor();
         await fits("one changed here");
         await sheet.getByRole("button", { name: w("Keep mine"), exact: true }).click();

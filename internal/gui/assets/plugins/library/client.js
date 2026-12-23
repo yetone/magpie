@@ -13612,7 +13612,9 @@ magpie.plugin("library", (ctx) => {
   function skillRow(s, all) {
     const row = el("div", "row lib-row click lib-skill" + (s.missing ? " missing" : "") + (s.offHere ? " offhere" : "") + (callsLined(s) ? " calls" : ""));
     const who = el("div", "who");
-    const nm = withPlugin(el("div", "name", s.name), s, "skills");
+    const nm = el("div", "name");
+    nm.append(el("span", "nm", s.name));
+    withPlugin(nm, s, "skills");
     const c = s.check;
     const gone = isGone(s);
     if (gone) {
