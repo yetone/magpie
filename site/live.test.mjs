@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { api as shareAPI, page } from "./shares.js";
+import { api as shareAPI, page, content } from "./shares.js";
 import { api, ShareLive, mint, claimsOf, TOKEN_TTL, placeOf, MAIL_TTL, MAIL_TRIES } from "./live.js";
 import { LEVEL } from "./livedb.js";
 import { bucket } from "./r2stub.mjs";
@@ -985,4 +985,137 @@ test("live: shared comments enforce role permissions and broadcast updates", asy
   assert.equal(list.threads.length, 1);
   assert.equal(list.threads[0].resolved, true);
   assert.equal(list.threads[0].comments.length, 2);
+});
+
+test("live: an invited share says nothing of its page to who isn't invited", async () => {
+  const s = setup();
+  const sh = await share(s);
+  await s.env.SHARES_DB.prepare("UPDATE shares SET title = 'Payroll plan', description = 'Who earns what' WHERE id = ?1").bind(sh.id).run();
+  const at = (path, headers) => content(new Request("https://a.usemagpie.ai" + path, { headers }), s.env);
+  const html = async () => (await page(req("GET", `/a/${sh.id}/sub/two.html?x=1`), s.env)).text();
+  const og = async () => (await page(req("GET", `/a/${sh.id}/og.svg`), s.env)).text();
+  const alice = await visitor(s, "Alice");
+  // shared with anyone: named, and in the frame
+  assert.match(await html(), /Payroll plan[\s\S]*<iframe src="https:\/\/a\.usemagpie\.ai\//);
+  assert.match(await og(), /Payroll plan/);
+  const bare = await at(`/${sh.id}/1/`);
+  assert.equal(bare.status, 200);
+  assert.match(bare.headers.get("Cache-Control"), /^public/);
+  assert.equal((await session(s, sh.id)).content, undefined);
+
+  const set = await call(s, `/api/shares/${sh.id}/access`, { method: "PATCH", token: sh.token, json: { access: "invited", inviteVisitor: alice.id, inviteRole: "view" } });
+  assert.equal(set.status, 200);
+  const got = await html();
+  assert.doesNotMatch(got, /Payroll|earns|<iframe[^>]* src=/);
+  assert.match(got, new RegExp(`\\)\\(\\{"id":"${sh.id}","key":"[A-Za-z0-9_-]{40,}","path":"sub/two\\.html\\?x=1"\\}\\)</script>`));
+  assert.doesNotMatch(await og(), /Payroll|earns|>db</);
+  // the content's address without the key, or with another, is no page
+  for (const p of [`/${sh.id}/1/`, `/${sh.id}/1/index.html`, `/${sh.id}/1-${"A".repeat(32)}/`]) {
+    const r = await at(p);
+    assert.equal(r.status, 404, p);
+    assert.equal(r.headers.get("Cache-Control"), "no-store");
+  }
+  // the invited one's session says it
+  const sess = await session(s, sh.id, { visitor: alice.key });
+  assert.equal(sess.title, "Payroll plan");
+  const u = new URL(sess.content);
+  assert.match(u.pathname, new RegExp(`^/${sh.id}/1-[A-Za-z0-9_-]{32}/$`));
+  const ok = await at(u.pathname);
+  assert.equal(ok.status, 200);
+  assert.equal(await ok.text(), PAGE);
+  assert.match(ok.headers.get("Cache-Control"), /^private/);
+  // another invited share's key isn't this one's
+  const other = await share(s);
+  await call(s, `/api/shares/${other.id}/access`, { method: "PATCH", token: other.token, json: { access: "invited" } });
+  assert.equal((await at(u.pathname.replace(sh.id, other.id))).status, 404);
+  // a site that can't tell who is asking shows nothing
+  for (const k of ["LIVE", "LIVE_KEY"]) {
+    const env = { ...s.env, [k]: undefined };
+    assert.equal((await page(req("GET", `/a/${sh.id}`), env)).status, 404, k);
+  }
+  assert.equal((await content(new Request("https://a.usemagpie.ai" + u.pathname), { ...s.env, LIVE_KEY: undefined })).status, 404);
+});
+
+test("live: access taken away ends the sessions and the addresses given before", async () => {
+  const s = setup();
+  const sh = await share(s);
+  const at = async (sess) => (await content(new Request(sess.content), s.env)).status;
+  const access = async (json) => {
+    const r = await call(s, `/api/shares/${sh.id}/access`, { method: "PATCH", token: sh.token, json });
+    assert.equal(r.status, 200, await r.clone().text());
+    return r.json();
+  };
+  const reads = async (sess) => (await db(s, sh.id, sess.token, { op: "get", path: "config/c" })).status;
+  const alice = await visitor(s, "Alice"), bob = await visitor(s, "Bob");
+  // open to anyone, then to those invited: who came before is out
+  const before = await session(s, sh.id, { visitor: bob.key });
+  const old = await open(s, sh.id, before);
+  assert.equal(await reads(before), 200);
+  await access({ access: "invited", inviteVisitor: alice.id, inviteRole: "edit" });
+  assert.equal(old.ws.closed?.code, 4000);
+  assert.equal(await reads(before), 401);
+  assert.equal((await call(s, `/api/shares/${sh.id}/rt/live?t=${before.token}`, { method: "GET", headers: { Upgrade: "websocket" } })).status, 401);
+
+  // giving more ends nothing
+  let a = await session(s, sh.id, { visitor: alice.key });
+  await access({ inviteVisitor: bob.id, inviteRole: "view" });
+  assert.equal(await reads(a), 200);
+  assert.equal(await at(a), 200);
+  // a role lowered
+  const page1 = await open(s, sh.id, a);
+  await access({ inviteVisitor: alice.id, inviteRole: "view" });
+  assert.equal(page1.ws.closed?.code, 4000);
+  assert.equal(await reads(a), 401);
+  assert.equal(await at(a), 404);
+  a = await session(s, sh.id, { visitor: alice.key });
+  assert.equal(a.role, "view");
+  assert.equal(await at(a), 200);
+  // removed
+  await access({ remove: "visitor:" + alice.id });
+  assert.equal(await reads(a), 401);
+  assert.equal(await at(a), 404);
+  assert.equal((await call(s, `/api/shares/${sh.id}/session`, { json: { visitor: alice.key } })).status, 403);
+  // the default role lowered
+  await access({ access: "anyone", defaultRole: "edit" });
+  const wide = await session(s, sh.id, { visitor: alice.key });
+  assert.equal(wide.role, "edit");
+  await access({ defaultRole: "view" });
+  assert.equal(await reads(wide), 401);
+  // an invite link revoked: who opened it with no name has nothing left
+  await access({ access: "invited" });
+  const link = await (await call(s, `/api/shares/${sh.id}/links`, { token: sh.token, json: { role: "view", maxUses: 2 } })).json();
+  const nobody = await session(s, sh.id, { invite: link.token });
+  assert.equal(await reads(nobody), 200);
+  assert.equal((await call(s, `/api/shares/${sh.id}/links`, { method: "DELETE", token: sh.token, json: { id: link.id } })).status, 200);
+  assert.equal(await reads(nobody), 401);
+  assert.equal(await at(nobody), 404);
+});
+
+test("live: an invite link opened, or a request approved, never lowers a role", async () => {
+  const s = setup();
+  const sh = await share(s);
+  const alice = await visitor(s, "Alice");
+  await call(s, `/api/shares/${sh.id}/access`, { method: "PATCH", token: sh.token, json: { access: "invited", inviteVisitor: alice.id, inviteRole: "admin" } });
+  const link = await (await call(s, `/api/shares/${sh.id}/links`, { token: sh.token, json: { role: "view" } })).json();
+  assert.equal((await session(s, sh.id, { visitor: alice.key, invite: link.token })).role, "admin");
+  assert.equal((await session(s, sh.id, { visitor: alice.key })).role, "admin");
+  const asked = await (await call(s, `/api/shares/${sh.id}/requests`, { json: { visitor: alice.key } })).json();
+  assert.equal((await call(s, `/api/shares/${sh.id}/requests/${asked.id}`, { token: sh.token, json: { decision: "approve" } })).status, 200);
+  assert.equal((await session(s, sh.id, { visitor: alice.key })).role, "admin");
+});
+
+test("live: access requests: one a visitor, so many from one place, so many a share", async () => {
+  const s = setup();
+  const sh = await share(s);
+  const alice = await visitor(s, "Alice");
+  const ask = (ip) => call(s, `/api/shares/${sh.id}/requests`, { ip, json: { visitor: alice.key, note: "me" } });
+  const kept = () => s.env.SHARES_DB.raw.prepare("SELECT COUNT(*) AS n FROM share_requests").get().n;
+  for (let i = 0; i < 20; i++) assert.equal((await ask("203.0.113.9")).status, 201);
+  assert.equal(kept(), 1);
+  assert.equal((await ask("203.0.113.9")).status, 429);
+  const put = s.env.SHARES_DB.raw.prepare("INSERT INTO share_requests (id, share, visitor, name, note, status, created) VALUES (?, ?, ?, '', '', 'pending', ?)");
+  for (let i = 0; i < 700; i++) put.run("r" + i, sh.id, "v" + i, i);
+  assert.equal((await ask("203.0.113.10")).status, 201);
+  assert.equal(kept(), 500);
+  assert.equal(s.env.SHARES_DB.raw.prepare("SELECT COUNT(*) AS n FROM share_requests WHERE visitor = ?").get(alice.id).n, 1);
 });

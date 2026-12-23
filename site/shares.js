@@ -89,6 +89,10 @@ const COLUMNS = [
   ["owner_name", "TEXT"],
   ["access", "TEXT NOT NULL DEFAULT 'anyone'"],
   ["default_role", "TEXT NOT NULL DEFAULT 'interact'"],
+  // counts the times the share's access was tightened: a session, and an
+  // invited share's content address, are good for the epoch they were
+  // given in (live.js)
+  ["epoch", "INTEGER NOT NULL DEFAULT 0"],
 ];
 async function migrate(db) {
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
@@ -312,7 +316,7 @@ export async function api(req, env, ctx, now = Date.now()) {
   }
   const id = one[1];
   if (req.method !== "PUT" && req.method !== "DELETE") return refuse(405, "PUT updates a shared page, DELETE takes it down");
-  const row = await db.prepare("SELECT token, version, caps FROM shares WHERE id = ?1").bind(id).first();
+  const row = await db.prepare("SELECT token, version, caps, access FROM shares WHERE id = ?1").bind(id).first();
   if (!row) return refuse(404, "no such shared page: it was taken down");
   if (!(await authorized(req, env, row))) return refuse(403, "that isn't this page's token");
   if (req.method === "DELETE") {
@@ -350,7 +354,7 @@ export async function api(req, env, ctx, now = Date.now()) {
   ctx.waitUntil(dropPrefix(bucket, `${id}/${row.version}/`));
   // every open view reloads to it; a share that has never been live has
   // no object to tell
-  if (Live.live(v.caps) || Live.live(capsOf(row))) ctx.waitUntil(Live.version(env, id, n, v.caps));
+  if (Live.live(v.caps) || Live.live(capsOf(row)) || row.access === "invited") ctx.waitUntil(Live.version(env, id, n, v.caps));
   return json({ id, url: shareURL(id), version: n });
 }
 
@@ -484,17 +488,23 @@ function ogCard(row) {
   });
 }
 
+// HIDDEN is what an invited share's link says to anyone who hasn't opened
+// a session: that there is a page, not its name or what it is about
+const HIDDEN = { title: "Shared page", description: "", caps: "{}" };
+
 // page answers usemagpie.ai/a/<id>[/<path>]: the bar and the frame, or
-// null for another path
+// null for another path. An invited share's is the bar alone: its title
+// and the address of its content come with the session, which only those
+// invited are given.
 export async function page(req, env) {
   const url = new URL(req.url);
   const og = url.pathname.match(/^\/a\/([a-z2-7]{16})\/og\.svg$/);
   if (og && (req.method === "GET" || req.method === "HEAD")) {
     if (!env.SHARES_DB) return gone();
     await schema(env.SHARES_DB);
-    const row = await env.SHARES_DB.prepare("SELECT title, description, caps FROM shares WHERE id = ?1").bind(og[1]).first();
+    const row = await env.SHARES_DB.prepare("SELECT title, description, caps, access FROM shares WHERE id = ?1").bind(og[1]).first();
     if (!row) return gone();
-    const res = ogCard(row);
+    const res = ogCard(row.access === "invited" ? HIDDEN : row);
     return req.method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
   }
   const m = url.pathname.match(/^\/a\/([a-z2-7]{16})(\/.*)?$/);
@@ -503,8 +513,12 @@ export async function page(req, env) {
   await schema(env.SHARES_DB);
   const row = await env.SHARES_DB.prepare("SELECT title, description, version, caps, access FROM shares WHERE id = ?1").bind(m[1]).first();
   if (!row) return gone();
+  const invited = row.access === "invited";
+  // who may see an invited share is settled by its session, so where none
+  // can be opened nothing is shown
+  if (invited && !(env.LIVE && env.LIVE_KEY)) return gone();
   // a page with data, room, endpoints, server, user, or invite-only access opens a session (live.js)
-  const live = !!env.LIVE && (Live.live(capsOf(row)) || (row.access || "anyone") === "invited");
+  const live = !!env.LIVE && (Live.live(capsOf(row)) || invited);
   const nonce = randomToken();
   // the frame's key: its runtime reads it from the address it was opened
   // at and says it with hello, so a page a link in the frame navigates to
@@ -512,9 +526,12 @@ export async function page(req, env) {
   const key = randomToken();
   const sub = (m[2] || "/").slice(1);
   if (sub && !cleanPath(sub)) return gone();
-  const src = `https://${CONTENT}/${m[1]}/${row.version}/${sub.split("/").map(encodeURIComponent).join("/")}${url.search}`;
+  const rest = sub.split("/").map(encodeURIComponent).join("/") + url.search;
+  const src = `https://${CONTENT}/${m[1]}/${row.version}/${rest}`;
+  const cfg = invited ? { id: m[1], key, path: rest } : { id: m[1], key };
   const report = `mailto:${REPORT_TO}?subject=${encodeURIComponent("Report a shared page: " + m[1])}&body=${encodeURIComponent(shareURL(m[1]) + "\n\nWhat's wrong with it:\n")}`;
-  const title = esc(row.title), desc = esc(row.description || "");
+  const said = invited ? HIDDEN : row;
+  const title = esc(said.title), desc = esc(said.description || "");
   const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -547,12 +564,12 @@ ${live ? LIVE_CSS : ""}</style>
 </head>
 <body>
 <header><h1 title="${title}">${title}</h1>${live ? `<span class="peers" hidden></span><button class="follow-tag" type="button" hidden></button><button class="cmt-btn" type="button" hidden>Comments</button><button class="remix-btn" type="button" hidden>Remix</button><button class="qr-btn" type="button" hidden>QR</button><button class="me" type="button" hidden></button>` : ""}<a class="brand" href="${SITE}/" target="_blank" rel="noopener"><img src="${SITE}/img/magpie-small.svg" alt="">magpie</a><a href="${esc(report)}">Report</a></header>
-<iframe src="${esc(live ? src + "#magpie-share=" + key : src)}" title="${title}" sandbox="${SANDBOX}" allow="clipboard-write; fullscreen" referrerpolicy="no-referrer"></iframe>
+<iframe${invited ? "" : ` src="${esc(live ? src + "#magpie-share=" + key : src)}"`} title="${title}" sandbox="${SANDBOX}" allow="clipboard-write; fullscreen" referrerpolicy="no-referrer"></iframe>
 ${live ? `<aside class="cmt-drawer" hidden><div class="cmt-head"><strong>Comments</strong><button class="cmt-close" type="button">×</button></div><div class="cmt-list"></div><form class="cmt-form"><input class="cmt-in" maxlength="2000" placeholder="Add a comment"><button type="submit">Post</button></form></aside>
 <div class="gate" hidden><div class="gate-card"><h2>Access required</h2><p class="gate-msg">This shared artifact is invite-only.</p><form class="gate-form"><input class="gate-note" maxlength="300" placeholder="Note for the owner (optional)"><button type="submit">Request access</button></form></div></div>
 <div class="qr-modal" hidden><div class="qr-card"><div class="qr-svg"></div><div class="qr-url"></div><button class="qr-close" type="button">Close</button></div></div>
 <form class="sheet" hidden><input class="nm" maxlength="40" autocomplete="nickname" placeholder="Name others see" required><input class="em" type="email" maxlength="254" autocomplete="email" placeholder="Email, to sign in on any device" hidden><input class="cd" maxlength="6" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" placeholder="Code from the email" hidden><button type="submit">Join</button><button class="out" type="button" hidden>Sign out</button></form>
-<script nonce="${nonce}">var __name = (f) => f;(${shell.toString()})(${JSON.stringify({ id: m[1], key })})</script>
+<script nonce="${nonce}">var __name = (f) => f;(${shell.toString()})(${JSON.stringify(cfg).replace(/</g, "\\u003c")})</script>
 ` : ""}</body>
 </html>
 `;
@@ -629,7 +646,9 @@ const LIVE_CSS = `.me,.cmt-btn,.remix-btn,.qr-btn,.follow-tag{flex:none;font:inh
 export function shell(cfg) {
   const ID = cfg.id, TAG = "artifact-share", BAR = "~";
   const frame = document.querySelector("iframe");
-  const base = frame.getAttribute("src").split("#")[0];
+  // the content's address: in the frame already, or for an invited share
+  // (cfg.path) with the session, which says its title too
+  let base = (frame.getAttribute("src") || "").split("#")[0];
   let key = cfg.key, reopened = [];
   const me = document.querySelector(".me"), peersEl = document.querySelector(".peers"), sheet = document.querySelector(".sheet");
   const field = sheet.querySelector(".nm"), mail = sheet.querySelector(".em"), digits = sheet.querySelector(".cd"), submit = sheet.querySelector("[type=submit]");
@@ -776,14 +795,27 @@ export function shell(cfg) {
     invite = "";
     if (r.status === 404) return location.reload();
     if (r.status === 403) {
+      // shown before, and not to be seen any more
+      if (base) return location.reload();
       if (gate) gate.hidden = false;
       me.textContent = (v && v.name) || IN;
       me.hidden = false;
       return;
     }
     if (!r.ok) return later(open);
+    const got = await r.json();
+    // access changed since this page was made: it is made again. An
+    // invited share's content is at the address its session says, others'
+    // at the one the page came with.
+    if (base ? !!got.content && !base.startsWith(got.content) : !got.content) return location.reload();
     if (gate) gate.hidden = true;
-    session = await r.json();
+    session = got;
+    if (!base) {
+      const h = document.querySelector("h1");
+      document.title = h.textContent = h.title = frame.title = got.title;
+      base = got.content + cfg.path;
+      frame.src = base + "#magpie-share=" + key;
+    }
     if (cmtBtn) cmtBtn.hidden = false;
     if (remixBtn) remixBtn.hidden = false;
     if (qrBtn) qrBtn.hidden = false;
@@ -815,6 +847,8 @@ export function shell(cfg) {
   }
 
   function connect() {
+    if (session.socket === false) return;
+    let up = false;
     const url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/shares/" + ID + "/rt/live?t=" + encodeURIComponent(session.token);
     try {
       ws = new WebSocket(url);
@@ -822,6 +856,7 @@ export function shell(cfg) {
       return later(connect);
     }
     ws.onopen = () => {
+      up = true;
       wait = 1000;
       if (session.viewer.id) ws.send(JSON.stringify({ t: "join", room: BAR }));
       toFrame({ type: "live", msg: { t: "open" } });
@@ -845,7 +880,9 @@ export function shell(cfg) {
       toFrame({ type: "live", msg: { t: "closed" } });
       if (e.code === 4000) return location.reload();
       if (e.code === 4001) return location.reload();
-      if (e.code === 4002 || lapsed()) return later(open);
+      // refused at once: the session may have been ended, so another is
+      // asked for
+      if (e.code === 4002 || lapsed() || !up) return later(open);
       later(connect);
     };
   }
@@ -1016,20 +1053,22 @@ export function shell(cfg) {
 }
 
 // content answers every request to the content host: a version's file,
-// in the sandbox
+// in the sandbox, at /<id>/<version>/<path>. An invited share's is at
+// /<id>/<version>-<key>/<path>, the key in the session of who may see it
+// (live.js contentKey), so what the page names beside itself has it too.
 export async function content(req, env) {
   const url = new URL(req.url);
-  const m = url.pathname.match(/^\/([a-z2-7]{16})\/([1-9][0-9]{0,8})\/(.*)$/);
+  const m = url.pathname.match(/^\/([a-z2-7]{16})\/([1-9][0-9]{0,8})(?:-([A-Za-z0-9_-]{32}))?\/(.*)$/);
   if (req.method !== "GET" && req.method !== "HEAD") return new Response("not found", { status: 404 });
   const b = url.pathname.match(/^\/_blob\/([a-z2-7]{32})$/);
   if (b) return blobContent(req, env, b[1]);
   const bare = url.pathname.match(/^\/([a-z2-7]{16})\/?$/);
   if (bare) return Response.redirect(shareURL(bare[1]), 302);
   if (!m) return new Response("not found", { status: 404 });
-  const [, id, n] = m;
+  const [, id, n, key] = m;
   let path;
   try {
-    path = m[3] === "" ? PAGE : decodeURIComponent(m[3]);
+    path = m[4] === "" ? PAGE : decodeURIComponent(m[4]);
   } catch {
     return new Response("not found", { status: 404 });
   }
@@ -1045,15 +1084,16 @@ export async function content(req, env) {
   await schema(env.SHARES_DB);
   // a page taken down, or a version since replaced, is served no more,
   // whatever of its files is still being deleted
-  const row = await env.SHARES_DB.prepare("SELECT version FROM shares WHERE id = ?1").bind(id).first();
-  if (!row || row.version !== +n) return new Response("not found", { status: 404, headers: { "Cache-Control": "no-store" } });
+  const row = await env.SHARES_DB.prepare("SELECT version, access, epoch FROM shares WHERE id = ?1").bind(id).first();
+  const invited = row?.access === "invited";
+  if (!row || row.version !== +n || (invited && !(await Live.opens(env, id, row, key)))) return new Response("not found", { status: 404, headers: { "Cache-Control": "no-store" } });
   const obj = await env.SHARES.get(`${id}/${n}/${path}`);
   if (!obj) return new Response("not found", { status: 404 });
   return new Response(req.method === "HEAD" ? null : obj.body, {
     headers: {
       "Content-Type": typeOf(path),
       // a version's files never change: a new version is a new address
-      "Cache-Control": "public, max-age=3600, no-transform",
+      "Cache-Control": `${invited ? "private" : "public"}, max-age=3600, no-transform`,
       "Content-Security-Policy": `sandbox ${SANDBOX}`,
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "no-referrer",
@@ -1065,17 +1105,20 @@ export async function content(req, env) {
 
 // blobContent serves an asset at /_blob/<id>, from the share holding it,
 // as magpie's artifactBlob does: its own type, and opened as a document
-// sandboxed (no scripts, not even an SVG's), a PDF left to the browser
+// sandboxed (no scripts, not even an SVG's), a PDF left to the browser.
+// The page names it from the content host's root, where no share's key is:
+// an asset's id, 160 random bits that only the page's own files and data
+// say, is what opens an invited share's.
 async function blobContent(req, env, aid) {
   if (!env.SHARES_DB || !env.SHARES) return new Response("not found", { status: 404 });
   await schema(env.SHARES_DB);
-  const row = await env.SHARES_DB.prepare("SELECT b.share, b.type FROM blobs b JOIN shares s ON s.id = b.share WHERE b.id = ?1 AND b.type != ''").bind(aid).first();
+  const row = await env.SHARES_DB.prepare("SELECT b.share, b.type, s.access FROM blobs b JOIN shares s ON s.id = b.share WHERE b.id = ?1 AND b.type != ''").bind(aid).first();
   if (!row) return new Response("not found", { status: 404, headers: { "Cache-Control": "no-store" } });
   const obj = await env.SHARES.get(`${row.share}/_blob/${aid}`);
   if (!obj) return new Response("not found", { status: 404, headers: { "Cache-Control": "no-store" } });
   const h = {
     "Content-Type": row.type,
-    "Cache-Control": "public, max-age=3600, no-transform",
+    "Cache-Control": `${row.access === "invited" ? "private" : "public"}, max-age=3600, no-transform`,
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "Cross-Origin-Resource-Policy": "cross-origin",

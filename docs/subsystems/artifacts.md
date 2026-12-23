@@ -1444,7 +1444,26 @@ usemagpie.ai, so its visitors use it together
     one-time or bounded-use expiring invite links (`share_links`, redeemed
     atomically via `#invite=<token>` in `POST /api/shares/<id>/session`),
     and `POST /api/shares/<id>/requests` + `/requests/<reqId>` lets viewers
-    request access and owners approve/deny.
+    request access and owners approve/deny. A visitor has one request at a
+    share, an address makes 20 an hour, and a share keeps the newest 500.
+  - An invited share is shown only to who its session lets in. The link
+    page and `og.svg` say "Shared page" and nothing of the title,
+    description or files; the frame is empty until `POST
+    /api/shares/<id>/session` answers `{title, content}`. `content` is
+    `https://a.usemagpie.ai/<id>/<version>-<key>/`: the key is an HMAC
+    (`LIVE_KEY`) of the share, the version and its `epoch`, and the content
+    host answers 404 without it. Without `LIVE` or `LIVE_KEY` an invited
+    share shows nothing. An uploaded asset stays at `/_blob/<id>`: its
+    random id, named only in the page's own files and data, is what opens
+    it.
+  - `shares.epoch` goes up, in one batch with the change, whenever access
+    is taken away: anyone to invited, a lower default role, an ACL entry
+    lowered or removed, a used invite link deleted. Session tokens carry
+    the epoch (`k`), so those and the content addresses given before stop
+    working at once, and the open pages reload (socket code 4000). A page
+    already loaded that has no socket open keeps what it has downloaded.
+  - Redeeming an invite link, or approving a request, never lowers a role
+    the visitor has; only the owner's own `PATCH` does.
   - Shared live collaboration adds `POST /api/shares/<id>/rt/comments`
     (`share_comments` in `ShareLive` SQLite with real-time `{t: "comments"}`
     WebSocket broadcast), Follow Me peer toggles on `.peers`, a **Remix**
