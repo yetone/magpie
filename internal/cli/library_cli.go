@@ -64,7 +64,8 @@ const libraryUsage = `magpie library                     what the library gives 
   magpie library skill rm --all [--yes] [--no-backup]   every skill out of the library and the agents (asks first; --yes doesn't)
   magpie library skill rm --gone [--yes] [--no-backup]  every skill an update found removed from its source (asks first; --yes doesn't)
   magpie library skill update [name] fetch a skill from GitHub again; with no name, every one from there
-                                     (one changed here is left as it is; update it by name with --replace-edits)
+                                     (one changed here is left as it is; update it by name with --replace-edits;
+                                     one whose update has new warnings waits, and says how to update it once you've read them)
   magpie library skill how link|copy [agent]   give skills as links to the library's or as copies: every agent's way, or one agent's
   magpie library skill how default <agent>     the agent goes the library's way again
   magpie library skill where agents|shared     skills go to the agents ticked, or also into ~/.agents/skills for every agent and tool that reads it
@@ -304,13 +305,22 @@ func libraryCmd(args []string) error {
 			res, err = library.PickSkillCopy(rest[1], from)
 		case len(rest) == 3 && rest[0] == "diff":
 			return printSkillDiff(rest[1], copyPath(rest[2]))
-		case (len(rest) == 2 || len(rest) == 3 && rest[2] == "--replace-edits") && rest[0] == "update" && !strings.HasPrefix(rest[1], "-"):
+		case len(rest) >= 2 && rest[0] == "update" && !strings.HasPrefix(rest[1], "-"):
 			// a skill changed here is updated only when asked to be, its
-			// changed version kept with the backups (#1449)
+			// changed version kept with the backups (#1449); one whose
+			// update has new warnings once they were read (Hexguu on X)
+			replace, seen, ok := skillUpdateFlags(rest[2:])
+			if !ok {
+				return fmt.Errorf("usage:\n  %s", libraryUsage)
+			}
 			var edited *library.EditedError
 			var gone *library.GoneError
-			if res, err = library.UpdateSkill(rest[1], len(rest) == 3); err == nil {
+			var warned *library.WarnedError
+			if res, err = library.UpdateSkillSeen(rest[1], replace, seen); err == nil {
 				fmt.Println(green.Render("✓"), rest[1], "is up to date")
+			} else if errors.As(err, &warned) {
+				heldUpdate(warned.HeldUpdate, replace)
+				return fmt.Errorf("%s isn't updated", rest[1])
 			} else if errors.As(err, &edited) {
 				err = fmt.Errorf("%w\n  magpie library skill update %s --replace-edits  takes the fetched one in its place, keeping yours with the backups", err, rest[1])
 			} else if errors.As(err, &gone) {
@@ -565,6 +575,9 @@ func printLibraryResult(res *library.Result, assigned bool) {
 	}
 	for _, p := range res.Unupdated {
 		fmt.Println(amber.Render("!"), strings.TrimPrefix(p.What, "skill:"), muted.Render("not updated:"), p.Error)
+	}
+	for _, h := range res.Warned {
+		heldUpdate(h, false)
 	}
 	if len(res.Gone) > 0 {
 		fmt.Println(amber.Render("!"), "removed from their source:", strings.Join(res.Gone, ", "))
@@ -906,31 +919,79 @@ func takeOverSkills(args []string) (*library.Result, error) {
 // skillWarnings says what the skill check warns of in the library's skill
 // called name, as the page's tag does (Hexguu on X): where, and the words.
 func skillWarnings(name string) {
-	const shown = 3
 	r, err := library.ScanSkill(name)
 	if err != nil || r.Warns() == 0 {
 		return
 	}
 	fmt.Println(" ", amber.Render("!"), "the skill check warns of its files (local rules, which can be wrong); look before an agent uses it:")
+	printWarnings(r)
+}
+
+// skillUpdateFlags reads what follows the name in magpie library skill update.
+func skillUpdateFlags(args []string) (replace bool, seen string, ok bool) {
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "--replace-edits":
+			replace = true
+		case args[i] == "--seen" && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-"):
+			i++
+			seen = args[i]
+		default:
+			return false, "", false
+		}
+	}
+	return replace, seen, true
+}
+
+// heldUpdate says an update that waits for its new warnings to be read:
+// what they are, and how it is made then.
+func heldUpdate(h library.HeldUpdate, replace bool) {
+	if h.ID != "" {
+		// a new one of a folder taken whole, which the page offers
+		fmt.Println(amber.Render("!"), h.Name, muted.Render("not added:"), "it is new in its repository and the skill check warns of its files (local rules, which can be wrong):")
+		printWarnings(h.Report)
+		return
+	}
+	fmt.Println(amber.Render("!"), h.Name, muted.Render("not updated:"), "the update has warnings of the skill check that the version here doesn't (local rules, which can be wrong):")
+	// each one: --seen takes them all
+	for _, f := range h.Report.Findings {
+		printFinding(f)
+	}
+	if h.Report.More > 0 {
+		fmt.Println(muted.Render(fmt.Sprintf("    and %d more", h.Report.More)))
+	}
+	again := "  magpie library skill update " + h.Name
+	if replace {
+		again += " --replace-edits"
+	}
+	fmt.Println(muted.Render(again + " --seen " + h.Seen + "  updates it all the same"))
+}
+
+// printWarnings is a check's first warnings: where, and the words.
+func printWarnings(r *skillscan.Report) {
+	const shown = 3
 	n := 0
 	for _, f := range r.Findings {
 		if f.Level != skillscan.Warn {
 			continue
 		}
-		if n++; n > shown {
-			continue
+		if n++; n <= shown {
+			printFinding(f)
 		}
-		at := f.File
-		if f.Line > 0 {
-			at += fmt.Sprintf(":%d", f.Line)
-		}
-		// the words and the file's name are a stranger's: no escape in
-		// them reaches the terminal, where it could wipe this very line
-		fmt.Println(muted.Render("    " + termsafe.Text(strings.ReplaceAll(at, "\n", " ")+"  "+f.Text)))
 	}
 	if n > shown {
 		fmt.Println(muted.Render(fmt.Sprintf("    and %d more", n-shown)))
 	}
+}
+
+func printFinding(f skillscan.Finding) {
+	at := f.File
+	if f.Line > 0 {
+		at += fmt.Sprintf(":%d", f.Line)
+	}
+	// the words and the file's name are a stranger's: no escape in them
+	// reaches the terminal, where it could wipe this very line
+	fmt.Println(muted.Render("    " + termsafe.Text(strings.ReplaceAll(at, "\n", " ")+"  "+f.Text)))
 }
 
 // handOverSkills is magpie library skill hand-over: the skills named, or

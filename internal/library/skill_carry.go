@@ -98,6 +98,9 @@ func fetchSkills(names []string, res *Result) {
 	for _, p := range r.Unupdated {
 		res.Problems = append(res.Problems, notFetched(strings.TrimPrefix(p.What, "skill:"), p.Error))
 	}
+	for _, h := range r.Warned {
+		res.Problems = append(res.Problems, notFetched(h.Name, (&WarnedError{h}).Error()))
+	}
 	for _, n := range r.Gone {
 		res.Problems = append(res.Problems, notFetched(n, "its source doesn't have it any more"))
 	}

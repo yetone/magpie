@@ -223,9 +223,13 @@ func (m model) updateLibrary(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, libCmd(func() (*library.Result, error) {
 			res, err := library.UpdateSkill(r.name, false)
 			var gone *library.GoneError
+			var warned *library.WarnedError
 			if errors.As(err, &gone) {
 				// removed from its source: kept till the user takes it out
 				err = fmt.Errorf("%w · %s", err, tr("d takes it out"))
+			} else if errors.As(err, &warned) {
+				// the line has no room for them: where they are read
+				err = fmt.Errorf("%w · magpie library skill update %s", err, r.name)
 			}
 			return res, err
 		}, trf("updated %s", r.name))

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/ghtoken"
+	"github.com/yetone/magpie/internal/skillscan"
 	"github.com/yetone/magpie/internal/source"
 )
 
@@ -46,6 +47,9 @@ type SkillCheck struct {
 	// Limited is set when it couldn't be told because GitHub's rate limit
 	// was used up, for the page to say so in its own words
 	Limited *Limited `json:"limited,omitempty"`
+	// Held is the update fetched already and not made, for the warnings
+	// it would bring (skill_update_check.go)
+	Held *HeldUpdate `json:"held,omitempty"`
 }
 
 // Limited is GitHub's rate limit used up: until when (RFC 3339, "" when
@@ -76,6 +80,9 @@ func lastCheck(name string) *SkillCheck {
 	c, ok := checks.m[name]
 	if !ok {
 		return nil
+	}
+	if c.Held != nil && !skillscan.On() {
+		c.Held = nil // the check was turned off since: an update is made as any other
 	}
 	return &c
 }
@@ -518,8 +525,9 @@ func CheckSkills() ([]SkillCheck, error) {
 	}
 	markGone(gone, there)
 	checks.Lock()
-	for _, c := range out {
-		checks.m[c.Name] = c
+	for i, c := range out {
+		out[i].Held = stillHeld(checks.m[c.Name], c)
+		checks.m[c.Name] = out[i]
 	}
 	checks.Unlock()
 	checkedAt.Store(time.Now().UnixNano())

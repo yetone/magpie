@@ -2291,8 +2291,16 @@ func createSkill(name, description string, agents []string, body string, files m
 // UpdateSkill fetches a skill from GitHub again, in place: the agents'
 // links go on pointing at it. One changed here since it was fetched is
 // an *EditedError unless replace is set, and then the changed version is
-// kept with the backups (#1449).
+// kept with the backups (#1449). One whose update has new warnings is a
+// *WarnedError (skill_update_check.go).
 func UpdateSkill(name string, replace bool) (*Result, error) {
+	return UpdateSkillSeen(name, replace, "")
+}
+
+// UpdateSkillSeen is UpdateSkill asked for with the new warnings seen:
+// seen is the Seen of the *WarnedError, or HeldUpdate, that showed them,
+// and the update is made as long as it brings those and no others.
+func UpdateSkillSeen(name string, replace bool, seen string) (*Result, error) {
 	mu.Lock()
 	l, err := load()
 	mu.Unlock()
@@ -2318,6 +2326,10 @@ func UpdateSkill(name string, replace bool) (*Result, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	if up.check(s); up.held != nil && up.held.Seen != seen {
+		holdUpdate(up.held)
+		return nil, &WarnedError{*up.held}
 	}
 	same := false
 	res, err := change(func(l *Library) error {
@@ -2346,7 +2358,8 @@ func UpdateSkill(name string, replace bool) (*Result, error) {
 // UpdateSkills fetches again every skill that came from GitHub, each
 // repository once, and writes the agents once. A skill that couldn't be
 // fetched is said in Unupdated, as is one changed here since it was
-// fetched, which is left as it is; the others are updated all the same.
+// fetched, which is left as it is; one whose update has new warnings is
+// left too, said in Warned; the others are updated all the same.
 // A skill added since to a folder the user took whole is taken in
 // (takesAll), said in Installed.
 func UpdateSkills() (*Result, error) { return updateSkills(nil, lookInWhole) }
@@ -2406,6 +2419,9 @@ func updateSkills(names []string, take func(*Library, *fetcher) []NewSkill) (*Re
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			up, err := f.prepare(s)
+			if err == nil {
+				up.check(s)
+			}
 			pmu.Lock()
 			defer pmu.Unlock()
 			var g *GoneError
@@ -2426,6 +2442,7 @@ func updateSkills(names []string, take func(*Library, *fetcher) []NewSkill) (*Re
 	var (
 		adds  *newAdds
 		taken []NewSkill
+		held  []HeldUpdate
 	)
 	if take != nil {
 		taken = take(l, f)
@@ -2436,6 +2453,8 @@ func updateSkills(names []string, take func(*Library, *fetcher) []NewSkill) (*Re
 			for _, n := range taken {
 				failed = append(failed, Problem{What: "skill:" + n.Name, Error: err.Error()})
 			}
+		} else {
+			held = adds.holdWarned(taken)
 		}
 	}
 	sort.Slice(failed, func(i, j int) bool { return failed[i].What < failed[j].What })
@@ -2451,11 +2470,20 @@ func updateSkills(names []string, take func(*Library, *fetcher) []NewSkill) (*Re
 		l.setGone(names, nil)
 		targets := Targets()
 		for _, up := range ups {
-			if s := l.skill(up.name); s != nil {
+			s := l.skill(up.name)
+			waits := up.waits(s)
+			if waits {
+				holdUpdate(up.held)
+			}
+			if s != nil {
 				if edited, _ := l.editState(s, targets); edited {
 					failed = append(failed, Problem{What: "skill:" + up.name, Error: editedError(s).Error()})
 					continue
 				}
+			}
+			if waits {
+				held = append(held, *up.held)
+				continue
 			}
 			if err := up.apply(l, targets); err != nil {
 				failed = append(failed, Problem{What: "skill:" + up.name, Error: err.Error()})
@@ -2465,7 +2493,7 @@ func updateSkills(names []string, take func(*Library, *fetcher) []NewSkill) (*Re
 		if adds != nil {
 			if err := adds.install(l, in); err != nil {
 				for _, n := range taken {
-					if !slices.Contains(in.added, n.Name) {
+					if !slices.Contains(in.added, n.Name) && !slices.ContainsFunc(held, func(h HeldUpdate) bool { return h.ID == n.ID }) {
 						failed = append(failed, Problem{What: "skill:" + n.Name, Error: err.Error()})
 					}
 				}
@@ -2479,12 +2507,15 @@ func updateSkills(names []string, take func(*Library, *fetcher) []NewSkill) (*Re
 	res.Installed, res.Skipped = in.added, in.skipped
 	res.Updated = []string{}
 	for _, up := range ups {
-		if !slices.ContainsFunc(failed, func(p Problem) bool { return p.What == "skill:"+up.name }) {
+		if !slices.ContainsFunc(failed, func(p Problem) bool { return p.What == "skill:"+up.name }) &&
+			!slices.ContainsFunc(held, func(h HeldUpdate) bool { return h.Name == up.name && h.ID == "" }) {
 			res.Updated = append(res.Updated, up.name)
 		}
 	}
 	sort.Strings(res.Updated)
 	res.Unupdated = failed
+	sort.Slice(held, func(i, j int) bool { return held[i].Name < held[j].Name })
+	res.Warned = held
 	for _, g := range gone {
 		res.Gone = append(res.Gone, g.Name)
 	}
@@ -2590,7 +2621,9 @@ type skillUpdate struct {
 	src    *Source
 	adopt  bool
 	from   string
-	commit string // the commit a git repository was fetched at
+	commit string      // the commit a git repository was fetched at
+	hash   string      // of what was fetched, once check read it
+	held   *HeldUpdate // the new warnings it would bring (check)
 }
 
 func (f *fetcher) prepare(s *Skill) (*skillUpdate, error) {

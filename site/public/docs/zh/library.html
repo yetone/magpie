@@ -246,7 +246,7 @@ magpie library sync     # 重新写进各个 Agent</pre>
     <h3>编辑和更新</h3>
     <ul>
       <li><b>编辑</b>会在页面上打开技能的文件；<span class="ui">保存</span>（或 ⌘S）写入。命令行没有编辑器。</li>
-      <li><b>更新。</b>打开技能标签时，如果距上次检查已过 12 小时，会检查来自 GitHub 的技能有没有更新（<code>magpie library skill update</code> 立即检查）。你改过的技能不会不问就被替换。</li>
+      <li><b>更新。</b>打开技能标签时，如果距上次检查已过 12 小时，会检查来自 GitHub 的技能有没有更新（<code>magpie library skill update</code> 立即检查）。你改过的技能不会不问就被替换。如果更新带来了现有版本没有的技能检查警告，也会先给你看，再由你决定。检查只用本地规则，可能漏掉问题，也可能误判。</li>
       <li><b>Skills 放在。</b>技能放进每个勾选的 Agent 自己的目录（默认），或者同时放进 <code>~/.agents/skills</code>，Codex、Gemini CLI、OpenCode、Crush、Droid、Kimi Code 等工具都会读这里。</li>
       <li><b>仅本机关闭。</b>一个技能可以只在这台电脑上关闭；从别的电脑同步过来也不会把它重新打开。</li>
     </ul>

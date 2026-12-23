@@ -53,6 +53,7 @@ type Finding struct {
 	File  string `json:"file"`           // its place in the skill's folder, with /
 	Line  int    `json:"line,omitempty"` // from 1; 0 for the file as a whole
 	Text  string `json:"text"`           // the line, shortened, what can't be seen shown
+	raw   string // the whole of it, for Key; kept by a NewAll scanner only
 }
 
 // Report is what was found in one skill.
@@ -108,6 +109,7 @@ type Scanner struct {
 	more   int
 	plugin bool
 	off    bool
+	all    bool // NewAll: nothing left out
 }
 
 // On is whether the check runs: the user can turn it off (gandli on X;
@@ -160,6 +162,11 @@ func (s *Scanner) Put(fs ...Finding) {
 		if _, ok := s.order[f.File]; !ok {
 			s.order[f.File] = len(s.order) + 1
 		}
+		if s.all {
+			s.found = append(s.found, f)
+			continue
+		}
+		f.raw = "" // a report kept would keep the whole file with it
 		k := [2]string{f.File, f.Kind}
 		if s.count[k] >= perFileKind {
 			s.more++
@@ -196,7 +203,7 @@ func (s *Scanner) Report() *Report {
 		return a.Line - b.Line
 	})
 	r := &Report{Findings: list, More: s.more}
-	if len(list) > perSkill {
+	if len(list) > perSkill && !s.all {
 		r.Findings, r.More = list[:perSkill], s.more+len(list)-perSkill
 	}
 	if r.Findings == nil {
@@ -216,7 +223,9 @@ func fileOf(rel string, b []byte, plugin bool) []Finding {
 		return nil
 	}
 	if kind := programKind(b); kind != "" {
-		return []Finding{{Kind: Program, Level: Warn, File: rel, Text: kind}}
+		// the same program by its place, whatever its bytes: each release's
+		// are other ones
+		return []Finding{{Kind: Program, Level: Warn, File: rel, Text: kind, raw: rel}}
 	}
 	if !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
 		return nil // data the skill carries: an image, a font
@@ -316,7 +325,7 @@ type reader struct {
 }
 
 func (r *reader) add(kind, level string, line int, text string) {
-	r.out = append(r.out, Finding{Kind: kind, Level: level, File: r.rel, Line: line, Text: snippet(text)})
+	r.out = append(r.out, Finding{Kind: kind, Level: level, File: r.rel, Line: line, Text: snippet(text), raw: text})
 }
 
 func (r *reader) at(j int) string {

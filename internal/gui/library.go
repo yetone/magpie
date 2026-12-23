@@ -1318,6 +1318,9 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 			// Replace updates a skill changed here all the same, its
 			// changed version kept with the backups (#1449)
 			Replace bool
+			// Seen updates a skill whose update has new warnings, once
+			// they were shown (library.HeldUpdate.Seen)
+			Seen string `json:"seen"`
 			// NoBackup deletes a skill's folder on skills/remove… rather
 			// than moving it to the backups, as the reader picked
 			NoBackup bool `json:"noBackup"`
@@ -1540,11 +1543,15 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 		case "skills/create":
 			res, err = library.CreateSkill(in.Name, in.Description, in.Agents)
 		case "skills/update":
-			res, err = library.UpdateSkill(in.Name, in.Replace)
+			res, err = library.UpdateSkillSeen(in.Name, in.Replace, in.Seen)
 			var gone *library.GoneError
+			var warned *library.WarnedError
 			if errors.As(err, &gone) {
 				// removed from its source: the page shows it so, not a failure
 				res, err = &library.Result{Changed: []string{}, Problems: []library.Problem{}, Gone: []string{gone.Name}}, nil
+			} else if errors.As(err, &warned) {
+				// nor is this: the page shows the new warnings and asks
+				res, err = &library.Result{Changed: []string{}, Problems: []library.Problem{}, Warned: []library.HeldUpdate{warned.HeldUpdate}}, nil
 			}
 		case "skills/remove-gone":
 			res, err = library.RemoveGoneSkillsHow(in.Names, !in.NoBackup)

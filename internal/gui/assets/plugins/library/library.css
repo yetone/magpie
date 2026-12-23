@@ -668,7 +668,7 @@ input.lib-setname.lib-subname:disabled { opacity: .65; cursor: not-allowed; }
 .lib-confirm { grid-column: 1 / -1; margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--fg-2); }
 /* an agent's own skill by a library skill's name: the library's and each
    copy with its place and when it changed, and what differs (#9872) */
-.lib-ownask > .lib-src { grid-column: 1 / -1; margin-top: 0; }
+.lib-ownask > .lib-src, .lib-update-ask .lib-src { grid-column: 1 / -1; margin-top: 0; }
 .lib-src > .lib-copywho { color: var(--fg-2); }
 .lib-src > .lib-when { color: var(--faint); }
 .lib-editor .lib-owncopies { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 10px; max-height: min(40vh, 320px); overflow: auto; }
@@ -1749,8 +1749,8 @@ button.lib-scanat { cursor: pointer; transition: color .15s ease; }
 .lib-scanreport { color: var(--fg-2); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 2px; transition: color .15s ease, text-decoration-color .15s ease; }
 @media (hover: hover) and (pointer: fine) { .lib-scanreport:hover { color: var(--fg); text-decoration-color: currentColor; } }
 .lib-scanerr { overflow-wrap: anywhere; }
-.lib-tag.lib-scantag { cursor: pointer; transition: background-color .15s ease; }
-@media (hover: hover) and (pointer: fine) { .lib-tag.lib-scantag:hover { background: color-mix(in srgb, var(--amber) 22%, var(--amber-soft)); } }
+.lib-tag:is(.lib-scantag, .lib-held) { cursor: pointer; transition: background-color .15s ease; }
+@media (hover: hover) and (pointer: fine) { .lib-tag:is(.lib-scantag, .lib-held):hover { background: color-mix(in srgb, var(--amber) 22%, var(--amber-soft)); } }
 .lib-scanunder { margin: 0 6px 6px 32px; }
 /* a found skill's row keeps its buttons beside its name at every width: its
    check's tag, on a line of its own there, is cut short (its title says it

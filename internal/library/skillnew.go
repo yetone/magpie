@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"github.com/yetone/magpie/internal/skillscan"
 )
 
 // ---- skills a repository has added since --------------------------------
@@ -45,8 +47,10 @@ type NewSkill struct {
 	// an Add gives it to
 	Agents []string `json:"agents"`
 	// Auto is set when the user took its folder whole (takesAll): an
-	// update takes it in by itself
+	// update takes it in by itself, unless it has warnings (Scan)
 	Auto bool `json:"auto,omitempty"`
+	// Scan is the skill check of it as found, when it has warnings
+	Scan *skillscan.Report `json:"scan,omitempty"`
 }
 
 // The last check's finds, by repository and ref, stay for the page until
@@ -390,7 +394,8 @@ func findNew(l *Library, repo, ref string, f *fetcher, limited *atomic.Pointer[e
 		}
 		id := (&Source{Kind: "github", Repo: repo, Ref: ref, Path: c.Path}).String()
 		found = append(found, NewSkill{ID: id, Name: c.Name, DisplayName: c.DisplayName, Description: c.Description, FrontmatterError: c.FrontmatterError,
-			Kind: "github", Repo: repo, Ref: ref, Path: c.Path, From: from, Agents: slices.Clone(agents)})
+			Kind: "github", Repo: repo, Ref: ref, Path: c.Path, From: from, Agents: slices.Clone(agents),
+			Scan: newWarned(filepath.Join(tmp, filepath.FromSlash(c.Path)))})
 	}
 	return found, true
 }
@@ -438,7 +443,8 @@ func findNewGit(l *Library, repo, ref string, f *fetcher) (found []NewSkill, ok 
 		}
 		id := (&Source{Kind: "git", Repo: repo, Ref: ref, Path: c.Path}).String()
 		found = append(found, NewSkill{ID: id, Name: c.Name, DisplayName: c.DisplayName, Description: c.Description, FrontmatterError: c.FrontmatterError,
-			Kind: "git", Repo: repo, Ref: ref, Path: c.Path, From: from, Agents: slices.Clone(agents)})
+			Kind: "git", Repo: repo, Ref: ref, Path: c.Path, From: from, Agents: slices.Clone(agents),
+			Scan: newWarned(filepath.Join(tmp, filepath.FromSlash(c.Path)))})
 	}
 	return found, true
 }
@@ -482,7 +488,7 @@ func findNewFolder(l *Library, root string) (found []NewSkill, ok bool) {
 			continue
 		}
 		found = append(found, NewSkill{ID: from, Name: c.Name, DisplayName: c.DisplayName, Description: c.Description, FrontmatterError: c.FrontmatterError,
-			Kind: "folder", Repo: root, Path: c.Path, From: root, Agents: slices.Clone(agents)})
+			Kind: "folder", Repo: root, Path: c.Path, From: root, Agents: slices.Clone(agents), Scan: newWarned(from)})
 	}
 	return found, true
 }
@@ -543,7 +549,10 @@ func newSkills(l *Library) []NewSkill {
 			if slices.ContainsFunc(l.Skills, func(s *Skill) bool { return fromSameSource(s, src, n.Path, n.ID) }) {
 				continue
 			}
-			n.Auto = l.takesAll(&n)
+			if n.Scan != nil && !skillscan.On() {
+				n.Scan = nil // turned off since
+			}
+			n.Auto = n.Scan == nil && l.takesAll(&n)
 			out = append(out, n)
 		}
 	}
@@ -573,7 +582,9 @@ func foundNew(ids []string) []NewSkill {
 
 // AddNewSkills adds the new skills a check found, by their IDs, each to
 // the agents that have its repository's other skills. The repository is
-// fetched once for those of it.
+// fetched once for those of it. One with warnings it didn't have when it
+// was offered isn't added, and said in Warned: its row shows them now, and
+// an Add after that adds it.
 func AddNewSkills(ids []string) (*Result, error) {
 	hit := foundNew(ids)
 	if len(hit) == 0 {
@@ -583,7 +594,12 @@ func AddNewSkills(ids []string) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return installChange(adds.install)
+	held := adds.holdWarned(hit)
+	res, err := installChange(adds.install)
+	if res != nil {
+		res.Warned = held
+	}
+	return res, err
 }
 
 // newAdds are new skills ready to be added: each place's probe, read

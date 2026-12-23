@@ -246,7 +246,7 @@ magpie library sync     # write it into the agents again</pre>
     <h3>Editing and updates</h3>
     <ul>
       <li><b>Edit</b> opens a skill’s files on the page; <span class="ui">Save</span> (or ⌘S) writes them. The command line has no editor.</li>
-      <li><b>Updates.</b> When you open the Skills tab, skills from GitHub are checked for updates if 12 hours have passed since the last check (<code>magpie library skill update</code> checks now). A skill you changed is never replaced without asking.</li>
+      <li><b>Updates.</b> When you open the Skills tab, skills from GitHub are checked for updates if 12 hours have passed since the last check (<code>magpie library skill update</code> checks now). A skill you changed is never replaced without asking. Nor is one whose update brings warnings of the skill check that your version doesn’t have: you see them first. The check is a set of local rules; it can miss things and can be wrong.</li>
       <li><b>Put skills in.</b> Skills go to each ticked agent’s own folder (the default), or also into <code>~/.agents/skills</code>, which Codex, Gemini CLI, OpenCode, Crush, Droid, Kimi Code and other tools read.</li>
       <li><b>Off here.</b> A skill can be turned off on this computer only; a sync from another computer doesn’t turn it back on.</li>
     </ul>

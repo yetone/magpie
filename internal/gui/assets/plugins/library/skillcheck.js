@@ -348,6 +348,14 @@
         b.classList.add("open");
       }));
     },
+    // what a change left for its new warnings (library.Result.Warned):
+    // updates by name, and a new skill not added with what was found
+    heldSaid(warned) {
+      const ups = warned.filter((h) => !h.id).map((h) => h.name), parts = [];
+      if (ups.length) parts.push(t("Not updated, the update has new warnings: {names}. Update each from its row to see them.", { names: ups.join(", ") }));
+      for (const h of warned) if (h.id) parts.push(t("{name} skipped: {error}", { name: h.name, error: kindsOf(warns(h.report)).map(kindName).join(", ") }));
+      return parts.join(" · ");
+    },
     // a picker whose rows carry warning tags (repoSheet, probeResult): show
     // the false-positive reminder and GitHub link once above the list before
     // the user clicks any tag (POM_JUMPING on X)
