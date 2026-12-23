@@ -95,6 +95,9 @@ func TestOpenDesignEcoPricedAsFlash(t *testing.T) {
 // by, so as -eco again, until the stack ran out: magpie crashed each time
 // it priced the provider's models. Either id is V4.1 Flash's price.
 func TestOpenDesignEcoListedAsFlashPriced(t *testing.T) {
+	if !onSmallStack(t) {
+		return
+	}
 	claudeHome(t)
 	b, err := os.ReadFile("testdata/models_dev_opendesign.json")
 	if err != nil {

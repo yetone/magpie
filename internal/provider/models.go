@@ -3189,11 +3189,13 @@ func (r Pricer) Prices(s settings.Settings, model string) (list catalog.Price, l
 type priceCats struct {
 	raw, priced       []string
 	kimi, cline, kilo bool
+	// a base model is being priced (basePriceIn)
+	base bool
 }
 
 func (p Provider) priceCatsOf() priceCats {
 	raw := p.priceCatalogsOf()
-	return priceCats{raw, priceCatalogs(raw), p.kimiCodeMember(), p.IsCline(), p.IsKilo()}
+	return priceCats{raw: raw, priced: priceCatalogs(raw), kimi: p.kimiCodeMember(), cline: p.IsCline(), kilo: p.IsKilo()}
 }
 
 // listPrice is ListPrice, and where it found the price.
@@ -3233,6 +3235,16 @@ func (p Provider) ownListPriceIn(c priceCats, model string) (catalog.Price, bool
 	return pr, ok, from
 }
 
+// basePriceIn is the price of base, the model of the vendor's own another
+// is priced from (factoryFastPrice, grokFastPrice, openDesignSamePrice,
+// mythosFable), read as itself and never from a third model: a listed id
+// goes to the provider's own id once and that to its base once, so no
+// table and no setting can send a price round in a circle.
+func (p Provider) basePriceIn(c priceCats, base string) (catalog.Price, bool, int) {
+	c.base = true
+	return p.ownListPriceIn(c, base)
+}
+
 // atOriginal is pr, a price found for model, at Antigravity's original
 // price where model names Gemini 4 Carbon or Argon: on an Antigravity
 // route, and under its own ids anywhere (agyScoped).
@@ -3258,14 +3270,16 @@ func (p Provider) listPriceBase(c priceCats, model string) (catalog.Price, bool,
 	if pr, ok := p.cursorFastPrice(model); ok {
 		return pr, true, pricedOwn
 	}
-	if pr, ok := p.factoryFastPrice(c, model); ok {
-		return pr, true, pricedOwn
-	}
-	if pr, ok := p.grokFastPrice(c, model); ok {
-		return pr, true, pricedOwn
-	}
-	if pr, ok := p.openDesignSamePrice(c, model); ok {
-		return pr, true, pricedOwn
+	if !c.base {
+		if pr, ok := p.factoryFastPrice(c, model); ok {
+			return pr, true, pricedOwn
+		}
+		if pr, ok := p.grokFastPrice(c, model); ok {
+			return pr, true, pricedOwn
+		}
+		if pr, ok := p.openDesignSamePrice(c, model); ok {
+			return pr, true, pricedOwn
+		}
 	}
 	// the names on the stack: made for each model priced, they were
 	// 1.5 MB of forty Providers asks
@@ -3294,8 +3308,8 @@ func (p Provider) listPriceBase(c priceCats, model string) (catalog.Price, bool,
 	if p.pluginFree(model) {
 		return catalog.Price{}, true, pricedOwn
 	}
-	if f, ok := mythosFable(model); ok {
-		return p.ownListPriceIn(c, f)
+	if f, ok := mythosFable(model); ok && !c.base {
+		return p.basePriceIn(c, f)
 	}
 	return catalog.Price{}, false, pricedOwn
 }
@@ -3488,7 +3502,7 @@ func (p Provider) grokFastPrice(c priceCats, model string) (catalog.Price, bool)
 	if !ok {
 		return catalog.Price{}, false
 	}
-	pr, ok, _ := p.ownListPriceIn(c, base)
+	pr, ok, _ := p.basePriceIn(c, base)
 	if !ok {
 		return catalog.Price{}, false
 	}
@@ -3517,7 +3531,7 @@ func (p Provider) openDesignSamePrice(c priceCats, model string) (catalog.Price,
 	if !ok {
 		return catalog.Price{}, false
 	}
-	pr, ok, _ := p.ownListPriceIn(c, base)
+	pr, ok, _ := p.basePriceIn(c, base)
 	return pr, ok
 }
 
@@ -3580,7 +3594,7 @@ func (p Provider) factoryFastPrice(c priceCats, model string) (catalog.Price, bo
 	if !ok || times == 0 {
 		return catalog.Price{}, false
 	}
-	pr, ok, _ := p.ownListPriceIn(c, base)
+	pr, ok, _ := p.basePriceIn(c, base)
 	if !ok {
 		return catalog.Price{}, false
 	}
