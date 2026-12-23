@@ -1001,6 +1001,16 @@ type Settings struct {
 	// Library ask first (freefcw on X: "不要擅自发起请求"). A model or
 	// "off" picked is an answer of its own, and this is not asked for.
 	TranslateOK bool `json:"translateOK,omitempty"`
+	// TranslateSkills are the user's answers to translating the
+	// descriptions of the skills installed in the Library (GoldenLoaf12h
+	// on X), asked over their list, by the id of the provider they would
+	// go to: SkillsTranslated or SkillsAsWritten, and none for one not
+	// asked about (SkillsWereTranslated is none too). Such a skill can be
+	// the user's private one, so a yes is for the provider the question
+	// named and no other, and TranslateOK doesn't answer it, nor it
+	// TranslateOK. Translate says with which model, and its "off" is off
+	// for these too (gui.skillAbouts).
+	TranslateSkills map[string]string `json:"translateSkills,omitempty"`
 	// GroupDraft is the model Smart create and Smart edit draft a routing
 	// group with (YALLFM on X: a cheap Image recognition pick drafted
 	// them, with no way to ask a stronger one): a model's id
@@ -2142,6 +2152,16 @@ func CheckModelPrice(key string, m ModelPrice) error {
 // AnyProvider begins a ModelPrices key that prices a model whichever
 // provider it came through, its id lower-cased after it.
 const AnyProvider = "*/"
+
+// TranslateSkills' answers for a provider: the installed skills'
+// descriptions may go to it to be translated, or not. SkillsWereTranslated
+// is a yes to a provider removed since (provider.Delete): what it
+// translated stays, and one added later under its id is asked about.
+const (
+	SkillsTranslated     = "yes"
+	SkillsAsWritten      = "no"
+	SkillsWereTranslated = "was"
+)
 
 // UpdateStable is UpdateChannel's Stable: a version a week, an urgent one
 // at once.
@@ -3878,6 +3898,11 @@ func saveOwn(s Settings, recording, reads bool) error {
 	}
 	if !slices.Contains(WhatsNewWhens, s.WhatsNew) {
 		return fmt.Errorf("the release notes open %q, %q or %q, not %q", WhatsNewOff, WhatsNewBefore, WhatsNewAfter, s.WhatsNew)
+	}
+	for id, said := range s.TranslateSkills {
+		if id == "" || said != SkillsTranslated && said != SkillsAsWritten && said != SkillsWereTranslated {
+			return fmt.Errorf("translateSkills says %q or %q of a provider's id, not %q of %q", SkillsTranslated, SkillsAsWritten, said, id)
+		}
 	}
 	if !slices.Contains(UpdateChannels, s.UpdateChannel) {
 		return fmt.Errorf("the update channel is %q, %q or empty (every version), not %q", UpdateStable, UpdateDaily, s.UpdateChannel)

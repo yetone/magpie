@@ -720,6 +720,9 @@ type settingsJSON struct {
 	// can go to
 	TranslateAuto    string `json:"translateAuto,omitempty"`
 	TranslateMissing string `json:"translateMissing,omitempty"`
+	// where the installed skills' descriptions would go to be translated,
+	// and the user's answer about that provider
+	TranslateSkillsTo skillsState `json:"translateSkillsTo"`
 	// the GroupDraft picked that magpie can't find any more: a group is
 	// drafted with Automatic's model in its place (draftModel), and the
 	// row says so
@@ -1270,6 +1273,7 @@ func settingsState() settingsJSON {
 	shownRefs(s.Settings, s.TitleModels)
 	s.TranslateAuto, _ = translateAutoWith(s.VisionAuto)
 	s.TranslateMissing = translateMissing(s.Translate)
+	s.TranslateSkillsTo = skillsStateOf(s.Settings, s.TranslateAuto)
 	s.GroupDraftMissing = translateMissing(s.GroupDraft)
 	s.GroupDraftEfforts, s.GroupDraftEffortNow = draftEfforts(s.Settings, s.TranslateAuto)
 	shownRefs(s.Settings, s.MaskRouteModels)

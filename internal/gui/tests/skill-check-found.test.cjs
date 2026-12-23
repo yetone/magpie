@@ -81,6 +81,7 @@ function serve(lang, calls, off) {
       if (off) return json(name ? { findings: [], off: true } : {});
       return json(name ? { findings: F[name] || [] } : summary);
     }
+    if (url.pathname === "/api/library/market/translate") return json({ texts: [] });
     if (url.pathname.startsWith("/api/library/") && req.method() === "POST") {
       calls.push(["post", url.pathname]);
       return json({ ...lib(), result: {} });

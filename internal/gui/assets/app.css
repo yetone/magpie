@@ -7214,7 +7214,6 @@ html:not(.omarchy) body.linux .lib-subbar { background: var(--card-2); }
 .claude-folder-name > span { flex: none; font: var(--code-style, normal) var(--code-weight, 400) 12px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--muted); }
 
 /* the listings' translation asked for first (abouts.js translateAskLine) */
-.tr-ask { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+.tr-ask { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0 0 10px; font-size: 12px; color: var(--muted); }
 .tr-ask[hidden] { display: none; }
-.tr-ask-q { margin-right: 2px; }
-.tr-ask .link { padding: 3px 2px; }
+.tr-ask .link { padding: 3px 2px; margin: 0 -2px; }

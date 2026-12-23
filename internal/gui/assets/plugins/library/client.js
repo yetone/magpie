@@ -6157,6 +6157,20 @@ magpie.plugin("library", (ctx) => {
     return n;
   }
 
+  // The installed skills' descriptions in the app's language (abouts.js,
+  // GoldenLoaf12h on X). askAbouts asks for these skills' behind the page,
+  // came: told when some came; aboutSub is a skill's line showing its
+  // description, or its note (noteSub), with the original, and what
+  // translated it, in the tooltip
+  const askAbouts = (skills, came) => skillAbouts(skills.filter((s) => !s.missing).map((s) => s.description), came);
+  function aboutSub(sub, s) {
+    const about = s.description || "";
+    return skillAboutPut(sub, about, (p, tr) => {
+      if (!s.note) p.textContent = tr || about;
+      p.title = [s.note, tr, about, tr && translateSaid()].filter(Boolean).join("\n\n");
+    });
+  }
+
   function serverRow(s, all) {
     const row = el("div", "row lib-row click lib-server" + (s.hidden ? " off" : ""));
     row.dataset.server = s.name;
@@ -10257,7 +10271,11 @@ magpie.plugin("library", (ctx) => {
       const scanHint = el("div", "lib-scanlisthint-wrap");
       scanHint.hidden = true;
       const checkNames = lib.skills.filter((s) => !s.missing).map((s) => s.name);
-      body.append(rh, ...bundleBar("skills"), scanHint);
+      // their descriptions in the app's language, asked about over the
+      // list once; a filter finds a skill by either. The check's reminder
+      // stays next to the list, whose place it keeps
+      body.append(rh, ...bundleBar("skills"), skillAskLine(), scanHint);
+      askAbouts(skillGroups().flatMap((g) => g.skills), () => { if (skillQuery.trim() && box.isConnected) drawSkills(box, all); });
       if (checkNames.length) withCheck((c) => c.listHint(lib, scanHint, checkNames));
       drawSkills(box, all);
       body.append(box);
@@ -10682,7 +10700,7 @@ magpie.plugin("library", (ctx) => {
     const b = bundleOnly.skills, a = skillAgent, r = skillRoute;
     return q || b || a || r ? g.skills.filter((s) => {
       const full = a || r ? skillNamed(s.name) || s : s;
-      return (!b || s.bundle === b) && (!a || hasSkill(full, a)) && (!r || skillRouteMatch(full)) && (!q || g.text.get(s).includes(q));
+      return (!b || s.bundle === b) && (!a || hasSkill(full, a)) && (!r || skillRouteMatch(full)) && (!q || g.text.get(s).includes(q) || skillAboutOf(s.description).toLowerCase().includes(q));
     }) : g.skills;
   };
   const groupFolded = (g, q) => (q ? unfiltered.has(g.key) : folds[g.key] ?? lib.skills.length > MANY);
@@ -11663,6 +11681,7 @@ magpie.plugin("library", (ctx) => {
         : t("Give a project's agents some of these skills as the project's own: magpie links them into its .claude/skills and .agents/skills and keeps them out of git.")));
       return;
     }
+    if (kind === "skills") askAbouts(lib.skills);
     for (const p of lib.projects) body.append(projectCard(p, kind));
   }
 
@@ -11970,9 +11989,9 @@ magpie.plugin("library", (ctx) => {
     if (problem) n.append(tag(t("Not placed"), "warn", problem));
     else if (skillProblem(s)) n.append(frontmatterTag(s));
     w.append(n);
-    const sub = el("div", "sub", problem || skillProblem(s) || s.description || "");
-    sub.title = problem || skillProblem(s) || s.description || "";
-    w.append(sub);
+    const sub = el("div", "sub", problem || skillProblem(s));
+    sub.title = sub.textContent;
+    w.append(sub.textContent ? sub : aboutSub(sub, s));
     return w;
   }
 
@@ -13927,9 +13946,9 @@ magpie.plugin("library", (ctx) => {
     if (hereLine) who.append(hereLine);
     const callsLine = skillCallsLine(s);
     if (callsLine) who.append(callsLine);
-    const sub = el("div", "sub", s.missing ? t("Its folder is gone from the library") : s.description || "");
+    const sub = el("div", "sub", s.missing ? t("Its folder is gone from the library") : "");
     sub.title = s.description || "";
-    who.append(s.missing ? sub : noteSub(s.note, sub, s.description || ""));
+    who.append(s.missing ? sub : aboutSub(noteSub(s.note, sub), s));
     // where it came from is in its sheet, and in the row's tooltip: a
     // third line on every row, a path or a link mostly naming the group
     // or part it sits under, made the list hard to read (YujunT46308 on X)
@@ -14339,7 +14358,9 @@ magpie.plugin("library", (ctx) => {
       ta = null;
       pick.hidden = !(cur.files?.length > 1);
       pick.replaceChildren(el("span", "", cur.file), svg(CHEV, 10, 1.7));
-      body.replaceChildren(rendered(cur));
+      const view = rendered(cur);
+      body.replaceChildren(view);
+      if (cur.about) aboutBeside(view, cur.about);
       drawCalls();
       const where = el("span", "note");
       where.append(pathLink(cur.path));
@@ -14375,6 +14396,25 @@ magpie.plugin("library", (ctx) => {
     read(file);
     withCheck((c) => c.viewSection(s.name, check, { open: (f) => swap(f), remove: () => confirmRemoveSkill(s) }));
   }
+  // SKILL.md's description translated as the list has it (abouts.js),
+  // with the file's own words a click away. The file stays as it is: Edit
+  // shows it as written
+  function aboutBeside(view, about) {
+    const dd = [...view.querySelectorAll(".lib-fm dt")].find((x) => x.textContent === "description")?.nextElementSibling;
+    if (!dd) return;
+    const own = dd.textContent;
+    let asWritten = false;
+    const draw = (p, tr) => {
+      p.title = tr && !asWritten ? translateSaid() : "";
+      if (!tr) return p.replaceChildren(own);
+      const b = el("button", "link", asWritten ? t("Show translation") : t("Show original"));
+      b.type = "button";
+      b.onclick = () => { asWritten = !asWritten; draw(p, tr); p.querySelector("button").focus({ preventScroll: true }); };
+      p.replaceChildren(asWritten ? own : tr, " ", b);
+    };
+    skillAboutPut(dd, about, draw);
+  }
+
   // a skill's file as it reads: Markdown drawn, front matter as rows
   // (name, description), anything else as its text
   function rendered(f) {

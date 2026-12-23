@@ -4,7 +4,9 @@
 // none, and then they are shown as written. Until the user picks one, or
 // says yes where the listings ask (settings.TranslateOK, freefcw on X:
 // "不要擅自发起请求"), the row reads Ask first and nothing is translated;
-// Automatic picked here is that yes too. Group drafting beside it: the
+// Automatic picked here is that yes too. A line under it says what is done
+// with the installed skills' descriptions, which are asked about apart.
+// Group drafting beside it: the
 // model a routing group is drafted and changed with
 // (settings.GroupDraft, YALLFM on X), magpie's choice or one named; the
 // Routing page's draft picks it too. app.js imports this when Settings
@@ -24,6 +26,26 @@ window.translateFill = function (box, s, keep) {
   if (gone) who.append(el("div", "sub err translate-missing", s.translateAuto
     ? t("{model}, picked here, isn't set up any more: its provider was removed or turned off, or no longer has it. {auto}, the automatic choice, translates in its place. Pick another model here.", { model: v, auto: named(s.translateAuto) })
     : t("{model}, picked here, isn't set up any more: its provider was removed or turned off, or no longer has it. Listings are shown as written. Pick another model here.", { model: v })));
+  // the installed skills' answer, given over the Library's list for the
+  // provider it named (settings.TranslateSkills, GoldenLoaf12h on X),
+  // changed here for the one they would go to now. Stop takes back every
+  // yes, so none stays translated
+  if (v !== "off") {
+    const to = s.translateSkillsTo || {}, yes = to.said === "yes", no = to.said === "no";
+    const line = el("div", "sub wraps translate-skills", t(yes ? "Your installed skills' descriptions are translated too"
+      : no && to.kept ? "No more of your installed skills' descriptions are translated; those that were stay"
+      : no ? "Your installed skills' descriptions stay as written"
+      : "Before it translates your installed skills' descriptions, the Library asks"));
+    if (yes || no && to.to) {
+      const x = el("button", "sub-more", yes ? t("Stop translating them") : t("Translate them too"));
+      x.type = "button";
+      if (no) x.title = t("Only the descriptions are sent, to {model}.", { model: [to.name, to.provider].filter(Boolean).join(" · ") });
+      const said = yes ? Object.fromEntries([to.to, ...Object.keys(s.translateSkills || {})].map((id) => [id, "no"])) : { [to.to]: "yes" };
+      x.onclick = () => savePrefs({ ...keep, translateSkills: said }).then(() => window.skillAboutsAgain?.());
+      line.append(" ", x);
+    }
+    who.append(line);
+  }
   const b = el("button", "rt-cond on");
   if (v === "off") b.append(el("span", "", t("Off")));
   else if (gone) b.append(icon("generic"), el("span", "", v + " · " + t("missing")));

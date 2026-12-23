@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -46,7 +47,7 @@ var Keys = []string{
 	"workbuddyCheckin", "traeCheckin", "minimaxCheckin", "qoderCheckin", "checkinAt",
 	// models: replies, vision, images, search
 	"replyModel", "conciseOutput", "noLoopGuard", "claudeLeanPrompt", "claudeNoExtraUsage", "claudeRegionHold", "claudeWaysOut", "claudePrintMode", "refusalRetries", "retryAfterCap", "keepHeldAfter", "retryCount", "retryCodes", "passCodes",
-	"vision", "visionEffort", "imageGen", "videoGen", "speechToText", "textToSpeech", "imageTimeout", "imageResolution", "classifyTimeout", "translate", "translateOK", "groupDraft", "groupDraftEffort",
+	"vision", "visionEffort", "imageGen", "videoGen", "speechToText", "textToSpeech", "imageTimeout", "imageResolution", "classifyTimeout", "translate", "translateOK", "translateSkills", "groupDraft", "groupDraftEffort",
 	// what every routing group does that says nothing of its own, and
 	// where every provider's requests go on to after its own fallbacks
 	"groupSink", "groupFirstToken", "groupPatience", "fallback",
@@ -302,6 +303,29 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	// the listings ask
 	if _, sent := fields["translateOK"]; !sent {
 		in.TranslateOK = cur.TranslateOK
+	}
+	// nor the answers about the installed skills' descriptions, given over
+	// their list or in Translation's row, each for one provider: what is
+	// sent is laid over what is kept, so an answer about one is never an
+	// answer about another, nor undoes it. "" takes one back, null all
+	if raw, sent := fields["translateSkills"]; !sent {
+		in.TranslateSkills = cur.TranslateSkills
+	} else if string(raw) != "null" {
+		said := maps.Clone(cur.TranslateSkills)
+		if said == nil {
+			said = map[string]string{}
+		}
+		for id, v := range in.TranslateSkills {
+			if v == "" {
+				delete(said, id)
+			} else {
+				said[id] = v
+			}
+		}
+		if len(said) == 0 {
+			said = nil
+		}
+		in.TranslateSkills = said
 	}
 	// nor the model routing groups are drafted with, picked in its own
 	// row and in Smart create's preview

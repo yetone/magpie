@@ -485,9 +485,15 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 		var in struct {
 			Lang  string
 			Items []library.TranslateItem
+			// Installed: they are the installed skills' (skillAbouts)
+			Installed bool
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 1<<20)).Decode(&in); err != nil {
 			fail(rw, err)
+			return
+		}
+		if in.Installed {
+			writeJSON(rw, skillAbouts(r.Context(), in.Lang, in.Items))
 			return
 		}
 		if translateOff() {

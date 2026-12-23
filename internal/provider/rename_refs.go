@@ -160,6 +160,11 @@ func moveProviderRefs(s *settings.Settings, from, to string) bool {
 			s.UsageBound[k], changed = n, true
 		}
 	}
+	// whether the installed skills' descriptions may go to it: the
+	// provider the user answered about, by its new id
+	if moveKeys(s.TranslateSkills, exact) {
+		changed = true
+	}
 	// a relay's check-in: on by its id, and its own time of day by
 	// "relay:<id>", with the zone it was set in
 	if moveKeys(s.RelayCheckins, exact) {

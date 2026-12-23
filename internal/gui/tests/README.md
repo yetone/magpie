@@ -2122,6 +2122,20 @@ Off and nothing is. In English nothing is asked. Nothing runs over; in Chromium
 and WebKit at 1100 and 420 wide, in every language. `MAGPIE_ASSETS` points it
 at another assets folder, to see it red on the old code.
 
+`skill-abouts.test.cjs` (GoldenLoaf12h on X) opens the Library's skills with
+the market's translation already answered yes: a question of their own is over
+the list, the descriptions stay as written and one request went; the yes saves
+`translateSkills` alone and the rows are translated, the original in each
+row's tooltip, the filter finding a skill by either, the skill's page with
+Show original. What was sent is the descriptions and nothing else. A no is
+kept, an answer that can't be saved and settings that can't be read leave the
+originals, 200 skills are 11 requests behind the drawn list and a failure is
+one, a project's card is translated too, and Settings' Translation row says
+which it is and changes it. When they would go to another provider the
+question comes back naming it and what was translated stays; an answer is
+saved for its provider alone. In Chromium and WebKit at 980 and 420 wide, in
+every language. `MAGPIE_ASSETS` points it at another assets folder.
+
 `usage-ledger-chart.test.cjs` opens the Requests tab on what its requests add
 up to: a strip of four totals (tokens, requests, cost, the cache hit rate),
 then the trend of one metric — tokens, cost or requests — as columns by the

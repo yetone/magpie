@@ -364,6 +364,8 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 	was.OpenInTray = true     // General's Advanced Show window when magpie opens, settings/open-window
 	was.NoNameLinks = true    // General's Advanced Names open their settings, settings/name-links
 	was.TranslateOK = true    // the listings' Translate, and Translation's Automatic, each sent alone (freefcw on X)
+	// the installed skills' question, sent alone (GoldenLoaf12h on X)
+	was.TranslateSkills = map[string]string{"relay": settings.SkillsTranslated}
 	// the Gateway page's Hide usage, settings/gateway-key-usage
 	was.GatewayKeysUsageHidden = true
 	// the Claude subscription's Advanced › Download Claude Code automatically, settings/claude-code-download

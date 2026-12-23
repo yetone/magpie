@@ -12559,6 +12559,7 @@ Your prompts, replies, keys and accounts go only to the providers you use; magpi
 | The daily count | PostHog (`us.i.posthog.com`) | On in releases; never in builds from source | Settings → Privacy & Security, `DO_NOT_TRACK=1` |
 | Update checks, release notes, the partner list, icons | `usemagpie.ai` | On | `noAutoUpdate` for update checks; the rest are needed by the app |
 | Model catalog and exchange rate | `models.dev`, `open.er-api.com` | On | Not switchable; nothing of yours is sent |
+| Descriptions to translate | The provider of a model of yours | Off until you say yes | Settings → Models → Advanced → Translation |
 | OTLP export | A collector you name | Off | Leave it off |
 
 ## The daily count
@@ -12674,6 +12675,10 @@ The site’s own pages (these docs, the home page) carry Cloudflare Web Analytic
 ## Public lists magpie fetches
 
 To price and name models magpie fetches the [models.dev](https://models.dev) catalog (`models.dev/api.json`), and for prices in your currency the USD exchange rate from `open.er-api.com` (kept 12 hours). Plugins and their updates come from the npm registry, and the library’s items from GitHub. These are plain downloads of public data: nothing about you, your providers or your usage is sent, though, as with any request, those hosts see your IP address (or your proxy’s). magpie also asks each of your providers for your allowance and model list, with your own key or sign-in; Settings → Allowances → Allowance reads → When I ask limits those to when you ask.
+
+## Translated descriptions
+
+With magpie in a language other than English, it can translate the descriptions in the Library’s markets and on the Plugins page, and those of the skills installed in your Library, with a model of yours. It asks before the first one, and names the model. Your skills have a question of their own, since they can be private: a yes in the market doesn’t cover them, and it is for the provider the question named. If magpie would use another one, it sends nothing and asks again, unless you picked that model yourself, and if the provider fails they go to no backup. For a skill only its description goes to that provider, never its name, its text, its folder or your note on it; for a market’s item, its public name and description. They are masked like any request, kept on your computer once translated, and not sent again until they change. Settings → Models → Advanced → Translation picks the model, turns your skills on or off, and with Off stops both, the market’s and your skills’. The code is [internal/gui/market_translate.go](https://github.com/yetone/magpie/blob/main/internal/gui/market_translate.go).
 
 ## OTLP export
 

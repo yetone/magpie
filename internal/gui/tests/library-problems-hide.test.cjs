@@ -86,6 +86,7 @@ function server(lang, st, posts, web) {
       st.last = [...st.last.filter((p) => p.what !== "instructions"), ...result.problems];
       return route.fulfill({ json: { part: "instructions", instructions: view(st).instructions, result, ...omit(st.last) } });
     }
+    if (url.pathname === "/api/library/market/translate") return route.fulfill({ json: { texts: [] } });
     if (url.pathname.startsWith("/api/library/") && post) {
       posts.push(url.pathname);
       if (url.pathname === "/api/library/skills/agents") {

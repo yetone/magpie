@@ -2577,7 +2577,30 @@ func Delete(id string) error {
 	if err := forgetQianwen(id); err != nil {
 		return err
 	}
-	return forgetQianfan(id)
+	if err := forgetQianfan(id); err != nil {
+		return err
+	}
+	return forgetSkillsYes(id)
+}
+
+// forgetSkillsYes takes back the user's yes to sending the installed
+// skills' descriptions to provider id (settings.TranslateSkills): it was
+// about that provider, not one added later under its id. What it
+// translated stays; a no stays too.
+func forgetSkillsYes(id string) error {
+	s, err := settings.SharedChecked()
+	if err != nil {
+		return err
+	}
+	if s.TranslateSkills[id] != settings.SkillsTranslated {
+		return nil
+	}
+	return settings.Edit(func(s *settings.Settings) error {
+		if s.TranslateSkills[id] == settings.SkillsTranslated {
+			s.TranslateSkills[id] = settings.SkillsWereTranslated
+		}
+		return nil
+	})
 }
 
 // keyOptional is true for a server on this computer or on the user's own

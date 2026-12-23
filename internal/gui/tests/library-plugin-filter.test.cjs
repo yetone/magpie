@@ -44,8 +44,9 @@ function tr(lang, key, vars = {}) {
 function server(lang, writes) {
   return async (route) => {
     const url = new URL(route.request().url());
-    if (route.request().method() !== "GET" && url.pathname.startsWith("/api/library")) writes.push(url.pathname);
     const json = (data) => route.fulfill({ json: data });
+    if (url.pathname === "/api/library/market/translate") return json({ texts: [] });
+    if (route.request().method() !== "GET" && url.pathname.startsWith("/api/library")) writes.push(url.pathname);
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light" } });

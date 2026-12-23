@@ -219,6 +219,28 @@ func TestTranslateCachedOnDisk(t *testing.T) {
 	}
 }
 
+// TranslatedAbouts gives what was translated before, from the file after a
+// restart too, and asks for nothing.
+func TestTranslatedAboutsAsksNothing(t *testing.T) {
+	f := &fakeTranslator{say: zhSay}
+	sandboxTranslate(t, f)
+	in := aboutItems(3)
+	TranslateAbouts(context.Background(), "zh", in[:1])
+	f.asks.Store(0)
+	for _, when := range []string{"in memory", "after a restart"} {
+		if got := TranslatedAbouts("zh", in); len(got) != 3 || got[0] != zhSay(in[0]) || got[1] != "" || got[2] != "" {
+			t.Fatalf("%s: %q", when, got)
+		}
+		if got := TranslatedAbouts("en", in); len(got) != 3 || got[0] != "" {
+			t.Fatalf("%s, in English: %q", when, got)
+		}
+		forgetTranslations()
+	}
+	if n := f.asks.Load(); n != 0 {
+		t.Fatalf("%d asks, want none", n)
+	}
+}
+
 // Korean is asked for, and a Korean answer is a translation: it has none
 // of the Chinese and Japanese characters, but Hangul. An answer still in
 // English isn't one.
