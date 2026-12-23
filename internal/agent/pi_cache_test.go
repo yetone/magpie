@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -269,7 +270,11 @@ func TestPiClaudeSubscriptionHasNoPromptCache(t *testing.T) {
 }
 
 // Kiro's plugin sends no reply limit to its vendor, so a replay runs a whole
-// turn there; another plugin's Claude on Messages is warmed as before.
+// turn there; another of the community's plugins with a Claude on Messages
+// is warmed as before. Antigravity's keeps the limit for a Claude alone, and
+// a Gemini of it the user named as one isn't one. What somebody else's
+// plugin sends isn't known here, so neither its models nor a group with one
+// are (#11199).
 func TestPiUncappedPluginHasNoPromptCache(t *testing.T) {
 	home := syncHome(t)
 	background := plugin.ListInBackground(false)
@@ -277,16 +282,30 @@ func TestPiUncappedPluginHasNoPromptCache(t *testing.T) {
 		plugin.Settle()
 		plugin.ListInBackground(background)
 	})
-	const kiro, other = "@magpie-community/opencode-kiro-auth@0.1.9", "opencode-other-auth@1.0.0"
-	writeFile(t, filepath.Join(settings.Dir(), "plugins.json"), `{"plugins":[{"spec":"`+kiro+`"},{"spec":"`+other+`"}]}`)
-	writeFile(t, plugin.AuthPath(), `{"kiro":{"type":"api","key":"fixture-only"},"other":{"type":"api","key":"fixture-only"}}`)
+	const kiro, other, theirs = "@magpie-community/opencode-kiro-auth@0.1.9", "@magpie-community/opencode-other-auth@1.0.0", "opencode-theirs-auth@1.0.0"
+	const agy = "@magpie-community/opencode-antigravity-auth@0.1.0"
+	writeFile(t, filepath.Join(settings.Dir(), "plugins.json"), `{"plugins":[{"spec":"`+kiro+`"},{"spec":"`+other+`"},{"spec":"`+theirs+`"},{"spec":"`+agy+`"}]}`)
+	writeFile(t, plugin.AuthPath(), `{"kiro":{"type":"api","key":"fixture-only"},"other":{"type":"api","key":"fixture-only"},"theirs":{"type":"api","key":"fixture-only"},"antigravity":{"type":"api","key":"fixture-only"}}`)
 	models := []plugin.Model{{ID: "claude-opus-5-5", Name: "Claude Opus 5.5", NPM: "@ai-sdk/anthropic"}}
+	gemini := plugin.Model{ID: "gemini-4-neon", Name: "Gemini 4 Neon", NPM: "@ai-sdk/google"}
 	plugin.UseCached([]plugin.Provider{
 		{ID: "kiro", Spec: kiro, Name: "Kiro", Models: models},
-		{ID: "other", Spec: other, Name: "Other", Models: models}})
+		{ID: "antigravity", Spec: agy, Name: "Antigravity", Models: append([]plugin.Model{gemini}, models...)},
+		{ID: "other", Spec: other, Name: "Other", Models: models},
+		{ID: "theirs", Spec: theirs, Name: "Theirs", Models: append([]plugin.Model{gemini}, models...)}})
+	if _, _, err := provider.SetModelID("antigravity/gemini-4-neon", "claude-fast"); err != nil {
+		t.Fatal(err)
+	}
 	piSave(t, provider.Provider{ID: "ap", Anthropic: "http://127.0.0.1:2", Models: []string{"claude-opus-5-5"}})
+	piGroups(t,
+		provider.Group{ID: "with-other", Members: []string{"ap/claude-opus-5-5", "other/claude-opus-5-5"}},
+		provider.Group{ID: "with-antigravity", Members: []string{"ap/claude-opus-5-5", "antigravity/claude-opus-5-5"}},
+		provider.Group{ID: "with-its-gemini", Members: []string{"ap/claude-opus-5-5", "antigravity/claude-fast"}},
+		provider.Group{ID: "with-theirs", Members: []string{"ap/claude-opus-5-5", "theirs/claude-opus-5-5"}},
+		provider.Group{ID: "with-their-gemini", Members: []string{"ap/claude-opus-5-5", "theirs/gemini-4-neon"}})
 	entries := piWritten(t, home, "ap/claude-opus-5-5", "")
-	want := map[string][]float64{"kiro/claude-opus-5-5": nil, "other/claude-opus-5-5": {300, 3600}, "ap/claude-opus-5-5": {300, 3600}}
+	want := map[string][]float64{"kiro/claude-opus-5-5": nil, "other/claude-opus-5-5": {300, 3600}, "ap/claude-opus-5-5": {300, 3600},
+		"theirs/claude-opus-5-5": nil, "group/with-other": {300}, "group/with-antigravity": {300}, "group/with-its-gemini": nil, "group/with-theirs": nil, "group/with-their-gemini": nil}
 	wantPiCache(t, entries, want)
 	if got := entries["kiro/claude-opus-5-5"]["api"]; got != "anthropic-messages" {
 		t.Errorf("Kiro's Claude is asked on %v, want anthropic-messages as before", got)
@@ -297,8 +316,8 @@ func TestPiUncappedPluginHasNoPromptCache(t *testing.T) {
 // told to Pi as cached for five minutes, and 89 of the 178 replays Pi sent
 // read nothing: the plugin there keeps a live session, as the one here does.
 // What serves a model behind a remote magpie is judged as it is here, by the
-// path it lists the model under, and a group's by the members it tells; one
-// too old to tell them may have any.
+// path it lists the model under. A group's isn't told: the providers of its
+// members at most (magpie_cards), not their models or how it routes them.
 func TestPiRemoteMagpiePromptCache(t *testing.T) {
 	home := syncHome(t)
 	ids := []string{"agy-cli/claude-opus-5-5", "agy-cli-plugin/claude-opus-5-5", "claude/claude-opus-5-5", "codex/gpt-6-sol", "openai/gpt-6-sol", "anthropic/claude-opus-5-5",
@@ -337,7 +356,7 @@ func TestPiRemoteMagpiePromptCache(t *testing.T) {
 		"office/codex/gpt-6-sol":                nil,
 		"office/openai/gpt-6-sol":               {300},
 		"office/anthropic/claude-opus-5-5":      {300, 3600},
-		"office/group/claude-told-key":          {300, 3600},
+		"office/group/claude-told-key":          nil,
 		"office/home/agy-cli/claude-opus-5-5":   nil,
 		"office/group/told-agy":                 nil,
 		"office/group/claude-untold":            nil,
@@ -346,4 +365,193 @@ func TestPiRemoteMagpiePromptCache(t *testing.T) {
 		"group/mixed-codex":                     nil,
 		"group/mixed-key":                       {300},
 	})
+}
+
+// piRemote saves the Remote magpie office with models, by their ids there,
+// each on the API its kind is asked on.
+func piRemote(t *testing.T, ids ...string) {
+	t.Helper()
+	piSave(t, provider.Provider{ID: "office", Preset: provider.RemoteMagpiePreset, Chat: "http://127.0.0.1:2", Models: ids})
+	office, err := provider.Find("office")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []catalog.Model
+	for _, id := range ids {
+		m := catalog.Model{ID: id, APIs: []string{"chat"}, Prefers: "chat"}
+		switch {
+		case strings.Contains(id, "claude"):
+			m.APIs, m.Prefers = []string{"anthropic"}, "anthropic"
+		case strings.Contains(id, "gpt"):
+			m.APIs, m.Prefers = []string{"chat", "responses"}, "responses"
+		}
+		list = append(list, m)
+	}
+	if err := catalog.SaveLive("office", office.Chat, list); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A model on another magpie whose replay can't be told to be one token
+// leaves its group none, beside a Claude too (#11199): a Gemini at Google's
+// API there has a small reply limit raised (thinksByDefault), and that
+// magpie tells the model's name and its provider's, not the API behind it.
+// A Claude and a GPT under a provider it names keep theirs. A group there,
+// or behind it, may hold any of them. A group here finds such a member
+// through a group in it, and under another name the user gave the model.
+func TestPiGroupWithARemoteModelPromptCache(t *testing.T) {
+	home := syncHome(t)
+	const c = "ap/claude-opus-5-5"
+	piRemote(t, "google/gemini-4-neon", "google/gemini-4-hydrogen", "deepseek/deepseek-v4", "glm/glm-5.3", "moonshot/kimi-k3",
+		"anthropic/claude-opus-5-5", "openai/gpt-6-sol", "codex/gpt-6-sol", "group/claude", "auto/claude-opus-5-5", "home/group/claude", "home/anthropic/claude-opus-5-5")
+	piSave(t, provider.Provider{ID: "ap", Anthropic: "http://127.0.0.1:2", Models: []string{"claude-opus-5-5"}})
+	for ref, id := range map[string]string{"office/google/gemini-4-hydrogen": "anthropic/claude-fast", "office/codex/gpt-6-sol": "openai/gpt-fast"} {
+		if _, _, err := provider.SetModelID(ref, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := map[string][]float64{
+		"group/alone":                           {300},
+		"group/nested-gemini":                   nil,
+		"group/off-gemini":                      {300},
+		"office/anthropic/claude-opus-5-5":      {300, 3600},
+		"office/home/anthropic/claude-opus-5-5": {300, 3600},
+		"office/openai/gpt-6-sol":               {300},
+		"office/group/claude":                   nil,
+		"office/auto/claude-opus-5-5":           nil,
+		"office/home/group/claude":              nil,
+		"office/anthropic/claude-fast":          nil,
+		"office/openai/gpt-fast":                nil,
+	}
+	gs := []provider.Group{
+		{ID: "alone", Members: []string{c}},
+		{ID: "off-gemini", Members: []string{c, "office/google/gemini-4-neon"}, Off: []string{"office/google/gemini-4-neon"}},
+	}
+	for id, m := range map[string]struct {
+		ref   string
+		cache []float64
+	}{
+		"gemini": {"office/google/gemini-4-neon", nil}, "deepseek": {"office/deepseek/deepseek-v4", nil}, "glm": {"office/glm/glm-5.3", nil}, "kimi": {"office/moonshot/kimi-k3", nil},
+		"renamed": {"office/anthropic/claude-fast", nil}, "renamed-codex": {"office/openai/gpt-fast", nil},
+		"group": {"office/group/claude", nil}, "auto": {"office/auto/claude-opus-5-5", nil}, "chained-group": {"office/home/group/claude", nil},
+		"claude": {"office/anthropic/claude-opus-5-5", []float64{300}}, "chained-claude": {"office/home/anthropic/claude-opus-5-5", []float64{300}}, "gpt": {"office/openai/gpt-6-sol", []float64{300}},
+	} {
+		gs = append(gs, provider.Group{ID: "with-" + id, Members: []string{c, m.ref}})
+		want["group/with-"+id] = m.cache
+	}
+	piGroups(t, gs...)
+	piGroups(t, provider.Group{ID: "nested-gemini", Members: []string{"group/alone", "group/with-gemini"}})
+	wantPiCache(t, piWritten(t, home, c, ""), want)
+	// nor on an API picked for all of Pi's models
+	for ref, w := range want {
+		if w != nil {
+			delete(want, ref)
+		}
+	}
+	for _, api := range []string{"anthropic-messages", "openai-completions", "openai-responses"} {
+		wantPiCache(t, piWritten(t, home, c, api), want)
+	}
+}
+
+// What a member is, however it is set up (#11199): a Gemini at Google under
+// a provider of another name, or itself renamed to a Claude's, is still one
+// whose small limit is raised, and a Claude under another name still a
+// Claude, though not on Chat: translated by that name it thinks on a budget,
+// which a replay has no room for. A member switched off, or not the one
+// picked by hand, is asked nothing. What a member's provider falls back to
+// isn't the group's.
+func TestPiGroupPromptCacheByWhatAMemberIs(t *testing.T) {
+	home := syncHome(t)
+	const c, g = "ap/claude-opus-5-5", "googly/gemini-4-neon"
+	google := "https://generativelanguage.googleapis.com/v1beta/openai"
+	piSave(t,
+		provider.Provider{ID: "ap", Anthropic: "http://127.0.0.1:2", Models: []string{"claude-opus-5-5", "claude-sonnet-5"}},
+		provider.Provider{ID: "ds", Chat: "http://127.0.0.1:2/v1", Models: []string{"deepseek-v4"}},
+		provider.Provider{ID: "googly", Name: "Anthropic", Chat: google, Models: []string{"gemini-4-neon"}},
+		provider.Provider{ID: "falls", Anthropic: "http://127.0.0.1:2", Models: []string{"claude-opus-5-5"}, Fallback: []string{g}})
+	if _, _, err := provider.SetModelID("ap/claude-sonnet-5", "daily"); err != nil {
+		t.Fatal(err)
+	}
+	piGroups(t,
+		provider.Group{ID: "gemini", Members: []string{c, g}},
+		provider.Group{ID: "off", Members: []string{c, g}, Off: []string{g}},
+		provider.Group{ID: "picked-claude", Members: []string{c, g}, Routing: provider.Manual, Pick: c},
+		provider.Group{ID: "picked-gemini", Members: []string{c, g}, Routing: provider.Manual, Pick: g},
+		provider.Group{ID: "daily", Members: []string{"ap/daily", "ds/deepseek-v4"}},
+		provider.Group{ID: "falls", Members: []string{"falls/claude-opus-5-5"}})
+	piGroups(t,
+		provider.Group{ID: "in-gemini", Members: []string{"group/gemini"}},
+		provider.Group{ID: "in-off", Members: []string{"group/off"}})
+	wantPiCache(t, piWritten(t, home, c, ""), map[string][]float64{
+		"group/gemini":          nil,
+		"group/in-gemini":       nil,
+		"group/off":             {300},
+		"group/in-off":          {300},
+		"group/picked-claude":   {300},
+		"group/picked-gemini":   nil,
+		"ap/daily":              {300, 3600},
+		"group/daily":           nil,
+		"group/falls":           {300},
+		"falls/claude-opus-5-5": nil,
+	})
+	wantPiCache(t, piWritten(t, home, c, "anthropic-messages"), map[string][]float64{"ap/daily": {300, 3600}, "group/daily": {300}, "group/gemini": nil})
+}
+
+// A model asked by itself goes on to its provider's fallbacks, or every
+// provider's, when that provider is out of its allowance, and each replay
+// with it: one whose replay is a turn leaves the model none (#11199).
+func TestPiFallbackPromptCache(t *testing.T) {
+	home := syncHome(t)
+	const c = "ap/claude-opus-5-5"
+	claude := provider.Provider{ID: "to-gemini", Anthropic: "http://127.0.0.1:2", Models: []string{"claude-opus-5-5"}, Fallback: []string{"google/gemini-4-neon"}}
+	cheap := claude
+	cheap.ID, cheap.Fallback = "to-deepseek", []string{"ds/deepseek-v4"}
+	piSave(t, claude, cheap,
+		provider.Provider{ID: "ap", Anthropic: "http://127.0.0.1:2", Models: []string{"claude-opus-5-5"}},
+		provider.Provider{ID: "ds", Chat: "http://127.0.0.1:2/v1", Models: []string{"deepseek-v4"}},
+		provider.Provider{ID: "google", Chat: "https://generativelanguage.googleapis.com/v1beta/openai", Models: []string{"gemini-4-neon"}})
+	wantPiCache(t, piWritten(t, home, c, ""), map[string][]float64{
+		c:                             {300, 3600},
+		"to-gemini/claude-opus-5-5":   nil,
+		"to-deepseek/claude-opus-5-5": {300, 3600},
+	})
+	st := settings.Load()
+	st.Fallback = []string{"google/gemini-4-neon"}
+	if err := settings.Save(st); err != nil {
+		t.Fatal(err)
+	}
+	wantPiCache(t, piWritten(t, home, c, ""), map[string][]float64{c: nil, "to-deepseek/claude-opus-5-5": nil})
+}
+
+// Only the group asked says where a conversation stays. Kept with who
+// cached it, it stays there whatever way a group in it, or a member's
+// provider, picks. Free to move at each turn it goes where one that asks in
+// turn leads, and its replay to another member or key than the turn's
+// (#11199; TestPiReplayOfAMemberInTurn is the gateway's side).
+func TestPiGroupPromptCacheWithAMemberInTurn(t *testing.T) {
+	home := syncHome(t)
+	const c = "ap/claude-opus-5-5"
+	piSave(t,
+		provider.Provider{ID: "ap", Anthropic: "http://127.0.0.1:2", Models: []string{"claude-opus-5-5", "claude-sonnet-5"}},
+		provider.Provider{ID: "turns", Anthropic: "http://127.0.0.1:2", Models: []string{"claude-opus-5-5"}, Keys: []provider.KeyAccount{{Key: "k2"}}, Routing: provider.Rotate},
+		provider.Provider{ID: "keys", Anthropic: "http://127.0.0.1:2", Models: []string{"claude-opus-5-5"}, Keys: []provider.KeyAccount{{Key: "k2"}}})
+	piGroups(t,
+		provider.Group{ID: "in-turn", Members: []string{c, "ap/claude-sonnet-5"}, Routing: provider.Rotate},
+		provider.Group{ID: "in-order", Members: []string{c, "ap/claude-sonnet-5"}, Routing: provider.Ordered})
+	want := map[string][]float64{}
+	var gs []provider.Group
+	for id, a := range map[string]struct {
+		affinity string
+		cache    []float64
+	}{"auto": {"", []float64{300}}, "session": {provider.AffinitySession, []float64{300}}, "turn": {provider.AffinityTurn, nil}, "off": {provider.AffinityOff, nil}} {
+		for m, ref := range map[string]string{"group": "group/in-turn", "keys": "turns/claude-opus-5-5"} {
+			gs = append(gs, provider.Group{ID: m + "-" + id, Members: []string{ref}, Routing: provider.Ordered, Affinity: a.affinity})
+			want["group/"+m+"-"+id] = a.cache
+		}
+		// nothing in these is asked in turn
+		gs = append(gs, provider.Group{ID: "plain-" + id, Members: []string{"group/in-order", "keys/claude-opus-5-5"}, Routing: provider.Ordered, Affinity: a.affinity})
+		want["group/plain-"+id] = []float64{300}
+	}
+	piGroups(t, gs...)
+	wantPiCache(t, piWritten(t, home, c, ""), want)
 }

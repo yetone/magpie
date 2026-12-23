@@ -143,3 +143,52 @@ func TestPiReplayWithKeysInTurn(t *testing.T) {
 		})
 	}
 }
+
+// What a group asks through in turn, a group in it or a member's own keys,
+// takes a conversation's replay to another key only where the group asked
+// lets it move at each turn. By default it stays with the key that cached
+// it, so there Pi is told the lifetime (piMemberGoesRound; #11199).
+func TestPiReplayOfAMemberInTurn(t *testing.T) {
+	for _, member := range []string{"moonshot/kimi-k3", "group/inner"} {
+		for _, c := range []struct {
+			affinity string
+			same     bool
+		}{
+			{"", true},
+			{provider.AffinitySession, true},
+			{provider.AffinityTurn, false},
+			{provider.AffinityOff, false},
+		} {
+			t.Run(member+" "+c.affinity, func(t *testing.T) {
+				k := &kimiCache{}
+				s := piKimi(t, k, provider.Rotate, "", "k1", "k2")
+				if member == "group/inner" {
+					// two providers of one key each, in turn
+					for i, key := range []string{"k1", "k2"} {
+						id := []string{"moonshot", "second"}[i]
+						if err := provider.Save(provider.Provider{ID: id, Name: id, Preset: "moonshot", Key: key, Models: []string{"kimi-k3"}, Chat: "http://api.moonshot.ai/v1"}); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if err := provider.SaveGroup(provider.Group{ID: "inner", Name: "inner", Members: []string{"moonshot/kimi-k3", "second/kimi-k3"}, Routing: provider.Rotate}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := provider.SaveGroup(provider.Group{ID: "outer", Name: "outer", Members: []string{member}, Routing: provider.Ordered, Affinity: c.affinity}); err != nil {
+					t.Fatal(err)
+				}
+				ask := func(more string) {
+					t.Helper()
+					if code, body := postAs(t, s, "pi-1", strings.Replace(piKimiAsk(more), "moonshot/kimi-k3", "group/outer", 1)); code != 200 {
+						t.Fatalf("%d %s", code, body)
+					}
+				}
+				ask("")
+				ask(piOneToken)
+				if len(k.keys) != 2 || (k.keys[0] == k.keys[1]) != c.same {
+					t.Errorf("a turn and its replay went to %v, want the same key: %v", k.keys, c.same)
+				}
+			})
+		}
+	}
+}

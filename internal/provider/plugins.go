@@ -233,6 +233,13 @@ func (p Provider) PluginProvider() string {
 	return p.Account.plugin.ID
 }
 
+// OfficialPlugin is whether p is served by one of the community's plugins,
+// magpie's own (plugin.Official), whose code is read here, rather than
+// somebody else's.
+func (p Provider) OfficialPlugin() bool {
+	return p.IsPlugin() && plugin.Official(p.Account.plugin.Spec)
+}
+
 // DropsOutputCap says whether p's requests go without the reply limit
 // the client named: a ChatGPT sign-in's backend refuses max_output_tokens
 // (codexBody, siwcBody), so a reply asked for one token runs whole.
